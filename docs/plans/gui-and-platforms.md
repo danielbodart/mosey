@@ -33,7 +33,8 @@ under 2.4 ms from key to frame with software rendering.
 | G6 | **JetBrains Mono and Dracula, built in.** No font or colour choice in v1. A release includes the font's `OFL.txt`. | Dan's standard. Choice comes later (§4). |
 | G7 | **The client's colours go to the server.** When it attaches, the client sends its foreground, background and 16 colours. emu uses them to answer OSC 10 and 11 (and OSC 4). This is an addition in the current protocol number. | vim and other programs ask the terminal for its colours to choose a light or dark scheme. |
 | G8 | **Closing a window detaches the session.** With `-close-if-idle`, it ends an idle session, as `mosey` does today. When the shell exits, the window closes. | The same as GNOME Terminal with `mosey -new -close-if-idle` today. |
-| G9 | **The command line is the same as `mosey`.** `moseygui [HOST] [COMMAND]`, with `-s`, `-new`, `-list` and the other flags. When `mosey` starts with no terminal (stdin is not a tty), it runs `moseygui` from its own directory or from PATH. On Windows and macOS, the one binary makes the same choice itself. | One tool to learn. A launch from the desktop opens a window, and a launch from a terminal stays in the terminal. |
+| G9 | **The command line is the same as `mosey`.** `moseygui [HOST] [COMMAND]`, with `-s`, `-new`, `-list` and the other flags. On Linux, the desktop entry runs `moseygui` directly, so v1 needs no detection. On Windows and macOS, the one binary opens a window only on a specific launch signal: on Windows, it owns its console (`GetConsoleProcessList` returns 1); on macOS, LaunchServices started it from the app bundle. "stdin is not a tty" alone is never the signal. | One tool to learn. A script, cron, a pipe, `mosey HOST CMD < file` and `ssh HOST mosey --serve` all run with no terminal, and none of them must open a window. |
+| G12 | **Gio is the GUI toolkit (locked by Dan, 2026-11-30).** | A terminal needs only a window, keys with IME, the clipboard and fast text. Gio is pure Go on Windows, native on Wayland, and gives the IME edit model that Android swipe needs (§4). Fyne, Ebitengine, GTK4 with VTE, a web view, and Rust were each worse on one of these. The risk is one main maintainer: mosey uses only a thin part of Gio, behind the `Frontend` and `Painter` seam, so the layer can be replaced or forked. |
 | G10 | **Side by side first.** moseygui gets its own shortcut. Super+T, the search provider and the kgx patches stay until Dan chooses to switch. Then the kgx patches go. | moseygui must prove itself in daily use first. |
 | G11 | **Tabs come in v2.** | Parked by Dan. A session picker comes with them. |
 
@@ -117,6 +118,7 @@ on the same host.
 | A notification when a long command ends | later |
 | Font and colour choice, and a configuration file | later |
 | Images (sixel, kitty graphics) | later |
+| On Linux, `mosey` hands over to `moseygui` when the desktop starts it. It needs a strict rule: never in server mode, never with a command or a listing flag, and only in a graphical session (`WAYLAND_DISPLAY` set) with no tty on stdin, stdout or stderr. | after v1 (Dan: "maybe this isn't for V one") |
 | `mosey` downloads `moseygui` when it is missing | after O16 (release signature check) |
 
 ## 4. Android (spike S9)
@@ -186,8 +188,9 @@ platforms get it too ("batteries included").
   console problems. On Windows, moseygui may be the easier client.
 - **Console or window (G9).** The binary is a console program. If it
   owns its console (`GetConsoleProcessList` returns 1), Explorer started
-  it, so it closes the console and opens the window. Check if a Windows
-  11 manifest setting can stop the console flash.
+  it, so it closes the console and opens the window. A script or a pipe
+  from a shell shares the shell's console, so it never opens a window.
+  Check if a Windows 11 manifest setting can stop the console flash.
 
 ### 6.2 The server: spike S12, last
 
@@ -215,7 +218,7 @@ platforms get it too ("batteries included").
    6. Kitty keys.
    7. Links, font zoom and file drop.
    8. The colours to the server (G7).
-   9. Launch from the desktop, and `mosey` with no terminal (G9).
+   9. The desktop entry, which runs `moseygui` (G9).
 3. moseygui on macOS: one binary, built on dan-mac or a macOS runner.
 4. S10, SSH in Go.
 5. S9, Android.
