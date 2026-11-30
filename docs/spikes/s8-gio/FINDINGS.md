@@ -58,10 +58,28 @@ Gio on Wayland tries EGL first, then Vulkan
 CPU device when it draws to a window (`internal/vk/vulkan.go:920–923`,
 Mesa issue 5473). Mesa's software Vulkan (lavapipe) is a CPU device.
 
-- **Thus a VM with no GPU needs the OpenGL path:** EGL through glvnd, with
-  Mesa's llvmpipe. This is why G3 keeps OpenGL, and why the binary needs
-  the system's `libEGL.so.1`.
-- A `RENDER=vulkan` build (tag `noopengl`) has no renderer on a VM.
+- **The skip is no longer necessary.** Gio main still has it (commit
+  140e82ce989e, 2026-11-30). A test on 2026-11-30 removed it, with Mesa
+  26.1.8:
+  - A `RENDER=vulkan` build on Gio main, with the skip, in the headless
+    harness on lavapipe: `vulkan: no suitable device found`, no frame.
+  - The same build with the skip removed: correct frames, the same as
+    the EGL build. Key to frame: median 5.2 ms, p90 7.4 ms, max 17.6 ms
+    (28 keys). The binary needs only `libc.so.6`.
+  - Mesa issue 5473 (opened by Gio's author, 2021-10-09) is still open.
+    Its last activity is 2022-05-06, on Mesa 21.2.6: vkcube on lavapipe
+    showed a black window, and Gio on Wayland failed in
+    `create_prime_buffer`. No fix is linked to the issue. Thus it is
+    stale, and the release that fixed the fault is not known.
+  - The test ran in a headless sway with the pixman renderer. A test on a
+    real desktop with a GPU compositor, with lavapipe forced through
+    `VK_ICD_FILENAMES`, is still to do. That is the setup of the issue.
+- With the skip, a VM with no GPU needs the OpenGL path (EGL through
+  glvnd, with Mesa's llvmpipe). This is why G3 keeps OpenGL, and why the
+  binary needs the system's `libEGL.so.1`. With the skip removed, lavapipe
+  is a second path.
+- **OpenGL stays (Dan, 2026-11-30).** In the same harness, the OpenGL path
+  drew faster: median 2.3 ms against 5.2 ms on lavapipe (§4).
 - `headless.sh` sets `VK_ICD_FILENAMES` to lavapipe, and its comment says
   that the harness renders with lavapipe. That is wrong. The harness log
   shows that EGL fails on dri2 first. Which software path then draws is
@@ -140,6 +158,17 @@ Checked in the source of gioui.org v0.10.3:
 
 The first three need a fork of Gio. With moseygui in its own Go module,
 the fork is one `replace` line that does not touch `mosey`.
+
+Gio main (commit 140e82ce989e, 2026-11-30) changes this table:
+
+- It calls `zxdg_toplevel_decoration_v1_set_mode` when the `Decorated`
+  option changes. If it also does so for a window that starts with
+  `Decorated(false)` is not confirmed.
+- It has a file drop event (`input.DropEvent`, `text/uri-list`) on macOS
+  and Windows. The Wayland drop handlers are still empty.
+- It has no primary selection. Its clipboard change is a `Sensitive` flag.
+- It adds `app.StartForeground`, an Android foreground service. That is
+  relevant to S9's background networking.
 
 ## 7. macOS: can one cgo binary run the server roles? (GO2)
 
