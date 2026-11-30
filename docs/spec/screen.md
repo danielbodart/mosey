@@ -1584,8 +1584,11 @@ creates it at the clamped size and sets it up as follows. Each item is
   `Modes.KittyKeyboard` stays 0. The client can only mirror it if the
   user's terminal supports it, and the client line doesn't carry that yet
   (§11 item 8). The field and its byte in MODES are reserved now.
-- **Colour queries** (OSC 4/10/11) are answered from `Options.Foreground`,
-  `Background` and `Palette` (`SetReportColors`, `SetThemeColors`).
+- **Colour queries** (OSC 4/10/11) are answered from `Options.Colors`
+  (`SetReportColors`). `SetColors` (the `emu.Recolorer` interface)
+  changes them after `New`, when another client attaches (G7,
+  `server.md` §3.6). If the colours change while the program has mode
+  2031 set, tuios tells it with `CSI ? 997 ; 1 n` or `CSI ? 997 ; 2 n`.
 - **The scrollback line cap** is `min(10000, Options.ScrollbackCells /
   cols)`, set at `New` and again on every `Resize` [D23].
 - **DECCOLM never changes the size.** `Snapshot` always produces the size
