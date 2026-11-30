@@ -331,6 +331,15 @@ func TestTheEmuRoleRunsTuiosUnderKill(t *testing.T) {
 	if g.Title != "a title" {
 		t.Errorf("title %q", g.Title)
 	}
+	// A new client's colours (G7): Recolor, under the same policy, and the
+	// next question is answered with them.
+	child.guard(t, func() {
+		e.SetColors(screen.Colors{Background: screen.RGB(0xfa, 0xfa, 0xfa)})
+		e.Write([]byte("\x1b]11;?\x1b\\"))
+	})
+	if r := string(e.TakeReplies()); r != "\x1b]11;rgb:fafa/fafa/fafa\x1b\\" {
+		t.Errorf("after Recolor, OSC 11 answered %q", r)
+	}
 	noKill(t, kills, child)
 	child.alive(t)
 	e.Close()

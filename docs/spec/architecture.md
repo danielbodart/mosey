@@ -86,12 +86,12 @@ render                          (screen)
 predict                         (screen; golang.org/x/text/width) -- never parses remote output (D9)
 emu                             (screen)
 startup                         ()
-bootstrap                       (startup, hostname) -- raw bytes; never handshake
+bootstrap                       (startup, hostname, screen) -- raw bytes; never handshake
 pty                             (startup)
 sandbox, nocore, spawn          ()
 ipc                             (hostname)
 install                         (bootstrap)     -- the size bound and InstallPath only
-terminal                        ()
+terminal                        (screen)        -- screen.Colors only (G7)
 server                          (all of the above but client, terminal, render)
 client                          (all of the above but server, pty, sandbox, spawn, ipc, emu)
 app                             (client, server, install, bootstrap, terminal, nocore, predict, startup)

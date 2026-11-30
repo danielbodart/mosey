@@ -93,7 +93,9 @@ func RunProto(ctx context.Context, ipcFD *os.File, log *slog.Logger) error {
 	churn()
 
 	cols, rows := int(start.Cols), int(start.Rows)
-	em := newIPCEmulator(cols, rows, defaultInit(), func(gen uint32, why ipc.KillReason) {
+	init := defaultInit()
+	init.Colors = start.Colors
+	em := newIPCEmulator(cols, rows, init, func(gen uint32, why ipc.KillReason) {
 		if err := ctl.Send(ipc.KillEmu{Generation: gen, Why: why}); err != nil {
 			log.Warn("asking for emu to be killed", "err", err)
 		}
@@ -103,6 +105,7 @@ func RunProto(ctx context.Context, ipcFD *os.File, log *slog.Logger) error {
 	}
 
 	creds := handshake.NewCredentials(log)
+	var colors credentialColors
 	// crypto/rand never fails: the runtime crashes instead (Go 1.24). The
 	// all-zero id is refused in a resume line, so no session may have it
 	// (bootstrap.md §6.2).
@@ -112,12 +115,15 @@ func RunProto(ctx context.Context, ipcFD *os.File, log *slog.Logger) error {
 	}
 	// mint makes a credential for the session, bound to a client's
 	// one-shot key, and sends the spawner its line: at the bootstrap, and
-	// for each resume (transport.md §8.1).
-	mint := func(clientPublic []byte, clientHost string) error {
+	// for each resume (transport.md §8.1). The client's colours wait with
+	// the credential until a connection made with it is accepted
+	// (server.md §3.6).
+	mint := func(clientPublic []byte, clientHost string, clientColors ipc.Colors) error {
 		cred, err := creds.Mint(session, clientPublic, clientHost)
 		if err != nil {
 			return fmt.Errorf("minting a credential: %w", err)
 		}
+		colors.put(cred.ID, colorsFromIPC(clientColors))
 		line := bootstrap.MarshalCredentialLine(bootstrap.CredentialLine{
 			Addr:         start.Addr,
 			Port:         start.Port,
@@ -137,7 +143,7 @@ func RunProto(ctx context.Context, ipcFD *os.File, log *slog.Logger) error {
 		}
 		return nil
 	}
-	if err := mint(start.ClientPublic, start.ClientHost); err != nil {
+	if err := mint(start.ClientPublic, start.ClientHost, start.Colors); err != nil {
 		return err
 	}
 
@@ -148,6 +154,7 @@ func RunProto(ctx context.Context, ipcFD *os.File, log *slog.Logger) error {
 		Terminal: ptyTerminal{master},
 		Emulator: em,
 		Log:      log,
+		Colors:   colors.get,
 		Attached: func(peer netip.AddrPort, host string, credential [8]byte) {
 			// The dual-stack socket reports an IPv4 client as mapped, and a
 			// zone means nothing to the spawner: the address as a person
@@ -171,8 +178,8 @@ func RunProto(ctx context.Context, ipcFD *os.File, log *slog.Logger) error {
 		},
 	}
 	em.repaint = sess.Repaint
-	resume := func(clientPublic []byte, clientHost string) error {
-		if err := mint(clientPublic, clientHost); err != nil {
+	resume := func(m ipc.Resume) error {
+		if err := mint(m.ClientPublic, m.ClientHost, m.Colors); err != nil {
 			return err
 		}
 		sess.Minted()
@@ -235,7 +242,7 @@ var errSpawnerGone = errors.New("the spawner closed the control socket")
 // readControl is proto's C reader: EmuLink, EmuPaused, AgentConn,
 // ShellExit, Resume and Root from the spawner. A malformed message is a bug in a more trusted process, so
 // proto logs it and ends (server.md §5.3).
-func readControl(ctl *ipc.Conn, em *ipcEmulator, sess *Session, resume func(clientPublic []byte, clientHost string) error, cancel context.CancelCauseFunc, log *slog.Logger) {
+func readControl(ctl *ipc.Conn, em *ipcEmulator, sess *Session, resume func(ipc.Resume) error, cancel context.CancelCauseFunc, log *slog.Logger) {
 	gen := uint32(1)
 	for {
 		m, err := ctl.Recv()
@@ -270,7 +277,7 @@ func readControl(ctl *ipc.Conn, em *ipcEmulator, sess *Session, resume func(clie
 			// The spawner checked the key (server.md §2.6), so a mint that
 			// fails is a bug, and the session ends on it rather than leave
 			// the spawner waiting for a credential.
-			if err := resume(m.ClientPublic, m.ClientHost); err != nil {
+			if err := resume(m); err != nil {
 				log.Error("minting a credential for a resume", "err", err)
 				cancel(err)
 				return
@@ -290,9 +297,8 @@ func readControl(ctl *ipc.Conn, em *ipcEmulator, sess *Session, resume func(clie
 	}
 }
 
-// defaultInit is Init's colours and budget: slice 1's ClientLine carries no
-// colours, so emu answers colour queries with the default throughout
-// (server.md §3.3, §11 item 6).
+// defaultInit is Init's budget, and no colours known: proto puts in the
+// first client's (server.md §3.3).
 func defaultInit() ipc.Init {
 	return ipc.Init{ScrollbackCells: emu.DefaultScrollbackCells}
 }

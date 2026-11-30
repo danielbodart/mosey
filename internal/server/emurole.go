@@ -87,15 +87,10 @@ func wrapRoleSocket(f *os.File, self, peer ipc.Peer) (*ipc.Conn, error) {
 }
 
 func newEmulator(m ipc.Init) (emu.Emulator, error) {
-	opts := emu.Options{
+	return emu.New(int(m.Cols), int(m.Rows), emu.Options{
 		ScrollbackCells: int(m.ScrollbackCells),
-		Foreground:      screen.Color(m.Foreground),
-		Background:      screen.Color(m.Background),
-	}
-	for i, c := range m.Palette {
-		opts.Palette[i] = screen.Color(c)
-	}
-	return emu.New(int(m.Cols), int(m.Rows), opts)
+		Colors:          colorsFromIPC(m.Colors),
+	})
 }
 
 // errEmuProtocol is emu's refusal of what proto sent: proto is more trusted
@@ -182,6 +177,13 @@ func serveEmu(ctx context.Context, conn *ipc.Conn, newEmu func(ipc.Init) (emu.Em
 			err = answer(false)
 		case ipc.Flush:
 			err = answer(false)
+		case ipc.Recolor:
+			// A new client's colours (G7). A program that asked for
+			// colour-scheme notices may be told of the change.
+			if r, ok := em.(emu.Recolorer); ok {
+				r.SetColors(colorsFromIPC(m.Colors))
+			}
+			err = answer(true)
 		default:
 			return fmt.Errorf("%w: %T", errEmuProtocol, m)
 		}

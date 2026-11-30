@@ -43,12 +43,7 @@ func New(cols, rows int, opts Options) (Emulator, error) {
 	e.t.SetKittyUploadAnswers(false)
 	e.t.SetSixelAdvertised(nil)
 	e.t.DisableKittyKeyboardProtocol()
-	fg, bg := stdColor(opts.Foreground), stdColor(opts.Background)
-	var pal [16]color.Color
-	for i, c := range opts.Palette {
-		pal[i] = stdColor(c)
-	}
-	e.t.SetReportColors(fg, bg, pal)
+	e.setColors(opts.Colors)
 	e.t.SetCallbacks(vt.Callbacks{
 		Bell: func() { e.bell++ },
 		ClipboardSet: func(_, data string) {
@@ -259,6 +254,25 @@ var (
 func honestModes(r []byte) []byte {
 	r = unsupportedMode.ReplaceAll(r, []byte("\x1b[?${1};0$$y"))
 	return inBandResize.ReplaceAll(r, nil)
+}
+
+// SetColors is Recolorer's: the colours tuios answers OSC 10, 11 and 4
+// with, and any colour-scheme notice the change makes (mode 2031) is
+// queued with the other replies (G7).
+func (e *tuios) SetColors(c screen.Colors) {
+	e.opts.Colors = c
+	e.setColors(c)
+	e.queue(e.t.TakeResponses())
+}
+
+// setColors gives tuios c to answer colour queries with; DefaultColor
+// keeps tuios' own answer.
+func (e *tuios) setColors(c screen.Colors) {
+	var pal [16]color.Color
+	for i, p := range c.Palette {
+		pal[i] = stdColor(p)
+	}
+	e.t.SetReportColors(stdColor(c.Foreground), stdColor(c.Background), pal)
 }
 
 func (e *tuios) TakeReplies() []byte {

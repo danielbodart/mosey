@@ -88,6 +88,7 @@ const (
 	typeOutput      = 0x11
 	typeResize      = 0x12
 	typeFlush       = 0x13
+	typeRecolor     = 0x14
 	typeUpdate      = 0x20
 	typeReplies     = 0x21
 	typeCredential  = 0x30
@@ -153,6 +154,9 @@ type Start struct {
 	// line it mints: 1..MaxSessionName bytes, checked by the spawner as an
 	// sname before it sends it, and here only for its length and bytes.
 	Name string
+	// Colors are the client's, the ClientLine's colors (G7), for the
+	// first emu's Init.
+	Colors Colors
 	// ClientHost is the name the client claimed for its machine, the
 	// ClientLine's host (bootstrap.md §6.2), or "" for none. Proto gives
 	// it to Mint, so a REVOKED frame can name this client (transport.md
@@ -196,6 +200,10 @@ type ShellExit struct{ Status int32 }
 // checked the key; proto answers with exactly one Credential.
 type Resume struct {
 	ClientPublic []byte
+	// Colors are the resuming client's (G7). Proto gives them to emu only
+	// when a client connects with the credential it mints (server.md
+	// §3.6).
+	Colors Colors
 	// ClientHost is as Start's: the resuming client's claimed name.
 	ClientHost string
 }
@@ -215,10 +223,23 @@ type Root struct{ Root bool }
 type Init struct {
 	Cols, Rows      uint16
 	ScrollbackCells uint32
-	// The colours are screen.Color values.
+	Colors          Colors
+}
+
+// Colors are screen.Colors as IPC carries them, each a screen.Color value:
+// the attached client's foreground, background and 16 palette colours,
+// which emu answers OSC 10, 11 and 4 with (G7). 0 is not known.
+type Colors struct {
 	Foreground, Background uint32
 	Palette                [16]uint32
 }
+
+// colorsSize is Colors on the wire: 18 colours of 4 bytes.
+const colorsSize = 18 * 4
+
+// Recolor changes the colours emu answers colour queries with, when
+// another client attaches (G7, server.md §3.3).
+type Recolor struct{ Colors Colors }
 
 // Output is program output for emu to parse.
 type Output struct{ Data []byte }
@@ -339,6 +360,7 @@ func (Init) typ() byte         { return typeInit }
 func (Output) typ() byte       { return typeOutput }
 func (Resize) typ() byte       { return typeResize }
 func (Flush) typ() byte        { return typeFlush }
+func (Recolor) typ() byte      { return typeRecolor }
 func (Update) typ() byte       { return typeUpdate }
 func (Replies) typ() byte      { return typeReplies }
 func (Credential) typ() byte   { return typeCredential }
@@ -371,6 +393,7 @@ var routes = map[byte]route{
 	typeOutput:       {Proto, Emu, 0},
 	typeResize:       {Proto, Emu, 0},
 	typeFlush:        {Proto, Emu, 0},
+	typeRecolor:      {Proto, Emu, 0},
 	typeUpdate:       {Emu, Proto, 0},
 	typeReplies:      {Emu, Proto, 0},
 	typeCredential:   {Proto, Spawner, 0},
@@ -437,6 +460,7 @@ func Marshal(m Message) ([]byte, error) {
 		b = appendAddr(b, m.Addr)
 		b = append(b, m.ClientPublic...)
 		b = append(append(b, byte(len(m.Name))), m.Name...)
+		b = appendColors(b, m.Colors)
 		b = appendHost(b, m.ClientHost)
 	case EmuLink:
 		b = binary.BigEndian.AppendUint32(b, m.Generation)
@@ -446,6 +470,7 @@ func Marshal(m Message) ([]byte, error) {
 		b = binary.BigEndian.AppendUint32(b, uint32(m.Status))
 	case Resume:
 		b = append(b, m.ClientPublic...)
+		b = appendColors(b, m.Colors)
 		b = appendHost(b, m.ClientHost)
 	case EmuPaused:
 		b = binary.BigEndian.AppendUint16(b, m.Seconds)
@@ -459,11 +484,9 @@ func Marshal(m Message) ([]byte, error) {
 		b = binary.BigEndian.AppendUint16(b, m.Cols)
 		b = binary.BigEndian.AppendUint16(b, m.Rows)
 		b = binary.BigEndian.AppendUint32(b, m.ScrollbackCells)
-		b = binary.BigEndian.AppendUint32(b, m.Foreground)
-		b = binary.BigEndian.AppendUint32(b, m.Background)
-		for _, c := range m.Palette {
-			b = binary.BigEndian.AppendUint32(b, c)
-		}
+		b = appendColors(b, m.Colors)
+	case Recolor:
+		b = appendColors(b, m.Colors)
 	case Output:
 		b = append(b, m.Data...)
 	case Resize:
@@ -592,12 +615,16 @@ func Parse(from, to Peer, b []byte) (Message, error) {
 		if !printable(name) || bytes.IndexByte(name, ' ') >= 0 {
 			return nil, malformed("Start's name is not printable ASCII")
 		}
-		host, err := parseHost(rest[n:], "Start")
+		colors, rest, err := parseColors(rest[n:], "Start")
+		if err != nil {
+			return nil, err
+		}
+		host, err := parseHost(rest, "Start")
 		if err != nil {
 			return nil, err
 		}
 		m.ClientPublic = append([]byte(nil), pub...)
-		m.Name, m.ClientHost = string(name), host
+		m.Name, m.Colors, m.ClientHost = string(name), colors, host
 		return m, nil
 	case typeEmuLink:
 		if err := fixed(9); err != nil {
@@ -625,11 +652,15 @@ func Parse(from, to Peer, b []byte) (Message, error) {
 		if len(body) < PublicKeySize {
 			return nil, malformed("Resume's public key is %d bytes, not %d", len(body), PublicKeySize)
 		}
-		host, err := parseHost(body[PublicKeySize:], "Resume")
+		colors, rest, err := parseColors(body[PublicKeySize:], "Resume")
 		if err != nil {
 			return nil, err
 		}
-		return Resume{ClientPublic: append([]byte(nil), body[:PublicKeySize]...), ClientHost: host}, nil
+		host, err := parseHost(rest, "Resume")
+		if err != nil {
+			return nil, err
+		}
+		return Resume{ClientPublic: append([]byte(nil), body[:PublicKeySize]...), Colors: colors, ClientHost: host}, nil
 	case typeEmuPaused:
 		if err := fixed(2); err != nil {
 			return nil, err
@@ -648,25 +679,31 @@ func Parse(from, to Peer, b []byte) (Message, error) {
 		}
 		return Root{Root: body[0] == 1}, nil
 	case typeInit:
-		if err := fixed(80); err != nil {
+		if err := fixed(8 + colorsSize); err != nil {
 			return nil, err
 		}
-		m := Init{Cols: u16(0), Rows: u16(2), ScrollbackCells: u32(4), Foreground: u32(8), Background: u32(12)}
+		m := Init{Cols: u16(0), Rows: u16(2), ScrollbackCells: u32(4)}
 		if err := size(m.Cols, m.Rows); err != nil {
 			return nil, err
 		}
 		if m.ScrollbackCells == 0 || m.ScrollbackCells > MaxScrollbackCells {
 			return nil, malformed("Init scrollback %d cells", m.ScrollbackCells)
 		}
-		for i := range m.Palette {
-			m.Palette[i] = u32(16 + 4*i)
+		c, _, err := parseColors(body[8:], "Init")
+		if err != nil {
+			return nil, err
 		}
-		for _, c := range append([]uint32{m.Foreground, m.Background}, m.Palette[:]...) {
-			if !ValidColor(c) {
-				return nil, malformed("Init colour %#08x", c)
-			}
-		}
+		m.Colors = c
 		return m, nil
+	case typeRecolor:
+		if err := fixed(colorsSize); err != nil {
+			return nil, err
+		}
+		c, _, err := parseColors(body, "Recolor")
+		if err != nil {
+			return nil, err
+		}
+		return Recolor{Colors: c}, nil
 	case typeOutput:
 		if err := ranged(1, MaxOutput); err != nil {
 			return nil, err
@@ -780,6 +817,34 @@ func Parse(from, to Peer, b []byte) (Message, error) {
 		return Failed{Text: string(body)}, nil
 	}
 	return nil, malformed("unknown type %#02x", t)
+}
+
+// appendColors writes c as 18 big-endian screen.Color values: the
+// foreground, the background, then palette 0..15 (server.md §3.3).
+func appendColors(b []byte, c Colors) []byte {
+	b = binary.BigEndian.AppendUint32(b, c.Foreground)
+	b = binary.BigEndian.AppendUint32(b, c.Background)
+	for _, p := range c.Palette {
+		b = binary.BigEndian.AppendUint32(b, p)
+	}
+	return b
+}
+
+// parseColors reads appendColors' layout from the front of b and returns
+// the rest. Every colour must be a ValidColor: both ends are this build,
+// so anything else is a bug of the sender's.
+func parseColors(b []byte, what string) (Colors, []byte, error) {
+	if len(b) < colorsSize {
+		return Colors{}, nil, malformed("%s's colours are %d bytes, not %d", what, len(b), colorsSize)
+	}
+	var all [18]uint32
+	for i := range all {
+		all[i] = binary.BigEndian.Uint32(b[4*i:])
+		if !ValidColor(all[i]) {
+			return Colors{}, nil, malformed("%s colour %#08x", what, all[i])
+		}
+	}
+	return Colors{Foreground: all[0], Background: all[1], Palette: [16]uint32(all[2:])}, b[colorsSize:], nil
 }
 
 // appendHost writes a claimed host name as its length, 0 for none, and its
