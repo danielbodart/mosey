@@ -55,13 +55,15 @@ waitfor() {
 prompt() { [ -f "$screen" ] && grep -v '^$' "$screen" | tail -1 | grep -q '[$#]$'; }
 # line TEXT: a line of the screen is TEXT and nothing else.
 line() { [ -f "$screen" ] && grep -qxF "$1" "$screen"; }
-# shown TEXT: a line of the screen has TEXT in it.
-shown() { [ -f "$screen" ] && grep -qF "$1" "$screen"; }
 
 # -predict never: the screen then shows only what the shell wrote, not
 # the prediction of it, so each wait sees the shell's own state.
+# env --default-signal=INT: bash starts a background job with SIGINT
+# ignored. moseygui, the server and the session's shell would all get
+# that, and Ctrl+C would then not stop a command. A desktop starts
+# moseygui with SIGINT at its default.
 MOSEYGUI_KEYLOG=1 MOSEYGUI_SCREEN="$screen" SHELL=/bin/sh \
-  "$bin/moseygui" -predict never -new 2>"$log" &
+  env --default-signal=INT "$bin/moseygui" -predict never -new 2>"$log" &
 gui=$!
 
 # ready: moseygui's key log says that a frame has run with the keyboard
@@ -80,19 +82,18 @@ waitfor "output hello-$n" line "hello-$n"
 waitfor "prompt after hello-$n" prompt
 
 # Ctrl+C. The window gets it as a key event, not as text, and moseygui's
-# own encoder makes its byte, 0x03. Type a line, wait until the shell
-# echoes it, then Ctrl+C: the shell drops the line and shows a new
-# prompt. Only then type the next command, because a key typed in the
-# same call could reach the shell before it handles the signal.
-wtype "echo dropped-$n"
-waitfor "echo of dropped-$n" shown "echo dropped-$n"
+# own encoder makes its byte, 0x03. It stops a cat that waits on the
+# terminal. The echo shows when the shell has taken the line, and from
+# then on the terminal is in its normal mode, so 0x03 is a signal, not a
+# byte for cat. Only after the next prompt type the next command: if the
+# Ctrl+C did not reach the terminal, cat would get that line and copy it,
+# and the line "after-N" would never show alone.
+wtype "echo started-$n; cat" -k Return
+waitfor "output started-$n" line "started-$n"
 wtype -M ctrl c -m ctrl
-waitfor "prompt after Ctrl+C" sh -c "grep -v '^\$' '$screen' | tail -1 | grep -v 'dropped-$n' | grep -q '[\$#]\$'"
+waitfor "prompt after Ctrl+C" sh -c "grep -v '^\$' '$screen' | tail -1 | grep -v 'started-$n' | grep -q '[\$#]\$'"
 wtype "echo after-$n" -k Return
 waitfor "output after-$n" line "after-$n"
-if line "dropped-$n"; then
-  fail "the shell ran the line that Ctrl+C dropped"
-fi
 
 grim "$out/moseygui.png"
 

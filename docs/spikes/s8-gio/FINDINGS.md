@@ -181,6 +181,13 @@ not checked.
 Cause 2 can also touch a user: a key that comes in the same moment as
 the window's first focus is lost. This is open (§9).
 
+The first CI run found one more fault, not in the keys. bash starts a
+background job with SIGINT ignored. moseygui, the server roles and the
+session's shell all kept that, so Ctrl+C did not stop `cat` under dash.
+The smoke test now starts moseygui with `env --default-signal=INT`. On
+macOS, `internal/spawn` gives the shell every signal at its default; on
+Linux nothing does. This is open (§9).
+
 ## 6. What Gio does not give
 
 Checked in the source of gioui.org v0.10.3:
@@ -258,6 +265,9 @@ Do not port:
 - Why Gio's router drops the input handler's focus in the first frame,
   so that keys that come with the window's first focus are lost (§5.1,
   cause 2). Fix it in the Gio fork (G14).
+- On Linux, a local session's shell keeps a SIGINT that was ignored when
+  mosey started (§5.1). Set every signal to its default for the shell,
+  as `internal/spawn` does on macOS.
 - The cause of the 31.9 ms frame (§4).
 - Which software path draws in the headless harness (§3).
 - Missing CJK glyphs on NixOS (GO4): the font fallback showed boxes.
