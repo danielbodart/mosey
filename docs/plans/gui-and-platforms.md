@@ -176,6 +176,16 @@ platforms get it too ("batteries included").
 
 ### 6.1 The client: no spike
 
+The client comes in two stages (Dan, 2026-11-30):
+
+1. **The terminal client first,** as on Linux. A Windows Terminal profile
+   runs `mosey.exe -new` or `mosey.exe HOST`, as GNOME Terminal runs
+   `mosey -new -close-if-idle` today. This gives tabs, scrollback and the
+   title at once, and proves the client on Windows in another terminal.
+2. **Then moseygui,** for the same window on every platform: the bar
+   colours from the marks, the two-line title and the other §3 features
+   that Windows Terminal cannot show.
+
 - **Terminal client.** Use a recent `golang.org/x/term`, which turns on
   VT input (Go issue 68830). Turn on VT output with
   `golang.org/x/sys/windows`. Set the code page to UTF-8.
@@ -222,7 +232,8 @@ platforms get it too ("batteries included").
 3. moseygui on macOS: one binary, built on dan-mac or a macOS runner.
 4. S10, SSH in Go.
 5. S9, Android.
-6. The Windows client, in a terminal and as a GUI.
+6. The Windows client: first the terminal client in a Windows Terminal
+   profile, then moseygui (§6.1).
 7. S12, the Windows server.
 8. galley as a Gio app, and iOS when there is a device.
 
