@@ -29,6 +29,9 @@ type Options struct {
 	// No line carries it (D8 V1).
 	Version  string
 	Terminal terminal.Terminal
+	// Painter, if set, is the Session's (Session.Painter): a GUI draws
+	// the session in its window. Nil draws on Terminal.
+	Painter Painter
 	// Stderr is where the user reads what happens before raw mode: ssh's
 	// filtered stderr and the notices of bootstrap.md §7.2. Never written
 	// once the session's screen is up.
@@ -201,6 +204,7 @@ func Run(ctx context.Context, o Options) error {
 		Credential:   credentialFrom(line),
 		Key:          key,
 		Terminal:     o.Terminal,
+		Painter:      o.Painter,
 		Log:          o.Log,
 		Capabilities: render.FromEnv(o.Getenv),
 		Agent:        b.forward,

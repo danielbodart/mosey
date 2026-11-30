@@ -23,6 +23,25 @@ import (
 
 // Session is the client after the bootstrap: what Run does once it has a
 // credential, and what the end-to-end tests run on netsim.
+// Painter draws the screens of a session. render.Renderer is the one for
+// a terminal; a GUI client brings its own, so that both draw the same
+// screen.Grid from the same session code.
+type Painter interface {
+	// Render draws g, the newest screen with prediction and any status
+	// line over it. g is the caller's: a painter that keeps it past the
+	// call keeps a Clone.
+	Render(g *screen.Grid) error
+	// Invalidate says the next Render must draw everything, not only
+	// what changed.
+	Invalidate()
+	// Enter is called once before the first Render, and Leave once after
+	// the last.
+	Enter() error
+	Leave() error
+	// Resize tells it the size it draws at, in cells.
+	Resize(cols, rows int)
+}
+
 type Session struct {
 	// Conn is the UDP socket, which the transport then owns: a
 	// *net.UDPConn in production, a *netsim.Conn in tests.
@@ -38,6 +57,11 @@ type Session struct {
 	// the locale's UTF-8 among it: without it the renderer writes no byte
 	// at or above 0x80 (screen.md §8.3).
 	Capabilities render.Capabilities
+	// Painter, if set, draws the session's screens in place of the
+	// renderer on Terminal: a window's painter, for a GUI client (spike
+	// S8). Terminal still gives the size, its changes and the keys, and
+	// nothing is written to it. Nil draws on Terminal with render.
+	Painter Painter
 	// Agent, if set, forwards the user's agent: the client offers the
 	// agent channel and serves the ones the server opens (agent.md §3).
 	// Nil is no agent: the channel is not offered, so none can be opened.
@@ -158,8 +182,12 @@ func (s *Session) Run(ctx context.Context) error {
 	}
 	defer s.Terminal.Restore()
 
-	paint := render.New(s.Terminal, s.Capabilities)
-	paint.SetRemote(s.Remote)
+	paint := s.Painter
+	if paint == nil {
+		r := render.New(s.Terminal, s.Capabilities)
+		r.SetRemote(s.Remote)
+		paint = r
+	}
 	if cols, rows, err := s.Terminal.Size(); err == nil {
 		// The renderer clips to the local size (screen.md §8.3); after
 		// this, the loop tells it of every change.
