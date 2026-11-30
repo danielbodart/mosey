@@ -1,4 +1,4 @@
-package main
+package app
 
 // `mosey --serve` is the server, started over SSH by the client: with no
 // role it is the launcher, which reads the client's line from stdin, starts
@@ -56,7 +56,7 @@ func serveRole(arg string) (role string, ok bool) {
 
 // runServer runs `mosey --serve[=role]`: args are the arguments, the
 // --serve flag first.
-func runServer(role string, self startup.Process, args []string) {
+func runServer(o Options, role string, self startup.Process, args []string) {
 	if role == "protocol" || role == "install" {
 		// Neither needs the executable's path, and install runs from a
 		// file that is about to be renamed.
@@ -90,7 +90,7 @@ func runServer(role string, self startup.Process, args []string) {
 	case "spawner":
 		err = server.RunSpawner(ctx, os.NewFile(ipcFD, "ipc"), server.SpawnerConfig{
 			Self:    self,
-			Version: version,
+			Version: o.Version,
 		})
 	case "proto":
 		err = server.RunProto(ctx, os.NewFile(ipcFD, "ipc"), log)

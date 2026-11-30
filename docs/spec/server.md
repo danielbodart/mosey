@@ -6,7 +6,7 @@ each other, byte by byte, the grammar proto holds emu's replies to, the
 sandbox each role runs in and the order it is entered, how the roles are
 supervised, the KILL soak CI gate, and how the platform layer does
 macOS. The code in `internal/server`, `internal/ipc`, `internal/pty`,
-`internal/sandbox` and `cmd/mosey/server.go` is written from it.
+`internal/sandbox` and `internal/app/server.go` is written from it.
 
 PLAN §2 is locked; where this spec cites a decision, the decision wins.
 Where the architecture interfaces must change to match it, §11 lists the
@@ -46,7 +46,7 @@ the same file, re-executed with a flag. A plain word never selects a role
 | `mosey --serve=list` | **lister**: reads every session's greeting (§2.6) and prints one line each (`bootstrap.md` §9.4) | no | instant |
 
 Any other `--serve=` value prints `mosey --serve: unknown role` and exits
-2 (already in `cmd/mosey/server.go`).
+2 (already in `internal/app/server.go`).
 
 ### 1.1 Why a launcher
 
@@ -247,7 +247,7 @@ Both are started the same way:
   (§9) passes `MOSEY_SOAK_*` and nothing else.
 - stdin and stdout `/dev/null`; stderr the write end of a pipe the
   spawner reads (§6.4); `ExtraFiles`: exactly one, the role's seqpacket
-  socket, which arrives as fd 3 (`ipcFD` in `cmd/mosey/server.go`).
+  socket, which arrives as fd 3 (`ipcFD` in `internal/app/server.go`).
 - `SysProcAttr{Pdeathsig: SIGKILL}` (Linux), so a spawner that is
   SIGKILLed takes its roles with it. `Pdeathsig` fires when the thread
   that forked the child exits, not the process (S4 §3.2, measured), so
@@ -1906,7 +1906,7 @@ developer rights. To measure if the flag goes on across `fork` and
 Not yet agreed; each is for server-proc (or the owner named) to settle
 and record in `architecture.md`:
 
-1. **Roles.** `cmd/mosey/server.go`: `--serve` becomes the launcher and a
+1. **Roles.** `internal/app/server.go`: `--serve` becomes the launcher and a
    new `--serve=spawner` role is the spawner (§1.1). `server.Spawner.Run`
    becomes the launcher's main; the spawner's main is new (for example
    `server.RunSpawner(ctx, ipcFD)`), and `Spawner` gains `BindAddr` for

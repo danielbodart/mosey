@@ -53,7 +53,8 @@ decision wins.
 | `internal/install` | `mosey --serve=install`: puts an uploaded copy at `~/.local/bin/mosey` safely (D7, `bootstrap.md` §4.7.7) | server host (one-shot) | **bootstrap-client** | `doc.go`, `install.go`, `install_unix.go` |
 | `internal/terminal` | The client's own tty: raw mode, size, SIGWINCH | client | **bootstrap-client** | `terminal.go` |
 | `internal/client` | `mosey host`, or `mosey localhost` for this machine with no ssh (`bootstrap.md` §2.2): bootstrap (copying mosey over first if need be, D7), then `Session` (SSP + render + input) | client | **bootstrap-client** | `client.go`, `upload.go` |
-| `cmd/mosey` | The one binary: `main.go` is the client (`mosey host`), `server.go` the server (`mosey --serve`, re-executing itself as `mosey --serve=proto` and `mosey --serve=emu`; a flag, so it never collides with a host called server) | | **bootstrap-client** (`main.go`), **server-proc** (`server.go`) | `main.go`, `server.go` |
+| `internal/app` | The mosey command: `main.go` is the client (`mosey host`) and its command line, `server.go` the server (`mosey --serve`, re-executing itself as `mosey --serve=proto` and `mosey --serve=emu`; a flag, so it never collides with a host called server). A package, so a GUI build runs the same code with its own `Frontend` (spike S8) | | **bootstrap-client** (`main.go`), **server-proc** (`server.go`) | `doc.go`, `main.go`, `server.go` |
+| `cmd/mosey` | The one static binary: `app.Main` with the build's version | | **bootstrap-client** | `main.go` |
 | `internal/e2e` | End-to-end tests: netsim + synctest in process, and real binaries over loopback through a throwaway sshd | tests only | **bootstrap-client** (integrator) | `doc.go` |
 
 Each owner writes their spec section in `docs/spec/` **before** the code
@@ -93,7 +94,8 @@ install                         (bootstrap)     -- the size bound and InstallPat
 terminal                        ()
 server                          (all of the above but client, terminal, render)
 client                          (all of the above but server, pty, sandbox, spawn, ipc, emu)
-cmd/mosey                       (client, server, install, bootstrap, terminal, nocore, predict, startup)
+app                             (client, server, install, bootstrap, terminal, nocore, predict, startup)
+cmd/mosey                       (app)
 e2e                             (everything; tests only)
 ```
 

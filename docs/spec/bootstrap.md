@@ -1,7 +1,7 @@
 # Bootstrap: start a session over SSH
 
 Owner: **bootstrap-client**. Packages: `internal/bootstrap`, `internal/client`
-(its bootstrap half), `cmd/mosey/main.go`. The server half of each step is
+(its bootstrap half), `internal/app/main.go`. The server half of each step is
 in `internal/server`, and `server.md` specifies it. This document says what
 the server must do *as seen from the SSH channel*.
 
@@ -1868,7 +1868,7 @@ message (§10). It does not log it.
   raw mode. It never falls back to stderr.
 - Everything from ssh that reaches the log goes through the §6.5 filter
   first. Every log line is one line (the text handler quotes values).
-- `cmd/mosey/main.go` today builds its logger on `os.Stderr`. That must
+- `internal/app/main.go` today builds its logger on `os.Stderr`. That must
   change to this rule when the bootstrap lands (listed in §15).
 
 ---
@@ -3595,7 +3595,7 @@ only this file.
    and §2 must name the launcher (`mosey --serve`) and the spawner
    (`mosey --serve=spawner`). They must remove "the spawner detaches with
    setsid". `server.md` §11 item 1 already lists this. It lands in one
-   commit with the new role of `cmd/mosey/server.go`.
+   commit with the new role of `internal/app/server.go`.
 8. **The Go interface (major). Fixed here; stubs and architecture.md are
    elsewhere.** New §10.1 gives every exported type, signature and error.
    These include `ErrorLine`, `Config`, `SSH.Resolve`,
@@ -3613,7 +3613,7 @@ only this file.
    - The proxy note of §7.2 is a message that the client prints before
      raw mode.
 
-   *Elsewhere:* the `os.Stderr` handler of `cmd/mosey/main.go` changes
+   *Elsewhere:* the `os.Stderr` handler of `internal/app/main.go` changes
    when the bootstrap lands.
 10. **Exit 127 under csh and nu (major). Fixed, and checked.** Confirmed
     [shells]: tcsh 6.24.16 and nushell 0.112.2 exit 1 for a missing
