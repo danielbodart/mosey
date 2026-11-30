@@ -1,0 +1,182 @@
+package main
+
+import (
+	"log"
+	"runtime/debug"
+	"sync"
+
+	gioapp "gioui.org/app"
+	"gioui.org/font"
+	"gioui.org/io/event"
+	"gioui.org/io/key"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/text"
+	"gioui.org/unit"
+
+	"github.com/danielbodart/mosey/internal/app"
+	"github.com/danielbodart/mosey/internal/client"
+	"github.com/danielbodart/mosey/internal/gui/keys"
+	"github.com/danielbodart/mosey/internal/screen"
+	"github.com/danielbodart/mosey/internal/terminal"
+)
+
+// window is the frontend: one Gio window that is both the session's
+// terminal (its keys and size) and its painter (its screens).
+type window struct {
+	w *gioapp.Window
+
+	keys *keys.Queue
+	// resized gets a value when the size in cells changes; sized is
+	// closed once the first frame has measured the window, so that the
+	// session starts at the window's real size.
+	resized   chan struct{}
+	sized     chan struct{}
+	sizedOnce sync.Once
+
+	shaper *text.Shaper
+	mono   font.Font
+	// cellW is one cell's width, the font's advance, which is a fraction
+	// of a pixel: a run of text is drawn at that advance, so every cell
+	// is placed at it too, or runs drift apart. cellH is whole pixels.
+	cellW float32
+	cellH int
+
+	mu sync.Mutex
+	// grid is the newest screen; cols and rows are the window's size in
+	// cells. Both are shared between the session's goroutine and the
+	// window's.
+	grid       *screen.Grid
+	cols, rows int
+	title      string
+}
+
+var (
+	_ app.Frontend      = (*window)(nil)
+	_ terminal.Terminal = (*window)(nil)
+	_ client.Painter    = (*window)(nil)
+)
+
+func newWindow() *window {
+	return &window{
+		keys:    keys.NewQueue(),
+		resized: make(chan struct{}, 1),
+		sized:   make(chan struct{}),
+	}
+}
+
+// fontSize is the text size. Font zoom comes later (§3.6).
+const fontSize = unit.Sp(14)
+
+// Open opens the window and waits for its first frame. app.Main calls it
+// only for a session, after -h, -list and the other commands that print
+// and end, so those never open a window.
+func (w *window) Open() (terminal.Terminal, client.Painter, error) {
+	faces, err := fonts()
+	if err != nil {
+		return nil, nil, err
+	}
+	w.shaper = text.NewShaper(text.WithCollection(faces))
+	w.mono = font.Font{Typeface: typeface}
+	w.w = new(gioapp.Window)
+	w.w.Option(gioapp.Title("mosey"), gioapp.Size(unit.Dp(800), unit.Dp(480)))
+	go w.loop()
+	<-w.sized
+	return w, w, nil
+}
+
+// The terminal half: what the session reads the keys and the size from.
+
+// Read gives the keys. When the window closes it gives io.EOF, a
+// terminal's end, so the client detaches (G8).
+func (w *window) Read(p []byte) (int, error) { return w.keys.Read(p) }
+
+// Write gets nothing: a session with a painter draws through it.
+func (w *window) Write(p []byte) (int, error) { return len(p), nil }
+
+func (w *window) Size() (int, int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.cols, w.rows, nil
+}
+
+func (w *window) Resized() <-chan struct{} { return w.resized }
+func (w *window) Raw() error               { return nil }
+func (w *window) Restore() error           { return nil }
+
+// The painter half: what the session draws with.
+
+// Render takes a new screen and asks for a frame.
+func (w *window) Render(g *screen.Grid) error {
+	w.mu.Lock()
+	w.grid = g.Clone()
+	title := g.Title
+	w.mu.Unlock()
+	if title != w.title {
+		w.title = title
+		name := "mosey"
+		if title != "" {
+			name = title
+		}
+		w.w.Option(gioapp.Title(name))
+	}
+	w.w.Invalidate()
+	return nil
+}
+
+func (w *window) Invalidate()     {} // every frame draws everything
+func (w *window) Enter() error    { return nil }
+func (w *window) Leave() error    { return nil }
+func (w *window) Resize(int, int) {}
+
+// loop is the window's event loop.
+func (w *window) loop() {
+	var tag int
+	var ops op.Ops
+	for {
+		switch e := w.w.Event().(type) {
+		case gioapp.DestroyEvent:
+			if e.Err != nil {
+				log.Print("moseygui: ", e.Err)
+			}
+			w.keys.Close()
+			return
+		case gioapp.ConfigEvent:
+			keylogf("window focused=%v", e.Config.Focused)
+		case gioapp.FrameEvent:
+			gtx := gioapp.NewContext(&ops, e)
+			w.input(gtx, &tag)
+			w.layout(gtx)
+			event.Op(gtx.Ops, &tag)
+			key.InputHintOp{Tag: &tag, Hint: key.HintAny}.Add(gtx.Ops)
+			e.Frame(gtx.Ops)
+		}
+	}
+}
+
+// layout measures the window in cells, tells the session of a new size,
+// and draws the newest screen.
+func (w *window) layout(gtx layout.Context) {
+	w.metrics(gtx)
+	cols := max(int(float32(gtx.Constraints.Max.X)/w.cellW), 2)
+	rows := max(gtx.Constraints.Max.Y/w.cellH, 1)
+
+	w.mu.Lock()
+	if cols != w.cols || rows != w.rows {
+		w.cols, w.rows = cols, rows
+		select {
+		case w.resized <- struct{}{}:
+		default:
+		}
+	}
+	g := w.grid
+	w.mu.Unlock()
+	w.sizedOnce.Do(func() {
+		close(w.sized)
+		// At start Gio parses the fonts and scans the system's fonts for
+		// fallback, and that garbage otherwise stays in the process for
+		// minutes (S8 §4). Give it back once.
+		go debug.FreeOSMemory()
+	})
+	w.draw(gtx, g)
+}

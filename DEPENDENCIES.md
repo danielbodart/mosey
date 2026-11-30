@@ -109,6 +109,46 @@ Naming it directly brings its own `go.mod` into the graph, which moved
 the indirect `golang.org/x/sync` from v0.22.0 to v0.25.0 (ultraviolet's
 `errgroup`, emu role only).
 
+## moseygui's module only (`cmd/moseygui/go.mod`)
+
+`cmd/moseygui` is a Go module of its own, so nothing here is in the root
+`go.mod`, and the static `mosey` does not link any of it (G2 in
+`docs/plans/gui-and-platforms.md`).
+
+### `gioui.org`, from the fork `github.com/danielbodart/gio` (Unlicense or MIT)
+
+The GUI toolkit (G12, locked by Dan on 2026-11-30): the window, keys with
+an IME, the clipboard and text drawing, on Wayland, macOS, Windows and
+Android.
+
+- **Why it, from S8:** pure Go on Windows, native on Wayland, and the IME
+  edit model that Android swipe needs. Fyne, Ebitengine, GTK4 with VTE, a
+  web view and Rust were each worse on one of these. A key reached the
+  frame in a median of 2.3 ms with software rendering
+  (`docs/spikes/s8-gio/FINDINGS.md`).
+- **Why a fork (G14):** Gio lacks the Wayland primary selection and file
+  drop, and it skipped Mesa's software Vulkan. The fork is Gio main with
+  mosey's patches on its `mosey` branch. Its module path stays
+  `gioui.org`, so each patch applies to Gio as it is. Each patch also
+  goes upstream, by email to Gio's sr.ht list.
+- **It needs cgo** on Linux (Wayland, xkbcommon, EGL) and macOS (AppKit,
+  Metal). On Linux the C libraries are static archives inside the binary
+  (`nix/gui-build.nix`), so the binary needs only `libc.so.6` and
+  `libEGL.so.1`.
+- **Risk:** one main maintainer. mosey uses a thin part of Gio, behind
+  the `app.Frontend` and `client.Painter` seam, and the logic is in
+  `internal/gui`, so the layer can be replaced.
+- **Its own dependencies** (indirect): `gioui.org/shader`,
+  `github.com/go-text/typesetting` (text shaping),
+  `github.com/godbus/dbus/v5` (desktop settings on Linux),
+  `golang.org/x/exp/shiny` and `golang.org/x/image`.
+
+### JetBrains Mono 2.304 (SIL OFL 1.1)
+
+Not a Go module: the font, inside the binary (G6), from nixpkgs'
+`jetbrains-mono`. Its four static styles and `OFL.txt` are in
+`cmd/moseygui/fonts/`. A release carries `OFL.txt`.
+
 ## In the standard library, with a known gap
 
 ### `crypto/hpke`: X-Wing (ML-KEM-768 + X25519)
