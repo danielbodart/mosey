@@ -138,11 +138,19 @@ func openPTY(t *testing.T) (master, slave *os.File) {
 	return m, s
 }
 
-// screenLog collects what a pty's master reads, for waiting on.
+// screenLog collects what a pty's master reads, for waiting on. It also
+// answers as a terminal does when the client asks for its colours
+// (bootstrap.md §6.2.1): colors, the answers to OSC 10, 11 and 4, then
+// DA1's, so no client waits for a terminal that never answers.
 type screenLog struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
+	mu     sync.Mutex
+	buf    bytes.Buffer
+	colors string
+	asked  int
 }
+
+// da1Query is the end of the client's colour query.
+const da1Query = "\x1b[c"
 
 func (s *screenLog) collect(r *os.File) {
 	b := make([]byte, 4096)
@@ -150,7 +158,15 @@ func (s *screenLog) collect(r *os.File) {
 		n, err := r.Read(b)
 		s.mu.Lock()
 		s.buf.Write(b[:n])
+		var answer string
+		if q := strings.Count(s.buf.String(), da1Query); q > s.asked {
+			s.asked = q
+			answer = s.colors + "\x1b[?62;22c"
+		}
 		s.mu.Unlock()
+		if answer != "" {
+			r.Write([]byte(answer))
+		}
 		if err != nil {
 			return
 		}

@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/danielbodart/mosey/internal/hostname"
+	"github.com/danielbodart/mosey/internal/screen"
 )
 
 // The three lines of bootstrap.md §6. Their sizes are fixed so that every
@@ -167,6 +168,13 @@ type ClientLine struct {
 	// Marshal leaves out one that is not a hostname.ValidClaim, and the
 	// parser drops one, so a bad name is no name, never a refused line.
 	Host string
+	// Colors are the client terminal's foreground, background and 16
+	// palette colours (G7, §6.2.1), each an RGB colour or DefaultColor
+	// for one the client does not know. They only describe: Marshal
+	// writes no field when none is known, and writes a colour of another
+	// form as not known; the parser drops a field that is not §6.2's
+	// grammar, so bad colours are no colours, never a refused line.
+	Colors screen.Colors
 }
 
 // CredentialLine is what the server prints on ssh's stdout (§6.3).
@@ -262,7 +270,7 @@ var b64 = base64.RawURLEncoding.Strict()
 // that does not know it refuses the line rather than start a session
 // that does something else; cols, rows and env only describe the client.
 var clientSpec = lineSpec{
-	"agent": true, "attach": true, "cmd": true, "cols": false, "dir": true,
+	"agent": true, "attach": true, "cmd": true, "colors": false, "cols": false, "dir": true,
 	"env": false, "host": false, "public": true, "rows": false, "type": true,
 }
 
@@ -278,6 +286,10 @@ func MarshalClientLine(c ClientLine) []byte {
 	w.add("attach", true, c.attach())
 	if c.Command != "" {
 		w.addB64("cmd", true, []byte(c.Command))
+	}
+	// Only an RGB colour is written, so the field goes only with one.
+	if v := appendColors(nil, c.Colors); len(v) > colorEntries-1 {
+		w.add("colors", false, string(v))
 	}
 	w.add("cols", false, strconv.Itoa(int(c.Cols)))
 	if c.Dir != "" {
@@ -343,6 +355,7 @@ func ParseClientLine(line []byte) (ClientLine, error) {
 		p.stripped = replaceField(p.stripped, "env", f, kept)
 	}
 	c.Host = optionalHost(&p, "host", true)
+	c.Colors = optionalColors(&p)
 	if c.Dir, err = optionalText(p, "dir", ValidDir); err != nil {
 		return ClientLine{}, err
 	}
@@ -882,4 +895,84 @@ func addressRule(a netip.Addr) string {
 		return "the limited broadcast address"
 	}
 	return ""
+}
+
+// colorEntries is how many colours a colors field holds: the foreground,
+// the background and palette 0..15 (§6.2).
+const colorEntries = 2 + 16
+
+// appendColors writes §6.2's colors value: 18 entries, each rrggbb in
+// lower-case hex, or empty for a colour that is not an RGB colour, joined
+// by commas.
+func appendColors(b []byte, c screen.Colors) []byte {
+	const digits = "0123456789abcdef"
+	all := append([]screen.Color{c.Foreground, c.Background}, c.Palette[:]...)
+	for i, col := range all {
+		if i > 0 {
+			b = append(b, ',')
+		}
+		if r, g, bl, ok := col.IsRGB(); ok {
+			for _, v := range []uint8{r, g, bl} {
+				b = append(b, digits[v>>4], digits[v&0xf])
+			}
+		}
+	}
+	return b
+}
+
+// parseColors reads §6.2's colors value. It is false for anything else,
+// and for a value with no colour known, which the marshaller never
+// writes.
+func parseColors(f []byte) (screen.Colors, bool) {
+	// The longest value is 18 entries of 6 digits and 17 commas; check the
+	// length before splitting anything.
+	if len(f) > colorEntries*7-1 {
+		return screen.Colors{}, false
+	}
+	entries := bytes.Split(f, []byte{','})
+	if len(entries) != colorEntries {
+		return screen.Colors{}, false
+	}
+	var all [colorEntries]screen.Color
+	for i, e := range entries {
+		if len(e) == 0 {
+			continue
+		}
+		if len(e) != 6 {
+			return screen.Colors{}, false
+		}
+		var v [3]uint8
+		for j := range 6 {
+			d := e[j]
+			var n uint8
+			switch {
+			case d >= '0' && d <= '9':
+				n = d - '0'
+			case d >= 'a' && d <= 'f':
+				n = d - 'a' + 10
+			default:
+				return screen.Colors{}, false
+			}
+			v[j/2] = v[j/2]<<4 | n
+		}
+		all[i] = screen.RGB(v[0], v[1], v[2])
+	}
+	c := screen.Colors{Foreground: all[0], Background: all[1], Palette: [16]screen.Color(all[2:])}
+	return c, c.Known()
+}
+
+// optionalColors reads §6.2's colors. Absent or not its grammar is no
+// colours, and a present field that is dropped is cut from the stripped
+// line, so the line is canonical without it: the field only describes,
+// and a later client may send another form (G7).
+func optionalColors(p *parsed) screen.Colors {
+	f, ok := p.known["colors"]
+	if !ok {
+		return screen.Colors{}
+	}
+	if c, ok := parseColors(f); ok {
+		return c
+	}
+	p.stripped = replaceField(p.stripped, "colors", f, nil)
+	return screen.Colors{}
 }

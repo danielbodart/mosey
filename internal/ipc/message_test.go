@@ -20,25 +20,29 @@ func examples() []Message {
 	for i := range pal {
 		pal[i] = 1<<24 | uint32(i)
 	}
+	colors := Colors{Foreground: 2<<24 | 0xffffff, Background: 1<<24 | 255, Palette: pal}
 	return []Message{
 		Start{Cols: 1, Rows: 1, Port: 1, ClientPublic: key(), Name: "s"},
 		Start{Cols: MaxCols, Rows: MaxRows, Port: 65535, Addr: netip.MustParseAddr("192.0.2.1"), ClientPublic: key(), Name: "s"},
 		Start{Cols: 80, Rows: 24, Port: 60001, Addr: netip.MustParseAddr("2001:db8::1"), ClientPublic: key(), Name: strings.Repeat("n", MaxSessionName)},
 		Start{Cols: 80, Rows: 24, Port: 60001, Addr: netip.MustParseAddr("2001:db8::1"), ClientPublic: key(), Name: strings.Repeat("n", MaxSessionName), ClientHost: strings.Repeat("h", hostname.Max)},
 		Start{Cols: 1, Rows: 1, Port: 1, ClientPublic: key(), Name: "s", ClientHost: "blade"},
+		Start{Cols: 1, Rows: 1, Port: 1, ClientPublic: key(), Name: "s", Colors: colors, ClientHost: "blade"},
 		EmuLink{Generation: 1, Reason: EmuFirst},
 		EmuLink{Generation: 2, Reason: EmuSignalled, Status: -31},
 		EmuLink{Generation: 0xffffffff, Reason: EmuKilled, Status: 0x7fffffff},
 		ShellExit{Status: 0}, ShellExit{Status: -9}, ShellExit{Status: 255},
 		AgentConn{},
 		Resume{ClientPublic: key()}, Resume{ClientPublic: key(), ClientHost: "desktop.lan"},
+		Resume{ClientPublic: key(), Colors: colors, ClientHost: "desktop.lan"},
 		EmuPaused{Seconds: 1}, EmuPaused{Seconds: MaxEmuPause},
 		Root{Root: false}, Root{Root: true},
 		Init{Cols: 1, Rows: 1, ScrollbackCells: 1},
-		Init{Cols: MaxCols, Rows: MaxRows, ScrollbackCells: MaxScrollbackCells, Foreground: 2<<24 | 0xffffff, Background: 1<<24 | 255, Palette: pal},
+		Init{Cols: MaxCols, Rows: MaxRows, ScrollbackCells: MaxScrollbackCells, Colors: colors},
 		Output{Data: []byte{0}}, Output{Data: bytes.Repeat([]byte{0x1b}, MaxOutput)},
 		Resize{Cols: 1, Rows: 1}, Resize{Cols: MaxCols, Rows: MaxRows},
 		Flush{},
+		Recolor{}, Recolor{Colors: colors},
 		Update{}, Update{More: true, Fragment: bytes.Repeat([]byte{1}, MaxFragment)}, Update{Held: true, Fragment: []byte{2}},
 		Replies{Data: []byte{0x1b}}, Replies{Data: bytes.Repeat([]byte{'a'}, MaxReplies)},
 		Credential{Line: line(1)}, Credential{Line: line(MaxCredentialLine)},
@@ -132,7 +136,7 @@ func fixedOrMax(t byte) int {
 	case typeFailed:
 		return 1 + MaxFailed
 	case typeStart:
-		return 27 + PublicKeySize + MaxSessionName + hostname.Max
+		return 27 + PublicKeySize + MaxSessionName + colorsSize + hostname.Max
 	}
 	return 0
 }
@@ -144,7 +148,7 @@ func fixedOrMin(t byte) int {
 	case typeUpdate, typeExit:
 		return 2
 	case typeStart:
-		return 9 + PublicKeySize
+		return 9 + PublicKeySize + colorsSize
 	}
 	return 1 << 20
 }
@@ -174,9 +178,12 @@ func TestFieldsOutOfRangeAreRefused(t *testing.T) {
 		Init{Cols: 0, Rows: 1, ScrollbackCells: 1},
 		Init{Cols: 1, Rows: 1, ScrollbackCells: 0},
 		Init{Cols: 1, Rows: 1, ScrollbackCells: MaxScrollbackCells + 1},
-		Init{Cols: 1, Rows: 1, ScrollbackCells: 1, Foreground: 1},
-		Init{Cols: 1, Rows: 1, ScrollbackCells: 1, Background: 1<<24 | 256},
-		Init{Cols: 1, Rows: 1, ScrollbackCells: 1, Palette: [16]uint32{15: 3 << 24}},
+		Init{Cols: 1, Rows: 1, ScrollbackCells: 1, Colors: Colors{Foreground: 1}},
+		Init{Cols: 1, Rows: 1, ScrollbackCells: 1, Colors: Colors{Background: 1<<24 | 256}},
+		Init{Cols: 1, Rows: 1, ScrollbackCells: 1, Colors: Colors{Palette: [16]uint32{15: 3 << 24}}},
+		Recolor{Colors: Colors{Foreground: 1}}, Recolor{Colors: Colors{Palette: [16]uint32{0: 2<<24 | 1<<24}}},
+		Start{Cols: 1, Rows: 1, Port: 1, ClientPublic: key(), Name: "s", Colors: Colors{Background: 4 << 24}},
+		Resume{ClientPublic: key(), Colors: Colors{Palette: [16]uint32{7: 0xff}}},
 		Output{}, Output{Data: make([]byte, MaxOutput+1)},
 		Resize{Cols: 1, Rows: 0},
 		Update{More: true, Held: true},

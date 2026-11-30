@@ -18,6 +18,7 @@ import (
 	"github.com/danielbodart/mosey/internal/handshake"
 	"github.com/danielbodart/mosey/internal/predict"
 	"github.com/danielbodart/mosey/internal/render"
+	"github.com/danielbodart/mosey/internal/screen"
 	"github.com/danielbodart/mosey/internal/terminal"
 )
 
@@ -130,6 +131,14 @@ func Run(ctx context.Context, o Options) error {
 		o.Log.Debug("terminal size", "err", err)
 	}
 	size := clampSize(cols, rows)
+	// The terminal's colours, asked once, before ssh can need the
+	// terminal: every attach of this process sends them, R3's reconnects
+	// too, which cannot ask while the session reads the terminal (G7,
+	// bootstrap.md §6.2.1).
+	var colors screen.Colors
+	if c, ok := o.Terminal.(terminal.Colorer); ok {
+		colors = c.Colors()
+	}
 	env, dropped := bootstrap.ClientEnv(o.Getenv)
 	if len(dropped) > 0 {
 		o.Log.Debug("environment not sent: values the line cannot carry", "names", dropped)
@@ -146,6 +155,7 @@ func Run(ctx context.Context, o Options) error {
 			Rows:    uint16(size.Rows),
 			Env:     env,
 			Host:    o.Host,
+			Colors:  colors,
 			Public:  key.PublicKey(),
 		},
 		stderr: o.Stderr,
@@ -212,7 +222,7 @@ func Run(ctx context.Context, o Options) error {
 		Name:         line.Name,
 		Destination:  where(o.SSH),
 		Remote:       remoteMark(o.SSH),
-		Reconnect:    reconnector(o, line.SessionID),
+		Reconnect:    reconnector(o, line.SessionID, colors),
 		CloseIfIdle:  o.CloseIfIdle,
 	}
 	// The Session has its own copy, which dial wipes once msg1 is built
@@ -251,7 +261,7 @@ func udpTo(ctx context.Context, line bootstrap.CredentialLine, cfg bootstrap.Con
 // bootstrap through the user's ssh, in batch mode so nothing is asked,
 // its stderr to the log alone (the screen is up), copying nothing over,
 // resuming session sid only if it is detached or still held by holder.
-func reconnector(o Options, sid [16]byte) func(context.Context, [8]byte) (*Reattach, error) {
+func reconnector(o Options, sid [16]byte, colors screen.Colors) func(context.Context, [8]byte) (*Reattach, error) {
 	return func(ctx context.Context, holder [8]byte) (*Reattach, error) {
 		key, err := handshake.NewOneShotKey()
 		if err != nil {
@@ -279,6 +289,7 @@ func reconnector(o Options, sid [16]byte) func(context.Context, [8]byte) (*Reatt
 				Rows:      uint16(size.Rows),
 				Env:       env,
 				Host:      o.Host,
+				Colors:    colors,
 				Public:    key.PublicKey(),
 			},
 			stderr: &logLines{log: o.Log},

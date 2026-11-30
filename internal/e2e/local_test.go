@@ -69,8 +69,14 @@ func startLocalTTY(t *testing.T, ctty bool, name, mosey string, m *thisMachine, 
 // directory the test runs in.
 func startLocalAt(t *testing.T, ctty bool, dir, name, mosey string, m *thisMachine, agentSock string, flags []string, words ...string) *realClient {
 	t.Helper()
+	return startLocalOn(t, &screenLog{}, ctty, dir, name, mosey, m, agentSock, flags, words...)
+}
+
+// startLocalOn is startLocalAt on a terminal whose answers screen gives.
+func startLocalOn(t *testing.T, screen *screenLog, ctty bool, dir, name, mosey string, m *thisMachine, agentSock string, flags []string, words ...string) *realClient {
+	t.Helper()
 	master, slave := openPTY(t)
-	c := &realClient{t: t, label: name, master: master, screen: &screenLog{}, exited: make(chan error, 1), state: t.TempDir()}
+	c := &realClient{t: t, label: name, master: master, screen: screen, exited: make(chan error, 1), state: t.TempDir()}
 	c.cmd = command(mosey, append(append(slices.Clone(flags), "localhost"), words...)...)
 	c.cmd.Stdin, c.cmd.Stdout, c.cmd.Stderr = slave, slave, slave
 	c.cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: ctty}

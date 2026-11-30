@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/danielbodart/mosey/internal/bootstrap"
+	"github.com/danielbodart/mosey/internal/screen"
 )
 
 // localStandIn writes a `mosey` stand-in for a bootstrap with no ssh: it
@@ -185,7 +186,7 @@ func TestALocalReconnectRunsTheLauncherAgainWithNoSSH(t *testing.T) {
 		Log:      slog.New(slog.DiscardHandler),
 		Getenv:   func(name string) string { return map[string]string{"SSH_AUTH_SOCK": "/run/agent.sock"}[name] },
 	}
-	r, err := reconnector(o, sid)(t.Context(), [8]byte{7})
+	r, err := reconnector(o, sid, screen.Colors{})(t.Context(), [8]byte{7})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -86,12 +86,12 @@ render                          (screen)
 predict                         (screen; golang.org/x/text/width) -- never parses remote output (D9)
 emu                             (screen)
 startup                         ()
-bootstrap                       (startup, hostname) -- raw bytes; never handshake
+bootstrap                       (startup, hostname, screen) -- raw bytes; never handshake
 pty                             (startup)
 sandbox, nocore, spawn          ()
 ipc                             (hostname)
 install                         (bootstrap)     -- the size bound and InstallPath only
-terminal                        ()
+terminal                        (screen)        -- screen.Colors only (G7)
 server                          (all of the above but client, terminal, render)
 client                          (all of the above but server, pty, sandbox, spawn, ipc, emu)
 app                             (client, server, install, bootstrap, terminal, nocore, predict, startup)
@@ -420,8 +420,9 @@ for each new screen, `SetRTT(srtt)`, and `Overlay()`, the grid the
 renderer draws (`prediction.md` §16).
 
 **emu.** `Emulator` (`Write`, `Resize`, `Snapshot(*screen.Grid)`,
-`TakeReplies`, `Close`), and `Holder` (`Held`) for one that holds its
-screen under synchronised output; `emu.New(cols, rows, Options)` is tuios. The
+`TakeReplies`, `Close`), `Holder` (`Held`) for one that holds its
+screen under synchronised output, and `Recolorer` (`SetColors`) for one
+whose colour answers can change after it starts (G7); `emu.New(cols, rows, Options)` is tuios. The
 server's IPC-backed Emulator implements the same interface, which is what
 lets `server.Session` run in process for tests.
 
@@ -432,7 +433,10 @@ the shell runs, taking each new one the listener accepts (resume, D8;
 the listener has revoked the old one, D26) and outliving a client that
 detaches; it returns nil when the shell exited, or `ErrNoClient` if no
 client ever attached. `Minted` tells it a resume credential was minted,
-which keeps a never-attached session waiting.
+which keeps a never-attached session waiting. `Colors`, if set, gives
+the colours of the client whose credential a connection was made with,
+and the session gives them to the emulator on each attach (G7,
+`server.md` §3.6).
 `Launcher`, `RunSpawner`, `RunProto` and `RunEmu` are the roles' mains.
 
 **ipc.** `Pair()`, `Conn.Send(Message)`, `Conn.Recv()`; messages, with
@@ -440,7 +444,8 @@ fixed layouts and a fuzzed `Parse` (`server.md` §3): launcher↔spawner
 `ClientLine`, `Ready`, `Failed`; spawner→proto `Start`, `EmuLink`,
 `ShellExit`, `EmuPaused`, `Resume`, `Root`; proto→spawner `Credential`,
 `Attached{Peer}`, `Detached`, `KillEmu`, `Exit`; proto→emu `Init`,
-`Output`, `Resize`, `Flush`; emu→proto `Update`, `Replies`; and the
+`Output`, `Resize`, `Flush`, `Recolor`; `Start`, `Resume`, `Init` and
+`Recolor` carry `ipc.Colors`; emu→proto `Update`, `Replies`; and the
 stable attach protocol (`server.md` §2.8) `ClientLine`, `Ready`,
 `Failed`, `Hangup`, `HangupIfIdle`.
 
@@ -470,7 +475,11 @@ for absent fields.
 
 **terminal.** `Terminal` (`Read`, `Write`, `Size`, `Resized`, `Raw`,
 `Restore`); `Open(in, out)` leaves the mode alone, since the terminal
-stays cooked for ssh's prompts until the handshake is done.
+stays cooked for ssh's prompts until the handshake is done. `Colorer`
+(`Colors() screen.Colors`) is a terminal that can give its own
+colours: a GUI's knows them, and `TTY` asks its terminal with OSC 10, 11
+and 4 and a DA1 (`bootstrap.md` §6.2.1). `client.Run` asks it before the
+bootstrap and puts the colours in the `ClientLine` (G7).
 
 **client.** `Run(ctx, Options{SSH, Version, Terminal, Stderr, Log,
 Getenv, Attach, Name, Upload, Ask, Releases})` for the binary,

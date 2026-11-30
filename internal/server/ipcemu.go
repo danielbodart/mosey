@@ -88,8 +88,9 @@ func newIPCEmulator(cols, rows int, init ipc.Init, kill func(uint32, ipc.KillRea
 }
 
 var (
-	_ emu.Emulator = (*ipcEmulator)(nil)
-	_ emu.Holder   = (*ipcEmulator)(nil)
+	_ emu.Emulator  = (*ipcEmulator)(nil)
+	_ emu.Holder    = (*ipcEmulator)(nil)
+	_ emu.Recolorer = (*ipcEmulator)(nil)
 )
 
 // Changed is signalled whenever the mirror changes outside a request the
@@ -135,8 +136,8 @@ func (e *ipcEmulator) attach(m ipc.EmuLink) error {
 
 	e.mu.Lock()
 	cols, rows := e.cols, e.rows
-	e.mu.Unlock()
 	init := e.init
+	e.mu.Unlock()
 	init.Cols, init.Rows = uint16(cols), uint16(rows)
 	a, err := link.request(init)
 	if err == nil && a.replies != nil {
@@ -326,6 +327,30 @@ func (e *ipcEmulator) Flush() {
 			return violated("Replies to Flush")
 		}
 		return e.take(a, 0, nil)
+	})
+}
+
+// recolorAllowance is a Recolor request's reply allowance: tuios writes
+// at most one colour-scheme notice for one change of colours (server.md
+// §4.1).
+const recolorAllowance = 1
+
+// SetColors gives emu a new client's colours (G7, server.md §3.6): one
+// Recolor request, unless emu already has them. The next emu's Init
+// carries them too. While emu is down it only records them, as Resize
+// does.
+func (e *ipcEmulator) SetColors(c screen.Colors) {
+	ic := colorsToIPC(c)
+	e.mu.Lock()
+	same := e.init.Colors == ic
+	e.init.Colors = ic
+	down := e.link == nil
+	e.mu.Unlock()
+	if same || down {
+		return
+	}
+	e.do(ipc.Recolor{Colors: ic}, func(a answer) error {
+		return e.take(a, recolorAllowance, nil)
 	})
 }
 

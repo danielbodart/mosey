@@ -122,7 +122,7 @@ func (s *spawner) serveResume(f *os.File) error {
 	if err != nil {
 		return refuse(err)
 	}
-	r := resumeRequest{public: cl.Public, host: cl.Host, requester: cl.Holder, hasRequester: cl.HasHolder, reply: make(chan []byte, 1)}
+	r := resumeRequest{public: cl.Public, host: cl.Host, colors: cl.Colors, requester: cl.Holder, hasRequester: cl.HasHolder, reply: make(chan []byte, 1)}
 	timeout := time.NewTimer(T3)
 	defer timeout.Stop()
 	select {

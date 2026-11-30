@@ -221,6 +221,7 @@ type spawner struct {
 type resumeRequest struct {
 	public       []byte
 	host         string
+	colors       screen.Colors
 	requester    [8]byte
 	hasRequester bool
 	reply        chan []byte
@@ -352,7 +353,7 @@ func (s *spawner) bootstrap(ctx context.Context) error {
 	s.readCtl()
 	err = s.ctl.Send(ipc.Start{
 		Cols: uint16(cols), Rows: uint16(rows), Port: port, Addr: s.advertised,
-		ClientPublic: cl.Public, Name: s.name, ClientHost: cl.Host, UDP: udp, PTY: master,
+		ClientPublic: cl.Public, Name: s.name, Colors: colorsToIPC(cl.Colors), ClientHost: cl.Host, UDP: udp, PTY: master,
 	})
 	if err == nil {
 		err = s.ctl.Send(ipc.EmuLink{Generation: 1, Reason: ipc.EmuFirst, Conn: emuEnd})
@@ -861,7 +862,7 @@ func (s *spawner) supervise(ctx context.Context) error {
 		case f := <-s.agentConns:
 			s.passAgentConn(f)
 		case r := <-s.resumes:
-			if err := s.ctl.Send(ipc.Resume{ClientPublic: r.public, ClientHost: r.host}); err != nil {
+			if err := s.ctl.Send(ipc.Resume{ClientPublic: r.public, Colors: colorsToIPC(r.colors), ClientHost: r.host}); err != nil {
 				s.log.Warn("forwarding a resume to proto", "err", err)
 				close(r.reply)
 				continue

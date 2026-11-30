@@ -677,6 +677,7 @@ deny-all and cannot open `/proc`.
 | 0x11 | Output | proto → emu | 0 |
 | 0x12 | Resize | proto → emu | 0 |
 | 0x13 | Flush | proto → emu | 0 |
+| 0x14 | Recolor | proto → emu | 0 |
 | 0x20 | Update | emu → proto | 0 |
 | 0x21 | Replies | emu → proto | 0 |
 | 0x30 | Credential | proto → spawner | 0 |
@@ -720,9 +721,10 @@ Offsets and lengths in bytes.
 | 9 | 0, 4 or 16 | advertised address | §2.2; unmapped, not unspecified, no zone |
 | 9, 13 or 25 | 1216 | client public key | the X-Wing encapsulation key from the `ClientLine` [D20]; its length is `handshake`'s constant |
 | 1225, 1229 or 1241 | 1 + n | session name | its length n, 1..32, then the `sname` (`bootstrap.md` §6.2), which proto puts in every credential line it mints (§2.6 "The name") |
-| after the name | 1 + h | client host | its length h, 0..63, then the name the client claimed for its machine: the ClientLine's `host`, a `hostname` (`bootstrap.md` §6.2). 0 is none. Proto gives it to `Mint`, for the REVOKED frame (`transport.md` §8.3). Any other length, or a name that is not a `hostname`, is malformed (§3.1): both ends are this build, and the spawner sends only what `ParseClientLine` kept |
+| after the name | 72 | client colours | the `ClientLine`'s `colors` (`bootstrap.md` §6.2): 18 × `screen.Color`, 4 bytes each, foreground, background, then palette 0..15. Each is `DefaultColor` (not known) or a valid `screen.Color`, as in `Init`. Proto gives them to the first emu's `Init`, and keeps them with the first credential (§3.6) |
+| after the colours | 1 + h | client host | its length h, 0..63, then the name the client claimed for its machine: the ClientLine's `host`, a `hostname` (`bootstrap.md` §6.2). 0 is none. Proto gives it to `Mint`, for the REVOKED frame (`transport.md` §8.3). Any other length, or a name that is not a `hostname`, is malformed (§3.1): both ends are this build, and the spawner sends only what `ParseClientLine` kept |
 
-Length 1228..1338. fds: exactly 2, `[0]` the UDP socket, `[1]`
+Length 1300..1410. fds: exactly 2, `[0]` the UDP socket, `[1]`
 the pty master.
 
 **0x02 EmuLink** (spawner → proto). Once straight after `Start`, then
@@ -747,11 +749,13 @@ its sandbox as it does each E (§3.6). Any number, at any time after
 `Start`. Proto serves or closes it (`agent.md` §4.2); it never answers.
 
 **0x05 Resume** (spawner → proto): type, then the resuming client's
-X-Wing public key, exactly 1216 bytes (as in `Start`), then its claimed
-host as in `Start` (1 + h, h 0..63). Length 1218..1281. Proto
+X-Wing public key, exactly 1216 bytes (as in `Start`), then its colours
+(72 bytes, as in `Start`), then its claimed host as in `Start` (1 + h,
+h 0..63). Length 1290..1353. Proto
 mints a credential for its own session id bound to that key (TTL, cap of
 2 unused per session, `transport.md` §8.1) and answers with exactly one
-`Credential`. The spawner has checked the key, so a key `Mint` refuses is
+`Credential`. It keeps the colours with that credential, and gives them
+to emu only when a client connects with it (§3.6). The spawner has checked the key, so a key `Mint` refuses is
 a bug: proto logs it and ends the session with `Exit{Error}`.
 
 **0x06 EmuPaused** (spawner → proto): type, then seconds (2),
@@ -777,9 +781,19 @@ number, at any time after `Start`; any other byte is malformed.
 | 17 | 64 | palette: 16 × `screen.Color` | as above |
 
 Length 81. The colours are what emu answers OSC 10, 11 and 4 with
-(S2: fish, vim and Claude Code adapt to them). Slice 1's `ClientLine`
-carries no colours, so proto sends `screen.DefaultColor` throughout
-until `bootstrap.md` adds them (§11, item 6).
+(S2: fish, vim and Claude Code adapt to them). They are the newest
+attached client's (G7, `bootstrap.md` §6.2 `colors`): the first
+client's for the first emu, and after a restart the colours of the
+client attached then, so a rebuilt emu answers as the old one did.
+
+**0x14 Recolor** (proto → emu): type, then the colours as in `Init`
+(foreground, background, palette 0..15, 18 × 4 bytes). Length 73. emu
+answers OSC 10, 11 and 4 with these colours from now on (G7). It is
+answered as any other request: at most one `Replies`, then the diff.
+The diff is empty, because the colours a program is told change no cell.
+The `Replies` can hold one token: tuios tells a program that asked for
+colour-scheme notices (mode 2031) that the scheme changed, with
+`CSI ? 997 ; 1 n` or `CSI ? 997 ; 2 n` (§4.1, §4.2).
 
 **0x11 Output** (proto → emu): type, then 1..`MaxOutput` bytes of
 program output. `MaxOutput` = 16384 [derived: proto reads the pty in
@@ -934,8 +948,8 @@ is the only one who asks.
 ```
 proto, per E:                            emu:
   Start ──send Init──► Waiting             Fresh ──Init──► Ready
-  Idle ──send Output|Resize|Flush──► Waiting
-                                         Ready ──Output|Resize|Flush──► Ready
+  Idle ──send Output|Resize|Flush|Recolor──► Waiting
+                                         Ready ──Output|Resize|Flush|Recolor──► Ready
   Waiting:                                   (each answered with
     Replies (only before the first           [Replies] Update…Update(last))
       Update fragment, at most once)
@@ -1022,6 +1036,25 @@ end-to-end tests run the whole server on netsim without forking.
 
   The next `Snapshot` differs from what the client holds, so SSP sends
   the client the change as it would any other.
+- **The client's colours** (G7). A session has one client at a time
+  (D26), and emu answers colour queries with that client's colours.
+  Proto keeps the colours of each credential it mints: from `Start` for
+  the first, from each `Resume` after it. It keeps at most
+  `MaxColorCredentials` = 4 [derived: `handshake.MaxUnused`, 2, the
+  credential in use, and one spare], and forgets the oldest first. When
+  `Listener.Accept` gives `Session` a connection, `Session` looks up the
+  colours of the credential that the connection was made with
+  (`Session.Colors`) and gives them to the emulator
+  (`emu.Recolorer.SetColors`): over IPC, one `Recolor` request. It does
+  this on its own goroutine, so the main loop never waits for emu, and
+  only the newest colours are sent if several attaches come at once.
+  The replies to `Recolor` go to the pty as any other replies do.
+  `SetColors` records the colours for the next `Init` as well. While emu
+  is down it only records them.
+
+  Why the credential and not the `Resume`: a resume whose client never
+  connects (its UDP is blocked, or it gives up) must not change the
+  colours of the client that is still attached.
 
 ---
 
@@ -1076,6 +1109,9 @@ from the bytes it sent, which it can see:
   confirmed by `TestReplyAllowanceCoversRealPrograms`, §12, not yet
   written]. A `Resize`
   or `Init` request's allowance is 0: tuios answers nothing to either.
+  A `Recolor` request's allowance is 1 [derived: tuios writes at most
+  one colour-scheme notice for one change of colours, and only while the
+  program has mode 2031 set].
 - Proto runs the tokens through §4.2 in order; each one it accepts uses
   one unit of allowance, and once it is used up the rest are dropped and
   counted, not queued. An `Output` with no introducer, after one with
@@ -1938,10 +1974,11 @@ and record in `architecture.md`:
    (`screen.md` §5.12), and proto uses it as is to bound `Update`
    reassembly, so proto's buffer for one diff is up to 64 MiB (§3.3);
    `Grid.Rebuilt` (`screen.md` §11, item 1) is what §3.6 sets.
-6. **bootstrap** (bootstrap-client): the `ClientLine` should carry the
-   client terminal's foreground, background and 16-colour palette, so
-   emu answers colour queries with what the user sees (S2); until then
-   `Init` sends `DefaultColor`.
+6. **bootstrap** (bootstrap-client): *done 2026-11-30 (G7).* The
+   `ClientLine` carries the client terminal's foreground, background and
+   16-colour palette (`bootstrap.md` §6.2 `colors`), `Start` and `Resume`
+   carry them to proto, and `Recolor` changes emu's after it starts
+   (§3.3, §3.6).
 7. **Session end and notices** (ssp or crypto-transport). *The session
    end is done at integration:* the END frame, `0x0A` with a reason byte,
    `Conn.End` and the `Ended` event (`transport.md` §8.4); proto sends it

@@ -51,6 +51,17 @@ type Holder interface {
 	Held() bool
 }
 
+// Recolorer is an Emulator whose colour answers can change after it
+// starts: a session has one client at a time, and a new attach brings the
+// new client's colours (G7, server.md §3.6). It is an interface of its
+// own, as Holder is, so a test fake need not have it.
+type Recolorer interface {
+	// SetColors changes the colours the emulator answers OSC 10, 11 and 4
+	// with. If they change while the program asked for colour-scheme
+	// notices (mode 2031), the notice is queued for TakeReplies.
+	SetColors(c screen.Colors)
+}
+
 // Options are the bounds and answers an emulator is made with.
 type Options struct {
 	// ScrollbackCells is the scrollback budget in cells (D23: 1e6). Zero
@@ -59,8 +70,7 @@ type Options struct {
 	// Colors are the client terminal's colours, so the emulator answers
 	// colour queries (OSC 10, 11, 4) with what the user actually sees.
 	// DefaultColor leaves the emulator's own answer.
-	Foreground, Background screen.Color
-	Palette                [16]screen.Color
+	Colors screen.Colors
 }
 
 const (

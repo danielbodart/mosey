@@ -244,7 +244,7 @@ func TestResizeClampsAndBudgetsTheScrollback(t *testing.T) {
 }
 
 func TestColourQueriesAreAnsweredWithTheClientsColours(t *testing.T) {
-	e, err := emu.New(20, 5, emu.Options{Background: screen.RGB(0x12, 0x34, 0x56), Foreground: screen.RGB(0xfe, 0xdc, 0xba)})
+	e, err := emu.New(20, 5, emu.Options{Colors: screen.Colors{Background: screen.RGB(0x12, 0x34, 0x56), Foreground: screen.RGB(0xfe, 0xdc, 0xba)}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,6 +253,52 @@ func TestColourQueriesAreAnsweredWithTheClientsColours(t *testing.T) {
 	r := string(e.TakeReplies())
 	if !strings.Contains(r, "11;rgb:1212/3434/5656") || !strings.Contains(r, "10;rgb:fefe/dcdc/baba") {
 		t.Fatalf("replies %q", r)
+	}
+}
+
+// A new client's colours replace the old one's, for every query after
+// the change, and a colour it does not know goes back to the emulator's
+// own default (G7).
+func TestColourQueriesAfterSetColorsAreAnsweredWithTheNewColours(t *testing.T) {
+	var old screen.Colors
+	old.Background = screen.RGB(0x12, 0x34, 0x56)
+	old.Palette[1] = screen.RGB(0xaa, 0, 0)
+	e, err := emu.New(20, 5, emu.Options{Colors: old})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	e.Write([]byte("\x1b]4;1;?\x1b\\"))
+	defaultRed := string(e.TakeReplies())
+	if !strings.Contains(defaultRed, "4;1;rgb:aaaa/0000/0000") {
+		t.Fatalf("before: %q", defaultRed)
+	}
+	var light screen.Colors
+	light.Background = screen.RGB(0xfa, 0xfa, 0xfa)
+	e.(emu.Recolorer).SetColors(light)
+	if r := e.TakeReplies(); len(r) != 0 {
+		t.Fatalf("a change of colours nobody asked to hear of answered %q", r)
+	}
+	e.Write([]byte("\x1b]11;?\x1b\\\x1b]4;1;?\x1b\\"))
+	r := string(e.TakeReplies())
+	if !strings.Contains(r, "11;rgb:fafa/fafa/fafa") || strings.Contains(r, "aaaa/0000/0000") {
+		t.Fatalf("after: %q", r)
+	}
+}
+
+// A program that asked for colour-scheme notices (mode 2031) is told when
+// a new client's background turns the scheme from dark to light.
+func TestAChangeOfSchemeIsNoticedToAProgramThatAsked(t *testing.T) {
+	e, err := emu.New(20, 5, emu.Options{Colors: screen.Colors{Background: screen.RGB(0, 0, 0)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	e.Write([]byte("\x1b[?2031h"))
+	e.TakeReplies()
+	e.(emu.Recolorer).SetColors(screen.Colors{Background: screen.RGB(0xff, 0xff, 0xff)})
+	if r := string(e.TakeReplies()); r != "\x1b[?997;2n" {
+		t.Fatalf("notice %q", r)
 	}
 }
 

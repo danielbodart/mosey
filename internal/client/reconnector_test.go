@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/danielbodart/mosey/internal/bootstrap"
+	"github.com/danielbodart/mosey/internal/screen"
 )
 
 // R3's real try (bootstrap.md §9.2.2), against an ssh and a server that
@@ -24,6 +25,9 @@ import (
 func TestTheReconnectTryResumesItsOwnSessionByIDAndHolder(t *testing.T) {
 	sid := [16]byte{0x5e, 0x55}
 	holder := [8]byte{7, 7}
+	// The colours the client asked its terminal for at the start go again
+	// with every reconnect (bootstrap.md §6.2.1).
+	colors := screen.Colors{Background: screen.RGB(0xfa, 0xfa, 0xfa)}
 	try := func(t *testing.T, stdout []byte) (*Reattach, error) {
 		t.Helper()
 		dir := t.TempDir()
@@ -34,7 +38,7 @@ func TestTheReconnectTryResumesItsOwnSessionByIDAndHolder(t *testing.T) {
 			Log:      slog.New(slog.DiscardHandler),
 			Getenv:   func(string) string { return "" },
 		}
-		r, err := reconnector(o, sid)(t.Context(), holder)
+		r, err := reconnector(o, sid, colors)(t.Context(), holder)
 		if r != nil {
 			t.Cleanup(func() { r.Conn.Close(); r.Key.Wipe() })
 		}
@@ -45,7 +49,7 @@ func TestTheReconnectTryResumesItsOwnSessionByIDAndHolder(t *testing.T) {
 		stdin, _ := os.ReadFile(filepath.Join(dir, "stdin"))
 		cl, perr := bootstrap.ParseClientLine(stdin)
 		if perr != nil || cl.Attach != bootstrap.AttachResume || cl.SessionID != sid || !cl.HasHolder || cl.Holder != holder ||
-			cl.Cols != 100 || cl.Rows != 30 {
+			cl.Cols != 100 || cl.Rows != 30 || cl.Colors != colors {
 			t.Errorf("the server read %q: %v", stdin, perr)
 		}
 		return r, err

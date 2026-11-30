@@ -106,6 +106,11 @@ type Session struct {
 	// SilentAfter is how long the attached client may go unheard before
 	// it counts as detached; zero is the package's SilentAfter.
 	SilentAfter time.Duration
+	// Colors, if set, gives the colours of the client a credential was
+	// minted for. Each time a connection is accepted, the session gives
+	// the emulator the colours of the credential it was made with, so the
+	// program is told the attached client's colours (G7, server.md §3.6).
+	Colors func(credential [8]byte) (screen.Colors, bool)
 	// Ending, if set, is called once with what Run will return, after the
 	// client has been told and before the session lets go of the
 	// emulator and the terminal. proto tells the spawner the session is
@@ -119,6 +124,9 @@ type Session struct {
 	once      sync.Once
 	em        emu.Emulator
 	repliesIn chan struct{}
+	// recolorIn wakes recolor when newColors holds colours for the
+	// emulator; only the newest wait.
+	recolorIn chan struct{}
 	// switched wakes the pty writer when the attached endpoint changes.
 	switched  chan struct{}
 	minted    chan struct{}
@@ -163,6 +171,8 @@ type Session struct {
 	histNext  uint64
 	histLen   int
 	holdWake  chan struct{}
+	// newColors are the colours recolor gives the emulator next, or nil.
+	newColors *screen.Colors
 	// broken is an endpoint whose client broke the input protocol, for
 	// the main loop to drop.
 	broken chan *ssp.Endpoint[*screen.Grid, *userinput.Stream]
@@ -224,6 +234,7 @@ func (s *Session) init() {
 			s.em = &lockedEmulator{e: s.Emulator}
 		}
 		s.repliesIn = make(chan struct{}, 1)
+		s.recolorIn = make(chan struct{}, 1)
 		s.switched = make(chan struct{}, 1)
 		s.holdWake = make(chan struct{}, 1)
 		s.minted = make(chan struct{}, 1)
@@ -412,6 +423,7 @@ func (s *Session) Run(ctx context.Context) error {
 	run(s.writePTY)
 	run(s.watch)
 	run(s.serveAgents)
+	run(s.recolor)
 	conns := make(chan *transport.Conn)
 	run(func(ctx context.Context) error { return s.accept(ctx, conns) })
 
@@ -491,6 +503,11 @@ func (s *Session) Run(ctx context.Context) error {
 			arm()
 			if s.Attached != nil {
 				s.Attached(c.Peer(), c.ClientHost(), c.CredentialID())
+			}
+			if s.Colors != nil {
+				if col, ok := s.Colors(c.CredentialID()); ok {
+					s.setColors(col)
+				}
 			}
 		case ep := <-s.broken:
 			if cur == nil || cur.ep != ep {
@@ -1127,6 +1144,40 @@ func (s *Session) echoOffChanged(ep *ssp.Endpoint[*screen.Grid, *userinput.Strea
 	}
 }
 
+// setColors hands colours to recolor, replacing any it has not yet
+// given the emulator: the main loop never waits for emu.
+func (s *Session) setColors(c screen.Colors) {
+	s.mu.Lock()
+	s.newColors = &c
+	s.mu.Unlock()
+	s.wake(s.recolorIn)
+}
+
+// recolor gives the emulator a new client's colours (G7, server.md §3.6),
+// on a goroutine of its own, since over IPC it waits for emu, and while
+// emu is down for the next one. The replies it makes (a colour-scheme
+// notice) go to the pty as any others do.
+func (s *Session) recolor(ctx context.Context) error {
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-s.recolorIn:
+		}
+		s.mu.Lock()
+		c := s.newColors
+		s.newColors = nil
+		s.mu.Unlock()
+		if c == nil {
+			continue
+		}
+		if r, ok := s.em.(emu.Recolorer); ok {
+			r.SetColors(*c)
+			s.queueReplies(s.em.TakeReplies())
+		}
+	}
+}
+
 // resize is the one resize path (server.md §7): clamped, the emulator
 // first, then the pty, so the output the kernel's SIGWINCH prompts reaches
 // an emulator already at the new size.
@@ -1212,6 +1263,16 @@ func (l *lockedEmulator) snapshotHeld(g *screen.Grid) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return snapshot(l.e, g)
+}
+
+// SetColors forwards to an emulator that is an emu.Recolorer, and does
+// nothing for one that is not.
+func (l *lockedEmulator) SetColors(c screen.Colors) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if r, ok := l.e.(emu.Recolorer); ok {
+		r.SetColors(c)
+	}
 }
 
 func (l *lockedEmulator) TakeReplies() []byte {
