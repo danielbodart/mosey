@@ -83,8 +83,8 @@ Mesa issue 5473). Mesa's software Vulkan (lavapipe) is a CPU device.
 - `headless.sh` sets `VK_ICD_FILENAMES` to lavapipe, and its comment says
   that the harness renders with lavapipe. That is wrong. The harness log
   shows that EGL fails on dri2 first. Which software path then draws is
-  not confirmed. Correct the comment when the harness moves into the
-  repository.
+  not confirmed. `scripts/gui-harness.sh` (2026-11-30) has the correct
+  comment. It takes glvnd and Mesa from Nix, not from the host.
 
 ## 4. Speed and memory
 
@@ -142,6 +142,44 @@ loss of the `p` in `printf` has a different cause: Gio sent its
 `EditEvent`. That cause is not found. Before an agent uses the harness to
 check typed input, send all keys of one step through one `wtype` call, and
 find the lost `p`.
+
+**Found and fixed on 2026-11-30 (GO6).** The harness is now
+`scripts/gui-harness.sh`, and `scripts/gui-smoke.sh` is its smoke test.
+`WAYLAND_DEBUG=1` and a Gio build with debug logs showed two causes:
+
+1. **The seat has no keyboard between `wtype` calls.** Headless sway has
+   no keyboard of its own. Each `wtype` call adds a virtual keyboard to
+   the seat and removes it at its end. A client makes its `wl_keyboard`
+   only when the seat says that it has a keyboard. Sway sends the first
+   keys of a call before that, so they go nowhere. In one test, moseygui
+   got `wl_keyboard` 57 ms after the call started, and the whole call
+   was lost. This is also why the focus moved between calls.
+   *Fix (harness):* one virtual keyboard (`wtype -s 3600000`) lives for
+   the whole run, so the seat's keyboard never changes.
+2. **Gio drops the keys that come with the window's first focus.** In
+   the first frame, Gio's router drops the focus of the input handler
+   (the handler is not "visible" in that frame; the reason is not
+   found). moseygui takes the focus again in its next frame. But the
+   next frame often comes only when sway maps and focuses the window,
+   and that `wl_keyboard.enter` can come in one batch with the first
+   keys. Gio then has no focused handler for those keys, and drops the
+   `key.Event` and the `EditEvent`. The smoke test lost the `e` of
+   `echo` in this way in 2 of 10 runs, and `ec` in a third.
+   *Fix (harness):* the key log (`MOSEYGUI_KEYLOG=1`) writes
+   `keys ready=true` after a frame with the focus on the window and on
+   the handler. The smoke test waits for it before it types.
+
+With both fixes, 20 of 20 smoke runs passed. The test also waits, on
+`MOSEYGUI_SCREEN`, for the prompt before it types and for the output
+after Enter. It never waits for a fixed time.
+
+The `p` of `printf` was the first key of the first call, as cause 2's
+lost keys are. The S8 log said that Gio sent the `EditEvent` for it;
+cause 2 does not send one. The spike was not run again, so that log is
+not checked.
+
+Cause 2 can also touch a user: a key that comes in the same moment as
+the window's first focus is lost. This is open (§9).
 
 ## 6. What Gio does not give
 
@@ -217,7 +255,9 @@ Do not port:
 
 ## 9. Open
 
-- The cause of the lost `p` (§5.1).
+- Why Gio's router drops the input handler's focus in the first frame,
+  so that keys that come with the window's first focus are lost (§5.1,
+  cause 2). Fix it in the Gio fork (G14).
 - The cause of the 31.9 ms frame (§4).
 - Which software path draws in the headless harness (§3).
 - Missing CJK glyphs on NixOS (GO4): the font fallback showed boxes.

@@ -416,6 +416,21 @@ jobs:
           name: moseygui-linux-amd64
           path: upload/moseygui-linux-amd64/
           if-no-files-found: error
+      # The real window in the headless harness (§3.8): type into a new
+      # local session and check what the screen shows. moseygui runs the
+      # static mosey next to it (G4), so both go in one directory. That
+      # is not the artifact's directory: the release ships moseygui alone.
+      - name: Smoke test of the window
+        run: |
+          mise exec -- scripts/build.sh linux/amd64
+          cp upload/moseygui-linux-amd64/linux-amd64/moseygui dist/linux-amd64/
+          scripts/gui-smoke.sh dist/linux-amd64 dist/gui-smoke
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gui-smoke
+          path: dist/gui-smoke/
+          if-no-files-found: warn
 
   # What needs Nix to check, split across runners as in chase and quoin.
   # The flake's package is a release's binary, not a build from source

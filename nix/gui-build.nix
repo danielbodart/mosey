@@ -44,4 +44,8 @@ in
   # zig 0.16, as zigkit pins it: the C compiler (zig cc).
   zig = pkgs.zig_0_16;
   inherit (pkgs) pkg-config vulkan-headers binutils;
+  # The headless harness (scripts/gui-harness.sh, §3.8): a compositor
+  # with no screen, a virtual keyboard, a screenshot tool, and Mesa's
+  # software drivers, so that it needs no GPU and no system libraries.
+  inherit (pkgs) sway-unwrapped wtype grim mesa vulkan-loader;
 }
