@@ -61,6 +61,14 @@ type Options struct {
 	// Frontend is where the client's session is drawn and typed into. Nil
 	// is the terminal mosey was started in.
 	Frontend Frontend
+	// Server, if set, is the file of the mosey that runs the server's
+	// roles for this client, in place of this binary: a local session's
+	// launcher, and what an upload (D7) copies. Main then refuses to run
+	// a role itself. moseygui sets it on Linux to the static mosey next to
+	// it (G4 in docs/plans/gui-and-platforms.md): moseygui is built with
+	// cgo, and with cgo the sandbox cannot apply its filters to every
+	// thread (syscall.AllThreadsSyscall gives ENOTSUP), so it fails closed.
+	Server string
 }
 
 // Frontend is a session's user interface other than the terminal mosey
@@ -87,11 +95,24 @@ func Main(args []string, o Options) int {
 	self, args := startup.Detect(runtime.GOOS, exe, args)
 	if len(args) > 1 {
 		if role, ok := serveRole(args[1]); ok {
+			if o.Server != "" {
+				fmt.Fprintf(os.Stderr, "mosey: this binary runs no server roles: %s does\n", o.Server)
+				return client.StatusFailed
+			}
 			runServer(o, role, self, args[1:])
 			return 0
 		}
 	}
-	return runClient(o, self, args[1:])
+	return runClient(o, clientSelf(o, self), args[1:])
+}
+
+// clientSelf is the mosey the client runs as a local session's server
+// and uploads: Options.Server if set, otherwise this binary.
+func clientSelf(o Options, self startup.Process) startup.Process {
+	if o.Server != "" {
+		return startup.Process{Path: o.Server}
+	}
+	return self
 }
 
 // cli is the client's command line, parsed (bootstrap.md §2).

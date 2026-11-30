@@ -9,6 +9,7 @@ import (
 	"github.com/danielbodart/mosey/internal/bootstrap"
 	"github.com/danielbodart/mosey/internal/client"
 	"github.com/danielbodart/mosey/internal/predict"
+	"github.com/danielbodart/mosey/internal/startup"
 )
 
 func TestTheClientCommandLine(t *testing.T) {
@@ -427,5 +428,25 @@ func TestCloseIfIdleIsLocalOnly(t *testing.T) {
 		if !errors.As(err, &u) {
 			t.Errorf("%q: want UsageError, got %v", args, err)
 		}
+	}
+}
+
+func TestABinaryWithAServerRunsNoServerRole(t *testing.T) {
+	// moseygui on Linux (G4): a role here would run unsandboxed or fail
+	// closed, so Main refuses before it starts one.
+	for _, arg := range []string{"--serve", "--serve=launcher", "--serve=emu"} {
+		if got := Main([]string{"moseygui", arg}, Options{Server: "/opt/mosey/mosey"}); got != client.StatusFailed {
+			t.Errorf("Main(%s) with a server is %d, want %d", arg, got, client.StatusFailed)
+		}
+	}
+}
+
+func TestTheClientRunsAndUploadsTheServerBinaryWhenOneIsSet(t *testing.T) {
+	self := startup.Process{Path: "/opt/mosey/moseygui", Image: "/proc/self/exe"}
+	if got := clientSelf(Options{Server: "/opt/mosey/mosey"}, self); got != (startup.Process{Path: "/opt/mosey/mosey"}) {
+		t.Errorf("with a server, the client's self is %+v, want the server's file", got)
+	}
+	if got := clientSelf(Options{}, self); got != self {
+		t.Errorf("with no server, the client's self is %+v, want this binary %+v", got, self)
 	}
 }
