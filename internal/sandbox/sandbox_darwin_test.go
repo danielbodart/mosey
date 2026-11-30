@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 	"unsafe"
@@ -323,6 +324,10 @@ func (w *world) run(scenario string, more ...*os.File) {
 	if err := cmd.Run(); err != nil {
 		w.t.Fatalf("%s: %v\n%s", scenario, err, stderr.String())
 	}
+	// A record, not a check: GO2 compares a role's memory with and without
+	// the GUI's frameworks (guiload_darwin_test.go). ru_maxrss is in bytes
+	// on darwin.
+	w.t.Logf("%s: ru_maxrss %d KiB", scenario, cmd.ProcessState.SysUsage().(*syscall.Rusage).Maxrss>>10)
 }
 
 func TestProtoUnderItsProfileDoesItsJobAndNothingElse(t *testing.T) {
