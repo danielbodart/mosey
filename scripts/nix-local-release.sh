@@ -35,7 +35,9 @@ cd "$(git rev-parse --show-toplevel)"
 mkdir -p nix
 "$scripts/release-json.sh" "$version" "$dir/SHA256SUMS" >nix/release.json
 git add nix/release.json
-for f in "$dir"/mosey-"$version"-*; do
+# moseygui's asset too, if the release has one (G3).
+shopt -s nullglob
+for f in "$dir"/mosey-"$version"-* "$dir"/moseygui-"$version"-*; do
     nix-store --add-fixed sha256 "$f" >/dev/null
 done
 cat nix/release.json

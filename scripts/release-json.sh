@@ -7,6 +7,9 @@
 #
 # usage: scripts/release-json.sh VERSION SHA256SUMS
 #
+# moseygui's asset, if SHA256SUMS lists one, goes under "gui", for the
+# Nix systems it is built for.
+#
 # SHA256SUMS is the one scripts/release-assets.sh wrote (bootstrap.md §4.6):
 # every platform must be in it exactly once, under its asset's name. CI's
 # release job commits the output as the tag's own commit, a child of the
@@ -56,4 +59,29 @@ for pair in "${pairs[@]}"; do
     printf '    "%s": {\n      "url": "https://github.com/danielbodart/mosey/releases/download/v%s/%s",\n      "hash": "%s"\n    }%s\n' \
         "$system" "$version" "$name" "$(sri "${hex[0]}")" "$sep"
 done
-printf '  }\n}\n'
+printf '  }'
+
+# moseygui's asset (G3), for the systems it is built for, under "gui": a
+# release from before moseygui has no such line, and then no "gui" key,
+# so its release.json is as it always was. scripts/release-assets.sh makes
+# sure a new release has it.
+gui_pairs=(linux-amd64:x86_64-linux)
+gui=""
+for pair in "${gui_pairs[@]}"; do
+    platform=${pair%%:*}
+    system=${pair#*:}
+    name="moseygui-$version-$platform"
+    mapfile -t hex < <(awk -v n="$name" '$2 == n || $2 == "*" n { print $1 }' "$sums")
+    [ ${#hex[@]} -gt 0 ] || continue
+    if [ ${#hex[@]} -ne 1 ] || ! [[ ${hex[0]} =~ ^[0-9a-f]{64}$ ]]; then
+        echo "release-json: want one sha256 for $name in $sums, found ${#hex[@]}" >&2
+        exit 1
+    fi
+    [ -z "$gui" ] || gui+=$',\n'
+    gui+=$(printf '    "%s": {\n      "url": "https://github.com/danielbodart/mosey/releases/download/v%s/%s",\n      "hash": "%s"\n    }' \
+        "$system" "$version" "$name" "$(sri "${hex[0]}")")
+done
+if [ -n "$gui" ]; then
+    printf ',\n  "gui": {\n%s\n  }' "$gui"
+fi
+printf '\n}\n'

@@ -83,7 +83,58 @@
         };
       };
 
-      # The release's package for each system it has an asset for.
+      # moseygui, mosey in its own window (docs/plans/gui-and-platforms.md),
+      # from the release's asset too. Unlike mosey it is patched: it is
+      # built with cgo against glibc (G3), and NixOS has no /lib64 loader
+      # and no libEGL in a default path, so it gets Nix's loader, and a run
+      # path to libglvnd (EGL) and to the Vulkan loader, which Gio opens
+      # with dlopen. D7 never copies moseygui (G4), so the patched file
+      # need not match SHA256SUMS.
+      #
+      # moseygui runs the static mosey next to its own file as its server
+      # (G4: with cgo the Linux sandbox cannot filter every thread). So
+      # both are in libexec/mosey, mosey as a link to the mosey package of
+      # the same release, and bin/moseygui is a link: a profile with both
+      # packages then has one bin/mosey.
+      mkMoseygui = pkgs: { version, binary, mosey }: pkgs.stdenv.mkDerivation {
+        pname = "moseygui";
+        inherit version;
+        src = binary;
+        dontUnpack = true;
+        dontConfigure = true;
+        dontBuild = true;
+        nativeBuildInputs = [ pkgs.autoPatchelfHook ];
+        buildInputs = [ pkgs.libglvnd ];
+        runtimeDependencies = [ pkgs.vulkan-loader ];
+        installPhase = ''
+          runHook preInstall
+          install -Dm0755 $src $out/libexec/mosey/moseygui
+          ln -s ${mosey}/bin/mosey $out/libexec/mosey/mosey
+          mkdir -p $out/bin
+          ln -s ../libexec/mosey/moseygui $out/bin/moseygui
+          runHook postInstall
+        '';
+        # The patched loader and run path work: -version prints before any
+        # window opens, so it needs no display.
+        doInstallCheck = true;
+        installCheckPhase = ''
+          runHook preInstallCheck
+          [ "$($out/bin/moseygui -version)" = ${lib.escapeShellArg version} ]
+          runHook postInstallCheck
+        '';
+        meta = {
+          description = "mosey in its own window";
+          homepage = "https://github.com/danielbodart/mosey";
+          license = lib.licenses.asl20;
+          mainProgram = "moseygui";
+          platforms = if release == null then [ ] else builtins.attrNames (release.gui or { });
+          sourceProvenance = [ lib.sourceTypes.binaryNativeCode ];
+        };
+      };
+
+      # The release's package for each system it has an asset for, and
+      # moseygui where the release has one (a release from before it has
+      # no "gui" key).
       releasePackages =
         lib.mapAttrs
           (system: asset:
@@ -93,8 +144,16 @@
                 inherit (release) version;
                 binary = pkgs.fetchurl { inherit (asset) url hash; };
               };
+              gui = (release.gui or { }).${system} or null;
             in
-            { inherit mosey; default = mosey; })
+            { inherit mosey; default = mosey; }
+            // lib.optionalAttrs (gui != null) {
+              moseygui = mkMoseygui pkgs {
+                inherit (release) version;
+                inherit mosey;
+                binary = pkgs.fetchurl { inherit (gui) url hash; };
+              };
+            })
           release.assets;
     in
     {

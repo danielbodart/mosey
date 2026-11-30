@@ -498,7 +498,7 @@ jobs:
           nix eval --json '.#checks.x86_64-linux' --apply 'cs: builtins.attrNames (removeAttrs cs [ "vm-install" ])' \
             | jq -r '.[] | ".#checks.x86_64-linux." + .' \
             | xargs nix build --print-build-logs --no-link \
-                .#packages.x86_64-linux.mosey .#devShells.x86_64-linux.default .#formatter.x86_64-linux
+                .#packages.x86_64-linux.mosey .#packages.x86_64-linux.moseygui .#devShells.x86_64-linux.default .#formatter.x86_64-linux
 
       # The other systems the flake offers are evaluated, not built: no
       # runner here is any of them, and an evaluation error is what a change

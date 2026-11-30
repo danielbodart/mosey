@@ -817,11 +817,15 @@ produces exactly this [choice]:
   `linux-arm64`, `darwin-amd64`, `darwin-arm64`). Each URL is the asset
   above. Each hash is its `SHA256SUMS` line in SRI form
   (`scripts/release-json.sh`). Only the tag is pushed; no branch has the
-  commit.
+  commit. A release with a `moseygui` asset also has the key `"gui"`, with
+  the same shape, for the Nix systems that moseygui is built for (today
+  `x86_64-linux`). A release from before moseygui has no `"gui"` key.
 
   `flake.nix`'s package is that asset, fetched and installed as
   `bin/mosey` with version `V`. So `github:danielbodart/mosey/v<V>` gives
-  the release's own binary. A flake sees its commit, never its tag, so the
+  the release's own binary. Where `"gui"` has the system, the flake also
+  has the package `moseygui`: that asset, patched for Nix's loader, with
+  the release's `mosey` next to it (`flake.nix` says why). A flake sees its commit, never its tag, so the
   version must be in the tree. On trunk there is no file and no package.
   The last release before a commit is the newest tag whose parent is an
   ancestor of that commit (`scripts/last-release.sh`). For the tags made

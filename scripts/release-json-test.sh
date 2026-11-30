@@ -65,6 +65,28 @@ if "$script" v0.206.174 "$work/SHA256SUMS" >/dev/null 2>&1; then
     fail "a version with a v: accepted"
 fi
 
+# moseygui's line gives a "gui" key, with the SRI hash nix gives for it
+# (nix hash convert, worked out once): a release from before moseygui
+# has none, as the first case shows.
+cp "$work/SHA256SUMS" "$work/gui"
+echo '43255f671984c22a73fe6dd97664ec44b2ee7b68667c2e601cfc4fad99e6ccd5  moseygui-0.206.174-linux-amd64' >>"$work/gui"
+if ! "$script" 0.206.174 "$work/gui" >"$work/got-gui.json"; then
+    fail "a SHA256SUMS with moseygui: refused"
+elif ! grep -qF '"gui": {' "$work/got-gui.json" ||
+    ! grep -qF '"url": "https://github.com/danielbodart/mosey/releases/download/v0.206.174/moseygui-0.206.174-linux-amd64",' "$work/got-gui.json" ||
+    ! grep -qF '"hash": "sha256-QyVfZxmEwipz/m3ZdmTsRLLue2hmfC5gHPxPrZnmzNU="' "$work/got-gui.json"; then
+    fail "a SHA256SUMS with moseygui: no gui entry with its URL and hash"
+fi
+if ! diff <(head -n 19 "$work/want.json") <(head -n 19 "$work/got-gui.json") >/dev/null; then
+    fail "a SHA256SUMS with moseygui: the assets changed"
+fi
+
+cp "$work/gui" "$work/gui2"
+echo '43255f671984c22a73fe6dd97664ec44b2ee7b68667c2e601cfc4fad99e6ccd5  moseygui-0.206.174-linux-amd64' >>"$work/gui2"
+if "$script" 0.206.174 "$work/gui2" >/dev/null 2>&1; then
+    fail "a SHA256SUMS with moseygui twice: accepted"
+fi
+
 if [ $failures -gt 0 ]; then
     exit 1
 fi
