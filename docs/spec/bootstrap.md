@@ -770,10 +770,19 @@ produces exactly this [choice]:
   and `runtime.GOARCH`. Each is the bare static executable that
   `scripts/build.sh` made (CGO off, `-trimpath`, linux with
   `GOEXPERIMENT=runtimesecret`, D1, D20), not an archive.
+- **The GUI** (`docs/plans/gui-and-platforms.md`, G1 and G3). One asset
+  per platform that `scripts/build-gui.sh` builds for, named
+  `moseygui-<V>-<os>-<arch>`: today only `linux-amd64`. It is built with
+  cgo, so it is not static: it needs `libc.so.6` (glibc 2.39 or newer) and
+  `libEGL.so.1`. D7 never sends it: an upload sends the static `mosey`
+  (G4). The release job does not run it, so it checks that it contains
+  `V`'s bytes. One more asset, `JetBrainsMono-OFL.txt`, is the licence of
+  the font inside it.
 - **The checksums.** One asset named `SHA256SUMS`, in `sha256sum(1)`'s
   text format. Per binary, it has 64 lower-case hex digits, two spaces,
   the asset's name and a newline. The lines are sorted by name. It lists
-  the binaries only.
+  the binaries only, `moseygui` included, and not the licence. A client
+  finds its line by name, so the `moseygui` line changes nothing for D7.
 - **The build attestations** (S1, D7 as amended 2026-11-15, and again the
   same day: client-side checking removed). These are not release assets.
   The release job attests each binary alone with

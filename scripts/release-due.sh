@@ -15,20 +15,25 @@
 #   VERSION scripts/version.sh   what the binary says it is
 #   scripts/build.sh             how it is built (ldflags, -trimpath, D20's
 #                                GOEXPERIMENT)
+#   scripts/build-gui.sh         how moseygui is built, and from what C
+#   nix/gui-build.nix            libraries and zig (G3)
 #   flake.nix                    how a Nix consumer pinning the tag
 #                                installs the release's binary
 #
 # and, from mise.toml, only the Go pin: a bump of shellcheck or actionlint
 # changes no binary. flake.lock (a consumer follows its own nixpkgs), the
 # docs, the spikes, the VM tests and the workflows are not released, nor is
-# nix/release.json, which a release adds on its tag's own commit.
+# nix/release.json, which a release adds on its tag's own commit. (Not
+# decided: flake.lock is also the pin of moseygui's C libraries and zig,
+# through nix/gui-build.nix, so its update changes moseygui's binary but
+# makes no release until something else changes.)
 set -euo pipefail
 unset CDPATH
 shopt -s inherit_errexit
 
 cd "$(git rev-parse --show-toplevel)"
 
-paths=(cmd internal go.mod go.sum VERSION scripts/version.sh scripts/build.sh flake.nix)
+paths=(cmd internal go.mod go.sum VERSION scripts/version.sh scripts/build.sh scripts/build-gui.sh nix/gui-build.nix flake.nix)
 
 due() { echo true; exit 0; }
 
