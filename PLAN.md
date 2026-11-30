@@ -45,7 +45,7 @@ mosey's reasons to exist, in order:
 
 | # | Decision | Why |
 |---|---|---|
-| D1 | **Go**, statically linked binaries | The GC rules out use-after-free on a network daemon. It also shares code and style with quoin, galley and gokit. |
+| D1 | **Go**, statically linked binaries. *Amended 2026-11-30 (Dan): cgo is allowed in `cmd/moseygui` only, the GUI, built with `zig cc`. `mosey` stays static. See `docs/plans/gui-and-platforms.md` G1–G4.* | The GC rules out use-after-free on a network daemon. It also shares code and style with quoin, galley and gokit. |
 | D2 | **License: Apache-2.0** (Dan: Apache or MIT; Apache matches gokit and zigkit) | Permissive. |
 | D3 | **Clean-room implementation.** Mosh is GPLv3. | See §4 for the rules. |
 | D4 | **Security bar: the public internet, used by other people.** Dan deploys it only inside WireGuard, but WireGuard is **never** the security boundary or an excuse for a shortcut. | It's a daemon reachable from the network. |

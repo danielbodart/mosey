@@ -34,7 +34,9 @@ mosey must contain nothing derived from Mosh (GPLv3).
   `_linux.go` files behind a portable function, with a `_other.go` that
   returns `errors.ErrUnsupported`. Both binaries build for darwin too;
   nothing may rule macOS out (D22).
-- `CGO_ENABLED=0` always: static binaries (D1).
+- `CGO_ENABLED=0` always: static binaries (D1). The one exception is
+  `cmd/moseygui`, the GUI, built with `zig cc` (D1 as amended
+  2026-11-30, `docs/plans/gui-and-platforms.md`).
 
 ## Running things
 
