@@ -186,9 +186,16 @@ Read-only research, not run on a Mac:
   against emu's jetsam memory limit. Later framework work can hit the
   sandbox's deny rules.
 
-**Verdict: likely fine, not confirmed.** A CI step on the macOS runner can
-settle it with no Gio: run the sandbox and server tests with
-`CGO_ENABLED=1`, and with a test file that links the three frameworks.
+**Verdict: confirmed on 2026-11-30** (commit ae080d9). The macOS CI job
+and dan-mac run the sandbox, server and spawn tests with cgo on. The test
+binary links the three frameworks and starts as Gio does
+(`internal/guiload`). proto and emu pass every sandbox refusal check, and
+the jetsam kill works. The frameworks add about 2.4 MiB to each role
+(`ru_maxrss`).
+
+One trap: `mise.toml` sets `CGO_ENABLED=0` inside `mise exec`. A cgo step
+must use `mise exec -- env CGO_ENABLED=1`, and check that the cgo package
+was built. Otherwise it tests with cgo off and reports no error.
 
 ## 8. What to port, and what not
 
