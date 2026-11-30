@@ -1,0 +1,254 @@
+package terminal
+
+import (
+	"bytes"
+	"time"
+
+	"github.com/danielbodart/mosey/internal/screen"
+)
+
+// Colorer is a Terminal that can give its own colours: its default
+// foreground and background and its 16 palette colours. The client puts
+// them in the ClientLine, so the server's emulator answers a program's
+// OSC 10, 11 and 4 with what the user sees (G7, bootstrap.md §6.2.1).
+//
+// A GUI's terminal knows its colours and returns them as they are. TTY
+// asks the terminal it runs in. A colour that is not known is
+// DefaultColor.
+type Colorer interface {
+	Colors() screen.Colors
+}
+
+// The bounds of TTY's query (bootstrap.md §6.2.1).
+const (
+	// MaxColorReplies is the most bytes the query reads: the 18 answers
+	// are at most 18 × 27 bytes and a DA1 answer at most 99, so the rest
+	// is room for keys the user types meanwhile [derived].
+	MaxColorReplies = 4096
+	// ColorWait is the longest the query waits for the DA1 answer. Only a
+	// terminal that does not answer DA1 waits this long [choice: a few
+	// round trips over a slow ssh hop].
+	ColorWait = time.Second
+)
+
+// colorQuery asks for the foreground (OSC 10), the background (OSC 11)
+// and palette 0..15 (OSC 4), one sequence each, then for DA1: the
+// terminal answers in order and always answers DA1, so its answer marks
+// the end, and a terminal that knows no OSC colour query costs no wait.
+var colorQuery = func() []byte {
+	b := []byte("\x1b]10;?\x1b\\\x1b]11;?\x1b\\")
+	for i := range 16 {
+		b = append(b, "\x1b]4;"...)
+		b = appendDec(b, i)
+		b = append(b, ";?\x1b\\"...)
+	}
+	return append(b, "\x1b[c"...)
+}()
+
+func appendDec(b []byte, n int) []byte {
+	if n >= 10 {
+		b = append(b, byte('0'+n/10))
+	}
+	return append(b, byte('0'+n%10))
+}
+
+const (
+	esc = 0x1b
+	bel = 0x07
+	// maxOSC is the longest OSC answer the parser waits for the end of:
+	// an answer is at most 27 bytes, so a longer run is not one.
+	maxOSC = 64
+)
+
+// parseColorReplies reads what the terminal sent after colorQuery: the
+// colours it answered, the bytes that are not answers (keys the user
+// typed, in order), and whether the DA1 answer has come. Bytes after the
+// DA1 answer are typed bytes too.
+//
+// While more may come (final false), a sequence cut off at the end of b
+// makes it say it is not done, so the caller reads on. Once final, such a
+// tail is typed bytes.
+func parseColorReplies(b []byte, final bool) (c screen.Colors, typed []byte, done bool) {
+	var set [18]bool
+	for i := 0; i < len(b); {
+		if b[i] != esc {
+			typed = append(typed, b[i])
+			i++
+			continue
+		}
+		if i+1 >= len(b) {
+			if !final {
+				return c, typed, false
+			}
+			typed = append(typed, b[i])
+			i++
+			continue
+		}
+		switch b[i+1] {
+		case ']':
+			body, n, ok := oscAt(b[i:])
+			if !ok && n == 0 && !final {
+				return c, typed, false
+			}
+			if !ok {
+				// Not an answer: the ESC is a key, and so is the rest.
+				typed = append(typed, b[i])
+				i++
+				continue
+			}
+			takeColor(body, &c, &set)
+			i += n
+		case '[':
+			n, da1, complete := csiAt(b[i:])
+			if !complete && !final {
+				return c, typed, false
+			}
+			if !complete {
+				typed = append(typed, b[i])
+				i++
+				continue
+			}
+			if da1 {
+				return c, append(typed, b[i+n:]...), true
+			}
+			// A key such as an arrow, typed meanwhile.
+			typed = append(typed, b[i:i+n]...)
+			i += n
+		default:
+			typed = append(typed, b[i])
+			i++
+		}
+	}
+	return c, typed, false
+}
+
+// oscAt reads an OSC string at the start of b (ESC ] … ST, ST being ESC \
+// or BEL) of at most maxOSC bytes, and returns its body and its length.
+// Cut off within the bound, it returns n 0 and not ok; malformed or over
+// the bound, n 1 and not ok.
+func oscAt(b []byte) (body []byte, n int, ok bool) {
+	for j := 2; j < len(b) && j < maxOSC; j++ {
+		switch c := b[j]; {
+		case c == bel:
+			return b[2:j], j + 1, true
+		case c == esc:
+			if j+1 >= len(b) {
+				return nil, 0, false
+			}
+			if b[j+1] == '\\' {
+				return b[2:j], j + 2, true
+			}
+			return nil, 1, false
+		case c < 0x20 || c > 0x7e:
+			return nil, 1, false
+		}
+	}
+	if len(b) < maxOSC {
+		return nil, 0, false
+	}
+	return nil, 1, false
+}
+
+// csiAt reads a CSI at the start of b: ESC [, parameters 0x30–0x3F,
+// intermediates 0x20–0x2F, one final byte 0x40–0x7E. It says how long it
+// is, whether it is a DA1 answer (CSI ? … c), and whether it is complete;
+// a CSI with a byte outside those ranges is complete at that byte's
+// place, as two bytes typed.
+func csiAt(b []byte) (n int, da1 bool, complete bool) {
+	j := 2
+	for j < len(b) && b[j] >= 0x30 && b[j] <= 0x3f {
+		j++
+	}
+	params := b[2:j]
+	for j < len(b) && b[j] >= 0x20 && b[j] <= 0x2f {
+		j++
+	}
+	if j >= len(b) {
+		return 0, false, false
+	}
+	if b[j] < 0x40 || b[j] > 0x7e {
+		return 2, false, true
+	}
+	return j + 1, b[j] == 'c' && j == 2+len(params) && len(params) > 1 && params[0] == '?', true
+}
+
+// takeColor sets the colour an OSC 10, 11 or 4 answer names, unless an
+// earlier answer set it. Anything else is dropped.
+func takeColor(body []byte, c *screen.Colors, set *[18]bool) {
+	var slot int
+	var spec []byte
+	switch {
+	case bytes.HasPrefix(body, []byte("10;")):
+		slot, spec = 0, body[3:]
+	case bytes.HasPrefix(body, []byte("11;")):
+		slot, spec = 1, body[3:]
+	case bytes.HasPrefix(body, []byte("4;")):
+		idx, rest, ok := bytes.Cut(body[2:], []byte(";"))
+		i, okIdx := smallIndex(idx)
+		if !ok || !okIdx {
+			return
+		}
+		slot, spec = 2+i, rest
+	default:
+		return
+	}
+	col, ok := parseRGB(spec)
+	if !ok || set[slot] {
+		return
+	}
+	set[slot] = true
+	switch slot {
+	case 0:
+		c.Foreground = col
+	case 1:
+		c.Background = col
+	default:
+		c.Palette[slot-2] = col
+	}
+}
+
+// smallIndex reads a palette index 0..15 in decimal, no leading zero.
+func smallIndex(b []byte) (int, bool) {
+	switch {
+	case len(b) == 1 && b[0] >= '0' && b[0] <= '9':
+		return int(b[0] - '0'), true
+	case len(b) == 2 && b[0] == '1' && b[1] >= '0' && b[1] <= '5':
+		return 10 + int(b[1]-'0'), true
+	}
+	return 0, false
+}
+
+// parseRGB reads rgb:R/G/B, each 1 to 4 hex digits, scaled to 8 bits as
+// XParseColor does: v × 255 / (16^n − 1), rounded.
+func parseRGB(spec []byte) (screen.Color, bool) {
+	rest, ok := bytes.CutPrefix(spec, []byte("rgb:"))
+	if !ok {
+		return screen.DefaultColor, false
+	}
+	parts := bytes.Split(rest, []byte("/"))
+	if len(parts) != 3 {
+		return screen.DefaultColor, false
+	}
+	var v [3]uint8
+	for i, p := range parts {
+		if len(p) < 1 || len(p) > 4 {
+			return screen.DefaultColor, false
+		}
+		var n uint32
+		for _, d := range p {
+			switch {
+			case d >= '0' && d <= '9':
+				n = n<<4 | uint32(d-'0')
+			case d >= 'a' && d <= 'f':
+				n = n<<4 | uint32(d-'a'+10)
+			case d >= 'A' && d <= 'F':
+				n = n<<4 | uint32(d-'A'+10)
+			default:
+				return screen.DefaultColor, false
+			}
+		}
+		top := uint32(1)<<(4*len(p)) - 1
+		v[i] = uint8((n*255*2 + top) / (2 * top))
+	}
+	return screen.RGB(v[0], v[1], v[2]), true
+}

@@ -40,6 +40,9 @@ type TTY struct {
 
 	mu    sync.Mutex
 	saved *term.State // non-nil while raw
+	// typed are keys the user typed while Colors read the terminal's
+	// answers, which Read gives before anything else.
+	typed []byte
 
 	sigs    chan os.Signal
 	resized chan struct{}
@@ -80,7 +83,29 @@ func (t *TTY) watch() {
 	}
 }
 
-func (t *TTY) Read(p []byte) (int, error)  { return t.in.Read(p) }
+// Read gives first any keys typed while Colors read, then the terminal.
+func (t *TTY) Read(p []byte) (int, error) {
+	t.mu.Lock()
+	if len(t.typed) > 0 {
+		n := copy(p, t.typed)
+		t.typed = t.typed[n:]
+		t.mu.Unlock()
+		return n, nil
+	}
+	t.mu.Unlock()
+	return t.in.Read(p)
+}
+
+// giveBack keeps keys for Read to give first.
+func (t *TTY) giveBack(keys []byte) {
+	if len(keys) == 0 {
+		return
+	}
+	t.mu.Lock()
+	t.typed = append(t.typed, keys...)
+	t.mu.Unlock()
+}
+
 func (t *TTY) Write(p []byte) (int, error) { return t.out.Write(p) }
 
 // Size is the window size, from the output side, which is the one the

@@ -1,6 +1,7 @@
 package terminal
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"strconv"
@@ -9,6 +10,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/danielbodart/mosey/internal/screen"
 )
 
 // openPTY is a pty pair for the test, from /dev/ptmx, so the real TTY is
@@ -104,5 +107,65 @@ func TestSizeAndResizeComeFromTheTerminal(t *testing.T) {
 	case <-tty.Resized():
 	case <-time.After(10 * time.Second):
 		t.Error("no Resized after SIGWINCH")
+	}
+}
+
+// answerAsATerminal reads the query from master and answers it: with
+// reply, after the user typed before on the keyboard.
+func answerAsATerminal(t *testing.T, master *os.File, before, reply string) {
+	t.Helper()
+	go func() {
+		got := make([]byte, 0, 1024)
+		buf := make([]byte, 1024)
+		for !bytes.HasSuffix(got, []byte("\x1b[c")) {
+			n, err := master.Read(buf)
+			if err != nil {
+				return
+			}
+			got = append(got, buf[:n]...)
+		}
+		master.Write([]byte(before + reply))
+	}()
+}
+
+// The real TTY asks its terminal, takes the answers in raw mode, puts the
+// mode back, and gives the keys typed meanwhile to the first Read
+// (bootstrap.md §6.2.1).
+func TestColorsAsksTheTerminalAndKeepsTheKeysTypedMeanwhile(t *testing.T) {
+	master, slave := openPTY(t)
+	tty, err := Open(slave, slave)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tty.Close()
+	before, _ := unix.IoctlGetTermios(int(slave.Fd()), unix.TCGETS)
+	answerAsATerminal(t, master, "ab", "\x1b]11;rgb:fafa/fafa/fafa\x1b\\\x1b]4;1;rgb:cdcd/0000/0000\x07\x1b[?62;22c")
+	c := tty.Colors()
+	want := screen.Colors{Background: screen.RGB(0xfa, 0xfa, 0xfa)}
+	want.Palette[1] = screen.RGB(0xcd, 0, 0)
+	if c != want {
+		t.Errorf("colours %+v, want %+v", c, want)
+	}
+	after, _ := unix.IoctlGetTermios(int(slave.Fd()), unix.TCGETS)
+	if after.Lflag != before.Lflag || after.Iflag != before.Iflag {
+		t.Error("the mode was not put back")
+	}
+	buf := make([]byte, 16)
+	if n, err := tty.Read(buf); err != nil || string(buf[:n]) != "ab" {
+		t.Errorf("first read %q, %v", buf[:n], err)
+	}
+}
+
+// A terminal that answers nothing at all costs ColorWait, no more, and
+// gives no colour.
+func TestColorsGivesUpOnASilentTerminal(t *testing.T) {
+	_, slave := openPTY(t)
+	tty, err := Open(slave, slave)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tty.Close()
+	if c := tty.Colors(); c.Known() {
+		t.Errorf("colours %+v from a silent terminal", c)
 	}
 }
