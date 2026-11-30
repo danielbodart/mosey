@@ -377,6 +377,46 @@ jobs:
           path: upload/mosey-android-arm64/
           if-no-files-found: error
 
+  # moseygui for linux/amd64, as a release will ship it (G3 in
+  # docs/plans/gui-and-platforms.md): cgo with zig cc, the C libraries as
+  # static archives from nix/gui-build.nix, go vet of its own module, and
+  # the build's checks of the glibc floor and of what the binary needs
+  # from the system (scripts/build-gui.sh). Kept as the run's artifact
+  # moseygui-linux-amd64. The release does not wait for it yet: it ships
+  # only mosey until moseygui's release asset is added (slice 1b).
+  gui:
+    runs-on: ubuntu-latest
+    steps:
+      # The whole history: scripts/version.sh counts it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+      - id: go
+        run: |
+          {
+            echo "version=$(mise exec -- go env GOVERSION)"
+            echo "build=$(mise exec -- go env GOCACHE)"
+            echo "mod=$(mise exec -- go env GOMODCACHE)"
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ steps.go.outputs.build }}
+            ${{ steps.go.outputs.mod }}
+          key: go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-gui-${{ hashFiles('cmd/moseygui/go.sum') }}
+          restore-keys: |
+            go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-gui-
+      - name: Build moseygui
+        run: |
+          scripts/build-gui.sh upload/moseygui-linux-amd64/linux-amd64/moseygui
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: moseygui-linux-amd64
+          path: upload/moseygui-linux-amd64/
+          if-no-files-found: error
+
   # What needs Nix to check, split across runners as in chase and quoin.
   # The flake's package is a release's binary, not a build from source
   # (flake.nix says why): it exists only where nix/release.json does, which
