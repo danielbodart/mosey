@@ -112,6 +112,7 @@ func (w *window) Render(g *screen.Grid) error {
 	w.grid = g.Clone()
 	title := g.Title
 	w.mu.Unlock()
+	writeScreen(g)
 	if title != w.title {
 		w.title = title
 		name := "mosey"
@@ -133,6 +134,10 @@ func (w *window) Resize(int, int) {}
 func (w *window) loop() {
 	var tag int
 	var ops op.Ops
+	// focused is whether the window has the keyboard focus; ready is
+	// whether it has, and Gio's router sends the keys to tag. Only the
+	// key log uses them (keysReady).
+	var focused, ready bool
 	for {
 		switch e := w.w.Event().(type) {
 		case gioapp.DestroyEvent:
@@ -142,10 +147,15 @@ func (w *window) loop() {
 			w.keys.Close()
 			return
 		case gioapp.ConfigEvent:
-			keylogf("window focused=%v", e.Config.Focused)
+			focused = e.Config.Focused
+			keylogf("window focused=%v", focused)
 		case gioapp.FrameEvent:
 			gtx := gioapp.NewContext(&ops, e)
 			w.input(gtx, &tag)
+			if r := focused && gtx.Focused(&tag); r != ready {
+				ready = r
+				keylogf("keys ready=%v", ready)
+			}
 			w.layout(gtx)
 			event.Op(gtx.Ops, &tag)
 			key.InputHintOp{Tag: &tag, Hint: key.HintAny}.Add(gtx.Ops)

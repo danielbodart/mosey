@@ -12,7 +12,15 @@
 //
 // MOSEYGUI_KEYLOG=1 logs every focus change and key event the window
 // gets, to find where keys stop if the input freeze of 2026-11-30 comes
-// back (GO3).
+// back (GO3). Its line "keys ready=true" says that a frame has run
+// with the keyboard focus on the window and on the terminal's input
+// handler, so a key that comes from then on is not lost. The headless
+// harness waits for it before it types (GO6).
+//
+// MOSEYGUI_SCREEN=PATH is a test aid: on each new screen, moseygui writes
+// the screen's text rows to PATH. The headless harness
+// (scripts/gui-harness.sh) waits on it, for example until the prompt
+// shows, rather than wait for a fixed time (GO6).
 package main
 
 import (
