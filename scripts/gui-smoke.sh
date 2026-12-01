@@ -1063,6 +1063,12 @@ waitfor "no bar in the full screen" nobar
 swaymsg "[pid=$gui] fullscreen disable" >/dev/null
 waitfor "the end of the full screen" mode windowed
 waitfor "the bar after the full screen" csd
+# sway (wlroots 0.20) sends a decoration mode only when it differs from
+# the mode of the last configure that the window acked. So the window
+# must ack the tiling before it floats again, or it never gets the
+# client-side mode back. The Gio fork sends each ack before the program
+# sees the configure (G14 (11)), so tiled=true in the key log means that
+# sway has the ack.
 swaymsg "[pid=$gui] floating disable" >/dev/null
 waitfor "the tiled window" tiled true
 swaymsg "[pid=$gui] floating enable" >/dev/null
