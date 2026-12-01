@@ -18,6 +18,7 @@
 // every ESC[201~ from the text. It also removes every ESC[200~, so the
 // program sees exactly one start and one end. One removal can join two
 // halves into a new marker, so Paste removes markers until none is left.
+// It does this in one pass, so a crafted paste takes linear time.
 //
 // # Newlines
 //
@@ -27,13 +28,17 @@
 //
 // # Other control characters
 //
-// Paste sends all other bytes as they are: tabs, other control
-// characters, and bytes that are not UTF-8. GNOME Terminal does the same.
-// moseygui does not ask the user to confirm a paste, and it does not
-// remove characters that a program can use. The policy is to match other
-// terminals and not to be stricter. The one exception is the
-// bracketed-paste markers above, because they break the protection that
-// the program asked for.
+// Paste removes every C0 control byte (0x00 to 0x1F) other than tab and
+// newline, in both modes. ESC, ^C, NUL and BS are examples. It sends all
+// other bytes as they are: DEL, C1 characters, and bytes that are not
+// UTF-8. This is xterm's default: its allowPasteControls resource is
+// false by default, and then xterm removes all C0 controls from a paste
+// except the formatting ones, tab and newline (xterm(1), "Resources").
+// The policy is to match other terminals, so moseygui uses xterm's
+// documented default. moseygui does not ask the user to confirm a paste.
+//
+// Paste removes the bracketed-paste markers before the control bytes.
+// Thus a marker goes in full, and its "[201~" does not stay as text.
 //
 // # File drop
 //

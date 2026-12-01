@@ -13,10 +13,9 @@ func TestPasteWithoutBracketsSendsTheTextAsTyped(t *testing.T) {
 	cases := []struct{ in, want string }{
 		{"", ""},
 		{"ls -l", "ls -l"},
-		{"\tx\x03\x1b[A", "\tx\x03\x1b[A"},
-		{"a\xffb", "a\xffb"},
-		// No bracketed paste, so the end marker has no meaning here.
-		{"a" + End + "b", "a" + End + "b"},
+		{"a\xffb\x7f", "a\xffb\x7f"},
+		// No bracketed paste, so the marker stays, but its ESC goes.
+		{"a" + End + "b", "a[201~b"},
 	}
 	for _, c := range cases {
 		if got := Paste(c.in, false); string(got) != c.want {
@@ -59,14 +58,53 @@ func TestAPasteNeverEndsBracketedPasteEarly(t *testing.T) {
 		{"joined twice", "\x1b[20\x1b[20" + End + "1~1~x", "x"},
 		{"start joined by removing an end", "\x1b[20" + End + "0~x", "x"},
 		// Newlines become CR before the removal, and CR is in no marker.
-		{"marker split by a newline", "\x1b[20\n1~", "\x1b[20\r1~"},
-		{"a near miss stays", "\x1b[201;5~\x1b[2011~", "\x1b[201;5~\x1b[2011~"},
+		{"marker split by a newline", "\x1b[20\n1~", "[20\r1~"},
+		{"a near miss stays without its ESC", "\x1b[201;5~\x1b[2011~", "[201;5~[2011~"},
+		// The marker goes before the control bytes, so it goes in full.
+		{"marker after a control byte", "\x03" + End + "x", "x"},
 	}
 	for _, c := range cases {
 		got := Paste(c.in, true)
 		if want := Start + c.want + End; string(got) != want {
 			t.Errorf("%s: Paste(%q, true) = %q, want %q", c.name, c.in, got, want)
 		}
+	}
+}
+
+func TestAPasteRemovesC0ControlsOtherThanTabAndNewlineAsXtermDoes(t *testing.T) {
+	// xterm(1), allowPasteControls, which is false by default (doc.go).
+	cases := []struct{ in, want string }{
+		{"ls\x1b[A\x03\x7f\t", "ls[A\x7f\t"},
+		{"a\x00b\x08c\x07d\x1fe", "abcde"},
+		{"a\tb\nc\rd", "a\tb\rc\rd"},
+		// C1 controls and bytes that are not UTF-8 stay (doc.go).
+		{"\u009b1m\x9b\xff", "\u009b1m\x9b\xff"},
+	}
+	for _, c := range cases {
+		if got := Paste(c.in, false); string(got) != c.want {
+			t.Errorf("Paste(%q, false) = %q, want %q", c.in, got, c.want)
+		}
+		want := Start + c.want + End
+		if got := Paste(c.in, true); string(got) != want {
+			t.Errorf("Paste(%q, true) = %q, want %q", c.in, got, want)
+		}
+	}
+}
+
+func TestDeeplyNestedMarkersAreRemovedInOnePass(t *testing.T) {
+	// Each removal joins the next level into a new marker. A pass that
+	// rescans the text for each level takes quadratic time, and a crafted
+	// paste then stops the window. Count allocations, not time, so the
+	// test is deterministic: a rescan allocates once for each level.
+	const depth = 2000
+	s := strings.Repeat("\x1b[20", depth) + End + strings.Repeat("1~", depth)
+	var got []byte
+	allocs := testing.AllocsPerRun(3, func() { got = Paste(s, true) })
+	if string(got) != Start+End {
+		t.Fatalf("Paste of %d nested markers = %q, want only the markers", depth, got)
+	}
+	if allocs > 2 {
+		t.Errorf("Paste of %d nested markers made %v allocations, want at most 2", depth, allocs)
 	}
 }
 
@@ -140,6 +178,15 @@ func FuzzBracketedPasteHasOneStartAndOneEnd(f *testing.F) {
 			t.Fatalf("Paste(%q) = %q: holds a newline", text, got)
 		}
 		inner := got[len(Start) : len(got)-len(End)]
+		for _, c := range inner {
+			if c < 0x20 && c != '\t' && c != '\r' {
+				t.Fatalf("Paste(%q) = %q: holds control byte %#x", text, got, c)
+			}
+		}
+		// The one-pass removal agrees with removal again and again.
+		if want := referencePaste(text); !bytes.Equal(inner, want) {
+			t.Fatalf("Paste(%q) = %q, but the reference gives %q", text, inner, want)
+		}
 		// Text with no ESC holds no marker, so only newlines change.
 		if !strings.Contains(text, "\x1b") {
 			if want := Paste(text, false); !bytes.Equal(inner, want) {
@@ -178,6 +225,25 @@ func FuzzQuotePathRoundTripsThroughAShell(f *testing.F) {
 			t.Fatalf("QuotePath(%q) = %q, which a shell reads as %q", paths, quoted, words)
 		}
 	})
+}
+
+// referencePaste is the body of a bracketed paste, made in the plain
+// way: make newlines into CR, remove markers until none is left, then
+// remove the control bytes. It takes quadratic time, so only tests use it.
+func referencePaste(text string) []byte {
+	s := strings.ReplaceAll(text, "\r\n", "\r")
+	s = strings.ReplaceAll(s, "\n", "\r")
+	for strings.Contains(s, Start) || strings.Contains(s, End) {
+		s = strings.ReplaceAll(s, Start, "")
+		s = strings.ReplaceAll(s, End, "")
+	}
+	out := []byte{}
+	for _, c := range []byte(s) {
+		if c >= 0x20 || c == '\t' || c == '\r' {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // isSubsequence reports whether sub is s with zero or more bytes removed.
