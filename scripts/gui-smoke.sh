@@ -5,10 +5,11 @@
 # the screen shows: a command and its output, and Ctrl+C, a key that the
 # window's own key encoder makes (internal/gui/keys). A second session
 # checks the kitty keyboard protocol's bytes (§3.5), a third the mouse
-# reports (§3.4), and a fourth the selection and the primary selection
-# (§3.3). It saves the screenshots as OUT/moseygui.png,
-# OUT/moseygui-kitty.png, OUT/moseygui-mouse.png and
-# OUT/moseygui-select.png.
+# reports (§3.4), a fourth the selection and the primary selection
+# (§3.3), and a fifth the scrollback and its search (§3.2). It saves the
+# screenshots as OUT/moseygui.png, OUT/moseygui-kitty.png,
+# OUT/moseygui-mouse.png, OUT/moseygui-select.png and
+# OUT/moseygui-scroll.png.
 #
 # usage: scripts/gui-smoke.sh [BIN [OUT]]
 #   BIN: the directory with moseygui and the static mosey (G4: moseygui
@@ -315,4 +316,71 @@ wtype -M ctrl -M shift c -m shift -m ctrl
 waitfor "the copy of the selection" counted 'copy bytes=4$' 1
 finish
 
-echo "gui-smoke: ok (hello-$n, Ctrl+C, kitty keys, mouse, selection); screenshots in $out"
+# The scrollback (§3.2), in a fifth session. A loop prints row-1 to
+# row-300, with needle-50, needle-150 and needle-250 after the rows of
+# those numbers, so most of it goes into the window's own history. The
+# key log says where the view is ("view offset=N top=TEXT") and what the
+# search found ("find text=... row=TEXT").
+#   - Shift+Page Up and Page Down, and the wheel, scroll.
+#   - A double-click on the view's top row, a history row, selects its
+#     word, and a middle-click pastes it.
+#   - Ctrl+Shift+F and "needle-" find the newest match. Enter goes to
+#     older matches, Shift+Enter to newer ones, and Esc closes the search.
+#   - A key for the program puts the view back at the bottom.
+log="$out/moseygui-scroll.log"
+start
+size=$(sed -n 's/.*keylog: cell \([0-9.]*\)x\([0-9]*\)$/\1 \2/p' "$log" | head -1)
+[ -n "$size" ] || fail "no cell size in the key log"
+# viewed RE: the key log's last view line matches RE.
+viewed() { grep 'keylog: view ' "$log" | tail -1 | grep -q -- "$1"; }
+# found TEXT ROW: the key log's last search line says that the search for
+# TEXT shows a match on the row ROW.
+found() { grep 'keylog: find ' "$log" | tail -1 | grep -qF "find text=\"$1\" found=true match=true row=\"$2\""; }
+wtype "i=1; while [ \$i -le 300 ]; do echo row-\$i; [ \$((i % 100)) = 50 ] && echo needle-\$i; i=\$((i + 1)); done" -k Return
+waitfor "output row-300" line "row-300"
+waitfor "prompt after row-300" prompt
+rows=$(wc -l <"$screen")
+
+wtype -M shift -k Prior -m shift
+waitfor "a page up" viewed "offset=$rows "
+wtype -M shift -k Next -m shift
+waitfor "a page down" viewed 'offset=0 '
+# One notch of the wheel is three rows (wheelRow in cmd/moseygui).
+pointer move 100 100
+pointer wheel -1
+waitfor "the wheel up" viewed 'offset=3 '
+pointer wheel 1
+waitfor "the wheel down" viewed 'offset=0 '
+
+# Two pages up, the top row is far back in the history.
+wtype -M shift -k Prior -k Prior -m shift
+waitfor "two pages up" viewed "offset=$((2 * rows)) "
+top=$(grep 'keylog: view ' "$log" | tail -1 | sed -n 's/.* top="\([a-z]*-[0-9]*\)"$/\1/p')
+[ -n "$top" ] || fail "the top row of the view is not one of the loop's rows"
+at 2 0
+click 2
+waitfor "the history row's primary selection" counted "primary bytes=${#top}$" 1
+pastes history "$top" 1
+
+wtype -M ctrl -M shift f -m shift -m ctrl
+waitfor "the search open" counted 'find open$' 1
+wtype "needle-"
+waitfor "the newest match" found needle- needle-250
+wtype -k Return
+waitfor "an older match" found needle- needle-150
+wtype -k Return
+waitfor "the oldest output match" found needle- needle-50
+waitfor "the view on needle-50" viewed 'offset=[1-9]'
+wtype -M shift -k Return -m shift
+waitfor "a newer match" found needle- needle-150
+grim "$out/moseygui-scroll.png"
+wtype -k Escape
+waitfor "the search closed" counted 'find closed$' 1
+viewed 'offset=0 ' && fail "the view went to the bottom before a key came"
+# A space for the shell: it puts the view back at the bottom. The exit
+# that finish types then follows the space.
+wtype " "
+waitfor "the view back at the bottom" viewed 'offset=0 '
+finish
+
+echo "gui-smoke: ok (hello-$n, Ctrl+C, kitty keys, mouse, selection, scrollback); screenshots in $out"

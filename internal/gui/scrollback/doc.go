@@ -10,6 +10,11 @@
 // each line once, one marker row for a gap, and nothing for a number that
 // goes back.
 //
+// The history's row numbers go on into the screen: the screen's row y is
+// End()+y. Source gives these rows to a selection, so a selection can
+// cover history rows and screen rows. Finder is the search that
+// Ctrl+Shift+F opens: its text, and the match to show.
+//
 // It is pure Go with no GUI types, so it is tested here and not in the
 // cgo module (§3.8). The remote program controls the text that search
 // reads, so search has a fuzz target.

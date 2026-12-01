@@ -16,6 +16,10 @@ var (
 	// Selection is the background of selected cells (§3.3): Dracula's
 	// "Current Line / Selection" colour. The text keeps its colour.
 	Selection = rgb(0x44475a)
+	// Match is the background of a search match (§3.2): Dracula's
+	// orange, so that it shows apart from a selection. Its text takes
+	// the theme's background colour.
+	Match = rgb(0xffb86c)
 )
 
 // ansi is Dracula's 16 ANSI colours: black, red, green, yellow, blue,

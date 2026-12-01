@@ -90,15 +90,44 @@ func (w *window) input(gtx layout.Context, tag *int) {
 		case key.EditEvent:
 			// Text from the input method: a printable key with no Ctrl
 			// or Alt, or composed text. The IME's edit model comes later
-			// (§3.5).
-			w.keys.Push(w.tracker.Text(e.Text, modes))
+			// (§3.5). While the search is open, the text is for it.
+			if w.findOpen() {
+				w.findText(e.Text)
+				continue
+			}
+			w.toProgram(w.tracker.Text(e.Text, modes))
 		case key.Event:
+			if w.eatRelease(e) {
+				continue
+			}
+			if e.State == key.Press && w.historyKey(e) {
+				w.eat(e)
+				continue
+			}
 			if w.copyShortcut(gtx, e) {
 				continue
 			}
-			w.keys.Push(w.keyBytes(e, modes))
+			b := w.keyBytes(e, modes)
+			if modifierKey(e.Name) {
+				// Shift must not put the view at the bottom before
+				// Shift+Page Up comes.
+				w.keys.Push(b)
+				continue
+			}
+			w.toProgram(b)
 		}
 	}
+}
+
+// toProgram queues b for the program. Bytes for the program put the view
+// back at the bottom, as in GNOME Terminal, so that the user sees what
+// the program does with them (§3.2).
+func (w *window) toProgram(b []byte) {
+	if len(b) == 0 {
+		return
+	}
+	w.toBottom()
+	w.keys.Push(b)
 }
 
 // keyBytes is the bytes for a key event, or nil when the input method

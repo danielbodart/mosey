@@ -18,6 +18,7 @@ import (
 	"github.com/danielbodart/mosey/internal/app"
 	"github.com/danielbodart/mosey/internal/client"
 	"github.com/danielbodart/mosey/internal/gui/keys"
+	"github.com/danielbodart/mosey/internal/gui/scrollback"
 	"github.com/danielbodart/mosey/internal/gui/theme"
 	"github.com/danielbodart/mosey/internal/screen"
 	"github.com/danielbodart/mosey/internal/terminal"
@@ -38,6 +39,12 @@ type window struct {
 	// selecting is the text selection (select.go). Only the event
 	// loop's goroutine uses it.
 	selecting selectState
+	// eaten is the keys whose press the window took for itself, so that
+	// their release does not go to the program either (history.go).
+	// lastView is the view that the key log showed last. Only the event
+	// loop's goroutine uses them.
+	eaten    map[key.Name]bool
+	lastView string
 	// resized gets a value when the size in cells changes; sized is
 	// closed once the first frame has measured the window, so that the
 	// session starts at the window's real size.
@@ -60,6 +67,12 @@ type window struct {
 	grid       *screen.Grid
 	cols, rows int
 	title      string
+	// history is the window's own scrollback (§3.2). The session's
+	// goroutine adds to it on each Render, and the window's scrolls it.
+	// find is the search in it. The window's goroutine uses find, under
+	// mu, because a search reads the history.
+	history scrollback.Scrollback
+	find    scrollback.Finder
 }
 
 var (
@@ -127,6 +140,14 @@ func (w *window) Restore() error           { return nil }
 func (w *window) Render(g *screen.Grid) error {
 	w.mu.Lock()
 	w.grid = g.Clone()
+	// Each history line goes into the window's own history once, by
+	// number (§3.2). The clone's lines are the screen state's, which it
+	// never writes again.
+	w.history.Update(w.grid)
+	if w.grid.Modes.AltScreen {
+		// The alternate screen has no history to scroll back to.
+		w.history.Bottom()
+	}
 	title := g.Title
 	w.mu.Unlock()
 	writeScreen(g)
@@ -168,6 +189,7 @@ func (w *window) loop() {
 				// No release comes for a key that goes up from now on.
 				w.tracker.Reset()
 				w.selecting.copyKey = false
+				clear(w.eaten)
 			}
 			focused = e.Config.Focused
 			keylogf("window focused=%v", focused)
@@ -208,7 +230,6 @@ func (w *window) layout(gtx layout.Context) {
 		default:
 		}
 	}
-	g := w.grid
 	w.mu.Unlock()
 	w.sizedOnce.Do(func() {
 		close(w.sized)
@@ -217,6 +238,7 @@ func (w *window) layout(gtx layout.Context) {
 		// minutes (S8 §4). Give it back once.
 		go debug.FreeOSMemory()
 	})
-	span, sel := w.selectionSpan(g)
-	w.draw(gtx, g, span, sel)
+	v := w.snapshot()
+	w.logView(v)
+	w.draw(gtx, v)
 }

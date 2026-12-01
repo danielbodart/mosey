@@ -41,15 +41,16 @@ func (w *window) metrics(gtx layout.Context) {
 	keylogf("cell %vx%v", w.cellW, w.cellH)
 }
 
-// draw draws the whole screen: every frame draws everything.
-// span is the selection, when sel is set.
-func (w *window) draw(gtx layout.Context, g *screen.Grid, span selection.Span, sel bool) {
+// draw draws the view: the rows of the history and the screen that it
+// shows, the cursor, and the search bar. Every frame draws everything.
+func (w *window) draw(gtx layout.Context, v view) {
 	paint.Fill(gtx.Ops, theme.Background)
-	if g == nil {
+	if v.g == nil {
 		return
 	}
-	w.drawCells(gtx, g, span, sel)
-	w.drawCursor(gtx, g)
+	w.drawCells(gtx, v)
+	w.drawCursor(gtx, v)
+	w.drawFind(gtx, v)
 }
 
 // cellStyle is what drawing needs of a cell's style. It is comparable, so
@@ -96,22 +97,30 @@ func (r run) simple() bool { return len(r.text) == r.w }
 // column, or one that is not ASCII, is a run of its own placed at its
 // column, so that a fallback font whose advance differs from the main
 // font's cannot shift the cells after it (S8 §8). A selected cell gets
-// the selection's background (§3.3), so a run ends where the selection
-// does.
-func (w *window) drawCells(gtx layout.Context, g *screen.Grid, span selection.Span, sel bool) {
-	cols, rows := g.Size()
+// the selection's background (§3.3), and a cell of the search match the
+// match's colours (§3.2), so a run ends where they do. A history row
+// keeps the width it had, so it is cut at the screen's width.
+func (w *window) drawCells(gtx layout.Context, v view) {
+	cols, _ := v.g.Size()
 	var runs []run
-	for y := range rows {
+	for y, vr := range v.rows {
 		runs = runs[:0]
-		row := g.Row(y)
-		for x := range cols {
+		n := v.top + uint64(y)
+		row := vr.Cells
+		if vr.Missed > 0 {
+			row = markerCells(vr.Missed)
+		}
+		for x := range min(cols, len(row)) {
 			c := row[x]
 			if c.Width == 0 {
 				continue // the second column of a wide character
 			}
 			st := styleOf(c.Style)
-			if sel && span.Contains(selection.Pos{Row: g.History.Next + uint64(y), Col: x}) {
+			if v.sel && v.span.Contains(selection.Pos{Row: n, Col: x}) {
 				st.bg = theme.Selection
+			}
+			if v.found && v.match.Row == n && x >= v.match.Start && x < v.match.End {
+				st.fg, st.bg = theme.Background, theme.Match
 			}
 			s := c.Text
 			if s == "" {
@@ -181,10 +190,30 @@ func (w *window) drawText(gtx layout.Context, r run, y int) {
 }
 
 // drawCursor draws a block cursor as a translucent rectangle over its
-// cell.
-func (w *window) drawCursor(gtx layout.Context, g *screen.Grid) {
-	if !g.Cursor.Visible {
+// cell. While the view is up in the history, the screen's rows show
+// offset rows lower, and the cursor goes with them or out of the view.
+func (w *window) drawCursor(gtx layout.Context, v view) {
+	g := v.g
+	y := g.Cursor.Y + v.offset
+	if !g.Cursor.Visible || y >= len(v.rows) {
 		return
 	}
-	paint.FillShape(gtx.Ops, theme.Cursor, clip.Rect(w.cells(g.Cursor.X, g.Cursor.Y, 1)).Op())
+	paint.FillShape(gtx.Ops, theme.Cursor, clip.Rect(w.cells(g.Cursor.X, y, 1)).Op())
+}
+
+// drawFind draws the search bar over the bottom row while the search is
+// open (§3.2): the text the user types, and whether a match shows.
+func (w *window) drawFind(gtx layout.Context, v view) {
+	if !v.finding || len(v.rows) == 0 {
+		return
+	}
+	cols, _ := v.g.Size()
+	y := len(v.rows) - 1
+	bar := "Find: " + v.query
+	if !v.found && v.query != "" {
+		bar += "  (not found)"
+	}
+	st := cellStyle{fg: theme.Foreground, bg: theme.Selection}
+	paint.FillShape(gtx.Ops, st.bg, clip.Rect(w.cells(0, y, cols)).Op())
+	w.drawText(gtx, run{x: 0, w: cols, style: st, text: []byte(bar)}, y)
 }

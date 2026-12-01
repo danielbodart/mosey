@@ -78,6 +78,14 @@ on the same host.
   goes back to the bottom. Gio gives the wheel as a distance, so moseygui
   turns it into steps.
 - **Search:** Ctrl+Shift+F finds text in the history and on the screen.
+- The window does the history, the scrolling and the search since
+  2026-12-01, and the harness checks them. A bar on the bottom row shows
+  the search text, and the match shows in orange. Enter goes to the
+  next match up, Shift+Enter to the next match down, and Esc closes the
+  bar. The search ignores case unless the text has a capital letter.
+  One wheel notch scrolls three rows. A key or a paste for the program
+  also puts the view back at the bottom, as in GNOME Terminal. A
+  selection can cover history rows.
 
 ### 3.3 Selection and paste
 
@@ -110,8 +118,7 @@ on the same host.
 - The window sends mouse reports since 2026-12-01, and the harness
   checks them: the seat gets a virtual pointer (`scripts/vpointer`). A
   mouse event that stays in the window goes to a hook. The selection
-  (§3.3) uses them since 2026-12-01. The scrollback (§3.2) connects to
-  them later.
+  (§3.3) and the scrollback (§3.2) use them since 2026-12-01.
 
 ### 3.5 Keys
 

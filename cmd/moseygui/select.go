@@ -12,8 +12,8 @@ import (
 
 	"github.com/danielbodart/mosey/internal/gui/mouse"
 	"github.com/danielbodart/mosey/internal/gui/paste"
+	"github.com/danielbodart/mosey/internal/gui/scrollback"
 	"github.com/danielbodart/mosey/internal/gui/selection"
-	"github.com/danielbodart/mosey/internal/screen"
 )
 
 // textType is the MIME type of the text that Gio writes and reads on the
@@ -41,13 +41,17 @@ type selectState struct {
 // localMouse takes a press, a drag or a release that stays in the window
 // (§3.3, §3.4): the left button selects, and the middle button pastes
 // the primary selection. at is the toolkit's time of the event.
+//
+// A row number is the history's (scrollback.Source), so a selection can
+// start and end on history rows while the view is scrolled up (§3.2).
 func (w *window) localMouse(e mouse.Event, at time.Duration) {
 	s := &w.selecting
-	g := w.screen()
-	if g == nil {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.grid == nil {
 		return
 	}
-	p := selection.Pos{Row: g.History.Next + uint64(max(e.Row, 0)), Col: e.Col}
+	p := selection.Pos{Row: w.history.Top() + uint64(max(e.Row, 0)), Col: e.Col}
 	switch {
 	case e.Kind == mouse.Press && e.Button == mouse.Left:
 		s.sel.Start(p, s.clicks.Press(p, at))
@@ -60,7 +64,7 @@ func (w *window) localMouse(e mouse.Event, at time.Duration) {
 		// Each new selection goes to the primary selection, and the
 		// clipboard does not change (§3.3). A click that selected
 		// nothing leaves the primary selection as it was.
-		if t := s.sel.Text(selection.FromScreen(g)); t != "" {
+		if t := s.sel.Text(w.source()); t != "" {
 			s.primary, s.want = t, true
 		}
 	case e.Kind == mouse.Press && e.Button == mouse.Middle:
@@ -72,13 +76,6 @@ func (w *window) localMouse(e mouse.Event, at time.Duration) {
 func (w *window) pointerReset() {
 	w.selecting.dragging = false
 	w.selecting.clicks.Reset()
-}
-
-// screen is the newest screen, or nil before the first.
-func (w *window) screen() *screen.Grid {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.grid
 }
 
 // clipboardWork runs the clipboard commands that this frame's events left,
@@ -118,7 +115,7 @@ func (w *window) clipboardWork(gtx layout.Context, tag *int) {
 // and a file drop come here too when they are connected.
 func (w *window) paste(text string) {
 	keylogf("paste bytes=%d", len(text))
-	w.keys.Push(paste.Paste(text, w.modes().BracketedPaste))
+	w.toProgram(paste.Paste(text, w.modes().BracketedPaste))
 }
 
 // copyShortcut takes Ctrl+Shift+C (§3.3), which copies the selection to
@@ -139,9 +136,14 @@ func (w *window) copyShortcut(gtx layout.Context, e key.Event) bool {
 	}
 	if !s.copyKey {
 		s.copyKey = true
-		g := w.screen()
-		if g != nil && s.sel.Active() {
-			t := s.sel.Text(selection.FromScreen(g))
+		w.mu.Lock()
+		t := ""
+		active := w.grid != nil && s.sel.Active()
+		if active {
+			t = s.sel.Text(w.source())
+		}
+		w.mu.Unlock()
+		if active {
 			keylogf("copy bytes=%d", len(t))
 			if t != "" {
 				gtx.Execute(clipboard.WriteCmd{Type: textType, Data: io.NopCloser(strings.NewReader(t))})
@@ -151,13 +153,13 @@ func (w *window) copyShortcut(gtx layout.Context, e key.Event) bool {
 	return true
 }
 
-// selectionSpan is the cells to draw as selected on g, if any.
-func (w *window) selectionSpan(g *screen.Grid) (selection.Span, bool) {
+// selectionSpan is the cells to draw as selected in src, if any. The
+// caller holds w.mu.
+func (w *window) selectionSpan(src scrollback.Source) (selection.Span, bool) {
 	s := &w.selecting.sel
-	if g == nil || !s.Active() {
+	if src.G == nil || !s.Active() {
 		return selection.Span{}, false
 	}
-	src := selection.FromScreen(g)
 	s.Keep(src.Bounds())
 	return s.Span(src)
 }

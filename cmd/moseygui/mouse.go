@@ -38,7 +38,7 @@ type pointerState struct {
 // one notch is one wheel button for the program, as xterm sends one
 // button event for each notch. A wheel with another click angle, or a
 // touchpad, carries the remainder to the next event (mouse.Wheel). The
-// scrollback may choose its own step when it uses scrollHistory.
+// history scrolls by its own step (wheelRow, history.go).
 const wheelStep = 150
 
 // buttonOf is the mouse package's name for each Gio button.
@@ -154,20 +154,23 @@ func (w *window) wheel(m screen.Modes, e pointer.Event, mod mouse.Mod, col, row 
 		p.wheelY.Reset()
 		p.wheelTo = to
 	}
+	if to == mouse.Local {
+		// The history turns the distance into rows itself, with its
+		// own remainder (scrollback.Wheel). Gio gives Shift with the
+		// vertical wheel as a horizontal distance (app/os_wayland.go).
+		// Shift+wheel scrolls the history as the wheel does
+		// (mouse.Route), so it counts as vertical.
+		dist := e.Scroll.Y
+		if mod&mouse.Shift != 0 {
+			dist += e.Scroll.X
+		}
+		w.scrollHistory(dist)
+		return
+	}
 	// A positive distance is down or right: the wheel turns towards the
 	// user, and the text moves up.
 	dy := p.wheelY.Steps(e.Scroll.Y, wheelStep)
 	dx := p.wheelX.Steps(e.Scroll.X, wheelStep)
-	if to == mouse.Local {
-		// Gio gives Shift with the vertical wheel as a horizontal
-		// distance (app/os_wayland.go). Shift+wheel scrolls the history
-		// as the wheel does (mouse.Route), so it counts as vertical.
-		if mod&mouse.Shift != 0 {
-			dy += dx
-		}
-		w.scrollHistory(dy)
-		return
-	}
 	w.wheelSteps(m, dy, mouse.WheelDown, mouse.WheelUp, mod, col, row)
 	w.wheelSteps(m, dx, mouse.WheelRight, mouse.WheelLeft, mod, col, row)
 }
@@ -183,11 +186,6 @@ func (w *window) wheelSteps(m screen.Modes, n int, pos, neg mouse.Button, mod mo
 		w.mouseEvent(m, mouse.Event{Kind: mouse.Press, Button: b, Mod: mod, Col: col, Row: row})
 	}
 }
-
-// scrollHistory is the hook for the scrollback (§3.2): n steps down
-// (positive) or up (negative) in the history. moseygui does not keep
-// the history yet, so nothing uses them.
-func (w *window) scrollHistory(int) {}
 
 // pointerCursor is the pointer's shape: the text cursor while the mouse
 // selects text, and the arrow while the program has the mouse. Thus the
