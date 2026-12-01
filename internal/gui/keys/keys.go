@@ -12,6 +12,9 @@ const (
 	Shift Mod = 1 << iota
 	Alt
 	Ctrl
+	// Super is the Windows or Command key. xterm's encoding has no
+	// place for it, so only the kitty encoder sends it.
+	Super
 )
 
 // param is xterm's modifier parameter: 1 plus the modifier bits, which
@@ -56,6 +59,10 @@ type Modes struct {
 	// AppCursor is DECCKM: the cursor keys and Home and End send SS3 in
 	// place of CSI when no modifier is held.
 	AppCursor bool
+	// Kitty is the kitty keyboard protocol's flags, from the screen
+	// state's Modes.KittyKeyboard. With none set, the encoding is
+	// xterm's.
+	Kitty KittyFlags
 }
 
 // final is the last byte of the sequence for a cursor key, Home, End and

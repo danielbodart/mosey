@@ -14,5 +14,18 @@
 // and modifyFunctionKeys at their defaults: a modified key carries the
 // parameter 1 + (Shift 1 | Alt 2 | Ctrl 4), as in CSI 1;5D for Ctrl+Left
 // (xterm's ctlseqs, "PC-Style Function Keys"). GNOME Terminal (VTE) sends
-// the same. The kitty keyboard protocol comes later, in its own encoder.
+// the same.
+//
+// While the program asks for it, the kitty keyboard protocol replaces
+// that encoding (§3.5), so that a program can tell Shift+Enter and
+// Ctrl+Enter from Enter. KittyNamed, KittyChar and KittyText follow
+// kitty's keyboard-protocol document, for the five progressive-
+// enhancement flags. With no flags set, they give the xterm bytes, so the
+// window can always call them. They also take the event type, because
+// the protocol can report repeat and release events.
+//
+// One flag changes the rule for text. With ReportAllKeys, a key that
+// types text is a key event too: the window sends it through KittyChar
+// and does not send the input method's text for it. Text that no key
+// gives, such as composed text, goes through KittyText.
 package keys
