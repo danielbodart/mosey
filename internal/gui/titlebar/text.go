@@ -1,0 +1,120 @@
+package titlebar
+
+import (
+	"net/url"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+// MaxLine is the most bytes of each piece of text in the bar: the title,
+// the container name and the directory. It is screen.MaxTitle's cap,
+// because the bar shows them as a title (docs/spec/screen.md §4). The bar
+// is one window wide, so a longer piece shows no more.
+const MaxLine = 256
+
+// ellipsis marks the place where text was cut.
+const ellipsis = "…"
+
+// printable says whether the bar may draw r. It takes unicode.IsPrint,
+// which drops every control, every format character (bidi overrides,
+// isolates and marks among them: Trojan Source, CVE-2021-42574) and the
+// line and paragraph separators. The one exception is the zero width
+// joiner, U+200D, which joins emoji sequences and moves no text.
+func printable(r rune) bool { return unicode.IsPrint(r) || r == '\u200d' }
+
+// clean keeps only what printable allows. It turns every other space
+// (U+00A0 and the rest of category Zs) into U+0020, trims spaces at the
+// ends, and drops invalid UTF-8.
+func clean(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		r, n := utf8.DecodeRuneInString(s[i:])
+		i += n
+		switch {
+		case r == utf8.RuneError && n == 1:
+		case unicode.Is(unicode.Zs, r):
+			b.WriteByte(' ')
+		case printable(r):
+			b.WriteRune(r)
+		}
+	}
+	return strings.TrimSpace(b.String())
+}
+
+// Text is s made safe to draw: clean, and then cut to MaxLine bytes on a
+// rune boundary, with an ellipsis at the end where it was cut.
+func Text(s string) string {
+	s = clean(s)
+	if len(s) <= MaxLine {
+		return s
+	}
+	cut := MaxLine - len(ellipsis)
+	for !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + ellipsis
+}
+
+// tail is s made safe to draw as Text makes it, but cut at the start: the
+// end of a path is the part that tells where the shell is.
+func tail(s string) string {
+	s = clean(s)
+	if len(s) <= MaxLine {
+		return s
+	}
+	cut := len(s) - (MaxLine - len(ellipsis))
+	for !utf8.RuneStart(s[cut]) {
+		cut++
+	}
+	return ellipsis + s[cut:]
+}
+
+// Directory is the directory line for an OSC 7 URI (file://host/path).
+// It is "" for a URI that is empty or that it cannot read.
+//
+// homes maps a host, in lower case, to its home directory. A path in that
+// home starts with "~". The client fills it only with homes it knows. In a
+// local session, it knows its own home, under "", "localhost" and its host
+// name. In a remote session, "" and "localhost" are the remote host, so
+// the local home must not be under them. A host with no entry shows its
+// full path (§3.1).
+func Directory(uri string, homes map[string]string) string {
+	const scheme = "file://"
+	if len(uri) < len(scheme) || !strings.EqualFold(uri[:len(scheme)], scheme) {
+		return ""
+	}
+	rest := uri[len(scheme):]
+	slash := strings.IndexByte(rest, '/')
+	if slash < 0 {
+		return ""
+	}
+	host, err := url.PathUnescape(rest[:slash])
+	if err != nil {
+		return ""
+	}
+	path, err := url.PathUnescape(rest[slash:])
+	if err != nil {
+		return ""
+	}
+	if home, ok := homes[strings.ToLower(host)]; ok {
+		path = tilde(path, home)
+	}
+	return tail(path)
+}
+
+// tilde writes home as "~" at the start of path, as a shell prompt does.
+func tilde(path, home string) string {
+	home = strings.TrimRight(home, "/")
+	if home == "" {
+		// No home, or the root: "~" would hide nothing useful.
+		return path
+	}
+	if path == home || path == home+"/" {
+		return "~"
+	}
+	if rest, ok := strings.CutPrefix(path, home+"/"); ok {
+		return "~/" + rest
+	}
+	return path
+}

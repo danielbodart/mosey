@@ -1,0 +1,93 @@
+package titlebar
+
+import (
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
+
+func TestATitleLosesControlsAndBidiOverrides(t *testing.T) {
+	cases := map[string]string{
+		"plain":                             "plain",
+		"a\x1b]0;evil\x07b":                 "a]0;evilb",
+		"\u202egnp.exe":                     "gnp.exe",
+		"a\u2066b\u2069c\u200fd":            "abcd",
+		"line\u2028break":                   "linebreak",
+		"c1\u009bx":                         "c1x",
+		"bad\xffutf8":                       "badutf8",
+		"  padded\u00a0 ":                   "padded",
+		"no\u00a0break":                     "no break",
+		"zero\u200bwidth":                   "zerowidth",
+		"family \U0001F468\u200d\U0001F469": "family \U0001F468\u200d\U0001F469",
+		"café 漢字":                           "café 漢字",
+	}
+	for in, want := range cases {
+		if got := Text(in); got != want {
+			t.Errorf("Text(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestALongTitleIsCutOnARuneBoundaryWithAnEllipsis(t *testing.T) {
+	got := Text(strings.Repeat("漢", 200))
+	if len(got) > MaxLine || !utf8.ValidString(got) || !strings.HasSuffix(got, ellipsis) {
+		t.Errorf("cut title is %d bytes, valid %v: %q", len(got), utf8.ValidString(got), got)
+	}
+	if exact := strings.Repeat("a", MaxLine); Text(exact) != exact {
+		t.Errorf("a title of exactly MaxLine bytes was cut")
+	}
+}
+
+func TestALongPathKeepsItsEnd(t *testing.T) {
+	uri := "file://h/" + strings.Repeat("ü/", 200) + "here"
+	got := Directory(uri, nil)
+	if len(got) > MaxLine || !strings.HasPrefix(got, ellipsis) || !strings.HasSuffix(got, "/here") || !utf8.ValidString(got) {
+		t.Errorf("long path became %q", got)
+	}
+}
+
+func TestHomeIsShortenedOnlyForAHostWhoseHomeIsKnown(t *testing.T) {
+	homes := map[string]string{"": "/home/dan", "localhost": "/home/dan", "laptop": "/home/dan/"}
+	cases := map[string]string{
+		"file:///home/dan":            "~",
+		"file:///home/dan/":           "~",
+		"file://localhost/home/dan/x": "~/x",
+		"file://LAPTOP/home/dan/x":    "~/x",
+		"file://laptop/home/danny":    "/home/danny",
+		"file://blade/home/dan/x":     "/home/dan/x",
+		"file://laptop/tmp":           "/tmp",
+	}
+	for uri, want := range cases {
+		if got := Directory(uri, homes); got != want {
+			t.Errorf("Directory(%q) = %q, want %q", uri, got, want)
+		}
+	}
+}
+
+func TestARootHomeIsNeverShortened(t *testing.T) {
+	if got := Directory("file://h/etc", map[string]string{"h": "/"}); got != "/etc" {
+		t.Errorf("got %q, want /etc", got)
+	}
+}
+
+func TestTheDirectoryIsPercentDecodedAndCleaned(t *testing.T) {
+	cases := map[string]string{
+		"file://h/my%20dir":        "/my dir",
+		"file://h/a%1B%5D0%3Bx%07": "/a]0;x",
+		"file://h/%E2%80%AEfdp":    "/fdp",
+		"FILE://h/x":               "/x",
+	}
+	for uri, want := range cases {
+		if got := Directory(uri, nil); got != want {
+			t.Errorf("Directory(%q) = %q, want %q", uri, got, want)
+		}
+	}
+}
+
+func TestAnUnreadableURIGivesNoDirectory(t *testing.T) {
+	for _, uri := range []string{"", "file:", "file://host", "http://h/x", "file://h/%zz", "file://%zz/x"} {
+		if got := Directory(uri, nil); got != "" {
+			t.Errorf("Directory(%q) = %q, want none", uri, got)
+		}
+	}
+}
