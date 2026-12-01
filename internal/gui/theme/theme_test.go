@@ -47,7 +47,8 @@ func TestResolveGivesTheDefaultOnlyForTheDefaultColour(t *testing.T) {
 }
 
 func TestReportedColoursAreWhatIsDrawn(t *testing.T) {
-	fg, bg, ansi16 := Reported()
+	c := Reported()
+	fg, bg, ansi16 := c.Foreground, c.Background, c.Palette
 	if got := Resolve(fg, color.NRGBA{}); got != Foreground {
 		t.Errorf("reported foreground draws as %v, want %v", got, Foreground)
 	}

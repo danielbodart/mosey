@@ -17,6 +17,7 @@ import (
 	"github.com/danielbodart/mosey/internal/app"
 	"github.com/danielbodart/mosey/internal/client"
 	"github.com/danielbodart/mosey/internal/gui/keys"
+	"github.com/danielbodart/mosey/internal/gui/theme"
 	"github.com/danielbodart/mosey/internal/screen"
 	"github.com/danielbodart/mosey/internal/terminal"
 )
@@ -54,8 +55,14 @@ type window struct {
 var (
 	_ app.Frontend      = (*window)(nil)
 	_ terminal.Terminal = (*window)(nil)
+	_ terminal.Colorer  = (*window)(nil)
 	_ client.Painter    = (*window)(nil)
 )
+
+// Colors is the theme's colours, which the client sends to the server on
+// each attach, so that emu answers OSC 10, 11 and 4 with what the window
+// draws (G7). The window knows them, so it needs no query.
+func (w *window) Colors() screen.Colors { return theme.Reported() }
 
 func newWindow() *window {
 	return &window{
