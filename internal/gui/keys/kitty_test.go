@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -417,16 +418,23 @@ func FuzzKittyKeysAgreeWithTheProtocol(f *testing.F) {
 	f.Add(uint8(0), int32('a'), int32('A'), int32(0), uint8(Ctrl|Shift), uint8(Release), uint8(31), false)
 	f.Add(uint8(0), int32('с'), int32('С'), int32('c'), uint8(Ctrl), uint8(Repeat), uint8(Disambiguate|ReportAlternates|ReportEvents), true)
 	f.Add(uint8(Up), int32(0), int32(0), int32(0), uint8(0), uint8(Release), uint8(ReportEvents), true)
+	f.Add(uint8(Escape), int32('a'), int32('A'), int32(0), uint8(CapsLock|NumLock), uint8(Press), uint8(ReportAllKeys|ReportText), false)
 	f.Fuzz(func(t *testing.T, k uint8, code, shifted, base int32, m, e, flags uint8, app bool) {
-		mod := Mod(m) & (Shift | Alt | Ctrl | Super)
+		mod := Mod(m) & (Shift | Alt | Ctrl | Super | CapsLock | NumLock)
 		ev := Event(e % 3)
 		modes := Modes{AppCursor: app, Kitty: KittyFlags(flags) & allKittyFlags}
 		c := CharKey{Code: code, Shifted: shifted, Base: base}
 
 		named := KittyNamed(Key(k), mod, ev, modes)
 		char := KittyChar(c, mod, ev, modes)
+		// Caps Lock acts as Shift on a key whose shifted character is
+		// the upper case of its code, and Shift cancels it.
+		shiftOn := mod&Shift != 0
+		if mod&CapsLock != 0 && c.Shifted != c.Code && unicode.ToUpper(c.Code) == c.Shifted {
+			shiftOn = !shiftOn
+		}
 		legacyRune := c.Code
-		if mod&Shift != 0 && validRune(c.Shifted) != 0 {
+		if shiftOn && validRune(c.Shifted) != 0 {
 			legacyRune = c.Shifted
 		}
 		legacyNamed := Named(Key(k), mod, Modes{AppCursor: app})
@@ -471,4 +479,47 @@ func FuzzKittyKeysAgreeWithTheProtocol(f *testing.F) {
 			}
 		}
 	})
+}
+
+func TestReportAllKeysCarriesCapsLockAndTheTextItTypes(t *testing.T) {
+	a := CharKey{Code: 'a', Shifted: 'A'}
+	cases := []struct {
+		name  string
+		c     CharKey
+		m     Mod
+		flags KittyFlags
+		want  string
+	}{
+		{"Caps Lock+a", a, CapsLock, ReportAllKeys, "\x1b[97;65u"},
+		{"Num Lock+a", a, NumLock, ReportAllKeys, "\x1b[97;129u"},
+		{"Caps Lock+a with text", a, CapsLock, ReportAllKeys | ReportText, "\x1b[97;65;65u"},
+		{"Caps Lock+Shift+a types a", a, CapsLock | Shift, ReportAllKeys | ReportText, "\x1b[97;66;97u"},
+		{"Caps Lock does not shift a digit", CharKey{Code: '1', Shifted: '!'}, CapsLock, ReportAllKeys | ReportText, "\x1b[49;65;49u"},
+	}
+	for _, c := range cases {
+		if got := KittyChar(c.c, c.m, Press, Modes{Kitty: c.flags}); string(got) != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+func TestLockModifiersDoNotTurnLegacyKeysIntoEscapeCodes(t *testing.T) {
+	a := CharKey{Code: 'a', Shifted: 'A'}
+	cases := []struct {
+		name string
+		got  []byte
+		want string
+	}{
+		{"Caps Lock+a is text under Disambiguate", KittyChar(a, CapsLock, Press, Modes{Kitty: Disambiguate}), ""},
+		{"Num Lock+Enter is CR under Disambiguate", KittyNamed(Enter, NumLock, Press, Modes{Kitty: Disambiguate}), "\r"},
+		{"Num Lock+Up is xterm's with no flags", KittyNamed(Up, NumLock, Press, Modes{}), "\x1b[A"},
+		{"Caps Lock+Alt+a is ESC A with no flags", KittyChar(a, CapsLock|Alt, Press, Modes{}), "\x1bA"},
+		{"Num Lock+Ctrl+a reports the lock", KittyChar(a, NumLock|Ctrl, Press, Modes{Kitty: Disambiguate}), "\x1b[97;133u"},
+		{"Num Lock+Escape reports the lock", KittyNamed(Escape, NumLock, Press, Modes{Kitty: Disambiguate}), "\x1b[27;129u"},
+	}
+	for _, c := range cases {
+		if string(c.got) != c.want {
+			t.Errorf("%s: %q, want %q", c.name, c.got, c.want)
+		}
+	}
 }

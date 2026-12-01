@@ -27,5 +27,7 @@
 // One flag changes the rule for text. With ReportAllKeys, a key that
 // types text is a key event too: the window sends it through KittyChar
 // and does not send the input method's text for it. Text that no key
-// gives, such as composed text, goes through KittyText.
+// gives, such as composed text, goes through KittyText. So the window
+// gives Caps Lock and Num Lock in the modifiers: the protocol reports
+// them, and Caps Lock sets the case of a letter key's text.
 package keys

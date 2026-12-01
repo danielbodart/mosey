@@ -2,6 +2,7 @@ package keys
 
 import (
 	"strconv"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -139,10 +140,7 @@ func KittyNamed(k Key, m Mod, e Event, modes Modes) []byte {
 // the Shift state applied, and a release sends nothing.
 func KittyChar(c CharKey, m Mod, e Event, modes Modes) []byte {
 	shifted := validRune(c.Shifted)
-	legacy := c.Code
-	if m&Shift != 0 && shifted != 0 {
-		legacy = shifted
-	}
+	legacy := c.typed(m)
 	if modes.Kitty&allKittyFlags == 0 {
 		if e == Release {
 			return nil
@@ -165,8 +163,9 @@ func KittyChar(c CharKey, m Mod, e Event, modes Modes) []byte {
 	}
 	if key.typesText {
 		// The text is what xterm sends: the shifted character with
-		// Shift. If the window does not know it, there is no text.
-		if m&Shift == 0 || shifted != 0 {
+		// Shift, or with Caps Lock on a letter. If the window does not
+		// know it, there is no text.
+		if !c.shiftApplies(m) || shifted != 0 {
 			key.text = legacy
 		}
 		if isControl(key.text) {
@@ -174,6 +173,28 @@ func KittyChar(c CharKey, m Mod, e Event, modes Modes) []byte {
 		}
 	}
 	return kitty(key, m, e, modes.Kitty, func() []byte { return Char(legacy, m) })
+}
+
+// shiftApplies is true when the key types its shifted character. Shift
+// does that. Caps Lock does it for a letter, and Shift with Caps Lock
+// cancels it, as on a PC keyboard. A key is a letter for Caps Lock when
+// its shifted character is the upper case of its code. With an unknown
+// Shifted, Caps Lock has no effect here.
+func (c CharKey) shiftApplies(m Mod) bool {
+	shift := m&Shift != 0
+	if m&CapsLock != 0 && c.Code != c.Shifted && unicode.ToUpper(c.Code) == c.Shifted {
+		shift = !shift
+	}
+	return shift
+}
+
+// typed is the character the key gives under m's Shift and Caps Lock
+// state: what xterm sends, and the key's text.
+func (c CharKey) typed(m Mod) rune {
+	if s := validRune(c.Shifted); s != 0 && c.shiftApplies(m) {
+		return s
+	}
+	return c.Code
 }
 
 // KittyText is the bytes for text from the input method that no key event
@@ -256,7 +277,7 @@ func (k kittyKey) csi(m Mod, e Event, f KittyFlags) []byte {
 		}
 	}
 	var mods []byte
-	if v := 1 + int(m&(Shift|Alt|Ctrl|Super)); v != 1 || e != Press {
+	if v := 1 + int(m&(Shift|Alt|Ctrl|Super|CapsLock|NumLock)); v != 1 || e != Press {
 		mods = strconv.AppendInt(mods, int64(v), 10)
 		if e != Press {
 			mods = append(mods, ':')

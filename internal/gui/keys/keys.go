@@ -17,6 +17,15 @@ const (
 	Super
 )
 
+// The lock modifiers have the kitty protocol's bits ("Modifiers"). xterm's
+// encoding has no place for them, and Named and Char ignore them. The
+// kitty encoder reports them, and Caps Lock changes the case of the text
+// that a letter key types.
+const (
+	CapsLock Mod = 64
+	NumLock  Mod = 128
+)
+
 // param is xterm's modifier parameter: 1 plus the modifier bits, which
 // are xterm's own order (Shift 1, Alt 2, Ctrl 4).
 func (m Mod) param() int { return 1 + int(m&(Shift|Alt|Ctrl)) }
