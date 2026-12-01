@@ -104,7 +104,7 @@ func (w *window) input(gtx layout.Context, tag *int) {
 				w.eat(e)
 				continue
 			}
-			if w.copyShortcut(gtx, e) {
+			if w.copyShortcut(gtx, e) || w.pasteShortcut(e) {
 				continue
 			}
 			b := w.keyBytes(e, modes)

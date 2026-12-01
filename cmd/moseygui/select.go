@@ -7,11 +7,9 @@ import (
 
 	"gioui.org/io/clipboard"
 	"gioui.org/io/key"
-	"gioui.org/io/transfer"
 	"gioui.org/layout"
 
 	"github.com/danielbodart/mosey/internal/gui/mouse"
-	"github.com/danielbodart/mosey/internal/gui/paste"
 	"github.com/danielbodart/mosey/internal/gui/scrollback"
 	"github.com/danielbodart/mosey/internal/gui/selection"
 )
@@ -29,10 +27,8 @@ type selectState struct {
 	// release: the moves between them extend the selection.
 	dragging bool
 	// primary is the text for the primary selection, when want is set.
-	// readPrimary asks for the primary selection's text, to paste it.
-	primary     string
-	want        bool
-	readPrimary bool
+	primary string
+	want    bool
 	// copyKey is set from Ctrl+Shift+C's press to its release, so that
 	// neither goes to the program.
 	copyKey bool
@@ -68,7 +64,7 @@ func (w *window) localMouse(e mouse.Event, at time.Duration) {
 			s.primary, s.want = t, true
 		}
 	case e.Kind == mouse.Press && e.Button == mouse.Middle:
-		s.readPrimary = true
+		w.pasting.readPrimary = true
 	}
 }
 
@@ -78,44 +74,15 @@ func (w *window) pointerReset() {
 	w.selecting.clicks.Reset()
 }
 
-// clipboardWork runs the clipboard commands that this frame's events left,
-// and takes the text that a read of the primary selection brings.
-func (w *window) clipboardWork(gtx layout.Context, tag *int) {
+// writePrimary puts a new selection's text in the primary selection
+// (§3.3). The frame runs it (clipboardWork in paste.go).
+func (w *window) writePrimary(gtx layout.Context) {
 	s := &w.selecting
 	if s.want {
 		keylogf("primary bytes=%d", len(s.primary))
 		gtx.Execute(clipboard.WriteCmd{Type: textType, Data: io.NopCloser(strings.NewReader(s.primary)), Primary: true})
 		s.primary, s.want = "", false
 	}
-	if s.readPrimary {
-		gtx.Execute(clipboard.ReadCmd{Tag: tag, Primary: true})
-		s.readPrimary = false
-	}
-	for {
-		ev, ok := gtx.Event(transfer.TargetFilter{Target: tag, Type: textType})
-		if !ok {
-			return
-		}
-		e, ok := ev.(transfer.DataEvent)
-		if !ok || e.Type != textType {
-			continue
-		}
-		r := e.Open()
-		b, err := io.ReadAll(r)
-		r.Close()
-		if err != nil {
-			continue
-		}
-		w.paste(string(b))
-	}
-}
-
-// paste sends text to the program as a paste: through the paste filter,
-// in bracketed paste when the program asks for it (§3.3). Ctrl+Shift+V
-// and a file drop come here too when they are connected.
-func (w *window) paste(text string) {
-	keylogf("paste bytes=%d", len(text))
-	w.toProgram(paste.Paste(text, w.modes().BracketedPaste))
 }
 
 // copyShortcut takes Ctrl+Shift+C (§3.3), which copies the selection to

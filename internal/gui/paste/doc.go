@@ -48,4 +48,7 @@
 // to type. Single quotes keep every byte as it is. The single quote itself
 // cannot occur in single quotes. Thus QuotePath closes the quotes, writes
 // a backslash and the quote, and opens the quotes again.
+//
+// The Gio fork gives a drop as a text/uri-list (RFC 2483). DropPaths
+// turns each local file URI into its path. Another URI stays as it is.
 package paste

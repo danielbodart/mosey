@@ -6,10 +6,11 @@
 # window's own key encoder makes (internal/gui/keys). A second session
 # checks the kitty keyboard protocol's bytes (§3.5), a third the mouse
 # reports (§3.4), a fourth the selection and the primary selection
-# (§3.3), and a fifth the scrollback and its search (§3.2). It saves the
-# screenshots as OUT/moseygui.png, OUT/moseygui-kitty.png,
-# OUT/moseygui-mouse.png, OUT/moseygui-select.png and
-# OUT/moseygui-scroll.png.
+# (§3.3), a fifth the scrollback and its search (§3.2), and a sixth
+# Ctrl+Shift+V and bracketed paste (§3.3). It saves the screenshots as
+# OUT/moseygui.png, OUT/moseygui-kitty.png, OUT/moseygui-mouse.png,
+# OUT/moseygui-select.png, OUT/moseygui-scroll.png and
+# OUT/moseygui-paste.png.
 #
 # usage: scripts/gui-smoke.sh [BIN [OUT]]
 #   BIN: the directory with moseygui and the static mosey (G4: moseygui
@@ -383,4 +384,48 @@ wtype " "
 waitfor "the view back at the bottom" viewed 'offset=0 '
 finish
 
-echo "gui-smoke: ok (hello-$n, Ctrl+C, kitty keys, mouse, selection, scrollback); screenshots in $out"
+# The paste (§3.3), in a sixth session. A double-click selects a word,
+# and Ctrl+Shift+C copies it to the clipboard. Ctrl+Shift+V pastes it
+# after a typed "echo pasted-", so the output line pasted-WORD shows that
+# the paste held WORD, and that no key of the shortcut went to the
+# shell. Then a command asks for bracketed paste (mode 2004) and keeps
+# the bytes of the next paste: the word between ESC[200~ and ESC[201~.
+# A file drop is not checked: no tool in the harness can start a
+# Wayland drag (internal/gui/paste's tests check the drop's text).
+log="$out/moseygui-paste.log"
+start
+size=$(sed -n 's/.*keylog: cell \([0-9.]*\)x\([0-9]*\)$/\1 \2/p' "$log" | head -1)
+[ -n "$size" ] || fail "no cell size in the key log"
+word="clip-$n"
+wtype "echo $word" -k Return
+waitfor "output $word" line "$word"
+waitfor "prompt after $word" prompt
+y=$(row "$word")
+[ -n "$y" ] || fail "no row with $word"
+at 2 "$y"
+click 2
+waitfor "the double-click's primary selection" counted "primary bytes=${#word}$" 1
+wtype -M ctrl -M shift c -m shift -m ctrl
+waitfor "the copy of $word" counted "copy bytes=${#word}$" 1
+
+wtype "echo pasted-"
+waitfor "the typed echo pasted-" typed "echo pasted-"
+wtype -M ctrl -M shift v -m shift -m ctrl
+waitfor "the clipboard paste" counted 'paste bytes=' 1
+wtype -k Return
+waitfor "output pasted-$word" line "pasted-$word"
+waitfor "prompt after pasted-$word" prompt
+
+want=$(printf '\033[200~%s\033[201~' "$word")
+wtype "printf '\\033[?2004h'; stty raw -echo; printf 'bracketed-$n\\r\\n'; head -c ${#want} >$HARNESS_DIR/keys; stty sane; printf '\\033[?2004l'; echo got-\$(od -An -tx1 $HARNESS_DIR/keys | tr -d ' \\n')" -k Return
+# The shell sets mode 2004 before it writes bracketed-N, and the window
+# takes each screen before it writes the screen file. Thus when the line
+# shows, the window knows the mode.
+waitfor "output bracketed-$n" line "bracketed-$n"
+wtype -M ctrl -M shift v -m shift -m ctrl
+want=got-$(printf '%s' "$want" | od -An -tx1 | tr -d ' \n')
+waitfor "the bracketed paste $want" line "$want"
+grim "$out/moseygui-paste.png"
+finish
+
+echo "gui-smoke: ok (hello-$n, Ctrl+C, kitty keys, mouse, selection, scrollback, paste); screenshots in $out"

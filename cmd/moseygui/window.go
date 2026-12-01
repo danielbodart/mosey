@@ -39,6 +39,9 @@ type window struct {
 	// selecting is the text selection (select.go). Only the event
 	// loop's goroutine uses it.
 	selecting selectState
+	// pasting is the paste work for the frame (paste.go). Only the event
+	// loop's goroutine uses it.
+	pasting pasteState
 	// eaten is the keys whose press the window took for itself, so that
 	// their release does not go to the program either (history.go).
 	// lastView is the view that the key log showed last. Only the event
@@ -189,6 +192,7 @@ func (w *window) loop() {
 				// No release comes for a key that goes up from now on.
 				w.tracker.Reset()
 				w.selecting.copyKey = false
+				w.pasting.pasteKey = false
 				clear(w.eaten)
 			}
 			focused = e.Config.Focused

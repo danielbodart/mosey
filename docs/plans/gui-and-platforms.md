@@ -101,8 +101,9 @@ on the same host.
   needs the Gio fork (G14).
 - The window does the selection, Ctrl+Shift+C and the primary selection
   since 2026-12-01, and the harness checks them. A middle-click paste
-  goes through the paste filter. Ctrl+Shift+V, the right-click menu and
-  a file drop come later.
+  goes through the paste filter. Ctrl+Shift+V pastes since 2026-12-01,
+  also in bracketed paste, and the harness checks it. A held
+  Ctrl+Shift+V pastes once. The right-click menu comes later.
 - **Right-click menu:** Copy, Paste, and Open link when the pointer is on
   a link.
 
@@ -144,7 +145,10 @@ on the same host.
 - **Font zoom:** Ctrl+plus, Ctrl+minus and Ctrl+0. The font stays
   JetBrains Mono.
 - **File drop:** drag a file onto the window to paste its path. The path
-  is quoted for the shell. This needs the Gio fork (G14).
+  is quoted for the shell. This needs the Gio fork (G14). The window
+  takes a drop since 2026-12-01: a `file://` URI gives its path, and
+  another URI stays as it is. The harness cannot start a Wayland drag,
+  so only the paste package's tests check it.
 - **Desktop entry:** a `.desktop` file and an icon. The search provider
   can open moseygui after the switch (G10).
 
