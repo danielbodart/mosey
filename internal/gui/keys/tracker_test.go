@@ -204,3 +204,109 @@ func TestCharFromNameKeepsTheCharacterTheWindowTyped(t *testing.T) {
 		}
 	}
 }
+
+func TestCharFromKeyTakesTheLayoutsUnshiftedCharacter(t *testing.T) {
+	// On a UK layout, Shift+3 is £ and Shift+2 is ": the US table would
+	// give neither key's code.
+	modes := Modes{Kitty: Disambiguate | ReportAlternates}
+	cases := []struct {
+		name, unshifted rune
+		m               Mod
+		want            string
+	}{
+		{'£', '3', Ctrl | Shift, "\x1b[51:163;6u"},
+		{'"', '2', Ctrl | Shift, "\x1b[50:34;6u"},
+		{'@', '\'', Alt | Shift, "\x1b[39:64;4u"},
+		{'3', '3', Ctrl, "\x1b[51;5u"},
+		{'A', 'a', Ctrl, "\x1b[97;5u"},
+		{'A', 'a', Ctrl | Shift, "\x1b[97:65;6u"},
+	}
+	for _, c := range cases {
+		var tr Tracker
+		k := CharFromKey(c.name, c.unshifted, c.m&Shift != 0)
+		if got := string(tr.Key(k, c.m, true, modes)); got != c.want {
+			t.Errorf("%q (unshifted %q) mod %d: %q, want %q", c.name, c.unshifted, c.m, got, c.want)
+		}
+	}
+}
+
+func TestCharFromKeyTypesWhatTheKeyTypes(t *testing.T) {
+	modes := Modes{Kitty: ReportAllKeys | ReportText}
+	cases := []struct {
+		name, unshifted rune
+		m               Mod
+		want            string
+	}{
+		{'£', '3', Shift, "\x1b[51;2;163u"},
+		{'A', 'a', CapsLock, "\x1b[97;65;65u"},
+		{'A', 'a', CapsLock | Shift, "\x1b[97;66;97u"},
+		{'3', '3', CapsLock, "\x1b[51;65;51u"},
+	}
+	for _, c := range cases {
+		var tr Tracker
+		k := CharFromKey(c.name, c.unshifted, c.m&Shift != 0)
+		if got := string(tr.Key(k, c.m, true, modes)); got != c.want {
+			t.Errorf("%q (unshifted %q) mod %d: %q, want %q", c.name, c.unshifted, c.m, got, c.want)
+		}
+	}
+	// With no flags, Shift+3 is text from the input method.
+	var tr Tracker
+	if got := tr.Key(CharFromKey('£', '3', true), Shift, true, Modes{}); got != nil {
+		t.Errorf("Shift+3 with no flags: %q, want nothing", got)
+	}
+}
+
+func TestCharFromKeyWithoutAnUnshiftedCharacterIsCharFromName(t *testing.T) {
+	for name := rune(0x21); name < 0x7f; name++ {
+		for _, shift := range []bool{false, true} {
+			if got, want := CharFromKey(name, 0, shift), CharFromName(name, shift); got != want {
+				t.Errorf("%q shift %v: %+v, want %+v", name, shift, got, want)
+			}
+		}
+	}
+}
+
+func TestKeypadKeysHaveTheirOwnKittyCodes(t *testing.T) {
+	cases := []struct {
+		name string
+		k    Key
+		m    Mod
+		f    KittyFlags
+		want string
+	}{
+		{"KP 1 with no flags is text", KP1, 0, 0, ""},
+		{"Alt+KP 1 with no flags", KP1, Alt, 0, "\x1b1"},
+		{"KP End with no flags is End", KPEnd, 0, 0, "\x1b[F"},
+		{"KP Enter with no flags is CR", KPEnter, 0, 0, "\r"},
+		{"KP 1", KP1, 0, Disambiguate, "\x1b[57400u"},
+		{"KP 1 with Num Lock", KP1, NumLock, Disambiguate, "\x1b[57400;129u"},
+		{"KP End", KPEnd, 0, Disambiguate, "\x1b[57424u"},
+		{"KP Enter", KPEnter, 0, Disambiguate, "\x1b[57414u"},
+		{"KP plus", KPAdd, 0, Disambiguate, "\x1b[57413u"},
+		{"KP 0 with its text", KP0, 0, ReportAllKeys | ReportText, "\x1b[57399;;48u"},
+	}
+	for _, c := range cases {
+		if got := KittyNamed(c.k, c.m, Press, Modes{Kitty: c.f}); string(got) != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+func TestAKeypadDigitIsNotSentTwice(t *testing.T) {
+	var tr Tracker
+	modes := Modes{Kitty: Disambiguate}
+	if got, want := string(tr.Named(KP1, 0, true, modes)), "\x1b[57400u"; got != want {
+		t.Errorf("KP 1: %q, want %q", got, want)
+	}
+	if got := tr.Text("1", modes); got != nil {
+		t.Errorf("the input method's 1 after KP 1: %q, want nothing", got)
+	}
+	tr.Named(KP1, 0, false, modes)
+	// With no flags the digit is the input method's text.
+	if got := tr.Named(KP1, 0, true, Modes{}); got != nil {
+		t.Errorf("KP 1 with no flags: %q, want nothing", got)
+	}
+	if got := tr.Text("1", Modes{}); string(got) != "1" {
+		t.Errorf("the input method's 1 with no flags: %q, want %q", got, "1")
+	}
+}

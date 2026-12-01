@@ -419,6 +419,7 @@ func FuzzKittyKeysAgreeWithTheProtocol(f *testing.F) {
 	f.Add(uint8(0), int32('с'), int32('С'), int32('c'), uint8(Ctrl), uint8(Repeat), uint8(Disambiguate|ReportAlternates|ReportEvents), true)
 	f.Add(uint8(Up), int32(0), int32(0), int32(0), uint8(0), uint8(Release), uint8(ReportEvents), true)
 	f.Add(uint8(Escape), int32('a'), int32('A'), int32(0), uint8(CapsLock|NumLock), uint8(Press), uint8(ReportAllKeys|ReportText), false)
+	f.Add(uint8(KP1), int32('£'), int32('3'), int32(0), uint8(NumLock|Alt), uint8(Press), uint8(Disambiguate|ReportText), false)
 	f.Fuzz(func(t *testing.T, k uint8, code, shifted, base int32, m, e, flags uint8, app bool) {
 		mod := Mod(m) & (Shift | Alt | Ctrl | Super | CapsLock | NumLock)
 		ev := Event(e % 3)

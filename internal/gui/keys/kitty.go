@@ -66,6 +66,61 @@ const (
 	SuperKey
 )
 
+// The keypad keys. With Num Lock on, the window gives the digit keys and
+// the decimal key; with it off, it gives the keys they stand for, such as
+// KPEnd for the 1 key. The kitty encoder gives each a number of its own
+// under any flag ("Disambiguate escape codes": "all keypad keys will be
+// reported as separate keys with CSI u encoding"). xterm's encoding does
+// not tell them from the other keys: a digit or an operator types its
+// character, and KPEnd is End.
+const (
+	KP0 Key = SuperKey + 1 + iota
+	KP1
+	KP2
+	KP3
+	KP4
+	KP5
+	KP6
+	KP7
+	KP8
+	KP9
+	KPDecimal
+	KPDivide
+	KPMultiply
+	KPSubtract
+	KPAdd
+	KPEnter
+	KPEqual
+	KPLeft
+	KPRight
+	KPUp
+	KPDown
+	KPPageUp
+	KPPageDown
+	KPHome
+	KPEnd
+	KPInsert
+	KPDelete
+)
+
+// keypadText is the character that a keypad key types.
+var keypadText = map[Key]rune{
+	KP0: '0', KP1: '1', KP2: '2', KP3: '3', KP4: '4', KP5: '5', KP6: '6',
+	KP7: '7', KP8: '8', KP9: '9', KPDecimal: '.', KPDivide: '/',
+	KPMultiply: '*', KPSubtract: '-', KPAdd: '+', KPEqual: '=',
+}
+
+// keypadLegacy is the key that a keypad key that types no text sends in
+// xterm's encoding.
+var keypadLegacy = map[Key]Key{
+	KPEnter: Enter, KPLeft: Left, KPRight: Right, KPUp: Up, KPDown: Down,
+	KPPageUp: PageUp, KPPageDown: PageDown, KPHome: Home, KPEnd: End,
+	KPInsert: Insert, KPDelete: Delete,
+}
+
+// isKeypad is true for a keypad key.
+func isKeypad(k Key) bool { return k >= KP0 && k <= KPDelete }
+
 // kittyNamed is the kitty number and final byte for a named key, from the
 // protocol's "Functional key definitions" table. A letter final has the
 // number 1, which the sequence leaves out when it has no other
@@ -85,6 +140,18 @@ var kittyNamed = map[Key]struct {
 	F9: {20, '~'}, F10: {21, '~'}, F11: {23, '~'}, F12: {24, '~'},
 	ShiftKey: {57441, 'u'}, CtrlKey: {57442, 'u'}, AltKey: {57443, 'u'},
 	SuperKey: {57444, 'u'},
+	// The keypad, from KP_0 (57399) to KP_DELETE (57426) in the
+	// table's order; KP_SEPARATOR (57416) comes between KP_EQUAL and
+	// KP_LEFT, and the window gives no key for it.
+	KP0: {57399, 'u'}, KP1: {57400, 'u'}, KP2: {57401, 'u'}, KP3: {57402, 'u'},
+	KP4: {57403, 'u'}, KP5: {57404, 'u'}, KP6: {57405, 'u'}, KP7: {57406, 'u'},
+	KP8: {57407, 'u'}, KP9: {57408, 'u'}, KPDecimal: {57409, 'u'},
+	KPDivide: {57410, 'u'}, KPMultiply: {57411, 'u'}, KPSubtract: {57412, 'u'},
+	KPAdd: {57413, 'u'}, KPEnter: {57414, 'u'}, KPEqual: {57415, 'u'},
+	KPLeft: {57417, 'u'}, KPRight: {57418, 'u'}, KPUp: {57419, 'u'},
+	KPDown: {57420, 'u'}, KPPageUp: {57421, 'u'}, KPPageDown: {57422, 'u'},
+	KPHome: {57423, 'u'}, KPEnd: {57424, 'u'}, KPInsert: {57425, 'u'},
+	KPDelete: {57426, 'u'},
 }
 
 // kittyKey is one key event's facts, for the kitty encoder.
@@ -102,6 +169,9 @@ type kittyKey struct {
 	// ends and leaves the flags set ("Disambiguate escape codes").
 	editKey  bool
 	modifier bool
+	// keypad is a keypad key: any flag but ReportEvents alone sends it
+	// as CSI u, also when it types text.
+	keypad bool
 }
 
 // KittyNamed is the bytes for a named key's event under modes.Kitty, or
@@ -126,10 +196,15 @@ func KittyNamed(k Key, m Mod, e Event, modes Modes) []byte {
 		final:    kn.final,
 		editKey:  k == Enter || k == Tab || k == Backspace,
 		modifier: k >= ShiftKey && k <= SuperKey,
+		keypad:   isKeypad(k),
 	}
 	if k == Space && m&(Ctrl|Alt|Super) == 0 {
 		key.typesText = true
 		key.text = ' '
+	}
+	if r := keypadText[k]; r != 0 && m&(Ctrl|Alt|Super) == 0 {
+		key.typesText = true
+		key.text = r
 	}
 	return kitty(key, m, e, modes.Kitty, func() []byte { return Named(k, m, modes) })
 }
@@ -238,6 +313,9 @@ func kitty(k kittyKey, m Mod, e Event, f KittyFlags, legacy func() []byte) []byt
 		// ReportAllKeys implies Disambiguate, and it alone reports text
 		// keys and modifier keys.
 		switch {
+		case k.keypad && f&Disambiguate != 0:
+			// "All keypad keys will be reported as separate keys
+			// with CSI u encoding."
 		case k.typesText || k.modifier:
 			return nil
 		case k.editKey:

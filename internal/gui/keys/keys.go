@@ -91,6 +91,13 @@ var tilde = map[Key]int{
 // Named is the bytes for a named key, or nil for a combination xterm
 // sends nothing for.
 func Named(k Key, m Mod, modes Modes) []byte {
+	if r, ok := keypadText[k]; ok {
+		// xterm's encoding does not tell the keypad from the other keys.
+		return Char(r, m)
+	}
+	if base, ok := keypadLegacy[k]; ok {
+		k = base
+	}
 	if f, ok := final[k]; ok {
 		switch {
 		case m&(Shift|Alt|Ctrl) != 0:

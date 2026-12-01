@@ -15,14 +15,16 @@ import (
 //     modifiers as they were before the event: Shift is clear when Shift
 //     goes down, and set when it goes up. The protocol wants the state
 //     after the event ("Modifiers").
-//   - The key's unshifted character. Gio names a key by the character it
-//     gives with the Shift state applied, so Shift+1 is "!". The protocol
-//     wants "1".
+//   - The key's unshifted character, when the toolkit does not give it.
+//     Gio names a key by the character it gives with the Shift state
+//     applied, so Shift+1 is "!". The protocol wants "1". The Gio fork
+//     gives it on Linux (Key); elsewhere Char guesses it from the US
+//     layout.
 //   - Whether a key event already sent the text that the input method then
 //     also gives. With ReportAllKeys, the key event carries the text key,
 //     and the input method's text must not go too.
 //
-// The window calls Named or Char for each key event, Text for each text
+// The window calls Named, Key or Char for each key event, Text for each text
 // from the input method, and Reset when it loses the keyboard focus.
 // With no kitty flags, Named and Char give exactly the xterm encoder's
 // bytes, and a release gives nothing. A Tracker is not safe for
@@ -80,6 +82,11 @@ func (t *Tracker) Named(k Key, m Mod, pressed bool, modes Modes) []byte {
 	if k == Space && b != nil && e != Release && m&(Ctrl|Alt|Super) == 0 && modes.Kitty&ReportAllKeys != 0 {
 		t.sent = ' '
 	}
+	// A keypad key that types text sends a key code under any flag, so
+	// the input method's text for it must not go too.
+	if r := keypadText[k]; r != 0 && b != nil && e != Release && m&(Ctrl|Alt|Super) == 0 && modes.Kitty&allKittyFlags != 0 {
+		t.sent = r
+	}
 	return b
 }
 
@@ -88,8 +95,13 @@ func (t *Tracker) Named(k Key, m Mod, pressed bool, modes Modes) []byte {
 // state applied, and in either case for a letter. m is the modifiers that
 // the toolkit gives with it.
 func (t *Tracker) Char(name rune, m Mod, pressed bool, modes Modes) []byte {
+	return t.Key(CharFromName(name, m&Shift != 0), m, pressed, modes)
+}
+
+// Key is Char for a key whose unshifted character the toolkit gives
+// (CharFromKey).
+func (t *Tracker) Key(c CharKey, m Mod, pressed bool, modes Modes) []byte {
 	t.sent = 0
-	c := CharFromName(name, m&Shift != 0)
 	e := t.event(c.Code, pressed)
 	b := KittyChar(c, m, e, modes)
 	if b != nil && e != Release && m&(Ctrl|Alt|Super) == 0 && modes.Kitty&ReportAllKeys != 0 {
@@ -100,8 +112,8 @@ func (t *Tracker) Char(name rune, m Mod, pressed bool, modes Modes) []byte {
 
 // Text is the bytes for text from the input method. It is nil when the
 // key event just before it already sent that text as a key code. The
-// case is not compared: the toolkit does not give Caps Lock (§3.5), so
-// the key event cannot know the case of the text.
+// case is not compared: a toolkit that does not give Caps Lock leaves
+// the key event unsure of the case of the text.
 func (t *Tracker) Text(s string, modes Modes) []byte {
 	sent := t.sent
 	t.sent = 0
@@ -119,6 +131,27 @@ var usShift = [...][2]rune{
 	{'6', '^'}, {'7', '&'}, {'8', '*'}, {'9', '('}, {'0', ')'}, {'-', '_'},
 	{'=', '+'}, {'[', '{'}, {']', '}'}, {'\\', '|'}, {';', ':'}, {'\'', '"'},
 	{',', '<'}, {'.', '>'}, {'/', '?'},
+}
+
+// CharFromKey is the character key that a toolkit names name, with its
+// unshifted character, the key's first level in the current layout, and
+// Shift held (shift) or not. It is CharFromName when unshifted is 0. The
+// toolkit names a letter by its capital, as CharFromName says, and
+// another key by its character with the Shift state applied. So the
+// shifted character is the name with Shift, a letter's upper case, or
+// unknown (0): only Caps Lock on a letter needs it without Shift.
+func CharFromKey(name, unshifted rune, shift bool) CharKey {
+	if unshifted <= 0 {
+		return CharFromName(name, shift)
+	}
+	c := CharKey{Code: unshifted}
+	switch {
+	case shift:
+		c.Shifted = name
+	case unicode.ToUpper(unshifted) != unshifted:
+		c.Shifted = unicode.ToUpper(unshifted)
+	}
+	return c
 }
 
 // CharFromName is the character key that a toolkit names name, with Shift
