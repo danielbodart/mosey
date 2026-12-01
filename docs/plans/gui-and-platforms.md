@@ -238,11 +238,20 @@ on the same host.
   portal (defaults: true, 1200 ms, 10 s). A key, a paste, new output or
   the focus starts the cycle again with the cursor on. After the
   timeout the cursor stays on, and the window draws no more frames for
-  it. A steady DECSCUSR shape does not blink. The server's emulator
-  reports a steady block (DECSCUSR 2) as 0, the default, so that shape
-  still blinks. The harness checks the blink, a steady underline, and
-  the blink again after DECSCUSR 1. The window still draws every shape
-  as a block.
+  it. A steady DECSCUSR shape does not blink. The harness checks the
+  blink, a steady underline, a steady bar, a steady block, and the
+  blink again after DECSCUSR 1.
+- **Cursor shapes (Dan, 2026-12-01):** done in eb02ef9 and 44e9819.
+  The server's emulator now reports the DECSCUSR number the program
+  sent (eb02ef9). tuios alone reads 0 as 1, and 2 as its own start
+  state, so a steady block blinked. The window draws an underline
+  (3, 4) on the cell's bottom and a bar (5, 6) at its left edge, opaque,
+  as thick as GNOME Console's: 0.04 of the cell's height, at least one
+  logical pixel (`internal/gui/cursor`). We measured Console 50 in the
+  harness: 1 px at scale 1 (a 9x20 cell), 2 px at scale 2. A block
+  stays translucent. Without the focus, every shape looks as with it.
+  The harness checks the rectangles in the key log and their pixels,
+  and saves `moseygui-cursor-{underline,bar,block}.png`.
 - **File drop:** drag a file onto the window to paste its path. The path
   is quoted for the shell. This needs the Gio fork (G14). The window
   takes a drop since 2026-12-01: a `file://` URI gives its path, and
