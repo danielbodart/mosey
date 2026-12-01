@@ -85,6 +85,16 @@ on the same host.
   after a minimise, the double-click, sway's refusal of a maximise, and
   the full screen and tiling that sway sets. sway does not maximise a
   floating window, so the restore button is not checked there.
+- **Window buttons as in GNOME (Dan, 2026-12-01).** Done in 04a9ef0.
+  No Wayland protocol gives their size, so they use libadwaita's
+  header bar metrics: a circle of 24 dp in a square of 34 dp that takes
+  the clicks, 3 dp between the squares, and 7 dp from the window's
+  edge, centred on the bar's height. The window reads GNOME's
+  `button-layout` from the XDG settings portal, and follows its
+  changes. Without a portal it uses GNOME's default, `appmenu:close`:
+  only a close button, on the right. `MOSEYGUI_BUTTONS` sets the layout
+  for the harness. The harness checks the default, and clicks each of
+  the three buttons where the key log puts them.
 
 ### 3.2 Scrollback
 
@@ -209,6 +219,18 @@ on the same host.
   (`theme.Zoom`). The window keeps its size, so the columns and rows
   change and the session gets the new size. The title bar does not
   zoom. The harness checks the new size with `stty size`.
+- **Cursor blink (Dan, 2026-12-01):** while the window has the keyboard
+  focus, the cursor blinks as in GNOME Console. Done in 04a9ef0
+  (`internal/gui/blink`). The window reads GNOME's `cursor-blink`,
+  `cursor-blink-time` and `cursor-blink-timeout` from the settings
+  portal (defaults: true, 1200 ms, 10 s). A key, a paste, new output or
+  the focus starts the cycle again with the cursor on. After the
+  timeout the cursor stays on, and the window draws no more frames for
+  it. A steady DECSCUSR shape does not blink. The server's emulator
+  reports a steady block (DECSCUSR 2) as 0, the default, so that shape
+  still blinks. The harness checks the blink, a steady underline, and
+  the blink again after DECSCUSR 1. The window still draws every shape
+  as a block.
 - **File drop:** drag a file onto the window to paste its path. The path
   is quoted for the shell. This needs the Gio fork (G14). The window
   takes a drop since 2026-12-01: a `file://` URI gives its path, and
