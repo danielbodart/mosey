@@ -112,7 +112,7 @@ func (w *window) barHeight(gtx layout.Context) int {
 	if w.bar.decorated || w.bar.mode == gioapp.Fullscreen {
 		return 0
 	}
-	return 2*w.cellH + 2*gtx.Dp(barPad)
+	return 2*w.barCellH + 2*gtx.Dp(barPad)
 }
 
 // barActions takes the clicks on the window buttons and the double-clicks
@@ -191,7 +191,7 @@ func (w *window) drawBar(gtx layout.Context, h int) {
 	pad := gtx.Dp(barPad)
 	lines := max(width-2*side, 0)
 	w.barLine(gtx, hd.Title, font.Bold, barText, image.Pt(side, pad), lines)
-	w.barLine(gtx, hd.Subtitle, font.Normal, barDim, image.Pt(side, pad+w.cellH), lines)
+	w.barLine(gtx, hd.Subtitle, font.Normal, barDim, image.Pt(side, pad+w.barCellH), lines)
 
 	for i := range w.bar.buttons {
 		b := &w.bar.buttons[i]
@@ -213,7 +213,7 @@ func (w *window) barLine(gtx layout.Context, s string, weight font.Weight, c col
 	f := w.mono
 	f.Weight = weight
 	lc := gtx
-	lc.Constraints = layout.Exact(image.Pt(width, w.cellH))
+	lc.Constraints = layout.Exact(image.Pt(width, w.barCellH))
 	widget.Label{MaxLines: 1, Alignment: text.Middle}.Layout(lc, w.shaper, f, fontSize, s, material)
 }
 

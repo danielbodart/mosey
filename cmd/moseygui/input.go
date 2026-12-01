@@ -105,6 +105,10 @@ func (w *window) input(gtx layout.Context, tag *int) {
 				w.eat(e)
 				continue
 			}
+			if e.State == key.Press && w.zoomKey(e) {
+				w.eat(e)
+				continue
+			}
 			if e.State == key.Press && w.historyKey(e) {
 				w.eat(e)
 				continue

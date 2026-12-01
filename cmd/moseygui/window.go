@@ -73,6 +73,14 @@ type window struct {
 	// is placed at it too, or runs drift apart. cellH is whole pixels.
 	cellW float32
 	cellH int
+	// cellPx is the text size in pixels that cellW and cellH were
+	// measured at. A zoom or a new display scale changes it.
+	cellPx int
+	// zoom is the font zoom (§3.6). Only the window's goroutine uses it.
+	zoom theme.Zoom
+	// barCellH is cellH at the normal size: the title bar does not zoom.
+	// barPx is the pixel size it was measured at.
+	barCellH, barPx int
 
 	mu sync.Mutex
 	// grid is the newest screen; cols and rows are the window's size in
@@ -118,8 +126,12 @@ func newWindow() *window {
 	}
 }
 
-// fontSize is the text size. Font zoom comes later (§3.6).
-const fontSize = unit.Sp(14)
+// fontSize is the title bar's text size, which does not zoom. The
+// terminal's text is textSize.
+const fontSize = unit.Sp(theme.FontSize)
+
+// textSize is the terminal's text size at the current zoom (§3.6).
+func (w *window) textSize() unit.Sp { return unit.Sp(w.zoom.Size()) }
 
 // Open opens the window and waits for its first frame. app.Main calls it
 // only for a session, after -h, -list and the other commands that print

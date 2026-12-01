@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=mosey window
+GenericName=Terminal
+Comment=A new mosey session in its own window
+# The Nix package (flake.nix, mkMoseygui) puts the full path here.
+Exec=moseygui -new -close-if-idle
+Icon=mosey
+Terminal=false
+# Gio gives the window the Wayland app ID "moseygui" (scripts/build-gui.sh
+# sets gioui.org/app.ID), so GNOME matches the window to this file.
+StartupWMClass=moseygui
+Categories=System;TerminalEmulator;
+Keywords=mosey;terminal;shell;session;

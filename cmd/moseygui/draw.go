@@ -21,25 +21,39 @@ import (
 	"github.com/danielbodart/mosey/internal/screen"
 )
 
-// metrics measures one cell of the font once: the advance of "M",
-// exactly, and the line height, rounded up to whole pixels.
+// metrics measures one cell of the font: the advance of "M", exactly,
+// and the line height, rounded up to whole pixels. It measures again
+// only when the size in pixels changes: a zoom, or a new display scale.
+// The title bar's line height is measured at the normal size.
 func (w *window) metrics(gtx layout.Context) {
-	if w.cellW > 0 {
+	if px := gtx.Sp(fontSize); px != w.barPx {
+		w.barPx = px
+		_, w.barCellH = w.measure(px)
+	}
+	px := gtx.Sp(w.textSize())
+	if px == w.cellPx {
 		return
 	}
+	w.cellPx = px
+	w.cellW, w.cellH = w.measure(px)
+	// The harness reads the cell's size to find the cell under a pixel
+	// (scripts/gui-smoke.sh).
+	keylogf("cell %vx%v", w.cellW, w.cellH)
+}
+
+// measure is one cell's width and height at px pixels per em.
+func (w *window) measure(px int) (cw float32, ch int) {
 	w.shaper.LayoutString(text.Parameters{
 		Font:     w.mono,
-		PxPerEm:  fixed.I(gtx.Sp(fontSize)),
+		PxPerEm:  fixed.I(px),
 		MaxLines: 1,
 		MaxWidth: 1 << 20,
 	}, "M")
 	for g, ok := w.shaper.NextGlyph(); ok; g, ok = w.shaper.NextGlyph() {
-		w.cellW = float32(g.Advance) / 64
-		w.cellH = (g.Ascent + g.Descent).Ceil()
+		cw = float32(g.Advance) / 64
+		ch = (g.Ascent + g.Descent).Ceil()
 	}
-	// The harness reads the cell's size to find the cell under a pixel
-	// (scripts/gui-smoke.sh).
-	keylogf("cell %vx%v", w.cellW, w.cellH)
+	return cw, ch
 }
 
 // draw draws the view: the rows of the history and the screen that it
@@ -197,7 +211,7 @@ func (w *window) drawTextAt(gtx layout.Context, r run, at f32.Point) {
 	// Twice the run's width, so a glyph from a wider fallback font is not
 	// cut; the next run is drawn at its own column anyway.
 	c.Constraints = layout.Exact(image.Pt(int(float32(r.w)*w.cellW*2)+1, w.cellH))
-	widget.Label{MaxLines: 1}.Layout(c, w.shaper, f, fontSize, string(r.text), material)
+	widget.Label{MaxLines: 1}.Layout(c, w.shaper, f, w.textSize(), string(r.text), material)
 }
 
 // drawCursor draws a block cursor as a translucent rectangle over its

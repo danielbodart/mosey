@@ -112,6 +112,13 @@
           ln -s ${mosey}/bin/mosey $out/libexec/mosey/mosey
           mkdir -p $out/bin
           ln -s ../libexec/mosey/moseygui $out/bin/moseygui
+          # The desktop entry and mosey's icon (§3.6), from this flake's
+          # source: the release asset is the binary alone.
+          install -Dm0644 ${./cmd/moseygui/moseygui.desktop} $out/share/applications/moseygui.desktop
+          substituteInPlace $out/share/applications/moseygui.desktop \
+            --replace-fail "Exec=moseygui " "Exec=$out/bin/moseygui "
+          mkdir -p $out/share/icons
+          cp -r ${./gnome-search-provider/icons/hicolor} $out/share/icons/hicolor
           runHook postInstall
         '';
         # The patched loader and run path work: -version prints before any
@@ -120,6 +127,8 @@
         installCheckPhase = ''
           runHook preInstallCheck
           [ "$($out/bin/moseygui -version)" = ${lib.escapeShellArg version} ]
+          grep -qx "Exec=$out/bin/moseygui -new -close-if-idle" $out/share/applications/moseygui.desktop
+          test -f $out/share/icons/hicolor/256x256/apps/mosey.png
           runHook postInstallCheck
         '';
         meta = {

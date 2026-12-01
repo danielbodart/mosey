@@ -18,6 +18,7 @@ self:
 let
   cfg = config.programs.mosey;
   provider = cfg.gnome.searchProvider;
+  gui = cfg.gui;
   system = pkgs.stdenv.hostPlatform.system;
 in
 {
@@ -40,6 +41,21 @@ in
         listens on: the range mosh uses, so a firewall opened for mosh lets
         mosey through too.
       '';
+    };
+
+    gui = {
+      enable = lib.mkEnableOption ''
+        moseygui, mosey in its own window, with its desktop entry ("mosey
+        window") and icon. Linux only; it needs a Wayland desktop
+      '';
+
+      package = lib.mkOption {
+        type = lib.types.package;
+        default = self.packages.${system}.moseygui or (throw
+          "programs.mosey.gui.package: this mosey flake has no moseygui for ${system}; pin a release that has one, or set the package");
+        defaultText = lib.literalExpression "inputs.mosey.packages.\${system}.moseygui";
+        description = "The moseygui package: by default the release this flake is.";
+      };
     };
 
     gnome.searchProvider = {
@@ -99,6 +115,14 @@ in
         from = 60000;
         to = 61000;
       };
+    })
+
+    (lib.mkIf gui.enable {
+      assertions = [{
+        assertion = cfg.enable;
+        message = "programs.mosey.gui needs programs.mosey.enable";
+      }];
+      environment.systemPackages = [ gui.package ];
     })
 
     (lib.mkIf provider.enable {

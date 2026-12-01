@@ -160,6 +160,28 @@ waitfor "prompt after Ctrl+C" sh -c "grep -v '^\$' '$screen' | tail -1 | grep -v
 wtype "echo after-$n" -k Return
 waitfor "output after-$n" line "after-$n"
 
+# Font zoom (§3.6). The window keeps its size, so two steps in (Ctrl+=)
+# leave fewer columns, and the shell's own `stty size` says so: the new
+# size reached the session. Ctrl+0 then gives back the first size. The
+# shell prints each size on a line of its own, "size-N-ROWSxCOLS".
+size() { sed -n "s/^size-$1-\([0-9]*x[0-9]*\)\$/\1/p" "$screen" | tail -1; }
+sized() { [ -n "$(size "$1")" ]; }
+wtype "echo size-1-\$(stty size | tr ' ' x)" -k Return
+waitfor "the size before the zoom" sized 1
+first=$(size 1)
+wtype -M ctrl -k equal -k equal -m ctrl
+waitfor "the zoom of 1.2" grep -q 'keylog: zoom scale=1.2$' "$log"
+wtype "echo size-2-\$(stty size | tr ' ' x)" -k Return
+waitfor "the size after the zoom" sized 2
+[ "$(size 2 | cut -dx -f2)" -lt "${first#*x}" ] ||
+  fail "the zoom left $(size 2), not fewer columns than $first"
+grim "$out/moseygui-zoom.png"
+wtype -M ctrl 0 -m ctrl
+waitfor "the zoom back to 1" grep -q 'keylog: zoom scale=1$' "$log"
+wtype "echo size-3-\$(stty size | tr ' ' x)" -k Return
+waitfor "the size after Ctrl+0" sized 3
+[ "$(size 3)" = "$first" ] || fail "Ctrl+0 gave $(size 3), not $first"
+
 grim "$out/moseygui.png"
 finish
 
@@ -772,6 +794,10 @@ rect() { swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select
 csd() { [ "$(barh)" -gt 0 ]; }
 waitfor "the client-side bar" csd
 h=$(barh)
+# The Wayland app ID that scripts/build-gui.sh sets: GNOME matches the
+# window to moseygui.desktop by it (§3.6).
+appid=$(swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(.pid? == $pid) | .app_id')
+[ "$appid" = moseygui ] || fail "the window's app ID is $appid, not moseygui"
 # bar KIND TITLE SUBTITLE: the key log's last header is this.
 bar() {
   grep 'keylog: bar title=' "$log" | tail -1 |
@@ -914,4 +940,4 @@ waitfor "the floating window" tiled false
 waitfor "the bar after the tiling" csd
 finish
 
-echo "gui-smoke: ok (hello-$n, Ctrl+C, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, title bar); screenshots in $out"
+echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, title bar); screenshots in $out"

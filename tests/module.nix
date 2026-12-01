@@ -1,6 +1,6 @@
 # programs.mosey (nix/module.nix), evaluated without a VM: what each
-# setting puts on the machine, and that the search provider builds and is
-# wired to the mosey it was given. A stand-in mosey, a script that prints
+# setting puts on the machine (moseygui too), and that the search provider
+# builds and is wired to the mosey it was given. A stand-in mosey, a script that prints
 # nothing, so this runs on trunk, where the flake has no package.
 { self, nixpkgs, system }:
 
@@ -33,6 +33,9 @@ let
     };
   };
   orphan = machine { gnome.searchProvider.enable = true; };
+  moseygui = pkgs.writeShellScriptBin "moseygui" "";
+  window = machine { enable = true; gui = { enable = true; package = moseygui; }; };
+  lonely = machine { gui = { enable = true; package = moseygui; }; };
 
   udp = c: c.networking.firewall.allowedUDPPortRanges;
   has = c: p: builtins.elem p c.environment.systemPackages;
@@ -47,6 +50,9 @@ assert check (has closed mosey && udp closed == [ ]) "openFirewall = false opens
 assert check (!(has on on.programs.mosey.gnome.searchProvider.package)) "the search provider is off by default";
 assert check (failed orphan != [ ]) "the search provider alone is refused";
 assert check (failed search == [ ] && failed console == [ ]) "the search provider with mosey is accepted";
+assert check (has window moseygui && failed window == [ ]) "gui on, it installs moseygui";
+assert check (!(has on moseygui)) "moseygui is off by default";
+assert check (failed lonely != [ ]) "moseygui alone is refused";
 pkgs.runCommand "mosey-module-check"
 {
   default = search.programs.mosey.gnome.searchProvider.package;

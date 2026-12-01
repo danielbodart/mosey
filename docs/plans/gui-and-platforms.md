@@ -202,7 +202,11 @@ on the same host.
   xdg-open (open on macOS) with the URL as its one argument, with no
   shell. While the program has the mouse, Ctrl+Shift+click opens a link.
 - **Font zoom:** Ctrl+plus, Ctrl+minus and Ctrl+0. The font stays
-  JetBrains Mono.
+  JetBrains Mono. Done on 2026-12-01: Ctrl+= also zooms in, and the
+  keypad keys work. The steps go from half size to three times
+  (`theme.Zoom`). The window keeps its size, so the columns and rows
+  change and the session gets the new size. The title bar does not
+  zoom. The harness checks the new size with `stty size`.
 - **File drop:** drag a file onto the window to paste its path. The path
   is quoted for the shell. This needs the Gio fork (G14). The window
   takes a drop since 2026-12-01: a `file://` URI gives its path, and
@@ -212,7 +216,12 @@ on the same host.
   quote. The window pastes them quoted, nothing runs, and the shell
   then reads the paths back as they are.
 - **Desktop entry:** a `.desktop` file and an icon. The search provider
-  can open moseygui after the switch (G10).
+  can open moseygui after the switch (G10). Done on 2026-12-01:
+  `cmd/moseygui/moseygui.desktop` ("mosey window") runs
+  `moseygui -new -close-if-idle` with mosey's icon. The build sets the
+  Wayland app ID to `moseygui`, so GNOME matches the window to the file.
+  The Nix package installs both, and `programs.mosey.gui.enable` puts the
+  package on a NixOS machine.
 
 ### 3.7 Deferred
 

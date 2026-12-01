@@ -59,7 +59,9 @@ cgo() {
 cd cmd/moseygui >/dev/null
 # The root module's go vet does not reach this module, and it needs cgo.
 cgo go vet -tags nox11 ./...
-cgo go build -trimpath -tags nox11 -ldflags "-s -w -X main.version=$version" -o "$out" .
+# app.ID is the Wayland app ID. Without it Gio takes the file's name,
+# and GNOME matches the window to moseygui.desktop only by that name.
+cgo go build -trimpath -tags nox11 -ldflags "-s -w -X main.version=$version -X gioui.org/app.ID=moseygui" -o "$out" .
 cd "$root" >/dev/null
 
 # The floor is a claim, so check it. A nixpkgs update can bring archives
