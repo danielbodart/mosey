@@ -4,6 +4,7 @@ import (
 	"math"
 	"time"
 
+	"gioui.org/f32"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
@@ -20,6 +21,9 @@ type pointerState struct {
 	// buttons is the buttons that were down after the last event. Gio
 	// gives the set of buttons, not the one that changed.
 	buttons pointer.Buttons
+	// taken is the buttons whose press the right-click menu took, so
+	// that their release goes nowhere either (links.go).
+	taken pointer.Buttons
 	// wheelX and wheelY turn Gio's wheel distances into steps (§3.2).
 	// wheelTo is where their steps went last: a remainder that was
 	// meant for the history must not become a step for the program.
@@ -28,6 +32,11 @@ type pointerState struct {
 	// at is the time of the event that is being handled, for the click
 	// count of a double-click (selection.Clicks).
 	at time.Duration
+	// pos is the pointer's last position in pixels, and inside says that
+	// it is in the window: the link under it shows (G15), and the menu
+	// opens there (§3.3).
+	pos    f32.Point
+	inside bool
 }
 
 // wheelStep is the distance of one wheel step, in Gio's scroll units.
@@ -62,7 +71,7 @@ func (w *window) pointerInput(gtx layout.Context, tag *int) {
 	for {
 		ev, ok := gtx.Event(pointer.Filter{
 			Target: tag,
-			Kinds:  pointer.Press | pointer.Release | pointer.Move | pointer.Drag | pointer.Scroll | pointer.Cancel,
+			Kinds:  pointer.Press | pointer.Release | pointer.Move | pointer.Drag | pointer.Scroll | pointer.Cancel | pointer.Enter | pointer.Leave,
 			// Every distance: the Wheel bounds the steps itself.
 			ScrollX: pointer.ScrollRange{Min: math.MinInt32, Max: math.MaxInt32},
 			ScrollY: pointer.ScrollRange{Min: math.MinInt32, Max: math.MaxInt32},
@@ -101,8 +110,12 @@ func (w *window) pointerEvent(m screen.Modes, e pointer.Event) {
 	if e.Kind == pointer.Cancel {
 		// Gio took the pointer away, and no release comes.
 		p.tracker.Reset()
-		p.buttons = 0
+		p.buttons, p.taken = 0, 0
 		w.pointerReset()
+		return
+	}
+	p.pos, p.inside = e.Position, e.Kind != pointer.Leave
+	if e.Kind == pointer.Enter || e.Kind == pointer.Leave {
 		return
 	}
 	w.mu.Lock()
@@ -119,7 +132,13 @@ func (w *window) pointerEvent(m screen.Modes, e pointer.Event) {
 		for _, kind := range []mouse.Kind{mouse.Release, mouse.Press} {
 			for _, bt := range buttonOf {
 				was, is := p.buttons&bt.gio != 0, e.Buttons&bt.gio != 0
-				if (kind == mouse.Release && was && !is) || (kind == mouse.Press && !was && is) {
+				switch {
+				case kind == mouse.Release && was && !is && p.taken&bt.gio != 0:
+					// The menu took the press (§3.3).
+					p.taken &^= bt.gio
+				case kind == mouse.Press && !was && is && w.menuPress(bt.gio, e.Position):
+					p.taken |= bt.gio
+				case (kind == mouse.Release && was && !is) || (kind == mouse.Press && !was && is):
 					w.mouseEvent(m, mouse.Event{Kind: kind, Button: bt.b, Mod: mod, Col: col, Row: row})
 				}
 			}
@@ -185,16 +204,6 @@ func (w *window) wheelSteps(m screen.Modes, n int, pos, neg mouse.Button, mod mo
 	for range n {
 		w.mouseEvent(m, mouse.Event{Kind: mouse.Press, Button: b, Mod: mod, Col: col, Row: row})
 	}
-}
-
-// pointerCursor is the pointer's shape: the text cursor while the mouse
-// selects text, and the arrow while the program has the mouse. Thus the
-// user sees where a click goes.
-func pointerCursor(m screen.Modes) pointer.Cursor {
-	if m.Mouse != screen.MouseOff {
-		return pointer.CursorDefault
-	}
-	return pointer.CursorText
 }
 
 func modOf(k key.Modifiers) mouse.Mod {

@@ -32,6 +32,10 @@ type pasteState struct {
 // selection brings, and the paths of a file drop.
 func (w *window) clipboardWork(gtx layout.Context, tag *int) {
 	w.writePrimary(gtx)
+	if w.linking.copyWant {
+		w.copySelection(gtx)
+		w.linking.copyWant = false
+	}
 	p := &w.pasting
 	if p.readClipboard {
 		gtx.Execute(clipboard.ReadCmd{Tag: tag})

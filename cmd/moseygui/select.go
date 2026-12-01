@@ -36,11 +36,15 @@ type selectState struct {
 
 // localMouse takes a press, a drag or a release that stays in the window
 // (§3.3, §3.4): the left button selects, and the middle button pastes
-// the primary selection. at is the toolkit's time of the event.
+// the primary selection. A Ctrl+click on a link and the right button go
+// to linkPress (links.go). at is the toolkit's time of the event.
 //
 // A row number is the history's (scrollback.Source), so a selection can
 // start and end on history rows while the view is scrolled up (§3.2).
 func (w *window) localMouse(e mouse.Event, at time.Duration) {
+	if w.linkPress(e) {
+		return
+	}
 	s := &w.selecting
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -103,21 +107,28 @@ func (w *window) copyShortcut(gtx layout.Context, e key.Event) bool {
 	}
 	if !s.copyKey {
 		s.copyKey = true
-		w.mu.Lock()
-		t := ""
-		active := w.grid != nil && s.sel.Active()
-		if active {
-			t = s.sel.Text(w.source())
-		}
-		w.mu.Unlock()
-		if active {
-			keylogf("copy bytes=%d", len(t))
-			if t != "" {
-				gtx.Execute(clipboard.WriteCmd{Type: textType, Data: io.NopCloser(strings.NewReader(t))})
-			}
-		}
+		w.copySelection(gtx)
 	}
 	return true
+}
+
+// copySelection copies the selection to the clipboard. Ctrl+Shift+C and
+// the menu's Copy come here (§3.3).
+func (w *window) copySelection(gtx layout.Context) {
+	s := &w.selecting
+	w.mu.Lock()
+	t := ""
+	active := w.grid != nil && s.sel.Active()
+	if active {
+		t = s.sel.Text(w.source())
+	}
+	w.mu.Unlock()
+	if active {
+		keylogf("copy bytes=%d", len(t))
+		if t != "" {
+			gtx.Execute(clipboard.WriteCmd{Type: textType, Data: io.NopCloser(strings.NewReader(t))})
+		}
+	}
 }
 
 // selectionSpan is the cells to draw as selected in src, if any. The

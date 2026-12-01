@@ -42,7 +42,8 @@ func (w *window) metrics(gtx layout.Context) {
 }
 
 // draw draws the view: the rows of the history and the screen that it
-// shows, the cursor, and the search bar. Every frame draws everything.
+// shows, the cursor, the link under the pointer, the search bar and the
+// right-click menu. Every frame draws everything.
 func (w *window) draw(gtx layout.Context, v view) {
 	paint.Fill(gtx.Ops, theme.Background)
 	if v.g == nil {
@@ -50,7 +51,9 @@ func (w *window) draw(gtx layout.Context, v view) {
 	}
 	w.drawCells(gtx, v)
 	w.drawCursor(gtx, v)
+	w.drawLink(gtx, v)
 	w.drawFind(gtx, v)
+	w.drawMenu(gtx)
 }
 
 // cellStyle is what drawing needs of a cell's style. It is comparable, so
@@ -171,7 +174,13 @@ func blank(b []byte) bool {
 }
 
 func (w *window) drawText(gtx layout.Context, r run, y int) {
-	defer op.Affine(f32.AffineId().Offset(f32.Pt(float32(r.x)*w.cellW, float32(y*w.cellH)))).Push(gtx.Ops).Pop()
+	w.drawTextAt(gtx, r, f32.Pt(float32(r.x)*w.cellW, float32(y*w.cellH)))
+}
+
+// drawTextAt draws the text of r with its top left at the pixel at. The
+// menu uses it, because it is not on the grid of cells.
+func (w *window) drawTextAt(gtx layout.Context, r run, at f32.Point) {
+	defer op.Affine(f32.AffineId().Offset(at)).Push(gtx.Ops).Pop()
 	m := op.Record(gtx.Ops)
 	paint.ColorOp{Color: r.style.fg}.Add(gtx.Ops)
 	material := m.Stop()

@@ -6,11 +6,12 @@
 # window's own key encoder makes (internal/gui/keys). A second session
 # checks the kitty keyboard protocol's bytes (§3.5), a third the mouse
 # reports (§3.4), a fourth the selection and the primary selection
-# (§3.3), a fifth the scrollback and its search (§3.2), and a sixth
-# Ctrl+Shift+V and bracketed paste (§3.3). It saves the screenshots as
+# (§3.3), a fifth the scrollback and its search (§3.2), a sixth
+# Ctrl+Shift+V and bracketed paste (§3.3), and a seventh the links and
+# the right-click menu (G15, §3.6, §3.3). It saves the screenshots as
 # OUT/moseygui.png, OUT/moseygui-kitty.png, OUT/moseygui-mouse.png,
-# OUT/moseygui-select.png, OUT/moseygui-scroll.png and
-# OUT/moseygui-paste.png.
+# OUT/moseygui-select.png, OUT/moseygui-scroll.png,
+# OUT/moseygui-paste.png and OUT/moseygui-links.png.
 #
 # usage: scripts/gui-smoke.sh [BIN [OUT]]
 #   BIN: the directory with moseygui and the static mosey (G4: moseygui
@@ -428,4 +429,127 @@ waitfor "the bracketed paste $want" line "$want"
 grim "$out/moseygui-paste.png"
 finish
 
-echo "gui-smoke: ok (hello-$n, Ctrl+C, kitty keys, mouse, selection, scrollback, paste); screenshots in $out"
+
+# The links (G15, §3.6) and the right-click menu (§3.3), in a seventh
+# session. A stand-in xdg-open on PATH writes the count of its arguments
+# and the arguments to a file, so the harness sees what the window opens,
+# and that the URL is one argument. A script prints three lines:
+#   - plain text with a URL in it, "see https://plain.example/a-N).";
+#   - an OSC 8 link to https://osc8.example/b-N on the text osc8-text-N;
+#   - an OSC 8 link to a mailto: URL on the text mail-text-N. The screen
+#     keeps it, but G15 opens only http and https.
+# The key log says which link the pointer is on ("link hover url=...")
+# and where the menu shows ("menu open items=... at X,Y size WxH").
+#   - The pointer on each line shows its link, and no link on the third.
+#   - A Ctrl+click on the plain URL opens it without the ")." after it.
+#     A Ctrl+click on the mailto: link opens nothing. A Ctrl+click on the
+#     OSC 8 text opens its link.
+#   - A right-click on the OSC 8 link shows Copy, Paste and Open link,
+#     and Open link opens it. A right-click off a link shows Copy and
+#     Paste only, and Escape closes the menu.
+#   - The menu's Copy copies a selection, and its Paste pastes it.
+log="$out/moseygui-links.log"
+opened="$HARNESS_DIR/opened"
+mkdir -p "$HARNESS_DIR/bin"
+printf '#!/bin/sh\nprintf "%%s %%s\\n" "$#" "$*" >>%s\n' "$opened" >"$HARNESS_DIR/bin/xdg-open"
+chmod +x "$HARNESS_DIR/bin/xdg-open"
+printf '%s\n' \
+  "printf 'see https://plain.example/a-$n).\\n'" \
+  "printf '\\033]8;;https://osc8.example/b-$n\\033\\\\osc8-text-$n\\033]8;;\\033\\\\\\n'" \
+  "printf '\\033]8;;mailto:m-$n@b.example\\033\\\\mail-text-$n\\033]8;;\\033\\\\\\n'" \
+  >"$HARNESS_DIR/links.sh"
+start PATH="$HARNESS_DIR/bin:$PATH"
+size=$(sed -n 's/.*keylog: cell \([0-9.]*\)x\([0-9]*\)$/\1 \2/p' "$log" | head -1)
+[ -n "$size" ] || fail "no cell size in the key log"
+wtype "sh $HARNESS_DIR/links.sh" -k Return
+waitfor "output mail-text-$n" line "mail-text-$n"
+waitfor "prompt after mail-text-$n" prompt
+plain=$(row "see https://plain.example/a-$n).") osc8=$(row "osc8-text-$n") mail=$(row "mail-text-$n")
+[ -n "$plain" ] && [ -n "$osc8" ] && [ -n "$mail" ] || fail "the three link lines are not on the screen"
+# hovered URL: the key log's last link line is URL.
+hovered() { grep 'keylog: link hover ' "$log" | tail -1 | sed 's/.*keylog: link hover //' | grep -qxF "url=\"$1\""; }
+# opens N: the stand-in xdg-open has run N times.
+opens() { [ -f "$opened" ] && [ "$(wc -l <"$opened")" -ge "$1" ]; }
+
+at 8 "$plain"
+waitfor "the plain URL under the pointer" hovered "https://plain.example/a-$n"
+at 2 "$osc8"
+waitfor "the OSC 8 link under the pointer" hovered "https://osc8.example/b-$n"
+at 2 "$mail"
+waitfor "no link on the mailto: text" hovered ""
+
+# Hold Ctrl as the mouse check holds Shift.
+wtype -M ctrl -s 600000 &
+shiftpid=$!
+x=40
+waitfor "Ctrl down" mods Ctrl
+at 8 "$plain"
+click 1
+waitfor "the plain URL opened" opens 1
+at 2 "$mail"
+click 1
+at 2 "$osc8"
+click 1
+waitfor "the OSC 8 link opened" opens 2
+kill "$shiftpid"
+wait "$shiftpid" 2>/dev/null || true
+shiftpid=""
+wtype -M ctrl -m ctrl
+waitfor "Ctrl up" mods ""
+want=$(printf '1 https://plain.example/a-%s\n1 https://osc8.example/b-%s' "$n" "$n")
+[ "$(cat "$opened")" = "$want" ] || fail "the opener got $(cat "$opened"), not $want"
+
+# menuat ROW: move the pointer to the middle of row ROW of the menu that
+# opened last. Each row is one cell high (internal/gui/menu).
+menuat() {
+  local m
+  m=$(grep 'keylog: menu open ' "$log" | tail -1 | sed -n 's/.* at \([0-9.]*\),\([0-9.]*\) size \([0-9.]*\)x[0-9.]*$/\1 \2 \3/p')
+  [ -n "$m" ] || fail "no menu position in the key log"
+  # shellcheck disable=SC2046 # two numbers, x and y
+  pointer move $(awk -v r="$1" -v m="$m" -v s="$size" 'BEGIN { split(m, a, " "); split(s, c, " "); printf "%d %d", a[1] + a[3] / 2, a[2] + (r + 0.5) * c[2] }')
+}
+# rightclick: a right-click at the pointer.
+rightclick() {
+  pointer press right
+  pointer release right
+}
+at 2 "$osc8"
+rightclick
+waitfor "the menu on the link" counted 'menu open items=Copy,Paste,Open link ' 1
+menuat 2
+click 1
+waitfor "the menu's Open link" counted 'menu Open link$' 1
+waitfor "the OSC 8 link opened from the menu" opens 3
+tail -1 "$opened" | grep -qxF "1 https://osc8.example/b-$n" || fail "the menu opened $(tail -1 "$opened")"
+
+at 60 "$plain"
+rightclick
+waitfor "the menu off a link" counted 'menu open items=Copy,Paste ' 1
+grim "$out/moseygui-links.png"
+wtype -k Escape
+waitfor "the menu closed by Escape" counted 'menu closed$' 2
+
+# Copy and Paste from the menu: select the word osc8-text-N, copy it, and
+# paste it after a typed "echo menu-".
+word="osc8-text-$n"
+at 2 "$osc8"
+click 2
+waitfor "the word's primary selection" counted "primary bytes=${#word}$" 1
+rightclick
+waitfor "the menu for Copy" counted 'menu open ' 3
+menuat 0
+click 1
+waitfor "the menu's Copy" counted "copy bytes=${#word}$" 1
+wtype "echo menu-"
+waitfor "the typed echo menu-" typed "echo menu-"
+at 60 "$plain"
+rightclick
+waitfor "the menu for Paste" counted 'menu open ' 4
+menuat 1
+click 1
+waitfor "the menu's paste" counted 'paste bytes=' 1
+wtype -k Return
+waitfor "output menu-$word" line "menu-$word"
+finish
+
+echo "gui-smoke: ok (hello-$n, Ctrl+C, kitty keys, mouse, selection, scrollback, paste, links, menu); screenshots in $out"

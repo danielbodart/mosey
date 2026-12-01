@@ -7,6 +7,7 @@ import (
 
 	"gioui.org/io/key"
 
+	"github.com/danielbodart/mosey/internal/gui/links"
 	"github.com/danielbodart/mosey/internal/gui/scrollback"
 	"github.com/danielbodart/mosey/internal/gui/selection"
 	"github.com/danielbodart/mosey/internal/screen"
@@ -43,6 +44,12 @@ type view struct {
 	query   string
 	match   scrollback.Match
 	found   bool
+
+	// linked is set when the pointer is on a link: link, on the view's
+	// row linkRow (G15).
+	link    links.Link
+	linked  bool
+	linkRow int
 }
 
 // snapshot takes the view of the newest screen. It holds w.mu while it
@@ -66,6 +73,7 @@ func (w *window) snapshot() view {
 		v.finding, v.query = true, w.find.Text()
 		v.match, v.found = w.find.Match(h)
 	}
+	w.hoverLink(&v)
 	return v
 }
 

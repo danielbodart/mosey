@@ -100,6 +100,10 @@ func (w *window) input(gtx layout.Context, tag *int) {
 			if w.eatRelease(e) {
 				continue
 			}
+			if w.menuKey(e) {
+				w.eat(e)
+				continue
+			}
 			if e.State == key.Press && w.historyKey(e) {
 				w.eat(e)
 				continue

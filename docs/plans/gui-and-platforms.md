@@ -103,9 +103,12 @@ on the same host.
   since 2026-12-01, and the harness checks them. A middle-click paste
   goes through the paste filter. Ctrl+Shift+V pastes since 2026-12-01,
   also in bracketed paste, and the harness checks it. A held
-  Ctrl+Shift+V pastes once. The right-click menu comes later.
+  Ctrl+Shift+V pastes once.
 - **Right-click menu:** Copy, Paste, and Open link when the pointer is on
-  a link.
+  a link. The window draws it since 2026-12-01 (internal/gui/menu), and
+  the harness checks it. Escape closes it. While the program has the
+  mouse, a right-click goes to the program, and Shift+right-click opens
+  the menu (§3.4).
 
 ### 3.4 Mouse
 
@@ -141,7 +144,10 @@ on the same host.
 ### 3.6 Other v1 features
 
 - **Links:** Ctrl+click opens an http or https URL (G15). OSC 8
-  hyperlinks also work. The URL shows when the pointer is on the link.
+  hyperlinks also work. The URL shows when the pointer is on the link. The
+  window does this since 2026-12-01, and the harness checks it. It runs
+  xdg-open (open on macOS) with the URL as its one argument, with no
+  shell. While the program has the mouse, Ctrl+Shift+click opens a link.
 - **Font zoom:** Ctrl+plus, Ctrl+minus and Ctrl+0. The font stays
   JetBrains Mono.
 - **File drop:** drag a file onto the window to paste its path. The path
@@ -170,8 +176,8 @@ on the same host.
 - **Logic goes into pure-Go packages** under `internal/gui/`, with no Gio
   and no cgo. These packages are the key encoder (xterm and kitty), the
   mouse encoder, selection, scrollback and search, the paste filter, link
-  detection, and the title-bar colours. The root module's normal tests
-  and fuzz targets cover them.
+  detection, the right-click menu, and the title-bar colours. The root
+  module's normal tests and fuzz targets cover them.
 - **`cmd/moseygui` is only the Gio window.** It connects the window's
   events to those packages.
 - **Attacker input gets fuzz targets.** The remote program controls OSC 8

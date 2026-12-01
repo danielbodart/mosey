@@ -1,6 +1,7 @@
 package main
 
 import (
+	"image"
 	"log"
 	"runtime/debug"
 	"sync"
@@ -42,6 +43,11 @@ type window struct {
 	// pasting is the paste work for the frame (paste.go). Only the event
 	// loop's goroutine uses it.
 	pasting pasteState
+	// linking is the right-click menu and the link work (links.go).
+	// winSize is the window's size in pixels, for the menu. Only the
+	// event loop's goroutine uses them.
+	linking linkState
+	winSize image.Point
 	// eaten is the keys whose press the window took for itself, so that
 	// their release does not go to the program either (history.go).
 	// lastView is the view that the key log showed last. Only the event
@@ -206,12 +212,12 @@ func (w *window) loop() {
 				ready = r
 				keylogf("keys ready=%v", ready)
 			}
-			w.layout(gtx)
+			v := w.layout(gtx)
 			// The pointer events come for the whole window: Gio sends
 			// them to a tag only inside the clip area of its event.Op.
 			area := clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops)
 			event.Op(gtx.Ops, &tag)
-			pointerCursor(w.modes()).Add(gtx.Ops)
+			pointerCursor(w.modes(), v.linked && !w.linking.open).Add(gtx.Ops)
 			area.Pop()
 			key.InputHintOp{Tag: &tag, Hint: key.HintAny}.Add(gtx.Ops)
 			e.Frame(gtx.Ops)
@@ -220,9 +226,10 @@ func (w *window) loop() {
 }
 
 // layout measures the window in cells, tells the session of a new size,
-// and draws the newest screen.
-func (w *window) layout(gtx layout.Context) {
+// and draws the newest screen. It gives the view that it drew.
+func (w *window) layout(gtx layout.Context) view {
 	w.metrics(gtx)
+	w.winSize = gtx.Constraints.Max
 	cols := max(int(float32(gtx.Constraints.Max.X)/w.cellW), 2)
 	rows := max(gtx.Constraints.Max.Y/w.cellH, 1)
 
@@ -244,5 +251,7 @@ func (w *window) layout(gtx layout.Context) {
 	})
 	v := w.snapshot()
 	w.logView(v)
+	w.logLink(v)
 	w.draw(gtx, v)
+	return v
 }
