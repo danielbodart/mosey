@@ -241,6 +241,13 @@ func TestEveryViolationKillsEmuAndChangesNothing(t *testing.T) {
 			f.mu.Unlock()
 			return []ipc.Message{f.update()}
 		}, nil},
+		// Home is the spawner's measurement too (screen.md §4.9, §7.3).
+		{"Home set", func(f *fakeEmu, req ipc.Message) []ipc.Message {
+			f.mu.Lock()
+			f.screen.Home = "/home/forged"
+			f.mu.Unlock()
+			return []ipc.Message{f.update()}
+		}, nil},
 		{"a diff over MaxDiff", func(f *fakeEmu, req ipc.Message) []ipc.Message {
 			var out []ipc.Message
 			for range screen.MaxDiff/len(big) + 2 {

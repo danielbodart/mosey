@@ -579,6 +579,38 @@ deny-all and cannot open `/proc`.
   changes the value publishes at once. A grid from emu with `Root` set is
   a violation (`screen.md` §7.3).
 
+### 2.10 The far keyboard's home (`screen.md` §4.9)
+
+moseygui's title bar writes the far home as `~` (Dan, option A,
+2026-12-01). OSC 7 does not carry the home, so the spawner measures it
+as it measures root (§2.9).
+
+- **The measurement** is `pty.ForegroundHome(master)`: `TIOCGPGRP` on
+  the master, then `HOME` from `/proc/<pgid>/environ` of the group's
+  leader [Linux proc(5)]. At most 64 KiB is read [choice: a login
+  shell's environment is about 11 KiB, measured here 2026-12-01]. Only
+  a NUL-terminated `HOME=` counts, and the first one, as `getenv(3)`
+  takes it. The value must be an absolute path of at most 2048 bytes
+  (`screen.MaxCwd`) of UTF-8 with no control character. Any failure (no
+  foreground group, the leader gone, a leader of another user, no or a
+  bad `HOME`) is "not known", `""`. On anything but Linux it returns
+  `errors.ErrUnsupported`, and the spawner never sends `Home`.
+- **The sandbox.** The spawner is not sandboxed (§1), so it can read the
+  file. The kernel checks a ptrace read (`PTRACE_MODE_READ_FSCREDS`):
+  the same uid, and a dumpable leader. That holds for the user's own
+  programs, also in a user namespace or a bubblewrap sandbox of the
+  user's [M: `unshare -U -r` and `bwrap --unshare-all`, read from
+  outside, 2026-12-01]. A set-uid `sudo` or `su` is not readable, and
+  gives `""`.
+- **When.** With root: every `RootPoll` while a client is attached, and
+  at once when one attaches. A home seldom changes, but a job that runs
+  with another `HOME` changes it, and the cost is one more small read.
+- **Sending.** The spawner sends `Home` (§3.3) only when the measurement
+  differs from what it last sent. Proto starts from `""`.
+- **Proto** keeps the last value and sets `Grid.Home` on every screen it
+  publishes, as it sets `Root`; a change publishes at once. A grid from
+  emu with `Home` set is a violation (`screen.md` §7.3).
+
 ---
 
 ## 3. IPC
@@ -682,6 +714,7 @@ deny-all and cannot open `/proc`.
 | 0x05 | Resume | spawner → proto | 0 |
 | 0x06 | EmuPaused | spawner → proto | 0 |
 | 0x07 | Root | spawner → proto | 0 |
+| 0x08 | Home | spawner → proto | 0 |
 | 0x10 | Init | proto → emu | 0 |
 | 0x11 | Output | proto → emu | 0 |
 | 0x12 | Resize | proto → emu | 0 |
@@ -776,6 +809,11 @@ the pause.
 **0x07 Root** (spawner → proto): type, then one byte, 0 (not root) or 1
 (root): the far keyboard's process, as §2.9 measured it. Length 2. Any
 number, at any time after `Start`; any other byte is malformed.
+
+**0x08 Home** (spawner → proto): type, then the home, the rest of the
+message, 0..`screen.MaxCwd` bytes: the far keyboard's `HOME`, as §2.10
+measured it, or none. Length 1..2049. Any number, at any time after
+`Start`. A home that fails `screen.ValidHome` is malformed.
 
 **0x10 Init** (proto → emu). Exactly the first message on each E.
 
@@ -1717,7 +1755,8 @@ is its threads of control and the ordering rules the IPC imposes:
 | `HangupGrace`: SIGHUP, then the teardown | 10 s | spawner | [choice] `bootstrap.md` §9.3 |
 | `TypeWait`: the most a `type` waits for the shell's first output and its tty to stop echoing | 2 s | spawner | [choice] `bootstrap.md` §9.2.3 |
 | `echoPoll`: how often that wait looks at the tty's echo bit | 10 ms | spawner | [choice] `bootstrap.md` §9.2.3 |
-| `RootPoll`: how often the foreground's uid is sampled while a client is attached | 500 ms | spawner | [derived] §2.9 |
+| `RootPoll`: how often the foreground's uid and home are sampled while a client is attached | 500 ms | spawner | [derived] §2.9, §2.10 |
+| `maxEnviron`: the most of `/proc/<pid>/environ` read for the home | 64 KiB | pty | [choice] §2.10 |
 | a resume's hold on the greeting | `handshake.CredentialTTL`, 30 s | spawner | [derived] `bootstrap.md` §9.2 |
 | emu restart backoff | 50 ms, ×2, ≤ 5 s; reset after 60 s alive | spawner | [S4 §3.8] |
 | emu restart budget | 10 per 60 s | spawner | [S4 §3.8] |

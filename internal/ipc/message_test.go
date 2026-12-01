@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/danielbodart/mosey/internal/hostname"
+	"github.com/danielbodart/mosey/internal/screen"
 )
 
 func key() []byte { return bytes.Repeat([]byte{0xab}, PublicKeySize) }
@@ -37,6 +38,7 @@ func examples() []Message {
 		Resume{ClientPublic: key(), Colors: colors, ClientHost: "desktop.lan"},
 		EmuPaused{Seconds: 1}, EmuPaused{Seconds: MaxEmuPause},
 		Root{Root: false}, Root{Root: true},
+		Home{}, Home{Home: "/"}, Home{Home: "/home/dan smith/漢"}, Home{Home: "/" + strings.Repeat("h", screen.MaxCwd-1)},
 		Init{Cols: 1, Rows: 1, ScrollbackCells: 1},
 		Init{Cols: MaxCols, Rows: MaxRows, ScrollbackCells: MaxScrollbackCells, Colors: colors},
 		Output{Data: []byte{0}}, Output{Data: bytes.Repeat([]byte{0x1b}, MaxOutput)},
@@ -135,6 +137,8 @@ func fixedOrMax(t byte) int {
 		return 1 + MaxClientLine
 	case typeFailed:
 		return 1 + MaxFailed
+	case typeHome:
+		return 1 + screen.MaxCwd
 	case typeStart:
 		return 27 + PublicKeySize + MaxSessionName + colorsSize + hostname.Max
 	}
@@ -147,6 +151,8 @@ func fixedOrMin(t byte) int {
 		return 2
 	case typeUpdate, typeExit:
 		return 2
+	case typeHome:
+		return 1
 	case typeStart:
 		return 9 + PublicKeySize + colorsSize
 	}
@@ -232,6 +238,21 @@ func TestARootOtherThanOneByteOfZeroOrOneIsRefused(t *testing.T) {
 	for _, b := range [][]byte{{typeRoot, 2}, {typeRoot, 0xff}, {typeRoot}, {typeRoot, 1, 0}} {
 		if m, err := Parse(Spawner, Proto, b); !errors.Is(err, ErrMalformed) {
 			t.Errorf("Parse(% x) = %v, %v", b, m, err)
+		}
+	}
+}
+
+// Home is an absolute path through screen.ValidHome, or empty (server.md
+// §3.3): a relative one, a control, invalid UTF-8 or one over MaxCwd is
+// refused, and the spawner cannot send one either.
+func TestAHomeOutsideTheAllowListIsRefused(t *testing.T) {
+	for _, home := range []string{"home/dan", "/a\x1bb", "/a\u009bb", "/\xff", "/a\u202eb", "/" + strings.Repeat("h", screen.MaxCwd)} {
+		b := append([]byte{typeHome}, home...)
+		if m, err := Parse(Spawner, Proto, b); !errors.Is(err, ErrMalformed) {
+			t.Errorf("Parse(%q) = %v, %v", b, m, err)
+		}
+		if _, err := Marshal(Home{Home: home}); err == nil {
+			t.Errorf("Marshal(%q) sent it", home)
 		}
 	}
 }

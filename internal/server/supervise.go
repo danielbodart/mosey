@@ -56,36 +56,38 @@ func (c *idleClock) detached() { c.t.Reset(c.after) }
 func (c *idleClock) attached() { c.t.Stop() }
 
 // RootPoll is how often the spawner looks at whether the far keyboard runs
-// as root while a client is attached (server.md §2.9, screen.md §4.8)
-// [derived: the tab is read at a glance, and half a second after `sudo -i`
-// is prompt; a sample is one ioctl and one small file read, so two a second
-// cost nothing that matters].
+// as root, and at its home, while a client is attached (server.md §2.9,
+// §2.10, screen.md §4.8, §4.9) [derived: the tab is read at a glance, and
+// half a second after `sudo -i` is prompt; a sample is one ioctl and one
+// small file read, so two a second cost nothing that matters].
 const RootPoll = 500 * time.Millisecond
 
-// rootWatch is the spawner's measurement of root (server.md §2.9): it
-// samples at once when a client attaches and every RootPoll while one is,
-// never while the session is detached, since nobody would be told, and
-// sends only a change. proto starts from false, so the first send is
-// always a rise. A measurement that fails counts as not root: an unknown is
-// never shown as root. Like idleClock it is its own type, so the rule is
-// tested in a synctest bubble apart from the spawner's processes.
-type rootWatch struct {
-	measure func() (bool, error)
-	send    func(root bool) error
+// watch is the spawner's measurement of one fact about the far keyboard:
+// root (server.md §2.9) or the home (§2.10). It samples at once when a
+// client attaches and every RootPoll while one is, never while the
+// session is detached, since nobody would be told, and sends only a
+// change. proto starts from the zero value, so the first send is always
+// a change from it. A measurement that fails counts as the zero value:
+// an unknown is never shown as root, and an unknown home is none. Like
+// idleClock it is its own type, so the rule is tested in a synctest
+// bubble apart from the spawner's processes.
+type watch[T comparable] struct {
+	measure func() (T, error)
+	send    func(T) error
 	t       *time.Ticker
 	ticking bool
-	sent    bool
+	sent    T
 }
 
-func newRootWatch(measure func() (bool, error), send func(bool) error) *rootWatch {
+func newWatch[T comparable](measure func() (T, error), send func(T) error) *watch[T] {
 	t := time.NewTicker(RootPoll)
 	t.Stop()
-	return &rootWatch{measure: measure, send: send, t: t}
+	return &watch[T]{measure: measure, send: send, t: t}
 }
 
 // C ticks every RootPoll while a client is attached; nil otherwise, so a
 // select on it waits for ever.
-func (w *rootWatch) C() <-chan time.Time {
+func (w *watch[T]) C() <-chan time.Time {
 	if !w.ticking {
 		return nil
 	}
@@ -93,30 +95,31 @@ func (w *rootWatch) C() <-chan time.Time {
 }
 
 // attached samples now and starts the ticks.
-func (w *rootWatch) attached() {
+func (w *watch[T]) attached() {
 	w.sample()
 	w.t.Reset(RootPoll)
 	w.ticking = true
 }
 
 // detached stops them.
-func (w *rootWatch) detached() {
+func (w *watch[T]) detached() {
 	w.t.Stop()
 	w.ticking = false
 }
 
 // sample measures, and sends the result if it is not what was last sent.
 // A send that fails is tried again at the next tick.
-func (w *rootWatch) sample() {
-	root, err := w.measure()
+func (w *watch[T]) sample() {
+	v, err := w.measure()
 	if err != nil {
-		root = false
+		var zero T
+		v = zero
 	}
-	if root == w.sent {
+	if v == w.sent {
 		return
 	}
-	if w.send(root) == nil {
-		w.sent = root
+	if w.send(v) == nil {
+		w.sent = v
 	}
 }
 

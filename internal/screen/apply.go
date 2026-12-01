@@ -59,6 +59,7 @@ const (
 	opCwd       = 0xe6
 	opRoot      = 0xe7
 	opFarRemote = 0xe8
+	opHome      = 0xe9
 	// The history ops of phase 3 (§2.5, §5.6).
 	opHist  = 0x60
 	opHLine = 0x61
@@ -117,6 +118,7 @@ const (
 	onceCwd
 	onceRoot
 	onceFarRemote
+	onceHome
 )
 
 // Apply turns g into the grid a Diff was made towards. The diff is hostile:
@@ -389,6 +391,7 @@ var properties = map[byte]propertyOp{
 	opCwd:       {"CWD", onceCwd, MaxCwd, (*decoder).cwd},
 	opRoot:      {"ROOT", onceRoot, 1, (*decoder).root},
 	opFarRemote: {"FARREMOTE", onceFarRemote, MaxContainerValue, (*decoder).farRemote},
+	opHome:      {"HOME", onceHome, MaxCwd, (*decoder).home},
 }
 
 // rest is the rest of a property op's body: the trailing string of TITLE,
@@ -474,6 +477,20 @@ func (d *decoder) farRemote() error {
 		return d.fail("FARREMOTE outside the allow-list")
 	}
 	d.out.FarRemote = s
+	return nil
+}
+
+// home is HOME: the far keyboard's home, the whole body, through
+// ValidHome (§4.9, §5.6).
+func (d *decoder) home() error {
+	s, err := d.rest("HOME", MaxCwd)
+	if err != nil {
+		return err
+	}
+	if !ValidHome(s) {
+		return d.fail("HOME outside the allow-list")
+	}
+	d.out.Home = s
 	return nil
 }
 

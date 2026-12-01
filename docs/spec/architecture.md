@@ -89,7 +89,7 @@ startup                         ()
 bootstrap                       (startup, hostname, screen) -- raw bytes; never handshake
 pty                             (startup)
 sandbox, nocore, spawn          ()
-ipc                             (hostname)
+ipc                             (hostname, screen) -- screen.ValidHome only
 install                         (bootstrap)     -- the size bound and InstallPath only
 terminal                        (screen)        -- screen.Colors only (G7)
 server                          (all of the above but client, terminal, render)
@@ -403,7 +403,8 @@ width, `Style`), `Cursor`, `Title`, `Container` and `Cwd` (OSC 666's
 container mark and OSC 7's directory, `screen.md` §4.6, §4.7), `Root`
 (the far keyboard runs as root, measured by the spawner and never from
 output, `screen.md` §4.8), `FarRemote` (a nested mosey client's remote
-mark, `screen.md` §4.6, §8.8), `Modes`, and prediction's `EchoOff`
+mark, `screen.md` §4.6, §8.8), `Home` (the far keyboard's home, measured
+by the spawner, `screen.md` §4.9), `Modes`, and prediction's `EchoOff`
 (D12), `EchoAck` and `EchoApplied` (`prediction.md` §3), `Clipboard` (OSC 52 write, D27) and `Bell`,
 plus `InputConsumed` (the client's input flow control, `ssp.md` §10.1),
 `Rebuilt` (D23's rebuild notice) and `History` (the scrollback window,
@@ -442,7 +443,7 @@ and the session gives them to the emulator on each attach (G7,
 **ipc.** `Pair()`, `Conn.Send(Message)`, `Conn.Recv()`; messages, with
 fixed layouts and a fuzzed `Parse` (`server.md` §3): launcher↔spawner
 `ClientLine`, `Ready`, `Failed`; spawner→proto `Start`, `EmuLink`,
-`ShellExit`, `EmuPaused`, `Resume`, `Root`; proto→spawner `Credential`,
+`ShellExit`, `EmuPaused`, `Resume`, `Root`, `Home`; proto→spawner `Credential`,
 `Attached{Peer}`, `Detached`, `KillEmu`, `Exit`; proto→emu `Init`,
 `Output`, `Resize`, `Flush`, `Recolor`; `Start`, `Resume`, `Init` and
 `Recolor` carry `ipc.Colors`; emu→proto `Update`, `Replies`; and the

@@ -111,8 +111,9 @@ func shown(g *screen.Grid) *screen.Grid {
 	w.Modes.KittyKeyboard = 0
 	w.EchoOff, w.EchoAck, w.EchoApplied, w.InputConsumed, w.Rebuilt = false, 0, 0, 0, screen.Rebuilt{}
 	// Root is a mark on the tab (§8.8), which a terminal's grid has no
-	// field for.
-	w.Root = false
+	// field for. Home is not written to the terminal at all
+	// (screen.md §4.9).
+	w.Root, w.Home = false, ""
 	return w
 }
 

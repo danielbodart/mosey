@@ -5,11 +5,14 @@ package e2e
 import (
 	"bytes"
 	"context"
+	"sync"
 	"testing"
 	"testing/synctest"
 
 	"github.com/danielbodart/mosey/internal/client"
 	"github.com/danielbodart/mosey/internal/netsim"
+	"github.com/danielbodart/mosey/internal/render"
+	"github.com/danielbodart/mosey/internal/screen"
 	"github.com/danielbodart/mosey/internal/server"
 )
 
@@ -142,5 +145,66 @@ func TestALocalSessionLeavesTheTabUnmarked(t *testing.T) {
 		if b := s.user.bytes(); bytes.Contains(b, []byte("vte.ext.mosey")) {
 			t.Fatalf("a local session marked the tab: %q", b)
 		}
+	})
+}
+
+// homePainter is the terminal's renderer, as a GUI painter stands in for
+// it, that also keeps the Home of each screen it draws.
+type homePainter struct {
+	client.Painter
+	mu   sync.Mutex
+	home string
+}
+
+func (p *homePainter) Render(g *screen.Grid) error {
+	p.mu.Lock()
+	p.home = g.Home
+	p.mu.Unlock()
+	return p.Painter.Render(g)
+}
+
+func (p *homePainter) Home() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.home
+}
+
+// The far home reaches the client over a lossy network (screen.md §4.9):
+// the spawner's measurement sets it, a program cannot, and "" clears it.
+func TestTheFarHomeReachesThePainterOnlyFromTheSpawnersMeasurement(t *testing.T) {
+	skipUntilBuilt(t, allPackages...)
+	synctest.Test(t, func(t *testing.T) {
+		sh := newShell()
+		n := newSimNet(t, netsim.HotelWifi())
+		ctx, cancel := context.WithCancel(context.Background())
+		cctx, quit := context.WithCancel(ctx)
+		s := &simSession{
+			t:       t,
+			profile: "hotel-wifi",
+			user:    &userTerminal{keys: make(chan []byte), resized: make(chan struct{})},
+			term:    sh,
+			prog:    sh,
+			cc:      n.cc,
+			quit:    quit,
+			cancel:  cancel,
+		}
+		var sess *server.Session
+		s.server = n.serveWith(t, ctx, sh, func(ss *server.Session) { sess = ss })
+		p := &homePainter{Painter: render.New(s.user, render.Capabilities{UTF8: true, Colors256: true})}
+		s.client = n.connectWith(cctx, s.user, func(c *client.Session) { c.Painter = p })
+		t.Cleanup(s.end)
+		s.wait("prompt", func() bool { return bytes.Contains(s.user.bytes(), []byte("$")) })
+		s.prog.mu.Lock()
+		s.prog.print("\x1b]7;file://far/home/printed/x\x1b\\printed$ ")
+		s.prog.mu.Unlock()
+		s.wait("the printed prompt", func() bool { return bytes.Contains(s.user.bytes(), []byte("printed$")) })
+		if h := p.Home(); h != "" {
+			t.Fatalf("printed output set the home to %q", h)
+		}
+		sess.SetHome("/home/far")
+		s.wait("the far home", func() bool { return p.Home() == "/home/far" })
+		sess.SetHome("")
+		s.wait("the far home cleared", func() bool { return p.Home() == "" })
+		s.exit()
 	})
 }

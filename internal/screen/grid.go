@@ -45,7 +45,13 @@ type Grid struct {
 	// own session is on (docs/spec/screen.md §4.6, §8.8). Unlike Root it
 	// may be forged, which costs at most a purple tab.
 	FarRemote string
-	Modes     Modes
+	// Home is the home directory of the process at the far keyboard,
+	// from HOME in its environment, already through the allow-list, or
+	// "" when it is not known (docs/spec/screen.md §4.9). Like Root, the
+	// spawner measures it and proto sets it; no output can. A client
+	// writes it as "~" at the start of the directory.
+	Home  string
+	Modes Modes
 	// EchoOff is set while the shell's pty has echo off in canonical mode
 	// (!ECHO && ICANON), as at a password prompt. The client neither
 	// predicts nor logs keys while it is set (D12, prediction.md §3).
@@ -210,7 +216,7 @@ func (g *Grid) Clone() *Grid {
 func (g *Grid) Equal(other *Grid) bool {
 	if g.cols != other.cols || g.rows != other.rows ||
 		g.Cursor != other.Cursor || g.Title != other.Title || g.Modes != other.Modes ||
-		g.Container != other.Container || g.Cwd != other.Cwd || g.Root != other.Root || g.FarRemote != other.FarRemote ||
+		g.Container != other.Container || g.Cwd != other.Cwd || g.Root != other.Root || g.FarRemote != other.FarRemote || g.Home != other.Home ||
 		g.EchoOff != other.EchoOff || g.EchoAck != other.EchoAck || g.EchoApplied != other.EchoApplied ||
 		g.InputConsumed != other.InputConsumed || g.Bell != other.Bell ||
 		g.Rebuilt != other.Rebuilt || g.Clipboard.Seq != other.Clipboard.Seq ||
@@ -269,6 +275,9 @@ func (g *Grid) Valid() error {
 	}
 	if !ValidContainerValue(g.FarRemote) {
 		return errors.New("G8: far remote mark outside the allow-list")
+	}
+	if !ValidHome(g.Home) {
+		return errors.New("G8: home outside the allow-list")
 	}
 	if !ValidCwd(g.Cwd) {
 		return errors.New("G8: directory outside the allow-list")

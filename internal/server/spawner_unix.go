@@ -756,9 +756,14 @@ func (s *spawner) supervise(ctx context.Context) error {
 	defer idle.attached()
 	// root is whether the far keyboard runs as root, sampled while a
 	// client is attached (server.md §2.9).
-	root := newRootWatch(func() (bool, error) { return pty.ForegroundRoot(s.master) },
+	root := newWatch(func() (bool, error) { return pty.ForegroundRoot(s.master) },
 		func(r bool) error { return s.ctl.Send(ipc.Root{Root: r}) })
 	defer root.detached()
+	// home is the far keyboard's home, sampled as root is (server.md
+	// §2.10).
+	home := newWatch(func() (string, error) { return pty.ForegroundHome(s.master) },
+		func(h string) error { return s.ctl.Send(ipc.Home{Home: h}) })
+	defer home.detached()
 	var hungUp <-chan time.Time
 	var restart <-chan time.Time
 	var nextReason ipc.EmuEnd
@@ -789,6 +794,8 @@ func (s *spawner) supervise(ctx context.Context) error {
 			}
 		case <-root.C():
 			root.sample()
+		case <-home.C():
+			home.sample()
 		case <-idle.C():
 			s.log.Info("detached for the idle timeout; hanging the shell up", "after", s.cfg.IdleTimeout)
 			hungUp = s.hangup()
@@ -909,12 +916,14 @@ func (s *spawner) supervise(ctx context.Context) error {
 				}
 				idle.attached()
 				root.attached()
+				home.attached()
 				s.setAttached(m.Credential, m.Peer, m.Host)
 				s.log.Info("a client attached", "peer", m.Peer, "host", m.Host, "credential", fmt.Sprintf("%x", m.Credential))
 			case ipc.Detached:
 				s.setDetached()
 				idle.detached()
 				root.detached()
+				home.detached()
 				s.log.Info("the client detached")
 			case ipc.Credential:
 				if len(s.pending) == 0 {

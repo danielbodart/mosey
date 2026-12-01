@@ -163,6 +163,8 @@ understands first, and the sender sends only what was advertised:
   that does not know them refuses the line and the client says so.
   The screen's FARREMOTE (2026-11-27) is added in the same way, with no
   feature: a property op that may be ignored.
+  The screen's HOME (2026-12-01) is added in the same way, with no
+  feature: a property op that may be ignored (`screen.md` §4.9).
   The ClientLine's `colors` (2026-11-30, G7) is added in the same way,
   with no feature: a field that may be ignored (`bootstrap.md` §6.2).
 

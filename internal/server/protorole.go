@@ -284,6 +284,8 @@ func readControl(ctl *ipc.Conn, em *ipcEmulator, sess *Session, resume func(ipc.
 			}
 		case ipc.Root:
 			sess.SetRoot(m.Root)
+		case ipc.Home:
+			sess.SetHome(m.Home)
 		case ipc.ShellExit:
 			// The pty reader normally sees EIO first; this ends the
 			// session even if a job the shell left holds the slave open.

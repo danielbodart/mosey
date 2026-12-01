@@ -9,6 +9,7 @@ import (
 	"os"
 
 	"github.com/danielbodart/mosey/internal/hostname"
+	"github.com/danielbodart/mosey/internal/screen"
 )
 
 // Peer is one of the server's roles, as an end of a socketpair.
@@ -84,6 +85,7 @@ const (
 	typeResume      = 0x05
 	typeEmuPaused   = 0x06
 	typeRoot        = 0x07
+	typeHome        = 0x08
 	typeInit        = 0x10
 	typeOutput      = 0x11
 	typeResize      = 0x12
@@ -217,6 +219,13 @@ type EmuPaused struct{ Seconds uint16 }
 // measured it (server.md §2.9, screen.md §4.8). Only the spawner can: proto
 // cannot open /proc inside its sandbox. Sent only when it changes.
 type Root struct{ Root bool }
+
+// Home tells proto the home directory of the process at the far
+// keyboard, from HOME in its environment, as the spawner measured it, or
+// "" when it is not known (server.md §2.10, screen.md §4.9). Like Root,
+// only the spawner can read /proc. Sent only when it changes. Parse
+// takes only a home that screen.ValidHome passes.
+type Home struct{ Home string }
 
 // Init is proto's first request on each emu: the size and the colours emu
 // answers colour queries with.
@@ -356,6 +365,7 @@ func (AgentConn) typ() byte    { return typeAgentConn }
 func (Resume) typ() byte       { return typeResume }
 func (EmuPaused) typ() byte    { return typeEmuPaused }
 func (Root) typ() byte         { return typeRoot }
+func (Home) typ() byte         { return typeHome }
 func (Init) typ() byte         { return typeInit }
 func (Output) typ() byte       { return typeOutput }
 func (Resize) typ() byte       { return typeResize }
@@ -389,6 +399,7 @@ var routes = map[byte]route{
 	typeResume:       {Spawner, Proto, 0},
 	typeEmuPaused:    {Spawner, Proto, 0},
 	typeRoot:         {Spawner, Proto, 0},
+	typeHome:         {Spawner, Proto, 0},
 	typeInit:         {Proto, Emu, 0},
 	typeOutput:       {Proto, Emu, 0},
 	typeResize:       {Proto, Emu, 0},
@@ -480,6 +491,8 @@ func Marshal(m Message) ([]byte, error) {
 		} else {
 			b = append(b, 0)
 		}
+	case Home:
+		b = append(b, m.Home...)
 	case Init:
 		b = binary.BigEndian.AppendUint16(b, m.Cols)
 		b = binary.BigEndian.AppendUint16(b, m.Rows)
@@ -678,6 +691,14 @@ func Parse(from, to Peer, b []byte) (Message, error) {
 			return nil, malformed("Root %#02x, not 0 or 1", body[0])
 		}
 		return Root{Root: body[0] == 1}, nil
+	case typeHome:
+		if err := ranged(0, screen.MaxCwd); err != nil {
+			return nil, err
+		}
+		if !screen.ValidHome(string(body)) {
+			return nil, malformed("Home outside the allow-list")
+		}
+		return Home{Home: string(body)}, nil
 	case typeInit:
 		if err := fixed(8 + colorsSize); err != nil {
 			return nil, err

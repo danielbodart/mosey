@@ -162,6 +162,9 @@ type Session struct {
 	// root is the spawner's last word on whether the far keyboard runs as
 	// root (server.md §2.9), set on every screen published.
 	root bool
+	// home is the spawner's last word on the far keyboard's home
+	// (server.md §2.10), set on every screen published.
+	home string
 	// listening is whether the attached client is heard, the state in
 	// which the pty reader holds the program back on its acknowledgement
 	// (screen.md §2.5); histNext and histLen are the history of the screen
@@ -341,6 +344,19 @@ func (s *Session) SetRoot(root bool) {
 	s.mu.Lock()
 	changed := s.root != root
 	s.root = root
+	s.mu.Unlock()
+	if changed {
+		s.publish()
+	}
+}
+
+// SetHome is the spawner's measurement of the far keyboard's home
+// (server.md §2.10, screen.md §4.9), "" when not known. Every screen
+// published from now on carries it, and a change is published at once.
+func (s *Session) SetHome(home string) {
+	s.mu.Lock()
+	changed := s.home != home
+	s.home = home
 	s.mu.Unlock()
 	if changed {
 		s.publish()
@@ -783,6 +799,7 @@ func (s *Session) publish() *screen.Grid {
 	s.mu.Lock()
 	g.InputConsumed = s.consumed
 	g.Root = s.root
+	g.Home = s.home
 	if s.ep == ep {
 		// EchoApplied is read after the snapshot, so it may count an
 		// event written in between: an upper bound, which is the safe

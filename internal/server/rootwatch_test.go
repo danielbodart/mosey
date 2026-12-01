@@ -16,7 +16,7 @@ func TestTheRootWatchSendsOnlyChangesAndOnlyWhileAttached(t *testing.T) {
 		var root bool
 		var measured int
 		var sent []bool
-		w := newRootWatch(func() (bool, error) { measured++; return root, nil },
+		w := newWatch(func() (bool, error) { measured++; return root, nil },
 			func(r bool) error { sent = append(sent, r); return nil })
 		defer w.detached()
 		run := func(d time.Duration) {
@@ -73,7 +73,7 @@ func TestTheRootWatchSendsOnlyChangesAndOnlyWhileAttached(t *testing.T) {
 func TestTheRootWatchTakesAFailureAsNotRootAndRetriesAFailedSend(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var sent []bool
-		w := newRootWatch(func() (bool, error) { return true, errors.New("no /proc") },
+		w := newWatch(func() (bool, error) { return true, errors.New("no /proc") },
 			func(r bool) error { sent = append(sent, r); return nil })
 		w.attached()
 		w.detached()
@@ -81,7 +81,7 @@ func TestTheRootWatchTakesAFailureAsNotRootAndRetriesAFailedSend(t *testing.T) {
 			t.Fatalf("a failed measurement sent %v", sent)
 		}
 		fail := true
-		w = newRootWatch(func() (bool, error) { return true, nil },
+		w = newWatch(func() (bool, error) { return true, nil },
 			func(r bool) error {
 				if fail {
 					return errors.New("proto busy")
@@ -96,6 +96,34 @@ func TestTheRootWatchTakesAFailureAsNotRootAndRetriesAFailedSend(t *testing.T) {
 		w.sample()
 		if want := []bool{true}; fmt.Sprint(sent) != fmt.Sprint(want) {
 			t.Fatalf("after a failed send: sent %v, want %v", sent, want)
+		}
+	})
+}
+
+// The home watch is the same rule over a string (server.md §2.10): it
+// sends a change of home, a failed read as "" (not known), and nothing
+// while the home holds.
+func TestTheHomeWatchSendsAChangedHomeAndAFailureAsNone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		home, fail := "/home/dan", false
+		var sent []string
+		w := newWatch(func() (string, error) {
+			if fail {
+				return "/stale", errors.New("sudo leads")
+			}
+			return home, nil
+		}, func(h string) error { sent = append(sent, h); return nil })
+		defer w.detached()
+		tick := func() { <-w.C(); w.sample() }
+		w.attached()
+		tick()
+		fail = true
+		tick()
+		tick()
+		fail, home = false, "/root"
+		tick()
+		if want := []string{"/home/dan", "", "/root"}; fmt.Sprint(sent) != fmt.Sprint(want) {
+			t.Fatalf("sent %q, want %q", sent, want)
 		}
 	})
 }

@@ -106,6 +106,7 @@ fuzzed decoder protects both boundaries.
 | `Cwd` | the program's current directory as a `file:` URI from OSC 7 (§4.7); empty is none | CWD |
 | `Root` | the pty's foreground process runs as uid 0, as the spawner measured it (§4.8); never from output | ROOT |
 | `FarRemote` | the remote mark a far-side program set with OSC 666 `vte.ext.mosey.remote` (§4.6): the host of a mosey client nested in this session; empty is none | FARREMOTE |
+| `Home` | the home directory of the pty's foreground process, from its environment, as the spawner measured it (§4.9); never from output; empty is not known | HOME |
 | `Bell` | count of bells | BELL |
 | `Rebuilt` (§11 item 1) | `{Seq, Reason}`: the emulator was rebuilt [D23] | REBUILT |
 | `InputConsumed` (§11 item 15) | the index in the client's input stream up to which the server has written events to the pty: input flow control [`ssp.md` §10.1] | CONSUMED |
@@ -152,8 +153,8 @@ item 4).
   - `Shape` is in 0..6 (DECSCUSR [xterm]).
 - **G8, the rest.**
   - `ValidTitle(Title)`.
-  - `ValidContainer(Container)`, `ValidContainerValue(FarRemote)` and
-    `ValidCwd(Cwd)` (§4.6, §4.7).
+  - `ValidContainer(Container)`, `ValidContainerValue(FarRemote)`,
+    `ValidCwd(Cwd)` and `ValidHome(Home)` (§4.6, §4.7, §4.9).
   - `len(Clipboard.Data) ≤ MaxClipboard`.
   - `Modes` fields are within their enums: `Mouse` 0..3, `MouseEncoding`
     0..1, and `KittyKeyboard` 0..31 (the five progressive-enhancement
@@ -652,6 +653,51 @@ What it does not see, by design or for cost [derived]:
 - macOS and anything else that is not Linux: `Root` is always false
   (`pty.ForegroundRoot` returns `errors.ErrUnsupported`, D22).
 
+### 4.9 Home (measured, never from output)
+
+OSC 7 gives `file://HOST/PATH`, not that host's home. A client knows
+only its own home. So in a remote session, or in a container with a host
+name of its own, a directory line showed the full path
+(`/home/dan/src/mosey`) where a terminal on that host shows
+`~/src/mosey`. Dan, 2026-12-01: find the far home in a sensible way, not
+in a way that works only because both machines are the same; and it is
+nice to have, so it is optional state (option A).
+
+**The field.** `Home string`: the home directory of the process at the
+far keyboard. Empty is not known. It is not terminal state: the spawner
+measures it (`server.md` §2.10), and proto sets it on each screen it
+publishes, as it sets `Root` (§4.8). An emulator's grid that sets it is
+a violation (§7.3). No escape sequence touches it.
+
+**What is measured.** `HOME` in the environment of the pty's foreground
+process group's leader, the process §4.8 reads, from
+`/proc/<pgid>/environ` [Linux proc(5)]. So the home and the directory
+that OSC 7 gives both come from the far side's programs, and the client
+can compare them whatever host name OSC 7 carries.
+
+**`ValidHome(s)`**: `""`, or 1 to `MaxCwd` bytes that start with `/`,
+of valid UTF-8 with no forbidden code point and no bidi mark (§4)
+[derived: the client compares it with the decoded path of a `Cwd`,
+which has the same rule and the same bound].
+
+What it does not see [derived]:
+
+- a leader that the user may not read: `/proc/<pid>/environ` needs the
+  access of a ptrace read, so a set-uid `sudo` or `su` gives no home,
+  and `Home` is empty while it leads;
+- a `HOME` that the program changed after it started: `environ` is the
+  environment the program was started with;
+- a container entered from the far shell on a pty of its own: the
+  leader is the container tool, with the user's home outside it;
+- macOS and anything else that is not Linux: `Home` is always empty
+  (`pty.ForegroundHome` returns `errors.ErrUnsupported`, D22).
+
+**The client** may ignore it. The terminal client writes OSC 7 as it
+came (§8.4), and the local terminal applies its own rule. moseygui's
+title bar writes `Home` as `~` at the start of the directory
+(`docs/plans/gui-and-platforms.md` §3.1). Only when `Home` is empty does
+it use its own home, and only in a local session.
+
 ## 5. The diff format (O11)
 
 ### 5.1 What went wrong before, and the design that follows
@@ -837,8 +883,9 @@ any) and before HIST, and changing no phase:
 | `0xE6` | CWD | the URI, the whole body (0..`MaxCwd`) | no | a mark on the tab (§4.7) |
 | `0xE7` | ROOT | `byte` (0 or 1) | no | a mark on the tab (§4.8): a client that ignores it shows a root shell as an ordinary one, which costs a warning, not an action |
 | `0xE8` | FARREMOTE | the host, the whole body (0..`MaxContainerValue`) | no | a mark on the tab (§4.6, §8.8): a client that ignores it shows a nested session as local |
+| `0xE9` | HOME | the home, the whole body (0..`MaxCwd`) | no | display (§4.9): a client that ignores it shows the directory without `~` |
 | `0xC3`–`0xDF` | | unknown: an error | yes | |
-| `0xE9`–`0xFF` | | unknown: skipped | no | |
+| `0xEA`–`0xFF` | | unknown: skipped | no | |
 
 An unknown property op's `L` is at most `MaxProperty` and at most the
 bytes left, and a diff may hold at most `MaxUnknownProps` of them; both
@@ -1105,6 +1152,11 @@ before.
 it. It may be ignored (§5.4): a client that does not know it shows no
 far-side remote mark, and draws everything else as before.
 
+**HOME `s`.** `s` is the whole body. Requires `ValidHome(s)` (§4.9).
+Sets `Home`. An empty body clears it. It may be ignored (§5.4): a client
+that does not know it shows the directory in full, and draws everything
+else as before.
+
 **History ops (phase 3, §2.5).** They append lines to the history; the
 diff states the number of the first one, and the lines follow in order.
 
@@ -1290,8 +1342,8 @@ E1–E6, not the exact bytes.
    - Otherwise, if it is where the write position stands, use HERE.
    - Otherwise use CURSOR.
 5. **State.** Emit CURSTYLE, TITLE, MODES, ECHO, BELL, CLIP, REBUILT,
-   CONSUMED, CONTAINER, CWD, ROOT and FARREMOTE for each field that
-   differs from `from`.
+   CONSUMED, CONTAINER, CWD, ROOT, FARREMOTE and HOME for each field
+   that differs from `from`.
 6. **History.** If `g.History` differs from `from.History`, emit HIST
    with `max(from.History.Next, first)`, where `first` is the number of
    `g`'s oldest held line, then each line from there: HROW for a line
@@ -1394,6 +1446,11 @@ All examples are at 80 × 24 unless a size is given. Bytes are in hex.
 12. **A nested mosey's host, then none.** `E8 0B` `dan-desktop` sets
     `FarRemote` to `dan-desktop`: an 11-byte body. `E8 00` clears it. A
     client from before FARREMOTE skips both, as in example 11.
+
+13. **The far home, then not known.** `E9 09` `/home/dan` sets `Home`
+    to `/home/dan`: a 9-byte body. `E9 00` clears it. `E9 03` `a/b` is
+    an error: a home is an absolute path. A client from before HOME
+    skips all three, as in example 11.
 
 ### 5.12 Size: what it costs, the bound, the gate
 
@@ -1626,8 +1683,8 @@ creates it at the clamped size and sets it up as follows. Each item is
 - **Clipboard and bell.** `Clipboard` and `Bell` are emu's own counters
   (§4.4). proto renumbers them (§7.3).
 - **Left zero.** `EchoOff`, `EchoAck`, `EchoApplied`, `Rebuilt`,
-  `InputConsumed` and `Root` are always zero in emu's grid. They are
-  proto's.
+  `InputConsumed`, `Root` and `Home` are always zero in emu's grid.
+  They are proto's.
 - **History.** emu's own window (§2.5), numbered from 0 in each
   generation. A held snapshot (§6.3) carries the history as it stands,
   not as it stood when the hold began, so `Next` never goes backwards.
@@ -1755,7 +1812,7 @@ proto treats emu as hostile.
   rebuild it (`KillEmu{violation}`) if an `Update`:
   - fails `Apply`;
   - leaves the mirror with a non-zero `EchoOff`, `EchoAck`, `Rebuilt`,
-    `InputConsumed` or `Root`. Those fields are proto's alone, and
+    `InputConsumed`, `Root` or `Home`. Those fields are proto's alone, and
     `Root` above all: a hostile emu must not be able to say the far
     keyboard is root or, by fighting proto, that it is not (§4.8);
   - leaves the mirror at a size other than the last one proto sent, in
@@ -2331,6 +2388,11 @@ commit message, and for 10 s each in CI (`mise run fuzz-smoke`)
   `MaxContainerValue`, or comes twice, is refused and changes nothing.
   `FuzzApply` has seeds of it, and `FuzzRoundTrip`'s generator sets
   `FarRemote`.
+- **Home.** HOME that fails `ValidHome` (relative, a C1, a bidi
+  control, not UTF-8), is over `MaxCwd`, or comes twice, is refused and
+  changes nothing. `FuzzApply` has seeds of it, `FuzzRoundTrip`'s
+  generator sets `Home`, and the same op under an unknown opcode is
+  skipped and changes nothing.
 
 **`internal/emu`**
 
@@ -2528,6 +2590,11 @@ agreed first).
     and no feature. emu fills it from `vte.ext.mosey.remote`, and
     `render` shows it when the client has no remote mark of its own
     (§8.8). Owners: screen, emu and render (nested-marks slice).
+21. **`Grid.Home`** and HOME (`0xE9`, §4.9, §5.6; Dan, option A,
+    2026-12-01). The op may be ignored, so it needs no protocol number
+    and no feature. The spawner's `pty.ForegroundHome` and IPC `Home`
+    (`server.md` §2.10, §3.3) fill it; moseygui's title bar uses it.
+    Owners: screen, server and gui/titlebar (title-bar slice).
 
 ## Review notes
 

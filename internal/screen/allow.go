@@ -235,6 +235,29 @@ func SanitizeCwd(raw string) string {
 // URI SanitizeCwd leaves unchanged.
 func ValidCwd(uri string) bool { return uri == "" || SanitizeCwd(uri) == uri }
 
+// ValidHome says whether a grid may carry s as the far home
+// (docs/spec/screen.md §4.9): none, or an absolute path of at most MaxCwd
+// bytes of valid UTF-8 with no forbidden code point and no bidi mark. It
+// is the rule and the bound of a Cwd's decoded path, which it is compared
+// with. It is never repaired: a home with a character dropped is another
+// directory.
+func ValidHome(s string) bool {
+	if s == "" {
+		return true
+	}
+	if len(s) > MaxCwd || s[0] != '/' {
+		return false
+	}
+	for i := 0; i < len(s); {
+		r, n := utf8.DecodeRuneInString(s[i:])
+		if (r == utf8.RuneError && n == 1) || forbidden(r) || bidiMark(r) {
+			return false
+		}
+		i += n
+	}
+	return true
+}
+
 func printableASCII(s string) bool {
 	for i := 0; i < len(s); i++ {
 		if s[i] < 0x21 || s[i] > 0x7e {

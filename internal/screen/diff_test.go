@@ -312,6 +312,13 @@ func TestEachRuleOfTheFormatRefusesWhatBreaksIt(t *testing.T) {
 		"FARREMOTE not UTF-8":                     prop(0xe8, []byte{'a', 0xff}),
 		"FARREMOTE over the bound":                prop(0xe8, bytes.Repeat([]byte("a"), screen.MaxContainerValue+1)),
 		"FARREMOTE twice":                         cat(prop(0xe8, []byte("a")), prop(0xe8, []byte("b"))),
+		"HOME relative":                           prop(0xe9, []byte("home/dan")),
+		"HOME with C1":                            prop(0xe9, []byte("/a\u009cb")),
+		"HOME with a newline":                     prop(0xe9, []byte("/a\nb")),
+		"HOME with bidi":                          prop(0xe9, []byte("/a\u202eb")),
+		"HOME not UTF-8":                          prop(0xe9, []byte{'/', 0xff}),
+		"HOME over the bound":                     prop(0xe9, append([]byte("/"), bytes.Repeat([]byte("a"), screen.MaxCwd)...)),
+		"HOME twice":                              cat(prop(0xe9, []byte("/a")), prop(0xe9, []byte("/b"))),
 		"PEN no flags":                            {0x4c, 0x00},
 		"PEN reserved flag":                       {0x4c, 0x40},
 		"PEN colour kind 3":                       {0x4c, 0x01, 0x03},
@@ -459,10 +466,11 @@ func TestStateOpsRoundTrip(t *testing.T) {
 	to.Cwd = "file://host/home/dan/%E6%BC%A2"
 	to.Root = true
 	to.FarRemote = "dan@blade · a;b\\c"
+	to.Home = "/home/dan smith/漢"
 	roundTrip(t, from, to)
 	// A mark cleared is a mark of three empty values; the directory too.
 	cleared := to.Clone()
-	cleared.Container, cleared.Cwd, cleared.Root, cleared.FarRemote = screen.Container{}, "", false, ""
+	cleared.Container, cleared.Cwd, cleared.Root, cleared.FarRemote, cleared.Home = screen.Container{}, "", false, "", ""
 	roundTrip(t, to, cleared)
 	// A clipboard of exactly MaxClipboard passes; the empty write clears.
 	to2 := to.Clone()
@@ -542,6 +550,42 @@ func TestTheFarSidesRemoteMarkIsTheSpecsBytesAndMayBeIgnored(t *testing.T) {
 	g = from.Clone()
 	if err := g.Apply(unknown); err != nil || !g.Equal(from) {
 		t.Fatalf("an older client's view: %v", err)
+	}
+}
+
+// §5.11 example 13: HOME is the home as its whole body, the clear is an
+// empty body, and a relative home is refused. Its opcode is in the range
+// a receiver may ignore, so a client from before it draws the same screen
+// and shows the directory in full: a decoder that skips the same op under
+// an opcode it does not know stands in for that client.
+func TestTheFarHomeIsTheSpecsBytesAndMayBeIgnored(t *testing.T) {
+	from := base80x24()
+	to := from.Clone()
+	to.Home = "/home/dan"
+	want := cat([]byte{0xe9, 9}, []byte("/home/dan"))
+	if d := to.Diff(from); !bytes.Equal(d, want) {
+		t.Fatalf("setting Home is % x", d)
+	}
+	if d := from.Diff(to); !bytes.Equal(d, []byte{0xe9, 0x00}) {
+		t.Fatalf("clearing Home is % x", d)
+	}
+	g := from.Clone()
+	if err := g.Apply(want); err != nil || !g.Equal(to) {
+		t.Fatalf("Apply: %v, Home %q", err, g.Home)
+	}
+	g = from.Clone()
+	if err := g.Apply(cat([]byte{0xe9, 3}, []byte("a/b"))); err == nil || !g.Equal(from) {
+		t.Fatalf("a relative home: %v, Home %q", err, g.Home)
+	}
+	if want[0]&0x20 == 0 {
+		t.Fatalf("HOME %#02x is marked critical", want[0])
+	}
+	for _, op := range [][]byte{want, {0xe9, 0x00}, cat([]byte{0xe9, 3}, []byte("a/b"))} {
+		unknown := cat([]byte{0xf9}, op[1:])
+		g = from.Clone()
+		if err := g.Apply(unknown); err != nil || !g.Equal(from) {
+			t.Fatalf("an older client's view of % x: %v", op, err)
+		}
 	}
 }
 

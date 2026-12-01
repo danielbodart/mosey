@@ -723,6 +723,9 @@ func (e *encoder) state() {
 	if to.FarRemote != from.FarRemote {
 		e.prop(opFarRemote, []byte(to.FarRemote)...)
 	}
+	if to.Home != from.Home {
+		e.prop(opHome, []byte(to.Home)...)
+	}
 }
 
 // history writes the lines of the target's history that the receiver does
