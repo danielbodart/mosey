@@ -3,6 +3,7 @@ package titlebar
 import (
 	"strings"
 	"testing"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/danielbodart/mosey/internal/screen"
@@ -11,13 +12,15 @@ import (
 // FuzzBarShowsOnlyPrintableBoundedText gives Bar a title, a directory URI
 // and a container name that the remote program controls (§3.8). Whatever
 // they are, each line is valid UTF-8 with only printable runes and no
-// space at either end, and each line is bounded. The cleaned title is
-// also stable: cleaning it again changes nothing.
+// space at either end, and each line is bounded. A joiner sits only
+// between two visible runes. The cleaned title is also stable: cleaning
+// it again changes nothing. The bar is blue only for a name that shows.
 func FuzzBarShowsOnlyPrintableBoundedText(f *testing.F) {
 	f.Add("vim", "file://h/home/dan/src", "fedora", "blade", true)
 	f.Add("a\x1b]0;x\x07\u202e", "file://h/a%1B%E2%80%AE", "\u2066n", "", false)
 	f.Add(strings.Repeat("漢", 100), "file:///"+strings.Repeat("ü", 300), strings.Repeat("x", 300), "", false)
 	f.Add(" \u00a0 ", "file://H/home/dan", "", "y", false)
+	f.Add("a\u061cb", "file://h/\u061c", "\u061cx", "", false)
 	homes := map[string]string{"h": "/home/dan", "": "/"}
 	f.Fuzz(func(t *testing.T, title, cwd, name, far string, root bool) {
 		s := State{
@@ -32,8 +35,22 @@ func FuzzBarShowsOnlyPrintableBoundedText(f *testing.F) {
 			if !utf8.ValidString(line) {
 				t.Fatalf("%s is not valid UTF-8: %q", what, line)
 			}
-			for _, r := range line {
-				if r != ' ' && !printable(r) {
+			// The check does not call printable, so a change there
+			// cannot pass unseen. It asks the screen package's title
+			// rule, and then the Unicode categories and the bidi set
+			// on their own.
+			if what == "title" && !screen.ValidTitle(line) {
+				t.Fatalf("screen.ValidTitle refuses the title %q", line)
+			}
+			runes := []rune(line)
+			for i, r := range runes {
+				if r == '‍' {
+					if i == 0 || i == len(runes)-1 || !shows(runes[i-1]) || !shows(runes[i+1]) {
+						t.Fatalf("%s has a joiner with nothing to join: %q", what, line)
+					}
+					continue
+				}
+				if r != ' ' && !shows(r) {
 					t.Fatalf("%s has %U: %q", what, r, line)
 				}
 			}
@@ -49,5 +66,26 @@ func FuzzBarShowsOnlyPrintableBoundedText(f *testing.F) {
 		if root && h.Kind != Root {
 			t.Fatalf("root shows as %v", h.Kind)
 		}
+		// Blue always has a name before the directory (§3.1).
+		if container := Text(name) != ""; !root && container != (h.Kind == Container) {
+			t.Fatalf("name %q gives kind %v", name, h.Kind)
+		}
+		if h.Kind == Container && !strings.HasPrefix(h.Subtitle, Text(name)) {
+			t.Fatalf("container subtitle %q does not start with the name", h.Subtitle)
+		}
 	})
+}
+
+// shows is the fuzz target's own rule for a rune that draws something:
+// a letter, mark, number, punctuation or symbol, and never one of the
+// bidi controls (Unicode UAX #9 §2) or Arabic letter mark. It does not
+// call printable, so the target checks printable and is not the same
+// code.
+func shows(r rune) bool {
+	switch {
+	case r == 0x061c, r == 0x200e, r == 0x200f,
+		r >= 0x202a && r <= 0x202e, r >= 0x2066 && r <= 0x2069:
+		return false
+	}
+	return unicode.In(r, unicode.L, unicode.M, unicode.N, unicode.P, unicode.S)
 }

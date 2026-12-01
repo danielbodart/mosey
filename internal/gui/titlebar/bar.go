@@ -133,12 +133,15 @@ func Bar(s State, remote bool) Header {
 // then container, then remote, then local. A forged container or remote
 // mark can only add a colour lower than root, so it never hides red. The
 // container fact is the mark's name, as Console's container patch reads
-// vte.container.name (§8.8). A nested client's FarRemote counts as remote.
+// vte.container.name (§8.8). It is the name that the bar shows: a name
+// that Text cleans to nothing (a space, U+200B) is no container, so blue
+// always has "name · directory" (§3.1). A nested client's FarRemote
+// counts as remote.
 func kind(s State, remote bool) Kind {
 	switch {
 	case s.Root:
 		return Root
-	case s.Container.Name != "":
+	case Text(s.Container.Name) != "":
 		return Container
 	case remote || s.FarRemote != "":
 		return Remote

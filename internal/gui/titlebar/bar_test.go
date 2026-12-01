@@ -112,6 +112,19 @@ func TestStateOfTakesTheGridsFacts(t *testing.T) {
 	}
 }
 
+// TestAContainerNameThatDrawsNothingIsNotAContainer: the server lets
+// through names that Text cleans to "" (a space, U+200B, U+00AD, a lone
+// ZWJ). Blue with no name before the directory breaks the "name · path"
+// form of §3.1, so such a name counts as no container.
+func TestAContainerNameThatDrawsNothingIsNotAContainer(t *testing.T) {
+	for _, name := range []string{" ", "​", "­", "‍", "‍‍"} {
+		h := Bar(State{Container: screen.Container{Name: name}, Cwd: "file://h/x"}, false)
+		if h.Kind != Local || h.Subtitle != "/x" {
+			t.Errorf("name %q gives kind %v and subtitle %q, want local and %q", name, h.Kind, h.Subtitle, "/x")
+		}
+	}
+}
+
 func hex(c interface{ RGBA() (r, g, b, a uint32) }) string {
 	r, g, b, _ := c.RGBA()
 	const digits = "0123456789abcdef"

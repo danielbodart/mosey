@@ -16,28 +16,52 @@ const MaxLine = 256
 // ellipsis marks the place where text was cut.
 const ellipsis = "…"
 
+// zwj is U+200D ZERO WIDTH JOINER. It joins emoji sequences and moves no
+// text, but alone it draws nothing.
+const zwj = '\u200d'
+
 // printable says whether the bar may draw r. It takes unicode.IsPrint,
 // which drops every control, every format character (bidi overrides,
 // isolates and marks among them: Trojan Source, CVE-2021-42574) and the
-// line and paragraph separators. The one exception is the zero width
-// joiner, U+200D, which joins emoji sequences and moves no text.
-func printable(r rune) bool { return unicode.IsPrint(r) || r == '\u200d' }
+// line and paragraph separators. clean adds back the zero width joiner,
+// but only where it joins two visible runes.
+func printable(r rune) bool { return unicode.IsPrint(r) }
+
+// visible says whether r draws something: printable and not a space.
+func visible(r rune) bool { return r != ' ' && printable(r) }
 
 // clean keeps only what printable allows. It turns every other space
 // (U+00A0 and the rest of category Zs) into U+0020, trims spaces at the
-// ends, and drops invalid UTF-8.
+// ends, and drops invalid UTF-8. It keeps one zero width joiner between
+// two visible runes and drops all others. So a title made only of
+// joiners is empty, and a run of joiners is one joiner.
 func clean(s string) string {
-	var b strings.Builder
+	kept := make([]rune, 0, len(s))
 	for i := 0; i < len(s); {
 		r, n := utf8.DecodeRuneInString(s[i:])
 		i += n
 		switch {
 		case r == utf8.RuneError && n == 1:
 		case unicode.Is(unicode.Zs, r):
-			b.WriteByte(' ')
-		case printable(r):
-			b.WriteRune(r)
+			kept = append(kept, ' ')
+		case printable(r) || r == zwj:
+			kept = append(kept, r)
 		}
+	}
+	var b strings.Builder
+	last := ' '
+	for i := 0; i < len(kept); i++ {
+		r := kept[i]
+		if r == zwj {
+			for i+1 < len(kept) && kept[i+1] == zwj {
+				i++
+			}
+			if !visible(last) || i+1 == len(kept) || !visible(kept[i+1]) {
+				continue
+			}
+		}
+		b.WriteRune(r)
+		last = r
 	}
 	return strings.TrimSpace(b.String())
 }

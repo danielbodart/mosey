@@ -64,6 +64,25 @@ func TestHomeIsShortenedOnlyForAHostWhoseHomeIsKnown(t *testing.T) {
 	}
 }
 
+// TestAJoinerStaysOnlyBetweenTwoVisibleCharacters: U+200D draws nothing
+// alone, so a title made only of joiners would show an empty top line.
+func TestAJoinerStaysOnlyBetweenTwoVisibleCharacters(t *testing.T) {
+	cases := map[string]string{
+		"‍‍‍":                     "",
+		"‍x":                      "x",
+		"x‍":                      "x",
+		"a ‍ b":                   "a  b",
+		"a‍‍b":                    "a‍b",
+		"a‍\x1bb":                 "a‍b",
+		"\U0001F468‍\U0001F469‍!": "\U0001F468‍\U0001F469‍!",
+	}
+	for in, want := range cases {
+		if got := Text(in); got != want {
+			t.Errorf("Text(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestARootHomeIsNeverShortened(t *testing.T) {
 	if got := Directory("file://h/etc", map[string]string{"h": "/"}); got != "/etc" {
 		t.Errorf("got %q, want /etc", got)
