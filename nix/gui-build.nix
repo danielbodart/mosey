@@ -48,4 +48,8 @@ in
   # with no screen, a virtual keyboard, a screenshot tool, and Mesa's
   # software drivers, so that it needs no GPU and no system libraries.
   inherit (pkgs) sway-unwrapped wtype grim mesa vulkan-loader;
+  # wl-copy and wl-paste: the harness reads and sets the clipboard and the
+  # primary selection with them (Dan, 2026-12-01). A test tool only: it
+  # does not go into moseygui or the release.
+  inherit (pkgs) wl-clipboard;
 }

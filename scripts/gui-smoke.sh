@@ -37,11 +37,13 @@ fi
 
 screen="$HARNESS_DIR/screen"
 # shiftpid is the wtype that holds Shift in the mouse check. It sleeps
-# and does not see sway end, so a failed run stops it here.
-shiftpid=""
+# and does not see sway end, so a failed run stops it here. copypid is
+# the wl-copy that holds the clipboard in the paste check.
+shiftpid="" copypid=""
 
 fail() {
   [ -z "$shiftpid" ] || kill "$shiftpid" 2>/dev/null || true
+  [ -z "$copypid" ] || kill "$copypid" 2>/dev/null || true
   echo "gui-smoke: $*" >&2
   echo "--- screen:" >&2
   cat "$screen" >&2 2>/dev/null || true
@@ -67,6 +69,11 @@ waitfor() {
 prompt() { [ -f "$screen" ] && grep -v '^$' "$screen" | tail -1 | grep -q '[$#]$'; }
 # line TEXT: a line of the screen is TEXT and nothing else.
 line() { [ -f "$screen" ] && grep -qxF "$1" "$screen"; }
+# clipboard TEXT and primary TEXT: the clipboard, or the primary
+# selection, holds TEXT and nothing else. wl-paste (wl-clipboard) is a
+# test tool of the harness only.
+clipboard() { [ "$(wl-paste -n 2>/dev/null)" = "$1" ]; }
+primary() { [ "$(wl-paste -p -n 2>/dev/null)" = "$1" ]; }
 
 # barh: the title bar's height in pixels, from the key log. moseygui
 # draws its own bar above the cells (cmd/moseygui/bar.go).
@@ -264,8 +271,9 @@ finish
 # word, a triple-click a line, and a drag the cells it covers. Each new
 # selection goes to the primary selection. A middle-click pastes it
 # after a typed "echo NAME-", so the output line NAME-TEXT shows that
-# the selection held TEXT. Ctrl+Shift+C copies to the clipboard. The
-# harness has no clipboard reader, so the key log shows the copy.
+# the selection held TEXT. wl-paste reads the primary selection too.
+# A selection must not change the clipboard (§3.3): it stays empty until
+# Ctrl+Shift+C copies, and then it holds exactly the selected text.
 log="$out/moseygui-select.log"
 start
 size=$(sed -n 's/.*keylog: cell \([0-9.]*\)x\([0-9]*\)$/\1 \2/p' "$log" | head -1)
@@ -315,6 +323,7 @@ y=$(row "$text")
 at 2 "$y"
 click 2
 waitfor "the double-click's primary selection" counted "primary bytes=${#word}$" 1
+waitfor "$word in the primary selection" primary "$word"
 pastes word "$word" 1
 
 # The line: a triple-click on its first cell.
@@ -329,12 +338,15 @@ pointer press left
 at 3 "$y"
 pointer release left
 waitfor "the drag's primary selection" counted 'primary bytes=4$' 1
+waitfor "pick in the primary selection" primary pick
 pastes drag pick 3
 grim "$out/moseygui-select.png"
+! wl-paste -n >/dev/null 2>&1 || fail "a selection changed the clipboard to $(wl-paste -n)"
 
 # Ctrl+Shift+C copies the four cells. The program does not get the key.
 wtype -M ctrl -M shift c -m shift -m ctrl
 waitfor "the copy of the selection" counted 'copy bytes=4$' 1
+waitfor "pick in the clipboard" clipboard pick
 finish
 
 # The scrollback (§3.2), in a fifth session. A loop prints row-1 to
@@ -410,8 +422,10 @@ finish
 # the paste held WORD, and that no key of the shortcut went to the
 # shell. Then a command asks for bracketed paste (mode 2004) and keeps
 # the bytes of the next paste: the word between ESC[200~ and ESC[201~.
-# A file drop is not checked: no tool in the harness can start a
-# Wayland drag (internal/gui/paste's tests check the drop's text).
+#   - wl-paste reads the clipboard after the copy. A second selection
+#     then fills the primary selection, and the clipboard keeps the word.
+#   - Another program (wl-copy) puts text in the clipboard, and
+#     Ctrl+Shift+V pastes that text.
 log="$out/moseygui-paste.log"
 start
 size=$(sed -n 's/.*keylog: cell \([0-9.]*\)x\([0-9]*\)$/\1 \2/p' "$log" | head -1)
@@ -427,6 +441,7 @@ click 2
 waitfor "the double-click's primary selection" counted "primary bytes=${#word}$" 1
 wtype -M ctrl -M shift c -m shift -m ctrl
 waitfor "the copy of $word" counted "copy bytes=${#word}$" 1
+waitfor "$word in the clipboard" clipboard "$word"
 
 wtype "echo pasted-"
 waitfor "the typed echo pasted-" typed "echo pasted-"
@@ -435,6 +450,15 @@ waitfor "the clipboard paste" counted 'paste bytes=' 1
 wtype -k Return
 waitfor "output pasted-$word" line "pasted-$word"
 waitfor "prompt after pasted-$word" prompt
+# A double-click on the output line selects it. It goes to the primary
+# selection, and the clipboard keeps the word: a middle-click paste must
+# not disturb the clipboard (Dan, §3.3).
+y=$(row "pasted-$word")
+[ -n "$y" ] || fail "no row with pasted-$word"
+at 2 "$y"
+click 2
+waitfor "pasted-$word in the primary selection" primary "pasted-$word"
+clipboard "$word" || fail "a selection changed the clipboard to $(wl-paste -n)"
 
 want=$(printf '\033[200~%s\033[201~' "$word")
 wtype "printf '\\033[?2004h'; stty raw -echo; printf 'bracketed-$n\\r\\n'; head -c ${#want} >$HARNESS_DIR/keys; stty sane; printf '\\033[?2004l'; echo got-\$(od -An -tx1 $HARNESS_DIR/keys | tr -d ' \\n')" -k Return
@@ -446,6 +470,22 @@ wtype -M ctrl -M shift v -m shift -m ctrl
 want=got-$(printf '%s' "$want" | od -An -tx1 | tr -d ' \n')
 waitfor "the bracketed paste $want" line "$want"
 grim "$out/moseygui-paste.png"
+
+# Text from another program. wl-copy stays in the foreground, so that
+# this script can stop it.
+other="other-$n"
+wl-copy --foreground "$other" &
+copypid=$!
+waitfor "$other in the clipboard" clipboard "$other"
+wtype "echo from-"
+waitfor "the typed echo from-" typed "echo from-"
+wtype -M ctrl -M shift v -m shift -m ctrl
+waitfor "the paste of $other" typed "echo from-$other"
+wtype -k Return
+waitfor "output from-$other" line "from-$other"
+kill "$copypid" 2>/dev/null || true
+wait "$copypid" 2>/dev/null || true
+copypid=""
 finish
 
 
@@ -692,4 +732,4 @@ status=0
 wait "$gui" || status=$?
 [ "$status" -eq 0 ] || fail "moseygui ended with status $status after the close button"
 
-echo "gui-smoke: ok (hello-$n, Ctrl+C, kitty keys, mouse, selection, scrollback, paste, links, menu, title bar); screenshots in $out"
+echo "gui-smoke: ok (hello-$n, Ctrl+C, kitty keys, mouse, selection, scrollback, paste, clipboard, links, menu, title bar); screenshots in $out"

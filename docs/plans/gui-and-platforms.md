@@ -126,6 +126,12 @@ on the same host.
   goes through the paste filter. Ctrl+Shift+V pastes since 2026-12-01,
   also in bracketed paste, and the harness checks it. A held
   Ctrl+Shift+V pastes once.
+- The harness reads and sets the clipboard and the primary selection
+  with `wl-copy` and `wl-paste` (wl-clipboard, a test tool only) since
+  2026-12-01 (step 7d). It checks that Ctrl+Shift+C puts exactly the
+  selected text in the clipboard, that a selection fills the primary
+  selection and does not change the clipboard, and that Ctrl+Shift+V
+  pastes text that another program copied.
 - **Right-click menu:** Copy, Paste, and Open link when the pointer is on
   a link. The window draws it since 2026-12-01 (internal/gui/menu), and
   the harness checks it. Escape closes it. While the program has the
