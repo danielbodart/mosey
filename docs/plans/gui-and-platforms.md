@@ -85,7 +85,7 @@ on the same host.
   after a minimise, the double-click, sway's refusal of a maximise, and
   the full screen and tiling that sway sets. sway does not maximise a
   floating window, so the restore button is not checked there.
-- Since 2026-12-01 the directory line writes the far home as `~` (Dan,
+- Since 2026-12-01 (0995602, a324d2f) the directory line writes the far home as `~` (Dan,
   option A). The server measures `HOME` of the far keyboard's program
   and sends it as optional state, HOME (`0xE9`, `screen.md` §4.9,
   `server.md` §2.10). The bar uses it whatever host OSC 7 names, so a
