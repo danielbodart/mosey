@@ -65,6 +65,8 @@ func fakeServe(role string) int {
 		err = RunEmu(ctx, os.NewFile(3, "ipc"), log)
 	case "proto":
 		err = fakeProto(os.NewFile(3, "ipc"))
+	case shellRole:
+		err = ExecShell(os.Args[2:])
 	default:
 		err = fmt.Errorf("unknown role %q", role)
 	}

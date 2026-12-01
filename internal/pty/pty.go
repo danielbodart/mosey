@@ -122,6 +122,10 @@ type Shell struct {
 	// interactive session (bootstrap.md §9.2.3, server.md §2.5), as one
 	// argument: the shell is the only thing that reads it.
 	Command string
+	// Wrap, if set, changes the command just before it starts: the
+	// server starts the shell through a program that resets its signals
+	// first (GO8).
+	Wrap func(*exec.Cmd)
 }
 
 // Start starts the shell as a login shell (argv[0] is "-" and its base
@@ -141,6 +145,9 @@ func (s Shell) Start(slave *os.File) (*os.Process, error) {
 	}
 	cmd.SysProcAttr = sessionLeader()
 	s.Self.Prepare(cmd)
+	if s.Wrap != nil {
+		s.Wrap(cmd)
+	}
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}

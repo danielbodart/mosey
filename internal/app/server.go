@@ -5,7 +5,8 @@ package app
 // the spawner in a session of its own, prints the credential on stdout and
 // exits, so ssh can too. The spawner, `mosey --serve=spawner`, serves the
 // session, re-executing this same binary as its sandboxed roles,
-// `mosey --serve=proto` and `mosey --serve=emu` (D22, server.md §1). A
+// `mosey --serve=proto` and `mosey --serve=emu` (D22, server.md §1), and
+// starting the login shell through `mosey --serve=shell` (GO8). A
 // launcher given a resume hands it to the session's spawner over its
 // attach socket instead (D8), `mosey --serve=list` prints the user's
 // sessions for `mosey -list`, and `mosey --serve=kill NAME` ends one for
@@ -62,6 +63,11 @@ func runServer(o Options, role string, self startup.Process, args []string) {
 		// file that is about to be renamed.
 		runOneShot(role, args)
 		return
+	}
+	if role == "shell" {
+		// The spawner starts the login shell through this role, which
+		// resets the signals and execs it (GO8). It starts nothing else.
+		failServer(server.ExecShell(args[1:]))
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM)
 	defer stop()

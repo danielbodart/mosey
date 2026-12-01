@@ -43,6 +43,7 @@ the same file, re-executed with a flag. A plain word never selects a role
 | `mosey --serve=emu` | **emu**: tuios.dev/vt and nothing else | Landlock + seccomp | until it dies; restarted |
 | `mosey --serve=protocol` | prints the bootstrap line version and the handshake protocol, `1 1` (D7's probe asks `~/.local/bin/mosey`, `bootstrap.md` §4.7.2) | no | instant |
 | `mosey --serve=install HASH SIZE TEMP` | installs the uploaded copy it is running from as `~/.local/bin/mosey` (D7, `bootstrap.md` §4.7.7) | no | instant |
+| `mosey --serve=shell PATH ARGV...` | **shell start** (Linux): sets every signal to its default action, clears the signal mask, and execs the login shell (§2.5, GO8) | no | instant: it becomes the shell |
 | `mosey --serve=list` | **lister**: reads every session's greeting (§2.6) and prints one line each (`bootstrap.md` §9.4) | no | instant |
 
 Any other `--serve=` value prints `mosey --serve: unknown role` and exits
@@ -338,6 +339,14 @@ triggers above (nothing emu does is one of them):
 - **Process.** `SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}`,
   stdin, stdout and stderr all the slave. No `Pdeathsig`: the shell
   belongs to the user, and teardown hangs it up instead (§2.4).
+- **Signals.** On Linux the shell starts through `mosey --serve=shell`.
+  It sets every signal to its default action, clears the signal mask,
+  and execs the shell (GO8 in `docs/plans/gui-and-platforms.md` §8).
+  Exec keeps an ignored signal and the mask, and os/exec cannot reset
+  them: Go's fork gives the child the mask that the runtime started
+  with. bash starts a background job with SIGINT ignored, so without
+  this, Ctrl+C did nothing in a session started from one. The shell
+  keeps the pid, the session and the controlling terminal.
 - **Environment.** The spawner's own environment (sshd's, so
   `SSH_CONNECTION`, `SSH_CLIENT`, `USER`, `LOGNAME`, `PATH`, `MAIL` are
   as an ssh login has them), with these changes:

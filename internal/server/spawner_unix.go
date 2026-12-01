@@ -636,7 +636,7 @@ func (s *spawner) startShell(cl bootstrap.ClientLine, agentSock string, slave *o
 	if hop != "" {
 		s.log.Info("the server is ~/.local/bin/mosey: putting ~/.local/bin on the shell's PATH", "dir", hop)
 	}
-	proc, err := pty.Shell{Self: s.cfg.Self, Path: path, Dir: dir, Env: shellEnv(s.cfg.Environ, cl.Env, agentSock, hop, s.log), Command: cl.Command}.Start(slave)
+	proc, err := pty.Shell{Self: s.cfg.Self, Path: path, Dir: dir, Env: shellEnv(s.cfg.Environ, cl.Env, agentSock, hop, s.log), Command: cl.Command, Wrap: shellWrap(s.cfg.Self)}.Start(slave)
 	if err != nil {
 		return fmt.Errorf("starting the shell %s: %w", path, err)
 	}

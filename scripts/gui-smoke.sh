@@ -58,12 +58,11 @@ line() { [ -f "$screen" ] && grep -qxF "$1" "$screen"; }
 
 # -predict never: the screen then shows only what the shell wrote, not
 # the prediction of it, so each wait sees the shell's own state.
-# env --default-signal=INT: bash starts a background job with SIGINT
-# ignored. moseygui, the server and the session's shell would all get
-# that, and Ctrl+C would then not stop a command. A desktop starts
-# moseygui with SIGINT at its default.
+# moseygui starts as a background job, so with SIGINT ignored. The
+# server gives the shell every signal at its default (GO8), so Ctrl+C
+# still stops a command.
 MOSEYGUI_KEYLOG=1 MOSEYGUI_SCREEN="$screen" SHELL=/bin/sh \
-  env --default-signal=INT "$bin/moseygui" -predict never -new 2>"$log" &
+  "$bin/moseygui" -predict never -new 2>"$log" &
 gui=$!
 
 # ready: moseygui's key log says that a frame has run with the keyboard

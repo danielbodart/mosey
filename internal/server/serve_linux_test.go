@@ -77,6 +77,13 @@ type served struct {
 // session lives on, then connects to it.
 func serve(t *testing.T, bin string, env ...string) *served {
 	t.Helper()
+	return serveArgv(t, []string{bin, "--serve"}, env...)
+}
+
+// serveArgv is serve with the command to run: `mosey --serve`, or a
+// program that execs it.
+func serveArgv(t *testing.T, argv []string, env ...string) *served {
+	t.Helper()
 	key, err := handshake.NewOneShotKey()
 	if err != nil {
 		t.Fatal(err)
@@ -88,7 +95,7 @@ func serve(t *testing.T, bin string, env ...string) *served {
 	})
 	home := t.TempDir()
 	state := filepath.Join(home, "state")
-	cmd := exec.Command(bin, "--serve")
+	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Env = append([]string{
 		// The test's own PATH first, so the session's shell finds stty
 		// where there is no /usr/bin (the Nix build sandbox).
