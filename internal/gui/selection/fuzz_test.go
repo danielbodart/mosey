@@ -56,9 +56,10 @@ func pos(s *screentest.Source, r selection.Rows) selection.Pos {
 }
 
 // FuzzSelectionOnHostileRows drives a selection over any rows with any
-// presses, drags and cuts. It never panics, its span stays in the rows the
-// Source holds, and its text is valid UTF-8 with no control character but
-// the newlines it puts between rows.
+// presses, drags, cuts and changes to the cells. It never panics, its
+// span stays in the rows the Source holds, and its text is valid UTF-8
+// with no control character but the newlines it puts between rows. A
+// change to a row of the span that showed clears the selection.
 func FuzzSelectionOnHostileRows(f *testing.F) {
 	f.Add([]byte("seed"))
 	f.Add([]byte("\x00\x05\x03\x02\x01\x09\x0a\x0b\x01\x02\x03\x04\x05\x06\x07"))
@@ -71,7 +72,26 @@ func FuzzSelectionOnHostileRows(f *testing.F) {
 			sel.IsWord = selection.WordChars(string(hostileTexts[s.N(len(hostileTexts))]))
 		}
 		for range 1 + s.N(8) {
-			switch s.N(5) {
+			// changed is set when this step writes other text into a
+			// row of the span that showed in the step before.
+			changed := false
+			switch s.N(6) {
+			case 5:
+				if len(src.Lines) == 0 {
+					break
+				}
+				i := s.N(len(src.Lines))
+				line := &src.Lines[i]
+				if len(line.Cells) == 0 {
+					break
+				}
+				span, ok := sel.Span(src)
+				x := s.N(len(line.Cells))
+				// A new slice, so that no earlier Row shares the cells.
+				line.Cells = append([]screen.Cell(nil), line.Cells...)
+				line.Cells[x].Text += "z"
+				n := src.First + uint64(i)
+				changed = ok && n >= span.Start.Row && n <= span.End.Row
 			case 0, 1:
 				sel.Start(pos(s, src), s.N(5))
 			case 2:
@@ -83,6 +103,9 @@ func FuzzSelectionOnHostileRows(f *testing.F) {
 				sel.Clear()
 			}
 			text := sel.Text(src)
+			if changed && (text != "" || sel.Active()) {
+				t.Fatalf("the text under the selection changed and it copies %q", text)
+			}
 			if !sel.Active() && text != "" {
 				t.Fatalf("no selection copies %q", text)
 			}

@@ -10,7 +10,11 @@
 // first, then the screen rows. A row keeps its number when the history
 // grows, so a selection stays on the same text while output scrolls. The
 // caller tells the selection which numbers it still holds (Keep). A
-// selection on rows that are gone is cut or cleared.
+// selection on rows that are gone is cut or cleared. A screen row keeps
+// its number when the program writes over it, so the selection also
+// keeps a hash of each row it shows. When the text under it changes, the
+// selection clears, so that a copy never takes text the user did not
+// select.
 //
 // The remote program writes the cells, so the copied text is attacker
 // input (§3.8). Text drops every C0 and C1 control except newline and

@@ -13,7 +13,10 @@ import (
 // [D]: the characters of paths, URLs and e-mail addresses, so that a
 // double-click on one selects all of it. The colon is not in it, so
 // "file.go:12" gives "file.go" and a URL gives the part after "scheme:".
-const DefaultWordChars = `-#%&+,./=?@\_~`
+// U+00B7 MIDDLE DOT is in it because it joins the letters of a word in
+// Catalan ("col·lecció"). Unicode word breaks (UAX #29) also do not
+// break at it: it is a MidLetter.
+const DefaultWordChars = `-#%&+,./=?@\_~` + "·"
 
 // WordChars is the test for a word character: a letter, a digit, or one
 // of extra. Cell text is a grapheme cluster, so the test reads its first

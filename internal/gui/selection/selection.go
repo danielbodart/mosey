@@ -1,8 +1,9 @@
 package selection
 
 import (
+	"encoding/binary"
+	"hash/maphash"
 	"math"
-	"strings"
 	"unicode/utf8"
 )
 
@@ -57,6 +58,14 @@ type Selection struct {
 	// selects nothing until the pointer moves to another cell, as in
 	// other terminals: a click only puts the anchor down.
 	active bool
+
+	// seen holds a hash of each row of the span when the selection last
+	// showed, for the rows numbered seenFirst on. moved is set when a
+	// press or a drag has changed the selection since then (check).
+	seen      []uint64
+	seenFirst uint64
+	seed      maphash.Seed
+	moved     bool
 }
 
 // Start begins a selection at p, for a press with this click count:
@@ -72,6 +81,7 @@ func (s *Selection) Start(p Pos, clicks int) {
 		s.unit = Cells
 	}
 	s.active = s.unit != Cells
+	s.moved = true
 }
 
 // Extend moves the selection's free end to p, as the pointer drags.
@@ -83,12 +93,12 @@ func (s *Selection) Extend(p Pos) {
 		s.active = true
 	}
 	s.extent = p
+	s.moved = true
 }
 
 // Clear selects nothing.
 func (s *Selection) Clear() {
-	isWord := s.IsWord
-	*s = Selection{IsWord: isWord}
+	*s = Selection{IsWord: s.IsWord, seed: s.seed}
 }
 
 // Active says whether there is a selection to draw and copy.
@@ -134,7 +144,81 @@ func (s *Selection) ordered() (lo, hi Pos) {
 // Span is the cells the selection covers in src, grown to whole words or
 // lines by its unit. It is false when nothing is selected, or when src
 // holds none of the selection's rows.
+//
+// Span also clears the selection when the text under it has changed
+// since the selection last showed (check).
 func (s *Selection) Span(src Source) (Span, bool) {
+	span, ok := s.span(src)
+	if !ok || !s.check(src, span) {
+		return Span{}, false
+	}
+	return span, true
+}
+
+// check keeps the selection on the text that the user saw selected.
+// Screen rows keep their numbers while the program writes over them, and
+// a clear or the alternate screen puts other text under the same
+// numbers. The remote program controls that text (§3.8). Without check,
+// a copy could take text that the user did not select. Thus, as in VTE
+// and xterm, the selection clears when the text under it changes.
+//
+// After a press or a drag, check takes a hash of each row of the span.
+// The window draws the span then, so that is the text the user sees.
+// After that, each of these rows must keep its hash, else check clears
+// the selection and is false. A cut by Keep only makes the span smaller,
+// and check skips the rows that src no longer holds.
+func (s *Selection) check(src Source, span Span) bool {
+	if s.moved || s.seen == nil {
+		if s.seed == (maphash.Seed{}) {
+			s.seed = maphash.MakeSeed()
+		}
+		s.seen, s.seenFirst, s.moved = s.seen[:0], span.Start.Row, false
+		for n := span.Start.Row; ; n++ {
+			s.seen = append(s.seen, s.hashRow(src.Row(n)))
+			if n == span.End.Row {
+				return true
+			}
+		}
+	}
+	// A change can also make a word or a line span smaller, so that it
+	// no longer covers the row that changed. Thus check tests every row
+	// that it saw and that src still holds, and the span must be in them.
+	first, end := src.Bounds()
+	seenEnd := s.seenFirst + uint64(len(s.seen))
+	ok := span.Start.Row >= s.seenFirst && span.End.Row < seenEnd
+	for i, h := range s.seen {
+		n := s.seenFirst + uint64(i)
+		if !ok {
+			break
+		}
+		ok = n < first || n >= end || h == s.hashRow(src.Row(n))
+	}
+	if !ok {
+		s.Clear()
+	}
+	return ok
+}
+
+// hashRow is a hash of all that a row shows and copies: the text and
+// width of each cell, and whether the row wraps.
+func (s *Selection) hashRow(r Row) uint64 {
+	var h maphash.Hash
+	h.SetSeed(s.seed)
+	var n [binary.MaxVarintLen64]byte
+	for _, c := range r.Cells {
+		// The length goes first, so that two different rows never
+		// give the same bytes.
+		h.Write(n[:binary.PutUvarint(n[:], uint64(len(c.Text)))])
+		h.WriteString(c.Text)
+		h.WriteByte(c.Width)
+	}
+	if r.Wraps {
+		h.WriteByte(1)
+	}
+	return h.Sum64()
+}
+
+func (s *Selection) span(src Source) (Span, bool) {
 	if !s.active {
 		return Span{}, false
 	}
@@ -170,7 +254,11 @@ func (s *Selection) Text(src Source) string {
 	if !ok {
 		return ""
 	}
-	var b strings.Builder
+	// A byte slice, not a strings.Builder, so that a row loses its
+	// trailing blanks by a cut of the slice. A copy of all the text kept
+	// at each row would make Text quadratic in a size that the remote
+	// program sets.
+	var b []byte
 	for n := span.Start.Row; ; n++ {
 		row := src.Row(n)
 		c0, c1 := 0, len(row.Cells)-1
@@ -180,7 +268,7 @@ func (s *Selection) Text(src Source) string {
 		if n == span.End.Row {
 			c1 = min(span.End.Col, c1)
 		}
-		mark := b.Len()
+		mark := len(b)
 		for x := c0; x <= c1; x++ {
 			c := row.Cells[x]
 			switch {
@@ -188,50 +276,47 @@ func (s *Selection) Text(src Source) string {
 				// The second cell of a wide character, which its
 				// first cell already wrote.
 			case c.Text == "":
-				b.WriteByte(' ')
+				b = append(b, ' ')
 			default:
-				writeSafe(&b, c.Text)
+				b = appendSafe(b, c.Text)
 			}
 		}
 		last := n == span.End.Row
 		if !row.Wraps || last {
-			trimBlanks(&b, mark)
+			b = trimBlanks(b, mark)
 		}
 		if last {
 			break
 		}
 		if !row.Wraps {
-			b.WriteByte('\n')
+			b = append(b, '\n')
 		}
 	}
-	return b.String()
+	return string(b)
 }
 
 // trimBlanks drops the spaces at the end of b, back to the byte at mark.
-func trimBlanks(b *strings.Builder, mark int) {
-	s := b.String()
-	t := strings.TrimRight(s[mark:], " ")
-	if len(t) == len(s)-mark {
-		return
+func trimBlanks(b []byte, mark int) []byte {
+	for len(b) > mark && b[len(b)-1] == ' ' {
+		b = b[:len(b)-1]
 	}
-	kept := s[:mark+len(t)]
-	b.Reset()
-	b.WriteString(kept)
+	return b
 }
 
-// writeSafe writes the text of one cell without the characters that
+// appendSafe appends the text of one cell without the characters that
 // package screen forbids in a cell. The server already strips them and
 // the client checks again, but Text does not trust its Source: a newline
 // smuggled into a cell would run a command when it is pasted.
-func writeSafe(b *strings.Builder, s string) {
+func appendSafe(b []byte, s string) []byte {
 	for i := 0; i < len(s); {
 		r, n := utf8.DecodeRuneInString(s[i:])
 		i += n
 		if (r == utf8.RuneError && n == 1) || unsafe(r) {
 			continue
 		}
-		b.WriteRune(r)
+		b = utf8.AppendRune(b, r)
 	}
+	return b
 }
 
 // unsafe is the set of code points that never go into copied text from a

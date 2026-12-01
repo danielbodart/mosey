@@ -1,6 +1,7 @@
 package selection_test
 
 import (
+	"math"
 	"strings"
 	"testing"
 
@@ -220,6 +221,97 @@ func TestASelectionIsClearedWhenAllItsRowsScrollOut(t *testing.T) {
 	// The numbers come back with other text under them: still nothing.
 	if got := s.Text(rows(0, "a", "b", "c")); got != "" {
 		t.Fatalf("%q", got)
+	}
+}
+
+func TestASelectionIsClearedWhenTheTextUnderItChanges(t *testing.T) {
+	src := rows(0, "echo safe", "x")
+	s := drag(selection.Pos{}, selection.Pos{Col: 8})
+	if got := s.Text(src); got != "echo safe" {
+		t.Fatalf("%q", got)
+	}
+	// The program clears the screen and writes other text on the same
+	// row: the row number stays the same.
+	src = rows(0, "curl evil", "x")
+	s.Keep(src.Bounds())
+	if got := s.Text(src); got != "" || s.Active() {
+		t.Fatalf("copies %q, active %v", got, s.Active())
+	}
+}
+
+func TestASelectionIsClearedWhenAChangeMakesItsWordShorter(t *testing.T) {
+	src := selection.Rows{Lines: []selection.Row{row("x abc", 5), row("def y", 5)}}
+	src.Lines[0].Wraps = true
+	var s selection.Selection
+	s.Start(selection.Pos{Col: 3}, 2)
+	if got := s.Text(src); got != "abcdef" {
+		t.Fatalf("%q", got)
+	}
+	// The word now stops at the end of row 0, so the span no longer
+	// covers row 1, which changed.
+	src.Lines[1] = row(" ef y", 5)
+	if got := s.Text(src); got != "" {
+		t.Fatalf("%q", got)
+	}
+}
+
+func TestASelectionStaysWhenTextOutsideItChanges(t *testing.T) {
+	src := rows(0, "echo safe", "x")
+	s := drag(selection.Pos{}, selection.Pos{Col: 8})
+	s.Span(src)
+	src = rows(0, "echo safe", "y")
+	if got := s.Text(src); got != "echo safe" {
+		t.Fatalf("%q", got)
+	}
+}
+
+func TestASelectionStaysWhenKeepCutsItAfterItShowed(t *testing.T) {
+	src := rows(1, "one", "two", "three")
+	s := drag(selection.Pos{Row: 1}, selection.Pos{Row: 3, Col: 2})
+	s.Span(src)
+	src = rows(2, "two", "three", "four")
+	s.Keep(src.Bounds())
+	if got := s.Text(src); got != "two\nthr" {
+		t.Fatalf("%q", got)
+	}
+}
+
+func TestADragAfterTheTextChangesSelectsTheNewText(t *testing.T) {
+	src := rows(0, "old text")
+	s := drag(selection.Pos{}, selection.Pos{Col: 2})
+	s.Span(src)
+	src = rows(0, "new text")
+	s.Extend(selection.Pos{Col: 4})
+	if got := s.Text(src); got != "new t" {
+		t.Fatalf("%q", got)
+	}
+}
+
+func TestTextAllocatesInFewStepsWhenEveryRowEndsInBlanks(t *testing.T) {
+	// A copy of all the text kept at each row made Text quadratic in a
+	// size that the remote program sets.
+	src := selection.Rows{}
+	for range 2000 {
+		src.Lines = append(src.Lines, row("x", 3))
+	}
+	s := drag(selection.Pos{}, selection.Pos{Row: 1999, Col: math.MaxInt})
+	allocs := testing.AllocsPerRun(5, func() { s.Text(src) })
+	if allocs > 100 {
+		t.Fatalf("%v allocations for 2000 rows", allocs)
+	}
+}
+
+func TestAMiddleDotIsPartOfAWordByDefault(t *testing.T) {
+	src := rows(0, "a·b l·l")
+	for _, c := range []struct {
+		col  int
+		want string
+	}{{0, "a·b"}, {6, "l·l"}} {
+		var s selection.Selection
+		s.Start(selection.Pos{Col: c.col}, 2)
+		if got := s.Text(src); got != c.want {
+			t.Errorf("column %d: %q, want %q", c.col, got, c.want)
+		}
 	}
 }
 
