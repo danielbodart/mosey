@@ -8,10 +8,12 @@
 # reports (§3.4), a fourth the selection and the primary selection
 # (§3.3), a fifth the scrollback and its search (§3.2), a sixth
 # Ctrl+Shift+V and bracketed paste (§3.3), and a seventh the links and
-# the right-click menu (G15, §3.6, §3.3). It saves the screenshots as
-# OUT/moseygui.png, OUT/moseygui-kitty.png, OUT/moseygui-mouse.png,
+# the right-click menu (G15, §3.6, §3.3), and an eighth the title bar
+# (§3.1). It saves the screenshots as OUT/moseygui.png,
+# OUT/moseygui-kitty.png, OUT/moseygui-mouse.png,
 # OUT/moseygui-select.png, OUT/moseygui-scroll.png,
-# OUT/moseygui-paste.png and OUT/moseygui-links.png.
+# OUT/moseygui-paste.png, OUT/moseygui-links.png and
+# OUT/moseygui-bar.png.
 #
 # usage: scripts/gui-smoke.sh [BIN [OUT]]
 #   BIN: the directory with moseygui and the static mosey (G4: moseygui
@@ -66,6 +68,22 @@ prompt() { [ -f "$screen" ] && grep -v '^$' "$screen" | tail -1 | grep -q '[$#]$
 # line TEXT: a line of the screen is TEXT and nothing else.
 line() { [ -f "$screen" ] && grep -qxF "$1" "$screen"; }
 
+# barh: the title bar's height in pixels, from the key log. moseygui
+# draws its own bar above the cells (cmd/moseygui/bar.go).
+barh() { sed -n 's/.*keylog: bar height=\([0-9]*\)$/\1/p' "$log" | tail -1; }
+# pointer COMMAND: a command for vpointer. The checks give each position
+# from the top left of the cells, so a move goes down by the bar's
+# height. rawpointer gives the position on the output as it is.
+pointer() {
+  # shellcheck disable=SC2048,SC2086 # "move X Y" can come as one word
+  set -- $*
+  if [ "$1" = move ]; then
+    set -- move "$2" $(($3 + $(barh)))
+  fi
+  rawpointer "$@"
+}
+rawpointer() { echo "$*" >"$HARNESS_POINTER"; }
+
 
 # start [VAR=VALUE...]: start moseygui on a new session, with the
 # variables in its environment, and wait until it takes keys. Its log is
@@ -83,6 +101,7 @@ start() {
   gui=$!
   waitfor "prompt" prompt
   waitfor "keyboard focus" ready
+  waitfor "the title bar" grep -q 'keylog: bar height=' "$log"
 }
 
 # ready: moseygui's key log says that a frame has run with the keyboard
@@ -172,7 +191,6 @@ finish
 # window, so that byte is the key x that comes after them.
 log="$out/moseygui-mouse.log"
 start
-pointer() { echo "$*" >"$HARNESS_POINTER"; }
 # pointed TEXT N: the key log has at least N pointer events with TEXT.
 pointed() { [ "$(grep -cF "keylog: pointer $1" "$log")" -ge "$2" ]; }
 # The cell's size from the key log, to find the cell under a pixel.
@@ -552,4 +570,125 @@ wtype -k Return
 waitfor "output menu-$word" line "menu-$word"
 finish
 
-echo "gui-smoke: ok (hello-$n, Ctrl+C, kitty keys, mouse, selection, scrollback, paste, links, menu); screenshots in $out"
+# The title bar (§3.1), in an eighth session. moseygui draws it itself
+# (client-side decorations, G14). The key log says what the bar shows
+# ("bar title=... subtitle=... kind=... colour=RRGGBB"), and grim reads
+# the colour of one pixel of the bar. A script sets the facts as a
+# program does. Each script sets the title with OSC 0 and the directory
+# with OSC 7, in this home, so the lines are bar-title-N and ~/bar-N. It
+# then waits for a line, because the shell's prompt may set the title
+# again. The harness types Enter when it has checked the bar.
+#   - The first script sets a container name with OSC 666: the second
+#     line is box-N · ~/bar-N, and the bar is blue.
+#   - The second clears the container and sets a nested client's remote
+#     mark: the bar is purple.
+# Before the script, the bar is local, dark grey. Root is the server's
+# measure of the pty (docs/spec/screen.md §4.8). A program cannot set it,
+# and the harness has no root, so only internal/gui/titlebar's tests
+# check red.
+# Then the window buttons. Maximise and minimise ask for their actions:
+# the key log shows them, and sway does neither to this window. A drag
+# on the bar moves the window. The close button closes the window, and
+# the client detaches. The harness then stops the session.
+#
+# sway grants client-side decorations only to a floating window. The
+# window floats from its start, so it is in the middle of the output.
+swaymsg 'for_window [all] floating enable' >/dev/null
+log="$out/moseygui-bar.log"
+start
+# rect: the window's x, y and width on the output, from sway.
+rect() { swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(.pid? == $pid) | "\(.rect.x) \(.rect.y) \(.rect.width)"'; }
+# csd: the bar has a height, so sway lets the window draw it.
+csd() { [ "$(barh)" -gt 0 ]; }
+waitfor "the client-side bar" csd
+h=$(barh)
+# bar KIND TITLE SUBTITLE: the key log's last header is this.
+bar() {
+  grep 'keylog: bar title=' "$log" | tail -1 |
+    grep -qF "bar title=\"$2\" subtitle=\"$3\" kind=$1 "
+}
+# kind KIND: the key log's last header has the colour of KIND.
+kind() { grep 'keylog: bar title=' "$log" | tail -1 | grep -q " kind=$1 "; }
+# shown KIND: grim's pixel 2 pixels in from the window's top left, on the
+# bar and left of its text, is the colour that the key log gives for
+# KIND.
+shown() {
+  local want seen x y
+  want=$(grep "keylog: bar title=.* kind=$1 " "$log" | tail -1 | sed -n 's/.* colour=\([0-9a-f]*\)$/\1/p')
+  read -r x y _ < <(rect)
+  seen=$(grim -g "$((x + 2)),$((y + 2)) 1x1" -t ppm - | tail -c 3 | od -An -tx1 | tr -d ' \n')
+  [ -n "$want" ] && [ "$seen" = "$want" ]
+}
+waitfor "the local bar" kind local
+waitfor "the local bar's colour" shown local
+grep 'keylog: bar title=' "$log" | tail -1 | grep -q 'colour=2e2e32$' || fail "the local bar is not Adwaita's dark grey"
+title="printf '\\033]0;bar-title-$n\\007\\033]7;file://localhost%s/bar-$n\\033\\\\' \"\$HOME\""
+printf '%s\n' \
+  "printf '\\033]666;vte.container.name=box-$n\\033\\\\'" \
+  "$title" "head -n 1 >/dev/null" >"$HARNESS_DIR/container.sh"
+printf '%s\n' \
+  "printf '\\033]666;vte.container.\\033\\\\'" \
+  "printf '\\033]666;vte.ext.mosey.remote=far-$n\\033\\\\'" \
+  "$title" "head -n 1 >/dev/null" >"$HARNESS_DIR/remote.sh"
+wtype "sh $HARNESS_DIR/container.sh" -k Return
+waitfor "the container bar" bar container "bar-title-$n" "box-$n · ~/bar-$n"
+waitfor "the container bar's colour" shown container
+grim "$out/moseygui-bar.png"
+wtype -k Return
+waitfor "prompt after the container script" prompt
+wtype "sh $HARNESS_DIR/remote.sh" -k Return
+# shellcheck disable=SC2088 # the bar shows a tilde, not a path
+waitfor "the remote bar" bar remote "bar-title-$n" "~/bar-$n"
+waitfor "the remote bar's colour" shown remote
+wtype -k Return
+waitfor "prompt after the remote script" prompt
+
+
+# A drag on the bar's left end moves the window. The window asks sway to
+# move it when it gets the press, and sway then takes the pointer from
+# the window, which Gio gives as a pointer Cancel. The pointer moves
+# only after that: a release that comes before the window's request
+# ends the drag before it starts.
+moved() { [ "$(rect)" != "$1" ]; }
+before=$(rect)
+read -r x y _ <<<"$before"
+rawpointer move $((x + 10)) $((y + h / 2))
+cancels=$(grep -c 'keylog: pointer Cancel' "$log" || true)
+rawpointer press left
+waitfor "sway's move grab" counted 'pointer Cancel' $((cancels + 1))
+rawpointer move $((x + 110)) $((y + h / 2 + 50))
+rawpointer release left
+waitfor "the window moved by its bar" moved "$before"
+
+# The buttons are squares as high as the bar, at its right end: from the
+# left, minimise, maximise and close (cmd/moseygui/bar.go). The key log
+# shows the action of each click, and the window's mode as Gio has it.
+# sway does not maximise or minimise a floating window, and a Wayland
+# client never learns that it is minimised, so only the requests are
+# checked. A second click on maximise asks to restore.
+# button I: a click on button I, 0 for minimise.
+button() {
+  local x y wd
+  read -r x y wd < <(rect)
+  rawpointer move $((x + wd - (3 - $1) * h + h / 2)) $((y + h / 2))
+  rawpointer press left
+  rawpointer release left
+}
+# mode MODE: the key log's last window mode is MODE.
+mode() { grep 'keylog: window mode=' "$log" | tail -1 | grep -q "mode=$1 "; }
+button 1
+waitfor "the maximise button" counted 'bar action=ActionMaximize$' 1
+waitfor "the window maximised" mode maximized
+button 1
+waitfor "the restore button" counted 'bar action=ActionUnmaximize$' 1
+waitfor "the window restored" mode windowed
+button 0
+waitfor "the minimise button" counted 'bar action=ActionMinimize$' 1
+
+button 2
+waitfor "the close button" counted 'bar action=ActionClose$' 1
+status=0
+wait "$gui" || status=$?
+[ "$status" -eq 0 ] || fail "moseygui ended with status $status after the close button"
+
+echo "gui-smoke: ok (hello-$n, Ctrl+C, kitty keys, mouse, selection, scrollback, paste, links, menu, title bar); screenshots in $out"

@@ -68,6 +68,16 @@ on the same host.
 - **The facts** come from the screen state that the server sends today:
   `Title`, `Cwd`, `Container`, `Root` and `FarRemote`. The client knows
   "remote" itself. No protocol change is necessary.
+- The window draws the bar since 2026-12-01, and the harness checks it:
+  the two lines, the colour, the window buttons (minimise, maximise,
+  close) and a drag to move. In a local session, the directory line
+  writes the user's home as `~`. When the compositor draws the
+  decorations itself, the window draws no bar. sway does that for a
+  tiled window, so the harness makes the window float.
+- The fork's Gio does not read the `xdg_toplevel` states. So it does not
+  learn that the compositor maximised or restored the window, and a
+  minimised window stays minimised in Gio's mode. After a minimise,
+  moseygui sets Gio's mode back to windowed.
 
 ### 3.2 Scrollback
 

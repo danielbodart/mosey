@@ -142,3 +142,20 @@ func tilde(path, home string) string {
 	}
 	return path
 }
+
+// Homes is the homes map for Directory, from what the client knows.
+// remote is the client's own remote fact: in a remote session, ""
+// and "localhost" are the far host, so the local home is under no
+// host. In a local session, the local home is under "", "localhost" and
+// the host name in lower case. An empty home gives no map: a path then
+// shows in full.
+func Homes(remote bool, home, host string) map[string]string {
+	if remote || home == "" {
+		return nil
+	}
+	m := map[string]string{"": home, "localhost": home}
+	if host != "" {
+		m[strings.ToLower(host)] = home
+	}
+	return m
+}

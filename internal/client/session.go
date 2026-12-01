@@ -42,6 +42,22 @@ type Painter interface {
 	Resize(cols, rows int)
 }
 
+// RemoteMarker is a Painter that shows the client's own remote fact
+// (screen.md §8.8). The renderer marks the local terminal with it, and
+// moseygui colours its title bar (docs/plans/gui-and-platforms.md §3.1).
+type RemoteMarker interface {
+	// SetRemote is called once, before the first Render. host is
+	// Session.Remote: "" for a session on this machine.
+	SetRemote(host string)
+}
+
+// markRemote gives p the remote fact, if p shows it.
+func markRemote(p Painter, host string) {
+	if m, ok := p.(RemoteMarker); ok {
+		m.SetRemote(host)
+	}
+}
+
 type Session struct {
 	// Conn is the UDP socket, which the transport then owns: a
 	// *net.UDPConn in production, a *netsim.Conn in tests.
@@ -184,10 +200,9 @@ func (s *Session) Run(ctx context.Context) error {
 
 	paint := s.Painter
 	if paint == nil {
-		r := render.New(s.Terminal, s.Capabilities)
-		r.SetRemote(s.Remote)
-		paint = r
+		paint = render.New(s.Terminal, s.Capabilities)
 	}
+	markRemote(paint, s.Remote)
 	if cols, rows, err := s.Terminal.Size(); err == nil {
 		// The renderer clips to the local size (screen.md §8.3); after
 		// this, the loop tells it of every change.

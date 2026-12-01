@@ -92,3 +92,21 @@ func TestTheStatusLineCoversOnlyTheTopRowOfACopy(t *testing.T) {
 		t.Error("a status line over no screen yet")
 	}
 }
+
+type remotePainter struct {
+	Painter
+	host string
+	set  bool
+}
+
+func (p *remotePainter) SetRemote(host string) { p.host, p.set = host, true }
+
+func TestAPainterThatShowsTheRemoteFactGetsTheClientsOwn(t *testing.T) {
+	p := &remotePainter{}
+	markRemote(p, "dan@blade")
+	if !p.set || p.host != "dan@blade" {
+		t.Errorf("the painter got set=%v host=%q, want dan@blade", p.set, p.host)
+	}
+	// A painter that does not show it is left alone.
+	markRemote(struct{ Painter }{}, "blade")
+}

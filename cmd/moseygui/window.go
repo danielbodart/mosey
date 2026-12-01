@@ -21,6 +21,7 @@ import (
 	"github.com/danielbodart/mosey/internal/gui/keys"
 	"github.com/danielbodart/mosey/internal/gui/scrollback"
 	"github.com/danielbodart/mosey/internal/gui/theme"
+	"github.com/danielbodart/mosey/internal/gui/titlebar"
 	"github.com/danielbodart/mosey/internal/screen"
 	"github.com/danielbodart/mosey/internal/terminal"
 )
@@ -54,6 +55,9 @@ type window struct {
 	// loop's goroutine uses them.
 	eaten    map[key.Name]bool
 	lastView string
+	// bar is the title bar (bar.go). Only the event loop's goroutine
+	// uses it.
+	bar barState
 	// resized gets a value when the size in cells changes; sized is
 	// closed once the first frame has measured the window, so that the
 	// session starts at the window's real size.
@@ -82,13 +86,18 @@ type window struct {
 	// mu, because a search reads the history.
 	history scrollback.Scrollback
 	find    scrollback.Finder
+	// remote is the client's own remote fact, and homes the homes that
+	// the directory line knows (SetRemote in bar.go).
+	remote bool
+	homes  map[string]string
 }
 
 var (
-	_ app.Frontend      = (*window)(nil)
-	_ terminal.Terminal = (*window)(nil)
-	_ terminal.Colorer  = (*window)(nil)
-	_ client.Painter    = (*window)(nil)
+	_ app.Frontend        = (*window)(nil)
+	_ terminal.Terminal   = (*window)(nil)
+	_ terminal.Colorer    = (*window)(nil)
+	_ client.Painter      = (*window)(nil)
+	_ client.RemoteMarker = (*window)(nil)
 )
 
 // Colors is the theme's colours, which the client sends to the server on
@@ -101,6 +110,7 @@ func newWindow() *window {
 		keys:    keys.NewQueue(),
 		resized: make(chan struct{}, 1),
 		sized:   make(chan struct{}),
+		bar:     newBarState(),
 	}
 }
 
@@ -118,7 +128,9 @@ func (w *window) Open() (terminal.Terminal, client.Painter, error) {
 	w.shaper = text.NewShaper(text.WithCollection(faces))
 	w.mono = font.Font{Typeface: typeface}
 	w.w = new(gioapp.Window)
-	w.w.Option(gioapp.Title("mosey"), gioapp.Size(unit.Dp(800), unit.Dp(480)))
+	// Decorated(false): moseygui draws its own title bar (§3.1), and the
+	// Gio fork asks the compositor for client-side decorations (G14).
+	w.w.Option(gioapp.Title("mosey"), gioapp.Size(unit.Dp(800), unit.Dp(480)), gioapp.Decorated(false))
 	go w.loop()
 	<-w.sized
 	return w, w, nil
@@ -157,7 +169,9 @@ func (w *window) Render(g *screen.Grid) error {
 		// The alternate screen has no history to scroll back to.
 		w.history.Bottom()
 	}
-	title := g.Title
+	// The window's name is the bar's top line, made safe to draw: the
+	// remote program sets it (§3.8).
+	title := titlebar.Text(g.Title)
 	w.mu.Unlock()
 	writeScreen(g)
 	if title != w.title {
@@ -202,16 +216,27 @@ func (w *window) loop() {
 				clear(w.eaten)
 			}
 			focused = e.Config.Focused
+			w.barConfig(e.Config)
 			keylogf("window focused=%v", focused)
 		case gioapp.FrameEvent:
 			gtx := gioapp.NewContext(&ops, e)
 			w.input(gtx, &tag)
 			w.pointerInput(gtx, &tag)
 			w.clipboardWork(gtx, &tag)
+			w.barActions(gtx)
 			if r := focused && gtx.Focused(&tag); r != ready {
 				ready = r
 				keylogf("keys ready=%v", ready)
 			}
+			// The title bar is on top (bar.go). The terminal is below
+			// it, in its own coordinates: its pointer events come with
+			// positions from its own top left.
+			w.metrics(gtx)
+			h := w.barHeight(gtx)
+			w.drawBar(gtx, h)
+			term := op.Offset(image.Pt(0, h)).Push(gtx.Ops)
+			gtx.Constraints.Max.Y = max(gtx.Constraints.Max.Y-h, 0)
+			gtx.Constraints.Min = image.Point{}
 			v := w.layout(gtx)
 			// The pointer events come for the whole window: Gio sends
 			// them to a tag only inside the clip area of its event.Op.
@@ -220,6 +245,7 @@ func (w *window) loop() {
 			pointerCursor(w.modes(), v.linked && !w.linking.open).Add(gtx.Ops)
 			area.Pop()
 			key.InputHintOp{Tag: &tag, Hint: key.HintAny}.Add(gtx.Ops)
+			term.Pop()
 			e.Frame(gtx.Ops)
 		}
 	}

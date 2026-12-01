@@ -18,7 +18,9 @@
 // harness waits for it before it types (GO6).
 // It also logs every pointer event with its modifiers, and the size of
 // one cell, so that the harness can find the cell under a pixel and see
-// when Shift reached the window.
+// when Shift reached the window. It logs the title bar's height, what
+// the bar shows, the window's mode and each window button's action
+// (bar.go). The cells start under the bar.
 //
 // MOSEYGUI_SCREEN=PATH is a test aid: on each new screen, moseygui writes
 // the screen's text rows to PATH. The headless harness

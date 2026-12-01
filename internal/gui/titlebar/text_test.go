@@ -110,3 +110,24 @@ func TestAnUnreadableURIGivesNoDirectory(t *testing.T) {
 		}
 	}
 }
+
+func TestALocalSessionShortensItsOwnHomeUnderEveryLocalName(t *testing.T) {
+	homes := Homes(false, "/home/dan", "Laptop")
+	for _, uri := range []string{"file:///home/dan/x", "file://localhost/home/dan/x", "file://laptop/home/dan/x"} {
+		if got := Directory(uri, homes); got != "~/x" {
+			t.Errorf("Directory(%q) = %q, want ~/x", uri, got)
+		}
+	}
+}
+
+func TestARemoteSessionNeverShortensWithTheLocalHome(t *testing.T) {
+	if homes := Homes(true, "/home/dan", "laptop"); homes != nil {
+		t.Errorf("a remote session has homes %v", homes)
+	}
+	if got := Directory("file://localhost/home/dan/x", Homes(true, "/home/dan", "laptop")); got != "/home/dan/x" {
+		t.Errorf("a remote path became %q", got)
+	}
+	if homes := Homes(false, "", "laptop"); homes != nil {
+		t.Errorf("no home gave homes %v", homes)
+	}
+}

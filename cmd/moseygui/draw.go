@@ -45,7 +45,8 @@ func (w *window) metrics(gtx layout.Context) {
 // shows, the cursor, the link under the pointer, the search bar and the
 // right-click menu. Every frame draws everything.
 func (w *window) draw(gtx layout.Context, v view) {
-	paint.Fill(gtx.Ops, theme.Background)
+	// Only the terminal's area: the title bar is above it (bar.go).
+	paint.FillShape(gtx.Ops, theme.Background, clip.Rect{Max: gtx.Constraints.Max}.Op())
 	if v.g == nil {
 		return
 	}
