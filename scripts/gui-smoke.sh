@@ -42,12 +42,13 @@ screen="$HARNESS_DIR/screen"
 # and does not see sway end, so a failed run stops it here. copypid is
 # the wl-copy that holds the clipboard in the paste check, and dragpid
 # the drag source in the file drop check.
-shiftpid="" copypid="" dragpid=""
+shiftpid="" copypid="" dragpid="" drop=""
 
 fail() {
   [ -z "$shiftpid" ] || kill "$shiftpid" 2>/dev/null || true
   [ -z "$copypid" ] || kill "$copypid" 2>/dev/null || true
   [ -z "$dragpid" ] || kill "$dragpid" 2>/dev/null || true
+  [ -z "$drop" ] || rm -rf "$drop"
   echo "gui-smoke: $*" >&2
   echo "--- screen:" >&2
   cat "$screen" >&2 2>/dev/null || true
@@ -670,8 +671,10 @@ finish
 # dragsrc takes the keyboard focus, so the harness gives it back to
 # moseygui before a key.
 log="$out/moseygui-drop.log"
-drop="$HARNESS_DIR/drop"
-mkdir -p "$drop"
+# The files sit in a short directory under /tmp, not in $HARNESS_DIR:
+# CI's TMPDIR is about 30 characters longer, and the command line with
+# both paths then wraps onto a second row, where line() cannot see it.
+drop=$(mktemp -d /tmp/gd.XXXXXX)
 odd="$drop/it's a file-$n.txt" plain="$drop/plain-$n"
 touch "$odd" "$plain"
 swaymsg 'for_window [app_id="mosey-dragsrc"] floating enable' >/dev/null
@@ -730,6 +733,8 @@ waitfor "prompt after drop-$n" prompt
 # One prompt after the output: the paste had no line end of its own.
 [ "$(sed -n "/^drop-$n /,\$p" "$screen" | grep -cv '^$')" -eq 2 ] ||
   fail "more than one line after the output of the drop"
+rm -rf "$drop"
+drop=""
 wtype "exit" -k Return
 status=0
 wait "$gui" || status=$?
