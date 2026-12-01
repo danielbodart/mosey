@@ -46,4 +46,4 @@ replace github.com/danielbodart/mosey => ../..
 // Gio from Dan's fork (G14): Gio main with mosey's patches, on the fork's
 // mosey branch. Each patch also goes upstream; the module path stays
 // gioui.org so that a patch applies to Gio as it is.
-replace gioui.org => github.com/danielbodart/gio v0.10.4-0.20261130213202-2c135f465309
+replace gioui.org => github.com/danielbodart/gio v0.10.4-0.20261201073256-4f7c9b117f20

@@ -67,8 +67,9 @@ gui=$!
 
 # ready: moseygui's key log says that a frame has run with the keyboard
 # focus on the window and on its input handler. Before that, sway may
-# not have focused the window yet, and Gio drops the keys that come in
-# the same batch as the focus (GO6, S8 §5.1).
+# not have focused the window yet, and the keys typed then go nowhere.
+# (Gio also dropped keys that came with the first focus; the Gio fork
+# fixes that, GO7.)
 ready() { grep 'keylog: keys ready=' "$log" | tail -1 | grep -q 'ready=true'; }
 
 waitfor "prompt" prompt

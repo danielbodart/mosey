@@ -127,8 +127,10 @@ Android.
   frame in a median of 2.3 ms with software rendering
   (`docs/spikes/s8-gio/FINDINGS.md`).
 - **Why a fork (G14):** Gio lacks the Wayland primary selection and file
-  drop, and it skipped Mesa's software Vulkan. The fork is Gio main with
-  mosey's patches on its `mosey` branch. Its module path stays
+  drop, and it skipped Mesa's software Vulkan. On Wayland it lost the
+  first frame, and with it the keys of the window's first focus (GO7),
+  and it did not ask for client-side decorations at window creation.
+  The fork is Gio main with mosey's patches on its `mosey` branch. Its module path stays
   `gioui.org`, so each patch applies to Gio as it is. Each patch also
   goes upstream, by email to Gio's sr.ht list.
 - **It needs cgo** on Linux (Wayland, xkbcommon, EGL) and macOS (AppKit,

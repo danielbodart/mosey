@@ -264,7 +264,9 @@ Do not port:
 
 - Why Gio's router drops the input handler's focus in the first frame,
   so that keys that come with the window's first focus are lost (§5.1,
-  cause 2). Fix it in the Gio fork (G14).
+  cause 2). Fix it in the Gio fork (G14). **Found and fixed on
+  2026-12-01** (GO7, fork commit adc3c566): while Gio made the EGL
+  context, a new frame event reset the first frame's ops.
 - On Linux, a local session's shell keeps a SIGINT that was ignored when
   mosey started (§5.1). Set every signal to its default for the shell,
   as `internal/spawn` does on macOS.
