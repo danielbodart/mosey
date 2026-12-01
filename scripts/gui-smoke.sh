@@ -1027,22 +1027,27 @@ pixel() {
 # drawn X Y X2 Y2: the cursor's colour (opaque, Dracula's foreground) is
 # at X, Y, and the background at X2, Y2.
 drawn() { [ "$(pixel "$1" "$2")" = f8f8f2 ] && [ "$(pixel "$3" "$4")" = 282a36 ]; }
+# underlined and barred: the key log's last cursor is an underline, or a
+# bar, and grim shows it at that cursor's rectangle. The key log gives
+# the rectangle when a frame draws the cursor, which can come after the
+# screen shows the line or the prompt. So each try reads the rectangle
+# again: the pixels at an old rectangle never match.
+underlined() { shaped 4 && drawn $(((x0 + x1) / 2)) $((y1 - 1)) $(((x0 + x1) / 2)) $((y0 - 1)); }
+barred() { shaped 6 && drawn "$x0" $(((y0 + y1) / 2)) "$x1" $(((y0 + y1) / 2)); }
 waitfor "the cursor's blink" counted 'cursor on=false' 2
 wtype "printf '\\033[4 q'; echo steady-$n" -k Return
 waitfor "the steady line" line "steady-$n"
 waitfor "a steady cursor" blinkstate 'on=true blinking=false'
 steadyafter "$n" "steady underline (DECSCUSR 4)"
-waitfor "the underline in the key log" shaped 4
+waitfor "the underline's pixels" underlined
 [ $((y1 - y0)) -eq "$thick" ] && [ $((y1 % ch)) -eq 0 ] && [ $((x1 - x0)) -ge $((${cw%.*} - 1)) ] ||
   fail "the underline is $x0,$y0-$x1,$y1, not $thick px on the bottom of a ${cw}x$ch cell"
-waitfor "the underline's pixels" drawn $(((x0 + x1) / 2)) $((y1 - 1)) $(((x0 + x1) / 2)) $((y0 - 1))
 grim "$out/moseygui-cursor-underline.png"
 wtype "printf '\\033[6 q'; echo bar-$n" -k Return
 waitfor "the bar's line" line "bar-$n"
-waitfor "the bar in the key log" shaped 6
+waitfor "the bar's pixels" barred
 [ $((x1 - x0)) -eq "$thick" ] && [ $((y1 - y0)) -eq "$ch" ] ||
   fail "the bar is $x0,$y0-$x1,$y1, not $thick px down a ${cw}x$ch cell"
-waitfor "the bar's pixels" drawn "$x0" $(((y0 + y1) / 2)) "$x1" $(((y0 + y1) / 2))
 grim "$out/moseygui-cursor-bar.png"
 before=$(offs)
 wtype "printf '\\033[1 q'; echo blinking-$n" -k Return
