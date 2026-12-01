@@ -15,17 +15,20 @@ import (
 // space at either end, and each line is bounded. A joiner sits only
 // between two visible runes. The cleaned title is also stable: cleaning
 // it again changes nothing. The bar is blue only for a name that shows.
+// The far home is attacker input too. The subtitle fitted to any width is
+// the whole one or no wider than the width; it keeps the name, and ends
+// with the end of the directory or with "…".
 func FuzzBarShowsOnlyPrintableBoundedText(f *testing.F) {
-	f.Add("vim", "file://h/home/dan/src", "fedora", "blade", true)
-	f.Add("a\x1b]0;x\x07\u202e", "file://h/a%1B%E2%80%AE", "\u2066n", "", false)
-	f.Add(strings.Repeat("漢", 100), "file:///"+strings.Repeat("ü", 300), strings.Repeat("x", 300), "", false)
-	f.Add(" \u00a0 ", "file://H/home/dan", "", "y", false)
-	f.Add("a\u061cb", "file://h/\u061c", "\u061cx", "", false)
+	f.Add("vim", "file://h/home/dan/src", "fedora", "blade", true, "/home/dan", 20)
+	f.Add("a\x1b]0;x\x07\u202e", "file://h/a%1B%E2%80%AE", "\u2066n", "", false, "/a\x1b", 3)
+	f.Add(strings.Repeat("漢", 100), "file:///"+strings.Repeat("ü", 300), strings.Repeat("x", 300), "", false, "", 40)
+	f.Add(" \u00a0 ", "file://H/home/dan", "", "y", false, "/home/dan/", 0)
+	f.Add("a\u061cb", "file://h/\u061c", "\u061cx", "", false, "\u061c", 1)
 	homes := map[string]string{"h": "/home/dan", "": "/"}
-	f.Fuzz(func(t *testing.T, title, cwd, name, far string, root bool) {
+	f.Fuzz(func(t *testing.T, title, cwd, name, far string, root bool, home string, max int) {
 		s := State{
 			Title: title, Cwd: cwd, Container: screen.Container{Name: name},
-			Root: root, FarRemote: far, Homes: homes,
+			Root: root, FarRemote: far, Home: home, Homes: homes,
 		}
 		h := Bar(s, false)
 		check := func(what, line string, max int) {
@@ -72,6 +75,25 @@ func FuzzBarShowsOnlyPrintableBoundedText(f *testing.F) {
 		}
 		if h.Kind == Container && !strings.HasPrefix(h.Subtitle, Text(name)) {
 			t.Fatalf("container subtitle %q does not start with the name", h.Subtitle)
+		}
+		max %= 2 * MaxLine
+		fit := h.Fit(max, utf8.RuneCountInString)
+		check("fitted subtitle", fit, 2*MaxLine+len(separator))
+		if fit != h.Subtitle {
+			if utf8.RuneCountInString(fit) > max {
+				t.Fatalf("%q fitted to %d is wider", fit, max)
+			}
+			prefix := ""
+			if h.name != "" {
+				prefix = h.name + separator
+			}
+			rest, ok := strings.CutPrefix(fit, prefix+ellipsis)
+			if !ok {
+				t.Fatalf("%q fitted to %q lost the name %q or the …", h.Subtitle, fit, h.name)
+			}
+			if !strings.HasSuffix(h.dir, rest) {
+				t.Fatalf("%q fitted to %q does not end as the directory %q", h.Subtitle, fit, h.dir)
+			}
 		}
 	})
 }

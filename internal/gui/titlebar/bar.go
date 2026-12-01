@@ -79,8 +79,11 @@ type State struct {
 	Root bool
 	// FarRemote is the grid's FarRemote: a nested mosey client's host.
 	FarRemote string
+	// Home is the grid's Home: the far keyboard's home, as the server
+	// measured it, or "" (docs/spec/screen.md §4.9).
+	Home string
 	// Homes is the home directory of each host the client knows, for
-	// Directory.
+	// Directory when Home is "".
 	Homes map[string]string
 }
 
@@ -92,6 +95,7 @@ func StateOf(g *screen.Grid, homes map[string]string) State {
 		Container: g.Container,
 		Root:      g.Root,
 		FarRemote: g.FarRemote,
+		Home:      g.Home,
 		Homes:     homes,
 	}
 }
@@ -105,6 +109,8 @@ type Header struct {
 	Subtitle string
 	Kind     Kind
 	Colour   color.NRGBA
+	// name and dir are the two parts of Subtitle, for Fit.
+	name, dir string
 }
 
 // separator goes between the container name and the directory, as in
@@ -117,8 +123,9 @@ const separator = " · "
 func Bar(s State, remote bool) Header {
 	h := Header{Title: Text(s.Title), Kind: kind(s, remote)}
 	h.Colour = h.Kind.Colour()
-	dir := Directory(s.Cwd, s.Homes)
-	switch name := Text(s.Container.Name); {
+	dir := Directory(s.Cwd, s.Home, s.Homes)
+	h.name, h.dir = Text(s.Container.Name), dir
+	switch name := h.name; {
 	case name == "":
 		h.Subtitle = dir
 	case dir == "":

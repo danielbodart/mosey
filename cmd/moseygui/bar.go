@@ -19,6 +19,7 @@ import (
 	"gioui.org/text"
 	"gioui.org/unit"
 	"gioui.org/widget"
+	"golang.org/x/image/math/fixed"
 
 	"github.com/danielbodart/mosey/internal/gui/titlebar"
 )
@@ -57,6 +58,14 @@ type barState struct {
 	shown  titlebar.Header
 	height int
 	logged bool
+	// fitted is the last subtitle cut to fit the bar: the header and the
+	// width it was cut for, and the result, so a frame measures text only
+	// when one of them changes.
+	fitted struct {
+		h     titlebar.Header
+		width int
+		s     string
+	}
 }
 
 // barButton is one window button and the action it asks for. shown says
@@ -110,9 +119,11 @@ func whiteOver(bg color.NRGBA, a float64) color.NRGBA {
 const barPad = unit.Dp(4)
 
 // SetRemote takes the client's own remote fact (client.RemoteMarker):
-// the bar is purple for a remote session (§3.1). In a local session the
-// directory line writes this user's home as "~"; in a remote one the
-// window does not know the far home, so the path shows in full.
+// the bar is purple for a remote session (§3.1). The directory line
+// writes the far home as "~", from the grid's Home, which the server
+// measures (docs/spec/screen.md §4.9). For a server that does not, a
+// local session falls back to this user's home; in a remote one the path
+// shows in full.
 func (w *window) SetRemote(host string) {
 	home, _ := os.UserHomeDir()
 	name, _ := os.Hostname()
@@ -199,11 +210,22 @@ func (w *window) barConfig(c gioapp.Config) {
 // moves the window, and a double-click maximises or restores it.
 func (w *window) drawBar(gtx layout.Context, h int) {
 	hd := w.header()
+	width := gtx.Constraints.Max.X
+	// The buttons are libadwaita's size, centred on the bar's height, in
+	// the desktop's layout (titlebar.Metrics). The lines are centred in
+	// the space that the wider side leaves on both sides, so that they
+	// stay in the middle of the window, as in Console.
+	m := titlebar.AdwaitaMetrics(func(v float32) int { return gtx.Dp(unit.Dp(v)) })
+	placed, left, right := w.desktop().Buttons.Place(width, h, m)
+	side := max(left, right)
+	lines := max(width-2*side, 0)
+	if h > 0 {
+		hd.Subtitle = w.fitSubtitle(hd, lines)
+	}
 	w.logBar(hd, h)
 	if h == 0 {
 		return
 	}
-	width := gtx.Constraints.Max.X
 	bar := clip.Rect{Max: image.Pt(width, h)}
 	paint.FillShape(gtx.Ops, hd.Colour, bar.Op())
 
@@ -215,15 +237,7 @@ func (w *window) drawBar(gtx layout.Context, h int) {
 	w.bar.drag.Add(gtx.Ops)
 	area.Pop()
 
-	// The buttons are libadwaita's size, centred on the bar's height, in
-	// the desktop's layout (titlebar.Metrics). The lines are centred in
-	// the space that the wider side leaves on both sides, so that they
-	// stay in the middle of the window, as in Console.
-	m := titlebar.AdwaitaMetrics(func(v float32) int { return gtx.Dp(unit.Dp(v)) })
-	placed, left, right := w.desktop().Buttons.Place(width, h, m)
-	side := max(left, right)
 	pad := gtx.Dp(barPad)
-	lines := max(width-2*side, 0)
 	w.barLine(gtx, hd.Title, font.Bold, barText, image.Pt(side, pad), lines)
 	w.barLine(gtx, hd.Subtitle, font.Normal, barDim, image.Pt(side, pad+w.barCellH), lines)
 
@@ -272,6 +286,36 @@ func (w *window) barLine(gtx layout.Context, s string, weight font.Weight, c col
 	lc := gtx
 	lc.Constraints = layout.Exact(image.Pt(width, w.barCellH))
 	widget.Label{MaxLines: 1, Alignment: text.Middle}.Layout(lc, w.shaper, f, fontSize, s, material)
+}
+
+// fitSubtitle is hd's subtitle cut at the start of its path to fit width
+// pixels (titlebar.Header.Fit): the label would cut its end, which is
+// the part that tells where the shell is.
+func (w *window) fitSubtitle(hd titlebar.Header, width int) string {
+	f := &w.bar.fitted
+	if f.h != hd || f.width != width {
+		f.h, f.width = hd, width
+		f.s = hd.Fit(width, w.barTextWidth)
+	}
+	return f.s
+}
+
+// barTextWidth is the width in pixels of s in the subtitle's font: the
+// sum of the advances of its glyphs.
+func (w *window) barTextWidth(s string) int {
+	f := w.mono
+	f.Weight = font.Normal
+	w.shaper.LayoutString(text.Parameters{
+		Font:     f,
+		PxPerEm:  fixed.I(w.barPx),
+		MaxLines: 1,
+		MaxWidth: 1 << 20,
+	}, s)
+	var adv fixed.Int26_6
+	for g, ok := w.shaper.NextGlyph(); ok; g, ok = w.shaper.NextGlyph() {
+		adv += g.Advance
+	}
+	return adv.Ceil()
 }
 
 // barButton draws one window button in r, a circle of circle pixels in

@@ -767,13 +767,19 @@ wait "$gui" || status=$?
 # ("bar title=... subtitle=... kind=... colour=RRGGBB"), and grim reads
 # the colour of one pixel of the bar. A script sets the facts as a
 # program does. Each script sets the title with OSC 0 and the directory
-# with OSC 7, in this home, so the lines are bar-title-N and ~/bar-N. It
-# then waits for a line, because the shell's prompt may set the title
-# again. The harness types Enter when it has checked the bar.
+# with OSC 7, in the script's HOME, so the lines are bar-title-N and
+# ~/bar-N. The URI's host is far-N, not a name of this machine, so only
+# the home that the server measures from the script's environment gives
+# the "~" (docs/spec/screen.md §4.9), not the window's own home. The
+# script then waits for a line, because the shell's prompt may set the
+# title again. The harness types Enter when it has checked the bar.
 #   - The first script sets a container name with OSC 666: the second
 #     line is box-N · ~/bar-N, and the bar is blue.
 #   - The second clears the container and sets a nested client's remote
 #     mark: the bar is purple.
+#   - The third sets the container again and a directory too long for
+#     the bar: the second line keeps box-N and the path's last part, and
+#     "…" takes the place of the path's start.
 # Before the script, the bar is local, dark grey. Root is the server's
 # measure of the pty (docs/spec/screen.md §4.8). A program cannot set it,
 # and the harness has no root, so only internal/gui/titlebar's tests
@@ -823,7 +829,7 @@ shown() {
 waitfor "the local bar" kind local
 waitfor "the local bar's colour" shown local
 grep 'keylog: bar title=' "$log" | tail -1 | grep -q 'colour=2e2e32$' || fail "the local bar is not Adwaita's dark grey"
-title="printf '\\033]0;bar-title-$n\\007\\033]7;file://localhost%s/bar-$n\\033\\\\' \"\$HOME\""
+title="printf '\\033]0;bar-title-$n\\007\\033]7;file://far-$n%s/bar-$n\\033\\\\' \"\$HOME\""
 printf '%s\n' \
   "printf '\\033]666;vte.container.name=box-$n\\033\\\\'" \
   "$title" "head -n 1 >/dev/null" >"$HARNESS_DIR/container.sh"
@@ -831,6 +837,13 @@ printf '%s\n' \
   "printf '\\033]666;vte.container.\\033\\\\'" \
   "printf '\\033]666;vte.ext.mosey.remote=far-$n\\033\\\\'" \
   "$title" "head -n 1 >/dev/null" >"$HARNESS_DIR/remote.sh"
+# long: 24 parts of 10 letters, wider than the bar at any window size
+# that the output allows, then last-N.
+long=$(printf 'abcdefghij/%.0s' $(seq 24))last-$n
+printf '%s\n' \
+  "printf '\\033]666;vte.container.name=box-$n\\033\\\\'" \
+  "printf '\\033]0;bar-title-$n\\007\\033]7;file://far-$n%s/$long\\033\\\\' \"\$HOME\"" \
+  "head -n 1 >/dev/null" >"$HARNESS_DIR/long.sh"
 wtype "sh $HARNESS_DIR/container.sh" -k Return
 waitfor "the container bar" bar container "bar-title-$n" "box-$n · ~/bar-$n"
 waitfor "the container bar's colour" shown container
@@ -843,6 +856,17 @@ waitfor "the remote bar" bar remote "bar-title-$n" "~/bar-$n"
 waitfor "the remote bar's colour" shown remote
 wtype -k Return
 waitfor "prompt after the remote script" prompt
+wtype "sh $HARNESS_DIR/long.sh" -k Return
+# cut: the key log's last header is the container's, and its subtitle
+# is box-N · …/ then the end of the path: the name and the last part
+# stay, and the start of the path is gone.
+cut() {
+  grep 'keylog: bar title=' "$log" | tail -1 |
+    grep -qE "bar title=\"bar-title-$n\" subtitle=\"box-$n · …/[a-j/]*last-$n\" kind=container "
+}
+waitfor "the long path cut at its start" cut
+wtype -k Return
+waitfor "prompt after the long script" prompt
 
 
 # A drag on the bar's left end moves the window. The Gio fork asks sway

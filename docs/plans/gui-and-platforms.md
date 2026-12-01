@@ -85,6 +85,18 @@ on the same host.
   after a minimise, the double-click, sway's refusal of a maximise, and
   the full screen and tiling that sway sets. sway does not maximise a
   floating window, so the restore button is not checked there.
+- Since 2026-12-01 the directory line writes the far home as `~` (Dan,
+  option A). The server measures `HOME` of the far keyboard's program
+  and sends it as optional state, HOME (`0xE9`, `screen.md` §4.9,
+  `server.md` §2.10). The bar uses it whatever host OSC 7 names, so a
+  container or a remote host shows `~/path`. Its own home is only the
+  fallback for a server that does not send HOME, and only in a local
+  session. A subtitle too wide for the bar loses the start of the path,
+  not its end: `frisket · trusted · …/mosey/cmd`. The harness checks
+  `~` for an OSC 7 host that is not this machine, and a long path that
+  keeps the name and its last part. Not tested: a flong container
+  (tested by hand only with `unshare -U -r` and `bwrap`), and macOS,
+  where the server sends no home yet.
 - **Window buttons as in GNOME (Dan, 2026-12-01).** Done in 04a9ef0.
   No Wayland protocol gives their size, so they use libadwaita's
   header bar metrics: a circle of 24 dp in a square of 34 dp that takes

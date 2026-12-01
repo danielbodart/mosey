@@ -40,7 +40,7 @@ func TestALongTitleIsCutOnARuneBoundaryWithAnEllipsis(t *testing.T) {
 
 func TestALongPathKeepsItsEnd(t *testing.T) {
 	uri := "file://h/" + strings.Repeat("ü/", 200) + "here"
-	got := Directory(uri, nil)
+	got := Directory(uri, "", nil)
 	if len(got) > MaxLine || !strings.HasPrefix(got, ellipsis) || !strings.HasSuffix(got, "/here") || !utf8.ValidString(got) {
 		t.Errorf("long path became %q", got)
 	}
@@ -58,9 +58,35 @@ func TestHomeIsShortenedOnlyForAHostWhoseHomeIsKnown(t *testing.T) {
 		"file://laptop/tmp":           "/tmp",
 	}
 	for uri, want := range cases {
-		if got := Directory(uri, homes); got != want {
+		if got := Directory(uri, "", homes); got != want {
 			t.Errorf("Directory(%q) = %q, want %q", uri, got, want)
 		}
+	}
+}
+
+// The measured home applies whatever host OSC 7 names: a container and a
+// remote host have names of their own, and their programs give both the
+// path and the home. It wins over the local homes, which are only the
+// fallback for a server that does not measure it.
+func TestTheMeasuredHomeIsShortenedWhateverTheHost(t *testing.T) {
+	local := Homes(false, "/home/dan", "laptop")
+	cases := map[string]string{
+		"file://frisket/home/far/src":   "~/src",
+		"file://blade.lan/home/far":     "~",
+		"file://localhost/home/far/x":   "~/x",
+		"file://laptop/home/dan/x":      "/home/dan/x",
+		"file://frisket/home/farther/x": "/home/farther/x",
+	}
+	for uri, want := range cases {
+		if got := Directory(uri, "/home/far", local); got != want {
+			t.Errorf("Directory(%q) = %q, want %q", uri, got, want)
+		}
+	}
+	if got := Directory("file://blade/home/far/x", "/home/far", nil); got != "~/x" {
+		t.Errorf("a remote session: %q, want ~/x", got)
+	}
+	if got := Directory("file://laptop/home/dan/x", "", local); got != "~/x" {
+		t.Errorf("an old server in a local session: %q, want ~/x", got)
 	}
 }
 
@@ -84,7 +110,7 @@ func TestAJoinerStaysOnlyBetweenTwoVisibleCharacters(t *testing.T) {
 }
 
 func TestARootHomeIsNeverShortened(t *testing.T) {
-	if got := Directory("file://h/etc", map[string]string{"h": "/"}); got != "/etc" {
+	if got := Directory("file://h/etc", "/", map[string]string{"h": "/"}); got != "/etc" {
 		t.Errorf("got %q, want /etc", got)
 	}
 }
@@ -97,7 +123,7 @@ func TestTheDirectoryIsPercentDecodedAndCleaned(t *testing.T) {
 		"FILE://h/x":               "/x",
 	}
 	for uri, want := range cases {
-		if got := Directory(uri, nil); got != want {
+		if got := Directory(uri, "", nil); got != want {
 			t.Errorf("Directory(%q) = %q, want %q", uri, got, want)
 		}
 	}
@@ -105,7 +131,7 @@ func TestTheDirectoryIsPercentDecodedAndCleaned(t *testing.T) {
 
 func TestAnUnreadableURIGivesNoDirectory(t *testing.T) {
 	for _, uri := range []string{"", "file:", "file://host", "http://h/x", "file://h/%zz", "file://%zz/x"} {
-		if got := Directory(uri, nil); got != "" {
+		if got := Directory(uri, "", nil); got != "" {
 			t.Errorf("Directory(%q) = %q, want none", uri, got)
 		}
 	}
@@ -114,7 +140,7 @@ func TestAnUnreadableURIGivesNoDirectory(t *testing.T) {
 func TestALocalSessionShortensItsOwnHomeUnderEveryLocalName(t *testing.T) {
 	homes := Homes(false, "/home/dan", "Laptop")
 	for _, uri := range []string{"file:///home/dan/x", "file://localhost/home/dan/x", "file://laptop/home/dan/x"} {
-		if got := Directory(uri, homes); got != "~/x" {
+		if got := Directory(uri, "", homes); got != "~/x" {
 			t.Errorf("Directory(%q) = %q, want ~/x", uri, got)
 		}
 	}
@@ -124,7 +150,7 @@ func TestARemoteSessionNeverShortensWithTheLocalHome(t *testing.T) {
 	if homes := Homes(true, "/home/dan", "laptop"); homes != nil {
 		t.Errorf("a remote session has homes %v", homes)
 	}
-	if got := Directory("file://localhost/home/dan/x", Homes(true, "/home/dan", "laptop")); got != "/home/dan/x" {
+	if got := Directory("file://localhost/home/dan/x", "", Homes(true, "/home/dan", "laptop")); got != "/home/dan/x" {
 		t.Errorf("a remote path became %q", got)
 	}
 	if homes := Homes(false, "", "laptop"); homes != nil {

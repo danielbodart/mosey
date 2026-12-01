@@ -4,6 +4,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/danielbodart/mosey/internal/screen"
 )
@@ -135,4 +136,64 @@ func hex(c interface{ RGBA() (r, g, b, a uint32) }) string {
 		s.WriteByte(digits[v&15])
 	}
 	return s.String()
+}
+
+// runes is a width function of a monospaced font: one cell a rune.
+func runes(s string) int { return utf8.RuneCountInString(s) }
+
+// A subtitle too wide for the bar keeps the container name and the end of
+// the path, and "…" takes the place of the path's start (§3.1). The cut
+// falls before a "/" when a whole last part fits.
+func TestASubtitleTooWideLosesTheStartOfThePathNotTheName(t *testing.T) {
+	s := State{
+		Cwd:       "file://frisket/home/far/src/mosey/cmd",
+		Container: screen.Container{Name: "frisket · trusted"},
+		Home:      "/home/far",
+	}
+	h := Bar(s, false)
+	if h.Subtitle != "frisket · trusted · ~/src/mosey/cmd" {
+		t.Fatalf("subtitle %q", h.Subtitle)
+	}
+	cases := map[int]string{
+		100: "frisket · trusted · ~/src/mosey/cmd",
+		35:  "frisket · trusted · ~/src/mosey/cmd",
+		34:  "frisket · trusted · …/mosey/cmd",
+		31:  "frisket · trusted · …/mosey/cmd",
+		30:  "frisket · trusted · …/cmd",
+		25:  "frisket · trusted · …/cmd",
+		24:  "frisket · trusted · …cmd",
+		22:  "frisket · trusted · …d",
+		21:  "frisket · trusted · …",
+		20:  "frisket · trusted · ~/src/mosey/cmd",
+	}
+	for max, want := range cases {
+		if got := h.Fit(max, runes); got != want {
+			t.Errorf("Fit(%d) = %q, want %q", max, got, want)
+		}
+		if got := h.Fit(max, runes); runes(got) > max && got != h.Subtitle {
+			t.Errorf("Fit(%d) = %q is %d wide", max, got, runes(got))
+		}
+	}
+	// With no container, only the path is cut; a path that tail already
+	// cut is not cut with a second "…".
+	h = Bar(State{Cwd: "file://h/" + strings.Repeat("ab/", 100) + "end"}, false)
+	if got := h.Fit(10, runes); got != "…/ab/end" {
+		t.Errorf("a long path: %q", got)
+	}
+	// A wide rune counts two cells, and the cut keeps the line within
+	// them.
+	wide := func(s string) int {
+		n := 0
+		for _, r := range s {
+			n++
+			if r >= 0x1100 {
+				n++
+			}
+		}
+		return n
+	}
+	h = Bar(State{Cwd: "file://h/漢字漢字/目录"}, false)
+	if got := h.Fit(7, wide); got != "…/目录" || wide(got) > 7 {
+		t.Errorf("wide runes: %q", got)
+	}
 }

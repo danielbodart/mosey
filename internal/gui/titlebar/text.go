@@ -95,15 +95,21 @@ func tail(s string) string {
 }
 
 // Directory is the directory line for an OSC 7 URI (file://host/path).
-// It is "" for a URI that is empty or that it cannot read.
+// It is "" for a URI that is empty or that it cannot read. A path in the
+// home starts with "~".
 //
-// homes maps a host, in lower case, to its home directory. A path in that
-// home starts with "~". The client fills it only with homes it knows. In a
-// local session, it knows its own home, under "", "localhost" and its host
-// name. In a remote session, "" and "localhost" are the remote host, so
-// the local home must not be under them. A host with no entry shows its
-// full path (§3.1).
-func Directory(uri string, homes map[string]string) string {
+// home is the grid's Home: the server measured it from the environment of
+// the far keyboard's program (docs/spec/screen.md §4.9). The path and the
+// home then come from the same side, so home applies whatever host the
+// URI names: a container or a remote host has a host name of its own.
+//
+// homes is the fallback when home is "", for a server that does not
+// measure it. It maps a host, in lower case, to its home directory. The
+// client fills it only with homes it knows. In a local session, it knows
+// its own home, under "", "localhost" and its host name. In a remote
+// session, "" and "localhost" are the remote host, so the local home must
+// not be under them. A host with no entry shows its full path (§3.1).
+func Directory(uri, home string, homes map[string]string) string {
 	const scheme = "file://"
 	if len(uri) < len(scheme) || !strings.EqualFold(uri[:len(scheme)], scheme) {
 		return ""
@@ -121,10 +127,10 @@ func Directory(uri string, homes map[string]string) string {
 	if err != nil {
 		return ""
 	}
-	if home, ok := homes[strings.ToLower(host)]; ok {
-		path = tilde(path, home)
+	if home == "" {
+		home = homes[strings.ToLower(host)]
 	}
-	return tail(path)
+	return tail(tilde(path, home))
 }
 
 // tilde writes home as "~" at the start of path, as a shell prompt does.
@@ -158,4 +164,67 @@ func Homes(remote bool, home, host string) map[string]string {
 		m[strings.ToLower(host)] = home
 	}
 	return m
+}
+
+// Fit is the subtitle that fits in max pixels, where width gives the
+// width of a text in pixels. A subtitle that fits is whole. Else the
+// directory loses its start, not its end, which tells where the shell
+// is: the container name stays, and "…" takes the place of what was cut
+// (§3.1). The cut falls before a "/" if a whole last part of the path
+// fits, so the line shows whole names; else it keeps as much of the
+// last name as fits. If not even the name and "…" fit, the subtitle is
+// whole, and the drawing cuts its end.
+func (h Header) Fit(max int, width func(string) int) string {
+	if h.Subtitle == "" || h.dir == "" || width(h.Subtitle) <= max {
+		return h.Subtitle
+	}
+	prefix := ""
+	if h.name != "" {
+		prefix = h.name + separator
+	}
+	if width(prefix+ellipsis) > max {
+		return h.Subtitle
+	}
+	dir := strings.TrimPrefix(h.dir, ellipsis)
+	fits := func(i int) bool { return width(prefix+ellipsis+dir[i:]) <= max }
+	// The cuts, from the longest end to the shortest: each rune start,
+	// and apart from them each "/" that starts a part.
+	var runes, slashes []int
+	for i := range dir {
+		if i == 0 {
+			continue
+		}
+		runes = append(runes, i)
+		if dir[i] == '/' {
+			slashes = append(slashes, i)
+		}
+	}
+	// The width grows with the text kept, so the first cut that fits
+	// keeps the most.
+	if i, ok := first(slashes, fits); ok {
+		return prefix + ellipsis + dir[i:]
+	}
+	if i, ok := first(runes, fits); ok {
+		return prefix + ellipsis + dir[i:]
+	}
+	return prefix + ellipsis
+}
+
+// first is the first of cuts, in ascending order, for which fits holds,
+// found by bisection: fits holds for every cut after one for which it
+// holds.
+func first(cuts []int, fits func(int) bool) (int, bool) {
+	lo, hi := 0, len(cuts)
+	for lo < hi {
+		mid := (lo + hi) / 2
+		if fits(cuts[mid]) {
+			hi = mid
+		} else {
+			lo = mid + 1
+		}
+	}
+	if lo == len(cuts) {
+		return 0, false
+	}
+	return cuts[lo], true
 }
