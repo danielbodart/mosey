@@ -100,6 +100,13 @@ on the same host.
 - **Decided by Dan on 2026-12-01** (step 7d): the search wraps round at
   each end, shows "wrapped" for a short time, and shows the position,
   for example "3 of 17".
+  Done on 2026-12-01: Enter at the oldest match goes to the newest, and
+  Shift+Enter at the newest goes to the oldest. The bar shows
+  "(wrapped)" for 2 seconds, or until the next key. The position counts
+  from the newest match, so Enter counts up. A count reads each row
+  once: about 0.6 ms for 1000 rows, and 6 ms at the history's cap of
+  10000 rows (BenchmarkCount). The harness checks the wrap and the count
+  in both directions.
 - **Alternate screen (Dan, 2026-12-01, step 7d):** while the program is
   on the alternate screen and does not ask for mouse reports, one wheel
   notch sends three Up or Down keys in the program's cursor-key mode, as

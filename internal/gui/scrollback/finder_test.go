@@ -1,6 +1,7 @@
 package scrollback
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -33,30 +34,77 @@ func TestTypingFindsTheNewestMatch(t *testing.T) {
 	}
 }
 
-func TestOlderAndNewerStepThroughTheMatchesAndStopAtTheEnds(t *testing.T) {
+// at is the finder's match row, its place and whether the last step
+// wrapped.
+type at struct {
+	row      uint64
+	n, total int
+	wrapped  bool
+}
+
+func position(s *Scrollback, g *screen.Grid, f *Finder) at {
+	m, _ := f.Match(s)
+	n, total := f.Position(s, g)
+	return at{m.Row, n, total, f.Wrapped()}
+}
+
+func TestOlderAndNewerStepThroughTheMatchesAndWrapRoundAtTheEnds(t *testing.T) {
 	s, g := finding(t)
 	var f Finder
 	f.Open()
 	f.Type(s, g, "needle")
-	for _, want := range []uint64{5, 3, 1} {
-		if !f.Older(s, g) {
-			t.Fatalf("no older match than row %d", want)
+	if got, want := position(s, g, &f), (at{8, 1, 4, false}); got != want {
+		t.Fatalf("after typing: %+v, want %+v", got, want)
+	}
+	steps := []struct {
+		older bool
+		want  at
+	}{
+		{true, at{5, 2, 4, false}},
+		{true, at{3, 3, 4, false}},
+		{true, at{1, 4, 4, false}},
+		// At the oldest, Enter goes round to the newest.
+		{true, at{8, 1, 4, true}},
+		// At the newest, Shift+Enter goes round to the oldest.
+		{false, at{1, 4, 4, true}},
+		{false, at{3, 3, 4, false}},
+		{false, at{5, 2, 4, false}},
+		{false, at{8, 1, 4, false}},
+		{false, at{1, 4, 4, true}},
+	}
+	for i, st := range steps {
+		var ok bool
+		if st.older {
+			ok = f.Older(s, g)
+		} else {
+			ok = f.Newer(s, g)
 		}
-		if m, _ := f.Match(s); m.Row != want {
-			t.Fatalf("older match on row %d, want %d", m.Row, want)
+		if got := position(s, g, &f); !ok || got != st.want {
+			t.Fatalf("step %d (older %v): %+v, %v; want %+v", i, st.older, got, ok, st.want)
 		}
 	}
-	if f.Older(s, g) {
-		t.Error("found a match older than the oldest")
+	if m, _ := f.Match(s); m.Row != 1 || m.Start != 0 {
+		t.Errorf("match %+v, want row 1 at column 0", m)
 	}
-	if m, _ := f.Match(s); m.Row != 1 {
-		t.Errorf("match on row %d after the oldest, want it to stay on 1", m.Row)
+	f.Type(s, g, " ")
+	if f.Wrapped() {
+		t.Error("typing kept the wrapped mark")
 	}
-	if !f.Newer(s, g) {
-		t.Fatal("no newer match")
+}
+
+func TestOneMatchWrapsRoundToItself(t *testing.T) {
+	s, g := finding(t)
+	var f Finder
+	f.Open()
+	f.Type(s, g, "Needle")
+	if got, want := position(s, g, &f), (at{5, 1, 1, false}); got != want {
+		t.Fatalf("after typing: %+v, want %+v", got, want)
 	}
-	if m, _ := f.Match(s); m.Row != 3 || m.Start != 2 {
-		t.Errorf("newer match %+v, want row 3 at column 2", m)
+	if !f.Older(s, g) || position(s, g, &f) != (at{5, 1, 1, true}) {
+		t.Errorf("Older gives %+v, want the same match, wrapped", position(s, g, &f))
+	}
+	if !f.Newer(s, g) || position(s, g, &f) != (at{5, 1, 1, true}) {
+		t.Errorf("Newer gives %+v, want the same match, wrapped", position(s, g, &f))
 	}
 }
 
@@ -68,9 +116,90 @@ func TestACapitalLetterMakesTheSearchCaseSensitive(t *testing.T) {
 	if m, ok := f.Match(s); !ok || m.Row != 5 {
 		t.Errorf("match %+v, %v; want only row 5", m, ok)
 	}
-	if f.Older(s, g) || f.Newer(s, g) {
-		t.Error("a case-sensitive search found a second match")
+	if _, total := f.Position(s, g); total != 1 {
+		t.Errorf("a case-sensitive search counts %d matches, want 1", total)
 	}
+}
+
+func TestNoMatchIsZeroOfZero(t *testing.T) {
+	s, g := finding(t)
+	var f Finder
+	f.Open()
+	f.Type(s, g, "absent")
+	if n, total := f.Position(s, g); n != 0 || total != 0 {
+		t.Errorf("no match is %d of %d, want 0 of 0", n, total)
+	}
+	if f.Older(s, g) || f.Newer(s, g) || f.Wrapped() {
+		t.Error("a step with no match found one or wrapped")
+	}
+}
+
+func TestThePositionCountsAgainWhenTheScreenChanges(t *testing.T) {
+	s, g := finding(t)
+	var f Finder
+	f.Open()
+	f.Type(s, g, "needle")
+	f.Older(s, g) // row 5
+	if n, total := f.Position(s, g); n != 2 || total != 4 {
+		t.Fatalf("%d of %d, want 2 of 4", n, total)
+	}
+	g2 := screenOf(t, 12, "needle a", "needle 8")
+	if n, total := f.Position(s, g2); n != 3 || total != 5 {
+		t.Errorf("with a second match on the screen: %d of %d, want 3 of 5", n, total)
+	}
+}
+
+func TestCountingAThousandRowsAllocatesNothing(t *testing.T) {
+	s, g := thousand()
+	q := Query{Text: "needle-"}
+	allocs := testing.AllocsPerRun(10, func() { s.Count(g, q, Pos{Row: 500}) })
+	if allocs != 0 {
+		t.Errorf("Count allocates %v times over 1000 rows, want 0", allocs)
+	}
+	if newer, total := s.Count(g, q, Pos{Row: 500}); total != 10 || newer != 5 {
+		t.Errorf("Count gives %d of %d, want 5 of 10", newer, total)
+	}
+}
+
+// thousand is a history of 1000 rows of 70 columns, with needle-N on
+// every hundredth, and an empty screen after it.
+func thousand() (*Scrollback, *screen.Grid) {
+	var lines [][]screen.Cell
+	for i := range 1000 {
+		word := "row"
+		if i%100 == 50 {
+			word = "needle"
+		}
+		lines = append(lines, line(fmt.Sprintf("%s-%d %s", word, i, strings.Repeat("x", 60))))
+	}
+	var s Scrollback
+	s.Add(history(1000, lines))
+	return &s, screen.NewGrid(80, 24)
+}
+
+// BenchmarkCount is the count after a step of a search through 1000
+// rows of history (§3.2, step 7d), and through the history's cap.
+func BenchmarkCount(b *testing.B) {
+	s, g := thousand()
+	q := Query{Text: "needle-", IgnoreCase: true}
+	b.Run("1000 rows", func(b *testing.B) {
+		for b.Loop() {
+			s.Count(g, q, Pos{Row: 500})
+		}
+	})
+	var full Scrollback
+	for next := uint64(1000); full.Len() < MaxLines; next += 1000 {
+		h := history(next, nil)
+		for i := range 1000 {
+			h.Lines = append(h.Lines, s.Row(uint64(i)).Cells)
+		}
+		full.Add(h)
+	}
+	b.Run("MaxLines rows", func(b *testing.B) {
+		for b.Loop() {
+			full.Count(g, q, Pos{Row: 500})
+		}
+	})
 }
 
 func TestBackspaceRemovesARuneAndSearchesAgain(t *testing.T) {

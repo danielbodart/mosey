@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"gioui.org/io/key"
 
@@ -24,6 +25,12 @@ import (
 // usual setting of desktop terminals.
 const wheelRow = wheelStep / 3
 
+// wrapShow is how long the search bar shows "wrapped" after a step that
+// went round an end [D]: long enough to read one word, short enough that
+// it is gone by the next step or so. The next step or key clears it
+// too.
+const wrapShow = 2 * time.Second
+
 // view is what one frame draws: the screen, and the rows of the history
 // and the screen that the view shows, with the selection and the search
 // match on them.
@@ -39,11 +46,16 @@ type view struct {
 	sel  bool
 
 	// finding is set while the search is open, with its text and its
-	// match, if found.
-	finding bool
-	query   string
-	match   scrollback.Match
-	found   bool
+	// match, if found: number n of total, from the newest. wrapped is
+	// set while the bar says that the last step went round an end, and
+	// wrapUntil is when it stops.
+	finding   bool
+	query     string
+	match     scrollback.Match
+	found     bool
+	n, total  int
+	wrapped   bool
+	wrapUntil time.Time
 
 	// linked is set when the pointer is on a link: link, on the view's
 	// row linkRow (G15).
@@ -72,6 +84,9 @@ func (w *window) snapshot() view {
 	if w.find.IsOpen() {
 		v.finding, v.query = true, w.find.Text()
 		v.match, v.found = w.find.Match(h)
+		v.n, v.total = w.find.Position(h, v.g)
+		v.wrapUntil = w.wrapUntil
+		v.wrapped = w.find.Wrapped() && time.Now().Before(w.wrapUntil)
 	}
 	w.hoverLink(&v)
 	return v
@@ -154,6 +169,10 @@ func (w *window) historyKey(e key.Event) bool {
 			// nothing while the search is open.
 			return true
 		}
+		w.wrapUntil = time.Time{}
+		if w.find.Wrapped() {
+			w.wrapUntil = time.Now().Add(wrapShow)
+		}
 		w.showMatch(rows, found)
 		return true
 	}
@@ -188,6 +207,7 @@ func (w *window) findText(text string) {
 		return
 	}
 	found := w.find.Type(&w.history, w.grid, text)
+	w.wrapUntil = time.Time{}
 	w.showMatch(max(w.screenRows()-1, 1), found)
 }
 
@@ -204,7 +224,8 @@ func (w *window) showMatch(rows int, found bool) {
 		if r, ok := w.history.Line(w.grid, m.Row); ok {
 			text = rowText(r)
 		}
-		keylogf("find text=%q found=%v match=%v row=%q", w.find.Text(), found, ok, text)
+		n, total := w.find.Position(&w.history, w.grid)
+		keylogf("find text=%q found=%v match=%v row=%q at=%d/%d wrapped=%v", w.find.Text(), found, ok, text, n, total, w.find.Wrapped())
 	}
 	w.w.Invalidate()
 }

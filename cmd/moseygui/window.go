@@ -5,6 +5,7 @@ import (
 	"log"
 	"runtime/debug"
 	"sync"
+	"time"
 
 	gioapp "gioui.org/app"
 	"gioui.org/font"
@@ -86,6 +87,9 @@ type window struct {
 	// mu, because a search reads the history.
 	history scrollback.Scrollback
 	find    scrollback.Finder
+	// wrapUntil is when the search bar stops showing "wrapped", after a
+	// step that went round an end (§3.2).
+	wrapUntil time.Time
 	// remote is the client's own remote fact, and homes the homes that
 	// the directory line knows (SetRemote in bar.go).
 	remote bool

@@ -355,12 +355,15 @@ finish
 # row-300, with needle-50, needle-150 and needle-250 after the rows of
 # those numbers, so most of it goes into the window's own history. The
 # key log says where the view is ("view offset=N top=TEXT") and what the
-# search found ("find text=... row=TEXT").
+# search found ("find text=... row=TEXT at=N/M wrapped=BOOL"). The typed
+# loop writes nee''dle, so that its own line holds no match.
 #   - Shift+Page Up and Page Down, and the wheel, scroll.
 #   - A double-click on the view's top row, a history row, selects its
 #     word, and a middle-click pastes it.
-#   - Ctrl+Shift+F and "needle-" find the newest match. Enter goes to
-#     older matches, Shift+Enter to newer ones, and Esc closes the search.
+#   - Ctrl+Shift+F and "needle-" find the newest match, 1 of 3. Enter
+#     goes to older matches, and at the oldest wraps round to the newest.
+#     Shift+Enter goes to newer ones, and at the newest wraps round to
+#     the oldest. Esc closes the search.
 #   - A key for the program puts the view back at the bottom.
 log="$out/moseygui-scroll.log"
 start
@@ -370,8 +373,11 @@ size=$(sed -n 's/.*keylog: cell \([0-9.]*\)x\([0-9]*\)$/\1 \2/p' "$log" | head -
 viewed() { grep 'keylog: view ' "$log" | tail -1 | grep -q -- "$1"; }
 # found TEXT ROW: the key log's last search line says that the search for
 # TEXT shows a match on the row ROW.
-found() { grep 'keylog: find ' "$log" | tail -1 | grep -qF "find text=\"$1\" found=true match=true row=\"$2\""; }
-wtype "i=1; while [ \$i -le 300 ]; do echo row-\$i; [ \$((i % 100)) = 50 ] && echo needle-\$i; i=\$((i + 1)); done" -k Return
+found() { grep 'keylog: find ' "$log" | tail -1 | grep -qF "find text=\"$1\" found=true match=true row=\"$2\" "; }
+# foundat ROW N WRAPPED: the key log's last search line shows the match on
+# ROW, as number N of 3, and says whether the step wrapped round.
+foundat() { grep 'keylog: find ' "$log" | tail -1 | grep -qF "row=\"$1\" at=$2/3 wrapped=$3"; }
+wtype "i=1; while [ \$i -le 300 ]; do echo row-\$i; [ \$((i % 100)) = 50 ] && echo nee''dle-\$i; i=\$((i + 1)); done" -k Return
 waitfor "output row-300" line "row-300"
 waitfor "prompt after row-300" prompt
 rows=$(wc -l <"$screen")
@@ -401,13 +407,18 @@ wtype -M ctrl -M shift f -m shift -m ctrl
 waitfor "the search open" counted 'find open$' 1
 wtype "needle-"
 waitfor "the newest match" found needle- needle-250
+waitfor "the newest match as 1 of 3" foundat needle-250 1 false
 wtype -k Return
-waitfor "an older match" found needle- needle-150
+waitfor "an older match" foundat needle-150 2 false
 wtype -k Return
-waitfor "the oldest output match" found needle- needle-50
+waitfor "the oldest match" foundat needle-50 3 false
 waitfor "the view on needle-50" viewed 'offset=[1-9]'
+wtype -k Return
+waitfor "the wrap from the oldest to the newest" foundat needle-250 1 true
 wtype -M shift -k Return -m shift
-waitfor "a newer match" found needle- needle-150
+waitfor "the wrap from the newest to the oldest" foundat needle-50 3 true
+wtype -M shift -k Return -m shift
+waitfor "a newer match" foundat needle-150 2 false
 grim "$out/moseygui-scroll.png"
 wtype -k Escape
 waitfor "the search closed" counted 'find closed$' 1

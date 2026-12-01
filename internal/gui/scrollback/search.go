@@ -98,6 +98,50 @@ func (s *Scrollback) Find(g *screen.Grid, q Query, from Pos, backward bool) (Mat
 	}
 }
 
+// Count counts the matches of q in the history and then in g's rows, as
+// Find finds them one by one. total is all of them, and newer is the
+// number that start at or after at. So the match at at is number newer
+// of total, counted from the newest: the search bar's "3 of 17" (§3.2).
+//
+// It reads each row once, in place, as Find does, and allocates nothing
+// but the folded query, so the window can count again after each step
+// and each new screen (BenchmarkCount).
+func (s *Scrollback) Count(g *screen.Grid, q Query, at Pos) (newer, total int) {
+	if q.Text == "" {
+		return 0, 0
+	}
+	needle := q.Text
+	if q.IgnoreCase {
+		needle = fold(needle)
+	}
+	n := s.dropped
+	count := func(cells []screen.Cell) {
+		for col := -1; ; {
+			m, ok := findInRow(cells, needle, q.IgnoreCase, col, false)
+			if !ok {
+				return
+			}
+			total++
+			if n > at.Row || n == at.Row && m.Start >= at.Col {
+				newer++
+			}
+			col = m.Start
+		}
+	}
+	for i := range s.rows {
+		count(s.rows[i].Cells)
+		n++
+	}
+	if g != nil {
+		_, rows := g.Size()
+		for y := range rows {
+			count(g.Row(y))
+			n++
+		}
+	}
+	return newer, total
+}
+
 // findInRow gives the first match in cells that starts after column col,
 // or, backward, the last that starts before it. needle is already folded
 // if ignoreCase is set.

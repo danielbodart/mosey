@@ -266,6 +266,18 @@ func checkFind(t *testing.T, s *Scrollback, g *screen.Grid, src *source) {
 	if ok != wantOK || m != want {
 		t.Fatalf("Find(%q, %+v, backward %v) = %+v, %v; the reference finds %+v, %v", q.Text, from, backward, m, ok, want, wantOK)
 	}
+	// Count agrees with the reference's list of every match.
+	newer, total := s.Count(g, q, from)
+	all := referenceMatches(s, g, q)
+	wantNewer := 0
+	for _, m := range all {
+		if m.Row > from.Row || m.Row == from.Row && m.Start >= from.Col {
+			wantNewer++
+		}
+	}
+	if total != len(all) || newer != wantNewer {
+		t.Fatalf("Count(%q, %+v) = %d of %d; the reference counts %d of %d", q.Text, from, newer, total, wantNewer, len(all))
+	}
 	if !ok {
 		return
 	}
@@ -292,8 +304,30 @@ func rowOf(s *Scrollback, g *screen.Grid, n uint64) []screen.Cell {
 // whole cells in every row, in order, and compares the run's text with
 // the query.
 func referenceFind(s *Scrollback, g *screen.Grid, q Query, from Pos, backward bool) (Match, bool) {
-	if q.Text == "" {
+	all := referenceMatches(s, g, q)
+	before := func(m Match) bool { return m.Row < from.Row || m.Row == from.Row && m.Start < from.Col }
+	after := func(m Match) bool { return m.Row > from.Row || m.Row == from.Row && m.Start > from.Col }
+	if backward {
+		for i := len(all) - 1; i >= 0; i-- {
+			if before(all[i]) {
+				return all[i], true
+			}
+		}
 		return Match{}, false
+	}
+	for _, m := range all {
+		if after(m) {
+			return m, true
+		}
+	}
+	return Match{}, false
+}
+
+// referenceMatches is every match of q, in order: every run of whole
+// cells in every row whose text is the query.
+func referenceMatches(s *Scrollback, g *screen.Grid, q Query) []Match {
+	if q.Text == "" {
+		return nil
 	}
 	want := q.Text
 	if q.IgnoreCase {
@@ -321,20 +355,5 @@ func referenceFind(s *Scrollback, g *screen.Grid, q Query, from Pos, backward bo
 			}
 		}
 	}
-	before := func(m Match) bool { return m.Row < from.Row || m.Row == from.Row && m.Start < from.Col }
-	after := func(m Match) bool { return m.Row > from.Row || m.Row == from.Row && m.Start > from.Col }
-	if backward {
-		for i := len(all) - 1; i >= 0; i-- {
-			if before(all[i]) {
-				return all[i], true
-			}
-		}
-		return Match{}, false
-	}
-	for _, m := range all {
-		if after(m) {
-			return m, true
-		}
-	}
-	return Match{}, false
+	return all
 }

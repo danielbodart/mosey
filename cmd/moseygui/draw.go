@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"image"
 	"image/color"
 	"math"
@@ -212,7 +213,9 @@ func (w *window) drawCursor(gtx layout.Context, v view) {
 }
 
 // drawFind draws the search bar over the bottom row while the search is
-// open (§3.2): the text the user types, and whether a match shows.
+// open (§3.2): the text the user types, the match's place ("3 of 17"),
+// "wrapped" for a short time after a step went round an end, or "not
+// found".
 func (w *window) drawFind(gtx layout.Context, v view) {
 	if !v.finding || len(v.rows) == 0 {
 		return
@@ -220,8 +223,16 @@ func (w *window) drawFind(gtx layout.Context, v view) {
 	cols, _ := v.g.Size()
 	y := len(v.rows) - 1
 	bar := "Find: " + v.query
-	if !v.found && v.query != "" {
-		bar += "  (not found)"
+	switch {
+	case v.found && v.total > 0:
+		bar += fmt.Sprintf("   %d of %d", v.n, v.total)
+	case v.query != "":
+		bar += "   (not found)"
+	}
+	if v.wrapped {
+		bar += "   (wrapped)"
+		// Draw again when the word must go.
+		gtx.Execute(op.InvalidateCmd{At: v.wrapUntil})
 	}
 	st := cellStyle{fg: theme.Foreground, bg: theme.Selection}
 	paint.FillShape(gtx.Ops, st.bg, clip.Rect(w.cells(0, y, cols)).Op())
