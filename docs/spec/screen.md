@@ -1580,10 +1580,13 @@ creates it at the clamped size and sets it up as follows. Each item is
   server's.
 - **Kitty file uploads refused** (`SetKittyFilesElsewhere(true)`).
   Graphics queries are answered "unsupported" (§4.5).
-- **Kitty keyboard protocol disabled** in slice 1, so
-  `Modes.KittyKeyboard` stays 0. The client can only mirror it if the
-  user's terminal supports it, and the client line doesn't carry that yet
-  (§11 item 8). The field and its byte in MODES are reserved now.
+- **Kitty keyboard protocol always on** (since 2026-12-01,
+  `docs/plans/gui-and-platforms.md` G17). The emulator answers the
+  program's query, and `Modes.KittyKeyboard` carries the program's flags
+  to every client. Each client sends the codes that the program asked
+  for as well as it can. The terminal client does not write them to the
+  local terminal yet (§8.5), so in a terminal without kitty support the
+  program gets legacy codes, as before.
 - **Colour queries** (OSC 4/10/11) are answered from `Options.Colors`
   (`SetReportColors`). `SetColors` (the `emu.Recolorer` interface)
   changes them after `New`, when another client attaches (G7,
@@ -1986,7 +1989,7 @@ local input is the user's own, not remote data (§11 item 6).
 | `FocusEvents` | `CSI ? 1004 h` / `l` |
 | `Mouse` | reset the old mode (`CSI ? 1000/1002/1003 l`), then set the new one (`h`) unless it is `MouseOff` |
 | `MouseEncoding` | `CSI ? 1006 h` / `l` |
-| `KittyKeyboard` | not written in slice 1 (§6.1) |
+| `KittyKeyboard` | not written yet: a later step pushes the flags to a local terminal with kitty support, or translates legacy keys (G17) |
 | `AltScreen` | `CSI ? 1049 h` / `l`, then a full redraw. The local terminal is on its alternate screen exactly while the remote program is on its own, so a full-screen program's screen never mixes into the local history, and the wheel does there what it does for a local full-screen program (scrollback slice; before it, the client was always on its own alternate screen) |
 
 ### 8.6 `Enter`, `Leave`, `Invalidate`
@@ -2460,9 +2463,9 @@ agreed first).
 7. **`NewGrid(0, 0)` is SSP version 0** (§2.3). `NewGrid`'s doc comment
    should say so, and that the zero values, with the cursor not visible,
    are the starting point.
-8. **The client's keyboard capability.** The kitty keyboard protocol is
-   off in slice 1 (§6.1) until `ClientLine` says whether the user's
-   terminal supports it. Owner: bootstrap.
+8. **The client's keyboard capability.** Closed on 2026-12-01: no
+   `ClientLine` field. The protocol is always on, and each client adapts
+   (§6.1, `docs/plans/gui-and-platforms.md` G17).
 9. **What SSP does when `Apply` fails** on the client. This spec
    recommends ending the session (§5.9). `ssp.md` decides how the error
    reaches `client.Session`, since an instruction that never applies would

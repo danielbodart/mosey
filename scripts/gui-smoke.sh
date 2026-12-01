@@ -151,9 +151,10 @@ waitfor "output after-$n" line "after-$n"
 grim "$out/moseygui.png"
 finish
 
-# The kitty keyboard protocol (§3.5), in a second session. The server
-# does not pass a program's kitty flags yet, so MOSEYGUI_KITTY sets them
-# in the window: 3 is Disambiguate and ReportEvents. Text keys and plain
+# The kitty keyboard protocol (§3.5), in a second session. The command
+# pushes the kitty flags 3 (Disambiguate and ReportEvents) as a program
+# does. The server's emulator sends them to the window in Modes (G17), so
+# this checks the whole path, not the window alone. Text keys and plain
 # Enter stay as they are, so the shell still takes typed commands.
 #
 # The command puts the terminal in raw mode, says so, and keeps the next
@@ -163,8 +164,8 @@ finish
 # Enter's release sends nothing without ReportAllKeys. The shell then
 # shows the bytes in hex.
 log="$out/moseygui-kitty.log"
-start MOSEYGUI_KITTY=3
-wtype "stty raw -echo; printf 'kitty-$n\\r\\n'; head -c 25 >$HARNESS_DIR/keys; stty sane; echo got-\$(od -An -tx1 $HARNESS_DIR/keys | tr -d ' \\n')" -k Return
+start
+wtype "printf '\\033[>3u'; stty raw -echo; printf 'kitty-$n\\r\\n'; head -c 25 >$HARNESS_DIR/keys; stty sane; printf '\\033[<u'; echo got-\$(od -An -tx1 $HARNESS_DIR/keys | tr -d ' \\n')" -k Return
 waitfor "output kitty-$n" line "kitty-$n"
 wtype -M shift -k Return -m shift -M ctrl -k Return -m ctrl -k Up
 want=got-1b5b31333b3275

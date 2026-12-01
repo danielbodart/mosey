@@ -41,6 +41,7 @@ With software rendering, a key reached the frame in a median of 2.3 ms.
 | G13 | **Two stages on each platform (Dan, 2026-11-30).** First the terminal client works in the platform's own terminal: GNOME Terminal, Terminal.app or iTerm2, Windows Terminal, Termux. Then moseygui adds the extended features (§3). The terminal client stays fully supported after moseygui arrives. iOS has no stage 1, because an iOS app cannot run another program's binary. State on 2026-11-30: stage 1 is done on Linux, macOS and Android (Termux). | A bug in stage 1 is in the client or the network code. A bug that appears only in stage 2 is in the GUI. The terminal client is the fallback on every platform, as the static `mosey` is on Linux (G1). |
 | G14 | **A fork of Gio (Dan, 2026-11-30).** The fork is on Dan's GitHub account and starts from Gio main, not v0.10.3. `cmd/moseygui/go.mod` pins it by commit with `replace`. Each patch also goes upstream to Gio. The patches: (1) remove the lavapipe skip; (2) the Wayland primary selection; (3) Wayland file drop, into main's `input.DropEvent`; (4) only if main does not do it: ask for client-side decorations at window creation. **State on 2026-12-01:** all four are on the fork's `mosey` branch: (1) 2c135f46, (2) f31f02c9, (3) 36968a74, (4) 4f7c9b11. Main asks for a decoration mode only when the option changes, not at creation, so (4) was needed. A fifth patch, adc3c566, fixes GO7. None is upstream yet. moseygui pins 4f7c9b11. It uses (2) since 2026-12-01, but does not use (3) or (4) yet. | Gio lacks these on Wayland (S8 §6). Main already has the decoration request, file drop on macOS and Windows, and the Android foreground service that S9 needs. G12 allowed for a fork. With G2's own module, the fork does not touch `mosey`. |
 | G15 | **Links: http and https only in v1 (Dan, 2026-11-30).** Ctrl+click opens a link. The URL shows when the pointer is on it. Other schemes do nothing. | The OSC 8 spec requires only http and https. Ghostty had an advisory (GHSA-cw69-wm67-5pv8) for links that opened local files and custom schemes. More schemes can come later, as other terminals allow them. |
+| G17 | **Kitty keys are always on in the server; each client adapts (Dan, 2026-12-01).** The server's emulator answers the kitty query and sends the program's flags to every client in `Modes.KittyKeyboard`. Thus every program sees a terminal that supports kitty keys. (1) moseygui encodes kitty codes itself. (2) The terminal client in a local terminal with kitty support sends the program's flags to that terminal and forwards its codes. (3) The terminal client in a local terminal without it (GNOME Console, VTE) decodes the legacy bytes into key events and encodes them again with `internal/gui/keys`. The decoder has a fuzz target. (1) is done (2026-12-01). (2) and (3) are one later task for the terminal client, not moseygui v1. | A program decides at its start if it can use kitty keys, and keeps that decision. A capability in the client line (`screen.md` §11 item 8) cannot follow clients that attach later, and it needs a protocol field. Translation cannot add what the legacy bytes lose (Shift+Enter is `\r`, Esc+x is Alt+x, no key releases). It does give the program the codes that it asked for. The client does it, not the server: the client sees how the bytes arrive, so it can tell Esc then x from Alt+x, and it knows its local terminal. |
 | G16 | **The window queues keys and never drops one.** | Input flow control (`ssp.md` §10.1) stops the client's reads while 64 KiB of input waits on the server. Under a terminal, the keys wait in the pty, and other terminals queue them too. The S8 spike dropped them, which is a fault. |
 
 ## 3. moseygui v1
@@ -142,10 +143,10 @@ on the same host.
 - **Kitty keyboard protocol:** while the program asks for it
   (`Modes.KittyKeyboard`), moseygui sends kitty key codes. Then Claude
   Code and other programs get Shift+Enter and Ctrl+Enter.
-  The window sends kitty codes since 2026-12-01, and the harness checks
-  them. The server does not pass a program's flags yet
-  (`screen.md` §6.1 and §11 item 8), so until it does, only the test aid
-  `MOSEYGUI_KITTY` turns them on. Gio gives no Caps Lock or Num Lock.
+  The window sends kitty codes since 2026-12-01. The server passes a
+  program's flags since then too (G17), and the harness checks the whole
+  path: the shell pushes the flags, and the window sends the codes.
+  Gio gives no Caps Lock or Num Lock.
 - IME and compose keys work, through Wayland text-input-v3. Gio sends IME
   text only to a widget that opens the text input and answers Gio's
   snippet and selection requests (S8 §5).
@@ -329,6 +330,7 @@ Each step says who does it:
 | 6 | **Workflow A, moseygui v1 cores:** the `internal/gui` packages (§3.8) for keys, mouse, selection, scrollback and search, the paste filter, links, and the title bar. Each package: implement, test, fuzz, adversarial review. Then one serial agent connects each to the window and checks it in the harness. | Workflow | The packages are independent pure Go. The connection into `cmd/moseygui` is serial, because all of it changes one file. |
 | 7 | **The Gio fork patches:** primary selection, file drop, client-side decorations. | Agent | C and cgo. It does not suit the pure-Go workflow. |
 | 8 | Font zoom, the desktop entry (G9). Then Dan's daily use (G10). | Main | Small. Dan's eyes are the check. |
+| 8a | **Kitty keys in the terminal client (G17 (2) and (3)):** push the program's flags to a local terminal with kitty support, and translate legacy bytes in one without it. | Agent | Pure Go, in `internal/client`. The encoder already exists. |
 | 9 | **Workflow B, S10 SSH in Go:** the `ssh_config` parser, the host-key check, the client and agent forwarding, an end-to-end test on a throwaway `sshd`. | Workflow, during step 8's daily use | Attacker input. No device needed. It blocks Android and Windows. |
 | 10 | moseygui on macOS: one binary (G1), on dan-mac. | Main | Needs dan-mac. |
 | 11 | S9, Android. | Main | Needs the phone. |

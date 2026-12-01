@@ -26,11 +26,6 @@
 // the screen's text rows to PATH. The headless harness
 // (scripts/gui-harness.sh) waits on it, for example until the prompt
 // shows, rather than wait for a fixed time (GO6).
-//
-// MOSEYGUI_KITTY=N is a test aid: the window encodes keys as if the
-// program had set the kitty keyboard flags N (§3.5). The server does not
-// pass a program's flags yet, so the harness uses it to check the kitty
-// encoder in the real window.
 package main
 
 import (

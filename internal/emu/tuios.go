@@ -25,8 +25,9 @@ const writeChunk = 4 << 10
 //     clusters and widths are the server's;
 //   - kitty file uploads are refused and kitty graphics go unanswered, sixel
 //     is not advertised: no graphics reaches the client (D9);
-//   - the kitty keyboard protocol is off, until the client can say whether
-//     the user's terminal has it;
+//   - the kitty keyboard protocol is always on, and the program's flags go
+//     to the client in Modes. Each client gives the program the codes it
+//     asked for as well as it can (docs/plans/gui-and-platforms.md G17);
 //   - colour queries are answered with the client's colours;
 //   - OSC 666's container mark, a nested mosey's remote mark and OSC 7's
 //     directory are kept, through the allow-list, from tuios' PrivateOSC
@@ -42,7 +43,6 @@ func New(cols, rows int, opts Options) (Emulator, error) {
 	e.t.SetKittyFilesElsewhere(true)
 	e.t.SetKittyUploadAnswers(false)
 	e.t.SetSixelAdvertised(nil)
-	e.t.DisableKittyKeyboardProtocol()
 	e.setColors(opts.Colors)
 	e.t.SetCallbacks(vt.Callbacks{
 		Bell: func() { e.bell++ },
@@ -441,6 +441,9 @@ func (e *tuios) modes() screen.Modes {
 	if m[1006] {
 		out.MouseEncoding = screen.MouseSGR
 	}
+	// The kitty spec has five flags; any other bit a program sets is not
+	// one the client can honour, and Grid.Valid refuses it.
+	out.KittyKeyboard = uint8(e.t.KittyKeyboardFlags() & 0x1f)
 	return out
 }
 

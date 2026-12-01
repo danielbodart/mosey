@@ -3,7 +3,6 @@ package main
 import (
 	"log"
 	"os"
-	"strconv"
 	"unicode/utf8"
 
 	"gioui.org/io/key"
@@ -20,19 +19,6 @@ func keylogf(format string, args ...any) {
 		log.Printf("keylog: "+format, args...)
 	}
 }
-
-// kittyFlags is MOSEYGUI_KITTY (main.go), a test aid: the window encodes
-// keys as if the program had set these kitty flags. The server's
-// emulator does not pass a program's flags yet (docs/spec/screen.md §6.1
-// and §11 item 8), so without it no program can turn the kitty encoder
-// on.
-var kittyFlags = func() keys.KittyFlags {
-	n, err := strconv.ParseUint(os.Getenv("MOSEYGUI_KITTY"), 10, 8)
-	if err != nil {
-		return 0
-	}
-	return keys.KittyFlags(n) & 31
-}()
 
 // named is the keys package's name for each Gio key name it encodes.
 var named = map[key.Name]keys.Key{
@@ -59,12 +45,10 @@ var named = map[key.Name]keys.Key{
 func (w *window) input(gtx layout.Context, tag *int) {
 	gtx.Execute(key.FocusCmd{Tag: tag})
 	w.mu.Lock()
-	modes := keys.Modes{Kitty: kittyFlags}
+	var modes keys.Modes
 	if w.grid != nil {
 		modes.AppCursor = w.grid.Modes.AppCursorKeys
-		if f := keys.KittyFlags(w.grid.Modes.KittyKeyboard); f != 0 {
-			modes.Kitty = f
-		}
+		modes.Kitty = keys.KittyFlags(w.grid.Modes.KittyKeyboard)
 	}
 	w.mu.Unlock()
 	// The window takes Super keys only while the program asks for kitty

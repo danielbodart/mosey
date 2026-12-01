@@ -96,6 +96,30 @@ func TestTheModesTheClientMirrors(t *testing.T) {
 	}
 }
 
+func TestTheProgramsKittyKeyboardFlagsReachTheClient(t *testing.T) {
+	e := newEmu(t, 20, 5)
+	e.Write([]byte("\x1b[?u"))
+	if r := string(e.TakeReplies()); r != "\x1b[?0u" {
+		t.Fatalf("the query got %q, want an answer that kitty keys are supported", r)
+	}
+	e.Write([]byte("\x1b[>1u\x1b[>11u"))
+	if m := snapshot(t, e).Modes; m.KittyKeyboard != 11 {
+		t.Fatalf("after two pushes the flags are %d, want 11", m.KittyKeyboard)
+	}
+	e.Write([]byte("\x1b[?u"))
+	if r := string(e.TakeReplies()); r != "\x1b[?11u" {
+		t.Fatalf("the query got %q", r)
+	}
+	e.Write([]byte("\x1b[<u"))
+	if m := snapshot(t, e).Modes; m.KittyKeyboard != 1 {
+		t.Fatalf("after a pop the flags are %d, want 1", m.KittyKeyboard)
+	}
+	e.Write([]byte("\x1b[<u"))
+	if m := snapshot(t, e).Modes; m.KittyKeyboard != 0 {
+		t.Fatalf("after the last pop the flags are %d, want 0", m.KittyKeyboard)
+	}
+}
+
 func TestCursorShapeAndVisibility(t *testing.T) {
 	e := newEmu(t, 20, 5)
 	if c := snapshot(t, e).Cursor; c.Shape != 0 || !c.Visible {
