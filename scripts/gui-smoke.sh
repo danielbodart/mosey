@@ -9,11 +9,11 @@
 # (§3.3), a fifth the scrollback and its search (§3.2), a sixth
 # Ctrl+Shift+V and bracketed paste (§3.3), and a seventh the links and
 # the right-click menu (G15, §3.6, §3.3), and an eighth the title bar
-# (§3.1). It saves the screenshots as OUT/moseygui.png,
+# (§3.1), and a file drop (§3.6). It saves the screenshots as OUT/moseygui.png,
 # OUT/moseygui-kitty.png, OUT/moseygui-mouse.png,
 # OUT/moseygui-select.png, OUT/moseygui-scroll.png,
-# OUT/moseygui-paste.png, OUT/moseygui-links.png and
-# OUT/moseygui-bar.png.
+# OUT/moseygui-paste.png, OUT/moseygui-links.png,
+# OUT/moseygui-drop.png and OUT/moseygui-bar.png.
 #
 # usage: scripts/gui-smoke.sh [BIN [OUT]]
 #   BIN: the directory with moseygui and the static mosey (G4: moseygui
@@ -38,12 +38,14 @@ fi
 screen="$HARNESS_DIR/screen"
 # shiftpid is the wtype that holds Shift in the mouse check. It sleeps
 # and does not see sway end, so a failed run stops it here. copypid is
-# the wl-copy that holds the clipboard in the paste check.
-shiftpid="" copypid=""
+# the wl-copy that holds the clipboard in the paste check, and dragpid
+# the drag source in the file drop check.
+shiftpid="" copypid="" dragpid=""
 
 fail() {
   [ -z "$shiftpid" ] || kill "$shiftpid" 2>/dev/null || true
   [ -z "$copypid" ] || kill "$copypid" 2>/dev/null || true
+  [ -z "$dragpid" ] || kill "$dragpid" 2>/dev/null || true
   echo "gui-smoke: $*" >&2
   echo "--- screen:" >&2
   cat "$screen" >&2 2>/dev/null || true
@@ -611,6 +613,85 @@ wtype -k Return
 waitfor "output menu-$word" line "menu-$word"
 finish
 
+# The file drop (§3.6), in its own session. dragsrc (scripts/dragsrc)
+# is a small window that offers two paths as a file manager does, as
+# text/uri-list and text/plain. One path has a space and a single quote.
+# A press on it starts the drag, and vpointer moves the pointer onto
+# moseygui and releases it there. dragsrc's own log says each step.
+#   - The window pastes each path quoted for the shell, after a typed
+#     "echo drop-N ", and nothing runs: the command line shows the
+#     quoted paths, and the shell gives no output and no new prompt.
+#   - Enter then runs the line, and the shell prints the paths as they
+#     are, so the quotes were right.
+# dragsrc floats, so moseygui keeps the output's whole width. A click on
+# dragsrc takes the keyboard focus, so the harness gives it back to
+# moseygui before a key.
+log="$out/moseygui-drop.log"
+drop="$HARNESS_DIR/drop"
+mkdir -p "$drop"
+odd="$drop/it's a file-$n.txt" plain="$drop/plain-$n"
+touch "$odd" "$plain"
+swaymsg 'for_window [app_id="mosey-dragsrc"] floating enable' >/dev/null
+start
+dragged="$HARNESS_DIR/dragsrc.log"
+dragsrc "$odd" "$plain" >"$dragged" 2>&1 &
+dragpid=$!
+# dragsays TEXT: dragsrc's log has the line TEXT.
+dragsays() { grep -qxF "$1" "$dragged"; }
+# rectof PID: the x, y, width and height on the output of the window of
+# PID, from sway.
+rectof() { swaymsg -t get_tree | jq -r --argjson pid "$1" '.. | objects | select(.pid? == $pid) | "\(.rect.x) \(.rect.y) \(.rect.width) \(.rect.height)"'; }
+waitfor "dragsrc's window" dragsays ready
+# focused: sway gives moseygui the keyboard focus again, and its key log
+# says that keys reach it. sway's tree is the authority: the key log's
+# last line may be from before dragsrc took the focus.
+focused() {
+  swaymsg "[pid=$gui] focus" >/dev/null 2>&1 &&
+    [ "$(swaymsg -t get_tree | jq '.. | objects | select(.focused? == true) | .pid')" = "$gui" ] &&
+    ready
+}
+waitfor "the focus back on moseygui" focused
+# A short prompt, so that the command line with both paths fits on one
+# row of the screen.
+wtype "PS1='\$ '" -k Return
+waitfor "the short prompt" line '$'
+wtype "echo drop-$n "
+waitfor "the typed echo drop-$n" typed "echo drop-$n"
+read -r x y wd ht < <(rectof "$dragpid")
+[ -n "$ht" ] || fail "no window of dragsrc in sway's tree"
+rawpointer move $((x + wd / 2)) $((y + ht / 2))
+waitfor "the pointer on dragsrc" dragsays enter
+rawpointer press left
+waitfor "the drag's start" dragsays "drag started"
+# Onto moseygui, left of dragsrc's window: moseygui accepts the list.
+rawpointer move $((x / 2)) $((y + ht / 2))
+waitfor "moseygui's accept" dragsays "target text/uri-list"
+rawpointer release left
+status=0
+wait "$dragpid" || status=$?
+dragpid=""
+[ "$status" -eq 0 ] || fail "dragsrc ended with status $status: $(cat "$dragged")"
+dragsays "sent text/uri-list $(printf 'file://%s\r\n' "${drop// /%20}/it%27s%20a%20file-$n.txt" "$plain" | wc -c)" ||
+  fail "moseygui did not read the uri-list: $(cat "$dragged")"
+waitfor "the drop's paths" counted 'drop paths=2$' 1
+want="echo drop-$n '$drop/it'\\''s a file-$n.txt' '$plain'"
+# pasted: the last line that is not blank is the command with the
+# quoted paths, so the paste ran nothing.
+pasted() { [[ "$(grep -v '^$' "$screen" | tail -1)" == *"$want" ]]; }
+waitfor "the quoted paths" pasted
+grim "$out/moseygui-drop.png"
+waitfor "the focus back on moseygui" focused
+wtype -k Return
+waitfor "output drop-$n" line "drop-$n $odd $plain"
+waitfor "prompt after drop-$n" prompt
+# One prompt after the output: the paste had no line end of its own.
+[ "$(sed -n "/^drop-$n /,\$p" "$screen" | grep -cv '^$')" -eq 2 ] ||
+  fail "more than one line after the output of the drop"
+wtype "exit" -k Return
+status=0
+wait "$gui" || status=$?
+[ "$status" -eq 0 ] || fail "moseygui ended with status $status"
+
 # The title bar (§3.1), in an eighth session. moseygui draws it itself
 # (client-side decorations, G14). The key log says what the bar shows
 # ("bar title=... subtitle=... kind=... colour=RRGGBB"), and grim reads
@@ -732,4 +813,4 @@ status=0
 wait "$gui" || status=$?
 [ "$status" -eq 0 ] || fail "moseygui ended with status $status after the close button"
 
-echo "gui-smoke: ok (hello-$n, Ctrl+C, kitty keys, mouse, selection, scrollback, paste, clipboard, links, menu, title bar); screenshots in $out"
+echo "gui-smoke: ok (hello-$n, Ctrl+C, kitty keys, mouse, selection, scrollback, paste, clipboard, links, menu, file drop, title bar); screenshots in $out"

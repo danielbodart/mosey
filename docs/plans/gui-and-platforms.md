@@ -181,8 +181,11 @@ on the same host.
 - **File drop:** drag a file onto the window to paste its path. The path
   is quoted for the shell. This needs the Gio fork (G14). The window
   takes a drop since 2026-12-01: a `file://` URI gives its path, and
-  another URI stays as it is. The harness cannot start a Wayland drag,
-  so only the paste package's tests check it.
+  another URI stays as it is. Since 2026-12-01 (step 7d) the harness
+  checks it with a drag source of its own (`scripts/dragsrc`, pure Go,
+  as `vpointer`). It drops two paths, one with a space and a single
+  quote. The window pastes them quoted, nothing runs, and the shell
+  then reads the paths back as they are.
 - **Desktop entry:** a `.desktop` file and an icon. The search provider
   can open moseygui after the switch (G10).
 

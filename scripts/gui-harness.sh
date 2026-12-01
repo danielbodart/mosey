@@ -17,6 +17,8 @@
 #   - A pointer on the seat for the whole run: HARNESS_POINTER is a pipe
 #     that takes scripts/vpointer's commands, for example
 #     echo "move 100 50" >"$HARNESS_POINTER".
+#   - dragsrc (scripts/dragsrc) on PATH: a window that starts a file drag
+#     when the pointer presses on it.
 #   - Mesa's software drivers from Nix (llvmpipe for EGL, lavapipe for
 #     Vulkan), so it needs no GPU and no graphics libraries on the host.
 #
@@ -38,7 +40,7 @@ mesa=$(nixout mesa) glvnd=$(nixout libglvnd) vulkan=$(nixout vulkan-loader)
 
 dir=$(mktemp -d "${TMPDIR:-/tmp}/gui-harness.XXXXXX")
 chmod 700 "$dir"
-mkdir -p "$dir/run" "$dir/home"
+mkdir -p "$dir/run" "$dir/home" "$dir/tools"
 chmod 700 "$dir/run"
 
 # One environment for sway, the command and the clean-up, so that each
@@ -46,7 +48,7 @@ chmod 700 "$dir/run"
 # Wayland and X displays, its agent, its runtime directory) leaks in.
 harness_env=(
   env -i
-  PATH="$wtype/bin:$grim/bin:$wlclip/bin:$sway/bin:$PATH"
+  PATH="$dir/tools:$wtype/bin:$grim/bin:$wlclip/bin:$sway/bin:$PATH"
   TERM="${TERM:-xterm-256color}" LANG=C.UTF-8
   HOME="$dir/home" USER="${USER:-$(id -un)}"
   XDG_RUNTIME_DIR="$dir/run"
@@ -66,9 +68,11 @@ gfx_env=(
   VK_ICD_FILENAMES="$mesa/share/vulkan/icd.d/lvp_icd.x86_64.json"
 )
 
-# vpointer (scripts/vpointer) holds the seat's pointer. It is Go with no
-# cgo, built here for this run.
-(cd "$root" && mise exec -- go build -o "$dir/vpointer" ./scripts/vpointer)
+# vpointer (scripts/vpointer) holds the seat's pointer, and dragsrc
+# (scripts/dragsrc) starts a drag. They are Go with no cgo, built here
+# for this run.
+(cd "$root" && mise exec -- go build -o "$dir/vpointer" ./scripts/vpointer &&
+  mise exec -- go build -o "$dir/tools/dragsrc" ./scripts/dragsrc)
 
 swaypid="" holdpid="" pointerpid=""
 # shellcheck disable=SC2329 # the EXIT trap calls it
