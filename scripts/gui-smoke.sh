@@ -10,8 +10,8 @@
 # alternate screen (§3.2), a sixth Ctrl+Shift+V, the clipboard and
 # bracketed paste (§3.3), a seventh the links and the right-click menu
 # (G15, §3.6, §3.3), then a file drop (§3.6), and last the title bar
-# (§3.1). It saves the screenshots as OUT/moseygui.png,
-# OUT/moseygui-kitty.png, OUT/moseygui-mouse.png,
+# (§3.1) and the states that sway sets (G14). It saves the screenshots
+# as OUT/moseygui.png, OUT/moseygui-kitty.png, OUT/moseygui-mouse.png,
 # OUT/moseygui-select.png, OUT/moseygui-scroll.png,
 # OUT/moseygui-less.png, OUT/moseygui-paste.png,
 # OUT/moseygui-links.png, OUT/moseygui-drop.png and
@@ -169,20 +169,29 @@ finish
 # Enter stay as they are, so the shell still takes typed commands.
 #
 # The command puts the terminal in raw mode, says so, and keeps the next
-# 25 bytes that the window sends. The keys are Shift+Enter and Ctrl+Enter
+# 63 bytes that the window sends. The keys are Shift+Enter and Ctrl+Enter
 # (kitty's CSI 13;2u and CSI 13;5u, which xterm's encoding cannot tell
 # from Enter), then Up: its press is CSI A, and its release CSI 1;1:3A.
-# Enter's release sends nothing without ReportAllKeys. The shell then
-# shows the bytes in hex.
+# Enter's release sends nothing without ReportAllKeys. Then Ctrl+a with
+# Caps Lock on: CSI 97;69u and its release CSI 97;69:3u, with the lock's
+# bit 64. The Gio fork gives Caps Lock (G14 (6)), and wtype sends it as a
+# locked modifier. Then the keypad's 1: kitty's own code, CSI 57400u, and
+# its release CSI 57400;1:3u. The fork marks keypad keys (G14 (7)). The
+# shell then shows the bytes in hex.
 log="$out/moseygui-kitty.log"
 start
-wtype "printf '\\033[>3u'; stty raw -echo; printf 'kitty-$n\\r\\n'; head -c 25 >$HARNESS_DIR/keys; stty sane; printf '\\033[<u'; echo got-\$(od -An -tx1 $HARNESS_DIR/keys | tr -d ' \\n')" -k Return
+wtype "printf '\\033[>3u'; stty raw -echo; printf 'kitty-$n\\r\\n'; head -c 63 >$HARNESS_DIR/keys; stty sane; printf '\\033[<u'; echo got-\$(od -An -tx1 $HARNESS_DIR/keys | tr -d ' \\n')" -k Return
 waitfor "output kitty-$n" line "kitty-$n"
-wtype -M shift -k Return -m shift -M ctrl -k Return -m ctrl -k Up
+wtype -M shift -k Return -m shift -M ctrl -k Return -m ctrl -k Up \
+  -M capslock -M ctrl -k a -m ctrl -m capslock -k KP_1
 want=got-1b5b31333b3275
 want+=1b5b31333b3575
 want+=1b5b41
 want+=1b5b313b313a3341
+want+=1b5b39373b363975
+want+=1b5b39373b36393a3375
+want+=1b5b353734303075
+want+=1b5b35373430303b313a3375
 waitfor "the kitty bytes $want" line "$want"
 grim "$out/moseygui-kitty.png"
 finish
@@ -800,28 +809,37 @@ wtype -k Return
 waitfor "prompt after the remote script" prompt
 
 
-# A drag on the bar's left end moves the window. The window asks sway to
-# move it when it gets the press, and sway then takes the pointer from
-# the window, which Gio gives as a pointer Cancel. The pointer moves
-# only after that: a release that comes before the window's request
-# ends the drag before it starts.
+# A drag on the bar's left end moves the window. The Gio fork asks sway
+# to move it when the pointer moves with the button down (G14 (9)), and
+# gives the window a pointer Cancel for the press. sway then takes the
+# pointer from the window, which Gio gives as a second Cancel. The
+# pointer moves on only after that: a release that comes before sway's
+# grab ends the drag before it starts.
 moved() { [ "$(rect)" != "$1" ]; }
+# drag: press on the bar's left end and move a little; when sway has the
+# pointer, move it further and release.
+drag() {
+  local x y cancels
+  read -r x y _ < <(rect)
+  rawpointer move $((x + 10)) $((y + h / 2))
+  cancels=$(grep -c 'keylog: pointer Cancel' "$log" || true)
+  rawpointer press left
+  rawpointer move $((x + 30)) $((y + h / 2))
+  waitfor "sway's move grab" counted 'pointer Cancel' $((cancels + 2))
+  rawpointer move $((x + 110)) $((y + h / 2 + 50))
+  rawpointer release left
+}
 before=$(rect)
-read -r x y _ <<<"$before"
-rawpointer move $((x + 10)) $((y + h / 2))
-cancels=$(grep -c 'keylog: pointer Cancel' "$log" || true)
-rawpointer press left
-waitfor "sway's move grab" counted 'pointer Cancel' $((cancels + 1))
-rawpointer move $((x + 110)) $((y + h / 2 + 50))
-rawpointer release left
+drag
 waitfor "the window moved by its bar" moved "$before"
 
 # The buttons are squares as high as the bar, at its right end: from the
 # left, minimise, maximise and close (cmd/moseygui/bar.go). The key log
 # shows the action of each click, and the window's mode as Gio has it.
-# sway does not maximise or minimise a floating window, and a Wayland
-# client never learns that it is minimised, so only the requests are
-# checked. A second click on maximise asks to restore.
+# The Gio fork reads the mode from sway's states (G14 (8)), so the key
+# log shows what sway does. sway does not maximise a floating window: Gio
+# first counts the window maximised, and then sway's answer makes it
+# windowed again. So the restore button cannot be checked here.
 # button I: a click on button I, 0 for minimise.
 button() {
   local x y wd
@@ -832,19 +850,63 @@ button() {
 }
 # mode MODE: the key log's last window mode is MODE.
 mode() { grep 'keylog: window mode=' "$log" | tail -1 | grep -q "mode=$1 "; }
+# tiled T: the key log's last window state has tiled=T.
+tiled() { grep 'keylog: window mode=' "$log" | tail -1 | grep -q "tiled=$1$"; }
+nobar() { [ "$(barh)" -eq 0 ]; }
 button 1
 waitfor "the maximise button" counted 'bar action=ActionMaximize$' 1
-waitfor "the window maximised" mode maximized
-button 1
-waitfor "the restore button" counted 'bar action=ActionUnmaximize$' 1
-waitfor "the window restored" mode windowed
+waitfor "the maximise request" counted 'window mode=maximized ' 1
+waitfor "sway's refusal of the maximise" mode windowed
+# A double-click on the bar asks to maximise too. The fork gives both
+# clicks to the window, because the pointer does not move (G14 (9)).
+dclick() {
+  local x y
+  read -r x y _ < <(rect)
+  rawpointer move $((x + 10)) $((y + h / 2))
+  rawpointer press left
+  rawpointer release left
+  rawpointer press left
+  rawpointer release left
+}
+dclick
+waitfor "a double-click on the bar" counted 'bar action=ActionMaximize$' 2
+waitfor "sway's refusal of the second maximise" mode windowed
+# xdg-shell has no minimised state, and sway does not minimise a window.
+# Gio counts the window minimised until the user reaches it again: then
+# the bar still moves it. Before the fork read the states, the window
+# stayed minimised for good, and the drag did nothing.
 button 0
 waitfor "the minimise button" counted 'bar action=ActionMinimize$' 1
+waitfor "the minimise request" mode minimized
+before=$(rect)
+drag
+waitfor "the window moved by its bar after a minimise" moved "$before"
+waitfor "the window shown again" mode windowed
 
 button 2
 waitfor "the close button" counted 'bar action=ActionClose$' 1
 status=0
 wait "$gui" || status=$?
 [ "$status" -eq 0 ] || fail "moseygui ended with status $status after the close button"
+
+# What sway does by itself reaches a new window too (G14 (8)): a full
+# screen hides the bar, and a tiled window is tiled=true (sway then draws
+# the decorations itself). This needs no clicks, so sway may give the
+# window any size and place.
+log="$out/moseygui-states.log"
+start
+waitfor "the client-side bar" csd
+swaymsg "[pid=$gui] fullscreen enable" >/dev/null
+waitfor "the full screen" mode fullscreen
+waitfor "no bar in the full screen" nobar
+swaymsg "[pid=$gui] fullscreen disable" >/dev/null
+waitfor "the end of the full screen" mode windowed
+waitfor "the bar after the full screen" csd
+swaymsg "[pid=$gui] floating disable" >/dev/null
+waitfor "the tiled window" tiled true
+swaymsg "[pid=$gui] floating enable" >/dev/null
+waitfor "the floating window" tiled false
+waitfor "the bar after the tiling" csd
+finish
 
 echo "gui-smoke: ok (hello-$n, Ctrl+C, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, title bar); screenshots in $out"

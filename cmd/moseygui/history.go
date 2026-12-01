@@ -138,7 +138,9 @@ func (w *window) toBottom() {
 // The caller gets only presses here: the release of a taken key is
 // taken too (eatRelease).
 func (w *window) historyKey(e key.Event) bool {
-	mods := e.Modifiers
+	// Caps Lock and Num Lock are states, not held keys: they do not
+	// change the shortcuts.
+	mods := e.Modifiers.WithoutLocks()
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.grid == nil {

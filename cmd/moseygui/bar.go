@@ -4,7 +4,6 @@ import (
 	"image"
 	"image/color"
 	"os"
-	"runtime"
 
 	gioapp "gioui.org/app"
 	"gioui.org/f32"
@@ -29,14 +28,24 @@ type barState struct {
 	// decorated says that the compositor draws the decorations, so the
 	// window draws no bar. mode is the window's mode: a full screen has
 	// no bar, and the maximise button shows the restore icon while the
-	// window is maximised.
+	// window is maximised. The Gio fork reads the mode from the
+	// compositor's states (G14 (8)), so it is the real one. tiled says
+	// that the compositor fits the window's edges to others: the fork
+	// then gives no resize edges, and moseygui draws no rounded corners
+	// or shadow in any mode, so it has nothing more to hide.
 	decorated bool
 	mode      gioapp.WindowMode
+	tiled     bool
 	// configured says that a ConfigEvent has come.
 	configured bool
 	// buttons is the click gesture of each window button, in the order
 	// they show from the left.
 	buttons [3]barButton
+	// drag is the click gesture of the rest of the bar: a double-click
+	// maximises or restores the window, as in GNOME. The Gio fork
+	// starts a move only when the pointer moves (G14 (9)), so the
+	// clicks reach it.
+	drag gesture.Click
 	// shown is the header and the height that the key log showed last,
 	// once logged is set.
 	shown  titlebar.Header
@@ -106,9 +115,18 @@ func (w *window) barHeight(gtx layout.Context) int {
 	return 2*w.cellH + 2*gtx.Dp(barPad)
 }
 
-// barActions takes the clicks on the window buttons from this frame and
-// asks the window for their actions.
+// barActions takes the clicks on the window buttons and the double-clicks
+// on the bar from this frame, and asks the window for their actions.
 func (w *window) barActions(gtx layout.Context) {
+	for {
+		e, ok := w.bar.drag.Update(gtx.Source)
+		if !ok {
+			break
+		}
+		if e.Kind == gesture.KindClick && e.NumClicks == 2 {
+			w.barPerform(system.ActionMaximize)
+		}
+	}
 	for i := range w.bar.buttons {
 		b := &w.bar.buttons[i]
 		for {
@@ -119,39 +137,35 @@ func (w *window) barActions(gtx layout.Context) {
 			if e.Kind != gesture.KindClick {
 				continue
 			}
-			a := b.action
-			if a == system.ActionMaximize && w.bar.mode == gioapp.Maximized {
-				a = system.ActionUnmaximize
-			}
-			keylogf("bar action=%v", a)
-			w.w.Perform(a)
-			if a == system.ActionMinimize && runtime.GOOS == "linux" {
-				// Wayland never tells a client that it is shown again
-				// (xdg-shell has no "minimised" state), and the fork's
-				// Gio then keeps the mode Minimized for good: moves,
-				// resizes and maximise stop. The request has gone, so
-				// the window counts itself as windowed again. This sends
-				// nothing to the compositor.
-				w.w.Option(gioapp.Windowed.Option())
-			}
+			w.barPerform(b.action)
 		}
 	}
+}
+
+// barPerform asks the window for a button's action. Maximise restores a
+// maximised window.
+func (w *window) barPerform(a system.Action) {
+	if a == system.ActionMaximize && w.bar.mode == gioapp.Maximized {
+		a = system.ActionUnmaximize
+	}
+	keylogf("bar action=%v", a)
+	w.w.Perform(a)
 }
 
 // barConfig takes the window's state from a ConfigEvent: whether the
 // compositor draws the decorations, and the mode. The key log shows them
 // when they change, for the harness.
 func (w *window) barConfig(c gioapp.Config) {
-	if c.Decorated != w.bar.decorated || c.Mode != w.bar.mode || !w.bar.configured {
-		keylogf("window mode=%v decorated=%v", c.Mode, c.Decorated)
+	if c.Decorated != w.bar.decorated || c.Mode != w.bar.mode || c.Tiled != w.bar.tiled || !w.bar.configured {
+		keylogf("window mode=%v decorated=%v tiled=%v", c.Mode, c.Decorated, c.Tiled)
 	}
-	w.bar.decorated, w.bar.mode, w.bar.configured = c.Decorated, c.Mode, true
+	w.bar.decorated, w.bar.mode, w.bar.tiled, w.bar.configured = c.Decorated, c.Mode, c.Tiled, true
 }
 
 // drawBar draws the title bar, h pixels high, at the top of the window:
 // the colour of what has the keyboard, the title, the directory line,
-// and the window buttons (§3.1). A press on the bar outside the buttons
-// moves the window.
+// and the window buttons (§3.1). A drag on the bar outside the buttons
+// moves the window, and a double-click maximises or restores it.
 func (w *window) drawBar(gtx layout.Context, h int) {
 	hd := w.header()
 	w.logBar(hd, h)
@@ -167,6 +181,7 @@ func (w *window) drawBar(gtx layout.Context, h int) {
 	// router takes the first action under the pointer).
 	area := bar.Push(gtx.Ops)
 	system.ActionInputOp(system.ActionMove).Add(gtx.Ops)
+	w.bar.drag.Add(gtx.Ops)
 	area.Pop()
 
 	// The lines are centred in the space that the buttons leave on both

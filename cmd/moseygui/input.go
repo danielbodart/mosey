@@ -39,6 +39,23 @@ var named = map[key.Name]keys.Key{
 	key.NameCommand: keys.SuperKey,
 }
 
+// keypad is the keys package's keypad key for each Gio key name that the
+// Gio fork marks as on the keypad (key.Event.Keypad, G14 (7)). With Num
+// Lock off, Gio names a keypad key by the key it stands for, such as
+// End for the 1 key.
+var keypad = map[key.Name]keys.Key{
+	"0": keys.KP0, "1": keys.KP1, "2": keys.KP2, "3": keys.KP3, "4": keys.KP4,
+	"5": keys.KP5, "6": keys.KP6, "7": keys.KP7, "8": keys.KP8, "9": keys.KP9,
+	".": keys.KPDecimal, "/": keys.KPDivide, "*": keys.KPMultiply,
+	"-": keys.KPSubtract, "+": keys.KPAdd, "=": keys.KPEqual,
+	key.NameEnter: keys.KPEnter, key.NameReturn: keys.KPEnter,
+	key.NameLeftArrow: keys.KPLeft, key.NameRightArrow: keys.KPRight,
+	key.NameUpArrow: keys.KPUp, key.NameDownArrow: keys.KPDown,
+	key.NamePageUp: keys.KPPageUp, key.NamePageDown: keys.KPPageDown,
+	key.NameHome: keys.KPHome, key.NameEnd: keys.KPEnd,
+	key.NameInsert: keys.KPInsert, key.NameDeleteForward: keys.KPDelete,
+}
+
 // input takes this frame's key events and queues their bytes for the
 // session, as a terminal would. It gives every press, repeat and release
 // to the key tracker, which encodes them for the program's modes (§3.5).
@@ -119,8 +136,8 @@ func (w *window) toProgram(b []byte) {
 }
 
 // keyBytes is the bytes for a key event, or nil when the input method
-// brings the key as text instead. Gio gives no Caps Lock or Num Lock, so
-// the encoder never gets the lock modifiers.
+// brings the key as text instead. The Gio fork gives Caps Lock and Num
+// Lock (G14 (6)), which the kitty encoder reports.
 func (w *window) keyBytes(e key.Event, modes keys.Modes) []byte {
 	var m keys.Mod
 	if e.Modifiers.Contain(key.ModShift) {
@@ -135,16 +152,26 @@ func (w *window) keyBytes(e key.Event, modes keys.Modes) []byte {
 	if e.Modifiers&(key.ModSuper|key.ModCommand) != 0 {
 		m |= keys.Super
 	}
+	if e.Modifiers.Contain(key.ModCapsLock) {
+		m |= keys.CapsLock
+	}
+	if e.Modifiers.Contain(key.ModNumLock) {
+		m |= keys.NumLock
+	}
 	pressed := e.State == key.Press
+	if k, ok := keypad[e.Name]; ok && e.Keypad {
+		return w.tracker.Named(k, m, pressed, modes)
+	}
 	if k, ok := named[e.Name]; ok {
 		return w.tracker.Named(k, m, pressed, modes)
 	}
 	// A character key: Gio names a letter by its capital, and another
-	// key by its character with the Shift state applied. The tracker
-	// finds the key's unshifted character.
+	// key by its character with the Shift state applied. The Gio fork
+	// gives the key's unshifted character in its layout (G14 (7));
+	// without it, the tracker guesses it from the US layout.
 	r, size := utf8.DecodeRuneInString(string(e.Name))
 	if size != len(e.Name) {
 		return nil
 	}
-	return w.tracker.Char(r, m, pressed, modes)
+	return w.tracker.Key(keys.CharFromKey(r, e.Unshifted, m&keys.Shift != 0), m, pressed, modes)
 }
