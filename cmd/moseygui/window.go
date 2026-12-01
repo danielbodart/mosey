@@ -61,11 +61,13 @@ type window struct {
 	// bar is the title bar (bar.go). Only the event loop's goroutine
 	// uses it.
 	bar barState
-	// focused is whether the window has the keyboard focus, and blink
-	// the cursor's blink state that the key log showed last (draw.go).
-	// Only the event loop's goroutine uses them.
-	focused bool
-	blink   blinkLog
+	// focused is whether the window has the keyboard focus, blink the
+	// cursor's blink state that the key log showed last, and shapeLog its
+	// shape and place (draw.go). Only the event loop's goroutine uses
+	// them.
+	focused  bool
+	blink    blinkLog
+	shapeLog string
 	// resized gets a value when the size in cells changes; sized is
 	// closed once the first frame has measured the window, so that the
 	// session starts at the window's real size.

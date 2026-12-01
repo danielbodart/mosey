@@ -17,6 +17,7 @@ import (
 	"golang.org/x/image/math/fixed"
 
 	"github.com/danielbodart/mosey/internal/gui/blink"
+	"github.com/danielbodart/mosey/internal/gui/cursor"
 	"github.com/danielbodart/mosey/internal/gui/selection"
 	"github.com/danielbodart/mosey/internal/gui/theme"
 	"github.com/danielbodart/mosey/internal/screen"
@@ -215,8 +216,11 @@ func (w *window) drawTextAt(gtx layout.Context, r run, at f32.Point) {
 	widget.Label{MaxLines: 1}.Layout(c, w.shaper, f, w.textSize(), string(r.text), material)
 }
 
-// drawCursor draws a block cursor as a translucent rectangle over its
-// cell. While the view is up in the history, the screen's rows show
+// drawCursor draws the cursor in its DECSCUSR shape (internal/gui/cursor):
+// a block as a translucent rectangle over its cell, so the character
+// shows through, and an underline or a bar as an opaque line, as thick
+// as GNOME Console's. Without the focus each shape looks the same as
+// with it. While the view is up in the history, the screen's rows show
 // offset rows lower, and the cursor goes with them or out of the view.
 //
 // While the window has the keyboard focus, the cursor blinks as GNOME's
@@ -240,10 +244,31 @@ func (w *window) drawCursor(gtx layout.Context, v view) {
 		gtx.Execute(op.InvalidateCmd{At: next})
 	}
 	w.logBlink(on, !on || !next.IsZero())
+	r := cursor.Rect(w.cells(g.Cursor.X, y, 1), g.Cursor.Shape, gtx.Metric.PxPerDp)
+	w.logShape(g.Cursor.Shape, r)
 	if !on {
 		return
 	}
-	paint.FillShape(gtx.Ops, theme.Cursor, clip.Rect(w.cells(g.Cursor.X, y, 1)).Op())
+	col := theme.Cursor
+	if cursor.Line(g.Cursor.Shape) {
+		col.A = 0xff
+	}
+	paint.FillShape(gtx.Ops, col, clip.Rect(r).Op())
+}
+
+// logShape writes the cursor's shape and its rectangle in the terminal's
+// area to the key log when either changes ("cursor shape=4
+// rect=24,47-33,48"). The harness checks the underline and the bar by
+// it, and their pixels in a screenshot (scripts/gui-smoke.sh).
+func (w *window) logShape(s screen.CursorShape, r image.Rectangle) {
+	if !keylog {
+		return
+	}
+	l := fmt.Sprintf("cursor shape=%d rect=%d,%d-%d,%d", s, r.Min.X, r.Min.Y, r.Max.X, r.Max.Y)
+	if l != w.shapeLog {
+		keylogf("%s", l)
+		w.shapeLog = l
+	}
 }
 
 // blinkLog is the cursor's blink state that the key log showed last.

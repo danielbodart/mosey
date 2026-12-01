@@ -14,8 +14,9 @@
 # as OUT/moseygui.png, OUT/moseygui-kitty.png, OUT/moseygui-mouse.png,
 # OUT/moseygui-select.png, OUT/moseygui-scroll.png,
 # OUT/moseygui-less.png, OUT/moseygui-paste.png,
-# OUT/moseygui-links.png, OUT/moseygui-drop.png and
-# OUT/moseygui-bar.png.
+# OUT/moseygui-links.png, OUT/moseygui-drop.png, OUT/moseygui-bar.png,
+# and for the cursor's shapes OUT/moseygui-cursor-underline.png,
+# OUT/moseygui-cursor-bar.png and OUT/moseygui-cursor-block.png.
 #
 # usage: scripts/gui-smoke.sh [BIN [OUT]]
 #   BIN: the directory with moseygui and the static mosey (G4: moseygui
@@ -978,29 +979,83 @@ read -r _ _ wd < <(rect)
 # two whole changes of the cycle. A program's steady shape does not
 # blink: after its output the key log says blinking=false, and the keys
 # and output that follow do not start the blink again (with a blinking
-# shape they do). A blinking block (DECSCUSR 1) blinks again. The steady
-# shape is the underline, DECSCUSR 4: the server's emulator reports a
-# steady block (DECSCUSR 2) as 0, the terminal's default
-# (internal/emu/tuios.go cursorShape), which blinks. The checks wait for
-# lines; GNOME's timeout, 10 s after the last key or output, is longer
-# than each of them takes.
+# shape they do). A blinking block (DECSCUSR 1) blinks again, and a
+# steady block (DECSCUSR 2) does not. The checks wait for lines; GNOME's
+# timeout, 10 s after the last key or output, is longer than each of
+# them takes.
+#
+# The key log also gives the cursor's shape and its rectangle in the
+# terminal's area ("cursor shape=N rect=X0,Y0-X1,Y1"). An underline and a
+# bar are as thick as GNOME Console's (internal/gui/cursor): 0.04 of the
+# cell's height, rounded, and at least one pixel at the harness's scale
+# of 1. An underline is on the cell's bottom row and as wide as the
+# cell; a bar is at the cell's left edge and as tall as the cell. grim
+# checks the pixels: the line is the cursor's colour, and the pixel just
+# past it is the background, as the cell after the prompt is blank. Both
+# shapes are steady here, so the cursor is on.
 offs() { grep -c 'keylog: cursor on=false' "$log" || true; }
 blinkstate() { grep 'keylog: cursor on=' "$log" | tail -1 | grep -q "$1$"; }
+# steadyafter N WHAT: a key and its output do not start the blink again.
+steadyafter() {
+  local seen
+  seen=$(grep -c 'keylog: cursor on=' "$log")
+  wtype "echo still-$1" -k Return
+  waitfor "the line after the $2" line "still-$1"
+  waitfor "prompt after the $2" prompt
+  if grep 'keylog: cursor on=' "$log" | tail -n +$((seen + 1)) | grep -q 'blinking=true'; then
+    fail "the $2 blinked after a key"
+  fi
+}
+size=$(sed -n 's/.*keylog: cell \([0-9.]*\)x\([0-9]*\)$/\1 \2/p' "$log" | head -1)
+[ -n "$size" ] || fail "no cell size in the key log"
+read -r cw ch <<<"$size"
+thick=$(((ch * 4 + 50) / 100))
+[ "$thick" -ge 1 ] || thick=1
+# shaped N: the key log's last cursor shape is N. It sets x0 y0 x1 y1.
+shaped() {
+  local r
+  r=$(grep 'keylog: cursor shape=' "$log" | tail -1 |
+    sed -n "s/.*cursor shape=$1 rect=\([0-9]*\),\([0-9]*\)-\([0-9]*\),\([0-9]*\)$/\1 \2 \3 \4/p")
+  [ -n "$r" ] && read -r x0 y0 x1 y1 <<<"$r"
+}
+# pixel X Y: grim's colour at X, Y in the terminal's area, as rrggbb.
+pixel() {
+  local wx wy
+  read -r wx wy _ < <(rect)
+  grim -g "$((wx + $1)),$((wy + $(barh) + $2)) 1x1" -t ppm - | tail -c 3 | od -An -tx1 | tr -d ' \n'
+}
+# drawn X Y X2 Y2: the cursor's colour (opaque, Dracula's foreground) is
+# at X, Y, and the background at X2, Y2.
+drawn() { [ "$(pixel "$1" "$2")" = f8f8f2 ] && [ "$(pixel "$3" "$4")" = 282a36 ]; }
 waitfor "the cursor's blink" counted 'cursor on=false' 2
 wtype "printf '\\033[4 q'; echo steady-$n" -k Return
 waitfor "the steady line" line "steady-$n"
 waitfor "a steady cursor" blinkstate 'on=true blinking=false'
-steady=$(grep -c 'keylog: cursor on=' "$log")
-wtype "echo still-$n" -k Return
-waitfor "the line after the steady cursor" line "still-$n"
-waitfor "prompt after the steady cursor" prompt
-if grep 'keylog: cursor on=' "$log" | tail -n +$((steady + 1)) | grep -q 'blinking=true'; then
-  fail "the steady cursor (DECSCUSR 4) blinked after a key"
-fi
+steadyafter "$n" "steady underline (DECSCUSR 4)"
+waitfor "the underline in the key log" shaped 4
+[ $((y1 - y0)) -eq "$thick" ] && [ $((y1 % ch)) -eq 0 ] && [ $((x1 - x0)) -ge $((${cw%.*} - 1)) ] ||
+  fail "the underline is $x0,$y0-$x1,$y1, not $thick px on the bottom of a ${cw}x$ch cell"
+waitfor "the underline's pixels" drawn $(((x0 + x1) / 2)) $((y1 - 1)) $(((x0 + x1) / 2)) $((y0 - 1))
+grim "$out/moseygui-cursor-underline.png"
+wtype "printf '\\033[6 q'; echo bar-$n" -k Return
+waitfor "the bar's line" line "bar-$n"
+waitfor "the bar in the key log" shaped 6
+[ $((x1 - x0)) -eq "$thick" ] && [ $((y1 - y0)) -eq "$ch" ] ||
+  fail "the bar is $x0,$y0-$x1,$y1, not $thick px down a ${cw}x$ch cell"
+waitfor "the bar's pixels" drawn "$x0" $(((y0 + y1) / 2)) "$x1" $(((y0 + y1) / 2))
+grim "$out/moseygui-cursor-bar.png"
 before=$(offs)
 wtype "printf '\\033[1 q'; echo blinking-$n" -k Return
 waitfor "the blinking line" line "blinking-$n"
 waitfor "the blink after DECSCUSR 1" counted 'cursor on=false' $((before + 2))
+wtype "printf '\\033[2 q'; echo block-$n" -k Return
+waitfor "the steady block's line" line "block-$n"
+waitfor "a steady block" blinkstate 'on=true blinking=false'
+steadyafter "block-$n" "steady block (DECSCUSR 2)"
+waitfor "the block in the key log" shaped 2
+[ $((y1 - y0)) -eq "$ch" ] && [ $((x1 - x0)) -ge $((${cw%.*} - 1)) ] ||
+  fail "the block is $x0,$y0-$x1,$y1, not a ${cw}x$ch cell"
+grim "$out/moseygui-cursor-block.png"
 
 swaymsg "[pid=$gui] fullscreen enable" >/dev/null
 waitfor "the full screen" mode fullscreen
@@ -1015,4 +1070,4 @@ waitfor "the floating window" tiled false
 waitfor "the bar after the tiling" csd
 finish
 
-echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, title bar, window buttons, cursor blink); screenshots in $out"
+echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, title bar, window buttons, cursor blink, cursor shapes); screenshots in $out"
