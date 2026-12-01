@@ -39,7 +39,7 @@ With software rendering, a key reached the frame in a median of 2.3 ms.
 | G11 | **Tabs come in v2.** | Parked by Dan. A session picker comes with them. |
 | G12 | **Gio is the GUI toolkit (locked by Dan, 2026-11-30).** | A terminal needs only a window, keys with IME, the clipboard and fast text. Gio is pure Go on Windows, native on Wayland, and gives the IME edit model that Android swipe needs (§4). Fyne, Ebitengine, GTK4 with VTE, a web view, and Rust were each worse on one of these. The risk is one main maintainer: mosey uses only a thin part of Gio, behind the `Frontend` and `Painter` seam, so the layer can be replaced or forked. |
 | G13 | **Two stages on each platform (Dan, 2026-11-30).** First the terminal client works in the platform's own terminal: GNOME Terminal, Terminal.app or iTerm2, Windows Terminal, Termux. Then moseygui adds the extended features (§3). The terminal client stays fully supported after moseygui arrives. iOS has no stage 1, because an iOS app cannot run another program's binary. State on 2026-11-30: stage 1 is done on Linux, macOS and Android (Termux). | A bug in stage 1 is in the client or the network code. A bug that appears only in stage 2 is in the GUI. The terminal client is the fallback on every platform, as the static `mosey` is on Linux (G1). |
-| G14 | **A fork of Gio (Dan, 2026-11-30).** The fork is on Dan's GitHub account and starts from Gio main, not v0.10.3. `cmd/moseygui/go.mod` pins it by commit with `replace`. Each patch also goes upstream to Gio. The patches: (1) remove the lavapipe skip; (2) the Wayland primary selection; (3) Wayland file drop, into main's `input.DropEvent`; (4) only if main does not do it: ask for client-side decorations at window creation. **State on 2026-12-01:** all four are on the fork's `mosey` branch: (1) 2c135f46, (2) f31f02c9, (3) 36968a74, (4) 4f7c9b11. Main asks for a decoration mode only when the option changes, not at creation, so (4) was needed. A fifth patch, adc3c566, fixes GO7. None is upstream yet. moseygui pins 4f7c9b11, but does not use (2), (3) or (4) yet. | Gio lacks these on Wayland (S8 §6). Main already has the decoration request, file drop on macOS and Windows, and the Android foreground service that S9 needs. G12 allowed for a fork. With G2's own module, the fork does not touch `mosey`. |
+| G14 | **A fork of Gio (Dan, 2026-11-30).** The fork is on Dan's GitHub account and starts from Gio main, not v0.10.3. `cmd/moseygui/go.mod` pins it by commit with `replace`. Each patch also goes upstream to Gio. The patches: (1) remove the lavapipe skip; (2) the Wayland primary selection; (3) Wayland file drop, into main's `input.DropEvent`; (4) only if main does not do it: ask for client-side decorations at window creation. **State on 2026-12-01:** all four are on the fork's `mosey` branch: (1) 2c135f46, (2) f31f02c9, (3) 36968a74, (4) 4f7c9b11. Main asks for a decoration mode only when the option changes, not at creation, so (4) was needed. A fifth patch, adc3c566, fixes GO7. None is upstream yet. moseygui pins 4f7c9b11. It uses (2) since 2026-12-01, but does not use (3) or (4) yet. | Gio lacks these on Wayland (S8 §6). Main already has the decoration request, file drop on macOS and Windows, and the Android foreground service that S9 needs. G12 allowed for a fork. With G2's own module, the fork does not touch `mosey`. |
 | G15 | **Links: http and https only in v1 (Dan, 2026-11-30).** Ctrl+click opens a link. The URL shows when the pointer is on it. Other schemes do nothing. | The OSC 8 spec requires only http and https. Ghostty had an advisory (GHSA-cw69-wm67-5pv8) for links that opened local files and custom schemes. More schemes can come later, as other terminals allow them. |
 | G16 | **The window queues keys and never drops one.** | Input flow control (`ssp.md` §10.1) stops the client's reads while 64 KiB of input waits on the server. Under a terminal, the keys wait in the pty, and other terminals queue them too. The S8 spike dropped them, which is a fault. |
 
@@ -91,6 +91,10 @@ on the same host.
 - **Primary selection.** A selection also goes to the Wayland primary
   selection. A middle-click pastes it. The clipboard does not change. This
   needs the Gio fork (G14).
+- The window does the selection, Ctrl+Shift+C and the primary selection
+  since 2026-12-01, and the harness checks them. A middle-click paste
+  goes through the paste filter. Ctrl+Shift+V, the right-click menu and
+  a file drop come later.
 - **Right-click menu:** Copy, Paste, and Open link when the pointer is on
   a link.
 
@@ -106,7 +110,8 @@ on the same host.
 - The window sends mouse reports since 2026-12-01, and the harness
   checks them: the seat gets a virtual pointer (`scripts/vpointer`). A
   mouse event that stays in the window goes to a hook. The selection
-  (§3.3) and the scrollback (§3.2) connect to the hooks later.
+  (§3.3) uses them since 2026-12-01. The scrollback (§3.2) connects to
+  them later.
 
 ### 3.5 Keys
 

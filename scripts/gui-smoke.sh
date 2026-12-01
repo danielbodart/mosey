@@ -4,9 +4,11 @@
 # new local session with /bin/sh, types into the window, and checks what
 # the screen shows: a command and its output, and Ctrl+C, a key that the
 # window's own key encoder makes (internal/gui/keys). A second session
-# checks the kitty keyboard protocol's bytes (§3.5), and a third the
-# mouse reports (§3.4). It saves the screenshots as OUT/moseygui.png,
-# OUT/moseygui-kitty.png and OUT/moseygui-mouse.png.
+# checks the kitty keyboard protocol's bytes (§3.5), a third the mouse
+# reports (§3.4), and a fourth the selection and the primary selection
+# (§3.3). It saves the screenshots as OUT/moseygui.png,
+# OUT/moseygui-kitty.png, OUT/moseygui-mouse.png and
+# OUT/moseygui-select.png.
 #
 # usage: scripts/gui-smoke.sh [BIN [OUT]]
 #   BIN: the directory with moseygui and the static mosey (G4: moseygui
@@ -157,7 +159,8 @@ finish
 # pointer comes from vpointer (HARNESS_POINTER), the keys from wtype.
 #
 # The steps, and what the program gets:
-#   - Shift+click at A: nothing. Shift always selects text.
+#   - A Shift+drag on the line mouse-N: nothing. Shift always selects
+#     text, and the window puts that text in the primary selection.
 #   - A press at B, a drag to C and a release at C: CSI < 0 ; B M,
 #     CSI < 32 ; C M and CSI < 0 ; C m.
 #   - The wheel down, then up, at C: CSI < 65 ; C M and CSI < 64 ; C M.
@@ -194,11 +197,17 @@ mods() {
   grep -F 'keylog: pointer ' "$log" | tail -1 | grep -qF "mods=$1 "
 }
 waitfor "Shift down" mods Shift
+# The drag is on the row of the line mouse-N, so it selects text.
+top=$(grep -nxF "mouse-$n" "$screen" | head -1 | cut -d: -f1)
+top=$(awk -v r="$top" -v s="$size" 'BEGIN { split(s, c, " "); printf "%d", (r - 0.5) * c[2] }')
+pointer move 2 "$top"
 pointer press left
+pointer move 40 "$top"
 pointer release left
 # vpointer's events and wtype's keys come on two connections, so wait
 # until the window has the release before Shift comes up.
-waitfor "the Shift+click" pointed 'Release mods=Shift ' 1
+waitfor "the Shift+drag" pointed 'Release mods=Shift ' 1
+waitfor "the Shift+drag's primary selection" grep -q 'keylog: primary bytes=[1-9]' "$log"
 # The kill leaves Shift down on that keyboard. A second wtype sets and
 # clears it.
 kill "$shiftpid"
@@ -229,4 +238,81 @@ wtype x
 waitfor "only the key x after the mouse went off" line "off-78"
 finish
 
-echo "gui-smoke: ok (hello-$n, Ctrl+C, kitty keys, mouse); screenshots in $out"
+# The selection (§3.3), in a fourth session. A double-click selects a
+# word, a triple-click a line, and a drag the cells it covers. Each new
+# selection goes to the primary selection. A middle-click pastes it
+# after a typed "echo NAME-", so the output line NAME-TEXT shows that
+# the selection held TEXT. Ctrl+Shift+C copies to the clipboard. The
+# harness has no clipboard reader, so the key log shows the copy.
+log="$out/moseygui-select.log"
+start
+size=$(sed -n 's/.*keylog: cell \([0-9.]*\)x\([0-9]*\)$/\1 \2/p' "$log" | head -1)
+[ -n "$size" ] || fail "no cell size in the key log"
+# at COL ROW: move the pointer to the middle of that 0-based cell.
+at() {
+  local xy
+  xy=$(awk -v x="$1" -v y="$2" -v s="$size" 'BEGIN { split(s, c, " "); printf "%d %d", (x + 0.5) * c[1], (y + 0.5) * c[2] }')
+  pointer move "$xy"
+}
+# click N: N clicks at the pointer, fast enough for one click series.
+click() {
+  local i
+  for ((i = 0; i < $1; i++)); do
+    pointer press left
+    pointer release left
+  done
+}
+# row TEXT: the 0-based row of the screen line that is TEXT.
+row() { grep -nxF "$1" "$screen" | head -1 | cut -d: -f1 | awk '{ print $1 - 1 }'; }
+# counted RE N: the key log has at least N lines that match RE.
+counted() { [ "$(grep -c "keylog: $1" "$log")" -ge "$2" ]; }
+# typed TEXT: the last line that is not blank ends in TEXT.
+typed() { grep -v '^$' "$screen" | tail -1 | grep -q -- "$1\$"; }
+# pastes NAME TEXT N: type "echo NAME-", middle-click, and press Enter.
+# The output line is then NAME-TEXT. N is the count of pastes so far:
+# Enter goes only after the window has sent the paste.
+pastes() {
+  wtype "echo $1-"
+  waitfor "the typed echo $1-" typed "echo $1-"
+  pointer press middle
+  pointer release middle
+  waitfor "paste $3" counted 'paste bytes=' "$3"
+  wtype -k Return
+  waitfor "output $1-$2" line "$1-$2"
+  waitfor "prompt after $1-$2" prompt
+}
+word="pick-$n-one" text="pick-$n-one two-$n"
+wtype "echo $text" -k Return
+waitfor "output $text" line "$text"
+waitfor "prompt after $text" prompt
+y=$(row "$text")
+[ -n "$y" ] || fail "no row with $text"
+
+# The word: a double-click on its third cell. The dashes are word
+# characters (selection.DefaultWordChars).
+at 2 "$y"
+click 2
+waitfor "the double-click's primary selection" counted "primary bytes=${#word}$" 1
+pastes word "$word" 1
+
+# The line: a triple-click on its first cell.
+at 0 "$y"
+click 3
+waitfor "the triple-click's primary selection" counted "primary bytes=${#text}$" 1
+pastes line "$text" 2
+
+# The cells: a drag over the first four.
+at 0 "$y"
+pointer press left
+at 3 "$y"
+pointer release left
+waitfor "the drag's primary selection" counted 'primary bytes=4$' 1
+pastes drag pick 3
+grim "$out/moseygui-select.png"
+
+# Ctrl+Shift+C copies the four cells. The program does not get the key.
+wtype -M ctrl -M shift c -m shift -m ctrl
+waitfor "the copy of the selection" counted 'copy bytes=4$' 1
+finish
+
+echo "gui-smoke: ok (hello-$n, Ctrl+C, kitty keys, mouse, selection); screenshots in $out"

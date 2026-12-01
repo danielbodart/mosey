@@ -35,6 +35,9 @@ type window struct {
 	// pointer is the mouse state (mouse.go). Only the event loop's
 	// goroutine uses it.
 	pointer pointerState
+	// selecting is the text selection (select.go). Only the event
+	// loop's goroutine uses it.
+	selecting selectState
 	// resized gets a value when the size in cells changes; sized is
 	// closed once the first frame has measured the window, so that the
 	// session starts at the window's real size.
@@ -164,6 +167,7 @@ func (w *window) loop() {
 			if focused && !e.Config.Focused {
 				// No release comes for a key that goes up from now on.
 				w.tracker.Reset()
+				w.selecting.copyKey = false
 			}
 			focused = e.Config.Focused
 			keylogf("window focused=%v", focused)
@@ -171,6 +175,7 @@ func (w *window) loop() {
 			gtx := gioapp.NewContext(&ops, e)
 			w.input(gtx, &tag)
 			w.pointerInput(gtx, &tag)
+			w.clipboardWork(gtx, &tag)
 			if r := focused && gtx.Focused(&tag); r != ready {
 				ready = r
 				keylogf("keys ready=%v", ready)
@@ -212,5 +217,6 @@ func (w *window) layout(gtx layout.Context) {
 		// minutes (S8 §4). Give it back once.
 		go debug.FreeOSMemory()
 	})
-	w.draw(gtx, g)
+	span, sel := w.selectionSpan(g)
+	w.draw(gtx, g, span, sel)
 }

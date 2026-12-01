@@ -13,6 +13,9 @@ var (
 	Background = rgb(0x282a36)
 	// Cursor is drawn over its cell, so it is translucent.
 	Cursor = color.NRGBA{R: 0xf8, G: 0xf8, B: 0xf2, A: 0xa0}
+	// Selection is the background of selected cells (§3.3): Dracula's
+	// "Current Line / Selection" colour. The text keeps its colour.
+	Selection = rgb(0x44475a)
 )
 
 // ansi is Dracula's 16 ANSI colours: black, red, green, yellow, blue,

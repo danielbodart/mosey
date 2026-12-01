@@ -15,6 +15,7 @@ import (
 	"gioui.org/widget"
 	"golang.org/x/image/math/fixed"
 
+	"github.com/danielbodart/mosey/internal/gui/selection"
 	"github.com/danielbodart/mosey/internal/gui/theme"
 	"github.com/danielbodart/mosey/internal/screen"
 )
@@ -41,12 +42,13 @@ func (w *window) metrics(gtx layout.Context) {
 }
 
 // draw draws the whole screen: every frame draws everything.
-func (w *window) draw(gtx layout.Context, g *screen.Grid) {
+// span is the selection, when sel is set.
+func (w *window) draw(gtx layout.Context, g *screen.Grid, span selection.Span, sel bool) {
 	paint.Fill(gtx.Ops, theme.Background)
 	if g == nil {
 		return
 	}
-	w.drawCells(gtx, g)
+	w.drawCells(gtx, g, span, sel)
 	w.drawCursor(gtx, g)
 }
 
@@ -93,8 +95,10 @@ func (r run) simple() bool { return len(r.text) == r.w }
 // underlines first, as rectangles, then the text. A cell wider than one
 // column, or one that is not ASCII, is a run of its own placed at its
 // column, so that a fallback font whose advance differs from the main
-// font's cannot shift the cells after it (S8 §8).
-func (w *window) drawCells(gtx layout.Context, g *screen.Grid) {
+// font's cannot shift the cells after it (S8 §8). A selected cell gets
+// the selection's background (§3.3), so a run ends where the selection
+// does.
+func (w *window) drawCells(gtx layout.Context, g *screen.Grid, span selection.Span, sel bool) {
 	cols, rows := g.Size()
 	var runs []run
 	for y := range rows {
@@ -106,6 +110,9 @@ func (w *window) drawCells(gtx layout.Context, g *screen.Grid) {
 				continue // the second column of a wide character
 			}
 			st := styleOf(c.Style)
+			if sel && span.Contains(selection.Pos{Row: g.History.Next + uint64(y), Col: x}) {
+				st.bg = theme.Selection
+			}
 			s := c.Text
 			if s == "" {
 				s = " "

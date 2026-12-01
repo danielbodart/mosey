@@ -2,6 +2,7 @@ package main
 
 import (
 	"math"
+	"time"
 
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
@@ -24,6 +25,9 @@ type pointerState struct {
 	// meant for the history must not become a step for the program.
 	wheelX, wheelY mouse.Wheel
 	wheelTo        mouse.Target
+	// at is the time of the event that is being handled, for the click
+	// count of a double-click (selection.Clicks).
+	at time.Duration
 }
 
 // wheelStep is the distance of one wheel step, in Gio's scroll units.
@@ -98,6 +102,7 @@ func (w *window) pointerEvent(m screen.Modes, e pointer.Event) {
 		// Gio took the pointer away, and no release comes.
 		p.tracker.Reset()
 		p.buttons = 0
+		w.pointerReset()
 		return
 	}
 	w.mu.Lock()
@@ -105,6 +110,7 @@ func (w *window) pointerEvent(m screen.Modes, e pointer.Event) {
 	w.mu.Unlock()
 	col, row := mouse.Cell(e.Position.X, e.Position.Y, w.cellW, float32(w.cellH), cols, rows)
 	mod := modOf(e.Modifiers)
+	p.at = e.Time
 	switch e.Kind {
 	case pointer.Press, pointer.Release:
 		// One Gio event can change more than one button, if an event
@@ -127,20 +133,15 @@ func (w *window) pointerEvent(m screen.Modes, e pointer.Event) {
 }
 
 // mouseEvent sends e to the program if the tracker gives it to the
-// program. A local event is for the selection (§3.3), which a later step
-// connects here.
+// program. A local event is for the selection (§3.3, select.go).
 func (w *window) mouseEvent(m screen.Modes, e mouse.Event) {
 	to, b := w.pointer.tracker.Handle(m, e)
 	if to == mouse.Program {
 		w.keys.Push(b)
 		return
 	}
-	w.localMouse(e)
+	w.localMouse(e, w.pointer.at)
 }
-
-// localMouse is the hook for the selection (§3.3): a press, a drag or a
-// release that stays in the window. Nothing uses it yet.
-func (w *window) localMouse(mouse.Event) {}
 
 // wheel turns a scroll distance into steps. While the program has the
 // mouse, each step is a press of a wheel button at the pointer's cell,

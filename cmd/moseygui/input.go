@@ -93,6 +93,9 @@ func (w *window) input(gtx layout.Context, tag *int) {
 			// (§3.5).
 			w.keys.Push(w.tracker.Text(e.Text, modes))
 		case key.Event:
+			if w.copyShortcut(gtx, e) {
+				continue
+			}
 			w.keys.Push(w.keyBytes(e, modes))
 		}
 	}

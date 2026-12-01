@@ -4,7 +4,9 @@
 //
 // It is pure Go with no GUI types, so the root module's tests and fuzz
 // targets cover it (§3.8). The window gives it cell positions and click
-// counts. It gives back the range to draw and the text to copy.
+// counts. It gives back the range to draw and the text to copy. Clicks
+// counts the presses of a double-click or a triple-click, because the
+// toolkit does not.
 //
 // A selection addresses rows by an absolute number: the history rows
 // first, then the screen rows. A row keeps its number when the history
