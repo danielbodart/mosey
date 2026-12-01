@@ -125,15 +125,41 @@ func TestCursorShapeAndVisibility(t *testing.T) {
 	if c := snapshot(t, e).Cursor; c.Shape != 0 || !c.Visible {
 		t.Fatalf("a fresh emulator: %+v", c)
 	}
-	for n, want := range map[int]screen.CursorShape{1: 1, 3: 3, 4: 4, 5: 5, 6: 6, 0: 1} {
+	// In this order, each differs from the one before, and 2 follows 0
+	// and 1, which tuios alone cannot tell apart.
+	for _, n := range []int{1, 3, 4, 5, 6, 0, 2, 1, 0} {
 		e.Write(fmt.Appendf(nil, "\x1b[%d q", n))
-		if c := snapshot(t, e).Cursor; c.Shape != want {
+		if c := snapshot(t, e).Cursor; c.Shape != screen.CursorShape(n) {
 			t.Errorf("DECSCUSR %d gave shape %d", n, c.Shape)
 		}
+	}
+	e.Write([]byte("\x1b[ q"))
+	if c := snapshot(t, e).Cursor; c.Shape != 0 {
+		t.Errorf("DECSCUSR with no parameter gave shape %d, want 0", c.Shape)
 	}
 	e.Write([]byte("\x1b[?25l"))
 	if snapshot(t, e).Cursor.Visible {
 		t.Fatal("DECTCEM reset left the cursor visible")
+	}
+}
+
+// A steady block is a choice the program made, so it reaches a client
+// that blinks its default cursor as 2, not as the default (0).
+func TestSteadyBlockIsNotTheDefault(t *testing.T) {
+	e := newEmu(t, 20, 5)
+	e.Write([]byte("\x1b[2 q"))
+	if c := snapshot(t, e).Cursor; c.Shape != 2 {
+		t.Fatalf("DECSCUSR 2 gave shape %d, want 2", c.Shape)
+	}
+}
+
+// A shape DECSCUSR does not define is not passed on as a number; the
+// cursor is what tuios made of it.
+func TestUnknownDECSCUSRIsNotPassedOn(t *testing.T) {
+	e := newEmu(t, 20, 5)
+	e.Write([]byte("\x1b[6 q\x1b[9 q"))
+	if c := snapshot(t, e).Cursor; c.Shape > 6 {
+		t.Fatalf("DECSCUSR 9 gave shape %d", c.Shape)
 	}
 }
 

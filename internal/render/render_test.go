@@ -118,16 +118,11 @@ func shown(g *screen.Grid) *screen.Grid {
 }
 
 // sameScreen compares what a terminal shows with what it should, leaving
-// out the counters, which the terminal keeps its own way. The block cursor
-// shapes compare equal: tuios cannot tell DECSCUSR 0 from 1, or 2 from its
-// own default, so it reads back a written 0 as 1 and a 2 as 0.
+// out the counters, which the terminal keeps its own way. The cursor's
+// shape compares exactly: the emulator reads back the DECSCUSR number the
+// renderer wrote, 0 to 6.
 func sameScreen(got, want *screen.Grid) error {
 	got, want = got.Clone(), want.Clone()
-	for _, g := range []*screen.Grid{got, want} {
-		if g.Cursor.Shape <= 2 {
-			g.Cursor.Shape = 0
-		}
-	}
 	got.Bell, want.Bell = 0, 0
 	got.Clipboard, want.Clipboard = screen.Clipboard{}, screen.Clipboard{}
 	got.History, want.History = screen.History{}, screen.History{}
@@ -495,9 +490,8 @@ func TestModesAreMirroredAndLeaveRestoresEverything(t *testing.T) {
 		t.Fatal(err)
 	}
 	got = tm.screen(t)
-	// DECSCUSR 0 is the terminal's default shape, which tuios reads back
-	// as a blinking block.
-	if got.Modes != (screen.Modes{}) || !got.Cursor.Visible || got.Cursor.Shape > 1 {
+	// Leave puts back DECSCUSR 0, the terminal's default shape.
+	if got.Modes != (screen.Modes{}) || !got.Cursor.Visible || got.Cursor.Shape != 0 {
 		t.Fatalf("after Leave: modes %+v cursor %+v", got.Modes, got.Cursor)
 	}
 	tm.out.Reset()

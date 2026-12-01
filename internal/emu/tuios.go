@@ -38,12 +38,13 @@ const writeChunk = 4 << 10
 func New(cols, rows int, opts Options) (Emulator, error) {
 	cols, rows = screen.ClampSize(cols, rows)
 	vt.SetTerminalName(XTVersion)
-	e := &tuios{opts: opts, cols: cols, rows: rows}
+	e := &tuios{opts: opts, cols: cols, rows: rows, decscusr: -1}
 	e.t = vt.NewWithScrollback(cols, rows, ScrollbackLines(opts.ScrollbackCells, cols))
 	e.t.SetKittyFilesElsewhere(true)
 	e.t.SetKittyUploadAnswers(false)
 	e.t.SetSixelAdvertised(nil)
 	e.setColors(opts.Colors)
+	e.watchDECSCUSR()
 	e.t.SetCallbacks(vt.Callbacks{
 		Bell: func() { e.bell++ },
 		ClipboardSet: func(_, data string) {
@@ -106,6 +107,9 @@ type tuios struct {
 	// passed the allow-list (docs/spec/screen.md §4.6, §4.7).
 	marks termprops
 	cwd   string
+	// decscusr is the last DECSCUSR's shape, 0 to 6, or -1 before the
+	// first or after one out of range (watchDECSCUSR).
+	decscusr int
 	// hist is the history window, the lines tuios scrolled into its ring,
 	// numbered from 0 in this emulator (docs/spec/screen.md §6.3).
 	hist screen.History
@@ -343,7 +347,7 @@ func (e *tuios) fill(g *screen.Grid) {
 		X:       min(max(pos.X, 0), e.cols-1),
 		Y:       min(max(pos.Y, 0), e.rows-1),
 		Visible: !e.t.IsCursorHidden(),
-		Shape:   cursorShape(shape, steady),
+		Shape:   e.cursorShape(shape, steady),
 	}
 	g.Title = screen.SanitizeTitle(e.t.Titles().Title)
 	g.Container, g.FarRemote, g.Cwd = e.marks.container, e.marks.remote, e.cwd
@@ -397,11 +401,47 @@ func (e *tuios) convertRow(cols int, src func(x int) *uv.Cell, links *linkBudget
 	}
 }
 
-// cursorShape maps tuios' shape onto DECSCUSR's numbers. tuios starts at a
-// steady block and cannot tell DECSCUSR 0 from 1 or 2 from its default, so
-// a steady block is reported as 0, the user's own default, rather than
-// overriding a bar cursor the user chose.
-func cursorShape(s vt.CursorStyle, steady bool) screen.CursorShape {
+// watchDECSCUSR keeps the number each DECSCUSR asks for. tuios keeps
+// only a shape and a steady flag: it reads 0 as 1, and it starts at a
+// steady block, the same state as after 2. So it cannot tell the
+// terminal's default (0) from a blinking block (1), nor a steady block
+// (2) from no DECSCUSR at all. Each differs on a client that blinks its
+// default cursor (internal/gui/blink). Our handler runs before tuios' own
+// (tuios calls the last one registered first) and returns false, so
+// tuios still handles the sequence. The pure-Go backend has the method;
+// another backend falls back to cursorShape's reading of tuios' state.
+func (e *tuios) watchDECSCUSR() {
+	r, ok := e.t.(interface {
+		RegisterCsiHandler(cmd int, h vt.CsiHandler)
+	})
+	if !ok {
+		return
+	}
+	r.RegisterCsiHandler(ansi.Command(0, ' ', 'q'), func(params ansi.Params) bool {
+		// No parameter is 0 [xterm ctlseqs, DECSCUSR].
+		n, _, _ := params.Param(0, 0)
+		e.decscusr = -1
+		if n >= 0 && n <= int(maxDECSCUSR) {
+			e.decscusr = n
+		}
+		return false
+	})
+}
+
+// maxDECSCUSR is the last shape DECSCUSR defines: 0 and 1 a blinking
+// block (0 the terminal's default), 2 a steady block, 3 and 4 a blinking
+// and a steady underline, 5 and 6 a blinking and a steady bar [xterm
+// ctlseqs, CSI Ps SP q].
+const maxDECSCUSR = 6
+
+// cursorShape is the DECSCUSR number the program asked for last. Before
+// the first DECSCUSR, or after one out of range, it maps tuios' shape onto
+// DECSCUSR's numbers, with tuios' starting steady block as 0, the user's
+// own default, rather than overriding a bar cursor the user chose.
+func (e *tuios) cursorShape(s vt.CursorStyle, steady bool) screen.CursorShape {
+	if e.decscusr >= 0 {
+		return screen.CursorShape(e.decscusr)
+	}
 	switch {
 	case s == vt.CursorBlock && steady:
 		return 0
