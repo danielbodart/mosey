@@ -89,6 +89,8 @@ func (w *window) input(gtx layout.Context, tag *int) {
 		keylogf("%T %+v", ev, ev)
 		switch e := ev.(type) {
 		case key.EditEvent:
+			// Any key starts the cursor's blink again (§3.6).
+			w.activity()
 			// Text from the input method: a printable key with no Ctrl
 			// or Alt, or composed text. The IME's edit model comes later
 			// (§3.5). While the search is open, the text is for it.
@@ -98,6 +100,9 @@ func (w *window) input(gtx layout.Context, tag *int) {
 			}
 			w.toProgram(w.tracker.Text(e.Text, modes))
 		case key.Event:
+			if e.State == key.Press {
+				w.activity()
+			}
 			if w.eatRelease(e) {
 				continue
 			}

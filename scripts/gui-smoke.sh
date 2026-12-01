@@ -778,7 +778,12 @@ wait "$gui" || status=$?
 # measure of the pty (docs/spec/screen.md §4.8). A program cannot set it,
 # and the harness has no root, so only internal/gui/titlebar's tests
 # check red.
-# Then the window buttons. Maximise and minimise ask for their actions:
+# Then the window buttons. Which show, and where, is GNOME's
+# button-layout setting, which the window reads from the settings
+# portal. Headless sway has no portal, so the window shows GNOME's
+# default, a close button only; the last session checks that. This
+# session sets the layout with MOSEYGUI_BUTTONS, a test aid, to get all
+# three buttons. Maximise and minimise ask for their actions:
 # the key log shows them, and sway does neither to this window. A drag
 # on the bar moves the window. The close button closes the window, and
 # the client detaches. The harness then stops the session.
@@ -787,7 +792,7 @@ wait "$gui" || status=$?
 # window floats from its start, so it is in the middle of the output.
 swaymsg 'for_window [all] floating enable' >/dev/null
 log="$out/moseygui-bar.log"
-start
+start MOSEYGUI_BUTTONS=appmenu:minimize,maximize,close
 # rect: the window's x, y and width on the output, from sway.
 rect() { swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(.pid? == $pid) | "\(.rect.x) \(.rect.y) \(.rect.width)"'; }
 # csd: the bar has a height, so sway lets the window draw it.
@@ -864,27 +869,35 @@ before=$(rect)
 drag
 waitfor "the window moved by its bar" moved "$before"
 
-# The buttons are squares as high as the bar, at its right end: from the
-# left, minimise, maximise and close (cmd/moseygui/bar.go). The key log
-# shows the action of each click, and the window's mode as Gio has it.
+# The buttons are libadwaita's size (cmd/moseygui/bar.go), and the key
+# log gives the centre of each ("bar buttons=minimize@X:Y,..."), in the
+# window's pixels. The key log also shows the action of each click, and
+# the window's mode as Gio has it.
 # The Gio fork reads the mode from sway's states (G14 (8)), so the key
 # log shows what sway does. sway does not maximise a floating window: Gio
 # first counts the window maximised, and then sway's answer makes it
 # windowed again. So the restore button cannot be checked here.
-# button I: a click on button I, 0 for minimise.
+# buttons: the key log's last list of buttons.
+buttons() { grep 'keylog: bar buttons=' "$log" | tail -1 | sed 's/.*bar buttons=//'; }
+# button NAME: a click on the centre of the button NAME.
 button() {
-  local x y wd
-  read -r x y wd < <(rect)
-  rawpointer move $((x + wd - (3 - $1) * h + h / 2)) $((y + h / 2))
+  local x y at
+  read -r x y _ < <(rect)
+  at=$(buttons | tr , '\n' | sed -n "s/^$1@//p")
+  [ -n "$at" ] || fail "no $1 button in $(buttons)"
+  rawpointer move $((x + ${at%:*})) $((y + ${at#*:}))
   rawpointer press left
   rawpointer release left
 }
+# The three buttons, in the layout's order, on the right end.
+three() { [ "$(buttons | sed 's/@[0-9:]*//g')" = minimize,maximize,close ]; }
+waitfor "three buttons" three
 # mode MODE: the key log's last window mode is MODE.
 mode() { grep 'keylog: window mode=' "$log" | tail -1 | grep -q "mode=$1 "; }
 # tiled T: the key log's last window state has tiled=T.
 tiled() { grep 'keylog: window mode=' "$log" | tail -1 | grep -q "tiled=$1$"; }
 nobar() { [ "$(barh)" -eq 0 ]; }
-button 1
+button maximize
 waitfor "the maximise button" counted 'bar action=ActionMaximize$' 1
 waitfor "the maximise request" counted 'window mode=maximized ' 1
 waitfor "sway's refusal of the maximise" mode windowed
@@ -906,7 +919,7 @@ waitfor "sway's refusal of the second maximise" mode windowed
 # Gio counts the window minimised until the user reaches it again: then
 # the bar still moves it. Before the fork read the states, the window
 # stayed minimised for good, and the drag did nothing.
-button 0
+button minimize
 waitfor "the minimise button" counted 'bar action=ActionMinimize$' 1
 waitfor "the minimise request" mode minimized
 before=$(rect)
@@ -914,7 +927,7 @@ drag
 waitfor "the window moved by its bar after a minimise" moved "$before"
 waitfor "the window shown again" mode windowed
 
-button 2
+button close
 waitfor "the close button" counted 'bar action=ActionClose$' 1
 status=0
 wait "$gui" || status=$?
@@ -927,6 +940,44 @@ wait "$gui" || status=$?
 log="$out/moseygui-states.log"
 start
 waitfor "the client-side bar" csd
+# With no MOSEYGUI_BUTTONS and no settings portal, the bar shows GNOME's
+# default layout, appmenu:close: only a close button, on the right.
+closeonly() { buttons | grep -qx 'close@[0-9]*:[0-9]*'; }
+waitfor "only a close button" closeonly
+at=$(buttons | sed 's/.*@//')
+read -r _ _ wd < <(rect)
+[ "${at%:*}" -gt $((wd / 2)) ] || fail "the close button is not on the right: $(buttons), width $wd"
+
+# The cursor blinks while the window has the keyboard focus (§3.6), at
+# GNOME's default cycle of 1200 ms, as there is no portal. The key log
+# says each change ("cursor on=... blinking=..."). Two off halves are
+# two whole changes of the cycle. A program's steady shape does not
+# blink: after its output the key log says blinking=false, and the keys
+# and output that follow do not start the blink again (with a blinking
+# shape they do). A blinking block (DECSCUSR 1) blinks again. The steady
+# shape is the underline, DECSCUSR 4: the server's emulator reports a
+# steady block (DECSCUSR 2) as 0, the terminal's default
+# (internal/emu/tuios.go cursorShape), which blinks. The checks wait for
+# lines; GNOME's timeout, 10 s after the last key or output, is longer
+# than each of them takes.
+offs() { grep -c 'keylog: cursor on=false' "$log" || true; }
+blinkstate() { grep 'keylog: cursor on=' "$log" | tail -1 | grep -q "$1$"; }
+waitfor "the cursor's blink" counted 'cursor on=false' 2
+wtype "printf '\\033[4 q'; echo steady-$n" -k Return
+waitfor "the steady line" line "steady-$n"
+waitfor "a steady cursor" blinkstate 'on=true blinking=false'
+steady=$(grep -c 'keylog: cursor on=' "$log")
+wtype "echo still-$n" -k Return
+waitfor "the line after the steady cursor" line "still-$n"
+waitfor "prompt after the steady cursor" prompt
+if grep 'keylog: cursor on=' "$log" | tail -n +$((steady + 1)) | grep -q 'blinking=true'; then
+  fail "the steady cursor (DECSCUSR 4) blinked after a key"
+fi
+before=$(offs)
+wtype "printf '\\033[1 q'; echo blinking-$n" -k Return
+waitfor "the blinking line" line "blinking-$n"
+waitfor "the blink after DECSCUSR 1" counted 'cursor on=false' $((before + 2))
+
 swaymsg "[pid=$gui] fullscreen enable" >/dev/null
 waitfor "the full screen" mode fullscreen
 waitfor "no bar in the full screen" nobar
@@ -940,4 +991,4 @@ waitfor "the floating window" tiled false
 waitfor "the bar after the tiling" csd
 finish
 
-echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, title bar); screenshots in $out"
+echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, title bar, window buttons, cursor blink); screenshots in $out"

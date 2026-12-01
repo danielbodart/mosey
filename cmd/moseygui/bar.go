@@ -1,9 +1,11 @@
 package main
 
 import (
+	"fmt"
 	"image"
 	"image/color"
 	"os"
+	"slices"
 
 	gioapp "gioui.org/app"
 	"gioui.org/f32"
@@ -38,9 +40,13 @@ type barState struct {
 	tiled     bool
 	// configured says that a ConfigEvent has come.
 	configured bool
-	// buttons is the click gesture of each window button, in the order
-	// they show from the left.
-	buttons [3]barButton
+	// buttons is the click gesture of each window button, by
+	// titlebar.Button less one. Which show, and where, is the desktop's
+	// button layout (titlebar.ParseButtons). placed is where they were
+	// in the frame that the key log showed last.
+	buttons      [3]barButton
+	placed       []titlebar.Placed
+	placedLogged bool
 	// drag is the click gesture of the rest of the bar: a double-click
 	// maximises or restores the window, as in GNOME. The Gio fork
 	// starts a move only when the pointer moves (G14 (9)), so the
@@ -53,30 +59,52 @@ type barState struct {
 	logged bool
 }
 
-// barButton is one window button and the action it asks for.
+// barButton is one window button and the action it asks for. shown says
+// that the last frame drew it, so that its gesture has a place.
 type barButton struct {
 	action system.Action
 	click  gesture.Click
+	shown  bool
 }
 
 func newBarState() barState {
-	// GNOME's order, from the left: minimise, maximise, close.
 	return barState{buttons: [3]barButton{
-		{action: system.ActionMinimize},
-		{action: system.ActionMaximize},
-		{action: system.ActionClose},
+		titlebar.Minimize - 1: {action: system.ActionMinimize},
+		titlebar.Maximize - 1: {action: system.ActionMaximize},
+		titlebar.Close - 1:    {action: system.ActionClose},
 	}}
 }
+
+// button is the state of one window button.
+func (b *barState) button(t titlebar.Button) *barButton { return &b.buttons[t-1] }
 
 // The bar's text and icons. Console's header bar in dark mode draws
 // white text, and the subtitle dimmer (libadwaita's "dim-label" class,
 // 55% opacity).
 var (
-	barText    = color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}
-	barDim     = color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x8c}
-	barHover   = color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x20}
-	barPressed = color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x40}
+	barText = color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}
+	barDim  = color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x8c}
 )
+
+// libadwaita draws each window button's circle at all times, a little
+// stronger under the pointer and stronger again while pressed. The three
+// strengths, as white over the bar's colour, are ours [D], for Dan to
+// compare with Console by eye.
+const (
+	barCircle  = 0.10
+	barHover   = 0.15
+	barPressed = 0.30
+)
+
+// whiteOver is white at strength a over bg, mixed in sRGB as GTK mixes
+// it. Gio blends a translucent colour in linear light, which makes a
+// faint white much brighter than GTK's (14% where 10% was asked, from
+// the harness's screenshot), so the window mixes it itself and paints it
+// opaque.
+func whiteOver(bg color.NRGBA, a float64) color.NRGBA {
+	mix := func(c uint8) uint8 { return uint8(float64(c) + (255-float64(c))*a + 0.5) }
+	return color.NRGBA{R: mix(bg.R), G: mix(bg.G), B: mix(bg.B), A: 0xff}
+}
 
 // barPad is the space above and below the two lines.
 const barPad = unit.Dp(4)
@@ -129,6 +157,9 @@ func (w *window) barActions(gtx layout.Context) {
 	}
 	for i := range w.bar.buttons {
 		b := &w.bar.buttons[i]
+		if !b.shown {
+			continue
+		}
 		for {
 			e, ok := b.click.Update(gtx.Source)
 			if !ok {
@@ -184,20 +215,46 @@ func (w *window) drawBar(gtx layout.Context, h int) {
 	w.bar.drag.Add(gtx.Ops)
 	area.Pop()
 
-	// The lines are centred in the space that the buttons leave on both
-	// sides, so that they stay in the middle of the window, as in
-	// Console.
-	side := len(w.bar.buttons) * h
+	// The buttons are libadwaita's size, centred on the bar's height, in
+	// the desktop's layout (titlebar.Metrics). The lines are centred in
+	// the space that the wider side leaves on both sides, so that they
+	// stay in the middle of the window, as in Console.
+	m := titlebar.AdwaitaMetrics(func(v float32) int { return gtx.Dp(unit.Dp(v)) })
+	placed, left, right := w.desktop().Buttons.Place(width, h, m)
+	side := max(left, right)
 	pad := gtx.Dp(barPad)
 	lines := max(width-2*side, 0)
 	w.barLine(gtx, hd.Title, font.Bold, barText, image.Pt(side, pad), lines)
 	w.barLine(gtx, hd.Subtitle, font.Normal, barDim, image.Pt(side, pad+w.barCellH), lines)
 
 	for i := range w.bar.buttons {
-		b := &w.bar.buttons[i]
-		r := image.Rect(width-(len(w.bar.buttons)-i)*h, 0, width-(len(w.bar.buttons)-i-1)*h, h)
-		w.barButton(gtx, b, r)
+		w.bar.buttons[i].shown = false
 	}
+	for _, p := range placed {
+		b := w.bar.button(p.Button)
+		b.shown = true
+		w.barButton(gtx, b, p.Rect, m.Circle, hd.Colour)
+	}
+	w.logButtons(placed)
+}
+
+// logButtons writes the buttons and the centre of each, in the window's
+// pixels, to the key log when they change. The harness clicks them there
+// (scripts/gui-smoke.sh).
+func (w *window) logButtons(placed []titlebar.Placed) {
+	if w.bar.placedLogged && slices.Equal(placed, w.bar.placed) {
+		return
+	}
+	w.bar.placed, w.bar.placedLogged = slices.Clone(placed), true
+	s := "bar buttons="
+	for i, p := range placed {
+		if i > 0 {
+			s += ","
+		}
+		c := p.Rect.Min.Add(p.Rect.Size().Div(2))
+		s += fmt.Sprintf("%v@%d:%d", p.Button, c.X, c.Y)
+	}
+	keylogf("%s", s)
 }
 
 // barLine draws one line of the bar, centred in width pixels from at,
@@ -217,8 +274,9 @@ func (w *window) barLine(gtx layout.Context, s string, weight font.Weight, c col
 	widget.Label{MaxLines: 1, Alignment: text.Middle}.Layout(lc, w.shaper, f, fontSize, s, material)
 }
 
-// barButton draws one window button in r and takes its clicks.
-func (w *window) barButton(gtx layout.Context, b *barButton, r image.Rectangle) {
+// barButton draws one window button in r, a circle of circle pixels in
+// its middle, on the bar's colour bg, and takes its clicks in all of r.
+func (w *window) barButton(gtx layout.Context, b *barButton, r image.Rectangle, circle int, bg color.NRGBA) {
 	defer op.Offset(r.Min).Push(gtx.Ops).Pop()
 	size := r.Size()
 	area := clip.Rect{Max: size}.Push(gtx.Ops)
@@ -228,21 +286,24 @@ func (w *window) barButton(gtx layout.Context, b *barButton, r image.Rectangle) 
 	b.click.Add(gtx.Ops)
 	area.Pop()
 
-	// A round button, as Adwaita draws them, that shows only under the
-	// pointer.
-	r2 := size.Y * 7 / 20
+	// A round button, as Adwaita draws them.
+	r2 := circle / 2
 	mid := size.Div(2)
-	circle := clip.Ellipse{Min: mid.Sub(image.Pt(r2, r2)), Max: mid.Add(image.Pt(r2, r2))}
+	round := clip.Ellipse{Min: mid.Sub(image.Pt(r2, r2)), Max: mid.Add(image.Pt(r2, r2))}
+	fill := barCircle
 	switch {
 	case b.click.Pressed():
-		paint.FillShape(gtx.Ops, barPressed, circle.Op(gtx.Ops))
+		fill = barPressed
 	case b.click.Hovered():
-		paint.FillShape(gtx.Ops, barHover, circle.Op(gtx.Ops))
+		fill = barHover
 	}
+	paint.FillShape(gtx.Ops, whiteOver(bg, fill), round.Op(gtx.Ops))
 	c := f32.Pt(float32(size.X)/2, float32(size.Y)/2)
 
-	// The icon: a square of a third of the button's height.
-	s := float32(size.Y) / 6
+	// The icon keeps the size it had to the circle before the buttons
+	// took libadwaita's size: half its side is 10/21 of the circle's
+	// radius.
+	s := float32(circle) * 5 / 21
 	stroke := float32(gtx.Dp(1.5))
 	var p clip.Path
 	p.Begin(gtx.Ops)

@@ -16,6 +16,7 @@ import (
 	"gioui.org/widget"
 	"golang.org/x/image/math/fixed"
 
+	"github.com/danielbodart/mosey/internal/gui/blink"
 	"github.com/danielbodart/mosey/internal/gui/selection"
 	"github.com/danielbodart/mosey/internal/gui/theme"
 	"github.com/danielbodart/mosey/internal/screen"
@@ -217,13 +218,48 @@ func (w *window) drawTextAt(gtx layout.Context, r run, at f32.Point) {
 // drawCursor draws a block cursor as a translucent rectangle over its
 // cell. While the view is up in the history, the screen's rows show
 // offset rows lower, and the cursor goes with them or out of the view.
+//
+// While the window has the keyboard focus, the cursor blinks as GNOME's
+// settings say, unless the program asked for a steady shape (§3.6,
+// internal/gui/blink). The window asks Gio for a frame only at the next
+// change, and for none after the blink's timeout. Without the focus, the
+// cursor does not blink.
 func (w *window) drawCursor(gtx layout.Context, v view) {
 	g := v.g
 	y := g.Cursor.Y + v.offset
 	if !g.Cursor.Visible || y >= len(v.rows) {
 		return
 	}
+	w.mu.Lock()
+	s, active := w.desk.Blink, w.active
+	w.mu.Unlock()
+	var c blink.Cursor
+	c.Reset(active)
+	on, next := c.At(gtx.Now, s, w.focused && blink.Blinks(g.Cursor.Shape, s))
+	if !next.IsZero() {
+		gtx.Execute(op.InvalidateCmd{At: next})
+	}
+	w.logBlink(on, !on || !next.IsZero())
+	if !on {
+		return
+	}
 	paint.FillShape(gtx.Ops, theme.Cursor, clip.Rect(w.cells(g.Cursor.X, y, 1)).Op())
+}
+
+// blinkLog is the cursor's blink state that the key log showed last.
+type blinkLog struct {
+	on, blinking, logged bool
+}
+
+// logBlink writes the cursor's blink state to the key log when it
+// changes: whether the cursor shows, and whether it blinks now. The
+// harness counts the changes (scripts/gui-smoke.sh).
+func (w *window) logBlink(on, blinking bool) {
+	b := blinkLog{on: on, blinking: blinking, logged: true}
+	if b != w.blink {
+		keylogf("cursor on=%v blinking=%v", on, blinking)
+		w.blink = b
+	}
 }
 
 // drawFind draws the search bar over the bottom row while the search is

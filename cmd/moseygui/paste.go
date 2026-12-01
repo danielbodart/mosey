@@ -84,6 +84,7 @@ func (w *window) clipboardWork(gtx layout.Context, tag *int) {
 // a middle-click and a file drop all come here.
 func (w *window) paste(text string) {
 	keylogf("paste bytes=%d", len(text))
+	w.activity()
 	w.toProgram(paste.Paste(text, w.modes().BracketedPaste))
 }
 

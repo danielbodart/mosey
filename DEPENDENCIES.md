@@ -145,6 +145,20 @@ Android.
   `github.com/godbus/dbus/v5` (desktop settings on Linux),
   `golang.org/x/exp/shiny` and `golang.org/x/image`.
 
+### `github.com/godbus/dbus/v5` (BSD-2-Clause)
+
+The D-Bus client. moseygui reads GNOME's window button layout and cursor
+blink settings from the XDG settings portal on the session bus, and
+watches them for changes (§3.1 and §3.6 of
+`docs/plans/gui-and-platforms.md`, `cmd/moseygui/settings_linux.go`).
+
+- **Why it:** Gio already needs it on Linux, at the same version, so
+  using it directly adds nothing to the binary or to `go.sum`. Only the
+  `// indirect` mark goes. A D-Bus client of our own would be a protocol
+  to keep in step by hand.
+- **Linux only:** the portal is a Linux desktop's. On other platforms
+  the window keeps GNOME's defaults.
+
 ### JetBrains Mono 2.304 (SIL OFL 1.1)
 
 Not a Go module: the font, inside the binary (G6), from nixpkgs'

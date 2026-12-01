@@ -89,3 +89,31 @@ func shows(r rune) bool {
 	}
 	return unicode.In(r, unicode.L, unicode.M, unicode.N, unicode.P, unicode.S)
 }
+
+// FuzzButtonLayoutIsBoundedAndStable gives ParseButtons any value of the
+// button-layout setting, which another process sends (the settings
+// portal). Only the three known buttons show, each at most once, and
+// writing the result and reading it again gives the same buttons.
+func FuzzButtonLayoutIsBoundedAndStable(f *testing.F) {
+	f.Add("appmenu:close")
+	f.Add("appmenu:minimize,maximize,close")
+	f.Add("close,close:close")
+	f.Add("a:b:c,close")
+	f.Add(" spacer , minimize :icon")
+	f.Fuzz(func(t *testing.T, s string) {
+		b := ParseButtons(s)
+		seen := map[Button]bool{}
+		for _, x := range append(append([]Button{}, b.Left...), b.Right...) {
+			if x != Minimize && x != Maximize && x != Close {
+				t.Fatalf("%q gives the button %d", s, x)
+			}
+			if seen[x] {
+				t.Fatalf("%q gives %v twice", s, x)
+			}
+			seen[x] = true
+		}
+		if again := ParseButtons(b.String()); again.String() != b.String() {
+			t.Fatalf("%q: %q reads again as %q", s, b.String(), again.String())
+		}
+	})
+}

@@ -3,6 +3,7 @@ package main
 import (
 	"image"
 	"log"
+	"os"
 	"runtime/debug"
 	"sync"
 	"time"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/danielbodart/mosey/internal/app"
 	"github.com/danielbodart/mosey/internal/client"
+	"github.com/danielbodart/mosey/internal/gui/desktop"
 	"github.com/danielbodart/mosey/internal/gui/keys"
 	"github.com/danielbodart/mosey/internal/gui/scrollback"
 	"github.com/danielbodart/mosey/internal/gui/theme"
@@ -59,6 +61,11 @@ type window struct {
 	// bar is the title bar (bar.go). Only the event loop's goroutine
 	// uses it.
 	bar barState
+	// focused is whether the window has the keyboard focus, and blink
+	// the cursor's blink state that the key log showed last (draw.go).
+	// Only the event loop's goroutine uses them.
+	focused bool
+	blink   blinkLog
 	// resized gets a value when the size in cells changes; sized is
 	// closed once the first frame has measured the window, so that the
 	// session starts at the window's real size.
@@ -102,6 +109,15 @@ type window struct {
 	// the directory line knows (SetRemote in bar.go).
 	remote bool
 	homes  map[string]string
+	// desk is the desktop's settings (desktop.Default until the settings
+	// portal gives them, settings_linux.go). buttonsForced says that
+	// MOSEYGUI_BUTTONS set the buttons, so the portal's layout does not
+	// change them.
+	desk          desktop.Settings
+	buttonsForced bool
+	// active is the time of the last key, paste, new output or focus:
+	// the cursor's blink starts again from it (internal/gui/blink).
+	active time.Time
 }
 
 var (
@@ -118,12 +134,59 @@ var (
 func (w *window) Colors() screen.Colors { return theme.Reported() }
 
 func newWindow() *window {
-	return &window{
+	w := &window{
 		keys:    keys.NewQueue(),
 		resized: make(chan struct{}, 1),
 		sized:   make(chan struct{}),
 		bar:     newBarState(),
+		desk:    desktop.Default(),
 	}
+	// MOSEYGUI_BUTTONS is a test aid: a button layout in GNOME's form
+	// that wins over the desktop's. The harness's headless sway has no
+	// settings portal, so without it the harness sees only GNOME's
+	// default, a close button (scripts/gui-smoke.sh).
+	if v, ok := os.LookupEnv("MOSEYGUI_BUTTONS"); ok {
+		w.desk.Set(desktopWM, buttonLayout, v)
+		w.buttonsForced = true
+	}
+	return w
+}
+
+// GNOME's button layout setting.
+const (
+	desktopWM    = "org.gnome.desktop.wm.preferences"
+	buttonLayout = "button-layout"
+)
+
+// setDesktop takes one desktop setting from the settings portal and asks
+// for a frame when it changes what the window shows.
+func (w *window) setDesktop(namespace, name string, value any) {
+	w.mu.Lock()
+	if w.buttonsForced && namespace == desktopWM && name == buttonLayout {
+		w.mu.Unlock()
+		return
+	}
+	ok := w.desk.Set(namespace, name, value)
+	w.mu.Unlock()
+	if ok {
+		keylogf("desktop %s %s=%v", namespace, name, value)
+		w.w.Invalidate()
+	}
+}
+
+// desktop is the desktop's settings now.
+func (w *window) desktop() desktop.Settings {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.desk
+}
+
+// activity starts the cursor's blink again: a key, a paste, new output
+// or the focus.
+func (w *window) activity() {
+	w.mu.Lock()
+	w.active = time.Now()
+	w.mu.Unlock()
 }
 
 // fontSize is the title bar's text size, which does not zoom. The
@@ -148,6 +211,9 @@ func (w *window) Open() (terminal.Terminal, client.Painter, error) {
 	// Gio fork asks the compositor for client-side decorations (G14).
 	w.w.Option(gioapp.Title("mosey"), gioapp.Size(unit.Dp(800), unit.Dp(480)), gioapp.Decorated(false))
 	go w.loop()
+	if err := watchDesktop(w.setDesktop); err != nil {
+		keylogf("desktop settings: %v", err)
+	}
 	<-w.sized
 	return w, w, nil
 }
@@ -176,6 +242,10 @@ func (w *window) Restore() error           { return nil }
 // Render takes a new screen and asks for a frame.
 func (w *window) Render(g *screen.Grid) error {
 	w.mu.Lock()
+	if w.grid == nil || !w.grid.Equal(g) {
+		// New output starts the cursor's blink again, as a key does.
+		w.active = time.Now()
+	}
 	w.grid = g.Clone()
 	// Each history line goes into the window's own history once, by
 	// number (§3.2). The clone's lines are the screen state's, which it
@@ -214,7 +284,7 @@ func (w *window) loop() {
 	// focused is whether the window has the keyboard focus; ready is
 	// whether it has, and Gio's router sends the keys to tag. Only the
 	// key log uses them (keysReady).
-	var focused, ready bool
+	var ready bool
 	for {
 		switch e := w.w.Event().(type) {
 		case gioapp.DestroyEvent:
@@ -224,23 +294,26 @@ func (w *window) loop() {
 			w.keys.Close()
 			return
 		case gioapp.ConfigEvent:
-			if focused && !e.Config.Focused {
+			if w.focused && !e.Config.Focused {
 				// No release comes for a key that goes up from now on.
 				w.tracker.Reset()
 				w.selecting.copyKey = false
 				w.pasting.pasteKey = false
 				clear(w.eaten)
 			}
-			focused = e.Config.Focused
+			if e.Config.Focused && !w.focused {
+				w.activity()
+			}
+			w.focused = e.Config.Focused
 			w.barConfig(e.Config)
-			keylogf("window focused=%v", focused)
+			keylogf("window focused=%v", w.focused)
 		case gioapp.FrameEvent:
 			gtx := gioapp.NewContext(&ops, e)
 			w.input(gtx, &tag)
 			w.pointerInput(gtx, &tag)
 			w.clipboardWork(gtx, &tag)
 			w.barActions(gtx)
-			if r := focused && gtx.Focused(&tag); r != ready {
+			if r := w.focused && gtx.Focused(&tag); r != ready {
 				ready = r
 				keylogf("keys ready=%v", ready)
 			}
