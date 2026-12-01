@@ -1,0 +1,120 @@
+package links
+
+import (
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/danielbodart/mosey/internal/screen"
+)
+
+// FuzzOpenable checks the gate before the desktop opens a URL that the
+// remote program controls (§3.8): what it accepts parses as an http or
+// https URL with a host and no userinfo, in printable ASCII.
+func FuzzOpenable(f *testing.F) {
+	for _, s := range []string{
+		"https://example.com/a?b#c", "HTTP://[::1]:80/", "javascript:alert(1)",
+		"file:///etc/passwd", "https://a@b.example/", "https://a.example\\@b.example",
+		"https:example.com", "http:///x", "mailto:a@b.example", "https://example.com/\x00",
+	} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		if !Openable(s) {
+			return
+		}
+		for i := 0; i < len(s); i++ {
+			if s[i] <= ' ' || s[i] >= 0x7f || s[i] == '\\' {
+				t.Fatalf("Openable(%q) accepts byte %#x", s, s[i])
+			}
+		}
+		scheme, _, _ := strings.Cut(s, ":")
+		if !strings.EqualFold(scheme, "http") && !strings.EqualFold(scheme, "https") {
+			t.Fatalf("Openable(%q) accepts scheme %q", s, scheme)
+		}
+		u, err := url.Parse(s)
+		if err != nil {
+			t.Fatalf("Openable(%q) accepts what url.Parse refuses: %v", s, err)
+		}
+		if u.User != nil || u.Hostname() == "" || u.Opaque != "" {
+			t.Fatalf("Openable(%q) accepts userinfo %v, host %q, opaque %q", s, u.User, u.Hostname(), u.Opaque)
+		}
+	})
+}
+
+// cells makes a row from fuzz bytes. Most bytes are one narrow cell. 0x80
+// is a wide character and the column it covers, 0x81 is a blank, and 0x82
+// gives the next cell an OSC 8 link, so the row has the shapes that the
+// screen package can send.
+func cells(b []byte, link string) []screen.Cell {
+	var row []screen.Cell
+	osc8 := false
+	for _, c := range b {
+		switch {
+		case c == 0x80:
+			row = append(row, screen.Cell{Text: "語", Width: 2}, screen.Cell{Width: 0})
+		case c == 0x81:
+			row = append(row, screen.Cell{Width: 1})
+		case c == 0x82:
+			osc8 = true
+			continue
+		case c >= 0x80:
+			row = append(row, screen.Cell{Text: "é", Width: 1})
+		default:
+			row = append(row, screen.Cell{Text: string(rune(c)), Width: 1})
+		}
+		if osc8 {
+			row[len(row)-1].Style.Link = link
+			osc8 = false
+		}
+	}
+	return row
+}
+
+// FuzzDetect checks that link detection on any row never panics and gives
+// only openable links inside the row, in order, that match the cells'
+// text, and that At agrees with them.
+func FuzzDetect(f *testing.F) {
+	for _, s := range []string{
+		"see https://example.com/a.", "(https://en.wikipedia.org/wiki/Go_(game))",
+		"xhttp://a.example", "https://a.example\x80b", "\x82\x82https://b.example",
+		"HTTPS://A.EXAMPLE/[x]]", "http://", "https://a@b.example",
+	} {
+		f.Add([]byte(s), "https://osc8.example/")
+	}
+	f.Add([]byte("\x82ab"), "mailto:a@b.example")
+	f.Fuzz(func(t *testing.T, b []byte, link string) {
+		link = screen.SanitizeLink(link)
+		row := cells(b, link)
+		found := Detect(row)
+		prev := 0
+		for _, l := range found {
+			if l.Start < prev || l.End <= l.Start || l.End > len(row) {
+				t.Fatalf("Detect gives columns %d to %d after %d in a row of %d", l.Start, l.End, prev, len(row))
+			}
+			prev = l.End
+			var text strings.Builder
+			for _, c := range row[l.Start:l.End] {
+				text.WriteString(c.Text)
+			}
+			if text.String() != l.URL {
+				t.Fatalf("Detect gives %q for cells %q", l.URL, text.String())
+			}
+			if !Openable(l.URL) || l.OSC8 {
+				t.Fatalf("Detect gives %+v, which is not an openable plain-text link", l)
+			}
+		}
+		for x := -1; x <= len(row); x++ {
+			l, ok := At(row, x)
+			if !ok {
+				continue
+			}
+			if l.Start > x || x >= l.End || l.Start < 0 || l.End > len(row) {
+				t.Fatalf("At(%d) gives columns %d to %d in a row of %d", x, l.Start, l.End, len(row))
+			}
+			if !Openable(l.URL) {
+				t.Fatalf("At(%d) gives %q, which Openable refuses", x, l.URL)
+			}
+		}
+	})
+}
