@@ -6,14 +6,16 @@
 # window's own key encoder makes (internal/gui/keys). A second session
 # checks the kitty keyboard protocol's bytes (§3.5), a third the mouse
 # reports (§3.4), a fourth the selection and the primary selection
-# (§3.3), a fifth the scrollback and its search (§3.2), a sixth
-# Ctrl+Shift+V and bracketed paste (§3.3), and a seventh the links and
-# the right-click menu (G15, §3.6, §3.3), and an eighth the title bar
-# (§3.1), and a file drop (§3.6). It saves the screenshots as OUT/moseygui.png,
+# (§3.3), a fifth the scrollback, its search and the wheel on the
+# alternate screen (§3.2), a sixth Ctrl+Shift+V, the clipboard and
+# bracketed paste (§3.3), a seventh the links and the right-click menu
+# (G15, §3.6, §3.3), then a file drop (§3.6), and last the title bar
+# (§3.1). It saves the screenshots as OUT/moseygui.png,
 # OUT/moseygui-kitty.png, OUT/moseygui-mouse.png,
 # OUT/moseygui-select.png, OUT/moseygui-scroll.png,
-# OUT/moseygui-paste.png, OUT/moseygui-links.png,
-# OUT/moseygui-drop.png and OUT/moseygui-bar.png.
+# OUT/moseygui-less.png, OUT/moseygui-paste.png,
+# OUT/moseygui-links.png, OUT/moseygui-drop.png and
+# OUT/moseygui-bar.png.
 #
 # usage: scripts/gui-smoke.sh [BIN [OUT]]
 #   BIN: the directory with moseygui and the static mosey (G4: moseygui
@@ -423,10 +425,31 @@ grim "$out/moseygui-scroll.png"
 wtype -k Escape
 waitfor "the search closed" counted 'find closed$' 1
 viewed 'offset=0 ' && fail "the view went to the bottom before a key came"
-# A space for the shell: it puts the view back at the bottom. The exit
-# that finish types then follows the space.
+# A space for the shell: it puts the view back at the bottom. The next
+# command then follows the space.
 wtype " "
 waitfor "the view back at the bottom" viewed 'offset=0 '
+
+# The wheel on the alternate screen (§3.2). less shows a file of
+# numbered lines on the alternate screen, with no mouse reports, and
+# sets DECCKM. One wheel notch down is three Down keys (SS3 B), so the
+# top line goes from line-1 to line-4. A notch up brings it back. The
+# alternate screen has no history, so the view stays at the bottom.
+seq -f 'line-%g' 1 500 >"$HARNESS_DIR/lines"
+# top TEXT: the screen's first line is TEXT.
+top() { [ -f "$screen" ] && [ "$(head -1 "$screen")" = "$1" ]; }
+wtype "less $HARNESS_DIR/lines" -k Return
+waitfor "less on line-1" top line-1
+pointer move 100 100
+pointer wheel 1
+waitfor "the wheel's keys" counted 'wheel keys steps=1$' 1
+waitfor "less three lines down" top line-4
+pointer wheel -1
+waitfor "less three lines up" top line-1
+viewed 'offset=0 ' || fail "the wheel on the alternate screen moved the view"
+grim "$out/moseygui-less.png"
+wtype q
+waitfor "prompt after less" prompt
 finish
 
 # The paste (§3.3), in a sixth session. A double-click selects a word,
@@ -824,4 +847,4 @@ status=0
 wait "$gui" || status=$?
 [ "$status" -eq 0 ] || fail "moseygui ended with status $status after the close button"
 
-echo "gui-smoke: ok (hello-$n, Ctrl+C, kitty keys, mouse, selection, scrollback, paste, clipboard, links, menu, file drop, title bar); screenshots in $out"
+echo "gui-smoke: ok (hello-$n, Ctrl+C, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, title bar); screenshots in $out"

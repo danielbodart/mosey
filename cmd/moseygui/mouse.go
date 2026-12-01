@@ -164,7 +164,8 @@ func (w *window) mouseEvent(m screen.Modes, e mouse.Event) {
 
 // wheel turns a scroll distance into steps. While the program has the
 // mouse, each step is a press of a wheel button at the pointer's cell,
-// as in xterm. Otherwise the steps scroll the history (§3.2).
+// as in xterm. Otherwise the steps scroll the history, or on the
+// alternate screen send cursor keys (§3.2).
 func (w *window) wheel(m screen.Modes, e pointer.Event, mod mouse.Mod, col, row int) {
 	p := &w.pointer
 	to := mouse.Route(m, mod)
@@ -182,6 +183,16 @@ func (w *window) wheel(m screen.Modes, e pointer.Event, mod mouse.Mod, col, row 
 		dist := e.Scroll.Y
 		if mod&mouse.Shift != 0 {
 			dist += e.Scroll.X
+		}
+		if mouse.AltScroll(m) {
+			// The alternate screen has no history: each step is three
+			// Up or Down keys for the program (§3.2), as xterm's mode
+			// 1007 sends them. They go in order with the keys.
+			if n := p.wheelY.Steps(dist, wheelStep); n != 0 {
+				keylogf("wheel keys steps=%d", n)
+				w.keys.Push(mouse.AltScrollBytes(m, n))
+			}
+			return
 		}
 		w.scrollHistory(dist)
 		return

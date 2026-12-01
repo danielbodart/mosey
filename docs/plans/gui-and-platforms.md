@@ -112,6 +112,12 @@ on the same host.
   notch sends three Up or Down keys in the program's cursor-key mode, as
   GNOME Console, kitty and xterm's mode 1007 do. If the program turns
   1007 off, the wheel does nothing.
+  Done on 2026-12-01 (`mouse.AltScroll` and `mouse.AltScrollBytes`):
+  the keys are CSI A and B, or SS3 A and B while DECCKM is set. The
+  screen state's `Modes` has no field for mode 1007, so the window
+  treats it as always on. A program cannot turn it off until a new
+  field carries it, which needs Dan's approval. The harness checks it
+  with `less`: one notch moves the file by three lines.
 - **A fresh terminal client prints the whole window** (up to
   `HistoryLines`, 1000), not one screenful (Dan, 2026-12-01, 3103319).
   moseygui takes the whole window too.
