@@ -157,12 +157,10 @@ func accountedFor(got []int, n int) (markers int, err error) {
 	return markers, nil
 }
 
-// A client that resumes a session first prints one screenful of its
-// recent history, the lines just above the screen, then its screen
-// (§2.5): its terminal's 24 rows of history, not the whole window. seq
-// 100 on 80 × 24 leaves line-0078 to line-0100 and the prompt on the
-// screen, so the 24 lines above it are line-0054 to line-0077.
-func TestAResumingClientReprintsOneScreenfulOfHistory(t *testing.T) {
+// A client that resumes a session on another machine first prints the
+// whole window of its recent history, then its screen (§2.5): every line
+// of seq 100, from line-0001, not only the screenful above the screen.
+func TestAResumingClientPrintsTheWholeWindowOfHistory(t *testing.T) {
 	skipUntilBuilt(t, allPackages...)
 	synctest.Test(t, func(t *testing.T) {
 		w := newResumeWorld(t)
@@ -176,7 +174,7 @@ func TestAResumingClientReprintsOneScreenfulOfHistory(t *testing.T) {
 		b.sees("line-0100")
 		got := numbers(transcript(b.user.bytes(), 80, 24))
 		var want []int
-		for i := 54; i <= 100; i++ {
+		for i := 1; i <= 100; i++ {
 			want = append(want, i)
 		}
 		if fmt.Sprint(got) != fmt.Sprint(want) {

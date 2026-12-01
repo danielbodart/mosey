@@ -95,9 +95,8 @@ func (s *Scrollback) Update(g *screen.Grid) int {
 //   - a Next below the next number to add (no honest server sends one)
 //     starts again from that Next and adds nothing.
 //
-// The first time, Add takes the whole window. The terminal client prints
-// only one screenful then, because the local terminal may already hold
-// the rest from before a resume. A new moseygui window holds nothing.
+// The first time, Add takes the whole window, as the terminal client
+// does (docs/spec/screen.md §2.5).
 //
 // New rows are new output, so the view goes back to the bottom (§3.2).
 func (s *Scrollback) Add(h screen.History) int {
