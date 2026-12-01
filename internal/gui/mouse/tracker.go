@@ -33,17 +33,22 @@ func Route(m screen.Modes, mod Mod) Target {
 //
 // The zero Tracker has no button held.
 type Tracker struct {
-	held  uint16 // one bit for each Button that is down
-	grab  Target
-	moved bool  // last is a move that the program got
-	last  Event // the last move that the program got
+	held uint16 // one bit for each Button that is down
+	grab Target
+	// The cell of the last report that the program got, a press, a
+	// release or a move. xterm reports a move only when it leaves this
+	// cell (ctlseqs, "Button-event tracking").
+	reported         bool
+	lastCol, lastRow int
 }
 
 // Handle is where e goes, and the bytes for the program if it goes to the
 // program. The bytes are nil when the program did not ask for e, when
-// the encoding cannot express it, or for a move to the same cell as the
-// last one, which xterm also does not send again (ctlseqs, "Button-event
-// tracking": "if the mouse moves to a different cell").
+// the encoding cannot express it, or for a move in the cell of the last
+// report. xterm also does not send that move (ctlseqs, "Button-event
+// tracking": "if the mouse moves to a different cell"). A press or a
+// release is also a report, so a pixel of jitter after a click is not a
+// drag.
 //
 // For a Motion, Handle sets Button itself, from the buttons that are down.
 func (t *Tracker) Handle(m screen.Modes, e Event) (Target, []byte) {
@@ -53,14 +58,13 @@ func (t *Tracker) Handle(m screen.Modes, e Event) (Target, []byte) {
 			return Local, nil
 		}
 		if e.Button.IsWheel() {
-			return send(Route(m, e.Mod), m, e)
+			return t.send(Route(m, e.Mod), m, e)
 		}
 		if t.held == 0 {
 			t.grab = Route(m, e.Mod)
 		}
 		t.held |= 1 << e.Button
-		t.moved = false
-		return send(t.grab, m, e)
+		return t.send(t.grab, m, e)
 	case Release:
 		if e.Button.IsWheel() || int(e.Button) >= len(code) || t.held&(1<<e.Button) == 0 {
 			// A release with no press: the press was outside the
@@ -68,8 +72,7 @@ func (t *Tracker) Handle(m screen.Modes, e Event) (Target, []byte) {
 			return Local, nil
 		}
 		t.held &^= 1 << e.Button
-		t.moved = false
-		return send(t.grab, m, e)
+		return t.send(t.grab, m, e)
 	case Motion:
 		e.Button = t.lowestHeld()
 		to := t.grab
@@ -82,14 +85,10 @@ func (t *Tracker) Handle(m screen.Modes, e Event) (Target, []byte) {
 		if to == Local {
 			return Local, nil
 		}
-		if t.moved && t.last.Button == e.Button && t.last.Col == e.Col && t.last.Row == e.Row {
+		if t.reported && t.lastCol == e.Col && t.lastRow == e.Row {
 			return Program, nil
 		}
-		b := Encode(m, e)
-		if b != nil {
-			t.moved, t.last = true, e
-		}
-		return Program, b
+		return t.send(Program, m, e)
 	}
 	return Local, nil
 }
@@ -108,9 +107,16 @@ func (t *Tracker) lowestHeld() Button {
 	return NoButton
 }
 
-func send(to Target, m screen.Modes, e Event) (Target, []byte) {
+// send encodes e if it goes to the program, and keeps its cell when the
+// program gets it. A report that is not sent does not change the cell:
+// the program still has the one before.
+func (t *Tracker) send(to Target, m screen.Modes, e Event) (Target, []byte) {
 	if to == Local {
 		return Local, nil
 	}
-	return Program, Encode(m, e)
+	b := Encode(m, e)
+	if b != nil {
+		t.reported, t.lastCol, t.lastRow = true, e.Col, e.Row
+	}
+	return Program, b
 }

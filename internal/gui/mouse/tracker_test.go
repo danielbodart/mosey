@@ -89,8 +89,28 @@ func TestAMoveToTheSameCellIsNotSentAgain(t *testing.T) {
 		{allSGR, Event{Kind: Motion, Col: 2}, Program, "\x1b[<35;3;1M"},
 		{allSGR, Event{Kind: Motion, Col: 2}, Program, ""},
 		{allSGR, Event{Kind: Motion, Col: 3}, Program, "\x1b[<35;4;1M"},
+	})
+}
+
+// xterm reports a move only when the pointer leaves the cell of the last
+// report, and a press or a release is also a report (ctlseqs,
+// "Button-event tracking": "if the mouse moves to a different cell").
+// Without this, a pixel of jitter after a click is a drag to the program.
+func TestAMoveInTheCellOfAPressIsNotADrag(t *testing.T) {
+	run(t, []step{
+		{dragSGR, Event{Kind: Press, Button: Left, Col: 3}, Program, "\x1b[<0;4;1M"},
+		{dragSGR, Event{Kind: Motion, Col: 3}, Program, ""},
+		{dragSGR, Event{Kind: Motion, Col: 4}, Program, "\x1b[<32;5;1M"},
+	})
+}
+
+func TestAMoveInTheCellOfAReleaseIsNotSentAgain(t *testing.T) {
+	run(t, []step{
+		{allSGR, Event{Kind: Motion, Col: 2}, Program, "\x1b[<35;3;1M"},
 		{allSGR, Event{Kind: Press, Button: Left, Col: 3}, Program, "\x1b[<0;4;1M"},
-		{allSGR, Event{Kind: Motion, Col: 3}, Program, "\x1b[<32;4;1M"},
+		{allSGR, Event{Kind: Release, Button: Left, Col: 3}, Program, "\x1b[<0;4;1m"},
+		{allSGR, Event{Kind: Motion, Col: 3}, Program, ""},
+		{allSGR, Event{Kind: Motion, Col: 2}, Program, "\x1b[<35;3;1M"},
 	})
 }
 
