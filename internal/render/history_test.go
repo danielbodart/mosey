@@ -117,7 +117,7 @@ func render1(t *testing.T, r *render.Renderer, l *local, g *screen.Grid) {
 	}
 }
 
-// The first frame prints one screenful of the recent history above the
+// The first frame prints the whole window of recent history above the
 // screen; after that each line is printed once, in order, however many
 // chunks of the screen's height it takes (docs/spec/screen.md §8.7).
 func TestHistoryEntersTheLocalScrollbackOnceInOrder(t *testing.T) {
@@ -135,7 +135,7 @@ func TestHistoryEntersTheLocalScrollbackOnceInOrder(t *testing.T) {
 	g3 := screenWith(20, 5, "screen three")
 	g3.History = g2.History
 	render1(t, r, l, g3)
-	if got, want := strings.Join(l.scrollback(), "|"), strings.Join(names(7, 14), "|"); got != want {
+	if got, want := strings.Join(l.scrollback(), "|"), strings.Join(names(0, 14), "|"); got != want {
 		t.Errorf("scrollback\n%s\nwant\n%s", got, want)
 	}
 	if l.row(0) != "screen three" {
@@ -148,18 +148,17 @@ func TestHistoryEntersTheLocalScrollbackOnceInOrder(t *testing.T) {
 }
 
 // A fresh renderer, a client that has just attached or resumed, prints
-// exactly as many of the newest history lines as its terminal has rows,
-// the screenful just above the screen, or all of them if there are fewer,
-// and then the screen; not the whole window, which its terminal may
-// already hold from before (§2.5, §8.7). Later lines all follow.
-func TestAFreshRendererReprintsOneScreenfulOfHistoryThenTheScreen(t *testing.T) {
+// every history line of the window, and then the screen: a new tab or
+// another machine holds none of them (§2.5, §8.7). Later lines all
+// follow.
+func TestAFreshRendererPrintsTheWholeWindowOfHistoryThenTheScreen(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		held   int
 		before []string
 	}{
-		{"a full window", screen.HistoryLines, names(screen.HistoryLines-6, screen.HistoryLines)},
-		{"more than a screenful", 10, names(4, 10)},
+		{"a full window", screen.HistoryLines, names(0, screen.HistoryLines)},
+		{"more than a screenful", 10, names(0, 10)},
 		{"exactly a screenful", 6, names(0, 6)},
 		{"fewer than a screenful", 2, names(0, 2)},
 		{"none", 0, nil},
@@ -202,7 +201,7 @@ func TestAGapPrintsOneMarkerWithTheCount(t *testing.T) {
 	g2 := g.Clone()
 	g2.History = g.History.Add(5000, histLines(4998, 2, 30))
 	render1(t, r, l, g2)
-	want := append(names(1, 5), "… 4993 lines not shown", "h4998", "h4999")
+	want := append(names(0, 5), "… 4993 lines not shown", "h4998", "h4999")
 	if got := l.scrollback(); strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("scrollback %q, want %q", got, want)
 	}

@@ -337,21 +337,18 @@ as they do for any local program.
   empty: G5's link budget is per screen, and a window of 200,000 cells,
   each with a distinct 2 KiB link, would hold 400 MB. The text and its
   style stay; the link is dropped by the emulator (§6.2).
-- **A fresh client reprints one screenful.** On attach or resume, the
+- **A fresh client prints the whole window.** On attach or resume, the
   server sends the whole window, as for any client that starts from
-  version 0, but a new client process prints only the newest of its
-  lines: as many as its local terminal has rows, the lines that
-  scrolled off just above the screen it then draws (Dan, 2026-11-16:
-  "One screenful: the lines that scrolled off just above the current
-  screen, as many as the window has rows"). A resume usually follows
-  earlier use of the same terminal, whose own scrollback may already
-  hold those lines, and a screenful keeps any repeat to one screen
-  rather than a thousand lines. The cut is the client's alone: the
-  window is SSP state that both ends hold and compare (above), so the
-  server keeps and sends it as before, and a reconnect (R3), which
-  keeps its renderer, still prints everything it has not printed
-  (§8.7). After that first frame, new history flows into the
-  scrollback as it scrolls.
+  version 0, and a new client process prints all of it into the local
+  scrollback (Dan, 2026-12-01: "go to 1000 lines"). Until then it
+  printed one screenful (Dan, 2026-11-16), in case the local terminal
+  already held the lines. In daily use a fresh client is mostly a new
+  tab or another machine, which holds none of them, so one screenful
+  was too little. Only a new client process in a tab that already
+  showed the session prints some lines twice. A reconnect (R3) keeps
+  its renderer, so it prints only what it has not printed (§8.7).
+  After that first frame, new history flows into the scrollback as it
+  scrolls.
 - **Numbering belongs to proto.** emu numbers its own history from 0 in
   each generation; proto keeps the session's numbering across emu
   rebuilds and client attaches, as it keeps the counters (§7.2). A
@@ -375,7 +372,7 @@ as they do for any local program.
 | termprop body | 8 KiB of OSC 666 body | [derived]: three values of 256 bytes, each at most doubled by escaping, are 1.5 KiB; the rest is room for termprops not carried. A longer body is ignored whole | emu, §4.6 |
 | `MaxCwd` | 2048 bytes | [derived]: `MaxLink` [D27], since it is checked as a link is; a directory whose URI is longer is not carried | both ends, §4.7 |
 | `MaxClipboard` | 64 KiB of decoded data | [derived]: [D27] asks for a cap and leaves the value to this spec. 64 KiB covers a long yank, and its 87 KiB of base64 is a few dozen datagrams. A larger write is dropped whole, never truncated: a truncated paste is a different paste | emu drops; client: CLIP |
-| `HistoryLines` | 1000 lines | [D]: the most lines that can scroll between two states the client renders while nobody listens (an outage past `SilentAfter`, a detach) before lines are not shown; while a client listens, the program is held to a quarter of it (§2.5). A thousand lines is a screenful of build log many times over, and at 80 columns about 80 KB before compression, so the window a client is sent on attach or resume crosses a slow path in a moment rather than many seconds; D23's 10,000-line emulator scrollback would be ten times that on every resume. Of that window, a fresh client prints only one screenful (§2.5, §8.7) | both ends: the window (§2.5), and a diff carries at most this many lines (§5.6) |
+| `HistoryLines` | 1000 lines | [D]: the most lines that can scroll between two states the client renders while nobody listens (an outage past `SilentAfter`, a detach) before lines are not shown; while a client listens, the program is held to a quarter of it (§2.5). A thousand lines is a screenful of build log many times over, and at 80 columns about 80 KB before compression, so the window a client is sent on attach or resume crosses a slow path in a moment rather than many seconds; D23's 10,000-line emulator scrollback would be ten times that on every resume. A fresh client prints all of that window (§2.5, §8.7) | both ends: the window (§2.5), and a diff carries at most this many lines (§5.6) |
 | hold | `W/4` lines unacknowledged stop the pty reader, which then reads at most `W/4` bytes; `W = min(HistoryLines, HistoryCells / cols)`, so 250 at up to 200 columns | [derived] §2.5: under half the window unacknowledged, half left for the client's printing; Dan, 2026-11-16, for a small queue | proto (`server.Session`, `holdLines`) |
 | `HistoryCells` | 200,000 cells | [derived]: `HistoryLines` lines at 200 columns, so the window is 1000 lines at any usual width and 200 at the D23 clamp's 1000; it bounds the window's memory (about 11 MB at 56 B a `Cell`) and its share of `MaxDiff` | both ends, as `HistoryLines` |
 | `MaxDiff` | 64 MiB | [derived] §5.12 | `Apply` (a longer diff is refused unread), `ssp.Config.MaxRemoteBytes`, the IPC `Update` |
@@ -2048,11 +2045,8 @@ print, and whether it has printed any. On each `Render(g)`, unless
 alternate screen; an honest server sends none meanwhile):
 
 1. With `first` the number of `g`'s oldest held line:
-   - the first time, it prints the newest `L` lines of the window, `L`
-     the local terminal's rows (the grid's rows while it has no size),
-     or all of them if there are fewer: on attach or resume one
-     screenful of recent history comes first (§2.5), counted in history
-     lines before the wrapping of step 2;
+   - the first time, it prints the whole window: on attach or resume
+     the recent history comes first (§2.5);
    - if `first > printed`, it prints a **marker**, a line of its own
      reading `… N lines not shown` (`...` without `Capabilities.UTF8`),
      `N = first − printed`, then the whole window;

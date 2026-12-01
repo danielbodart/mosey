@@ -765,9 +765,8 @@ func mouseCode(m screen.MouseMode) string {
 
 // history prints g's history lines the terminal has not had into its
 // scrollback, above the screen, and makes the frame a full redraw if it
-// printed any (docs/spec/screen.md §8.7): the first time, one screenful
-// of the newest lines, which is the recent history on attach or resume;
-// after that each line once, by number; and a marker for lines that were
+// printed any (docs/spec/screen.md §8.7): the first time, the whole
+// window, which is the recent history on attach or resume; after that each line once, by number; and a marker for lines that were
 // never received.
 func (r *Renderer) history(g *screen.Grid) {
 	h := g.History
@@ -784,10 +783,11 @@ func (r *Renderer) history(g *screen.Grid) {
 	var missed uint64
 	switch first := h.First(); {
 	case !r.started:
-		// A fresh client's terminal may already hold these lines from
-		// before the resume, so it reprints only the screenful just
-		// above the screen, not the whole window (§2.5, Dan 2026-11-16).
-		lines = h.Lines[max(0, len(h.Lines)-rows):]
+		// A fresh client is mostly a new tab or another machine, whose
+		// terminal holds none of these lines, so it gets the whole window
+		// (§2.5, Dan 2026-12-01). Only a new client in a tab that already
+		// showed the session prints some of them twice.
+		lines = h.Lines
 	case first > r.printed:
 		missed, lines = first-r.printed, h.Lines
 	default:
