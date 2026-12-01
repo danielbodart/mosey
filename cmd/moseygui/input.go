@@ -3,7 +3,7 @@ package main
 import (
 	"log"
 	"os"
-	"unicode"
+	"strconv"
 	"unicode/utf8"
 
 	"gioui.org/io/key"
@@ -21,6 +21,19 @@ func keylogf(format string, args ...any) {
 	}
 }
 
+// kittyFlags is MOSEYGUI_KITTY (main.go), a test aid: the window encodes
+// keys as if the program had set these kitty flags. The server's
+// emulator does not pass a program's flags yet (docs/spec/screen.md §6.1
+// and §11 item 8), so without it no program can turn the kitty encoder
+// on.
+var kittyFlags = func() keys.KittyFlags {
+	n, err := strconv.ParseUint(os.Getenv("MOSEYGUI_KITTY"), 10, 8)
+	if err != nil {
+		return 0
+	}
+	return keys.KittyFlags(n) & 31
+}()
+
 // named is the keys package's name for each Gio key name it encodes.
 var named = map[key.Name]keys.Key{
 	key.NameReturn: keys.Enter, key.NameEnter: keys.Enter,
@@ -35,25 +48,39 @@ var named = map[key.Name]keys.Key{
 	key.NameF4: keys.F4, key.NameF5: keys.F5, key.NameF6: keys.F6,
 	key.NameF7: keys.F7, key.NameF8: keys.F8, key.NameF9: keys.F9,
 	key.NameF10: keys.F10, key.NameF11: keys.F11, key.NameF12: keys.F12,
+	key.NameShift: keys.ShiftKey, key.NameCtrl: keys.CtrlKey,
+	key.NameAlt: keys.AltKey, key.NameSuper: keys.SuperKey,
+	key.NameCommand: keys.SuperKey,
 }
 
 // input takes this frame's key events and queues their bytes for the
-// session, as a terminal would.
+// session, as a terminal would. It gives every press, repeat and release
+// to the key tracker, which encodes them for the program's modes (§3.5).
 func (w *window) input(gtx layout.Context, tag *int) {
 	gtx.Execute(key.FocusCmd{Tag: tag})
 	w.mu.Lock()
-	modes := keys.Modes{}
+	modes := keys.Modes{Kitty: kittyFlags}
 	if w.grid != nil {
 		modes.AppCursor = w.grid.Modes.AppCursorKeys
+		if f := keys.KittyFlags(w.grid.Modes.KittyKeyboard); f != 0 {
+			modes.Kitty = f
+		}
 	}
 	w.mu.Unlock()
+	// The window takes Super keys only while the program asks for kitty
+	// codes: only that encoding carries Super. Otherwise they stay with
+	// Gio and the desktop, as before.
+	optional := key.ModCtrl | key.ModAlt | key.ModShift
+	if modes.Kitty != 0 {
+		optional |= key.ModSuper | key.ModCommand
+	}
 	for {
 		ev, ok := gtx.Event(
 			key.FocusFilter{Target: tag},
 			// Name "" is every key that no other filter takes. Tab is
 			// named so that Gio does not use it to move the focus.
-			key.Filter{Focus: tag, Optional: key.ModCtrl | key.ModAlt | key.ModShift},
-			key.Filter{Focus: tag, Name: key.NameTab, Optional: key.ModShift | key.ModCtrl | key.ModAlt},
+			key.Filter{Focus: tag, Optional: optional},
+			key.Filter{Focus: tag, Name: key.NameTab, Optional: optional},
 		)
 		if !ok {
 			return
@@ -64,18 +91,17 @@ func (w *window) input(gtx layout.Context, tag *int) {
 			// Text from the input method: a printable key with no Ctrl
 			// or Alt, or composed text. The IME's edit model comes later
 			// (§3.5).
-			w.keys.Push([]byte(e.Text))
+			w.keys.Push(w.tracker.Text(e.Text, modes))
 		case key.Event:
-			if e.State == key.Press {
-				w.keys.Push(keyBytes(e, modes))
-			}
+			w.keys.Push(w.keyBytes(e, modes))
 		}
 	}
 }
 
-// keyBytes is the bytes for a key press, or nil when the input method
-// brings the key as text instead.
-func keyBytes(e key.Event, modes keys.Modes) []byte {
+// keyBytes is the bytes for a key event, or nil when the input method
+// brings the key as text instead. Gio gives no Caps Lock or Num Lock, so
+// the encoder never gets the lock modifiers.
+func (w *window) keyBytes(e key.Event, modes keys.Modes) []byte {
 	var m keys.Mod
 	if e.Modifiers.Contain(key.ModShift) {
 		m |= keys.Shift
@@ -86,19 +112,19 @@ func keyBytes(e key.Event, modes keys.Modes) []byte {
 	if e.Modifiers.Contain(key.ModCtrl) {
 		m |= keys.Ctrl
 	}
-	if k, ok := named[e.Name]; ok {
-		return keys.Named(k, m, modes)
+	if e.Modifiers&(key.ModSuper|key.ModCommand) != 0 {
+		m |= keys.Super
 	}
-	// A character key: Gio names a letter by its capital, whatever the
-	// Shift state. Another key's name is its unshifted character, so
-	// Alt+Shift+1 sends ESC 1, not ESC !. Not confirmed how often that
-	// matters; the kitty encoder will carry the shifted key.
+	pressed := e.State == key.Press
+	if k, ok := named[e.Name]; ok {
+		return w.tracker.Named(k, m, pressed, modes)
+	}
+	// A character key: Gio names a letter by its capital, and another
+	// key by its character with the Shift state applied. The tracker
+	// finds the key's unshifted character.
 	r, size := utf8.DecodeRuneInString(string(e.Name))
 	if size != len(e.Name) {
 		return nil
 	}
-	if m&keys.Shift == 0 {
-		r = unicode.ToLower(r)
-	}
-	return keys.Char(r, m)
+	return w.tracker.Char(r, m, pressed, modes)
 }

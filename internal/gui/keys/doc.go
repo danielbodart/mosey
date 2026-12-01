@@ -30,4 +30,9 @@
 // gives, such as composed text, goes through KittyText. So the window
 // gives Caps Lock and Num Lock in the modifiers: the protocol reports
 // them, and Caps Lock sets the case of a letter key's text.
+//
+// A Tracker sits between the window and the kitty encoder. It keeps the
+// state that the toolkit's key events do not carry: which keys are down,
+// so that a press of a key that is down is a repeat, and which text a key
+// event already sent. The window gives it each key event as it comes.
 package keys

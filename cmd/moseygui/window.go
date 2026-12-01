@@ -28,6 +28,9 @@ type window struct {
 	w *gioapp.Window
 
 	keys *keys.Queue
+	// tracker is the key state from one key event to the next. Only the
+	// event loop's goroutine uses it.
+	tracker keys.Tracker
 	// resized gets a value when the size in cells changes; sized is
 	// closed once the first frame has measured the window, so that the
 	// session starts at the window's real size.
@@ -154,6 +157,10 @@ func (w *window) loop() {
 			w.keys.Close()
 			return
 		case gioapp.ConfigEvent:
+			if focused && !e.Config.Focused {
+				// No release comes for a key that goes up from now on.
+				w.tracker.Reset()
+			}
 			focused = e.Config.Focused
 			keylogf("window focused=%v", focused)
 		case gioapp.FrameEvent:

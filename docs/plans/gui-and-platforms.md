@@ -112,6 +112,10 @@ on the same host.
 - **Kitty keyboard protocol:** while the program asks for it
   (`Modes.KittyKeyboard`), moseygui sends kitty key codes. Then Claude
   Code and other programs get Shift+Enter and Ctrl+Enter.
+  The window sends kitty codes since 2026-12-01, and the harness checks
+  them. The server does not pass a program's flags yet
+  (`screen.md` §6.1 and §11 item 8), so until it does, only the test aid
+  `MOSEYGUI_KITTY` turns them on. Gio gives no Caps Lock or Num Lock.
 - IME and compose keys work, through Wayland text-input-v3. Gio sends IME
   text only to a widget that opens the text input and answers Gio's
   snippet and selection requests (S8 §5).
