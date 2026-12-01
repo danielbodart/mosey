@@ -151,10 +151,38 @@ func TestAnOSC8LinkWinsOverTheText(t *testing.T) {
 	if !ok || l != want {
 		t.Fatalf("At(5) = %+v, %v, want %+v", l, ok, want)
 	}
-	// Past the OSC 8 run, the detected URL takes over.
-	l, ok = At(cells, 10)
-	if !ok || l.URL != "https://text.example/" || l.OSC8 {
-		t.Fatalf("At(10) = %+v, %v, want the detected URL", l, ok)
+	// The OSC 8 link covers the scheme, so the rest of the text is no URL.
+	if l, ok := At(cells, 10); ok {
+		t.Fatalf("At(10) = %+v, want no link", l)
+	}
+}
+
+// A detected URL ends at a cell with an OSC 8 link, so that every column
+// in the range that At gives has that same link. Else the window
+// underlines one URL, and a click inside it opens another.
+func TestADetectedURLNeverCoversAnOSC8Cell(t *testing.T) {
+	cells := row("https://a.example/xyz")
+	for x := 18; x < 21; x++ {
+		cells[x].Style.Link = "mailto:a@b.example"
+	}
+	l, ok := At(cells, 10)
+	want := Link{URL: "https://a.example/", Start: 0, End: 18}
+	if !ok || l != want {
+		t.Fatalf("At(10) = %+v, %v, want %+v", l, ok, want)
+	}
+	if l, ok := At(cells, 18); ok {
+		t.Fatalf("At(18) = %+v, want no link (G15)", l)
+	}
+
+	cells = row("https://a.example/xyz")
+	for x := 0; x < 5; x++ {
+		cells[x].Style.Link = "https://osc8.example/"
+	}
+	if got := Detect(cells); len(got) != 0 {
+		t.Fatalf("Detect = %+v, want none: the OSC 8 link covers the scheme", got)
+	}
+	if l, ok := At(cells, 10); ok {
+		t.Fatalf("At(10) = %+v, want no link", l)
 	}
 }
 

@@ -18,9 +18,10 @@ type Link struct {
 }
 
 // At is the link that column x of row has, and false when it has none or
-// x is outside the row. An OSC 8 link wins over a detected URL. An OSC 8
-// link that Openable refuses (mailto, for example) gives no link, so the
-// cell acts as plain text (G15: other schemes do nothing).
+// x is outside the row. An OSC 8 link wins over a detected URL, because
+// Detect ends a URL at a cell with an OSC 8 link. An OSC 8 link that
+// Openable refuses (mailto, for example) gives no link (G15: other schemes
+// do nothing).
 func At(row []screen.Cell, x int) (Link, bool) {
 	if x < 0 || x >= len(row) {
 		return Link{}, false
@@ -53,17 +54,20 @@ func At(row []screen.Cell, x int) (Link, bool) {
 //
 // A URL starts with "http://" or "https://", in any case, where the column
 // before it is not a letter or a digit. It continues while each cell holds
-// one URL character (urlByte). Then trim removes trailing punctuation and
+// one URL character (urlByte) and has no OSC 8 link. Then trim removes trailing punctuation and
 // unbalanced closing brackets from its end, as GNOME VTE and kitty
 // document for their URL matching.
 func Detect(row []screen.Cell) []Link {
 	// Each column becomes one byte: its character when the cell holds one
 	// URL character, and 0 when it does not. Thus a byte index is a column.
 	// A wide cell, the column it covers, a blank and any non-ASCII text all
-	// become 0, so they end a URL.
+	// become 0, so they end a URL. A cell with an OSC 8 link also becomes
+	// 0: At gives that cell its OSC 8 link, or no link when Openable
+	// refuses it. Thus every column in a detected range has the same link,
+	// and the underline and a click agree (G15).
 	text := make([]byte, len(row))
 	for x, c := range row {
-		if len(c.Text) == 1 && c.Width == 1 && urlByte(c.Text[0]) {
+		if c.Style.Link == "" && len(c.Text) == 1 && c.Width == 1 && urlByte(c.Text[0]) {
 			text[x] = c.Text[0]
 		}
 	}

@@ -73,12 +73,14 @@ func cells(b []byte, link string) []screen.Cell {
 
 // FuzzDetect checks that link detection on any row never panics and gives
 // only openable links inside the row, in order, that match the cells'
-// text, and that At agrees with them.
+// text, and that At agrees with them: every column in a range from At
+// gives that same link.
 func FuzzDetect(f *testing.F) {
 	for _, s := range []string{
 		"see https://example.com/a.", "(https://en.wikipedia.org/wiki/Go_(game))",
 		"xhttp://a.example", "https://a.example\x80b", "\x82\x82https://b.example",
 		"HTTPS://A.EXAMPLE/[x]]", "http://", "https://a@b.example",
+		"https://a.example/xy\x82z", "h\x82ttps://a.example/xyz",
 	} {
 		f.Add([]byte(s), "https://osc8.example/")
 	}
@@ -114,6 +116,13 @@ func FuzzDetect(f *testing.F) {
 			}
 			if !Openable(l.URL) {
 				t.Fatalf("At(%d) gives %q, which Openable refuses", x, l.URL)
+			}
+			// The window underlines the range that At gives, so a
+			// click anywhere in it must open the same link.
+			for y := l.Start; y < l.End; y++ {
+				if m, ok := At(row, y); !ok || m != l {
+					t.Fatalf("At(%d) gives %+v, but At(%d) gives %+v, %v", x, l, y, m, ok)
+				}
 			}
 		}
 	})
