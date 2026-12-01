@@ -16,6 +16,9 @@
 // with the keyboard focus on the window and on the terminal's input
 // handler, so a key that comes from then on is not lost. The headless
 // harness waits for it before it types (GO6).
+// It also logs every pointer event with its modifiers, and the size of
+// one cell, so that the harness can find the cell under a pixel and see
+// when Shift reached the window.
 //
 // MOSEYGUI_SCREEN=PATH is a test aid: on each new screen, moseygui writes
 // the screen's text rows to PATH. The headless harness

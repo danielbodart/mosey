@@ -11,6 +11,7 @@ import (
 	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/op/clip"
 	"gioui.org/text"
 	"gioui.org/unit"
 
@@ -31,6 +32,9 @@ type window struct {
 	// tracker is the key state from one key event to the next. Only the
 	// event loop's goroutine uses it.
 	tracker keys.Tracker
+	// pointer is the mouse state (mouse.go). Only the event loop's
+	// goroutine uses it.
+	pointer pointerState
 	// resized gets a value when the size in cells changes; sized is
 	// closed once the first frame has measured the window, so that the
 	// session starts at the window's real size.
@@ -166,12 +170,18 @@ func (w *window) loop() {
 		case gioapp.FrameEvent:
 			gtx := gioapp.NewContext(&ops, e)
 			w.input(gtx, &tag)
+			w.pointerInput(gtx, &tag)
 			if r := focused && gtx.Focused(&tag); r != ready {
 				ready = r
 				keylogf("keys ready=%v", ready)
 			}
 			w.layout(gtx)
+			// The pointer events come for the whole window: Gio sends
+			// them to a tag only inside the clip area of its event.Op.
+			area := clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops)
 			event.Op(gtx.Ops, &tag)
+			pointerCursor(w.modes()).Add(gtx.Ops)
+			area.Pop()
 			key.InputHintOp{Tag: &tag, Hint: key.HintAny}.Add(gtx.Ops)
 			e.Frame(gtx.Ops)
 		}

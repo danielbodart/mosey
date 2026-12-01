@@ -120,3 +120,10 @@ func (t *Tracker) send(to Target, m screen.Modes, e Event) (Target, []byte) {
 	}
 	return Program, b
 }
+
+// Reset forgets the buttons that are down, with no event for anybody.
+// Call it when the window loses the pointer in a way that brings no
+// release, for example a Cancel from Gio. Otherwise a button stays down
+// in the Tracker, and the next press does not decide its own target.
+// xterm sends nothing in this case either: the program gets no release.
+func (t *Tracker) Reset() { *t = Tracker{} }

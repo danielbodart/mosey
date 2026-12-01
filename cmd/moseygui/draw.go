@@ -35,6 +35,9 @@ func (w *window) metrics(gtx layout.Context) {
 		w.cellW = float32(g.Advance) / 64
 		w.cellH = (g.Ascent + g.Descent).Ceil()
 	}
+	// The harness reads the cell's size to find the cell under a pixel
+	// (scripts/gui-smoke.sh).
+	keylogf("cell %vx%v", w.cellW, w.cellH)
 }
 
 // draw draws the whole screen: every frame draws everything.

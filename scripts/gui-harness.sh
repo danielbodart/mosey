@@ -13,6 +13,9 @@
 #     sessions never mix with the user's own. SSH_AUTH_SOCK is unset.
 #   - HARNESS_DIR: that temporary directory, for the command's own files.
 #   - A keyboard on the seat for the whole run (see below).
+#   - A pointer on the seat for the whole run: HARNESS_POINTER is a pipe
+#     that takes scripts/vpointer's commands, for example
+#     echo "move 100 50" >"$HARNESS_POINTER".
 #   - Mesa's software drivers from Nix (llvmpipe for EGL, lavapipe for
 #     Vulkan), so it needs no GPU and no graphics libraries on the host.
 #
@@ -61,7 +64,11 @@ gfx_env=(
   VK_ICD_FILENAMES="$mesa/share/vulkan/icd.d/lvp_icd.x86_64.json"
 )
 
-swaypid="" holdpid=""
+# vpointer (scripts/vpointer) holds the seat's pointer. It is Go with no
+# cgo, built here for this run.
+(cd "$root" && mise exec -- go build -o "$dir/vpointer" ./scripts/vpointer)
+
+swaypid="" holdpid="" pointerpid=""
 # shellcheck disable=SC2329 # the EXIT trap calls it
 cleanup() {
   # Stop each mosey session the command started. The sessions live under
@@ -72,6 +79,10 @@ cleanup() {
       while read -r name; do
         "${harness_env[@]}" "$mosey" -kill "$name" >/dev/null 2>&1 || true
       done
+  fi
+  if [ -n "$pointerpid" ]; then
+    kill "$pointerpid" 2>/dev/null || true
+    wait "$pointerpid" 2>/dev/null || true
   fi
   if [ -n "$holdpid" ]; then
     kill "$holdpid" 2>/dev/null || true
@@ -124,6 +135,24 @@ until "${harness_env[@]}" SWAYSOCK="$ipc" swaymsg -t get_seats | grep -Eq '"capa
   sleep 0.05
 done
 
+# The same for the pointer: a virtual pointer that lives for the whole
+# run, so that the window has its wl_pointer from its start. vpointer
+# reads its commands from the pipe. This shell holds the pipe open for
+# reading and writing, so that a writer that ends does not end vpointer's
+# input, and a writer never waits for a reader.
+mkfifo "$dir/pointer"
+exec 3<>"$dir/pointer"
+"${harness_env[@]}" WAYLAND_DISPLAY="$display" "$dir/vpointer" <&3 &
+pointerpid=$!
+until "${harness_env[@]}" SWAYSOCK="$ipc" swaymsg -t get_seats | grep -Eq '"capabilities": ?3'; do
+  if ! kill -0 "$pointerpid" 2>/dev/null; then
+    echo "gui-harness: the seat's pointer did not start" >&2
+    exit 1
+  fi
+  sleep 0.05
+done
+
 status=0
-"${harness_env[@]}" "${gfx_env[@]}" SWAYSOCK="$ipc" WAYLAND_DISPLAY="$display" "$@" || status=$?
+"${harness_env[@]}" "${gfx_env[@]}" SWAYSOCK="$ipc" WAYLAND_DISPLAY="$display" \
+  HARNESS_POINTER="$dir/pointer" "$@" 3>&- || status=$?
 exit "$status"

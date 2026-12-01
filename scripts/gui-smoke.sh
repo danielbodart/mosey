@@ -4,8 +4,9 @@
 # new local session with /bin/sh, types into the window, and checks what
 # the screen shows: a command and its output, and Ctrl+C, a key that the
 # window's own key encoder makes (internal/gui/keys). A second session
-# checks the kitty keyboard protocol's bytes (§3.5). It saves the
-# screenshots as OUT/moseygui.png and OUT/moseygui-kitty.png.
+# checks the kitty keyboard protocol's bytes (§3.5), and a third the
+# mouse reports (§3.4). It saves the screenshots as OUT/moseygui.png,
+# OUT/moseygui-kitty.png and OUT/moseygui-mouse.png.
 #
 # usage: scripts/gui-smoke.sh [BIN [OUT]]
 #   BIN: the directory with moseygui and the static mosey (G4: moseygui
@@ -28,8 +29,12 @@ if [ -z "${HARNESS_DIR:-}" ]; then
 fi
 
 screen="$HARNESS_DIR/screen"
+# shiftpid is the wtype that holds Shift in the mouse check. It sleeps
+# and does not see sway end, so a failed run stops it here.
+shiftpid=""
 
 fail() {
+  [ -z "$shiftpid" ] || kill "$shiftpid" 2>/dev/null || true
   echo "gui-smoke: $*" >&2
   echo "--- screen:" >&2
   cat "$screen" >&2 2>/dev/null || true
@@ -146,4 +151,82 @@ waitfor "the kitty bytes $want" line "$want"
 grim "$out/moseygui-kitty.png"
 finish
 
-echo "gui-smoke: ok (hello-$n, Ctrl+C, kitty keys); screenshots in $out"
+# The mouse (§3.4), in a third session. The command asks for mode 1002
+# (presses, releases and drags) in SGR encoding (1006), puts the terminal
+# in raw mode, says so, and keeps the bytes that the window sends. The
+# pointer comes from vpointer (HARNESS_POINTER), the keys from wtype.
+#
+# The steps, and what the program gets:
+#   - Shift+click at A: nothing. Shift always selects text.
+#   - A press at B, a drag to C and a release at C: CSI < 0 ; B M,
+#     CSI < 32 ; C M and CSI < 0 ; C m.
+#   - The wheel down, then up, at C: CSI < 65 ; C M and CSI < 64 ; C M.
+# Then the command turns the mouse off, as a program does when it ends.
+# A second command keeps one byte: a click and the wheel now stay in the
+# window, so that byte is the key x that comes after them.
+log="$out/moseygui-mouse.log"
+start
+pointer() { echo "$*" >"$HARNESS_POINTER"; }
+# pointed TEXT N: the key log has at least N pointer events with TEXT.
+pointed() { [ "$(grep -cF "keylog: pointer $1" "$log")" -ge "$2" ]; }
+# The cell's size from the key log, to find the cell under a pixel.
+size=$(sed -n 's/.*keylog: cell \([0-9.]*\)x\([0-9]*\)$/\1 \2/p' "$log" | head -1)
+[ -n "$size" ] || fail "no cell size in the key log"
+# cell X Y: the 1-based column and row of pixel (X, Y), as SGR writes
+# them.
+cell() { awk -v x="$1" -v y="$2" -v s="$size" 'BEGIN { split(s, c, " "); printf "%d;%d", int(x / c[1]) + 1, int(y / c[2]) + 1 }'; }
+b=$(cell 100 60) c=$(cell 200 60)
+want=$(printf '\033[<0;%sM\033[<32;%sM\033[<0;%sm\033[<65;%sM\033[<64;%sM' "$b" "$c" "$c" "$c" "$c")
+wtype "printf '\\033[?1002h\\033[?1006h'; stty raw -echo; printf 'mouse-$n\\r\\n'; head -c ${#want} >$HARNESS_DIR/keys; stty sane; printf '\\033[?1002l\\033[?1006l'; echo got-\$(od -An -tx1 $HARNESS_DIR/keys | tr -d ' \\n')" -k Return
+waitfor "output mouse-$n" line "mouse-$n"
+
+# Hold Shift with a wtype of its own. wtype -M sets the modifier with no
+# key event, so the window logs no key for it. A pointer event carries
+# the modifiers, so move the pointer until a move has Shift.
+wtype -M shift -s 600000 &
+shiftpid=$!
+# mods TEXT: move the pointer by a pixel, and the window's last pointer
+# event has the modifiers TEXT. waitfor polls it.
+x=40
+mods() {
+  x=$((81 - x))
+  pointer move "$x" 60
+  grep -F 'keylog: pointer ' "$log" | tail -1 | grep -qF "mods=$1 "
+}
+waitfor "Shift down" mods Shift
+pointer press left
+pointer release left
+# vpointer's events and wtype's keys come on two connections, so wait
+# until the window has the release before Shift comes up.
+waitfor "the Shift+click" pointed 'Release mods=Shift ' 1
+# The kill leaves Shift down on that keyboard. A second wtype sets and
+# clears it.
+kill "$shiftpid"
+wait "$shiftpid" 2>/dev/null || true
+shiftpid=""
+wtype -M shift -m shift
+waitfor "Shift up" mods ""
+
+pointer move 100 60
+pointer press left
+pointer move 200 60
+pointer release left
+pointer wheel 1
+pointer wheel -1
+want=got-$(printf '%s' "$want" | od -An -tx1 | tr -d ' \n')
+waitfor "the mouse bytes $want" line "$want"
+grim "$out/moseygui-mouse.png"
+
+wtype "stty raw -echo; printf 'off-$n\\r\\n'; head -c 1 >$HARNESS_DIR/keys; stty sane; echo off-\$(od -An -tx1 $HARNESS_DIR/keys | tr -d ' \\n')" -k Return
+waitfor "output off-$n" line "off-$n"
+pointer press left
+pointer release left
+pointer wheel 1
+# As above: the window must have the wheel before the key comes. It is
+# the third wheel event of this session.
+waitfor "the wheel with the mouse off" pointed 'Scroll ' 3
+wtype x
+waitfor "only the key x after the mouse went off" line "off-78"
+finish
+
+echo "gui-smoke: ok (hello-$n, Ctrl+C, kitty keys, mouse); screenshots in $out"

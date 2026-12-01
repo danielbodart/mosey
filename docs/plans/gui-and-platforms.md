@@ -103,6 +103,10 @@ on the same host.
   format. When the program exits, it goes off again.
 - Shift+click and Shift+drag always select text, also while a program
   gets the mouse.
+- The window sends mouse reports since 2026-12-01, and the harness
+  checks them: the seat gets a virtual pointer (`scripts/vpointer`). A
+  mouse event that stays in the window goes to a hook. The selection
+  (§3.3) and the scrollback (§3.2) connect to the hooks later.
 
 ### 3.5 Keys
 
