@@ -182,10 +182,15 @@ func TestTheCapsHoldAtTheRealBounds(t *testing.T) {
 	}
 }
 
-func TestACellIsAboutTheSizeMaxCellsAssumes(t *testing.T) {
-	// MaxCells' comment gives the worst memory as about 56 bytes a cell.
-	if n := unsafe.Sizeof(screen.Cell{}); n > 56 {
-		t.Errorf("a cell is %d bytes: update MaxCells' comment", n)
+func TestTheWorstCellBytesCountTheCellAndItsText(t *testing.T) {
+	// Each cell's text is its own string on the heap, of up to
+	// MaxCluster bytes, as well as the cell itself.
+	if n := unsafe.Sizeof(screen.Cell{}) + screen.MaxCluster; n > worstCellBytes {
+		t.Errorf("a cell and its text take %d bytes, over worstCellBytes %d: update it and MaxCells' comment", n, worstCellBytes)
+	}
+	// MaxCells' comment gives the worst case as about 240 MB.
+	if mb := MaxCells * worstCellBytes / 1_000_000; mb != 240 {
+		t.Errorf("the worst case is %d MB: update MaxCells' comment", mb)
 	}
 }
 
@@ -305,6 +310,22 @@ func TestRevealScrollsOnlyAsFarAsItMust(t *testing.T) {
 	s.Reveal(80, 24)
 	if s.Offset() != 100-57 {
 		t.Errorf("offset %d for row 80, want %d", s.Offset(), 100-57)
+	}
+}
+
+func TestRevealOfARowFarBelowTheScreenStaysAtTheBottom(t *testing.T) {
+	var s Scrollback
+	s.Add(history(100, numbered(0, 100)))
+	// Find takes Pos{Row: ^uint64(0)} as the bottom, so a caller can pass
+	// that number on.
+	s.Reveal(math.MaxUint64, 24)
+	if s.Offset() != 0 {
+		t.Errorf("offset %d for the last row number, want 0", s.Offset())
+	}
+	s.Scroll(50)
+	s.Reveal(math.MaxUint64-1, 24)
+	if s.Offset() != 0 {
+		t.Errorf("offset %d for a row near the last number, want 0", s.Offset())
 	}
 }
 

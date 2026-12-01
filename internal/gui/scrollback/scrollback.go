@@ -15,10 +15,16 @@ const (
 	// moseygui replaces on Linux (G13).
 	MaxLines = 10 * screen.HistoryLines
 	// MaxCells bounds the memory the history holds [derived]: MaxLines
-	// rows at 200 columns, as screen.HistoryCells is derived. A cell is
-	// about 56 bytes, so the worst case is about 110 MB.
+	// rows at 200 columns, as screen.HistoryCells is derived. The remote
+	// can fill each cell with a cluster of screen.MaxCluster bytes, so a
+	// cell takes up to worstCellBytes and the worst case is about 240 MB.
 	MaxCells = MaxLines * 200
 )
+
+// worstCellBytes is the most memory one history cell holds [derived]:
+// the screen.Cell (56 bytes on 64-bit platforms) and its Text, which is
+// a separate string of up to screen.MaxCluster (64) bytes.
+const worstCellBytes = 56 + screen.MaxCluster
 
 // Row is one row of the history: a line that scrolled off the remote
 // screen, or a marker for lines that never arrived.
@@ -232,9 +238,11 @@ func (s *Scrollback) Reveal(n uint64, rows int) {
 	switch {
 	case n < top:
 		s.offset = int(end - n)
-	case n >= top+uint64(rows):
-		// Put n on the last row: the top is n−rows+1.
-		if n+1 >= end+uint64(rows) {
+	case n-top >= uint64(rows):
+		// Put n on the last row: the top is n−rows+1. Compare without
+		// n+1, which wraps for the last row number: Find's "bottom" is
+		// Pos{Row: ^uint64(0)}, so a caller can pass it on.
+		if n >= end+uint64(rows)-1 {
 			s.offset = 0
 		} else {
 			s.offset = int(end + uint64(rows) - n - 1)

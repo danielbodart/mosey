@@ -101,87 +101,91 @@ func (s *Scrollback) Find(g *screen.Grid, q Query, from Pos, backward bool) (Mat
 // findInRow gives the first match in cells that starts after column col,
 // or, backward, the last that starts before it. needle is already folded
 // if ignoreCase is set.
+//
+// It reads the cells in place and allocates nothing. The remote program
+// controls the history, and a search runs on the window's goroutine
+// (§3.2), so a search of a full history must not copy or fold each row
+// first. Most cells fail on their first rune, so the work is about one
+// rune per cell, and at most the needle's length per cell.
 func findInRow(cells []screen.Cell, needle string, ignoreCase bool, col int, backward bool) (Match, bool) {
-	t := rowText(cells, ignoreCase)
-	found, ok := Match{}, false
-	for i, start := range t.starts {
-		c := t.cols[i]
-		if backward && c >= col {
-			break
+	if backward {
+		// col can be any int: compare before subtracting.
+		x := len(cells) - 1
+		if col <= x {
+			x = col - 1
 		}
-		if !backward && c <= col {
-			continue
+		for ; x >= 0; x-- {
+			if end, ok := matchAt(cells, x, needle, ignoreCase); ok {
+				return Match{Start: x, End: end}, true
+			}
 		}
-		if !strings.HasPrefix(t.text[start:], needle) {
-			continue
-		}
-		j, whole := t.cellAt(start + len(needle))
-		if !whole {
-			continue
-		}
-		m := Match{Start: c, End: t.endCol(j)}
-		if !backward {
-			return m, true
-		}
-		found, ok = m, true
+		return Match{}, false
 	}
-	return found, ok
+	if col >= len(cells) {
+		return Match{}, false
+	}
+	for x := max(col+1, 0); x < len(cells); x++ {
+		if end, ok := matchAt(cells, x, needle, ignoreCase); ok {
+			return Match{Start: x, End: end}, true
+		}
+	}
+	return Match{}, false
 }
 
-// text is a row as one string, with where each cell starts in it.
-type text struct {
-	text string
-	// starts[i] is the byte where cell i of the text starts, and cols[i]
-	// its column. Cells a wide character covers are not in it.
-	starts []int
-	cols   []int
-	widths []int
-}
-
-func rowText(cells []screen.Cell, ignoreCase bool) text {
-	var b strings.Builder
-	t := text{}
-	for x, c := range cells {
+// matchAt says whether the text of the cells from column x on starts with
+// needle and needle ends where a cell ends. It gives the column after
+// that cell. A blank cell reads as a space, and a cell that a wide
+// character covers reads as nothing and starts no match. With ignoreCase,
+// it folds each cell's text rune by rune, as fold does, and needle is
+// already folded.
+func matchAt(cells []screen.Cell, x int, needle string, ignoreCase bool) (int, bool) {
+	if cells[x].Width == 0 {
+		return 0, false
+	}
+	for ; x < len(cells); x++ {
+		c := cells[x]
 		if c.Width == 0 {
 			continue
 		}
-		t.starts = append(t.starts, b.Len())
-		t.cols = append(t.cols, x)
-		t.widths = append(t.widths, int(c.Width))
 		s := c.Text
 		if s == "" {
 			s = " "
 		}
-		if ignoreCase {
-			s = fold(s)
+		var ok bool
+		if needle, ok = consume(needle, s, ignoreCase); !ok {
+			return 0, false
 		}
-		b.WriteString(s)
+		if needle == "" {
+			return x + int(c.Width), true
+		}
 	}
-	t.text = b.String()
-	return t
+	return 0, false
 }
 
-// cellAt is the index of the cell that starts at byte off, or len(starts)
-// at the end of the text; whole is false if off is inside a cell.
-func (t text) cellAt(off int) (int, bool) {
-	if off == len(t.text) {
-		return len(t.starts), true
+// consume takes the text s of one cell from the front of needle and gives
+// the rest. It fails if needle does not start with s, or ends inside it.
+func consume(needle, s string, ignoreCase bool) (string, bool) {
+	if !ignoreCase {
+		if !strings.HasPrefix(needle, s) {
+			return "", false
+		}
+		return needle[len(s):], true
 	}
-	lo, hi := 0, len(t.starts)
-	for lo < hi {
-		m := (lo + hi) / 2
-		if t.starts[m] < off {
-			lo = m + 1
+	var buf [utf8.UTFMax]byte
+	for len(s) > 0 {
+		r, n := utf8.DecodeRuneInString(s)
+		b := buf[:0]
+		if r == utf8.RuneError && n <= 1 {
+			b = append(b, s[0])
 		} else {
-			hi = m
+			b = utf8.AppendRune(b, foldRune(r))
 		}
+		if len(needle) < len(b) || needle[:len(b)] != string(b) {
+			return "", false
+		}
+		needle, s = needle[len(b):], s[n:]
 	}
-	return lo, lo < len(t.starts) && t.starts[lo] == off
-}
-
-// endCol is the column just after the cell before index j.
-func (t text) endCol(j int) int {
-	return t.cols[j-1] + t.widths[j-1]
+	return needle, true
 }
 
 // fold maps each rune to the smallest rune of its simple case folding

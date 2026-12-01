@@ -134,7 +134,15 @@ func FuzzScrollback(f *testing.F) {
 			case 5:
 				s.Wheel(float32(src.n(201)-100), float32(src.n(30)))
 			case 6:
-				s.Reveal(s.First()+uint64(src.n(s.Len()+rows+4)), 1+src.n(10))
+				n := s.First() + uint64(src.n(s.Len()+rows+4))
+				if src.n(4) == 0 {
+					// Row numbers near the end of uint64, such as
+					// Find's bottom, Pos{Row: ^uint64(0)}.
+					n = ^uint64(0) - uint64(src.n(4))
+				}
+				view := 1 + src.n(10)
+				s.Reveal(n, view)
+				checkRevealed(t, &s, n, view)
 			case 7:
 				// A whole row is written, so a wide character always
 				// has the cell it covers: the grid stays valid.
@@ -206,6 +214,23 @@ func checkAdded(t *testing.T, s *Scrollback, h screen.History, last uint64, adde
 	}
 	if added > 0 && s.Offset() != 0 {
 		t.Fatalf("offset %d after new output, want 0", s.Offset())
+	}
+}
+
+// checkRevealed checks that row n is in a view of rows rows after
+// Reveal(n, rows). A row below the last row a view can show keeps the
+// view at the bottom, and a dropped row puts the oldest row in view.
+func checkRevealed(t *testing.T, s *Scrollback, n uint64, rows int) {
+	t.Helper()
+	end := s.First() + uint64(s.Len())
+	top := end - uint64(s.Offset())
+	switch {
+	case n >= end+uint64(rows)-1:
+		if s.Offset() != 0 {
+			t.Fatalf("Reveal(%d, %d) of a row past the screen: offset %d, want 0", n, rows, s.Offset())
+		}
+	case max(n, s.First()) < top || max(n, s.First())-top >= uint64(rows):
+		t.Fatalf("Reveal(%d, %d): the view starts at row %d", n, rows, top)
 	}
 }
 

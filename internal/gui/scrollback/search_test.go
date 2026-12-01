@@ -1,6 +1,7 @@
 package scrollback
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/danielbodart/mosey/internal/screen"
@@ -143,6 +144,49 @@ func TestRowNumbersStayTheSameWhenOldRowsGo(t *testing.T) {
 	}
 	if got := cellText(s.Row(m.Row).Cells); got != "L2" {
 		t.Errorf("row %d reads %q", m.Row, got)
+	}
+}
+
+// remoteFilled is a history of rows rows of cols cells, each cell an e
+// with 21 combining acute accents: 64 bytes, the most a cell holds.
+func remoteFilled(rows, cols int) *Scrollback {
+	cluster := "e" + strings.Repeat("́", 21)
+	row := make([]screen.Cell, cols)
+	for i := range row {
+		row[i] = screen.Cell{Text: cluster, Width: 1}
+	}
+	lines := make([][]screen.Cell, rows)
+	for i := range lines {
+		lines[i] = row
+	}
+	var s Scrollback
+	s.Add(history(uint64(rows), lines))
+	return &s
+}
+
+func TestASearchAllocatesNothingForEachRowItReads(t *testing.T) {
+	// The remote program controls the history, so a search must do no
+	// work for each row beyond reading its cells: Ctrl+Shift+F searches
+	// on the window's goroutine (§3.2).
+	s := remoteFilled(500, 200)
+	for _, q := range []Query{{Text: "zz"}, {Text: "ZZ", IgnoreCase: true}, {Text: "ée", IgnoreCase: true}} {
+		allocs := testing.AllocsPerRun(5, func() {
+			s.Find(nil, q, top, false)
+			s.Find(nil, q, Pos{Row: ^uint64(0)}, true)
+		})
+		if allocs > 2 {
+			t.Errorf("searching %d rows for %q allocated %v times, want at most 2", s.Len(), q.Text, allocs)
+		}
+	}
+}
+
+// BenchmarkFindInAFullHistory searches a history that the remote filled
+// to the caps with the longest clusters, and finds nothing.
+func BenchmarkFindInAFullHistory(b *testing.B) {
+	s := remoteFilled(MaxLines, MaxCells/MaxLines)
+	q := Query{Text: "zz", IgnoreCase: true}
+	for b.Loop() {
+		s.Find(nil, q, top, false)
 	}
 }
 
