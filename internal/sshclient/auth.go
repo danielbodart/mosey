@@ -6,11 +6,44 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"os"
+	"strings"
 
 	"golang.org/x/crypto/ssh"
 	sshagent "golang.org/x/crypto/ssh/agent"
 )
+
+// agentConn connects to the agent that IdentityAgent selects, for
+// authentication (ssh.md §6.1) [ssh: ssh_config(5) IdentityAgent]: none
+// is no agent; "" and SSH_AUTH_SOCK are DialAgent; $VAR is the socket in
+// that variable; anything else is a socket path, already expanded by
+// sshconfig. nil and no error is no agent. An agent that cannot be
+// reached is no agent too, as with ssh: the keys of the files still sign.
+func (t Transport) agentConn(identityAgent string) (net.Conn, error) {
+	path := identityAgent
+	switch {
+	case path == "none":
+		return nil, nil
+	case path == "" || path == "SSH_AUTH_SOCK":
+		if t.DialAgent == nil {
+			return nil, nil
+		}
+		return t.DialAgent()
+	case strings.HasPrefix(path, "$"):
+		ok := false
+		if t.Env.LookupEnv != nil {
+			path, ok = t.Env.LookupEnv(path[1:])
+		}
+		if !ok || path == "" {
+			return nil, fmt.Errorf("IdentityAgent %s: the variable is not set", identityAgent)
+		}
+	}
+	if t.DialSocket != nil {
+		return t.DialSocket(path)
+	}
+	return net.Dial("unix", path)
+}
 
 // maxIdentityFile bounds an IdentityFile (ssh.md §4.3) [choice]: an
 // RSA-16384 private key in OpenSSH format is about 12 KiB [derived].

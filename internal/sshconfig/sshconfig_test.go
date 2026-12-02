@@ -108,7 +108,9 @@ func TestProxyCommandExpandsTheHostNameThePortTheUserAndPercent(t *testing.T) {
 }
 
 func TestAnUnknownTokenIsAnError(t *testing.T) {
-	for _, config := range []string{"ProxyCommand x %n\n", "HostName %p\n", "IdentityFile /k/%\n", "UserKnownHostsFile /%d\n"} {
+	for _, config := range []string{"ProxyCommand x %d\n", "HostName %p\n", "IdentityFile /k/%\n", "UserKnownHostsFile /%f\n", "IdentityAgent /%x\n",
+		// memEnv knows no local user ID and no local host name.
+		"IdentityFile /k/%i\n", "IdentityAgent /%C\n"} {
 		msg := resolveErr(t, map[string]string{"/home/u/.ssh/config": config}, "h")
 		if !strings.Contains(msg, "/home/u/.ssh/config:1") {
 			t.Errorf("%q: the error %q does not name the line", config, msg)
@@ -321,10 +323,6 @@ func TestTheSystemdBlockInNixOSSystemConfigIsNoError(t *testing.T) {
 	if _, err := Resolve(Request{Destination: "unix/run/x"}, memEnv(files)); err == nil {
 		t.Errorf("ProxyUseFdpass in a block that applies gave no error")
 	}
-}
-
-func TestMatchIsRefused(t *testing.T) {
-	resolveErr(t, map[string]string{"/home/u/.ssh/config": "Host other\nMatch exec true\n User x\n"}, "h")
 }
 
 func TestASupportedValueIsCheckedInEveryBlock(t *testing.T) {

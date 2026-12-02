@@ -1,6 +1,8 @@
 package sshconfig
 
 import (
+	"crypto/sha1"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -34,6 +36,10 @@ type Env struct {
 	System    string // the system config; "" for none
 	// LookupEnv gives the variables for ${VAR}; nil is no variables.
 	LookupEnv func(string) (string, bool)
+	// UID and LocalHost are the tokens %i, %l and %L, and part of %C
+	// (ssh.md §3.3). "" is unknown: the token is then an error.
+	UID       string
+	LocalHost string
 }
 
 // OSEnv is the Env of this process: $HOME, the user name, the files on
@@ -46,7 +52,12 @@ func OSEnv() Env {
 	if u, err := user.Current(); err == nil {
 		name = u.Username
 	}
-	return Env{Home: home, LocalUser: name, ReadFile: readBounded, Glob: filepath.Glob, System: "/etc/ssh/ssh_config", LookupEnv: os.LookupEnv}
+	e := Env{Home: home, LocalUser: name, ReadFile: readBounded, Glob: filepath.Glob, System: "/etc/ssh/ssh_config", LookupEnv: os.LookupEnv}
+	if uid := os.Getuid(); uid >= 0 {
+		e.UID = strconv.Itoa(uid)
+	}
+	e.LocalHost, _ = os.Hostname()
+	return e
 }
 
 // readBounded reads at most MaxFile+1 bytes, so a huge file costs no
@@ -75,6 +86,14 @@ type Resolved struct {
 	UserKnownHosts        []string      // expanded; empty for "none"
 	GlobalKnownHosts      []string
 	ProxyCommand          string // expanded; "" for none
+	// IdentityAgent is as ssh -G prints it: "" when not set, "none",
+	// "SSH_AUTH_SOCK", "$VAR", or a socket path after the expansion
+	// (ssh.md §3.1, §6.1).
+	IdentityAgent string
+	// HostKeyAlias is the name known_hosts is asked about in place of
+	// HostName, lower case as ssh -G prints it; "" when not set (ssh.md
+	// §5.1).
+	HostKeyAlias string
 }
 
 // value is the first line of a directive, and where it came from.
@@ -92,6 +111,14 @@ type resolver struct {
 	ids   []value          // every IdentityFile, in order
 	files int
 	stack []string // the files being read, for loop detection
+
+	// final is true in the second pass that `Match final` asks for
+	// (ssh.md §3.7). wantFinal says a Match line asked for it. hostname
+	// is the host name that the first pass gave: in the second pass, Host
+	// lines and Match host match it, and HostName lines change nothing.
+	final     bool
+	wantFinal bool
+	hostname  string
 }
 
 // Resolve gives the values for r.Destination, as ssh -G gives them for
@@ -121,24 +148,42 @@ func Resolve(r Request, e Env) (Resolved, error) {
 			return Resolved{}, err
 		}
 	}
-	switch {
-	case file != "":
-		if err := z.read(file, 0, true, true, true); err != nil {
+	if err := z.readFiles(file); err != nil {
+		return Resolved{}, err
+	}
+	// `Match final` asks for a second pass over the same files. The values
+	// of the first pass stay, and the first value still wins. The host
+	// name is fixed first: the second pass matches Host lines and Match
+	// host against it [ssh: ssh_config(5) Match; checked black-box,
+	// OpenSSH 10.6p2] (ssh.md §3.7).
+	if z.wantFinal {
+		h, err := z.hostName()
+		if err != nil {
 			return Resolved{}, err
 		}
-	default:
-		if e.Home != "" {
-			if err := z.read(filepath.Join(e.Home, ".ssh", "config"), 0, true, false, true); err != nil {
-				return Resolved{}, err
-			}
-		}
-		if e.System != "" {
-			if err := z.read(e.System, 0, false, false, true); err != nil {
-				return Resolved{}, err
-			}
+		z.hostname, z.final, z.files = h, true, 0
+		if err := z.readFiles(file); err != nil {
+			return Resolved{}, err
 		}
 	}
 	return z.finish(r.Agent)
+}
+
+// readFiles reads -F FILE, or ~/.ssh/config and then the system file
+// (ssh.md §3.2).
+func (z *resolver) readFiles(file string) error {
+	if file != "" {
+		return z.read(file, 0, true, true, true)
+	}
+	if z.env.Home != "" {
+		if err := z.read(filepath.Join(z.env.Home, ".ssh", "config"), 0, true, false, true); err != nil {
+			return err
+		}
+	}
+	if z.env.System != "" {
+		return z.read(z.env.System, 0, false, false, true)
+	}
+	return nil
 }
 
 // splitDestination cuts user@host and ssh://[user@]host[:port]. The user
@@ -315,11 +360,17 @@ func (z *resolver) read(name string, depth int, user, must, applies bool) error 
 			if len(l.args) == 0 || len(l.args) > maxPatterns {
 				return fmt.Errorf("%s: Host needs 1 to %d patterns", pos, maxPatterns)
 			}
-			active = applies && matchHost(l.args, z.host)
+			name := z.host
+			if z.final {
+				name = z.hostname
+			}
+			active = applies && matchHost(l.args, name)
 		case "match":
-			// Its condition can run a program or test what ssh has
-			// resolved so far: mosey cannot tell if it applies.
-			return fmt.Errorf("%s: mosey's own SSH does not support %s", pos, l.keyword)
+			ok, err := z.match(pos, l, applies)
+			if err != nil {
+				return err
+			}
+			active = applies && ok
 		case "include":
 			if err := z.include(pos, l, depth, user, active); err != nil {
 				return err
@@ -386,8 +437,8 @@ func (z *resolver) apply(pos string, l line, active bool) error {
 			return nil
 		}
 		_, ok := ignored[l.key]
-		if l.key == "addressfamily" && !(len(l.args) == 1 && strings.EqualFold(l.args[0], "any")) {
-			ok = false
+		if want, only := ignoredIf[l.key]; only {
+			ok = len(l.args) == 1 && slices.ContainsFunc(want, func(w string) bool { return strings.EqualFold(w, l.args[0]) })
 		}
 		if !ok {
 			return fmt.Errorf("%s: mosey's own SSH does not support %s", pos, l.keyword)
@@ -402,7 +453,13 @@ func (z *resolver) apply(pos string, l line, active bool) error {
 	}
 	v := value{pos: pos, args: l.args, rest: l.rest}
 	if l.key == "identityfile" {
-		z.ids = append(z.ids, v)
+		// ssh keeps one copy of each path, as written [ssh: checked
+		// black-box: IdentityFile /k twice, or -i /k and IdentityFile /k,
+		// prints /k once]. The second pass of Match final reads the same
+		// lines again, so this also keeps it from adding them twice.
+		if !slices.ContainsFunc(z.ids, func(o value) bool { return o.args[0] == v.args[0] }) {
+			z.ids = append(z.ids, v)
+		}
 		return nil
 	}
 	z.set(l.key, v)
@@ -426,7 +483,7 @@ func check(l line) error {
 		return nil
 	}
 	switch l.key {
-	case "hostname", "user", "identityfile":
+	case "hostname", "user", "identityfile", "identityagent", "hostkeyalias":
 		if err := one(); err != nil {
 			return err
 		}
@@ -617,21 +674,19 @@ func (z *resolver) finish(agent byte) (Resolved, error) {
 	if s, ok := arg("port"); ok {
 		r.Port, _ = parsePort(s)
 	}
-	r.HostName = z.host
-	if s, ok := arg("hostname"); ok {
-		h, err := expand(s, tokens{'h': z.host}, nil)
-		if err != nil {
-			return Resolved{}, fmt.Errorf("%s: HostName: %w", z.first["hostname"].pos, err)
-		}
-		r.HostName = h
+	var err error
+	if r.HostName, err = z.hostName(); err != nil {
+		return Resolved{}, err
 	}
-	// ssh lowers the host name after the expansion [ssh: checked
-	// black-box: HostName %h.LAN for Dan gives dan.lan].
-	r.HostName = lowerASCII(r.HostName)
 	if r.HostName == "" {
 		return Resolved{}, errors.New("the host name is empty")
 	}
-	t := tokens{'h': r.HostName, 'p': strconv.Itoa(r.Port), 'r': r.User}
+	if s, ok := arg("hostkeyalias"); ok {
+		// ssh -G prints it in lower case, with no token or variable
+		// expanded [ssh: checked black-box, OpenSSH 10.6p2].
+		r.HostKeyAlias = lowerASCII(s)
+	}
+	t := z.pathTokens(r)
 	ids := z.ids
 	if len(ids) == 0 {
 		for _, d := range defaultIdentities {
@@ -645,7 +700,6 @@ func (z *resolver) finish(agent byte) (Resolved, error) {
 		}
 		r.IdentityFiles = append(r.IdentityFiles, p)
 	}
-	var err error
 	if r.UserKnownHosts, err = z.paths("userknownhostsfile", defaultUserKnown, t); err != nil {
 		return Resolved{}, err
 	}
@@ -674,14 +728,88 @@ func (z *resolver) finish(agent byte) (Resolved, error) {
 	if s, ok := arg("stricthostkeychecking"); ok {
 		r.StrictHostKeyChecking, _ = parseStrict(s)
 	}
+	if v, ok := z.first["identityagent"]; ok {
+		// none, SSH_AUTH_SOCK and $VAR are kept as they are: they name
+		// no path, and ssh -G prints them so [ssh: ssh_config(5)
+		// IdentityAgent; checked black-box: "None" is kept as written,
+		// and is a path]. ${VAR} is a variable in a path.
+		switch s := v.args[0]; {
+		case s == "none", s == "SSH_AUTH_SOCK", strings.HasPrefix(s, "$") && !strings.HasPrefix(s, "${"):
+			r.IdentityAgent = s
+		default:
+			if r.IdentityAgent, err = z.path(s, t); err != nil {
+				return Resolved{}, fmt.Errorf("%s: IdentityAgent: %w", v.pos, err)
+			}
+		}
+	}
 	// none in any case is no proxy [ssh: checked black-box: NONE and None
-	// print no proxycommand; "none # c" is a command].
+	// print no proxycommand; "none # c" is a command]. ProxyCommand takes
+	// only %h, %n, %p and %r [ssh: ssh_config(5) TOKENS].
 	if v, ok := z.first["proxycommand"]; ok && !strings.EqualFold(v.rest, "none") {
-		if r.ProxyCommand, err = expand(v.rest, t, nil); err != nil {
+		pt := tokens{'h': t['h'], 'n': t['n'], 'p': t['p'], 'r': t['r']}
+		if r.ProxyCommand, err = expand(v.rest, pt, nil); err != nil {
 			return Resolved{}, fmt.Errorf("%s: ProxyCommand: %w", v.pos, err)
 		}
 	}
 	return r, nil
+}
+
+// hostName is the host name so far, as Match host sees it [ssh: checked
+// black-box, OpenSSH 10.6p2]: in the second pass, the name the first pass
+// gave; else the first HostName, with %h expanded to the host as typed;
+// else the host as typed. ssh lowers it after the expansion [ssh: checked
+// black-box: HostName %h.LAN for Dan gives dan.lan].
+func (z *resolver) hostName() (string, error) {
+	if z.final {
+		return z.hostname, nil
+	}
+	h := z.host
+	if v, ok := z.first["hostname"]; ok {
+		var err error
+		if h, err = expand(v.args[0], tokens{'h': z.host}, nil); err != nil {
+			return "", fmt.Errorf("%s: HostName: %w", v.pos, err)
+		}
+	}
+	return lowerASCII(h), nil
+}
+
+// user is the remote user so far, as Match user sees it: the first User,
+// else the local user [ssh: checked black-box, OpenSSH 10.6p2: a User
+// line after the Match line does not count].
+func (z *resolver) user() string {
+	if v, ok := z.first["user"]; ok {
+		return v.args[0]
+	}
+	return z.env.LocalUser
+}
+
+// pathTokens are the tokens of IdentityFile, IdentityAgent and
+// UserKnownHostsFile [ssh: ssh_config(5) TOKENS]: %%, %C, %d, %h, %i, %j,
+// %k, %L, %l, %n, %p, %r and %u. %j is ProxyJump, which mosey refuses
+// where it applies (ssh.md §3.5), so it is always empty. %i, %l, %L and
+// %C are left out when Env does not know the local user ID or host name:
+// they are then an error, not a wrong path.
+func (z *resolver) pathTokens(r Resolved) tokens {
+	t := tokens{
+		'h': r.HostName, 'p': strconv.Itoa(r.Port), 'r': r.User,
+		'n': z.host, 'd': z.env.Home, 'u': z.env.LocalUser, 'j': "", 'k': z.host,
+	}
+	if r.HostKeyAlias != "" {
+		t['k'] = r.HostKeyAlias
+	}
+	if z.env.UID != "" {
+		t['i'] = z.env.UID
+	}
+	if l := z.env.LocalHost; l != "" {
+		t['l'] = l
+		t['L'], _, _ = strings.Cut(l, ".")
+		// %C is the SHA-1 of %l%h%p%r%j, in hex [ssh: ssh_config(5)
+		// TOKENS; checked black-box, OpenSSH 10.6p2]. It names a path,
+		// so SHA-1 is no weakness here.
+		sum := sha1.Sum([]byte(l + t['h'] + t['p'] + t['r'] + t['j']))
+		t['C'] = hex.EncodeToString(sum[:])
+	}
+	return t
 }
 
 // paths expands the first line of a known-hosts directive, or the

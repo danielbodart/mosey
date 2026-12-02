@@ -97,6 +97,9 @@ type Env struct {
 	ReadFile  func(string) ([]byte, error) // bounded by the caller (§3.6)
 	Glob      func(string) ([]string, error)
 	System    string                       // the system config, "/etc/ssh/ssh_config"
+	LookupEnv func(string) (string, bool)  // ${VAR}
+	UID       string                       // %i; "" is unknown
+	LocalHost string                       // %l, %L, %C; "" is unknown
 }
 
 // Resolved is the result for one destination: every value after the
@@ -114,13 +117,16 @@ type Resolved struct {
 	UserKnownHosts     []string // expanded; empty for "none"
 	GlobalKnownHosts   []string
 	ProxyCommand       string   // expanded; "" for none
+	IdentityAgent      string   // as ssh -G prints it; "" when not set
+	HostKeyAlias       string   // lower case; "" when not set
 }
 
 func Resolve(r Request, e Env) (Resolved, error)
 ```
 
 A parse error names the file and the line. A directive outside the subset
-gives an error that names the directive (§3.5).
+gives an error that names the directive, but only when its block may
+apply to the connection (§3.7).
 
 ### 2.2 `internal/sshclient`
 
@@ -218,10 +224,12 @@ with the values that `ssh -G` prints for them [ssh]:
 | `userknownhostsfile` | the files, space-separated, or `none` |
 | `globalknownhostsfile` | the files, space-separated |
 | `proxycommand` | the expanded command, only if set |
+| `identityagent` | `Resolved.IdentityAgent`, only if set |
+| `hostkeyalias` | `Resolved.HostKeyAlias`, only if set |
 
-The Go path writes no `identityagent`, so `AgentSocket` uses
-`SSH_AUTH_SOCK` (`bootstrap.md` §5). It writes no `hostkeyalias` and no
-`proxyjump`: they are outside the subset. It writes no `sessiontype`,
+`AgentSocket` reads `identityagent` as it reads it from `ssh -G`
+(`bootstrap.md` §5). With no `identityagent`, it uses `SSH_AUTH_SOCK`.
+The Go path writes no `proxyjump`: it is outside the subset. It writes no `sessiontype`,
 `stdinnull` or `forkafterauthentication`: those are tests of the system
 ssh, and `Exec` ignores them.
 
@@ -235,7 +243,8 @@ change.
 ### 3.1 The directives
 
 Only the directives in Dan's nix-config are supported [§5], and two that
-the system files need:
+the system files need. §3.8 lists each directive of the nix-config and
+what the Go path does with it.
 
 | Directive | Values | Tokens |
 |---|---|---|
@@ -243,15 +252,18 @@ the system files need:
 | `HostName` | a name or an address | `%h`, `%%` |
 | `User` | a user name, with no `%` and no `${` (§3.3) | none |
 | `Port` | 1 to 65535, with an optional `+`, or a service name such as `http` [ssh] | none |
-| `IdentityFile` | a path; several lines add files | `%h`, `%p`, `%r`, `%%`, `~`, `${VAR}` |
+| `IdentityFile` | a path; several lines add files, each path once | the path tokens (§3.3), `~`, `${VAR}` |
 | `IdentitiesOnly` | `yes`, `no` | none |
 | `ForwardAgent` | `yes`, `no` | none |
 | `ConnectTimeout` | a time in ssh's format, or `none`; 0 is `none` (§3.3) [ssh] | none |
 | `StrictHostKeyChecking` | `yes`, `no`, `ask`, `accept-new`, `off` | none |
-| `UserKnownHostsFile` | one or more paths, or `none` | `%h`, `%p`, `%r`, `%%`, `~`, `${VAR}` |
+| `UserKnownHostsFile` | one or more paths, or `none` | the path tokens, `~`, `${VAR}` |
 | `GlobalKnownHostsFile` | one or more paths, or `none`, as written | none, and no `~` [ssh] |
 | `Include` | one or more paths with globs (§3.4) | `~`, `${VAR}` |
-| `ProxyCommand` | the rest of the line, or `none` in any case [ssh] | `%h`, `%p`, `%r`, `%%` |
+| `ProxyCommand` | the rest of the line, or `none` in any case [ssh] | `%h`, `%n`, `%p`, `%r`, `%%` |
+| `IdentityAgent` | `none`, `SSH_AUTH_SOCK`, `$VAR`, or a socket path (§4.3) | in a path: the path tokens, `~`, `${VAR}` |
+| `HostKeyAlias` | a name; known_hosts is asked about it (§5.1) | none; lower-cased [ssh] |
+| `Match` | criteria (§3.7) | none |
 
 `Port` and `GlobalKnownHostsFile` are not in the §5 list. NixOS writes
 `GlobalKnownHostsFile` in `/etc/ssh/ssh_config` (checked on dan-desktop,
@@ -261,6 +273,11 @@ asks for. `Port` is the config form of `-p` and of `ssh://host:port`. See
 
 `ForwardAgent` takes only `yes` and `no` here. A socket path or a `$VAR`
 value is outside the subset (§3.5).
+
+`IdentityAgent` values are kept as `ssh -G` prints them [ssh: checked
+black-box, OpenSSH 10.6p2]. `none`, `SSH_AUTH_SOCK` and `$VAR` are kept
+as written. Only `none` in lower case is "no agent": `None` is a path.
+Any other value is a path: `~`, the tokens and `${VAR}` are expanded.
 
 ### 3.2 The files and the order
 
@@ -278,7 +295,10 @@ an error.
 used [ssh: `ssh_config(5)`]. A later value of the same directive is
 ignored. Exceptions [ssh]:
 
-- `IdentityFile`: every value adds a file, in the order read.
+- `IdentityFile`: every value adds a file, in the order read. A path
+  that is already in the list is not added again. The comparison is on
+  the text before the expansion [ssh: checked black-box: `-i /k` and
+  `IdentityFile /k` give `/k` once; `/k/%h` and `/k/h` give both].
 - `Include`: every line is processed.
 - `UserKnownHostsFile`, `GlobalKnownHostsFile`: the first line wins, and
   that one line can name several files.
@@ -360,11 +380,12 @@ host, and the block's `HostName` and `User` would be lost with no error.
   ssh. mosey does not expand them, so a `%` or `${` in it is an error. A
   user from `-l` or the destination is taken as it is, as ssh takes it.
 
-**Blocks.** A `Host` line starts a block. The lines before the first
-`Host` line in a file apply to every host. A block applies when its `Host`
-line matches the host. The lines of a block that does not apply are
-parsed for syntax only. Their values are not used, and an unsupported
-directive in them is not an error (§3.5).
+**Blocks.** A `Host` or `Match` line starts a block. The lines before the
+first such line in a file apply to every host. A block applies when its
+`Host` line matches the host, or when its `Match` line is true (§3.7).
+The lines of a block that does not apply are parsed for syntax only.
+Their values are not used, and an unsupported directive in them is not
+an error (§3.5).
 
 **Which name is matched.** The `Host` patterns match the host as the user
 typed it, not the `HostName`, with no change of case [ssh: checked
@@ -394,10 +415,23 @@ cannot use much stack. Its time is O(len(pattern) × len(host)) [derived].
 | `%h` | in `HostName`: the host as typed (lower case). Elsewhere: the `HostName` after its own expansion |
 | `%p` | the port |
 | `%r` | the remote user |
+| `%n` | the host as typed |
+| `%d` | the home directory, `Env.Home` |
+| `%u` | the local user, `Env.LocalUser` |
+| `%i` | the local user ID, `Env.UID` |
+| `%l` | the local host name, `Env.LocalHost` |
+| `%L` | `%l` up to the first `.` |
+| `%k` | `HostKeyAlias` if set, else the host as typed |
+| `%j` | always empty: `ProxyJump` is refused where it applies |
+| `%C` | the SHA-1 of `%l%h%p%r%j`, in hex [ssh: checked black-box] |
 
-Any other `%` sequence, and a `%` at the end, is an error [ssh: ssh
-refuses an unknown token]. A directive with no tokens in the table of
-§3.1 takes `%` as a plain character.
+The path tokens are all of these. `IdentityFile`, `UserKnownHostsFile`
+and `IdentityAgent` take them [ssh: `ssh_config(5)` TOKENS]. `HostName`
+takes `%h` and `%%`. `ProxyCommand` takes `%h`, `%n`, `%p`, `%r` and
+`%%`. When `Env` does not know `%i` or `%l`, the token is an error, not
+a wrong path. Any other `%` sequence, and a `%` at the end, is an error
+[ssh: ssh refuses an unknown token]. A directive with no tokens in the
+table of §3.1 takes `%` as a plain character.
 
 **Variables** [ssh: `ssh_config(5)` ENVIRONMENT VARIABLES]: `${VAR}` is
 the variable from `Env.LookupEnv`. The tokens and the variables are
@@ -453,20 +487,21 @@ The parser puts each directive in one of three classes:
    `SetEnv`, `ServerAliveInterval`, `ServerAliveCountMax`,
    `TCPKeepAlive`, `HashKnownHosts`, `CheckHostIP`, `VisualHostKey`,
    `LogLevel`, `Compression`, `AddressFamily any`, `AddKeysToAgent`,
-   `UpdateHostKeys`. The list is a table in the code, with the reason for
-   each.
-3. **Refused**: every other directive, and `Match`. These can change the
+   `UpdateHostKeys`, `BatchMode` (the Go path never asks the user, so it
+   is always in batch mode). `AddressFamily` only with `any`, and
+   `PubkeyAuthentication` only with `yes`. The list is a table in the
+   code, with the reason for each.
+3. **Refused**: every other directive. These can change the
    destination, the trust or the authentication: for example `ProxyJump`,
-   `HostKeyAlias`, `HostKeyAlgorithms`, `KnownHostsCommand`,
-   `CertificateFile`, `IdentityAgent`, `CanonicalizeHostname`,
-   `ProxyUseFdpass`, `PKCS11Provider`. To ignore them could connect to
-   another host, or trust another key. So mosey stops with one line:
-   `mosey: FILE:LINE: mosey's own SSH does not support DIRECTIVE`.
+   `HostKeyAlgorithms`, `PubkeyAcceptedAlgorithms`, `KnownHostsCommand`,
+   `CertificateFile`, `CanonicalizeHostname`, `ProxyUseFdpass`,
+   `PKCS11Provider`, `PubkeyAuthentication no`. To ignore them could
+   connect to another host, or trust another key. So mosey stops with
+   one line: `mosey: FILE:LINE: mosey's own SSH does not support
+   DIRECTIVE`.
 
-Class 2 and 3 apply only in a block that applies (§3.3). `Match` is the
-exception: it starts a block whose condition mosey cannot test, so it is
-refused wherever a file that is read has it. For example,
-NixOS's `/etc/ssh/ssh_config` includes systemd's file, which has
+Class 2 and 3 apply only in a block that applies (§3.3, §3.7). For
+example, NixOS's `/etc/ssh/ssh_config` includes systemd's file, which has
 `ProxyUseFdpass` under `Host unix/* vsock/* machine/*`. That block does
 not apply to a normal host, so it is not an error.
 
@@ -479,6 +514,139 @@ gets a fuzz target anyway [§5]. Bounds [choice]:
 - a line: at most 4 KiB;
 - the `Host` patterns of one line: at most 256;
 - the expanded value of one directive: at most 4 KiB.
+
+### 3.7 `Match`, and which blocks can stop a connection
+
+**Rule 1.** Something that the Go path cannot honour stops only the
+connections that its block applies to, or may apply to [D: Dan,
+2026-12-02]. A block that cannot apply to the connection is skipped,
+whatever it holds. So a new `Host` block for one host never stops
+mosey for the other hosts.
+
+"May apply" is important. A block that mosey cannot rule out is not
+skipped: it stops each connection that it may apply to (below). To skip
+it could drop a value that ssh uses for every connection.
+
+A line that ssh refuses in every block stops every connection, as it
+stops ssh: a line with no keyword, an unclosed quote, a bad value of a
+supported directive (`Port abc`), or a bad `Match` line (below). ssh
+refuses the whole file for these [ssh: checked black-box, OpenSSH
+10.6p2].
+
+mosey is less strict than ssh in one way: it does not check the values
+of an ignored or refused directive in a block that cannot apply. ssh
+refuses `BatchMode maybe` in any block.
+
+**The criteria** [ssh: `ssh_config(5)` Match; each rule checked
+black-box with `ssh -G`, OpenSSH 10.6p2]:
+
+| Criterion | mosey | True when |
+|---|---|---|
+| `all` | tests | always |
+| `canonical` | tests | in the second pass only (below) |
+| `final` | tests | in the second pass only |
+| `host LIST` | tests | the host name so far matches LIST, case-insensitive |
+| `originalhost LIST` | tests | the host as typed matches LIST, case-insensitive |
+| `user LIST` | tests | the remote user so far matches LIST, case-sensitive |
+| `localuser LIST` | tests | `Env.LocalUser` matches LIST, case-sensitive |
+| `exec`, `localnetwork`, `tagged`, `command`, `version`, `sessiontype` | cannot test | |
+
+- LIST is a comma-separated list of patterns, as for `Host` (§3.3): one
+  plain pattern matches, and no negated pattern matches.
+- `!` before a criterion negates it. `NAME=ARG` is the same as `NAME ARG`.
+- Criterion names are case-insensitive.
+- The block applies when every criterion is true.
+- "The host name so far" is the first `HostName` read before the `Match`
+  line, with `%h` expanded, in lower case. With no `HostName`, it is the
+  host as typed. A later `HostName` line does not count.
+- "The remote user so far" is the first `User` read before the line
+  (the command line and the destination come first). With none, it is
+  the local user.
+
+**A bad `Match` line** stops every connection, as ssh stops: no
+criterion, an unknown criterion, a criterion with no argument or an empty
+one, `all`, `canonical` or `final` with `=`, `!!`, or `all` that is not
+alone or right after one `canonical` or `final`.
+
+**A criterion that mosey cannot test.** ssh tests the criteria from left
+to right and stops at the first false one. mosey tests every criterion
+that it can. Then:
+
+1. If one of them is false, the block cannot apply. It is skipped. For
+   example, `Match localuser root exec "x"` is skipped for user dan.
+2. Else the block may apply. The connection stops with one line that
+   names the file, the line and the criterion: `mosey:
+   FILE:LINE: mosey's own SSH cannot test Match exec on-vpn, so it
+   cannot tell if this block applies to HOST`.
+
+mosey never runs the program of `exec`. ssh runs it when no criterion
+before it is false.
+
+**The second pass.** A `Match` line with `final` (not `!final`) asks for
+a second pass over all the files. It asks even when its block cannot
+apply, and even in an `Include` that applies nothing. The second pass:
+
+- keeps every value of the first pass: the first value still wins;
+- fixes the host name first: the `HostName` of the first pass, expanded
+  and lower-cased, or the host as typed in lower case. `HostName` lines
+  then change nothing;
+- matches `Host` lines and `Match host` against that host name, not the
+  host as typed. `Match originalhost` still sees the host as typed;
+- makes `canonical` and `final` true.
+
+mosey does not canonicalize: `CanonicalizeHostname` is refused where it
+applies. So `canonical` is true only in the second pass, as with ssh
+when `CanonicalizeHostname` is off.
+
+**The server's system config.** Dan's host "server" has this block in
+`/etc/ssh/ssh_config` (nix-config `hosts/server/auto-upgrade.nix`):
+
+```
+Match localuser root host github.com
+  IdentityAgent /run/ssh-tpm-host-agent/sock
+  IdentityFile /nix/store/...-ssh-tpm.pub
+  IdentitiesOnly yes
+```
+
+For user dan, to any host, it cannot apply, so it is skipped. For root
+to `github.com`, it applies.
+
+### 3.8 The directives of Dan's nix-config
+
+Each directive in Dan's nix-config ssh files (`features/ssh`,
+`features/wake-on-lan`, `features/access-point`, `hosts/*/ssh.nix`, and
+`programs.ssh` in any module), and in NixOS's `/etc/ssh/ssh_config` and
+systemd's file that it includes:
+
+| Directive | Where | Go path |
+|---|---|---|
+| `Host` | every file | supported |
+| `Match` | `hosts/server/auto-upgrade.nix` | supported (§3.7) |
+| `HostName` (with `%h`) | `features/ssh`, `features/access-point`, `hosts/*` | supported |
+| `User` | `hosts/server`, `hosts/gateway`, `hosts/modem`, access points, systemd's file | supported |
+| `Port` | `hosts/dan-phone` | supported |
+| `IdentityFile` | `features/ssh` (`tpmIdentity`), `hosts/server/auto-upgrade.nix` | supported |
+| `IdentitiesOnly` | the same | supported |
+| `IdentityAgent` | `hosts/server/auto-upgrade.nix` (a path), `hosts/modem` (`none`), `platforms/openwrt/flash.sh` (`-o IdentityAgent=none`) | supported |
+| `ForwardAgent yes` | `features/ssh`, `hosts/server`, `hosts/dan-mac` | supported |
+| `ConnectTimeout` | `features/ssh` | supported |
+| `StrictHostKeyChecking` | `features/ssh`, systemd's file | supported (§5.3) |
+| `UserKnownHostsFile` | `features/ssh` (`none`), systemd's file | supported |
+| `GlobalKnownHostsFile` | NixOS `/etc/ssh/ssh_config` | supported |
+| `Include` | NixOS `/etc/ssh/ssh_config` | supported |
+| `ProxyCommand` (with `%h %p`) | `features/wake-on-lan`, systemd's file | supported (§7) |
+| `HostKeyAlias` | `hosts/dan-phone` | supported (§5.1) |
+| `ForwardX11 no` | NixOS `/etc/ssh/ssh_config` | ignored |
+| `CheckHostIP no` | systemd's file | ignored |
+| `BatchMode yes` | `features/sudo-gate` (`-o BatchMode=yes`) | ignored |
+| `ProxyUseFdpass yes` | systemd's file (`Host unix/*` and others) | refused; that block applies only to those names |
+| `HostkeyAlgorithms +ssh-rsa` | `hosts/modem` | refused; the modem only |
+| `PubkeyAcceptedAlgorithms +ssh-rsa` | `hosts/modem` | refused; the modem only |
+| `PubkeyAuthentication no` | `hosts/modem` | refused; the modem only |
+
+The modem block stays refused. The modem uses a password, which the Go
+path never asks for (§4.3). It also needs `ssh-rsa` signatures with
+SHA-1, which the Go path does not accept (§5.2). See §10, question 6.
 
 ---
 
@@ -539,7 +707,11 @@ The keys, in the order ssh uses [ssh: `ssh_config(5)`,
      through the agent. With no agent copy, skip it and log why. There is
      no passphrase prompt.
 2. Ask the agent for its keys (`SSH_AGENTC_REQUEST_IDENTITIES`), if
-   there is an agent (§6.1).
+   there is an agent. `IdentityAgent` selects it [ssh: `ssh_config(5)`
+   IdentityAgent]: `none` is no agent; no value and `SSH_AUTH_SOCK` are
+   the default agent (`Transport.DialAgent`); `$VAR` is the socket in
+   that variable; any other value is a socket path. An agent that cannot
+   be reached is no agent: the keys of the files still sign.
 3. With `IdentitiesOnly yes`: only the keys of step 1, each through the
    agent if the agent has it, else from its file.
 4. With `IdentitiesOnly no`: the agent's keys in the agent's order, then
@@ -602,7 +774,9 @@ input [§5].
   takes hashed hosts, `[host]:port`, `@revoked` and several keys for each
   host [§5]. It skips a line it cannot parse [x/crypto].
 - The name is `HostName`, with `[host]:port` when the port is not 22, as
-  `agent.Pin` looks it up. `internal/agent/pin.go` and the host-key check
+  `agent.Pin` looks it up. With `HostKeyAlias`, the name is the alias,
+  with no port, as the client's pin looks it up (`agent.md` §2.3). An
+  alias `none` is no alias, as the client takes it. `internal/agent/pin.go` and the host-key check
   share one function that builds the callback [§5].
 - `@cert-authority` is not used. A host known only through a CA has no
   plain key, so it is unknown (§5.3). This is the same as `agent.Pin`
@@ -660,8 +834,8 @@ a key that the files list for that host.
 ### 6.1 Which agent
 
 The decision is the same as today: `AgentSocket` over the `Config` of
-§2.4 (`bootstrap.md` §5). The agent is `SSH_AUTH_SOCK`, through the
-client's `getenv`. `sshclient` takes the agent as a dial function that
+§2.4 (`bootstrap.md` §5). The agent is the one that `IdentityAgent`
+selects (§4.3), else `SSH_AUTH_SOCK`, through the client's `getenv`. `sshclient` takes the agent as a dial function that
 returns an agent connection. So a later Android build can give an
 in-process agent (plan §4, item 2) with no change here.
 
@@ -904,15 +1078,20 @@ patterns and `!`. `%h` in `HostName`. `%h %p %r %%` in `ProxyCommand`.
 An unknown token is an error. `Include` with a glob, a relative path, a
 `Host` inside the included file, a loop, and the depth bound. An
 unsupported directive in a block that applies is an error. In a block
-that does not apply, it is not. Dan's nix-config shape as a fixture:
+that does not apply, it is not. Each `Match` rule of §3.7, as a table. A
+criterion that mosey cannot test is an error only where the block may
+apply. The server's system config: its `Match` block applies to root to
+`github.com` only. The modem block stops the modem only. Dan's nix-config shape as a fixture:
 `dan-blade dan-desktop` with `HostName %h.lan`, `.pub` identity files,
 `UserKnownHostsFile none`, and a `ProxyCommand` with `%h %p`.
 
 **`sshconfig`, agreement with ssh.** Where `ssh` exists, a table test
 runs `ssh -F FILE -G HOST` (`-F` makes ssh skip the system file) and
 compares `hostname`, `port`, `user`, `identityfile`,
-`userknownhostsfile`, `globalknownhostsfile`, `proxycommand` and
-`forwardagent` with ours. The fixtures use absolute paths only, because
+`userknownhostsfile`, `globalknownhostsfile`, `proxycommand`,
+`forwardagent`, `identityagent` and `hostkeyalias` with ours. Its
+fixtures include `Match` criteria, the second pass, and every path
+token but `%d`. The fixtures use absolute paths only, because
 ssh expands `~` from the password database, not from `HOME`. The
 agreement tests read the release from `ssh -V`. They skip cleanly when
 there is no `ssh`, when it is not OpenSSH, or when it is older than
@@ -928,6 +1107,7 @@ commit message has the duration and the exec count):
 | Target | Input | Invariant |
 |---|---|---|
 | `FuzzParse` (sshconfig) | a config file and a destination | no panic; an accepted file, printed back in normal form and parsed again, gives the same `Resolved`; an accepted host holds no shell character (§3.2) |
+| `FuzzBlockThatCannotApply` (sshconfig) | a config, a block under a header that cannot apply, and a destination | the block changes neither the result nor the error; or the error names a line of the block, and the block alone is refused too (§3.7) |
 | `FuzzMatch` (sshconfig) | a pattern and a host | agrees with a reference matcher built on `regexp` |
 | `FuzzExpand` (sshconfig) | a value with tokens | an error, or a result with no `%` sequence left but the `%` of `%%` |
 | `FuzzExpandVars` (sshconfig) | a value with tokens and `${VAR}` | the same errors and result as a second, regexp-based expander |
@@ -1000,3 +1180,10 @@ system ssh, `~/.ssh` or real agent can take part.
    Go path (§5.3), which is stricter than ssh. Recommended: keep it so.
 5. **Encrypted key files with no copy in the agent** are skipped, with
    no passphrase prompt (§4.3). Recommended: keep it so for v1.
+6. **The modem (§3.8).** Its block asks for `ssh-rsa` with SHA-1, and it
+   logs in with a password. The Go path has neither, so the block stops
+   the modem only. To support it needs a password prompt and SHA-1 host
+   keys for one host. Recommended: leave it to the system ssh.
+7. **`Match tagged`** could be tested: mosey refuses `Tag` where it
+   applies and has no `-P`, so the tag is always empty. It is refused
+   now, as asked. Recommended: keep it refused until a config uses it.

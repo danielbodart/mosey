@@ -1,6 +1,7 @@
 package sshconfig
 
 import (
+	"fmt"
 	"reflect"
 	"regexp"
 	"slices"
@@ -76,6 +77,10 @@ func FuzzParse(f *testing.F) {
 	f.Add("User = \"a b\" # c\nHost a* !ab\nPort 7\nInclude /x\nStrictHostKeyChecking off\n", "a1")
 	f.Add("Host unix/*\n ProxyUseFdpass yes\nHost *\nConnectTimeout 5\nIdentityFile /k/%r@%h:%p\n", "ssh://u@h:22")
 	f.Add("Match all\n", "h")
+	f.Add("Host a\n HostName %h.lan\nMatch host a.lan user local,!x\n Port 5\nMatch final originalhost A\n User f\nMatch canonical\n IdentityAgent ~/s/%C\n", "a")
+	f.Add("Match localuser root host github.com\n IdentityAgent /run/a/sock\n IdentityFile /k.pub\n IdentitiesOnly yes\n", "github.com")
+	f.Add("Match exec true host=h\n User x\nMatch !exec \"x\" !host h\n ProxyJump j\n", "h")
+	f.Add("Host modem\n HostkeyAlgorithms +ssh-rsa\n PubkeyAuthentication no\n IdentityAgent none\nHostKeyAlias A\nBatchMode yes\n", "modem")
 	f.Add("Host 'q' \"r\"\n User a\\ b\nHost nomatch\n Include /x\n ConnectTimeout 1h30m\nPort +22\n", "q")
 	f.Add("ProxyCommand nc %h %p %r\n", "$(id)@h|x")
 	f.Fuzz(func(t *testing.T, config, dest string) {
@@ -109,6 +114,70 @@ func FuzzParse(f *testing.F) {
 		}
 		if !reflect.DeepEqual(r, rn) {
 			t.Fatalf("the normal form %q gives %+v, the config gives %+v", normal, rn, r)
+		}
+	})
+}
+
+// cannotApply are block headers that match no connection: a Host line of
+// only negated patterns never matches, the local user of memEnv is
+// "local", and "*" matches every host. None holds canonical, which
+// applies in the second pass that a final elsewhere asks for, or final,
+// which asks for that pass and so may change the result (ssh.md §3.7).
+var cannotApply = []string{
+	"Host !*",
+	"Match !all",
+	"Match localuser !local",
+	"Match exec \"x\" !host *",
+	"Match !originalhost * exec x",
+	"Match localnetwork 10.0.0.0/8 localuser nobody",
+	"Match localuser nobody",
+}
+
+// FuzzBlockThatCannotApply: a block that cannot apply to the connection
+// never changes the result or the error (ssh.md §3.7, rule 1). The one
+// exception is a line that ssh refuses in every block, such as a bad
+// value: then the error names a line of the block, and the block alone
+// is refused too. The block holds directives only: a Host, Match or
+// Include line would start another block or read another file.
+func FuzzBlockThatCannotApply(f *testing.F) {
+	f.Add("Host h\n Port 2\n", byte(0), " ProxyJump j\n HostkeyAlgorithms +ssh-rsa\n Port 7\n", "h")
+	f.Add("Match host h\n User u\n", byte(1), "IdentityAgent none\nUser x\nIdentityFile /k\n", "u@h")
+	f.Add("Match final\n Port 5\n", byte(3), "Port abc\n", "h")
+	f.Add("IdentityFile /k\n", byte(6), "IdentityFile /k\nIdentityFile /j\n", "h")
+	f.Fuzz(func(t *testing.T, config string, header byte, body, dest string) {
+		if len(config)+len(body) > 16<<10 {
+			return
+		}
+		var lines []string
+		for _, text := range strings.Split(body, "\n") {
+			if l, err := lex(text); err == nil && (l.key == "host" || l.key == "match" || l.key == "include") {
+				continue
+			}
+			lines = append(lines, text)
+		}
+		block := cannotApply[int(header)%len(cannotApply)] + "\n" + strings.Join(lines, "\n") + "\n"
+		run := func(c string) (Resolved, error) {
+			env := memEnv(map[string]string{"/cfg": c, "/x": "Port 1\nHost b\nUser x\n"})
+			return Resolve(Request{Destination: dest, Args: []string{"-F", "/cfg"}}, env)
+		}
+		config = strings.TrimSuffix(config, "\n")
+		r, err := run(config)
+		rw, errw := run(config + "\n" + block)
+		if reflect.DeepEqual(r, rw) && (err == nil) == (errw == nil) && (err == nil || err.Error() == errw.Error()) {
+			return
+		}
+		// A line ssh refuses in every block: the error names a line of
+		// the block, and the block alone is refused too.
+		header1 := strings.Count(config, "\n") + 2
+		n := 0
+		if errw == nil || !strings.HasPrefix(errw.Error(), "/cfg:") {
+			t.Fatalf("the block %q changed the result: %+v %v, then %+v %v", block, r, err, rw, errw)
+		}
+		if _, scan := fmt.Sscanf(errw.Error(), "/cfg:%d:", &n); scan != nil || n < header1 {
+			t.Fatalf("the block %q changed the error: %v, then %v", block, err, errw)
+		}
+		if _, alone := run(block); alone == nil {
+			t.Fatalf("the block %q is refused after %q (%v), but not alone", block, config, errw)
 		}
 	})
 }

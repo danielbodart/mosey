@@ -191,7 +191,13 @@ func (c *Cmd) run(ctx context.Context) error {
 		// without it, as with ssh -A to a server that refuses it.
 		io.WriteString(&c.stderr, agentOffLine)
 	}
-	hk, err := loadHostKeys(s.host, s.hostName, s.port, s.knownHosts)
+	// known_hosts is asked about HostKeyAlias, with no port, when it is
+	// set (ssh.md §5.1), as bootstrap's pin asks (agent.md §2.3).
+	name, port := s.hostName, s.port
+	if s.hostKeyAlias != "" && s.hostKeyAlias != "none" {
+		name, port = s.hostKeyAlias, 22
+	}
+	hk, err := loadHostKeys(s.host, name, port, s.knownHosts)
 	if err != nil {
 		return c.fail(err)
 	}
@@ -221,11 +227,9 @@ func (c *Cmd) run(ctx context.Context) error {
 		conn.SetDeadline(time.Now().Add(s.connectTimeout))
 	}
 	var ag sshagent.Agent
-	if c.t.DialAgent != nil {
-		if a, err := c.t.DialAgent(); err == nil {
-			defer a.Close()
-			ag = sshagent.NewClient(a)
-		}
+	if a, err := c.t.agentConn(s.identityAgent); err == nil && a != nil {
+		defer a.Close()
+		ag = sshagent.NewClient(a)
 	}
 	var notes []string
 	auth := ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {

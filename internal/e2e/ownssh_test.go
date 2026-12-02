@@ -15,8 +15,9 @@ import (
 )
 
 // ownSSHConfig is a client config that mosey's own SSH takes for host at
-// 127.0.0.1:port: the harness's config less IdentityAgent and BatchMode,
-// which are outside its subset (ssh.md §3.5). The user key is under dir,
+// 127.0.0.1:port: the harness's config less IdentityAgent, so that the
+// client decides about the agent of SSH_AUTH_SOCK. BatchMode is ignored
+// (ssh.md §3.5). The user key is under dir,
 // and known is the known_hosts file. ForwardAgent yes makes the client
 // decide about the agent, which the Go path does not forward yet (ssh.md
 // §6.3).
@@ -37,6 +38,7 @@ func ownSSHConfig(t *testing.T, host string, port int, dir, known string) string
   UserKnownHostsFile %s
   GlobalKnownHostsFile /dev/null
   StrictHostKeyChecking yes
+  BatchMode yes
 `, host, port, me.Username, dir, known)
 	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 		t.Fatal(err)

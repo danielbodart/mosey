@@ -10,10 +10,18 @@
 //
 // The subset is small on purpose. A directive outside it in a block that
 // applies is an error, not a silent skip: a directive such as ProxyJump
-// or HostKeyAlias can change the host or the key that is trusted, and to
-// ignore it could connect to another host (ssh.md §3.5). The directives
-// that change nothing for a two-line, non-interactive bootstrap are in a
-// table of their own, each with its reason.
+// or HostKeyAlgorithms can change the host or the key that is trusted,
+// and to ignore it could connect to another host (ssh.md §3.5). The
+// directives that change nothing for a two-line, non-interactive
+// bootstrap are in a table of their own, each with its reason.
+//
+// A refusal stops only the connections that its block applies to, or may
+// apply to (ssh.md §3.7, Dan's rule of 2026-12-02): a new Host block for
+// one host must not stop mosey for the others. So Match is evaluated for
+// the criteria mosey has facts for, and a block that one of them rules
+// out is skipped, whatever it holds. A block that mosey cannot rule out,
+// because a criterion such as exec cannot be tested, is an error that
+// names it, never a silent skip.
 //
 // The behaviour follows OpenSSH 10.6 black-box (ssh.md provenance [ssh]),
 // and agreement_test.go compares it with `ssh -G` where ssh is installed.

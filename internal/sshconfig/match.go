@@ -25,6 +25,155 @@ func matchHost(patterns []string, host string) bool {
 	return hit
 }
 
+// criterion is one condition of a Match line: a name, its argument, and
+// a ! before it.
+type criterion struct {
+	neg       bool
+	name, arg string
+}
+
+// noArgument are the Match criteria that take no argument, and
+// withArgument those that take one [ssh: ssh_config(5) Match].
+var (
+	noArgument   = map[string]bool{"all": true, "canonical": true, "final": true}
+	withArgument = map[string]bool{
+		"exec": true, "localnetwork": true, "host": true, "originalhost": true, "tagged": true,
+		"command": true, "user": true, "localuser": true, "version": true, "sessiontype": true,
+	}
+)
+
+// parseMatch reads the criteria of a Match line. A mistake here is an
+// error in every block, as ssh stops with "Bad Match condition" [ssh:
+// checked black-box, OpenSSH 10.6p2]:
+//
+//   - no criterion, an unknown one, or "!" twice;
+//   - a criterion with no argument, or an empty one ("host=" or host "");
+//   - all, canonical or final with "=";
+//   - all that is not alone or right after one canonical or final.
+//
+// The names are case-insensitive. NAME=ARG is the same as NAME ARG.
+func parseMatch(args []string) ([]criterion, error) {
+	if len(args) == 0 {
+		return nil, errors.New("needs a condition")
+	}
+	var cs []criterion
+	for i := 0; i < len(args); i++ {
+		var c criterion
+		w, neg := strings.CutPrefix(args[i], "!")
+		name, arg, eq := strings.Cut(w, "=")
+		c.neg, c.name = neg, strings.ToLower(name)
+		switch {
+		case noArgument[c.name]:
+			if eq {
+				return nil, fmt.Errorf("%s takes no argument", name)
+			}
+		case withArgument[c.name]:
+			if !eq {
+				if i+1 == len(args) {
+					return nil, fmt.Errorf("%s needs an argument", name)
+				}
+				i++
+				arg = args[i]
+			}
+			if arg == "" {
+				return nil, fmt.Errorf("%s needs an argument", name)
+			}
+			c.arg = arg
+		default:
+			return nil, fmt.Errorf("%q is not a condition", args[i])
+		}
+		cs = append(cs, c)
+	}
+	for i, c := range cs {
+		after := i == 1 && (cs[0].name == "canonical" || cs[0].name == "final")
+		if c.name == "all" && (i != len(cs)-1 || i > 0 && !after) {
+			return nil, errors.New("all cannot be combined with other conditions")
+		}
+	}
+	return cs, nil
+}
+
+// match reads a Match line and says whether its block applies (ssh.md
+// §3.7). All criteria must be true [ssh: ssh_config(5) Match]. mosey
+// tests all, canonical, final, host, originalhost, user and localuser.
+// Any other criterion it cannot test. Then:
+//
+//   - if a criterion that mosey tests is false, the block cannot apply,
+//     whatever the others say: it is skipped;
+//   - else, if the line can apply at all (applies), the block may apply
+//     to this connection, so it is an error that names the line and the
+//     criterion. To skip it could drop a value that ssh would use.
+//
+// A line with final asks for the second pass, even where its block cannot
+// apply [ssh: checked black-box, OpenSSH 10.6p2: "Match host x final",
+// and one in an Include under a Host that does not apply, both start it].
+// "!final" does not.
+func (z *resolver) match(pos string, l line, applies bool) (bool, error) {
+	cs, err := parseMatch(l.args)
+	if err != nil {
+		return false, fmt.Errorf("%s: Match: %w", pos, err)
+	}
+	ok, unknown := true, ""
+	for _, c := range cs {
+		var hit bool
+		switch c.name {
+		case "all":
+			hit = true
+		case "canonical":
+			// mosey does not canonicalize: CanonicalizeHostname is
+			// refused where it applies (ssh.md §3.5). Then canonical
+			// matches only in the second pass [ssh: checked black-box,
+			// OpenSSH 10.6p2: "Match canonical" applies only when a
+			// Match final asks for that pass].
+			hit = z.final
+		case "final":
+			hit = z.final
+			if !c.neg {
+				z.wantFinal = true
+			}
+		case "host":
+			// The host name so far, after HostName, case-insensitive
+			// [ssh: ssh_config(5); checked black-box].
+			h, err := z.hostName()
+			if err != nil {
+				return false, err
+			}
+			hit = matchList(lowerASCII(c.arg), h)
+		case "originalhost":
+			// The host as typed, case-insensitive [ssh: checked
+			// black-box, OpenSSH 10.6p2].
+			hit = matchList(lowerASCII(c.arg), lowerASCII(z.host))
+		case "user":
+			// Case-sensitive [ssh: checked black-box].
+			hit = matchList(c.arg, z.user())
+		case "localuser":
+			hit = matchList(c.arg, z.env.LocalUser)
+		default:
+			if unknown == "" {
+				unknown = c.name + " " + c.arg
+				if c.neg {
+					unknown = "!" + unknown
+				}
+			}
+			continue
+		}
+		if hit == c.neg {
+			ok = false
+		}
+	}
+	if ok && applies && unknown != "" {
+		return false, fmt.Errorf("%s: mosey's own SSH cannot test Match %s, so it cannot tell if this block applies to %s", pos, unknown, z.host)
+	}
+	return ok, nil
+}
+
+// matchList matches s against a comma-separated list of patterns, as a
+// Host line matches its patterns [ssh: ssh_config(5) PATTERNS]: one plain
+// pattern matches and no negated pattern does.
+func matchList(list, s string) bool {
+	return matchHost(strings.Split(list, ","), s)
+}
+
 // matchPattern matches s against a pattern where * is any run of bytes
 // and ? is one byte. It is iterative: on a mismatch it goes back to the
 // last *, and lets it take one more byte. So a pattern of many * uses no

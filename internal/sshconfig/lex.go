@@ -126,13 +126,14 @@ func isLetter(c byte) bool { return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z'
 func isSpace(c byte) bool  { return c == ' ' || c == '\t' }
 
 // The classes of ssh.md §3.5. A directive that is in none of the three
-// tables, and Match, is refused when it applies.
+// tables is refused when it applies. Match is read in sshconfig.go.
 var supported = map[string]bool{
 	"host": true, "hostname": true, "user": true, "port": true,
 	"identityfile": true, "identitiesonly": true, "forwardagent": true,
 	"connecttimeout": true, "stricthostkeychecking": true,
 	"userknownhostsfile": true, "globalknownhostsfile": true,
 	"include": true, "proxycommand": true,
+	"identityagent": true, "hostkeyalias": true,
 }
 
 // ignored are the directives that change nothing for the bootstrap: it
@@ -171,4 +172,13 @@ var ignored = map[string]string{
 	"addkeystoagent":          "mosey's SSH adds no key to the agent",
 	"updatehostkeys":          "mosey never writes known_hosts",
 	"addressfamily":           "with the value any only: the system resolver picks",
+	"batchmode":               "mosey's SSH never asks the user, so it is always in batch mode",
+	"pubkeyauthentication":    "with yes or true only: public key is the one method mosey's SSH has",
+}
+
+// ignoredIf are the ignored directives that are ignored only with one of
+// these values. With any other value, they are refused where they apply.
+var ignoredIf = map[string][]string{
+	"addressfamily":        {"any"},
+	"pubkeyauthentication": {"yes", "true"},
 }

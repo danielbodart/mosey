@@ -22,8 +22,12 @@ type Transport struct {
 	Env sshconfig.Env
 	// DialAgent connects to the user's agent, for authentication (ssh.md
 	// §4.3, §6.1). Nil is no agent. It is a function, not a socket path,
-	// so a later Android build can give an in-process agent.
+	// so a later Android build can give an in-process agent. It is the
+	// agent when IdentityAgent is not set or is SSH_AUTH_SOCK.
 	DialAgent func() (net.Conn, error)
+	// DialSocket connects to the agent socket that IdentityAgent names
+	// (ssh.md §6.1). Nil is a Unix-domain socket dial.
+	DialSocket func(path string) (net.Conn, error)
 	// Environ is the environment of a ProxyCommand. Nil is this process's.
 	Environ []string
 
@@ -58,8 +62,10 @@ func (t Transport) Resolve(_ context.Context, dest string, o bootstrap.SSHOption
 	return toConfig(r), nil
 }
 
-// toConfig is ssh.md §2.4's table. No identityagent is written, so
-// bootstrap.AgentSocket uses SSH_AUTH_SOCK, as the Go path does.
+// toConfig is ssh.md §2.4's table. identityagent and hostkeyalias are
+// written only when the config sets them, as ssh -G prints them. So
+// bootstrap.AgentSocket picks the agent that ssh would forward (ssh.md
+// §6.1).
 func toConfig(r sshconfig.Resolved) bootstrap.Config {
 	yesNo := func(b bool) []string {
 		if b {
@@ -95,6 +101,12 @@ func toConfig(r sshconfig.Resolved) bootstrap.Config {
 	if r.ProxyCommand != "" {
 		c["proxycommand"] = []string{r.ProxyCommand}
 	}
+	if r.IdentityAgent != "" {
+		c["identityagent"] = []string{r.IdentityAgent}
+	}
+	if r.HostKeyAlias != "" {
+		c["hostkeyalias"] = []string{r.HostKeyAlias}
+	}
 	return c
 }
 
@@ -108,6 +120,8 @@ type settings struct {
 	connectTimeout time.Duration
 	knownHosts     []string // the user's files, then the global ones
 	proxyCommand   string
+	identityAgent  string // as ssh -G prints it; "" is not set
+	hostKeyAlias   string // "" is not set
 }
 
 // fromConfig reads the Config back. It is the client's own Config, but a
@@ -120,6 +134,8 @@ func fromConfig(c bootstrap.Config) (settings, error) {
 		identityFiles:  c["identityfile"],
 		identitiesOnly: c.Get("identitiesonly") == "yes",
 		proxyCommand:   c.Get("proxycommand"),
+		identityAgent:  c.Get("identityagent"),
+		hostKeyAlias:   c.Get("hostkeyalias"),
 	}
 	if s.hostName == "" || s.user == "" {
 		return settings{}, errors.New("the config has no hostname or no user")

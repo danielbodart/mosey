@@ -408,10 +408,13 @@ platforms get it too ("batteries included").
 **Status on 2026-12-02.** The design is `docs/spec/ssh.md`. These facts
 changed from the text above:
 
-- **Scope.** Two more directives: `Port`, and `GlobalKnownHostsFile`
-  (NixOS names the system known hosts with it). A directive outside the
-  subset is refused in a block that applies to the host. In other blocks
-  it is not an error. `Match` is always refused.
+- **Scope.** More directives: `Port`, `GlobalKnownHostsFile` (NixOS
+  names the system known hosts with it), `Match`, `IdentityAgent` and
+  `HostKeyAlias`. `BatchMode` is ignored. A directive or a `Match`
+  criterion that the Go path cannot honour stops only the connections
+  that its block applies to, or may apply to (Dan, 2026-12-02;
+  `ssh.md` §3.7). `ssh.md` §3.8 lists each directive of the nix-config
+  and what the Go path does with it.
 - **Host keys.** `knownhosts` accepts a `@cert-authority` key that a
   server shows as a plain host key. `agent.KnownHosts`, which `Pin` and
   the Go path share, refuses it. A fuzz test found this.
@@ -495,7 +498,7 @@ Each step says who does it:
 | 7d | **Harness and small window features:** `wl-clipboard` in the harness tools (test only), with checks that Ctrl+Shift+C fills the clipboard, that a selection does not change it, and that Ctrl+Shift+V pastes another program's text; a drag-source test aid (pure Go, as `vpointer`) and a file-drop check; the search wrap and count; the wheel in the alternate screen. Done 2026-12-01: wl-clipboard checks (7b1f008), `scripts/dragsrc` and the drop check (8208b1a), the search wrap and count (f6c7122), the wheel in the alternate screen (64ed6a0). | Agent, parallel to 7c | They all change `scripts/gui-smoke.sh`, so one agent does them in order. No file in common with 7c. |
 | 8 | Font zoom, the desktop entry (G9). Then Dan's daily use (G10). Manual checks by Dan in that use: `sudo -s` makes the bar red and `exit` makes it go back (the harness cannot be root). | Main | Small. Dan's eyes are the check. |
 | 8a | **Kitty keys in the terminal client (G17 (2) and (3)):** push the program's flags to a local terminal with kitty support, and translate legacy bytes in one without it. Done 2026-12-02 (07ea339, 212ac47). Prediction reads the keys in legacy bytes in both cases (`prediction.md` §5). | Agent | Pure Go, in `internal/client`. The encoder already exists. |
-| 9 | **Workflow B, S10 SSH in Go:** the `ssh_config` parser, the host-key check, the client and agent forwarding, an end-to-end test on a throwaway `sshd`. Done on 2026-12-02, except agent forwarding: the spec (3247b77), the parser (421d808), the client, and the seam with `app.Options.OwnSSH` and end-to-end tests (probe, upload, session, `-list`, unknown host). The client and the seam are staged, not committed: the signing key was not available. Agent forwarding waits for Dan's answer to `ssh.md` §10, question 1 (§5). | Workflow, during step 8's daily use | Attacker input. No device needed. It blocks Android and Windows. |
+| 9 | **Workflow B, S10 SSH in Go:** the `ssh_config` parser, the host-key check, the client and agent forwarding, an end-to-end test on a throwaway `sshd`. Done on 2026-12-02, except agent forwarding: the spec (3247b77), the parser (421d808), the client (272c2fd), and the seam with `app.Options.OwnSSH` and end-to-end tests (probe, upload, session, `-list`, unknown host) (9202dd5). Then the rule that a refusal stops only the connections its block may apply to, with `Match`, `IdentityAgent`, `HostKeyAlias` and `BatchMode` (`ssh.md` §3.7, §3.8). Agent forwarding waits for Dan's answer to `ssh.md` §10, question 1 (§5). | Workflow, during step 8's daily use | Attacker input. No device needed. It blocks Android and Windows. |
 | 10 | moseygui on macOS: one binary (G1), on dan-mac. | Main | Needs dan-mac. |
 | 11 | S9, Android. | Main | Needs the phone. |
 | 12 | The Windows client: first the terminal client, then moseygui (§6.1). | Agent, then Main | Stage 1 builds by cross-compile. Stage 2 needs a Windows machine. |

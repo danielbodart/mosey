@@ -137,11 +137,22 @@ func TestResolveAgreesWithSSHG(t *testing.T) {
 		{"a timeout in a block that does not apply", "Host nomatch\n ConnectTimeout 7200\n", "h", nil},
 		{"global files as written, variables in user files", "GlobalKnownHostsFile /x/%h ~/g\nUserKnownHostsFile ${" + testVar + "}/kh %%${" + testVar + "}\nIdentityFile ${" + testVar + "}/k\n", "h", nil},
 		{"an include in a block that does not apply", "Host nomatch\n Include D/inc\n", "a", nil},
+		{"match criteria", "Host a\n HostName %h.lan\nMatch host A.LAN user LOCAL\n Port 5\nMatch originalhost A,!b localuser LOCAL\n User m\n" +
+			"Match !host x canonical\n Port 6\nMatch host=a.lan !localuser=LOCAL\n ConnectTimeout 3\n", "A", nil},
+		{"a match that cannot apply holds anything", "Match localuser nobody-LOCAL exec false\n ProxyJump x\n HostkeyAlgorithms +ssh-rsa\n", "a", nil},
+		{"the final pass", "Host a\n HostName b\nHost b\n Port 7\n IdentityFile D/k1\nHost a\n IdentityFile D/k1\n" +
+			"Match final host b\n User fin\nMatch canonical\n ConnectTimeout 9\n", "a", nil},
+		{"identity agent tokens", "IdentityAgent D/%C/%h/%i/%j/%k/%L/%l/%n/%p/%r/%u/${" + testVar + "}\nHostKeyAlias Alias\nHostName Real\n", "Typed", []string{"-p", "23", "-l", "bob"}},
+		{"identity agent tokens with no alias", "IdentityAgent D/%k/%n\n", "Typed", nil},
+		{"identity agent none and batch mode", "IdentityAgent none\nBatchMode yes\nPubkeyAuthentication yes\n", "h", nil},
+		{"identity agent from a variable", "IdentityAgent $SOME_AGENT\nHostKeyAlias NONE\n", "h", nil},
+		{"identity agent from SSH_AUTH_SOCK", "IdentityAgent SSH_AUTH_SOCK\n", "h", nil},
+		{"an identity file once", "IdentityFile D/k1\nIdentityFile D/k1\nIdentityFile D/k/%h\nIdentityFile D/k/h\n", "h", nil},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			config := filepath.Join(t.TempDir(), "config")
-			text := strings.ReplaceAll(c.config+tail, "D/", dir+"/")
+			text := strings.ReplaceAll(strings.ReplaceAll(c.config+tail, "D/", dir+"/"), "LOCAL", local)
 			if err := os.WriteFile(config, []byte(text), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -204,6 +215,8 @@ func TestResolveAgreesWithSSHG(t *testing.T) {
 				{"userknownhostsfile", one("userknownhostsfile"), files(r.UserKnownHosts)},
 				{"globalknownhostsfile", one("globalknownhostsfile"), files(r.GlobalKnownHosts)},
 				{"proxycommand", proxy, r.ProxyCommand},
+				{"identityagent", one("identityagent"), r.IdentityAgent},
+				{"hostkeyalias", one("hostkeyalias"), r.HostKeyAlias},
 			} {
 				if k.ssh != k.ours {
 					t.Errorf("%s: ssh -G says %q, mosey says %q", k.key, k.ssh, k.ours)
@@ -228,7 +241,7 @@ func TestProxyCommandExpandsAsSSHRunsIt(t *testing.T) {
 	}
 	config := filepath.Join(dir, "config")
 	text := "Host alias\n HostName Real.Example\n Port 2200\n" +
-		"Host *\n ProxyCommand /bin/sh " + script + " %h %p %r 100%%\n" +
+		"Host *\n ProxyCommand /bin/sh " + script + " %h %n %p %r 100%%\n" +
 		" UserKnownHostsFile " + dir + "/kh\n GlobalKnownHostsFile " + dir + "/g\n IdentityFile " + dir + "/id\n" +
 		" IdentityAgent none\n BatchMode yes\n"
 	if err := os.WriteFile(config, []byte(text), 0o600); err != nil {
@@ -241,12 +254,9 @@ func TestProxyCommandExpandsAsSSHRunsIt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the proxy did not run: %v", err)
 	}
-	// Our Resolve refuses IdentityAgent and BatchMode, so it reads the
-	// config without them.
-	ours := strings.ReplaceAll(strings.ReplaceAll(text, " IdentityAgent none\n", ""), " BatchMode yes\n", "")
 	env := OSEnv()
 	env.Home, env.LocalUser, env.System = t.TempDir(), local, ""
-	env.ReadFile = func(string) ([]byte, error) { return []byte(ours), nil }
+	env.ReadFile = func(string) ([]byte, error) { return []byte(text), nil }
 	r, err := Resolve(Request{Destination: "alias", Args: []string{"-F", config}}, env)
 	if err != nil {
 		t.Fatal(err)
