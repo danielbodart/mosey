@@ -3,9 +3,38 @@ package sshconfig
 import (
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
+
+// quote puts s in double quotes, with \ and " escaped, so split reads it
+// back as s.
+func quote(s string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
+}
+
+// FuzzSplit: every line split accepts gives arguments that, each quoted
+// and joined, split gives back the same (ssh.md §3.6).
+func FuzzSplit(f *testing.F) {
+	for _, s := range []string{`a"b c"d 'e\'f' g\ h \\ "#x" #c`, `'a'"'"'b'`, `a\`, `""`, `"a\\"b"`} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		args, err := split(s)
+		if err != nil {
+			return
+		}
+		var q []string
+		for _, a := range args {
+			q = append(q, quote(a))
+		}
+		again, err := split(strings.Join(q, " "))
+		if err != nil || !slices.Equal(args, again) {
+			t.Fatalf("split(%q) = %q; quoted %q gives %q, %v", s, args, strings.Join(q, " "), again, err)
+		}
+	})
+}
 
 // normalForm prints every directive of a config as keyword "arg" "arg",
 // or as keyword and the raw rest for the raw directives: no comments,
@@ -23,10 +52,12 @@ func normalForm(t *testing.T, config string) (string, bool) {
 		n := len(b.String())
 		b.WriteString(l.keyword)
 		if rawRest[l.key] {
-			b.WriteString(" " + l.rest)
+			// " = " so that a rest that starts with = is not read as
+			// the separator.
+			b.WriteString(" = " + l.rest)
 		} else {
 			for _, a := range l.args {
-				b.WriteString(` "` + a + `"`)
+				b.WriteString(" " + quote(a))
 			}
 		}
 		if b.Len()-n > maxLine {
@@ -45,6 +76,8 @@ func FuzzParse(f *testing.F) {
 	f.Add("User = \"a b\" # c\nHost a* !ab\nPort 7\nInclude /x\nStrictHostKeyChecking off\n", "a1")
 	f.Add("Host unix/*\n ProxyUseFdpass yes\nHost *\nConnectTimeout 5\nIdentityFile /k/%r@%h:%p\n", "ssh://u@h:22")
 	f.Add("Match all\n", "h")
+	f.Add("Host 'q' \"r\"\n User a\\ b\nHost nomatch\n Include /x\n ConnectTimeout 1h30m\nPort +22\n", "q")
+	f.Add("ProxyCommand nc %h %p %r\n", "$(id)@h|x")
 	f.Fuzz(func(t *testing.T, config, dest string) {
 		run := func(c string) (Resolved, error) {
 			env := memEnv(map[string]string{"/cfg": c, "/x": "Port 1\nHost b\nUser x\n"})
@@ -60,6 +93,11 @@ func FuzzParse(f *testing.F) {
 				t.Fatalf("a refused config gave values: %+v", r)
 			}
 			return
+		}
+		// The host from the destination reaches ProxyCommand's %h, and so
+		// a shell (ssh.md §7): it holds nothing a shell reads.
+		if !validName(r.Host, badHost) {
+			t.Fatalf("the destination %q gave the host %q", dest, r.Host)
 		}
 		normal, ok := normalForm(t, config)
 		if !ok {
@@ -129,7 +167,7 @@ func FuzzExpand(f *testing.F) {
 	f.Add("%x")
 	ref := strings.NewReplacer("%%", "%", "%h", "HOST", "%p", "22", "%r", "user")
 	f.Fuzz(func(t *testing.T, s string) {
-		got, err := expand(s, tokens{'h': "HOST", 'p': "22", 'r': "user"})
+		got, err := expand(s, tokens{'h': "HOST", 'p': "22", 'r': "user"}, nil)
 		if valid := validTokens.MatchString(s); (err == nil) != valid {
 			if err == nil || !strings.Contains(err.Error(), "4 KiB") {
 				t.Fatalf("expand(%q): %v, but valid is %v", s, err, valid)
@@ -138,6 +176,63 @@ func FuzzExpand(f *testing.F) {
 		}
 		if err == nil && got != ref.Replace(s) {
 			t.Fatalf("expand(%q) = %q, the reference gives %q", s, got, ref.Replace(s))
+		}
+	})
+}
+
+// pieces cuts a value into what expand reads, leftmost first: a closed
+// ${...}, an open ${..., a % and the byte after it, text, or a lone $.
+var pieces = regexp.MustCompile(`(?s)\$\{[^}]*\}|\$\{.*|%.?|[^%$]+|\$`)
+
+// referenceVars expands s as ssh_config(5) says, by a second method: a
+// variable set to "<name>" for names that start with a letter, and unset
+// for the rest. A value is never read again, so its % and ${ stay.
+func referenceVars(s string) (string, bool) {
+	t := map[string]string{"%%": "%", "%h": "HOST", "%p": "22", "%r": "user"}
+	var b strings.Builder
+	for _, p := range pieces.FindAllString(s, -1) {
+		switch {
+		case strings.HasPrefix(p, "${") && strings.HasSuffix(p, "}") && len(p) > 3:
+			name := p[2 : len(p)-1]
+			if !isLetter(name[0]) {
+				return "", false
+			}
+			b.WriteString("<" + name + ">")
+		case strings.HasPrefix(p, "${"):
+			return "", false // not closed, or empty
+		case p[0] == '%':
+			v, ok := t[p]
+			if !ok {
+				return "", false
+			}
+			b.WriteString(v)
+		default:
+			b.WriteString(p)
+		}
+	}
+	return b.String(), true
+}
+
+// FuzzExpandVars: with variables, expand agrees with referenceVars: the
+// same errors and the same result.
+func FuzzExpandVars(f *testing.F) {
+	f.Add("${HOME}/k/%r %%${A}")
+	f.Add("$${A}${B")
+	f.Add("${}${1}%${A}")
+	env := func(k string) (string, bool) {
+		if !isLetter(k[0]) {
+			return "", false
+		}
+		return "<" + k + ">", true
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		got, err := expand(s, tokens{'h': "HOST", 'p': "22", 'r': "user"}, env)
+		want, ok := referenceVars(s)
+		if err != nil && strings.Contains(err.Error(), "4 KiB") {
+			return
+		}
+		if (err == nil) != ok || got != want {
+			t.Fatalf("expand(%q) = %q, %v; the reference gives %q, %v", s, got, err, want, ok)
 		}
 	})
 }

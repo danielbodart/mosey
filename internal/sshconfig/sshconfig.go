@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -31,6 +32,8 @@ type Env struct {
 	ReadFile  func(string) ([]byte, error) // may stop after MaxFile+1 bytes
 	Glob      func(string) ([]string, error)
 	System    string // the system config; "" for none
+	// LookupEnv gives the variables for ${VAR}; nil is no variables.
+	LookupEnv func(string) (string, bool)
 }
 
 // OSEnv is the Env of this process: $HOME, the user name, the files on
@@ -43,7 +46,7 @@ func OSEnv() Env {
 	if u, err := user.Current(); err == nil {
 		name = u.Username
 	}
-	return Env{Home: home, LocalUser: name, ReadFile: readBounded, Glob: filepath.Glob, System: "/etc/ssh/ssh_config"}
+	return Env{Home: home, LocalUser: name, ReadFile: readBounded, Glob: filepath.Glob, System: "/etc/ssh/ssh_config", LookupEnv: os.LookupEnv}
 }
 
 // readBounded reads at most MaxFile+1 bytes, so a huge file costs no
@@ -76,9 +79,10 @@ type Resolved struct {
 
 // value is the first line of a directive, and where it came from.
 type value struct {
-	pos  string
-	args []string
-	rest string
+	pos     string
+	args    []string
+	rest    string
+	literal bool // a User from -l or the destination: ssh expands no token in it
 }
 
 type resolver struct {
@@ -110,7 +114,7 @@ func Resolve(r Request, e Env) (Resolved, error) {
 	// The destination's parts come after the options [ssh: checked
 	// black-box: `ssh -l a -G b@h` gives user a].
 	if user != "" {
-		z.set("user", value{pos: "the destination", args: []string{user}})
+		z.set("user", value{pos: "the destination", args: []string{user}, literal: true})
 	}
 	if port != "" {
 		if err := z.apply("the destination", line{keyword: "Port", key: "port", args: []string{port}}, true); err != nil {
@@ -119,17 +123,17 @@ func Resolve(r Request, e Env) (Resolved, error) {
 	}
 	switch {
 	case file != "":
-		if err := z.read(file, 0, true, true); err != nil {
+		if err := z.read(file, 0, true, true, true); err != nil {
 			return Resolved{}, err
 		}
 	default:
 		if e.Home != "" {
-			if err := z.read(filepath.Join(e.Home, ".ssh", "config"), 0, true, false); err != nil {
+			if err := z.read(filepath.Join(e.Home, ".ssh", "config"), 0, true, false, true); err != nil {
 				return Resolved{}, err
 			}
 		}
 		if e.System != "" {
-			if err := z.read(e.System, 0, false, false); err != nil {
+			if err := z.read(e.System, 0, false, false, true); err != nil {
 				return Resolved{}, err
 			}
 		}
@@ -177,10 +181,38 @@ func splitDestination(d string) (user, host, port string, err error) {
 			return bad()
 		}
 	}
-	if host == "" {
+	if !validName(host, badHost) || (user != "" && !validName(user, badUser)) {
 		return bad()
 	}
 	return user, host, port, nil
+}
+
+// badUser and badHost are the characters ssh refuses in a user or a host
+// from the command line [ssh: checked black-box, OpenSSH 10.6p2, each
+// printable ASCII character]. They are the shell's special characters.
+// ssh puts %h and %r into ProxyCommand with no quoting, and a shell runs
+// it (ssh.md §7). So a destination that mosey did not type itself, such
+// as an ssh:// link or a saved target, must not run a command. A leading
+// "-" is refused too, so that no name reads as an option. The config's
+// own HostName and User are not checked, as ssh does not check them: the
+// config is the user's own file (§5).
+const (
+	badUser = "\"$&'();<>\\`{|}"
+	badHost = badUser + ","
+)
+
+// validName says whether s is not empty, does not start with "-", and
+// holds no control character and no byte of bad.
+func validName(s, bad string) bool {
+	if s == "" || s[0] == '-' || strings.ContainsAny(s, bad) {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x20 || s[i] == 0x7f {
+			return false
+		}
+	}
+	return true
 }
 
 // commandLine applies the options as config lines, before every file
@@ -216,10 +248,19 @@ func (z *resolver) commandLine(args []string) (string, error) {
 			if l.key == "host" || l.key == "match" || l.key == "include" {
 				return "", fmt.Errorf("ssh option -o %s is not supported by mosey's own SSH", l.keyword)
 			}
+			// ssh checks -o User as it checks -l [ssh: checked black-box].
+			if l.key == "user" && len(l.args) == 1 && !validName(l.args[0], badUser) {
+				return "", fmt.Errorf("ssh option -o %q: the user holds a character that ssh refuses", v)
+			}
 		case 'p':
 			l = line{keyword: "Port", key: "port", args: []string{v}}
 		case 'l':
-			l = line{keyword: "User", key: "user", args: []string{v}}
+			// ssh takes -l as it is, with no token or variable in it.
+			if len(v) > maxValue || !validName(v, badUser) {
+				return "", fmt.Errorf("ssh option -l %q: the user holds a character that ssh refuses", v)
+			}
+			z.set("user", value{pos: "the command line", args: []string{v}, literal: true})
+			continue
 		case 'i':
 			l = line{keyword: "IdentityFile", key: "identityfile", args: []string{v}}
 		}
@@ -233,7 +274,10 @@ func (z *resolver) commandLine(args []string) (string, error) {
 // read reads one config file. Each file starts with its lines applying to
 // every host; a Host line starts a block for the rest of the file
 // (ssh.md §3.3). A file that does not exist is skipped, except -F's.
-func (z *resolver) read(name string, depth int, user, must bool) error {
+// A file included from a block that does not apply is read, so that its
+// values are checked, but nothing in it applies, not even after a Host *
+// in it (applies is false) [ssh: checked black-box].
+func (z *resolver) read(name string, depth int, user, must, applies bool) error {
 	if depth > maxDepth {
 		return fmt.Errorf("%s: Include is nested more than %d deep", name, maxDepth)
 	}
@@ -256,7 +300,7 @@ func (z *resolver) read(name string, depth int, user, must bool) error {
 	}
 	z.stack = append(z.stack, clean)
 	defer func() { z.stack = z.stack[:len(z.stack)-1] }()
-	active := true
+	active := applies
 	for n, text := range strings.Split(string(data), "\n") {
 		pos := name + ":" + strconv.Itoa(n+1)
 		l, err := lex(text)
@@ -271,16 +315,13 @@ func (z *resolver) read(name string, depth int, user, must bool) error {
 			if len(l.args) == 0 || len(l.args) > maxPatterns {
 				return fmt.Errorf("%s: Host needs 1 to %d patterns", pos, maxPatterns)
 			}
-			active = matchHost(l.args, z.host)
+			active = applies && matchHost(l.args, z.host)
 		case "match":
 			// Its condition can run a program or test what ssh has
 			// resolved so far: mosey cannot tell if it applies.
 			return fmt.Errorf("%s: mosey's own SSH does not support %s", pos, l.keyword)
 		case "include":
-			if !active {
-				continue
-			}
-			if err := z.include(pos, l, depth, user); err != nil {
+			if err := z.include(pos, l, depth, user, active); err != nil {
 				return err
 			}
 		default:
@@ -295,8 +336,10 @@ func (z *resolver) read(name string, depth int, user, must bool) error {
 // include reads the files of one Include line [ssh: ssh_config(5)]: a
 // relative path is in ~/.ssh in a user file, and in the system file's
 // directory in the system file. Glob matches are read in lexical order;
-// a glob with no match and a missing file are not errors.
-func (z *resolver) include(pos string, l line, depth int, user bool) error {
+// a glob with no match and a missing file are not errors. ${VAR} is
+// expanded; a path with a variable that is not set is skipped, as ssh
+// skips it [ssh: ssh_config(5) ENVIRONMENT VARIABLES, checked black-box].
+func (z *resolver) include(pos string, l line, depth int, user, active bool) error {
 	if len(l.args) == 0 {
 		return fmt.Errorf("%s: Include needs a path", pos)
 	}
@@ -304,6 +347,11 @@ func (z *resolver) include(pos string, l line, depth int, user bool) error {
 		p, err := z.tilde(p)
 		if err != nil {
 			return fmt.Errorf("%s: %w", pos, err)
+		}
+		if p, err = expand(p, nil, z.env.LookupEnv); errors.Is(err, errUnset) {
+			continue
+		} else if err != nil {
+			return fmt.Errorf("%s: Include: %w", pos, err)
 		}
 		if !filepath.IsAbs(p) {
 			if user {
@@ -320,7 +368,7 @@ func (z *resolver) include(pos string, l line, depth int, user bool) error {
 			slices.Sort(names)
 		}
 		for _, n := range names {
-			if err := z.read(n, depth+1, user, false); err != nil {
+			if err := z.read(n, depth+1, user, false, active); err != nil {
 				return err
 			}
 		}
@@ -428,10 +476,26 @@ func check(l line) error {
 	return nil
 }
 
+// parsePort takes a decimal number from 1 to 65535, with an optional +,
+// or a service name such as http [ssh: checked black-box: Port +22 and
+// Port http are taken; Port SSH, +0 and 0x16 are not]. ssh looks a name
+// up with getservbyname, which is case-sensitive. net.LookupPort lowers
+// the name, so a name with a capital is refused before the lookup.
 func parsePort(s string) (int, error) {
-	n, err := strconv.Atoi(s)
-	if err != nil || n < 1 || n > 65535 || s[0] == '+' {
-		return 0, fmt.Errorf("%q is not a port", s)
+	bad := fmt.Errorf("%q is not a port", s)
+	if d := strings.TrimPrefix(s, "+"); d != "" && strings.Trim(d, "0123456789") == "" {
+		n, err := strconv.Atoi(d)
+		if err != nil || n < 1 || n > 65535 {
+			return 0, bad
+		}
+		return n, nil
+	}
+	if len(s) == 0 || len(s) > 64 || s[0] < 'a' || s[0] > 'z' || strings.Trim(s, "abcdefghijklmnopqrstuvwxyz0123456789-_.") != "" {
+		return 0, bad
+	}
+	n, err := net.LookupPort("tcp", s)
+	if err != nil || n < 1 || n > 65535 {
+		return 0, bad
 	}
 	return n, nil
 }
@@ -448,17 +512,56 @@ func parseBool(s string) (bool, error) {
 	return false, fmt.Errorf("%q is not yes or no", s)
 }
 
-// parseTimeout takes whole seconds up to 3600 [choice], or none. 0 is
-// none too, as ssh takes it [ssh: checked black-box].
+// maxTimeout is the largest ConnectTimeout ssh takes, in seconds [ssh:
+// checked black-box: 2147483647 is taken, 2147483648 is not].
+const maxTimeout = 1<<31 - 1
+
+// timeUnits are the units of ssh's time format [ssh: sshd_config(5) TIME
+// FORMATS], in seconds. The letters are taken in either case.
+var timeUnits = map[byte]int64{'s': 1, 'm': 60, 'h': 3600, 'd': 86400, 'w': 604800}
+
+// parseTimeout takes "none", or ssh's time format: terms of a decimal
+// number and an optional unit, added together. A number with no unit is
+// seconds. 0 is no timeout, as none is [ssh: checked black-box]. ssh
+// refuses "None", a sum over maxTimeout, and two terms in seconds, such
+// as 1s1s or 1s1, though 1m1m is taken [ssh: checked black-box]. Each
+// rule here is one ssh was seen to apply, so a config that ssh takes in a
+// block that does not apply does not stop mosey for every host.
 func parseTimeout(s string) (time.Duration, error) {
-	if strings.EqualFold(s, "none") {
+	if s == "none" {
 		return 0, nil
 	}
-	n, err := strconv.Atoi(s)
-	if err != nil || n < 0 || n > 3600 || s[0] == '+' {
-		return 0, fmt.Errorf("%q is not 0 to 3600 seconds or none", s)
+	bad := fmt.Errorf("%q is not a time or none", s)
+	var total int64
+	seconds := false
+	for i := 0; i < len(s); {
+		j := i
+		for j < len(s) && '0' <= s[j] && s[j] <= '9' {
+			j++
+		}
+		n, err := strconv.ParseInt(s[i:j], 10, 64)
+		if err != nil {
+			return 0, bad
+		}
+		unit := byte('s')
+		if j < len(s) {
+			unit = s[j] | 0x20 // lower case
+			j++
+		}
+		mult, ok := timeUnits[unit]
+		if !ok || (unit == 's' && seconds) || n > maxTimeout/mult {
+			return 0, bad
+		}
+		seconds = seconds || unit == 's'
+		if total += n * mult; total > maxTimeout {
+			return 0, bad
+		}
+		i = j
 	}
-	return time.Duration(n) * time.Second, nil
+	if s == "" {
+		return 0, bad
+	}
+	return time.Duration(total) * time.Second, nil
 }
 
 // parseStrict gives the value as ssh -G prints it [ssh: checked
@@ -480,7 +583,8 @@ func parseStrict(s string) (string, error) {
 
 // The defaults of ssh_config(5) (ssh.md §3.2).
 var (
-	defaultIdentities = []string{"~/.ssh/id_rsa", "~/.ssh/id_ecdsa", "~/.ssh/id_ecdsa_sk", "~/.ssh/id_ed25519", "~/.ssh/id_ed25519_sk"}
+	// [ssh: checked black-box: ssh -G of OpenSSH 10.6p2 with no IdentityFile]
+	defaultIdentities = []string{"~/.ssh/id_rsa", "~/.ssh/id_ecdsa", "~/.ssh/id_ecdsa_sk", "~/.ssh/id_ed25519", "~/.ssh/id_ed25519_sk", "~/.ssh/id_mldsa44_ed25519"}
 	defaultUserKnown  = []string{"~/.ssh/known_hosts", "~/.ssh/known_hosts2"}
 	defaultGlobal     = []string{"/etc/ssh/ssh_known_hosts", "/etc/ssh/ssh_known_hosts2"}
 )
@@ -497,8 +601,15 @@ func (z *resolver) finish(agent byte) (Resolved, error) {
 		}
 		return v.args[0], true
 	}
-	if s, ok := arg("user"); ok {
-		r.User = s
+	if v, ok := z.first["user"]; ok {
+		// ssh 10.6 expands tokens and ${VAR} in a User from the config or
+		// -o, but not from -l or the destination [ssh: checked black-box:
+		// User %h gives the host, User a% is an error]. mosey does not, so
+		// it refuses them rather than log in as the literal text.
+		if !v.literal && (strings.Contains(v.args[0], "%") || strings.Contains(v.args[0], "${")) {
+			return Resolved{}, fmt.Errorf("%s: User %q: mosey's own SSH does not expand %% or ${} in User", v.pos, v.args[0])
+		}
+		r.User = v.args[0]
 	}
 	if r.User == "" {
 		return Resolved{}, errors.New("no user name: set User, or the user before @")
@@ -508,7 +619,7 @@ func (z *resolver) finish(agent byte) (Resolved, error) {
 	}
 	r.HostName = z.host
 	if s, ok := arg("hostname"); ok {
-		h, err := expand(s, tokens{'h': z.host})
+		h, err := expand(s, tokens{'h': z.host}, nil)
 		if err != nil {
 			return Resolved{}, fmt.Errorf("%s: HostName: %w", z.first["hostname"].pos, err)
 		}
@@ -538,7 +649,10 @@ func (z *resolver) finish(agent byte) (Resolved, error) {
 	if r.UserKnownHosts, err = z.paths("userknownhostsfile", defaultUserKnown, t); err != nil {
 		return Resolved{}, err
 	}
-	if r.GlobalKnownHosts, err = z.paths("globalknownhostsfile", defaultGlobal, t); err != nil {
+	// GlobalKnownHostsFile is taken as written: no ~, no token and no
+	// variable [ssh: checked black-box: ssh -G prints /x/%h and ~/g as they
+	// are; ssh_config(5) TOKENS does not list it].
+	if r.GlobalKnownHosts, err = z.paths("globalknownhostsfile", defaultGlobal, nil); err != nil {
 		return Resolved{}, err
 	}
 	if s, ok := arg("identitiesonly"); ok {
@@ -560,8 +674,10 @@ func (z *resolver) finish(agent byte) (Resolved, error) {
 	if s, ok := arg("stricthostkeychecking"); ok {
 		r.StrictHostKeyChecking, _ = parseStrict(s)
 	}
-	if v, ok := z.first["proxycommand"]; ok && v.rest != "none" {
-		if r.ProxyCommand, err = expand(v.rest, t); err != nil {
+	// none in any case is no proxy [ssh: checked black-box: NONE and None
+	// print no proxycommand; "none # c" is a command].
+	if v, ok := z.first["proxycommand"]; ok && !strings.EqualFold(v.rest, "none") {
+		if r.ProxyCommand, err = expand(v.rest, t, nil); err != nil {
 			return Resolved{}, fmt.Errorf("%s: ProxyCommand: %w", v.pos, err)
 		}
 	}
@@ -569,7 +685,8 @@ func (z *resolver) finish(agent byte) (Resolved, error) {
 }
 
 // paths expands the first line of a known-hosts directive, or the
-// defaults. One line can name several files; "none" is no file.
+// defaults. One line can name several files; "none" is no file. With no
+// tokens, the paths are taken as written.
 func (z *resolver) paths(key string, def []string, t tokens) ([]string, error) {
 	v, ok := z.first[key]
 	if !ok {
@@ -577,6 +694,9 @@ func (z *resolver) paths(key string, def []string, t tokens) ([]string, error) {
 	}
 	if len(v.args) == 1 && v.args[0] == "none" {
 		return nil, nil
+	}
+	if t == nil {
+		return slices.Clone(v.args), nil
 	}
 	out := make([]string, 0, len(v.args))
 	for _, a := range v.args {
@@ -589,13 +709,19 @@ func (z *resolver) paths(key string, def []string, t tokens) ([]string, error) {
 	return out, nil
 }
 
-// path expands ~ at the start, then the tokens.
+// path expands ~ at the start, then the tokens and ${VAR} in one pass, as
+// ssh does for IdentityFile and UserKnownHostsFile [ssh: ssh_config(5)
+// ENVIRONMENT VARIABLES; checked black-box: %%${HOME} gives % and the
+// home]. A variable that is not set is an error. ssh refuses it in
+// UserKnownHostsFile [ssh: checked black-box]. In IdentityFile mosey
+// refuses it too, so that no key is read from a path ssh would not use
+// [choice].
 func (z *resolver) path(s string, t tokens) (string, error) {
 	s, err := z.tilde(s)
 	if err != nil {
 		return "", err
 	}
-	return expand(s, t)
+	return expand(s, t, z.env.LookupEnv)
 }
 
 // tilde expands ~ and ~/ to Env.Home. ~user is refused: mosey reads no

@@ -19,7 +19,7 @@ func sshG(t *testing.T, ssh, config, dest string, args []string) map[string][]st
 	t.Helper()
 	argv := append([]string{"-F", config, "-G"}, args...)
 	cmd := exec.CommandContext(t.Context(), ssh, append(argv, "--", dest)...)
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()}
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir(), testVar + "=" + testVarValue}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -90,6 +90,11 @@ func TestResolveAgreesWithSSHG(t *testing.T) {
 		{"include not read", "Host a\nInclude D/inc\n", "b", nil},
 		{"agent off", "ForwardAgent yes\nStrictHostKeyChecking off\nConnectTimeout 0\nUserKnownHostsFile none\nGlobalKnownHostsFile none\n", "h", []string{"-a"}},
 		{"agent on", "ForwardAgent no\nStrictHostKeyChecking accept-new\nProxyCommand none\n", "H", []string{"-A"}},
+		{"quotes and escapes", "Host 'quoted' \"other\"\n HostName 'Real'\n User a\\ b\n Port '2'2\n", "quoted", nil},
+		{"time formats and none in capitals", "ConnectTimeout 1h30m\nProxyCommand NONE\nPort +22\n", "h", nil},
+		{"a timeout in a block that does not apply", "Host nomatch\n ConnectTimeout 7200\n", "h", nil},
+		{"global files as written, variables in user files", "GlobalKnownHostsFile /x/%h ~/g\nUserKnownHostsFile ${" + testVar + "}/kh %%${" + testVar + "}\nIdentityFile ${" + testVar + "}/k\n", "h", nil},
+		{"an include in a block that does not apply", "Host nomatch\n Include D/inc\n", "a", nil},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -110,6 +115,7 @@ func TestResolveAgreesWithSSHG(t *testing.T) {
 			req.Args = append([]string{"-F", config}, plain...)
 			env := OSEnv()
 			env.Home, env.LocalUser, env.System = t.TempDir(), local, ""
+			env.LookupEnv = testLookupEnv
 			r, err := Resolve(req, env)
 			if err != nil {
 				t.Fatal(err)
@@ -127,7 +133,7 @@ func TestResolveAgreesWithSSHG(t *testing.T) {
 			t3 := tokens{'h': one("hostname"), 'p': one("port"), 'r': one("user")}
 			var ids []string
 			for _, s := range g["identityfile"] {
-				p, err := expand(s, t3)
+				p, err := expand(s, t3, testLookupEnv)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -135,7 +141,7 @@ func TestResolveAgreesWithSSHG(t *testing.T) {
 			}
 			proxy := one("proxycommand")
 			if proxy != "" {
-				if proxy, err = expand(proxy, t3); err != nil {
+				if proxy, err = expand(proxy, t3, nil); err != nil {
 					t.Fatal(err)
 				}
 			}

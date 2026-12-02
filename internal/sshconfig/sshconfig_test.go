@@ -115,8 +115,8 @@ func TestAnUnknownTokenIsAnError(t *testing.T) {
 		}
 	}
 	// A directive with no tokens takes % as a plain character.
-	if r := resolve(t, "User 100%\n", "h"); r.User != "100%" {
-		t.Errorf("user %q", r.User)
+	if r := resolve(t, "StrictHostKeyChecking yes\nGlobalKnownHostsFile /100%\n", "h"); r.GlobalKnownHosts[0] != "/100%" {
+		t.Errorf("global known hosts %q", r.GlobalKnownHosts)
 	}
 }
 
@@ -134,7 +134,7 @@ func TestTheDefaultsAreThoseOfSSHConfig(t *testing.T) {
 	r := resolve(t, "", "h")
 	want := Resolved{
 		Host: "h", HostName: "h", Port: 22, User: "local",
-		IdentityFiles:         []string{"/home/u/.ssh/id_rsa", "/home/u/.ssh/id_ecdsa", "/home/u/.ssh/id_ecdsa_sk", "/home/u/.ssh/id_ed25519", "/home/u/.ssh/id_ed25519_sk"},
+		IdentityFiles:         []string{"/home/u/.ssh/id_rsa", "/home/u/.ssh/id_ecdsa", "/home/u/.ssh/id_ecdsa_sk", "/home/u/.ssh/id_ed25519", "/home/u/.ssh/id_ed25519_sk", "/home/u/.ssh/id_mldsa44_ed25519"},
 		StrictHostKeyChecking: "ask",
 		UserKnownHosts:        []string{"/home/u/.ssh/known_hosts", "/home/u/.ssh/known_hosts2"},
 		GlobalKnownHosts:      []string{"/etc/ssh/ssh_known_hosts", "/etc/ssh/ssh_known_hosts2"},
@@ -328,7 +328,7 @@ func TestMatchIsRefused(t *testing.T) {
 }
 
 func TestASupportedValueIsCheckedInEveryBlock(t *testing.T) {
-	for _, line := range []string{"Port abc", "Port 0", "Port 65536", "ForwardAgent maybe", "ConnectTimeout 3601", "StrictHostKeyChecking sometimes", "User", "User a b", "UserKnownHostsFile none /x", "ProxyCommand"} {
+	for _, line := range []string{"Port abc", "Port 0", "Port 65536", "ForwardAgent maybe", "ConnectTimeout 1s1s", "StrictHostKeyChecking sometimes", "User", "User a b", "UserKnownHostsFile none /x", "ProxyCommand"} {
 		resolveErr(t, map[string]string{"/home/u/.ssh/config": "Host other\n " + line + "\n"}, "h")
 	}
 }
@@ -385,7 +385,7 @@ func TestLexReadsKeywordsQuotesEqualsAndComments(t *testing.T) {
 			t.Errorf("lex(%q): %v, want errEmpty", in, err)
 		}
 	}
-	for _, in := range []string{"User \"a", "User a\"b", "User \"a\"b", "1User x", "User\x00x", "Us-er x"} {
+	for _, in := range []string{"User \"a", "User a\"b", "User 'a", "1User x", "User\x00x", "Us-er x"} {
 		if _, err := lex(in); err == nil || err == errEmpty {
 			t.Errorf("lex(%q) gave no error", in)
 		}

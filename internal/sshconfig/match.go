@@ -1,6 +1,7 @@
 package sshconfig
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -56,16 +57,46 @@ func matchPattern(p, s string) bool {
 // that is not in it is an unknown token.
 type tokens map[byte]string
 
+// errUnset is the error for ${VAR} when VAR is not set.
+var errUnset = errors.New("the variable is not set")
+
 // expand replaces the tokens of ssh_config(5) TOKENS in s: %% is a
 // literal %, and each other %x must be in t. Any other % sequence, and a
-// % at the end, is an error, as ssh refuses an unknown token [ssh].
-func expand(s string, t tokens) (string, error) {
-	if strings.IndexByte(s, '%') < 0 {
+// % at the end, is an error, as ssh refuses an unknown token [ssh]. With
+// t nil, % is a plain character.
+//
+// With env not nil, it also replaces ${VAR} by the variable, in the same
+// pass, so a value is never expanded again [ssh: ssh_config(5)
+// ENVIRONMENT VARIABLES; checked black-box: %%${HOME} gives % and the
+// home, $HOME stays]. A ${ with no }, an empty name and a variable that
+// is not set are errors, as ssh refuses them [ssh: checked black-box].
+func expand(s string, t tokens, env func(string) (string, bool)) (string, error) {
+	if strings.IndexByte(s, '%') < 0 && (env == nil || !strings.Contains(s, "${")) {
 		return s, nil
 	}
 	var b strings.Builder
 	for i := 0; i < len(s); i++ {
-		if s[i] != '%' {
+		if env != nil && s[i] == '$' && i+1 < len(s) && s[i+1] == '{' {
+			end := strings.IndexByte(s[i+2:], '}')
+			if end < 0 {
+				return "", fmt.Errorf("%q has a ${ with no }", s)
+			}
+			name := s[i+2 : i+2+end]
+			if name == "" {
+				return "", fmt.Errorf("%q has an empty ${}", s)
+			}
+			v, ok := env(name)
+			if !ok {
+				return "", fmt.Errorf("%q: ${%s}: %w", s, name, errUnset)
+			}
+			b.WriteString(v)
+			if b.Len() > maxValue {
+				return "", fmt.Errorf("%q is longer than 4 KiB when expanded", s)
+			}
+			i += 2 + end
+			continue
+		}
+		if s[i] != '%' || t == nil {
 			b.WriteByte(s[i])
 			continue
 		}

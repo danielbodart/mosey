@@ -36,9 +36,8 @@ var rawRest = map[string]bool{
 var errEmpty = errors.New("empty line")
 
 // lex reads one line of config [ssh: ssh_config(5)]: a keyword, then
-// whitespace or one "=", then the arguments. An argument may be in double
-// quotes to hold spaces. An argument that starts with # starts a comment.
-// It returns errEmpty for a blank line or a comment.
+// whitespace or one "=", then the arguments, as split cuts them. It
+// returns errEmpty for a blank line or a comment.
 func lex(s string) (line, error) {
 	if len(s) > maxLine {
 		return line{}, errors.New("the line is longer than 4 KiB")
@@ -77,33 +76,49 @@ func lex(s string) (line, error) {
 	return l, nil
 }
 
-// split cuts the arguments of a line at whitespace, with double quotes.
+// split cuts the arguments of a line at whitespace, as ssh 10.6 does
+// [ssh: checked black-box]. Double and single quotes hold whitespace, and
+// a quoted part joins the text next to it: a"b c"d is "ab cd". A
+// backslash before \, " or ' gives that character, in quotes or not, and
+// a backslash before a space outside quotes gives the space. Any other
+// backslash stays. An argument that starts with # outside quotes starts
+// a comment. A quote that is not closed is an error. To read quotes as
+// plain text would match no Host and keep the quotes in a User: a silent
+// connection to another host as another user (ssh.md §3.5).
 func split(s string) ([]string, error) {
 	var args []string
+	i := 0
 	for {
-		s = strings.TrimLeft(s, " \t")
-		switch {
-		case s == "" || s[0] == '#':
-			return args, nil
-		case s[0] == '"':
-			end := strings.IndexByte(s[1:], '"')
-			if end < 0 {
-				return nil, errors.New("a quote is not closed")
-			}
-			args, s = append(args, s[1:1+end]), s[2+end:]
-			if s != "" && !isSpace(s[0]) {
-				return nil, errors.New("a closing quote is not followed by a space")
-			}
-		default:
-			end := strings.IndexAny(s, " \t")
-			if end < 0 {
-				end = len(s)
-			}
-			if strings.IndexByte(s[:end], '"') >= 0 {
-				return nil, errors.New("a quote is inside an argument")
-			}
-			args, s = append(args, s[:end]), s[end:]
+		for i < len(s) && isSpace(s[i]) {
+			i++
 		}
+		if i == len(s) || s[i] == '#' {
+			return args, nil
+		}
+		var b strings.Builder
+		var quote byte
+		for ; i < len(s) && (quote != 0 || !isSpace(s[i])); i++ {
+			c := s[i]
+			if c == '\\' && i+1 < len(s) {
+				if n := s[i+1]; n == '\\' || n == '"' || n == '\'' || (n == ' ' && quote == 0) {
+					b.WriteByte(n)
+					i++
+					continue
+				}
+			}
+			switch {
+			case quote == 0 && (c == '"' || c == '\''):
+				quote = c
+			case c == quote:
+				quote = 0
+			default:
+				b.WriteByte(c)
+			}
+		}
+		if quote != 0 {
+			return nil, errors.New("a quote is not closed")
+		}
+		args = append(args, b.String())
 	}
 }
 

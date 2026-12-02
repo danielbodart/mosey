@@ -240,17 +240,17 @@ the system files need:
 |---|---|---|
 | `Host` | one or more patterns (§3.3) | none |
 | `HostName` | a name or an address | `%h`, `%%` |
-| `User` | a user name | none |
-| `Port` | 1 to 65535 | none |
-| `IdentityFile` | a path; several lines add files | `%h`, `%p`, `%r`, `%%`, `~` |
+| `User` | a user name, with no `%` and no `${` (§3.3) | none |
+| `Port` | 1 to 65535, with an optional `+`, or a service name such as `http` [ssh] | none |
+| `IdentityFile` | a path; several lines add files | `%h`, `%p`, `%r`, `%%`, `~`, `${VAR}` |
 | `IdentitiesOnly` | `yes`, `no` | none |
 | `ForwardAgent` | `yes`, `no` | none |
-| `ConnectTimeout` | seconds, 0 to 3600 [choice], or `none`; 0 is `none` [ssh] | none |
+| `ConnectTimeout` | a time in ssh's format, or `none`; 0 is `none` (§3.3) [ssh] | none |
 | `StrictHostKeyChecking` | `yes`, `no`, `ask`, `accept-new`, `off` | none |
-| `UserKnownHostsFile` | one or more paths, or `none` | `%h`, `%p`, `%r`, `%%`, `~` |
-| `GlobalKnownHostsFile` | one or more paths, or `none` | `%h`, `%p`, `%r`, `%%`, `~` |
-| `Include` | one or more paths with globs (§3.4) | `~` |
-| `ProxyCommand` | the rest of the line, or `none` | `%h`, `%p`, `%r`, `%%` |
+| `UserKnownHostsFile` | one or more paths, or `none` | `%h`, `%p`, `%r`, `%%`, `~`, `${VAR}` |
+| `GlobalKnownHostsFile` | one or more paths, or `none`, as written | none, and no `~` [ssh] |
+| `Include` | one or more paths with globs (§3.4) | `~`, `${VAR}` |
+| `ProxyCommand` | the rest of the line, or `none` in any case [ssh] | `%h`, `%p`, `%r`, `%%` |
 
 `Port` and `GlobalKnownHostsFile` are not in the §5 list. NixOS writes
 `GlobalKnownHostsFile` in `/etc/ssh/ssh_config` (checked on dan-desktop,
@@ -291,14 +291,31 @@ local user name [ssh: checked black-box, OpenSSH 10.6p2]. The port comes
 from the first of `-p` and `-o Port`, the destination's `:port`, the
 first `Port` line, then 22 [ssh: checked black-box].
 
+**Names from the command line.** ssh puts `%h` and `%r` into
+`ProxyCommand` with no quoting, and a shell runs it (§7). So ssh refuses
+a host or a user from the command line that holds a shell character
+[ssh: checked black-box, OpenSSH 10.6p2, each printable ASCII
+character]. mosey refuses the same, so that a destination mosey did not
+type itself (an `ssh://` link, a saved target) cannot run a command:
+
+- The host of the destination: a control character, a leading `-`, a
+  backquote, or one of `"` `$` `&` `'` `(` `)` `,` `;` `<` `>` `\` `{`
+  `|` `}`.
+- The user of the destination, of `-l` and of `-o User`: a control
+  character, a leading `-`, or one of the same characters except `,`.
+
+`HostName` and `User` from a config file are not checked, as ssh does
+not check them: the config is the user's own file [§5].
+
 Defaults [ssh: `ssh_config(5)`]:
 
 - `UserKnownHostsFile`: `~/.ssh/known_hosts ~/.ssh/known_hosts2`.
 - `GlobalKnownHostsFile`: `/etc/ssh/ssh_known_hosts
   /etc/ssh/ssh_known_hosts2`.
 - `IdentityFile`: `~/.ssh/id_rsa`, `~/.ssh/id_ecdsa`,
-  `~/.ssh/id_ecdsa_sk`, `~/.ssh/id_ed25519`, `~/.ssh/id_ed25519_sk`. These
-  apply only when no `IdentityFile` is set.
+  `~/.ssh/id_ecdsa_sk`, `~/.ssh/id_ed25519`, `~/.ssh/id_ed25519_sk`,
+  `~/.ssh/id_mldsa44_ed25519` [ssh: checked black-box, `ssh -G` of
+  OpenSSH 10.6p2]. These apply only when no `IdentityFile` is set.
 - `ForwardAgent no`, `IdentitiesOnly no`, `StrictHostKeyChecking ask`.
 
 `~` is `Env.Home`, which is `$HOME`. ssh uses the password database. We
@@ -313,10 +330,30 @@ password database for the app [choice].
   `=` separates them.
 - Keywords are case-insensitive. Arguments are case-sensitive.
 - An empty line and a line whose first non-blank is `#` are comments.
-- An argument can be in double quotes, to hold spaces. An unclosed quote
-  is an error.
+- Double quotes and single quotes hold whitespace. A quoted part joins
+  the text next to it: `a"b c"d` is `ab cd`. An unclosed quote is an
+  error [ssh: checked black-box, OpenSSH 10.6p2].
+- A backslash before `\`, `"` or `'` gives that character, in quotes or
+  not. A backslash before a space outside quotes gives the space. Every
+  other backslash stays [ssh: checked black-box].
+- An argument that starts with `#` outside quotes starts a comment. A `#`
+  inside an argument is a plain character [ssh: checked black-box].
 - `ProxyCommand` takes the rest of the line as it is, quotes included.
   The shell reads it (§7).
+
+To read quotes as plain text is not safe. `Host 'foo'` would match no
+host, and the block's `HostName` and `User` would be lost with no error.
+
+**Values** [ssh: checked black-box, OpenSSH 10.6p2]:
+
+- `ConnectTimeout` is `none`, or terms of a decimal number and an
+  optional unit `s`, `m`, `h`, `d` or `w`, in either case. The terms are
+  added: `1h30m` is 5400 seconds. A number with no unit is seconds. At
+  most one term is in seconds (ssh refuses `1s1s` and `1s1`). The sum is
+  at most 2147483647 seconds. `None` and `NONE` are errors.
+- A `User` from the config or `-o` can hold tokens and `${VAR}` in
+  ssh. mosey does not expand them, so a `%` or `${` in it is an error. A
+  user from `-l` or the destination is taken as it is, as ssh takes it.
 
 **Blocks.** A `Host` line starts a block. The lines before the first
 `Host` line in a file apply to every host. A block applies when its `Host`
@@ -357,6 +394,16 @@ Any other `%` sequence, and a `%` at the end, is an error [ssh: ssh
 refuses an unknown token]. A directive with no tokens in the table of
 §3.1 takes `%` as a plain character.
 
+**Variables** [ssh: `ssh_config(5)` ENVIRONMENT VARIABLES]: `${VAR}` is
+the variable from `Env.LookupEnv`. The tokens and the variables are
+expanded in one pass, so a value is never expanded again: `%%${HOME}`
+gives `%` and the home [ssh: checked black-box]. `$VAR` with no braces
+stays as it is. A `${` with no `}` and an empty name are errors. A
+variable that is not set is an error in `UserKnownHostsFile` [ssh:
+checked black-box] and in `IdentityFile` [choice: no key is read from a
+path that ssh does not use]. In `Include`, that path is skipped, as ssh
+skips it [ssh: checked black-box].
+
 The values are expanded after all files are read, because `%p` and `%r`
 can come from a later line than the line that uses them [ssh: checked
 black-box].
@@ -374,8 +421,9 @@ black-box].
   file.
 - A glob that matches nothing is not an error. An explicit path that does
   not exist is not an error [ssh: checked black-box].
-- An `Include` inside a `Host` block is processed only if the block
-  applies.
+- An `Include` inside a `Host` block that does not apply is read, and a
+  bad value in it is an error. But nothing in it applies, not even after
+  a `Host *` in it [ssh: checked black-box].
 - A `Host` line in the included file starts a block for the rest of that
   file. When the included file ends, the block of the `Include` line is in
   force again [ssh: checked black-box].
@@ -565,11 +613,12 @@ that prefers another key type fails as a mismatch [§5].
 
 1. Ask the known_hosts callback about the host with a new random Ed25519
    key. It is not in any file, so the callback returns a
-   `*knownhosts.KeyError`. Its `Want` lists every plain key the files
-   have for the host [x/crypto]. `Want` can hold a key that is also
-   `@revoked` [x/crypto]. A key whose own check fails gives no type, so a
-   revoked key cannot put its type first.
-2. If `Want` is empty, the host is unknown: stop before the dial (§5.3).
+   `*knownhosts.KeyError`. Its `Want` lists every key the files have for
+   the host, `@cert-authority` keys too [x/crypto]. `Want` can also hold
+   a key that is `@revoked` [x/crypto]. Each key in `Want` is checked
+   again with the callback of §5.1. A key whose check fails gives no
+   type. So a `@cert-authority` key and a revoked key cannot add a type.
+2. If no key gives a type, the host is unknown: stop before the dial (§5.3).
 3. Map each key type to the signature algorithms for it:
 
    | Key type | Algorithms |
@@ -787,8 +836,15 @@ On a desktop [§5]:
   `/bin/sh` is the same on Linux and macOS, and does not depend on the
   user's `$SHELL`.
 - Its stdin and stdout are the connection. A small `net.Conn` wraps the
-  two pipes. `RemoteAddr` is a `net.Addr` that names the command, for
-  messages only.
+  two pipes. Its `RemoteAddr` is `0.0.0.0:PORT`, with the resolved port.
+  x/crypto's known_hosts check calls `net.SplitHostPort` on the remote
+  address every time, also when it is given a host name, and fails if
+  the address does not parse [x/crypto v0.59.0: checked by a test]. The
+  host-key callback is always given the name `[HostName]:Port`, so it
+  matches by that name, never by this address alone. This is how
+  `agent.Pin` calls it. Do not skip or weaken the callback for a
+  `ProxyCommand` connection. Messages name the command, not this
+  address.
 - Its stderr goes to the `Cmd`'s stderr, through the client's filter
   (`bootstrap.md` §6.5). So the wake-on-LAN message "dan-desktop is not
   answering; waking it through the gateway" reaches the user, as with
@@ -853,16 +909,21 @@ compares `hostname`, `port`, `user`, `identityfile`,
 `userknownhostsfile`, `globalknownhostsfile`, `proxycommand` and
 `forwardagent` with ours. The fixtures use absolute paths only, because
 ssh expands `~` from the password database, not from `HOME`. It skips
-cleanly with no `ssh`.
+cleanly with no `ssh`. A second test gives each printable ASCII
+character in the host, the user, `-l` and `-o User`, and checks that
+mosey refuses exactly what ssh refuses (§3.2).
 
 **Fuzz targets** (each one runs for some minutes before it lands; the
 commit message has the duration and the exec count):
 
 | Target | Input | Invariant |
 |---|---|---|
-| `FuzzParse` (sshconfig) | a config file | no panic; an accepted file, printed back in normal form and parsed again, gives the same `Resolved` |
+| `FuzzParse` (sshconfig) | a config file and a destination | no panic; an accepted file, printed back in normal form and parsed again, gives the same `Resolved`; an accepted host holds no shell character (§3.2) |
 | `FuzzMatch` (sshconfig) | a pattern and a host | agrees with a reference matcher built on `regexp` |
 | `FuzzExpand` (sshconfig) | a value with tokens | an error, or a result with no `%` sequence left but the `%` of `%%` |
+| `FuzzExpandVars` (sshconfig) | a value with tokens and `${VAR}` | the same errors and result as a second, regexp-based expander |
+| `FuzzSplit` (sshconfig) | the arguments of a line | each argument, quoted and split again, gives the same arguments |
+| `FuzzPin` (agent) | a known_hosts file | a key is pinned only when a line that is not `@cert-authority` holds it |
 | `FuzzKexTap` (sshclient, waits for §10 question 1) | bytes from a server | no panic; the bytes passed on equal the bytes read; every candidate comes from a type-31 packet before the server's message 21; memory is bounded |
 | `FuzzHostKeyAlgorithms` (sshclient) | a known_hosts file | every algorithm comes from a plain key that the file lists for the host; an empty result is "unknown host" |
 | `FuzzAgentStub` (sshclient, waits for §10 question 1) | frames on a trigger channel | each answer is a 0-key identities answer or a failure; the bounds hold |

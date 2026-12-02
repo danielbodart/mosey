@@ -2,6 +2,7 @@ package agent
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -45,6 +46,11 @@ func TestABindIsPinnedToTheHostsKnownHostsEntry(t *testing.T) {
 		{"revoked", knownHostsFile(t, "example.org "+line(key), "@revoked * "+line(key)), "example.org", 22, false},
 		{"known only through a CA", knownHostsFile(t, "@cert-authority *.org "+line(other)), "example.org", 22, false},
 		{"the CA's own key shown as a host key", knownHostsFile(t, "@cert-authority *.org "+line(key)), "example.org", 22, false},
+		// x/crypto puts a CA line among the plain keys: the CA's own key
+		// must still not pass as the host's key, as it does not in ssh.
+		{"the CA's own key", knownHostsFile(t, "@cert-authority example.org "+line(key)), "example.org", 22, false},
+		{"the CA's own key, indented", knownHostsFile(t, " \t@cert-authority example.org "+line(key)), "example.org", 22, false},
+		{"a CA line and a plain line", knownHostsFile(t, "@cert-authority example.org "+line(other), "example.org "+line(key)), "example.org", 22, true},
 	} {
 		err := Pin(key, c.host, c.port, []string{missing, c.file})
 		if (err == nil) != c.known {
@@ -73,6 +79,32 @@ func TestAKnownHostsFileOverTheBoundIsRefusedUnread(t *testing.T) {
 	}
 	if err := Pin(hostKey(t).PublicKey(), "h", 22, []string{p}); err == nil {
 		t.Fatal("Pin took a host from an oversized file")
+	}
+}
+
+// namedAddr is a net.Addr that names a ProxyCommand, not a host:port.
+type namedAddr string
+
+func (a namedAddr) Network() string { return "proxy" }
+func (a namedAddr) String() string  { return string(a) }
+
+// ssh.md §7 relies on this x/crypto fact: the known_hosts callback parses
+// the remote address even when it is given a host name. So a ProxyCommand
+// connection gives 0.0.0.0:PORT, and the name decides the match.
+func TestTheKnownHostsCallbackNeedsARemoteAddressThatParses(t *testing.T) {
+	key := hostKey(t).PublicKey()
+	check, err := knownhosts.New(knownHostsFile(t, "dan-desktop "+line(key)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := check("dan-desktop:22", namedAddr("wake dan-desktop 22"), key); err == nil {
+		t.Error("a remote address that names a command was accepted")
+	}
+	if err := check("dan-desktop:22", &net.TCPAddr{IP: net.IPv4zero, Port: 22}, key); err != nil {
+		t.Errorf("0.0.0.0:22 with the host's name: %v", err)
+	}
+	if err := check("other:22", &net.TCPAddr{IP: net.IPv4zero, Port: 22}, key); err == nil {
+		t.Error("0.0.0.0:22 matched with another host's name")
 	}
 }
 

@@ -126,8 +126,9 @@ var keyAlgorithms = []struct {
 // HostKeyAlgorithms is the HostKeyAlgorithms for addr from what check
 // knows (ssh.md §5.2). It asks check about a new random Ed25519 key,
 // which no file lists, so check returns a *knownhosts.KeyError whose Want
-// is every plain key the files list for addr; @cert-authority keys are
-// not in it [x/crypto], and revoked keys are taken out. Each key type maps to
+// is every key the files list for addr, @cert-authority keys too
+// [x/crypto]. Each is checked again, so a @cert-authority key (refused
+// by agent.KnownHosts) and a revoked key give no type. Each key type maps to
 // its algorithms, in the order of the table, with no duplicates. An empty
 // result is an unknown host.
 func HostKeyAlgorithms(check ssh.HostKeyCallback, addr string) []string {
