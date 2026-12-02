@@ -1,0 +1,888 @@
+# SSH in Go: mosey's own SSH client (spike S10)
+
+<!-- This file is in Simplified Technical English (ASD-STE100): short
+sentences, active voice, one meaning for each word. -->
+
+Owner: **bootstrap-client**. Packages: `internal/sshconfig` (new),
+`internal/sshclient` (new), and the seam in `internal/bootstrap/ssh.go`.
+The scope is `docs/plans/gui-and-platforms.md` §5. This document is the
+design. It comes before the code (PLAN §4).
+
+Decisions implemented: D6 (start over SSH, with the user's config), D7
+(the upload runs over the same SSH), D25 (agent forwarding with a
+trustworthy session-bind, or no agent), D28 (plain `ssh -A` semantics, no
+agent-specific code). PLAN §2 is locked. If this text and PLAN disagree,
+PLAN is correct.
+
+Provenance tags:
+
+- **[ssh]**: black-box behaviour of OpenSSH 10.6p1, or its documents
+  (`ssh(1)`, `ssh_config(5)`, `PROTOCOL.agent`, draft-miller-ssh-agent).
+  "Checked black-box" means a test compares our result with `ssh -G`.
+- **[x/crypto]**: `golang.org/x/crypto` v0.59.0, read in the Go module
+  cache. It is BSD-licensed. Reading it is allowed.
+- **[RFC n]**: RFC 4251 (architecture), 4252 (authentication), 4253
+  (transport), 4254 (connection).
+- **[§5]**: the plan's §5. **[D*n*]**: a locked decision.
+- **[derived]**, **[choice]**: as in `bootstrap.md`.
+
+No Mosh source was consulted. Mosh has no SSH client of its own.
+
+---
+
+## 1. Why, and what stays the same
+
+Android has no system `ssh`. Windows has `ssh.exe` only as an optional
+feature, with its agent off by default (plan §6.1). So the client needs
+its own SSH. The other platforms get it too ("batteries included") [§5].
+
+The goal: the same behaviour as `ssh -A` today. That is agent forwarding,
+pinned host keys, and no prompt to accept a new key. An unknown host is a
+hard failure, with no prompt [§5].
+
+These things do not change:
+
+1. **The system ssh stays the default.** `bootstrap.SSH` with no
+   transport runs `ssh -G` and `ssh`, as today (`bootstrap.md` §3, §4).
+2. **The Go path is an internal option, not a CLI flag.** The name is
+   `app.Options.OwnSSH` (a `bool`). `app.Main` gives it to the client,
+   which sets `bootstrap.SSH.Transport` to an `sshclient.Transport`. Tests
+   set it directly. A later step sets it for the Android and Windows
+   builds. No user-facing flag is added (see §10, question 3).
+3. **The lines, the probe, the upload and every protocol number stay the
+   same.** The Go path runs the same `RemoteCommand` string
+   (`bootstrap.md` §4.1) with an `exec` request [RFC 4254 §6.5]. The
+   server sees no difference.
+4. **The launcher does not change.** Its agent trigger (`bootstrap.md` §8,
+   "Server") works on the Go path too (§6.4).
+
+---
+
+## 2. Package layout
+
+```
+internal/sshconfig   ()                          -- the ssh_config subset: parse, match, expand
+internal/sshclient   (sshconfig, bootstrap, agent; golang.org/x/crypto/ssh,
+                      ssh/knownhosts, ssh/agent) -- dial, proxy, host keys, auth, forwarding, the bind
+```
+
+In the import list of `architecture.md` §1, `sshconfig` goes next to
+`startup` (it imports nothing of ours), and `sshclient` goes after
+`bootstrap` and `agent`. `client` and `app` may import `sshclient`.
+`bootstrap` never imports either. It only declares the interfaces that
+`sshclient` implements (§2.3). So the DAG stays a DAG.
+
+Each package has a `doc.go` that says what it is for and why it has its
+shape.
+
+### 2.1 `internal/sshconfig`
+
+It reads the config files and the user's ssh options, and gives the
+values for one destination. It does no network I/O and runs no program.
+
+```go
+// Request is what the user typed: the destination and the ssh options
+// that bootstrap.SplitSSHOptions kept (bootstrap.md §2.1).
+type Request struct {
+	Destination string   // host, user@host, or ssh://[user@]host[:port]
+	Args        []string // normal form: -o K=V, -p N, -l U, -i F, -F FILE
+	Agent       byte     // 'A', 'a' or 0, as bootstrap.SSHOptions.Agent
+}
+
+// Env is everything outside the files: tests replace all of it.
+type Env struct {
+	Home      string                       // $HOME; "~" expands to it
+	LocalUser string                       // the default User
+	Getenv    func(string) string
+	ReadFile  func(string) ([]byte, error) // bounded by the caller (§3.6)
+	Glob      func(string) ([]string, error)
+	System    string                       // the system config, "/etc/ssh/ssh_config"
+}
+
+// Resolved is the result for one destination: every value after the
+// first-match rule, the token expansion and the defaults.
+type Resolved struct {
+	Host               string   // the destination's host, lower case (§3.3)
+	HostName           string
+	Port               int
+	User               string
+	IdentityFiles      []string // expanded, in order
+	IdentitiesOnly     bool
+	ForwardAgent       bool
+	ConnectTimeout     time.Duration // 0 is the OS default
+	StrictHostKeyChecking string     // kept for the log; behaviour is §5.3
+	UserKnownHosts     []string // expanded; empty for "none"
+	GlobalKnownHosts   []string
+	ProxyCommand       string   // expanded; "" for none
+}
+
+func Resolve(r Request, e Env) (Resolved, error)
+```
+
+A parse error names the file and the line. A directive outside the subset
+gives an error that names the directive (§3.5).
+
+### 2.2 `internal/sshclient`
+
+It implements the seam (§2.3) with x/crypto/ssh.
+
+| File | Job |
+|---|---|
+| `transport.go` | `Transport`: `Resolve` fills `bootstrap.Config`; `Exec` returns a `Cmd` |
+| `cmd.go` | `Cmd`: one SSH connection, one session, one `exec` request |
+| `dial.go` | TCP dial with `ConnectTimeout`, each address in turn (§4.1) |
+| `proxy_unix.go`, `proxy_other.go` | `ProxyCommand` with `/bin/sh -c` (§7). `unix && !android` only; the other file returns `errors.ErrUnsupported` |
+| `hostkey.go` | known_hosts check and `HostKeyAlgorithms` (§5) |
+| `auth.go` | public-key auth from the agent and `IdentityFile` (§4.3) |
+| `forward.go` | the agent request and the stub that answers the launcher's trigger (§6.4) |
+| `kextap.go` | reads the server's first key exchange to get the bind's signature (§6.3) |
+
+### 2.3 The seam in `internal/bootstrap/ssh.go`
+
+Today `SSH.Resolve` runs `ssh -G`, and `SSH.Command` and
+`SSH.UploadCommand` return an `*exec.Cmd` [§5]. The client uses these
+parts of `*exec.Cmd`: `Stdin`, `Stdout`, `Stderr`, `Start`, `Wait`, `Run`,
+`Process.Pid` (for the capture's `Expect`), `Process.Signal` and
+`Process.Kill` (in `reap`), `Path` (in messages), and `ExitStatus(err)`.
+
+The seam adds two interfaces to `bootstrap`. They have the shape of
+`*exec.Cmd`:
+
+```go
+// Transport is how a bootstrap reaches the host. Nil in SSH is the
+// system ssh, as today.
+type Transport interface {
+	Resolve(ctx context.Context, dest string, o SSHOptions) (Config, error)
+	Exec(ctx context.Context, c Config, r ExecRequest) Cmd
+}
+
+// ExecRequest is what the bootstrap asks the far side to run.
+type ExecRequest struct {
+	Remote       string // SSH.RemoteCommand(), or uploadCommand
+	ForwardAgent bool   // §6.4: send auth-agent-req@openssh.com
+	Batch        bool   // R3's reconnect: nothing may ask the user (§7)
+}
+
+// Cmd is one run, with the shape of *exec.Cmd.
+type Cmd interface {
+	SetStdio(stdin io.Reader, stdout, stderr io.Writer) // before Start
+	Start() error
+	Wait() error // an error with ExitCode() int, as *exec.ExitError
+	Run() error
+	Signal(os.Signal) error // os.Kill is Kill
+	Pid() int               // the ssh process for D25's capture; 0 if none
+	Name() string           // for messages: "ssh", or "mosey's ssh"
+}
+```
+
+- `SSH.Resolve` calls `Transport.Resolve` when `Transport` is set.
+- `SSH.Command` and `SSH.UploadCommand` return `Cmd`. With no transport
+  they wrap the `*exec.Cmd` they build today in a small adapter. With a
+  transport they call `Transport.Exec`.
+- `ExitStatus` reads any error that has `ExitCode() int`, not only
+  `*exec.ExitError`. So the client's status switch (0, 126, 127, 255)
+  works on both paths.
+- `Pid` returns 0 on the Go path. The client starts no capture there: it
+  gets the bind from the `Cmd` (§6.5).
+
+This changes the return type of two functions that `internal/client`
+calls. The change of `internal/client` is a separate commit, made when no
+other agent works in those files.
+
+### 2.4 How `Transport.Resolve` fills `bootstrap.Config`
+
+The client reads `Config` with the keywords that `ssh -G` prints
+(`bootstrap.md` §3). The Go path writes the same keywords, lower case,
+with the values that `ssh -G` prints for them [ssh]:
+
+| Keyword | Value |
+|---|---|
+| `hostname` | `Resolved.HostName` |
+| `port` | `Resolved.Port`, decimal |
+| `user` | `Resolved.User` |
+| `forwardagent` | `yes` or `no`, after `-A` and `-a` |
+| `identityfile` | one value for each file, in order |
+| `identitiesonly` | `yes` or `no` |
+| `connecttimeout` | seconds, or `none` |
+| `stricthostkeychecking` | as written, or `ask` (the default) |
+| `userknownhostsfile` | the files, space-separated, or `none` |
+| `globalknownhostsfile` | the files, space-separated |
+| `proxycommand` | the expanded command, only if set |
+
+The Go path writes no `identityagent`, so `AgentSocket` uses
+`SSH_AUTH_SOCK` (`bootstrap.md` §5). It writes no `hostkeyalias` and no
+`proxyjump`: they are outside the subset. It writes no `sessiontype`,
+`stdinnull` or `forkafterauthentication`: those are tests of the system
+ssh, and `Exec` ignores them.
+
+So `ChooseAddr`, `AgentSocket` and `Pin` work on the Go path with no
+change.
+
+---
+
+## 3. The ssh_config subset
+
+### 3.1 The directives
+
+Only the directives in Dan's nix-config are supported [§5], and two that
+the system files need:
+
+| Directive | Values | Tokens |
+|---|---|---|
+| `Host` | one or more patterns (§3.3) | none |
+| `HostName` | a name or an address | `%h`, `%%` |
+| `User` | a user name | none |
+| `Port` | 1 to 65535 | none |
+| `IdentityFile` | a path; several lines add files | `%h`, `%p`, `%r`, `%%`, `~` |
+| `IdentitiesOnly` | `yes`, `no` | none |
+| `ForwardAgent` | `yes`, `no` | none |
+| `ConnectTimeout` | seconds, 1 to 3600 [choice], or `none` | none |
+| `StrictHostKeyChecking` | `yes`, `no`, `ask`, `accept-new`, `off` | none |
+| `UserKnownHostsFile` | one or more paths, or `none` | `%h`, `%p`, `%r`, `%%`, `~` |
+| `GlobalKnownHostsFile` | one or more paths, or `none` | `%h`, `%p`, `%r`, `%%`, `~` |
+| `Include` | one or more paths with globs (§3.4) | `~` |
+| `ProxyCommand` | the rest of the line, or `none` | `%h`, `%p`, `%r`, `%%` |
+
+`Port` and `GlobalKnownHostsFile` are not in the §5 list. NixOS writes
+`GlobalKnownHostsFile` in `/etc/ssh/ssh_config` (checked on dan-desktop,
+2026-12-02): it is how the system names the "system known hosts" that §5
+asks for. `Port` is the config form of `-p` and of `ssh://host:port`. See
+§10, question 2.
+
+`ForwardAgent` takes only `yes` and `no` here. A socket path or a `$VAR`
+value is outside the subset (§3.5).
+
+### 3.2 The files and the order
+
+1. The `-o` options on the command line, in order. Then `-p`, `-l`,
+   `-i`. Then the user part and the port of the destination.
+2. The file of `-F`, if given. Else `~/.ssh/config`, then the system
+   file `/etc/ssh/ssh_config` [ssh: `ssh(1)` says `-F` makes ssh ignore
+   the system file].
+
+A file that does not exist is skipped. A file that exists but cannot be
+read is an error.
+
+**First match wins.** For each directive, the first value obtained is
+used [ssh: `ssh_config(5)`]. A later value of the same directive is
+ignored. Exceptions [ssh]:
+
+- `IdentityFile`: every value adds a file, in the order read.
+- `Include`: every line is processed.
+- `UserKnownHostsFile`, `GlobalKnownHostsFile`: the first line wins, and
+  that one line can name several files.
+
+`-A` and `-a` override `ForwardAgent` from every source (`bootstrap.md`
+§2.1).
+
+The user comes from, first to last: the destination's `user@`, `-l`, the
+first `User` line, the local user name [ssh: checked black-box]. The port
+comes from the destination's `:port`, `-p`, the first `Port` line, then
+22 [ssh: checked black-box].
+
+Defaults [ssh: `ssh_config(5)`]:
+
+- `UserKnownHostsFile`: `~/.ssh/known_hosts ~/.ssh/known_hosts2`.
+- `GlobalKnownHostsFile`: `/etc/ssh/ssh_known_hosts
+  /etc/ssh/ssh_known_hosts2`.
+- `IdentityFile`: `~/.ssh/id_rsa`, `~/.ssh/id_ecdsa`,
+  `~/.ssh/id_ecdsa_sk`, `~/.ssh/id_ed25519`, `~/.ssh/id_ed25519_sk`. These
+  apply only when no `IdentityFile` is set.
+- `ForwardAgent no`, `IdentitiesOnly no`, `StrictHostKeyChecking ask`.
+
+`~` is `Env.Home`, which is `$HOME`. ssh uses the password database. We
+use `$HOME` so that tests can replace it, and because Android has no
+password database for the app [choice].
+
+### 3.3 Lines, `Host` and patterns
+
+**Lines** [ssh: `ssh_config(5)`]:
+
+- A line is a keyword, then its arguments. Whitespace or one optional
+  `=` separates them.
+- Keywords are case-insensitive. Arguments are case-sensitive.
+- An empty line and a line whose first non-blank is `#` are comments.
+- An argument can be in double quotes, to hold spaces. An unclosed quote
+  is an error.
+- `ProxyCommand` takes the rest of the line as it is, quotes included.
+  The shell reads it (§7).
+
+**Blocks.** A `Host` line starts a block. The lines before the first
+`Host` line in a file apply to every host. A block applies when its `Host`
+line matches the host. The lines of a block that does not apply are
+parsed for syntax only. Their values are not used, and an unsupported
+directive in them is not an error (§3.5).
+
+**Which name is matched.** The `Host` patterns match the host as the user
+typed it, not the `HostName` [ssh]. The host is lower-cased first [ssh:
+`ssh -G Foo` prints `host foo`; `agent.md` §2.3].
+
+**Patterns** [ssh: `ssh_config(5)` PATTERNS]:
+
+- `*` matches zero or more characters. `?` matches exactly one.
+- All other characters match only themselves.
+- A pattern that starts with `!` is negated.
+- A `Host` line matches when at least one plain pattern matches and no
+  negated pattern matches. A line with only negated patterns never
+  matches.
+- The comparison is case-insensitive [ssh: checked black-box].
+
+The matcher is iterative, with no recursion, so a pattern of many `*`
+cannot use much stack. Its time is O(len(pattern) × len(host)) [derived].
+
+**Tokens** [ssh: `ssh_config(5)` TOKENS]:
+
+| Token | Value |
+|---|---|
+| `%%` | a literal `%` |
+| `%h` | in `HostName`: the host as typed (lower case). Elsewhere: the `HostName` after its own expansion |
+| `%p` | the port |
+| `%r` | the remote user |
+
+Any other `%` sequence, and a `%` at the end, is an error [ssh: ssh
+refuses an unknown token]. A directive with no tokens in the table of
+§3.1 takes `%` as a plain character.
+
+The values are expanded after all files are read, because `%p` and `%r`
+can come from a later line than the line that uses them [ssh: checked
+black-box].
+
+### 3.4 `Include`
+
+[ssh: `ssh_config(5)`, `Include`]:
+
+- One `Include` line can name several paths.
+- A path can hold glob characters (`*`, `?`, `[...]`). Matches are
+  processed in lexical order.
+- `~` at the start of a path is the home directory.
+- A relative path is relative to `~/.ssh` in a user file, and to
+  `/etc/ssh` in the system file. A file named by `-F` counts as a user
+  file.
+- A glob that matches nothing is not an error. An explicit path that does
+  not exist is not an error [ssh: checked black-box].
+- An `Include` inside a `Host` block is processed only if the block
+  applies.
+- A `Host` line in the included file starts a block for the rest of that
+  file. When the included file ends, the block of the `Include` line is in
+  force again [ssh: checked black-box].
+
+Bounds [choice]: the depth is at most 16. All files together are at most
+64. A file that includes itself, directly or not, is an error, not a
+loop.
+
+### 3.5 Directives outside the subset
+
+The parser puts each directive in one of three classes:
+
+1. **Supported**: §3.1.
+2. **Ignored**: directives that change nothing for a two-line,
+   non-interactive bootstrap, or that the bootstrap turns off anyway
+   (`bootstrap.md` §4.1). For example `ForwardX11`, `ForwardX11Trusted`,
+   `ClearAllForwardings`, `LocalForward`, `RemoteForward`,
+   `DynamicForward`, `ControlMaster`, `ControlPath`, `ControlPersist`,
+   `RequestTTY`, `EscapeChar`, `PermitLocalCommand`, `LocalCommand`,
+   `RemoteCommand`, `SessionType`, `StdinNull`,
+   `ForkAfterAuthentication`, `Tunnel`, `TunnelDevice`, `SendEnv`,
+   `SetEnv`, `ServerAliveInterval`, `ServerAliveCountMax`,
+   `TCPKeepAlive`, `HashKnownHosts`, `CheckHostIP`, `VisualHostKey`,
+   `LogLevel`, `Compression`, `AddressFamily any`, `AddKeysToAgent`,
+   `UpdateHostKeys`. The list is a table in the code, with the reason for
+   each.
+3. **Refused**: every other directive, and `Match`. These can change the
+   destination, the trust or the authentication: for example `ProxyJump`,
+   `HostKeyAlias`, `HostKeyAlgorithms`, `KnownHostsCommand`,
+   `CertificateFile`, `IdentityAgent`, `CanonicalizeHostname`,
+   `ProxyUseFdpass`, `PKCS11Provider`. To ignore them could connect to
+   another host, or trust another key. So mosey stops with one line:
+   `mosey: FILE:LINE: mosey's own SSH does not support DIRECTIVE`.
+
+Class 2 and 3 apply only in a block that applies (§3.3). For example,
+NixOS's `/etc/ssh/ssh_config` includes systemd's file, which has
+`ProxyUseFdpass` under `Host unix/* vsock/* machine/*`. That block does
+not apply to a normal host, so it is not an error.
+
+### 3.6 Bounds
+
+The config is the user's own file, so it is not attacker input [§5]. It
+gets a fuzz target anyway [§5]. Bounds [choice]:
+
+- a file: at most 256 KiB (as `bootstrap.MaxConfig`);
+- a line: at most 4 KiB;
+- the `Host` patterns of one line: at most 256;
+- the expanded value of one directive: at most 4 KiB.
+
+---
+
+## 4. The connection
+
+### 4.1 Dial
+
+- With `ProxyCommand`, §7 gives the connection.
+- Else resolve `HostName` and dial each address in turn, in the order
+  the resolver gives. `ConnectTimeout` applies to each address on its
+  own [ssh: `ssh_config(5)`]. Go's `net.Dialer` divides one timeout
+  among the addresses, so the code dials each address with its own
+  `Dialer`.
+- `ConnectTimeout` also bounds the version exchange and the key exchange
+  [ssh: `ssh_config(5)`]. It does not bound authentication, so an agent's
+  confirmation prompt has the time it needs (nix-config,
+  `features/ssh/home.nix`: "It limits the TCP connect only, not a login
+  or an approval"). With a `ProxyCommand`, whether ssh applies it to the
+  key exchange is checked black-box before the code lands.
+
+### 4.2 The SSH handshake
+
+`ssh.NewClientConn` over the connection [x/crypto], with:
+
+- `HostKeyCallback`: §5.
+- `HostKeyAlgorithms`: §5.2.
+- `KeyExchanges`: `mlkem768x25519-sha256`, `curve25519-sha256`,
+  `curve25519-sha256@libssh.org`, `ecdh-sha2-nistp256`,
+  `ecdh-sha2-nistp384`, `ecdh-sha2-nistp521`,
+  `diffie-hellman-group14-sha256`, `diffie-hellman-group16-sha512`. No
+  group exchange, and no SHA-1 key exchange. Every method in this list
+  answers with message 31 [RFC 4253 §8, RFC 5656 §4, x/crypto], which
+  §6.3 needs.
+- `ClientVersion`: the x/crypto default. It is not mosey's version, so
+  the server learns nothing new.
+- `User`: `Resolved.User`.
+- `Auth`: §4.3.
+
+### 4.3 Authentication
+
+Public key only [RFC 4252 §7]. The Go path never asks for a password or a
+passphrase: there may be no terminal, and on Android there is none. A
+server that wants only `password` or `keyboard-interactive` gives
+`Permission denied`, with status 255.
+
+The keys, in the order ssh uses [ssh: `ssh_config(5)`,
+`IdentitiesOnly`]:
+
+1. Read each `IdentityFile` (at most 64 KiB each [choice]). A file that
+   does not exist is skipped.
+   - A public key (one `authorized_keys` line): use it only through the
+     agent. Dan's config names `.pub` files in this way.
+   - An unencrypted private key: a signer of its own.
+   - An encrypted private key: read `FILE.pub` and use that key only
+     through the agent. With no agent copy, skip it and log why. There is
+     no passphrase prompt.
+2. Ask the agent for its keys (`SSH_AGENTC_REQUEST_IDENTITIES`), if
+   there is an agent (§6.1).
+3. With `IdentitiesOnly yes`: only the keys of step 1, each through the
+   agent if the agent has it, else from its file.
+4. With `IdentitiesOnly no`: the agent's keys in the agent's order, then
+   the keys of step 1 that the agent does not have.
+
+The agent connection for authentication gets a session-bind with
+`is_forwarding = 0` before the first signature, as ssh sends one [ssh:
+`PROTOCOL.agent`]. §6.3 says how. Without it, an agent refuses keys with
+destination constraints.
+
+RSA keys sign with `rsa-sha2-512` or `rsa-sha2-256`, never `ssh-rsa`
+(SHA-1). x/crypto chooses from the server's `server-sig-algs`.
+
+### 4.4 The session
+
+One session channel [RFC 4254 §6.1]. No pty, no environment variables,
+no X11 and no port forwarding. These match the system path's options
+(`bootstrap.md` §4.1). Then, in order:
+
+1. `auth-agent-req@openssh.com` if `ExecRequest.ForwardAgent` (§6.4).
+2. `exec` with `ExecRequest.Remote` [RFC 4254 §6.5]. sshd runs it with
+   the user's login shell, as with the system ssh.
+3. Copy `stdin` to the channel. At its end, send EOF [RFC 4254 §5.3].
+   Copy the channel to `stdout` and its extended data to `stderr`.
+
+### 4.5 Exit status
+
+ssh exits with the remote command's status, or 255 if ssh had an error
+[ssh: `ssh(1)`]. `Cmd.Wait` returns the same numbers:
+
+| What happened | `ExitCode()` |
+|---|---|
+| `exit-status` N [RFC 4254 §6.10] | N |
+| dial, proxy, host key, key exchange or auth failed | 255 |
+| `exit-signal`, or the channel closed with no status | 255 [choice: the client then says "ssh failed"] |
+| `Signal` or the context ended it | -1, as a killed process |
+
+On a 255 of its own, `Cmd` writes one line to `stderr` before `Wait`
+returns, in ssh's style: `mosey: ssh: connect to dan-desktop port 22:
+connection refused`. The client then shows it as it shows ssh's stderr
+(`bootstrap.md` §6.5).
+
+`Start` returns at once. The dial and the handshake run in a goroutine,
+as they run in the ssh process today. So `Start` does not block the
+caller, and every failure arrives through `Wait`, as it does today.
+
+---
+
+## 5. Host keys
+
+`known_hosts`, the host key and everything from the server are attacker
+input [§5].
+
+### 5.1 The check
+
+- The files: `UserKnownHostsFile` then `GlobalKnownHostsFile`, as
+  resolved (§3.2). A file that does not exist is skipped. Each file is at
+  most 16 MiB [choice]. A larger file is an error.
+- The check is `knownhosts.New` with the files that exist [x/crypto]. It
+  takes hashed hosts, `[host]:port`, `@revoked` and several keys for each
+  host [§5]. It skips a line it cannot parse [x/crypto].
+- The name is `HostName`, with `[host]:port` when the port is not 22, as
+  `agent.Pin` looks it up. `internal/agent/pin.go` and the host-key check
+  share one function that builds the callback [§5].
+- `@cert-authority` is not used. A host known only through a CA has no
+  plain key, so it is unknown (§5.3). This is the same as `agent.Pin`
+  (`bootstrap.md` §14).
+
+### 5.2 `HostKeyAlgorithms` from `known_hosts`
+
+The client sets `HostKeyAlgorithms` before it dials. Otherwise a server
+that prefers another key type fails as a mismatch [§5].
+
+1. Ask the known_hosts callback about the host with a new random Ed25519
+   key. It is not in any file, so the callback returns a
+   `*knownhosts.KeyError`. Its `Want` lists every plain key the files
+   have for the host [x/crypto]. Revoked keys are not in `Want`
+   [x/crypto].
+2. If `Want` is empty, the host is unknown: stop before the dial (§5.3).
+3. Map each key type to the signature algorithms for it:
+
+   | Key type | Algorithms |
+   |---|---|
+   | `ssh-ed25519` | `ssh-ed25519` |
+   | `ecdsa-sha2-nistp256` (384, 521) | the same name |
+   | `sk-ssh-ed25519@openssh.com` | the same name |
+   | `sk-ecdsa-sha2-nistp256@openssh.com` | the same name |
+   | `ssh-rsa` | `rsa-sha2-512`, `rsa-sha2-256` |
+
+   A type that is not in the table gives no algorithm.
+4. The list is in the order of the table, with no duplicates. If the
+   list is empty, the host is unknown.
+
+The fuzz target of §9 checks that every algorithm in the list comes from
+a key that the files list for that host.
+
+### 5.3 No prompt
+
+- An unknown host is a hard failure, with no prompt [§5]. The message
+  names the host and the files read: `mosey: no known host key for
+  dan-desktop in /etc/ssh/ssh_known_hosts`.
+- A key that is not the listed key, or a revoked key, is a hard failure.
+- mosey never writes `known_hosts`.
+- `StrictHostKeyChecking` does not change this. `no`, `accept-new` and
+  `ask` all act as `yes`. This is stricter than ssh, on purpose: §5 says
+  "no prompt to accept a new key", and Dan's config sets `yes` for every
+  pinned host. See §10, question 4.
+
+---
+
+## 6. Agent forwarding and the session-bind (D25)
+
+### 6.1 Which agent
+
+The decision is the same as today: `AgentSocket` over the `Config` of
+§2.4 (`bootstrap.md` §5). The agent is `SSH_AUTH_SOCK`, through the
+client's `getenv`. `sshclient` takes the agent as a dial function that
+returns an agent connection. So a later Android build can give an
+in-process agent (plan §4, item 2) with no change here.
+
+### 6.2 The problem
+
+D25 says: agent forwarding replays the session-bind that the system ssh
+sends. With no trustworthy bind, the agent is off. On the Go path there
+is no system ssh to capture. So mosey's own client must make the bind.
+The bind is [ssh: `PROTOCOL.agent`; `agent.md` §2.1]:
+
+```
+string hostkey ‖ string session-id ‖ string signature ‖ bool is_forwarding
+```
+
+The signature is the server's signature, with its host key, over the
+exchange hash H of the first key exchange. H is the session identifier
+[RFC 4253 §7.2, §8]. The agent verifies the signature, so mosey cannot
+make it. Only the server's own signature works.
+
+What x/crypto v0.59.0 gives [x/crypto]:
+
+| Part | Exposed? | Where |
+|---|---|---|
+| host key | yes | `HostKeyCallback(hostname, remote, key)` |
+| session identifier | yes | `ConnMetadata.SessionID()`, after `NewClientConn` returns |
+| signature over H | **no** | `kexResult.Signature`, an unexported field; `verifyHostKeySignature` in `client.go` reads it and drops it |
+
+There is no hook, no callback and no field that carries the signature.
+`grep session-bind` in x/crypto finds nothing.
+
+### 6.3 The options
+
+**(a) Read the signature from the wire, then verify it.** Recommended.
+The first key exchange is not encrypted: until each side sends
+`SSH_MSG_NEWKEYS` (21), the packets are plain [RFC 4253 §6, §7.3]. The
+server's reply to the key exchange (message 31 for every method of §4.2)
+holds `string K_S` (the host key), `string Q_S` or `mpint f`, and
+`string signature of H` [RFC 4253 §8, RFC 5656 §4]. A small reader wraps
+the connection below x/crypto and reads a copy of what the server sends:
+
+1. Skip lines until the one that starts `SSH-` [RFC 4253 §4.2]. At most
+   64 KiB in all [choice].
+2. Read binary packets: `uint32 packet_length`, `byte padding_length`,
+   the payload, the padding [RFC 4253 §6]. `packet_length` is at most
+   35000 [RFC 4253 §6.1]. `padding_length` must be at least 4 and less
+   than `packet_length` [RFC 4253 §6].
+3. For a payload of type 31: read three strings with nothing after them.
+   Keep the first and the third as a candidate. Keep at most 4 candidates
+   [choice].
+4. At message 21 from the server, stop for ever. The bytes after it are
+   encrypted.
+
+The reader never changes a byte and never returns an error to x/crypto.
+A malformed packet only stops the reader, with no candidate. Then there
+is no bind, so the agent is off. The connection itself does not change:
+x/crypto reads and checks the same bytes on its own.
+
+After `NewClientConn` returns, a candidate is the bind's signature only
+if:
+
+- its `K_S` is byte for byte the host key that `HostKeyCallback` saw and
+  that known_hosts accepted, and
+- the host key verifies the signature over `SessionID()`.
+
+That is the same check that `agent.ParseBind` makes on a captured bind.
+x/crypto has already verified a signature by this key over H, so a
+candidate that passes is the server's signature over H. The client then
+builds the frame with `is_forwarding = 1`, reads it back with
+`agent.ParseBind` as a self-check, and pins the key with `agent.Pin`, as
+for a captured bind (`bootstrap.md` §8 step 5). The `Forwarder` and the
+replay do not change (`agent.md` §3).
+
+The bind with `is_forwarding = 0` for authentication (§4.3) needs the
+session identifier before `NewClientConn` returns. The data that a
+public-key signature covers starts with `string session identifier`
+[RFC 4252 §7]. So the signer wrapper reads it from the data that
+x/crypto asks it to sign. It verifies a candidate against it as above,
+and sends the bind on the agent connection before the first signature.
+With no verified candidate, it sends no bind, and the agent decides.
+
+- Trust: the same as today's capture, or more. The bind comes from our
+  own connection to a host whose key known_hosts accepts. No server code
+  touches it. The capture's state machine (`agent.md` §2.2) defends
+  against frames from the server. Here there are none to defend against.
+- Cost: about 150 lines and a fuzz target (§9). It depends on the SSH
+  wire format, which is an RFC, not on x/crypto's internals. A new key
+  exchange method with another reply message must be added to the list
+  of §4.2 and to the reader. The list is ours, so x/crypto cannot add one
+  without us.
+- It needs no fork, no new dependency, and no change of D25's rule. It
+  needs a change of D25's words: "the bind captured from the system ssh"
+  becomes "the bind of the bootstrap's SSH connection: captured from the
+  system ssh, or made by mosey's own SSH from its own key exchange".
+  That is Dan's decision (§10, question 1).
+
+**(b) A fork of x/crypto with the signature exposed.** For example
+`kexResult.Signature` kept in the connection, and a method on
+`ssh.Client` that returns it. `go.mod` uses it with `replace`.
+
+- Cost: mosey then maintains a fork of a security library. Each
+  x/crypto release, and each security fix, needs a rebase. The `replace`
+  applies to every package in the module, so all of mosey uses the fork.
+  The change is small (about 20 lines).
+
+**(c) A change upstream in x/crypto.** A Go proposal to expose the
+signature, or the parts of a session-bind.
+
+- Cost: the proposal process. It can take months, and it can be refused.
+  Until then, mosey needs (a), (b) or (e). It is worth doing next to (a)
+  or (b): if it lands, the reader of (a) goes.
+
+**(d) Forward with no bind,** as `ssh -A` did before OpenSSH 8.9.
+
+- This weakens D25. The agent cannot tell this connection from a local
+  one. Keys with destination constraints stop working or, with an agent
+  that does not check, lose their protection. D25 says: no trustworthy
+  bind, no agent. **Not acceptable.** It is listed only to be complete.
+
+**(e) The agent off on the Go path.**
+
+- It keeps D25. Cost: Android and Windows get no agent forwarding until
+  (a), (b) or (c) lands. Dan's daily use on Linux does not change: the
+  system ssh stays the default.
+
+**Recommendation:** (a), with (c) next to it. Until Dan answers, the
+parser and the client are built with (e): the agent is off on the Go
+path, and the client says so once on stderr (`agent.md` §2.4). Agent
+forwarding is the last part of S10, so it waits for the answer.
+
+### 6.4 The agent on the bootstrap's own SSH connection
+
+The system path runs ssh with `ForwardAgent` set to the capture socket.
+So sshd sets `SSH_AUTH_SOCK`, and the launcher triggers the bind
+(`bootstrap.md` §8, "Server"). The Go path keeps the launcher as it is:
+
+- When the agent is on, `Exec` sends `auth-agent-req@openssh.com`
+  with want-reply [ssh: draft-miller-ssh-agent]. A refusal means the
+  server has `AllowAgentForwarding no`. Then the agent is off, as with
+  `ssh -A` (`agent.md` §1).
+- The client accepts the `auth-agent@openssh.com` channels that the
+  server opens on this connection. It never connects them to the user's
+  agent: the bootstrap connection is short, and mosey's own agent
+  channel does the forwarding (`agent.md` §3). A stub answers on each
+  channel: `SSH_AGENTC_REQUEST_IDENTITIES` gets an identities answer
+  with 0 keys, and every other message gets `SSH_AGENT_FAILURE`. Frames
+  are read with `MaxCaptureFrame` as the bound. At most 4 channels and 16
+  frames on each [choice]. The launcher's trigger then reads its one
+  answer, as it does from the capture today.
+
+### 6.5 How the client gets the bind
+
+The Go path's `Cmd` has one more method, which the client finds with a
+type assertion:
+
+```go
+// SessionBind is the bind of this connection with is_forwarding = 1,
+// verified (§6.3), or an error that says why there is none.
+SessionBind() (agent.Bind, error)
+```
+
+The client calls it after the credential line, where it now calls
+`finishCapture`. Then it pins the key and sets up the `Forwarder`, as
+today. With no capture, `Pid` is not needed.
+
+---
+
+## 7. `ProxyCommand`
+
+On a desktop [§5]:
+
+- Run `/bin/sh -c 'exec COMMAND'`, as ssh does with the user's shell
+  [ssh: `ssh_config(5)`: ssh runs it with `exec` so that no shell stays].
+  `COMMAND` is the expanded value (§3.3). The plan says `sh -c`.
+  `/bin/sh` is the same on Linux and macOS, and does not depend on the
+  user's `$SHELL`.
+- Its stdin and stdout are the connection. A small `net.Conn` wraps the
+  two pipes. `RemoteAddr` is a `net.Addr` that names the command, for
+  messages only.
+- Its stderr goes to the `Cmd`'s stderr, through the client's filter
+  (`bootstrap.md` §6.5). So the wake-on-LAN message "dan-desktop is not
+  answering; waking it through the gateway" reaches the user, as with
+  ssh.
+- The environment is the client's. With `ExecRequest.Batch` (R3's
+  reconnect), the proxy runs in a new session (`Setsid`), with
+  `SSH_ASKPASS_REQUIRE=never`, as the system ssh runs today
+  (`bootstrap.md` §9.2.2). So nothing it starts can open `/dev/tty`.
+- When the connection ends, close both pipes, send SIGTERM, and wait for
+  the process. After 1 s [choice], send SIGKILL.
+- `ProxyCommand none` is no proxy.
+
+Android has no shell for the app. The wake-on-LAN host uses
+`ProxyCommand`, so Android needs another way later. For example: a magic
+packet over UDP, a wait, then a direct connection [§5]. This step does
+not build it. On Android and Windows, `proxy_other.go` returns
+`errors.ErrUnsupported`, and the message says that `ProxyCommand` does
+not work on this platform yet.
+
+---
+
+## 8. The user's ssh options on the Go path
+
+`bootstrap.SplitSSHOptions` gives the options in normal form
+(`bootstrap.md` §2.1). The Go path takes:
+
+| Option | Meaning |
+|---|---|
+| `-o KEYWORD=VALUE` | a line of config, before every file (§3.2). The keyword must be in §3.1, or the ignored class of §3.5 |
+| `-p PORT` | `Port` |
+| `-l USER` | `User` |
+| `-i FILE` | an `IdentityFile`, before those of the files |
+| `-F FILE` | the config file, in place of `~/.ssh/config` and the system file |
+| `-A`, `-a` | as today (`bootstrap.md` §5) |
+
+Every other option that the system path passes on (`-4 -6 -C -K -k -q
+-v -x -B -b -c -E -I -J -m -P`) is a usage error on the Go path:
+`mosey: ssh option -J is not supported by mosey's own SSH`. A later step
+can add one when it is needed.
+
+---
+
+## 9. Tests
+
+Test names say what is true. No test sleeps or uses wall-clock time to
+force an order. No test reads `~/.ssh`, `/etc/ssh/ssh_config`, the real
+known_hosts or the real agent: `Env` and `-F` replace all of them, and
+`HOME` is `t.TempDir()`.
+
+**`sshconfig`, unit tests.** First match wins. `Host` with several
+patterns and `!`. `%h` in `HostName`. `%h %p %r %%` in `ProxyCommand`.
+An unknown token is an error. `Include` with a glob, a relative path, a
+`Host` inside the included file, a loop, and the depth bound. An
+unsupported directive in a block that applies is an error. In a block
+that does not apply, it is not. Dan's nix-config shape as a fixture:
+`dan-blade dan-desktop` with `HostName %h.lan`, `.pub` identity files,
+`UserKnownHostsFile none`, and a `ProxyCommand` with `%h %p`.
+
+**`sshconfig`, agreement with ssh.** Where `ssh` exists, a table test
+runs `ssh -F FILE -G HOST` (`-F` makes ssh skip the system file) and
+compares `hostname`, `port`, `user`, `identityfile`,
+`userknownhostsfile`, `globalknownhostsfile`, `proxycommand` and
+`forwardagent` with ours. The fixtures use absolute paths only, because
+ssh expands `~` from the password database, not from `HOME`. It skips
+cleanly with no `ssh`.
+
+**Fuzz targets** (each one runs for some minutes before it lands; the
+commit message has the duration and the exec count):
+
+| Target | Input | Invariant |
+|---|---|---|
+| `FuzzParse` (sshconfig) | a config file | no panic; an accepted file, printed back in normal form and parsed again, gives the same `Resolved` |
+| `FuzzMatch` (sshconfig) | a pattern and a host | agrees with a reference matcher built on `regexp` |
+| `FuzzExpand` (sshconfig) | a value with tokens | an error, or a result with no `%` sequence left but the `%` of `%%` |
+| `FuzzKexTap` (sshclient) | bytes from a server | no panic; the bytes passed on equal the bytes read; every candidate comes from a type-31 packet before the server's message 21; memory is bounded |
+| `FuzzHostKeyAlgorithms` (sshclient) | a known_hosts file | every algorithm comes from a plain key that the file lists for the host; an empty result is "unknown host" |
+| `FuzzAgentStub` (sshclient) | frames on a trigger channel | each answer is a 0-key identities answer or a failure; the bounds hold |
+
+**`sshclient`, in process.** An x/crypto server on a `net.Pipe`: the
+tap's verified signature equals the one the server made, for each key
+exchange method of §4.2; a forged signature in the reply is refused by
+x/crypto and gives no bind; a host key that known_hosts does not list
+fails before authentication.
+
+**End to end** (`internal/e2e`). A throwaway unprivileged `sshd` on
+127.0.0.1, with throwaway host and user keys and a throwaway agent, all
+under `t.TempDir()`, as the existing e2e tests do. It skips cleanly when
+`sshd` is absent.
+
+- `mosey` with `OwnSSH` starts a session and runs a command.
+- An unknown host fails with exit 255 and the message of §5.3, and no
+  prompt.
+- A changed host key fails.
+- A server with an Ed25519 key and an RSA key, where known_hosts lists
+  only the RSA key, connects (§5.2).
+- `ProxyCommand` that runs the test binary as a relay to sshd's port (no
+  `nc` needed) connects, and its stderr reaches the client's stderr.
+- With the agent on, and with (a) chosen: a real `ssh-agent`, where it
+  exists, accepts the replayed bind, and a key added with a destination
+  constraint for the throwaway host signs over the forwarded agent.
+
+---
+
+## 10. Questions for Dan
+
+1. **The session-bind (§6.3).** x/crypto does not expose the server's
+   signature over H. Options: (a) read it from the plain first key
+   exchange and verify it; (b) a fork of x/crypto; (c) a change
+   upstream; (d) no bind, which D25 forbids; (e) agent off on the Go
+   path. Recommended: (a), with (c) next to it, and a change of D25's
+   words to "the bind of the bootstrap's SSH connection, captured from
+   the system ssh or made by mosey's own SSH". Until the answer, the Go
+   path has the agent off (e).
+2. **Two directives more than §5 lists:** `GlobalKnownHostsFile` (NixOS
+   names the system known hosts with it) and `Port`. Recommended: yes.
+3. **How Dan turns on the Go path on a desktop** to try it in daily use.
+   This document adds only `app.Options.OwnSSH`, for builds and tests.
+   An environment variable (for example `MOSEY_SSH=go`) is not a CLI
+   flag, but it is a user setting. Is one wanted?
+4. **`StrictHostKeyChecking no` and `accept-new`** act as `yes` on the
+   Go path (§5.3), which is stricter than ssh. Recommended: keep it so.
+5. **Encrypted key files with no copy in the agent** are skipped, with
+   no passphrase prompt (§4.3). Recommended: keep it so for v1.
