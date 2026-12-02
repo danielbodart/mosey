@@ -1,0 +1,7 @@
+go test fuzz v1
+[]byte("0")
+rune('i')
+rune('\f')
+byte('\x01')
+byte('\x13')
+byte(']')
