@@ -1,0 +1,27 @@
+{
+  "version": "0.457.324",
+  "assets": {
+    "x86_64-linux": {
+      "url": "https://github.com/danielbodart/mosey/releases/download/v0.457.324/mosey-0.457.324-linux-amd64",
+      "hash": "sha256-6P4GX+lIvmUW6ueP2eoeWUhuQtOKsUfuh5XrlzbaqwI="
+    },
+    "aarch64-linux": {
+      "url": "https://github.com/danielbodart/mosey/releases/download/v0.457.324/mosey-0.457.324-linux-arm64",
+      "hash": "sha256-xI3z6D3NnvtGSYYiybzG7f6vgBo+T274JCkBXhRtPHo="
+    },
+    "x86_64-darwin": {
+      "url": "https://github.com/danielbodart/mosey/releases/download/v0.457.324/mosey-0.457.324-darwin-amd64",
+      "hash": "sha256-ZpNlyuLVN7cQP5KrfvQ37f3BURVBbNj6k84irnRdoBU="
+    },
+    "aarch64-darwin": {
+      "url": "https://github.com/danielbodart/mosey/releases/download/v0.457.324/mosey-0.457.324-darwin-arm64",
+      "hash": "sha256-4X4q4oKZPyXUZ/vidZ0T4wGRVO6M8I7Q9YQsNRpBJl8="
+    }
+  },
+  "gui": {
+    "x86_64-linux": {
+      "url": "https://github.com/danielbodart/mosey/releases/download/v0.457.324/moseygui-0.457.324-linux-amd64",
+      "hash": "sha256-F6ViVxfA3wofBDlA/ydPbcClBpV3CifmGL+Ha2fXBWs="
+    }
+  }
+}
