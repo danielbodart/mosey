@@ -123,25 +123,32 @@ const barPad = unit.Dp(4)
 // writes the far home as "~", from the grid's Home, which the server
 // measures (docs/spec/screen.md §4.9). For a server that does not, a
 // local session falls back to this user's home; in a remote one the path
-// shows in full.
+// shows in full. The host and this machine's name are also what the bar
+// shows as the host when the shell names none (titlebar.Host), and where
+// a new window opens (newwindow.go).
 func (w *window) SetRemote(host string) {
 	home, _ := os.UserHomeDir()
 	name, _ := os.Hostname()
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.remote = host != ""
-	w.homes = titlebar.Homes(w.remote, home, name)
+	w.remote, w.here = host, name
+	w.homes = titlebar.Homes(host != "", home, name)
+}
+
+// barFacts is the bar's facts for the newest screen. The caller holds
+// w.mu.
+func (w *window) barFacts() titlebar.State {
+	if w.grid == nil {
+		return titlebar.State{Remote: w.remote, Here: w.here}
+	}
+	return titlebar.StateOf(w.grid, w.homes, w.remote, w.here)
 }
 
 // header is what the bar shows for the newest screen.
 func (w *window) header() titlebar.Header {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	var s titlebar.State
-	if w.grid != nil {
-		s = titlebar.StateOf(w.grid, w.homes)
-	}
-	return titlebar.Bar(s, w.remote)
+	return titlebar.Bar(w.barFacts())
 }
 
 // barHeight is the bar's height in pixels: two lines and their padding,

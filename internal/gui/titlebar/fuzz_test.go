@@ -14,10 +14,11 @@ import (
 // they are, each line is valid UTF-8 with only printable runes and no
 // space at either end, and each line is bounded. A joiner sits only
 // between two visible runes. The cleaned title is also stable: cleaning
-// it again changes nothing. The bar is blue only for a name that shows.
-// The far home is attacker input too. The subtitle fitted to any width is
-// the whole one or no wider than the width; it keeps the name, and ends
-// with the end of the directory or with "…".
+// it again changes nothing. The bar is blue only for a name that shows,
+// and a blue bar always shows a host. The far home is attacker input too.
+// The subtitle fitted to any width is the whole one or no wider than the
+// width; it keeps the host, and ends with the end of the directory or
+// with "…".
 func FuzzBarShowsOnlyPrintableBoundedText(f *testing.F) {
 	f.Add("vim", "file://h/home/dan/src", "fedora", "blade", true, "/home/dan", 20)
 	f.Add("a\x1b]0;x\x07\u202e", "file://h/a%1B%E2%80%AE", "\u2066n", "", false, "/a\x1b", 3)
@@ -30,7 +31,7 @@ func FuzzBarShowsOnlyPrintableBoundedText(f *testing.F) {
 			Title: title, Cwd: cwd, Container: screen.Container{Name: name},
 			Root: root, FarRemote: far, Home: home, Homes: homes,
 		}
-		h := Bar(s, false)
+		h := Bar(s)
 		check := func(what, line string, max int) {
 			if len(line) > max {
 				t.Fatalf("%s is %d bytes, more than %d: %q", what, len(line), max, line)
@@ -69,12 +70,13 @@ func FuzzBarShowsOnlyPrintableBoundedText(f *testing.F) {
 		if root && h.Kind != Root {
 			t.Fatalf("root shows as %v", h.Kind)
 		}
-		// Blue always has a name before the directory (§3.1).
 		if container := Text(name) != ""; !root && container != (h.Kind == Container) {
 			t.Fatalf("name %q gives kind %v", name, h.Kind)
 		}
-		if h.Kind == Container && !strings.HasPrefix(h.Subtitle, Text(name)) {
-			t.Fatalf("container subtitle %q does not start with the name", h.Subtitle)
+		// Blue always shows where the shell is (Host).
+		host := Host(s)
+		if h.Kind == Container && (host == "" || !strings.HasPrefix(h.Subtitle, host)) {
+			t.Fatalf("container subtitle %q does not start with a host (%q)", h.Subtitle, host)
 		}
 		max %= 2 * MaxLine
 		fit := h.Fit(max, utf8.RuneCountInString)
@@ -89,7 +91,7 @@ func FuzzBarShowsOnlyPrintableBoundedText(f *testing.F) {
 			}
 			rest, ok := strings.CutPrefix(fit, prefix+ellipsis)
 			if !ok {
-				t.Fatalf("%q fitted to %q lost the name %q or the …", h.Subtitle, fit, h.name)
+				t.Fatalf("%q fitted to %q lost the host %q or the …", h.Subtitle, fit, h.name)
 			}
 			if !strings.HasSuffix(h.dir, rest) {
 				t.Fatalf("%q fitted to %q does not end as the directory %q", h.Subtitle, fit, h.dir)

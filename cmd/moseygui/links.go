@@ -2,6 +2,7 @@ package main
 
 import (
 	"image"
+	"image/color"
 	"log"
 	"os/exec"
 	"runtime"
@@ -96,7 +97,7 @@ func (w *window) openMenu(link bool, url string) {
 			names[i] = it.String()
 		}
 		m := ls.menu
-		keylogf("menu open items=%s at %v,%v size %vx%v", strings.Join(names, ","), m.X, m.Y, m.W, m.H)
+		keylogf("menu open items=%s at %v,%v size %vx%v pad %v row %v", strings.Join(names, ","), m.X, m.Y, m.W, m.H, m.Pad, m.Row)
 	}
 }
 
@@ -218,28 +219,44 @@ func (w *window) drawLink(gtx layout.Context, v view) {
 	w.drawText(gtx, run{x: 0, w: n, style: st, text: []byte(text[:n])}, y)
 }
 
-// drawMenu draws the open menu over everything else. The item under the
-// pointer has the search match's colours, so the user sees what a click
-// runs.
+// The menu's colours, over the theme's Selection colour: a thin light
+// edge, a soft shadow, a light hover on a row, and the shortcuts dimmer
+// than the labels, as libadwaita's "dim-label" (55%).
+var (
+	menuEdge   = color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x1c}
+	menuShadow = color.NRGBA{A: 0x60}
+	menuHover  = color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x1c}
+	menuDim    = color.NRGBA{R: theme.Foreground.R, G: theme.Foreground.G, B: theme.Foreground.B, A: 0x8c}
+)
+
+// drawMenu draws the open menu over everything else: a rounded box with
+// a margin round its rows, each label at the left and its shortcut at
+// the right. The row under the pointer is lighter, so the user sees what
+// a click runs.
 func (w *window) drawMenu(gtx layout.Context) {
 	ls := &w.linking
 	if !ls.open {
 		return
 	}
 	m := ls.menu
-	_, hover, hit := m.At(w.pointer.pos.X, w.pointer.pos.Y)
+	r := int(m.Pad)
 	box := image.Rect(int(m.X), int(m.Y), int(m.X+m.W), int(m.Y+m.H))
-	paint.FillShape(gtx.Ops, theme.Selection, clip.Rect(box).Op())
-	itemH := m.H / float32(len(m.Items))
+	edge := gtx.Dp(1)
+	paint.FillShape(gtx.Ops, menuShadow, clip.UniformRRect(box.Add(image.Pt(0, 2*edge)), r).Op(gtx.Ops))
+	paint.FillShape(gtx.Ops, menuEdge, clip.UniformRRect(box, r).Op(gtx.Ops))
+	paint.FillShape(gtx.Ops, theme.Selection, clip.UniformRRect(box.Inset(edge), max(r-edge, 0)).Op(gtx.Ops))
+	_, hover, hit := m.At(w.pointer.pos.X, w.pointer.pos.Y)
 	for i, it := range m.Items {
-		st := cellStyle{fg: theme.Foreground, bg: theme.Selection}
-		y := m.Y + float32(i)*itemH
+		x0, y0, x1, y1 := m.RowRect(i)
 		if hit && i == hover {
-			st.fg, st.bg = theme.Background, theme.Match
-			paint.FillShape(gtx.Ops, st.bg, clip.Rect(image.Rect(int(m.X), int(y), int(m.X+m.W), int(y+itemH))).Op())
+			row := image.Rect(int(x0), int(y0), int(x1), int(y1))
+			paint.FillShape(gtx.Ops, menuHover, clip.UniformRRect(row, r/2).Op(gtx.Ops))
 		}
-		label := it.String()
-		w.drawTextAt(gtx, run{w: len(label), style: st, text: []byte(label)}, f32.Pt(m.X+m.Pad, y))
+		// The text is one cell high, in the middle of its row.
+		y := y0 + (m.Row-float32(w.cellH))/2
+		label, key := it.String(), it.Shortcut()
+		w.drawTextAt(gtx, run{w: len(label), style: cellStyle{fg: theme.Foreground}, text: []byte(label)}, f32.Pt(m.LabelX(), y))
+		w.drawTextAt(gtx, run{w: len(key), style: cellStyle{fg: menuDim}, text: []byte(key)}, f32.Pt(m.ShortcutX(it), y))
 	}
 }
 

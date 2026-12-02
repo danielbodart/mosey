@@ -9,8 +9,8 @@
 # (§3.3), a fifth the scrollback, its search and the wheel on the
 # alternate screen (§3.2), a sixth Ctrl+Shift+V, the clipboard and
 # bracketed paste (§3.3), a seventh the links and the right-click menu
-# (G15, §3.6, §3.3), then a file drop (§3.6), and last the title bar
-# (§3.1) and the states that sway sets (G14). It saves the screenshots
+# (G15, §3.6, §3.3), then a file drop (§3.6), the title bar (§3.1),
+# the states that sway sets (G14), and last Ctrl+Shift+N (§3.6). It saves the screenshots
 # as OUT/moseygui.png, OUT/moseygui-kitty.png, OUT/moseygui-mouse.png,
 # OUT/moseygui-select.png, OUT/moseygui-scroll.png,
 # OUT/moseygui-less.png, OUT/moseygui-paste.png,
@@ -567,7 +567,8 @@ finish
 #   - an OSC 8 link to a mailto: URL on the text mail-text-N. The screen
 #     keeps it, but G15 opens only http and https.
 # The key log says which link the pointer is on ("link hover url=...")
-# and where the menu shows ("menu open items=... at X,Y size WxH").
+# and where the menu shows ("menu open items=... at X,Y size WxH pad P
+# row R").
 #   - The pointer on each line shows its link, and no link on the third.
 #   - A Ctrl+click on the plain URL opens it without the ")." after it.
 #     A Ctrl+click on the mailto: link opens nothing. A Ctrl+click on the
@@ -628,13 +629,14 @@ want=$(printf '1 https://plain.example/a-%s\n1 https://osc8.example/b-%s' "$n" "
 [ "$(cat "$opened")" = "$want" ] || fail "the opener got $(cat "$opened"), not $want"
 
 # menuat ROW: move the pointer to the middle of row ROW of the menu that
-# opened last. Each row is one cell high (internal/gui/menu).
+# opened last. The rows start below a margin of P pixels, and each is R
+# pixels high (internal/gui/menu).
 menuat() {
   local m
-  m=$(grep 'keylog: menu open ' "$log" | tail -1 | sed -n 's/.* at \([0-9.]*\),\([0-9.]*\) size \([0-9.]*\)x[0-9.]*$/\1 \2 \3/p')
+  m=$(grep 'keylog: menu open ' "$log" | tail -1 | sed -n 's/.* at \([0-9.]*\),\([0-9.]*\) size \([0-9.]*\)x[0-9.]* pad \([0-9.]*\) row \([0-9.]*\)$/\1 \2 \3 \4 \5/p')
   [ -n "$m" ] || fail "no menu position in the key log"
   # shellcheck disable=SC2046 # two numbers, x and y
-  pointer move $(awk -v r="$1" -v m="$m" -v s="$size" 'BEGIN { split(m, a, " "); split(s, c, " "); printf "%d %d", a[1] + a[3] / 2, a[2] + (r + 0.5) * c[2] }')
+  pointer move $(awk -v r="$1" -v m="$m" 'BEGIN { split(m, a, " "); printf "%d %d", a[1] + a[3] / 2, a[2] + a[4] + (r + 0.5) * a[5] }')
 }
 # rightclick: a right-click at the pointer.
 rightclick() {
@@ -775,12 +777,17 @@ wait "$gui" || status=$?
 # script then waits for a line, because the shell's prompt may set the
 # title again. The harness types Enter when it has checked the bar.
 #   - The first script sets a container name with OSC 666: the second
-#     line is box-N · ~/bar-N, and the bar is blue.
+#     line is box-N · ~/bar-N, and the bar is blue. The OSC 7 host is
+#     localhost, which in a container is the container.
 #   - The second clears the container and sets a nested client's remote
-#     mark: the bar is purple.
+#     mark: the bar is purple, and the host is the nested client's,
+#     far-N.
 #   - The third sets the container again and a directory too long for
 #     the bar: the second line keeps box-N and the path's last part, and
 #     "…" takes the place of the path's start.
+#   - The fourth clears the container and writes OSC 7 with a host of
+#     its own, as a shell does after ssh: the second line is
+#     other-N · /tmp.
 # Before the script, the bar is local, dark grey. Root is the server's
 # measure of the pty (docs/spec/screen.md §4.8). A program cannot set it,
 # and the harness has no root, so only internal/gui/titlebar's tests
@@ -831,9 +838,10 @@ waitfor "the local bar" kind local
 waitfor "the local bar's colour" shown local
 grep 'keylog: bar title=' "$log" | tail -1 | grep -q 'colour=2e2e32$' || fail "the local bar is not Adwaita's dark grey"
 title="printf '\\033]0;bar-title-$n\\007\\033]7;file://far-$n%s/bar-$n\\033\\\\' \"\$HOME\""
+# A container writes its own host name in OSC 7, as chase does.
 printf '%s\n' \
   "printf '\\033]666;vte.container.name=box-$n\\033\\\\'" \
-  "$title" "head -n 1 >/dev/null" >"$HARNESS_DIR/container.sh"
+  "${title/far-/box-}" "head -n 1 >/dev/null" >"$HARNESS_DIR/container.sh"
 printf '%s\n' \
   "printf '\\033]666;vte.container.\\033\\\\'" \
   "printf '\\033]666;vte.ext.mosey.remote=far-$n\\033\\\\'" \
@@ -843,7 +851,7 @@ printf '%s\n' \
 long=$(printf 'abcdefghij/%.0s' $(seq 24))last-$n
 printf '%s\n' \
   "printf '\\033]666;vte.container.name=box-$n\\033\\\\'" \
-  "printf '\\033]0;bar-title-$n\\007\\033]7;file://far-$n%s/$long\\033\\\\' \"\$HOME\"" \
+  "printf '\\033]0;bar-title-$n\\007\\033]7;file://box-$n%s/$long\\033\\\\' \"\$HOME\"" \
   "head -n 1 >/dev/null" >"$HARNESS_DIR/long.sh"
 wtype "sh $HARNESS_DIR/container.sh" -k Return
 waitfor "the container bar" bar container "bar-title-$n" "box-$n · ~/bar-$n"
@@ -852,8 +860,7 @@ grim "$out/moseygui-bar.png"
 wtype -k Return
 waitfor "prompt after the container script" prompt
 wtype "sh $HARNESS_DIR/remote.sh" -k Return
-# shellcheck disable=SC2088 # the bar shows a tilde, not a path
-waitfor "the remote bar" bar remote "bar-title-$n" "~/bar-$n"
+waitfor "the remote bar" bar remote "bar-title-$n" "far-$n · ~/bar-$n"
 waitfor "the remote bar's colour" shown remote
 wtype -k Return
 waitfor "prompt after the remote script" prompt
@@ -868,6 +875,11 @@ cut() {
 waitfor "the long path cut at its start" cut
 wtype -k Return
 waitfor "prompt after the long script" prompt
+printf '%s\n' "printf '\\033]666;vte.container.\\033\\\\'" "$title" "printf '\\033]7;file://other-$n/tmp\\033\\\\'" "head -n 1 >/dev/null" >"$HARNESS_DIR/other.sh"
+wtype "sh $HARNESS_DIR/other.sh" -k Return
+waitfor "the bar with the shell's host" bar remote "bar-title-$n" "other-$n · /tmp"
+wtype -k Return
+waitfor "prompt after the host script" prompt
 
 
 # A drag on the bar's left end moves the window. The Gio fork asks sway
@@ -1081,4 +1093,47 @@ waitfor "the floating window" tiled false
 waitfor "the bar after the tiling" csd
 finish
 
-echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, title bar, window buttons, cursor blink, cursor shapes); screenshots in $out"
+# Ctrl+Shift+N opens a new window where the shell is, as in GNOME Console
+# (§3.6, internal/gui/newwindow). A script writes OSC 7 with a directory
+# on this machine: the bar shows this machine's name before it. Then
+# Ctrl+Shift+N starts a new moseygui in that directory, as the leader of
+# a session of its own. The key log shows that it gets no MOSEY_FROM.
+# mosey makes its processes non-dumpable (internal/nocore), so /proc
+# does not show their directory. The new window has the same environment,
+# so it writes the same key log and screen file. sway gives it the
+# keyboard, so the harness types pwd there, and then exit, which ends
+# it. A shell that names another host gives MOSEY_FROM instead:
+# newwindow's tests check that, because here the new window would need
+# ssh to that host.
+log="$out/moseygui-newwindow.log"
+start
+nw="$HARNESS_DIR/new-$n"
+mkdir -p "$nw"
+printf '%s\n' "printf '\\033]7;file://localhost%s\\033\\\\' '$nw'" >"$HARNESS_DIR/here.sh"
+wtype "sh $HARNESS_DIR/here.sh" -k Return
+waitfor "the bar with this machine's name" grep -qF "subtitle=\"$(uname -n) · $nw\"" "$log"
+waitfor "prompt after the directory script" prompt
+wtype -M ctrl -M shift n -m shift -m ctrl
+waitfor "the new window's start" counted 'new window ' 1
+grep 'keylog: new window ' "$log" | tail -1 |
+  grep -qF "args=[\"-new\" \"-close-if-idle\"] from=\"\" dir=\"$nw\"" ||
+  fail "the new window started as: $(grep 'keylog: new window ' "$log" | tail -1)"
+# other: the pid of a moseygui window that is not the first.
+other() { swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(.app_id? == "moseygui" and .pid? != $pid) | .pid' | head -1; }
+newwin() { [ -n "$(other)" ]; }
+waitfor "the new window" newwin
+new=$(other)
+[ "$(ps -o sid= -p "$new" | tr -d ' ')" = "$new" ] || fail "the new window does not lead its session"
+waitfor "the new window's keys" counted 'keys ready=true' 2
+waitfor "the new window's prompt" prompt
+wtype "pwd" -k Return
+waitfor "the new window's directory" line "$nw"
+wtype "exit" -k Return
+gone() { ! kill -0 "$new" 2>/dev/null; }
+waitfor "the new window's end" gone
+swaymsg "[pid=$gui] kill" >/dev/null
+status=0
+wait "$gui" || status=$?
+[ "$status" -eq 0 ] || fail "moseygui ended with status $status after the new window"
+
+echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, title bar, window buttons, cursor blink, cursor shapes, new window); screenshots in $out"

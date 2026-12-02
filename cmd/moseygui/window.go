@@ -107,10 +107,11 @@ type window struct {
 	// wrapUntil is when the search bar stops showing "wrapped", after a
 	// step that went round an end (§3.2).
 	wrapUntil time.Time
-	// remote is the client's own remote fact, and homes the homes that
-	// the directory line knows (SetRemote in bar.go).
-	remote bool
-	homes  map[string]string
+	// remote is the client's own remote fact: the host as the user typed
+	// it, or "" for this machine. here is this machine's name, and homes
+	// the homes that the directory line knows (SetRemote in bar.go).
+	remote, here string
+	homes        map[string]string
 	// desk is the desktop's settings (desktop.Default until the settings
 	// portal gives them, settings_linux.go). buttonsForced says that
 	// MOSEYGUI_BUTTONS set the buttons, so the portal's layout does not

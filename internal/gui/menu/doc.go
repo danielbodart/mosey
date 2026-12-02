@@ -3,7 +3,7 @@
 //
 // §3.3: "Right-click menu: Copy, Paste, and Open link when the pointer is
 // on a link." Gio has no context menu, so the window draws this one
-// itself. The window gives the pointer's position, the cell size and the
+// itself. Each item shows its shortcut at the right, as GTK menus do. The window gives the pointer's position, the cell size and the
 // window size. The menu gives back the rectangle to draw and the item
 // under a point. The window does the drawing and the actions.
 //

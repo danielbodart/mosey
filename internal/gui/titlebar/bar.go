@@ -2,6 +2,7 @@ package titlebar
 
 import (
 	"image/color"
+	"strings"
 
 	"github.com/danielbodart/mosey/internal/screen"
 )
@@ -65,8 +66,9 @@ func (k Kind) Colour() color.NRGBA {
 	return SRGB(OKLCH{L: darkLightness, C: o.C * darkChroma, H: o.H})
 }
 
-// State is the screen state that the bar shows. All of it comes from the
-// grid that the server sends (§3.1), except Homes, which the client knows.
+// State is the screen state that the bar shows. Most of it comes from the
+// grid that the server sends (§3.1). Homes, Remote and Here are what the
+// client knows itself.
 type State struct {
 	// Title is the grid's Title.
 	Title string
@@ -85,10 +87,16 @@ type State struct {
 	// Homes is the home directory of each host the client knows, for
 	// Directory when Home is "".
 	Homes map[string]string
+	// Remote is the client's own remote fact: the host as the user typed
+	// it, or "" for a session on this machine (client.RemoteMarker).
+	Remote string
+	// Here is this machine's host name.
+	Here string
 }
 
-// StateOf is the State of grid g, with the homes the client knows.
-func StateOf(g *screen.Grid, homes map[string]string) State {
+// StateOf is the State of grid g, with what the client knows: the homes,
+// its remote host ("" for this machine) and this machine's name.
+func StateOf(g *screen.Grid, homes map[string]string, remote, here string) State {
 	return State{
 		Title:     g.Title,
 		Cwd:       g.Cwd,
@@ -97,6 +105,8 @@ func StateOf(g *screen.Grid, homes map[string]string) State {
 		FarRemote: g.FarRemote,
 		Home:      g.Home,
 		Homes:     homes,
+		Remote:    remote,
+		Here:      here,
 	}
 }
 
@@ -104,53 +114,82 @@ func StateOf(g *screen.Grid, homes map[string]string) State {
 type Header struct {
 	// Title is the top line: the title that the program sets.
 	Title string
-	// Subtitle is the second line: the directory, or "name · directory"
-	// in a container.
+	// Subtitle is the second line: "host · directory" (Host).
 	Subtitle string
 	Kind     Kind
 	Colour   color.NRGBA
-	// name and dir are the two parts of Subtitle, for Fit.
+	// name (the host) and dir are the two parts of Subtitle, for Fit.
 	name, dir string
 }
 
-// separator goes between the container name and the directory, as in
-// GNOME Console (§3.1).
+// separator goes between the host and the directory, as GNOME Console
+// puts it between a container name and the directory (§3.1).
 const separator = " · "
 
-// Bar is the header for s. remote says the session is on another host:
-// the client knows this itself, from DESTINATION (docs/spec/screen.md
-// §8.8).
-func Bar(s State, remote bool) Header {
-	h := Header{Title: Text(s.Title), Kind: kind(s, remote)}
+// Bar is the header for s. The client's remote fact is s.Remote: the
+// client knows it itself, from DESTINATION (docs/spec/screen.md §8.8).
+func Bar(s State) Header {
+	h := Header{Title: Text(s.Title), Kind: kind(s)}
 	h.Colour = h.Kind.Colour()
 	dir := Directory(s.Cwd, s.Home, s.Homes)
-	h.name, h.dir = Text(s.Container.Name), dir
-	switch name := h.name; {
-	case name == "":
+	h.name, h.dir = Host(s), dir
+	switch host := h.name; {
+	case host == "":
 		h.Subtitle = dir
 	case dir == "":
-		h.Subtitle = name
+		h.Subtitle = host
 	default:
-		h.Subtitle = name + separator + dir
+		h.Subtitle = host + separator + dir
 	}
 	return h
+}
+
+// Host is the host part of the second line: where the shell is, so that
+// the user can always see where a window is connected (Dan, 2026-12-02).
+// It is the first of these that shows something:
+//
+//  1. The host of the OSC 7 URI, when it names a host and not
+//     "localhost". The shell writes it, so it follows a plain ssh to a
+//     host whose shell writes OSC 7 too. A chase container writes its
+//     own name, such as chase-trusted.
+//  2. The container name. Inside a container, "" and "localhost" are
+//     the container itself.
+//  3. A nested client's FarRemote.
+//  4. The client's own remote host.
+//  5. This machine's name.
+//
+// A new window opens on the same host from the same facts
+// (internal/gui/newwindow). The colour stays the only mark that a remote
+// program cannot forge: it may write any host name here, as it may in
+// its prompt.
+func Host(s State) string {
+	if h, ok := uriHost(s.Cwd); ok && h != "" && !strings.EqualFold(h, "localhost") {
+		if h = Text(h); h != "" {
+			return h
+		}
+	}
+	for _, h := range []string{s.Container.Name, s.FarRemote, s.Remote, s.Here} {
+		if h = Text(h); h != "" {
+			return h
+		}
+	}
+	return ""
 }
 
 // kind takes the facts in the priority of docs/spec/screen.md §8.8: root,
 // then container, then remote, then local. A forged container or remote
 // mark can only add a colour lower than root, so it never hides red. The
 // container fact is the mark's name, as Console's container patch reads
-// vte.container.name (§8.8). It is the name that the bar shows: a name
-// that Text cleans to nothing (a space, U+200B) is no container, so blue
-// always has "name · directory" (§3.1). A nested client's FarRemote
-// counts as remote.
-func kind(s State, remote bool) Kind {
+// vte.container.name (§8.8). A name that Text cleans to nothing (a space,
+// U+200B) is no container, so blue always has a host to show (Host). A
+// nested client's FarRemote counts as remote.
+func kind(s State) Kind {
 	switch {
 	case s.Root:
 		return Root
 	case Text(s.Container.Name) != "":
 		return Container
-	case remote || s.FarRemote != "":
+	case s.Remote != "" || s.FarRemote != "":
 		return Remote
 	}
 	return Local

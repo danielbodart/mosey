@@ -56,6 +56,14 @@ on the same host.
   program sets. The second line is the directory, from OSC 7. In a
   container, the second line is `name · ~/path`, with the container name
   from the OSC 666 mark.
+  **Changed by Dan on 2026-12-02:** the second line is always
+  `host · ~/path`, so the user can always see where a window is. The
+  host is the OSC 7 host when it names one other than `localhost`, so a
+  chase container shows `chase-trusted`. Otherwise it is the container
+  name, a nested client's host, the client's own remote host, or this
+  machine's name, in that order (`titlebar.Host`). The far side writes
+  the OSC 7 host, so it is a label only: the colour is the mark to trust.
+  A host that the server measures itself is the next step.
 - **moseygui draws the bar itself** (client-side decorations). The Gio
   fork asks the compositor for this mode (G14).
 - **The bar colour** follows the kgx patches and the
@@ -190,7 +198,8 @@ on the same host.
   selection and does not change the clipboard, and that Ctrl+Shift+V
   pastes text that another program copied.
 - **Right-click menu:** Copy, Paste, and Open link when the pointer is on
-  a link. The window draws it since 2026-12-01 (internal/gui/menu), and
+  a link. Since 2026-12-02 (Dan) each item shows its shortcut at the
+  right, and the menu has a margin, taller rows and rounded corners. The window draws it since 2026-12-01 (internal/gui/menu), and
   the harness checks it. Escape closes it. While the program has the
   mouse, a right-click goes to the program, and Shift+right-click opens
   the menu (§3.4).
@@ -241,6 +250,14 @@ on the same host.
   window does this since 2026-12-01, and the harness checks it. It runs
   xdg-open (open on macOS) with the URL as its one argument, with no
   shell. While the program has the mouse, Ctrl+Shift+click opens a link.
+- **New window (Dan, 2026-12-02):** Ctrl+Shift+N opens a new moseygui
+  where the shell is, as GNOME Console with mosey's patch does. For a
+  shell on this machine, the new window starts in its directory. For a
+  shell on another host, the new window gets the OSC 7 URI in
+  `MOSEY_FROM` and runs as the leader of its own session, so mosey
+  connects to that host (`bootstrap.md` §9.2.4). With no OSC 7 host, it
+  uses the same host as the bar (`internal/gui/newwindow`). A held key
+  opens one window. The harness checks a new window on this machine.
 - **Font zoom:** Ctrl+plus, Ctrl+minus and Ctrl+0. The font stays
   JetBrains Mono. Done on 2026-12-01: Ctrl+= also zooms in, and the
   keypad keys work. The steps go from half size to three times

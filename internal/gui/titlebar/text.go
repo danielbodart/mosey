@@ -110,20 +110,12 @@ func tail(s string) string {
 // session, "" and "localhost" are the remote host, so the local home must
 // not be under them. A host with no entry shows its full path (§3.1).
 func Directory(uri, home string, homes map[string]string) string {
-	const scheme = "file://"
-	if len(uri) < len(scheme) || !strings.EqualFold(uri[:len(scheme)], scheme) {
+	host, ok := uriHost(uri)
+	if !ok {
 		return ""
 	}
-	rest := uri[len(scheme):]
-	slash := strings.IndexByte(rest, '/')
-	if slash < 0 {
-		return ""
-	}
-	host, err := url.PathUnescape(rest[:slash])
-	if err != nil {
-		return ""
-	}
-	path, err := url.PathUnescape(rest[slash:])
+	rest := uri[len("file://"):]
+	path, err := url.PathUnescape(rest[strings.IndexByte(rest, '/'):])
 	if err != nil {
 		return ""
 	}
@@ -131,6 +123,25 @@ func Directory(uri, home string, homes map[string]string) string {
 		home = homes[strings.ToLower(host)]
 	}
 	return tail(tilde(path, home))
+}
+
+// uriHost is the host of an OSC 7 URI (file://host/path), percent-decoded
+// and not yet cleaned. ok is false for a URI that Directory cannot read.
+func uriHost(uri string) (string, bool) {
+	const scheme = "file://"
+	if len(uri) < len(scheme) || !strings.EqualFold(uri[:len(scheme)], scheme) {
+		return "", false
+	}
+	rest := uri[len(scheme):]
+	slash := strings.IndexByte(rest, '/')
+	if slash < 0 {
+		return "", false
+	}
+	host, err := url.PathUnescape(rest[:slash])
+	if err != nil {
+		return "", false
+	}
+	return host, true
 }
 
 // tilde writes home as "~" at the start of path, as a shell prompt does.

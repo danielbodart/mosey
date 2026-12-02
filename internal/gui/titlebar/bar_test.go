@@ -12,23 +12,22 @@ import (
 func TestTheColourFollowsRootThenContainerThenRemoteThenLocal(t *testing.T) {
 	box := screen.Container{Name: "dev"}
 	cases := []struct {
-		s      State
-		remote bool
-		want   Kind
+		s    State
+		want Kind
 	}{
-		{State{}, false, Local},
-		{State{}, true, Remote},
-		{State{FarRemote: "blade"}, false, Remote},
-		{State{Container: box}, true, Container},
-		{State{Root: true, Container: box}, true, Root},
-		{State{Root: true}, false, Root},
+		{State{}, Local},
+		{State{Remote: "blade"}, Remote},
+		{State{FarRemote: "blade"}, Remote},
+		{State{Container: box, Remote: "blade"}, Container},
+		{State{Root: true, Container: box, Remote: "blade"}, Root},
+		{State{Root: true}, Root},
 		// Only the name makes a container, as in Console (screen.md §8.8).
-		{State{Container: screen.Container{Runtime: "podman"}}, false, Local},
+		{State{Container: screen.Container{Runtime: "podman"}}, Local},
 	}
 	for _, c := range cases {
-		h := Bar(c.s, c.remote)
+		h := Bar(c.s)
 		if h.Kind != c.want {
-			t.Errorf("%+v, remote %v: kind %v, want %v", c.s, c.remote, h.Kind, c.want)
+			t.Errorf("%+v: kind %v, want %v", c.s, h.Kind, c.want)
 		}
 		if h.Colour != c.want.Colour() {
 			t.Errorf("%+v: colour %v, want the %v colour", c.s, h.Colour, c.want)
@@ -37,8 +36,8 @@ func TestTheColourFollowsRootThenContainerThenRemoteThenLocal(t *testing.T) {
 }
 
 func TestAForgedMarkNeverHidesRoot(t *testing.T) {
-	s := State{Root: true, Container: screen.Container{Name: "x"}, FarRemote: "y"}
-	if k := Bar(s, true).Kind; k != Root {
+	s := State{Root: true, Container: screen.Container{Name: "x"}, FarRemote: "y", Remote: "z"}
+	if k := Bar(s).Kind; k != Root {
 		t.Errorf("root with forged marks shows %v", k)
 	}
 }
@@ -79,25 +78,63 @@ func TestTheMarkColoursDoNotChange(t *testing.T) {
 	}
 }
 
-func TestTheSecondLineIsTheDirectory(t *testing.T) {
+func TestTheSecondLineIsTheHostAndTheDirectory(t *testing.T) {
 	homes := map[string]string{"blade": "/home/dan"}
-	h := Bar(State{Title: "vim", Cwd: "file://blade/home/dan/src", Homes: homes}, false)
-	if h.Title != "vim" || h.Subtitle != "~/src" {
-		t.Errorf("got %q / %q, want vim / ~/src", h.Title, h.Subtitle)
+	h := Bar(State{Title: "vim", Cwd: "file://blade/home/dan/src", Homes: homes, Here: "blade"})
+	if h.Title != "vim" || h.Subtitle != "blade · ~/src" {
+		t.Errorf("got %q / %q, want vim / blade · ~/src", h.Title, h.Subtitle)
 	}
 }
 
-func TestAContainerPutsItsNameBeforeTheDirectory(t *testing.T) {
+func TestWithNoDirectoryTheSecondLineIsTheHostAlone(t *testing.T) {
+	if got := Bar(State{Here: "blade"}).Subtitle; got != "blade" {
+		t.Errorf("subtitle %q, want blade", got)
+	}
+}
+
+// TestTheHostIsWhereTheShellIs checks Host's order: a host that the OSC 7
+// URI names, then the container name, the nested client's host, the
+// client's own remote host, and this machine's name.
+func TestTheHostIsWhereTheShellIs(t *testing.T) {
+	box := screen.Container{Name: "trusted"}
+	cases := []struct {
+		s    State
+		want string
+	}{
+		{State{Here: "blade"}, "blade"},
+		{State{Cwd: "file:///x", Here: "blade"}, "blade"},
+		{State{Cwd: "file://localhost/x", Here: "blade"}, "blade"},
+		{State{Cwd: "file://LOCALHOST/x", Remote: "far", Here: "blade"}, "far"},
+		{State{Cwd: "file://desk/x", Remote: "far", Here: "blade"}, "desk"},
+		// A plain ssh to a host whose shell writes OSC 7.
+		{State{Cwd: "file://other/x", Here: "blade"}, "other"},
+		// A chase container writes its own host name.
+		{State{Cwd: "file://chase-trusted/x", Container: box, Here: "blade"}, "chase-trusted"},
+		// "localhost" in a container is the container.
+		{State{Cwd: "file://localhost/x", Container: box, Here: "blade"}, "trusted"},
+		{State{FarRemote: "nest", Remote: "far", Here: "blade"}, "nest"},
+		{State{Cwd: "file://%E2%80%8B/x", Here: "blade"}, "blade"},
+		{State{Cwd: "file://a%1Bb/x", Here: "blade"}, "ab"},
+		{State{}, ""},
+	}
+	for _, c := range cases {
+		if got := Host(c.s); got != c.want {
+			t.Errorf("%+v: host %q, want %q", c.s, got, c.want)
+		}
+	}
+}
+
+func TestAContainerShowsItsHost(t *testing.T) {
 	s := State{
 		Cwd:       "file://toolbx/home/dan",
 		Container: screen.Container{Name: "fedora", Runtime: "podman"},
 		Homes:     map[string]string{"toolbx": "/home/dan"},
 	}
-	if got := Bar(s, false).Subtitle; got != "fedora · ~" {
-		t.Errorf("subtitle %q, want %q", got, "fedora · ~")
+	if got := Bar(s).Subtitle; got != "toolbx · ~" {
+		t.Errorf("subtitle %q, want %q", got, "toolbx · ~")
 	}
 	s.Cwd = ""
-	if got := Bar(s, false).Subtitle; got != "fedora" {
+	if got := Bar(s).Subtitle; got != "fedora" {
 		t.Errorf("with no directory, subtitle %q, want fedora", got)
 	}
 }
@@ -107,19 +144,19 @@ func TestStateOfTakesTheGridsFacts(t *testing.T) {
 	g.Title, g.Cwd, g.Root, g.FarRemote = "t", "file:///", true, "h"
 	g.Container = screen.Container{Name: "c"}
 	homes := map[string]string{"": "/root"}
-	s := StateOf(g, homes)
-	if s.Title != "t" || s.Cwd != "file:///" || !s.Root || s.FarRemote != "h" || s.Container.Name != "c" || s.Homes[""] != "/root" {
+	s := StateOf(g, homes, "far", "here")
+	if s.Title != "t" || s.Cwd != "file:///" || !s.Root || s.FarRemote != "h" || s.Container.Name != "c" || s.Homes[""] != "/root" || s.Remote != "far" || s.Here != "here" {
 		t.Errorf("StateOf gave %+v", s)
 	}
 }
 
 // TestAContainerNameThatDrawsNothingIsNotAContainer: the server lets
 // through names that Text cleans to "" (a space, U+200B, U+00AD, a lone
-// ZWJ). Blue with no name before the directory breaks the "name · path"
-// form of §3.1, so such a name counts as no container.
+// ZWJ). Blue must show where the shell is, so such a name counts as no
+// container.
 func TestAContainerNameThatDrawsNothingIsNotAContainer(t *testing.T) {
 	for _, name := range []string{" ", "​", "­", "‍", "‍‍"} {
-		h := Bar(State{Container: screen.Container{Name: name}, Cwd: "file://h/x"}, false)
+		h := Bar(State{Container: screen.Container{Name: name}, Cwd: "file:///x"})
 		if h.Kind != Local || h.Subtitle != "/x" {
 			t.Errorf("name %q gives kind %v and subtitle %q, want local and %q", name, h.Kind, h.Subtitle, "/x")
 		}
@@ -141,16 +178,17 @@ func hex(c interface{ RGBA() (r, g, b, a uint32) }) string {
 // runes is a width function of a monospaced font: one cell a rune.
 func runes(s string) int { return utf8.RuneCountInString(s) }
 
-// A subtitle too wide for the bar keeps the container name and the end of
+// A subtitle too wide for the bar keeps the host and the end of
 // the path, and "…" takes the place of the path's start (§3.1). The cut
 // falls before a "/" when a whole last part fits.
 func TestASubtitleTooWideLosesTheStartOfThePathNotTheName(t *testing.T) {
 	s := State{
-		Cwd:       "file://frisket/home/far/src/mosey/cmd",
+		// localhost names no host, so the container name is the host.
+		Cwd:       "file://localhost/home/far/src/mosey/cmd",
 		Container: screen.Container{Name: "frisket · trusted"},
 		Home:      "/home/far",
 	}
-	h := Bar(s, false)
+	h := Bar(s)
 	if h.Subtitle != "frisket · trusted · ~/src/mosey/cmd" {
 		t.Fatalf("subtitle %q", h.Subtitle)
 	}
@@ -174,9 +212,9 @@ func TestASubtitleTooWideLosesTheStartOfThePathNotTheName(t *testing.T) {
 			t.Errorf("Fit(%d) = %q is %d wide", max, got, runes(got))
 		}
 	}
-	// With no container, only the path is cut; a path that tail already
-	// cut is not cut with a second "…".
-	h = Bar(State{Cwd: "file://h/" + strings.Repeat("ab/", 100) + "end"}, false)
+	// With no host, only the path is cut; a path that tail already cut
+	// is not cut with a second "…".
+	h = Bar(State{Cwd: "file:///" + strings.Repeat("ab/", 100) + "end"})
 	if got := h.Fit(10, runes); got != "…/ab/end" {
 		t.Errorf("a long path: %q", got)
 	}
@@ -192,7 +230,7 @@ func TestASubtitleTooWideLosesTheStartOfThePathNotTheName(t *testing.T) {
 		}
 		return n
 	}
-	h = Bar(State{Cwd: "file://h/漢字漢字/目录"}, false)
+	h = Bar(State{Cwd: "file:///漢字漢字/目录"})
 	if got := h.Fit(7, wide); got != "…/目录" || wide(got) > 7 {
 		t.Errorf("wide runes: %q", got)
 	}
