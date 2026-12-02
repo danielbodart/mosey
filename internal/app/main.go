@@ -72,8 +72,9 @@ type Options struct {
 	Server string
 	// OwnSSH runs the bootstrap through mosey's own SSH, not the system
 	// ssh (plan §5, ssh.md §1 item 2). False, the default, is the system
-	// ssh (D6). It is for builds and tests, not a CLI flag: a later step
-	// sets it for Android and Windows, which have no system ssh.
+	// ssh (D6), unless MOSEY_SSH=own (ownSSH). It is for builds and
+	// tests, not a CLI flag: a later step sets it for Android and Windows,
+	// which have no system ssh.
 	OwnSSH bool
 }
 
@@ -382,7 +383,12 @@ func runClient(o Options, self startup.Process, args []string) int {
 		return client.StatusUsage
 	}
 	c.ssh.Self = self
-	if o.OwnSSH {
+	own, err := ownSSH(o.OwnSSH, os.Getenv)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "mosey:", err)
+		return client.StatusUsage
+	}
+	if own {
 		c.ssh.Transport = sshclient.OS()
 	}
 	if c.help {
@@ -512,4 +518,24 @@ func clientLog() (*slog.Logger, func()) {
 	}
 	fmt.Fprintln(os.Stderr, "mosey: not logging:", err)
 	return slog.New(slog.DiscardHandler), func() {}
+}
+
+// ownSSH says whether the client starts the session through mosey's own
+// SSH: the build's choice (Options.OwnSSH), or MOSEY_SSH=own. The variable
+// is how a desktop tries the Go path in daily use before it is the
+// default (ssh.md §10, question 3: Dan, 2026-12-02). It is not a CLI
+// flag. No value keeps the build's choice. Any other value is an error, so
+// a mistyped value never selects a path in silence.
+func ownSSH(build bool, getenv func(string) string) (bool, error) {
+	switch v := getenv("MOSEY_SSH"); v {
+	case "":
+		return build, nil
+	case "own":
+		return true, nil
+	default:
+		if len(v) > 32 {
+			v = v[:32] + "..."
+		}
+		return false, fmt.Errorf("MOSEY_SSH is %q: the only value is \"own\"", v)
+	}
 }

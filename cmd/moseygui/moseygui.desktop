@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=mosey window
+Name=Mosey Terminal
 GenericName=Terminal
-Comment=A new mosey session in its own window
+Comment=A new mosey session in a window of its own
 # The Nix package (flake.nix, mkMoseygui) puts the full path here.
 Exec=moseygui -new -close-if-idle
 Icon=mosey

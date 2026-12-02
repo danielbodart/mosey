@@ -212,7 +212,7 @@ func (w *window) Open() (terminal.Terminal, client.Painter, error) {
 	w.w = new(gioapp.Window)
 	// Decorated(false): moseygui draws its own title bar (§3.1), and the
 	// Gio fork asks the compositor for client-side decorations (G14).
-	w.w.Option(gioapp.Title("mosey"), gioapp.Size(unit.Dp(800), unit.Dp(480)), gioapp.Decorated(false))
+	w.w.Option(gioapp.Title("Mosey Terminal"), gioapp.Size(unit.Dp(800), unit.Dp(480)), gioapp.Decorated(false))
 	go w.loop()
 	if err := watchDesktop(w.setDesktop); err != nil {
 		keylogf("desktop settings: %v", err)

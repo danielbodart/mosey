@@ -302,7 +302,7 @@ on the same host.
   then reads the paths back as they are.
 - **Desktop entry:** a `.desktop` file and an icon. The search provider
   can open moseygui after the switch (G10). Done on 2026-12-01:
-  `cmd/moseygui/moseygui.desktop` ("mosey window") runs
+  `cmd/moseygui/moseygui.desktop` ("Mosey Terminal" since 2026-12-02) runs
   `moseygui -new -close-if-idle` with mosey's icon. The build sets the
   Wayland app ID to `moseygui`, so GNOME matches the window to the file.
   The Nix package installs both, and `programs.mosey.gui.enable` puts the
@@ -429,7 +429,9 @@ changed from the text above:
   Go path forwards the agent as `ssh -A` does (D25 as amended).
 - **The seam is built.** `bootstrap.SSH.Transport` selects the Go path.
   `app.Options.OwnSSH` sets it. It is not a CLI flag. The system ssh
-  stays the default.
+  stays the default. `MOSEY_SSH=own` selects the Go path for daily use,
+  and the NixOS option `programs.mosey.ownSSH` sets it (Dan,
+  2026-12-02).
 - **ProxyCommand** runs on Unix desktops. On Android and Windows it
   returns `ErrUnsupported`. The Android way is not built.
 - **`ConnectTimeout`** bounds the key exchange also with a

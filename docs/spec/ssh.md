@@ -46,7 +46,8 @@ These things do not change:
 1. **The system ssh stays the default.** `bootstrap.SSH` with no
    transport runs `ssh -G` and `ssh`, as today (`bootstrap.md` §3, §4).
 2. **The Go path is an internal option, not a CLI flag.** The name is
-   `app.Options.OwnSSH` (a `bool`). `app.Main` gives it to the client,
+   `app.Options.OwnSSH` (a `bool`), or `MOSEY_SSH=own` (§10, question
+   3). `app.Main` gives it to the client,
    which sets `bootstrap.SSH.Transport` to an `sshclient.Transport`. Tests
    set it directly. A later step sets it for the Android and Windows
    builds. No user-facing flag is added (see §10, question 3).
@@ -1220,7 +1221,11 @@ system ssh, `~/.ssh` or real agent of the user can take part.
 3. **How Dan turns on the Go path on a desktop** to try it in daily use.
    This document adds only `app.Options.OwnSSH`, for builds and tests.
    An environment variable (for example `MOSEY_SSH=go`) is not a CLI
-   flag, but it is a user setting. Is one wanted?
+   flag, but it is a user setting. Is one wanted? **Answered
+   2026-12-02: yes, to try it day to day.** `MOSEY_SSH=own` selects the
+   Go path in `mosey` and moseygui. No value keeps the build's choice.
+   Any other value stops the client with one line. The NixOS option
+   `programs.mosey.ownSSH` sets it for every login session.
 4. **`StrictHostKeyChecking no` and `accept-new`** act as `yes` on the
    Go path (§5.3), which is stricter than ssh. **Answered 2026-12-02:
    keep it strict.** Dan: a future startup screen will add machines and
