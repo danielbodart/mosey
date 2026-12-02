@@ -1638,9 +1638,9 @@ creates it at the clamped size and sets it up as follows. Each item is
   `docs/plans/gui-and-platforms.md` G17). The emulator answers the
   program's query, and `Modes.KittyKeyboard` carries the program's flags
   to every client. Each client sends the codes that the program asked
-  for as well as it can. The terminal client does not write them to the
-  local terminal yet (§8.5), so in a terminal without kitty support the
-  program gets legacy codes, as before.
+  for as well as it can. The terminal client sets the flags in a local
+  terminal with kitty support, or translates the legacy bytes of one
+  without it (§8.5).
 - **Colour queries** (OSC 4/10/11) are answered from `Options.Colors`
   (`SetReportColors`). `SetColors` (the `emu.Recolorer` interface)
   changes them after `New`, when another client attaches (G7,
@@ -2030,10 +2030,30 @@ this, but a Grid can also be built by client code (prediction's overlay,
 
 ### 8.5 Mirroring input modes
 
-The client doesn't translate keys. It sets the user's terminal into the
-modes the remote program asked for, and the terminal then produces the
-bytes the program expects. The client passes those through unparsed;
-local input is the user's own, not remote data (§11 item 6).
+The client sets the user's terminal into the modes the remote program
+asked for, and the terminal then produces the bytes the program expects.
+The client passes those through unparsed; local input is the user's own,
+not remote data (§11 item 6). Kitty keys are the one exception
+(`docs/plans/gui-and-platforms.md` G17). The client asks the local
+terminal at start if it supports them (`bootstrap.md` §6.2.1):
+
+- **With support,** the renderer sets the program's flags in the local
+  terminal, as for the other modes, and the client passes the codes
+  through.
+- **Without support** (GNOME Console and other VTE terminals),
+  `internal/termkeys` decodes the legacy bytes into key events and
+  encodes them again with `internal/gui/keys` for the program's flags.
+  An Esc at the end of one read is the Esc key; Esc and a key in the
+  same read are Alt and that key. Bytes that are not a key it knows
+  (mouse reports, focus events, pasted text in bracketed paste) go
+  through as they came. The translation cannot add what the legacy bytes
+  lose: Shift+Enter is `\r`, and no key sends a release.
+
+With flags 0, both send the bytes as they came. One read of the
+terminal can grow in translation. So the client sends at most `MaxRead`
+bytes for each part of a read, and flow control asks before each part
+(`ssp.md` §10.1). Prediction reads the keys in legacy bytes in both cases
+(`prediction.md` §5).
 
 | `Modes` | written when it changes |
 |---|---|
@@ -2043,7 +2063,7 @@ local input is the user's own, not remote data (§11 item 6).
 | `FocusEvents` | `CSI ? 1004 h` / `l` |
 | `Mouse` | reset the old mode (`CSI ? 1000/1002/1003 l`), then set the new one (`h`) unless it is `MouseOff` |
 | `MouseEncoding` | `CSI ? 1006 h` / `l` |
-| `KittyKeyboard` | not written yet: a later step pushes the flags to a local terminal with kitty support, or translates legacy keys (G17) |
+| `KittyKeyboard` | only to a terminal with kitty support: `CSI = flags u`, in the level that `Enter` pushed (§8.6) |
 | `AltScreen` | `CSI ? 1049 h` / `l`, then a full redraw. The local terminal is on its alternate screen exactly while the remote program is on its own, so a full-screen program's screen never mixes into the local history, and the wheel does there what it does for a local full-screen program (scrollback slice; before it, the client was always on its own alternate screen) |
 
 ### 8.6 `Enter`, `Leave`, `Invalidate`
@@ -2052,7 +2072,9 @@ local input is the user's own, not remote data (§11 item 6).
   1. `CSI 22 ; 2 t` (push the title);
   2. `CSI ? 7 l`;
   3. `CSI ? 25 l`;
-  4. a CUP to the local last row, then one LF per local row: what the
+  4. `CSI > 0 u`, if the terminal supports kitty keys: a new level of its
+     kitty flags, with none set, for the program's flags (§8.5);
+  5. a CUP to the local last row, then one LF per local row: what the
      user's terminal showed scrolls into its history, as `clear` does in
      many terminals, rather than being drawn over.
 
@@ -2062,7 +2084,9 @@ local input is the user's own, not remote data (§11 item 6).
   1. `CSI 0 m`;
   2. the close of any open link;
   3. every mirrored mode back to off: mouse 1000/1002/1003/1006 `l`,
-     1004 `l`, 2004 `l`, `ESC >`, `CSI ? 1 l`;
+     1004 `l`, 2004 `l`, `ESC >`, `CSI ? 1 l`, and `CSI < u` if `Enter`
+     pushed a level of kitty flags. The pop gives the terminal back its
+     own flags, whatever they were;
   4. `CSI 0 SP q`;
   5. `CSI ? 25 h`;
   6. `CSI ? 7 h`;
@@ -2515,7 +2539,9 @@ agreed first).
 6. **Key handling.** `architecture.md` §3.2 says the client "encodes keys
    for the screen's current `Modes`". With §8.5's mirroring, that encoding
    is a pass-through of the local terminal's bytes, and `render` writes
-   the mode changes. The bootstrap-client owner should confirm.
+   the mode changes. The bootstrap-client owner should confirm. The one
+   exception is kitty keys in a terminal without kitty support: the
+   client translates them (§8.5, G17).
 7. **`NewGrid(0, 0)` is SSP version 0** (§2.3). `NewGrid`'s doc comment
    should say so, and that the zero values, with the cursor not visible,
    are the starting point.

@@ -113,6 +113,11 @@ type loop[L inputLog, R any] struct {
 	// leave them guessing). notice is "" when there is nothing to say.
 	status func(screen R, text string) R
 	notice string
+
+	// keys, if set, is how keys reach the program (G17): it sees each
+	// screen, and takes each read in parts. Nil sends each read as it
+	// came.
+	keys keyCoder[R]
 }
 
 // link is what loop runs over one transport, all of which a reconnect
@@ -148,16 +153,17 @@ type attempt[L inputLog, R any] struct {
 
 // typed appends keys to the input, and tells prediction the event it
 // became: one read is one event, unless it is long enough to be split,
-// which only a paste is (prediction.md §2).
-func (l *loop[L, R]) typed(b []byte) {
+// which only a paste is (prediction.md §2). Prediction sees the keys as
+// view, in xterm's bytes (keyRead).
+func (l *loop[L, R]) typed(k keyRead) {
 	before := l.input.Len()
-	l.input.Type(b)
+	l.input.Type(k.send)
 	if l.predict == nil {
 		return
 	}
 	switch after := l.input.Len(); {
 	case after == before+1:
-		l.predict.Key(after, b)
+		l.predict.Key(after, k.view)
 	case after > before:
 		l.predict.Skip(after)
 	}
@@ -218,10 +224,14 @@ func (l *loop[L, R]) run(ctx context.Context) error {
 	// The reader reads only when asked, so flow control can stop reading
 	// the terminal outright, leaving a paste in the user's terminal rather
 	// than in this process's memory.
-	reads := make(chan []byte)
+	reads := make(chan keyRead)
 	readErr := make(chan error, 1)
 	ask := make(chan struct{}, 1)
-	go readTerminal(ctx, l.term, ask, reads, readErr)
+	chunk := passKeys
+	if l.keys != nil {
+		chunk = l.keys.Chunk
+	}
+	go readTerminal(ctx, l.term, ask, reads, readErr, chunk)
 	reading := false
 	askRead := func() {
 		if !reading && !l.paused() {
@@ -428,17 +438,17 @@ func (l *loop[L, R]) run(ctx context.Context) error {
 				return nil
 			}
 			return fail(err, "reading the terminal: %v", err)
-		case b := <-reads:
+		case k := <-reads:
 			reading = false
-			if len(b) > 0 {
-				l.typed(b)
+			if len(k.send) > 0 {
+				l.typed(k)
 			}
 			if heldSize != nil && !l.paused() {
 				l.resized(*heldSize)
 				heldSize = nil
 			}
 			l.sync.Set(l.input)
-			if len(b) > 0 && haveOne && l.predict != nil {
+			if len(k.send) > 0 && haveOne && l.predict != nil {
 				// The point of prediction: the key is on screen now, not a
 				// round trip from now.
 				if err := l.draw(screen); err != nil {
@@ -469,6 +479,9 @@ func (l *loop[L, R]) run(ctx context.Context) error {
 		case <-l.sync.RemoteChanged():
 			screen, _ = l.sync.Remote()
 			haveOne = true
+			if l.keys != nil {
+				l.keys.Frame(screen)
+			}
 			if l.predict != nil {
 				l.predict.Frame(screen)
 			}
@@ -564,37 +577,50 @@ func clampSize(cols, rows int) userinput.Size {
 }
 
 // readTerminal reads the terminal once per ask, MaxRead bytes at most,
-// and hands each read over as a slice of its own.
-func readTerminal(ctx context.Context, t io.Reader, ask <-chan struct{}, reads chan<- []byte, readErr chan<- error) {
+// and hands over one part of the read per ask, as chunk cuts it: one part
+// is what one read was before G17's translation, so flow control still
+// asks before each (ssp.md §10.1). It reads again only once the last read
+// is all handed over, and an error that came with a read is reported
+// after its last part.
+func readTerminal(ctx context.Context, t io.Reader, ask <-chan struct{}, reads chan<- keyRead, readErr chan<- error, chunk func([]byte) (keyRead, int)) {
 	buf := make([]byte, MaxRead)
+	var rest []byte
+	var failed error
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ask:
 		}
-		n, err := t.Read(buf)
-		if n > 0 {
+		if len(rest) == 0 && failed == nil {
+			n, err := t.Read(buf)
+			rest, failed = buf[:n], err
+			if n == 0 && err == nil {
+				// Nothing read and no error: ask again rather than stall.
+				select {
+				case reads <- keyRead{}:
+				case <-ctx.Done():
+					return
+				}
+				continue
+			}
+		}
+		if len(rest) > 0 {
+			k, n := chunk(rest)
+			rest = rest[n:]
 			select {
-			case reads <- append([]byte(nil), buf[:n]...):
+			case reads <- k:
 			case <-ctx.Done():
 				return
 			}
-		}
-		if err != nil {
-			select {
-			case readErr <- err:
-			default:
-			}
-			return
-		}
-		if n == 0 {
-			// Nothing read and no error: ask again rather than stall.
-			select {
-			case reads <- nil:
-			case <-ctx.Done():
-				return
+			if len(rest) > 0 || failed == nil {
+				continue
 			}
 		}
+		select {
+		case readErr <- failed:
+		default:
+		}
+		return
 	}
 }

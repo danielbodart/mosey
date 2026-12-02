@@ -14,6 +14,9 @@ var clientPath = []string{
 	"client", "render", "screen", "terminal", "userinput", "predict",
 	"ssp", "transport", "handshake", "bootstrap", "nocore", "channel", "agent",
 	"startup", "hostname",
+	// The keys from the local terminal: the user's own input, not remote
+	// output (G17, screen.md §8.5).
+	"termkeys", "gui/keys",
 }
 
 // The client never parses a remote escape sequence (D9), so nothing on its

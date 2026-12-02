@@ -71,7 +71,9 @@ type Session struct {
 	Log      *slog.Logger
 	// Capabilities is what the local terminal can draw (render.FromEnv),
 	// the locale's UTF-8 among it: without it the renderer writes no byte
-	// at or above 0x80 (screen.md §8.3).
+	// at or above 0x80 (screen.md §8.3). KittyKeys in it also says how
+	// keys reach the program (G17): the terminal sends kitty codes itself,
+	// or the client translates its xterm bytes.
 	Capabilities render.Capabilities
 	// Painter, if set, draws the session's screens in place of the
 	// renderer on Terminal: a window's painter, for a GUI client (spike
@@ -214,6 +216,9 @@ func (s *Session) Run(ctx context.Context) error {
 		log:            log,
 		reconnectAfter: ReconnectAfter,
 		backoff:        reconnectBackoff,
+		// A window (Painter) encodes kitty codes itself, as a terminal
+		// with kitty keys does once the renderer sets the flags (G17).
+		keys: &gridKeys{local: s.Painter != nil || s.Capabilities.KittyKeys},
 	}
 	l.adopt(first)
 	if s.Reconnect != nil {

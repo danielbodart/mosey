@@ -154,6 +154,27 @@ func TestColorsAsksTheTerminalAndKeepsTheKeysTypedMeanwhile(t *testing.T) {
 	if n, err := tty.Read(buf); err != nil || string(buf[:n]) != "ab" {
 		t.Errorf("first read %q, %v", buf[:n], err)
 	}
+	if tty.KittyKeys() {
+		t.Error("a terminal that answered only DA1 has kitty keys")
+	}
+}
+
+// A terminal that answers the kitty query has kitty keys, and the one
+// query gives both answers: KittyKeys does not ask again (G17).
+func TestKittyKeysComesFromTheSameQueryAsTheColours(t *testing.T) {
+	master, slave := openPTY(t)
+	tty, err := Open(slave, slave)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tty.Close()
+	answerAsATerminal(t, master, "", "\x1b]10;rgb:0/0/0\x1b\\\x1b[?0u\x1b[?62;22c")
+	if c := tty.Colors(); c.Foreground != screen.RGB(0, 0, 0) {
+		t.Errorf("colours %+v", c)
+	}
+	if !tty.KittyKeys() {
+		t.Error("a terminal that answered CSI ? 0 u has no kitty keys")
+	}
 }
 
 // A terminal that answers nothing at all costs ColorWait, no more, and

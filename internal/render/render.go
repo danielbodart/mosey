@@ -24,6 +24,10 @@ type Capabilities struct {
 	// at or above 0x80 is written: a terminal not in UTF-8 mode can read
 	// UTF-8's continuation bytes as C1 controls (threat-model.md §4.7).
 	UTF8 bool
+	// KittyKeys is whether the terminal answered the kitty keyboard query
+	// (terminal.KittyProber). With it, the renderer sets the program's
+	// kitty flags in the terminal (docs/spec/screen.md §8.5, G17 (2)).
+	KittyKeys bool
 }
 
 // Renderer draws grids to one terminal. It is not safe for concurrent use.
@@ -65,6 +69,9 @@ type Renderer struct {
 	rebuilt screen.Rebuilt
 	notice  *screen.Rebuilt
 	entered bool
+	// kittyPushed is whether Enter pushed a level of kitty flags that
+	// Leave must pop.
+	kittyPushed bool
 
 	// alt is whether the local terminal is on its alternate screen, which
 	// it is exactly while the remote program is on its own
@@ -130,6 +137,14 @@ func (r *Renderer) Enter() error {
 	r.csi("22;2t")
 	r.csi("?7l")
 	r.csi("?25l")
+	if r.caps.KittyKeys {
+		// A level of the terminal's own stack of kitty flags, set to
+		// none, for the program's flags: Leave pops it, and the
+		// terminal's own flags come back as they were, whatever they
+		// were (G17 (2)).
+		r.csi(">0u")
+		r.kittyPushed = true
+	}
 	if rows := r.rows; rows > 0 {
 		r.cup(0, rows-1)
 		for range rows {
@@ -158,6 +173,10 @@ func (r *Renderer) Leave() error {
 	}
 	r.buf = append(r.buf, "\x1b>"...)
 	r.csi("?1l")
+	if r.kittyPushed {
+		r.csi("<u")
+		r.kittyPushed = false
+	}
 	r.csi("0 q")
 	r.csi("?25h")
 	r.csi("?7h")
@@ -721,9 +740,9 @@ func (r *Renderer) termpropValue(v string) {
 }
 
 // mirror sets the local terminal into the input modes the remote program
-// asked for (docs/spec/screen.md §8.5). The alternate screen is not
-// mirrored: the client is always on its own. Kitty keyboard flags wait
-// for a later slice.
+// asked for (docs/spec/screen.md §8.5). The program's kitty keyboard flags
+// are set in a terminal that supports them, in the level Enter pushed
+// (G17 (2)); without that support the client translates keys instead.
 func (r *Renderer) mirror(m screen.Modes) {
 	old := r.modes
 	flag := func(was, now bool, set, reset string) {
@@ -748,6 +767,11 @@ func (r *Renderer) mirror(m screen.Modes) {
 		}
 	}
 	flag(old.MouseEncoding == screen.MouseSGR, m.MouseEncoding == screen.MouseSGR, "\x1b[?1006h", "\x1b[?1006l")
+	if r.kittyPushed && old.KittyKeyboard != m.KittyKeyboard {
+		// CSI = flags u sets every flag of the current level: a
+		// program that turns kitty keys off gets xterm's bytes again.
+		r.csi("=" + strconv.Itoa(int(m.KittyKeyboard)) + "u")
+	}
 	r.modes = m
 }
 

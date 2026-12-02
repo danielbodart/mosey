@@ -31,10 +31,22 @@ const (
 	ColorWait = time.Second
 )
 
+// KittyProber is a Terminal that can say if it supports the kitty
+// keyboard protocol (docs/plans/gui-and-platforms.md G17 (2)): then the
+// client sets the program's flags in it, and forwards the codes it sends.
+// If not, the client translates its xterm bytes (G17 (3)).
+type KittyProber interface {
+	KittyKeys() bool
+}
+
 // colorQuery asks for the foreground (OSC 10), the background (OSC 11)
-// and palette 0..15 (OSC 4), one sequence each, then for DA1: the
-// terminal answers in order and always answers DA1, so its answer marks
-// the end, and a terminal that knows no OSC colour query costs no wait.
+// and palette 0..15 (OSC 4), one sequence each, then for the kitty
+// keyboard flags (CSI ? u), then for DA1: the terminal answers in order
+// and always answers DA1, so its answer marks the end, and a terminal that
+// knows no OSC colour query or kitty keys costs no wait. A terminal
+// without kitty keys answers only DA1, so the order decides the kitty
+// question with no timeout (kitty's keyboard-protocol document,
+// "Detection of support for this protocol"; G17).
 var colorQuery = func() []byte {
 	b := []byte("\x1b]10;?\x1b\\\x1b]11;?\x1b\\")
 	for i := range 16 {
@@ -42,7 +54,7 @@ var colorQuery = func() []byte {
 		b = appendDec(b, i)
 		b = append(b, ";?\x1b\\"...)
 	}
-	return append(b, "\x1b[c"...)
+	return append(b, "\x1b[?u\x1b[c"...)
 }()
 
 func appendDec(b []byte, n int) []byte {
@@ -61,14 +73,14 @@ const (
 )
 
 // parseColorReplies reads what the terminal sent after colorQuery: the
-// colours it answered, the bytes that are not answers (keys the user
-// typed, in order), and whether the DA1 answer has come. Bytes after the
-// DA1 answer are typed bytes too.
+// colours it answered, whether it answered the kitty query, the bytes
+// that are not answers (keys the user typed, in order), and whether the
+// DA1 answer has come. Bytes after the DA1 answer are typed bytes too.
 //
 // While more may come (final false), a sequence cut off at the end of b
 // makes it say it is not done, so the caller reads on. Once final, such a
 // tail is typed bytes.
-func parseColorReplies(b []byte, final bool) (c screen.Colors, typed []byte, done bool) {
+func parseColorReplies(b []byte, final bool) (c screen.Colors, kitty bool, typed []byte, done bool) {
 	var set [18]bool
 	for i := 0; i < len(b); {
 		if b[i] != esc {
@@ -78,7 +90,7 @@ func parseColorReplies(b []byte, final bool) (c screen.Colors, typed []byte, don
 		}
 		if i+1 >= len(b) {
 			if !final {
-				return c, typed, false
+				return c, kitty, typed, false
 			}
 			typed = append(typed, b[i])
 			i++
@@ -88,7 +100,7 @@ func parseColorReplies(b []byte, final bool) (c screen.Colors, typed []byte, don
 		case ']':
 			body, n, ok := oscAt(b[i:])
 			if !ok && n == 0 && !final {
-				return c, typed, false
+				return c, kitty, typed, false
 			}
 			if !ok {
 				// Not an answer: the ESC is a key, and so is the rest.
@@ -99,17 +111,22 @@ func parseColorReplies(b []byte, final bool) (c screen.Colors, typed []byte, don
 			takeColor(body, &c, &set)
 			i += n
 		case '[':
-			n, da1, complete := csiAt(b[i:])
+			n, answer, complete := csiAt(b[i:])
 			if !complete && !final {
-				return c, typed, false
+				return c, kitty, typed, false
 			}
 			if !complete {
 				typed = append(typed, b[i])
 				i++
 				continue
 			}
-			if da1 {
-				return c, append(typed, b[i+n:]...), true
+			switch answer {
+			case da1Answer:
+				return c, kitty, append(typed, b[i+n:]...), true
+			case kittyAnswer:
+				kitty = true
+				i += n
+				continue
 			}
 			// A key such as an arrow, typed meanwhile.
 			typed = append(typed, b[i:i+n]...)
@@ -119,7 +136,7 @@ func parseColorReplies(b []byte, final bool) (c screen.Colors, typed []byte, don
 			i++
 		}
 	}
-	return c, typed, false
+	return c, kitty, typed, false
 }
 
 // oscAt reads an OSC string at the start of b (ESC ] … ST, ST being ESC \
@@ -149,12 +166,22 @@ func oscAt(b []byte) (body []byte, n int, ok bool) {
 	return nil, 1, false
 }
 
+// The answers csiAt knows.
+const (
+	noAnswer = iota
+	// da1Answer is CSI ? … c.
+	da1Answer
+	// kittyAnswer is CSI ? flags u: the terminal's kitty keyboard flags.
+	// No key sends a CSI with ?, so a key typed meanwhile is never one.
+	kittyAnswer
+)
+
 // csiAt reads a CSI at the start of b: ESC [, parameters 0x30–0x3F,
 // intermediates 0x20–0x2F, one final byte 0x40–0x7E. It says how long it
-// is, whether it is a DA1 answer (CSI ? … c), and whether it is complete;
-// a CSI with a byte outside those ranges is complete at that byte's
-// place, as two bytes typed.
-func csiAt(b []byte) (n int, da1 bool, complete bool) {
+// is, which answer it is, and whether it is complete; a CSI with a byte
+// outside those ranges is complete at that byte's place, as two bytes
+// typed.
+func csiAt(b []byte) (n int, answer int, complete bool) {
 	j := 2
 	for j < len(b) && b[j] >= 0x30 && b[j] <= 0x3f {
 		j++
@@ -164,12 +191,29 @@ func csiAt(b []byte) (n int, da1 bool, complete bool) {
 		j++
 	}
 	if j >= len(b) {
-		return 0, false, false
+		return 0, noAnswer, false
 	}
 	if b[j] < 0x40 || b[j] > 0x7e {
-		return 2, false, true
+		return 2, noAnswer, true
 	}
-	return j + 1, b[j] == 'c' && j == 2+len(params) && len(params) > 1 && params[0] == '?', true
+	switch {
+	case j != 2+len(params) || len(params) == 0 || params[0] != '?':
+	case b[j] == 'c' && len(params) > 1:
+		return j + 1, da1Answer, true
+	case b[j] == 'u' && digits(params[1:]):
+		return j + 1, kittyAnswer, true
+	}
+	return j + 1, noAnswer, true
+}
+
+// digits is true for one or more decimal digits.
+func digits(b []byte) bool {
+	for _, c := range b {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return len(b) > 0
 }
 
 // takeColor sets the colour an OSC 10, 11 or 4 answer names, unless an

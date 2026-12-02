@@ -200,6 +200,28 @@ The engine also refuses, and bumps, when:
 One event may hold several keys; they are predicted in order, and the
 first unpredictable one bumps and ends the event's predictions.
 
+**Kitty keys** (`docs/plans/gui-and-platforms.md` G17). When the program
+asks for kitty key codes, the bytes the client sends are not always the
+bytes in the table. With `ReportAllKeys`, a printable key is
+`CSI 97 u`, not `a`. So the engine always gets the keys in legacy bytes,
+and the client sends the codes [D: the engine stays one parser of one
+encoding]:
+
+- A terminal without kitty support sends legacy bytes. The client
+  translates them for the program, and the engine gets them as they
+  came.
+- A terminal with kitty support, or moseygui's window, sends kitty codes.
+  `termkeys.Legacy` gives the engine the text that a key types, from the
+  text field, the key or the shifted key; Backspace as `0x7f`; and plain
+  Left and Right as `ESC [ D` and `ESC [ C`. It leaves out a release,
+  which types nothing. Every other code goes as it came, and the engine
+  does not predict it, as with the same key in legacy bytes. Without the
+  shifted key in the codes, it takes Shift with a letter to type the
+  upper case. A wrong guess costs one prediction, which §7 corrects.
+
+The echo ack counts events, not bytes (§2), so the two forms of one
+event stay matched.
+
 ## 6. The shift model [ours; S6 §4.2]
 
 The paper says a program echoes "at the current cursor location" [P

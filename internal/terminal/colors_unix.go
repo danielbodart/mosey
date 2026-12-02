@@ -12,29 +12,48 @@ import (
 )
 
 // Colors asks the terminal for its colours (bootstrap.md §6.2.1): in raw
-// mode, the OSC 10, 11 and 4 queries and a DA1 query after them, then it
-// reads until the DA1 answer, MaxColorReplies bytes or ColorWait. Keys the
-// user typed meanwhile are kept, and Read gives them first. The mode is
-// put back as it was. A colour with no answer is DefaultColor.
+// mode, the OSC 10, 11 and 4 queries, the kitty keyboard query and a DA1
+// query after them, then it reads until the DA1 answer, MaxColorReplies
+// bytes or ColorWait. Keys the user typed meanwhile are kept, and Read
+// gives them first. The mode is put back as it was. A colour with no
+// answer is DefaultColor. The terminal is asked once; later calls, and
+// KittyKeys, give the same answers.
 func (t *TTY) Colors() screen.Colors {
+	t.probe()
+	return t.colors
+}
+
+// KittyKeys says whether the terminal answered the kitty keyboard query
+// that Colors sends (G17). It asks the terminal if Colors has not.
+func (t *TTY) KittyKeys() bool {
+	t.probe()
+	return t.kitty
+}
+
+// probe sends the query once, and keeps the answers.
+func (t *TTY) probe() {
+	t.probed.Do(func() { t.colors, t.kitty = t.ask() })
+}
+
+func (t *TTY) ask() (screen.Colors, bool) {
 	t.mu.Lock()
 	wasRaw := t.saved != nil
 	t.mu.Unlock()
 	if !wasRaw {
 		if err := t.Raw(); err != nil {
-			return screen.Colors{}
+			return screen.Colors{}, false
 		}
 		defer t.Restore()
 	}
 	if _, err := t.out.Write(colorQuery); err != nil {
-		return screen.Colors{}
+		return screen.Colors{}, false
 	}
 	buf := make([]byte, 0, MaxColorReplies)
 	deadline := time.Now().Add(ColorWait)
 	for len(buf) < cap(buf) {
-		if c, typed, done := parseColorReplies(buf, false); done {
+		if c, kitty, typed, done := parseColorReplies(buf, false); done {
 			t.giveBack(typed)
-			return c
+			return c, kitty
 		}
 		wait := time.Until(deadline)
 		if wait <= 0 || !t.readable(wait) {
@@ -46,9 +65,9 @@ func (t *TTY) Colors() screen.Colors {
 			break
 		}
 	}
-	c, typed, _ := parseColorReplies(buf, true)
+	c, kitty, typed, _ := parseColorReplies(buf, true)
 	t.giveBack(typed)
-	return c
+	return c, kitty
 }
 
 // readable waits up to d for the input side to have bytes, with poll(2)
@@ -79,4 +98,7 @@ func (t *TTY) readable(d time.Duration) bool {
 	return ready
 }
 
-var _ Colorer = (*TTY)(nil)
+var (
+	_ Colorer     = (*TTY)(nil)
+	_ KittyProber = (*TTY)(nil)
+)

@@ -9,6 +9,8 @@ import (
 	"syscall"
 
 	"golang.org/x/term"
+
+	"github.com/danielbodart/mosey/internal/screen"
 )
 
 // Terminal is the user's terminal as the client uses it, so the client's
@@ -43,6 +45,11 @@ type TTY struct {
 	// typed are keys the user typed while Colors read the terminal's
 	// answers, which Read gives before anything else.
 	typed []byte
+
+	// The answers to the query that Colors sends, once.
+	probed sync.Once
+	colors screen.Colors
+	kitty  bool
 
 	sigs    chan os.Signal
 	resized chan struct{}

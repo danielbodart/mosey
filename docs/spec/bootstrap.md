@@ -1576,12 +1576,20 @@ The `colors` field comes from one of two sources [D: Dan, G7,
   writes the queries in one write, reads the answers, and puts the mode
   back. The queries are OSC 10 (foreground), OSC 11 (background), then
   OSC 4 for each of palette entries 0 to 15, one sequence each, each
-  ended by `ESC \`. A DA1 query (`CSI c`) comes last.
+  ended by `ESC \`. Then the kitty keyboard query (`CSI ? u`). A DA1
+  query (`CSI c`) comes last.
 
 A terminal answers its queries in order, and every terminal answers DA1.
 So the DA1 answer marks the end. A terminal that does not know OSC 10,
 11 or 4 gives no answer to them, but it still answers DA1, and the
 client does not wait for answers that never come.
+
+The same read tells if the terminal supports kitty keys
+(`docs/plans/gui-and-platforms.md` G17). A terminal with support answers
+`CSI ? flags u` before DA1. A terminal without it answers only DA1. So
+the order of the answers decides it, with no timeout. The client keeps
+the result as `terminal.KittyProber`, and `screen.md` §8.5 says what it
+does with it.
 
 The rules of the read:
 
@@ -1598,6 +1606,8 @@ The rules of the read:
   1 to 4 hex digits, scaled to 8 bits as XParseColor does: the value ×
   255 / (16^n − 1), rounded, for n digits. ST is `ESC \` or BEL. The
   first answer for a colour is used. Any other OSC answer is dropped.
+- **The kitty answer.** `CSI ? digits u`. No key sends a CSI with `?`,
+  so a typed key is never read as this answer.
 - **Missing is default.** A colour with no valid answer is not known: its
   entry in `colors` is empty, and emu gives its own default for it.
 - **Typed keys are kept.** Bytes that are not part of an answer are keys

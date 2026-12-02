@@ -44,7 +44,7 @@ func sample() screen.Colors {
 // answer ends the read.
 func TestTheAnswersBeforeDA1GiveTheTerminalsColours(t *testing.T) {
 	for _, st := range []string{"\x1b\\", "\x07"} {
-		c, typed, done := parseColorReplies([]byte(answers(sample(), st)), false)
+		c, _, typed, done := parseColorReplies([]byte(answers(sample(), st)), false)
 		if !done || c != sample() || len(typed) != 0 {
 			t.Errorf("ST %q: done %v, typed %q, colours %+v", st, done, typed, c)
 		}
@@ -54,7 +54,7 @@ func TestTheAnswersBeforeDA1GiveTheTerminalsColours(t *testing.T) {
 // A terminal that knows no OSC colour query answers only DA1: no colour is
 // known, and there is nothing more to wait for.
 func TestATerminalThatAnswersOnlyDA1KnowsNoColour(t *testing.T) {
-	c, typed, done := parseColorReplies([]byte("\x1b[?1;2c"), false)
+	c, _, typed, done := parseColorReplies([]byte("\x1b[?1;2c"), false)
 	if !done || c.Known() || len(typed) != 0 {
 		t.Fatalf("done %v, typed %q, colours %+v", done, typed, c)
 	}
@@ -64,7 +64,7 @@ func TestATerminalThatAnswersOnlyDA1KnowsNoColour(t *testing.T) {
 // order, an arrow key's CSI among them.
 func TestKeysTypedDuringTheQueryAreKept(t *testing.T) {
 	in := "ls" + "\x1b]11;rgb:ffff/ffff/ffff\x1b\\" + "\x1b[A" + " -l" + "\x1b[?62c" + "\r"
-	c, typed, done := parseColorReplies([]byte(in), false)
+	c, _, typed, done := parseColorReplies([]byte(in), false)
 	if !done || string(typed) != "ls\x1b[A -l\r" || c.Background != screen.RGB(0xff, 0xff, 0xff) {
 		t.Fatalf("done %v, typed %q, colours %+v", done, typed, c)
 	}
@@ -74,10 +74,10 @@ func TestKeysTypedDuringTheQueryAreKept(t *testing.T) {
 // once nothing more will come, the cut-off bytes are keys.
 func TestACutOffAnswerWaitsForMoreUntilTheLast(t *testing.T) {
 	in := []byte("\x1b]11;rgb:ffff/ff")
-	if _, _, done := parseColorReplies(in, false); done {
+	if _, _, _, done := parseColorReplies(in, false); done {
 		t.Fatal("done on a cut-off answer")
 	}
-	c, typed, done := parseColorReplies(in, true)
+	c, _, typed, done := parseColorReplies(in, true)
 	if done || c.Known() || !bytes.Equal(typed, in) {
 		t.Fatalf("done %v, typed %q, colours %+v", done, typed, c)
 	}
@@ -108,7 +108,7 @@ func TestColourComponentsScaleAsXParseColorDoes(t *testing.T) {
 // or an OSC that is not an answer, sets nothing.
 func TestOnlyTheFirstAnswerOfTheSixteenCounts(t *testing.T) {
 	in := "\x1b]4;1;rgb:ff/00/00\x1b\\\x1b]4;1;rgb:00/ff/00\x1b\\\x1b]4;16;rgb:00/00/ff\x1b\\\x1b]4;01;rgb:00/00/ff\x1b\\\x1b]12;rgb:ff/ff/ff\x1b\\\x1b[?62c"
-	c, _, done := parseColorReplies([]byte(in), false)
+	c, _, _, done := parseColorReplies([]byte(in), false)
 	want := screen.Colors{}
 	want.Palette[1] = screen.RGB(0xff, 0, 0)
 	if !done || c != want {
@@ -116,10 +116,12 @@ func TestOnlyTheFirstAnswerOfTheSixteenCounts(t *testing.T) {
 	}
 }
 
-// The query asks for all 18 colours, one sequence each, and DA1 last.
-func TestTheQueryAsksForEighteenColoursThenDA1(t *testing.T) {
+// The query asks for all 18 colours, one sequence each, then the kitty
+// keyboard flags, and DA1 last.
+func TestTheQueryAsksForEighteenColoursTheKittyFlagsThenDA1(t *testing.T) {
 	q := string(colorQuery)
 	if strings.Count(q, "\x1b]") != 18 || !strings.HasSuffix(q, "\x1b[c") ||
+		!strings.HasSuffix(q, "\x1b[?u\x1b[c") ||
 		!strings.Contains(q, "\x1b]4;15;?\x1b\\") || !strings.HasPrefix(q, "\x1b]10;?\x1b\\\x1b]11;?\x1b\\") {
 		t.Fatalf("query %q", q)
 	}
@@ -135,7 +137,7 @@ func FuzzParseColorReplies(f *testing.F) {
 	f.Add([]byte("\x1b]4;15;rgb:f/f/f\x1b\\\x1b[?1;2c"), []byte("\x1b[B"), []byte{0xff, 0, 0x80})
 	f.Fuzz(func(t *testing.T, b, keys, rgb []byte) {
 		for _, final := range []bool{false, true} {
-			c, typed, done := parseColorReplies(b, final)
+			c, _, typed, done := parseColorReplies(b, final)
 			if !subsequence(typed, b) {
 				t.Fatalf("typed %q is not within %q", typed, b)
 			}
@@ -160,7 +162,7 @@ func FuzzParseColorReplies(f *testing.F) {
 			*all[i/3] = screen.RGB(rgb[i], rgb[i+1], rgb[i+2])
 		}
 		in := append(append(append([]byte{}, keys...), answers(want, "\x1b\\")...), keys...)
-		c, typed, done := parseColorReplies(in, false)
+		c, _, typed, done := parseColorReplies(in, false)
 		if !done || c != want || !bytes.Equal(typed, append(append([]byte{}, keys...), keys...)) {
 			t.Fatalf("%q: done %v, typed %q, colours %+v, want %+v", in, done, typed, c, want)
 		}
@@ -179,4 +181,20 @@ func subsequence(a, b []byte) bool {
 		b = b[i+1:]
 	}
 	return true
+}
+
+// A terminal with kitty keys answers CSI ? flags u before DA1; one
+// without answers only DA1, so no wait decides it (G17).
+func TestAKittyAnswerBeforeDA1SaysTheTerminalHasKittyKeys(t *testing.T) {
+	c, kitty, typed, done := parseColorReplies([]byte("x\x1b[?0u\x1b[?62c"), false)
+	if !done || !kitty || string(typed) != "x" || c.Known() {
+		t.Fatalf("done %v, kitty %v, typed %q", done, kitty, typed)
+	}
+	_, kitty, _, done = parseColorReplies([]byte("\x1b[?62c"), false)
+	if !done || kitty {
+		t.Fatalf("only DA1: done %v, kitty %v", done, kitty)
+	}
+	if _, _, _, done := parseColorReplies([]byte("\x1b[?1"), false); done {
+		t.Fatal("a cut-off kitty answer is done")
+	}
 }

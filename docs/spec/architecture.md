@@ -53,7 +53,8 @@ decision wins.
 | `internal/sshconfig` | Planned (S10, `ssh.md` §3): the `ssh_config` subset of plan §5, with first match wins, `Host` patterns, tokens and `Include` | client | **bootstrap-client** | `doc.go` |
 | `internal/sshclient` | Planned (S10, `ssh.md` §2–§7): mosey's own SSH client behind `bootstrap.Transport`: dial, `ProxyCommand`, host keys, auth, agent request, the session-bind | client | **bootstrap-client** | `doc.go`, `transport.go`, `cmd.go` |
 | `internal/install` | `mosey --serve=install`: puts an uploaded copy at `~/.local/bin/mosey` safely (D7, `bootstrap.md` §4.7.7) | server host (one-shot) | **bootstrap-client** | `doc.go`, `install.go`, `install_unix.go` |
-| `internal/terminal` | The client's own tty: raw mode, size, SIGWINCH | client | **bootstrap-client** | `terminal.go` |
+| `internal/terminal` | The client's own tty: raw mode, size, SIGWINCH, and one query at start for its colours (G7) and kitty keys (G17) | client | **bootstrap-client** | `terminal.go`, `colors.go` |
+| `internal/termkeys` | The keys from the local terminal for a program that asks for kitty codes (G17): the translation of legacy bytes, and the legacy view of kitty codes for prediction | client | **bootstrap-client** | `doc.go`, `translate.go`, `legacy.go` |
 | `internal/client` | `mosey host`, or `mosey localhost` for this machine with no ssh (`bootstrap.md` §2.2): bootstrap (copying mosey over first if need be, D7), then `Session` (SSP + render + input) | client | **bootstrap-client** | `client.go`, `upload.go` |
 | `internal/app` | The mosey command: `main.go` is the client (`mosey host`) and its command line, `server.go` the server (`mosey --serve`, re-executing itself as `mosey --serve=proto` and `mosey --serve=emu`; a flag, so it never collides with a host called server). A package, so a GUI build runs the same code with its own `Frontend` (spike S8) | | **bootstrap-client** (`main.go`), **server-proc** (`server.go`) | `doc.go`, `main.go`, `server.go` |
 | `cmd/mosey` | The one static binary: `app.Main` with the build's version | | **bootstrap-client** | `main.go` |
@@ -96,6 +97,7 @@ ipc                             (hostname, screen) -- screen.ValidHome only
 install                         (bootstrap)     -- the size bound and InstallPath only
 sshclient                       (sshconfig, bootstrap, agent; x/crypto/ssh) -- planned (S10)
 terminal                        (screen)        -- screen.Colors only (G7)
+termkeys                        (gui/keys)      -- the user's own keys; never remote output (D9)
 server                          (all of the above but client, terminal, render)
 client                          (all of the above but server, pty, sandbox, spawn, ipc, emu)
 app                             (client, server, install, bootstrap, terminal, nocore, predict, startup)

@@ -141,7 +141,10 @@ type harness struct {
 func start(t *testing.T) *harness { return startWith(t, nil) }
 
 // startWith is start with a predictor, if pr is not nil.
-func startWith(t *testing.T, pr *fakePredict) *harness {
+func startWith(t *testing.T, pr *fakePredict) *harness { return startKeys(t, pr, nil) }
+
+// startKeys is startWith with a keyCoder, if kc is not nil.
+func startKeys(t *testing.T, pr *fakePredict, kc keyCoder[*fakeScreen]) *harness {
 	h := &harness{
 		sync:   newFakeSync(),
 		input:  &fakeInput{},
@@ -162,6 +165,9 @@ func startWith(t *testing.T, pr *fakePredict) *harness {
 	if pr != nil {
 		l.predict = pr
 		l.rtt = func() time.Duration { return 123 * time.Millisecond }
+	}
+	if kc != nil {
+		l.keys = kc
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	h.cancel = cancel

@@ -139,6 +139,13 @@ func Run(ctx context.Context, o Options) error {
 	if c, ok := o.Terminal.(terminal.Colorer); ok {
 		colors = c.Colors()
 	}
+	// The same query asks if the terminal has kitty keys (G17): the
+	// renderer then sets the program's flags in it, and otherwise the
+	// client translates its keys.
+	caps := render.FromEnv(o.Getenv)
+	if k, ok := o.Terminal.(terminal.KittyProber); ok {
+		caps.KittyKeys = k.KittyKeys()
+	}
 	env, dropped := bootstrap.ClientEnv(o.Getenv)
 	if len(dropped) > 0 {
 		o.Log.Debug("environment not sent: values the line cannot carry", "names", dropped)
@@ -216,7 +223,7 @@ func Run(ctx context.Context, o Options) error {
 		Terminal:     o.Terminal,
 		Painter:      o.Painter,
 		Log:          o.Log,
-		Capabilities: render.FromEnv(o.Getenv),
+		Capabilities: caps,
 		Agent:        b.forward,
 		Predict:      o.Predict,
 		Name:         line.Name,
