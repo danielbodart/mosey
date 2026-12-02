@@ -15,7 +15,10 @@
 //	move X Y        the pointer to pixel (X, Y) of the 1280x800 output
 //	press BUTTON    left, middle or right goes down
 //	release BUTTON  and comes up
-//	wheel N         N notches of the wheel, down if N > 0, up if N < 0
+//	wheel N [V]     N notches of the wheel, down if N > 0, up if N < 0,
+//	                with an axis value of V a notch (default 15)
+//	swipe DY MS     fingers on a touchpad: DY in all, down if DY > 0,
+//	                over MS milliseconds, then the fingers leave
 //
 // All events come from one connection, so sway takes them in order.
 // sway's own "seat seat0 cursor press button4" gives no wheel event to
@@ -37,6 +40,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"math"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -130,7 +134,18 @@ var buttons = map[string]uint32{"left": 0x110, "right": 0x111, "middle": 0x112}
 
 // wheelNotch is one notch's axis value. libinput gives a wheel's
 // rotation in degrees, and its documented default click angle is 15.
+// mutter sends 10 a notch to a client of wl_seat version 5 instead [M].
 const wheelNotch = 15
+
+// swipeStep is the time between two events of a swipe, in milliseconds:
+// a touchpad sends about one event a frame.
+const swipeStep = 10
+
+// The wl_pointer.axis_source values of wayland.xml.
+const (
+	sourceWheel  = 0
+	sourceFinger = 1
+)
 
 // command is the requests for one line of input.
 func command(line string, ms uint32) ([]byte, error) {
@@ -182,15 +197,59 @@ func command(line string, ms uint32) ([]byte, error) {
 		if n == 0 || n > 100 || n < -100 {
 			return nil, fmt.Errorf("%q: 1 to 100 notches", line)
 		}
-		// axis_source (opcode 5): wheel is 0. axis_discrete (opcode 7):
-		// time, axis (vertical is 0), value, notches.
-		b = request(vpointer, 5, uintArg(0))
-		b = append(b, request(vpointer, 7, uintArg(ms), uintArg(0), fixedArg(n*wheelNotch), uintArg(uint32(int32(n))))...)
+		v := wheelNotch
+		if len(f) > 2 {
+			if v, err = num(2); err != nil {
+				return nil, err
+			}
+			if v < 1 || v > 120 {
+				return nil, fmt.Errorf("%q: a notch's value is 1 to 120", line)
+			}
+		}
+		// axis_source (opcode 5). axis_discrete (opcode 7): time, axis
+		// (vertical is 0), value, notches.
+		b = request(vpointer, 5, uintArg(sourceWheel))
+		b = append(b, request(vpointer, 7, uintArg(ms), uintArg(0), fixedArg(float64(n*v)), uintArg(uint32(int32(n))))...)
+	case "swipe":
+		dy, err := num(1)
+		if err != nil {
+			return nil, err
+		}
+		d, err := num(2)
+		if err != nil {
+			return nil, err
+		}
+		if d < swipeStep || d > 10000 || dy == 0 || dy > 100000 || dy < -100000 {
+			return nil, fmt.Errorf("%q: a distance, and %d to 10000 ms", line, swipeStep)
+		}
+		return swipe(float64(dy), uint32(d), ms), nil
 	default:
 		return nil, fmt.Errorf("%q: no such command", line)
 	}
 	// frame (opcode 4) ends the group of events.
 	return append(b, request(vpointer, 4)...), nil
+}
+
+// swipe is a swipe of fingers on a touchpad that ends at ms: an axis
+// event every swipeStep milliseconds, each with its own time and an
+// equal part of dy, then the axis stop swipeStep after the last. The
+// times are in the events, so the speed that the window sees does not
+// depend on when they arrive.
+func swipe(dy float64, d, ms uint32) []byte {
+	n := d / swipeStep
+	start := ms - min(ms, n*swipeStep)
+	var b []byte
+	for i := range n {
+		// axis_source, then axis (opcode 3): time, axis (vertical is
+		// 0), value. Each with a frame.
+		b = append(b, request(vpointer, 5, uintArg(sourceFinger))...)
+		b = append(b, request(vpointer, 3, uintArg(start+i*swipeStep), uintArg(0), fixedArg(dy/float64(n)))...)
+		b = append(b, request(vpointer, 4)...)
+	}
+	// axis_stop (opcode 6): time, axis.
+	b = append(b, request(vpointer, 5, uintArg(sourceFinger))...)
+	b = append(b, request(vpointer, 6, uintArg(start+n*swipeStep), uintArg(0))...)
+	return append(b, request(vpointer, 4)...)
 }
 
 // find reads events until the callback done arrives, and gives the
@@ -302,7 +361,7 @@ func request(obj uint32, op uint16, args ...[]byte) []byte {
 func uintArg(v uint32) []byte { return binary.LittleEndian.AppendUint32(nil, v) }
 
 // fixedArg is a wl_fixed: a signed 24.8 fixed-point number.
-func fixedArg(v int) []byte { return uintArg(uint32(int32(v * 256))) }
+func fixedArg(v float64) []byte { return uintArg(uint32(int32(math.Round(v * 256)))) }
 func newID(v uint32) []byte { return uintArg(v) }
 
 func stringArg(s string) []byte {
