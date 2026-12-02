@@ -512,8 +512,8 @@ func hexOf(sum [32]byte) string {
 
 func TestTheUploadSSHHasTheBootstrapsOptions(t *testing.T) {
 	s := SSH{Program: "/usr/bin/ssh", Destination: "far", Protocol: "1 1", Options: SSHOptions{Args: []string{"-p", "2222"}}}
-	up := s.UploadCommand(context.Background(), nil, [32]byte{}, 10)
-	boot := s.Command(context.Background(), nil)
+	up := execOf(s.UploadCommand(context.Background(), nil, [32]byte{}, 10))
+	boot := execOf(s.Command(context.Background(), nil))
 	n := len(boot.Args) - 1
 	if len(up.Args) != len(boot.Args) || strings.Join(up.Args[:n], " ") != strings.Join(boot.Args[:n], " ") {
 		t.Errorf("upload %q\nboot %q", up.Args, boot.Args)

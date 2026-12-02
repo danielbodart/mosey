@@ -28,11 +28,11 @@ func TestTheBootstrapSSHCommandLineIsExact(t *testing.T) {
 	}
 	tail := []string{"-p", "2222", "-v", "--", "me@far", "exec /bin/sh -c 'exec ~/.local/bin/dev/mosey --serve'"}
 
-	old := s.Command(context.Background(), Config{"hostname": {"far"}})
+	old := execOf(s.Command(context.Background(), Config{"hostname": {"far"}}))
 	if want := slices.Concat(base, tail); !slices.Equal(old.Args, want) {
 		t.Errorf("an ssh before 8.7:\n got %q\nwant %q", old.Args, want)
 	}
-	modern := s.Command(context.Background(), Config{"sessiontype": {"default"}, "stdinnull": {"no"}, "forkafterauthentication": {"no"}})
+	modern := execOf(s.Command(context.Background(), Config{"sessiontype": {"default"}, "stdinnull": {"no"}, "forkafterauthentication": {"no"}}))
 	want := slices.Concat(base, []string{"-o", "SessionType=default", "-o", "StdinNull=no", "-o", "ForkAfterAuthentication=no"}, tail)
 	if !slices.Equal(modern.Args, want) {
 		t.Errorf("an ssh of 8.7 or later:\n got %q\nwant %q", modern.Args, want)
@@ -45,7 +45,7 @@ func TestTheBootstrapSSHCommandLineIsExact(t *testing.T) {
 		}
 	}
 	s.AgentCapture = "/run/user/1000/mosey/cap-00.sock"
-	if c := s.Command(context.Background(), nil); !slices.Contains(c.Args, "ForwardAgent=/run/user/1000/mosey/cap-00.sock") {
+	if c := execOf(s.Command(context.Background(), nil)); !slices.Contains(c.Args, "ForwardAgent=/run/user/1000/mosey/cap-00.sock") {
 		t.Errorf("capture socket not forwarded: %q", c.Args)
 	}
 }
@@ -163,7 +163,7 @@ func TestOurOptionsBeatTheUsersConfig(t *testing.T) {
 	}
 	// Resolve as the bootstrap ssh would, by asking ssh -G with the same
 	// options in front.
-	argv := s.Command(context.Background(), c).Args
+	argv := execOf(s.Command(context.Background(), c)).Args
 	dash := slices.Index(argv, "--")
 	g := exec.Command(ssh, append(append([]string{"-G"}, argv[1:dash]...), "--", "far.example")...)
 	out, err := g.Output()
@@ -224,3 +224,7 @@ func TestResolvePassesTheUsersOptionsAndAgentFlag(t *testing.T) {
 		t.Errorf("%v", c)
 	}
 }
+
+// execOf is the system ssh's *exec.Cmd behind a Cmd, for the tests that
+// read its argv.
+func execOf(c Cmd) *exec.Cmd { return c.(*ExecCmd).Cmd }

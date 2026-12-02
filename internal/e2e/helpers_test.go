@@ -64,12 +64,19 @@ var allPackages = []string{
 // as main.version.
 func buildMosey(t *testing.T, version string) string {
 	t.Helper()
+	return buildMoseyFrom(t, version, "../../cmd/mosey")
+}
+
+// buildMoseyFrom is buildMosey of another main package: pkg is a path
+// from this directory.
+func buildMoseyFrom(t *testing.T, version, pkg string) string {
+	t.Helper()
 	gobin := filepath.Join(runtime.GOROOT(), "bin", "go")
 	if _, err := os.Stat(gobin); err != nil {
 		t.Skipf("no go toolchain at %s", gobin)
 	}
 	out := filepath.Join(t.TempDir(), "mosey")
-	cmd := exec.Command(gobin, "build", "-o", out, "-ldflags", "-X main.version="+version, "../../cmd/mosey")
+	cmd := exec.Command(gobin, "build", "-o", out, "-ldflags", "-X main.version="+version, pkg)
 	cmd.Env = childEnv("CGO_ENABLED=0")
 	if b, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("building mosey: %v\n%s", err, b)

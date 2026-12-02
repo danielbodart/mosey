@@ -207,7 +207,7 @@ func TestTheKillRoleRunsServeEqualsKillWithTheName(t *testing.T) {
 // question (§9.2.2); nothing else does.
 func TestOnlyABatchBootstrapRunsSSHInBatchMode(t *testing.T) {
 	for _, batch := range []bool{false, true} {
-		cmd := SSH{Destination: "far", Server: "mosey", Batch: batch}.Command(t.Context(), Config{})
+		cmd := execOf(SSH{Destination: "far", Server: "mosey", Batch: batch}.Command(t.Context(), Config{}))
 		has := strings.Contains(strings.Join(cmd.Args, " "), "-o BatchMode=yes")
 		if has != batch {
 			t.Errorf("batch %v: argv %q", batch, cmd.Args)

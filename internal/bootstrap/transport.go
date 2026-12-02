@@ -2,9 +2,40 @@ package bootstrap
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
+	"os/exec"
 )
+
+// ExecCmd is a Cmd that is a process: the system ssh, or a local server
+// (§2.2). The *exec.Cmd is open for tests and messages.
+type ExecCmd struct{ *exec.Cmd }
+
+var _ Cmd = (*ExecCmd)(nil)
+
+func (c *ExecCmd) SetStdio(stdin io.Reader, stdout, stderr io.Writer) {
+	c.Stdin, c.Stdout, c.Stderr = stdin, stdout, stderr
+}
+
+func (c *ExecCmd) Signal(sig os.Signal) error {
+	if c.Process == nil {
+		return errors.New("not started")
+	}
+	return c.Process.Signal(sig)
+}
+
+// Pid is the process's, or 0 before Start.
+func (c *ExecCmd) Pid() int {
+	if c.Process == nil {
+		return 0
+	}
+	return c.Process.Pid
+}
+
+// Name is the program's path, as the client's messages named it before
+// the seam.
+func (c *ExecCmd) Name() string { return c.Path }
 
 // Transport is how a bootstrap reaches the host when it is not the system
 // ssh: mosey's own SSH (plan §5, ssh.md §2.3). Resolve fills the same

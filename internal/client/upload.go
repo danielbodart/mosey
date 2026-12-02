@@ -179,9 +179,10 @@ func (c *copier) upload(ctx context.Context, bin []byte, sum [32]byte) error {
 	cmd := c.ssh.UploadCommand(ctx, c.cfg, sum, int64(len(bin)))
 	p, err := startPiped(cmd)
 	if err != nil {
-		return fail(err, "running %s: %v", cmd.Path, err)
+		return fail(err, "running %s: %v", cmd.Name(), err)
 	}
-	c.log.Info("upload ssh started", "pid", cmd.Process.Pid, "destination", dest, "bytes", len(bin))
+	cmd = p.cmd
+	c.log.Info("upload ssh started", "pid", cmd.Pid(), "ssh", cmd.Name(), "destination", dest, "bytes", len(bin))
 	copied := make(chan struct{})
 	go func() {
 		defer close(copied)

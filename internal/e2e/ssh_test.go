@@ -202,7 +202,7 @@ func TestTheThrowawaySSHDTakesTheBootstrapsSSH(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := b.Command(t.Context(), c)
+	cmd := b.Command(t.Context(), c).(*bootstrap.ExecCmd)
 	// `true --serve` exits 0 with nothing on stdout: the bootstrap ssh got
 	// in and ran the remote command through /bin/sh.
 	out, err := cmd.CombinedOutput()

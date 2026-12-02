@@ -381,6 +381,29 @@ platforms get it too ("batteries included").
 - **Behaviour.** The same as `ssh -A` today: agent forwarding, pinned
   host keys, and no prompt to accept a new key.
 
+**Status on 2026-12-02.** The design is `docs/spec/ssh.md`. These facts
+changed from the text above:
+
+- **Scope.** Two more directives: `Port`, and `GlobalKnownHostsFile`
+  (NixOS names the system known hosts with it). A directive outside the
+  subset is refused in a block that applies to the host. In other blocks
+  it is not an error. `Match` is always refused.
+- **Host keys.** `knownhosts` accepts a `@cert-authority` key that a
+  server shows as a plain host key. `agent.KnownHosts`, which `Pin` and
+  the Go path share, refuses it. A fuzz test found this.
+- **Agent forwarding is off on the Go path.** x/crypto does not expose
+  the server's signature over the exchange hash. So the Go path cannot
+  make the session-bind that D25 needs. `ssh.md` §10, question 1 gives
+  the options. Until Dan answers, the client says once that it does not
+  forward the agent. The agent still signs for authentication.
+- **The seam is built.** `bootstrap.SSH.Transport` selects the Go path.
+  `app.Options.OwnSSH` sets it. It is not a CLI flag. The system ssh
+  stays the default.
+- **ProxyCommand** runs on Unix desktops. On Android and Windows it
+  returns `ErrUnsupported`. The Android way is not built.
+- **`ConnectTimeout`** bounds the key exchange also with a
+  `ProxyCommand`, as in OpenSSH 10.6p2 (measured).
+
 ## 6. Windows
 
 ### 6.1 The client: no spike
@@ -448,7 +471,7 @@ Each step says who does it:
 | 7d | **Harness and small window features:** `wl-clipboard` in the harness tools (test only), with checks that Ctrl+Shift+C fills the clipboard, that a selection does not change it, and that Ctrl+Shift+V pastes another program's text; a drag-source test aid (pure Go, as `vpointer`) and a file-drop check; the search wrap and count; the wheel in the alternate screen. Done 2026-12-01: wl-clipboard checks (7b1f008), `scripts/dragsrc` and the drop check (8208b1a), the search wrap and count (f6c7122), the wheel in the alternate screen (64ed6a0). | Agent, parallel to 7c | They all change `scripts/gui-smoke.sh`, so one agent does them in order. No file in common with 7c. |
 | 8 | Font zoom, the desktop entry (G9). Then Dan's daily use (G10). Manual checks by Dan in that use: `sudo -s` makes the bar red and `exit` makes it go back (the harness cannot be root). | Main | Small. Dan's eyes are the check. |
 | 8a | **Kitty keys in the terminal client (G17 (2) and (3)):** push the program's flags to a local terminal with kitty support, and translate legacy bytes in one without it. Done 2026-12-02 (07ea339, 212ac47). Prediction reads the keys in legacy bytes in both cases (`prediction.md` §5). | Agent | Pure Go, in `internal/client`. The encoder already exists. |
-| 9 | **Workflow B, S10 SSH in Go:** the `ssh_config` parser, the host-key check, the client and agent forwarding, an end-to-end test on a throwaway `sshd`. | Workflow, during step 8's daily use | Attacker input. No device needed. It blocks Android and Windows. |
+| 9 | **Workflow B, S10 SSH in Go:** the `ssh_config` parser, the host-key check, the client and agent forwarding, an end-to-end test on a throwaway `sshd`. Done on 2026-12-02, except agent forwarding: the spec (3247b77), the parser (421d808), the client, and the seam with `app.Options.OwnSSH` and end-to-end tests (probe, upload, session, `-list`, unknown host). The client and the seam are staged, not committed: the signing key was not available. Agent forwarding waits for Dan's answer to `ssh.md` §10, question 1 (§5). | Workflow, during step 8's daily use | Attacker input. No device needed. It blocks Android and Windows. |
 | 10 | moseygui on macOS: one binary (G1), on dan-mac. | Main | Needs dan-mac. |
 | 11 | S9, Android. | Main | Needs the phone. |
 | 12 | The Windows client: first the terminal client, then moseygui (§6.1). | Agent, then Main | Stage 1 builds by cross-compile. Stage 2 needs a Windows machine. |

@@ -183,15 +183,20 @@ type Cmd interface {
   works on both paths.
 - `Pid` returns 0 on the Go path. The client starts no capture there: it
   gets the bind from the `Cmd` (§6.5).
+- A `Cmd` with `Pid` 0 runs in the client's process. So it writes to the
+  client's own copies of the pipe ends. The client closes those copies
+  when the run ends, not after `Start`. Then stdout reads EOF when the
+  run ends, as it does when ssh exits.
 
-This changes the return type of two functions that `internal/client`
-calls. The change of `internal/client` is a separate commit, made when no
-other agent works in those files.
-
-Status: `bootstrap` has the `Transport`, `ExecRequest` and `Cmd`
-interfaces, and `ExitStatus` reads any `ExitCode()`. `SSH.Command`,
-`SSH.UploadCommand` and `SSH.Resolve` do not use them yet. That is the
-separate commit above.
+Status: built. The adapter is `bootstrap.ExecCmd`. `SSH.Transport` selects
+the Go path. `app.Options.OwnSSH` sets it to `sshclient.OS()`: the user's
+config files and the agent at `SSH_AUTH_SOCK`, for authentication only.
+The client uses `Cmd` everywhere: the bootstrap, the upload, `-list` and
+`-kill`. On the Go path the client starts no capture. If `AgentSocket`
+says ssh would forward the agent, the client writes the agent line of
+`agent.md` §2.4 once ("mosey's own SSH makes no session-bind yet
+(D25)"), and the line says agent=no. `SessionBind` is not called yet: it
+waits for §10, question 1.
 
 ### 2.4 How `Transport.Resolve` fills `bootstrap.Config`
 
@@ -873,16 +878,24 @@ fails before authentication.
 under `t.TempDir()`, as the existing e2e tests do. It skips cleanly when
 `sshd` is absent.
 
-Until the client uses the transport (§2.3), these tests are in
-`sshclient` (`sshd_test.go`). They run `sshd -i` through a
-`ProxyCommand`, so there is no port and no wait for a listener. The
-agent is an in-process keyring. The `mosey` tests with `OwnSSH` come with
-the client commit.
+The tests of the connection are in `sshclient` (`sshd_test.go`). They
+run `sshd -i` through a `ProxyCommand`, so there is no port and no wait
+for a listener. The agent is an in-process keyring.
 
-- `mosey` with `OwnSSH` starts a session and runs a command.
-- An unknown host fails with exit 255 and the message of §5.3, and no
-  prompt.
-- A changed host key fails.
+The `mosey` tests with `OwnSSH` are in `internal/e2e/ownssh_test.go`.
+They build `internal/e2e/testdata/ownssh`, which is `cmd/mosey` with
+`OwnSSH` set, because `OwnSSH` is not a CLI flag. The client has an empty
+`PATH`, a throwaway `HOME`, and an `SSH_AUTH_SOCK` with no socket. So no
+system ssh, `~/.ssh` or real agent can take part.
+
+- Built: `mosey` with `OwnSSH` and `-remote` starts a session, the far
+  shell answers, `-list` lists it, and `exit` ends the client with 0.
+- Built: with no mosey on the far host, the probe answers, the client
+  asks, the upload copies the client, and the session runs. A second
+  client's probe finds the copy. `-list` finds it too.
+- Built: the client says once that the agent is not forwarded.
+- Built: an unknown host fails with no prompt and no TCP connection.
+- In `sshclient` only: a changed host key fails.
 - A server with an Ed25519 key and an RSA key, where known_hosts lists
   only the RSA key, connects (§5.2).
 - `ProxyCommand` that runs the test binary as a relay to sshd's port (no

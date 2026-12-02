@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"os/exec"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -222,13 +221,12 @@ func runRole(ctx context.Context, ssh bootstrap.SSH, stderr io.Writer, log *slog
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, fail(err, "ssh -G %s failed", ssh.Destination)
+		return nil, fail(err, "%s %s failed", resolver(ssh), ssh.Destination)
 	}
 	cmd := ssh.Command(ctx, cfg)
 	var out bytes.Buffer
-	cmd.Stdout = &limitWriter{w: &out, n: maxList}
 	errs := bootstrap.Sanitize(stderr)
-	cmd.Stderr = errs
+	cmd.SetStdio(nil, &limitWriter{w: &out, n: maxList}, errs)
 	err = cmd.Run()
 	errs.Close()
 	if ctx.Err() != nil {
@@ -243,12 +241,13 @@ func runRole(ctx context.Context, ssh bootstrap.SSH, stderr io.Writer, log *slog
 			return nil, fail(ns, "no mosey on %s, so no sessions: mosey %s starts one, copying mosey there", ssh.Destination, ssh.Destination)
 		}
 	}
-	var exited *exec.ExitError
+	// Both paths' exit errors have ExitCode (ssh.md §4.5).
+	var exited interface{ ExitCode() int }
 	switch status := bootstrap.ExitStatus(err); {
 	case status == 0:
 	case !errors.As(err, &exited):
 		// It never ran, or did not exit of itself.
-		return nil, fail(err, "running %s: %v", cmd.Path, err)
+		return nil, fail(err, "running %s: %v", cmd.Name(), err)
 	case ssh.Local():
 		// No ssh and no probe: only the server's own words (§2.2).
 		if e, perr := bootstrap.ParseErrorLine(last); perr == nil {

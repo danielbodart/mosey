@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -31,6 +32,21 @@ type Transport struct {
 }
 
 var _ bootstrap.Transport = Transport{}
+
+// OS is the Transport of this process: the user's config files and the
+// agent at SSH_AUTH_SOCK (ssh.md §6.1), which signs for authentication
+// as ssh's agent does.
+func OS() Transport {
+	return Transport{Env: sshconfig.OSEnv(), DialAgent: dialAuthSock}
+}
+
+func dialAuthSock() (net.Conn, error) {
+	sock := os.Getenv("SSH_AUTH_SOCK")
+	if sock == "" {
+		return nil, errors.New("SSH_AUTH_SOCK is not set")
+	}
+	return net.Dial("unix", sock)
+}
 
 // Resolve reads the user's config for dest, as `ssh -G` does, and writes
 // the keywords that ssh -G prints for the subset (ssh.md §2.4).

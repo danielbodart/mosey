@@ -28,7 +28,7 @@ func TestLocalhostRunsTheServerHereWithNoSSH(t *testing.T) {
 		{RoleKill, "work", []string{"/opt/my tools/mosey", "--serve=kill", "work"}},
 	} {
 		s.Role, s.RoleArg = c.role, c.arg
-		if got := s.Command(context.Background(), nil); !slices.Equal(got.Args, c.want) || got.Path != c.want[0] {
+		if got := execOf(s.Command(context.Background(), nil)); !slices.Equal(got.Args, c.want) || got.Path != c.want[0] {
 			t.Errorf("role %q: %q at %q, want %q", c.role, got.Args, got.Path, c.want)
 		}
 	}
@@ -53,7 +53,7 @@ func TestALocalServerIsThisBinaryUnlessNamed(t *testing.T) {
 	if err != nil {
 		t.Skip(err)
 	}
-	if got := (SSH{Destination: "localhost"}).Command(context.Background(), nil); got.Path != exe || got.Err != nil {
+	if got := execOf((SSH{Destination: "localhost"}).Command(context.Background(), nil)); got.Path != exe || got.Err != nil {
 		t.Errorf("%q (%v), want %q", got.Path, got.Err, exe)
 	}
 }

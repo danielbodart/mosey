@@ -20,6 +20,7 @@ import (
 	"github.com/danielbodart/mosey/internal/nocore"
 	"github.com/danielbodart/mosey/internal/predict"
 	"github.com/danielbodart/mosey/internal/server"
+	"github.com/danielbodart/mosey/internal/sshclient"
 	"github.com/danielbodart/mosey/internal/startup"
 	"github.com/danielbodart/mosey/internal/terminal"
 )
@@ -69,6 +70,11 @@ type Options struct {
 	// cgo, and with cgo the sandbox cannot apply its filters to every
 	// thread (syscall.AllThreadsSyscall gives ENOTSUP), so it fails closed.
 	Server string
+	// OwnSSH runs the bootstrap through mosey's own SSH, not the system
+	// ssh (plan §5, ssh.md §1 item 2). False, the default, is the system
+	// ssh (D6). It is for builds and tests, not a CLI flag: a later step
+	// sets it for Android and Windows, which have no system ssh.
+	OwnSSH bool
 }
 
 // Frontend is a session's user interface other than the terminal mosey
@@ -376,6 +382,9 @@ func runClient(o Options, self startup.Process, args []string) int {
 		return client.StatusUsage
 	}
 	c.ssh.Self = self
+	if o.OwnSSH {
+		c.ssh.Transport = sshclient.OS()
+	}
 	if c.help {
 		fmt.Print(usage)
 		return 0

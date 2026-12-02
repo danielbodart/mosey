@@ -60,6 +60,11 @@ type SSH struct {
 	// Batch runs ssh with BatchMode=yes: R3's background reconnect, which
 	// must never ask the user anything (§9.2.2).
 	Batch bool
+	// Transport, if set, is mosey's own SSH in place of the system ssh
+	// (plan §5, ssh.md §2.3): Resolve and the commands go through it, and
+	// Program is not used. Nil is the system ssh, the default (D6). A
+	// local destination uses neither (§2.2).
+	Transport Transport
 }
 
 // The server roles the client runs (§9.4, §9.5).
@@ -163,10 +168,14 @@ func (e *ResolveError) Unwrap() error { return e.Err }
 
 // Resolve runs `ssh -G` to learn what the user's config says for this
 // destination (§3), with the user's options and agent flag, no stdin, and
-// a deadline.
+// a deadline. With a Transport, the Transport reads the config itself and
+// fills the same keywords (ssh.md §2.4).
 func (s SSH) Resolve(ctx context.Context) (Config, error) {
 	if s.Local() {
 		return LocalConfig(), nil
+	}
+	if s.Transport != nil {
+		return s.Transport.Resolve(ctx, s.Destination, s.Options)
 	}
 	ctx, cancel := context.WithTimeout(ctx, ResolveTimeout)
 	defer cancel()
@@ -305,19 +314,34 @@ func uploadCommand(hash [32]byte, size int64) string {
 // each, and reads the command line before any config file, so neither the
 // user's -o nor their config can undo them; the flags that would beat a -o
 // (-A, -t) never get here (§2.1).
-func (s SSH) Command(ctx context.Context, c Config) *exec.Cmd {
+//
+// With a Transport, the same remote command runs through it (ssh.md
+// §2.3), so the far side sees no difference.
+func (s SSH) Command(ctx context.Context, c Config) Cmd {
 	if s.Local() {
-		return s.localCommand(ctx)
+		return &ExecCmd{s.localCommand(ctx)}
 	}
-	return s.command(ctx, c, s.RemoteCommand())
+	return s.run(ctx, c, s.RemoteCommand())
 }
 
 // UploadCommand is §4.7.6's ssh: the bootstrap's own options, so nothing
 // is forwarded and the user's config cannot undo them, running the upload
 // script, which reads a binary of size bytes and SHA-256 hash on stdin
 // and installs it as ~/.local/bin/mosey.
-func (s SSH) UploadCommand(ctx context.Context, c Config, hash [32]byte, size int64) *exec.Cmd {
-	return s.command(ctx, c, uploadCommand(hash, size))
+func (s SSH) UploadCommand(ctx context.Context, c Config, hash [32]byte, size int64) Cmd {
+	return s.run(ctx, c, uploadCommand(hash, size))
+}
+
+// run runs remote through the Transport, or else through the system ssh.
+func (s SSH) run(ctx context.Context, c Config, remote string) Cmd {
+	if s.Transport != nil {
+		// No agent on this path yet: D25 forwards only with a
+		// session-bind, and mosey's own SSH makes none until ssh.md §10
+		// question 1 has an answer. The client tells the user (agent.md
+		// §2.4).
+		return s.Transport.Exec(ctx, c, ExecRequest{Remote: remote, Batch: s.Batch})
+	}
+	return &ExecCmd{s.command(ctx, c, remote)}
 }
 
 func (s SSH) command(ctx context.Context, c Config, remote string) *exec.Cmd {

@@ -8,7 +8,6 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"os/exec"
 	"strconv"
 	"strings"
 	"sync"
@@ -68,7 +67,7 @@ func (b *spawn) run(ctx context.Context) (bootstrap.CredentialLine, bootstrap.Co
 		if ctx.Err() != nil {
 			return bootstrap.CredentialLine{}, nil, ctx.Err()
 		}
-		return bootstrap.CredentialLine{}, nil, fail(err, "ssh -G %s failed", dest)
+		return bootstrap.CredentialLine{}, nil, fail(err, "%s %s failed", resolver(b.ssh), dest)
 	}
 	b.cfg = cfg
 	// D25: forward the agent exactly when ssh would (bootstrap.md §5),
@@ -78,21 +77,27 @@ func (b *spawn) run(ctx context.Context) (bootstrap.CredentialLine, bootstrap.Co
 		capt *agent.Capture
 		sock string
 	)
-	if b.ssh.Local() {
+	switch {
+	case b.ssh.Local():
 		b.startLocalAgent()
-	} else if capt, sock = b.startCapture(cfg); capt != nil {
-		defer capt.Close()
+	case b.ssh.Transport != nil:
+		b.ownSSHAgent(cfg)
+	default:
+		if capt, sock = b.startCapture(cfg); capt != nil {
+			defer capt.Close()
+		}
 	}
 
 	cmd := b.ssh.Command(ctx, cfg)
 	p, err := startPiped(cmd)
 	if err != nil {
-		return bootstrap.CredentialLine{}, nil, fail(err, "running %s: %v", cmd.Path, err)
+		return bootstrap.CredentialLine{}, nil, fail(err, "running %s: %v", cmd.Name(), err)
 	}
-	b.log.Info("bootstrap ssh started", "pid", cmd.Process.Pid, "destination", dest, "server", b.ssh.Server)
+	cmd = p.cmd
+	b.log.Info("bootstrap ssh started", "pid", cmd.Pid(), "ssh", cmd.Name(), "destination", dest, "server", b.ssh.Server)
 	if capt != nil {
 		// The only connection the capture takes is our ssh's.
-		capt.Expect(cmd.Process.Pid)
+		capt.Expect(cmd.Pid())
 	}
 
 	// ssh's stderr goes to the user until the line, and then only to the
@@ -121,7 +126,7 @@ func (b *spawn) run(ctx context.Context) (bootstrap.CredentialLine, bootstrap.Co
 		var ns *bootstrap.NoServerError
 		if !errors.As(err, &ns) && (!errors.As(err, &nl) || nl.Overflow) {
 			// ssh may be running on: nothing more it says is wanted.
-			cmd.Process.Kill()
+			cmd.Signal(os.Kill)
 		}
 		p.stdout.Close()
 		status := reap(cmd, b.log)
@@ -195,6 +200,19 @@ func (b *spawn) startCapture(cfg bootstrap.Config) (*agent.Capture, string) {
 	b.ssh.AgentCapture = capt.Path
 	b.line.Agent = true
 	return capt, sock
+}
+
+// ownSSHAgent is the agent decision on mosey's own SSH (ssh.md §6): the
+// same rule as startCapture, but no forwarding. D25 forwards only with a
+// session-bind, and mosey's own SSH makes none until ssh.md §10 question
+// 1 has an answer. So a user who would get the agent is told once why not
+// (agent.md §2.4), and the line says agent=no.
+func (b *spawn) ownSSHAgent(cfg bootstrap.Config) {
+	_, on := bootstrap.AgentSocket(cfg, b.getenv)
+	b.log.Info("agent forwarding", "config", cfg.Get("forwardagent"), "wanted", on, "own ssh", true)
+	if on {
+		b.agentOff("mosey's own SSH makes no session-bind yet (D25)")
+	}
 }
 
 // finishCapture waits for the capture's final state, pins the bind to
@@ -380,6 +398,15 @@ func again(s bootstrap.SSH) string {
 	return " " + s.Destination
 }
 
+// resolver names what read the user's ssh config, for a message: ssh -G,
+// or mosey's own SSH, which runs no ssh (ssh.md §2.4).
+func resolver(s bootstrap.SSH) string {
+	if s.Transport != nil {
+		return "reading the ssh config for"
+	}
+	return "ssh -G"
+}
+
 // localServer names the binary a local bootstrap ran (bootstrap.md §2.2).
 func localServer(s bootstrap.SSH) string {
 	if s.Server == "" {
@@ -388,16 +415,24 @@ func localServer(s bootstrap.SSH) string {
 	return s.Server
 }
 
-// piped is the parent's ends of a child's stdio pipes.
+// piped is the parent's ends of a child's stdio pipes, and the run to
+// wait for and signal.
 type piped struct {
 	stdin          *os.File
 	stdout, stderr *os.File
+	cmd            bootstrap.Cmd
 }
 
 // startPiped starts cmd with its stdio on pipes the parent holds. The
 // pipes are *os.Files rather than exec's own, so cmd.Wait never waits on
 // a copying goroutine and the parent decides when each end closes.
-func startPiped(cmd *exec.Cmd) (*piped, error) {
+//
+// A process has its own copies of the child's ends, so the parent closes
+// its copies at once. A run with no process (mosey's own SSH, ssh.md
+// §2.3, which has Pid 0) writes to the parent's copies in this process,
+// so they are closed only when the run ends: then stdout reads EOF, as
+// it does when ssh exits.
+func startPiped(cmd bootstrap.Cmd) (*piped, error) {
 	inR, inW, err := os.Pipe()
 	if err != nil {
 		return nil, err
@@ -416,18 +451,45 @@ func startPiped(cmd *exec.Cmd) (*piped, error) {
 		outW.Close()
 		return nil, err
 	}
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = inR, outW, errW
-	err = cmd.Start()
-	inR.Close()
-	outW.Close()
-	errW.Close()
-	if err != nil {
+	cmd.SetStdio(inR, outW, errW)
+	closeChildEnds := func() {
+		inR.Close()
+		outW.Close()
+		errW.Close()
+	}
+	if err := cmd.Start(); err != nil {
+		closeChildEnds()
 		inW.Close()
 		outR.Close()
 		errR.Close()
 		return nil, err
 	}
-	return &piped{stdin: inW, stdout: outR, stderr: errR}, nil
+	p := &piped{stdin: inW, stdout: outR, stderr: errR, cmd: cmd}
+	if cmd.Pid() != 0 {
+		closeChildEnds()
+		return p, nil
+	}
+	ip := &inProcess{Cmd: cmd, done: make(chan struct{})}
+	go func() {
+		ip.err = cmd.Wait()
+		closeChildEnds()
+		close(ip.done)
+	}()
+	p.cmd = ip
+	return p, nil
+}
+
+// inProcess is a run with no process, waited for once by startPiped,
+// which closes the child's ends of the pipes when it ends.
+type inProcess struct {
+	bootstrap.Cmd
+	done chan struct{}
+	err  error
+}
+
+func (c *inProcess) Wait() error {
+	<-c.done
+	return c.err
 }
 
 // drain reads what ssh's stdout still says after the line, up to a bound,
@@ -443,7 +505,7 @@ func drain(r io.ReadCloser) {
 // later. It returns ssh's exit status. After a good line it runs in the
 // background, and a non-zero exit is logged, not fatal: the session no
 // longer depends on SSH.
-func reap(cmd *exec.Cmd, log *slog.Logger) int {
+func reap(cmd bootstrap.Cmd, log *slog.Logger) int {
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 	var err error
@@ -451,11 +513,11 @@ func reap(cmd *exec.Cmd, log *slog.Logger) int {
 	case err = <-done:
 	case <-time.After(sshExitWait):
 		log.Warn("bootstrap ssh still running; terminating it")
-		cmd.Process.Signal(syscall.SIGTERM)
+		cmd.Signal(syscall.SIGTERM)
 		select {
 		case err = <-done:
 		case <-time.After(sshKillWait):
-			cmd.Process.Kill()
+			cmd.Signal(os.Kill)
 			err = <-done
 		}
 	}
