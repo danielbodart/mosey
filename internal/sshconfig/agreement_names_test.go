@@ -23,7 +23,13 @@ func testLookupEnv(k string) (string, bool) {
 	return "", false
 }
 
+// newerDefaults are default identity files that only newer OpenSSH
+// releases list: id_mldsa44_ed25519 came in 10.x, and CI's Ubuntu runs
+// 9.6. mosey lists them all; an older ssh just prints fewer.
+var newerDefaults = []string{"id_mldsa44_ed25519"}
+
 // With no IdentityFile, ssh -G prints its defaults with ~ unexpanded.
+// They agree in order, less the newer defaults this ssh does not know.
 func TestTheDefaultIdentityFilesAgreeWithSSHG(t *testing.T) {
 	ssh, local := lookSSH(t)
 	config := filepath.Join(t.TempDir(), "config")
@@ -40,7 +46,10 @@ func TestTheDefaultIdentityFilesAgreeWithSSHG(t *testing.T) {
 	for _, s := range sshG(t, ssh, config, "h", nil)["identityfile"] {
 		want = append(want, strings.Replace(s, "~", env.Home, 1))
 	}
-	if !slices.Equal(r.IdentityFiles, want) {
+	got := slices.DeleteFunc(slices.Clone(r.IdentityFiles), func(f string) bool {
+		return slices.Contains(newerDefaults, filepath.Base(f)) && !slices.Contains(want, f)
+	})
+	if !slices.Equal(got, want) {
 		t.Errorf("identity files %q, ssh -G gives %q", r.IdentityFiles, want)
 	}
 }
