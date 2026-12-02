@@ -32,6 +32,13 @@ const (
 	// minSpeed is the speed, in pixels per second, below which a glide
 	// ends [M]: gtk/gtkkineticscrolling.c, gtk_kinetic_scrolling_tick.
 	minSpeed = 0.1
+	// stopDistance is how far, in pixels, a glide may still have to go
+	// when it ends [D]. The view is drawn at whole pixels and the glide
+	// ends on the whole pixel nearest its limit, so the last half pixel
+	// changes at most one pixel of the drawing. GTK's minSpeed alone
+	// leaves a tail of about 0.7 s of frames that move less than that
+	// [derived: ln(0.5·friction/minSpeed)/friction].
+	stopDistance = 0.5
 	// A new flick in the same direction keeps part of the speed of the
 	// glide it halted [M]: gtk/gtkscrolledwindow.c,
 	// gtk_scrolled_window_accumulate_velocity and its
@@ -216,7 +223,7 @@ func (s *Scrollback) Glide(v float64, now time.Time, rowH float64) {
 // on, and the window then draws again. A glide ends when its speed falls
 // below minSpeed, and the view then rests on the whole pixel nearest to
 // the glide's limit, so where it ends does not depend on when the frames
-// came. It ends at either end of the history, and when the height of a
+// came. It also ends when less than stopDistance of it is left. It ends at either end of the history, and when the height of a
 // row is no longer rowH (a zoom).
 func (s *Scrollback) Tick(now time.Time, rowH float64) bool {
 	g := &s.glide
@@ -231,7 +238,7 @@ func (s *Scrollback) Tick(now time.Time, rowH float64) bool {
 	t := max(now.Sub(g.start).Seconds(), 0)
 	e := math.Exp(-friction * t)
 	p := g.from + g.v/friction*(1-e)
-	done := math.Abs(g.v*e) < minSpeed
+	done := math.Abs(g.v*e) < minSpeed || math.Abs(g.v*e/friction) < stopDistance
 	if done {
 		p = math.Round(g.from + g.v/friction)
 	}

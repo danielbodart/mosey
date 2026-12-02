@@ -170,16 +170,22 @@ on the same host.
   - When the fingers leave the touchpad, the view glides. The speed is
     the finger distance of the last 150 ms over its time. The glide
     slows by e^(−4t) and goes v/4 further. It ends below 0.1 pixels a
-    second, on the nearest whole pixel to that limit. A new flick in
+    second, or when less than half a pixel is left, on the nearest
+    whole pixel to that limit. The half pixel is ours [D]: without it,
+    a glide at 5000 pixels a second draws about 0.7 s of frames that
+    change at most one pixel (Dan, 2026-12-02). A new flick in
     the same direction adds part of the old glide's speed: none below
     0.33 times it, all of it at 1 times, and at most 6 times it.
   - A glide stops at the top of the history and at the screen. It also
     stops on a new scroll, a key, a button press, a move of the pointer
     (as in GTK), a search step, Shift+Page Up or Down, and the
-    alternate screen.
+    alternate screen. Dan confirmed the stop on a move, 2026-12-02.
   - New output no longer moves a view that is up in the history: it
     stays on the same rows, as in Console (VTE's scroll-on-output is
-    off). A view at the bottom stays at the bottom.
+    off). A view at the bottom stays at the bottom. Dan, 2026-12-02:
+    "when I scroll up I want it to sit there until I scroll down". A
+    program that redraws all the time (Claude Code's clock) must not
+    pull the view back.
   - On the alternate screen and for a program with mouse reports there
     is no glide and no part row. One notch is one step: three keys, or
     one wheel button. A touchpad gives one step for each row of finger
@@ -198,7 +204,7 @@ on the same host.
     where it ends (1750 pixels up), and that it took more than one
     frame.
   - Cost of a glide frame, with software rendering (llvmpipe) in the
-    harness: 3.6 ms on average at 1280x800 (170 frames in 2.7 s), of
+    harness: 3.6 ms on average at 1280x800 (170 frames in 2.7 s, before the half-pixel end), of
     which moseygui's own layout is 0.5 ms. At
     3840x2160 it is 75 ms (13 frames a second); moseygui's own layout is
     3.2 ms of that, and Gio's drawing on llvmpipe the rest. Each frame

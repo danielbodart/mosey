@@ -155,6 +155,23 @@ func TestTheGlidesEndIsTheFormulaWhateverTheFrameTimes(t *testing.T) {
 	}
 }
 
+// The tail that would move the drawing by less than a pixel is not
+// drawn: at 1000 pixels a second, half a pixel is left at
+// ln(1000/(4·0.5))/4 = 1.554 s, while GTK's 0.1 pixels a second alone
+// would go on to ln(1000/0.1)/4 = 2.303 s.
+func TestAGlideEndsWhenLessThanHalfAPixelIsLeft(t *testing.T) {
+	s := held(100)
+	s.Glide(1000, when(0), rowH)
+	frames := every(16 * ms)
+	n := glideTo(t, s, frames)
+	if last := frames[n-1]; last < 1550*ms || last > 1570*ms {
+		t.Errorf("the glide ended at %v, want the first frame after 1.554 s", last)
+	}
+	if got := s.pixels(rowH); got != 250 {
+		t.Errorf("the glide ended at %v pixels, want its limit, 250", got)
+	}
+}
+
 func TestTheGlideFollowsTheExponential(t *testing.T) {
 	s := held(1000)
 	s.Glide(4000, when(0), rowH)
