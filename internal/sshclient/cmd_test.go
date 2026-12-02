@@ -49,29 +49,6 @@ func TestTheSessionSendsOnlyTheExecRequest(t *testing.T) {
 	}
 }
 
-// D25: with no trustworthy session-bind there is no agent. A run that
-// asks for the agent sends no auth-agent-req@openssh.com, says so once on
-// stderr, and SessionBind gives ErrNoSessionBind (ssh.md §6.3).
-func TestAgentForwardingIsOffOnMoseysOwnSSHAndSaysSo(t *testing.T) {
-	f := newFixture(t)
-	tr := f.server.transport(t)
-	cmd := tr.Exec(context.Background(), f.config, bootstrap.ExecRequest{Remote: "true", ForwardAgent: true})
-	var stderr syncBuffer
-	cmd.SetStdio(nil, nil, &stderr)
-	if err := cmd.Run(); err != nil {
-		t.Fatal(err)
-	}
-	if got := f.server.seen(); slices.Contains(got, "auth-agent-req@openssh.com") {
-		t.Fatalf("the agent was asked for: %v", got)
-	}
-	if stderr.String() != agentOffLine+"on stderr\n" {
-		t.Fatalf("stderr %q", stderr.String())
-	}
-	if _, err := cmd.(*Cmd).SessionBind(); !errors.Is(err, ErrNoSessionBind) {
-		t.Fatalf("SessionBind = %v", err)
-	}
-}
-
 // An unknown host is a hard failure with no prompt, before any packet is
 // sent (plan §5, ssh.md §5.2, §5.3).
 func TestAnUnknownHostFailsBeforeTheDial(t *testing.T) {

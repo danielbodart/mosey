@@ -44,15 +44,22 @@ var kexAlgorithms = []string{
 	ssh.KeyExchangeDH16SHA512,
 }
 
-// ErrNoSessionBind is why mosey's own SSH forwards no agent: D25 allows
-// forwarding only with a trustworthy session-bind, and x/crypto does not
-// expose the server's signature that a bind needs (ssh.md §6.2). How to
-// get it is Dan's question (ssh.md §10, question 1).
-var ErrNoSessionBind = errors.New("mosey's own SSH makes no session-bind yet, so it forwards no agent (D25)")
+// ErrNoSessionBind is why mosey's own SSH forwards no agent when it has
+// no verified session-bind: D25 allows forwarding only with a trustworthy
+// bind (ssh.md §6.3). SessionBind wraps it with the reason.
+var ErrNoSessionBind = errors.New("mosey's own SSH has no verified session-bind (D25)")
 
-// agentOffLine is the one line a run that asks for the agent writes on
-// stderr (ssh.md §6.3, agent.md §2.4).
-const agentOffLine = "mosey: no agent forwarding: mosey's own SSH makes no session-bind yet (D25)\n"
+// ErrAgentRefused is a server that refused auth-agent-req@openssh.com: it
+// has AllowAgentForwarding no. The agent is then off, as with ssh -A
+// (ssh.md §6.4, agent.md §1).
+var ErrAgentRefused = errors.New("the server refused agent forwarding")
+
+// errAgentNotAsked is SessionBind on a run that did not ask for the agent.
+var errAgentNotAsked = errors.New("this run did not ask for the agent")
+
+// errNotConnected is SessionBind before the connection is up, or after it
+// failed.
+var errNotConnected = errors.New("the SSH connection is not up")
 
 // ExitError is a run that did not exit 0. ExitCode gives the numbers ssh
 // exits with (ssh.md §4.5), so bootstrap.ExitStatus reads it.
@@ -90,6 +97,10 @@ type Cmd struct {
 	cancel  context.CancelFunc
 	done    chan struct{}
 	err     error
+	// bind and bindErr are SessionBind's answer, set once the agent
+	// request has its reply, before the exec request (ssh.md §6.5).
+	bind    agent.Bind
+	bindErr error
 }
 
 var _ bootstrap.Cmd = (*Cmd)(nil)
@@ -103,9 +114,28 @@ func (c *Cmd) Name() string { return "mosey's ssh" }
 // Pid is 0: there is no ssh process, so no capture (ssh.md §2.3).
 func (c *Cmd) Pid() int { return 0 }
 
-// SessionBind is the bind of this connection (ssh.md §6.5). There is none
-// yet: see ErrNoSessionBind.
-func (c *Cmd) SessionBind() (agent.Bind, error) { return agent.Bind{}, ErrNoSessionBind }
+// SessionBind is the bind of this connection with is_forwarding 1,
+// verified (ssh.md §6.3, §6.5), or an error that says why there is none.
+// The client calls it once the credential line has come. The line comes
+// from the exec request, which goes after the agent request has its
+// reply, so by then the answer is final.
+func (c *Cmd) SessionBind() (agent.Bind, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	switch {
+	case !c.req.ForwardAgent:
+		return agent.Bind{}, errAgentNotAsked
+	case c.bind.IsZero() && c.bindErr == nil:
+		return agent.Bind{}, errNotConnected
+	}
+	return c.bind, c.bindErr
+}
+
+func (c *Cmd) setBind(b agent.Bind, err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.bind, c.bindErr = b, err
+}
 
 func (c *Cmd) Start() error {
 	c.mu.Lock()
@@ -186,11 +216,6 @@ func (c *Cmd) run(ctx context.Context) error {
 	if err != nil {
 		return c.fail(err)
 	}
-	if c.req.ForwardAgent {
-		// D25: no trustworthy bind, no agent. The session goes on
-		// without it, as with ssh -A to a server that refuses it.
-		io.WriteString(&c.stderr, agentOffLine)
-	}
 	// known_hosts is asked about HostKeyAlias, with no port, when it is
 	// set (ssh.md §5.1), as bootstrap's pin asks (agent.md §2.3).
 	name, port := s.hostName, s.port
@@ -216,6 +241,9 @@ func (c *Cmd) run(ctx context.Context) error {
 	defer conn.Close()
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stop()
+	// The tap reads the server's key exchange reply for the session-bind
+	// (ssh.md §6.3). It changes nothing that x/crypto reads.
+	tap := newKexTap(conn)
 
 	// ConnectTimeout bounds the version exchange and the key exchange,
 	// with a ProxyCommand too [ssh: checked black-box, OpenSSH 10.6p2:
@@ -229,7 +257,14 @@ func (c *Cmd) run(ctx context.Context) error {
 	var ag sshagent.Agent
 	if a, err := c.t.agentConn(s.identityAgent); err == nil && a != nil {
 		defer a.Close()
-		ag = sshagent.NewClient(a)
+		ag = &authAgent{ExtendedAgent: sshagent.NewClient(a), bind: func(sid []byte) ([]byte, error) {
+			key := hk.acceptedKey()
+			sig, err := tap.signature(key, sid)
+			if err != nil {
+				return nil, err
+			}
+			return agent.BindContents(key.Marshal(), sid, sig, false), nil
+		}}
 	}
 	var notes []string
 	auth := ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
@@ -245,7 +280,7 @@ func (c *Cmd) run(ctx context.Context) error {
 		HostKeyAlgorithms: hk.algos,
 	}
 	cfg.KeyExchanges = kexAlgorithms
-	sc, chans, reqs, err := ssh.NewClientConn(conn, hk.addr, cfg)
+	sc, chans, reqs, err := ssh.NewClientConn(tap, hk.addr, cfg)
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -253,9 +288,30 @@ func (c *Cmd) run(ctx context.Context) error {
 		return c.fail(handshakeError(err, s, notes))
 	}
 	conn.SetDeadline(time.Time{})
+	var bind agent.Bind
+	var bindErr error
+	if c.req.ForwardAgent {
+		bind, bindErr = sessionBind(tap, hk.acceptedKey(), sc.SessionID())
+	}
 	client := ssh.NewClient(sc, chans, reqs)
 	defer client.Close()
-	return c.session(ctx, client)
+	return c.session(ctx, client, bind, bindErr)
+}
+
+// sessionBind is the connection's bind with is_forwarding 1 (ssh.md
+// §6.3): the server's signature from the tap, verified by the host key
+// that known_hosts accepted over the session identifier, built into a
+// frame and read back with agent.ParseBind.
+func sessionBind(tap *kexTap, key ssh.PublicKey, sid []byte) (agent.Bind, error) {
+	sig, err := tap.signature(key, sid)
+	if err != nil {
+		return agent.Bind{}, fmt.Errorf("%w: %w", ErrNoSessionBind, err)
+	}
+	b, err := agent.NewBind(key.Marshal(), sid, sig)
+	if err != nil {
+		return agent.Bind{}, fmt.Errorf("%w: %w", ErrNoSessionBind, err)
+	}
+	return b, nil
 }
 
 // handshakeError says what failed in ssh's words.
@@ -280,14 +336,27 @@ func handshakeError(err error, s settings, notes []string) error {
 }
 
 // session runs the exec request on one session channel, with no pty, no
-// environment, no X11 and no forwarding (ssh.md §4.4), and maps its end
-// to ssh's exit status (ssh.md §4.5).
-func (c *Cmd) session(ctx context.Context, client *ssh.Client) error {
+// environment, no X11 and no forwarding but the agent's (ssh.md §4.4),
+// and maps its end to ssh's exit status (ssh.md §4.5).
+func (c *Cmd) session(ctx context.Context, client *ssh.Client, bind agent.Bind, bindErr error) error {
 	sess, err := client.NewSession()
 	if err != nil {
 		return c.fail(fmt.Errorf("opening a session: %w", err))
 	}
 	defer sess.Close()
+	if c.req.ForwardAgent {
+		// D25: the agent is asked for only with a verified bind. The
+		// server's agent channels get the stub (ssh.md §6.4). The
+		// handler is in place before the request, so no channel can
+		// come first and be refused.
+		if bindErr == nil {
+			go serveStubChannels(client.HandleChannelOpen(agentChannelType))
+			if err := sshagent.RequestAgentForwarding(sess); err != nil {
+				bind, bindErr = agent.Bind{}, fmt.Errorf("%w: %w", ErrAgentRefused, err)
+			}
+		}
+		c.setBind(bind, bindErr)
+	}
 	sess.Stdout, sess.Stderr = c.stdout, &c.stderr
 	if sess.Stdout == nil {
 		sess.Stdout = io.Discard

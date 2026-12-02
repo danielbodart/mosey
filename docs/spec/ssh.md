@@ -140,8 +140,8 @@ It implements the seam (§2.3) with x/crypto/ssh.
 | `proxy_unix.go`, `proxy_other.go` | `ProxyCommand` with `/bin/sh -c` (§7). `unix && !android` only; the other file returns `errors.ErrUnsupported` |
 | `hostkey.go` | known_hosts check and `HostKeyAlgorithms` (§5) |
 | `auth.go` | public-key auth from the agent and `IdentityFile` (§4.3) |
-| `forward.go` | the agent request and the stub that answers the launcher's trigger (§6.4). Not built: it waits for §10, question 1 |
-| `kextap.go` | reads the server's first key exchange to get the bind's signature (§6.3). Not built: it waits for §10, question 1 |
+| `forward.go` | the agent request, the stub that answers the launcher's trigger (§6.4), and the bind for authentication (§4.3) |
+| `kextap.go` | reads the server's first key exchange to get the bind's signature (§6.3) |
 
 ### 2.3 The seam in `internal/bootstrap/ssh.go`
 
@@ -197,13 +197,14 @@ type Cmd interface {
 
 Status: built. The adapter is `bootstrap.ExecCmd`. `SSH.Transport` selects
 the Go path. `app.Options.OwnSSH` sets it to `sshclient.OS()`: the user's
-config files and the agent at `SSH_AUTH_SOCK`, for authentication only.
-The client uses `Cmd` everywhere: the bootstrap, the upload, `-list` and
-`-kill`. On the Go path the client starts no capture. If `AgentSocket`
-says ssh would forward the agent, the client writes the agent line of
-`agent.md` §2.4 once ("mosey's own SSH makes no session-bind yet
-(D25)"), and the line says agent=no. `SessionBind` is not called yet: it
-waits for §10, question 1.
+config files and the agent at `SSH_AUTH_SOCK`. The client uses `Cmd`
+everywhere: the bootstrap, the upload, `-list` and `-kill`. On the Go
+path the client starts no capture. If `AgentSocket` says ssh would
+forward the agent, `SSH.ForwardAgent` is set, the line says agent=yes,
+and the bootstrap's `ExecRequest` has `ForwardAgent` (§6.4). The upload
+never asks for the agent. After the credential line the client calls
+`SessionBind` (§6.5). With no bind, it writes the agent line of
+`agent.md` §2.4 once, with the reason.
 
 ### 2.4 How `Transport.Resolve` fills `bootstrap.Config`
 
@@ -682,7 +683,10 @@ SHA-1, which the Go path does not accept (§5.2). See §10, question 6.
   `diffie-hellman-group14-sha256`, `diffie-hellman-group16-sha512`. No
   group exchange, and no SHA-1 key exchange. Every method in this list
   answers with message 31 [RFC 4253 §8, RFC 5656 §4, x/crypto], which
-  §6.3 needs.
+  §6.3 needs. The tap of §6.3 also reads message 33, the group
+  exchange reply [RFC 4419 §3], so group exchange can join this list
+  with no change to the tap. A test checks each method of the list and
+  `diffie-hellman-group-exchange-sha256` against an x/crypto server.
 - `ClientVersion`: the x/crypto default. It is not mosey's version, so
   the server learns nothing new.
 - `User`: `Resolved.User`.
@@ -720,7 +724,8 @@ The keys, in the order ssh uses [ssh: `ssh_config(5)`,
 The agent connection for authentication gets a session-bind with
 `is_forwarding = 0` before the first signature, as ssh sends one [ssh:
 `PROTOCOL.agent`]. §6.3 says how. Without it, an agent refuses keys with
-destination constraints.
+destination constraints. Only the agent's keys send it. A key from a
+file signs with no bind.
 
 RSA keys sign with `rsa-sha2-512` or `rsa-sha2-256`, never `ssh-rsa`
 (SHA-1). x/crypto chooses from the server's `server-sig-algs`.
@@ -731,7 +736,8 @@ One session channel [RFC 4254 §6.1]. No pty, no environment variables,
 no X11 and no port forwarding. These match the system path's options
 (`bootstrap.md` §4.1). Then, in order:
 
-1. `auth-agent-req@openssh.com` if `ExecRequest.ForwardAgent` (§6.4).
+1. `auth-agent-req@openssh.com` if `ExecRequest.ForwardAgent` and the
+   bind is verified (§6.3, §6.4).
 2. `exec` with `ExecRequest.Remote` [RFC 4254 §6.5]. sshd runs it with
    the user's login shell, as with the system ssh.
 3. Copy `stdin` to the channel. At its end, send EOF [RFC 4254 §5.3].
@@ -835,15 +841,17 @@ a key that the files list for that host.
 
 The decision is the same as today: `AgentSocket` over the `Config` of
 §2.4 (`bootstrap.md` §5). The agent is the one that `IdentityAgent`
-selects (§4.3), else `SSH_AUTH_SOCK`, through the client's `getenv`. `sshclient` takes the agent as a dial function that
-returns an agent connection. So a later Android build can give an
+selects (§4.3), else `SSH_AUTH_SOCK`, through the client's `getenv`.
+`sshclient` takes the agent as a dial function that returns an agent
+connection. So a later Android build can give an
 in-process agent (plan §4, item 2) with no change here.
 
 ### 6.2 The problem
 
-D25 says: agent forwarding replays the session-bind that the system ssh
+D25 said: agent forwarding replays the session-bind that the system ssh
 sends. With no trustworthy bind, the agent is off. On the Go path there
-is no system ssh to capture. So mosey's own client must make the bind.
+is no system ssh to capture. So mosey's own client must make the bind
+(D25 as amended on 2026-12-02).
 The bind is [ssh: `PROTOCOL.agent`; `agent.md` §2.1]:
 
 ```
@@ -868,7 +876,8 @@ There is no hook, no callback and no field that carries the signature.
 
 ### 6.3 The options
 
-**(a) Read the signature from the wire, then verify it.** Recommended.
+**(a) Read the signature from the wire, then verify it.** Chosen by Dan
+on 2026-12-02 ("okay go A on the SSH option"), and built.
 The first key exchange is not encrypted: until each side sends
 `SSH_MSG_NEWKEYS` (21), the packets are plain [RFC 4253 §6, §7.3]. The
 server's reply to the key exchange (message 31 for every method of §4.2)
@@ -879,14 +888,18 @@ the connection below x/crypto and reads a copy of what the server sends:
 1. Skip lines until the one that starts `SSH-` [RFC 4253 §4.2]. At most
    64 KiB in all [choice].
 2. Read binary packets: `uint32 packet_length`, `byte padding_length`,
-   the payload, the padding [RFC 4253 §6]. `packet_length` is at most
-   35000 [RFC 4253 §6.1]. `padding_length` must be at least 4 and less
-   than `packet_length` [RFC 4253 §6].
-3. For a payload of type 31: read three strings with nothing after them.
-   Keep the first and the third as a candidate. Keep at most 4 candidates
-   [choice].
+   the payload, the padding [RFC 4253 §6]. `packet_length` is at least 6
+   (the padding length, 4 bytes of padding and a message number) and at
+   most 35000 [RFC 4253 §6, §6.1]. `padding_length` must be at least 4,
+   and less than `packet_length` minus 1, so the payload has its message
+   number [RFC 4253 §6]. The reader holds at most one packet.
+3. For a payload of type 31, or 33 (the group exchange reply [RFC 4419
+   §3]): read three strings with nothing after them. Keep the first and
+   the third as a candidate. Keep at most 4 candidates [choice]. The
+   group exchange's own message 31 is two mpints, not three strings, so
+   it gives no candidate.
 4. At message 21 from the server, stop for ever. The bytes after it are
-   encrypted.
+   encrypted. A candidate counts only when this message has come.
 
 The reader never changes a byte and never returns an error to x/crypto.
 A malformed packet only stops the reader, with no candidate. Then there
@@ -926,10 +939,13 @@ With no verified candidate, it sends no bind, and the agent decides.
   of §4.2 and to the reader. The list is ours, so x/crypto cannot add one
   without us.
 - It needs no fork, no new dependency, and no change of D25's rule. It
-  needs a change of D25's words: "the bind captured from the system ssh"
-  becomes "the bind of the bootstrap's SSH connection: captured from the
-  system ssh, or made by mosey's own SSH from its own key exchange".
-  That is Dan's decision (§10, question 1).
+  needed a change of D25's words: "the bind captured from the system
+  ssh" became "the bind of the bootstrap's SSH connection: captured from
+  the system ssh, or made by mosey's own SSH from a host-key signature
+  it verified". Dan made that change on 2026-12-02 (PLAN D25, amended).
+- When there is no verified candidate, the Go path does not send
+  `auth-agent-req@openssh.com`, and `SessionBind` says why. The client
+  says it once, and the agent is off (D25).
 
 **(b) A fork of x/crypto with the signature exposed.** For example
 `kexResult.Signature` kept in the connection, and a method on
@@ -960,10 +976,8 @@ signature, or the parts of a session-bind.
   (a), (b) or (c) lands. Dan's daily use on Linux does not change: the
   system ssh stays the default.
 
-**Recommendation:** (a), with (c) next to it. Until Dan answers, the
-parser and the client are built with (e): the agent is off on the Go
-path, and the client says so once on stderr (`agent.md` §2.4). Agent
-forwarding is the last part of S10, so it waits for the answer.
+**Decision:** (a), chosen by Dan on 2026-12-02. (c) stays worth doing:
+if x/crypto exposes the signature, the tap goes.
 
 ### 6.4 The agent on the bootstrap's own SSH connection
 
@@ -971,10 +985,12 @@ The system path runs ssh with `ForwardAgent` set to the capture socket.
 So sshd sets `SSH_AUTH_SOCK`, and the launcher triggers the bind
 (`bootstrap.md` §8, "Server"). The Go path keeps the launcher as it is:
 
-- When the agent is on, `Exec` sends `auth-agent-req@openssh.com`
-  with want-reply [ssh: draft-miller-ssh-agent]. A refusal means the
-  server has `AllowAgentForwarding no`. Then the agent is off, as with
-  `ssh -A` (`agent.md` §1).
+- When the agent is on and the bind is verified (§6.3), `Exec` sends
+  `auth-agent-req@openssh.com` with want-reply [ssh:
+  draft-miller-ssh-agent], before the `exec` request. A refusal means
+  the server has `AllowAgentForwarding no`. Then the agent is off, as
+  with `ssh -A` (`agent.md` §1), and `SessionBind` gives
+  `sshclient.ErrAgentRefused`.
 - The client accepts the `auth-agent@openssh.com` channels that the
   server opens on this connection. It never connects them to the user's
   agent: the bootstrap connection is short, and mosey's own agent
@@ -983,7 +999,8 @@ So sshd sets `SSH_AUTH_SOCK`, and the launcher triggers the bind
   with 0 keys, and every other message gets `SSH_AGENT_FAILURE`. Frames
   are read with `MaxCaptureFrame` as the bound. At most 4 channels and 16
   frames on each [choice]. The launcher's trigger then reads its one
-  answer, as it does from the capture today.
+  answer, as it does from the capture. The handler is in place before
+  the request, so no channel can come first and be refused.
 
 ### 6.5 How the client gets the bind
 
@@ -996,12 +1013,14 @@ type assertion:
 SessionBind() (agent.Bind, error)
 ```
 
-Until §10, question 1 has an answer, it returns
-`sshclient.ErrNoSessionBind`.
+With no verified candidate, the error wraps `sshclient.ErrNoSessionBind`.
+After a refusal it wraps `sshclient.ErrAgentRefused`.
 
-The client calls it after the credential line, where it now calls
-`finishCapture`. Then it pins the key and sets up the `Forwarder`, as
-today. With no capture, `Pid` is not needed.
+The client calls it after the credential line, where the system path
+calls `finishCapture`. The line comes from the `exec` request, which
+goes after the agent request has its reply, so the answer is final by
+then. Then the client pins the key and sets up the `Forwarder`, as for a
+captured bind (`pinAndForward`). With no capture, `Pid` is not needed.
 
 ---
 
@@ -1113,15 +1132,32 @@ commit message has the duration and the exec count):
 | `FuzzExpandVars` (sshconfig) | a value with tokens and `${VAR}` | the same errors and result as a second, regexp-based expander |
 | `FuzzSplit` (sshconfig) | the arguments of a line | each argument, quoted and split again, gives the same arguments |
 | `FuzzPin` (agent) | a known_hosts file | a key is pinned only when a line that is not `@cert-authority` holds it |
-| `FuzzKexTap` (sshclient, waits for §10 question 1) | bytes from a server | no panic; the bytes passed on equal the bytes read; every candidate comes from a type-31 packet before the server's message 21; memory is bounded |
+| `FuzzKexTap` (sshclient) | bytes from a server, read in chunks of any size | no panic; the bytes passed on equal the bytes read; the candidates are exactly those of a reference reader that reads the whole stream at once, so every candidate comes from a packet of type 31 or 33 before the server's message 21; the tap holds at most one packet and 4 candidates |
 | `FuzzHostKeyAlgorithms` (sshclient) | a known_hosts file | every algorithm comes from a plain key that the file lists for the host; an empty result is "unknown host" |
-| `FuzzAgentStub` (sshclient, waits for §10 question 1) | frames on a trigger channel | each answer is a 0-key identities answer or a failure; the bounds hold |
+| `FuzzAgentStub` (sshclient) | frames on a trigger channel | each whole frame in the bounds gets one answer: a 0-key identities answer for a bare identities request, else a failure; nothing more is written; the bounds hold |
 
-**`sshclient`, in process.** An x/crypto server on a `net.Pipe`: the
-tap's verified signature equals the one the server made, for each key
-exchange method of §4.2; a forged signature in the reply is refused by
-x/crypto and gives no bind; a host key that known_hosts does not list
-fails before authentication.
+**`sshclient`, in process.** An x/crypto server on a loopback TCP
+connection (a `net.Pipe` has no buffer for the two version lines):
+
+- Built: the tap's verified signature equals the one the server made,
+  for each key exchange method of §4.2, for group exchange, and for an
+  RSA host key. Ed25519 and RSA PKCS #1 v1.5 signatures are
+  deterministic [RFC 8032, RFC 8017], so the test signs the session
+  identifier with the server's key and compares.
+- Built: a host key that known_hosts does not list fails before
+  authentication.
+- Built, with a plain stream fed to the tap: a tampered signature,
+  another accepted host key, another key in the reply, no reply, a reply
+  after NEWKEYS, no NEWKEYS, a byte after the reply, a bad padding
+  length, a packet over 35000 bytes or under 6, and no version line in
+  64 KiB each give no signature. The same stream in reads of 1 byte, 7
+  bytes and 1 MiB gives the same signature.
+- Built: `Cmd` makes the bind; the login's agent gets the same bind with
+  `is_forwarding = 0`; the agent request comes before `exec`; the
+  server's trigger gets a 0-key answer from the stub. A server that
+  refuses the agent gives `ErrAgentRefused`. When the tap reads no reply
+  it trusts (here: more lines before the version than it reads, which
+  x/crypto takes), no agent request is sent.
 
 **End to end** (`internal/e2e`). A throwaway unprivileged `sshd` on
 127.0.0.1, with throwaway host and user keys and a throwaway agent, all
@@ -1130,7 +1166,11 @@ under `t.TempDir()`, as the existing e2e tests do. It skips cleanly when
 
 The tests of the connection are in `sshclient` (`sshd_test.go`). They
 run `sshd -i` through a `ProxyCommand`, so there is no port and no wait
-for a listener. The agent is an in-process keyring. macOS's sshd cannot
+for a listener. The agent is an in-process keyring that records each
+session-bind. Built: the agent gets the bind with the sshd's host key
+and the session identifier of `SessionBind`, and `ssh-add -l` on the far
+side reaches the stub. Built: an sshd with `AllowAgentForwarding no`
+gives `ErrAgentRefused` and no `SSH_AUTH_SOCK`. macOS's sshd cannot
 open a session when it does not run as root: it logs "Could not create
 new audit session" and closes the connection [M: dan-mac, macOS 15.7].
 OpenSSH's own ssh fails the same way. A test skips when the sshd log
@@ -1139,24 +1179,27 @@ shows this line.
 The `mosey` tests with `OwnSSH` are in `internal/e2e/ownssh_test.go`.
 They build `internal/e2e/testdata/ownssh`, which is `cmd/mosey` with
 `OwnSSH` set, because `OwnSSH` is not a CLI flag. The client has an empty
-`PATH`, a throwaway `HOME`, and an `SSH_AUTH_SOCK` with no socket. So no
-system ssh, `~/.ssh` or real agent can take part.
+`PATH`, a throwaway `HOME`, and an `SSH_AUTH_SOCK` with no socket, or the
+socket of a throwaway `ssh-agent` under the test's own directory. So no
+system ssh, `~/.ssh` or real agent of the user can take part.
 
 - Built: `mosey` with `OwnSSH` and `-remote` starts a session, the far
   shell answers, `-list` lists it, and `exit` ends the client with 0.
 - Built: with no mosey on the far host, the probe answers, the client
   asks, the upload copies the client, and the session runs. A second
   client's probe finds the copy. `-list` finds it too.
-- Built: the client says once that the agent is not forwarded.
+- Built: when the sshd refuses the agent, the client says once that the
+  agent is not forwarded, also over the probe and the upload.
 - Built: an unknown host fails with no prompt and no TCP connection.
 - In `sshclient` only: a changed host key fails.
 - A server with an Ed25519 key and an RSA key, where known_hosts lists
   only the RSA key, connects (§5.2).
 - `ProxyCommand` that runs the test binary as a relay to sshd's port (no
   `nc` needed) connects, and its stderr reaches the client's stderr.
-- With the agent on, and with (a) chosen: a real `ssh-agent`, where it
-  exists, accepts the replayed bind, and a key added with a destination
-  constraint for the throwaway host signs over the forwarded agent.
+- Built: with the agent on, a real throwaway `ssh-agent` accepts the
+  replayed bind. The far shell's `ssh-add -l` lists its key. A key added
+  with a destination constraint for the throwaway host and a hop signs
+  for that hop over the forwarded agent, and not for a hop elsewhere.
 
 ---
 
@@ -1166,10 +1209,10 @@ system ssh, `~/.ssh` or real agent can take part.
    signature over H. Options: (a) read it from the plain first key
    exchange and verify it; (b) a fork of x/crypto; (c) a change
    upstream; (d) no bind, which D25 forbids; (e) agent off on the Go
-   path. Recommended: (a), with (c) next to it, and a change of D25's
-   words to "the bind of the bootstrap's SSH connection, captured from
-   the system ssh or made by mosey's own SSH". Until the answer, the Go
-   path has the agent off (e).
+   path. **Answered 2026-12-02: (a)** ("okay go A on the SSH option").
+   D25 is amended to "the bind of the bootstrap's SSH connection,
+   captured from the system ssh or made by mosey's own SSH from a
+   host-key signature it verified". Built (§6.3 to §6.5).
 2. **Two directives more than §5 lists:** `GlobalKnownHostsFile` (NixOS
    names the system known hosts with it) and `Port`. Recommended: yes.
 3. **How Dan turns on the Go path on a desktop** to try it in daily use.

@@ -19,11 +19,17 @@
 // the host, so a server that prefers another key type does not fail as a
 // mismatch (ssh.md §5.2).
 //
-// Agent forwarding is off. D25 allows it only with a trustworthy
-// session-bind, and x/crypto does not expose the server's signature over
-// the exchange hash that a bind needs (ssh.md §6.2). Which way to get it
-// is a question for Dan (ssh.md §10, question 1). Until he answers, a
-// request to forward the agent gives one line on stderr, and no
-// auth-agent-req@openssh.com is sent. The agent still signs for
-// authentication, as ssh's does, with no bind (ssh.md §6.3).
+// Agent forwarding follows D25: only with a trustworthy session-bind.
+// x/crypto does not expose the server's signature over the exchange hash
+// that a bind needs (ssh.md §6.2). So a read-only tap under x/crypto
+// (kextap.go) reads it from the first key exchange, which is not
+// encrypted [RFC 4253 §6, §7.3]. The signature counts only if the host
+// key that known_hosts accepted verifies it over the session identifier
+// (ssh.md §6.3, option (a), chosen by Dan on 2026-12-02). With it, the
+// login's agent gets a bind with is_forwarding 0 before it signs, as
+// ssh's does, and Cmd.SessionBind gives the bind with is_forwarding 1,
+// which the client replays as it replays a captured one (agent.md §3).
+// The bootstrap's own agent channels reach only a stub that answers the
+// launcher's trigger (forward.go, ssh.md §6.4). With no verified
+// signature the agent is not asked for, and the agent is off.
 package sshclient

@@ -99,6 +99,37 @@ func ParseBind(frame []byte) (Bind, error) {
 	return Bind{frame: append([]byte(nil), frame...), HostKey: key, SessionID: append([]byte(nil), sid...)}, nil
 }
 
+// BindContents is the contents of a session-bind@openssh.com extension
+// message, after its name: the host key, the session identifier, the
+// server's signature over it, and is_forwarding [ssh: PROTOCOL.agent].
+// hostKey and signature are SSH wire blobs. mosey's own SSH sends it with
+// is_forwarding 0 to the agent that signs its login, as ssh does (ssh.md
+// §4.3), and makes its forwarding bind from it (NewBind).
+func BindContents(hostKey, sessionID, signature []byte, forwarding bool) []byte {
+	b := appendSSHString(nil, hostKey)
+	b = appendSSHString(b, sessionID)
+	b = appendSSHString(b, signature)
+	if forwarding {
+		return append(b, 1)
+	}
+	return append(b, 0)
+}
+
+// NewBind is the bind, with is_forwarding 1, of a connection that mosey's
+// own SSH made. The frame is built from the parts, then read back with
+// ParseBind. So it passes the same checks as a bind captured from ssh
+// (ssh.md §6.3), and a bad part is refused here, not by the agent.
+func NewBind(hostKey, sessionID, signature []byte) (Bind, error) {
+	body := []byte{msgExtension}
+	body = appendSSHString(body, []byte(SessionBindExtension))
+	body = append(body, BindContents(hostKey, sessionID, signature, true)...)
+	return ParseBind(frame(body...))
+}
+
+func appendSSHString(b, s []byte) []byte {
+	return append(binary.BigEndian.AppendUint32(b, uint32(len(s))), s...)
+}
+
 // sshString splits an RFC 4251 string off the front of b.
 func sshString(b []byte) (s, rest []byte, ok bool) {
 	if len(b) < 4 {
@@ -111,8 +142,12 @@ func sshString(b []byte) (s, rest []byte, ok bool) {
 	return b[4 : 4+n], b[4+n:], true
 }
 
-// readFrame reads one agent frame, length prefix included, refusing a
-// length of 0 or over max before reading the body.
+// ReadFrame reads one agent frame, length prefix included, refusing a
+// length of 0 or over max before reading the body. mosey's own SSH reads
+// the launcher's trigger with it (ssh.md §6.4).
+func ReadFrame(r io.Reader, max int) ([]byte, error) { return readFrame(r, max) }
+
+// readFrame is ReadFrame.
 func readFrame(r io.Reader, max int) ([]byte, error) {
 	var l [4]byte
 	if _, err := io.ReadFull(r, l[:]); err != nil {

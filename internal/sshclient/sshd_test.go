@@ -5,6 +5,7 @@ package sshclient
 import (
 	"context"
 	"crypto/ed25519"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -15,6 +16,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/danielbodart/mosey/internal/agent"
 	"github.com/danielbodart/mosey/internal/bootstrap"
 )
 
@@ -169,12 +171,11 @@ func TestARealSSHDWithAnotherKeyIsRefused(t *testing.T) {
 	}
 }
 
-// Even where sshd allows agent forwarding and the config asks for it,
-// mosey's own SSH forwards no agent until there is a session-bind (D25,
-// ssh.md §6.3): the far side has no SSH_AUTH_SOCK. The throwaway agent
-// still signs the login.
-func TestMoseysOwnSSHForwardsNoAgentToARealSSHD(t *testing.T) {
-	s := startRealSSHD(t, true)
+// agentRun is a run that asks for the agent, with a throwaway recording
+// agent that alone holds the user key: the config names only the public
+// key (ssh.md §4.3).
+func (s *realSSHD) agentRun(t *testing.T, remote string) (result, *Cmd, *bindLog) {
+	t.Helper()
 	tr, c := s.resolve(t, "mosey-test "+s.hostEd, "  ForwardAgent yes\n")
 	pem, err := os.ReadFile(s.userKey)
 	if err != nil {
@@ -184,12 +185,80 @@ func TestMoseysOwnSSHForwardsNoAgentToARealSSHD(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Only the agent signs: the config names the public key.
 	c["identityfile"] = []string{s.userKey + ".pub"}
-	tr.DialAgent = keyringAgent(t, *key.(*ed25519.PrivateKey))
-	fa, _ := bootstrap.AgentSocket(c, func(string) string { return "/throwaway" })
-	r := s.run(t, tr, c, bootstrap.ExecRequest{Remote: `exec /bin/sh -c 'echo "sock=${SSH_AUTH_SOCK:-none}"'`, ForwardAgent: fa != ""}, "")
-	if r.status != 0 || r.stdout != "sock=none\n" || r.stderr != agentOffLine {
+	var log *bindLog
+	tr.DialAgent, log = recordingAgent(t, *key.(*ed25519.PrivateKey))
+	if _, on := bootstrap.AgentSocket(c, func(string) string { return "/throwaway" }); !on {
+		t.Fatal("the config does not forward the agent")
+	}
+	cmd := tr.Exec(context.Background(), c, bootstrap.ExecRequest{Remote: remote, ForwardAgent: true}).(*Cmd)
+	var out, errb syncBuffer
+	cmd.SetStdio(strings.NewReader(""), &out, &errb)
+	err = cmd.Run()
+	s.skipIfNoSession(t)
+	return result{out.String(), errb.String(), bootstrap.ExitStatus(err)}, cmd, log
+}
+
+// skipIfNoSession skips the test when the sshd log shows that the sshd
+// could not open a session as this user (noAuditSession).
+func (s *realSSHD) skipIfNoSession(t *testing.T) {
+	t.Helper()
+	if log, err := os.ReadFile(filepath.Join(s.dir, "sshd.log")); err == nil && strings.Contains(string(log), noAuditSession) {
+		t.Skipf("this sshd cannot open a session unless it runs as root (macOS BSM audit): %q", noAuditSession)
+	}
+}
+
+// With a real sshd, mosey's own SSH makes the bind that ssh makes (D25,
+// ssh.md §6.3). The agent that signs the login gets a session-bind with
+// is_forwarding 0, the sshd's host key, the session identifier, and the
+// sshd's signature over it. SessionBind gives the same bind with
+// is_forwarding 1. The far side has an SSH_AUTH_SOCK, and ssh-add there
+// reaches the stub on the bootstrap's connection, which holds no keys
+// (ssh.md §6.4).
+func TestMoseysOwnSSHBindsTheAgentToARealSSHD(t *testing.T) {
+	sshAdd, err := exec.LookPath("ssh-add")
+	if err != nil {
+		t.Skip("no ssh-add")
+	}
+	s := startRealSSHD(t, true)
+	r, cmd, log := s.agentRun(t, fmt.Sprintf(`exec /bin/sh -c 'test -S "$SSH_AUTH_SOCK" && echo sock; %s -l; echo "status=$?"'`, sshAdd))
+	if r.status != 0 || r.stdout != "sock\nThe agent has no identities.\nstatus=1\n" {
 		t.Fatalf("got %+v", r)
+	}
+	bind, err := cmd.SessionBind()
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, _, _, _, err := ssh.ParseAuthorizedKey([]byte(s.hostEd))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(bind.HostKey.Marshal()) != string(host.Marshal()) {
+		t.Errorf("the bind's host key is %s, not the sshd's", ssh.FingerprintSHA256(bind.HostKey))
+	}
+	binds := log.all()
+	if len(binds) != 1 {
+		t.Fatalf("the agent got %d binds", len(binds))
+	}
+	want := agent.BindContents(host.Marshal(), bind.SessionID, bindSignature(t, bind), false)
+	if string(binds[0]) != string(want) {
+		t.Errorf("the agent's bind is not the connection's, with is_forwarding 0")
+	}
+}
+
+// A real sshd with AllowAgentForwarding no refuses the agent request.
+// Then the agent is off, as with ssh -A (ssh.md §6.4): the far side has
+// no SSH_AUTH_SOCK, and SessionBind says why. The login was still bound.
+func TestARealSSHDThatRefusesTheAgentGivesNoBind(t *testing.T) {
+	s := startRealSSHD(t, false)
+	r, cmd, log := s.agentRun(t, `exec /bin/sh -c 'echo "sock=${SSH_AUTH_SOCK:-none}"'`)
+	if r.status != 0 || r.stdout != "sock=none\n" || r.stderr != "" {
+		t.Fatalf("got %+v", r)
+	}
+	if _, err := cmd.SessionBind(); !errors.Is(err, ErrAgentRefused) {
+		t.Errorf("SessionBind = %v", err)
+	}
+	if n := len(log.all()); n != 1 {
+		t.Errorf("the agent got %d binds for the login", n)
 	}
 }

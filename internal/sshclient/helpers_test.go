@@ -20,6 +20,7 @@ import (
 	"golang.org/x/crypto/ssh"
 	sshagent "golang.org/x/crypto/ssh/agent"
 
+	"github.com/danielbodart/mosey/internal/agent"
 	"github.com/danielbodart/mosey/internal/bootstrap"
 )
 
@@ -104,11 +105,17 @@ type testServer struct {
 	hostKeys   []ssh.Signer
 	authorized []ssh.PublicKey
 	handler    serverHandler
+	// allowAgent answers auth-agent-req@openssh.com with success, then
+	// opens an agent channel as sshd does for the launcher's trigger
+	// (ssh.md §6.4), asks it for identities, and keeps the answer.
+	allowAgent bool
 
-	mu       sync.Mutex
-	requests []string // every session request type, in order
-	dials    int
-	hostAlgo string // the host key algorithm the key exchange chose
+	mu        sync.Mutex
+	trigger   []byte // the answer the trigger read, or nil
+	sessionID []byte
+	requests  []string // every session request type, in order
+	dials     int
+	hostAlgo  string // the host key algorithm the key exchange chose
 }
 
 func echoHandler(status int) serverHandler {
@@ -146,11 +153,12 @@ func (s *testServer) serve(conn net.Conn) {
 		return
 	}
 	defer sc.Close()
+	s.mu.Lock()
+	s.sessionID = sc.SessionID()
 	if a, ok := sc.Conn.(ssh.AlgorithmsConnMetadata); ok {
-		s.mu.Lock()
 		s.hostAlgo = a.Algorithms().HostKey
-		s.mu.Unlock()
 	}
+	s.mu.Unlock()
 	go ssh.DiscardRequests(reqs)
 	for nc := range chans {
 		if nc.ChannelType() != "session" {
@@ -161,15 +169,24 @@ func (s *testServer) serve(conn net.Conn) {
 		if err != nil {
 			continue
 		}
-		go s.session(ch, creqs)
+		go s.session(sc, ch, creqs)
 	}
 }
 
-func (s *testServer) session(ch ssh.Channel, reqs <-chan *ssh.Request) {
+func (s *testServer) session(sc *ssh.ServerConn, ch ssh.Channel, reqs <-chan *ssh.Request) {
 	for r := range reqs {
 		s.mu.Lock()
 		s.requests = append(s.requests, r.Type)
 		s.mu.Unlock()
+		if r.Type == "auth-agent-req@openssh.com" && s.allowAgent {
+			r.Reply(true, nil)
+			// Before the next request, so the exec comes after it.
+			answer := triggerAgent(sc)
+			s.mu.Lock()
+			s.trigger = answer
+			s.mu.Unlock()
+			continue
+		}
 		if r.Type != "exec" {
 			r.Reply(false, nil)
 			continue
@@ -196,6 +213,32 @@ func (s *testServer) session(ch ssh.Channel, reqs <-chan *ssh.Request) {
 			}
 		}()
 	}
+}
+
+// triggerAgent is the launcher's trigger through the client (agent.Trigger,
+// ssh.md §6.4): one agent channel, one identities request, one answer.
+func triggerAgent(sc *ssh.ServerConn) []byte {
+	ch, reqs, err := sc.OpenChannel("auth-agent@openssh.com", nil)
+	if err != nil {
+		return nil
+	}
+	defer ch.Close()
+	go ssh.DiscardRequests(reqs)
+	if _, err := ch.Write([]byte{0, 0, 0, 1, agentRequestIdentities}); err != nil {
+		return nil
+	}
+	f, err := agent.ReadFrame(ch, agent.MaxTriggerReply)
+	if err != nil {
+		return nil
+	}
+	return f
+}
+
+// triggered is the answer the trigger read, and the session identifier.
+func (s *testServer) triggered() (answer, sessionID []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.trigger, s.sessionID
 }
 
 // transport dials the test server on 127.0.0.1 in place of the host.
@@ -303,18 +346,58 @@ func (s *syncBuffer) String() string {
 // user's agent (CLAUDE.md).
 func keyringAgent(t *testing.T, keys ...ed25519.PrivateKey) func() (net.Conn, error) {
 	t.Helper()
+	dial, _ := recordingAgent(t, keys...)
+	return dial
+}
+
+// bindLog is the contents of each session-bind a recording agent was
+// sent, in order.
+type bindLog struct {
+	mu    sync.Mutex
+	binds [][]byte
+}
+
+func (l *bindLog) all() [][]byte {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return append([][]byte(nil), l.binds...)
+}
+
+// recordingAgent is keyringAgent, and it keeps the contents of each
+// session-bind@openssh.com it is sent. It answers success, as OpenSSH's
+// agent does.
+func recordingAgent(t *testing.T, keys ...ed25519.PrivateKey) (func() (net.Conn, error), *bindLog) {
+	t.Helper()
 	kr := sshagent.NewKeyring()
 	for _, k := range keys {
 		if err := kr.Add(sshagent.AddedKey{PrivateKey: k}); err != nil {
 			t.Fatal(err)
 		}
 	}
+	log := &bindLog{}
+	ag := recorder{ExtendedAgent: kr.(sshagent.ExtendedAgent), log: log}
 	return func() (net.Conn, error) {
 		a, b := net.Pipe()
 		go func() {
-			sshagent.ServeAgent(kr, b)
+			sshagent.ServeAgent(ag, b)
 			b.Close()
 		}()
 		return a, nil
+	}, log
+}
+
+// recorder is a keyring that takes session-bind@openssh.com.
+type recorder struct {
+	sshagent.ExtendedAgent
+	log *bindLog
+}
+
+func (r recorder) Extension(typ string, contents []byte) ([]byte, error) {
+	if typ != agent.SessionBindExtension {
+		return nil, sshagent.ErrExtensionUnsupported
 	}
+	r.log.mu.Lock()
+	r.log.binds = append(r.log.binds, bytes.Clone(contents))
+	r.log.mu.Unlock()
+	return []byte{6}, nil // SSH_AGENT_SUCCESS
 }

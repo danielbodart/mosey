@@ -60,6 +60,10 @@ type SSH struct {
 	// Batch runs ssh with BatchMode=yes: R3's background reconnect, which
 	// must never ask the user anything (§9.2.2).
 	Batch bool
+	// ForwardAgent asks mosey's own SSH to forward the agent for the
+	// bootstrap (ssh.md §6.4). The system ssh uses AgentCapture instead.
+	// The upload never asks for it.
+	ForwardAgent bool
 	// Transport, if set, is mosey's own SSH in place of the system ssh
 	// (plan §5, ssh.md §2.3): Resolve and the commands go through it, and
 	// Program is not used. Nil is the system ssh, the default (D6). A
@@ -321,7 +325,7 @@ func (s SSH) Command(ctx context.Context, c Config) Cmd {
 	if s.Local() {
 		return &ExecCmd{s.localCommand(ctx)}
 	}
-	return s.run(ctx, c, s.RemoteCommand())
+	return s.run(ctx, c, s.RemoteCommand(), s.ForwardAgent)
 }
 
 // UploadCommand is §4.7.6's ssh: the bootstrap's own options, so nothing
@@ -329,17 +333,15 @@ func (s SSH) Command(ctx context.Context, c Config) Cmd {
 // script, which reads a binary of size bytes and SHA-256 hash on stdin
 // and installs it as ~/.local/bin/mosey.
 func (s SSH) UploadCommand(ctx context.Context, c Config, hash [32]byte, size int64) Cmd {
-	return s.run(ctx, c, uploadCommand(hash, size))
+	return s.run(ctx, c, uploadCommand(hash, size), false)
 }
 
 // run runs remote through the Transport, or else through the system ssh.
-func (s SSH) run(ctx context.Context, c Config, remote string) Cmd {
+func (s SSH) run(ctx context.Context, c Config, remote string, forwardAgent bool) Cmd {
 	if s.Transport != nil {
-		// No agent on this path yet: D25 forwards only with a
-		// session-bind, and mosey's own SSH makes none until ssh.md §10
-		// question 1 has an answer. The client tells the user (agent.md
-		// §2.4).
-		return s.Transport.Exec(ctx, c, ExecRequest{Remote: remote, Batch: s.Batch})
+		// The Transport makes and verifies its own bind (D25, ssh.md
+		// §6.3). The client takes it from the Cmd (ssh.md §6.5).
+		return s.Transport.Exec(ctx, c, ExecRequest{Remote: remote, Batch: s.Batch, ForwardAgent: forwardAgent})
 	}
 	return &ExecCmd{s.command(ctx, c, remote)}
 }

@@ -8,6 +8,7 @@ import (
 	"net"
 	"strconv"
 	"strings"
+	"sync"
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
@@ -22,10 +23,18 @@ type hostKeys struct {
 	addr  string   // host:port, the name known_hosts is asked about
 	host  string   // as the user typed it, for messages
 	algos []string // HostKeyAlgorithms (ssh.md §5.2)
-	// accepted is the host key that known_hosts accepted, once the key
-	// exchange has seen it: the key a session-bind must carry (ssh.md
-	// §6.3).
+	// accepted is the host key that known_hosts accepted in the first
+	// key exchange: the key a session-bind must carry (ssh.md §6.3). A
+	// later key exchange runs the callback again, so mu guards it.
+	mu       sync.Mutex
 	accepted ssh.PublicKey
+}
+
+// acceptedKey is the host key of the first key exchange, or nil.
+func (h *hostKeys) acceptedKey() ssh.PublicKey {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.accepted
 }
 
 // UnknownHostError is a host that known_hosts does not list. It is a hard
@@ -93,7 +102,11 @@ func (h *hostKeys) callback(_ string, _ net.Addr, key ssh.PublicKey) error {
 	var re *knownhosts.RevokedError
 	switch {
 	case err == nil:
-		h.accepted = key
+		h.mu.Lock()
+		if h.accepted == nil {
+			h.accepted = key
+		}
+		h.mu.Unlock()
 		return nil
 	case errors.As(err, &re):
 		return &HostKeyError{Host: h.host, Key: key, Revoked: true, Where: where(re.Revoked)}
