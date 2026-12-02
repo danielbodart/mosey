@@ -39,7 +39,7 @@ With software rendering, a key reached the frame in a median of 2.3 ms.
 | G11 | **Tabs come in v2.** | Parked by Dan. A session picker comes with them. |
 | G12 | **Gio is the GUI toolkit (locked by Dan, 2026-11-30).** | A terminal needs only a window, keys with IME, the clipboard and fast text. Gio is pure Go on Windows, native on Wayland, and gives the IME edit model that Android swipe needs (§4). Fyne, Ebitengine, GTK4 with VTE, a web view, and Rust were each worse on one of these. The risk is one main maintainer: mosey uses only a thin part of Gio, behind the `Frontend` and `Painter` seam, so the layer can be replaced or forked. |
 | G13 | **Two stages on each platform (Dan, 2026-11-30).** First the terminal client works in the platform's own terminal: GNOME Terminal, Terminal.app or iTerm2, Windows Terminal, Termux. Then moseygui adds the extended features (§3). The terminal client stays fully supported after moseygui arrives. iOS has no stage 1, because an iOS app cannot run another program's binary. State on 2026-11-30: stage 1 is done on Linux, macOS and Android (Termux). | A bug in stage 1 is in the client or the network code. A bug that appears only in stage 2 is in the GUI. The terminal client is the fallback on every platform, as the static `mosey` is on Linux (G1). |
-| G14 | **A fork of Gio (Dan, 2026-11-30).** The fork is on Dan's GitHub account and starts from Gio main, not v0.10.3. `cmd/moseygui/go.mod` pins it by commit with `replace`. Each patch also goes upstream to Gio. The patches: (1) remove the lavapipe skip; (2) the Wayland primary selection; (3) Wayland file drop, into main's `input.DropEvent`; (4) only if main does not do it: ask for client-side decorations at window creation. **State on 2026-12-01:** all four are on the fork's `mosey` branch: (1) 2c135f46, (2) f31f02c9, (3) 36968a74, (4) 4f7c9b11. Main asks for a decoration mode only when the option changes, not at creation, so (4) was needed. A fifth patch, adc3c566, fixes GO7. None is upstream yet. **Second batch, decided by Dan on 2026-12-01** (step 7c): (6) Caps Lock and Num Lock in `key.Modifiers`, from the keyboard library's locked state; (7) the key's unshifted character and a keypad flag in the key event, so the window drops its US table (Dan uses a UK layout; the fork test uses one); (8) read the xdg_toplevel states in the configure event, so that maximised, full screen, tiled and the return from a minimise reach Gio's mode; (9) a title-bar press starts the move only after the pointer moves or the double-click time passes, so a double-click maximises and restores. **Done on 2026-12-01:** (6) 122e78a6, (7) 750a6ac6, (8) 538daaa4, (9) cc487b60, each with a fork test. (6) also makes a key filter ignore the lock states, and Gio's own shortcuts too, or Tab stops moving the focus while Caps Lock is on. (7) also names the keys outside ASCII, such as `£`: before, they gave no key event. (8) adds `Config.Tiled`, and Gio's resize edges go while tiled. moseygui uses all four (b75bb45). **(10), 2026-12-01:** the mouse pointer was tiny on GNOME on NixOS. Gio loaded the cursor theme in `XCURSOR_THEME`, which GNOME does not set, so libwayland-cursor looked for a theme called "default". NixOS has none, so it drew its small built-in cursors. The fix, dc2c3f1a with a fork test: when the compositor offers the cursor-shape protocol, Gio sends the cursor's name and the compositor draws it in its own theme and size. GNOME Shell 50.6 offers it (version 2), and so does the harness's sway 1.12. Without the protocol, Gio uses "default" only if it exists, else Adwaita, and size 24, not 32, when `XCURSOR_SIZE` is not set. **(11), 2026-12-01:** Gio sent the requests of its event handlers, such as the ack of a configure, only at the next dispatch, after the program had the events and drew a frame. 2ef8c15d with a fork test flushes them before the program gets the events. Without it, the harness's tiling step failed in some runs (§3.1). moseygui pins 2ef8c15d (01199fa). It uses (2) since 2026-12-01, but does not use (3) or (4) yet. | Gio lacks these on Wayland (S8 §6). Main already has the decoration request, file drop on macOS and Windows, and the Android foreground service that S9 needs. G12 allowed for a fork. With G2's own module, the fork does not touch `mosey`. |
+| G14 | **A fork of Gio (Dan, 2026-11-30).** The fork is on Dan's GitHub account and starts from Gio main, not v0.10.3. `cmd/moseygui/go.mod` pins it by commit with `replace`. Each patch also goes upstream to Gio. The patches: (1) remove the lavapipe skip; (2) the Wayland primary selection; (3) Wayland file drop, into main's `input.DropEvent`; (4) only if main does not do it: ask for client-side decorations at window creation. **State on 2026-12-01:** all four are on the fork's `mosey` branch: (1) 2c135f46, (2) f31f02c9, (3) 36968a74, (4) 4f7c9b11. Main asks for a decoration mode only when the option changes, not at creation, so (4) was needed. A fifth patch, adc3c566, fixes GO7. None is upstream yet. **Second batch, decided by Dan on 2026-12-01** (step 7c): (6) Caps Lock and Num Lock in `key.Modifiers`, from the keyboard library's locked state; (7) the key's unshifted character and a keypad flag in the key event, so the window drops its US table (Dan uses a UK layout; the fork test uses one); (8) read the xdg_toplevel states in the configure event, so that maximised, full screen, tiled and the return from a minimise reach Gio's mode; (9) a title-bar press starts the move only after the pointer moves or the double-click time passes, so a double-click maximises and restores. **Done on 2026-12-01:** (6) 122e78a6, (7) 750a6ac6, (8) 538daaa4, (9) cc487b60, each with a fork test. (6) also makes a key filter ignore the lock states, and Gio's own shortcuts too, or Tab stops moving the focus while Caps Lock is on. (7) also names the keys outside ASCII, such as `£`: before, they gave no key event. (8) adds `Config.Tiled`, and Gio's resize edges go while tiled. moseygui uses all four (b75bb45). **(10), 2026-12-01:** the mouse pointer was tiny on GNOME on NixOS. Gio loaded the cursor theme in `XCURSOR_THEME`, which GNOME does not set, so libwayland-cursor looked for a theme called "default". NixOS has none, so it drew its small built-in cursors. The fix, dc2c3f1a with a fork test: when the compositor offers the cursor-shape protocol, Gio sends the cursor's name and the compositor draws it in its own theme and size. GNOME Shell 50.6 offers it (version 2), and so does the harness's sway 1.12. Without the protocol, Gio uses "default" only if it exists, else Adwaita, and size 24, not 32, when `XCURSOR_SIZE` is not set. **(11), 2026-12-01:** Gio sent the requests of its event handlers, such as the ack of a configure, only at the next dispatch, after the program had the events and drew a frame. 2ef8c15d with a fork test flushes them before the program gets the events. Without it, the harness's tiling step failed in some runs (§3.1). moseygui pins 2ef8c15d (01199fa). It uses (2) since 2026-12-01, but does not use (3) or (4) yet. **(12), 2026-12-02:** the scroll source, the wheel's notch count and the scroll stop, for scrolling as in GNOME Console (§3.2). `pointer.Event` gets `ScrollSource` (wheel, finger, continuous, wheel tilt, or kinetic for Gio's own fling) and `ScrollSteps` (the notches). A new kind, `pointer.ScrollStop`, comes from `wl_pointer.axis_stop`, when the fingers leave the touchpad. A handler that does not ask for the kind does not get it, so other programs see no change. Gio's fling stays, as a Scroll of its own with the kinetic source. 6e2d8452, with tests in `app` and `io/input`; moseygui pins it. The seat stays at version 5: version 8 would give `axis_value120`, the parts of a notch of a high-resolution wheel, but needs the listeners of versions 6 to 8. | Gio lacks these on Wayland (S8 §6). Main already has the decoration request, file drop on macOS and Windows, and the Android foreground service that S9 needs. G12 allowed for a fork. With G2's own module, the fork does not touch `mosey`. |
 | G15 | **Links: http and https only in v1 (Dan, 2026-11-30).** Ctrl+click opens a link. The URL shows when the pointer is on it. Other schemes do nothing. | The OSC 8 spec requires only http and https. Ghostty had an advisory (GHSA-cw69-wm67-5pv8) for links that opened local files and custom schemes. More schemes can come later, as other terminals allow them. |
 | G17 | **Kitty keys are always on in the server; each client adapts (Dan, 2026-12-01).** The server's emulator answers the kitty query and sends the program's flags to every client in `Modes.KittyKeyboard`. Thus every program sees a terminal that supports kitty keys. (1) moseygui encodes kitty codes itself. (2) The terminal client in a local terminal with kitty support sends the program's flags to that terminal and forwards its codes. (3) The terminal client in a local terminal without it (GNOME Console, VTE) decodes the legacy bytes into key events and encodes them again with `internal/gui/keys`. The decoder has a fuzz target. (1) is done (2026-12-01). (2) and (3) are done (2026-12-02, 07ea339, 212ac47): the start query asks `CSI ? u` before DA1; with support, the renderer pushes a level of flags and pops it at the end; without it, `internal/termkeys` translates. | A program decides at its start if it can use kitty keys, and keeps that decision. A capability in the client line (`screen.md` §11 item 8) cannot follow clients that attach later, and it needs a protocol field. Translation cannot add what the legacy bytes lose (Shift+Enter is `\r`, Esc+x is Alt+x, no key releases). It does give the program the codes that it asked for. The client does it, not the server: the client sees how the bytes arrive, so it can tell Esc then x from Alt+x, and it knows its local terminal. |
 | G16 | **The window queues keys and never drops one.** | Input flow control (`ssp.md` §10.1) stops the client's reads while 64 KiB of input waits on the server. Under a terminal, the keys wait in the pty, and other terminals queue them too. The S8 spike dropped them, which is a fault. |
@@ -141,18 +141,69 @@ on the same host.
 - moseygui keeps its own history. It adds each line from the screen
   state's `History` once, by number, as the terminal client prints it
   into the local terminal today (`screen.md` §2.5 and §8.7).
-- The mouse wheel and Shift+Page Up and Page Down scroll. New output
-  goes back to the bottom. Gio gives the wheel as a distance, so moseygui
-  turns it into steps.
+- The mouse wheel, the touchpad and Shift+Page Up and Page Down scroll.
+  They scroll as in GNOME Console (see below).
 - **Search:** Ctrl+Shift+F finds text in the history and on the screen.
 - The window does the history, the scrolling and the search since
   2026-12-01, and the harness checks them. A bar on the bottom row shows
   the search text, and the match shows in orange. Enter goes to the
   next match up, Shift+Enter to the next match down, and Esc closes the
   bar. The search ignores case unless the text has a capital letter.
-  One wheel notch scrolls three rows. A key or a paste for the program
-  also puts the view back at the bottom, as in GNOME Terminal. A
-  selection can cover history rows.
+  A key or a paste for the program puts the view back at the bottom, as
+  in GNOME Terminal. A selection can cover history rows.
+- **Scrolling as in GNOME Console (Dan, 2026-12-02).** Dan found
+  moseygui slow to scroll next to Console. Console is VTE in a GTK 4
+  scrolled window that scrolls in pixels. Dan's decisions: the view can
+  stop between rows; moseygui uses GTK's constants, cited as [M] of GTK
+  4.25 (`internal/gui/scrollback/glide.go`); one wheel notch is one
+  notch on GNOME too.
+  Done on 2026-12-02:
+  - The view can stop between rows. The rows then show lower, and the
+    row above shows in the gap. Selection, links and the pointer find
+    the row under the pointer with this offset.
+  - A wheel notch moves the view (page height)^(2/3) pixels at once,
+    with the page height in points (GTK's
+    `get_wheel_detent_scroll_step`). On the harness's 1280x800 window
+    that is 86 pixels (42 rows of 19 pixels), about 4.5 rows.
+  - The touchpad moves the view 2.5 times the finger distance, scaled
+    to the display (GTK's `MAGIC_SCROLL_FACTOR`).
+  - When the fingers leave the touchpad, the view glides. The speed is
+    the finger distance of the last 150 ms over its time. The glide
+    slows by e^(−4t) and goes v/4 further. It ends below 0.1 pixels a
+    second, on the nearest whole pixel to that limit. A new flick in
+    the same direction adds part of the old glide's speed: none below
+    0.33 times it, all of it at 1 times, and at most 6 times it.
+  - A glide stops at the top of the history and at the screen. It also
+    stops on a new scroll, a key, a button press, a move of the pointer
+    (as in GTK), a search step, Shift+Page Up or Down, and the
+    alternate screen.
+  - New output no longer moves a view that is up in the history: it
+    stays on the same rows, as in Console (VTE's scroll-on-output is
+    off). A view at the bottom stays at the bottom.
+  - On the alternate screen and for a program with mouse reports there
+    is no glide and no part row. One notch is one step: three keys, or
+    one wheel button. A touchpad gives one step for each row of finger
+    distance (three rows for the keys).
+  - Gio's own fling no longer scrolls the window: the window ignores
+    its kinetic events. The window uses the Gio fork's scroll source,
+    notch count and scroll stop (G14 (12)).
+  - Before this change, one notch on GNOME was 2 rows and not 3, and a
+    program with mouse reports got one button for each 1.5 notches.
+    mutter sends an axis value of 10 a notch to a client of `wl_seat`
+    version 5, and sway sends 15. moseygui now counts the notches.
+  - The harness checks a notch with sway's value 15 and with GNOME's
+    10, in the history and for a program with mouse reports. vpointer's
+    `swipe DY MS` sends finger events with their own times, then the
+    stop. The harness checks the glide's speed (5000 pixels a second),
+    where it ends (1750 pixels up), and that it took more than one
+    frame.
+  - Cost of a glide frame, with software rendering (llvmpipe) in the
+    harness: 3.6 ms on average at 1280x800 (170 frames in 2.7 s), of
+    which moseygui's own layout is 0.5 ms. At
+    3840x2160 it is 75 ms (13 frames a second); moseygui's own layout is
+    3.2 ms of that, and Gio's drawing on llvmpipe the rest. Each frame
+    draws everything, so normal output costs the same. A GPU draws much
+    faster.
 - **Decided by Dan on 2026-12-01** (step 7d): the search wraps round at
   each end, shows "wrapped" for a short time, and shows the position,
   for example "3 of 17".
@@ -315,6 +366,7 @@ on the same host.
 | Tabs and a session picker | v2 |
 | ssh_config tags on mosey's own SSH: `Tag`, a `-P` option and `Match tagged` (OpenSSH 9.4). A tag picks a set of options by name, so a config needs fewer Host blocks (Dan, 2026-12-02: "sounds useful … but not right now"). Until then `Match tagged` is refused where its block may apply (`ssh.md` §10 question 7). | later |
 | A startup screen: add a machine (which records its host key, the deliberate way to trust a new host), and list the sessions on this machine and on the machines already added (Dan, 2026-12-02). mosey's own SSH stays strict on unknown hosts until then (`ssh.md` §10 question 4). | later |
+| A glide stops when the fingers rest on the touchpad, as in GTK's hold gesture (Dan, 2026-12-02). It needs the pointer-gestures protocol's hold events in the Gio fork. Until then a glide stops on a new scroll, a key, a press or a move of the pointer (§3.2). | later |
 | Bell flash in the header | later |
 | A notification when a long command ends | later |
 | Font and colour choice, and a configuration file | later |
