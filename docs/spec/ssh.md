@@ -1214,15 +1214,21 @@ system ssh, `~/.ssh` or real agent of the user can take part.
    captured from the system ssh or made by mosey's own SSH from a
    host-key signature it verified". Built (§6.3 to §6.5).
 2. **Two directives more than §5 lists:** `GlobalKnownHostsFile` (NixOS
-   names the system known hosts with it) and `Port`. Recommended: yes.
+   names the system known hosts with it) and `Port`. **Answered
+   2026-12-02: yes**, by Dan's rule that the Go path supports what maps
+   to a feature mosey has, above all what his config uses (§3.8).
 3. **How Dan turns on the Go path on a desktop** to try it in daily use.
    This document adds only `app.Options.OwnSSH`, for builds and tests.
    An environment variable (for example `MOSEY_SSH=go`) is not a CLI
    flag, but it is a user setting. Is one wanted?
 4. **`StrictHostKeyChecking no` and `accept-new`** act as `yes` on the
-   Go path (§5.3), which is stricter than ssh. Recommended: keep it so.
+   Go path (§5.3), which is stricter than ssh. **Answered 2026-12-02:
+   keep it strict.** Dan: a future startup screen will add machines and
+   list their sessions. That screen is the deliberate way to accept a
+   new host key (plan §3.7).
 5. **Encrypted key files with no copy in the agent** are skipped, with
-   no passphrase prompt (§4.3). Recommended: keep it so for v1.
+   no passphrase prompt (§4.3). **Answered 2026-12-02: accepted for
+   v1.** When login fails, the client lists each skipped file and why.
 6. **The modem (§3.8).** Its block asks for `ssh-rsa` with SHA-1, and it
    logs in with a password. The Go path has neither, so the block stops
    the modem only. To support it needs a password prompt and SHA-1 host
