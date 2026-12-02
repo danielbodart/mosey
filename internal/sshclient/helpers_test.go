@@ -1,0 +1,320 @@
+package sshclient
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+	sshagent "golang.org/x/crypto/ssh/agent"
+
+	"github.com/danielbodart/mosey/internal/bootstrap"
+)
+
+// relayEnv makes the test binary a ProxyCommand: it copies its stdin and
+// stdout to and from the TCP address in the variable, so no test needs
+// nc (ssh.md §9).
+const relayEnv = "MOSEY_SSHCLIENT_RELAY"
+
+func TestMain(m *testing.M) {
+	if addr := os.Getenv(relayEnv); addr != "" {
+		os.Exit(relay(addr))
+	}
+	os.Exit(m.Run())
+}
+
+// relay is the ProxyCommand. Its stderr line says that it ran, and with
+// what SSH_ASKPASS_REQUIRE, so a test sees both reach the Cmd's stderr.
+func relay(addr string) int {
+	fmt.Fprintf(os.Stderr, "relay: waking %s askpass=%s\n", addr, os.Getenv("SSH_ASKPASS_REQUIRE"))
+	c, err := net.Dial("tcp", addr)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "relay:", err)
+		return 1
+	}
+	go func() {
+		io.Copy(c, os.Stdin)
+		c.(*net.TCPConn).CloseWrite()
+	}()
+	io.Copy(os.Stdout, c)
+	return 0
+}
+
+// newKey is a fresh Ed25519 key: its signer and its private key.
+func newKey(t testing.TB) (ssh.Signer, ed25519.PrivateKey) {
+	t.Helper()
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := ssh.NewSignerFromKey(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, priv
+}
+
+func writeFile(t testing.TB, dir, name, text string) string {
+	t.Helper()
+	p := filepath.Join(dir, name)
+	if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func authorizedLine(k ssh.PublicKey) string { return string(ssh.MarshalAuthorizedKey(k)) }
+
+// privateKeyFile writes key as an OpenSSH private key file, encrypted
+// when passphrase is not empty.
+func privateKeyFile(t *testing.T, dir, name string, key ed25519.PrivateKey, passphrase string) string {
+	t.Helper()
+	var b *pem.Block
+	var err error
+	if passphrase == "" {
+		b, err = ssh.MarshalPrivateKey(key, "test")
+	} else {
+		b, err = ssh.MarshalPrivateKeyWithPassphrase(key, "test", []byte(passphrase))
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return writeFile(t, dir, name, string(pem.EncodeToMemory(b)))
+}
+
+// serverHandler runs one exec request. It returns the exit status, or a
+// signal name to end with exit-signal instead, or neither (no status).
+type serverHandler func(cmd string, ch ssh.Channel) (status int, signal string, send bool)
+
+// testServer is an x/crypto SSH server in the test process: the far side
+// for the in-process tests (ssh.md §9).
+type testServer struct {
+	hostKeys   []ssh.Signer
+	authorized []ssh.PublicKey
+	handler    serverHandler
+
+	mu       sync.Mutex
+	requests []string // every session request type, in order
+	dials    int
+	hostAlgo string // the host key algorithm the key exchange chose
+}
+
+func echoHandler(status int) serverHandler {
+	return func(cmd string, ch ssh.Channel) (int, string, bool) {
+		fmt.Fprintf(ch, "ran %s\n", cmd)
+		fmt.Fprintf(ch.Stderr(), "on stderr\n")
+		io.Copy(ch, ch)
+		return status, "", true
+	}
+}
+
+func (s *testServer) seen() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.requests...)
+}
+
+func (s *testServer) serve(conn net.Conn) {
+	defer conn.Close()
+	cfg := &ssh.ServerConfig{
+		PublicKeyCallback: func(_ ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+			for _, a := range s.authorized {
+				if bytes.Equal(a.Marshal(), key.Marshal()) {
+					return nil, nil
+				}
+			}
+			return nil, errors.New("not authorized")
+		},
+	}
+	for _, k := range s.hostKeys {
+		cfg.AddHostKey(k)
+	}
+	sc, chans, reqs, err := ssh.NewServerConn(conn, cfg)
+	if err != nil {
+		return
+	}
+	defer sc.Close()
+	if a, ok := sc.Conn.(ssh.AlgorithmsConnMetadata); ok {
+		s.mu.Lock()
+		s.hostAlgo = a.Algorithms().HostKey
+		s.mu.Unlock()
+	}
+	go ssh.DiscardRequests(reqs)
+	for nc := range chans {
+		if nc.ChannelType() != "session" {
+			nc.Reject(ssh.UnknownChannelType, "no")
+			continue
+		}
+		ch, creqs, err := nc.Accept()
+		if err != nil {
+			continue
+		}
+		go s.session(ch, creqs)
+	}
+}
+
+func (s *testServer) session(ch ssh.Channel, reqs <-chan *ssh.Request) {
+	for r := range reqs {
+		s.mu.Lock()
+		s.requests = append(s.requests, r.Type)
+		s.mu.Unlock()
+		if r.Type != "exec" {
+			r.Reply(false, nil)
+			continue
+		}
+		var p struct{ Command string }
+		if ssh.Unmarshal(r.Payload, &p) != nil {
+			r.Reply(false, nil)
+			continue
+		}
+		r.Reply(true, nil)
+		go func() {
+			defer ch.Close()
+			status, signal, send := s.handler(p.Command, ch)
+			switch {
+			case signal != "":
+				ch.SendRequest("exit-signal", false, ssh.Marshal(struct {
+					Signal     string
+					CoreDumped bool
+					Error      string
+					Lang       string
+				}{Signal: signal}))
+			case send:
+				ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{uint32(status)}))
+			}
+		}()
+	}
+}
+
+// transport dials the test server on 127.0.0.1 in place of the host.
+// Not a net.Pipe: both sides write their version line first, and a
+// net.Pipe has no buffer for it.
+func (s *testServer) transport(t *testing.T) Transport {
+	addr := s.listen(t)
+	return Transport{dial: func(ctx context.Context, _ string, _ time.Duration) (net.Conn, error) {
+		s.mu.Lock()
+		s.dials++
+		s.mu.Unlock()
+		var d net.Dialer
+		return d.DialContext(ctx, "tcp", addr)
+	}}
+}
+
+// listen serves the test server on 127.0.0.1, for a ProxyCommand.
+func (s *testServer) listen(t *testing.T) string {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go s.serve(c)
+		}
+	}()
+	return l.Addr().String()
+}
+
+// fixture is a test server with one host key and one user key, and a
+// Config that names them: what ssh -G would print for host "box".
+type fixture struct {
+	dir     string
+	server  *testServer
+	hostKey ssh.Signer
+	user    ssh.Signer
+	userKey ed25519.PrivateKey
+	known   string // the known_hosts file
+	config  bootstrap.Config
+}
+
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+	f := &fixture{dir: t.TempDir()}
+	f.hostKey, _ = newKey(t)
+	f.user, f.userKey = newKey(t)
+	f.server = &testServer{hostKeys: []ssh.Signer{f.hostKey}, authorized: []ssh.PublicKey{f.user.PublicKey()}, handler: echoHandler(0)}
+	f.known = writeFile(t, f.dir, "known_hosts", "127.0.0.1 "+authorizedLine(f.hostKey.PublicKey()))
+	id := privateKeyFile(t, f.dir, "id", f.userKey, "")
+	f.config = bootstrap.Config{
+		"host":                 {"box"},
+		"hostname":             {"127.0.0.1"},
+		"port":                 {"22"},
+		"user":                 {"u"},
+		"identityfile":         {id},
+		"identitiesonly":       {"yes"},
+		"userknownhostsfile":   {f.known},
+		"globalknownhostsfile": {"none"},
+		"connecttimeout":       {"none"},
+	}
+	return f
+}
+
+// result is one run's output and exit status.
+type result struct {
+	stdout, stderr string
+	status         int
+}
+
+func run(t *testing.T, tr Transport, c bootstrap.Config, req bootstrap.ExecRequest, stdin string) result {
+	t.Helper()
+	cmd := tr.Exec(context.Background(), c, req)
+	var out, errb syncBuffer
+	cmd.SetStdio(strings.NewReader(stdin), &out, &errb)
+	err := cmd.Run()
+	return result{out.String(), errb.String(), bootstrap.ExitStatus(err)}
+}
+
+// syncBuffer is a bytes.Buffer that two goroutines may write.
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
+// keyringAgent is a throwaway in-process agent holding keys: never the
+// user's agent (CLAUDE.md).
+func keyringAgent(t *testing.T, keys ...ed25519.PrivateKey) func() (net.Conn, error) {
+	t.Helper()
+	kr := sshagent.NewKeyring()
+	for _, k := range keys {
+		if err := kr.Add(sshagent.AddedKey{PrivateKey: k}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return func() (net.Conn, error) {
+		a, b := net.Pipe()
+		go func() {
+			sshagent.ServeAgent(kr, b)
+			b.Close()
+		}()
+		return a, nil
+	}
+}

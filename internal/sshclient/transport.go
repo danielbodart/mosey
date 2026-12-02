@@ -1,0 +1,142 @@
+package sshclient
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/danielbodart/mosey/internal/bootstrap"
+	"github.com/danielbodart/mosey/internal/sshconfig"
+)
+
+// Transport is mosey's own SSH as a bootstrap.Transport (ssh.md §2.3).
+type Transport struct {
+	// Env gives the config files, the home directory and the local user.
+	// Production uses sshconfig.OSEnv(); tests give their own, so no test
+	// reads ~/.ssh or /etc/ssh (ssh.md §9).
+	Env sshconfig.Env
+	// DialAgent connects to the user's agent, for authentication (ssh.md
+	// §4.3, §6.1). Nil is no agent. It is a function, not a socket path,
+	// so a later Android build can give an in-process agent.
+	DialAgent func() (net.Conn, error)
+	// Environ is the environment of a ProxyCommand. Nil is this process's.
+	Environ []string
+
+	// dial replaces the TCP dial in tests. Nil is net.Dialer.
+	dial func(ctx context.Context, addr string, timeout time.Duration) (net.Conn, error)
+}
+
+var _ bootstrap.Transport = Transport{}
+
+// Resolve reads the user's config for dest, as `ssh -G` does, and writes
+// the keywords that ssh -G prints for the subset (ssh.md §2.4).
+func (t Transport) Resolve(_ context.Context, dest string, o bootstrap.SSHOptions) (bootstrap.Config, error) {
+	r, err := sshconfig.Resolve(sshconfig.Request{Destination: dest, Args: o.Args, Agent: o.Agent}, t.Env)
+	if err != nil {
+		return nil, &bootstrap.ResolveError{Stderr: []byte("mosey: " + err.Error() + "\n"), Err: err}
+	}
+	return toConfig(r), nil
+}
+
+// toConfig is ssh.md §2.4's table. No identityagent is written, so
+// bootstrap.AgentSocket uses SSH_AUTH_SOCK, as the Go path does.
+func toConfig(r sshconfig.Resolved) bootstrap.Config {
+	yesNo := func(b bool) []string {
+		if b {
+			return []string{"yes"}
+		}
+		return []string{"no"}
+	}
+	files := func(f []string) []string {
+		if len(f) == 0 {
+			return []string{"none"}
+		}
+		return []string{strings.Join(f, " ")}
+	}
+	timeout := "none"
+	if r.ConnectTimeout > 0 {
+		timeout = strconv.Itoa(int(r.ConnectTimeout / time.Second))
+	}
+	c := bootstrap.Config{
+		"host":                  {r.Host},
+		"hostname":              {r.HostName},
+		"port":                  {strconv.Itoa(r.Port)},
+		"user":                  {r.User},
+		"forwardagent":          yesNo(r.ForwardAgent),
+		"identitiesonly":        yesNo(r.IdentitiesOnly),
+		"connecttimeout":        {timeout},
+		"stricthostkeychecking": {r.StrictHostKeyChecking},
+		"userknownhostsfile":    files(r.UserKnownHosts),
+		"globalknownhostsfile":  files(r.GlobalKnownHosts),
+	}
+	if len(r.IdentityFiles) > 0 {
+		c["identityfile"] = append([]string(nil), r.IdentityFiles...)
+	}
+	if r.ProxyCommand != "" {
+		c["proxycommand"] = []string{r.ProxyCommand}
+	}
+	return c
+}
+
+// settings is what Exec needs from the Config.
+type settings struct {
+	host, hostName string
+	port           int
+	user           string
+	identityFiles  []string
+	identitiesOnly bool
+	connectTimeout time.Duration
+	knownHosts     []string // the user's files, then the global ones
+	proxyCommand   string
+}
+
+// fromConfig reads the Config back. It is the client's own Config, but a
+// test or a caller may build one by hand, so every value is checked.
+func fromConfig(c bootstrap.Config) (settings, error) {
+	s := settings{
+		host:           c.Get("host"),
+		hostName:       c.Get("hostname"),
+		user:           c.Get("user"),
+		identityFiles:  c["identityfile"],
+		identitiesOnly: c.Get("identitiesonly") == "yes",
+		proxyCommand:   c.Get("proxycommand"),
+	}
+	if s.hostName == "" || s.user == "" {
+		return settings{}, errors.New("the config has no hostname or no user")
+	}
+	if s.host == "" {
+		s.host = s.hostName
+	}
+	port, err := strconv.Atoi(c.Get("port"))
+	if err != nil || port < 1 || port > 65535 {
+		return settings{}, fmt.Errorf("the config's port %q is not a port", c.Get("port"))
+	}
+	s.port = port
+	switch t := c.Get("connecttimeout"); t {
+	case "", "none":
+	default:
+		n, err := strconv.Atoi(t)
+		if err != nil || n < 0 {
+			return settings{}, fmt.Errorf("the config's connecttimeout %q is not a number of seconds", t)
+		}
+		s.connectTimeout = time.Duration(n) * time.Second
+	}
+	for _, k := range []string{"userknownhostsfile", "globalknownhostsfile"} {
+		for _, f := range strings.Fields(c.Get(k)) {
+			if f != "none" {
+				s.knownHosts = append(s.knownHosts, f)
+			}
+		}
+	}
+	return s, nil
+}
+
+// Exec returns a Cmd that runs r.Remote on the host of c (ssh.md §4).
+// Nothing happens until Start.
+func (t Transport) Exec(ctx context.Context, c bootstrap.Config, r bootstrap.ExecRequest) bootstrap.Cmd {
+	return &Cmd{t: t, ctx: ctx, config: c, req: r}
+}

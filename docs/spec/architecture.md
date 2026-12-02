@@ -51,7 +51,7 @@ decision wins.
 | `internal/server` | The four roles (launcher, spawner, proto, emu); proto's `Session`, runnable in process for tests; the emu reply grammar | all server roles | **server-proc** | `doc.go`, `proto.go`, `launcher.go`, `spawner_unix.go` (with `spawner_linux.go` and `spawner_darwin.go`), `startdir.go`, `protorole.go`, `emurole.go`, `ipcemu.go`, `reply.go` |
 | `internal/bootstrap` | The SSH command line, the stdin and stdout lines (D6, D20, D25); D7's probe line, upload command and release rules; the local launcher of `mosey localhost` (`bootstrap.md` §2.2) | client, spawner | **bootstrap-client** | `doc.go`, `line.go`, `ssh.go`, `probe.go`, `upload.go` |
 | `internal/sshconfig` | S10, `ssh.md` §3: the `ssh_config` subset of plan §5, with first match wins, `Host` patterns, tokens and `Include`. It gives what `ssh -G` gives | client | **bootstrap-client** | `doc.go`, `lex.go`, `match.go`, `sshconfig.go` |
-| `internal/sshclient` | Planned (S10, `ssh.md` §2–§7): mosey's own SSH client behind `bootstrap.Transport`: dial, `ProxyCommand`, host keys, auth, agent request, the session-bind | client | **bootstrap-client** | `doc.go`, `transport.go`, `cmd.go` |
+| `internal/sshclient` | S10, `ssh.md` §2–§7: mosey's own SSH client behind `bootstrap.Transport`: dial, `ProxyCommand`, host keys, auth. Agent forwarding is off until the session-bind is decided (`ssh.md` §6.3). The client does not use it yet (`ssh.md` §2.3) | client | **bootstrap-client** | `doc.go`, `transport.go`, `cmd.go`, `dial.go`, `proxy_unix.go`, `proxy_other.go`, `hostkey.go`, `auth.go` |
 | `internal/install` | `mosey --serve=install`: puts an uploaded copy at `~/.local/bin/mosey` safely (D7, `bootstrap.md` §4.7.7) | server host (one-shot) | **bootstrap-client** | `doc.go`, `install.go`, `install_unix.go` |
 | `internal/terminal` | The client's own tty: raw mode, size, SIGWINCH, and one query at start for its colours (G7) and kitty keys (G17) | client | **bootstrap-client** | `terminal.go`, `colors.go` |
 | `internal/termkeys` | The keys from the local terminal for a program that asks for kitty codes (G17): the translation of legacy bytes, and the legacy view of kitty codes for prediction | client | **bootstrap-client** | `doc.go`, `translate.go`, `legacy.go` |
@@ -95,7 +95,7 @@ pty                             (startup)
 sandbox, nocore, spawn          ()
 ipc                             (hostname, screen) -- screen.ValidHome only
 install                         (bootstrap)     -- the size bound and InstallPath only
-sshclient                       (sshconfig, bootstrap, agent; x/crypto/ssh) -- planned (S10)
+sshclient                       (sshconfig, bootstrap, agent; x/crypto/ssh) -- S10: mosey's own SSH
 terminal                        (screen)        -- screen.Colors only (G7)
 termkeys                        (gui/keys)      -- the user's own keys; never remote output (D9)
 server                          (all of the above but client, terminal, render)

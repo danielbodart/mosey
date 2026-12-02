@@ -133,8 +133,8 @@ It implements the seam (§2.3) with x/crypto/ssh.
 | `proxy_unix.go`, `proxy_other.go` | `ProxyCommand` with `/bin/sh -c` (§7). `unix && !android` only; the other file returns `errors.ErrUnsupported` |
 | `hostkey.go` | known_hosts check and `HostKeyAlgorithms` (§5) |
 | `auth.go` | public-key auth from the agent and `IdentityFile` (§4.3) |
-| `forward.go` | the agent request and the stub that answers the launcher's trigger (§6.4) |
-| `kextap.go` | reads the server's first key exchange to get the bind's signature (§6.3) |
+| `forward.go` | the agent request and the stub that answers the launcher's trigger (§6.4). Not built: it waits for §10, question 1 |
+| `kextap.go` | reads the server's first key exchange to get the bind's signature (§6.3). Not built: it waits for §10, question 1 |
 
 ### 2.3 The seam in `internal/bootstrap/ssh.go`
 
@@ -187,6 +187,11 @@ type Cmd interface {
 This changes the return type of two functions that `internal/client`
 calls. The change of `internal/client` is a separate commit, made when no
 other agent works in those files.
+
+Status: `bootstrap` has the `Transport`, `ExecRequest` and `Cmd`
+interfaces, and `ExitStatus` reads any `ExitCode()`. `SSH.Command`,
+`SSH.UploadCommand` and `SSH.Resolve` do not use them yet. That is the
+separate commit above.
 
 ### 2.4 How `Transport.Resolve` fills `bootstrap.Config`
 
@@ -433,8 +438,11 @@ gets a fuzz target anyway [§5]. Bounds [choice]:
   [ssh: `ssh_config(5)`]. It does not bound authentication, so an agent's
   confirmation prompt has the time it needs (nix-config,
   `features/ssh/home.nix`: "It limits the TCP connect only, not a login
-  or an approval"). With a `ProxyCommand`, whether ssh applies it to the
-  key exchange is checked black-box before the code lands.
+  or an approval"). It applies with a `ProxyCommand` too [ssh: checked
+  black-box, OpenSSH 10.6p2: `ConnectTimeout=1` with `ProxyCommand sleep
+  4` fails after 1 s, "Connection timed out during banner exchange"]. The
+  code sets a deadline on the connection, and clears it when the
+  authentication starts.
 
 ### 4.2 The SSH handshake
 
@@ -541,6 +549,9 @@ input [§5].
 - `@cert-authority` is not used. A host known only through a CA has no
   plain key, so it is unknown (§5.3). This is the same as `agent.Pin`
   (`bootstrap.md` §14).
+- knownhosts accepts a `@cert-authority` key that the server shows as a
+  plain host key [x/crypto]. So `agent.KnownHosts` finds every key on a
+  `@cert-authority` line, and refuses such a key as unknown.
 
 ### 5.2 `HostKeyAlgorithms` from `known_hosts`
 
@@ -550,8 +561,9 @@ that prefers another key type fails as a mismatch [§5].
 1. Ask the known_hosts callback about the host with a new random Ed25519
    key. It is not in any file, so the callback returns a
    `*knownhosts.KeyError`. Its `Want` lists every plain key the files
-   have for the host [x/crypto]. Revoked keys are not in `Want`
-   [x/crypto].
+   have for the host [x/crypto]. `Want` can hold a key that is also
+   `@revoked` [x/crypto]. A key whose own check fails gives no type, so a
+   revoked key cannot put its type first.
 2. If `Want` is empty, the host is unknown: stop before the dial (§5.3).
 3. Map each key type to the signature algorithms for it:
 
@@ -751,6 +763,9 @@ type assertion:
 SessionBind() (agent.Bind, error)
 ```
 
+Until §10, question 1 has an answer, it returns
+`sshclient.ErrNoSessionBind`.
+
 The client calls it after the credential line, where it now calls
 `finishCapture`. Then it pins the key and sets up the `Forwarder`, as
 today. With no capture, `Pid` is not needed.
@@ -843,9 +858,9 @@ commit message has the duration and the exec count):
 | `FuzzParse` (sshconfig) | a config file | no panic; an accepted file, printed back in normal form and parsed again, gives the same `Resolved` |
 | `FuzzMatch` (sshconfig) | a pattern and a host | agrees with a reference matcher built on `regexp` |
 | `FuzzExpand` (sshconfig) | a value with tokens | an error, or a result with no `%` sequence left but the `%` of `%%` |
-| `FuzzKexTap` (sshclient) | bytes from a server | no panic; the bytes passed on equal the bytes read; every candidate comes from a type-31 packet before the server's message 21; memory is bounded |
+| `FuzzKexTap` (sshclient, waits for §10 question 1) | bytes from a server | no panic; the bytes passed on equal the bytes read; every candidate comes from a type-31 packet before the server's message 21; memory is bounded |
 | `FuzzHostKeyAlgorithms` (sshclient) | a known_hosts file | every algorithm comes from a plain key that the file lists for the host; an empty result is "unknown host" |
-| `FuzzAgentStub` (sshclient) | frames on a trigger channel | each answer is a 0-key identities answer or a failure; the bounds hold |
+| `FuzzAgentStub` (sshclient, waits for §10 question 1) | frames on a trigger channel | each answer is a 0-key identities answer or a failure; the bounds hold |
 
 **`sshclient`, in process.** An x/crypto server on a `net.Pipe`: the
 tap's verified signature equals the one the server made, for each key
@@ -857,6 +872,12 @@ fails before authentication.
 127.0.0.1, with throwaway host and user keys and a throwaway agent, all
 under `t.TempDir()`, as the existing e2e tests do. It skips cleanly when
 `sshd` is absent.
+
+Until the client uses the transport (§2.3), these tests are in
+`sshclient` (`sshd_test.go`). They run `sshd -i` through a
+`ProxyCommand`, so there is no port and no wait for a listener. The
+agent is an in-process keyring. The `mosey` tests with `OwnSSH` come with
+the client commit.
 
 - `mosey` with `OwnSSH` starts a session and runs a command.
 - An unknown host fails with exit 255 and the message of §5.3, and no

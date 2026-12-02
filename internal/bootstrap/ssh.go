@@ -396,13 +396,15 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 
 var _ io.Writer = (*limitedBuffer)(nil)
 
-// ExitStatus is ssh's exit status from err as cmd.Wait returned it, or -1
-// if ssh did not exit normally.
+// ExitStatus is ssh's exit status from err as Wait returned it, or -1 if
+// ssh did not exit normally. It reads any error with ExitCode() int:
+// *exec.ExitError from the system ssh, and the error of mosey's own SSH,
+// which gives the same numbers (ssh.md §4.5).
 func ExitStatus(err error) int {
 	if err == nil {
 		return 0
 	}
-	var ee *exec.ExitError
+	var ee interface{ ExitCode() int }
 	if errors.As(err, &ee) {
 		return ee.ExitCode()
 	}

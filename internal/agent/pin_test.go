@@ -44,6 +44,7 @@ func TestABindIsPinnedToTheHostsKnownHostsEntry(t *testing.T) {
 		{"another host", knownHostsFile(t, "example.com "+line(key)), "example.org", 22, false},
 		{"revoked", knownHostsFile(t, "example.org "+line(key), "@revoked * "+line(key)), "example.org", 22, false},
 		{"known only through a CA", knownHostsFile(t, "@cert-authority *.org "+line(other)), "example.org", 22, false},
+		{"the CA's own key shown as a host key", knownHostsFile(t, "@cert-authority *.org "+line(key)), "example.org", 22, false},
 	} {
 		err := Pin(key, c.host, c.port, []string{missing, c.file})
 		if (err == nil) != c.known {
@@ -52,6 +53,26 @@ func TestABindIsPinnedToTheHostsKnownHostsEntry(t *testing.T) {
 	}
 	if err := Pin(key, "example.org", 22, []string{missing}); err == nil {
 		t.Error("pinned with no known_hosts file at all")
+	}
+}
+
+// known_hosts is attacker input that x/crypto reads whole, so a file over
+// the bound is refused before it is read (ssh.md §5.1).
+func TestAKnownHostsFileOverTheBoundIsRefusedUnread(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "known_hosts")
+	f, err := os.Create(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Truncate(MaxKnownHosts + 1); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	if _, _, err := KnownHosts([]string{p}); err == nil || !strings.Contains(err.Error(), "over 16 MiB") {
+		t.Fatalf("KnownHosts = %v, want over 16 MiB", err)
+	}
+	if err := Pin(hostKey(t).PublicKey(), "h", 22, []string{p}); err == nil {
+		t.Fatal("Pin took a host from an oversized file")
 	}
 }
 
