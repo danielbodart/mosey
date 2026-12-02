@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -35,10 +36,51 @@ func sshG(t *testing.T, ssh, config, dest string, args []string) map[string][]st
 	return m
 }
 
+// specOpenSSH is the OpenSSH release whose behaviour ssh.md documents
+// and mosey follows (the "[ssh: checked black-box, OpenSSH 10.6p2]" tags
+// in ssh.md §3). An older ssh is not wrong, but mosey does not follow it.
+// For example, Apple's OpenSSH_9.9p2 on macOS 15 lists id_xmss and id_dsa
+// as defaults. It also accepts $ and \ in a user from the command line,
+// and a comma in a host [M: dan-mac, 2026-12-02]. So the agreement tests
+// compare only with OpenSSH of this release or newer, and skip for any
+// other ssh. If a newer ssh disagrees, the test fails: ssh.md must then
+// record the change.
+var specOpenSSH = [2]int{10, 6}
+
+// openSSHVersion reads the major and minor release from `ssh -V`, such as
+// "OpenSSH_10.6p2, OpenSSL 3.6.5 29 Sep 2026". It returns false for an
+// ssh that is not OpenSSH.
+func openSSHVersion(ssh string) ([2]int, bool) {
+	out, err := exec.Command(ssh, "-V").CombinedOutput() // ssh -V writes to stderr
+	if err != nil {
+		return [2]int{}, false
+	}
+	m := regexp.MustCompile(`^OpenSSH_(\d+)\.(\d+)`).FindSubmatch(out)
+	if m == nil {
+		return [2]int{}, false
+	}
+	major, err1 := strconv.Atoi(string(m[1]))
+	minor, err2 := strconv.Atoi(string(m[2]))
+	if err1 != nil || err2 != nil {
+		return [2]int{}, false
+	}
+	return [2]int{major, minor}, true
+}
+
+// lookSSH finds the ssh to compare with. It skips the test unless that
+// ssh is OpenSSH specOpenSSH or newer.
 func lookSSH(t *testing.T) (string, string) {
 	ssh, err := exec.LookPath("ssh")
 	if err != nil {
 		t.Skip("no ssh on PATH")
+	}
+	v, ok := openSSHVersion(ssh)
+	if !ok {
+		t.Skipf("%s is not OpenSSH; ssh.md documents OpenSSH %d.%d", ssh, specOpenSSH[0], specOpenSSH[1])
+	}
+	if v[0] < specOpenSSH[0] || v[0] == specOpenSSH[0] && v[1] < specOpenSSH[1] {
+		t.Skipf("%s is OpenSSH %d.%d; ssh.md documents OpenSSH %d.%d, so the tests compare only with that release or newer",
+			ssh, v[0], v[1], specOpenSSH[0], specOpenSSH[1])
 	}
 	u, err := user.Current()
 	if err != nil {

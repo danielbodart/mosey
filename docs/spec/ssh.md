@@ -16,9 +16,10 @@ PLAN is correct.
 
 Provenance tags:
 
-- **[ssh]**: black-box behaviour of OpenSSH 10.6p1, or its documents
-  (`ssh(1)`, `ssh_config(5)`, `PROTOCOL.agent`, draft-miller-ssh-agent).
-  "Checked black-box" means a test compares our result with `ssh -G`.
+- **[ssh]**: black-box behaviour of OpenSSH 10.6 (10.6p1 and 10.6p2),
+  or its documents (`ssh(1)`, `ssh_config(5)`, `PROTOCOL.agent`,
+  draft-miller-ssh-agent). "Checked black-box" means a test compares our
+  result with `ssh -G`. mosey follows this release, not an older one.
 - **[x/crypto]**: `golang.org/x/crypto` v0.59.0, read in the Go module
   cache. It is BSD-licensed. Reading it is allowed.
 - **[RFC n]**: RFC 4251 (architecture), 4252 (authentication), 4253
@@ -296,7 +297,11 @@ first `Port` line, then 22 [ssh: checked black-box].
 a host or a user from the command line that holds a shell character
 [ssh: checked black-box, OpenSSH 10.6p2, each printable ASCII
 character]. mosey refuses the same, so that a destination mosey did not
-type itself (an `ssh://` link, a saved target) cannot run a command:
+type itself (an `ssh://` link, a saved target) cannot run a command.
+OpenSSH 9.6 added this check for CVE-2023-51385 (its release notes).
+Older or patched builds refuse fewer characters: Apple's OpenSSH 9.9p2
+accepts `$` and `\` in a user and `,` in a host [M: dan-mac,
+2026-12-02]. mosey does not accept them. The rules are:
 
 - The host of the destination: a control character, a leading `-`, a
   backquote, or one of `"` `$` `&` `'` `(` `)` `,` `;` `<` `>` `\` `{`
@@ -908,8 +913,12 @@ runs `ssh -F FILE -G HOST` (`-F` makes ssh skip the system file) and
 compares `hostname`, `port`, `user`, `identityfile`,
 `userknownhostsfile`, `globalknownhostsfile`, `proxycommand` and
 `forwardagent` with ours. The fixtures use absolute paths only, because
-ssh expands `~` from the password database, not from `HOME`. It skips
-cleanly with no `ssh`. A second test gives each printable ASCII
+ssh expands `~` from the password database, not from `HOME`. The
+agreement tests read the release from `ssh -V`. They skip cleanly when
+there is no `ssh`, when it is not OpenSSH, or when it is older than
+OpenSSH 10.6, the release this spec documents. An older ssh is not a
+fault, but mosey does not follow it. A newer ssh that disagrees fails
+the test, and this spec must then record the change. A second test gives each printable ASCII
 character in the host, the user, `-l` and `-o User`, and checks that
 mosey refuses exactly what ssh refuses (§3.2).
 
