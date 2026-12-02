@@ -231,6 +231,8 @@ finish
 #   - A press at B, a drag to C and a release at C: CSI < 0 ; B M,
 #     CSI < 32 ; C M and CSI < 0 ; C m.
 #   - The wheel down, then up, at C: CSI < 65 ; C M and CSI < 64 ; C M.
+#     Then the same with GNOME's notch, an axis value of 10 and not
+#     sway's 15: one notch is still one button (§3.2).
 # Then the command turns the mouse off, as a program does when it ends.
 # A second command keeps one byte: a click and the wheel now stay in the
 # window, so that byte is the key x that comes after them.
@@ -245,7 +247,7 @@ size=$(sed -n 's/.*keylog: cell \([0-9.]*\)x\([0-9]*\)$/\1 \2/p' "$log" | head -
 # them.
 cell() { awk -v x="$1" -v y="$2" -v s="$size" 'BEGIN { split(s, c, " "); printf "%d;%d", int(x / c[1]) + 1, int(y / c[2]) + 1 }'; }
 b=$(cell 100 60) c=$(cell 200 60)
-want=$(printf '\033[<0;%sM\033[<32;%sM\033[<0;%sm\033[<65;%sM\033[<64;%sM' "$b" "$c" "$c" "$c" "$c")
+want=$(printf '\033[<0;%sM\033[<32;%sM\033[<0;%sm\033[<65;%sM\033[<64;%sM\033[<65;%sM\033[<64;%sM' "$b" "$c" "$c" "$c" "$c" "$c" "$c")
 wtype "printf '\\033[?1002h\\033[?1006h'; stty raw -echo; printf 'mouse-$n\\r\\n'; head -c ${#want} >$HARNESS_DIR/keys; stty sane; printf '\\033[?1002l\\033[?1006l'; echo got-\$(od -An -tx1 $HARNESS_DIR/keys | tr -d ' \\n')" -k Return
 waitfor "output mouse-$n" line "mouse-$n"
 
@@ -288,8 +290,15 @@ pointer move 200 60
 pointer release left
 pointer wheel 1
 pointer wheel -1
-want=got-$(printf '%s' "$want" | od -An -tx1 | tr -d ' \n')
-waitfor "the mouse bytes $want" line "$want"
+pointer wheel 1 10
+pointer wheel -1 10
+want=$(printf '%s' "$want" | od -An -tx1 | tr -d ' \n')
+# The line got-HEX is wider than the window, so read the bytes from the
+# file, then wait for the prompt: the terminal must be out of raw mode
+# before the next keys.
+kept() { [ "$(od -An -tx1 "$HARNESS_DIR/keys" 2>/dev/null | tr -d ' \n')" = "$1" ]; }
+waitfor "the mouse bytes $want" kept "$want"
+waitfor "the prompt after the mouse bytes" prompt
 grim "$out/moseygui-mouse.png"
 
 wtype "stty raw -echo; printf 'off-$n\\r\\n'; head -c 1 >$HARNESS_DIR/keys; stty sane; echo off-\$(od -An -tx1 $HARNESS_DIR/keys | tr -d ' \\n')" -k Return
@@ -298,8 +307,8 @@ pointer press left
 pointer release left
 pointer wheel 1
 # As above: the window must have the wheel before the key comes. It is
-# the third wheel event of this session.
-waitfor "the wheel with the mouse off" pointed 'Scroll ' 3
+# the fifth wheel event of this session.
+waitfor "the wheel with the mouse off" pointed 'Scroll ' 5
 wtype x
 waitfor "only the key x after the mouse went off" line "off-78"
 finish
@@ -392,7 +401,8 @@ finish
 # key log says where the view is ("view offset=N top=TEXT") and what the
 # search found ("find text=... row=TEXT at=N/M wrapped=BOOL"). The typed
 # loop writes nee''dle, so that its own line holds no match.
-#   - Shift+Page Up and Page Down, and the wheel, scroll.
+#   - Shift+Page Up and Page Down, the wheel and the touchpad scroll,
+#     as in GNOME Console. A swipe ends in a glide.
 #   - A double-click on the view's top row, a history row, selects its
 #     word, and a middle-click pastes it.
 #   - Ctrl+Shift+F and "needle-" find the newest match, 1 of 3. Enter
@@ -421,12 +431,52 @@ wtype -M shift -k Prior -m shift
 waitfor "a page up" viewed "offset=$rows "
 wtype -M shift -k Next -m shift
 waitfor "a page down" viewed 'offset=0 '
-# One notch of the wheel is three rows (wheelRow in cmd/moseygui).
+# One notch of the wheel moves the page's height to the power of 2/3,
+# in pixels, as GNOME Console's (§3.2). The view may rest between rows:
+# notch is the view's place after one notch up, as the key log writes
+# it.
+notch=$(awk -v r="$rows" -v s="$size" 'BEGIN {
+  split(s, c, " "); h = c[2]; p = (r * h) ^ (2 / 3); o = int(p / h)
+  sub_ = int(p - o * h + 0.5); if (sub_ > h - 1) sub_ = h - 1
+  printf "offset=%d sub=%d ", o, sub_ }')
 pointer move 100 100
 pointer wheel -1
-waitfor "the wheel up" viewed 'offset=3 '
+waitfor "the wheel up ($notch)" viewed "$notch"
 pointer wheel 1
-waitfor "the wheel down" viewed 'offset=0 '
+waitfor "the wheel down" viewed 'offset=0 sub=0 '
+# GNOME's notch, an axis value of 10 and not sway's 15, moves as far.
+pointer wheel -1 10
+waitfor "GNOME's notch up ($notch)" viewed "$notch"
+pointer wheel 1 10
+waitfor "GNOME's notch down" viewed 'offset=0 sub=0 '
+
+# A swipe on the touchpad, 200 up over 100 ms (§3.2). The view follows
+# the fingers at 2.5 times their distance, 500 pixels. When they leave,
+# it glides on at their speed, 2.5 × 2000 = 5000 pixels a second, and
+# slows by GTK's friction of 4 a second: a further 5000/4 = 1250 pixels,
+# so it rests 1750 pixels up. The key log says where it ended, and in
+# how many frames: a glide that jumped in one frame would not be one.
+# glided N: the key log has N glide ends.
+glided() { [ "$(grep -c 'keylog: glide end ' "$log")" -ge "$1" ]; }
+# rested: the view's place in pixels at the last glide's end, and the
+# frames it took.
+rested() {
+  grep 'keylog: glide end ' "$log" | tail -1 | awk -v s="$size" '{
+    split(s, c, " "); for (i = 1; i <= NF; i++) { split($i, kv, "="); v[kv[1]] = kv[2] }
+    printf "%d %d", v["offset"] * c[2] + v["sub"], v["frames"] }'
+}
+pointer swipe -200 100
+waitfor "the swipe's glide" glided 1
+grep 'keylog: glide start ' "$log" | tail -1 | grep -q 'speed=5000.000$' ||
+  fail "the glide did not start at 5000 pixels a second: $(grep 'keylog: glide start ' "$log" | tail -1)"
+read -r px frames <<<"$(rested)"
+[ "$px" -eq 1750 ] || fail "the glide rested $px pixels up, want 1750"
+[ "$frames" -gt 1 ] || fail "the glide took $frames frames"
+echo "gui-smoke: the glide took $frames frames; $(grep 'keylog: glide end ' "$log" | tail -1 | sed 's/.*frames=[0-9]* //')"
+# A fast swipe down glides back, and stops at the screen.
+pointer swipe 2000 100
+waitfor "the glide back down" glided 2
+viewed 'offset=0 sub=0 ' || fail "the glide down did not stop at the screen"
 
 # Two pages up, the top row is far back in the history.
 wtype -M shift -k Prior -k Prior -m shift

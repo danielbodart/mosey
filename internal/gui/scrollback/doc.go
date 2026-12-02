@@ -10,6 +10,11 @@
 // each line once, one marker row for a gap, and nothing for a number that
 // goes back.
 //
+// The view scrolls as GNOME Console's does (glide.go): in pixels, so it
+// can stop between rows, with a glide after a flick on the touchpad.
+// The glide is a pure function of the event times and the frame times
+// that the window passes in, so its tests need no clock.
+//
 // The history's row numbers go on into the screen: the screen's row y is
 // End()+y. Source gives these rows to a selection, so a selection can
 // cover history rows and screen rows. Finder is the search that

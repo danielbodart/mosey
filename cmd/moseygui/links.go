@@ -53,7 +53,7 @@ func (w *window) linkUnder(e mouse.Event) (links.Link, bool) {
 	if w.grid == nil {
 		return links.Link{}, false
 	}
-	r, ok := w.history.Line(w.grid, w.history.Top()+uint64(max(e.Row, 0)))
+	r, ok := w.history.Line(w.grid, w.viewRow())
 	if !ok || r.Missed > 0 {
 		return links.Link{}, false
 	}
@@ -172,13 +172,16 @@ func (w *window) hoverLink(v *view) {
 		return
 	}
 	cols, _ := v.g.Size()
-	col, row := mouse.Cell(p.pos.X, p.pos.Y, w.cellW, float32(w.cellH), cols, len(v.rows))
-	r := v.rows[row]
-	if r.Missed > 0 {
+	col, _ := mouse.Cell(p.pos.X, p.pos.Y, w.cellW, float32(w.cellH), cols, len(v.rows))
+	// The row under the pointer, while the view rests between rows too
+	// (§3.2): it may be the row above the view.
+	n := w.history.RowAt(p.pos.Y, w.cellH, len(v.rows))
+	r, ok := w.history.Line(v.g, n)
+	if !ok || r.Missed > 0 {
 		return
 	}
 	v.link, v.linked = links.At(r.Cells, col)
-	v.linkRow = row
+	v.linkRow = int(int64(n - v.top))
 }
 
 // logLink logs the link under the pointer when it changes, for the
@@ -194,11 +197,8 @@ func (w *window) logLink(v view) {
 	}
 }
 
-// drawLink underlines the link under the pointer and shows its URL on a
-// bar (G15). The bar is on the bottom row, as browsers show a link's
-// URL. It moves to the top row when the link or the search bar is on the
-// bottom row, so that it covers neither.
-func (w *window) drawLink(gtx layout.Context, v view) {
+// drawLinkLine underlines the link under the pointer (G15).
+func (w *window) drawLinkLine(gtx layout.Context, v view) {
 	if !v.linked {
 		return
 	}
@@ -206,7 +206,16 @@ func (w *window) drawLink(gtx layout.Context, v view) {
 	rect.Min.Y = rect.Max.Y - 2
 	rect.Max.Y--
 	paint.FillShape(gtx.Ops, theme.Foreground, clip.Rect(rect).Op())
+}
 
+// drawLinkBar shows the URL of the link under the pointer on a bar
+// (G15). The bar is on the bottom row, as browsers show a link's URL. It
+// moves to the top row when the link or the search bar is on the bottom
+// row, so that it covers neither.
+func (w *window) drawLinkBar(gtx layout.Context, v view) {
+	if !v.linked {
+		return
+	}
 	cols, _ := v.g.Size()
 	y := len(v.rows) - 1
 	if v.linkRow == y || v.finding {

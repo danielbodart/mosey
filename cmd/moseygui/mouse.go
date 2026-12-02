@@ -10,6 +10,7 @@ import (
 	"gioui.org/layout"
 
 	"github.com/danielbodart/mosey/internal/gui/mouse"
+	"github.com/danielbodart/mosey/internal/gui/scrollback"
 	"github.com/danielbodart/mosey/internal/screen"
 )
 
@@ -30,25 +31,16 @@ type pointerState struct {
 	wheelX, wheelY mouse.Wheel
 	wheelTo        mouse.Target
 	// at is the time of the event that is being handled, for the click
-	// count of a double-click (selection.Clicks).
-	at time.Duration
+	// count of a double-click (selection.Clicks). now is the frame's
+	// time, when a glide starts (§3.2).
+	at  time.Duration
+	now time.Time
 	// pos is the pointer's last position in pixels, and inside says that
 	// it is in the window: the link under it shows (G15), and the menu
 	// opens there (§3.3).
 	pos    f32.Point
 	inside bool
 }
-
-// wheelStep is the distance of one wheel step, in Gio's scroll units.
-// Gio on Wayland gives one notch of a mouse wheel as ten times the
-// compositor's axis value (app/os_wayland.go, flushScroll). libinput
-// gives a notch as its click angle in degrees, 15 by default (libinput's
-// documentation, "Wheel scrolling"). [derived] So a notch is 150, and
-// one notch is one wheel button for the program, as xterm sends one
-// button event for each notch. A wheel with another click angle, or a
-// touchpad, carries the remainder to the next event (mouse.Wheel). The
-// history scrolls by its own step (wheelRow, history.go).
-const wheelStep = 150
 
 // buttonOf is the mouse package's name for each Gio button.
 var buttonOf = []struct {
@@ -68,10 +60,11 @@ var buttonOf = []struct {
 // the window (§3.4).
 func (w *window) pointerInput(gtx layout.Context, tag *int) {
 	m := w.modes()
+	w.pointer.now = gtx.Now
 	for {
 		ev, ok := gtx.Event(pointer.Filter{
 			Target: tag,
-			Kinds:  pointer.Press | pointer.Release | pointer.Move | pointer.Drag | pointer.Scroll | pointer.Cancel | pointer.Enter | pointer.Leave,
+			Kinds:  pointer.Press | pointer.Release | pointer.Move | pointer.Drag | pointer.Scroll | pointer.ScrollStop | pointer.Cancel | pointer.Enter | pointer.Leave,
 			// Every distance: the Wheel bounds the steps itself.
 			ScrollX: pointer.ScrollRange{Min: math.MinInt32, Max: math.MaxInt32},
 			ScrollY: pointer.ScrollRange{Min: math.MinInt32, Max: math.MaxInt32},
@@ -85,7 +78,7 @@ func (w *window) pointerInput(gtx layout.Context, tag *int) {
 		}
 		// The harness reads these lines: a move's modifiers say that
 		// Shift reached the window (scripts/gui-smoke.sh).
-		keylogf("pointer %v mods=%v buttons=%v at %v scroll=%v", e.Kind, e.Modifiers, e.Buttons, e.Position, e.Scroll)
+		keylogf("pointer %v mods=%v buttons=%v at %v scroll=%v source=%v steps=%v", e.Kind, e.Modifiers, e.Buttons, e.Position, e.Scroll, e.ScrollSource, e.ScrollSteps)
 		w.pointerEvent(m, e)
 	}
 }
@@ -114,9 +107,15 @@ func (w *window) pointerEvent(m screen.Modes, e pointer.Event) {
 		w.pointerReset()
 		return
 	}
+	moved := e.Position != p.pos
 	p.pos, p.inside = e.Position, e.Kind != pointer.Leave
 	if e.Kind == pointer.Enter || e.Kind == pointer.Leave {
 		return
+	}
+	if e.Kind == pointer.Press || (moved && (e.Kind == pointer.Move || e.Kind == pointer.Drag)) {
+		// A press stops a glide, and so does a move of the pointer,
+		// as in GTK [M] (gtk/gtkscrolledwindow.c, captured_motion).
+		w.stopGlide()
 	}
 	w.mu.Lock()
 	cols, rows := w.cols, w.rows
@@ -147,7 +146,15 @@ func (w *window) pointerEvent(m screen.Modes, e pointer.Event) {
 	case pointer.Move, pointer.Drag:
 		w.mouseEvent(m, mouse.Event{Kind: mouse.Motion, Mod: mod, Col: col, Row: row})
 	case pointer.Scroll:
+		if e.ScrollSource == pointer.ScrollSourceKinetic {
+			// Gio's own fling (G14 (12)): the window glides itself.
+			return
+		}
 		w.wheel(m, e, mod, col, row)
+	case pointer.ScrollStop:
+		if mouse.Route(m, mod) == mouse.Local && !mouse.AltScroll(m) {
+			w.glideHistory(e)
+		}
 	}
 }
 
@@ -162,10 +169,11 @@ func (w *window) mouseEvent(m screen.Modes, e mouse.Event) {
 	w.localMouse(e, w.pointer.at)
 }
 
-// wheel turns a scroll distance into steps. While the program has the
-// mouse, each step is a press of a wheel button at the pointer's cell,
-// as in xterm. Otherwise the steps scroll the history, or on the
-// alternate screen send cursor keys (§3.2).
+// wheel takes a scroll (§3.2). While the program has the mouse, each
+// step is a press of a wheel button at the pointer's cell, as in xterm.
+// Otherwise the wheel scrolls the history, or on the alternate screen
+// sends cursor keys. A wheel gives a step a notch; a touchpad gives a
+// step a row of the distance that it would scroll the history.
 func (w *window) wheel(m screen.Modes, e pointer.Event, mod mouse.Mod, col, row int) {
 	p := &w.pointer
 	to := mouse.Route(m, mod)
@@ -174,35 +182,51 @@ func (w *window) wheel(m screen.Modes, e pointer.Event, mod mouse.Mod, col, row 
 		p.wheelY.Reset()
 		p.wheelTo = to
 	}
+	// Gio on Wayland gives the notches of a wheel (G14 (12)). A scroll
+	// without notches is in pixels.
+	notched := e.ScrollSource == pointer.ScrollSourceWheel || e.ScrollSteps != (f32.Point{})
+	px := w.scrollPixels(e.Scroll)
 	if to == mouse.Local {
-		// The history turns the distance into rows itself, with its
-		// own remainder (scrollback.Wheel). Gio gives Shift with the
-		// vertical wheel as a horizontal distance (app/os_wayland.go).
-		// Shift+wheel scrolls the history as the wheel does
-		// (mouse.Route), so it counts as vertical.
-		dist := e.Scroll.Y
+		// Gio gives Shift with the vertical wheel as a horizontal
+		// distance (app/os_wayland.go). Shift+wheel scrolls the
+		// history as the wheel does (mouse.Route), so it counts as
+		// vertical.
+		notches, dist := e.ScrollSteps.Y, px.Y
 		if mod&mouse.Shift != 0 {
-			dist += e.Scroll.X
+			notches, dist = notches+e.ScrollSteps.X, dist+px.X
 		}
 		if mouse.AltScroll(m) {
-			// The alternate screen has no history: each step is three
-			// Up or Down keys for the program (§3.2), as xterm's mode
-			// 1007 sends them. They go in order with the keys.
-			if n := p.wheelY.Steps(dist, wheelStep); n != 0 {
+			// The alternate screen has no history: each notch is
+			// three Up or Down keys for the program (§3.2), as
+			// xterm's mode 1007 sends them, and a touchpad sends a
+			// key a row. They go in order with the keys.
+			if n := p.wheelY.Scroll(notched, notches, dist, float32(mouse.AltScrollKeys*w.cellH)); n != 0 {
 				keylogf("wheel keys steps=%d", n)
 				w.keys.Push(mouse.AltScrollBytes(m, n))
 			}
 			return
 		}
-		w.scrollHistory(dist)
+		w.scrollHistory(e.Time, notched, notches, dist)
 		return
 	}
 	// A positive distance is down or right: the wheel turns towards the
 	// user, and the text moves up.
-	dy := p.wheelY.Steps(e.Scroll.Y, wheelStep)
-	dx := p.wheelX.Steps(e.Scroll.X, wheelStep)
+	dy := p.wheelY.Scroll(notched, e.ScrollSteps.Y, px.Y, float32(w.cellH))
+	// A row of distance on both axes: a touchpad's small sideways
+	// moves must not become a stream of horizontal buttons.
+	dx := p.wheelX.Scroll(notched, e.ScrollSteps.X, px.X, float32(w.cellH))
+	if dy != 0 || dx != 0 {
+		keylogf("wheel buttons x=%d y=%d", dx, dy)
+	}
 	w.wheelSteps(m, dy, mouse.WheelDown, mouse.WheelUp, mod, col, row)
 	w.wheelSteps(m, dx, mouse.WheelRight, mouse.WheelLeft, mod, col, row)
+}
+
+// scrollPixels is the pixels that a scroll in pixels moves the view, as
+// GNOME Console moves it: FingerFactor times the compositor's distance,
+// which is in points (§3.2). Gio does not scale it to the display.
+func (w *window) scrollPixels(d f32.Point) f32.Point {
+	return d.Mul(scrollback.FingerFactor * w.scale)
 }
 
 // wheelSteps sends n steps of the button pos, or -n of neg if n is

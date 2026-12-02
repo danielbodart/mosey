@@ -194,13 +194,23 @@ func TestTheWorstCellBytesCountTheCellAndItsText(t *testing.T) {
 	}
 }
 
-func TestNewOutputPutsTheViewBackAtTheBottom(t *testing.T) {
+func TestNewOutputLeavesAViewAtTheBottomThere(t *testing.T) {
 	var s Scrollback
 	s.Add(history(10, numbered(0, 10)))
-	s.Scroll(4)
 	s.Add(history(11, numbered(0, 11)))
-	if s.Offset() != 0 {
-		t.Errorf("offset %d after new output, want 0", s.Offset())
+	if s.Offset() != 0 || s.Frac() != 0 {
+		t.Errorf("offset %d+%v after new output, want 0", s.Offset(), s.Frac())
+	}
+}
+
+func TestNewOutputLeavesAViewUpInTheHistoryOnTheSameRows(t *testing.T) {
+	var s Scrollback
+	s.Add(history(10, numbered(0, 10)))
+	s.ScrollPixels(4.5*20, 20)
+	top := s.Top()
+	s.Add(history(13, numbered(0, 13)))
+	if s.Top() != top || s.Offset() != 7 || s.Frac() != 0.5 {
+		t.Errorf("top %d, offset %d+%v after new output, want top %d, offset 7+0.5", s.Top(), s.Offset(), s.Frac(), top)
 	}
 }
 
@@ -249,50 +259,6 @@ func TestDroppingRowsKeepsTheOffsetInRange(t *testing.T) {
 	}
 }
 
-func TestTheWheelKeepsPartRowsUntilTheyMakeAWholeOne(t *testing.T) {
-	var s Scrollback
-	s.Add(history(10, numbered(0, 10)))
-	s.Scroll(5)
-	// Up is a negative distance in Gio. Three moves of a third of a row
-	// each make one row.
-	for range 2 {
-		if n := s.Wheel(-6, 20); n != 0 {
-			t.Fatalf("part of a row moved the view %d rows", n)
-		}
-	}
-	if n := s.Wheel(-8, 20); n != 1 {
-		t.Errorf("the third part moved the view %d rows, want 1", n)
-	}
-	if n := s.Wheel(45, 20); n != -2 {
-		t.Errorf("down 2.25 rows moved the view %d rows, want -2", n)
-	}
-}
-
-func TestTheWheelForgetsTheRestWhenItTurns(t *testing.T) {
-	var s Scrollback
-	s.Add(history(10, numbered(0, 10)))
-	s.Scroll(5)
-	s.Wheel(-15, 20)
-	if n := s.Wheel(10, 20); n != 0 {
-		t.Errorf("turning down after part of a row up moved %d rows", n)
-	}
-}
-
-func TestTheWheelIgnoresDistancesThatAreNotNumbers(t *testing.T) {
-	var s Scrollback
-	s.Add(history(10, numbered(0, 10)))
-	nan := float32(math.NaN())
-	inf := float32(math.Inf(1))
-	for _, c := range [][2]float32{{nan, 20}, {inf, 20}, {-inf, 20}, {5, 0}, {5, -1}, {5, nan}, {5, inf}} {
-		if n := s.Wheel(c[0], c[1]); n != 0 || s.Offset() != 0 {
-			t.Errorf("Wheel(%v, %v) moved %d rows", c[0], c[1], n)
-		}
-	}
-	if n := s.Wheel(-math.MaxFloat32, 1e-30); n != 10 {
-		t.Errorf("a huge distance moved %d rows, want the 10 held", n)
-	}
-}
-
 func TestRevealScrollsOnlyAsFarAsItMust(t *testing.T) {
 	var s Scrollback
 	s.Add(history(100, numbered(0, 100)))
@@ -327,27 +293,4 @@ func TestRevealOfARowFarBelowTheScreenStaysAtTheBottom(t *testing.T) {
 	if s.Offset() != 0 {
 		t.Errorf("offset %d for a row near the last number, want 0", s.Offset())
 	}
-}
-
-// FuzzWheel checks that any wheel distance and row height keep the view
-// in range and move it at most the rows held.
-func FuzzWheel(f *testing.F) {
-	f.Add(float32(-6), float32(20), float32(45), uint16(10))
-	f.Add(float32(math.Inf(1)), float32(0), float32(math.NaN()), uint16(3))
-	f.Add(float32(-math.MaxFloat32), float32(1e-38), float32(math.MaxFloat32), uint16(1000))
-	f.Fuzz(func(t *testing.T, a, h, b float32, held uint16) {
-		var s Scrollback
-		n := uint64(held % 2000)
-		s.Add(history(n, numbered(0, min(n, screen.HistoryLines))))
-		for _, d := range []float32{a, b, a} {
-			before := s.Offset()
-			moved := s.Wheel(d, h)
-			if s.Offset() < 0 || s.Offset() > s.Len() || moved != s.Offset()-before {
-				t.Fatalf("Wheel(%v, %v): offset %d of %d, moved %d", d, h, s.Offset(), s.Len(), moved)
-			}
-			if math.IsNaN(s.wheel) || math.IsInf(s.wheel, 0) || (h > 0 && math.Abs(s.wheel) >= float64(h)) {
-				t.Fatalf("Wheel(%v, %v) keeps %v, not part of a row", d, h, s.wheel)
-			}
-		}
-	})
 }

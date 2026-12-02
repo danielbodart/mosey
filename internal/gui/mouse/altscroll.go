@@ -3,9 +3,8 @@ package mouse
 import "github.com/danielbodart/mosey/internal/screen"
 
 // AltScrollKeys is the number of cursor keys that one wheel step sends on
-// the alternate screen [D]: the same three rows that one notch scrolls
-// the history (wheelRow in cmd/moseygui), so the wheel moves a pager or
-// an editor as far as it moves the shell's history.
+// the alternate screen [D] (Dan, 2026-12-01, §3.2): three rows a notch,
+// a usual setting of desktop terminals.
 const AltScrollKeys = 3
 
 // AltScroll says whether the wheel sends cursor keys in place of

@@ -90,6 +90,14 @@ type window struct {
 	// barCellH is cellH at the normal size: the title bar does not zoom.
 	// barPx is the pixel size it was measured at.
 	barCellH, barPx int
+	// scale is the display's pixels per point, from the frame's metric:
+	// a touchpad's distance is in points (§3.2).
+	scale float32
+	// flick measures the fingers' speed for a glide, and glideCost the
+	// frames of a glide (history.go). The window's goroutine uses them,
+	// under mu.
+	flick     scrollback.Flick
+	glideCost glideCost
 
 	mu sync.Mutex
 	// grid is the newest screen; cols and rows are the window's size in
@@ -311,7 +319,9 @@ func (w *window) loop() {
 			w.barConfig(e.Config)
 			keylogf("window focused=%v", w.focused)
 		case gioapp.FrameEvent:
+			start := time.Now()
 			gtx := gioapp.NewContext(&ops, e)
+			w.scale = gtx.Metric.PxPerDp
 			w.input(gtx, &tag)
 			w.pointerInput(gtx, &tag)
 			w.clipboardWork(gtx, &tag)
@@ -338,7 +348,9 @@ func (w *window) loop() {
 			area.Pop()
 			key.InputHintOp{Tag: &tag, Hint: key.HintAny}.Add(gtx.Ops)
 			term.Pop()
+			laid := time.Since(start)
 			e.Frame(gtx.Ops)
+			w.countGlideFrame(laid, time.Since(start))
 		}
 	}
 }
@@ -367,6 +379,7 @@ func (w *window) layout(gtx layout.Context) view {
 		// minutes (S8 §4). Give it back once.
 		go debug.FreeOSMemory()
 	})
+	w.tickGlide(gtx)
 	v := w.snapshot()
 	w.logView(v)
 	w.logLink(v)

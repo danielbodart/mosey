@@ -1,8 +1,6 @@
 package scrollback
 
 import (
-	"math"
-
 	"github.com/danielbodart/mosey/internal/screen"
 )
 
@@ -55,10 +53,13 @@ type Scrollback struct {
 	started bool
 
 	// offset is how many rows the view is above the bottom: 0 shows the
-	// screen, len(rows) shows the oldest row at the top.
+	// screen, len(rows) shows the oldest row at the top. frac is the
+	// part of a row more, from 0 up to 1: the view can rest between
+	// rows, as GNOME Console's does (§3.2). frac is 0 at the top.
 	offset int
-	// wheel is the part of a wheel distance not yet a whole row.
-	wheel float64
+	frac   float64
+	// glide is the kinetic scroll after a flick (glide.go).
+	glide glide
 
 	// maxLines and maxCells are MaxLines and MaxCells, or less in tests,
 	// so that the drop is reached quickly.
@@ -98,7 +99,10 @@ func (s *Scrollback) Update(g *screen.Grid) int {
 // The first time, Add takes the whole window, as the terminal client
 // does (docs/spec/screen.md §2.5).
 //
-// New rows are new output, so the view goes back to the bottom (§3.2).
+// A view at the bottom stays there, so new output shows. A view up in
+// the history stays on the same rows, as GNOME Console's does (VTE's
+// scroll-on-output is off by default), so the user can read back while
+// a program writes (§3.2).
 func (s *Scrollback) Add(h screen.History) int {
 	if uint64(len(h.Lines)) > h.Next {
 		// Not a valid History (screen's G9): no line has a number.
@@ -124,11 +128,14 @@ func (s *Scrollback) Add(h screen.History) int {
 		s.push(Row{Missed: missed})
 		added++
 	}
+	up := s.offset > 0 || s.frac > 0
 	for _, l := range lines {
 		s.push(Row{Cells: l})
 	}
-	if added > 0 {
-		s.Bottom()
+	if up && added > 0 {
+		s.offset += added
+		s.glide.from += float64(added) * s.glide.rowH
+		s.clamp()
 	}
 	return added
 }
@@ -164,9 +171,14 @@ func (s *Scrollback) push(r Row) {
 // screen, and Len() shows the oldest row at the top.
 func (s *Scrollback) Offset() int { return s.offset }
 
-// Bottom puts the view back on the screen.
+// Frac is the part of a row that the view is above Offset() rows, from
+// 0 up to 1.
+func (s *Scrollback) Frac() float64 { return s.frac }
+
+// Bottom puts the view back on the screen, and stops a glide.
 func (s *Scrollback) Bottom() {
-	s.offset, s.wheel = 0, 0
+	s.offset, s.frac = 0, 0
+	s.glide = glide{}
 }
 
 // Scroll moves the view n rows: up into the history for n > 0, and down
@@ -181,53 +193,27 @@ func (s *Scrollback) Scroll(n int) {
 	default:
 		s.offset += n
 	}
+	s.clamp()
 }
 
 // Page moves the view one page up (up set) or down: as many rows as the
-// window shows, for Shift+Page Up and Shift+Page Down (§3.2).
+// window shows, for Shift+Page Up and Shift+Page Down (§3.2). A key
+// stops a glide, and the view goes onto a whole row.
 func (s *Scrollback) Page(up bool, rows int) {
 	rows = max(rows, 1)
 	if !up {
 		rows = -rows
 	}
+	s.glide, s.frac = glide{}, 0
 	s.Scroll(rows)
-}
-
-// Wheel turns a wheel distance into whole rows and scrolls them. Gio gives
-// the wheel as a distance in pixels, positive down (§3.2), so dy is that
-// distance and rowHeight the height of a row in the same unit. The part
-// that is not a whole row waits for the next event, so slow smooth
-// scrolling still moves. It gives the rows the view moved, positive up.
-func (s *Scrollback) Wheel(dy, rowHeight float32) int {
-	d, h := float64(dy), float64(rowHeight)
-	if math.IsNaN(d) || math.IsInf(d, 0) || !(h > 0) || math.IsInf(h, 0) {
-		return 0
-	}
-	if (d < 0) != (s.wheel < 0) {
-		// A turn the other way starts afresh.
-		s.wheel = 0
-	}
-	s.wheel += d
-	steps := math.Trunc(s.wheel / h)
-	s.wheel -= steps * h
-	// Bound steps before it becomes an int: no view is longer than
-	// MaxLines, so more steps change nothing.
-	steps = max(min(steps, MaxLines+1), -MaxLines-1)
-	before := s.offset
-	s.Scroll(-int(steps))
-	moved := s.offset - before
-	if moved != -int(steps) || (d < 0 && s.offset == len(s.rows)) || (d > 0 && s.offset == 0) {
-		// The view is at the end it moves to: the rest goes nowhere, so
-		// do not keep it for later.
-		s.wheel = 0
-	}
-	return moved
 }
 
 // Reveal moves the view as little as it can so that row n is in it, for a
 // search match. The window shows rows rows; the screen's rows count.
+// The view goes onto a whole row, and a glide stops.
 func (s *Scrollback) Reveal(n uint64, rows int) {
 	rows = max(rows, 1)
+	s.glide, s.frac = glide{}, 0
 	end := s.dropped + uint64(len(s.rows))
 	if n < s.dropped {
 		n = s.dropped
@@ -252,4 +238,7 @@ func (s *Scrollback) Reveal(n uint64, rows int) {
 
 func (s *Scrollback) clamp() {
 	s.offset = max(0, min(s.offset, len(s.rows)))
+	if s.offset == len(s.rows) {
+		s.frac = 0
+	}
 }

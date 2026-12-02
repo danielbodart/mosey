@@ -61,15 +61,25 @@ func (w *window) measure(px int) (cw float32, ch int) {
 // draw draws the view: the rows of the history and the screen that it
 // shows, the cursor, the link under the pointer, the search bar and the
 // right-click menu. Every frame draws everything.
+//
+// While the view rests between rows, the rows, the cursor and the link's
+// underline show sub pixels lower, with the row above in the gap (§3.2).
+// The clip keeps them off the title bar. The bars and the menu stay.
 func (w *window) draw(gtx layout.Context, v view) {
 	// Only the terminal's area: the title bar is above it (bar.go).
-	paint.FillShape(gtx.Ops, theme.Background, clip.Rect{Max: gtx.Constraints.Max}.Op())
+	area := clip.Rect{Max: gtx.Constraints.Max}
+	paint.FillShape(gtx.Ops, theme.Background, area.Op())
 	if v.g == nil {
 		return
 	}
+	cl := area.Push(gtx.Ops)
+	shift := op.Offset(image.Pt(0, v.sub)).Push(gtx.Ops)
 	w.drawCells(gtx, v)
 	w.drawCursor(gtx, v)
-	w.drawLink(gtx, v)
+	w.drawLinkLine(gtx, v)
+	shift.Pop()
+	cl.Pop()
+	w.drawLinkBar(gtx, v)
 	w.drawFind(gtx, v)
 	w.drawMenu(gtx)
 }
@@ -124,7 +134,11 @@ func (r run) simple() bool { return len(r.text) == r.w }
 func (w *window) drawCells(gtx layout.Context, v view) {
 	cols, _ := v.g.Size()
 	var runs []run
-	for y, vr := range v.rows {
+	for y := -1; y <= len(v.rows); y++ {
+		vr, ok := v.line(y)
+		if !ok {
+			continue
+		}
 		runs = runs[:0]
 		n := v.top + uint64(y)
 		row := vr.Cells

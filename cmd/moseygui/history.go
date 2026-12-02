@@ -7,6 +7,9 @@ import (
 	"time"
 
 	"gioui.org/io/key"
+	"gioui.org/io/pointer"
+	"gioui.org/layout"
+	"gioui.org/op"
 
 	"github.com/danielbodart/mosey/internal/gui/links"
 	"github.com/danielbodart/mosey/internal/gui/scrollback"
@@ -15,15 +18,11 @@ import (
 )
 
 // The scrollback (§3.2): the window keeps its own history, scrolls it
-// with the wheel and Shift+Page Up and Page Down, and searches it with
-// Ctrl+Shift+F. The logic is in internal/gui/scrollback (§3.8). This file
-// connects it to the window's events and drawing.
-
-// wheelRow is the wheel distance of one row of history, in Gio's scroll
-// units [D]: a third of a notch (wheelStep), so one notch scrolls three
-// rows. One row a notch is slow through a long history, and three is a
-// usual setting of desktop terminals.
-const wheelRow = wheelStep / 3
+// with the wheel, the touchpad and Shift+Page Up and Page Down, and
+// searches it with Ctrl+Shift+F. It scrolls as GNOME Console does: in
+// pixels, with a glide after a flick. The logic is in
+// internal/gui/scrollback (§3.8). This file connects it to the window's
+// events and drawing.
 
 // wrapShow is how long the search bar shows "wrapped" after a step that
 // went round an end [D]: long enough to read one word, short enough that
@@ -41,6 +40,14 @@ type view struct {
 	top    uint64
 	rows   []scrollback.Row
 	offset int
+	// sub is how many pixels the rows show lower, while the view rests
+	// between rows (§3.2). above is the row above rows[0], whose bottom
+	// sub pixels then show at the top, and below the row after the
+	// last, which shows if the window has room below the rows. hasAbove
+	// and hasBelow say that they show.
+	sub                int
+	above, below       scrollback.Row
+	hasAbove, hasBelow bool
 
 	span selection.Span
 	sel  bool
@@ -75,10 +82,14 @@ func (w *window) snapshot() view {
 	}
 	h := &w.history
 	_, rows := v.g.Size()
-	v.top, v.offset = h.Top(), h.Offset()
+	v.top, v.offset, v.sub = h.Top(), h.Offset(), h.Sub(w.cellH)
 	v.rows = make([]scrollback.Row, rows)
 	for y := range rows {
 		v.rows[y], _ = h.Line(v.g, v.top+uint64(y))
+	}
+	if v.sub > 0 {
+		v.above, v.hasAbove = h.Line(v.g, v.top-1)
+		v.below, v.hasBelow = h.Line(v.g, v.top+uint64(rows))
 	}
 	v.span, v.sel = w.selectionSpan(w.source())
 	if w.find.IsOpen() {
@@ -108,17 +119,123 @@ func (w *window) screenRows() int {
 	return rows
 }
 
-// scrollHistory scrolls the view by a wheel distance, positive down
-// (§3.2). The alternate screen has no history, so the wheel does nothing
-// there.
-func (w *window) scrollHistory(dist float32) {
+// line is row y of the view, from -1, the row above it, to len(rows),
+// the row below it. It is false for a row that does not show.
+func (v view) line(y int) (scrollback.Row, bool) {
+	switch {
+	case y == -1:
+		return v.above, v.hasAbove
+	case y == len(v.rows):
+		return v.below, v.hasBelow
+	case y >= 0 && y < len(v.rows):
+		return v.rows[y], true
+	}
+	return scrollback.Row{}, false
+}
+
+// scrollHistory scrolls the view (§3.2), as GNOME Console does. A wheel
+// (notched) moves notches times NotchPixels at once, and a touchpad
+// moves with the fingers, dist pixels; both are positive down. at is the
+// event's time, for the speed of a flick. The alternate screen has no
+// history, so the wheel does nothing there.
+func (w *window) scrollHistory(at time.Duration, notched bool, notches, dist float32) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.grid == nil || w.grid.Modes.AltScreen {
 		return
 	}
-	w.history.Wheel(dist, wheelRow)
+	rowH := float64(w.cellH)
+	var d float64
+	if notched {
+		page := float64(w.screenRows() * w.cellH)
+		d = -float64(notches) * scrollback.NotchPixels(page, float64(w.scale))
+	} else {
+		// Up into the history is positive in the scrollback.
+		d = -float64(dist)
+		w.flick.Add(d, at)
+	}
+	w.history.ScrollPixels(d, rowH)
 	w.w.Invalidate()
+}
+
+// glideHistory starts a glide when the fingers leave the touchpad, at
+// the speed of their last flick (§3.2). It starts at the frame's time:
+// layout moves the view along it in each frame from then on.
+func (w *window) glideHistory(e pointer.Event) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	v := w.flick.Speed(e.Time)
+	if w.grid == nil || w.grid.Modes.AltScreen {
+		return
+	}
+	w.history.Glide(v, w.pointer.now, float64(w.cellH))
+	if w.history.Gliding() {
+		w.glideCost = glideCost{}
+		keylogf("glide start offset=%d sub=%d speed=%.3f", w.history.Offset(), w.history.Sub(w.cellH), v)
+	}
+	w.w.Invalidate()
+}
+
+// viewRow is the number of the row under the pointer, for the selection
+// and the links: the view may rest between rows (§3.2), so the row is
+// not the cell's row of the window. The caller holds w.mu.
+func (w *window) viewRow() uint64 {
+	return w.history.RowAt(w.pointer.pos.Y, w.cellH, w.screenRows())
+}
+
+// stopGlide stops a glide: a press or a move of the pointer.
+func (w *window) stopGlide() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.history.StopGlide()
+}
+
+// tickGlide moves the view along a glide to its place at the frame's
+// time, and asks for the next frame while it goes on. A key or the
+// alternate screen stops it. The key log says where it ended, for the
+// harness, with the number of frames and what they cost.
+func (w *window) tickGlide(gtx layout.Context) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	h := &w.history
+	if !h.Gliding() {
+		return
+	}
+	if w.grid != nil && w.grid.Modes.AltScreen {
+		h.StopGlide()
+		return
+	}
+	if h.Tick(gtx.Now, float64(w.cellH)) {
+		gtx.Execute(op.InvalidateCmd{})
+		return
+	}
+	c := w.glideCost
+	n := time.Duration(max(c.frames, 1))
+	keylogf("glide end offset=%d sub=%d frames=%d cost-mean=%v cost-max=%v layout-mean=%v",
+		h.Offset(), h.Sub(w.cellH), h.GlideFrames(), c.total/n, c.max, c.layout/n)
+}
+
+// glideCost is the time that the frames of a glide took to make, from
+// the frame event until Gio has drawn the frame (total and max), and
+// the part of it before Gio draws (layout): the window's own work.
+type glideCost struct {
+	frames             int
+	total, max, layout time.Duration
+}
+
+// countGlideFrame counts a frame that took d while a glide goes on, of
+// which the window's layout took laid.
+func (w *window) countGlideFrame(laid, d time.Duration) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !w.history.Gliding() {
+		return
+	}
+	c := &w.glideCost
+	c.frames++
+	c.total += d
+	c.layout += laid
+	c.max = max(c.max, d)
 }
 
 // toBottom puts the view back on the screen: a key for the program goes
@@ -301,7 +418,7 @@ func (w *window) logView(v view) {
 	if !keylog || len(v.rows) == 0 {
 		return
 	}
-	s := fmt.Sprintf("offset=%d top=%q", v.offset, rowText(v.rows[0]))
+	s := fmt.Sprintf("offset=%d sub=%d top=%q", v.offset, v.sub, rowText(v.rows[0]))
 	if s != w.lastView {
 		w.lastView = s
 		keylogf("view %s", s)

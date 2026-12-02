@@ -18,6 +18,26 @@ const MaxSteps = 1000
 // Use one Wheel for each axis. The zero Wheel has no remainder.
 type Wheel struct {
 	rem float64
+	// notched says that rem is in notches, not in pixels.
+	notched bool
+}
+
+// Scroll gives the steps of one scroll event (§3.2). A wheel (notched
+// set) gives one step a notch: notches is the toolkit's count of them,
+// which a high-resolution wheel can give in parts. Its distance does not
+// count, because compositors give a notch different distances: mutter
+// sends 10 to a client of wl_seat version 5, and sway 15 [M]. Any other
+// scroll is in pixels, px, and gives one step each stepPx pixels. A
+// change from one kind to the other clears the remainder, which is in
+// the other unit.
+func (w *Wheel) Scroll(notched bool, notches, px, stepPx float32) int {
+	if notched != w.notched {
+		w.rem, w.notched = 0, notched
+	}
+	if notched {
+		return w.Steps(notches, 1)
+	}
+	return w.Steps(px, stepPx)
 }
 
 // Steps adds dist to the remainder and gives the whole steps of size

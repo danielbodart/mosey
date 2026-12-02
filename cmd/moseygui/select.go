@@ -51,7 +51,7 @@ func (w *window) localMouse(e mouse.Event, at time.Duration) {
 	if w.grid == nil {
 		return
 	}
-	p := selection.Pos{Row: w.history.Top() + uint64(max(e.Row, 0)), Col: e.Col}
+	p := selection.Pos{Row: w.viewRow(), Col: e.Col}
 	switch {
 	case e.Kind == mouse.Press && e.Button == mouse.Left:
 		s.sel.Start(p, s.clicks.Press(p, at))

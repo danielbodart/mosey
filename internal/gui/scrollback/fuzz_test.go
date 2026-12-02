@@ -1,9 +1,11 @@
 package scrollback
 
 import (
+	"math"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/danielbodart/mosey/internal/screen"
 )
@@ -105,8 +107,10 @@ func FuzzScrollback(f *testing.F) {
 			// add, as an Add after it does too, so next is always h.Next.
 			frame := func(h screen.History) {
 				last := s.First() + uint64(s.Len())
+				top, bottom := s.Top(), s.Offset() == 0 && s.Frac() == 0
 				added := s.Add(h)
 				checkAdded(t, &s, h, last, added, next, started)
+				checkStayed(t, &s, top, bottom)
 				next, started = h.Next, true
 			}
 			switch src.n(9) {
@@ -132,7 +136,22 @@ func FuzzScrollback(f *testing.F) {
 			case 4:
 				s.Page(src.n(2) == 0, src.n(30))
 			case 5:
-				s.Wheel(float32(src.n(201)-100), float32(src.n(30)))
+				// A row height of 0 changes nothing; a large distance
+				// stops at an end.
+				rowH := float64(src.n(30))
+				d := float64(src.n(201)-100) * math.Pow(10, float64(src.n(8)))
+				switch src.n(3) {
+				case 0:
+					s.ScrollPixels(d, rowH)
+				default:
+					// A glide, ticked until it ends or for a while.
+					now := time.Unix(0, 0)
+					s.Glide(d, now, rowH)
+					for range src.n(20) {
+						now = now.Add(time.Duration(src.n(2000)) * time.Millisecond)
+						s.Tick(now, rowH)
+					}
+				}
 			case 6:
 				n := s.First() + uint64(src.n(s.Len()+rows+4))
 				if src.n(4) == 0 {
@@ -212,8 +231,21 @@ func checkAdded(t *testing.T, s *Scrollback, h screen.History, last uint64, adde
 			t.Fatalf("row %d is line %d, want line %d", i-1, got, line)
 		}
 	}
-	if added > 0 && s.Offset() != 0 {
-		t.Fatalf("offset %d after new output, want 0", s.Offset())
+}
+
+// checkStayed checks that new output leaves a view at the bottom there,
+// and a view up in the history on the row that was at its top, top,
+// unless that row went.
+func checkStayed(t *testing.T, s *Scrollback, top uint64, bottom bool) {
+	t.Helper()
+	if bottom {
+		if s.Offset() != 0 || s.Frac() != 0 {
+			t.Fatalf("a view at the bottom is at offset %d+%v after new output", s.Offset(), s.Frac())
+		}
+		return
+	}
+	if want := max(top, s.First()); s.Top() != want {
+		t.Fatalf("the view's top is row %d after new output, want %d", s.Top(), want)
 	}
 }
 
@@ -245,6 +277,9 @@ func checkBounds(t *testing.T, s *Scrollback) {
 	}
 	if s.Offset() < 0 || s.Offset() > s.Len() {
 		t.Fatalf("offset %d outside 0..%d", s.Offset(), s.Len())
+	}
+	if !(s.Frac() >= 0 && s.Frac() < 1) || (s.Offset() == s.Len() && s.Frac() != 0) {
+		t.Fatalf("part of a row %v at offset %d of %d", s.Frac(), s.Offset(), s.Len())
 	}
 }
 
