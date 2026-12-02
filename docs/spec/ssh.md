@@ -1232,7 +1232,11 @@ system ssh, `~/.ssh` or real agent of the user can take part.
 6. **The modem (§3.8).** Its block asks for `ssh-rsa` with SHA-1, and it
    logs in with a password. The Go path has neither, so the block stops
    the modem only. To support it needs a password prompt and SHA-1 host
-   keys for one host. Recommended: leave it to the system ssh.
+   keys for one host. **Answered 2026-12-02: leave it.** The modem runs
+   locked-down firmware, not Linux, so it can never run a mosey server
+   on either path.
 7. **`Match tagged`** could be tested: mosey refuses `Tag` where it
    applies and has no `-P`, so the tag is always empty. It is refused
-   now, as asked. Recommended: keep it refused until a config uses it.
+   now, as asked. **Answered 2026-12-02: keep it refused for now.** Dan
+   finds tags a useful way to make configs smaller. `Tag`, `-P` and
+   `Match tagged` are in the plan's deferred list (§3.7).

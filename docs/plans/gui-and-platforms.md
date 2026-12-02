@@ -313,6 +313,7 @@ on the same host.
 | Feature | When |
 |---|---|
 | Tabs and a session picker | v2 |
+| ssh_config tags on mosey's own SSH: `Tag`, a `-P` option and `Match tagged` (OpenSSH 9.4). A tag picks a set of options by name, so a config needs fewer Host blocks (Dan, 2026-12-02: "sounds useful … but not right now"). Until then `Match tagged` is refused where its block may apply (`ssh.md` §10 question 7). | later |
 | A startup screen: add a machine (which records its host key, the deliberate way to trust a new host), and list the sessions on this machine and on the machines already added (Dan, 2026-12-02). mosey's own SSH stays strict on unknown hosts until then (`ssh.md` §10 question 4). | later |
 | Bell flash in the header | later |
 | A notification when a long command ends | later |
