@@ -91,3 +91,24 @@ func TestABindThatIsWrongInAnyWayIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// A bind that mosey's own SSH builds from its parts is the frame ssh
+// sends, byte for byte (ssh.md §6.3), and passes ParseBind.
+func TestABindBuiltFromItsPartsIsTheFrameSSHSends(t *testing.T) {
+	key := hostKey(t)
+	sig, err := key.Sign(rand.Reader, sid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	built, err := NewBind(key.PublicKey().Marshal(), sid(), ssh.Marshal(sig))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Ed25519 signatures are deterministic (RFC 8032), so the frames agree.
+	if string(built.Frame()) != string(bindFrame(t, key, sid(), 1)) {
+		t.Error("the built frame is not the frame ssh sends")
+	}
+	if _, err := NewBind(key.PublicKey().Marshal(), []byte("another id"), ssh.Marshal(sig)); err == nil {
+		t.Error("a signature over another session id was accepted")
+	}
+}

@@ -10,7 +10,10 @@
 // replays it to the user's real agent on every forwarded connection. So the
 // agent sees what ssh -A would show it, destination constraints and
 // any checks of the agent's own included, and the user's whole ssh config
-// keeps working.
+// keeps working. mosey's own SSH (internal/sshclient) has no system ssh to
+// capture from: it makes the same bind from a host-key signature of its
+// own key exchange that it verified, through NewBind (D25 as amended,
+// ssh.md §6.3). From there the pin and the replay are the same.
 //
 // After the replayed bind the stream is opaque: mosey parses no agent
 // message the far host sends, so an agent's extension messages pass through

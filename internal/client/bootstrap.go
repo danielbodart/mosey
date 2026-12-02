@@ -81,7 +81,7 @@ func (b *spawn) run(ctx context.Context) (bootstrap.CredentialLine, bootstrap.Co
 	case b.ssh.Local():
 		b.startLocalAgent()
 	case b.ssh.Transport != nil:
-		b.ownSSHAgent(cfg)
+		sock = b.ownSSHAgent(cfg)
 	default:
 		if capt, sock = b.startCapture(cfg); capt != nil {
 			defer capt.Close()
@@ -141,8 +141,11 @@ func (b *spawn) run(ctx context.Context) (bootstrap.CredentialLine, bootstrap.Co
 	exited := make(chan struct{})
 	go func() { reap(cmd, b.log); close(exited) }()
 	b.log.Info("credential line read", "addr", cred.Addr, "port", cred.Port)
-	if capt != nil {
+	switch {
+	case capt != nil:
 		b.finishCapture(ctx, capt, cfg, sock, exited)
+	case b.ssh.ForwardAgent:
+		b.finishOwnSSH(cmd, cfg, sock)
 	}
 	if b.localAgent != "" {
 		b.forward = &agent.Forwarder{Dial: agent.DialUnix(b.localAgent), Unbound: true, Log: b.log}
@@ -203,16 +206,39 @@ func (b *spawn) startCapture(cfg bootstrap.Config) (*agent.Capture, string) {
 }
 
 // ownSSHAgent is the agent decision on mosey's own SSH (ssh.md §6): the
-// same rule as startCapture, but no forwarding. D25 forwards only with a
-// session-bind, and mosey's own SSH makes none until ssh.md §10 question
-// 1 has an answer. So a user who would get the agent is told once why not
-// (agent.md §2.4), and the line says agent=no.
-func (b *spawn) ownSSHAgent(cfg bootstrap.Config) {
-	_, on := bootstrap.AgentSocket(cfg, b.getenv)
-	b.log.Info("agent forwarding", "config", cfg.Get("forwardagent"), "wanted", on, "own ssh", true)
-	if on {
-		b.agentOff("mosey's own SSH makes no session-bind yet (D25)")
+// same rule as startCapture. If the agent is wanted, the bootstrap's
+// connection asks for it, which makes its own bind from its key exchange
+// (ssh.md §6.3), and the line says agent=yes. It returns the agent socket
+// to forward, or "".
+func (b *spawn) ownSSHAgent(cfg bootstrap.Config) string {
+	sock, on := bootstrap.AgentSocket(cfg, b.getenv)
+	b.log.Info("agent forwarding", "config", cfg.Get("forwardagent"), "wanted", on, "socket", sock, "own ssh", true)
+	b.ssh.ForwardAgent = on
+	if !on {
+		return ""
 	}
+	b.line.Agent = true
+	return sock
+}
+
+// finishOwnSSH takes the bind that mosey's own SSH made and verified
+// (ssh.md §6.5), and pins and forwards it as finishCapture does. With no
+// bind the agent is off, said once on stderr (D25).
+func (b *spawn) finishOwnSSH(cmd bootstrap.Cmd, cfg bootstrap.Config, sock string) {
+	if ip, ok := cmd.(*inProcess); ok {
+		cmd = ip.Cmd // startPiped's wrapper hides the method
+	}
+	sb, ok := cmd.(interface{ SessionBind() (agent.Bind, error) })
+	if !ok {
+		b.agentOff("this SSH gives no session-bind (D25)")
+		return
+	}
+	bind, err := sb.SessionBind()
+	if err != nil {
+		b.agentOff(err.Error())
+		return
+	}
+	b.pinAndForward(bind, cfg, sock)
 }
 
 // finishCapture waits for the capture's final state, pins the bind to
@@ -228,6 +254,13 @@ func (b *spawn) finishCapture(ctx context.Context, capt *agent.Capture, cfg boot
 		b.agentOff(err.Error())
 		return
 	}
+	b.pinAndForward(bind, cfg, sock)
+}
+
+// pinAndForward pins the bind's host key to known_hosts and, if it holds,
+// sets up forwarding to the agent at sock with the bind (bootstrap.md §8
+// steps 5–7). Both paths, the capture and mosey's own SSH, end here.
+func (b *spawn) pinAndForward(bind agent.Bind, cfg bootstrap.Config, sock string) {
 	host, port := cfg.Get("hostkeyalias"), 22
 	if host == "" || host == "none" {
 		host = cfg.Get("hostname")
