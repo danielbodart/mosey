@@ -92,29 +92,37 @@ func TestWithNoDirectoryTheSecondLineIsTheHostAlone(t *testing.T) {
 	}
 }
 
-// TestTheHostIsWhereTheShellIs checks Host's order: a host that the OSC 7
-// URI names, then the container name, the nested client's host, the
-// client's own remote host, and this machine's name.
-func TestTheHostIsWhereTheShellIs(t *testing.T) {
+// TestTheHostIsTheServerThenWhereTheShellIs checks Host: the server's
+// measured host first, or before the first screen the client's remote
+// host or this machine's name. When the shell is on another host, that
+// host follows: from the OSC 7 URI, the container name, or the nested
+// client's host.
+func TestTheHostIsTheServerThenWhereTheShellIs(t *testing.T) {
 	box := screen.Container{Name: "trusted"}
 	cases := []struct {
 		s    State
 		want string
 	}{
 		{State{Here: "blade"}, "blade"},
-		{State{Cwd: "file:///x", Here: "blade"}, "blade"},
-		{State{Cwd: "file://localhost/x", Here: "blade"}, "blade"},
-		{State{Cwd: "file://LOCALHOST/x", Remote: "far", Here: "blade"}, "far"},
-		{State{Cwd: "file://desk/x", Remote: "far", Here: "blade"}, "desk"},
+		{State{Remote: "far", Here: "blade"}, "far"},
+		{State{Server: "frisket", Remote: "far", Here: "blade"}, "frisket"},
+		{State{Server: "frisket", Cwd: "file:///x"}, "frisket"},
+		{State{Server: "frisket", Cwd: "file://localhost/x"}, "frisket"},
+		{State{Server: "frisket", Cwd: "file://FRISKET/x"}, "frisket"},
 		// A plain ssh to a host whose shell writes OSC 7.
-		{State{Cwd: "file://other/x", Here: "blade"}, "other"},
+		{State{Server: "frisket", Cwd: "file://other/x"}, "frisket › other"},
 		// A chase container writes its own host name.
-		{State{Cwd: "file://chase-trusted/x", Container: box, Here: "blade"}, "chase-trusted"},
+		{State{Server: "frisket", Cwd: "file://chase-trusted/x", Container: box}, "frisket › chase-trusted"},
 		// "localhost" in a container is the container.
-		{State{Cwd: "file://localhost/x", Container: box, Here: "blade"}, "trusted"},
-		{State{FarRemote: "nest", Remote: "far", Here: "blade"}, "nest"},
-		{State{Cwd: "file://%E2%80%8B/x", Here: "blade"}, "blade"},
-		{State{Cwd: "file://a%1Bb/x", Here: "blade"}, "ab"},
+		{State{Server: "frisket", Cwd: "file://LOCALHOST/x", Container: box}, "frisket › trusted"},
+		{State{Server: "frisket", FarRemote: "nest"}, "frisket › nest"},
+		// Before the first screen.
+		{State{Cwd: "file://desk/x", Remote: "far", Here: "blade"}, "far › desk"},
+		{State{Cwd: "file://desk/x"}, "desk"},
+		// Names that draw nothing, and a control, are cleaned.
+		{State{Server: "frisket", Cwd: "file://%E2%80%8B/x"}, "frisket"},
+		{State{Server: "frisket", Cwd: "file://a%1Bb/x"}, "frisket › ab"},
+		{State{Server: "a%1Bb"}, "a%1Bb"},
 		{State{}, ""},
 	}
 	for _, c := range cases {
@@ -141,11 +149,11 @@ func TestAContainerShowsItsHost(t *testing.T) {
 
 func TestStateOfTakesTheGridsFacts(t *testing.T) {
 	g := screen.NewGrid(1, 1)
-	g.Title, g.Cwd, g.Root, g.FarRemote = "t", "file:///", true, "h"
+	g.Title, g.Cwd, g.Root, g.FarRemote, g.Host = "t", "file:///", true, "h", "srv"
 	g.Container = screen.Container{Name: "c"}
 	homes := map[string]string{"": "/root"}
 	s := StateOf(g, homes, "far", "here")
-	if s.Title != "t" || s.Cwd != "file:///" || !s.Root || s.FarRemote != "h" || s.Container.Name != "c" || s.Homes[""] != "/root" || s.Remote != "far" || s.Here != "here" {
+	if s.Title != "t" || s.Cwd != "file:///" || !s.Root || s.FarRemote != "h" || s.Container.Name != "c" || s.Homes[""] != "/root" || s.Remote != "far" || s.Here != "here" || s.Server != "srv" {
 		t.Errorf("StateOf gave %+v", s)
 	}
 }

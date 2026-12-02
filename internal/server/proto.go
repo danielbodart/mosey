@@ -86,6 +86,10 @@ type Session struct {
 	// one in tests.
 	Emulator emu.Emulator
 	Log      *slog.Logger
+	// Host is this machine's name as HOST carries it (screen.HostFact),
+	// set on every screen published. A client refuses a session whose
+	// first screen has none (screen.md §4.10, §5.8).
+	Host string
 	// Attached, if set, is called each time a client confirms a
 	// credential, and again when a client reported silent is heard, with
 	// the id of the credential its connection was made with, its
@@ -799,6 +803,7 @@ func (s *Session) publish() *screen.Grid {
 	s.mu.Lock()
 	g.InputConsumed = s.consumed
 	g.Root = s.root
+	g.Host = s.Host
 	g.Home = s.home
 	if s.ep == ep {
 		// EchoApplied is read after the snapshot, so it may count an

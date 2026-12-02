@@ -203,6 +203,10 @@ var (
 	serverAddr = netip.MustParseAddrPort("10.0.0.2:60001")
 )
 
+// simHost is the server's host name in the simulated sessions: HOST is
+// mandatory, so a client refuses a server with none (screen.md §5.8).
+const simHost = "sim-server"
+
 // simSession is a client.Session and a server.Session in one process, over
 // a netsim network shaped by a profile, inside a synctest bubble: the
 // bootstrap as proto and the client do it, minus SSH.
@@ -291,7 +295,7 @@ func (n *simNet) serveWith(t *testing.T, ctx context.Context, prog server.Termin
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
-	srv := &server.Session{Listener: transport.Listen(n.sc, n.creds, n.log), Terminal: prog, Emulator: em, Log: n.log}
+	srv := &server.Session{Listener: transport.Listen(n.sc, n.creds, n.log), Terminal: prog, Emulator: em, Log: n.log, Host: simHost}
 	if hook != nil {
 		hook(srv)
 	}

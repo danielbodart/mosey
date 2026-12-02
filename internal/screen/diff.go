@@ -713,7 +713,10 @@ func (e *encoder) state() {
 	if to.Cwd != from.Cwd {
 		e.prop(opCwd, []byte(to.Cwd)...)
 	}
-	if to.Root != from.Root {
+	// ROOT is mandatory with HOST in a client's first screen, so from
+	// version 0 a screen with a host sends it even as 0 (§5.8). emu's
+	// screens have no host, and do not pay the 3 bytes.
+	if to.Root != from.Root || (from.cols == 0 && to.Host != "") {
 		b := byte(0)
 		if to.Root {
 			b = 1
@@ -725,6 +728,9 @@ func (e *encoder) state() {
 	}
 	if to.Home != from.Home {
 		e.prop(opHome, []byte(to.Home)...)
+	}
+	if to.Host != from.Host {
+		e.prop(opHost, []byte(to.Host)...)
 	}
 }
 

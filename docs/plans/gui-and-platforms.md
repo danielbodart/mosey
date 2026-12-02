@@ -63,7 +63,11 @@ on the same host.
   name, a nested client's host, the client's own remote host, or this
   machine's name, in that order (`titlebar.Host`). The far side writes
   the OSC 7 host, so it is a label only: the colour is the mark to trust.
-  A host that the server measures itself is the next step.
+  **Then, the same day:** the second line starts with the server's host,
+  which the server measures and sends as HOST (`screen.md` §4.10). A
+  client refuses a session without it. When the shell names another
+  host, as above, it follows after `›`: `frisket › chase-trusted · ~/src`.
+  So output can add a host, but never take the place of the server's.
 - **moseygui draws the bar itself** (client-side decorations). The Gio
   fork asks the compositor for this mode (G14).
 - **The bar colour** follows the kgx patches and the
@@ -74,9 +78,9 @@ on the same host.
   - Console makes each colour from an Adwaita accent colour. In dark mode,
     it sets the OKLCH lightness to 0.32 and the chroma to 32% of the
     accent's chroma. moseygui uses the same rule.
-- **The facts** come from the screen state that the server sends today:
-  `Title`, `Cwd`, `Container`, `Root` and `FarRemote`. The client knows
-  "remote" itself. No protocol change is necessary.
+- **The facts** come from the screen state that the server sends:
+  `Title`, `Cwd`, `Container`, `Root`, `FarRemote`, `Home` and `Host`.
+  The client knows "remote" itself.
 - The window draws the bar since 2026-12-01, and the harness checks it:
   the two lines, the colour, the window buttons (minimise, maximise,
   close) and a drag to move. In a local session, the directory line
@@ -256,7 +260,10 @@ on the same host.
   shell on another host, the new window gets the OSC 7 URI in
   `MOSEY_FROM` and runs as the leader of its own session, so mosey
   connects to that host (`bootstrap.md` §9.2.4). With no OSC 7 host, it
-  uses the same host as the bar (`internal/gui/newwindow`). A held key
+  uses the same host as the bar (`internal/gui/newwindow`). When the
+  OSC 7 host is the server's own name, the new window uses the name the
+  user typed instead, because the server's name may not resolve here.
+  A held key
   opens one window. The harness checks a new window on this machine.
 - **Font zoom:** Ctrl+plus, Ctrl+minus and Ctrl+0. The font stays
   JetBrains Mono. Done on 2026-12-01: Ctrl+= also zooms in, and the

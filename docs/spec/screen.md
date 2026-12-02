@@ -107,6 +107,7 @@ fuzzed decoder protects both boundaries.
 | `Root` | the pty's foreground process runs as uid 0, as the spawner measured it (§4.8); never from output | ROOT |
 | `FarRemote` | the remote mark a far-side program set with OSC 666 `vte.ext.mosey.remote` (§4.6): the host of a mosey client nested in this session; empty is none | FARREMOTE |
 | `Home` | the home directory of the pty's foreground process, from its environment, as the spawner measured it (§4.9); never from output; empty is not known | HOME |
+| `Host` | the name of the machine the server runs on, as proto measured it (§4.10); never from output; mandatory in a client's first screen (§5.8) | HOST |
 | `Bell` | count of bells | BELL |
 | `Rebuilt` (§11 item 1) | `{Seq, Reason}`: the emulator was rebuilt [D23] | REBUILT |
 | `InputConsumed` (§11 item 15) | the index in the client's input stream up to which the server has written events to the pty: input flow control [`ssp.md` §10.1] | CONSUMED |
@@ -698,6 +699,43 @@ title bar writes `Home` as `~` at the start of the directory
 (`docs/plans/gui-and-platforms.md` §3.1). Only when `Home` is empty does
 it use its own home, and only in a local session.
 
+### 4.10 Host (measured, never from output)
+
+The user must always see where a session is connected (Dan,
+2026-12-02). OSC 7 and OSC 666 carry host names, but a program writes
+them, so they can be forged. The server's own name comes over the
+session that the client authenticated, so only the server can set it.
+
+**The field.** `Host string`: the name of the machine that the mosey
+server runs on. It is not terminal state. proto measures it once, at
+its start, and sets it on each screen it publishes, as it sets `Root`
+(§4.8). An emulator's grid that sets it is a violation (§7.3). No
+escape sequence touches it. A nested mosey has its own server, so each
+session's `Host` is the machine of that session.
+
+**What is measured.** `os.Hostname()` in the proto role, before the
+sandbox: the kernel's host name [gethostname(2)]. The kernel lets a
+host name hold any bytes, so `HostFact` writes each byte outside
+printable ASCII, and space and `%`, as `%XX` with upper-case hex
+digits. The client reads the same bytes back; nothing is guessed or
+dropped. A name that is empty or over 255 bytes stops proto with an
+error [derived: Linux allows 64 bytes and macOS 255; no system gives
+an empty name].
+
+**`ValidHost(s)`**: 1 to `MaxHost` bytes of printable ASCII with no
+space, in which each `%` starts `%XX` with two upper-case hex digits.
+`MaxHost` = 765 [derived: 255 bytes, each written as `%XX`]. An empty
+host is not valid: HOST is never cleared.
+
+**Mandatory.** ROOT and HOST are in the first diff of each attach
+(§5.8). A client never draws a screen without them, so it always knows
+where its session is and whether root was measured.
+
+**The client.** moseygui's title bar starts its second line with
+`Host`. When the shell names another host, the bar adds it after `›`
+(`docs/plans/gui-and-platforms.md` §3.1). The terminal client checks
+the rule of §5.8 and shows nothing more.
+
 ## 5. The diff format (O11)
 
 ### 5.1 What went wrong before, and the design that follows
@@ -884,8 +922,9 @@ any) and before HIST, and changing no phase:
 | `0xE7` | ROOT | `byte` (0 or 1) | no | a mark on the tab (§4.8): a client that ignores it shows a root shell as an ordinary one, which costs a warning, not an action |
 | `0xE8` | FARREMOTE | the host, the whole body (0..`MaxContainerValue`) | no | a mark on the tab (§4.6, §8.8): a client that ignores it shows a nested session as local |
 | `0xE9` | HOME | the home, the whole body (0..`MaxCwd`) | no | display (§4.9): a client that ignores it shows the directory without `~` |
+| `0xEA` | HOST | the host, the whole body (1..`MaxHost`) | no | it describes; it is not an instruction (§4.10). It is mandatory in a client's first screen (§5.8), which is another rule |
 | `0xC3`–`0xDF` | | unknown: an error | yes | |
-| `0xEA`–`0xFF` | | unknown: skipped | no | |
+| `0xEB`–`0xFF` | | unknown: skipped | no | |
 
 An unknown property op's `L` is at most `MaxProperty` and at most the
 bytes left, and a diff may hold at most `MaxUnknownProps` of them; both
@@ -1157,6 +1196,9 @@ Sets `Home`. An empty body clears it. It may be ignored (§5.4): a client
 that does not know it shows the directory in full, and draws everything
 else as before.
 
+**HOST `s`.** `s` is the whole body. Requires `ValidHost(s)` (§4.10),
+so an empty body is an error. Sets `Host`.
+
 **History ops (phase 3, §2.5).** They append lines to the history; the
 diff states the number of the first one, and the lines follow in order.
 
@@ -1244,6 +1286,17 @@ After the last op, the decoder checks the scratch grid:
 The cells-written budget is not an end-of-diff check. It is enforced
 before each write op runs (§5.5, §5.6). A decoder that counted only at
 the end would already have done the work the budget exists to bound.
+
+- **The mandatory facts.** A client's version 0 is `screen.FromServer()`,
+  not `NewGrid(0, 0)`. A diff from it that changes anything must hold
+  ROOT and HOST, or it is an error that names the missing op
+  (versioning.md §3). A diff of unknown ops alone changes nothing, so it
+  is no screen, and needs neither. This check is the last one. The server
+  measures both, so a client never draws a screen without them. ROOT
+  goes even as 0 in a screen with a `Host` (§5.10), so "not root" and
+  "not measured" differ. emu's
+  screens start from `NewGrid(0, 0)`, where the rule does not apply,
+  because emu must not set them (§7.3).
 
 If every check passes, the scratch rows and fields replace the Grid's.
 Otherwise the Grid is untouched. `Apply` also refuses, without reading
@@ -1342,8 +1395,9 @@ E1–E6, not the exact bytes.
    - Otherwise, if it is where the write position stands, use HERE.
    - Otherwise use CURSOR.
 5. **State.** Emit CURSTYLE, TITLE, MODES, ECHO, BELL, CLIP, REBUILT,
-   CONSUMED, CONTAINER, CWD, ROOT, FARREMOTE and HOME for each field
-   that differs from `from`.
+   CONSUMED, CONTAINER, CWD, ROOT, FARREMOTE, HOME and HOST for each
+   field that differs from `from`. From version 0, a target with a
+   `Host` has ROOT even when it is 0 (§5.8).
 6. **History.** If `g.History` differs from `from.History`, emit HIST
    with `max(from.History.Next, first)`, where `first` is the number of
    `g`'s oldest held line, then each line from there: HROW for a line
@@ -1403,7 +1457,8 @@ All examples are at 80 × 24 unless a size is given. Bytes are in hex.
    | `50 02 00` | CURSOR (2, 0) |
    | `E0 01 80` | CURSTYLE visible, shape 0 |
 
-   11 bytes.
+   11 bytes. This is emu's diff. The one that proto sends to a client
+   also has ROOT, here `E7 01 00`, and HOST (example 14, §5.8).
 
 6. **`漢字` at the write position.**
 
@@ -1451,6 +1506,10 @@ All examples are at 80 × 24 unless a size is given. Bytes are in hex.
     to `/home/dan`: a 9-byte body. `E9 00` clears it. `E9 03` `a/b` is
     an error: a home is an absolute path. A client from before HOME
     skips all three, as in example 11.
+
+14. **The server's host.** `EA 09` `dan-blade` sets `Host` to
+    `dan-blade`: a 9-byte body. `EA 00` is an error: a host is never
+    empty. `EA 03` `a b` is an error too: a space is written `%20`.
 
 ### 5.12 Size: what it costs, the bound, the gate
 
@@ -1812,7 +1871,8 @@ proto treats emu as hostile.
   rebuild it (`KillEmu{violation}`) if an `Update`:
   - fails `Apply`;
   - leaves the mirror with a non-zero `EchoOff`, `EchoAck`, `Rebuilt`,
-    `InputConsumed`, `Root` or `Home`. Those fields are proto's alone, and
+    `InputConsumed`, `Root`, `Home` or `Host`. Those fields are proto's
+    alone, and
     `Root` above all: a hostile emu must not be able to say the far
     keyboard is root or, by fighting proto, that it is not (§4.8);
   - leaves the mirror at a size other than the last one proto sent, in
@@ -2417,6 +2477,14 @@ commit message, and for 10 s each in CI (`mise run fuzz-smoke`)
   changes nothing. `FuzzApply` has seeds of it, `FuzzRoundTrip`'s
   generator sets `Home`, and the same op under an unknown opcode is
   skipped and changes nothing.
+- **Host.** HOST that fails `ValidHost` (empty, a space, a byte outside
+  printable ASCII, a short `%` escape), is over `MaxHost`, or comes
+  twice, is refused and changes nothing. A client's first diff without
+  ROOT or HOST is refused (§5.8). `FuzzApply` has a `FromServer` base
+  and checks that an accepted first diff that changes the grid sets
+  `Host`. `FuzzSanitize`
+  checks that `HostFact` gives a valid host that reads back to the
+  name.
 
 **`internal/emu`**
 
@@ -2621,6 +2689,11 @@ agreed first).
     and no feature. The spawner's `pty.ForegroundHome` and IPC `Home`
     (`server.md` §2.10, §3.3) fill it; moseygui's title bar uses it.
     Owners: screen, server and gui/titlebar (title-bar slice).
+22. **`Grid.Host`** and HOST (`0xEA`, §4.10, §5.6; Dan, 2026-12-02),
+    and the rule that ROOT and HOST are mandatory in a client's first
+    screen (§5.8). No protocol number changes: there are no users yet
+    (versioning.md §3). proto measures the host; moseygui's title bar
+    and new window use it. Owners: screen, server, client and gui.
 
 ## Review notes
 

@@ -15,21 +15,22 @@ import (
 // space at either end, and each line is bounded. A joiner sits only
 // between two visible runes. The cleaned title is also stable: cleaning
 // it again changes nothing. The bar is blue only for a name that shows,
-// and a blue bar always shows a host. The far home is attacker input too.
+// and a blue bar always shows a host. The server's host always leads the
+// second line. The far home is attacker input too.
 // The subtitle fitted to any width is the whole one or no wider than the
 // width; it keeps the host, and ends with the end of the directory or
 // with "…".
 func FuzzBarShowsOnlyPrintableBoundedText(f *testing.F) {
-	f.Add("vim", "file://h/home/dan/src", "fedora", "blade", true, "/home/dan", 20)
-	f.Add("a\x1b]0;x\x07\u202e", "file://h/a%1B%E2%80%AE", "\u2066n", "", false, "/a\x1b", 3)
-	f.Add(strings.Repeat("漢", 100), "file:///"+strings.Repeat("ü", 300), strings.Repeat("x", 300), "", false, "", 40)
-	f.Add(" \u00a0 ", "file://H/home/dan", "", "y", false, "/home/dan/", 0)
-	f.Add("a\u061cb", "file://h/\u061c", "\u061cx", "", false, "\u061c", 1)
+	f.Add("vim", "file://h/home/dan/src", "fedora", "blade", true, "/home/dan", 20, "frisket")
+	f.Add("a\x1b]0;x\x07\u202e", "file://h/a%1B%E2%80%AE", "\u2066n", "", false, "/a\x1b", 3, "a%1B")
+	f.Add(strings.Repeat("漢", 100), "file:///"+strings.Repeat("ü", 300), strings.Repeat("x", 300), "", false, "", 40, strings.Repeat("s", 800))
+	f.Add(" \u00a0 ", "file://H/home/dan", "", "y", false, "/home/dan/", 0, "")
+	f.Add("a\u061cb", "file://h/\u061c", "\u061cx", "", false, "\u061c", 1, "\u061c")
 	homes := map[string]string{"h": "/home/dan", "": "/"}
-	f.Fuzz(func(t *testing.T, title, cwd, name, far string, root bool, home string, max int) {
+	f.Fuzz(func(t *testing.T, title, cwd, name, far string, root bool, home string, max int, server string) {
 		s := State{
 			Title: title, Cwd: cwd, Container: screen.Container{Name: name},
-			Root: root, FarRemote: far, Home: home, Homes: homes,
+			Root: root, FarRemote: far, Home: home, Homes: homes, Server: server,
 		}
 		h := Bar(s)
 		check := func(what, line string, max int) {
@@ -63,7 +64,7 @@ func FuzzBarShowsOnlyPrintableBoundedText(f *testing.F) {
 			}
 		}
 		check("title", h.Title, MaxLine)
-		check("subtitle", h.Subtitle, 2*MaxLine+len(separator))
+		check("subtitle", h.Subtitle, 3*MaxLine+len(hop)+len(separator))
 		if again := Text(h.Title); again != h.Title {
 			t.Fatalf("cleaning the title again gives %q, not %q", again, h.Title)
 		}
@@ -73,6 +74,11 @@ func FuzzBarShowsOnlyPrintableBoundedText(f *testing.F) {
 		if container := Text(name) != ""; !root && container != (h.Kind == Container) {
 			t.Fatalf("name %q gives kind %v", name, h.Kind)
 		}
+		// The server's measured host always leads: output can add a
+		// host after it, never take its place.
+		if srv := Text(server); srv != "" && !strings.HasPrefix(h.Subtitle, srv) {
+			t.Fatalf("subtitle %q does not start with the server %q", h.Subtitle, srv)
+		}
 		// Blue always shows where the shell is (Host).
 		host := Host(s)
 		if h.Kind == Container && (host == "" || !strings.HasPrefix(h.Subtitle, host)) {
@@ -80,7 +86,7 @@ func FuzzBarShowsOnlyPrintableBoundedText(f *testing.F) {
 		}
 		max %= 2 * MaxLine
 		fit := h.Fit(max, utf8.RuneCountInString)
-		check("fitted subtitle", fit, 2*MaxLine+len(separator))
+		check("fitted subtitle", fit, 3*MaxLine+len(hop)+len(separator))
 		if fit != h.Subtitle {
 			if utf8.RuneCountInString(fit) > max {
 				t.Fatalf("%q fitted to %d is wider", fit, max)

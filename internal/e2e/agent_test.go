@@ -89,7 +89,7 @@ func agentSessionAfter(t *testing.T, p netsim.Profile, fwd *agent.Forwarder, ear
 		t.Fatal(err)
 	}
 	prog := newShell()
-	srv := &server.Session{Listener: transport.Listen(n.sc, n.creds, n.log), Terminal: prog, Emulator: em, Log: n.log}
+	srv := &server.Session{Listener: transport.Listen(n.sc, n.creds, n.log), Terminal: prog, Emulator: em, Log: n.log, Host: simHost}
 	served := make(chan error, 1)
 	go func() { served <- srv.Run(ctx) }()
 	if early != nil {
@@ -238,7 +238,7 @@ func TestAnAgentConnectionWithNoClientIsClosedAfterTheHold(t *testing.T) {
 		}
 		prog := newShell()
 		defer prog.Close()
-		srv := &server.Session{Listener: transport.Listen(n.sc, n.creds, n.log), Terminal: prog, Emulator: em, Log: n.log}
+		srv := &server.Session{Listener: transport.Listen(n.sc, n.creds, n.log), Terminal: prog, Emulator: em, Log: n.log, Host: simHost}
 		served := make(chan error, 1)
 		go func() { served <- srv.Run(ctx) }()
 		program, local := net.Pipe()

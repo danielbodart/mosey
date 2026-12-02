@@ -248,6 +248,13 @@ func TestEveryViolationKillsEmuAndChangesNothing(t *testing.T) {
 			f.mu.Unlock()
 			return []ipc.Message{f.update()}
 		}, nil},
+		// Host is proto's own measurement (screen.md §4.10, §7.3).
+		{"Host set", func(f *fakeEmu, req ipc.Message) []ipc.Message {
+			f.mu.Lock()
+			f.screen.Host = "forged"
+			f.mu.Unlock()
+			return []ipc.Message{f.update()}
+		}, nil},
 		{"a diff over MaxDiff", func(f *fakeEmu, req ipc.Message) []ipc.Message {
 			var out []ipc.Message
 			for range screen.MaxDiff/len(big) + 2 {

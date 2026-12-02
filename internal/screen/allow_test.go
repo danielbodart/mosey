@@ -1,6 +1,7 @@
 package screen
 
 import (
+	"net/url"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -245,5 +246,50 @@ func FuzzSanitize(f *testing.F) {
 				t.Fatalf("a control byte %#x survived", b)
 			}
 		}
+		// HostFact gives a valid HOST for every name a system may have,
+		// and the HOST reads back to the same bytes.
+		host, ok := HostFact(s)
+		if ok != (s != "" && len(s) <= 255) {
+			t.Fatalf("host %q: ok %v", s, ok)
+		}
+		if ok {
+			back, err := url.PathUnescape(host)
+			if !ValidHost(host) || err != nil || back != s {
+				t.Fatalf("host %q -> %q -> %q (%v)", s, host, back, err)
+			}
+		}
+		// A valid HOST is printable ASCII and always reads back.
+		if ValidHost(s) {
+			if _, err := url.PathUnescape(s); err != nil {
+				t.Fatalf("valid host %q does not read back: %v", s, err)
+			}
+		}
 	})
+}
+
+// A host name is sent as it is where it is printable ASCII, and as %XX
+// where it is not, so the client sees the bytes the kernel holds.
+func TestAHostNameReachesTheClientAsItIs(t *testing.T) {
+	for name, want := range map[string]string{
+		"dan-blade":     "dan-blade",
+		"chase-trusted": "chase-trusted",
+		"a b":           "a%20b",
+		"50%":           "50%25",
+		"漢":             "%E6%BC%A2",
+		"a\x1b[2Jb":     "a%1B[2Jb",
+	} {
+		if got, ok := HostFact(name); !ok || got != want || !ValidHost(got) {
+			t.Errorf("HostFact(%q) = %q, %v; want %q", name, got, ok, want)
+		}
+	}
+	for _, name := range []string{"", strings.Repeat("a", 256)} {
+		if got, ok := HostFact(name); ok {
+			t.Errorf("HostFact of %d bytes = %q", len(name), got)
+		}
+	}
+	for _, host := range []string{"", "a b", "%", "%4", "%4g", "%e6", "a\x7f", "\u6f22", strings.Repeat("a", MaxHost+1)} {
+		if ValidHost(host) {
+			t.Errorf("ValidHost(%q)", host)
+		}
+	}
 }

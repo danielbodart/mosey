@@ -23,6 +23,9 @@ type Facts struct {
 	Remote string
 	// Here is this machine's host name.
 	Here string
+	// Server is the grid's Host: the name of the machine the mosey server
+	// runs on, as the server measured it (docs/spec/screen.md §4.10).
+	Server string
 }
 
 // Launch is how to start the new moseygui process.
@@ -47,6 +50,12 @@ func For(f Facts) Launch {
 	host, dir, ok := bootstrap.ParseFrom(f.Cwd)
 	if !ok {
 		host, dir = "", ""
+	}
+	if f.Remote != "" && f.Server != "" && strings.EqualFold(host, f.Server) {
+		// The shell is on the server's machine, which the user reached by
+		// the name they typed. The machine's own name may not resolve
+		// from here, so the new window uses the typed name.
+		host = ""
 	}
 	if ok && !bootstrap.SameHost(host, f.Here) {
 		// The shell names another host, as after ssh to a host whose

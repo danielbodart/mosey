@@ -132,6 +132,15 @@ number: a new mandatory element would make every older sender's message
 refused, which is a change of envelope (§5). Every element added under a
 protocol number is therefore optional.
 
+The one exception so far: the screen's ROOT and HOST are mandatory in
+the first diff a client receives (`screen.md` §5.8; Dan, 2026-12-02).
+They say where the session is and whether it is root, so a client must
+not draw a screen without them. A server that leaves them out could
+otherwise make them labels that the user cannot trust. Mandatory is
+separate from critical: both ops may be ignored where they stand. The
+protocol number stays 1, because mosey has no users yet. After the
+first release, a new mandatory element changes the number.
+
 ## 4. Features by name, not version
 
 Marking covers a receiver that does not know an element: a critical one
@@ -165,6 +174,8 @@ understands first, and the sender sends only what was advertised:
   feature: a property op that may be ignored.
   The screen's HOME (2026-12-01) is added in the same way, with no
   feature: a property op that may be ignored (`screen.md` §4.9).
+  The screen's HOST (2026-12-02) is added in the same way, but it is
+  mandatory in a client's first screen (§3, `screen.md` §4.10).
   The ClientLine's `colors` (2026-11-30, G7) is added in the same way,
   with no feature: a field that may be ignored (`bootstrap.md` §6.2).
 
@@ -187,6 +198,13 @@ does, and that needs Dan's approval. There is no minor version: features
 | the attach socket: the greeting and messages `0x40`–`0x4F` (`server.md` §2.8) | the greeting's second word (`bootstrap.AttachProtocol`) | 2 | **1** |
 | the connection: the hello and everything after it (data packets, frame kinds, SSP, the screen diff's core, userinput, channel frames) | the hello's first byte (`handshake.ProtocolVersion`) | 1 | **1** |
 | the handshake messages msg1 and msg2 (`transport.md` §3.5, §3.7) | their version byte, tied to the protocol name (§3.1) | 1 | **1** (unchanged: it is the layout of two messages the protocol name fixes) |
+
+**The protocol number is not the release's MAJOR version** (Dan,
+2026-12-02). A user who gets "this mosey speaks protocol 1" must be
+able to act on it, so the number must change only when the envelope
+does. A release changes MAJOR for other reasons too, such as a
+command-line option that goes. Tied to MAJOR, the protocol number
+would refuse peers that work.
 
 `mosey --serve=protocol` prints the bootstrap number and the hello's:
 `1 1` (`bootstrap.md` §4.7.2). A mismatch still fails with one line

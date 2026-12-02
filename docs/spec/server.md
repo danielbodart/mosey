@@ -611,6 +611,22 @@ as it measures root (§2.9).
   publishes, as it sets `Root`; a change publishes at once. A grid from
   emu with `Home` set is a violation (`screen.md` §7.3).
 
+### 2.11 The server's host (`screen.md` §4.10)
+
+The client shows the server's host name, so the user always sees where
+a session is (Dan, 2026-12-02).
+
+- **The measurement** is `os.Hostname()`, made by proto at its start,
+  before the sandbox, which may not let it read
+  `/proc/sys/kernel/hostname`. `screen.HostFact` writes the name for
+  HOST. An error, or a name that is empty or over 255 bytes, stops
+  proto with an error.
+- **When.** Once. A name that changes while the session runs does not
+  show until the next session.
+- **Proto** sets `Grid.Host` on every screen it publishes, as it sets
+  `Root`. A grid from emu with `Host` set is a violation (`screen.md`
+  §7.3).
+
 ---
 
 ## 3. IPC

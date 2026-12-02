@@ -15,6 +15,10 @@ import (
 // (docs/spec/screen.md §2.4).
 type Grid struct {
 	cols, rows int
+	// fromServer marks version 0 of the screen a client receives
+	// (FromServer): the first diff from it must carry ROOT and HOST
+	// (docs/spec/screen.md §5.8). Equal ignores it.
+	fromServer bool
 	// lines are the rows, shared copy-on-write between clones: a line may
 	// be written only by the grid that owns it, and any other grid copies
 	// it first. SSP clones every version it keeps, and a full copy at the
@@ -50,7 +54,13 @@ type Grid struct {
 	// "" when it is not known (docs/spec/screen.md §4.9). Like Root, the
 	// spawner measures it and proto sets it; no output can. A client
 	// writes it as "~" at the start of the directory.
-	Home  string
+	Home string
+	// Host is the name of the machine the mosey server runs on, from
+	// os.Hostname with each byte outside printable ASCII written as %XX
+	// (HostFact), or "" when not known (docs/spec/screen.md §4.10). Like
+	// Root, proto sets it and no output can. A client receives it in the
+	// first diff of each attach, so it always knows where its session is.
+	Host  string
 	Modes Modes
 	// EchoOff is set while the shell's pty has echo off in canonical mode
 	// (!ECHO && ICANON), as at a password prompt. The client neither
@@ -106,6 +116,16 @@ func NewGrid(cols, rows int) *Grid {
 	for y := range g.lines {
 		g.lines[y] = blankLine(g.owner, cols)
 	}
+	return g
+}
+
+// FromServer is version 0 of the screen a client receives from a server:
+// NewGrid(0, 0), but the first diff from it must carry ROOT and HOST, the
+// facts the server measures, or Apply refuses it (docs/spec/screen.md
+// §5.8). Only a client uses it: emu's screens never carry those facts.
+func FromServer() *Grid {
+	g := NewGrid(0, 0)
+	g.fromServer = true
 	return g
 }
 
@@ -216,7 +236,7 @@ func (g *Grid) Clone() *Grid {
 func (g *Grid) Equal(other *Grid) bool {
 	if g.cols != other.cols || g.rows != other.rows ||
 		g.Cursor != other.Cursor || g.Title != other.Title || g.Modes != other.Modes ||
-		g.Container != other.Container || g.Cwd != other.Cwd || g.Root != other.Root || g.FarRemote != other.FarRemote || g.Home != other.Home ||
+		g.Container != other.Container || g.Cwd != other.Cwd || g.Root != other.Root || g.FarRemote != other.FarRemote || g.Home != other.Home || g.Host != other.Host ||
 		g.EchoOff != other.EchoOff || g.EchoAck != other.EchoAck || g.EchoApplied != other.EchoApplied ||
 		g.InputConsumed != other.InputConsumed || g.Bell != other.Bell ||
 		g.Rebuilt != other.Rebuilt || g.Clipboard.Seq != other.Clipboard.Seq ||
@@ -278,6 +298,9 @@ func (g *Grid) Valid() error {
 	}
 	if !ValidHome(g.Home) {
 		return errors.New("G8: home outside the allow-list")
+	}
+	if g.Host != "" && !ValidHost(g.Host) {
+		return errors.New("G8: host outside the allow-list")
 	}
 	if !ValidCwd(g.Cwd) {
 		return errors.New("G8: directory outside the allow-list")

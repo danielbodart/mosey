@@ -410,7 +410,9 @@ container mark and OSC 7's directory, `screen.md` §4.6, §4.7), `Root`
 (the far keyboard runs as root, measured by the spawner and never from
 output, `screen.md` §4.8), `FarRemote` (a nested mosey client's remote
 mark, `screen.md` §4.6, §8.8), `Home` (the far keyboard's home, measured
-by the spawner, `screen.md` §4.9), `Modes`, and prediction's `EchoOff`
+by the spawner, `screen.md` §4.9), `Host` (the server's host name,
+measured by proto and mandatory in a client's first screen, `screen.md`
+§4.10), `Modes`, and prediction's `EchoOff`
 (D12), `EchoAck` and `EchoApplied` (`prediction.md` §3), `Clipboard` (OSC 52 write, D27) and `Bell`,
 plus `InputConsumed` (the client's input flow control, `ssp.md` §10.1),
 `Rebuilt` (D23's rebuild notice) and `History` (the scrollback window,

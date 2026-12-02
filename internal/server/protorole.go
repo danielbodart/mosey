@@ -84,6 +84,18 @@ func RunProto(ctx context.Context, ipcFD *os.File, log *slog.Logger) error {
 		udpPort = a.Port
 	}
 
+	// The host name is measured before the sandbox, which may not let
+	// os.Hostname read /proc (screen.md §4.10). It does not change while
+	// the session runs: a client sees the name the server started with.
+	name, err := os.Hostname()
+	if err != nil {
+		return fmt.Errorf("reading this host's name: %w", err)
+	}
+	host, ok := screen.HostFact(name)
+	if !ok {
+		return fmt.Errorf("this host's name %q is empty or too long", name)
+	}
+
 	warn := func(w string) { log.Warn(w) }
 	settleLazyInit()
 	params := sandbox.Params{PTY: ptyFD, UDPPort: udpPort}
@@ -152,6 +164,7 @@ func RunProto(ctx context.Context, ipcFD *os.File, log *slog.Logger) error {
 	sess := &Session{
 		Listener: transport.Listen(pc, creds, log),
 		Terminal: ptyTerminal{master},
+		Host:     host,
 		Emulator: em,
 		Log:      log,
 		Colors:   colors.get,

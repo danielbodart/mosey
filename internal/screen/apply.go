@@ -60,6 +60,7 @@ const (
 	opRoot      = 0xe7
 	opFarRemote = 0xe8
 	opHome      = 0xe9
+	opHost      = 0xea
 	// The history ops of phase 3 (§2.5, §5.6).
 	opHist  = 0x60
 	opHLine = 0x61
@@ -119,6 +120,7 @@ const (
 	onceRoot
 	onceFarRemote
 	onceHome
+	onceHost
 )
 
 // Apply turns g into the grid a Diff was made towards. The diff is hostile:
@@ -392,6 +394,7 @@ var properties = map[byte]propertyOp{
 	opRoot:      {"ROOT", onceRoot, 1, (*decoder).root},
 	opFarRemote: {"FARREMOTE", onceFarRemote, MaxContainerValue, (*decoder).farRemote},
 	opHome:      {"HOME", onceHome, MaxCwd, (*decoder).home},
+	opHost:      {"HOST", onceHost, MaxHost, (*decoder).host},
 }
 
 // rest is the rest of a property op's body: the trailing string of TITLE,
@@ -491,6 +494,20 @@ func (d *decoder) home() error {
 		return d.fail("HOME outside the allow-list")
 	}
 	d.out.Home = s
+	return nil
+}
+
+// host is HOST: the server's host name, the whole body, through ValidHost
+// (§4.10, §5.6). It is never empty.
+func (d *decoder) host() error {
+	s, err := d.rest("HOST", MaxHost)
+	if err != nil {
+		return err
+	}
+	if !ValidHost(s) {
+		return d.fail("HOST outside the allow-list")
+	}
+	d.out.Host = s
 	return nil
 }
 
@@ -1228,5 +1245,23 @@ func (d *decoder) finish() error {
 	// Rows the diff left shared with the base keep the base's owner, which
 	// is no longer the grid's; the next write to them copies them, so the
 	// base and any clones of it stay as they were.
-	return nil
+	return d.mandatory()
+}
+
+// mandatory checks that the first diff a client receives carries the
+// facts the server measures, so that a client never takes a screen
+// without them (§5.8, versioning.md §3). A diff that changes nothing,
+// such as one of unknown ops only, is not a screen, and needs neither.
+// The check is last, because it compares the whole result.
+func (d *decoder) mandatory() error {
+	if !d.base.fromServer || d.base.cols != 0 {
+		return nil
+	}
+	if d.once&(onceHost|onceRoot) == onceHost|onceRoot || d.out.Equal(d.base) {
+		return nil
+	}
+	if d.once&onceHost == 0 {
+		return d.fail("the first screen has no HOST: is the server older than this client?")
+	}
+	return d.fail("the first screen has no ROOT: is the server older than this client?")
 }

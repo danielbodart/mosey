@@ -84,6 +84,10 @@ type State struct {
 	// Home is the grid's Home: the far keyboard's home, as the server
 	// measured it, or "" (docs/spec/screen.md §4.9).
 	Home string
+	// Server is the grid's Host: the name of the machine the mosey server
+	// runs on, as the server measured it (docs/spec/screen.md §4.10). It
+	// is "" only before the first screen.
+	Server string
 	// Homes is the home directory of each host the client knows, for
 	// Directory when Home is "".
 	Homes map[string]string
@@ -104,6 +108,7 @@ func StateOf(g *screen.Grid, homes map[string]string, remote, here string) State
 		Root:      g.Root,
 		FarRemote: g.FarRemote,
 		Home:      g.Home,
+		Server:    g.Host,
 		Homes:     homes,
 		Remote:    remote,
 		Here:      here,
@@ -144,31 +149,56 @@ func Bar(s State) Header {
 	return h
 }
 
-// Host is the host part of the second line: where the shell is, so that
-// the user can always see where a window is connected (Dan, 2026-12-02).
-// It is the first of these that shows something:
+// Host is the host part of the second line, so that the user can always
+// see where a window is connected (Dan, 2026-12-02). It starts with the
+// server's host, which the server measures (docs/spec/screen.md §4.10).
+// Before the first screen, it is the client's own remote host, or this
+// machine's name.
+//
+// The shell may be on another host: in a container, after a plain ssh,
+// or in a nested mosey. Then the host part is "server › shell". The
+// shell's host is the first of these that shows something:
 //
 //  1. The host of the OSC 7 URI, when it names a host and not
-//     "localhost". The shell writes it, so it follows a plain ssh to a
-//     host whose shell writes OSC 7 too. A chase container writes its
-//     own name, such as chase-trusted.
+//     "localhost". A chase container writes its own name, such as
+//     chase-trusted.
 //  2. The container name. Inside a container, "" and "localhost" are
 //     the container itself.
 //  3. A nested client's FarRemote.
-//  4. The client's own remote host.
-//  5. This machine's name.
 //
-// A new window opens on the same host from the same facts
-// (internal/gui/newwindow). The colour stays the only mark that a remote
-// program cannot forge: it may write any host name here, as it may in
-// its prompt.
+// The server's host comes from the server the client authenticated. The
+// shell's host comes from output, so a program may write any name there,
+// as it may in its prompt. A new window opens from the same facts
+// (internal/gui/newwindow).
 func Host(s State) string {
+	server := ""
+	for _, h := range []string{s.Server, s.Remote, s.Here} {
+		if server = Text(h); server != "" {
+			break
+		}
+	}
+	shell := ShellHost(s)
+	if shell == "" || strings.EqualFold(shell, server) {
+		return server
+	}
+	if server == "" {
+		return shell
+	}
+	return server + hop + shell
+}
+
+// hop goes between the server's host and the shell's, when they differ.
+const hop = " › "
+
+// ShellHost is the host the shell says it is on, cleaned with Text, or ""
+// when it says nothing (Host).
+func ShellHost(s State) string {
 	if h, ok := uriHost(s.Cwd); ok && h != "" && !strings.EqualFold(h, "localhost") {
 		if h = Text(h); h != "" {
 			return h
 		}
 	}
-	for _, h := range []string{s.Container.Name, s.FarRemote, s.Remote, s.Here} {
+	for _, h := range []string{s.Container.Name, s.FarRemote} {
 		if h = Text(h); h != "" {
 			return h
 		}

@@ -319,6 +319,12 @@ func TestEachRuleOfTheFormatRefusesWhatBreaksIt(t *testing.T) {
 		"HOME not UTF-8":                          prop(0xe9, []byte{'/', 0xff}),
 		"HOME over the bound":                     prop(0xe9, append([]byte("/"), bytes.Repeat([]byte("a"), screen.MaxCwd)...)),
 		"HOME twice":                              cat(prop(0xe9, []byte("/a")), prop(0xe9, []byte("/b"))),
+		"HOST empty":                              prop(0xea),
+		"HOST with a space":                       prop(0xea, []byte("a b")),
+		"HOST not ASCII":                          prop(0xea, []byte("漢")),
+		"HOST with a short escape":                prop(0xea, []byte("a%4")),
+		"HOST over the bound":                     prop(0xea, bytes.Repeat([]byte("a"), screen.MaxHost+1)),
+		"HOST twice":                              cat(prop(0xea, []byte("a")), prop(0xea, []byte("b"))),
 		"PEN no flags":                            {0x4c, 0x00},
 		"PEN reserved flag":                       {0x4c, 0x40},
 		"PEN colour kind 3":                       {0x4c, 0x01, 0x03},
@@ -467,6 +473,7 @@ func TestStateOpsRoundTrip(t *testing.T) {
 	to.Root = true
 	to.FarRemote = "dan@blade · a;b\\c"
 	to.Home = "/home/dan smith/漢"
+	to.Host = "dan-blade%20x"
 	roundTrip(t, from, to)
 	// A mark cleared is a mark of three empty values; the directory too.
 	cleared := to.Clone()
@@ -586,6 +593,77 @@ func TestTheFarHomeIsTheSpecsBytesAndMayBeIgnored(t *testing.T) {
 		if err := g.Apply(unknown); err != nil || !g.Equal(from) {
 			t.Fatalf("an older client's view of % x: %v", op, err)
 		}
+	}
+}
+
+// §5.11 example 14: HOST is the server's host name as its whole body. An
+// empty, a spaced or a control host is refused. The opcode may be
+// ignored, as HOME's may: it says where the session is, and it is not an
+// instruction (versioning.md §3).
+func TestTheServersHostIsTheSpecsBytes(t *testing.T) {
+	from := base80x24()
+	to := from.Clone()
+	to.Host = "dan-blade"
+	want := cat([]byte{0xea, 9}, []byte("dan-blade"))
+	if d := to.Diff(from); !bytes.Equal(d, want) {
+		t.Fatalf("setting Host is % x", d)
+	}
+	g := from.Clone()
+	if err := g.Apply(want); err != nil || !g.Equal(to) {
+		t.Fatalf("Apply: %v, Host %q", err, g.Host)
+	}
+	for _, bad := range [][]byte{{0xea, 0}, cat([]byte{0xea, 3}, []byte("a b")), cat([]byte{0xea, 3}, []byte("a\x1bb")), cat([]byte{0xea, 2}, []byte("%4"))} {
+		g = from.Clone()
+		if err := g.Apply(bad); err == nil || !g.Equal(from) {
+			t.Fatalf("% x: %v, Host %q", bad, err, g.Host)
+		}
+	}
+	if want[0]&0x20 == 0 {
+		t.Fatalf("HOST %#02x is marked critical", want[0])
+	}
+}
+
+// ROOT and HOST are mandatory in the first diff a client receives
+// (§5.8): a server that does not send them, or a far side that removes
+// them, ends the session at once, so the client never draws a screen
+// without knowing where it is. ROOT goes even as 0, so a client knows
+// that root was measured and is not just missing. emu's screens start
+// from NewGrid(0, 0), where the rule does not apply.
+func TestAClientRefusesAFirstScreenWithoutRootOrHost(t *testing.T) {
+	to := base80x24()
+	to.Host = "dan-blade"
+	d := to.Diff(screen.NewGrid(0, 0))
+	if !bytes.Contains(d, []byte{0xe7, 0x01, 0x00}) {
+		t.Fatalf("the first diff has no ROOT of 0: % x", d)
+	}
+	g := screen.FromServer()
+	if err := g.Apply(d); err != nil || !g.Equal(to) {
+		t.Fatalf("a first screen with both: %v", err)
+	}
+	// The next diff from that screen needs neither.
+	next := to.Clone()
+	next.Title = "vim"
+	if err := g.Apply(next.Diff(to)); err != nil {
+		t.Fatalf("a later diff: %v", err)
+	}
+	for name, fact := range map[string][]byte{"ROOT": {0xe7, 0x01, 0x00}, "HOST": cat([]byte{0xea, 9}, []byte("dan-blade"))} {
+		without := bytes.Replace(d, fact, nil, 1)
+		g := screen.FromServer()
+		err := g.Apply(without)
+		if err == nil || !strings.Contains(err.Error(), "no "+name) || !g.Equal(screen.FromServer()) {
+			t.Fatalf("a first screen without %s: %v", name, err)
+		}
+		if err := screen.NewGrid(0, 0).Apply(without); err != nil {
+			t.Fatalf("emu's first screen without %s: %v", name, err)
+		}
+	}
+	// A title alone changes version 0, so it needs both. Unknown ops
+	// alone change nothing: they are no screen, and need neither.
+	if err := screen.FromServer().Apply(prop(0xe1, []byte("t"))); err == nil {
+		t.Fatal("a first screen of a title alone was taken")
+	}
+	if err := screen.FromServer().Apply(prop(0xf0, []byte("t"))); err != nil {
+		t.Fatalf("a first diff of an unknown op: %v", err)
 	}
 }
 

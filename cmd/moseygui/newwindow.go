@@ -31,7 +31,7 @@ func (w *window) openWindow() {
 	w.mu.Lock()
 	f := newwindow.Facts{Remote: w.remote, Here: w.here}
 	if w.grid != nil {
-		f.Cwd, f.Container, f.FarRemote = w.grid.Cwd, w.grid.Container.Name, w.grid.FarRemote
+		f.Cwd, f.Container, f.FarRemote, f.Server = w.grid.Cwd, w.grid.Container.Name, w.grid.FarRemote, w.grid.Host
 	}
 	w.mu.Unlock()
 	l := newwindow.For(f)

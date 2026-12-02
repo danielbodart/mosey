@@ -25,7 +25,7 @@ func fuzzBases() []*screen.Grid {
 	// A frame with a history most of a window long (§2.5).
 	scrolled := frame.Clone()
 	scrolled.History = scrolled.History.Add(900, lines(0, 899, 80))
-	return []*screen.Grid{screen.NewGrid(0, 0), frame, big, scrolled}
+	return []*screen.Grid{screen.NewGrid(0, 0), frame, big, scrolled, screen.FromServer()}
 }
 
 // FuzzApply feeds arbitrary bytes to Apply. A refused diff leaves the grid
@@ -61,6 +61,11 @@ func FuzzApply(f *testing.F) {
 		cat([]byte{0xe9, 0x09}, []byte("/home/dan")), {0xe9, 0x00, 0xe7, 0x01, 0x01},
 		{0xe9, 0x03, 'a', '/', 'b'}, cat([]byte{0xe9, 0x05}, []byte("/a\u009cb")),
 		{0xe9, 0x02, '/', 'a', 0xe9, 0x02, '/', 'b'},
+		// HOST (§4.10): set, empty, a space, an escape, and twice; with
+		// ROOT, as the first diff a client receives must have both.
+		cat([]byte{0xea, 0x09}, []byte("dan-blade"), []byte{0xe7, 0x01, 0x00}), {0xea, 0x00},
+		cat([]byte{0xea, 0x03}, []byte("a b")), cat([]byte{0xea, 0x05}, []byte("a%20b")),
+		{0xea, 0x01, 'a', 0xea, 0x01, 'b'},
 		// History (§5.6): a scrolled line, new lines, a gap, and the
 		// bounds' edges.
 		{0x43, 0x01, 0x60, 0x00, 0x62, 0x00},
@@ -86,6 +91,11 @@ func FuzzApply(f *testing.F) {
 		}
 		if err := g.Valid(); err != nil {
 			t.Fatalf("an accepted diff left an invalid grid: %v", err)
+		}
+		// A client's first screen always knows its host (§5.8). A diff
+		// that changes nothing is no screen.
+		if int(which)%len(bases) == 4 && !g.Equal(before) && g.Host == "" {
+			t.Fatalf("a first screen with no host: % x", d)
 		}
 		// Applying the encoder's own diff back to the base gets the same
 		// grid: the decoder and encoder agree on whatever the fuzzer made.

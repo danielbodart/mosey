@@ -31,6 +31,11 @@ func TestANewWindowOpensWhereTheShellIs(t *testing.T) {
 		{"a container that writes its name", Facts{Cwd: "file://chase-trusted/w", Container: "trusted", Here: "blade"}, Launch{Args: desktop, From: "file://chase-trusted/w"}},
 		{"a container on a remote host", Facts{Cwd: "file:///in/box", Container: "box", Remote: "desk", Here: "blade"}, Launch{Args: []string{"-new", "--", "desk"}}},
 		{"a remote host that starts with -", Facts{Remote: "-oX", Here: "blade"}, local("")},
+		// The server's machine writes its own name, which may not resolve
+		// here: the new window uses the name the user typed.
+		{"a remote shell that writes the server's name", Facts{Cwd: "file://ip-10-0-0-1/srv", Remote: "dev", Here: "blade", Server: "IP-10-0-0-1"}, Launch{Args: desktop, From: "file://dev/srv"}},
+		{"ssh on from the server", Facts{Cwd: "file://other/srv", Remote: "dev", Here: "blade", Server: "ip-10-0-0-1"}, Launch{Args: desktop, From: "file://other/srv"}},
+		{"a local session, with the server's name", Facts{Cwd: "file://blade/srv", Here: "blade", Server: "blade"}, local("/srv")},
 	}
 	for _, c := range cases {
 		got := For(c.f)
@@ -53,20 +58,21 @@ func TestAPathTheWindowEscapesReadsBack(t *testing.T) {
 }
 
 // FuzzANewWindowNeverGivesMoseyAnOption: the remote program writes the
-// URI and FarRemote. Whatever they are, the launch's arguments are the
+// URI and FarRemote, and the server's host comes from the far side too.
+// Whatever they are, the launch's arguments are the
 // desktop entry's, or "-new -- HOST" with a HOST that does not start
 // with "-", and MOSEY_FROM is "" or a value that mosey accepts.
 func FuzzANewWindowNeverGivesMoseyAnOption(f *testing.F) {
-	f.Add("file://desk/x", "", "", "blade")
-	f.Add("file:///x", "nest", "box", "")
-	f.Add("file://localhost/%3F", "-x", "", "desk")
-	f.Fuzz(func(t *testing.T, cwd, far, box, remote string) {
+	f.Add("file://desk/x", "", "", "blade", "desk")
+	f.Add("file:///x", "nest", "box", "", "")
+	f.Add("file://localhost/%3F", "-x", "", "desk", "-x")
+	f.Fuzz(func(t *testing.T, cwd, far, box, remote, server string) {
 		if len(remote) > 0 && remote[0] == '-' {
 			// The user types the remote host; mosey refuses one that is
 			// an option before a window opens.
 			remote = ""
 		}
-		l := For(Facts{Cwd: cwd, FarRemote: far, Container: box, Remote: remote, Here: "blade"})
+		l := For(Facts{Cwd: cwd, FarRemote: far, Container: box, Remote: remote, Here: "blade", Server: server})
 		switch {
 		case slices.Equal(l.Args, desktop):
 		case len(l.Args) == 3 && l.Args[0] == "-new" && l.Args[1] == "--" && l.Args[2] != "" && l.Args[2][0] != '-':

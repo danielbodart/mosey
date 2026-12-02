@@ -282,7 +282,7 @@ func (s *Session) newLink(ctx context.Context, conn *transport.Conn, fwd *agent.
 		FrameOverhead:  transport.FrameOverhead,
 		MaxRemoteBytes: screen.MaxDiff,
 		Local:          conn.Peer().Addr().Unmap().IsLoopback(),
-	}, input.Clone(), screen.NewGrid(0, 0))
+	}, input.Clone(), screen.FromServer())
 	engine := predict.New(predict.Config{Mode: s.Predict})
 	began := time.Now()
 	return link[*userinput.Stream, *screen.Grid]{

@@ -46,6 +46,10 @@ const (
 	// MaxCwd is the longest OSC 7 directory URI, MaxLink's cap since it is
 	// checked as a link is (§4.7, D27).
 	MaxCwd = MaxLink
+	// MaxHost is the longest HOST (§4.10): a host name of 255 bytes,
+	// macOS's MAXHOSTNAMELEN less its NUL and over Linux's HOST_NAME_MAX
+	// of 64 [gethostname(2)], with each byte written as %XX [derived].
+	MaxHost = 3 * 255
 	// MaxDiff is the longest diff: the worst valid diff at the clamp is
 	// about 44 MB of screen and 17 MB of history window, 61 MB in all
 	// (docs/spec/screen.md §5.12). It is SSP's MaxRemoteBytes for the
@@ -256,6 +260,51 @@ func ValidHome(s string) bool {
 		i += n
 	}
 	return true
+}
+
+// ValidHost says whether a HOST may carry s (docs/spec/screen.md §4.10):
+// 1 to MaxHost bytes of printable ASCII with no space, in which each "%"
+// starts %XX with two upper-case hex digits. HostFact gives only such
+// names, so a name reads back to the same bytes. An empty host is not
+// valid: HOST is mandatory, and it says where the session is.
+func ValidHost(s string) bool {
+	if s == "" || len(s) > MaxHost || !printableASCII(s) {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] != '%' {
+			continue
+		}
+		if i+2 >= len(s) || !upperHex(s[i+1]) || !upperHex(s[i+2]) {
+			return false
+		}
+		i += 2
+	}
+	return true
+}
+
+func upperHex(c byte) bool { return '0' <= c && c <= '9' || 'A' <= c && c <= 'F' }
+
+// HostFact is the HOST for the host name name, as os.Hostname gives it:
+// each byte outside printable ASCII, and space and "%", written as %XX.
+// A kernel lets a host name hold any bytes, and the name must still reach
+// the client as it is, never as a guess. ok is false only for an empty
+// name or one over 255 bytes, which no system gives.
+func HostFact(name string) (host string, ok bool) {
+	if name == "" || len(name) > MaxHost/3 {
+		return "", false
+	}
+	const hex = "0123456789ABCDEF"
+	b := make([]byte, 0, len(name))
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		if c <= ' ' || c > '~' || c == '%' {
+			b = append(b, '%', hex[c>>4], hex[c&15])
+			continue
+		}
+		b = append(b, c)
+	}
+	return string(b), true
 }
 
 func printableASCII(s string) bool {

@@ -5,6 +5,7 @@ package e2e
 import (
 	"bytes"
 	"context"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -206,5 +207,87 @@ func TestTheFarHomeReachesThePainterOnlyFromTheSpawnersMeasurement(t *testing.T)
 		sess.SetHome("")
 		s.wait("the far home cleared", func() bool { return p.Home() == "" })
 		s.exit()
+	})
+}
+
+// hostPainter is the terminal's renderer that also keeps the Host of the
+// first screen it draws.
+type hostPainter struct {
+	client.Painter
+	mu    sync.Mutex
+	first string
+	drawn bool
+}
+
+func (p *hostPainter) Render(g *screen.Grid) error {
+	p.mu.Lock()
+	if !p.drawn {
+		p.first, p.drawn = g.Host, true
+	}
+	p.mu.Unlock()
+	return p.Painter.Render(g)
+}
+
+func (p *hostPainter) First() (string, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.first, p.drawn
+}
+
+// The server's host name is in the first screen the client draws
+// (screen.md §4.10, §5.8): the client always knows where its session is.
+func TestTheClientDrawsNoScreenWithoutTheServersHost(t *testing.T) {
+	skipUntilBuilt(t, allPackages...)
+	synctest.Test(t, func(t *testing.T) {
+		sh := newShell()
+		n := newSimNet(t, netsim.HotelWifi())
+		ctx, cancel := context.WithCancel(context.Background())
+		cctx, quit := context.WithCancel(ctx)
+		s := &simSession{
+			t:       t,
+			profile: "hotel-wifi",
+			user:    &userTerminal{keys: make(chan []byte), resized: make(chan struct{})},
+			term:    sh,
+			prog:    sh,
+			cc:      n.cc,
+			quit:    quit,
+			cancel:  cancel,
+		}
+		s.server = n.serve(t, ctx, sh)
+		p := &hostPainter{Painter: render.New(s.user, render.Capabilities{UTF8: true, Colors256: true})}
+		s.client = n.connectWith(cctx, s.user, func(c *client.Session) { c.Painter = p })
+		t.Cleanup(s.end)
+		s.wait("prompt", func() bool { return bytes.Contains(s.user.bytes(), []byte("$")) })
+		if host, drawn := p.First(); !drawn || host != simHost {
+			t.Fatalf("the first screen drawn has host %q (drawn %v), want %q", host, drawn, simHost)
+		}
+		s.exit()
+	})
+}
+
+// A server that sends no HOST, as one from before HOST would, ends the
+// session at once with an error that names HOST. The client draws
+// nothing from it (versioning.md §3: HOST is mandatory).
+func TestAClientRefusesAServerThatSendsNoHost(t *testing.T) {
+	skipUntilBuilt(t, allPackages...)
+	synctest.Test(t, func(t *testing.T) {
+		sh := newShell()
+		n := newSimNet(t, netsim.HotelWifi())
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		user := &userTerminal{keys: make(chan []byte), resized: make(chan struct{})}
+		srv := n.serveWith(t, ctx, sh, func(ss *server.Session) { ss.Host = "" })
+		p := &hostPainter{Painter: render.New(user, render.Capabilities{UTF8: true, Colors256: true})}
+		err := <-n.connectWith(ctx, user, func(c *client.Session) { c.Painter = p })
+		if err == nil || !strings.Contains(err.Error(), "no HOST") {
+			t.Fatalf("the session ended with %v, want an error that names HOST", err)
+		}
+		if _, drawn := p.First(); drawn {
+			t.Fatal("the client drew a screen with no host")
+		}
+		cancel()
+		close(user.keys)
+		sh.Close()
+		<-srv
 	})
 }

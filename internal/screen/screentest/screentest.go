@@ -275,6 +275,10 @@ func (s *Source) State(g *screen.Grid) {
 	if s.N(4) == 0 {
 		g.Home = []string{"", "/home/dan", "/", "/Users/dan smith/漢", "/root"}[s.N(5)]
 	}
+	// A host is never cleared: HOST may not be empty (screen.md §4.10).
+	if s.N(4) == 0 {
+		g.Host = []string{"dan-blade", "chase-trusted", "a%20b", "x"}[s.N(4)]
+	}
 }
 
 // Next is a later version of g: g scrolled, resized, partly rewritten or
