@@ -950,7 +950,11 @@ under `t.TempDir()`, as the existing e2e tests do. It skips cleanly when
 
 The tests of the connection are in `sshclient` (`sshd_test.go`). They
 run `sshd -i` through a `ProxyCommand`, so there is no port and no wait
-for a listener. The agent is an in-process keyring.
+for a listener. The agent is an in-process keyring. macOS's sshd cannot
+open a session when it does not run as root: it logs "Could not create
+new audit session" and closes the connection [M: dan-mac, macOS 15.7].
+OpenSSH's own ssh fails the same way. A test skips when the sshd log
+shows this line.
 
 The `mosey` tests with `OwnSSH` are in `internal/e2e/ownssh_test.go`.
 They build `internal/e2e/testdata/ownssh`, which is `cmd/mosey` with
