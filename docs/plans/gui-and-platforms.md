@@ -415,11 +415,13 @@ changed from the text above:
 - **Host keys.** `knownhosts` accepts a `@cert-authority` key that a
   server shows as a plain host key. `agent.KnownHosts`, which `Pin` and
   the Go path share, refuses it. A fuzz test found this.
-- **Agent forwarding is off on the Go path.** x/crypto does not expose
-  the server's signature over the exchange hash. So the Go path cannot
-  make the session-bind that D25 needs. `ssh.md` §10, question 1 gives
-  the options. Until Dan answers, the client says once that it does not
-  forward the agent. The agent still signs for authentication.
+- **Agent forwarding on the Go path reads the bind from the key
+  exchange.** x/crypto does not expose the server's signature over the
+  exchange hash. Dan chose `ssh.md` §6.3 option (a) on 2026-12-02. A
+  read-only tap reads the signature from the first key exchange, which
+  is not encrypted. The signature counts only if the host key that
+  known_hosts accepted verifies it over the session identifier. Then the
+  Go path forwards the agent as `ssh -A` does (D25 as amended).
 - **The seam is built.** `bootstrap.SSH.Transport` selects the Go path.
   `app.Options.OwnSSH` sets it. It is not a CLI flag. The system ssh
   stays the default.
@@ -495,7 +497,7 @@ Each step says who does it:
 | 7d | **Harness and small window features:** `wl-clipboard` in the harness tools (test only), with checks that Ctrl+Shift+C fills the clipboard, that a selection does not change it, and that Ctrl+Shift+V pastes another program's text; a drag-source test aid (pure Go, as `vpointer`) and a file-drop check; the search wrap and count; the wheel in the alternate screen. Done 2026-12-01: wl-clipboard checks (7b1f008), `scripts/dragsrc` and the drop check (8208b1a), the search wrap and count (f6c7122), the wheel in the alternate screen (64ed6a0). | Agent, parallel to 7c | They all change `scripts/gui-smoke.sh`, so one agent does them in order. No file in common with 7c. |
 | 8 | Font zoom, the desktop entry (G9). Then Dan's daily use (G10). Manual checks by Dan in that use: `sudo -s` makes the bar red and `exit` makes it go back (the harness cannot be root). | Main | Small. Dan's eyes are the check. |
 | 8a | **Kitty keys in the terminal client (G17 (2) and (3)):** push the program's flags to a local terminal with kitty support, and translate legacy bytes in one without it. Done 2026-12-02 (07ea339, 212ac47). Prediction reads the keys in legacy bytes in both cases (`prediction.md` §5). | Agent | Pure Go, in `internal/client`. The encoder already exists. |
-| 9 | **Workflow B, S10 SSH in Go:** the `ssh_config` parser, the host-key check, the client and agent forwarding, an end-to-end test on a throwaway `sshd`. Done on 2026-12-02, except agent forwarding: the spec (3247b77), the parser (421d808), the client, and the seam with `app.Options.OwnSSH` and end-to-end tests (probe, upload, session, `-list`, unknown host). The client and the seam are staged, not committed: the signing key was not available. Agent forwarding waits for Dan's answer to `ssh.md` §10, question 1 (§5). | Workflow, during step 8's daily use | Attacker input. No device needed. It blocks Android and Windows. |
+| 9 | **Workflow B, S10 SSH in Go:** the `ssh_config` parser, the host-key check, the client and agent forwarding, an end-to-end test on a throwaway `sshd`. Done on 2026-12-02: the spec (3247b77), the parser (421d808), the client (272c2fd), the seam with `app.Options.OwnSSH` and end-to-end tests (probe, upload, session, `-list`, unknown host) (9202dd5), and agent forwarding with the bind read from the key exchange (db7dd28; `ssh.md` §6.3, option (a), Dan's choice; D25 as amended). | Workflow, during step 8's daily use | Attacker input. No device needed. It blocks Android and Windows. |
 | 10 | moseygui on macOS: one binary (G1), on dan-mac. | Main | Needs dan-mac. |
 | 11 | S9, Android. | Main | Needs the phone. |
 | 12 | The Windows client: first the terminal client, then moseygui (§6.1). | Agent, then Main | Stage 1 builds by cross-compile. Stage 2 needs a Windows machine. |
