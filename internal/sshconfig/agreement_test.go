@@ -1,0 +1,210 @@
+package sshconfig
+
+import (
+	"bufio"
+	"bytes"
+	"os"
+	"os/exec"
+	"os/user"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// sshG runs `ssh -F config -G args -- dest`, which reads only config
+// (-F makes ssh skip ~/.ssh/config and the system file) and connects to
+// nothing. It returns the lines of ssh's answer by keyword.
+func sshG(t *testing.T, ssh, config, dest string, args []string) map[string][]string {
+	t.Helper()
+	argv := append([]string{"-F", config, "-G"}, args...)
+	cmd := exec.CommandContext(t.Context(), ssh, append(argv, "--", dest)...)
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("ssh -G %q: %v: %s", dest, err, stderr.Bytes())
+	}
+	m := map[string][]string{}
+	sc := bufio.NewScanner(bytes.NewReader(out))
+	for sc.Scan() {
+		k, v, _ := strings.Cut(sc.Text(), " ")
+		m[k] = append(m[k], v)
+	}
+	return m
+}
+
+func lookSSH(t *testing.T) (string, string) {
+	ssh, err := exec.LookPath("ssh")
+	if err != nil {
+		t.Skip("no ssh on PATH")
+	}
+	u, err := user.Current()
+	if err != nil {
+		t.Skipf("no local user name to compare with ssh's: %v", err)
+	}
+	return ssh, u.Username
+}
+
+func yesNo(b bool) string {
+	if b {
+		return "yes"
+	}
+	return "no"
+}
+
+// The fixtures use absolute paths only: ssh expands ~ from the password
+// database, and these tests give Env a home of their own (ssh.md §9).
+// Each ends with the known-hosts files and an IdentityFile, so that no
+// value of ssh's comes from the real home directory.
+func TestResolveAgreesWithSSHG(t *testing.T) {
+	ssh, local := lookSSH(t)
+	dir := t.TempDir()
+	id := filepath.Join(dir, "id")
+	if err := os.WriteFile(id, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "inc"), []byte("Port 7\nHost other\nUser zz\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "d"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"b", "a"} {
+		if err := os.WriteFile(filepath.Join(dir, "d", n), []byte("IdentityFile "+filepath.Join(dir, n)+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tail := "\nHost *\n UserKnownHostsFile D/kh/%h D/kh2\n GlobalKnownHostsFile D/g\n IdentityFile D/k/%r@%h:%p\n"
+	cases := []struct {
+		name, config, dest string
+		args               []string
+	}{
+		{"nix-config", "Host dan-blade dan-desktop\n HostName %h.lan\n IdentityFile D/sk.pub\n IdentitiesOnly yes\n ForwardAgent yes\n StrictHostKeyChecking yes\n ConnectTimeout 5\n ProxyCommand wake %h %p %r 100%% \"q\" # c\n", "dan-desktop", nil},
+		{"the case of the host", "Host Dan*\n HostName %h.LAN\n Port 1\nHost dan*\n Port 2\n", "Dan-Desktop", nil},
+		{"negated patterns", "Host a* !ab\n User x\nHost !c\n Port 3\n", "ab", nil},
+		{"command line first", "User cfg\nPort 9\n", "ssh://d@h:5", []string{"-l", "a", "-o", "User=b", "-o", "Port 6", "-p", "7", "-i", id}},
+		{"destination before files", "User cfg\nPort 9\n", "d@h", nil},
+		{"include ends its block", "Host a\nInclude D/inc\nUser after\nInclude D/d/*\n", "a", nil},
+		{"include not read", "Host a\nInclude D/inc\n", "b", nil},
+		{"agent off", "ForwardAgent yes\nStrictHostKeyChecking off\nConnectTimeout 0\nUserKnownHostsFile none\nGlobalKnownHostsFile none\n", "h", []string{"-a"}},
+		{"agent on", "ForwardAgent no\nStrictHostKeyChecking accept-new\nProxyCommand none\n", "H", []string{"-A"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			config := filepath.Join(t.TempDir(), "config")
+			text := strings.ReplaceAll(c.config+tail, "D/", dir+"/")
+			if err := os.WriteFile(config, []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			req := Request{Destination: c.dest}
+			var plain []string
+			for i := 0; i < len(c.args); i++ {
+				if a := c.args[i]; a == "-A" || a == "-a" {
+					req.Agent = a[1]
+				} else {
+					plain = append(plain, a)
+				}
+			}
+			req.Args = append([]string{"-F", config}, plain...)
+			env := OSEnv()
+			env.Home, env.LocalUser, env.System = t.TempDir(), local, ""
+			r, err := Resolve(req, env)
+			if err != nil {
+				t.Fatal(err)
+			}
+			g := sshG(t, ssh, config, c.dest, c.args)
+			one := func(k string) string { return strings.Join(g[k], "\n") }
+			files := func(fs []string) string {
+				if len(fs) == 0 {
+					return "none"
+				}
+				return strings.Join(fs, " ")
+			}
+			// ssh -G prints IdentityFile and ProxyCommand before their
+			// expansion, with its own host name, port and user.
+			t3 := tokens{'h': one("hostname"), 'p': one("port"), 'r': one("user")}
+			var ids []string
+			for _, s := range g["identityfile"] {
+				p, err := expand(s, t3)
+				if err != nil {
+					t.Fatal(err)
+				}
+				ids = append(ids, p)
+			}
+			proxy := one("proxycommand")
+			if proxy != "" {
+				if proxy, err = expand(proxy, t3); err != nil {
+					t.Fatal(err)
+				}
+			}
+			timeout := one("connecttimeout")
+			if timeout == "none" {
+				timeout = "0"
+			}
+			for _, k := range []struct{ key, ssh, ours string }{
+				{"host", one("host"), r.Host},
+				{"hostname", one("hostname"), r.HostName},
+				{"port", one("port"), strconv.Itoa(r.Port)},
+				{"user", one("user"), r.User},
+				{"identityfile", strings.Join(ids, " "), strings.Join(r.IdentityFiles, " ")},
+				{"identitiesonly", one("identitiesonly"), yesNo(r.IdentitiesOnly)},
+				{"forwardagent", one("forwardagent"), yesNo(r.ForwardAgent)},
+				{"connecttimeout", timeout, strconv.Itoa(int(r.ConnectTimeout.Seconds()))},
+				{"stricthostkeychecking", one("stricthostkeychecking"), r.StrictHostKeyChecking},
+				{"userknownhostsfile", one("userknownhostsfile"), files(r.UserKnownHosts)},
+				{"globalknownhostsfile", one("globalknownhostsfile"), files(r.GlobalKnownHosts)},
+				{"proxycommand", proxy, r.ProxyCommand},
+			} {
+				if k.ssh != k.ours {
+					t.Errorf("%s: ssh -G says %q, mosey says %q", k.key, k.ssh, k.ours)
+				}
+			}
+		})
+	}
+}
+
+// ssh -G prints ProxyCommand before its expansion, so this test runs the
+// command through ssh to see the expansion ssh really makes. The proxy
+// writes its arguments to a file and exits; ssh then fails, as it reads
+// no SSH banner. Every file ssh could read is under t.TempDir(), and the
+// agent is off.
+func TestProxyCommandExpandsAsSSHRunsIt(t *testing.T) {
+	ssh, local := lookSSH(t)
+	dir := t.TempDir()
+	script := filepath.Join(dir, "proxy.sh")
+	out := filepath.Join(dir, "out")
+	if err := os.WriteFile(script, []byte("printf '%s\\n' \"$*\" > "+out+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Join(dir, "config")
+	text := "Host alias\n HostName Real.Example\n Port 2200\n" +
+		"Host *\n ProxyCommand /bin/sh " + script + " %h %p %r 100%%\n" +
+		" UserKnownHostsFile " + dir + "/kh\n GlobalKnownHostsFile " + dir + "/g\n IdentityFile " + dir + "/id\n" +
+		" IdentityAgent none\n BatchMode yes\n"
+	if err := os.WriteFile(config, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), ssh, "-F", config, "--", "alias", "true")
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()}
+	_ = cmd.Run() // ssh fails with no banner; the file is the result
+	got, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatalf("the proxy did not run: %v", err)
+	}
+	// Our Resolve refuses IdentityAgent and BatchMode, so it reads the
+	// config without them.
+	ours := strings.ReplaceAll(strings.ReplaceAll(text, " IdentityAgent none\n", ""), " BatchMode yes\n", "")
+	env := OSEnv()
+	env.Home, env.LocalUser, env.System = t.TempDir(), local, ""
+	env.ReadFile = func(string) ([]byte, error) { return []byte(ours), nil }
+	r, err := Resolve(Request{Destination: "alias", Args: []string{"-F", config}}, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "/bin/sh " + script + " " + strings.TrimSuffix(string(got), "\n")
+	if r.ProxyCommand != want {
+		t.Errorf("mosey's ProxyCommand %q, ssh ran %q", r.ProxyCommand, want)
+	}
+}

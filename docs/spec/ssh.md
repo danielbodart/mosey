@@ -93,7 +93,6 @@ type Request struct {
 type Env struct {
 	Home      string                       // $HOME; "~" expands to it
 	LocalUser string                       // the default User
-	Getenv    func(string) string
 	ReadFile  func(string) ([]byte, error) // bounded by the caller (§3.6)
 	Glob      func(string) ([]string, error)
 	System    string                       // the system config, "/etc/ssh/ssh_config"
@@ -102,15 +101,15 @@ type Env struct {
 // Resolved is the result for one destination: every value after the
 // first-match rule, the token expansion and the defaults.
 type Resolved struct {
-	Host               string   // the destination's host, lower case (§3.3)
-	HostName           string
+	Host               string   // the destination's host, as typed (§3.3)
+	HostName           string   // lower case
 	Port               int
 	User               string
 	IdentityFiles      []string // expanded, in order
 	IdentitiesOnly     bool
 	ForwardAgent       bool
 	ConnectTimeout     time.Duration // 0 is the OS default
-	StrictHostKeyChecking string     // kept for the log; behaviour is §5.3
+	StrictHostKeyChecking string     // as ssh -G prints it, for the log; behaviour is §5.3
 	UserKnownHosts     []string // expanded; empty for "none"
 	GlobalKnownHosts   []string
 	ProxyCommand       string   // expanded; "" for none
@@ -236,7 +235,7 @@ the system files need:
 | `IdentityFile` | a path; several lines add files | `%h`, `%p`, `%r`, `%%`, `~` |
 | `IdentitiesOnly` | `yes`, `no` | none |
 | `ForwardAgent` | `yes`, `no` | none |
-| `ConnectTimeout` | seconds, 1 to 3600 [choice], or `none` | none |
+| `ConnectTimeout` | seconds, 0 to 3600 [choice], or `none`; 0 is `none` [ssh] | none |
 | `StrictHostKeyChecking` | `yes`, `no`, `ask`, `accept-new`, `off` | none |
 | `UserKnownHostsFile` | one or more paths, or `none` | `%h`, `%p`, `%r`, `%%`, `~` |
 | `GlobalKnownHostsFile` | one or more paths, or `none` | `%h`, `%p`, `%r`, `%%`, `~` |
@@ -260,8 +259,9 @@ value is outside the subset (§3.5).
    file `/etc/ssh/ssh_config` [ssh: `ssh(1)` says `-F` makes ssh ignore
    the system file].
 
-A file that does not exist is skipped. A file that exists but cannot be
-read is an error.
+A file that does not exist is skipped, except the file of `-F`: it must
+exist [ssh: checked black-box]. A file that exists but cannot be read is
+an error.
 
 **First match wins.** For each directive, the first value obtained is
 used [ssh: `ssh_config(5)`]. A later value of the same directive is
@@ -275,10 +275,11 @@ ignored. Exceptions [ssh]:
 `-A` and `-a` override `ForwardAgent` from every source (`bootstrap.md`
 §2.1).
 
-The user comes from, first to last: the destination's `user@`, `-l`, the
-first `User` line, the local user name [ssh: checked black-box]. The port
-comes from the destination's `:port`, `-p`, the first `Port` line, then
-22 [ssh: checked black-box].
+The user comes from, first to last: the first of `-l` and `-o User` on
+the command line, the destination's `user@`, the first `User` line, the
+local user name [ssh: checked black-box, OpenSSH 10.6p2]. The port comes
+from the first of `-p` and `-o Port`, the destination's `:port`, the
+first `Port` line, then 22 [ssh: checked black-box].
 
 Defaults [ssh: `ssh_config(5)`]:
 
@@ -314,8 +315,11 @@ parsed for syntax only. Their values are not used, and an unsupported
 directive in them is not an error (§3.5).
 
 **Which name is matched.** The `Host` patterns match the host as the user
-typed it, not the `HostName` [ssh]. The host is lower-cased first [ssh:
-`ssh -G Foo` prints `host foo`; `agent.md` §2.3].
+typed it, not the `HostName`, with no change of case [ssh: checked
+black-box, OpenSSH 10.6p2: `ssh -G Foo` prints `host Foo`, and `Host foo`
+does not match it]. Only the resulting `hostname` is lower-cased, after
+the expansion of `HostName` [ssh: checked black-box: `HostName %h.LAN`
+gives `foo.lan`].
 
 **Patterns** [ssh: `ssh_config(5)` PATTERNS]:
 
@@ -325,7 +329,7 @@ typed it, not the `HostName` [ssh]. The host is lower-cased first [ssh:
 - A `Host` line matches when at least one plain pattern matches and no
   negated pattern matches. A line with only negated patterns never
   matches.
-- The comparison is case-insensitive [ssh: checked black-box].
+- The comparison is case-sensitive [ssh: checked black-box].
 
 The matcher is iterative, with no recursion, so a pattern of many `*`
 cannot use much stack. Its time is O(len(pattern) × len(host)) [derived].
@@ -396,7 +400,9 @@ The parser puts each directive in one of three classes:
    another host, or trust another key. So mosey stops with one line:
    `mosey: FILE:LINE: mosey's own SSH does not support DIRECTIVE`.
 
-Class 2 and 3 apply only in a block that applies (§3.3). For example,
+Class 2 and 3 apply only in a block that applies (§3.3). `Match` is the
+exception: it starts a block whose condition mosey cannot test, so it is
+refused wherever a file that is read has it. For example,
 NixOS's `/etc/ssh/ssh_config` includes systemd's file, which has
 `ProxyUseFdpass` under `Host unix/* vsock/* machine/*`. That block does
 not apply to a normal host, so it is not an error.
