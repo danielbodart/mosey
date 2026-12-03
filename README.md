@@ -39,8 +39,10 @@ Each commit that passes all tests is a release.
 Mosh's last release was in 2022 and its cryptography is from 2012.
 mosey uses the ideas of Mosh in new code, written in Go from the Mosh
 paper and public specifications. It contains no Mosh code
-([PLAN.md §4](PLAN.md#4-clean-room-rules-d3)). It starts with your usual
-`ssh`: your configuration, your keys and your agent.
+([PLAN.md §4](PLAN.md#4-clean-room-rules-d3)). It connects with its own
+SSH. It reads your ssh configuration and uses your keys, your agent and
+your `known_hosts`. It does not ask for a password or a passphrase, and
+it does not accept a new host key.
 
 mosey has no panes, windows or status bar. Use the tabs and splits of
 your terminal. The server operates on Linux and macOS, in a sandbox on

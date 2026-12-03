@@ -403,7 +403,7 @@ since it holds the keys.
   `$TMPDIR`, else `/tmp`) with `mosey-UID` in place of `mosey`, and
   `SID-HEX` the session id in 32 lower-case hex digits. Under `/tmp` the
   directory name carries the uid so users do not collide [derived:
-  `bootstrap.md` §8's capture directory rule].
+  the rule of the client's former agent capture directory].
 - **Checks.** The spawner makes `R/mosey` (mode 0700) if it is absent,
   then checks with `lstat` that it is a directory, not a symlink, owned by
   its uid, with no group or other permission bits; anything else and it
@@ -1879,7 +1879,7 @@ In this section, [M] is a measurement on dan-mac on 2026-11-27, and
 | process info | `/proc` | No `/proc`. Use `sysctl` `kern.proc.*` (`unix.SysctlKinfoProc` in `x/sys`). For `-list`, argv[0] comes from `sysctl kern.procargs2`, and the working directory from `proc_pidinfo(PROC_PIDVNODEPATHINFO)` through a libSystem trampoline. Both fail for another user's process [M]; the name then comes from `kinfo_proc`. The two parsers have fuzz targets (`FuzzProcArgs` and `FuzzVnodePathCwd`). The directory is the real path, so `/tmp/x` shows as `/private/tmp/x` [M] |
 | detach from ssh | a systemd `--user` scope (§2.1) | A `setsid` process started over ssh lives after the ssh connection closes [M]. No scope is necessary |
 | login shell | `/etc/passwd` | `/etc/passwd` has no entry for a Directory Services user [M]. Use `$SHELL`, which sshd sets [M] |
-| sessions dir | `$XDG_RUNTIME_DIR/mosey`, else `/tmp/mosey-UID` (§2.6) | Always `/tmp/mosey-UID` [D]. It holds only sockets and directories. Logs and other regular files go elsewhere. The launchers' lock is an `flock` on the directory itself, not a lock file (`bootstrap.md` §9.2). Reason: macOS `tmp_cleaner` deletes regular files and empty directories in `/tmp` older than 3 days. `dirhelper` cleans `$TMPDIR` (`/var/folders/.../T`) after 3 days and at boot. Under `$TMPDIR`, the socket path is too long for `sun_path` (104 bytes with the NUL): `agent.sock.tmp` needed 106 [M]. The client's agent capture directory (`internal/agent/capture.go`) has the same length limit on a Mac client |
+| sessions dir | `$XDG_RUNTIME_DIR/mosey`, else `/tmp/mosey-UID` (§2.6) | Always `/tmp/mosey-UID` [D]. It holds only sockets and directories. Logs and other regular files go elsewhere. The launchers' lock is an `flock` on the directory itself, not a lock file (`bootstrap.md` §9.2). Reason: macOS `tmp_cleaner` deletes regular files and empty directories in `/tmp` older than 3 days. `dirhelper` cleans `$TMPDIR` (`/var/folders/.../T`) after 3 days and at boot. Under `$TMPDIR`, the socket path is too long for `sun_path` (104 bytes with the NUL): `agent.sock.tmp` needed 106 [M]. |
 | sandbox | Landlock + seccomp + `PR_SET_DUMPABLE` | Seatbelt `sandbox_init` (deprecated) with our own SBPL profile strings, flags 0 [D], reached from a `CGO_ENABLED=0` binary through `//go:cgo_import_dynamic` and an assembly trampoline (S4 §3.11). Plus `ptrace(PT_DENY_ATTACH)` in place of DUMPABLE. The profiles are below |
 | emu memory limit | cgroup scope `MemoryMax` + `RLIMIT_DATA` | The spawner starts emu with its own `posix_spawn` (`internal/spawn`), not `os/exec`, and calls the private `posix_spawnattr_setjetsam_ext(attr, 0xC, -1, 512, 512)` [D]. `0xC` is ACTIVE and INACTIVE fatal. It also uses `posix_spawn_file_actions_adddup2` and `POSIX_SPAWN_CLOEXEC_DEFAULT`. It does not use `POSIX_SPAWN_SETSID`: emu stays in the spawner's session, as on Linux. The kernel sends SIGKILL at the limit; `wait4` then gives `ru_maxrss` of 513 MiB for a 512 MiB limit [M]. A SIGKILL that the spawner did not send, with `ru_maxrss` at or above the limit, means the limit was hit: tell the client and rebuild, as for the Linux OOM kill. There is no watchdog. `setrlimit` of `RLIMIT_DATA` or `RLIMIT_AS` below 1 TiB gives `EINVAL` [M], so darwin does not use them. Each kill writes a `JetsamEvent` report in `/Library/Logs/DiagnosticReports` [M]; this is accepted [D] |
 | syscall policy test | BPF interpreter, any host | The profile text, any host. A child under each profile, on a Mac (`sandbox_darwin_test.go`) |
@@ -1974,9 +1974,7 @@ true in `spawner_darwin.go`). On dan-mac (macOS 15.7.4, arm64,
 **The spawner on darwin** (`spawner_darwin.go`). The spawner and the
 launcher skip `PR_SET_DUMPABLE`, which macOS does not have. There is no
 session scope. proto starts with `os/exec` and no `Pdeathsig`. emu
-starts with `posix_spawn` and its jetsam limit. The client's agent
-capture directory is `/tmp/mosey-UID` on macOS too, for the same
-`sun_path` reason.
+starts with `posix_spawn` and its jetsam limit.
 
 **No core-dump protection for the launcher and the spawner**. On darwin
 the launcher and the spawner read the credential line with no

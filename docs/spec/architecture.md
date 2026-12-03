@@ -35,7 +35,7 @@ decision wins.
 | `internal/transport` | Sealed frames over UDP: handshake driving, AEAD, replay, rekey with split INIT, path validation and anti-amplification (D21), exclusive attach (D26) | proto, client | **crypto-transport** | `doc.go`, `frame.go`, `transport.go` (`End` and the END frame added at integration) |
 | `internal/ssp` | Generic State Synchronization Protocol: `State[S]`, `Endpoint`, D11 timing, fragmentation, compression (D24) | proto, client | **ssp** | `doc.go`, `ssp.go`, `endpoint.go` |
 | `internal/channel` | Reliable, flow-controlled byte streams multiplexed over `transport.KindChannel` frames (D15; `agent.md` §5) | proto, client | **agent** | `doc.go`, `frame.go`, `mux.go`, `stream.go` |
-| `internal/agent` | The session-bind, the strict bind capture and its known_hosts pin, the replay, the relay (D25; `agent.md` §2–§3) | client, launcher, proto | **agent** | `doc.go`, `bind.go`, `capture.go`, `pin.go`, `relay.go` |
+| `internal/agent` | The session-bind, its known_hosts pin, the replay, the relay, and the launcher's trigger (D25; `agent.md` §2–§3) | client, launcher, proto | **agent** | `doc.go`, `bind.go`, `pin.go`, `relay.go`, `trigger.go` |
 | `internal/userinput` | The client's SSP object: keystrokes and resizes | proto, client | **ssp** | `userinput.go` |
 | `internal/screen` | The server's SSP object: `Grid`, the diff format (O11), the D9/D27 allow-list, the D23 bounds | proto, emu, client | **screen** | `doc.go`, `grid.go`, `diff.go`, `allow.go` |
 | `internal/render` | Draws a `Grid` on the local terminal with escape sequences it writes itself | client | **screen** | `render.go` |
@@ -51,7 +51,7 @@ decision wins.
 | `internal/server` | The four roles (launcher, spawner, proto, emu); proto's `Session`, runnable in process for tests; the emu reply grammar | all server roles | **server-proc** | `doc.go`, `proto.go`, `launcher.go`, `spawner_unix.go` (with `spawner_linux.go` and `spawner_darwin.go`), `startdir.go`, `protorole.go`, `emurole.go`, `ipcemu.go`, `reply.go` |
 | `internal/bootstrap` | The SSH command line, the stdin and stdout lines (D6, D20, D25); D7's probe line, upload command and release rules; the local launcher of `mosey localhost` (`bootstrap.md` §2.2); the seam to mosey's own SSH (`ssh.md` §2.3) | client, spawner | **bootstrap-client** | `doc.go`, `line.go`, `ssh.go`, `transport.go`, `probe.go`, `upload.go` |
 | `internal/sshconfig` | S10, `ssh.md` §3: the `ssh_config` subset of plan §5, with first match wins, `Host` patterns, tokens and `Include`. It gives what `ssh -G` gives | client | **bootstrap-client** | `doc.go`, `lex.go`, `match.go`, `sshconfig.go` |
-| `internal/sshclient` | S10, `ssh.md` §2–§7: mosey's own SSH client behind `bootstrap.Transport`: dial, `ProxyCommand`, host keys, auth, and agent forwarding with a session-bind read from its own key exchange and verified (D25, `ssh.md` §6.3). `app.Options.OwnSSH` selects it; the system ssh stays the default (`ssh.md` §2.3) | client | **bootstrap-client** | `doc.go`, `transport.go`, `cmd.go`, `dial.go`, `proxy_unix.go`, `proxy_other.go`, `hostkey.go`, `auth.go`, `kextap.go`, `forward.go` |
+| `internal/sshclient` | S10, `ssh.md` §2–§7: mosey's own SSH client behind `bootstrap.Transport`: dial, `ProxyCommand`, host keys, auth, and agent forwarding with a session-bind read from its own key exchange and verified (D25, `ssh.md` §6.3). It is the only SSH (D6 as amended 2026-12-03): `app.Main` always sets `bootstrap.SSH.Transport` to it (`ssh.md` §2.3) | client | **bootstrap-client** | `doc.go`, `transport.go`, `cmd.go`, `dial.go`, `proxy_unix.go`, `proxy_other.go`, `hostkey.go`, `auth.go`, `kextap.go`, `forward.go` |
 | `internal/install` | `mosey --serve=install`: puts an uploaded copy at `~/.local/bin/mosey` safely (D7, `bootstrap.md` §4.7.7) | server host (one-shot) | **bootstrap-client** | `doc.go`, `install.go`, `install_unix.go` |
 | `internal/terminal` | The client's own tty: raw mode, size, SIGWINCH, and one query at start for its colours (G7) and kitty keys (G17) | client | **bootstrap-client** | `terminal.go`, `colors.go` |
 | `internal/termkeys` | The keys from the local terminal for a program that asks for kitty codes (G17): the translation of legacy bytes, and the legacy view of kitty codes for prediction | client | **bootstrap-client** | `doc.go`, `translate.go`, `legacy.go` |
@@ -83,7 +83,7 @@ handshake                       (wire)
 transport                       (wire, replay, handshake, hostname)
 ssp                             (wire)          -- never transport: it takes a Datagrams
 channel                         (wire)          -- never transport: it takes a Datagrams too
-agent                           (channel, handshake) -- the bind, capture, pin, replay, relay
+agent                           (channel, handshake) -- the bind, pin, replay, relay, trigger
 userinput                       ()              -- satisfies ssp.State structurally
 screen                          ()              -- satisfies ssp.State structurally
 render                          (screen)
@@ -175,11 +175,12 @@ proto writes them to the pty.
 ### 3.1 Bootstrap (D6, D20)
 
 1. `mosey host` makes a `handshake.OneShotKey` and runs
-   `bootstrap.SSH.Command`: the system ssh with `-T -o ControlMaster=no -o
-   ControlPath=none -o ForwardAgent=no` (D25's capture socket replaces
-   `no` in a later slice), then `mosey --serve` (the remote mosey on PATH, or `-remote PATH`).
+   `bootstrap.SSH.Command`: one `exec` over mosey's own SSH
+   (`internal/sshclient`, D6 as amended 2026-12-03; `ssh.md`), with no
+   pty and no forwarding except the agent when D25 says so, of
+   `mosey --serve` (the remote mosey on PATH, or `-remote PATH`).
 2. The client writes `bootstrap.ClientLine` (its public key, window size,
-   TERM/COLORTERM/locale) to ssh's stdin.
+   TERM/COLORTERM/locale) to the run's stdin.
 3. The spawner parses it, sets up as in §2, and proto mints a
    `handshake.Credential` for that key: credential id, session id, PSK,
    server one-shot public key. The spawner prints it as a
@@ -282,15 +283,16 @@ mode (`client.Session.Reconnect`).
 
 ### 3.7 The agent channel (D15, D25)
 
-At the bootstrap the client captures the session-bind ssh sends its agent
-(`agent.md` §2) and pins it to `known_hosts`, and offers `ChannelAgent` in
+At the bootstrap the client takes the session-bind that mosey's own SSH
+made and verified from its key exchange (`ssh.md` §6.3, `agent.md` §2)
+and pins it to `known_hosts`, and offers `ChannelAgent` in
 its hello. On the server the shell's `SSH_AUTH_SOCK` is the spawner's
 `agent.sock` (`server.md` §2.7, `agent.md` §4.1); each connection a program
 makes there is checked (`SO_PEERCRED`) and handed to proto as an
 `ipc.AgentConn` fd. proto opens a reliable stream on the attached
 connection's `channel.Mux` (`KindChannel` frames, `agent.md` §5) and
 relays the fd's bytes into it, opaque. The client, for each channel,
-dials its own local agent, replays the captured bind, then relays
+dials its own local agent, replays the bind, then relays
 (`agent.md` §3), so the agent judges destination constraints as under
 `ssh -A`. Any agent works, and mosey has no code for any particular one (D28); the client never parses
 what passes. A resume brings the resuming client's own agent: the socket
@@ -392,8 +394,7 @@ a newer local version, which proto's hold waits on, `screen.md` §2.5),
 `CloseWrite`, `Close`. `ParseFrame` and `Marshal` are the frame codec
 (`agent.md` §5).
 
-**agent.** `ParseBind`, `ListenCapture(dir)` with `Expect(pid)` and
-`Result(ctx, sshExited)`, `CaptureDir`, `Pin`, `Trigger` (the launcher's),
+**agent.** `ParseBind`, `NewBind`, `Pin`, `Trigger` (the launcher's),
 `Forwarder{Dial, Bind, Log}` whose `Accept` is a `channel.Accept`,
 `Relay` and `Serve` (proto's, one local connection over one stream).
 Transport adds `DialOffering`, `Conn.Channels`, `Conn.Carries`,
@@ -461,7 +462,7 @@ stable attach protocol (`server.md` §2.8) `ClientLine`, `Ready`,
 
 **bootstrap.** As `bootstrap.md` §10.1: `ClientLine`, `CredentialLine`,
 `ErrorLine`, their `Marshal`/`Parse`, `ReadCredential(r)`, `Sanitize`,
-`ParseSSHOptions`, `Config` (from `SSH.Resolve`, which runs `ssh -G`),
+`ParseSSHOptions`, `Config` (from `SSH.Resolve`, which reads the ssh config through `Transport`),
 `SSH.Command(ctx, Config)`, `AgentSocket` and `ChooseAddr`; for D7 the
 `ProbeLine`, `NoServerError`, `SSH.UploadCommand`, `Platform`,
 `IsRelease`, `AssetName`, `ParseSums`, `InstallPath` and

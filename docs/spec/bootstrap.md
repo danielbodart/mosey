@@ -7,15 +7,25 @@ the server must do *as seen from the SSH channel*.
 
 This document implements these decisions:
 
-- D6: start over SSH with the user's config.
+- D6: start over SSH with the user's config. *Amended 2026-12-03 (Dan):
+  "Lets drop the real ssh".* mosey's own SSH (`ssh.md`) is the only SSH.
+  The client runs no `ssh` program.
 - D7: one binary, and auto-upload where the host has none.
 - D8: resume. Its stable protocol, V1, is in §6 and §9.2.
 - D20 (B3): one-shot keys over stdin and stdout.
-- D25: agent bind capture, §8. The channel it feeds is in `agent.md`.
+- D25: the agent's session-bind, §8. The channel it feeds is in
+  `agent.md`.
 - D26: exclusive attach.
 
 These decisions are locked. If this text and PLAN.md disagree, PLAN.md is
 correct and this file has the bug.
+
+**The SSH run.** Since 2026-12-03 the client has no `ssh` process. Where
+this document says "ssh" for the client's side (its stdin, stdout and
+stderr, its exit status, the run that the client reaps), it means one
+run of mosey's own SSH: a `bootstrap.Cmd` from `Transport.Exec`
+(`ssh.md` §2.3, §4). The run has the same streams and gives the exit
+statuses that ssh gives (`ssh.md` §4.5).
 
 Provenance tags on constants:
 
@@ -71,8 +81,8 @@ a resume (§9).
 client                         ssh / sshd                         far host
 ------                         ----------                         --------
 key := NewOneShotKey()
-ssh -G ...                (local only: resolve config)
-spawn ssh ... DEST "exec /bin/sh -c 'exec mosey --serve'"
+read ssh config           (local only: §3)
+SSH exec DEST "exec /bin/sh -c 'exec mosey --serve'"
 write ClientLine, close stdin ────────────────────────────────►  launcher reads stdin to EOF
                                                                   check line, version
 forward ssh stderr (filtered)  ◄── prompts, banners, errors ──    launcher starts spawner (setsid);
@@ -92,7 +102,7 @@ enter raw mode, run Session
 ## 2. The command line the client accepts
 
 ```
-mosey [-remote PATH] [-upload ask|yes|no] [-ssh PROGRAM] [-A | -a] [-s NAME | -new | -list | -kill NAME] [-dir DIR] [-type TEXT] [-close-if-idle] [-- SSH-OPTION...] [DESTINATION [COMMAND [ARG...]]]
+mosey [-remote PATH] [-upload ask|yes|no] [-A | -a] [-s NAME | -new | -list | -kill NAME] [-dir DIR] [-type TEXT] [-close-if-idle] [-- SSH-OPTION...] [DESTINATION [COMMAND [ARG...]]]
 ```
 
 The client reads the words in this order. Each part ends where the next
@@ -137,8 +147,6 @@ and exit 0.
   only if the host has no usable mosey (D7, §4.7).
 - `-upload ask|yes|no` says what to do when the far host has no usable
   mosey (§4.7.5). The default is `ask`. Any other value is a usage error.
-- `-ssh PROGRAM` is the local ssh. The default is `ssh`, found on `PATH`.
-  Tests set it to a fake (§12).
 - `-A` and `-a` are ssh's own flags (D25). They force agent forwarding on
   or off. You can give them as mosey flags or among the SSH options. The
   last one given wins, as in ssh ([ssh]: `ssh -A -a` resolves to
@@ -263,9 +271,9 @@ argument, and each option with an argument as two arguments (`-p`,
 
 | Kind | Letters | What happens |
 |---|---|---|
-| Flags passed through | `4 6 C K k q v x` | to `ssh -G` and the bootstrap ssh |
-| Options with an argument, passed through | `B b c E F I i J l m o P p` | same |
-| Used by mosey | `A a` | decide agent forwarding (§5); passed to `ssh -G` only, never to the bootstrap ssh |
+| Flags passed through | `4 6 C K k q v x` | to mosey's own SSH, which refuses the ones it does not support (`ssh.md` §8) |
+| Options with an argument, passed through | `B b c E F I i J l m o P p` | same: it takes `-F`, `-i`, `-l`, `-o` and `-p` |
+| Used by mosey | `A a` | decide agent forwarding (§5) |
 | All other letters | e.g. `t T N n f s G V O W M S L R D X Y g e w Q y` | refused: `mosey: ssh option -X can't be used for the bootstrap`, exit 2 |
 
 Why the client refuses these options and does not ignore them: each
@@ -321,11 +329,11 @@ itself, as the same user.
 
 The client skips these steps, because they all concern ssh:
 
-- `ssh -G`. `Resolve` returns a config that holds only `hostname
-  127.0.0.1`, for §7.2.
+- Reading the ssh config. `Resolve` returns a config that holds only
+  `hostname 127.0.0.1`, for §7.2.
 - The options of §2.1.
 - The probe and upload of §4.7.
-- The bind capture and `BatchMode` of §8.
+- The session-bind of §8, and the batch mode of §9.2.2.
 
 The client runs a path given to `-remote` as it is. Thus the path needs
 none of the quoting rules of §4.1. The client looks up a bare name on its
@@ -354,8 +362,7 @@ two results:
   to the working directory of the client. With no `-dir`, a new local
   session starts in the working directory of the client (§9.2.4).
 
-**The agent.** There is no ssh, so there is no session-bind to capture
-(§8). Also, there is no far host for a bind to name. The shell is a
+**The agent.** There is no ssh, so there is no session-bind (§8). Also, there is no far host for a bind to name. The shell is a
 process of the same user on the same machine as the agent, and it could
 open the agent socket directly. Thus the shell gets the agent that the
 client has, through the agent socket of the session (`agent.md` §4.1). The
@@ -373,8 +380,7 @@ the agent follows the attached client. A client that takes the session
 over ssh with `-A` gives its agent, bound as §8 says. A client that takes
 it back here gives the agent of this terminal again.
 
-**Flags that need ssh.** `-upload` and `-ssh` say how to reach a host or
-what to copy to it. The ssh options after `--` are for an ssh that does
+**Flags that need ssh.** `-upload` says what to copy to a host. The ssh options after `--` are for an ssh that does
 not exist here. On this machine these are usage errors (`mosey: -upload
 has no use with localhost, which runs without ssh`). The client does not
 silently ignore them. `-A`, `-a`, `-remote`, `-predict`, `-dir`, `-type`,
@@ -393,107 +399,58 @@ same as over ssh.
 
 ---
 
-## 3. Resolve the user's config: `ssh -G`
+## 3. Resolve the user's config
 
-Before the bootstrap, the client runs this command, with no stdin and a
-10 s deadline [choice]:
+Before the bootstrap, the client reads the user's ssh config for
+`DESTINATION` with mosey's own SSH (`Transport.Resolve`, `ssh.md` §2.4,
+§3). It uses the filtered options of §2.1 and the agent flag: the last
+of `-A`/`-a` that the user gave, if any. It makes no connection.
 
-```
-PROGRAM -G USER-OPTIONS... [-A|-a] -- DESTINATION
-```
+The result is a `bootstrap.Config`: the keywords that `ssh -G` prints,
+lower case, each with every value in order. It is a value type, so that
+tests can make it by hand.
 
-`USER-OPTIONS` are the filtered options of §2.1. The agent flag is the
-last of `-A`/`-a` that the user gave, if any.
-
-- The client reads stdout up to 256 KiB [choice; a typical config prints
-  about 3 KiB]. More output is an error.
-- Each line is `keyword SP value`. Keywords are lower case [ssh].
-- A keyword can occur more than once (`identityfile`, `sendenv`). The
-  client keeps every value, in order.
-- A non-zero exit is fatal. The client prints the stderr of ssh, filtered
-  as in §6.5. This is how a typo in `~/.ssh/config` or a bad `-o` becomes
-  visible ([ssh]: `-o Bogus=1` exits 255 with `Bad configuration option:
-  bogus`).
-
-`ssh -G` makes no connection. It can run `Match exec` commands, and ssh
-runs them again for the real connection. That is the config of the user
-doing what it says.
+A failure is fatal. The client prints the reason, filtered as in §6.5.
+This is how a typo in `~/.ssh/config`, a directive that mosey's own SSH
+cannot honour, or a bad `-o` becomes visible.
 
 The client uses these keywords:
 
-| Keyword | Used for | Slice |
-|---|---|---|
-| `forwardagent` | the agent decision (§5) | agent slice |
-| `identityagent` | the socket that `ForwardAgent yes` forwards (§5) | agent slice |
-| `hostname`, `port`, `hostkeyalias`, `userknownhostsfile`, `globalknownhostsfile` | pin a captured bind to `known_hosts` (§8) | agent slice |
-| `hostname` | UDP address fallback (§7.2) | 1 |
-| `proxyjump`, `proxycommand` | the note that UDP does not follow a proxy (§7.2) | 1 |
-| `sessiontype`, `stdinnull`, `forkafterauthentication` | whether this ssh knows these keywords, so the bootstrap can force them (§4.1) | 1 |
-
-`ssh -G` prints `sessiontype`, `stdinnull` and `forkafterauthentication`
-when the ssh supports them (OpenSSH 8.7 and later) [ssh]. The client uses
-their presence as its feature test. It does not parse a version string.
-
-The parsed result is a value type (`bootstrap.Config`), so that tests can
-make it by hand.
+| Keyword | Used for |
+|---|---|
+| `forwardagent` | the agent decision (§5) |
+| `identityagent` | the socket that `ForwardAgent yes` forwards (§5) |
+| `hostname`, `port`, `hostkeyalias`, `userknownhostsfile`, `globalknownhostsfile` | pin the bind to `known_hosts` (§8) |
+| `hostname` | UDP address fallback (§7.2) |
+| `proxycommand` | the note that UDP does not follow a proxy (§7.2) |
+| `user`, `hostname`, `port` | the remembered host of §4.7.5 |
 
 ---
 
 ## 4. Starting the server
 
-### 4.1 The ssh command
+### 4.1 The remote command
+
+The client runs one remote command through mosey's own SSH
+(`Transport.Exec`, `ssh.md` §4):
 
 ```
-PROGRAM -T
-        -o ControlMaster=no -o ControlPath=none -o ControlPersist=no
-        -o ForwardAgent=no | =CAPTURE-SOCKET    (§5, §8)
-        -o ForwardX11=no -o ClearAllForwardings=yes -o Tunnel=no
-        -o PermitLocalCommand=no -o EscapeChar=none
-        -o RemoteCommand=none
-        [-o SessionType=default -o StdinNull=no -o ForkAfterAuthentication=no]
-        USER-OPTIONS...
-        -- DESTINATION "exec /bin/sh -c 'exec SERVER --serve'"
+exec DESTINATION "exec /bin/sh -c 'exec SERVER --serve'"
 ```
 
 (For `mosey -list`, `--serve=list` replaces `--serve`, §9.4. With no
 `-remote`, the script is §4.7.2's probe, which runs the same flag.)
 
-- **Ours come first, so ours win.** For `-o`, ssh uses the first value it
-  gets. ssh reads command-line options before any config file [ssh;
-  `ssh_config(5)`; checked: `-o ControlMaster=no -o ControlMaster=auto`
-  resolves to `controlmaster false`]. The user's `-o` and config cannot
-  undo our options. The flags that could (`-A`, `-t`) never reach this ssh
-  (§2.1).
-- **`ControlMaster=no`, `ControlPath=none`, `ControlPersist=no`.** The
-  connection is always a fresh one. A multiplexed session has no key
-  exchange of its own. Thus it has no session-bind to capture, and the
-  agent trigger goes to the master's agent, not to the capture socket
-  ([S3] E12, E12b). The cost is about 108 ms on loopback, once per start
-  or resume ([S3]: mux 9.8 ms, fresh 117.8 ms median, n=10).
-- **`-T`.** No pty. The bootstrap is two lines of protocol, and a pty
-  echoes stdin and changes LF to CRLF. We use the flag form because it
-  overrides a config `RequestTTY force` [ssh].
-- **`ForwardAgent=no`**, or the capture socket's path when §5 says the
-  agent is on (§8). Never the user's real agent. The bootstrap's agent
-  channel exists only to make ssh send its bind.
-- **`ForwardX11=no`, `ClearAllForwardings=yes`, `Tunnel=no`.** A config
-  `LocalForward` would collide with the user's interactive ssh to the same
-  host. An `ExitOnForwardFailure` would then kill the bootstrap. X11 and
-  tun forwarding would give the far host a path back to the client
-  (threat-model §4.9, which requires all three).
-- **`PermitLocalCommand=no`, `EscapeChar=none`.** A config `LocalCommand`
-  must not run or write to our terminal. A pipe gets no escape processing.
-- **`RemoteCommand=none`.** In ssh, a config `RemoteCommand` together with
-  a command on the line is an error. `none` clears it [ssh: with
-  `-o RemoteCommand=none`, `ssh -G` prints no `remotecommand`]. This needs
-  OpenSSH 7.6 or later. An older ssh fails with `Bad configuration option`,
-  and the client reports it.
-- **`SessionType`, `StdinNull`, `ForkAfterAuthentication`.** The client
-  adds these only when `ssh -G` showed that the ssh knows them (§3).
-  Without them, a config `SessionType none` or `StdinNull yes` would break
-  the bootstrap. An older ssh rejects the unknown keyword.
-- **`--`** ends ssh's options, so ssh can never read a destination as an
-  option (§2 also checks it).
+- **A fresh connection.** Each run is its own SSH connection with its own
+  key exchange. So it has its own session-bind (§8). The cost is one SSH
+  login, once per start or resume.
+- **No pty.** The bootstrap is two lines of protocol, and a pty echoes
+  stdin and changes LF to CRLF. The run asks for no pty.
+- **No forwarding of any kind** (threat-model §4.9). The run sends no
+  X11, port or tunnel request. It asks for the agent only when §5 says
+  the agent is on (`ssh.md` §6.4), and the upload never asks.
+- **No local command and no escape character.** mosey's own SSH has
+  neither.
 
 The remote command is **one argument**, `exec /bin/sh -c 'exec SERVER
 --serve'`. sshd gives it to the user's login shell with `-c`, so it is
@@ -587,14 +544,12 @@ binary:
   file (§7.4). It never goes to the terminal, which is about to be in raw
   mode under the session's screen.
 
-  ssh's stderr is not inherited. ssh relays the remote's stderr and the
+  ssh's stderr is not inherited. It carries the remote's stderr and the
   server's banner, and D9 says no remote escape sequence reaches the local
-  terminal. ssh's prompts (passwords, passphrases, host-key confirmation)
-  are not on stderr. ssh opens `/dev/tty` for them, which is why they
-  still work.
+  terminal. mosey's own SSH puts no prompt (no password, passphrase or
+  host-key question: `ssh.md` §4.3, §5.3).
 - **The local terminal stays cooked** until `transport.Dial` succeeds
-  (§7.3). ssh's password prompt reads a line from `/dev/tty`. In raw mode,
-  Enter sends CR, not LF, and the prompt never ends.
+  (§7.3), so §4.7.5's question reads a whole line.
 - **Signals.** Until raw mode, Ctrl-C is a SIGINT to the foreground process
   group, which is both mosey and ssh. mosey dies with its default action,
   because nothing *local* needs restoring yet. SIGTERM and SIGHUP cancel
@@ -604,15 +559,14 @@ binary:
 - **After the line**, ssh should exit within a round trip, because the
   launcher has exited and closed its fds (§4.4). The client does not wait
   for ssh before it dials. It reaps ssh in the background. If ssh has not
-  exited 10 s after the line [S3: the capture deadline], the client sends
+  exited 10 s after the line [S3: the deadline of the old bind capture], the client sends
   SIGTERM, then SIGKILL 1 s later. A non-zero exit after a valid line is
   logged, not fatal.
 
-  With the agent on, the client waits for the capture's final state before
-  it dials, because the Hello depends on it (§7.3, §8 step 5). That state
-  is final at the capture connection's EOF, or at ssh's exit if no
-  connection came. The launcher's trigger causes that EOF before the line
-  is printed.
+  With the agent on, the client takes the bind from the run before it
+  dials, because the Hello depends on it (§7.3, §8). The bind is final
+  when the line arrives: the agent request has its reply before the
+  `exec` request goes (`ssh.md` §6.5).
 
 ### 4.4 The server's side, as SSH sees it
 
@@ -649,7 +603,7 @@ on the socketpair B). The timeouts T1–T3 are in `server.md` §8.
      Type a `type`'s text when the shell has written its first output
      (§9.2.3). Send `Ready` (0x41) with the line.
 4. **Launcher.** If the line says `!agent=yes` and sshd set
-   `SSH_AUTH_SOCK`, trigger ssh's bind (§8, "Server"). Then write the line
+   `SSH_AUTH_SOCK`, open the forwarded agent (§8, "Server"). Then write the line
    from `Ready` to stdout in **one** write.
 5. **Launcher. Detach.** No process of the session may keep fds 0, 1 or 2
    of the SSH session open. The process that ssh started must **exit 0**.
@@ -1166,7 +1120,7 @@ file (§4.7.7). The answer is one line read from the terminal, at most
 destination as typed, its version, the platform mapped through §4.7.3),
 never a remote string.
 
-**The first time** is per `user@hostname:port`, as `ssh -G` resolved them
+**The first time** is per `user@hostname:port`, as the config resolved them
 (§3; `user`, `hostname` and `port`). So an alias and its target are one
 host, and two accounts on one host are two. It is not per version. A
 remembered host is a line in `$XDG_STATE_HOME/mosey/upload-hosts` (else
@@ -1369,7 +1323,7 @@ its mosey until Nix, a package or the user replaces it. For
 ## 5. Agent forwarding: the decision (D25)
 
 The decision to forward follows ssh's own config, with `-A`/`-a` on top.
-The client reads it from the `forwardagent` that `ssh -G` printed (§3).
+The client reads it from the `forwardagent` of the config (§3).
 That value already includes the flags, with ssh's own precedence:
 
 | `forwardagent` | Socket to forward |
@@ -1377,11 +1331,11 @@ That value already includes the flags, with ssh's own precedence:
 | `no` | none: agent off |
 | `yes` | `identityagent` if it names a socket (or `$VAR`). `$SSH_AUTH_SOCK` if it is unset or `SSH_AUTH_SOCK`. Agent off if it is `none`, or if the socket is empty [ssh: checked black-box against OpenSSH 10.6p1 by `TestForwardAgentYesForwardsTheIdentityAgent`: `IdentityAgent none` with `ForwardAgent yes` forwards nothing] |
 | starts with `$` | the environment variable it names ([ssh]: printed verbatim, e.g. `$FOO`). Unset or empty means agent off |
-| anything else | that path ([ssh]: `ssh -G` has already expanded `~`) |
+| anything else | that path, with `~` already expanded (`ssh.md` §3) |
 
 It is a pure function of `Config` and the environment (`AgentSocket`, unit
 tested). A session on this machine, with no ssh, decides differently
-(§2.2). When off, the bootstrap runs with `ForwardAgent=no`, the ClientLine
+(§2.2). When off, the bootstrap asks for no agent, the ClientLine
 has no `!agent` field, and the Hello has no `ChannelAgent`. When on, see §8
 and `agent.md`.
 
@@ -1460,7 +1414,7 @@ client-line = "MOSEY-CLIENT" SP "1" *(SP field) LF     ; fields in key order
 
 | Field | Value | Mandatory | Critical | Why critical or not |
 |---|---|---|---|---|
-| `!agent` | `yes`; absent for no | optional | yes | it instructs: the server makes the agent socket and triggers ssh's bind (D25, §8). If ignored, the shell gets no agent, and the client learns this only at its capture's deadline (§8) |
+| `!agent` | `yes`; absent for no | optional | yes | it instructs: the server makes the agent socket and opens the forwarded agent (D25, §8). If ignored, the shell gets no agent, and the client learns this only at its capture's deadline (§8) |
 | `!attach` | `attach` below | mandatory | yes | it selects the session. `resume:SID:CREDID` restricts the takeover to a session that CREDID still holds (§9.2.2) |
 | `!cmd` | `b64text` of a `cmdtext` | optional | yes | it instructs: run this in place of the shell. `auto` matches on it (§9.2). If ignored, the user gets a shell, or a detached session that runs something else |
 | `colors` | `colors` below | optional | no | it describes the client's terminal: the colours emu answers OSC 10, 11 and 4 with. A server that dropped it answers with its own defaults, as before G7 |
@@ -1783,7 +1737,7 @@ U+202A–U+202E, U+2066–U+2069; D27's set). Every other byte is written as
 The same filter guards:
 
 - the skipped output of §6.5,
-- the `ssh -G` stderr of §3,
+- the reason of a failed config read (§3),
 - ssh's stderr after the line, on its way to the log file (§7.4).
 
 Every byte from ssh goes through this filter to every sink.
@@ -1795,7 +1749,7 @@ Every byte from ssh goes through this filter to every sink.
 ### 7.1 States
 
 ```
-          ┌────────────┐ ssh -G fails / timeout
+          ┌────────────┐ the config read fails      
  start ──►│ Resolving  │──────────────────────────────────────────► Failed
           └─────┬──────┘
                 │ Config
@@ -1819,7 +1773,6 @@ Every byte from ssh goes through this filter to every sink.
 Each arrow out of a state releases what that state held:
 
 - ssh is killed and reaped,
-- the capture socket (agent slice) is closed and unlinked,
 - the one-shot key is wiped,
 - the terminal is restored.
 
@@ -1831,7 +1784,7 @@ In order:
 
 1. The line's `addr`, if not `-` and **usable**.
 2. Else the first **usable** address of those that `hostname` from
-   `ssh -G` resolves to locally (`net.DefaultResolver`; a literal address
+   the config resolves to locally (`net.DefaultResolver`; a literal address
    is its own result).
 3. Else fail with `ErrBadAddr`: `mosey: don't know where to send UDP for DEST`.
    If `addr` was refused, the message continues with
@@ -1884,7 +1837,7 @@ already enforces. A test (`TestTheKernelRefusesALocalDirectedBroadcast`)
 sends to one from the client's own kind of socket. Thus a platform
 without the rule fails loudly.
 
-If `ssh -G` shows a `proxyjump` or `proxycommand`, the client prints a
+If the config has a `proxycommand`, the client prints a
 one-line notice on stderr, and logs it. The notice says that UDP goes
 straight to ADDR:PORT, not through the proxy. The client prints it before
 Dial, while the terminal is still cooked. Through a jump host,
@@ -1919,13 +1872,12 @@ only closes the connection.
 The Hello that the client sends:
 
 - `Protocol` = `handshake.ProtocolVersion`,
-- `Channels` = `{Terminal}`, plus `Agent` when §5 says on and §8 captured
-  and pinned a bind,
+- `Channels` = `{Terminal}`, plus `Agent` when §5 says on and §8 has a
+  verified and pinned bind,
 - `Attach` = `Exclusive` (D26: the only mode in v1).
 
-Thus, with the agent on, Dial waits for the capture's final state (§4.3).
-This costs nothing when the bind came (it was in before the line). When
-the bind did not come, it costs at most the time until ssh exits.
+Thus, with the agent on, Dial needs the bind (§4.3). This costs nothing:
+it is final before the line arrives.
 
 ### 7.4 The client's log
 
@@ -1951,69 +1903,40 @@ message (§10). It does not log it.
 
 ---
 
-## 8. Bind capture (D25)
+## 8. The session-bind (D25)
 
-The design is S3's option (a′). Its hardening is required, not optional
-([S3] recommendation 1–5). `agent.md` §2 and §3 give the exact rules of
-the state machine, the pin and the replay. This section gives the
-procedure.
+*Changed 2026-12-03 (D6 as amended).* Until then the client ran the
+system ssh with `ForwardAgent` set to a throwaway capture socket, and
+captured the bind that ssh sent there (S3's option (a′)). That path is
+gone. mosey's own SSH makes the bind from its own key exchange and
+verifies it (`ssh.md` §6.3, D25 as amended 2026-12-02). `agent.md` §2
+and §3 give the rules of the bind, the pin and the replay.
 
 **Client.**
 
-1. If §5 says on, make a directory with mode 0700. Put it under
-   `$XDG_RUNTIME_DIR/mosey/`, else under `os.TempDir()/mosey-UID/`. Check
-   that it is ours and 0700. Listen on `cap-HEX.sock` in it, where `HEX`
-   is 16 random bytes. The socket mode is 0600. Unlink the socket on
-   close.
-2. Run the bootstrap ssh with `-o ForwardAgent=PATH`. Send `!agent=yes`.
-3. After `cmd.Start`, tell the capture the only acceptable peer: ssh's pid
-   and our uid.
-4. The capture is a strict state machine on **one** connection, with a
-   10 s deadline [S3]. The listener closes on the first accept, so a
-   second agent channel from the server cannot reach it.
-
-   ```
-   Accept ─ SO_PEERCRED pid≠ssh or uid≠ours ─────────────────► NoBind
-     │
-   Frame1: SSH_AGENTC_EXTENSION (27) "session-bind@openssh.com"
-           hostkey, session-id, signature, is_forwarding=1;
-           signature verifies over session-id with hostkey
-     │ else ─────────────────────────────────────────────────► NoBind
-     │ reply SSH_AGENT_SUCCESS (6)
-   Frame2: SSH_AGENTC_REQUEST_IDENTITIES (11), length 1
-     │ else: reply SSH_AGENT_FAILURE (5) ────────────────────► NoBind
-     │ reply SSH_AGENT_IDENTITIES_ANSWER (12) with 0 keys
-   EOF ─────────────────────────────────────────────────────► Bound
-     │ any further frame ─────────────────────────────────────► NoBind
-   ```
-
-   OpenSSH's `PROTOCOL.agent` [ssh] gives the message numbers and the
-   bind's fields. Frame 1 is ssh's own. Everything after it comes from the
-   server, which can mint a valid bind for any host it reaches ([S3] E11,
-   the critical review finding). Hence "anything else means no bind at
-   all".
-5. Read the result when it is **final**. It is final at one of these:
-   - EOF on the one connection (nothing more can arrive on it, and
-     nothing can connect),
-   - ssh has exited with no connection made,
-   - the deadline.
-
-   The server controls no timer that matters: a connection held open past
-   the deadline is NoBind. Then pin the bind's host key to `known_hosts`.
-   It must be a key that the files `userknownhostsfile` and
-   `globalknownhostsfile` from `ssh -G` list for `hostkeyalias` if set,
-   else for `hostname`, at `port`. Hashed entries are included
-   (`x/crypto/ssh/knownhosts`). Certificates (`@cert-authority`) are not
-   handled yet ([S3] did not exercise them): they give no bind.
-6. **NoBind means agent off.** The session continues. The client says why
-   on stderr and leaves `ChannelAgent` out of its Hello. It refuses any
+1. If §5 says on, the bootstrap's run asks for the agent
+   (`auth-agent-req@openssh.com`, `ssh.md` §6.4), and the line has
+   `!agent=yes`.
+2. After the line, the client takes the bind from the run
+   (`SessionBind`, `ssh.md` §6.5). The bind has `is_forwarding=1`, and
+   its signature by the host key over the session id verifies.
+3. It pins the bind's host key to `known_hosts`. It must be a key that
+   the files `userknownhostsfile` and `globalknownhostsfile` of the
+   config list for `hostkeyalias` if set, else for `hostname`, at
+   `port`. Hashed entries are included (`x/crypto/ssh/knownhosts`).
+   Certificates (`@cert-authority`) are not handled yet: they give no
+   bind.
+4. **No bind means agent off.** This happens when the server refuses the
+   agent request (`AllowAgentForwarding no`), when no signature verifies,
+   or when the pin fails. The session continues. The client says why on
+   stderr and leaves `ChannelAgent` out of its Hello. It refuses any
    agent channel that the server opens anyway ([S3] E7, E7b).
-7. **Bound**: replay the bind with `is_forwarding=1` at the head of every
-   mosey agent channel, before any frame from the server.
+5. **Bound**: replay the bind at the head of every mosey agent channel,
+   before any frame from the server.
 
 **Server.** With `!agent=yes` and `SSH_AUTH_SOCK` set by sshd, the
-launcher triggers ssh's bind before it prints the CredentialLine. To do
-this, it:
+launcher opens the forwarded agent before it prints the CredentialLine.
+To do this, it:
 
 1. connects to `SSH_AUTH_SOCK`,
 2. sends `SSH_AGENTC_REQUEST_IDENTITIES`,
@@ -2021,14 +1944,11 @@ this, it:
 4. closes.
 
 The deadline is 5 s [choice]. The launcher logs a failure and otherwise
-ignores it: the client then sees NoBind. The open makes ssh connect to
-the capture socket and send its bind ([S3]: the trigger took 0.82 ms).
-With no `SSH_AUTH_SOCK` (the host has `AllowAgentForwarding no`), the
-launcher skips the trigger. The client then sees no connection, so
-NoBind, and continues without the agent ([S3] E7).
-
-Measured cost of capture over a plain bootstrap: about 5 ms on loopback
-[S3].
+ignores it. The client's SSH answers on that channel from a stub that
+holds no keys (`ssh.md` §6.4). The trigger was how the launcher made the
+system ssh send its bind to the capture; mosey's own SSH does not need
+it. With no `SSH_AUTH_SOCK` (the host has `AllowAgentForwarding no`),
+the launcher skips it.
 
 **How a program can tell it is inside a mosey session.** mosey is one
 file (D7). Thus the client and every server role have comm `mosey`, and
@@ -2206,9 +2126,9 @@ The steps:
    and its `attach`. Its `cols`/`rows` are those of its own terminal.
 2. **Launcher.**
    - It checks the protocol number as for any line.
-   - When `!agent=yes`, it triggers ssh's bind before it prints the line
-     (§4.4 step 4, §8). Thus a resuming client captures its own bind from
-     its own SSH login.
+   - When `!agent=yes`, it opens the forwarded agent before it prints the
+     line (§4.4 step 4, §8). A resuming client has the bind of its own SSH
+     login.
    - It takes the lock and connects to every `R/mosey/*/attach.sock`
      (`server.md` §2.6 says what `R` is and how the directories are
      checked).
@@ -2405,19 +2325,15 @@ background, and never asks the user anything:
   send on the old transport.
 - **Each try** is a whole bootstrap (§4–§7) with a fresh one-shot key and
   `attach = resume:SID:CREDID`. SID is the session's. CREDID is the
-  credential that its current transport was made with. The try's ssh
-  runs:
-  - with `-o BatchMode=yes` (ssh_config(5): ssh asks no passphrase,
-    password or host-key question; a login that needs one fails),
-  - in a session of its own (`setsid`), so neither ssh nor anything it
-    starts has the user's terminal to open as `/dev/tty`. This includes a
-    `ProxyCommand`, a `ProxyJump`'s inner ssh (which does not inherit
-    `-o BatchMode`), and a `KnownHostsCommand`,
-  - with `SSH_ASKPASS_REQUIRE=never` (ssh(1)), so none of them asks
-    through a graphical askpass instead.
+  credential that its current transport was made with. The try's run
+  has `ExecRequest.Batch`. mosey's own SSH never asks a question at all
+  (`ssh.md` §4.3, §5.3), and with `Batch` a `ProxyCommand` runs in a
+  session of its own (`setsid`) with `SSH_ASKPASS_REQUIRE=never`, so
+  nothing it starts has the user's terminal to open as `/dev/tty`, or
+  asks through a graphical askpass (`ssh.md` §7).
 
   Its stderr goes to the client's log, never to the screen. Nothing is
-  copied over (§4.7.1). The agent's bind is captured afresh, so the new
+  copied over (§4.7.1). The agent's bind is made afresh, so the new
   transport forwards this login's agent. For a session on this machine
   (§2.2), a try runs the local launcher again, with no ssh, so there is
   nothing to ask. A try that has not dialled within `ReconnectTry` = 60 s
@@ -2439,7 +2355,7 @@ background, and never asks the user anything:
   current each second.
 
   Thus a try that can never work (a host that wants a password, which
-  `BatchMode` refuses) shows its reason, and not a screen that has
+  mosey's own SSH does not ask for) shows its reason, and not a screen that has
   stopped [choice: R3 says to ask nothing, not to say nothing; tries
   continue as below, since the user may fix the cause, say by adding the
   key to the agent, without restarting the client]. The row is part of
@@ -2861,8 +2777,7 @@ reports any other failure as it does for `-list`.
 | Situation | Message | Exit |
 |---|---|---|
 | usage (§2) | the usage text | 2 |
-| `ssh -G` fails | filtered stderr of `ssh -G`, then `mosey: ssh -G DEST failed` | 1 |
-| ssh cannot start | `mosey: running PROGRAM: ERR` | 1 |
+| the config read fails | the filtered reason (§3), then `mosey: reading the ssh config for DEST failed` | 1 |
 | `ErrNoLine`, ssh exit 255 | (ssh has already said why on stderr) `mosey: ssh to DEST failed` | 1 |
 | `ErrNoLine`, ssh exit 126/127 (`ErrNoServer`, with `-remote`) | `mosey: no mosey at SERVER on DEST: install it there or pass -remote` | 1 |
 | `*VersionError`, or ErrorLine `version` (any server: `PATH`'s, `-remote`'s, or `~/.local/bin/mosey`) | `mosey: DEST's mosey speaks protocol P; this mosey speaks N` (§6.4) | 1 |
@@ -3084,28 +2999,28 @@ func ParseSSHOptions(args []string) (SSHOptions, error)
 // Config is §3: ssh -G's keywords, each with every value in order.
 type Config map[string][]string
 
-func ParseConfig(out []byte) (Config, error)
 func (c Config) Get(keyword string) string // the first value, or ""
 
-// SSH is how the client runs the system ssh for a bootstrap.
+// SSH is how the client runs a bootstrap over mosey's own SSH.
 type SSH struct {
-	Program      string // "ssh" looks it up on PATH
 	Destination  string
 	Options      SSHOptions
+	Self         startup.Process
 	Server       string // the remote mosey binary, §4.1's charset; "" is §4.7's probe
 	Protocol     string // ProtocolAnswer: what the probe asks ~/.local/bin/mosey (§4.7.2)
-	AgentCapture string // the capture socket (§8); "" is ForwardAgent=no
 	Role         string // "" runs --serve; "list" --serve=list (§9.4); "kill" --serve=kill RoleArg (§9.5)
 	RoleArg      string // kill's session name, an sname
-	Batch        bool   // -o BatchMode=yes: R3's background reconnect never asks (§9.2.2)
+	Batch        bool   // R3's background reconnect never asks (§9.2.2)
+	ForwardAgent bool   // ask for the agent (§8, ssh.md §6.4)
+	Transport    Transport // mosey's own SSH (ssh.md §2.3); a remote destination needs one
 }
 
 func (s SSH) Check() error // §2 and §4.1: destination and Server rules
 func (s SSH) Local() bool  // Destination localhost: this machine, with no ssh (§2.2)
-func (s SSH) Resolve(ctx context.Context) (Config, error) // runs ssh -G; locally LocalConfig()
-func (s SSH) Command(ctx context.Context, c Config) *exec.Cmd // locally the server itself (§2.2)
-// UploadCommand is §4.7.6's ssh, which reads the binary on stdin.
-func (s SSH) UploadCommand(ctx context.Context, c Config, hash [32]byte, size int64) *exec.Cmd
+func (s SSH) Resolve(ctx context.Context) (Config, error) // Transport.Resolve; locally LocalConfig()
+func (s SSH) Command(ctx context.Context, c Config) Cmd // Transport.Exec; locally the server itself (§2.2)
+// UploadCommand is §4.7.6's run, which reads the binary on stdin.
+func (s SSH) UploadCommand(ctx context.Context, c Config, hash [32]byte, size int64) Cmd
 
 // AgentSocket is §5: the socket to forward, or ok false for agent off.
 func AgentSocket(c Config, getenv func(string) string) (path string, ok bool)
@@ -3126,11 +3041,10 @@ imports it.
 The implementation also adds these items:
 
 - `*UsageError`: what `ParseSSHOptions` and `SSH.Check` return (exit 2).
-- `*ResolveError`: the failure of ssh -G. It carries the bounded stderr
+- `*ResolveError`: the failure of the config read. It carries the reason
   for §10's message.
 - `*AddrError`: `ErrBadAddr` with the refused `addr`, its rule and any
   lookup error, for §7.2's message.
-- `Config.Has`: the keyword test of §3.
 - `ClientEnv`: §6.2's env from the environment. It names what it left
   out.
 - `SSH.RemoteCommand`: §4.1's one argument.
@@ -3171,11 +3085,9 @@ any held bytes, escaped.
 | Credential ID, session ID, PSK | 8, 16, 32 B | [S1]; `internal/handshake` |
 | Server stdin deadline | 30 s | [derived] = `handshake.CredentialTTL` |
 | proto credential deadline | 10 s | [choice] |
-| `ssh -G` deadline, output bound | 10 s, 256 KiB | [choice] |
-| ssh exit wait after the line | 10 s, then SIGTERM, then SIGKILL after 1 s | [S3] capture deadline |
+| ssh exit wait after the line | 10 s, then SIGTERM, then SIGKILL after 1 s | [S3] the old capture deadline |
 | launcher waits for `Ready` (T2) | 15 s | `server.md` §8 |
 | Dial deadline | 30 s | [derived] = `handshake.CredentialTTL` |
-| Capture deadline | 10 s | [S3] |
 | Agent trigger deadline, reply bound | 5 s, 256 KiB | [choice] |
 | UDP port range | 60000–61000 | [mosh-man] |
 | Fresh SSH connection over a mux | about +108 ms, loopback | [S3] E12 |
@@ -3305,7 +3217,7 @@ any held bytes, escaped.
   mismatch, a missing asset, a 404, an oversized body and an `http`
   redirect.
 - With `localhost` (§2.2):
-  - The client runs the server stand-in with no ssh and no `ssh -G`, as
+  - The client runs the server stand-in with no ssh and no ssh config, as
     `--serve`, `--serve=list` or `--serve=kill NAME`. The stand-in does
     not get the client's `SSH_CONNECTION` or `SSH_AUTH_SOCK`.
   - The agent decision of §2.2 for each of `-A`, `-a` and neither, with
@@ -3318,7 +3230,7 @@ In `cmd/mosey`:
 - Every session command parses `localhost` in any case, or no
   `DESTINATION`, as this machine. It parses `127.0.0.1`, `::1` and
   `me@localhost` as hosts for ssh.
-- `-upload`, `-ssh` or ssh options on this machine are a usage error.
+- `-upload` or ssh options on this machine are a usage error.
 - `-h` is the usage, exit 0.
 - The words after `DESTINATION` are the command, joined with spaces.
   Their own flags stay untouched (`far ls -la`). ssh options go before the
@@ -3416,23 +3328,21 @@ lands. Put the durations in the commit message. CI runs each for 10 s.
     They also check that the server adds `existing` only when the `cmd` of
     the taken session is different.
 
-- **Fake ssh, always runs.** `SSH.Program` is a test helper binary. It
-  takes ssh's argv, checks that it has the §4.1 shape, and runs the remote
-  command locally with `sh -c`, with
-  `SSH_CONNECTION="127.0.0.1 1 127.0.0.1 22"`. The test builds the real
-  `mosey` and checks these:
-  - The line exchange.
-  - A server of another version (a second build with another
-    `-X main.version`) serves the client all the same (D8 V1).
-  - The client refuses a server of another protocol (a stand-in that
-    answers `MOSEY-ERROR 3 !code=version`) with §6.4's line.
-  - `-remote` to a missing file (exit 127).
-  - A server that prints rc noise before the line.
-  - The fake ssh exits when the line is out, and the session continues
-    (detach, §4.4 step 5). The test asserts "exits", with its own
-    timeout, and never a measured duration (D18).
-- **Abandoned session** (§4.5). The fake ssh delivers the line, and the
-  client never dials. The test finds the session's pids from the
+- **Stand-in SSH, always runs** (`internal/client`). The unit tests give
+  `SSH.Transport` a stand-in that runs the remote command locally with
+  `/bin/sh -c`, with `SSH_CONNECTION="127.0.0.1 40000 127.0.0.1 22"`,
+  against a stand-in server. They check the line exchange, the refusal of
+  a server of another protocol (`MOSEY-ERROR 3 !code=version`) with
+  §6.4's line, a missing `-remote` file (exit 127), rc noise before the
+  line, and that the run exits when the line is out while the session
+  continues (detach, §4.4 step 5).
+- **The real server through a real sshd** (`internal/e2e`): a server of
+  another version (a second build with another `-X main.version`) that
+  prints noise before its line serves the client all the same (D8 V1),
+  and a missing `-remote` file says `no mosey at`. The tests assert
+  "exits", with their own timeout, and never a measured duration (D18).
+- **Abandoned session** (§4.5). The test runs the launcher, delivers the
+  line, and never dials. The test finds the session's pids from the
   spawner's log. The spawner, proto, emu and shell MUST all be gone, and
   the pty hung up, after CredentialTTL plus the grace periods of the
   teardown. Where the server allows it, the test controls the server's
@@ -3440,9 +3350,11 @@ lands. Put the durations in the commit message. CI runs each for 10 s.
   measured duration (D18).
 - **Non-loopback address.** This needs a non-loopback, non-link-local
   address on the test host. If there is none, the test skips cleanly.
-  - With `SSH_CONNECTION` naming that address, the client dials it.
-  - With a loopback `SSH_CONNECTION`, and the fake `ssh -G` printing that
-    address as `hostname`, the client falls back to it and still connects.
+  - A throwaway sshd listens on that address. With `SSH_CONNECTION`
+    naming it, the client dials it.
+  - With `HostName` that address but a `ProxyCommand` (the test binary as
+    a relay) that reaches the sshd on loopback, `SSH_CONNECTION` is
+    loopback, and the client falls back to `hostname` and still connects.
     This needs the wildcard bind of §4.4.
 - **Real sshd, skipped cleanly if absent.** This uses a throwaway
   unprivileged sshd on 127.0.0.1, with throwaway host and user keys, its

@@ -486,11 +486,11 @@ changed from the text above:
   is not encrypted. The signature counts only if the host key that
   known_hosts accepted verifies it over the session identifier. Then the
   Go path forwards the agent as `ssh -A` does (D25 as amended).
-- **The seam is built.** `bootstrap.SSH.Transport` selects the Go path.
-  `app.Options.OwnSSH` sets it. It is not a CLI flag. The system ssh
-  stays the default. `MOSEY_SSH=own` selects the Go path for daily use,
-  and the NixOS option `programs.mosey.ownSSH` sets it (Dan,
-  2026-12-02).
+- **The seam is built.** `bootstrap.SSH.Transport` is the Go path.
+  *Changed 2026-12-03 (Dan): "Lets drop the real ssh" (PLAN D6,
+  amended).* The Go path is the only SSH on every platform. The system
+  ssh path, `app.Options.OwnSSH`, `MOSEY_SSH`, the `-ssh` flag and the
+  NixOS option `programs.mosey.ownSSH` are removed.
 - **ProxyCommand** runs on Unix desktops. On Android and Windows it
   returns `ErrUnsupported`. The Android way is not built.
 - **`ConnectTimeout`** bounds the key exchange also with a

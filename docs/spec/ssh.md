@@ -8,7 +8,8 @@ Owner: **bootstrap-client**. Packages: `internal/sshconfig` (new),
 The scope is `docs/plans/gui-and-platforms.md` §5. This document is the
 design. It comes before the code (PLAN §4).
 
-Decisions implemented: D6 (start over SSH, with the user's config), D7
+Decisions implemented: D6 (start over SSH, with the user's config; as
+amended 2026-12-03, mosey's own SSH is the only SSH), D7
 (the upload runs over the same SSH), D25 (agent forwarding with a
 trustworthy session-bind, or no agent), D28 (plain `ssh -A` semantics, no
 agent-specific code). PLAN §2 is locked. If this text and PLAN disagree,
@@ -41,16 +42,17 @@ The goal: the same behaviour as `ssh -A` today. That is agent forwarding,
 pinned host keys, and no prompt to accept a new key. An unknown host is a
 hard failure, with no prompt [§5].
 
-These things do not change:
+These things hold:
 
-1. **The system ssh stays the default.** `bootstrap.SSH` with no
-   transport runs `ssh -G` and `ssh`, as today (`bootstrap.md` §3, §4).
-2. **The Go path is an internal option, not a CLI flag.** The name is
-   `app.Options.OwnSSH` (a `bool`), or `MOSEY_SSH=own` (§10, question
-   3). `app.Main` gives it to the client,
-   which sets `bootstrap.SSH.Transport` to an `sshclient.Transport`. Tests
-   set it directly. A later step sets it for the Android and Windows
-   builds. No user-facing flag is added (see §10, question 3).
+1. **mosey's own SSH is the only SSH.** *Changed 2026-12-03 (Dan): "Lets
+   drop the real ssh" (PLAN D6, amended).* Until then the system ssh was
+   the default, and this Go path was an option. Now the client runs no
+   `ssh` program and has no `ssh -G` step. There is no fallback and no
+   setting to choose another SSH.
+2. **It is always on.** `app.Main` sets `bootstrap.SSH.Transport` to
+   `sshclient.OS()` for every client. `app.Options.OwnSSH`,
+   `MOSEY_SSH` and the `-ssh PROGRAM` flag are removed. Tests give
+   `SSH.Transport` directly.
 3. **The lines, the probe, the upload and every protocol number stay the
    same.** The Go path runs the same `RemoteCommand` string
    (`bootstrap.md` §4.1) with an `exec` request [RFC 4254 §6.5]. The
@@ -146,7 +148,12 @@ It implements the seam (§2.3) with x/crypto/ssh.
 
 ### 2.3 The seam in `internal/bootstrap/ssh.go`
 
-Today `SSH.Resolve` runs `ssh -G`, and `SSH.Command` and
+*Since 2026-12-03 the seam has one side: the system ssh path below is
+removed, and a remote `SSH` needs a `Transport`. `Pid` is 0 for every
+remote run, and the client never starts a capture. The text below is
+the design as it was written, while both paths existed.*
+
+Before this work, `SSH.Resolve` ran `ssh -G`, and `SSH.Command` and
 `SSH.UploadCommand` return an `*exec.Cmd` [§5]. The client uses these
 parts of `*exec.Cmd`: `Stdin`, `Stdout`, `Stderr`, `Start`, `Wait`, `Run`,
 `Process.Pid` (for the capture's `Expect`), `Process.Signal` and
@@ -196,11 +203,11 @@ type Cmd interface {
   when the run ends, not after `Start`. Then stdout reads EOF when the
   run ends, as it does when ssh exits.
 
-Status: built. The adapter is `bootstrap.ExecCmd`. `SSH.Transport` selects
-the Go path. `app.Options.OwnSSH` sets it to `sshclient.OS()`: the user's
-config files and the agent at `SSH_AUTH_SOCK`. The client uses `Cmd`
-everywhere: the bootstrap, the upload, `-list` and `-kill`. On the Go
-path the client starts no capture. If `AgentSocket` says ssh would
+Status: built. `bootstrap.ExecCmd` now wraps only the local launcher
+(`bootstrap.md` §2.2). `app.Main` sets `SSH.Transport` to
+`sshclient.OS()`: the user's config files and the agent at
+`SSH_AUTH_SOCK`. The client uses `Cmd` everywhere: the bootstrap, the
+upload, `-list` and `-kill`. The client starts no capture. If `AgentSocket` says ssh would
 forward the agent, `SSH.ForwardAgent` is set, the line says agent=yes,
 and the bootstrap's `ExecRequest` has `ForwardAgent` (§6.4). The upload
 never asks for the agent. After the credential line the client calls
@@ -734,13 +741,13 @@ RSA keys sign with `rsa-sha2-512` or `rsa-sha2-256`, never `ssh-rsa`
 ### 4.4 The session
 
 One session channel [RFC 4254 §6.1]. No pty, no environment variables,
-no X11 and no port forwarding. These match the system path's options
-(`bootstrap.md` §4.1). Then, in order:
+no X11 and no port forwarding. These are the rules of
+`bootstrap.md` §4.1. Then, in order:
 
 1. `auth-agent-req@openssh.com` if `ExecRequest.ForwardAgent` and the
    bind is verified (§6.3, §6.4).
 2. `exec` with `ExecRequest.Remote` [RFC 4254 §6.5]. sshd runs it with
-   the user's login shell, as with the system ssh.
+   the user's login shell, as with OpenSSH's ssh.
 3. Copy `stdin` to the channel. At its end, send EOF [RFC 4254 §5.3].
    Copy the channel to `stdout` and its extended data to `stderr`.
 
@@ -982,9 +989,10 @@ if x/crypto exposes the signature, the tap goes.
 
 ### 6.4 The agent on the bootstrap's own SSH connection
 
-The system path runs ssh with `ForwardAgent` set to the capture socket.
-So sshd sets `SSH_AUTH_SOCK`, and the launcher triggers the bind
-(`bootstrap.md` §8, "Server"). The Go path keeps the launcher as it is:
+The system path (removed 2026-12-03) ran ssh with `ForwardAgent` set to
+the capture socket. So sshd set `SSH_AUTH_SOCK`, and the launcher's
+trigger made ssh send its bind (`bootstrap.md` §8, "Server"). The Go
+path keeps the launcher as it is:
 
 - When the agent is on and the bind is verified (§6.3), `Exec` sends
   `auth-agent-req@openssh.com` with want-reply [ssh:
@@ -998,9 +1006,9 @@ So sshd sets `SSH_AUTH_SOCK`, and the launcher triggers the bind
   channel does the forwarding (`agent.md` §3). A stub answers on each
   channel: `SSH_AGENTC_REQUEST_IDENTITIES` gets an identities answer
   with 0 keys, and every other message gets `SSH_AGENT_FAILURE`. Frames
-  are read with `MaxCaptureFrame` as the bound. At most 4 channels and 16
+  are read with `MaxBindFrame` (once `MaxCaptureFrame`) as the bound. At most 4 channels and 16
   frames on each [choice]. The launcher's trigger then reads its one
-  answer, as it does from the capture. The handler is in place before
+  answer. The handler is in place before
   the request, so no channel can come first and be refused.
 
 ### 6.5 How the client gets the bind
@@ -1017,11 +1025,10 @@ SessionBind() (agent.Bind, error)
 With no verified candidate, the error wraps `sshclient.ErrNoSessionBind`.
 After a refusal it wraps `sshclient.ErrAgentRefused`.
 
-The client calls it after the credential line, where the system path
-calls `finishCapture`. The line comes from the `exec` request, which
-goes after the agent request has its reply, so the answer is final by
-then. Then the client pins the key and sets up the `Forwarder`, as for a
-captured bind (`pinAndForward`). With no capture, `Pid` is not needed.
+The client calls it after the credential line (`finishAgent`). The line
+comes from the `exec` request, which goes after the agent request has
+its reply, so the answer is final by then. Then the client pins the key
+and sets up the `Forwarder` (`pinAndForward`). `Pid` is not needed.
 
 ---
 
@@ -1050,7 +1057,7 @@ On a desktop [§5]:
   ssh.
 - The environment is the client's. With `ExecRequest.Batch` (R3's
   reconnect), the proxy runs in a new session (`Setsid`), with
-  `SSH_ASKPASS_REQUIRE=never`, as the system ssh runs today
+  `SSH_ASKPASS_REQUIRE=never`, as the system ssh path did
   (`bootstrap.md` §9.2.2). So nothing it starts can open `/dev/tty`.
 - When the connection ends, close both pipes, send SIGTERM, and wait for
   the process. After 1 s [choice], send SIGKILL.
@@ -1079,7 +1086,7 @@ not work on this platform yet.
 | `-F FILE` | the config file, in place of `~/.ssh/config` and the system file |
 | `-A`, `-a` | as today (`bootstrap.md` §5) |
 
-Every other option that the system path passes on (`-4 -6 -C -K -k -q
+Every other option that `bootstrap.md` §2.1 passes on (`-4 -6 -C -K -k -q
 -v -x -B -b -c -E -I -J -m -P`) is a usage error on the Go path:
 `mosey: ssh option -J is not supported by mosey's own SSH`. A later step
 can add one when it is needed.
@@ -1177,14 +1184,17 @@ new audit session" and closes the connection [M: dan-mac, macOS 15.7].
 OpenSSH's own ssh fails the same way. A test skips when the sshd log
 shows this line.
 
-The `mosey` tests with `OwnSSH` are in `internal/e2e/ownssh_test.go`.
-They build `internal/e2e/testdata/ownssh`, which is `cmd/mosey` with
-`OwnSSH` set, because `OwnSSH` is not a CLI flag. The client has an empty
-`PATH`, a throwaway `HOME`, and an `SSH_AUTH_SOCK` with no socket, or the
-socket of a throwaway `ssh-agent` under the test's own directory. So no
-system ssh, `~/.ssh` or real agent of the user can take part.
+Since 2026-12-03 every `mosey` end-to-end test runs on mosey's own SSH.
+The tests in `internal/e2e/ownssh_test.go` also give the client an empty
+`PATH`, a throwaway `HOME`, and an `SSH_AUTH_SOCK` with no socket. So no
+system ssh, `~/.ssh` or real agent of the user can take part. Every
+throwaway sshd gives the far side the test's whole environment
+(`internal/sshdtest`): NixOS's `/etc/set-environment` marked as read,
+the test's `PATH`, and a shell that reads no profile. So a host that
+exports its own `SSH_AUTH_SOCK` or `PATH` in every shell gives the same
+results.
 
-- Built: `mosey` with `OwnSSH` and `-remote` starts a session, the far
+- Built: `mosey` with `-remote` starts a session, the far
   shell answers, `-list` lists it, and `exit` ends the client with 0.
 - Built: with no mosey on the far host, the probe answers, the client
   asks, the upload copies the client, and the session runs. A second
@@ -1197,8 +1207,8 @@ system ssh, `~/.ssh` or real agent of the user can take part.
   only the RSA key, connects (§5.2).
 - `ProxyCommand` that runs the test binary as a relay to sshd's port (no
   `nc` needed) connects, and its stderr reaches the client's stderr.
-- Built: with the agent on, a real throwaway `ssh-agent` accepts the
-  replayed bind. The far shell's `ssh-add -l` lists its key. A key added
+- Built (`agent_ssh_test.go`): with the agent on, a real throwaway
+  `ssh-agent` accepts the replayed bind. The far shell's `ssh-add -l` lists its key. A key added
   with a destination constraint for the throwaway host and a hop signs
   for that hop over the forwarded agent, and not for a hop elsewhere.
 
@@ -1218,7 +1228,10 @@ system ssh, `~/.ssh` or real agent of the user can take part.
    names the system known hosts with it) and `Port`. **Answered
    2026-12-02: yes**, by Dan's rule that the Go path supports what maps
    to a feature mosey has, above all what his config uses (§3.8).
-3. **How Dan turns on the Go path on a desktop** to try it in daily use.
+3. *Superseded 2026-12-03: mosey's own SSH is the only SSH (D6, amended),
+   and `app.Options.OwnSSH`, `MOSEY_SSH` and `programs.mosey.ownSSH` are
+   removed.* **How Dan turns on the Go path on a desktop** to try it in
+   daily use.
    This document adds only `app.Options.OwnSSH`, for builds and tests.
    An environment variable (for example `MOSEY_SSH=go`) is not a CLI
    flag, but it is a user setting. Is one wanted? **Answered

@@ -2,7 +2,7 @@
 
 Owner: **agent** slice. Packages: `internal/channel` (the reliable byte
 stream over `transport.KindChannel`), `internal/agent` (the session-bind,
-the capture state machine, the known_hosts pin, the replay and the relay),
+the known_hosts pin, the replay and the relay),
 and the agent parts of `internal/client`, `internal/server` and
 `internal/transport`. The bootstrap's side is `bootstrap.md` §5 and §8; the
 processes and their sockets are `server.md` §2.7 and §3.3; the wire under
@@ -10,11 +10,20 @@ it is `transport.md` §4.2 and §4.4.
 
 Decisions implemented: D15 (typed channels, negotiated in the hello), D16
 (an agent's questions to the user work exactly as over `ssh -A`), D17 (any
-agent that speaks the protocol), D25 (replay the bind captured from the
-system ssh; agent off without a trustworthy one), D28 (orthogonal to any
+agent that speaks the protocol), D25 (replay the bind of the bootstrap's
+SSH connection; agent off without a trustworthy one), D28 (orthogonal to any
 particular agent: plain `ssh -A` semantics, extension messages pass
 through, no agent-specific code).
 PLAN §2 is locked; where this text and PLAN disagree, PLAN wins.
+
+*Changed 2026-12-03 (D6 as amended): mosey's own SSH is the only SSH.
+The client no longer captures a bind from the system ssh. It takes the
+bind that mosey's own SSH made from its key exchange and verified
+(`ssh.md` §6.3, §6.5). §2.1, §2.3, §3 and the rest hold as written. §2.2
+(the capture state machine) and its constants and tests are the record
+of the removed path; `internal/agent` no longer has `Capture`,
+`CaptureDeadline` or `FuzzCapture`, and `MaxCaptureFrame` is now
+`MaxBindFrame`.*
 
 Provenance tags: **[D*n*]** a locked decision; **[S3]**, **[S7]** our
 spikes (`docs/spikes/`); **[ssh]** OpenSSH 10.6p1's black-box behaviour or
@@ -29,7 +38,7 @@ theirs to avoid here beyond the rule itself.
 ## 1. What the user gets
 
 `mosey host` forwards the user's agent exactly when `ssh host` would: when
-`ssh -G` says `forwardagent` is on (`yes`, a socket path or `$VAR`), with
+the ssh config says `forwardagent` is on (`yes`, a socket path or `$VAR`), with
 `-A` and `-a` on top (`bootstrap.md` §5). Inside the session the login
 shell's `SSH_AUTH_SOCK` names a socket of mosey's, and every connection to
 it is carried to the client and into the user's own agent, which then sees
@@ -173,9 +182,8 @@ affected: ssh hashes the lowercased name.
 |---|---|
 | `forwardagent` no, or `-a` | nothing: the user asked for none |
 | §5's socket is empty (`$SSH_AUTH_SOCK` unset, `$VAR` unset) | `mosey: not forwarding the agent: SSH_AUTH_SOCK is not set` |
-| the capture directory or socket cannot be made | `mosey: not forwarding the agent: <why>` |
-| no connection by the time ssh exited | `mosey: not forwarding the agent: the server did not open the agent channel (is AllowAgentForwarding off there?)` |
-| NoBind from §2.2 | `mosey: not forwarding the agent: <reason>` |
+| the server refuses the agent request | `mosey: not forwarding the agent: the server refused agent forwarding: <why>` |
+| no verified bind (`ssh.md` §6.5) | `mosey: not forwarding the agent: <reason>` |
 | the pin fails | `mosey: not forwarding the agent: the bind's host key is not in known_hosts for HOST` |
 | the server's hello has no agent channel | logged only: the remote mosey forwards no agent |
 
@@ -463,8 +471,7 @@ answered.
 
 | Name | Value | Provenance |
 |---|---|---|
-| `CaptureDeadline` | 10 s | [S3] |
-| `MaxCaptureFrame` | 16 KiB | [derived] §2.2 |
+| `MaxBindFrame` (was `MaxCaptureFrame`) | 16 KiB | [derived] §2.2 |
 | `AgentDialTimeout` (connect, write the bind, read its reply) | 5 s | [choice] |
 | `MaxBindReply` | 4 KiB | [choice] |
 | Launcher's trigger: deadline, reply bound | 5 s, 256 KiB | `bootstrap.md` §11 |
@@ -480,14 +487,11 @@ answered.
 
 ## 7. Tests
 
-- `internal/agent`: the capture state machine against every refusal of
-  S3's unit list (another pid, a bind as frame 2, a bind without
-  forwarding, a bad signature, a second connection, the wrong order, bytes
-  after the answer, the deadline) and the honest sequence; the pin against
-  plain, hashed, `[host]:port`, alias, `@revoked` and `@cert-authority`
-  entries; `FuzzCapture` (any byte sequence on the one connection: Bound
-  only for exactly the honest sequence, and then only that bind), which
-  reaches `ParseBind` through frame 1.
+- `internal/agent`: `ParseBind` and `NewBind` against a bind without
+  forwarding, a bad signature and trailing bytes; the pin against plain,
+  hashed, `[host]:port`, alias, `@revoked` and `@cert-authority` entries
+  (`FuzzPin`). The bind's source, the key exchange, is fuzzed in
+  `internal/sshclient` (`FuzzKexTap`, `ssh.md` §9).
 - `internal/channel`: `FuzzParseFrame` (round trip; padding must be zero;
   unknown ops by their bit 7)
   and `FuzzMux` (any frames from the peer keep every bound); streams over

@@ -25,13 +25,13 @@ rules are in [PLAN.md](../PLAN.md#4-clean-room-rules-d3).
 
 ## How a connection starts
 
-mosey starts with your usual `ssh`, your configuration, your keys and
-your agent:
+mosey starts with its own SSH. It reads your ssh configuration and uses
+your keys, your agent and your `known_hosts`:
 
-1. ssh authenticates you to the host, and the host to you.
-2. ssh starts `mosey --serve` on the host.
-3. ssh carries two lines: the one-time public key of the client goes up,
-   and a credential comes down. Then ssh has no more part in the session.
+1. SSH authenticates you to the host, and the host to you.
+2. SSH starts `mosey --serve` on the host.
+3. SSH carries two lines: the one-time public key of the client goes up,
+   and a credential comes down. Then SSH has no more part in the session.
 4. The client and the server do a handshake over UDP, in ports
    60000-61000. All the session data then goes over UDP.
 

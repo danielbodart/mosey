@@ -48,7 +48,7 @@ here, with the working shown. [ours] a value we chose, with the reason.
 | A8 | **Third parties' bandwidth** | The server must never be a traffic reflector | proto's send path |
 | A9 | **Server and client resources**: memory, CPU | One hostile program or peer must not take a host down | emu, proto, client |
 | A10 | **Metadata**: that a session exists, when the user types, how much the screen changes | Traffic analysis | the wire |
-| A11 | **The forwarded ssh-agent** and the session-bind captured for it (D25); the auto-uploaded binary (D7) | Signing authority: whoever can reach the forwarded agent can ask it to sign, as under `ssh -A`; the bind is what lets a destination-constrained agent judge the hop | the user's agent (client host); the bind in client memory; the agent socket (spawner), the streams (proto) |
+| A11 | **The forwarded ssh-agent** and the session-bind made for it (D25); the auto-uploaded binary (D7) | Signing authority: whoever can reach the forwarded agent can ask it to sign, as under `ssh -A`; the bind is what lets a destination-constrained agent judge the hop | the user's agent (client host); the bind in client memory; the agent socket (spawner), the streams (proto) |
 
 ## 2. Adversaries
 
@@ -85,7 +85,7 @@ here, with the working shown. [ours] a value we chose, with the reason.
 
 | # | Boundary | Who is on the far side | What crosses | Trust |
 |---|---|---|---|---|
-| B1 | **SSH channel** (the system `ssh` and the far `sshd`) | The server host, authenticated by SSH | `ClientLine` on stdin, `CredentialLine` on stdout, ssh's stderr | **Authentic, not confidential** (D20). Both lines may leak (T9) without harm. stdout may also carry text the far host chose (motd, rc noise, a hostile host) |
+| B1 | **SSH channel** (mosey's own SSH and the far `sshd`) | The server host, authenticated by SSH | `ClientLine` on stdin, `CredentialLine` on stdout, ssh's stderr | **Authentic, not confidential** (D20). Both lines may leak (T9) without harm. stdout may also carry text the far host chose (motd, rc noise, a hostile host) |
 | B2 | **UDP** | Anyone (T1–T3, T10, T13) before the handshake; the key holder after | handshake messages, sealed frames | Nothing is acted on before it authenticates |
 | B3 | **spawner ↔ proto** (seqpacket + SCM_RIGHTS) | proto | `Start`, `EmuLink`, `AgentConn` (each with fds), `ShellExit` (spawner→proto); `Credential`, `Exit`, `KillEmu` (proto→spawner) (`server.md` §3) | proto compromise is already user compromise (T7), so this is hygiene, not containment; still parsed to a fixed grammar |
 | B4 | **proto → emu** | emu | `Init`, `Output`, `Resize` | emu sees program output, which is T4's anyway |
@@ -569,26 +569,20 @@ size (it comes from the client, an authenticated but untrusted peer).
 
 ### 4.9 The SSH bootstrap (D6, D20) — T5, T9, T13
 
-- **Fresh connection.** `ssh -T -o ControlMaster=no -o ControlPath=none
-  -o ForwardAgent=no` (or D25's capture socket, §4.15). A
-  multiplexed connection has no key exchange of its own, and a forwarding
-  master can route the bootstrap's agent traffic to the user's real agent
+*Changed 2026-12-03 (D6 as amended): mosey's own SSH is the only SSH,
+so there is no ssh command line to harden. The requirements below hold
+for it by construction (`ssh.md` §4.4, `bootstrap.md` §4.1).*
+
+- **Fresh connection.** Each bootstrap run is its own SSH connection
+  with its own key exchange. There is no multiplexing, so no master can
+  route the bootstrap's agent traffic to the user's real agent
   [M S3 E12b].
-- **No forwarding of any kind** (T5). The bootstrap needs none, and the
-  user's config may turn some on: `ForwardX11` (trusted, on Debian's
-  default `ForwardX11Trusted yes`, gives the far host keystroke capture
-  and input injection on the client's X display: A4), `RemoteForward`
-  (reaches the client's local services), `LocalForward`/`DynamicForward`,
-  `Tunnel`, `LocalCommand`. **Requirement on `bootstrap.md`:** the
-  bootstrap ssh also gets `-o ForwardX11=no -o ClearAllForwardings=yes
-  -o PermitLocalCommand=no -o Tunnel=no`, placed before any user option
-  so ours win (`ssh_config(5)`: the first value obtained is used, and the
-  command line is read before any file); the user flags that would undo
-  them (`-X`, `-Y`, `-L`, `-R`, `-D`, `-w`) are refused (`bootstrap.md`
-  §2). With `ForwardX11=no`, `ForwardX11Trusted` has nothing to apply to,
-  and `-x` adds nothing to it. A test resolves the exact command line
-  with `ssh -G` against a config that turns every one of these on and
-  checks the effective values.
+- **No forwarding of any kind** (T5). The bootstrap needs none. The run
+  asks for no pty, X11, port forward or tunnel, and runs no
+  `LocalCommand`, whatever the user's config says: mosey's own SSH has
+  none of these. It asks for the agent only when D25 says so (§4.15).
+  The user flags that would ask for them (`-X`, `-Y`, `-L`, `-R`, `-D`,
+  `-w`) are refused (`bootstrap.md` §2).
 - **Argument hygiene.** **Requirement on `bootstrap.md`:** the destination
   follows `--` so a destination beginning with `-` is never an option; the
   remote command (`<remote> --serve`) is quoted for the remote user's shell,
@@ -938,17 +932,19 @@ it gives away no *more*, and so that agents that judge requests (a
 destination-constrained `ssh-agent`, an agent that asks the user about
 each signature) see the same evidence they would under `ssh -A`.
 
-- **Off unless asked** (D25): `forwardagent` from `ssh -G`, with `-A`/`-a`
-  on top, exactly as ssh decides. The bootstrap never forwards the user's
-  real agent; its agent channel reaches only the capture socket
-  (`bootstrap.md` §4.1).
-- **The bind is ssh's own** (T5). A hostile server can mint a valid bind
-  for any host it can reach [S3 E11]. The capture takes only the first
-  frame of one connection from our own ssh's pid and uid, requires exactly
-  the trigger and then EOF after it, and refuses the whole capture on
-  anything else (`agent.md` §2.2); the bind's host key must then be in
-  the user's `known_hosts` for the destination ssh checked (§2.3). The
-  injected-bind attack of [S3 E11] ends in NoBind and the agent off.
+- **Off unless asked** (D25): `forwardagent` from the ssh config, with
+  `-A`/`-a` on top, exactly as ssh decides. The bootstrap never forwards
+  the user's real agent; its agent channels reach only a stub that holds
+  no keys (`ssh.md` §6.4).
+- **The bind is the connection's own** (T5). A hostile server can mint
+  a valid bind for any host it can reach [S3 E11], so nothing the server
+  sends on an agent channel becomes a bind. mosey's own SSH makes the
+  bind from the server's signature in the first key exchange, and uses
+  it only if the host key that `known_hosts` accepted verifies it over
+  the session identifier (`ssh.md` §6.3); the bind's host key must then
+  be in the user's `known_hosts` for the destination (§2.3). *Until
+  2026-12-03 the client captured the bind that the system ssh sent to a
+  throwaway socket instead (`agent.md` §2.2).*
 - **No trustworthy bind, no agent.** The client then offers no agent
   channel in its hello, and the transport drops every CHANNEL frame on a
   connection that negotiated only the terminal (`transport.md` §4.4): the
@@ -961,7 +957,8 @@ each signature) see the same evidence they would under `ssh -A`.
   stream, so extension messages pass through untouched and a parser bug
   cannot be reached through them. What it does parse, the stream frames,
   is bounded, validated in full before any state changes, and fuzzed
-  (`FuzzParseFrame`, `FuzzCapture`).
+  (`FuzzParseFrame`; the key exchange reader `FuzzKexTap` and the
+  bootstrap's agent stub `FuzzAgentStub` in `internal/sshclient`).
 - **Bounded** (A9): at most 16 streams per connection, 64 KiB of send and
   receive buffer each, 32 KiB in flight, windows enforced
   (`agent.md` §5.7). A far host cannot make the client buffer more than
@@ -1136,7 +1133,7 @@ target (architecture §6).
 | Server diffs always apply and agree | `screen` | Diff/Apply round trip fuzz through tuios |
 | The renderer writes no query sequence and no remote byte | `render` | render hostile grids; the output contains only the renderer's own sequences |
 | Hostile ssh stdout and stderr reach the terminal sanitised | `bootstrap`, `client` | `FuzzReadCredential`; an ESC in a motd line never reaches the output |
-| The bootstrap ssh forwards nothing | `bootstrap` | `ssh -G` on the exact command line with a config setting `ForwardX11`, `ForwardX11Trusted`, `LocalForward`, `RemoteForward`, `DynamicForward`, `Tunnel`, `PermitLocalCommand` and `LocalCommand`: every effective value is off (skipped if no `ssh`) |
+| The bootstrap ssh forwards nothing | `sshclient` | the run sends only an `exec` request, and `auth-agent-req@openssh.com` only when asked (`ssh.md` §4.4, §6.4); the real-sshd tests check the far side's `SSH_AUTH_SOCK` with the agent off |
 | No process holding a secret can dump core | `client`, `server` | each role checks `PR_GET_DUMPABLE` is 0 and, where required, `RLIMIT_CORE` is 0 before its first key; a forced SIGABRT of the client leaves no core |
 | A worst-case screen is delivered | `ssp`, `screen`, `e2e` | the largest diff the encoder can emit at 1000 × 500 with 64-byte random clusters is ≤ `MaxDiff`, and is delivered and applied under netsim |
 | emu is restarted when hung, dead or over its memory | `server` | a silent emu produces `KillEmu{deadline}` after T4; a killed one comes back through `EmuLink`; S2's link flood hits the limit under `RLIMIT_DATA` alone (**not yet tested**: see R18) |
@@ -1151,7 +1148,7 @@ target (architecture §6).
 | An unknown element is skipped only when it may be, and a critical one refused with nothing changed (`versioning.md`) | `bootstrap`, `handshake`, `screen`, `userinput`, `channel`, `server` | every line, the hello, the screen diff, the userinput diff and channel frames: fuzzed with unknown elements of both markings (`versioning.md` §7) |
 | Chaff hides keys within a run, in both directions, and idle costs nothing | `ssp` | one client datagram per 20 ms tick, all 64 B, ending 1–2 s after the last key; the server on its own grid at 64 B; an idle session sends no chaff; on every netsim profile the server's datagrams name at most 5% of keys and the LAN's wire at most 5% (`TestChaffHidesKeysOnEveryProfile`) |
 | End to end under every netsim profile | `e2e` | client and server sessions in process; real binaries over loopback through a throwaway sshd |
-| Only ssh's own bind is captured | `agent` | `FuzzCapture`; the unit list of `agent.md` §7: another pid, a bind as frame 2, no forwarding flag, a bad signature, a second connection, a byte after the answer, the deadline |
+| Only the connection's own bind is used | `sshclient`, `agent` | `FuzzKexTap`; a bind that the accepted host key does not verify gives no bind; `NewBind` refuses a bad part (`ssh.md` §6.3, §9) |
 | The bind is pinned to known_hosts | `agent` | plain, hashed, `[host]:port`, alias, `@revoked` and CA-only entries |
 | No agent channel without a negotiated agent | `transport`, `e2e` | CHANNEL frames on a terminal-only connection never reach `RecvChannel`; `-a` and `ForwardAgent no` give the shell no `SSH_AUTH_SOCK` |
 | The agent sees what `ssh -A` shows it | `e2e` | through a throwaway sshd: remote `ssh-add -l`; an onward ssh signed through the forwarded agent; `ssh-add -h A -h 'A>B'` allows the hop and a key for another hop does not; an extension message passes byte for byte |

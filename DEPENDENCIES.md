@@ -62,17 +62,17 @@ client side only, to check the session-bind before replaying it:
 - **`golang.org/x/crypto/ssh`**: `ParsePublicKey`, `Unmarshal` and
   `PublicKey.Verify`, in `internal/agent`'s `ParseBind`, to parse the
   host key and signature in the session-bind and verify the signature
-  over the session id. The frame comes from the user's own ssh, on the
-  capture socket mosey made for it; the key and signature in it are the
-  far host's, so they are attacker-reachable input. mosey's own framing
-  bounds the frame first, and `FuzzCapture` runs the whole path. Writing
+  over the session id. mosey's own SSH builds the frame (`NewBind`) from
+  the far host's key and its signature from the key exchange, so they
+  are attacker-reachable input. `internal/sshclient` bounds and fuzzes
+  the key exchange reader (`kextap.go`) first. Writing
   our own SSH key and signature parsing would be our own crypto (D19).
   `internal/client` names its `PublicKey` type and fingerprints a key for
   messages.
 - **`golang.org/x/crypto/ssh/knownhosts`**: `New`, `Normalize` and its
   `KeyError` and `RevokedError`, in `internal/agent`'s pin, to check the
-  bind's host key against the user's `known_hosts` files, the ones ssh
-  itself used (`ssh -G`), so a bind is replayed only for a host ssh
+  bind's host key against the user's `known_hosts` files, the ones the
+  ssh config names, so a bind is replayed only for a host the connection
   trusted. It reads local files the user owns, not the network.
 
 Neither package was in the scope of the 2025 audit above, which covered

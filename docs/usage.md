@@ -82,7 +82,7 @@ With no host, mosey uses this computer, without ssh, as tmux does:
   work thishost`, and take it back at the desk with `mosey -s work`.
 - The shell starts with your environment, as with tmux. It gets your
   agent (`SSH_AUTH_SOCK`), but not with `-a`.
-- mosey refuses `-upload`, `-ssh` and ssh options here, because there is
+- mosey refuses `-upload` and ssh options here, because there is
   no ssh.
 - A command needs a host before it: `mosey localhost htop`.
 - `-close-if-idle` stops a local session when you close the terminal
