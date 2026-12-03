@@ -99,7 +99,7 @@ enter raw mode, run Session
 ## 2. The command line the client accepts
 
 ```
-mosey [-remote PATH] [-upload ask|yes|no] [-A | -a] [-s NAME | -new | -list | -kill NAME] [-dir DIR] [-type TEXT] [-close-if-idle] [-- SSH-OPTION...] [DESTINATION [COMMAND [ARG...]]]
+mosey [-remote PATH] [-upload ask|yes|no] [-A | -a] [-predict adaptive|always|never] [-s NAME | -new | -list | -kill NAME] [-dir DIR] [-type TEXT] [-close-if-idle] [-- SSH-OPTION...] [DESTINATION [COMMAND [ARG...]]]
 ```
 
 The client reads the words in this order. Each part ends where the next
@@ -151,6 +151,9 @@ The words and flags:
   on or off. You can give them as mosey flags or among the ssh options.
   The last one given wins, as in ssh ([ssh]: `ssh -A -a` resolves to
   `forwardagent no`, and `ssh -a -A` to `yes`).
+- **`-predict adaptive|always|never`** says when the client shows
+  typed text before the host echoes it (`prediction.md` §11.1). The
+  default is `adaptive`. Any other value is a usage error.
 - **No session flag.** Without any of the next four flags, `mosey
   DESTINATION` resumes the user's most recently detached session there
   that started without a command. If no such session is detached, it
@@ -2176,7 +2179,9 @@ The steps:
    The launcher treats in the same way a session whose greeting has a
    critical field that this launcher does not know (§9.2.1). But it
    refuses with `MOSEY-ERROR 1 !code=unsupported detail=KEY`, so the
-   client says which field this host's mosey cannot honour. In both
+   client says which field this host's mosey cannot honour. The
+   launcher's stderr says `session NAME needs KEY, which this mosey does
+   not know`. In both
    cases, the session's name stays taken: a new session never gets it.
 6. **The size** in the ClientLine is not applied by the spawner, because
    an unconfirmed attach must change nothing. The client sends its size
@@ -2771,12 +2776,19 @@ reports any other failure as it does for `-list`.
 | the config read fails | the filtered reason (§3), then `mosey: reading the ssh config for DEST failed` | 1 |
 | `ErrNoLine`, ssh exit 255 | (ssh has already said why on stderr) `mosey: ssh to DEST failed` | 1 |
 | `ErrNoLine`, ssh exit 126/127 (`ErrNoServer`, with `-remote`) | `mosey: no mosey at SERVER on DEST: install it there or pass -remote` | 1 |
+| `ErrNoLine`, ssh exit 126/127 (`ErrNoServer`, no `-remote`: the mosey that the probe exec'd does not run, §4.7.2) | `mosey: the mosey on DEST's PATH would not run (exit N)` | 1 |
+| `ErrNoLine`, more than `MaxPreamble` skipped (§6.5) | `mosey: DEST printed over 65536 bytes and no mosey line` | 1 |
+| `ErrNoLine`, ssh killed by a signal | `mosey: ssh to DEST was killed` | 1 |
+| `ErrNoLine`, the local launcher (§2.2) | `mosey: SERVER exited with status N and no mosey line` | 1 |
+| stdout fails to read | `mosey: reading from ssh: ERR` | 1 |
 | `*VersionError`, or ErrorLine `version` (any server: `PATH`'s, `-remote`'s, or `~/.local/bin/mosey`) | `mosey: DEST's mosey speaks protocol P; this mosey speaks N` (§6.4) | 1 |
 | the handshake's `*IncompatibleVersionError` | `mosey: DEST's mosey speaks handshake protocol P; this mosey speaks N` (`transport.md` §3.6) | 1 |
 | ProbeLine (`ErrNoServer`, no `-remote`) | the upload of §4.7, and its messages; for `-list` and `-kill`, §4.7.1's messages and no upload; for R3's reconnect, a log line and another try | 1 |
 | `ErrNoLine`, other exit | `mosey: the remote mosey exited with status N` | 1 |
 | `ErrBadLine` | `mosey: DEST sent a malformed mosey line` | 1 |
 | ErrorLine `unsupported` | `mosey: DEST's mosey can't do F yet` (§6.4) | 1 |
+| ErrorLine `session` on a start, not R3 | `mosey: no such session on DEST` | 1 |
+| ErrorLine `taken` on a start, not R3 | `mosey: the session on DEST is held by another client` | 1 |
 | `ErrBadAddr` | §7.2 | 1 |
 | ErrorLine | per §6.4 | 1 |
 | Dial timeout | §7.3 | 1 |
