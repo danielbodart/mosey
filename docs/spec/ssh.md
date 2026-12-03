@@ -38,9 +38,13 @@ Android has no system `ssh`. Windows has `ssh.exe` only as an optional
 feature, with its agent off by default (plan §6.1). So the client needs
 its own SSH. The other platforms get it too ("batteries included") [§5].
 
-The goal: the same behaviour as `ssh -A` today. That is agent forwarding,
+The goal: the same behaviour as `ssh -A`. That is agent forwarding,
 pinned host keys, and no prompt to accept a new key. An unknown host is a
 hard failure, with no prompt [§5].
+
+In this document, **mosey's own SSH** is `internal/sshconfig` and
+`internal/sshclient` together. §10 uses the older name "the Go path" for
+it.
 
 These things hold:
 
@@ -50,11 +54,11 @@ These things hold:
    `ssh` program and has no `ssh -G` step. There is no fallback and no
    setting to choose another SSH.
 2. **It is always on.** `app.Main` sets `bootstrap.SSH.Transport` to
-   `sshclient.OS()` for every client. `app.Options.OwnSSH`,
-   `MOSEY_SSH` and the `-ssh PROGRAM` flag are removed. Tests give
-   `SSH.Transport` directly.
+   `sshclient.OS` for every client. `app.Options.OwnSSH`, `MOSEY_SSH`
+   and the `-ssh PROGRAM` flag are removed. Tests give `SSH.Transport`
+   directly.
 3. **The lines, the probe, the upload and every protocol number stay the
-   same.** The Go path runs the same `RemoteCommand` string
+   same.** mosey's own SSH runs the same `RemoteCommand` string
    (`bootstrap.md` §4.1) with an `exec` request [RFC 4254 §6.5]. The
    server sees no difference.
 4. **The launcher has no agent trigger.** *Changed 2026-12-03 (Dan:
@@ -150,23 +154,11 @@ It implements the seam (§2.3) with x/crypto/ssh.
 
 ### 2.3 The seam in `internal/bootstrap/ssh.go`
 
-*Since 2026-12-03 the seam has one side: the system ssh path below is
-removed, and a remote `SSH` needs a `Transport`. `Pid` is 0 for every
-remote run, and the client never starts a capture. The text below is
-the design as it was written, while both paths existed.*
-
-Before this work, `SSH.Resolve` ran `ssh -G`, and `SSH.Command` and
-`SSH.UploadCommand` return an `*exec.Cmd` [§5]. The client uses these
-parts of `*exec.Cmd`: `Stdin`, `Stdout`, `Stderr`, `Start`, `Wait`, `Run`,
-`Process.Pid` (for the capture's `Expect`), `Process.Signal` and
-`Process.Kill` (in `reap`), `Path` (in messages), and `ExitStatus(err)`.
-
-The seam adds two interfaces to `bootstrap`. They have the shape of
-`*exec.Cmd`:
+`bootstrap` declares two interfaces, and `sshclient` implements them.
+`Cmd` has the shape of the parts of `*exec.Cmd` that the client uses:
 
 ```go
-// Transport is how a bootstrap reaches the host. Nil in SSH is the
-// system ssh, as today.
+// Transport is how a bootstrap reaches the host: mosey's own SSH.
 type Transport interface {
 	Resolve(ctx context.Context, dest string, o SSHOptions) (Config, error)
 	Exec(ctx context.Context, c Config, r ExecRequest) Cmd
@@ -186,40 +178,47 @@ type Cmd interface {
 	Wait() error // an error with ExitCode() int, as *exec.ExitError
 	Run() error
 	Signal(os.Signal) error // os.Kill is Kill
-	Pid() int               // the ssh process for D25's capture; 0 if none
+	Pid() int               // the process; 0 for a run in this process
 	Name() string           // for messages: "ssh", or "mosey's ssh"
 }
 ```
 
-- `SSH.Resolve` calls `Transport.Resolve` when `Transport` is set.
-- `SSH.Command` and `SSH.UploadCommand` return `Cmd`. With no transport
-  they wrap the `*exec.Cmd` they build today in a small adapter. With a
-  transport they call `Transport.Exec`.
+- `SSH.Resolve` calls `Transport.Resolve`. A remote `SSH` needs a
+  `Transport`.
+- `SSH.Command` and `SSH.UploadCommand` call `Transport.Exec` and return
+  its `Cmd`.
 - `ExitStatus` reads any error that has `ExitCode() int`, not only
   `*exec.ExitError`. So the client's status switch (0, 126, 127, 255)
-  works on both paths.
-- `Pid` returns 0 on the Go path. The client starts no capture there: it
-  gets the bind from the `Cmd` (§6.5).
-- A `Cmd` with `Pid` 0 runs in the client's process. So it writes to the
-  client's own copies of the pipe ends. The client closes those copies
-  when the run ends, not after `Start`. Then stdout reads EOF when the
-  run ends, as it does when ssh exits.
+  works for mosey's own SSH and for the local launcher.
+- `Pid` is 0 for every remote run, because the run is in the client's
+  process. So the run writes to the client's own copies of the pipe ends.
+  The client closes those copies when the run ends, not after `Start`.
+  Then stdout reads EOF when the run ends, as it does when a process
+  exits.
+- `bootstrap.ExecCmd` wraps only the local launcher (`bootstrap.md`
+  §2.2).
 
-Status: built. `bootstrap.ExecCmd` now wraps only the local launcher
-(`bootstrap.md` §2.2). `app.Main` sets `SSH.Transport` to
-`sshclient.OS()`: the user's config files and the agent at
-`SSH_AUTH_SOCK`. The client uses `Cmd` everywhere: the bootstrap, the
-upload, `-list` and `-kill`. The client starts no capture. If `AgentSocket` says ssh would
-forward the agent, `SSH.ForwardAgent` is set, the line says agent=yes,
-and the bootstrap's `ExecRequest` has `ForwardAgent` (§6.4). The upload
-never asks for the agent. After the credential line the client calls
-`SessionBind` (§6.5). With no bind, it writes the agent line of
-`agent.md` §2.4 once, with the reason.
+How the client uses the seam:
+
+- `app.Main` sets `SSH.Transport` to `sshclient.OS`: the user's config
+  files and the agent at `SSH_AUTH_SOCK`.
+- The client uses `Cmd` everywhere: the bootstrap, the upload, `-list`
+  and `-kill`.
+- If `AgentSocket` says that ssh forwards the agent, the client sets
+  `SSH.ForwardAgent`. The line then says agent=yes, and the bootstrap's
+  `ExecRequest` has `ForwardAgent` (§6.4). The upload never asks for the
+  agent.
+- After the credential line, the client calls `SessionBind` (§6.5). With
+  no bind, it writes the agent line of `agent.md` §2.4 once, with the
+  reason.
+
+*Until 2026-12-03 the seam also had a system ssh path. `Pid` then named
+the ssh process for D25's bind capture. Both are removed (D6 as amended).*
 
 ### 2.4 How `Transport.Resolve` fills `bootstrap.Config`
 
 The client reads `Config` with the keywords that `ssh -G` prints
-(`bootstrap.md` §3). The Go path writes the same keywords, lower case,
+(`bootstrap.md` §3). mosey's own SSH writes the same keywords, lower case,
 with the values that `ssh -G` prints for them [ssh]:
 
 | Keyword | Value |
@@ -238,14 +237,15 @@ with the values that `ssh -G` prints for them [ssh]:
 | `identityagent` | `Resolved.IdentityAgent`, only if set |
 | `hostkeyalias` | `Resolved.HostKeyAlias`, only if set |
 
-`AgentSocket` reads `identityagent` as it reads it from `ssh -G`
+`AgentSocket` reads `identityagent` in the form that `ssh -G` prints
 (`bootstrap.md` §5). With no `identityagent`, it uses `SSH_AUTH_SOCK`.
-The Go path writes no `proxyjump`: it is outside the subset. It writes no `sessiontype`,
-`stdinnull` or `forkafterauthentication`: those are tests of the system
-ssh, and `Exec` ignores them.
 
-So `ChooseAddr`, `AgentSocket` and `Pin` work on the Go path with no
-change.
+mosey's own SSH writes no `proxyjump`: it is outside the subset. It
+writes no `sessiontype`, `stdinnull` or `forkafterauthentication`: the
+bootstrap gives its own command and stdin, and `Exec` ignores them.
+
+So `ChooseAddr`, `AgentSocket` and `Pin` read the settings by the names
+that ssh gives them.
 
 ---
 
@@ -255,7 +255,7 @@ change.
 
 Only the directives in Dan's nix-config are supported [§5], and two that
 the system files need. §3.8 lists each directive of the nix-config and
-what the Go path does with it.
+what mosey's own SSH does with it.
 
 | Directive | Values | Tokens |
 |---|---|---|
@@ -498,7 +498,7 @@ The parser puts each directive in one of three classes:
    `SetEnv`, `ServerAliveInterval`, `ServerAliveCountMax`,
    `TCPKeepAlive`, `HashKnownHosts`, `CheckHostIP`, `VisualHostKey`,
    `LogLevel`, `Compression`, `AddressFamily any`, `AddKeysToAgent`,
-   `UpdateHostKeys`, `BatchMode` (the Go path never asks the user, so it
+   `UpdateHostKeys`, `BatchMode` (mosey's own SSH never asks the user, so it
    is always in batch mode). `AddressFamily` only with `any`, and
    `PubkeyAuthentication` only with `yes`. The list is a table in the
    code, with the reason for each.
@@ -528,7 +528,7 @@ gets a fuzz target anyway [§5]. Bounds [choice]:
 
 ### 3.7 `Match`, and which blocks can stop a connection
 
-**Rule 1.** Something that the Go path cannot honour stops only the
+**Rule 1.** Something that mosey's own SSH cannot honour stops only the
 connections that its block applies to, or may apply to [D: Dan,
 2026-12-02]. A block that cannot apply to the connection is skipped,
 whatever it holds. So a new `Host` block for one host never stops
@@ -629,7 +629,7 @@ Each directive in Dan's nix-config ssh files (`features/ssh`,
 `programs.ssh` in any module), and in NixOS's `/etc/ssh/ssh_config` and
 systemd's file that it includes:
 
-| Directive | Where | Go path |
+| Directive | Where | mosey's own SSH |
 |---|---|---|
 | `Host` | every file | supported |
 | `Match` | `hosts/server/auto-upgrade.nix` | supported (§3.7) |
@@ -657,7 +657,7 @@ systemd's file that it includes:
 
 The modem block stays refused. The modem uses a password, which the Go
 path never asks for (§4.3). It also needs `ssh-rsa` signatures with
-SHA-1, which the Go path does not accept (§5.2). See §10, question 6.
+SHA-1, which mosey's own SSH does not accept (§5.2). See §10, question 6.
 
 ---
 
@@ -704,8 +704,8 @@ SHA-1, which the Go path does not accept (§5.2). See §10, question 6.
 
 ### 4.3 Authentication
 
-Public key only [RFC 4252 §7]. The Go path never asks for a password or a
-passphrase: there may be no terminal, and on Android there is none. A
+Public key only [RFC 4252 §7]. mosey's own SSH never asks for a password
+or a passphrase: there may be no terminal, and on Android there is none. A
 server that wants only `password` or `keyboard-interactive` gives
 `Permission denied`, with status 255.
 
@@ -770,9 +770,9 @@ returns, in ssh's style: `mosey: ssh: connect to dan-desktop port 22:
 connection refused`. The client then shows it as it shows ssh's stderr
 (`bootstrap.md` §6.5).
 
-`Start` returns at once. The dial and the handshake run in a goroutine,
-as they run in the ssh process today. So `Start` does not block the
-caller, and every failure arrives through `Wait`, as it does today.
+`Start` returns at once. The dial and the handshake run in a goroutine.
+So `Start` does not block the caller, and every failure arrives through
+`Wait`, as it does from a process.
 
 ---
 
@@ -792,8 +792,9 @@ input [§5].
 - The name is `HostName`, with `[host]:port` when the port is not 22, as
   `agent.Pin` looks it up. With `HostKeyAlias`, the name is the alias,
   with no port, as the client's pin looks it up (`agent.md` §2.3). An
-  alias `none` is no alias, as the client takes it. `internal/agent/pin.go` and the host-key check
-  share one function that builds the callback [§5].
+  alias `none` is no alias, as the client takes it.
+- `internal/agent/pin.go` and the host-key check share one function that
+  builds the callback [§5].
 - `@cert-authority` is not used. A host known only through a CA has no
   plain key, so it is unknown (§5.3). This is the same as `agent.Pin`
   (`bootstrap.md` §14).
@@ -849,20 +850,20 @@ a key that the files list for that host.
 
 ### 6.1 Which agent
 
-The decision is the same as today: `AgentSocket` over the `Config` of
-§2.4 (`bootstrap.md` §5). The agent is the one that `IdentityAgent`
-selects (§4.3), else `SSH_AUTH_SOCK`, through the client's `getenv`.
+`AgentSocket` over the `Config` of §2.4 decides (`bootstrap.md` §5). The
+agent is the one that `IdentityAgent` selects (§4.3), else
+`SSH_AUTH_SOCK`, from the environment that the client's `main` reads.
 `sshclient` takes the agent as a dial function that returns an agent
-connection. So a later Android build can give an
-in-process agent (plan §4, item 2) with no change here.
+connection. So a later Android build can give an in-process agent (plan
+§4, item 2) with no change here.
 
 ### 6.2 The problem
 
-D25 said: agent forwarding replays the session-bind that the system ssh
-sends. With no trustworthy bind, the agent is off. On the Go path there
-is no system ssh to capture. So mosey's own client must make the bind
-(D25 as amended on 2026-12-02).
-The bind is [ssh: `PROTOCOL.agent`; `agent.md` §2.1]:
+D25 says: agent forwarding replays the session-bind of the bootstrap's
+SSH connection. With no trustworthy bind, the agent is off. There is no
+system ssh to send a bind, so mosey's own SSH must make it (D25 as
+amended on 2026-12-02). The bind is [ssh: `PROTOCOL.agent`; `agent.md`
+§2.1]:
 
 ```
 string hostkey ‖ string session-id ‖ string signature ‖ bool is_forwarding
@@ -888,21 +889,23 @@ There is no hook, no callback and no field that carries the signature.
 
 **(a) Read the signature from the wire, then verify it.** Chosen by Dan
 on 2026-12-02 ("okay go A on the SSH option"), and built.
+
 The first key exchange is not encrypted: until each side sends
 `SSH_MSG_NEWKEYS` (21), the packets are plain [RFC 4253 §6, §7.3]. The
 server's reply to the key exchange (message 31 for every method of §4.2)
 holds `string K_S` (the host key), `string Q_S` or `mpint f`, and
-`string signature of H` [RFC 4253 §8, RFC 5656 §4]. A small reader wraps
-the connection below x/crypto and reads a copy of what the server sends:
+`string signature of H` [RFC 4253 §8, RFC 5656 §4]. A small reader, the
+**tap**, wraps the connection below x/crypto. It reads a copy of what the
+server sends:
 
-1. Skip lines until the one that starts `SSH-` [RFC 4253 §4.2]. At most
-   64 KiB in all [choice].
+1. Skip lines until the one that starts `SSH-` [RFC 4253 §4.2]. Skip at
+   most 64 KiB in all [choice].
 2. Read binary packets: `uint32 packet_length`, `byte padding_length`,
    the payload, the padding [RFC 4253 §6]. `packet_length` is at least 6
    (the padding length, 4 bytes of padding and a message number) and at
    most 35000 [RFC 4253 §6, §6.1]. `padding_length` must be at least 4,
    and less than `packet_length` minus 1, so the payload has its message
-   number [RFC 4253 §6]. The reader holds at most one packet.
+   number [RFC 4253 §6]. The tap holds at most one packet.
 3. For a payload of type 31, or 33 (the group exchange reply [RFC 4419
    §3]): read three strings with nothing after them. Keep the first and
    the third as a candidate. Keep at most 4 candidates [choice]. The
@@ -911,25 +914,27 @@ the connection below x/crypto and reads a copy of what the server sends:
 4. At message 21 from the server, stop for ever. The bytes after it are
    encrypted. A candidate counts only when this message has come.
 
-The reader never changes a byte and never returns an error to x/crypto.
-A malformed packet only stops the reader, with no candidate. Then there
-is no bind, so the agent is off. The connection itself does not change:
+The tap never changes a byte and never returns an error to x/crypto. A
+malformed packet only stops the tap, with no candidate. Then there is no
+bind, so the agent is off. The connection itself does not change:
 x/crypto reads and checks the same bytes on its own.
 
 After `NewClientConn` returns, a candidate is the bind's signature only
-if:
+if both are true:
 
 - its `K_S` is byte for byte the host key that `HostKeyCallback` saw and
-  that known_hosts accepted, and
+  that known_hosts accepted;
 - the host key verifies the signature over `SessionID()`.
 
-That is the same check that `agent.ParseBind` makes on a captured bind.
-x/crypto has already verified a signature by this key over H, so a
-candidate that passes is the server's signature over H. The client then
-builds the frame with `is_forwarding = 1`, reads it back with
-`agent.ParseBind` as a self-check, and pins the key with `agent.Pin`, as
-for a captured bind (`bootstrap.md` §8 step 5). The `Forwarder` and the
-replay do not change (`agent.md` §3).
+That is the same check that `agent.ParseBind` makes. x/crypto has
+already verified a signature by this key over H, so a candidate that
+passes is the server's signature over H. The client then:
+
+1. builds the frame with `is_forwarding = 1`;
+2. reads it back with `agent.ParseBind` as a self-check;
+3. pins the key with `agent.Pin` (`bootstrap.md` §8 step 5).
+
+The `Forwarder` and the replay are as `agent.md` §3 says.
 
 The bind with `is_forwarding = 0` for authentication (§4.3) needs the
 session identifier before `NewClientConn` returns. The data that a
@@ -939,63 +944,34 @@ x/crypto asks it to sign. It verifies a candidate against it as above,
 and sends the bind on the agent connection before the first signature.
 With no verified candidate, it sends no bind, and the agent decides.
 
-- Trust: the same as today's capture, or more. The bind comes from our
-  own connection to a host whose key known_hosts accepts. No server code
-  touches it. The capture's state machine (`agent.md` §2.2) defends
-  against frames from the server. Here there are none to defend against.
-- Cost: about 150 lines and a fuzz target (§9). It depends on the SSH
+- **Trust:** the bind comes from our own connection to a host whose key
+  known_hosts accepts. No server code touches it, so there are no frames
+  from the server to defend against.
+- **Cost:** about 150 lines and a fuzz target (§9). It depends on the SSH
   wire format, which is an RFC, not on x/crypto's internals. A new key
   exchange method with another reply message must be added to the list
-  of §4.2 and to the reader. The list is ours, so x/crypto cannot add one
+  of §4.2 and to the tap. The list is ours, so x/crypto cannot add one
   without us.
-- It needs no fork, no new dependency, and no change of D25's rule. It
-  needed a change of D25's words: "the bind captured from the system
-  ssh" became "the bind of the bootstrap's SSH connection: captured from
-  the system ssh, or made by mosey's own SSH from a host-key signature
-  it verified". Dan made that change on 2026-12-02 (PLAN D25, amended).
-- When there is no verified candidate, the Go path does not send
-  `auth-agent-req@openssh.com`, and `SessionBind` says why. The client
-  says it once, and the agent is off (D25).
+- **Decision rule:** it needs no fork, no new dependency, and no change
+  of D25's rule. It needed a change of D25's words, which Dan made on
+  2026-12-02 (PLAN D25, amended).
+- **No candidate:** when there is no verified candidate, mosey's own SSH
+  does not send `auth-agent-req@openssh.com`, and `SessionBind` says why.
+  The client says it once, and the agent is off (D25).
 
-**(b) A fork of x/crypto with the signature exposed.** For example
-`kexResult.Signature` kept in the connection, and a method on
-`ssh.Client` that returns it. `go.mod` uses it with `replace`.
+The other options, as weighed on 2026-12-02:
 
-- Cost: mosey then maintains a fork of a security library. Each
-  x/crypto release, and each security fix, needs a rebase. The `replace`
-  applies to every package in the module, so all of mosey uses the fork.
-  The change is small (about 20 lines).
-
-**(c) A change upstream in x/crypto.** A Go proposal to expose the
-signature, or the parts of a session-bind.
-
-- Cost: the proposal process. It can take months, and it can be refused.
-  Until then, mosey needs (a), (b) or (e). It is worth doing next to (a)
-  or (b): if it lands, the reader of (a) goes.
-
-**(d) Forward with no bind,** as `ssh -A` did before OpenSSH 8.9.
-
-- This weakens D25. The agent cannot tell this connection from a local
-  one. Keys with destination constraints stop working or, with an agent
-  that does not check, lose their protection. D25 says: no trustworthy
-  bind, no agent. **Not acceptable.** It is listed only to be complete.
-
-**(e) The agent off on the Go path.**
-
-- It keeps D25. Cost: Android and Windows get no agent forwarding until
-  (a), (b) or (c) lands. Dan's daily use on Linux does not change: the
-  system ssh stays the default.
+| Option | What it is | Why not |
+|---|---|---|
+| **(b)** A fork of x/crypto | `kexResult.Signature` kept in the connection, and a method on `ssh.Client` that returns it. `go.mod` uses it with `replace`. The change is small (about 20 lines). | mosey then maintains a fork of a security library. Each x/crypto release, and each security fix, needs a rebase. The `replace` applies to every package in the module, so all of mosey uses the fork. |
+| **(c)** A change upstream in x/crypto | A Go proposal to expose the signature, or the parts of a session-bind. | The proposal process can take months, and it can be refused. Until then, mosey needs (a), (b) or (e). It is worth doing next to (a) or (b): if it lands, the tap of (a) goes. |
+| **(d)** Forward with no bind, as `ssh -A` did before OpenSSH 8.9 | | It weakens D25. The agent cannot tell this connection from a local one. Keys with destination constraints stop working or, with an agent that does not check, lose their protection. D25 says: no trustworthy bind, no agent. **Not acceptable.** It is listed only to be complete. |
+| **(e)** The agent off on mosey's own SSH | | It keeps D25. But Android and Windows get no agent forwarding until (a), (b) or (c) lands. |
 
 **Decision:** (a), chosen by Dan on 2026-12-02. (c) stays worth doing:
 if x/crypto exposes the signature, the tap goes.
 
 ### 6.4 The agent on the bootstrap's own SSH connection
-
-The system path (removed 2026-12-03) ran ssh with `ForwardAgent` set to
-the capture socket. So sshd set `SSH_AUTH_SOCK`, and the launcher's
-trigger made ssh send its bind. mosey's own SSH makes the bind from its
-key exchange, so the trigger and the stub that answered it are removed
-(2026-12-03, Dan: "remove"). Now:
 
 - When the agent is on and the bind is verified (§6.3), `Exec` sends
   `auth-agent-req@openssh.com` with want-reply [ssh:
@@ -1009,14 +985,20 @@ key exchange, so the trigger and the stub that answered it are removed
   [RFC 4254 §5.1]. The bootstrap connection is short, and mosey's own
   agent channel does the forwarding (`agent.md` §3). A program on the
   far side that connects to sshd's `SSH_AUTH_SOCK` during the bootstrap
-  gets its connection closed. A launcher from before this change still
-  opens the forwarded agent once: its trigger fails, and it ignores the
+  gets its connection closed.
+- A launcher from before 2026-12-03 still opens the forwarded agent once,
+  for its agent trigger. The trigger fails, and the launcher ignores the
   failure.
+
+*Until 2026-12-03 the system ssh path ran ssh with `ForwardAgent` set to
+a capture socket, and the launcher's trigger made ssh send its bind. The
+trigger and the client's stub that answered it are removed (Dan:
+"remove").*
 
 ### 6.5 How the client gets the bind
 
-The Go path's `Cmd` has one more method, which the client finds with a
-type assertion:
+The `Cmd` of mosey's own SSH has one more method. The client finds it
+with a type assertion:
 
 ```go
 // SessionBind is the bind of this connection with is_forwarding = 1,
@@ -1059,7 +1041,7 @@ On a desktop [§5]:
   ssh.
 - The environment is the client's. With `ExecRequest.Batch` (R3's
   reconnect), the proxy runs in a new session (`Setsid`), with
-  `SSH_ASKPASS_REQUIRE=never`, as the system ssh path did
+  `SSH_ASKPASS_REQUIRE=never`, as OpenSSH's ssh runs it
   (`bootstrap.md` §9.2.2). So nothing it starts can open `/dev/tty`.
 - When the connection ends, close both pipes, send SIGTERM, and wait for
   the process. After 1 s [choice], send SIGKILL.
@@ -1074,10 +1056,10 @@ not work on this platform yet.
 
 ---
 
-## 8. The user's ssh options on the Go path
+## 8. The user's ssh options on mosey's own SSH
 
 `bootstrap.SplitSSHOptions` gives the options in normal form
-(`bootstrap.md` §2.1). The Go path takes:
+(`bootstrap.md` §2.1). mosey's own SSH takes:
 
 | Option | Meaning |
 |---|---|
@@ -1086,14 +1068,15 @@ not work on this platform yet.
 | `-l USER` | `User` |
 | `-i FILE` | an `IdentityFile`, before those of the files |
 | `-F FILE` | the config file, in place of `~/.ssh/config` and the system file |
-| `-A`, `-a` | as today (`bootstrap.md` §5) |
+| `-A`, `-a` | agent forwarding on or off (`bootstrap.md` §5) |
 
 Every other option is a usage error. `bootstrap.ParseSSHOptions` refuses
 it when the command line is read, before any connection:
-`mosey: ssh option -J is not supported by mosey's own SSH`. *Changed
-2026-12-03:* until then the parser passed on `-4 -6 -C -K -k -q -v -x -B
--b -c -E -I -J -m -P` for the system ssh, and this path refused them
-later. A later step can add one when it is needed.
+`mosey: ssh option -J is not supported by mosey's own SSH`. A later step
+can add an option when it is needed.
+
+*Changed 2026-12-03:* until then the parser passed on `-4 -6 -C -K -k -q
+-v -x -B -b -c -E -I -J -m -P` for the system ssh.
 
 ---
 
@@ -1104,33 +1087,42 @@ force an order. No test reads `~/.ssh`, `/etc/ssh/ssh_config`, the real
 known_hosts or the real agent: `Env` and `-F` replace all of them, and
 `HOME` is `t.TempDir()`.
 
-**`sshconfig`, unit tests.** First match wins. `Host` with several
-patterns and `!`. `%h` in `HostName`. `%h %p %r %%` in `ProxyCommand`.
-An unknown token is an error. `Include` with a glob, a relative path, a
-`Host` inside the included file, a loop, and the depth bound. An
-unsupported directive in a block that applies is an error. In a block
-that does not apply, it is not. Each `Match` rule of §3.7, as a table. A
-criterion that mosey cannot test is an error only where the block may
-apply. The server's system config: its `Match` block applies to root to
-`github.com` only. The modem block stops the modem only. Dan's nix-config shape as a fixture:
-`dan-blade dan-desktop` with `HostName %h.lan`, `.pub` identity files,
-`UserKnownHostsFile none`, and a `ProxyCommand` with `%h %p`.
+**`sshconfig`, unit tests:**
+
+- First match wins.
+- `Host` with several patterns and `!`.
+- `%h` in `HostName`. `%h %p %r %%` in `ProxyCommand`. An unknown token
+  is an error.
+- `Include` with a glob, a relative path, a `Host` inside the included
+  file, a loop, and the depth bound.
+- An unsupported directive in a block that applies is an error. In a
+  block that does not apply, it is not.
+- Each `Match` rule of §3.7, as a table. A criterion that mosey cannot
+  test is an error only where the block may apply.
+- The server's system config: its `Match` block applies to root to
+  `github.com` only. The modem block stops the modem only.
+- Dan's nix-config shape as a fixture: `dan-blade dan-desktop` with
+  `HostName %h.lan`, `.pub` identity files, `UserKnownHostsFile none`,
+  and a `ProxyCommand` with `%h %p`.
 
 **`sshconfig`, agreement with ssh.** Where `ssh` exists, a table test
-runs `ssh -F FILE -G HOST` (`-F` makes ssh skip the system file) and
+runs `ssh -F FILE -G HOST` (`-F` makes ssh skip the system file). It
 compares `hostname`, `port`, `user`, `identityfile`,
 `userknownhostsfile`, `globalknownhostsfile`, `proxycommand`,
-`forwardagent`, `identityagent` and `hostkeyalias` with ours. Its
-fixtures include `Match` criteria, the second pass, and every path
-token but `%d`. The fixtures use absolute paths only, because
-ssh expands `~` from the password database, not from `HOME`. The
-agreement tests read the release from `ssh -V`. They skip cleanly when
-there is no `ssh`, when it is not OpenSSH, or when it is older than
-OpenSSH 10.6, the release this spec documents. An older ssh is not a
-fault, but mosey does not follow it. A newer ssh that disagrees fails
-the test, and this spec must then record the change. A second test gives each printable ASCII
-character in the host, the user, `-l` and `-o User`, and checks that
-mosey refuses exactly what ssh refuses (§3.2).
+`forwardagent`, `identityagent` and `hostkeyalias` with ours.
+
+- Its fixtures include `Match` criteria, the second pass, and every path
+  token but `%d`. The fixtures use absolute paths only, because ssh
+  expands `~` from the password database, not from `HOME`.
+- The agreement tests read the release from `ssh -V`. They skip cleanly
+  when there is no `ssh`, when it is not OpenSSH, or when it is older
+  than OpenSSH 10.6, the release this spec documents. An older ssh is not
+  a fault, but mosey does not follow it.
+- A newer ssh that disagrees fails the test. This spec must then record
+  the change.
+- A second test gives each printable ASCII character in the host, the
+  user, `-l` and `-o User`. It checks that mosey refuses exactly what ssh
+  refuses (§3.2).
 
 **Fuzz targets** (each one runs for some minutes before it lands; the
 commit message has the duration and the exec count):
@@ -1211,9 +1203,10 @@ results.
 - `ProxyCommand` that runs the test binary as a relay to sshd's port (no
   `nc` needed) connects, and its stderr reaches the client's stderr.
 - Built (`agent_ssh_test.go`): with the agent on, a real throwaway
-  `ssh-agent` accepts the replayed bind. The far shell's `ssh-add -l` lists its key. A key added
-  with a destination constraint for the throwaway host and a hop signs
-  for that hop over the forwarded agent, and not for a hop elsewhere.
+  `ssh-agent` accepts the replayed bind. The far shell's `ssh-add -l`
+  lists its key. A key added with a destination constraint for the
+  throwaway host and a hop signs for that hop over the forwarded agent,
+  and not for a hop elsewhere.
 
 ---
 
