@@ -80,6 +80,9 @@ the decision (D-number), spike, RFC or paper section a choice comes from.
 Errors are wrapped with what was being done (`fmt.Errorf("reading the
 credential line: %w", err)`). Small packages with a `doc.go` that says what
 the package is for and why it is shaped as it is.
+Only `cmd/*/main.go` reads the environment and the arguments: it gives
+them to `app.Main`, which parses each once into a typed value that is
+passed down (`internal/userenv`; a test there enforces it).
 
 ## Git
 

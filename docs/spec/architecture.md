@@ -45,6 +45,7 @@ decision wins.
 | `internal/sandbox` | Landlock deny-all, seccomp cBPF compiler and per-role policies, `DUMPABLE=0`; on macOS the Seatbelt profiles and `PT_DENY_ATTACH` (D22) | proto, emu | **server-proc** | `doc.go`, `sandbox.go`, `bpf.go`, `profile.go`, `sandbox_linux.go`, `sandbox_darwin.go`, `sandbox_darwin.s`, `sandbox_other.go` |
 | `internal/nocore` | `DUMPABLE=0` and `RLIMIT_CORE=0` for every process that holds a secret (threat-model.md §4.10) | client, launcher, spawner, proto, emu | **server-proc** | `doc.go`, `nocore.go` |
 | `internal/spawn` | `posix_spawn` with the jetsam memory limit, for emu on macOS (D23, `server.md` §10) | spawner (macOS) | **server-proc** | `doc.go`, `spawn.go`, `spawn_darwin.go`, `spawn_darwin.s` |
+| `internal/userenv` | The process environment, read once by main and parsed into small typed values that several packages share: `Environ` (the raw list, for a child's environment and ssh_config's `${VAR}`), `Dirs`, `Login`, `Agent`, `SearchPath`. Its test is the guard that only `cmd/*/main.go` reads the environment or the arguments | everywhere | **bootstrap-client** | `doc.go`, `userenv.go` |
 | `internal/startup` | How this mosey was started: its arguments, its own file, and starting a program the same way, so an Android linker in front of a static mosey is undone in one place | client, all server roles | **bootstrap-client** | `doc.go`, `startup.go` |
 | `internal/hostname` | The one rule for the host name a client claims for itself (`bootstrap.md` §6.2 `host`, `transport.md` §8.3), and how a client is shown with it: `NAME (ADDR)` | client, launcher, spawner, proto | **bootstrap-client** | `doc.go`, `hostname.go` |
 | `internal/ipc` | Seqpacket messages and SCM_RIGHTS between the roles | launcher, spawner, proto, emu | **server-proc** | `ipc.go`, `message.go` |
@@ -78,7 +79,8 @@ The packages form a DAG. To keep it one, a package imports only those
 above it in this list:
 
 ```
-wire, replay, hostname, netsim(test-only)
+wire, replay, hostname, userenv
+netsim(test-only)               (userenv)
 handshake                       (wire)
 transport                       (wire, replay, handshake, hostname)
 ssp                             (wire)          -- never transport: it takes a Datagrams
@@ -86,23 +88,25 @@ channel                         (wire)          -- never transport: it takes a D
 agent                           (channel, handshake) -- the bind, pin, replay, relay
 userinput                       ()              -- satisfies ssp.State structurally
 screen                          ()              -- satisfies ssp.State structurally
-render                          (screen)
+render                          (screen, userenv)
 predict                         (screen; golang.org/x/text/width) -- never parses remote output (D9)
 emu                             (screen)
 startup                         ()
 sshconfig                       ()              -- S10: the ssh_config subset
-bootstrap                       (startup, hostname, screen) -- raw bytes; never handshake
+bootstrap                       (startup, hostname, screen, userenv) -- raw bytes; never handshake
 pty                             (startup)
-sandbox, nocore, spawn          ()
+sandbox                         (userenv)       -- the soak build's action only
+nocore, spawn                   ()
 ipc                             (hostname, screen) -- screen.ValidHome only
 install                         (bootstrap)     -- the size bound and InstallPath only
-sshclient                       (sshconfig, bootstrap, agent; x/crypto/ssh) -- S10: mosey's own SSH
+sshclient                       (sshconfig, bootstrap, agent, userenv; x/crypto/ssh) -- S10: mosey's own SSH
 terminal                        (screen)        -- screen.Colors only (G7)
 termkeys                        (gui/keys)      -- the user's own keys; never remote output (D9)
 server                          (all of the above but client, terminal, render)
 client                          (all of the above but server, pty, sandbox, spawn, ipc, emu)
-app                             (client, server, install, bootstrap, sshclient, terminal, nocore, predict, startup)
-cmd/mosey                       (app)
+app                             (client, server, install, bootstrap, sshclient, sshconfig, terminal, nocore, predict, render, sandbox, startup, userenv)
+gui/guienv                      (bootstrap, userenv) -- moseygui's part of the environment
+cmd/mosey                       (app)           -- the only reader of os.Args and os.Environ, with cmd/moseygui
 e2e                             (everything; tests only)
 ```
 
@@ -492,8 +496,26 @@ colours: a GUI's knows them, and `TTY` asks its terminal with OSC 10, 11
 and 4 and a DA1 (`bootstrap.md` §6.2.1). `client.Run` asks it before the
 bootstrap and puts the colours in the `ClientLine` (G7).
 
+**userenv.** Only `cmd/*/main.go` reads `os.Args` and `os.Environ`
+(Dan, 2026-12-03). main gives both to `app.Main(args, environ, opts)`,
+which parses each concern once, in the package that owns it, and passes
+the typed value down as a parameter or a struct field: `userenv.Dirs`
+(home, state, runtime and temporary directories, with their fallbacks),
+`userenv.Login` (user, shell), `userenv.Agent` (`SSH_AUTH_SOCK`),
+`userenv.SearchPath`, `render.ParseCapabilities`, `bootstrap.ClientEnv`,
+`server.ParseEnv` (the launcher's and spawner's `server.Env`, with
+`SSH_CONNECTION` as `server.Reached`), `sandbox.ParseAction` and, for
+moseygui, `guienv.Parse`. `userenv.Environ` stays raw for a child's
+environment and for a lookup of a name that only a config knows
+(ssh_config's `${VAR}`, a `$VAR` agent); the client's has `MOSEY_FROM`
+taken out. No package takes a `getenv` function. A test builds the typed
+value it needs. `internal/userenv`'s `TestOnlyMainReadsTheEnvironment`
+fails `mise run check` on any other read, but for the test helpers it
+lists.
+
 **client.** `Run(ctx, Options{SSH, Version, Terminal, Stderr, Log,
-Getenv, Attach, Name, Upload, Ask, Releases})` for the binary,
+Capabilities, LineEnv, Agent, Dirs, Attach, Name, Upload, Ask,
+Releases})` for the binary,
 `List(ctx, ListOptions)` for `-list` and `Kill(ctx, KillOptions)` for
 `-kill`; `Session{Conn, Server, Credential, Name, Key, Terminal, Log,
 Capabilities, Reconnect}.Run(ctx)` for after the bootstrap, which the
