@@ -8,10 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-	"runtime"
-	"runtime/debug"
 	"strings"
-	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -60,7 +57,7 @@ func childEmu() error {
 		return fmt.Errorf("entering the sandbox: %w", err)
 	}
 	if os.Getenv("MOSEY_SERVER_TEST_CHURN") != "" {
-		testChurn()
+		churnLoop()
 	}
 	return serveEmu(ctx, conn, newEmulator, childLog())
 }
@@ -127,44 +124,6 @@ func childProtoRestart() error {
 		return fmt.Errorf("TCGETS under the sandbox: %w", err)
 	}
 	return ctl.Send(ipc.Exit{Code: ipc.ShellExited, Reason: "restarted"})
-}
-
-// testChurn makes the runtime take its rare paths for as long as the child
-// lives, as the soak build's churn does.
-func testChurn() {
-	go func() {
-		for i := 0; ; i++ {
-			var wg sync.WaitGroup
-			for j := range 32 {
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
-					grow(64 + j*8)
-					time.Sleep(time.Millisecond)
-				}()
-			}
-			wg.Wait()
-			garbage := make([][]byte, 0, 64)
-			for range 64 {
-				garbage = append(garbage, make([]byte, 32<<10))
-			}
-			runtime.KeepAlive(garbage)
-			runtime.GC()
-			if i%10 == 0 {
-				debug.FreeOSMemory()
-			}
-			time.Sleep(100 * time.Millisecond)
-		}
-	}()
-}
-
-func grow(n int) byte {
-	var pad [512]byte
-	pad[n%512] = byte(n)
-	if n == 0 {
-		return pad[0]
-	}
-	return grow(n-1) + pad[n%512]
 }
 
 func requireSeccomp(t *testing.T) {
