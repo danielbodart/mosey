@@ -2792,10 +2792,9 @@ Errors are values (§10.1). `client.Run` matches them with
 
 ### 10.1 The Go interface of `internal/bootstrap`
 
-This replaces the stubs in `internal/bootstrap/*.go` and the one-line
-summary of the package in architecture.md §5. The commit that implements
-it must bring both in line (§15). `bootstrap` imports neither
-`handshake` nor `transport`.
+These are the package's exported names. architecture.md §5 sums the
+package up in one line. `bootstrap` imports neither `handshake` nor
+`transport`.
 
 ```go
 const (
@@ -3004,6 +3003,7 @@ type SSH struct {
 	Batch        bool   // R3's background reconnect never asks (§9.2.2)
 	ForwardAgent bool   // ask for the agent (§8, ssh.md §6.4)
 	Transport    Transport // mosey's own SSH (ssh.md §2.3); a remote destination needs one
+	Environ      userenv.Environ // the client's environment, less MOSEY_FROM (§2.2, §5, §9.2.4)
 }
 
 func (s SSH) Check() error // §2 and §4.1: destination and Server rules
@@ -3014,7 +3014,8 @@ func (s SSH) Command(ctx context.Context, c Config) Cmd // Transport.Exec; local
 func (s SSH) UploadCommand(ctx context.Context, c Config, hash [32]byte, size int64) Cmd
 
 // AgentSocket is §5: the socket to forward, or ok false for agent off.
-func AgentSocket(c Config, getenv func(string) string) (path string, ok bool)
+// agent is SSH_AUTH_SOCK's agent; vars looks up a $VAR.
+func AgentSocket(c Config, agent userenv.Agent, vars userenv.Environ) (path string, ok bool)
 
 // ChooseAddr is §7.2.
 func ChooseAddr(ctx context.Context, line CredentialLine, c Config,
@@ -3025,9 +3026,9 @@ func ChooseAddr(ctx context.Context, line CredentialLine, c Config,
 ProbeLine. `client.Run` also wraps a `*NoLineError` in it when ssh
 exited 126 or 127 (§4.2, §10).
 
-The installer of §4.7.7 is `internal/install` (`install.Run(args,
-getenv, uid) error`). It is a server-side package, and the client never
-imports it.
+The installer of §4.7.7 is `internal/install` (`install.Run(args, home,
+uid) error`). It is a server-side package, and the client never imports
+it.
 
 The implementation also adds these items:
 
@@ -3036,12 +3037,21 @@ The implementation also adds these items:
   for §10's message.
 - `*AddrError`: `ErrBadAddr` with the refused `addr`, its rule and any
   lookup error, for §7.2's message.
-- `ClientEnv`: §6.2's env from the environment. It names what it left
-  out.
-- `SSH.RemoteCommand`: §4.1's one argument.
-- `ExitStatus`, `EnvNames`, `ValidServer` and `ValidEnvValue`.
-- The field sizes (`PublicKeySize` and so on), `TailSize`,
-  `MaxSanitizedLine` and `MaxConfig`.
+- `ClientEnv(userenv.Environ)`: §6.2's env from the environment. It
+  names what it left out.
+- `SSH.RemoteCommand`: §4.1's one argument. `SSH.Probes`: whether the
+  run is §4.7.2's probe.
+- `SplitSSHOptions`: §2's split of the words after `--` at
+  `DESTINATION`.
+- `LocalDestination`, `LocalConfig`: §2.2.
+- `ParseFrom`, `SameHost`: §9.2.4.
+- `ReadList`: §9.4's reading of `-list`'s output.
+- `Transport`, `ExecRequest`, `Cmd` and `ExecCmd`: the seam to mosey's
+  own SSH (`ssh.md` §2.3).
+- `ExitStatus`, `EnvNames`, `ValidServer`, `ValidEnvValue`,
+  `ValidCommand`, `ValidForeground` and `ValidCwd`.
+- The field sizes (`PublicKeySize` and so on), `MaxStartText`,
+  `MaxSessionName`, `TailSize` and `MaxSanitizedLine`.
 
 `Sanitize` returns an `io.WriteCloser`, not an `io.Writer`. It holds a
 rune that is split across two writes for the next write. `Close` writes
@@ -3055,7 +3065,7 @@ any held bytes, escaped.
 |---|---|---|
 | `bootstrap.Version` | 1 | ours (§6.1, `versioning.md` §5: the number names the lines' envelope only; reset from 2 by Dan, 2026-11-17) |
 | `MaxFields` (any line) | 32 | [choice] `versioning.md` §6 |
-| `MaxClientLine` | 8192 B | [derived] §6.2: at most 5902 B used |
+| `MaxClientLine` | 8192 B | [derived] §6.2: at most 6035 B used |
 | `-dir`, `-type` length | 1–1024 B each | [choice] §6.2: macOS `PATH_MAX`; a quarter of termios(3)'s 4096-byte canonical line |
 | `MaxCredentialLine` | 2048 B | [derived] §6.3: at most 1853 B used |
 | `MaxErrorLine` | 256 B, frozen | [choice] §6.4: at most 112 B used by its two fields |
@@ -3080,7 +3090,6 @@ any held bytes, escaped.
 | launcher waits for `Ready` (T2) | 15 s | `server.md` §8 |
 | Dial deadline | 30 s | [derived] = `handshake.CredentialTTL` |
 | UDP port range | 60000–61000 | [mosh-man] |
-| Fresh SSH connection over a mux | about +108 ms, loopback | [S3] E12 |
 | Default size when the terminal says 0 | 80×24 | [choice]; the VT100's |
 | stderr filter line cut | 1024 B | [choice] |
 | Taken-over exit status | 3 | ours |
@@ -3144,8 +3153,8 @@ any held bytes, escaped.
     with `localhost` (kept).
   - A subnet broadcast (taken: the kernel refuses it, §7.2).
   - Link-local, with and without a zoned `hostname`.
-  - `-` with a `hostname` that resolves to `[::, 224.0.0.1, 192.0.2.7]`
-    (picks the last).
+  - No `addr`, with a `hostname` that resolves to `[::, 224.0.0.1,
+    192.0.2.7]` (picks the last).
   - Nothing usable (`ErrBadAddr`).
 - `ReadCredential`:
   - Noise, then the line. The line first.
@@ -3157,10 +3166,11 @@ any held bytes, escaped.
 - ssh option filter: every letter in §2.1's table; clusters, and attached
   and separate arguments; `-A`/`-a` order; refused letters; a missing
   argument.
-- `SSH.Command`: the exact argv for a given `Config`, with and without
-  the 8.7 keywords. Its last element is exactly `exec /bin/sh -c 'exec SERVER
-  --serve'`. Also the `-remote` charset, and a destination that starts
-  with `-`.
+- `SSH.Command` and `SSH.UploadCommand`: the request that reaches the
+  `Transport`. Its remote command is exactly `exec /bin/sh -c 'exec
+  SERVER --serve'`, or the probe, or the upload's. It asks for the agent
+  only when `ForwardAgent` says so, and the upload never asks. Also the
+  `-remote` charset, and a destination that starts with `-`.
 - The remote command under each installed outer shell: sh, bash, zsh,
   fish, tcsh, nu. The test skips each shell that is absent. A missing
   `SERVER` exits 127, a non-executable one exits 126, and `~/` expands.
@@ -3273,26 +3283,24 @@ lands. Put the durations in the commit message. CI runs each for 10 s.
   include lines with and without each. Its `peer-host`, if any, is a
   `hostname` beside a `peer`. A bad one is dropped, and the line
   re-marshals to the line without it.
-- `FuzzParseListLine`: as `FuzzParseSessionLine` for `peer-host`.
 - `FuzzParseListLine`: no panic. Each accepted line re-marshals to the
   identical bytes, less its unknown fields. Every field other than `cmd`
   is printable ASCII with no space. `cmd` is a `cmdtext`, `fg` an
   `fgtext` and `cwd` a `cwdtext`. The seeds include lines with and without
-  each. `FuzzReadList` covers all of `-list`'s output: at most
-  `MaxListed` rows, and no row longer than its fields allow.
+  each. `peer-host` is as for `FuzzParseSessionLine`.
+- `FuzzReadList`: all of `-list`'s output gives at most `MaxListed` rows,
+  and no row is longer than its fields allow.
 - `FuzzListCommand` (`internal/client`): for any string, `-list` shows
-  at most 60 runes and `…`, and each is printable
-  (`unicode.IsPrint`).
+  at most 60 runes and `…`, and each is printable (`unicode.IsPrint`).
 - `FuzzFitText` (`internal/server`): for any name or path, the spawner
-  makes valid UTF-8 within its bound, and an `fgtext` and
-  `cwdtext`. It does not change one that is already within them.
+  makes valid UTF-8 within its bound, and an `fgtext` and `cwdtext`. It
+  does not change one that is already within them.
 
 **End to end, `internal/e2e`:**
 
 - **This machine, no ssh** (§2.2). This test needs no sshd, so it always
   runs on Linux. It runs the real binary with `localhost`, and with the
-  test's own `HOME`,
-  `XDG_RUNTIME_DIR` and `SHELL`.
+  test's own `HOME`, `XDG_RUNTIME_DIR` and `SHELL`.
   - A session starts and predicts (`-predict always`).
   - On SIGHUP it detaches, with a hint that names `localhost`.
   - `-list` shows it as detached. `-s NAME` attaches it again, with its
@@ -3408,7 +3416,8 @@ lands. Put the durations in the commit message. CI runs each for 10 s.
   (`internal/client`, `reconnect_test.go`).
 - **The idle timeout and `-kill`** (§9.3, §9.5). These use an injected
   short `IdleTimeout`, on the spawner with a stub proto
-  (`TestADetachedSessionIsHungUpAfterTheIdleTimeoutAndAnAttachStopsTheClock`,
+  (`TestADetachedSessionIsHungUpAfterTheIdleTimeout`,
+  `TestTheIdleClockRunsOnlyWhileDetachedAndAnAttachStopsIt`,
   `TestKillHangsTheShellUp`, `internal/server`).
 - **Auto-upload through the real sshd** (§4.7). The remote's `HOME` is a
   temporary directory and its `PATH` is the test's own (the throwaway
@@ -3444,14 +3453,14 @@ lands. Put the durations in the commit message. CI runs each for 10 s.
 | A hostile remote sends a very large or endless stdout | `MaxPreamble`, line maxima, and the client kills ssh 10 s after the line |
 | The stdin line attacks the unsandboxed spawner | One grammar, `MaxClientLine` read bound, at most `MaxFields` fields, 30 s deadline, fuzzed, canonical. The spawner drops an unknown field before anything acts on the line. An unknown field marked critical makes it refuse the line |
 | An older peer silently ignores a field that restricts or instructs (`versioning.md` §3) | Every such field is critical (`!`). A peer that does not know the field refuses the line, and does not act without it. Each line's table says which fields are critical and why (§6.2–§6.4, §4.7.2, §9.2.1, §9.4) |
-| A hostile remote injects a session-bind after ssh's | §8's state machine: anything after ssh's own bind means no bind ([S3] E11) |
-| A live ControlMaster carries the bootstrap | Always a fresh connection ([S3] E12, E12b) |
-| The user's config undoes a bootstrap option | Our options come first. The client filters flags that beat `-o` (§2.1, §4.1) |
+| A hostile remote sends its own session-bind | mosey's own SSH makes the bind from its own key exchange and verifies it. The remote sends none (§8, `ssh.md` §6.3) |
+| A live shared connection carries the bootstrap | Each run is a fresh connection. mosey's own SSH shares no connection (§4.1) |
+| The user's config undoes a bootstrap option | `-A` and `-a` win over `-o` (§2.1). The run asks for no pty and no forwarding, whatever the config says (§4.1) |
 | Version skew between client and server | Normal (D8 V1). Nothing compares software versions. The lines' number and the handshake's protocol name only their envelopes (`versioning.md` §5). Each is checked for equality. The handshake checks its protocol inside the authenticated handshake (`transport.md` §3.6), so no one on the path can make two builds disagree about it. A session runs the binary that started it until it ends (§9.2 step 5, `server.md` §2.8) |
 | A stolen client keeps the session | Exclusive attach on each new confirmed login (§9.1, D26). Its background reconnect never takes back a session that another credential holds (§9.2.2) |
 | A hostile server prints escape sequences in `-list`'s names | The client parses each list line against a grammar of printable ASCII, and makes the table layout itself (§9.4, fuzzed) |
 | A hostile server sends a name that is not an `sname` | The CredentialLine refuses it (§6.3), so the client never prints one |
-| A hostile remote steers the client's UDP at a broadcast, multicast or local address | The grammar refuses unspecified, multicast and limited broadcast. §7.2 refuses local directed broadcast, and loopback for a non-loopback destination (threat-model §4.9) |
+| A hostile remote steers the client's UDP at a broadcast, multicast or local address | The grammar refuses unspecified, multicast and limited broadcast. §7.2 refuses loopback for a non-loopback destination, and the kernel refuses a local directed broadcast (threat-model §4.9) |
 | A compromised proto chooses where the client sends UDP | The spawner checks `addr`, `port` and `name` against its own (§4.4 step 3) |
 | Failed bootstraps pile up detached shells | A session with no confirmed credential ends after CredentialTTL (§4.5) |
 | Late remote bytes corrupt the session screen | ssh's stderr after the line goes, filtered, only to the log file (§7.4) |
@@ -3493,10 +3502,6 @@ E. **Old versions of the installed copy.** *Closed by D7 as amended
    replaces it only when it speaks another protocol, so old copies do not
    pile up.
 
-D. **Telling a client taken over long ago** (§9.1). *Answered by the
-   sessions slice.* R3's reconnect gets `taken` from the launcher and
-   says so (§9.2.2), without the address.
-
 F. **A background reconnect that finds its session held by another
    client** (PLAN O15, §9.2.2). For Dan: today it exits as taken over. The
    other option: it takes the session back, as `-s` does.
@@ -3504,113 +3509,58 @@ F. **A background reconnect that finds its session held by another
 G. **Hopping through a login profile that sets `PATH`** (§4.7.9).
    *Closed by Dan, 2026-11-16.* mosey installs to `~/.local/bin/mosey`.
    The stock login profiles put that on `PATH` (Debian and Ubuntu
-   `~/.profile`, Fedora `~/.bashrc`). So hopping works there, and no rc
+   `~/.profile`, Fedora `~/.bashrc`). Thus hopping works there, and no rc
    file needs an edit. NixOS needs mosey from Nix.
+
+H. **Telling a client taken over long ago** (§9.1). *Answered by the
+   sessions slice.* R3's reconnect gets `taken` from the launcher and
+   says so (§9.2.2), without the address. (This was a second "D" until
+   2026-12-03.)
 
 ---
 
 ## 15. Review notes
 
-These are the answers to the review of 2026-11-14. **Elsewhere** lists
-the changes to other files that these answers need. This revision edits
-only this file.
+These are the answers to the review of 2026-11-14, in short. Git history
+has the full text. Where a later decision replaced an answer, the item
+says so.
 
-1. **Orphaned sessions (major). Fixed.** New §4.5 gives the requirement.
-   A `new` session with no confirmed credential ends after CredentialTTL.
-   Proto's `Exit{NoClient}` and the spawner's teardown end it: hang-up,
-   then SIGKILL of shell, proto and emu. `server.md` §2.4 already
-   specifies this. §4.5 adds a spawner-side backstop as a requirement on
-   server.md (question B). §4.3 now says that the client relies on this
-   after a Ctrl-C. In §4.4, a failed stdout write sends SIGTERM to the
-   spawner. §12 adds the abandoned-session e2e test.
-   *Rebutted in part:* the proposal to defer the shell to the first
-   confirmation. The shell's rc files do not run "for a client that never
-   proved it holds sk_C". They run for the SSH login, which already ran
-   them one time to start the launcher, and that login is the user. An
-   early shell start overlaps its start-up with the handshake. To defer
-   it gives nothing that B3 needs.
-2. **Unspecified, multicast and broadcast addresses (major). Fixed.**
-   §6.3's grammar refuses unspecified, multicast and `255.255.255.255`
-   (`ErrBadLine`, fuzzed). §7.2's table refuses the client's own directed
-   broadcasts. It applies every rule to the results of `hostname` too.
-   §12 has the unit, fuzz (`FuzzChooseAddr`) and e2e cases.
-3. **Who writes `addr`, `port`, `swver` (major). Fixed, by a different
-   route.** Proto still sends the whole line in `Credential` (0x30),
-   because `server.md` §3.3 fixes the layout. But the spawner now checks
-   all three against its own state, not only that the line parses (§4.4
-   step 3). `server.md` §3.4 already checks `addr` and `port`; `swver` is
-   new. The effect is what the reviewer asked for. Proto chooses only the
-   four fields that only it knows. A line whose routing fields are
-   different from the spawner's never gets to stdout. The spawner can
-   also rebuild the line from four fields. A check is the smaller change
-   to a layout that is already specified and fuzzed. *Elsewhere:*
-   `server.md` §3.4 adds the `swver` check.
-4. **Resume and exact versions (major). Fixed, with an open question.**
-   §6.4 "Whose version" and §9.2 step 6: a resume is checked against the
-   session's version. The spawner reports this first on `attach.sock`,
-   whose first message is frozen across versions. A `version` refusal on
-   a resume does not start an upload. What an upgraded client does is
-   §14 question A, for the resume slice. *Superseded by D8 V1:* nothing
-   compares software versions now. A launcher attaches a session of any
-   version as it is (§6.4, §9.2 step 5).
-5. **Loopback `addr` and the threat-model requirement (major). Fixed.**
-   §7.2: the client skips a loopback `addr`, unless the destination
-   itself resolves only to loopback. The client then falls back to
-   `hostname`. That fallback must get to the server. So §4.4 adds a
-   requirement on `server.md` §2.2: bind the wildcard for a loopback
-   `SSH_CONNECTION`, as for link-local. §12 adds unit cases and a
-   non-loopback e2e case. The plain fake-ssh test keeps its loopback
-   `SSH_CONNECTION`. This is now correct, because its `hostname` is
-   loopback too.
-   *Elsewhere:* `server.md` §2.2.
-6. **ErrorLine grammar (major). Fixed.** §6.4 freezes the shape:
-   - `eproto` is 1 to 5 digits.
-   - `code` is any lower-case word of 1 to 16 letters.
-   - `MaxErrorLine` = 128 is part of the frozen grammar (the longest line
-     is 100 bytes).
-
-   Unknown codes parse and map to `internal`. §6.1 says that the
-   ErrorLine parser accepts any `proto`.
-7. **Launcher and spawner vs architecture.md (major). Fixed here;
-   architecture.md is elsewhere.** The header names the roles. Each step
-   of §4.4 says which role does it, and cites `server.md` §2.1 and the
-   messages 0x40, 0x41, 0x42 and T1–T3. *Elsewhere:* architecture.md §1
-   and §2 must name the launcher (`mosey --serve`) and the spawner
-   (`mosey --serve=spawner`). They must remove "the spawner detaches with
-   setsid". `server.md` §11 item 1 already lists this. It lands in one
-   commit with the new role of `internal/app/server.go`.
-8. **The Go interface (major). Fixed here; stubs and architecture.md are
-   elsewhere.** New §10.1 gives every exported type, signature and error.
-   These include `ErrorLine`, `Config`, `SSH.Resolve`,
-   `Command(ctx, Config)`, `*RemoteError`, `*NoLineError{Tail, Overflow}`,
-   `*VersionError`, `ErrBadAddr`, `Sanitize` and `ChooseAddr`.
-   *Elsewhere:* the stubs in `internal/bootstrap/` and architecture.md §5
-   change in the same commit, as architecture.md's own rule says. This
-   revision changed only this file.
-9. **Where the client logs (major). Fixed.** New §7.4:
-   - The log is a file under `$XDG_STATE_HOME/mosey/`. If there is no
-     such directory, the client discards the log. It never logs to
-     stderr.
-   - ssh's stderr after the line goes through the §6.5 filter, and goes
-     only to the log.
-   - The proxy note of §7.2 is a message that the client prints before
-     raw mode.
-
-   *Elsewhere:* the `os.Stderr` handler of `internal/app/main.go` changes
-   when the bootstrap lands.
-10. **Exit 127 under csh and nu (major). Fixed, and checked.** Confirmed
-    [shells]: tcsh 6.24.16 and nushell 0.112.2 exit 1 for a missing
-    command. tcsh also exits 1 for a non-executable file. fish 4.7.1
-    exits 127. §4.1 now runs the server through `exec /bin/sh -c 'exec SERVER
-    --serve'`. Under this, all of them exit 127 (and 126). We checked this
-    under bash, tcsh, fish, nushell and zsh, and `~/` still expands.
-    §4.1's charset already needs no quoting inside the single quotes. §12
-    tests each installed shell.
-11. **How to identify a mosey session by its processes, and the
-    `mosey-server` comm (major).** §8 says that under D7 no process has
-    the name `mosey-server`. The spawner's argv (`--serve=spawner`) marks
-    a session as built. The review suggests to set the comm to
-    `mosey-server` with `PR_SET_NAME`. We do not do this: D7 as settled
-    says that no process has that name. Since D28's amendment
-    (2026-11-15), this describes only the current process shape. It does
-    not promise any tool that the shape stays the same.
+1. **Orphaned sessions. Fixed.** §4.5: a `new` session with no confirmed
+   credential ends after CredentialTTL, through proto's `Exit{NoClient}`
+   and the spawner's teardown. §4.5 also puts a backstop on `server.md`
+   (question B). §12 has the abandoned-session test. *Rebutted in part:*
+   to start the shell only after the first confirmation gives nothing that
+   B3 needs. The rc files run for the SSH login, which already ran them to
+   start the launcher, and that login is the user.
+2. **Unspecified, multicast and broadcast addresses. Fixed.** §6.3's
+   grammar refuses them (`ErrBadLine`, fuzzed). §7.2 applies every rule to
+   `hostname`'s results too. The kernel refuses a local directed
+   broadcast (§7.2).
+3. **Who writes `addr` and `port`. Fixed.** Proto still sends the whole
+   line, but the spawner checks the fields that it owns against its own
+   state (§4.4 step 3). Thus proto chooses only the four fields that only
+   it knows. (The review's `swver` field no longer exists: D8 V1.)
+4. **Resume and exact versions.** *Superseded by D8 V1:* nothing compares
+   software versions. A launcher attaches a session of any version with
+   its attach protocol (§6.4, §9.2 step 5).
+5. **Loopback `addr`. Fixed.** §7.2 skips a loopback `addr` unless the
+   destination is loopback, and falls back to `hostname`. §4.4 puts the
+   wildcard bind for a loopback `SSH_CONNECTION` on `server.md` §2.2.
+6. **The ErrorLine grammar. Fixed.** §6.4 freezes its shape: a number of
+   1 to 5 digits, a `code` of 1 to 16 lower-case letters, and the bound.
+   Unknown codes map to `internal`. (The review's bound of 128 bytes later
+   became 256: §6.4.)
+7. **Launcher and spawner. Fixed.** The header names the roles, and each
+   step of §4.4 names the role that does it.
+8. **The Go interface. Fixed.** §10.1.
+9. **Where the client logs. Fixed.** §7.4: a file, never stderr. ssh's
+   stderr after the line goes, filtered, only to the log. The proxy note
+   of §7.2 is a message before raw mode.
+10. **Exit 127 under csh and nu. Fixed, and checked** [shells]. §4.1 runs
+    the server through `/bin/sh`, so every login shell gives 127 and 126.
+    §12 tests each installed shell.
+11. **How to identify a mosey session by its processes.** §8: the
+    spawner's argv (`--serve=spawner`) marks a session. mosey does not set
+    the comm to `mosey-server` (D7). Since D28's amendment (2026-11-15),
+    this describes only the current process shape. It does not promise
+    any tool that the shape stays the same.
