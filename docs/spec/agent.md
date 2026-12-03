@@ -171,11 +171,20 @@ name.
 | Cause | What the client says (once, stderr, before raw mode) |
 |---|---|
 | `forwardagent` no, or `-a` | nothing: the user asked for none |
-| `bootstrap.md` §5's socket is empty (`$SSH_AUTH_SOCK` unset, `$VAR` unset) | `mosey: not forwarding the agent: SSH_AUTH_SOCK is not set` |
+| `bootstrap.md` §5's socket is empty because `$SSH_AUTH_SOCK` is not set | `mosey: not forwarding the agent: SSH_AUTH_SOCK is not set` |
+| `forwardagent $VAR`, and `VAR` is not set | `mosey: not forwarding the agent: VAR is not set` (the name of the variable) |
 | the server refuses the agent request | `mosey: not forwarding the agent: the server refused agent forwarding: <why>` |
 | no verified bind (`ssh.md` §6.5) | `mosey: not forwarding the agent: <reason>` |
-| the pin fails | `mosey: not forwarding the agent: the bind's host key is not in known_hosts for HOST` |
+| the pin fails: no `known_hosts` file exists | `mosey: not forwarding the agent: no known_hosts file lists HOST` |
+| the pin fails: the key is `@revoked` | `mosey: not forwarding the agent: the bind's host key is revoked in FILE` |
+| the pin fails: `known_hosts` lists other keys for the host | `mosey: not forwarding the agent: the bind's host key is not the one known_hosts lists for HOST` |
+| the pin fails: `known_hosts` lists no key for the host | `mosey: not forwarding the agent: the bind's host key is not in known_hosts for HOST` |
 | the server's hello has no agent channel | logged only: the remote mosey forwards no agent |
+
+In the pin lines, HOST is the name that the pin looked up (§2.3): bare,
+or `[host]:port` (`knownhosts.Normalize`). In the first pin line it is
+the host without the port. `agent.Pin` (`internal/agent/pin.go`) makes
+these messages.
 
 With the agent off, the client leaves `ChannelAgent` out of its hello. So
 no agent channel can exist on the connection. The transport drops every
@@ -189,7 +198,7 @@ For each agent channel that the server opens (§4), the client does these
 steps:
 
 1. Connect to the agent socket that `bootstrap.md` §5 chose, within
-   `AgentDialTimeout` = 5 s [choice].
+   `agent.DialTimeout` = 5 s [choice] (`internal/agent/relay.go`).
 2. Write the bind frame, byte for byte.
 3. Read exactly one reply frame within the same 5 s. Its length is at most
    `MaxBindReply` = 4 KiB [choice: the defined replies are 1 byte].
@@ -266,8 +275,8 @@ fixed when the shell started [derived].
 
 **Start of the session.** proto holds each `AgentConn` until the first
 client attaches, or for at most `AgentStartupHold` = 10 s [choice] from
-proto's start. It holds at most `MaxAgentStreams` of them and refuses any
-more. When that client attaches, proto serves the held connections as
+proto's start. It holds at most `channel.MaxStreams` (16,
+`internal/channel/mux.go`) of them and refuses any more. When that client attaches, proto serves the held connections as
 below. When the time is up, proto closes those it still holds.
 
 The reason: the shell starts before the client has finished its
@@ -280,7 +289,8 @@ room to spare.
 
 - no client is attached;
 - the attached connection did not negotiate `ChannelAgent`;
-- `MaxAgentStreams` = 16 [choice] agent channels are already open on it.
+- `channel.MaxStreams` = 16 [choice] agent channels are already open on
+  it (§5.2).
 
 Otherwise proto opens an agent channel (§5). It relays the fd's bytes into
 the channel and the channel's bytes out to the fd, opaque both ways. It
@@ -503,9 +513,9 @@ answers.
 | Name | Value | Provenance |
 |---|---|---|
 | `MaxBindFrame` (was `MaxCaptureFrame`) | 16 KiB | [derived] §2.2 |
-| `AgentDialTimeout` (connect, write the bind, read its reply) | 5 s | [choice] |
+| `agent.DialTimeout` (connect, write the bind, read its reply; `internal/agent/relay.go`) | 5 s | [choice] |
 | `MaxBindReply` | 4 KiB | [choice] |
-| `MaxStreams` per connection | 16 | [choice] |
+| `channel.MaxStreams` per connection (`internal/channel/mux.go`); proto uses it for agent connections too (§4.2) | 16 | [choice] |
 | `SendBuffer`, `RecvBuffer` per stream | 64 KiB each | [choice] |
 | `MaxInFlight` per connection | 32 KiB | [choice] |
 | `MaxData` | 1186 B | [derived] `transport.MaxPayload` − 16 |

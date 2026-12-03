@@ -223,6 +223,7 @@ with the values that `ssh -G` prints for them [ssh]:
 
 | Keyword | Value |
 |---|---|
+| `host` | `Resolved.Host`, the host as typed |
 | `hostname` | `Resolved.HostName` |
 | `port` | `Resolved.Port`, decimal |
 | `user` | `Resolved.User` |
@@ -230,7 +231,7 @@ with the values that `ssh -G` prints for them [ssh]:
 | `identityfile` | one value for each file, in order |
 | `identitiesonly` | `yes` or `no` |
 | `connecttimeout` | seconds, or `none` |
-| `stricthostkeychecking` | as written, or `ask` (the default) |
+| `stricthostkeychecking` | as `ssh -G` prints it: `true` for `yes` or `true`; `false` for `no`, `false` or `off`; `ask` (the default); `accept-new` |
 | `userknownhostsfile` | the files, space-separated, or `none` |
 | `globalknownhostsfile` | the files, space-separated |
 | `proxycommand` | the expanded command, only if set |
