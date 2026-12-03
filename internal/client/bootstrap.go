@@ -102,8 +102,9 @@ func (b *spawn) run(ctx context.Context) (bootstrap.CredentialLine, bootstrap.Co
 		p.stderr.Close()
 	}()
 
-	// One write, before authentication: at most 4 KiB into a 64 KiB pipe,
-	// so it cannot block, and ssh delivers it and then EOF.
+	// One write, before authentication: at most MaxClientLine (8 KiB)
+	// into a 64 KiB pipe, so it cannot block, and ssh delivers it and then
+	// EOF.
 	if _, err := p.stdin.Write(bootstrap.MarshalClientLine(b.line)); err != nil {
 		b.log.Warn("writing the client line", "err", err)
 	}
@@ -210,7 +211,7 @@ func (b *spawn) finishAgent(cmd bootstrap.Cmd, cfg bootstrap.Config, sock string
 
 // pinAndForward pins the bind's host key to known_hosts and, if it holds,
 // sets up forwarding to the agent at sock with the bind (bootstrap.md §8
-// steps 5–7).
+// steps 3–5).
 func (b *spawn) pinAndForward(bind agent.Bind, cfg bootstrap.Config, sock string) {
 	host, port := cfg.Get("hostkeyalias"), 22
 	if host == "" || host == "none" {
