@@ -442,17 +442,17 @@ The client runs one remote command through mosey's own SSH
 exec DESTINATION "exec /bin/sh -c 'exec SERVER --serve'"
 ```
 
-(For `mosey -list`, `--serve=list` replaces `--serve`, §9.4. With no
-`-remote`, the script is §4.7.2's probe, which runs the same flag.)
+For `mosey -list`, `--serve=list` replaces `--serve` (§9.4). With no
+`-remote`, the script is §4.7.2's probe, which runs the same flag.
 
 - **A fresh connection.** Each run is its own SSH connection with its own
-  key exchange. So it has its own session-bind (§8). The cost is one SSH
-  login, once per start or resume.
+  key exchange. Thus it has its own session-bind (§8). The cost is one SSH
+  login for each start or resume.
 - **No pty.** The bootstrap is two lines of protocol, and a pty echoes
   stdin and changes LF to CRLF. The run asks for no pty.
 - **No forwarding of any kind** (threat-model §4.9). The run sends no
   X11, port or tunnel request. It asks for the agent only when §5 says
-  the agent is on (`ssh.md` §6.4), and the upload never asks.
+  the agent is on (`ssh.md` §6.4). The upload never asks.
 - **No local command and no escape character.** mosey's own SSH has
   neither.
 
@@ -468,12 +468,11 @@ wrapper, a missing command exits 127 under sh, bash and fish. But it exits
 exits 1 [shells].
 
 Through the wrapper, all of them exit 127 for a missing file and 126 for
-a file that does not run. This is because the status is `/bin/sh`'s
-[shells: checked under bash, tcsh, fish, nushell and zsh]. The outer
-`exec` keeps the user's shell out of the process tree. The inner `exec`
-makes the launcher the process that sshd waits for. The cost is one
-`/bin/sh` exec, about a millisecond. mosey does not support a host with no
-`/bin/sh`.
+a file that does not run, because the status is `/bin/sh`'s [shells:
+checked under bash, tcsh, fish, nushell and zsh]. The outer `exec` keeps
+the user's shell out of the process tree. The inner `exec` makes the
+launcher the process that sshd waits for. The cost is one `/bin/sh` exec,
+about a millisecond. mosey does not support a host with no `/bin/sh`.
 
 `SERVER` is restricted, for two reasons. First, no outer shell then needs
 quoting (sh, bash, zsh, fish, csh, nu: each takes `'…'` as a literal and
@@ -494,78 +493,78 @@ outer shell above]. `--serve` must be the binary's first argument, because
 
 ### 4.2 Where the server binary comes from
 
-There are two ways. The choice depends on whether the user named a
-binary:
+The choice depends on whether the user named a binary:
 
 - **`-remote PATH` given.** The client uses that file and nothing else. It
-  runs the §4.1 command exactly as slice 1 had it. There is no probe and no
-  upload, because the user has said where mosey is.
+  runs the §4.1 command. There is no probe and no upload, because the user
+  has said where mosey is.
 
   The client reports a missing or unrunnable file from `/bin/sh`'s exit
-  status. That is 127 for a command `/bin/sh` cannot find and 126 for one
-  it cannot run (POSIX). The §4.1 wrapper makes this true for every login
-  shell of the user [shells]. ssh exits with the remote command's status.
-  The client reports 126 or 127 with no protocol line as `ErrNoServer`
-  (§10). A launcher never exits 126 or 127 itself (its failures are exit 1,
-  §4.4), so the two cannot be confused. On macOS, `/bin/sh` is bash 3.2,
-  and its `exec` gives 126 for a missing file too [M: dan-mac, macOS
-  15.7]. The client treats 126 and 127 the same, so this changes nothing.
+  status: 127 for a command that `/bin/sh` cannot find, and 126 for one
+  that it cannot run (POSIX). The §4.1 wrapper makes this true for every
+  login shell of the user [shells]. ssh exits with the remote command's
+  status. The client reports 126 or 127 with no protocol line as
+  `ErrNoServer` (§10). A launcher never exits 126 or 127 itself (its
+  failures are exit 1, §4.4), so the two cannot be confused. On macOS,
+  `/bin/sh` is bash 3.2, and its `exec` gives 126 for a missing file too
+  [M: dan-mac, macOS 15.7]. The client treats 126 and 127 the same, so
+  this changes nothing.
 
   A server of any mosey version serves the client as the client's own
-  version would (D8 V1). A server of another protocol fails the bootstrap
+  version does (D8 V1). A server of another protocol fails the bootstrap
   with one line that names both numbers (§6.4). The client never replaces
   it, because the user named it.
 - **No `-remote` (the default): D7.** The remote command becomes §4.7's
   probe. The probe runs `mosey` on the remote `PATH`, of any version. Else
   it runs `~/.local/bin/mosey` if that file speaks the client's protocol.
-  Otherwise it prints the remote's platform. The client then copies a build
-  to the host, with the user's consent, and starts again once (§4.7). The
-  lines of §6 do not change. The probe asks `~/.local/bin/mosey` with
-  `mosey --serve=protocol`.
+  The probe asks it with `mosey --serve=protocol`. Otherwise the probe
+  prints the remote's platform. The client then copies a build to the
+  host, with the user's consent, and starts again once (§4.7). The lines
+  of §6 do not change.
 
 ### 4.3 The client's process handling
 
 - **No core dumps.** The client makes itself leave no core, and makes
   itself unreadable by the user's other processes (`internal/nocore`,
   `threat-model.md` §4.10). It does this before the one-shot X-Wing key
-  exists, so before anything else holds a secret. On Linux it sets
+  exists, thus before anything else holds a secret. On Linux it sets
   `prctl(PR_SET_DUMPABLE, 0)` and `RLIMIT_CORE` 0. On darwin it sets
   `RLIMIT_CORE` 0.
 
   The reason: the client holds the PSK, the transport keys and the roots
-  for the whole session. A core of it would undo forward secrecy (D8). ssh
-  inherits the rlimit, which costs ssh nothing. `execve` resets `DUMPABLE`
-  for ssh. If either call fails, the client stops before it starts ssh.
+  for the whole session. A core of it would undo forward secrecy (D8). If
+  either call fails, the client stops before it starts ssh.
 - **ssh's stdin** is a pipe. The client writes the ClientLine in one write
   as soon as ssh has started, then closes the pipe. The write occurs before
-  authentication. It cannot block: the line is at most 4 KiB and a pipe
-  holds 64 KiB. ssh delivers the line and then EOF to the remote command.
-- **ssh's stdout** is a pipe that `ReadCredential` reads (§6.5). It is
-  never shown.
+  authentication. It cannot block: the line is at most `MaxClientLine`
+  (8 KiB), and a pipe holds 64 KiB. ssh delivers the line and then EOF to
+  the remote command.
+- **ssh's stdout** is a pipe that `ReadCredential` reads (§6.5). The
+  client never shows it.
 - **ssh's stderr** is a pipe. Until the credential line arrives, the client
   copies it to its own stderr through the filter of §6.5. After the line,
-  it still goes through the same filter, but then only to the client's log
+  it still goes through the same filter, but only to the client's log
   file (§7.4). It never goes to the terminal, which is about to be in raw
   mode under the session's screen.
 
   ssh's stderr is not inherited. It carries the remote's stderr and the
-  server's banner, and D9 says no remote escape sequence reaches the local
-  terminal. mosey's own SSH puts no prompt (no password, passphrase or
-  host-key question: `ssh.md` §4.3, §5.3).
+  server's banner, and D9 says that no remote escape sequence reaches the
+  local terminal. mosey's own SSH shows no prompt (no password, passphrase
+  or host-key question: `ssh.md` §4.3, §5.3).
 - **The local terminal stays cooked** until `transport.Dial` succeeds
-  (§7.3), so §4.7.5's question reads a whole line.
-- **Signals.** Until raw mode, Ctrl-C is a SIGINT to the foreground process
-  group, which is both mosey and ssh. mosey dies with its default action,
-  because nothing *local* needs restoring yet. SIGTERM and SIGHUP cancel
-  the context, which kills ssh (`exec.CommandContext`). By then the far
-  side can have started a session. The client does nothing about it,
-  because §4.5 guarantees that a session nobody connects to ends by itself.
-- **After the line**, ssh should exit within a round trip, because the
-  launcher has exited and closed its fds (§4.4). The client does not wait
-  for ssh before it dials. It reaps ssh in the background. If ssh has not
-  exited 10 s after the line [S3: the deadline of the old bind capture], the client sends
-  SIGTERM, then SIGKILL 1 s later. A non-zero exit after a valid line is
-  logged, not fatal.
+  (§7.3). Thus §4.7.5's question reads a whole line.
+- **Signals.** Until raw mode, Ctrl-C sends SIGINT. mosey dies with its
+  default action, because nothing *local* needs restoring yet. The SSH
+  run is part of the client process, so it ends too. SIGTERM and SIGHUP
+  cancel the context, and the context ends ssh. By then the far side can
+  have started a session. The client does nothing about it, because §4.5
+  makes sure that a session nobody connects to ends by itself.
+- **After the line**, ssh exits within a round trip, because the launcher
+  has exited and closed its fds (§4.4). The client does not wait for ssh
+  before it dials. It reaps ssh in the background. If ssh has not exited
+  10 s after the line [S3: the deadline of the old bind capture], the
+  client sends SIGTERM, then SIGKILL 1 s later. A non-zero exit after a
+  valid line is logged, not fatal.
 
   With the agent on, the client takes the bind from the run before it
   dials, because the Hello depends on it (§7.3, §8). The bind is final
@@ -575,9 +574,9 @@ binary:
 ### 4.4 The server's side, as SSH sees it
 
 This section gives the steps on the far host, in order, and the role that
-does each step. The messages between launcher and spawner are in
-`server.md` §2.1 and §3.3 (`ClientLine` 0x40, `Ready` 0x41, `Failed` 0x42,
-on the socketpair B). The timeouts T1–T3 are in `server.md` §8.
+does each step. `server.md` §2.1 and §3.3 give the messages between
+launcher and spawner (`ClientLine` 0x40, `Ready` 0x41, `Failed` 0x42, on
+the socketpair B). `server.md` §8 gives the timeouts T1–T3.
 
 1. **Launcher.** Read stdin **to EOF**, at most 8193 bytes, within T1 =
    30 s [derived: `handshake.CredentialTTL`; the client writes the line
@@ -600,12 +599,12 @@ on the socketpair B). The timeouts T1–T3 are in `server.md` §8.
      (`ParseCredentialLine`) and re-marshal to the same bytes. It must
      carry exactly the spawner's own advertised `addr` (or none), its own
      bound `port` and the session's `name` (`server.md` §3.4). Proto
-     chooses only `credid`, `sid`, `psk` and `public`, the four things
+     chooses only `credid`, `sid`, `psk` and `public`, the four values
      that only proto knows. Thus a compromised or buggy proto cannot
      choose where the client sends UDP.
    - Only then start the login shell with the line's environment (§6.2).
-     Type a `type`'s text when the shell has written its first output
-     (§9.2.3). Send `Ready` (0x41) with the line.
+     If the line has a `type`, type its text when the shell has written
+     its first output (§9.2.3). Send `Ready` (0x41) with the line.
 4. **Launcher.** Write the line from `Ready` to stdout in **one** write.
 5. **Launcher. Detach.** No process of the session may keep fds 0, 1 or 2
    of the SSH session open. The process that ssh started must **exit 0**.
@@ -615,14 +614,14 @@ on the socketpair B). The timeouts T1–T3 are in `server.md` §8.
 
    The process that sshd started is usually a session leader already.
    sshd makes the login shell one, and the shells `exec` down to the
-   launcher (§4.1). So it cannot `setsid` itself. That is why the spawner
-   is a separate process, started with `Setsid` in step 2 ([S4] §3.10 did
-   this with `setsid -f`; [S3]'s `moseys` with `SysProcAttr{Setsid: true}`
-   and a pipe for the line). See open question 5.
+   launcher (§4.1). Thus it cannot `setsid` itself. For this reason the
+   spawner is a separate process, started with `Setsid` in step 2 ([S4]
+   §3.10 did this with `setsid -f`; [S3]'s `moseys` with
+   `SysProcAttr{Setsid: true}` and a pipe for the line).
 6. **Launcher.** Before it exits, the launcher writes human-readable
-   errors to stderr, prefixed `mosey --serve: `. These are what the user
-   reads. The spawner never writes to ssh's pipes. It logs to its session
-   log (`server.md` §6.4).
+   errors to stderr, prefixed `mosey --serve: `. The user reads these. The
+   spawner never writes to ssh's pipes. It logs to its session log
+   (`server.md` §6.4).
 
 On any failure in steps 1 to 3, the launcher:
 
@@ -645,8 +644,8 @@ sends to. Otherwise it binds the wildcard address (`server.md` §2.2).
 spawner advertises it but binds the wildcard. It already does this for
 link-local. SSH reached over a local forward or tunnel shows a loopback
 `SSH_CONNECTION`. The client then falls back to `hostname` (§7.2), and a
-socket bound to 127.0.0.1 would never see its packets. In the same way,
-the spawner advertises `-`, never an address that the client must refuse
+socket bound to 127.0.0.1 never sees its packets. In the same way, the
+spawner advertises `-`, never an address that the client must refuse
 (§6.3: unspecified, multicast, limited broadcast).
 
 ### 4.5 A session nobody connects to
@@ -659,30 +658,31 @@ runs its teardown (`server.md` §2.4). The teardown closes C and hangs up
 the pty, so the shell gets SIGHUP. After their grace periods, it SIGKILLs
 the shell's pid, proto and emu, then exits.
 
-So a bootstrap that never finishes leaves nothing running for longer than
-about 30 s plus the teardown's grace periods. Examples are UDP blocked,
-Ctrl-C after the line, a client crash, or a failed write by the launcher.
+Thus a bootstrap that never finishes leaves nothing running for longer
+than about 30 s plus the teardown's grace periods. Examples are UDP
+blocked, Ctrl-C after the line, a client crash, or a failed write by the
+launcher.
 
 **Requirement on `server.md`** (a backstop, not yet there): the spawner
 also ends the session if proto has not told it of a first confirmation
 within CredentialTTL + 10 s of `Ready` [choice: a margin for the teardown
 and clock granularity]. This needs one more proto → spawner message
 (`Attached`, no payload). Without it, a proto that hangs before
-confirmation holds a shell forever. Until server.md adds it, proto's
+confirmation holds a shell for ever. Until server.md adds it, proto's
 `NoClient` is the only rule. The e2e test of §12 checks that rule.
 
 The shell starts *before* the first confirmation, at step 3, on purpose.
 Its start-up (rc files, often hundreds of milliseconds) overlaps the
-client's handshake. The exception is a `type`, whose `Ready` waits for the
-shell's first output (§9.2.3). A later start would not protect anything.
+client's handshake. The exception is a `type`: its `Ready` waits for the
+shell's first output (§9.2.3). A later start does not protect anything.
 The user's rc files have already run once for the same SSH login, because
 sshd ran `SHELL -c` to start the launcher (§6.5 exists because rc files
 print). And that login is the user. See the review notes (§15).
 
 **Environment for the shell.** sshd's `SSH_AUTH_SOCK` (if any) dies with
-the bootstrap connection. So the spawner never passes it to the shell.
+the bootstrap connection. Thus the spawner never passes it to the shell.
 With `!agent=yes`, the shell gets mosey's own socket instead (`agent.md`
-§4.1). Other session variables are `server.md`'s concern.
+§4.1). `server.md` gives the other session variables.
 
 **Known hazard (fixed where the user lingers).** With systemd-logind's
 `KillUserProcesses=yes`, the detached session is killed when the SSH
@@ -692,10 +692,10 @@ moves itself into a scope in the user's manager,
 `mosey-session-<pid>.scope`. It does this whenever that manager lives at
 least as long as the login (`server.md` §2.1 step 4.2). For an ssh login,
 that is only when the user lingers (`loginctl enable-linger`). Otherwise
-the manager stops soon after the login ends and would take the session
-with it.
+the manager stops soon after the login ends and takes the session with
+it.
 
-So with linger, a session survives `KillUserProcesses=yes`. Without
+Thus with linger, a session survives `KillUserProcesses=yes`. Without
 linger, the hazard stays, and the user's remedy is to enable linger.
 mosey does not enable linger itself, because linger keeps the user's whole
 manager running from boot.
@@ -705,18 +705,18 @@ manager running from boot.
 D7 sends the client's own file when the remote runs the client's OS and
 architecture. When it does not (a Mac client, a Linux server), the client
 fetches the release of **its own version** for the remote's platform. For
-that, the client must compute the file's name from three things that it
-already knows. So this section fixes the name, and `ci.yml`'s release job
-produces exactly this [choice]:
+that, the client must compute the file's name from three values that it
+already knows. Thus this section fixes the name, and `ci.yml`'s release
+job makes exactly this [choice]:
 
 - **Where.** Every release is a GitHub Release on
   `github.com/danielbodart/mosey`. CI makes it from a green trunk commit
   (D10) and tags it `v<V>`. `V` is `scripts/version.sh`'s
-  `MAJOR.COMMITS.RUN`. It is byte-for-byte what `mosey -version` prints for
-  every binary in the release. This is because each binary is stamped from
-  `scripts/version.sh` run on the same commit in the same CI run. Before it
-  publishes, the release job runs the linux/amd64 binary and checks that it
-  prints `V`. It cannot run the others, so it checks that each of them
+  `MAJOR.COMMITS.RUN`. It is byte for byte what `mosey -version` prints
+  for every binary in the release, because `scripts/version.sh` stamps
+  each binary from the same commit in the same CI run. Before it
+  publishes, the release job runs the linux/amd64 binary and checks that
+  it prints `V`. It cannot run the others, so it checks that each of them
   contains `V`'s bytes.
 - **The binaries.** One asset per platform, named
   `mosey-<V>-<os>-<arch>`, with `os` ∈ {`linux`, `darwin`} and `arch` ∈
@@ -758,7 +758,7 @@ produces exactly this [choice]:
   attestations are for a person who checks a download by hand, with `gh
   attestation verify FILE --repo danielbodart/mosey`. The client does not
   fetch or check them (§4.7.4, §14 question C).
-- **So** the binary for `os/arch` at version `V` is
+- **Thus** the binary for `os/arch` at version `V` is
   `https://github.com/danielbodart/mosey/releases/download/v<V>/mosey-<V>-<os>-<arch>`.
   Its hash is the line of
   `https://github.com/danielbodart/mosey/releases/download/v<V>/SHA256SUMS`
@@ -768,33 +768,35 @@ produces exactly this [choice]:
   own, made by `github-actions[bot]`. That commit's one parent is the
   trunk commit, and it adds one file, `nix/release.json`:
   `{"version": V, "assets": {SYSTEM: {"url": …, "hash": "sha256-<SRI>"}}}`.
-  The file has an entry for each of the Nix systems `x86_64-linux`,
-  `aarch64-linux`, `x86_64-darwin` and `aarch64-darwin` (`linux-amd64`,
-  `linux-arm64`, `darwin-amd64`, `darwin-arm64`). Each URL is the asset
-  above. Each hash is its `SHA256SUMS` line in SRI form
-  (`scripts/release-json.sh`). Only the tag is pushed; no branch has the
-  commit. A release with a `moseygui` asset also has the key `"gui"`, with
-  the same shape, for the Nix systems that moseygui is built for (today
-  `x86_64-linux`). A release from before moseygui has no `"gui"` key.
+  - The file has an entry for each of the Nix systems `x86_64-linux`,
+    `aarch64-linux`, `x86_64-darwin` and `aarch64-darwin` (`linux-amd64`,
+    `linux-arm64`, `darwin-amd64`, `darwin-arm64`).
+  - Each URL is the asset above. Each hash is its `SHA256SUMS` line in
+    SRI form (`scripts/release-json.sh`).
+  - Only the tag is pushed. No branch has the commit.
+  - A release with a `moseygui` asset also has the key `"gui"`, with the
+    same shape, for the Nix systems that moseygui is built for (today
+    `x86_64-linux`). A release from before moseygui has no `"gui"` key.
 
   `flake.nix`'s package is that asset, fetched and installed as
-  `bin/mosey` with version `V`. So `github:danielbodart/mosey/v<V>` gives
-  the release's own binary. Where `"gui"` has the system, the flake also
-  has the package `moseygui`: that asset, patched for Nix's loader, with
-  the release's `mosey` next to it (`flake.nix` says why). A flake sees its commit, never its tag, so the
-  version must be in the tree. On trunk there is no file and no package.
-  The last release before a commit is the newest tag whose parent is an
-  ancestor of that commit (`scripts/last-release.sh`). For the tags made
-  before this, the tag's own commit must be the ancestor.
-  `scripts/release-due.sh` diffs from that parent.
+  `bin/mosey` with version `V`. Thus `github:danielbodart/mosey/v<V>`
+  gives the release's own binary. Where `"gui"` has the system, the flake
+  also has the package `moseygui`: that asset, patched for Nix's loader,
+  with the release's `mosey` next to it (`flake.nix` says why). A flake
+  sees its commit, never its tag, so the version must be in the tree. On
+  trunk there is no file and no package. The last release before a commit
+  is the newest tag whose parent is an ancestor of that commit
+  (`scripts/last-release.sh`). For the tags made before this, the tag's
+  own commit must be the ancestor. `scripts/release-due.sh` diffs from
+  that parent.
 
 **How the release job makes them.** The job lays out the binaries and
 checks their versions. Then it attests each binary in a separate step
 (`actions/attest-build-provenance`). Every action in every workflow is
 pinned by commit, and `scripts/actions-pinned.sh` refuses a tag. The
 reason: the release job holds the OIDC token that signs as this
-repository's release workflow. That is the identity that `gh attestation
-verify --repo danielbodart/mosey` trusts, and the job attests what the
+repository's release workflow. `gh attestation verify --repo
+danielbodart/mosey` trusts that identity, and the job attests what the
 build job made.
 
 Only then does the job create the release. A failure at any of these
@@ -806,18 +808,15 @@ releases queue behind one another.
 
 Why bare files: then the hash in `SHA256SUMS` is the hash of the exact
 bytes that the client sends and the remote installs at
-`~/.local/bin/mosey`. So one hash is checked on download, after the copy,
-and against a file already there. Also, the client needs no archive parser
-for a file from the network [derived]. Why the version in the name: a
-downloaded file says what it is.
+`~/.local/bin/mosey`. Thus one hash is checked on download, after the
+copy, and against a file already there. Also, the client needs no archive
+parser for a file from the network [derived]. Why the version in the
+name: a downloaded file says what it is.
 
 The auto-upload slice owns the map from the remote's `uname -s` and
-`uname -m` to `os` and `arch`, and also the download. The map is `Linux`
-→ `linux`, `Darwin` → `darwin`, `Android` → `android`, `x86_64` →
-`amd64`, `aarch64` and `arm64` → `arm64`. Anything else has no asset.
-There is no `android-amd64` asset.
+`uname -m` to `os` and `arch` (§4.7.3), and also the download.
 
-An Android host says `Linux` to `uname -s`, so the probe asks
+An Android host says `Linux` to `uname -s`. Thus the probe asks
 `uname -o` too, and sends `Android` when that says `Android`. The
 `linux-<arch>` build does not run in Termux (Dan's phone, 2026-11-27).
 Termux runs every program through Android's linker, and the linker loads
@@ -828,7 +827,7 @@ is static, of type `ET_EXEC`, so the upload fails with
 An Android client, whose `runtime.GOOS` is `android`, never sends itself
 to a `linux` host.
 
-`SHA256SUMS` comes over HTTPS from the same release. So it catches
+`SHA256SUMS` comes over HTTPS from the same release. Thus it catches
 corruption and a wrong file, but not a compromised GitHub account or CI.
 A client check of the build attestation too is §14 question C, parked. A
 client of a development build (`dev`, or a local build's timestamp patch)
@@ -849,20 +848,19 @@ The host's mosey is, in this order:
    The non-login `ssh host cmd` that runs the probe may not have
    `~/.local/bin` on `PATH`.
 
-The client copies a static build to `~/.local/bin/mosey` in two cases.
-Either there is no host mosey, or `~/.local/bin/mosey` (found either way)
-speaks another protocol than the client (§4.7.2). The copy is
-hash-checked. The client asks the first time. It never replaces a file
-that someone else owns (Dan, 2026-11-16: "On a protocol mismatch, mosey
-replaces that file after asking"). A `mosey` on `PATH` anywhere else is
-never replaced. Nothing here changes the lines of §6 or what a server does
-when it runs.
+The client copies a static build to `~/.local/bin/mosey` in two cases:
+there is no host mosey, or `~/.local/bin/mosey` (found either way) speaks
+another protocol than the client (§4.7.2). The copy is hash-checked. The
+client asks the first time. It never replaces a file that someone else
+owns (Dan, 2026-11-16: "On a protocol mismatch, mosey replaces that file
+after asking"). It never replaces a `mosey` elsewhere on `PATH`. Nothing
+here changes the lines of §6 or what a server does when it runs.
 
 Why `~/.local/bin` (Dan, 2026-11-16, closing §14 question G): it is the
 one directory that the stock login profiles already put on `PATH` when it
 exists. These are Debian's and Ubuntu's `~/.profile` and Fedora's
-`~/.bashrc`; the XDG Base Directory spec names it for user executables.
-So a session served from it can hop on with no rc file edited (§4.7.9).
+`~/.bashrc`. The XDG Base Directory spec names it for user executables.
+Thus a session served from it can hop on with no rc file edited (§4.7.9).
 
 ```
 client                                                     far host
@@ -892,10 +890,10 @@ probes:
 - `mosey -list DEST` (`--serve=list`, §9.4);
 - `mosey -kill NAME DEST` (`--serve=kill`, §9.5).
 
-The probe runs the host's mosey with the flag of that command. So all of
-them find a host whose only mosey is the one that D7 put in
-`~/.local/bin/`. **Only the three that the user typed to get a session
-upload.** When the probe answers `MOSEY-PROBE`:
+The probe runs the host's mosey with the flag of that command. Thus all
+of them find a host whose only mosey is the one that D7 put in
+`~/.local/bin/`. **Only the three commands that the user types to get a
+session upload.** When the probe answers `MOSEY-PROBE`:
 
 | Command | What the client does |
 |---|---|
@@ -929,7 +927,7 @@ exec /bin/sh -c 'b="$HOME/.local/bin"; f="$b/mosey"; p=$(command -v mosey 2>/dev
 
   "Other than" compares, as strings, the path that `command -v` printed
   with `$HOME/.local/bin/mosey`. This is what `PATH` resolved to, not what
-  a link points at. So a different spelling makes `~/.local/bin/mosey`
+  a link points at. Thus a different spelling makes `~/.local/bin/mosey`
   count as another `PATH` mosey. Examples are a `HOME` with a trailing
   slash, or a `PATH` that names the directory with one. The probe then
   execs that file as it is, and the client reports one of another protocol
@@ -947,7 +945,7 @@ exec /bin/sh -c 'b="$HOME/.local/bin"; f="$b/mosey"; p=$(command -v mosey 2>/dev
     portable way for `/bin/sh` to read a mode. A directory that `ls` cannot
     read counts as writable.
 
-  So the probe never asks a file from a place that the installer would
+  Thus the probe never asks a file from a place that the installer would
   refuse to write. And nobody but the user (or root) can swap the file
   between the checks and the exec. The probe asks the file
   `--serve=protocol` (server.md §1), with stdin on `/dev/null` and stderr
@@ -960,23 +958,23 @@ exec /bin/sh -c 'b="$HOME/.local/bin"; f="$b/mosey"; p=$(command -v mosey 2>/dev
   (§4.7.5, §4.7.7), even when `PATH` found it.
 - **A `~/.local/bin/mosey` on `PATH` that fails those rules** is exec'd as
   it is, as any other `PATH` mosey is. An example is a symlink, which the
-  user made and mosey never would. The installer would refuse to replace
+  user made and mosey never makes. The installer would refuse to replace
   it, so an offer to replace it would only fail. Also, the user's `PATH`
-  chose it. If it is not on `PATH`, the probe does not run it at all, as
-  before.
+  chose it. If it is not on `PATH`, the probe does not run it at all.
 - **`--serve=protocol`** prints one line: the bootstrap line version
   (§6.1) and the handshake protocol (`transport.md` §2.3), as decimals with
   a space between them. That is `1 1` now. Every mosey answers it the same
   way for ever (D8 V1). Each number names only its layer's envelope
-  (`versioning.md` §5). So a copy of any later release gives the same
+  (`versioning.md` §5). Thus a copy of any later release gives the same
   answer until an envelope changes. The attach protocol (§9.2.1) is not in
   it, because only server binaries on one host speak it, never the client.
 - **Neither:** one `MOSEY-PROBE` line on stdout, then exit 0. The line does
   not say whether a `~/.local/bin/mosey` was there that the probe could not
   use. The install is the same either way: the installer replaces the
   user's own regular file and names what it refuses (§4.7.7). One question
-  covers both (§4.7.5). The probe never exits 126 or 127 itself. So
-  `ErrNoServer` from an exit status means only what it meant in slice 1.
+  covers both (§4.7.5). The probe never exits 126 or 127 itself. Thus an
+  exit status of 126 or 127 means that the mosey which the probe exec'd
+  does not run (§10).
 - **`command -v` and `test -O`.** `command -v` is POSIX. `test -O` is not,
   but dash, bash, BusyBox ash and the BSD and macOS `/bin/sh` all have it.
   With a `/bin/sh` that does not have it, the test is false. Then the probe
@@ -985,15 +983,16 @@ exec /bin/sh -c 'b="$HOME/.local/bin"; f="$b/mosey"; p=$(command -v mosey 2>/dev
   why it cannot.
 - **Quoting.** The text inside the single quotes has no `'`, no `\`, no
   `!` and no newline. fish reads `\'` and `\\` inside single quotes, and
-  csh refuses a newline inside quotes. So every login shell of §4.1 passes
-  the text to `/bin/sh` unchanged [shells: run under each in §12's test].
-- **Cost.** With a `mosey` on `PATH` elsewhere: one exec of `/bin/sh` more
-  than slice 1's command. Otherwise: three execs of `ls` and, with a
-  `~/.local/bin/mosey`, one of `mosey --serve=protocol` (a Go binary's
-  start, a few milliseconds). No extra round trip.
+  csh refuses a newline inside quotes. Thus every login shell of §4.1
+  passes the text to `/bin/sh` unchanged [shells: run under each in §12's
+  test].
+- **Cost.** With a `mosey` elsewhere on `PATH`: one exec of `/bin/sh` more
+  than the `-remote` command of §4.1. Otherwise: three execs of `ls` and,
+  with a `~/.local/bin/mosey`, one of `mosey --serve=protocol` (a Go
+  binary's start, a few milliseconds). No extra round trip.
 
-**The probe line.** `ReadCredential` (§6.5) reads it like our other lines,
-and it is fuzzed with them:
+**The probe line.** `ReadCredential` (§6.5) reads it as it reads our
+other lines, and it is fuzzed with them:
 
 ```
 probe-line = "MOSEY-PROBE" SP "1" *(SP field) LF     ; §6.1, fields in key order
@@ -1006,9 +1005,9 @@ probe-line = "MOSEY-PROBE" SP "1" *(SP field) LF     ; §6.1, fields in key orde
 
 At most 163 bytes [derived: 11, SP, 5 digits, ` machine=` 9 and 64,
 ` system=` 8 and 64, LF]; **`MaxProbeLine` = 256** [choice: room for
-fields a later release adds]. The line is canonical as §6.1 asks. The
-shell itself prints the fields in key order, so the script stays the one
-line above. `ReadCredential` returns the line as a `*NoServerError`
+fields that a later release adds]. The line is canonical as §6.1 asks.
+The shell itself prints the fields in key order, so the script stays the
+one line above. `ReadCredential` returns the line as a `*NoServerError`
 (`errors.Is(err, ErrNoServer)`) that carries the fields. If `uname` prints
 a space or something longer, the line does not parse, and the result is
 `ErrBadLine`. A host that odd has no release asset anyway.
@@ -1027,10 +1026,11 @@ it.
 
 The matches are exact and case-sensitive [derived from uname(1) on Linux
 and macOS]. `Android` comes from `uname -o` (§4.7.2) and takes `arm64`
-only. For anything else: `mosey: DEST is SYSNAME MACHINE, which mosey has no build
-for`. A `darwin` remote gets the darwin build: the macOS server runs
-under its Seatbelt sandbox (D22, `server.md` §10). An `android` remote
-runs the server, because the Android kernel is Linux.
+only. There is no `android-amd64` asset. For anything else: `mosey: DEST
+is SYSNAME MACHINE, which mosey has no build for`. A `darwin` remote gets
+the darwin build: the macOS server runs under its Seatbelt sandbox (D22,
+`server.md` §10). An `android` remote runs the server, because the
+Android kernel is Linux.
 
 #### 4.7.4 Which file is sent
 
@@ -1040,7 +1040,7 @@ runs the server, because the Android kernel is Linux.
   That is the running image, even if a package upgrade has replaced the
   path since. On other systems it reads through `os.Executable`. A
   non-dumpable process may open its own `/proc/self/exe` (the kernel lets
-  a process inspect itself). So §4.3's `PR_SET_DUMPABLE 0` does not stop
+  a process inspect itself). Thus §4.3's `PR_SET_DUMPABLE 0` does not stop
   it.
 
   The client reads the file whole, at most `MaxBinary` = 128 MiB [choice;
@@ -1075,15 +1075,15 @@ runs the server, because the Android kernel is Linux.
     asset's name must be there.
   - The binary's SHA-256 must equal that line's, and its length must be
     non-zero, **before** the client sends anything to the far host.
-  - A 404 on either file: `mosey: there is no release vV on GitHub to fetch mosey for
-    OS/ARCH from`.
-  - Any other failure, offline included: `mosey: fetching
-    mosey V for OS/ARCH from GITHUB-URL: ERR`, followed by the same advice
-    as for a development build.
+  - A 404 on either file: `mosey: there is no release vV on GitHub to
+    fetch mosey for OS/ARCH from`.
+  - Any other failure, offline included: `mosey: fetching mosey V for
+    OS/ARCH from GITHUB-URL: ERR`, followed by the same advice as for a
+    development build.
   - Nothing is cached locally. A second host of the same platform
     downloads again (§14 question D).
 
-  What this proves: the bytes are the ones that the release lists. So it
+  What this proves: the bytes are the ones that the release lists. Thus it
   catches corruption and a wrong file. It does not prove that CI made
   them. The release's build attestation (§4.6) would prove that, but the
   client does not check it (§14 question C, parked: sigstore-go, which did
@@ -1105,8 +1105,7 @@ use:
 | `no` | never copy: `mosey: DEST has no mosey: install it there, or run without -upload=no` |
 
 **The question** goes on stderr while the terminal is still cooked
-(§4.3). It comes after the probe's ssh has exited, so no ssh reads
-`/dev/tty`:
+(§4.3). It comes after the probe's run has ended:
 
 ```
 mosey: DEST has no mosey this one can use. Copy this one (OS/ARCH, N.N MB) to ~/.local/bin/ there? [y/N] 
@@ -1123,7 +1122,7 @@ destination as typed, its version, the platform mapped through §4.7.3),
 never a remote string.
 
 **The first time** is per `user@hostname:port`, as the config resolved them
-(§3; `user`, `hostname` and `port`). So an alias and its target are one
+(§3; `user`, `hostname` and `port`). Thus an alias and its target are one
 host, and two accounts on one host are two. It is not per version. A
 remembered host is a line in `$XDG_STATE_HOME/mosey/upload-hosts` (else
 `~/.local/state/mosey/`), beside the log (§7.4). The file:
@@ -1145,7 +1144,7 @@ requires (§4.3: stdin and stdout must be one).
 
 #### 4.7.6 The upload
 
-The upload uses the same ssh as §4.1, with every option the same (one
+The upload uses the same SSH run as §4.1, with every option the same (one
 fresh connection, nothing forwarded). Its remote command is this (`HASH`
 as 64 lower-case hex digits, `SIZE` in decimal):
 
@@ -1156,8 +1155,7 @@ exec /bin/sh -c 'umask 077; d="$HOME/.local/bin"; mkdir -p "$d" || exit 1; t=$(m
 - **stdin is the binary**, written whole and then closed. Nothing else
   goes on stdin. The client drains ssh's stdout (at most 64 KiB, then
   discarded), because rc files print. ssh's stderr goes to the user
-  through §6.5's filter. That is how the user reads the installer's
-  refusals.
+  through §6.5's filter. Thus the user reads the installer's refusals.
 - **`umask 077`**: every directory and file that the shell makes is the
   user's alone. This includes `~/.local` and `~/.local/bin` when they are
   missing. A `~/.local/bin` made here gets on `PATH` at the user's next
@@ -1174,13 +1172,13 @@ exec /bin/sh -c 'umask 077; d="$HOME/.local/bin"; mkdir -p "$d" || exit 1; t=$(m
   `--serve=install` (§4.7.7). This proves that the file runs on that host.
   Also, the checks are Go's, not those of the host's `sha256sum` or
   `shasum` (macOS has no `sha256sum`). A copy cut short in transit does
-  not start, because its ELF segments run past the end of the file. So it
-  installs nothing. A copy that starts hashes its own file through the
+  not start, because its ELF segments run past the end of the file. Thus
+  it installs nothing. A copy that starts hashes its own file through the
   descriptor that it checks, and refuses any byte that differs.
 
   This catches a copy damaged in transit or left half-written by a crash.
   It does not catch a copy that a process which runs as the user replaced
-  on the far host. Such a process could make the installer say anything.
+  on the far host. Such a process can make the installer say anything.
   The check runs on the far side, by the file that it checks, and the
   client never checks what is installed (T12, threat-model §4.13).
 - **`rm -f "$t"`** runs after the installer, whatever its result. After a
@@ -1218,10 +1216,10 @@ from the network. It does these steps in order:
    must resolve to a directory owned by the user. Neither the group nor
    others may have write access to it.
 4. **`~/.local/bin`.** Created 0700 if absent. Then the installer opens it
-   relative to its parent's descriptor with `O_NOFOLLOW | O_DIRECTORY`. So
-   it refuses a symlink (`ELOOP` or `ENOTDIR`), and nothing planted can
-   send the install to another place. It must be owned by the user, and
-   neither the group nor others may have write access to it. The usual
+   relative to its parent's descriptor with `O_NOFOLLOW | O_DIRECTORY`.
+   Thus it refuses a symlink (`ELOOP` or `ENOTDIR`), and nothing planted
+   can send the install to another place. It must be owned by the user,
+   and neither the group nor others may have write access to it. The usual
    0755 is fine.
 5. **The upload.** The installer opens `TEMP`'s last component relative to
    `~/.local/bin` with `O_NOFOLLOW`. Through that one descriptor, it checks
@@ -1251,18 +1249,18 @@ from the network. It does these steps in order:
    threat-model §4.11), so they are the old binary too.
 
 Every step works through the descriptors of the step before (`openat`,
-`mkdirat`, `fstatat`, `renameat`). So no directory is looked up twice, and
-no symlink can redirect a step. The one name looked up twice is TEMP, by
-the rename, inside `~/.local/bin`, which only the user can write. Step 7's
-inode check catches a swap there after the fact. On success: exit 0 and
-nothing on stdout. On any refusal: one line on stderr,
+`mkdirat`, `fstatat`, `renameat`). Thus no directory is looked up twice,
+and no symlink can redirect a step. The one name looked up twice is TEMP,
+by the rename, inside `~/.local/bin`, which only the user can write. Step
+7's inode check catches a swap there after the fact. On success: exit 0
+and nothing on stdout. On any refusal: one line on stderr,
 `mosey --serve=install: WHAT`, which names the path and the rule, and
 exit 1.
 
 Other users: `~/.local/bin` is under the user's home, and every directory
-on the path to it is the user's alone. So another user can neither plant
-nor replace a file there. The same user can (threat-model T12). That is
-why the copy is never a trust anchor (S7 §10, threat-model §4.13).
+on the path to it is the user's alone. Thus another user can neither plant
+nor replace a file there. The same user can (threat-model T12). For this
+reason the copy is never a trust anchor (S7 §10, threat-model §4.13).
 
 #### 4.7.8 Starting again
 
@@ -1270,9 +1268,9 @@ After a 0 exit, the client runs §4.1 once more, with the probe, the same
 config and the **same** ClientLine. Its one-shot key was never used,
 because no launcher read the first line. Also, the key is public: B3
 needs SSH to be authentic, not confidential. If this second probe also
-says `MOSEY-PROBE`, the client stops: `mosey: copied mosey to DEST, but it is
-still not found there` (no loop). Any other result proceeds or fails
-exactly as a first attempt would.
+says `MOSEY-PROBE`, the client stops: `mosey: copied mosey to DEST, but it
+is still not found there` (no loop). Any other result proceeds or fails
+exactly as a first attempt does.
 
 #### 4.7.9 Hopping on
 
@@ -1282,7 +1280,7 @@ puts `~/.local/bin` on `PATH`. The stock profiles do this when the
 directory exists: Debian's and Ubuntu's `~/.profile`, Fedora's
 `~/.bashrc` (Dan, 2026-11-16, closing §14 question G). No rc file is
 edited. A `~/.local/bin` that the install made is there before the
-session's login shell starts (§4.7.8 starts again after the install). So
+session's login shell starts (§4.7.8 starts again after the install). Thus
 that shell's profile sees it. Any other shell already open on the host
 sees it at its next login.
 
@@ -1304,8 +1302,8 @@ The first session on a host with no mosey costs three SSH logins (probe,
 upload, start) in place of one. It also costs one prompt, the first time
 ever per host. Every later session costs one login, whichever client
 version runs it. A client upgrade does not touch the host. A host keeps
-its mosey until Nix, a package or the user replaces it. For
-`~/.local/bin/mosey`, a client of another protocol can also replace it.
+its mosey until Nix, a package or the user replaces it. A client of
+another protocol can also replace `~/.local/bin/mosey`.
 
 | Situation | What happens |
 |---|---|
