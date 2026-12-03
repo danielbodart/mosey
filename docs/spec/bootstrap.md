@@ -1,9 +1,9 @@
 # Bootstrap: start a session over SSH
 
 Owner: **bootstrap-client**. Packages: `internal/bootstrap`, `internal/client`
-(its bootstrap half), `internal/app/main.go`. The server half of each step is
-in `internal/server`, and `server.md` specifies it. This document says what
-the server must do *as seen from the SSH channel*.
+(its bootstrap half) and `internal/app/main.go`. `internal/server` has the
+server half of each step, and `server.md` specifies it. This document
+gives what the server must do *as seen from the SSH channel*.
 
 This document implements these decisions:
 
@@ -11,21 +11,21 @@ This document implements these decisions:
   "Lets drop the real ssh".* mosey's own SSH (`ssh.md`) is the only SSH.
   The client runs no `ssh` program.
 - D7: one binary, and auto-upload where the host has none.
-- D8: resume. Its stable protocol, V1, is in §6 and §9.2.
+- D8: resume. §6 and §9.2 give its stable protocol, V1.
 - D20 (B3): one-shot keys over stdin and stdout.
-- D25: the agent's session-bind, §8. The channel it feeds is in
-  `agent.md`.
+- D25: the agent's session-bind, §8. `agent.md` gives the channel that
+  the bind feeds.
 - D26: exclusive attach.
 
 These decisions are locked. If this text and PLAN.md disagree, PLAN.md is
 correct and this file has the bug.
 
-**The SSH run.** Since 2026-12-03 the client has no `ssh` process. Where
-this document says "ssh" for the client's side (its stdin, stdout and
-stderr, its exit status, the run that the client reaps), it means one
-run of mosey's own SSH: a `bootstrap.Cmd` from `Transport.Exec`
-(`ssh.md` §2.3, §4). The run has the same streams and gives the exit
-statuses that ssh gives (`ssh.md` §4.5).
+**The SSH run.** Since 2026-12-03 the client has no `ssh` process. In this
+document, "ssh" on the client's side means one run of mosey's own SSH: a
+`bootstrap.Cmd` from `Transport.Exec` (`ssh.md` §2.3, §4). This applies to
+its stdin, stdout and stderr, its exit status, and the run that the client
+reaps. The run has the same streams and exit statuses as ssh
+(`ssh.md` §4.5).
 
 Provenance tags on constants:
 
@@ -43,20 +43,18 @@ Provenance tags on constants:
 
 We did not read Mosh source code, and nobody may read it.
 
-Roles (D7, `server.md` §1):
+Roles (D7, `server.md` §1). All roles are the same `mosey` file.
 
-- **launcher** is `mosey --serve`. ssh starts this process.
+- **launcher** is `mosey --serve`. The SSH run starts this process.
 - **spawner** is `mosey --serve=spawner`. It is detached, has no sandbox,
   and owns the session.
 - **proto** and **emu** are `--serve=proto` and `--serve=emu`.
-
-All of these roles are the same `mosey` file.
 
 ---
 
 ## 1. What the bootstrap is for
 
-SSH does three jobs. Then it has no more part in the session:
+SSH does three jobs. After them, SSH has no part in the session:
 
 1. It authenticates the user to the host and the host to the user. It uses
    the user's own keys, agent, `known_hosts` and `~/.ssh/config` (D6).
@@ -64,9 +62,9 @@ SSH does three jobs. Then it has no more part in the session:
 3. It carries two lines. The client's one-shot X-Wing public key goes up
    stdin. A credential comes down stdout (D20, B3).
 
-B3 needs SSH to be **authentic, not confidential**. A recorder, `script(1)`
-or a bastion log can capture both lines. It cannot use them to impersonate
-either side ([S1] §5, ProVerif `b3_stdout_leak`, S1's
+B3 needs SSH to be **authentic, not confidential**. A recorder,
+`script(1)` or a bastion log can capture both lines. It cannot use them to
+impersonate either side ([S1] §5, ProVerif `b3_stdout_leak`, S1's
 `TestB3LeakedStdoutCannotImpersonate`; in mosey
 `TestALeakedCredentialLineCannotImpersonateTheClient`). Neither line
 contains a secret in the sense that matters. The PSK is in the clear on
@@ -74,8 +72,7 @@ purpose. It is defence in depth and the key of the msg1 DoS filter. It is
 not an authenticator.
 
 After the credential line, ssh exits. The session continues in the
-detached server. The session does not use the SSH connection again until
-a resume (§9).
+detached server. The session does not use SSH again until a resume (§9).
 
 ```
 client                         ssh / sshd                         far host
@@ -110,7 +107,7 @@ part starts:
 
 1. mosey's own flags, by Go's `flag` rules. They end at the first word
    that is not one of them, or at `--`.
-2. After a `--`, ssh's options, by ssh's getopt rules for the options
+2. After a `--`, the ssh options, by ssh's getopt rules for the options
    that mosey takes (§2.1). They end at the first word that is not an
    option or an option's value.
 3. `DESTINATION`: the first such word.
@@ -118,8 +115,7 @@ part starts:
 
 Thus mosey never reads the flags of the command (`mosey far ls -la`). The
 ssh options always come before the destination, after `--` (`mosey -s
-work -- -p 2222 far claude`). That is where they went before commands
-existed.
+work -- -p 2222 far claude`).
 
 No `DESTINATION`, or a `DESTINATION` of `localhost` (any case), means this
 machine. Then the client runs no ssh (§2.2). `mosey` alone resumes or
@@ -130,7 +126,9 @@ chore]. A COMMAND needs a `DESTINATION` before it, because the first plain
 word is always the destination. `-h` and `-help` print the usage on stdout
 and exit 0.
 
-- `DESTINATION` goes to ssh without change. It can be `host`,
+The words and flags:
+
+- **`DESTINATION`** goes to ssh without change. It can be `host`,
   `user@host`, an alias from `~/.ssh/config`, or `ssh://user@host:port`.
   It has these limits:
   - It is at most 1024 bytes.
@@ -143,32 +141,35 @@ and exit 0.
   `me@localhost` and an ssh alias for this host all go through ssh, as
   other hosts do. Thus you can still test the ssh path against this
   machine.
-- `-remote PATH` is the remote mosey binary (§4.2). Without it, the client
-  uses the mosey that the host has. The client copies itself to the host
-  only if the host has no usable mosey (D7, §4.7).
-- `-upload ask|yes|no` says what to do when the far host has no usable
-  mosey (§4.7.5). The default is `ask`. Any other value is a usage error.
-- `-A` and `-a` are ssh's own flags (D25). They force agent forwarding on
-  or off. You can give them as mosey flags or among the SSH options. The
-  last one given wins, as in ssh ([ssh]: `ssh -A -a` resolves to
+- **`-remote PATH`** is the remote mosey binary (§4.2). Without it, the
+  client uses the mosey that the host has. The client copies itself to the
+  host only if the host has no usable mosey (D7, §4.7).
+- **`-upload ask|yes|no`** says what to do when the far host has no
+  usable mosey (§4.7.5). The default is `ask`. Any other value is a usage
+  error.
+- **`-A` and `-a`** are ssh's own flags (D25). They force agent forwarding
+  on or off. You can give them as mosey flags or among the ssh options.
+  The last one given wins, as in ssh ([ssh]: `ssh -A -a` resolves to
   `forwardagent no`, and `ssh -a -A` to `yes`).
-- Without any of the next four flags, `mosey DESTINATION` resumes the
-  user's most recently detached session there that started without a
-  command. If no such session is detached, it starts a new one (D8 R1,
-  §9.2). With a `COMMAND`, it resumes the most recently detached session
-  that started with that command (see below). There is no resume flag.
-- `-s NAME` attaches to the session with the name NAME. If another client
-  has the session, this client takes it over (D26). If there is no session
-  NAME, it starts one with that name (D8 R2). NAME is the `sname` of §6.2:
-  1 to 32 letters, digits, `-`, `_` and `.`, and the first character is a
-  letter or digit. Any other NAME is a usage error.
-- `-new` always starts a new session, with a generated name.
-- `-list` lists the sessions there and exits (§9.4). `-kill NAME` ends
-  session NAME (§9.5). Only one of these four flags is allowed at a time.
-  The old `-r` and `-r=SESSION` are removed: `-s` replaces them.
-- `-dir DIR` and `-type TEXT` say how a session starts (§9.2.3). Its login
-  shell starts in DIR. DIR is relative to the remote `$HOME`, unless DIR is
-  absolute. The client types TEXT into the shell, followed by Enter.
+- **No session flag.** Without any of the next four flags, `mosey
+  DESTINATION` resumes the user's most recently detached session there
+  that started without a command. If no such session is detached, it
+  starts a new one (D8 R1, §9.2). With a `COMMAND`, it resumes the most
+  recently detached session that started with that command (see below).
+  There is no resume flag.
+- **`-s NAME`** attaches to the session with the name NAME. If another
+  client has the session, this client takes it over (D26). If there is no
+  session NAME, it starts one with that name (D8 R2). NAME is the `sname`
+  of §6.2: 1 to 32 letters, digits, `-`, `_` and `.`, and the first
+  character is a letter or digit. Any other NAME is a usage error.
+- **`-new`** always starts a new session, with a generated name.
+- **`-list`** lists the sessions there and exits (§9.4). **`-kill NAME`**
+  ends session NAME (§9.5). Only one of these four flags is allowed at a
+  time. `-s` replaces the old `-r` and `-r=SESSION`.
+- **`-dir DIR` and `-type TEXT`** say how a session starts (§9.2.3). Its
+  login shell starts in DIR. DIR is relative to the remote `$HOME`, unless
+  DIR is absolute. The client types TEXT into the shell, followed by
+  Enter.
   - These flags apply only when the command **creates** a session. That
     is a plain `mosey DEST` that finds no detached session, `-new`, or
     `-s NAME` when there is no session NAME.
@@ -181,18 +182,17 @@ and exit 0.
     is also a usage error.
   - An empty value is the same as no flag.
 
-  These flags replace what a tmux user does with `tmux new-session -c DIR`
-  and then `tmux send-keys TEXT Enter`. Thus a session can open in a
-  project and start a program there. When the program exits, the user
-  stays in the shell in that directory, with their full `PATH`.
-- `-close-if-idle` is for local sessions only (§2.2). With any other
+  These flags replace `tmux new-session -c DIR` followed by `tmux
+  send-keys TEXT Enter`. Thus a session can open in a project and start a
+  program there. When the program exits, the user stays in the shell in
+  that directory, with their full `PATH`.
+- **`-close-if-idle`** is for local sessions only (§2.2). With any other
   `DESTINATION`, or with `-list` or `-kill`, it is a usage error. The
   flag has an effect when one of these events occurs while the client is
   attached:
   - The client receives `SIGHUP` or `SIGTERM`.
-  - Its terminal closes. A read ends with EOF or fails with `EIO`. This is
-    the hangup that a closed window gives, and it often arrives before its
-    `SIGHUP`.
+  - Its terminal closes: a read ends with EOF or fails with `EIO`. A closed
+    window gives this hangup, and it often arrives before its `SIGHUP`.
   - The terminal refuses raw mode just after Dial. This is a window closed
     during start-up.
 
@@ -205,11 +205,11 @@ and exit 0.
   - No other client has taken over.
 
   If not, the session stays alive and detached.
-- The client reads the `SSH-OPTION`s after `--` (§2.1). It gives them to
-  every SSH run of the bootstrap.
-- `COMMAND [ARG...]`, the words after `DESTINATION`, are a command. It runs
-  in place of the interactive shell, as `ssh DEST COMMAND` runs one (Dan,
-  2026-11-16: `mosey dan-desktop claude` should end, and leave the
+- **`SSH-OPTION`s** after `--` (§2.1) go to every SSH run of the
+  bootstrap.
+- **`COMMAND [ARG...]`**, the words after `DESTINATION`, are a command. It
+  runs in place of the interactive shell, as `ssh DEST COMMAND` runs one
+  (Dan, 2026-11-16: `mosey dan-desktop claude` should end, and leave the
   terminal, when claude does).
   - The client joins the words with single spaces, as ssh does. The
     user's shell runs the result as `SHELL -c TEXT`. Thus quoting and
@@ -246,10 +246,11 @@ and exit 0.
     - a command with `-type` (both say what to run, and typing into a
       command is not what `-type` means);
     - a command with `-list` or `-kill`.
-- `-completion bash|zsh|fish` prints the completion script for that shell
-  on stdout and exits 0. It starts nothing and needs no `DESTINATION`, as
-  `-version` does. Any other shell, or no shell, is a usage error [D: Dan,
-  2026-11-16: `mosey d<TAB>` should offer the hosts `ssh d<TAB>` does].
+- **`-completion bash|zsh|fish`** prints the completion script for that
+  shell on stdout and exits 0. It starts nothing and needs no
+  `DESTINATION`, as `-version` does. Any other shell, or no shell, is a
+  usage error [D: Dan, 2026-11-16: `mosey d<TAB>` should offer the hosts
+  `ssh d<TAB>` does].
   - The scripts give `DESTINATION` to the ssh host completion of the
     shell.
   - The scripts get mosey's flags from the flag set that the client parses
@@ -264,7 +265,7 @@ host with the name `server`. Server mode is always and only the flag
 
 ### 2.1 Which ssh options pass through
 
-The client parses the SSH options with ssh's getopt rules. It accepts
+The client parses the ssh options with ssh's getopt rules. It accepts
 clusters (`-Ap2222`), attached arguments (`-p2222`, `-oUser=x`) and
 separate arguments (`-p 2222`). The parser gives them in a normal form:
 each option with its argument as two arguments (`-p`, `2222`).
@@ -275,14 +276,13 @@ each option with its argument as two arguments (`-p`, `2222`).
 | Used by mosey | `A a` | decide agent forwarding (§5) |
 | All other letters | e.g. `4 6 C v J E t T N L R D X` | refused when the command line is read: `mosey: ssh option -J is not supported by mosey's own SSH`, exit 2 |
 
-*Changed 2026-12-03.* Until then the parser passed on `-4 -6 -C -K -k -q
--v -x -B -b -c -E -I -J -m -P` too, for the system ssh, and mosey's own
-SSH refused them later. Now the parser refuses them at once.
+*Changed 2026-12-03.* Until then the parser passed on more letters for
+the system ssh. Now it refuses them at once.
 
-Why the client refuses options and does not ignore them: an error
+The client refuses these options and does not ignore them. An error
 message is better for the user than a session that silently does not
-have what the user asked for. Some options could never work, because
-each does one of two things.
+have what the user asked for. Some options can never work, because each
+does one of two things:
 
 - It breaks the two-line protocol. `-t` gives a pty that echoes and
   changes LF to CRLF. `-n` and `-f` take stdin away. `-N`, `-s`, `-W`,
@@ -292,14 +292,14 @@ each does one of two things.
 
 These are also usage errors:
 
-- a bare word among the SSH options;
-- a second `--` among the SSH options;
+- a bare word among the ssh options;
+- a second `--` among the ssh options;
 - an option without its argument.
 
-mosey must filter `-A`, `-T` and `-t`. It must not override them with
-`-o`. [ssh] The flags win over any `-o`, in any order. `ssh -o
-ForwardAgent=no -A` and `ssh -A -o ForwardAgent=no` both resolve to
-`forwardagent yes`. `-t -o RequestTTY=no` resolves to `requesttty true`.
+The parser takes `-A` and `-a` out of the options. The config read applies
+the last of them after every `-o`. Thus they win over any `-o
+ForwardAgent`, in any order, as in ssh. [ssh] `ssh -o ForwardAgent=no -A`
+and `ssh -A -o ForwardAgent=no` both resolve to `forwardagent yes`.
 
 ### 2.2 No `DESTINATION`, or `localhost`: this machine
 
@@ -312,13 +312,12 @@ again, Dan, 2026-11-18]. A hint for this machine names no host (`mosey -s
 NAME`). The client compares the word `localhost` without regard to case.
 No other word means this machine: no `user@`, no address and no alias.
 
-**The local launcher.** §4.1 runs `ssh ... -- DEST "exec /bin/sh -c
-'exec mosey --serve'"`. In its place, the client runs the server binary
-itself, as `SERVER --serve` (or `--serve=list`, or `--serve=kill NAME`).
-There is no shell between them. `SERVER` is the path from `-remote` if
-given. If not, it is the file of the client (`os.Executable`). Its stdin,
-stdout and stderr are the ones that ssh would have had. All other steps
-are the same:
+**The local launcher.** In place of §4.1's SSH run, the client runs the
+server binary itself, as `SERVER --serve` (or `--serve=list`, or
+`--serve=kill NAME`). There is no shell between them. `SERVER` is the path
+from `-remote` if given. If not, it is the client's own file
+(`SSH.Self`'s path, else `os.Executable`). Its stdin, stdout and stderr are the ones that ssh
+would have had. All other steps are the same:
 
 - the ClientLine up stdin;
 - the CredentialLine (or ErrorLine) down stdout, through `ReadCredential`;
@@ -366,12 +365,13 @@ two results:
   to the working directory of the client. With no `-dir`, a new local
   session starts in the working directory of the client (§9.2.4).
 
-**The agent.** There is no ssh, so there is no session-bind (§8). Also, there is no far host for a bind to name. The shell is a
-process of the same user on the same machine as the agent, and it could
-open the agent socket directly. Thus the shell gets the agent that the
-client has, through the agent socket of the session (`agent.md` §4.1). The
-client replays nothing (`agent.Forwarder.Unbound`). Each connection
-reaches the agent as the connection of any local process does.
+**The agent.** There is no ssh, so there is no session-bind (§8), and no
+far host for a bind to name. The shell is a process of the same user on
+the same machine as the agent, and it could open the agent socket
+directly. Thus the shell gets the agent that the client has, through the
+agent socket of the session (`agent.md` §4.1). The client replays nothing
+(`agent.Forwarder.Unbound`). Each connection reaches the agent as the
+connection of any local process does.
 
 - The forwarded socket is the `SSH_AUTH_SOCK` of the client. With none,
   the agent is off.
@@ -384,9 +384,9 @@ the agent follows the attached client. A client that takes the session
 over ssh with `-A` gives its agent, bound as §8 says. A client that takes
 it back here gives the agent of this terminal again.
 
-**Flags that need ssh.** `-upload` says what to copy to a host. The ssh options after `--` are for an ssh that does
-not exist here. On this machine these are usage errors (`mosey: -upload
-has no use with localhost, which runs without ssh`). The client does not
+**Flags that need ssh.** `-upload` and the ssh options after `--` have
+no use here. On this machine they are usage errors (`mosey: -upload has
+no use with localhost, which runs without ssh`). The client does not
 silently ignore them. `-A`, `-a`, `-remote`, `-predict`, `-dir`, `-type`,
 `-close-if-idle` and the session flags have the same meaning as over ssh
 (`-close-if-idle` is local only).
@@ -407,16 +407,16 @@ same as over ssh.
 
 Before the bootstrap, the client reads the user's ssh config for
 `DESTINATION` with mosey's own SSH (`Transport.Resolve`, `ssh.md` §2.4,
-§3). It uses the filtered options of §2.1 and the agent flag: the last
-of `-A`/`-a` that the user gave, if any. It makes no connection.
+§3). It uses the filtered options of §2.1 and the agent flag: the last of
+`-A`/`-a` that the user gave, if any. It makes no connection.
 
 The result is a `bootstrap.Config`: the keywords that `ssh -G` prints,
-lower case, each with every value in order. It is a value type, so that
-tests can make it by hand.
+lower case, each with every value in order. It is a value type, so tests
+can make it by hand.
 
 A failure is fatal. The client prints the reason, filtered as in §6.5.
-This is how a typo in `~/.ssh/config`, a directive that mosey's own SSH
-cannot honour, or a bad `-o` becomes visible.
+Thus the user sees a typo in `~/.ssh/config`, a directive that mosey's
+own SSH cannot honour, or a bad `-o`.
 
 The client uses these keywords:
 
