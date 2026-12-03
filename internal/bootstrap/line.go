@@ -25,7 +25,7 @@ const (
 	// to 1 by Dan, 2026-11-17.
 	Version = 1
 	// MaxClientLine bounds the stdin line, LF included. The longest legal
-	// line is 5902 bytes (§6.2); this is the next power of two, so the
+	// line is 6035 bytes (§6.2); this is the next power of two, so the
 	// launcher's read bound is fixed and generous.
 	MaxClientLine = 8192
 	// MaxCredentialLine bounds the stdout line, LF included: at most 1853
