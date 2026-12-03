@@ -8,8 +8,8 @@ import (
 	"os/exec"
 )
 
-// ExecCmd is a Cmd that is a process: the system ssh, or a local server
-// (§2.2). The *exec.Cmd is open for tests and messages.
+// ExecCmd is a Cmd that is a process: a local server (§2.2). The
+// *exec.Cmd is open for tests and messages.
 type ExecCmd struct{ *exec.Cmd }
 
 var _ Cmd = (*ExecCmd)(nil)
@@ -37,10 +37,10 @@ func (c *ExecCmd) Pid() int {
 // the seam.
 func (c *ExecCmd) Name() string { return c.Path }
 
-// Transport is how a bootstrap reaches the host when it is not the system
-// ssh: mosey's own SSH (plan §5, ssh.md §2.3). Resolve fills the same
-// Config that `ssh -G` prints, with the same keywords, so ChooseAddr,
-// AgentSocket and Pin work with no change. Exec runs one remote command.
+// Transport is how a bootstrap reaches the host: mosey's own SSH (D6,
+// ssh.md §2.3). Resolve fills a Config with the keywords that `ssh -G`
+// prints, so ChooseAddr, AgentSocket and Pin read the settings as ssh
+// names them. Exec runs one remote command.
 //
 // bootstrap only declares the interface. internal/sshclient implements
 // it, so bootstrap imports no SSH library and the DAG stays a DAG
@@ -75,7 +75,8 @@ type Cmd interface {
 	Run() error
 	// Signal ends the run; os.Kill is a kill.
 	Signal(os.Signal) error
-	// Pid is the ssh process for D25's capture, or 0 if there is none.
+	// Pid is the process, or 0 for a run in this process: mosey's own
+	// SSH.
 	Pid() int
 	// Name is for messages: "ssh", or "mosey's ssh".
 	Name() string

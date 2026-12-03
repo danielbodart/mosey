@@ -169,14 +169,6 @@ _mosey_value() {
         compopt -o filenames 2>/dev/null
         _mosey_add "$cur" < <(compgen -f -- "$cur")
         ;;
-    ssh)
-        compopt -o filenames 2>/dev/null
-        if [[ $cur == */* ]]; then
-            _mosey_add "$cur" < <(compgen -f -- "$cur")
-        else
-            _mosey_add "$cur" < <(compgen -c -- "$cur" | sort -u)
-        fi
-        ;;
     esac
     if [[ $prefix ]] && ((${#COMPREPLY[@]})); then
         COMPREPLY=("${COMPREPLY[@]/#/$prefix}")

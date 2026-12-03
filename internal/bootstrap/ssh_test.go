@@ -11,45 +11,6 @@ import (
 	"testing"
 )
 
-func TestTheBootstrapSSHCommandLineIsExact(t *testing.T) {
-	s := SSH{
-		Program:     "/usr/bin/ssh",
-		Destination: "me@far",
-		Options:     SSHOptions{Args: []string{"-p", "2222", "-v"}, Agent: 'A'},
-		Server:      "~/.local/bin/dev/mosey",
-	}
-	base := []string{
-		"/usr/bin/ssh", "-T",
-		"-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "ControlPersist=no",
-		"-o", "ForwardAgent=no",
-		"-o", "ForwardX11=no", "-o", "ClearAllForwardings=yes", "-o", "Tunnel=no",
-		"-o", "PermitLocalCommand=no", "-o", "EscapeChar=none",
-		"-o", "RemoteCommand=none",
-	}
-	tail := []string{"-p", "2222", "-v", "--", "me@far", "exec /bin/sh -c 'exec ~/.local/bin/dev/mosey --serve'"}
-
-	old := execOf(s.Command(context.Background(), Config{"hostname": {"far"}}))
-	if want := slices.Concat(base, tail); !slices.Equal(old.Args, want) {
-		t.Errorf("an ssh before 8.7:\n got %q\nwant %q", old.Args, want)
-	}
-	modern := execOf(s.Command(context.Background(), Config{"sessiontype": {"default"}, "stdinnull": {"no"}, "forkafterauthentication": {"no"}}))
-	want := slices.Concat(base, []string{"-o", "SessionType=default", "-o", "StdinNull=no", "-o", "ForkAfterAuthentication=no"}, tail)
-	if !slices.Equal(modern.Args, want) {
-		t.Errorf("an ssh of 8.7 or later:\n got %q\nwant %q", modern.Args, want)
-	}
-	// The agent flag never reaches the bootstrap ssh (§2.1): -A would beat
-	// our ForwardAgent=no whatever the order.
-	for _, a := range modern.Args {
-		if a == "-A" || a == "-a" {
-			t.Errorf("agent flag %s reached the bootstrap ssh", a)
-		}
-	}
-	s.AgentCapture = "/run/user/1000/mosey/cap-00.sock"
-	if c := execOf(s.Command(context.Background(), nil)); !slices.Contains(c.Args, "ForwardAgent=/run/user/1000/mosey/cap-00.sock") {
-		t.Errorf("capture socket not forwarded: %q", c.Args)
-	}
-}
-
 func TestDestinationAndRemoteAreChecked(t *testing.T) {
 	good := SSH{Destination: "me@far", Server: "mosey"}
 	if err := good.Check(); err != nil {
@@ -128,103 +89,67 @@ func TestTheRemoteCommandExitsAsShSaysUnderEveryShell(t *testing.T) {
 	}
 }
 
-// ours come first so ours win: resolved by the real ssh -G against a config
-// that turns every one of them the other way (threat-model §4.9).
-func TestOurOptionsBeatTheUsersConfig(t *testing.T) {
-	ssh, err := exec.LookPath("ssh")
-	if err != nil {
-		t.Skip("no ssh")
-	}
-	dir := t.TempDir()
-	cfg := filepath.Join(dir, "config")
-	if err := os.WriteFile(cfg, []byte(`Host *
-  ControlMaster auto
-  ControlPath `+dir+`/cm-%C
-  ControlPersist 600
-  ForwardAgent yes
-  ForwardX11 yes
-  ForwardX11Trusted yes
-  LocalForward 8080 localhost:80
-  RemoteForward 9090 localhost:90
-  DynamicForward 1080
-  Tunnel yes
-  PermitLocalCommand yes
-  LocalCommand touch `+dir+`/ran
-  EscapeChar ~
-  RemoteCommand top
-  RequestTTY force
-`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	s := SSH{Program: ssh, Destination: "far.example", Server: "mosey", Options: SSHOptions{Args: []string{"-F", cfg, "-o", "ControlMaster=yes"}}}
+// execOf is the local launcher's *exec.Cmd behind a Cmd, for the tests
+// that read its argv.
+func execOf(c Cmd) *exec.Cmd { return c.(*ExecCmd).Cmd }
+
+// recorder is a Transport that records what the bootstrap asks of it.
+type recorder struct {
+	dest string
+	opts SSHOptions
+	reqs []ExecRequest
+}
+
+func (r *recorder) Resolve(_ context.Context, dest string, o SSHOptions) (Config, error) {
+	r.dest, r.opts = dest, o
+	return Config{"hostname": {"192.0.2.7"}}, nil
+}
+
+func (r *recorder) Exec(_ context.Context, _ Config, req ExecRequest) Cmd {
+	r.reqs = append(r.reqs, req)
+	return &ExecCmd{exec.Command("true")}
+}
+
+// Resolve asks the Transport with the destination as typed, the user's
+// options and the agent flag (ssh.md §2.3).
+func TestResolvePassesTheUsersOptionsAndAgentFlagToTheTransport(t *testing.T) {
+	r := &recorder{}
+	s := SSH{Destination: "me@far", Server: "mosey", Options: SSHOptions{Args: []string{"-p", "22"}, Agent: 'a'}, Transport: r}
 	c, err := s.Resolve(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Resolve as the bootstrap ssh would, by asking ssh -G with the same
-	// options in front.
-	argv := execOf(s.Command(context.Background(), c)).Args
-	dash := slices.Index(argv, "--")
-	g := exec.Command(ssh, append(append([]string{"-G"}, argv[1:dash]...), "--", "far.example")...)
-	out, err := g.Output()
-	if err != nil {
-		t.Fatalf("ssh -G: %v", err)
-	}
-	got, err := ParseConfig(out)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for kw, want := range map[string]string{
-		"controlmaster":       "false",
-		"controlpath":         "",
-		"controlpersist":      "no",
-		"forwardagent":        "no",
-		"forwardx11":          "no",
-		"clearallforwardings": "yes",
-		"tunnel":              "false",
-		"permitlocalcommand":  "no",
-		"escapechar":          "none",
-		"remotecommand":       "",
-		"requesttty":          "false",
-		"localforward":        "",
-		"remoteforward":       "",
-		"dynamicforward":      "",
-	} {
-		if v := got.Get(kw); v != want && !(want == "" && (v == "none" || v == "")) {
-			t.Errorf("%s resolved to %q, want %q", kw, v, want)
-		}
+	if r.dest != "me@far" || !slices.Equal(r.opts.Args, []string{"-p", "22"}) || r.opts.Agent != 'a' || c.Get("hostname") != "192.0.2.7" {
+		t.Errorf("resolved %q %+v: %v", r.dest, r.opts, c)
 	}
 }
 
-func TestResolveReportsSSHsComplaint(t *testing.T) {
-	ssh, err := exec.LookPath("ssh")
-	if err != nil {
-		t.Skip("no ssh")
-	}
-	s := SSH{Program: ssh, Destination: "far.example", Server: "mosey", Options: SSHOptions{Args: []string{"-F", "/dev/null", "-o", "Bogus=1"}}}
-	_, err = s.Resolve(context.Background())
+// A remote destination with no Transport cannot be resolved, so nothing
+// runs.
+func TestARemoteDestinationNeedsATransport(t *testing.T) {
+	_, err := SSH{Destination: "far", Server: "mosey"}.Resolve(context.Background())
 	var re *ResolveError
-	if !errors.As(err, &re) || !strings.Contains(strings.ToLower(string(re.Stderr)), "bogus") {
+	if !errors.As(err, &re) {
 		t.Errorf("%v", err)
 	}
 }
 
-func TestResolvePassesTheUsersOptionsAndAgentFlag(t *testing.T) {
-	dir := t.TempDir()
-	fake := filepath.Join(dir, "ssh")
-	if err := os.WriteFile(fake, []byte("#!/bin/sh\nprintf 'args'; printf ' %s' \"$@\"; printf '\\nhostname 192.0.2.7\\n'\n"), 0o755); err != nil {
-		t.Fatal(err)
+// The bootstrap and the upload run their remote commands through the
+// Transport (§4.1, §4.7.6), with R3's batch flag. Only the bootstrap may
+// ask for the agent.
+func TestTheBootstrapAndTheUploadRunThroughTheTransport(t *testing.T) {
+	r := &recorder{}
+	s := SSH{Destination: "far", Server: "~/.local/bin/dev/mosey", Batch: true, ForwardAgent: true, Transport: r}
+	s.Command(context.Background(), nil)
+	s.UploadCommand(context.Background(), nil, [32]byte{}, 10)
+	if len(r.reqs) != 2 {
+		t.Fatalf("%d runs", len(r.reqs))
 	}
-	s := SSH{Program: fake, Destination: "far", Server: "mosey", Options: SSHOptions{Args: []string{"-p", "22"}, Agent: 'a'}}
-	c, err := s.Resolve(context.Background())
-	if err != nil {
-		t.Fatal(err)
+	boot, up := r.reqs[0], r.reqs[1]
+	if boot != (ExecRequest{Remote: "exec /bin/sh -c 'exec ~/.local/bin/dev/mosey --serve'", ForwardAgent: true, Batch: true}) {
+		t.Errorf("bootstrap %+v", boot)
 	}
-	if c.Get("args") != "-G -p 22 -a -- far" || c.Get("hostname") != "192.0.2.7" {
-		t.Errorf("%v", c)
+	if up.ForwardAgent || !up.Batch || !strings.Contains(up.Remote, "--serve=install "+strings.Repeat("0", 64)+" 10 ") {
+		t.Errorf("upload %+v", up)
 	}
 }
-
-// execOf is the system ssh's *exec.Cmd behind a Cmd, for the tests that
-// read its argv.
-func execOf(c Cmd) *exec.Cmd { return c.(*ExecCmd).Cmd }

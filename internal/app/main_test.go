@@ -279,7 +279,7 @@ func TestLocalhostIsThisMachine(t *testing.T) {
 			continue
 		}
 		s := got.ssh
-		if !s.Local() || s.Program != "" || s.Server != c.bin || s.Options.Agent != c.agent || len(s.Options.Args) != 0 {
+		if !s.Local() || s.Server != c.bin || s.Options.Agent != c.agent || len(s.Options.Args) != 0 {
 			t.Errorf("%q: %+v", c.args, s)
 		}
 		if got.attach != c.attach || got.name != c.name || got.list != c.list || got.kill != c.kill || got.dir != c.dir || got.typ != c.typ {
@@ -290,7 +290,7 @@ func TestLocalhostIsThisMachine(t *testing.T) {
 	// the ssh path can still be run against this machine.
 	for _, dest := range []string{"127.0.0.1", "::1", "me@localhost", "localhost.", "localhost2"} {
 		got, err := parseArgs([]string{dest}, origin{})
-		if err != nil || got.ssh.Local() || got.ssh.Destination != dest || got.ssh.Program != "ssh" {
+		if err != nil || got.ssh.Local() || got.ssh.Destination != dest {
 			t.Errorf("%q: %+v %v", dest, got.ssh, err)
 		}
 	}
@@ -299,8 +299,7 @@ func TestLocalhostIsThisMachine(t *testing.T) {
 	for _, args := range [][]string{
 		{"-upload", "yes", "localhost"},
 		{"-upload=ask", "localhost"},
-		{"-ssh", "/usr/bin/ssh", "localhost"},
-		{"-list", "-ssh", "ssh", "localhost"},
+		{"-list", "-upload", "no", "localhost"},
 		{"--", "-p", "22", "localhost"},
 	} {
 		_, err := parseArgs(args, origin{})
@@ -337,12 +336,12 @@ func TestNoDestinationIsThisMachine(t *testing.T) {
 		{args: []string{"-dir", "src"}, attach: bootstrap.AttachAuto},
 	} {
 		got, err := parseArgs(c.args, origin{})
-		if err != nil || got.help || !got.ssh.Local() || got.ssh.Program != "" || got.attach != c.attach || got.list != c.list || got.kill != c.kill || got.ssh.Options.Agent != c.agent {
+		if err != nil || got.help || !got.ssh.Local() || got.attach != c.attach || got.list != c.list || got.kill != c.kill || got.ssh.Options.Agent != c.agent {
 			t.Errorf("%q: %+v %v", c.args, got, err)
 		}
 	}
 	// Flags that need ssh are still refused, as with localhost.
-	for _, args := range [][]string{{"-upload", "yes"}, {"-ssh", "ssh"}, {"--", "-p", "22"}} {
+	for _, args := range [][]string{{"-upload", "yes"}, {"--", "-p", "22"}} {
 		_, err := parseArgs(args, origin{})
 		var u *bootstrap.UsageError
 		if !errors.As(err, &u) || !strings.Contains(u.Msg, "no use with localhost") {

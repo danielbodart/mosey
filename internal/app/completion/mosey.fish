@@ -186,8 +186,6 @@ function __mosey_value
             __fish_complete_directories (commandline -ct)
         case remote
             __fish_complete_path (commandline -ct)
-        case ssh
-            __fish_complete_command
         case predict
             printf '%s\n' @MOSEY_PREDICT_MODES@
         case upload

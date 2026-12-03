@@ -13,7 +13,7 @@ type AddrError struct {
 	Refused netip.Addr
 	// Rule is why Refused was refused.
 	Rule string
-	// Hostname is ssh -G's hostname, and Lookup what resolving it said
+	// Hostname is the config's hostname, and Lookup what resolving it said
 	// if it failed.
 	Hostname string
 	Lookup   error
@@ -33,7 +33,7 @@ func (e *AddrError) Error() string {
 func (e *AddrError) Unwrap() error { return ErrBadAddr }
 
 // ChooseAddr is where the client sends UDP (§7.2): the line's addr if it
-// is usable, else the first usable address ssh -G's hostname resolves to,
+// is usable, else the first usable address the config's hostname resolves to,
 // else an *AddrError. The addr comes from the far host, which may be
 // hostile (T5), so it is taken only if it could not aim the client's
 // datagrams at a neighbour, a broadcast or the client's own host

@@ -43,17 +43,6 @@ in
       '';
     };
 
-    ownSSH = lib.mkOption {
-      type = lib.types.bool;
-      default = false;
-      description = ''
-        Whether mosey and moseygui start sessions through mosey's own SSH
-        (docs/spec/ssh.md), not the system ssh. It sets MOSEY_SSH=own for
-        every login session. It reads the same ssh config and the same
-        known_hosts, and it never asks for a password or a new host key.
-      '';
-    };
-
     gui = {
       enable = lib.mkEnableOption ''
         moseygui, mosey in its own window, with its desktop entry ("Mosey
@@ -122,7 +111,6 @@ in
   config = lib.mkMerge [
     (lib.mkIf cfg.enable {
       environment.systemPackages = [ cfg.package ];
-      environment.sessionVariables = lib.mkIf cfg.ownSSH { MOSEY_SSH = "own"; };
       networking.firewall.allowedUDPPortRanges = lib.optional cfg.openFirewall {
         from = 60000;
         to = 61000;

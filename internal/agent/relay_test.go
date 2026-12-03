@@ -75,7 +75,7 @@ func TestAnAgentChannelReplaysTheBindThenCarriesTheStreamUntouched(t *testing.T)
 			agentDone := make(chan error, 1)
 			go func() {
 				// The user's agent: the bind, then the request, exactly.
-				got, err := readFrame(agentSide, MaxCaptureFrame)
+				got, err := readFrame(agentSide, MaxBindFrame)
 				if err != nil || !bytes.Equal(got, bind.Frame()) {
 					agentDone <- errors.New("the first thing the agent read is not the bind")
 					return
@@ -147,7 +147,7 @@ func TestAnUnboundForwarderRelaysWithNoBindFirst(t *testing.T) {
 		reply := frame(append([]byte{msgSuccess}, "keys"...)...)
 		agentDone := make(chan error, 1)
 		go func() {
-			got, err := readFrame(agentSide, MaxCaptureFrame)
+			got, err := readFrame(agentSide, MaxBindFrame)
 			if err != nil || !bytes.Equal(got, request) {
 				agentDone <- errors.New("the first thing the agent read is not the far program's request")
 				return

@@ -55,7 +55,7 @@ func HostsPath(getenv func(string) string) (string, error) {
 	return filepath.Join(filepath.Dir(log), "upload-hosts"), nil
 }
 
-// hostKey is how a host is remembered: user@hostname:port as ssh -G
+// hostKey is how a host is remembered: user@hostname:port as the config
 // resolved them, so an alias and its target are one host and two accounts
 // on one host are two. ok is false for a key the file cannot hold, whose
 // host is then asked every time.

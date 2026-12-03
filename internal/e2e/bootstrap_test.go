@@ -91,9 +91,11 @@ func TestAnAbandonedSessionEndsByItself(t *testing.T) {
 }
 
 // The client sends UDP to the address SSH reached when it is a real one,
-// and falls back to ssh -G's hostname when the server's is loopback but the
-// destination is not (bootstrap.md §7.2, §12). Needs a non-loopback,
-// non-link-local address on this host; skipped cleanly without one.
+// and falls back to the config's hostname when the server's is loopback
+// but the destination is not (bootstrap.md §7.2, §12). A real sshd
+// listens on a non-loopback, non-link-local address of this host; for
+// the fallback the client's HostName is that address, but a ProxyCommand
+// takes the connection in on loopback. Skipped cleanly without one.
 func TestTheClientFindsTheServerAtANonLoopbackAddress(t *testing.T) {
 	skipUntilBuilt(t, allPackages...)
 	addr, ok := nonLoopbackAddr()
@@ -101,54 +103,31 @@ func TestTheClientFindsTheServerAtANonLoopbackAddress(t *testing.T) {
 		t.Skip("no non-loopback address on this host")
 	}
 	mosey := buildMosey(t, "e2e")
-	for name, c := range map[string]struct{ sshConnection, hostname string }{
-		"the address ssh reached":   {addr.String(), addr.String()},
-		"hostname, past a loopback": {"127.0.0.1", addr.String()},
+	for name, c := range map[string]struct {
+		o   sshdOptions
+		env []string
+	}{
+		"the address ssh reached": {o: sshdOptions{listen: addr.String()}},
+		"hostname, past a loopback": {
+			o:   sshdOptions{hostName: addr.String(), alias: "mosey-far", clientExtra: "\n  ProxyCommand " + os.Args[0]},
+			env: []string{relayEnv},
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			ssh := fakeSSH(t, "127.0.0.1 40000 "+c.sshConnection+" 22", c.hostname)
-			master, slave := openPTY(t)
-			state := t.TempDir()
-			cmd := command(mosey, "-ssh", ssh, "-remote", mosey, "far")
-			cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
-			cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
-			cmd.Env = clientEnv(systemSSH, "XDG_STATE_HOME="+state, "XDG_RUNTIME_DIR="+runtimeDir(t), "TERM=xterm-256color", "LANG=C.UTF-8")
-			if err := cmd.Start(); err != nil {
-				t.Fatal(err)
+			s := startSSHDWith(t, c.o)
+			var env []string
+			for _, kv := range c.env {
+				env = append(env, kv+"="+net.JoinHostPort("127.0.0.1", strconv.Itoa(s.port)))
 			}
-			slave.Close()
-			var screen screenLog
-			go screen.collect(master)
-			exited := make(chan error, 1)
-			go func() { exited <- cmd.Wait() }()
-			defer func() {
-				cmd.Process.Signal(syscall.SIGTERM)
-				<-exited
-			}()
-			waitFor(t, "the session's screen", func() bool { return strings.Contains(screen.String(), "\x1b[22;2t\x1b[?7l") })
-			log := readFile(filepath.Join(state, "mosey", "client.log"))
-			if !strings.Contains(log, "msg=dialling server="+addr.String()+":") {
+			cl := startArgs(t, "the client", mosey, []string{"-remote", mosey, "--", "-F", s.config, s.host}, append(env, "XDG_RUNTIME_DIR="+runtimeDir(t))...)
+			cl.shows("$")
+			if log := cl.log(); !strings.Contains(log, "msg=dialling server="+addr.String()+":") {
 				t.Errorf("the client did not dial %s; log:\n%s", addr, log)
 			}
+			cl.typeLine("exit")
+			cl.exits()
 		})
 	}
-}
-
-// fakeSSH writes an ssh stand-in: for -G it prints hostname; otherwise it
-// runs the last argument, the §4.1 remote command, with /bin/sh locally,
-// as sshd would with sshConnection in the environment.
-func fakeSSH(t *testing.T, sshConnection, hostname string) string {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), "ssh")
-	script := `#!/bin/sh
-if [ "$1" = -G ]; then printf 'hostname ` + hostname + `\n'; exit 0; fi
-for last in "$@"; do :; done
-SSH_CONNECTION='` + sshConnection + `' exec /bin/sh -c "$last"
-`
-	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	return path
 }
 
 // nonLoopbackAddr is an address of this host that is neither loopback nor

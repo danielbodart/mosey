@@ -40,12 +40,12 @@ const agentChannelType = "auth-agent@openssh.com"
 // user's agent: the bootstrap connection is short, and mosey's own agent
 // channel does the forwarding (agent.md §3). Identities get an answer
 // with 0 keys, and every other message SSH_AGENT_FAILURE. Frames are read
-// with agent.MaxCaptureFrame as the bound, and at most maxStubFrames.
+// with agent.MaxBindFrame as the bound, and at most maxStubFrames.
 func serveStub(rw io.ReadWriter) error {
 	identities := binary.BigEndian.AppendUint32([]byte{0, 0, 0, 5, agentIdentitiesAnswer}, 0)
 	failure := []byte{0, 0, 0, 1, agentFailure}
 	for range maxStubFrames {
-		f, err := agent.ReadFrame(rw, agent.MaxCaptureFrame)
+		f, err := agent.ReadFrame(rw, agent.MaxBindFrame)
 		if err != nil {
 			if errors.Is(err, io.EOF) {
 				return nil

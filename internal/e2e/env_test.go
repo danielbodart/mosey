@@ -4,7 +4,6 @@ package e2e
 
 import (
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -37,24 +36,6 @@ func TestAChildNeverInheritsTheUsersAgentOrLogin(t *testing.T) {
 	}
 	if got := command("true").Env; slices.Contains(got, "SSH_AUTH_SOCK=/the/users/SSH_AUTH_SOCK") {
 		t.Errorf("command passes on the user's agent")
-	}
-}
-
-// A client's SSH is the one its test states, whatever MOSEY_SSH the
-// developer's shell has (Dan, 2026-12-03).
-func TestAClientUsesTheSSHItsTestStates(t *testing.T) {
-	for _, users := range []string{"own", "something else"} {
-		t.Setenv("MOSEY_SSH", users)
-		system := clientEnv(systemSSH, "TERM=xterm-256color")
-		if i := slices.IndexFunc(system, func(kv string) bool { return strings.HasPrefix(kv, "MOSEY_SSH=") }); i >= 0 {
-			t.Errorf("MOSEY_SSH=%s: a client on the system ssh has %s", users, system[i])
-		}
-		if n := countOf(clientEnv(ownSSH), "MOSEY_SSH=own"); n != 1 {
-			t.Errorf("MOSEY_SSH=%s: a client on mosey's own SSH has MOSEY_SSH=own %d times, want once", users, n)
-		}
-		if slices.Contains(childEnv(), "MOSEY_SSH="+users) {
-			t.Errorf("a child inherits MOSEY_SSH=%s", users)
-		}
 	}
 }
 

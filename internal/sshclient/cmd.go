@@ -111,7 +111,7 @@ func (c *Cmd) SetStdio(stdin io.Reader, stdout, stderr io.Writer) {
 
 func (c *Cmd) Name() string { return "mosey's ssh" }
 
-// Pid is 0: there is no ssh process, so no capture (ssh.md §2.3).
+// Pid is 0: the run is in this process (ssh.md §2.3).
 func (c *Cmd) Pid() int { return 0 }
 
 // SessionBind is the bind of this connection with is_forwarding 1,

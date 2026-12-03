@@ -23,8 +23,7 @@ import (
 // Timings of the bootstrap ssh after its line (bootstrap.md §4.3).
 const (
 	// sshExitWait is how long ssh has to exit once the line is out: the
-	// launcher has exited by then, so it should take a round trip. It is
-	// S3's capture deadline, which the agent slice will need it to be.
+	// launcher has exited by then, so it should take a round trip.
 	sshExitWait = 10 * time.Second
 	// sshKillWait is how long a SIGTERMed ssh has before SIGKILL.
 	sshKillWait = time.Second
@@ -32,8 +31,9 @@ const (
 	maxDrain = 64 << 10
 )
 
-// spawn is the bootstrap: ssh -G, then the bootstrap ssh, the ClientLine
-// up its stdin and the CredentialLine back (bootstrap.md §3–§6). It
+// spawn is the bootstrap: the ssh config read, then the bootstrap's SSH
+// run, the ClientLine up its stdin and the CredentialLine back
+// (bootstrap.md §3–§6). It
 // returns the line and the config, and leaves ssh to be reaped in the
 // background. Everything it prints goes to stderr through the §6.5
 // filter, while the terminal is still cooked.
@@ -43,7 +43,7 @@ type spawn struct {
 	stderr io.Writer
 	log    *slog.Logger
 	getenv func(string) string
-	// cfg is what ssh -G said, once run has asked it.
+	// cfg is what the ssh config said, once run has read it.
 	cfg bootstrap.Config
 	// forward is the agent forwarding the bootstrap set up, or nil for
 	// none (bootstrap.md §5, §8); saidAgentOff is whether the user has
@@ -67,25 +67,17 @@ func (b *spawn) run(ctx context.Context) (bootstrap.CredentialLine, bootstrap.Co
 		if ctx.Err() != nil {
 			return bootstrap.CredentialLine{}, nil, ctx.Err()
 		}
-		return bootstrap.CredentialLine{}, nil, fail(err, "%s %s failed", resolver(b.ssh), dest)
+		return bootstrap.CredentialLine{}, nil, fail(err, "reading the ssh config for %s failed", dest)
 	}
 	b.cfg = cfg
 	// D25: forward the agent exactly when ssh would (bootstrap.md §5),
-	// through a capture socket that takes ssh's own session-bind (§8).
-	// With no ssh there is no bind, and no far host to need one (§2.2).
-	var (
-		capt *agent.Capture
-		sock string
-	)
-	switch {
-	case b.ssh.Local():
+	// with the session-bind that mosey's own SSH makes (ssh.md §6). With
+	// no ssh there is no bind, and no far host to need one (§2.2).
+	var sock string
+	if b.ssh.Local() {
 		b.startLocalAgent()
-	case b.ssh.Transport != nil:
-		sock = b.ownSSHAgent(cfg)
-	default:
-		if capt, sock = b.startCapture(cfg); capt != nil {
-			defer capt.Close()
-		}
+	} else {
+		sock = b.sshAgent(cfg)
 	}
 
 	cmd := b.ssh.Command(ctx, cfg)
@@ -95,10 +87,6 @@ func (b *spawn) run(ctx context.Context) (bootstrap.CredentialLine, bootstrap.Co
 	}
 	cmd = p.cmd
 	b.log.Info("bootstrap ssh started", "pid", cmd.Pid(), "ssh", cmd.Name(), "destination", dest, "server", b.ssh.Server)
-	if capt != nil {
-		// The only connection the capture takes is our ssh's.
-		capt.Expect(cmd.Pid())
-	}
 
 	// ssh's stderr goes to the user until the line, and then only to the
 	// log, both through the filter: it carries the far side's stderr, and
@@ -141,11 +129,8 @@ func (b *spawn) run(ctx context.Context) (bootstrap.CredentialLine, bootstrap.Co
 	exited := make(chan struct{})
 	go func() { reap(cmd, b.log); close(exited) }()
 	b.log.Info("credential line read", "addr", cred.Addr, "port", cred.Port)
-	switch {
-	case capt != nil:
-		b.finishCapture(ctx, capt, cfg, sock, exited)
-	case b.ssh.ForwardAgent:
-		b.finishOwnSSH(cmd, cfg, sock)
+	if b.ssh.ForwardAgent {
+		b.finishAgent(cmd, cfg, sock)
 	}
 	if b.localAgent != "" {
 		b.forward = &agent.Forwarder{Dial: agent.DialUnix(b.localAgent), Unbound: true, Log: b.log}
@@ -177,14 +162,17 @@ func (b *spawn) startLocalAgent() {
 	b.line.Agent = true
 }
 
-// startCapture decides whether to forward the agent (bootstrap.md §5) and,
-// if so, listens on a capture socket, points the bootstrap ssh's
-// ForwardAgent at it, and says agent=yes in the line (§8 steps 1–2). It
-// returns the capture and the agent socket to forward, or nil.
-func (b *spawn) startCapture(cfg bootstrap.Config) (*agent.Capture, string) {
+// sshAgent is the agent decision (bootstrap.md §5, ssh.md §6): forward
+// exactly when ssh would. If the agent is wanted, the bootstrap's
+// connection asks for it, which makes its own bind from its key exchange
+// (ssh.md §6.3), and the line says agent=yes. A config that wants the
+// agent from a variable that is not set says why there is none. It
+// returns the agent socket to forward, or "".
+func (b *spawn) sshAgent(cfg bootstrap.Config) string {
 	sock, on := bootstrap.AgentSocket(cfg, b.getenv)
 	fa := cfg.Get("forwardagent")
 	b.log.Info("agent forwarding", "config", fa, "wanted", on, "socket", sock)
+	b.ssh.ForwardAgent = on
 	if !on {
 		if fa != "" && fa != "no" {
 			name := "SSH_AUTH_SOCK"
@@ -193,38 +181,16 @@ func (b *spawn) startCapture(cfg bootstrap.Config) (*agent.Capture, string) {
 			}
 			b.agentOff(name + " is not set")
 		}
-		return nil, ""
-	}
-	capt, err := agent.ListenCapture(agent.CaptureDir(b.getenv))
-	if err != nil {
-		b.agentOff(err.Error())
-		return nil, ""
-	}
-	b.ssh.AgentCapture = capt.Path
-	b.line.Agent = true
-	return capt, sock
-}
-
-// ownSSHAgent is the agent decision on mosey's own SSH (ssh.md §6): the
-// same rule as startCapture. If the agent is wanted, the bootstrap's
-// connection asks for it, which makes its own bind from its key exchange
-// (ssh.md §6.3), and the line says agent=yes. It returns the agent socket
-// to forward, or "".
-func (b *spawn) ownSSHAgent(cfg bootstrap.Config) string {
-	sock, on := bootstrap.AgentSocket(cfg, b.getenv)
-	b.log.Info("agent forwarding", "config", cfg.Get("forwardagent"), "wanted", on, "socket", sock, "own ssh", true)
-	b.ssh.ForwardAgent = on
-	if !on {
 		return ""
 	}
 	b.line.Agent = true
 	return sock
 }
 
-// finishOwnSSH takes the bind that mosey's own SSH made and verified
-// (ssh.md §6.5), and pins and forwards it as finishCapture does. With no
-// bind the agent is off, said once on stderr (D25).
-func (b *spawn) finishOwnSSH(cmd bootstrap.Cmd, cfg bootstrap.Config, sock string) {
+// finishAgent takes the bind that mosey's own SSH made and verified
+// (ssh.md §6.5), and pins and forwards it. With no bind the agent is off,
+// said once on stderr (D25).
+func (b *spawn) finishAgent(cmd bootstrap.Cmd, cfg bootstrap.Config, sock string) {
 	if ip, ok := cmd.(*inProcess); ok {
 		cmd = ip.Cmd // startPiped's wrapper hides the method
 	}
@@ -241,25 +207,9 @@ func (b *spawn) finishOwnSSH(cmd bootstrap.Cmd, cfg bootstrap.Config, sock strin
 	b.pinAndForward(bind, cfg, sock)
 }
 
-// finishCapture waits for the capture's final state, pins the bind to
-// known_hosts, and, if both hold, sets up forwarding (bootstrap.md §8
-// steps 4–7). Anything else leaves the agent off, said once on stderr.
-func (b *spawn) finishCapture(ctx context.Context, capt *agent.Capture, cfg bootstrap.Config, sock string, exited <-chan struct{}) {
-	// The bind normally came before the line did; the bound is for a
-	// far side that holds the channel, and the time ssh may take to exit.
-	ctx, cancel := context.WithTimeout(ctx, agent.CaptureDeadline+sshExitWait)
-	defer cancel()
-	bind, err := capt.Result(ctx, exited)
-	if err != nil {
-		b.agentOff(err.Error())
-		return
-	}
-	b.pinAndForward(bind, cfg, sock)
-}
-
 // pinAndForward pins the bind's host key to known_hosts and, if it holds,
 // sets up forwarding to the agent at sock with the bind (bootstrap.md §8
-// steps 5–7). Both paths, the capture and mosey's own SSH, end here.
+// steps 5–7).
 func (b *spawn) pinAndForward(bind agent.Bind, cfg bootstrap.Config, sock string) {
 	host, port := cfg.Get("hostkeyalias"), 22
 	if host == "" || host == "none" {
@@ -429,15 +379,6 @@ func again(s bootstrap.SSH) string {
 		return ""
 	}
 	return " " + s.Destination
-}
-
-// resolver names what read the user's ssh config, for a message: ssh -G,
-// or mosey's own SSH, which runs no ssh (ssh.md §2.4).
-func resolver(s bootstrap.SSH) string {
-	if s.Transport != nil {
-		return "reading the ssh config for"
-	}
-	return "ssh -G"
 }
 
 // localServer names the binary a local bootstrap ran (bootstrap.md §2.2).

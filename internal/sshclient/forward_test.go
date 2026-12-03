@@ -183,7 +183,7 @@ func TestTheStubAnswersIdentitiesWithNoKeys(t *testing.T) {
 	if !bytes.Equal(out.Bytes(), []byte{0, 0, 0, 5, agentIdentitiesAnswer, 0, 0, 0, 0, 0, 0, 0, 1, agentFailure}) {
 		t.Errorf("answers %v", out.Bytes())
 	}
-	big := binary.BigEndian.AppendUint32(nil, agent.MaxCaptureFrame+1)
+	big := binary.BigEndian.AppendUint32(nil, agent.MaxBindFrame+1)
 	if err := serveStub(struct {
 		io.Reader
 		io.Writer

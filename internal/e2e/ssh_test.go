@@ -10,11 +10,14 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 
 	"github.com/danielbodart/mosey/internal/bootstrap"
+	"github.com/danielbodart/mosey/internal/sshclient"
+	"github.com/danielbodart/mosey/internal/sshconfig"
 	"github.com/danielbodart/mosey/internal/sshdtest"
 )
 
@@ -68,6 +71,12 @@ type sshdOptions struct {
 	home string
 	// env is more NAME=value words for sshd's SetEnv, none with a space.
 	env []string
+	// listen, if set, is the address sshd listens on; otherwise
+	// 127.0.0.1.
+	listen string
+	// hostName, if set, is the client config's HostName; otherwise the
+	// address sshd listens on.
+	hostName string
 }
 
 func startSSHD(t *testing.T) *sshd { return startSSHDWith(t, sshdOptions{}) }
@@ -81,10 +90,8 @@ func startSSHDWith(t *testing.T, o sshdOptions) *sshd {
 	if bin, err = filepath.EvalSymlinks(bin); err != nil { // sshd wants an absolute path
 		t.Skip(err)
 	}
-	for _, tool := range []string{"ssh", "ssh-keygen"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skipf("no %s", tool)
-		}
+	if _, err := exec.LookPath("ssh-keygen"); err != nil {
+		t.Skip("no ssh-keygen")
 	}
 	me, err := user.Current()
 	if err != nil {
@@ -99,7 +106,13 @@ func startSSHDWith(t *testing.T, o sshdOptions) *sshd {
 			t.Fatalf("ssh-keygen: %v %s", err, out)
 		}
 	}
-	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if o.listen == "" {
+		o.listen = "127.0.0.1"
+	}
+	if o.hostName == "" {
+		o.hostName = o.listen
+	}
+	l, err := net.Listen("tcp", net.JoinHostPort(o.listen, "0"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +153,7 @@ func startSSHDWith(t *testing.T, o sshdOptions) *sshd {
 		return path
 	}
 	sshdConfig := write("sshd_config", fmt.Sprintf(`Port %d
-ListenAddress 127.0.0.1
+ListenAddress %[7]s
 HostKey %[2]s/host
 PidFile %[2]s/sshd.pid
 AuthorizedKeysFile %[5]s
@@ -152,20 +165,20 @@ AllowAgentForwarding %[6]s
 AllowTcpForwarding no
 X11Forwarding no
 SetEnv %[3]s
-`, port, s.dir, setEnv, s.runtime, authorized, allowAgent))
+`, port, s.dir, setEnv, s.runtime, authorized, allowAgent, o.listen))
 	hostPub, err := os.ReadFile(filepath.Join(s.dir, "host.pub"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	known := fmt.Sprintf("[127.0.0.1]:%d %s", port, hostPub)
+	known := fmt.Sprintf("[%s]:%d %s", o.hostName, port, hostPub)
 	if o.alias != "" {
 		known += fmt.Sprintf("%s %s", o.alias, hostPub)
 		o.clientExtra += "\n  HostKeyAlias " + o.alias
 	}
 	write("known_hosts", known)
 	s.config = write("ssh_config", fmt.Sprintf(`Host %s
-  HostName 127.0.0.1
-  Port %d
+  HostName %[7]s
+  Port %[2]d
   User %s
   IdentityFile %[4]s/user
   IdentitiesOnly yes
@@ -174,7 +187,7 @@ SetEnv %[3]s
   GlobalKnownHostsFile /dev/null
   StrictHostKeyChecking yes
   BatchMode yes%[5]s
-`, s.host, port, me.Username, s.dir, o.clientExtra, o.identityAgent))
+`, s.host, port, me.Username, s.dir, o.clientExtra, o.identityAgent, o.hostName))
 
 	if out, err := command(bin, "-t", "-f", sshdConfig).CombinedOutput(); err != nil {
 		t.Skipf("this sshd will not take a throwaway config: %v %s", err, out)
@@ -185,7 +198,7 @@ SetEnv %[3]s
 	}
 	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
 	waitFor(t, "sshd to listen", func() bool {
-		c, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+		c, err := net.Dial("tcp", net.JoinHostPort(o.listen, strconv.Itoa(port)))
 		if err == nil {
 			c.Close()
 		}
@@ -194,27 +207,40 @@ SetEnv %[3]s
 	return s
 }
 
-// The throwaway sshd logs its user in with the throwaway key alone, and
-// the bootstrap's own ssh options are accepted by it: the harness the
-// real end-to-end test stands on.
-func TestTheThrowawaySSHDTakesTheBootstrapsSSH(t *testing.T) {
-	s := startSSHD(t)
-	b := bootstrap.SSH{
-		Program:     "ssh",
-		Destination: s.host,
-		Server:      "true",
-		Options:     bootstrap.SSHOptions{Args: []string{"-F", s.config}},
+// run runs remote on the throwaway sshd's host through mosey's own SSH,
+// with the harness's client config and nothing of the user's: a
+// throwaway home, no agent and no system config. It returns what remote
+// printed on stdout.
+func (s *sshd) run(t *testing.T, remote string) (string, error) {
+	t.Helper()
+	me, err := user.Current()
+	if err != nil {
+		t.Skip(err)
 	}
+	tr := sshclient.Transport{Env: sshconfig.Env{Home: t.TempDir(), LocalUser: me.Username, ReadFile: os.ReadFile, Glob: filepath.Glob}}
+	b := bootstrap.SSH{Destination: s.host, Options: bootstrap.SSHOptions{Args: []string{"-F", s.config}}, Transport: tr}
 	c, err := b.Resolve(t.Context())
 	if err != nil {
-		t.Fatal(err)
+		return "", err
 	}
-	cmd := b.Command(t.Context(), c).(*bootstrap.ExecCmd)
-	// `true --serve` exits 0 with nothing on stdout: the bootstrap ssh got
-	// in and ran the remote command through /bin/sh.
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("%v: %s\nsshd log:\n%s", err, out, readFile(filepath.Join(s.dir, "sshd.log")))
+	cmd := tr.Exec(t.Context(), c, bootstrap.ExecRequest{Remote: remote})
+	var stdout, stderr bytes.Buffer
+	cmd.SetStdio(nil, &stdout, &stderr)
+	if err := cmd.Run(); err != nil {
+		return stdout.String(), fmt.Errorf("%w: %s", err, stderr.String())
+	}
+	return stdout.String(), nil
+}
+
+// The throwaway sshd logs its user in with the throwaway key alone, and
+// runs the bootstrap's remote command through mosey's own SSH: the
+// harness the real end-to-end tests stand on.
+func TestTheThrowawaySSHDTakesTheBootstrapsSSH(t *testing.T) {
+	s := startSSHD(t)
+	// `true --serve` exits 0 with nothing on stdout: the bootstrap's SSH
+	// got in and ran the remote command through /bin/sh.
+	if out, err := s.run(t, bootstrap.SSH{Server: "true"}.RemoteCommand()); err != nil || out != "" {
+		t.Fatalf("%v: %q\nsshd log:\n%s", err, out, readFile(filepath.Join(s.dir, "sshd.log")))
 	}
 }
 
@@ -234,7 +260,7 @@ func TestARealSessionOverLoopbackThroughSSH(t *testing.T) {
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
 	// Its log goes to the test's directory, not the user's state.
-	cmd.Env = clientEnv(systemSSH, "XDG_STATE_HOME="+state, "TERM=xterm-256color", "LANG=C.UTF-8")
+	cmd.Env = childEnv("XDG_STATE_HOME="+state, "TERM=xterm-256color", "LANG=C.UTF-8")
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -307,72 +333,36 @@ func TestARealSessionOverLoopbackThroughSSH(t *testing.T) {
 	waitFor(t, "the session's processes to end", func() bool { return !running(spawner) })
 }
 
-// The client against the real server through a fake ssh (bootstrap.md
-// §12): a server that prints rc noise first, and a server of another
-// version, which serves the client all the same (D8 V1: nothing refuses
-// another mosey version; the handshake agrees on a protocol version).
-func TestTheRealServerAnswersThroughAFakeSSH(t *testing.T) {
+// The client against the real server through a real sshd (bootstrap.md
+// §12): a server that prints noise before its line, as an rc file may,
+// and a server of another version, which serves the client all the same
+// (D8 V1: nothing refuses another mosey version; the handshake agrees on
+// a protocol version); and no server at all.
+func TestTheRealServerAnswersThroughSSH(t *testing.T) {
 	skipUntilBuilt(t, allPackages...)
+	s := startSSHD(t)
 	mosey := buildMosey(t, "1.0.1")
 	other := buildMosey(t, "2.0.1")
-	dir := t.TempDir()
-	ssh := filepath.Join(dir, "ssh")
-	if err := os.WriteFile(ssh, []byte(`#!/bin/sh
-if [ "$1" = -G ]; then printf 'hostname 127.0.0.1\n'; exit 0; fi
-for last in "$@"; do :; done
-echo 'rc file noise'
-SSH_CONNECTION='127.0.0.1 40000 127.0.0.1 22' exec /bin/sh -c "$last"
-`), 0o755); err != nil {
+	noisy := filepath.Join(t.TempDir(), "noisy-mosey")
+	if err := os.WriteFile(noisy, []byte("#!/bin/sh\necho 'rc file noise'\nexec "+other+" \"$@\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	type run struct {
-		master *os.File
-		screen *screenLog
-		exited chan error
-	}
-	start := func(remote string) *run {
-		master, slave := openPTY(t)
-		cmd := command(mosey, "-ssh", ssh, "-remote", remote, "127.0.0.1")
-		cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
-		cmd.Env = clientEnv(systemSSH, "XDG_STATE_HOME="+t.TempDir(), "XDG_RUNTIME_DIR="+runtimeDir(t), "TERM=xterm-256color")
-		if err := cmd.Start(); err != nil {
-			t.Fatal(err)
-		}
-		slave.Close()
-		r := &run{master: master, screen: &screenLog{}, exited: make(chan error, 1)}
-		go r.screen.collect(master)
-		go func() { r.exited <- cmd.Wait() }()
-		t.Cleanup(func() { cmd.Process.Kill() })
-		return r
-	}
-	status := func(r *run) int {
-		var err error
-		waitFor(t, "the client to exit", func() bool {
-			select {
-			case err = <-r.exited:
-				r.exited <- err
-				return true
-			default:
-				return false
-			}
-		})
-		return bootstrap.ExitStatus(err)
+	start := func(remote string) *realClient {
+		args := []string{"-remote", remote, "--", "-F", s.config, s.host}
+		return startArgs(t, "the client of "+filepath.Base(remote), mosey, args, "XDG_RUNTIME_DIR="+runtimeDir(t))
 	}
 
-	r := start(other)
-	r.master.Write([]byte("echo across-$((40+2))\r"))
-	waitFor(t, "a session with a server of another version", func() bool {
-		return strings.Contains(screenOf([]byte(r.screen.String()), 100, 30), "across-42")
-	})
-	r.master.Write([]byte("exit\r"))
-	if s := status(r); s != 0 {
-		t.Errorf("a server of another version: exit %d %q", s, r.screen.String())
+	c := start(noisy)
+	c.typeLine("echo across-$((40+2))")
+	c.shows("across-42")
+	c.typeLine("exit")
+	if st := c.exits(); st != 0 {
+		t.Errorf("a server of another version: exit %d %q", st, c.screen.String())
 	}
 
-	r = start(filepath.Join(dir, "nothing-here"))
-	if s := status(r); s != 1 || !strings.Contains(r.screen.String(), "no mosey at") {
-		t.Errorf("no server: %d %q", s, r.screen.String())
+	c = start(filepath.Join(t.TempDir(), "nothing-here"))
+	if st := c.exits(); st != 1 || !strings.Contains(c.screen.String(), "no mosey at") {
+		t.Errorf("no server: %d %q", st, c.screen.String())
 	}
 }
 

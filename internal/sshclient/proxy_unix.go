@@ -23,7 +23,7 @@ const proxyKillDelay = time.Second
 // and exec leaves no shell behind, as ssh does [ssh: ssh_config(5)]. Its
 // stderr goes to stderr, so a message such as the wake-on-LAN gateway's
 // reaches the user. With batch (R3's reconnect) it runs in a session of
-// its own with SSH_ASKPASS_REQUIRE=never, as the system ssh runs, so
+// its own with SSH_ASKPASS_REQUIRE=never, as OpenSSH's ssh runs it, so
 // nothing it starts can open /dev/tty or ask (bootstrap.md §9.2.2).
 func startProxy(command string, environ []string, batch bool, stderr io.Writer) (net.Conn, error) {
 	toChild, ours, err := os.Pipe()

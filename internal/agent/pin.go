@@ -83,7 +83,7 @@ func authorityKeys(data []byte, ca map[string]bool) {
 	}
 }
 
-// Pin checks that key, a captured bind's host key, is one the user's
+// Pin checks that key, a bind's host key, is one the user's
 // known_hosts files list for host at port (agent.md §2.3): the host ssh
 // just checked, by HostKeyAlias if there is one. A valid bind proves only
 // that some host key signed some session id; this ties it to the

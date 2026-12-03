@@ -108,12 +108,12 @@ func FuzzKexTap(f *testing.F) {
 // whole frame within its bounds with an identities answer with 0 keys
 // (for exactly a bare identities request) or a failure, and nothing else;
 // it answers at most maxStubFrames frames, and none over
-// agent.MaxCaptureFrame (ssh.md §6.4, §9).
+// agent.MaxBindFrame (ssh.md §6.4, §9).
 func FuzzAgentStub(f *testing.F) {
 	f.Add([]byte{0, 0, 0, 1, agentRequestIdentities})
 	f.Add([]byte{0, 0, 0, 1, agentRequestIdentities, 0, 0, 0, 2, 13, 0, 0, 0})
 	f.Add(bytes.Repeat([]byte{0, 0, 0, 1, agentRequestIdentities}, maxStubFrames+2))
-	f.Add(binary.BigEndian.AppendUint32(nil, agent.MaxCaptureFrame+1))
+	f.Add(binary.BigEndian.AppendUint32(nil, agent.MaxBindFrame+1))
 	f.Fuzz(func(t *testing.T, in []byte) {
 		var out bytes.Buffer
 		serveStub(struct {
@@ -129,7 +129,7 @@ func FuzzAgentStub(f *testing.F) {
 				break
 			}
 			n := binary.BigEndian.Uint32(in)
-			if n == 0 || n > agent.MaxCaptureFrame || uint64(len(in)-4) < uint64(n) {
+			if n == 0 || n > agent.MaxBindFrame || uint64(len(in)-4) < uint64(n) {
 				break
 			}
 			frame := in[:4+n]

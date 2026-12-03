@@ -1,7 +1,7 @@
-// Package sshclient is mosey's own SSH client (plan §5, spike S10). It
-// implements bootstrap.Transport with golang.org/x/crypto/ssh, so the
-// bootstrap runs on a host with no system ssh: Android, and Windows
-// (plan §6.1). The other platforms get it too ("batteries included").
+// Package sshclient is mosey's own SSH client (plan §5, spike S10), and
+// the only SSH mosey uses (D6 as amended 2026-12-03). It implements
+// bootstrap.Transport with golang.org/x/crypto/ssh, so the bootstrap runs
+// on a host with no system ssh too: Android, and Windows (plan §6.1).
 //
 // The behaviour is the same as `ssh -A` today: the user's config (through
 // internal/sshconfig), pinned host keys, and no prompt to accept a new

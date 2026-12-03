@@ -25,12 +25,12 @@ func TestARefusalIsExplained(t *testing.T) {
 		"MOSEY-ERROR 1 !code=internal\n": "the server failed to start (see above)",
 	} {
 		r := &run{dir: t.TempDir()}
-		ssh := fakeSSH(t, r.dir, "hostname far\n", 0)
+		ssh := fakeSSH(t, r.dir, "hostname far\n", false)
 		server := fakeServer(t, r.dir, []byte(line), nil, "1")
 		l := testLine()
 		l.Attach, l.SessionID = bootstrap.AttachResume, [16]byte{1}
 		b := &spawn{
-			ssh:    bootstrap.SSH{Program: ssh, Destination: "far", Server: server},
+			ssh:    bootstrap.SSH{Transport: ssh, Destination: "far", Server: server},
 			line:   l,
 			stderr: &r.stderr,
 			log:    slog.New(slog.DiscardHandler),
@@ -71,7 +71,7 @@ func TestTheWaysASessionEndsSayWhatHappened(t *testing.T) {
 // side's, is never shown (bootstrap.md §9.4, D9).
 func TestTheListIsLaidOutFromLinesThatParse(t *testing.T) {
 	dir := t.TempDir()
-	ssh := fakeSSH(t, dir, "hostname far\n", 0)
+	ssh := fakeSSH(t, dir, "hostname far\n", false)
 	server := filepath.Join(dir, "mosey")
 	script := "#!/bin/sh\n[ \"$1\" = --serve=list ] || exit 9\n" +
 		"printf 'welcome \\033[2J\\n'\n" +
@@ -83,7 +83,7 @@ func TestTheListIsLaidOutFromLinesThatParse(t *testing.T) {
 	}
 	var out, errs bytes.Buffer
 	err := List(context.Background(), ListOptions{
-		SSH:    bootstrap.SSH{Program: ssh, Destination: "far", Server: server},
+		SSH:    bootstrap.SSH{Transport: ssh, Destination: "far", Server: server},
 		Stdout: &out, Stderr: &errs,
 	})
 	if err != nil {
@@ -103,9 +103,8 @@ func TestTheListIsLaidOutFromLinesThatParse(t *testing.T) {
 	if !strings.Contains(errs.String(), "mosey -s NAME far") || !strings.Contains(errs.String(), "1 list lines") {
 		t.Errorf("stderr %q", errs.String())
 	}
-	argv, _ := os.ReadFile(filepath.Join(dir, "argv"))
-	if !strings.Contains(string(argv), "--serve=list") {
-		t.Errorf("ssh ran %q", argv)
+	if got := ssh.runs("remote"); len(got) != 1 || !strings.Contains(got[0], "--serve=list") {
+		t.Errorf("ssh ran %q", got)
 	}
 }
 
@@ -114,7 +113,7 @@ func TestTheListIsLaidOutFromLinesThatParse(t *testing.T) {
 // cut (bootstrap.md §9.4, D9).
 func TestTheListShowsEachSessionsCommandAndNothingUnprintableOfIt(t *testing.T) {
 	dir := t.TempDir()
-	ssh := fakeSSH(t, dir, "hostname far\n", 0)
+	ssh := fakeSSH(t, dir, "hostname far\n", false)
 	server := filepath.Join(dir, "mosey")
 	cmd := func(text string) string { return base64.RawURLEncoding.EncodeToString([]byte(text)) }
 	script := "#!/bin/sh\n[ \"$1\" = --serve=list ] || exit 9\n" +
@@ -128,7 +127,7 @@ func TestTheListShowsEachSessionsCommandAndNothingUnprintableOfIt(t *testing.T) 
 	}
 	var out, errs bytes.Buffer
 	if err := List(context.Background(), ListOptions{
-		SSH:    bootstrap.SSH{Program: ssh, Destination: "far", Server: server},
+		SSH:    bootstrap.SSH{Transport: ssh, Destination: "far", Server: server},
 		Stdout: &out, Stderr: &errs,
 	}); err != nil {
 		t.Fatalf("%v; stderr %q", err, errs.String())
@@ -159,7 +158,7 @@ func TestTheListShowsEachSessionsCommandAndNothingUnprintableOfIt(t *testing.T) 
 // directory cut at its start so its end shows (bootstrap.md §9.4, D9).
 func TestTheListShowsWhatRunsInEachSessionAndWhere(t *testing.T) {
 	dir := t.TempDir()
-	ssh := fakeSSH(t, dir, "hostname far\n", 0)
+	ssh := fakeSSH(t, dir, "hostname far\n", false)
 	server := filepath.Join(dir, "mosey")
 	b := func(text string) string { return base64.RawURLEncoding.EncodeToString([]byte(text)) }
 	script := "#!/bin/sh\n[ \"$1\" = --serve=list ] || exit 9\n" +
@@ -172,7 +171,7 @@ func TestTheListShowsWhatRunsInEachSessionAndWhere(t *testing.T) {
 	}
 	var out, errs bytes.Buffer
 	if err := List(context.Background(), ListOptions{
-		SSH:    bootstrap.SSH{Program: ssh, Destination: "far", Server: server},
+		SSH:    bootstrap.SSH{Transport: ssh, Destination: "far", Server: server},
 		Stdout: &out, Stderr: &errs,
 	}); err != nil {
 		t.Fatalf("%v; stderr %q", err, errs.String())
@@ -201,7 +200,7 @@ func TestTheListShowsWhatRunsInEachSessionAndWhere(t *testing.T) {
 // (bootstrap.md §9.4).
 func TestTheListShowsThePeerOfAttachedSessionsOnly(t *testing.T) {
 	dir := t.TempDir()
-	ssh := fakeSSH(t, dir, "hostname far\n", 0)
+	ssh := fakeSSH(t, dir, "hostname far\n", false)
 	server := filepath.Join(dir, "mosey")
 	b := func(text string) string { return base64.RawURLEncoding.EncodeToString([]byte(text)) }
 	script := "#!/bin/sh\n[ \"$1\" = --serve=list ] || exit 9\n" +
@@ -214,7 +213,7 @@ func TestTheListShowsThePeerOfAttachedSessionsOnly(t *testing.T) {
 	}
 	var out, errs bytes.Buffer
 	if err := List(context.Background(), ListOptions{
-		SSH:    bootstrap.SSH{Program: ssh, Destination: "far", Server: server},
+		SSH:    bootstrap.SSH{Transport: ssh, Destination: "far", Server: server},
 		Stdout: &out, Stderr: &errs,
 	}); err != nil {
 		t.Fatalf("%v; stderr %q", err, errs.String())
@@ -263,14 +262,14 @@ func FuzzListCommand(f *testing.F) {
 // session (bootstrap.md §9.5).
 func TestKillRunsServeKillWithTheName(t *testing.T) {
 	dir := t.TempDir()
-	ssh := fakeSSH(t, dir, "hostname far\n", 0)
+	ssh := fakeSSH(t, dir, "hostname far\n", false)
 	server := filepath.Join(dir, "mosey")
 	script := "#!/bin/sh\n[ \"$1\" = --serve=kill ] || exit 9\n[ \"$2\" = work ] && exit 0\necho 'MOSEY-ERROR 1 !code=session'\nexit 1\n"
 	if err := os.WriteFile(server, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	var out, errs bytes.Buffer
-	o := KillOptions{SSH: bootstrap.SSH{Program: ssh, Destination: "far", Server: server}, Name: "work", Stdout: &out, Stderr: &errs}
+	o := KillOptions{SSH: bootstrap.SSH{Transport: ssh, Destination: "far", Server: server}, Name: "work", Stdout: &out, Stderr: &errs}
 	if err := Kill(context.Background(), o); err != nil || out.String() != "mosey: ended session work on far\n" {
 		t.Fatalf("%v: %q; stderr %q", err, out.String(), errs.String())
 	}
@@ -294,13 +293,13 @@ func TestAnAttachRefusalNamesBothProtocolsInTheClientsOwnLine(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	ssh := fakeSSH(t, dir, "hostname far\n", 0)
+	ssh := fakeSSH(t, dir, "hostname far\n", false)
 	server := filepath.Join(dir, "mosey")
 	if err := os.WriteFile(server, []byte("#!/bin/sh\necho 'MOSEY-ERROR 1 !code=attach detail=1-2'\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	var out, errs bytes.Buffer
-	o := KillOptions{SSH: bootstrap.SSH{Program: ssh, Destination: "far", Server: server}, Name: "elder", Stdout: &out, Stderr: &errs}
+	o := KillOptions{SSH: bootstrap.SSH{Transport: ssh, Destination: "far", Server: server}, Name: "elder", Stdout: &out, Stderr: &errs}
 	if err := Kill(context.Background(), o); !errors.As(err, &f) || f.Msg != "session elder on far speaks attach protocol 1; far's mosey speaks 2" {
 		t.Errorf("kill: %v", err)
 	}
@@ -308,31 +307,19 @@ func TestAnAttachRefusalNamesBothProtocolsInTheClientsOwnLine(t *testing.T) {
 
 // listHost is a far host for -list and -kill with no -remote: ssh runs the
 // probe under /bin/sh with HOME the test's, and PATH holds no mosey.
-func listHost(t *testing.T) (ssh, home, ran string) {
+func listHost(t *testing.T) (ssh *shSSH, home string) {
 	t.Helper()
-	if _, err := os.Stat("/bin/sh"); err != nil {
-		t.Skip("no /bin/sh")
-	}
-	dir, home := t.TempDir(), t.TempDir()
-	ssh = filepath.Join(dir, "ssh")
-	ran = filepath.Join(dir, "ran")
+	ssh = fakeSSH(t, t.TempDir(), "hostname far.example\nuser me\nport 22\n", false)
+	home = t.TempDir()
 	// The probe reads ~/.local/bin's modes with ls (§4.7.2).
-	script := `#!/bin/sh
-if [ "$1" = -G ]; then printf 'hostname far.example\nuser me\nport 22\n'; exit 0; fi
-echo ran >> '` + ran + `'
-for last in "$@"; do :; done
-HOME='` + home + `' PATH='` + toolsOnly(t, "uname", "ls") + `' exec /bin/sh -c "$last"
-`
-	if err := os.WriteFile(ssh, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	return ssh, home, ran
+	ssh.env = []string{"HOME=" + home, "PATH=" + toolsOnly(t, "uname", "ls")}
+	return ssh, home
 }
 
 // -list with no -remote finds the copy D7 installed in ~/.local/bin,
 // which is the only mosey on most hosts (bootstrap.md §9.4).
 func TestTheListFindsTheInstalledCopy(t *testing.T) {
-	ssh, home, _ := listHost(t)
+	ssh, home := listHost(t)
 	installed := filepath.Join(home, ".local", "bin", "mosey")
 	if err := os.MkdirAll(filepath.Dir(installed), 0o700); err != nil {
 		t.Fatal(err)
@@ -343,7 +330,7 @@ func TestTheListFindsTheInstalledCopy(t *testing.T) {
 	}
 	var out, errs bytes.Buffer
 	err := List(context.Background(), ListOptions{
-		SSH:    bootstrap.SSH{Program: ssh, Destination: "far"},
+		SSH:    bootstrap.SSH{Transport: ssh, Destination: "far"},
 		Stdout: &out, Stderr: &errs,
 	})
 	if err != nil || !strings.Contains(out.String(), "abcd") || !strings.Contains(out.String(), "detached") {
@@ -354,10 +341,10 @@ func TestTheListFindsTheInstalledCopy(t *testing.T) {
 // A host with no mosey is told so by -list, and nothing is copied: the
 // probe's line is not shown as a list (§9.4).
 func TestTheListCopiesNothingToAHostWithoutMosey(t *testing.T) {
-	ssh, home, ran := listHost(t)
+	ssh, home := listHost(t)
 	var out, errs bytes.Buffer
 	err := List(context.Background(), ListOptions{
-		SSH:    bootstrap.SSH{Program: ssh, Destination: "far"},
+		SSH:    bootstrap.SSH{Transport: ssh, Destination: "far"},
 		Stdout: &out, Stderr: &errs,
 	})
 	var f *Failure
@@ -367,8 +354,8 @@ func TestTheListCopiesNothingToAHostWithoutMosey(t *testing.T) {
 	if out.Len() != 0 {
 		t.Errorf("listed %q", out.String())
 	}
-	if n, _ := os.ReadFile(ran); strings.Count(string(n), "ran") != 1 {
-		t.Errorf("ssh ran %d times, want 1", strings.Count(string(n), "ran"))
+	if n := len(ssh.runs("remote")); n != 1 {
+		t.Errorf("ssh ran %d times, want 1", n)
 	}
 	if _, err := os.Stat(filepath.Join(home, ".local")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("something was written to ~/.local: %v", err)

@@ -35,7 +35,7 @@ func (s SSH) checkLocal() error {
 // wildcard and advertises nothing, and loopback reaches the wildcard.
 const localHost = "127.0.0.1"
 
-// LocalConfig stands in for ssh -G's output when there is no ssh (§2.2):
+// LocalConfig stands in for the ssh config when there is no ssh (§2.2):
 // only hostname, for §7.2's fallback, so ChooseAddr takes a loopback
 // address the server names and otherwise uses localHost.
 func LocalConfig() Config { return Config{"hostname": {localHost}} }
@@ -46,7 +46,7 @@ func LocalConfig() Config { return Config{"hostname": {localHost}} }
 // address that login came in on (SSH_CONNECTION, server.md §2.2), so a
 // later client on another network could not reach the session; and the
 // launcher would open the client's agent as if sshd had forwarded it
-// (§8's trigger), when a local session has no ssh bind to capture.
+// (§8's trigger), when a local session has no ssh bind.
 var localEnvDrop = map[string]bool{
 	"SSH_CONNECTION": true,
 	"SSH_CLIENT":     true,

@@ -14,7 +14,6 @@ const (
 	msgFailure           = 5
 	msgSuccess           = 6
 	msgRequestIdentities = 11
-	msgIdentitiesAnswer  = 12
 	msgExtension         = 27
 )
 
@@ -23,9 +22,9 @@ const SessionBindExtension = "session-bind@openssh.com"
 
 // Bounds on the frames this package reads (agent.md §2.2, §3, §6).
 const (
-	// MaxCaptureFrame bounds a frame in the capture: a real bind is under
-	// 5 KiB even with an RSA-16384 host key [derived].
-	MaxCaptureFrame = 16 << 10
+	// MaxBindFrame bounds a frame that may hold a bind: a real bind is
+	// under 5 KiB even with an RSA-16384 host key [derived].
+	MaxBindFrame = 16 << 10
 	// MaxBindReply bounds the agent's reply to a replayed bind; the
 	// defined replies are one byte [choice].
 	MaxBindReply = 4 << 10
@@ -55,7 +54,7 @@ var errMalformed = errors.New("a malformed agent message")
 // an extension message named session-bind@openssh.com whose contents are
 // exactly a host key, a session id, a signature and is_forwarding = 1 with
 // nothing after them, and whose signature by the host key over the session
-// id verifies (agent.md §2.1). It is what the capture takes as frame 1.
+// id verifies (agent.md §2.1).
 func ParseBind(frame []byte) (Bind, error) {
 	if len(frame) < 5 || int(binary.BigEndian.Uint32(frame)) != len(frame)-4 {
 		return Bind{}, errMalformed
@@ -117,8 +116,8 @@ func BindContents(hostKey, sessionID, signature []byte, forwarding bool) []byte 
 
 // NewBind is the bind, with is_forwarding 1, of a connection that mosey's
 // own SSH made. The frame is built from the parts, then read back with
-// ParseBind. So it passes the same checks as a bind captured from ssh
-// (ssh.md §6.3), and a bad part is refused here, not by the agent.
+// ParseBind. So it passes the same checks as the bind ssh sends (ssh.md
+// §6.3), and a bad part is refused here, not by the agent.
 func NewBind(hostKey, sessionID, signature []byte) (Bind, error) {
 	body := []byte{msgExtension}
 	body = appendSSHString(body, []byte(SessionBindExtension))

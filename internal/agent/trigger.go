@@ -10,10 +10,10 @@ import (
 // TriggerTimeout bounds the launcher's trigger (bootstrap.md §8, §11).
 const TriggerTimeout = 5 * time.Second
 
-// Trigger is the launcher's half of the capture (bootstrap.md §8,
-// "Server"): it opens sshd's forwarded agent socket, which makes the
-// client's ssh connect to its capture socket and send its bind, asks for
-// identities, reads the one answer, and closes, so the capture sees EOF.
+// Trigger is the launcher's check of the agent sshd forwarded
+// (bootstrap.md §8, "Server"): it opens sshd's forwarded agent socket,
+// asks for identities, reads the one answer, and closes. The client's
+// SSH answers it from a stub that holds no keys (ssh.md §6.4).
 func Trigger(ctx context.Context, sock string) error {
 	ctx, cancel := context.WithTimeout(ctx, TriggerTimeout)
 	defer cancel()

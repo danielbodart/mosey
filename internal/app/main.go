@@ -34,7 +34,7 @@ Usage:
   mosey [OPTIONS] [HOST] [COMMAND]
 
   mosey              Open a session on this computer.
-  mosey HOST         Open a session on HOST. mosey uses ssh to connect.
+  mosey HOST         Open a session on HOST. mosey connects with its own SSH.
   mosey HOST CMD     Run CMD on HOST. The session stops when CMD stops.
   mosey -s NAME      Open the session NAME. If it does not exist, make it.
   mosey -new         Make a new session.
@@ -51,7 +51,7 @@ Options:
   -close-if-idle  End a local session when the terminal closes, if its shell is idle.
   -a / -A         Do not send / send your ssh agent.
   -predict M      Show your typing before the host echoes it: adaptive, always or never.
-  -- OPTIONS      Send OPTIONS to ssh. Put them before HOST.
+  -- OPTIONS      Use these ssh options. Put them before HOST.
 `
 
 // Options are what a binary that runs mosey gives Main.
@@ -70,12 +70,6 @@ type Options struct {
 	// cgo, and with cgo the sandbox cannot apply its filters to every
 	// thread (syscall.AllThreadsSyscall gives ENOTSUP), so it fails closed.
 	Server string
-	// OwnSSH runs the bootstrap through mosey's own SSH, not the system
-	// ssh (plan §5, ssh.md §1 item 2). False, the default, is the system
-	// ssh (D6), unless MOSEY_SSH=own (ownSSH). It is for builds and
-	// tests, not a CLI flag: a later step sets it for Android and Windows,
-	// which have no system ssh.
-	OwnSSH bool
 }
 
 // Frontend is a session's user interface other than the terminal mosey
@@ -176,7 +170,6 @@ func newFlags(c *cli) (*flag.FlagSet, *clientFlags) {
 	// copy, and a copy over only if it has none (bootstrap.md §4.7).
 	flags.StringVar(&c.ssh.Server, "remote", "", "the remote mosey `binary`, run as PATH --serve")
 	f.upload = flags.String("upload", string(client.UploadAsk), "copy mosey to a host without it: ask, yes or no")
-	flags.StringVar(&c.ssh.Program, "ssh", "ssh", "the ssh `program`")
 	f.prediction = flags.String("predict", predict.Adaptive.String(), "show typing before the echo: adaptive, always or never")
 	flags.Var(f.agent.letter('A'), "A", "forward the agent, as ssh -A")
 	flags.Var(f.agent.letter('a'), "a", "do not forward the agent, as ssh -a")
@@ -192,7 +185,7 @@ func newFlags(c *cli) (*flag.FlagSet, *clientFlags) {
 	return flags, &f
 }
 
-// parseArgs reads `mosey [-remote PATH] [-upload MODE] [-ssh PROGRAM]
+// parseArgs reads `mosey [-remote PATH] [-upload MODE]
 // [-A | -a] [-predict MODE] [-- SSH-OPTION...] DESTINATION [COMMAND
 // [ARG...]]`. Every plain word belongs to the client (D7): the destination
 // is the first one, whatever it is called, and localhost is this machine,
@@ -290,15 +283,12 @@ func parseArgs(args []string, o origin) (cli, error) {
 		return cli{}, err
 	}
 	if c.ssh.Local() {
-		// localhost is this machine, with no ssh (bootstrap.md §2.2): the
-		// flags that only say how to use ssh, or what to copy to a host
-		// over it, are a mistake here, not something to ignore.
-		for _, f := range []string{"ssh", "upload"} {
-			if flagGiven(flags, f) {
-				return cli{}, &bootstrap.UsageError{Msg: "mosey: -" + f + " has no use with " + bootstrap.LocalDestination + ", which runs without ssh"}
-			}
+		// localhost is this machine, with no ssh (bootstrap.md §2.2): a
+		// flag that only says what to copy to a host over ssh is a mistake
+		// here, not something to ignore.
+		if flagGiven(flags, "upload") {
+			return cli{}, &bootstrap.UsageError{Msg: "mosey: -upload has no use with " + bootstrap.LocalDestination + ", which runs without ssh"}
 		}
-		c.ssh.Program = ""
 		// With no -dir, a new local session starts where the client was
 		// started, as tmux's new-session does (§9.2.4).
 		if c.dir == "" && !c.list && !kill && o.wd != "" {
@@ -383,14 +373,8 @@ func runClient(o Options, self startup.Process, args []string) int {
 		return client.StatusUsage
 	}
 	c.ssh.Self = self
-	own, err := ownSSH(o.OwnSSH, os.Getenv)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "mosey:", err)
-		return client.StatusUsage
-	}
-	if own {
-		c.ssh.Transport = sshclient.OS()
-	}
+	// mosey's own SSH is the only SSH (D6 as amended 2026-12-03).
+	c.ssh.Transport = sshclient.OS()
 	if c.help {
 		fmt.Print(usage)
 		return 0
@@ -518,24 +502,4 @@ func clientLog() (*slog.Logger, func()) {
 	}
 	fmt.Fprintln(os.Stderr, "mosey: not logging:", err)
 	return slog.New(slog.DiscardHandler), func() {}
-}
-
-// ownSSH says whether the client starts the session through mosey's own
-// SSH: the build's choice (Options.OwnSSH), or MOSEY_SSH=own. The variable
-// is how a desktop tries the Go path in daily use before it is the
-// default (ssh.md §10, question 3: Dan, 2026-12-02). It is not a CLI
-// flag. No value keeps the build's choice. Any other value is an error, so
-// a mistyped value never selects a path in silence.
-func ownSSH(build bool, getenv func(string) string) (bool, error) {
-	switch v := getenv("MOSEY_SSH"); v {
-	case "":
-		return build, nil
-	case "own":
-		return true, nil
-	default:
-		if len(v) > 32 {
-			v = v[:32] + "..."
-		}
-		return false, fmt.Errorf("MOSEY_SSH is %q: the only value is \"own\"", v)
-	}
 }

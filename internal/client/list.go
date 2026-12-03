@@ -198,10 +198,10 @@ func Kill(ctx context.Context, o KillOptions) error {
 	return nil
 }
 
-// runRole runs a server role over the user's ssh, or on this machine with
-// no ssh (bootstrap.md §2.2), with stdin closed and returns what it
-// printed (§9.4, §9.5): ssh -G first, its stderr through the filter, the
-// probe answered as §4.7.1 says, and a remote ErrorLine as a
+// runRole runs a server role over SSH, or on this machine with no ssh
+// (bootstrap.md §2.2), with stdin closed and returns what it printed
+// (§9.4, §9.5): the ssh config read first, its complaint through the
+// filter, the probe answered as §4.7.1 says, and a remote ErrorLine as a
 // *bootstrap.RemoteError.
 func runRole(ctx context.Context, ssh bootstrap.SSH, stderr io.Writer, log *slog.Logger) ([]byte, error) {
 	if log == nil {
@@ -221,7 +221,7 @@ func runRole(ctx context.Context, ssh bootstrap.SSH, stderr io.Writer, log *slog
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, fail(err, "%s %s failed", resolver(ssh), ssh.Destination)
+		return nil, fail(err, "reading the ssh config for %s failed", ssh.Destination)
 	}
 	cmd := ssh.Command(ctx, cfg)
 	var out bytes.Buffer

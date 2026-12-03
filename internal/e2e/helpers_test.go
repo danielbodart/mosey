@@ -4,6 +4,9 @@ package e2e
 
 import (
 	"bytes"
+	"fmt"
+	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +20,34 @@ import (
 
 	"golang.org/x/sys/unix"
 )
+
+// relayEnv makes the test binary a ProxyCommand: it copies its stdin and
+// stdout to and from the TCP address in the variable, so no test needs
+// nc. A client reaches a sshd through it when the host it names is not
+// the address the connection arrives on.
+const relayEnv = "MOSEY_E2E_RELAY"
+
+func TestMain(m *testing.M) {
+	if addr := os.Getenv(relayEnv); addr != "" {
+		os.Exit(relay(addr))
+	}
+	os.Exit(m.Run())
+}
+
+// relay is the ProxyCommand of relayEnv.
+func relay(addr string) int {
+	c, err := net.Dial("tcp", addr)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "relay:", err)
+		return 1
+	}
+	go func() {
+		io.Copy(c, os.Stdin)
+		c.(*net.TCPConn).CloseWrite()
+	}()
+	io.Copy(os.Stdout, c)
+	return 0
+}
 
 // stub is what every slice-1 interface stub panics with until its owner
 // replaces it (architecture.md §1).
@@ -64,19 +95,12 @@ var allPackages = []string{
 // as main.version.
 func buildMosey(t *testing.T, version string) string {
 	t.Helper()
-	return buildMoseyFrom(t, version, "../../cmd/mosey")
-}
-
-// buildMoseyFrom is buildMosey of another main package: pkg is a path
-// from this directory.
-func buildMoseyFrom(t *testing.T, version, pkg string) string {
-	t.Helper()
 	gobin := filepath.Join(runtime.GOROOT(), "bin", "go")
 	if _, err := os.Stat(gobin); err != nil {
 		t.Skipf("no go toolchain at %s", gobin)
 	}
 	out := filepath.Join(t.TempDir(), "mosey")
-	cmd := exec.Command(gobin, "build", "-o", out, "-ldflags", "-X main.version="+version, pkg)
+	cmd := exec.Command(gobin, "build", "-o", out, "-ldflags", "-X main.version="+version, "../../cmd/mosey")
 	cmd.Env = childEnv("CGO_ENABLED=0")
 	if b, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("building mosey: %v\n%s", err, b)
@@ -211,27 +235,6 @@ var userSessionVars = []string{
 	// XDG_RUNTIME_DIR, finds no bus, and a test session asks the user's
 	// real systemd manager for no scope (server.md §2.1 step 4.2, §6.3).
 	"DBUS_SESSION_BUS_ADDRESS",
-	// The developer's choice of SSH (MOSEY_SSH=own): a test states its
-	// own through clientEnv.
-	"MOSEY_SSH",
-}
-
-// sshChoice is the SSH that a test's client starts its sessions through.
-// Every test that starts a client on SSH states it (Dan, 2026-12-03), so
-// the developer's own MOSEY_SSH never picks it in silence.
-type sshChoice string
-
-const (
-	// systemSSH is the system ssh (D6): MOSEY_SSH unset, the choice of
-	// cmd/mosey.
-	systemSSH sshChoice = "MOSEY_SSH"
-	// ownSSH is mosey's own SSH (S10): MOSEY_SSH=own.
-	ownSSH sshChoice = "MOSEY_SSH=own"
-)
-
-// clientEnv is childEnv for a mosey client on the SSH ssh.
-func clientEnv(ssh sshChoice, set ...string) []string {
-	return childEnv(append([]string{string(ssh)}, set...)...)
 }
 
 // childEnv is the environment for every process a test starts: the test's

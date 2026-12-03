@@ -32,7 +32,7 @@ func startUploadClient(t *testing.T, s *sshd, mosey, state string, flags ...stri
 	c := &clientRun{cmd: command(mosey, args...), master: master, exited: make(chan error, 1)}
 	c.cmd.Stdin, c.cmd.Stdout, c.cmd.Stderr = slave, slave, slave
 	c.cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
-	c.cmd.Env = clientEnv(systemSSH, "XDG_STATE_HOME="+state, "TERM=xterm-256color", "LANG=C.UTF-8")
+	c.cmd.Env = childEnv("XDG_STATE_HOME="+state, "TERM=xterm-256color", "LANG=C.UTF-8")
 	if err := c.cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -148,15 +148,14 @@ func tools(t *testing.T) string {
 }
 
 // farPath is the PATH the far host's /bin/sh sees under this sshd: the
-// test's SetEnv PATH, unless the login shell's rc files set it afresh, as
-// NixOS's bash does even for ssh's commands.
+// test's SetEnv PATH, unless the login shell's rc files set it afresh.
 func farPath(t *testing.T, s *sshd) []string {
 	t.Helper()
-	out, err := command("ssh", "-F", s.config, s.host, `exec /bin/sh -c 'printf %s "$PATH"'`).Output()
+	out, err := s.run(t, `exec /bin/sh -c 'printf %s "$PATH"'`)
 	if err != nil {
 		t.Fatalf("asking the far host its PATH: %v", err)
 	}
-	return filepath.SplitList(string(out))
+	return filepath.SplitList(out)
 }
 
 // noMoseyOnFarPath skips a test that needs a far host with no mosey on its
@@ -164,7 +163,7 @@ func farPath(t *testing.T, s *sshd) []string {
 // hide.
 func noMoseyOnFarPath(t *testing.T, s *sshd) {
 	t.Helper()
-	if command("ssh", "-F", s.config, s.host, `exec /bin/sh -c 'command -v mosey'`).Run() == nil {
+	if _, err := s.run(t, `exec /bin/sh -c 'command -v mosey'`); err == nil {
 		t.Skip("the far host's PATH has a mosey of this machine's that the test cannot hide")
 	}
 }
@@ -264,7 +263,7 @@ func TestAutoUploadThroughSSH(t *testing.T) {
 		// ~/.local/bin finds a lister (bootstrap.md §9.4). The last
 		// session may still be on its way out, so it may be listed.
 		cmd := command(b, "-list", "--", "-F", s.config, s.host)
-		cmd.Env = clientEnv(systemSSH, "XDG_STATE_HOME="+state)
+		cmd.Env = childEnv("XDG_STATE_HOME=" + state)
 		out, err := cmd.CombinedOutput()
 		if err != nil || !strings.Contains(string(out), "no sessions") && !strings.HasPrefix(string(out), "NAME ") {
 			t.Errorf("mosey -list: %v\n%q", err, out)
@@ -291,7 +290,7 @@ func TestAutoUploadThroughSSH(t *testing.T) {
 			t.Fatal(err)
 		}
 		cmd := command(b, "-list", "--", "-F", s.config, s.host)
-		cmd.Env = clientEnv(systemSSH, "XDG_STATE_HOME="+state)
+		cmd.Env = childEnv("XDG_STATE_HOME=" + state)
 		out, err := cmd.CombinedOutput()
 		if bootstrap.ExitStatus(err) == 0 || !strings.Contains(string(out), "no mosey on mosey-e2e") {
 			t.Errorf("mosey -list: %v\n%q", err, out)

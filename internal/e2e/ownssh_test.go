@@ -14,12 +14,11 @@ import (
 	"time"
 )
 
-// ownSSHConfig is a client config that mosey's own SSH takes for host at
-// 127.0.0.1:port: the harness's config less IdentityAgent, so that the
-// client decides about the agent of SSH_AUTH_SOCK. BatchMode is ignored
-// (ssh.md §3.5). The user key is under dir,
-// and known is the known_hosts file. ForwardAgent yes makes the client
-// ask for the agent (ssh.md §6.4).
+// ownSSHConfig is a client config for host at 127.0.0.1:port: the
+// harness's config less IdentityAgent, so that the client decides about
+// the agent of SSH_AUTH_SOCK. BatchMode is ignored (ssh.md §3.5). The
+// user key is under dir, and known is the known_hosts file. ForwardAgent
+// yes makes the client ask for the agent (ssh.md §6.4).
 func ownSSHConfig(t *testing.T, host string, port int, dir, known string) string {
 	t.Helper()
 	me, err := user.Current()
@@ -45,83 +44,27 @@ func ownSSHConfig(t *testing.T, host string, port int, dir, known string) string
 	return path
 }
 
-// ownSSHEnv is the environment of a client on mosey's own SSH: HOME is a
-// throwaway directory and SSH_AUTH_SOCK names a socket that does not
-// exist, so nothing can reach the user's ~/.ssh or agent. PATH is an
-// empty directory, so a client that ran the system ssh would fail.
+// ownSSHEnv is the environment of a client that has nothing but its own
+// SSH: HOME is a throwaway directory and SSH_AUTH_SOCK names a socket
+// that does not exist, so nothing can reach the user's ~/.ssh or agent.
+// PATH is an empty directory, so a client that ran a system ssh would
+// fail.
 func ownSSHEnv(t *testing.T, state string) []string {
-	return ownSSHEnvWithAgent(t, state, "")
-}
-
-// ownSSHEnvWithAgent is ownSSHEnv with SSH_AUTH_SOCK set to sock, a
-// throwaway agent of the test's own. "" is a socket that does not exist.
-func ownSSHEnvWithAgent(t *testing.T, state, sock string) []string {
 	home := t.TempDir()
-	if sock == "" {
-		sock = filepath.Join(home, "no-agent.sock")
-	}
-	return clientEnv(ownSSH, "XDG_STATE_HOME="+state, "TERM=xterm-256color", "LANG=C.UTF-8",
+	sock := filepath.Join(home, "no-agent.sock")
+	return childEnv("XDG_STATE_HOME="+state, "TERM=xterm-256color", "LANG=C.UTF-8",
 		"HOME="+home, "SSH_AUTH_SOCK="+sock, "PATH="+t.TempDir())
 }
 
 // agentRefused is what the client says once when the sshd refuses the
-// agent request of mosey's own SSH (ssh.md §6.4).
+// bootstrap's agent request (ssh.md §6.4).
 const agentRefused = "not forwarding the agent: the server refused agent forwarding"
-
-// The user's agent forwarded through a session that mosey's own SSH
-// started (D25, ssh.md §6), with a throwaway sshd and ssh-agent: the far
-// shell's ssh-add lists the agent's key, and an ssh from there to a
-// second sshd signs through the forwarded agent. A key the agent holds
-// under destination constraints (ssh-add -h) works for exactly the hop
-// it allows, as under ssh -A. So the real ssh-agent took the bind that
-// mosey's own SSH made from its key exchange, for the first host's key.
-func TestTheAgentIsForwardedThroughMoseysOwnSSH(t *testing.T) {
-	skipUntilBuilt(t, allPackages...)
-	agentKeys := startAgent(t)
-	hop := startSSHDWith(t, sshdOptions{alias: "mosey-hop", authorized: agentKeys.key + ".pub"})
-	other := startSSHDWith(t, sshdOptions{alias: "mosey-elsewhere"})
-	s := startSSHDWith(t, sshdOptions{allowAgent: true, alias: "mosey-first"})
-	mosey := buildMoseyFrom(t, "0-e2e-ownssh", "./testdata/ownssh")
-	config := ownSSHConfig(t, s.host, s.port, s.dir, filepath.Join(s.dir, "known_hosts"))
-	agentKeys.add(agentKeys.key)
-	state := t.TempDir()
-
-	c := startOwnSSHWith(t, mosey, state, ownSSHEnvWithAgent(t, state, agentKeys.sock), "-remote", mosey, "--", "-F", config, s.host)
-	c.up(t)
-	if out := c.screen.String(); strings.Contains(out, "not forwarding the agent") {
-		t.Fatalf("the agent is off: %q", out)
-	}
-	c.answers(t, "ssh-add -l", agentKeyComment)
-
-	cfg := hopConfig(t, hop, agentKeys)
-	c.answers(t, fmt.Sprintf(`ssh -F %s hop printf "hop-%%s\\n" one`, cfg), "hop-one")
-
-	// Constrained to this very path: the first host, then the hop.
-	known := knownByAlias(t, s, hop, other)
-	agentKeys.add("-D")
-	agentKeys.add("-H", known, "-h", s.alias, "-h", s.alias+">"+hop.alias, agentKeys.key)
-	c.answers(t, fmt.Sprintf(`ssh -F %s hop printf "hop-%%s\\n" two`, cfg), "hop-two")
-
-	// Constrained to a hop elsewhere: the agent refuses this one.
-	agentKeys.add("-D")
-	agentKeys.add("-H", known, "-h", s.alias, "-h", s.alias+">"+other.alias, agentKeys.key)
-	c.answers(t, fmt.Sprintf(`ssh -F %s hop printf "hop-%%s\\n" three; echo hop-done`, cfg), "hop-done")
-	if strings.Contains(screenOf([]byte(c.screen.String()), 100, 30), "hop-three") {
-		t.Error("a key constrained to another hop signed this one")
-	}
-	c.end(t, state)
-}
 
 // startOwnSSH runs mosey on a pty of its own, with args, the test's state
 // and ownSSHEnv.
 func startOwnSSH(t *testing.T, mosey, state string, args ...string) *clientRun {
 	t.Helper()
-	return startOwnSSHWith(t, mosey, state, ownSSHEnv(t, state), args...)
-}
-
-// startOwnSSHWith is startOwnSSH with the environment env.
-func startOwnSSHWith(t *testing.T, mosey, state string, env []string, args ...string) *clientRun {
-	t.Helper()
+	env := ownSSHEnv(t, state)
 	master, slave := openPTY(t)
 	c := &clientRun{cmd: command(mosey, args...), master: master, exited: make(chan error, 1)}
 	c.cmd.Stdin, c.cmd.Stdout, c.cmd.Stderr = slave, slave, slave
@@ -153,7 +96,7 @@ func startOwnSSHWith(t *testing.T, mosey, state string, env []string, args ...st
 	return c
 }
 
-// A session through mosey's own SSH (plan §5, ssh.md §2.3) and a real,
+// A session through mosey's own SSH (D6, ssh.md §2.3) and a real,
 // throwaway sshd, with -remote, so it runs on a host whose login shell
 // puts a mosey on PATH too: the far shell answers, exiting it ends the
 // client with 0, and -list reaches the server the same way. The client
@@ -162,7 +105,7 @@ func startOwnSSHWith(t *testing.T, mosey, state string, env []string, args ...st
 func TestARealSessionThroughMoseysOwnSSH(t *testing.T) {
 	skipUntilBuilt(t, allPackages...)
 	s := startSSHD(t)
-	mosey := buildMoseyFrom(t, "0-e2e-ownssh", "./testdata/ownssh")
+	mosey := buildMosey(t, "0-e2e-ownssh")
 	config := ownSSHConfig(t, s.host, s.port, s.dir, filepath.Join(s.dir, "known_hosts"))
 	state := t.TempDir()
 
@@ -180,7 +123,7 @@ func TestARealSessionThroughMoseysOwnSSH(t *testing.T) {
 	c.end(t, state)
 }
 
-// The whole bootstrap through mosey's own SSH (plan §5, ssh.md §2.3) and
+// The whole bootstrap through mosey's own SSH (D6, ssh.md §2.3) and
 // a real, throwaway sshd: on a host with no mosey, the probe answers, the
 // client asks, the upload copies the client's own file, and the session
 // runs from it; a second client's probe finds the copy and starts a
@@ -191,7 +134,7 @@ func TestMoseysOwnSSHProbesCopiesAndStartsASessionThroughARealSSHD(t *testing.T)
 	skipUntilBuilt(t, allPackages...)
 	s := startSSHDWith(t, sshdOptions{path: tools(t)})
 	noMoseyOnFarPath(t, s)
-	mosey := buildMoseyFrom(t, "0-e2e-ownssh", "./testdata/ownssh")
+	mosey := buildMosey(t, "0-e2e-ownssh")
 	t.Cleanup(func() { killExe(s.installed()) })
 	config := ownSSHConfig(t, s.host, s.port, s.dir, filepath.Join(s.dir, "known_hosts"))
 	state := t.TempDir()
@@ -233,7 +176,7 @@ func TestMoseysOwnSSHProbesCopiesAndStartsASessionThroughARealSSHD(t *testing.T)
 // connection is made. The "host" is a listener of the test's.
 func TestMoseysOwnSSHRefusesAnUnknownHostWithNoPromptAndNoConnection(t *testing.T) {
 	skipUntilBuilt(t, allPackages...)
-	mosey := buildMoseyFrom(t, "0-e2e-ownssh", "./testdata/ownssh")
+	mosey := buildMosey(t, "0-e2e-ownssh")
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

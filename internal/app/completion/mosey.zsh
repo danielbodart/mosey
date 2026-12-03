@@ -137,7 +137,6 @@ _mosey() {
         ;;
       -dir) _files -/ ;;
       -remote) _files ;;
-      -ssh) _command_names -e ;;
       -predict) _wanted modes expl 'prediction' compadd @MOSEY_PREDICT_MODES@ ;;
       -upload) _wanted modes expl 'upload' compadd @MOSEY_UPLOAD_MODES@ ;;
       -completion) _wanted shells expl 'shell' compadd @MOSEY_SHELLS@ ;;

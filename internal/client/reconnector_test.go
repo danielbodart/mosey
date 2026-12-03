@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -32,7 +31,7 @@ func TestTheReconnectTryResumesItsOwnSessionByIDAndHolder(t *testing.T) {
 		t.Helper()
 		dir := t.TempDir()
 		o := Options{
-			SSH:      bootstrap.SSH{Program: fakeSSH(t, dir, "hostname 127.0.0.1\n", 0), Destination: "far", Server: fakeServer(t, dir, stdout, nil, "0")},
+			SSH:      bootstrap.SSH{Transport: fakeSSH(t, dir, "hostname 127.0.0.1\n", false), Destination: "far", Server: fakeServer(t, dir, stdout, nil, "0")},
 			Version:  "1.2.3",
 			Terminal: newFakeTerm(100, 30),
 			Log:      slog.New(slog.DiscardHandler),
@@ -42,9 +41,8 @@ func TestTheReconnectTryResumesItsOwnSessionByIDAndHolder(t *testing.T) {
 		if r != nil {
 			t.Cleanup(func() { r.Conn.Close(); r.Key.Wipe() })
 		}
-		argv, _ := os.ReadFile(filepath.Join(dir, "argv"))
-		if !slices.Contains(strings.Split(string(argv), "\n"), "BatchMode=yes") {
-			t.Errorf("ssh ran as %q, not in batch mode", argv)
+		if got := (&shSSH{dir: dir}).runs("batch"); !slices.Equal(got, []string{"batch"}) {
+			t.Errorf("ssh ran %q, not in batch mode", got)
 		}
 		stdin, _ := os.ReadFile(filepath.Join(dir, "stdin"))
 		cl, perr := bootstrap.ParseClientLine(stdin)

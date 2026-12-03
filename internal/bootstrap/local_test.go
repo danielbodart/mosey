@@ -12,7 +12,7 @@ import (
 // directly as the launcher or a role, with no shell to quote for, so a
 // path with a space is fine.
 func TestLocalhostRunsTheServerHereWithNoSSH(t *testing.T) {
-	s := SSH{Program: "/nonexistent/ssh", Destination: "localhost", Server: "/opt/my tools/mosey"}
+	s := SSH{Destination: "localhost", Server: "/opt/my tools/mosey"}
 	if !s.Local() || s.Probes() {
 		t.Fatalf("Local %v, Probes %v", s.Local(), s.Probes())
 	}
@@ -34,11 +34,11 @@ func TestLocalhostRunsTheServerHereWithNoSSH(t *testing.T) {
 	}
 }
 
-// Resolve runs no ssh -G locally: the only thing the rest of the
+// Resolve reads no ssh config locally: the only thing the rest of the
 // bootstrap needs from a config is §7.2's fallback host, which is
 // loopback.
 func TestALocalResolveNeedsNoSSHAndNamesLoopback(t *testing.T) {
-	c, err := SSH{Program: "/nonexistent/ssh", Destination: "LOCALHOST"}.Resolve(context.Background())
+	c, err := SSH{Destination: "LOCALHOST"}.Resolve(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}

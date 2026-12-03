@@ -23,7 +23,7 @@ import (
 // of the test's, never the user's.
 type uploadHost struct {
 	dir, home, state string
-	ssh              string
+	ssh              *shSSH
 	asked            []string
 	answer           string
 }
@@ -34,15 +34,7 @@ func newUploadHost(t *testing.T) *uploadHost {
 		t.Skip("no /bin/sh")
 	}
 	h := &uploadHost{dir: t.TempDir(), home: t.TempDir(), state: t.TempDir(), answer: "y"}
-	h.ssh = filepath.Join(h.dir, "ssh")
-	script := `#!/bin/sh
-echo ran >> '` + h.dir + `/ran'
-for last in "$@"; do :; done
-HOME='` + h.home + `' exec /bin/sh -c "$last"
-`
-	if err := os.WriteFile(h.ssh, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	h.ssh = &shSSH{dir: h.dir, config: configOf("hostname far.example\nuser me\nport 22\n"), env: []string{"HOME=" + h.home}}
 	return h
 }
 
@@ -73,7 +65,7 @@ func (h *uploadHost) copier(mode UploadMode, self string) *copier {
 		HTTP:    &http.Client{Transport: failTransport{}},
 		Version: "0.4.2",
 	}
-	s := bootstrap.SSH{Program: h.ssh, Destination: "far", Protocol: probeProtocol}
+	s := bootstrap.SSH{Transport: h.ssh, Destination: "far", Protocol: probeProtocol}
 	c := newCopier(o, s, bootstrap.Config{"user": {"me"}, "hostname": {"far.example"}, "port": {"22"}})
 	c.goos, c.goarch = "linux", "amd64"
 	return c
@@ -83,10 +75,7 @@ func (h *uploadHost) installed() ([]byte, error) {
 	return os.ReadFile(filepath.Join(h.home, ".local", "bin", "mosey"))
 }
 
-func (h *uploadHost) sshRan() bool {
-	_, err := os.Stat(filepath.Join(h.dir, "ran"))
-	return err == nil
-}
+func (h *uploadHost) sshRan() bool { return len(h.ssh.runs("remote")) > 0 }
 
 // toolsOnly is a PATH of links to just these tools, so a far host's
 // scripts find what they need and never a mosey the machine running the
@@ -459,16 +448,9 @@ func TestRunCopiesThenStartsOnceMore(t *testing.T) {
 		{"9 9", "copied mosey to far, but it is still not found there"},
 	} {
 		h := newUploadHost(t)
-		// ssh -G answers with a config; anything else runs as the far host.
 		// PATH has the tools the scripts run and no mosey, so the probe
 		// finds only what was copied.
-		script := `#!/bin/sh
-if [ "$1" = -G ]; then printf 'hostname far.example\nuser me\nport 22\n'; exit 0; fi
-echo ran >> '` + h.dir + `/ran'
-for last in "$@"; do :; done
-HOME='` + h.home + `' PATH='` + toolsOnly(t, "uname", "mkdir", "mktemp", "cat", "chmod", "rm", "cp", "ls") + `' exec /bin/sh -c "$last"
-`
-		os.WriteFile(h.ssh, []byte(script), 0o755)
+		h.ssh.env = append(h.ssh.env, "PATH="+toolsOnly(t, "uname", "mkdir", "mktemp", "cat", "chmod", "rm", "cp", "ls"))
 		self := `#!/bin/sh
 case "$1" in
 --serve=install) mkdir -p "$HOME/.local/bin" && cp "$4" "$HOME/.local/bin/mosey";;
@@ -478,7 +460,7 @@ esac
 `
 		var stderr bytes.Buffer
 		err := Run(context.Background(), Options{
-			SSH:      bootstrap.SSH{Program: h.ssh, Destination: "far"},
+			SSH:      bootstrap.SSH{Transport: h.ssh, Destination: "far"},
 			Version:  "0.4.2",
 			Terminal: newFakeTerm(80, 24),
 			Stderr:   &stderr,
@@ -489,8 +471,7 @@ esac
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("a copy that answers %s: %v\n%s", c.says, err, stderr.String())
 		}
-		ran, _ := os.ReadFile(filepath.Join(h.dir, "ran"))
-		if n := strings.Count(string(ran), "ran"); n != 3 {
+		if n := len(h.ssh.runs("remote")); n != 3 {
 			t.Errorf("a copy that answers %s: ssh ran %d times, want 3 (probe, upload, start)", c.says, n)
 		}
 	}

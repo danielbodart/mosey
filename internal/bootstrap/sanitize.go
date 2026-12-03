@@ -13,9 +13,9 @@ const MaxSanitizedLine = 1024
 
 // Sanitize is the §6.5 filter: a writer that passes on to w only what
 // cannot drive a terminal, so no remote control sequence ever reaches the
-// local one (D9). Everything from ssh (its stderr, the far side's stderr it
-// relays, stdout skipped before the line, and ssh -G's complaints) goes
-// through it, whether to the terminal or to the log.
+// local one (D9). Everything from the SSH run (its stderr, the far side's
+// stderr it relays, stdout skipped before the line, and complaints about
+// the ssh config) goes through it, whether to the terminal or to the log.
 //
 // LF, TAB, printable ASCII and printable non-ASCII runes that are not bidi
 // controls (D27's set) pass. CR is written \r and every other byte \xHH.

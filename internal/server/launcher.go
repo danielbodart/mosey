@@ -303,12 +303,11 @@ func markExisting(line []byte) ([]byte, error) {
 	return bootstrap.MarshalCredentialLine(c), nil
 }
 
-// trigger makes the client's ssh send its session-bind to the client's
-// capture socket, before the line goes out (bootstrap.md §8, "Server"), by
-// opening the agent sshd forwarded for this login. With none (the host
-// has AllowAgentForwarding no) there is nothing to do, and the client
-// carries on without the agent. A failure is not the session's: the
-// client then sees no bind, and says so.
+// trigger opens the agent sshd forwarded for this login and reads one
+// answer, before the line goes out (bootstrap.md §8, "Server"). The
+// client's SSH answers from a stub (ssh.md §6.4). With none (the host has
+// AllowAgentForwarding no) there is nothing to do, and the client carries
+// on without the agent. A failure is not the session's.
 func (l *Launcher) trigger(ctx context.Context, cl bootstrap.ClientLine) {
 	sock := l.getenv("SSH_AUTH_SOCK")
 	if !cl.Agent || sock == "" {
@@ -318,7 +317,7 @@ func (l *Launcher) trigger(ctx context.Context, cl bootstrap.ClientLine) {
 	if trigger == nil {
 		trigger = agent.Trigger
 	}
-	// Its failure is the capture's to explain: the client says why it
+	// Its failure is the client's to explain: the client says why it
 	// has no bind, so nothing is printed here too.
 	_ = trigger(ctx, sock)
 }

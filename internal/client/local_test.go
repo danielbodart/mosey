@@ -36,7 +36,7 @@ func localStandIn(t *testing.T, dir string, stdout []byte, status string) string
 func localSpawn(server string, agentFlag byte, env map[string]string, stderr *bytes.Buffer) *spawn {
 	return &spawn{
 		// localhost is this machine; the ssh named is never run.
-		ssh:    bootstrap.SSH{Destination: "localhost", Program: "/nonexistent/ssh", Server: server, Options: bootstrap.SSHOptions{Agent: agentFlag}},
+		ssh:    bootstrap.SSH{Destination: "localhost", Server: server, Options: bootstrap.SSHOptions{Agent: agentFlag}},
 		line:   testLine(),
 		stderr: stderr,
 		log:    slog.New(slog.DiscardHandler),
@@ -45,7 +45,7 @@ func localSpawn(server string, agentFlag byte, env map[string]string, stderr *by
 }
 
 // With localhost the bootstrap runs the server binary itself, with
-// no ssh and no ssh -G, and exchanges the same two lines over its stdin
+// no ssh and no ssh config, and exchanges the same two lines over its stdin
 // and stdout (bootstrap.md §2.2). The launcher sees none of the marks of
 // an ssh login the client itself may be running under.
 func TestALocalBootstrapRunsTheServerWithNoSSH(t *testing.T) {
@@ -181,7 +181,7 @@ func TestALocalReconnectRunsTheLauncherAgainWithNoSSH(t *testing.T) {
 		Port: 60001, CredentialID: [8]byte{9}, SessionID: sid, Name: "work", Public: bytes.Repeat([]byte{6}, bootstrap.PublicKeySize),
 	})
 	o := Options{
-		SSH:      bootstrap.SSH{Destination: "localhost", Program: "/nonexistent/ssh", Server: localStandIn(t, dir, stdout, "0")},
+		SSH:      bootstrap.SSH{Destination: "localhost", Server: localStandIn(t, dir, stdout, "0")},
 		Terminal: newFakeTerm(100, 30),
 		Log:      slog.New(slog.DiscardHandler),
 		Getenv:   func(name string) string { return map[string]string{"SSH_AUTH_SOCK": "/run/agent.sock"}[name] },

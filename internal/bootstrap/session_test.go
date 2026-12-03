@@ -203,18 +203,14 @@ func TestTheKillRoleRunsServeEqualsKillWithTheName(t *testing.T) {
 	}
 }
 
-// R3's background reconnect runs ssh in batch mode, so it never puts a
-// question (§9.2.2); nothing else does.
+// R3's background reconnect asks the Transport for batch mode, so it
+// never puts a question (§9.2.2); nothing else does.
 func TestOnlyABatchBootstrapRunsSSHInBatchMode(t *testing.T) {
 	for _, batch := range []bool{false, true} {
-		cmd := execOf(SSH{Destination: "far", Server: "mosey", Batch: batch}.Command(t.Context(), Config{}))
-		has := strings.Contains(strings.Join(cmd.Args, " "), "-o BatchMode=yes")
-		if has != batch {
-			t.Errorf("batch %v: argv %q", batch, cmd.Args)
-		}
-		detached := cmd.SysProcAttr != nil && cmd.SysProcAttr.Setsid
-		if detached != batch {
-			t.Errorf("batch %v: in a session of its own: %v", batch, detached)
+		r := &recorder{}
+		SSH{Destination: "far", Server: "mosey", Batch: batch, Transport: r}.Command(t.Context(), Config{})
+		if len(r.reqs) != 1 || r.reqs[0].Batch != batch {
+			t.Errorf("batch %v: %+v", batch, r.reqs)
 		}
 	}
 }

@@ -8,7 +8,7 @@ import (
 // Bounds on the config (ssh.md §3.4, §3.6) [choice]. The config is not
 // attacker input, but a mistake in it must not use much memory or time.
 const (
-	MaxFile     = 256 << 10 // one file, as bootstrap.MaxConfig
+	MaxFile     = 256 << 10 // one file
 	maxLine     = 4 << 10
 	maxPatterns = 256 // the patterns of one Host line
 	maxValue    = 4 << 10

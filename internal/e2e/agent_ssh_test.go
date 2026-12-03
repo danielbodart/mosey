@@ -58,8 +58,8 @@ func (a *throwawayAgent) add(args ...string) {
 }
 
 // startAgentClient is startClient with the throwaway agent as the user's
-// SSH_AUTH_SOCK, and a runtime directory of the test's own for the
-// capture socket (bootstrap.md §8), so neither touches the user's.
+// SSH_AUTH_SOCK, and a runtime directory of the test's own, so neither
+// touches the user's.
 func startAgentClient(t *testing.T, name, mosey string, s *sshd, a *throwawayAgent, flags ...string) *realClient {
 	t.Helper()
 	master, slave := openPTY(t)
@@ -68,7 +68,7 @@ func startAgentClient(t *testing.T, name, mosey string, s *sshd, a *throwawayAge
 	c.cmd = command(mosey, args...)
 	c.cmd.Stdin, c.cmd.Stdout, c.cmd.Stderr = slave, slave, slave
 	c.cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
-	c.cmd.Env = clientEnv(systemSSH, "XDG_STATE_HOME="+c.state, "XDG_RUNTIME_DIR="+runtimeDir(t), "SSH_AUTH_SOCK="+a.sock,
+	c.cmd.Env = childEnv("XDG_STATE_HOME="+c.state, "XDG_RUNTIME_DIR="+runtimeDir(t), "SSH_AUTH_SOCK="+a.sock,
 		"TERM=xterm-256color", "LANG=C.UTF-8")
 	if err := c.cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -92,9 +92,13 @@ func startAgentClient(t *testing.T, name, mosey string, s *sshd, a *throwawayAge
 
 // hopConfig is an ssh_config for an ssh run inside the session to hop to
 // b, authenticating only with the agent's key (IdentitiesOnly with the
-// public half names it), so it reads no key of the user's.
+// public half names it), so it reads no key of the user's. The hop is
+// OpenSSH's own ssh, as a user would run it there.
 func hopConfig(t *testing.T, b *sshd, a *throwawayAgent) string {
 	t.Helper()
+	if _, err := exec.LookPath("ssh"); err != nil {
+		t.Skip("no ssh to hop with")
+	}
 	me, err := user.Current()
 	if err != nil {
 		t.Skip(err)
@@ -216,9 +220,9 @@ func TestTheAgentIsNotForwardedWhenSSHWouldNotForwardIt(t *testing.T) {
 	}
 }
 
-// A server with AllowAgentForwarding no opens no agent channel at the
-// bootstrap, so there is no bind: the client says it is not forwarding
-// the agent, and the session goes on without it [S3 E7].
+// A server with AllowAgentForwarding no refuses the bootstrap's agent
+// request, so there is no bind: the client says it is not forwarding the
+// agent, and the session goes on without it (ssh.md §6.4).
 func TestTheSessionGoesOnWithoutTheAgentWhenTheServerRefusesIt(t *testing.T) {
 	skipUntilBuilt(t, allPackages...)
 	agentKeys := startAgent(t)
@@ -227,7 +231,7 @@ func TestTheSessionGoesOnWithoutTheAgentWhenTheServerRefusesIt(t *testing.T) {
 	mosey := buildMosey(t, "e2e")
 	c := startAgentClient(t, "the client", mosey, s, agentKeys)
 	c.shows("$")
-	if !strings.Contains(c.screen.String(), "not forwarding the agent: the server did not open the agent channel") {
+	if !strings.Contains(c.screen.String(), agentRefused) {
 		t.Errorf("no word about the agent; the screen:\n%s", c.screen.String())
 	}
 	c.typeLine("ssh-add -l; echo listed")
@@ -244,9 +248,13 @@ func TestTheSessionGoesOnWithoutTheAgentWhenTheServerRefusesIt(t *testing.T) {
 // OpenSSH's own choice of which agent ForwardAgent yes forwards, which
 // bootstrap.md §5's table follows: the IdentityAgent socket when one is
 // named, SSH_AUTH_SOCK when that is named, and none at all for
-// IdentityAgent none. Checked black-box with ssh -A against the throwaway
-// sshd and two throwaway agents.
+// IdentityAgent none. Checked black-box with OpenSSH's ssh -A against the
+// throwaway sshd and two throwaway agents: OpenSSH is the reference that
+// AgentSocket follows.
 func TestForwardAgentYesForwardsTheIdentityAgent(t *testing.T) {
+	if _, err := exec.LookPath("ssh"); err != nil {
+		t.Skip("no ssh")
+	}
 	envAgent, idAgent := startAgent(t), startAgent(t)
 	envAgent.add(envAgent.key)
 	// The second agent's key, under another comment, to tell them apart.

@@ -1,5 +1,6 @@
 # D7's install path, on real machines: alice on client runs `mosey HOST`
-# through the system ssh, as a user would, against two hosts.
+# through mosey's own SSH, as a user would, against two hosts: alice's
+# key in ~/.ssh and the hosts' keys in the system known_hosts.
 #
 # - server has mosey on its PATH (the flake's package, which is a release
 #   binary: on a tag the release's own, in CI the one its run built): a whole

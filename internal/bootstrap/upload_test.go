@@ -2,7 +2,6 @@ package bootstrap
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"errors"
 	"os"
@@ -508,17 +507,4 @@ func hexOf(sum [32]byte) string {
 		b.WriteByte(digits[c&15])
 	}
 	return b.String()
-}
-
-func TestTheUploadSSHHasTheBootstrapsOptions(t *testing.T) {
-	s := SSH{Program: "/usr/bin/ssh", Destination: "far", Protocol: "1 1", Options: SSHOptions{Args: []string{"-p", "2222"}}}
-	up := execOf(s.UploadCommand(context.Background(), nil, [32]byte{}, 10))
-	boot := execOf(s.Command(context.Background(), nil))
-	n := len(boot.Args) - 1
-	if len(up.Args) != len(boot.Args) || strings.Join(up.Args[:n], " ") != strings.Join(boot.Args[:n], " ") {
-		t.Errorf("upload %q\nboot %q", up.Args, boot.Args)
-	}
-	if last := up.Args[n]; !strings.Contains(last, "--serve=install "+strings.Repeat("0", 64)+" 10 ") {
-		t.Errorf("upload command %q", last)
-	}
 }

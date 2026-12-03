@@ -20,7 +20,7 @@ const DialTimeout = 5 * time.Second
 
 // Forwarder is the client's side of agent forwarding: it serves each agent
 // channel the server opens by connecting to the user's agent, replaying
-// the captured bind, and relaying (agent.md §3). Its Accept is a
+// the bootstrap's bind, and relaying (agent.md §3). Its Accept is a
 // channel.Accept.
 type Forwarder struct {
 	// Dial connects to the user's agent: the socket bootstrap.md §5 chose.
@@ -75,7 +75,7 @@ func (f *Forwarder) log() *slog.Logger {
 	return f.Log
 }
 
-// Replay writes the captured bind to a fresh agent connection and reads,
+// Replay writes the bootstrap's bind to a fresh agent connection and reads,
 // and drops, the one reply (agent.md §3): success, or a failure from an
 // agent that does not know the extension, which ssh -A also carries on
 // past.
