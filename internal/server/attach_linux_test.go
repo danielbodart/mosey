@@ -250,7 +250,7 @@ func TestTheSpawnerRefusesAResumeLineThatIsNotForIt(t *testing.T) {
 	if _, err := checkResumeLine(good, sid); err != nil {
 		t.Fatalf("a good line: %v", err)
 	}
-	// A resuming client may forward its agent: its own login triggered
+	// A resuming client may forward its agent: its own login made
 	// its own bind (bootstrap.md §9.2 step 2).
 	agent := bootstrap.MarshalClientLine(bootstrap.ClientLine{Attach: bootstrap.AttachResume, SessionID: sid, Agent: true,
 		Cols: 80, Rows: 24, Public: oneShotKey(t)})

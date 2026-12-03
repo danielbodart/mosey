@@ -215,8 +215,9 @@ func (s *realSSHD) skipIfNoSession(t *testing.T) {
 // ssh.md §6.3). The agent that signs the login gets a session-bind with
 // is_forwarding 0, the sshd's host key, the session identifier, and the
 // sshd's signature over it. SessionBind gives the same bind with
-// is_forwarding 1. The far side has an SSH_AUTH_SOCK, and ssh-add there
-// reaches the stub on the bootstrap's connection, which holds no keys
+// is_forwarding 1. The far side has an SSH_AUTH_SOCK, but ssh-add there
+// gets no answer: the client refuses the agent channel on the
+// bootstrap's connection, so it never reaches the user's agent
 // (ssh.md §6.4).
 func TestMoseysOwnSSHBindsTheAgentToARealSSHD(t *testing.T) {
 	sshAdd, err := exec.LookPath("ssh-add")
@@ -224,8 +225,8 @@ func TestMoseysOwnSSHBindsTheAgentToARealSSHD(t *testing.T) {
 		t.Skip("no ssh-add")
 	}
 	s := startRealSSHD(t, true)
-	r, cmd, log := s.agentRun(t, fmt.Sprintf(`exec /bin/sh -c 'test -S "$SSH_AUTH_SOCK" && echo sock; %s -l; echo "status=$?"'`, sshAdd))
-	if r.status != 0 || r.stdout != "sock\nThe agent has no identities.\nstatus=1\n" {
+	r, cmd, log := s.agentRun(t, fmt.Sprintf(`exec /bin/sh -c 'test -S "$SSH_AUTH_SOCK" && echo sock; %s -l 2>/dev/null; echo "status=$?"'`, sshAdd))
+	if r.status != 0 || !strings.HasPrefix(r.stdout, "sock\nstatus=") || r.stdout == "sock\nstatus=0\n" {
 		t.Fatalf("got %+v", r)
 	}
 	bind, err := cmd.SessionBind()

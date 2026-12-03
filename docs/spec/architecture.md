@@ -35,7 +35,7 @@ decision wins.
 | `internal/transport` | Sealed frames over UDP: handshake driving, AEAD, replay, rekey with split INIT, path validation and anti-amplification (D21), exclusive attach (D26) | proto, client | **crypto-transport** | `doc.go`, `frame.go`, `transport.go` (`End` and the END frame added at integration) |
 | `internal/ssp` | Generic State Synchronization Protocol: `State[S]`, `Endpoint`, D11 timing, fragmentation, compression (D24) | proto, client | **ssp** | `doc.go`, `ssp.go`, `endpoint.go` |
 | `internal/channel` | Reliable, flow-controlled byte streams multiplexed over `transport.KindChannel` frames (D15; `agent.md` §5) | proto, client | **agent** | `doc.go`, `frame.go`, `mux.go`, `stream.go` |
-| `internal/agent` | The session-bind, its known_hosts pin, the replay, the relay, and the launcher's trigger (D25; `agent.md` §2–§3) | client, launcher, proto | **agent** | `doc.go`, `bind.go`, `pin.go`, `relay.go`, `trigger.go` |
+| `internal/agent` | The session-bind, its known_hosts pin, the replay, and the relay (D25; `agent.md` §2–§3) | client, proto | **agent** | `doc.go`, `bind.go`, `pin.go`, `relay.go` |
 | `internal/userinput` | The client's SSP object: keystrokes and resizes | proto, client | **ssp** | `userinput.go` |
 | `internal/screen` | The server's SSP object: `Grid`, the diff format (O11), the D9/D27 allow-list, the D23 bounds | proto, emu, client | **screen** | `doc.go`, `grid.go`, `diff.go`, `allow.go` |
 | `internal/render` | Draws a `Grid` on the local terminal with escape sequences it writes itself | client | **screen** | `render.go` |
@@ -83,7 +83,7 @@ handshake                       (wire)
 transport                       (wire, replay, handshake, hostname)
 ssp                             (wire)          -- never transport: it takes a Datagrams
 channel                         (wire)          -- never transport: it takes a Datagrams too
-agent                           (channel, handshake) -- the bind, pin, replay, relay, trigger
+agent                           (channel, handshake) -- the bind, pin, replay, relay
 userinput                       ()              -- satisfies ssp.State structurally
 screen                          ()              -- satisfies ssp.State structurally
 render                          (screen)
@@ -394,7 +394,7 @@ a newer local version, which proto's hold waits on, `screen.md` §2.5),
 `CloseWrite`, `Close`. `ParseFrame` and `Marshal` are the frame codec
 (`agent.md` §5).
 
-**agent.** `ParseBind`, `NewBind`, `Pin`, `Trigger` (the launcher's),
+**agent.** `ParseBind`, `NewBind`, `Pin`,
 `Forwarder{Dial, Bind, Log}` whose `Accept` is a `channel.Accept`,
 `Relay` and `Serve` (proto's, one local connection over one stream).
 Transport adds `DialOffering`, `Conn.Channels`, `Conn.Carries`,

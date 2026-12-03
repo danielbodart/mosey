@@ -57,8 +57,10 @@ These things hold:
    same.** The Go path runs the same `RemoteCommand` string
    (`bootstrap.md` §4.1) with an `exec` request [RFC 4254 §6.5]. The
    server sees no difference.
-4. **The launcher does not change.** Its agent trigger (`bootstrap.md` §8,
-   "Server") works on the Go path too (§6.4).
+4. **The launcher has no agent trigger.** *Changed 2026-12-03 (Dan:
+   "remove").* The trigger made the system ssh send its bind. mosey's own
+   SSH makes the bind itself, so the trigger and the client's stub that
+   answered it are removed (§6.4, `bootstrap.md` §8).
 
 ---
 
@@ -143,7 +145,7 @@ It implements the seam (§2.3) with x/crypto/ssh.
 | `proxy_unix.go`, `proxy_other.go` | `ProxyCommand` with `/bin/sh -c` (§7). `unix && !android` only; the other file returns `errors.ErrUnsupported` |
 | `hostkey.go` | known_hosts check and `HostKeyAlgorithms` (§5) |
 | `auth.go` | public-key auth from the agent and `IdentityFile` (§4.3) |
-| `forward.go` | the agent request, the stub that answers the launcher's trigger (§6.4), and the bind for authentication (§4.3) |
+| `forward.go` | the bind for authentication (§4.3) |
 | `kextap.go` | reads the server's first key exchange to get the bind's signature (§6.3) |
 
 ### 2.3 The seam in `internal/bootstrap/ssh.go`
@@ -991,8 +993,9 @@ if x/crypto exposes the signature, the tap goes.
 
 The system path (removed 2026-12-03) ran ssh with `ForwardAgent` set to
 the capture socket. So sshd set `SSH_AUTH_SOCK`, and the launcher's
-trigger made ssh send its bind (`bootstrap.md` §8, "Server"). The Go
-path keeps the launcher as it is:
+trigger made ssh send its bind. mosey's own SSH makes the bind from its
+key exchange, so the trigger and the stub that answered it are removed
+(2026-12-03, Dan: "remove"). Now:
 
 - When the agent is on and the bind is verified (§6.3), `Exec` sends
   `auth-agent-req@openssh.com` with want-reply [ssh:
@@ -1000,16 +1003,15 @@ path keeps the launcher as it is:
   the server has `AllowAgentForwarding no`. Then the agent is off, as
   with `ssh -A` (`agent.md` §1), and `SessionBind` gives
   `sshclient.ErrAgentRefused`.
-- The client accepts the `auth-agent@openssh.com` channels that the
-  server opens on this connection. It never connects them to the user's
-  agent: the bootstrap connection is short, and mosey's own agent
-  channel does the forwarding (`agent.md` §3). A stub answers on each
-  channel: `SSH_AGENTC_REQUEST_IDENTITIES` gets an identities answer
-  with 0 keys, and every other message gets `SSH_AGENT_FAILURE`. Frames
-  are read with `MaxBindFrame` (once `MaxCaptureFrame`) as the bound. At most 4 channels and 16
-  frames on each [choice]. The launcher's trigger then reads its one
-  answer. The handler is in place before
-  the request, so no channel can come first and be refused.
+- The client refuses every `auth-agent@openssh.com` channel that the
+  server opens on this connection. It registers no handler for the
+  type, so x/crypto refuses it with `SSH_OPEN_UNKNOWN_CHANNEL_TYPE`
+  [RFC 4254 §5.1]. The bootstrap connection is short, and mosey's own
+  agent channel does the forwarding (`agent.md` §3). A program on the
+  far side that connects to sshd's `SSH_AUTH_SOCK` during the bootstrap
+  gets its connection closed. A launcher from before this change still
+  opens the forwarded agent once: its trigger fails, and it ignores the
+  failure.
 
 ### 6.5 How the client gets the bind
 
@@ -1142,7 +1144,6 @@ commit message has the duration and the exec count):
 | `FuzzPin` (agent) | a known_hosts file | a key is pinned only when a line that is not `@cert-authority` holds it |
 | `FuzzKexTap` (sshclient) | bytes from a server, read in chunks of any size | no panic; the bytes passed on equal the bytes read; the candidates are exactly those of a reference reader that reads the whole stream at once, so every candidate comes from a packet of type 31 or 33 before the server's message 21; the tap holds at most one packet and 4 candidates |
 | `FuzzHostKeyAlgorithms` (sshclient) | a known_hosts file | every algorithm comes from a plain key that the file lists for the host; an empty result is "unknown host" |
-| `FuzzAgentStub` (sshclient) | frames on a trigger channel | each whole frame in the bounds gets one answer: a 0-key identities answer for a bare identities request, else a failure; nothing more is written; the bounds hold |
 
 **`sshclient`, in process.** An x/crypto server on a loopback TCP
 connection (a `net.Pipe` has no buffer for the two version lines):
@@ -1161,8 +1162,8 @@ connection (a `net.Pipe` has no buffer for the two version lines):
   64 KiB each give no signature. The same stream in reads of 1 byte, 7
   bytes and 1 MiB gives the same signature.
 - Built: `Cmd` makes the bind; the login's agent gets the same bind with
-  `is_forwarding = 0`; the agent request comes before `exec`; the
-  server's trigger gets a 0-key answer from the stub. A server that
+  `is_forwarding = 0`; the agent request comes before `exec`; an agent
+  channel that the server opens is refused. A server that
   refuses the agent gives `ErrAgentRefused`. When the tap reads no reply
   it trusts (here: more lines before the version than it reads, which
   x/crypto takes), no agent request is sent.
@@ -1177,7 +1178,7 @@ run `sshd -i` through a `ProxyCommand`, so there is no port and no wait
 for a listener. The agent is an in-process keyring that records each
 session-bind. Built: the agent gets the bind with the sshd's host key
 and the session identifier of `SessionBind`, and `ssh-add -l` on the far
-side reaches the stub. Built: an sshd with `AllowAgentForwarding no`
+side gets no answer. Built: an sshd with `AllowAgentForwarding no`
 gives `ErrAgentRefused` and no `SSH_AUTH_SOCK`. macOS's sshd cannot
 open a session when it does not run as root: it logs "Could not create
 new audit session" and closes the connection [M: dan-mac, macOS 15.7].

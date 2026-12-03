@@ -602,9 +602,7 @@ on the socketpair B). The timeouts T1–T3 are in `server.md` §8.
    - Only then start the login shell with the line's environment (§6.2).
      Type a `type`'s text when the shell has written its first output
      (§9.2.3). Send `Ready` (0x41) with the line.
-4. **Launcher.** If the line says `!agent=yes` and sshd set
-   `SSH_AUTH_SOCK`, open the forwarded agent (§8, "Server"). Then write the line
-   from `Ready` to stdout in **one** write.
+4. **Launcher.** Write the line from `Ready` to stdout in **one** write.
 5. **Launcher. Detach.** No process of the session may keep fds 0, 1 or 2
    of the SSH session open. The process that ssh started must **exit 0**.
    sshd sends the exit status and closes the channel only when the command
@@ -1414,7 +1412,7 @@ client-line = "MOSEY-CLIENT" SP "1" *(SP field) LF     ; fields in key order
 
 | Field | Value | Mandatory | Critical | Why critical or not |
 |---|---|---|---|---|
-| `!agent` | `yes`; absent for no | optional | yes | it instructs: the server makes the agent socket and opens the forwarded agent (D25, §8). If ignored, the shell gets no agent, and the client learns this only at its capture's deadline (§8) |
+| `!agent` | `yes`; absent for no | optional | yes | it instructs: the server makes the agent socket (D25, §8). If ignored, the shell gets no agent |
 | `!attach` | `attach` below | mandatory | yes | it selects the session. `resume:SID:CREDID` restricts the takeover to a session that CREDID still holds (§9.2.2) |
 | `!cmd` | `b64text` of a `cmdtext` | optional | yes | it instructs: run this in place of the shell. `auto` matches on it (§9.2). If ignored, the user gets a shell, or a detached session that runs something else |
 | `colors` | `colors` below | optional | no | it describes the client's terminal: the colours emu answers OSC 10, 11 and 4 with. A server that dropped it answers with its own defaults, as before G7 |
@@ -1458,7 +1456,7 @@ LHEX    = DIGIT / %x61-66           ; 0-9 a-f, lower case only
 | Field | Meaning |
 |---|---|
 | `attach` | which session (D8, §9.2). `auto` for a plain `mosey DEST` or `mosey DEST COMMAND`. `new` for `-new`. `name:NAME` for `-s NAME`. `resume:SID:CREDID` for R3's background reconnect: it names the session and the credential this client last held it with. `new:NAME` and `resume:SID` are what the launcher hands the session's spawner after it chooses (§9.2). A reconnect's CREDID stays (§9.2.2). A launcher refuses `new:NAME` from a client with `line`. The all-zero SID is refused: no session has it |
-| `agent` | whether the client will forward an agent (D25). The server needs it at spawn time to give the shell an `SSH_AUTH_SOCK` (`agent.md` §4.1). For `new` and resume alike, the server also needs it to trigger ssh's bind (§8) |
+| `agent` | whether the client will forward an agent (D25). The server needs it at spawn time to give the shell an `SSH_AUTH_SOCK` (`agent.md` §4.1) |
 | `colors` | the client terminal's default foreground, default background and 16 palette colours, in that order (G7, `docs/plans/gui-and-platforms.md`). emu answers OSC 10, 11 and 4 with them, so a program such as vim can choose a light or a dark scheme (`server.md` §3.3). §6.2.1 says how the client gets them. An empty entry is a colour that the client does not know, and emu gives its own default for it. If the client knows no colour, the field is absent. Every line that attaches carries the field, a new session's and a resume's alike: the newest client's colours apply (`server.md` §3.6). **A `colors` that is not this grammar is dropped**, as if absent, and the line is canonical without it. It never refuses the line, because the field only describes. Thus a later client can send another form, and this server answers with its defaults [D: Dan, G7, 2026-11-30] |
 | `cols`, `rows` | the size of the client's terminal. A terminal that reports 0 is sent as 80×24. The server clamps it (D23, `screen.ClampSize`). The client sends its size again as the first userinput event after it connects, in case the size changed during the bootstrap |
 | `env` | the client's locale and terminal variables, from the allow-list (`name`) only. A variable is left out (logged at debug), never escaped, if it is unset, empty, longer than 64 bytes, or holds a byte outside `vchar`. If no variable remains, the field is absent. The server gives the locale variables to the shell. `server.md` defines what the server does with `TERM`, `COLORTERM` and `VTE_VERSION` (the shell's `TERM` describes the server's emulator, not the client's terminal). **An entry whose `ename` is not in the list is skipped**, as an unknown field is (`versioning.md` §2). It must still be a valid `var` in its place in the order, so it is bounded. The line is canonical without it. Thus a later client can add a variable, and an older server gives the shell the rest [D: Dan, 2026-11-27] |
@@ -1934,21 +1932,18 @@ and §3 give the rules of the bind, the pin and the replay.
 5. **Bound**: replay the bind at the head of every mosey agent channel,
    before any frame from the server.
 
-**Server.** With `!agent=yes` and `SSH_AUTH_SOCK` set by sshd, the
-launcher opens the forwarded agent before it prints the CredentialLine.
-To do this, it:
+**Server.** The launcher does nothing for the bind. *Changed
+2026-12-03 (Dan: "remove").* Until then, with `!agent=yes`, it opened
+sshd's forwarded agent once before it printed the CredentialLine (the
+"trigger"). That made the system ssh send its bind to the capture.
+mosey's own SSH makes the bind itself, and refuses the agent channels
+of the bootstrap connection (`ssh.md` §6.4).
 
-1. connects to `SSH_AUTH_SOCK`,
-2. sends `SSH_AGENTC_REQUEST_IDENTITIES`,
-3. reads one reply frame (at most 256 KiB),
-4. closes.
-
-The deadline is 5 s [choice]. The launcher logs a failure and otherwise
-ignores it. The client's SSH answers on that channel from a stub that
-holds no keys (`ssh.md` §6.4). The trigger was how the launcher made the
-system ssh send its bind to the capture; mosey's own SSH does not need
-it. With no `SSH_AUTH_SOCK` (the host has `AllowAgentForwarding no`),
-the launcher skips it.
+The lines do not change. `!agent=yes` still tells the server to make the
+agent socket. A client from before the change that ran the system ssh
+gets no bind from a newer launcher, so its agent is off, and it says why
+on stderr. A newer client with an older launcher is not affected: the
+old trigger fails, and the launcher ignores the failure.
 
 **How a program can tell it is inside a mosey session.** mosey is one
 file (D7). Thus the client and every server role have comm `mosey`, and
@@ -2126,9 +2121,7 @@ The steps:
    and its `attach`. Its `cols`/`rows` are those of its own terminal.
 2. **Launcher.**
    - It checks the protocol number as for any line.
-   - When `!agent=yes`, it opens the forwarded agent before it prints the
-     line (§4.4 step 4, §8). A resuming client has the bind of its own SSH
-     login.
+   - A resuming client has the bind of its own SSH login (§8).
    - It takes the lock and connects to every `R/mosey/*/attach.sock`
      (`server.md` §2.6 says what `R` is and how the directories are
      checked).
@@ -3088,7 +3081,6 @@ any held bytes, escaped.
 | ssh exit wait after the line | 10 s, then SIGTERM, then SIGKILL after 1 s | [S3] the old capture deadline |
 | launcher waits for `Ready` (T2) | 15 s | `server.md` §8 |
 | Dial deadline | 30 s | [derived] = `handshake.CredentialTTL` |
-| Agent trigger deadline, reply bound | 5 s, 256 KiB | [choice] |
 | UDP port range | 60000–61000 | [mosh-man] |
 | Fresh SSH connection over a mux | about +108 ms, loopback | [S3] E12 |
 | Default size when the terminal says 0 | 80×24 | [choice]; the VT100's |

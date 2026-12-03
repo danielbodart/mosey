@@ -346,11 +346,11 @@ func (c *Cmd) session(ctx context.Context, client *ssh.Client, bind agent.Bind, 
 	defer sess.Close()
 	if c.req.ForwardAgent {
 		// D25: the agent is asked for only with a verified bind. The
-		// server's agent channels get the stub (ssh.md §6.4). The
-		// handler is in place before the request, so no channel can
-		// come first and be refused.
+		// request only finds out whether the server allows forwarding:
+		// mosey's own agent channel does the forwarding (agent.md §3),
+		// so no handler is registered, and x/crypto refuses every agent
+		// channel the server opens on this connection (ssh.md §6.4).
 		if bindErr == nil {
-			go serveStubChannels(client.HandleChannelOpen(agentChannelType))
 			if err := sshagent.RequestAgentForwarding(sess); err != nil {
 				bind, bindErr = agent.Bind{}, fmt.Errorf("%w: %w", ErrAgentRefused, err)
 			}

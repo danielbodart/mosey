@@ -13,7 +13,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/danielbodart/mosey/internal/agent"
 	"github.com/danielbodart/mosey/internal/bootstrap"
 	"github.com/danielbodart/mosey/internal/ipc"
 	"github.com/danielbodart/mosey/internal/startup"
@@ -43,9 +42,6 @@ type Launcher struct {
 	Self startup.Process
 	// Env is the spawner's environment: the launcher's own, unchanged.
 	Env []string
-	// Trigger opens sshd's forwarded agent to make the client's ssh send
-	// its bind (bootstrap.md §8): agent.Trigger, unless a test sets it.
-	Trigger func(ctx context.Context, sock string) error
 	// sessions overrides the sessions directory, which on macOS is always
 	// /tmp/mosey-UID (server.md §10); a test hook, as the spawner's is.
 	sessions string
@@ -139,7 +135,7 @@ func (l *Launcher) run(ctx context.Context) error {
 			}
 		}
 		cl.Attach, cl.Name, cl.HasHolder = bootstrap.AttachNew, c.name, false
-		return l.start(ctx, bootstrap.MarshalClientLine(cl), cl)
+		return l.start(ctx, bootstrap.MarshalClientLine(cl))
 	}
 	taken := conns[c.take]
 	defer taken.f.Close()
@@ -152,13 +148,13 @@ func (l *Launcher) run(ctx context.Context) error {
 	to := cl
 	to.Attach, to.SessionID, to.Name = bootstrap.AttachResume, sessions[c.take].SessionID, ""
 	to.Dir, to.Type, to.Command = "", "", ""
-	return l.resume(ctx, taken.f, bootstrap.MarshalClientLine(to), cl, notRun(cl, sessions[c.take]))
+	return l.resume(taken.f, bootstrap.MarshalClientLine(to), notRun(cl, sessions[c.take]))
 }
 
 // start is a new session: the spawner, started in a session of its own,
 // gets the line, which names the session (new:NAME), and answers with the
 // credential line (server.md §2.1).
-func (l *Launcher) start(ctx context.Context, line []byte, cl bootstrap.ClientLine) error {
+func (l *Launcher) start(ctx context.Context, line []byte) error {
 	ours, theirs, err := ipc.Pair()
 	if err != nil {
 		return err
@@ -193,7 +189,6 @@ func (l *Launcher) start(ctx context.Context, line []byte, cl bootstrap.ClientLi
 	}
 	switch m := m.(type) {
 	case ipc.Ready:
-		l.trigger(ctx, cl)
 		// One write: the client reads a whole line. Then the line is
 		// wiped: harmless to leak by D20, but no reason to keep it
 		// (threat-model.md §4.10).
@@ -249,7 +244,7 @@ func attachMismatch(g bootstrap.SessionLine) *LaunchError {
 // notRun (the client's command is not the one the session runs). The
 // session may be of any mosey version that speaks this attach protocol
 // (D8 V1).
-func (l *Launcher) resume(ctx context.Context, f *os.File, line []byte, cl bootstrap.ClientLine, notRun bool) error {
+func (l *Launcher) resume(f *os.File, line []byte, notRun bool) error {
 	conn, err := ipc.NewConn(f, ipc.Launcher, ipc.Spawner)
 	if err != nil {
 		return err
@@ -264,7 +259,6 @@ func (l *Launcher) resume(ctx context.Context, f *os.File, line []byte, cl boots
 	}
 	switch m := m.(type) {
 	case ipc.Ready:
-		l.trigger(ctx, cl)
 		line := m.Line
 		if notRun {
 			// The command was not run, and the client says so; only a
@@ -301,25 +295,6 @@ func markExisting(line []byte) ([]byte, error) {
 	defer clear(c.PSK[:])
 	c.Existing = true
 	return bootstrap.MarshalCredentialLine(c), nil
-}
-
-// trigger opens the agent sshd forwarded for this login and reads one
-// answer, before the line goes out (bootstrap.md §8, "Server"). The
-// client's SSH answers from a stub (ssh.md §6.4). With none (the host has
-// AllowAgentForwarding no) there is nothing to do, and the client carries
-// on without the agent. A failure is not the session's.
-func (l *Launcher) trigger(ctx context.Context, cl bootstrap.ClientLine) {
-	sock := l.getenv("SSH_AUTH_SOCK")
-	if !cl.Agent || sock == "" {
-		return
-	}
-	trigger := l.Trigger
-	if trigger == nil {
-		trigger = agent.Trigger
-	}
-	// Its failure is the client's to explain: the client says why it
-	// has no bind, so nothing is printed here too.
-	_ = trigger(ctx, sock)
 }
 
 // sessionsDir is where the user's sessions are (server.md §2.6).

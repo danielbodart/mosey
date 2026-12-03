@@ -28,9 +28,6 @@ const (
 	// MaxBindReply bounds the agent's reply to a replayed bind; the
 	// defined replies are one byte [choice].
 	MaxBindReply = 4 << 10
-	// MaxTriggerReply bounds the identities answer the launcher's trigger
-	// reads (bootstrap.md §8) [choice].
-	MaxTriggerReply = 256 << 10
 )
 
 // Bind is a session-bind@openssh.com that ssh sent, with is_forwarding set:
@@ -141,12 +138,8 @@ func sshString(b []byte) (s, rest []byte, ok bool) {
 	return b[4 : 4+n], b[4+n:], true
 }
 
-// ReadFrame reads one agent frame, length prefix included, refusing a
-// length of 0 or over max before reading the body. mosey's own SSH reads
-// the launcher's trigger with it (ssh.md §6.4).
-func ReadFrame(r io.Reader, max int) ([]byte, error) { return readFrame(r, max) }
-
-// readFrame is ReadFrame.
+// readFrame reads one agent frame, length prefix included, refusing a
+// length of 0 or over max before reading the body.
 func readFrame(r io.Reader, max int) ([]byte, error) {
 	var l [4]byte
 	if _, err := io.ReadFull(r, l[:]); err != nil {

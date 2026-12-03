@@ -45,8 +45,8 @@ func LocalConfig() Config { return Config{"hostname": {localHost}} }
 // inside an ssh session would otherwise have the spawner bind only the
 // address that login came in on (SSH_CONNECTION, server.md §2.2), so a
 // later client on another network could not reach the session; and the
-// launcher would open the client's agent as if sshd had forwarded it
-// (§8's trigger), when a local session has no ssh bind.
+// client's own agent is not one that sshd forwarded, so a local session
+// has no ssh bind for it.
 var localEnvDrop = map[string]bool{
 	"SSH_CONNECTION": true,
 	"SSH_CLIENT":     true,

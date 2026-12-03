@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"encoding/binary"
 	"errors"
 	"io"
 	"net"
@@ -61,8 +60,9 @@ func runAgent(t *testing.T, tr Transport, c bootstrap.Config) (*Cmd, result) {
 // server made over it: Ed25519 signatures are deterministic [RFC 8032],
 // so the test makes it again with the server's key. The login's agent
 // got the same bind with is_forwarding 0 before it signed. The agent
-// request comes before the exec, and the server's trigger gets an
-// identities answer with 0 keys from the stub (ssh.md §6.4).
+// request comes before the exec. An agent channel that the server opens
+// on this connection is refused: it never reaches the user's agent, and
+// mosey's own agent channel does the forwarding (ssh.md §6.4).
 func TestMoseysOwnSSHMakesTheBindFromItsKeyExchange(t *testing.T) {
 	f, tr, log := agentFixture(t)
 	f.server.allowAgent = true
@@ -73,9 +73,9 @@ func TestMoseysOwnSSHMakesTheBindFromItsKeyExchange(t *testing.T) {
 	if got := f.server.seen(); !slices.Equal(got, []string{"auth-agent-req@openssh.com", "exec"}) {
 		t.Errorf("requests %v", got)
 	}
-	answer, sid := f.server.triggered()
-	if !bytes.Equal(answer, []byte{0, 0, 0, 5, agentIdentitiesAnswer, 0, 0, 0, 0}) {
-		t.Errorf("the trigger read %v", answer)
+	sid, openErr := f.server.agentOpened()
+	if oc, ok := openErr.(*ssh.OpenChannelError); !ok || oc.Reason != ssh.UnknownChannelType {
+		t.Errorf("opening an agent channel gave %v, want a refusal", openErr)
 	}
 	bind, err := cmd.SessionBind()
 	if err != nil {
@@ -166,35 +166,3 @@ type prefixConn struct {
 }
 
 func (c *prefixConn) Read(p []byte) (int, error) { return c.r.Read(p) }
-
-// The stub answers identities with 0 keys and everything else with a
-// failure, and stops at its bounds (ssh.md §6.4).
-func TestTheStubAnswersIdentitiesWithNoKeys(t *testing.T) {
-	var in bytes.Buffer
-	in.Write([]byte{0, 0, 0, 1, agentRequestIdentities})
-	in.Write([]byte{0, 0, 0, 2, 13, 0}) // a sign request
-	var out bytes.Buffer
-	if err := serveStub(struct {
-		io.Reader
-		io.Writer
-	}{&in, &out}); err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(out.Bytes(), []byte{0, 0, 0, 5, agentIdentitiesAnswer, 0, 0, 0, 0, 0, 0, 0, 1, agentFailure}) {
-		t.Errorf("answers %v", out.Bytes())
-	}
-	big := binary.BigEndian.AppendUint32(nil, agent.MaxBindFrame+1)
-	if err := serveStub(struct {
-		io.Reader
-		io.Writer
-	}{bytes.NewReader(big), io.Discard}); err == nil {
-		t.Error("a frame over the bound was read")
-	}
-	many := bytes.Repeat([]byte{0, 0, 0, 1, agentRequestIdentities}, maxStubFrames+1)
-	if err := serveStub(struct {
-		io.Reader
-		io.Writer
-	}{bytes.NewReader(many), io.Discard}); err == nil {
-		t.Error("more frames than the bound were answered")
-	}
-}

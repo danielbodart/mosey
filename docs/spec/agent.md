@@ -23,7 +23,9 @@ bind that mosey's own SSH made from its key exchange and verified
 (the capture state machine) and its constants and tests are the record
 of the removed path; `internal/agent` no longer has `Capture`,
 `CaptureDeadline` or `FuzzCapture`, and `MaxCaptureFrame` is now
-`MaxBindFrame`.*
+`MaxBindFrame`. The launcher's trigger, which §2.2 answers in
+`WantTrigger`, is removed too, with `Trigger` and `MaxTriggerReply`
+(`bootstrap.md` §8).*
 
 Provenance tags: **[D*n*]** a locked decision; **[S3]**, **[S7]** our
 spikes (`docs/spikes/`); **[ssh]** OpenSSH 10.6p1's black-box behaviour or
@@ -91,9 +93,9 @@ little-endian rule, `transport.md` §2.3, is for mosey's own datagrams). A
 blob`) by `hostkey` over `session-id`, verified with
 `golang.org/x/crypto/ssh` (D19: no crypto of ours).
 
-mosey reads exactly two kinds of agent frame: the bind and the trigger's
-`REQUEST_IDENTITIES` in the capture, and the length prefix of the one reply
-to its replayed bind (§3). Nothing else is ever parsed.
+mosey reads exactly one kind of agent frame, the bind, and the length
+prefix of the one reply to its replayed bind (§3). Nothing else is ever
+parsed.
 
 ### 2.2 The state machine
 
@@ -474,7 +476,6 @@ answered.
 | `MaxBindFrame` (was `MaxCaptureFrame`) | 16 KiB | [derived] §2.2 |
 | `AgentDialTimeout` (connect, write the bind, read its reply) | 5 s | [choice] |
 | `MaxBindReply` | 4 KiB | [choice] |
-| Launcher's trigger: deadline, reply bound | 5 s, 256 KiB | `bootstrap.md` §11 |
 | `MaxStreams` per connection | 16 | [choice] |
 | `SendBuffer`, `RecvBuffer` per stream | 64 KiB each | [choice] |
 | `MaxInFlight` per connection | 32 KiB | [choice] |

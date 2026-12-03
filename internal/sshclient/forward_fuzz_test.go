@@ -5,8 +5,6 @@ import (
 	"encoding/binary"
 	"io"
 	"testing"
-
-	"github.com/danielbodart/mosey/internal/agent"
 )
 
 // referenceTap reads a whole server stream at once, as ssh.md §6.3 says,
@@ -100,51 +98,6 @@ func FuzzKexTap(f *testing.F) {
 			if !bytes.Equal(got[i].hostKey, want[i].hostKey) || !bytes.Equal(got[i].signature, want[i].signature) {
 				t.Fatalf("candidate %d is not the reference's", i)
 			}
-		}
-	})
-}
-
-// FuzzAgentStub: on any frames from the far side, the stub answers each
-// whole frame within its bounds with an identities answer with 0 keys
-// (for exactly a bare identities request) or a failure, and nothing else;
-// it answers at most maxStubFrames frames, and none over
-// agent.MaxBindFrame (ssh.md §6.4, §9).
-func FuzzAgentStub(f *testing.F) {
-	f.Add([]byte{0, 0, 0, 1, agentRequestIdentities})
-	f.Add([]byte{0, 0, 0, 1, agentRequestIdentities, 0, 0, 0, 2, 13, 0, 0, 0})
-	f.Add(bytes.Repeat([]byte{0, 0, 0, 1, agentRequestIdentities}, maxStubFrames+2))
-	f.Add(binary.BigEndian.AppendUint32(nil, agent.MaxBindFrame+1))
-	f.Fuzz(func(t *testing.T, in []byte) {
-		var out bytes.Buffer
-		serveStub(struct {
-			io.Reader
-			io.Writer
-		}{bytes.NewReader(in), &out})
-		identities := []byte{0, 0, 0, 5, agentIdentitiesAnswer, 0, 0, 0, 0}
-		failure := []byte{0, 0, 0, 1, agentFailure}
-		answers := out.Bytes()
-		for i := 0; ; i++ {
-			// The reference: the next whole frame within the bounds.
-			if len(in) < 4 || i == maxStubFrames {
-				break
-			}
-			n := binary.BigEndian.Uint32(in)
-			if n == 0 || n > agent.MaxBindFrame || uint64(len(in)-4) < uint64(n) {
-				break
-			}
-			frame := in[:4+n]
-			in = in[4+n:]
-			want := failure
-			if bytes.Equal(frame, []byte{0, 0, 0, 1, agentRequestIdentities}) {
-				want = identities
-			}
-			if !bytes.HasPrefix(answers, want) {
-				t.Fatalf("answer %d is not %v: %v", i, want, answers)
-			}
-			answers = answers[len(want):]
-		}
-		if len(answers) != 0 {
-			t.Fatalf("%d bytes more than the answers", len(answers))
 		}
 	})
 }

@@ -29,7 +29,8 @@
 // login's agent gets a bind with is_forwarding 0 before it signs, as
 // ssh's does, and Cmd.SessionBind gives the bind with is_forwarding 1,
 // which the client replays as it replays a captured one (agent.md §3).
-// The bootstrap's own agent channels reach only a stub that answers the
-// launcher's trigger (forward.go, ssh.md §6.4). With no verified
+// The client refuses every agent channel the server opens on the
+// bootstrap's own connection: mosey's own agent channel does the
+// forwarding (ssh.md §6.4). With no verified
 // signature the agent is not asked for, and the agent is off.
 package sshclient

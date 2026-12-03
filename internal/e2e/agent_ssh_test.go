@@ -285,7 +285,7 @@ func TestForwardAgentYesForwardsTheIdentityAgent(t *testing.T) {
 }
 
 // A resume brings the resuming client's own agent: its own SSH login
-// triggers its own bind (bootstrap.md §9.2 step 2), and the shell's
+// makes its own bind (bootstrap.md §9.2 step 2), and the shell's
 // SSH_AUTH_SOCK, unchanged for the shell's life, now reaches the second
 // device's agent, not the first's (agent.md §4.1).
 func TestAResumedSessionForwardsTheResumingClientsAgent(t *testing.T) {

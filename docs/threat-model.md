@@ -934,8 +934,8 @@ each signature) see the same evidence they would under `ssh -A`.
 
 - **Off unless asked** (D25): `forwardagent` from the ssh config, with
   `-A`/`-a` on top, exactly as ssh decides. The bootstrap never forwards
-  the user's real agent; its agent channels reach only a stub that holds
-  no keys (`ssh.md` §6.4).
+  the user's real agent: the client refuses every agent channel on the
+  bootstrap connection (`ssh.md` §6.4).
 - **The bind is the connection's own** (T5). A hostile server can mint
   a valid bind for any host it can reach [S3 E11], so nothing the server
   sends on an agent channel becomes a bind. mosey's own SSH makes the
@@ -957,8 +957,8 @@ each signature) see the same evidence they would under `ssh -A`.
   stream, so extension messages pass through untouched and a parser bug
   cannot be reached through them. What it does parse, the stream frames,
   is bounded, validated in full before any state changes, and fuzzed
-  (`FuzzParseFrame`; the key exchange reader `FuzzKexTap` and the
-  bootstrap's agent stub `FuzzAgentStub` in `internal/sshclient`).
+  (`FuzzParseFrame`; the key exchange reader `FuzzKexTap` in
+  `internal/sshclient`).
 - **Bounded** (A9): at most 16 streams per connection, 64 KiB of send and
   receive buffer each, 32 KiB in flight, windows enforced
   (`agent.md` §5.7). A far host cannot make the client buffer more than

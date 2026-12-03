@@ -440,7 +440,7 @@ since it holds the keys.
   chosen, under its lock, and checked any holder, `bootstrap.md` §9.2;
   CREDID only labels the hold, §9.2.2), its SID is the session's, and
   its public key is an X-Wing key (`agent` may be either: the
-  resuming client's own bootstrap triggered its own bind, and whether its
+  resuming client's own bootstrap made its own bind, and whether its
   connection carries the agent is the hello's business, `agent.md` §4.1)
   (`handshake.CheckPublicKey`). Then it sends proto `Resume` and waits up
   to T3 for the `Credential`, which it checks as in §3.4, and also that

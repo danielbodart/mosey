@@ -106,12 +106,12 @@ type testServer struct {
 	authorized []ssh.PublicKey
 	handler    serverHandler
 	// allowAgent answers auth-agent-req@openssh.com with success, then
-	// opens an agent channel as sshd does for the launcher's trigger
-	// (ssh.md §6.4), asks it for identities, and keeps the answer.
+	// tries to open an agent channel, as sshd does when a program on the
+	// far side connects to the forwarded agent (ssh.md §6.4).
 	allowAgent bool
 
 	mu        sync.Mutex
-	trigger   []byte // the answer the trigger read, or nil
+	agentOpen error // what opening the agent channel gave
 	sessionID []byte
 	requests  []string // every session request type, in order
 	dials     int
@@ -181,9 +181,9 @@ func (s *testServer) session(sc *ssh.ServerConn, ch ssh.Channel, reqs <-chan *ss
 		if r.Type == "auth-agent-req@openssh.com" && s.allowAgent {
 			r.Reply(true, nil)
 			// Before the next request, so the exec comes after it.
-			answer := triggerAgent(sc)
+			_, _, err := sc.OpenChannel("auth-agent@openssh.com", nil)
 			s.mu.Lock()
-			s.trigger = answer
+			s.agentOpen = err
 			s.mu.Unlock()
 			continue
 		}
@@ -215,30 +215,12 @@ func (s *testServer) session(sc *ssh.ServerConn, ch ssh.Channel, reqs <-chan *ss
 	}
 }
 
-// triggerAgent is the launcher's trigger through the client (agent.Trigger,
-// ssh.md §6.4): one agent channel, one identities request, one answer.
-func triggerAgent(sc *ssh.ServerConn) []byte {
-	ch, reqs, err := sc.OpenChannel("auth-agent@openssh.com", nil)
-	if err != nil {
-		return nil
-	}
-	defer ch.Close()
-	go ssh.DiscardRequests(reqs)
-	if _, err := ch.Write([]byte{0, 0, 0, 1, agentRequestIdentities}); err != nil {
-		return nil
-	}
-	f, err := agent.ReadFrame(ch, agent.MaxTriggerReply)
-	if err != nil {
-		return nil
-	}
-	return f
-}
-
-// triggered is the answer the trigger read, and the session identifier.
-func (s *testServer) triggered() (answer, sessionID []byte) {
+// agentOpened is the session identifier, and what opening the agent
+// channel gave.
+func (s *testServer) agentOpened() (sessionID []byte, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.trigger, s.sessionID
+	return s.sessionID, s.agentOpen
 }
 
 // transport dials the test server on 127.0.0.1 in place of the host.

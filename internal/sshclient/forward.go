@@ -1,9 +1,7 @@
 package sshclient
 
 import (
-	"encoding/binary"
 	"errors"
-	"fmt"
 	"io"
 	"sync"
 
@@ -12,78 +10,6 @@ import (
 
 	"github.com/danielbodart/mosey/internal/agent"
 )
-
-// Bounds of the stub on the bootstrap's own agent channels (ssh.md §6.4)
-// [choice]. The launcher's trigger opens one channel and sends one frame
-// (agent.Trigger).
-const (
-	maxStubChannels = 4
-	maxStubFrames   = 16
-)
-
-// Agent protocol message numbers [ssh: PROTOCOL.agent].
-const (
-	agentFailure           = 5
-	agentRequestIdentities = 11
-	agentIdentitiesAnswer  = 12
-)
-
-// agentChannelType is the channel sshd opens for each connection to the
-// forwarded agent [ssh: PROTOCOL, draft-miller-ssh-agent].
-const agentChannelType = "auth-agent@openssh.com"
-
-// serveStub answers the agent frames on one auth-agent@openssh.com
-// channel of the bootstrap's own connection (ssh.md §6.4). The launcher's
-// trigger opens the far side's forwarded agent to make the client's ssh
-// send its bind (bootstrap.md §8). On this path the bind is already made
-// from the key exchange (ssh.md §6.3), so the channel never reaches the
-// user's agent: the bootstrap connection is short, and mosey's own agent
-// channel does the forwarding (agent.md §3). Identities get an answer
-// with 0 keys, and every other message SSH_AGENT_FAILURE. Frames are read
-// with agent.MaxBindFrame as the bound, and at most maxStubFrames.
-func serveStub(rw io.ReadWriter) error {
-	identities := binary.BigEndian.AppendUint32([]byte{0, 0, 0, 5, agentIdentitiesAnswer}, 0)
-	failure := []byte{0, 0, 0, 1, agentFailure}
-	for range maxStubFrames {
-		f, err := agent.ReadFrame(rw, agent.MaxBindFrame)
-		if err != nil {
-			if errors.Is(err, io.EOF) {
-				return nil
-			}
-			return err
-		}
-		answer := failure
-		if len(f) == 5 && f[4] == agentRequestIdentities {
-			answer = identities
-		}
-		if _, err := rw.Write(answer); err != nil {
-			return err
-		}
-	}
-	return fmt.Errorf("over %d agent messages on one channel", maxStubFrames)
-}
-
-// serveStubChannels accepts the first maxStubChannels agent channels the
-// server opens, and answers each with serveStub. Later ones are refused.
-func serveStubChannels(chans <-chan ssh.NewChannel) {
-	n := 0
-	for nc := range chans {
-		if n == maxStubChannels {
-			nc.Reject(ssh.Prohibited, "no more agent channels")
-			continue
-		}
-		n++
-		ch, reqs, err := nc.Accept()
-		if err != nil {
-			continue
-		}
-		go ssh.DiscardRequests(reqs)
-		go func() {
-			serveStub(ch)
-			ch.Close()
-		}()
-	}
-}
 
 // authAgent is the user's agent for authentication (ssh.md §4.3). Before
 // its first signature it sends a session-bind with is_forwarding 0 on the
