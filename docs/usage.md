@@ -21,7 +21,7 @@ mosey -kill NAME HOST           # Stop the session NAME. Its shell gets SIGHUP.
 # A new session in ~/Projects/x that runs claude in its shell. Later, the same command returns to it.
 mosey -s ai -dir Projects/x -type claude HOST
 
-# ssh options go after --, before the host.
+# ssh options go after --, before the host. mosey takes -o, -p, -l, -i and -F.
 mosey -s work -- -p 2222 HOST claude
 
 # Sessions on this computer, without ssh, as tmux does.

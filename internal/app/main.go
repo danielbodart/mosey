@@ -51,7 +51,7 @@ Options:
   -close-if-idle  End a local session when the terminal closes, if its shell is idle.
   -a / -A         Do not send / send your ssh agent.
   -predict M      Show your typing before the host echoes it: adaptive, always or never.
-  -- OPTIONS      Use these ssh options. Put them before HOST.
+  -- OPTIONS      Use ssh options -o -p -l -i -F. Put them before HOST.
 `
 
 // Options are what a binary that runs mosey gives Main.
@@ -257,8 +257,14 @@ func parseArgs(args []string, o origin) (cli, error) {
 	// The flag parser stops at the first plain word, or after a --; what
 	// follows a -- is ssh's options up to DESTINATION, found by ssh's own
 	// getopt rules (bootstrap.md §2). Without a --, the first word left
-	// is DESTINATION itself.
+	// is DESTINATION itself. The options are read first: an option mosey
+	// does not take (-J jump) is the mistake to name, not what the split
+	// made of the words after it.
 	sshArgs, rest := bootstrap.SplitSSHOptions(flags.Args())
+	opts, err := bootstrap.ParseSSHOptions(sshArgs)
+	if err != nil {
+		return cli{}, err
+	}
 	if len(rest) == 0 {
 		// No DESTINATION is this machine, as with tmux (Dan, 2026-11-18,
 		// reversing 2026-11-16; bootstrap.md §2.2): the same as localhost.
@@ -277,10 +283,6 @@ func parseArgs(args []string, o origin) (cli, error) {
 		if err := c.setCommand(rest[1:], kill); err != nil {
 			return cli{}, err
 		}
-	}
-	opts, err := bootstrap.ParseSSHOptions(sshArgs)
-	if err != nil {
-		return cli{}, err
 	}
 	if c.ssh.Local() {
 		// localhost is this machine, with no ssh (bootstrap.md §2.2): a

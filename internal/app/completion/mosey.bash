@@ -237,7 +237,7 @@ _mosey() {
             COMPREPLY=("${COMPREPLY[@]/#/$w}")
         fi
     elif ((ssh_value)); then
-        # -F, -i and -E name files; the rest take whatever ssh takes.
+        # -F and -i name files; -l, -o and -p take a word.
         compopt -o filenames 2>/dev/null
         _mosey_add "$cur" < <(compgen -f -- "$cur")
     elif ((dest == COMP_CWORD)); then

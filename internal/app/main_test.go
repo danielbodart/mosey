@@ -23,7 +23,7 @@ func TestTheClientCommandLine(t *testing.T) {
 		{[]string{"far"}, "far", "", nil, 0},
 		{[]string{"server"}, "server", "", nil, 0}, // a host called server is a host
 		{[]string{"-remote", "~/bin/mosey", "me@far"}, "me@far", "~/bin/mosey", nil, 0},
-		{[]string{"-A", "--", "-p2222", "-v", "far"}, "far", "", []string{"-p", "2222", "-v"}, 'A'},
+		{[]string{"-A", "--", "-p2222", "-l", "me", "far"}, "far", "", []string{"-p", "2222", "-l", "me"}, 'A'},
 		{[]string{"-A", "-a", "far"}, "far", "", nil, 'a'},
 		{[]string{"-a", "-A", "far"}, "far", "", nil, 'A'},
 		{[]string{"-A", "--", "-a", "far"}, "far", "", nil, 'a'}, // ssh's options come last, so win
@@ -48,7 +48,9 @@ func TestABadCommandLineIsAUsageError(t *testing.T) {
 		{"-remote", "mo sey", "far"},
 		{"-remote", "-x", "far"},
 		{"--", "-p", "1", "-oProxyCommand=x"}, // no destination: localhost refuses ssh options
-		{"--", "-v", "--", "far"},
+		{"--", "-p1", "--", "far"},
+		{"--", "-v", "far"},      // not an option mosey's own SSH takes
+		{"--", "-J", "j", "far"}, // nor this, whatever the split made of j
 	} {
 		_, err := parseArgs(args, origin{})
 		var u *bootstrap.UsageError
@@ -371,7 +373,7 @@ func TestTheWordsAfterTheDestinationAreACommand(t *testing.T) {
 		{args: []string{"far", "sh", "-c", "echo $((6*7)); exit 3"}, dest: "far", command: "sh -c echo $((6*7)); exit 3", attach: bootstrap.AttachAuto},
 		{args: []string{"-s", "work", "-dir", "src", "far", "claude"}, dest: "far", command: "claude", attach: bootstrap.AttachName, name: "work", dir: "src"},
 		{args: []string{"-new", "far", "htop"}, dest: "far", command: "htop", attach: bootstrap.AttachNew},
-		{args: []string{"--", "-p", "2222", "-v", "far", "top", "-d", "1"}, dest: "far", ssh: []string{"-p", "2222", "-v"}, command: "top -d 1", attach: bootstrap.AttachAuto},
+		{args: []string{"--", "-p", "2222", "-l", "me", "far", "top", "-d", "1"}, dest: "far", ssh: []string{"-p", "2222", "-l", "me"}, command: "top -d 1", attach: bootstrap.AttachAuto},
 		{args: []string{"-s", "work", "--", "-oUser=me", "far", "claude"}, dest: "far", ssh: []string{"-o", "User=me"}, command: "claude", attach: bootstrap.AttachName, name: "work"},
 		{args: []string{"localhost", "htop"}, dest: "localhost", command: "htop", attach: bootstrap.AttachAuto},
 		{args: []string{"far"}, dest: "far", attach: bootstrap.AttachAuto},

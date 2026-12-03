@@ -371,10 +371,16 @@ func FuzzSanitize(f *testing.F) {
 	})
 }
 
+// FuzzSSHOptions: the split loses nothing; an accepted argv is in a
+// normal form that parses again to itself, and holds only the options
+// that mosey's own SSH takes (ssh.md §8); and every argv with any other
+// option letter is refused, never passed on or dropped.
 func FuzzSSHOptions(f *testing.F) {
-	f.Add("-4vC\x00-p2222\x00-o\x00User=x\x00-A")
+	f.Add("-Ap2222\x00-o\x00User=x\x00-l\x00me")
 	f.Add("-L\x008080:x:80")
 	f.Add("-o\x00-X\x00-a")
+	f.Add("-4vC\x00-p2222")
+	f.Add("-aFcfg\x00-ik\x00-J\x00jump")
 	f.Fuzz(func(t *testing.T, joined string) {
 		args := strings.Split(joined, "\x00")
 		// The split loses nothing, and what it leaves starts at a word
@@ -384,6 +390,12 @@ func FuzzSSHOptions(f *testing.F) {
 			t.Fatalf("%q split into %q and %q", args, opts, rest)
 		}
 		o, err := ParseSSHOptions(args)
+		if refused := otherLetter(args); refused != 0 {
+			if err == nil {
+				t.Fatalf("%q has -%c, and was accepted as %q", args, refused, o.Args)
+			}
+			return
+		}
 		if err != nil {
 			return
 		}
@@ -391,22 +403,44 @@ func FuzzSSHOptions(f *testing.F) {
 		if err != nil || !slices.Equal(again.Args, o.Args) || again.Agent != 0 {
 			t.Fatalf("%q normalised to %q, which re-parses to %q, %v", args, o.Args, again.Args, err)
 		}
-		// Walk the normalised options: every one is a letter we pass, and
-		// each that takes a value has one.
-		for i := 0; i < len(o.Args); i++ {
+		// The normalised options are pairs: a letter that takes a value,
+		// then the value.
+		if len(o.Args)%2 != 0 {
+			t.Fatalf("%q is not pairs", o.Args)
+		}
+		for i := 0; i < len(o.Args); i += 2 {
 			a := o.Args[i]
-			if len(a) != 2 || a[0] != '-' {
+			if len(a) != 2 || a[0] != '-' || !strings.Contains("Filop", a[1:]) {
 				t.Fatalf("%q in %q", a, o.Args)
-			}
-			switch {
-			case strings.IndexByte(passFlags, a[1]) >= 0:
-			case strings.IndexByte(passValues, a[1]) >= 0:
-				i++
-			default:
-				t.Fatalf("refused letter %q passed in %q", a, o.Args)
 			}
 		}
 	})
+}
+
+// otherLetter is the first option letter in args, read as ssh's getopt
+// reads it, that is not one of -F -i -l -o -p -A -a, or 0: the reference
+// for FuzzSSHOptions, written from ssh.md §8 and not from passValues.
+func otherLetter(args []string) byte {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" || len(a) < 2 || a[0] != '-' {
+			return 0 // refused for another reason, or the end
+		}
+		for j := 1; j < len(a); j++ {
+			switch a[j] {
+			case 'A', 'a':
+				continue
+			case 'F', 'i', 'l', 'o', 'p':
+				if j == len(a)-1 {
+					i++ // the value is the next word
+				}
+			default:
+				return a[j]
+			}
+			break
+		}
+	}
+	return 0
 }
 
 func FuzzChooseAddr(f *testing.F) {

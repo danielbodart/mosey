@@ -15,14 +15,12 @@ type SSHOptions struct {
 	Agent byte
 }
 
-// Which of ssh's option letters pass through to both ssh runs, and which
-// take a value (§2.1). Every other letter is refused: each either breaks
-// the two-line protocol (-t, -n, -f, -N, -s, -W, -G, -O) or asks for
-// something a session ssh leaves after a second cannot give (-L, -R, -D,
-// -X, -M, -S, -w), and saying so is kinder than silently lacking it.
+// The ssh option letters that mosey's own SSH takes (§2.1, ssh.md §8):
+// these, which each take a value, and -A and -a. Every other letter is
+// refused here, when the command line is read, and not later by the SSH.
+// Saying so is kinder than silently lacking what the user asked for.
 const (
-	passFlags   = "46CKkqvx"
-	passValues  = "BbcEFIiJlmoPp"
+	passValues  = "Filop"
 	agentLetter = "Aa"
 )
 
@@ -38,9 +36,9 @@ func (e *UsageError) Error() string { return e.Msg }
 
 // SplitSSHOptions splits what follows mosey's -- into the ssh options and
 // the rest, which starts at DESTINATION (§2): the first word that is not
-// an option or an option's separate value, as ssh's own getopt finds it.
-// It judges nothing: ParseSSHOptions then reads the options, and refuses
-// what it must.
+// an option or an option's separate value, by ssh's getopt rules for the
+// options mosey takes. It judges nothing: ParseSSHOptions then reads the
+// options, and refuses every other one.
 func SplitSSHOptions(args []string) (opts, rest []string) {
 	i := 0
 	for i < len(args) {
@@ -63,9 +61,9 @@ func SplitSSHOptions(args []string) (opts, rest []string) {
 }
 
 // ParseSSHOptions reads the options given after --, with ssh's getopt
-// rules: clusters (-4vC), values attached (-p2222, -oUser=x) or separate
-// (-p 2222). A bare word, a second --, a refused letter or a missing value
-// is a *UsageError.
+// rules: clusters (-Ap2222), values attached (-p2222, -oUser=x) or
+// separate (-p 2222). A bare word, a second --, a letter that mosey's own
+// SSH does not take, or a missing value is a *UsageError.
 func ParseSSHOptions(args []string) (SSHOptions, error) {
 	var o SSHOptions
 	for i := 0; i < len(args); i++ {
@@ -79,8 +77,6 @@ func ParseSSHOptions(args []string) (SSHOptions, error) {
 		for j := 1; j < len(a); j++ {
 			l := a[j]
 			switch {
-			case strings.IndexByte(passFlags, l) >= 0:
-				o.Args = append(o.Args, "-"+string(l))
 			case strings.IndexByte(agentLetter, l) >= 0:
 				o.Agent = l
 			case strings.IndexByte(passValues, l) >= 0:
@@ -95,7 +91,7 @@ func ParseSSHOptions(args []string) (SSHOptions, error) {
 				o.Args = append(o.Args, "-"+string(l), value)
 				j = len(a) // the value was the rest of the argument
 			default:
-				return SSHOptions{}, &UsageError{fmt.Sprintf("mosey: ssh option -%c can't be used for the bootstrap", l)}
+				return SSHOptions{}, &UsageError{fmt.Sprintf("mosey: ssh option -%c is not supported by mosey's own SSH", l)}
 			}
 		}
 	}

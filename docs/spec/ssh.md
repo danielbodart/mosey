@@ -1088,10 +1088,12 @@ not work on this platform yet.
 | `-F FILE` | the config file, in place of `~/.ssh/config` and the system file |
 | `-A`, `-a` | as today (`bootstrap.md` §5) |
 
-Every other option that `bootstrap.md` §2.1 passes on (`-4 -6 -C -K -k -q
--v -x -B -b -c -E -I -J -m -P`) is a usage error on the Go path:
-`mosey: ssh option -J is not supported by mosey's own SSH`. A later step
-can add one when it is needed.
+Every other option is a usage error. `bootstrap.ParseSSHOptions` refuses
+it when the command line is read, before any connection:
+`mosey: ssh option -J is not supported by mosey's own SSH`. *Changed
+2026-12-03:* until then the parser passed on `-4 -6 -C -K -k -q -v -x -B
+-b -c -E -I -J -m -P` for the system ssh, and this path refused them
+later. A later step can add one when it is needed.
 
 ---
 

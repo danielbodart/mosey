@@ -71,7 +71,7 @@ func TestTheLocalLauncherDropsTheMarksOfAnSSHLogin(t *testing.T) {
 // ssh options have no ssh to go to, and a role is still checked.
 func TestALocalCommandLineIsChecked(t *testing.T) {
 	var u *UsageError
-	if err := (SSH{Destination: "localhost", Options: SSHOptions{Args: []string{"-v"}}}).Check(); !errors.As(err, &u) {
+	if err := (SSH{Destination: "localhost", Options: SSHOptions{Args: []string{"-p", "1"}}}).Check(); !errors.As(err, &u) {
 		t.Errorf("ssh options: %v", err)
 	}
 	if err := (SSH{Destination: "localhost", Role: RoleKill, RoleArg: "-x"}).Check(); !errors.As(err, &u) {

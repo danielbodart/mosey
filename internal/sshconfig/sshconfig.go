@@ -270,8 +270,10 @@ func (z *resolver) commandLine(args []string) (string, error) {
 		if len(a) != 2 || a[0] != '-' {
 			return "", fmt.Errorf("%q is not an ssh option", a)
 		}
+		// bootstrap.ParseSSHOptions has already refused every other
+		// option, with the user's message (ssh.md §8).
 		if !strings.ContainsRune("oplFi", rune(a[1])) {
-			return "", fmt.Errorf("ssh option %s is not supported by mosey's own SSH", a)
+			return "", fmt.Errorf("%q is not an ssh option that mosey takes", a)
 		}
 		if i+1 == len(args) {
 			return "", fmt.Errorf("ssh option %s needs a value", a)

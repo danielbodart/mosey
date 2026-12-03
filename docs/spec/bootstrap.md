@@ -110,8 +110,9 @@ part starts:
 
 1. mosey's own flags, by Go's `flag` rules. They end at the first word
    that is not one of them, or at `--`.
-2. After a `--`, ssh's options, by ssh's getopt rules (§2.1). They end at
-   the first word that is not an option or an option's value.
+2. After a `--`, ssh's options, by ssh's getopt rules for the options
+   that mosey takes (§2.1). They end at the first word that is not an
+   option or an option's value.
 3. `DESTINATION`: the first such word.
 4. The command: all words after `DESTINATION`, not changed.
 
@@ -204,8 +205,8 @@ and exit 0.
   - No other client has taken over.
 
   If not, the session stays alive and detached.
-- The client filters the `SSH-OPTION`s after `--` (§2.1). It gives them to
-  both ssh invocations.
+- The client reads the `SSH-OPTION`s after `--` (§2.1). It gives them to
+  every SSH run of the bootstrap.
 - `COMMAND [ARG...]`, the words after `DESTINATION`, are a command. It runs
   in place of the interactive shell, as `ssh DEST COMMAND` runs one (Dan,
   2026-11-16: `mosey dan-desktop claude` should end, and leave the
@@ -264,20 +265,24 @@ host with the name `server`. Server mode is always and only the flag
 ### 2.1 Which ssh options pass through
 
 The client parses the SSH options with ssh's getopt rules. It accepts
-clusters (`-4vC`), attached arguments (`-p2222`, `-oUser=x`) and separate
-arguments (`-p 2222`). The parser gives them in a normal form: one flag per
-argument, and each option with an argument as two arguments (`-p`,
-`2222`).
+clusters (`-Ap2222`), attached arguments (`-p2222`, `-oUser=x`) and
+separate arguments (`-p 2222`). The parser gives them in a normal form:
+each option with its argument as two arguments (`-p`, `2222`).
 
 | Kind | Letters | What happens |
 |---|---|---|
-| Flags passed through | `4 6 C K k q v x` | to mosey's own SSH, which refuses the ones it does not support (`ssh.md` §8) |
-| Options with an argument, passed through | `B b c E F I i J l m o P p` | same: it takes `-F`, `-i`, `-l`, `-o` and `-p` |
+| Options with an argument, passed through | `F i l o p` | to mosey's own SSH (`ssh.md` §8) |
 | Used by mosey | `A a` | decide agent forwarding (§5) |
-| All other letters | e.g. `t T N n f s G V O W M S L R D X Y g e w Q y` | refused: `mosey: ssh option -X can't be used for the bootstrap`, exit 2 |
+| All other letters | e.g. `4 6 C v J E t T N L R D X` | refused when the command line is read: `mosey: ssh option -J is not supported by mosey's own SSH`, exit 2 |
 
-Why the client refuses these options and does not ignore them: each
-refused option does one of two things.
+*Changed 2026-12-03.* Until then the parser passed on `-4 -6 -C -K -k -q
+-v -x -B -b -c -E -I -J -m -P` too, for the system ssh, and mosey's own
+SSH refused them later. Now the parser refuses them at once.
+
+Why the client refuses options and does not ignore them: an error
+message is better for the user than a session that silently does not
+have what the user asked for. Some options could never work, because
+each does one of two things.
 
 - It breaks the two-line protocol. `-t` gives a pty that echoes and
   changes LF to CRLF. `-n` and `-f` take stdin away. `-N`, `-s`, `-W`,
@@ -285,8 +290,7 @@ refused option does one of two things.
 - It does nothing useful, because ssh leaves the session after a second
   (`-L`, `-R`, `-D`, `-X`, `-M`, `-S`).
 
-An error message is better for the user than a session that silently does
-not have the forward the user asked for. These are also usage errors:
+These are also usage errors:
 
 - a bare word among the SSH options;
 - a second `--` among the SSH options;
@@ -3260,7 +3264,9 @@ lands. Put the durations in the commit message. CI runs each for 10 s.
   `MaxPreamble + MaxCredentialLine` bytes. The result, if any, re-marshals
   to a line that is in the input.
 - `FuzzSSHOptions`: no panic. Each accepted argv, parsed again, gives the
-  same normalised argv. It never contains a refused letter.
+  same normalised argv, which holds only `-F -i -l -o -p`, each with its
+  value. An argv with any other option letter (read by ssh's getopt
+  rules, a reference walk written from `ssh.md` §8) is refused.
 - `FuzzSanitize`: the output invariant of the stderr filter.
 - `FuzzParseProbeLine`: as for the other lines. `FuzzReadCredential`
   covers probe lines too.

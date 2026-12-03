@@ -7,25 +7,28 @@ import (
 	"testing"
 )
 
-func TestTheSSHOptionsTableIsFollowed(t *testing.T) {
-	for _, l := range passFlags {
-		o, err := ParseSSHOptions([]string{"-" + string(l)})
-		if err != nil || !slices.Equal(o.Args, []string{"-" + string(l)}) {
-			t.Errorf("-%c: %v %v", l, o.Args, err)
-		}
-	}
+// mosey takes -F, -i, -l, -o and -p with a value, and -A and -a (ssh.md
+// §8). Every other option of ssh's is refused when the command line is
+// read, with the message that names it.
+func TestOnlyTheOptionsOfMoseysOwnSSHAreTaken(t *testing.T) {
 	for _, l := range passValues {
 		o, err := ParseSSHOptions([]string{"-" + string(l), "v"})
 		if err != nil || !slices.Equal(o.Args, []string{"-" + string(l), "v"}) {
 			t.Errorf("-%c v: %v %v", l, o.Args, err)
 		}
 	}
-	for _, l := range "tTNnfsGVOWMSLRDXYgewQy1Z" {
+	// ssh's other letters: those the system ssh path once passed on, and
+	// those it refused.
+	for _, l := range "46CKkqvxBbcEIJmP" + "tTNnfsGVOWMSLRDXYgewQy1Z" {
 		_, err := ParseSSHOptions([]string{"-" + string(l), "x"})
 		var u *UsageError
-		if !errors.As(err, &u) || !strings.Contains(u.Msg, "-"+string(l)) {
-			t.Errorf("-%c was not refused: %v", l, err)
+		if want := "mosey: ssh option -" + string(l) + " is not supported by mosey's own SSH"; !errors.As(err, &u) || u.Msg != want {
+			t.Errorf("-%c: %v, want %q", l, err, want)
 		}
+	}
+	// In a cluster too, after an option that is taken.
+	if _, err := ParseSSHOptions([]string{"-Av"}); err == nil || !strings.Contains(err.Error(), "-v") {
+		t.Errorf("-Av: %v", err)
 	}
 }
 
@@ -34,13 +37,13 @@ func TestSSHOptionsAreNormalised(t *testing.T) {
 		in   []string
 		want []string
 	}{
-		{[]string{"-4vC"}, []string{"-4", "-v", "-C"}},
 		{[]string{"-p2222"}, []string{"-p", "2222"}},
 		{[]string{"-p", "2222"}, []string{"-p", "2222"}},
 		{[]string{"-oUser=x", "-o", "Port=1"}, []string{"-o", "User=x", "-o", "Port=1"}},
-		{[]string{"-vp22"}, []string{"-v", "-p", "22"}},
+		{[]string{"-Ap22"}, []string{"-p", "22"}},
 		{[]string{"-o", "-X"}, []string{"-o", "-X"}}, // a value, not an option
-		{[]string{"-Av"}, []string{"-v"}},
+		{[]string{"-aFcfg", "-ik"}, []string{"-F", "cfg", "-i", "k"}},
+		{[]string{"-l", "me"}, []string{"-l", "me"}},
 		{nil, nil},
 	} {
 		o, err := ParseSSHOptions(c.in)
@@ -52,13 +55,13 @@ func TestSSHOptionsAreNormalised(t *testing.T) {
 
 func TestTheLastAgentFlagWins(t *testing.T) {
 	for in, want := range map[string]byte{
-		"":       0,
-		"-A":     'A',
-		"-a":     'a',
-		"-A -a":  'a',
-		"-a -A":  'A',
-		"-aA":    'A',
-		"-v -Aa": 'a',
+		"":         0,
+		"-A":       'A',
+		"-a":       'a',
+		"-A -a":    'a',
+		"-a -A":    'A',
+		"-aA":      'A',
+		"-p 1 -Aa": 'a',
 	} {
 		o, err := ParseSSHOptions(strings.Fields(in))
 		if err != nil || o.Agent != want {
@@ -70,11 +73,13 @@ func TestTheLastAgentFlagWins(t *testing.T) {
 func TestBadSSHOptionsAreUsageErrors(t *testing.T) {
 	for _, in := range [][]string{
 		{"host"},
-		{"-v", "host"},
+		{"-p1", "host"},
 		{"--"},
 		{"-"},
 		{"-p"},
-		{"-v", "-o"},
+		{"-A", "-o"},
+		{"-v"},
+		{"-J", "jump"},
 		{"-t"},
 		{"-L8080:localhost:80"},
 	} {
@@ -101,7 +106,8 @@ func TestSSHOptionsEndAtTheDestination(t *testing.T) {
 		{[]string{"-o", "-X", "far"}, []string{"-o", "-X"}, []string{"far"}}, // a value, not an option
 		{[]string{"-v", "-", "x"}, []string{"-v"}, []string{"-", "x"}},
 		{[]string{"-p"}, []string{"-p"}, []string{}},
-		{[]string{"-v", "--", "far"}, []string{"-v", "--"}, []string{"far"}}, // ParseSSHOptions refuses the second --
+		{[]string{"-v", "--", "far"}, []string{"-v", "--"}, []string{"far"}},     // ParseSSHOptions refuses the second --
+		{[]string{"-J", "jump", "far"}, []string{"-J"}, []string{"jump", "far"}}, // ParseSSHOptions refuses -J
 	} {
 		opts, rest := SplitSSHOptions(c.in)
 		if !slices.Equal(opts, c.opts) || !slices.Equal(rest, c.rest) {
