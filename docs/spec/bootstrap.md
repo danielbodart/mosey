@@ -1980,15 +1980,21 @@ mosey: session taken over from ADDR at 2026-11-14T09:30:12+00:00
 mosey: session taken over from NAME (ADDR) at 2026-11-14T09:30:12+00:00
 ```
 
-ADDR is the address of `By`, without the port: the port tells the user
-nothing [D: Dan, 2026-11-27]. An IPv4 ADDR shows in full. An IPv6 ADDR
-starts as its RFC 5952 form. If that form writes four groups or fewer,
-ADDR is that form: `2001:db8::1` stays as it is. Otherwise ADDR is the
-form up to the end of its 2nd written group, `…`, and the form from the
-start of its 2nd-last written group. That is four groups, as in IPv4 [D:
-Dan, 2026-11-27]. The first two groups give the network, and the last two
-tell hosts apart. The cut works on the text, so a `::` in a kept part
-stays and no collapsed zero comes back:
+Then it exits with status 3. It does not reconnect: this is the "cut off
+a stolen client" property of D26.
+
+**ADDR** is the address of `By`, without the port: the port tells the
+user nothing [D: Dan, 2026-11-27]. The log keeps the full address.
+
+- An IPv4 ADDR shows in full.
+- An IPv6 ADDR starts as its RFC 5952 form. If that form writes four
+  groups or fewer, ADDR is that form: `2001:db8::1` stays as it is.
+- Otherwise ADDR is the form up to the end of its 2nd written group, `…`,
+  and the form from the start of its 2nd-last written group. That is four
+  groups, as in IPv4 [D: Dan, 2026-11-27]. The first two groups give the
+  network, and the last two tell hosts apart.
+- The cut works on the text. Thus a `::` in a kept part stays, and no
+  collapsed zero comes back. The cut form is at most 21 characters.
 
 | RFC 5952 form | ADDR |
 |---|---|
@@ -1996,17 +2002,15 @@ stays and no collapsed zero comes back:
 | `fe80::5e1f:9aff:fe3b:12cd` | `fe80::5e1f…fe3b:12cd` |
 | `2001:db8:0:1:2::` | `2001:db8…1:2::` |
 
-The cut form is at most 21 characters. The log keeps the full address.
-`At` is in the client's local zone,
-as RFC 3339 to the second. The second form is for a new client that
-claimed a name (§6.2 `host`; `transport.md` §8.3). NAME is that claim and
-ADDR is the address the server observed, without the port. The name
-tells the user which machine took the session, and the address tells
-them where it came from. A loopback ADDR shows the same way: it says
-that the new client runs on the session's own host [D: Dan, 2026-11-27].
-mosey never shows the name without the address, because nothing checks
-the name. Then it exits with status 3. It does not
-reconnect: this is the "cut off a stolen client" property of D26.
+The time (`At`) is in the client's local zone, as RFC 3339 to the second.
+
+The second form is for a new client that claimed a name (§6.2 `host`;
+`transport.md` §8.3). NAME is that claim, and ADDR is the address that the
+server observed, without the port. The name tells the user which machine
+took the session, and the address tells them where it came from. A
+loopback ADDR shows the same way: it says that the new client runs on the
+session's own host [D: Dan, 2026-11-27]. mosey never shows the name
+without the address, because nothing checks the name.
 
 **The limit of that message.** The kicked client learns of the takeover
 from a REVOKED frame. The server keeps those frames for the tombstone's
@@ -2015,12 +2019,11 @@ wakes to silence. An example is a laptop that sleeps while the user
 resumes the session from a phone. Its keys are useless to anyone in both
 cases, so the cut-off itself holds.
 
-Since the sessions slice, the client still learns why. After
-`ReconnectAfter` of silence, it tries to reconnect (§9.2.2). The launcher
-answers `taken`, because another credential holds the session. The
-client prints `mosey: session NAME taken over by another client at TIME`
-and exits 3. That message has no address, because the ErrorLine's frozen
-grammar cannot carry it (§6.4).
+The client still learns why. After `ReconnectAfter` of silence, it tries
+to reconnect (§9.2.2). The launcher answers `taken`, because another
+credential holds the session. The client prints `mosey: session NAME
+taken over by another client at TIME` and exits 3. That message has no
+address, because the ErrorLine's frozen grammar cannot carry it (§6.4).
 
 ### 9.2 Resume and names (D8 R1, R2)
 
@@ -2037,20 +2040,18 @@ resume (§9.2.2).
 
 **Session state lives only on the remote host** (D8). The client keeps no
 list of sessions and no id on disk. The greetings of §9.2.1 are the only
-record. Thus a second device sees exactly what the first device would
-see.
+record. Thus a second device sees exactly what the first device sees.
 
-**Names** (D8 R2). Every session has one, `sname` (§6.2). A name is 1 to
-32 letters, digits, `-`, `_` and `.`, and starts with a letter or digit.
-Names are compared byte for byte. The user gives the name with
-`-s NAME`, or the launcher generates it as `ADJECTIVE-NOUN`. The launcher
-uses two word lists of 64 words of mosey's own (`server.GenerateName`),
-so there are 4096 names. If a draw clashes with a session that answers,
-the launcher draws again, up to 32 times.
-
-After that, the name gets `-` and four hex digits [choice]. The name
-travels in the CredentialLine (§6.3), so the client can say it. It also
-travels in the greeting (§9.2.1), so a launcher can find it.
+**Names** (D8 R2). Every session has one, `sname` (§6.2): 1 to 32
+letters, digits, `-`, `_` and `.`, starting with a letter or digit. Names
+are compared byte for byte. The user gives the name with `-s NAME`, or the
+launcher generates it as `ADJECTIVE-NOUN`. The launcher uses two word
+lists of 64 words of mosey's own (`server.GenerateName`), so there are
+4096 names. If a draw clashes with a session that answers, the launcher
+draws again, up to 32 times. After that, the name gets `-` and four hex
+digits [choice]. The name travels in the CredentialLine (§6.3), so the
+client can say it. It also travels in the greeting (§9.2.1), so a
+launcher can find it.
 
 **The commands** (D8 R1, R2):
 
@@ -2090,13 +2091,14 @@ detached" is the newest `since` among the detached sessions.
 
 **The lock.** Choosing and starting are one step per host and user. The
 launcher takes an exclusive `flock` on `R/mosey/lock` before it reads any
-greeting. The lock file is made `0600` with `O_NOFOLLOW` in `R/mosey`,
-and `R/mosey` is checked first as `server.md` §2.6 says. The launcher
-holds the lock until it has the credential line or has failed. T2 (15 s)
-bounds the wait for the lock. `flock` releases the lock when its holder
-exits, so a launcher that dies leaves no lock behind. On macOS there is
-no lock file: the launcher locks the directory `R/mosey` itself, because
-`R/mosey` holds only sockets and directories there (`server.md` §10).
+greeting. The lock file is made `0600` with `O_NOFOLLOW` in `R/mosey`.
+The launcher first checks `R/mosey` as `server.md` §2.6 says. The
+launcher holds the lock until it has the credential line or has failed.
+T2 (15 s) bounds the wait for the lock. `flock` releases the lock when its
+holder exits, so a launcher that dies leaves no lock behind. On macOS
+there is no lock file: the launcher locks the directory `R/mosey` itself,
+because `R/mosey` holds only sockets and directories there (`server.md`
+§10).
 
 Thus two `mosey DEST` started together (a terminal that restores its
 tabs) never choose the same detached session. Two `-s NAME` never start
@@ -2140,8 +2142,8 @@ The steps:
    (30 s) and cap (2 unused; proto evicts and logs the oldest). The
    credential comes back as `Credential` (0x30). The spawner checks it as
    at bootstrap (§4.4 step 3), and checks that its `sid` is the session's.
-   The spawner marks the session as held by that credential (see the lock
-   paragraph above).
+   The spawner marks the session as held by that credential (see "The
+   lock" above).
 
    The spawner sends the credential to the launcher in `Ready` (0x41).
    The launcher prints it exactly as for a new session. Any failure is
@@ -2210,8 +2212,8 @@ aproto       = dec              ; the attach protocol the spawner speaks,
 | `!name` | `sname` (§6.2) | mandatory | yes | it selects: `-s NAME` and `-kill NAME` find the session by it |
 | `peer` | `addrport`: `netip.AddrPort.String()` of the last attached client, unmapped, no zone | optional | no | it describes, for the takeover message |
 | `peer-host` | `hostname` (§6.2): the name that the last attached client claimed (its `host`) | optional | no | it describes, for `-list`. It is present only with `peer`. A launcher that drops it loses only the name |
-| `!sid` | `b64(16)` | mandatory | yes | it selects: the session a resume names (`resume:SID`) |
-| `since` | `dec`: unix seconds of the last change of state | mandatory | no | it describes. R1 orders detached sessions by it, but never takes one it would not otherwise take |
+| `!sid` | `b64(16)` | mandatory | yes | it selects: the session that a resume names (`resume:SID`) |
+| `since` | `dec`: unix seconds of the last change of state | mandatory | no | it describes. R1 orders detached sessions by it, but never takes one that it would not otherwise take |
 | `started` | `dec`: unix seconds the session started | mandatory | no | it describes |
 | `!state` | `new` / `attached` / `detached` | mandatory | yes | it restricts: `auto` takes only a detached session, and never steals an attached one (D8 R1) |
 
@@ -2244,23 +2246,25 @@ launcher reads the rest of the greeting as usual.
 it came (§6.2, §9.2.3). It stays for the life of the session. `auto`
 matches on it (§9.2) and `-list` shows it (§9.4).
 
-`fg` and `cwd` tell what the user would find at the session's keyboard.
-The spawner reads them afresh for each greeting, so `-list` can tell
-sessions apart. The program is the leader of the pty's foreground process
-group (TIOCGPGRP on the master). This is the shell at its prompt, or the
-job that the shell gave the terminal to, such as an editor or `claude`.
-The job can be typed at the prompt or be the session's command. If that
-leader is gone or unreadable, the shell stands in.
+`fg` and `cwd` tell what the user finds at the session's keyboard. The
+spawner reads them again for each greeting, so `-list` can tell sessions
+apart.
 
-The program's name is argv[0]'s base name, less a login shell's `-`. This
-is the name a program gives itself (a Nix-wrapped `claude` has comm
-`.claude-unwrapp` but argv[0] `claude` [M] /proc on NixOS, 2026-11-18).
-Else the name is its comm. Its directory is where `/proc/PID/cwd` points,
-with the user's home written `~`, as a prompt writes it. On macOS, argv[0]
-comes from `sysctl kern.procargs2`, the comm from `kinfo_proc`, and the
-directory from `proc_pidinfo` (`server.md` §10). The spawner reads these
-as the user, who owns the processes. A value that is not readable (a
-`sudo` job's directory) is left out.
+- The program is the leader of the pty's foreground process group
+  (TIOCGPGRP on the master). This is the shell at its prompt, or the job
+  that the shell gave the terminal to, such as an editor or `claude`. The
+  job can be typed at the prompt or be the session's command. If that
+  leader is gone or unreadable, the shell stands in.
+- The program's name is argv[0]'s base name, less a login shell's `-`.
+  This is the name that a program gives itself (a Nix-wrapped `claude`
+  has comm `.claude-unwrapp` but argv[0] `claude` [M] /proc on NixOS,
+  2026-11-18). Else the name is its comm.
+- Its directory is where `/proc/PID/cwd` points, with the user's home
+  written `~`, as a prompt writes it.
+- On macOS, argv[0] comes from `sysctl kern.procargs2`, the comm from
+  `kinfo_proc`, and the directory from `proc_pidinfo` (`server.md` §10).
+- The spawner reads these as the user, who owns the processes. A value
+  that is not readable (a `sudo` job's directory) is left out.
 
 The spawner fits each value to its grammar:
 
@@ -2283,16 +2287,15 @@ version.
 The parser is canonical and fuzzed. A greeting with a critical field that
 this launcher does not know is one that it cannot judge. `auto` does not
 choose that session. If `name:NAME` or `resume:SID` names it, the
-launcher refuses as for another attach protocol, with `attach` and its
-own number on both sides.
+launcher refuses as for another attach protocol (§9.2 step 5).
 
 `MaxSessionLine` = 2048 bytes [derived: the longest greeting is 1991
 bytes: `MOSEY-SESSION` and 5 digits 19; ` !cmd=` 1372; ` cwd=` 261;
-` fg=` 68; ` !holder=` 20;
-` !name=` 39; ` peer=` and 47, 53; ` peer-host=` and 63, 74; ` !sid=` 28; ` since=` and
-` started=` with the 12-digit bound on the times, 19 and 21; ` !state=`
-and `detached`, 16; LF; then the next power of two]. A seqpacket message
-of that size fits any socket buffer that the kernel gives.
+` fg=` 68; ` !holder=` 20; ` !name=` 39; ` peer=` and 47, 53;
+` peer-host=` and 63, 74; ` !sid=` 28; ` since=` and ` started=` with the
+12-digit bound on the times, 19 and 21; ` !state=` and `detached`, 16; LF;
+then the next power of two]. A seqpacket message of that size fits any
+socket buffer that the kernel gives.
 
 #### 9.2.2 Reconnect (D8 R3)
 
@@ -2310,15 +2313,16 @@ background, and never asks the user anything:
   send on the old transport.
 - **Each try** is a whole bootstrap (§4–§7) with a fresh one-shot key and
   `attach = resume:SID:CREDID`. SID is the session's. CREDID is the
-  credential that its current transport was made with. The try's run
-  has `ExecRequest.Batch`. mosey's own SSH never asks a question at all
-  (`ssh.md` §4.3, §5.3), and with `Batch` a `ProxyCommand` runs in a
-  session of its own (`setsid`) with `SSH_ASKPASS_REQUIRE=never`, so
-  nothing it starts has the user's terminal to open as `/dev/tty`, or
-  asks through a graphical askpass (`ssh.md` §7).
+  credential that its current transport was made with. The try's run has
+  `ExecRequest.Batch`:
+  - mosey's own SSH never asks a question at all (`ssh.md` §4.3, §5.3).
+  - With `Batch`, a `ProxyCommand` runs in a session of its own
+    (`setsid`) with `SSH_ASKPASS_REQUIRE=never`. Thus nothing that it
+    starts has the user's terminal to open as `/dev/tty`, or asks through
+    a graphical askpass (`ssh.md` §7).
 
   Its stderr goes to the client's log, never to the screen. Nothing is
-  copied over (§4.7.1). The agent's bind is made afresh, so the new
+  copied over (§4.7.1). The agent's bind is made again, so the new
   transport forwards this login's agent. For a session on this machine
   (§2.2), a try runs the local launcher again, with no ssh, so there is
   nothing to ask. A try that has not dialled within `ReconnectTry` = 60 s
@@ -2340,12 +2344,12 @@ background, and never asks the user anything:
   current each second.
 
   Thus a try that can never work (a host that wants a password, which
-  mosey's own SSH does not ask for) shows its reason, and not a screen that has
-  stopped [choice: R3 says to ask nothing, not to say nothing; tries
-  continue as below, since the user may fix the cause, say by adding the
-  key to the agent, without restarting the client]. The row is part of
-  what is drawn, not part of the session's screen. The server never sees
-  it, and the renderer's diff puts the row back when it goes.
+  mosey's own SSH does not ask for) shows its reason, and not a screen
+  that has stopped [choice: R3 says to ask nothing, not to say nothing;
+  tries continue as below, since the user may fix the cause, say by
+  adding the key to the agent, without restarting the client]. The row is
+  part of what is drawn, not part of the session's screen. The server
+  never sees it, and the renderer's diff puts the row back when it goes.
 - **The launcher's answer** to `resume:SID:CREDID`, under the lock:
   - If no session SID answers, the answer is `MOSEY-ERROR 1 !code=session`.
   - A session that is `detached`, or whose `holder` is CREDID, is taken
@@ -2375,7 +2379,7 @@ background, and never asks the user anything:
   - the terminal stays raw and the screen stays up,
   - the new transport's SSP starts from scratch, so its first frame is
     the whole screen,
-  - prediction starts afresh,
+  - prediction starts again,
   - the size goes as the first input event again.
 
   Keystrokes typed during the silence that the server had not
@@ -2383,13 +2387,13 @@ background, and never asks the user anything:
   written them to the pty, and sending them again could type them
   twice].
 - **How it ends.** On `session`, the client restores the terminal, prints
-  `mosey: session NAME on DEST has ended: its shell exited, or the host restarted`
-  and exits 1 [choice: it cannot tell which]. On `taken`, it prints
-  `mosey: session NAME taken over by another client at TIME` and exits 3,
-  as §9.1 says. The client logs every other failure and tries again after
-  the backoff. These failures include ssh that exits 255, a timeout, no
-  mosey of this version, `internal`, and a handshake that does not
-  complete.
+  `mosey: session NAME on DEST has ended: its shell exited, or the host
+  restarted` and exits 1 [choice: it cannot tell which]. On `taken`, it
+  prints `mosey: session NAME taken over by another client at TIME` and
+  exits 3, as §9.1 says. The client logs every other failure and tries
+  again after the backoff. These failures include ssh that exits 255, a
+  timeout, no mosey of this version, `internal`, and a handshake that
+  does not complete.
 - **Open (PLAN O15), a placeholder until Dan decides.** Until he decides,
   a try never takes a session that another client holds. D26 says only an
   explicit `-s` takes over, and a stolen laptop that wakes must not take
@@ -2399,6 +2403,7 @@ background, and never asks the user anything:
   its session by SID, not by name. Thus it never attaches a newer session
   that reused the name after the old one ended. Dan must also confirm
   that this meets R3's "by name".
+
 #### 9.2.3 How a new session starts: `-dir`, `-type` and a command
 
 `-dir DIR` and `-type TEXT` (§2) travel as the ClientLine's `dir` and
@@ -2416,8 +2421,8 @@ without tmux (Dan, 2026-11-15).
 
   When the launcher takes an existing session, it ignores them, with no
   error and no message. The `resume:SID` line that it sends to that
-  session's spawner has `dir` and `type` set to `-`. A reconnect
-  (§9.2.2) sends `-` for both. Thus a user can repeat the command
+  session's spawner has no `dir`, `type` or `cmd`. A reconnect (§9.2.2)
+  sends none of them either. Thus a user can repeat the command
   `mosey -s work -dir src -type 'claude' DEST`. The first run makes the
   session, and each later run returns to it.
 - **The directory.** The launcher resolves `dir`:
@@ -2431,9 +2436,9 @@ without tmux (Dan, 2026-11-15).
   before it starts a spawner. If the check fails:
   - the launcher starts nothing;
   - the launcher writes `the directory DIR is not one: ERR` on stderr and
-  `MOSEY-ERROR 1 !code=dir` on stdout;
-  - the client says `mosey: DIR is not
-  a directory on DEST, so no session was started` and exits 1 (§6.4).
+    `MOSEY-ERROR 1 !code=dir` on stdout;
+  - the client says `mosey: DIR is not a directory on DEST, so no session
+    was started` and exits 1 (§6.4).
 
   The spawner resolves the same `dir` in the same way, and starts the
   login shell there (`server.md` §2.5). If the directory goes away
@@ -2466,7 +2471,7 @@ without tmux (Dan, 2026-11-15).
   write first (for example, a window title). Readline turns the tty's
   `ECHO` off only immediately before it draws the prompt ([M] strace of
   bash 5.3, 2026-11-16). Text typed between these two points showed
-  twice on CI's Ubuntu runner. So after `FirstOutput`, the spawner also
+  twice on CI's Ubuntu runner. Thus after `FirstOutput`, the spawner also
   waits until the slave's termios has `ECHO` off. It reads the termios
   through the master, and looks every 10 ms [choice].
 
@@ -2487,11 +2492,11 @@ without tmux (Dan, 2026-11-15).
   user's own command, with the user's own `PATH` and aliases. When it
   exits, the user is at that shell's prompt in DIR. The spawner writes
   the text before it sends `Ready`, so the text always comes before
-  anything the client types. This has a cost. For a line with a `type`,
-  `Ready`, and thus the credential, waits for the shell's first output
-  (at most `TypeWait`, well inside T2). For a line without a `type`,
-  there is no wait. If the write fails, the spawner logs it and the
-  session continues.
+  anything that the client types. This has a cost. For a line with a
+  `type`, `Ready`, and thus the credential, waits for the shell's first
+  output (at most `TypeWait`, well inside T2). For a line without a
+  `type`, there is no wait. If the write fails, the spawner logs it and
+  the session continues.
 - **The command.** A line with a `cmd` (§2, §6.2) starts the session
   with the command instead of an interactive shell. The spawner runs the
   shell that `server.md` §2.5 picks as `SHELL -c CMD`. It uses:
@@ -2514,9 +2519,7 @@ without tmux (Dan, 2026-11-15).
   byte (`transport.md` §8.4). To carry the status would change that
   frame, and so the handshake's protocol number. It would also make
   proto wait for the spawner's `ShellExit` after the pty's EOF, which
-  proto does not do now. Only a session that the line creates runs a
-  `cmd`. The `resume:SID` line for a session that the launcher takes has
-  no `cmd`, as it has no `dir` or `type`.
+  proto does not do now.
 - **Returning to a command** (PLAN D8, Dan, 2026-11-16, option C). The
   spawner keeps the `cmd` that its session was created with. It puts
   that `cmd` in every greeting (§9.2.1). The client sends a plain
@@ -2525,30 +2528,30 @@ without tmux (Dan, 2026-11-15).
   byte for byte. If there is none, it starts a new session that runs the
   command (§9.2's table).
 
-  So when the user closes the window on `mosey dan-desktop claude` and
+  Thus when the user closes the window on `mosey dan-desktop claude` and
   runs it again, it returns to that claude. A second window, while the
   first is attached, gets a second claude. A plain `mosey DEST` with no
   `cmd` takes only a session whose greeting has no `cmd`. Thus it never
   puts the user into a detached program, and `mosey DEST CMD` never puts
   the user into a detached shell. The key is the command alone (§2).
   `-dir`, and `-type` for a shell, only set how a session starts.
-- **Saying a command was not run.** A line with a `cmd` can take a
+- **Saying that a command was not run.** A line with a `cmd` can take a
   session whose greeting has a different `cmd`. This occurs for
   `name:NAME` when NAME runs something else, or runs a shell. Then the
-  launcher adds `existing` to the credential line it passes on (§6.3).
-  The client then prints `mosey:
-  session NAME was already running, so the command was not run` on
-  stderr before the screen goes up. `-s NAME DEST CMD` says nothing when
-  it returns to a NAME that it started with that same `cmd`. `auto`
-  never says it either. In both cases, that command is the one that
-  runs. The launcher adds `existing` to no line in answer to a line
-  without a `cmd`, so no older client sees it.
+  launcher adds `existing` to the credential line that it passes on
+  (§6.3). The client then prints `mosey: session NAME was already
+  running, so the command was not run` on stderr before the screen goes
+  up. `-s NAME DEST CMD` says nothing when it returns to a NAME that it
+  started with that same `cmd`. `auto` never says it either. In both
+  cases, that command is the one that runs. The launcher adds `existing`
+  to no line in answer to a line without a `cmd`, so no older client
+  sees it.
 
 #### 9.2.4 The implicit directory: where the terminal started the client
 
 A terminal that opens a new window or tab "here" starts its command in
-the directory of the tab it came from. It knows that directory from OSC 7
-(`screen.md` §4.7). GNOME Console does this for Ctrl+Shift+N and
+the directory of the tab that it came from. It knows that directory from
+OSC 7 (`screen.md` §4.7). GNOME Console does this for Ctrl+Shift+N and
 Ctrl+Shift+T ([M] Console 50.0 source, `kgx-window.c` `new_activated`,
 read 2026-11-26). If the command is mosey, the directory is the client's
 working directory. A session that starts in `$HOME` loses it.
@@ -2567,9 +2570,9 @@ working directory. A session that starts in `$HOME` loses it.
   client in a local directory, so the client cannot know the host. A
   terminal that wants the new window on the same host sets
   `MOSEY_FROM` in the new child's environment. The value is the OSC 7
-  URI of the tab it came from, `file://HOST/PATH` [D: Dan, 2026-11-26:
-  an environment variable, which no other command takes as an
-  argument]. No standard carries this. ssh reads no destination from
+  URI of the tab that it came from, `file://HOST/PATH` [D: Dan,
+  2026-11-26: an environment variable, which no other command takes as
+  an argument]. No standard carries this. ssh reads no destination from
   its environment, and VTE ignores iTerm2's `OSC 1337 ; RemoteHost`
   ([M] VTE 0.84.1 `vteseq.cc`). The client reads the variable and
   removes it from its own environment before anything else. Thus no
@@ -2586,7 +2589,7 @@ working directory. A session that starts in `$HOME` loses it.
      `//`, then a host, then a path that starts with `/`. The host is
      empty, or a hostname: 1 to 253 bytes of dot-separated labels. Each
      label is 1 to 63 letters, digits and `-`, and does not start or
-     end with `-`. So a host never starts with `-`, and the remote
+     end with `-`. Thus a host never starts with `-`, and the remote
      shell, which writes the host, cannot give ssh an option. The path
      percent-decodes (RFC 3986 §2.1) to a `ValidDir`. A `?` or `#`,
      which starts a query or a fragment, is refused.
@@ -2607,7 +2610,7 @@ working directory. A session that starts in `$HOME` loses it.
   host key [D: Dan, 2026-11-26].
 - **Implicit, so never an error.** The launcher refuses a `-dir` that
   the user typed if it names no directory (§9.2.3). A directory that the
-  client chose is not the user's mistake. So if the launcher answers
+  client chose is not the user's mistake. Thus if the launcher answers
   `!code=dir` to such a line, the client starts once more. It sends the
   same line without its `dir`, and the shell starts in home. The
   launcher's stderr line about the directory still shows. The client
@@ -2627,7 +2630,7 @@ working directory. A session that starts in `$HOME` loses it.
 `-kill` and the idle timeout hang up the shell. The spawner sends SIGHUP
 to the shell and to the pty's foreground process group, as a hangup does
 [kernel ABI, tty hangup]. The shell's exit then ends the session in the
-usual way (`server.md` §2.4). So an attached client gets END
+usual way (`server.md` §2.4). Thus an attached client gets END
 `shell exited` and exits 0. If a shell ignores SIGHUP, the spawner hangs
 it up permanently after `HangupGrace` = 10 s [choice]. The teardown
 closes the last pty master, then sends SIGKILL to the shell after T8.
@@ -2661,11 +2664,10 @@ started it, unless the user lingers.
 ### 9.4 Listing sessions
 
 `mosey -list DEST` runs `mosey --serve=list` with stdin closed. It runs
-it over the bootstrap's own ssh command, as follows:
+it over the bootstrap's own SSH run:
 
-- With `-remote`, the ssh command is that of §4.1, with its last
-  argument `exec /bin/sh -c 'exec SERVER
---serve=list'`.
+- With `-remote`, the remote command is §4.1's, with `--serve=list`:
+  `exec /bin/sh -c 'exec SERVER --serve=list'`.
 - With no `-remote`, §4.7.2's probe runs `--serve=list`. The probe finds
   the host's mosey: `PATH`'s or `~/.local/bin/mosey`.
 
@@ -2700,10 +2702,10 @@ shell's chatter, §6.5). It parses each `MOSEY-LIST` line with
 `MaxListLine` = 2048 bytes [derived: `MOSEY-LIST` and 5 digits 16;
 ` cmd=` 1371; ` cwd=` 261; ` fg=` 68; ` name=` 38; ` peer=` 53;
 ` peer-host=` 74; ` since=` 19; ` state=` and `detached` 15; LF; 1916
-in all; then the next power of two]. The parser is fuzzed, because a hostile server
-writes the line. The client shows at most `MaxListed` = 1024 lines
-[choice]. It does not show a line that does not parse, and it says how
-many lines it dropped.
+in all; then the next power of two]. The parser is fuzzed, because a
+hostile server writes the line. The client shows at most `MaxListed` =
+1024 lines [choice]. It does not show a line that does not parse, and it
+says how many lines it dropped.
 
 Every field except `cmd` comes from a grammar of printable ASCII with no
 space. `cmd` decodes to a `cmdtext` (valid UTF-8, no control character
@@ -2712,20 +2714,24 @@ rune that is not printable as `?`. These are the runes with
 `unicode.IsPrint` false: tab, format characters such as the bidi
 overrides, and non-ASCII spaces. The client cuts `cmd` to 60 runes with
 `…` after [choice: one terminal line beside the other columns; the full
-text is the user's own and in their shell history]. So the table that
+text is the user's own and in their shell history]. Thus the table that
 the client lays out itself cannot carry an escape sequence, and cannot
 reorder what it shows (D9).
 
-The command is the last column. It shows only when a session has a
-command, and is empty for a session that has none. The client shows
-`peer` as `PEER`: the IP address without port, shortened as in §9.1,
-for attached sessions only. With a `peer-host`, `PEER` is `NAME (ADDR)`, as in §9.1, loopback
-included. A `peer-host` that is not a `hostname`, or one with no `peer`,
-is dropped as in §9.2.1: the row stays. It shows `fg` as `RUNNING`, cut to 16 runes, and `cwd` as `DIR`,
-cut to its last 32 runes with `…` before [choice: a program's name whole
-and enough of a path's end to tell sessions apart, so a row stays one
-line]. Each is a column only when a session has it, so an older server's
-list lays out as before:
+The columns:
+
+- The command is the last column. It shows only when a session has a
+  command, and is empty for a session that has none.
+- `PEER` shows `peer`: the IP address without port, shortened as in §9.1,
+  for attached sessions only. With a `peer-host`, `PEER` is `NAME (ADDR)`,
+  as in §9.1, loopback included. A `peer-host` that is not a `hostname`,
+  or one with no `peer`, is dropped as in §9.2.1: the row stays.
+- `RUNNING` shows `fg`, cut to 16 runes. `DIR` shows `cwd`, cut to its
+  last 32 runes with `…` before [choice: a program's name whole and
+  enough of a path's end to tell sessions apart, so a row stays one
+  line].
+- Each of these is a column only when a session has it. Thus an older
+  server's list lays out as before.
 
 ```
 NAME         STATE     SINCE                      PEER                RUNNING  DIR               COMMAND
