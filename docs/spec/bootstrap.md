@@ -645,8 +645,8 @@ spawner advertises it but binds the wildcard. It already does this for
 link-local. SSH reached over a local forward or tunnel shows a loopback
 `SSH_CONNECTION`. The client then falls back to `hostname` (§7.2), and a
 socket bound to 127.0.0.1 never sees its packets. In the same way, the
-spawner advertises `-`, never an address that the client must refuse
-(§6.3: unspecified, multicast, limited broadcast).
+spawner advertises no address (`addr` absent), never an address that the
+client must refuse (§6.3: unspecified, multicast, limited broadcast).
 
 ### 4.5 A session nobody connects to
 
@@ -1323,8 +1323,8 @@ another protocol can also replace `~/.local/bin/mosey`.
 ## 5. Agent forwarding: the decision (D25)
 
 The decision to forward follows ssh's own config, with `-A`/`-a` on top.
-The client reads it from the `forwardagent` of the config (§3).
-That value already includes the flags, with ssh's own precedence:
+The client reads it from the `forwardagent` of the config (§3). That value
+already includes the flags, with ssh's own precedence (§2.1):
 
 | `forwardagent` | Socket to forward |
 |---|---|
@@ -1335,9 +1335,9 @@ That value already includes the flags, with ssh's own precedence:
 
 It is a pure function of `Config` and the environment (`AgentSocket`, unit
 tested). A session on this machine, with no ssh, decides differently
-(§2.2). When off, the bootstrap asks for no agent, the ClientLine
-has no `!agent` field, and the Hello has no `ChannelAgent`. When on, see §8
-and `agent.md`.
+(§2.2). When the agent is off, the bootstrap asks for no agent, the
+ClientLine has no `!agent` field, and the Hello has no `ChannelAgent`.
+When it is on, see §8 and `agent.md`.
 
 ---
 
@@ -1358,15 +1358,15 @@ value  = 1*(%x21-7E)                 ; printable ASCII, no space
 ```
 
 - **The tag and the number are frozen for ever** as the first two words.
-  Thus any version of mosey can tell a line it cannot read from a line
-  that is not its own, and it can name the number it saw. The number is
-  the bootstrap protocol's, `bootstrap.Version`, now **1**. It is on every
-  line of this section, and on the ProbeLine and ListLine (§4.7.2, §9.4).
-  The greeting carries the attach protocol's number instead (§9.2.1). The
-  ErrorLine's grammar, with its bound, is frozen in full. Thus a client of
-  any version can read any server's refusal (§6.4).
+  Thus any version of mosey can tell a line that it cannot read from a
+  line that is not its own, and it can name the number that it saw. The
+  number is the bootstrap protocol's, `bootstrap.Version`, now **1**. It
+  is on every line of this section, and on the ProbeLine and ListLine
+  (§4.7.2, §9.4). The greeting carries the attach protocol's number
+  instead (§9.2.1). The ErrorLine's grammar, with its bound, is frozen in
+  full. Thus a client of any version can read any server's refusal (§6.4).
 - **Must-ignore, critical marked** (`versioning.md` §2, §3). The parser
-  drops a field it does not know before it decides anything. The
+  drops a field that it does not know before it decides anything. The
   exception is a field whose key has a `!`: that field refuses the line.
   The table for each line below gives, for every field, whether it is
   mandatory, whether it is critical, and why. A known field must carry
@@ -1388,10 +1388,10 @@ value  = 1*(%x21-7E)                 ; printable ASCII, no space
 - **One number, strictly** (D8 V1). Each build speaks exactly one line
   number. Its parser refuses any ClientLine, CredentialLine, ProbeLine or
   ListLine with another number, before it reads the rest. The error
-  carries the number it saw (`*VersionError`, §10.1). The ErrorLine is the
-  exception: its parser accepts any number, because its whole grammar is
-  frozen. There is no range and no fallback. A mismatch fails the
-  bootstrap with one line that names both numbers (§6.4).
+  carries the number that it saw (`*VersionError`, §10.1). The ErrorLine
+  is the exception: its parser accepts any number, because its whole
+  grammar is frozen. There is no range and no fallback. A mismatch fails
+  the bootstrap with one line that names both numbers (§6.4).
 - **Stable** (D8 V1, `versioning.md` §5). The number names the grammar
   above and the mandatory fields of each line, and nothing more. A new
   field is optional, and `versioning.md` §3 decides if it is critical. A
@@ -1417,9 +1417,9 @@ client-line = "MOSEY-CLIENT" SP "1" *(SP field) LF     ; fields in key order
 | `!agent` | `yes`; absent for no | optional | yes | it instructs: the server makes the agent socket (D25, §8). If ignored, the shell gets no agent |
 | `!attach` | `attach` below | mandatory | yes | it selects the session. `resume:SID:CREDID` restricts the takeover to a session that CREDID still holds (§9.2.2) |
 | `!cmd` | `b64text` of a `cmdtext` | optional | yes | it instructs: run this in place of the shell. `auto` matches on it (§9.2). If ignored, the user gets a shell, or a detached session that runs something else |
-| `colors` | `colors` below | optional | no | it describes the client's terminal: the colours emu answers OSC 10, 11 and 4 with. A server that dropped it answers with its own defaults, as before G7 |
+| `colors` | `colors` below | optional | no | it describes the client's terminal: the colours that emu answers OSC 10, 11 and 4 with. A server that dropped it answers with its own defaults, as before G7 |
 | `cols` | `dec`, 1..65535 | mandatory | no | it describes the client's terminal. The server clamps it, and the client sends its size again as its first event |
-| `!dir` | `b64text` of a `dirtext` | optional | yes | it instructs: start here. If ignored, the next command the user types runs in another directory |
+| `!dir` | `b64text` of a `dirtext` | optional | yes | it instructs: start here. If ignored, the next command that the user types runs in another directory |
 | `env` | `var *("," var)` | optional | no | it describes the client's locale and terminal. A server that dropped it gives the shell the default locale |
 | `host` | `hostname` | optional | no | it describes the client's machine, for the takeover message and `-list` (§9.1, §9.4). A server that dropped it shows the client's address alone |
 | `!public` | `b64(1216)` | mandatory | yes | it authenticates: the client's one-shot X-Wing key (D20) |
@@ -1457,7 +1457,7 @@ LHEX    = DIGIT / %x61-66           ; 0-9 a-f, lower case only
 
 | Field | Meaning |
 |---|---|
-| `attach` | which session (D8, §9.2). `auto` for a plain `mosey DEST` or `mosey DEST COMMAND`. `new` for `-new`. `name:NAME` for `-s NAME`. `resume:SID:CREDID` for R3's background reconnect: it names the session and the credential this client last held it with. `new:NAME` and `resume:SID` are what the launcher hands the session's spawner after it chooses (§9.2). A reconnect's CREDID stays (§9.2.2). A launcher refuses `new:NAME` from a client with `line`. The all-zero SID is refused: no session has it |
+| `attach` | which session (D8, §9.2). `auto` for a plain `mosey DEST` or `mosey DEST COMMAND`. `new` for `-new`. `name:NAME` for `-s NAME`. `resume:SID:CREDID` for R3's background reconnect: it names the session and the credential that this client last held it with. `new:NAME` and `resume:SID` are what the launcher gives the session's spawner after it chooses (§9.2). A reconnect's CREDID stays (§9.2.2). A launcher refuses `new:NAME` from a client with `line`. The all-zero SID is refused: no session has it |
 | `agent` | whether the client will forward an agent (D25). The server needs it at spawn time to give the shell an `SSH_AUTH_SOCK` (`agent.md` §4.1) |
 | `colors` | the client terminal's default foreground, default background and 16 palette colours, in that order (G7, `docs/plans/gui-and-platforms.md`). emu answers OSC 10, 11 and 4 with them, so a program such as vim can choose a light or a dark scheme (`server.md` §3.3). §6.2.1 says how the client gets them. An empty entry is a colour that the client does not know, and emu gives its own default for it. If the client knows no colour, the field is absent. Every line that attaches carries the field, a new session's and a resume's alike: the newest client's colours apply (`server.md` §3.6). **A `colors` that is not this grammar is dropped**, as if absent, and the line is canonical without it. It never refuses the line, because the field only describes. Thus a later client can send another form, and this server answers with its defaults [D: Dan, G7, 2026-11-30] |
 | `cols`, `rows` | the size of the client's terminal. A terminal that reports 0 is sent as 80×24. The server clamps it (D23, `screen.ClampSize`). The client sends its size again as the first userinput event after it connects, in case the size changed during the bootstrap |
@@ -1465,19 +1465,19 @@ LHEX    = DIGIT / %x61-66           ; 0-9 a-f, lower case only
 | `dir` | `-dir`: the directory where a new session's login shell starts. It is relative to the remote `$HOME` unless absolute (§9.2.3). If absent, the shell starts in `$HOME` (`server.md` §2.5). Only a session that the line creates uses it |
 | `type` | `-type`: the text typed into a new session's pty after its shell starts, followed by Enter (§9.2.3). Only a session that the line creates uses it |
 | `cmd` | the command after `DESTINATION` (§2), joined with spaces. It runs as `SHELL -c CMD` in place of the interactive shell (§9.2.3). Only a session that the line creates runs it. With `auto`, the launcher also matches a detached session on it (§9.2). A line with `cmd` and `type` is refused (`line`) |
-| `host` | the name that the client claims for its own machine (`hostname.Own`). It is `os.Hostname()` if that is a `hostname`. Else it is the first label, if that is one. Else the field is absent. The server keeps it with the attached client, next to the address it observed (§9.2.1). The name is a claim and the address is an observation, so mosey never shows the name without the address (§9.1, §9.4). **A `host` that is not a `hostname` is dropped**, as if absent, and the line is canonical without it. It never refuses the line, because the field only describes [D: Dan, 2026-11-27]. The bound is 63 bytes [D: one DNS label (RFC 1035 §2.3.4), so a first label always fits] |
+| `host` | the name that the client claims for its own machine (`hostname.Own`). It is `os.Hostname()` if that is a `hostname`. Else it is the first label, if that is one. Else the field is absent. The server keeps it with the attached client, next to the address that it observed (§9.2.1). The name is a claim and the address is an observation, so mosey never shows the name without the address (§9.1, §9.4). **A `host` that is not a `hostname` is dropped**, as if absent, and the line is canonical without it. It never refuses the line, because the field only describes [D: Dan, 2026-11-27]. The bound is 63 bytes [D: one DNS label (RFC 1035 §2.3.4), so a first label always fits] |
 | `public` | the client's one-shot X-Wing encapsulation key, `OneShotKey.PublicKey()`, 1216 bytes [S1, measured from `crypto/hpke`] |
 
 `dir`, `type` and `cmd` are base64url because a path or a command holds
 spaces, and §6.1 keeps every value free of spaces. base64url keeps the
 line printable ASCII, whatever the user typed. Its strict decoding keeps
 the line canonical. The parser still checks the text inside. It must be
-valid UTF-8 (Go's `utf8.Valid`), with no rune for which `unicode.IsControl`
-holds, but TAB is allowed in `type` and `cmd`. Thus a `-dir` cannot
-smuggle a NUL or a newline into a path. A `-type` cannot carry its own
-Enter (a second command), an ESC (a line editor's key binding) or a
-Ctrl-C [choice: one line of ordinary text, with tab kept because a user
-may type it].
+valid UTF-8 (Go's `utf8.Valid`), with no rune for which
+`unicode.IsControl` holds, but TAB is allowed in `type` and `cmd`. Thus a
+`-dir` cannot smuggle a NUL or a newline into a path. A `-type` cannot
+carry its own Enter (a second command), an ESC (a line editor's key
+binding) or a Ctrl-C [choice: one line of ordinary text, with tab kept
+because a user may type it].
 
 The bound is 1024 bytes each [choice: `PATH_MAX` on macOS, so any of our
 platforms can name the directory; for `type`, a quarter of the 4096 bytes
@@ -1489,22 +1489,22 @@ The check keeps out control characters, not the line editor. The rest
 arrives as if the user typed it. Thus a TAB starts completion in bash and
 zsh. Where readline's `convert-meta` is on (bash's default in a C or 8-bit
 locale), the shell reads a byte of 0x80 or above as a Meta chord. The
-text is the user's own, so to type it would have the same result.
+text is the user's own, so to type it has the same result.
 
 **A server that does not know a critical field** (for example, one from a
-later release) refuses the line with `MOSEY-ERROR 1 !code=unsupported detail=KEY`
-(§6.4). The client says `mosey: DEST's mosey can't do KEY yet`. A server
-never starts a session without doing what the line asked.
+later release) refuses the line with `MOSEY-ERROR 1 !code=unsupported
+detail=KEY` (§6.4). The client says `mosey: DEST's mosey can't do KEY
+yet`. A server never starts a session without doing what the line asked.
 
-Size: at most 6035 bytes from this build [derived: `MOSEY-CLIENT 1` 14; ` !agent=yes` 11;
-` !attach=` and the longest attach, `resume:SID:CREDID` at 41, 50;
-` colors=` 133 (18 × 6 hex digits and 17 commas);
-` cols=` and ` rows=` 11 each; ` !dir=` 1372 (the base64url of 1024
-bytes is 1366); ` env=` 1359 (at most 1354: 167 bytes of names, 18 × 65
-for `=` and value, 17 commas); ` host=` 69; ` !public=` 1631; then either ` !type=`
-1373 or ` !cmd=` 1372, never both; LF 1]. **`MaxClientLine` = 8192**
-[derived: the next power of two, so the server's read bound is fixed and
-generous, and over 2 KiB is left for fields a later release adds].
+Size: at most 6035 bytes from this build [derived: `MOSEY-CLIENT 1` 14;
+` !agent=yes` 11; ` !attach=` and the longest attach, `resume:SID:CREDID`
+at 41, 50; ` colors=` 133 (18 × 6 hex digits and 17 commas); ` cols=` and
+` rows=` 11 each; ` !dir=` 1372 (the base64url of 1024 bytes is 1366);
+` env=` 1359 (at most 1354: 167 bytes of names, 18 × 65 for `=` and value,
+17 commas); ` host=` 69; ` !public=` 1631; then either ` !type=` 1373 or
+` !cmd=` 1372, never both; LF 1]. **`MaxClientLine` = 8192** [derived:
+the next power of two, so the server's read bound is fixed and generous,
+and over 2 KiB is left for fields that a later release adds].
 
 Why not pass the environment with ssh `SendEnv`? sshd's `AcceptEnv`
 decides what arrives, and it is different on every host. Also, the values
@@ -1528,19 +1528,20 @@ The `colors` field comes from one of two sources [D: Dan, G7,
 - **The terminal client asks its own terminal**, once per process, before
   the bootstrap starts. `terminal.TTY` puts the terminal in raw mode,
   writes the queries in one write, reads the answers, and puts the mode
-  back. The queries are OSC 10 (foreground), OSC 11 (background), then
-  OSC 4 for each of palette entries 0 to 15, one sequence each, each
-  ended by `ESC \`. Then the kitty keyboard query (`CSI ? u`). A DA1
-  query (`CSI c`) comes last.
+  back. The queries are, in this order:
+  1. OSC 10 (foreground), OSC 11 (background), then OSC 4 for each of
+     palette entries 0 to 15. Each is one sequence, ended by `ESC \`.
+  2. The kitty keyboard query (`CSI ? u`).
+  3. A DA1 query (`CSI c`).
 
 A terminal answers its queries in order, and every terminal answers DA1.
-So the DA1 answer marks the end. A terminal that does not know OSC 10,
-11 or 4 gives no answer to them, but it still answers DA1, and the
-client does not wait for answers that never come.
+Thus the DA1 answer marks the end. A terminal that does not know OSC 10,
+11 or 4 gives no answer to them, but it still answers DA1. The client
+does not wait for answers that never come.
 
 The same read tells if the terminal supports kitty keys
 (`docs/plans/gui-and-platforms.md` G17). A terminal with support answers
-`CSI ? flags u` before DA1. A terminal without it answers only DA1. So
+`CSI ? flags u` before DA1. A terminal without it answers only DA1. Thus
 the order of the answers decides it, with no timeout. The client keeps
 the result as `terminal.KittyProber`, and `screen.md` §8.5 says what it
 does with it.
@@ -1551,10 +1552,10 @@ The rules of the read:
   [derived: the 18 colour answers are at most 18 × 27 bytes
   (`ESC ] 4 ; 15 ; rgb:ffff/ffff/ffff ESC \`), the DA1 answer at most 99
   bytes (`server.md` §4.2: 16 parameters of 5 digits), and the rest is
-  room for keys that the user types meanwhile]. It stops
-  at the DA1 answer, at that bound, or after `ColorWait` = 1 s
-  [choice: a terminal across a slow ssh hop answers in a few round trips
-  of 300 ms; only a terminal that does not answer DA1 waits this long].
+  room for keys that the user types meanwhile]. It stops at the DA1
+  answer, at that bound, or after `ColorWait` = 1 s [choice: a terminal
+  across a slow ssh hop answers in a few round trips of 300 ms; only a
+  terminal that does not answer DA1 waits this long].
 - **The answers it takes.** `OSC 10 ; rgb: H / H / H ST`, `OSC 11 ; rgb:
   H / H / H ST` and `OSC 4 ; N ; rgb: H / H / H ST` with N 0 to 15. H is
   1 to 4 hex digits, scaled to 8 bits as XParseColor does: the value ×
@@ -1565,8 +1566,8 @@ The rules of the read:
 - **Missing is default.** A colour with no valid answer is not known: its
   entry in `colors` is empty, and emu gives its own default for it.
 - **Typed keys are kept.** Bytes that are not part of an answer are keys
-  that the user typed during the read. The terminal gives them back,
-  in order, before anything else it reads. The client loses no key.
+  that the user typed during the read. The terminal gives them back, in
+  order, before anything else that it reads. The client loses no key.
 - **D9 still holds.** This reads only the answers of the user's own
   terminal, before the client has received a byte from the server. The
   client still parses no remote escape sequence.
@@ -1591,7 +1592,7 @@ cred-line = "MOSEY-CONNECT" SP "1" *(SP field) LF     ; fields in key order
 | `!port` | `dec`, 1..65535 | mandatory | yes | it selects where the client sends its UDP |
 | `!psk` | `b64(32)` | mandatory | yes | it authenticates: `Credential.PSK` [S1] |
 | `!public` | `b64(1216)` | mandatory | yes | it authenticates: `Credential.ServerPublic`, the server's one-shot X-Wing key [S1] |
-| `!sid` | `b64(16)` | mandatory | yes | it selects: `Credential.SessionID`, the session the handshake binds (`transport.md` §3.4). It is named for resume (D8) and in the logs |
+| `!sid` | `b64(16)` | mandatory | yes | it selects: `Credential.SessionID`, the session that the handshake binds (`transport.md` §3.4). It is named for resume (D8) and in the logs |
 
 ```
 ipv4 / ipv6   ; netip.Addr.String() form, no zone, never 4-in-6;
@@ -1602,7 +1603,7 @@ ipv4 / ipv6   ; netip.Addr.String() form, no zone, never 4-in-6;
 |---|---|
 | `addr` | the server's address as SSH reached it. This is the third field of `SSH_CONNECTION`, parsed with `netip.ParseAddr`, unmapped (`Unmap`), with any zone dropped. It is absent if there is no `SSH_CONNECTION`, if that does not parse as four fields, or if the grammar forbids the address. The spawner sets it from its own environment. proto must copy it exactly (§4.4 step 3) |
 | `port` | the UDP port that the spawner bound. This value is also the spawner's, and it is checked |
-| `name` | the session's name (D8 R2): the name the user gave with `-s`, or the name the launcher generated. The client shows it and keeps it, in memory only, for R3. Its grammar is letters, digits and `-_.`, so it is safe to print as it is |
+| `name` | the session's name (D8 R2): the name that the user gave with `-s`, or the name that the launcher generated. The client shows it and keeps it, in memory only, for R3. Its grammar is letters, digits and `-_.`, so it is safe to print as it is |
 | `existing` | present only in answer to a ClientLine with a `cmd`. It means that the line took a session that was already running and was not started with that `cmd`, so the command was not run. This occurs with `name:NAME` only, because `auto` takes only a session started with the same `cmd` (§9.2.3). The client says so |
 
 The parser is canonical. Thus `addr` must be exactly what
@@ -1616,8 +1617,8 @@ legitimately have reached SSH (threat-model §4.9):
 - the limited broadcast `255.255.255.255`.
 
 These are properties of the address alone, so they belong to the grammar
-and the fuzzer. The checks that need the client's own interfaces or
-config are in §7.2.
+and the fuzzer. §7.2 has the checks that need the client's own interfaces
+or config.
 
 Size: at most 1853 bytes [derived: `MOSEY-CONNECT 1` 15; ` !addr=` and
 the longest IPv6 text, 39, 46; ` !credid=` 20; ` existing=yes` 13;
@@ -1651,30 +1652,31 @@ The longest line with the two fields is 112 bytes [derived: `MOSEY-ERROR`
 11, SP, 5 digits, ` !code=` 7 and 16 letters, ` detail=` 8 and a 64-byte
 word, LF]. 256 [choice] leaves room for fields that a later release adds.
 
-A client that reads a code it does not know treats it as `internal` (the
-generic message below, with the code in it). The codes defined so far:
+A client that reads a code that it does not know treats it as `internal`
+(the generic message below, with the code in it). The codes defined so
+far:
 
 | Code | When | `detail` | Client says (exit 1) |
 |---|---|---|---|
 | `line` | the stdin line is malformed or not alone | absent | `mosey: the server could not read this client's request: a bug, please report it` |
 | `version` | the ClientLine's number is not the server's line number (§6.1) | absent | `mosey: DEST's mosey speaks protocol P; this mosey speaks N`, where P is the ErrorLine's number. A CredentialLine or ProbeLine with another number (`*VersionError`) gets the same message |
 | `attach` | `name:NAME` or `resume:SID…` names a session whose spawner speaks another attach protocol (§9.2.1), which this launcher cannot attach | `P-N`: that spawner's attach protocol, then the launcher's | `mosey: session NAME on DEST speaks attach protocol P; DEST's mosey speaks N`. The client makes it from the detail alone, so it names both numbers even where the launcher's stderr is not shown (R3's reconnect logs it). `-kill` says the same |
-| `unsupported` | the ClientLine has a critical field this server does not know (§6.2), or a value of one it does not yet accept | the field's key | `mosey: DEST's mosey can't do F yet` |
+| `unsupported` | the ClientLine has a critical field that this server does not know (§6.2), or a value of one that it does not yet accept | the field's key | `mosey: DEST's mosey can't do F yet` |
 | `session` | `resume:SID…` names no session of this user that answers (§9.2) | absent | R3's reconnect (§9.2.2): `mosey: session NAME on DEST has ended: its shell exited, or the host restarted` |
 | `taken` | R3's `resume:SID:CREDID` finds its session held by a credential other than CREDID: another client took it over (§9.2.2, D26) | the time that client attached, in unix seconds | `mosey: session NAME taken over by another client at TIME` (exit 3, as §9.1) |
-| `dir` | the line would create a session, and its `dir` is not a directory the launcher can reach (§9.2.3). No session was started | absent | `mosey: DIR is not a directory on DEST, so no session was started`, with DIR as the user gave it |
+| `dir` | the line would create a session, and its `dir` is not a directory that the launcher can reach (§9.2.3). No session was started | absent | `mosey: DIR is not a directory on DEST, so no session was started`, with DIR as the user gave it |
 | `internal` | the server failed to start the session; stderr says why | absent | `mosey: the server failed to start (see above)` |
 | any other word | a later server's code | any | `mosey: the server refused: CODE (see above)` |
 
-An ErrorLine with an unknown critical field is refused like any other
-line of ours that does not parse (§6.5). The client still fails, and says
+An ErrorLine with an unknown critical field is refused as any other line
+of ours that does not parse is (§6.5). The client still fails, and says
 that the server's answer was malformed.
 
 **No software versions** (D8 V1, as amended by Dan on 2026-11-15 and
 2026-11-17). A client and a server of different mosey versions is normal
 and must work. No line carries a software version, and nothing compares
-one. Two builds must agree on one protocol number per layer. That number
-names only the envelope of its layer (`versioning.md` §5):
+one (§6.1). Two builds must agree on one protocol number per layer. That
+number names only the envelope of its layer (`versioning.md` §5):
 
 - the number of the bootstrap lines, here (§6.1),
 - the number of the handshake (`transport.md` §2.3, §3.6),
@@ -1682,16 +1684,13 @@ names only the envelope of its layer (`versioning.md` §5):
   (§9.2.1).
 
 Each number is checked for equality. A mismatch fails with one line that
-names both numbers. Every other element is one that a receiver knows,
+names both numbers. The ErrorLine carries the server's own number, so the
+client can name it. Every other element is one that a receiver knows,
 skips, or refuses because it is critical.
 
-D7 uses the mosey that the host has (§4.7). Nix, or a replacement of the
-binary, upgrades the host's mosey, and new sessions use it. A session of
-an older binary continues to run that binary until it ends. There is no
-live upgrade (Dan, 2026-11-15).
-
-The ErrorLine carries the server's own number. This is how the client
-names the server's number.
+Nix, or a replacement of the binary, upgrades the host's mosey (§4.7).
+New sessions use the new binary. A session of an older binary runs that
+binary until it ends. There is no live upgrade (Dan, 2026-11-15).
 
 ### 6.5 Reading stdout: `ReadCredential`
 
@@ -1702,8 +1701,8 @@ The remote login shell can print before the server runs. bash reads
 1. It reads lines. A line that starts with `MOSEY-` is a **protocol
    line**. It must parse as a CredentialLine, an ErrorLine or a ProbeLine
    (§4.7.2). If it does not, that is fatal (`ErrBadLine`), never skipped.
-   No lookalike can be taken for ours. No malformed line of ours can be
-   stepped over to a later one.
+   Thus no lookalike can be taken for ours, and no malformed line of ours
+   can be stepped over to a later one.
 2. It skips every other line and counts its bytes. More than
    **`MaxPreamble` = 64 KiB** [choice: well above any motd-like rc noise]
    of skipped bytes in total is fatal (`ErrNoLine`).
@@ -1718,9 +1717,8 @@ The remote login shell can print before the server runs. bash reads
    ssh's exit status (§10).
 
 It returns an ErrorLine as a `*RemoteError` and a ProbeLine as a
-`*NoServerError`. It returns a CredentialLine as the value (§10.1).
-
-It never reads more than `MaxPreamble + MaxCredentialLine` bytes.
+`*NoServerError`. It returns a CredentialLine as the value (§10.1). It
+never reads more than `MaxPreamble + MaxCredentialLine` bytes.
 
 It keeps the last 1 KiB of skipped lines. On `ErrNoLine`, it shows them to
 the user through the stderr filter below. The reason: "no line" usually
@@ -1782,13 +1780,13 @@ The `addr` comes from the far host, which can be hostile under T5. Thus
 the client takes it only if it passes the rules below (threat-model §4.9).
 In order:
 
-1. The line's `addr`, if not `-` and **usable**.
-2. Else the first **usable** address of those that `hostname` from
-   the config resolves to locally (`net.DefaultResolver`; a literal address
+1. The line's `addr`, if present and **usable**.
+2. Else the first **usable** address of those that `hostname` from the
+   config resolves to locally (`net.DefaultResolver`; a literal address
    is its own result).
-3. Else fail with `ErrBadAddr`: `mosey: don't know where to send UDP for DEST`.
-   If `addr` was refused, the message continues with
-   `(the server said ADDR, which is RULE)`.
+3. Else fail with `ErrBadAddr`: `mosey: don't know where to send UDP for
+   DEST`. If `addr` was refused, the message continues with `(the server
+   said ADDR, which is RULE)`.
 
 An address is **usable** unless one of these is true:
 
@@ -1798,14 +1796,14 @@ An address is **usable** unless one of these is true:
 | multicast (`224.0.0.0/4`, `ff00::/8`) | it would spray every listener on the segment | same |
 | IPv4 limited broadcast `255.255.255.255` | same | same |
 | loopback (`127.0.0.0/8`, `::1`) while the **destination is not loopback** | sshd reached over a local forward or tunnel (a `ProxyCommand` to socat or cloudflared, a container port mapping) reports a loopback `SSH_CONNECTION`. A send there reaches the client's own host | here |
-| link-local (`fe80::/10`) with no zone the client can supply | the server's zone has no meaning here | here: usable only if `hostname` parses as the same address *with* a zone. The client then uses that address |
+| link-local (`fe80::/10`) with no zone that the client can supply | the server's zone has no meaning here | here: usable only if `hostname` parses as the same address *with* a zone. The client then uses that address |
 
 The **destination is loopback** when every address that `hostname`
 resolves to is loopback (`localhost`, `127.0.0.1`, `::1`, the test
 harnesses). Thus the client uses a loopback `addr` when the user really
 did ssh to their own host. Otherwise it skips the `addr` and uses
 `hostname`. server.md binds the wildcard for a loopback `SSH_CONNECTION`
-(§4.4), so that this fallback is reachable.
+(§4.4), so this fallback is reachable.
 
 A refused `addr` that is not a grammar violation (rows 4–5) is not fatal
 by itself. The client logs it (warn) and continues to `hostname`. A
@@ -1832,21 +1830,20 @@ The client once did this check itself, from `net.InterfaceAddrs`, on each
 attach and reconnect. That is a netlink dump under the kernel's global
 `rtnl_lock`. On Dan's desktop, a misbehaving network driver held that
 lock for 5–25 s at a time [M, 21 November 2026]. Every new terminal
-stayed blank for that long, only to duplicate a rule that the kernel
-already enforces. A test (`TestTheKernelRefusesALocalDirectedBroadcast`)
-sends to one from the client's own kind of socket. Thus a platform
-without the rule fails loudly.
+stayed blank for that long, only to repeat a rule that the kernel already
+enforces. A test (`TestTheKernelRefusesALocalDirectedBroadcast`) sends to
+one from the client's own kind of socket. Thus a platform without the
+rule fails loudly.
 
-If the config has a `proxycommand`, the client prints a
-one-line notice on stderr, and logs it. The notice says that UDP goes
-straight to ADDR:PORT, not through the proxy. The client prints it before
-Dial, while the terminal is still cooked. Through a jump host,
-`SSH_CONNECTION` holds the address that the jump host reached. The client
-possibly cannot reach that address at all. Mosh's man page documents the
-same problem and offers a choice of address sources [mosh-man,
-`--experimental-remote-ip`]. A choice among them is a later flag (open
-question 6). Slice 1 tries `addr`. If the handshake times out, the client
-says which address it tried.
+If the config has a `proxycommand`, the client prints a one-line notice on
+stderr, and logs it. The notice says that UDP goes straight to ADDR:PORT,
+not through the proxy. The client prints it before Dial, while the
+terminal is still cooked. Through a jump host, `SSH_CONNECTION` holds the
+address that the jump host reached. The client possibly cannot reach that
+address at all. Mosh's man page gives the same problem and offers a
+choice of address sources [mosh-man, `--experimental-remote-ip`]. A
+choice among them is a later flag. The client tries `addr`. If the
+handshake times out, the client says which address it tried.
 
 The client binds its socket to the wildcard address of the chosen
 address's family, unconnected. Thus roaming (D21) needs no new socket. An
@@ -1862,12 +1859,12 @@ credential is dead on the server anyway]. On timeout, it says
 classic firewall case). Then it calls `key.Wipe()`, in both cases.
 
 The client puts the terminal in raw mode and starts `client.Session` only
-after Dial succeeds (§4.3: ssh's prompts need a cooked terminal). If the
-client is told to go (`SIGHUP`, `SIGTERM`) before Dial, it does not start
-Dial. A handshake begun then could leave the server holding a client that
-never speaks until `SilentAfter`. If raw mode fails after Dial, the client
-leaves as any detach does (§2's `-close-if-idle`, then END). It never
-only closes the connection.
+after Dial succeeds (§4.3: §4.7.5's question needs a cooked terminal). If
+the client is told to go (`SIGHUP`, `SIGTERM`) before Dial, it does not
+start Dial. A handshake begun then could leave the server with a client
+that never speaks until `SilentAfter`. If raw mode fails after Dial, the
+client leaves as any detach does (§2's `-close-if-idle`, then END). It
+never only closes the connection.
 
 The Hello that the client sends:
 
@@ -1877,40 +1874,37 @@ The Hello that the client sends:
 - `Attach` = `Exclusive` (D26: the only mode in v1).
 
 Thus, with the agent on, Dial needs the bind (§4.3). This costs nothing:
-it is final before the line arrives.
+the bind is final before the line arrives.
 
 ### 7.4 The client's log
 
 **The client's log is never the terminal.** After raw mode starts, the
 terminal belongs to the session's screen. Anything else written there
-would corrupt it: a log line, ssh's late stderr, or the reaper's notes of
+corrupts it: a log line, ssh's late stderr, or the reaper's notes of
 §4.3. Before raw mode, `cmd/mosey` prints what the user must read as a
 message (§10). It does not log it.
 
 - The log is a file, `$XDG_STATE_HOME/mosey/client.log` (default
   `~/.local/state/mosey/client.log`). The directory is 0700 and the file
-  is 0600. The client opens it for append before the bootstrap starts.
-  At 1 MiB [choice], the client renames it to `client.log.1` (and
-  replaces any older one) and starts a new file. Thus it never grows
-  without bound.
+  is 0600. The client opens it for append before the bootstrap starts
+  (`internal/app/main.go`). At 1 MiB [choice], the client renames it to
+  `client.log.1` (and replaces any older one) and starts a new file. Thus
+  it never grows without bound.
 - If the client cannot open it, the log is discarded
   (`slog.DiscardHandler`), and the client says so once on stderr, before
   raw mode. It never falls back to stderr.
 - Everything from ssh that reaches the log goes through the §6.5 filter
   first. Every log line is one line (the text handler quotes values).
-- `internal/app/main.go` today builds its logger on `os.Stderr`. That must
-  change to this rule when the bootstrap lands (listed in §15).
 
 ---
 
 ## 8. The session-bind (D25)
 
-*Changed 2026-12-03 (D6 as amended).* Until then the client ran the
-system ssh with `ForwardAgent` set to a throwaway capture socket, and
-captured the bind that ssh sent there (S3's option (a′)). That path is
-gone. mosey's own SSH makes the bind from its own key exchange and
-verifies it (`ssh.md` §6.3, D25 as amended 2026-12-02). `agent.md` §2
-and §3 give the rules of the bind, the pin and the replay.
+*Changed 2026-12-03 (D6 as amended).* Until then the client got the bind
+from the system ssh through a capture socket (S3's option (a′)). Now
+mosey's own SSH makes the bind from its own key exchange and verifies it
+(`ssh.md` §6.3, D25 as amended 2026-12-02). `agent.md` §2 and §3 give the
+rules of the bind, the pin and the replay.
 
 **Client.**
 
@@ -1922,11 +1916,11 @@ and §3 give the rules of the bind, the pin and the replay.
    its signature by the host key over the session id verifies.
 3. It pins the bind's host key to `known_hosts`. It must be a key that
    the files `userknownhostsfile` and `globalknownhostsfile` of the
-   config list for `hostkeyalias` if set, else for `hostname`, at
-   `port`. Hashed entries are included (`x/crypto/ssh/knownhosts`).
-   Certificates (`@cert-authority`) are not handled yet: they give no
-   bind.
-4. **No bind means agent off.** This happens when the server refuses the
+   config list for `hostkeyalias` if set (on any port), else for
+   `hostname` at `port`. Hashed entries are included
+   (`x/crypto/ssh/knownhosts`). Certificates (`@cert-authority`) are not
+   handled yet: they give no bind.
+4. **No bind means agent off.** This occurs when the server refuses the
    agent request (`AllowAgentForwarding no`), when no signature verifies,
    or when the pin fails. The session continues. The client says why on
    stderr and leaves `ChannelAgent` out of its Hello. It refuses any
@@ -1934,22 +1928,18 @@ and §3 give the rules of the bind, the pin and the replay.
 5. **Bound**: replay the bind at the head of every mosey agent channel,
    before any frame from the server.
 
-**Server.** The launcher does nothing for the bind. *Changed
-2026-12-03 (Dan: "remove").* Until then, with `!agent=yes`, it opened
-sshd's forwarded agent once before it printed the CredentialLine (the
-"trigger"). That made the system ssh send its bind to the capture.
-mosey's own SSH makes the bind itself, and refuses the agent channels
-of the bootstrap connection (`ssh.md` §6.4).
+**Server.** The launcher does nothing for the bind. *Changed 2026-12-03
+(Dan: "remove").* mosey's own SSH makes the bind itself, and refuses the
+agent channels of the bootstrap connection (`ssh.md` §6.4).
 
 The lines do not change. `!agent=yes` still tells the server to make the
-agent socket. A client from before the change that ran the system ssh
-gets no bind from a newer launcher, so its agent is off, and it says why
-on stderr. A newer client with an older launcher is not affected: the
-old trigger fails, and the launcher ignores the failure.
+agent socket. A client from before the change gets no bind from a newer
+launcher, so its agent is off, and it says why on stderr. A newer client
+with an older launcher is not affected.
 
-**How a program can tell it is inside a mosey session.** mosey is one
-file (D7). Thus the client and every server role have comm `mosey`, and
-the comm alone cannot tell the local client from the far spawner. The
+**How a program can tell that it is inside a mosey session.** mosey is
+one file (D7). Thus the client and every server role have comm `mosey`,
+and the comm alone cannot tell the local client from the far spawner. The
 spawner's **argv** can. `/proc/PID/cmdline` of the session's spawner is
 exactly `mosey` (any path), then `--serve=spawner`. The spawner is the
 parent of the login shell (`server.md` §2.5), so a program inside the
