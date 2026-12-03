@@ -90,24 +90,6 @@ func startAgentClient(t *testing.T, name, mosey string, s *sshd, a *throwawayAge
 	return c
 }
 
-// startAgentSSHD is startSSHDWith for a test of which agent the far side
-// sees: nothing on that host may name an agent of its own. ssh's commands
-// there read no system environment (noSystemEnvironment), so the launcher
-// triggers the bind through the agent sshd forwarded, and the session's
-// shell is plainShell, which reads no profile, so its SSH_AUTH_SOCK is the
-// one the spawner gave it. PATH is the test's own, which that environment
-// would otherwise have set.
-func startAgentSSHD(t *testing.T, o sshdOptions) *sshd {
-	t.Helper()
-	path := os.Getenv("PATH")
-	if path == "" || strings.ContainsAny(path, " \t\"") {
-		t.Skipf("this PATH cannot go into sshd's SetEnv: %q", path)
-	}
-	o.shell, o.path = plainShell(t), path
-	o.env = append(o.env, noSystemEnvironment)
-	return startSSHDWith(t, o)
-}
-
 // hopConfig is an ssh_config for an ssh run inside the session to hop to
 // b, authenticating only with the agent's key (IdentitiesOnly with the
 // public half names it), so it reads no key of the user's.
@@ -164,9 +146,9 @@ func knownByAlias(t *testing.T, hosts ...*sshd) string {
 func TestTheAgentIsForwardedThroughARealSession(t *testing.T) {
 	skipUntilBuilt(t, allPackages...)
 	agentKeys := startAgent(t)
-	hop := startAgentSSHD(t, sshdOptions{alias: "mosey-hop", authorized: agentKeys.key + ".pub"})
-	other := startAgentSSHD(t, sshdOptions{alias: "mosey-elsewhere"})
-	s := startAgentSSHD(t, sshdOptions{allowAgent: true, alias: "mosey-first", clientExtra: "\n  ForwardAgent yes", identityAgent: "SSH_AUTH_SOCK"})
+	hop := startSSHDWith(t, sshdOptions{alias: "mosey-hop", authorized: agentKeys.key + ".pub"})
+	other := startSSHDWith(t, sshdOptions{alias: "mosey-elsewhere"})
+	s := startSSHDWith(t, sshdOptions{allowAgent: true, alias: "mosey-first", clientExtra: "\n  ForwardAgent yes", identityAgent: "SSH_AUTH_SOCK"})
 	mosey := buildMosey(t, "e2e")
 	agentKeys.add(agentKeys.key)
 
@@ -219,7 +201,7 @@ func TestTheAgentIsNotForwardedWhenSSHWouldNotForwardIt(t *testing.T) {
 		"-a":              {sshdOptions{allowAgent: true, clientExtra: "\n  ForwardAgent yes", identityAgent: "SSH_AUTH_SOCK"}, []string{"-a"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			s := startAgentSSHD(t, c.opts)
+			s := startSSHDWith(t, c.opts)
 			cl := startAgentClient(t, name, mosey, s, agentKeys, c.flags...)
 			cl.shows("$")
 			cl.typeLine("printenv SSH_AUTH_SOCK; echo env-checked")
@@ -241,7 +223,7 @@ func TestTheSessionGoesOnWithoutTheAgentWhenTheServerRefusesIt(t *testing.T) {
 	skipUntilBuilt(t, allPackages...)
 	agentKeys := startAgent(t)
 	agentKeys.add(agentKeys.key)
-	s := startAgentSSHD(t, sshdOptions{clientExtra: "\n  ForwardAgent yes", identityAgent: "SSH_AUTH_SOCK"})
+	s := startSSHDWith(t, sshdOptions{clientExtra: "\n  ForwardAgent yes", identityAgent: "SSH_AUTH_SOCK"})
 	mosey := buildMosey(t, "e2e")
 	c := startAgentClient(t, "the client", mosey, s, agentKeys)
 	c.shows("$")
@@ -273,7 +255,7 @@ func TestForwardAgentYesForwardsTheIdentityAgent(t *testing.T) {
 		t.Fatalf("ssh-keygen: %v %s", err, out)
 	}
 	idAgent.add(other)
-	s := startAgentSSHD(t, sshdOptions{allowAgent: true})
+	s := startSSHDWith(t, sshdOptions{allowAgent: true})
 	list := func(opts ...string) string {
 		args := append([]string{"-F", s.config, "-o", "ForwardAgent=yes"}, opts...)
 		args = append(args, s.host, "ssh-add -l")
@@ -307,7 +289,7 @@ func TestAResumedSessionForwardsTheResumingClientsAgent(t *testing.T) {
 		t.Fatalf("ssh-keygen: %v %s", err, out)
 	}
 	second.add(secondKey)
-	s := startAgentSSHD(t, sshdOptions{allowAgent: true, clientExtra: "\n  ForwardAgent yes", identityAgent: "SSH_AUTH_SOCK"})
+	s := startSSHDWith(t, sshdOptions{allowAgent: true, clientExtra: "\n  ForwardAgent yes", identityAgent: "SSH_AUTH_SOCK"})
 	mosey := buildMosey(t, "e2e")
 
 	a := startAgentClient(t, "the first device", mosey, s, first)
@@ -348,7 +330,7 @@ func TestPredictionAndTheAgentBothCarryOverAResume(t *testing.T) {
 		t.Fatalf("ssh-keygen: %v %s", err, out)
 	}
 	second.add(secondKey)
-	s := startAgentSSHD(t, sshdOptions{allowAgent: true, clientExtra: "\n  ForwardAgent yes", identityAgent: "SSH_AUTH_SOCK"})
+	s := startSSHDWith(t, sshdOptions{allowAgent: true, clientExtra: "\n  ForwardAgent yes", identityAgent: "SSH_AUTH_SOCK"})
 	mosey := buildMosey(t, "e2e")
 
 	a := startAgentClient(t, "the first device", mosey, s, first, "-predict", "always")

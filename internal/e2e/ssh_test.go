@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/danielbodart/mosey/internal/bootstrap"
+	"github.com/danielbodart/mosey/internal/sshdtest"
 )
 
 // sshd is a throwaway, unprivileged OpenSSH server on 127.0.0.1, with its
@@ -56,9 +57,11 @@ type sshdOptions struct {
 	identityAgent string
 	// path, if set, is the PATH sshd gives its sessions, so a test decides
 	// which mosey, if any, the far host has on it (bootstrap.md §4.7.2).
+	// Unset is the test's own PATH.
 	path string
 	// shell, if set, is the SHELL sshd gives its sessions, which the
-	// spawner starts as the session's login shell (server.md §2.5).
+	// spawner starts as the session's login shell (server.md §2.5). Unset
+	// is sshdtest.PlainShell, which reads no profile.
 	shell string
 	// home, if set, is the HOME sshd gives its sessions, so a test can
 	// name directories under it in path; otherwise a fresh t.TempDir.
@@ -114,15 +117,19 @@ func startSSHDWith(t *testing.T, o sshdOptions) *sshd {
 	if o.identityAgent == "" {
 		o.identityAgent = "none"
 	}
-	setEnv := fmt.Sprintf("HOME=%s XDG_RUNTIME_DIR=%s", s.home, s.runtime)
+	// The far side's whole environment is the test's (sshdtest): no
+	// system environment, so a NixOS host's /etc/set-environment cannot
+	// put its own agent or PATH into the session; the test's PATH and a
+	// shell that reads no profile, unless the test names its own.
+	if o.path == "" {
+		o.path = sshdtest.Path(t)
+	}
+	if o.shell == "" {
+		o.shell = sshdtest.PlainShell(t)
+	}
+	setEnv := fmt.Sprintf("HOME=%s XDG_RUNTIME_DIR=%s %s PATH=%s SHELL=%s", s.home, s.runtime, sshdtest.NoSystemEnvironment, o.path, o.shell)
 	for _, kv := range o.env {
 		setEnv += " " + kv
-	}
-	if o.path != "" {
-		setEnv += " PATH=" + o.path
-	}
-	if o.shell != "" {
-		setEnv += " SHELL=" + o.shell
 	}
 
 	write := func(name, text string) string {

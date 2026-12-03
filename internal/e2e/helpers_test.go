@@ -262,15 +262,6 @@ func childEnv(set ...string) []string {
 	return env
 }
 
-// noSystemEnvironment tells NixOS's /etc/profile, /etc/bashrc and
-// /etc/zshenv that /etc/set-environment has been read already, so a far
-// or local session's shell does not read it. That file exports the host's
-// environment.variables afresh, and a host may name its own agent there
-// (the chase-trusted container sets SSH_AUTH_SOCK to frisket's), which
-// would replace the session's agent socket with the user's real one, as
-// it would for plain ssh -A on such a host. Elsewhere it means nothing.
-const noSystemEnvironment = "__NIXOS_SET_ENVIRONMENT_DONE=1"
-
 // command is exec.Command with childEnv as its environment, so no tool a
 // test runs (ssh-keygen, sshd, ssh, mosey) inherits the developer's agent;
 // a test that needs more sets Env from childEnv itself.

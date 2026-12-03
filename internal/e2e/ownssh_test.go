@@ -78,9 +78,9 @@ const agentRefused = "not forwarding the agent: the server refused agent forward
 func TestTheAgentIsForwardedThroughMoseysOwnSSH(t *testing.T) {
 	skipUntilBuilt(t, allPackages...)
 	agentKeys := startAgent(t)
-	hop := startAgentSSHD(t, sshdOptions{alias: "mosey-hop", authorized: agentKeys.key + ".pub"})
-	other := startAgentSSHD(t, sshdOptions{alias: "mosey-elsewhere"})
-	s := startAgentSSHD(t, sshdOptions{allowAgent: true, alias: "mosey-first"})
+	hop := startSSHDWith(t, sshdOptions{alias: "mosey-hop", authorized: agentKeys.key + ".pub"})
+	other := startSSHDWith(t, sshdOptions{alias: "mosey-elsewhere"})
+	s := startSSHDWith(t, sshdOptions{allowAgent: true, alias: "mosey-first"})
 	mosey := buildMoseyFrom(t, "0-e2e-ownssh", "./testdata/ownssh")
 	config := ownSSHConfig(t, s.host, s.port, s.dir, filepath.Join(s.dir, "known_hosts"))
 	agentKeys.add(agentKeys.key)
@@ -189,9 +189,7 @@ func TestARealSessionThroughMoseysOwnSSH(t *testing.T) {
 // once for each run (D25). The client has no ssh on its PATH.
 func TestMoseysOwnSSHProbesCopiesAndStartsASessionThroughARealSSHD(t *testing.T) {
 	skipUntilBuilt(t, allPackages...)
-	// noSystemEnvironment keeps a NixOS login shell from putting this
-	// machine's own mosey on the far PATH, so the probe finds none.
-	s := startSSHDWith(t, sshdOptions{path: tools(t), shell: plainShell(t), env: []string{noSystemEnvironment}})
+	s := startSSHDWith(t, sshdOptions{path: tools(t)})
 	noMoseyOnFarPath(t, s)
 	mosey := buildMoseyFrom(t, "0-e2e-ownssh", "./testdata/ownssh")
 	t.Cleanup(func() { killExe(s.installed()) })

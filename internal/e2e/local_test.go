@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/danielbodart/mosey/internal/bootstrap"
+	"github.com/danielbodart/mosey/internal/sshdtest"
 )
 
 // thisMachine is what a local mosey (localhost, bootstrap.md §2.2)
@@ -43,7 +44,7 @@ func (m *thisMachine) env(state, agentSock string) []string {
 	}
 	return childEnv("XDG_CONFIG_HOME", "ENV", "BASH_ENV", agent,
 		"HOME="+m.home, "XDG_RUNTIME_DIR="+m.runtime, "XDG_STATE_HOME="+state,
-		"SHELL=/bin/sh", "TERM=xterm-256color", "LANG=C.UTF-8", noSystemEnvironment)
+		"SHELL=/bin/sh", "TERM=xterm-256color", "LANG=C.UTF-8", sshdtest.NoSystemEnvironment)
 }
 
 // startLocal is the real mosey client given flags and then localhost, and

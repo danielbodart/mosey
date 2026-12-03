@@ -192,21 +192,6 @@ func farPathDir(t *testing.T, s *sshd, bin string) string {
 	return ""
 }
 
-// plainShell is a session shell that keeps the PATH it is given: an
-// interactive /bin/sh, which reads no profile, so what the test sees is
-// the spawner's own doing. On a host whose profile puts ~/.local/bin on
-// PATH (Debian, Ubuntu, Fedora), the profile finds the copy as well
-// (bootstrap.md §4.7.9); the throwaway host's profile is this machine's,
-// so the test does not lean on it.
-func plainShell(t *testing.T) string {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), "plainsh")
-	if err := os.WriteFile(path, []byte("#!/bin/sh\nexec /bin/sh -i\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	return path
-}
-
 // replaceWith puts content at path by a rename, as an upgrade would: the
 // last session's processes may still be running from the file it replaces.
 func replaceWith(t *testing.T, path string, content []byte) {
@@ -230,7 +215,7 @@ func replaceWith(t *testing.T, path string, content []byte) {
 // HOME is the throwaway sshd's, never the user's.
 func TestAutoUploadThroughSSH(t *testing.T) {
 	skipUntilBuilt(t, allPackages...)
-	s := startSSHDWith(t, sshdOptions{path: tools(t), shell: plainShell(t)})
+	s := startSSHDWith(t, sshdOptions{path: tools(t)})
 	noMoseyOnFarPath(t, s)
 	a := buildMosey(t, "0-e2e-upload-a")
 	b := buildMosey(t, "0-e2e-upload-b")
@@ -383,11 +368,7 @@ func TestAnInstalledCopyOnThePathOfAnotherProtocolIsReplaced(t *testing.T) {
 	skipUntilBuilt(t, allPackages...)
 	home := t.TempDir()
 	local := filepath.Join(home, ".local", "bin")
-	// NixOS's /etc/profile, which its bash reads for an ssh command,
-	// sets PATH afresh unless told it already has; this is how to keep
-	// ~/.local/bin first there. Elsewhere the variable means nothing.
-	s := startSSHDWith(t, sshdOptions{home: home, path: local + ":" + tools(t), shell: plainShell(t),
-		env: []string{"__NIXOS_SET_ENVIRONMENT_DONE=1"}})
+	s := startSSHDWith(t, sshdOptions{home: home, path: local + ":" + tools(t)})
 	if err := os.MkdirAll(local, 0o700); err != nil {
 		t.Fatal(err)
 	}

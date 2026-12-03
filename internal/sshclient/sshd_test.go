@@ -18,13 +18,16 @@ import (
 
 	"github.com/danielbodart/mosey/internal/agent"
 	"github.com/danielbodart/mosey/internal/bootstrap"
+	"github.com/danielbodart/mosey/internal/sshdtest"
 )
 
 // realSSHD is a throwaway, unprivileged OpenSSH server, run as `sshd -i`
 // for each connection through a ProxyCommand: no port, no wait for a
 // listener, and never the system sshd. Its host keys, the user key and
 // the agent are the test's own, all under t.TempDir() (CLAUDE.md), as
-// internal/e2e's harness has them.
+// internal/e2e's harness has them. The far side's whole environment is
+// the test's (sshdtest), so the host's own profile cannot put its agent
+// or PATH into the session.
 type realSSHD struct {
 	dir      string
 	hostEd   string // the host keys' public lines
@@ -84,8 +87,8 @@ UsePAM no
 AllowAgentForwarding %[2]s
 AllowTcpForwarding no
 X11Forwarding no
-SetEnv HOME=%[3]s
-`, s.dir, allow, t.TempDir()))
+SetEnv HOME=%[3]s %[4]s
+`, s.dir, allow, t.TempDir(), strings.Join(sshdtest.Environment(t), " ")))
 	if out, err := exec.Command(bin, "-t", "-f", s.config).CombinedOutput(); err != nil {
 		t.Skipf("this sshd will not take a throwaway config: %v %s", err, out)
 	}
