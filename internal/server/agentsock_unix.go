@@ -56,7 +56,7 @@ func listenAgent(dir string) (*agentListener, error) {
 // works under ssh -A; root can reach this user's processes and files
 // anyway, so refusing it would protect nothing. The attach socket stays
 // this user's alone (samePeer): a resume is not something root does on
-// the user's behalf.
+// the user's behalf. The uid is the kernel's own, as in samePeer.
 func agentPeers() []int { return []int{os.Getuid(), 0} }
 
 // Accept returns the next connection from a process of this user or root, in

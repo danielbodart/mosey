@@ -80,9 +80,13 @@ the decision (D-number), spike, RFC or paper section a choice comes from.
 Errors are wrapped with what was being done (`fmt.Errorf("reading the
 credential line: %w", err)`). Small packages with a `doc.go` that says what
 the package is for and why it is shaped as it is.
-Only `cmd/*/main.go` reads the environment and the arguments: it gives
-them to `app.Main`, which parses each once into a typed value that is
-passed down (`internal/userenv`; a test there enforces it).
+Only `cmd/*/main.go` reads the environment, the arguments and the host
+facts: it gives them to `app.Main`, which parses each once into a typed
+value that is passed down (`internal/userenv`; a test there enforces it).
+A host fact is a fact about this machine or process that changes what
+mosey does: the host name, the working directory, the program's own
+file, the uid and the user database's name. A check of a peer or a file
+owner calls `os.Getuid` itself, because the kernel gives the other side.
 
 ## Git
 

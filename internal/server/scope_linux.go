@@ -125,6 +125,8 @@ func (s *spawner) emuScope(pid int, gen uint32) string {
 func (s *spawner) joinSessionScope() {
 	pid := os.Getpid()
 	cg, _ := os.ReadFile(s.cfg.selfCgroup)
+	// The kernel gives the cgroup, so the uid to find in it is the
+	// kernel's own too.
 	if !userManagerOutlives(string(cg), os.Getuid(), s.lingering()) {
 		s.log.Info("left in the login's own scope: the user's manager may stop first")
 		return

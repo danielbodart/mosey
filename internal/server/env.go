@@ -168,6 +168,8 @@ func installersRulesHold(home string) bool {
 		if p == home {
 			continue
 		}
+		// The kernel gives the owner, so the uid to compare is the
+		// kernel's own too.
 		st, ok := fi.Sys().(*syscall.Stat_t)
 		if !ok || int(st.Uid) != os.Getuid() {
 			return false

@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -14,21 +15,28 @@ import (
 )
 
 // readers are the calls and values that read, or change, the process's
-// environment or arguments, by package. Only a main uses them (Dan,
-// 2026-12-03; CLAUDE.md, Style): it reads both once and gives them to
-// app.Main, which parses them into typed values.
+// environment or arguments, or that read a host fact (Host), by package.
+// Only a main uses them (Dan, 2026-12-03; CLAUDE.md, Style): it reads
+// each once and gives it to app.Main, which parses it into a typed value.
+//
+// os.Getuid is not here. A check of a peer or a file owner compares with
+// the kernel's own value, so it calls os.Getuid itself.
 var readers = map[string][]string{
 	"os": {
 		"Args", "Environ", "Getenv", "LookupEnv", "ExpandEnv",
 		"Setenv", "Unsetenv", "Clearenv",
 		// These read HOME, XDG_CACHE_HOME, XDG_CONFIG_HOME and TMPDIR.
 		"UserHomeDir", "UserCacheDir", "UserConfigDir", "TempDir",
+		// The host facts.
+		"Hostname", "Getwd", "Executable",
 	},
-	"syscall": {"Environ", "Getenv", "Setenv", "Unsetenv", "Clearenv"},
+	"os/user":               {"Current", "Lookup", "LookupId", "LookupGroup", "LookupGroupId"},
+	"syscall":               {"Environ", "Getenv", "Setenv", "Unsetenv", "Clearenv", "Getwd"},
+	"golang.org/x/sys/unix": {"Getwd"},
 }
 
 // allowed are the files outside cmd/*/main.go that may read the
-// environment, each with the reason.
+// environment or a host fact, each with the reason.
 var allowed = map[string]string{
 	"internal/sshdtest/sshdtest.go": "a test helper: the throwaway sshd's far side gets the test's own PATH, to find its tools",
 	"internal/netsim/mahimahi.go":   "test infrastructure no binary contains: the developer says where the Mahimahi traces are cached",
@@ -36,9 +44,9 @@ var allowed = map[string]string{
 	"scripts/vpointer/main.go":      "a test aid with its own main, never shipped: the harness's Wayland display",
 }
 
-// TestOnlyMainReadsTheEnvironment parses every Go file of the module and
-// of cmd/moseygui and fails on a read of the environment or the
-// arguments outside cmd/*/main.go and the allowed files.
+// TestOnlyMainReadsTheEnvironmentOrAHostFact parses every Go file of the
+// module and of cmd/moseygui. It fails on a read of the environment, the
+// arguments or a host fact outside cmd/*/main.go and the allowed files.
 //
 // It parses rather than greps, so that it follows an import under
 // another name, catches a function value (os.Getenv passed on) as well as
@@ -46,9 +54,10 @@ var allowed = map[string]string{
 //
 // _test.go files are not checked: a test binary re-executes itself as a
 // role and reads which one from its environment and arguments, and a
-// harness finds its tools on PATH. What ships is what this guards; the
+// harness finds its tools on PATH. A test also reads the host facts that
+// a real tool, such as ssh -G, reads. What ships is what this guards; the
 // tests of the parse functions build typed values instead.
-func TestOnlyMainReadsTheEnvironment(t *testing.T) {
+func TestOnlyMainReadsTheEnvironmentOrAHostFact(t *testing.T) {
 	root := filepath.Join("..", "..")
 	if _, err := os.Stat(filepath.Join(root, "go.mod")); err != nil {
 		t.Fatalf("not at the module root: %v", err)
@@ -77,7 +86,7 @@ func TestOnlyMainReadsTheEnvironment(t *testing.T) {
 		checked++
 		for _, r := range envReads(t, path) {
 			if _, ok := allowed[rel]; !ok {
-				t.Errorf("%s:%s reads the environment or the arguments: only main does (give it the typed value it needs)", rel, r)
+				t.Errorf("%s:%s reads the environment, the arguments or a host fact: only main does (give it the typed value it needs)", rel, r)
 			}
 		}
 		return nil
@@ -95,12 +104,12 @@ func TestOnlyMainReadsTheEnvironment(t *testing.T) {
 	}
 }
 
-// envReads is each use in the file at path of readers, as "LINE: NAME".
-func envReads(t *testing.T, path string) []string {
+// envReads is each use of readers in the Go file file, as "LINE: NAME".
+func envReads(t *testing.T, file string) []string {
 	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
+	f, err := parser.ParseFile(fset, file, nil, parser.SkipObjectResolution)
 	if err != nil {
-		t.Fatalf("parsing %s: %v", path, err)
+		t.Fatalf("parsing %s: %v", file, err)
 	}
 	names := map[string]string{} // local name -> package path
 	for _, imp := range f.Imports {
@@ -108,7 +117,8 @@ func envReads(t *testing.T, path string) []string {
 		if _, ok := readers[p]; !ok {
 			continue
 		}
-		name := p
+		// Each of readers' packages is named as its path's last element.
+		name := path.Base(p)
 		if imp.Name != nil {
 			name = imp.Name.Name
 		}
@@ -150,14 +160,19 @@ func exprString(sel *ast.SelectorExpr) string {
 }
 
 // The guard finds a read under another import name and as a value, and
-// not one that a comment or a string names.
+// not one that a comment or a string names. It finds the host facts too,
+// but not os.Getuid, which the checks of a peer or an owner use.
 func TestTheGuardFindsEveryKindOfRead(t *testing.T) {
 	src := `package p
 
 import (
 	osx "os"
 	"os/exec"
+	"os/user"
+	u "os/user"
 	"syscall"
+
+	"golang.org/x/sys/unix"
 )
 
 // os.Getenv in a comment is not a read.
@@ -169,14 +184,24 @@ func f(c *exec.Cmd) {
 	_, _ = osx.LookupEnv("X")
 	_ = syscall.Environ()
 	_ = c.Environ()
+	_, _ = osx.Hostname()
+	_, _ = u.Current()
+	_, _ = user.LookupId("0")
+	_, _ = unix.Getwd()
+	_ = osx.Getuid()
 }
+
+var exe = osx.Executable
 `
 	path := filepath.Join(t.TempDir(), "p.go")
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	got := envReads(t, path)
-	want := []string{"11: os.Getenv", "12: os.Args", "15: os.LookupEnv", "16: syscall.Environ", "17: c.Environ"}
+	want := []string{
+		"15: os.Getenv", "16: os.Args", "19: os.LookupEnv", "20: syscall.Environ", "21: c.Environ",
+		"22: os.Hostname", "23: os/user.Current", "24: os/user.LookupId", "25: golang.org/x/sys/unix.Getwd", "29: os.Executable",
+	}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}

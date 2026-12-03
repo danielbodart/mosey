@@ -74,6 +74,8 @@ func openLock(base string) (*os.File, error) {
 		if runtime.GOOS == "darwin" {
 			right = fi.IsDir()
 		}
+		// The kernel gives the owner, so the uid to compare is the
+		// kernel's own too.
 		if !right || !ok || int(st.Uid) != os.Getuid() {
 			err = fmt.Errorf("not %s of this user", kind)
 		}
