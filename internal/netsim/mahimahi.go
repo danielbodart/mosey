@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // The Mahimahi cellular traces S5 used, recorded with Saturator for Sprout
@@ -90,7 +92,7 @@ func MahimahiTrace(name string) (*Trace, error) {
 	if r, ok := mahimahi.loaded[name]; ok {
 		return r.trace, r.err
 	}
-	t, err := loadMahimahi(name)
+	t, err := loadMahimahi(name, mahimahiCacheFromEnv())
 	if mahimahi.loaded == nil {
 		mahimahi.loaded = map[string]traceResult{}
 	}
@@ -98,20 +100,20 @@ func MahimahiTrace(name string) (*Trace, error) {
 	return t, err
 }
 
-func loadMahimahi(name string) (*Trace, error) {
+func loadMahimahi(name string, cache mahimahiCache) (*Trace, error) {
 	sum, ok := mahimahiSHA256[name]
 	if !ok {
 		return nil, fmt.Errorf("netsim: no Mahimahi trace called %q is pinned", name)
 	}
-	dir, err := mahimahiDir()
-	if err != nil {
-		return nil, err
+	if cache.noDir != nil {
+		return nil, cache.noDir
 	}
+	dir := cache.dir
 	path := filepath.Join(dir, name)
 	data, err := os.ReadFile(path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		if os.Getenv(EnvMahimahiFetch) == "0" {
+		if !cache.fetch {
 			return nil, fmt.Errorf("netsim: Mahimahi trace %s is not in %s, and %s=0: %w", name, dir, EnvMahimahiFetch, ErrTraceUnavailable)
 		}
 		if data, err = fetchMahimahi(name, sum); err != nil {
@@ -134,17 +136,39 @@ func loadMahimahi(name string) (*Trace, error) {
 	return t, nil
 }
 
-func mahimahiDir() (string, error) {
-	if d := os.Getenv(EnvMahimahiDir); d != "" {
-		return d, nil
-	}
-	cache, err := os.UserCacheDir()
-	if err != nil {
-		return "", fmt.Errorf("netsim: finding a directory for Mahimahi traces (set %s): %w: %w", EnvMahimahiDir, ErrTraceUnavailable, err)
-	}
-	return filepath.Join(cache, "mosey-netsim", "mahimahi-"+mahimahiCommit[:12]), nil
+// mahimahiCache is where the traces are kept, and whether a trace that is
+// not there is fetched.
+type mahimahiCache struct {
+	dir   string
+	fetch bool
+	// noDir, if set, is why there is no dir: then no trace can be had.
+	noDir error
 }
 
+// parseMahimahiCache is the mahimahiCache that e gives: $MOSEY_MAHIMAHI_DIR,
+// else mosey-netsim/mahimahi-<commit> in userCacheDir, and fetching on
+// unless $MOSEY_MAHIMAHI_FETCH is "0".
+func parseMahimahiCache(e userenv.Environ, userCacheDir func() (string, error)) mahimahiCache {
+	c := mahimahiCache{dir: e.Get(EnvMahimahiDir), fetch: e.Get(EnvMahimahiFetch) != "0"}
+	if c.dir == "" {
+		cache, err := userCacheDir()
+		if err != nil {
+			c.noDir = fmt.Errorf("netsim: finding a directory for Mahimahi traces (set %s): %w: %w", EnvMahimahiDir, ErrTraceUnavailable, err)
+			return c
+		}
+		c.dir = filepath.Join(cache, "mosey-netsim", "mahimahi-"+mahimahiCommit[:12])
+	}
+	return c
+}
+
+// mahimahiCacheFromEnv is the developer's choice of cache, from the
+// process environment. It is the one place netsim reads the environment
+// itself: netsim is test infrastructure that no binary contains, so it
+// has no main to be given it by, and its settings are the developer's,
+// not a user's (the guard in internal/userenv lists it).
+func mahimahiCacheFromEnv() mahimahiCache {
+	return parseMahimahiCache(userenv.New(os.Environ()), os.UserCacheDir)
+}
 func fetchMahimahi(name, sum string) ([]byte, error) {
 	// No keep-alives, so no connection, and no goroutine serving one,
 	// outlives the fetch.

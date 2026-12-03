@@ -297,17 +297,16 @@ func TestATraceThatIsNotThePinnedOneIsRefused(t *testing.T) {
 
 func TestACachedTraceThatIsNotThePinnedOneIsRefused(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv(EnvMahimahiDir, dir)
-	t.Setenv(EnvMahimahiFetch, "0")
+	cache := mahimahiCache{dir: dir}
 	if err := os.WriteFile(filepath.Join(dir, "ATT-LTE-driving.up"), []byte("1\n2\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	// loadMahimahi, not MahimahiTrace, which remembers what it loaded for
 	// the life of the process.
-	if _, err := loadMahimahi("ATT-LTE-driving.up"); err == nil || errors.Is(err, ErrTraceUnavailable) {
+	if _, err := loadMahimahi("ATT-LTE-driving.up", cache); err == nil || errors.Is(err, ErrTraceUnavailable) {
 		t.Errorf("a tampered cache gave %v", err)
 	}
-	if _, err := loadMahimahi("ATT-LTE-driving.down"); !errors.Is(err, ErrTraceUnavailable) {
+	if _, err := loadMahimahi("ATT-LTE-driving.down", cache); !errors.Is(err, ErrTraceUnavailable) {
 		t.Errorf("a missing trace with fetching off gave %v, not ErrTraceUnavailable", err)
 	}
 }
