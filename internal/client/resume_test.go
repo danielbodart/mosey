@@ -34,7 +34,6 @@ func TestARefusalIsExplained(t *testing.T) {
 			line:   l,
 			stderr: &r.stderr,
 			log:    slog.New(slog.DiscardHandler),
-			getenv: func(string) string { return "" },
 		}
 		_, _, err := b.run(context.Background())
 		var f *Failure

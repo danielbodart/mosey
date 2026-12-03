@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	"github.com/danielbodart/mosey/internal/bootstrap"
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // shellTERM is the shell's TERM whatever the client sent: the shell's
@@ -102,8 +103,9 @@ func shellEnv(base []string, from map[string]string, agentSock, hop string, log 
 // hopDir is the directory to put first on the session shell's PATH, or ""
 // (D7, bootstrap.md §4.7.9, server.md §2.5): ~/.local/bin when this
 // server is the ~/.local/bin/mosey D7 installs, the same file as exe (the
-// running binary: /proc/self/exe), and env's PATH has no mosey of its own
+// running binary: /proc/self/exe), and path, PATH, has no mosey of its own
 // (so lacks ~/.local/bin), so `mosey otherhost` in the session finds it.
+// home is $HOME as userenv parsed it, absolute or "" for none.
 // A server Nix, a package or -remote put anywhere else, or a host whose
 // PATH already has a mosey, changes nothing. Nor does a ~/.local/bin that
 // breaks the installer's rules (bootstrap.md §4.7.2, §4.7.7), which the
@@ -112,9 +114,8 @@ func shellEnv(base []string, from map[string]string, agentSock, hop string, log 
 // PATH outright undoes it; the stock Debian, Ubuntu and Fedora profiles
 // then put ~/.local/bin back themselves, and NixOS needs mosey from Nix
 // (Dan, 2026-11-16).
-func hopDir(env []string, exe string) string {
-	home, path := lookup(env, "HOME"), lookup(env, "PATH")
-	if !filepath.IsAbs(home) {
+func hopDir(home string, path userenv.SearchPath, exe string) string {
+	if home == "" {
 		return ""
 	}
 	dir := filepath.Join(home, ".local", "bin")
@@ -129,7 +130,7 @@ func hopDir(env []string, exe string) string {
 	if err != nil || !os.SameFile(self, installed) {
 		return ""
 	}
-	for _, d := range filepath.SplitList(path) {
+	for _, d := range path {
 		if d == "" || !filepath.IsAbs(d) {
 			continue
 		}
@@ -173,16 +174,6 @@ func installersRulesHold(home string) bool {
 		}
 	}
 	return true
-}
-
-// lookup is name's value in env, the last one if it is there twice.
-func lookup(env []string, name string) string {
-	for i := len(env) - 1; i >= 0; i-- {
-		if k, v, ok := strings.Cut(env[i], "="); ok && k == name {
-			return v
-		}
-	}
-	return ""
 }
 
 // addresses decides, from SSH_CONNECTION ("client port server port"), the

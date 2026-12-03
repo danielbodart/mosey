@@ -42,7 +42,7 @@ func scopeArgs(unit string, pid int, props []scopeProp) []string {
 // manager, and so XDG_RUNTIME_DIR and busctl; without them it fails, and
 // every caller carries on without the scope.
 func (s *spawner) startScope(unit string, pid int, props []scopeProp) error {
-	if s.getenv("XDG_RUNTIME_DIR") == "" {
+	if s.cfg.Env.Dirs.Runtime == "" {
 		return fmt.Errorf("no XDG_RUNTIME_DIR, so no user manager")
 	}
 	args := scopeArgs(unit, pid, props)
@@ -65,7 +65,7 @@ func (s *spawner) runBusctl(args []string) ([]byte, error) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, busctl, args...)
 	s.cfg.Self.Prepare(cmd)
-	cmd.Env = s.cfg.Environ
+	cmd.Env = s.cfg.Env.Environ.List()
 	return cmd.CombinedOutput()
 }
 
@@ -168,7 +168,7 @@ func userManagerOutlives(cgroupFile string, uid int, lingering bool) bool {
 // shutdown. $USER names the user: sshd and a desktop login both set it,
 // and a CGO_ENABLED=0 binary cannot ask NSS (§2.5).
 func (s *spawner) lingering() bool {
-	user := s.getenv("USER")
+	user := s.cfg.Env.Login.User
 	if user == "" || strings.ContainsAny(user, "/\x00") || user == "." || user == ".." {
 		return false
 	}

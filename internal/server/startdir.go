@@ -13,14 +13,14 @@ import (
 const passwdFile = "/etc/passwd"
 
 // shellAndHome is the login shell and the home directory a session's
-// shell starts with (server.md §2.5): $SHELL and $HOME first, else the
-// passwd file's, as getenv and the file at passwd give them.
-func shellAndHome(getenv func(string) string, passwd string) (shell, home string) {
+// shell starts with (server.md §2.5): $SHELL and $HOME first, as e has
+// them, else the passwd file's.
+func shellAndHome(e Env, passwd string) (shell, home string) {
 	f, _ := os.Open(passwd)
 	if f != nil {
 		defer f.Close()
 	}
-	return pty.LoginShell(getenv, f, os.Getuid())
+	return pty.LoginShell(e.Login.Shell, e.Dirs.Home, f, os.Getuid())
 }
 
 // startDir is where a new session's shell starts (bootstrap.md §9.2.3):

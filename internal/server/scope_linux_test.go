@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // TestEmuScopeIsTheCallServerMdGives: the busctl arguments are exactly
@@ -56,7 +58,7 @@ func TestLingeringIsLogindsMarkForUSER(t *testing.T) {
 		t.Fatal(err)
 	}
 	for user, want := range map[string]bool{"dan": true, "ann": false, "": false, "..": false, "../linger/dan": false} {
-		s := &spawner{cfg: SpawnerConfig{Environ: []string{"USER=" + user}, lingerDir: dir}}
+		s := &spawner{cfg: SpawnerConfig{Env: Env{Login: userenv.Login{User: user}}, lingerDir: dir}}
 		if got := s.lingering(); got != want {
 			t.Errorf("USER=%q: got %v", user, got)
 		}
@@ -69,7 +71,7 @@ func TestLingeringIsLogindsMarkForUSER(t *testing.T) {
 func TestEmuStopsAfterTheSessionsScope(t *testing.T) {
 	var calls [][]string
 	s := &spawner{log: discardLog(), cfg: SpawnerConfig{
-		Environ: []string{"XDG_RUNTIME_DIR=/run/user/1000"},
+		Env: Env{Dirs: userenv.Dirs{Runtime: "/run/user/1000"}},
 		busctl: func(args []string) ([]byte, error) {
 			calls = append(calls, args)
 			return nil, nil
@@ -108,15 +110,15 @@ func TestASessionScopeIsBestEffort(t *testing.T) {
 	os.WriteFile(filepath.Join(lingering, "dan"), nil, 0o644)
 
 	for _, c := range []struct {
-		name    string
-		environ []string
-		asks    int
+		name string
+		env  Env
+		asks int
 	}{
-		{"no XDG_RUNTIME_DIR", []string{"USER=dan"}, 0},
-		{"busctl fails", []string{"USER=dan", "XDG_RUNTIME_DIR=/run/user/1000"}, 1},
+		{"no XDG_RUNTIME_DIR", Env{Login: userenv.Login{User: "dan"}}, 0},
+		{"busctl fails", Env{Login: userenv.Login{User: "dan"}, Dirs: userenv.Dirs{Runtime: "/run/user/1000"}}, 1},
 	} {
 		asked = 0
-		s := &spawner{log: discardLog(), cfg: SpawnerConfig{Environ: c.environ, busctl: fail, lingerDir: lingering}}
+		s := &spawner{log: discardLog(), cfg: SpawnerConfig{Env: c.env, busctl: fail, lingerDir: lingering}}
 		s.joinSessionScope()
 		if s.sessionScope != "" || asked != c.asks {
 			t.Errorf("%s: scope %q after %d calls", c.name, s.sessionScope, asked)
@@ -126,7 +128,7 @@ func TestASessionScopeIsBestEffort(t *testing.T) {
 	sshLogin := filepath.Join(t.TempDir(), "cgroup")
 	os.WriteFile(sshLogin, []byte("0::/user.slice/user-1000.slice/session-4.scope\n"), 0o644)
 	s := &spawner{log: discardLog(), cfg: SpawnerConfig{
-		Environ: []string{"USER=nobody-lingers", "XDG_RUNTIME_DIR=/run/user/1000"},
+		Env: Env{Login: userenv.Login{User: "nobody-lingers"}, Dirs: userenv.Dirs{Runtime: "/run/user/1000"}},
 		busctl: func([]string) ([]byte, error) {
 			t.Error("asked a manager that may stop before the session")
 			return nil, nil

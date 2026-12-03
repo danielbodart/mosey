@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/danielbodart/mosey/internal/spawn"
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 func init() { roleChildren["alloc"] = childAlloc }
@@ -110,9 +111,9 @@ func TestAnEmuOverItsJetsamLimitIsToldApartFromAKill(t *testing.T) {
 // TestTheSessionsDirectoryOnMacOSIsAlwaysUnderTmp: neither
 // XDG_RUNTIME_DIR nor TMPDIR moves it (server.md §10).
 func TestTheSessionsDirectoryOnMacOSIsAlwaysUnderTmp(t *testing.T) {
-	env := map[string]string{"XDG_RUNTIME_DIR": "/run/user/501", "TMPDIR": "/var/folders/ab/cdefgh/T/"}
+	d := userenv.Dirs{Runtime: "/run/user/501", Temp: "/var/folders/ab/cdefgh/T/"}
 	want := "/tmp/mosey-" + strconv.Itoa(os.Getuid())
-	if got := sessionsDir(func(k string) string { return env[k] }); got != want {
+	if got := sessionsDir(d); got != want {
 		t.Errorf("sessionsDir is %s, not %s", got, want)
 	}
 }

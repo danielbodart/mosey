@@ -21,8 +21,8 @@ import (
 // was started with, enters the sandbox, and only then reads, answering
 // Output, Resize and Flush with Replies and Update until proto closes the
 // socket. Its memory limit was set by the spawner before proto got the
-// other end.
-func RunEmu(ctx context.Context, ipcFD *os.File, log *slog.Logger) error {
+// other end. action is the sandbox's (sandbox.ParseAction).
+func RunEmu(ctx context.Context, ipcFD *os.File, log *slog.Logger, action sandbox.Action) error {
 	// emu holds no key, but the screen it holds is the user's, and a
 	// seccomp kill must leave no core of it (threat-model.md §4.10).
 	if err := nocore.Process(); err != nil {
@@ -35,7 +35,7 @@ func RunEmu(ctx context.Context, ipcFD *os.File, log *slog.Logger) error {
 	// The emulator is made after Init arrives, inside the sandbox, so any
 	// syscall it makes is one the soak sees.
 	settleLazyInit()
-	if err := sandbox.Enter(sandbox.Emu, sandbox.DefaultAction(), sandbox.Params{}, func(w string) { log.Warn(w) }); err != nil {
+	if err := sandbox.Enter(sandbox.Emu, action, sandbox.Params{}, func(w string) { log.Warn(w) }); err != nil {
 		return fmt.Errorf("entering the sandbox: %w", err)
 	}
 	churn()

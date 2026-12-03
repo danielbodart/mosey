@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"os"
 	"strconv"
 	"syscall"
 	"time"
@@ -20,6 +19,7 @@ import (
 	"github.com/danielbodart/mosey/internal/render"
 	"github.com/danielbodart/mosey/internal/screen"
 	"github.com/danielbodart/mosey/internal/terminal"
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // Options is what Run needs from cmd/mosey.
@@ -40,9 +40,15 @@ type Options struct {
 	// Log is the client's log file (bootstrap.md §7.4), never the
 	// terminal.
 	Log *slog.Logger
-	// Getenv reads the environment: TERM, the locale, SSH_AUTH_SOCK,
-	// and where the state directory is.
-	Getenv func(string) string
+	// What app parsed from the environment main read, once: what the
+	// local terminal can draw (render.ParseCapabilities; Run asks the
+	// terminal itself for KittyKeys), the variables the ClientLine
+	// carries (bootstrap.ClientEnv), the agent at SSH_AUTH_SOCK, and the
+	// directories, for where the remembered hosts are (D7).
+	Capabilities render.Capabilities
+	LineEnv      map[string]string
+	Agent        userenv.Agent
+	Dirs         userenv.Dirs
 	// Host is the name this client claims for its machine, a
 	// hostname.ValidClaim, or "" to claim none: cmd/mosey gives
 	// hostname.Own. The server shows it beside this client's address, in
@@ -109,9 +115,6 @@ func Run(ctx context.Context, o Options) error {
 	if o.Log == nil {
 		o.Log = slog.New(slog.DiscardHandler)
 	}
-	if o.Getenv == nil {
-		o.Getenv = os.Getenv
-	}
 	// The probe asks ~/.local/bin/mosey for this build's protocol numbers
 	// (bootstrap.md §4.7.2); its version does not matter.
 	o.SSH.Protocol = probeProtocol
@@ -142,13 +145,9 @@ func Run(ctx context.Context, o Options) error {
 	// The same query asks if the terminal has kitty keys (G17): the
 	// renderer then sets the program's flags in it, and otherwise the
 	// client translates its keys.
-	caps := render.FromEnv(o.Getenv)
+	caps := o.Capabilities
 	if k, ok := o.Terminal.(terminal.KittyProber); ok {
 		caps.KittyKeys = k.KittyKeys()
-	}
-	env, dropped := bootstrap.ClientEnv(o.Getenv)
-	if len(dropped) > 0 {
-		o.Log.Debug("environment not sent: values the line cannot carry", "names", dropped)
 	}
 	b := &spawn{
 		ssh: o.SSH,
@@ -160,14 +159,14 @@ func Run(ctx context.Context, o Options) error {
 			Command: o.Command,
 			Cols:    uint16(size.Cols),
 			Rows:    uint16(size.Rows),
-			Env:     env,
+			Env:     o.LineEnv,
 			Host:    o.Host,
 			Colors:  colors,
 			Public:  key.PublicKey(),
 		},
 		stderr: o.Stderr,
 		log:    o.Log,
-		getenv: o.Getenv,
+		agent:  o.Agent,
 	}
 	line, cfg, err := b.run(ctx)
 	var ns *bootstrap.NoServerError
@@ -282,7 +281,6 @@ func reconnector(o Options, sid [16]byte, colors screen.Colors) func(context.Con
 		}()
 		cols, rows, _ := o.Terminal.Size()
 		size := clampSize(cols, rows)
-		env, _ := bootstrap.ClientEnv(o.Getenv)
 		ssh := o.SSH
 		ssh.Batch = true
 		b := &spawn{
@@ -294,14 +292,14 @@ func reconnector(o Options, sid [16]byte, colors screen.Colors) func(context.Con
 				HasHolder: true,
 				Cols:      uint16(size.Cols),
 				Rows:      uint16(size.Rows),
-				Env:       env,
+				Env:       o.LineEnv,
 				Host:      o.Host,
 				Colors:    colors,
 				Public:    key.PublicKey(),
 			},
 			stderr: &logLines{log: o.Log},
 			log:    o.Log,
-			getenv: o.Getenv,
+			agent:  o.Agent,
 		}
 		line, cfg, err := b.run(ctx)
 		var remote *bootstrap.RemoteError

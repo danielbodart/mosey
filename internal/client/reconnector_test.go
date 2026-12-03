@@ -35,7 +35,6 @@ func TestTheReconnectTryResumesItsOwnSessionByIDAndHolder(t *testing.T) {
 			Version:  "1.2.3",
 			Terminal: newFakeTerm(100, 30),
 			Log:      slog.New(slog.DiscardHandler),
-			Getenv:   func(string) string { return "" },
 		}
 		r, err := reconnector(o, sid, colors)(t.Context(), holder)
 		if r != nil {

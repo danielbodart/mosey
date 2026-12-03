@@ -43,7 +43,7 @@ func TestTheClientPathImportsNoEscapeParser(t *testing.T) {
 		"go.mitchellh.com/libghostty",
 	}
 	allowed := append([]string{
-		mosey + "wire", mosey + "replay",
+		mosey + "wire", mosey + "replay", mosey + "userenv",
 		"golang.org/x/crypto/", "golang.org/x/sys/", "golang.org/x/term", "golang.org/x/net/",
 		"golang.org/x/text/width", "golang.org/x/text/transform",
 		"vendor/golang.org/x/",

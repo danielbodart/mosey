@@ -10,6 +10,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // The session log (server.md §6.4).
@@ -25,15 +27,12 @@ const (
 )
 
 // logDir is where session logs go: $XDG_STATE_HOME/mosey, else
-// ~/.local/state/mosey.
-func logDir(getenv func(string) string) (string, error) {
-	if d := getenv("XDG_STATE_HOME"); filepath.IsAbs(d) {
-		return filepath.Join(d, "mosey"), nil
+// ~/.local/state/mosey, as d.State says.
+func logDir(d userenv.Dirs) (string, error) {
+	if d.State == "" {
+		return "", fmt.Errorf("no XDG_STATE_HOME or HOME for the session log")
 	}
-	if h := getenv("HOME"); filepath.IsAbs(h) {
-		return filepath.Join(h, ".local", "state", "mosey"), nil
-	}
-	return "", fmt.Errorf("no XDG_STATE_HOME or HOME for the session log")
+	return filepath.Join(d.State, "mosey"), nil
 }
 
 // openSessionLog makes this session's log: the directory 0700, the file

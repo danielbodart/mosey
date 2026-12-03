@@ -166,7 +166,7 @@ func TestResolveAgreesWithSSHG(t *testing.T) {
 				}
 			}
 			req.Args = append([]string{"-F", config}, plain...)
-			env := OSEnv()
+			env := OSEnv("", "", nil)
 			env.Home, env.LocalUser, env.System = t.TempDir(), local, ""
 			env.LookupEnv = testLookupEnv
 			r, err := Resolve(req, env)
@@ -254,7 +254,7 @@ func TestProxyCommandExpandsAsSSHRunsIt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the proxy did not run: %v", err)
 	}
-	env := OSEnv()
+	env := OSEnv("", "", nil)
 	env.Home, env.LocalUser, env.System = t.TempDir(), local, ""
 	env.ReadFile = func(string) ([]byte, error) { return []byte(text), nil }
 	r, err := Resolve(Request{Destination: "alias", Args: []string{"-F", config}}, env)

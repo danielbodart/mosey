@@ -21,7 +21,7 @@ type SpawnerConfig struct {
 	Version             string
 	FirstPort, LastPort uint16
 	BindAddr            netip.Addr
-	Environ             []string
+	Env                 Env
 	LogDir              string
 }
 

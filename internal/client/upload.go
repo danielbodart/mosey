@@ -11,6 +11,7 @@ import (
 	"runtime"
 
 	"github.com/danielbodart/mosey/internal/bootstrap"
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // copier is D7's answer to a probe that found no mosey the client can use
@@ -24,7 +25,7 @@ type copier struct {
 	ask     func(question string) (string, error)
 	stderr  io.Writer
 	log     *slog.Logger
-	getenv  func(string) string
+	dirs    userenv.Dirs // where the remembered hosts are
 	release string       // bootstrap.ReleaseBase, or a test's
 	http    *http.Client // for the release
 	self    func() ([]byte, error)
@@ -34,7 +35,7 @@ type copier struct {
 
 func newCopier(o Options, s bootstrap.SSH, cfg bootstrap.Config) *copier {
 	c := &copier{
-		ssh: s, version: o.Version, cfg: cfg, mode: o.Upload, ask: o.Ask, stderr: o.Stderr, log: o.Log, getenv: o.Getenv,
+		ssh: s, version: o.Version, cfg: cfg, mode: o.Upload, ask: o.Ask, stderr: o.Stderr, log: o.Log, dirs: o.Dirs,
 		release: o.Releases, http: o.HTTP, self: o.Self,
 		goos: runtime.GOOS, goarch: runtime.GOARCH,
 	}
@@ -139,7 +140,7 @@ func (c *copier) consent(question string) error {
 	if c.mode == UploadYes {
 		return nil
 	}
-	path, err := HostsPath(c.getenv)
+	path, err := HostsPath(c.dirs)
 	if err != nil {
 		c.log.Warn("no place to remember hosts", "err", err)
 	}

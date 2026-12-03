@@ -1,0 +1,105 @@
+package render_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/danielbodart/mosey/internal/render"
+	"github.com/danielbodart/mosey/internal/userenv"
+)
+
+// environ is the Environ of the map, as main would read it.
+func environ(m map[string]string) userenv.Environ {
+	var list []string
+	for k, v := range m {
+		list = append(list, k+"="+v)
+	}
+	return userenv.New(list)
+}
+
+func TestLocaleParsing(t *testing.T) {
+	for _, c := range []struct {
+		env  map[string]string
+		utf8 bool
+	}{
+		{map[string]string{"LANG": "en_US.UTF-8"}, true},
+		{map[string]string{"LANG": "C.utf8"}, true},
+		{map[string]string{"LANG": "en_GB.utf-8@euro"}, true},
+		{map[string]string{"LANG": "de_DE@euro"}, false},
+		{map[string]string{"LANG": "de_DE.ISO-8859-1"}, false},
+		{map[string]string{"LANG": "C"}, false},
+		{map[string]string{"LANG": "POSIX"}, false},
+		{map[string]string{}, false},
+		{map[string]string{"LC_ALL": "C", "LANG": "en_US.UTF-8"}, false},
+		{map[string]string{"LC_ALL": "en_US.UTF-8", "LANG": "C"}, true},
+		{map[string]string{"LC_ALL": "", "LC_CTYPE": "en_US.UTF-8", "LANG": "C"}, true},
+	} {
+		if got := render.UTF8Locale(environ(c.env)); got != c.utf8 {
+			t.Errorf("%v: %v, want %v", c.env, got, c.utf8)
+		}
+	}
+}
+
+func TestCapabilitiesFromTheEnvironment(t *testing.T) {
+	caps := render.ParseCapabilities(environ(map[string]string{"TERM": "xterm-kitty", "COLORTERM": "truecolor", "LANG": "en_US.UTF-8"}))
+	if !caps.TrueColor || !caps.Colors256 || !caps.Hyperlinks || !caps.UTF8 {
+		t.Fatalf("kitty: %+v", caps)
+	}
+	caps = render.ParseCapabilities(environ(map[string]string{"TERM": "vt100"}))
+	if caps.TrueColor || caps.Colors256 || caps.Hyperlinks || caps.UTF8 {
+		t.Fatalf("vt100: %+v", caps)
+	}
+}
+
+func TestVTEAndTermProgramTakeLinks(t *testing.T) {
+	for _, env := range []map[string]string{{"VTE_VERSION": "7600"}, {"TERM_PROGRAM": "WezTerm"}, {"TERM": "foot"}} {
+		if !render.ParseCapabilities(environ(env)).Hyperlinks {
+			t.Errorf("%v: no hyperlinks", env)
+		}
+	}
+}
+
+// FuzzParseCapabilities agrees with a reference reading of the five
+// variables, written from the doc comment rather than the code.
+func FuzzParseCapabilities(f *testing.F) {
+	f.Add("xterm-256color", "truecolor", "", "", "", "", "en_US.UTF-8")
+	f.Add("xterm-kitty", "24BIT", "vscode", "1", "C", "", "")
+	f.Add("vt100", "", "", "", "", "de_DE.utf8@euro", "C")
+	f.Fuzz(func(t *testing.T, term, colorterm, program, vte, lcAll, lcCtype, lang string) {
+		env := map[string]string{"TERM": term, "COLORTERM": colorterm, "TERM_PROGRAM": program, "VTE_VERSION": vte, "LC_ALL": lcAll, "LC_CTYPE": lcCtype, "LANG": lang}
+		for _, v := range env {
+			// A value with a NUL is not one main could read.
+			if strings.ContainsRune(v, 0) {
+				t.Skip()
+			}
+		}
+		got := render.ParseCapabilities(environ(env))
+
+		tc := strings.EqualFold(colorterm, "truecolor") || strings.EqualFold(colorterm, "24bit")
+		want := render.Capabilities{
+			TrueColor:   tc,
+			Colors256:   tc || strings.Contains(term, "256color") || strings.Contains(term, "direct"),
+			Clipboard:   true,
+			SyncUpdates: true,
+			Hyperlinks: vte != "" || program == "iTerm.app" || program == "WezTerm" || program == "vscode" || program == "ghostty" ||
+				strings.Contains(term, "kitty") || strings.Contains(term, "ghostty") || strings.Contains(term, "foot") ||
+				strings.Contains(term, "wezterm") || strings.Contains(term, "alacritty") || strings.Contains(term, "contour"),
+		}
+		locale := lang
+		if lcAll != "" {
+			locale = lcAll
+		} else if lcCtype != "" {
+			locale = lcCtype
+		}
+		if i := strings.IndexByte(locale, '.'); i >= 0 {
+			cs := locale[i+1:]
+			if j := strings.IndexByte(cs, '@'); j >= 0 {
+				cs = cs[:j]
+			}
+			want.UTF8 = strings.EqualFold(cs, "utf-8") || strings.EqualFold(cs, "utf8")
+		}
+		if got != want {
+			t.Fatalf("got %+v, want %+v", got, want)
+		}
+	})
+}

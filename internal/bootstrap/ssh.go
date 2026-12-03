@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/danielbodart/mosey/internal/startup"
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // SSH is how the client runs a bootstrap over SSH (D6): mosey's own SSH,
@@ -55,6 +56,11 @@ type SSH struct {
 	// §2.3): Resolve and the commands go through it. A remote destination
 	// needs one; a local destination uses none (§2.2).
 	Transport Transport
+	// Environ is the client's environment, as main read it, less what the
+	// client keeps to itself (MOSEY_FROM, §9.2.4): what a local launcher
+	// inherits, less localEnvDrop (§2.2), and where a config's $VAR is
+	// looked up (§5).
+	Environ userenv.Environ
 }
 
 // The server roles the client runs (§9.4, §9.5).

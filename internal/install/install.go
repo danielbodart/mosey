@@ -76,9 +76,10 @@ func validTemp(base string) bool {
 	return true
 }
 
-// Run is `mosey --serve=install ARGS`, as the process's own user.
-func Run(args []string, getenv func(string) string, uid int) error {
-	r, err := Parse(args, getenv("HOME"), uid)
+// Run is `mosey --serve=install ARGS`, as the process's own user, whose
+// home is $HOME as userenv.ParseDirs parsed it.
+func Run(args []string, home string, uid int) error {
+	r, err := Parse(args, home, uid)
 	if err != nil {
 		return err
 	}

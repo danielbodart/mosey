@@ -20,6 +20,7 @@ import (
 	"github.com/danielbodart/mosey/internal/gui/mouse"
 	"github.com/danielbodart/mosey/internal/gui/theme"
 	"github.com/danielbodart/mosey/internal/screen"
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // Links (G15, §3.6) and the right-click menu (§3.3). The logic is in
@@ -73,7 +74,7 @@ func (w *window) linkPress(e mouse.Event) bool {
 	case e.Button == mouse.Left && e.Mod&mouse.Ctrl != 0:
 		l, ok := w.linkUnder(e)
 		if ok {
-			openLink(l.URL)
+			openLink(l.URL, w.env.Environ)
 		}
 		return ok
 	case e.Button == mouse.Right:
@@ -130,7 +131,7 @@ func (w *window) menuPress(b pointer.Buttons, at f32.Point) bool {
 	case menu.Paste:
 		w.pasting.readClipboard = true
 	case menu.OpenLink:
-		openLink(url)
+		openLink(url, w.env.Environ)
 	}
 	return true
 }
@@ -148,8 +149,9 @@ func (w *window) menuKey(e key.Event) bool {
 // openLink opens uri in the desktop's browser. links.Command gives the
 // opener only for a URL that links.Openable accepts (G15), and the
 // opener runs with no shell, so the URL is one argument and nothing else
-// (§3.6). The window does not wait for the opener.
-func openLink(uri string) {
+// (§3.6). It runs with environ, the environment main read less
+// MOSEY_FROM. The window does not wait for the opener.
+func openLink(uri string, environ userenv.Environ) {
 	argv, ok := links.Command(runtime.GOOS, uri)
 	if !ok {
 		keylogf("link refused")
@@ -157,6 +159,7 @@ func openLink(uri string) {
 	}
 	keylogf("link open url=%q", uri)
 	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Env = environ.List()
 	if err := cmd.Start(); err != nil {
 		log.Printf("moseygui: opening the link %q: %v", uri, err)
 		return

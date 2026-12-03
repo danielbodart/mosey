@@ -612,42 +612,6 @@ func TestANonUTF8TerminalGetsNoByteAbove0x7F(t *testing.T) {
 	}
 }
 
-func TestLocaleParsing(t *testing.T) {
-	for _, c := range []struct {
-		env  map[string]string
-		utf8 bool
-	}{
-		{map[string]string{"LANG": "en_US.UTF-8"}, true},
-		{map[string]string{"LANG": "C.utf8"}, true},
-		{map[string]string{"LANG": "en_GB.utf-8@euro"}, true},
-		{map[string]string{"LANG": "de_DE@euro"}, false},
-		{map[string]string{"LANG": "de_DE.ISO-8859-1"}, false},
-		{map[string]string{"LANG": "C"}, false},
-		{map[string]string{"LANG": "POSIX"}, false},
-		{map[string]string{}, false},
-		{map[string]string{"LC_ALL": "C", "LANG": "en_US.UTF-8"}, false},
-		{map[string]string{"LC_ALL": "en_US.UTF-8", "LANG": "C"}, true},
-		{map[string]string{"LC_ALL": "", "LC_CTYPE": "en_US.UTF-8", "LANG": "C"}, true},
-	} {
-		if got := render.UTF8Locale(func(k string) string { return c.env[k] }); got != c.utf8 {
-			t.Errorf("%v: %v, want %v", c.env, got, c.utf8)
-		}
-	}
-}
-
-func TestCapabilitiesFromTheEnvironment(t *testing.T) {
-	env := map[string]string{"TERM": "xterm-kitty", "COLORTERM": "truecolor", "LANG": "en_US.UTF-8"}
-	caps := render.FromEnv(func(k string) string { return env[k] })
-	if !caps.TrueColor || !caps.Colors256 || !caps.Hyperlinks || !caps.UTF8 {
-		t.Fatalf("kitty: %+v", caps)
-	}
-	env = map[string]string{"TERM": "vt100"}
-	caps = render.FromEnv(func(k string) string { return env[k] })
-	if caps.TrueColor || caps.Colors256 || caps.Hyperlinks || caps.UTF8 {
-		t.Fatalf("vt100: %+v", caps)
-	}
-}
-
 // FuzzRender draws grids built from fuzz bytes, with fuzzed capabilities,
 // over a previous frame: every byte written is in the alphabet, and with
 // every capability the terminal ends up showing the grid. The top two bits

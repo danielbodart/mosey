@@ -12,6 +12,7 @@ import (
 
 	"github.com/danielbodart/mosey/internal/bootstrap"
 	"github.com/danielbodart/mosey/internal/screen"
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // localStandIn writes a `mosey` stand-in for a bootstrap with no ssh: it
@@ -33,14 +34,14 @@ func localStandIn(t *testing.T, dir string, stdout []byte, status string) string
 	return path
 }
 
-func localSpawn(server string, agentFlag byte, env map[string]string, stderr *bytes.Buffer) *spawn {
+func localSpawn(server string, agentFlag byte, agent userenv.Agent, stderr *bytes.Buffer) *spawn {
 	return &spawn{
 		// localhost is this machine; the ssh named is never run.
-		ssh:    bootstrap.SSH{Destination: "localhost", Server: server, Options: bootstrap.SSHOptions{Agent: agentFlag}},
+		ssh:    bootstrap.SSH{Destination: "localhost", Server: server, Options: bootstrap.SSHOptions{Agent: agentFlag}, Environ: testEnviron()},
 		line:   testLine(),
 		stderr: stderr,
 		log:    slog.New(slog.DiscardHandler),
-		getenv: func(name string) string { return env[name] },
+		agent:  agent,
 	}
 }
 
@@ -49,11 +50,10 @@ func localSpawn(server string, agentFlag byte, env map[string]string, stderr *by
 // and stdout (bootstrap.md §2.2). The launcher sees none of the marks of
 // an ssh login the client itself may be running under.
 func TestALocalBootstrapRunsTheServerWithNoSSH(t *testing.T) {
-	t.Setenv("SSH_CONNECTION", "10.0.0.9 50000 10.0.0.5 22")
-	t.Setenv("SSH_AUTH_SOCK", "/run/agent.sock")
 	dir := t.TempDir()
 	var stderr bytes.Buffer
-	b := localSpawn(localStandIn(t, dir, credLine(), "0"), 0, nil, &stderr)
+	b := localSpawn(localStandIn(t, dir, credLine(), "0"), 0, userenv.Agent{}, &stderr)
+	b.ssh.Environ = testEnviron("SSH_CONNECTION=10.0.0.9 50000 10.0.0.5 22", "SSH_AUTH_SOCK=/run/agent.sock")
 	line, cfg, err := b.run(context.Background())
 	if err != nil {
 		t.Fatalf("%v; stderr %q", err, stderr.String())
@@ -83,18 +83,18 @@ func TestALocalBootstrapRunsTheServerWithNoSSH(t *testing.T) {
 // bind, there being no ssh to have made one. -a says no agent; -A with
 // none to give says why.
 func TestALocalSessionGetsThisTerminalsAgentUnlessToldNot(t *testing.T) {
-	agentEnv := map[string]string{"SSH_AUTH_SOCK": "/run/user/1/agent.sock"}
+	agentEnv := userenv.Agent{Socket: "/run/user/1/agent.sock"}
 	for _, c := range []struct {
 		flag    byte
-		env     map[string]string
+		env     userenv.Agent
 		forward bool
 		said    string
 	}{
 		{0, agentEnv, true, ""},
 		{'A', agentEnv, true, ""},
 		{'a', agentEnv, false, ""},
-		{0, nil, false, ""},
-		{'A', nil, false, "not forwarding the agent: SSH_AUTH_SOCK is not set"},
+		{0, userenv.Agent{}, false, ""},
+		{'A', userenv.Agent{}, false, "not forwarding the agent: SSH_AUTH_SOCK is not set"},
 	} {
 		dir := t.TempDir()
 		var stderr bytes.Buffer
@@ -122,12 +122,12 @@ func TestALocalServerThatGivesNoLineIsNamed(t *testing.T) {
 	dir := t.TempDir()
 	server := localStandIn(t, dir, []byte("nothing\n"), "3")
 	var stderr bytes.Buffer
-	_, _, err := localSpawn(server, 0, nil, &stderr).run(context.Background())
+	_, _, err := localSpawn(server, 0, userenv.Agent{}, &stderr).run(context.Background())
 	var f *Failure
 	if !errors.As(err, &f) || f.Msg != server+" exited with status 3 and no mosey line" {
 		t.Errorf("%v", err)
 	}
-	_, _, err = localSpawn(filepath.Join(dir, "absent"), 0, nil, &stderr).run(context.Background())
+	_, _, err = localSpawn(filepath.Join(dir, "absent"), 0, userenv.Agent{}, &stderr).run(context.Background())
 	if !errors.As(err, &f) || !strings.HasPrefix(f.Msg, "running "+filepath.Join(dir, "absent")) {
 		t.Errorf("a missing binary: %v", err)
 	}
@@ -139,7 +139,7 @@ func TestLocalMessagesNameLocalhost(t *testing.T) {
 	dir := t.TempDir()
 	server := localStandIn(t, dir, []byte("MOSEY-LIST 1 name=quiet-heron since=1794651234 state=detached\n"), "0")
 	var out, errs bytes.Buffer
-	if err := List(context.Background(), ListOptions{SSH: bootstrap.SSH{Destination: "localhost", Server: server}, Stdout: &out, Stderr: &errs}); err != nil {
+	if err := List(context.Background(), ListOptions{SSH: bootstrap.SSH{Destination: "localhost", Server: server, Environ: testEnviron()}, Stdout: &out, Stderr: &errs}); err != nil {
 		t.Fatal(err)
 	}
 	if argv, _ := os.ReadFile(filepath.Join(dir, "argv")); string(argv) != "--serve=list\n" {
@@ -151,13 +151,13 @@ func TestLocalMessagesNameLocalhost(t *testing.T) {
 
 	server = localStandIn(t, dir, nil, "0")
 	out.Reset()
-	if err := List(context.Background(), ListOptions{SSH: bootstrap.SSH{Destination: "localhost", Server: server}, Stdout: &out, Stderr: &errs}); err != nil || out.String() != "no sessions on localhost\n" {
+	if err := List(context.Background(), ListOptions{SSH: bootstrap.SSH{Destination: "localhost", Server: server, Environ: testEnviron()}, Stdout: &out, Stderr: &errs}); err != nil || out.String() != "no sessions on localhost\n" {
 		t.Errorf("%v: %q", err, out.String())
 	}
 
 	server = localStandIn(t, dir, []byte("MOSEY-ERROR 1 !code=session\n"), "1")
 	var f *Failure
-	if err := Kill(context.Background(), KillOptions{SSH: bootstrap.SSH{Destination: "localhost", Server: server}, Name: "play", Stdout: &out, Stderr: &errs}); !errors.As(err, &f) || f.Msg != "no session called play on localhost" {
+	if err := Kill(context.Background(), KillOptions{SSH: bootstrap.SSH{Destination: "localhost", Server: server, Environ: testEnviron()}, Name: "play", Stdout: &out, Stderr: &errs}); !errors.As(err, &f) || f.Msg != "no session called play on localhost" {
 		t.Errorf("a kill of nothing: %v", err)
 	}
 	if argv, _ := os.ReadFile(filepath.Join(dir, "argv")); string(argv) != "--serve=kill\nplay\n" {
@@ -181,10 +181,10 @@ func TestALocalReconnectRunsTheLauncherAgainWithNoSSH(t *testing.T) {
 		Port: 60001, CredentialID: [8]byte{9}, SessionID: sid, Name: "work", Public: bytes.Repeat([]byte{6}, bootstrap.PublicKeySize),
 	})
 	o := Options{
-		SSH:      bootstrap.SSH{Destination: "localhost", Server: localStandIn(t, dir, stdout, "0")},
+		SSH:      bootstrap.SSH{Destination: "localhost", Server: localStandIn(t, dir, stdout, "0"), Environ: testEnviron()},
 		Terminal: newFakeTerm(100, 30),
 		Log:      slog.New(slog.DiscardHandler),
-		Getenv:   func(name string) string { return map[string]string{"SSH_AUTH_SOCK": "/run/agent.sock"}[name] },
+		Agent:    userenv.Agent{Socket: "/run/agent.sock"},
 	}
 	r, err := reconnector(o, sid, screen.Colors{})(t.Context(), [8]byte{7})
 	if err != nil {

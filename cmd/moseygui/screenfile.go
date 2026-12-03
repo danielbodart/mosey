@@ -11,8 +11,9 @@ import (
 
 // screenFile is MOSEYGUI_SCREEN (main.go): a file that gets the screen's
 // text on each Render, so that the headless harness can wait until a
-// prompt or an output shows instead of waiting for a fixed time (GO6).
-var screenFile = os.Getenv("MOSEYGUI_SCREEN")
+// prompt or an output shows instead of waiting for a fixed time (GO6). It is
+// set once by newWindow.
+var screenFile string
 
 var screenFileOnce sync.Once
 

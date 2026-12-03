@@ -11,6 +11,7 @@ import (
 	"github.com/godbus/dbus/v5"
 
 	"github.com/danielbodart/mosey/internal/gui/desktop"
+	"github.com/danielbodart/mosey/internal/gui/guienv"
 )
 
 // The XDG settings portal (xdg-desktop-portal's
@@ -33,17 +34,17 @@ const portalWait = 5 * time.Second
 // at once, and the work runs on its own goroutine. Without a session bus
 // or a portal, set is never called, and the window keeps
 // desktop.Default.
-func watchDesktop(set func(namespace, name string, value any)) error {
+func watchDesktop(g guienv.Env, set func(namespace, name string, value any)) error {
 	go func() {
-		if err := portalSettings(set); err != nil {
+		if err := portalSettings(g, set); err != nil {
 			keylogf("desktop settings: %v", err)
 		}
 	}()
 	return nil
 }
 
-func portalSettings(set func(namespace, name string, value any)) error {
-	conn, err := sessionBus()
+func portalSettings(g guienv.Env, set func(namespace, name string, value any)) error {
+	conn, err := sessionBus(g)
 	if err != nil {
 		return err
 	}
@@ -81,13 +82,13 @@ func portalSettings(set func(namespace, name string, value any)) error {
 }
 
 // sessionBus connects to the session bus at the address in the
-// environment, or at the usual socket in XDG_RUNTIME_DIR. It never
+// environment, or at the usual socket in XDG_RUNTIME_DIR, as g has them. It never
 // starts a bus: godbus's own SessionBus may run dbus-launch, which would
 // leave a bus behind.
-func sessionBus() (*dbus.Conn, error) {
-	addr := os.Getenv("DBUS_SESSION_BUS_ADDRESS")
+func sessionBus(g guienv.Env) (*dbus.Conn, error) {
+	addr := g.BusAddress
 	if addr == "" {
-		dir := os.Getenv("XDG_RUNTIME_DIR")
+		dir := g.Dirs.Runtime
 		if dir == "" {
 			return nil, errors.New("no session bus")
 		}

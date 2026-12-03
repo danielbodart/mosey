@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/danielbodart/mosey/internal/bootstrap"
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // proxyTransport runs the test binary as the ProxyCommand, a relay to
@@ -22,7 +23,7 @@ func proxyTransport(t *testing.T, f *fixture, addr string) Transport {
 		t.Skipf("the test binary's path %q needs quoting", self)
 	}
 	f.config["proxycommand"] = []string{self}
-	return Transport{Environ: append(os.Environ(), relayEnv+"="+addr)}
+	return Transport{Environ: userenv.New(append(os.Environ(), relayEnv+"="+addr))}
 }
 
 // A ProxyCommand's stdin and stdout are the connection, and its stderr

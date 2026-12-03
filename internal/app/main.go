@@ -21,8 +21,10 @@ import (
 	"github.com/danielbodart/mosey/internal/predict"
 	"github.com/danielbodart/mosey/internal/server"
 	"github.com/danielbodart/mosey/internal/sshclient"
+	"github.com/danielbodart/mosey/internal/sshconfig"
 	"github.com/danielbodart/mosey/internal/startup"
 	"github.com/danielbodart/mosey/internal/terminal"
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // usage is the -h text, in Simplified Technical English (ASD-STE100):
@@ -85,7 +87,14 @@ type Frontend interface {
 
 // Main is the mosey command: the server roles (--serve), or the client.
 // It returns the exit status; a server role exits by itself.
-func Main(args []string, o Options) int {
+//
+// args and environ are os.Args and os.Environ, which main reads and
+// nothing else does (CLAUDE.md, Style). Each is parsed here once, into
+// the typed values the packages below take: the arguments by parseArgs or
+// the role, the environment by parseClientEnv or, for a role, the parse
+// of each concern it needs (userenv, server.ParseEnv, sandbox.ParseAction).
+func Main(args, environ []string, o Options) int {
+	e := userenv.New(environ)
 	// Once, here, and handed to whatever starts a program or reads mosey's
 	// own file: on Android a linker may stand in front of mosey
 	// (internal/startup).
@@ -100,11 +109,11 @@ func Main(args []string, o Options) int {
 				fmt.Fprintf(os.Stderr, "mosey: this binary runs no server roles: %s does\n", o.Server)
 				return client.StatusFailed
 			}
-			runServer(o, role, self, args[1:])
+			runServer(o, role, self, args[1:], e)
 			return 0
 		}
 	}
-	return runClient(o, clientSelf(o, self), args[1:])
+	return runClient(o, clientSelf(o, self), args[1:], e)
 }
 
 // clientSelf is the mosey the client runs as a local session's server
@@ -364,8 +373,9 @@ func (a agentLetter) Set(v string) error {
 	return nil
 }
 
-func runClient(o Options, self startup.Process, args []string) int {
-	c, err := parseArgs(args, currentOrigin())
+func runClient(o Options, self startup.Process, args []string, e userenv.Environ) int {
+	ce := parseClientEnv(e)
+	c, err := parseArgs(args, currentOrigin(ce.from))
 	if err != nil {
 		var u *bootstrap.UsageError
 		if errors.As(err, &u) {
@@ -375,8 +385,9 @@ func runClient(o Options, self startup.Process, args []string) int {
 		return client.StatusUsage
 	}
 	c.ssh.Self = self
+	c.ssh.Environ = ce.environ
 	// mosey's own SSH is the only SSH (D6 as amended 2026-12-03).
-	c.ssh.Transport = sshclient.OS()
+	c.ssh.Transport = sshclient.OS(sshconfig.OSEnv(ce.sshHome, ce.login.User, ce.environ.Lookup), ce.agent, ce.environ)
 	if c.help {
 		fmt.Print(usage)
 		return 0
@@ -404,7 +415,7 @@ func runClient(o Options, self startup.Process, args []string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 
-	log, closeLog := clientLog()
+	log, closeLog := clientLog(ce.dirs)
 	defer closeLog()
 	log.Info("starting", "version", o.Version, "destination", c.ssh.Destination, "attach", c.attach, "name", c.name, "list", c.list, "kill", c.kill, "command", c.command != "")
 
@@ -431,29 +442,35 @@ func runClient(o Options, self startup.Process, args []string) int {
 	var closeIfIdle func([16]byte, [8]byte)
 	if c.closeIfIdle {
 		closeIfIdle = func(sid [16]byte, cred [8]byte) {
-			if err := server.CloseIfIdle(os.Getenv, sid, cred); err != nil {
+			if err := server.CloseIfIdle(ce.dirs, sid, cred); err != nil {
 				log.Warn("close-if-idle", "err", err)
 			}
 		}
 	}
+	if len(ce.dropped) > 0 {
+		log.Debug("environment not sent: values the line cannot carry", "names", ce.dropped)
+	}
 	err = client.Run(ctx, client.Options{
-		SSH:         c.ssh,
-		Version:     o.Version,
-		Terminal:    tty,
-		Painter:     painter,
-		Stderr:      os.Stderr,
-		Log:         log,
-		Getenv:      os.Getenv,
-		Host:        hostname.Own(),
-		Attach:      c.attach,
-		Name:        c.name,
-		Dir:         c.dir,
-		DirImplicit: c.dirImplicit,
-		Type:        c.typ,
-		Command:     c.command,
-		Upload:      c.upload,
-		Predict:     c.predict,
-		CloseIfIdle: closeIfIdle,
+		SSH:          c.ssh,
+		Version:      o.Version,
+		Terminal:     tty,
+		Painter:      painter,
+		Stderr:       os.Stderr,
+		Log:          log,
+		Capabilities: ce.caps,
+		LineEnv:      ce.lineEnv,
+		Agent:        ce.agent,
+		Dirs:         ce.dirs,
+		Host:         hostname.Own(),
+		Attach:       c.attach,
+		Name:         c.name,
+		Dir:          c.dir,
+		DirImplicit:  c.dirImplicit,
+		Type:         c.typ,
+		Command:      c.command,
+		Upload:       c.upload,
+		Predict:      c.predict,
+		CloseIfIdle:  closeIfIdle,
 		// The terminal is still cooked when D7 asks (bootstrap.md
 		// §4.7.5), and Open has made sure stdin is one.
 		Ask: client.AskLine(os.Stdin, os.Stderr),
@@ -494,8 +511,8 @@ func closeTerminal(t terminal.Terminal) {
 // clientLog is the client's log file (bootstrap.md §7.4). It is never the
 // terminal, which the session's screen owns once it is up; if the file
 // cannot be opened the log is dropped, and the user told once.
-func clientLog() (*slog.Logger, func()) {
-	path, err := client.LogPath(os.Getenv)
+func clientLog(d userenv.Dirs) (*slog.Logger, func()) {
+	path, err := client.LogPath(d)
 	if err == nil {
 		var f *client.LogFile
 		if f, err = client.OpenLog(path); err == nil {

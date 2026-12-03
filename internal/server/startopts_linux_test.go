@@ -28,7 +28,7 @@ func TestAMissingDirIsRefusedBeforeAnythingStarts(t *testing.T) {
 			cl.Dir, cl.Type, cl.Cols, cl.Rows, cl.Public = dir, "echo hi", 80, 24, oneShotKey(t)
 			var stdout, stderr bytes.Buffer
 			l := &Launcher{Stdin: bytes.NewReader(bootstrap.MarshalClientLine(cl)), Stdout: &stdout, Stderr: &stderr,
-				Env: []string{"HOME=" + home, "XDG_RUNTIME_DIR=" + runtimeDir(t)}}
+				Env: envOf("HOME="+home, "XDG_RUNTIME_DIR="+runtimeDir(t))}
 			err := l.Run(t.Context())
 			e, perr := bootstrap.ParseErrorLine(stdout.Bytes())
 			if err == nil || perr != nil || e.Code != bootstrap.CodeDir || !strings.Contains(stderr.String(), dir) {
@@ -72,7 +72,7 @@ func TestResumingASessionIgnoresDirTypeAndCommand(t *testing.T) {
 		cl.Dir, cl.Type, cl.Cols, cl.Rows, cl.Public = "missing", "echo hi", 80, 24, key
 		var stdout, stderr bytes.Buffer
 		l := &Launcher{Stdin: bytes.NewReader(bootstrap.MarshalClientLine(cl)), Stdout: &stdout, Stderr: &stderr,
-			Env: []string{"HOME=" + t.TempDir(), "XDG_RUNTIME_DIR=" + runtime}}
+			Env: envOf("HOME="+t.TempDir(), "XDG_RUNTIME_DIR="+runtime)}
 		if err := l.Run(t.Context()); err != nil || stdout.String() != string(answer) {
 			t.Fatalf("%v: %v, stdout %q, stderr %q", attach.Attach, err, stdout.String(), stderr.String())
 		}
@@ -89,7 +89,7 @@ func TestResumingASessionIgnoresDirTypeAndCommand(t *testing.T) {
 	cl := bootstrap.ClientLine{Attach: bootstrap.AttachName, Name: "work", Command: "claude", Dir: "missing", Cols: 80, Rows: 24, Public: key}
 	var stdout, stderr bytes.Buffer
 	l := &Launcher{Stdin: bytes.NewReader(bootstrap.MarshalClientLine(cl)), Stdout: &stdout, Stderr: &stderr,
-		Env: []string{"HOME=" + t.TempDir(), "XDG_RUNTIME_DIR=" + runtime}}
+		Env: envOf("HOME="+t.TempDir(), "XDG_RUNTIME_DIR="+runtime)}
 	if err := l.Run(t.Context()); err != nil {
 		t.Fatalf("%v, stderr %q", err, stderr.String())
 	}
@@ -135,7 +135,7 @@ func TestAPlainCommandReturnsToTheDetachedSessionOfThatCommandAndSaysNothing(t *
 		cl := bootstrap.ClientLine{Attach: bootstrap.AttachAuto, Command: c.command, Cols: 80, Rows: 24, Public: oneShotKey(t)}
 		var stdout, stderr bytes.Buffer
 		l := &Launcher{Stdin: bytes.NewReader(bootstrap.MarshalClientLine(cl)), Stdout: &stdout, Stderr: &stderr,
-			Env: []string{"HOME=" + t.TempDir(), "XDG_RUNTIME_DIR=" + runtime}}
+			Env: envOf("HOME="+t.TempDir(), "XDG_RUNTIME_DIR="+runtime)}
 		if err := l.Run(t.Context()); err != nil {
 			t.Fatalf("%q: %v, stderr %q", c.command, err, stderr.String())
 		}

@@ -11,6 +11,8 @@ import (
 	"testing/synctest"
 	"time"
 	"unicode/utf8"
+
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // The idle clock runs only while the session is detached, an attach stops
@@ -311,18 +313,18 @@ func TestALocalBinOthersCanWriteNeverGoesOnThePath(t *testing.T) {
 		}
 		return home, dir, installed
 	}
-	env := func(home string) []string { return []string{"HOME=" + home, "PATH=" + t.TempDir()} }
+	path := userenv.SearchPath{t.TempDir()}
 
 	for _, rel := range []string{".", ".local", ".local/bin"} {
 		t.Run("group-writable "+rel, func(t *testing.T) {
 			home, dir, installed := setup(t)
-			if got := hopDir(env(home), installed); got != dir {
+			if got := hopDir(home, path, installed); got != dir {
 				t.Fatalf("before chmod: %q, want %q", got, dir)
 			}
 			if err := os.Chmod(filepath.Join(home, rel), 0o770); err != nil {
 				t.Fatal(err)
 			}
-			if got := hopDir(env(home), installed); got != "" {
+			if got := hopDir(home, path, installed); got != "" {
 				t.Errorf("%s mode 0770: %q", rel, got)
 			}
 		})
@@ -336,7 +338,7 @@ func TestALocalBinOthersCanWriteNeverGoesOnThePath(t *testing.T) {
 		if err := os.Symlink(real, filepath.Join(home, ".local", "bin")); err != nil {
 			t.Fatal(err)
 		}
-		if got := hopDir(env(home), filepath.Join(real, "mosey")); got != "" {
+		if got := hopDir(home, path, filepath.Join(real, "mosey")); got != "" {
 			t.Errorf("a symlinked ~/.local/bin: %q", got)
 		}
 	})
@@ -362,21 +364,19 @@ func TestLocalBinGoesFirstOnTheShellsPathOnlyWhenNeeded(t *testing.T) {
 		t.Fatal(err)
 	}
 	bare, withMosey := t.TempDir(), filepath.Dir(elsewhere)
-	env := func(path string) []string { return []string{"HOME=" + home, "PATH=" + path} }
-
-	if got := hopDir(env(bare+":/nonexistent"), installed); got != dir {
+	if got := hopDir(home, userenv.SearchPath{bare, "/nonexistent"}, installed); got != dir {
 		t.Errorf("~/.local/bin/mosey on a bare PATH: %q, want %q", got, dir)
 	}
-	if got := hopDir(env(bare+":"+dir), installed); got != "" {
+	if got := hopDir(home, userenv.SearchPath{bare, dir}, installed); got != "" {
 		t.Errorf("a PATH that has ~/.local/bin already: %q", got)
 	}
-	if got := hopDir(env(withMosey+":"+bare), installed); got != "" {
+	if got := hopDir(home, userenv.SearchPath{withMosey, bare}, installed); got != "" {
 		t.Errorf("a PATH with a mosey of its own: %q", got)
 	}
-	if got := hopDir(env(bare), elsewhere); got != "" {
+	if got := hopDir(home, userenv.SearchPath{bare}, elsewhere); got != "" {
 		t.Errorf("a server that is not ~/.local/bin/mosey: %q", got)
 	}
-	if got := hopDir([]string{"PATH=" + bare}, installed); got != "" {
+	if got := hopDir("", userenv.SearchPath{bare}, installed); got != "" {
 		t.Errorf("no HOME: %q", got)
 	}
 

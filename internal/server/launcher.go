@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"syscall"
 	"time"
 
@@ -40,8 +39,9 @@ type Launcher struct {
 	Stdout, Stderr io.Writer
 	// Self is this mosey, started again as `--serve=spawner`.
 	Self startup.Process
-	// Env is the spawner's environment: the launcher's own, unchanged.
-	Env []string
+	// Env is what the launcher took from its environment, which it
+	// passes on to the spawner unchanged.
+	Env Env
 	// sessions overrides the sessions directory, which on macOS is always
 	// /tmp/mosey-UID (server.md §10); a test hook, as the spawner's is.
 	sessions string
@@ -129,7 +129,7 @@ func (l *Launcher) run(ctx context.Context) error {
 		// is the user's clear error and no session (bootstrap.md §9.2.3).
 		// The spawner resolves it again to start the shell there.
 		if cl.Dir != "" {
-			_, home := shellAndHome(l.getenv, passwdFile)
+			_, home := shellAndHome(l.Env, passwdFile)
 			if _, err := startDir(home, cl.Dir); err != nil {
 				return &LaunchError{Code: bootstrap.CodeDir, Text: fmt.Sprintf("the directory %q is not one: %v", cl.Dir, err)}
 			}
@@ -165,7 +165,7 @@ func (l *Launcher) start(ctx context.Context, line []byte) error {
 	}
 	defer conn.Close()
 	cmd := selfCommand(l.Self, "--serve=spawner")
-	cmd.Env = l.Env
+	cmd.Env = l.Env.Environ.List()
 	// No copy of ssh's pipes, or ssh would wait for the spawner: stdio is
 	// /dev/null, and the spawner opens its own log.
 	cmd.ExtraFiles = []*os.File{theirs}
@@ -302,16 +302,7 @@ func (l *Launcher) sessionsDir() string {
 	if l.sessions != "" {
 		return l.sessions
 	}
-	return sessionsDir(l.getenv)
-}
-
-func (l *Launcher) getenv(name string) string {
-	for i := len(l.Env) - 1; i >= 0; i-- {
-		if k, v, ok := strings.Cut(l.Env[i], "="); ok && k == name {
-			return v
-		}
-	}
-	return ""
+	return sessionsDir(l.Env.Dirs)
 }
 
 // liveSession is a session whose spawner answered with a greeting.

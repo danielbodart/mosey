@@ -34,16 +34,22 @@ import (
 	gioapp "gioui.org/app"
 
 	"github.com/danielbodart/mosey/internal/app"
+	"github.com/danielbodart/mosey/internal/gui/guienv"
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // version is set at build time (scripts/build-gui.sh); a plain go build
 // says so rather than claim a release.
 var version = "dev"
 
+// main reads the environment and the arguments, as only a main does
+// (CLAUDE.md, Style), and gives them to the window and to app.Main, which
+// parse them.
 func main() {
-	w := newWindow()
+	environ := os.Environ()
+	w := newWindow(guienv.Parse(userenv.New(environ)))
 	go func() {
-		os.Exit(app.Main(os.Args, app.Options{Version: version, Frontend: w, Server: serverBinary()}))
+		os.Exit(app.Main(os.Args, environ, app.Options{Version: version, Frontend: w, Server: serverBinary()}))
 	}()
 	// Gio's event loop must own the main goroutine.
 	gioapp.Main()

@@ -2,10 +2,14 @@
 
 package main
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/danielbodart/mosey/internal/gui/guienv"
+)
 
 // watchDesktop does nothing outside Linux yet: the XDG settings portal is
 // a Linux desktop's. The window keeps desktop.Default.
-func watchDesktop(set func(namespace, name string, value any)) error {
+func watchDesktop(g guienv.Env, set func(namespace, name string, value any)) error {
 	return errors.ErrUnsupported
 }

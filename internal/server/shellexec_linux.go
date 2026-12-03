@@ -5,11 +5,11 @@ package server
 import (
 	"errors"
 	"fmt"
-	"os"
 	"runtime"
 	"syscall"
 	"unsafe"
 
+	"github.com/danielbodart/mosey/internal/userenv"
 	"golang.org/x/sys/unix"
 )
 
@@ -24,7 +24,7 @@ const kernelSigsetSize = 8
 // lastSignal is the highest Linux signal, SIGRTMAX.
 const lastSignal = 64
 
-func execShell(args []string) error {
+func execShell(args []string, environ userenv.Environ) error {
 	if len(args) < 2 {
 		return errors.New("the shell role needs a path and an argument vector")
 	}
@@ -49,7 +49,7 @@ func execShell(args []string) error {
 	if err := unix.PthreadSigmask(unix.SIG_SETMASK, &unix.Sigset_t{}, nil); err != nil {
 		return fmt.Errorf("clearing the signal mask: %w", err)
 	}
-	if err := syscall.Exec(args[0], args[1:], os.Environ()); err != nil {
+	if err := syscall.Exec(args[0], args[1:], environ.List()); err != nil {
 		return fmt.Errorf("starting %s: %w", args[0], err)
 	}
 	return nil

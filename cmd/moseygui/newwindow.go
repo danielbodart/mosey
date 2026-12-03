@@ -4,6 +4,7 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"path/filepath"
 
 	"gioui.org/io/key"
 
@@ -46,7 +47,13 @@ func (w *window) openWindow() {
 		// shell's path through a symlink (§9.2.4).
 		cmd.Dir = l.Dir
 	}
-	cmd.Env = cmd.Environ()
+	// The environment main read, less MOSEY_FROM; exec adds PWD to an
+	// environment only when it reads this process's own, so it is added
+	// here, as exec would.
+	cmd.Env = w.env.Environ.List()
+	if pwd, err := filepath.Abs(cmd.Dir); cmd.Dir != "" && err == nil {
+		cmd.Env = append(cmd.Env, "PWD="+pwd)
+	}
 	if l.From != "" {
 		cmd.Env = append(cmd.Env, bootstrap.FromVar+"="+l.From)
 	}

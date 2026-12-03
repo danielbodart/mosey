@@ -2,7 +2,6 @@ package main
 
 import (
 	"log"
-	"os"
 	"unicode/utf8"
 
 	"gioui.org/io/key"
@@ -11,8 +10,8 @@ import (
 	"github.com/danielbodart/mosey/internal/gui/keys"
 )
 
-// keylog is MOSEYGUI_KEYLOG=1 (main.go).
-var keylog = os.Getenv("MOSEYGUI_KEYLOG") == "1"
+// keylog is MOSEYGUI_KEYLOG=1 (main.go), set once by newWindow.
+var keylog bool
 
 func keylogf(format string, args ...any) {
 	if keylog {

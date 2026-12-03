@@ -170,18 +170,19 @@ func (s Shell) args() []string {
 // it from the password database through NSS, which a CGO_ENABLED=0 binary
 // cannot query, so it is the only way to see an LDAP or sssd user's shell);
 // else the shell field of uid's line in passwd; else /bin/sh. The home is
-// $HOME, else passwd's, else /.
-func LoginShell(getenv func(string) string, passwd io.Reader, uid int) (shell, home string) {
+// $HOME, else passwd's, else /. envShell and envHome are $SHELL and
+// $HOME as userenv parsed them: absolute, or "" for none.
+func LoginShell(envShell, envHome string, passwd io.Reader, uid int) (shell, home string) {
 	pwShell, pwHome := passwdEntry(passwd, uid)
 	shell = "/bin/sh"
-	if s := getenv("SHELL"); filepath.IsAbs(s) && executable(s) {
-		shell = s
+	if filepath.IsAbs(envShell) && executable(envShell) {
+		shell = envShell
 	} else if filepath.IsAbs(pwShell) && executable(pwShell) {
 		shell = pwShell
 	}
 	home = "/"
-	if h := getenv("HOME"); filepath.IsAbs(h) {
-		home = h
+	if filepath.IsAbs(envHome) {
+		home = envHome
 	} else if filepath.IsAbs(pwHome) {
 		home = pwHome
 	}

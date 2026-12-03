@@ -29,8 +29,8 @@ const T3 = 10 * time.Second
 // RunProto is the proto role's main (server.md §6.1): it wraps the socket
 // it was started with, receives the UDP socket and the pty master, enters
 // the sandbox, and only then talks to emu, mints the credential and serves
-// the Session.
-func RunProto(ctx context.Context, ipcFD *os.File, log *slog.Logger) error {
+// the Session. action is the sandbox's (sandbox.ParseAction).
+func RunProto(ctx context.Context, ipcFD *os.File, log *slog.Logger, action sandbox.Action) error {
 	// First of all, before anything holds a key: with dumpable left at 1 a
 	// seccomp kill writes a core holding the keys (S4 §3.5), and the core
 	// rlimit goes to 0 as well (threat-model.md §4.10).
@@ -99,7 +99,7 @@ func RunProto(ctx context.Context, ipcFD *os.File, log *slog.Logger) error {
 	warn := func(w string) { log.Warn(w) }
 	settleLazyInit()
 	params := sandbox.Params{PTY: ptyFD, UDPPort: udpPort}
-	if err := sandbox.Enter(sandbox.Proto, sandbox.DefaultAction(), params, warn); err != nil {
+	if err := sandbox.Enter(sandbox.Proto, action, params, warn); err != nil {
 		return fmt.Errorf("entering the sandbox: %w", err)
 	}
 	churn()

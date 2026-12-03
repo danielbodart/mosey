@@ -1,11 +1,15 @@
 package bootstrap
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/danielbodart/mosey/internal/userenv"
+)
 
 // §5's table: the socket agent forwarding would use.
 func TestTheAgentDecisionFollowsSSHsConfig(t *testing.T) {
-	env := map[string]string{"SSH_AUTH_SOCK": "/run/agent", "FOO": "/run/foo"}
-	getenv := func(n string) string { return env[n] }
+	agent := userenv.Agent{Socket: "/run/agent"}
+	vars := userenv.New([]string{"SSH_AUTH_SOCK=/run/agent", "FOO=/run/foo"})
 	for _, c := range []struct {
 		forward, identity string
 		want              string
@@ -28,13 +32,13 @@ func TestTheAgentDecisionFollowsSSHsConfig(t *testing.T) {
 		if c.identity != "" {
 			cfg["identityagent"] = []string{c.identity}
 		}
-		got, ok := AgentSocket(cfg, getenv)
+		got, ok := AgentSocket(cfg, agent, vars)
 		if got != c.want || ok != (c.want != "") {
 			t.Errorf("forwardagent %q identityagent %q: %q %v", c.forward, c.identity, got, ok)
 		}
 	}
-	env["SSH_AUTH_SOCK"] = ""
-	if _, ok := AgentSocket(Config{"forwardagent": {"yes"}}, getenv); ok {
+	agent.Socket = ""
+	if _, ok := AgentSocket(Config{"forwardagent": {"yes"}}, agent, vars); ok {
 		t.Error("yes with no SSH_AUTH_SOCK is on")
 	}
 }

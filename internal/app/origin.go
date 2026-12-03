@@ -17,20 +17,19 @@ type origin struct {
 	// wd is the client's working directory, "" if it cannot be had or
 	// could not be sent as a dir.
 	wd string
-	// from is MOSEY_FROM, already removed from the environment, and
-	// leader whether this process leads its session, as a command a
-	// terminal starts does. hostname is this machine's name.
+	// from is MOSEY_FROM, which parseClientEnv kept out of every
+	// environment the client passes on, and leader whether this process
+	// leads its session, as a command a terminal starts does. hostname is
+	// this machine's name.
 	from     string
 	leader   bool
 	hostname string
 }
 
-// currentOrigin reads this process's origin, and removes MOSEY_FROM from
-// its environment first of all, so that no session's shell, no ssh and no
-// later mosey gets it (§9.2.4).
-func currentOrigin() origin {
-	o := origin{from: os.Getenv(bootstrap.FromVar)}
-	os.Unsetenv(bootstrap.FromVar)
+// currentOrigin reads this process's origin, with from, MOSEY_FROM as
+// main read it.
+func currentOrigin(from string) origin {
+	o := origin{from: from}
 	// os.Getwd gives $PWD when it names the same directory, so a path
 	// through a symlink stays as the shell showed it.
 	if wd, err := os.Getwd(); err == nil && filepath.IsAbs(wd) && bootstrap.ValidDir(wd) {

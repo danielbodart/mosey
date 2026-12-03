@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/danielbodart/mosey/internal/bootstrap"
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // UploadMode is -upload: what to do when the far host has no mosey this
@@ -47,8 +48,8 @@ const (
 // remembered: beside the log, $XDG_STATE_HOME/mosey/upload-hosts. The state
 // directory, not the config one, because the client writes it, and a
 // home-manager user's ~/.config may be read-only.
-func HostsPath(getenv func(string) string) (string, error) {
-	log, err := LogPath(getenv)
+func HostsPath(d userenv.Dirs) (string, error) {
+	log, err := LogPath(d)
 	if err != nil {
 		return "", err
 	}

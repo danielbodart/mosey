@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/danielbodart/mosey/internal/bootstrap"
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // uploadHost is a fake far host for the copier: an ssh stand-in that runs
@@ -50,12 +51,7 @@ func (h *uploadHost) copier(mode UploadMode, self string) *copier {
 		Upload: mode,
 		Stderr: &bytes.Buffer{},
 		Log:    slog.New(slog.DiscardHandler),
-		Getenv: func(k string) string {
-			if k == "XDG_STATE_HOME" {
-				return h.state
-			}
-			return ""
-		},
+		Dirs:   userenv.Dirs{State: h.state},
 		Ask: func(q string) (string, error) {
 			h.asked = append(h.asked, q)
 			return h.answer, nil
@@ -465,7 +461,6 @@ esac
 			Terminal: newFakeTerm(80, 24),
 			Stderr:   &stderr,
 			Upload:   UploadYes,
-			Getenv:   func(string) string { return "" },
 			Self:     func() ([]byte, error) { return []byte(self), nil },
 		})
 		if err == nil || !strings.Contains(err.Error(), c.want) {

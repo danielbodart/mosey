@@ -19,6 +19,7 @@ import (
 	"github.com/danielbodart/mosey/internal/agent"
 	"github.com/danielbodart/mosey/internal/bootstrap"
 	"github.com/danielbodart/mosey/internal/sshdtest"
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // realSSHD is a throwaway, unprivileged OpenSSH server, run as `sshd -i`
@@ -191,7 +192,7 @@ func (s *realSSHD) agentRun(t *testing.T, remote string) (result, *Cmd, *bindLog
 	c["identityfile"] = []string{s.userKey + ".pub"}
 	var log *bindLog
 	tr.DialAgent, log = recordingAgent(t, *key.(*ed25519.PrivateKey))
-	if _, on := bootstrap.AgentSocket(c, func(string) string { return "/throwaway" }); !on {
+	if _, on := bootstrap.AgentSocket(c, userenv.Agent{Socket: "/throwaway"}, userenv.Environ{}); !on {
 		t.Fatal("the config does not forward the agent")
 	}
 	cmd := tr.Exec(context.Background(), c, bootstrap.ExecRequest{Remote: remote, ForwardAgent: true}).(*Cmd)

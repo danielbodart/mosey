@@ -20,8 +20,10 @@ import (
 	"github.com/danielbodart/mosey/internal/bootstrap"
 	"github.com/danielbodart/mosey/internal/emu"
 	"github.com/danielbodart/mosey/internal/ipc"
+	"github.com/danielbodart/mosey/internal/sandbox"
 	"github.com/danielbodart/mosey/internal/screen"
 	"github.com/danielbodart/mosey/internal/startup"
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // The spawner test runs the launcher in process and everything after it
@@ -43,12 +45,20 @@ var protoWaiting = regexp.MustCompile(`proto pid=(\d+)[^\n]*` + regexp.QuoteMeta
 // testSessionsDir is the sessions directory of a server under test: in
 // the test's own XDG_RUNTIME_DIR, which macOS's sessionsDir does not
 // follow, so no test reaches the user's own sessions.
-func testSessionsDir(getenv func(string) string) string {
-	return filepath.Join(getenv("XDG_RUNTIME_DIR"), "mosey")
+func testSessionsDir(d userenv.Dirs) string {
+	return filepath.Join(d.Runtime, "mosey")
 }
 
-// fakeServe is `Self --serve=ROLE` when Self is this test binary.
+// envOf is the Env main would parse from kv, for a launcher a test runs:
+// the launcher passes its environment on to a spawner, a process of its
+// own, so the strings are the point.
+func envOf(kv ...string) Env { return ParseEnv(userenv.New(kv)) }
+
+// fakeServe is `Self --serve=ROLE` when Self is this test binary: the
+// test binary's stand-in for main, so it reads its own environment, as
+// main does, and gives it to the role.
 func fakeServe(role string) int {
+	e := userenv.New(os.Environ())
 	ctx := context.Background()
 	log := childLog()
 	var err error
@@ -59,14 +69,15 @@ func fakeServe(role string) int {
 			Self:     startup.Process{Path: self},
 			Version:  fakeVersion,
 			BindAddr: netip.MustParseAddr("127.0.0.1"),
-			sessions: testSessionsDir(os.Getenv),
+			Env:      ParseEnv(e),
+			sessions: testSessionsDir(userenv.ParseDirs(e)),
 		})
 	case "emu":
-		err = RunEmu(ctx, os.NewFile(3, "ipc"), log)
+		err = RunEmu(ctx, os.NewFile(3, "ipc"), log, sandbox.ParseAction(e))
 	case "proto":
 		err = fakeProto(os.NewFile(3, "ipc"))
 	case shellRole:
-		err = ExecShell(os.Args[2:])
+		err = ExecShell(os.Args[2:], e)
 	default:
 		err = fmt.Errorf("unknown role %q", role)
 	}
@@ -217,16 +228,16 @@ func TestTheSpawnerRunsASessionAndRebuildsEmu(t *testing.T) {
 	l := &Launcher{
 		Stdin: bytes.NewReader(line), Stdout: &stdout, Stderr: &stderr,
 		Self: startup.Process{Path: self},
-		Env: []string{
-			"PATH=" + os.Getenv("PATH"),
-			"HOME=" + home,
-			"XDG_STATE_HOME=" + state,
-			"XDG_RUNTIME_DIR=" + runtimeDir(t),
+		Env: envOf(
+			"PATH="+os.Getenv("PATH"),
+			"HOME="+home,
+			"XDG_STATE_HOME="+state,
+			"XDG_RUNTIME_DIR="+runtimeDir(t),
 			"SHELL=/bin/sh",
 			"SSH_CONNECTION=127.0.0.1 40000 127.0.0.1 22",
-		},
+		),
 	}
-	l.sessions = testSessionsDir(l.getenv)
+	l.sessions = testSessionsDir(l.Env.Dirs)
 	if err := l.Run(context.Background()); err != nil {
 		t.Fatalf("the launcher: %v\nstderr: %s\nlog:\n%s", err, stderr.String(), sessionLog(state))
 	}

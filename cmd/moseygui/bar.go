@@ -127,7 +127,7 @@ const barPad = unit.Dp(4)
 // shows as the host when the shell names none (titlebar.Host), and where
 // a new window opens (newwindow.go).
 func (w *window) SetRemote(host string) {
-	home, _ := os.UserHomeDir()
+	home := w.env.Dirs.Home
 	name, _ := os.Hostname()
 	w.mu.Lock()
 	defer w.mu.Unlock()

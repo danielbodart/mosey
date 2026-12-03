@@ -148,7 +148,6 @@ func bootstrapWith(t *testing.T, config string, badConfig bool, server string, s
 		line:   testLine(),
 		stderr: &r.stderr,
 		log:    slog.New(slog.NewTextHandler(&r.logged, &slog.HandlerOptions{Level: slog.LevelDebug})),
-		getenv: func(string) string { return "" },
 	}
 	r.line, _, r.err = b.run(context.Background())
 	return r
@@ -259,7 +258,6 @@ func TestLateSSHOutputGoesOnlyToTheLog(t *testing.T) {
 		line:   testLine(),
 		stderr: &stderr,
 		log:    slog.New(slog.NewTextHandler(&logged, nil)),
-		getenv: func(string) string { return "" },
 	}
 	if _, _, err := b.run(context.Background()); err != nil {
 		t.Fatal(err)

@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // MaxLogFile is where the client's log is rotated (bootstrap.md §7.4): at
@@ -24,17 +26,12 @@ type LogFile struct {
 }
 
 // LogPath is where the log goes: $XDG_STATE_HOME/mosey/client.log, by
-// default ~/.local/state/mosey/client.log.
-func LogPath(getenv func(string) string) (string, error) {
-	dir := getenv("XDG_STATE_HOME")
-	if dir == "" || !filepath.IsAbs(dir) {
-		home := getenv("HOME")
-		if home == "" {
-			return "", errors.New("neither XDG_STATE_HOME nor HOME is set")
-		}
-		dir = filepath.Join(home, ".local", "state")
+// default ~/.local/state/mosey/client.log, as d.State says.
+func LogPath(d userenv.Dirs) (string, error) {
+	if d.State == "" {
+		return "", errors.New("neither XDG_STATE_HOME nor HOME is set")
 	}
-	return filepath.Join(dir, "mosey", "client.log"), nil
+	return filepath.Join(d.State, "mosey", "client.log"), nil
 }
 
 // OpenLog opens the log for append, making its directory (0700) and file

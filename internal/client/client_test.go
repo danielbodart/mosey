@@ -9,28 +9,26 @@ import (
 	"testing"
 
 	"github.com/danielbodart/mosey/internal/bootstrap"
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
-func env(vars map[string]string) func(string) string {
-	return func(n string) string { return vars[n] }
+// testEnviron is the environment of a child a test starts: the test's own
+// PATH, so a stand-in script finds its tools, and extra.
+func testEnviron(extra ...string) userenv.Environ {
+	return userenv.New(append([]string{"PATH=" + os.Getenv("PATH")}, extra...))
 }
 
+// The state directory's fallbacks are userenv.ParseDirs's.
 func TestTheLogLivesInTheStateDirectory(t *testing.T) {
-	for _, c := range []struct {
-		vars map[string]string
-		want string
-	}{
-		{map[string]string{"XDG_STATE_HOME": "/s", "HOME": "/h"}, "/s/mosey/client.log"},
-		{map[string]string{"HOME": "/h"}, "/h/.local/state/mosey/client.log"},
-		{map[string]string{"XDG_STATE_HOME": "relative", "HOME": "/h"}, "/h/.local/state/mosey/client.log"},
-	} {
-		got, err := LogPath(env(c.vars))
-		if err != nil || got != c.want {
-			t.Errorf("%v: %q %v", c.vars, got, err)
-		}
+	got, err := LogPath(userenv.Dirs{State: "/s", Home: "/h"})
+	if err != nil || got != "/s/mosey/client.log" {
+		t.Errorf("%q %v", got, err)
 	}
-	if _, err := LogPath(env(nil)); err == nil {
-		t.Error("a path with no HOME")
+	if _, err := LogPath(userenv.Dirs{}); err == nil {
+		t.Error("a path with no state directory")
+	}
+	if got, err := HostsPath(userenv.Dirs{State: "/s"}); err != nil || got != "/s/mosey/upload-hosts" {
+		t.Errorf("%q %v", got, err)
 	}
 }
 

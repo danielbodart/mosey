@@ -237,21 +237,20 @@ func TestACommandIsRunByTheLoginShellWithDashC(t *testing.T) {
 
 func TestLoginShellPrefersSHELLThenPasswdThenBinSh(t *testing.T) {
 	passwd := "root:x:0:0::/root:/bin/sh\n# comment\ndan:x:1000:100:Dan:/home/dan:/bin/sh\nbroken:line\n"
-	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
 
-	shell, home := LoginShell(env(map[string]string{"SHELL": "/bin/sh", "HOME": "/h"}), strings.NewReader(passwd), 1000)
+	shell, home := LoginShell("/bin/sh", "/h", strings.NewReader(passwd), 1000)
 	if shell != "/bin/sh" || home != "/h" {
 		t.Errorf("SHELL and HOME: %s %s", shell, home)
 	}
-	shell, home = LoginShell(env(map[string]string{"SHELL": "relative/sh"}), strings.NewReader(passwd), 1000)
+	shell, home = LoginShell("", "", strings.NewReader(passwd), 1000)
 	if shell != "/bin/sh" || home != "/home/dan" {
 		t.Errorf("passwd: %s %s", shell, home)
 	}
-	shell, _ = LoginShell(env(map[string]string{"SHELL": "/nonexistent/shell"}), strings.NewReader("dan:x:1000:100::/home/dan:/nonexistent/zsh\n"), 1000)
+	shell, _ = LoginShell("/nonexistent/shell", "", strings.NewReader("dan:x:1000:100::/home/dan:/nonexistent/zsh\n"), 1000)
 	if shell != "/bin/sh" {
 		t.Errorf("fallback: %s", shell)
 	}
-	shell, home = LoginShell(env(nil), nil, 1000)
+	shell, home = LoginShell("", "", nil, 1000)
 	if shell != "/bin/sh" || home != "/" {
 		t.Errorf("nothing at all: %s %s", shell, home)
 	}

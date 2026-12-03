@@ -18,6 +18,7 @@ import (
 	"github.com/danielbodart/mosey/internal/bootstrap"
 	"github.com/danielbodart/mosey/internal/handshake"
 	"github.com/danielbodart/mosey/internal/ipc"
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // The attach socket and the resume exchange (server.md §2.6), with a fake
@@ -67,24 +68,14 @@ func TestAPrivateDirectoryIsTheUsersAloneAndNoLink(t *testing.T) {
 }
 
 func TestTheSessionsDirectoryFollowsXDGRuntimeDirElseTheUidUnderTmp(t *testing.T) {
-	env := func(kv ...string) func(string) string {
-		return func(k string) string {
-			for i := 0; i < len(kv); i += 2 {
-				if kv[i] == k {
-					return kv[i+1]
-				}
-			}
-			return ""
-		}
-	}
-	if got := sessionsDir(env("XDG_RUNTIME_DIR", "/run/user/7")); got != "/run/user/7/mosey" {
+	if got := sessionsDir(userenv.Dirs{Runtime: "/run/user/7", Temp: "/tmp"}); got != "/run/user/7/mosey" {
 		t.Errorf("with XDG_RUNTIME_DIR: %s", got)
 	}
-	if got, want := sessionsDir(env()), "/tmp/mosey-"+strconv.Itoa(os.Getuid()); got != want {
+	if got, want := sessionsDir(userenv.Dirs{Temp: "/tmp"}), "/tmp/mosey-"+strconv.Itoa(os.Getuid()); got != want {
 		t.Errorf("without: %s, want %s", got, want)
 	}
-	if got := sessionsDir(env("XDG_RUNTIME_DIR", "relative", "TMPDIR", "/var/tmp")); !strings.HasPrefix(got, "/var/tmp/mosey-") {
-		t.Errorf("a relative XDG_RUNTIME_DIR and TMPDIR: %s", got)
+	if got := sessionsDir(userenv.Dirs{Temp: "/var/tmp"}); !strings.HasPrefix(got, "/var/tmp/mosey-") {
+		t.Errorf("no runtime directory and TMPDIR: %s", got)
 	}
 }
 
@@ -192,7 +183,7 @@ func TestTheLauncherResumesThroughTheAttachSocket(t *testing.T) {
 	run := func(line []byte) (string, string, error) {
 		var stdout, stderr bytes.Buffer
 		l := &Launcher{Stdin: bytes.NewReader(line), Stdout: &stdout, Stderr: &stderr,
-			Env: []string{"XDG_RUNTIME_DIR=" + runtime}}
+			Env: envOf("XDG_RUNTIME_DIR=" + runtime)}
 		err := l.Run(t.Context())
 		return stdout.String(), stderr.String(), err
 	}
@@ -283,14 +274,9 @@ func TestTheSpawnerRefusesAResumeLineThatIsNotForIt(t *testing.T) {
 func TestTheListShowsEachSessionAndItsState(t *testing.T) {
 	runtime := runtimeDir(t)
 	base := filepath.Join(runtime, "mosey")
-	getenv := func(k string) string {
-		if k == "XDG_RUNTIME_DIR" {
-			return runtime
-		}
-		return ""
-	}
+	dirs := userenv.Dirs{Runtime: runtime, Temp: "/tmp"}
 	var out bytes.Buffer
-	if err := List(&out, getenv); err != nil || out.String() != "" {
+	if err := List(&out, dirs); err != nil || out.String() != "" {
 		t.Fatalf("%v %q", err, out.String())
 	}
 	sid := [16]byte{0xab, 0xcd}
@@ -306,7 +292,7 @@ func TestTheListShowsEachSessionAndItsState(t *testing.T) {
 	broken := [16]byte{0x01}
 	fakeSession(t, base, broken, func(f *os.File) { f.Write([]byte("MOSEY-SESSION v9 not a greeting\n")) })
 	out.Reset()
-	if err := List(&out, getenv); err != nil {
+	if err := List(&out, dirs); err != nil {
 		t.Fatal(err)
 	}
 	// s-ab has a peer in its greeting, and s-ef was started with a command;
@@ -331,12 +317,7 @@ func TestTheListShowsEachSessionAndItsState(t *testing.T) {
 func TestKillSendsHangupToTheNamedSessionOnly(t *testing.T) {
 	runtime := runtimeDir(t)
 	base := filepath.Join(runtime, "mosey")
-	getenv := func(k string) string {
-		if k == "XDG_RUNTIME_DIR" {
-			return runtime
-		}
-		return ""
-	}
+	dirs := userenv.Dirs{Runtime: runtime, Temp: "/tmp"}
 	asked := make(chan [16]byte, 2)
 	for _, sid := range [][16]byte{{0x11}, {0x22}} {
 		fakeSession(t, base, sid, func(f *os.File) {
@@ -370,7 +351,7 @@ func TestKillSendsHangupToTheNamedSessionOnly(t *testing.T) {
 		}
 	})
 	var out bytes.Buffer
-	if err := Kill(&out, getenv, "doomed"); err != nil || out.Len() != 0 {
+	if err := Kill(&out, dirs, "doomed"); err != nil || out.Len() != 0 {
 		t.Fatalf("kill: %v, %q", err, out.String())
 	}
 	select {
@@ -382,14 +363,14 @@ func TestKillSendsHangupToTheNamedSessionOnly(t *testing.T) {
 		t.Fatal("the session was never asked to hang up")
 	}
 	out.Reset()
-	if err := Kill(&out, getenv, "nothing"); !errors.Is(err, ErrNoSuchSession) {
+	if err := Kill(&out, dirs, "nothing"); !errors.Is(err, ErrNoSuchSession) {
 		t.Fatalf("kill of nothing: %v", err)
 	}
 	if e, err := bootstrap.ParseErrorLine(out.Bytes()); err != nil || e.Code != bootstrap.CodeSession {
 		t.Errorf("kill of nothing printed %q", out.String())
 	}
 	out.Reset()
-	err := Kill(&out, getenv, "elder")
+	err := Kill(&out, dirs, "elder")
 	if e, perr := bootstrap.ParseErrorLine(out.Bytes()); err == nil || perr != nil || e.Code != bootstrap.CodeAttach || e.Detail != "2-1" ||
 		!strings.Contains(err.Error(), "session elder speaks attach protocol 2; this mosey speaks 1") {
 		t.Errorf("kill of an attach-2 session: %v, %q", err, out.String())

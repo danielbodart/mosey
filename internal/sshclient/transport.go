@@ -5,13 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"os"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/danielbodart/mosey/internal/bootstrap"
 	"github.com/danielbodart/mosey/internal/sshconfig"
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // Transport is mosey's own SSH as a bootstrap.Transport (ssh.md §2.3).
@@ -28,8 +28,9 @@ type Transport struct {
 	// DialSocket connects to the agent socket that IdentityAgent names
 	// (ssh.md §6.1). Nil is a Unix-domain socket dial.
 	DialSocket func(path string) (net.Conn, error)
-	// Environ is the environment of a ProxyCommand. Nil is this process's.
-	Environ []string
+	// Environ is the environment of a ProxyCommand: the client's, as main
+	// read it. The zero Environ is an empty one, never this process's.
+	Environ userenv.Environ
 
 	// dial replaces the TCP dial in tests. Nil is net.Dialer.
 	dial func(ctx context.Context, addr string, timeout time.Duration) (net.Conn, error)
@@ -37,19 +38,21 @@ type Transport struct {
 
 var _ bootstrap.Transport = Transport{}
 
-// OS is the Transport of this process: the user's config files and the
-// agent at SSH_AUTH_SOCK (ssh.md §6.1), which signs for authentication
-// as ssh's agent does.
-func OS() Transport {
-	return Transport{Env: sshconfig.OSEnv(), DialAgent: dialAuthSock}
+// OS is the Transport of this process: the user's config files as env
+// finds them, the agent at SSH_AUTH_SOCK (ssh.md §6.1), which signs for
+// authentication as ssh's agent does, and environ for a ProxyCommand.
+// app parses each of them once, from what main read.
+func OS(env sshconfig.Env, agent userenv.Agent, environ userenv.Environ) Transport {
+	return Transport{Env: env, DialAgent: dialAuthSock(agent), Environ: environ}
 }
 
-func dialAuthSock() (net.Conn, error) {
-	sock := os.Getenv("SSH_AUTH_SOCK")
-	if sock == "" {
-		return nil, errors.New("SSH_AUTH_SOCK is not set")
+func dialAuthSock(agent userenv.Agent) func() (net.Conn, error) {
+	return func() (net.Conn, error) {
+		if agent.Socket == "" {
+			return nil, errors.New("SSH_AUTH_SOCK is not set")
+		}
+		return net.Dial("unix", agent.Socket)
 	}
-	return net.Dial("unix", sock)
 }
 
 // Resolve reads the user's config for dest, as `ssh -G` does, and writes

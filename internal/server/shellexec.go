@@ -4,6 +4,7 @@ import (
 	"os/exec"
 
 	"github.com/danielbodart/mosey/internal/startup"
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // shellRole is the role that starts the login shell: `mosey
@@ -23,9 +24,10 @@ import (
 // system.
 const shellRole = "shell"
 
-// ExecShell is the shell role: args are PATH and then ARGV. It returns
-// only if it fails.
-func ExecShell(args []string) error { return execShell(args) }
+// ExecShell is the shell role: args are PATH and then ARGV, and environ
+// is the environment it was started with (shellEnv's), which the shell
+// takes on. It returns only if it fails.
+func ExecShell(args []string, environ userenv.Environ) error { return execShell(args, environ) }
 
 // shellWrap is pty.Shell's Wrap: it starts the shell's command through
 // the shell role of this very mosey. It is nil where the role cannot

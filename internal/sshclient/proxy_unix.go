@@ -11,6 +11,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // proxyKillDelay is how long a ProxyCommand has to exit after SIGTERM
@@ -25,7 +27,7 @@ const proxyKillDelay = time.Second
 // reaches the user. With batch (R3's reconnect) it runs in a session of
 // its own with SSH_ASKPASS_REQUIRE=never, as OpenSSH's ssh runs it, so
 // nothing it starts can open /dev/tty or ask (bootstrap.md §9.2.2).
-func startProxy(command string, environ []string, batch bool, stderr io.Writer) (net.Conn, error) {
+func startProxy(command string, environ userenv.Environ, batch bool, stderr io.Writer) (net.Conn, error) {
 	toChild, ours, err := os.Pipe()
 	if err != nil {
 		return nil, err
@@ -39,13 +41,10 @@ func startProxy(command string, environ []string, batch bool, stderr io.Writer) 
 	cmd := exec.Command("/bin/sh", "-c", "exec "+command)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = toChild, fromChild, stderr
 	cmd.WaitDelay = proxyKillDelay
-	if environ == nil {
-		environ = os.Environ()
-	}
-	cmd.Env = environ
+	cmd.Env = environ.List()
 	if batch {
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-		cmd.Env = append(append([]string(nil), environ...), "SSH_ASKPASS_REQUIRE=never")
+		cmd.Env = append(cmd.Env, "SSH_ASKPASS_REQUIRE=never")
 	}
 	err = cmd.Start()
 	// The child has its own copies of its ends now.

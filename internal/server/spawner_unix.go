@@ -27,6 +27,7 @@ import (
 	"github.com/danielbodart/mosey/internal/pty"
 	"github.com/danielbodart/mosey/internal/screen"
 	"github.com/danielbodart/mosey/internal/startup"
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // Teardown grace periods (server.md §8) [derived].
@@ -58,8 +59,9 @@ type SpawnerConfig struct {
 	// BindAddr, if valid, is bound and advertised instead of what
 	// SSH_CONNECTION says, for tests.
 	BindAddr netip.Addr
-	// Environ is the spawner's environment, sshd's; nil is os.Environ().
-	Environ []string
+	// Env is what the spawner took from its environment, sshd's, which
+	// app parsed once from what main read.
+	Env Env
 	// LogDir overrides where the session log goes.
 	LogDir string
 	// IdleTimeout is how long a detached session lives before its shell is
@@ -99,9 +101,6 @@ func RunSpawner(ctx context.Context, ipcFD *os.File, cfg SpawnerConfig) error {
 	// (threat-model.md §4.10).
 	if err := setNotDumpable(); err != nil {
 		return err
-	}
-	if cfg.Environ == nil {
-		cfg.Environ = os.Environ()
 	}
 	cfg.platformDefaults()
 	if cfg.FirstPort == 0 && cfg.LastPort == 0 {
@@ -239,21 +238,12 @@ type ctlEvent struct {
 	err error
 }
 
-func (s *spawner) getenv(name string) string {
-	for i := len(s.cfg.Environ) - 1; i >= 0; i-- {
-		if k, v, ok := strings.Cut(s.cfg.Environ[i], "="); ok && k == name {
-			return v
-		}
-	}
-	return ""
-}
-
 // sessionsDir is where the session's attach socket goes (server.md §2.6).
 func (s *spawner) sessionsDir() string {
 	if s.cfg.sessions != "" {
 		return s.cfg.sessions
 	}
-	return sessionsDir(s.getenv)
+	return sessionsDir(s.cfg.Env.Dirs)
 }
 
 func (s *spawner) run(ctx context.Context, ipcFD *os.File) error {
@@ -312,7 +302,7 @@ func (s *spawner) bootstrap(ctx context.Context) error {
 	// The address the client's ssh reached is advertised and, unless it
 	// is loopback or link-local, bound (server.md §2.2).
 	var bindTo netip.Addr
-	s.advertised, bindTo = addresses(s.getenv("SSH_CONNECTION"))
+	s.advertised, bindTo = s.cfg.Env.Reached.Advertise, s.cfg.Env.Reached.Bind
 	if s.cfg.BindAddr.IsValid() {
 		s.advertised, bindTo = s.cfg.BindAddr, s.cfg.BindAddr
 	}
@@ -514,7 +504,7 @@ func (s *spawner) openLog() error {
 	dir := s.cfg.LogDir
 	if dir == "" {
 		var err error
-		if dir, err = logDir(s.getenv); err != nil {
+		if dir, err = logDir(s.cfg.Env.Dirs); err != nil {
 			return err
 		}
 	}
@@ -539,7 +529,7 @@ func (s *spawner) startRole(role string, sock *os.File, gen uint32) (*child, err
 	cmd := selfCommand(s.cfg.Self, "--serve="+role)
 	// Nothing a confused role could follow: no HOME, no SSH_AUTH_SOCK, no
 	// bus address (S4).
-	cmd.Env = roleEnv(s.cfg.Environ)
+	cmd.Env = roleEnv(s.cfg.Env.Environ)
 	cmd.Stderr = w
 	cmd.ExtraFiles = []*os.File{sock}
 	var wait func() *os.ProcessState
@@ -581,10 +571,10 @@ func (s *spawner) startRole(role string, sock *os.File, gen uint32) (*child, err
 
 // roleEnv is a role's whole environment: empty, or in a soak build the
 // soak's own knobs.
-func roleEnv(environ []string) []string {
+func roleEnv(environ userenv.Environ) []string {
 	env := []string{}
 	if soakBuild {
-		for _, kv := range environ {
+		for _, kv := range environ.List() {
 			if strings.HasPrefix(kv, "MOSEY_SOAK_") {
 				env = append(env, kv)
 			}
@@ -625,18 +615,18 @@ func (s *spawner) startEmu() (*os.File, error) {
 func (s *spawner) startShell(cl bootstrap.ClientLine, agentSock string, slave *os.File) error {
 	// The same passwd file as the launcher's -dir check, so both resolve
 	// a relative -dir against the same home.
-	path, home := shellAndHome(s.getenv, passwdFile)
+	path, home := shellAndHome(s.cfg.Env, passwdFile)
 	// The launcher checked -dir already; should it have gone since, the
 	// session fails rather than start somewhere the user did not ask.
 	dir, err := startDir(home, cl.Dir)
 	if err != nil {
 		return fmt.Errorf("the shell's directory: %w", err)
 	}
-	hop := hopDir(s.cfg.Environ, s.cfg.Self.Executable())
+	hop := hopDir(s.cfg.Env.Dirs.Home, s.cfg.Env.Path, s.cfg.Self.Executable())
 	if hop != "" {
 		s.log.Info("the server is ~/.local/bin/mosey: putting ~/.local/bin on the shell's PATH", "dir", hop)
 	}
-	proc, err := pty.Shell{Self: s.cfg.Self, Path: path, Dir: dir, Env: shellEnv(s.cfg.Environ, cl.Env, agentSock, hop, s.log), Command: cl.Command, Wrap: shellWrap(s.cfg.Self)}.Start(slave)
+	proc, err := pty.Shell{Self: s.cfg.Self, Path: path, Dir: dir, Env: shellEnv(s.cfg.Env.Environ.List(), cl.Env, agentSock, hop, s.log), Command: cl.Command, Wrap: shellWrap(s.cfg.Self)}.Start(slave)
 	if err != nil {
 		return fmt.Errorf("starting the shell %s: %w", path, err)
 	}

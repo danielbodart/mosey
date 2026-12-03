@@ -6,6 +6,8 @@ import (
 	"os"
 	"slices"
 	"testing"
+
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // With localhost there is no ssh (§2.2): the server binary is run
@@ -62,7 +64,7 @@ func TestALocalServerIsThisBinaryUnlessNamed(t *testing.T) {
 // the client may be running under: they would bind the session to that
 // login's address, and take the client's own agent for a forwarded one.
 func TestTheLocalLauncherDropsTheMarksOfAnSSHLogin(t *testing.T) {
-	got := localEnv([]string{"HOME=/h", "SSH_CONNECTION=1 2 3 4", "SSH_CLIENT=1 2 3", "SSH_TTY=/dev/pts/1", "SSH_AUTH_SOCK=/a", "XDG_RUNTIME_DIR=/r", "SSH_AUTH_SOCKET=kept"})
+	got := localEnv(userenv.New([]string{"HOME=/h", "SSH_CONNECTION=1 2 3 4", "SSH_CLIENT=1 2 3", "SSH_TTY=/dev/pts/1", "SSH_AUTH_SOCK=/a", "XDG_RUNTIME_DIR=/r", "SSH_AUTH_SOCKET=kept"}))
 	if want := []string{"HOME=/h", "XDG_RUNTIME_DIR=/r", "SSH_AUTH_SOCKET=kept"}; !slices.Equal(got, want) {
 		t.Errorf("%q, want %q", got, want)
 	}

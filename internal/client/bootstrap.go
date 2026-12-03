@@ -18,6 +18,7 @@ import (
 
 	"github.com/danielbodart/mosey/internal/agent"
 	"github.com/danielbodart/mosey/internal/bootstrap"
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // Timings of the bootstrap ssh after its line (bootstrap.md §4.3).
@@ -42,7 +43,7 @@ type spawn struct {
 	line   bootstrap.ClientLine
 	stderr io.Writer
 	log    *slog.Logger
-	getenv func(string) string
+	agent  userenv.Agent
 	// cfg is what the ssh config said, once run has read it.
 	cfg bootstrap.Config
 	// forward is the agent forwarding the bootstrap set up, or nil for
@@ -146,7 +147,7 @@ func (b *spawn) run(ctx context.Context) (bootstrap.CredentialLine, bootstrap.Co
 // ssh config to read.
 func (b *spawn) startLocalAgent() {
 	b.localAgent = ""
-	sock := b.getenv("SSH_AUTH_SOCK")
+	sock := b.agent.Socket
 	flag := b.ssh.Options.Agent
 	b.log.Info("agent forwarding", "local", true, "off", flag == 'a', "socket", sock)
 	switch {
@@ -169,7 +170,7 @@ func (b *spawn) startLocalAgent() {
 // agent from a variable that is not set says why there is none. It
 // returns the agent socket to forward, or "".
 func (b *spawn) sshAgent(cfg bootstrap.Config) string {
-	sock, on := bootstrap.AgentSocket(cfg, b.getenv)
+	sock, on := bootstrap.AgentSocket(cfg, b.agent, b.ssh.Environ)
 	fa := cfg.Get("forwardagent")
 	b.log.Info("agent forwarding", "config", fa, "wanted", on, "socket", sock)
 	b.ssh.ForwardAgent = on

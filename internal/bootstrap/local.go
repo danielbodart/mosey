@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // LocalDestination is the DESTINATION that is this machine, with no ssh
@@ -47,12 +49,7 @@ func LocalConfig() Config { return Config{"hostname": {localHost}} }
 // later client on another network could not reach the session; and the
 // client's own agent is not one that sshd forwarded, so a local session
 // has no ssh bind for it.
-var localEnvDrop = map[string]bool{
-	"SSH_CONNECTION": true,
-	"SSH_CLIENT":     true,
-	"SSH_TTY":        true,
-	"SSH_AUTH_SOCK":  true,
-}
+var localEnvDrop = []string{"SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY", "SSH_AUTH_SOCK"}
 
 // localCommand is the local launcher (§2.2): Server, or this very binary,
 // run as the launcher or a role, with the client's environment less
@@ -74,17 +71,11 @@ func (s SSH) localCommand(ctx context.Context) *exec.Cmd {
 	}
 	s.Self.Prepare(cmd)
 	cmd.WaitDelay = time.Second
-	cmd.Env = localEnv(os.Environ())
+	cmd.Env = localEnv(s.Environ)
 	return cmd
 }
 
 // localEnv is environ less localEnvDrop.
-func localEnv(environ []string) []string {
-	env := []string{}
-	for _, kv := range environ {
-		if name, _, _ := strings.Cut(kv, "="); !localEnvDrop[name] {
-			env = append(env, kv)
-		}
-	}
-	return env
+func localEnv(environ userenv.Environ) []string {
+	return environ.Without(localEnvDrop...).List()
 }

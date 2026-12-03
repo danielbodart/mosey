@@ -436,7 +436,7 @@ func TestABinaryWithAServerRunsNoServerRole(t *testing.T) {
 	// moseygui on Linux (G4): a role here would run unsandboxed or fail
 	// closed, so Main refuses before it starts one.
 	for _, arg := range []string{"--serve", "--serve=launcher", "--serve=emu"} {
-		if got := Main([]string{"moseygui", arg}, Options{Server: "/opt/mosey/mosey"}); got != client.StatusFailed {
+		if got := Main([]string{"moseygui", arg}, nil, Options{Server: "/opt/mosey/mosey"}); got != client.StatusFailed {
 			t.Errorf("Main(%s) with a server is %d, want %d", arg, got, client.StatusFailed)
 		}
 	}

@@ -15,6 +15,7 @@ import (
 
 	"github.com/danielbodart/mosey/internal/bootstrap"
 	"github.com/danielbodart/mosey/internal/ipc"
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // The attach socket (server.md §2.6): where a session's spawner listens for
@@ -44,18 +45,14 @@ const (
 // tmp_cleaner deletes regular files and empty directories in /tmp that
 // are older than 3 days, so the directory holds only sockets and
 // directories (lock.go).
-func sessionsDir(getenv func(string) string) string {
+func sessionsDir(d userenv.Dirs) string {
 	if runtime.GOOS == "darwin" {
 		return filepath.Join("/tmp", "mosey-"+strconv.Itoa(os.Getuid()))
 	}
-	if r := getenv("XDG_RUNTIME_DIR"); filepath.IsAbs(r) {
-		return filepath.Join(r, "mosey")
+	if d.Runtime != "" {
+		return filepath.Join(d.Runtime, "mosey")
 	}
-	tmp := getenv("TMPDIR")
-	if !filepath.IsAbs(tmp) {
-		tmp = "/tmp"
-	}
-	return filepath.Join(tmp, "mosey-"+strconv.Itoa(os.Getuid()))
+	return filepath.Join(d.Temp, "mosey-"+strconv.Itoa(os.Getuid()))
 }
 
 // sessionDir is a session's directory under base, named by its id in hex.

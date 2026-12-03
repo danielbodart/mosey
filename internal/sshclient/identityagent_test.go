@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/danielbodart/mosey/internal/bootstrap"
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // IdentityAgent selects the agent that signs (ssh.md §6.1): none is no
@@ -92,7 +93,7 @@ func TestResolveWritesIdentityAgentAndHostKeyAlias(t *testing.T) {
 	if c.Get("hostkeyalias") != "dan-phone" || c.Get("identityagent") != sock {
 		t.Fatalf("config %v", c)
 	}
-	if p, ok := bootstrap.AgentSocket(c, func(string) string { return "/ssh-auth-sock" }); !ok || p != sock {
+	if p, ok := bootstrap.AgentSocket(c, userenv.Agent{Socket: "/ssh-auth-sock"}, userenv.Environ{}); !ok || p != sock {
 		t.Fatalf("AgentSocket = %q %v, want %q", p, ok, sock)
 	}
 	s, err := fromConfig(c)

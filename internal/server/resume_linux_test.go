@@ -22,6 +22,7 @@ import (
 
 	"github.com/danielbodart/mosey/internal/bootstrap"
 	"github.com/danielbodart/mosey/internal/ipc"
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // The spawner's side of a resume (server.md §2.6), driven through its real
@@ -211,7 +212,7 @@ func (ss *stubSession) launchLine(cl bootstrap.ClientLine) (public []byte, resul
 	go func() {
 		var stdout, stderr bytes.Buffer
 		l := &Launcher{Stdin: bytes.NewReader(line), Stdout: &stdout, Stderr: &stderr,
-			Env: []string{"XDG_RUNTIME_DIR=" + ss.runtime}}
+			Env: envOf("XDG_RUNTIME_DIR=" + ss.runtime)}
 		err := l.Run(context.Background())
 		ch <- launchResult{public, stdout.String(), err}
 	}()
@@ -574,13 +575,8 @@ func TestKillHangsTheShellUp(t *testing.T) {
 	sid := [16]byte{0x5e, 9}
 	ss := startStubSession(t, sid)
 	ss.send(ipc.Attached{Credential: [8]byte{1}})
-	getenv := func(k string) string {
-		if k == "XDG_RUNTIME_DIR" {
-			return ss.runtime
-		}
-		return ""
-	}
-	if err := Kill(io.Discard, getenv, stubName); err != nil {
+	dirs := userenv.Dirs{Runtime: ss.runtime, Temp: "/tmp"}
+	if err := Kill(io.Discard, dirs, stubName); err != nil {
 		t.Fatal(err)
 	}
 	if !ss.shellHungUp(30 * time.Second) {
@@ -610,12 +606,7 @@ func TestHangupIfIdleChecksOwnershipAndIdleness(t *testing.T) {
 			return !busy, checkErr
 		},
 	}, 0)
-	getenv := func(k string) string {
-		if k == "XDG_RUNTIME_DIR" {
-			return ss.runtime
-		}
-		return ""
-	}
+	dirs := userenv.Dirs{Runtime: ss.runtime, Temp: "/tmp"}
 	cred1 := [8]byte{1}
 	cred2 := [8]byte{2}
 	ss.send(ipc.Attached{Credential: cred1})
@@ -625,7 +616,7 @@ func TestHangupIfIdleChecksOwnershipAndIdleness(t *testing.T) {
 
 	// Busy session: CloseIfIdle does not hang up.
 	setIdle(true, nil)
-	if err := CloseIfIdle(getenv, sid, cred1); err != nil {
+	if err := CloseIfIdle(dirs, sid, cred1); err != nil {
 		t.Fatalf("CloseIfIdle (busy): %v", err)
 	}
 	if g := ss.greetingOf(); g.State != bootstrap.SessionAttached {
@@ -634,7 +625,7 @@ func TestHangupIfIdleChecksOwnershipAndIdleness(t *testing.T) {
 
 	// Idle check error: fail safe, keep alive.
 	setIdle(false, errors.New("proc unavailable"))
-	if err := CloseIfIdle(getenv, sid, cred1); err != nil {
+	if err := CloseIfIdle(dirs, sid, cred1); err != nil {
 		t.Fatalf("CloseIfIdle (error): %v", err)
 	}
 	if g := ss.greetingOf(); g.State != bootstrap.SessionAttached {
@@ -647,7 +638,7 @@ func TestHangupIfIdleChecksOwnershipAndIdleness(t *testing.T) {
 	for g := ss.greetingOf(); g.Holder != cred2; g = ss.greetingOf() {
 		time.Sleep(10 * time.Millisecond)
 	}
-	if err := CloseIfIdle(getenv, sid, cred1); err != nil {
+	if err := CloseIfIdle(dirs, sid, cred1); err != nil {
 		t.Fatalf("CloseIfIdle (taken over): %v", err)
 	}
 	if g := ss.greetingOf(); g.Holder != cred2 {
@@ -655,7 +646,7 @@ func TestHangupIfIdleChecksOwnershipAndIdleness(t *testing.T) {
 	}
 
 	// Holder cred2 sends CloseIfIdle while idle: shell is hung up.
-	if err := CloseIfIdle(getenv, sid, cred2); err != nil {
+	if err := CloseIfIdle(dirs, sid, cred2); err != nil {
 		t.Fatalf("CloseIfIdle (idle holder): %v", err)
 	}
 	if !ss.shellHungUp(30 * time.Second) {

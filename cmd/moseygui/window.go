@@ -3,7 +3,6 @@ package main
 import (
 	"image"
 	"log"
-	"os"
 	"runtime/debug"
 	"sync"
 	"time"
@@ -21,6 +20,7 @@ import (
 	"github.com/danielbodart/mosey/internal/app"
 	"github.com/danielbodart/mosey/internal/client"
 	"github.com/danielbodart/mosey/internal/gui/desktop"
+	"github.com/danielbodart/mosey/internal/gui/guienv"
 	"github.com/danielbodart/mosey/internal/gui/keys"
 	"github.com/danielbodart/mosey/internal/gui/scrollback"
 	"github.com/danielbodart/mosey/internal/gui/theme"
@@ -126,6 +126,8 @@ type window struct {
 	// change them.
 	desk          desktop.Settings
 	buttonsForced bool
+	// env is what moseygui took from the environment its main read.
+	env guienv.Env
 	// active is the time of the last key, paste, new output or focus:
 	// the cursor's blink starts again from it (internal/gui/blink).
 	active time.Time
@@ -144,8 +146,13 @@ var (
 // draws (G7). The window knows them, so it needs no query.
 func (w *window) Colors() screen.Colors { return theme.Reported() }
 
-func newWindow() *window {
+// newWindow is the window, with what moseygui took from the environment
+// its main read. The harness settings are package-wide (keylog and
+// screenFile), set here once, before anything logs or draws.
+func newWindow(g guienv.Env) *window {
+	keylog, screenFile = g.Keylog, g.Screen
 	w := &window{
+		env:     g,
 		keys:    keys.NewQueue(),
 		resized: make(chan struct{}, 1),
 		sized:   make(chan struct{}),
@@ -156,8 +163,8 @@ func newWindow() *window {
 	// that wins over the desktop's. The harness's headless sway has no
 	// settings portal, so without it the harness sees only GNOME's
 	// default, a close button (scripts/gui-smoke.sh).
-	if v, ok := os.LookupEnv("MOSEYGUI_BUTTONS"); ok {
-		w.desk.Set(desktopWM, buttonLayout, v)
+	if g.ButtonsSet {
+		w.desk.Set(desktopWM, buttonLayout, g.Buttons)
 		w.buttonsForced = true
 	}
 	return w
@@ -222,7 +229,7 @@ func (w *window) Open() (terminal.Terminal, client.Painter, error) {
 	// Gio fork asks the compositor for client-side decorations (G14).
 	w.w.Option(gioapp.Title("Mosey Terminal"), gioapp.Size(unit.Dp(800), unit.Dp(480)), gioapp.Decorated(false))
 	go w.loop()
-	if err := watchDesktop(w.setDesktop); err != nil {
+	if err := watchDesktop(w.env, w.setDesktop); err != nil {
 		keylogf("desktop settings: %v", err)
 	}
 	<-w.sized

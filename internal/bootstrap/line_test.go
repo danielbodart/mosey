@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 func key(fill byte) []byte { return bytes.Repeat([]byte{fill}, PublicKeySize) }
@@ -550,7 +552,11 @@ func TestClientEnvKeepsOnlyWhatTheLineCanCarry(t *testing.T) {
 		"LC_TIME":     strings.Repeat("x", 65),
 		"HOME":        "/home/me",
 	}
-	env, dropped := ClientEnv(func(n string) string { return vars[n] })
+	var list []string
+	for k, v := range vars {
+		list = append(list, k+"="+v)
+	}
+	env, dropped := ClientEnv(userenv.New(list))
 	if len(env) != 3 || env["TERM"] != "xterm-256color" || env["LANG"] != "en_GB.UTF-8" || env["VTE_VERSION"] != "8401" {
 		t.Errorf("env %v", env)
 	}

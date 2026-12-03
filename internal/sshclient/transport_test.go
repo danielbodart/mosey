@@ -12,6 +12,7 @@ import (
 
 	"github.com/danielbodart/mosey/internal/bootstrap"
 	"github.com/danielbodart/mosey/internal/sshconfig"
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // testEnv is an sshconfig.Env with home in a temp directory and no
@@ -63,7 +64,7 @@ func TestResolveWritesTheKeywordsThatSSHGPrints(t *testing.T) {
 		t.Fatalf("got  %v\nwant %v", c, want)
 	}
 	// AgentSocket reads it as it reads ssh -G's output: SSH_AUTH_SOCK.
-	if p, ok := bootstrap.AgentSocket(c, func(string) string { return "/agent" }); !ok || p != "/agent" {
+	if p, ok := bootstrap.AgentSocket(c, userenv.Agent{Socket: "/agent"}, userenv.Environ{}); !ok || p != "/agent" {
 		t.Fatalf("AgentSocket = %q %v", p, ok)
 	}
 	got, err := fromConfig(c)
