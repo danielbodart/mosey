@@ -59,12 +59,13 @@ func serveRole(arg string) (role string, ok bool) {
 
 // runServer runs `mosey --serve[=role]`: args are the arguments, the
 // --serve flag first, and e the environment main read, which each role
-// parses once into what it needs.
-func runServer(o Options, role string, self startup.Process, args []string, e userenv.Environ) {
+// parses once into what it needs. h is the host facts main read: each
+// role takes only the facts it needs.
+func runServer(o Options, role string, self startup.Process, args []string, e userenv.Environ, h userenv.Host) {
 	if role == "protocol" || role == "install" {
 		// Neither needs the executable's path, and install runs from a
 		// file that is about to be renamed.
-		runOneShot(role, args, userenv.ParseDirs(e))
+		runOneShot(role, args, userenv.ParseDirs(e), h.UID)
 		return
 	}
 	if role == "shell" {
@@ -89,7 +90,7 @@ func runServer(o Options, role string, self startup.Process, args []string, e us
 			Stdout: os.Stdout,
 			Stderr: os.Stderr,
 			Self:   self,
-			Env:    server.ParseEnv(e),
+			Env:    server.ParseEnv(e, h.UID),
 		}).Run(ctx)
 		if err != nil {
 			// Run has told the client and the user already.
@@ -100,16 +101,16 @@ func runServer(o Options, role string, self startup.Process, args []string, e us
 		err = server.RunSpawner(ctx, os.NewFile(ipcFD, "ipc"), server.SpawnerConfig{
 			Self:    self,
 			Version: o.Version,
-			Env:     server.ParseEnv(e),
+			Env:     server.ParseEnv(e, h.UID),
 		})
 	case "proto":
-		err = server.RunProto(ctx, os.NewFile(ipcFD, "ipc"), log, sandbox.ParseAction(e))
+		err = server.RunProto(ctx, os.NewFile(ipcFD, "ipc"), log, sandbox.ParseAction(e), h.Name)
 	case "emu":
 		err = server.RunEmu(ctx, os.NewFile(ipcFD, "ipc"), log, sandbox.ParseAction(e))
 	case "list":
 		// The user's sessions on this host, for mosey -list
 		// (bootstrap.md §9.4).
-		if err := server.List(os.Stdout, userenv.ParseDirs(e)); err != nil {
+		if err := server.List(os.Stdout, userenv.ParseDirs(e), h.UID); err != nil {
 			failServer(err)
 		}
 		return
@@ -120,7 +121,7 @@ func runServer(o Options, role string, self startup.Process, args []string, e us
 			fmt.Fprintln(os.Stderr, "mosey --serve=kill: one session name, please")
 			os.Exit(2)
 		}
-		err := server.Kill(os.Stdout, userenv.ParseDirs(e), args[1])
+		err := server.Kill(os.Stdout, userenv.ParseDirs(e), h.UID, args[1])
 		if errors.Is(err, server.ErrNoSuchSession) {
 			os.Exit(1)
 		}
@@ -142,7 +143,7 @@ func runServer(o Options, role string, self startup.Process, args []string, e us
 
 // runOneShot runs the roles the probe and the upload run (D7,
 // bootstrap.md §4.7): they start nothing and hold no secret.
-func runOneShot(role string, args []string, dirs userenv.Dirs) {
+func runOneShot(role string, args []string, dirs userenv.Dirs, uid int) {
 	switch role {
 	case "protocol":
 		// The probe's question of ~/.local/bin/mosey: does it speak the
@@ -152,7 +153,7 @@ func runOneShot(role string, args []string, dirs userenv.Dirs) {
 	case "install":
 		// Run from the copy the client just uploaded, which puts itself
 		// at ~/.local/bin/mosey (bootstrap.md §4.7.7).
-		if err := install.Run(args[1:], dirs.Home, os.Getuid()); err != nil {
+		if err := install.Run(args[1:], dirs.Home, uid); err != nil {
 			fmt.Fprintln(os.Stderr, "mosey --serve=install:", err)
 			os.Exit(1)
 		}

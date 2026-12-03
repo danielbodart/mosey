@@ -576,7 +576,7 @@ func TestKillHangsTheShellUp(t *testing.T) {
 	ss := startStubSession(t, sid)
 	ss.send(ipc.Attached{Credential: [8]byte{1}})
 	dirs := userenv.Dirs{Runtime: ss.runtime, Temp: "/tmp"}
-	if err := Kill(io.Discard, dirs, stubName); err != nil {
+	if err := Kill(io.Discard, dirs, os.Getuid(), stubName); err != nil {
 		t.Fatal(err)
 	}
 	if !ss.shellHungUp(30 * time.Second) {
@@ -616,7 +616,7 @@ func TestHangupIfIdleChecksOwnershipAndIdleness(t *testing.T) {
 
 	// Busy session: CloseIfIdle does not hang up.
 	setIdle(true, nil)
-	if err := CloseIfIdle(dirs, sid, cred1); err != nil {
+	if err := CloseIfIdle(dirs, os.Getuid(), sid, cred1); err != nil {
 		t.Fatalf("CloseIfIdle (busy): %v", err)
 	}
 	if g := ss.greetingOf(); g.State != bootstrap.SessionAttached {
@@ -625,7 +625,7 @@ func TestHangupIfIdleChecksOwnershipAndIdleness(t *testing.T) {
 
 	// Idle check error: fail safe, keep alive.
 	setIdle(false, errors.New("proc unavailable"))
-	if err := CloseIfIdle(dirs, sid, cred1); err != nil {
+	if err := CloseIfIdle(dirs, os.Getuid(), sid, cred1); err != nil {
 		t.Fatalf("CloseIfIdle (error): %v", err)
 	}
 	if g := ss.greetingOf(); g.State != bootstrap.SessionAttached {
@@ -638,7 +638,7 @@ func TestHangupIfIdleChecksOwnershipAndIdleness(t *testing.T) {
 	for g := ss.greetingOf(); g.Holder != cred2; g = ss.greetingOf() {
 		time.Sleep(10 * time.Millisecond)
 	}
-	if err := CloseIfIdle(dirs, sid, cred1); err != nil {
+	if err := CloseIfIdle(dirs, os.Getuid(), sid, cred1); err != nil {
 		t.Fatalf("CloseIfIdle (taken over): %v", err)
 	}
 	if g := ss.greetingOf(); g.Holder != cred2 {
@@ -646,7 +646,7 @@ func TestHangupIfIdleChecksOwnershipAndIdleness(t *testing.T) {
 	}
 
 	// Holder cred2 sends CloseIfIdle while idle: shell is hung up.
-	if err := CloseIfIdle(dirs, sid, cred2); err != nil {
+	if err := CloseIfIdle(dirs, os.Getuid(), sid, cred2); err != nil {
 		t.Fatalf("CloseIfIdle (idle holder): %v", err)
 	}
 	if !ss.shellHungUp(30 * time.Second) {

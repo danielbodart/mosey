@@ -112,8 +112,8 @@ func TestAnEmuOverItsJetsamLimitIsToldApartFromAKill(t *testing.T) {
 // XDG_RUNTIME_DIR nor TMPDIR moves it (server.md §10).
 func TestTheSessionsDirectoryOnMacOSIsAlwaysUnderTmp(t *testing.T) {
 	d := userenv.Dirs{Runtime: "/run/user/501", Temp: "/var/folders/ab/cdefgh/T/"}
-	want := "/tmp/mosey-" + strconv.Itoa(os.Getuid())
-	if got := sessionsDir(d); got != want {
+	const want = "/tmp/mosey-501"
+	if got := sessionsDir(d, 501); got != want {
 		t.Errorf("sessionsDir is %s, not %s", got, want)
 	}
 }

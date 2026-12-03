@@ -31,7 +31,7 @@ func TestTheDefaultIdentityFilesAgreeWithSSHG(t *testing.T) {
 	if err := os.WriteFile(config, []byte("UserKnownHostsFile none\nGlobalKnownHostsFile none\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	env := OSEnv("", "", nil)
+	env := hostEnv()
 	env.Home, env.LocalUser, env.System = t.TempDir(), local, ""
 	r, err := Resolve(Request{Destination: "h", Args: []string{"-F", config}}, env)
 	if err != nil {
@@ -64,7 +64,7 @@ func TestShellCharactersAreRefusedAsSSHRefusesThem(t *testing.T) {
 	if err := os.WriteFile(config, []byte("ProxyCommand nc %h %p %r\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	env := OSEnv("", "", nil)
+	env := hostEnv()
 	env.Home, env.LocalUser, env.System = t.TempDir(), local, ""
 	for c := byte('!'); c <= '~'; c++ {
 		s := string(c)

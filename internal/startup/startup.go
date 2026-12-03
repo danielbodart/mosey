@@ -25,7 +25,8 @@ type Process struct {
 
 // Detect is this process's Process and its arguments, program first, from
 // the operating system's goos (runtime.GOOS), the running image exe
-// (os.Executable, "" if unknown) and argv (os.Args). Path is "" if this
+// (os.Executable, "" if unknown), the working directory dir (os.Getwd,
+// "" if unknown) and argv (os.Args). main reads exe, dir and argv. Path is "" if this
 // program's file cannot be found; whoever needs it says so.
 //
 // The linker shows in the running image, whatever argv[0] says. A person
@@ -33,7 +34,7 @@ type Process struct {
 // termux-exec 1.x keeps mosey's own path there (Dan's phone, 2026-11-27):
 // argv is [mosey, mosey, ARGS...] and only exe names the linker. argv[0]
 // is still asked when exe is unknown.
-func Detect(goos, exe string, argv []string) (Process, []string) {
+func Detect(goos, exe, dir string, argv []string) (Process, []string) {
 	if goos == "android" && len(argv) >= 2 {
 		loader := ""
 		switch {
@@ -43,14 +44,10 @@ func Detect(goos, exe string, argv []string) (Process, []string) {
 			loader = argv[0]
 		}
 		if loader != "" {
-			// The linker took mosey's path as given; made absolute now,
-			// while the working directory is still the one it was given
-			// in.
-			path, err := filepath.Abs(argv[1])
-			if err != nil {
-				path = ""
-			}
-			return Process{Path: path, Loader: loader}, argv[1:]
+			// The linker took mosey's path as given. It is made absolute
+			// against the working directory that main read at the start,
+			// the one the path was given in.
+			return Process{Path: absolute(dir, argv[1]), Loader: loader}, argv[1:]
 		}
 	}
 	p := Process{Path: exe}
@@ -58,6 +55,19 @@ func Detect(goos, exe string, argv []string) (Process, []string) {
 		p.Image = "/proc/self/exe"
 	}
 	return p, argv
+}
+
+// absolute is path made absolute against dir, and cleaned as
+// filepath.Abs cleans it. It is "" if path is relative and dir is not
+// absolute.
+func absolute(dir, path string) string {
+	if filepath.IsAbs(path) {
+		return filepath.Clean(path)
+	}
+	if !filepath.IsAbs(dir) {
+		return ""
+	}
+	return filepath.Join(dir, path)
 }
 
 // isLinker says whether file is Android's dynamic linker, by its name.

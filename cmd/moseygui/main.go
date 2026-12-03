@@ -30,6 +30,7 @@ package main
 
 import (
 	"os"
+	"os/user"
 
 	gioapp "gioui.org/app"
 
@@ -42,15 +43,34 @@ import (
 // says so rather than claim a release.
 var version = "dev"
 
-// main reads the environment and the arguments, as only a main does
-// (CLAUDE.md, Style), and gives them to the window and to app.Main, which
-// parse them.
+// main reads the environment, the arguments and the host facts, as only
+// a main does (CLAUDE.md, Style), and gives them to the window and to
+// app.Main, which parse them.
 func main() {
-	environ := os.Environ()
-	w := newWindow(guienv.Parse(userenv.New(environ)))
+	environ, host := os.Environ(), readHost()
+	w := newWindow(guienv.Parse(userenv.New(environ)), host)
 	go func() {
-		os.Exit(app.Main(os.Args, environ, app.Options{Version: version, Frontend: w, Server: serverBinary()}))
+		os.Exit(app.Main(os.Args, environ, host, app.Options{Version: version, Frontend: w, Server: serverBinary(host.Executable)}))
 	}()
 	// Gio's event loop must own the main goroutine.
 	gioapp.Main()
+}
+
+// readHost reads each host fact once, as cmd/mosey's main does. A fact
+// that it cannot read stays at its zero value.
+func readHost() userenv.Host {
+	h := userenv.Host{UID: os.Getuid()}
+	if name, err := os.Hostname(); err == nil {
+		h.Name = name
+	}
+	if dir, err := os.Getwd(); err == nil {
+		h.Dir = dir
+	}
+	if exe, err := os.Executable(); err == nil {
+		h.Executable = exe
+	}
+	if u, err := user.Current(); err == nil {
+		h.User = u.Username
+	}
+	return h
 }

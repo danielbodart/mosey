@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"image"
 	"image/color"
-	"os"
 	"slices"
 
 	gioapp "gioui.org/app"
@@ -127,8 +126,7 @@ const barPad = unit.Dp(4)
 // shows as the host when the shell names none (titlebar.Host), and where
 // a new window opens (newwindow.go).
 func (w *window) SetRemote(host string) {
-	home := w.env.Dirs.Home
-	name, _ := os.Hostname()
+	home, name := w.env.Dirs.Home, w.host.Name
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.remote, w.here = host, name

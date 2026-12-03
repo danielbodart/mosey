@@ -52,12 +52,6 @@ func TestAClaimIsTheNameOrItsFirstLabelOrNothing(t *testing.T) {
 	}
 }
 
-func TestOwnIsAValidClaimOrNothing(t *testing.T) {
-	if h := Own(); h != "" && !ValidClaim(h) {
-		t.Fatalf("Own() = %q", h)
-	}
-}
-
 func TestALabelNeverShowsTheNameWithoutTheAddress(t *testing.T) {
 	if got := Label("blade", "192.168.1.20"); got != "blade (192.168.1.20)" {
 		t.Errorf("got %q", got)

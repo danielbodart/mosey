@@ -51,8 +51,9 @@ func testSessionsDir(d userenv.Dirs) string {
 
 // envOf is the Env main would parse from kv, for a launcher a test runs:
 // the launcher passes its environment on to a spawner, a process of its
-// own, so the strings are the point.
-func envOf(kv ...string) Env { return ParseEnv(userenv.New(kv)) }
+// own, so the strings are the point. The uid is this test's own, since
+// the launcher's sessions are this user's.
+func envOf(kv ...string) Env { return ParseEnv(userenv.New(kv), os.Getuid()) }
 
 // fakeServe is `Self --serve=ROLE` when Self is this test binary: the
 // test binary's stand-in for main, so it reads its own environment, as
@@ -69,7 +70,7 @@ func fakeServe(role string) int {
 			Self:     startup.Process{Path: self},
 			Version:  fakeVersion,
 			BindAddr: netip.MustParseAddr("127.0.0.1"),
-			Env:      ParseEnv(e),
+			Env:      ParseEnv(e, os.Getuid()),
 			sessions: testSessionsDir(userenv.ParseDirs(e)),
 		})
 	case "emu":

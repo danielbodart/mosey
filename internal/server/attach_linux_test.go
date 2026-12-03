@@ -7,7 +7,6 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -68,13 +67,13 @@ func TestAPrivateDirectoryIsTheUsersAloneAndNoLink(t *testing.T) {
 }
 
 func TestTheSessionsDirectoryFollowsXDGRuntimeDirElseTheUidUnderTmp(t *testing.T) {
-	if got := sessionsDir(userenv.Dirs{Runtime: "/run/user/7", Temp: "/tmp"}); got != "/run/user/7/mosey" {
+	if got := sessionsDir(userenv.Dirs{Runtime: "/run/user/7", Temp: "/tmp"}, 7); got != "/run/user/7/mosey" {
 		t.Errorf("with XDG_RUNTIME_DIR: %s", got)
 	}
-	if got, want := sessionsDir(userenv.Dirs{Temp: "/tmp"}), "/tmp/mosey-"+strconv.Itoa(os.Getuid()); got != want {
+	if got, want := sessionsDir(userenv.Dirs{Temp: "/tmp"}, 7), "/tmp/mosey-7"; got != want {
 		t.Errorf("without: %s, want %s", got, want)
 	}
-	if got := sessionsDir(userenv.Dirs{Temp: "/var/tmp"}); !strings.HasPrefix(got, "/var/tmp/mosey-") {
+	if got, want := sessionsDir(userenv.Dirs{Temp: "/var/tmp"}, 7), "/var/tmp/mosey-7"; got != want {
 		t.Errorf("no runtime directory and TMPDIR: %s", got)
 	}
 }
@@ -276,7 +275,7 @@ func TestTheListShowsEachSessionAndItsState(t *testing.T) {
 	base := filepath.Join(runtime, "mosey")
 	dirs := userenv.Dirs{Runtime: runtime, Temp: "/tmp"}
 	var out bytes.Buffer
-	if err := List(&out, dirs); err != nil || out.String() != "" {
+	if err := List(&out, dirs, os.Getuid()); err != nil || out.String() != "" {
 		t.Fatalf("%v %q", err, out.String())
 	}
 	sid := [16]byte{0xab, 0xcd}
@@ -292,7 +291,7 @@ func TestTheListShowsEachSessionAndItsState(t *testing.T) {
 	broken := [16]byte{0x01}
 	fakeSession(t, base, broken, func(f *os.File) { f.Write([]byte("MOSEY-SESSION v9 not a greeting\n")) })
 	out.Reset()
-	if err := List(&out, dirs); err != nil {
+	if err := List(&out, dirs, os.Getuid()); err != nil {
 		t.Fatal(err)
 	}
 	// s-ab has a peer in its greeting, and s-ef was started with a command;
@@ -351,7 +350,7 @@ func TestKillSendsHangupToTheNamedSessionOnly(t *testing.T) {
 		}
 	})
 	var out bytes.Buffer
-	if err := Kill(&out, dirs, "doomed"); err != nil || out.Len() != 0 {
+	if err := Kill(&out, dirs, os.Getuid(), "doomed"); err != nil || out.Len() != 0 {
 		t.Fatalf("kill: %v, %q", err, out.String())
 	}
 	select {
@@ -363,14 +362,14 @@ func TestKillSendsHangupToTheNamedSessionOnly(t *testing.T) {
 		t.Fatal("the session was never asked to hang up")
 	}
 	out.Reset()
-	if err := Kill(&out, dirs, "nothing"); !errors.Is(err, ErrNoSuchSession) {
+	if err := Kill(&out, dirs, os.Getuid(), "nothing"); !errors.Is(err, ErrNoSuchSession) {
 		t.Fatalf("kill of nothing: %v", err)
 	}
 	if e, err := bootstrap.ParseErrorLine(out.Bytes()); err != nil || e.Code != bootstrap.CodeSession {
 		t.Errorf("kill of nothing printed %q", out.String())
 	}
 	out.Reset()
-	err := Kill(&out, dirs, "elder")
+	err := Kill(&out, dirs, os.Getuid(), "elder")
 	if e, perr := bootstrap.ParseErrorLine(out.Bytes()); err == nil || perr != nil || e.Code != bootstrap.CodeAttach || e.Detail != "2-1" ||
 		!strings.Contains(err.Error(), "session elder speaks attach protocol 2; this mosey speaks 1") {
 		t.Errorf("kill of an attach-2 session: %v, %q", err, out.String())

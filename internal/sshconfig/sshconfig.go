@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"net"
 	"os"
-	osuser "os/user"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -42,22 +41,11 @@ type Env struct {
 	LocalHost string
 }
 
-// OSEnv is the Env of this process: the files on disk and
-// /etc/ssh/ssh_config, with home ($HOME), user ($USER, the name if the
-// user database has none) and lookupEnv (the environment main read)
-// from app, which parsed them once. ssh takes the home directory from
-// the password database. mosey takes $HOME, because Android has no
-// password database for the app (ssh.md §3.2) [choice].
-func OSEnv(home, user string, lookupEnv func(string) (string, bool)) Env {
-	name := user
-	if u, err := osuser.Current(); err == nil {
-		name = u.Username
-	}
-	e := Env{Home: home, LocalUser: name, ReadFile: readBounded, Glob: filepath.Glob, System: "/etc/ssh/ssh_config", LookupEnv: lookupEnv}
-	if uid := os.Getuid(); uid >= 0 {
-		e.UID = strconv.Itoa(uid)
-	}
-	e.LocalHost, _ = os.Hostname()
+// OSEnv is e with this machine's files: the files on disk and
+// /etc/ssh/ssh_config. app sets the other fields once, from the
+// environment and the host facts that main read.
+func OSEnv(e Env) Env {
+	e.ReadFile, e.Glob, e.System = readBounded, filepath.Glob, "/etc/ssh/ssh_config"
 	return e
 }
 

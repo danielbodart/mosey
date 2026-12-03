@@ -88,32 +88,30 @@ type Frontend interface {
 // Main is the mosey command: the server roles (--serve), or the client.
 // It returns the exit status; a server role exits by itself.
 //
-// args and environ are os.Args and os.Environ, which main reads and
-// nothing else does (CLAUDE.md, Style). Each is parsed here once, into
-// the typed values the packages below take: the arguments by parseArgs or
-// the role, the environment by parseClientEnv or, for a role, the parse
-// of each concern it needs (userenv, server.ParseEnv, sandbox.ParseAction).
-func Main(args, environ []string, o Options) int {
+// args and environ are os.Args and os.Environ, and h the host facts,
+// which main reads and nothing else does (CLAUDE.md, Style). Each is
+// parsed here once, into the typed values the packages below take: the
+// arguments by parseArgs or the role, the environment by parseClientEnv
+// or, for a role, the parse of each concern it needs (userenv,
+// server.ParseEnv, sandbox.ParseAction). Each package gets only the host
+// facts it needs.
+func Main(args, environ []string, h userenv.Host, o Options) int {
 	e := userenv.New(environ)
 	// Once, here, and handed to whatever starts a program or reads mosey's
 	// own file: on Android a linker may stand in front of mosey
 	// (internal/startup).
-	exe, err := os.Executable()
-	if err != nil {
-		exe = ""
-	}
-	self, args := startup.Detect(runtime.GOOS, exe, args)
+	self, args := startup.Detect(runtime.GOOS, h.Executable, h.Dir, args)
 	if len(args) > 1 {
 		if role, ok := serveRole(args[1]); ok {
 			if o.Server != "" {
 				fmt.Fprintf(os.Stderr, "mosey: this binary runs no server roles: %s does\n", o.Server)
 				return client.StatusFailed
 			}
-			runServer(o, role, self, args[1:], e)
+			runServer(o, role, self, args[1:], e, h)
 			return 0
 		}
 	}
-	return runClient(o, clientSelf(o, self), args[1:], e)
+	return runClient(o, clientSelf(o, self), args[1:], e, h)
 }
 
 // clientSelf is the mosey the client runs as a local session's server
@@ -373,9 +371,9 @@ func (a agentLetter) Set(v string) error {
 	return nil
 }
 
-func runClient(o Options, self startup.Process, args []string, e userenv.Environ) int {
+func runClient(o Options, self startup.Process, args []string, e userenv.Environ, h userenv.Host) int {
 	ce := parseClientEnv(e)
-	c, err := parseArgs(args, currentOrigin(ce.from))
+	c, err := parseArgs(args, newOrigin(ce.from, h))
 	if err != nil {
 		var u *bootstrap.UsageError
 		if errors.As(err, &u) {
@@ -387,7 +385,7 @@ func runClient(o Options, self startup.Process, args []string, e userenv.Environ
 	c.ssh.Self = self
 	c.ssh.Environ = ce.environ
 	// mosey's own SSH is the only SSH (D6 as amended 2026-12-03).
-	c.ssh.Transport = sshclient.OS(sshconfig.OSEnv(ce.sshHome, ce.login.User, ce.environ.Lookup), ce.agent, ce.environ)
+	c.ssh.Transport = sshclient.OS(sshconfig.OSEnv(sshEnv(ce, h)), ce.agent, ce.environ)
 	if c.help {
 		fmt.Print(usage)
 		return 0
@@ -442,7 +440,7 @@ func runClient(o Options, self startup.Process, args []string, e userenv.Environ
 	var closeIfIdle func([16]byte, [8]byte)
 	if c.closeIfIdle {
 		closeIfIdle = func(sid [16]byte, cred [8]byte) {
-			if err := server.CloseIfIdle(ce.dirs, sid, cred); err != nil {
+			if err := server.CloseIfIdle(ce.dirs, h.UID, sid, cred); err != nil {
 				log.Warn("close-if-idle", "err", err)
 			}
 		}
@@ -461,7 +459,7 @@ func runClient(o Options, self startup.Process, args []string, e userenv.Environ
 		LineEnv:      ce.lineEnv,
 		Agent:        ce.agent,
 		Dirs:         ce.dirs,
-		Host:         hostname.Own(),
+		Host:         hostname.Claim(h.Name),
 		Attach:       c.attach,
 		Name:         c.name,
 		Dir:          c.dir,

@@ -259,7 +259,7 @@ func TestSessionsThroughRealSSH(t *testing.T) {
 // name travels the whole way: the ClientLine, the spawner, proto's Mint,
 // and the REVOKED frame (transport.md §8.3).
 func takenOverFromHere() string {
-	if h := hostname.Own(); h != "" {
+	if h := ownClaim(); h != "" {
 		return "session taken over from " + h + " (127.0.0.1) at "
 	}
 	return "session taken over from 127.0.0.1 at "
@@ -268,4 +268,14 @@ func takenOverFromHere() string {
 // peerHere is -list's PEER for a client on this machine, as a regular
 // expression: its claimed name beside loopback, or loopback alone when it
 // claims none (bootstrap.md §9.4).
-var peerHere = regexp.QuoteMeta(hostname.Label(hostname.Own(), "127.0.0.1"))
+var peerHere = regexp.QuoteMeta(hostname.Label(ownClaim(), "127.0.0.1"))
+
+// ownClaim is the name a client on this machine claims: what mosey's
+// main reads, as app makes a claim of it.
+func ownClaim() string {
+	name, err := os.Hostname()
+	if err != nil {
+		return ""
+	}
+	return hostname.Claim(name)
+}

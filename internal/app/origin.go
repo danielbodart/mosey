@@ -7,11 +7,12 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/danielbodart/mosey/internal/bootstrap"
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // origin is where the terminal started this client: what decides the
 // implicit directory, and with MOSEY_FROM the host, of a session it
-// creates (bootstrap.md §9.2.4). It is read once, in runClient, so that
+// creates (bootstrap.md §9.2.4). It is made once, in runClient, so that
 // parseArgs stays a pure function of it.
 type origin struct {
 	// wd is the client's working directory, "" if it cannot be had or
@@ -26,19 +27,20 @@ type origin struct {
 	hostname string
 }
 
-// currentOrigin reads this process's origin, with from, MOSEY_FROM as
-// main read it.
-func currentOrigin(from string) origin {
-	o := origin{from: from}
-	// os.Getwd gives $PWD when it names the same directory, so a path
-	// through a symlink stays as the shell showed it.
-	if wd, err := os.Getwd(); err == nil && filepath.IsAbs(wd) && bootstrap.ValidDir(wd) {
-		o.wd = wd
+// newOrigin is this process's origin, with from, MOSEY_FROM as main read
+// it, and h the host facts that main read. main's os.Getwd gives $PWD
+// when it names the same directory, so a path through a symlink stays as
+// the shell showed it.
+func newOrigin(from string, h userenv.Host) origin {
+	o := origin{from: from, hostname: h.Name}
+	if filepath.IsAbs(h.Dir) && bootstrap.ValidDir(h.Dir) {
+		o.wd = h.Dir
 	}
+	// Whether this process leads its session is process identity, not a
+	// host fact, so it is asked here.
 	if sid, err := unix.Getsid(0); err == nil && sid == os.Getpid() {
 		o.leader = true
 	}
-	o.hostname, _ = os.Hostname()
 	return o
 }
 

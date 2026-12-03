@@ -243,7 +243,7 @@ func (s *spawner) sessionsDir() string {
 	if s.cfg.sessions != "" {
 		return s.cfg.sessions
 	}
-	return sessionsDir(s.cfg.Env.Dirs)
+	return sessionsDir(s.cfg.Env.Dirs, s.cfg.Env.UID)
 }
 
 func (s *spawner) run(ctx context.Context, ipcFD *os.File) error {

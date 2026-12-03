@@ -13,7 +13,10 @@ func TestParseEnvTakesEachPartOnce(t *testing.T) {
 	e := ParseEnv(userenv.New([]string{
 		"HOME=/home/u", "XDG_RUNTIME_DIR=/run/user/1", "USER=u", "SHELL=/bin/zsh",
 		"PATH=/a:/b", "SSH_CONNECTION=10.0.0.1 50000 10.0.0.2 22",
-	}))
+	}), 1000)
+	if e.UID != 1000 {
+		t.Errorf("uid %d", e.UID)
+	}
 	if e.Dirs.Home != "/home/u" || e.Dirs.Runtime != "/run/user/1" || e.Login != (userenv.Login{User: "u", Shell: "/bin/zsh"}) {
 		t.Errorf("%+v", e)
 	}

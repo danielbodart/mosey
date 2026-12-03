@@ -1,9 +1,6 @@
 package hostname
 
-import (
-	"os"
-	"strings"
-)
+import "strings"
 
 // Max bounds a claimed host name, in bytes [D: one DNS label's bound
 // (RFC 1035 §2.3.4), so a host's first label always fits, and a whole
@@ -50,15 +47,6 @@ func Claim(name string) string {
 		return first
 	}
 	return ""
-}
-
-// Own is this machine's Claim, "" when the system gives no usable name.
-func Own() string {
-	name, err := os.Hostname()
-	if err != nil {
-		return ""
-	}
-	return Claim(name)
 }
 
 // Label is how a client is shown: "NAME (ADDR)", or ADDR alone when it

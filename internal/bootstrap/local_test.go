@@ -3,10 +3,10 @@ package bootstrap
 import (
 	"context"
 	"errors"
-	"os"
 	"slices"
 	"testing"
 
+	"github.com/danielbodart/mosey/internal/startup"
 	"github.com/danielbodart/mosey/internal/userenv"
 )
 
@@ -49,14 +49,21 @@ func TestALocalResolveNeedsNoSSHAndNamesLoopback(t *testing.T) {
 	}
 }
 
-// With no -remote the local launcher is this very binary.
+// With no -remote the local launcher is this very binary, as main found
+// it.
 func TestALocalServerIsThisBinaryUnlessNamed(t *testing.T) {
-	exe, err := os.Executable()
-	if err != nil {
-		t.Skip(err)
-	}
-	if got := execOf((SSH{Destination: "localhost"}).Command(context.Background(), nil)); got.Path != exe || got.Err != nil {
+	const exe = "/opt/mosey/mosey"
+	s := SSH{Destination: "localhost", Self: startup.Process{Path: exe}}
+	if got := execOf(s.Command(context.Background(), nil)); got.Path != exe || got.Err != nil {
 		t.Errorf("%q (%v), want %q", got.Path, got.Err, exe)
+	}
+}
+
+// When main could not find this binary's file, there is nothing to run,
+// and the command says so when it starts.
+func TestALocalServerOfNoKnownFileDoesNotStart(t *testing.T) {
+	if got := execOf((SSH{Destination: "localhost"}).Command(context.Background(), nil)); got.Err == nil {
+		t.Errorf("%q starts", got.Path)
 	}
 }
 

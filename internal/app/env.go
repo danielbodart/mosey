@@ -2,9 +2,11 @@ package app
 
 import (
 	"runtime"
+	"strconv"
 
 	"github.com/danielbodart/mosey/internal/bootstrap"
 	"github.com/danielbodart/mosey/internal/render"
+	"github.com/danielbodart/mosey/internal/sshconfig"
 	"github.com/danielbodart/mosey/internal/userenv"
 )
 
@@ -50,4 +52,21 @@ func parseClientEnv(e userenv.Environ) clientEnv {
 		c.sshHome = "/sdcard"
 	}
 	return c
+}
+
+// sshEnv is the part of sshconfig.Env that comes from the environment
+// and the host facts that main read (ssh.md §3.2, §3.3). The default User
+// is the user database's name, else $USER. The home is ce.sshHome. ssh
+// takes the home from the password database, but mosey takes $HOME,
+// because Android has no password database for the app [choice].
+func sshEnv(ce clientEnv, h userenv.Host) sshconfig.Env {
+	e := sshconfig.Env{Home: ce.sshHome, LocalUser: h.User, LocalHost: h.Name, LookupEnv: ce.environ.Lookup}
+	if e.LocalUser == "" {
+		e.LocalUser = ce.login.User
+	}
+	// os.Getuid gives -1 only on Windows and Plan 9.
+	if h.UID >= 0 {
+		e.UID = strconv.Itoa(h.UID)
+	}
+	return e
 }

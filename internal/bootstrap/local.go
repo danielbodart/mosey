@@ -2,8 +2,7 @@ package bootstrap
 
 import (
 	"context"
-	"fmt"
-	"os"
+	"errors"
 	"os/exec"
 	"strings"
 	"time"
@@ -51,23 +50,20 @@ func LocalConfig() Config { return Config{"hostname": {localHost}} }
 // has no ssh bind for it.
 var localEnvDrop = []string{"SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY", "SSH_AUTH_SOCK"}
 
-// localCommand is the local launcher (§2.2): Server, or this very binary,
-// run as the launcher or a role, with the client's environment less
-// localEnvDrop. The session it starts is one of this user's sessions on
+// localCommand is the local launcher (§2.2): Server, or this very binary
+// (Self.Path, from the os.Executable that main read), run as the launcher
+// or a role, with the client's environment less localEnvDrop. The session it starts is one of this user's sessions on
 // this machine like any other: the same spawner and attach sockets, so
 // -list shows it and a client over ssh from elsewhere can take it.
 func (s SSH) localCommand(ctx context.Context) *exec.Cmd {
-	path, err := s.Server, error(nil)
+	path := s.Server
 	if path == "" {
 		path = s.Self.Path
 	}
-	if path == "" {
-		path, err = os.Executable()
-	}
 	cmd := exec.CommandContext(ctx, path, strings.Fields(s.flag())...)
-	if err != nil {
+	if path == "" {
 		// Start returns it: there is no binary to run.
-		cmd.Err = fmt.Errorf("finding this mosey's own file: %w", err)
+		cmd.Err = errors.New("this mosey's own file is not known")
 	}
 	s.Self.Prepare(cmd)
 	cmd.WaitDelay = time.Second

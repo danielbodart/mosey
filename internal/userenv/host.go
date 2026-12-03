@@ -1,0 +1,27 @@
+package userenv
+
+// Host is what main reads from the operating system about this machine
+// and this process, apart from the environment and the arguments. Each
+// fact changes what mosey does, and a test would otherwise get it from
+// the machine it runs on (Dan, 2026-12-03). main reads each fact once
+// and gives the Host to app.Main. app gives each package only the facts
+// it needs. A test builds the Host it wants. A fact that main cannot
+// read is its zero value.
+type Host struct {
+	// Name is this machine's name (os.Hostname), or "".
+	Name string
+	// Dir is the working directory (os.Getwd), or "".
+	Dir string
+	// Executable is this program's own file (os.Executable), or "".
+	Executable string
+	// UID is this process's user id (os.Getuid). It names the user's
+	// sessions directory and finds the user's passwd entry. A check of
+	// a peer or a file owner does not use it: such a check asks the
+	// kernel itself, so that both sides of the comparison come from the
+	// kernel.
+	UID int
+	// User is the user database's name for UID (os/user.Current), or "".
+	// It can differ from Login.User, which is $USER. Without cgo, Go's
+	// user.Current falls back to $USER itself, but only in main.
+	User string
+}

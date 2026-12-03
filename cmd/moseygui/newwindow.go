@@ -36,14 +36,14 @@ func (w *window) openWindow() {
 	}
 	w.mu.Unlock()
 	l := newwindow.For(f)
-	exe, err := os.Executable()
-	if err != nil {
-		log.Printf("moseygui: opening a new window: %v", err)
+	exe := w.host.Executable
+	if exe == "" {
+		log.Printf("moseygui: opening a new window: this program's own file is not known")
 		return
 	}
 	cmd := exec.Command(exe, l.Args...)
 	if st, err := os.Stat(l.Dir); l.Dir != "" && err == nil && st.IsDir() {
-		// exec sets PWD to Dir too, so mosey's os.Getwd keeps the
+		// exec sets PWD to Dir too, so the new main's os.Getwd keeps the
 		// shell's path through a symlink (§9.2.4).
 		cmd.Dir = l.Dir
 	}

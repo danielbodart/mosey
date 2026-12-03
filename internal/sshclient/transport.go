@@ -17,7 +17,7 @@ import (
 // Transport is mosey's own SSH as a bootstrap.Transport (ssh.md §2.3).
 type Transport struct {
 	// Env gives the config files, the home directory and the local user.
-	// Production uses sshconfig.OSEnv(); tests give their own, so no test
+	// Production uses sshconfig.OSEnv; tests give their own, so no test
 	// reads ~/.ssh or /etc/ssh (ssh.md §9).
 	Env sshconfig.Env
 	// DialAgent connects to the user's agent, for authentication (ssh.md

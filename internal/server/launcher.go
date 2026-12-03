@@ -302,7 +302,7 @@ func (l *Launcher) sessionsDir() string {
 	if l.sessions != "" {
 		return l.sessions
 	}
-	return sessionsDir(l.Env.Dirs)
+	return sessionsDir(l.Env.Dirs, l.Env.UID)
 }
 
 // liveSession is a session whose spawner answered with a greeting.

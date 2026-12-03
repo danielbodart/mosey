@@ -17,14 +17,15 @@ import (
 // of every session of this user that answers and prints one MOSEY-LIST
 // line each, oldest first. The client parses the lines and lays out the
 // table itself, so nothing printed here reaches a terminal unchecked.
-// d, from the environment sshd gave, says where the sessions are.
-func List(w io.Writer, d userenv.Dirs) error {
+// d, from the environment sshd gave, and uid, the user's id, say where
+// the sessions are.
+func List(w io.Writer, d userenv.Dirs, uid int) error {
 	type row struct {
 		started time.Time
 		line    bootstrap.ListLine
 	}
 	var rows []row
-	for _, s := range liveSessions(sessionsDir(d)) {
+	for _, s := range liveSessions(sessionsDir(d, uid)) {
 		// The lister only reads: closing after the greeting is a lister's
 		// whole exchange, and the spawner does nothing about it.
 		s.f.Close()
@@ -55,13 +56,13 @@ var ErrNoSuchSession = errors.New("no session of that name")
 // session called name among those that answer and asks its spawner to
 // hang the shell up. With none, it prints `MOSEY-ERROR 1 !code=session`
 // on w for the client and returns ErrNoSuchSession.
-func Kill(w io.Writer, d userenv.Dirs, name string) error {
+func Kill(w io.Writer, d userenv.Dirs, uid int, name string) error {
 	if !bootstrap.ValidSessionName(name) {
 		return fmt.Errorf("%q is not a session name", printableASCII(name, 64))
 	}
 	var found *liveSession
 	var other *bootstrap.SessionLine
-	for _, s := range liveSessions(sessionsDir(d)) {
+	for _, s := range liveSessions(sessionsDir(d, uid)) {
 		g, err := bootstrap.ParseSessionLine(s.greeting)
 		if err != nil && g.Unknown == "" || g.Name != name || found != nil {
 			s.f.Close()
@@ -113,8 +114,8 @@ func hangUp(f *os.File) error {
 // held by cred and its shell is idle, the spawner hangs it up; otherwise it
 // stays alive. An older spawner that does not know HangupIfIdle closes the
 // connection and leaves the session detached.
-func CloseIfIdle(d userenv.Dirs, sid [16]byte, cred [8]byte) error {
-	base := sessionsDir(d)
+func CloseIfIdle(d userenv.Dirs, uid int, sid [16]byte, cred [8]byte) error {
+	base := sessionsDir(d, uid)
 	if err := checkPrivateDir(base); err != nil {
 		return err
 	}

@@ -20,7 +20,7 @@ func shellAndHome(e Env, passwd string) (shell, home string) {
 	if f != nil {
 		defer f.Close()
 	}
-	return pty.LoginShell(e.Login.Shell, e.Dirs.Home, f, os.Getuid())
+	return pty.LoginShell(e.Login.Shell, e.Dirs.Home, f, e.UID)
 }
 
 // startDir is where a new session's shell starts (bootstrap.md §9.2.3):

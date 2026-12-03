@@ -13,6 +13,15 @@ import (
 	"testing"
 )
 
+// hostEnv is OSEnv with this machine's uid and name, which ssh -G reads
+// for %i, %l, %L and %C, as app gives them from what main read. Each
+// test sets the home and the user itself.
+func hostEnv() Env {
+	e := Env{UID: strconv.Itoa(os.Getuid())}
+	e.LocalHost, _ = os.Hostname()
+	return OSEnv(e)
+}
+
 // sshG runs `ssh -F config -G args -- dest`, which reads only config
 // (-F makes ssh skip ~/.ssh/config and the system file) and connects to
 // nothing. It returns the lines of ssh's answer by keyword.
@@ -166,7 +175,7 @@ func TestResolveAgreesWithSSHG(t *testing.T) {
 				}
 			}
 			req.Args = append([]string{"-F", config}, plain...)
-			env := OSEnv("", "", nil)
+			env := hostEnv()
 			env.Home, env.LocalUser, env.System = t.TempDir(), local, ""
 			env.LookupEnv = testLookupEnv
 			r, err := Resolve(req, env)
@@ -254,7 +263,7 @@ func TestProxyCommandExpandsAsSSHRunsIt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the proxy did not run: %v", err)
 	}
-	env := OSEnv("", "", nil)
+	env := hostEnv()
 	env.Home, env.LocalUser, env.System = t.TempDir(), local, ""
 	env.ReadFile = func(string) ([]byte, error) { return []byte(text), nil }
 	r, err := Resolve(Request{Destination: "alias", Args: []string{"-F", config}}, env)

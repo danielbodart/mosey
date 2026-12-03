@@ -50,8 +50,8 @@ type Options struct {
 	Agent        userenv.Agent
 	Dirs         userenv.Dirs
 	// Host is the name this client claims for its machine, a
-	// hostname.ValidClaim, or "" to claim none: cmd/mosey gives
-	// hostname.Own. The server shows it beside this client's address, in
+	// hostname.ValidClaim, or "" to claim none: app gives
+	// hostname.Claim of the name main read. The server shows it beside this client's address, in
 	// -list and to a client this one takes the session from
 	// (bootstrap.md §6.2, §9.1).
 	Host string

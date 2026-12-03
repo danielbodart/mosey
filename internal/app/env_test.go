@@ -25,3 +25,34 @@ func TestTheClientKeepsMoseyFromToItself(t *testing.T) {
 		t.Errorf("line env %v, capabilities %+v", c.lineEnv, c.caps)
 	}
 }
+
+// ssh's default User is the user database's name, as ssh takes it, and
+// $USER only when the database has none (ssh.md §3.2). %i, %l and %L
+// come from the uid and the name main read.
+func TestTheSSHEnvTakesTheHostFactsMainRead(t *testing.T) {
+	ce := parseClientEnv(userenv.New([]string{"HOME=/h", "USER=envname"}))
+	e := sshEnv(ce, userenv.Host{Name: "desk.example", UID: 1000, User: "dbname"})
+	if e.Home != "/h" || e.LocalUser != "dbname" || e.UID != "1000" || e.LocalHost != "desk.example" {
+		t.Errorf("%+v", e)
+	}
+	if e := sshEnv(ce, userenv.Host{UID: 1000}); e.LocalUser != "envname" || e.LocalHost != "" {
+		t.Errorf("with no database name: %+v", e)
+	}
+	if v, ok := sshEnv(ce, userenv.Host{}).LookupEnv("USER"); !ok || v != "envname" {
+		t.Error("${VAR} is not looked up in the environment main read")
+	}
+}
+
+// The origin's directory is the one main read, when it can be sent as a
+// dir (bootstrap.md §9.2.4), and its host name is the one main read.
+func TestTheOriginIsTheHostFactsMainRead(t *testing.T) {
+	o := newOrigin("file://blade/x", userenv.Host{Name: "desk", Dir: "/home/u/x"})
+	if o.wd != "/home/u/x" || o.hostname != "desk" || o.from != "file://blade/x" {
+		t.Errorf("%+v", o)
+	}
+	for _, dir := range []string{"", "relative/x"} {
+		if o := newOrigin("", userenv.Host{Dir: dir}); o.wd != "" {
+			t.Errorf("dir %q gives wd %q", dir, o.wd)
+		}
+	}
+}

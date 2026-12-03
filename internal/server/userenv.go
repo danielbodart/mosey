@@ -25,16 +25,20 @@ type Env struct {
 	Path userenv.SearchPath
 	// Reached is where the client's ssh reached this host.
 	Reached Reached
+	// UID is this user's id, as main read it. It names the sessions
+	// directory (sessionsDir) and finds the passwd entry (shellAndHome).
+	UID int
 }
 
-// ParseEnv is the Env that e gives.
-func ParseEnv(e userenv.Environ) Env {
+// ParseEnv is the Env that e gives, for the user uid.
+func ParseEnv(e userenv.Environ, uid int) Env {
 	return Env{
 		Environ: e,
 		Dirs:    userenv.ParseDirs(e),
 		Login:   userenv.ParseLogin(e),
 		Path:    userenv.ParseSearchPath(e),
 		Reached: ParseReached(e.Get("SSH_CONNECTION")),
+		UID:     uid,
 	}
 }
 

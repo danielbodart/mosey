@@ -29,8 +29,9 @@ const T3 = 10 * time.Second
 // RunProto is the proto role's main (server.md §6.1): it wraps the socket
 // it was started with, receives the UDP socket and the pty master, enters
 // the sandbox, and only then talks to emu, mints the credential and serves
-// the Session. action is the sandbox's (sandbox.ParseAction).
-func RunProto(ctx context.Context, ipcFD *os.File, log *slog.Logger, action sandbox.Action) error {
+// the Session. action is the sandbox's (sandbox.ParseAction), and
+// hostName this host's name as main read it, "" if unknown.
+func RunProto(ctx context.Context, ipcFD *os.File, log *slog.Logger, action sandbox.Action, hostName string) error {
 	// First of all, before anything holds a key: with dumpable left at 1 a
 	// seccomp kill writes a core holding the keys (S4 §3.5), and the core
 	// rlimit goes to 0 as well (threat-model.md §4.10).
@@ -84,16 +85,12 @@ func RunProto(ctx context.Context, ipcFD *os.File, log *slog.Logger, action sand
 		udpPort = a.Port
 	}
 
-	// The host name is measured before the sandbox, which may not let
+	// main measured the host name before the sandbox, which may not let
 	// os.Hostname read /proc (screen.md §4.10). It does not change while
 	// the session runs: a client sees the name the server started with.
-	name, err := os.Hostname()
-	if err != nil {
-		return fmt.Errorf("reading this host's name: %w", err)
-	}
-	host, ok := screen.HostFact(name)
+	host, ok := screen.HostFact(hostName)
 	if !ok {
-		return fmt.Errorf("this host's name %q is empty or too long", name)
+		return fmt.Errorf("this host's name %q is unknown, empty or too long", hostName)
 	}
 
 	warn := func(w string) { log.Warn(w) }

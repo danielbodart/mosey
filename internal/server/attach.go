@@ -36,8 +36,8 @@ const (
 )
 
 // sessionsDir is R/mosey (server.md §2.6): under $XDG_RUNTIME_DIR when it
-// is set and absolute, else under the temporary directory with the uid in
-// its name, so users of a shared /tmp do not collide.
+// is set and absolute, else under the temporary directory with uid, the
+// user's id, in its name, so users of a shared /tmp do not collide.
 //
 // On macOS it is always /tmp/mosey-UID [D, server.md §10]. $TMPDIR is
 // /var/folders/.../T there: dirhelper cleans it after 3 days and at boot,
@@ -45,14 +45,14 @@ const (
 // tmp_cleaner deletes regular files and empty directories in /tmp that
 // are older than 3 days, so the directory holds only sockets and
 // directories (lock.go).
-func sessionsDir(d userenv.Dirs) string {
+func sessionsDir(d userenv.Dirs, uid int) string {
 	if runtime.GOOS == "darwin" {
-		return filepath.Join("/tmp", "mosey-"+strconv.Itoa(os.Getuid()))
+		return filepath.Join("/tmp", "mosey-"+strconv.Itoa(uid))
 	}
 	if d.Runtime != "" {
 		return filepath.Join(d.Runtime, "mosey")
 	}
-	return filepath.Join(d.Temp, "mosey-"+strconv.Itoa(os.Getuid()))
+	return filepath.Join(d.Temp, "mosey-"+strconv.Itoa(uid))
 }
 
 // sessionDir is a session's directory under base, named by its id in hex.
@@ -89,6 +89,8 @@ func checkPrivateDir(path string) error {
 	switch {
 	case !fi.IsDir(), fi.Mode()&os.ModeSymlink != 0:
 		return fmt.Errorf("%s: %w (not a directory)", path, errNotPrivate)
+	// The kernel gives the owner, so the uid to compare comes from the
+	// kernel too, not from main's userenv.Host.
 	case !ok || int(st.Uid) != os.Getuid():
 		return fmt.Errorf("%s: %w (owned by someone else)", path, errNotPrivate)
 	case fi.Mode().Perm()&0o077 != 0:
@@ -217,6 +219,8 @@ func (l *attachListener) Close() error {
 
 // samePeer checks that the process at the other end of fd runs as this
 // user: SO_PEERCRED on Linux, LOCAL_PEERCRED on darwin [S1 resume.go].
+// The kernel gives the peer's uid, so this side's comes from the kernel
+// too, not from main's userenv.Host.
 func samePeer(fd int) error { return peerIs(fd, os.Getuid()) }
 
 // peerIs is samePeer for a given set of uids, so a test can play another

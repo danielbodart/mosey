@@ -27,6 +27,7 @@ import (
 	"github.com/danielbodart/mosey/internal/gui/titlebar"
 	"github.com/danielbodart/mosey/internal/screen"
 	"github.com/danielbodart/mosey/internal/terminal"
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // window is the frontend: one Gio window that is both the session's
@@ -128,6 +129,9 @@ type window struct {
 	buttonsForced bool
 	// env is what moseygui took from the environment its main read.
 	env guienv.Env
+	// host is what main read about this machine and this process: the
+	// name that SetRemote makes here, and the file a new window runs.
+	host userenv.Host
 	// active is the time of the last key, paste, new output or focus:
 	// the cursor's blink starts again from it (internal/gui/blink).
 	active time.Time
@@ -149,10 +153,11 @@ func (w *window) Colors() screen.Colors { return theme.Reported() }
 // newWindow is the window, with what moseygui took from the environment
 // its main read. The harness settings are package-wide (keylog and
 // screenFile), set here once, before anything logs or draws.
-func newWindow(g guienv.Env) *window {
+func newWindow(g guienv.Env, h userenv.Host) *window {
 	keylog, screenFile = g.Keylog, g.Screen
 	w := &window{
 		env:     g,
+		host:    h,
 		keys:    keys.NewQueue(),
 		resized: make(chan struct{}, 1),
 		sized:   make(chan struct{}),
