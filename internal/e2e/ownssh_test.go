@@ -60,7 +60,7 @@ func ownSSHEnvWithAgent(t *testing.T, state, sock string) []string {
 	if sock == "" {
 		sock = filepath.Join(home, "no-agent.sock")
 	}
-	return childEnv("XDG_STATE_HOME="+state, "TERM=xterm-256color", "LANG=C.UTF-8",
+	return clientEnv(ownSSH, "XDG_STATE_HOME="+state, "TERM=xterm-256color", "LANG=C.UTF-8",
 		"HOME="+home, "SSH_AUTH_SOCK="+sock, "PATH="+t.TempDir())
 }
 

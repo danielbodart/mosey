@@ -52,7 +52,7 @@ func startArgs(t *testing.T, name, mosey string, args []string, env ...string) *
 	c.cmd = command(mosey, args...)
 	c.cmd.Stdin, c.cmd.Stdout, c.cmd.Stderr = slave, slave, slave
 	c.cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
-	c.cmd.Env = childEnv(append([]string{"XDG_STATE_HOME=" + c.state, "TERM=xterm-256color", "LANG=C.UTF-8"}, env...)...)
+	c.cmd.Env = clientEnv(systemSSH, append([]string{"XDG_STATE_HOME=" + c.state, "TERM=xterm-256color", "LANG=C.UTF-8"}, env...)...)
 	if err := c.cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ func moseyCmd(t *testing.T, mosey string, s *sshd, args ...string) (string, int)
 	t.Helper()
 	all := append(append([]string{}, args...), "-remote", mosey, "--", "-F", s.config, s.host)
 	cmd := command(mosey, all...)
-	cmd.Env = childEnv("XDG_STATE_HOME=" + t.TempDir())
+	cmd.Env = clientEnv(systemSSH, "XDG_STATE_HOME="+t.TempDir())
 	out, err := cmd.CombinedOutput()
 	return string(out), bootstrap.ExitStatus(err)
 }

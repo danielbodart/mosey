@@ -68,7 +68,7 @@ func startAgentClient(t *testing.T, name, mosey string, s *sshd, a *throwawayAge
 	c.cmd = command(mosey, args...)
 	c.cmd.Stdin, c.cmd.Stdout, c.cmd.Stderr = slave, slave, slave
 	c.cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
-	c.cmd.Env = childEnv("XDG_STATE_HOME="+c.state, "XDG_RUNTIME_DIR="+runtimeDir(t), "SSH_AUTH_SOCK="+a.sock,
+	c.cmd.Env = clientEnv(systemSSH, "XDG_STATE_HOME="+c.state, "XDG_RUNTIME_DIR="+runtimeDir(t), "SSH_AUTH_SOCK="+a.sock,
 		"TERM=xterm-256color", "LANG=C.UTF-8")
 	if err := c.cmd.Start(); err != nil {
 		t.Fatal(err)

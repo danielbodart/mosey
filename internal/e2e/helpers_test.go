@@ -211,6 +211,27 @@ var userSessionVars = []string{
 	// XDG_RUNTIME_DIR, finds no bus, and a test session asks the user's
 	// real systemd manager for no scope (server.md §2.1 step 4.2, §6.3).
 	"DBUS_SESSION_BUS_ADDRESS",
+	// The developer's choice of SSH (MOSEY_SSH=own): a test states its
+	// own through clientEnv.
+	"MOSEY_SSH",
+}
+
+// sshChoice is the SSH that a test's client starts its sessions through.
+// Every test that starts a client on SSH states it (Dan, 2026-12-03), so
+// the developer's own MOSEY_SSH never picks it in silence.
+type sshChoice string
+
+const (
+	// systemSSH is the system ssh (D6): MOSEY_SSH unset, the choice of
+	// cmd/mosey.
+	systemSSH sshChoice = "MOSEY_SSH"
+	// ownSSH is mosey's own SSH (S10): MOSEY_SSH=own.
+	ownSSH sshChoice = "MOSEY_SSH=own"
+)
+
+// clientEnv is childEnv for a mosey client on the SSH ssh.
+func clientEnv(ssh sshChoice, set ...string) []string {
+	return childEnv(append([]string{string(ssh)}, set...)...)
 }
 
 // childEnv is the environment for every process a test starts: the test's

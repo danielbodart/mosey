@@ -112,7 +112,7 @@ func TestTheClientFindsTheServerAtANonLoopbackAddress(t *testing.T) {
 			cmd := command(mosey, "-ssh", ssh, "-remote", mosey, "far")
 			cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
 			cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
-			cmd.Env = childEnv("XDG_STATE_HOME="+state, "XDG_RUNTIME_DIR="+runtimeDir(t), "TERM=xterm-256color", "LANG=C.UTF-8")
+			cmd.Env = clientEnv(systemSSH, "XDG_STATE_HOME="+state, "XDG_RUNTIME_DIR="+runtimeDir(t), "TERM=xterm-256color", "LANG=C.UTF-8")
 			if err := cmd.Start(); err != nil {
 				t.Fatal(err)
 			}

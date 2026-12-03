@@ -32,7 +32,7 @@ func startUploadClient(t *testing.T, s *sshd, mosey, state string, flags ...stri
 	c := &clientRun{cmd: command(mosey, args...), master: master, exited: make(chan error, 1)}
 	c.cmd.Stdin, c.cmd.Stdout, c.cmd.Stderr = slave, slave, slave
 	c.cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
-	c.cmd.Env = childEnv("XDG_STATE_HOME="+state, "TERM=xterm-256color", "LANG=C.UTF-8")
+	c.cmd.Env = clientEnv(systemSSH, "XDG_STATE_HOME="+state, "TERM=xterm-256color", "LANG=C.UTF-8")
 	if err := c.cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -279,7 +279,7 @@ func TestAutoUploadThroughSSH(t *testing.T) {
 		// ~/.local/bin finds a lister (bootstrap.md §9.4). The last
 		// session may still be on its way out, so it may be listed.
 		cmd := command(b, "-list", "--", "-F", s.config, s.host)
-		cmd.Env = childEnv("XDG_STATE_HOME=" + state)
+		cmd.Env = clientEnv(systemSSH, "XDG_STATE_HOME="+state)
 		out, err := cmd.CombinedOutput()
 		if err != nil || !strings.Contains(string(out), "no sessions") && !strings.HasPrefix(string(out), "NAME ") {
 			t.Errorf("mosey -list: %v\n%q", err, out)
@@ -306,7 +306,7 @@ func TestAutoUploadThroughSSH(t *testing.T) {
 			t.Fatal(err)
 		}
 		cmd := command(b, "-list", "--", "-F", s.config, s.host)
-		cmd.Env = childEnv("XDG_STATE_HOME=" + state)
+		cmd.Env = clientEnv(systemSSH, "XDG_STATE_HOME="+state)
 		out, err := cmd.CombinedOutput()
 		if bootstrap.ExitStatus(err) == 0 || !strings.Contains(string(out), "no mosey on mosey-e2e") {
 			t.Errorf("mosey -list: %v\n%q", err, out)
