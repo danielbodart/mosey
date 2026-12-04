@@ -14,6 +14,7 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
+	"gioui.org/op/paint"
 	"gioui.org/text"
 	"gioui.org/unit"
 
@@ -53,6 +54,9 @@ type window struct {
 	// event loop's goroutine uses them.
 	linking linkState
 	winSize image.Point
+	// sidePx is the side margin in pixels that the key log showed last
+	// (side). Only the event loop's goroutine uses it.
+	sidePx int
 	// eaten is the keys whose press the window took for itself, so that
 	// their release does not go to the program either (history.go).
 	// lastView is the view that the key log showed last. Only the event
@@ -348,23 +352,50 @@ func (w *window) loop() {
 			w.metrics(gtx)
 			h := w.barHeight(gtx)
 			w.drawBar(gtx, h)
-			term := op.Offset(image.Pt(0, h)).Push(gtx.Ops)
+			below := op.Offset(image.Pt(0, h)).Push(gtx.Ops)
 			gtx.Constraints.Max.Y = max(gtx.Constraints.Max.Y-h, 0)
 			gtx.Constraints.Min = image.Point{}
+			paint.FillShape(gtx.Ops, theme.Background, clip.Rect{Max: gtx.Constraints.Max}.Op())
+			// The cells sit between the side margins, in their own
+			// coordinates again.
+			side := w.side(gtx)
+			full := gtx.Constraints.Max
+			term := op.Offset(image.Pt(side, 0)).Push(gtx.Ops)
+			gtx.Constraints.Max.X = max(full.X-2*side, 0)
 			v := w.layout(gtx)
-			// The pointer events come for the whole window: Gio sends
-			// them to a tag only inside the clip area of its event.Op.
-			area := clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops)
+			// The pointer events come for the whole window, the margins
+			// too: Gio sends them to a tag only inside the clip area of
+			// its event.Op. A point in a margin is on the nearest cell.
+			area := clip.Rect{Min: image.Pt(-side, 0), Max: image.Pt(full.X-side, full.Y)}.Push(gtx.Ops)
 			event.Op(gtx.Ops, &tag)
 			pointerCursor(w.modes(), v.linked && !w.linking.open).Add(gtx.Ops)
 			area.Pop()
 			key.InputHintOp{Tag: &tag, Hint: key.HintAny}.Add(gtx.Ops)
 			term.Pop()
+			below.Pop()
 			laid := time.Since(start)
 			e.Frame(gtx.Ops)
 			w.countGlideFrame(laid, time.Since(start))
 		}
 	}
+}
+
+// sidePad is the margin left and right of the cells. GNOME Console
+// puts 6px each side of its terminal and none above or below
+// (src/style.css, `.terminal-window vte-terminal`, at cc9628b), and
+// mosey matches the terminals people use beside it.
+const sidePad = unit.Dp(6)
+
+// side is the side margin in pixels. It writes it to the key log when
+// it changes: the harness adds it to find a cell under a pixel
+// (scripts/gui-smoke.sh).
+func (w *window) side(gtx layout.Context) int {
+	px := gtx.Dp(sidePad)
+	if px != w.sidePx {
+		w.sidePx = px
+		keylogf("side margin=%d", px)
+	}
+	return px
 }
 
 // layout measures the window in cells, tells the session of a new size,

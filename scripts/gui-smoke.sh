@@ -84,14 +84,18 @@ primary() { [ "$(wl-paste -p -n 2>/dev/null)" = "$1" ]; }
 # barh: the title bar's height in pixels, from the key log. moseygui
 # draws its own bar above the cells (cmd/moseygui/bar.go).
 barh() { sed -n 's/.*keylog: bar height=\([0-9]*\)$/\1/p' "$log" | tail -1; }
+# side: the margin left and right of the cells in pixels, from the key
+# log (cmd/moseygui/window.go).
+side() { sed -n 's/.*keylog: side margin=\([0-9]*\)$/\1/p' "$log" | tail -1; }
 # pointer COMMAND: a command for vpointer. The checks give each position
-# from the top left of the cells, so a move goes down by the bar's
-# height. rawpointer gives the position on the output as it is.
+# from the top left of the cells, so a move goes right by the side
+# margin and down by the bar's height. rawpointer gives the position on
+# the output as it is.
 pointer() {
   # shellcheck disable=SC2048,SC2086 # "move X Y" can come as one word
   set -- $*
   if [ "$1" = move ]; then
-    set -- move "$2" $(($3 + $(barh)))
+    set -- move $(($2 + $(side))) $(($3 + $(barh)))
   fi
   rawpointer "$@"
 }
@@ -1085,11 +1089,12 @@ shaped() {
     sed -n "s/.*cursor shape=$1 rect=\([0-9]*\),\([0-9]*\)-\([0-9]*\),\([0-9]*\)$/\1 \2 \3 \4/p")
   [ -n "$r" ] && read -r x0 y0 x1 y1 <<<"$r"
 }
-# pixel X Y: grim's colour at X, Y in the terminal's area, as rrggbb.
+# pixel X Y: grim's colour at X, Y from the top left of the cells, as
+# rrggbb.
 pixel() {
   local wx wy
   read -r wx wy _ < <(rect)
-  grim -g "$((wx + $1)),$((wy + $(barh) + $2)) 1x1" -t ppm - | tail -c 3 | od -An -tx1 | tr -d ' \n'
+  grim -g "$((wx + $(side) + $1)),$((wy + $(barh) + $2)) 1x1" -t ppm - | tail -c 3 | od -An -tx1 | tr -d ' \n'
 }
 # drawn X Y X2 Y2: the cursor's colour (opaque, Dracula's foreground) is
 # at X, Y, and the background at X2, Y2.
