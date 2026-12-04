@@ -49,8 +49,9 @@ A terminal opens a new window "here" from the OSC 7 URI of the tab,
   PATH. HOST is the host name that the remote shell writes, so
   `ssh HOST` must reach it.
 
-mosey sends `VTE_VERSION` to the remote shell. Thus `vte.sh` also runs
-there and writes OSC 7. Refer to
+The mosey server sets `VTE_VERSION` for each shell it starts, whatever
+the client has. Thus `vte.sh` also runs in the session and writes
+OSC 7. Refer to [spec/server.md §2.5](spec/server.md) and
 [spec/bootstrap.md §9.2.4](spec/bootstrap.md).
 
 ## Tab marks

@@ -237,6 +237,40 @@ func TestANewLocalSessionStartsInTheClientsDirectory(t *testing.T) {
 	waitFor(t, "every session's processes to end", func() bool { return len(spawners(mosey)) == 0 })
 }
 
+// A client started with no VTE_VERSION, as moseygui is from the desktop,
+// still gets the shell's directory: the server gives the shell its own
+// VTE_VERSION (server.md §2.5), so a vte.sh-style guard passes, and the
+// OSC 7 the shell writes reaches the user's terminal (screen.md §4.7).
+// The guard is vte.sh's [M: VTE 0.84.1 etc/profile.d/vte.sh, line 23].
+func TestAShellUnderAClientWithNoVTEVersionStillReportsItsDirectory(t *testing.T) {
+	skipUntilBuilt(t, allPackages...)
+	t.Setenv("VTE_VERSION", "")
+	os.Unsetenv("VTE_VERSION")
+	m := newMachine(t)
+	mosey := buildMosey(t, "e2e")
+	if err := os.Mkdir(filepath.Join(m.home, "proj"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	c := startLocal(t, "a client with no VTE_VERSION", mosey, m, "", []string{"-new"})
+	c.shows("$")
+	c.typeLine(`cd proj; [ "${VTE_VERSION:-0}" -ge 3405 ] && printf '\033]7;file://far%s\033\\' "$PWD"; echo guard-$?`)
+	c.showsLine("guard-0")
+	// The host is "far" from the line's printf, or this machine's name
+	// where the login shell runs the real vte.sh at its prompt (NixOS's
+	// /etc/bashrc does). The emulator keeps only the last directory, so
+	// either can be the one the client draws.
+	want := regexp.MustCompile(`\x1b]7;file://[^/\x1b]*` + regexp.QuoteMeta(filepath.Join(m.home, "proj")) + `\x1b\\`)
+	waitFor(t, "the shell's OSC 7 on the user's terminal", func() bool {
+		return want.MatchString(c.screen.String())
+	})
+	c.typeLine("exit")
+	if status := c.exits(); status != 0 {
+		t.Errorf("the client exited %d after exit, not 0", status)
+	}
+	waitFor(t, "every session's processes to end", func() bool { return len(spawners(mosey)) == 0 })
+}
+
 // A local session's shell has the client's own agent, through the
 // session's agent socket, as a shell in that terminal would; -a gives it
 // none (bootstrap.md §2.2). The agent is a throwaway one.

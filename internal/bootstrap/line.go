@@ -122,7 +122,8 @@ func ValidSessionName(n string) bool {
 // EnvNames are the variables a ClientLine carries (§6.2), in byte order,
 // which is the order they must appear in on the line. The server gives
 // the locale to the shell; TERM, COLORTERM and VTE_VERSION describe the
-// client's terminal, and what the server does with them is server.md's.
+// client's terminal, and what the server does with them is server.md's
+// (§2.5: the shell's TERM and VTE_VERSION are the emulator's).
 // A parser skips an env entry whose name is not here (versioning.md §2),
 // so a later build can add a name without a new protocol number.
 var EnvNames = []string{

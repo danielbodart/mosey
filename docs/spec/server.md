@@ -362,15 +362,31 @@ triggers above (nothing emu does is one of them):
   - `COLORTERM` as the client sent it, or unset: whether truecolor is
     worth emitting depends on what the user's terminal can show
     (§11, item 9).
-  - `VTE_VERSION` as the client sent it, or unset [D: Dan, 2026-11-27].
-    The user's terminal is VTE, so the shell's VTE integration
-    (`vte.sh`) runs and writes OSC 7 at each prompt. The emulator keeps
-    that directory, and the client gives it to the terminal
-    (`screen.md` §4.7). Without it, a remote shell writes no OSC 7, and
-    the tab's directory stays the local one. Thus a new window opened
-    from the tab (`bootstrap.md` §9.2.4) goes to the wrong machine. The
-    emulator consumes the other sequences `vte.sh` writes (OSC 666
+  - `VTE_VERSION=5400`, whatever the client sent [D: Dan, 2026-12-04].
+    The program that reads the shell's OSC 7 and OSC 666 is the
+    server's emulator, not the client's terminal. So the server sets
+    the variable itself, for every client: the terminal client,
+    moseygui and others. The client's `VTE_VERSION` does not reach the
+    shell.
+    With it, the shell's VTE integration (`vte.sh`) runs and writes
+    OSC 7 at each prompt. The emulator keeps that directory, and the
+    client gives it to the terminal (`screen.md` §4.7) or the title
+    bar. Without it, the shell writes no OSC 7, and the tab's directory
+    stays the local one. Thus a new window opened from the tab
+    (`bootstrap.md` §9.2.4) goes to the wrong place. The emulator
+    consumes the other sequences `vte.sh` writes (OSC 666
     `vte.shell.*`; `screen.md` §4.6).
+    No VTE release matches tuios. 5400 is the oldest value that passes
+    each known `VTE_VERSION` gate whose feature tuios has [derived]:
+    - 3405: `vte.sh` writes OSC 7 and OSC 666 [M: VTE 0.84.1
+      `etc/profile.d/vte.sh`, line 23].
+    - 3900: Neovim sends DECSCUSR and OSC 12 [Neovim
+      `src/nvim/tui/tui.c`].
+    - 5102: Neovim sends styled underlines and SGR 58 [same].
+    - 5400: Neovim asks for the kitty keyboard protocol or
+      modifyOtherKeys. Below 5400 it keeps legacy keys [same].
+    A higher value claims a later VTE, with features that nobody
+    checked against tuios.
   - The locale variables (`LANG`, `LANGUAGE`, `LC_*`) from the
     `ClientLine`, replacing any of the same name.
   - **Hopping** (D7, `bootstrap.md` §4.7.9): if the spawner's binary is

@@ -20,6 +20,29 @@ import (
 // (server.md §2.5) [derived].
 const shellTERM = "xterm-256color"
 
+// shellVTEVersion is the shell's VTE_VERSION whatever the client sent
+// (server.md §2.5) [D: Dan, 2026-12-04]. The server's emulator reads the
+// shell's OSC 7 and OSC 666, not the client's terminal, so the server
+// sets the variable itself. Without it, VTE's vte.sh writes no OSC 7.
+// Then a client that starts with no VTE_VERSION (moseygui from the
+// desktop) never gets the shell's directory.
+//
+// No VTE release matches tuios. So the value is the oldest one that
+// passes each known VTE_VERSION gate whose feature tuios has [derived]:
+//   - 3405: vte.sh writes OSC 7 and OSC 666 from here [M: VTE 0.84.1
+//     etc/profile.d/vte.sh, line 23].
+//   - 3900: Neovim sends DECSCUSR and OSC 12 from here [Neovim
+//     src/nvim/tui/tui.c, patch_terminfo_bugs, augment_terminfo].
+//   - 5102: Neovim sends styled underlines and SGR 58 from here [same].
+//   - 5400: Neovim asks for the kitty keyboard protocol or
+//     modifyOtherKeys from here. Below it, Neovim keeps legacy keys
+//     [same].
+//
+// tuios has all of these (screen.md §6.1, §11 item 11; tuios.dev/vt
+// osc.go, csi_sgr.go, modify_other_keys.go). A higher value claims a
+// later VTE, with features that nobody checked against tuios.
+const shellVTEVersion = "5400"
+
 // clientVars are the names a ClientLine may carry (bootstrap.md §6.2).
 var clientVars = map[string]bool{
 	"COLORTERM": true, "LANG": true, "LANGUAGE": true, "LC_ADDRESS": true, "LC_ALL": true,
@@ -51,9 +74,8 @@ func validVar(v string) bool {
 // spawner's own, which is sshd's, so SSH_CONNECTION, USER, PATH and the
 // rest are as an ssh login has them, except that SSH_TTY names no tty of
 // this session, sshd's SSH_AUTH_SOCK dies with the bootstrap connection,
-// TERM is the emulator's, COLORTERM, VTE_VERSION and the locale come from
-// the client,
-// and hop, if not "", goes first on PATH (hopDir).
+// TERM and VTE_VERSION are the emulator's, COLORTERM and the locale come
+// from the client, and hop, if not "", goes first on PATH (hopDir).
 func shellEnv(base []string, from map[string]string, agentSock, hop string, log *slog.Logger) []string {
 	var env []string
 	path, hasPath := "", false
@@ -75,7 +97,7 @@ func shellEnv(base []string, from map[string]string, agentSock, hop string, log 
 		}
 		env = append(env, "PATH="+hop)
 	}
-	env = append(env, "TERM="+shellTERM)
+	env = append(env, "TERM="+shellTERM, "VTE_VERSION="+shellVTEVersion)
 	if agentSock != "" {
 		// mosey's own agent socket replaces sshd's, which dies with the
 		// bootstrap login (server.md §2.5, §2.7).
@@ -88,7 +110,8 @@ func shellEnv(base []string, from map[string]string, agentSock, hop string, log 
 	sort.Strings(names)
 	for _, name := range names {
 		value := from[name]
-		if name == "TERM" {
+		if name == "TERM" || name == "VTE_VERSION" {
+			// The emulator's own, set above.
 			continue
 		}
 		if !clientVars[name] || !validVar(value) {

@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -211,8 +212,9 @@ func FuzzLogLine(f *testing.F) {
 }
 
 // The shell's environment (server.md §2.5): sshd's, without SSH_TTY and
-// sshd's agent, with the emulator's TERM, and the client's locale,
-// COLORTERM and VTE_VERSION re-checked here whatever the parser accepted.
+// sshd's agent, with the emulator's TERM and VTE_VERSION, and the
+// client's locale and COLORTERM re-checked here whatever the parser
+// accepted.
 func TestTheShellGetsSSHDsEnvironmentWithTheClientsLocale(t *testing.T) {
 	base := []string{
 		"PATH=/usr/bin:/bin", "HOME=/home/u", "USER=u", "SSH_CONNECTION=1.2.3.4 5 6.7.8.9 22",
@@ -233,7 +235,7 @@ func TestTheShellGetsSSHDsEnvironmentWithTheClientsLocale(t *testing.T) {
 	}
 	for k, v := range map[string]string{
 		"PATH": "/usr/bin:/bin", "HOME": "/home/u", "USER": "u", "SSH_CONNECTION": "1.2.3.4 5 6.7.8.9 22",
-		"TERM": shellTERM, "COLORTERM": "truecolor", "LANG": "en_GB.UTF-8", "VTE_VERSION": "8401",
+		"TERM": shellTERM, "COLORTERM": "truecolor", "LANG": "en_GB.UTF-8", "VTE_VERSION": shellVTEVersion,
 	} {
 		if got[k] != v {
 			t.Errorf("%s=%q, want %q", k, got[k], v)
@@ -242,6 +244,35 @@ func TestTheShellGetsSSHDsEnvironmentWithTheClientsLocale(t *testing.T) {
 	for _, k := range []string{"SSH_TTY", "SSH_AUTH_SOCK", "LC_ALL", "EVIL"} {
 		if _, ok := got[k]; ok {
 			t.Errorf("%s is set", k)
+		}
+	}
+}
+
+// The server's emulator reads the shell's OSC 7, so the shell's
+// VTE_VERSION is the server's whatever the client sent, or sshd had
+// (server.md §2.5): a client with none (moseygui started from the
+// desktop) still gets vte.sh's OSC 7, which needs 3405 or more
+// [M: VTE 0.84.1 vte.sh, line 23].
+func TestShellGetsTheServersVTEVersionWhateverTheClientSends(t *testing.T) {
+	if v, err := strconv.Atoi(shellVTEVersion); err != nil || v < 3405 {
+		t.Fatalf("VTE_VERSION %q does not turn on vte.sh's OSC 7", shellVTEVersion)
+	}
+	for _, from := range []map[string]string{
+		nil,
+		{"LANG": "C.UTF-8"},
+		{"VTE_VERSION": "8401"},
+		{"VTE_VERSION": "100"},
+	} {
+		for _, base := range [][]string{{"HOME=/home/u"}, {"HOME=/home/u", "VTE_VERSION=7600"}} {
+			var got []string
+			for _, kv := range shellEnv(base, from, "", "", discardLog()) {
+				if strings.HasPrefix(kv, "VTE_VERSION=") {
+					got = append(got, kv)
+				}
+			}
+			if want := "VTE_VERSION=" + shellVTEVersion; len(got) != 1 || got[0] != want {
+				t.Errorf("client %v, sshd %v: the shell gets %q, want only %q", from, base, got, want)
+			}
 		}
 	}
 }
