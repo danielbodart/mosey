@@ -191,26 +191,28 @@ func runes(s string) int { return utf8.RuneCountInString(s) }
 // falls before a "/" when a whole last part fits.
 func TestASubtitleTooWideLosesTheStartOfThePathNotTheName(t *testing.T) {
 	s := State{
-		// localhost names no host, so the container name is the host.
+		// localhost names no host, so the container name is the shell's
+		// host.
+		Server:    "frisket",
 		Cwd:       "file://localhost/home/far/src/mosey/cmd",
-		Container: screen.Container{Name: "frisket · trusted"},
+		Container: screen.Container{Name: "trusted"},
 		Home:      "/home/far",
 	}
 	h := Bar(s)
-	if h.Subtitle != "frisket · trusted · ~/src/mosey/cmd" {
+	if h.Subtitle != "frisket › trusted · ~/src/mosey/cmd" {
 		t.Fatalf("subtitle %q", h.Subtitle)
 	}
 	cases := map[int]string{
-		100: "frisket · trusted · ~/src/mosey/cmd",
-		35:  "frisket · trusted · ~/src/mosey/cmd",
-		34:  "frisket · trusted · …/mosey/cmd",
-		31:  "frisket · trusted · …/mosey/cmd",
-		30:  "frisket · trusted · …/cmd",
-		25:  "frisket · trusted · …/cmd",
-		24:  "frisket · trusted · …cmd",
-		22:  "frisket · trusted · …d",
-		21:  "frisket · trusted · …",
-		20:  "frisket · trusted · ~/src/mosey/cmd",
+		100: "frisket › trusted · ~/src/mosey/cmd",
+		35:  "frisket › trusted · ~/src/mosey/cmd",
+		34:  "frisket › trusted · …/mosey/cmd",
+		31:  "frisket › trusted · …/mosey/cmd",
+		30:  "frisket › trusted · …/cmd",
+		25:  "frisket › trusted · …/cmd",
+		24:  "frisket › trusted · …cmd",
+		22:  "frisket › trusted · …d",
+		21:  "frisket › trusted · …",
+		20:  "frisket › trusted · ~/src/mosey/cmd",
 	}
 	for max, want := range cases {
 		if got := h.Fit(max, runes); got != want {

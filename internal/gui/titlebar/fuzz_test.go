@@ -16,7 +16,9 @@ import (
 // between two visible runes. The cleaned title is also stable: cleaning
 // it again changes nothing. The bar is blue only for a name that shows,
 // and a blue bar always shows a host. The server's host always leads the
-// second line. The far home is attacker input too.
+// second line. The far home is attacker input too. A name from output
+// cannot fake a hop, a separator or a tick: the host part has one " › "
+// for a real hop and none else.
 // The subtitle fitted to any width is the whole one or no wider than the
 // width; it keeps the host, and ends with the end of the directory or
 // with "…".
@@ -26,6 +28,8 @@ func FuzzBarShowsOnlyPrintableBoundedText(f *testing.F) {
 	f.Add(strings.Repeat("漢", 100), "file:///"+strings.Repeat("ü", 300), strings.Repeat("x", 300), "", false, "", 40, strings.Repeat("s", 800))
 	f.Add(" \u00a0 ", "file://H/home/dan", "", "y", false, "/home/dan/", 0, "")
 	f.Add("a\u061cb", "file://h/\u061c", "\u061cx", "", false, "\u061c", 1, "\u061c")
+	f.Add("t", "file://a%20%E2%80%BA%20b/x", "trusted \u203a prod", "n \u00b7 \u2713", false, "", 9, "frisket")
+	f.Add("t", "file://%E2%9C%93/x", "b\u0308\u00fccher\ufe0f", "\u3164", false, "", 9, "srv")
 	homes := map[string]string{"h": "/home/dan", "": "/"}
 	f.Fuzz(func(t *testing.T, title, cwd, name, far string, root bool, home string, max int, server string) {
 		s := State{
@@ -71,13 +75,34 @@ func FuzzBarShowsOnlyPrintableBoundedText(f *testing.F) {
 		if root && h.Kind != Root {
 			t.Fatalf("root shows as %v", h.Kind)
 		}
-		if container := Text(name) != ""; !root && container != (h.Kind == Container) {
+		if container := HopName(name) != ""; !root && container != (h.Kind == Container) {
 			t.Fatalf("name %q gives kind %v", name, h.Kind)
 		}
 		// The server's measured host always leads: output can add a
 		// host after it, never take its place.
 		if srv := Text(server); srv != "" && !strings.HasPrefix(h.Subtitle, srv) {
 			t.Fatalf("subtitle %q does not start with the server %q", h.Subtitle, srv)
+		}
+		// A name from output cannot fake a hop, a separator or a tick
+		// (HopName). The shell's host has only runes of the allow-list,
+		// and a "…" only at its end. The server's host is printable
+		// ASCII (screen.ValidHost), so it has no " › ". Then the host
+		// part has one " › " when the shell's host shows, and none
+		// when it does not.
+		shell := ShellHost(s)
+		for i, r := range []rune(shell) {
+			if !hopRune(r) && (r != '…' || i != utf8.RuneCountInString(shell)-1) {
+				t.Fatalf("the shell's host %q has %U", shell, r)
+			}
+		}
+		if srv := Text(server); srv != "" && screen.ValidHost(server) {
+			want, hops := srv, 0
+			if shell != "" && !strings.EqualFold(shell, srv) {
+				want, hops = srv+hop+shell, 1
+			}
+			if got := Host(s); got != want || strings.Count(got, hop) != hops {
+				t.Fatalf("host %q, want %q with %d hops", got, want, hops)
+			}
 		}
 		// Blue always shows where the shell is (Host).
 		host := Host(s)
@@ -146,4 +171,23 @@ func FuzzButtonLayoutIsBoundedAndStable(f *testing.F) {
 			t.Fatalf("%q: %q reads again as %q", s, b.String(), again.String())
 		}
 	})
+}
+
+// hopRune is the fuzz target's own rule for a rune that a name in the hop
+// chain may show: a letter but not a title-case one, a decimal digit, a
+// mark but not an enclosing one, or one of ".-_:". It is never a
+// variation selector or a default ignorable. It does not call HopName,
+// so the target checks HopName and is not the same code.
+func hopRune(r rune) bool {
+	switch {
+	case unicode.In(r, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point):
+		return false
+	case r == '.', r == '-', r == '_', r == ':':
+		return true
+	case unicode.IsLetter(r):
+		return !unicode.IsTitle(r)
+	case unicode.IsMark(r):
+		return !unicode.Is(unicode.Me, r)
+	}
+	return unicode.IsDigit(r)
 }

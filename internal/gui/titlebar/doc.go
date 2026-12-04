@@ -17,8 +17,11 @@
 // OSC 7 URI and the container name, so all of them are attacker input
 // (§3.8). The server already
 // applies the allow-list (docs/spec/screen.md §4). The window applies a
-// stricter rule of its own: only printable text, cut to a fixed length. A
-// fuzz target checks that rule.
+// stricter rule of its own: only printable text, cut to a fixed length.
+// A name in the hop chain ("server › shell") has a stricter rule again:
+// an allow-list of letters, digits, marks and ".-_:" (HopName). So a name
+// cannot fake a hop, a separator or a tick. A fuzz target checks both
+// rules.
 //
 // The package is pure Go, with no Gio and no cgo, so the root module's
 // tests cover it (§3.8).

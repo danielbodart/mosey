@@ -168,7 +168,8 @@ func Bar(s State) Header {
 //
 // The server's host comes from the server the client authenticated. The
 // shell's host comes from output, so a program may write any name there,
-// as it may in its prompt. A new window opens from the same facts
+// as it may in its prompt. HopName cleans it, so it cannot fake a hop, a
+// separator or a tick. Thus the host part has one " › " or none. A new window opens from the same facts
 // (internal/gui/newwindow).
 func Host(s State) string {
 	server := ""
@@ -190,16 +191,17 @@ func Host(s State) string {
 // hop goes between the server's host and the shell's, when they differ.
 const hop = " › "
 
-// ShellHost is the host the shell says it is on, cleaned with Text, or ""
-// when it says nothing (Host).
+// ShellHost is the host the shell says it is on, cleaned with HopName,
+// or "" when it says nothing (Host). A source that HopName cleans to ""
+// says nothing, so the next source counts.
 func ShellHost(s State) string {
 	if h, ok := uriHost(s.Cwd); ok && h != "" && !strings.EqualFold(h, "localhost") {
-		if h = Text(h); h != "" {
+		if h = HopName(h); h != "" {
 			return h
 		}
 	}
 	for _, h := range []string{s.Container.Name, s.FarRemote} {
-		if h = Text(h); h != "" {
+		if h = HopName(h); h != "" {
 			return h
 		}
 	}
@@ -210,14 +212,15 @@ func ShellHost(s State) string {
 // then container, then remote, then local. A forged container or remote
 // mark can only add a colour lower than root, so it never hides red. The
 // container fact is the mark's name, as Console's container patch reads
-// vte.container.name (§8.8). A name that Text cleans to nothing (a space,
-// U+200B) is no container, so blue always has a host to show (Host). A
+// vte.container.name (§8.8). A name that HopName cleans to nothing (a
+// space, U+200B, "✓") is no container, so blue always has a host to show
+// (Host). A
 // nested client's FarRemote counts as remote.
 func kind(s State) Kind {
 	switch {
 	case s.Root:
 		return Root
-	case Text(s.Container.Name) != "":
+	case HopName(s.Container.Name) != "":
 		return Container
 	case s.Remote != "" || s.FarRemote != "":
 		return Remote

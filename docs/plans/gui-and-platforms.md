@@ -68,6 +68,12 @@ on the same host.
   client refuses a session without it. When the shell names another
   host, as above, it follows after `›`: `frisket › chase-trusted · ~/src`.
   So output can add a host, but never take the place of the server's.
+  **Then, on 2026-12-04 (Dan):** a name from output cannot fake a hop,
+  a separator or a tick. The shell's host keeps only letters, decimal
+  digits, combining marks and `.` `-` `_` `:` (`titlebar.HopName`). All
+  other runes go, so `trusted › prod` shows as `trustedprod`. A name
+  with nothing left falls through to the next source. The server's host
+  and the title keep their own rules.
 - **moseygui draws the bar itself** (client-side decorations). The Gio
   fork asks the compositor for this mode (G14).
 - **The bar colour** follows the kgx patches and the
@@ -120,7 +126,7 @@ on the same host.
   container or a remote host shows `~/path`. Its own home is only the
   fallback for a server that does not send HOME, and only in a local
   session. A subtitle too wide for the bar loses the start of the path,
-  not its end: `frisket · trusted · …/mosey/cmd`. The harness checks
+  not its end: `frisket › trusted · …/mosey/cmd`. The harness checks
   `~` for an OSC 7 host that is not this machine, and a long path that
   keeps the name and its last part. Not tested: a flong container
   (tested by hand only with `unshare -U -r` and `bwrap`), and macOS,
@@ -392,7 +398,8 @@ on the same host.
 - **`cmd/moseygui` is only the Gio window.** It connects the window's
   events to those packages.
 - **Attacker input gets fuzz targets.** The remote program controls OSC 8
-  URLs, the title, and the text that a selection copies.
+  URLs, the title, the names in the bar's hop chain, and the text that
+  a selection copies.
 - **The headless harness** (S8's `headless.sh`: headless sway, `wtype`,
   `grim`) moves into the repository. It checks the real window in CI and
   for agents. First fix its lost keys (S8 §5.1, GO6).
