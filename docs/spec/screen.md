@@ -879,7 +879,8 @@ OSC 9;4 progress is not read as a status.
 terminal answered the same probe (`bootstrap.md` §6.2.1), and writes each
 one again from the fields, with base64 it encodes itself (§8.4). It
 never forwards the remote bytes. It keeps `Status` in its screen in
-every case, so moseygui can use it later.
+every case. moseygui shows it in its title bar
+(`docs/plans/gui-and-platforms.md` §3.1).
 
 **`mosey -list`** shows one summary of the records for each session:
 the state of the record that a pane shows, its progress and its app
