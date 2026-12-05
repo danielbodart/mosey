@@ -3,10 +3,10 @@
 // first half of mosey's own SSH (spike S10): Android has no system ssh,
 // so the client must read the user's config itself (D6).
 //
-// KexAlgorithms, Ciphers and MACs are read because the system file sets
-// them for OpenSSH. Algorithms applies one to mosey's own list, so the
-// config can drop or reorder an algorithm but never add one (ssh.md
-// §3.9).
+// KexAlgorithms, Ciphers, MACs, HostKeyAlgorithms and
+// PubkeyAcceptedAlgorithms are read because the system file sets them for
+// OpenSSH. Algorithms applies one to mosey's own list, so the config can
+// drop or reorder an algorithm but never add one (ssh.md §3.9).
 //
 // It is a package of its own, with nothing of ours under it, because it
 // does no network I/O and runs no program. All the files, the home
@@ -15,7 +15,7 @@
 //
 // The subset is small on purpose. A directive outside it in a block that
 // applies is an error, not a silent skip: a directive such as ProxyJump
-// or HostKeyAlgorithms can change the host or the key that is trusted,
+// or KnownHostsCommand can change the host or the key that is trusted,
 // and to ignore it could connect to another host (ssh.md §3.5). The
 // directives that change nothing for a two-line, non-interactive
 // bootstrap are in a table of their own, each with its reason.

@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"net"
 	"os"
+	"slices"
 	"strings"
 
 	"golang.org/x/crypto/ssh"
@@ -117,9 +118,11 @@ func readBounded(name string, max int64) ([]byte, error) {
 // §4.3): with IdentitiesOnly, only the IdentityFile keys, each through the
 // agent if the agent has it, else from its file; without, the agent's
 // keys in the agent's order, then the IdentityFile keys that the agent
-// does not have. notes say why a file gave no key; they are shown only
-// when authentication fails.
-func signers(files []string, identitiesOnly bool, ag sshagent.Agent) (out []ssh.Signer, notes []string) {
+// does not have. accepted is the PubkeyAcceptedAlgorithms list (ssh.md
+// §3.9): a key with no algorithm in it is skipped, and an RSA key signs
+// with its algorithms in the order of the list. notes say why a file or
+// a key gave no signer; they are shown only when authentication fails.
+func signers(files []string, identitiesOnly bool, ag sshagent.Agent, accepted []string) (out []ssh.Signer, notes []string) {
 	var fromAgent []ssh.Signer
 	if ag != nil {
 		var err error
@@ -135,10 +138,16 @@ func signers(files []string, identitiesOnly bool, ag sshagent.Agent) (out []ssh.
 	seen := map[string]bool{}
 	add := func(s ssh.Signer) {
 		k := string(s.PublicKey().Marshal())
-		if !seen[k] {
-			seen[k] = true
-			out = append(out, s)
+		if seen[k] {
+			return
 		}
+		seen[k] = true
+		s, note := withAlgorithms(s, accepted)
+		if note != "" {
+			notes = append(notes, note)
+			return
+		}
+		out = append(out, s)
 	}
 	if !identitiesOnly {
 		for _, s := range fromAgent {
@@ -163,4 +172,52 @@ func signers(files []string, identitiesOnly bool, ag sshagent.Agent) (out []ssh.
 		}
 	}
 	return out, notes
+}
+
+// signatureAlgorithms are the names in PubkeyAcceptedAlgorithms that a
+// key of type keyType can sign with [x/crypto]: two for an RSA key or
+// certificate, SHA-512 first; the key's own type for any other key.
+func signatureAlgorithms(keyType string) []string {
+	switch keyType {
+	case ssh.KeyAlgoRSA:
+		return []string{ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256}
+	case ssh.CertAlgoRSAv01:
+		return []string{ssh.CertAlgoRSASHA512v01, ssh.CertAlgoRSASHA256v01}
+	}
+	return []string{keyType}
+}
+
+// withAlgorithms is s limited to the algorithms of accepted, in the
+// order of accepted, as ssh does with PubkeyAcceptedAlgorithms [ssh:
+// ssh_config(5)] (ssh.md §4.3). note says why s gives no signer: none of
+// its algorithms is in accepted. x/crypto then picks the first of the
+// algorithms that the server's server-sig-algs also lists.
+func withAlgorithms(s ssh.Signer, accepted []string) (ssh.Signer, string) {
+	keyType := s.PublicKey().Type()
+	var algos []string
+	for _, a := range accepted {
+		if slices.Contains(signatureAlgorithms(keyType), a) {
+			algos = append(algos, a)
+		}
+	}
+	if len(algos) == 0 {
+		return nil, fmt.Sprintf("%s key %s: not in PubkeyAcceptedAlgorithms", keyType, ssh.FingerprintSHA256(s.PublicKey()))
+	}
+	if keyType != ssh.KeyAlgoRSA && keyType != ssh.CertAlgoRSAv01 {
+		return s, ""
+	}
+	as, ok := s.(ssh.AlgorithmSigner)
+	if !ok {
+		return nil, fmt.Sprintf("%s key %s: the signer cannot choose its algorithm", keyType, ssh.FingerprintSHA256(s.PublicKey()))
+	}
+	// x/crypto names the signature of a certificate by the algorithm
+	// under it: rsa-sha2-512 for rsa-sha2-512-cert-v01@openssh.com.
+	for i, a := range algos {
+		algos[i] = strings.TrimSuffix(a, "-cert-v01@openssh.com")
+	}
+	ms, err := ssh.NewSignerWithAlgorithms(as, algos)
+	if err != nil {
+		return nil, fmt.Sprintf("%s key %s: %v", keyType, ssh.FingerprintSHA256(s.PublicKey()), err)
+	}
+	return ms, ""
 }

@@ -49,6 +49,23 @@ var ciphers = []string{ssh.CipherAES256GCM, ssh.CipherChaCha20Poly1305}
 // that no weaker MAC is ever offered.
 var macs = []string{ssh.HMACSHA512ETM, ssh.HMACSHA256ETM}
 
+// pubkeyAlgorithms is mosey's own PubkeyAcceptedAlgorithms list (ssh.md
+// §4.3): the signature algorithms that a user key may sign with, the
+// post-quantum composite first. Each certificate name is the key's own
+// algorithm with a certificate from the agent [x/crypto]. An RSA key
+// signs with SHA-2 only, never ssh-rsa (SHA-1).
+var pubkeyAlgorithms = []string{
+	ssh.KeyAlgoMLDSA44Ed25519, ssh.CertAlgoMLDSA44Ed25519,
+	ssh.KeyAlgoED25519, ssh.CertAlgoED25519v01,
+	ssh.KeyAlgoSKED25519, ssh.CertAlgoSKED25519v01,
+	ssh.KeyAlgoECDSA256, ssh.CertAlgoECDSA256v01,
+	ssh.KeyAlgoECDSA384, ssh.CertAlgoECDSA384v01,
+	ssh.KeyAlgoECDSA521, ssh.CertAlgoECDSA521v01,
+	ssh.KeyAlgoSKECDSA256, ssh.CertAlgoSKECDSA256v01,
+	ssh.KeyAlgoRSASHA512, ssh.CertAlgoRSASHA512v01,
+	ssh.KeyAlgoRSASHA256, ssh.CertAlgoRSASHA256v01,
+}
+
 // ErrNoSessionBind is why mosey's own SSH forwards no agent when it has
 // no verified session-bind: D25 allows forwarding only with a trustworthy
 // bind (ssh.md §6.3). SessionBind wraps it with the reason.
@@ -243,7 +260,7 @@ func (c *Cmd) run(ctx context.Context) error {
 	if s.hostKeyAlias != "" && s.hostKeyAlias != "none" {
 		name, port = s.hostKeyAlias, 22
 	}
-	hk, err := loadHostKeys(s.host, name, port, s.knownHosts)
+	hk, err := loadHostKeys(s.host, name, port, s.knownHosts, s.hostKeyAlgos)
 	if err != nil {
 		return c.fail(err)
 	}
@@ -291,7 +308,7 @@ func (c *Cmd) run(ctx context.Context) error {
 	auth := ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
 		conn.SetDeadline(time.Time{})
 		var keys []ssh.Signer
-		keys, notes = signers(s.identityFiles, s.identitiesOnly, ag)
+		keys, notes = signers(s.identityFiles, s.identitiesOnly, ag, s.pubkeyAlgos)
 		return keys, nil
 	})
 	cfg := &ssh.ClientConfig{

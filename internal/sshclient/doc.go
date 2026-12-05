@@ -16,15 +16,17 @@
 //
 // The host-key check is agent.KnownHosts, the one that agent.Pin uses
 // (plan §5). HostKeyAlgorithms comes from the keys known_hosts lists for
-// the host, so a server that prefers another key type does not fail as a
-// mismatch (ssh.md §5.2).
+// the host, in the order of the config's HostKeyAlgorithms, so a server
+// that prefers another key type does not fail as a mismatch (ssh.md
+// §5.2).
 //
 // The connection is post-quantum (ssh.md §4.2): the key exchange is
 // mlkem768x25519-sha256 only, with no classical fallback, and the
 // ciphers are 256-bit AEAD ciphers. An ssh-mldsa44-ed25519 host key is
 // preferred when known_hosts lists one, and no ssh-rsa host key is
-// accepted. KexAlgorithms, Ciphers and MACs in the config can only narrow
-// or reorder these lists (ssh.md §3.9).
+// accepted. KexAlgorithms, Ciphers, MACs, HostKeyAlgorithms and
+// PubkeyAcceptedAlgorithms in the config can only narrow or reorder these
+// lists (ssh.md §3.9).
 //
 // Agent forwarding follows D25: only with a trustworthy session-bind.
 // x/crypto does not expose the server's signature over the exchange hash

@@ -60,6 +60,9 @@ func lex(s string) (line, error) {
 		return line{}, errors.New("the line does not start with a keyword")
 	}
 	l := line{keyword: s[:i], key: strings.ToLower(s[:i])}
+	if k, ok := aliases[l.key]; ok {
+		l.key = k
+	}
 	s = strings.TrimLeft(s[i:], " \t")
 	if s != "" && s[0] == '=' {
 		s = strings.TrimLeft(s[1:], " \t")
@@ -125,6 +128,14 @@ func split(s string) ([]string, error) {
 func isLetter(c byte) bool { return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' }
 func isSpace(c byte) bool  { return c == ' ' || c == '\t' }
 
+// aliases are the old names that ssh still reads as another directive
+// [ssh: checked black-box: PubkeyAcceptedKeyTypes and
+// PubkeyAcceptedAlgorithms are one option, and the first of the two
+// wins].
+var aliases = map[string]string{
+	"pubkeyacceptedkeytypes": "pubkeyacceptedalgorithms",
+}
+
 // The classes of ssh.md §3.5. A directive that is in none of the three
 // tables is refused when it applies. Match is read in sshconfig.go.
 var supported = map[string]bool{
@@ -135,6 +146,7 @@ var supported = map[string]bool{
 	"include": true, "proxycommand": true,
 	"identityagent": true, "hostkeyalias": true,
 	"kexalgorithms": true, "ciphers": true, "macs": true,
+	"hostkeyalgorithms": true, "pubkeyacceptedalgorithms": true,
 }
 
 // ignored are the directives that change nothing for the bootstrap: it

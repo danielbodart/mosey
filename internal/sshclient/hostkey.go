@@ -45,11 +45,19 @@ type UnknownHostError struct {
 	Host  string
 	Files []string
 	// Types are the key types that known_hosts lists for the host, when
-	// none of them is in ssh.md §5.2's table: an ssh-rsa key, say.
+	// none of them is in ssh.md §5.2's table (an ssh-rsa key, say), or
+	// when HostKeyAlgorithms has none of them (Allowed).
 	Types []string
+	// Allowed is the HostKeyAlgorithms list, when the table has an
+	// algorithm for Types but the list has none of them (ssh.md §5.2).
+	Allowed []string
 }
 
 func (e *UnknownHostError) Error() string {
+	if len(e.Types) > 0 && len(e.Allowed) > 0 {
+		return fmt.Sprintf("no usable host key for %s: known_hosts lists only %s, and HostKeyAlgorithms allows only %s",
+			e.Host, strings.Join(e.Types, ", "), strings.Join(e.Allowed, ","))
+	}
 	if len(e.Types) > 0 {
 		return fmt.Sprintf("no usable host key for %s: known_hosts lists only %s, which mosey's own SSH does not accept",
 			e.Host, strings.Join(e.Types, ", "))
@@ -81,19 +89,30 @@ func (e *HostKeyError) Error() string {
 // the host before the dial. An unknown host stops here, before any packet
 // is sent (ssh.md §5.2 step 2). name is the HostName, which known_hosts
 // lists, with [name]:port when the port is not 22, as agent.Pin asks.
-func loadHostKeys(host, name string, port int, files []string) (*hostKeys, error) {
+// allowed is the HostKeyAlgorithms list (ssh.md §3.9): the result is the
+// algorithms of the known keys, in the order of allowed.
+func loadHostKeys(host, name string, port int, files, allowed []string) (*hostKeys, error) {
 	check, present, err := agent.KnownHosts(files)
 	if err != nil {
 		return nil, err
 	}
 	h := &hostKeys{check: check, files: present, addr: net.JoinHostPort(name, strconv.Itoa(port)), host: host}
-	var types []string
+	var types, known []string
 	if check != nil {
 		types = knownKeyTypes(check, h.addr)
-		h.algos = algorithmsFor(types)
+		known = algorithmsFor(types)
+		for _, a := range allowed {
+			if slices.Contains(known, a) {
+				h.algos = append(h.algos, a)
+			}
+		}
 	}
 	if len(h.algos) == 0 {
-		return nil, &UnknownHostError{Host: host, Files: present, Types: types}
+		e := &UnknownHostError{Host: host, Files: present, Types: types}
+		if len(known) > 0 {
+			e.Allowed = allowed
+		}
+		return nil, e
 	}
 	return h, nil
 }
@@ -129,6 +148,17 @@ func (h *hostKeys) callback(_ string, _ net.Addr, key ssh.PublicKey) error {
 }
 
 func where(k knownhosts.KnownKey) string { return k.Filename + ":" + strconv.Itoa(k.Line) }
+
+// hostKeyAlgorithms is mosey's own HostKeyAlgorithms list: every
+// algorithm of keyAlgorithms, in its order. The config can only narrow or
+// reorder it (ssh.md §3.9).
+var hostKeyAlgorithms = algorithmsFor(func() []string {
+	var all []string
+	for _, row := range keyAlgorithms {
+		all = append(all, row.keyType)
+	}
+	return all
+}())
 
 // keyAlgorithms is ssh.md §5.2's table, in its order: the signature
 // algorithms for each key type. The post-quantum composite comes first,

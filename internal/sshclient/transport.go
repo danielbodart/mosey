@@ -89,6 +89,8 @@ var algorithmLists = []struct {
 	{"KexAlgorithms", "kexalgorithms", func(r sshconfig.Resolved) string { return r.KexAlgorithms }, kexAlgorithms},
 	{"Ciphers", "ciphers", func(r sshconfig.Resolved) string { return r.Ciphers }, ciphers},
 	{"MACs", "macs", func(r sshconfig.Resolved) string { return r.MACs }, macs},
+	{"HostKeyAlgorithms", "hostkeyalgorithms", func(r sshconfig.Resolved) string { return r.HostKeyAlgorithms }, hostKeyAlgorithms},
+	{"PubkeyAcceptedAlgorithms", "pubkeyacceptedalgorithms", func(r sshconfig.Resolved) string { return r.PubkeyAcceptedAlgorithms }, pubkeyAlgorithms},
 }
 
 // toConfig is ssh.md §2.4's table. identityagent and hostkeyalias are
@@ -151,9 +153,9 @@ type settings struct {
 	proxyCommand   string
 	identityAgent  string // as ssh -G prints it; "" is not set
 	hostKeyAlias   string // "" is not set
-	// kex, ciphers and macs are ssh.md §3.9's lists; mosey's own
-	// lists when the Config has none.
-	kex, ciphers, macs []string
+	// kex, ciphers, macs, hostKeyAlgos and pubkeyAlgos are ssh.md
+	// §3.9's lists; mosey's own lists when the Config has none.
+	kex, ciphers, macs, hostKeyAlgos, pubkeyAlgos []string
 }
 
 // fromConfig reads the Config back. It is the client's own Config, but a
@@ -189,7 +191,7 @@ func fromConfig(c bootstrap.Config) (settings, error) {
 		}
 		s.connectTimeout = time.Duration(n) * time.Second
 	}
-	lists := []*[]string{&s.kex, &s.ciphers, &s.macs}
+	lists := []*[]string{&s.kex, &s.ciphers, &s.macs, &s.hostKeyAlgos, &s.pubkeyAlgos}
 	for i, l := range algorithmLists {
 		*lists[i] = l.accepted
 		v, ok := c[l.key]

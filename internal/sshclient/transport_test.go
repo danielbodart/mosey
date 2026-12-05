@@ -27,6 +27,12 @@ func testEnv(t *testing.T) (sshconfig.Env, string) {
 	return sshconfig.Env{Home: home, LocalUser: "me", ReadFile: os.ReadFile, Glob: filepath.Glob}, home
 }
 
+// policySignatures is nix-config's HostKeyAlgorithms and
+// PubkeyAcceptedAlgorithms list (features/ssh/_policy.nix, with mldsa).
+const policySignatures = "ssh-mldsa44-ed25519,ssh-mldsa44-ed25519-cert,ssh-ed25519,ssh-ed25519-cert-v01@openssh.com," +
+	"sk-ssh-ed25519@openssh.com,sk-ssh-ed25519-cert-v01@openssh.com,ecdsa-sha2-nistp384,ecdsa-sha2-nistp384-cert-v01@openssh.com," +
+	"ecdsa-sha2-nistp256,ecdsa-sha2-nistp256-cert-v01@openssh.com,sk-ecdsa-sha2-nistp256@openssh.com,sk-ecdsa-sha2-nistp256-cert-v01@openssh.com"
+
 // Resolve writes the keywords ssh -G prints, so the client's ChooseAddr,
 // AgentSocket and Pin read them with no change (ssh.md §2.4).
 func TestResolveWritesTheKeywordsThatSSHGPrints(t *testing.T) {
@@ -44,6 +50,8 @@ func TestResolveWritesTheKeywordsThatSSHGPrints(t *testing.T) {
   ProxyCommand wake %h %p
   Ciphers ^chacha20-poly1305@openssh.com
   MACs -hmac-sha2-256*
+  HostKeyAlgorithms `+policySignatures+`
+  PubkeyAcceptedAlgorithms -sk-*,*-cert*,rsa-*
 `)
 	c, err := Transport{Env: env}.Resolve(context.Background(), "dan-desktop", bootstrap.SSHOptions{Agent: 'A'})
 	if err != nil {
@@ -51,21 +59,23 @@ func TestResolveWritesTheKeywordsThatSSHGPrints(t *testing.T) {
 	}
 	s := home + "/.ssh/"
 	want := bootstrap.Config{
-		"host":                  {"dan-desktop"},
-		"hostname":              {"dan-desktop.lan"},
-		"port":                  {"22"},
-		"user":                  {"dan"},
-		"forwardagent":          {"yes"},
-		"identityfile":          {s + "a.pub", s + "b"},
-		"identitiesonly":        {"yes"},
-		"connecttimeout":        {"3"},
-		"stricthostkeychecking": {"true"},
-		"userknownhostsfile":    {s + "k1 " + s + "k2"},
-		"globalknownhostsfile":  {"none"},
-		"proxycommand":          {"wake dan-desktop.lan 22"},
-		"kexalgorithms":         {"mlkem768x25519-sha256"},
-		"ciphers":               {"chacha20-poly1305@openssh.com,aes256-gcm@openssh.com"},
-		"macs":                  {"hmac-sha2-512-etm@openssh.com"},
+		"host":                     {"dan-desktop"},
+		"hostname":                 {"dan-desktop.lan"},
+		"port":                     {"22"},
+		"user":                     {"dan"},
+		"forwardagent":             {"yes"},
+		"identityfile":             {s + "a.pub", s + "b"},
+		"identitiesonly":           {"yes"},
+		"connecttimeout":           {"3"},
+		"stricthostkeychecking":    {"true"},
+		"userknownhostsfile":       {s + "k1 " + s + "k2"},
+		"globalknownhostsfile":     {"none"},
+		"proxycommand":             {"wake dan-desktop.lan 22"},
+		"kexalgorithms":            {"mlkem768x25519-sha256"},
+		"ciphers":                  {"chacha20-poly1305@openssh.com,aes256-gcm@openssh.com"},
+		"macs":                     {"hmac-sha2-512-etm@openssh.com"},
+		"hostkeyalgorithms":        {"ssh-mldsa44-ed25519,ssh-ed25519,sk-ssh-ed25519@openssh.com,ecdsa-sha2-nistp384,ecdsa-sha2-nistp256,sk-ecdsa-sha2-nistp256@openssh.com"},
+		"pubkeyacceptedalgorithms": {"ssh-mldsa44-ed25519,ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521"},
 	}
 	if !reflect.DeepEqual(c, want) {
 		t.Fatalf("got  %v\nwant %v", c, want)
@@ -86,6 +96,8 @@ func TestResolveWritesTheKeywordsThatSSHGPrints(t *testing.T) {
 		kex:          []string{"mlkem768x25519-sha256"},
 		ciphers:      []string{"chacha20-poly1305@openssh.com", "aes256-gcm@openssh.com"},
 		macs:         []string{"hmac-sha2-512-etm@openssh.com"},
+		hostKeyAlgos: strings.Split(want.Get("hostkeyalgorithms"), ","),
+		pubkeyAlgos:  strings.Split(want.Get("pubkeyacceptedalgorithms"), ","),
 	}
 	if !reflect.DeepEqual(got, wantS) {
 		t.Fatalf("settings %+v\nwant     %+v", got, wantS)
@@ -132,6 +144,25 @@ Host nomac
 	}
 }
 
+// A HostKeyAlgorithms or PubkeyAcceptedAlgorithms list that leaves no
+// algorithm refuses the host, as KexAlgorithms does (ssh.md §3.9).
+func TestAKeyListThatLeavesNothingRefusesTheHost(t *testing.T) {
+	env, home := testEnv(t)
+	writeFile(t, filepath.Join(home, ".ssh"), "config", `Host rsa
+  HostKeyAlgorithms ssh-rsa,rsa-sha2-512
+Host certs
+  PubkeyAcceptedAlgorithms ssh-ed25519-cert-v01@openssh.com,ssh-rsa
+`)
+	tr := Transport{Env: env}
+	var re *bootstrap.ResolveError
+	if _, err := tr.Resolve(context.Background(), "rsa", bootstrap.SSHOptions{}); !errors.As(err, &re) || !strings.HasPrefix(string(re.Stderr), "mosey: HostKeyAlgorithms ssh-rsa,rsa-sha2-512 for rsa leaves no algorithm that mosey's own SSH accepts (ssh-mldsa44-ed25519,") {
+		t.Fatalf("Resolve = %v", err)
+	}
+	if _, err := tr.Resolve(context.Background(), "certs", bootstrap.SSHOptions{}); errors.As(err, &re) {
+		t.Fatalf("a certificate name is one that mosey's own SSH accepts: %s", re.Stderr)
+	}
+}
+
 // The lists reach the key exchange: a Ciphers list of chacha20 alone is
 // the cipher the server sees (ssh.md §3.9, §4.2).
 func TestTheConfiguredCipherIsTheOneNegotiated(t *testing.T) {
@@ -156,6 +187,8 @@ func TestFromConfigRefusesAConfigItCannotUse(t *testing.T) {
 		{"hostname": {"h"}, "user": {"u"}, "port": {"22"}, "kexalgorithms": {"curve25519-sha256"}},
 		{"hostname": {"h"}, "user": {"u"}, "port": {"22"}, "ciphers": {"aes256-gcm@openssh.com,"}},
 		{"hostname": {"h"}, "user": {"u"}, "port": {"22"}, "macs": {"hmac-sha1"}},
+		{"hostname": {"h"}, "user": {"u"}, "port": {"22"}, "hostkeyalgorithms": {"ssh-rsa"}},
+		{"hostname": {"h"}, "user": {"u"}, "port": {"22"}, "pubkeyacceptedalgorithms": {"ssh-rsa"}},
 	} {
 		if _, err := fromConfig(c); err == nil {
 			t.Errorf("%v was taken", c)

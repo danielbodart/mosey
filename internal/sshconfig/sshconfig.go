@@ -89,6 +89,10 @@ type Resolved struct {
 	KexAlgorithms string
 	Ciphers       string
 	MACs          string
+	// HostKeyAlgorithms and PubkeyAcceptedAlgorithms are the same, for
+	// the host key and for the user's keys (ssh.md §3.9, §4.3, §5.2).
+	HostKeyAlgorithms        string
+	PubkeyAcceptedAlgorithms string
 }
 
 // value is the first line of a directive, and where it came from.
@@ -522,11 +526,12 @@ func check(l line) error {
 		if len(l.args) > 1 && slices.Contains(l.args, "none") {
 			return errors.New("none must be the only value")
 		}
-	case "kexalgorithms", "ciphers", "macs":
+	case "kexalgorithms", "ciphers", "macs", "hostkeyalgorithms", "pubkeyacceptedalgorithms":
 		if err := one(); err != nil {
 			return err
 		}
-		if err := checkAlgorithms(l.args[0]); err != nil {
+		keys := l.key == "hostkeyalgorithms" || l.key == "pubkeyacceptedalgorithms"
+		if err := checkAlgorithms(l.args[0], keys); err != nil {
 			return err
 		}
 	case "proxycommand":
@@ -732,6 +737,8 @@ func (z *resolver) finish(agent byte) (Resolved, error) {
 	r.KexAlgorithms, _ = arg("kexalgorithms")
 	r.Ciphers, _ = arg("ciphers")
 	r.MACs, _ = arg("macs")
+	r.HostKeyAlgorithms, _ = arg("hostkeyalgorithms")
+	r.PubkeyAcceptedAlgorithms, _ = arg("pubkeyacceptedalgorithms")
 	if s, ok := arg("stricthostkeychecking"); ok {
 		r.StrictHostKeyChecking, _ = parseStrict(s)
 	}

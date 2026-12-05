@@ -202,7 +202,7 @@ func TestTheModemsBlockFailsOnlyTheModem(t *testing.T) {
 		t.Errorf("server: %+v", r)
 	}
 	msg := resolveErr(t, map[string]string{"/home/u/.ssh/config": config}, "modem")
-	if want := "/home/u/.ssh/config:4: mosey's own SSH does not support HostkeyAlgorithms"; msg != want {
+	if want := "/home/u/.ssh/config:6: mosey's own SSH does not support PubkeyAuthentication"; msg != want {
 		t.Errorf("modem: %q, want %q", msg, want)
 	}
 }

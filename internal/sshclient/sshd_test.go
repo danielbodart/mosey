@@ -354,3 +354,155 @@ func TestAPostQuantumHostKeyBindsTheAgentToARealSSHD(t *testing.T) {
 		t.Errorf("the agent got %d binds, or not the connection's", len(binds))
 	}
 }
+
+// debugLog makes this sshd log at DEBUG1, so a test can read the host key
+// algorithm and the user key that it saw.
+func (s *realSSHD) debugLog(t *testing.T) {
+	t.Helper()
+	f, err := os.OpenFile(filepath.Join(s.dir, "sshd_config"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.WriteString("LogLevel DEBUG1\n"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// log is this sshd's log so far.
+func (s *realSSHD) log(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(s.dir, "sshd.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// otherKeyLine is a known_hosts key line of a new key of the same type
+// as line: a pin that the sshd's key does not match.
+func otherKeyLine(t *testing.T, line string) string {
+	t.Helper()
+	if strings.HasPrefix(line, ssh.KeyAlgoMLDSA44Ed25519+" ") {
+		other, _ := newCompositeKey(t)
+		return authorizedLine(other.PublicKey())
+	}
+	other, _ := newKey(t)
+	return authorizedLine(other.PublicKey())
+}
+
+// With nix-config's HostKeyAlgorithms list, which puts
+// ssh-mldsa44-ed25519 first, a real sshd with an Ed25519 and an
+// ssh-mldsa44-ed25519 host key, both pinned, signs with the ML-DSA key.
+// The order of the list decides, and the key is checked against its pin:
+// a wrong ML-DSA pin fails although the Ed25519 pin is right (ssh.md
+// §3.9, §5.2).
+func TestHostKeyAlgorithmsChoosesThePinnedPostQuantumHostKey(t *testing.T) {
+	s := startRealSSHD(t, false)
+	s.skipIfNoPQ(t)
+	s.debugLog(t)
+	pinned := "mosey-test " + s.hostEd + "mosey-test " + s.hostPQ
+	hostAlgo := func(t *testing.T) string {
+		t.Helper()
+		log := s.log(t)
+		i := strings.LastIndex(log, "kex: host key algorithm: ")
+		if i < 0 {
+			t.Fatalf("the sshd logged no host key algorithm:\n%s", log)
+		}
+		algo, _, _ := strings.Cut(log[i+len("kex: host key algorithm: "):], "\n")
+		algo = strings.TrimSuffix(strings.TrimSpace(algo), " [preauth]")
+		return strings.TrimSpace(algo)
+	}
+	for _, c := range []struct {
+		name, known, value string
+		want               string // the host key algorithm; "" is a host key failure
+	}{
+		{"the policy list", pinned, policySignatures, ssh.KeyAlgoMLDSA44Ed25519},
+		{"Ed25519 first", pinned, "ssh-ed25519,ssh-mldsa44-ed25519", ssh.KeyAlgoED25519},
+		{"Ed25519 first with ^", pinned, "^ssh-ed25519", ssh.KeyAlgoED25519},
+		{"ML-DSA removed with -", pinned, "-ssh-mldsa44-*", ssh.KeyAlgoED25519},
+		{"a wrong Ed25519 pin is not asked about", "mosey-test " + otherKeyLine(t, s.hostEd) + "mosey-test " + s.hostPQ, policySignatures, ssh.KeyAlgoMLDSA44Ed25519},
+		{"a wrong ML-DSA pin fails", "mosey-test " + s.hostEd + "mosey-test " + otherKeyLine(t, s.hostPQ), policySignatures, ""},
+		{"a wrong Ed25519 pin fails when Ed25519 comes first", "mosey-test " + otherKeyLine(t, s.hostEd) + "mosey-test " + s.hostPQ, "^ssh-ed25519", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			tr, cfg := s.resolve(t, c.known, "  HostKeyAlgorithms "+c.value+"\n")
+			r := s.run(t, tr, cfg, bootstrap.ExecRequest{Remote: "exec /bin/sh -c 'echo hi'"}, "")
+			if c.want == "" {
+				if r.status != StatusFailed || r.stdout != "" || !strings.Contains(r.stderr, "the host key of box (") {
+					t.Fatalf("got %+v", r)
+				}
+				return
+			}
+			if r.status != 0 || r.stdout != "hi\n" {
+				t.Fatalf("got %+v", r)
+			}
+			if got := hostAlgo(t); got != c.want {
+				t.Errorf("the host key algorithm is %s, want %s", got, c.want)
+			}
+		})
+	}
+}
+
+// A HostKeyAlgorithms list that has no algorithm of a pinned key stops
+// before the dial, and says so (ssh.md §5.2).
+func TestHostKeyAlgorithmsWithNoPinnedTypeIsAnUnknownHost(t *testing.T) {
+	s := startRealSSHD(t, false)
+	tr, cfg := s.resolve(t, "mosey-test "+s.hostEd, "  HostKeyAlgorithms ecdsa-sha2-nistp256\n")
+	r := s.run(t, tr, cfg, bootstrap.ExecRequest{Remote: "exec /bin/sh -c 'echo ran'"}, "")
+	if r.status != StatusFailed || r.stdout != "" || !strings.Contains(r.stderr, "no usable host key for box: known_hosts lists only ssh-ed25519, and HostKeyAlgorithms allows only ecdsa-sha2-nistp256") {
+		t.Fatalf("got %+v", r)
+	}
+	if _, err := os.Stat(filepath.Join(s.dir, "sshd.log")); err == nil {
+		t.Error("the sshd ran: the client dialled")
+	}
+}
+
+// PubkeyAcceptedAlgorithms decides which user keys are offered. Two key
+// files, Ed25519 first: with no list the Ed25519 key logs in; with
+// ssh-mldsa44-ed25519 alone, the Ed25519 key is never offered and the
+// ML-DSA key logs in; with a list that has neither, no key is offered
+// (ssh.md §3.9, §4.3).
+func TestPubkeyAcceptedAlgorithmsLimitsTheOfferedKeys(t *testing.T) {
+	s := startRealSSHD(t, false)
+	s.skipIfNoPQ(t)
+	s.debugLog(t)
+	both := "  IdentityFile " + s.userPQ + "\n"
+	for _, c := range []struct {
+		name, extra string
+		want        string // the key type that logs in; "" is Permission denied
+	}{
+		{"not set", both, "ED25519"},
+		{"ML-DSA only", both + "  PubkeyAcceptedAlgorithms ssh-mldsa44-ed25519\n", "MLDSA44-ED25519"},
+		{"Ed25519 removed with -", both + "  PubkeyAcceptedAlgorithms -ssh-ed25519\n", "MLDSA44-ED25519"},
+		{"the policy list", both + "  PubkeyAcceptedAlgorithms " + policySignatures + "\n", "ED25519"},
+		{"neither", both + "  PubkeyAcceptedAlgorithms ecdsa-sha2-nistp256\n", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if err := os.Remove(filepath.Join(s.dir, "sshd.log")); err != nil && !errors.Is(err, os.ErrNotExist) {
+				t.Fatal(err)
+			}
+			tr, cfg := s.resolve(t, "mosey-test "+s.hostEd, c.extra)
+			r := s.run(t, tr, cfg, bootstrap.ExecRequest{Remote: "exec /bin/sh -c 'echo hi'"}, "")
+			log := s.log(t)
+			if c.want == "" {
+				if r.status != StatusFailed || !strings.Contains(r.stderr, "Permission denied (publickey)") || !strings.Contains(r.stderr, "not in PubkeyAcceptedAlgorithms") {
+					t.Fatalf("got %+v", r)
+				}
+				if strings.Contains(log, " pkalg ") {
+					t.Errorf("a key was offered:\n%s", log)
+				}
+				return
+			}
+			if r.status != 0 || r.stdout != "hi\n" {
+				t.Fatalf("got %+v", r)
+			}
+			if !strings.Contains(log, "Accepted publickey for "+s.userName) || !strings.Contains(log, "ssh2: "+c.want+" ") {
+				t.Errorf("the sshd did not log a %s login:\n%s", c.want, log)
+			}
+			if c.want == "MLDSA44-ED25519" && strings.Contains(log, "pkalg ssh-ed25519 ") {
+				t.Errorf("the Ed25519 key was offered:\n%s", log)
+			}
+		})
+	}
+}

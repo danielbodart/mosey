@@ -238,6 +238,7 @@ with the values that `ssh -G` prints for them [ssh]:
 | `identityagent` | `Resolved.IdentityAgent`, only if set |
 | `hostkeyalias` | `Resolved.HostKeyAlias`, only if set |
 | `kexalgorithms`, `ciphers`, `macs` | the list of §3.9, comma-separated; mosey's own list when not set |
+| `hostkeyalgorithms`, `pubkeyacceptedalgorithms` | the same |
 
 `AgentSocket` reads `identityagent` in the form that `ssh -G` prints
 (`bootstrap.md` §5). With no `identityagent`, it uses `SSH_AUTH_SOCK`.
@@ -277,6 +278,7 @@ what mosey's own SSH does with it.
 | `IdentityAgent` | `none`, `SSH_AUTH_SOCK`, `$VAR`, or a socket path (§4.3) | in a path: the path tokens, `~`, `${VAR}` |
 | `HostKeyAlias` | a name; known_hosts is asked about it (§5.1) | none; lower-cased [ssh] |
 | `KexAlgorithms`, `Ciphers`, `MACs` | a list, with an optional `+`, `-` or `^` (§3.9) | none |
+| `HostKeyAlgorithms`, `PubkeyAcceptedAlgorithms` | the same, and patterns in each form (§3.9). `PubkeyAcceptedKeyTypes` is the old name of `PubkeyAcceptedAlgorithms` [ssh] | none |
 | `Match` | criteria (§3.7) | none |
 
 `Port` and `GlobalKnownHostsFile` are not in the §5 list. NixOS writes
@@ -507,8 +509,7 @@ The parser puts each directive in one of three classes:
    code, with the reason for each.
 3. **Refused**: every other directive. These can change the
    destination, the trust or the authentication: for example `ProxyJump`,
-   `HostKeyAlgorithms`, `PubkeyAcceptedAlgorithms`, `KnownHostsCommand`,
-   `CertificateFile`, `CanonicalizeHostname`, `ProxyUseFdpass`,
+   `KnownHostsCommand`, `CertificateFile`, `CanonicalizeHostname`, `ProxyUseFdpass`,
    `PKCS11Provider`, `PubkeyAuthentication no`. To ignore them could
    connect to another host, or trust another key. So mosey stops with
    one line: `mosey: FILE:LINE: mosey's own SSH does not support
@@ -651,19 +652,20 @@ systemd's file that it includes:
 | `ProxyCommand` (with `%h %p`) | `features/wake-on-lan`, systemd's file | supported (§7) |
 | `HostKeyAlias` | `hosts/dan-phone` | supported (§5.1) |
 | `KexAlgorithms`, `Ciphers`, `MACs` | the system file: nix-darwin on the Mac, NixOS `programs.ssh` | supported (§3.9) |
+| `HostKeyAlgorithms`, `PubkeyAcceptedAlgorithms` | the system file, from `features/ssh/_policy.nix` | supported (§3.9) |
 | `ForwardX11 no` | NixOS `/etc/ssh/ssh_config` | ignored |
 | `CheckHostIP no` | systemd's file | ignored |
 | `BatchMode yes` | `features/sudo-gate` (`-o BatchMode=yes`) | ignored |
 | `ProxyUseFdpass yes` | systemd's file (`Host unix/*` and others) | refused; that block applies only to those names |
-| `HostkeyAlgorithms +ssh-rsa` | `hosts/modem` | refused; the modem only |
-| `PubkeyAcceptedAlgorithms +ssh-rsa` | `hosts/modem` | refused; the modem only |
+| `HostkeyAlgorithms +ssh-rsa` | `hosts/modem` | supported; `ssh-rsa` is dropped (§3.9) |
+| `PubkeyAcceptedAlgorithms +ssh-rsa` | `hosts/modem` | supported; `ssh-rsa` is dropped (§3.9) |
 | `PubkeyAuthentication no` | `hosts/modem` | refused; the modem only |
 
-The modem block stays refused. The modem uses a password, which the Go
+The modem block stays refused, because of `PubkeyAuthentication no`. The modem uses a password, which the Go
 path never asks for (§4.3). It also needs `ssh-rsa` signatures with
 SHA-1, which mosey's own SSH does not accept (§5.2). See §10, question 6.
 
-### 3.9 `KexAlgorithms`, `Ciphers` and `MACs`
+### 3.9 `KexAlgorithms`, `Ciphers`, `MACs`, `HostKeyAlgorithms` and `PubkeyAcceptedAlgorithms`
 
 *Added 2026-12-05 (Dan).* nix-config puts these three directives in the
 system file `/etc/ssh/ssh_config`, which mosey reads (§3.2). Before, mosey
@@ -697,6 +699,49 @@ The first value wins, as for every directive (§3.3). `Transport.Resolve`
 writes the result as `kexalgorithms`, `ciphers` and `macs`, comma
 lists, as `ssh -G` prints them (§2.4). `Exec` reads them back, and
 refuses a name that is not in mosey's list.
+
+**`HostKeyAlgorithms` and `PubkeyAcceptedAlgorithms`.** *Added
+2026-12-05.* Before, mosey refused them. Now nix-config can set them in
+the system file for OpenSSH too. They follow the rules above, with these
+changes [ssh: checked black-box with `ssh -G`, OpenSSH 10.6p2]:
+
+- Each form takes patterns with `*` and `?`, not only the `-` form. In a
+  list that does not start with `-`, a pattern stands for each name of
+  mosey's list that it matches, in the order of mosey's list. So
+  `ecdsa-*` gives `ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,...`.
+- `PubkeyAcceptedKeyTypes` is the old name of `PubkeyAcceptedAlgorithms`.
+  They are one directive, and the first of the two wins.
+- ssh refuses a name that it does not know (`Bad key types`). mosey does
+  not, as for `KexAlgorithms`. ssh already checks the shared file, and
+  ssh knows more names than mosey.
+
+mosey's own lists:
+
+- `HostKeyAlgorithms`: the algorithms of the table of §5.2, in its order.
+  It has no certificate name, because mosey does not use
+  `@cert-authority` (§5.1). So the config's certificate names, such as
+  `ssh-mldsa44-ed25519-cert`, are dropped.
+- `PubkeyAcceptedAlgorithms`: `ssh-mldsa44-ed25519`, `ssh-ed25519`,
+  `sk-ssh-ed25519@openssh.com`, `ecdsa-sha2-nistp256`, `-nistp384`,
+  `-nistp521`, `sk-ecdsa-sha2-nistp256@openssh.com`, `rsa-sha2-512`,
+  `rsa-sha2-256`, each followed by its certificate name [x/crypto]. A
+  certificate signs only through the agent. `ssh-rsa` (SHA-1) is not in
+  the list.
+
+A name that is not in mosey's list is dropped with no message. This
+includes the `-cert` names that mosey does not use, and `ssh-rsa`. The
+rule is the same as for `KexAlgorithms`: the result can be empty, and
+then the host is refused with the message above.
+
+How mosey uses the lists:
+
+- `HostKeyAlgorithms` sets the order of the host key algorithms. §5.2
+  keeps only the algorithms of keys that known_hosts lists for the host.
+- `PubkeyAcceptedAlgorithms` selects the user keys and their signature
+  algorithms (§4.3).
+
+`Resolve` writes the results as `hostkeyalgorithms` and
+`pubkeyacceptedalgorithms` (§2.4).
 
 ---
 
@@ -793,6 +838,12 @@ The keys, in the order ssh uses [ssh: `ssh_config(5)`,
    agent if the agent has it, else from its file.
 4. With `IdentitiesOnly no`: the agent's keys in the agent's order, then
    the keys of step 1 that the agent does not have.
+5. Keep only the keys that can sign with an algorithm of
+   `PubkeyAcceptedAlgorithms` (§3.9). The order of the keys does not
+   change [ssh: `ssh_config(5)`]. A key that is dropped gets a note,
+   such as `ssh-ed25519 key SHA256:...: not in
+   PubkeyAcceptedAlgorithms`. The notes show only when the
+   authentication fails.
 
 The agent connection for authentication gets a session-bind with
 `is_forwarding = 0` before the first signature, as ssh sends one [ssh:
@@ -801,7 +852,8 @@ destination constraints. Only the agent's keys send it. A key from a
 file signs with no bind.
 
 RSA keys sign with `rsa-sha2-512` or `rsa-sha2-256`, never `ssh-rsa`
-(SHA-1). x/crypto chooses from the server's `server-sig-algs`.
+(SHA-1). The order is the order in `PubkeyAcceptedAlgorithms`. x/crypto
+uses the first one that the server's `server-sig-algs` also lists.
 
 ### 4.4 The session
 
@@ -899,11 +951,21 @@ that prefers another key type fails as a mismatch [§5].
    - No certificate algorithm is in the table, also not
      `ssh-mldsa44-ed25519-cert`. A host certificate needs
      `@cert-authority`, which mosey does not use (§5.1).
-4. The list is in the order of the table, with no duplicates. If the
-   list is empty, the host is unknown. When known_hosts lists keys for
+4. Keep only the algorithms that are in `HostKeyAlgorithms` (§3.9), in
+   the order of `HostKeyAlgorithms`. With no `HostKeyAlgorithms`, the
+   order is the order of the table. There are no duplicates.
+5. If the list is empty, the host is unknown. When known_hosts lists keys for
    the host but no key type is in the table, the message says so:
    `mosey: ssh: no usable host key for box: known_hosts lists only
-   ssh-rsa, which mosey's own SSH does not accept`.
+   ssh-rsa, which mosey's own SSH does not accept`. When
+   `HostKeyAlgorithms` removes every type, the message names it:
+   `... known_hosts lists only ssh-ed25519, and HostKeyAlgorithms allows
+   only ecdsa-sha2-nistp256`.
+
+So with `HostKeyAlgorithms ssh-mldsa44-ed25519,ssh-ed25519,...` and a
+known_hosts that pins both keys of a host, the server signs with the
+ML-DSA key. The callback of §5.1 then checks that key against its pin.
+The Ed25519 pin is not used for that connection.
 
 The fuzz target of §9 checks that every algorithm in the list comes from
 a key that the files list for that host.
@@ -1272,7 +1334,16 @@ host key connects. A user key of that type from an OpenSSH key file logs
 in, and the sshd logs it as `MLDSA44-ED25519`. Through the agent, the
 same user key logs in, and the bind carries the composite host key
 [M: OpenSSH 10.6p2, 2026-12-05]. Built: an sshd known only by its RSA
-key is refused. macOS's sshd cannot
+key is refused. Built, with ML-DSA keys: known_hosts pins the Ed25519
+and the ML-DSA host key. With nix-config's `HostKeyAlgorithms` list, the
+sshd logs `kex: host key algorithm: ssh-mldsa44-ed25519`. With
+`ssh-ed25519` first, or `^ssh-ed25519`, or `-ssh-mldsa44-*`, it logs
+`ssh-ed25519`. A wrong ML-DSA pin fails, also when the Ed25519 pin is
+right. A wrong Ed25519 pin fails only when `ssh-ed25519` comes first.
+Built, with ML-DSA keys: two key files, Ed25519 first. With
+`PubkeyAcceptedAlgorithms ssh-mldsa44-ed25519` or `-ssh-ed25519`, the
+sshd sees no Ed25519 key, and the ML-DSA key logs in. With a list that
+has neither type, no key is offered. macOS's sshd cannot
 open a session when it does not run as root: it logs "Could not create
 new audit session" and closes the connection [M: dan-mac, macOS 15.7].
 OpenSSH's own ssh fails the same way. A test skips when the sshd log

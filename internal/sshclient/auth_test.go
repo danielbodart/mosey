@@ -1,6 +1,9 @@
 package sshclient
 
 import (
+	"crypto/rand"
+	"crypto/rsa"
+	"slices"
 	"strings"
 	"testing"
 
@@ -90,5 +93,47 @@ func TestAPostQuantumUserKeyLogsIn(t *testing.T) {
 	tr.DialAgent = keyringAgent(t, priv)
 	if r := run(t, tr, f.config, bootstrap.ExecRequest{Remote: "true"}, ""); r.status != 0 {
 		t.Fatalf("through the agent: %+v", r)
+	}
+}
+
+// An RSA key signs with the SHA-2 algorithms of PubkeyAcceptedAlgorithms,
+// in the order of the list, and never with ssh-rsa; a key with no
+// algorithm in the list gives no signer (ssh.md §4.3).
+func TestPubkeyAcceptedAlgorithmsSetsTheSignatureAlgorithms(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := ssh.NewSignerFromKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		accepted []string
+		want     []string // nil: no signer
+	}{
+		{pubkeyAlgorithms, []string{ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256}},
+		{[]string{ssh.KeyAlgoRSASHA256, ssh.KeyAlgoED25519, ssh.KeyAlgoRSASHA512}, []string{ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSASHA512}},
+		{[]string{ssh.CertAlgoRSASHA512v01, ssh.KeyAlgoRSASHA256}, []string{ssh.KeyAlgoRSASHA256}},
+		{[]string{ssh.KeyAlgoED25519, ssh.KeyAlgoRSA}, nil},
+	} {
+		got, note := withAlgorithms(signer, c.accepted)
+		if c.want == nil {
+			if got != nil || !strings.Contains(note, "not in PubkeyAcceptedAlgorithms") {
+				t.Errorf("%q: got %v %q", c.accepted, got, note)
+			}
+			continue
+		}
+		ms, ok := got.(ssh.MultiAlgorithmSigner)
+		if !ok || !slices.Equal(ms.Algorithms(), c.want) {
+			t.Errorf("%q: got %v %q, want %q", c.accepted, got, note, c.want)
+		}
+	}
+	ed, _ := newKey(t)
+	if got, note := withAlgorithms(ed, []string{ssh.KeyAlgoECDSA256}); got != nil || note == "" {
+		t.Errorf("an Ed25519 key with no ssh-ed25519 in the list: %v %q", got, note)
+	}
+	if got, _ := withAlgorithms(ed, pubkeyAlgorithms); got != ed {
+		t.Errorf("an Ed25519 key was changed: %v", got)
 	}
 }
