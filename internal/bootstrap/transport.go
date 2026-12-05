@@ -50,6 +50,11 @@ type Transport interface {
 	Exec(ctx context.Context, c Config, r ExecRequest) Cmd
 }
 
+// ErrNoAgentAnswer is a SessionBind (ssh.md §6.5) on a run that ended
+// before the agent request had its reply. The run's own failure says
+// what went wrong, so the client says nothing more about the agent.
+var ErrNoAgentAnswer = errors.New("the run ended before the agent request had its reply")
+
 // ExecRequest is what the bootstrap asks the far side to run (ssh.md
 // §2.3).
 type ExecRequest struct {

@@ -166,3 +166,43 @@ type prefixConn struct {
 }
 
 func (c *prefixConn) Read(p []byte) (int, error) { return c.r.Read(p) }
+
+// SessionBind waits for the agent request's reply, so the client can call
+// it before it writes the line, and the line says !agent=yes only for a
+// forwarded agent (bootstrap.md §8). The run reads its stdin only after
+// the answer, so the answer cannot depend on the line.
+func TestSessionBindWaitsForTheAgentRequestsReply(t *testing.T) {
+	f, tr, _ := agentFixture(t)
+	f.server.allowAgent = true
+	cmd := tr.Exec(context.Background(), f.config, bootstrap.ExecRequest{Remote: "true", ForwardAgent: true}).(*Cmd)
+	inR, inW := io.Pipe()
+	var out, errb syncBuffer
+	cmd.SetStdio(inR, &out, &errb)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cmd.SessionBind(); err != nil {
+		t.Fatalf("SessionBind = %v", err)
+	}
+	inW.Close()
+	if err := cmd.Wait(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A run that ends before the agent request has its reply gives
+// bootstrap.ErrNoAgentAnswer: the run's own failure says what went
+// wrong, so the client says nothing more about the agent.
+func TestARunThatEndsBeforeTheAgentReplyHasNoAnswer(t *testing.T) {
+	f, tr, _ := agentFixture(t)
+	tr.dial = func(context.Context, string, time.Duration) (net.Conn, error) {
+		return nil, errors.New("no route to host")
+	}
+	cmd, r := runAgent(t, tr, f.config)
+	if r.status == 0 {
+		t.Fatalf("got %+v", r)
+	}
+	if _, err := cmd.SessionBind(); !errors.Is(err, bootstrap.ErrNoAgentAnswer) {
+		t.Errorf("SessionBind = %v", err)
+	}
+}

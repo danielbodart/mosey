@@ -62,9 +62,10 @@ var ErrAgentRefused = errors.New("the server refused agent forwarding")
 // errAgentNotAsked is SessionBind on a run that did not ask for the agent.
 var errAgentNotAsked = errors.New("this run did not ask for the agent")
 
-// errNotConnected is SessionBind before the connection is up, or after it
-// failed.
-var errNotConnected = errors.New("the SSH connection is not up")
+// errNotConnected is SessionBind on a run that has not started, or that
+// ended before the agent request had its reply. It wraps
+// bootstrap.ErrNoAgentAnswer, so the client can tell it from a refusal.
+var errNotConnected = fmt.Errorf("the SSH connection is not up: %w", bootstrap.ErrNoAgentAnswer)
 
 // ExitError is a run that did not exit 0. ExitCode gives the numbers ssh
 // exits with (ssh.md §4.5), so bootstrap.ExitStatus reads it.
@@ -104,8 +105,10 @@ type Cmd struct {
 	err     error
 	// bind and bindErr are SessionBind's answer, set once the agent
 	// request has its reply, before the exec request (ssh.md §6.5).
-	bind    agent.Bind
-	bindErr error
+	// answered closes then.
+	bind     agent.Bind
+	bindErr  error
+	answered chan struct{}
 }
 
 var _ bootstrap.Cmd = (*Cmd)(nil)
@@ -121,25 +124,38 @@ func (c *Cmd) Pid() int { return 0 }
 
 // SessionBind is the bind of this connection with is_forwarding 1,
 // verified (ssh.md §6.3, §6.5), or an error that says why there is none.
-// The client calls it once the credential line has come. The line comes
-// from the exec request, which goes after the agent request has its
-// reply, so by then the answer is final.
+// It waits until the agent request has its reply, or the run ends. The
+// client calls it before it writes the line, so the line says
+// !agent=yes only for an agent that is forwarded (bootstrap.md §8).
 func (c *Cmd) SessionBind() (agent.Bind, error) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
+	ask, started, answered, done := c.req.ForwardAgent, c.started, c.answered, c.done
+	c.mu.Unlock()
 	switch {
-	case !c.req.ForwardAgent:
+	case !ask:
 		return agent.Bind{}, errAgentNotAsked
-	case c.bind.IsZero() && c.bindErr == nil:
+	case !started:
+		return agent.Bind{}, errNotConnected
+	}
+	select {
+	case <-answered:
+	case <-done:
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.bind.IsZero() && c.bindErr == nil {
 		return agent.Bind{}, errNotConnected
 	}
 	return c.bind, c.bindErr
 }
 
+// setBind is the answer to the agent request. It is called at most once
+// for each run.
 func (c *Cmd) setBind(b agent.Bind, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.bind, c.bindErr = b, err
+	close(c.answered)
 }
 
 func (c *Cmd) Start() error {
@@ -156,7 +172,7 @@ func (c *Cmd) Start() error {
 	}
 	c.started = true
 	ctx, cancel := context.WithCancel(c.ctx)
-	c.cancel, c.done = cancel, make(chan struct{})
+	c.cancel, c.done, c.answered = cancel, make(chan struct{}), make(chan struct{})
 	go func() {
 		err := c.run(ctx)
 		c.mu.Lock()

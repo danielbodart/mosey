@@ -1083,12 +1083,17 @@ SessionBind() (agent.Bind, error)
 ```
 
 With no verified candidate, the error wraps `sshclient.ErrNoSessionBind`.
-After a refusal it wraps `sshclient.ErrAgentRefused`.
+After a refusal it wraps `sshclient.ErrAgentRefused`. If the run ends
+before the agent request has its reply, the error wraps
+`bootstrap.ErrNoAgentAnswer`. The run's own failure then says what went
+wrong, and the client says nothing about the agent.
 
-The client calls it after the credential line (`finishAgent`). The line
-comes from the `exec` request, which goes after the agent request has
-its reply, so the answer is final by then. Then the client pins the key
-and sets up the `Forwarder` (`pinAndForward`). `Pid` is not needed.
+`SessionBind` waits until the agent request has its reply, or the run
+ends. The client calls it before it writes the line (`finishAgent`).
+The reply comes before the `exec` request, so the line waits at most
+until then. Then the client pins the key and sets up the `Forwarder`
+(`pinAndForward`). The line has `!agent=yes` only when the `Forwarder`
+exists (`bootstrap.md` §8). `Pid` is not needed.
 
 ---
 

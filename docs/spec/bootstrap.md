@@ -570,9 +570,9 @@ The choice depends on whether the user named a binary:
   valid line is logged, not fatal.
 
   With the agent on, the client takes the bind from the run before it
-  dials, because the Hello depends on it (§7.3, §8). The bind is final
-  when the line arrives: the agent request has its reply before the
-  `exec` request goes (`ssh.md` §6.5).
+  writes the line, because the line and the Hello depend on it (§7.3,
+  §8). The agent request has its reply before the `exec` request goes
+  (`ssh.md` §6.5), so the line waits at most until then.
 
 ### 4.4 The server's side, as SSH sees it
 
@@ -1912,11 +1912,11 @@ rules of the bind, the pin and the replay.
 **Client.**
 
 1. If §5 says on, the bootstrap's run asks for the agent
-   (`auth-agent-req@openssh.com`, `ssh.md` §6.4), and the line has
-   `!agent=yes`.
-2. After the line, the client takes the bind from the run
-   (`SessionBind`, `ssh.md` §6.5). The bind has `is_forwarding=1`, and
-   its signature by the host key over the session id verifies.
+   (`auth-agent-req@openssh.com`, `ssh.md` §6.4).
+2. Before the line, the client takes the bind from the run
+   (`SessionBind`, `ssh.md` §6.5). It waits for the agent request's
+   reply. The bind has `is_forwarding=1`, and its signature by the host
+   key over the session id verifies.
 3. It pins the bind's host key to `known_hosts`. It must be a key that
    the files `userknownhostsfile` and `globalknownhostsfile` of the
    config list for `hostkeyalias` if set (on any port), else for
@@ -1928,8 +1928,14 @@ rules of the bind, the pin and the replay.
    or when the pin fails. The session continues. The client says why on
    stderr and leaves `ChannelAgent` out of its Hello. It refuses any
    agent channel that the server opens anyway ([S3] E7, E7b).
-5. **Bound**: replay the bind at the head of every mosey agent channel,
-   before any frame from the server.
+5. **Bound**: the line has `!agent=yes`. Replay the bind at the head of
+   every mosey agent channel, before any frame from the server.
+
+The line has `!agent=yes` only in step 5. With no bind, the line has no
+`!agent`, so the far shell gets no `SSH_AUTH_SOCK`, as under `ssh -A`
+(`agent.md` §1, §4.1). *Changed 2026-12-05: until then the line said
+`!agent=yes` at step 1, so a refused or unpinned agent still gave the
+shell a socket with no agent behind it.*
 
 **Server.** The launcher does nothing for the bind. *Changed 2026-12-03
 (Dan: "remove").* mosey's own SSH makes the bind itself, and refuses the

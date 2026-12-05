@@ -245,7 +245,9 @@ never needs `accept4`, so its policy is unchanged.
   `ClientLine` says `!agent=yes`. It does this after the credential has
   named the session and before the shell starts, because the shell's
   environment needs the path. A failure is logged, and the shell starts
-  with no `SSH_AUTH_SOCK`. This is what `ssh` without `-A` gives.
+  with no `SSH_AUTH_SOCK`. This is what `ssh` without `-A` gives. The
+  client says `!agent=yes` only when it forwards the agent: the server
+  allowed it, and the bind is verified and pinned (`bootstrap.md` §8).
 - **How:** `SOCK_STREAM`, mode 0600, in the 0700 directory. The spawner
   binds it at `agent.sock.tmp`, listens, then renames it, as it does
   `attach.sock`.

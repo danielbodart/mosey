@@ -222,7 +222,9 @@ func TestTheAgentIsNotForwardedWhenSSHWouldNotForwardIt(t *testing.T) {
 
 // A server with AllowAgentForwarding no refuses the bootstrap's agent
 // request, so there is no bind: the client says it is not forwarding the
-// agent, and the session goes on without it (ssh.md §6.4).
+// agent, and the session goes on without it (ssh.md §6.4). As under
+// ssh -A, the shell has no SSH_AUTH_SOCK: the line did not say
+// !agent=yes (bootstrap.md §8).
 func TestTheSessionGoesOnWithoutTheAgentWhenTheServerRefusesIt(t *testing.T) {
 	skipUntilBuilt(t, allPackages...)
 	agentKeys := startAgent(t)
@@ -238,6 +240,11 @@ func TestTheSessionGoesOnWithoutTheAgentWhenTheServerRefusesIt(t *testing.T) {
 	c.shows("listed")
 	if strings.Contains(screenOf([]byte(c.screen.String()), 100, 30), agentKeyComment) {
 		t.Error("the agent's key reached a session that forwards no agent")
+	}
+	c.typeLine(`echo "sock=${SSH_AUTH_SOCK:-none}"; echo env-checked`)
+	c.shows("env-checked")
+	if got := screenOf([]byte(c.screen.String()), 100, 30); !strings.Contains(got, "sock=none") {
+		t.Errorf("the shell has an SSH_AUTH_SOCK with no agent; the screen:\n%s", got)
 	}
 	c.typeLine("exit")
 	if st := c.exits(); st != 0 {

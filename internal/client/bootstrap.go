@@ -71,6 +71,8 @@ func (b *spawn) run(ctx context.Context) (bootstrap.CredentialLine, bootstrap.Co
 		return bootstrap.CredentialLine{}, nil, fail(err, "reading the ssh config for %s failed", dest)
 	}
 	b.cfg = cfg
+	// A run again after a D7 copy decides the agent again.
+	b.forward, b.line.Agent = nil, false
 	// D25: forward the agent exactly when ssh would (bootstrap.md §5),
 	// with the session-bind that mosey's own SSH makes (ssh.md §6). With
 	// no ssh there is no bind, and no far host to need one (§2.2).
@@ -102,9 +104,18 @@ func (b *spawn) run(ctx context.Context) (bootstrap.CredentialLine, bootstrap.Co
 		p.stderr.Close()
 	}()
 
-	// One write, before authentication: at most MaxClientLine (8 KiB)
-	// into a 64 KiB pipe, so it cannot block, and ssh delivers it and then
-	// EOF.
+	// D25: the line says !agent=yes only for an agent that is forwarded:
+	// the server allowed it, and the bind is verified and pinned
+	// (bootstrap.md §8). Else the far shell would get an SSH_AUTH_SOCK
+	// with no agent behind it. The bind is final before the exec request
+	// goes (ssh.md §6.5), so the line waits for it.
+	if b.ssh.ForwardAgent {
+		b.finishAgent(cmd, cfg, sock)
+		b.line.Agent = b.forward != nil
+	}
+
+	// One write: at most MaxClientLine (8 KiB) into a 64 KiB pipe, so it
+	// cannot block, and ssh delivers it and then EOF.
 	if _, err := p.stdin.Write(bootstrap.MarshalClientLine(b.line)); err != nil {
 		b.log.Warn("writing the client line", "err", err)
 	}
@@ -131,9 +142,6 @@ func (b *spawn) run(ctx context.Context) (bootstrap.CredentialLine, bootstrap.Co
 	exited := make(chan struct{})
 	go func() { reap(cmd, b.log); close(exited) }()
 	b.log.Info("credential line read", "addr", cred.Addr, "port", cred.Port)
-	if b.ssh.ForwardAgent {
-		b.finishAgent(cmd, cfg, sock)
-	}
 	if b.localAgent != "" {
 		b.forward = &agent.Forwarder{Dial: agent.DialUnix(b.localAgent), Unbound: true, Log: b.log}
 	}
@@ -167,9 +175,10 @@ func (b *spawn) startLocalAgent() {
 // sshAgent is the agent decision (bootstrap.md §5, ssh.md §6): forward
 // exactly when ssh would. If the agent is wanted, the bootstrap's
 // connection asks for it, which makes its own bind from its key exchange
-// (ssh.md §6.3), and the line says agent=yes. A config that wants the
-// agent from a variable that is not set says why there is none. It
-// returns the agent socket to forward, or "".
+// (ssh.md §6.3). The line says agent=yes only once finishAgent has a
+// forwarder. A config that wants the agent from a variable that is not
+// set says why there is none. It returns the agent socket to forward, or
+// "".
 func (b *spawn) sshAgent(cfg bootstrap.Config) string {
 	sock, on := bootstrap.AgentSocket(cfg, b.agent, b.ssh.Environ)
 	fa := cfg.Get("forwardagent")
@@ -185,13 +194,13 @@ func (b *spawn) sshAgent(cfg bootstrap.Config) string {
 		}
 		return ""
 	}
-	b.line.Agent = true
 	return sock
 }
 
 // finishAgent takes the bind that mosey's own SSH made and verified
-// (ssh.md §6.5), and pins and forwards it. With no bind the agent is off,
-// said once on stderr (D25).
+// (ssh.md §6.5), and pins and forwards it. It waits for the agent
+// request's reply. With no bind the agent is off, said once on stderr
+// (D25). A run that ended before the reply says why itself.
 func (b *spawn) finishAgent(cmd bootstrap.Cmd, cfg bootstrap.Config, sock string) {
 	if ip, ok := cmd.(*inProcess); ok {
 		cmd = ip.Cmd // startPiped's wrapper hides the method
@@ -202,7 +211,11 @@ func (b *spawn) finishAgent(cmd bootstrap.Cmd, cfg bootstrap.Config, sock string
 		return
 	}
 	bind, err := sb.SessionBind()
-	if err != nil {
+	switch {
+	case errors.Is(err, bootstrap.ErrNoAgentAnswer):
+		b.log.Info("no agent: the run ended before the agent request had its reply")
+		return
+	case err != nil:
 		b.agentOff(err.Error())
 		return
 	}
