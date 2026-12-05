@@ -814,6 +814,26 @@ and cuts the rest at the last rune boundary at or before `max`, as
 two with the same `ID`, and the STATUS body that encodes them (§5.6) at
 most `MaxStatus` bytes.
 
+**Values from a newer revision.** STATUS may be ignored (§5.4). A
+refused diff ends the session (§5.9). Thus a value that a later revision
+of OSC 7501 adds must not make the decoder refuse the diff. The decoder
+reduces each record to what this build knows, before it checks the
+record:
+
+1. A state that is not 1 to 5 drops the record. The client cannot show a
+   state when it does not know its meaning. A state of 0 is not a value
+   that a revision can add, so it is refused.
+2. A kind that is not 0 to 3, or a kind on a record that is not blocked,
+   is dropped from the record. The record stays.
+3. A progress over 100 (other than `NoProgress`), or a progress on a
+   record that is not working or blocked, is dropped from the record.
+
+The id, the app and the texts stay strict. They are far-side text, so
+they are checked whether the record is kept or dropped. A dropped record
+still counts when the decoder looks for two records with the same id.
+The kept set is valid by `ValidStatus`, so an encoder sends it again
+unchanged.
+
 **The emulator** gets each report that passed progstatus through tuios'
 `ProgramStatus` callback. It keeps its records in a list, oldest first,
 and makes a new list for each change, so a grid it gave out never
@@ -1679,8 +1699,10 @@ All examples are at 80 × 24 unless a size is given. Bytes are in hex.
 
     `EB 0D 01 00 03 00 FF 05` `cargo` `00 00` is the same record when it
     is done: no progress. `EB 01 00` clears `Status`. `EB 0D 01 00 03 01
-    FF 05` `cargo` `00 00` is an error: only a blocked record has a
-    kind. A client from before STATUS skips all three, as in example 11.
+    FF 05` `cargo` `00 00` is accepted as the done record with no kind:
+    only a blocked record has a kind, so the decoder drops it (§4.11,
+    "Values from a newer revision"). A client from before STATUS skips
+    all of them, as in example 11.
 
 ### 5.12 Size: what it costs, the bound, the gate
 
@@ -2693,16 +2715,19 @@ commit message, and for 10 s each in CI (`mise run fuzz-smoke`)
   checks that `HostFact` gives a valid host that reads back to the
   name.
 
-- **Program status.** STATUS with each field outside its rule (a state
-  of 0 or 6, a kind on a record that is not blocked, a progress of 101,
-  progress on a done record, a bad id or app, a C1 or a bidi control in
-  a text, an over-long text), two records with the same id, more than
-  `MaxStatusRecords` records, a body over `MaxStatus`, or STATUS twice,
-  is refused and changes nothing. **`FuzzStatus`** wraps any bytes as a
-  STATUS body and applies them to grids with and without records: a
-  refused body leaves the grid `Equal` to before, and an accepted one
-  leaves it valid and encodes back to the same grid. `FuzzRoundTrip`'s
-  generator sets `Status`.
+- **Program status.** STATUS with a state of 0, a bad id or app, a C1
+  or a bidi control in a text, an over-long text, two records with the
+  same id, more than `MaxStatusRecords` records, a body over
+  `MaxStatus`, or STATUS twice, is refused and changes nothing. This is
+  true also when the record's state is one this build does not know.
+  Values that a newer revision could send are reduced, not refused
+  (§4.11): a state of 6 or 255 drops its record; a kind of 4, a kind on
+  a record that is not blocked, a progress of 101 and a progress on a
+  done record are dropped from the record. **`FuzzStatus`** wraps any
+  bytes as a STATUS body and applies them to grids with and without
+  records: a refused body leaves the grid `Equal` to before, and an
+  accepted one leaves it valid, no larger than the body, and encodes
+  back to the same grid. `FuzzRoundTrip`'s generator sets `Status`.
 
 **`internal/emu`**
 

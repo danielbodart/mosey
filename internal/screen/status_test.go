@@ -21,7 +21,7 @@ func statusOp(records ...[]byte) []byte {
 }
 
 // §5.11 example 15: one working root record from cargo, then done, then
-// none; a kind on a record that is not blocked is an error.
+// none; a kind on a record that is not blocked is dropped from it.
 func TestProgramStatusIsTheSpecsBytes(t *testing.T) {
 	g := base80x24()
 	working := unhex(t, "EB 0D 01 00 02 00 2A 05 63 61 72 67 6F 00 00")
@@ -42,9 +42,78 @@ func TestProgramStatusIsTheSpecsBytes(t *testing.T) {
 	if d := cleared.Diff(g); !bytes.Equal(d, unhex(t, "EB 01 00")) {
 		t.Fatalf("a clear is % x", d)
 	}
-	before := g.Clone()
-	if err := g.Apply(unhex(t, "EB 0D 01 00 03 01 FF 05 63 61 72 67 6F 00 00")); err == nil || !g.Equal(before) {
-		t.Fatalf("a done record with a kind was not refused cleanly: %v", err)
+	if err := g.Apply(unhex(t, "EB 0D 01 00 03 01 FF 05 63 61 72 67 6F 00 00")); err != nil {
+		t.Fatal(err)
+	}
+	want = []screen.StatusRecord{{State: screen.StatusDone, Progress: screen.NoProgress, App: "cargo"}}
+	if !statusEqual(g.Status, want) {
+		t.Fatalf("a done record with a kind gave %+v, want the kind dropped: %+v", g.Status, want)
+	}
+}
+
+// A value that a later revision of OSC 7501 could add is reduced to what
+// this build knows, never refused: STATUS may be ignored, and a refused
+// diff ends the session (screen.md §4.11, §5.9). A state this build does
+// not know drops its record; an unknown or misplaced kind or progress
+// drops only that field.
+func TestProgramStatusFromANewerRevisionDoesNotEndTheSession(t *testing.T) {
+	for name, c := range map[string]struct {
+		op   []byte
+		want []screen.StatusRecord
+	}{
+		"state 6 drops its record": {
+			statusOp(record("new", 6, 0, 0xff, "", "", ""), record("old", 2, 0, 0xff, "", "", "")),
+			[]screen.StatusRecord{{ID: "old", State: screen.StatusWorking, Progress: screen.NoProgress}},
+		},
+		"state 255 drops its record": {
+			statusOp(record("", 255, 9, 200, "app", "t", "m")),
+			nil,
+		},
+		"kind 4 is dropped": {
+			statusOp(record("", 4, 4, 0xff, "", "", "")),
+			[]screen.StatusRecord{{State: screen.StatusBlocked, Progress: screen.NoProgress}},
+		},
+		"a kind on a working record is dropped": {
+			statusOp(record("", 2, 1, 7, "", "", "")),
+			[]screen.StatusRecord{{State: screen.StatusWorking, Progress: 7}},
+		},
+		"progress 101 is dropped": {
+			statusOp(record("", 2, 0, 101, "", "", "")),
+			[]screen.StatusRecord{{State: screen.StatusWorking, Progress: screen.NoProgress}},
+		},
+		"progress on a done record is dropped": {
+			statusOp(record("", 3, 0, 50, "", "", "")),
+			[]screen.StatusRecord{{State: screen.StatusDone, Progress: screen.NoProgress}},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := base80x24()
+			if err := g.Apply(c.op); err != nil {
+				t.Fatalf("refused: %v", err)
+			}
+			if !statusEqual(g.Status, c.want) {
+				t.Fatalf("status %+v, want %+v", g.Status, c.want)
+			}
+		})
+	}
+}
+
+// A record with a state this build does not know is still checked in
+// full: its far-side texts and its id cannot carry what the allow-list
+// refuses, and it still counts for duplicate ids.
+func TestAnUnknownStateDoesNotExcuseTheRestOfTheRecord(t *testing.T) {
+	for name, d := range map[string][]byte{
+		"a bidi override":        statusOp(record("", 6, 0, 0xff, "", "a‮b", "")),
+		"an id with a space":     statusOp(record("a b", 6, 0, 0xff, "", "", "")),
+		"two records for one id": statusOp(record("x", 6, 0, 0xff, "", "", ""), record("x", 1, 0, 0xff, "", "", "")),
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := base80x24()
+			before := g.Clone()
+			if err := g.Apply(d); err == nil || !g.Equal(before) {
+				t.Fatalf("not refused cleanly: %v", err)
+			}
+		})
 	}
 }
 
@@ -72,34 +141,29 @@ func TestABadProgramStatusIsRefusedAndChangesNothing(t *testing.T) {
 		big = append(big, record("r"+strconv.Itoa(i), 1, 0, 0xff, "", "", strings.Repeat("m", screen.MaxStatusMsg)))
 	}
 	for name, d := range map[string][]byte{
-		"state 0":                    statusOp(record("", 0, 0, 0xff, "", "", "")),
-		"state 6":                    statusOp(record("", 6, 0, 0xff, "", "", "")),
-		"a kind on a working record": statusOp(record("", 2, 1, 0xff, "", "", "")),
-		"kind 4":                     statusOp(record("", 4, 4, 0xff, "", "", "")),
-		"progress 101":               statusOp(record("", 2, 0, 101, "", "", "")),
-		"progress on a done record":  statusOp(record("", 3, 0, 50, "", "", "")),
-		"an empty id segment":        statusOp(record("a//b", 1, 0, 0xff, "", "", "")),
-		"an id with a space":         statusOp(record("a b", 1, 0, 0xff, "", "", "")),
-		"an id nine deep":            statusOp(record("a/b/c/d/e/f/g/h/i", 1, 0, 0xff, "", "", "")),
-		"an id segment of 33":        statusOp(record(strings.Repeat("a", 33), 1, 0, 0xff, "", "", "")),
-		"an id over 128":             statusOp(record(strings.Repeat("abcdefg/", 16)+"x", 1, 0, 0xff, "", "", "")),
-		"an app with a slash":        statusOp(record("", 1, 0, 0xff, "a/b", "", "")),
-		"an app over 32":             statusOp(record("", 1, 0, 0xff, strings.Repeat("a", 33), "", "")),
-		"a C1 in a title":            statusOp(record("", 1, 0, 0xff, "", "a\u009b2Jb", "")),
-		"ESC in a message":           statusOp(record("", 1, 0, 0xff, "", "", "a\x1b]0;x\x07")),
-		"a bidi override":            statusOp(record("", 1, 0, 0xff, "", "a‮b", "")),
-		"a bidi mark":                statusOp(record("", 1, 0, 0xff, "", "", "a‏b")),
-		"a title not UTF-8":          statusOp(record("", 1, 0, 0xff, "", "a\xffb", "")),
-		"a title over 192":           statusOp(record("", 1, 0, 0xff, "", strings.Repeat("t", 193), "")),
-		"a message over 2048":        statusOp(record("", 1, 0, 0xff, "", "", strings.Repeat("m", 2049))),
-		"two records for one id":     statusOp(record("x", 1, 0, 0xff, "", "", ""), record("x", 3, 0, 0xff, "", "", "")),
-		"65 records":                 statusOp(many...),
-		"a body over MaxStatus":      statusOp(big...),
-		"a count past the records":   prop(0xeb, uv(2), record("", 1, 0, 0xff, "", "", "")),
-		"a record cut short":         prop(0xeb, uv(1), record("", 1, 0, 0xff, "", "", "")[:4]),
-		"bytes after the records":    prop(0xeb, uv(0), []byte{0}),
-		"a huge count":               prop(0xeb, uv(1<<62)),
-		"STATUS twice":               cat(statusOp(), statusOp()),
+		"state 0":                  statusOp(record("", 0, 0, 0xff, "", "", "")),
+		"an empty id segment":      statusOp(record("a//b", 1, 0, 0xff, "", "", "")),
+		"an id with a space":       statusOp(record("a b", 1, 0, 0xff, "", "", "")),
+		"an id nine deep":          statusOp(record("a/b/c/d/e/f/g/h/i", 1, 0, 0xff, "", "", "")),
+		"an id segment of 33":      statusOp(record(strings.Repeat("a", 33), 1, 0, 0xff, "", "", "")),
+		"an id over 128":           statusOp(record(strings.Repeat("abcdefg/", 16)+"x", 1, 0, 0xff, "", "", "")),
+		"an app with a slash":      statusOp(record("", 1, 0, 0xff, "a/b", "", "")),
+		"an app over 32":           statusOp(record("", 1, 0, 0xff, strings.Repeat("a", 33), "", "")),
+		"a C1 in a title":          statusOp(record("", 1, 0, 0xff, "", "a\u009b2Jb", "")),
+		"ESC in a message":         statusOp(record("", 1, 0, 0xff, "", "", "a\x1b]0;x\x07")),
+		"a bidi override":          statusOp(record("", 1, 0, 0xff, "", "a‮b", "")),
+		"a bidi mark":              statusOp(record("", 1, 0, 0xff, "", "", "a‏b")),
+		"a title not UTF-8":        statusOp(record("", 1, 0, 0xff, "", "a\xffb", "")),
+		"a title over 192":         statusOp(record("", 1, 0, 0xff, "", strings.Repeat("t", 193), "")),
+		"a message over 2048":      statusOp(record("", 1, 0, 0xff, "", "", strings.Repeat("m", 2049))),
+		"two records for one id":   statusOp(record("x", 1, 0, 0xff, "", "", ""), record("x", 3, 0, 0xff, "", "", "")),
+		"65 records":               statusOp(many...),
+		"a body over MaxStatus":    statusOp(big...),
+		"a count past the records": prop(0xeb, uv(2), record("", 1, 0, 0xff, "", "", "")),
+		"a record cut short":       prop(0xeb, uv(1), record("", 1, 0, 0xff, "", "", "")[:4]),
+		"bytes after the records":  prop(0xeb, uv(0), []byte{0}),
+		"a huge count":             prop(0xeb, uv(1<<62)),
+		"STATUS twice":             cat(statusOp(), statusOp()),
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := base80x24()
@@ -198,7 +262,9 @@ func FuzzStatus(f *testing.F) {
 		if err := g.Valid(); err != nil {
 			t.Fatalf("an accepted STATUS left an invalid grid: %v", err)
 		}
-		if !screen.ValidStatus(g.Status) || screen.StatusSize(g.Status) != len(body) {
+		// Values from a newer revision are dropped (§4.11), so the
+		// records kept can be smaller than the body, never larger.
+		if !screen.ValidStatus(g.Status) || screen.StatusSize(g.Status) > len(body) {
 			t.Fatalf("records of %d bytes from a body of %d", screen.StatusSize(g.Status), len(body))
 		}
 		back := base.Clone()

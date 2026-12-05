@@ -267,6 +267,7 @@ func (d *decoder) status() error {
 		return err
 	}
 	var rs []StatusRecord
+	var ids []string
 	for range n {
 		var r StatusRecord
 		if r.ID, err = d.str("STATUS id", 0, MaxStatusID); err != nil {
@@ -278,6 +279,9 @@ func (d *decoder) status() error {
 				return err
 			}
 		}
+		if f[0] == 0 {
+			return d.fail("STATUS record %q with state 0", r.ID)
+		}
 		r.State, r.Kind, r.Progress = StatusState(f[0]), StatusKind(f[1]), f[2]
 		if r.App, err = d.str("STATUS app", 0, MaxStatusApp); err != nil {
 			return err
@@ -288,16 +292,43 @@ func (d *decoder) status() error {
 		if r.Msg, err = d.str("STATUS msg", 0, MaxStatusMsg); err != nil {
 			return err
 		}
-		if !ValidStatusRecord(r) {
-			return d.fail("STATUS record %q outside the allow-list", r.ID)
-		}
-		for _, o := range rs {
-			if o.ID == r.ID {
+		for _, id := range ids {
+			if id == r.ID {
 				return d.fail("STATUS with two records for id %q", r.ID)
 			}
 		}
-		rs = append(rs, r)
+		ids = append(ids, r.ID)
+		keep := knownStatus(&r)
+		if !ValidStatusRecord(r) {
+			return d.fail("STATUS record %q outside the allow-list", r.ID)
+		}
+		if keep {
+			rs = append(rs, r)
+		}
 	}
 	d.out.Status = rs
 	return nil
+}
+
+// knownStatus reduces r to what this build knows, and says whether to
+// keep it (docs/spec/screen.md §4.11, "Values from a newer revision").
+// STATUS may be ignored, so a value that a later revision of OSC 7501
+// adds must not refuse the diff: a refused diff ends the session (§5.9).
+// A state this build does not know drops the record, because the client
+// cannot say what it means. A kind or a progress that this build does not
+// know, or does not allow with the record's state, is dropped from the
+// record. The id, the app and the texts stay strict: they are far-side
+// text, and they are checked whether the record is kept or not.
+func knownStatus(r *StatusRecord) bool {
+	keep := r.State >= StatusIdle && r.State <= StatusError
+	if !keep {
+		r.State = StatusIdle // only so that ValidStatusRecord checks the rest
+	}
+	if r.Kind > StatusAuth || r.State != StatusBlocked {
+		r.Kind = StatusNoKind
+	}
+	if r.Progress != NoProgress && (r.Progress > 100 || (r.State != StatusWorking && r.State != StatusBlocked)) {
+		r.Progress = NoProgress
+	}
+	return keep
 }
