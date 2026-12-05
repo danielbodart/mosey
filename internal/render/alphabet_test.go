@@ -76,7 +76,12 @@ var csiForms = []*regexp.Regexp{
 // oscForm is an OSC up to its ST. The body may hold anything but a C0 or
 // DEL (an invalid UTF-8 byte reads as U+FFFD here); what it may hold is
 // then checked against the allow-list for its kind.
-var oscForm = regexp.MustCompile(`^\x1b\](2|8;;|52;c;|7;|666;)([^\x00-\x1f\x7f]*)\x1b\\`)
+var oscForm = regexp.MustCompile(`^\x1b\](2|8;;|52;c;|7;|666;|7501;)([^\x00-\x1f\x7f]*)\x1b\\`)
+
+// statusForm is the body of the client's OSC 7501 (screen.md §8.2): a
+// clear, or a record with each pair in its place; the id and the texts
+// are then checked against the allow-list.
+var statusForm = regexp.MustCompile(`^state=(?:clear(?::id=([^:]+))?|(?:idle|working|done|blocked|error)(?::id=([^:]+))?(?::kind=(?:permission|question|auth))?(?::progress=(?:100|[1-9]?[0-9]))?(?::app=[A-Za-z0-9_.+-]{1,32})?(?::title=([A-Za-z0-9+/=]+))?(?::msg=([A-Za-z0-9+/=]+))?)$`)
 
 // termpropItem is one item of the client's OSC 666: a carried property and
 // its value, with no ';' or '\' except in VTE's \\ and \s escapes.
@@ -139,6 +144,25 @@ func escape(b []byte) (int, error) {
 			}
 			if !valid(v) {
 				return 0, fmt.Errorf("a container value outside the allow-list: %q", v)
+			}
+		}
+	case "7501;":
+		s := statusForm.FindStringSubmatch(body)
+		if s == nil {
+			return 0, fmt.Errorf("program status outside the alphabet: %q", body)
+		}
+		for _, id := range s[1:3] {
+			if !screen.ValidStatusID(id) {
+				return 0, fmt.Errorf("a status id outside the allow-list: %q", id)
+			}
+		}
+		for i, max := range []int{screen.MaxStatusTitle, screen.MaxStatusMsg} {
+			if s[3+i] == "" {
+				continue
+			}
+			text, err := base64.StdEncoding.DecodeString(s[3+i])
+			if err != nil || len(text) == 0 || !screen.ValidStatusText(string(text), max) {
+				return 0, fmt.Errorf("a status text outside the allow-list: %q", s[3+i])
 			}
 		}
 	case "52;c;":

@@ -33,11 +33,13 @@ interface so it can be replaced or forked.
   is only a table of virtual-key constants); clipperhouse's
   displaywidth and uax29; rivo/uniseg; mattn/go-runewidth;
   lucasb-eyer/go-colorful; muesli/cancelreader; xo/terminfo;
-  tuios.dev/progstatus; and golang.org/x/sync (ultraviolet's errgroup).
+  and golang.org/x/sync (ultraviolet's errgroup).
 - **Named directly, at the versions tuios pins:**
-  `github.com/charmbracelet/ultraviolet` and
-  `github.com/charmbracelet/x/ansi`. tuios' API hands back their types
-  (`uv.Cell`, `ansi.Mode`, `ansi.BasicColor`), so `internal/emu`, which
+  `github.com/charmbracelet/ultraviolet`,
+  `github.com/charmbracelet/x/ansi` and `tuios.dev/progstatus`. tuios' API
+  hands back their types (`uv.Cell`, `ansi.Mode`, `ansi.BasicColor`,
+  `progstatus.Event` for OSC 7501, `docs/spec/screen.md` §4.11), so
+  `internal/emu`, which
   translates tuios' cells into `screen.Grid`, has to name them. They add
   no code that tuios does not already bring, and only the emu role uses
   them: the client's path must not (D9), which `internal/client`'s and

@@ -275,10 +275,38 @@ func (s *Source) State(g *screen.Grid) {
 	if s.N(4) == 0 {
 		g.Home = []string{"", "/home/dan", "/", "/Users/dan smith/漢", "/root"}[s.N(5)]
 	}
+	if s.N(4) == 0 {
+		g.Status = s.Status()
+	}
 	// A host is never cleared: HOST may not be empty (screen.md §4.10).
 	if s.N(4) == 0 {
 		g.Host = []string{"dan-blade", "chase-trusted", "a%20b", "x"}[s.N(4)]
 	}
+}
+
+// Status is a valid set of program status records (screen.md §4.11):
+// none to a few, with the root, children, every state, and texts with
+// wide and combining characters.
+func (s *Source) Status() []screen.StatusRecord {
+	ids := []string{"", "build", "build/test", "a.b+c_d-e", "x/y/z"}
+	var rs []screen.StatusRecord
+	for _, id := range ids {
+		if s.N(3) != 0 {
+			continue
+		}
+		r := screen.StatusRecord{ID: id, State: screen.StatusState(1 + s.N(5)), Progress: screen.NoProgress}
+		if r.State == screen.StatusBlocked {
+			r.Kind = screen.StatusKind(s.N(4))
+		}
+		if (r.State == screen.StatusWorking || r.State == screen.StatusBlocked) && s.Bool() {
+			r.Progress = uint8(s.N(101))
+		}
+		r.App = []string{"", "cargo", "claude-code"}[s.N(3)]
+		r.Title = []string{"", "Build", "漢字 e\u0301"}[s.N(3)]
+		r.Msg = []string{"", "2 of 7 crates", "May I edit main.go?"}[s.N(3)]
+		rs = append(rs, r)
+	}
+	return rs
 }
 
 // Next is a later version of g: g scrolled, resized, partly rewritten or

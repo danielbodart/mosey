@@ -66,6 +66,12 @@ func FuzzApply(f *testing.F) {
 		cat([]byte{0xea, 0x09}, []byte("dan-blade"), []byte{0xe7, 0x01, 0x00}), {0xea, 0x00},
 		cat([]byte{0xea, 0x03}, []byte("a b")), cat([]byte{0xea, 0x05}, []byte("a%20b")),
 		{0xea, 0x01, 'a', 0xea, 0x01, 'b'},
+		// STATUS (§4.11): set, cleared, a kind where none may be, two
+		// records for one id, and twice.
+		statusOp(record("", 2, 0, 42, "cargo", "", "")), statusOp(),
+		statusOp(record("", 2, 1, 42, "", "", "")),
+		statusOp(record("a", 1, 0, 0xff, "", "", ""), record("a", 1, 0, 0xff, "", "", "")),
+		cat(statusOp(), statusOp()),
 		// History (§5.6): a scrolled line, new lines, a gap, and the
 		// bounds' edges.
 		{0x43, 0x01, 0x60, 0x00, 0x62, 0x00},

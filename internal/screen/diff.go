@@ -732,6 +732,9 @@ func (e *encoder) state() {
 	if to.Host != from.Host {
 		e.prop(opHost, []byte(to.Host)...)
 	}
+	if !slices.Equal(to.Status, from.Status) {
+		e.prop(opStatus, appendStatus(nil, to.Status)...)
+	}
 }
 
 // history writes the lines of the target's history that the receiver does

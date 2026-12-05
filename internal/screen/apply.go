@@ -61,6 +61,7 @@ const (
 	opFarRemote = 0xe8
 	opHome      = 0xe9
 	opHost      = 0xea
+	opStatus    = 0xeb
 	// The history ops of phase 3 (§2.5, §5.6).
 	opHist  = 0x60
 	opHLine = 0x61
@@ -121,6 +122,7 @@ const (
 	onceFarRemote
 	onceHome
 	onceHost
+	onceStatus
 )
 
 // Apply turns g into the grid a Diff was made towards. The diff is hostile:
@@ -395,6 +397,7 @@ var properties = map[byte]propertyOp{
 	opFarRemote: {"FARREMOTE", onceFarRemote, MaxContainerValue, (*decoder).farRemote},
 	opHome:      {"HOME", onceHome, MaxCwd, (*decoder).home},
 	opHost:      {"HOST", onceHost, MaxHost, (*decoder).host},
+	opStatus:    {"STATUS", onceStatus, MaxStatus, (*decoder).status},
 }
 
 // rest is the rest of a property op's body: the trailing string of TITLE,

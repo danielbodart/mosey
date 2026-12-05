@@ -8,6 +8,7 @@ import (
 
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
+	"tuios.dev/progstatus"
 	"tuios.dev/vt"
 
 	"github.com/danielbodart/mosey/internal/screen"
@@ -32,6 +33,9 @@ const writeChunk = 4 << 10
 //   - OSC 666's container mark, a nested mosey's remote mark and OSC 7's
 //     directory are kept, through the allow-list, from tuios' PrivateOSC
 //     and WorkingDirectory callbacks;
+//   - OSC 7501's program status records are kept, through the
+//     allow-list, from its ProgramStatus callback, and a prompt mark
+//     (OSC 133 A) ends the transient ones;
 //   - the scrollback is min(10000, ScrollbackCells/cols) lines (D23).
 //
 // The emulator is not safe for concurrent use. It is a Holder.
@@ -92,6 +96,19 @@ func New(cols, rows int, opts Options) (Emulator, error) {
 				e.cwd = u
 			}
 		},
+		// OSC 7501's reports, which tuios has parsed and checked against
+		// every rule of the protocol, and RIS (§4.11). tuios answers the
+		// probe itself.
+		ProgramStatus: func(ev progstatus.Event) {
+			e.status = applyStatus(e.status, ev)
+		},
+		// A shell's prompt mark ends the working, blocked and idle
+		// records (§4.11); the mark itself goes no further (§4.5).
+		SemanticMark: func(m vt.SemanticMarker) {
+			if m.Type == vt.MarkerPromptStart {
+				e.status = dropTransient(e.status)
+			}
+		},
 	})
 	return e, nil
 }
@@ -107,6 +124,10 @@ type tuios struct {
 	// passed the allow-list (docs/spec/screen.md §4.6, §4.7).
 	marks termprops
 	cwd   string
+	// status is the program status records, oldest update first; each
+	// change makes a new slice, so a grid that holds the old one keeps it
+	// (docs/spec/screen.md §4.11).
+	status []screen.StatusRecord
 	// decscusr is the last DECSCUSR's shape, 0 to 6, or -1 before the
 	// first or after one out of range (watchDECSCUSR).
 	decscusr int
@@ -351,6 +372,7 @@ func (e *tuios) fill(g *screen.Grid) {
 	}
 	g.Title = screen.SanitizeTitle(e.t.Titles().Title)
 	g.Container, g.FarRemote, g.Cwd = e.marks.container, e.marks.remote, e.cwd
+	g.Status = e.status
 	g.Modes = e.modes()
 	g.Bell = e.bell
 	g.Clipboard = screen.Clipboard{Seq: e.clip.Seq, Data: e.clip.Data}

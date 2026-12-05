@@ -2238,10 +2238,16 @@ this (§10).
       records below the id in the local terminal [7501 Records and
       ids], so each record of `Status` below a cleared id must be
       written again.
-   2. Write each record of `Status` that is new, changed, or below a
-      cleared id, in the order of `Status`, oldest first, so the local
-      terminal evicts in the same order:
+   2. The local terminal now holds the records that it had, that are
+      not changed and not below a cleared id, in their old order. A
+      record written goes last there, as its newest update. Keep the
+      longest start of `Status` that the terminal holds in that order,
+      and write the rest of `Status` in order:
       `OSC 7501 ; state=<s>[:id=<id>][:kind=<k>][:progress=<p>][:app=<a>][:title=<b64>][:msg=<b64>] ST`.
+      The local terminal then holds the records in the order of
+      `Status`, oldest update first, and evicts as the server does. A
+      server puts a changed record last, so this writes the new and the
+      changed records only.
       Each pair is written only when it is set. `title` and `msg` are
       `encoding/base64.StdEncoding` of the text, encoded by the client.
    Every byte is printable ASCII, so it is the same with or without

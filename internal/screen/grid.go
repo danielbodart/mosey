@@ -60,8 +60,13 @@ type Grid struct {
 	// (HostFact), or "" when not known (docs/spec/screen.md §4.10). Like
 	// Root, proto sets it and no output can. A client receives it in the
 	// first diff of each attach, so it always knows where its session is.
-	Host  string
-	Modes Modes
+	Host string
+	// Status is the program status records programs set with OSC 7501,
+	// already through the allow-list, oldest update first
+	// (docs/spec/screen.md §4.11). Its slice is never written once a grid
+	// holds it: a change makes a new one, so clones may share it.
+	Status []StatusRecord
+	Modes  Modes
 	// EchoOff is set while the shell's pty has echo off in canonical mode
 	// (!ECHO && ICANON), as at a password prompt. The client neither
 	// predicts nor logs keys while it is set (D12, prediction.md §3).
@@ -237,6 +242,7 @@ func (g *Grid) Equal(other *Grid) bool {
 	if g.cols != other.cols || g.rows != other.rows ||
 		g.Cursor != other.Cursor || g.Title != other.Title || g.Modes != other.Modes ||
 		g.Container != other.Container || g.Cwd != other.Cwd || g.Root != other.Root || g.FarRemote != other.FarRemote || g.Home != other.Home || g.Host != other.Host ||
+		!slices.Equal(g.Status, other.Status) ||
 		g.EchoOff != other.EchoOff || g.EchoAck != other.EchoAck || g.EchoApplied != other.EchoApplied ||
 		g.InputConsumed != other.InputConsumed || g.Bell != other.Bell ||
 		g.Rebuilt != other.Rebuilt || g.Clipboard.Seq != other.Clipboard.Seq ||
@@ -304,6 +310,9 @@ func (g *Grid) Valid() error {
 	}
 	if !ValidCwd(g.Cwd) {
 		return errors.New("G8: directory outside the allow-list")
+	}
+	if !ValidStatus(g.Status) {
+		return errors.New("G8: program status outside the allow-list")
 	}
 	if len(g.Clipboard.Data) > MaxClipboard {
 		return fmt.Errorf("G8: clipboard of %d bytes", len(g.Clipboard.Data))

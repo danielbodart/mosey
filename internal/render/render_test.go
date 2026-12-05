@@ -19,7 +19,7 @@ import (
 // (docs/spec/screen.md §9, §10).
 
 var allCaps = render.Capabilities{
-	Colors256: true, TrueColor: true, Hyperlinks: true, Clipboard: true, SyncUpdates: true, UTF8: true,
+	Colors256: true, TrueColor: true, Hyperlinks: true, Clipboard: true, SyncUpdates: true, UTF8: true, ProgramStatus: true,
 }
 
 // term is a local terminal for the tests: an emulator, and every byte

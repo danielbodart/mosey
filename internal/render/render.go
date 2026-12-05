@@ -3,6 +3,7 @@ package render
 import (
 	"encoding/base64"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -28,6 +29,10 @@ type Capabilities struct {
 	// (terminal.KittyProber). With it, the renderer sets the program's
 	// kitty flags in the terminal (docs/spec/screen.md §8.5, G17 (2)).
 	KittyKeys bool
+	// ProgramStatus is whether the terminal answered the program-status
+	// probe (terminal.StatusProber). Only then are the session's OSC 7501
+	// records written to it (docs/spec/screen.md §8.4 item 7a).
+	ProgramStatus bool
 }
 
 // Renderer draws grids to one terminal. It is not safe for concurrent use.
@@ -61,7 +66,10 @@ type Renderer struct {
 	shownRemote string
 	shownRoot   bool
 
-	cwd     string
+	cwd string
+	// status is the program status records last written to the
+	// terminal, oldest update first (docs/spec/screen.md §8.4 item 7a).
+	status  []screen.StatusRecord
 	modes   screen.Modes
 	shape   screen.CursorShape
 	clipSeq uint64
@@ -222,6 +230,9 @@ func (r *Renderer) Leave() error {
 		r.buf = append(r.buf, clearMoseyMarks...)
 	}
 	r.shownRemote, r.shownRoot = "", false
+	// A remote program's status goes too: the protocol has no heartbeat,
+	// so nothing else would remove it (§8.6 item 12).
+	r.clearStatus()
 	r.mark, r.cwd = screen.Container{}, ""
 	r.modes, r.shape, r.pen = screen.Modes{}, 0, ""
 	return r.flush()
@@ -613,6 +624,9 @@ func (r *Renderer) state(g *screen.Grid) {
 			r.buf = append(r.buf, "\x1b\\"...)
 		}
 	}
+	if r.caps.ProgramStatus {
+		r.programStatus(g.Status)
+	}
 	if g.Clipboard.Seq != r.clipSeq {
 		if r.drawn && g.Clipboard.Seq > r.clipSeq && r.caps.Clipboard && len(g.Clipboard.Data) <= screen.MaxClipboard {
 			r.buf = append(r.buf, "\x1b]52;c;"...)
@@ -965,3 +979,135 @@ var xterm256 = func() [256][3]uint8 {
 	}
 	return p
 }()
+
+// programStatus writes the records of OSC 7501 that changed since the
+// last frame (docs/spec/screen.md §8.4 item 7a). First a clear for each
+// record that went. A clear also removes the records below it [7501
+// Records and ids], so the terminal then holds the old records that are
+// unchanged and not below a cleared id, in their old order. A record
+// written goes last, as the protocol's most recent update. So the
+// renderer keeps the longest start of the grid's list that the terminal
+// already holds in that order, and writes the rest in order: the terminal
+// then holds the grid's order, oldest update first, and evicts as the
+// server did. From a server, whose records go last when they change,
+// that is the new and changed ones alone. A record that fails its rule
+// is treated as absent.
+func (r *Renderer) programStatus(recs []screen.StatusRecord) {
+	valid := make([]screen.StatusRecord, 0, len(recs))
+	for _, rec := range recs {
+		if screen.ValidStatusRecord(rec) {
+			valid = append(valid, rec)
+		}
+	}
+	var cleared, held []string
+	for _, old := range r.status {
+		if _, ok := findStatus(valid, old.ID); !ok {
+			r.writeStatusClear(old.ID)
+			cleared = append(cleared, old.ID)
+		}
+	}
+	for _, old := range r.status {
+		if rec, ok := findStatus(valid, old.ID); ok && rec == old && !below(old.ID, cleared) {
+			held = append(held, old.ID)
+		}
+	}
+	k, at := 0, 0
+	for ; k < len(valid); k++ {
+		i := slices.Index(held[at:], valid[k].ID)
+		if i < 0 {
+			break
+		}
+		at += i + 1
+	}
+	for _, rec := range valid[k:] {
+		r.writeStatus(rec)
+	}
+	r.status = valid
+}
+
+// clearStatus clears every record written, for Leave (§8.6 item 12): one
+// clear for each record with no ancestor among them, or one for all if
+// the root record was written.
+func (r *Renderer) clearStatus() {
+	var ids []string
+	for _, rec := range r.status {
+		ids = append(ids, rec.ID)
+	}
+	for _, id := range ids {
+		if id == "" || !below(id, ids) {
+			r.writeStatusClear(id)
+		}
+		if id == "" {
+			break
+		}
+	}
+	r.status = nil
+}
+
+func findStatus(recs []screen.StatusRecord, id string) (screen.StatusRecord, bool) {
+	for _, rec := range recs {
+		if rec.ID == id {
+			return rec, true
+		}
+	}
+	return screen.StatusRecord{}, false
+}
+
+// below says whether id is strictly below one of ids: "" is above every
+// other id, and "a" above "a/b" [7501 Records and ids].
+func below(id string, ids []string) bool {
+	for _, a := range ids {
+		if a == id {
+			continue
+		}
+		if a == "" || strings.HasPrefix(id, a+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+const statusIntro = "\x1b]7501;state="
+
+// writeStatusClear writes the clear of id and the records below it.
+func (r *Renderer) writeStatusClear(id string) {
+	r.buf = append(r.buf, statusIntro+"clear"...)
+	if id != "" {
+		r.buf = append(r.buf, ":id="...)
+		r.buf = append(r.buf, id...)
+	}
+	r.buf = append(r.buf, "\x1b\\"...)
+}
+
+// writeStatus writes one record from its fields: each pair only when it
+// is set, the texts in base64 the client encodes itself, so every byte is
+// printable ASCII whatever the locale [7501 Syntax, Keys].
+func (r *Renderer) writeStatus(rec screen.StatusRecord) {
+	r.buf = append(r.buf, statusIntro...)
+	r.buf = append(r.buf, rec.State.String()...)
+	if rec.ID != "" {
+		r.buf = append(r.buf, ":id="...)
+		r.buf = append(r.buf, rec.ID...)
+	}
+	if rec.Kind != screen.StatusNoKind {
+		r.buf = append(r.buf, ":kind="...)
+		r.buf = append(r.buf, rec.Kind.String()...)
+	}
+	if rec.Progress != screen.NoProgress {
+		r.buf = append(r.buf, ":progress="...)
+		r.buf = strconv.AppendInt(r.buf, int64(rec.Progress), 10)
+	}
+	if rec.App != "" {
+		r.buf = append(r.buf, ":app="...)
+		r.buf = append(r.buf, rec.App...)
+	}
+	if rec.Title != "" {
+		r.buf = append(r.buf, ":title="...)
+		r.buf = base64.StdEncoding.AppendEncode(r.buf, []byte(rec.Title))
+	}
+	if rec.Msg != "" {
+		r.buf = append(r.buf, ":msg="...)
+		r.buf = base64.StdEncoding.AppendEncode(r.buf, []byte(rec.Msg))
+	}
+	r.buf = append(r.buf, "\x1b\\"...)
+}
