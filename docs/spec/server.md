@@ -760,6 +760,7 @@ a session is (Dan, 2026-12-02).
 | 0x33 | Attached | proto → spawner | 0 |
 | 0x34 | Detached | proto → spawner | 0 |
 | 0x35 | FirstOutput | proto → spawner | 0 |
+| 0x36 | Describe | proto → spawner | 0 |
 | 0x40 | ClientLine | launcher → spawner | 0 |
 | 0x41 | Ready | spawner → launcher | 0 |
 | 0x42 | Failed | spawner → launcher | 0 |
@@ -971,6 +972,27 @@ type: proto never sees the `ClientLine`. Only proto reads the master, so
 it is the one that can tell; the spawner reading it too would take
 output from the emulator.
 
+**0x36 Describe** (proto → spawner): what the program at the keyboard
+says of itself, for the greeting's `title` and `status` fields
+(`bootstrap.md` §9.2.1).
+
+| off | len | field | valid |
+|---|---|---|---|
+| 0 | 1 | type 0x36 | |
+| 1 | 1 | state | 0 (no record), or a `screen.StatusState` (1..5): the state of the record that a pane shows |
+| 2 | 1 | progress | 0..100 only when the state is working (2) or blocked (4), else `screen.NoProgress` (255) |
+| 3 | 1 + a | app | its length a, 0..`screen.MaxStatusApp`, then the record's app or its nearest ancestor's, which `screen.ValidStatusApp` passes. a is 0 when the state is 0 |
+| 4 + a | 0..`screen.MaxTitle` | title | the rest: the screen's title, which `screen.ValidTitle` passes. Empty is no title |
+
+Length 4..292. Proto takes the record with progstatus's summary rule
+(`bootstrap.md` §9.2.1), from the mirror of emu's screen (§3.6). Proto
+sends `Describe` after it applies an answer of emu that changes the title
+or that record. It sends it whether a client is attached or not. A new
+emu starts with no title and no records, so after a rebuild proto sends
+an empty `Describe` if the last one was not empty. Thus a program that
+sets its title on each write makes at most one `Describe` for each of
+emu's answers.
+
 **0x40 ClientLine** (launcher → spawner): type, then the line as read
 from stdin including its `\n`, 1..`MaxClientLine` bytes.
 `MaxClientLine` = 8192 [`bootstrap.md` §6.2].
@@ -1014,6 +1036,9 @@ one place a compromised proto could reach further. It accepts exactly:
 - `FirstOutput`, any number: only the first before `Ready` does anything
   (it ends the wait to type a `type`'s text early, which `TypeWait`
   would end anyway), and every later one is ignored.
+- `Describe`, any number. `ipc.Parse` checks each field as §3.3 says.
+  The spawner fits the title again (`bootstrap.md` §9.2.1). It changes
+  only what the greeting says.
 
 Anything else (another type, a second `Credential`, a malformed
 message, any fd) is a violation: the spawner logs it, SIGKILLs proto,

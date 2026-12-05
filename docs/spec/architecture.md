@@ -459,7 +459,7 @@ and the session gives them to the emulator on each attach (G7,
 fixed layouts and a fuzzed `Parse` (`server.md` §3): launcher↔spawner
 `ClientLine`, `Ready`, `Failed`; spawner→proto `Start`, `EmuLink`,
 `ShellExit`, `EmuPaused`, `Resume`, `Root`, `Home`; proto→spawner `Credential`,
-`Attached{Peer}`, `Detached`, `KillEmu`, `Exit`; proto→emu `Init`,
+`Attached{Peer}`, `Detached`, `FirstOutput`, `Describe`, `KillEmu`, `Exit`; proto→emu `Init`,
 `Output`, `Resize`, `Flush`, `Recolor`; `Start`, `Resume`, `Init` and
 `Recolor` carry `ipc.Colors`; emu→proto `Update`, `Replies`; and the
 stable attach protocol (`server.md` §2.8) `ClientLine`, `Ready`,

@@ -1451,6 +1451,9 @@ typetext = 1..1024 bytes of UTF-8, no control character (Unicode Cc) but TAB
 cmdtext = typetext
 fgtext  = 1..48 bytes of UTF-8, no control character (Unicode Cc)
 cwdtext = 1..192 bytes of UTF-8, no control character (Unicode Cc)
+titletext = 1..128 bytes of UTF-8, no control character (Unicode Cc)
+pstate  = "idle" / "working" / "done" / "blocked" / "error"
+papp    = 1*32(ALPHA / DIGIT / "_" / "." / "+" / "-")
 hostname = label *("." label)       ; 1..63 bytes in all (RFC 1123 §2.1)
 label   = (ALPHA / DIGIT) [*(ALPHA / DIGIT / "-") (ALPHA / DIGIT)]
 colors  = centry 17("," centry)     ; 18 entries: foreground, background, palette 0..15
@@ -2243,6 +2246,10 @@ aproto       = dec              ; the attach protocol the spawner speaks,
 | `since` | `dec`: unix seconds of the last change of state | mandatory | no | it describes. R1 orders detached sessions by it, but never takes one that it would not otherwise take |
 | `started` | `dec`: unix seconds the session started | mandatory | no | it describes |
 | `!state` | `new` / `attached` / `detached` | mandatory | yes | it restricts: `auto` takes only a detached session, and never steals an attached one (D8 R1) |
+| `status` | `pstate` (§6.2): the state of the program status record that a pane shows | optional | no | it describes, for `-list` |
+| `status-app` | `papp` (§6.2): that record's app | optional | no | it describes, for `-list`. It is present only with `status` |
+| `status-progress` | `dec`, 0..100: that record's progress | optional | no | it describes, for `-list`. It is present only with `status` `working` or `blocked` |
+| `title` | `b64text` of a `titletext` (§6.2): the terminal's title | optional | no | it describes, for `-list` |
 
 The states:
 
@@ -2301,6 +2308,33 @@ The spawner fits each value to its grammar:
 
 Each is absent when unknown. Both are absent outside Linux and macOS.
 
+`title` and the three `status` fields tell what the program at the
+keyboard says of itself. They come from the screen that proto keeps
+(`server.md` §3.3 `Describe`). Thus `-list` shows them also when no
+client is attached.
+
+- `title` is the terminal's title (`screen.md` §4.1), as a program last
+  set it.
+- `status` is the state of one program status record (`screen.md`
+  §4.11): the record that a pane shows. The rule is progstatus's
+  summary. The most urgent state wins: `blocked`, then `error`, `done`,
+  `working` and `idle`. Among records of the same state, the root record
+  wins, then the record updated last.
+- `status-app` is the `app` of that record. If the record has no `app`,
+  it is the `app` of its nearest ancestor, as progstatus's `InheritApp`
+  gives it.
+- `status-progress` is the progress of that record, when the program
+  said how far it is.
+- The kind, the title and the message of the record are not in the
+  greeting. They do not fit in one row of `-list`.
+
+The spawner fits the title as it fits `fg`: each control character
+becomes `?`, and it cuts the title at its end to `MaxTitle` = 128 bytes,
+with `…` [choice: about 40 runes of any script, more than `-list`
+shows]. Each field is absent when no program set one. A `status-app` or
+a `status-progress` without a `status`, or a `status-progress` with
+another state, makes the greeting not canonical, as a bad `fg` does.
+
 **Stable** (D8 V1, `versioning.md` §5). `aproto` is the one number of the
 attach protocol that the session's spawner speaks (`server.md` §2.8: the
 greeting and the messages after it). It names only the envelope: §6.1's
@@ -2316,13 +2350,17 @@ this launcher does not know is one that it cannot judge. `auto` does not
 choose that session. If `name:NAME` or `resume:SID` names it, the
 launcher refuses as for another attach protocol (§9.2 step 5).
 
-`MaxSessionLine` = 2048 bytes [derived: the longest greeting is 1991
+`MaxSessionLine` = 4096 bytes [derived: the longest greeting is 2248
 bytes: `MOSEY-SESSION` and 5 digits 19; ` !cmd=` 1372; ` cwd=` 261;
 ` fg=` 68; ` !holder=` 20; ` !name=` 39; ` peer=` and 47, 53;
 ` peer-host=` and 63, 74; ` !sid=` 28; ` since=` and ` started=` with the
-12-digit bound on the times, 19 and 21; ` !state=` and `detached`, 16; LF;
-then the next power of two]. A seqpacket message of that size fits any
-socket buffer that the kernel gives.
+12-digit bound on the times, 19 and 21; ` !state=` and `detached`, 16;
+` status=` and `blocked`, 15; ` status-app=` and 32, 44;
+` status-progress=` and 3 digits, 20; ` title=` and 171, 178; LF; then
+the next power of two]. A seqpacket message of that size fits any socket
+buffer that the kernel gives. A launcher of a release before `title`
+read at most 2048 bytes. It cannot read a greeting that is longer, and
+does not choose that session. Only a greeting near the bound is so long.
 
 #### 9.2.2 Reconnect (D8 R3)
 
@@ -2718,17 +2756,23 @@ list-line = "MOSEY-LIST" SP "1" *(SP field) LF     ; §6.1, fields in key order
 | `peer-host` | `hostname` (§6.2): the greeting's `peer-host`, only with `peer` | optional | no | as `cmd` |
 | `since` | `dec`: unix seconds of the last change of state | mandatory | no | as `cmd` |
 | `state` | `new` / `attached` / `detached` | mandatory | no | as `cmd` |
+| `status` | `pstate`: the greeting's `status` | optional | no | as `cmd` |
+| `status-app` | `papp`: the greeting's `status-app`, only with `status` | optional | no | as `cmd` |
+| `status-progress` | `dec`, 0..100: the greeting's `status-progress`, only with `status` `working` or `blocked` | optional | no | as `cmd` |
+| `title` | `b64text` of a `titletext`: the greeting's `title` | optional | no | as `cmd` |
 
 The number is that of the bootstrap lines (§6.1). The client checks it
 as it checks theirs.
 
-The client reads ssh's stdout, at most 2 MiB [derived: `MaxListed` ×
+The client reads ssh's stdout, at most 4 MiB [derived: `MaxListed` ×
 `MaxListLine`]. It skips each line that is not a `MOSEY-` line (a login
 shell's chatter, §6.5). It parses each `MOSEY-LIST` line with
 `ParseListLine`. The parser is canonical and accepts at most
-`MaxListLine` = 2048 bytes [derived: `MOSEY-LIST` and 5 digits 16;
+`MaxListLine` = 4096 bytes [derived: `MOSEY-LIST` and 5 digits 16;
 ` cmd=` 1371; ` cwd=` 261; ` fg=` 68; ` name=` 38; ` peer=` 53;
-` peer-host=` 74; ` since=` 19; ` state=` and `detached` 15; LF; 1916
+` peer-host=` 74; ` since=` 19; ` state=` and `detached` 15;
+` status=` and `blocked` 15; ` status-app=` and 32, 44;
+` status-progress=` and 3 digits, 20; ` title=` and 171, 178; LF; 2173
 in all; then the next power of two]. The parser is fuzzed, because a
 hostile server writes the line. The client shows at most `MaxListed` =
 1024 lines [choice]. It does not show a line that does not parse, and it
@@ -2736,8 +2780,9 @@ says how many lines it dropped.
 
 Every field except `cmd` comes from a grammar of printable ASCII with no
 space. `cmd` decodes to a `cmdtext` (valid UTF-8, no control character
-except tab), which the parser checks. The client shows `cmd` with each
-rune that is not printable as `?`. These are the runes with
+except tab), which the parser checks. `fg`, `cwd` and `title` decode to
+their own texts, which the parser also checks. The client shows each of
+these with each rune that is not printable as `?`. These are the runes with
 `unicode.IsPrint` false: tab, format characters such as the bidi
 overrides, and non-ASCII spaces. The client cuts `cmd` to 60 runes with
 `…` after [choice: one terminal line beside the other columns; the full
@@ -2757,13 +2802,22 @@ The columns:
   last 32 runes with `…` before [choice: a program's name whole and
   enough of a path's end to tell sessions apart, so a row stays one
   line].
+- `STATUS` shows `status`. With a `status-progress`, it adds a space,
+  the number and `%`. With a `status-app`, it adds a space and the app in
+  brackets, cut to 16 runes. For example: `working 40% (cargo)`,
+  `blocked (claude)`, `done`.
+- `TITLE` shows `title`, cut to 40 runes with `…` after [choice: when the
+  terminal is too narrow for the row, the title tells more than the
+  command. The program sets the title now. The command is fixed when the
+  session starts, and is in the user's shell history]. Thus `TITLE`
+  comes before `COMMAND`, which stays last.
 - Each of these is a column only when a session has it. Thus an older
   server's list lays out as before.
 
 ```
-NAME         STATE     SINCE                      PEER                RUNNING  DIR               COMMAND
-quiet-heron  detached  2026-11-14T09:30:12+00:00                      bash     ~
-brave-otter  attached  2026-11-16T15:02:40+00:00  blade (100.64.1.2)  claude   ~/Projects/mosey  claude
+NAME         STATE     SINCE                      PEER                RUNNING  STATUS            DIR               TITLE           COMMAND
+quiet-heron  detached  2026-11-14T09:30:12+00:00                      bash                       ~                 dan@blade: ~
+brave-otter  attached  2026-11-16T15:02:40+00:00  blade (100.64.1.2)  claude   blocked (claude)  ~/Projects/mosey  ✳ Fix the list  claude
 ```
 
 `SINCE` is in the client's local zone, as §9.1's times are. If there is
@@ -3127,8 +3181,9 @@ any held bytes, escaped.
 | Default size when the terminal says 0 | 80×24 | [choice]; the VT100's |
 | stderr filter line cut | 1024 B | [choice] |
 | Taken-over exit status | 3 | ours |
-| `MaxSessionLine` | 2048 B | [derived] §9.2.1: at most 1991 B used |
+| `MaxSessionLine` | 4096 B | [derived] §9.2.1: at most 2248 B used |
 | `MaxForeground`, `MaxCwd` | 48 B, 192 B | [choice] §9.2.1: a program's name; a path's tail, the greeting under `MaxSessionLine` |
+| `MaxTitle` | 128 B | [choice] §9.2.1: about 40 runes of any script, more than `-list` shows |
 | `bootstrap.AttachProtocol` | 1 | ours (§9.2.1, `server.md` §2.8, `versioning.md` §5: reset from 2 by Dan, 2026-11-17) |
 | Greeting deadline (launcher, lister) | 2 s per socket | [choice]: the spawner answers at once; a hung one is skipped, not waited on |
 | Session name (`sname`) | 1–32 B of letters, digits, `-_.` | [choice] §6.2: safe unquoted in any shell and on any terminal |
@@ -3140,7 +3195,7 @@ any held bytes, escaped.
 | `ReconnectTry` (one R3 try, to the dial) | 60 s | [D] §9.2.2: twice the credential TTL |
 | `IdleTimeout` (a detached session's shell is hung up) | 7 days | [D] Dan, 2026-11-15 (D8 R4); a constant (PLAN O14) |
 | `HangupGrace` (SIGHUP, then the teardown) | 10 s | [choice] §9.3 |
-| `MaxListLine`, `MaxListed` | 2048 B, 1024 lines | [derived] §9.4: at most 1916 B used; [choice] |
+| `MaxListLine`, `MaxListed` | 4096 B, 1024 lines | [derived] §9.4: at most 2173 B used; [choice] |
 | `hostname.Max` | 63 B | [D] §6.2 `host`: one DNS label (RFC 1035 §2.3.4) |
 | R3: no session | exit 1 | [choice] §9.2.2 |
 
@@ -3313,22 +3368,24 @@ lands. Put the durations in the commit message. CI runs each for 10 s.
   the grammar.
 - `FuzzParseSessionLine`: no panic. Each accepted line re-marshals to the
   identical bytes, less its unknown fields. Its `cmd`, if any, is a
-  `cmdtext`, its `fg` an `fgtext` and its `cwd` a `cwdtext`. The seeds
+  `cmdtext`, its `fg` an `fgtext`, its `cwd` a `cwdtext` and its `title`
+  a `titletext`. Its `status` fields keep §9.2.1's rules. The seeds
   include lines with and without each. Its `peer-host`, if any, is a
   `hostname` beside a `peer`. A bad one is dropped, and the line
   re-marshals to the line without it.
 - `FuzzParseListLine`: no panic. Each accepted line re-marshals to the
   identical bytes, less its unknown fields. Every field other than `cmd`
   is printable ASCII with no space. `cmd` is a `cmdtext`, `fg` an
-  `fgtext` and `cwd` a `cwdtext`. The seeds include lines with and without
+  `fgtext`, `cwd` a `cwdtext` and `title` a `titletext`. The `status`
+  fields keep §9.2.1's rules. The seeds include lines with and without
   each. `peer-host` is as for `FuzzParseSessionLine`.
 - `FuzzReadList`: all of `-list`'s output gives at most `MaxListed` rows,
   and no row is longer than its fields allow.
 - `FuzzListCommand` (`internal/client`): for any string, `-list` shows
   at most 60 runes and `…`, and each is printable (`unicode.IsPrint`).
 - `FuzzFitText` (`internal/server`): for any name or path, the spawner
-  makes valid UTF-8 within its bound, and an `fgtext` and `cwdtext`. It
-  does not change one that is already within them.
+  makes valid UTF-8 within its bound, and an `fgtext`, `cwdtext` and
+  `titletext`. It does not change one that is already within them.
 
 **End to end, `internal/e2e`:**
 
@@ -3341,6 +3398,9 @@ lands. Put the durations in the commit message. CI runs each for 10 s.
     shell's state.
   - `-dir` of no directory starts nothing. Then it starts there.
   - `-kill` ends a session.
+  - A program in a session sets a title and a program status (OSC 7501).
+    `-list` shows both, also after the client detaches. A title with
+    bidi and format characters shows each as `?` or not at all.
   - A throwaway agent is the shell's agent, unless `-a`.
   - With the throwaway sshd as well, `-list` over ssh shows a session that
     started locally, and `-s NAME HOST` takes it over.

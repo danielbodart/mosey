@@ -434,8 +434,10 @@ The **forbidden code points**, used below, are:
 3. If the result is longer than `MaxTitle` bytes, cut it at the last rune
    boundary at or before `MaxTitle`.
 
-An empty title is valid and means "no title". OSC 1 (the icon name) is
-ignored. The title stack (XTWINOPS 22/23) is the emulator's business; only
+An empty title is valid and means "no title". `mosey -list` shows the
+title too: proto gives it to the spawner (`server.md` §3.3 `Describe`),
+and the greeting carries it (`bootstrap.md` §9.2.1). OSC 1 (the icon
+name) is ignored. The title stack (XTWINOPS 22/23) is the emulator's business; only
 its current title is in the Grid.
 
 ### 4.2 Cell text
@@ -857,7 +859,13 @@ OSC 9;4 progress is not read as a status.
 terminal answered the same probe (`bootstrap.md` §6.2.1), and writes each
 one again from the fields, with base64 it encodes itself (§8.4). It
 never forwards the remote bytes. It keeps `Status` in its screen in
-every case, so moseygui and `-list` can use it later.
+every case, so moseygui can use it later.
+
+**`mosey -list`** shows one summary of the records for each session:
+the state of the record that a pane shows, its progress and its app
+(`bootstrap.md` §9.2.1, §9.4). Proto takes the summary from the mirror of
+emu's screen and gives it to the spawner (`server.md` §3.3 `Describe`).
+Thus the list shows it also when no client is attached.
 
 ## 5. The diff format (O11)
 
