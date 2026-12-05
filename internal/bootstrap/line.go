@@ -63,6 +63,9 @@ const (
 	// [choice: enough of a path's tail to tell sessions apart, with the
 	// greeting still under MaxSessionLine].
 	MaxCwd = 192
+	// MaxTitle bounds a session's terminal title, in bytes (§9.2.1)
+	// [choice: about 40 runes of any script, more than -list shows].
+	MaxTitle = 128
 )
 
 const (
@@ -716,6 +719,10 @@ func ValidForeground(t string) bool { return validTextMax(t, MaxForeground, fals
 // ValidCwd says whether t may be a session's working directory (§9.2.1's
 // cwdtext): as ValidForeground, up to MaxCwd bytes.
 func ValidCwd(t string) bool { return validTextMax(t, MaxCwd, false) }
+
+// ValidTitle says whether t may be a session's terminal title (§9.2.1's
+// titletext): as ValidForeground, up to MaxTitle bytes.
+func ValidTitle(t string) bool { return validTextMax(t, MaxTitle, false) }
 
 func validText(s string, tab bool) bool { return validTextMax(s, MaxStartText, tab) }
 

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/danielbodart/mosey/internal/screen"
 )
 
 func sampleSessionLine() SessionLine {
@@ -52,12 +54,15 @@ func TestTheLongestSessionLineFitsItsBound(t *testing.T) {
 	s.Cwd = "~/" + strings.Repeat("d", MaxCwd-2)
 	s.Foreground = strings.Repeat("f", MaxForeground)
 	s.PeerHost = maxHost
+	s.Status = longestStatus
+	s.Title = strings.Repeat("t", MaxTitle)
 	line := MarshalSessionLine(s)
-	// 1991 with a 5-digit number (§9.2.1); 255 is three.
-	if len(line) != 1991-2 || len(line) > MaxSessionLine {
-		t.Fatalf("%d bytes, not the 1989 §9.2.1 derives for aproto 255, or over %d", len(line), MaxSessionLine)
+	// 2248 with a 5-digit number (§9.2.1); 255 is three.
+	if len(line) != 2248-2 || len(line) > MaxSessionLine {
+		t.Fatalf("%d bytes, not the 2246 §9.2.1 derives for aproto 255, or over %d", len(line), MaxSessionLine)
 	}
-	if got, err := ParseSessionLine(line); err != nil || got.Command != s.Command || got.Cwd != s.Cwd || got.Foreground != s.Foreground || got.PeerHost != maxHost {
+	if got, err := ParseSessionLine(line); err != nil || got.Command != s.Command || got.Cwd != s.Cwd || got.Foreground != s.Foreground || got.PeerHost != maxHost ||
+		got.Status != s.Status || got.Title != s.Title {
 		t.Fatalf("%+v, %v", got, err)
 	}
 }
@@ -237,13 +242,15 @@ func TestAListLineRoundTripsAndFitsItsBound(t *testing.T) {
 	longest.Foreground = strings.Repeat("f", MaxForeground)
 	longest.Peer = netip.MustParseAddrPort("[ffff:ffff:ffff:ffff:ffff:ffff:ffff:fffe]:65535")
 	longest.PeerHost = maxHost
+	longest.Status = longestStatus
+	longest.Title = strings.Repeat("t", MaxTitle)
 	line := MarshalListLine(longest)
 	if got, err := ParseListLine(line); err != nil || got != longest {
 		t.Errorf("%+v, %v", got, err)
 	}
-	// 1916 with a 5-digit number (§9.4); this one has one digit.
-	if n := len(line); n != 1916-4 || n > MaxListLine {
-		t.Errorf("the longest list line is %d bytes, §9.4 says 1912 for number 1", n)
+	// 2173 with a 5-digit number (§9.4); this one has one digit.
+	if n := len(line); n != 2173-4 || n > MaxListLine {
+		t.Errorf("the longest list line is %d bytes, §9.4 says 2169 for number 1", n)
 	}
 }
 
@@ -299,6 +306,24 @@ func TestAListLineThatBreaksARuleIsRefused(t *testing.T) {
 		"a mapped peer":            addField(good, "peer=[::ffff:192.0.2.1]:50123"),
 		"a dash peer":              addField(good, "peer=-"),
 		"a marked peer":            addField(good, "!peer=192.0.2.7:50000"),
+		"an unknown status":        addField(good, "status=asleep"),
+		"a clear status":           addField(good, "status=clear"),
+		"an app with no status":    addField(good, "status-app=cargo"),
+		"progress with no status":  addField(good, "status-progress=40"),
+		"progress for done":        addField(addField(good, "status=done"), "status-progress=40"),
+		"progress over 100":        addField(addField(good, "status=working"), "status-progress=101"),
+		"progress of 4 digits":     addField(addField(good, "status=working"), "status-progress=1000"),
+		"progress with a zero":     addField(addField(good, "status=working"), "status-progress=040"),
+		"a negative progress":      addField(addField(good, "status=working"), "status-progress=-1"),
+		"an empty app":             addField(addField(good, "status=working"), "status-app="),
+		"an app with a slash":      addField(addField(good, "status=working"), "status-app=a/b"),
+		"an app over 32":           addField(addField(good, "status=working"), "status-app="+strings.Repeat("a", 33)),
+		"an escape in the title":   addField(good, "title="+b64.EncodeToString([]byte("x\x1b]0;pwned\x07"))),
+		"a C1 in the title":        addField(good, "title="+b64.EncodeToString([]byte("x\u009b2J"))),
+		"a title over 128":         addField(good, "title="+b64.EncodeToString(bytes.Repeat([]byte("a"), MaxTitle+1))),
+		"a title not utf-8":        addField(good, "title="+b64.EncodeToString([]byte("\xff"))),
+		"an empty title":           addField(good, "title="),
+		"a marked title":           addField(good, "!title=eA"),
 	} {
 		if _, err := ParseListLine([]byte(line)); !errors.Is(err, ErrBadLine) {
 			t.Errorf("%s: %q gave %v", name, line, err)
@@ -306,8 +331,72 @@ func TestAListLineThatBreaksARuleIsRefused(t *testing.T) {
 	}
 }
 
+// longestStatus is a status summary with each field at its longest.
+var longestStatus = ProgramStatus{State: screen.StatusBlocked, Progress: 100, HasProgress: true, App: strings.Repeat("a", screen.MaxStatusApp)}
+
+// A session's title and program status are optional, non-critical fields
+// of both the greeting and the list line, so an older reader skips them
+// and a newer one reads a line without them (§9.2.1, §9.4).
+func TestTheTitleAndStatusRoundTripAndAreOptional(t *testing.T) {
+	for _, st := range []ProgramStatus{
+		{},
+		{State: screen.StatusDone},
+		{State: screen.StatusIdle, App: "claude"},
+		{State: screen.StatusWorking, Progress: 0, HasProgress: true},
+		{State: screen.StatusWorking, Progress: 40, HasProgress: true, App: "cargo"},
+		longestStatus,
+	} {
+		for _, title := range []string{"", "✳ Fix the list", "dan@blade: ~"} {
+			s := sampleSessionLine()
+			s.Status, s.Title = st, title
+			if got, err := ParseSessionLine(MarshalSessionLine(s)); err != nil || got.Status != st || got.Title != title {
+				t.Errorf("%q: %+v, %v", MarshalSessionLine(s), got, err)
+			}
+			l := sampleListLine()
+			l.Status, l.Title = st, title
+			if got, err := ParseListLine(MarshalListLine(l)); err != nil || got != l {
+				t.Errorf("%q: %+v, %v", MarshalListLine(l), got, err)
+			}
+		}
+	}
+	l := sampleListLine()
+	l.Status = ProgramStatus{State: screen.StatusBlocked, Progress: 7, HasProgress: true, App: "claude"}
+	l.Title = "hi"
+	if got := string(MarshalListLine(l)); got != "MOSEY-LIST 1 name=quiet-heron since=1794651234 state=detached status=blocked status-app=claude status-progress=7 title=aGk\n" {
+		t.Errorf("%q", got)
+	}
+	// What breaks a rule is left out, never written: a progress for a
+	// state that has none, or an app off the grammar.
+	l.Status = ProgramStatus{State: screen.StatusDone, Progress: 7, HasProgress: true, App: "a b"}
+	l.Title = ""
+	if got := string(MarshalListLine(l)); got != "MOSEY-LIST 1 name=quiet-heron since=1794651234 state=detached status=done\n" {
+		t.Errorf("%q", got)
+	}
+}
+
+// checkProgram is the fuzz targets' check of an accepted status and
+// title: each part keeps §9.2.1's rules.
+func checkProgram(t *testing.T, st ProgramStatus, title string) {
+	t.Helper()
+	if title != "" && (!referenceText(title, false) || len(title) > MaxTitle) {
+		t.Fatalf("accepted title %q", title)
+	}
+	switch {
+	case st.State == 0 && st != ProgramStatus{},
+		st.State > screen.StatusError,
+		st.App != "" && !screen.ValidStatusApp(st.App),
+		st.HasProgress && (st.Progress < 0 || st.Progress > 100 || st.State != screen.StatusWorking && st.State != screen.StatusBlocked),
+		!st.HasProgress && st.Progress != 0:
+		t.Fatalf("accepted status %+v", st)
+	}
+}
+
 func FuzzParseListLine(f *testing.F) {
 	f.Add(MarshalListLine(sampleListLine()))
+	withStatus := sampleListLine()
+	withStatus.Status, withStatus.Title = longestStatus, "✳ Fix the list"
+	f.Add(MarshalListLine(withStatus))
+	f.Add([]byte("MOSEY-LIST 1 name=a since=1 state=new status=done status-progress=1 title=aGk\n"))
 	f.Add([]byte("MOSEY-LIST 1 name=a since=1 state=new zz=dev\n"))
 	f.Add([]byte("MOSEY-LIST 1 name=a since=1 state=new !zz=dev\n"))
 	withCommand := sampleListLine()
@@ -350,11 +439,15 @@ func FuzzParseListLine(f *testing.F) {
 			t.Fatalf("accepted command %q", l.Command)
 		}
 		checkDescription(t, l.Foreground, l.Cwd)
+		checkProgram(t, l.Status, l.Title)
 	})
 }
 
 func FuzzParseSessionLine(f *testing.F) {
 	f.Add(MarshalSessionLine(sampleSessionLine()))
+	withStatus := sampleSessionLine()
+	withStatus.Status, withStatus.Title = ProgramStatus{State: screen.StatusWorking, Progress: 40, HasProgress: true, App: "cargo"}, "build"
+	f.Add(MarshalSessionLine(withStatus))
 	n := sampleSessionLine()
 	n.State, n.Peer, n.HasHolder = SessionNew, netip.AddrPort{}, false
 	f.Add(MarshalSessionLine(n))
@@ -410,6 +503,7 @@ func FuzzParseSessionLine(f *testing.F) {
 			t.Fatalf("accepted command %q in %d bytes", s.Command, len(line))
 		}
 		checkDescription(t, s.Foreground, s.Cwd)
+		checkProgram(t, s.Status, s.Title)
 	})
 }
 
@@ -445,6 +539,7 @@ func FuzzReadList(f *testing.F) {
 				r.Command != "" && !referenceText(r.Command, true) {
 				t.Fatalf("row %+v", r)
 			}
+			checkProgram(t, r.Status, r.Title)
 		}
 	})
 }

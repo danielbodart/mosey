@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/danielbodart/mosey/internal/hostname"
+	"github.com/danielbodart/mosey/internal/screen"
 )
 
 // The attach socket's greeting (bootstrap.md §9.2.1): the first message a
@@ -16,9 +17,9 @@ import (
 // release reads every field it knows and skips the rest.
 const (
 	sessionMagic = "MOSEY-SESSION"
-	// MaxSessionLine bounds a greeting, LF included: at most 1991 bytes
+	// MaxSessionLine bounds a greeting, LF included: at most 2248 bytes
 	// are used (§9.2.1).
-	MaxSessionLine = 2048
+	MaxSessionLine = 4096
 	// AttachProtocol is the one number of the attach protocol (server.md
 	// §2.8) this build speaks. A launcher attaches a session only if its
 	// greeting says the same number (D8 V1); there is no range. It names
@@ -95,6 +96,11 @@ type SessionLine struct {
 	// shown as ~ (§9.2.1). Each is "" when the spawner could not tell.
 	// They are read afresh for each greeting, and only describe.
 	Foreground, Cwd string
+	// Title is the terminal's title and Status the summary of its
+	// program status, as the program at the keyboard last set them
+	// (§9.2.1). They only describe.
+	Title  string
+	Status ProgramStatus
 	// Unknown is the key of a critical field this build does not know:
 	// ParseSessionLine sets it beside a *CriticalError. A session with
 	// one is never attached, but can be named (§9.2 step 5). Marshal
@@ -109,6 +115,7 @@ type SessionLine struct {
 var sessionSpec = lineSpec{
 	"cmd": true, "cwd": false, "fg": false, "holder": true, "name": true,
 	"peer": false, "peer-host": false, "sid": true, "since": false, "started": false, "state": true,
+	"status": false, "status-app": false, "status-progress": false, "title": false,
 }
 
 // MarshalSessionLine is s as one line, LF included.
@@ -127,6 +134,7 @@ func MarshalSessionLine(s SessionLine) []byte {
 	w.add("since", false, strconv.FormatInt(s.Since.Unix(), 10))
 	w.add("started", false, strconv.FormatInt(s.Started.Unix(), 10))
 	w.add("state", true, s.State.String())
+	addProgram(w, s.Status, s.Title)
 	return w.end()
 }
 
@@ -198,6 +206,9 @@ func ParseSessionLine(line []byte) (SessionLine, error) {
 	if s.State, err = parseState(f); err != nil {
 		return SessionLine{}, err
 	}
+	if s.Status, s.Title, err = parseProgram(p); err != nil {
+		return SessionLine{}, err
+	}
 	if err := p.canonical(MarshalSessionLine(s), "session"); err != nil {
 		return SessionLine{}, err
 	}
@@ -239,6 +250,111 @@ func parseDescription(p parsed) (fg, cwd string, err error) {
 		}
 	}
 	return fg, cwd, nil
+}
+
+// ProgramStatus is the summary of a session's program status (§9.2.1):
+// the state of the record a pane shows, its progress and its app. The
+// zero value is none.
+type ProgramStatus struct {
+	// State is 0 for none, else the record's state.
+	State screen.StatusState
+	// Progress is 0 to 100, set only when HasProgress, which only a
+	// working or a blocked record can have.
+	Progress    int
+	HasProgress bool
+	// App is the record's app or its nearest ancestor's, or "".
+	App string
+}
+
+// maxProgressDigits bounds status-progress before it is converted: 100
+// has three.
+const maxProgressDigits = 3
+
+// addProgram adds the status fields and the title, each only when known,
+// in key order after state. A part that breaks its rule is left out, so
+// what is written always parses.
+func addProgram(w *lineWriter, st ProgramStatus, title string) {
+	if name := st.State.String(); name != "" {
+		w.add("status", false, name)
+		if st.App != "" && screen.ValidStatusApp(st.App) {
+			w.add("status-app", false, st.App)
+		}
+		if st.HasProgress && progressAllowed(st.State) && st.Progress >= 0 && st.Progress <= 100 {
+			w.add("status-progress", false, strconv.Itoa(st.Progress))
+		}
+	}
+	if title != "" {
+		w.addB64("title", false, []byte(title))
+	}
+}
+
+// progressAllowed says whether a record in state s may say how far it is:
+// only a working or a blocked one (screen.md §4.11).
+func progressAllowed(s screen.StatusState) bool {
+	return s == screen.StatusWorking || s == screen.StatusBlocked
+}
+
+// parseProgram reads the status fields and the title, each bounded
+// before it is converted and held to its grammar. A status-app or
+// status-progress without a status, or a progress for another state, is
+// left unread, so the line is not canonical and is refused.
+func parseProgram(p parsed) (st ProgramStatus, title string, err error) {
+	if f, ok := p.known["status"]; ok {
+		if st.State, err = parseStatusState(f); err != nil {
+			return ProgramStatus{}, "", err
+		}
+		if f, ok := p.known["status-app"]; ok {
+			// ValidStatusApp checks the length before it looks at a byte.
+			if len(f) == 0 || !screen.ValidStatusApp(string(f)) {
+				return ProgramStatus{}, "", badLine("status app %q", f)
+			}
+			st.App = string(f)
+		}
+		if f, ok := p.known["status-progress"]; ok && progressAllowed(st.State) {
+			if st.Progress, err = parseProgress(f); err != nil {
+				return ProgramStatus{}, "", err
+			}
+			st.HasProgress = true
+		}
+	}
+	if f, ok := p.known["title"]; ok {
+		if len(f) > b64.EncodedLen(MaxTitle) {
+			return ProgramStatus{}, "", badLine("title of %d characters", len(f))
+		}
+		if title, err = parseText(f, ValidTitle, "title"); err != nil {
+			return ProgramStatus{}, "", err
+		}
+	}
+	return st, title, nil
+}
+
+// parseStatusState reads a pstate (§6.2).
+func parseStatusState(f []byte) (screen.StatusState, error) {
+	for s := screen.StatusIdle; s <= screen.StatusError; s++ {
+		if string(f) == s.String() {
+			return s, nil
+		}
+	}
+	return 0, badLine("status %q", f)
+}
+
+// parseProgress reads a progress of 0 to 100 in canonical decimal,
+// bounded before it is converted.
+func parseProgress(f []byte) (int, error) {
+	if len(f) == 0 || len(f) > maxProgressDigits || (f[0] == '0' && len(f) > 1) {
+		return 0, badLine("status progress %q", f)
+	}
+	n := 0
+	for _, c := range f {
+		if c < '0' || c > '9' {
+			return 0, badLine("status progress %q", f)
+		}
+		n = n*10 + int(c-'0')
+	}
+	if n > 100 {
+		return 0, badLine("status progress %d", n)
+	}
+	return n, nil
 }
 
 // parseAttachProtocol checks a greeting's number, an aproto of
@@ -310,9 +426,9 @@ func parsePeer(f []byte) (netip.AddrPort, error) {
 // the user's terminal but fields of a printable grammar (D9).
 const (
 	listMagic = "MOSEY-LIST"
-	// MaxListLine bounds a list line, LF included: at most 1916 bytes are
+	// MaxListLine bounds a list line, LF included: at most 2173 bytes are
 	// used (§9.4).
-	MaxListLine = 2048
+	MaxListLine = 4096
 	// MaxListed is the most list lines the client shows [choice].
 	MaxListed = 1024
 )
@@ -336,11 +452,19 @@ type ListLine struct {
 	// Foreground and Cwd are the greeting's (§9.2.1), held to their own
 	// grammars by the parser and shown through the same filter.
 	Foreground, Cwd string
+	// Title and Status are the greeting's (§9.2.1). The parser holds the
+	// title to titletext, and the client shows it through the same
+	// filter.
+	Title  string
+	Status ProgramStatus
 }
 
 // listSpec is the list line's fields (§9.4): the list is only shown, so
 // nothing in it is critical.
-var listSpec = lineSpec{"cmd": false, "cwd": false, "fg": false, "name": false, "peer": false, "peer-host": false, "since": false, "state": false}
+var listSpec = lineSpec{
+	"cmd": false, "cwd": false, "fg": false, "name": false, "peer": false, "peer-host": false, "since": false, "state": false,
+	"status": false, "status-app": false, "status-progress": false, "title": false,
+}
 
 // MarshalListLine is l as one line, LF included.
 func MarshalListLine(l ListLine) []byte {
@@ -353,6 +477,7 @@ func MarshalListLine(l ListLine) []byte {
 	addPeer(w, l.Peer, l.PeerHost)
 	w.add("since", false, strconv.FormatInt(l.Since.Unix(), 10))
 	w.add("state", false, l.State.String())
+	addProgram(w, l.Status, l.Title)
 	return w.end()
 }
 
@@ -401,6 +526,9 @@ func ParseListLine(line []byte) (ListLine, error) {
 		return ListLine{}, err
 	}
 	if l.Since, err = parseUnix(f, "since"); err != nil {
+		return ListLine{}, err
+	}
+	if l.Status, l.Title, err = parseProgram(p); err != nil {
 		return ListLine{}, err
 	}
 	if err := p.canonical(MarshalListLine(l), "list"); err != nil {
