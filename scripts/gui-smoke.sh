@@ -43,15 +43,13 @@ screen="$HARNESS_DIR/screen"
 # and does not see sway end, so a failed run stops it here. copypid is
 # the wl-copy that holds the clipboard in the paste check, and dragpid
 # the drag source in the file drop check.
-shiftpid="" copypid="" dragpid="" drop="" buspid="" monpid=""
+shiftpid="" copypid="" dragpid="" drop=""
 
 fail() {
   [ -z "$shiftpid" ] || kill "$shiftpid" 2>/dev/null || true
   [ -z "$copypid" ] || kill "$copypid" 2>/dev/null || true
   [ -z "$dragpid" ] || kill "$dragpid" 2>/dev/null || true
   [ -z "$drop" ] || rm -rf "$drop"
-  [ -z "$monpid" ] || kill "$monpid" 2>/dev/null || true
-  [ -z "$buspid" ] || kill "$buspid" 2>/dev/null || true
   echo "gui-smoke: $*" >&2
   echo "--- screen:" >&2
   cat "$screen" >&2 2>/dev/null || true
@@ -1161,58 +1159,10 @@ finish
 # r=R"). grim reads the mark's colour and saves each state.
 #   - working spins, and working with a progress shows a ring;
 #   - blocked shows a red mark, and the window title gets "! ";
-#   - while another window has the focus, blocked sends a desktop
-#     notification, and done shows a green dot;
-#   - when the window has the focus again, the done mark goes and the
-#     window closes its notification.
-# The notification goes to a session bus of the harness's own, with no
-# notification server and no service files, so nothing on the host can
-# start or answer. dbus-monitor records the call. The window's Notify
-# then fails with no server, which the key log shows; the call is what
-# is checked.
+#   - while another window has the focus, done shows a green dot;
+#   - when the window has the focus again, the done mark goes.
 log="$out/moseygui-status.log"
-bus="$HARNESS_DIR/notes-bus"
-cat >"$HARNESS_DIR/notes-bus.conf" <<EOF
-<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
- "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
-<busconfig>
-  <type>session</type>
-  <listen>unix:path=$bus</listen>
-  <auth>EXTERNAL</auth>
-  <policy context="default">
-    <allow send_destination="*" eavesdrop="true"/>
-    <allow eavesdrop="true"/>
-    <allow own="*"/>
-  </policy>
-</busconfig>
-EOF
-# The bus and the monitor end with this script, also when a step fails
-# (fail) or a command stops it (the trap). Neither holds the script's
-# output, so a pipe from it ends when it does.
-dbus-daemon --config-file="$HARNESS_DIR/notes-bus.conf" --nofork --nopidfile >/dev/null 2>&1 &
-buspid=$!
-trap 'kill "$monpid" "$buspid" 2>/dev/null || true' EXIT
-# busup FILE: wait until FILE is there; waitfor needs moseygui running.
-busup() {
-  local deadline=$((SECONDS + 60))
-  until [ -e "$1" ]; do
-    kill -0 "$buspid" 2>/dev/null || fail "the harness's session bus ended"
-    [ "$SECONDS" -lt "$deadline" ] || fail "no $1 after 60 s"
-    sleep 0.05
-  done
-}
-busup "$bus"
-# dbus-monitor says that it monitors with its first line, the signal
-# that the bus gave it its name.
-dbus-monitor --address "unix:path=$bus" "interface='org.freedesktop.Notifications'" >"$out/moseygui-status-bus.log" 2>&1 &
-monpid=$!
-deadline=$((SECONDS + 60))
-until grep -q 'signal' "$out/moseygui-status-bus.log" 2>/dev/null; do
-  kill -0 "$monpid" 2>/dev/null || fail "dbus-monitor ended: $(cat "$out/moseygui-status-bus.log")"
-  [ "$SECONDS" -lt "$deadline" ] || fail "dbus-monitor did not start after 60 s"
-  sleep 0.05
-done
-start DBUS_SESSION_BUS_ADDRESS="unix:path=$bus"
+start
 waitfor "the client-side bar" csd
 # markis STATE: the key log's last mark is STATE ("" for none).
 markis() { grep 'keylog: bar mark=' "$log" | tail -1 | grep -q "bar mark=$1 "; }
@@ -1266,8 +1216,6 @@ r=$(grep 'keylog: bar mark=' "$log" | tail -1 | sed -n 's/.* r=\([0-9]*\)$/\1/p'
 waitfor "the blocked mark's red" markcolour "-$((r / 2))" e62d42
 waitfor "the title with the blocked prefix" prefixed "! "
 shot blocked
-# The focus is the user's, so the window sent no note.
-! counted 'notify summary=' 1 || fail "a window with the focus sent a note"
 wtype -k Return
 waitfor "prompt after the status script" prompt
 
@@ -1278,17 +1226,12 @@ printf '%s\n' "while [ ! -e $HARNESS_DIR/go-blocked ]; do sleep 0.05; done" \
   "$(osc state=done:app=claude)" "head -n 1 >/dev/null" >"$HARNESS_DIR/away.sh"
 wtype "sh $HARNESS_DIR/away.sh" -k Return
 waitfor "the away script's start" typed "away.sh"
-dragsrc "$HARNESS_DIR/notes-bus.conf" >"$HARNESS_DIR/away.log" 2>&1 &
+dragsrc "$HARNESS_DIR/away.sh" >"$HARNESS_DIR/away.log" 2>&1 &
 dragpid=$!
 unfocused() { grep 'keylog: window focused=' "$log" | tail -1 | grep -q 'focused=false'; }
 waitfor "the other window's focus" unfocused
 touch "$HARNESS_DIR/go-blocked"
 waitfor "the blocked mark away" grep -q 'keylog: bar mark=blocked kind=question' "$log"
-waitfor "the note" counted 'notify summary="Waiting for an answer" body="claude · ' 1
-noted() { grep -q 'string "Waiting for an answer"' "$out/moseygui-status-bus.log"; }
-waitfor "the Notify call on the bus" noted
-grep -A3 'member=Notify' "$out/moseygui-status-bus.log" | grep -q 'string "Mosey Terminal"' ||
-  fail "the Notify call: $(cat "$out/moseygui-status-bus.log")"
 touch "$HARNESS_DIR/go-done"
 waitfor "the done mark" markis "done"
 waitfor "the done mark's green" markcolour 0 33d17a
@@ -1301,17 +1244,12 @@ waitfor "the focus back on moseygui" focused
 # Seen: the done mark goes, and so does the title's prefix.
 waitfor "the done mark seen" markis ""
 waitfor "the title after the done mark" prefixed ""
-waitfor "the note closed" counted 'notify close$' 1
 wtype -k Return
 waitfor "prompt after the away script" prompt
 wtype "exit" -k Return
 status=0
 wait "$gui" || status=$?
 [ "$status" -eq 0 ] || fail "moseygui ended with status $status after the status checks"
-kill "$monpid" "$buspid" 2>/dev/null || true
-wait "$monpid" "$buspid" 2>/dev/null || true
-monpid="" buspid=""
-trap - EXIT
 
 # Ctrl+Shift+N opens a new window where the shell is, as in GNOME Console
 # (§3.6, internal/gui/newwindow). A script writes OSC 7 with a directory
@@ -1356,4 +1294,4 @@ status=0
 wait "$gui" || status=$?
 [ "$status" -eq 0 ] || fail "moseygui ended with status $status after the new window"
 
-echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, title bar, window buttons, program status, notification, cursor blink, cursor shapes, new window); screenshots in $out"
+echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, title bar, window buttons, program status, cursor blink, cursor shapes, new window); screenshots in $out"

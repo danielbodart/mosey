@@ -135,10 +135,8 @@ type window struct {
 	// name that SetRemote makes here, and the file a new window runs.
 	host userenv.Host
 	// status is the program status that the window shows (status.go),
-	// under mu. notes sends the desktop notifications, or is nil. name is
-	// the window title that the window set last.
+	// under mu. name is the window title that the window set last.
 	status statusState
-	notes  noteSender
 	name   windowName
 	// active is the time of the last key, paste, new output or focus:
 	// the cursor's blink starts again from it (internal/gui/blink).
@@ -241,7 +239,6 @@ func (w *window) Open() (terminal.Terminal, client.Painter, error) {
 	// Decorated(false): moseygui draws its own title bar (§3.1), and the
 	// Gio fork asks the compositor for client-side decorations (G14).
 	w.w.Option(gioapp.Title("Mosey Terminal"), gioapp.Size(unit.Dp(800), unit.Dp(480)), gioapp.Decorated(false))
-	w.startNotes(w.env)
 	go w.loop()
 	if err := watchDesktop(w.env, w.setDesktop); err != nil {
 		keylogf("desktop settings: %v", err)
@@ -332,8 +329,7 @@ func (w *window) loop() {
 			w.barConfig(e.Config)
 			keylogf("window focused=%v", w.focused)
 			if changed {
-				// The focus makes a done mark seen, and closes the
-				// window's notification (status.go).
+				// The focus makes a done mark seen (status.go).
 				w.mu.Lock()
 				w.status.focus = w.focused
 				w.mu.Unlock()

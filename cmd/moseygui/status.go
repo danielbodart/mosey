@@ -6,7 +6,6 @@ import (
 	"image/color"
 	"math"
 	"sync"
-	"time"
 
 	gioapp "gioui.org/app"
 	"gioui.org/f32"
@@ -19,37 +18,24 @@ import (
 	"gioui.org/text"
 	"gioui.org/unit"
 
-	"github.com/danielbodart/mosey/internal/gui/guienv"
 	"github.com/danielbodart/mosey/internal/gui/statusmark"
 	"github.com/danielbodart/mosey/internal/gui/titlebar"
 	"github.com/danielbodart/mosey/internal/screen"
 )
 
 // statusState is the program status that the window shows (§3.1,
-// "Program status"): the mark in the bar, the window title's prefix, and
-// the desktop notification. The rules are internal/gui/statusmark's;
-// this is the glue. Its fields are under the window's mu, but notes and
-// the name, which have their own.
+// "Program status"): the mark in the bar and the window title's prefix.
+// The rules are internal/gui/statusmark's; this is the glue. Its fields
+// are under the window's mu, but the name, which has its own.
 type statusState struct {
 	// focus is the window's focus, as the event loop saw it last: Render
 	// runs on the session's goroutine and needs it too.
 	focus bool
 	watch statusmark.Watch
-	note  statusmark.Notifier
 	// mark is the mark that the bar draws. logged is the line that the
 	// key log showed for it last.
 	mark   statusmark.Mark
 	logged string
-	// wake is the timer for a note that waits for the rate limit.
-	wake *time.Timer
-}
-
-// noteSender sends and closes the window's desktop notification
-// (notify_linux.go). Its methods return at once: the work runs on its
-// own goroutine, so the window never waits for the desktop.
-type noteSender interface {
-	send(statusmark.Note)
-	close()
 }
 
 // windowName is the window title that the window set last, with its own
@@ -60,9 +46,8 @@ type windowName struct {
 }
 
 // statusUpdate takes the newest records and focus, and does what they
-// ask: a new mark, the window title's prefix, and a note to send or to
-// close. Render calls it on each screen, the event loop on each change of
-// the focus, and a timer when a note waits for the rate limit.
+// ask: a new mark and the window title's prefix. Render calls it on each
+// screen, and the event loop on each change of the focus.
 func (w *window) statusUpdate() {
 	w.mu.Lock()
 	var rs []screen.StatusRecord
@@ -72,30 +57,11 @@ func (w *window) statusUpdate() {
 	}
 	s := &w.status
 	m := s.watch.Mark(rs, s.focus)
-	a := s.note.Update(time.Now(), m, s.focus, titlebar.Host(w.barFacts()))
 	changed := m != s.mark
 	s.mark = m
-	if !a.Wake.IsZero() {
-		if s.wake != nil {
-			s.wake.Stop()
-		}
-		s.wake = time.AfterFunc(time.Until(a.Wake), w.statusUpdate)
-	}
 	w.mu.Unlock()
 
 	w.setName(m.Prefix(), title)
-	if a.Send != nil {
-		keylogf("notify summary=%q body=%q", a.Send.Summary, a.Send.Body)
-		if w.notes != nil {
-			w.notes.send(*a.Send)
-		}
-	}
-	if a.Close {
-		keylogf("notify close")
-		if w.notes != nil {
-			w.notes.close()
-		}
-	}
 	if changed {
 		w.w.Invalidate()
 	}
@@ -118,17 +84,6 @@ func (w *window) setName(prefix, title string) {
 		keylogf("window title=%q", name)
 		w.w.Option(gioapp.Title(name))
 	}
-}
-
-// startNotes starts the notification sender. Without one (no session
-// bus, or not Linux), the window logs why and sends none.
-func (w *window) startNotes(g guienv.Env) {
-	n, err := newNoteSender(g)
-	if err != nil {
-		keylogf("notify: %v", err)
-		return
-	}
-	w.notes = n
 }
 
 // The mark's size and colours. The mark is a circle of markDp, as tall
