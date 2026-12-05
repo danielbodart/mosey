@@ -117,3 +117,25 @@ func statusRecord(r progstatus.Report) (screen.StatusRecord, bool) {
 	}
 	return rec, screen.ValidStatusRecord(rec)
 }
+
+// Summary is the record a pane shows of rs, a grid's Status, oldest update
+// first: progstatus's rule, so mosey -list and a terminal with tabs agree
+// (bootstrap.md §9.2.1). The most urgent state wins; among equals the
+// root, then the record updated last. Its App is its own or its nearest
+// ancestor's. It reports false for no records.
+func Summary(rs []screen.StatusRecord) (screen.StatusRecord, bool) {
+	recs := make([]progstatus.Record, len(rs))
+	for i, r := range rs {
+		// Seq orders updates: rs is oldest first.
+		recs[i] = progstatus.Record{ID: r.ID, State: progstatus.State(r.State.String()), App: r.App, Seq: uint64(i) + 1}
+	}
+	progstatus.InheritApp(recs)
+	best, ok := progstatus.Summary(recs)
+	if !ok {
+		return screen.StatusRecord{}, false
+	}
+	i := int(best.Seq) - 1
+	r := rs[i]
+	r.App = best.EffectiveApp
+	return r, true
+}

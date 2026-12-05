@@ -203,6 +203,7 @@ func (s *spawner) greeting() bootstrap.SessionLine {
 		Started: s.started, State: s.state, Since: s.since, Peer: s.peer, PeerHost: s.peerHost,
 		Holder: s.holder, HasHolder: s.hasHolder, Command: s.command,
 		Foreground: fg, Cwd: cwd,
+		Title: s.title, Status: s.status,
 	}
 	if time.Now().Before(s.holdUntil) {
 		g.State, g.Since, g.Holder, g.HasHolder = bootstrap.SessionAttached, s.holdFrom, s.hold, true
@@ -258,6 +259,15 @@ func (s *spawner) setAttached(cred [8]byte, peer netip.AddrPort, host string) {
 	if peer.IsValid() {
 		s.peer, s.peerHost = peer, host
 	}
+}
+
+// setDescribed records what proto last said of the program at the
+// keyboard, for the greeting.
+func (s *spawner) setDescribed(d ipc.Describe) {
+	title, status := describeScreen(d)
+	s.greetMu.Lock()
+	defer s.greetMu.Unlock()
+	s.title, s.status = title, status
 }
 
 // setDetached records that no client holds the session. It keeps the

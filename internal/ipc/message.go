@@ -99,6 +99,7 @@ const (
 	typeAttached    = 0x33
 	typeDetached    = 0x34
 	typeFirstOutput = 0x35
+	typeDescribe    = 0x36
 	// 0x40 to 0x4F are the attach protocol, open across releases
 	// (server.md §2.8); everything else is private to one build, and
 	// closed.
@@ -336,6 +337,24 @@ type Detached struct{}
 // only proto can tell.
 type FirstOutput struct{}
 
+// Describe tells the spawner what the program at the keyboard says of
+// itself, for the greeting's title and status fields (server.md §3.3,
+// bootstrap.md §9.2.1): the screen's title, and the program status
+// record a pane shows. Proto sends it when either changes.
+type Describe struct {
+	// Title is the screen's title, which screen.ValidTitle passes, or ""
+	// for none.
+	Title string
+	// State is 0 for no record, else the record's state.
+	State screen.StatusState
+	// Progress is 0 to 100 for a working or blocked record that said how
+	// far it is, and screen.NoProgress otherwise.
+	Progress uint8
+	// App is the record's app or its nearest ancestor's, which
+	// screen.ValidStatusApp passes, or "".
+	App string
+}
+
 // ClientLine is the bootstrap line, as the launcher read it from ssh's
 // stdin, with its newline.
 type ClientLine struct{ Line []byte }
@@ -379,6 +398,7 @@ func (KillEmu) typ() byte      { return typeKillEmu }
 func (Attached) typ() byte     { return typeAttached }
 func (Detached) typ() byte     { return typeDetached }
 func (FirstOutput) typ() byte  { return typeFirstOutput }
+func (Describe) typ() byte     { return typeDescribe }
 func (ClientLine) typ() byte   { return typeClientLine }
 func (Ready) typ() byte        { return typeReady }
 func (Failed) typ() byte       { return typeFailed }
@@ -413,6 +433,7 @@ var routes = map[byte]route{
 	typeAttached:     {Proto, Spawner, 0},
 	typeDetached:     {Proto, Spawner, 0},
 	typeFirstOutput:  {Proto, Spawner, 0},
+	typeDescribe:     {Proto, Spawner, 0},
 	typeClientLine:   {Launcher, Spawner, 0},
 	typeReady:        {Spawner, Launcher, 0},
 	typeFailed:       {Spawner, Launcher, 0},
@@ -512,6 +533,9 @@ func Marshal(m Message) ([]byte, error) {
 			b = binary.BigEndian.AppendUint16(b, m.Peer.Port())
 		}
 		b = appendHost(b, m.Host)
+	case Describe:
+		b = append(b, byte(m.State), m.Progress, byte(len(m.App)))
+		b = append(append(b, m.App...), m.Title...)
 	case Flush, Detached, FirstOutput, AgentConn, Hangup:
 	case Update:
 		var flags byte
@@ -816,6 +840,8 @@ func Parse(from, to Peer, b []byte) (Message, error) {
 		return Detached{}, fixed(0)
 	case typeFirstOutput:
 		return FirstOutput{}, fixed(0)
+	case typeDescribe:
+		return parseDescribe(body)
 	case typeHangup:
 		return Hangup{}, fixed(0)
 	case typeHangupIfIdle:
@@ -941,6 +967,45 @@ func parseAddr(b []byte, what string) (netip.Addr, []byte, error) {
 		return netip.Addr{}, nil, malformed("%s has address %s", what, a)
 	}
 	return a, rest, nil
+}
+
+// describeHead is Describe's fixed part: state, progress and the app's
+// length.
+const describeHead = 3
+
+// MaxDescribe is the longest Describe body [derived: the head, the
+// longest app and the longest title].
+const MaxDescribe = describeHead + screen.MaxStatusApp + screen.MaxTitle
+
+// parseDescribe reads Describe (server.md §3.3): every field within its
+// rule, each length bounded before it is used, so the spawner, which is
+// not sandboxed, takes nothing from proto that the greeting could not
+// carry.
+func parseDescribe(body []byte) (Message, error) {
+	if len(body) < describeHead || len(body) > MaxDescribe {
+		return nil, malformed("Describe carries %d bytes", len(body))
+	}
+	m := Describe{State: screen.StatusState(body[0]), Progress: body[1]}
+	if m.State > screen.StatusError {
+		return nil, malformed("Describe state %d", m.State)
+	}
+	if m.Progress != screen.NoProgress &&
+		(m.Progress > 100 || m.State != screen.StatusWorking && m.State != screen.StatusBlocked) {
+		return nil, malformed("Describe progress %d for state %d", m.Progress, m.State)
+	}
+	n := int(body[2])
+	if n > screen.MaxStatusApp || describeHead+n > len(body) {
+		return nil, malformed("Describe app of %d bytes", n)
+	}
+	m.App = string(body[describeHead : describeHead+n])
+	if m.State == 0 && n > 0 || !screen.ValidStatusApp(m.App) {
+		return nil, malformed("Describe app outside the allow-list")
+	}
+	m.Title = string(body[describeHead+n:])
+	if !screen.ValidTitle(m.Title) {
+		return nil, malformed("Describe title outside the allow-list")
+	}
+	return m, nil
 }
 
 func size(cols, rows uint16) error {

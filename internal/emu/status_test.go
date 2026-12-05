@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/danielbodart/mosey/internal/emu"
 	"github.com/danielbodart/mosey/internal/screen"
 )
 
@@ -177,5 +178,40 @@ func TestTheProbeIsAnsweredAndAReportIsNot(t *testing.T) {
 	e.Write([]byte(report("state=working:title=" + b64("secret"))))
 	if r := e.TakeReplies(); len(r) != 0 {
 		t.Fatalf("a report was answered %q", r)
+	}
+}
+
+// The summary is the record a pane shows (bootstrap.md §9.2.1): the most
+// urgent state, then the root, then the record updated last; its app is
+// its own or its nearest ancestor's; and no records is none.
+func TestTheSummaryIsTheMostUrgentRecordWithItsInheritedApp(t *testing.T) {
+	rec := func(id string, st screen.StatusState, app string) screen.StatusRecord {
+		return screen.StatusRecord{ID: id, State: st, App: app, Progress: screen.NoProgress}
+	}
+	for _, tc := range []struct {
+		name    string
+		rs      []screen.StatusRecord
+		id, app string
+	}{
+		{"blocked beats a working root", []screen.StatusRecord{rec("", screen.StatusWorking, "claude"), rec("tool", screen.StatusBlocked, "")}, "tool", "claude"},
+		{"error beats done", []screen.StatusRecord{rec("a", screen.StatusError, "x"), rec("b", screen.StatusDone, "y")}, "a", "x"},
+		{"the root wins among equals", []screen.StatusRecord{rec("", screen.StatusWorking, ""), rec("a", screen.StatusWorking, "x")}, "", ""},
+		{"then the newest", []screen.StatusRecord{rec("a", screen.StatusWorking, "x"), rec("b", screen.StatusWorking, "y")}, "b", "y"},
+		{"an app from a grandparent", []screen.StatusRecord{rec("a", screen.StatusIdle, "cargo"), rec("a/b/c", screen.StatusBlocked, "")}, "a/b/c", "cargo"},
+		{"its own app first", []screen.StatusRecord{rec("a", screen.StatusIdle, "cargo"), rec("a/b", screen.StatusBlocked, "rustc")}, "a/b", "rustc"},
+	} {
+		got, ok := emu.Summary(tc.rs)
+		if !ok || got.ID != tc.id || got.App != tc.app {
+			t.Errorf("%s: %+v, %v", tc.name, got, ok)
+		}
+	}
+	if _, ok := emu.Summary(nil); ok {
+		t.Error("a summary of no records")
+	}
+	// The grid's own records do not change.
+	rs := []screen.StatusRecord{rec("a", screen.StatusIdle, "cargo"), rec("a/b", screen.StatusWorking, "")}
+	emu.Summary(rs)
+	if rs[1].App != "" {
+		t.Errorf("Summary changed the grid's record: %+v", rs[1])
 	}
 }

@@ -6,7 +6,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/danielbodart/mosey/internal/bootstrap"
+	"github.com/danielbodart/mosey/internal/ipc"
 	"github.com/danielbodart/mosey/internal/pty"
+	"github.com/danielbodart/mosey/internal/screen"
 )
 
 // describeProgram is what the greeting says of the program at a session's
@@ -17,6 +19,21 @@ import (
 func describeProgram(p pty.Program, home string) (fg, cwd string) {
 	return fitText(p.Name, bootstrap.MaxForeground, false),
 		fitText(tildePath(p.Dir, home), bootstrap.MaxCwd, true)
+}
+
+// describeScreen is what the greeting says of what the program at a
+// session's keyboard said of itself (bootstrap.md §9.2.1): its title,
+// fitted to a titletext as fg is, and its program status summary. ipc
+// has checked every field (server.md §3.4), and the client filters the
+// title again (D9).
+func describeScreen(d ipc.Describe) (title string, st bootstrap.ProgramStatus) {
+	if d.State != 0 {
+		st = bootstrap.ProgramStatus{State: d.State, App: d.App}
+		if d.Progress != screen.NoProgress {
+			st.Progress, st.HasProgress = int(d.Progress), true
+		}
+	}
+	return fitText(d.Title, bootstrap.MaxTitle, false), st
 }
 
 // tildePath is dir with a leading home written ~, as a shell's prompt

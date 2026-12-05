@@ -38,7 +38,11 @@ type ipcEmulator struct {
 	kill func(gen uint32, why ipc.KillReason)
 	// repaint makes the shell's foreground program draw again after a
 	// rebuild (server.md §5.2); whoever owns the resize path sets it.
-	repaint  func()
+	repaint func()
+	// describe, if set, is given the mirror's title and program status
+	// summary each time either changes, for the spawner's greeting
+	// (server.md §3.3 Describe). It is called under reqMu, so in order.
+	describe func(ipc.Describe)
 	init     ipc.Init
 	deadline time.Duration
 
@@ -67,6 +71,8 @@ type ipcEmulator struct {
 	// (screen.md §7.2).
 	history screen.History
 	changed chan struct{}
+	// described is what describe was last given.
+	described ipc.Describe
 	// dropped counts reply tokens over the allowance or off the list, and
 	// replies over ReplyQueue.
 	dropped int
@@ -82,6 +88,8 @@ func newIPCEmulator(cols, rows int, init ipc.Init, kill func(uint32, ipc.KillRea
 		cols:     cols,
 		rows:     rows,
 		changed:  make(chan struct{}, 1),
+		// A new session's screen has no title and no records.
+		described: ipc.Describe{Progress: screen.NoProgress},
 	}
 	e.up = sync.NewCond(&e.mu)
 	return e
@@ -172,6 +180,9 @@ func (e *ipcEmulator) attach(m ipc.EmuLink) error {
 	e.up.Broadcast()
 	e.mu.Unlock()
 	e.signal()
+	// A new emu has no title and no records: the greeting must not keep
+	// the old ones.
+	e.tell()
 	if m.Generation > 1 && e.repaint != nil {
 		// Not under reqMu: the repaint is two Resize requests.
 		go e.repaint()
@@ -191,6 +202,31 @@ func (e *ipcEmulator) reason(m ipc.EmuLink) screen.RebuiltReason {
 		}
 	}
 	return screen.RebuiltCrash
+}
+
+// tell gives describe the mirror's title and status summary if either
+// changed since it was last told (server.md §3.3 Describe). The caller
+// holds reqMu, so what describe is given follows the mirror in order.
+// While no client is attached nothing else reads the mirror, so this is
+// how -list sees a program at work in a detached session.
+func (e *ipcEmulator) tell() {
+	if e.describe == nil {
+		return
+	}
+	e.mu.Lock()
+	d := ipc.Describe{Progress: screen.NoProgress}
+	if e.mirror != nil {
+		d.Title = e.mirror.Title
+		if r, ok := emu.Summary(e.mirror.Status); ok {
+			d.State, d.Progress, d.App = r.State, r.Progress, r.App
+		}
+	}
+	same := d == e.described
+	e.described = d
+	e.mu.Unlock()
+	if !same {
+		e.describe(d)
+	}
 }
 
 // pause records an EmuPaused: no emu until the next EmuLink. Writes wait,
@@ -258,6 +294,9 @@ func (e *ipcEmulator) do(req ipc.Message, apply func(a answer) error) bool {
 		a, err := link.request(req)
 		if err == nil {
 			err = apply(a)
+		}
+		if err == nil {
+			e.tell()
 		}
 		e.reqMu.Unlock()
 		if err != nil {

@@ -59,6 +59,12 @@ func examples() []Message {
 		Attached{Peer: netip.MustParseAddrPort("[2001:db8::7]:65535")},
 		Detached{},
 		FirstOutput{},
+		Describe{Progress: screen.NoProgress},
+		Describe{Progress: screen.NoProgress, Title: "dan@blade: ~"},
+		Describe{State: screen.StatusIdle, Progress: screen.NoProgress, App: "claude"},
+		Describe{State: screen.StatusWorking, Progress: 0},
+		Describe{State: screen.StatusBlocked, Progress: 100, App: strings.Repeat("a", screen.MaxStatusApp), Title: strings.Repeat("t", screen.MaxTitle)},
+		Describe{State: screen.StatusError, Progress: screen.NoProgress, Title: "漢"},
 		ClientLine{Line: line(1)}, ClientLine{Line: line(MaxClientLine)},
 		Ready{Line: line(MaxCredentialLine)},
 		Failed{Text: "x"}, Failed{Text: strings.Repeat(" ", MaxFailed)},
@@ -139,6 +145,8 @@ func fixedOrMax(t byte) int {
 		return 1 + MaxFailed
 	case typeHome:
 		return 1 + screen.MaxCwd
+	case typeDescribe:
+		return 1 + MaxDescribe
 	case typeStart:
 		return 27 + PublicKeySize + MaxSessionName + colorsSize + hostname.Max
 	}
@@ -153,6 +161,8 @@ func fixedOrMin(t byte) int {
 		return 2
 	case typeHome:
 		return 1
+	case typeDescribe:
+		return 1 + describeHead
 	case typeStart:
 		return 9 + PublicKeySize + colorsSize
 	}
@@ -254,6 +264,40 @@ func TestAHomeOutsideTheAllowListIsRefused(t *testing.T) {
 		if _, err := Marshal(Home{Home: home}); err == nil {
 			t.Errorf("Marshal(%q) sent it", home)
 		}
+	}
+}
+
+// Describe carries only what the greeting can (server.md §3.3): a state
+// of the protocol, a progress only for working or blocked, an app on its
+// grammar and only with a state, and a title through the allow-list.
+// The spawner is not sandboxed, so proto can send no other, and the
+// spawner would refuse it.
+func TestADescribeOutsideItsRulesIsRefused(t *testing.T) {
+	for name, m := range map[string]Describe{
+		"state 6":                {State: 6, Progress: screen.NoProgress},
+		"progress with no state": {Progress: 40},
+		"progress for done":      {State: screen.StatusDone, Progress: 40},
+		"progress 101":           {State: screen.StatusWorking, Progress: 101},
+		"an app with no state":   {Progress: screen.NoProgress, App: "cargo"},
+		"an app with a space":    {State: screen.StatusIdle, Progress: screen.NoProgress, App: "a b"},
+		"an app over 32":         {State: screen.StatusIdle, Progress: screen.NoProgress, App: strings.Repeat("a", screen.MaxStatusApp+1)},
+		"an escape in the title": {Progress: screen.NoProgress, Title: "a\x1b]0;x\x07"},
+		"a bidi in the title":    {Progress: screen.NoProgress, Title: "a\u202eb"},
+		"a title not utf-8":      {Progress: screen.NoProgress, Title: "\xff"},
+		"a title over 256":       {Progress: screen.NoProgress, Title: strings.Repeat("t", screen.MaxTitle+1)},
+	} {
+		b := append([]byte{typeDescribe, byte(m.State), m.Progress, byte(len(m.App))}, m.App...)
+		b = append(b, m.Title...)
+		if got, err := Parse(Proto, Spawner, b); !errors.Is(err, ErrMalformed) {
+			t.Errorf("%s: Parse(%q) = %v, %v", name, b, got, err)
+		}
+		if _, err := Marshal(m); err == nil {
+			t.Errorf("%s: Marshal sent it", name)
+		}
+	}
+	// An app length past the end of the message.
+	if _, err := Parse(Proto, Spawner, []byte{typeDescribe, 1, screen.NoProgress, 5, 'a'}); !errors.Is(err, ErrMalformed) {
+		t.Errorf("an app past the end: %v", err)
 	}
 }
 

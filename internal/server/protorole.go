@@ -109,6 +109,11 @@ func RunProto(ctx context.Context, ipcFD *os.File, log *slog.Logger, action sand
 			log.Warn("asking for emu to be killed", "err", err)
 		}
 	}, log)
+	em.describe = func(d ipc.Describe) {
+		if err := ctl.Send(d); err != nil {
+			log.Warn("telling the spawner the title and status", "err", err)
+		}
+	}
 	if err := em.attach(link); err != nil {
 		return fmt.Errorf("starting emu: %w", err)
 	}

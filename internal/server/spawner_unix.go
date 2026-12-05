@@ -212,6 +212,11 @@ type spawner struct {
 	// holdTTL is how long a resume holds the greeting; zero is
 	// handshake.CredentialTTL. Tests shorten it.
 	holdTTL time.Duration
+	// title and status are what the program at the keyboard last said of
+	// itself, from proto's Describe (server.md §3.3), fitted to the
+	// greeting (bootstrap.md §9.2.1).
+	title  string
+	status bootstrap.ProgramStatus
 }
 
 // resumeRequest is a checked resume on its way to proto: the client's key,
@@ -490,6 +495,12 @@ func (s *spawner) readCtl() {
 					close(spoke)
 					spoke = nil
 				}
+				continue
+			}
+			// Describe changes only what the greeting says, at any time
+			// (server.md §3.4), so it goes no further either.
+			if d, ok := m.(ipc.Describe); ok {
+				s.setDescribed(d)
 				continue
 			}
 			s.ctlMsgs <- ctlEvent{m, err}
