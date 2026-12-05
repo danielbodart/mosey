@@ -1,0 +1,12 @@
+# S8's own toolchain. cgo is on here, and zig is the C compiler: zig and
+# Go are the preferred stack (Dan, 2026-11-29). zig is pinned as zigkit
+# pins it. Nothing here ships, and the root mise.toml's CGO_ENABLED=0
+# (D1) does not change.
+[tools]
+go = "1.27.4"
+zig = "0.16.0"
+
+[env]
+CGO_ENABLED = "1"
+CC = "zig cc"
+CXX = "zig c++"
