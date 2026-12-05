@@ -1228,7 +1228,7 @@ allowed BEL (OSC only).
 | kitty keyboard query (`CSI ? u`) | `CSI ? P u` |
 | OSC 10, 11, 12 queries | `OSC (10|11|12) ; rgb: H / H / H ST` |
 | OSC 4 query | `OSC 4 ; P ; rgb: H / H / H ST`, the index 0–255 |
-| program-status query (`OSC 7501 ; ?`) | `OSC 7501 ; ? ST` |
+| program-status query (`OSC 7501 ; ?`) | `OSC 7501 ; ? ST`. In revision 0.4 of the protocol an answer with no lists means all five states and all three kinds, and the emulator keeps all of them (`screen.md` §4.11), so this is the 0.4 answer too |
 | DECRQSS (`DCS $ q … ST`) | `DCS 0 $ r ESC \`, or `DCS 1 $ r V ESC \`, where V is 1–64 bytes of `[0-9;:]` followed by one of `m`, `r`, `s`, ` q` |
 | XTGETTCAP (`DCS + q … ST`) | `DCS 0 + r ESC \`, or `DCS 1 + r X ESC \` or `DCS 1 + r X = X ESC \`, where X is 2–128 hex digits of even length |
 | DA3 (`CSI = c`) | `DCS ! | 8 hex digits ESC \` |

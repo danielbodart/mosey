@@ -28,6 +28,7 @@ yet, §11 lists the change. The code is not edited from here.
 | [measured S2] / [measured S5] | the spike findings in `docs/spikes/` |
 | [measured here] | counted for this spec from files committed in the repo (the method is given) |
 | [RFC *n*] / [ECMA-48] / [xterm] | a published standard, or xterm's documented control sequences (ctlseqs) |
+| [7501 *section*] | the Program Status Protocol (OSC 7501), revision 0.4 (2026-10-10), <https://www.superlogical.com/rex/docs/build/program-status>; the section is the page's own heading |
 | [derived] | our own choice; the reasoning sits next to it |
 
 Nothing here is taken from Mosh's source (PLAN §4). The diff format is new
@@ -42,7 +43,7 @@ be skipped [paper §2, §2.3].
 The server runs the terminal emulator. The client receives structured
 cells and draws them with escape sequences it writes itself. **The client
 never parses a remote escape sequence.** It has no VT parser on any path
-that bytes from the network can reach. Only six kinds of remote-chosen
+that bytes from the network can reach. Only seven kinds of remote-chosen
 bytes are ever written to the user's real terminal:
 
 1. cell text: grapheme clusters that passed the allow-list (§4.2);
@@ -53,7 +54,10 @@ bytes are ever written to the user's real terminal:
 5. the container mark's three values (OSC 666 `vte.container.*`), through
    the allow-list and re-escaped by the client itself (§4.6);
 6. the current directory's `file:` URI (OSC 7), through the allow-list
-   (§4.7).
+   (§4.7);
+7. program status records (OSC 7501), through the allow-list, and
+   written again by the client itself, with the texts in base64 that it
+   encodes itself (§4.11).
 
 Every other byte the client writes comes from a fixed table in
 `internal/render` (§8.2), with numbers formatted by the client.
@@ -68,7 +72,8 @@ that prints mosey's termprops is consumed by the server's emulator like
 any other termprop (§4.5), so `cat evil.txt` can neither colour the
 tab nor hide that it is root (Dan, 2026-11-16).
 
-Kinds 5 and 6 were added to the list after slice 1 (Dan, 2026-11-16). D9
+Kinds 5 and 6 were added to the list after slice 1 (Dan, 2026-11-16),
+and kind 7 after them (Dan, 2026-12-05). D9
 says "anything deliberately passed through goes through a strict
 allow-list"; these extend the list in that way and loosen nothing: each
 value is checked in full at both ends, bounded in bytes, and has no C0,
@@ -108,6 +113,7 @@ fuzzed decoder protects both boundaries.
 | `FarRemote` | the remote mark a far-side program set with OSC 666 `vte.ext.mosey.remote` (§4.6): the host of a mosey client nested in this session; empty is none | FARREMOTE |
 | `Home` | the home directory of the pty's foreground process, from its environment, as the spawner measured it (§4.9); never from output; empty is not known | HOME |
 | `Host` | the name of the machine the server runs on, as proto measured it (§4.10); never from output; mandatory in a client's first screen (§5.8) | HOST |
+| `Status` | the program status records that programs set with OSC 7501, in the order of their last update, oldest first (§4.11); empty is none | STATUS |
 | `Bell` | count of bells | BELL |
 | `Rebuilt` (§11 item 1) | `{Seq, Reason}`: the emulator was rebuilt [D23] | REBUILT |
 | `InputConsumed` (§11 item 15) | the index in the client's input stream up to which the server has written events to the pty: input flow control [`ssp.md` §10.1] | CONSUMED |
@@ -156,6 +162,7 @@ item 4).
   - `ValidTitle(Title)`.
   - `ValidContainer(Container)`, `ValidContainerValue(FarRemote)`,
     `ValidCwd(Cwd)` and `ValidHome(Home)` (§4.6, §4.7, §4.9).
+  - `ValidStatus(Status)` (§4.11).
   - `len(Clipboard.Data) ≤ MaxClipboard`.
   - `Modes` fields are within their enums: `Mouse` 0..3, `MouseEncoding`
     0..1, and `KittyKeyboard` 0..31 (the five progressive-enhancement
@@ -377,6 +384,12 @@ as they do for any local program.
 | `HistoryLines` | 1000 lines | [D]: the most lines that can scroll between two states the client renders while nobody listens (an outage past `SilentAfter`, a detach) before lines are not shown; while a client listens, the program is held to a quarter of it (§2.5). A thousand lines is a screenful of build log many times over, and at 80 columns about 80 KB before compression, so the window a client is sent on attach or resume crosses a slow path in a moment rather than many seconds; D23's 10,000-line emulator scrollback would be ten times that on every resume. A fresh client prints all of that window (§2.5, §8.7) | both ends: the window (§2.5), and a diff carries at most this many lines (§5.6) |
 | hold | `W/4` lines unacknowledged stop the pty reader, which then reads at most `W/4` bytes; `W = min(HistoryLines, HistoryCells / cols)`, so 250 at up to 200 columns | [derived] §2.5: under half the window unacknowledged, half left for the client's printing; Dan, 2026-11-16, for a small queue | proto (`server.Session`, `holdLines`) |
 | `HistoryCells` | 200,000 cells | [derived]: `HistoryLines` lines at 200 columns, so the window is 1000 lines at any usual width and 200 at the D23 clamp's 1000; it bounds the window's memory (about 11 MB at 56 B a `Cell`) and its share of `MaxDiff` | both ends, as `HistoryLines` |
+| `MaxStatusRecords` | 64 program status records | [7501 Limits]: the fewest records a terminal must keep. The protocol allows up to 256, but each record can carry 2 KiB of message, and every client gets the whole set (§5.6) | emu (evicts), both ends (`ValidStatus`) |
+| status id | 1 to 128 bytes, 1 to 8 segments of 1 to 32 bytes | [7501 Limits] | both ends, §4.11 |
+| `MaxStatusApp` | 32 bytes | [7501 Limits] | both ends, §4.11 |
+| `MaxStatusTitle` | 192 bytes, decoded | [7501 Limits] | both ends, §4.11 |
+| `MaxStatusMsg` | 2048 bytes, decoded | [7501 Limits] | both ends, §4.11 |
+| `MaxStatus` | 64 KiB of STATUS body | [derived]: under `MaxProperty` (65,546, §5.4), so a decoder that does not know STATUS can step over it. 64 records of the largest size would be about 155 KiB, so this budget evicts as the count does | emu (evicts), both ends (`ValidStatus`) |
 | `MaxDiff` | 64 MiB | [derived] §5.12 | `Apply` (a longer diff is refused unread), `ssp.Config.MaxRemoteBytes`, the IPC `Update` |
 | cells written per diff | `2 × cols × rows` | [derived]: an encoder writes each cell at most once, plus one erase pass; this bounds the decoder's work, not only the diff's length | `Apply`, §5.8 |
 | reply queue | 64 KiB, drop and count | [measured S2]: the naive design deadlocked in 0.2 s; a 64 KiB bounded queue completed | emu / proto (`server.md`) |
@@ -497,7 +510,8 @@ reaches the client in any form. That includes:
   kitty uploads that name a file are refused);
 - OSC 4/10/11 colour queries, which the emulator answers with the client's
   colours from `emu.Options`;
-- OSC 9, OSC 777 and OSC 133; and OSC 666 apart from the three
+- OSC 9, OSC 777 and OSC 133 (a prompt mark still ends some status
+  records, §4.11); and OSC 666 apart from the three
   `vte.container.*` properties of §4.6;
 - DECCOLM;
 - XTWINOPS resize and report requests;
@@ -736,6 +750,115 @@ where its session is and whether root was measured.
 (`docs/plans/gui-and-platforms.md` §3.1). The terminal client checks
 the rule of §5.8 and shows nothing more.
 
+### 4.11 Program status (OSC 7501)
+
+A program can tell its terminal what it does with the Program Status
+Protocol: `OSC 7501 ; state=working:app=cargo:title=… ST`. The terminal
+keeps one record per id and can show it, for example on a tab. Some
+programs (Claude Code among them) send reports only after the terminal
+answers the probe `OSC 7501 ; ? ST`. The server's emulator answers it
+(`server.md` §4.2). Before this section the emulator dropped each
+report, so the user's terminal never saw one (Dan, 2026-12-05: "allow it
+to flow through").
+
+**What the protocol says** [7501 Syntax, Records and ids, States, Keys,
+Limits]:
+
+- A report is `key=value` pairs joined by `:`. `state` is `idle`,
+  `working`, `done`, `blocked`, `error` or `clear`. `id` names the
+  record: no id is the root record, and `a/b` is a child of `a`. `kind`
+  (`permission`, `question`, `auth`) is for `blocked` only. `progress`
+  (0 to 100) is for `working` and `blocked` only; no progress means
+  "not known". `app` is the program's own name. `title` and `msg` are
+  base64 of UTF-8 text.
+- A report replaces its record whole. `state=clear` removes the record
+  and every record below it. A clear with no id removes all records.
+- When a new record would pass the record limit, the record updated
+  least recently goes.
+- A report that breaks a limit, has bad base64, or has a control
+  character in its text is discarded whole.
+
+**Who parses.** tuios parses each report with `tuios.dev/progstatus`
+(§6.1). That package implements revision 0.2. Revisions 0.3 and 0.4 do
+not change what a terminal accepts: 0.3 says no progress means "not
+known", which progstatus already does; 0.4 adds lists of states and
+kinds to the probe's answer, and removes terminfo. mosey parses no part
+of the sequence itself.
+
+**The field.** `Status []StatusRecord`, in the order of the last update,
+oldest first. A `StatusRecord` is:
+
+| field | value |
+|---|---|
+| `ID` | `""` for the root record, or 1 to 8 segments of 1 to 32 bytes of `[A-Za-z0-9_.+-]`, joined by `/`, at most 128 bytes [7501 Keys, Limits] |
+| `State` | `StatusIdle` (1), `StatusWorking` (2), `StatusDone` (3), `StatusBlocked` (4) or `StatusError` (5). A clear is not a state: it removes records |
+| `Kind` | `StatusNoKind` (0), or for `StatusBlocked` only `StatusPermission` (1), `StatusQuestion` (2) or `StatusAuth` (3) |
+| `Progress` | 0 to 100, for `StatusWorking` and `StatusBlocked` only; else `NoProgress` (255) |
+| `App` | `""`, or 1 to `MaxStatusApp` bytes of `[A-Za-z0-9_.+-]` |
+| `Title` | decoded text, 0 to `MaxStatusTitle` bytes |
+| `Msg` | decoded text, 0 to `MaxStatusMsg` bytes |
+
+**`ValidStatusText(s, max)`**: at most `max` bytes of valid UTF-8 with
+no forbidden code point and no bidi mark, the same set as a title
+(§4.1). The protocol refuses control characters, and says that a
+terminal should disarm bidi controls outside the grid [7501 Security].
+**`SanitizeStatusText(s, max)`** drops what `ValidStatusText` refuses,
+and cuts the rest at the last rune boundary at or before `max`, as
+`SanitizeTitle` does.
+
+**`ValidStatusRecord(r)`**: each field as the table says.
+
+**`ValidStatus(rs)`**: at most `MaxStatusRecords` records, each valid, no
+two with the same `ID`, and the STATUS body that encodes them (§5.6) at
+most `MaxStatus` bytes.
+
+**The emulator** gets each report that passed progstatus through tuios'
+`ProgramStatus` callback. It keeps its records in a list, oldest first,
+and makes a new list for each change, so a grid it gave out never
+changes. For each event:
+
+1. A full reset (RIS) removes all records [7501 Records and ids]. A soft
+   reset does not.
+2. A clear removes the record with that id and every record whose id
+   starts with that id and `/`. A clear with no id removes all.
+3. Any other report becomes a record. `Title` and `Msg` go through
+   `SanitizeStatusText`, and an `App` that is not valid becomes `""`.
+   The old record with that id goes, and the new one goes at the end.
+4. While the list has more than `MaxStatusRecords` records, or its
+   STATUS body is more than `MaxStatus` bytes, the first record (the
+   one updated least recently) goes [7501 Limits]. The new record is
+   last, and alone it is always less than `MaxStatus`, so it stays.
+
+**Lifetime** [7501 States]:
+
+- A shell's prompt mark, OSC 133 `A`, removes every `working`,
+  `blocked` and `idle` record. The protocol requires this for `working`
+  and `blocked`, and allows it for `idle`. tuios gives the mark through
+  its `SemanticMark` callback. The mark itself goes no further (§4.5).
+- `done` and `error` records stay until a report replaces or clears
+  them. The user's terminal decides when to hide them.
+- The protocol also ends `working` and `blocked` records when the
+  program exits. emu does not see processes, so it cannot do this. A
+  program that exits with no clear and no prompt mark after it leaves its
+  record until a report changes it. When the shell exits, the session
+  ends and the client clears every record it wrote (§8.6). A later
+  change can use the spawner's measure of the foreground process (§4.8)
+  for this.
+- An alternate screen does not change the records: they belong to the
+  terminal, not to a screen [7501 Records and ids].
+- When emu is rebuilt (§7.3), the new emu has no records. The next diff
+  takes them away from the client.
+
+**Not carried.** Nothing goes back to the program: a record cannot be
+read, and the only answer is the probe's [7501 Feature detection].
+OSC 9;4 progress is not read as a status.
+
+**The client** writes the records to its own terminal only if that
+terminal answered the same probe (`bootstrap.md` §6.2.1), and writes each
+one again from the fields, with base64 it encodes itself (§8.4). It
+never forwards the remote bytes. It keeps `Status` in its screen in
+every case, so moseygui and `-list` can use it later.
+
 ## 5. The diff format (O11)
 
 ### 5.1 What went wrong before, and the design that follows
@@ -923,8 +1046,9 @@ any) and before HIST, and changing no phase:
 | `0xE8` | FARREMOTE | the host, the whole body (0..`MaxContainerValue`) | no | a mark on the tab (§4.6, §8.8): a client that ignores it shows a nested session as local |
 | `0xE9` | HOME | the home, the whole body (0..`MaxCwd`) | no | display (§4.9): a client that ignores it shows the directory without `~` |
 | `0xEA` | HOST | the host, the whole body (1..`MaxHost`) | no | it describes; it is not an instruction (§4.10). It is mandatory in a client's first screen (§5.8), which is another rule |
+| `0xEB` | STATUS | `varint n` (0..`MaxStatusRecords`), then `n` records; the body is 0..`MaxStatus` bytes | no | display (§4.11): a client that ignores it shows no program status, and the program still runs. The protocol itself lets a terminal ignore every report [7501 Feature detection] |
 | `0xC3`–`0xDF` | | unknown: an error | yes | |
-| `0xEB`–`0xFF` | | unknown: skipped | no | |
+| `0xEC`–`0xFF` | | unknown: skipped | no | |
 
 An unknown property op's `L` is at most `MaxProperty` and at most the
 bytes left, and a diff may hold at most `MaxUnknownProps` of them; both
@@ -1199,6 +1323,30 @@ else as before.
 **HOST `s`.** `s` is the whole body. Requires `ValidHost(s)` (§4.10),
 so an empty body is an error. Sets `Host`.
 
+**STATUS `n records`.** Sets `Status` whole: the records in the order
+they come, oldest update first. `n = 0` clears it. Each record is:
+
+```
+record = string id        ; 0..128 bytes, "" is the root record
+         byte state       ; 1 idle, 2 working, 3 done, 4 blocked, 5 error
+         byte kind        ; 0 none, 1 permission, 2 question, 3 auth
+         byte progress    ; 0..100, or 255 for none
+         string app       ; 0..MaxStatusApp
+         string title     ; 0..MaxStatusTitle
+         string msg       ; 0..MaxStatusMsg
+```
+
+- `n` is bounded by `MaxStatusRecords` before it is used, and each
+  string's length by its own bound before it is read (§5.2).
+- Each record must pass `ValidStatusRecord`, and no two may have the
+  same id (§4.11).
+- The body is bounded by `MaxStatus` before it is read (§5.4).
+
+The whole set goes, not a change to it, because a property op sets one
+field whole (§5.4). The usual set is one or two records of a few dozen
+bytes. It may be ignored (§5.4): a client that does not know it shows no
+program status, and draws everything else as before.
+
 **History ops (phase 3, §2.5).** They append lines to the history; the
 diff states the number of the first one, and the lines follow in order.
 
@@ -1258,7 +1406,7 @@ op2      = text | pos | col | next | skip | erase | erased | repeat | copy
          | pen | link | cursor | here | textHere ;
 prop     = ( 0xC0 .. 0xFF ) varint body ;   (* modes, echo, consumed,
              curstyle, title, bell, clip, rebuilt, container, cwd, root,
-             and unknown ones *)
+             farremote, home, host, status, and unknown ones *)
 history  = 0x60 varint { hline { lineop } | hrow } ;
 hline    = 0x61 varint ;
 hrow     = 0x62 varint ;
@@ -1395,7 +1543,7 @@ E1–E6, not the exact bytes.
    - Otherwise, if it is where the write position stands, use HERE.
    - Otherwise use CURSOR.
 5. **State.** Emit CURSTYLE, TITLE, MODES, ECHO, BELL, CLIP, REBUILT,
-   CONSUMED, CONTAINER, CWD, ROOT, FARREMOTE, HOME and HOST for each
+   CONSUMED, CONTAINER, CWD, ROOT, FARREMOTE, HOME, HOST and STATUS for each
    field that differs from `from`. From version 0, a target with a
    `Host` has ROOT even when it is 0 (§5.8).
 6. **History.** If `g.History` differs from `from.History`, emit HIST
@@ -1510,6 +1658,21 @@ All examples are at 80 × 24 unless a size is given. Bytes are in hex.
 14. **The server's host.** `EA 09` `dan-blade` sets `Host` to
     `dan-blade`: a 9-byte body. `EA 00` is an error: a host is never
     empty. `EA 03` `a b` is an error too: a space is written `%20`.
+
+15. **A program at work, then done.**
+
+    | bytes | meaning |
+    |---|---|
+    | `EB 0D 01` | STATUS, a 13-byte body, one record |
+    | `00` | id: the root record |
+    | `02 00 2A` | working, no kind, 42 % |
+    | `05` `cargo` | app `cargo` |
+    | `00 00` | no title, no message |
+
+    `EB 0D 01 00 03 00 FF 05` `cargo` `00 00` is the same record when it
+    is done: no progress. `EB 01 00` clears `Status`. `EB 0D 01 00 03 01
+    FF 05` `cargo` `00 00` is an error: only a blocked record has a
+    kind. A client from before STATUS skips all three, as in example 11.
 
 ### 5.12 Size: what it costs, the bound, the gate
 
@@ -1733,6 +1896,7 @@ creates it at the clamped size and sets it up as follows. Each item is
 - **Title.** `SanitizeTitle` of the emulator's current title.
 - **Container and Cwd.** emu's own, kept from the last OSC 666 and OSC 7
   that passed §4.6 and §4.7.
+- **Status.** emu's own list of records, kept as §4.11 says.
 - **Modes.**
   - DECCKM, DECKPAM, 2004, 1004 and 1049 map directly.
   - Mouse: 1003 gives `MouseAll`, else 1002 gives `MouseDrag`, else 1000
@@ -1942,6 +2106,7 @@ own (§8.5).
 | container mark | `OSC 666 ; vte.container. ST` (clear), then `OSC 666 ; <items> ST`, each item `vte.container.name=`, `vte.container.runtime=` or `vte.container.uid=` and its escaped value, joined by `;` (§8.4) |
 | mosey's marks | `OSC 666 ; vte.ext.mosey.remote=<host> ST`, `OSC 666 ; vte.ext.mosey.remote ST`, `OSC 666 ; vte.ext.mosey.root=1 ST`, `OSC 666 ; vte.ext.mosey.root ST`, and `OSC 666 ; vte.ext.mosey. ST` (clear both) (§8.8) |
 | directory | `OSC 7 ; <uri> ST` |
+| program status | `OSC 7501 ; state=<s>[:id=<id>][:kind=<k>][:progress=<n>][:app=<a>][:title=<base64>][:msg=<base64>] ST`, and `OSC 7501 ; state=clear[:id=<id>] ST`, only if `Capabilities.ProgramStatus` (§8.4 item 7a) |
 | bell | `BEL` (0x07) |
 | modes | `CSI ? 1 h/l`, `ESC =` / `ESC >`, `CSI ? 2004 h/l`, `CSI ? 1004 h/l`, `CSI ? 1000 h/l`, `CSI ? 1002 h/l`, `CSI ? 1003 h/l`, `CSI ? 1006 h/l`, and `CSI = n ; 1 u` (kitty flags, only once a later slice enables them) |
 | text | cell `Text` (a blank is one space, 0x20); without `Capabilities.UTF8`, `?` for any non-ASCII text (§8.3) |
@@ -2062,6 +2227,28 @@ this (§10).
 7. **Directory.** If `Cwd` changed and is not empty, write `OSC 7 ; Cwd
    ST` after checking it again with `ValidCwd`. A `Cwd` that becomes
    empty writes nothing: OSC 7 has no form that unsets the directory.
+7a. **Program status** (§4.11). Only if `Capabilities.ProgramStatus`,
+   which says that the local terminal answered the probe
+   (`bootstrap.md` §6.2.1). Without it, write nothing. The renderer
+   keeps the records it last wrote. A record that fails
+   `ValidStatusRecord` again is treated as absent. Then:
+   1. For each record it wrote that `Status` does not have, write a
+      clear: `OSC 7501 ; state=clear:id=<id> ST`, or `OSC 7501 ;
+      state=clear ST` for the root record. A clear also removes the
+      records below the id in the local terminal [7501 Records and
+      ids], so each record of `Status` below a cleared id must be
+      written again.
+   2. Write each record of `Status` that is new, changed, or below a
+      cleared id, in the order of `Status`, oldest first, so the local
+      terminal evicts in the same order:
+      `OSC 7501 ; state=<s>[:id=<id>][:kind=<k>][:progress=<p>][:app=<a>][:title=<b64>][:msg=<b64>] ST`.
+      Each pair is written only when it is set. `title` and `msg` are
+      `encoding/base64.StdEncoding` of the text, encoded by the client.
+   Every byte is printable ASCII, so it is the same with or without
+   `Capabilities.UTF8`. The longest is under 3,300 bytes, inside the
+   protocol's 4,096 [7501 Limits]. The first frame writes every record:
+   a status is state, not an event such as a bell, so an attach or a
+   resume shows the current one.
 8. **Clipboard.** If `Capabilities.Clipboard` is set and `Clipboard.Seq`
    is greater than the last one acted on, write `OSC 52 ; c ;
    base64(Data) ST`, using `encoding/base64.StdEncoding`.
@@ -2163,6 +2350,12 @@ bytes for each part of a read, and flow control asks before each part
       had before it, so it restores none: the termprops are unset.
   11. `OSC 666 ; vte.ext.mosey. ST`, if either of mosey's own marks is
       shown (§8.8): the prefix unsets both, so the tab is local again.
+  12. `OSC 7501 ; state=clear:id=<id> ST` for each program status
+      record it wrote (§8.4 item 7a) that has no ancestor among them, or
+      `OSC 7501 ; state=clear ST` if it wrote the root record. A detach
+      or an exit does not leave the local terminal with a remote
+      program's status [7501 States: no heartbeat, so nothing else
+      removes it].
 
   It writes no OSC 7. There is no form that unsets the directory, and
   the client does not know which directory the local terminal last
@@ -2486,8 +2679,26 @@ commit message, and for 10 s each in CI (`mise run fuzz-smoke`)
   checks that `HostFact` gives a valid host that reads back to the
   name.
 
+- **Program status.** STATUS with each field outside its rule (a state
+  of 0 or 6, a kind on a record that is not blocked, a progress of 101,
+  progress on a done record, a bad id or app, a C1 or a bidi control in
+  a text, an over-long text), two records with the same id, more than
+  `MaxStatusRecords` records, a body over `MaxStatus`, or STATUS twice,
+  is refused and changes nothing. **`FuzzStatus`** wraps any bytes as a
+  STATUS body and applies them to grids with and without records: a
+  refused body leaves the grid `Equal` to before, and an accepted one
+  leaves it valid and encodes back to the same grid. `FuzzRoundTrip`'s
+  generator sets `Status`.
+
 **`internal/emu`**
 
+- **Program status through the emulator.** A report sets a record; a
+  report with the same id replaces it and moves it last; a clear removes
+  the subtree; a clear with no id and RIS remove all; a prompt mark
+  removes working, blocked and idle and keeps done and error; a bidi
+  control in a title is dropped; the 65th record, or a record that takes
+  the body past `MaxStatus`, evicts the oldest. A forged or oversized
+  report changes nothing.
 - **`FuzzTermprops`.** Any OSC 666 body: the marks it leaves are valid,
   and a value that changed is one the body's own items explain; a body
   with a bad carried value changes nothing. It covers the container
@@ -2510,6 +2721,10 @@ commit message, and for 10 s each in CI (`mise run fuzz-smoke`)
   local session, the grid's `FarRemote` is written when it appears and
   unset when it goes; the client's own host wins over it; it never
   touches root; and an invalid one is never written.
+- **Program status** (§8.4 item 7a): nothing is written without the
+  capability; with it, the first frame writes every record, a change
+  writes only that record, a removed record is cleared and the records
+  below it written again, and `Leave` clears what was written.
 
 - **`FuzzEmuRoundTrip`.** Program bytes and resizes up to the clamp go
   into `emu.New`. A snapshot is taken and diffed after each half, and the
@@ -2694,6 +2909,14 @@ agreed first).
     screen (§5.8). No protocol number changes: there are no users yet
     (versioning.md §3). proto measures the host; moseygui's title bar
     and new window use it. Owners: screen, server, client and gui.
+
+23. **`Grid.Status`** and STATUS (`0xEB`, §4.11, §5.6; Dan,
+    2026-12-05). The op may be ignored, so it needs no protocol number
+    and no feature. emu fills it from tuios' `ProgramStatus` callback;
+    `render` writes it to a terminal that answered the probe
+    (`Capabilities.ProgramStatus`, `terminal.StatusProber`). moseygui
+    does not show it yet. Owners: screen, emu, render, terminal and
+    client (program-status slice).
 
 ## Review notes
 

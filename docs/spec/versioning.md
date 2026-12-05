@@ -176,6 +176,8 @@ understands first, and the sender sends only what was advertised:
   feature: a property op that may be ignored (`screen.md` §4.9).
   The screen's HOST (2026-12-02) is added in the same way, but it is
   mandatory in a client's first screen (§3, `screen.md` §4.10).
+  The screen's STATUS (2026-12-05) is added in the same way, with no
+  feature: a property op that may be ignored (`screen.md` §4.11).
   The ClientLine's `colors` (2026-11-30, G7) is added in the same way,
   with no feature: a field that may be ignored (`bootstrap.md` §6.2).
 

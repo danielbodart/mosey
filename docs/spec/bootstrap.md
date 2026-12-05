@@ -1535,7 +1535,8 @@ The `colors` field comes from one of two sources [D: Dan, G7,
   1. OSC 10 (foreground), OSC 11 (background), then OSC 4 for each of
      palette entries 0 to 15. Each is one sequence, ended by `ESC \`.
   2. The kitty keyboard query (`CSI ? u`).
-  3. A DA1 query (`CSI c`).
+  3. The program-status probe (`OSC 7501 ; ? ST`, `screen.md` §4.11).
+  4. A DA1 query (`CSI c`).
 
 A terminal answers its queries in order, and every terminal answers DA1.
 Thus the DA1 answer marks the end. A terminal that does not know OSC 10,
@@ -1549,13 +1550,25 @@ the order of the answers decides it, with no timeout. The client keeps
 the result as `terminal.KittyProber`, and `screen.md` §8.5 says what it
 does with it.
 
+The same read also tells if the terminal takes program status (OSC
+7501). A terminal with support answers the probe before DA1 [Program
+Status Protocol 0.4, Feature detection]. The client keeps the result
+as `terminal.StatusProber`. Only then does it write the session's
+program status to the terminal (`screen.md` §8.4 item 7a). The client
+does not read the lists of states and kinds that a 0.4 answer can
+carry: a terminal ignores a report with a state that it does not know,
+and so does a terminal without support.
+
 The rules of the read:
 
 - **Bounds.** The client reads at most `MaxColorReplies` = 4096 bytes
   [derived: the 18 colour answers are at most 18 × 27 bytes
   (`ESC ] 4 ; 15 ; rgb:ffff/ffff/ffff ESC \`), the DA1 answer at most 99
-  bytes (`server.md` §4.2: 16 parameters of 5 digits), and the rest is
-  room for keys that the user types meanwhile]. It stops at the DA1
+  bytes (`server.md` §4.2: 16 parameters of 5 digits), the program-status
+  answer under 100 bytes, and the rest is room for keys that the user
+  types meanwhile]. An OSC answer is at most 256 bytes [derived: the
+  longest answer that the client takes, the program-status answer with
+  both of its lists, is under 100 bytes]. It stops at the DA1
   answer, at that bound, or after `ColorWait` = 1 s [choice: a terminal
   across a slow ssh hop answers in a few round trips of 300 ms; only a
   terminal that does not answer DA1 waits this long].
@@ -1566,6 +1579,9 @@ The rules of the read:
   first answer for a colour is used. Any other OSC answer is dropped.
 - **The kitty answer.** `CSI ? digits u`. No key sends a CSI with `?`,
   so a typed key is never read as this answer.
+- **The program-status answer.** An OSC whose body is `7501;`, then `?`,
+  then nothing or `:` and more pairs. Space and tab around the `?` are
+  allowed [Program Status Protocol 0.4, Syntax].
 - **Missing is default.** A colour with no valid answer is not known: its
   entry in `colors` is empty, and emu gives its own default for it.
 - **Typed keys are kept.** Bytes that are not part of an answer are keys

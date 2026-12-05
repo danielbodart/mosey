@@ -418,7 +418,8 @@ output, `screen.md` §4.8), `FarRemote` (a nested mosey client's remote
 mark, `screen.md` §4.6, §8.8), `Home` (the far keyboard's home, measured
 by the spawner, `screen.md` §4.9), `Host` (the server's host name,
 measured by proto and mandatory in a client's first screen, `screen.md`
-§4.10), `Modes`, and prediction's `EchoOff`
+§4.10), `Status` (program status records from OSC 7501, `screen.md`
+§4.11), `Modes`, and prediction's `EchoOff`
 (D12), `EchoAck` and `EchoApplied` (`prediction.md` §3), `Clipboard` (OSC 52 write, D27) and `Bell`,
 plus `InputConsumed` (the client's input flow control, `ssp.md` §10.1),
 `Rebuilt` (D23's rebuild notice) and `History` (the scrollback window,
@@ -495,6 +496,9 @@ stays cooked for ssh's prompts until the handshake is done. `Colorer`
 colours: a GUI's knows them, and `TTY` asks its terminal with OSC 10, 11
 and 4 and a DA1 (`bootstrap.md` §6.2.1). `client.Run` asks it before the
 bootstrap and puts the colours in the `ClientLine` (G7).
+`KittyProber` (`KittyKeys() bool`) and `StatusProber`
+(`ProgramStatus() bool`) say what the same query found: kitty keys
+(G17) and program status (OSC 7501, `screen.md` §4.11).
 
 **userenv.** Only `cmd/*/main.go` reads `os.Args` and `os.Environ`
 (Dan, 2026-12-03). main gives both to `app.Main(args, environ, opts)`,
