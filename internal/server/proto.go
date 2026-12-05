@@ -226,6 +226,13 @@ const silencePoll = time.Second
 // spare [choice].
 const AgentStartupHold = 10 * time.Second
 
+// MaxRefusedAgentConns is how many refused agent connections proto answers
+// at once (agent.md §4.3); it closes any more unanswered. A refused
+// connection is answered as an agent with no keys would, until its
+// requester closes it, so this bounds the goroutines and fds they hold
+// [choice: as many as one client's agent channels, channel.MaxStreams].
+const MaxRefusedAgentConns = channel.MaxStreams
+
 func (s *Session) init() {
 	s.once.Do(func() {
 		if s.Log == nil {
@@ -254,9 +261,9 @@ func (s *Session) init() {
 }
 
 // AgentConn hands the session a connection to its agent socket (server.md
-// §2.7): it is carried to the attached client over an agent channel, or
-// closed if no attached client forwards an agent, or too many are open
-// (agent.md §4.2).
+// §2.7): it is carried to the attached client over an agent channel, or,
+// if no attached client forwards an agent or too many are open, answered
+// as an agent with no keys would (agent.md §4.2, §4.3).
 func (s *Session) AgentConn(c io.ReadWriteCloser) {
 	s.init()
 	select {
@@ -277,16 +284,39 @@ func (s *Session) serveAgents(ctx context.Context) error {
 	first := s.firstAttach
 	hold := time.NewTimer(AgentStartupHold)
 	defer hold.Stop()
-	serve := func(c io.ReadWriteCloser) {
-		s.mu.Lock()
-		m := s.mux
-		s.mu.Unlock()
-		if m == nil || m.Live() >= channel.MaxStreams {
-			s.Log.Info("refusing an agent connection: no attached client forwards an agent, or too many are open")
+	// refusing bounds the refused connections that are answered at once
+	// (agent.md §4.3): each holds a goroutine and an fd until its
+	// requester closes it, and has no time limit.
+	refusing := make(chan struct{}, MaxRefusedAgentConns)
+	refuse := func(c io.ReadWriteCloser, reason string, args ...any) {
+		select {
+		case refusing <- struct{}{}:
+		default:
+			s.Log.Info("closing an agent connection unanswered: too many refused connections are open",
+				"refused", reason, "limit", MaxRefusedAgentConns)
 			c.Close()
 			return
 		}
-		go agent.Serve(ctx, m, c, s.Log)
+		s.Log.Info("refusing an agent connection: "+reason, args...)
+		go func() {
+			defer func() { <-refusing }()
+			agent.Refuse(ctx, c)
+		}()
+	}
+	serve := func(c io.ReadWriteCloser) {
+		s.mu.Lock()
+		m, attached := s.mux, s.ep != nil
+		s.mu.Unlock()
+		switch {
+		case !attached:
+			refuse(c, "no client is attached")
+		case m == nil:
+			refuse(c, "the attached client forwards no agent")
+		case m.Live() >= channel.MaxStreams:
+			refuse(c, "the attached client has the most agent channels open", "limit", channel.MaxStreams)
+		default:
+			go agent.Serve(ctx, m, c, s.Log)
+		}
 	}
 	for {
 		select {
@@ -314,11 +344,8 @@ func (s *Session) serveAgents(ctx context.Context) error {
 				continue
 			}
 			first = nil
-			if len(held) > 0 {
-				s.Log.Info("refusing agent connections made before any client attached", "count", len(held))
-			}
 			for _, c := range held {
-				c.Close()
+				refuse(c, "no client attached in time", "waited", AgentStartupHold)
 			}
 			held = nil
 		case c := <-s.agentIn:

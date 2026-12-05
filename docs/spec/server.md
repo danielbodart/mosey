@@ -820,7 +820,8 @@ Length 10. fds: exactly 1, proto's end of the new E.
 1, a connected `SOCK_STREAM` unix socket accepted on the agent socket
 (§2.7), in non-blocking mode, so proto wraps it with `os.NewFile` inside
 its sandbox as it does each E (§3.6). Any number, at any time after
-`Start`. Proto serves or closes it (`agent.md` §4.2); it never answers.
+`Start`. Proto serves or refuses it (`agent.md` §4.2, §4.3); it sends no
+IPC answer.
 
 **0x05 Resume** (spawner → proto): type, then the resuming client's
 X-Wing public key, exactly 1216 bytes (as in `Start`), then its colours

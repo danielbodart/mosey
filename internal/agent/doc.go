@@ -14,6 +14,7 @@
 // message the far host sends, so an agent's extension messages pass through
 // untouched and mosey has no code for any particular agent (D28), and any
 // agent that speaks the protocol works (D17). The only agent frames this
-// package reads are a bind it builds and the length of the one reply to
-// the bind.
+// package reads are a bind it builds, the length of the one reply to
+// the bind, and the length and type of each request on a connection that
+// has no agent behind it, which Refuse answers as an agent with no keys.
 package agent

@@ -109,9 +109,10 @@ session-bind@openssh.com contents:
   by `hostkey` over `session-id`. `golang.org/x/crypto/ssh` verifies it
   (D19: no crypto of ours).
 
-mosey reads exactly two things of the agent wire: the bind, and the
-length prefix of the one reply to its replayed bind (§3). It parses
-nothing else.
+mosey reads exactly three things of the agent wire: the bind, the
+length prefix of the one reply to its replayed bind (§3), and the length
+and type of each request on a connection that proto refuses (§4.3). It
+parses nothing else.
 
 ### 2.2 The bind frame
 
@@ -257,14 +258,14 @@ never needs `accept4`, so its policy is unchanged.
   alone (`server.md` §2.6).
 - **State:** the spawner keeps nothing per connection. It accepts, checks
   the peer, sends the fd to proto and closes its own copy. proto bounds
-  the live connections (§4.2), and proto closes a connection that it
-  refuses.
+  the live connections (§4.2). proto answers a connection that it
+  refuses as an agent with no keys (§4.3).
 - **Teardown:** the socket goes with the session directory.
 
 A resume does not change the socket. The shell keeps its `SSH_AUTH_SOCK`
 for its whole life. Each connection goes to the client that is attached
-at the time. It is refused if no client is attached, or if that client did
-not negotiate the agent. The one exception is the session's start (§4.2):
+at the time. It is refused (§4.3) if no client is attached, or if that
+client did not negotiate the agent. The one exception is the session's start (§4.2):
 a connection made before the first client attaches waits for it.
 
 A session started without `!agent=yes` has no socket. A later
@@ -276,8 +277,9 @@ fixed when the shell started [derived].
 **Start of the session.** proto holds each `AgentConn` until the first
 client attaches, or for at most `AgentStartupHold` = 10 s [choice] from
 proto's start. It holds at most `channel.MaxStreams` (16,
-`internal/channel/mux.go`) of them and refuses any more. When that client attaches, proto serves the held connections as
-below. When the time is up, proto closes those it still holds.
+`internal/channel/mux.go`) of them and refuses any more (§4.3). When that
+client attaches, proto serves the held connections as below. When the
+time is up, proto refuses those it still holds.
 
 The reason: the shell starts before the client has finished its
 handshake. Without the hold, a login rc that runs `ssh-add -l` or
@@ -285,7 +287,7 @@ keychain finds no agent. Under `ssh -A` the agent is there from the
 shell's first line. 10 s covers the handshake over a slow, lossy path with
 room to spare.
 
-**After the start**, proto closes the fd of an `AgentConn` when:
+**After the start**, proto refuses an `AgentConn` (§4.3) when:
 
 - no client is attached;
 - the attached connection did not negotiate `ChannelAgent`;
@@ -304,6 +306,60 @@ prefix and never rely on a half-close [ssh].
 When the attached connection goes (detach, takeover), proto resets its
 channels and closes their fds. A requester sees its connection end, as
 under `ssh -A` when the connection drops.
+
+### 4.3 Refused connections
+
+proto does not close a connection that it refuses. It answers it as an
+agent with no keys (`agent.Refuse`, `internal/agent/refuse.go`):
+
+- `SSH_AGENTC_REQUEST_IDENTITIES` gets `SSH_AGENT_IDENTITIES_ANSWER`
+  with zero keys.
+- Every other request gets `SSH_AGENT_FAILURE`.
+
+proto reads only the length and the type of each request. It drops the
+rest of the request unread into memory. It continues until the requester
+closes the connection.
+
+The reason: OpenSSH reports a closed agent connection as a fault of the
+agent. An empty agent is the true state, and OpenSSH reports it clearly.
+We measured OpenSSH 10.6 [M]:
+
+| Command | Closed connection | Agent with no keys |
+|---|---|---|
+| `ssh-add -l`, `ssh-add -L` | `error fetching identities: communication with agent failed` | `The agent has no identities.` |
+| `ssh-add KEY` | `Could not add identity …: communication with agent failed` | `Could not add identity …: agent refused operation` |
+| `ssh-add -D` | killed by `SIGPIPE`, no message | `Failed to remove all identities.` |
+| `ssh-keygen -Y sign -U -f KEY.pub` (git signing) | `Couldn't find key in agent` | the same |
+| `ssh-keygen -Y sign -f KEY.pub`, no private key | `No private key found for public key …` | the same |
+| `ssh HOST` | tries its other keys; `ssh -v` shows `communication with agent failed` | tries its other keys |
+
+An answer of `SSH_AGENT_FAILURE` to every request was measured too.
+Then `ssh-add -l` prints `error fetching identities: agent refused
+operation`. That reads as a fault of the agent, so we do not use it.
+
+No agent answer can carry text. So the reason for the refusal goes to
+the server log, one line per connection:
+
+| Reason | Log message |
+|---|---|
+| no client is attached | `refusing an agent connection: no client is attached` |
+| `AgentStartupHold` ended with no client | `refusing an agent connection: no client attached in time` |
+| the client did not negotiate `ChannelAgent` | `refusing an agent connection: the attached client forwards no agent` |
+| `channel.MaxStreams` agent channels are open | `refusing an agent connection: the attached client has the most agent channels open`, with `limit=16` |
+| `MaxRefusedAgentConns` refused connections are open | `closing an agent connection unanswered: too many refused connections are open`, with `limit=16` |
+
+**Bounds.** A refused connection has no time limit, because a real
+agent connection has none either. These bounds apply instead:
+
+- proto answers at most `MaxRefusedAgentConns` = `channel.MaxStreams`
+  (16) [choice] refused connections at once. It closes any more without
+  an answer, as before this section.
+- A request is at most `agent.MaxRefusedRequest` = 256 KiB [ssh:
+  OpenSSH's agent takes no larger message]. A larger request, or one of
+  zero bytes, closes the connection.
+- One connection gets at most `agent.MaxRefusedRequests` = 16 [choice]
+  answers. Then proto closes it. `ssh-add -l` sends one request.
+- proto closes every refused connection when the session ends.
 
 ## 5. The stream protocol (`internal/channel`)
 
@@ -516,6 +572,9 @@ answers.
 | `agent.DialTimeout` (connect, write the bind, read its reply; `internal/agent/relay.go`) | 5 s | [choice] |
 | `MaxBindReply` | 4 KiB | [choice] |
 | `channel.MaxStreams` per connection (`internal/channel/mux.go`); proto uses it for agent connections too (§4.2) | 16 | [choice] |
+| `server.MaxRefusedAgentConns`, refused connections answered at once (§4.3) | 16 | [choice] `channel.MaxStreams` |
+| `agent.MaxRefusedRequest`, largest request on a refused connection | 256 KiB | [ssh] |
+| `agent.MaxRefusedRequests`, answers per refused connection | 16 | [choice] |
 | `SendBuffer`, `RecvBuffer` per stream | 64 KiB each | [choice] |
 | `MaxInFlight` per connection | 32 KiB | [choice] |
 | `MaxData` | 1186 B | [derived] `transport.MaxPayload` − 16 |
@@ -534,6 +593,10 @@ answers.
     `@cert-authority` entries (`FuzzPin`).
   - The bind's source, the key exchange, is fuzzed in `internal/sshclient`
     (`FuzzKexTap`, `ssh.md` §9).
+  - `Refuse` gives an empty list and `SSH_AGENT_FAILURE`, closes on a bad
+    length and after `MaxRefusedRequests`, and ends with its context.
+    `FuzzRefuse` checks its answers against a reference parse. A real
+    `ssh-add -l` against it prints `The agent has no identities.`
 - **`internal/channel`:**
   - `FuzzParseFrame`: round trip; padding must be zero; unknown ops by
     their bit 7.
@@ -549,7 +612,9 @@ answers.
 - **`internal/e2e`, in process over netsim:** an agent channel carries a
   request and an extension message that mosey does not know
   (`unheard-of@example.com`) byte for byte to a fake agent. The fake agent
-  sees the replayed bind first.
+  sees the replayed bind first. Each refusal of §4.3 gets an empty list
+  and `SSH_AGENT_FAILURE` for a sign request, and logs its own line. The
+  limits of `channel.MaxStreams` and `MaxRefusedAgentConns` hold.
 - **`internal/e2e`, real binaries through a throwaway sshd,** with a
   throwaway `ssh-agent` and key:
   - remote `ssh-add -l`;
@@ -557,6 +622,8 @@ answers.
   - a key added with `ssh-add -h A -h 'A>B'` works for the hop as under
     `ssh -A`, and a key constrained to another hop does not;
   - no `SSH_AUTH_SOCK` with `ForwardAgent no` or `-a`;
+  - a resume by a client with no agent: `ssh-add -l` prints `The agent
+    has no identities.` (§4.3);
   - the session continues with the agent off when the server has
     `AllowAgentForwarding no`.
 

@@ -321,6 +321,37 @@ func TestAResumedSessionForwardsTheResumingClientsAgent(t *testing.T) {
 	}
 }
 
+// A session started with the agent and resumed by a device that sends
+// none keeps its SSH_AUTH_SOCK, and the shell's `ssh-add -l` says "The
+// agent has no identities.", not "communication with agent failed"
+// (agent.md §4.1, §4.3). Real binaries, so proto answers from inside its
+// sandbox.
+func TestAResumeWithoutAnAgentShowsAnAgentWithNoKeys(t *testing.T) {
+	skipUntilBuilt(t, allPackages...)
+	keys := startAgent(t)
+	keys.add(keys.key)
+	s := startSSHDWith(t, sshdOptions{allowAgent: true, clientExtra: "\n  ForwardAgent yes", identityAgent: "SSH_AUTH_SOCK"})
+	mosey := buildMosey(t, "e2e")
+
+	a := startAgentClient(t, "the device with an agent", mosey, s, keys)
+	a.shows("$")
+	a.typeLine("ssh-add -l")
+	a.shows(agentKeyComment)
+	a.cmd.Process.Signal(syscall.SIGHUP)
+	if st := a.exits(); st != 0 {
+		t.Fatalf("the first device exited %d", st)
+	}
+
+	b := startAgentClient(t, "the device without one", mosey, s, keys, "-a")
+	b.shows(agentKeyComment)
+	b.typeLine("ssh-add -l")
+	b.shows("The agent has no identities.")
+	b.typeLine("exit")
+	if st := b.exits(); st != 0 {
+		t.Errorf("exit status %d; log:\n%s", st, b.log())
+	}
+}
+
 // Resume, agent forwarding and prediction together, with the real binaries
 // through a real sshd: both devices predict on every key (`-predict
 // always`; over loopback the default, adaptive, draws nothing), type
