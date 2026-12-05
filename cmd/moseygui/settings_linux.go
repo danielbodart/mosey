@@ -98,10 +98,21 @@ func sessionBus(g guienv.Env) (*dbus.Conn, error) {
 		}
 		addr = "unix:path=" + sock
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), portalWait)
-	defer cancel()
+	// godbus closes the connection when its context ends, so the context
+	// must outlive the connect: it ends only if the connect takes longer
+	// than portalWait. A context that ended when this function returned
+	// closed the connection at once, and every call on it failed.
+	ctx, cancel := context.WithCancel(context.Background())
+	timer := time.AfterFunc(portalWait, cancel)
 	conn, err := dbus.Connect(addr, dbus.WithContext(ctx))
+	if !timer.Stop() {
+		if err == nil {
+			conn.Close()
+		}
+		return nil, fmt.Errorf("connecting to the session bus: no answer in %v", portalWait)
+	}
 	if err != nil {
+		cancel()
 		return nil, fmt.Errorf("connecting to the session bus: %w", err)
 	}
 	return conn, nil
