@@ -34,6 +34,22 @@ func (h *Host) herdrExports() map[string]any {
 		"settings":  snap("settings"),
 		"machines":  snap("machines"),
 		"layouts":   func() []string { return []string{"main"} },
+		"keys":      func() []any { return []any{} },
+		"commands":  func() []any { return []any{} },
+		"layoutOptions": func() goja.Value {
+			// The active layout's declared defaults (herdr.d.ts).
+			out := map[string]any{}
+			if l, ok := h.world.Snapshot("layout").(map[string]any); ok {
+				if opts, ok := l["options"].(map[string]any); ok {
+					for k, v := range opts {
+						if o, ok := v.(map[string]any); ok {
+							out[k] = o["default"]
+						}
+					}
+				}
+			}
+			return h.toJS(out)
+		},
 		"props": func() goja.Value {
 			if h.cur == nil {
 				return goja.Null()

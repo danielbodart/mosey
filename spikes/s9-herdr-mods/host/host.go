@@ -119,6 +119,10 @@ func New(world World, defaults string) *Host {
 	return h
 }
 
+// Interrupt stops the JS that runs now, from any goroutine: a mod in a
+// loop (the audit's stubs can make one) fails instead of hanging.
+func (h *Host) Interrupt(reason string) { h.vm.Interrupt(reason) }
+
 func (h *Host) logf(format string, args ...any) {
 	h.Log = append(h.Log, fmt.Sprintf(format, args...))
 }
@@ -144,17 +148,47 @@ func (h *Host) module(name string, exports map[string]any) *goja.Object {
 			if s, ok := stubs[prop]; ok {
 				return s
 			}
-			key := name + "." + prop
-			s := h.vm.ToValue(func(c goja.FunctionCall) goja.Value {
-				h.HerdrMissing[key]++
-				return goja.Null()
-			})
+			s := h.stub(name + "." + prop)
 			stubs[prop] = s
 			return s
 		},
 		Has: func(t *goja.Object, prop string) bool { return true },
 	})
 	return h.vm.ToValue(p).ToObject(h.vm)
+}
+
+// stub stands for an export the spike lacks: calling it, constructing it
+// or reading any member of it gives another stub, and each call is
+// counted, so a mod gets as far as it can and the audit sees what it
+// reached for.
+func (h *Host) stub(key string) goja.Value {
+	target := h.vm.ToValue(func(goja.FunctionCall) goja.Value { return goja.Undefined() }).ToObject(h.vm)
+	members := map[string]goja.Value{}
+	p := h.vm.NewProxy(target, &goja.ProxyTrapConfig{
+		Get: func(t *goja.Object, prop string, _ goja.Value) goja.Value {
+			switch prop {
+			case "then", "toJSON", "length", "name", "prototype", "constructor":
+				return goja.Undefined()
+			case "toString", "valueOf":
+				return t.Get(prop)
+			}
+			if v, ok := members[prop]; ok {
+				return v
+			}
+			v := h.stub(key + "." + prop)
+			members[prop] = v
+			return v
+		},
+		Apply: func(_ *goja.Object, _ goja.Value, _ []goja.Value) goja.Value {
+			h.HerdrMissing[key]++
+			return h.stub(key + "()")
+		},
+		Construct: func(_ *goja.Object, _ []goja.Value, _ *goja.Object) *goja.Object {
+			h.HerdrMissing["new "+key]++
+			return h.stub(key + "()").ToObject(h.vm)
+		},
+	})
+	return h.vm.ToValue(p)
 }
 
 type scrollHandle struct{ state *ui.ScrollState }
