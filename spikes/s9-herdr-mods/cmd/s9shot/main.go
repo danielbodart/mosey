@@ -1,6 +1,6 @@
 // s9shot renders herdr's shipped tabs and agents mods, unchanged, in Gio's
 // headless renderer and writes a PNG: S9's proof that goja runs them and
-// the Go layout draws them.
+// the Go layout draws them. The data is world.Fake's synthetic session.
 //
 //	scripts/build.sh ./cmd/s9shot /tmp/s9shot && /tmp/s9shot -o shot.png
 package main
@@ -8,17 +8,14 @@ package main
 import (
 	"flag"
 	"fmt"
-	"image"
-	"image/png"
 	"log"
 	"os"
 	"path/filepath"
 	"time"
 
-	"gioui.org/gpu/headless"
-	"gioui.org/op"
 	"github.com/danielbodart/mosey/spikes/s9-herdr-mods/host"
 	"github.com/danielbodart/mosey/spikes/s9-herdr-mods/shell"
+	"github.com/danielbodart/mosey/spikes/s9-herdr-mods/shot"
 	"github.com/danielbodart/mosey/spikes/s9-herdr-mods/world"
 )
 
@@ -51,31 +48,8 @@ func main() {
 	fmt.Println("element methods missing:", host.Report(s.H.Missing))
 	fmt.Println("herdr exports used:", host.Report(s.H.HerdrUsed))
 	fmt.Println("module exports missing:", host.Report(s.H.HerdrMissing))
-	for _, l := range s.H.Log {
-		fmt.Println("log:", l)
-	}
-
-	pw, ph := int(float64(*width)**scale), int(float64(*height)**scale)
-	win, err := headless.NewWindow(pw, ph)
-	if err != nil {
-		log.Fatalf("making the headless window: %v", err)
-	}
-	ops := new(op.Ops)
-	s.Paint(ops)
-	if err := win.Frame(ops); err != nil {
+	if err := shot.PNG(s, *width, *height, *out); err != nil {
 		log.Fatal(err)
 	}
-	img := image.NewRGBA(image.Rect(0, 0, pw, ph))
-	if err := win.Screenshot(img); err != nil {
-		log.Fatal(err)
-	}
-	f, err := os.Create(*out)
-	if err != nil {
-		log.Fatal(err)
-	}
-	if err := png.Encode(f, img); err != nil {
-		log.Fatal(err)
-	}
-	f.Close()
 	fmt.Println("wrote", *out)
 }

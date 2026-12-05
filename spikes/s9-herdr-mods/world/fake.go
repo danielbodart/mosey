@@ -1,9 +1,6 @@
 package world
 
-import (
-	"encoding/base64"
-	"time"
-)
+import "time"
 
 // Fake fills the world with a synthetic but realistic session: three
 // spaces, agents in each state, a named tab, a sub-agent tree and a plain
@@ -11,17 +8,7 @@ import (
 // them.
 func (w *World) Fake(now time.Time) {
 	ms := func(ago time.Duration) float64 { return float64(now.Add(-ago).UnixMilli()) }
-	w.SetSpaces([]Space{
-		{ID: "1", Name: "mosey", Folder: "~/Projects/mosey", Branch: "trunk", ActiveTab: "1.2", Tabs: []Tab{
-			{ID: "1.1", Name: "1"}, {ID: "1.2", Name: "fix login", Named: true}, {ID: "1.3", Name: "3"},
-		}},
-		{ID: "2", Name: "herdr-app", Folder: "~/Projects/herdrdev/herdr-app", Branch: "main", ActiveTab: "2.1", Tabs: []Tab{
-			{ID: "2.1", Name: "1"}, {ID: "2.2", Name: "2"},
-		}},
-		{ID: "3", Name: "nix-config", Folder: "~/Projects/nix-config", Branch: "master", ActiveTab: "3.1", Tabs: []Tab{
-			{ID: "3.1", Name: "1"},
-		}},
-	}, "1")
+	w.FakeSpaces()
 	term := func(addr, tab, argv0, state, app, title string, since time.Duration) map[string]any {
 		t := map[string]any{
 			"address": addr, "argv": []any{argv0}, "cwd": "/home/user", "state": "live",
@@ -58,16 +45,18 @@ func (w *World) Fake(now time.Time) {
 	w.Focus("t2")
 }
 
-// OSC7501 is the status report a program writes to its terminal: the
-// format herdr-core's status.rs encodes, used by the fake agents run in a
-// real core.
-func OSC7501(state, app, title string) string {
-	s := "\x1b]7501;state=" + state
-	if app != "" {
-		s += ":app=" + app
-	}
-	if title != "" {
-		s += ":title=" + base64.StdEncoding.EncodeToString([]byte(title))
-	}
-	return s + "\x1b\\"
+// FakeSpaces is three spaces with the tab ids the fake and live terminals'
+// herdr.tab labels name.
+func (w *World) FakeSpaces() {
+	w.SetSpaces([]Space{
+		{ID: "1", Name: "mosey", Folder: "~/Projects/mosey", Branch: "trunk", ActiveTab: "1.2", Tabs: []Tab{
+			{ID: "1.1", Name: "1"}, {ID: "1.2", Name: "fix login", Named: true}, {ID: "1.3", Name: "3"},
+		}},
+		{ID: "2", Name: "herdr-app", Folder: "~/Projects/herdrdev/herdr-app", Branch: "main", ActiveTab: "2.1", Tabs: []Tab{
+			{ID: "2.1", Name: "1"}, {ID: "2.2", Name: "2"},
+		}},
+		{ID: "3", Name: "nix-config", Folder: "~/Projects/nix-config", Branch: "master", ActiveTab: "3.1", Tabs: []Tab{
+			{ID: "3.1", Name: "1"},
+		}},
+	}, "1")
 }

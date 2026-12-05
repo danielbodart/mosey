@@ -11,6 +11,7 @@ replace gioui.org => github.com/danielbodart/gio v0.10.4-0.20261202131513-6e2d84
 
 require (
 	gioui.org v0.10.4-0.20261130100621-140e82ce989e
+	github.com/danielbodart/mosey v0.0.0
 	github.com/dop251/goja v0.0.0-20261203221755-2444fb574d84
 	github.com/evanw/esbuild v0.28.2
 	github.com/srwiley/oksvg v0.0.0-20261205032132-34f653cf59c4
@@ -25,6 +26,6 @@ require (
 	github.com/google/pprof v0.0.0-20230207041349-798e818bf904 // indirect
 	golang.org/x/exp/shiny v0.0.0-20250408133849-7e4ce0ab07d0 // indirect
 	golang.org/x/image v0.26.0 // indirect
-	golang.org/x/sys v0.39.0 // indirect
+	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 )
