@@ -134,6 +134,7 @@ var supported = map[string]bool{
 	"userknownhostsfile": true, "globalknownhostsfile": true,
 	"include": true, "proxycommand": true,
 	"identityagent": true, "hostkeyalias": true,
+	"kexalgorithms": true, "ciphers": true, "macs": true,
 }
 
 // ignored are the directives that change nothing for the bootstrap: it

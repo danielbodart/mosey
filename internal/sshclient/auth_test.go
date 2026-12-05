@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/crypto/ssh"
+
 	"github.com/danielbodart/mosey/internal/bootstrap"
 )
 
@@ -70,5 +72,23 @@ func TestAnIdentityFileOverTheBoundIsNotRead(t *testing.T) {
 	p := writeFile(t, dir, "big", strings.Repeat("x", maxIdentityFile+1))
 	if _, ok, note := readIdentity(p); ok || !strings.Contains(note, "over 64 KiB") {
 		t.Fatalf("ok %v, note %q", ok, note)
+	}
+}
+
+// An ssh-mldsa44-ed25519 user key logs in from an IdentityFile and
+// through the agent (ssh.md §4.3).
+func TestAPostQuantumUserKeyLogsIn(t *testing.T) {
+	f := newFixture(t)
+	pq, priv := newCompositeKey(t)
+	f.server.authorized = []ssh.PublicKey{pq.PublicKey()}
+	tr := f.server.transport(t)
+	f.config["identityfile"] = []string{privateKeyFile(t, f.dir, "id_pq", priv, "")}
+	if r := run(t, tr, f.config, bootstrap.ExecRequest{Remote: "true"}, ""); r.status != 0 {
+		t.Fatalf("from the file: %+v", r)
+	}
+	f.config["identityfile"] = []string{writeFile(t, f.dir, "id_pq.pub", authorizedLine(pq.PublicKey()))}
+	tr.DialAgent = keyringAgent(t, priv)
+	if r := run(t, tr, f.config, bootstrap.ExecRequest{Remote: "true"}, ""); r.status != 0 {
+		t.Fatalf("through the agent: %+v", r)
 	}
 }

@@ -83,6 +83,12 @@ type Resolved struct {
 	// HostName, lower case as ssh -G prints it; "" when not set (ssh.md
 	// §5.1).
 	HostKeyAlias string
+	// KexAlgorithms, Ciphers and MACs are the values as written, with
+	// their +, - or ^; "" when not set. Algorithms gives the list from
+	// one (ssh.md §3.9).
+	KexAlgorithms string
+	Ciphers       string
+	MACs          string
 }
 
 // value is the first line of a directive, and where it came from.
@@ -516,6 +522,13 @@ func check(l line) error {
 		if len(l.args) > 1 && slices.Contains(l.args, "none") {
 			return errors.New("none must be the only value")
 		}
+	case "kexalgorithms", "ciphers", "macs":
+		if err := one(); err != nil {
+			return err
+		}
+		if err := checkAlgorithms(l.args[0]); err != nil {
+			return err
+		}
 	case "proxycommand":
 		if l.rest == "" {
 			return errors.New("needs a command")
@@ -716,6 +729,9 @@ func (z *resolver) finish(agent byte) (Resolved, error) {
 	if s, ok := arg("connecttimeout"); ok {
 		r.ConnectTimeout, _ = parseTimeout(s)
 	}
+	r.KexAlgorithms, _ = arg("kexalgorithms")
+	r.Ciphers, _ = arg("ciphers")
+	r.MACs, _ = arg("macs")
 	if s, ok := arg("stricthostkeychecking"); ok {
 		r.StrictHostKeyChecking, _ = parseStrict(s)
 	}

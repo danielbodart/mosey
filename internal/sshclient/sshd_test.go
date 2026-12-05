@@ -30,9 +30,14 @@ import (
 // the test's (sshdtest), so the host's own profile cannot put its agent
 // or PATH into the session.
 type realSSHD struct {
-	dir      string
-	hostEd   string // the host keys' public lines
-	hostRSA  string
+	dir     string
+	hostEd  string // the host keys' public lines
+	hostRSA string
+	// hostPQ and userPQ are the ssh-mldsa44-ed25519 host key's public
+	// line and the user's ssh-mldsa44-ed25519 private key file. They are
+	// empty when this ssh-keygen cannot make one (before OpenSSH 10.6).
+	hostPQ   string
+	userPQ   string
 	userKey  string // the user's private key file
 	userName string
 	config   string // the sshd_config
@@ -72,15 +77,27 @@ func startRealSSHD(t *testing.T, allowAgent bool) *realSSHD {
 		return string(b)
 	}
 	s.hostEd, s.hostRSA, s.userKey = read("host_ed.pub"), read("host_rsa.pub"), filepath.Join(s.dir, "user")
+	hostKeys := "HostKey " + s.dir + "/host_ed\nHostKey " + s.dir + "/host_rsa\n"
+	authorized := s.dir + "/user.pub"
+	pq := true
+	for _, name := range []string{"host_pq", "user_pq"} {
+		args := []string{"-q", "-t", "mldsa44-ed25519", "-N", "", "-C", "mosey-test", "-f", filepath.Join(s.dir, name)}
+		if exec.Command("ssh-keygen", args...).Run() != nil {
+			pq = false
+		}
+	}
+	if pq {
+		s.hostPQ, s.userPQ = read("host_pq.pub"), filepath.Join(s.dir, "user_pq")
+		hostKeys += "HostKey " + s.dir + "/host_pq\n"
+		authorized += " " + s.dir + "/user_pq.pub"
+	}
 	allow := "no"
 	if allowAgent {
 		allow = "yes"
 	}
 	// The Ed25519 key comes first, so it is the key sshd prefers.
-	s.config = writeFile(t, s.dir, "sshd_config", fmt.Sprintf(`HostKey %[1]s/host_ed
-HostKey %[1]s/host_rsa
-PidFile none
-AuthorizedKeysFile %[1]s/user.pub
+	s.config = writeFile(t, s.dir, "sshd_config", fmt.Sprintf(`%[5]sPidFile none
+AuthorizedKeysFile %[6]s
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 StrictModes no
@@ -89,7 +106,7 @@ AllowAgentForwarding %[2]s
 AllowTcpForwarding no
 X11Forwarding no
 SetEnv HOME=%[3]s %[4]s
-`, s.dir, allow, t.TempDir(), strings.Join(sshdtest.Environment(t), " ")))
+`, s.dir, allow, t.TempDir(), strings.Join(sshdtest.Environment(t), " "), hostKeys, authorized))
 	if out, err := exec.Command(bin, "-t", "-f", s.config).CombinedOutput(); err != nil {
 		t.Skipf("this sshd will not take a throwaway config: %v %s", err, out)
 	}
@@ -153,13 +170,46 @@ func TestMoseysOwnSSHRunsACommandOnARealSSHD(t *testing.T) {
 	}
 }
 
-// A real sshd prefers its Ed25519 key. With only its RSA key in
-// known_hosts the connection still works (plan §5, ssh.md §5.2).
-func TestARealSSHDKnownOnlyByItsRSAKeyConnects(t *testing.T) {
+// A real sshd that known_hosts lists only by its RSA key is refused
+// before the dial: mosey's own SSH takes no ssh-rsa host key (ssh.md
+// §5.2).
+func TestARealSSHDKnownOnlyByItsRSAKeyIsRefused(t *testing.T) {
 	s := startRealSSHD(t, false)
 	tr, c := s.resolve(t, "mosey-test "+s.hostRSA, "")
-	if r := s.run(t, tr, c, bootstrap.ExecRequest{Remote: "exec /bin/sh -c 'exit 0'"}, ""); r.status != 0 {
+	r := s.run(t, tr, c, bootstrap.ExecRequest{Remote: "exec /bin/sh -c 'echo ran'"}, "")
+	if r.status != StatusFailed || r.stdout != "" || !strings.Contains(r.stderr, "no usable host key for box: known_hosts lists only ssh-rsa") {
 		t.Fatalf("got %+v", r)
+	}
+}
+
+// skipIfNoPQ skips a test that needs ssh-mldsa44-ed25519 keys when this
+// OpenSSH cannot make them.
+func (s *realSSHD) skipIfNoPQ(t *testing.T) {
+	t.Helper()
+	if s.hostPQ == "" {
+		t.Skip("this ssh-keygen cannot make an ssh-mldsa44-ed25519 key (OpenSSH 10.6 or later can)")
+	}
+}
+
+// A real OpenSSH sshd with an ssh-mldsa44-ed25519 host key connects when
+// known_hosts lists only that key, and the user logs in with an
+// ssh-mldsa44-ed25519 key from an OpenSSH key file (ssh.md §4.3, §5.2).
+// This is interop with OpenSSH, not only with x/crypto.
+func TestARealSSHDWithAPostQuantumHostKeyAndUserKeyConnects(t *testing.T) {
+	s := startRealSSHD(t, false)
+	s.skipIfNoPQ(t)
+	tr, c := s.resolve(t, "mosey-test "+s.hostPQ, "")
+	c["identityfile"] = []string{s.userPQ}
+	r := s.run(t, tr, c, bootstrap.ExecRequest{Remote: "exec /bin/sh -c 'echo hi'"}, "")
+	if r.status != 0 || r.stdout != "hi\n" {
+		t.Fatalf("got %+v", r)
+	}
+	log, err := os.ReadFile(filepath.Join(s.dir, "sshd.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(log), "Accepted publickey for "+s.userName) || !strings.Contains(string(log), "ssh2: MLDSA44-ED25519 ") {
+		t.Errorf("the sshd did not log an ssh-mldsa44-ed25519 login:\n%s", log)
 	}
 }
 
@@ -180,8 +230,15 @@ func TestARealSSHDWithAnotherKeyIsRefused(t *testing.T) {
 // key (ssh.md §4.3).
 func (s *realSSHD) agentRun(t *testing.T, remote string) (result, *Cmd, *bindLog) {
 	t.Helper()
-	tr, c := s.resolve(t, "mosey-test "+s.hostEd, "  ForwardAgent yes\n")
-	pem, err := os.ReadFile(s.userKey)
+	return s.agentRunWith(t, s.hostEd, s.userKey, remote)
+}
+
+// agentRunWith is agentRun with host as the known_hosts key and userKey
+// as the key file that only the agent holds.
+func (s *realSSHD) agentRunWith(t *testing.T, host, userKey, remote string) (result, *Cmd, *bindLog) {
+	t.Helper()
+	tr, c := s.resolve(t, "mosey-test "+host, "  ForwardAgent yes\n")
+	pem, err := os.ReadFile(userKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,9 +246,12 @@ func (s *realSSHD) agentRun(t *testing.T, remote string) (result, *Cmd, *bindLog
 	if err != nil {
 		t.Fatal(err)
 	}
-	c["identityfile"] = []string{s.userKey + ".pub"}
+	c["identityfile"] = []string{userKey + ".pub"}
+	if k, ok := key.(*ed25519.PrivateKey); ok {
+		key = *k
+	}
 	var log *bindLog
-	tr.DialAgent, log = recordingAgent(t, *key.(*ed25519.PrivateKey))
+	tr.DialAgent, log = recordingAgent(t, key)
 	if _, on := bootstrap.AgentSocket(c, userenv.Agent{Socket: "/throwaway"}, userenv.Environ{}); !on {
 		t.Fatal("the config does not forward the agent")
 	}
@@ -265,5 +325,32 @@ func TestARealSSHDThatRefusesTheAgentGivesNoBind(t *testing.T) {
 	}
 	if n := len(log.all()); n != 1 {
 		t.Errorf("the agent got %d binds for the login", n)
+	}
+}
+
+// With a real sshd's ssh-mldsa44-ed25519 host key, an ssh-mldsa44-ed25519
+// user key signs through the agent, and the bind carries the composite
+// host key and its signature (D25, ssh.md §6.3).
+func TestAPostQuantumHostKeyBindsTheAgentToARealSSHD(t *testing.T) {
+	s := startRealSSHD(t, true)
+	s.skipIfNoPQ(t)
+	r, cmd, log := s.agentRunWith(t, s.hostPQ, s.userPQ, "exec /bin/sh -c 'exit 0'")
+	if r.status != 0 {
+		t.Fatalf("got %+v", r)
+	}
+	bind, err := cmd.SessionBind()
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, _, _, _, err := ssh.ParseAuthorizedKey([]byte(s.hostPQ))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bind.HostKey.Type() != ssh.KeyAlgoMLDSA44Ed25519 || string(bind.HostKey.Marshal()) != string(host.Marshal()) {
+		t.Errorf("the bind's host key is %s %s, not the sshd's", bind.HostKey.Type(), ssh.FingerprintSHA256(bind.HostKey))
+	}
+	binds := log.all()
+	if len(binds) != 1 || string(binds[0]) != string(agent.BindContents(host.Marshal(), bind.SessionID, bindSignature(t, bind), false)) {
+		t.Errorf("the agent got %d binds, or not the connection's", len(binds))
 	}
 }

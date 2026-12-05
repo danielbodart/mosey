@@ -3,6 +3,11 @@
 // first half of mosey's own SSH (spike S10): Android has no system ssh,
 // so the client must read the user's config itself (D6).
 //
+// KexAlgorithms, Ciphers and MACs are read because the system file sets
+// them for OpenSSH. Algorithms applies one to mosey's own list, so the
+// config can drop or reorder an algorithm but never add one (ssh.md
+// §3.9).
+//
 // It is a package of its own, with nothing of ours under it, because it
 // does no network I/O and runs no program. All the files, the home
 // directory and the local user come through Env, so the tests replace

@@ -237,6 +237,7 @@ with the values that `ssh -G` prints for them [ssh]:
 | `proxycommand` | the expanded command, only if set |
 | `identityagent` | `Resolved.IdentityAgent`, only if set |
 | `hostkeyalias` | `Resolved.HostKeyAlias`, only if set |
+| `kexalgorithms`, `ciphers`, `macs` | the list of §3.9, comma-separated; mosey's own list when not set |
 
 `AgentSocket` reads `identityagent` in the form that `ssh -G` prints
 (`bootstrap.md` §5). With no `identityagent`, it uses `SSH_AUTH_SOCK`.
@@ -275,6 +276,7 @@ what mosey's own SSH does with it.
 | `ProxyCommand` | the rest of the line, or `none` in any case [ssh] | `%h`, `%n`, `%p`, `%r`, `%%` |
 | `IdentityAgent` | `none`, `SSH_AUTH_SOCK`, `$VAR`, or a socket path (§4.3) | in a path: the path tokens, `~`, `${VAR}` |
 | `HostKeyAlias` | a name; known_hosts is asked about it (§5.1) | none; lower-cased [ssh] |
+| `KexAlgorithms`, `Ciphers`, `MACs` | a list, with an optional `+`, `-` or `^` (§3.9) | none |
 | `Match` | criteria (§3.7) | none |
 
 `Port` and `GlobalKnownHostsFile` are not in the §5 list. NixOS writes
@@ -648,6 +650,7 @@ systemd's file that it includes:
 | `Include` | NixOS `/etc/ssh/ssh_config` | supported |
 | `ProxyCommand` (with `%h %p`) | `features/wake-on-lan`, systemd's file | supported (§7) |
 | `HostKeyAlias` | `hosts/dan-phone` | supported (§5.1) |
+| `KexAlgorithms`, `Ciphers`, `MACs` | the system file: nix-darwin on the Mac, NixOS `programs.ssh` | supported (§3.9) |
 | `ForwardX11 no` | NixOS `/etc/ssh/ssh_config` | ignored |
 | `CheckHostIP no` | systemd's file | ignored |
 | `BatchMode yes` | `features/sudo-gate` (`-o BatchMode=yes`) | ignored |
@@ -659,6 +662,41 @@ systemd's file that it includes:
 The modem block stays refused. The modem uses a password, which the Go
 path never asks for (§4.3). It also needs `ssh-rsa` signatures with
 SHA-1, which mosey's own SSH does not accept (§5.2). See §10, question 6.
+
+### 3.9 `KexAlgorithms`, `Ciphers` and `MACs`
+
+*Added 2026-12-05 (Dan).* nix-config puts these three directives in the
+system file `/etc/ssh/ssh_config`, which mosey reads (§3.2). Before, mosey
+refused them. They can only narrow or reorder mosey's own lists (§4.2).
+They can never add an algorithm.
+
+The syntax is OpenSSH's [ssh: `ssh_config(5)`; checked black-box with
+`ssh -G`, OpenSSH 10.6p2]:
+
+- One value. A second word is an error.
+- `-a,b`: mosey's list, less each name that `a` or `b` matches. Only this
+  form takes patterns with `*` and `?`. `-` alone removes nothing.
+- `+a,b`: mosey's list, then `a` and `b`.
+- `^a,b`: `a` and `b`, then the rest of mosey's list.
+- `a,b`: `a` and `b`, in this order.
+- An empty name is skipped: `a,,b` is `a` and `b`. A list with no name,
+  such as `,` or `+`, is an error. A `*` or `?` in a list that does not
+  start with `-` is an error.
+
+Then the result keeps only the names in mosey's list (§4.2), each once,
+in the configured order. A name that mosey does not know is dropped, not
+refused: the system file is shared with OpenSSH, which knows more names.
+So `+` and `^` can only reorder.
+
+If the result is empty, the host is refused with status 255. The message
+names the directive, the value and the host: `mosey: KexAlgorithms
+curve25519-sha256 for old leaves no algorithm that mosey's own SSH
+accepts (mlkem768x25519-sha256)`.
+
+The first value wins, as for every directive (§3.3). `Transport.Resolve`
+writes the result as `kexalgorithms`, `ciphers` and `macs`, comma
+lists, as `ssh -G` prints them (§2.4). `Exec` reads them back, and
+refuses a name that is not in mosey's list.
 
 ---
 
@@ -688,16 +726,40 @@ SHA-1, which mosey's own SSH does not accept (§5.2). See §10, question 6.
 
 - `HostKeyCallback`: §5.
 - `HostKeyAlgorithms`: §5.2.
-- `KeyExchanges`: `mlkem768x25519-sha256`, `curve25519-sha256`,
-  `curve25519-sha256@libssh.org`, `ecdh-sha2-nistp256`,
-  `ecdh-sha2-nistp384`, `ecdh-sha2-nistp521`,
-  `diffie-hellman-group14-sha256`, `diffie-hellman-group16-sha512`. No
-  group exchange, and no SHA-1 key exchange. Every method in this list
-  answers with message 31 [RFC 4253 §8, RFC 5656 §4, x/crypto], which
-  §6.3 needs. The tap of §6.3 also reads message 33, the group
-  exchange reply [RFC 4419 §3], so group exchange can join this list
-  with no change to the tap. A test checks each method of the list and
-  `diffie-hellman-group-exchange-sha256` against an x/crypto server.
+- `KeyExchanges`, `Ciphers` and `MACs`: the lists below, or a part of
+  them in another order when the config sets `KexAlgorithms`, `Ciphers`
+  or `MACs` (§3.9).
+- `KeyExchanges`: `mlkem768x25519-sha256` only. *Changed 2026-12-05
+  (Dan: strict, post-quantum only).* It is a hybrid of ML-KEM-768 and
+  X25519 [draft-ietf-sshm-mlkem-hybrid-kex]. A session that an attacker
+  records now stays secret against a future quantum computer.
+  - There is no classical fallback, and no setting that adds one.
+    `KexAlgorithms` can only remove or reorder (§3.9).
+  - Every host that Dan reaches with mosey offers it: OpenSSH 9.9 and
+    later, and GitHub.
+  - A server with no common method fails with status 255. The message
+    names the methods of each side, with no pseudo-method such as
+    `ext-info-c` or `kex-strict-c-v00@openssh.com`: `mosey: ssh: box
+    port 22: no common algorithm for key exchange: the server offers
+    curve25519-sha256; mosey's own SSH accepts only
+    mlkem768x25519-sha256`.
+  - The method answers with message 31 [x/crypto], which §6.3 needs.
+    The tap of §6.3 also reads message 31 of the classical methods and
+    message 33, the group exchange reply [RFC 4419 §3]. So a method can
+    join this list with no change to the tap. A test checks
+    `mlkem768x25519-sha256` and `diffie-hellman-group-exchange-sha256`
+    against an x/crypto server.
+- `Ciphers`: `aes256-gcm@openssh.com`, `chacha20-poly1305@openssh.com`,
+  in this order [choice]. Both are AEAD ciphers with a 256-bit key.
+  Grover's search halves the strength of a key against a quantum
+  computer, so a 256-bit key keeps a wide margin. AES-GCM is first,
+  because amd64 and arm64 have instructions for it [Go `crypto/aes`].
+  `aes128-gcm@openssh.com` is not in the list: every OpenSSH server
+  also has the two ciphers above, so it adds nothing.
+- `MACs`: `hmac-sha2-512-etm@openssh.com`,
+  `hmac-sha2-256-etm@openssh.com`. An AEAD cipher has its own tag, so
+  no MAC is negotiated [x/crypto]. The list is set so that a weaker MAC
+  is never offered.
 - `ClientVersion`: the x/crypto default. It is not mosey's version, so
   the server learns nothing new.
 - `User`: `Resolved.User`.
@@ -820,15 +882,28 @@ that prefers another key type fails as a mismatch [§5].
 
    | Key type | Algorithms |
    |---|---|
+   | `ssh-mldsa44-ed25519` | the same name |
    | `ssh-ed25519` | `ssh-ed25519` |
    | `ecdsa-sha2-nistp256` (384, 521) | the same name |
    | `sk-ssh-ed25519@openssh.com` | the same name |
    | `sk-ecdsa-sha2-nistp256@openssh.com` | the same name |
-   | `ssh-rsa` | `rsa-sha2-512`, `rsa-sha2-256` |
 
    A type that is not in the table gives no algorithm.
+   - `ssh-mldsa44-ed25519` is a composite of ML-DSA-44 and Ed25519
+     [draft-ietf-sshm-composite-sigs-01; x/crypto v0.60.0; OpenSSH
+     10.6]. It is first, so a host that known_hosts lists with it signs
+     with it. *Added 2026-12-05.*
+   - `ssh-rsa` is not in the table. *Changed 2026-12-05 (Dan: strict).*
+     No host that Dan reaches with mosey has only an RSA key. The one
+     RSA host, the modem, is refused anyway (§3.8).
+   - No certificate algorithm is in the table, also not
+     `ssh-mldsa44-ed25519-cert`. A host certificate needs
+     `@cert-authority`, which mosey does not use (§5.1).
 4. The list is in the order of the table, with no duplicates. If the
-   list is empty, the host is unknown.
+   list is empty, the host is unknown. When known_hosts lists keys for
+   the host but no key type is in the table, the message says so:
+   `mosey: ssh: no usable host key for box: known_hosts lists only
+   ssh-rsa, which mosey's own SSH does not accept`.
 
 The fuzz target of §9 checks that every algorithm in the list comes from
 a key that the files list for that host.
@@ -1147,7 +1222,18 @@ connection (a `net.Pipe` has no buffer for the two version lines):
   for each key exchange method of §4.2, for group exchange, and for an
   RSA host key. Ed25519 and RSA PKCS #1 v1.5 signatures are
   deterministic [RFC 8032, RFC 8017], so the test signs the session
-  identifier with the server's key and compares.
+  identifier with the server's key and compares. An
+  `ssh-mldsa44-ed25519` signature is not deterministic [FIPS 204 §3.4],
+  so for that host key the test verifies the tap's signature with the
+  key.
+- Built: the connection negotiates `mlkem768x25519-sha256` and
+  `aes256-gcm@openssh.com`. A server with only classical key exchange
+  is refused with the message of §4.2.
+- Built: a server with an Ed25519 key and an `ssh-mldsa44-ed25519` key,
+  both in known_hosts, signs with the composite. A host that
+  known_hosts lists only with an RSA key fails before the dial.
+- Built: an `ssh-mldsa44-ed25519` user key logs in from an
+  `IdentityFile` and through the agent.
 - Built: a host key that known_hosts does not list fails before
   authentication.
 - Built, with a plain stream fed to the tap: a tampered signature,
@@ -1174,7 +1260,14 @@ for a listener. The agent is an in-process keyring that records each
 session-bind. Built: the agent gets the bind with the sshd's host key
 and the session identifier of `SessionBind`, and `ssh-add -l` on the far
 side gets no answer. Built: an sshd with `AllowAgentForwarding no`
-gives `ErrAgentRefused` and no `SSH_AUTH_SOCK`. macOS's sshd cannot
+gives `ErrAgentRefused` and no `SSH_AUTH_SOCK`. Built, when
+`ssh-keygen` can make an `ssh-mldsa44-ed25519` key (OpenSSH 10.6 and
+later), else skipped: an sshd known only by its `ssh-mldsa44-ed25519`
+host key connects. A user key of that type from an OpenSSH key file logs
+in, and the sshd logs it as `MLDSA44-ED25519`. Through the agent, the
+same user key logs in, and the bind carries the composite host key
+[M: OpenSSH 10.6p2, 2026-12-05]. Built: an sshd known only by its RSA
+key is refused. macOS's sshd cannot
 open a session when it does not run as root: it logs "Could not create
 new audit session" and closes the connection [M: dan-mac, macOS 15.7].
 OpenSSH's own ssh fails the same way. A test skips when the sshd log
@@ -1199,8 +1292,8 @@ results.
   agent is not forwarded, also over the probe and the upload.
 - Built: an unknown host fails with no prompt and no TCP connection.
 - In `sshclient` only: a changed host key fails.
-- A server with an Ed25519 key and an RSA key, where known_hosts lists
-  only the RSA key, connects (§5.2).
+- A server with an Ed25519 key and an ECDSA key, where known_hosts
+  lists only the ECDSA key, connects (§5.2).
 - `ProxyCommand` that runs the test binary as a relay to sshd's port (no
   `nc` needed) connects, and its stderr reaches the client's stderr.
 - Built (`agent_ssh_test.go`): with the agent on, a real throwaway

@@ -30,19 +30,24 @@ const (
 	StatusKilled = -1
 )
 
-// kexAlgorithms is ssh.md §4.2's list: no group exchange and no SHA-1.
-// Every method in it answers with message 31 [RFC 4253 §8, RFC 5656 §4],
-// which a session-bind read from the key exchange needs (ssh.md §6.3).
-var kexAlgorithms = []string{
-	ssh.KeyExchangeMLKEM768X25519,
-	ssh.KeyExchangeCurve25519,
-	"curve25519-sha256@libssh.org",
-	ssh.KeyExchangeECDHP256,
-	ssh.KeyExchangeECDHP384,
-	ssh.KeyExchangeECDHP521,
-	ssh.KeyExchangeDH14SHA256,
-	ssh.KeyExchangeDH16SHA512,
-}
+// kexAlgorithms is ssh.md §4.2's list: the post-quantum hybrid only. A
+// recorded session must stay secret against a future quantum computer,
+// and every host Dan reaches offers it (OpenSSH 9.9 and later). There is
+// no classical fallback and no setting for one [choice: Dan, 2026-12-05,
+// strict]. It answers with message 31 [x/crypto], which a session-bind
+// read from the key exchange needs (ssh.md §6.3).
+var kexAlgorithms = []string{ssh.KeyExchangeMLKEM768X25519}
+
+// ciphers is ssh.md §4.2's list: AEAD ciphers with 256-bit keys only
+// [choice]. Grover's search halves a key's strength against a quantum
+// computer, and a 256-bit key keeps a wide margin. AES-GCM comes first:
+// it has hardware help on amd64 and arm64 [Go crypto/aes].
+var ciphers = []string{ssh.CipherAES256GCM, ssh.CipherChaCha20Poly1305}
+
+// macs is ssh.md §4.2's list. Both ciphers carry their own tag, so no MAC
+// is negotiated [x/crypto, PROTOCOL.chacha20poly1305]. The list is set so
+// that no weaker MAC is ever offered.
+var macs = []string{ssh.HMACSHA512ETM, ssh.HMACSHA256ETM}
 
 // ErrNoSessionBind is why mosey's own SSH forwards no agent when it has
 // no verified session-bind: D25 allows forwarding only with a trustworthy
@@ -279,7 +284,9 @@ func (c *Cmd) run(ctx context.Context) error {
 		HostKeyCallback:   hk.callback,
 		HostKeyAlgorithms: hk.algos,
 	}
-	cfg.KeyExchanges = kexAlgorithms
+	cfg.KeyExchanges = s.kex
+	cfg.Ciphers = s.ciphers
+	cfg.MACs = s.macs
 	sc, chans, reqs, err := ssh.NewClientConn(tap, hk.addr, cfg)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -318,7 +325,13 @@ func sessionBind(tap *kexTap, key ssh.PublicKey, sid []byte) (agent.Bind, error)
 func handshakeError(err error, s settings, notes []string) error {
 	var uh *UnknownHostError
 	var hk *HostKeyError
+	var ne *ssh.AlgorithmNegotiationError
 	switch {
+	case errors.As(err, &ne):
+		// A server with no post-quantum key exchange ends here. It is not
+		// a fault to retry with weaker settings (ssh.md §4.2).
+		return fmt.Errorf("%s port %d: no common algorithm for %s: the server offers %s; mosey's own SSH accepts only %s",
+			s.host, s.port, ne.What, methods(ne.RequestedAlgorithms), methods(ne.SupportedAlgorithms))
 	case errors.As(err, &uh):
 		return uh
 	case errors.As(err, &hk):
@@ -333,6 +346,19 @@ func handshakeError(err error, s settings, notes []string) error {
 		return errors.New(msg)
 	}
 	return fmt.Errorf("%s port %d: %w", s.host, s.port, err)
+}
+
+// methods is a KEXINIT name-list for a message, with no pseudo-method:
+// ext-info-c and ext-info-s [RFC 8308 §2.1], and the strict key
+// exchange markers [ssh: PROTOCOL, "strict key exchange"]. They name no algorithm.
+func methods(names []string) string {
+	var out []string
+	for _, n := range names {
+		if !strings.HasPrefix(n, "ext-info-") && !strings.HasPrefix(n, "kex-strict-") {
+			out = append(out, n)
+		}
+	}
+	return strings.Join(out, ",")
 }
 
 // session runs the exec request on one session channel, with no pty, no

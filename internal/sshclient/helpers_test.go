@@ -3,6 +3,7 @@ package sshclient
 import (
 	"bytes"
 	"context"
+	"crypto"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/pem"
@@ -53,6 +54,21 @@ func relay(addr string) int {
 	return 0
 }
 
+// newCompositeKey is a fresh ssh-mldsa44-ed25519 key: its signer and its
+// private key [draft-ietf-sshm-composite-sigs].
+func newCompositeKey(t testing.TB) (ssh.Signer, *ssh.CompositePrivateKey) {
+	t.Helper()
+	priv, err := ssh.GenerateCompositeKey(ssh.KeyAlgoMLDSA44Ed25519)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := ssh.NewSignerFromKey(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, priv
+}
+
 // newKey is a fresh Ed25519 key: its signer and its private key.
 func newKey(t testing.TB) (ssh.Signer, ed25519.PrivateKey) {
 	t.Helper()
@@ -80,7 +96,7 @@ func authorizedLine(k ssh.PublicKey) string { return string(ssh.MarshalAuthorize
 
 // privateKeyFile writes key as an OpenSSH private key file, encrypted
 // when passphrase is not empty.
-func privateKeyFile(t *testing.T, dir, name string, key ed25519.PrivateKey, passphrase string) string {
+func privateKeyFile(t *testing.T, dir, name string, key crypto.PrivateKey, passphrase string) string {
 	t.Helper()
 	var b *pem.Block
 	var err error
@@ -116,6 +132,10 @@ type testServer struct {
 	requests  []string // every session request type, in order
 	dials     int
 	hostAlgo  string // the host key algorithm the key exchange chose
+	algos     ssh.NegotiatedAlgorithms
+	// kex, when set, are the server's key exchange methods in place of
+	// the x/crypto defaults.
+	kex []string
 }
 
 func echoHandler(status int) serverHandler {
@@ -148,6 +168,7 @@ func (s *testServer) serve(conn net.Conn) {
 	for _, k := range s.hostKeys {
 		cfg.AddHostKey(k)
 	}
+	cfg.KeyExchanges = s.kex
 	sc, chans, reqs, err := ssh.NewServerConn(conn, cfg)
 	if err != nil {
 		return
@@ -157,6 +178,7 @@ func (s *testServer) serve(conn net.Conn) {
 	s.sessionID = sc.SessionID()
 	if a, ok := sc.Conn.(ssh.AlgorithmsConnMetadata); ok {
 		s.hostAlgo = a.Algorithms().HostKey
+		s.algos = a.Algorithms()
 	}
 	s.mu.Unlock()
 	go ssh.DiscardRequests(reqs)
@@ -326,7 +348,7 @@ func (s *syncBuffer) String() string {
 
 // keyringAgent is a throwaway in-process agent holding keys: never the
 // user's agent (CLAUDE.md).
-func keyringAgent(t *testing.T, keys ...ed25519.PrivateKey) func() (net.Conn, error) {
+func keyringAgent(t *testing.T, keys ...crypto.PrivateKey) func() (net.Conn, error) {
 	t.Helper()
 	dial, _ := recordingAgent(t, keys...)
 	return dial
@@ -348,7 +370,7 @@ func (l *bindLog) all() [][]byte {
 // recordingAgent is keyringAgent, and it keeps the contents of each
 // session-bind@openssh.com it is sent. It answers success, as OpenSSH's
 // agent does.
-func recordingAgent(t *testing.T, keys ...ed25519.PrivateKey) (func() (net.Conn, error), *bindLog) {
+func recordingAgent(t *testing.T, keys ...crypto.PrivateKey) (func() (net.Conn, error), *bindLog) {
 	t.Helper()
 	kr := sshagent.NewKeyring()
 	for _, k := range keys {

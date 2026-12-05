@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -43,9 +44,16 @@ func (h *hostKeys) acceptedKey() ssh.PublicKey {
 type UnknownHostError struct {
 	Host  string
 	Files []string
+	// Types are the key types that known_hosts lists for the host, when
+	// none of them is in ssh.md §5.2's table: an ssh-rsa key, say.
+	Types []string
 }
 
 func (e *UnknownHostError) Error() string {
+	if len(e.Types) > 0 {
+		return fmt.Sprintf("no usable host key for %s: known_hosts lists only %s, which mosey's own SSH does not accept",
+			e.Host, strings.Join(e.Types, ", "))
+	}
 	if len(e.Files) == 0 {
 		return fmt.Sprintf("no known host key for %s: no known_hosts file exists", e.Host)
 	}
@@ -79,11 +87,13 @@ func loadHostKeys(host, name string, port int, files []string) (*hostKeys, error
 		return nil, err
 	}
 	h := &hostKeys{check: check, files: present, addr: net.JoinHostPort(name, strconv.Itoa(port)), host: host}
+	var types []string
 	if check != nil {
-		h.algos = HostKeyAlgorithms(check, h.addr)
+		types = knownKeyTypes(check, h.addr)
+		h.algos = algorithmsFor(types)
 	}
 	if len(h.algos) == 0 {
-		return nil, &UnknownHostError{Host: host, Files: present}
+		return nil, &UnknownHostError{Host: host, Files: present, Types: types}
 	}
 	return h, nil
 }
@@ -121,19 +131,24 @@ func (h *hostKeys) callback(_ string, _ net.Addr, key ssh.PublicKey) error {
 func where(k knownhosts.KnownKey) string { return k.Filename + ":" + strconv.Itoa(k.Line) }
 
 // keyAlgorithms is ssh.md §5.2's table, in its order: the signature
-// algorithms for each key type. ssh-rsa keys sign with SHA-2 only, never
-// SHA-1 (ssh.md §4.3; RFC 8332).
+// algorithms for each key type. The post-quantum composite comes first,
+// so a host that known_hosts lists with it signs with it
+// [draft-ietf-sshm-composite-sigs]. There is no ssh-rsa row: no host
+// Dan reaches with mosey has only an RSA key, and the one RSA host, the
+// modem, is refused anyway (ssh.md §3.8). There is no certificate row: a
+// host certificate needs @cert-authority, which mosey does not use
+// (ssh.md §5.1).
 var keyAlgorithms = []struct {
 	keyType string
 	algos   []string
 }{
+	{ssh.KeyAlgoMLDSA44Ed25519, []string{ssh.KeyAlgoMLDSA44Ed25519}},
 	{ssh.KeyAlgoED25519, []string{ssh.KeyAlgoED25519}},
 	{ssh.KeyAlgoECDSA256, []string{ssh.KeyAlgoECDSA256}},
 	{ssh.KeyAlgoECDSA384, []string{ssh.KeyAlgoECDSA384}},
 	{ssh.KeyAlgoECDSA521, []string{ssh.KeyAlgoECDSA521}},
 	{ssh.KeyAlgoSKED25519, []string{ssh.KeyAlgoSKED25519}},
 	{ssh.KeyAlgoSKECDSA256, []string{ssh.KeyAlgoSKECDSA256}},
-	{ssh.KeyAlgoRSA, []string{ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256}},
 }
 
 // HostKeyAlgorithms is the HostKeyAlgorithms for addr from what check
@@ -145,6 +160,12 @@ var keyAlgorithms = []struct {
 // its algorithms, in the order of the table, with no duplicates. An empty
 // result is an unknown host.
 func HostKeyAlgorithms(check ssh.HostKeyCallback, addr string) []string {
+	return algorithmsFor(knownKeyTypes(check, addr))
+}
+
+// knownKeyTypes is the type of each key that check accepts for addr, in
+// the order of the files, with no duplicates (HostKeyAlgorithms).
+func knownKeyTypes(check ssh.HostKeyCallback, addr string) []string {
 	_, probe, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		return nil
@@ -157,20 +178,26 @@ func HostKeyAlgorithms(check ssh.HostKeyCallback, addr string) []string {
 	if err := check(addr, anyRemote, pub); !errors.As(err, &ke) {
 		return nil
 	}
-	have := map[string]bool{}
+	var types []string
 	for _, k := range ke.Want {
 		// Want also has a key that is listed for the host and revoked
 		// elsewhere [x/crypto]. Its type must not lead the list: the
 		// server would then show the revoked key, and fail, when it has
 		// another key that known_hosts accepts.
 		// A type already found needs no second check.
-		if !have[k.Key.Type()] && check(addr, anyRemote, k.Key) == nil {
-			have[k.Key.Type()] = true
+		if !slices.Contains(types, k.Key.Type()) && check(addr, anyRemote, k.Key) == nil {
+			types = append(types, k.Key.Type())
 		}
 	}
+	return types
+}
+
+// algorithmsFor maps key types to their algorithms, in the order of the
+// table. A type that is not in the table gives none.
+func algorithmsFor(types []string) []string {
 	var out []string
 	for _, row := range keyAlgorithms {
-		if have[row.keyType] {
+		if slices.Contains(types, row.keyType) {
 			out = append(out, row.algos...)
 		}
 	}

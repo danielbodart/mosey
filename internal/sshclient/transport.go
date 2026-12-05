@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -62,7 +63,32 @@ func (t Transport) Resolve(_ context.Context, dest string, o bootstrap.SSHOption
 	if err != nil {
 		return nil, &bootstrap.ResolveError{Stderr: []byte("mosey: " + err.Error() + "\n"), Err: err}
 	}
-	return toConfig(r), nil
+	c := toConfig(r)
+	for _, l := range algorithmLists {
+		value := l.value(r)
+		got := sshconfig.Algorithms(value, l.accepted)
+		if len(got) == 0 {
+			// A config that leaves no algorithm stops this host only, with
+			// its name, as a refused directive does (ssh.md §3.9).
+			err := fmt.Errorf("%s %s for %s leaves no algorithm that mosey's own SSH accepts (%s)",
+				l.directive, value, r.Host, strings.Join(l.accepted, ","))
+			return nil, &bootstrap.ResolveError{Stderr: []byte("mosey: " + err.Error() + "\n"), Err: err}
+		}
+		c[l.key] = []string{strings.Join(got, ",")}
+	}
+	return c, nil
+}
+
+// algorithmLists are the directives of ssh.md §3.9: each with the key ssh
+// -G prints it under, and mosey's own list (ssh.md §4.2).
+var algorithmLists = []struct {
+	directive, key string
+	value          func(sshconfig.Resolved) string
+	accepted       []string
+}{
+	{"KexAlgorithms", "kexalgorithms", func(r sshconfig.Resolved) string { return r.KexAlgorithms }, kexAlgorithms},
+	{"Ciphers", "ciphers", func(r sshconfig.Resolved) string { return r.Ciphers }, ciphers},
+	{"MACs", "macs", func(r sshconfig.Resolved) string { return r.MACs }, macs},
 }
 
 // toConfig is ssh.md §2.4's table. identityagent and hostkeyalias are
@@ -125,6 +151,9 @@ type settings struct {
 	proxyCommand   string
 	identityAgent  string // as ssh -G prints it; "" is not set
 	hostKeyAlias   string // "" is not set
+	// kex, ciphers and macs are ssh.md §3.9's lists; mosey's own
+	// lists when the Config has none.
+	kex, ciphers, macs []string
 }
 
 // fromConfig reads the Config back. It is the client's own Config, but a
@@ -159,6 +188,21 @@ func fromConfig(c bootstrap.Config) (settings, error) {
 			return settings{}, fmt.Errorf("the config's connecttimeout %q is not a number of seconds", t)
 		}
 		s.connectTimeout = time.Duration(n) * time.Second
+	}
+	lists := []*[]string{&s.kex, &s.ciphers, &s.macs}
+	for i, l := range algorithmLists {
+		*lists[i] = l.accepted
+		v, ok := c[l.key]
+		if !ok {
+			continue
+		}
+		names := strings.Split(strings.Join(v, ","), ",")
+		for _, n := range names {
+			if !slices.Contains(l.accepted, n) {
+				return settings{}, fmt.Errorf("the config's %s %q is not one that mosey's own SSH accepts", l.key, n)
+			}
+		}
+		*lists[i] = names
 	}
 	for _, k := range []string{"userknownhostsfile", "globalknownhostsfile"} {
 		for _, f := range strings.Fields(c.Get(k)) {

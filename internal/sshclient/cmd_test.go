@@ -2,6 +2,8 @@ package sshclient
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
 	"errors"
@@ -108,10 +110,51 @@ func TestARevokedHostKeyFails(t *testing.T) {
 	}
 }
 
-// A server with an Ed25519 key and an RSA key, where known_hosts lists
-// only the RSA key, connects: HostKeyAlgorithms asks for RSA (plan §5,
-// ssh.md §5.2).
+// A server with an Ed25519 key and an ECDSA key, where known_hosts lists
+// only the ECDSA key, connects: HostKeyAlgorithms asks for ECDSA (plan
+// §5, ssh.md §5.2).
 func TestAServerWithAnotherPreferredKeyTypeConnectsByTheKnownType(t *testing.T) {
+	f := newFixture(t)
+	ek, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	es, err := ssh.NewSignerFromKey(ek)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.server.hostKeys = []ssh.Signer{f.hostKey, es}
+	writeFile(t, f.dir, "known_hosts", "127.0.0.1 "+authorizedLine(es.PublicKey()))
+	if r := run(t, f.server.transport(t), f.config, bootstrap.ExecRequest{Remote: "true"}, ""); r.status != 0 {
+		t.Fatalf("got %+v", r)
+	}
+	f.server.mu.Lock()
+	defer f.server.mu.Unlock()
+	if f.server.hostAlgo != ssh.KeyAlgoECDSA256 {
+		t.Fatalf("the host key algorithm was %q", f.server.hostAlgo)
+	}
+}
+
+// A server with an Ed25519 key and an ssh-mldsa44-ed25519 key, both in
+// known_hosts, signs with the post-quantum composite (ssh.md §5.2).
+func TestAPostQuantumHostKeyIsPreferredWhenKnownHostsListsIt(t *testing.T) {
+	f := newFixture(t)
+	pq, _ := newCompositeKey(t)
+	f.server.hostKeys = []ssh.Signer{f.hostKey, pq}
+	writeFile(t, f.dir, "known_hosts", "127.0.0.1 "+authorizedLine(f.hostKey.PublicKey())+"127.0.0.1 "+authorizedLine(pq.PublicKey()))
+	if r := run(t, f.server.transport(t), f.config, bootstrap.ExecRequest{Remote: "true"}, ""); r.status != 0 {
+		t.Fatalf("got %+v", r)
+	}
+	f.server.mu.Lock()
+	defer f.server.mu.Unlock()
+	if f.server.hostAlgo != ssh.KeyAlgoMLDSA44Ed25519 {
+		t.Fatalf("the host key algorithm was %q", f.server.hostAlgo)
+	}
+}
+
+// A host that known_hosts lists only with an RSA key fails before the
+// dial, and the message says why (ssh.md §5.2).
+func TestAHostKnownOnlyByAnRSAKeyIsRefused(t *testing.T) {
 	f := newFixture(t)
 	rk, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -121,15 +164,42 @@ func TestAServerWithAnotherPreferredKeyTypeConnectsByTheKnownType(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.server.hostKeys = []ssh.Signer{f.hostKey, rs}
+	f.server.hostKeys = []ssh.Signer{rs}
 	writeFile(t, f.dir, "known_hosts", "127.0.0.1 "+authorizedLine(rs.PublicKey()))
+	r := run(t, f.server.transport(t), f.config, bootstrap.ExecRequest{Remote: "true"}, "")
+	want := "mosey: ssh: no usable host key for box: known_hosts lists only ssh-rsa, which mosey's own SSH does not accept\n"
+	if r.status != StatusFailed || r.stderr != want {
+		t.Fatalf("got %+v", r)
+	}
+	if f.server.dials != 0 {
+		t.Fatalf("dialled %d times", f.server.dials)
+	}
+}
+
+// The connection uses the post-quantum key exchange and a 256-bit AEAD
+// cipher, in each direction (ssh.md §4.2).
+func TestTheConnectionIsPostQuantum(t *testing.T) {
+	f := newFixture(t)
 	if r := run(t, f.server.transport(t), f.config, bootstrap.ExecRequest{Remote: "true"}, ""); r.status != 0 {
 		t.Fatalf("got %+v", r)
 	}
 	f.server.mu.Lock()
 	defer f.server.mu.Unlock()
-	if f.server.hostAlgo != ssh.KeyAlgoRSASHA512 {
-		t.Fatalf("the host key algorithm was %q", f.server.hostAlgo)
+	a := f.server.algos
+	if a.KeyExchange != ssh.KeyExchangeMLKEM768X25519 || a.Read.Cipher != ssh.CipherAES256GCM || a.Write.Cipher != ssh.CipherAES256GCM {
+		t.Fatalf("negotiated %+v", a)
+	}
+}
+
+// A server with no post-quantum key exchange is refused, with no
+// classical fallback, and the message names both lists (ssh.md §4.2).
+func TestAServerWithNoPostQuantumKeyExchangeIsRefused(t *testing.T) {
+	f := newFixture(t)
+	f.server.kex = []string{ssh.KeyExchangeCurve25519, ssh.KeyExchangeECDHP256}
+	r := run(t, f.server.transport(t), f.config, bootstrap.ExecRequest{Remote: "true"}, "")
+	want := "mosey: ssh: box port 22: no common algorithm for key exchange: the server offers curve25519-sha256,curve25519-sha256@libssh.org,ecdh-sha2-nistp256;"
+	if r.status != StatusFailed || !strings.HasPrefix(r.stderr, want) || !strings.HasSuffix(r.stderr, "accepts only mlkem768x25519-sha256\n") {
+		t.Fatalf("got %+v", r)
 	}
 }
 

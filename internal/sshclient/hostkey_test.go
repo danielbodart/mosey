@@ -21,8 +21,9 @@ import (
 )
 
 // HostKeyAlgorithms lists the algorithms of the keys known_hosts accepts
-// for the host, in the order of ssh.md §5.2's table; RSA is SHA-2 only.
-// A revoked key, a key for another host and a CA key give none.
+// for the host, in the order of ssh.md §5.2's table: the post-quantum
+// composite first. An RSA key, a revoked key, a key for another host and
+// a CA key give none.
 func TestHostKeyAlgorithmsComeFromTheKeysKnownHostsAcceptsForTheHost(t *testing.T) {
 	ed, _ := newKey(t)
 	revoked, _ := newKey(t)
@@ -34,12 +35,14 @@ func TestHostKeyAlgorithmsComeFromTheKeysKnownHostsAcceptsForTheHost(t *testing.
 	ek, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	es, _ := ssh.NewSignerFromKey(ek)
 	ca, _ := newKey(t)
+	pq, _ := newCompositeKey(t)
 	line := func(k ssh.Signer) string { return authorizedLine(k.PublicKey()) }
 	dir := t.TempDir()
 	file := writeFile(t, dir, "known_hosts",
 		"[h]:2222 "+line(rs)+
 			knownhosts.HashHostname("[h]:2222")+" "+line(ed)+
 			"[h]:2222 "+line(revoked)+
+			"[h]:2222 "+line(pq)+
 			"@revoked * "+line(revoked)+
 			"other "+line(es)+
 			"@cert-authority * "+line(ca))
@@ -48,7 +51,7 @@ func TestHostKeyAlgorithmsComeFromTheKeysKnownHostsAcceptsForTheHost(t *testing.
 		t.Fatal(err)
 	}
 	got := HostKeyAlgorithms(check, "h:2222")
-	want := []string{ssh.KeyAlgoED25519, ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256}
+	want := []string{ssh.KeyAlgoMLDSA44Ed25519, ssh.KeyAlgoED25519}
 	if !slices.Equal(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
@@ -65,7 +68,9 @@ func TestHostKeyAlgorithmsComeFromTheKeysKnownHostsAcceptsForTheHost(t *testing.
 // knownhosts reads, found with no knownhosts code.
 func fileKeys(data []byte) []ssh.PublicKey {
 	var keys []ssh.PublicKey
-	for _, f := range bytes.Fields(data) {
+	// Only a space, a tab and a new line split fields: base64 decoding
+	// skips a \r inside a key, and knownhosts reads such a key.
+	for _, f := range bytes.FieldsFunc(data, func(r rune) bool { return r == ' ' || r == '\t' || r == '\n' }) {
 		blob, err := base64.StdEncoding.DecodeString(string(f))
 		if err != nil {
 			continue
@@ -86,13 +91,23 @@ func FuzzHostKeyAlgorithms(f *testing.F) {
 	ed, _ := newKey(f)
 	ek, _ := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	es, _ := ssh.NewSignerFromKey(ek)
+	pq, _ := newCompositeKey(f)
+	rk, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		f.Fatal(err)
+	}
+	rs, _ := ssh.NewSignerFromKey(rk)
 	edLine := authorizedLine(ed.PublicKey())
 	esLine := authorizedLine(es.PublicKey())
+	pqLine := authorizedLine(pq.PublicKey())
+	rsLine := authorizedLine(rs.PublicKey())
 	f.Add([]byte("h "+edLine), "h", uint16(22))
 	f.Add([]byte("[h]:2222 "+edLine+"h,*.lan "+esLine), "x.lan", uint16(2222))
 	f.Add([]byte("@revoked * "+edLine+"h "+edLine+"h "+esLine), "h", uint16(22))
 	f.Add([]byte(knownhosts.HashHostname("h")+" "+esLine+"@cert-authority h "+edLine), "h", uint16(22))
 	f.Add([]byte("!h,* "+edLine+"#h "+esLine+"\nbad line\n"), "g", uint16(22))
+	f.Add([]byte("h "+rsLine+"h "+pqLine+"@revoked * "+pqLine), "h", uint16(22))
+	f.Add([]byte("h "+edLine+"h "+pqLine), "h", uint16(22))
 	dir := f.TempDir()
 	f.Fuzz(func(t *testing.T, data []byte, host string, port uint16) {
 		if len(data) > 1<<16 || len(host) > 256 {

@@ -51,13 +51,14 @@ interface so it can be replaced or forked.
   ./cmd/...` does not list it). It is a direct requirement in `go.mod`
   only because that test imports it.
 
-### `golang.org/x/crypto` v0.59.0
+### `golang.org/x/crypto` v0.60.0
 
 ChaCha20-Poly1305, the packet AEAD (D20). The standard library has it only
 internally. Audited by Trail of Bits in 2025 with the rest of Go's crypto.
 
-The agent slice (D25, `agent.md` §2) also uses two of its SSH packages,
-client side only, to check the session-bind before replaying it:
+mosey also uses its SSH packages, client side only. The agent slice (D25,
+`agent.md` §2) uses two of them to check the session-bind before it
+replays it:
 
 - **`golang.org/x/crypto/ssh`**: `ParsePublicKey`, `Unmarshal` and
   `PublicKey.Verify`, in `internal/agent`'s `ParseBind`, to parse the
@@ -74,13 +75,31 @@ client side only, to check the session-bind before replaying it:
   bind's host key against the user's `known_hosts` files, the ones the
   ssh config names, so a bind is replayed only for a host the connection
   trusted. It reads local files the user owns, not the network.
+- **`golang.org/x/crypto/ssh` client and `ssh/agent` client**: mosey's
+  own SSH (`internal/sshclient`, `docs/spec/ssh.md` §4). It is the only
+  SSH since 2026-12-03 (D6, amended).
 
-Neither package was in the scope of the 2025 audit above, which covered
+None of these packages was in the scope of the 2025 audit above, which covered
 the standard library's crypto; they are maintained by the Go team in the
-same module. mosey calls only the functions listed: the `ssh` package's
-client and server are part of the package but never called, and its
-`agent` subpackage is not imported. The agent protocol mosey relays is
-opaque bytes, never parsed by these packages.
+same module. The `ssh` server is never called outside tests. The agent
+protocol that mosey relays is opaque bytes, never parsed by these
+packages.
+
+**New and unaudited in v0.60.0:** the post-quantum composite signature
+`ssh-mldsa44-ed25519` (ML-DSA-44 with Ed25519) and its certificate,
+`ssh-mldsa44-ed25519-cert` [draft-ietf-sshm-composite-sigs-01]. mosey
+uses it for host keys and user keys (`ssh.md` §4.3, §5.2). The code is
+new in this release (tagged 2026-12-04), and no audit covers it. The
+draft is not yet an RFC, so the wire format can change. It matches
+OpenSSH 10.6p2: a test logs in to a real sshd with keys of this type
+from OpenSSH's `ssh-keygen`. The ML-DSA itself is the standard library's
+`crypto/mldsa`. x/crypto builds it only with Go 1.27 or later and not
+in the `fips140v1.0` mode; mosey builds with Go 1.27. Revisit when the
+draft becomes an RFC, and include it in the external security review
+before 1.0 (PLAN §6.5).
+
+The key exchange is `mlkem768x25519-sha256` only (`ssh.md` §4.2). Its
+ML-KEM is the standard library's `crypto/mlkem`.
 
 ### `golang.org/x/sys` v0.50.0
 
@@ -104,7 +123,8 @@ keep in step by hand. `internal/emu`'s
 `TestPredictionWidthsAgreeWithTheEmulator` checks every code point the
 client predicts against the server's emulator: they agree on all 152,580.
 
-The version is the one `golang.org/x/crypto` v0.59.0 already required.
+The version is the one `golang.org/x/crypto` v0.59.0 already required,
+and v0.60.0 requires the same.
 Naming it directly brings its own `go.mod` into the graph, which moved
 the indirect `golang.org/x/sync` from v0.22.0 to v0.25.0 (ultraviolet's
 `errgroup`, emu role only).

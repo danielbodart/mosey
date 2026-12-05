@@ -1,0 +1,4 @@
+go test fuzz v1
+[]byte("0 ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBE\rgBcHkU4ZoZ7Lfx2fgsFPtFOmQ6Ay5nWKdW2OTV9R9nH9vhmkkov694hkwcz6bZQiCwQ74Z6RELdeioj/GkirderYADUiGj9kVnOV59UaIerrSrQmA7CAJFkQ7ezp2glg==")
+string("0")
+uint16(22)

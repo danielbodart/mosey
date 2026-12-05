@@ -83,7 +83,7 @@ func kexOver(t *testing.T, kex string, hostKey ssh.Signer) (tap *kexTap, accepte
 
 // The tap's verified signature is the one the x/crypto server made, for
 // each key exchange method of ssh.md §4.2 and for group exchange, whose
-// reply is message 33 (ssh.md §6.3). Ed25519 and RSA PKCS #1 v1.5
+// reply is message 33 (ssh.md §6.3), and for a post-quantum host key. Ed25519 and RSA PKCS #1 v1.5
 // signatures are deterministic [RFC 8032 §5.1.6, RFC 8017 §8.2], so the
 // test signs the session identifier with the server's key and compares.
 func TestTheTapsSignatureIsTheServersForEachKeyExchange(t *testing.T) {
@@ -108,6 +108,23 @@ func TestTheTapsSignatureIsTheServersForEachKeyExchange(t *testing.T) {
 			}
 		})
 	}
+	// An ML-DSA signature is hedged, not deterministic [FIPS 204 §3.4],
+	// so the test checks the tap's signature against the key instead.
+	t.Run("an ssh-mldsa44-ed25519 host key", func(t *testing.T) {
+		pq, _ := newCompositeKey(t)
+		tap, accepted, sid, _ := kexOver(t, ssh.KeyExchangeMLKEM768X25519, pq)
+		sig, err := tap.signature(accepted, sid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got ssh.Signature
+		if err := ssh.Unmarshal(sig, &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.Format != ssh.KeyAlgoMLDSA44Ed25519 || pq.PublicKey().Verify(sid, &got) != nil {
+			t.Errorf("the tap's signature (%s) is not the server's", got.Format)
+		}
+	})
 	t.Run("an RSA host key", func(t *testing.T) {
 		priv, err := rsa.GenerateKey(rand.Reader, 2048)
 		if err != nil {
