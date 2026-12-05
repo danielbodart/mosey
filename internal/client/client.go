@@ -149,6 +149,11 @@ func Run(ctx context.Context, o Options) error {
 	if k, ok := o.Terminal.(terminal.KittyProber); ok {
 		caps.KittyKeys = k.KittyKeys()
 	}
+	// And if it takes program status (OSC 7501): only then are the
+	// session's records written to it (docs/spec/screen.md §8.4 item 7a).
+	if p, ok := o.Terminal.(terminal.StatusProber); ok {
+		caps.ProgramStatus = p.ProgramStatus()
+	}
 	b := &spawn{
 		ssh: o.SSH,
 		line: bootstrap.ClientLine{

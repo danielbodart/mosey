@@ -117,11 +117,11 @@ func TestOnlyTheFirstAnswerOfTheSixteenCounts(t *testing.T) {
 }
 
 // The query asks for all 18 colours, one sequence each, then the kitty
-// keyboard flags, and DA1 last.
-func TestTheQueryAsksForEighteenColoursTheKittyFlagsThenDA1(t *testing.T) {
+// keyboard flags, then the program-status probe, and DA1 last.
+func TestTheQueryAsksForEighteenColoursTheKittyFlagsProgramStatusThenDA1(t *testing.T) {
 	q := string(colorQuery)
-	if strings.Count(q, "\x1b]") != 18 || !strings.HasSuffix(q, "\x1b[c") ||
-		!strings.HasSuffix(q, "\x1b[?u\x1b[c") ||
+	if strings.Count(q, "\x1b]") != 19 || !strings.HasSuffix(q, "\x1b[c") ||
+		!strings.HasSuffix(q, "\x1b[?u\x1b]7501;?\x1b\\\x1b[c") ||
 		!strings.Contains(q, "\x1b]4;15;?\x1b\\") || !strings.HasPrefix(q, "\x1b]10;?\x1b\\\x1b]11;?\x1b\\") {
 		t.Fatalf("query %q", q)
 	}
@@ -135,6 +135,7 @@ func FuzzParseColorReplies(f *testing.F) {
 	f.Add([]byte(answers(sample(), "\x1b\\")), []byte("ls"), []byte{1, 2, 3})
 	f.Add([]byte("\x1b]11;rgb:ffff/ffff/ffff\x07\x1b[A\x1b[?62c"), []byte("\x1b"), []byte{})
 	f.Add([]byte("\x1b]4;15;rgb:f/f/f\x1b\\\x1b[?1;2c"), []byte("\x1b[B"), []byte{0xff, 0, 0x80})
+	f.Add([]byte("\x1b[?0u\x1b]7501;?:states=idle\x1b\\\x1b[?62c"), []byte("q"), []byte{1})
 	f.Fuzz(func(t *testing.T, b, keys, rgb []byte) {
 		for _, final := range []bool{false, true} {
 			c, _, typed, done := parseColorReplies(b, final)
@@ -186,15 +187,46 @@ func subsequence(a, b []byte) bool {
 // A terminal with kitty keys answers CSI ? flags u before DA1; one
 // without answers only DA1, so no wait decides it (G17).
 func TestAKittyAnswerBeforeDA1SaysTheTerminalHasKittyKeys(t *testing.T) {
-	c, kitty, typed, done := parseColorReplies([]byte("x\x1b[?0u\x1b[?62c"), false)
-	if !done || !kitty || string(typed) != "x" || c.Known() {
-		t.Fatalf("done %v, kitty %v, typed %q", done, kitty, typed)
+	c, f, typed, done := parseColorReplies([]byte("x\x1b[?0u\x1b[?62c"), false)
+	if !done || !f.kitty || f.status || string(typed) != "x" || c.Known() {
+		t.Fatalf("done %v, found %+v, typed %q", done, f, typed)
 	}
-	_, kitty, _, done = parseColorReplies([]byte("\x1b[?62c"), false)
-	if !done || kitty {
-		t.Fatalf("only DA1: done %v, kitty %v", done, kitty)
+	_, f, _, done = parseColorReplies([]byte("\x1b[?62c"), false)
+	if !done || f.kitty {
+		t.Fatalf("only DA1: done %v, found %+v", done, f)
 	}
 	if _, _, _, done := parseColorReplies([]byte("\x1b[?1"), false); done {
 		t.Fatal("a cut-off kitty answer is done")
+	}
+}
+
+// A terminal that takes program status answers the probe before DA1,
+// with or without revision 0.4's lists; one without answers only DA1, so
+// no wait decides it (bootstrap.md §6.2.1).
+func TestAProgramStatusAnswerBeforeDA1SaysTheTerminalTakesIt(t *testing.T) {
+	for _, in := range []string{
+		"\x1b]7501;?\x1b\\\x1b[?62c",
+		"\x1b]7501;?\a\x1b[?62c",
+		"\x1b]7501; ? :states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\\x1b[?62c",
+		"x\x1b]11;rgb:0/0/0\x1b\\\x1b[?0u\x1b]7501;?\x1b\\y\x1b[?62c",
+	} {
+		_, f, typed, done := parseColorReplies([]byte(in), false)
+		if !done || !f.status || strings.ContainsAny(string(typed), "\x1b7") {
+			t.Errorf("%q: done %v, found %+v, typed %q", in, done, f, typed)
+		}
+	}
+	for _, in := range []string{
+		"\x1b[?62c",
+		"\x1b]7501;state=working\x1b\\\x1b[?62c",
+		"\x1b]7501;?x\x1b\\\x1b[?62c",
+		"\x1b]750;?\x1b\\\x1b[?62c",
+	} {
+		if _, f, _, done := parseColorReplies([]byte(in), false); !done || f.status {
+			t.Errorf("%q: done %v, found %+v", in, done, f)
+		}
+	}
+	// Cut off, it waits for the rest.
+	if _, _, _, done := parseColorReplies([]byte("\x1b]7501;?"), false); done {
+		t.Fatal("a cut-off answer is done")
 	}
 }

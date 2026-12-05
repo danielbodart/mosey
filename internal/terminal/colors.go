@@ -31,6 +31,13 @@ const (
 	ColorWait = time.Second
 )
 
+// StatusProber is a Terminal that can say if it takes program status,
+// OSC 7501 (docs/spec/screen.md §4.11): then the client writes the
+// session's records to it. If not, it writes none.
+type StatusProber interface {
+	ProgramStatus() bool
+}
+
 // KittyProber is a Terminal that can say if it supports the kitty
 // keyboard protocol (docs/plans/gui-and-platforms.md G17 (2)): then the
 // client sets the program's flags in it, and forwards the codes it sends.
@@ -41,12 +48,14 @@ type KittyProber interface {
 
 // colorQuery asks for the foreground (OSC 10), the background (OSC 11)
 // and palette 0..15 (OSC 4), one sequence each, then for the kitty
-// keyboard flags (CSI ? u), then for DA1: the terminal answers in order
-// and always answers DA1, so its answer marks the end, and a terminal that
-// knows no OSC colour query or kitty keys costs no wait. A terminal
-// without kitty keys answers only DA1, so the order decides the kitty
-// question with no timeout (kitty's keyboard-protocol document,
-// "Detection of support for this protocol"; G17).
+// keyboard flags (CSI ? u), then the program-status probe (OSC 7501 ; ?),
+// then for DA1: the terminal answers in order and always answers DA1, so
+// its answer marks the end, and a terminal that knows no OSC colour query,
+// kitty keys or program status costs no wait. A terminal without kitty
+// keys or program status does not answer that query, so the order decides
+// each question with no timeout (kitty's keyboard-protocol document,
+// "Detection of support for this protocol"; G17; the Program Status
+// Protocol 0.4, "Feature detection").
 var colorQuery = func() []byte {
 	b := []byte("\x1b]10;?\x1b\\\x1b]11;?\x1b\\")
 	for i := range 16 {
@@ -54,7 +63,7 @@ var colorQuery = func() []byte {
 		b = appendDec(b, i)
 		b = append(b, ";?\x1b\\"...)
 	}
-	return append(b, "\x1b[?u\x1b[c"...)
+	return append(b, "\x1b[?u\x1b]7501;?\x1b\\\x1b[c"...)
 }()
 
 func appendDec(b []byte, n int) []byte {
@@ -68,19 +77,30 @@ const (
 	esc = 0x1b
 	bel = 0x07
 	// maxOSC is the longest OSC answer the parser waits for the end of:
-	// an answer is at most 27 bytes, so a longer run is not one.
-	maxOSC = 64
+	// a colour answer is at most 27 bytes, and a program-status answer
+	// with both of revision 0.4's lists under 100, so a longer run is not
+	// one (bootstrap.md §6.2.1) [derived].
+	maxOSC = 256
 )
 
+// features is what the terminal said it supports, from the same query as
+// its colours.
+type features struct {
+	// kitty: it answered the kitty keyboard query (G17).
+	kitty bool
+	// status: it answered the program-status probe (OSC 7501).
+	status bool
+}
+
 // parseColorReplies reads what the terminal sent after colorQuery: the
-// colours it answered, whether it answered the kitty query, the bytes
+// colours it answered, what else it supports, the bytes
 // that are not answers (keys the user typed, in order), and whether the
 // DA1 answer has come. Bytes after the DA1 answer are typed bytes too.
 //
 // While more may come (final false), a sequence cut off at the end of b
 // makes it say it is not done, so the caller reads on. Once final, such a
 // tail is typed bytes.
-func parseColorReplies(b []byte, final bool) (c screen.Colors, kitty bool, typed []byte, done bool) {
+func parseColorReplies(b []byte, final bool) (c screen.Colors, f features, typed []byte, done bool) {
 	var set [18]bool
 	for i := 0; i < len(b); {
 		if b[i] != esc {
@@ -90,7 +110,7 @@ func parseColorReplies(b []byte, final bool) (c screen.Colors, kitty bool, typed
 		}
 		if i+1 >= len(b) {
 			if !final {
-				return c, kitty, typed, false
+				return c, f, typed, false
 			}
 			typed = append(typed, b[i])
 			i++
@@ -100,7 +120,7 @@ func parseColorReplies(b []byte, final bool) (c screen.Colors, kitty bool, typed
 		case ']':
 			body, n, ok := oscAt(b[i:])
 			if !ok && n == 0 && !final {
-				return c, kitty, typed, false
+				return c, f, typed, false
 			}
 			if !ok {
 				// Not an answer: the ESC is a key, and so is the rest.
@@ -108,12 +128,16 @@ func parseColorReplies(b []byte, final bool) (c screen.Colors, kitty bool, typed
 				i++
 				continue
 			}
-			takeColor(body, &c, &set)
+			if statusAnswer(body) {
+				f.status = true
+			} else {
+				takeColor(body, &c, &set)
+			}
 			i += n
 		case '[':
 			n, answer, complete := csiAt(b[i:])
 			if !complete && !final {
-				return c, kitty, typed, false
+				return c, f, typed, false
 			}
 			if !complete {
 				typed = append(typed, b[i])
@@ -122,9 +146,9 @@ func parseColorReplies(b []byte, final bool) (c screen.Colors, kitty bool, typed
 			}
 			switch answer {
 			case da1Answer:
-				return c, kitty, append(typed, b[i+n:]...), true
+				return c, f, append(typed, b[i+n:]...), true
 			case kittyAnswer:
-				kitty = true
+				f.kitty = true
 				i += n
 				continue
 			}
@@ -136,7 +160,22 @@ func parseColorReplies(b []byte, final bool) (c screen.Colors, kitty bool, typed
 			i++
 		}
 	}
-	return c, kitty, typed, false
+	return c, f, typed, false
+}
+
+// statusAnswer says whether an OSC body is the answer to the
+// program-status probe: "7501;", then "?", alone or followed by ":" and
+// the lists revision 0.4 may add, which are not read: a terminal ignores a
+// report with a state it does not know, as one without support does.
+// Space and tab around the "?" are allowed, as around any value [Program
+// Status Protocol 0.4, Syntax, Feature detection].
+func statusAnswer(body []byte) bool {
+	rest, ok := bytes.CutPrefix(body, []byte("7501;"))
+	if !ok {
+		return false
+	}
+	first, _, _ := bytes.Cut(rest, []byte(":"))
+	return string(bytes.Trim(first, " \t")) == "?"
 }
 
 // oscAt reads an OSC string at the start of b (ESC ] … ST, ST being ESC \

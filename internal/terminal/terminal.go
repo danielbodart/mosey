@@ -49,7 +49,7 @@ type TTY struct {
 	// The answers to the query that Colors sends, once.
 	probed sync.Once
 	colors screen.Colors
-	kitty  bool
+	found  features
 
 	sigs    chan os.Signal
 	resized chan struct{}

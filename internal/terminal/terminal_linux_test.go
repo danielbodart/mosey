@@ -175,6 +175,27 @@ func TestKittyKeysComesFromTheSameQueryAsTheColours(t *testing.T) {
 	if !tty.KittyKeys() {
 		t.Error("a terminal that answered CSI ? 0 u has no kitty keys")
 	}
+	if tty.ProgramStatus() {
+		t.Error("a terminal that did not answer the probe takes program status")
+	}
+}
+
+// A terminal that answers the program-status probe takes program status,
+// from the same query as the colours (bootstrap.md §6.2.1).
+func TestProgramStatusComesFromTheSameQueryAsTheColours(t *testing.T) {
+	master, slave := openPTY(t)
+	tty, err := Open(slave, slave)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tty.Close()
+	answerAsATerminal(t, master, "", "\x1b]7501;?\x1b\\\x1b[?62;22c")
+	if !tty.ProgramStatus() {
+		t.Error("a terminal that answered OSC 7501 ; ? does not take program status")
+	}
+	if tty.KittyKeys() || tty.Colors().Known() {
+		t.Error("the probe's answer was read as another")
+	}
 }
 
 // A terminal that answers nothing at all costs ColorWait, no more, and
