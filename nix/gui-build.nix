@@ -52,4 +52,8 @@ in
   # primary selection with them (Dan, 2026-12-01). A test tool only: it
   # does not go into moseygui or the release.
   inherit (pkgs) wl-clipboard;
+  # dbus-daemon and dbus-monitor: the smoke test runs a session bus of its
+  # own and records the window's desktop notification on it (§3.1,
+  # program status). A test tool only.
+  dbus = pkgs.dbus;
 }

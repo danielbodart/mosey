@@ -43,13 +43,15 @@ screen="$HARNESS_DIR/screen"
 # and does not see sway end, so a failed run stops it here. copypid is
 # the wl-copy that holds the clipboard in the paste check, and dragpid
 # the drag source in the file drop check.
-shiftpid="" copypid="" dragpid="" drop=""
+shiftpid="" copypid="" dragpid="" drop="" buspid="" monpid=""
 
 fail() {
   [ -z "$shiftpid" ] || kill "$shiftpid" 2>/dev/null || true
   [ -z "$copypid" ] || kill "$copypid" 2>/dev/null || true
   [ -z "$dragpid" ] || kill "$dragpid" 2>/dev/null || true
   [ -z "$drop" ] || rm -rf "$drop"
+  [ -z "$monpid" ] || kill "$monpid" 2>/dev/null || true
+  [ -z "$buspid" ] || kill "$buspid" 2>/dev/null || true
   echo "gui-smoke: $*" >&2
   echo "--- screen:" >&2
   cat "$screen" >&2 2>/dev/null || true
@@ -1153,6 +1155,164 @@ waitfor "the floating window" tiled false
 waitfor "the bar after the tiling" csd
 finish
 
+# Program status (OSC 7501, §3.1), in a session of its own. A script sets
+# the records as a program does, and the key log says what the bar's mark
+# shows ("bar mark=STATE kind=... progress=... app=... label=... at=X:Y
+# r=R"). grim reads the mark's colour and saves each state.
+#   - working spins, and working with a progress shows a ring;
+#   - blocked shows a red mark, and the window title gets "! ";
+#   - while another window has the focus, blocked sends a desktop
+#     notification, and done shows a green dot;
+#   - when the window has the focus again, the done mark goes and the
+#     window closes its notification.
+# The notification goes to a session bus of the harness's own, with no
+# notification server and no service files, so nothing on the host can
+# start or answer. dbus-monitor records the call. The window's Notify
+# then fails with no server, which the key log shows; the call is what
+# is checked.
+log="$out/moseygui-status.log"
+bus="$HARNESS_DIR/notes-bus"
+cat >"$HARNESS_DIR/notes-bus.conf" <<EOF
+<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>session</type>
+  <listen>unix:path=$bus</listen>
+  <auth>EXTERNAL</auth>
+  <policy context="default">
+    <allow send_destination="*" eavesdrop="true"/>
+    <allow eavesdrop="true"/>
+    <allow own="*"/>
+  </policy>
+</busconfig>
+EOF
+# The bus and the monitor end with this script, also when a step fails
+# (fail) or a command stops it (the trap). Neither holds the script's
+# output, so a pipe from it ends when it does.
+dbus-daemon --config-file="$HARNESS_DIR/notes-bus.conf" --nofork --nopidfile >/dev/null 2>&1 &
+buspid=$!
+trap 'kill "$monpid" "$buspid" 2>/dev/null || true' EXIT
+# busup FILE: wait until FILE is there; waitfor needs moseygui running.
+busup() {
+  local deadline=$((SECONDS + 60))
+  until [ -e "$1" ]; do
+    kill -0 "$buspid" 2>/dev/null || fail "the harness's session bus ended"
+    [ "$SECONDS" -lt "$deadline" ] || fail "no $1 after 60 s"
+    sleep 0.05
+  done
+}
+busup "$bus"
+# dbus-monitor says that it monitors with its first line, the signal
+# that the bus gave it its name.
+dbus-monitor --address "unix:path=$bus" "interface='org.freedesktop.Notifications'" >"$out/moseygui-status-bus.log" 2>&1 &
+monpid=$!
+deadline=$((SECONDS + 60))
+until grep -q 'signal' "$out/moseygui-status-bus.log" 2>/dev/null; do
+  kill -0 "$monpid" 2>/dev/null || fail "dbus-monitor ended: $(cat "$out/moseygui-status-bus.log")"
+  [ "$SECONDS" -lt "$deadline" ] || fail "dbus-monitor did not start after 60 s"
+  sleep 0.05
+done
+start DBUS_SESSION_BUS_ADDRESS="unix:path=$bus"
+waitfor "the client-side bar" csd
+# markis STATE: the key log's last mark is STATE ("" for none).
+markis() { grep 'keylog: bar mark=' "$log" | tail -1 | grep -q "bar mark=$1 "; }
+# markpixel DX: grim's pixel DX pixels right of the mark's centre.
+markpixel() {
+  local x y at
+  read -r x y _ < <(rect)
+  at=$(grep 'keylog: bar mark=' "$log" | tail -1 | sed -n 's/.* at=\([0-9]*:[0-9]*\) .*/\1/p')
+  grim -g "$((x + ${at%:*} + $1)),$((y + ${at#*:})) 1x1" -t ppm - | tail -c 3 | od -An -tx1 | tr -d ' \n'
+}
+# markcolour DX RRGGBB: that pixel is RRGGBB.
+markcolour() { [ "$(markpixel "$1")" = "$2" ]; }
+# shot NAME: the window alone, saved as OUT/moseygui-status-NAME.png.
+shot() {
+  local x y w
+  read -r x y w < <(rect)
+  grim -g "$x,$y ${w}x$(($(barh) + 40))" "$out/moseygui-status-$1.png"
+}
+# swaytitle: the window title that sway shows, as a taskbar does.
+# The shell's prompt sets the title too, so only the prefix is checked.
+swaytitle() { swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(.pid? == $pid) | .name'; }
+# prefixed PREFIX: sway's title starts with PREFIX, or with none of the
+# prefixes when PREFIX is "".
+prefixed() {
+  local t
+  t=$(swaytitle)
+  case $1 in
+  "") [[ $t != "! "* && $t != "• "* && $t != "× "* ]] ;;
+  *) [[ $t == "$1"* ]] ;;
+  esac
+}
+osc() { printf '%s' "printf '\\033]7501;$1\\033\\\\'"; }
+printf '%s\n' "printf '\\033]0;agent-$n\\007'" "$(osc state=working:app=cargo)" "head -n 1 >/dev/null" \
+  "$(osc state=working:app=cargo:progress=40)" "head -n 1 >/dev/null" \
+  "$(osc state=blocked:kind=permission:app=claude)" "head -n 1 >/dev/null" >"$HARNESS_DIR/status.sh"
+wtype "sh $HARNESS_DIR/status.sh" -k Return
+waitfor "the spinner" markis working
+grep 'keylog: bar mark=' "$log" | tail -1 | grep -q 'progress=none app="cargo" label="Working"' ||
+  fail "the spinner's mark: $(grep 'keylog: bar mark=' "$log" | tail -1)"
+waitfor "the title without a prefix" prefixed ""
+shot working
+wtype -k Return
+waitfor "the progress ring" grep -q 'keylog: bar mark=working kind= progress=40 app="cargo"' "$log"
+shot progress
+wtype -k Return
+waitfor "the blocked mark" markis blocked
+grep 'keylog: bar mark=' "$log" | tail -1 | grep -q 'kind=permission progress=none app="claude" label="Waiting for permission"' ||
+  fail "the blocked mark: $(grep 'keylog: bar mark=' "$log" | tail -1)"
+# Left of the "!", inside the circle: Adwaita's accent red.
+r=$(grep 'keylog: bar mark=' "$log" | tail -1 | sed -n 's/.* r=\([0-9]*\)$/\1/p')
+waitfor "the blocked mark's red" markcolour "-$((r / 2))" e62d42
+waitfor "the title with the blocked prefix" prefixed "! "
+shot blocked
+# The focus is the user's, so the window sent no note.
+! counted 'notify summary=' 1 || fail "a window with the focus sent a note"
+wtype -k Return
+waitfor "prompt after the status script" prompt
+
+# Another window takes the focus, and then the program asks and ends.
+printf '%s\n' "while [ ! -e $HARNESS_DIR/go-blocked ]; do sleep 0.05; done" \
+  "$(osc state=blocked:kind=question:app=claude)" \
+  "while [ ! -e $HARNESS_DIR/go-done ]; do sleep 0.05; done" \
+  "$(osc state=done:app=claude)" "head -n 1 >/dev/null" >"$HARNESS_DIR/away.sh"
+wtype "sh $HARNESS_DIR/away.sh" -k Return
+waitfor "the away script's start" typed "away.sh"
+dragsrc "$HARNESS_DIR/notes-bus.conf" >"$HARNESS_DIR/away.log" 2>&1 &
+dragpid=$!
+unfocused() { grep 'keylog: window focused=' "$log" | tail -1 | grep -q 'focused=false'; }
+waitfor "the other window's focus" unfocused
+touch "$HARNESS_DIR/go-blocked"
+waitfor "the blocked mark away" grep -q 'keylog: bar mark=blocked kind=question' "$log"
+waitfor "the note" counted 'notify summary="Waiting for an answer" body="claude · ' 1
+noted() { grep -q 'string "Waiting for an answer"' "$out/moseygui-status-bus.log"; }
+waitfor "the Notify call on the bus" noted
+grep -A3 'member=Notify' "$out/moseygui-status-bus.log" | grep -q 'string "Mosey Terminal"' ||
+  fail "the Notify call: $(cat "$out/moseygui-status-bus.log")"
+touch "$HARNESS_DIR/go-done"
+waitfor "the done mark" markis "done"
+waitfor "the done mark's green" markcolour 0 33d17a
+waitfor "the title with the done prefix" prefixed "• "
+shot "done"
+kill "$dragpid" 2>/dev/null || true
+wait "$dragpid" 2>/dev/null || true
+dragpid=""
+waitfor "the focus back on moseygui" focused
+# Seen: the done mark goes, and so does the title's prefix.
+waitfor "the done mark seen" markis ""
+waitfor "the title after the done mark" prefixed ""
+waitfor "the note closed" counted 'notify close$' 1
+wtype -k Return
+waitfor "prompt after the away script" prompt
+wtype "exit" -k Return
+status=0
+wait "$gui" || status=$?
+[ "$status" -eq 0 ] || fail "moseygui ended with status $status after the status checks"
+kill "$monpid" "$buspid" 2>/dev/null || true
+wait "$monpid" "$buspid" 2>/dev/null || true
+monpid="" buspid=""
+trap - EXIT
+
 # Ctrl+Shift+N opens a new window where the shell is, as in GNOME Console
 # (§3.6, internal/gui/newwindow). A script writes OSC 7 with a directory
 # on this machine: the bar shows this machine's name before it. Then
@@ -1196,4 +1356,4 @@ status=0
 wait "$gui" || status=$?
 [ "$status" -eq 0 ] || fail "moseygui ended with status $status after the new window"
 
-echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, title bar, window buttons, cursor blink, cursor shapes, new window); screenshots in $out"
+echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, title bar, window buttons, program status, notification, cursor blink, cursor shapes, new window); screenshots in $out"

@@ -222,7 +222,10 @@ func (w *window) drawBar(gtx layout.Context, h int) {
 	// stay in the middle of the window, as in Console.
 	m := titlebar.AdwaitaMetrics(func(v float32) int { return gtx.Dp(unit.Dp(v)) })
 	placed, left, right := w.desktop().Buttons.Place(width, h, m)
-	side := max(left, right)
+	// The program status mark goes after the left buttons (status.go).
+	// The lines stay in the middle, so the wider side grows by it.
+	mark := w.statusMark()
+	side := max(left+w.markWidth(gtx, mark), right)
 	lines := max(width-2*side, 0)
 	if h > 0 {
 		hd.Subtitle = w.fitSubtitle(hd, lines)
@@ -242,6 +245,7 @@ func (w *window) drawBar(gtx layout.Context, h int) {
 	w.bar.drag.Add(gtx.Ops)
 	area.Pop()
 
+	w.drawMark(gtx, mark, left, h, hd.Colour)
 	pad := gtx.Dp(barPad)
 	w.barLine(gtx, hd.Title, font.Bold, barText, image.Pt(side, pad), lines)
 	w.barLine(gtx, hd.Subtitle, font.Normal, barDim, image.Pt(side, pad+w.barCellH), lines)
@@ -279,7 +283,13 @@ func (w *window) logButtons(placed []titlebar.Placed) {
 // barLine draws one line of the bar, centred in width pixels from at,
 // cut with an ellipsis if it does not fit.
 func (w *window) barLine(gtx layout.Context, s string, weight font.Weight, c color.NRGBA, at image.Point, width int) {
-	if s == "" || width == 0 {
+	w.barText(gtx, s, weight, c, at, width, text.Middle)
+}
+
+// barText draws s in the bar's font, in width pixels from at, with the
+// alignment align, cut with an ellipsis if it does not fit.
+func (w *window) barText(gtx layout.Context, s string, weight font.Weight, c color.NRGBA, at image.Point, width int, align text.Alignment) {
+	if s == "" || width <= 0 {
 		return
 	}
 	defer op.Offset(at).Push(gtx.Ops).Pop()
@@ -290,7 +300,7 @@ func (w *window) barLine(gtx layout.Context, s string, weight font.Weight, c col
 	f.Weight = weight
 	lc := gtx
 	lc.Constraints = layout.Exact(image.Pt(width, w.barCellH))
-	widget.Label{MaxLines: 1, Alignment: text.Middle}.Layout(lc, w.shaper, f, fontSize, s, material)
+	widget.Label{MaxLines: 1, Alignment: align}.Layout(lc, w.shaper, f, fontSize, s, material)
 }
 
 // fitSubtitle is hd's subtitle cut at the start of its path to fit width

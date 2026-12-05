@@ -25,7 +25,6 @@ import (
 	"github.com/danielbodart/mosey/internal/gui/keys"
 	"github.com/danielbodart/mosey/internal/gui/scrollback"
 	"github.com/danielbodart/mosey/internal/gui/theme"
-	"github.com/danielbodart/mosey/internal/gui/titlebar"
 	"github.com/danielbodart/mosey/internal/screen"
 	"github.com/danielbodart/mosey/internal/terminal"
 	"github.com/danielbodart/mosey/internal/userenv"
@@ -110,7 +109,6 @@ type window struct {
 	// window's.
 	grid       *screen.Grid
 	cols, rows int
-	title      string
 	// history is the window's own scrollback (§3.2). The session's
 	// goroutine adds to it on each Render, and the window's scrolls it.
 	// find is the search in it. The window's goroutine uses find, under
@@ -136,6 +134,12 @@ type window struct {
 	// host is what main read about this machine and this process: the
 	// name that SetRemote makes here, and the file a new window runs.
 	host userenv.Host
+	// status is the program status that the window shows (status.go),
+	// under mu. notes sends the desktop notifications, or is nil. name is
+	// the window title that the window set last.
+	status statusState
+	notes  noteSender
+	name   windowName
 	// active is the time of the last key, paste, new output or focus:
 	// the cursor's blink starts again from it (internal/gui/blink).
 	active time.Time
@@ -237,6 +241,7 @@ func (w *window) Open() (terminal.Terminal, client.Painter, error) {
 	// Decorated(false): moseygui draws its own title bar (§3.1), and the
 	// Gio fork asks the compositor for client-side decorations (G14).
 	w.w.Option(gioapp.Title("Mosey Terminal"), gioapp.Size(unit.Dp(800), unit.Dp(480)), gioapp.Decorated(false))
+	w.startNotes(w.env)
 	go w.loop()
 	if err := watchDesktop(w.env, w.setDesktop); err != nil {
 		keylogf("desktop settings: %v", err)
@@ -282,19 +287,10 @@ func (w *window) Render(g *screen.Grid) error {
 		// The alternate screen has no history to scroll back to.
 		w.history.Bottom()
 	}
-	// The window's name is the bar's top line, made safe to draw: the
-	// remote program sets it (§3.8).
-	title := titlebar.Text(g.Title)
 	w.mu.Unlock()
 	writeScreen(g)
-	if title != w.title {
-		w.title = title
-		name := "mosey"
-		if title != "" {
-			name = title
-		}
-		w.w.Option(gioapp.Title(name))
-	}
+	// The window title and the program status mark (status.go).
+	w.statusUpdate()
 	w.w.Invalidate()
 	return nil
 }
@@ -331,9 +327,18 @@ func (w *window) loop() {
 			if e.Config.Focused && !w.focused {
 				w.activity()
 			}
+			changed := w.focused != e.Config.Focused
 			w.focused = e.Config.Focused
 			w.barConfig(e.Config)
 			keylogf("window focused=%v", w.focused)
+			if changed {
+				// The focus makes a done mark seen, and closes the
+				// window's notification (status.go).
+				w.mu.Lock()
+				w.status.focus = w.focused
+				w.mu.Unlock()
+				w.statusUpdate()
+			}
 		case gioapp.FrameEvent:
 			start := time.Now()
 			gtx := gioapp.NewContext(&ops, e)
