@@ -31,7 +31,7 @@ func TestTheBarShowsTheRecordThatListShows(t *testing.T) {
 	if m.State != screen.StatusBlocked || m.Kind != screen.StatusQuestion || m.App != "claude" {
 		t.Fatalf("%+v", m)
 	}
-	if m.Label() != "Waiting for an answer" || m.Prefix() != "! " || !m.Attention() {
+	if m.Label() != "Waiting for an answer" || m.Prefix() != "! " {
 		t.Errorf("label %q prefix %q", m.Label(), m.Prefix())
 	}
 }
@@ -49,7 +49,7 @@ func TestWorkingSpinsUntilItSaysHowFar(t *testing.T) {
 	var w Watch
 	r := rec("", screen.StatusWorking)
 	m := w.Mark([]screen.StatusRecord{r}, false)
-	if !m.Spins() || m.HasProgress() || m.Prefix() != "" || m.Attention() {
+	if !m.Spins() || m.HasProgress() || m.Prefix() != "" {
 		t.Errorf("no progress: %+v", m)
 	}
 	r.Progress = 40

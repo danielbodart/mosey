@@ -21,9 +21,6 @@ type Mark struct {
 	// App is the record's app, or its nearest ancestor's, made safe with
 	// App.
 	App string
-	// record is the record the mark is for, so that a new report is a new
-	// mark even when it looks the same (Notifier).
-	record screen.StatusRecord
 }
 
 // Shows says whether the bar draws a mark.
@@ -39,7 +36,7 @@ func (m Mark) Spins() bool { return m.State == screen.StatusWorking && m.Progres
 func (m Mark) HasProgress() bool { return m.State == screen.StatusWorking && m.Progress <= 100 }
 
 // Label is mosey's own words for the mark, never the program's: the
-// accessible label of the mark, and a notification's summary.
+// accessible label of the mark.
 func (m Mark) Label() string {
 	switch m.State {
 	case screen.StatusWorking:
@@ -77,10 +74,6 @@ func (m Mark) Prefix() string {
 	}
 	return ""
 }
-
-// Attention says whether the mark asks for the user: blocked, error and
-// done. A window without the focus tells the desktop of these (Notifier).
-func (m Mark) Attention() bool { return m.Prefix() != "" }
 
 // MaxApp is the most runes of the app that the bar shows: as many as
 // mosey -list shows (internal/client, maxShownStatusApp).
@@ -146,7 +139,7 @@ func (w *Watch) Mark(rs []screen.StatusRecord, focused bool) Mark {
 	default:
 		return Mark{}
 	}
-	m := Mark{State: r.State, Progress: screen.NoProgress, App: App(r.App), record: r}
+	m := Mark{State: r.State, Progress: screen.NoProgress, App: App(r.App)}
 	if r.State == screen.StatusBlocked {
 		m.Kind = r.Kind
 	}
