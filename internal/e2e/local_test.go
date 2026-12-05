@@ -114,6 +114,11 @@ func localCmd(t *testing.T, mosey string, m *thisMachine, args ...string) (strin
 	return string(out), bootstrap.ExitStatus(err)
 }
 
+// anyTitle is the TITLE column of a -list row, if the login shell set
+// one: a shell's own rc files may set the title at each prompt
+// (bootstrap.md §9.4).
+const anyTitle = `(\s{2}.*)?`
+
 var detachedHere = regexp.MustCompile(`detached from session ([A-Za-z0-9._-]+); resume it with: mosey -s ([A-Za-z0-9._-]+)\r?\n`)
 
 // mosey localhost is this machine, with no ssh at all (no sshd is
@@ -153,7 +158,7 @@ func TestALocalSessionStartsDetachesListsAndReattachesWithNoSSH(t *testing.T) {
 	// -list shows what runs in it and where (bootstrap.md §9.4): the
 	// shell, at its prompt, in the directory it went to.
 	out, status := localCmd(t, mosey, m, "-list")
-	if status != 0 || !regexp.MustCompile(`(?m)^`+regexp.QuoteMeta(name)+`\s+detached\s+\d{4}-\S+\s+sh\s+~/proj$`).MatchString(out) ||
+	if status != 0 || !regexp.MustCompile(`(?m)^`+regexp.QuoteMeta(name)+`\s+detached\s+\d{4}-\S+\s+sh\s+~/proj`+anyTitle+`$`).MatchString(out) ||
 		!strings.Contains(out, "attach to one with: mosey -s NAME\n") {
 		t.Fatalf("mosey -list exited %d:\n%s", status, out)
 	}
@@ -185,7 +190,7 @@ func TestALocalSessionStartsDetachesListsAndReattachesWithNoSSH(t *testing.T) {
 	third.typeLine("sleep 1000")
 	waitFor(t, "-list to show the sleep", func() bool {
 		out, _ := localCmd(t, mosey, m, "-list")
-		return regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(fresh) + `\s+attached\s+\S+\s+` + peerHere + `\s+sleep\s+~/work$`).MatchString(out)
+		return regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(fresh) + `\s+attached\s+\S+\s+` + peerHere + `\s+sleep\s+~/work` + anyTitle + `$`).MatchString(out)
 	})
 	if out, status := localCmd(t, mosey, m, "-kill", fresh); status != 0 || !strings.Contains(out, "ended session "+fresh+" on localhost") {
 		t.Errorf("mosey -kill %s exited %d:\n%s", fresh, status, out)

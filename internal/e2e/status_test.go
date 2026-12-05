@@ -6,7 +6,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
+	"syscall"
 	"testing"
 	"testing/synctest"
 
@@ -145,4 +149,45 @@ func TestTheRealClientPassesStatusOnlyToATerminalThatAnsweredTheProbe(t *testing
 	if out := silent.String(); strings.Contains(out, "7501;state") {
 		t.Fatalf("a terminal that did not answer the probe received program status: %q", out)
 	}
+}
+
+// mosey -list shows what a session's program says of itself: its title
+// and its program status (bootstrap.md §9.2.1, §9.4). The program sets
+// both only after its client has gone, so the list shows what proto saw
+// with no client attached. The title has a bidi override, which the
+// server drops, and a zero-width space and a no-break space, which the
+// list shows as ?. The whole path, with no sshd: the emu role, proto's
+// Describe, the spawner's greeting and the client's table.
+func TestTheListShowsTheTitleAndStatusAProgramSetsWhileDetached(t *testing.T) {
+	skipUntilBuilt(t, allPackages...)
+	m := newMachine(t)
+	mosey := buildMosey(t, "e2e")
+	c := startLocal(t, "a client whose program will set a title and status", mosey, m, "", []string{"-new"})
+	c.shows("$")
+	// The program waits for the file "go", which the test makes only
+	// once the client has exited: the order is forced, not timed.
+	c.typeLine(`echo waiting-$((6*7)); while [ ! -e go ]; do sleep 0.1; done; ` +
+		`printf '\033]2;build \342\200\256x\342\200\213y\302\240z\007\033]7501;state=working:app=cargo:progress=40\033\\'; sleep 1000`)
+	c.shows("waiting-42")
+	name := c.name()
+	c.cmd.Process.Signal(syscall.SIGHUP)
+	if status := c.exits(); status != 0 {
+		t.Fatalf("the client exited %d after SIGHUP, not 0", status)
+	}
+	if err := os.WriteFile(filepath.Join(m.home, "go"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	row := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(name) + `\s+detached\s+\S+\s+sleep\s+working 40% \(cargo\)\s+~\s+build x\?y\?z$`)
+	var out string
+	waitFor(t, "-list to show the title and status", func() bool {
+		out, _ = localCmd(t, mosey, m, "-list")
+		return row.MatchString(out)
+	})
+	if !strings.Contains(out, "STATUS") || !strings.Contains(out, "TITLE") || strings.Contains(out, "\u202e") || strings.Contains(out, "\u200b") {
+		t.Fatalf("mosey -list:\n%q", out)
+	}
+	if out, status := localCmd(t, mosey, m, "-kill", name); status != 0 {
+		t.Errorf("mosey -kill %s exited %d:\n%s", name, status, out)
+	}
+	waitFor(t, "the session's processes to end", func() bool { return len(spawners(mosey)) == 0 })
 }

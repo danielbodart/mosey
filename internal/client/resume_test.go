@@ -193,6 +193,55 @@ func TestTheListShowsWhatRunsInEachSessionAndWhere(t *testing.T) {
 	}
 }
 
+// Each session's program status and title are columns, there only when
+// some session has one: STATUS after RUNNING, TITLE before COMMAND. A
+// hostile title shows each rune that is not printable as ?, and a long
+// one is cut (bootstrap.md §9.4, D9).
+func TestTheListShowsEachSessionsStatusAndTitle(t *testing.T) {
+	dir := t.TempDir()
+	ssh := fakeSSH(t, dir, "hostname far\n", false)
+	server := filepath.Join(dir, "mosey")
+	b := func(text string) string { return base64.RawURLEncoding.EncodeToString([]byte(text)) }
+	script := "#!/bin/sh\n[ \"$1\" = --serve=list ] || exit 9\n" +
+		"printf 'MOSEY-LIST 1 cmd=" + b("claude") + " fg=" + b("claude") + " name=ai since=1794651234 state=detached status=blocked status-app=claude title=" + b("✳ Fix the list") + "\\n'\n" +
+		"printf 'MOSEY-LIST 1 fg=" + b("cargo") + " name=build since=1794651234 state=detached status=working status-app=cargo status-progress=40\\n'\n" +
+		"printf 'MOSEY-LIST 1 fg=" + b("sh") + " name=tricky since=1794651234 state=detached status=done title=" + b("gnp\u202e.exe\u200b\u00a0x") + "\\n'\n" +
+		"printf 'MOSEY-LIST 1 fg=" + b("sh") + " name=long since=1794651234 state=detached title=" + b(strings.Repeat("t", 100)) + "\\n'\n" +
+		"printf 'MOSEY-LIST 1 fg=" + b("sh") + " name=evil since=1794651234 state=detached title=" + b("a\x1b]0;x\x07") + "\\n'\n" +
+		"printf 'MOSEY-LIST 1 fg=" + b("sh") + " name=plain since=1794651234 state=detached\\n'\n"
+	if err := os.WriteFile(server, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var out, errs bytes.Buffer
+	if err := List(context.Background(), ListOptions{
+		SSH:    bootstrap.SSH{Transport: ssh, Destination: "far", Server: server},
+		Stdout: &out, Stderr: &errs,
+	}); err != nil {
+		t.Fatalf("%v; stderr %q", err, errs.String())
+	}
+	got := out.String()
+	since := time.Unix(1794651234, 0).Local().Format(takenOverTime)
+	pad := strings.Repeat(" ", len(since)-5+2)
+	for _, want := range []string{
+		"NAME    STATE     SINCE" + pad + "RUNNING  STATUS               TITLE" + strings.Repeat(" ", 38) + "COMMAND\n",
+		"ai      detached  " + since + "  claude   blocked (claude)     ✳ Fix the list" + strings.Repeat(" ", 29) + "claude\n",
+		"build   detached  " + since + "  cargo    working 40% (cargo)\n",
+		"tricky  detached  " + since + "  sh       done                 gnp?.exe??x\n",
+		"long    detached  " + since + "  sh                            " + strings.Repeat("t", 40) + "…\n",
+		"plain   detached  " + since + "  sh\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the table lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "\x1b") || strings.Contains(got, "\u202e") || strings.Contains(got, "\u200b") || strings.Contains(got, "evil") {
+		t.Errorf("the table shows what it should not:\n%q", got)
+	}
+	if !strings.Contains(errs.String(), "1 list lines") {
+		t.Errorf("stderr %q", errs.String())
+	}
+}
+
 // Attached sessions with a known peer gain a PEER column showing the IP
 // address, after the client's claimed name when it sent one; detached rows
 // leave PEER empty so stale addresses are not shown as active
@@ -240,19 +289,24 @@ func FuzzListCommand(f *testing.F) {
 	f.Add("ls\tgnp.exe\u202eyes\u00a0\u200b\x1b[2J\xff")
 	f.Add(strings.Repeat("é", 100))
 	f.Fuzz(func(t *testing.T, s string) {
-		shown := shownCommand(s)
-		n := 0
-		for _, r := range shown {
-			n++
-			if !unicode.IsPrint(r) || r == utf8.RuneError {
-				t.Fatalf("%q shown as %q, with %U", s, shown, r)
+		// The command, and the title with its own cap (bootstrap.md §9.4).
+		for _, c := range []struct {
+			shown string
+			max   int
+		}{{shownCommand(s), maxShownCommand}, {shown(s, maxShownTitle, false), maxShownTitle}} {
+			n := 0
+			for _, r := range c.shown {
+				n++
+				if !unicode.IsPrint(r) || r == utf8.RuneError {
+					t.Fatalf("%q shown as %q, with %U", s, c.shown, r)
+				}
 			}
-		}
-		if n > maxShownCommand+1 || n == maxShownCommand+1 && !strings.HasSuffix(shown, "…") {
-			t.Fatalf("%q shown as %d runes: %q", s, n, shown)
-		}
-		if bootstrap.ValidCommand(s) && utf8.RuneCountInString(s) <= maxShownCommand && utf8.RuneCountInString(shown) != utf8.RuneCountInString(s) {
-			t.Fatalf("%q shown as %q, not rune for rune", s, shown)
+			if n > c.max+1 || n == c.max+1 && !strings.HasSuffix(c.shown, "…") {
+				t.Fatalf("%q shown as %d runes: %q", s, n, c.shown)
+			}
+			if bootstrap.ValidCommand(s) && utf8.RuneCountInString(s) <= c.max && utf8.RuneCountInString(c.shown) != utf8.RuneCountInString(s) {
+				t.Fatalf("%q shown as %q, not rune for rune", s, c.shown)
+			}
 		}
 	})
 }

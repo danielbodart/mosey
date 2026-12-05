@@ -3382,7 +3382,8 @@ lands. Put the durations in the commit message. CI runs each for 10 s.
 - `FuzzReadList`: all of `-list`'s output gives at most `MaxListed` rows,
   and no row is longer than its fields allow.
 - `FuzzListCommand` (`internal/client`): for any string, `-list` shows
-  at most 60 runes and `…`, and each is printable (`unicode.IsPrint`).
+  at most 60 runes and `…` of a command, and 40 runes and `…` of a
+  title. Each is printable (`unicode.IsPrint`).
 - `FuzzFitText` (`internal/server`): for any name or path, the spawner
   makes valid UTF-8 within its bound, and an `fgtext`, `cwdtext` and
   `titletext`. It does not change one that is already within them.

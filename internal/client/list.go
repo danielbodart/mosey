@@ -44,6 +44,35 @@ const (
 	maxShownCwd        = 32
 )
 
+// maxShownTitle and maxShownStatusApp are how many runes of a session's
+// title and of its status's app -list shows (bootstrap.md §9.4) [choice:
+// the title tells more than the command when the row is too wide, so it
+// gets the room of a short sentence and comes before COMMAND; an app's
+// name whole, as a program's].
+const (
+	maxShownTitle     = 40
+	maxShownStatusApp = 16
+)
+
+// shownStatus is a session's program status as -list shows it
+// (bootstrap.md §9.4): its state, then its progress, then its app in
+// brackets, as "working 40% (cargo)", or "" for none. The parser has held
+// the state and app to printable ASCII; the app still goes through shown,
+// as all far-side text does.
+func shownStatus(st bootstrap.ProgramStatus) string {
+	s := st.State.String()
+	if s == "" {
+		return ""
+	}
+	if st.HasProgress {
+		s += fmt.Sprintf(" %d%%", st.Progress)
+	}
+	if st.App != "" {
+		s += " (" + shown(st.App, maxShownStatusApp, false) + ")"
+	}
+	return s
+}
+
 // shown is s as -list shows any far-side text: every rune that is not
 // printable as ?, and cut to max runes with … where it was cut, at the
 // start when tail (a path's last parts tell it apart), else at the end.
@@ -77,7 +106,8 @@ type ListOptions struct {
 
 // List is `mosey -list [host]` (bootstrap.md §9.4): it runs `mosey
 // --serve=list` there over the user's ssh (or here, with none, §2.2), parses the MOSEY-LIST lines it
-// prints, and lays out the table itself: name, state, since when.
+// prints, and lays out the table itself: name, state, since when, and what
+// runs there.
 // Every field is from a grammar of printable ASCII, so no remote escape
 // sequence reaches the terminal (D9). A host with no mosey is told so,
 // and nothing is copied there: listing is not a reason to install
@@ -100,9 +130,9 @@ func List(ctx context.Context, o ListOptions) error {
 		fmt.Fprintf(o.Stdout, "no sessions on %s\n", where(o.SSH))
 		return nil
 	}
-	// PEER, RUNNING, DIR and COMMAND are each there only when some session
-	// has one, so an older server's list, which has none of them, lays out
-	// as it did; COMMAND is last. PEER is shown only for attached sessions
+	// PEER, RUNNING, STATUS, DIR, TITLE and COMMAND are each there only
+	// when some session has one, so an older server's list, which has none
+	// of them, lays out as it did; COMMAND is last. PEER is shown only for attached sessions
 	// so a detached row does not display a stale address.
 	has := func(f func(bootstrap.ListLine) string) bool {
 		return slices.ContainsFunc(rows, func(r bootstrap.ListLine) bool { return f(r) != "" })
@@ -131,8 +161,15 @@ func List(ctx context.Context, o ListOptions) error {
 	if has(func(r bootstrap.ListLine) string { return r.Foreground }) {
 		columns = append(columns, column{"RUNNING", func(r bootstrap.ListLine) string { return shown(r.Foreground, maxShownForeground, false) }})
 	}
+	status := func(r bootstrap.ListLine) string { return shownStatus(r.Status) }
+	if has(status) {
+		columns = append(columns, column{"STATUS", status})
+	}
 	if has(func(r bootstrap.ListLine) string { return r.Cwd }) {
 		columns = append(columns, column{"DIR", func(r bootstrap.ListLine) string { return shown(r.Cwd, maxShownCwd, true) }})
+	}
+	if has(func(r bootstrap.ListLine) string { return r.Title }) {
+		columns = append(columns, column{"TITLE", func(r bootstrap.ListLine) string { return shown(r.Title, maxShownTitle, false) }})
 	}
 	if has(func(r bootstrap.ListLine) string { return r.Command }) {
 		columns = append(columns, column{"COMMAND", func(r bootstrap.ListLine) string { return shownCommand(r.Command) }})
