@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"net"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -104,7 +105,14 @@ func TestOpenSSHSaysTheRefusedAgentHasNoIdentities(t *testing.T) {
 	if _, err := exec.LookPath("ssh-add"); err != nil {
 		t.Skip("no ssh-add")
 	}
-	dir := t.TempDir()
+	// Not t.TempDir(): on macOS $TMPDIR is long enough that the socket
+	// path would not fit in sun_path (104 bytes), and bind fails with
+	// EINVAL. /tmp is short on every platform (server.md §10 [M]).
+	dir, err := os.MkdirTemp("/tmp", "mra")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
 	sock := filepath.Join(dir, "agent.sock")
 	l, err := net.Listen("unix", sock)
 	if err != nil {
