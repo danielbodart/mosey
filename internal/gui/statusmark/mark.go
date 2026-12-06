@@ -59,22 +59,6 @@ func (m Mark) Label() string {
 	return ""
 }
 
-// Prefix is the window title's prefix for the mark: only for blocked,
-// error and done, so the taskbar and Alt+Tab show a window that wants
-// the user. working and progress change often, and the title would change
-// with them, so they get none.
-func (m Mark) Prefix() string {
-	switch m.State {
-	case screen.StatusBlocked:
-		return "! "
-	case screen.StatusError:
-		return "× "
-	case screen.StatusDone:
-		return "• "
-	}
-	return ""
-}
-
 // MaxApp is the most runes of the app that the bar shows: as many as
 // mosey -list shows (internal/client, maxShownStatusApp).
 const MaxApp = 16

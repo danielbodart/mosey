@@ -17,7 +17,7 @@ func TestNoRecordsAndIdleShowNoMark(t *testing.T) {
 	if m := w.Mark(nil, false); m.Shows() {
 		t.Errorf("no records: %+v", m)
 	}
-	if m := w.Mark([]screen.StatusRecord{rec("", screen.StatusIdle)}, false); m.Shows() || m.Label() != "" || m.Prefix() != "" {
+	if m := w.Mark([]screen.StatusRecord{rec("", screen.StatusIdle)}, false); m.Shows() || m.Label() != "" {
 		t.Errorf("idle: %+v", m)
 	}
 }
@@ -31,8 +31,8 @@ func TestTheBarShowsTheRecordThatListShows(t *testing.T) {
 	if m.State != screen.StatusBlocked || m.Kind != screen.StatusQuestion || m.App != "claude" {
 		t.Fatalf("%+v", m)
 	}
-	if m.Label() != "Waiting for an answer" || m.Prefix() != "! " {
-		t.Errorf("label %q prefix %q", m.Label(), m.Prefix())
+	if m.Label() != "Waiting for an answer" {
+		t.Errorf("label %q", m.Label())
 	}
 }
 
@@ -49,7 +49,7 @@ func TestWorkingSpinsUntilItSaysHowFar(t *testing.T) {
 	var w Watch
 	r := rec("", screen.StatusWorking)
 	m := w.Mark([]screen.StatusRecord{r}, false)
-	if !m.Spins() || m.HasProgress() || m.Prefix() != "" {
+	if !m.Spins() || m.HasProgress() {
 		t.Errorf("no progress: %+v", m)
 	}
 	r.Progress = 40
@@ -85,7 +85,7 @@ func TestEachKindHasItsOwnWords(t *testing.T) {
 func TestDoneShowsUntilTheWindowHasTheFocus(t *testing.T) {
 	var w Watch
 	rs := []screen.StatusRecord{rec("", screen.StatusDone)}
-	if m := w.Mark(rs, false); m.State != screen.StatusDone || m.Prefix() != "• " {
+	if m := w.Mark(rs, false); m.State != screen.StatusDone {
 		t.Fatalf("before the focus: %+v", m)
 	}
 	if m := w.Mark(rs, true); m.Shows() {

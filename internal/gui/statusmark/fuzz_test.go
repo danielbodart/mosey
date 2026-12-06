@@ -11,8 +11,8 @@ import (
 // FuzzTheMarkSaysOnlyMoseysWords gives Watch a run of record sets and
 // focus changes, all from the far side but the focus (§3.8). Whatever
 // they are:
-//   - the label and the title prefix are mosey's own words, from a fixed
-//     set, and the app keeps only its grammar and MaxApp runes;
+//   - the label is mosey's own words, from a fixed set, and the app
+//     keeps only its grammar and MaxApp runes;
 //   - a window with the focus never shows a done or error mark.
 func FuzzTheMarkSaysOnlyMoseysWords(f *testing.F) {
 	f.Add([]byte{2, 0, 4, 1, 3, 0x80, 5, 0x81}, "claude", "a/b")
@@ -21,7 +21,6 @@ func FuzzTheMarkSaysOnlyMoseysWords(f *testing.F) {
 	f.Fuzz(func(t *testing.T, steps []byte, app, id string) {
 		labels := map[string]bool{"": true, "Working": true, "Waiting": true, "Waiting for permission": true,
 			"Waiting for an answer": true, "Waiting for authentication": true, "Failed": true, "Done": true}
-		prefixes := map[string]bool{"": true, "! ": true, "× ": true, "• ": true}
 		var w Watch
 		var rs []screen.StatusRecord
 		for i, b := range steps {
@@ -46,8 +45,8 @@ func FuzzTheMarkSaysOnlyMoseysWords(f *testing.F) {
 				rs = nil
 			}
 			m := w.Mark(rs, focused)
-			if !labels[m.Label()] || !prefixes[m.Prefix()] {
-				t.Fatalf("label %q prefix %q", m.Label(), m.Prefix())
+			if !labels[m.Label()] {
+				t.Fatalf("label %q", m.Label())
 			}
 			if m.Shows() != (m.Label() != "") {
 				t.Fatalf("shows %v with label %q", m.Shows(), m.Label())
