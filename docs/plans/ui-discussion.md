@@ -203,7 +203,7 @@ RPC is in the draft `protocol-robustness.md` §5.3 (not on trunk).
 7. **Where the agent that changes the layout runs.** If it runs on the
    far side, its changes are proposals (G18). The format of a proposal
    in galley is not designed.
-8. **Galley's components** (§8.2): about six new components, and the
+8. **Galley's components** (§8.2): at least nine to write, and the
    rule that a `SecretField` value stays local.
 9. **A desktop of Dan's own** (§8.3): parked.
 
@@ -282,8 +282,12 @@ for that job. The GTK widgets that galley uses now [repo, 2026-12-06]:
 | PasswordEntry | new `SecretField`, local only (see the rule below) |
 | HeaderBar, NavigationPage, StatusPage, Stack | frame and layout, not catalog |
 
-This is about six new components. Gio already has text editing, lists
-and scrolling. The estimate is 30 to 100 lines for each component. This
+S13's catalog has none of the input components. At least nine are still
+to be written. Six follow A2UI's basic catalog: `TextField`, `CheckBox`,
+`ChoicePicker`, `DateTimeInput`, `List` and `Image`. Three are mosey's
+own: `Table`, `ColorPicker` and `SecretField`. A grid and a scroll area
+are also necessary, as components or as layout options. Gio already has
+text editing, lists and scrolling. The estimate is 30 to 100 lines for each component. This
 is not measured.
 
 **Rule: a secret stays local.** The value of a `SecretField` never goes
