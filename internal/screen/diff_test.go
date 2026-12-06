@@ -183,7 +183,7 @@ func examples(t testing.TB) [][]byte {
 		unhex(t, "44 00 00 51 49"), unhex(t, "41 50 18 00 24 50 02 00 E0 01 80"),
 		unhex(t, "06 02 E6 BC A2 E5 AD 97"), unhex(t, "03 05 65 CC 81"),
 		append(link, unhex(t, "4C 10 01 03 64 6F 63 73 4C 10 00")...),
-		cat([]byte{0xe5, 14, 3}, []byte("box"), []byte{5}, []byte("flong"), []byte("1000"), []byte{0xe6, 13}, []byte("file://h/home")),
+		cat([]byte{0xe5, 15, 3}, []byte("box"), []byte{5}, []byte("flong"), []byte{4}, []byte("1000"), []byte{0xe6, 14, 13}, []byte("file://h/home")),
 	}
 }
 
@@ -197,6 +197,13 @@ func prop(code byte, body ...[]byte) []byte {
 }
 
 func cat(parts ...[]byte) []byte { return bytes.Join(parts, nil) }
+
+// sp is a string field (screen.md §5.2): its length as a varint, then
+// the bytes.
+func sp(parts ...[]byte) []byte {
+	b := cat(parts...)
+	return cat(uv(uint64(len(b))), b)
+}
 
 // invalid is one diff Apply must refuse, applied to a fresh 80 x 24 grid
 // with something on it.
@@ -240,7 +247,7 @@ func TestEachRuleOfTheFormatRefusesWhatBreaksIt(t *testing.T) {
 		"a non-minimal varint":                    {0x45, 0x85, 0x00},
 		"CURSOR then TEXT+HERE":                   {0x50, 1, 1, 0x80, 'a'},
 		"HERE twice":                              {0x51, 0x51},
-		"TITLE twice":                             cat(prop(0xe1), prop(0xe1)),
+		"TITLE twice":                             cat(prop(0xe1, []byte{0}), prop(0xe1, []byte{0})),
 		"the budget through ERASE 0":              cat(bytes.Repeat([]byte{0x44, 0, 0, 0x48, 0}, 2*24+1)),
 		"a stream ending inside a code point":     {0x01, 0xe6, 0xbc},
 		"a stream ending inside a cluster":        {0x05, 0x04, 'e', 0xcc},
@@ -267,64 +274,57 @@ func TestEachRuleOfTheFormatRefusesWhatBreaksIt(t *testing.T) {
 		"a body one past the diff's end":          {0xe0, 1},
 		"a property length past 2^63":             cat([]byte{0xf0}, uv(1<<63)),
 		"a property op before SIZE":               cat(prop(0xf0), []byte{0x41, 10, 10}),
-		"a known property op with a byte over":    prop(0xe7, []byte{1, 0}),
-		"ECHO with a byte over":                   prop(0xc1, []byte{0, 1, 0, 0}),
-		"BELL with a byte over":                   prop(0xe2, []byte{1, 0}),
-		"MODES of five bytes":                     prop(0xc0, []byte{0, 0, 0, 0, 0}),
-		"TITLE with C1":                           prop(0xe1, []byte("a\u009bb")),
-		"TITLE with bidi":                         prop(0xe1, []byte("a‮b")),
-		"TITLE over MaxTitle":                     prop(0xe1, bytes.Repeat([]byte("a"), screen.MaxTitle+1)),
+		"TITLE with C1":                           prop(0xe1, sp([]byte("a\u009bb"))),
+		"TITLE with bidi":                         prop(0xe1, sp([]byte("a‮b"))),
+		"TITLE over MaxTitle":                     prop(0xe1, sp(bytes.Repeat([]byte("a"), screen.MaxTitle+1))),
 		"LINK javascript":                         cat([]byte{0x4d}, uv(13), []byte("javascript:x1")),
 		"LINK file":                               cat([]byte{0x4d}, uv(8), []byte("file:///")),
 		"LINK over MaxLink":                       cat([]byte{0x4d}, uv(screen.MaxLink+1), []byte("https:"), bytes.Repeat([]byte("x"), screen.MaxLink-5)),
-		"CLIP over MaxClipboard":                  prop(0xe3, []byte{1}, make([]byte, screen.MaxClipboard+1)),
-		"CURSTYLE shape 7":                        prop(0xe0, []byte{0x07}),
-		"CURSTYLE reserved bits":                  prop(0xe0, []byte{0x08}),
+		"CLIP over MaxClipboard":                  prop(0xe3, []byte{1}, sp(make([]byte, screen.MaxClipboard+1))),
 		"MODES reserved bits":                     prop(0xc0, []byte{0x20, 0, 0, 0}),
 		"MODES mouse 4":                           prop(0xc0, []byte{0, 4, 0, 0}),
 		"MODES kitty 32":                          prop(0xc0, []byte{0, 0, 0, 32}),
 		"ECHO reserved bits":                      prop(0xc1, []byte{0x02, 0, 0}),
 		"ECHO without ahead":                      prop(0xc1, []byte{0x00, 0}),
 		"ECHO applied past uint64":                prop(0xc1, []byte{0x00}, uv(^uint64(0)), uv(1)),
-		"REBUILT reason 4":                        prop(0xe4, []byte{1, 4}),
 		"CONSUMED twice":                          cat(prop(0xc2, []byte{1}), prop(0xc2, []byte{2})),
-		"CONTAINER name with C1":                  prop(0xe5, uv(4), []byte("a\u009cb"), []byte{0}),
-		"CONTAINER name with a newline":           prop(0xe5, uv(3), []byte("a\nb"), []byte{0}),
-		"CONTAINER runtime with bidi":             prop(0xe5, []byte{0}, uv(5), []byte("a\u202eb")),
-		"CONTAINER name over the bound":           prop(0xe5, uv(screen.MaxContainerValue+1), bytes.Repeat([]byte("a"), screen.MaxContainerValue+1), []byte{0}),
-		"CONTAINER uid with a leading zero":       prop(0xe5, []byte{0, 0}, []byte("01")),
-		"CONTAINER uid past 2^32 - 1":             prop(0xe5, []byte{0, 0}, []byte("4294967296")),
-		"CONTAINER uid over 10 bytes":             prop(0xe5, []byte{0, 0}, []byte("10000000000")),
+		"CONTAINER name with C1":                  prop(0xe5, sp([]byte("a\u009cb")), []byte{0, 0}),
+		"CONTAINER name with a newline":           prop(0xe5, sp([]byte("a\nb")), []byte{0, 0}),
+		"CONTAINER runtime with bidi":             prop(0xe5, []byte{0}, sp([]byte("a\u202eb")), []byte{0}),
+		"CONTAINER name over the bound":           prop(0xe5, sp(bytes.Repeat([]byte("a"), screen.MaxContainerValue+1)), []byte{0, 0}),
+		"CONTAINER uid with a leading zero":       prop(0xe5, []byte{0, 0}, sp([]byte("01"))),
+		"CONTAINER uid past 2^32 - 1":             prop(0xe5, []byte{0, 0}, sp([]byte("4294967296"))),
+		"CONTAINER uid over 10 bytes":             prop(0xe5, []byte{0, 0}, sp([]byte("10000000000"))),
 		"CONTAINER truncated":                     prop(0xe5, []byte{0}),
-		"CONTAINER twice":                         cat(prop(0xe5, []byte{0, 0}), prop(0xe5, []byte{0, 0})),
-		"CWD http":                                prop(0xe6, []byte("http://h/")),
-		"CWD with an encoded ESC":                 prop(0xe6, []byte("file://h/%1B")),
-		"CWD with a space":                        prop(0xe6, []byte("file://h/ a")),
-		"CWD over MaxCwd":                         prop(0xe6, []byte("file://h/"), bytes.Repeat([]byte("x"), screen.MaxCwd-8)),
-		"CWD twice":                               cat(prop(0xe6), prop(0xe6)),
+		"CONTAINER twice":                         cat(prop(0xe5, []byte{0, 0, 0}), prop(0xe5, []byte{0, 0, 0})),
+		"CWD http":                                prop(0xe6, sp([]byte("http://h/"))),
+		"CWD with an encoded ESC":                 prop(0xe6, sp([]byte("file://h/%1B"))),
+		"CWD with a space":                        prop(0xe6, sp([]byte("file://h/ a"))),
+		"CWD over MaxCwd":                         prop(0xe6, sp([]byte("file://h/"), bytes.Repeat([]byte("x"), screen.MaxCwd-8))),
+		"CWD twice":                               cat(prop(0xe6, []byte{0}), prop(0xe6, []byte{0})),
 		"ROOT 2":                                  prop(0xe7, []byte{2}),
 		"ROOT 0xff":                               prop(0xe7, []byte{0xff}),
 		"ROOT truncated":                          prop(0xe7),
 		"ROOT twice":                              cat(prop(0xe7, []byte{1}), prop(0xe7, []byte{1})),
-		"FARREMOTE with C1":                       prop(0xe8, []byte("a\u009cb")),
-		"FARREMOTE with a newline":                prop(0xe8, []byte("a\nb")),
-		"FARREMOTE with bidi":                     prop(0xe8, []byte("a\u202eb")),
-		"FARREMOTE not UTF-8":                     prop(0xe8, []byte{'a', 0xff}),
-		"FARREMOTE over the bound":                prop(0xe8, bytes.Repeat([]byte("a"), screen.MaxContainerValue+1)),
-		"FARREMOTE twice":                         cat(prop(0xe8, []byte("a")), prop(0xe8, []byte("b"))),
-		"HOME relative":                           prop(0xe9, []byte("home/dan")),
-		"HOME with C1":                            prop(0xe9, []byte("/a\u009cb")),
-		"HOME with a newline":                     prop(0xe9, []byte("/a\nb")),
-		"HOME with bidi":                          prop(0xe9, []byte("/a\u202eb")),
-		"HOME not UTF-8":                          prop(0xe9, []byte{'/', 0xff}),
-		"HOME over the bound":                     prop(0xe9, append([]byte("/"), bytes.Repeat([]byte("a"), screen.MaxCwd)...)),
-		"HOME twice":                              cat(prop(0xe9, []byte("/a")), prop(0xe9, []byte("/b"))),
-		"HOST empty":                              prop(0xea),
-		"HOST with a space":                       prop(0xea, []byte("a b")),
-		"HOST not ASCII":                          prop(0xea, []byte("漢")),
-		"HOST with a short escape":                prop(0xea, []byte("a%4")),
-		"HOST over the bound":                     prop(0xea, bytes.Repeat([]byte("a"), screen.MaxHost+1)),
-		"HOST twice":                              cat(prop(0xea, []byte("a")), prop(0xea, []byte("b"))),
+		"FARREMOTE with C1":                       prop(0xe8, sp([]byte("a\u009cb"))),
+		"FARREMOTE with a newline":                prop(0xe8, sp([]byte("a\nb"))),
+		"FARREMOTE with bidi":                     prop(0xe8, sp([]byte("a\u202eb"))),
+		"FARREMOTE not UTF-8":                     prop(0xe8, sp([]byte{'a', 0xff})),
+		"FARREMOTE over the bound":                prop(0xe8, sp(bytes.Repeat([]byte("a"), screen.MaxContainerValue+1))),
+		"FARREMOTE twice":                         cat(prop(0xe8, sp([]byte("a"))), prop(0xe8, sp([]byte("b")))),
+		"HOME relative":                           prop(0xe9, sp([]byte("home/dan"))),
+		"HOME with C1":                            prop(0xe9, sp([]byte("/a\u009cb"))),
+		"HOME with a newline":                     prop(0xe9, sp([]byte("/a\nb"))),
+		"HOME with bidi":                          prop(0xe9, sp([]byte("/a\u202eb"))),
+		"HOME not UTF-8":                          prop(0xe9, sp([]byte{'/', 0xff})),
+		"HOME over the bound":                     prop(0xe9, sp(append([]byte("/"), bytes.Repeat([]byte("a"), screen.MaxCwd)...))),
+		"HOME twice":                              cat(prop(0xe9, sp([]byte("/a"))), prop(0xe9, sp([]byte("/b")))),
+		"HOST empty":                              prop(0xea, []byte{0}),
+		"HOST with a space":                       prop(0xea, sp([]byte("a b"))),
+		"HOST not ASCII":                          prop(0xea, sp([]byte("漢"))),
+		"HOST with a short escape":                prop(0xea, sp([]byte("a%4"))),
+		"HOST over the bound":                     prop(0xea, sp(bytes.Repeat([]byte("a"), screen.MaxHost+1))),
+		"HOST twice":                              cat(prop(0xea, sp([]byte("a"))), prop(0xea, sp([]byte("b")))),
 		"PEN no flags":                            {0x4c, 0x00},
 		"PEN reserved flag":                       {0x4c, 0x40},
 		"PEN colour kind 3":                       {0x4c, 0x01, 0x03},
@@ -489,7 +489,7 @@ func TestStateOpsRoundTrip(t *testing.T) {
 }
 
 // §5.11 example 9: flong's mark and a directory, in exact bytes both ways,
-// and the clear in 4 bytes.
+// and the clear in 5 bytes.
 func TestAContainerMarkAndADirectoryAreTheSpecsBytes(t *testing.T) {
 	from := base80x24()
 	to := from.Clone()
@@ -505,14 +505,14 @@ func TestAContainerMarkAndADirectoryAreTheSpecsBytes(t *testing.T) {
 	}
 	cleared := to.Clone()
 	cleared.Container = screen.Container{}
-	if d := cleared.Diff(to); !bytes.Equal(d, []byte{0xe5, 2, 0, 0}) {
+	if d := cleared.Diff(to); !bytes.Equal(d, []byte{0xe5, 3, 0, 0, 0}) {
 		t.Fatalf("the clear is % x", d)
 	}
 }
 
 // §5.11 example 10: ROOT is a one-byte body after its opcode and length,
 // 1 to set and 0 to clear, and the grid's Root is the only field it
-// changes.
+// changes. A tail after the byte is skipped.
 func TestRootIsTheSpecsThreeBytesEachWay(t *testing.T) {
 	from := base80x24()
 	to := from.Clone()
@@ -527,21 +527,56 @@ func TestRootIsTheSpecsThreeBytesEachWay(t *testing.T) {
 	if err := g.Apply([]byte{0xe7, 0x01, 0x01}); err != nil || !g.Equal(to) {
 		t.Fatalf("Apply: %v, Root %v", err, g.Root)
 	}
+	g = from.Clone()
+	if err := g.Apply([]byte{0xe7, 0x02, 0x01, 0x00}); err != nil || !g.Equal(to) {
+		t.Fatalf("ROOT with a tail: %v, Root %v", err, g.Root)
+	}
 }
 
-// §5.11 example 12: FARREMOTE is the host as its whole body, and the clear
-// is an empty body. Its opcode is in the range a receiver may ignore, so a
+// §5.11 example 12 (versioning.md §8): a field of a later release after
+// the fields this decoder knows is skipped, in every property op, and a
+// value of an open set that it does not know reads as "unknown". A
+// refused diff ends the session, so neither is an error. A spare value
+// of a critical field still is.
+func TestAFieldOrAValueFromALaterReleaseIsSkippedNotRefused(t *testing.T) {
+	from := base80x24()
+	for name, c := range map[string]struct {
+		d    []byte
+		want func(*screen.Grid)
+	}{
+		"BELL with a tail":          {unhex(t, "E2 03 07 AA BB"), func(g *screen.Grid) { g.Bell = 7 }},
+		"MODES with a tail":         {unhex(t, "C0 05 04 00 00 00 09"), func(g *screen.Grid) { g.Modes.BracketedPaste = true }},
+		"ECHO with a tail":          {unhex(t, "C1 04 01 05 00 FF"), func(g *screen.Grid) { g.EchoOff, g.EchoAck, g.EchoApplied = true, 5, 5 }},
+		"CONSUMED with a tail":      {unhex(t, "C2 02 09 00"), func(g *screen.Grid) { g.InputConsumed = 9 }},
+		"TITLE with a tail":         {cat([]byte{0xe1, 4, 2}, []byte("hi"), []byte{1}), func(g *screen.Grid) { g.Title = "hi" }},
+		"CURSTYLE shape 7":          {unhex(t, "E0 01 87"), func(g *screen.Grid) { g.Cursor.Visible, g.Cursor.Shape = true, 0 }},
+		"CURSTYLE reserved bits":    {unhex(t, "E0 01 0B"), func(g *screen.Grid) { g.Cursor.Visible, g.Cursor.Shape = false, 3 }},
+		"REBUILT reason 4 is other": {unhex(t, "E4 02 01 04"), func(g *screen.Grid) { g.Rebuilt = screen.Rebuilt{Seq: 1, Reason: screen.RebuiltOther} }},
+	} {
+		want := from.Clone()
+		c.want(want)
+		g := from.Clone()
+		if err := g.Apply(c.d); err != nil || !g.Equal(want) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	refused(t, "MODES bit 5 of m0", unhex(t, "C0 04 20 00 00 00"))
+	refused(t, "ECHO flags bit 1", unhex(t, "C1 03 02 00 00"))
+}
+
+// §5.11 example 13: FARREMOTE is the host as a string, and the clear is
+// an empty string. Its opcode is in the range a receiver may ignore, so a
 // client from before it draws the same screen without the far side's
 // mark: here a decoder that skips it stands in for that client.
 func TestTheFarSidesRemoteMarkIsTheSpecsBytesAndMayBeIgnored(t *testing.T) {
 	from := base80x24()
 	to := from.Clone()
 	to.FarRemote = "dan-desktop"
-	want := cat([]byte{0xe8, 11}, []byte("dan-desktop"))
+	want := cat([]byte{0xe8, 12, 11}, []byte("dan-desktop"))
 	if d := to.Diff(from); !bytes.Equal(d, want) {
 		t.Fatalf("setting FarRemote is % x", d)
 	}
-	if d := from.Diff(to); !bytes.Equal(d, []byte{0xe8, 0x00}) {
+	if d := from.Diff(to); !bytes.Equal(d, []byte{0xe8, 0x01, 0x00}) {
 		t.Fatalf("clearing FarRemote is % x", d)
 	}
 	g := from.Clone()
@@ -560,8 +595,8 @@ func TestTheFarSidesRemoteMarkIsTheSpecsBytesAndMayBeIgnored(t *testing.T) {
 	}
 }
 
-// §5.11 example 13: HOME is the home as its whole body, the clear is an
-// empty body, and a relative home is refused. Its opcode is in the range
+// §5.11 example 14: HOME is the home as a string, the clear is an empty
+// string, and a relative home is refused. Its opcode is in the range
 // a receiver may ignore, so a client from before it draws the same screen
 // and shows the directory in full: a decoder that skips the same op under
 // an opcode it does not know stands in for that client.
@@ -569,11 +604,11 @@ func TestTheFarHomeIsTheSpecsBytesAndMayBeIgnored(t *testing.T) {
 	from := base80x24()
 	to := from.Clone()
 	to.Home = "/home/dan"
-	want := cat([]byte{0xe9, 9}, []byte("/home/dan"))
+	want := cat([]byte{0xe9, 10, 9}, []byte("/home/dan"))
 	if d := to.Diff(from); !bytes.Equal(d, want) {
 		t.Fatalf("setting Home is % x", d)
 	}
-	if d := from.Diff(to); !bytes.Equal(d, []byte{0xe9, 0x00}) {
+	if d := from.Diff(to); !bytes.Equal(d, []byte{0xe9, 0x01, 0x00}) {
 		t.Fatalf("clearing Home is % x", d)
 	}
 	g := from.Clone()
@@ -581,13 +616,13 @@ func TestTheFarHomeIsTheSpecsBytesAndMayBeIgnored(t *testing.T) {
 		t.Fatalf("Apply: %v, Home %q", err, g.Home)
 	}
 	g = from.Clone()
-	if err := g.Apply(cat([]byte{0xe9, 3}, []byte("a/b"))); err == nil || !g.Equal(from) {
+	if err := g.Apply(cat([]byte{0xe9, 4, 3}, []byte("a/b"))); err == nil || !g.Equal(from) {
 		t.Fatalf("a relative home: %v, Home %q", err, g.Home)
 	}
 	if want[0]&0x20 == 0 {
 		t.Fatalf("HOME %#02x is marked critical", want[0])
 	}
-	for _, op := range [][]byte{want, {0xe9, 0x00}, cat([]byte{0xe9, 3}, []byte("a/b"))} {
+	for _, op := range [][]byte{want, {0xe9, 0x01, 0x00}, cat([]byte{0xe9, 4, 3}, []byte("a/b"))} {
 		unknown := cat([]byte{0xf9}, op[1:])
 		g = from.Clone()
 		if err := g.Apply(unknown); err != nil || !g.Equal(from) {
@@ -596,7 +631,7 @@ func TestTheFarHomeIsTheSpecsBytesAndMayBeIgnored(t *testing.T) {
 	}
 }
 
-// §5.11 example 14: HOST is the server's host name as its whole body. An
+// §5.11 example 15: HOST is the server's host name as a string. An
 // empty, a spaced or a control host is refused. The opcode may be
 // ignored, as HOME's may: it says where the session is, and it is not an
 // instruction (versioning.md §3).
@@ -604,7 +639,7 @@ func TestTheServersHostIsTheSpecsBytes(t *testing.T) {
 	from := base80x24()
 	to := from.Clone()
 	to.Host = "dan-blade"
-	want := cat([]byte{0xea, 9}, []byte("dan-blade"))
+	want := cat([]byte{0xea, 10, 9}, []byte("dan-blade"))
 	if d := to.Diff(from); !bytes.Equal(d, want) {
 		t.Fatalf("setting Host is % x", d)
 	}
@@ -612,7 +647,7 @@ func TestTheServersHostIsTheSpecsBytes(t *testing.T) {
 	if err := g.Apply(want); err != nil || !g.Equal(to) {
 		t.Fatalf("Apply: %v, Host %q", err, g.Host)
 	}
-	for _, bad := range [][]byte{{0xea, 0}, cat([]byte{0xea, 3}, []byte("a b")), cat([]byte{0xea, 3}, []byte("a\x1bb")), cat([]byte{0xea, 2}, []byte("%4"))} {
+	for _, bad := range [][]byte{{0xea, 1, 0}, cat([]byte{0xea, 4, 3}, []byte("a b")), cat([]byte{0xea, 4, 3}, []byte("a\x1bb")), cat([]byte{0xea, 3, 2}, []byte("%4"))} {
 		g = from.Clone()
 		if err := g.Apply(bad); err == nil || !g.Equal(from) {
 			t.Fatalf("% x: %v, Host %q", bad, err, g.Host)
@@ -646,7 +681,7 @@ func TestAClientRefusesAFirstScreenWithoutRootOrHost(t *testing.T) {
 	if err := g.Apply(next.Diff(to)); err != nil {
 		t.Fatalf("a later diff: %v", err)
 	}
-	for name, fact := range map[string][]byte{"ROOT": {0xe7, 0x01, 0x00}, "HOST": cat([]byte{0xea, 9}, []byte("dan-blade"))} {
+	for name, fact := range map[string][]byte{"ROOT": {0xe7, 0x01, 0x00}, "HOST": cat([]byte{0xea, 10, 9}, []byte("dan-blade"))} {
 		without := bytes.Replace(d, fact, nil, 1)
 		g := screen.FromServer()
 		err := g.Apply(without)
@@ -659,7 +694,7 @@ func TestAClientRefusesAFirstScreenWithoutRootOrHost(t *testing.T) {
 	}
 	// A title alone changes version 0, so it needs both. Unknown ops
 	// alone change nothing: they are no screen, and need neither.
-	if err := screen.FromServer().Apply(prop(0xe1, []byte("t"))); err == nil {
+	if err := screen.FromServer().Apply(prop(0xe1, sp([]byte("t")))); err == nil {
 		t.Fatal("a first screen of a title alone was taken")
 	}
 	if err := screen.FromServer().Apply(prop(0xf0, []byte("t"))); err != nil {

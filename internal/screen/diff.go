@@ -643,7 +643,8 @@ func (e *encoder) here() {
 }
 
 // prop emits one property op (§5.4): its opcode, its body's length and
-// the body.
+// the body, which is the op's fields and no tail (versioning.md §8.2,
+// rule 9).
 func (e *encoder) prop(code byte, body ...byte) {
 	e.out = append(e.out, code)
 	e.out = binary.AppendUvarint(e.out, uint64(len(body)))
@@ -662,7 +663,7 @@ func (e *encoder) state() {
 		e.prop(opCurStyle, b)
 	}
 	if to.Title != from.Title {
-		e.prop(opTitle, []byte(to.Title)...)
+		e.prop(opTitle, appendString(nil, to.Title)...)
 	}
 	if to.Modes != from.Modes {
 		m := to.Modes
@@ -694,7 +695,9 @@ func (e *encoder) state() {
 		e.prop(opBell, binary.AppendUvarint(nil, to.Bell)...)
 	}
 	if to.Clipboard.Seq != from.Clipboard.Seq || !bytes.Equal(to.Clipboard.Data, from.Clipboard.Data) {
-		e.prop(opClip, append(binary.AppendUvarint(nil, to.Clipboard.Seq), to.Clipboard.Data...)...)
+		body := binary.AppendUvarint(nil, to.Clipboard.Seq)
+		body = binary.AppendUvarint(body, uint64(len(to.Clipboard.Data)))
+		e.prop(opClip, append(body, to.Clipboard.Data...)...)
 	}
 	if to.Rebuilt != from.Rebuilt {
 		e.prop(opRebuilt, append(binary.AppendUvarint(nil, to.Rebuilt.Seq), byte(to.Rebuilt.Reason))...)
@@ -704,14 +707,13 @@ func (e *encoder) state() {
 	}
 	if to.Container != from.Container {
 		var body []byte
-		for _, v := range []string{to.Container.Name, to.Container.Runtime} {
-			body = binary.AppendUvarint(body, uint64(len(v)))
-			body = append(body, v...)
+		for _, v := range []string{to.Container.Name, to.Container.Runtime, to.Container.UID} {
+			body = appendString(body, v)
 		}
-		e.prop(opContainer, append(body, to.Container.UID...)...)
+		e.prop(opContainer, body...)
 	}
 	if to.Cwd != from.Cwd {
-		e.prop(opCwd, []byte(to.Cwd)...)
+		e.prop(opCwd, appendString(nil, to.Cwd)...)
 	}
 	// ROOT is mandatory with HOST in a client's first screen, so from
 	// version 0 a screen with a host sends it even as 0 (§5.8). emu's
@@ -724,13 +726,13 @@ func (e *encoder) state() {
 		e.prop(opRoot, b)
 	}
 	if to.FarRemote != from.FarRemote {
-		e.prop(opFarRemote, []byte(to.FarRemote)...)
+		e.prop(opFarRemote, appendString(nil, to.FarRemote)...)
 	}
 	if to.Home != from.Home {
-		e.prop(opHome, []byte(to.Home)...)
+		e.prop(opHome, appendString(nil, to.Home)...)
 	}
 	if to.Host != from.Host {
-		e.prop(opHost, []byte(to.Host)...)
+		e.prop(opHost, appendString(nil, to.Host)...)
 	}
 	if !slices.Equal(to.Status, from.Status) {
 		e.prop(opStatus, appendStatus(nil, to.Status)...)

@@ -2,6 +2,7 @@ package screen_test
 
 import (
 	"bytes"
+	"encoding/binary"
 	"runtime"
 	"testing"
 
@@ -41,34 +42,39 @@ func FuzzApply(f *testing.F) {
 		cat([]byte{0x47}, uv(^uint64(0))), cat([]byte{0x45, 5, 0x48}, uv(^uint64(0)-4)),
 		cat([]byte{0x00, 'a', 0x4a}, uv(1<<63)), cat([]byte{0x03, 0x02, 0xe6, 0xbc, 0xa2, 0x4a}, uv(1<<63)),
 		cat([]byte{0x4b}, uv(0), uv(3), uv(^uint64(0)-2)), cat([]byte{0x42}, uv(3), uv(0), uv(^uint64(0)-2)),
-		cat([]byte{0xe1, 10}, []byte("a\u009d0;evil\u009cb")[:10]),
+		cat([]byte{0xe1, 11, 10}, []byte("a\u009d0;evil\u009cb")[:10]),
 		{0x49, 0x49, 0x49, 0x49, 0x49},
 		// The container mark and the directory (§4.6, §4.7): good, cleared,
 		// and with an escape smuggled in.
-		cat([]byte{0xe5, 14, 0x03}, []byte("box"), []byte{0x05}, []byte("flong"), []byte("1000")),
-		{0xe5, 0x02, 0x00, 0x00, 0xe6, 0x00},
-		cat([]byte{0xe5, 0x07, 0x04}, []byte("a\u009cb"), []byte{0x00, '0'}),
-		cat([]byte{0xe6, 0x0d}, []byte("file://h/home")),
-		cat([]byte{0xe6, 0x0c}, []byte("file://h/%1b")),
+		cat([]byte{0xe5, 15, 0x03}, []byte("box"), []byte{0x05}, []byte("flong"), []byte{0x04}, []byte("1000")),
+		{0xe5, 0x03, 0x00, 0x00, 0x00, 0xe6, 0x01, 0x00},
+		cat([]byte{0xe5, 0x08, 0x04}, []byte("a\u009cb"), []byte{0x00, 0x01, '0'}),
+		cat([]byte{0xe6, 0x0e, 0x0d}, []byte("file://h/home")),
+		cat([]byte{0xe6, 0x0d, 0x0c}, []byte("file://h/%1b")),
 		{0xf0, 0x03, 'a', 'b', 'c', 0x80, 'x'},
 		{0xd0, 0x00, 0x80, 'x'},
 		// ROOT (§4.8): set, cleared, a byte out of range, and twice.
-		{0xe7, 0x01, 0x01}, {0xe7, 0x01, 0x00, 0xe6, 0x00}, {0xe7, 0x01, 0x02}, {0xe7, 0x01, 0x01, 0xe7, 0x01, 0x00},
+		{0xe7, 0x01, 0x01}, {0xe7, 0x01, 0x00, 0xe6, 0x01, 0x00}, {0xe7, 0x01, 0x02}, {0xe7, 0x01, 0x01, 0xe7, 0x01, 0x00},
+		// Fields and values of a later release (versioning.md §8): tails,
+		// an unknown shape, an unknown reason, a spare mode bit.
+		{0xe7, 0x02, 0x01, 0x00}, {0xe2, 0x03, 0x07, 0xaa, 0xbb}, {0xc0, 0x05, 0x04, 0, 0, 0, 9},
+		{0xe0, 0x01, 0x87}, {0xe4, 0x02, 0x01, 0x04}, {0xc0, 0x04, 0x20, 0, 0, 0},
 		// FARREMOTE (§4.6): set, cleared, a C1 smuggled in, and twice.
-		cat([]byte{0xe8, 0x0b}, []byte("dan-desktop")), {0xe8, 0x00, 0xe7, 0x01, 0x01},
-		cat([]byte{0xe8, 0x04}, []byte("a\u009cb")), {0xe8, 0x01, 'a', 0xe8, 0x01, 'b'},
+		cat([]byte{0xe8, 0x0c, 0x0b}, []byte("dan-desktop")), {0xe8, 0x01, 0x00, 0xe7, 0x01, 0x01},
+		cat([]byte{0xe8, 0x05, 0x04}, []byte("a\u009cb")), {0xe8, 0x02, 0x01, 'a', 0xe8, 0x02, 0x01, 'b'},
 		// HOME (§4.9): set, cleared, relative, a C1, and twice.
-		cat([]byte{0xe9, 0x09}, []byte("/home/dan")), {0xe9, 0x00, 0xe7, 0x01, 0x01},
-		{0xe9, 0x03, 'a', '/', 'b'}, cat([]byte{0xe9, 0x05}, []byte("/a\u009cb")),
-		{0xe9, 0x02, '/', 'a', 0xe9, 0x02, '/', 'b'},
+		cat([]byte{0xe9, 0x0a, 0x09}, []byte("/home/dan")), {0xe9, 0x01, 0x00, 0xe7, 0x01, 0x01},
+		{0xe9, 0x04, 0x03, 'a', '/', 'b'}, cat([]byte{0xe9, 0x06, 0x05}, []byte("/a\u009cb")),
+		{0xe9, 0x03, 0x02, '/', 'a', 0xe9, 0x03, 0x02, '/', 'b'},
 		// HOST (§4.10): set, empty, a space, an escape, and twice; with
 		// ROOT, as the first diff a client receives must have both.
-		cat([]byte{0xea, 0x09}, []byte("dan-blade"), []byte{0xe7, 0x01, 0x00}), {0xea, 0x00},
-		cat([]byte{0xea, 0x03}, []byte("a b")), cat([]byte{0xea, 0x05}, []byte("a%20b")),
-		{0xea, 0x01, 'a', 0xea, 0x01, 'b'},
+		cat([]byte{0xea, 0x0a, 0x09}, []byte("dan-blade"), []byte{0xe7, 0x01, 0x00}), {0xea, 0x01, 0x00},
+		cat([]byte{0xea, 0x04, 0x03}, []byte("a b")), cat([]byte{0xea, 0x06, 0x05}, []byte("a%20b")),
+		{0xea, 0x02, 0x01, 'a', 0xea, 0x02, 0x01, 'b'},
 		// STATUS (§4.11): set, cleared, a kind where none may be, two
 		// records for one id, and twice.
 		statusOp(record("", 2, 0, 42, "cargo", "", "")), statusOp(),
+		statusOp(record("", 2, 0, 42, "cargo", "", "", 0xaa, 0x55)),
 		statusOp(record("", 2, 1, 42, "", "", "")),
 		statusOp(record("a", 1, 0, 0xff, "", "", ""), record("a", 1, 0, 0xff, "", "", "")),
 		cat(statusOp(), statusOp()),
@@ -143,6 +149,25 @@ func mustIgnore(t *testing.T, base *screen.Grid, d []byte, want *screen.Grid) {
 	}
 	if len(at) > 3 {
 		at = []int{at[0], at[len(at)/2], at[len(at)-1]}
+	}
+	// A tail on each property op, the fields of a later release, changes
+	// nothing (versioning.md §7 item 4, screen.md §5.4).
+	tails := 0
+	for _, p := range starts {
+		if p == len(d) || d[p] < 0xc0 || tails == 3 {
+			continue
+		}
+		l, n := binary.Uvarint(d[p+1:])
+		if n <= 0 || l >= screen.MaxStatus {
+			continue
+		}
+		tails++
+		body := d[p+1+n : p+1+n+int(l)]
+		with := cat(d[:p], []byte{d[p]}, uv(l+1), body, []byte{0xa5}, d[p+1+n+int(l):])
+		g := base.Clone()
+		if err := g.Apply(with); err != nil || !g.Equal(want) {
+			t.Fatalf("a tail on the property op at %d of % x changed the result: %v", p, d, err)
+		}
 	}
 	unknown := []byte{0xf3, 0x02, 0xc1, 0x00}
 	critical := []byte{0xd3, 0x00}

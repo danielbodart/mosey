@@ -233,7 +233,13 @@ func StatusSize(rs []StatusRecord) int {
 	return n
 }
 
+// recordSize is a record's encoded size, its length included.
 func recordSize(r StatusRecord) int {
+	n := recordBodySize(r)
+	return uvarintLen(uint64(n)) + n
+}
+
+func recordBodySize(r StatusRecord) int {
 	n := 3 // state, kind, progress
 	for _, s := range []string{r.ID, r.App, r.Title, r.Msg} {
 		n += uvarintLen(uint64(len(s))) + len(s)
@@ -241,10 +247,13 @@ func recordSize(r StatusRecord) int {
 	return n
 }
 
-// appendStatus appends the STATUS body for rs (§5.6).
+// appendStatus appends the STATUS body for rs (§5.6): the count, then
+// each record as its length and its fields, so that a later release can
+// add a field to a record (versioning.md §8.2, rule 7).
 func appendStatus(b []byte, rs []StatusRecord) []byte {
 	b = binary.AppendUvarint(b, uint64(len(rs)))
 	for _, r := range rs {
+		b = binary.AppendUvarint(b, uint64(recordBodySize(r)))
 		b = appendString(b, r.ID)
 		b = append(b, byte(r.State), byte(r.Kind), r.Progress)
 		b = appendString(b, r.App)
@@ -269,29 +278,26 @@ func (d *decoder) status() error {
 	var rs []StatusRecord
 	var ids []string
 	for range n {
-		var r StatusRecord
-		if r.ID, err = d.str("STATUS id", 0, MaxStatusID); err != nil {
+		// Each record is read through a view that ends where its length
+		// says, and the bytes after its fields are its tail, skipped
+		// (versioning.md §8.2, rules 4 and 7).
+		// The bound is the bytes left after the length itself, so it is
+		// checked once the varint has been read, as for a property op.
+		l, err := d.varint("STATUS record length", MaxStatus)
+		if err != nil {
 			return err
 		}
-		var f [3]byte
-		for i, what := range []string{"STATUS state", "STATUS kind", "STATUS progress"} {
-			if f[i], err = d.byte1(what); err != nil {
-				return err
-			}
+		if l > uint64(len(d.b)-d.pos) {
+			return d.fail("STATUS record of %d bytes past the body's end", l)
 		}
-		if f[0] == 0 {
-			return d.fail("STATUS record %q with state 0", r.ID)
-		}
-		r.State, r.Kind, r.Progress = StatusState(f[0]), StatusKind(f[1]), f[2]
-		if r.App, err = d.str("STATUS app", 0, MaxStatusApp); err != nil {
+		whole, end := d.b, d.pos+int(l)
+		d.b = d.b[:end]
+		r, err := d.statusRecord()
+		d.b = whole
+		if err != nil {
 			return err
 		}
-		if r.Title, err = d.str("STATUS title", 0, MaxStatusTitle); err != nil {
-			return err
-		}
-		if r.Msg, err = d.str("STATUS msg", 0, MaxStatusMsg); err != nil {
-			return err
-		}
+		d.pos = end
 		for _, id := range ids {
 			if id == r.ID {
 				return d.fail("STATUS with two records for id %q", r.ID)
@@ -306,8 +312,39 @@ func (d *decoder) status() error {
 			rs = append(rs, r)
 		}
 	}
+	// The bytes after the last record are STATUS's tail, which the
+	// property op's reader skips (§5.4).
 	d.out.Status = rs
 	return nil
+}
+
+// statusRecord reads one record's fields, inside the view of its length.
+func (d *decoder) statusRecord() (StatusRecord, error) {
+	var r StatusRecord
+	var err error
+	if r.ID, err = d.str("STATUS id", 0, MaxStatusID); err != nil {
+		return r, err
+	}
+	var f [3]byte
+	for i, what := range []string{"STATUS state", "STATUS kind", "STATUS progress"} {
+		if f[i], err = d.byte1(what); err != nil {
+			return r, err
+		}
+	}
+	if f[0] == 0 {
+		return r, d.fail("STATUS record %q with state 0", r.ID)
+	}
+	r.State, r.Kind, r.Progress = StatusState(f[0]), StatusKind(f[1]), f[2]
+	if r.App, err = d.str("STATUS app", 0, MaxStatusApp); err != nil {
+		return r, err
+	}
+	if r.Title, err = d.str("STATUS title", 0, MaxStatusTitle); err != nil {
+		return r, err
+	}
+	if r.Msg, err = d.str("STATUS msg", 0, MaxStatusMsg); err != nil {
+		return r, err
+	}
+	return r, nil
 }
 
 // knownStatus reduces r to what this build knows, and says whether to

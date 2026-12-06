@@ -9,10 +9,11 @@ import (
 	"github.com/danielbodart/mosey/internal/screen"
 )
 
-// record is a STATUS record's bytes (screen.md §5.6).
-func record(id string, state, kind, progress byte, app, title, msg string) []byte {
+// record is a STATUS record's bytes (screen.md §5.6): its length, then
+// its fields, then any tail.
+func record(id string, state, kind, progress byte, app, title, msg string, tail ...byte) []byte {
 	str := func(s string) []byte { return cat(uv(uint64(len(s))), []byte(s)) }
-	return cat(str(id), []byte{state, kind, progress}, str(app), str(title), str(msg))
+	return sp(str(id), []byte{state, kind, progress}, str(app), str(title), str(msg), tail)
 }
 
 // statusOp is STATUS with records.
@@ -20,11 +21,11 @@ func statusOp(records ...[]byte) []byte {
 	return prop(0xeb, cat(append([][]byte{uv(uint64(len(records)))}, records...)...))
 }
 
-// §5.11 example 15: one working root record from cargo, then done, then
+// §5.11 example 16: one working root record from cargo, then done, then
 // none; a kind on a record that is not blocked is dropped from it.
 func TestProgramStatusIsTheSpecsBytes(t *testing.T) {
 	g := base80x24()
-	working := unhex(t, "EB 0D 01 00 02 00 2A 05 63 61 72 67 6F 00 00")
+	working := unhex(t, "EB 0E 01 0C 00 02 00 2A 05 63 61 72 67 6F 00 00")
 	if err := g.Apply(working); err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +35,7 @@ func TestProgramStatusIsTheSpecsBytes(t *testing.T) {
 	}
 	to := g.Clone()
 	to.Status = []screen.StatusRecord{{State: screen.StatusDone, Progress: screen.NoProgress, App: "cargo"}}
-	if d := to.Diff(g); !bytes.Equal(d, unhex(t, "EB 0D 01 00 03 00 FF 05 63 61 72 67 6F 00 00")) {
+	if d := to.Diff(g); !bytes.Equal(d, unhex(t, "EB 0E 01 0C 00 03 00 FF 05 63 61 72 67 6F 00 00")) {
 		t.Fatalf("done is % x", d)
 	}
 	cleared := g.Clone()
@@ -42,7 +43,7 @@ func TestProgramStatusIsTheSpecsBytes(t *testing.T) {
 	if d := cleared.Diff(g); !bytes.Equal(d, unhex(t, "EB 01 00")) {
 		t.Fatalf("a clear is % x", d)
 	}
-	if err := g.Apply(unhex(t, "EB 0D 01 00 03 01 FF 05 63 61 72 67 6F 00 00")); err != nil {
+	if err := g.Apply(unhex(t, "EB 0E 01 0C 00 03 01 FF 05 63 61 72 67 6F 00 00")); err != nil {
 		t.Fatal(err)
 	}
 	want = []screen.StatusRecord{{State: screen.StatusDone, Progress: screen.NoProgress, App: "cargo"}}
@@ -84,6 +85,16 @@ func TestProgramStatusFromANewerRevisionDoesNotEndTheSession(t *testing.T) {
 		"progress on a done record is dropped": {
 			statusOp(record("", 3, 0, 50, "", "", "")),
 			[]screen.StatusRecord{{State: screen.StatusDone, Progress: screen.NoProgress}},
+		},
+		// versioning.md §8: a field of a later release, after a record's
+		// message or after the last record, is skipped.
+		"a record's tail is skipped": {
+			unhex(t, "EB 10 01 0E 00 02 00 2A 05 63 61 72 67 6F 00 00 AA 55"),
+			[]screen.StatusRecord{{State: screen.StatusWorking, Progress: 42, App: "cargo"}},
+		},
+		"bytes after the records are skipped": {
+			prop(0xeb, uv(1), record("x", 1, 0, 0xff, "", "", ""), []byte{0, 7}),
+			[]screen.StatusRecord{{ID: "x", State: screen.StatusIdle, Progress: screen.NoProgress}},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -141,29 +152,29 @@ func TestABadProgramStatusIsRefusedAndChangesNothing(t *testing.T) {
 		big = append(big, record("r"+strconv.Itoa(i), 1, 0, 0xff, "", "", strings.Repeat("m", screen.MaxStatusMsg)))
 	}
 	for name, d := range map[string][]byte{
-		"state 0":                  statusOp(record("", 0, 0, 0xff, "", "", "")),
-		"an empty id segment":      statusOp(record("a//b", 1, 0, 0xff, "", "", "")),
-		"an id with a space":       statusOp(record("a b", 1, 0, 0xff, "", "", "")),
-		"an id nine deep":          statusOp(record("a/b/c/d/e/f/g/h/i", 1, 0, 0xff, "", "", "")),
-		"an id segment of 33":      statusOp(record(strings.Repeat("a", 33), 1, 0, 0xff, "", "", "")),
-		"an id over 128":           statusOp(record(strings.Repeat("abcdefg/", 16)+"x", 1, 0, 0xff, "", "", "")),
-		"an app with a slash":      statusOp(record("", 1, 0, 0xff, "a/b", "", "")),
-		"an app over 32":           statusOp(record("", 1, 0, 0xff, strings.Repeat("a", 33), "", "")),
-		"a C1 in a title":          statusOp(record("", 1, 0, 0xff, "", "a\u009b2Jb", "")),
-		"ESC in a message":         statusOp(record("", 1, 0, 0xff, "", "", "a\x1b]0;x\x07")),
-		"a bidi override":          statusOp(record("", 1, 0, 0xff, "", "a‮b", "")),
-		"a bidi mark":              statusOp(record("", 1, 0, 0xff, "", "", "a‏b")),
-		"a title not UTF-8":        statusOp(record("", 1, 0, 0xff, "", "a\xffb", "")),
-		"a title over 192":         statusOp(record("", 1, 0, 0xff, "", strings.Repeat("t", 193), "")),
-		"a message over 2048":      statusOp(record("", 1, 0, 0xff, "", "", strings.Repeat("m", 2049))),
-		"two records for one id":   statusOp(record("x", 1, 0, 0xff, "", "", ""), record("x", 3, 0, 0xff, "", "", "")),
-		"65 records":               statusOp(many...),
-		"a body over MaxStatus":    statusOp(big...),
-		"a count past the records": prop(0xeb, uv(2), record("", 1, 0, 0xff, "", "", "")),
-		"a record cut short":       prop(0xeb, uv(1), record("", 1, 0, 0xff, "", "", "")[:4]),
-		"bytes after the records":  prop(0xeb, uv(0), []byte{0}),
-		"a huge count":             prop(0xeb, uv(1<<62)),
-		"STATUS twice":             cat(statusOp(), statusOp()),
+		"state 0":                       statusOp(record("", 0, 0, 0xff, "", "", "")),
+		"an empty id segment":           statusOp(record("a//b", 1, 0, 0xff, "", "", "")),
+		"an id with a space":            statusOp(record("a b", 1, 0, 0xff, "", "", "")),
+		"an id nine deep":               statusOp(record("a/b/c/d/e/f/g/h/i", 1, 0, 0xff, "", "", "")),
+		"an id segment of 33":           statusOp(record(strings.Repeat("a", 33), 1, 0, 0xff, "", "", "")),
+		"an id over 128":                statusOp(record(strings.Repeat("abcdefg/", 16)+"x", 1, 0, 0xff, "", "", "")),
+		"an app with a slash":           statusOp(record("", 1, 0, 0xff, "a/b", "", "")),
+		"an app over 32":                statusOp(record("", 1, 0, 0xff, strings.Repeat("a", 33), "", "")),
+		"a C1 in a title":               statusOp(record("", 1, 0, 0xff, "", "a\u009b2Jb", "")),
+		"ESC in a message":              statusOp(record("", 1, 0, 0xff, "", "", "a\x1b]0;x\x07")),
+		"a bidi override":               statusOp(record("", 1, 0, 0xff, "", "a‮b", "")),
+		"a bidi mark":                   statusOp(record("", 1, 0, 0xff, "", "", "a‏b")),
+		"a title not UTF-8":             statusOp(record("", 1, 0, 0xff, "", "a\xffb", "")),
+		"a title over 192":              statusOp(record("", 1, 0, 0xff, "", strings.Repeat("t", 193), "")),
+		"a message over 2048":           statusOp(record("", 1, 0, 0xff, "", "", strings.Repeat("m", 2049))),
+		"two records for one id":        statusOp(record("x", 1, 0, 0xff, "", "", ""), record("x", 3, 0, 0xff, "", "", "")),
+		"65 records":                    statusOp(many...),
+		"a body over MaxStatus":         statusOp(big...),
+		"a count past the records":      prop(0xeb, uv(2), record("", 1, 0, 0xff, "", "", "")),
+		"a record cut short":            prop(0xeb, uv(1), record("", 1, 0, 0xff, "", "", "")[:4]),
+		"a record length past the body": prop(0xeb, uv(1), uv(40), []byte{0, 1, 0, 0xff, 0, 0, 0}),
+		"a huge count":                  prop(0xeb, uv(1<<62)),
+		"STATUS twice":                  cat(statusOp(), statusOp()),
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := base80x24()
@@ -270,6 +281,14 @@ func FuzzStatus(f *testing.F) {
 		back := base.Clone()
 		if err := back.Apply(g.Diff(base)); err != nil || !back.Equal(g) {
 			t.Fatalf("re-encoding the records does not round-trip: %v", err)
+		}
+		// A tail after the records changes nothing (versioning.md §7
+		// item 4).
+		if len(body) < screen.MaxStatus {
+			tailed := base.Clone()
+			if err := tailed.Apply(prop(0xeb, body, []byte{which})); err != nil || !tailed.Equal(g) {
+				t.Fatalf("a tail changed the result: %v", err)
+			}
 		}
 	})
 }

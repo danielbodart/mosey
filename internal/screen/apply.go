@@ -75,8 +75,9 @@ const (
 // The bounds on property ops a decoder does not know (§5.4).
 const (
 	// MaxProperty bounds any property op's body: CLIP's, the largest, a
-	// 10-byte varint and MaxClipboard.
-	MaxProperty = binary.MaxVarintLen64 + MaxClipboard
+	// 10-byte varint, the 3-byte length of MaxClipboard, and MaxClipboard.
+	// A known op's tail (§5.4) is held to it too.
+	MaxProperty = binary.MaxVarintLen64 + 3 + MaxClipboard
 	// MaxUnknownProps bounds the property ops of one diff that a decoder
 	// skips [choice: more than are defined so far].
 	MaxUnknownProps = 16
@@ -325,8 +326,9 @@ func (d *decoder) step(code byte) error {
 }
 
 // property is one property op (§5.4): its length, bounded before anything
-// is read, then its body, which a known op's fields must fill exactly and
-// an unknown one is stepped over, if its opcode says it may be.
+// is read, then its body. A known op reads its fields and steps over the
+// tail after them, the fields of a later release (versioning.md §8); an
+// unknown one is stepped over whole, if its opcode says it may be.
 func (d *decoder) property(code byte) error {
 	// The bound is the bytes left after the length itself, so it is
 	// checked once the varint has been read: before, it would let the
@@ -367,14 +369,13 @@ func (d *decoder) property(code byte) error {
 	if err != nil {
 		return err
 	}
-	if d.pos != end {
-		return d.fail("%s with %d bytes left in its body", p.name, end-d.pos)
-	}
+	// The tail: fields of a later release, skipped unread.
+	d.pos = end
 	return nil
 }
 
 // propertyOp is how a known property op is read: its name, its once bit,
-// the most its body can be, and the reader of its fields.
+// the most its body can be, tail included, and the reader of its fields.
 type propertyOp struct {
 	name string
 	once uint16
@@ -383,32 +384,21 @@ type propertyOp struct {
 }
 
 var properties = map[byte]propertyOp{
-	opModes:     {"MODES", onceModes, 4, (*decoder).modes},
-	opEcho:      {"ECHO", onceEcho, 1 + 2*binary.MaxVarintLen64, (*decoder).echo},
-	opConsumed:  {"CONSUMED", onceConsumed, binary.MaxVarintLen64, (*decoder).consumed},
-	opCurStyle:  {"CURSTYLE", onceCurStyle, 1, (*decoder).curStyle},
-	opTitle:     {"TITLE", onceTitle, MaxTitle, (*decoder).title},
-	opBell:      {"BELL", onceBell, binary.MaxVarintLen64, (*decoder).bell},
+	opModes:     {"MODES", onceModes, MaxProperty, (*decoder).modes},
+	opEcho:      {"ECHO", onceEcho, MaxProperty, (*decoder).echo},
+	opConsumed:  {"CONSUMED", onceConsumed, MaxProperty, (*decoder).consumed},
+	opCurStyle:  {"CURSTYLE", onceCurStyle, MaxProperty, (*decoder).curStyle},
+	opTitle:     {"TITLE", onceTitle, MaxProperty, (*decoder).title},
+	opBell:      {"BELL", onceBell, MaxProperty, (*decoder).bell},
 	opClip:      {"CLIP", onceClip, MaxProperty, (*decoder).clip},
-	opRebuilt:   {"REBUILT", onceRebuilt, binary.MaxVarintLen64 + 1, (*decoder).rebuilt},
-	opContainer: {"CONTAINER", onceContainer, 2*(2+MaxContainerValue) + MaxContainerUID, (*decoder).container},
-	opCwd:       {"CWD", onceCwd, MaxCwd, (*decoder).cwd},
-	opRoot:      {"ROOT", onceRoot, 1, (*decoder).root},
-	opFarRemote: {"FARREMOTE", onceFarRemote, MaxContainerValue, (*decoder).farRemote},
-	opHome:      {"HOME", onceHome, MaxCwd, (*decoder).home},
-	opHost:      {"HOST", onceHost, MaxHost, (*decoder).host},
+	opRebuilt:   {"REBUILT", onceRebuilt, MaxProperty, (*decoder).rebuilt},
+	opContainer: {"CONTAINER", onceContainer, MaxProperty, (*decoder).container},
+	opCwd:       {"CWD", onceCwd, MaxProperty, (*decoder).cwd},
+	opRoot:      {"ROOT", onceRoot, MaxProperty, (*decoder).root},
+	opFarRemote: {"FARREMOTE", onceFarRemote, MaxProperty, (*decoder).farRemote},
+	opHome:      {"HOME", onceHome, MaxProperty, (*decoder).home},
+	opHost:      {"HOST", onceHost, MaxProperty, (*decoder).host},
 	opStatus:    {"STATUS", onceStatus, MaxStatus, (*decoder).status},
-}
-
-// rest is the rest of a property op's body: the trailing string of TITLE,
-// CLIP, CONTAINER, CWD and FARREMOTE, whose length is the body's (§5.4).
-func (d *decoder) rest(what string, max int) (string, error) {
-	if len(d.b)-d.pos > max {
-		return "", d.fail("%s of %d bytes, over %d", what, len(d.b)-d.pos, max)
-	}
-	s := string(d.b[d.pos:])
-	d.pos = len(d.b)
-	return s, nil
 }
 
 func (d *decoder) bell() error {
@@ -434,7 +424,7 @@ func (d *decoder) container() error {
 	if err != nil {
 		return err
 	}
-	uid, err := d.rest("CONTAINER uid", MaxContainerUID)
+	uid, err := d.str("CONTAINER uid", 0, MaxContainerUID)
 	if err != nil {
 		return err
 	}
@@ -448,7 +438,7 @@ func (d *decoder) container() error {
 
 // cwd is CWD: the directory URI, through the allow-list (§4.7, §5.6).
 func (d *decoder) cwd() error {
-	s, err := d.rest("CWD", MaxCwd)
+	s, err := d.str("CWD", 0, MaxCwd)
 	if err != nil {
 		return err
 	}
@@ -472,10 +462,10 @@ func (d *decoder) root() error {
 	return nil
 }
 
-// farRemote is FARREMOTE: the far side's remote mark, the whole body,
+// farRemote is FARREMOTE: the far side's remote mark, a string,
 // through the container value's allow-list (§4.6, §5.6).
 func (d *decoder) farRemote() error {
-	s, err := d.rest("FARREMOTE", MaxContainerValue)
+	s, err := d.str("FARREMOTE", 0, MaxContainerValue)
 	if err != nil {
 		return err
 	}
@@ -486,10 +476,10 @@ func (d *decoder) farRemote() error {
 	return nil
 }
 
-// home is HOME: the far keyboard's home, the whole body, through
+// home is HOME: the far keyboard's home, a string, through
 // ValidHome (§4.9, §5.6).
 func (d *decoder) home() error {
-	s, err := d.rest("HOME", MaxCwd)
+	s, err := d.str("HOME", 0, MaxCwd)
 	if err != nil {
 		return err
 	}
@@ -500,10 +490,10 @@ func (d *decoder) home() error {
 	return nil
 }
 
-// host is HOST: the server's host name, the whole body, through ValidHost
+// host is HOST: the server's host name, a string, through ValidHost
 // (§4.10, §5.6). It is never empty.
 func (d *decoder) host() error {
-	s, err := d.rest("HOST", MaxHost)
+	s, err := d.str("HOST", 0, MaxHost)
 	if err != nil {
 		return err
 	}
@@ -1108,16 +1098,20 @@ func (d *decoder) curStyle() error {
 	if err != nil {
 		return err
 	}
-	if b&0x78 != 0 || b&0x07 > maxCursorShape {
-		return d.fail("CURSTYLE %#02x", b)
+	// An open set (§5.6): bits 3-6 are for a later release and read as
+	// 0, and a shape this build does not know reads as the default. A
+	// refused diff ends the session, so neither is an error.
+	shape := CursorShape(b & 0x07)
+	if shape > maxCursorShape {
+		shape = 0
 	}
 	d.out.Cursor.Visible = b&0x80 != 0
-	d.out.Cursor.Shape = CursorShape(b & 0x07)
+	d.out.Cursor.Shape = shape
 	return nil
 }
 
 func (d *decoder) title() error {
-	s, err := d.rest("TITLE", MaxTitle)
+	s, err := d.str("TITLE", 0, MaxTitle)
 	if err != nil {
 		return err
 	}
@@ -1177,7 +1171,7 @@ func (d *decoder) clip() error {
 	if err != nil {
 		return err
 	}
-	s, err := d.rest("CLIP", MaxClipboard)
+	s, err := d.str("CLIP", 0, MaxClipboard)
 	if err != nil {
 		return err
 	}
@@ -1194,8 +1188,9 @@ func (d *decoder) rebuilt() error {
 	if err != nil {
 		return err
 	}
+	// An open set (§5.6): a reason of a later release reads as other.
 	if reason > byte(RebuiltOther) {
-		return d.fail("REBUILT reason %d", reason)
+		reason = byte(RebuiltOther)
 	}
 	d.out.Rebuilt = Rebuilt{Seq: seq, Reason: RebuiltReason(reason)}
 	return nil
