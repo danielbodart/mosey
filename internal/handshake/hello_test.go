@@ -37,7 +37,6 @@ func TestParseHelloRefusesWhatIsNotCanonical(t *testing.T) {
 		"a trailing byte":          {1, 0x01, 1, 0, 0x02, 1, 0, 0x90},
 		"duplicate channel":        {1, 0x01, 1, 0, 0x02, 2, 0, 0},
 		"decreasing channels":      {1, 0x01, 1, 0, 0x02, 2, 1, 0},
-		"attach of two bytes":      {1, 0x01, 2, 0, 0, 0x02, 1, 0},
 		"elements out of order":    {1, 0x02, 1, 0, 0x01, 1, 0},
 		"an element twice":         {1, 0x01, 1, 0, 0x01, 1, 0, 0x02, 1, 0},
 		"an empty unknown element": {1, 0x01, 1, 0, 0x02, 1, 0, 0x90, 0},
@@ -80,6 +79,18 @@ func TestAnUnknownHelloElementIsSkippedUnlessCritical(t *testing.T) {
 	}
 }
 
+// attach takes a tail: the fields of a later release after the mode are
+// skipped, and the hello is the same as without them (transport.md §3.6,
+// versioning.md §8).
+func TestATailOnAttachChangesNothing(t *testing.T) {
+	base := MarshalHello(terminalOnly)
+	with := append([]byte{base[0], helloAttach, 3, base[3], 0xaa, 0x55}, base[4:]...)
+	h, err := ParseHello(with)
+	if err != nil || !bytes.Equal(MarshalHello(h), base) {
+		t.Fatalf("%x: %+v, %v", with, h, err)
+	}
+}
+
 func TestParseHelloLeavesUnknownChannelsAndAttachModesToPolicy(t *testing.T) {
 	h, err := ParseHello([]byte{1, 0x01, 1, 9, 0x02, 2, 0, 0x42})
 	if err != nil {
@@ -93,15 +104,19 @@ func TestParseHelloLeavesUnknownChannelsAndAttachModesToPolicy(t *testing.T) {
 	}
 }
 
-// unknownElements is b without the elements ParseHello does not know, for
-// the round trip of known elements.
+// unknownElements is b without the elements ParseHello does not know, and
+// without attach's tail, for the round trip of known elements.
 func unknownElements(b []byte) (known []byte, skipped bool) {
 	known = append(known, b[0])
 	for rest := b[1:]; len(rest) >= 2 && int(rest[1]) <= len(rest)-2; {
 		el := rest[:2+int(rest[1])]
 		rest = rest[len(el):]
 		switch el[0] {
-		case helloAttach, helloChannels, helloFeatures:
+		case helloAttach:
+			if len(el) > 2 {
+				known = append(known, helloAttach, 1, el[2])
+			}
+		case helloChannels, helloFeatures:
 			known = append(known, el...)
 		default:
 			skipped = true
@@ -111,14 +126,16 @@ func unknownElements(b []byte) (known []byte, skipped bool) {
 }
 
 // FuzzParseHello: whatever ParseHello accepts re-encodes to the bytes it
-// was given less the elements it skipped, and passes the encoder's check;
-// an element of a later release added to it changes nothing when bit 7
-// of its type is set, and is refused when it is clear (versioning.md §7).
+// was given less the elements and the tail it skipped, and passes the
+// encoder's check; an element of a later release added to it changes
+// nothing when bit 7 of its type is set, and is refused when it is clear
+// (versioning.md §7).
 func FuzzParseHello(f *testing.F) {
 	f.Add(MarshalHello(terminalOnly))
 	f.Add(MarshalHello(terminalyAgent))
 	f.Add([]byte{1, 0x01, 1, 0, 0x02, 2, 0, 1, 0x81, 1, 5, 0x90, 1, 0})
 	f.Add([]byte{1, 0x01, 1, 0, 0x02, 2, 0, 1, 0x70, 1, 0})
+	f.Add([]byte{1, 0x01, 3, 0, 9, 9, 0x02, 1, 0})
 	f.Fuzz(func(t *testing.T, b []byte) {
 		h, err := ParseHello(b)
 		if err != nil {

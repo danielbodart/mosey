@@ -213,8 +213,10 @@ func MarshalHello(h Hello) []byte {
 // that overruns it, types out of order or repeated, an empty element, a
 // missing attach or channels, and a known element not in its canonical
 // form; it skips an element it does not know whose type has bit 7 set, and
-// refuses one whose type has it clear with a *CriticalElementError. What
-// it accepts re-encodes to the same bytes less its unknown elements. It
+// refuses one whose type has it clear with a *CriticalElementError. It
+// skips the tail after attach's mode, the fields of a later release
+// (versioning.md §8). What it accepts re-encodes to the same bytes less
+// its unknown elements and that tail. It
 // does not refuse unknown channel types, feature codes or attach modes:
 // those are policy, checked by the handshake, so the parser stays the
 // same as the registries grow.
@@ -238,9 +240,9 @@ func ParseHello(b []byte) (Hello, error) {
 		last = t
 		switch t {
 		case helloAttach:
-			if len(v) != 1 {
-				return Hello{}, fmt.Errorf("%w: an attach element of %d bytes", ErrMalformed, len(v))
-			}
+			// The mode, then a tail of fields from a later release,
+			// skipped (transport.md §3.6, versioning.md §8). The element
+			// is never empty, as the check above says.
 			h.Attach, attach = AttachMode(v[0]), true
 		case helloChannels:
 			channels = true
