@@ -160,7 +160,6 @@ func TestApplyRefusesWhatTheClientCouldNotHaveSent(t *testing.T) {
 		"key event ends early":     {1, 1, kindKeys, 3, 'a'},
 		"zero columns":             {1, 1, kindResize, 2, 0, 1},
 		"too many rows":            binary.AppendUvarint([]byte{1, 1, kindResize, 4, 1}, MaxSize+1),
-		"a resize body too long":   {1, 1, kindResize, 3, 1, 1, 0},
 		"a resize body too short":  {1, 1, kindResize, 1, 1},
 		"a resize of old form":     {1, 1, kindResize, 80, 24},
 		"trailing bytes":           {1, 1, kindKeys, 1, 'a', 0},
@@ -175,6 +174,21 @@ func TestApplyRefusesWhatTheClientCouldNotHaveSent(t *testing.T) {
 		if !reflect.DeepEqual(s, base) {
 			t.Errorf("%s: a refused diff changed the stream", name)
 		}
+	}
+}
+
+// A resize takes a tail: the fields of a later release after cols and
+// rows are skipped, and the event is the same as without them (ssp.md
+// §10.1, versioning.md §8). keys takes none: its bytes fill its body.
+func TestATailOnAResizeChangesNothing(t *testing.T) {
+	base := NewStream()
+	base.Type([]byte("a"))
+	s := base.Clone()
+	if err := s.Apply([]byte{1, 1, kindResize, 5, 80, 24, 0xaa, 0x55, 0x01}); err != nil {
+		t.Fatal(err)
+	}
+	if ev := s.Since(1); len(ev) != 1 || ev[0].Resize != (Size{80, 24}) {
+		t.Fatalf("%+v", ev)
 	}
 }
 
@@ -212,6 +226,7 @@ func FuzzApply(f *testing.F) {
 	f.Add([]byte{0, 1, kindKeys, 0x80, 0x01})
 	f.Add([]byte{3, kindKeys, 1, 'b', 0x9f, 3, 1, 2, 3, kindResize, 2, 80, 24})
 	f.Add([]byte{1, 0x1f, 1, 0})
+	f.Add([]byte{1, kindResize, 4, 80, 24, 9, 9})
 	f.Fuzz(func(t *testing.T, diff []byte) {
 		base := NewStream()
 		base.Type([]byte("x"))
@@ -229,10 +244,10 @@ func FuzzApply(f *testing.F) {
 		}
 		// Whatever was accepted re-encodes to the same bytes, but for the
 		// bodies of events this build does not know, which it does not
-		// keep, and reaches the same stream applied to a clone of where it
-		// started.
+		// keep, and the tails of resizes, which it skips; and it reaches
+		// the same stream applied to a clone of where it started.
 		again := s.Diff(base)
-		if len(again) != len(diff) {
+		if len(again) > len(diff) {
 			t.Fatalf("re-encoded as %x, not %x", again, diff)
 		}
 		ignored := false
@@ -242,7 +257,7 @@ func FuzzApply(f *testing.F) {
 				t.Fatalf("kept an event of kind %#02x as %+v", e.Other, e)
 			}
 		}
-		if !ignored && !bytes.Equal(again, diff) {
+		if !ignored && len(again) == len(diff) && !bytes.Equal(again, diff) {
 			t.Fatalf("re-encoded as %x, not %x", again, diff)
 		}
 		c := base.Clone()

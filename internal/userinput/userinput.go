@@ -293,11 +293,11 @@ func (s *Stream) Apply(diff []byte) error {
 		case kind == kindKeys:
 			events = append(events, Event{Keys: body})
 		case kind == kindResize:
+			// cols and rows, then a tail of fields from a later
+			// release, skipped (ssp.md §10.1, versioning.md §8). The
+			// event's own bound holds it.
 			b := reader{b: body}
 			cols, rows := b.uvarint(), b.uvarint()
-			if b.err == nil && b.off != len(body) {
-				b.err = fmt.Errorf("userinput: a resize body with %d bytes over", len(body)-b.off)
-			}
 			if b.err != nil {
 				return b.err
 			}
