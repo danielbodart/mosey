@@ -150,7 +150,7 @@ It implements the seam (§2.3) with x/crypto/ssh.
 | `transport.go` | `Transport`: `Resolve` gives `sshconfig.Resolved`; `Exec` takes it and returns a `Cmd` |
 | `cmd.go` | `Cmd`: one SSH connection, one session, one `exec` request |
 | `dial.go` | TCP dial with `ConnectTimeout`, each address in turn (§4.1) |
-| `proxy_unix.go`, `proxy_other.go` | `ProxyCommand` with `/bin/sh -c` (§7). `unix && !android` only; the other file returns `errors.ErrUnsupported` |
+| `proxy_unix.go`, `proxy_other.go` | `ProxyCommand` with `/bin/sh -c` (§7). `unix` only, Android included; the other file returns `errors.ErrUnsupported` |
 | `hostkey.go` | known_hosts check and `HostKeyAlgorithms` (§5) |
 | `auth.go` | public-key auth from the agent and `IdentityFile` (§4.3) |
 | `forward.go` | the bind for authentication (§4.3) |
@@ -1190,12 +1190,16 @@ On a desktop [§5]:
   the process. After 1 s [choice], send SIGKILL.
 - `ProxyCommand none` is no proxy.
 
-Android has no shell for the app. The wake-on-LAN host uses
-`ProxyCommand`, so Android needs another way later. For example: a magic
-packet over UDP, a wait, then a direct connection [§5]. This step does
-not build it. On Android and Windows, `proxy_other.go` returns
-`errors.ErrUnsupported`, and the message says that `ProxyCommand` does
-not work on this platform yet.
+Android 10 and later have `/bin/sh`: `/bin` is a link to `/system/bin`
+[M: dan-phone, Termux, 2026-12-06]. So Android uses the same code as
+Linux and macOS. The command finds Termux's programs through the
+client's `$PATH`. Do not use `/usr/bin/env` in a command for mosey on
+Android. It works in a Termux shell only because Termux's
+`libtermux-exec.so` rewrites the path when a program starts. mosey is
+static and does not load that library [M: dan-phone].
+
+On Windows, `proxy_other.go` returns `errors.ErrUnsupported`, and the
+message says that `ProxyCommand` does not work on this platform yet.
 
 ---
 

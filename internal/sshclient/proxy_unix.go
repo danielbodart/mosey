@@ -1,4 +1,4 @@
-//go:build unix && !android
+//go:build unix
 
 package sshclient
 
@@ -21,7 +21,8 @@ const proxyKillDelay = time.Second
 
 // startProxy runs a ProxyCommand and returns its stdin and stdout as the
 // connection (plan §5, ssh.md §7). It runs as /bin/sh -c 'exec COMMAND':
-// /bin/sh is the same on Linux and macOS and does not depend on $SHELL,
+// /bin/sh is on Linux, macOS and Android 10 and later (a link to
+// /system/bin, measured on dan-phone), and does not depend on $SHELL,
 // and exec leaves no shell behind, as ssh does [ssh: ssh_config(5)]. Its
 // stderr goes to stderr, so a message such as the wake-on-LAN gateway's
 // reaches the user. With batch (R3's reconnect) it runs in a session of
