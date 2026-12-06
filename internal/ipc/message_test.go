@@ -105,12 +105,23 @@ func TestEveryTypeRoundTripsAtItsBounds(t *testing.T) {
 	}
 }
 
-// One byte more or less than a fixed layout, or past a range, is refused.
+// tailed are the types that take a tail of fields from a later release
+// after their own (server.md §2.8, versioning.md §8): attach messages
+// whose fields have fixed sizes.
+func tailed(t byte) bool { return t == typeHangup || t == typeHangupIfIdle }
+
+// One byte more or less than a fixed layout, or past a range, is refused,
+// but for a type that takes a tail, where a byte more is skipped.
 func TestEveryTypeIsRefusedAtLengthPlusOrMinusOne(t *testing.T) {
 	for _, m := range examples() {
 		b := roundTrip(t, m)
 		r := routes[b[0]]
-		if _, err := Parse(r.from, r.to, append(append([]byte{}, b...), 0)); err == nil {
+		if tailed(b[0]) {
+			got, err := Parse(r.from, r.to, append(append([]byte{}, b...), 0xa5))
+			if err != nil || !reflect.DeepEqual(got, m) {
+				t.Errorf("%T with a tail: %#v, %v", m, got, err)
+			}
+		} else if _, err := Parse(r.from, r.to, append(append([]byte{}, b...), 0)); err == nil {
 			// Variable-length types accept one more byte unless at the
 			// top of their range; those at the top must refuse it.
 			if len(b) >= fixedOrMax(b[0]) {
@@ -320,7 +331,7 @@ func TestATypeFromTheWrongPeerIsRefused(t *testing.T) {
 }
 
 func TestUnknownTypesAndTheRetiredExitCodeAreRefused(t *testing.T) {
-	for _, typ := range []byte{0x00, 0x08, 0x14, 0x22, 0x35, 0x43, 0xff} {
+	for _, typ := range []byte{0x00, 0x08, 0x14, 0x22, 0x35, 0xff} {
 		for _, from := range []Peer{Launcher, Spawner, Proto, Emu} {
 			for _, to := range []Peer{Launcher, Spawner, Proto, Emu} {
 				if _, err := Parse(from, to, []byte{typ, 0, 0, 0, 0}); err == nil {
@@ -391,7 +402,8 @@ func FuzzParse(f *testing.F) {
 				if err != nil {
 					t.Fatalf("accepted %x but cannot re-marshal: %v", b, err)
 				}
-				if !bytes.Equal(again, b) {
+				// A type that takes a tail re-marshals without it.
+				if !bytes.Equal(again, b) && !(tailed(b[0]) && bytes.HasPrefix(b, again)) {
 					t.Fatalf("accepted %x, re-marshals to %x", b, again)
 				}
 			}

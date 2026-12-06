@@ -843,12 +843,16 @@ func Parse(from, to Peer, b []byte) (Message, error) {
 	case typeDescribe:
 		return parseDescribe(body)
 	case typeHangup:
-		return Hangup{}, fixed(0)
+		// Its fields, none, then a tail of fields from a later release,
+		// skipped: an attach message, open to a later release
+		// (server.md §2.8, versioning.md §8). MaxMessage bounds it.
+		return Hangup{}, nil
 	case typeHangupIfIdle:
-		if err := fixed(CredentialIDSize); err != nil {
-			return nil, err
+		// The credential id, then a tail, skipped, as for Hangup.
+		if len(body) < CredentialIDSize {
+			return nil, malformed("HangupIfIdle is %d bytes", len(b))
 		}
-		return HangupIfIdle{Credential: [CredentialIDSize]byte(body)}, nil
+		return HangupIfIdle{Credential: [CredentialIDSize]byte(body[:CredentialIDSize])}, nil
 	case typeClientLine:
 		if err := line(body, MaxClientLine); err != nil {
 			return nil, err
