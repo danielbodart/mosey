@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/danielbodart/mosey/internal/screen"
-	"github.com/danielbodart/mosey/internal/screen/screentest"
+	"github.com/danielbodart/mosey/internal/testkit/screentest"
 )
 
 // fuzzBases are the grids FuzzApply applies its input to: version 0, a

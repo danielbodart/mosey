@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/danielbodart/mosey/internal/client"
-	"github.com/danielbodart/mosey/internal/netsim"
 	"github.com/danielbodart/mosey/internal/server"
+	"github.com/danielbodart/mosey/internal/testkit/netsim"
 )
 
 // Resume (D8) and exclusive attach (D26), end to end in one process: a

@@ -8,7 +8,7 @@ import (
 
 	"github.com/danielbodart/mosey/internal/gui/selection"
 	"github.com/danielbodart/mosey/internal/screen"
-	"github.com/danielbodart/mosey/internal/screen/screentest"
+	"github.com/danielbodart/mosey/internal/testkit/screentest"
 )
 
 // hostileTexts are cell texts that a valid grid never holds: controls of

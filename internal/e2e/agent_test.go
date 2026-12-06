@@ -26,9 +26,9 @@ import (
 	"github.com/danielbodart/mosey/internal/channel"
 	"github.com/danielbodart/mosey/internal/client"
 	"github.com/danielbodart/mosey/internal/emu"
-	"github.com/danielbodart/mosey/internal/netsim"
 	"github.com/danielbodart/mosey/internal/render"
 	"github.com/danielbodart/mosey/internal/server"
+	"github.com/danielbodart/mosey/internal/testkit/netsim"
 	"github.com/danielbodart/mosey/internal/transport"
 )
 

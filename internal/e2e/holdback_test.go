@@ -13,9 +13,9 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/danielbodart/mosey/internal/netsim"
 	"github.com/danielbodart/mosey/internal/screen"
 	"github.com/danielbodart/mosey/internal/server"
+	"github.com/danielbodart/mosey/internal/testkit/netsim"
 )
 
 // Holding the program back (docs/spec/screen.md §2.5, Dan 2026-11-16):

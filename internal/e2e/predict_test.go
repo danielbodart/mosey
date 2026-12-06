@@ -14,7 +14,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/danielbodart/mosey/internal/netsim"
+	"github.com/danielbodart/mosey/internal/testkit/netsim"
 )
 
 // slowPath is a clean path with a 400 ms round trip: long enough that

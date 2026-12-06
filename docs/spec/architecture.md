@@ -31,7 +31,8 @@ decision wins.
 
 | Package | Job | Runs in | Owner | Interface file |
 |---|---|---|---|---|
-| `internal/netsim` | Simulated `net.PacketConn` network under `testing/synctest`: loss, delay, jitter, reordering, MTU, outages, Mahimahi traces, adversary tap (D18) | tests only | **netsim** | `netsim.go`, `link.go`, `trace.go`, `profile.go` |
+| `internal/testkit` | The folder for test support that other packages' tests import. Its test is the guard that no non-test file outside it imports it | tests only | **bootstrap-client** (integrator) | `doc.go` |
+| `internal/testkit/netsim` | Simulated `net.PacketConn` network under `testing/synctest`: loss, delay, jitter, reordering, MTU, outages, Mahimahi traces, adversary tap (D18) | tests only | **netsim** | `netsim.go`, `link.go`, `trace.go`, `profile.go` |
 | `internal/wire` | The size limits every layer is built to (D5), and the padding rule SSP and channel frames share (O12: `PadFloor`, `Padme`, `PaddedLen`) | everywhere | **crypto-transport** | `wire.go`, `pad.go` |
 | `internal/replay` | RFC 6479 anti-replay window, check and commit separate | proto, client | **crypto-transport** | `replay.go` |
 | `internal/handshake` | B3 handshake, one-shot X-Wing keys, credential store, hello, hybrid rekey (D20) | proto, client | **crypto-transport** | `doc.go`, `key.go`, `credential.go`, `hello.go`, `handshake.go`, `rekey.go` |
@@ -62,7 +63,7 @@ decision wins.
 | `internal/client` | `mosey host`, or `mosey localhost` for this machine with no ssh (`bootstrap.md` §2.2): bootstrap (copying mosey over first if need be, D7), then `Session` (SSP + render + input) | client | **bootstrap-client** | `client.go`, `upload.go` |
 | `internal/app` | The mosey command: `main.go` is the client (`mosey host`) and its command line, `server.go` the server (`mosey --serve`, re-executing itself as `mosey --serve=proto` and `mosey --serve=emu`; a flag, so it never collides with a host called server). A package, so a GUI build runs the same code with its own `Frontend` (spike S8) | | **bootstrap-client** (`main.go`), **server-proc** (`server.go`) | `doc.go`, `main.go`, `server.go` |
 | `cmd/mosey` | The one static binary: `app.Main` with the build's version | | **bootstrap-client** | `main.go` |
-| `internal/sshdtest` | The far side's whole environment for a test's throwaway sshd: no NixOS system environment, the test's `PATH`, a shell that reads no profile | tests only | **bootstrap-client** | `doc.go`, `sshdtest.go` |
+| `internal/testkit/sshdtest` | The far side's whole environment for a test's throwaway sshd: no NixOS system environment, the test's `PATH`, a shell that reads no profile | tests only | **bootstrap-client** | `doc.go`, `sshdtest.go` |
 | `internal/e2e` | End-to-end tests: netsim + synctest in process, and real binaries over loopback through a throwaway sshd | tests only | **bootstrap-client** (integrator) | `doc.go` |
 
 Each owner writes their spec section in `docs/spec/` **before** the code

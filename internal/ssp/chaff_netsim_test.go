@@ -16,7 +16,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/danielbodart/mosey/internal/netsim"
+	"github.com/danielbodart/mosey/internal/testkit/netsim"
 	"github.com/danielbodart/mosey/internal/userinput"
 )
 

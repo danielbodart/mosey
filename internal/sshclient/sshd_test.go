@@ -18,7 +18,7 @@ import (
 
 	"github.com/danielbodart/mosey/internal/agent"
 	"github.com/danielbodart/mosey/internal/bootstrap"
-	"github.com/danielbodart/mosey/internal/sshdtest"
+	"github.com/danielbodart/mosey/internal/testkit/sshdtest"
 	"github.com/danielbodart/mosey/internal/userenv"
 )
 

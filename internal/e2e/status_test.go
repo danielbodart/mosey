@@ -15,7 +15,7 @@ import (
 	"testing/synctest"
 
 	"github.com/danielbodart/mosey/internal/client"
-	"github.com/danielbodart/mosey/internal/netsim"
+	"github.com/danielbodart/mosey/internal/testkit/netsim"
 )
 
 // startStatusSession is startSimSession over a lossy network with a client

@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"github.com/danielbodart/mosey/internal/bootstrap"
-	"github.com/danielbodart/mosey/internal/sshdtest"
+	"github.com/danielbodart/mosey/internal/testkit/sshdtest"
 )
 
 // thisMachine is what a local mosey (localhost, bootstrap.md §2.2)

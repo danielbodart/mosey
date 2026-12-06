@@ -13,9 +13,9 @@ import (
 	"time"
 
 	"github.com/danielbodart/mosey/internal/client"
-	"github.com/danielbodart/mosey/internal/netsim"
 	"github.com/danielbodart/mosey/internal/screen"
 	"github.com/danielbodart/mosey/internal/server"
+	"github.com/danielbodart/mosey/internal/testkit/netsim"
 )
 
 // asker is a program that asks its terminal for colours, as vim does to

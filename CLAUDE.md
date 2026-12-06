@@ -30,6 +30,9 @@ mosey must contain nothing derived from Mosh (GPLv3).
   `spikes/`**: the spikes are records (each its own module) whose ideas and
   tested logic are ported by rewriting them cleanly, not by copying.
   Their findings are in `docs/spikes/<id>/FINDINGS.md`.
+- Test support that other packages' tests import lives under
+  `internal/testkit/` (netsim, screentest, sshdtest, guiload). Only tests
+  import it, and a test there enforces it. None of it ships.
 - Linux-only mechanisms (Landlock, seccomp, pty ioctls, netlink) sit in
   `_linux.go` files behind a portable function, with a `_other.go` that
   returns `errors.ErrUnsupported`. Both binaries build for darwin too;
@@ -55,7 +58,7 @@ FUZZTIME=5m scripts/fuzz.sh ./internal/screen
 
 - Every package has tests. Test names say what is true:
   `TestForgedPacketDoesNotAdvanceTheWindow`, not `TestOpen2`.
-- **Network behaviour runs on `internal/netsim` inside
+- **Network behaviour runs on `internal/testkit/netsim` inside
   `testing/synctest`** (D18): virtual time, seeded loss. Nothing in CI
   asserts real elapsed time. Production code reads time only through the
   `time` package, so the bubble controls it; don't add a clock interface.

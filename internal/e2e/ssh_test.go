@@ -18,7 +18,7 @@ import (
 	"github.com/danielbodart/mosey/internal/bootstrap"
 	"github.com/danielbodart/mosey/internal/sshclient"
 	"github.com/danielbodart/mosey/internal/sshconfig"
-	"github.com/danielbodart/mosey/internal/sshdtest"
+	"github.com/danielbodart/mosey/internal/testkit/sshdtest"
 )
 
 // sshd is a throwaway, unprivileged OpenSSH server on 127.0.0.1, with its

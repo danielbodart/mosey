@@ -10,7 +10,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/danielbodart/mosey/internal/netsim"
+	"github.com/danielbodart/mosey/internal/testkit/netsim"
 	"github.com/danielbodart/mosey/internal/userinput"
 )
 
@@ -24,7 +24,7 @@ func needNetsim(t *testing.T) {
 	t.Helper()
 	defer func() {
 		if recover() != nil {
-			t.Skip("internal/netsim is not implemented yet")
+			t.Skip("internal/testkit/netsim is not implemented yet")
 		}
 	}()
 	netsim.New(1).Close()

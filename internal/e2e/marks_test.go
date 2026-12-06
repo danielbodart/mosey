@@ -11,10 +11,10 @@ import (
 	"testing/synctest"
 
 	"github.com/danielbodart/mosey/internal/client"
-	"github.com/danielbodart/mosey/internal/netsim"
 	"github.com/danielbodart/mosey/internal/render"
 	"github.com/danielbodart/mosey/internal/screen"
 	"github.com/danielbodart/mosey/internal/server"
+	"github.com/danielbodart/mosey/internal/testkit/netsim"
 )
 
 // mosey's own termprops, exactly as docs/spec/screen.md §8.8 gives them.

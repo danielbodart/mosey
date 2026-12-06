@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/danielbodart/mosey/internal/screen"
-	"github.com/danielbodart/mosey/internal/screen/screentest"
+	"github.com/danielbodart/mosey/internal/testkit/screentest"
 )
 
 // line is a history line of the text s, w cells wide.

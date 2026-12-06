@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/danielbodart/mosey/internal/screen"
-	"github.com/danielbodart/mosey/internal/screen/screentest"
+	"github.com/danielbodart/mosey/internal/testkit/screentest"
 )
 
 func unhex(t testing.TB, s string) []byte {

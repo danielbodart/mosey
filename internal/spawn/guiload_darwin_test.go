@@ -7,4 +7,4 @@ package spawn
 // observer. The sandboxed copies of the binary that the tests start then
 // show whether one macOS binary can be both the GUI and the server (GO2,
 // G1). CI's macos job runs these tests so.
-import _ "github.com/danielbodart/mosey/internal/guiload"
+import _ "github.com/danielbodart/mosey/internal/testkit/guiload"

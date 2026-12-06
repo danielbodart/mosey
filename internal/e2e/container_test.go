@@ -7,7 +7,7 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"github.com/danielbodart/mosey/internal/netsim"
+	"github.com/danielbodart/mosey/internal/testkit/netsim"
 )
 
 // A container launcher on the far side marks the terminal (OSC 666, as

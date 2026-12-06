@@ -1,7 +1,7 @@
 // Package live connects the mods to a real herdr-core: it starts `hc
 // connect` on the "server" side of a simulated lossy network, carries its
 // stdin and stdout over one mosey channel stream (internal/channel, D15)
-// on internal/netsim, and speaks hc's framed JSON-RPC on the "client"
+// on internal/testkit/netsim, and speaks hc's framed JSON-RPC on the "client"
 // side, feeding events.subscribe into a world.World.
 //
 // That is the shape a herdr-on-mosey client would have: the core's API
@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/danielbodart/mosey/internal/channel"
-	"github.com/danielbodart/mosey/internal/netsim"
+	"github.com/danielbodart/mosey/internal/testkit/netsim"
 )
 
 // datagrams is channel.Datagrams on a netsim socket: one channel frame

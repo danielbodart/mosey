@@ -38,10 +38,10 @@ var readers = map[string][]string{
 // allowed are the files outside cmd/*/main.go that may read the
 // environment or a host fact, each with the reason.
 var allowed = map[string]string{
-	"internal/sshdtest/sshdtest.go": "a test helper: the throwaway sshd's far side gets the test's own PATH, to find its tools",
-	"internal/netsim/mahimahi.go":   "test infrastructure no binary contains: the developer says where the Mahimahi traces are cached",
-	"scripts/dragsrc/main.go":       "a test aid with its own main, never shipped: the harness's Wayland display",
-	"scripts/vpointer/main.go":      "a test aid with its own main, never shipped: the harness's Wayland display",
+	"internal/testkit/sshdtest/sshdtest.go": "a test helper: the throwaway sshd's far side gets the test's own PATH, to find its tools",
+	"internal/testkit/netsim/mahimahi.go":   "test infrastructure no binary contains: the developer says where the Mahimahi traces are cached",
+	"scripts/dragsrc/main.go":               "a test aid with its own main, never shipped: the harness's Wayland display",
+	"scripts/vpointer/main.go":              "a test aid with its own main, never shipped: the harness's Wayland display",
 }
 
 // TestOnlyMainReadsTheEnvironmentOrAHostFact parses every Go file of the

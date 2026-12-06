@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/danielbodart/mosey/internal/handshake"
-	"github.com/danielbodart/mosey/internal/netsim"
 	"github.com/danielbodart/mosey/internal/screen"
 	"github.com/danielbodart/mosey/internal/ssp"
+	"github.com/danielbodart/mosey/internal/testkit/netsim"
 	"github.com/danielbodart/mosey/internal/transport"
 	"github.com/danielbodart/mosey/internal/userinput"
 )

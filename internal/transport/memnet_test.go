@@ -15,7 +15,7 @@ import (
 // memNet is the smallest network the transport's tests need: sockets that
 // deliver after a fixed delay, an adversary that sees and rewrites every
 // packet, and roaming. It runs on the time package, so inside a synctest
-// bubble it is virtual and deterministic. (internal/netsim is the full
+// bubble it is virtual and deterministic. (internal/testkit/netsim is the full
 // simulator, with loss models and traces, for SSP and the end-to-end
 // tests; these tests want only an adversary they script themselves.)
 type memNet struct {

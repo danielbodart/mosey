@@ -10,7 +10,7 @@ import (
 	"github.com/danielbodart/mosey/internal/emu"
 	"github.com/danielbodart/mosey/internal/render"
 	"github.com/danielbodart/mosey/internal/screen"
-	"github.com/danielbodart/mosey/internal/screen/screentest"
+	"github.com/danielbodart/mosey/internal/testkit/screentest"
 )
 
 // The round-trip tests feed the renderer's output into tuios.dev/vt,

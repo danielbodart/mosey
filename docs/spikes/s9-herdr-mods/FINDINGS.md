@@ -48,7 +48,7 @@ Every path is under `spikes/s9-herdr-mods/`. The spike reads herdr-app's
 | `host/` | goja runtime. Loads `mods/<name>/main.js`, runs esbuild on it, gives it `gpui-kit`, `gpui-base` and `herdr` written in Go. Counts every method and export that a mod uses or that S9 lacks. |
 | `ui/` | The element tree, a one-pass flexbox layout and a Gio painter. |
 | `world/` | herdr's model (spaces, tabs, panes, agents, terminals), derived from hc `Terminal` records. `fake.go` is a synthetic session. `events.go` applies `events.subscribe` lines. |
-| `live/` | `hc connect` on the server side of an `internal/netsim` path, carried over one `internal/channel` stream. A client for hc's framed JSON-RPC. |
+| `live/` | `hc connect` on the server side of an `internal/testkit/netsim` path, carried over one `internal/channel` stream. A client for hc's framed JSON-RPC. |
 | `shell/` | A fixed window: `agents` in a 268 dp sidebar, `tabs` in a 46 dp bar. |
 | `cmd/s9shot` | Draws both mods from synthetic data with Gio's headless renderer. |
 | `cmd/s9live` | The same from a real, isolated hc, over a lossy path. |
@@ -275,7 +275,7 @@ Dan approved a download of hc. hc is not in nix.
 - **The path.** `s9live` starts fake agents in the core
   (`hc run --bg --label herdr.space=.. --label herdr.tab=..`, sub-agents
   with `--parent`). It opens one `internal/channel` stream over
-  `internal/netsim`. The far end runs `hc connect`. The near end speaks
+  `internal/testkit/netsim`. The far end runs `hc connect`. The near end speaks
   hc's framed protocol: `hello`, then `events.subscribe`, with CREDIT.
   `world.Apply` applies each event line.
 - **Results** (60 ms one-way delay, seeded loss, 12 s):

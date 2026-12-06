@@ -13,9 +13,9 @@ import (
 
 	"tuios.dev/vt"
 
-	"github.com/danielbodart/mosey/internal/netsim"
 	"github.com/danielbodart/mosey/internal/screen"
 	"github.com/danielbodart/mosey/internal/server"
+	"github.com/danielbodart/mosey/internal/testkit/netsim"
 )
 
 // Scrollback (PLAN §1: Mosh has none, so everyone runs tmux inside it),

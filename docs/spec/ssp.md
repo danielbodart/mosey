@@ -1378,7 +1378,7 @@ What SSP needs from it:
 
 ## 12. What the tests must show
 
-Network behaviour runs on `internal/netsim` inside `testing/synctest`;
+Network behaviour runs on `internal/testkit/netsim` inside `testing/synctest`;
 nothing asserts real elapsed time (D18). SSP's tests use plain netsim
 sockets as `Datagrams`, so they need no transport.
 

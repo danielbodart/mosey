@@ -10,8 +10,8 @@ import (
 	"testing/synctest"
 
 	"github.com/danielbodart/mosey/internal/client"
-	"github.com/danielbodart/mosey/internal/netsim"
 	"github.com/danielbodart/mosey/internal/screen"
+	"github.com/danielbodart/mosey/internal/testkit/netsim"
 )
 
 // A GUI client draws with its own Painter (spike S8). The session then

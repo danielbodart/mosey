@@ -234,7 +234,7 @@ Read-only research, not run on a Mac:
 **Verdict: confirmed on 2026-11-30** (commit ae080d9). The macOS CI job
 and dan-mac run the sandbox, server and spawn tests with cgo on. The test
 binary links the three frameworks and starts as Gio does
-(`internal/guiload`). proto and emu pass every sandbox refusal check, and
+(`internal/testkit/guiload`). proto and emu pass every sandbox refusal check, and
 the jetsam kill works. The frameworks add about 2.4 MiB to each role
 (`ru_maxrss`).
 

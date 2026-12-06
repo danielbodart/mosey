@@ -1354,7 +1354,7 @@ The tests in `internal/e2e/ownssh_test.go` also give the client an empty
 `PATH`, a throwaway `HOME`, and an `SSH_AUTH_SOCK` with no socket. So no
 system ssh, `~/.ssh` or real agent of the user can take part. Every
 throwaway sshd gives the far side the test's whole environment
-(`internal/sshdtest`): NixOS's `/etc/set-environment` marked as read,
+(`internal/testkit/sshdtest`): NixOS's `/etc/set-environment` marked as read,
 the test's `PATH`, and a shell that reads no profile. So a host that
 exports its own `SSH_AUTH_SOCK` or `PATH` in every shell gives the same
 results.
