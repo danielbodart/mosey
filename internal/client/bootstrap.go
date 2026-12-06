@@ -178,23 +178,27 @@ func (b *spawn) startLocalAgent() {
 // connection asks for it, which makes its own bind from its key exchange
 // (ssh.md §6.3). The line says agent=yes only once finishAgent has a
 // forwarder. A config that wants the agent from a variable that is not
-// set says why there is none. It returns the agent socket to forward, or
-// "".
+// set, or IdentityAgent none, says why there is none. It returns the
+// agent socket to forward, or "".
 func (b *spawn) sshAgent(cfg sshconfig.Resolved) string {
 	sock, on := bootstrap.AgentSocket(cfg, b.agent, b.ssh.Environ)
 	b.log.Info("agent forwarding", "config", cfg.ForwardAgent, "identity agent", cfg.IdentityAgent, "wanted", on, "socket", sock)
 	b.ssh.ForwardAgent = on
-	if !on {
-		if cfg.ForwardAgent {
-			name := "SSH_AUTH_SOCK"
-			if strings.HasPrefix(cfg.IdentityAgent, "$") {
-				name = cfg.IdentityAgent[1:]
-			}
-			b.agentOff(name + " is not set")
-		}
-		return ""
+	switch {
+	case on:
+		return sock
+	case !cfg.ForwardAgent:
+		// The user asked for no agent: nothing to say (agent.md §2.4).
+	case cfg.IdentityAgent == "none":
+		// The config chose no agent; SSH_AUTH_SOCK plays no part, so
+		// naming it would point the user at the wrong cause.
+		b.agentOff("IdentityAgent is none in the ssh config")
+	case strings.HasPrefix(cfg.IdentityAgent, "$"):
+		b.agentOff(cfg.IdentityAgent[1:] + " is not set")
+	default:
+		b.agentOff("SSH_AUTH_SOCK is not set")
 	}
-	return sock
+	return ""
 }
 
 // finishAgent takes the bind that mosey's own SSH made and verified

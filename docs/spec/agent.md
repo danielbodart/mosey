@@ -188,6 +188,7 @@ not apply to hashed entries, because ssh hashes the lower-case name.
 | `forwardagent` no, or `-a` | nothing: the user asked for no agent |
 | the socket of `bootstrap.md` §5 is empty because `$SSH_AUTH_SOCK` is not set | `mosey: not forwarding the agent: SSH_AUTH_SOCK is not set` |
 | `forwardagent yes` with `identityagent $VAR`, and `VAR` is not set | `mosey: not forwarding the agent: VAR is not set` (the name of the variable) |
+| `forwardagent yes` with `identityagent none` | `mosey: not forwarding the agent: IdentityAgent is none in the ssh config` |
 | the server refuses the agent request | `mosey: not forwarding the agent: the server refused agent forwarding: <why>` |
 | no verified bind (`ssh.md` §6.5) | `mosey: not forwarding the agent: <reason>` |
 | the pin fails: no `known_hosts` file exists | `mosey: not forwarding the agent: no known_hosts file lists HOST` |

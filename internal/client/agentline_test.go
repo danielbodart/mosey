@@ -140,3 +140,24 @@ func testBind(t *testing.T) (agent.Bind, ssh.PublicKey) {
 	}
 	return bind, signer.PublicKey()
 }
+
+// IdentityAgent none turns the agent off even with ForwardAgent yes, as
+// in ssh (bootstrap.md §5). The note names that cause, not SSH_AUTH_SOCK,
+// which plays no part (agent.md §2.4).
+func TestIdentityAgentNoneSaysTheConfigTurnedTheAgentOff(t *testing.T) {
+	var stderr strings.Builder
+	b := &spawn{
+		stderr: &stderr,
+		log:    slog.New(slog.DiscardHandler),
+		agent:  userenv.Agent{Socket: filepath.Join(t.TempDir(), "agent.sock")},
+	}
+	if sock := b.sshAgent(sshconfig.Resolved{ForwardAgent: true, IdentityAgent: "none"}); sock != "" {
+		t.Errorf("the agent %q is forwarded", sock)
+	}
+	if b.ssh.ForwardAgent {
+		t.Error("the connection asks for the agent")
+	}
+	if want := "mosey: not forwarding the agent: IdentityAgent is none in the ssh config\n"; stderr.String() != want {
+		t.Errorf("the user was told %q, want %q", stderr.String(), want)
+	}
+}
