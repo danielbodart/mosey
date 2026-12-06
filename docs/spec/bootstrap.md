@@ -336,7 +336,7 @@ itself, as the same user.
 The client skips these steps, because they all concern ssh:
 
 - Reading the ssh config. `Resolve` returns a config that holds only
-  `hostname 127.0.0.1`, for §7.2.
+  `HostName` `127.0.0.1`, for §7.2.
 - The options of §2.1.
 - The probe and upload of §4.7.
 - The session-bind of §8, and the batch mode of §9.2.2.
@@ -413,20 +413,20 @@ Before the bootstrap, the client reads the user's ssh config for
 §3). It uses the filtered options of §2.1 and the agent flag: the last of
 `-A`/`-a` that the user gave, if any. It makes no connection.
 
-The result is a `bootstrap.Config`: the keywords that `ssh -G` prints,
-lower case, each with every value in order. It is a value type, so tests
-can make it by hand.
+The result is a `sshconfig.Resolved` (`ssh.md` §2.1): a typed value with
+the values that `ssh -G` prints. It is a plain struct, so tests can make
+it by hand. This spec names each value by its `ssh -G` keyword.
 
 A failure is fatal. The client prints the reason, filtered as in §6.5.
 Thus the user sees a typo in `~/.ssh/config`, a directive that mosey's
 own SSH cannot honour, or a bad `-o`.
 
-The client uses these keywords:
+The client uses these values:
 
-| Keyword | Used for |
+| Keyword (field) | Used for |
 |---|---|
-| `forwardagent` | the agent decision (§5) |
-| `identityagent` | the socket that `ForwardAgent yes` forwards (§5) |
+| `forwardagent` (`ForwardAgent`) | the agent decision (§5) |
+| `identityagent` (`IdentityAgent`) | the socket that `ForwardAgent yes` forwards (§5) |
 | `hostname`, `port`, `hostkeyalias`, `userknownhostsfile`, `globalknownhostsfile` | pin the bind to `known_hosts` (§8) |
 | `hostname` | UDP address fallback (§7.2) |
 | `proxycommand` | the note that UDP does not follow a proxy (§7.2) |
@@ -1327,17 +1327,17 @@ another protocol can also replace `~/.local/bin/mosey`.
 
 The decision to forward follows ssh's own config, with `-A`/`-a` on top.
 The client reads it from the `forwardagent` of the config (§3). That value
-already includes the flags, with ssh's own precedence (§2.1):
+already includes the flags, with ssh's own precedence (§2.1). It is `yes`
+or `no`: a socket path or a `$VAR` there is outside the subset
+(`ssh.md` §3.1).
 
 | `forwardagent` | Socket to forward |
 |---|---|
 | `no` | none: agent off |
 | `yes` | `identityagent` if it names a socket (or `$VAR`). `$SSH_AUTH_SOCK` if it is unset or `SSH_AUTH_SOCK`. Agent off if it is `none`, or if the socket is empty [ssh: checked black-box against OpenSSH 10.6p1 by `TestForwardAgentYesForwardsTheIdentityAgent`: `IdentityAgent none` with `ForwardAgent yes` forwards nothing] |
-| starts with `$` | the environment variable it names ([ssh]: printed verbatim, e.g. `$FOO`). Unset or empty means agent off |
-| anything else | that path, with `~` already expanded (`ssh.md` §3) |
 
-It is a pure function of `Config` and the environment (`AgentSocket`, unit
-tested). A session on this machine, with no ssh, decides differently
+It is a pure function of the config and the environment (`AgentSocket`,
+unit tested). A session on this machine, with no ssh, decides differently
 (§2.2). When the agent is off, the bootstrap asks for no agent, the
 ClientLine has no `!agent` field, and the Hello has no `ChannelAgent`.
 When it is on, see §8 and `agent.md`.
@@ -3096,10 +3096,7 @@ type SSHOptions struct {
 
 func ParseSSHOptions(args []string) (SSHOptions, error)
 
-// Config is §3: ssh -G's keywords, each with every value in order.
-type Config map[string][]string
-
-func (c Config) Get(keyword string) string // the first value, or ""
+// The config of §3 is sshconfig.Resolved (ssh.md §2.1), passed as it is.
 
 // SSH is how the client runs a bootstrap over mosey's own SSH.
 type SSH struct {

@@ -97,7 +97,7 @@ predict                         (screen; golang.org/x/text/width) -- never parse
 emu                             (screen)
 startup                         ()
 sshconfig                       ()              -- S10: the ssh_config subset
-bootstrap                       (startup, hostname, screen, userenv) -- raw bytes; never handshake
+bootstrap                       (startup, hostname, screen, sshconfig, userenv) -- raw bytes; never handshake
 pty                             (startup)
 sandbox                         (userenv)       -- the soak build's action only
 nocore, spawn                   ()
@@ -471,8 +471,8 @@ stable attach protocol (`server.md` §2.8) `ClientLine`, `Ready`,
 
 **bootstrap.** As `bootstrap.md` §10.1: `ClientLine`, `CredentialLine`,
 `ErrorLine`, their `Marshal`/`Parse`, `ReadCredential(r)`, `Sanitize`,
-`ParseSSHOptions`, `Config` (from `SSH.Resolve`, which reads the ssh config through `Transport`),
-`SSH.Command(ctx, Config)`, `AgentSocket` and `ChooseAddr`; for D7 the
+`ParseSSHOptions`, `SSH.Resolve` (which reads the ssh config through `Transport` into a `sshconfig.Resolved`),
+`SSH.Command(ctx, sshconfig.Resolved)`, `AgentSocket` and `ChooseAddr`; for D7 the
 `ProbeLine`, `NoServerError`, `SSH.UploadCommand`, `Platform`,
 `IsRelease`, `AssetName`, `ParseSums`, `InstallPath` and
 `ProtocolAnswer`. The spawner

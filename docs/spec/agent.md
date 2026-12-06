@@ -53,9 +53,8 @@ avoid here.
 ## 1. What the user gets
 
 `mosey host` forwards the user's agent when `ssh host` forwards it, and
-only then. That is when the ssh config sets `forwardagent` on (`yes`, a
-socket path or `$VAR`). `-A` and `-a` change that setting
-(`bootstrap.md` §5).
+only then. That is when the ssh config sets `forwardagent yes`. `-A` and
+`-a` change that setting (`bootstrap.md` §5).
 
 In the session, the `SSH_AUTH_SOCK` of the login shell names a socket of
 mosey's. mosey carries each connection on that socket to the client. The
@@ -188,7 +187,7 @@ not apply to hashed entries, because ssh hashes the lower-case name.
 |---|---|
 | `forwardagent` no, or `-a` | nothing: the user asked for no agent |
 | the socket of `bootstrap.md` §5 is empty because `$SSH_AUTH_SOCK` is not set | `mosey: not forwarding the agent: SSH_AUTH_SOCK is not set` |
-| `forwardagent $VAR`, and `VAR` is not set | `mosey: not forwarding the agent: VAR is not set` (the name of the variable) |
+| `forwardagent yes` with `identityagent $VAR`, and `VAR` is not set | `mosey: not forwarding the agent: VAR is not set` (the name of the variable) |
 | the server refuses the agent request | `mosey: not forwarding the agent: the server refused agent forwarding: <why>` |
 | no verified bind (`ssh.md` §6.5) | `mosey: not forwarding the agent: <reason>` |
 | the pin fails: no `known_hosts` file exists | `mosey: not forwarding the agent: no known_hosts file lists HOST` |

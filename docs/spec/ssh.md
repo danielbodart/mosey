@@ -79,8 +79,9 @@ internal/sshclient   (sshconfig, bootstrap, agent; golang.org/x/crypto/ssh,
 In the import list of `architecture.md` §1, `sshconfig` goes next to
 `startup` (it imports nothing of ours), and `sshclient` goes after
 `bootstrap` and `agent`. `client` and `app` may import `sshclient`.
-`bootstrap` never imports either. It only declares the interfaces that
-`sshclient` implements (§2.3). So the DAG stays a DAG.
+`bootstrap` imports `sshconfig` for the `Resolved` type (§2.4), but never
+`sshclient`. It only declares the interfaces that `sshclient` implements
+(§2.3). So the DAG stays a DAG.
 
 Each package has a `doc.go` that says what it is for and why it has its
 shape.
@@ -128,6 +129,9 @@ type Resolved struct {
 	ProxyCommand       string   // expanded; "" for none
 	IdentityAgent      string   // as ssh -G prints it; "" when not set
 	HostKeyAlias       string   // lower case; "" when not set
+	// The §3.9 values as written, with their +, - or ^; "" when not set.
+	KexAlgorithms, Ciphers, MACs                string
+	HostKeyAlgorithms, PubkeyAcceptedAlgorithms string
 }
 
 func Resolve(r Request, e Env) (Resolved, error)
@@ -143,7 +147,7 @@ It implements the seam (§2.3) with x/crypto/ssh.
 
 | File | Job |
 |---|---|
-| `transport.go` | `Transport`: `Resolve` fills `bootstrap.Config`; `Exec` returns a `Cmd` |
+| `transport.go` | `Transport`: `Resolve` gives `sshconfig.Resolved`; `Exec` takes it and returns a `Cmd` |
 | `cmd.go` | `Cmd`: one SSH connection, one session, one `exec` request |
 | `dial.go` | TCP dial with `ConnectTimeout`, each address in turn (§4.1) |
 | `proxy_unix.go`, `proxy_other.go` | `ProxyCommand` with `/bin/sh -c` (§7). `unix && !android` only; the other file returns `errors.ErrUnsupported` |
@@ -160,8 +164,8 @@ It implements the seam (§2.3) with x/crypto/ssh.
 ```go
 // Transport is how a bootstrap reaches the host: mosey's own SSH.
 type Transport interface {
-	Resolve(ctx context.Context, dest string, o SSHOptions) (Config, error)
-	Exec(ctx context.Context, c Config, r ExecRequest) Cmd
+	Resolve(ctx context.Context, dest string, o SSHOptions) (sshconfig.Resolved, error)
+	Exec(ctx context.Context, c sshconfig.Resolved, r ExecRequest) Cmd
 }
 
 // ExecRequest is what the bootstrap asks the far side to run.
@@ -212,43 +216,40 @@ How the client uses the seam:
   no bind, it writes the agent line of `agent.md` §2.4 once, with the
   reason.
 
+The seam has one production `Transport`: `sshclient`. It stays an
+interface for two reasons. `bootstrap` imports no SSH library (§2). The
+client's tests give their own `Transport`, which runs the remote command
+with `/bin/sh`.
+
 *Until 2026-12-03 the seam also had a system ssh path. `Pid` then named
 the ssh process for D25's bind capture. Both are removed (D6 as amended).*
 
-### 2.4 How `Transport.Resolve` fills `bootstrap.Config`
+### 2.4 What `Transport.Resolve` gives
 
-The client reads `Config` with the keywords that `ssh -G` prints
-(`bootstrap.md` §3). mosey's own SSH writes the same keywords, lower case,
-with the values that `ssh -G` prints for them [ssh]:
+`Resolve` gives the typed `sshconfig.Resolved` of §2.1. The client and
+`Exec` use the same value. Nothing writes it as text or reads it back.
 
-| Keyword | Value |
+`Resolve` also builds the algorithm lists of §3.9. If a list is empty,
+`Resolve` refuses the host before any connection (§3.9).
+
+The client uses these fields:
+
+| Field | Used for |
 |---|---|
-| `host` | `Resolved.Host`, the host as typed |
-| `hostname` | `Resolved.HostName` |
-| `port` | `Resolved.Port`, decimal |
-| `user` | `Resolved.User` |
-| `forwardagent` | `yes` or `no`, after `-A` and `-a` |
-| `identityfile` | one value for each file, in order |
-| `identitiesonly` | `yes` or `no` |
-| `connecttimeout` | seconds, or `none` |
-| `stricthostkeychecking` | as `ssh -G` prints it: `true` for `yes` or `true`; `false` for `no`, `false` or `off`; `ask` (the default); `accept-new` |
-| `userknownhostsfile` | the files, space-separated, or `none` |
-| `globalknownhostsfile` | the files, space-separated |
-| `proxycommand` | the expanded command, only if set |
-| `identityagent` | `Resolved.IdentityAgent`, only if set |
-| `hostkeyalias` | `Resolved.HostKeyAlias`, only if set |
-| `kexalgorithms`, `ciphers`, `macs` | the list of §3.9, comma-separated; mosey's own list when not set |
-| `hostkeyalgorithms`, `pubkeyacceptedalgorithms` | the same |
+| `ForwardAgent`, `IdentityAgent` | the agent decision: `AgentSocket` (`bootstrap.md` §5) |
+| `HostName`, `Port`, `HostKeyAlias`, `UserKnownHosts`, `GlobalKnownHosts` | the pin of the bind (`agent.md` §2.3) |
+| `HostName` | the UDP address fallback: `ChooseAddr` (`bootstrap.md` §7.2) |
+| `ProxyCommand` | the note that UDP does not follow a proxy (`bootstrap.md` §7.2) |
+| `User`, `HostName`, `Port` | the remembered host (`bootstrap.md` §4.7.5) |
 
-`AgentSocket` reads `identityagent` in the form that `ssh -G` prints
-(`bootstrap.md` §5). With no `identityagent`, it uses `SSH_AUTH_SOCK`.
+`Exec` uses every field. It builds the §3.9 lists again from the values.
+It refuses a value that leaves no algorithm, and a value with no
+`HostName`, no `User` or a `Port` outside 1 to 65535. A value from
+`Resolve` is never one of these, but a test can make one by hand.
 
-mosey's own SSH writes no `proxyjump`: it is outside the subset. It
-writes no `sessiontype`, `stdinnull` or `forkafterauthentication`: the
-bootstrap gives its own command and stdin, and `Exec` ignores them.
-
-So `ChooseAddr`, `AgentSocket` and `Pin` read the settings by the names
-that ssh gives them.
+*Until 2026-12-06 `Resolve` wrote the values as the keywords that
+`ssh -G` prints, and `Exec` parsed them back. That form came from the
+system ssh path, which is removed (D6 as amended 2026-12-03).*
 
 ---
 
@@ -695,10 +696,9 @@ names the directive, the value and the host: `mosey: KexAlgorithms
 curve25519-sha256 for old leaves no algorithm that mosey's own SSH
 accepts (mlkem768x25519-sha256)`.
 
-The first value wins, as for every directive (§3.3). `Transport.Resolve`
-writes the result as `kexalgorithms`, `ciphers` and `macs`, comma
-lists, as `ssh -G` prints them (§2.4). `Exec` reads them back, and
-refuses a name that is not in mosey's list.
+The first value wins, as for every directive (§3.3). `Resolved` keeps
+the value as written. `Transport.Resolve` and `Exec` build the list from
+it, with `sshconfig.Algorithms` (§2.4).
 
 **`HostKeyAlgorithms` and `PubkeyAcceptedAlgorithms`.** *Added
 2026-12-05.* Before, mosey refused them. Now nix-config can set them in
@@ -988,7 +988,7 @@ a key that the files list for that host.
 
 ### 6.1 Which agent
 
-`AgentSocket` over the `Config` of §2.4 decides (`bootstrap.md` §5). The
+`AgentSocket` over the `Resolved` of §2.4 decides (`bootstrap.md` §5). The
 agent is the one that `IdentityAgent` selects (§4.3), else
 `SSH_AUTH_SOCK`, from the environment that the client's `main` reads.
 `sshclient` takes the agent as a dial function that returns an agent
