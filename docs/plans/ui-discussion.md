@@ -203,6 +203,9 @@ RPC is in the draft `protocol-robustness.md` §5.3 (not on trunk).
 7. **Where the agent that changes the layout runs.** If it runs on the
    far side, its changes are proposals (G18). The format of a proposal
    in galley is not designed.
+8. **Galley's components** (§8.2): about six new components, and the
+   rule that a `SecretField` value stays local.
+9. **A desktop of Dan's own** (§8.3): parked.
 
 ## 7. quoin
 
@@ -238,7 +241,102 @@ A sceptical review [repo], 2026-12-06, found:
   signed. `BiometricPrompt` with a `CryptoObject` does both in one
   prompt.
 
-## 8. Where to read more
+## 8. Look, galley and a desktop (Dan, 2026-12-06)
+
+### 8.1 Look and feel
+
+An extension uses only the components of mosey's catalog. It cannot
+draw its own pixels, so every panel looks like mosey. herdr gives a mod
+full control because a mod is code. G18 refuses code on purpose. This
+limit has three benefits:
+
+- A far-side panel cannot imitate the trusted frame or a galley prompt.
+- An agent writes a good form from a known catalog.
+- Design work goes into each component once, and every extension gets
+  it. The S13 shots are basic because the spike renderer had no design
+  work.
+
+Extensions can get three controls. All three stay data:
+
+1. **Theme tokens** in the layout: colours, font, spacing and density.
+2. **Variants** of a component, for example a primary, quiet or danger
+   `Button`.
+3. **A `Canvas` component**, with vector drawing operations as data.
+   Add it only when a real panel needs it.
+
+### 8.2 Components for galley
+
+Galley moves onto this catalog (G19). This is a requirement. Galley's
+job is a form that an agent asks the user to fill in, and A2UI was made
+for that job. The GTK widgets that galley uses now [repo, 2026-12-06]:
+
+| Galley uses (GTK) | Source in the catalog |
+|---|---|
+| Label, Box, Grid, ScrolledWindow, Image, ProgressBar | mosey's catalog and A2UI's basic catalog |
+| Entry, CheckButton, DropDown | basic catalog: `TextField`, `CheckBox`, `ChoicePicker` |
+| Calendar | basic catalog: `DateTimeInput` |
+| TextView | `TextField` with a multi-line variant (Gio `widget.Editor`) |
+| ColumnView, ListBox | new `Table`; `List` from the basic catalog, with templates |
+| ColorChooserWidget | new `ColorPicker` |
+| FileDialog | not a component: a local function that opens the native file chooser |
+| PasswordEntry | new `SecretField`, local only (see the rule below) |
+| HeaderBar, NavigationPage, StatusPage, Stack | frame and layout, not catalog |
+
+This is about six new components. Gio already has text editing, lists
+and scrolling. The estimate is 30 to 100 lines for each component. This
+is not measured.
+
+**Rule: a secret stays local.** The value of a `SecretField` never goes
+into the synced data model, because that model goes back to the far
+side. The value goes only to the local process that asked for it. Only
+the local layout (layer 2) can use `SecretField`. A far-side panel
+(layer 3) cannot use it, so a remote panel cannot pretend to be a
+password prompt.
+
+Design the galley components as general components, not as galley's
+own form.
+
+### 8.3 A desktop of Dan's own: parked
+
+Dan asked if these building blocks can later make his own desktop: a top
+bar, a launcher and quick settings, on Linux and macOS, to replace GNOME.
+**Parked. Do not build it now.**
+
+The catalog and the renderer fit a bar, a launcher and quick settings.
+They are the small part of the work. The large parts are:
+
+- **The compositor.** Do not write one. On Linux, keep a compositor and
+  write each part as a client. niri is a Wayland compositor with the
+  PaperWM model of scrolling columns. Each bar or launcher is a
+  layer-shell window. Gio does not support the layer-shell protocol now,
+  so this needs a patch to the Gio fork. On macOS, Apple owns the Dock,
+  the menu bar and the window server. A launcher and a status panel are
+  possible. A full top bar is not, because each app's menus stay in
+  Apple's menu bar.
+- **The OS backends** for quick settings. Each one is separate work for
+  each OS:
+
+| Setting | Linux | macOS |
+|---|---|---|
+| Brightness | logind or sysfs | private DisplayServices API |
+| Sound | PipeWire | CoreAudio |
+| Network | NetworkManager over D-Bus | CoreWLAN |
+| Power, battery | UPower | IOKit |
+
+The research in this section is from memory, not verified. Check it
+before any work starts.
+
+Two cheap choices now keep the option open:
+
+1. Keep the catalog and the Gio renderer in a package that does not
+   import mosey. `Terminal` and `SessionList` stay mosey slots.
+2. Make the galley components general (§8.2).
+
+A later first test: a launcher on Linux as a Gio layer-shell client
+under niri. It shows the cost of the layer-shell gap before any larger
+commitment.
+
+## 9. Where to read more
 
 - `docs/plans/gui-and-platforms.md`: G1, G11, G12, G18, G19.
 - `docs/spikes/s9-herdr-mods/FINDINGS.md`: herdr's mods on Gio.
