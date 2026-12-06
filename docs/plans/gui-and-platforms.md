@@ -171,10 +171,9 @@ on the same host.
     The bar keeps only the app grammar (`[A-Za-z0-9_.+-]`) and cuts it
     to 16 runes, as `-list` does. The record's `title` and `msg` do not
     go into the bar or the window title.
-  - **The window title** gets a short prefix while blocked, error or
-    done shows: `! `, `× ` or `• `. So the taskbar and Alt+Tab show
-    which window waits. working and the progress get no prefix: they
-    change often, and the title would change with them.
+  - **The window title carries no status** (Dan, 2026-12-06). A tray
+    indicator (a StatusNotifierItem, as galley has) is under
+    discussion instead. It is not built.
   - **No desktop notifications.** moseygui sends none, on any
     platform. Dan, 2026-12-05: "I don't want desktop notifications".
     Do not add them again.
@@ -185,8 +184,7 @@ on the same host.
     Dan to decide). GNOME also shows its own "is ready" message for
     such a window.
   - **Code.** The rules are in `internal/gui/statusmark`, pure Go with
-    tests and a fuzz target: the mark, seen, the app cut and the title
-    prefix. The harness checks working, progress, blocked and done.
+    tests and a fuzz target: the mark, seen and the app cut. The harness checks working, progress, blocked and done.
 
 ### 3.2 Scrollback
 
@@ -635,4 +633,4 @@ Each step says who does it:
 | GO7 | Gio drops the keys that come with a window's first keyboard focus (S8 FINDINGS §5.1, cause 2): in the first frame Gio's router drops the handler's focus. A user who types at that moment loses keys. | **Decided on 2026-12-01: patch the Gio fork (G14).** The router keeps a focus request that comes before the first frame, and gives keys with no focused handler to the next handler that gets focus. A fork test shows the drop first. Until then the harness waits for `keys ready`. **Fixed in the fork on 2026-12-01 (adc3c566), in a different place.** The router was not at fault. Gio makes the EGL context in the first frame. While it does, Wayland can deliver a new frame event, and that event reset the ops of the first frame. So the router saw an empty frame and removed the focus, and the GPU drew nothing. The fix keeps the frame until it is done. A fork test (`app/window_test.go`) shows the drop first. The router change is not made: with the fix, no key reaches the router before a handler has the focus. In the harness, with the wait removed, moseygui got every key that sway sent. A user no longer needs the wait. The harness keeps it: keys typed before sway focuses the window go nowhere (3 of 15 runs without the wait). |
 | GO8 | On Linux a local session's shell keeps a SIGINT that was ignored when mosey started (for example a background job of bash). Then Ctrl+C does nothing in it. macOS's `internal/spawn` already resets every signal. | **Decided on 2026-12-01: reset on Linux too.** Before the shell starts, `internal/server` sets every signal to its default action and clears the signal mask, as on macOS. A signal's default action is fixed by POSIX, so this is the same everywhere. A test starts the server with SIGINT ignored and checks that Ctrl+C stops a `cat`. The smoke test then drops `env --default-signal=INT`. **Fixed on Linux on 2026-12-01** (commit 464a1b2). The spawner starts the shell through `mosey --serve=shell`. That role sets every signal to its default, clears the mask, and execs the shell. os/exec cannot do it: Go's fork gives the child the mask that the runtime started with. Two tests check it, and the smoke test no longer uses `env`. **Open on macOS:** the shell starts there with os/exec too. `internal/spawn` starts only emu. |
 | GO9 | `flake.lock` is also the pin of moseygui's C libraries and zig (`nix/gui-build.nix`). A `flake.lock` update changes moseygui's binary, but `release-due.sh` makes no release for it, and its test asserts that. | **Decided on 2026-12-01: keep it as it is.** This is on purpose: it reduces releases across Dan's tools. The next real release ships a `flake.lock` change to moseygui. |
-| GO10 | Can moseygui ask the desktop for attention (the urgency hint) when a program waits for the user (§3.1, program status)? | **Not in the Gio fork (2026-12-05).** Gio has no attention API on any platform. Proposed fork patch G14 (13): a window action that asks for attention. On Wayland it sends `xdg_activation_v1.activate` with a token made with no serial, which GNOME takes as "wants attention". On macOS it calls `requestUserAttention`, and on Windows `FlashWindowEx`. For Dan to decide. Until then the title prefix does this work. |
+| GO10 | Can moseygui ask the desktop for attention (the urgency hint) when a program waits for the user (§3.1, program status)? | **Not in the Gio fork (2026-12-05).** Gio has no attention API on any platform. Proposed fork patch G14 (13): a window action that asks for attention. On Wayland it sends `xdg_activation_v1.activate` with a token made with no serial, which GNOME takes as "wants attention". On macOS it calls `requestUserAttention`, and on Windows `FlashWindowEx`. For Dan to decide. |
