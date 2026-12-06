@@ -406,42 +406,35 @@ The body of a `CHANNEL` frame (`transport.md` §4.2) is:
 off  len  field
 0    4    stream id (u32, little-endian, transport.md §2.3)
 4    1    op
-5    …    varint(c), then c bytes of critical fields, then the optional
-          fields, then the tail: zero padding, and any fields of a later
-          release, to the body's length
+5    …    the op's fields, then the tail: zero padding to the body's
+          length, or fields of a later release
 ```
 
-The op's fields have a critical section, then an optional section
-(`versioning.md` §8, Dan, 2026-12-06).
+| op | name | fields after the op | fixed part | Critical | Why |
+|---|---|---|---|---|---|
+| `0x01` | OPEN | type (1, a `handshake.ChannelType`), window (4) | 10 | yes | it creates a stream |
+| `0x02` | ACCEPT | window (4) | 9 | yes | it grants a window |
+| `0x03` | DATA | flags (1: bit 0 FIN, others 0), offset (8), length (2), `length` bytes | 16 + length | yes | it carries the stream's bytes |
+| `0x04` | ACK | flags (1: bit 0 FIN received, others 0), next (8), window (4) | 18 | yes | it moves the window and ends retransmission |
+| `0x05` | RESET | reason (1) | 6 | yes | it ends a stream |
+| `0x06`–`0x7F` | | | | yes: unknown, the frame is malformed | |
+| `0x80`–`0xFF` | | | | no: unknown, the frame is dropped | |
 
-| op | name | critical fields | optional fields | fixed part now (was) | Critical | Why |
-|---|---|---|---|---|---|---|
-| `0x01` | OPEN | type (1, a `handshake.ChannelType`), window (4) | none | 11 (10) | yes | it creates a stream |
-| `0x02` | ACCEPT | window (4) | none | 10 (9) | yes | it grants a window |
-| `0x03` | DATA | flags (1: bit 0 FIN, others 0), offset (8), length (2), `length` bytes | none | 17 + length (16 + length) for a length up to 116; 18 + length above | yes | it carries the stream's bytes |
-| `0x04` | ACK | flags (1: bit 0 FIN received, others 0), next (8), window (4) | none | 19 (18) | yes | it moves the window and ends retransmission |
-| `0x05` | RESET | none | reason (1) | 7 (6) | yes | it ends a stream |
-| `0x06`–`0x7F` | | | | | yes: unknown, the frame is malformed | |
-| `0x80`–`0xFF` | | | | | no: unknown, the frame is dropped | |
-
-- **The fields' sections** (`versioning.md` §8.2):
-  - Every field of OPEN, ACCEPT, DATA and ACK is critical: each one
-    changes what the stream does. RESET's reason only describes: a
-    receiver handles all reasons the same (below).
-  - A `c` longer than the critical fields the receiver knows is a
-    critical field from a later release. The frame is then malformed,
-    as an unknown critical op is (below). A `c` shorter than the known
-    fields, or past the body, is malformed too.
-  - The bytes after the fields the receiver knows are the tail. The
-    receiver skips them, whatever they hold: the padding is part of the
-    tail, so it is no longer checked for zeros.
-  - The padding is zeros, so an optional field added later must read
-    all zeros as "absent" (`versioning.md` §8.2, rule 8).
-  - The reason of RESET is an open set: a reason the receiver does not
-    know is a stream that is over, as every reason is.
-  - Each control frame is under the padding floor, so the extra byte
-    does not change its size on the wire. DATA carries at most 1 or 2
-    bytes less in a frame of a given size.
+- **The tail** (`versioning.md` §8, Dan, 2026-12-06). After the fields
+  that the receiver knows, the rest of the body is the tail. The
+  receiver skips it, whatever it holds. The padding is part of the
+  tail, so the parser no longer checks it for zeros. A later release
+  can add a field after an op's fields. The padding is zeros, so such a
+  field must read all zeros as "absent" (`versioning.md` §8.2, rule 8).
+  The tail costs nothing: the fields were self-delimiting already, and
+  the padding was there already.
+- **No critical length.** Every field of OPEN, ACCEPT, DATA and ACK is
+  critical, and RESET's reason is optional. No op needs a critical
+  length: a later critical meaning is a spare flag bit of DATA or ACK, a
+  new channel type in OPEN, or a new critical op, and a receiver
+  refuses each of these.
+- **RESET's reason** is an open set: a reason that the receiver does not
+  know is a stream that is over, as every reason is.
 
 - **Ops are open** (`versioning.md` §2, §3). Each frame is one op, and
   the transport delimits the frame. Thus a receiver can drop a frame of
@@ -457,8 +450,7 @@ The op's fields have a critical section, then an optional section
   op) is the envelope (`versioning.md` §5). The flag bits and the padding
   of a known op belong to that op, and the parser checks them fully. A
   reserved flag bit that is set is malformed, because a flag can change
-  the meaning of the other fields, and a flags byte of OPEN, DATA or
-  ACK is a critical field.
+  the meaning of the other fields.
 - **Padding.** Zero bytes pad each body, so that the sealed plaintext
   (the kind byte and the body) is a minimum of `wire.PadFloor` = 64
   bytes. Above that, Padmé rounds the size up, to a maximum of
@@ -490,8 +482,7 @@ conditions:
 
 - The parser marshals each frame that it accepts to the same bytes
   again, less its tail; zero padding takes the tail's place.
-- A tail of any bytes after the known fields changes nothing. A longer
-  `c` makes the frame malformed.
+- Any bytes in the tail change nothing.
 - Each refusal leaves the mux unchanged (§5.7).
 - `versioning.md` §7 is true: the parser reports a frame of an unknown
   op with bit 7 set as one to drop (`channel.ErrIgnored`), and this
@@ -538,10 +529,9 @@ two conditions that follow are true:
   maximum of `MaxInFlight` = 32 KiB [choice: a burst of a maximum of 28
   datagrams next to the traffic of the terminal].
 
-Each DATA carries a maximum of `MaxData` = `transport.MaxPayload` − 18 =
-1184 bytes: 16 bytes of fixed part and 2 of `c`. The end of the local
-input is a FIN: the flag on the last DATA, or a DATA of length 0 at the
-end offset.
+Each DATA carries a maximum of `MaxData` = `transport.MaxPayload` − 16 =
+1186 bytes. The end of the local input is a FIN: the flag on the last
+DATA, or a DATA of length 0 at the end offset.
 
 ### 5.4 Receiving
 
@@ -648,7 +638,7 @@ answer a RESET.
 | `agent.MaxRefusedRequests`, answers for each refused connection | 16 | [choice] |
 | `SendBuffer`, `RecvBuffer` for each stream | 64 KiB each | [choice] |
 | `MaxInFlight` for each connection | 32 KiB | [choice] |
-| `MaxData` | 1184 B | [derived] `transport.MaxPayload` − 18: the fixed part and a 2-byte `c` |
+| `MaxData` | 1186 B | [derived] `transport.MaxPayload` − 16 |
 | `MaxWindow` | 1 MiB | [choice] |
 | Initial RTO, `MinRTO`, `MaxRTO` | 1 s, 200 ms, 4 s | [RFC 6298 §2]; [choice] |
 | `OpenTimeout` | 30 s | [choice] |

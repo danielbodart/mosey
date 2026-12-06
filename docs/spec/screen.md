@@ -389,7 +389,7 @@ as they do for any local program.
 | `MaxStatusApp` | 32 bytes | [7501 Limits] | both ends, §4.11 |
 | `MaxStatusTitle` | 192 bytes, decoded | [7501 Limits] | both ends, §4.11 |
 | `MaxStatusMsg` | 2048 bytes, decoded | [7501 Limits] | both ends, §4.11 |
-| `MaxStatus` | 64 KiB of STATUS body | [derived]: under `MaxProperty` (65,550, §5.4), so a decoder that does not know STATUS can step over it. 64 records of the largest size would be about 155 KiB, so this budget evicts as the count does | emu (evicts), both ends (`ValidStatus`) |
+| `MaxStatus` | 64 KiB of STATUS body | [derived]: under `MaxProperty` (65,549, §5.4), so a decoder that does not know STATUS can step over it. 64 records of the largest size would be about 155 KiB, so this budget evicts as the count does | emu (evicts), both ends (`ValidStatus`) |
 | `MaxDiff` | 64 MiB | [derived] §5.12 | `Apply` (a longer diff is refused unread), `ssp.Config.MaxRemoteBytes`, the IPC `Update` |
 | cells written per diff | `2 × cols × rows` | [derived]: an encoder writes each cell at most once, plus one erase pass; this bounds the decoder's work, not only the diff's length | `Apply`, §5.8 |
 | reply queue | 64 KiB, drop and count | [measured S2]: the naive design deadlocked in 0.2 s; a 64 KiB bounded queue completed | emu / proto (`server.md`) |
@@ -817,21 +817,19 @@ most `MaxStatus` bytes.
 **Values from a newer revision.** STATUS may be ignored (§5.4). A
 refused diff ends the session (§5.9). Thus a value that a later revision
 of OSC 7501 adds must not make the decoder refuse the diff. This is the
-rule of `versioning.md` §8 (Dan, 2026-12-06): in STATUS's record, the id
-and the state are critical fields, and the rest are optional (§5.6). The
+rule of `versioning.md` §8 (Dan, 2026-12-06): in STATUS's record, the
+state is critical to the record, and the rest are optional (§5.6). The
 decoder reduces each record to what this build knows, before it checks
 the record:
 
-1. A state that is not 1 to 5 drops the record, and so does a critical
-   field from a later release. The client cannot show a state when it
-   does not know its meaning. A state of 0 is not a value that a
-   revision can add, so it is refused.
+1. A state that is not 1 to 5 drops the record. The client cannot show
+   a state when it does not know its meaning. A state of 0 is not a
+   value that a revision can add, so it is refused.
 2. A kind that is not 0 to 3, or a kind on a record that is not blocked,
    reads as no kind. The record stays.
 3. A progress over 100 (other than `NoProgress`), or a progress on a
    record that is not working or blocked, reads as no progress.
-4. An optional field from a later release, after the message, is
-   skipped.
+4. A field from a later release, after the message, is skipped.
 
 The id, the app and the texts stay strict. They are far-side text, so
 they are checked whether the record is kept or dropped. A dropped record
@@ -980,10 +978,9 @@ can't desynchronise anything.
 
 - **string**: `varint length` then that many bytes. The length bound is
   given per field.
-- **sections**: the body of a property op, and of a STATUS record, is
-  `varint(c)`, then `c` bytes of critical fields, then the optional
-  fields, then a tail of fields from a later release (`versioning.md`
-  §8). `c` is bounded by the bytes left in the body before it is used.
+- **tail**: the body of a property op, and of a STATUS record, is its
+  fields, then a tail of fields from a later release, which a decoder
+  skips (`versioning.md` §8).
 
 A diff is a sequence of ops, each starting with an opcode byte. There is
 no header, no trailer and no padding. An empty diff (zero bytes) is the
@@ -1035,104 +1032,70 @@ Two kinds of op (`versioning.md` §2):
   critical**, and an unknown one is an error, as an unknown core op is;
   **`0xE0`–`0xFF` may be ignored**, and an unknown one is skipped.
 
-- **Inside a property op** the body has two sections (`versioning.md`
-  §8, Dan, 2026-12-06):
+- **Inside a property op** the body is the op's fields, then a tail
+  (`versioning.md` §8, Dan, 2026-12-06):
 
   ```
-  body = varint(c) critical-fields optional-fields tail
+  body = fields tail
   ```
 
-  - `c` is the length of the critical fields. Every op below has a
-    critical section of the fields its table names, or none, and then
-    `c = 0`.
-  - A known op whose `c` is longer than the critical fields this decoder
-    knows has a critical field from a later release. A critical op
-    (`0xC0`–`0xDF`) is then an error. An op that may be ignored
-    (`0xE0`–`0xFF`) is then skipped whole, as if its opcode were
-    unknown: it changes nothing.
-  - A `c` shorter than the known critical fields is an error.
-  - After the optional fields that this decoder knows, the rest of the
-    body is the tail. The decoder skips it and reads none of it.
+  - After the fields that this decoder knows, the rest of the body is
+    the tail. The decoder skips it and reads none of it. So a later
+    release can add a field to the end of an op.
   - A known op with too few bytes for its fields is an error.
+  - No property op has a critical length (`versioning.md` §8.1). An op
+    that may be ignored has no critical field. A critical op has a later
+    way to say something critical: a spare bit or value of its fields,
+    which this decoder refuses, or a new critical op.
   - In an optional field whose values are an open set, a value that the
     decoder does not know reads as "unknown", as §5.6 says for each
     one. In a critical field it is an error.
 
-| opcode | name | arguments | phase allowed |
-|---|---|---|---|
-| `0x00`–`0x3F` | TEXT (short) | stream of `opcode + 1` bytes (1–64) | 2 |
-| `0x40` | TEXT (long) | `varint L` (1 ≤ L ≤ bytes left), stream of L bytes | 2 |
-| `0x41` | SIZE | `varint cols`, `varint rows` | 0 (first op only) |
-| `0x42` | ROWS | `varint dst`, `varint src`, `varint n` | 0–1 |
-| `0x43` | SCROLL | `varint n` | 0–1 |
-| `0x44` | POS | `varint y`, `varint x` | 2 |
-| `0x45` | COL | `varint x` | 2 |
-| `0x46` | NEXT | none | 2 |
-| `0x47` | SKIP | `varint n` | 2 |
-| `0x48` | ERASE | `varint n` (0 = to end of row) | 2 |
-| `0x49` | ERASED | none | 2 |
-| `0x4A` | REPEAT | `varint n` | 2 |
-| `0x4B` | COPY | `varint sy`, `varint sx`, `varint n` | 2 |
-| `0x4C` | PEN | `byte flags`, then fields | 2 |
-| `0x4D` | LINK | string (1..`MaxLink`) | 2 |
-| `0x50` | CURSOR | `varint x`, `varint y` | 2, once* |
-| `0x51` | HERE | none | 2, once* |
-| `0x60` | HIST | `varint seq` | starts phase 3, once |
-| `0x61` | HLINE | `varint cols` | 3 |
-| `0x62` | HROW | `varint src` | 3 |
-| `0x80`–`0xBF` | TEXT+HERE (short) | stream of `opcode − 0x7F` bytes (1–64), then as HERE | 2, once* |
-| `0x4E`–`0x4F`, `0x52`–`0x5F`, `0x63`–`0x7F` | | reserved core: an error | |
-
-\* CURSOR, HERE and TEXT+HERE all set the cursor. Together they may appear
-at most once per diff.
-
-Property ops, each at most once per diff, allowed anywhere after SIZE (if
-any) and before HIST, and changing no phase:
-
-| opcode | name | critical fields | optional fields | body now (was) | Critical op | Why critical or not |
-|---|---|---|---|---|---|---|
-| `0xC0` | MODES | `byte m0`, `byte m1`, `byte m2`, `byte m3` | none | 5 B (4) | yes | it changes the meaning of what the client sends: how keys are encoded (DECCKM, the keypad, kitty's keyboard), and bracketed paste, without which a pasted newline would run as a typed one. So every field is critical |
-| `0xC1` | ECHO | `byte flags`, `varint ack`, `varint ahead` | none | 1 B more | yes | it restricts prediction: `EchoOff` stops the client showing what is typed, at a password prompt above all (D12) |
-| `0xC2` | CONSUMED | `varint index` | none | 1 B more | yes | it is input flow control (`ssp.md` §10.1): a client that ignored it would stall or misjudge what it may send |
-| `0xE0` | CURSTYLE | none | `byte style` | 2 B (1) | no | display: the cursor's shape and whether it shows |
-| `0xE1` | TITLE | none | string title (0..`MaxTitle`) | 2–3 B more | no | display |
-| `0xE2` | BELL | none | `varint count` | 1 B more | no | display: a bell not rung |
-| `0xE3` | CLIP | none | `varint seq`, string content (0..`MaxClipboard`) | 2–4 B more | no | a clipboard write not made is the safe way to miss one (§4.4) |
-| `0xE4` | REBUILT | none | `varint seq`, `byte reason` | 1 B more | no | a notice to the user |
-| `0xE5` | CONTAINER | none | string name (0..`MaxContainerValue`), string runtime (0..`MaxContainerValue`), string uid (0..10) | 2 B more | no | a mark on the tab (§4.6, §8.8) |
-| `0xE6` | CWD | none | string URI (0..`MaxCwd`) | 2–3 B more | no | a mark on the tab (§4.7) |
-| `0xE7` | ROOT | none | `byte root` (0 or 1) | 2 B (1) | no | a mark on the tab (§4.8): a client that ignores it shows a root shell as an ordinary one, which costs a warning, not an action |
-| `0xE8` | FARREMOTE | none | string host (0..`MaxContainerValue`) | 2–3 B more | no | a mark on the tab (§4.6, §8.8): a client that ignores it shows a nested session as local |
-| `0xE9` | HOME | none | string home (0..`MaxCwd`) | 2–3 B more | no | display (§4.9): a client that ignores it shows the directory without `~` |
-| `0xEA` | HOST | none | string host (1..`MaxHost`) | 2–3 B more | no | it describes; it is not an instruction (§4.10). It is mandatory in a client's first screen (§5.8), which is another rule |
-| `0xEB` | STATUS | none | `varint n` (0..`MaxStatusRecords`), then `n` records (§5.6); the body is 0..`MaxStatus` bytes | 1 B more, and 2–3 B more a record | no | display (§4.11): a client that ignores it shows no program status, and the program still runs. The protocol itself lets a terminal ignore every report [7501 Feature detection] |
-| `0xC3`–`0xDF` | | | | | yes | unknown: an error |
-| `0xEC`–`0xFF` | | | | | no | unknown: skipped |
+| opcode | name | fields, in order | body now (was) | Critical op | Why critical or not |
+|---|---|---|---|---|---|
+| `0xC0` | MODES | `byte m0`, `byte m1`, `byte m2`, `byte m3`, all critical | the same | yes | it changes the meaning of what the client sends: how keys are encoded (DECCKM, the keypad, kitty's keyboard), and bracketed paste, without which a pasted newline would run as a typed one. No critical length: a new mode is a spare bit of `m0` or a new value of `m1`–`m3`, which a decoder refuses |
+| `0xC1` | ECHO | `byte flags`, `varint ack`, `varint ahead`, all critical | the same | yes | it restricts prediction: `EchoOff` stops the client showing what is typed, at a password prompt above all (D12). No critical length: bits 1–7 of `flags` are spare, and a decoder refuses them |
+| `0xC2` | CONSUMED | `varint index`, critical | the same | yes | it is input flow control (`ssp.md` §10.1): a client that ignored it would stall or misjudge what it may send. No critical length: a new kind of flow control is a new critical op |
+| `0xE0` | CURSTYLE | `byte style` | the same | no | display: the cursor's shape and whether it shows |
+| `0xE1` | TITLE | string title (0..`MaxTitle`) | 1–2 B more | no | display |
+| `0xE2` | BELL | `varint count` | the same | no | display: a bell not rung |
+| `0xE3` | CLIP | `varint seq`, string content (0..`MaxClipboard`) | 1–3 B more | no | a clipboard write not made is the safe way to miss one (§4.4) |
+| `0xE4` | REBUILT | `varint seq`, `byte reason` | the same | no | a notice to the user |
+| `0xE5` | CONTAINER | string name (0..`MaxContainerValue`), string runtime (0..`MaxContainerValue`), string uid (0..10) | 1 B more | no | a mark on the tab (§4.6, §8.8) |
+| `0xE6` | CWD | string URI (0..`MaxCwd`) | 1–2 B more | no | a mark on the tab (§4.7) |
+| `0xE7` | ROOT | `byte root` (0 or 1) | the same | no | a mark on the tab (§4.8): a client that ignores it shows a root shell as an ordinary one, which costs a warning, not an action |
+| `0xE8` | FARREMOTE | string host (0..`MaxContainerValue`) | 1–2 B more | no | a mark on the tab (§4.6, §8.8): a client that ignores it shows a nested session as local |
+| `0xE9` | HOME | string home (0..`MaxCwd`) | 1–2 B more | no | display (§4.9): a client that ignores it shows the directory without `~` |
+| `0xEA` | HOST | string host (1..`MaxHost`) | 1 B more | no | it describes; it is not an instruction (§4.10). It is mandatory in a client's first screen (§5.8), which is another rule |
+| `0xEB` | STATUS | `varint n` (0..`MaxStatusRecords`), then `n` records (§5.6); the body is 0..`MaxStatus` bytes | 1–2 B more a record | no | display (§4.11): a client that ignores it shows no program status, and the program still runs. The protocol itself lets a terminal ignore every report [7501 Feature detection] |
+| `0xC3`–`0xDF` | | | | yes | unknown: an error |
+| `0xEC`–`0xFF` | | | | no | unknown: skipped |
 
 "Body now (was)" is the size of the body, without the opcode and `L`
-[derived: `c` is one byte, and a string's length is a varint of one
-byte below 128 bytes, two below 16,384, three above].
+[derived: a string's length is a varint of one byte below 128 bytes,
+two below 16,384, three above]. A field that was the rest of the body
+is now a string, so that a tail can follow it.
 
 **Open sets.** These optional fields have values that a later release
 may add to. A value that the decoder does not know reads as §5.6 says,
 and never makes the diff an error: CURSTYLE's shape and its bits 3–6,
-REBUILT's reason, and a STATUS record's kind and progress. Every other
-field is closed: a value outside its range is an error. The critical
-fields (MODES, ECHO) are closed too, as a critical field is
-(`versioning.md` §8.2, rule 5).
+REBUILT's reason, and a STATUS record's kind and progress. A STATUS
+record's state is an open set too, but critical to its record: a state
+that the decoder does not know drops the record (§4.11). Every other
+field is closed: a value outside its range is an error. In MODES and
+ECHO, a spare bit or value is an error, because their fields are
+critical (`versioning.md` §8.2, rule 5).
 
 **Bounds.** Every property op's `L` is at most `MaxProperty` and at
 most the bytes left, checked before its body is read. STATUS's `L` is
 also at most `MaxStatus`. A diff may hold at most `MaxUnknownProps`
 unknown ops, checked before each is skipped. A skipped op, or a tail,
-changes nothing at all. `MaxProperty` = 65,550 [derived: CLIP's
-largest body: `c` 1 byte, a 10-byte varint, the 3-byte length of
-`MaxClipboard`, and `MaxClipboard`]; `MaxUnknownProps` = 16 [choice:
+changes nothing at all. `MaxProperty` = 65,549 [derived: CLIP's
+largest body: a 10-byte varint, the 3-byte length of `MaxClipboard`,
+and `MaxClipboard`]; `MaxUnknownProps` = 16 [choice:
 more than the property ops defined so far; together at most about
 1 MiB, inside §5.12's slack]. A known op's fields are each bounded as
-they are read. A known op that is skipped for its critical length
-counts as an unknown op, and it is still the one time that op may come
-in the diff.
+they are read.
 
 **Phases.**
 
@@ -1329,9 +1292,8 @@ the write position as it stands at this point in the diff.
 **TEXT+HERE.** The stream is applied as for TEXT, then the op acts as
 HERE.
 
-The property ops below are each read from their body's sections (§5.4):
-`c`, the critical fields, the optional fields, then a tail that is
-skipped. A string below is §5.2's: a varint length, then the bytes.
+The property ops below are each read from their body (§5.4): the
+fields, then a tail that is skipped. A string below is §5.2's: a varint length, then the bytes.
 
 **CURSTYLE `b`** (optional).
 
@@ -1391,9 +1353,9 @@ Sets `Cwd`.
 error, because a boolean is closed. Sets `Root` to `b == 1` (§4.8). It
 may be ignored (§5.4): a client that does not know it shows no root
 mark, and draws everything else as before. ROOT can get no critical
-field: it is mandatory in a client's first screen (§5.8), and a client
-that skipped it for its critical length would refuse that screen
-(`versioning.md` §8.2, rule 6).
+field or value: it is mandatory in a client's first screen (§5.8), and
+a client that dropped it would refuse that screen (`versioning.md`
+§8.2, rule 6).
 
 **FARREMOTE `s`** (optional). `s` is a string. Requires
 `ValidContainerValue(s)` (§4.6). Sets `FarRemote`. An empty string
@@ -1407,40 +1369,39 @@ draws everything else as before.
 
 **HOST `s`** (optional). `s` is a string. Requires `ValidHost(s)`
 (§4.10), so an empty string is an error. Sets `Host`. HOST, as ROOT,
-can get no critical field.
+can get no critical field or value.
 
 **STATUS `n records`** (optional). Sets `Status` whole: the records in
 the order they come, oldest update first. `n = 0` clears it. Each record
-is a varint length `L`, then a body of `L` bytes with sections of its
-own (`versioning.md` §8.2, rule 7), so a later release can add a field
-to a record:
+is a varint length `L`, then its fields and a tail in `L` bytes
+(`versioning.md` §8.2, rule 7), so a later release can add a field to
+a record:
 
 ```
-record   = varint(L) body                        ; L bytes
-body     = varint(c) critical optional tail
-critical = string id        ; 0..128 bytes, "" is the root record
-           byte state       ; 1 idle, 2 working, 3 done, 4 blocked, 5 error
-optional = byte kind        ; 0 none, 1 permission, 2 question, 3 auth
-           byte progress    ; 0..100, or 255 for none
-           string app       ; 0..MaxStatusApp
-           string title     ; 0..MaxStatusTitle
-           string msg       ; 0..MaxStatusMsg
+record = varint(L) body     ; L bytes
+body   = string id          ; 0..128 bytes, "" is the root record
+         byte state         ; 1 idle, 2 working, 3 done, 4 blocked, 5 error
+         byte kind          ; 0 none, 1 permission, 2 question, 3 auth
+         byte progress      ; 0..100, or 255 for none
+         string app         ; 0..MaxStatusApp
+         string title       ; 0..MaxStatusTitle
+         string msg         ; 0..MaxStatusMsg
+         tail               ; fields of a later release, skipped
 ```
 
-- The id and the state are critical: the id selects the record, and a
-  client cannot show a record whose state it does not know. The rest
-  describe.
+- The state is critical to its record: a client cannot show a record
+  whose state it does not know. The rest describe. A record has no
+  critical length: a later meaning that the client must know is a new
+  state, which an older client drops with the record.
 - `n` is bounded by `MaxStatusRecords` before it is used, each `L` by
-  the bytes left, each `c` by `L`, and each string's length by its own
-  bound before it is read (§5.2).
-- A record whose `c` is longer than the id and the state has a critical
-  field from a later release, and a state over 5 is a state from a
-  later release. Either drops the record alone (§4.11). A state of 0 is
-  an error: it is never assigned.
+  the bytes left, and each string's length by its own bound before it
+  is read (§5.2).
+- A state over 5 is a state from a later release, and drops the record
+  alone (§4.11). A state of 0 is an error: it is never assigned.
 - The kind and the progress are open sets. An unknown value reads as
   "none" (§4.11).
 - The bytes of a record after its message are its tail, and are
-  skipped. So are the bytes of the body after the last record.
+  skipped. So are the bytes of STATUS's body after the last record.
 - Each record kept must pass `ValidStatusRecord`, and no two records may
   have the same id, a dropped one included (§4.11).
 - The body is bounded by `MaxStatus` before it is read (§5.4).
@@ -1507,8 +1468,8 @@ size     = 0x41 varint varint ;
 rowmove  = 0x42 varint varint varint | 0x43 varint ;
 op2      = text | pos | col | next | skip | erase | erased | repeat | copy
          | pen | link | cursor | here | textHere ;
-prop     = ( 0xC0 .. 0xFF ) varint body ;   (* body = varint(c) critical
-             optional tail, §5.4; modes, echo, consumed,
+prop     = ( 0xC0 .. 0xFF ) varint body ;   (* body = fields tail,
+             §5.4; modes, echo, consumed,
              curstyle, title, bell, clip, rebuilt, container, cwd, root,
              farremote, home, host, status, and unknown ones *)
 history  = 0x60 varint { hline { lineop } | hrow } ;
@@ -1549,8 +1510,8 @@ the end would already have done the work the budget exists to bound.
   "not measured" differ. emu's
   screens start from `NewGrid(0, 0)`, where the rule does not apply,
   because emu must not set them (§7.3). Thus ROOT and HOST can get no
-  critical field (§5.6): a client that skipped one for its critical
-  length would refuse the screen.
+  critical field or value (§5.6): a client that dropped one would
+  refuse the screen.
 
 If every check passes, the scratch rows and fields replace the Grid's.
 Otherwise the Grid is untouched. `Apply` also refuses, without reading
@@ -1709,10 +1670,10 @@ All examples are at 80 × 24 unless a size is given. Bytes are in hex.
    | `41 50 18` | SIZE 80 24 |
    | `00 24` | TEXT `$` |
    | `50 02 00` | CURSOR (2, 0) |
-   | `E0 02 00 80` | CURSTYLE: a 2-byte body, `c = 0`, then visible, shape 0 |
+   | `E0 01 80` | CURSTYLE visible, shape 0 |
 
-   12 bytes. This is emu's diff. The one that proto sends to a client
-   also has ROOT, here `E7 02 00 00`, and HOST (example 15, §5.8).
+   11 bytes. This is emu's diff. The one that proto sends to a client
+   also has ROOT, here `E7 01 00`, and HOST (example 15, §5.8).
 
 6. **`漢字` at the write position.**
 
@@ -1738,69 +1699,66 @@ All examples are at 80 × 24 unless a size is given. Bytes are in hex.
 
    | bytes | op |
    |---|---|
-   | `E5 10 00 03` `box` `05` `flong` `04` `1000` | CONTAINER `box`, `flong`, uid 1000: a 16-byte body, `c = 0` and three strings |
-   | `E6 0F 00 0D` `file://h/home` | CWD: a 15-byte body, `c = 0` and a 13-byte string |
+   | `E5 0F 03` `box` `05` `flong` `04` `1000` | CONTAINER `box`, `flong`, uid 1000: a 15-byte body of three strings |
+   | `E6 0E 0D` `file://h/home` | CWD: a 14-byte body, a 13-byte string |
 
-   Clearing the mark is `E5 04 00 00 00 00`, 6 bytes.
+   Clearing the mark is `E5 03 00 00 00`, 5 bytes.
 
-10. **Root, then not.** `E7 02 00 01` sets `Root`; `E7 02 00 00` clears
-    it. `E7 02 00 02` is an error: a boolean is closed. `E7 01 00` is an
-    error: the body has no room for the field. `E7 03 00 01 00` sets
-    `Root`, and skips the 1-byte tail after the field.
+10. **Root, then not.** `E7 01 01` sets `Root`; `E7 01 00` clears it.
+    `E7 01 02` is an error: a boolean is closed. `E7 00` is an error:
+    the body has no room for the field. `E7 02 01 00` sets `Root`, and
+    skips the 1-byte tail after the field.
 
 11. **An op from a later release.** `F0 03 61 62 63` is skipped whole by
     this decoder: `0xF0` may be ignored, and its 3-byte body is read
     past, so the diff applies as if it were not there. `D0 03 61 62 63`
     is an error: `0xD0` is critical and unknown.
 
-12. **A field from a later release, in an op this decoder knows.**
+12. **A field or a value from a later release, in an op this decoder
+    knows.**
 
     | bytes | result |
     |---|---|
-    | `E2 04 00 07 AA BB` | BELL 7. `AA BB` is the tail, an optional field of a later release, and is skipped |
-    | `E2 04 01 AA 00 07` | skipped whole: `c = 1`, and this decoder knows no critical field of BELL. BELL may be ignored, so the diff applies as if the op were not there |
-    | `C0 06 05 00 00 00 00 09` | an error: MODES with `c = 5`, one critical byte more than this decoder knows, and MODES is critical |
-    | `E0 02 00 87` | CURSTYLE visible, shape 0: shape 7 is not known, and reads as the default |
-    | `E7 03 01 07 01` | ROOT skipped whole, as BELL above. In a client's first screen the diff then has no ROOT, and is an error (§5.8). So ROOT gets no critical field |
+    | `E2 03 07 AA BB` | BELL 7. `AA BB` is the tail, a field of a later release, and is skipped |
+    | `C0 05 00 00 00 00 09` | MODES, all off. `09` is the tail, and is skipped |
+    | `C0 04 20 00 00 00` | an error: bit 5 of `m0` is a mode of a later release, and MODES is critical |
+    | `E0 01 87` | CURSTYLE visible, shape 0: shape 7 is not known, and reads as the default |
 
-13. **A nested mosey's host, then none.** `E8 0D 00 0B` `dan-desktop`
-    sets `FarRemote` to `dan-desktop`: a 13-byte body. `E8 02 00 00`
-    clears it. A client from before FARREMOTE skips both, as in example
-    11.
+13. **A nested mosey's host, then none.** `E8 0C 0B` `dan-desktop` sets
+    `FarRemote` to `dan-desktop`: a 12-byte body. `E8 01 00` clears it.
+    A client from before FARREMOTE skips both, as in example 11.
 
-14. **The far home, then not known.** `E9 0B 00 09` `/home/dan` sets
-    `Home` to `/home/dan`: an 11-byte body. `E9 02 00 00` clears it.
-    `E9 05 00 03` `a/b` is an error: a home is an absolute path. A
-    client from before HOME skips all three, as in example 11.
+14. **The far home, then not known.** `E9 0A 09` `/home/dan` sets
+    `Home` to `/home/dan`: a 10-byte body. `E9 01 00` clears it.
+    `E9 04 03` `a/b` is an error: a home is an absolute path. A client
+    from before HOME skips all three, as in example 11.
 
-15. **The server's host.** `EA 0B 00 09` `dan-blade` sets `Host` to
-    `dan-blade`: an 11-byte body. `EA 02 00 00` is an error: a host is
-    never empty. `EA 05 00 03` `a b` is an error too: a space is written
-    `%20`.
+15. **The server's host.** `EA 0A 09` `dan-blade` sets `Host` to
+    `dan-blade`: a 10-byte body. `EA 01 00` is an error: a host is never
+    empty. `EA 04 03` `a b` is an error too: a space is written `%20`.
 
 16. **A program at work, then done.**
 
     | bytes | meaning |
     |---|---|
-    | `EB 10` | STATUS, a 16-byte body |
-    | `00 01` | `c = 0`; one record |
-    | `0D` | the record, 13 bytes |
-    | `02 00 02` | the record's `c = 2`: id `""`, the root record; working |
-    | `00 2A` | no kind, 42 % |
+    | `EB 0E` | STATUS, a 14-byte body |
+    | `01` | one record |
+    | `0C` | the record, 12 bytes |
+    | `00` | id `""`: the root record |
+    | `02 00 2A` | working, no kind, 42 % |
     | `05` `cargo` | app `cargo` |
     | `00 00` | no title, no message |
 
-    18 bytes; it was 15 before the sections. Other forms:
+    16 bytes; it was 15 before records had a length. Other forms:
 
     | bytes | result |
     |---|---|
-    | `EB 10 00 01 0D 02 00 03 00 FF 05` `cargo` `00 00` | the same record when it is done: no progress |
-    | `EB 02 00 00` | clears `Status` |
-    | `EB 10 00 01 0D 02 00 03 01 FF 05` `cargo` `00 00` | the done record with no kind: only a blocked record has a kind, so the kind reads as none (§4.11, "Values from a newer revision") |
-    | `EB 10 00 01 0D 02 00 06 00 2A 05` `cargo` `00 00` | no record: state 6 is not known, so the record is dropped; `Status` becomes empty |
-    | `EB 11 00 01 0E 03 00 02 07 00 2A 05` `cargo` `00 00` | no record: the record's `c = 3` holds a critical field of a later release |
-    | `EB 12 00 01 0F 02 00 02 00 2A 05` `cargo` `00 00 AA 55` | the working record of the first table: `AA 55` is the record's tail, and is skipped |
-    | `EB 10 00 01 0D 02 00 00 00 2A 05` `cargo` `00 00` | an error: state 0 is never assigned |
+    | `EB 0E 01 0C 00 03 00 FF 05` `cargo` `00 00` | the same record when it is done: no progress |
+    | `EB 01 00` | clears `Status` |
+    | `EB 0E 01 0C 00 03 01 FF 05` `cargo` `00 00` | the done record with no kind: only a blocked record has a kind, so the kind reads as none (§4.11, "Values from a newer revision") |
+    | `EB 0E 01 0C 00 06 00 2A 05` `cargo` `00 00` | no record: state 6 is not known, so the record is dropped; `Status` becomes empty |
+    | `EB 10 01 0E 00 02 00 2A 05` `cargo` `00 00 AA 55` | the working record of the first table: `AA 55` is the record's tail, and is skipped |
+    | `EB 0E 01 0C 00 00 00 2A 05` `cargo` `00 00` | an error: state 0 is never assigned |
 
     A client from before STATUS skips all of them, as in example 11.
 
@@ -1948,24 +1906,17 @@ raw size, 13 bytes more than before. On the wire the echo frames of
 typing carry ECHO, one byte more each, inside a datagram the server
 pads to at least 64 bytes of sealed plaintext anyway (`ssp.md` §9.2).
 
-**With sections in each property op** (`versioning.md` §8, Dan,
-2026-12-06). Each property op costs one byte more again, for `c`. TITLE,
-CLIP, CONTAINER, CWD, FARREMOTE, HOME and HOST cost one or two more, for
-the length of the string that was the rest of the body. Each STATUS
-record costs two or three more. The gate's streams carry 13, 3, 13 and
-5 property ops (shell, less, vim, flood), none of them a string op
-[measured here, 2026-12-06, from the grids of the gate's own frames]:
-
-| stream | diff bytes before | after [derived] | diff / pty after |
-|---|---|---|---|
-| S5 shell | 4,787 | 4,800 | **1.003**: over the gate by 13 bytes |
-| S5 less / vim / flood | 53,500 / 27,045 / 15,632 | 53,503 / 27,058 / 15,637 | 0.75 / 0.55 / 0.08 |
-
-**The gate fails for S5's shell.** Under the rule below, the code does
-not land until Dan decides. Proposals, none decided: let the gate allow
-S5's shell 1 % over; or keep MODES, ECHO and CURSTYLE, the ops of
-typing, without `c` (a fixed layout that cannot grow); or take the cost
-from elsewhere in the shell's frames.
+**With a tail on each property op** (`versioning.md` §8, Dan,
+2026-12-06). An op whose fields were already self-delimiting costs
+nothing more. TITLE, CLIP, CONTAINER, CWD, FARREMOTE, HOME and HOST
+cost one or two bytes more, for the length of the string that was the
+rest of the body, and each STATUS record one or two, for its length.
+The gate's streams carry 13, 3, 13 and 5 property ops (shell, less,
+vim, flood), and none of them is one of those [measured here, from the
+grids of the gate's own frames]. So the gate's numbers do not change:
+S5's shell stays at 4,787 diff bytes for 4,787 pty bytes. A first form
+of the rule, with a critical length in every op, made it 4,800, over
+the gate by 13 bytes, and Dan chose this form instead.
 
 **If the gate fails, the implementer stops and reports the numbers to the
 screen owner. The format is then amended here before the code lands.** The
@@ -2754,12 +2705,8 @@ commit message, and for 10 s each in CI (`mise run fuzz-smoke`)
     unchanged;
   - fields from a later release (`versioning.md` §7 item 4): for every
     known property op in an accepted diff, a tail of any bytes added to
-    its body gives the same grid; a critical length made longer, with
-    bytes added to the critical section, makes the diff an error when
-    the op is critical, and gives the diff without that op when it may
-    be ignored (and the first-screen check still applies, §5.8); an
-    unknown value of an open set (§5.4) gives the same grid as the value
-    "unknown" reads as.
+    its body gives the same grid; an unknown value of an open set
+    (§5.4) gives the same grid as the value "unknown" reads as.
 
   Seeds: every example in §5.11, S2's hostile probes, and each case in
   the list below.
@@ -2849,8 +2796,7 @@ commit message, and for 10 s each in CI (`mise run fuzz-smoke`)
   `MaxStatus`, or STATUS twice, is refused and changes nothing. This is
   true also when the record's state is one this build does not know.
   Values that a newer revision could send are reduced, not refused
-  (§4.11): a state of 6 or 255, or a record's `c` longer than the id
-  and the state, drops its record; a kind of 4, a kind on a record that
+  (§4.11): a state of 6 or 255 drops its record; a kind of 4, a kind on a record that
   is not blocked, a progress of 101 and a progress on a done record
   read as none; a tail on a record, or after the last record, is
   skipped. A record length past the body is refused. **`FuzzStatus`**
@@ -3088,15 +3034,15 @@ agreed first).
     does not show it yet. Owners: screen, emu, render, terminal and
     client (program-status slice).
 
-24. **Sections inside each property op** (`versioning.md` §8, Dan,
+24. **A tail on each property op** (`versioning.md` §8, Dan,
     2026-12-06): every property op's body, and every STATUS record, is
-    `varint(c)`, critical fields, optional fields, then a tail that is
-    skipped (§5.4, §5.6). A field that took the rest of the body is now
-    a string. An unknown value of an open set in an optional field reads
-    as "unknown". Protocol 1, as if designed so. The encoder and decoder
-    of every property op change, and so do `FuzzApply`, `FuzzRoundTrip`
-    and `FuzzStatus`. The O11 gate fails for S5's shell by 13 bytes
-    (§5.12), which Dan decides. Owners: screen and all users of the diff.
+    its fields, then a tail that is skipped (§5.4, §5.6). A field that
+    took the rest of the body is now a string, and each STATUS record
+    has a length. An unknown value of an open set in an optional field
+    reads as "unknown". No op has a critical length. Protocol 1, as if
+    designed so. The encoder and decoder of the property ops change,
+    and so do `FuzzApply`, `FuzzRoundTrip` and `FuzzStatus`. Owners:
+    screen and all users of the diff.
 
 ## Review notes
 
