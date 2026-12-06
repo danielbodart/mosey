@@ -97,7 +97,16 @@ func bringLoopbackUp(t *testing.T) {
 		t.Fatalf("the answer is %x", ack[:n])
 	}
 	if code := int32(binary.NativeEndian.Uint32(ack[hdrLen:])); code != 0 {
-		t.Fatalf("lo up was refused: %v", syscall.Errno(-code))
+		errno := syscall.Errno(-code)
+		// Some hosts make the namespaces but give them no capabilities:
+		// Ubuntu 24.04's AppArmor does so to unprivileged users, as on
+		// GitHub's runners. That is a fact about the host, not about the
+		// watcher, so the child skips; the parent reads "--- SKIP" only
+		// when the child exits 0, so a skip is never taken for a failure.
+		if errno == syscall.EPERM || errno == syscall.EACCES {
+			t.Skipf("this namespace may not bring lo up: %v", errno)
+		}
+		t.Fatalf("lo up was refused: %v", errno)
 	}
 	// The kernel sent its notices before its answer, so the report comes
 	// with no further change.
