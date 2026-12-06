@@ -1,0 +1,25 @@
+// Command base is one of four programs that measure binary size (S13
+// FINDINGS, "Encoding"): each reads a batch on stdin, applies it to an
+// empty state and writes the state's diff back. base does the same with
+// no decoder, so the difference from base is the codec's size.
+package main
+
+import (
+	"fmt"
+	"io"
+	"os"
+
+	"github.com/danielbodart/mosey/spikes/s13-a2ui/a2ui"
+)
+
+func main() {
+	in, _ := io.ReadAll(os.Stdin)
+	s := a2ui.NewSurfaces()
+	ms := []a2ui.Message{{Kind: a2ui.MDeleteSurface, Surface: string(in)}}
+	if err := s.ApplyAll(ms); err != nil {
+		fmt.Println(err)
+		os.Exit(1)
+	}
+	diff := s.Messages(a2ui.NewSurfaces())
+	os.Stdout.Write([]byte(fmt.Sprint(len(diff))))
+}

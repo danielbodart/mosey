@@ -1,0 +1,1 @@
+{"version":"1.0","createSurface":{"surfaceId":"layout","catalogId":"github.com/danielbodart/mosey/catalog/v1","components":[{"id":"root","component":"Row","children":["term","side"]},{"id":"term","component":"Terminal","session":{"@path":"/session"},"weight":1},{"id":"side","component":"Panel","slot":"side"}],"dataModel":{"session":"s1"}}}

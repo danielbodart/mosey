@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\"createSurface\":{\"catalogId\":\"github.com/danielbodart/mosey/catalog/v1\",\"components\":[{\"children\":[],\"component\":\"Row\",\"id\":\"A\"}],\"surfaceId\":\"A\"},\"version\":\"1.0\"}")

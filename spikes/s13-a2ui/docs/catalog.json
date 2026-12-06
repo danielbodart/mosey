@@ -1,0 +1,346 @@
+{
+  "$defs": {
+    "anyComponent": {
+      "discriminator": {
+        "propertyName": "component"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/components/Column"
+        },
+        {
+          "$ref": "#/components/Row"
+        },
+        {
+          "$ref": "#/components/Text"
+        },
+        {
+          "$ref": "#/components/Button"
+        },
+        {
+          "$ref": "#/components/Terminal"
+        },
+        {
+          "$ref": "#/components/TabStrip"
+        },
+        {
+          "$ref": "#/components/SessionList"
+        },
+        {
+          "$ref": "#/components/StatusMark"
+        },
+        {
+          "$ref": "#/components/Progress"
+        },
+        {
+          "$ref": "#/components/Panel"
+        }
+      ]
+    },
+    "anyFunction": {
+      "oneOf": [
+        {
+          "$ref": "#/functions/formatString"
+        }
+      ]
+    }
+  },
+  "$id": "https://github.com/danielbodart/mosey/catalog/v1/catalog.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "catalogId": "github.com/danielbodart/mosey/catalog/v1",
+  "components": {
+    "Button": {
+      "description": "A button with one child as its label.",
+      "properties": {
+        "action": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/Action",
+          "description": "What a press does."
+        },
+        "child": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/Child",
+          "description": "The label."
+        },
+        "component": {
+          "const": "Button"
+        },
+        "variant": {
+          "description": "Style.",
+          "enum": [
+            "default",
+            "primary",
+            "borderless"
+          ],
+          "type": "string"
+        },
+        "weight": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicNumber",
+          "description": "Flex weight inside a Row or Column, as A2UI's basic catalog has it."
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "type": "object"
+    },
+    "Column": {
+      "description": "Children top to bottom.",
+      "properties": {
+        "children": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ChildList",
+          "description": "Ids, or a template over a data-model list."
+        },
+        "component": {
+          "const": "Column"
+        },
+        "justify": {
+          "description": "Main-axis arrangement.",
+          "enum": [
+            "start",
+            "center",
+            "end",
+            "spaceBetween"
+          ],
+          "type": "string"
+        },
+        "weight": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicNumber",
+          "description": "Flex weight inside a Row or Column, as A2UI's basic catalog has it."
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "type": "object"
+    },
+    "Panel": {
+      "description": "A slot for panels from programs. A far-side surface asks for a slot by name in createSurface.metadata.extensions.mosey_slot; it shows only if the layout has that slot (G18 layer 3).",
+      "properties": {
+        "component": {
+          "const": "Panel"
+        },
+        "slot": {
+          "description": "The slot's name.",
+          "enum": [
+            "side",
+            "bottom"
+          ],
+          "type": "string"
+        },
+        "weight": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicNumber",
+          "description": "Flex weight inside a Row or Column, as A2UI's basic catalog has it."
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "type": "object"
+    },
+    "Progress": {
+      "description": "A bar from 0 to 1.",
+      "properties": {
+        "component": {
+          "const": "Progress"
+        },
+        "value": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicNumber",
+          "description": "0 to 1."
+        },
+        "weight": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicNumber",
+          "description": "Flex weight inside a Row or Column, as A2UI's basic catalog has it."
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "type": "object"
+    },
+    "Row": {
+      "description": "Children left to right.",
+      "properties": {
+        "children": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ChildList",
+          "description": "Ids, or a template over a data-model list."
+        },
+        "component": {
+          "const": "Row"
+        },
+        "justify": {
+          "description": "Main-axis arrangement.",
+          "enum": [
+            "start",
+            "center",
+            "end",
+            "spaceBetween"
+          ],
+          "type": "string"
+        },
+        "weight": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicNumber",
+          "description": "Flex weight inside a Row or Column, as A2UI's basic catalog has it."
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "type": "object"
+    },
+    "SessionList": {
+      "description": "A vertical list of sessions, one per child, with the same selection as TabStrip.",
+      "properties": {
+        "children": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ChildList",
+          "description": "Usually a template over /sessions."
+        },
+        "component": {
+          "const": "SessionList"
+        },
+        "key": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+          "description": "Relative path of an item's key (default \"id\")."
+        },
+        "selected": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+          "description": "Bound path that holds the selected key."
+        },
+        "weight": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicNumber",
+          "description": "Flex weight inside a Row or Column, as A2UI's basic catalog has it."
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "type": "object"
+    },
+    "StatusMark": {
+      "description": "A program's status (OSC 7501) as a dot. Not a trust mark: D9's root, container and host marks are in the native frame.",
+      "properties": {
+        "component": {
+          "const": "StatusMark"
+        },
+        "status": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+          "description": "idle, working, blocked or done; usually bound."
+        },
+        "weight": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicNumber",
+          "description": "Flex weight inside a Row or Column, as A2UI's basic catalog has it."
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "type": "object"
+    },
+    "TabStrip": {
+      "description": "A row of tabs, one per child. A press writes the item's key to selected (two-way, as A2UI's input components).",
+      "properties": {
+        "children": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ChildList",
+          "description": "Usually a template over /sessions."
+        },
+        "component": {
+          "const": "TabStrip"
+        },
+        "key": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+          "description": "Relative path of an item's key (default \"id\")."
+        },
+        "selected": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+          "description": "Bound path that holds the selected key."
+        },
+        "weight": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicNumber",
+          "description": "Flex weight inside a Row or Column, as A2UI's basic catalog has it."
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "type": "object"
+    },
+    "Terminal": {
+      "description": "A slot that moseygui fills with the terminal of one session. Its cells, keys, IME, selection and size are moseygui's, never the document's.",
+      "properties": {
+        "component": {
+          "const": "Terminal"
+        },
+        "session": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+          "description": "The session id."
+        },
+        "weight": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicNumber",
+          "description": "Flex weight inside a Row or Column, as A2UI's basic catalog has it."
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "type": "object"
+    },
+    "Text": {
+      "description": "Plain text. No Markdown, no links.",
+      "properties": {
+        "component": {
+          "const": "Text"
+        },
+        "text": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+          "description": "The text."
+        },
+        "variant": {
+          "description": "Style.",
+          "enum": [
+            "body",
+            "caption",
+            "title"
+          ],
+          "type": "string"
+        },
+        "weight": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicNumber",
+          "description": "Flex weight inside a Row or Column, as A2UI's basic catalog has it."
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "type": "object"
+    }
+  },
+  "functions": {
+    "formatString": {
+      "description": "Interpolates ${/path} and ${relative} from the data model. No nested calls.",
+      "properties": {
+        "@call": {
+          "const": "formatString"
+        },
+        "args": {
+          "properties": {
+            "value": {
+              "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString"
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "type": "object",
+          "unevaluatedProperties": false
+        }
+      },
+      "required": [
+        "@call",
+        "args"
+      ],
+      "returnType": "string",
+      "type": "object"
+    }
+  },
+  "instructions": "Layouts and panels for mosey. Terminal and Panel are slots that mosey fills; a document never reaches into them. A far-side surface asks for a slot with createSurface.metadata.extensions.mosey_slot. No HTML, no Markdown, no links, no images.",
+  "protocolVersion": "1.0",
+  "title": "mosey catalog (spike S13)"
+}
