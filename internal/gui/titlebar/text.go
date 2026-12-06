@@ -2,6 +2,7 @@ package titlebar
 
 import (
 	"net/url"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -217,6 +218,51 @@ func (h Header) Fit(max int, width func(string) int) string {
 	}
 	if i, ok := first(runes, fits); ok {
 		return prefix + ellipsis + dir[i:]
+	}
+	return prefix + ellipsis
+}
+
+// top is the top line for app and title, both made safe: "app · title",
+// as herdr shows an agent (§3.1, "Program status"). A part that is ""
+// goes with its separator. A title that is the app, but for case, shows
+// once, as the title. part and rest are the two parts that the line has
+// at the end, for FitTitle: rest is "" when the line has one part.
+func top(app, title string) (line, part, rest string) {
+	switch {
+	case app == "" || strings.EqualFold(app, title):
+		return title, title, ""
+	case title == "":
+		return app, app, ""
+	}
+	return app + separator + title, app, title
+}
+
+// FitTitle is the top line that fits in max pixels, where width gives
+// the width of a text in pixels. A line that fits is whole. Else the
+// title loses its end, and "…" takes the place of what was cut: the app
+// stays whole (it is at most statusmark.MaxApp runes). If not even
+// "app · …" fits, the line is the app alone, and the drawing cuts its
+// end. A line with one part is whole, and the drawing cuts its end.
+func (h Header) FitTitle(max int, width func(string) int) string {
+	if h.title == "" || width(h.Title) <= max {
+		return h.Title
+	}
+	prefix := h.app + separator
+	if width(prefix+ellipsis) > max {
+		return h.app
+	}
+	// A cut must not leave a space or a lone joiner before the "…".
+	cut := func(i int) string { return prefix + strings.TrimRight(h.title[:i], " ‍") + ellipsis }
+	// The cuts, from the longest title to the shortest: each rune start.
+	var cuts []int
+	for i := range h.title {
+		if i > 0 {
+			cuts = append(cuts, i)
+		}
+	}
+	slices.Reverse(cuts)
+	if i, ok := first(cuts, func(i int) bool { return width(cut(i)) <= max }); ok {
+		return cut(i)
 	}
 	return prefix + ellipsis
 }

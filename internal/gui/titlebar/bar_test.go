@@ -245,3 +245,65 @@ func TestASubtitleTooWideLosesTheStartOfThePathNotTheName(t *testing.T) {
 		t.Errorf("wide runes: %q", got)
 	}
 }
+
+// The top line is "App · Title", as herdr shows an agent (§3.1). A part
+// that is not there goes with its separator, and a title that is the
+// app, but for case, shows once.
+func TestTheTopLineJoinsTheAppAndTheTitle(t *testing.T) {
+	for _, c := range []struct{ app, title, want string }{
+		{"", "", ""},
+		{"", "vim", "vim"},
+		{"claude", "", "claude"},
+		{"claude", "Fix the bar", "claude · Fix the bar"},
+		{"claude", "Claude", "Claude"},
+		{"claude", " \x1b ", "claude"},
+		{"claude", "a‮b", "claude · ab"},
+	} {
+		if got := Bar(State{App: c.app, Title: c.title}).Title; got != c.want {
+			t.Errorf("app %q title %q: %q, want %q", c.app, c.title, got, c.want)
+		}
+	}
+}
+
+// The app is statusmark.App's result. Anything else, as an app with a
+// separator in it, does not show.
+func TestAnAppOutsideItsGrammarDoesNotShow(t *testing.T) {
+	for _, app := range []string{"a · b", "claude\x1b", strings.Repeat("x", 17), "x…"} {
+		if got := Bar(State{App: app, Title: "t"}).Title; got != "t" {
+			t.Errorf("app %q: %q", app, got)
+		}
+	}
+}
+
+// A top line too wide for the bar loses the end of the title, never
+// the app (§3.1).
+func TestATopLineTooWideLosesTheEndOfTheTitleNotTheApp(t *testing.T) {
+	h := Bar(State{App: "claude", Title: "Fix the bar now"})
+	cases := map[int]string{
+		100: "claude · Fix the bar now",
+		24:  "claude · Fix the bar now",
+		23:  "claude · Fix the bar n…",
+		17:  "claude · Fix the…",
+		16:  "claude · Fix th…",
+		// A cut before a space keeps no space before the "…".
+		14: "claude · Fix…",
+		13: "claude · Fix…",
+		12: "claude · Fi…",
+		11: "claude · F…",
+		10: "claude · …",
+		9:  "claude",
+		3:  "claude",
+	}
+	for max, want := range cases {
+		if got := h.FitTitle(max, runes); got != want {
+			t.Errorf("FitTitle(%d) = %q, want %q", max, got, want)
+		}
+	}
+	// A line of one part is whole: the drawing cuts its end.
+	for _, s := range []State{{Title: "Fix the bar now"}, {App: "claude"}} {
+		h := Bar(s)
+		if got := h.FitTitle(3, runes); got != h.Title {
+			t.Errorf("%+v: %q", s, got)
+		}
+	}
+}

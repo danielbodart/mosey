@@ -4,6 +4,7 @@ import (
 	"image/color"
 	"strings"
 
+	"github.com/danielbodart/mosey/internal/gui/statusmark"
 	"github.com/danielbodart/mosey/internal/screen"
 )
 
@@ -96,6 +97,11 @@ type State struct {
 	Remote string
 	// Here is this machine's host name.
 	Here string
+	// App is the program status app that the bar shows before the
+	// title: statusmark.Mark's App, or "" (§3.1, "Program status"). It
+	// is far-side text that statusmark.App made safe; Bar checks it
+	// again with statusmark.IsApp.
+	App string
 }
 
 // StateOf is the State of grid g, with what the client knows: the homes,
@@ -117,24 +123,34 @@ func StateOf(g *screen.Grid, homes map[string]string, remote, here string) State
 
 // Header is what the bar shows: two lines and one colour.
 type Header struct {
-	// Title is the top line: the title that the program sets.
+	// Title is the top line: "app · title", the program status app and
+	// the title that the program sets (Top).
 	Title string
 	// Subtitle is the second line: "host · directory" (Host).
 	Subtitle string
 	Kind     Kind
 	Colour   color.NRGBA
-	// name (the host) and dir are the two parts of Subtitle, for Fit.
-	name, dir string
+	// app and title are the two parts of Title, for FitTitle (top). A
+	// Title of one part has it in app, and title is "". name (the host)
+	// and dir are the two parts of Subtitle, for Fit.
+	app, title string
+	name, dir  string
 }
 
 // separator goes between the host and the directory, as GNOME Console
-// puts it between a container name and the directory (§3.1).
+// puts it between a container name and the directory (§3.1). It also
+// goes between the app and the title, as herdr puts it between an
+// agent's name and its title.
 const separator = " · "
 
 // Bar is the header for s. The client's remote fact is s.Remote: the
 // client knows it itself, from DESTINATION (docs/spec/screen.md §8.8).
 func Bar(s State) Header {
-	h := Header{Title: Text(s.Title), Kind: kind(s)}
+	h := Header{Kind: kind(s), title: Text(s.Title)}
+	if statusmark.IsApp(s.App) {
+		h.app = s.App
+	}
+	h.Title, h.app, h.title = top(h.app, h.title)
 	h.Colour = h.Kind.Colour()
 	dir := Directory(s.Cwd, s.Home, s.Homes)
 	h.name, h.dir = Host(s), dir

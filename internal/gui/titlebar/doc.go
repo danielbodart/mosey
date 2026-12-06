@@ -1,7 +1,11 @@
 // Package titlebar is what moseygui's title bar shows: two lines of text
 // and one colour (docs/plans/gui-and-platforms.md §3.1).
 //
-// The top line is the title that the program sets. The second line is
+// The top line is "App · Title": the program status app
+// (internal/gui/statusmark) and the title that the program sets, as
+// herdr shows an agent. A part that is not there goes with its " · ".
+// A long top line loses the end of the title, never the app (FitTitle).
+// The second line is
 // "host · ~/path": where the shell is, and the directory from OSC 7. Host
 // tells how the bar finds the host. The colour
 // shows what has the keyboard now, by the priority of the terminal
@@ -20,8 +24,12 @@
 // stricter rule of its own: only printable text, cut to a fixed length.
 // A name in the hop chain ("server › shell") has a stricter rule again:
 // an allow-list of letters, digits, marks and ".-_:" (HopName). So a name
-// cannot fake a hop, a separator or a tick. A fuzz target checks both
-// rules.
+// cannot fake a hop, a separator or a tick. The app keeps only its
+// grammar (statusmark.IsApp), so it has no " · ". The title may have one,
+// and so may look like "App · Title" when there is no app. That fakes
+// nothing that matters: the app is far-side text too, and the line
+// carries no trust. Trust is in the colour and the hop chain. A fuzz
+// target checks these rules.
 //
 // The package is pure Go, with no Gio and no cgo, so the root module's
 // tests cover it (§3.8).
