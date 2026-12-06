@@ -185,10 +185,9 @@ RPC is in the draft `protocol-robustness.md` §5.3 (not on trunk).
 
 ## 6. Open points
 
-1. **Spike S13** (`gui-and-platforms.md` §7 step 15). Can A2UI describe
-   a whole layout, with a `Terminal` component and a tab strip, or only
-   panels? If only panels, use A2UI's ideas for the layout and A2UI for
-   panels.
+1. **Spike S13: done** (602a209). A2UI describes whole layouts. Dan
+   accepted the recommendation (G18). Open from it: where an action goes
+   in `userinput`, where the key table lives, and named composites.
 2. **The command that opens a window** (`mosey open`): its name, and
    whether it starts a process or asks a running one.
 3. **Separate windows on Android desktop mode and DeX.** This needs a
@@ -199,8 +198,8 @@ RPC is in the draft `protocol-robustness.md` §5.3 (not on trunk).
    list opens. Install mosey on the first connection.
 5. **A tray indicator.** Still parked. It needs our own SNI code over
    D-Bus.
-6. **A size budget for the UI layer.** A number of lines that moseygui's
-   UI layer must stay under. Not set.
+6. **The size of the UI layer.** No fixed number. Review it, and each
+   increase must justify its lines (Dan, 2026-12-06).
 7. **Where the agent that changes the layout runs.** If it runs on the
    far side, its changes are proposals (G18). The format of a proposal
    in galley is not designed.
