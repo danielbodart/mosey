@@ -16,6 +16,7 @@ import (
 
 	"github.com/danielbodart/mosey/internal/agent"
 	"github.com/danielbodart/mosey/internal/bootstrap"
+	"github.com/danielbodart/mosey/internal/sshconfig"
 )
 
 // bindSignature is the signature blob in a bind's frame.
@@ -37,7 +38,7 @@ func bindSignature(t *testing.T, b agent.Bind) []byte {
 func agentFixture(t *testing.T) (*fixture, Transport, *bindLog) {
 	t.Helper()
 	f := newFixture(t)
-	f.config["identityfile"] = []string{writeFile(t, f.dir, "id.pub", authorizedLine(f.user.PublicKey()))}
+	f.config.IdentityFiles = []string{writeFile(t, f.dir, "id.pub", authorizedLine(f.user.PublicKey()))}
 	tr := f.server.transport(t)
 	var log *bindLog
 	tr.DialAgent, log = recordingAgent(t, f.userKey)
@@ -45,7 +46,7 @@ func agentFixture(t *testing.T) (*fixture, Transport, *bindLog) {
 }
 
 // runAgent runs a command that asks for the agent, and returns the Cmd.
-func runAgent(t *testing.T, tr Transport, c bootstrap.Config) (*Cmd, result) {
+func runAgent(t *testing.T, tr Transport, c sshconfig.Resolved) (*Cmd, result) {
 	t.Helper()
 	cmd := tr.Exec(context.Background(), c, bootstrap.ExecRequest{Remote: "true", ForwardAgent: true}).(*Cmd)
 	var out, errb syncBuffer

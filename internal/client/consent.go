@@ -8,9 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/danielbodart/mosey/internal/bootstrap"
+	"github.com/danielbodart/mosey/internal/sshconfig"
 	"github.com/danielbodart/mosey/internal/userenv"
 )
 
@@ -60,12 +62,12 @@ func HostsPath(d userenv.Dirs) (string, error) {
 // resolved them, so an alias and its target are one host and two accounts
 // on one host are two. ok is false for a key the file cannot hold, whose
 // host is then asked every time.
-func hostKey(c bootstrap.Config, destination string) (string, bool) {
-	host := c.Get("hostname")
+func hostKey(c sshconfig.Resolved, destination string) (string, bool) {
+	host := c.HostName
 	if host == "" {
 		host = destination
 	}
-	key := c.Get("user") + "@" + host + ":" + c.Get("port")
+	key := c.User + "@" + host + ":" + strconv.Itoa(c.Port)
 	if len(key) > maxHostKey {
 		return "", false
 	}

@@ -18,6 +18,7 @@ import (
 
 	"github.com/danielbodart/mosey/internal/agent"
 	"github.com/danielbodart/mosey/internal/bootstrap"
+	"github.com/danielbodart/mosey/internal/sshconfig"
 	"github.com/danielbodart/mosey/internal/testkit/sshdtest"
 	"github.com/danielbodart/mosey/internal/userenv"
 )
@@ -124,7 +125,7 @@ const noAuditSession = "Could not create new audit session"
 // run runs req on this sshd. It skips the test when the sshd log shows
 // that the sshd itself could not open a session as this user. Any other
 // failure is the test's to judge.
-func (s *realSSHD) run(t *testing.T, tr Transport, c bootstrap.Config, req bootstrap.ExecRequest, stdin string) result {
+func (s *realSSHD) run(t *testing.T, tr Transport, c sshconfig.Resolved, req bootstrap.ExecRequest, stdin string) result {
 	t.Helper()
 	r := run(t, tr, c, req, stdin)
 	if log, err := os.ReadFile(filepath.Join(s.dir, "sshd.log")); err == nil && strings.Contains(string(log), noAuditSession) {
@@ -136,7 +137,7 @@ func (s *realSSHD) run(t *testing.T, tr Transport, c bootstrap.Config, req boots
 // resolve writes a client config for host "box" with known as its
 // known_hosts, and resolves it as the client does: with -F, so neither
 // ~/.ssh/config nor /etc/ssh/ssh_config is read (ssh.md §9).
-func (s *realSSHD) resolve(t *testing.T, known string, extra string) (Transport, bootstrap.Config) {
+func (s *realSSHD) resolve(t *testing.T, known string, extra string) (Transport, sshconfig.Resolved) {
 	t.Helper()
 	knownFile := writeFile(t, t.TempDir(), "known_hosts", known)
 	cfg := writeFile(t, t.TempDir(), "ssh_config", fmt.Sprintf(`Host box
@@ -199,7 +200,7 @@ func TestARealSSHDWithAPostQuantumHostKeyAndUserKeyConnects(t *testing.T) {
 	s := startRealSSHD(t, false)
 	s.skipIfNoPQ(t)
 	tr, c := s.resolve(t, "mosey-test "+s.hostPQ, "")
-	c["identityfile"] = []string{s.userPQ}
+	c.IdentityFiles = []string{s.userPQ}
 	r := s.run(t, tr, c, bootstrap.ExecRequest{Remote: "exec /bin/sh -c 'echo hi'"}, "")
 	if r.status != 0 || r.stdout != "hi\n" {
 		t.Fatalf("got %+v", r)
@@ -246,7 +247,7 @@ func (s *realSSHD) agentRunWith(t *testing.T, host, userKey, remote string) (res
 	if err != nil {
 		t.Fatal(err)
 	}
-	c["identityfile"] = []string{userKey + ".pub"}
+	c.IdentityFiles = []string{userKey + ".pub"}
 	if k, ok := key.(*ed25519.PrivateKey); ok {
 		key = *k
 	}

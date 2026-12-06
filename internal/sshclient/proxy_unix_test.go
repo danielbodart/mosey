@@ -22,7 +22,7 @@ func proxyTransport(t *testing.T, f *fixture, addr string) Transport {
 	if strings.ContainsAny(self, " '\"\\$`") {
 		t.Skipf("the test binary's path %q needs quoting", self)
 	}
-	f.config["proxycommand"] = []string{self}
+	f.config.ProxyCommand = self
 	return Transport{Environ: userenv.New(append(os.Environ(), relayEnv+"="+addr))}
 }
 
@@ -54,7 +54,7 @@ func TestABatchProxyCommandMayNotAsk(t *testing.T) {
 // reach stderr.
 func TestAFailingProxyCommandIs255(t *testing.T) {
 	f := newFixture(t)
-	f.config["proxycommand"] = []string{"/bin/sh -c 'echo proxy says no >&2; exit 1'"}
+	f.config.ProxyCommand = "/bin/sh -c 'echo proxy says no >&2; exit 1'"
 	r := run(t, Transport{}, f.config, bootstrap.ExecRequest{Remote: "x"}, "")
 	if r.status != StatusFailed || !strings.Contains(r.stderr, "proxy says no") {
 		t.Fatalf("got %+v", r)

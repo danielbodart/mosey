@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/danielbodart/mosey/internal/sshconfig"
 	"github.com/danielbodart/mosey/internal/userenv"
 )
 
@@ -37,9 +38,9 @@ func (s SSH) checkLocal() error {
 const localHost = "127.0.0.1"
 
 // LocalConfig stands in for the ssh config when there is no ssh (§2.2):
-// only hostname, for §7.2's fallback, so ChooseAddr takes a loopback
+// only HostName, for §7.2's fallback, so ChooseAddr takes a loopback
 // address the server names and otherwise uses localHost.
-func LocalConfig() Config { return Config{"hostname": {localHost}} }
+func LocalConfig() sshconfig.Resolved { return sshconfig.Resolved{HostName: localHost} }
 
 // localEnvDrop is what the local launcher does not inherit from the client
 // (§2.2): the marks of an ssh login, which this is not. A client that runs

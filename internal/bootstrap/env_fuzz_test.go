@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/danielbodart/mosey/internal/sshconfig"
 	"github.com/danielbodart/mosey/internal/userenv"
 )
 
@@ -49,23 +50,17 @@ func FuzzClientEnv(f *testing.F) {
 
 // FuzzAgentSocket agrees with a reference reading of §5 on any config
 // values and variables: agent off gives no path, and on gives the path
-// the keyword or its variable names.
+// IdentityAgent or its variable names.
 func FuzzAgentSocket(f *testing.F) {
-	f.Add("yes", "", "/run/agent", "FOO", "/run/foo")
-	f.Add("$FOO", "", "", "FOO", "/run/foo")
-	f.Add("yes", "$FOO", "/a", "FOO", "")
-	f.Add("yes", "none", "/a", "X", "y")
-	f.Fuzz(func(t *testing.T, forward, identity, sock, name, value string) {
+	f.Add(true, "", "/run/agent", "FOO", "/run/foo")
+	f.Add(false, "$FOO", "", "FOO", "/run/foo")
+	f.Add(true, "$FOO", "/a", "FOO", "")
+	f.Add(true, "none", "/a", "X", "y")
+	f.Fuzz(func(t *testing.T, forward bool, identity, sock, name, value string) {
 		if strings.ContainsAny(name, "=\x00") || strings.ContainsRune(value, 0) {
 			t.Skip()
 		}
-		cfg := Config{}
-		if forward != "" {
-			cfg["forwardagent"] = []string{forward}
-		}
-		if identity != "" {
-			cfg["identityagent"] = []string{identity}
-		}
+		cfg := sshconfig.Resolved{ForwardAgent: forward, IdentityAgent: identity}
 		vars := userenv.New([]string{name + "=" + value})
 		got, ok := AgentSocket(cfg, userenv.Agent{Socket: sock}, vars)
 
@@ -77,21 +72,16 @@ func FuzzAgentSocket(f *testing.F) {
 		}
 		var want string
 		switch {
-		case forward == "" || forward == "no":
-		case forward == "yes" && identity == "none":
-		case forward == "yes" && (identity == "" || identity == "SSH_AUTH_SOCK"):
+		case !forward || identity == "none":
+		case identity == "" || identity == "SSH_AUTH_SOCK":
 			want = sock
-		case forward == "yes" && strings.HasPrefix(identity, "$"):
+		case strings.HasPrefix(identity, "$"):
 			want = lookup(identity[1:])
-		case forward == "yes":
-			want = identity
-		case strings.HasPrefix(forward, "$"):
-			want = lookup(forward[1:])
 		default:
-			want = forward
+			want = identity
 		}
 		if got != want || ok != (want != "") {
-			t.Fatalf("forwardagent %q identityagent %q: %q %v, want %q", forward, identity, got, ok, want)
+			t.Fatalf("forwardagent %v identityagent %q: %q %v, want %q", forward, identity, got, ok, want)
 		}
 	})
 }

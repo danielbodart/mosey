@@ -13,6 +13,7 @@ import (
 
 	"github.com/danielbodart/mosey/internal/bootstrap"
 	"github.com/danielbodart/mosey/internal/screen"
+	"github.com/danielbodart/mosey/internal/sshconfig"
 )
 
 // R3's real try (bootstrap.md §9.2.2), against an ssh and a server that
@@ -31,7 +32,7 @@ func TestTheReconnectTryResumesItsOwnSessionByIDAndHolder(t *testing.T) {
 		t.Helper()
 		dir := t.TempDir()
 		o := Options{
-			SSH:      bootstrap.SSH{Transport: fakeSSH(t, dir, "hostname 127.0.0.1\n", false), Destination: "far", Server: fakeServer(t, dir, stdout, nil, "0")},
+			SSH:      bootstrap.SSH{Transport: fakeSSH(t, dir, sshconfig.Resolved{HostName: "127.0.0.1"}, false), Destination: "far", Server: fakeServer(t, dir, stdout, nil, "0")},
 			Version:  "1.2.3",
 			Terminal: newFakeTerm(100, 30),
 			Log:      slog.New(slog.DiscardHandler),

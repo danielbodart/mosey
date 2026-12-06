@@ -18,6 +18,7 @@ import (
 	"github.com/danielbodart/mosey/internal/predict"
 	"github.com/danielbodart/mosey/internal/render"
 	"github.com/danielbodart/mosey/internal/screen"
+	"github.com/danielbodart/mosey/internal/sshconfig"
 	"github.com/danielbodart/mosey/internal/terminal"
 	"github.com/danielbodart/mosey/internal/userenv"
 )
@@ -207,7 +208,7 @@ func Run(ctx context.Context, o Options) error {
 	if err != nil {
 		return fail(err, "%s: %v", where(o.SSH), err)
 	}
-	if cfg.Get("proxyjump") != "" && cfg.Get("proxyjump") != "none" || cfg.Get("proxycommand") != "" && cfg.Get("proxycommand") != "none" {
+	if cfg.ProxyCommand != "" {
 		// UDP cannot follow an ssh proxy, so say where it goes instead.
 		fmt.Fprintf(o.Stderr, "mosey: UDP goes straight to %s, not through the ssh proxy\n", server)
 		o.Log.Info("ssh went through a proxy; UDP does not", "server", server)
@@ -253,8 +254,8 @@ func Run(ctx context.Context, o Options) error {
 
 // udpTo is where the session's UDP goes, checked as bootstrap.md §7.2
 // says, and a socket to send it from.
-func udpTo(ctx context.Context, line bootstrap.CredentialLine, cfg bootstrap.Config, log *slog.Logger) (netip.AddrPort, *net.UDPConn, error) {
-	addr, err := bootstrap.ChooseAddr(ctx, line, cfg, lookupIP)
+func udpTo(ctx context.Context, line bootstrap.CredentialLine, cfg sshconfig.Resolved, log *slog.Logger) (netip.AddrPort, *net.UDPConn, error) {
+	addr, err := bootstrap.ChooseAddr(ctx, line, cfg.HostName, lookupIP)
 	if err != nil {
 		return netip.AddrPort{}, nil, fmt.Errorf("don't know where to send UDP: %w", err)
 	}

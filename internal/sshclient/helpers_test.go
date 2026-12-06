@@ -23,6 +23,7 @@ import (
 
 	"github.com/danielbodart/mosey/internal/agent"
 	"github.com/danielbodart/mosey/internal/bootstrap"
+	"github.com/danielbodart/mosey/internal/sshconfig"
 )
 
 // relayEnv makes the test binary a ProxyCommand: it copies its stdin and
@@ -280,7 +281,7 @@ func (s *testServer) listen(t *testing.T) string {
 }
 
 // fixture is a test server with one host key and one user key, and a
-// Config that names them: what ssh -G would print for host "box".
+// config that names them: what Resolve would give for host "box".
 type fixture struct {
 	dir     string
 	server  *testServer
@@ -288,7 +289,7 @@ type fixture struct {
 	user    ssh.Signer
 	userKey ed25519.PrivateKey
 	known   string // the known_hosts file
-	config  bootstrap.Config
+	config  sshconfig.Resolved
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -299,16 +300,14 @@ func newFixture(t *testing.T) *fixture {
 	f.server = &testServer{hostKeys: []ssh.Signer{f.hostKey}, authorized: []ssh.PublicKey{f.user.PublicKey()}, handler: echoHandler(0)}
 	f.known = writeFile(t, f.dir, "known_hosts", "127.0.0.1 "+authorizedLine(f.hostKey.PublicKey()))
 	id := privateKeyFile(t, f.dir, "id", f.userKey, "")
-	f.config = bootstrap.Config{
-		"host":                 {"box"},
-		"hostname":             {"127.0.0.1"},
-		"port":                 {"22"},
-		"user":                 {"u"},
-		"identityfile":         {id},
-		"identitiesonly":       {"yes"},
-		"userknownhostsfile":   {f.known},
-		"globalknownhostsfile": {"none"},
-		"connecttimeout":       {"none"},
+	f.config = sshconfig.Resolved{
+		Host:           "box",
+		HostName:       "127.0.0.1",
+		Port:           22,
+		User:           "u",
+		IdentityFiles:  []string{id},
+		IdentitiesOnly: true,
+		UserKnownHosts: []string{f.known},
 	}
 	return f
 }
@@ -319,7 +318,7 @@ type result struct {
 	status         int
 }
 
-func run(t *testing.T, tr Transport, c bootstrap.Config, req bootstrap.ExecRequest, stdin string) result {
+func run(t *testing.T, tr Transport, c sshconfig.Resolved, req bootstrap.ExecRequest, stdin string) result {
 	t.Helper()
 	cmd := tr.Exec(context.Background(), c, req)
 	var out, errb syncBuffer

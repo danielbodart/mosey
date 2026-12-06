@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/danielbodart/mosey/internal/bootstrap"
+	"github.com/danielbodart/mosey/internal/sshconfig"
 	"github.com/danielbodart/mosey/internal/userenv"
 )
 
@@ -35,7 +36,7 @@ func newUploadHost(t *testing.T) *uploadHost {
 		t.Skip("no /bin/sh")
 	}
 	h := &uploadHost{dir: t.TempDir(), home: t.TempDir(), state: t.TempDir(), answer: "y"}
-	h.ssh = &shSSH{dir: h.dir, config: configOf("hostname far.example\nuser me\nport 22\n"), env: []string{"HOME=" + h.home}}
+	h.ssh = &shSSH{dir: h.dir, config: sshconfig.Resolved{HostName: "far.example", User: "me", Port: 22}, env: []string{"HOME=" + h.home}}
 	return h
 }
 
@@ -62,7 +63,7 @@ func (h *uploadHost) copier(mode UploadMode, self string) *copier {
 		Version: "0.4.2",
 	}
 	s := bootstrap.SSH{Transport: h.ssh, Destination: "far", Protocol: probeProtocol}
-	c := newCopier(o, s, bootstrap.Config{"user": {"me"}, "hostname": {"far.example"}, "port": {"22"}})
+	c := newCopier(o, s, sshconfig.Resolved{User: "me", HostName: "far.example", Port: 22})
 	c.goos, c.goarch = "linux", "amd64"
 	return c
 }
@@ -402,11 +403,11 @@ func TestTheAnswerIsOneLineFromTheTerminal(t *testing.T) {
 }
 
 func TestAHostIsRememberedByUserHostAndPort(t *testing.T) {
-	c := bootstrap.Config{"user": {"me"}, "hostname": {"10.0.0.7"}, "port": {"2222"}}
+	c := sshconfig.Resolved{User: "me", HostName: "10.0.0.7", Port: 2222}
 	if k, ok := hostKey(c, "box"); !ok || k != "me@10.0.0.7:2222" {
 		t.Errorf("%q %v", k, ok)
 	}
-	if _, ok := hostKey(bootstrap.Config{"user": {"m e"}, "hostname": {"x"}, "port": {"22"}}, "x"); ok {
+	if _, ok := hostKey(sshconfig.Resolved{User: "m e", HostName: "x", Port: 22}, "x"); ok {
 		t.Error("a key with a space")
 	}
 	path := filepath.Join(t.TempDir(), "mosey", "upload-hosts")

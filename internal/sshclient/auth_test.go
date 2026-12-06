@@ -16,7 +16,7 @@ import (
 // Dan's config names .pub files (ssh.md §4.3).
 func TestAPublicKeyIdentityFileSignsThroughTheAgent(t *testing.T) {
 	f := newFixture(t)
-	f.config["identityfile"] = []string{writeFile(t, f.dir, "id.pub", authorizedLine(f.user.PublicKey()))}
+	f.config.IdentityFiles = []string{writeFile(t, f.dir, "id.pub", authorizedLine(f.user.PublicKey()))}
 	tr := f.server.transport(t)
 	if r := run(t, tr, f.config, bootstrap.ExecRequest{Remote: "true"}, ""); r.status != StatusFailed || !strings.Contains(r.stderr, "Permission denied (publickey)") || !strings.Contains(r.stderr, "the agent does not have this key") {
 		t.Fatalf("with no agent: %+v", r)
@@ -32,13 +32,13 @@ func TestAPublicKeyIdentityFileSignsThroughTheAgent(t *testing.T) {
 func TestIdentitiesOnlyDecidesWhetherTheAgentsOtherKeysAreOffered(t *testing.T) {
 	f := newFixture(t)
 	_, other := newKey(t)
-	f.config["identityfile"] = []string{privateKeyFile(t, f.dir, "other", other, "")}
+	f.config.IdentityFiles = []string{privateKeyFile(t, f.dir, "other", other, "")}
 	tr := f.server.transport(t)
 	tr.DialAgent = keyringAgent(t, f.userKey)
 	if r := run(t, tr, f.config, bootstrap.ExecRequest{Remote: "true"}, ""); r.status != StatusFailed {
 		t.Fatalf("IdentitiesOnly yes offered the agent's key: %+v", r)
 	}
-	f.config["identitiesonly"] = []string{"no"}
+	f.config.IdentitiesOnly = false
 	if r := run(t, tr, f.config, bootstrap.ExecRequest{Remote: "true"}, ""); r.status != 0 {
 		t.Fatalf("IdentitiesOnly no: %+v", r)
 	}
@@ -48,7 +48,7 @@ func TestIdentitiesOnlyDecidesWhetherTheAgentsOtherKeysAreOffered(t *testing.T) 
 // passphrase prompt (ssh.md §4.3, §10 question 5).
 func TestAnEncryptedKeyIsUsedOnlyThroughTheAgent(t *testing.T) {
 	f := newFixture(t)
-	f.config["identityfile"] = []string{privateKeyFile(t, f.dir, "enc", f.userKey, "secret")}
+	f.config.IdentityFiles = []string{privateKeyFile(t, f.dir, "enc", f.userKey, "secret")}
 	tr := f.server.transport(t)
 	r := run(t, tr, f.config, bootstrap.ExecRequest{Remote: "true"}, "")
 	if r.status != StatusFailed || !strings.Contains(r.stderr, "enc: the agent does not have this key") {
@@ -64,7 +64,7 @@ func TestAnEncryptedKeyIsUsedOnlyThroughTheAgent(t *testing.T) {
 // still signs.
 func TestAMissingIdentityFileIsSkipped(t *testing.T) {
 	f := newFixture(t)
-	f.config["identityfile"] = append([]string{f.dir + "/absent"}, f.config["identityfile"]...)
+	f.config.IdentityFiles = append([]string{f.dir + "/absent"}, f.config.IdentityFiles...)
 	if r := run(t, f.server.transport(t), f.config, bootstrap.ExecRequest{Remote: "true"}, ""); r.status != 0 {
 		t.Fatalf("got %+v", r)
 	}
@@ -85,11 +85,11 @@ func TestAPostQuantumUserKeyLogsIn(t *testing.T) {
 	pq, priv := newCompositeKey(t)
 	f.server.authorized = []ssh.PublicKey{pq.PublicKey()}
 	tr := f.server.transport(t)
-	f.config["identityfile"] = []string{privateKeyFile(t, f.dir, "id_pq", priv, "")}
+	f.config.IdentityFiles = []string{privateKeyFile(t, f.dir, "id_pq", priv, "")}
 	if r := run(t, tr, f.config, bootstrap.ExecRequest{Remote: "true"}, ""); r.status != 0 {
 		t.Fatalf("from the file: %+v", r)
 	}
-	f.config["identityfile"] = []string{writeFile(t, f.dir, "id_pq.pub", authorizedLine(pq.PublicKey()))}
+	f.config.IdentityFiles = []string{writeFile(t, f.dir, "id_pq.pub", authorizedLine(pq.PublicKey()))}
 	tr.DialAgent = keyringAgent(t, priv)
 	if r := run(t, tr, f.config, bootstrap.ExecRequest{Remote: "true"}, ""); r.status != 0 {
 		t.Fatalf("through the agent: %+v", r)

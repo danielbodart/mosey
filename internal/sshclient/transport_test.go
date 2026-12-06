@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -33,9 +34,9 @@ const policySignatures = "ssh-mldsa44-ed25519,ssh-mldsa44-ed25519-cert,ssh-ed255
 	"sk-ssh-ed25519@openssh.com,sk-ssh-ed25519-cert-v01@openssh.com,ecdsa-sha2-nistp384,ecdsa-sha2-nistp384-cert-v01@openssh.com," +
 	"ecdsa-sha2-nistp256,ecdsa-sha2-nistp256-cert-v01@openssh.com,sk-ecdsa-sha2-nistp256@openssh.com,sk-ecdsa-sha2-nistp256-cert-v01@openssh.com"
 
-// Resolve writes the keywords ssh -G prints, so the client's ChooseAddr,
-// AgentSocket and Pin read them with no change (ssh.md §2.4).
-func TestResolveWritesTheKeywordsThatSSHGPrints(t *testing.T) {
+// Resolve gives the typed config as it is, and the lists that the key
+// exchange and the authentication use come from it (ssh.md §2.4, §3.9).
+func TestResolveGivesTheConfigAndItsAlgorithmLists(t *testing.T) {
 	env, home := testEnv(t)
 	writeFile(t, filepath.Join(home, ".ssh"), "config", `Host dan-desktop
   HostName %h.LAN
@@ -58,49 +59,43 @@ func TestResolveWritesTheKeywordsThatSSHGPrints(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := home + "/.ssh/"
-	want := bootstrap.Config{
-		"host":                     {"dan-desktop"},
-		"hostname":                 {"dan-desktop.lan"},
-		"port":                     {"22"},
-		"user":                     {"dan"},
-		"forwardagent":             {"yes"},
-		"identityfile":             {s + "a.pub", s + "b"},
-		"identitiesonly":           {"yes"},
-		"connecttimeout":           {"3"},
-		"stricthostkeychecking":    {"true"},
-		"userknownhostsfile":       {s + "k1 " + s + "k2"},
-		"globalknownhostsfile":     {"none"},
-		"proxycommand":             {"wake dan-desktop.lan 22"},
-		"kexalgorithms":            {"mlkem768x25519-sha256"},
-		"ciphers":                  {"chacha20-poly1305@openssh.com,aes256-gcm@openssh.com"},
-		"macs":                     {"hmac-sha2-512-etm@openssh.com"},
-		"hostkeyalgorithms":        {"ssh-mldsa44-ed25519,ssh-ed25519,sk-ssh-ed25519@openssh.com,ecdsa-sha2-nistp384,ecdsa-sha2-nistp256,sk-ecdsa-sha2-nistp256@openssh.com"},
-		"pubkeyacceptedalgorithms": {"ssh-mldsa44-ed25519,ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521"},
+	want := sshconfig.Resolved{
+		Host:                     "dan-desktop",
+		HostName:                 "dan-desktop.lan",
+		Port:                     22,
+		User:                     "dan",
+		ForwardAgent:             true,
+		IdentityFiles:            []string{s + "a.pub", s + "b"},
+		IdentitiesOnly:           true,
+		ConnectTimeout:           3 * time.Second,
+		StrictHostKeyChecking:    "true",
+		UserKnownHosts:           []string{s + "k1", s + "k2"},
+		ProxyCommand:             "wake dan-desktop.lan 22",
+		Ciphers:                  "^chacha20-poly1305@openssh.com",
+		MACs:                     "-hmac-sha2-256*",
+		HostKeyAlgorithms:        policySignatures,
+		PubkeyAcceptedAlgorithms: "-sk-*,*-cert*,rsa-*",
 	}
 	if !reflect.DeepEqual(c, want) {
-		t.Fatalf("got  %v\nwant %v", c, want)
+		t.Fatalf("got  %+v\nwant %+v", c, want)
 	}
-	// AgentSocket reads it as it reads ssh -G's output: SSH_AUTH_SOCK.
+	// With no IdentityAgent, AgentSocket gives SSH_AUTH_SOCK's agent.
 	if p, ok := bootstrap.AgentSocket(c, userenv.Agent{Socket: "/agent"}, userenv.Environ{}); !ok || p != "/agent" {
 		t.Fatalf("AgentSocket = %q %v", p, ok)
 	}
-	got, err := fromConfig(c)
+	got, err := algorithmsOf(c)
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantS := settings{
-		host: "dan-desktop", hostName: "dan-desktop.lan", port: 22, user: "dan",
-		identityFiles: []string{s + "a.pub", s + "b"}, identitiesOnly: true,
-		connectTimeout: 3 * time.Second, knownHosts: []string{s + "k1", s + "k2"},
-		proxyCommand: "wake dan-desktop.lan 22",
-		kex:          []string{"mlkem768x25519-sha256"},
-		ciphers:      []string{"chacha20-poly1305@openssh.com", "aes256-gcm@openssh.com"},
-		macs:         []string{"hmac-sha2-512-etm@openssh.com"},
-		hostKeyAlgos: strings.Split(want.Get("hostkeyalgorithms"), ","),
-		pubkeyAlgos:  strings.Split(want.Get("pubkeyacceptedalgorithms"), ","),
+	wantA := algorithms{
+		kex:     []string{"mlkem768x25519-sha256"},
+		ciphers: []string{"chacha20-poly1305@openssh.com", "aes256-gcm@openssh.com"},
+		macs:    []string{"hmac-sha2-512-etm@openssh.com"},
+		hostKey: strings.Split("ssh-mldsa44-ed25519,ssh-ed25519,sk-ssh-ed25519@openssh.com,ecdsa-sha2-nistp384,ecdsa-sha2-nistp256,sk-ecdsa-sha2-nistp256@openssh.com", ","),
+		pubkey:  strings.Split("ssh-mldsa44-ed25519,ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521", ","),
 	}
-	if !reflect.DeepEqual(got, wantS) {
-		t.Fatalf("settings %+v\nwant     %+v", got, wantS)
+	if !reflect.DeepEqual(got, wantA) {
+		t.Fatalf("algorithms %+v\nwant       %+v", got, wantA)
 	}
 }
 
@@ -139,8 +134,11 @@ Host nomac
 		t.Fatalf("Resolve = %v", err)
 	}
 	c, err := tr.Resolve(context.Background(), "new", bootstrap.SSHOptions{})
-	if err != nil || c.Get("kexalgorithms") != "mlkem768x25519-sha256" {
-		t.Fatalf("Resolve = %v %v", c, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, err := algorithmsOf(c); err != nil || !slices.Equal(a.kex, []string{"mlkem768x25519-sha256"}) {
+		t.Fatalf("algorithms = %+v %v", a, err)
 	}
 }
 
@@ -167,7 +165,7 @@ Host certs
 // the cipher the server sees (ssh.md §3.9, §4.2).
 func TestTheConfiguredCipherIsTheOneNegotiated(t *testing.T) {
 	f := newFixture(t)
-	f.config["ciphers"] = []string{ssh.CipherChaCha20Poly1305}
+	f.config.Ciphers = ssh.CipherChaCha20Poly1305
 	if r := run(t, f.server.transport(t), f.config, bootstrap.ExecRequest{Remote: "true"}, ""); r.status != 0 {
 		t.Fatalf("got %+v", r)
 	}
@@ -178,20 +176,28 @@ func TestTheConfiguredCipherIsTheOneNegotiated(t *testing.T) {
 	}
 }
 
-func TestFromConfigRefusesAConfigItCannotUse(t *testing.T) {
-	for _, c := range []bootstrap.Config{
+// Exec refuses a config that it cannot dial with, or whose lists leave
+// no algorithm, with ssh's status for its own failure (ssh.md §4.5). A
+// config from Resolve is never one, but a test may build one by hand.
+func TestExecRefusesAConfigItCannotUse(t *testing.T) {
+	ok := sshconfig.Resolved{HostName: "h", User: "u", Port: 22}
+	with := func(change func(*sshconfig.Resolved)) sshconfig.Resolved {
+		c := ok
+		change(&c)
+		return c
+	}
+	for _, c := range []sshconfig.Resolved{
 		{},
-		{"hostname": {"h"}, "user": {"u"}, "port": {"0"}},
-		{"hostname": {"h"}, "user": {"u"}, "port": {"22"}, "connecttimeout": {"-1"}},
-		{"hostname": {"h"}, "port": {"22"}},
-		{"hostname": {"h"}, "user": {"u"}, "port": {"22"}, "kexalgorithms": {"curve25519-sha256"}},
-		{"hostname": {"h"}, "user": {"u"}, "port": {"22"}, "ciphers": {"aes256-gcm@openssh.com,"}},
-		{"hostname": {"h"}, "user": {"u"}, "port": {"22"}, "macs": {"hmac-sha1"}},
-		{"hostname": {"h"}, "user": {"u"}, "port": {"22"}, "hostkeyalgorithms": {"ssh-rsa"}},
-		{"hostname": {"h"}, "user": {"u"}, "port": {"22"}, "pubkeyacceptedalgorithms": {"ssh-rsa"}},
+		with(func(c *sshconfig.Resolved) { c.Port = 0 }),
+		with(func(c *sshconfig.Resolved) { c.Port = 65536 }),
+		with(func(c *sshconfig.Resolved) { c.User = "" }),
+		with(func(c *sshconfig.Resolved) { c.KexAlgorithms = "curve25519-sha256" }),
+		with(func(c *sshconfig.Resolved) { c.MACs = "hmac-sha1" }),
+		with(func(c *sshconfig.Resolved) { c.HostKeyAlgorithms = "ssh-rsa" }),
+		with(func(c *sshconfig.Resolved) { c.PubkeyAcceptedAlgorithms = "ssh-rsa" }),
 	} {
-		if _, err := fromConfig(c); err == nil {
-			t.Errorf("%v was taken", c)
+		if r := run(t, Transport{}, c, bootstrap.ExecRequest{Remote: "true"}, ""); r.status != StatusFailed || !strings.HasPrefix(r.stderr, "mosey: ssh: ") {
+			t.Errorf("%+v: %+v", c, r)
 		}
 	}
 }

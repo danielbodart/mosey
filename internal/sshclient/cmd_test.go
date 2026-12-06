@@ -19,6 +19,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/danielbodart/mosey/internal/bootstrap"
+	"github.com/danielbodart/mosey/internal/sshconfig"
 )
 
 // The exec request runs the remote command; stdin reaches it and ends
@@ -68,7 +69,7 @@ func TestAnUnknownHostFailsBeforeTheDial(t *testing.T) {
 
 func TestNoKnownHostsFileAtAllIsAnUnknownHost(t *testing.T) {
 	f := newFixture(t)
-	f.config["userknownhostsfile"] = []string{f.dir + "/absent"}
+	f.config.UserKnownHosts = []string{f.dir + "/absent"}
 	r := run(t, f.server.transport(t), f.config, bootstrap.ExecRequest{Remote: "true"}, "")
 	if r.status != StatusFailed || !strings.Contains(r.stderr, "no known host key for box: no known_hosts file exists") {
 		t.Fatalf("got %+v", r)
@@ -79,7 +80,7 @@ func TestNoKnownHostsFileAtAllIsAnUnknownHost(t *testing.T) {
 func TestStrictHostKeyCheckingNoStillRefusesAnUnknownHost(t *testing.T) {
 	f := newFixture(t)
 	writeFile(t, f.dir, "known_hosts", "")
-	f.config["stricthostkeychecking"] = []string{"false"}
+	f.config.StrictHostKeyChecking = "false"
 	if r := run(t, f.server.transport(t), f.config, bootstrap.ExecRequest{Remote: "true"}, ""); r.status != StatusFailed {
 		t.Fatalf("got %+v", r)
 	}
@@ -207,7 +208,7 @@ func TestAServerWithNoPostQuantumKeyExchangeIsRefused(t *testing.T) {
 // agent.Pin asks (ssh.md §5.1).
 func TestAPortOtherThan22IsLookedUpInBrackets(t *testing.T) {
 	f := newFixture(t)
-	f.config["port"] = []string{"2222"}
+	f.config.Port = 2222
 	if r := run(t, f.server.transport(t), f.config, bootstrap.ExecRequest{Remote: "true"}, ""); r.status != StatusFailed {
 		t.Fatalf("port 2222 used the port 22 entry: %+v", r)
 	}
@@ -222,7 +223,7 @@ func TestAPortOtherThan22IsLookedUpInBrackets(t *testing.T) {
 func TestConnectTimeoutBoundsTheKeyExchange(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t)
-		f.config["connecttimeout"] = []string{"5"}
+		f.config.ConnectTimeout = 5 * time.Second
 		var peer net.Conn
 		tr := Transport{dial: func(context.Context, string, time.Duration) (net.Conn, error) {
 			a, b := net.Pipe()
@@ -354,11 +355,11 @@ func TestStartTwiceAndWaitBeforeStartAreErrors(t *testing.T) {
 }
 
 func TestACmdIsNamedAndHasNoProcess(t *testing.T) {
-	cmd := Transport{}.Exec(context.Background(), nil, bootstrap.ExecRequest{})
+	cmd := Transport{}.Exec(context.Background(), sshconfig.Resolved{}, bootstrap.ExecRequest{})
 	if cmd.Name() != "mosey's ssh" || cmd.Pid() != 0 {
 		t.Fatalf("%q %d", cmd.Name(), cmd.Pid())
 	}
-	if r := run(t, Transport{}, bootstrap.Config{}, bootstrap.ExecRequest{}, ""); r.status != StatusFailed {
+	if r := run(t, Transport{}, sshconfig.Resolved{}, bootstrap.ExecRequest{}, ""); r.status != StatusFailed {
 		t.Fatalf("an empty Config ran: %+v", r)
 	}
 }

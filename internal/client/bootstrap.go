@@ -8,7 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"strconv"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -18,6 +18,7 @@ import (
 
 	"github.com/danielbodart/mosey/internal/agent"
 	"github.com/danielbodart/mosey/internal/bootstrap"
+	"github.com/danielbodart/mosey/internal/sshconfig"
 	"github.com/danielbodart/mosey/internal/userenv"
 )
 
@@ -45,7 +46,7 @@ type spawn struct {
 	log    *slog.Logger
 	agent  userenv.Agent
 	// cfg is what the ssh config said, once run has read it.
-	cfg bootstrap.Config
+	cfg sshconfig.Resolved
 	// forward is the agent forwarding the bootstrap set up, or nil for
 	// none (bootstrap.md §5, §8); saidAgentOff is whether the user has
 	// been told why not, which run, tried again after a D7 copy, says
@@ -57,7 +58,7 @@ type spawn struct {
 	localAgent string
 }
 
-func (b *spawn) run(ctx context.Context) (bootstrap.CredentialLine, bootstrap.Config, error) {
+func (b *spawn) run(ctx context.Context) (bootstrap.CredentialLine, sshconfig.Resolved, error) {
 	dest := where(b.ssh)
 	cfg, err := b.ssh.Resolve(ctx)
 	if err != nil {
@@ -66,9 +67,9 @@ func (b *spawn) run(ctx context.Context) (bootstrap.CredentialLine, bootstrap.Co
 			b.show(re.Stderr)
 		}
 		if ctx.Err() != nil {
-			return bootstrap.CredentialLine{}, nil, ctx.Err()
+			return bootstrap.CredentialLine{}, sshconfig.Resolved{}, ctx.Err()
 		}
-		return bootstrap.CredentialLine{}, nil, fail(err, "reading the ssh config for %s failed", dest)
+		return bootstrap.CredentialLine{}, sshconfig.Resolved{}, fail(err, "reading the ssh config for %s failed", dest)
 	}
 	b.cfg = cfg
 	// A run again after a D7 copy decides the agent again.
@@ -86,7 +87,7 @@ func (b *spawn) run(ctx context.Context) (bootstrap.CredentialLine, bootstrap.Co
 	cmd := b.ssh.Command(ctx, cfg)
 	p, err := startPiped(cmd)
 	if err != nil {
-		return bootstrap.CredentialLine{}, nil, fail(err, "running %s: %v", cmd.Name(), err)
+		return bootstrap.CredentialLine{}, sshconfig.Resolved{}, fail(err, "running %s: %v", cmd.Name(), err)
 	}
 	cmd = p.cmd
 	b.log.Info("bootstrap ssh started", "pid", cmd.Pid(), "ssh", cmd.Name(), "destination", dest, "server", b.ssh.Server)
@@ -133,9 +134,9 @@ func (b *spawn) run(ctx context.Context) (bootstrap.CredentialLine, bootstrap.Co
 		status := reap(cmd, b.log)
 		waitFor(copied, sshKillWait)
 		if ctx.Err() != nil {
-			return bootstrap.CredentialLine{}, nil, ctx.Err()
+			return bootstrap.CredentialLine{}, sshconfig.Resolved{}, ctx.Err()
 		}
-		return bootstrap.CredentialLine{}, nil, b.explain(err, status)
+		return bootstrap.CredentialLine{}, sshconfig.Resolved{}, b.explain(err, status)
 	}
 	sink.set(&logLines{log: b.log})
 	go drain(p.stdout)
@@ -179,16 +180,15 @@ func (b *spawn) startLocalAgent() {
 // forwarder. A config that wants the agent from a variable that is not
 // set says why there is none. It returns the agent socket to forward, or
 // "".
-func (b *spawn) sshAgent(cfg bootstrap.Config) string {
+func (b *spawn) sshAgent(cfg sshconfig.Resolved) string {
 	sock, on := bootstrap.AgentSocket(cfg, b.agent, b.ssh.Environ)
-	fa := cfg.Get("forwardagent")
-	b.log.Info("agent forwarding", "config", fa, "wanted", on, "socket", sock)
+	b.log.Info("agent forwarding", "config", cfg.ForwardAgent, "identity agent", cfg.IdentityAgent, "wanted", on, "socket", sock)
 	b.ssh.ForwardAgent = on
 	if !on {
-		if fa != "" && fa != "no" {
+		if cfg.ForwardAgent {
 			name := "SSH_AUTH_SOCK"
-			if strings.HasPrefix(fa, "$") {
-				name = fa[1:]
+			if strings.HasPrefix(cfg.IdentityAgent, "$") {
+				name = cfg.IdentityAgent[1:]
 			}
 			b.agentOff(name + " is not set")
 		}
@@ -201,7 +201,7 @@ func (b *spawn) sshAgent(cfg bootstrap.Config) string {
 // (ssh.md §6.5), and pins and forwards it. It waits for the agent
 // request's reply. With no bind the agent is off, said once on stderr
 // (D25). A run that ended before the reply says why itself.
-func (b *spawn) finishAgent(cmd bootstrap.Cmd, cfg bootstrap.Config, sock string) {
+func (b *spawn) finishAgent(cmd bootstrap.Cmd, cfg sshconfig.Resolved, sock string) {
 	if ip, ok := cmd.(*inProcess); ok {
 		cmd = ip.Cmd // startPiped's wrapper hides the method
 	}
@@ -225,17 +225,14 @@ func (b *spawn) finishAgent(cmd bootstrap.Cmd, cfg bootstrap.Config, sock string
 // pinAndForward pins the bind's host key to known_hosts and, if it holds,
 // sets up forwarding to the agent at sock with the bind (bootstrap.md §8
 // steps 3–5).
-func (b *spawn) pinAndForward(bind agent.Bind, cfg bootstrap.Config, sock string) {
-	host, port := cfg.Get("hostkeyalias"), 22
+func (b *spawn) pinAndForward(bind agent.Bind, cfg sshconfig.Resolved, sock string) {
+	host, port := cfg.HostKeyAlias, 22
 	if host == "" || host == "none" {
-		host = cfg.Get("hostname")
-		if p, err := strconv.Atoi(cfg.Get("port")); err == nil {
-			port = p
-		}
+		host, port = cfg.HostName, cfg.Port
 	}
 	// An alias is looked up bare, whatever the port, as ssh itself looks
 	// it up [ssh: a HostKeyAlias entry with no port is accepted on any].
-	files := append(strings.Fields(cfg.Get("userknownhostsfile")), strings.Fields(cfg.Get("globalknownhostsfile"))...)
+	files := append(slices.Clone(cfg.UserKnownHosts), cfg.GlobalKnownHosts...)
 	if err := agent.Pin(bind.HostKey, host, port, files); err != nil {
 		b.agentOff(err.Error())
 		return

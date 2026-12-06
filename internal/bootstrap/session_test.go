@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/danielbodart/mosey/internal/screen"
+	"github.com/danielbodart/mosey/internal/sshconfig"
 )
 
 func sampleSessionLine() SessionLine {
@@ -213,7 +214,7 @@ func TestTheKillRoleRunsServeEqualsKillWithTheName(t *testing.T) {
 func TestOnlyABatchBootstrapRunsSSHInBatchMode(t *testing.T) {
 	for _, batch := range []bool{false, true} {
 		r := &recorder{}
-		SSH{Destination: "far", Server: "mosey", Batch: batch, Transport: r}.Command(t.Context(), Config{})
+		SSH{Destination: "far", Server: "mosey", Batch: batch, Transport: r}.Command(t.Context(), sshconfig.Resolved{})
 		if len(r.reqs) != 1 || r.reqs[0].Batch != batch {
 			t.Errorf("batch %v: %+v", batch, r.reqs)
 		}

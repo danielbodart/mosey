@@ -3,6 +3,7 @@ package bootstrap
 import (
 	"testing"
 
+	"github.com/danielbodart/mosey/internal/sshconfig"
 	"github.com/danielbodart/mosey/internal/userenv"
 )
 
@@ -11,34 +12,26 @@ func TestTheAgentDecisionFollowsSSHsConfig(t *testing.T) {
 	agent := userenv.Agent{Socket: "/run/agent"}
 	vars := userenv.New([]string{"SSH_AUTH_SOCK=/run/agent", "FOO=/run/foo"})
 	for _, c := range []struct {
-		forward, identity string
-		want              string
+		forward  bool
+		identity string
+		want     string
 	}{
-		{"no", "", ""},
-		{"", "", ""},
-		{"yes", "", "/run/agent"},
-		{"yes", "none", ""}, // [ssh]: IdentityAgent none forwards nothing
-		{"yes", "SSH_AUTH_SOCK", "/run/agent"},
-		{"yes", "/run/agent", "/run/agent"},
-		{"yes", "$FOO", "/run/foo"},
-		{"$FOO", "", "/run/foo"},
-		{"$UNSET", "", ""},
-		{"/tmp/sock", "/run/agent", "/tmp/sock"},
+		{false, "", ""},
+		{false, "/run/agent", ""},
+		{true, "", "/run/agent"},
+		{true, "none", ""}, // [ssh]: IdentityAgent none forwards nothing
+		{true, "SSH_AUTH_SOCK", "/run/agent"},
+		{true, "/run/agent", "/run/agent"},
+		{true, "$FOO", "/run/foo"},
+		{true, "$UNSET", ""},
 	} {
-		cfg := Config{}
-		if c.forward != "" {
-			cfg["forwardagent"] = []string{c.forward}
-		}
-		if c.identity != "" {
-			cfg["identityagent"] = []string{c.identity}
-		}
-		got, ok := AgentSocket(cfg, agent, vars)
+		got, ok := AgentSocket(sshconfig.Resolved{ForwardAgent: c.forward, IdentityAgent: c.identity}, agent, vars)
 		if got != c.want || ok != (c.want != "") {
-			t.Errorf("forwardagent %q identityagent %q: %q %v", c.forward, c.identity, got, ok)
+			t.Errorf("forwardagent %v identityagent %q: %q %v", c.forward, c.identity, got, ok)
 		}
 	}
 	agent.Socket = ""
-	if _, ok := AgentSocket(Config{"forwardagent": {"yes"}}, agent, vars); ok {
+	if _, ok := AgentSocket(sshconfig.Resolved{ForwardAgent: true}, agent, vars); ok {
 		t.Error("yes with no SSH_AUTH_SOCK is on")
 	}
 }

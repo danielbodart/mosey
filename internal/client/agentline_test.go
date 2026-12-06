@@ -16,6 +16,7 @@ import (
 
 	"github.com/danielbodart/mosey/internal/agent"
 	"github.com/danielbodart/mosey/internal/bootstrap"
+	"github.com/danielbodart/mosey/internal/sshconfig"
 	"github.com/danielbodart/mosey/internal/userenv"
 )
 
@@ -27,7 +28,7 @@ type bindSSH struct {
 	err  error
 }
 
-func (s *bindSSH) Exec(ctx context.Context, c bootstrap.Config, r bootstrap.ExecRequest) bootstrap.Cmd {
+func (s *bindSSH) Exec(ctx context.Context, c sshconfig.Resolved, r bootstrap.ExecRequest) bootstrap.Cmd {
 	return &bindCmd{Cmd: s.shSSH.Exec(ctx, c, r), bind: s.bind, err: s.err}
 }
 
@@ -45,7 +46,7 @@ func (c *bindCmd) SessionBind() (agent.Bind, error) { return c.bind, c.err }
 func agentLine(t *testing.T, bind agent.Bind, err error, knownHosts string) (bootstrap.ClientLine, string) {
 	t.Helper()
 	dir := t.TempDir()
-	config := "hostname far\nport 22\nforwardagent yes\nuserknownhostsfile " + knownHosts + "\nglobalknownhostsfile none\n"
+	config := sshconfig.Resolved{HostName: "far", Port: 22, ForwardAgent: true, UserKnownHosts: []string{knownHosts}}
 	tr := &bindSSH{shSSH: fakeSSH(t, dir, config, false), bind: bind, err: err}
 	var stderr strings.Builder
 	b := &spawn{

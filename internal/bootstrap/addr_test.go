@@ -40,11 +40,7 @@ func lineWith(addr string) CredentialLine {
 
 func choose(t *testing.T, addr, hostname string) (string, error) {
 	t.Helper()
-	c := Config{}
-	if hostname != "" {
-		c["hostname"] = []string{hostname}
-	}
-	a, err := ChooseAddr(context.Background(), lineWith(addr), c, dns.lookup)
+	a, err := ChooseAddr(context.Background(), lineWith(addr), hostname, dns.lookup)
 	if err != nil {
 		return "", err
 	}
@@ -97,7 +93,7 @@ func TestAUsableAddressNeedsNoLookup(t *testing.T) {
 		t.Error("looked up")
 		return nil, nil
 	}
-	a, err := ChooseAddr(context.Background(), lineWith("203.0.113.5"), Config{"hostname": {"far"}}, fail)
+	a, err := ChooseAddr(context.Background(), lineWith("203.0.113.5"), "far", fail)
 	if err != nil || a.String() != "203.0.113.5" {
 		t.Errorf("%v %v", a, err)
 	}

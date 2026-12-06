@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/danielbodart/mosey/internal/bootstrap"
+	"github.com/danielbodart/mosey/internal/sshconfig"
 )
 
 // shSSH stands in for mosey's own SSH, the bootstrap.Transport. Resolve
@@ -25,22 +26,22 @@ import (
 // "batch" or "ask" to dir/batch.
 type shSSH struct {
 	dir    string
-	config bootstrap.Config
+	config sshconfig.Resolved
 	bad    bool
 	env    []string
 }
 
 var _ bootstrap.Transport = (*shSSH)(nil)
 
-func (s *shSSH) Resolve(context.Context, string, bootstrap.SSHOptions) (bootstrap.Config, error) {
+func (s *shSSH) Resolve(context.Context, string, bootstrap.SSHOptions) (sshconfig.Resolved, error) {
 	if s.bad {
 		err := errors.New("line 1: no such keyword")
-		return nil, &bootstrap.ResolveError{Stderr: []byte("mosey: " + err.Error() + "\n"), Err: err}
+		return sshconfig.Resolved{}, &bootstrap.ResolveError{Stderr: []byte("mosey: " + err.Error() + "\n"), Err: err}
 	}
 	return s.config, nil
 }
 
-func (s *shSSH) Exec(ctx context.Context, _ bootstrap.Config, r bootstrap.ExecRequest) bootstrap.Cmd {
+func (s *shSSH) Exec(ctx context.Context, _ sshconfig.Resolved, r bootstrap.ExecRequest) bootstrap.Cmd {
 	appendLine(filepath.Join(s.dir, "remote"), r.Remote)
 	batch := "ask"
 	if r.Batch {
@@ -71,25 +72,14 @@ func appendLine(path, line string) {
 	f.WriteString(line + "\n")
 }
 
-// configOf reads "keyword value" lines into a Config, as Resolve gives it.
-func configOf(text string) bootstrap.Config {
-	c := bootstrap.Config{}
-	for _, line := range strings.Split(text, "\n") {
-		if k, v, ok := strings.Cut(line, " "); ok {
-			c[k] = append(c[k], v)
-		}
-	}
-	return c
-}
-
 // fakeSSH is an shSSH that records into dir, resolves config, or fails to
 // resolve if bad, and gives the far side SSH_CONNECTION as sshd sets it.
-func fakeSSH(t *testing.T, dir, config string, bad bool) *shSSH {
+func fakeSSH(t *testing.T, dir string, config sshconfig.Resolved, bad bool) *shSSH {
 	t.Helper()
 	if _, err := os.Stat("/bin/sh"); err != nil {
 		t.Skip("no /bin/sh")
 	}
-	return &shSSH{dir: dir, config: configOf(config), bad: bad, env: []string{"SSH_CONNECTION=127.0.0.1 40000 127.0.0.1 22"}}
+	return &shSSH{dir: dir, config: config, bad: bad, env: []string{"SSH_CONNECTION=127.0.0.1 40000 127.0.0.1 22"}}
 }
 
 // fakeServer writes a `mosey` stand-in that saves its stdin, writes what
@@ -136,7 +126,7 @@ type run struct {
 	err    error
 }
 
-func bootstrapWith(t *testing.T, config string, badConfig bool, server string, stdout, stderr []byte, status string) *run {
+func bootstrapWith(t *testing.T, config sshconfig.Resolved, badConfig bool, server string, stdout, stderr []byte, status string) *run {
 	t.Helper()
 	r := &run{dir: t.TempDir()}
 	ssh := fakeSSH(t, r.dir, config, badConfig)
@@ -155,7 +145,7 @@ func bootstrapWith(t *testing.T, config string, badConfig bool, server string, s
 
 func TestTheLinesAreExchangedThroughSSH(t *testing.T) {
 	noise := []byte("Welcome!\n\x1b]0;owned\x07\n")
-	r := bootstrapWith(t, "hostname far\n", false, "", append(noise, credLine()...), []byte("rc says hi\x1b[2J\n"), "0")
+	r := bootstrapWith(t, sshconfig.Resolved{HostName: "far"}, false, "", append(noise, credLine()...), []byte("rc says hi\x1b[2J\n"), "0")
 	if r.err != nil {
 		t.Fatal(r.err)
 	}
@@ -180,7 +170,7 @@ func TestTheLinesAreExchangedThroughSSH(t *testing.T) {
 }
 
 func TestAMissingServerIsReportedAsSuch(t *testing.T) {
-	r := bootstrapWith(t, "hostname far\n", false, "/nonexistent/mosey", nil, nil, "")
+	r := bootstrapWith(t, sshconfig.Resolved{HostName: "far"}, false, "/nonexistent/mosey", nil, nil, "")
 	var f *Failure
 	if !errors.Is(r.err, bootstrap.ErrNoServer) || !errors.As(r.err, &f) ||
 		f.Msg != "no mosey at /nonexistent/mosey on far: install it there or pass -remote" {
@@ -202,7 +192,7 @@ func TestTheServersRefusalIsExplained(t *testing.T) {
 		"MOSEY-CONNECT 1 nope\n":                       "far sent a malformed mosey line",
 		"MOSEY-CONNECT 9 later\n":                      "far's mosey speaks protocol 9; this mosey speaks 1",
 	} {
-		r := bootstrapWith(t, "hostname far\n", false, "", []byte(line), nil, "1")
+		r := bootstrapWith(t, sshconfig.Resolved{HostName: "far"}, false, "", []byte(line), nil, "1")
 		var f *Failure
 		if !errors.As(r.err, &f) || f.Msg != want {
 			t.Errorf("%q: %v", line, r.err)
@@ -211,7 +201,7 @@ func TestTheServersRefusalIsExplained(t *testing.T) {
 }
 
 func TestNoLineShowsWhatTheFarSideSaid(t *testing.T) {
-	r := bootstrapWith(t, "hostname far\n", false, "", []byte("oops: \x1b[31mbroken\n"), nil, "3")
+	r := bootstrapWith(t, sshconfig.Resolved{HostName: "far"}, false, "", []byte("oops: \x1b[31mbroken\n"), nil, "3")
 	var f *Failure
 	if !errors.As(r.err, &f) || f.Msg != "the remote mosey exited with status 3" {
 		t.Errorf("%v", r.err)
@@ -222,7 +212,7 @@ func TestNoLineShowsWhatTheFarSideSaid(t *testing.T) {
 }
 
 func TestSSHFailingIsReportedAsSSHFailing(t *testing.T) {
-	r := bootstrapWith(t, "hostname far\n", false, "", nil, []byte("Permission denied\n"), "255")
+	r := bootstrapWith(t, sshconfig.Resolved{HostName: "far"}, false, "", nil, []byte("Permission denied\n"), "255")
 	var f *Failure
 	if !errors.As(r.err, &f) || f.Msg != "ssh to far failed" || !strings.Contains(r.stderr.String(), "Permission denied") {
 		t.Errorf("%v; stderr %q", r.err, r.stderr.String())
@@ -230,7 +220,7 @@ func TestSSHFailingIsReportedAsSSHFailing(t *testing.T) {
 }
 
 func TestABadSSHConfigStopsBeforeConnecting(t *testing.T) {
-	r := bootstrapWith(t, "hostname far\n", true, "", credLine(), nil, "0")
+	r := bootstrapWith(t, sshconfig.Resolved{HostName: "far"}, true, "", credLine(), nil, "0")
 	var f *Failure
 	if !errors.As(r.err, &f) || f.Msg != "reading the ssh config for far failed" || !strings.Contains(r.stderr.String(), "no such keyword") {
 		t.Errorf("%v; stderr %q", r.err, r.stderr.String())
@@ -244,7 +234,7 @@ func TestABadSSHConfigStopsBeforeConnecting(t *testing.T) {
 // which is about to belong to the session's screen (bootstrap.md §7.4).
 func TestLateSSHOutputGoesOnlyToTheLog(t *testing.T) {
 	dir := t.TempDir()
-	ssh := fakeSSH(t, dir, "hostname far\n", false)
+	ssh := fakeSSH(t, dir, sshconfig.Resolved{HostName: "far"}, false)
 	script := "#!/bin/sh\ncat > /dev/null\ncat '" + dir + "/out'\nexec 1>&-\nsleep 0.2\necho 'late \x1b[2J news' >&2\n"
 	if err := os.WriteFile(filepath.Join(dir, "out"), credLine(), 0o644); err != nil {
 		t.Fatal(err)

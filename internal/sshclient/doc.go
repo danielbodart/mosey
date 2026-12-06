@@ -8,9 +8,9 @@
 // key. An unknown host is a hard failure (ssh.md §5.3).
 //
 // Its shape follows the seam in internal/bootstrap (ssh.md §2.3).
-// Transport.Resolve writes the same keywords that `ssh -G` prints, and
-// Transport.Exec reads them back, so the Config is the one source of the
-// settings on both paths. Cmd has the shape of *exec.Cmd: Start returns at
+// Transport.Resolve gives the typed sshconfig.Resolved, and
+// Transport.Exec takes it as it is, so it is the one source of the
+// settings for the client and the connection. Cmd has the shape of *exec.Cmd: Start returns at
 // once, every failure arrives through Wait, and Wait gives the numbers
 // ssh exits with (ssh.md §4.5).
 //

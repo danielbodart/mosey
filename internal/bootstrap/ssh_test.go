@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/danielbodart/mosey/internal/sshconfig"
 )
 
 func TestDestinationAndRemoteAreChecked(t *testing.T) {
@@ -100,12 +102,12 @@ type recorder struct {
 	reqs []ExecRequest
 }
 
-func (r *recorder) Resolve(_ context.Context, dest string, o SSHOptions) (Config, error) {
+func (r *recorder) Resolve(_ context.Context, dest string, o SSHOptions) (sshconfig.Resolved, error) {
 	r.dest, r.opts = dest, o
-	return Config{"hostname": {"192.0.2.7"}}, nil
+	return sshconfig.Resolved{HostName: "192.0.2.7"}, nil
 }
 
-func (r *recorder) Exec(_ context.Context, _ Config, req ExecRequest) Cmd {
+func (r *recorder) Exec(_ context.Context, _ sshconfig.Resolved, req ExecRequest) Cmd {
 	r.reqs = append(r.reqs, req)
 	return &ExecCmd{exec.Command("true")}
 }
@@ -119,7 +121,7 @@ func TestResolvePassesTheUsersOptionsAndAgentFlagToTheTransport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.dest != "me@far" || !slices.Equal(r.opts.Args, []string{"-p", "22"}) || r.opts.Agent != 'a' || c.Get("hostname") != "192.0.2.7" {
+	if r.dest != "me@far" || !slices.Equal(r.opts.Args, []string{"-p", "22"}) || r.opts.Agent != 'a' || c.HostName != "192.0.2.7" {
 		t.Errorf("resolved %q %+v: %v", r.dest, r.opts, c)
 	}
 }
@@ -140,8 +142,8 @@ func TestARemoteDestinationNeedsATransport(t *testing.T) {
 func TestTheBootstrapAndTheUploadRunThroughTheTransport(t *testing.T) {
 	r := &recorder{}
 	s := SSH{Destination: "far", Server: "~/.local/bin/dev/mosey", Batch: true, ForwardAgent: true, Transport: r}
-	s.Command(context.Background(), nil)
-	s.UploadCommand(context.Background(), nil, [32]byte{}, 10)
+	s.Command(context.Background(), sshconfig.Resolved{})
+	s.UploadCommand(context.Background(), sshconfig.Resolved{}, [32]byte{}, 10)
 	if len(r.reqs) != 2 {
 		t.Fatalf("%d runs", len(r.reqs))
 	}

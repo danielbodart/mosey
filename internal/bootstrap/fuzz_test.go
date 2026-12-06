@@ -464,8 +464,7 @@ func FuzzChooseAddr(f *testing.F) {
 			resolved = resolved[n:]
 		}
 		lookup := func(context.Context, string) ([]netip.Addr, error) { return res, nil }
-		c := Config{"hostname": {hostname}}
-		a, err := ChooseAddr(context.Background(), line, c, lookup)
+		a, err := ChooseAddr(context.Background(), line, hostname, lookup)
 		if err != nil {
 			if !errors.Is(err, ErrBadAddr) {
 				t.Fatalf("%v", err)

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/danielbodart/mosey/internal/agent"
 	"github.com/danielbodart/mosey/internal/bootstrap"
+	"github.com/danielbodart/mosey/internal/sshconfig"
 )
 
 // Exit statuses, as ssh gives them [ssh: ssh(1)] (ssh.md §4.5).
@@ -107,7 +109,7 @@ func (e *ExitError) Error() string {
 type Cmd struct {
 	t      Transport
 	ctx    context.Context
-	config bootstrap.Config
+	config sshconfig.Resolved
 	req    bootstrap.ExecRequest
 
 	stdin  io.Reader
@@ -250,25 +252,35 @@ func (c *Cmd) fail(err error) error {
 }
 
 func (c *Cmd) run(ctx context.Context) error {
-	s, err := fromConfig(c.config)
+	// The config is the client's own, from Resolve, but a test may build
+	// one by hand, so what the dial needs is checked.
+	s := c.config
+	if s.HostName == "" || s.User == "" || s.Port < 1 || s.Port > 65535 {
+		return c.fail(errors.New("the config has no host name, no user or no port"))
+	}
+	if s.Host == "" {
+		s.Host = s.HostName
+	}
+	algos, err := algorithmsOf(s)
 	if err != nil {
 		return c.fail(err)
 	}
 	// known_hosts is asked about HostKeyAlias, with no port, when it is
 	// set (ssh.md §5.1), as bootstrap's pin asks (agent.md §2.3).
-	name, port := s.hostName, s.port
-	if s.hostKeyAlias != "" && s.hostKeyAlias != "none" {
-		name, port = s.hostKeyAlias, 22
+	name, port := s.HostName, s.Port
+	if s.HostKeyAlias != "" && s.HostKeyAlias != "none" {
+		name, port = s.HostKeyAlias, 22
 	}
-	hk, err := loadHostKeys(s.host, name, port, s.knownHosts, s.hostKeyAlgos)
+	known := append(slices.Clone(s.UserKnownHosts), s.GlobalKnownHosts...)
+	hk, err := loadHostKeys(s.Host, name, port, known, algos.hostKey)
 	if err != nil {
 		return c.fail(err)
 	}
 	var conn net.Conn
-	if s.proxyCommand != "" {
-		conn, err = startProxy(s.proxyCommand, c.t.Environ, c.req.Batch, &c.stderr)
+	if s.ProxyCommand != "" {
+		conn, err = startProxy(s.ProxyCommand, c.t.Environ, c.req.Batch, &c.stderr)
 	} else {
-		conn, err = c.t.dialDirect(ctx, s.host, s.hostName, s.port, s.connectTimeout)
+		conn, err = c.t.dialDirect(ctx, s.Host, s.HostName, s.Port, s.ConnectTimeout)
 	}
 	if err != nil {
 		if ctx.Err() != nil {
@@ -289,11 +301,11 @@ func (c *Cmd) run(ctx context.Context) error {
 	// "timed out during banner exchange"]. It does not bound the
 	// authentication, so an agent's confirmation has the time it needs
 	// (ssh.md §4.1).
-	if s.connectTimeout > 0 {
-		conn.SetDeadline(time.Now().Add(s.connectTimeout))
+	if s.ConnectTimeout > 0 {
+		conn.SetDeadline(time.Now().Add(s.ConnectTimeout))
 	}
 	var ag sshagent.Agent
-	if a, err := c.t.agentConn(s.identityAgent); err == nil && a != nil {
+	if a, err := c.t.agentConn(s.IdentityAgent); err == nil && a != nil {
 		defer a.Close()
 		ag = &authAgent{ExtendedAgent: sshagent.NewClient(a), bind: func(sid []byte) ([]byte, error) {
 			key := hk.acceptedKey()
@@ -308,18 +320,18 @@ func (c *Cmd) run(ctx context.Context) error {
 	auth := ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
 		conn.SetDeadline(time.Time{})
 		var keys []ssh.Signer
-		keys, notes = signers(s.identityFiles, s.identitiesOnly, ag, s.pubkeyAlgos)
+		keys, notes = signers(s.IdentityFiles, s.IdentitiesOnly, ag, algos.pubkey)
 		return keys, nil
 	})
 	cfg := &ssh.ClientConfig{
-		User:              s.user,
+		User:              s.User,
 		Auth:              []ssh.AuthMethod{auth},
 		HostKeyCallback:   hk.callback,
 		HostKeyAlgorithms: hk.algos,
 	}
-	cfg.KeyExchanges = s.kex
-	cfg.Ciphers = s.ciphers
-	cfg.MACs = s.macs
+	cfg.KeyExchanges = algos.kex
+	cfg.Ciphers = algos.ciphers
+	cfg.MACs = algos.macs
 	sc, chans, reqs, err := ssh.NewClientConn(tap, hk.addr, cfg)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -355,7 +367,7 @@ func sessionBind(tap *kexTap, key ssh.PublicKey, sid []byte) (agent.Bind, error)
 }
 
 // handshakeError says what failed in ssh's words.
-func handshakeError(err error, s settings, notes []string) error {
+func handshakeError(err error, s sshconfig.Resolved, notes []string) error {
 	var uh *UnknownHostError
 	var hk *HostKeyError
 	var ne *ssh.AlgorithmNegotiationError
@@ -364,21 +376,21 @@ func handshakeError(err error, s settings, notes []string) error {
 		// A server with no post-quantum key exchange ends here. It is not
 		// a fault to retry with weaker settings (ssh.md §4.2).
 		return fmt.Errorf("%s port %d: no common algorithm for %s: the server offers %s; mosey's own SSH accepts only %s",
-			s.host, s.port, ne.What, methods(ne.RequestedAlgorithms), methods(ne.SupportedAlgorithms))
+			s.Host, s.Port, ne.What, methods(ne.RequestedAlgorithms), methods(ne.SupportedAlgorithms))
 	case errors.As(err, &uh):
 		return uh
 	case errors.As(err, &hk):
 		return hk
 	case errors.Is(err, os.ErrDeadlineExceeded):
-		return fmt.Errorf("connection to host %s port %d timed out during the key exchange", s.host, s.port)
+		return fmt.Errorf("connection to host %s port %d timed out during the key exchange", s.Host, s.Port)
 	case strings.Contains(err.Error(), "unable to authenticate"):
-		msg := fmt.Sprintf("%s@%s: Permission denied (publickey)", s.user, s.host)
+		msg := fmt.Sprintf("%s@%s: Permission denied (publickey)", s.User, s.Host)
 		if len(notes) > 0 {
 			msg += "; " + strings.Join(notes, "; ")
 		}
 		return errors.New(msg)
 	}
-	return fmt.Errorf("%s port %d: %w", s.host, s.port, err)
+	return fmt.Errorf("%s port %d: %w", s.Host, s.Port, err)
 }
 
 // methods is a KEXINIT name-list for a message, with no pseudo-method:

@@ -58,7 +58,7 @@ func TestALocalBootstrapRunsTheServerWithNoSSH(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v; stderr %q", err, stderr.String())
 	}
-	if line.Port != 60001 || cfg.Get("hostname") != "127.0.0.1" {
+	if line.Port != 60001 || cfg.HostName != "127.0.0.1" {
 		t.Errorf("line %+v, config %v", line, cfg)
 	}
 	argv, _ := os.ReadFile(filepath.Join(dir, "argv"))

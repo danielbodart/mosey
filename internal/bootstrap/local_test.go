@@ -3,9 +3,11 @@ package bootstrap
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"testing"
 
+	"github.com/danielbodart/mosey/internal/sshconfig"
 	"github.com/danielbodart/mosey/internal/startup"
 	"github.com/danielbodart/mosey/internal/userenv"
 )
@@ -30,7 +32,7 @@ func TestLocalhostRunsTheServerHereWithNoSSH(t *testing.T) {
 		{RoleKill, "work", []string{"/opt/my tools/mosey", "--serve=kill", "work"}},
 	} {
 		s.Role, s.RoleArg = c.role, c.arg
-		if got := execOf(s.Command(context.Background(), nil)); !slices.Equal(got.Args, c.want) || got.Path != c.want[0] {
+		if got := execOf(s.Command(context.Background(), sshconfig.Resolved{})); !slices.Equal(got.Args, c.want) || got.Path != c.want[0] {
 			t.Errorf("role %q: %q at %q, want %q", c.role, got.Args, got.Path, c.want)
 		}
 	}
@@ -44,7 +46,7 @@ func TestALocalResolveNeedsNoSSHAndNamesLoopback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Get("hostname") != "127.0.0.1" || len(c) != 1 {
+	if !reflect.DeepEqual(c, sshconfig.Resolved{HostName: "127.0.0.1"}) {
 		t.Errorf("%v", c)
 	}
 }
@@ -54,7 +56,7 @@ func TestALocalResolveNeedsNoSSHAndNamesLoopback(t *testing.T) {
 func TestALocalServerIsThisBinaryUnlessNamed(t *testing.T) {
 	const exe = "/opt/mosey/mosey"
 	s := SSH{Destination: "localhost", Self: startup.Process{Path: exe}}
-	if got := execOf(s.Command(context.Background(), nil)); got.Path != exe || got.Err != nil {
+	if got := execOf(s.Command(context.Background(), sshconfig.Resolved{})); got.Path != exe || got.Err != nil {
 		t.Errorf("%q (%v), want %q", got.Path, got.Err, exe)
 	}
 }
@@ -62,7 +64,7 @@ func TestALocalServerIsThisBinaryUnlessNamed(t *testing.T) {
 // When main could not find this binary's file, there is nothing to run,
 // and the command says so when it starts.
 func TestALocalServerOfNoKnownFileDoesNotStart(t *testing.T) {
-	if got := execOf((SSH{Destination: "localhost"}).Command(context.Background(), nil)); got.Err == nil {
+	if got := execOf((SSH{Destination: "localhost"}).Command(context.Background(), sshconfig.Resolved{})); got.Err == nil {
 		t.Errorf("%q starts", got.Path)
 	}
 }

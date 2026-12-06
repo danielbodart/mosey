@@ -11,6 +11,7 @@ import (
 	"runtime"
 
 	"github.com/danielbodart/mosey/internal/bootstrap"
+	"github.com/danielbodart/mosey/internal/sshconfig"
 	"github.com/danielbodart/mosey/internal/userenv"
 )
 
@@ -20,7 +21,7 @@ import (
 type copier struct {
 	ssh     bootstrap.SSH
 	version string // this client's: which release asset to fetch
-	cfg     bootstrap.Config
+	cfg     sshconfig.Resolved
 	mode    UploadMode
 	ask     func(question string) (string, error)
 	stderr  io.Writer
@@ -33,7 +34,7 @@ type copier struct {
 	goos, goarch string
 }
 
-func newCopier(o Options, s bootstrap.SSH, cfg bootstrap.Config) *copier {
+func newCopier(o Options, s bootstrap.SSH, cfg sshconfig.Resolved) *copier {
 	c := &copier{
 		ssh: s, version: o.Version, cfg: cfg, mode: o.Upload, ask: o.Ask, stderr: o.Stderr, log: o.Log, dirs: o.Dirs,
 		release: o.Releases, http: o.HTTP, self: o.Self,

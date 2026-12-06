@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strconv"
 
+	"github.com/danielbodart/mosey/internal/sshconfig"
 	"github.com/danielbodart/mosey/internal/startup"
 	"github.com/danielbodart/mosey/internal/userenv"
 )
@@ -160,15 +161,15 @@ func (e *ResolveError) Error() string { return fmt.Sprintf("reading the ssh conf
 func (e *ResolveError) Unwrap() error { return e.Err }
 
 // Resolve reads what the user's config says for this destination (§3),
-// with the user's options and agent flag, through the Transport, which
-// fills the keywords that `ssh -G` prints (ssh.md §2.4).
-func (s SSH) Resolve(ctx context.Context) (Config, error) {
+// with the user's options and agent flag, through the Transport (ssh.md
+// §2.4).
+func (s SSH) Resolve(ctx context.Context) (sshconfig.Resolved, error) {
 	if s.Local() {
 		return LocalConfig(), nil
 	}
 	if s.Transport == nil {
 		err := errors.New("no SSH transport")
-		return nil, &ResolveError{Stderr: []byte("mosey: " + err.Error() + "\n"), Err: err}
+		return sshconfig.Resolved{}, &ResolveError{Stderr: []byte("mosey: " + err.Error() + "\n"), Err: err}
 	}
 	return s.Transport.Resolve(ctx, s.Destination, s.Options)
 }
@@ -272,7 +273,7 @@ func uploadCommand(hash [32]byte, size int64) string {
 
 // Command is the bootstrap's run (§4.1): the RemoteCommand through the
 // Transport (ssh.md §2.3), or the local launcher. c is what Resolve found.
-func (s SSH) Command(ctx context.Context, c Config) Cmd {
+func (s SSH) Command(ctx context.Context, c sshconfig.Resolved) Cmd {
 	if s.Local() {
 		return &ExecCmd{s.localCommand(ctx)}
 	}
@@ -282,14 +283,14 @@ func (s SSH) Command(ctx context.Context, c Config) Cmd {
 // UploadCommand is §4.7.6's run, which forwards nothing: the upload
 // script, which reads a binary of size bytes and SHA-256 hash on stdin
 // and installs it as ~/.local/bin/mosey.
-func (s SSH) UploadCommand(ctx context.Context, c Config, hash [32]byte, size int64) Cmd {
+func (s SSH) UploadCommand(ctx context.Context, c sshconfig.Resolved, hash [32]byte, size int64) Cmd {
 	return s.run(ctx, c, uploadCommand(hash, size), false)
 }
 
 // run runs remote through the Transport. The Transport makes and
 // verifies its own bind (D25, ssh.md §6.3), and the client takes it from
 // the Cmd (ssh.md §6.5).
-func (s SSH) run(ctx context.Context, c Config, remote string, forwardAgent bool) Cmd {
+func (s SSH) run(ctx context.Context, c sshconfig.Resolved, remote string, forwardAgent bool) Cmd {
 	return s.Transport.Exec(ctx, c, ExecRequest{Remote: remote, Batch: s.Batch, ForwardAgent: forwardAgent})
 }
 

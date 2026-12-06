@@ -46,9 +46,8 @@ func (e *AddrError) Unwrap() error { return ErrBadAddr }
 // here: the kernel refuses a send to it without SO_BROADCAST, which the
 // client clears on its socket, and finding the client's subnets means a netlink dump
 // that can block for seconds behind the kernel's rtnl_lock (§7.2).
-func ChooseAddr(ctx context.Context, line CredentialLine, c Config,
+func ChooseAddr(ctx context.Context, line CredentialLine, hostname string,
 	lookup func(ctx context.Context, host string) ([]netip.Addr, error)) (netip.Addr, error) {
-	hostname := c.Get("hostname")
 	// What hostname names is resolved once, and only when needed: a usable
 	// non-loopback addr needs no lookup at all.
 	var (

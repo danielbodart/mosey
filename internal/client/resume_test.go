@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/danielbodart/mosey/internal/bootstrap"
+	"github.com/danielbodart/mosey/internal/sshconfig"
 )
 
 // A refusal the user can meet says what it means (bootstrap.md §6.4).
@@ -25,7 +26,7 @@ func TestARefusalIsExplained(t *testing.T) {
 		"MOSEY-ERROR 1 !code=internal\n": "the server failed to start (see above)",
 	} {
 		r := &run{dir: t.TempDir()}
-		ssh := fakeSSH(t, r.dir, "hostname far\n", false)
+		ssh := fakeSSH(t, r.dir, sshconfig.Resolved{HostName: "far"}, false)
 		server := fakeServer(t, r.dir, []byte(line), nil, "1")
 		l := testLine()
 		l.Attach, l.SessionID = bootstrap.AttachResume, [16]byte{1}
@@ -70,7 +71,7 @@ func TestTheWaysASessionEndsSayWhatHappened(t *testing.T) {
 // side's, is never shown (bootstrap.md §9.4, D9).
 func TestTheListIsLaidOutFromLinesThatParse(t *testing.T) {
 	dir := t.TempDir()
-	ssh := fakeSSH(t, dir, "hostname far\n", false)
+	ssh := fakeSSH(t, dir, sshconfig.Resolved{HostName: "far"}, false)
 	server := filepath.Join(dir, "mosey")
 	script := "#!/bin/sh\n[ \"$1\" = --serve=list ] || exit 9\n" +
 		"printf 'welcome \\033[2J\\n'\n" +
@@ -112,7 +113,7 @@ func TestTheListIsLaidOutFromLinesThatParse(t *testing.T) {
 // cut (bootstrap.md §9.4, D9).
 func TestTheListShowsEachSessionsCommandAndNothingUnprintableOfIt(t *testing.T) {
 	dir := t.TempDir()
-	ssh := fakeSSH(t, dir, "hostname far\n", false)
+	ssh := fakeSSH(t, dir, sshconfig.Resolved{HostName: "far"}, false)
 	server := filepath.Join(dir, "mosey")
 	cmd := func(text string) string { return base64.RawURLEncoding.EncodeToString([]byte(text)) }
 	script := "#!/bin/sh\n[ \"$1\" = --serve=list ] || exit 9\n" +
@@ -157,7 +158,7 @@ func TestTheListShowsEachSessionsCommandAndNothingUnprintableOfIt(t *testing.T) 
 // directory cut at its start so its end shows (bootstrap.md §9.4, D9).
 func TestTheListShowsWhatRunsInEachSessionAndWhere(t *testing.T) {
 	dir := t.TempDir()
-	ssh := fakeSSH(t, dir, "hostname far\n", false)
+	ssh := fakeSSH(t, dir, sshconfig.Resolved{HostName: "far"}, false)
 	server := filepath.Join(dir, "mosey")
 	b := func(text string) string { return base64.RawURLEncoding.EncodeToString([]byte(text)) }
 	script := "#!/bin/sh\n[ \"$1\" = --serve=list ] || exit 9\n" +
@@ -199,7 +200,7 @@ func TestTheListShowsWhatRunsInEachSessionAndWhere(t *testing.T) {
 // one is cut (bootstrap.md §9.4, D9).
 func TestTheListShowsEachSessionsStatusAndTitle(t *testing.T) {
 	dir := t.TempDir()
-	ssh := fakeSSH(t, dir, "hostname far\n", false)
+	ssh := fakeSSH(t, dir, sshconfig.Resolved{HostName: "far"}, false)
 	server := filepath.Join(dir, "mosey")
 	b := func(text string) string { return base64.RawURLEncoding.EncodeToString([]byte(text)) }
 	script := "#!/bin/sh\n[ \"$1\" = --serve=list ] || exit 9\n" +
@@ -251,7 +252,7 @@ func TestTheListShowsEachSessionsStatusAndTitle(t *testing.T) {
 // (bootstrap.md §9.4).
 func TestTheListShowsThePeerOfAttachedSessionsOnly(t *testing.T) {
 	dir := t.TempDir()
-	ssh := fakeSSH(t, dir, "hostname far\n", false)
+	ssh := fakeSSH(t, dir, sshconfig.Resolved{HostName: "far"}, false)
 	server := filepath.Join(dir, "mosey")
 	b := func(text string) string { return base64.RawURLEncoding.EncodeToString([]byte(text)) }
 	script := "#!/bin/sh\n[ \"$1\" = --serve=list ] || exit 9\n" +
@@ -318,7 +319,7 @@ func FuzzListCommand(f *testing.F) {
 // session (bootstrap.md §9.5).
 func TestKillRunsServeKillWithTheName(t *testing.T) {
 	dir := t.TempDir()
-	ssh := fakeSSH(t, dir, "hostname far\n", false)
+	ssh := fakeSSH(t, dir, sshconfig.Resolved{HostName: "far"}, false)
 	server := filepath.Join(dir, "mosey")
 	script := "#!/bin/sh\n[ \"$1\" = --serve=kill ] || exit 9\n[ \"$2\" = work ] && exit 0\necho 'MOSEY-ERROR 1 !code=session'\nexit 1\n"
 	if err := os.WriteFile(server, []byte(script), 0o755); err != nil {
@@ -349,7 +350,7 @@ func TestAnAttachRefusalNamesBothProtocolsInTheClientsOwnLine(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	ssh := fakeSSH(t, dir, "hostname far\n", false)
+	ssh := fakeSSH(t, dir, sshconfig.Resolved{HostName: "far"}, false)
 	server := filepath.Join(dir, "mosey")
 	if err := os.WriteFile(server, []byte("#!/bin/sh\necho 'MOSEY-ERROR 1 !code=attach detail=1-2'\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
@@ -365,7 +366,7 @@ func TestAnAttachRefusalNamesBothProtocolsInTheClientsOwnLine(t *testing.T) {
 // probe under /bin/sh with HOME the test's, and PATH holds no mosey.
 func listHost(t *testing.T) (ssh *shSSH, home string) {
 	t.Helper()
-	ssh = fakeSSH(t, t.TempDir(), "hostname far.example\nuser me\nport 22\n", false)
+	ssh = fakeSSH(t, t.TempDir(), sshconfig.Resolved{HostName: "far.example", User: "me", Port: 22}, false)
 	home = t.TempDir()
 	// The probe reads ~/.local/bin's modes with ls (§4.7.2).
 	ssh.env = []string{"HOME=" + home, "PATH=" + toolsOnly(t, "uname", "ls")}

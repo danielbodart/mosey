@@ -6,6 +6,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
+
+	"github.com/danielbodart/mosey/internal/sshconfig"
 )
 
 // ExecCmd is a Cmd that is a process: a local server (§2.2). The
@@ -38,16 +40,17 @@ func (c *ExecCmd) Pid() int {
 func (c *ExecCmd) Name() string { return c.Path }
 
 // Transport is how a bootstrap reaches the host: mosey's own SSH (D6,
-// ssh.md §2.3). Resolve fills a Config with the keywords that `ssh -G`
-// prints, so ChooseAddr, AgentSocket and Pin read the settings as ssh
-// names them. Exec runs one remote command.
+// ssh.md §2.3). Resolve reads the user's ssh config into the typed
+// sshconfig.Resolved, which the client and Exec use as it is. Exec runs
+// one remote command.
 //
 // bootstrap only declares the interface. internal/sshclient implements
 // it, so bootstrap imports no SSH library and the DAG stays a DAG
-// (architecture.md §1).
+// (architecture.md §1). The client's tests give their own Transport,
+// which runs the remote command with /bin/sh.
 type Transport interface {
-	Resolve(ctx context.Context, dest string, o SSHOptions) (Config, error)
-	Exec(ctx context.Context, c Config, r ExecRequest) Cmd
+	Resolve(ctx context.Context, dest string, o SSHOptions) (sshconfig.Resolved, error)
+	Exec(ctx context.Context, c sshconfig.Resolved, r ExecRequest) Cmd
 }
 
 // ErrNoAgentAnswer is a SessionBind (ssh.md §6.5) on a run that ended
