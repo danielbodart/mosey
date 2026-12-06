@@ -5,7 +5,6 @@ import (
 	"image"
 	"image/color"
 	"math"
-	"sync"
 
 	gioapp "gioui.org/app"
 	"gioui.org/f32"
@@ -24,9 +23,9 @@ import (
 )
 
 // statusState is the program status that the window shows (§3.1,
-// "Program status"): the mark in the bar and the window title's prefix.
-// The rules are internal/gui/statusmark's; this is the glue. Its fields
-// are under the window's mu, but the name, which has its own.
+// "Program status"): the mark in the bar. The window title carries no
+// status (Dan, 2026-12-06). The rules are internal/gui/statusmark's;
+// this is the glue. Its fields are under the window's mu.
 type statusState struct {
 	// focus is the window's focus, as the event loop saw it last: Render
 	// runs on the session's goroutine and needs it too.
@@ -38,22 +37,14 @@ type statusState struct {
 	logged string
 }
 
-// windowName is the window title that the window set last, with its own
-// lock: Render and the event loop both set it.
-type windowName struct {
-	mu   sync.Mutex
-	name string
-}
-
-// statusUpdate takes the newest records and focus, and does what they
-// ask: a new mark and the window title's prefix. Render calls it on each
-// screen, and the event loop on each change of the focus.
+// statusUpdate takes the newest records and focus, and makes the mark
+// that they ask for. Render calls it on each screen, and the event loop
+// on each change of the focus.
 func (w *window) statusUpdate() {
 	w.mu.Lock()
 	var rs []screen.StatusRecord
-	title := ""
 	if w.grid != nil {
-		rs, title = w.grid.Status, titlebar.Text(w.grid.Title)
+		rs = w.grid.Status
 	}
 	s := &w.status
 	m := s.watch.Mark(rs, s.focus)
@@ -61,28 +52,8 @@ func (w *window) statusUpdate() {
 	s.mark = m
 	w.mu.Unlock()
 
-	w.setName(m.Prefix(), title)
 	if changed {
 		w.w.Invalidate()
-	}
-}
-
-// setName sets the window title, which the taskbar and Alt+Tab show: the
-// mark's prefix, then the bar's top line, made safe to draw, because the
-// remote program sets it (§3.8). The prefix shows a window that waits
-// for the user from outside it (§3.1).
-func (w *window) setName(prefix, title string) {
-	name := "mosey"
-	if title != "" {
-		name = title
-	}
-	name = prefix + name
-	w.name.mu.Lock()
-	defer w.name.mu.Unlock()
-	if name != w.name.name {
-		w.name.name = name
-		keylogf("window title=%q", name)
-		w.w.Option(gioapp.Title(name))
 	}
 }
 

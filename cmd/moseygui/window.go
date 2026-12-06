@@ -25,6 +25,7 @@ import (
 	"github.com/danielbodart/mosey/internal/gui/keys"
 	"github.com/danielbodart/mosey/internal/gui/scrollback"
 	"github.com/danielbodart/mosey/internal/gui/theme"
+	"github.com/danielbodart/mosey/internal/gui/titlebar"
 	"github.com/danielbodart/mosey/internal/screen"
 	"github.com/danielbodart/mosey/internal/terminal"
 	"github.com/danielbodart/mosey/internal/userenv"
@@ -109,6 +110,7 @@ type window struct {
 	// window's.
 	grid       *screen.Grid
 	cols, rows int
+	title      string
 	// history is the window's own scrollback (§3.2). The session's
 	// goroutine adds to it on each Render, and the window's scrolls it.
 	// find is the search in it. The window's goroutine uses find, under
@@ -135,9 +137,8 @@ type window struct {
 	// name that SetRemote makes here, and the file a new window runs.
 	host userenv.Host
 	// status is the program status that the window shows (status.go),
-	// under mu. name is the window title that the window set last.
+	// under mu.
 	status statusState
-	name   windowName
 	// active is the time of the last key, paste, new output or focus:
 	// the cursor's blink starts again from it (internal/gui/blink).
 	active time.Time
@@ -284,9 +285,20 @@ func (w *window) Render(g *screen.Grid) error {
 		// The alternate screen has no history to scroll back to.
 		w.history.Bottom()
 	}
+	// The window's name is the bar's top line, made safe to draw: the
+	// remote program sets it (§3.8).
+	title := titlebar.Text(g.Title)
 	w.mu.Unlock()
 	writeScreen(g)
-	// The window title and the program status mark (status.go).
+	if title != w.title {
+		w.title = title
+		name := "mosey"
+		if title != "" {
+			name = title
+		}
+		w.w.Option(gioapp.Title(name))
+	}
+	// The program status mark (status.go).
 	w.statusUpdate()
 	w.w.Invalidate()
 	return nil

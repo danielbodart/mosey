@@ -1158,7 +1158,7 @@ finish
 # shows ("bar mark=STATE kind=... progress=... app=... label=... at=X:Y
 # r=R"). grim reads the mark's colour and saves each state.
 #   - working spins, and working with a progress shows a ring;
-#   - blocked shows a red mark, and the window title gets "! ";
+#   - blocked shows a red mark;
 #   - while another window has the focus, done shows a green dot;
 #   - when the window has the focus again, the done mark goes.
 log="$out/moseygui-status.log"
@@ -1181,19 +1181,6 @@ shot() {
   read -r x y w < <(rect)
   grim -g "$x,$y ${w}x$(($(barh) + 40))" "$out/moseygui-status-$1.png"
 }
-# swaytitle: the window title that sway shows, as a taskbar does.
-# The shell's prompt sets the title too, so only the prefix is checked.
-swaytitle() { swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(.pid? == $pid) | .name'; }
-# prefixed PREFIX: sway's title starts with PREFIX, or with none of the
-# prefixes when PREFIX is "".
-prefixed() {
-  local t
-  t=$(swaytitle)
-  case $1 in
-  "") [[ $t != "! "* && $t != "• "* && $t != "× "* ]] ;;
-  *) [[ $t == "$1"* ]] ;;
-  esac
-}
 osc() { printf '%s' "printf '\\033]7501;$1\\033\\\\'"; }
 printf '%s\n' "printf '\\033]0;agent-$n\\007'" "$(osc state=working:app=cargo)" "head -n 1 >/dev/null" \
   "$(osc state=working:app=cargo:progress=40)" "head -n 1 >/dev/null" \
@@ -1202,7 +1189,6 @@ wtype "sh $HARNESS_DIR/status.sh" -k Return
 waitfor "the spinner" markis working
 grep 'keylog: bar mark=' "$log" | tail -1 | grep -q 'progress=none app="cargo" label="Working"' ||
   fail "the spinner's mark: $(grep 'keylog: bar mark=' "$log" | tail -1)"
-waitfor "the title without a prefix" prefixed ""
 shot working
 wtype -k Return
 waitfor "the progress ring" grep -q 'keylog: bar mark=working kind= progress=40 app="cargo"' "$log"
@@ -1214,7 +1200,6 @@ grep 'keylog: bar mark=' "$log" | tail -1 | grep -q 'kind=permission progress=no
 # Left of the "!", inside the circle: Adwaita's accent red.
 r=$(grep 'keylog: bar mark=' "$log" | tail -1 | sed -n 's/.* r=\([0-9]*\)$/\1/p')
 waitfor "the blocked mark's red" markcolour "-$((r / 2))" e62d42
-waitfor "the title with the blocked prefix" prefixed "! "
 shot blocked
 wtype -k Return
 waitfor "prompt after the status script" prompt
@@ -1235,15 +1220,13 @@ waitfor "the blocked mark away" grep -q 'keylog: bar mark=blocked kind=question'
 touch "$HARNESS_DIR/go-done"
 waitfor "the done mark" markis "done"
 waitfor "the done mark's green" markcolour 0 33d17a
-waitfor "the title with the done prefix" prefixed "• "
 shot "done"
 kill "$dragpid" 2>/dev/null || true
 wait "$dragpid" 2>/dev/null || true
 dragpid=""
 waitfor "the focus back on moseygui" focused
-# Seen: the done mark goes, and so does the title's prefix.
+# Seen: the done mark goes.
 waitfor "the done mark seen" markis ""
-waitfor "the title after the done mark" prefixed ""
 wtype -k Return
 waitfor "prompt after the away script" prompt
 wtype "exit" -k Return
