@@ -87,6 +87,27 @@ if "$script" 0.206.174 "$work/gui2" >/dev/null 2>&1; then
     fail "a SHA256SUMS with moseygui twice: accepted"
 fi
 
+# The android/arm64 line gives an "android" key with the SRI hash of
+# v0.541.362's real asset (e151b0b5…, as nix hash convert gives it), and
+# leaves the assets as they were.
+cp "$work/SHA256SUMS" "$work/android"
+echo 'e151b0b5dbb5dd0bce454de7f77fbc2e93fc17742d78393e954a62d17548e5cb  mosey-0.206.174-android-arm64' >>"$work/android"
+if ! "$script" 0.206.174 "$work/android" >"$work/got-android.json"; then
+    fail "a SHA256SUMS with android-arm64: refused"
+elif ! grep -qF '"android": {' "$work/got-android.json" ||
+    ! grep -qF '"url": "https://github.com/danielbodart/mosey/releases/download/v0.206.174/mosey-0.206.174-android-arm64",' "$work/got-android.json" ||
+    ! grep -qF '"hash": "sha256-4VGwtdu13QvORU3n93+8LpP8F3QteDk+lUpi0XVI5cs="' "$work/got-android.json"; then
+    fail "a SHA256SUMS with android-arm64: no android entry with its URL and hash"
+fi
+if ! diff <(head -n 19 "$work/want.json") <(head -n 19 "$work/got-android.json") >/dev/null; then
+    fail "a SHA256SUMS with android-arm64: the assets changed"
+fi
+cp "$work/android" "$work/android2"
+echo 'e151b0b5dbb5dd0bce454de7f77fbc2e93fc17742d78393e954a62d17548e5cb  mosey-0.206.174-android-arm64' >>"$work/android2"
+if "$script" 0.206.174 "$work/android2" >/dev/null 2>&1; then
+    fail "a SHA256SUMS with android-arm64 twice: accepted"
+fi
+
 if [ $failures -gt 0 ]; then
     exit 1
 fi

@@ -84,4 +84,22 @@ done
 if [ -n "$gui" ]; then
     printf ',\n  "gui": {\n%s\n  }' "$gui"
 fi
+
+# The android/arm64 asset (D10 as amended 2026-11-22), for a client in
+# Termux, under "android": Android's loader runs only a position-
+# independent file, so a phone needs this asset, not linux-arm64's.
+# No Nix system builds for Android, so the flake makes no package of it;
+# the key is for a script that puts the release on a phone (nix-config's
+# dan-phone-ssh). A release from before it has no such line, and then no
+# "android" key.
+name="mosey-$version-android-arm64"
+mapfile -t hex < <(awk -v n="$name" '$2 == n || $2 == "*" n { print $1 }' "$sums")
+if [ ${#hex[@]} -gt 0 ]; then
+    if [ ${#hex[@]} -ne 1 ] || ! [[ ${hex[0]} =~ ^[0-9a-f]{64}$ ]]; then
+        echo "release-json: want one sha256 for $name in $sums, found ${#hex[@]}" >&2
+        exit 1
+    fi
+    printf ',\n  "android": {\n    "aarch64": {\n      "url": "https://github.com/danielbodart/mosey/releases/download/v%s/%s",\n      "hash": "%s"\n    }\n  }' \
+        "$version" "$name" "$(sri "${hex[0]}")"
+fi
 printf '\n}\n'
