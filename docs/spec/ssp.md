@@ -1173,38 +1173,57 @@ start   uvarint   = from.Len(): the index of the first event below
 n       uvarint   = s.Len() − from.Len()
 n times:
   kind  u8        bit 7 set: a receiver that does not know it may ignore it
-  len   uvarint   the body's length, 1 .. MaxKeyEvent
-  body  len bytes
+  len   uvarint   the body's length, 1 .. MaxKeyEvent + 4
+  body  len bytes: uvarint(c), c bytes of critical fields, then the
+                  optional fields, then a tail (versioning.md §8)
 ```
 
 Every event is a kind, a length and a body (`versioning.md` §2), so a
 receiver can step over one it does not know:
 
-| kind | event | body | Critical | Why critical or not |
-|---|---|---|---|---|
-| `0x01` | keys | the bytes for the pty, 1..`MaxKeyEvent` | yes | it is the user's input: dropping it would lose keystrokes |
-| `0x02` | resize | cols uvarint (1 .. 65535), rows uvarint (1 .. 65535), exactly filling the body | yes | it instructs: the pty and the emulator take the size (D23) |
-| `0x03`–`0x7F` | | unknown: an error | yes | |
-| `0x80`–`0xFF` | | unknown: an event that does nothing | no | |
+| kind | event | critical fields | optional fields | body now (was) | Critical | Why critical or not |
+|---|---|---|---|---|---|---|
+| `0x01` | keys | the bytes for the pty: uvarint length, 1..`MaxKeyEvent`, then the bytes | none | 2 B more: `c` and the length (3 or 4 above 127 bytes) | yes | it is the user's input: dropping it would lose keystrokes |
+| `0x02` | resize | cols uvarint (1 .. 65535), rows uvarint (1 .. 65535) | none | 1 B more | yes | it instructs: the pty and the emulator take the size (D23) |
+| `0x03`–`0x7F` | | | | | yes | unknown: an error |
+| `0x80`–`0xFF` | | | | | no | unknown: an event that does nothing |
+
+The fields of an event have a critical section, then an optional
+section (`versioning.md` §8, Dan, 2026-12-06):
+
+- Every field of keys and resize is critical: each is an instruction.
+- A `c` longer than the critical fields the receiver knows is a
+  critical field from a later release. Both events are critical, so
+  the diff is then refused, as for an unknown critical kind. A `c`
+  shorter than the known fields, or past the body, is refused too.
+- The bytes after the fields the receiver knows are the tail. The
+  receiver skips them. The event's own bound holds them.
+- A keystroke costs 2 bytes more. S5's typist and §9.2's 40-byte floor
+  must be measured again: §9.2's session sent keystrokes at 26, 30 and
+  36 bytes, so the largest is then 38, inside 40 [derived, to be
+  measured when the code lands].
 
 An unknown event that may be ignored is still an event: it takes its
 index, so the two ends number the stream alike and `InputConsumed`
 means the same on both, and its encoded size counts toward what is
 pending and kept like any other (below). It does nothing when the
 server reaches it. Its body is bounded like a key event's,
-`MaxKeyEvent`, and the count of events of every kind by
+`MaxKeyEvent` + 4 [derived: a key event's body, its `c` and its
+length, at most 2 bytes each], and the count of events of every kind by
 `MaxDiffEvents`.
 
 **Apply** to receiver `r`, validating all of it before appending anything:
 `start == r.Len()` (SSP applies a diff only to the version it was made
 from, so anything else is a bug or an attack); `n ≤ MaxDiffEvents`; every
-length in range and in shortest form; every known event's fields in
-range and in shortest form, and filling its body exactly; no unknown
-critical kind; the whole diff at most `MaxDiffBytes`; no bytes left
-over. Then append the n events. The fuzz target checks
-`versioning.md` §7: an unknown event that may be ignored appends one
-event that does nothing and changes nothing else, and an unknown
-critical one refuses the diff with the stream unchanged.
+length in range and in shortest form; every known event's `c` equal to
+its known critical fields, and its fields in range and in shortest
+form, within its body (a tail is skipped); no unknown critical kind;
+the whole diff at most `MaxDiffBytes`; no bytes left over. Then append
+the n events. The fuzz target checks `versioning.md` §7: an unknown
+event that may be ignored appends one event that does nothing and
+changes nothing else, and an unknown critical one refuses the diff with
+the stream unchanged; a tail on a known event changes nothing, and a
+longer `c` refuses the diff with the stream unchanged.
 
 **Equal** compares `Len()`: two streams of one session with the same
 length hold the same events, because events are only ever appended.

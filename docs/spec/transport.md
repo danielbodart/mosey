@@ -74,7 +74,7 @@ not expect in its current state, without reply.
 | Type | Name | Direction | Size (UDP payload) | Status |
 |---|---|---|---|---|
 | `0x00` | | | | never assigned, so a zeroed buffer never parses |
-| `0x01` | msg1 | client → server | 1173–1200 B | slice 1 |
+| `0x01` | msg1 | client → server | 1176–1200 B | slice 1 |
 | `0x02` | msg2 | server → client | 1147–1180 B | slice 1 |
 | `0x03` | | | | reserved, unassigned |
 | `0x04` | data | both | 30–1232 B | slice 1 |
@@ -285,7 +285,7 @@ offset  size   field
 14      1120   enc1             ENCAP to s_S
 1134    L+16   c1               EncryptAndHash(hello_c)      L = hello length, 1..34 (§3.6)
 1150+L  16     mac1
-total   1166+L                  1167..1200 bytes; 1173 and up from this build
+total   1166+L                  1167..1200 bytes; 1176 and up from this build
 ```
 
 The client builds it:
@@ -312,7 +312,9 @@ mac1 = HMAC(K_mac1, hdr1 || enc1 || c1)[0:16]
 
 Inside `c1` and `c2`, encrypted. The grammar is ours and deliberately
 small, so msg1 fits in 1200 bytes. After the protocol byte it is a list
-of elements, each a type, a length and a value (`versioning.md` §2):
+of elements, each a type, a length and a value (`versioning.md` §2).
+Each value has a critical section, then an optional section
+(`versioning.md` §8, Dan, 2026-12-06):
 
 ```
 offset  size  field
@@ -322,8 +324,12 @@ offset  size  field
                 type   1 byte, 0x01..0xFF (0x00 is never assigned, so a zeroed
                        hello never parses); bit 7 set: a peer that does not know
                        it may ignore it
-                len    1 byte
-                value  len bytes
+                len    1 byte, 1..33
+                value  len bytes:
+                  c         1 byte: the length of the critical fields
+                  critical  c bytes
+                  optional  the optional fields, then a tail of fields
+                            from a later release, to the end of the value
 total         at most MaxHello = 34 bytes
 ```
 
@@ -333,11 +339,32 @@ cannot go on. `MaxHello` = 34 [derived: msg1 is 1166 bytes besides the
 hello (§3.5), and 1200 − 1166 = 34, so a hello of any elements keeps
 msg1 within `wire.MaxHandshake`].
 
-| Type | Element | Value | Mandatory | Critical | Why critical or not |
-|---|---|---|---|---|---|
-| `0x01` | attach | 1 byte: the attach mode, `0` = exclusive (D26); 1..255 reserved | mandatory | yes | it changes what attaching does to every other client of the session (D26) |
-| `0x02` | channels | 1..16 bytes: channel types, strictly increasing | mandatory | yes | it decides which frames the connection carries (D15); a peer that ignored it could neither refuse an unwanted agent channel nor offer one |
-| `0x81` | features | 1..16 bytes: feature codes (`versioning.md` §4), strictly increasing | optional | no | a peer that does not know it advertises nothing, so it is sent nothing that needs a feature |
+| Type | Element | Critical fields | Optional fields | Value now (was) | Mandatory | Critical | Why critical or not |
+|---|---|---|---|---|---|---|---|
+| `0x01` | attach | `byte mode`: the attach mode, `0` = exclusive (D26); 1..255 reserved | none | `01 00`, 2 B (1) | mandatory | yes | it changes what attaching does to every other client of the session (D26) |
+| `0x02` | channels | `byte n`, 1..16, then `n` channel types, strictly increasing | none | `n + 2` B (`n`) | mandatory | yes | it decides which frames the connection carries (D15); a peer that ignored it could neither refuse an unwanted agent channel nor offer one |
+| `0x81` | features | none | `byte n`, 1..16, then `n` feature codes (`versioning.md` §4), strictly increasing | `n + 2` B (`n`) | optional | no | a peer that does not know it advertises nothing, so it is sent nothing that needs a feature |
+
+The fields inside each element follow `versioning.md` §8.2:
+
+- **The critical length.** A value whose `c` is longer than the critical
+  fields this parser knows has a critical field from a later release.
+  In attach and channels, which are critical elements, that refuses
+  the hello, as an unknown critical element does (below). In features,
+  it drops the element, as if it were unknown. A `c` shorter than the
+  known critical fields, or longer than the value, is malformed.
+- **The tail.** After the fields this parser knows, the rest of the
+  value is skipped and changes nothing. MaxHello bounds it.
+- **Values.** The attach mode is a critical field: a mode the server
+  does not take refuses the hello (policy, below). The channel types
+  and the feature codes are offers. A type or a code that a side does
+  not know is not in its answer: that is the intersection, not a
+  refusal (`versioning.md` §8.2, rule 5).
+- **Size.** This build's client hello is 10 bytes with the terminal
+  alone, and 11 with the agent too (was 7 and 8): the protocol byte;
+  attach `01 02 01 00`; channels `02 03 02 01 00` or
+  `02 04 03 02 00 01`. Of MaxHello's 34 bytes, 23 are left for later
+  elements (26 before).
 
 - **Unknown elements.** An element whose type the parser does not know is
   skipped when bit 7 of the type is set. When it is clear, the hello is
@@ -345,14 +372,17 @@ msg1 within `wire.MaxHandshake`].
   is bounded by the hello's own `MaxHello`, which is checked first, so an
   unknown element costs no more than a known one could.
 - **Canonical.** Types strictly increasing, so no element repeats; no
-  element of length 0; a known element exactly as `MarshalHello` writes
-  it. `ParseHello` refuses a hello over `MaxHello`, one whose last element
-  overruns it, a `protocol` of 0, a missing mandatory element, a count of
-  channel types or features of 0 or over 16, and values not strictly
-  increasing. Anything it accepts re-encodes to the same bytes less its
-  unknown elements; its fuzz target checks that, and that an unknown
-  element with bit 7 set changes nothing while one with it clear is
-  refused (`versioning.md` §7).
+  element of length 0; the known part of a known element exactly as
+  `MarshalHello` writes it. `ParseHello` refuses a hello over
+  `MaxHello`, one whose last element overruns it, a `protocol` of 0, a
+  missing mandatory element, a `c` past its value, a count of channel
+  types or features of 0 or over 16, a count past its section, and
+  values not strictly increasing. Anything it accepts re-encodes to the
+  same bytes less its unknown elements and its tails. Its fuzz target
+  checks that, that an unknown element with bit 7 set changes nothing
+  while one with it clear is refused, and that a tail changes nothing
+  while a longer `c` refuses attach or channels and drops features
+  (`versioning.md` §7).
 - It does **not** refuse unknown channel types, feature codes or attach
   modes: those are policy, checked by the handshake after parsing, so
   that the parser stays the same as the registries grow.
@@ -431,7 +461,7 @@ offset  size   field
 6       4      idx_C            echoed from msg1
 10      1120   enc2             ENCAP to s_C
 1130    L+16   c2               EncryptAndHash(hello_s)      L = hello length, 1..34 (§3.6)
-total   1146+L                  1147..1180 bytes
+total   1146+L                  1147..1180 bytes; 1156 and up from this build
 ```
 
 The server, continuing from its copy of the state after `c1`:
@@ -704,7 +734,7 @@ The kind is the first byte of the plaintext. These match `transport.Kind`.
 | `0x05` | PATH_CHALLENGE | 8 random bytes | 38 | any live receive key | slice 1 |
 | `0x06` | PATH_RESPONSE | the 8 bytes of a challenge | 38 | any live receive key | slice 1 |
 | `0x07` | CHAFF | sent as zeros, received as any bytes | 30–1232 | any live receive key | chaff slice: `ssp.md` §9.1 |
-| `0x08` | CHANNEL | a stream frame of `agent.md` §5.1: stream id (u32 LE) ‖ op ‖ fields ‖ zero padding, 6–1202 B | 64–1232 | any live receive key | agent slice (D15, D25); §4.4 |
+| `0x08` | CHANNEL | a stream frame of `agent.md` §5.1: stream id (u32 LE) ‖ op ‖ fields ‖ zero padding, 7–1202 B | 64–1232 | any live receive key | agent slice (D15, D25); §4.4 |
 | `0x09` | REVOKED | §8.3 | 45 or 57; 47–121 with a name | any live receive key | slice 1; fires from the resume slice (D26) |
 | `0x0A` | END | 1 B: why (`0x01` the shell exited, `0x02` the client detached; any other value still ends the connection) | 31 | any live receive key | slice 1, added at integration (§8.4) |
 | `0x0B`–`0xFF` | | | | | reserved |
@@ -1491,9 +1521,12 @@ Beyond the general rules in `architecture.md` §6:
 - **Must-ignore** (`versioning.md` §7): a client hello with an unknown
   element of bit 7 set handshakes exactly as without it; one with bit 7
   clear gets the refusal hello, Dial fails at once with
-  `ErrIncompatible`, and the server never confirms the pending.
+  `ErrIncompatible`, and the server never confirms the pending. A tail
+  on attach, channels or features handshakes exactly as without it; a
+  longer `c` on attach or channels gets the refusal hello, and on
+  features is as if features were absent (§3.6).
 - **Sizes.** msg1 with today's hello (1 or 2 channels, no features) is
-  1173 or 1174 bytes, and with a 34-byte hello 1200; msg2 1147 to 1180;
+  1176 or 1177 bytes, and with a 34-byte hello 1200; msg2 1147 to 1180;
   each INIT part 642; REKEY_RESP 1154; KEEPALIVE 31;
   PATH_CHALLENGE and PATH_RESPONSE 38; a full TERMINAL packet 1232. No
   handshake or rekey message over 1200.

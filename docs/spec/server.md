@@ -528,6 +528,31 @@ this framing. What the messages carry is open:
 - `ClientLine`, `Ready` and the greeting carry lines of
   `bootstrap.md` §6.1's grammar, which gain fields without a new number
   (`versioning.md` §6).
+- `Failed`, `Hangup` and `HangupIfIdle` have binary bodies, and each
+  body has a critical section, then an optional section
+  (`versioning.md` §8, Dan, 2026-12-06):
+
+  ```
+  message = type varint(c) critical optional tail
+  ```
+
+  | type | message | critical fields | optional fields | length now (was) |
+  |---|---|---|---|---|
+  | 0x42 | Failed | none | the text: a varint length, 1..512, then that many bytes, each 0x20–0x7E | 4..516 (2..513) |
+  | 0x43 | Hangup | none | none | 2 (1) |
+  | 0x44 | HangupIfIdle | credential id (8) | none | 10 (9) |
+
+  - The credential id is critical: it restricts the hangup to the
+    session that this credential holds. The text of `Failed` only
+    describes.
+  - A `c` longer than the critical fields the receiver knows is a
+    critical field from a later release. The message is then refused:
+    the receiver closes the connection, as for an unknown critical type.
+    A `c` shorter than the known fields is malformed.
+  - The bytes after the fields the receiver knows are the tail. It skips
+    them. §3.1's `MaxMessage` bounds them.
+  - `ClientLine` and `Ready` stay as they are: each body is one line,
+    open by its grammar, so it has no sections.
 - **New message types** come from 0x45 to 0x4F, and bit 3 of the type
   says whether a peer that does not know one may ignore it
   (`versioning.md` §3):
@@ -1000,15 +1025,17 @@ from stdin including its `\n`, 1..`MaxClientLine` bytes.
 **0x41 Ready** (spawner → launcher): type, then the credential line,
 as `Credential`.
 
-**0x42 Failed** (spawner → launcher): type, then 1..512 bytes, each
-0x20–0x7E.
+**0x42 Failed** (spawner → launcher): type, `c` = 0, then the text as
+a varint length, 1..512, and that many bytes, each 0x20–0x7E. Then a
+tail, which is skipped (§2.8).
 
-**0x43 Hangup** (launcher → spawner, on the attach socket only): type
-only. Length 1. `mosey -kill` (`bootstrap.md` §9.5): the spawner hangs the
+**0x43 Hangup** (launcher → spawner, on the attach socket only): type,
+then `c` = 0. Length 2, and more with a tail (§2.8). `mosey -kill` (`bootstrap.md` §9.5): the spawner hangs the
 shell up as for the idle timeout (§2.4) and closes the connection.
 
 **0x44 HangupIfIdle** (launcher → spawner, on the attach socket only):
-type, then credential id (8). Length 9. Local `mosey -close-if-idle`
+type, `c` = 8, then credential id (8), a critical field. Length 10, and
+more with a tail (§2.8). Local `mosey -close-if-idle`
 (`bootstrap.md` §2.2): if the session is still held by that credential
 (or was last held by it, with no takeover in flight) and the shell is
 idle (`pty.SessionIdle`: foreground process group is the shell's pid and

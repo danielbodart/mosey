@@ -1398,8 +1398,15 @@ value  = 1*(%x21-7E)                 ; printable ASCII, no space
 - **Stable** (D8 V1, `versioning.md` §5). The number names the grammar
   above and the mandatory fields of each line, and nothing more. A new
   field is optional, and `versioning.md` §3 decides if it is critical. A
-  new value of a known field is a new field, or a feature
-  (`versioning.md` §4). Neither changes the number. No line carries a
+  new value of a critical field is a new field, or a feature
+  (`versioning.md` §4). Neither changes the number.
+- **Unknown values** (`versioning.md` §6, §8.2 rule 5; Dan,
+  2026-12-06). A field without `!` whose values are an open set reads a
+  value that it does not know as "unknown". It never refuses the line.
+  Each such field says so below, with the grammar of the values that a
+  later release may send, and what "unknown" means. For the round trip,
+  a field with an unknown value counts as an unknown field. A field
+  with `!` refuses an unknown value, as before. No line carries a
   software version, and nothing compares one (Dan, 2026-11-15: "when I use
   SSH I don't really worry about the version stuff").
 
@@ -1452,7 +1459,8 @@ cmdtext = typetext
 fgtext  = 1..48 bytes of UTF-8, no control character (Unicode Cc)
 cwdtext = 1..192 bytes of UTF-8, no control character (Unicode Cc)
 titletext = 1..128 bytes of UTF-8, no control character (Unicode Cc)
-pstate  = "idle" / "working" / "done" / "blocked" / "error"
+pstate  = 1*16(%x61-7A)              ; an open set (§6.1): "idle" / "working" / "done"
+                                    ; / "blocked" / "error" now; any other word is unknown
 papp    = 1*32(ALPHA / DIGIT / "_" / "." / "+" / "-")
 hostname = label *("." label)       ; 1..63 bytes in all (RFC 1123 §2.1)
 label   = (ALPHA / DIGIT) [*(ALPHA / DIGIT / "-") (ALPHA / DIGIT)]
@@ -2246,9 +2254,9 @@ aproto       = dec              ; the attach protocol the spawner speaks,
 | `since` | `dec`: unix seconds of the last change of state | mandatory | no | it describes. R1 orders detached sessions by it, but never takes one that it would not otherwise take |
 | `started` | `dec`: unix seconds the session started | mandatory | no | it describes |
 | `!state` | `new` / `attached` / `detached` | mandatory | yes | it restricts: `auto` takes only a detached session, and never steals an attached one (D8 R1) |
-| `status` | `pstate` (§6.2): the state of the program status record that a pane shows | optional | no | it describes, for `-list` |
+| `status` | `pstate` (§6.2): the state of the program status record that a pane shows. An open set: a word that the launcher does not know is an unknown state | optional | no | it describes, for `-list` |
 | `status-app` | `papp` (§6.2): that record's app | optional | no | it describes, for `-list`. It is present only with `status` |
-| `status-progress` | `dec`, 0..100: that record's progress | optional | no | it describes, for `-list`. It is present only with `status` `working` or `blocked` |
+| `status-progress` | `dec`, 0..100: that record's progress | optional | no | it describes, for `-list`. It is present only with `status` `working`, `blocked`, or an unknown state |
 | `title` | `b64text` of a `titletext` (§6.2): the terminal's title | optional | no | it describes, for `-list` |
 
 The states:
@@ -2333,7 +2341,19 @@ becomes `?`, and it cuts the title at its end to `MaxTitle` = 128 bytes,
 with `…` [choice: about 40 runes of any script, more than `-list`
 shows]. Each field is absent when no program set one. A `status-app` or
 a `status-progress` without a `status`, or a `status-progress` with
-another state, makes the greeting not canonical, as a bad `fg` does.
+another known state, makes the greeting not canonical, as a bad `fg`
+does.
+
+**An unknown state.** A later release can add a state to OSC 7501, and
+then to `status`. A launcher that does not know the word reads the
+state as unknown (§6.1, Dan, 2026-12-06: "map an unknown word to
+unknown"). It never refuses the greeting for it. It keeps
+`status-app`, and `status-progress` if it is 0 to 100, because it
+cannot tell if the state takes a progress. A lister does not pass an
+unknown state on: its ListLine for that session has no `status`,
+`status-app` or `status-progress`. Thus a ListLine never carries a
+state that the lister does not know. A client of an older build than
+the lister can still get one, and reads it as unknown (§9.4).
 
 **Stable** (D8 V1, `versioning.md` §5). `aproto` is the one number of the
 attach protocol that the session's spawner speaks (`server.md` §2.8: the
@@ -2755,10 +2775,10 @@ list-line = "MOSEY-LIST" SP "1" *(SP field) LF     ; §6.1, fields in key order
 | `peer` | `addrport`: the greeting's `peer` | optional | no | as `cmd` |
 | `peer-host` | `hostname` (§6.2): the greeting's `peer-host`, only with `peer` | optional | no | as `cmd` |
 | `since` | `dec`: unix seconds of the last change of state | mandatory | no | as `cmd` |
-| `state` | `new` / `attached` / `detached` | mandatory | no | as `cmd` |
-| `status` | `pstate`: the greeting's `status` | optional | no | as `cmd` |
+| `state` | `1*16(%x61-7A)`, an open set: `new` / `attached` / `detached` now. A word that the client does not know is an unknown state | mandatory | no | as `cmd` |
+| `status` | `pstate`: the greeting's `status`. An open set, as there | optional | no | as `cmd` |
 | `status-app` | `papp`: the greeting's `status-app`, only with `status` | optional | no | as `cmd` |
-| `status-progress` | `dec`, 0..100: the greeting's `status-progress`, only with `status` `working` or `blocked` | optional | no | as `cmd` |
+| `status-progress` | `dec`, 0..100: the greeting's `status-progress`, only with `status` `working`, `blocked` or an unknown state | optional | no | as `cmd` |
 | `title` | `b64text` of a `titletext`: the greeting's `title` | optional | no | as `cmd` |
 
 The number is that of the bootstrap lines (§6.1). The client checks it
@@ -2802,8 +2822,10 @@ The columns:
   last 32 runes with `…` before [choice: a program's name whole and
   enough of a path's end to tell sessions apart, so a row stays one
   line].
-- `STATUS` shows `status`. With a `status-progress`, it adds a space,
-  the number and `%`. With a `status-app`, it adds a space and the app in
+- `STATE` shows `state`, and `?` for a state that the client does not
+  know. The line still shows: the list only describes (§6.1).
+- `STATUS` shows `status`, and `?` for a state that the client does not
+  know. With a `status-progress`, it adds a space, the number and `%`. With a `status-app`, it adds a space and the app in
   brackets, cut to 16 runes. For example: `working 40% (cargo)`,
   `blocked (claude)`, `done`.
 - `TITLE` shows `title`, cut to 40 runes with `…` after [choice: when the

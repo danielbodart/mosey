@@ -35,7 +35,12 @@ compatibility work is done for the builds from before it):
   receiver first advertises the **feature** by name (§4);
 - each layer keeps one protocol number, all of them **1**, and it now
   names only the envelope: the framing that lets elements be found and
-  skipped (§5).
+  skipped (§5);
+- inside an element, the fields are open in the same way: a binary
+  element has a section of critical fields, then a section of optional
+  fields that a receiver may skip, and in an optional field a value the
+  receiver does not know means "unknown", never a refusal (§8, Dan,
+  2026-12-06).
 
 Prior art for the shape: X.509 v3 extensions, each with a critical flag
 that a relying party must refuse when it cannot process the extension
@@ -56,6 +61,11 @@ offered [RFC 8446 §4.2].
 | **critical** | an element that a receiver which does not know it must not ignore: it refuses the message (§3) |
 | **optional / mandatory** | whether a sender may leave the element out; a missing mandatory element is refused |
 | **feature** | a named capability a receiver advertises, so a sender knows it may send the elements that belong to it (§4) |
+| **field** | one part of an element's body: a byte, a varint, a string, a list (§8) |
+| **critical section** | the first part of a binary element's body, after its critical length: the fields a receiver must know to use the element (§8) |
+| **optional section** | the part after the critical section: the fields a receiver may skip, then the tail (§8) |
+| **tail** | the bytes after the last optional field that a receiver knows: fields of a later release, skipped unread (§8) |
+| **open set** | the values of a field that a later release may add to: an enumeration, or the bits of a flags byte. A closed field (a count, a bound, a boolean, free text) has no new values (§8) |
 
 ## 2. Must-ignore by default
 
@@ -66,7 +76,9 @@ offered [RFC 8446 §4.2].
    length without costing the format its purpose (the screen diff's cell
    ops, `screen.md` §5.1), those codes are the **core**: part of the
    envelope, all critical, and only the protocol number can add one.
-   Everything outside the core is length-prefixed.
+   Everything outside the core is length-prefixed. Inside a binary
+   element, every field carries its own size too, so that a receiver
+   can find where the fields it knows end (§8).
 2. **Unknown and not critical: dropped.** The receiver steps over it and
    acts as if it had not been there. It changes no state of the
    receiver's, and it is dropped **before** any state changes, as part of
@@ -78,7 +90,9 @@ offered [RFC 8446 §4.2].
 4. **Known elements are validated in full**, as before: every bound and
    every grammar, and a known element whose critical marking is not the
    one its spec gives is refused (a sender bug, and the encoding stays
-   canonical).
+   canonical). Two things inside a known element are not errors: a tail,
+   and a value of an open set in an optional field that the receiver
+   does not know (§8).
 5. **The whole message is validated before anything changes.** Unknown
    elements do not relax this (CLAUDE.md: hostile input is validated in
    full before any state changes).
@@ -151,9 +165,13 @@ understands first, and the sender sends only what was advertised:
 - **When a feature is needed.** For an element whose refusal would cost
   more than a message (a screen diff refused ends the session, `screen.md`
   §5.9), for anything in a format with no critical marking (a transport
-  frame kind, `transport.md` §4.2), and for a new value of a known
-  element (a new attach mode, a new channel type), which a receiver of
-  the element would refuse.
+  frame kind, `transport.md` §4.2), and for a new value of a critical
+  field (a new attach mode), which a receiver of the element would
+  refuse. A new critical field in a critical element is refused in the
+  same way (§8), so it needs a feature too. A new value of an optional
+  field, a new optional field and a new critical field in an element
+  that may be ignored need no feature: a receiver reads "unknown",
+  skips the tail, or drops the element (§8).
 - **Where it is advertised.** In the handshake hello (`transport.md`
   §3.6): each side lists the features it understands, and the server's
   answer is the intersection, as for channel types (D15). Bootstrap and
@@ -208,6 +226,11 @@ does. A release changes MAJOR for other reasons too, such as a
 command-line option that goes. Tied to MAJOR, the protocol number
 would refuse peers that work.
 
+The layout of a binary element's body (§8: the critical length, then
+the critical section, then the optional section) is part of the
+envelope of each layer that has one. It changes only with that layer's
+number.
+
 `mosey --serve=protocol` prints the bootstrap number and the hello's:
 `1 1` (`bootstrap.md` §4.7.2). A mismatch still fails with one line
 naming both numbers ("dan-desktop's mosey speaks protocol 2; this mosey
@@ -261,6 +284,16 @@ LF       = %x0A
   if marshalling what it parsed gives back the line without its unknown
   fields: the round trip of known fields. Unknown fields without `!` are
   dropped; an unknown field with `!` refuses the line.
+- **Unknown values** (§8.2, rule 5). A line field has no sections: its
+  key already says if it is critical, and a new field is a new key. Only
+  the value rule applies. A field whose values are an open set says so
+  in its spec, and gives the grammar of the values a later release may
+  send (for example `1*16(%x61-7A)`). In a field without `!`, a value in
+  that grammar that the parser does not know reads as "unknown", as the
+  field's spec says. It never refuses the line. For the round trip, the
+  field counts as an unknown field. In a field with `!`, an unknown
+  value refuses the line, as before. A value outside the grammar is
+  malformed in either case.
 - **Booleans** are `yes`; a false flag is absent. Binary values are
   base64url without padding, decoded strictly (`bootstrap.md` §6.1).
 
@@ -277,3 +310,178 @@ checks, besides what it checked before:
    is as it was.
 3. **Known elements round-trip**: what is accepted re-encodes, without
    its unknown elements, to the same bytes, and parses back the same.
+4. **Inside an element, the known part round-trips, and an unknown
+   optional value or tail changes nothing** (§8):
+   - a tail of any bytes, added to the optional section of a known
+     element within its bound, gives the same result as the element
+     without it;
+   - a known value of an open set in an optional field, replaced by one
+     the receiver does not know, gives the same result as the field's
+     "unknown";
+   - a critical length made longer, with bytes added to the critical
+     section, refuses the message with nothing changed when the element
+     is critical, and drops the element with nothing changed when it may
+     be ignored;
+   - what is accepted re-encodes, without its tails and with "unknown"
+     for each unknown value, to bytes that parse back the same.
+
+## 8. Inside an element: a critical section, then an optional one
+
+**The decision.** Dan, 2026-12-06. STATUS, a property op that may be
+ignored, refused the whole diff for a program state that the client did
+not know, and a refused diff ends the session (`screen.md` §4.11, §5.9;
+fixed for STATUS alone in bd6cafd). Dan chose "definitely A": in an
+element a receiver may ignore, an unknown value of a set means
+"unknown", never a refusal, and bytes after the known fields are
+skipped. Then the shape: "the optional things always come at the end
+... you'd have a section of criticals and new criticals would get
+appended on the end, but optionals would then be in another section and
+again new optionals would come on the end, but they can then be
+skipped." And: "this is an important change ... even if we don't do
+other things, this is a change that we need to land." No protocol
+number changes. There are no users, so this is as if designed from the
+start (§0).
+
+§2 and §3 make each element open: a receiver can skip an element it
+does not know. This section makes each element's body open in the same
+way: a later release can add a field to an element that an older
+receiver knows.
+
+### 8.1 The layout
+
+Every binary element body has this layout:
+
+```
+body      = varint(c) critical optional
+critical  = c bytes: the critical fields, in the order the spec gives
+optional  = the optional fields, in the order the spec gives, then the tail
+tail      = 0 or more bytes, to the end of the body: fields of a later release
+```
+
+The binary elements are these. Each format's spec has the table of
+fields:
+
+| format | element | its body is | where |
+|---|---|---|---|
+| hello | each element | its value | `transport.md` §3.6 |
+| attach socket | `Failed`, `Hangup`, `HangupIfIdle` | what follows the type | `server.md` §2.8, §3.3 |
+| screen diff | each property op | its body | `screen.md` §5.4 |
+| screen diff | each STATUS record | the record after its length | `screen.md` §5.6 |
+| userinput | each event | its body | `ssp.md` §10.1 |
+| channel frame | each op | what follows the op, padding included | `agent.md` §5.1 |
+
+Not in the list, and not changed:
+
+- the screen diff's core ops (§2 item 1): fixed codes with no length,
+  part of the envelope;
+- SSP's datagram and instruction headers, the transport's frame kinds
+  and the private IPC: closed formats (§3, §5);
+- `ClientLine` (0x40) and `Ready` (0x41) on the attach socket: each body
+  is one text line, which is open by §6.
+
+### 8.2 The rules
+
+1. **Every field is self-delimiting.** It is a fixed number of bytes, a
+   varint, or a length or a count before its bytes. No field takes "the
+   rest of the body", because a later field must be able to follow it.
+   A list of records carries a count, and each record a varint length
+   (rule 7).
+2. **New fields go at the end of their section.** A new critical field
+   goes after the last critical field, and a new optional field after
+   the last optional field. A field is never moved, removed or put
+   between two others.
+3. **The critical length.** `c` is a minimal varint. It is compared with
+   the bytes left in the body before it is used, and before it becomes
+   an `int`. Then the receiver reads the critical fields it knows:
+   - they fill exactly `c` bytes: it reads them;
+   - they fill fewer than `c` bytes: the element has a critical field
+     that the receiver does not know. The receiver refuses it (rule 6)
+     and reads no more of it;
+   - `c` ends before them: if `c` ends just after a field that protocol
+     1 defines, the fields after it, all added later, are absent. Else
+     the element is malformed.
+4. **The optional section.** The receiver reads the optional fields it
+   knows, in order. A field added after protocol 1 is absent when the
+   body ends before it. The bytes after the last field it knows are the
+   tail. The receiver skips the tail and reads none of it. The tail has
+   no bound of its own: the element's bound holds it, and that bound is
+   checked before the body is read. So a tail costs no more than an
+   unknown element could.
+5. **Values.** Each field's spec says if its values are an open set or
+   closed. Dan, 2026-12-06: "an unknown value of a set means unknown,
+   never a refusal".
+   - In an optional field, a value of an open set that the receiver
+     does not know reads as "unknown". The field's spec says what
+     "unknown" is. Usually it is the value of a field that says
+     nothing: no kind, no progress, the default shape. Unknown bits of a
+     flags byte read as 0. It is never a refusal.
+   - In a critical field, an unknown value is refused (rule 6), as
+     before. One kind of field is not refused: an offer that the
+     receiver answers with the part it takes, as the hello's channel
+     types (`transport.md` §3.6). A value it does not know is not in
+     its answer.
+   - A closed value out of its range is malformed in either section: a
+     varint that is not minimal, a string over its bound, a boolean of
+     2, a value that the spec reserves as never assigned. No release
+     can send it, so it is a sender's bug. It refuses the message, as
+     before (§2 item 4).
+6. **What a refusal is.** An unknown critical field, or an unknown
+   value in a critical field, refuses the smallest thing that a receiver
+   may ignore:
+   - in a critical element: the message, as an unknown critical element
+     does (§3);
+   - in an element that may be ignored: that element alone. It is
+     dropped as an unknown element is (§2 item 2), and changes nothing.
+     A receiver that knows the element, but not its new critical field,
+     then acts as one that does not know the element;
+   - in a record of a list: that record alone. The element keeps its
+     other records.
+
+   An element that is mandatory where it stands (ROOT and HOST in a
+   client's first screen, `screen.md` §5.8) can get no new critical
+   field: a receiver that dropped it would refuse the message for the
+   missing element.
+7. **Records.** A list of records in an element is a varint count, then
+   each record as a varint length and a body of §8.1's layout. The count
+   and each length are bounded before use: the count by the list's
+   bound, each length by the bytes left. A record can then grow as an
+   element does.
+8. **Padded bodies.** A channel frame is padded with zeros to its size
+   (`agent.md` §5.1). Its padding is part of the tail. So an optional
+   field added later must read all zeros as "absent", because a frame
+   from an older sender has zeros where the field goes.
+9. **Canonical.** An encoder writes `c` as the length of the critical
+   fields it writes. It writes every field that protocol 1 defines, and
+   no tail. A receiver checks that what it read re-encodes to the known
+   part of what it got (§7 item 4).
+
+An element that has no critical field still carries `c = 0`, so a later
+release can add one. The cost is one byte for each element, and one or
+two more for each field that took the rest of the body before. Each
+format's spec gives its costs.
+
+**Which fields are critical.** §3's test, for each field: a field is
+critical when a receiver that used the element without it would do
+something the sender did not ask for in a way that matters. A critical
+element can have optional fields (a reason that only describes), and
+an element that may be ignored can have critical fields (a STATUS
+record's state, without which the record cannot be shown).
+
+### 8.3 Prior art
+
+- **Cap'n Proto** structs: a struct pointer gives the sizes of the
+  struct's data and pointer sections. A reader of an older schema
+  ignores the fields past the end of its own. A reader of a newer
+  schema reads a field past the end of a section as its default
+  [Cap'n Proto encoding spec, "Structs"]. Rules 2, 3 and 4 are the same
+  idea, with a critical section in front.
+- **ASN.1 extension marker**: a type written with `...` takes later
+  components after the marker, and an older decoder skips them
+  [ITU-T X.680, extensibility; ITU-T X.691 for the PER encoding]. The
+  tail is the same thing.
+- **QUIC transport parameters**: an endpoint must ignore a transport
+  parameter that it does not support [RFC 9000 §7.4.2]. **TLS**: a
+  server ignores an extension that it does not know in a ClientHello
+  [RFC 8446 §4.2], and GREASE values keep receivers honest about it
+  [RFC 8701]. These are rules for elements (§2). The critical section
+  is X.509's critical flag (§0), moved inside the element.

@@ -15,7 +15,10 @@ using whatever mosey the host has. Since 2026-11-17 (Dan) the protocol
 is open: every element of every format can be skipped by a peer that
 does not know it unless it is marked critical, features are advertised
 by name in the hello, and each number, all of them 1, names only its
-layer's envelope (`versioning.md`).
+layer's envelope (`versioning.md`). Since 2026-12-06 (Dan) the inside of
+each binary element is open too: a critical section, then an optional
+section whose unknown fields are skipped, and an unknown value in an
+optional field means "unknown", never a refusal (`versioning.md` §8).
 
 The interfaces themselves are Go, with doc comments, under `internal/`.
 Changing an exported signature another owner calls means agreeing it with
