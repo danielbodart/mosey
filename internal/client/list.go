@@ -61,6 +61,9 @@ const (
 // as all far-side text does.
 func shownStatus(st bootstrap.ProgramStatus) string {
 	s := st.State.String()
+	if st.Unknown {
+		s = "?" // a state of a later release (bootstrap.md §9.4)
+	}
 	if s == "" {
 		return ""
 	}

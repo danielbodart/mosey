@@ -46,6 +46,10 @@ const (
 	// connection failed, or proto has not heard from it for SilentAfter
 	// (§9.2).
 	SessionDetached
+	// SessionUnknown is a list line's state that this build does not
+	// know: a word of a later release (§9.4, versioning.md §8.2 rule 5).
+	// A greeting's state is critical, so it is never this.
+	SessionUnknown SessionState = 0xff
 )
 
 func (s SessionState) String() string {
@@ -56,6 +60,8 @@ func (s SessionState) String() string {
 		return "attached"
 	case SessionDetached:
 		return "detached"
+	case SessionUnknown:
+		return "?"
 	}
 	return "unknown"
 }
@@ -206,7 +212,7 @@ func ParseSessionLine(line []byte) (SessionLine, error) {
 	if s.State, err = parseState(f); err != nil {
 		return SessionLine{}, err
 	}
-	if s.Status, s.Title, err = parseProgram(p); err != nil {
+	if s.Status, s.Title, err = parseProgram(&p); err != nil {
 		return SessionLine{}, err
 	}
 	if err := p.canonical(MarshalSessionLine(s), "session"); err != nil {
@@ -264,6 +270,10 @@ type ProgramStatus struct {
 	HasProgress bool
 	// App is the record's app or its nearest ancestor's, or "".
 	App string
+	// Unknown says the state is a word this build does not know, of a
+	// later release (§9.2.1 "An unknown state"). State is then 0, and
+	// a progress is kept if it is 0 to 100.
+	Unknown bool
 }
 
 // maxProgressDigits bounds status-progress before it is converted: 100
@@ -273,13 +283,18 @@ const maxProgressDigits = 3
 // addProgram adds the status fields and the title, each only when known,
 // in key order after state. A part that breaks its rule is left out, so
 // what is written always parses.
+//
+// An unknown state is not written, as a parser leaves it out of the round
+// trip (versioning.md §6); the app and the progress beside it are.
 func addProgram(w *lineWriter, st ProgramStatus, title string) {
-	if name := st.State.String(); name != "" {
-		w.add("status", false, name)
+	if name := st.State.String(); name != "" || st.Unknown {
+		if !st.Unknown {
+			w.add("status", false, name)
+		}
 		if st.App != "" && screen.ValidStatusApp(st.App) {
 			w.add("status-app", false, st.App)
 		}
-		if st.HasProgress && progressAllowed(st.State) && st.Progress >= 0 && st.Progress <= 100 {
+		if st.HasProgress && (st.Unknown || progressAllowed(st.State)) && st.Progress >= 0 && st.Progress <= 100 {
 			w.add("status-progress", false, strconv.Itoa(st.Progress))
 		}
 	}
@@ -296,12 +311,19 @@ func progressAllowed(s screen.StatusState) bool {
 
 // parseProgram reads the status fields and the title, each bounded
 // before it is converted and held to its grammar. A status-app or
-// status-progress without a status, or a progress for another state, is
-// left unread, so the line is not canonical and is refused.
-func parseProgram(p parsed) (st ProgramStatus, title string, err error) {
+// status-progress without a status, or a progress for another known
+// state, is left unread, so the line is not canonical and is refused. A
+// state of a later release reads as unknown, never a refusal, and is cut
+// from the round trip (§9.2.1, versioning.md §6).
+func parseProgram(p *parsed) (st ProgramStatus, title string, err error) {
 	if f, ok := p.known["status"]; ok {
-		if st.State, err = parseStatusState(f); err != nil {
+		var known bool
+		if st.State, known, err = parseStatusState(f); err != nil {
 			return ProgramStatus{}, "", err
+		}
+		if !known {
+			st.Unknown = true
+			p.stripped = replaceField(p.stripped, "status", f, nil)
 		}
 		if f, ok := p.known["status-app"]; ok {
 			// ValidStatusApp checks the length before it looks at a byte.
@@ -310,7 +332,7 @@ func parseProgram(p parsed) (st ProgramStatus, title string, err error) {
 			}
 			st.App = string(f)
 		}
-		if f, ok := p.known["status-progress"]; ok && progressAllowed(st.State) {
+		if f, ok := p.known["status-progress"]; ok && (st.Unknown || progressAllowed(st.State)) {
 			if st.Progress, err = parseProgress(f); err != nil {
 				return ProgramStatus{}, "", err
 			}
@@ -328,14 +350,33 @@ func parseProgram(p parsed) (st ProgramStatus, title string, err error) {
 	return st, title, nil
 }
 
-// parseStatusState reads a pstate (§6.2).
-func parseStatusState(f []byte) (screen.StatusState, error) {
+// parseStatusState reads a pstate (§6.2): an open set, so a word this
+// build does not know is not known, never a refusal. Only a value outside
+// the grammar is.
+func parseStatusState(f []byte) (state screen.StatusState, known bool, err error) {
 	for s := screen.StatusIdle; s <= screen.StatusError; s++ {
 		if string(f) == s.String() {
-			return s, nil
+			return s, true, nil
 		}
 	}
-	return 0, badLine("status %q", f)
+	if !openWord(f) {
+		return 0, false, badLine("status %q", f)
+	}
+	return 0, false, nil
+}
+
+// openWord is the grammar of a word in an open set: 1 to 16 lower-case
+// letters (§6.2).
+func openWord(f []byte) bool {
+	if len(f) < 1 || len(f) > 16 {
+		return false
+	}
+	for _, c := range f {
+		if c < 'a' || c > 'z' {
+			return false
+		}
+	}
+	return true
 }
 
 // parseProgress reads a progress of 0 to 100 in canonical decimal,
@@ -476,7 +517,11 @@ func MarshalListLine(l ListLine) []byte {
 	w.add("name", false, l.Name)
 	addPeer(w, l.Peer, l.PeerHost)
 	w.add("since", false, strconv.FormatInt(l.Since.Unix(), 10))
-	w.add("state", false, l.State.String())
+	// An unknown state is not written: a parser leaves it out of the
+	// round trip (versioning.md §6).
+	if l.State != SessionUnknown {
+		w.add("state", false, l.State.String())
+	}
 	addProgram(w, l.Status, l.Title)
 	return w.end()
 }
@@ -519,8 +564,14 @@ func ParseListLine(line []byte) (ListLine, error) {
 	if f, err = p.mandatory("state"); err != nil {
 		return ListLine{}, err
 	}
+	// The list only describes, so its state is an open set: a word this
+	// build does not know is an unknown state, never a refusal (§9.4).
 	if l.State, err = parseState(f); err != nil {
-		return ListLine{}, err
+		if !openWord(f) {
+			return ListLine{}, err
+		}
+		l.State = SessionUnknown
+		p.stripped = replaceField(p.stripped, "state", f, nil)
 	}
 	if f, err = p.mandatory("since"); err != nil {
 		return ListLine{}, err
@@ -528,7 +579,7 @@ func ParseListLine(line []byte) (ListLine, error) {
 	if l.Since, err = parseUnix(f, "since"); err != nil {
 		return ListLine{}, err
 	}
-	if l.Status, l.Title, err = parseProgram(p); err != nil {
+	if l.Status, l.Title, err = parseProgram(&p); err != nil {
 		return ListLine{}, err
 	}
 	if err := p.canonical(MarshalListLine(l), "list"); err != nil {

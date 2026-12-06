@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("MOSEY-LIST 1 name=0 since=0 state=a\n")

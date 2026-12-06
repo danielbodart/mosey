@@ -274,7 +274,7 @@ func TestAListLineThatBreaksARuleIsRefused(t *testing.T) {
 	for name, line := range map[string]string{
 		"an escape in the name":    set("name", "name=quiet\x1b[2Jheron"),
 		"a name over 32":           set("name", "name="+strings.Repeat("q", 33)),
-		"a bad state":              set("state", "state=dead"),
+		"a state not a word":       set("state", "state=Dead"),
 		"another version":          strings.Replace(good, "MOSEY-LIST 1", "MOSEY-LIST 2", 1),
 		"a bidi control":           set("name", "name=quiet‮heron"),
 		"a positional word":        strings.Replace(good, "\n", " 0.214.20261114\n", 1),
@@ -306,8 +306,8 @@ func TestAListLineThatBreaksARuleIsRefused(t *testing.T) {
 		"a mapped peer":            addField(good, "peer=[::ffff:192.0.2.1]:50123"),
 		"a dash peer":              addField(good, "peer=-"),
 		"a marked peer":            addField(good, "!peer=192.0.2.7:50000"),
-		"an unknown status":        addField(good, "status=asleep"),
-		"a clear status":           addField(good, "status=clear"),
+		"a status not a word":      addField(good, "status=as1eep"),
+		"a status over 16 letters": addField(good, "status="+strings.Repeat("a", 17)),
 		"an app with no status":    addField(good, "status-app=cargo"),
 		"progress with no status":  addField(good, "status-progress=40"),
 		"progress for done":        addField(addField(good, "status=done"), "status-progress=40"),
@@ -381,11 +381,13 @@ func checkProgram(t *testing.T, st ProgramStatus, title string) {
 	if title != "" && (!referenceText(title, false) || len(title) > MaxTitle) {
 		t.Fatalf("accepted title %q", title)
 	}
+	// An unknown state has State 0, and may have a progress (§9.2.1).
 	switch {
-	case st.State == 0 && st != ProgramStatus{},
+	case st.State == 0 && !st.Unknown && st != ProgramStatus{},
+		st.Unknown && st.State != 0,
 		st.State > screen.StatusError,
 		st.App != "" && !screen.ValidStatusApp(st.App),
-		st.HasProgress && (st.Progress < 0 || st.Progress > 100 || st.State != screen.StatusWorking && st.State != screen.StatusBlocked),
+		st.HasProgress && (st.Progress < 0 || st.Progress > 100 || !st.Unknown && st.State != screen.StatusWorking && st.State != screen.StatusBlocked),
 		!st.HasProgress && st.Progress != 0:
 		t.Fatalf("accepted status %+v", st)
 	}
@@ -398,6 +400,7 @@ func FuzzParseListLine(f *testing.F) {
 	f.Add(MarshalListLine(withStatus))
 	f.Add([]byte("MOSEY-LIST 1 name=a since=1 state=new status=done status-progress=1 title=aGk\n"))
 	f.Add([]byte("MOSEY-LIST 1 name=a since=1 state=new zz=dev\n"))
+	f.Add([]byte("MOSEY-LIST 1 name=a since=1 state=asleep status=paused status-app=a status-progress=3\n"))
 	f.Add([]byte("MOSEY-LIST 1 name=a since=1 state=new !zz=dev\n"))
 	withCommand := sampleListLine()
 	withCommand.Command = "claude --resume\tü"
@@ -422,7 +425,17 @@ func FuzzParseListLine(f *testing.F) {
 		}
 		// A peer-host that is not a valid claim, or has no peer beside
 		// it, is dropped: the line is then canonical without it.
-		fuzzLine(t, withoutBadHost(line, "peer-host", true), MaxListLine, listMagic, false, listSpec, ParseListLine, MarshalListLine, l)
+		// A word of a later release reads as unknown, and is left out of
+		// the round trip: the line is checked with a known word in its
+		// place, which reads the same but for that word.
+		kl, known := l, withoutBadHost(line, "peer-host", true)
+		if kl.State == SessionUnknown {
+			kl.State, known = SessionNew, withKnownWord(known, "state", "new")
+		}
+		if kl.Status.Unknown {
+			kl.Status.Unknown, kl.Status.State, known = false, screen.StatusWorking, withKnownWord(known, "status", "working")
+		}
+		fuzzLine(t, known, MaxListLine, listMagic, false, listSpec, ParseListLine, MarshalListLine, kl)
 		checkPeerHost(t, l.Peer, l.PeerHost)
 		for i := 0; i < len(l.Name); i++ {
 			if l.Name[i] <= ' ' || l.Name[i] > '~' {
@@ -448,6 +461,7 @@ func FuzzParseSessionLine(f *testing.F) {
 	withStatus := sampleSessionLine()
 	withStatus.Status, withStatus.Title = ProgramStatus{State: screen.StatusWorking, Progress: 40, HasProgress: true, App: "cargo"}, "build"
 	f.Add(MarshalSessionLine(withStatus))
+	f.Add([]byte(strings.Replace(string(MarshalSessionLine(withStatus)), "status=working", "status=paused", 1)))
 	n := sampleSessionLine()
 	n.State, n.Peer, n.HasHolder = SessionNew, netip.AddrPort{}, false
 	f.Add(MarshalSessionLine(n))
@@ -482,14 +496,18 @@ func FuzzParseSessionLine(f *testing.F) {
 		}
 		checkPeerHost(t, s.Peer, s.PeerHost)
 		// As in the list line, a bad peer-host is dropped.
-		fuzzLine(t, withoutBadHost(line, "peer-host", true), MaxSessionLine, sessionMagic, true, sessionSpec,
+		ks, known := s, withoutBadHost(line, "peer-host", true)
+		if ks.Status.Unknown {
+			ks.Status.Unknown, ks.Status.State, known = false, screen.StatusWorking, withKnownWord(known, "status", "working")
+		}
+		fuzzLine(t, known, MaxSessionLine, sessionMagic, true, sessionSpec,
 			func(b []byte) (SessionLine, error) {
 				s, err := ParseSessionLine(b)
 				if s.Unknown != "" && err == nil {
 					t.Fatalf("Unknown %q set on an accepted line", s.Unknown)
 				}
 				return s, err
-			}, MarshalSessionLine, s)
+			}, MarshalSessionLine, ks)
 		if s.Peer.IsValid() && (s.Peer.Port() == 0 || s.Peer.Addr().Zone() != "" || s.Peer.Addr().Is4In6()) {
 			t.Fatalf("accepted peer %s", s.Peer)
 		}
@@ -595,5 +613,40 @@ func TestTheListLinePeerRoundTripsAndIsOptional(t *testing.T) {
 		if got, err := ParseListLine(line); err != nil || got != l {
 			t.Errorf("%+v, %v", got, err)
 		}
+	}
+}
+
+// withKnownWord is line with the value of its field key, unknown to the
+// parser, replaced by word, which it knows.
+func withKnownWord(line []byte, key, word string) []byte {
+	words := strings.Split(strings.TrimSuffix(string(line), "\n"), " ")
+	for i, w := range words {
+		if strings.HasPrefix(w, key+"=") {
+			words[i] = key + "=" + word
+		}
+	}
+	return []byte(strings.Join(words, " ") + "\n")
+}
+
+// A state or a status word of a later release is unknown, never a
+// refusal: the list and the greeting's status only describe (§9.2.1,
+// §9.4; Dan, 2026-12-06: "map an unknown word to unknown"). The app and
+// a progress of 0 to 100 beside an unknown status are kept.
+func TestAWordOfALaterReleaseIsUnknownNotRefused(t *testing.T) {
+	l, err := ParseListLine([]byte("MOSEY-LIST 1 name=a since=1 state=asleep status=paused status-app=cargo status-progress=40\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.State != SessionUnknown || !l.Status.Unknown || l.Status.App != "cargo" || !l.Status.HasProgress || l.Status.Progress != 40 {
+		t.Fatalf("%+v", l)
+	}
+	g := sampleSessionLine()
+	line := strings.Replace(string(MarshalSessionLine(g)), " title=", " status=paused status-app=cargo title=", 1)
+	if !strings.Contains(line, "status=paused") {
+		line = strings.Replace(line, "\n", " status=paused status-app=cargo\n", 1)
+	}
+	s, err := ParseSessionLine([]byte(line))
+	if err != nil || !s.Status.Unknown || s.Status.App != "cargo" {
+		t.Fatalf("%q: %+v, %v", line, s.Status, err)
 	}
 }

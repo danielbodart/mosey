@@ -35,6 +35,11 @@ func List(w io.Writer, d userenv.Dirs, uid int) error {
 		if err != nil && g.Unknown == "" {
 			continue
 		}
+		// A state this lister does not know is not passed on, nor the
+		// app and progress beside it (bootstrap.md §9.2.1).
+		if g.Status.Unknown {
+			g.Status = bootstrap.ProgramStatus{}
+		}
 		rows = append(rows, row{started: g.Started, line: bootstrap.ListLine{
 			Name: g.Name, State: g.State, Since: g.Since, Peer: g.Peer, PeerHost: g.PeerHost, Command: g.Command,
 			Foreground: g.Foreground, Cwd: g.Cwd, Title: g.Title, Status: g.Status,

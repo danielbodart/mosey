@@ -208,7 +208,8 @@ func TestTheListShowsEachSessionsStatusAndTitle(t *testing.T) {
 		"printf 'MOSEY-LIST 1 fg=" + b("sh") + " name=tricky since=1794651234 state=detached status=done title=" + b("gnp\u202e.exe\u200b\u00a0x") + "\\n'\n" +
 		"printf 'MOSEY-LIST 1 fg=" + b("sh") + " name=long since=1794651234 state=detached title=" + b(strings.Repeat("t", 100)) + "\\n'\n" +
 		"printf 'MOSEY-LIST 1 fg=" + b("sh") + " name=evil since=1794651234 state=detached title=" + b("a\x1b]0;x\x07") + "\\n'\n" +
-		"printf 'MOSEY-LIST 1 fg=" + b("sh") + " name=plain since=1794651234 state=detached\\n'\n"
+		"printf 'MOSEY-LIST 1 fg=" + b("sh") + " name=plain since=1794651234 state=detached\\n'\n" +
+		"printf 'MOSEY-LIST 1 fg=" + b("sh") + " name=newer since=1794651234 state=asleep status=paused status-app=cargo\\n'\n"
 	if err := os.WriteFile(server, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -229,6 +230,8 @@ func TestTheListShowsEachSessionsStatusAndTitle(t *testing.T) {
 		"tricky  detached  " + since + "  sh       done                 gnp?.exe??x\n",
 		"long    detached  " + since + "  sh                            " + strings.Repeat("t", 40) + "…\n",
 		"plain   detached  " + since + "  sh\n",
+		// A state and a status of a later release show as ?.
+		"newer   ?         " + since + "  sh       ? (cargo)\n",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the table lacks %q:\n%s", want, got)
