@@ -22,6 +22,47 @@ func TestNoRecordsAndIdleShowNoMark(t *testing.T) {
 	}
 }
 
+func TestTheAppStaysWhileIdle(t *testing.T) {
+	r := rec("", screen.StatusIdle)
+	r.App = "claude"
+	var w Watch
+	if m := w.Mark([]screen.StatusRecord{r}, false); m.Shows() || m.App != "claude" {
+		t.Errorf("%+v", m)
+	}
+}
+
+func TestTheAppStaysAfterADoneIsSeen(t *testing.T) {
+	for _, s := range []screen.StatusState{screen.StatusDone, screen.StatusError} {
+		r := rec("", s)
+		r.App = "claude"
+		var w Watch
+		w.Mark([]screen.StatusRecord{r}, true)
+		if m := w.Mark([]screen.StatusRecord{r}, false); m.Shows() || m.App != "claude" {
+			t.Errorf("%v seen: %+v", s, m)
+		}
+	}
+}
+
+func TestASeenDoneGivesItsAppToARecordWithNone(t *testing.T) {
+	done := rec("a", screen.StatusDone)
+	done.App = "claude"
+	rs := []screen.StatusRecord{done, rec("b", screen.StatusWorking)}
+	var w Watch
+	if m := w.Mark(rs, true); m.State != screen.StatusWorking || m.App != "claude" {
+		t.Errorf("%+v", m)
+	}
+}
+
+func TestTheAppGoesWithTheLastRecord(t *testing.T) {
+	r := rec("", screen.StatusWorking)
+	r.App = "cargo"
+	var w Watch
+	w.Mark([]screen.StatusRecord{r}, false)
+	if m := w.Mark(nil, false); m != (Mark{}) {
+		t.Errorf("%+v", m)
+	}
+}
+
 func TestTheBarShowsTheRecordThatListShows(t *testing.T) {
 	// blocked is more urgent than working, whatever the order.
 	rs := []screen.StatusRecord{rec("a", screen.StatusBlocked), rec("", screen.StatusWorking)}
@@ -158,6 +199,25 @@ func TestAppKeepsOnlyItsGrammarAndIsCut(t *testing.T) {
 	} {
 		if got := App(in); got != want {
 			t.Errorf("App(%q) = %q, not %q", in, got, want)
+		}
+	}
+}
+
+func TestIsAppTakesOnlyWhatAppGives(t *testing.T) {
+	for s, want := range map[string]bool{
+		"":                             true,
+		"cargo":                        true,
+		App(strings.Repeat("y", 40)):   true,
+		strings.Repeat("y", 16):        true,
+		strings.Repeat("y", 17):        false,
+		"cargo…":                       false,
+		"a b":                          false,
+		"a · b":                        false,
+		strings.Repeat("y", 14) + "…":  false,
+		strings.Repeat("y", 15) + "…x": false,
+	} {
+		if got := IsApp(s); got != want {
+			t.Errorf("IsApp(%q) = %v", s, got)
 		}
 	}
 }

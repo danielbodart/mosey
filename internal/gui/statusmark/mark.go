@@ -2,13 +2,17 @@ package statusmark
 
 import (
 	"slices"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/danielbodart/mosey/internal/emu"
 	"github.com/danielbodart/mosey/internal/screen"
 )
 
-// Mark is what the bar shows for a window's program status. The zero
-// Mark shows nothing.
+// Mark is what the bar shows for a window's program status: a mark and
+// an app. The zero Mark shows nothing. The app can show with no mark: it
+// stays while the program has any record, idle and seen ones too, as
+// herdr keeps a program's name while the program runs (Dan, 2026-12-06).
 type Mark struct {
 	// State is the shown record's state, or 0 when the bar shows no mark.
 	// An idle record shows no mark, so State is never StatusIdle.
@@ -16,14 +20,15 @@ type Mark struct {
 	// Kind is what a blocked record waits for.
 	Kind screen.StatusKind
 	// Progress is 0 to 100 for a working or blocked record that says how
-	// far it is, else screen.NoProgress.
+	// far it is, else screen.NoProgress. It is 0 when State is 0.
 	Progress uint8
-	// App is the record's app, or its nearest ancestor's, made safe with
-	// App.
+	// App is the shown record's app, or its nearest ancestor's, made
+	// safe with App. It is there while any record is, also when State is
+	// 0 (Watch.Mark).
 	App string
 }
 
-// Shows says whether the bar draws a mark.
+// Shows says whether the bar draws a mark. The app does not count.
 func (m Mark) Shows() bool { return m.State != 0 }
 
 // Spins says whether the mark is the spinner: a working record that does
@@ -80,6 +85,20 @@ func App(app string) string {
 	return string(b[:MaxApp-1]) + "…"
 }
 
+// IsApp says whether s is a result of App: only the app grammar, at most
+// MaxApp runes, and a "…" only at the end of an app that App cut. The bar
+// checks the app with it again (titlebar.Bar).
+func IsApp(s string) bool {
+	body, cut := strings.CutSuffix(s, "…")
+	if App(body) != body {
+		return false
+	}
+	if cut {
+		return utf8.RuneCountInString(body) == MaxApp-1
+	}
+	return len(body) <= MaxApp
+}
+
 func appByte(c byte) bool {
 	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' ||
 		c == '_' || c == '.' || c == '+' || c == '-'
@@ -94,9 +113,14 @@ type Watch struct {
 // Mark is the mark for records rs, a grid's Status, while the window has
 // the focus or not. A done or error record that comes while the window
 // has the focus, or that is there when it gets the focus, counts as seen
-// and shows no more. The next record by emu.Summary's rule shows in its
-// place. A record is the same while every field is the same, so a new
-// report of a seen record shows again only if it changes a field.
+// and its mark shows no more. The next record by emu.Summary's rule shows
+// in its place. A record is the same while every field is the same, so a
+// new report of a seen record shows again only if it changes a field.
+//
+// The app is the shown record's. When that record has no app, or every
+// record is seen, the app is that of the record that emu.Summary picks
+// from all of rs. So the app stays while the program has a record, in
+// every state, and goes only with the last record.
 func (w *Watch) Mark(rs []screen.StatusRecord, focused bool) Mark {
 	// Forget what is no longer there, so seen is never longer than rs,
 	// which the grid holds to screen.MaxStatusRecords.
@@ -115,15 +139,21 @@ func (w *Watch) Mark(rs []screen.StatusRecord, focused bool) Mark {
 		}
 	}
 	r, ok := emu.Summary(left)
+	app := r.App
+	if app == "" {
+		all, _ := emu.Summary(rs)
+		app = all.App
+	}
+	m := Mark{App: App(app)}
 	if !ok {
-		return Mark{}
+		return m
 	}
 	switch r.State {
 	case screen.StatusWorking, screen.StatusBlocked, screen.StatusDone, screen.StatusError:
 	default:
-		return Mark{}
+		return m
 	}
-	m := Mark{State: r.State, Progress: screen.NoProgress, App: App(r.App)}
+	m.State, m.Progress = r.State, screen.NoProgress
 	if r.State == screen.StatusBlocked {
 		m.Kind = r.Kind
 	}

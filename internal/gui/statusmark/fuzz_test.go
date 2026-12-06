@@ -13,7 +13,9 @@ import (
 // they are:
 //   - the label is mosey's own words, from a fixed set, and the app
 //     keeps only its grammar and MaxApp runes;
-//   - a window with the focus never shows a done or error mark.
+//   - a window with the focus never shows a done or error mark;
+//   - the app shows while any record is there, in every state, and
+//     a Mark with no records is the zero Mark.
 func FuzzTheMarkSaysOnlyMoseysWords(f *testing.F) {
 	f.Add([]byte{2, 0, 4, 1, 3, 0x80, 5, 0x81}, "claude", "a/b")
 	f.Add([]byte{4, 2, 4, 2, 4, 2}, "a<b>&\x1b", "")
@@ -51,8 +53,14 @@ func FuzzTheMarkSaysOnlyMoseysWords(f *testing.F) {
 			if m.Shows() != (m.Label() != "") {
 				t.Fatalf("shows %v with label %q", m.Shows(), m.Label())
 			}
-			if body, _ := strings.CutSuffix(m.App, "…"); utf8.RuneCountInString(m.App) > MaxApp || App(body) != body {
+			if body, _ := strings.CutSuffix(m.App, "…"); utf8.RuneCountInString(m.App) > MaxApp || App(body) != body || !IsApp(m.App) {
 				t.Fatalf("app %q", m.App)
+			}
+			// Every record has the same app, so the app shows while
+			// any record is there, whatever its state and the focus,
+			// and goes with the last one.
+			if want := App(app); len(rs) > 0 && m.App != want || len(rs) == 0 && m != (Mark{}) {
+				t.Fatalf("records %v give %+v, not the app %q", rs, m, want)
 			}
 			if focused && (m.State == screen.StatusDone || m.State == screen.StatusError) {
 				t.Fatalf("a window with the focus shows %v", m.State)

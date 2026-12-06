@@ -1,7 +1,8 @@
 // Package statusmark is what moseygui shows of the program status
-// records (OSC 7501, docs/spec/screen.md §4.11): a mark in the title bar
-// (docs/plans/gui-and-platforms.md §3.1, "Program status"). The window
-// title carries no status.
+// records (OSC 7501, docs/spec/screen.md §4.11): a mark and the app in
+// the top line of the title bar, "● App · Title" (docs/plans/
+// gui-and-platforms.md §3.1, "Program status"). The window title carries
+// no status.
 //
 // The aim is herdr's: the user never hunts for the stuck program. Each
 // window says if its program works, waits for the user, or is done.
@@ -14,8 +15,10 @@
 // (internal/gui/titlebar): those show what has the keyboard, and a
 // program cannot forge them.
 //
-// done and error are events, not states. Watch hides each one once the
-// window has had the focus, as herdr does.
+// done and error are events, not states. Watch hides the mark of each
+// one once the window has had the focus, as herdr does. The app stays
+// while the program has any record, in every state, as herdr keeps a
+// program's name while the program runs.
 //
 // The package is pure Go, with no Gio and no cgo, so the root module's
 // tests and fuzz targets cover it (§3.8). cmd/moseygui draws the mark.
