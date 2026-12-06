@@ -9,9 +9,9 @@ import (
 	"time"
 )
 
-// FuzzParseFrame: whatever ParseFrame accepts, Marshal writes back byte
-// for byte, so there is one encoding of each frame and the padding is
-// all zeros (agent.md §5.1).
+// FuzzParseFrame: whatever ParseFrame accepts, Marshal writes back with
+// the same fields, and a tail of any bytes after them changes nothing
+// (agent.md §5.1, versioning.md §7 item 4).
 func FuzzParseFrame(f *testing.F) {
 	for _, fr := range []Frame{
 		{Stream: 1, Op: OpOpen, Type: 1, Window: RecvBuffer},
@@ -25,6 +25,7 @@ func FuzzParseFrame(f *testing.F) {
 	}
 	f.Add([]byte{1, 0, 0, 0, 0x80, 9, 9})
 	f.Add([]byte{1, 0, 0, 0, 0x7f, 9, 9})
+	f.Add(append(Marshal(Frame{Stream: 7, Op: OpReset, Reason: ReasonGone}), 0xa5))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		fr, err := ParseFrame(b)
 		if errors.Is(err, ErrIgnored) {
@@ -41,8 +42,22 @@ func FuzzParseFrame(f *testing.F) {
 			}
 			return
 		}
-		if got := Marshal(fr); !bytes.Equal(got, b) {
-			t.Fatalf("parse then marshal changed the bytes:\n in %x\nout %x", b, got)
+		got := Marshal(fr)
+		again, err := ParseFrame(got)
+		if err != nil || !frameEqual(again, fr) {
+			t.Fatalf("parse then marshal changed the frame:\n in %x\nout %x: %v", b, got, err)
+		}
+		// The known part is b's: Marshal puts zero padding in place of
+		// the tail.
+		u := fixedLen(fr.Op) + len(fr.Data)
+		if !bytes.Equal(got[:u], b[:u]) || len(bytes.Trim(got[u:], "\x00")) != 0 {
+			t.Fatalf("the known part changed:\n in %x\nout %x", b, got)
+		}
+		if len(b) < MaxBody {
+			tailed, err := ParseFrame(append(append([]byte{}, b...), 0xa5))
+			if err != nil || !frameEqual(tailed, fr) {
+				t.Fatalf("a tail changed %x: %v", b, err)
+			}
 		}
 	})
 }
@@ -88,4 +103,9 @@ func FuzzMux(f *testing.F) {
 			}
 		})
 	})
+}
+
+func frameEqual(a, b Frame) bool {
+	return a.Stream == b.Stream && a.Op == b.Op && a.Type == b.Type && a.Window == b.Window &&
+		a.Fin == b.Fin && a.Offset == b.Offset && a.Reason == b.Reason && bytes.Equal(a.Data, b.Data)
 }

@@ -221,10 +221,12 @@ func (f Frame) check() error {
 	return nil
 }
 
-// ParseFrame reads a CHANNEL body. It accepts exactly what Marshal writes:
-// a known op, its fields within their bounds, reserved bits and padding
-// zero, and the body exactly the padded length (agent.md §5.1). Data
-// aliases b.
+// ParseFrame reads a CHANNEL body: a known op, its fields within their
+// bounds and reserved bits zero, then the tail (agent.md §5.1). The tail
+// is the padding, or fields of a later release, and is skipped whatever
+// it holds and however long it is, within MaxBody (versioning.md §8).
+// What it accepts, Marshal writes back with zero padding in place of the
+// tail. Data aliases b.
 func ParseFrame(b []byte) (Frame, error) {
 	if len(b) < 5 || len(b) > MaxBody {
 		return Frame{}, ErrMalformed
@@ -263,13 +265,8 @@ func ParseFrame(b []byte) (Frame, error) {
 	case OpReset:
 		f.Reason = Reason(b[5])
 	}
-	if f.check() != nil || len(b) != paddedBody(u) {
+	if f.check() != nil {
 		return Frame{}, ErrMalformed
-	}
-	for _, c := range b[u:] {
-		if c != 0 {
-			return Frame{}, ErrMalformed
-		}
 	}
 	if len(f.Data) == 0 {
 		f.Data = nil
