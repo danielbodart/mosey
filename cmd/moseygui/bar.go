@@ -20,6 +20,7 @@ import (
 	"gioui.org/widget"
 	"golang.org/x/image/math/fixed"
 
+	"github.com/danielbodart/mosey/internal/gui/statusmark"
 	"github.com/danielbodart/mosey/internal/gui/titlebar"
 )
 
@@ -57,13 +58,15 @@ type barState struct {
 	shown  titlebar.Header
 	height int
 	logged bool
-	// fitted is the last subtitle cut to fit the bar: the header and the
-	// width it was cut for, and the result, so a frame measures text only
-	// when one of them changes.
+	// fitted is the last two lines cut to fit the bar: the header, the
+	// width of the lines and of the mark, and the results, so a frame
+	// measures text only when one of them changes. topWidth is the
+	// width of top in pixels.
 	fitted struct {
-		h     titlebar.Header
-		width int
-		s     string
+		h           titlebar.Header
+		width, mark int
+		sub, top    string
+		topWidth    int
 	}
 }
 
@@ -142,11 +145,15 @@ func (w *window) barFacts() titlebar.State {
 	return titlebar.StateOf(w.grid, w.homes, w.remote, w.here)
 }
 
-// header is what the bar shows for the newest screen.
-func (w *window) header() titlebar.Header {
+// header is what the bar shows for the newest screen, and the program
+// status mark. The mark's app starts the top line (status.go). Both come
+// under one lock, so the app and the mark agree.
+func (w *window) header() (titlebar.Header, statusmark.Mark) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return titlebar.Bar(w.barFacts())
+	s := w.barFacts()
+	s.App = w.status.mark.App
+	return titlebar.Bar(s), w.status.mark
 }
 
 // barHeight is the bar's height in pixels: two lines and their padding,
@@ -214,7 +221,7 @@ func (w *window) barConfig(c gioapp.Config) {
 // and the window buttons (§3.1). A drag on the bar outside the buttons
 // moves the window, and a double-click maximises or restores it.
 func (w *window) drawBar(gtx layout.Context, h int) {
-	hd := w.header()
+	hd, mark := w.header()
 	width := gtx.Constraints.Max.X
 	// The buttons are libadwaita's size, centred on the bar's height, in
 	// the desktop's layout (titlebar.Metrics). The lines are centred in
@@ -222,13 +229,15 @@ func (w *window) drawBar(gtx layout.Context, h int) {
 	// stay in the middle of the window, as in Console.
 	m := titlebar.AdwaitaMetrics(func(v float32) int { return gtx.Dp(unit.Dp(v)) })
 	placed, left, right := w.desktop().Buttons.Place(width, h, m)
-	// The program status mark goes after the left buttons (status.go).
-	// The lines stay in the middle, so the wider side grows by it.
-	mark := w.statusMark()
-	side := max(left+w.markWidth(gtx, mark), right)
+	side := max(left, right)
 	lines := max(width-2*side, 0)
+	// The program status mark goes just before the top line's text, and
+	// the two are centred as one (status.go), as "● App · Title".
+	markW := min(w.markWidth(gtx, mark), lines)
+	var top string
+	var topW int
 	if h > 0 {
-		hd.Subtitle = w.fitSubtitle(hd, lines)
+		hd.Subtitle, top, topW = w.fitLines(hd, lines, markW)
 	}
 	w.logBar(hd, h)
 	if h == 0 {
@@ -245,9 +254,11 @@ func (w *window) drawBar(gtx layout.Context, h int) {
 	w.bar.drag.Add(gtx.Ops)
 	area.Pop()
 
-	w.drawMark(gtx, mark, left, h, hd.Colour)
 	pad := gtx.Dp(barPad)
-	w.barLine(gtx, hd.Title, font.Bold, barText, image.Pt(side, pad), lines)
+	textW := min(topW, lines-markW)
+	x := side + (lines-markW-textW)/2
+	w.drawMark(gtx, mark, x, pad, hd.Colour)
+	w.barText(gtx, top, font.Bold, barText, image.Pt(x+markW, pad), lines-markW-(x-side), text.Start)
 	w.barLine(gtx, hd.Subtitle, font.Normal, barDim, image.Pt(side, pad+w.barCellH), lines)
 
 	for i := range w.bar.buttons {
@@ -303,23 +314,33 @@ func (w *window) barText(gtx layout.Context, s string, weight font.Weight, c col
 	widget.Label{MaxLines: 1, Alignment: align}.Layout(lc, w.shaper, f, fontSize, s, material)
 }
 
-// fitSubtitle is hd's subtitle cut at the start of its path to fit width
-// pixels (titlebar.Header.Fit): the label would cut its end, which is
-// the part that tells where the shell is.
-func (w *window) fitSubtitle(hd titlebar.Header, width int) string {
+// fitLines is hd's two lines cut to fit width pixels. The subtitle loses
+// the start of its path (titlebar.Header.Fit): the label would cut its
+// end, which is the part that tells where the shell is. The top line has
+// mark pixels less, for the mark before it, and loses the end of the
+// title, never the app (titlebar.Header.FitTitle). topWidth is the top
+// line's width in pixels, to centre it with the mark.
+func (w *window) fitLines(hd titlebar.Header, width, mark int) (sub, top string, topWidth int) {
 	f := &w.bar.fitted
-	if f.h != hd || f.width != width {
-		f.h, f.width = hd, width
-		f.s = hd.Fit(width, w.barTextWidth)
+	if f.h != hd || f.width != width || f.mark != mark {
+		f.h, f.width, f.mark = hd, width, mark
+		f.sub = hd.Fit(width, w.barTextWidth)
+		bold := func(s string) int { return w.barTextWidthOf(s, font.Bold) }
+		f.top = hd.FitTitle(width-mark, bold)
+		f.topWidth = bold(f.top)
 	}
-	return f.s
+	return f.sub, f.top, f.topWidth
 }
 
 // barTextWidth is the width in pixels of s in the subtitle's font: the
 // sum of the advances of its glyphs.
-func (w *window) barTextWidth(s string) int {
+func (w *window) barTextWidth(s string) int { return w.barTextWidthOf(s, font.Normal) }
+
+// barTextWidthOf is the width in pixels of s in the bar's font with
+// weight: the sum of the advances of its glyphs.
+func (w *window) barTextWidthOf(s string, weight font.Weight) int {
 	f := w.mono
-	f.Weight = font.Normal
+	f.Weight = weight
 	w.shaper.LayoutString(text.Parameters{
 		Font:     f,
 		PxPerEm:  fixed.I(w.barPx),

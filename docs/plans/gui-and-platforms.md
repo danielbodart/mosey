@@ -74,6 +74,8 @@ on the same host.
   other runes go, so `trusted › prod` shows as `trustedprod`. A name
   with nothing left falls through to the next source. The server's host
   and the title keep their own rules.
+  **Then, on 2026-12-06 (Dan):** the top line starts with the program
+  status mark and app: `● App · Title` (Program status, below).
 - **moseygui draws the bar itself** (client-side decorations). The Gio
   fork asks the compositor for this mode (G14).
 - **The bar colour** follows the kgx patches and the
@@ -148,15 +150,28 @@ on the same host.
   - **One record.** The bar shows the record that `mosey -list` shows:
     `emu.Summary`, which is progstatus's rule. The most urgent state
     wins (blocked, error, done, working, idle).
-  - **The mark** is at the left end of the bar, after any left buttons,
-    in the middle of the bar's height. mosey draws it from the state
-    and never from text. idle shows nothing. working is a spinner. A
+  - **One line, as herdr (Dan, 2026-12-06).** The top line of the bar
+    is `● App · Title`: the mark, the record's app and the title that
+    the program sets. The mark sits just before the text, and the three
+    are centred as one group. Dan: "join this back up like they do in
+    herdr". This replaces the first layout, which put the mark and the
+    app at the left end of the bar. A part that is not there goes with
+    its ` · `. A title that is the app, but for case, shows once. A line
+    too wide loses the end of the title, with "…". The app stays whole.
+  - **The app stays** while the program has any record, in every
+    state: working, blocked, done, error, idle, and a done or error
+    that is seen. Dan: "I wasn't expecting the bit that says Claude
+    Code to disappear". herdr also keeps the name while the program
+    runs. Only the mark follows the rules below. When the program
+    clears its last record, the line is the title alone.
+  - **The mark** is drawn by mosey from the state, and never from
+    text. idle shows nothing. working is a spinner. A
     working record with a progress shows a ring that fills from the
     top. blocked is a red circle with a white "!". error is a red
     circle with a white "×". done is a green dot.
-  - **Seen.** done and error are events. Each done or error record
+  - **Seen.** done and error are events. Each done or error mark
     shows until the window has the focus. Then it counts as seen and
-    goes, and the next record shows (herdr: "finished while you were
+    goes, and the next record's mark shows (herdr: "finished while you were
     looking elsewhere"). A record that comes while the window has the
     focus is seen at once. The program's report must change for the
     mark to come again.
@@ -167,10 +182,19 @@ on the same host.
   - **Trust stays apart.** 7501 is far-side input that any program can
     forge. The mark never changes the bar's colour or the hop chain. A
     red mark is a small circle. Root makes the whole bar red.
-  - **Text.** The record's `app` shows after the mark, small and dim.
-    The bar keeps only the app grammar (`[A-Za-z0-9_.+-]`) and cuts it
-    to 16 runes, as `-list` does. The record's `title` and `msg` do not
-    go into the bar or the window title.
+  - **Text.** The bar keeps only the app grammar (`[A-Za-z0-9_.+-]`)
+    and cuts the app to 16 runes, as `-list` does. The bar checks the
+    app again (`statusmark.IsApp`), so the app has no ` · ` and no
+    look-alike of it. The title keeps the bar's title rule. The
+    record's `title` and `msg` do not go into the bar or the window
+    title. The title that the program sets may have a ` · `, so with no
+    app it can look like `App · Title`. That is acceptable: the title
+    was already far-side text on this line, and the app is far-side
+    text too. Neither carries trust. The trust is in the colour and the
+    hop chain, which do not change. The title cannot take the app's
+    place: the app always leads. No glyph cleaning of the title is
+    done; Dan has not seen Claude Code put a glyph in its title since
+    the status works.
   - **The window title carries no status** (Dan, 2026-12-06). A tray
     indicator (a StatusNotifierItem, as galley has) is under
     discussion instead. It is not built.
@@ -184,7 +208,12 @@ on the same host.
     Dan to decide). GNOME also shows its own "is ready" message for
     such a window.
   - **Code.** The rules are in `internal/gui/statusmark`, pure Go with
-    tests and a fuzz target: the mark, seen and the app cut. The harness checks working, progress, blocked and done.
+    tests and a fuzz target: the mark, seen, the app cut and the app
+    that stays. The joined line and its cut are in
+    `internal/gui/titlebar` (`Bar`, `FitTitle`), with a fuzz target of
+    their own. The harness checks working, progress, blocked, done,
+    the app after a seen done, idle with the app, and the title alone
+    after a clear.
 
 ### 3.2 Scrollback
 

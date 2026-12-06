@@ -8,13 +8,11 @@ import (
 
 	gioapp "gioui.org/app"
 	"gioui.org/f32"
-	"gioui.org/font"
 	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
-	"gioui.org/text"
 	"gioui.org/unit"
 
 	"github.com/danielbodart/mosey/internal/gui/statusmark"
@@ -23,9 +21,11 @@ import (
 )
 
 // statusState is the program status that the window shows (§3.1,
-// "Program status"): the mark in the bar. The window title carries no
-// status (Dan, 2026-12-06). The rules are internal/gui/statusmark's;
-// this is the glue. Its fields are under the window's mu.
+// "Program status"): the mark and the app at the start of the bar's top
+// line, "● App · Title". The window title carries no status (Dan,
+// 2026-12-06). The rules are internal/gui/statusmark's and
+// internal/gui/titlebar's; this is the glue. Its fields are under the
+// window's mu.
 type statusState struct {
 	// focus is the window's focus, as the event loop saw it last: Render
 	// runs on the session's goroutine and needs it too.
@@ -58,7 +58,8 @@ func (w *window) statusUpdate() {
 }
 
 // The mark's size and colours. The mark is a circle of markDp, as tall
-// as a line of the bar's text, with markGap on each side [D]. Red is
+// as a line of the bar's text, with markGap between it and the text [D].
+// Red is
 // Adwaita's accent red at full strength, not the bar's dark form: the
 // mark must stand out on every bar colour, the red root bar too. Green is
 // Adwaita's green 3 (the libadwaita palette).
@@ -72,39 +73,28 @@ var (
 	markGreen = color.NRGBA{R: 0x33, G: 0xd1, B: 0x7a, A: 0xff}
 )
 
-// statusMark is the mark that the bar draws now.
-func (w *window) statusMark() statusmark.Mark {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.status.mark
-}
-
-// markWidth is the width in pixels that the mark and its app take at the
-// left end of the bar, gaps included, or 0 for no mark.
+// markWidth is the width in pixels that the mark takes before the top
+// line's text, the gap after it included, or 0 for no mark. The app is
+// part of the text (titlebar.Header.Title).
 func (w *window) markWidth(gtx layout.Context, m statusmark.Mark) int {
 	if !m.Shows() {
 		return 0
 	}
-	gap := gtx.Dp(markGap)
-	width := gap + gtx.Dp(markDp) + gap
-	if m.App != "" {
-		width += w.barTextWidth(m.App) + gap
-	}
-	return width
+	return gtx.Dp(markDp) + gtx.Dp(markGap)
 }
 
-// drawMark draws mark m in the bar, h pixels high, from x: the mark in
-// the middle of the bar's height, then its app, small and dim. bg is the
-// bar's colour. A spinner asks Gio for a frame at its next step, and
-// only while the window is not minimised; Gio draws only on the
-// compositor's frame callback, so a hidden window draws nothing.
-func (w *window) drawMark(gtx layout.Context, m statusmark.Mark, x, h int, bg color.NRGBA) {
+// drawMark draws mark m in the bar from x, in the middle of the top
+// line, whose top is at y. bg is the bar's colour. A spinner asks Gio
+// for a frame at its next step, and only while the window is not
+// minimised; Gio draws only on the compositor's frame callback, so a
+// hidden window draws nothing.
+func (w *window) drawMark(gtx layout.Context, m statusmark.Mark, x, y int, bg color.NRGBA) {
 	if !m.Shows() {
 		w.logMark(m, image.Point{}, 0)
 		return
 	}
-	gap, size := gtx.Dp(markGap), gtx.Dp(markDp)
-	c := image.Pt(x+gap+size/2, h/2)
+	size := gtx.Dp(markDp)
+	c := image.Pt(x+size/2, y+w.barCellH/2)
 	r := float32(size) / 2
 	w.logMark(m, c, size/2)
 
@@ -132,10 +122,6 @@ func (w *window) drawMark(gtx layout.Context, m statusmark.Mark, x, h int, bg co
 		cross(gtx, cf, r*0.4, stroke)
 	case m.State == screen.StatusDone:
 		disc(gtx, cf, r*0.5, markGreen)
-	}
-	if m.App != "" {
-		at := image.Pt(x+gap+size+gap, (h-w.barCellH)/2)
-		w.barText(gtx, m.App, font.Normal, barDim, at, w.barTextWidth(m.App)+1, text.Start)
 	}
 }
 
@@ -210,7 +196,7 @@ func ring(gtx layout.Context, c f32.Point, r, done, stroke float32, bg color.NRG
 // (scripts/gui-smoke.sh).
 func (w *window) logMark(m statusmark.Mark, c image.Point, r int) {
 	progress := "none"
-	if m.Progress <= 100 {
+	if m.Shows() && m.Progress <= 100 {
 		progress = fmt.Sprint(m.Progress)
 	}
 	line := fmt.Sprintf("bar mark=%v kind=%v progress=%s app=%q label=%q at=%d:%d r=%d", m.State, m.Kind, progress, m.App, m.Label(), c.X, c.Y, r)

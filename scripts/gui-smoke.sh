@@ -1156,16 +1156,23 @@ finish
 # Program status (OSC 7501, §3.1), in a session of its own. A script sets
 # the records as a program does, and the key log says what the bar's mark
 # shows ("bar mark=STATE kind=... progress=... app=... label=... at=X:Y
-# r=R"). grim reads the mark's colour and saves each state.
+# r=R"). grim reads the mark's colour and saves each state. The mark and
+# the app start the top line: "● app · title".
 #   - working spins, and working with a progress shows a ring;
 #   - blocked shows a red mark;
 #   - while another window has the focus, done shows a green dot;
-#   - when the window has the focus again, the done mark goes.
+#   - when the window has the focus again, the done mark goes, and the
+#     app stays;
+#   - idle shows the app and no mark, and a clear leaves the title alone.
 log="$out/moseygui-status.log"
 start
 waitfor "the client-side bar" csd
 # markis STATE: the key log's last mark is STATE ("" for none).
 markis() { grep 'keylog: bar mark=' "$log" | tail -1 | grep -q "bar mark=$1 "; }
+# topis TEXT: the key log's last top line is TEXT.
+topis() { grep 'keylog: bar title=' "$log" | tail -1 | grep -qF "bar title=\"$1\" "; }
+# topstarts TEXT: the key log's last top line starts with TEXT.
+topstarts() { grep 'keylog: bar title=' "$log" | tail -1 | grep -qF "bar title=\"$1"; }
 # markpixel DX: grim's pixel DX pixels right of the mark's centre.
 markpixel() {
   local x y at
@@ -1189,6 +1196,7 @@ wtype "sh $HARNESS_DIR/status.sh" -k Return
 waitfor "the spinner" markis working
 grep 'keylog: bar mark=' "$log" | tail -1 | grep -q 'progress=none app="cargo" label="Working"' ||
   fail "the spinner's mark: $(grep 'keylog: bar mark=' "$log" | tail -1)"
+waitfor "the app before the title" topis "cargo · agent-$n"
 shot working
 wtype -k Return
 waitfor "the progress ring" grep -q 'keylog: bar mark=working kind= progress=40 app="cargo"' "$log"
@@ -1200,6 +1208,7 @@ grep 'keylog: bar mark=' "$log" | tail -1 | grep -q 'kind=permission progress=no
 # Left of the "!", inside the circle: Adwaita's accent red.
 r=$(grep 'keylog: bar mark=' "$log" | tail -1 | sed -n 's/.* r=\([0-9]*\)$/\1/p')
 waitfor "the blocked mark's red" markcolour "-$((r / 2))" e62d42
+waitfor "the blocked app before the title" topis "claude · agent-$n"
 shot blocked
 wtype -k Return
 waitfor "prompt after the status script" prompt
@@ -1225,10 +1234,25 @@ kill "$dragpid" 2>/dev/null || true
 wait "$dragpid" 2>/dev/null || true
 dragpid=""
 waitfor "the focus back on moseygui" focused
-# Seen: the done mark goes.
+# Seen: the done mark goes, and the app stays.
 waitfor "the done mark seen" markis ""
+# The shell's prompt may set a title of its own, so only the app counts.
+waitfor "the app after the done is seen" topstarts "claude · "
 wtype -k Return
 waitfor "prompt after the away script" prompt
+
+# idle: no mark, and the app stays. A clear takes the app away. The idle
+# record has an app of its own, so the line shows that it came.
+printf '%s\n' "printf '\\033]0;agent-$n\\007'" "$(osc state=idle:app=codex)" "head -n 1 >/dev/null" \
+  "$(osc state=clear)" "head -n 1 >/dev/null" >"$HARNESS_DIR/idle.sh"
+wtype "sh $HARNESS_DIR/idle.sh" -k Return
+waitfor "the idle app before the title" topis "codex · agent-$n"
+waitfor "no idle mark" grep -q 'keylog: bar mark= kind= progress=none app="codex" label=""' "$log"
+shot idle
+wtype -k Return
+waitfor "the title alone after a clear" topis "agent-$n"
+wtype -k Return
+waitfor "prompt after the idle script" prompt
 wtype "exit" -k Return
 status=0
 wait "$gui" || status=$?
