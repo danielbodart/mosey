@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"testing/synctest"
@@ -135,6 +136,10 @@ type harness struct {
 	paused bool
 	done   chan error
 	cancel context.CancelFunc
+	// addr is the address watcher's reports, and moved counts the
+	// link's calls to send at once.
+	addr  chan struct{}
+	moved atomic.Int32
 }
 
 // start runs a loop with fakes all round, inside the test's bubble.
@@ -152,15 +157,18 @@ func startKeys(t *testing.T, pr *fakePredict, kc keyCoder[*fakeScreen]) *harness
 		term:   newFakeTerm(100, 30),
 		events: make(chan transport.Event, 4),
 		done:   make(chan error, 1),
+		addr:   make(chan struct{}, 1),
 	}
 	l := &loop[*fakeInput, *fakeScreen]{
-		sync:   h.sync,
-		input:  h.input,
-		paint:  h.paint,
-		term:   h.term,
-		events: h.events,
-		log:    slog.New(slog.DiscardHandler),
-		paused: func() bool { return h.paused },
+		sync:        h.sync,
+		input:       h.input,
+		paint:       h.paint,
+		term:        h.term,
+		events:      h.events,
+		log:         slog.New(slog.DiscardHandler),
+		paused:      func() bool { return h.paused },
+		addrChanged: h.addr,
+		moved:       func() { h.moved.Add(1) },
 	}
 	if pr != nil {
 		l.predict = pr
@@ -207,6 +215,31 @@ func TestTheFirstEventIsTheWindowSize(t *testing.T) {
 		}
 		if !h.paint.left {
 			t.Error("the renderer was not left")
+		}
+	})
+}
+
+// D21, transport.md §7.4: each report of a changed address makes the
+// link send at once, and a watcher that stops ends nothing.
+func TestEachAddressChangeMakesTheLinkSendAtOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := start(t)
+		for want := int32(1); want <= 2; want++ {
+			h.addr <- struct{}{}
+			synctest.Wait()
+			if got := h.moved.Load(); got != want {
+				t.Errorf("after %d reports the link was told %d times", want, got)
+			}
+		}
+		close(h.addr)
+		synctest.Wait()
+		select {
+		case err := <-h.done:
+			t.Fatalf("the loop ended when the watcher stopped: %v", err)
+		default:
+		}
+		if err := h.stop(t); err != nil {
+			t.Error(err)
 		}
 	})
 }

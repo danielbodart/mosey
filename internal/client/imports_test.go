@@ -13,7 +13,7 @@ import (
 var clientPath = []string{
 	"client", "render", "screen", "terminal", "userinput", "predict",
 	"ssp", "transport", "handshake", "bootstrap", "nocore", "channel", "agent",
-	"startup", "hostname",
+	"startup", "hostname", "addrwatch",
 	// The keys from the local terminal: the user's own input, not remote
 	// output (G17, screen.md §8.5).
 	"termkeys", "gui/keys",

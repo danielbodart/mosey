@@ -1206,6 +1206,34 @@ roam at 2.2–2.5 s when an idle client waited for its 3 s heartbeat (S5 §6,
 Q7). The answer, under §7.3's sending rule, reaches the new address
 within its budget.
 
+**The watcher** (`internal/addrwatch`). Built 2026-12-06.
+
+- **Linux** (Android included): a netlink route socket (RFC 3549 §2.3.3)
+  in the groups `RTMGRP_IPV4_IFADDR`, `RTMGRP_IPV6_IFADDR`,
+  `RTMGRP_IPV4_ROUTE` and `RTMGRP_IPV6_ROUTE`.
+- **A change** is an address that is added or removed (`RTM_NEWADDR`,
+  `RTM_DELADDR`), or a default route (`dst_len` 0) that is added or
+  removed. The client's socket is unbound (§7.1), so the kernel picks the
+  source address from the routes; a new default route can change it
+  after the address came. Other routes and all other messages are not a
+  change.
+- **Only the kernel** speaks for the network. The watcher ignores a
+  datagram from any port id other than 0, so a local process cannot make
+  the client send.
+- **A datagram that does not parse is a change**, and so is the kernel's
+  report that it dropped messages (`ENOBUFS`, `NLMSG_OVERRUN`). A false
+  change costs one 31-byte KEEPALIVE and its answer. Every length is
+  checked against the datagram before it is used.
+- **Bursts coalesce.** One roam makes several messages. The watcher's
+  channel holds at most one report, and it drops a report that finds the
+  channel full. No timer is used.
+- **Elsewhere** the watcher returns `errors.ErrUnsupported`, and the
+  client works without it: the server finds the roam on the client's
+  next send. If the socket cannot be opened (an Android app may not bind
+  one), the client also works without it. macOS is later work.
+- The client opens the watcher after the bootstrap. Each report calls
+  `LocalAddressChanged` on the current transport, which R3 can replace.
+
 ## 8. Resume (D8) and revocation (D26)
 
 Built in the resume slice. The transport itself needed no new wire

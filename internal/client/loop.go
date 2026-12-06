@@ -93,6 +93,14 @@ type loop[L inputLog, R any] struct {
 	holder [8]byte
 	retire func()
 	end    func(transport.EndReason)
+	// moved tells the current link that a local address changed, so it
+	// sends at once (transport.md §7.4).
+	moved func()
+
+	// addrChanged, if set, reports that a local address changed
+	// (internal/addrwatch, D21). Nil, or closed, is no watcher: the
+	// server then finds a roam on the next send.
+	addrChanged <-chan struct{}
 
 	// reconnect, if set, is one R3 try: a fresh bootstrap that resumes
 	// this session naming holder, then, if dial still says go, the
@@ -133,12 +141,14 @@ type link[L inputLog, R any] struct {
 	holder  [8]byte
 	retire  func()
 	end     func(transport.EndReason)
+	moved   func()
 }
 
 // adopt makes lk the current link.
 func (l *loop[L, R]) adopt(lk link[L, R]) {
 	l.sync, l.input, l.events, l.paused = lk.sync, lk.input, lk.events, lk.paused
 	l.predict, l.rtt, l.heard, l.holder, l.retire, l.end = lk.predict, lk.rtt, lk.heard, lk.holder, lk.retire, lk.end
+	l.moved = lk.moved
 }
 
 // errAbandoned is a reconnect that found the old link alive again before
@@ -494,6 +504,15 @@ func (l *loop[L, R]) run(ctx context.Context) error {
 				l.sync.Set(l.input)
 			}
 			askRead()
+		case _, ok := <-l.addrChanged:
+			if !ok {
+				l.addrChanged = nil // the watcher stopped; roaming still works
+				continue
+			}
+			l.log.Debug("a local address changed; telling the server now")
+			if l.moved != nil {
+				l.moved()
+			}
 		case ev := <-l.events:
 			switch ev := ev.(type) {
 			case transport.Revoked:

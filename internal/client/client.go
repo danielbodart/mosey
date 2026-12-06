@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/danielbodart/mosey/internal/addrwatch"
 	"github.com/danielbodart/mosey/internal/bootstrap"
 	"github.com/danielbodart/mosey/internal/handshake"
 	"github.com/danielbodart/mosey/internal/predict"
@@ -240,6 +241,15 @@ func Run(ctx context.Context, o Options) error {
 	// The Session has its own copy, which dial wipes once msg1 is built
 	// (threat-model.md §4.10).
 	clear(line.PSK[:])
+	// D21: a roam is told to the server at once (transport.md §7.4).
+	// Where there is no watcher the session goes on without one.
+	wctx, unwatch := context.WithCancel(ctx)
+	defer unwatch()
+	if changes, err := addrwatch.Watch(wctx, o.Log); err != nil {
+		o.Log.Info("not watching for address changes; a roam is found on the next send", "err", err)
+	} else {
+		s.AddressChanged = changes
+	}
 	err = s.Run(ctx)
 	var d *DetachedError
 	var g *GoneError

@@ -241,6 +241,9 @@ type simNet struct {
 	links []*netsim.Link
 	// server is the server socket's address, which the client dials.
 	server netip.AddrPort
+	// clientHook, if set, sets fields of the client Session that connect
+	// runs.
+	clientHook func(*client.Session)
 }
 
 // sessionID is the one session every sim test serves.
@@ -346,7 +349,7 @@ func (n *simNet) resume(ctx context.Context, d *device, user terminal.Terminal) 
 // connect runs the client's Session over the client's socket, on user's
 // terminal; its end arrives on the channel.
 func (n *simNet) connect(ctx context.Context, user terminal.Terminal) <-chan error {
-	return n.connectWith(ctx, user, nil)
+	return n.connectWith(ctx, user, n.clientHook)
 }
 
 // connectWith is connect with a hook to set the client Session's fields:

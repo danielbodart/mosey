@@ -60,6 +60,7 @@ decision wins.
 | `internal/install` | `mosey --serve=install`: puts an uploaded copy at `~/.local/bin/mosey` safely (D7, `bootstrap.md` §4.7.7) | server host (one-shot) | **bootstrap-client** | `doc.go`, `install.go`, `install_unix.go` |
 | `internal/terminal` | The client's own tty: raw mode, size, SIGWINCH, and one query at start for its colours (G7) and kitty keys (G17) | client | **bootstrap-client** | `terminal.go`, `colors.go` |
 | `internal/termkeys` | The keys from the local terminal for a program that asks for kitty codes (G17): the translation of legacy bytes, and the legacy view of kitty codes for prediction | client | **bootstrap-client** | `doc.go`, `translate.go`, `legacy.go` |
+| `internal/addrwatch` | Reports that a local address or a default route changed, so the client sends at once (D21, `transport.md` §7.4): a netlink route socket on Linux, `errors.ErrUnsupported` elsewhere | client | **bootstrap-client** | `doc.go`, `addrwatch.go`, `message.go`, `addrwatch_linux.go`, `addrwatch_other.go` |
 | `internal/client` | `mosey host`, or `mosey localhost` for this machine with no ssh (`bootstrap.md` §2.2): bootstrap (copying mosey over first if need be, D7), then `Session` (SSP + render + input) | client | **bootstrap-client** | `client.go`, `upload.go` |
 | `internal/app` | The mosey command: `main.go` is the client (`mosey host`) and its command line, `server.go` the server (`mosey --serve`, re-executing itself as `mosey --serve=proto` and `mosey --serve=emu`; a flag, so it never collides with a host called server). A package, so a GUI build runs the same code with its own `Frontend` (spike S8) | | **bootstrap-client** (`main.go`), **server-proc** (`server.go`) | `doc.go`, `main.go`, `server.go` |
 | `cmd/mosey` | The one static binary: `app.Main` with the build's version | | **bootstrap-client** | `main.go` |
@@ -106,6 +107,7 @@ install                         (bootstrap)     -- the size bound and InstallPat
 sshclient                       (sshconfig, bootstrap, agent, userenv; x/crypto/ssh) -- S10: mosey's own SSH
 terminal                        (screen)        -- screen.Colors only (G7)
 termkeys                        (gui/keys)      -- the user's own keys; never remote output (D9)
+addrwatch                       (x/sys/unix)    -- the kernel's word that an address changed (D21)
 server                          (all of the above but client, terminal, render)
 client                          (all of the above but server, pty, sandbox, spawn, ipc, emu)
 app                             (client, server, install, bootstrap, sshclient, sshconfig, terminal, nocore, predict, render, sandbox, startup, userenv)
@@ -236,7 +238,8 @@ lines (`screen.md` §2.5).
 ### 3.4 Roaming (D21)
 
 The client's address changes; it keeps sending (and calls
-`Conn.LocalAddressChanged` when the OS says so, to send at once). The
+`Conn.LocalAddressChanged` when the OS says so, to send at once:
+`internal/addrwatch` reports the change, `transport.md` §7.4). The
 server sees an authentic packet from a new address, sends it a
 `PATH_CHALLENGE`, keeps sending to the old address, and allows the new one
 at most 3x the bytes received from it. On the `PATH_RESPONSE` the new
@@ -526,9 +529,12 @@ Capabilities, LineEnv, Agent, Dirs, Attach, Name, Upload, Ask,
 Releases})` for the binary,
 `List(ctx, ListOptions)` for `-list` and `Kill(ctx, KillOptions)` for
 `-kill`; `Session{Conn, Server, Credential, Name, Key, Terminal, Log,
-Capabilities, Reconnect}.Run(ctx)` for after the bootstrap, which the
-netsim end-to-end test drives; `Reconnect`, if set, is R3's try (the
-binary's runs a `Batch` bootstrap with `resume:SID:CREDID`). It returns nil
+Capabilities, Reconnect, AddressChanged}.Run(ctx)` for after the
+bootstrap, which the netsim end-to-end test drives; `Reconnect`, if set,
+is R3's try (the binary's runs a `Batch` bootstrap with
+`resume:SID:CREDID`). `AddressChanged`, if set, is the reports of
+`addrwatch.Watch`, which `Run` opens; each one calls
+`Conn.LocalAddressChanged` on the current link. It returns nil
 when the server ends the session, and otherwise tells the server with
 `End` before it returns. Errors are `*Failure`, `*TakenOverError`,
 `*DetachedError` (exit 0), `*GoneError` (R3 found no session) and

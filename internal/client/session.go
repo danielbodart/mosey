@@ -110,6 +110,12 @@ type Session struct {
 	// ctx cancellation or terminal EOF (local -close-if-idle), with the
 	// session id and the current link's credential id.
 	CloseIfIdle func(sid [16]byte, cred [8]byte)
+	// AddressChanged, if set, reports that one of this machine's
+	// addresses changed (addrwatch.Watch). Each report makes the current
+	// transport send at once, so the server starts to validate the new
+	// path without waiting for SSP's next datagram (D21, transport.md
+	// §7.4). Nil, or closed, is no watcher.
+	AddressChanged <-chan struct{}
 }
 
 // Reattach is what one R3 try's bootstrap gives: a new socket and
@@ -218,7 +224,8 @@ func (s *Session) Run(ctx context.Context) error {
 		backoff:        reconnectBackoff,
 		// A window (Painter) encodes kitty codes itself, as a terminal
 		// with kitty keys does once the renderer sets the flags (G17).
-		keys: &gridKeys{local: s.Painter != nil || s.Capabilities.KittyKeys},
+		keys:        &gridKeys{local: s.Painter != nil || s.Capabilities.KittyKeys},
+		addrChanged: s.AddressChanged,
 	}
 	l.adopt(first)
 	if s.Reconnect != nil {
@@ -304,7 +311,8 @@ func (s *Session) newLink(ctx context.Context, conn *transport.Conn, fwd *agent.
 			conn.Close()
 			log.Info("prediction", "mode", s.Predict, "stats", fmt.Sprintf("%+v", engine.Stats()))
 		},
-		end: func(r transport.EndReason) { conn.End(r) },
+		end:   func(r transport.EndReason) { conn.End(r) },
+		moved: conn.LocalAddressChanged,
 	}
 }
 
