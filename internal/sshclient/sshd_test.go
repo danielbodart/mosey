@@ -26,7 +26,7 @@ import (
 // realSSHD is a throwaway, unprivileged OpenSSH server, run as `sshd -i`
 // for each connection through a ProxyCommand: no port, no wait for a
 // listener, and never the system sshd. Its host keys, the user key and
-// the agent are the test's own, all under t.TempDir() (CLAUDE.md), as
+// the agent are the test's own, all under t.TempDir() (AGENTS.md), as
 // internal/e2e's harness has them. The far side's whole environment is
 // the test's (sshdtest), so the host's own profile cannot put its agent
 // or PATH into the session.

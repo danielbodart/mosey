@@ -227,7 +227,7 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 // userSessionVars are the variables through which a child of a test
 // could reach the developer's own agent, or take itself to be in their ssh
 // login: none may leak into a test, which must never touch the user's
-// agent (CLAUDE.md). A test that wants an agent names its throwaway one.
+// agent (AGENTS.md). A test that wants an agent names its throwaway one.
 var userSessionVars = []string{
 	"SSH_AUTH_SOCK", "SSH_AGENT_PID", "SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY",
 	"SSH_ASKPASS", "SSH_ASKPASS_REQUIRE",

@@ -2,7 +2,7 @@ package a2ui
 
 // The spike's bounds. Every count and length from the wire is checked
 // against one of these before it becomes an int or an allocation
-// (CLAUDE.md, "Tests"). The numbers are the spike's own choice [D].
+// (AGENTS.md, "Tests"). The numbers are the spike's own choice [D].
 const (
 	MaxString     = 4096
 	MaxPath       = 256

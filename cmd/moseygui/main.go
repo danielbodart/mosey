@@ -45,7 +45,7 @@ import (
 var version = "dev"
 
 // main reads the environment, the arguments and the host facts, as only
-// a main does (CLAUDE.md, Style), and gives them to the window and to
+// a main does (AGENTS.md, Style), and gives them to the window and to
 // app.Main, which parse them.
 func main() {
 	environ, host := os.Environ(), readHost()

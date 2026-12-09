@@ -1,6 +1,6 @@
 # The nightly fuzz campaign: every fuzz target for 5 minutes (or the
 # dispatch's fuzztime), each on a runner of its own, where CI gives each
-# 10 s on every push. CLAUDE.md asks for minutes per target before a parser
+# 10 s on every push. AGENTS.md asks for minutes per target before a parser
 # lands; this keeps every parser being fuzzed after, against the code as it
 # is now, as PLAN §6.5 wants before 1.0.
 #

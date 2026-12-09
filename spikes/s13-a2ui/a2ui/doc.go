@@ -7,5 +7,5 @@
 // own: ajson (A2UI's JSON), cborwire and tlv.
 //
 // Written from the A2UI v1.0 specification and its JSON schemas; no A2UI
-// code is copied. It is a record, not production code (CLAUDE.md).
+// code is copied. It is a record, not production code (AGENTS.md).
 package a2ui

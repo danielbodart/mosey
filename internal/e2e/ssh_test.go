@@ -24,7 +24,7 @@ import (
 // sshd is a throwaway, unprivileged OpenSSH server on 127.0.0.1, with its
 // own host key, a throwaway user key it alone accepts, and a client config
 // that uses only those: never the system sshd, ~/.ssh, or the user's agent
-// (CLAUDE.md), as spikes/s3-agent-bind/harness does.
+// (AGENTS.md), as spikes/s3-agent-bind/harness does.
 type sshd struct {
 	dir    string
 	config string // the client's ssh_config, for ssh -F

@@ -13,7 +13,7 @@ import (
 var version = "dev"
 
 // main reads the arguments, the environment and the host facts, as only
-// a main does (CLAUDE.md, Style). It gives them to app.Main, which parses
+// a main does (AGENTS.md, Style). It gives them to app.Main, which parses
 // them.
 func main() {
 	os.Exit(app.Main(os.Args, os.Environ(), readHost(), app.Options{Version: version}))

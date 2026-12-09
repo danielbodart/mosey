@@ -127,7 +127,7 @@ func TestTheQueryAsksForEighteenColoursTheKittyFlagsProgramStatusThenDA1(t *test
 	}
 }
 
-// The parser of the terminal's answers is fuzzed (CLAUDE.md), against two
+// The parser of the terminal's answers is fuzzed (AGENTS.md), against two
 // invariants: on any input, the typed bytes are a subsequence of it and
 // every colour is RGB or not known; and keys typed around a terminal's
 // answers for any colours come back exactly, with exactly those colours.

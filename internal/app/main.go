@@ -89,7 +89,7 @@ type Frontend interface {
 // It returns the exit status; a server role exits by itself.
 //
 // args and environ are os.Args and os.Environ, and h the host facts,
-// which main reads and nothing else does (CLAUDE.md, Style). Each is
+// which main reads and nothing else does (AGENTS.md, Style). Each is
 // parsed here once, into the typed values the packages below take: the
 // arguments by parseArgs or the role, the environment by parseClientEnv
 // or, for a role, the parse of each concern it needs (userenv,

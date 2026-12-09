@@ -16,7 +16,7 @@ import (
 )
 
 // throwawayAgent is an OpenSSH ssh-agent on a socket of the test's own,
-// never the user's (CLAUDE.md), and a throwaway key for it.
+// never the user's (AGENTS.md), and a throwaway key for it.
 type throwawayAgent struct {
 	t    *testing.T
 	sock string

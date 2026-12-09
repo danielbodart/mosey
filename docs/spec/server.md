@@ -1405,7 +1405,7 @@ limit (§6.3), or `KillEmu`.
 | spawner or launcher, on B | a malformed message | log or print, exit 1 |
 
 A violation never changes state before it is detected: every message is
-validated whole before it is acted on (CLAUDE.md, "hostile input is
+validated whole before it is acted on (AGENTS.md, "hostile input is
 validated in full").
 
 ### 5.4 proto

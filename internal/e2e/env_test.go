@@ -9,7 +9,7 @@ import (
 
 // A child of a test never inherits the developer's agent or ssh login:
 // it gets the throwaway agent only when the test names it, and a bare
-// name unsets what the test would otherwise pass on (CLAUDE.md: tests
+// name unsets what the test would otherwise pass on (AGENTS.md: tests
 // never touch the user's agent).
 func TestAChildNeverInheritsTheUsersAgentOrLogin(t *testing.T) {
 	for _, name := range userSessionVars {

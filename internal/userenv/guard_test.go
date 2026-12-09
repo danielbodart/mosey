@@ -16,7 +16,7 @@ import (
 
 // readers are the calls and values that read, or change, the process's
 // environment or arguments, or that read a host fact (Host), by package.
-// Only a main uses them (Dan, 2026-12-03; CLAUDE.md, Style): it reads
+// Only a main uses them (Dan, 2026-12-03; AGENTS.md, Style): it reads
 // each once and gives it to app.Main, which parses it into a typed value.
 //
 // os.Getuid is not here. A check of a peer or a file owner compares with
@@ -70,7 +70,7 @@ func TestOnlyMainReadsTheEnvironmentOrAHostFact(t *testing.T) {
 		rel, _ := filepath.Rel(root, path)
 		rel = filepath.ToSlash(rel)
 		if d.IsDir() {
-			// The spikes are records with modules of their own (CLAUDE.md,
+			// The spikes are records with modules of their own (AGENTS.md,
 			// Layout); the rest hold no Go of this module.
 			if rel == "spikes" || rel == "dist" || rel == "testdata" || strings.HasPrefix(d.Name(), ".") && rel != "." {
 				return filepath.SkipDir

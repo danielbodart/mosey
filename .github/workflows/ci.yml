@@ -137,7 +137,7 @@ jobs:
 
   # Every fuzz target for 10 s: enough to catch a parser that panics on its
   # own seed corpus or on the first mutations. Real campaigns run locally for
-  # minutes per target before a parser lands (CLAUDE.md), and every night
+  # minutes per target before a parser lands (AGENTS.md), and every night
   # for 5 minutes each (fuzz-nightly.yml).
   #
   # One after another the targets took nine minutes, the longest job by

@@ -346,7 +346,7 @@ func (s *syncBuffer) String() string {
 }
 
 // keyringAgent is a throwaway in-process agent holding keys: never the
-// user's agent (CLAUDE.md).
+// user's agent (AGENTS.md).
 func keyringAgent(t *testing.T, keys ...crypto.PrivateKey) func() (net.Conn, error) {
 	t.Helper()
 	dial, _ := recordingAgent(t, keys...)

@@ -18,7 +18,7 @@ import (
 // thisMachine is what a local mosey (localhost, bootstrap.md §2.2)
 // sees of the machine it runs on: a home, a runtime directory for the
 // attach sockets and a login shell, all the test's own, so nothing
-// touches the user's sessions, agent or rc files (CLAUDE.md).
+// touches the user's sessions, agent or rc files (AGENTS.md).
 type thisMachine struct {
 	home, runtime string
 }

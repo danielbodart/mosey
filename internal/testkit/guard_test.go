@@ -36,7 +36,7 @@ func TestOnlyTestsImportTheTestkit(t *testing.T) {
 		rel, _ := filepath.Rel(root, path)
 		rel = filepath.ToSlash(rel)
 		if d.IsDir() {
-			// The spikes are records with modules of their own (CLAUDE.md,
+			// The spikes are records with modules of their own (AGENTS.md,
 			// Layout); the rest hold no Go of this module.
 			if rel == "spikes" || rel == "dist" || rel == "testdata" || rel == "internal/testkit" ||
 				strings.HasPrefix(d.Name(), ".") && rel != "." {

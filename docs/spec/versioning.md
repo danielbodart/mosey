@@ -92,7 +92,7 @@ offered [RFC 8446 §4.2].
    and a value of an open set in an optional field that the receiver
    does not know (§8).
 5. **The whole message is validated before anything changes.** Unknown
-   elements do not relax this (CLAUDE.md: hostile input is validated in
+   elements do not relax this (AGENTS.md: hostile input is validated in
    full before any state changes).
 
 ## 3. Critical and mandatory
@@ -293,7 +293,7 @@ LF       = %x0A
 
 ## 7. What the fuzz targets check
 
-Every parser of these formats has a fuzz target (CLAUDE.md), and each
+Every parser of these formats has a fuzz target (AGENTS.md), and each
 checks, besides what it checked before:
 
 1. **Unknown optional elements change nothing**: a message with an
