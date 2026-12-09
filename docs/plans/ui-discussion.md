@@ -306,6 +306,9 @@ Dan asked if these building blocks can later make his own desktop: a top
 bar, a launcher and quick settings, on Linux and macOS, to replace GNOME.
 **Parked. Do not build it now.**
 
+G20 in `gui-and-platforms.md` (2026-12-09) is the base for this idea.
+The idea stays parked.
+
 The catalog and the renderer fit a bar, a launcher and quick settings.
 They are the small part of the work. The large parts are:
 

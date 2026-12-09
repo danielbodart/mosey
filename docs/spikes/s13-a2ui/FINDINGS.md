@@ -394,6 +394,14 @@ Nix libraries, as S9 did. The headless sway harness was not necessary.
 6. The renderer is about 300 lines. Use this number to set the UI-layer
    budget (`ui-discussion.md` §6 point 6).
 
+**Note, 2026-12-09.** A review with Dan replaced parts of §8. Item 6:
+the UI layer has no fixed budget (G18). Item 4: `mosey_slot` and the
+`Panel` slot go. A surface sends `mosey_group`, and the local layout
+places it (G20). Item 3: panels sync as a sub-state in a container on the
+session's SSP channel (G20). Item 2: the TLV takes the element rule of
+`versioning.md`. §9 questions 1, 3, 4 and 5 have answers in G18 and G20.
+The rest of this record stays as it was written.
+
 ## 9. Open questions
 
 1. A per-session number for each surface id and component id would make

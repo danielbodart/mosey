@@ -38,6 +38,9 @@ mosey's reasons to exist, in order:
    the client receives structured cell diffs, so **the client never parses
    remote escape sequences.** That's stronger than Mosh, and much stronger
    than tmux with passthrough (see the terminal CVE survey, dgl.cx/term).
+   The UI follows the same rule (G20 in `docs/plans/gui-and-platforms.md`):
+   a remote program sends data from a fixed catalog, never code. This makes
+   remote UIs possible.
 5. **Faster where it counts.** Mosh's proven SSP timing and prediction, plus
    the fixes upstream never merged.
 
