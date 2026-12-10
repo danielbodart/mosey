@@ -186,7 +186,7 @@ func TestALocalReconnectRunsTheLauncherAgainWithNoSSH(t *testing.T) {
 		Log:      slog.New(slog.DiscardHandler),
 		Agent:    userenv.Agent{Socket: "/run/agent.sock"},
 	}
-	r, err := reconnector(o, sid, screen.Colors{})(t.Context(), [8]byte{7})
+	r, err := reconnector(o, nil, sid, screen.Colors{})(t.Context(), [8]byte{7})
 	if err != nil {
 		t.Fatal(err)
 	}

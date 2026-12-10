@@ -456,7 +456,10 @@ address the SSH stream reached: a `net.PacketConn` with
 `ReadFromAddrPort` and `WriteToAddrPort` that `transport.Dial` runs B
 over, which `Move` puts on a new carrier and whose `Lost` says when it
 needs to (`jump.md` §5, §7). `sshclient.Transport.Jump` is a
-`JumpDialer`, and `Cmd.Reached` the address a run's stream reached.
+`JumpDialer`, which `Transport.Through` sets (`bootstrap.Jumper`), and
+`Cmd.Reached` the address a run's stream reached. The client's `route`
+(`client/jump.go`) holds the carrier of the moment, replaces it when it
+ends, and moves B's flows onto the new one (`jump.md` §7.5).
 `Server{Datagrams, Dial, Log}` is proto's side of
 `direct-tcp` and `direct-udp` for one connection: its `Accept` is a
 `channel.Accept` that calls `Dial` (proto's `Forward` to the spawner)

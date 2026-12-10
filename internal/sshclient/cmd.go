@@ -295,6 +295,12 @@ func (c *Cmd) run(ctx context.Context) error {
 	switch {
 	case c.t.Jump != nil:
 		conn, err = c.t.dialJump(ctx, s.HostName, s.Port, s.ConnectTimeout)
+		if err != nil && ctx.Err() == nil {
+			// The dialer's owner says why, in one line of its own words
+			// (jump.md §9: "A cannot find HOST"), so nothing is printed
+			// here: a second line would say the same thing again.
+			return &ExitError{Code: StatusFailed, Err: err}
+		}
 	case s.ProxyJump != nil:
 		// A jump host that is not connected: to dial straight to the
 		// host would ignore it (jump.md §5).

@@ -123,6 +123,16 @@ func Run(ctx context.Context, o Options) error {
 	if err := o.SSH.Check(); err != nil {
 		return err
 	}
+	// Through a jump host (G21, jump.md §7), every SSH run to the
+	// destination goes on a stream through A, and its UDP on a flow.
+	ssh, route, err := throughJump(ctx, o, o.SSH)
+	if err != nil {
+		return err
+	}
+	o.SSH = ssh
+	if route != nil {
+		defer route.close()
+	}
 	key, err := handshake.NewOneShotKey()
 	if err != nil {
 		return fail(err, "making a key: %v", err)
@@ -181,12 +191,14 @@ func Run(ctx context.Context, o Options) error {
 		// D7: no mosey there that this client can use. Copy it over, with
 		// the user's consent, and start once more with the same line,
 		// whose one-shot key no launcher has read (bootstrap.md §4.7.8).
+		// Through a jump host the upload goes on a stream through A too,
+		// so a refused stream is said in A's words (jump.md §9).
 		if err := newCopier(o, o.SSH, b.cfg).copy(ctx, ns.Probe); err != nil {
-			return err
+			return route.explain(ctx, err)
 		}
 		line, cfg, err = b.run(ctx)
 		if errors.As(err, &ns) {
-			return fail(err, "copied mosey to %s, but it is still not found there", o.SSH.Destination)
+			return route.explain(ctx, fail(err, "copied mosey to %s, but it is still not found there", o.SSH.Destination))
 		}
 	}
 	var re *bootstrap.RemoteError
@@ -199,13 +211,13 @@ func Run(ctx context.Context, o Options) error {
 		line, cfg, err = b.run(ctx)
 	}
 	if err != nil {
-		return err
+		return route.explain(ctx, err)
 	}
 	if b.forward != nil {
 		b.forward.Log = o.Log
 	}
 
-	server, pc, err := udpTo(ctx, line, cfg, o.Log)
+	server, pc, err := route.udpTo(ctx, line, cfg, b.reached, o.Log)
 	if err != nil {
 		return fail(err, "%s: %v", where(o.SSH), err)
 	}
@@ -235,8 +247,9 @@ func Run(ctx context.Context, o Options) error {
 		Name:         line.Name,
 		Destination:  where(o.SSH),
 		Remote:       remoteMark(o.SSH),
-		Reconnect:    reconnector(o, line.SessionID, colors),
+		Reconnect:    reconnector(o, route, line.SessionID, colors),
 		CloseIfIdle:  o.CloseIfIdle,
+		Jumped:       route != nil,
 	}
 	// The Session has its own copy, which dial wipes once msg1 is built
 	// (threat-model.md §4.10).
@@ -245,10 +258,25 @@ func Run(ctx context.Context, o Options) error {
 	// Where there is no watcher the session goes on without one.
 	wctx, unwatch := context.WithCancel(ctx)
 	defer unwatch()
-	if changes, err := addrwatch.Watch(wctx, o.Log); err != nil {
+	changes, err := addrwatch.Watch(wctx, o.Log)
+	switch {
+	case err != nil:
 		o.Log.Info("not watching for address changes; a roam is found on the next send", "err", err)
-	} else {
+	case route != nil:
+		// B sees only A's flow socket, so a new address of the client's
+		// is told to A alone; B hears of a path change only when its
+		// flow moves to a new carrier (jump.md §7.4, §7.5).
+		go func() {
+			for range changes {
+				route.localAddressChanged()
+			}
+		}()
+	default:
 		s.AddressChanged = changes
+	}
+	if route != nil {
+		s.AddressChanged = route.moved
+		route.keep(ctx)
 	}
 	err = s.Run(ctx)
 	var d *DetachedError
@@ -256,6 +284,9 @@ func Run(ctx context.Context, o Options) error {
 	switch {
 	case errors.As(err, &d):
 		d.Destination, d.Local, d.Jump = o.SSH.Destination, o.SSH.Local(), o.SSH.Options.Jump
+		if route != nil && d.Jump {
+			d.Hops = route.hops
+		}
 	case errors.As(err, &g):
 		g.Destination = where(o.SSH)
 	}
@@ -283,7 +314,10 @@ func udpTo(ctx context.Context, line bootstrap.CredentialLine, cfg sshconfig.Res
 // bootstrap through the user's ssh, in batch mode so nothing is asked,
 // its stderr to the log alone (the screen is up), copying nothing over,
 // resuming session sid only if it is detached or still held by holder.
-func reconnector(o Options, sid [16]byte, colors screen.Colors) func(context.Context, [8]byte) (*Reattach, error) {
+//
+// Through a jump host the SSH goes on a stream of the current carrier,
+// and the UDP on a new flow there (jump.md §7.5).
+func reconnector(o Options, route *route, sid [16]byte, colors screen.Colors) func(context.Context, [8]byte) (*Reattach, error) {
 	return func(ctx context.Context, holder [8]byte) (*Reattach, error) {
 		key, err := handshake.NewOneShotKey()
 		if err != nil {
@@ -326,13 +360,13 @@ func reconnector(o Options, sid [16]byte, colors screen.Colors) func(context.Con
 			at, _ := strconv.ParseInt(remote.Detail, 10, 64)
 			return nil, &TakenOverError{At: time.Unix(at, 0)}
 		case err != nil:
-			return nil, err
+			return nil, route.explain(ctx, err)
 		}
 		defer clear(line.PSK[:])
 		if line.SessionID != sid {
 			return nil, fmt.Errorf("the server resumed another session, %x", line.SessionID)
 		}
-		server, pc, err := udpTo(ctx, line, cfg, o.Log)
+		server, pc, err := route.udpTo(ctx, line, cfg, b.reached, o.Log)
 		if err != nil {
 			return nil, err
 		}

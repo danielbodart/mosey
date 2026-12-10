@@ -328,6 +328,8 @@ func TestADatagramForAFlowThatIsNotOpenIsDroppedAndCounted(t *testing.T) {
 		defer r.stop()
 		// Before any flow is open.
 		r.client.SendDatagram(2, []byte("early"))
+		// The server takes it before the OPEN: 2 is the first flow's id.
+		synctest.Wait()
 		s, err := r.openFlow(t)
 		if err != nil {
 			t.Fatal(err)

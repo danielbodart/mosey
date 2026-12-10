@@ -3,6 +3,7 @@ package sshclient
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net"
 	"net/netip"
 	"strings"
@@ -131,5 +132,18 @@ func TestAJumpHostThatIsNotConnectedIsNotDialledAround(t *testing.T) {
 	defer f.server.mu.Unlock()
 	if f.server.dials != 0 {
 		t.Errorf("the host was dialled %d times", f.server.dials)
+	}
+}
+
+// A dial through the jump host that fails prints nothing: its error is
+// already the user's one line, which the client says (jump.md §9). The
+// run fails, and Through set the dialer that failed.
+func TestAFailedDialThroughAJumpHostPrintsNothing(t *testing.T) {
+	f := newFixture(t)
+	refused := errors.New("a refused the connection")
+	tr := Transport{}.Through(func(context.Context, string, uint16) (net.Conn, error) { return nil, refused }).(Transport)
+	r := run(t, tr, f.config, bootstrap.ExecRequest{Remote: "true"}, "")
+	if r.status != StatusFailed || r.stderr != "" {
+		t.Errorf("got %+v", r)
 	}
 }

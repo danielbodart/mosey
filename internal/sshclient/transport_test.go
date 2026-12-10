@@ -111,18 +111,14 @@ func TestResolveRefusesADirectiveOutsideTheSubset(t *testing.T) {
 	}
 }
 
-// sshconfig reads ProxyJump, but until the connection through a jump
-// host lands, a host with one is refused, never reached straight.
-func TestAHostWithAJumpHostIsRefusedUntilJumpsAreSupported(t *testing.T) {
+// A host with a jump host resolves with its hops (ssh.md §3.10): the
+// client connects them (jump.md §7.1), and Cmd never dials around one.
+func TestAHostWithAJumpHostResolvesWithItsHop(t *testing.T) {
 	env, home := testEnv(t)
-	writeFile(t, filepath.Join(home, ".ssh"), "config", "Host h\n  ProxyJump j\n")
-	_, err := Transport{Env: env}.Resolve(context.Background(), "h", bootstrap.SSHOptions{})
-	var re *bootstrap.ResolveError
-	if !errors.As(err, &re) || string(re.Stderr) != "mosey: h: mosey's own SSH does not support ProxyJump yet\n" {
-		t.Fatalf("Resolve = %v", err)
-	}
-	if _, err := (Transport{Env: env}).Resolve(context.Background(), "other", bootstrap.SSHOptions{}); err != nil {
-		t.Fatalf("a host with no jump host: %v", err)
+	writeFile(t, filepath.Join(home, ".ssh"), "config", "Host h\n  ProxyJump u@j:2201\n")
+	r, err := Transport{Env: env}.Resolve(context.Background(), "h", bootstrap.SSHOptions{})
+	if err != nil || len(r.ProxyJump) != 1 || r.ProxyJump[0] != (sshconfig.Hop{User: "u", Host: "j", Port: 2201}) {
+		t.Fatalf("Resolve = %+v, %v", r.ProxyJump, err)
 	}
 }
 

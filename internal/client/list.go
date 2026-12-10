@@ -251,6 +251,16 @@ func runRole(ctx context.Context, ssh bootstrap.SSH, stderr io.Writer, log *slog
 	if err := ssh.Check(); err != nil {
 		return nil, err
 	}
+	// Through a jump host the role's run goes on a stream through A
+	// (jump.md §7.1). Nothing is copied to A for it, as nothing is
+	// copied to the host itself (§4.7.1).
+	ssh, route, err := throughJump(ctx, Options{Stderr: stderr, Log: log, Upload: UploadNo}, ssh)
+	if err != nil {
+		return nil, err
+	}
+	if route != nil {
+		defer route.close()
+	}
 	b := &spawn{ssh: ssh, stderr: stderr, log: log}
 	cfg, err := ssh.Resolve(ctx)
 	if err != nil {
@@ -271,6 +281,11 @@ func runRole(ctx context.Context, ssh bootstrap.SSH, stderr io.Writer, log *slog
 	errs.Close()
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
+	}
+	if err != nil && route != nil {
+		if derr := route.dialFailure(); derr != nil {
+			return nil, fail(derr, "%v", derr)
+		}
 	}
 	last := lastLine(out.Bytes())
 	if ssh.Probes() && bootstrap.ExitStatus(err) == 0 {

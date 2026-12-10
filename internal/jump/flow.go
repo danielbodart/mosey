@@ -134,6 +134,17 @@ func (f *Flow) Move(ctx context.Context, c *Carrier) error {
 	return f.attach(ctx, c)
 }
 
+// Closed says whether Close was called: B's connection is done with the
+// flow, and a Move would return net.ErrClosed.
+func (f *Flow) Closed() bool {
+	select {
+	case <-f.closed:
+		return true
+	default:
+		return false
+	}
+}
+
 // Lost is closed when the flow's stream on its current carrier ends: A
 // closed the flow, or the carrier ended. The flow then waits for a Move.
 // After a Move, Lost is a new channel.

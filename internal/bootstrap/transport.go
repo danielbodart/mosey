@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 
@@ -51,6 +52,16 @@ func (c *ExecCmd) Name() string { return c.Path }
 type Transport interface {
 	Resolve(ctx context.Context, dest string, o SSHOptions) (sshconfig.Resolved, error)
 	Exec(ctx context.Context, c sshconfig.Resolved, r ExecRequest) Cmd
+}
+
+// Jumper is a Transport that can carry its runs through a jump host
+// (jump.md §7.1). Through returns the same Transport with each run's
+// connection made by dial, in place of a TCP dial or a ProxyCommand: dial
+// opens a byte stream to the host and port, which A connects. The host
+// key check does not change (G21 (4)). mosey's own SSH is one; the client
+// asks for it only when the config names a jump host.
+type Jumper interface {
+	Through(dial func(ctx context.Context, host string, port uint16) (net.Conn, error)) Transport
 }
 
 // ErrNoAgentAnswer is a SessionBind (ssh.md §6.5) on a run that ended

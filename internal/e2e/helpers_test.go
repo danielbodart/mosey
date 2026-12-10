@@ -95,12 +95,19 @@ var allPackages = []string{
 // as main.version.
 func buildMosey(t *testing.T, version string) string {
 	t.Helper()
+	return buildMoseyTagged(t, version, "")
+}
+
+// buildMoseyTagged is buildMosey with build tags: mosey_e2e_unjumped makes
+// a server from before the feature jumped (internal/transport).
+func buildMoseyTagged(t *testing.T, version, tags string) string {
+	t.Helper()
 	gobin := filepath.Join(runtime.GOROOT(), "bin", "go")
 	if _, err := os.Stat(gobin); err != nil {
 		t.Skipf("no go toolchain at %s", gobin)
 	}
 	out := filepath.Join(t.TempDir(), "mosey")
-	cmd := exec.Command(gobin, "build", "-o", out, "-ldflags", "-X main.version="+version, "../../cmd/mosey")
+	cmd := exec.Command(gobin, "build", "-tags", tags, "-o", out, "-ldflags", "-X main.version="+version, "../../cmd/mosey")
 	cmd.Env = childEnv("CGO_ENABLED=0")
 	if b, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("building mosey: %v\n%s", err, b)

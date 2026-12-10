@@ -310,6 +310,9 @@ the upload if needed, and the launcher. The `ClientLine` says
 - The client dials with a hello of `{direct-tcp, direct-udp}`, no
   terminal and no agent.
 
+`-remote` and `-upload` apply to A as they apply to B: they say which
+mosey the far hosts run, and what to do when one has none.
+
 A server that does not know `jump` refuses the line (the attach value is
 critical). The client then says:
 
@@ -600,16 +603,19 @@ connection itself is silent for `SilentAfter`, R3 resumes B as usual
 
 ### 7.6 What the client shows
 
-- The title bar shows the chain: `A › B`. The client measured both
-  hops [G20 (4)]. The relay claim of G20 (4)
-  (FARREMOTE) stays only for nesting.
+- In slice 1 the remote mark (`screen.md` §8.8) is B, as without a
+  jump. `newwindow.Facts.Remote` reads the mark as one host, so the
+  chain `A › B` comes with slice 2 (§14.3, §14.4). The client measured
+  both hops [G20 (4)]. The relay claim of G20 (4) (FARREMOTE) stays
+  only for nesting.
 - No UDP notice is printed for B: B's UDP goes through A. The notice of
   `bootstrap.md` §7.2 still applies to A's own UDP when A has a
   `ProxyCommand`.
 - **The detach hint** (`bootstrap.md` §9.3) for a jump host from the
-  command line repeats the jump: `mosey -s NAME -J A B`. Until the
-  end-to-end step builds it, such a detach prints no hint. A hint
-  without the jump would resume a session somewhere else.
+  command line repeats the jump: `mosey -s NAME -J A B`, with the jump
+  host in normal form. A hint without the jump would resume a session
+  somewhere else. A jump host from the config needs no `-J`: the config
+  gives it again.
 
 ## 8. Sizes, and why one hop
 
@@ -649,6 +655,7 @@ Each error is one line on stderr. The exit status is as in
 | A's hello lacks the two types | `mosey: A's mosey does not offer forwarding` |
 | a RESET from A | `mosey: A cannot find HOST` and the other words of §4.3 |
 | B lacks `jumped` | `mosey: B's mosey is older and cannot be reached through a jump host` |
+| B's handshake gets no reply through A | `mosey: no reply from B through the jump host` (no UDP port of the client's applies: B's UDP goes through A) |
 | the SSH login or the host key of A or B fails | as without a jump (`ssh.md` §4, §5), naming the host |
 
 A and B are the names as the user typed them.

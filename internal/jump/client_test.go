@@ -529,9 +529,15 @@ func TestACarrierForgetsAFlowThatEitherSideClosed(t *testing.T) {
 		if n := flowCount(c); n != 2 {
 			t.Fatalf("the carrier has %d flows, want 2", n)
 		}
+		if mine.Closed() {
+			t.Error("an open flow says it is closed")
+		}
 		mine.Close()
 		if n := flowCount(c); n != 1 {
 			t.Errorf("after the client closed a flow, the carrier has %d flows, want 1", n)
+		}
+		if !mine.Closed() {
+			t.Error("a closed flow says it is open")
 		}
 		// A's socket for the second flow fails, so A resets the flow.
 		w.mu.Lock()

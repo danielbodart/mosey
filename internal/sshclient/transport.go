@@ -67,19 +67,20 @@ func (t Transport) Resolve(_ context.Context, dest string, o bootstrap.SSHOption
 	if err == nil {
 		_, err = algorithmsOf(r)
 	}
-	// sshconfig reads ProxyJump (ssh.md §3.10), and Jump carries a run
-	// through a jump host, but the client connects to the jump host only
-	// in G21 slice 1's end-to-end step (jump.md §5, §7). Until then the
-	// host is refused, as it was: to connect straight to it would ignore
-	// the jump host.
-	if err == nil && r.ProxyJump != nil {
-		err = fmt.Errorf("%s: mosey's own SSH does not support ProxyJump yet", r.Host)
-	}
 	if err != nil {
 		return sshconfig.Resolved{}, &bootstrap.ResolveError{Stderr: []byte("mosey: " + err.Error() + "\n"), Err: err}
 	}
 	return r, nil
 }
+
+// Through is t with every run carried by dial through the jump host
+// (bootstrap.Jumper, jump.md §7.1).
+func (t Transport) Through(dial func(ctx context.Context, host string, port uint16) (net.Conn, error)) bootstrap.Transport {
+	t.Jump = dial
+	return t
+}
+
+var _ bootstrap.Jumper = Transport{}
 
 // algorithms are the lists of ssh.md §3.9 for one host.
 type algorithms struct {

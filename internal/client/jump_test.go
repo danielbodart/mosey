@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -168,4 +169,79 @@ func TestAnAnswerWithoutForwardingSaysThatAOffersNone(t *testing.T) {
 	if !errors.As(err, &f) || f.Msg != "far's mosey does not offer forwarding" || !errors.Is(err, handshake.ErrNoForwarding) {
 		t.Errorf("got %v", err)
 	}
+}
+
+// resolveOnly is a Transport that only resolves, from a table of
+// destinations, and can go through a jump host: what throughJump reads
+// before it connects anything.
+type resolveOnly map[string]sshconfig.Resolved
+
+func (r resolveOnly) Resolve(_ context.Context, dest string, _ bootstrap.SSHOptions) (sshconfig.Resolved, error) {
+	c, ok := r[dest]
+	if !ok {
+		return sshconfig.Resolved{}, fmt.Errorf("no config for %s", dest)
+	}
+	return c, nil
+}
+
+func (r resolveOnly) Exec(context.Context, sshconfig.Resolved, bootstrap.ExecRequest) bootstrap.Cmd {
+	panic("a chain of jump hosts ran something")
+}
+
+func (r resolveOnly) Through(func(context.Context, string, uint16) (net.Conn, error)) bootstrap.Transport {
+	return r
+}
+
+// A chain of two jump hosts stops before anything connects, with one
+// line: as two hops on the command line, and as a jump host whose own
+// config has a ProxyJump (jump.md §3, §8, §9).
+func TestAChainOfTwoJumpHostsIsRefusedWithTheOneHopLine(t *testing.T) {
+	a, c := sshconfig.Hop{Host: "a"}, sshconfig.Hop{Host: "c"}
+	for name, tr := range map[string]resolveOnly{
+		"two hops":                      {"b": {HostName: "b", ProxyJump: []sshconfig.Hop{a, c}}},
+		"a jump host with its own jump": {"b": {HostName: "b", ProxyJump: []sshconfig.Hop{a}}, "ssh://a": {HostName: "a", ProxyJump: []sshconfig.Hop{c}}},
+	} {
+		var stderr bytes.Buffer
+		o := Options{SSH: bootstrap.SSH{Destination: "b", Transport: tr}, Stderr: &stderr, Log: slog.New(slog.DiscardHandler)}
+		err := Run(context.Background(), o)
+		var f *Failure
+		if !errors.As(err, &f) || f.Msg != "ProxyJump through more than one host is not supported yet" || ExitStatus(err) != StatusFailed {
+			t.Errorf("%s: %v", name, err)
+		}
+		if stderr.Len() != 0 {
+			t.Errorf("%s: also said %q", name, stderr.String())
+		}
+	}
+}
+
+// The jump host is resolved as a destination of its own (ssh.md §3.10):
+// only -F of the command line's options, the hop's user and port first,
+// and localhost as an SSH login, never this machine, named as typed.
+func TestAJumpHostIsResolvedWithOnlyTheFileOption(t *testing.T) {
+	b := bootstrap.SSH{Destination: "b", Server: "/opt/mosey", Options: bootstrap.SSHOptions{Args: []string{"-p", "2202", "-F", "cfg", "-l", "me"}}}
+	a := hopSSH(b, sshconfig.Hop{User: "u", Host: "a", Port: 2201})
+	if a.Destination != "u@a:2201" || strings.Join(a.Options.Args, " ") != "-F cfg" || a.Server != "/opt/mosey" || a.Local() {
+		t.Errorf("got %+v", a)
+	}
+	if l := hopSSH(b, sshconfig.Hop{Host: "LocalHost"}); l.Local() || l.Destination != "LocalHost" {
+		t.Errorf("localhost as a jump host: %+v", l)
+	}
+	var asked string
+	tr := hopTransport{Transport: recordResolve(func(d string) { asked = d }), hop: sshconfig.Hop{User: "u", Host: "::1", Port: 2201}}
+	tr.Resolve(context.Background(), "ignored", bootstrap.SSHOptions{})
+	if asked != "ssh://u@[::1]:2201" {
+		t.Errorf("resolved %q", asked)
+	}
+}
+
+// recordResolve is a Transport whose Resolve tells f what it was asked.
+type recordResolve func(dest string)
+
+func (f recordResolve) Resolve(_ context.Context, dest string, _ bootstrap.SSHOptions) (sshconfig.Resolved, error) {
+	f(dest)
+	return sshconfig.Resolved{}, nil
+}
+
+func (f recordResolve) Exec(context.Context, sshconfig.Resolved, bootstrap.ExecRequest) bootstrap.Cmd {
+	panic("not for running")
 }

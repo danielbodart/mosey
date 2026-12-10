@@ -110,6 +110,11 @@ type Session struct {
 	// ctx cancellation or terminal EOF (local -close-if-idle), with the
 	// session id and the current link's credential id.
 	CloseIfIdle func(sid [16]byte, cred [8]byte)
+	// Jumped says that Conn is a flow through a jump host (jump.md
+	// §7.3): the client offers the feature jumped, and a server that
+	// does not answer with it fails the handshake, because its packets
+	// would not fit through the jump host.
+	Jumped bool
 	// AddressChanged, if set, reports that one of this machine's
 	// addresses changed (addrwatch.Watch). Each report makes the current
 	// transport send at once, so the server starts to validate the new
@@ -184,7 +189,7 @@ func (s *Session) Run(ctx context.Context) error {
 		// free it before SilentAfter.
 		return err
 	}
-	conn, err := dial(ctx, log, s.Conn, s.Server, s.Destination, &s.Credential, s.Key, s.Agent != nil)
+	conn, err := dial(ctx, log, s.Conn, s.Server, s.Destination, &s.Credential, s.Key, s.Agent != nil, s.Jumped)
 	if err != nil {
 		return err
 	}
@@ -335,7 +340,7 @@ func (s *Session) reconnect(log *slog.Logger) func(context.Context, [8]byte, fun
 			r.Conn.Close()
 			return link[*userinput.Stream, *screen.Grid]{}, errAbandoned
 		}
-		conn, err := dial(tctx, log, r.Conn, r.Server, s.Destination, &r.Credential, r.Key, r.Agent != nil)
+		conn, err := dial(tctx, log, r.Conn, r.Server, s.Destination, &r.Credential, r.Key, r.Agent != nil, s.Jumped)
 		if err != nil {
 			return link[*userinput.Stream, *screen.Grid]{}, err
 		}
@@ -345,8 +350,9 @@ func (s *Session) reconnect(log *slog.Logger) func(context.Context, [8]byte, fun
 
 // dial runs the handshake (bootstrap.md §7.3) within the credential's
 // life: after CredentialTTL the server has forgotten it anyway. It offers
-// the agent channel when the client forwards one.
-func dial(ctx context.Context, log *slog.Logger, pc net.PacketConn, server netip.AddrPort, dest string, cred *handshake.Credential, key *handshake.OneShotKey, agent bool) (*transport.Conn, error) {
+// the agent channel when the client forwards one, and the feature jumped
+// through a jump host (jump.md §7.3).
+func dial(ctx context.Context, log *slog.Logger, pc net.PacketConn, server netip.AddrPort, dest string, cred *handshake.Credential, key *handshake.OneShotKey, agent, jumped bool) (*transport.Conn, error) {
 	// Nothing needs the key or the PSK once the handshake is over, however
 	// it went: a resume makes new ones (D8).
 	defer key.Wipe()
@@ -354,11 +360,11 @@ func dial(ctx context.Context, log *slog.Logger, pc net.PacketConn, server netip
 	dctx, cancel := context.WithTimeout(ctx, handshake.CredentialTTL)
 	defer cancel()
 	log.Info("dialling", "server", server)
-	var offer []handshake.ChannelType
+	offer := transport.Offer{Channels: []handshake.ChannelType{handshake.ChannelTerminal}, Jumped: jumped}
 	if agent {
-		offer = append(offer, handshake.ChannelAgent)
+		offer.Channels = append(offer.Channels, handshake.ChannelAgent)
 	}
-	conn, err := transport.DialOffering(dctx, pc, server, *cred, key, offer, log)
+	conn, err := transport.DialWith(dctx, pc, server, *cred, key, offer, log)
 	if err == nil {
 		log.Info("connected", "server", server)
 		return conn, nil
@@ -369,25 +375,31 @@ func dial(ctx context.Context, log *slog.Logger, pc net.PacketConn, server netip
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
+	host := dest
+	if host == "" {
+		host = server.String()
+	}
+	if errors.Is(err, handshake.ErrNotJumped) {
+		// B would send packets that do not fit through A (jump.md §7.3,
+		// §9).
+		return nil, fail(err, "%s's mosey is older and cannot be reached through a jump host", host)
+	}
 	if errors.Is(err, context.DeadlineExceeded) {
+		if jumped {
+			// B's UDP goes through the jump host, so no port of the
+			// client's can be the cause.
+			return nil, fail(err, "no reply from %s through the jump host", host)
+		}
 		return nil, fail(err, "no reply from %s over UDP: is UDP port %d open?", server, server.Port())
 	}
 	var ve *handshake.IncompatibleVersionError
 	if errors.As(err, &ve) {
 		// D8 V1: one number each side, both named (transport.md §3.6).
-		host := dest
-		if host == "" {
-			host = server.String()
-		}
 		return nil, fail(err, "%s's mosey speaks handshake protocol %d; this mosey speaks %d", host, ve.Remote, ve.Local)
 	}
 	if errors.Is(err, handshake.ErrHelloRefused) {
 		// A critical hello element the server does not know
 		// (transport.md §3.6, versioning.md §3).
-		host := dest
-		if host == "" {
-			host = server.String()
-		}
 		return nil, fail(err, "%s's mosey refused this client's hello: it is older and cannot do what was asked", host)
 	}
 	return nil, fail(err, "connecting to %s over UDP: %v", server, err)

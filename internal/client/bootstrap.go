@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/netip"
 	"os"
 	"slices"
 	"strings"
@@ -56,6 +57,10 @@ type spawn struct {
 	// localAgent is the agent socket a local session's shell is given
 	// (bootstrap.md §2.2), or "".
 	localAgent string
+	// reached is the IP address that the jump host connected the run's
+	// SSH stream to, once run has a line from a run through one: B's UDP
+	// goes there (jump.md §7.2). It is the zero Addr otherwise.
+	reached netip.Addr
 }
 
 func (b *spawn) run(ctx context.Context) (bootstrap.CredentialLine, sshconfig.Resolved, error) {
@@ -73,7 +78,7 @@ func (b *spawn) run(ctx context.Context) (bootstrap.CredentialLine, sshconfig.Re
 	}
 	b.cfg = cfg
 	// A run again after a D7 copy decides the agent again.
-	b.forward, b.line.Agent = nil, false
+	b.forward, b.line.Agent, b.reached = nil, false, netip.Addr{}
 	// D25: forward the agent exactly when ssh would (bootstrap.md §5),
 	// with the session-bind that mosey's own SSH makes (ssh.md §6). With
 	// no ssh there is no bind, and no far host to need one (§2.2).
@@ -146,6 +151,7 @@ func (b *spawn) run(ctx context.Context) (bootstrap.CredentialLine, sshconfig.Re
 		return bootstrap.CredentialLine{}, sshconfig.Resolved{}, b.explain(err, status)
 	}
 	sink.set(&logLines{log: b.log})
+	b.reached = reachedBy(cmd)
 	go drain(p.stdout)
 	exited := make(chan struct{})
 	go func() { reap(cmd, b.log); close(exited) }()
@@ -154,6 +160,18 @@ func (b *spawn) run(ctx context.Context) (bootstrap.CredentialLine, sshconfig.Re
 		b.forward = &agent.Forwarder{Dial: agent.DialUnix(b.localAgent), Unbound: true, Log: b.log}
 	}
 	return cred, cfg, nil
+}
+
+// reachedBy is the address that a run through a jump host reached
+// (sshclient's Cmd.Reached), or the zero Addr for any other run.
+func reachedBy(cmd bootstrap.Cmd) netip.Addr {
+	if ip, ok := cmd.(*inProcess); ok {
+		cmd = ip.Cmd // startPiped's wrapper hides the method
+	}
+	if r, ok := cmd.(interface{ Reached() netip.Addr }); ok {
+		return r.Reached()
+	}
+	return netip.Addr{}
 }
 
 // startLocalAgent is §2.2's agent decision for a session on this machine:

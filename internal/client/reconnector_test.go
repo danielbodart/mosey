@@ -37,7 +37,7 @@ func TestTheReconnectTryResumesItsOwnSessionByIDAndHolder(t *testing.T) {
 			Terminal: newFakeTerm(100, 30),
 			Log:      slog.New(slog.DiscardHandler),
 		}
-		r, err := reconnector(o, sid, colors)(t.Context(), holder)
+		r, err := reconnector(o, nil, sid, colors)(t.Context(), holder)
 		if r != nil {
 			t.Cleanup(func() { r.Conn.Close(); r.Key.Wipe() })
 		}

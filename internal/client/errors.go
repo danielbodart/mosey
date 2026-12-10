@@ -68,16 +68,20 @@ type DetachedError struct {
 	// machine (bootstrap.md §2.2). The destination alone cannot say so,
 	// because through a jump host localhost is the jump host (§2.2).
 	Local bool
-	// Jump says that the command line gave a jump host. A hint without
-	// it would resume somewhere else, so there is none: the hint that
-	// repeats the jump is owed by G21's end-to-end step (jump.md §7.6).
+	// Jump says that the command line gave a jump host, and Hops is that
+	// jump host in normal form (sshconfig.FormatHops). The hint repeats
+	// it as -J (jump.md §7.6): a hint without it would resume a session
+	// somewhere else, so with no Hops there is none.
 	Jump bool
+	Hops string
 }
 
 func (e *DetachedError) Error() string {
 	msg := "detached from session " + e.Name
 	switch {
-	case e.Destination == "" || e.Jump:
+	case e.Destination == "" || e.Jump && e.Hops == "":
+	case e.Jump:
+		msg += fmt.Sprintf("; resume it with: mosey -s %s -J %s %s", e.Name, e.Hops, e.Destination)
 	case e.Local:
 		// This machine is mosey's default, so the hint names no host.
 		msg += "; resume it with: mosey -s " + e.Name
