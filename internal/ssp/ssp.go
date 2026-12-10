@@ -54,8 +54,11 @@ const (
 type Config struct {
 	Role Role
 	// MaxPayload is the largest payload Datagrams accepts: in production
-	// transport.MaxPayload. Both ends must use the same value, since the
-	// size of a fragment follows from it.
+	// the connection's transport.Conn.MaxPayload, which is
+	// transport.MaxPayload, or transport.JumpedMaxPayload through a jump
+	// host (ssp.md §3). Both ends must use the same value, since the size
+	// of a fragment (Chunk) and the padding cap follow from it; the
+	// handshake makes both ends agree on jumped.
 	MaxPayload int
 	// FrameOverhead is how many bytes the layer below seals in front of
 	// each payload: in production transport.FrameOverhead, the frame kind.
@@ -73,7 +76,8 @@ type Config struct {
 	// reads from its own transport (the client the server address it
 	// dials, the server the client's address it accepted), never
 	// something the peer says, so a session over a network cannot be
-	// talked into it.
+	// talked into it. A connection through a jump host is never local
+	// (ssp.md §6.2.1): the server sees the jump host's address.
 	Local bool
 }
 

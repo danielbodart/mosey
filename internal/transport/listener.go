@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"slices"
 	"time"
 
 	"github.com/danielbodart/mosey/internal/handshake"
@@ -19,6 +20,9 @@ import (
 type Listener struct {
 	e    *engine
 	resp *handshake.Responder
+	// hello is the server's own hello: its mode, terminal or jump, and
+	// what it supports (transport.md §3.6).
+	hello handshake.Hello
 	// reserved is the index the responder drew during the ReadMsg1 in
 	// progress, so it can be freed if ReadMsg1 fails after drawing it.
 	reserved uint32
@@ -52,9 +56,21 @@ type budget struct{ recv, sent int }
 const maxPendingAddrs = 4
 
 // Listen serves handshakes for the credentials in creds on pc, which the
-// listener then owns.
+// listener then owns. It is a terminal server: the terminal and the agent.
 func Listen(pc net.PacketConn, creds *handshake.Credentials, log *slog.Logger) *Listener {
+	return ListenOffering(pc, creds, serverChannels, log)
+}
+
+// ListenOffering is Listen for a server that supports channels, in
+// increasing order. With the terminal in them it is a terminal server;
+// without it, a jump server, which must support direct-tcp and direct-udp
+// and refuses a client that offers the terminal (transport.md §3.6,
+// jump.md §4.1). A list that is neither panics, as a bug.
+func ListenOffering(pc net.PacketConn, creds *handshake.Credentials, channels []handshake.ChannelType, log *slog.Logger) *Listener {
+	hello := serverHello
+	hello.Channels = slices.Clone(channels)
 	l := &Listener{
+		hello:    hello,
 		e:        newEngine(pc, log),
 		pendings: map[*handshake.Pending]*pending{},
 		conns:    map[*Conn]struct{}{},
@@ -63,7 +79,7 @@ func Listen(pc net.PacketConn, creds *handshake.Credentials, log *slog.Logger) *
 		kick:     make(chan struct{}, 1),
 		done:     make(chan struct{}),
 	}
-	l.resp = handshake.NewResponder(creds, serverHello, func() uint32 {
+	l.resp = handshake.NewResponder(creds, l.hello, func() uint32 {
 		l.reserved = l.e.table.reserve()
 		return l.reserved
 	})
@@ -333,11 +349,8 @@ func (l *Listener) confirm(pc *pending, pkt []byte, from netip.AddrPort) {
 	c.listener, c.sid, c.cred, c.version = l, pc.p.SessionID, pc.p.CredentialID, pc.p.Version
 	c.clientHost = pc.p.ClientHost
 	// What both offered: the server's answer in msg2 (transport.md §3.6).
-	for _, ch := range pc.p.Hello.Channels {
-		if serverHello.Supports(ch) {
-			c.channels = append(c.channels, ch)
-		}
-	}
+	c.channels = slices.Clone(pc.p.Answer.Channels)
+	c.jumped = pc.p.Answer.Understands(handshake.FeatureJumped)
 	l.e.table.set(pc.ks.local, c)
 
 	// Validate the client's address only if msg2 went there and nowhere

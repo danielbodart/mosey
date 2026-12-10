@@ -17,6 +17,11 @@ import (
 // §4): the D5 datagram less the transport's 30 bytes.
 const maxPayload = wire.MaxDatagram - 30
 
+// jumpedMaxPayload is transport.JumpedMaxPayload: what a connection
+// through a jump host gives SSP (ssp.md §3, jump.md §7.3) [derived:
+// wire.MaxHandshake less the transport's 30 bytes].
+const jumpedMaxPayload = wire.MaxHandshake - 30
+
 // frameOverhead is the transport's frame kind byte, sealed with every
 // payload: what SSP's padding counts beside the datagram (§9.2).
 const frameOverhead = 1

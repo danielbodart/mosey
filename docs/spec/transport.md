@@ -847,7 +847,11 @@ off  len  field
 - `Conn.SendDatagram(flow, payload)` seals one DATAGRAM frame under the
   rules of `Send` (§6.2's hold, anti-amplification, `ErrBlocked`). A
   payload over `MaxDatagramBody` = 1200 is refused [derived:
-  `MaxPayload` 1202 less the 2-byte flow id].
+  `MaxPayload` 1202 less the 2-byte flow id]. Like the other senders, it
+  also refuses a frame body over `Conn.MaxPayload()`. With `jumped`, the
+  largest payload is then 1168 [derived: `JumpedMaxPayload` 1170 − 2].
+- On a connection that did not negotiate `direct-udp`,
+  `Conn.SendDatagram` returns `ErrNoDatagrams` and sends nothing.
 - An authentic DATAGRAM frame is queued for `Conn.RecvDatagram` **only
   if the connection negotiated `direct-udp`**. Otherwise it is dropped
   and counted, as for CHANNEL. A body under 2 bytes is the wrong
@@ -863,8 +867,8 @@ off  len  field
 **A connection through a jump host** (`jumped` negotiated, `jump.md`
 §7.3) has `Conn.MaxPayload()` = `JumpedMaxPayload` = 1170 [derived:
 `wire.MaxHandshake` 1200 less `Overhead` 30], so that each of its data
-packets fits in one DATAGRAM frame. `Send`, `SendChannel` and
-`SendChaff` refuse more. Every other connection has 1202.
+packets fits in one DATAGRAM frame. `Send`, `SendChannel`,
+`SendChaff` and `SendDatagram` refuse more. Every other connection has 1202.
 
 ## 5. Receiving a data packet
 

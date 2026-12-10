@@ -24,17 +24,19 @@ type Hello struct {
 	// Protocol is the one protocol number this side speaks (D8 V1,
 	// transport.md §2.3): the two sides' must be equal. 0 is invalid.
 	Protocol uint8
-	// Channels are the channel types this side supports (D15): the terminal
-	// in v1, the agent next, port forwarding later. Strictly increasing.
-	// The channels element: mandatory and critical.
+	// Channels are the channel types this side supports (D15): the
+	// terminal, the agent, and the jump host's forwarding (G21). Strictly
+	// increasing. The channels element: mandatory and critical. Whether
+	// the terminal is in it is what makes a hello a terminal hello or a
+	// jump hello (transport.md §3.6, jump.md §4.1).
 	Channels []ChannelType
 	// Attach is how a client attaches to the session (D26). Only exclusive
 	// exists; the element is there so a shared mode can come later. The
 	// attach element: mandatory and critical.
 	Attach AttachMode
 	// Features are the features this side understands, by their codes in
-	// versioning.md §4's registry, strictly increasing; none is defined
-	// yet. The features element: optional, and not critical, since a peer
+	// versioning.md §4's registry, strictly increasing: FeatureJumped is
+	// the first. The features element: optional, and not critical, since a peer
 	// that does not know it advertises nothing and so is sent nothing that
 	// needs a feature.
 	Features []Feature
@@ -43,9 +45,21 @@ type Hello struct {
 // ChannelType is a kind of channel, negotiated in Hello (D15).
 type ChannelType uint8
 
+// The channel types of transport.md §3.6's registry.
 const (
-	ChannelTerminal ChannelType = iota
-	ChannelAgent                // D25, a later slice
+	ChannelTerminal ChannelType = 0x00
+	// ChannelAgent is the agent's channel (D25, agent.md).
+	ChannelAgent ChannelType = 0x01
+	// ChannelDirectTCP is a stream to a TCP host and port that the client
+	// names, as SSH's direct-tcpip (G21 (3), jump.md §4.4).
+	ChannelDirectTCP ChannelType = 0x02
+	// ChannelDirectUDP is a flow of datagrams to a UDP host and port that
+	// the client names (G21 (3), jump.md §4.5). Its datagrams go in
+	// DATAGRAM frames, not CHANNEL frames (transport.md §4.5).
+	ChannelDirectUDP ChannelType = 0x03
+	// ChannelHandup is the server's request that the client hand up
+	// (G21 (6), jump.md §13): slice 2.
+	ChannelHandup ChannelType = 0x04
 )
 
 // AttachMode is how a new client treats the others attached to a session.
@@ -58,8 +72,15 @@ const (
 
 // Feature is a named capability a peer advertises (versioning.md §4), by
 // its one-byte registry code: a sender sends what belongs to a feature only
-// to a peer whose hello lists it. None is defined yet.
+// to a peer whose hello lists it.
 type Feature uint8
+
+// FeatureJumped, "jumped", says that the client reaches the server through
+// a jump host (versioning.md §4, jump.md §7.3). When both hellos have it,
+// both ends send data packets of at most wire.MaxHandshake bytes, so that
+// each fits in the jump host's DATAGRAM frame, and neither end counts the
+// path as local.
+const FeatureJumped Feature = 0x01
 
 // The hello's element types (transport.md §3.6). Bit 7 clear is critical:
 // a hello with such an element this build does not know is refused.
@@ -290,11 +311,55 @@ func (h Hello) answer(client Hello) Hello {
 	return out
 }
 
-// acceptable is the server's policy for a client's hello (transport.md
-// §3.6): it must offer the terminal and ask for an attach mode this build
-// has.
-func (client Hello) acceptable() error {
-	if !client.Supports(ChannelTerminal) {
+// ErrNoForwarding is a jump connection's msg2 whose hello lacks
+// direct-tcp or direct-udp: the server is a mosey that cannot forward
+// (transport.md §3.6, jump.md §9). errors.Is(err, ErrIncompatible).
+var ErrNoForwarding = fmt.Errorf("%w: the server does not offer forwarding", ErrIncompatible)
+
+// ErrNotJumped is the msg2 of a connection through a jump host whose hello
+// lacks the feature jumped: the server is older, and would send packets
+// that do not fit in the jump host's DATAGRAM frame (jump.md §7.3).
+// errors.Is(err, ErrIncompatible).
+var ErrNotJumped = fmt.Errorf("%w: the server is older and cannot be reached through a jump host", ErrIncompatible)
+
+// forwards says whether h has both forwarding types, which a jump
+// connection is made of (jump.md §4.1, §5).
+func (h Hello) forwards() bool {
+	return h.Supports(ChannelDirectTCP) && h.Supports(ChannelDirectUDP)
+}
+
+// jump says whether h is a jump hello: no terminal (G20 item 2). Its own
+// hello is how each side knows which mode it is in, so the mode needs no
+// field of its own and no element on the wire (transport.md §3.6).
+func (h Hello) jump() bool { return !h.Supports(ChannelTerminal) }
+
+// own checks a side's own hello, beyond what the parser checks: it is a
+// terminal hello, or a jump hello with both forwarding types. A side with
+// neither would make a connection that carries nothing.
+func (h Hello) own() error {
+	if err := h.check(); err != nil {
+		return err
+	}
+	if h.jump() && !h.forwards() {
+		return fmt.Errorf("%w: a hello with no terminal and no forwarding: %v", ErrMalformed, h.Channels)
+	}
+	return nil
+}
+
+// admits is the server's policy for a client's hello (transport.md
+// §3.6), by the mode of its own hello h: a terminal server needs the
+// terminal; a jump server needs direct-tcp and direct-udp and refuses the
+// terminal (jump.md §4.1). Either way the attach mode must be one this
+// build has.
+func (h Hello) admits(client Hello) error {
+	if h.jump() {
+		if !client.jump() {
+			return fmt.Errorf("%w: a jump server was offered the terminal", ErrIncompatible)
+		}
+		if !client.forwards() {
+			return fmt.Errorf("%w: the client's hello lacks direct-tcp or direct-udp", ErrIncompatible)
+		}
+	} else if client.jump() {
 		return fmt.Errorf("%w: the client's hello has no terminal channel", ErrIncompatible)
 	}
 	if client.Attach != Exclusive {
@@ -303,10 +368,12 @@ func (client Hello) acceptable() error {
 	return nil
 }
 
-// agrees is the client's policy for the server's answer: a subset of what
-// it offered, channels and features both, including the terminal, with
-// its own attach mode. The protocol is checked before the hello is parsed
-// (ReadMsg2).
+// agrees is the client's policy for the server's answer (transport.md
+// §3.6): a subset of what it offered, channels and features both, with
+// its own attach mode, and with what the connection's mode needs: the
+// terminal on a terminal connection, direct-tcp and direct-udp on a jump
+// connection, and jumped when the client offered it. The protocol is
+// checked before the hello is parsed (ReadMsg2).
 func (server Hello) agrees(offered Hello) error {
 	for _, c := range server.Channels {
 		if !offered.Supports(c) {
@@ -318,11 +385,18 @@ func (server Hello) agrees(offered Hello) error {
 			return fmt.Errorf("%w: the server chose feature %d, which was not offered", ErrIncompatible, f)
 		}
 	}
-	if !server.Supports(ChannelTerminal) {
+	if offered.jump() {
+		if !server.forwards() {
+			return ErrNoForwarding
+		}
+	} else if !server.Supports(ChannelTerminal) {
 		return fmt.Errorf("%w: the server's hello has no terminal channel", ErrIncompatible)
 	}
 	if server.Attach != offered.Attach {
 		return fmt.Errorf("%w: the server answered attach mode %d to %d", ErrIncompatible, server.Attach, offered.Attach)
+	}
+	if offered.Understands(FeatureJumped) && !server.Understands(FeatureJumped) {
+		return ErrNotJumped
 	}
 	return nil
 }

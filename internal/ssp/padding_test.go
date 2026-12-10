@@ -189,3 +189,32 @@ func TestARefusedPaddingChangesNoState(t *testing.T) {
 		}
 	}
 }
+
+// Through a jump host, SSP is configured with the connection's smaller
+// MaxPayload, and Chunk and the padding cap follow from it: a chunk of
+// 1141, and the longest datagram padded to exactly 1170, a 1200-byte
+// packet that fits in the jump host's DATAGRAM frame (ssp.md §3, §9.2).
+func TestAJumpedConnectionsChunkAndPaddingCapFollowItsMaxPayload(t *testing.T) {
+	if jumpedMaxPayload != 1170 {
+		t.Fatalf("JumpedMaxPayload %d", jumpedMaxPayload)
+	}
+	if lim := newLimits(Config{MaxPayload: jumpedMaxPayload, MaxRemoteBytes: boardLimit}); lim.chunk != 1141 {
+		t.Errorf("chunk %d, want 1141 (ssp.md §3)", lim.chunk)
+	}
+	for _, role := range []Role{Client, Server} {
+		e := NewEndpoint(newScript(), Config{Role: role, MaxPayload: jumpedMaxPayload, FrameOverhead: frameOverhead, MaxRemoteBytes: boardLimit},
+			newBoard(""), newBoard(""))
+		d := datagram{echo: 1, hasEcho: true, ack: 1<<64 - 1, frag: &fragment{count: 2, chunk: make([]byte, e.lim.chunk)}}
+		e.pad(&d, time.Now())
+		if b := appendDatagram(nil, d); len(b) != jumpedMaxPayload || d.pad != 0 {
+			t.Errorf("role %d: the longest datagram is %d bytes with %d of padding, want %d and 0", role, len(b), d.pad, jumpedMaxPayload)
+		}
+		// A short one that Padmé would round past the cap is padded to
+		// the cap, not over it.
+		d = datagram{ack: 1, frag: &fragment{count: 1, chunk: make([]byte, 1141)}}
+		e.pad(&d, time.Now())
+		if n := frameOverhead + len(appendDatagram(nil, d)); n != frameOverhead+jumpedMaxPayload {
+			t.Errorf("role %d: a datagram Padmé rounds past the cap went out at %d sealed bytes, want %d", role, n, frameOverhead+jumpedMaxPayload)
+		}
+	}
+}

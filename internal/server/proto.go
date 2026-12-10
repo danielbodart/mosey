@@ -656,15 +656,18 @@ var _ ssp.Chaffer = (*transport.Conn)(nil)
 func (s *Session) attach(parent context.Context, c *transport.Conn) *attachment {
 	s.Log.Info("client attached", "peer", c.Peer())
 	// MaxRemoteBytes is the largest diff a client may send (ssp.md §10.1).
+	// MaxPayload is the connection's: less through a jump host (ssp.md §3).
 	// The link is local when the client's address is loopback (ssp.md
 	// §6.2.1): an authentic datagram from a loopback address comes from
 	// this machine, since the kernel drops one that claims it from outside.
+	// Through a jump host it never is: the address is the jump host's flow
+	// socket, which can be loopback while the client is far (jump.md §7.3).
 	ep := ssp.NewEndpoint(c, ssp.Config{
 		Role:           ssp.Server,
-		MaxPayload:     transport.MaxPayload,
+		MaxPayload:     c.MaxPayload(),
 		FrameOverhead:  transport.FrameOverhead,
 		MaxRemoteBytes: userinput.MaxDiffBytes,
-		Local:          c.Peer().Addr().Unmap().IsLoopback(),
+		Local:          !c.Jumped() && c.Peer().Addr().Unmap().IsLoopback(),
 	}, screen.NewGrid(0, 0), userinput.NewStream())
 	sctx, stop := context.WithCancel(parent)
 	a := &attachment{conn: c, ep: ep, stop: stop, sspDone: make(chan struct{}), gone: make(chan error, 1), quit: make(chan struct{}), at: time.Now()}

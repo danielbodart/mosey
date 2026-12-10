@@ -111,7 +111,7 @@ type Initiator struct {
 // copy of the PSK once msg1 is built; the caller erases cred's.
 func NewInitiator(cred Credential, key *OneShotKey, hello Hello, idxC uint32) (*Initiator, error) {
 	defer cred.Wipe() // cred is a copy; this erases ours
-	if err := hello.check(); err != nil {
+	if err := hello.own(); err != nil {
 		return nil, err
 	}
 	if idxC == 0 {
@@ -276,10 +276,13 @@ type Responder struct {
 	newIndex func() uint32
 }
 
-// NewResponder answers handshakes for creds, offering hello. hello must be
-// valid; a server that offers no terminal is a bug, so it panics.
+// NewResponder answers handshakes for creds, offering hello. hello's
+// mode is the server's: with the terminal it is a terminal server, and
+// without it a jump server, which must offer direct-tcp and direct-udp
+// (transport.md §3.6, jump.md §4.1). hello must be valid; a server whose
+// hello is not is a bug, so it panics.
 func NewResponder(creds *Credentials, hello Hello, newIndex func() uint32) *Responder {
-	if err := hello.check(); err != nil || !hello.Supports(ChannelTerminal) {
+	if err := hello.own(); err != nil {
 		panic(fmt.Sprintf("handshake: the server's own hello is invalid: %+v", hello))
 	}
 	return &Responder{creds: creds, hello: hello, newIndex: newIndex}
@@ -297,6 +300,10 @@ type Pending struct {
 	Keys Keys
 	// Hello is the client's.
 	Hello Hello
+	// Answer is the hello the server sent in msg2: what the connection
+	// carries, its channel types and its features (transport.md §3.6).
+	// It is the zero Hello when Version is 0.
+	Answer Hello
 	// Version is the protocol version the two hellos agree on (D8 V1), or
 	// 0 when they have none in common: the client was answered so that it
 	// learns why, and the pending must never be confirmed (transport.md
@@ -383,7 +390,7 @@ func (r *Responder) ReadMsg1(msg1 []byte) (msg2 []byte, p *Pending, err error) {
 	}
 
 	var keys Keys
-	var client Hello
+	var client, agreed Hello
 	var version uint8
 	secretDo(func() {
 		st := cred.initial
@@ -427,10 +434,11 @@ func (r *Responder) ReadMsg1(msg1 []byte) (msg2 []byte, p *Pending, err error) {
 			if err != nil {
 				return
 			}
-			if err = client.acceptable(); err != nil {
+			if err = r.hello.admits(client); err != nil {
 				return
 			}
-			answer = MarshalHello(r.hello.answer(client))
+			agreed = r.hello.answer(client)
+			answer = MarshalHello(agreed)
 			version = client.Protocol
 		}
 
@@ -466,7 +474,7 @@ func (r *Responder) ReadMsg1(msg1 []byte) (msg2 []byte, p *Pending, err error) {
 	}
 
 	p = &Pending{
-		Keys: keys, Hello: client, Version: version, SessionID: cred.sid, CredentialID: cred.id, ClientHost: cred.clientHost,
+		Keys: keys, Hello: client, Answer: agreed, Version: version, SessionID: cred.sid, CredentialID: cred.id, ClientHost: cred.clientHost,
 		store: c, cred: cred, msg1Hash: hash, msg2: msg2,
 	}
 	if len(cred.pendings) >= MaxPending {

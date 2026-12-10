@@ -28,8 +28,9 @@ const (
 
 	// KindChaff is cover traffic while the user types (D11, O10).
 	KindChaff Kind = 0x07
-	// KindChannel is a datagram on a typed channel other than the terminal,
-	// prefixed by its channel id (D15): the agent, later port forwarding.
+	// KindChannel is a stream frame on a typed channel other than the
+	// terminal, prefixed by its stream id (D15): the agent, direct-tcp, the
+	// control streams of direct-udp, and handup.
 	KindChannel Kind = 0x08
 	// KindRevoked tells a client another has taken the session over (D26),
 	// with the address and time, so it can say so and exit.
@@ -42,6 +43,15 @@ const (
 	// byte. Without it neither side could tell a finished session from a
 	// silent network (server.md §11 item 7).
 	KindEnd Kind = 0x0A
+
+	// Added by the jump slice (G21).
+
+	// KindDatagram carries one UDP payload of a direct-udp flow: the
+	// flow id (u16 LE), then the payload, with no padding (transport.md
+	// §4.5, jump.md §4.5). It is not a CHANNEL frame, so a datagram never
+	// waits behind a stream's retransmission, and SSP inside it measures
+	// its own round trip.
+	KindDatagram Kind = 0x0B
 )
 
 // Packet types: the first byte of every datagram, in the clear.

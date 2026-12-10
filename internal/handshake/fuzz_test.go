@@ -85,14 +85,20 @@ func FuzzReadMsg2(f *testing.F) {
 // the AEAD. Each input is sealed into a genuine msg1, as a client holding
 // the credential could send, so every hello reaches the server's check
 // of the protocol byte and, for this protocol, ParseHello (transport.md
-// §3.6, D8 V1). The invariants: a refused msg1 changes nothing and draws
-// no index; a hello of another protocol is answered with the server's own
-// hello, whatever its rest, by a pending that can never be confirmed; and
-// one of this protocol is answered only if it parses and is acceptable,
-// by a pending of this protocol.
+// §3.6, D8 V1). Each goes to a terminal server and to a jump server
+// (jump.md §4.1). The invariants: a refused msg1 changes nothing and
+// draws no index; a hello of another protocol is answered with the
+// server's own channels, whatever its rest, by a pending that can never
+// be confirmed; one of this protocol is answered only if it parses and
+// the server's mode admits it, by a pending of this protocol; and the
+// answer is a subset of the client's offer, with the mode's channels.
 func FuzzReadMsg1Hello(f *testing.F) {
 	f.Add(MarshalHello(terminalOnly))
 	f.Add(MarshalHello(terminalyAgent))
+	f.Add(MarshalHello(jumpHello))
+	f.Add(MarshalHello(fullTerminal))
+	f.Add(MarshalHello(Hello{Protocol: ProtocolVersion, Channels: jumpHello.Channels, Features: []Feature{FeatureJumped}}))
+	f.Add(MarshalHello(Hello{Protocol: ProtocolVersion, Channels: []ChannelType{ChannelDirectUDP}}))
 	f.Add(MarshalHello(Hello{Protocol: 2, Channels: []ChannelType{ChannelTerminal}}))
 	f.Add([]byte{2, 0xff, 0xff, 0xff})
 	f.Add([]byte{ProtocolVersion, 0xff, 0xff, 0xff})
@@ -101,58 +107,69 @@ func FuzzReadMsg1Hello(f *testing.F) {
 	f.Add(append(MarshalHello(terminalOnly), 0x90, 1, 0))
 	f.Add(append(MarshalHello(terminalOnly), 0x70, 1, 0))
 	f.Fuzz(func(t *testing.T, hello []byte) {
-		synctest.Test(t, func(t *testing.T) {
-			w := newWorld(t)
-			msg1, st, err := buildMsg1(&w.cred, w.key.PublicKey(), hello, 1)
-			st.wipe()
-			if err != nil {
-				t.Fatal(err)
-			}
-			w.drawn = nil
-			before := w.snapshot()
-			msg2, p, err := w.resp.ReadMsg1(msg1)
-			parsed, perr := ParseHello(hello)
-			var ce *CriticalElementError
-			critical := errors.As(perr, &ce)
-			if perr == nil {
-				perr = parsed.acceptable()
-			}
-			other, isOther := otherProtocol(hello, ProtocolVersion)
-			if err != nil {
-				if !w.snapshot().equal(before) || len(w.drawn) != 0 {
-					t.Fatalf("a refused msg1 (%v) changed the store", err)
+		for _, server := range []Hello{terminalServer, jumpServer} {
+			synctest.Test(t, func(t *testing.T) {
+				w := newWorldServing(t, server)
+				msg1, st, err := buildMsg1(&w.cred, w.key.PublicKey(), hello, 1)
+				st.wipe()
+				if err != nil {
+					t.Fatal(err)
 				}
-				if (isOther || critical) && len(msg1) <= Msg1Size(MaxHello) && len(msg1) >= Msg1Size(1) {
-					t.Fatalf("a genuine client of protocol %d was refused: %v", other, err)
+				w.drawn = nil
+				before := w.snapshot()
+				msg2, p, err := w.resp.ReadMsg1(msg1)
+				parsed, perr := ParseHello(hello)
+				var ce *CriticalElementError
+				critical := errors.As(perr, &ce)
+				if perr == nil {
+					perr = server.admits(parsed)
 				}
-				if !isOther && perr == nil {
-					t.Fatalf("a good hello %x was refused: %v", hello, err)
+				other, isOther := otherProtocol(hello, ProtocolVersion)
+				if err != nil {
+					if !w.snapshot().equal(before) || len(w.drawn) != 0 {
+						t.Fatalf("a refused msg1 (%v) changed the store", err)
+					}
+					if (isOther || critical) && len(msg1) <= Msg1Size(MaxHello) && len(msg1) >= Msg1Size(1) {
+						t.Fatalf("a genuine client of protocol %d was refused: %v", other, err)
+					}
+					if !isOther && perr == nil {
+						t.Fatalf("a good hello %x was refused by %v: %v", hello, server.Channels, err)
+					}
+					return
 				}
-				return
-			}
-			if len(w.drawn) != 1 {
-				t.Fatalf("an answered msg1 drew %d indices", len(w.drawn))
-			}
-			switch {
-			case isOther:
-				if p.Version != 0 || p.Hello.Protocol != other || len(msg2) != Msg2Size(len(MarshalHello(terminalOnly))) {
-					t.Fatalf("a hello of protocol %d made a pending of version %d for protocol %d, msg2 of %d bytes",
-						other, p.Version, p.Hello.Protocol, len(msg2))
+				if len(w.drawn) != 1 {
+					t.Fatalf("an answered msg1 drew %d indices", len(w.drawn))
 				}
-			case critical:
-				// A later release's critical element: answered with the
-				// refusal, the protocol byte alone, by a pending that can
-				// never be confirmed (transport.md §3.6).
-				if p.Version != 0 || len(msg2) != Msg2Size(1) {
-					t.Fatalf("a hello with critical element %#02x made a pending of version %d, msg2 of %d bytes", ce.Type, p.Version, len(msg2))
+				switch {
+				case isOther:
+					own := MarshalHello(Hello{Protocol: ProtocolVersion, Channels: server.Channels})
+					if p.Version != 0 || p.Hello.Protocol != other || len(msg2) != Msg2Size(len(own)) {
+						t.Fatalf("a hello of protocol %d made a pending of version %d for protocol %d, msg2 of %d bytes",
+							other, p.Version, p.Hello.Protocol, len(msg2))
+					}
+				case critical:
+					// A later release's critical element: answered with the
+					// refusal, the protocol byte alone, by a pending that can
+					// never be confirmed (transport.md §3.6).
+					if p.Version != 0 || len(msg2) != Msg2Size(1) {
+						t.Fatalf("a hello with critical element %#02x made a pending of version %d, msg2 of %d bytes", ce.Type, p.Version, len(msg2))
+					}
+				case perr != nil:
+					t.Fatalf("a hello %x that is not admitted (%v) was answered by %v", hello, perr, server.Channels)
+				default:
+					if p.Version != ProtocolVersion || p.Hello.Protocol != ProtocolVersion {
+						t.Fatalf("a hello of this protocol made a pending of version %d", p.Version)
+					}
+					// The answer is the client's offer cut to the server's,
+					// and so passes the client's own check.
+					if err := p.Answer.agrees(parsed); err != nil {
+						t.Fatalf("%v answered %+v to %+v, which the client refuses: %v", server.Channels, p.Answer, parsed, err)
+					}
+					if len(MarshalHello(p.Answer)) > len(hello) {
+						t.Fatalf("an answer longer than the hello it answers: %+v to %x", p.Answer, hello)
+					}
 				}
-			case perr != nil:
-				t.Fatalf("a hello %x that does not parse (%v) was answered", hello, perr)
-			default:
-				if p.Version != ProtocolVersion || p.Hello.Protocol != ProtocolVersion {
-					t.Fatalf("a hello of this protocol made a pending of version %d", p.Version)
-				}
-			}
-		})
+			})
+		}
 	})
 }

@@ -57,14 +57,33 @@ func Dial(ctx context.Context, pc net.PacketConn, addr netip.AddrPort, cred hand
 // (bootstrap.md §7.3). The connection carries those the server supports
 // too; Conn.Channels says which.
 func DialOffering(ctx context.Context, pc net.PacketConn, addr netip.AddrPort, cred handshake.Credential, key *handshake.OneShotKey, offer []handshake.ChannelType, log *slog.Logger) (*Conn, error) {
+	return DialWith(ctx, pc, addr, cred, key, Offer{Channels: append(slices.Clone(clientHello.Channels), offer...)}, log)
+}
+
+// Offer is what a client's hello offers (transport.md §3.6).
+type Offer struct {
+	// Channels are the channel types, in any order. With the terminal
+	// it is a terminal connection; without it, a jump connection, which
+	// must offer direct-tcp and direct-udp and needs both in the answer
+	// (jump.md §4.1, §5).
+	Channels []handshake.ChannelType
+	// Jumped offers the feature jumped: the connection goes through a
+	// jump host (jump.md §7.3). An answer without it fails Dial with
+	// handshake.ErrNotJumped, since the server would send packets that do
+	// not fit through the jump host.
+	Jumped bool
+}
+
+// DialWith is Dial with the whole offer: the channel types, and whether
+// the connection goes through a jump host.
+func DialWith(ctx context.Context, pc net.PacketConn, addr netip.AddrPort, cred handshake.Credential, key *handshake.OneShotKey, offer Offer, log *slog.Logger) (*Conn, error) {
 	hello := clientHello
-	hello.Channels = slices.Clone(hello.Channels)
-	for _, ch := range offer {
-		if !slices.Contains(hello.Channels, ch) {
-			hello.Channels = append(hello.Channels, ch)
-		}
-	}
+	hello.Channels = slices.Clone(offer.Channels)
 	slices.Sort(hello.Channels)
+	hello.Channels = slices.Compact(hello.Channels)
+	if offer.Jumped {
+		hello.Features = []handshake.Feature{handshake.FeatureJumped}
+	}
 	e := newEngine(pc, log)
 	c := newConn(e, false, nil, &[32]byte{})
 	c.serverAddr = unmap(addr)
@@ -195,6 +214,7 @@ func (hs *clientHandshake) onMsg2(c *Conn, pkt []byte, from netip.AddrPort) {
 	keys.Wipe()
 	hs.accepted = bytes.Clone(pkt)
 	c.channels = slices.Clone(server.Channels)
+	c.jumped = server.Understands(handshake.FeatureJumped)
 	// ReadMsg2 has checked it is ours (transport.md §3.6).
 	c.version = server.Protocol
 	hs.established = true

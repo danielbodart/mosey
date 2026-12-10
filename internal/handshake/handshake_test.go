@@ -24,9 +24,15 @@ type world struct {
 
 func newWorld(t testing.TB) *world {
 	t.Helper()
+	return newWorldServing(t, terminalOnly)
+}
+
+// newWorldServing is newWorld with a server whose own hello is server.
+func newWorldServing(t testing.TB, server Hello) *world {
+	t.Helper()
 	w := &world{creds: NewCredentials(nil)}
 	next := uint32(1000)
-	w.resp = NewResponder(w.creds, terminalOnly, func() uint32 {
+	w.resp = NewResponder(w.creds, server, func() uint32 {
 		next++
 		w.drawn = append(w.drawn, next)
 		return next
@@ -476,12 +482,18 @@ func TestAMsg1WithReceiverIndexZeroIsRefusedBeforeAnyWork(t *testing.T) {
 
 func TestAClientHelloWithoutTheTerminalIsRefused(t *testing.T) {
 	w := newWorld(t)
+	// NewInitiator refuses to start with such a hello, so build the msg1
+	// a buggy or hostile client would send.
 	agentOnly := Hello{Protocol: ProtocolVersion, Channels: []ChannelType{ChannelAgent}}
-	i, err := NewInitiator(w.cred, w.key, agentOnly, 1)
+	if _, err := NewInitiator(w.cred, w.key, agentOnly, 1); !errors.Is(err, ErrMalformed) {
+		t.Errorf("NewInitiator with neither the terminal nor forwarding: %v", err)
+	}
+	msg1, st, err := buildMsg1(&w.cred, w.key.PublicKey(), MarshalHello(agentOnly), 1)
+	st.wipe()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := w.resp.ReadMsg1(i.Msg1()); !errors.Is(err, ErrIncompatible) {
+	if _, _, err := w.resp.ReadMsg1(msg1); !errors.Is(err, ErrIncompatible) {
 		t.Errorf("got %v", err)
 	}
 	if len(w.drawn) != 0 || w.snapshot().pendings[w.cred.ID] != 0 {

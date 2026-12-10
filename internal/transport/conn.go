@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/binary"
 	"net/netip"
+	"slices"
 	"time"
 
 	"github.com/danielbodart/mosey/internal/handshake"
@@ -64,12 +65,18 @@ type Conn struct {
 
 	// channels is what the handshake negotiated (transport.md §4.4).
 	channels []handshake.ChannelType
+	// jumped is whether the handshake negotiated the feature jumped
+	// (transport.md §4.5): MaxPayload is then JumpedMaxPayload.
+	jumped bool
 	// version is the protocol version the handshake agreed (D8 V1,
 	// transport.md §3.6).
 	version uint8
 
 	recvq chan []byte
 	chanq chan []byte
+	// dgramq is RecvDatagram's, apart from chanq so that neither queue
+	// stops the other (transport.md §4.5).
+	dgramq chan []byte
 	// chaffed is ChaffArrived's (ssp.md §9.1.4).
 	chaffed chan struct{}
 	events  chan Event
@@ -116,6 +123,7 @@ func newConn(e *engine, server bool, cur *keyset, root *[32]byte) *Conn {
 		e: e, server: server, cur: cur, root: *root,
 		recvq:   make(chan []byte, recvQueue),
 		chanq:   make(chan []byte, recvQueue),
+		dgramq:  make(chan []byte, datagramQueue),
 		chaffed: make(chan struct{}, 1),
 		events:  make(chan Event, eventQueue),
 		wake:    make(chan struct{}, 1),
@@ -201,10 +209,12 @@ func (c *Conn) act(ks *keyset, plain []byte, from netip.AddrPort) {
 		default:
 		}
 	case KindChannel:
-		// Only a connection that negotiated a channel besides the
-		// terminal carries any (transport.md §4.4): a client that offered
-		// no agent cannot be made to carry an agent channel.
-		if len(c.channels) < 2 {
+		// Only a connection that negotiated a channel type that uses
+		// CHANNEL frames carries any (transport.md §4.4): a client that
+		// offered no agent cannot be made to carry an agent channel. The
+		// test is the type, not the count: a jump connection has no
+		// terminal.
+		if !c.usesChannelFrames() {
 			c.stats.ChannelRefused++
 			return
 		}
@@ -212,6 +222,22 @@ func (c *Conn) act(ks *keyset, plain []byte, from netip.AddrPort) {
 		case c.chanq <- body:
 		default:
 			c.stats.ChannelQueueFull++
+		}
+	case KindDatagram:
+		// Only a connection that negotiated direct-udp carries datagrams
+		// (transport.md §4.5). A body without a whole flow id is the
+		// wrong length: ignored.
+		if !slices.Contains(c.channels, handshake.ChannelDirectUDP) {
+			c.stats.DatagramRefused++
+			return
+		}
+		if len(body) < flowIDSize {
+			return
+		}
+		select {
+		case c.dgramq <- body:
+		default:
+			c.stats.DatagramQueueFull++
 		}
 	case KindRekeyInit1, KindRekeyInit2:
 		// Rekey frames count only under the current epoch: a delayed INIT
@@ -250,6 +276,19 @@ func (c *Conn) act(ks *keyset, plain []byte, from netip.AddrPort) {
 			c.shutdown(ErrEnded)
 		}
 	}
+}
+
+// usesChannelFrames says whether the connection negotiated a channel type
+// whose streams go in CHANNEL frames: the agent, direct-tcp, direct-udp
+// (its control stream) or handup (transport.md §4.4).
+func (c *Conn) usesChannelFrames() bool {
+	for _, ch := range c.channels {
+		switch ch {
+		case handshake.ChannelAgent, handshake.ChannelDirectTCP, handshake.ChannelDirectUDP, handshake.ChannelHandup:
+			return true
+		}
+	}
+	return false
 }
 
 // sendFrame seals a control frame under the current keys and routes it. A

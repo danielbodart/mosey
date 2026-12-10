@@ -202,10 +202,16 @@ type setup struct {
 }
 
 func newSetup(t testing.TB, delay time.Duration) *setup {
+	return newSetupServing(t, delay, serverChannels)
+}
+
+// newSetupServing is newSetup with a server that supports channels
+// (ListenOffering): without the terminal, a jump server.
+func newSetupServing(t testing.TB, delay time.Duration, channels []handshake.ChannelType) *setup {
 	n := newMemNet(delay)
 	s := &setup{t: t, net: n, creds: handshake.NewCredentials(nil)}
 	s.ssock = n.listen(serverAddr.String())
-	s.l = Listen(s.ssock, s.creds, nil)
+	s.l = ListenOffering(s.ssock, s.creds, channels, nil)
 	s.session = must(handshake.NewSessionID())
 	t.Cleanup(func() { s.l.Close() })
 	return s
@@ -231,6 +237,12 @@ func (s *setup) connect(addr string) (client, server *Conn, csock *memSock) {
 // terminal (DialOffering).
 func (s *setup) connectOffering(addr string, offer []handshake.ChannelType) (client, server *Conn, csock *memSock) {
 	s.t.Helper()
+	return s.connectWith(addr, Offer{Channels: append([]handshake.ChannelType{handshake.ChannelTerminal}, offer...)})
+}
+
+// connectWith is connect with the client's whole offer (DialWith).
+func (s *setup) connectWith(addr string, offer Offer) (client, server *Conn, csock *memSock) {
+	s.t.Helper()
 	cred, key := s.mint()
 	csock = s.net.listen(addr)
 	accepted := make(chan *Conn, 1)
@@ -242,7 +254,7 @@ func (s *setup) connectOffering(addr string, offer []handshake.ChannelType) (cli
 		}
 		accepted <- c
 	}()
-	client, err := DialOffering(context.Background(), csock, serverAddr, cred, key, offer, nil)
+	client, err := DialWith(context.Background(), csock, serverAddr, cred, key, offer, nil)
 	if err != nil {
 		s.t.Fatal(err)
 	}

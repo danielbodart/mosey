@@ -22,23 +22,39 @@ import (
 // It runs outside synctest (a fuzz worker lives for minutes), on a memNet
 // with no delay, so the setup is a real, quick handshake.
 //
-// There are two connections, on listeners of their own, and every input
-// goes to both. A genuine END closes the connection it reaches (after
+// There are three connections, on listeners of their own, and every input
+// goes to each. A genuine END closes the connection it reaches (after
 // which everything sent to it is an unknown index, refused), so the END
 // seeds are sealed for the second, and the first stays open for the rest
-// of the corpus.
+// of the corpus. The first negotiated only the terminal and the third
+// direct-udp too, so a DATAGRAM frame (transport.md §4.5) is queued only
+// on the third, and only with a whole flow id: on the first it is dropped
+// and counted, and a short body is ignored, each with no other change.
 func FuzzReceive(f *testing.F) {
 	type side struct {
 		s      *setup
 		server *Conn
 		from   netip.AddrPort
 	}
-	sides := make([]side, 2)
-	genuine := map[string]bool{}
-	for i, frames := range [][]struct {
+	// sealed is what the client sealed into a genuine packet.
+	type sealed struct {
+		side int
+		kind Kind
+		n    int
+	}
+	type frame struct {
 		kind Kind
 		body []byte
-	}{{
+	}
+	datagrams := []frame{
+		{KindDatagram, []byte{1, 0, 'B'}},
+		{KindDatagram, []byte{2, 0}},
+		{KindDatagram, []byte{3}},
+		{KindDatagram, nil},
+	}
+	sides := make([]side, 3)
+	genuine := map[string]sealed{}
+	for i, frames := range [][]frame{append([]frame{
 		{KindTerminal, []byte("keystrokes")},
 		{KindTerminal, nil},
 		{KindKeepalive, keepaliveAnswer},
@@ -50,20 +66,30 @@ func FuzzReceive(f *testing.F) {
 		{KindRekeyResp, make([]byte, handshake.RekeyRespSize)},
 		{KindChaff, []byte("cover")},
 		{Kind(0xee), []byte("a later slice")},
-	}, {
+	}, datagrams...), {
 		// In this order as seeds, so all three are accepted: the END of
 		// the wrong length is ignored, and the genuine one closes it.
 		{KindEnd, []byte{byte(EndDetached), 0}},
 		{KindTerminal, []byte("before the END")},
 		{KindEnd, []byte{byte(EndShellExited)}},
-	}} {
-		s := newSetup(f, 0)
-		client, server, _ := s.connect(clientAddr.String())
+	}, append([]frame{
+		{KindChannel, []byte("a stream frame")},
+	}, datagrams...)} {
+		var client, server *Conn
+		var s *setup
+		if i == 2 {
+			s = newSetupServing(f, 0, []handshake.ChannelType{handshake.ChannelTerminal, handshake.ChannelDirectTCP, handshake.ChannelDirectUDP})
+			client, server, _ = s.connectWith(clientAddr.String(),
+				Offer{Channels: []handshake.ChannelType{handshake.ChannelTerminal, handshake.ChannelDirectTCP, handshake.ChannelDirectUDP}})
+		} else {
+			s = newSetup(f, 0)
+			client, server, _ = s.connect(clientAddr.String())
+		}
 		sides[i] = side{s: s, server: server, from: clientAddr}
 		client.e.lock()
 		for _, fr := range frames {
 			pkt := must(client.cur.seal(fr.kind, fr.body))
-			genuine[string(pkt)] = true
+			genuine[string(pkt)] = sealed{side: i, kind: fr.kind, n: len(fr.body)}
 			f.Add(pkt)
 		}
 		client.e.unlock()
@@ -74,26 +100,43 @@ func FuzzReceive(f *testing.F) {
 	used := map[string]bool{}
 	f.Fuzz(func(t *testing.T, pkt []byte) {
 		accepted := 0
-		for _, sd := range sides {
+		for i, sd := range sides {
 			sd.s.l.e.lock()
 			before := snapshotLocked(sd.server)
 			dropped := totalDrops(sd.s.l.e.drops.count)
+			queued, refusedDatagrams := len(sd.server.dgramq), sd.server.stats.DatagramRefused
 			sd.s.l.handle(pkt, sd.from)
 			refused := totalDrops(sd.s.l.e.drops.count) > dropped
 			after := snapshotLocked(sd.server)
+			queuedNow, refusedNow := len(sd.server.dgramq), sd.server.stats.DatagramRefused
 			sd.s.l.e.unlock()
 			if refused {
-				if after != before {
+				if after != before || queuedNow != queued || refusedNow != refusedDatagrams {
 					t.Fatalf("a refused datagram changed the connection: %+v → %+v", before, after)
 				}
 				continue
 			}
 			accepted++
+			// Only a genuine DATAGRAM with a flow id, on the connection
+			// that negotiated direct-udp, reaches RecvDatagram; on one
+			// without it, it is counted and nothing else.
+			g := genuine[string(pkt)]
+			isDatagram := g.side == i && g.kind == KindDatagram
+			wantQueued := isDatagram && i == 2 && g.n >= flowIDSize
+			wantRefused := isDatagram && i != 2
+			if (queuedNow == queued+1) != wantQueued || (refusedNow == refusedDatagrams+1) != wantRefused {
+				t.Fatalf("side %d: a %v frame of %d bytes queued %d datagrams and refused %d",
+					i, g.kind, g.n, queuedNow-queued, refusedNow-refusedDatagrams)
+			}
+			if queuedNow == queued+1 {
+				// Keep the queue from filling over a long campaign.
+				<-sd.server.dgramq
+			}
 		}
 		if accepted == 0 {
 			return
 		}
-		if !genuine[string(pkt)] || accepted > 1 {
+		if _, ok := genuine[string(pkt)]; !ok || accepted > 1 {
 			t.Fatalf("a datagram the client never sealed was accepted: %x", pkt)
 		}
 		if used[string(pkt)] {

@@ -283,12 +283,14 @@ func (s *Session) newLink(ctx context.Context, conn *transport.Conn, fwd *agent.
 	// the chaff (ssp.md §6.2.1). The address is the client's own: a
 	// loopback one is used only when the destination itself is loopback
 	// (bootstrap.md §7.2), so a far host cannot make a remote session local.
+	// Through a jump host it is never local, and the payload is smaller
+	// (jump.md §7.3, ssp.md §3): both come from the connection.
 	ep := ssp.NewEndpoint(conn, ssp.Config{
 		Role:           ssp.Client,
-		MaxPayload:     transport.MaxPayload,
+		MaxPayload:     conn.MaxPayload(),
 		FrameOverhead:  transport.FrameOverhead,
 		MaxRemoteBytes: screen.MaxDiff,
-		Local:          conn.Peer().Addr().Unmap().IsLoopback(),
+		Local:          !conn.Jumped() && conn.Peer().Addr().Unmap().IsLoopback(),
 	}, input.Clone(), screen.FromServer())
 	engine := predict.New(predict.Config{Mode: s.Predict})
 	began := time.Now()

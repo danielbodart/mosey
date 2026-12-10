@@ -2,6 +2,7 @@ package transport
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"net"
@@ -85,6 +86,12 @@ const (
 	// queue only has to ride out a scheduling hiccup: 256 payloads is a
 	// full 16-fragment burst sixteen times over, about 300 KiB [D].
 	recvQueue = 256
+	// datagramQueue is how many DATAGRAM bodies wait for RecvDatagram
+	// before more are dropped (transport.md §4.5): its own queue, so a full
+	// CHANNEL queue does not stop datagrams, nor the reverse. 64 is as
+	// recvQueue's reasoning, sized for 1200-byte bodies: the flow's own
+	// SSP treats a drop as loss [D].
+	datagramQueue = 64
 	// eventQueue is how many events wait for a reader before the oldest go.
 	// Events are rare (a rekey every 120 s, a path change, the end) and
 	// only logged or acted on once, so a short queue loses nothing a
@@ -105,8 +112,24 @@ const FrameOverhead = 1
 const Overhead = headerSize + FrameOverhead + 16
 
 // MaxPayload is the largest payload Send accepts: what is left of a
-// datagram (D5) once the transport has framed and sealed it.
+// datagram (D5) once the transport has framed and sealed it. A connection
+// through a jump host has less: Conn.MaxPayload says which.
 const MaxPayload = wire.MaxDatagram - Overhead
+
+// JumpedMaxPayload is the largest payload on a connection that negotiated
+// the feature jumped (transport.md §4.5, jump.md §7.3): every data packet
+// is then at most wire.MaxHandshake, 1200 bytes, so that it fits in one
+// DATAGRAM frame of the jump host's connection [derived: 1200 − 30].
+const JumpedMaxPayload = wire.MaxHandshake - Overhead
+
+// flowIDSize is the DATAGRAM frame's flow id, a u16 (transport.md §4.5).
+const flowIDSize = 2
+
+// MaxDatagramBody is the largest UDP payload one DATAGRAM frame carries
+// (transport.md §4.5) [derived: MaxPayload 1202 less the 2-byte flow id].
+// It equals wire.MaxHandshake, so every handshake and rekey message, and
+// every data packet with jumped, of the connection inside fits.
+const MaxDatagramBody = MaxPayload - flowIDSize
 
 var (
 	// ErrBlocked is Send's report that a payload was held back: by the
@@ -121,6 +144,10 @@ var (
 	// session is over with an END frame (transport.md §8.4). It is a
 	// net.ErrClosed.
 	ErrEnded = fmt.Errorf("transport: the peer ended the session: %w", net.ErrClosed)
+	// ErrNoDatagrams is SendDatagram on a connection that did not
+	// negotiate direct-udp: the peer would drop the frame (transport.md
+	// §4.5).
+	ErrNoDatagrams = errors.New("transport: the connection did not negotiate direct-udp")
 
 	errOverdue   = fmt.Errorf("%w (the keys are past RejectAfterTime; waiting for the rekey)", ErrBlocked)
 	errWiped     = errors.New("transport: keys wiped")
@@ -201,16 +228,29 @@ type Stats struct {
 	// that negotiated no channel besides the terminal (transport.md §4.4).
 	ChannelQueueFull uint64
 	ChannelRefused   uint64
+	// DatagramQueueFull is DATAGRAM frames dropped because RecvDatagram
+	// was not keeping up; DatagramRefused is DATAGRAM frames on a
+	// connection that did not negotiate direct-udp (transport.md §4.5).
+	DatagramQueueFull uint64
+	DatagramRefused   uint64
 }
 
 // clientHello is what Dial offers: the terminal channel and exclusive
-// attach (D15, D26). DialOffering adds the channels the client can serve.
-// serverHello is what the server supports: the terminal and the agent
-// (agent.md §4); a connection carries what both offered (transport.md
-// §4.4).
+// attach (D15, D26). DialOffering adds the channels the client can serve,
+// and DialWith sets them all. serverChannels is what Listen's server
+// supports: the terminal and the agent (agent.md §4); a connection carries
+// what both offered (transport.md §4.4). The forwarding types join it when
+// the server has the forward role (jump.md §4.1, §6.5); ListenOffering
+// sets them for a server that has.
+//
+// serverHello is a server's own hello less its channels. Every server of
+// this build understands jumped: it caps its data packets at
+// JumpedMaxPayload when the client offers it (transport.md §4.5).
 var (
-	clientHello = handshake.Hello{Protocol: handshake.ProtocolVersion, Channels: []handshake.ChannelType{handshake.ChannelTerminal}, Attach: handshake.Exclusive}
-	serverHello = handshake.Hello{Protocol: handshake.ProtocolVersion, Channels: []handshake.ChannelType{handshake.ChannelTerminal, handshake.ChannelAgent}, Attach: handshake.Exclusive}
+	clientHello    = handshake.Hello{Protocol: handshake.ProtocolVersion, Channels: []handshake.ChannelType{handshake.ChannelTerminal}, Attach: handshake.Exclusive}
+	serverChannels = []handshake.ChannelType{handshake.ChannelTerminal, handshake.ChannelAgent}
+	serverHello    = handshake.Hello{Protocol: handshake.ProtocolVersion, Attach: handshake.Exclusive,
+		Features: []handshake.Feature{handshake.FeatureJumped}}
 )
 
 // Recv returns the next authentic terminal payload, handling every other
@@ -327,9 +367,38 @@ func (c *Conn) Carries(ch handshake.ChannelType) bool {
 	return slices.Contains(c.Channels(), ch)
 }
 
+// Jumped says whether the connection negotiated the feature jumped: the
+// client reaches the server through a jump host (jump.md §7.3). Then
+// MaxPayload is JumpedMaxPayload, and SSP never counts the path as local
+// (ssp.md §6.2.1), whatever the peer's address is.
+func (c *Conn) Jumped() bool {
+	c.e.lock()
+	defer c.e.unlock()
+	return c.jumped
+}
+
+// MaxPayload is the largest payload Send, SendChannel and the stream
+// layer may use on this connection, and what SSP is configured with
+// (ssp.md §3): JumpedMaxPayload with jumped, otherwise MaxPayload
+// (transport.md §4.5).
+func (c *Conn) MaxPayload() int {
+	c.e.lock()
+	defer c.e.unlock()
+	return c.maxPayload()
+}
+
+// maxPayload is MaxPayload for a caller that holds the lock.
+func (c *Conn) maxPayload() int {
+	if c.jumped {
+		return JumpedMaxPayload
+	}
+	return MaxPayload
+}
+
 // RecvChannel returns the body of the next authentic CHANNEL frame
-// (transport.md §4.4). Only a connection that negotiated a channel besides
-// the terminal ever has one. The returned slice is the caller's.
+// (transport.md §4.4). Only a connection that negotiated a channel type
+// that uses CHANNEL frames ever has one. The returned slice is the
+// caller's.
 func (c *Conn) RecvChannel(ctx context.Context) ([]byte, error) {
 	select {
 	case p := <-c.chanq:
@@ -350,21 +419,54 @@ func (c *Conn) RecvChannel(ctx context.Context) ([]byte, error) {
 // rules as Send: a body over MaxPayload is an error, and one held back is
 // ErrBlocked, which the stream layer treats as a loss.
 func (c *Conn) SendChannel(body []byte) error {
-	return c.send(KindChannel, body)
+	return c.sendData(KindChannel, body)
+}
+
+// RecvDatagram returns the flow id and the payload of the next authentic
+// DATAGRAM frame (transport.md §4.5). Only a connection that negotiated
+// direct-udp ever has one. The transport does not route by the flow id:
+// the jump layer gives each datagram to its flow, and drops one for a flow
+// that is not open. The payload is the caller's.
+func (c *Conn) RecvDatagram(ctx context.Context) (flow uint16, payload []byte, err error) {
+	var body []byte
+	select {
+	case body = <-c.dgramq:
+	default:
+		select {
+		case body = <-c.dgramq:
+		case <-ctx.Done():
+			return 0, nil, ctx.Err()
+		case <-c.done:
+			return 0, nil, c.err
+		}
+	}
+	return binary.LittleEndian.Uint16(body), body[flowIDSize:], nil
+}
+
+// SendDatagram seals one DATAGRAM frame for flow, carrying payload, under
+// the rules of Send (transport.md §4.5): a payload over MaxDatagramBody,
+// or a frame over the connection's MaxPayload, is an error, and one held
+// back is ErrBlocked, which the jump layer drops, as a full socket buffer
+// would. A connection that did not negotiate direct-udp sends none
+// (ErrNoDatagrams). No padding: the payload is a packet of another
+// connection, which pads its own (ssp.md §9.2).
+func (c *Conn) SendDatagram(flow uint16, payload []byte) error {
+	if len(payload) > MaxDatagramBody {
+		return fmt.Errorf("transport: a datagram of %d bytes, over %d", len(payload), MaxDatagramBody)
+	}
+	if !c.Carries(handshake.ChannelDirectUDP) {
+		return ErrNoDatagrams
+	}
+	body := make([]byte, flowIDSize, flowIDSize+len(payload))
+	binary.LittleEndian.PutUint16(body, flow)
+	return c.sendData(KindDatagram, append(body, payload...))
 }
 
 // Send seals payload as a terminal frame and sends it to the peer. A payload
 // over MaxPayload is an error. A send held back is dropped and reported as
 // ErrBlocked: SSP treats it as lost and sends again.
 func (c *Conn) Send(payload []byte) error {
-	return c.send(KindTerminal, payload)
-}
-
-func (c *Conn) send(kind Kind, payload []byte) error {
-	if len(payload) > MaxPayload {
-		return fmt.Errorf("transport: a payload of %d bytes, over %d", len(payload), MaxPayload)
-	}
-	return c.sendData(kind, payload)
+	return c.sendData(KindTerminal, payload)
 }
 
 // SendChaff sends one CHAFF frame whose sealed plaintext, frame kind
@@ -372,8 +474,11 @@ func (c *Conn) send(kind Kind, payload []byte) error {
 // own padded datagrams (ssp.md §9.1, §9.2). The body is zeros: the AEAD
 // hides it and nothing reads it. It goes under the same rules as Send.
 func (c *Conn) SendChaff(size int) error {
-	if size < FrameOverhead || size > FrameOverhead+MaxPayload {
-		return fmt.Errorf("transport: a chaff frame of %d bytes, outside %d to %d", size, FrameOverhead, FrameOverhead+MaxPayload)
+	// Bound the size before the allocation, so a wrong size from SSP's
+	// padding arithmetic is refused, not allocated. sendData checks again
+	// under the lock it seals under.
+	if limit := c.MaxPayload(); size < FrameOverhead || size > FrameOverhead+limit {
+		return fmt.Errorf("transport: a chaff frame of %d bytes, not %d to %d", size, FrameOverhead, FrameOverhead+limit)
 	}
 	return c.sendData(KindChaff, make([]byte, size-FrameOverhead))
 }
@@ -383,12 +488,17 @@ func (c *Conn) SendChaff(size int) error {
 // itself is dropped; this is all it does (ssp.md §9.1.4).
 func (c *Conn) ChaffArrived() <-chan struct{} { return c.chaffed }
 
-// sendData seals one data frame, terminal, channel or chaff, which the
-// rekey schedule and the key-age limit hold back alike, so chaff never
-// goes when data could not.
+// sendData seals one data frame, terminal, channel, datagram or chaff,
+// which the rekey schedule and the key-age limit hold back alike, so chaff
+// never goes when data could not. A body over the connection's MaxPayload
+// is an error, so a connection with jumped never sends a data packet over
+// 1200 bytes (transport.md §4.5).
 func (c *Conn) sendData(kind Kind, payload []byte) error {
 	c.e.lock()
 	defer c.e.unlock()
+	if limit := c.maxPayload(); len(payload) > limit {
+		return fmt.Errorf("transport: a payload of %d bytes, over %d", len(payload), limit)
+	}
 	if c.closed {
 		return c.err
 	}

@@ -99,7 +99,7 @@ func TestParseHelloLeavesUnknownChannelsAndAttachModesToPolicy(t *testing.T) {
 	if h.Attach != 9 || !h.Supports(0x42) {
 		t.Errorf("got %+v", h)
 	}
-	if err := h.acceptable(); !errors.Is(err, ErrIncompatible) {
+	if err := terminalOnly.admits(h); !errors.Is(err, ErrIncompatible) {
 		t.Errorf("an unknown attach mode passed the server's policy: %v", err)
 	}
 }
@@ -133,6 +133,9 @@ func unknownElements(b []byte) (known []byte, skipped bool) {
 func FuzzParseHello(f *testing.F) {
 	f.Add(MarshalHello(terminalOnly))
 	f.Add(MarshalHello(terminalyAgent))
+	f.Add(MarshalHello(jumpHello))
+	f.Add(MarshalHello(fullTerminal))
+	f.Add(MarshalHello(jumpServer))
 	f.Add([]byte{1, 0x01, 1, 0, 0x02, 2, 0, 1, 0x81, 1, 5, 0x90, 1, 0})
 	f.Add([]byte{1, 0x01, 1, 0, 0x02, 2, 0, 1, 0x70, 1, 0})
 	f.Add([]byte{1, 0x01, 3, 0, 9, 9, 0x02, 1, 0})
