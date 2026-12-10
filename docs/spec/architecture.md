@@ -93,6 +93,7 @@ transport                       (wire, replay, handshake, hostname)
 ssp                             (wire)          -- never transport: it takes a Datagrams
 channel                         (wire, hostname) -- never transport: it takes a Datagrams too
 agent                           (channel, handshake) -- the bind, pin, replay, relay
+jump                            (channel, agent, transport, wire) -- proto's side of direct-tcp and direct-udp; agent.Relay for the stream
 userinput                       ()              -- satisfies ssp.State structurally
 screen                          ()              -- satisfies ssp.State structurally
 render                          (screen, userenv)
@@ -442,6 +443,15 @@ Reached}`. A `*Stream` is `Read`, `Write`, `CloseWrite`, `Close`, and
 `Host`, `Port`, `Reached` for `direct-tcp` and `direct-udp`.
 `ParseFrame` and `Marshal` are the frame codec (`agent.md` §5,
 `jump.md` §4.2, §4.3).
+
+**jump.** `Server{Datagrams, Dial, Log}` is proto's side of
+`direct-tcp` and `direct-udp` for one connection: its `Accept` is a
+`channel.Accept` that calls `Dial` (proto's `Forward` to the spawner)
+and answers with the address reached; `Run` hands the connection's
+DATAGRAM frames to the open flows, at most `MaxFlows`, and `Stats`
+counts the drops (`jump.md` §4.3–§4.5). `server.Session` gains
+`Forward`, a `jump.Dial`, and runs a `channel.Mux` on every connection
+that negotiated a type with streams.
 
 **agent.** `ParseBind`, `NewBind`, `Pin`,
 `Forwarder{Dial, Bind, Log}` whose `Accept` is a `channel.Accept`,

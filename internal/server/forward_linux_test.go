@@ -10,8 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"golang.org/x/sys/unix"
-
 	"github.com/danielbodart/mosey/internal/ipc"
 	"github.com/danielbodart/mosey/internal/nocore"
 	"github.com/danielbodart/mosey/internal/pty"
@@ -20,8 +18,9 @@ import (
 
 // childProtoForward is proto's side of a forwarded socket under its
 // policy (jump.md §6.5): each ForwardConn's fd arrives by recvmsg, is
-// wrapped with os.NewFile, never net.FileConn, and is used only with
-// read, write and, for TCP, shutdown. It reports success with Exit.
+// wrapped with os.NewFile, never net.FileConn, and is used through
+// forwardedSocket, as proto uses it: read, write and, for TCP, shutdown.
+// It reports success with Exit.
 func childProtoForward() error {
 	if err := nocore.Process(); err != nil {
 		return err
@@ -48,19 +47,19 @@ func childProtoForward() error {
 	if err := sandbox.Enter(sandbox.Proto, childAction(), sandbox.Params{PTY: ptyFD}, nil); err != nil {
 		return fmt.Errorf("entering the sandbox: %w", err)
 	}
-	conn := func(kind string) (*os.File, error) {
+	conn := func(kind ipc.ForwardKind) (io.ReadWriteCloser, error) {
 		m, err := ctl.Recv()
 		if err != nil {
-			return nil, fmt.Errorf("waiting for the %s ForwardConn: %w", kind, err)
+			return nil, fmt.Errorf("waiting for the %v ForwardConn: %w", kind, err)
 		}
 		c, ok := m.(ipc.ForwardConn)
 		if !ok || c.Status != ipc.ForwardOK {
 			return nil, fmt.Errorf("got %#v, not a connected ForwardConn", m)
 		}
-		return c.Conn, nil
+		return forwardedSocket(c.Conn, kind), nil
 	}
 
-	tcp, err := conn("tcp")
+	tcp, err := conn(ipc.ForwardTCP)
 	if err != nil {
 		return err
 	}
@@ -73,14 +72,12 @@ func childProtoForward() error {
 	}
 	// The client's FIN: a half-close (jump.md §4.4). The destination's
 	// last bytes still come after it.
-	traw, err := tcp.SyscallConn()
-	if err != nil {
-		return err
+	hc, ok := tcp.(interface{ CloseWrite() error })
+	if !ok {
+		return fmt.Errorf("a direct-tcp socket cannot half-close")
 	}
-	var serr error
-	traw.Control(func(fd uintptr) { serr = unix.Shutdown(int(fd), unix.SHUT_WR) })
-	if serr != nil {
-		return fmt.Errorf("shutdown under the sandbox: %w", serr)
+	if err := hc.CloseWrite(); err != nil {
+		return fmt.Errorf("shutdown under the sandbox: %w", err)
 	}
 	rest, err := io.ReadAll(tcp)
 	if err != nil || string(rest) != "bye" {
@@ -88,7 +85,7 @@ func childProtoForward() error {
 	}
 	tcp.Close()
 
-	udp, err := conn("udp")
+	udp, err := conn(ipc.ForwardUDP)
 	if err != nil {
 		return err
 	}

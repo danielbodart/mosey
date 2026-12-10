@@ -163,8 +163,13 @@ func RunProto(ctx context.Context, ipcFD *os.File, log *slog.Logger, action sand
 
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
+	// Each direct-tcp and direct-udp OPEN is a Forward to the spawner,
+	// which starts the forward role: proto makes no socket (server.md
+	// §2.14, jump.md §6.1).
+	forwards := newProtoForwards(func(m ipc.Forward) error { return ctl.Send(m) }, log)
 	sess := &Session{
-		Listener: transport.Listen(pc, creds, log),
+		Listener: transport.ListenOffering(pc, creds, offeredChannels, log),
+		Forward:  forwards.dial,
 		Terminal: ptyTerminal{master},
 		Host:     host,
 		Emulator: em,
@@ -203,7 +208,7 @@ func RunProto(ctx context.Context, ipcFD *os.File, log *slog.Logger, action sand
 	ctlDone := make(chan struct{})
 	go func() {
 		defer close(ctlDone)
-		readControl(ctl, em, sess, resume, cancel, log)
+		readControl(ctl, em, sess, forwards, resume, cancel, log)
 	}()
 	// The session's end goes to the spawner while emu's socket is still
 	// open, and proto waits for the spawner to close C, the first step of
@@ -255,9 +260,9 @@ func exitFor(ctx context.Context, err error) (ipc.Exit, bool) {
 var errSpawnerGone = errors.New("the spawner closed the control socket")
 
 // readControl is proto's C reader: EmuLink, EmuPaused, AgentConn,
-// ShellExit, Resume and Root from the spawner. A malformed message is a bug in a more trusted process, so
+// ForwardConn, ShellExit, Resume, Root and Home from the spawner. A malformed message is a bug in a more trusted process, so
 // proto logs it and ends (server.md §5.3).
-func readControl(ctl *ipc.Conn, em *ipcEmulator, sess *Session, resume func(ipc.Resume) error, cancel context.CancelCauseFunc, log *slog.Logger) {
+func readControl(ctl *ipc.Conn, em *ipcEmulator, sess *Session, forwards *protoForwards, resume func(ipc.Resume) error, cancel context.CancelCauseFunc, log *slog.Logger) {
 	gen := uint32(1)
 	for {
 		m, err := ctl.Recv()
@@ -288,6 +293,12 @@ func readControl(ctl *ipc.Conn, em *ipcEmulator, sess *Session, resume func(ipc.
 			em.pause(m.Seconds)
 		case ipc.AgentConn:
 			sess.AgentConn(m.Conn)
+		case ipc.ForwardConn:
+			if err := forwards.deliver(m); err != nil {
+				log.Error("a forward's answer", "err", err)
+				cancel(err)
+				return
+			}
 		case ipc.Resume:
 			// The spawner checked the key (server.md §2.6), so a mint that
 			// fails is a bug, and the session ends on it rather than leave

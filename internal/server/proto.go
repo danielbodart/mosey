@@ -15,6 +15,7 @@ import (
 	"github.com/danielbodart/mosey/internal/emu"
 	"github.com/danielbodart/mosey/internal/handshake"
 	"github.com/danielbodart/mosey/internal/ipc"
+	"github.com/danielbodart/mosey/internal/jump"
 	"github.com/danielbodart/mosey/internal/screen"
 	"github.com/danielbodart/mosey/internal/ssp"
 	"github.com/danielbodart/mosey/internal/transport"
@@ -124,6 +125,11 @@ type Session struct {
 	// spawner that heard it first would log a death and restart emu
 	// (server.md §2.4, §5.2).
 	Ending func(err error)
+	// Forward, if set, connects one socket to the destination of each
+	// direct-tcp and direct-udp stream a client opens: in production, a
+	// Forward to the spawner, which starts the forward role (server.md
+	// §2.14, jump.md §6.1). Without it those streams are refused.
+	Forward jump.Dial
 
 	once      sync.Once
 	em        emu.Emulator
@@ -415,7 +421,10 @@ type attachment struct {
 	sspDone chan struct{}
 	gone    chan error
 	quit    chan struct{}
-	mux     *channel.Mux
+	// mux is the connection's streams, whenever it negotiated a type that
+	// has them, and forwards serves its direct-tcp and direct-udp.
+	mux      *channel.Mux
+	forwards *jump.Server
 	// at is when it attached: the start of its silence until SSP has
 	// heard from it.
 	at time.Time
@@ -671,17 +680,39 @@ func (s *Session) attach(parent context.Context, c *transport.Conn) *attachment 
 	}, screen.NewGrid(0, 0), userinput.NewStream())
 	sctx, stop := context.WithCancel(parent)
 	a := &attachment{conn: c, ep: ep, stop: stop, sspDone: make(chan struct{}), gone: make(chan error, 1), quit: make(chan struct{}), at: time.Now()}
-	// The agent's channels, if this client forwards an agent (agent.md
-	// §4.2). They end with the connection: detach or takeover resets
-	// every one, and the far programs see their connections close.
-	if c.Carries(handshake.ChannelAgent) {
-		a.mux = channel.NewMux(c, channel.Config{Role: channel.Server, Log: s.Log})
+	// The connection's streams, whenever it negotiated a type that has
+	// them (server.md §11 item 10): the agent's channels, if this client
+	// forwards an agent (agent.md §4.2), and the direct-tcp and
+	// direct-udp it opens (jump.md §4). They end with the connection:
+	// detach or takeover resets every one, the far programs see their
+	// connections close, and every flow ends (jump.md §4.5).
+	if carriesStreams(c) {
+		var accept channel.Accept
+		if c.Carries(handshake.ChannelDirectTCP) || c.Carries(handshake.ChannelDirectUDP) {
+			a.forwards = &jump.Server{Dial: s.Forward, Log: s.Log}
+			if c.Carries(handshake.ChannelDirectUDP) {
+				a.forwards.Datagrams = c
+				go a.forwards.Run(sctx)
+			}
+			accept = func(ctx context.Context, r channel.Request) (channel.Accepted, error) {
+				// A type that was not negotiated is refused (jump.md
+				// §4.1), and proto serves no other the client opens.
+				if !c.Carries(handshake.ChannelType(r.Type)) {
+					return channel.Accepted{}, channel.ErrRefused
+				}
+				return a.forwards.Accept(ctx, r)
+			}
+		}
+		a.mux = channel.NewMux(c, channel.Config{Role: channel.Server, Accept: accept, Log: s.Log})
 		go a.mux.Run(sctx)
 	}
 	s.mu.Lock()
 	s.ep, s.consumed = ep, 0
 	s.echo, s.published = echoTracker{}, nil
-	s.mux = a.mux
+	s.mux = nil
+	if c.Carries(handshake.ChannelAgent) {
+		s.mux = a.mux
+	}
 	s.mu.Unlock()
 	s.wake(s.switched)
 	go func() {
@@ -706,6 +737,19 @@ func (s *Session) attach(parent context.Context, c *transport.Conn) *attachment 
 	}()
 	s.publish()
 	return a
+}
+
+// carriesStreams says whether c negotiated a channel type whose streams go
+// in CHANNEL frames: the agent, direct-tcp, direct-udp (its control
+// stream) or handup (transport.md §4.4, server.md §11 item 10).
+func carriesStreams(c *transport.Conn) bool {
+	for _, ch := range c.Channels() {
+		switch ch {
+		case handshake.ChannelAgent, handshake.ChannelDirectTCP, handshake.ChannelDirectUDP, handshake.ChannelHandup:
+			return true
+		}
+	}
+	return false
 }
 
 // leave reports why the client went, once.

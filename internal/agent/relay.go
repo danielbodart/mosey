@@ -100,15 +100,16 @@ type closeWriter interface{ CloseWrite() error }
 // Relay copies local to s and s to local until both directions have ended,
 // then closes both (agent.md §4.2, §5.6). The peer's end of stream reaches
 // local as a half-close where local can take one (the client's agent
-// connection, as ssh does with a channel EOF), and otherwise, once
-// everything before it is written, as a close (proto's fds, which it
-// cannot shut down). A reset stream closes local at once.
+// connection, as ssh does with a channel EOF, and proto's direct-tcp
+// socket, jump.md §4.4), and otherwise, once everything before it is
+// written, as a close (proto's agent fds, which it does not shut down). A
+// reset stream closes local at once.
 func Relay(local io.ReadWriteCloser, s *channel.Stream) {
 	done := make(chan struct{}, 2)
 	go func() {
 		defer func() { done <- struct{}{} }()
 		_, err := io.Copy(s, local)
-		// The other direction closing local (proto cannot half-close) ends
+		// The other direction closing local (one that cannot half-close) ends
 		// this one cleanly, not as a failure.
 		if err != nil && !errors.Is(err, net.ErrClosed) && !errors.Is(err, os.ErrClosed) && !errors.Is(err, io.ErrClosedPipe) {
 			s.Close() // the local end failed: reset, not a clean end
