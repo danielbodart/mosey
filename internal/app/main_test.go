@@ -50,8 +50,8 @@ func TestABadCommandLineIsAUsageError(t *testing.T) {
 		{"-remote", "-x", "far"},
 		{"--", "-p", "1", "-oProxyCommand=x"}, // no destination: localhost refuses ssh options
 		{"--", "-p1", "--", "far"},
-		{"--", "-v", "far"},      // not an option mosey's own SSH takes
-		{"--", "-J", "j", "far"}, // nor this, whatever the split made of j
+		{"--", "-v", "far"},            // not an option mosey's own SSH takes
+		{"--", "-L", "80:x:80", "far"}, // nor this, whatever the split made of 80:x:80
 	} {
 		_, err := parseArgs(args, origin{})
 		var u *bootstrap.UsageError
@@ -450,5 +450,86 @@ func TestTheClientRunsAndUploadsTheServerBinaryWhenOneIsSet(t *testing.T) {
 	}
 	if got := clientSelf(Options{}, self); got != self {
 		t.Errorf("with no server, the client's self is %+v, want this binary %+v", got, self)
+	}
+}
+
+// -J is ssh's (G21 (2), bootstrap.md §2, ssh.md §3.10): a mosey flag or an
+// ssh option, but only once. As a mosey flag it is the first ssh option,
+// so a ProxyCommand after -- comes after it.
+func TestJIsAJumpHostGivenOnce(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		ssh  []string
+	}{
+		{[]string{"-J", "a", "far"}, []string{"-J", "a"}},
+		{[]string{"-J=a", "far"}, []string{"-J", "a"}},
+		{[]string{"--", "-J", "a", "far"}, []string{"-J", "a"}},
+		{[]string{"--", "-AJa", "far", "ls"}, []string{"-J", "a"}},
+		{[]string{"-J", "u1@a:2201", "--", "-p", "22", "far"}, []string{"-J", "u1@a:2201", "-p", "22"}},
+		{[]string{"-J", "a", "--", "-o", "ProxyCommand=x", "far"}, []string{"-J", "a", "-o", "ProxyCommand=x"}},
+	} {
+		got, err := parseArgs(c.args, origin{})
+		if err != nil || got.ssh.Destination != "far" || !slices.Equal(got.ssh.Options.Args, c.ssh) || !got.ssh.Options.Jump {
+			t.Errorf("%q: %+v %v", c.args, got.ssh, err)
+		}
+	}
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-J", "a", "-J", "b", "far"}, "mosey: only one -J is allowed; separate jump hosts with commas"},
+		{[]string{"-J", "a", "--", "-J", "b", "far"}, "mosey: only one -J is allowed; separate jump hosts with commas"},
+		{[]string{"--", "-J", "a", "-Jb", "far"}, "mosey: only one -J is allowed; separate jump hosts with commas"},
+		{[]string{"--", "-o", "ProxyJump=b", "-J", "a", "far"}, "mosey: only one -J is allowed; separate jump hosts with commas"},
+		{[]string{"--", "-o", "ProxyCommand=x", "-J", "a", "far"}, "mosey: -J cannot be used with a ProxyCommand given before it"},
+		{[]string{"--", "-o", "ProxyCommand=none", "-J", "a", "far"}, "mosey: -J cannot be used with a ProxyCommand given before it"},
+		{[]string{"-J", "a"}, "mosey: -J needs a destination"},
+		{[]string{"-new", "--", "-J", "a"}, "mosey: -J needs a destination"},
+		{[]string{"-J", "none"}, "mosey: -J needs a destination"},
+		{[]string{"--", "-o", "ProxyJump=a"}, "mosey: -J needs a destination"},
+	} {
+		got, err := parseArgs(c.args, origin{})
+		var u *bootstrap.UsageError
+		if !errors.As(err, &u) || u.Msg != c.want {
+			t.Errorf("%q: %+v %v, want %q", c.args, got, err, c.want)
+		}
+	}
+	// A terminal's MOSEY_FROM gives no destination to a -J.
+	blade := origin{wd: "/home/u", from: "file://blade/home/u/x", leader: true, hostname: "desk"}
+	for _, args := range [][]string{{"-J", "a"}, {"--", "-o", "ProxyJump=a"}} {
+		if _, err := parseArgs(args, blade); err == nil || err.Error() != "mosey: -J needs a destination" {
+			t.Errorf("%q from blade: %v", args, err)
+		}
+	}
+}
+
+// Through a jump host, localhost is the jump host's own loopback, as in
+// OpenSSH (bootstrap.md §2.2): mosey -J A localhost reaches a mosey on A,
+// over ssh. So the flags that need ssh are taken, and -close-if-idle,
+// for local sessions only, is not.
+func TestLocalhostThroughAJumpHostIsTheJumpHostsLoopback(t *testing.T) {
+	for _, args := range [][]string{
+		{"-J", "a", "localhost"},
+		{"-J", "a", "LocalHost", "top"},
+		{"--", "-J", "a", "localhost"},
+		{"--", "-o", "ProxyJump=a", "localhost"},
+		{"-J", "a", "-list", "localhost"},
+		{"-J", "a", "-upload", "yes", "-s", "work", "localhost"},
+		{"-J", "a", "--", "-p", "2222", "localhost"},
+	} {
+		got, err := parseArgs(args, origin{wd: "/home/u"})
+		if err != nil || got.ssh.Local() || !strings.EqualFold(got.ssh.Destination, "localhost") || got.dir != "" {
+			t.Errorf("%q: %+v dir %q, %v", args, got.ssh, got.dir, err)
+		}
+	}
+	_, err := parseArgs([]string{"-close-if-idle", "-J", "a", "localhost"}, origin{})
+	if err == nil || err.Error() != "mosey: -close-if-idle is for local sessions only" {
+		t.Errorf("-close-if-idle -J a localhost: %v", err)
+	}
+	// -J none is no jump host, so localhost is this machine again, where
+	// ssh options have no use.
+	_, err = parseArgs([]string{"-J", "none", "localhost"}, origin{})
+	if err == nil || !strings.Contains(err.Error(), "no use with localhost") {
+		t.Errorf("-J none localhost: %v", err)
 	}
 }

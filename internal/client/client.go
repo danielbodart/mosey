@@ -255,7 +255,7 @@ func Run(ctx context.Context, o Options) error {
 	var g *GoneError
 	switch {
 	case errors.As(err, &d):
-		d.Destination = o.SSH.Destination
+		d.Destination, d.Local, d.Jump = o.SSH.Destination, o.SSH.Local(), o.SSH.Options.Jump
 	case errors.As(err, &g):
 		g.Destination = where(o.SSH)
 	}

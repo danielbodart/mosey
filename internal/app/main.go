@@ -52,8 +52,9 @@ Options:
   -type TEXT      Type TEXT into a new session, then Enter.
   -close-if-idle  End a local session when the terminal closes, if its shell is idle.
   -a / -A         Do not send / send your ssh agent.
+  -J HOST         Connect through the jump host HOST, as ssh -J.
   -predict M      Show your typing before the host echoes it: adaptive, always or never.
-  -- OPTIONS      Use ssh options -o -p -l -i -F. Put them before HOST.
+  -- OPTIONS      Use ssh options -o -p -l -i -F -J. Put them before HOST.
 `
 
 // Options are what a binary that runs mosey gives Main.
@@ -163,6 +164,9 @@ type clientFlags struct {
 	upload, prediction *string
 	agent              agentFlag
 	fresh              *bool
+	// jump is each -J, in order: more than one is refused, as among the
+	// ssh options (bootstrap.md §2).
+	jump jumpFlag
 }
 
 // newFlags is the client's flag set, writing into c and the clientFlags it
@@ -180,6 +184,7 @@ func newFlags(c *cli) (*flag.FlagSet, *clientFlags) {
 	f.prediction = flags.String("predict", predict.Adaptive.String(), "show typing before the echo: adaptive, always or never")
 	flags.Var(f.agent.letter('A'), "A", "forward the agent, as ssh -A")
 	flags.Var(f.agent.letter('a'), "a", "do not forward the agent, as ssh -a")
+	flags.Var(&f.jump, "J", "connect through the jump `HOST`, as ssh -J")
 	flags.BoolVar(&c.showVersion, "version", false, "print the version")
 	flags.StringVar(&c.name, "s", "", "attach to, take over or start the session called `NAME`")
 	f.fresh = flags.Bool("new", false, "start a new session, with a generated name")
@@ -193,7 +198,7 @@ func newFlags(c *cli) (*flag.FlagSet, *clientFlags) {
 }
 
 // parseArgs reads `mosey [-remote PATH] [-upload MODE]
-// [-A | -a] [-predict MODE] [-- SSH-OPTION...] DESTINATION [COMMAND
+// [-A | -a] [-J HOPS] [-predict MODE] [-- SSH-OPTION...] DESTINATION [COMMAND
 // [ARG...]]`. Every plain word belongs to the client (D7): the destination
 // is the first one, whatever it is called, and localhost is this machine,
 // with no ssh (bootstrap.md §2.2); every word after it is the command's,
@@ -265,12 +270,28 @@ func parseArgs(args []string, o origin) (cli, error) {
 	// follows a -- is ssh's options up to DESTINATION, found by ssh's own
 	// getopt rules (bootstrap.md §2). Without a --, the first word left
 	// is DESTINATION itself. The options are read first: an option mosey
-	// does not take (-J jump) is the mistake to name, not what the split
+	// does not take (-L 80:x:80) is the mistake to name, not what the split
 	// made of the words after it.
 	sshArgs, rest := bootstrap.SplitSSHOptions(flags.Args())
-	opts, err := bootstrap.ParseSSHOptions(sshArgs)
+	// mosey's own -J is the first ssh option (bootstrap.md §2), so a -J
+	// or a ProxyCommand after -- meets ssh.md §3.10's rules after it.
+	var jumps []string
+	for _, j := range f.jump {
+		jumps = append(jumps, "-J", j)
+	}
+	opts, err := bootstrap.ParseSSHOptions(append(jumps, sshArgs...))
 	if err != nil {
 		return cli{}, err
+	}
+	// The ssh options decide whether localhost is this machine: through a
+	// jump host it is the jump host's loopback (§2.2).
+	c.ssh.Options = opts
+	if len(rest) == 0 && (opts.Jump || opts.HasJ()) {
+		// A jump to nowhere: not a jump to this machine (jump.md §9), and
+		// not to the jump host's loopback or MOSEY_FROM's host either. A
+		// -o ProxyJump counts as a -J does: ssh refuses both with no
+		// destination.
+		return cli{}, &bootstrap.UsageError{Msg: "mosey: -J needs a destination"}
 	}
 	if len(rest) == 0 {
 		// No DESTINATION is this machine, as with tmux (Dan, 2026-11-18,
@@ -307,10 +328,9 @@ func parseArgs(args []string, o origin) (cli, error) {
 		return cli{}, &bootstrap.UsageError{Msg: "mosey: -close-if-idle is for local sessions only"}
 	}
 	// ssh's last-wins rule: options after -- come after mosey's own flags.
-	if opts.Agent == 0 {
-		opts.Agent = byte(f.agent)
+	if c.ssh.Options.Agent == 0 {
+		c.ssh.Options.Agent = byte(f.agent)
 	}
-	c.ssh.Options = opts
 	if err := c.ssh.Check(); err != nil {
 		return cli{}, err
 	}
@@ -349,6 +369,17 @@ func btoi(b bool) int {
 		return 1
 	}
 	return 0
+}
+
+// jumpFlag is mosey's -J, each value in order. Go's flag package would
+// keep only the last; ParseSSHOptions refuses a second one with ssh's
+// message (ssh.md §3.10).
+type jumpFlag []string
+
+func (j *jumpFlag) String() string { return "" }
+func (j *jumpFlag) Set(v string) error {
+	*j = append(*j, v)
+	return nil
 }
 
 // agentFlag is -A and -a together, so the last one given wins, as in ssh.

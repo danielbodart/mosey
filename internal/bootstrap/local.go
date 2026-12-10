@@ -19,8 +19,12 @@ const LocalDestination = "localhost"
 // Local says whether this is mosey localhost: a session on this machine,
 // started with no ssh (§2.2). Only the word itself counts, in any case;
 // 127.0.0.1, ::1 and me@localhost go through ssh like any other host, so
-// the ssh path can still be run against this machine.
-func (s SSH) Local() bool { return strings.EqualFold(s.Destination, LocalDestination) }
+// the ssh path can still be run against this machine. With a jump host
+// from the command line it is the jump host's own loopback, as in OpenSSH
+// (§2.2, G21 (2)): mosey -J A localhost reaches a mosey on A.
+func (s SSH) Local() bool {
+	return strings.EqualFold(s.Destination, LocalDestination) && !s.Options.Jump
+}
 
 // checkLocal is Check for the local launcher (§2.2). The server path is
 // run with no shell between, so it needs none of ValidServer's quoting

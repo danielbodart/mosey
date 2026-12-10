@@ -161,6 +161,7 @@ _mosey_value() {
     predict) _mosey_add "$cur" < <(printf '%s\n' @MOSEY_PREDICT_MODES@) ;;
     upload) _mosey_add "$cur" < <(printf '%s\n' @MOSEY_UPLOAD_MODES@) ;;
     completion) _mosey_add "$cur" < <(printf '%s\n' @MOSEY_SHELLS@) ;;
+    J) _mosey_hosts "$cur" ;; # a jump host is a host, as DESTINATION is
     dir)
         compopt -o filenames 2>/dev/null
         _mosey_add "$cur" < <(compgen -d -- "$cur")

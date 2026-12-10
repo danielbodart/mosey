@@ -606,6 +606,10 @@ connection itself is silent for `SilentAfter`, R3 resumes B as usual
 - No UDP notice is printed for B: B's UDP goes through A. The notice of
   `bootstrap.md` §7.2 still applies to A's own UDP when A has a
   `ProxyCommand`.
+- **The detach hint** (`bootstrap.md` §9.3) for a jump host from the
+  command line repeats the jump: `mosey -s NAME -J A B`. Until the
+  end-to-end step builds it, such a detach prints no hint. A hint
+  without the jump would resume a session somewhere else.
 
 ## 8. Sizes, and why one hop
 
@@ -639,7 +643,7 @@ Each error is one line on stderr. The exit status is as in
 | two `-J` | `mosey: only one -J is allowed; separate jump hosts with commas` |
 | `-o ProxyCommand=…` before `-J` | `mosey: -J cannot be used with a ProxyCommand given before it` |
 | a jump host list with more than one host | `mosey: ProxyJump through more than one host is not supported yet` |
-| `-J` with no `DESTINATION` | `mosey: -J needs a destination` (exit 2) |
+| `-J` or `-o ProxyJump` with no `DESTINATION` | `mosey: -J needs a destination` (exit 2) |
 | A refuses `!attach=jump` | `mosey: A's mosey is older and cannot be a jump host` |
 | A refuses `!attach=jump` with code `platform` | `mosey: A cannot be a jump host on this platform yet` |
 | A's hello lacks the two types | `mosey: A's mosey does not offer forwarding` |

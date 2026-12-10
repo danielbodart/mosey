@@ -37,6 +37,23 @@ func TestEveryShellsCompletionScriptCompletesEveryFlag(t *testing.T) {
 	}
 }
 
+// -J is a flag of mosey's, so every shell offers it, and takes a value,
+// so the word after it is not DESTINATION (bootstrap.md §2).
+func TestCompletionListsJ(t *testing.T) {
+	for _, shell := range completionShells {
+		script := completionScript(shell)
+		if !strings.Contains(script, "-J") {
+			t.Errorf("%s: no -J", shell)
+		}
+	}
+	if !regexp.MustCompile(`_mosey_value_flags='[^']* -J `).MatchString(completionScript("bash")) {
+		t.Error("bash: -J does not take a value")
+	}
+	if !strings.Contains(bootstrap.SSHValueLetters, "J") {
+		t.Error("after --, -J does not take a value")
+	}
+}
+
 func TestCompletionNeedsAShellItKnows(t *testing.T) {
 	for _, args := range [][]string{{"-completion"}, {"-completion", ""}, {"-completion", "tcsh"}, {"-completion=powershell"}} {
 		_, err := parseArgs(args, origin{})
@@ -218,7 +235,11 @@ func TestBashCompletesHostsFlagsSessionsAndCommands(t *testing.T) {
 
 			// Flags, and their values.
 			has([]string{"mosey", "-pre"}, "-predict")
-			has([]string{"mosey", "-"}, "-s", "-kill", "-dir", "-list", "-completion")
+			has([]string{"mosey", "-"}, "-s", "-kill", "-dir", "-list", "-completion", "-J")
+			// A jump host is a host, and DESTINATION follows it.
+			has([]string{"mosey", "-J", "dan-b"}, "dan-blade")
+			has([]string{"mosey", "-J", "dan-blade", "dan-d"}, "dan-desktop")
+			has([]string{"mosey", "--", "-J", "dan-blade", "dan-d"}, "dan-desktop")
 			has([]string{"mosey", "-predict", "a"}, "adaptive", "always")
 			has([]string{"mosey", "-predict", "=", "n"}, "never")
 			has([]string{"mosey", "-upload", ""}, "ask", "yes", "no")

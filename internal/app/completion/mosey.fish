@@ -192,6 +192,9 @@ function __mosey_value
             printf '%s\n' @MOSEY_UPLOAD_MODES@
         case completion
             printf '%s\n' @MOSEY_SHELLS@
+        case J
+            # A jump host is a host, as DESTINATION is.
+            __mosey_hosts
     end
 end
 

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"io/fs"
 	"net/netip"
 	"slices"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/danielbodart/mosey/internal/screen"
+	"github.com/danielbodart/mosey/internal/sshconfig"
 )
 
 // fuzzLine checks what every line's fuzz target owes beyond its own
@@ -374,13 +376,20 @@ func FuzzSanitize(f *testing.F) {
 // FuzzSSHOptions: the split loses nothing; an accepted argv is in a
 // normal form that parses again to itself, and holds only the options
 // that mosey's own SSH takes (ssh.md §8); and every argv with any other
-// option letter is refused, never passed on or dropped.
+// option letter is refused, never passed on or dropped. An accepted -J
+// is one that sshconfig.Resolve, the reference, does not refuse as a
+// second -J or a -J after a ProxyCommand, and Jump agrees with Resolve
+// wherever Resolve takes the options (ssh.md §3.10).
 func FuzzSSHOptions(f *testing.F) {
 	f.Add("-Ap2222\x00-o\x00User=x\x00-l\x00me")
 	f.Add("-L\x008080:x:80")
 	f.Add("-o\x00-X\x00-a")
 	f.Add("-4vC\x00-p2222")
 	f.Add("-aFcfg\x00-ik\x00-J\x00jump")
+	f.Add("-o\x00ProxyCommand=x\x00-J\x00a")
+	f.Add("-J\x00a\x00-AJb")
+	f.Add("-o\x00 proxyjump = none\x00-o\x00ProxyCommand x")
+	f.Add("-o\x00ProxyJump='none'\x00-Jx")
 	f.Fuzz(func(t *testing.T, joined string) {
 		args := strings.Split(joined, "\x00")
 		// The split loses nothing, and what it leaves starts at a word
@@ -410,15 +419,23 @@ func FuzzSSHOptions(f *testing.F) {
 		}
 		for i := 0; i < len(o.Args); i += 2 {
 			a := o.Args[i]
-			if len(a) != 2 || a[0] != '-' || !strings.Contains("Filop", a[1:]) {
+			if len(a) != 2 || a[0] != '-' || !strings.Contains("FiJlop", a[1:]) {
 				t.Fatalf("%q in %q", a, o.Args)
 			}
+		}
+		if again.Jump != o.Jump {
+			t.Fatalf("%q: jump %v, then %v", o.Args, o.Jump, again.Jump)
+		}
+		if r, err := sshconfig.Resolve(sshconfig.Request{Destination: "dest", Args: o.Args}, noFiles); err == nil && (r.ProxyJump != nil) != o.Jump {
+			t.Fatalf("%q: jump %v, but Resolve gives %+v", o.Args, o.Jump, r.ProxyJump)
+		} else if err != nil && (strings.Contains(err.Error(), "only one -J") || strings.Contains(err.Error(), "-J cannot be used")) {
+			t.Fatalf("%q: accepted, but Resolve says %v", o.Args, err)
 		}
 	})
 }
 
 // otherLetter is the first option letter in args, read as ssh's getopt
-// reads it, that is not one of -F -i -l -o -p -A -a, or 0: the reference
+// reads it, that is not one of -F -i -J -l -o -p -A -a, or 0: the reference
 // for FuzzSSHOptions, written from ssh.md §8 and not from passValues.
 func otherLetter(args []string) byte {
 	for i := 0; i < len(args); i++ {
@@ -430,7 +447,7 @@ func otherLetter(args []string) byte {
 			switch a[j] {
 			case 'A', 'a':
 				continue
-			case 'F', 'i', 'l', 'o', 'p':
+			case 'F', 'i', 'J', 'l', 'o', 'p':
 				if j == len(a)-1 {
 					i++ // the value is the next word
 				}
@@ -441,6 +458,14 @@ func otherLetter(args []string) byte {
 		}
 	}
 	return 0
+}
+
+// noFiles is a machine with no ssh config at all, for FuzzSSHOptions'
+// reference: only the command line counts.
+var noFiles = sshconfig.Env{
+	Home: "/home/u", LocalUser: "u", UID: "1000", LocalHost: "here",
+	ReadFile: func(string) ([]byte, error) { return nil, fs.ErrNotExist },
+	Glob:     func(string) ([]string, error) { return nil, nil },
 }
 
 func FuzzChooseAddr(f *testing.F) {

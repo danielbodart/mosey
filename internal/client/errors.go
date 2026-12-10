@@ -61,16 +61,24 @@ func (e *TakenOverError) Error() string {
 type DetachedError struct {
 	// Name is the session's (an sname, safe to print).
 	Name string
-	// Destination is the host as the user named it, localhost for this
-	// machine (bootstrap.md §2.2), for the hint; "" leaves it out.
+	// Destination is the host as the user named it, for the hint; ""
+	// leaves the hint out.
 	Destination string
+	// Local is the caller's bootstrap.SSH.Local(): the session is on this
+	// machine (bootstrap.md §2.2). The destination alone cannot say so,
+	// because through a jump host localhost is the jump host (§2.2).
+	Local bool
+	// Jump says that the command line gave a jump host. A hint without
+	// it would resume somewhere else, so there is none: the hint that
+	// repeats the jump is owed by G21's end-to-end step (jump.md §7.6).
+	Jump bool
 }
 
 func (e *DetachedError) Error() string {
 	msg := "detached from session " + e.Name
 	switch {
-	case e.Destination == "":
-	case bootstrap.SSH{Destination: e.Destination}.Local():
+	case e.Destination == "" || e.Jump:
+	case e.Local:
 		// This machine is mosey's default, so the hint names no host.
 		msg += "; resume it with: mosey -s " + e.Name
 	default:

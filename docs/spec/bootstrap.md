@@ -322,11 +322,14 @@ again, Dan, 2026-11-18]. A hint for this machine names no host (`mosey -s
 NAME`). The client compares the word `localhost` without regard to case.
 No other word means this machine: no `user@`, no address and no alias.
 
-The rule does not apply when `-J` or a `ProxyJump` directive gives a
-jump host (G21 (2), `jump.md` §3). Then `localhost` is the jump host's
-own loopback, as in OpenSSH: `mosey -J A localhost` connects through A
-to a mosey on A. The client resolves `localhost` with its own config,
-as any destination.
+The rule does not apply when the command line gives a jump host: `-J`,
+or `-o ProxyJump` other than `none`, first of the jump options
+(`ssh.md` §3.10, `jump.md` §3; G21 (2)). Then `localhost` is the jump
+host's own loopback, as in OpenSSH: `mosey -J A localhost` connects
+through A to a mosey on A. The client then resolves `localhost` with its
+own config, as any destination. The client does not read the config
+files to decide whether `localhost` is this machine. So a `ProxyJump`
+under `Host *` does not change `mosey localhost`.
 
 **The local launcher.** In place of §4.1's SSH run, the client runs the
 server binary itself, as `SERVER --serve` (or `--serve=list`, or

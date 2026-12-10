@@ -116,6 +116,29 @@ func TestDashJIsRefusedAfterAnotherJumpOrAProxyCommand(t *testing.T) {
 	}
 }
 
+// CommandLineJump gives a jump host for the first of ProxyJump and
+// ProxyCommand on the command line, unless that is ProxyJump none
+// (ssh.md §3.10); an -o that does not lex is left to Resolve.
+func TestTheCommandLineGivesAJumpHostWhenAProxyJumpComesFirst(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		jump bool
+	}{
+		{nil, false},
+		{[]string{"-J", "a"}, true},
+		{[]string{"-J", "none"}, false},
+		{[]string{"-o", "proxyjump = a"}, true},
+		{[]string{"-o", "ProxyJump=NONE", "-o", "ProxyJump=a"}, false},
+		{[]string{"-J", "a", "-o", "ProxyCommand=x"}, true},
+		{[]string{"-o", "ProxyCommand=x", "-o", "ProxyJump=a"}, false},
+		{[]string{"-p", "22", "-o", "ProxyJump=\"a"}, false},
+	} {
+		if jump, err := CommandLineJump(c.args); err != nil || jump != c.jump {
+			t.Errorf("%q: %v %v, want %v", c.args, jump, err, c.jump)
+		}
+	}
+}
+
 // ssh cuts a ProxyJump value at the first '#' from any source, so
 // -J 'a#b' is the hop a to ssh. mosey refuses the '#' instead, from the
 // command line as from a file (ssh.md §3.10).

@@ -3,6 +3,8 @@ package bootstrap
 import (
 	"fmt"
 	"strings"
+
+	"github.com/danielbodart/mosey/internal/sshconfig"
 )
 
 // SSHOptions are the user's ssh options (§2.1), normalised to one flag per
@@ -13,14 +15,32 @@ type SSHOptions struct {
 	// Agent is the last of -A ('A') and -a ('a') given, or 0 for neither:
 	// ssh's own last-wins rule (D25).
 	Agent byte
+	// Jump says that the command line gives a jump host (§2, ssh.md
+	// §3.10): of -J, -o ProxyJump and -o ProxyCommand, the first is a -J
+	// or a ProxyJump other than none. Then localhost is the jump host's
+	// own loopback, not this machine (§2.2, G21 (2)).
+	Jump bool
+}
+
+// HasJ says whether -J is among the options: -J with no DESTINATION is a
+// usage error (§2), not a jump to this machine.
+func (o SSHOptions) HasJ() bool {
+	for i := 0; i+1 < len(o.Args); i += 2 {
+		if o.Args[i] == "-J" {
+			return true
+		}
+	}
+	return false
 }
 
 // The ssh option letters that mosey's own SSH takes (§2.1, ssh.md §8):
 // these, which each take a value, and -A and -a. Every other letter is
 // refused here, when the command line is read, and not later by the SSH.
 // Saying so is kinder than silently lacking what the user asked for.
+//
+// -J is ssh's -J, for a jump host (G21 (2), ssh.md §3.10).
 const (
-	passValues  = "Filop"
+	passValues  = "FiJlop"
 	agentLetter = "Aa"
 )
 
@@ -63,7 +83,9 @@ func SplitSSHOptions(args []string) (opts, rest []string) {
 // ParseSSHOptions reads the options given after --, with ssh's getopt
 // rules: clusters (-Ap2222), values attached (-p2222, -oUser=x) or
 // separate (-p 2222). A bare word, a second --, a letter that mosey's own
-// SSH does not take, or a missing value is a *UsageError.
+// SSH does not take, or a missing value is a *UsageError. So are a second
+// -J and a -J after a ProxyCommand (ssh.md §3.10): ssh refuses them when
+// it reads its command line, and so does mosey, before any config.
 func ParseSSHOptions(args []string) (SSHOptions, error) {
 	var o SSHOptions
 	for i := 0; i < len(args); i++ {
@@ -95,5 +117,12 @@ func ParseSSHOptions(args []string) (SSHOptions, error) {
 			}
 		}
 	}
+	// sshconfig holds the one copy of §3.10's rules; here its refusal is
+	// a usage error, with jump.md §9's lines, before anything is read.
+	jump, err := sshconfig.CommandLineJump(o.Args)
+	if err != nil {
+		return SSHOptions{}, &UsageError{"mosey: " + err.Error()}
+	}
+	o.Jump = jump
 	return o, nil
 }

@@ -164,7 +164,7 @@ func TestLocalMessagesNameLocalhost(t *testing.T) {
 		t.Errorf("kill ran %q", argv)
 	}
 
-	d := &DetachedError{Name: "quiet-heron", Destination: "localhost"}
+	d := &DetachedError{Name: "quiet-heron", Destination: "localhost", Local: true}
 	if want := "detached from session quiet-heron; resume it with: mosey -s quiet-heron"; d.Error() != want {
 		t.Errorf("%q", d.Error())
 	}

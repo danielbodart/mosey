@@ -52,6 +52,16 @@ func TestTheWaysASessionEndsSayWhatHappened(t *testing.T) {
 	if want := "detached from session quiet-heron; resume it with: mosey -s quiet-heron far"; d.Error() != want {
 		t.Errorf("%q", d.Error())
 	}
+	// Through a jump host localhost is the jump host (bootstrap.md
+	// §2.2): no hint resumes a session on this machine instead.
+	for _, j := range []*DetachedError{
+		{Name: "quiet-heron", Destination: "localhost", Jump: true},
+		{Name: "quiet-heron", Destination: "far", Jump: true},
+	} {
+		if want := "detached from session quiet-heron"; j.Error() != want {
+			t.Errorf("%+v: %q", j, j.Error())
+		}
+	}
 	if ExitStatus(d) != StatusOK {
 		t.Errorf("exit status %d", ExitStatus(d))
 	}

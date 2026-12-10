@@ -272,13 +272,12 @@ func validName(s, bad string) bool {
 // (ssh.md §8). -l, -p and -i are User, Port and IdentityFile; the first
 // on the line wins [ssh: checked black-box]. It returns the file of -F.
 //
-// -J V is -o ProxyJump=V at its place, with two more rules [ssh: checked
-// black-box, OpenSSH 10.6p2] (ssh.md §3.10): only one -J, and no -J after
-// a ProxyJump or a ProxyCommand of any value, none too, on the line
-// before it.
+// -J V is -o ProxyJump=V at its place, with CommandLineJump's rules.
 func (z *resolver) commandLine(args []string) (string, error) {
+	if _, err := CommandLineJump(args); err != nil {
+		return "", err
+	}
 	file := ""
-	var sawJump, sawProxy bool
 	for i := 0; i < len(args); i += 2 {
 		a := args[i]
 		if len(a) != 2 || a[0] != '-' {
@@ -314,12 +313,6 @@ func (z *resolver) commandLine(args []string) (string, error) {
 				return "", fmt.Errorf("ssh option -o %q: the user holds a character that ssh refuses", v)
 			}
 		case 'J':
-			if sawJump {
-				return "", errors.New("only one -J is allowed; separate jump hosts with commas")
-			}
-			if sawProxy {
-				return "", errors.New("-J cannot be used with a ProxyCommand given before it")
-			}
 			l = line{keyword: "ProxyJump", key: "proxyjump", args: []string{v}, rest: v}
 		case 'p':
 			l = line{keyword: "Port", key: "port", args: []string{v}}
@@ -333,8 +326,6 @@ func (z *resolver) commandLine(args []string) (string, error) {
 		case 'i':
 			l = line{keyword: "IdentityFile", key: "identityfile", args: []string{v}}
 		}
-		sawJump = sawJump || l.key == "proxyjump"
-		sawProxy = sawProxy || l.key == "proxycommand"
 		if err := z.apply("the command line", l, true); err != nil {
 			return "", err
 		}
@@ -348,6 +339,49 @@ func (z *resolver) commandLine(args []string) (string, error) {
 		}
 	}
 	return file, nil
+}
+
+// CommandLineJump applies ssh.md §3.10's rules for -J to the options of
+// the command line, as two words each [ssh: checked black-box, OpenSSH
+// 10.6p2]: -J is -o ProxyJump at its place, with only one -J and no -o
+// ProxyJump before it, and no ProxyCommand of any value, none too, before
+// it. jump says whether the command line gives a jump host: of ProxyJump
+// and ProxyCommand the first wins, and ProxyJump none gives none. It is
+// the one copy of these rules: Resolve applies it, and so does
+// bootstrap.ParseSSHOptions, when mosey reads its command line, before
+// any config (bootstrap.md §2). An -o value that does not lex is left to
+// Resolve, which says why.
+func CommandLineJump(args []string) (jump bool, err error) {
+	var sawJump, sawProxy, decided bool
+	for i := 0; i+1 < len(args); i += 2 {
+		var l line
+		switch args[i] {
+		case "-J":
+			if sawJump {
+				return false, errors.New("only one -J is allowed; separate jump hosts with commas")
+			}
+			if sawProxy {
+				return false, errors.New("-J cannot be used with a ProxyCommand given before it")
+			}
+			l = line{key: "proxyjump", args: []string{args[i+1]}}
+		case "-o":
+			if l, err = lex(args[i+1]); err != nil {
+				l, err = line{}, nil
+			} else if l.args == nil {
+				l.args = []string{l.rest}
+			}
+		}
+		switch l.key {
+		case "proxyjump":
+			if !decided {
+				jump = !(len(l.args) == 1 && strings.EqualFold(l.args[0], "none"))
+			}
+			sawJump, decided = true, true
+		case "proxycommand":
+			sawProxy, decided = true, true
+		}
+	}
+	return jump, nil
 }
 
 // read reads one config file. Each file starts with its lines applying to
