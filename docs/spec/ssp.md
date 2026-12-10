@@ -42,7 +42,11 @@ duplicates, delays and reorders datagrams [P §2]:
 - Each direction synchronises one **object**. Its **sender** owns it and
   changes it; its **receiver** holds a copy. Client to server, the object
   is everything the user did (`userinput.Stream`); server to client, it is
-  the screen (`screen.Grid`) [P §2].
+  the screen (`screen.Grid`) [P §2]. With the feature `layers` (G20), the
+  server's object is a container of sub-states, `layers.State`: the
+  screen is its `terminal` sub-state, and the surfaces are its `ui`
+  sub-state (`ui.md` §3). Without the feature it is the bare screen, as
+  here.
 - An object passes through numbered **versions**. Numbers belong to the
   sender, are `uint64`, start at 0 and only go up. Version 0 is the empty
   object both sides construct for themselves, so it never travels [D].
@@ -111,7 +115,8 @@ SSP datagrams carry no channel field: the transport's frame kind (and, for
 later channels, the channel id prefix of `transport.KindChannel`) says
 which endpoint a payload is for. A later SSP-synchronised channel gets its
 own `Endpoint` over its own `Datagrams`, with `Config.MaxPayload` reduced
-by the channel prefix. The agent channel (D25) is a byte stream with its
+by the channel prefix. The UI is not such a channel: G20 item 2 puts it
+in the terminal channel's object, as a sub-state (`ui.md` §3). The agent channel (D25) is a byte stream with its
 own reliability (`agent.md` §5); it does not use SSP, but pads its frames
 by §9.2's rule. Which
 channel types each side supports is negotiated in the handshake
@@ -605,6 +610,15 @@ else if (ackDue is not zero and now >= ackDue) or now >= lastAny + 3 s:
   timers advance as though it went [D]. The datagram is not retried at
   once, which is what the limit wants (transport.md).
 - `Set(x)` with `x.Equal(pending)` changes nothing.
+- **The fit** (G20 item 3, `ui.md` §3.5). If `pending` implements
+  `Fitter[S]`, the mint step numbers
+  `pending.Fit(sent[acked], sent[latest], room)` in place of a clone of
+  `pending`, where `room` = `Burst` × `Chunk` − `InstructionHeaderMax`.
+  If that version is not `Equal` to `pending`, `changeAt` is set to
+  `now` again, so the rest goes in a later version. This is the first
+  line of the pseudocode above, done at once. An object that is not a
+  `Fitter` is numbered whole, as before. The container uses it to send
+  whole surfaces only, in the space that the terminal leaves.
 
 ### 6.4 Acks
 
@@ -1193,7 +1207,8 @@ receiver can step over one it does not know:
 |---|---|---|---|---|
 | `0x01` | keys | the bytes for the pty, 1..`MaxKeyEvent` | yes | it is the user's input: dropping it would lose keystrokes |
 | `0x02` | resize | cols uvarint (1 .. 65535), rows uvarint (1 .. 65535), then a tail | yes | it instructs: the pty and the emulator take the size (D23) |
-| `0x03`–`0x7F` | | unknown: an error | yes | |
+| `0x03` | action | surface id, name, source component id, context, then a tail (`ui.md` §6). Only on a connection with the feature `ui`; on any other it is an error | yes | it instructs: the surface's owner acts on it |
+| `0x04`–`0x7F` | | unknown: an error | yes | |
 | `0x80`–`0xFF` | | unknown: an event that does nothing | no | |
 
 Inside an event (`versioning.md` §8, Dan, 2026-12-06):
@@ -1300,6 +1315,10 @@ index n to `Len()`, which a stream can keep as a running sum since it
 already counts encoded bytes for `RetainBytes`.
 
 ### 10.2 The server's object: `screen.Grid`
+
+With the feature `layers`, the server's object is `layers.State`
+(`ui.md` §3). What follows holds for its `terminal` sub-state. The
+container adds the `ui` sub-state and the fit (§6.3).
 
 The format of its diff, the allow-list and the bounds are `screen.md`'s.
 What SSP needs from it:

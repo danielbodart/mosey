@@ -394,8 +394,9 @@ Policy:
   a bind (`agent.md`), `direct-tcp`, `direct-udp` and `handup`. On a
   jump connection they are `direct-tcp` and `direct-udp` only
   (`jump.md` §4.1, §5). The feature `jumped` goes only on a connection
-  through a jump host (`jump.md` §7.3); otherwise the element is
-  absent.
+  through a jump host (`jump.md` §7.3). From G20, a terminal connection
+  offers `layers`, and `ui` when the client has a renderer (`ui.md`
+  §3.4). The element is absent when no feature is offered.
 - **The number.** Each side checks the other's `protocol` equals its
   own, from the first byte of the decrypted hello before it parses the
   rest (D8 V1, §2.3), and the connection runs at it

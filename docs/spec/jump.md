@@ -726,6 +726,14 @@ G21 (6) puts the request on the session socket, so this slice builds it
 first. This slice builds only what hand-up needs. The UI slice (G20)
 adds the A2UI messages on the same socket and lines.
 
+**From G20 slice B, `ui.md` §5 grows this section, and wins where they
+differ.** A connection stays open for many lines. `MaxUIConns` becomes
+32. `MaxUILine` becomes 131,072 bytes. A `mosey_handup` line keeps the
+bound of 8192 bytes, as `MaxHandupLine`. A well-formed line that is
+refused gets `error` and the connection stays open; a framing error
+still closes it. The rest of this section, and all of §12 and §13,
+stay.
+
 ### 11.1 The socket
 
 - The spawner of a terminal session makes `R/mosey/SID-HEX/ui.sock`,
@@ -740,8 +748,9 @@ adds the A2UI messages on the same socket and lines.
   spawner parses nothing on this socket.
 - proto serves at most `MaxUIConns` = 4 connections at once [choice: as
   `MaxAttachConns`]. It closes more at once.
-- Origin listeners for containers (G20 (6)) come with the UI slice. A
-  request on them will carry their origin [G21 (6)].
+- Origin listeners for containers (G20 (6)) come with the UI slice
+  (`ui.md` §14, slice D). A request on them will carry their origin
+  [G21 (6)].
 
 ### 11.2 The lines
 
@@ -917,7 +926,8 @@ len    2 bytes, u16 LE: 0..MaxHandupMessage − 3
 value  len bytes
 ```
 
-`MaxHandupMessage` = 8192 bytes [derived: `MaxUILine`]. A message over it,
+`MaxHandupMessage` = 8192 bytes [derived: `MaxUILine` of this slice,
+which G20 slice B keeps for `mosey_handup` lines as `MaxHandupLine`]. A message over it,
 or a stream that ends inside a message, is a protocol error: RESET
 protocol.
 
@@ -1215,8 +1225,8 @@ path: the line for `gone` (§12.1), and the lines of §9 for `-J`.
 | `ForwardTimeout` | 20 s | [derived] §6.4 |
 | `MaxForwards` | 4 per session | [choice] |
 | `MaxFlows` | 4 per connection | [choice] |
-| `MaxUIConns` | 4 | [choice] |
-| `MaxUILine` | 8192 B | [derived] §11.2 |
+| `MaxUIConns` | 4; 32 from G20 slice B (`ui.md` §5.1) | [choice] |
+| `MaxUILine` | 8192 B; 131,072 B from G20 slice B, when `MaxHandupLine` keeps 8192 B for `mosey_handup` (`ui.md` §15) | [derived] §11.2 |
 | `MaxHandups` | 4 per session; also the ended hand-ups that a client keeps for REJOIN (§12.3) | [choice] |
 | `MaxQuietAnswers` | 3 per `QuietWindow` per carrier | [choice] §14.1 |
 | `QuietWindow` | 1 min | [choice] §14.1 |

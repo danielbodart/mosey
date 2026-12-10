@@ -42,7 +42,12 @@ decision wins.
 | `internal/agent` | The session-bind, its known_hosts pin, the replay, and the relay (D25; `agent.md` §2–§3) | client, proto | **agent** | `doc.go`, `bind.go`, `pin.go`, `relay.go` |
 | `internal/jump` | G21 slice 1 (`jump.md` §4–§7): the client's jump connection, the `net.Conn` over a `direct-tcp` stream, the flow `PacketConn` over `direct-udp` and its move to a new carrier; proto's side of the two types | client, proto | **jump** | `doc.go`, `carrier.go`, `conn.go`, `flow.go`, `serve.go` |
 | `internal/handup` | G21 slice 2 (`jump.md` §11–§13): the session socket's line reader, the `mosey_handup` request and its answers, the command's wait on A, the `handup` channel's messages, and the client's checks | client, proto | **jump** | `doc.go`, `line.go`, `answer.go`, `ask.go`, `message.go`, `request.go` |
-| `internal/userinput` | The client's SSP object: keystrokes and resizes | proto, client | **ssp** | `userinput.go` |
+| `internal/userinput` | The client's SSP object: keystrokes, resizes, and from G20 the action event (`ui.md` §6) | proto, client | **ssp** | `userinput.go` |
+| `internal/layers` | G20 (`ui.md` §3): the server's SSP object with the feature `layers`, a container of the `terminal` and `ui` sub-states, its bare mode, and the fit | proto, client | **ui** | `doc.go`, `layers.go`, `fit.go` |
+| `internal/ui/a2ui` | G20 (`ui.md` §4, §5, §7): the UI model, the catalog as a Go table, the checks of A2UI JSON lines, the surfaces, their diff and apply. Imports nothing from the terminal side | proto, client | **ui** | `doc.go`, `value.go`, `model.go`, `catalog.go`, `json.go`, `surface.go` |
+| `internal/ui/tlv` | G20 (`ui.md` §4.2): the binary form of the model, under the element rule | proto, client | **ui** | `doc.go`, `tlv.go` |
+| `internal/ui/hop` | G20 (`ui.md` §8): the hop chain of a surface | proto, client | **ui** | `doc.go`, `hop.go` |
+| `internal/uisock` | G20 (`ui.md` §5): the session socket's line reader, envelope and error line, which `handup` and `ui/a2ui` share | proto, client | **ui** | `doc.go`, `line.go` |
 | `internal/screen` | The server's SSP object: `Grid`, the diff format (O11), the D9/D27 allow-list, the D23 bounds | proto, emu, client | **screen** | `doc.go`, `grid.go`, `diff.go`, `allow.go` |
 | `internal/render` | Draws a `Grid` on the local terminal with escape sequences it writes itself | client | **screen** | `render.go` |
 | `internal/predict` | Predictive local echo (D12, `prediction.md`): epochs over the user's own keystrokes, judged against the server's cells, drawn as an overlay on the client's copy of the screen | client | **prediction** | `doc.go`, `engine.go`, `keys.go`, `width.go`, `overlay.go` |
@@ -94,8 +99,13 @@ ssp                             (wire)          -- never transport: it takes a D
 channel                         (wire, hostname) -- never transport: it takes a Datagrams too
 agent                           (channel, handshake) -- the bind, pin, replay, relay
 jump                            (channel, agent, transport, handshake, wire) -- the client's carrier and flows; proto's side of direct-tcp and direct-udp; agent.Relay for the stream
+uisock                          ()              -- the session socket's lines (G20)
+ui/hop                          ()
+ui/a2ui                         (ui/hop, uisock) -- never screen, userinput or ssp (G20 item 2)
+ui/tlv                          (ui/a2ui, ui/hop)
 userinput                       ()              -- satisfies ssp.State structurally
 screen                          ()              -- satisfies ssp.State structurally
+layers                          (screen, ui/a2ui, ui/tlv) -- the one package that joins the terminal and the UI; satisfies ssp.State and ssp.Fitter structurally
 render                          (screen, userenv)
 predict                         (screen; golang.org/x/text/width) -- never parses remote output (D9)
 emu                             (screen)
@@ -115,6 +125,8 @@ server                          (all of the above but client, terminal, render)
 client                          (all of the above but server, pty, sandbox, spawn, ipc, emu)
 app                             (client, server, install, bootstrap, sshclient, sshconfig, terminal, nocore, predict, render, sandbox, startup, userenv)
 gui/guienv                      (bootstrap, userenv) -- moseygui's part of the environment
+gui/frame                       (ui/hop, gui/titlebar) -- the facts of a frame (G20 item 1)
+gui/layout                      (ui/a2ui)       -- placement, focus and key routing (G20 items 8, 9)
 cmd/mosey                       (app)           -- the only reader of os.Args and os.Environ, with cmd/moseygui
 e2e                             (everything; tests only)
 ```
@@ -658,5 +670,6 @@ when the server ends the session, and otherwise tells the server with
 | Chaff (D11, O10) | **built** (chaff slice; the client's 64 B chaffing floor in the dequoin slice): `ssp.Chaffer`, `transport.Conn.SendChaff` and `ChaffArrived`, `ssp.md` §9.1 |
 | Auto-upload (D7) | Landed, simplified 2026-11-15 to one installed file used only where the host has no mosey, and moved 2026-11-16 to `~/.local/bin/mosey` so hopping needs no rc file: `bootstrap.md` §4.7, `internal/install`; the release job attests every binary for `gh attestation verify` by hand (`bootstrap.md` §4.6); a client-side signature check is parked (PLAN O16) |
 | Jump hosts and hand-up (G21) | `jump.md`: channel types `0x02`–`0x04`, frame kind `0x0B` DATAGRAM, the feature `jumped` (`0x01`), `!attach=jump`, the forward role, the session socket. The client opens even stream ids, which `agent.md` §5.1 had reserved for this |
+| The UI framework (G20) | `ui.md`: the features `layers` (`0x02`) and `ui` (`0x03`), the container's sub-state ids, the action event `0x03`, `ssp.Fitter`, the A2UI lines on the session socket, `ipc.Origin` (`0x38`) and `OriginReady` (`0x0B`) |
 | NAT traversal (O6) | packet type `0x05` |
 | macOS server (D22) | **built**: the darwin spawner, `internal/spawn`, and the Seatbelt sandbox (`server.md` §10) |

@@ -709,6 +709,10 @@ the same reason: proto cannot make or accept on a filesystem socket.
 - removed at teardown (§2.4), with the agent socket, before
   `attach.sock`.
 
+From G20 slice B, a connection stays open for many lines, and owns the
+surfaces that it creates (`ui.md` §5). The spawner's part does not
+change.
+
 ### 2.14 Forwarding (G21)
 
 A client opens `direct-tcp` or `direct-udp` with a destination
@@ -769,6 +773,32 @@ The role reads the status codes from this table:
 | 4 | no answer in time, or no route | 10 unreachable |
 | 5 | too many forwards in progress | 2 limit |
 | 6 | the role could not start, or another error | 3 unavailable |
+
+### 2.15 Origin listeners (G20 item 6)
+
+A tool that makes a boundary (a container, a sandbox) asks for an
+origin listener on the session socket (`ui.md` §14). proto cannot make
+a socket, so the spawner makes it, as for forwarding:
+
+1. proto sends `Origin{id, kind}` (§3.3). The id is 1..`MaxOrigins`.
+   proto gives a new id for each new origin of the session, and keeps
+   the origin's name itself.
+2. The spawner checks it (§3.4). It makes `R/mosey/SID-HEX/origin-N`,
+   where N is the id in decimal, mode 0700, with `mkdir` failing on one
+   that exists. In it, it binds `ui.sock` as it binds the session's own
+   (§2.13): `SOCK_STREAM`, bound at `ui.sock.tmp`, listening, mode 0600,
+   renamed to `ui.sock`.
+3. It answers `OriginReady{id, status}`: 0 made, 1 failed. A failure is
+   logged.
+4. It accepts each connection on the listener with **no uid check**
+   (`ui.md` §14.2; frisket PLAN rule 8: the listener is the origin). It
+   sends each to proto in `UIConn` with the origin's kind and id, and
+   closes its own copy. It reads nothing on it.
+5. At teardown (§2.4) it closes each origin listener, removes its
+   socket and its directory, before `ui.sock`.
+
+At most `MaxOrigins` = 16 origins in a session [choice]. An origin
+listener lives until the session ends.
 
 ---
 
@@ -876,6 +906,7 @@ The role reads the status codes from this table:
 | 0x08 | Home | spawner → proto | 0 |
 | 0x09 | UIConn | spawner → proto | 1 |
 | 0x0A | ForwardConn | spawner → proto | 0 or 1 |
+| 0x0B | OriginReady | spawner → proto | 0 |
 | 0x10 | Init | proto → emu | 0 |
 | 0x11 | Output | proto → emu | 0 |
 | 0x12 | Resize | proto → emu | 0 |
@@ -891,6 +922,7 @@ The role reads the status codes from this table:
 | 0x35 | FirstOutput | proto → spawner | 0 |
 | 0x36 | Describe | proto → spawner | 0 |
 | 0x37 | Forward | proto → spawner | 0 |
+| 0x38 | Origin | proto → spawner | 0 |
 | 0x40 | ClientLine | launcher → spawner | 0 |
 | 0x41 | Ready | spawner → launcher | 0 |
 | 0x42 | Failed | spawner → launcher | 0 |
@@ -982,10 +1014,15 @@ measured it, or none. Length 1..2049. Any number, at any time after
 `Start`. A home that fails `screen.ValidHome` is malformed.
 
 **0x09 UIConn** (spawner → proto): type, then origin (1): 0 `user`, 1
-`root` (§2.13). Length 2. fds: exactly 1, a connected `SOCK_STREAM`
-unix socket accepted on the session socket, in non-blocking mode, as
-`AgentConn`. Any number, at any time after `Start`, never in a jump
-session. Proto serves it (`jump.md` §11, §12.2).
+`root` (§2.13); from G20 slice D also 2 `container` and 3 `sandbox`
+(§2.15); then, from slice D, the origin id (1): 0 for the session's
+own listener, else 1..`MaxOrigins` from an `OriginReady` with status
+0. Length 2, or 3 from slice D. Kinds 0 and 1 go only with id 0, and
+kinds 2 and 3 only with an id that is not 0. fds: exactly 1, a
+connected `SOCK_STREAM` unix socket accepted on the session socket or
+an origin listener, in non-blocking mode, as `AgentConn`. Any number,
+at any time after `Start`, never in a jump session. Proto serves it
+(`jump.md` §11, §12.2; `ui.md` §5).
 
 **0x0A ForwardConn** (spawner → proto): type, id (4), status (1): the
 codes of §2.14; then, for status 0, the address length n (1): 4 or 16,
@@ -994,6 +1031,14 @@ nothing. Length 6, 11 or 23. fds: exactly 1 when status is 0, a
 connected TCP or UDP socket in non-blocking mode, of the kind and
 family that the spawner checked (§2.14); else none. Only in answer to a
 `Forward` with that id, once. proto wraps the fd with `os.NewFile`.
+
+**0x0B OriginReady** (spawner → proto): type, id (1), status (1): 0
+made, 1 failed. Length 3. Only in answer to an `Origin` with that id,
+once.
+
+**0x38 Origin** (proto → spawner): type, id (1): 1..`MaxOrigins`, kind
+(1): 2 `container`, 3 `sandbox`. Length 3. Each id is one more than the
+one before in the session, from 1.
 
 **0x37 Forward** (proto → spawner): type, id (4), kind (1): 1 `tcp`,
 2 `udp`; port (2): 1..65535; host length n (1): 1..253; host (n), as
@@ -1202,6 +1247,12 @@ one place a compromised proto could reach further. It accepts exactly:
   where proto asks. proto already holds the pty master, so that is no
   more than it has (§1.2). A jump session's proto has no pty, but its
   client logged in to this host with SSH, which gives as much.
+
+- `Origin`, at most `MaxOrigins`, each id one more than the one before
+  (§2.15). The spawner makes one directory and one listener for each.
+  This widens what a compromised proto reaches by one thing: up to 16
+  more sockets in the session's own directory, which the user's own
+  processes can reach already.
 
 Anything else (another type, a second `Credential`, a malformed
 message, any fd) is a violation: the spawner logs it, SIGKILLs proto,
@@ -1884,7 +1935,9 @@ cell, gigabytes at the clamp):
 
 proto gets neither: it holds no unbounded structure an attacker
 controls (every buffer it fills from the network or emu has a bound
-above), and a memory death of proto ends the session.
+above), and a memory death of proto ends the session. The surfaces and
+the session socket's connections are bounded too (`ui.md` §15: about
+13 MiB at most).
 
 ### 6.4 Logs
 
@@ -1979,6 +2032,7 @@ is its threads of control and the ordering rules the IPC imposes:
 | T8: shell after hangup | 5 s | spawner | [derived] |
 | T9: emu after E closes | 1 s | spawner | [derived] |
 | `MaxAttachConns`: attach-socket connections served at once | 4 | spawner | [choice] §2.6 |
+| `MaxOrigins`: origin listeners in a session | 16 | spawner, proto | [choice] §2.15, `ui.md` §14 |
 | greeting deadline (launcher, lister) | 2 s | launcher | [choice] `bootstrap.md` §11 |
 | `SilentAfter`: a silent client counts as detached | 15 s | proto | [D] `bootstrap.md` §9.2: five 3 s heartbeats (D11) |
 | `IdleTimeout`: a detached session is hung up | 7 days | spawner | [D] Dan, D8 R4 |

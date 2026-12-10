@@ -109,6 +109,7 @@ without knowing the element:
 | hello elements | bit 7 of the type: clear is critical (`transport.md` §3.6) |
 | screen diff | the core opcodes are all critical; a property op's bit 5: `0xC0`–`0xDF` critical, `0xE0`–`0xFF` may be ignored (`screen.md` §5.4) |
 | userinput events | bit 7 of the kind: clear is critical (`ssp.md` §10.1) |
+| container sub-states, `ui` records | bit 7 of the id or the kind: clear is critical (`ui.md` §3.1, §4.2) |
 | channel frame ops | bit 7 of the op: clear is critical (`agent.md` §5.1) |
 | transport frame kinds | none: every unknown kind is ignored, so a kind that must not be is sent only after a feature (§4; `transport.md` §4.2) |
 | SSP datagram flags, instruction encoding | none needed: they are envelope, each bit saying which fields follow and the encoding how the body reads, so every unknown one is refused (`ssp.md` §3, §4.1) |
@@ -194,6 +195,11 @@ understands first, and the sender sends only what was advertised:
   The ClientLine's `colors` (2026-11-30, G7) is added in the same way,
   with no feature: a field that may be ignored (`bootstrap.md` §6.2).
 
+The UI slice (G20, 2026-12-09) adds `layers` and `ui`. A screen diff
+that a client refuses ends the session (`screen.md` §5.9). So a client
+must ask for the container and for surfaces before the server sends
+them. A client without `layers` gets the bare screen diff, as before.
+
 The jump slice (G21, 2026-12-09) adds the first feature. A client
 offers `jumped` only on a connection that goes through a jump host. A
 server that knows it answers with it. Then both ends send data packets
@@ -204,6 +210,8 @@ would send packets that do not fit, so the client refuses its msg2.
 | code | name | what it allows | defined in |
 |---|---|---|---|
 | `0x01` | `jumped` | the server knows that the client reaches it through a jump host: it sends data packets of at most `wire.MaxHandshake` (1200 B), and `ssp.Config.Local` is false | `jump.md` §7.3, `transport.md` §4.5 |
+| `0x02` | `layers` | the server sends the container of sub-states (`ui.md` §3) in place of the bare screen diff. Every client offers it | `ui.md` §3.4 |
+| `0x03` | `ui` | the server sends `ui` sub-states, and the client sends action events. Only a client with a renderer offers it, and only with `layers` | `ui.md` §3.4, §6, §9 |
 
 ## 5. One protocol number per layer, and it names the envelope
 
@@ -383,7 +391,9 @@ cheaper:
   new value of an enumeration. A receiver that does not know it refuses
   it (rule 5).
 
-No element of protocol 1 carries `c`: each format's table gives the
+No element of protocol 1 carries `c`, except a component of the `ui`
+sub-diff (`ui.md` §4.2; G20 item 7): a later release can add a critical
+property to a component that exists. Each format's table gives the
 reason for each critical element in one line. Whether an element
 carries `c` is fixed when its type is assigned. A later release that
 needs `c` in an element assigns a new type.
@@ -396,7 +406,9 @@ fields:
 | hello | attach | channels, features | `transport.md` §3.6 |
 | attach socket | `Hangup`, `HangupIfIdle` | `Failed` | `server.md` §2.8, §3.3 |
 | screen diff | every property op, and each STATUS record | none | `screen.md` §5.4, §5.6 |
-| userinput | resize | keys | `ssp.md` §10.1 |
+| userinput | resize, action | keys | `ssp.md` §10.1, `ui.md` §6 |
+| the container (`layers`) | none | each record: its sub-diff fills it | `ui.md` §3.2 |
+| the `ui` sub-diff (TLV) | every record; each component, which also has a critical length; each hop | none | `ui.md` §4.2, §8 |
 | channel frame | every op; the padding is part of the tail. The OPEN and ACCEPT of `direct-tcp` and `direct-udp` have their type's fields (the destination; the address) before the tail | none | `agent.md` §5.1, `jump.md` §4.2, §4.3 |
 | `handup` messages | REJOIN, ANSWER, EXIT; the REQUEST element origin | REQUEST (its elements fill it); the REQUEST elements destination, session, new, dir, type and command | `jump.md` §13 |
 
@@ -415,9 +427,11 @@ Not in the list, and not changed:
   is one text line, which is open by §6;
 - the DATAGRAM frame (`transport.md` §4.5): a frame kind, so closed. Its
   payload fills the body;
-- the session socket's JSON lines (`jump.md` §11.2): JSON has no
-  critical marking (§3), so every member of a mosey message is
-  critical, and a later member comes only with a new message type.
+- the session socket's JSON lines (`jump.md` §11.2, `ui.md` §5): JSON
+  has no critical marking (§3), so every member of a mosey message is
+  critical, and a later member comes only with a new message type. The
+  A2UI messages follow A2UI's own rules; proto converts them to the
+  TLV, which follows this section.
 
 ### 8.2 The rules
 
