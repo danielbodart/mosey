@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/danielbodart/mosey/internal/agent"
 	"github.com/danielbodart/mosey/internal/bootstrap"
 	"github.com/danielbodart/mosey/internal/sshconfig"
 	"github.com/danielbodart/mosey/internal/userenv"
@@ -35,6 +37,10 @@ type Transport struct {
 	// host key check is the same: the client's known_hosts for B's
 	// HostName and Port (G21 (4)).
 	Jump JumpDialer
+	// Forwarded, when it has a bind, makes every login a sign through a
+	// forwarded agent, as `ssh B` typed on A after `ssh -A A` (jump.md
+	// §14.2): the hand-up's login to B.
+	Forwarded ForwardedAgent
 
 	// dial replaces the TCP dial in tests. Nil is net.Dialer.
 	dial func(ctx context.Context, addr string, timeout time.Duration) (net.Conn, error)
@@ -81,6 +87,66 @@ func (t Transport) Through(dial func(ctx context.Context, host string, port uint
 }
 
 var _ bootstrap.Jumper = Transport{}
+
+// ForwardedAgent is the agent that the client forwards to A, and A's bind,
+// for a login to B that A asked for (jump.md §14.2).
+type ForwardedAgent struct {
+	// Bind is the pinned bind of the client's session to A, with
+	// is_forwarding 1 (bootstrap.md §8). The login sends it first.
+	Bind agent.Bind
+	// Dial connects to the agent that the client forwards to A: the
+	// agent that a program on A could already use (§14.1 step 4).
+	Dial func(ctx context.Context) (net.Conn, error)
+}
+
+// ForwardedThrough is t with every login a forwarded sign (jump.md §14.2).
+// Each login opens a new connection with dial to the agent that the
+// client forwards to A, sends a's bind, with is_forwarding 1, then the
+// login's own bind, with is_forwarding 0, and signs on that connection.
+// So the agent sees the same chain as for `ssh -A A`, then `ssh B` on A,
+// and decides with its own rules. Only the agent's keys sign: the key
+// files of the client are not something that A could use.
+func (t Transport) ForwardedThrough(a agent.Bind, dial func(ctx context.Context) (net.Conn, error)) bootstrap.Transport {
+	t.Forwarded = ForwardedAgent{Bind: a, Dial: dial}
+	return t
+}
+
+// KnowsHostKey says whether known_hosts lists a host key for c's host that
+// mosey's own SSH accepts (ssh.md §5.2), before anything connects: a
+// hand-up to a host the client does not know nests (jump.md §14.1 step
+// 6). An error is a known_hosts file that cannot be read.
+func (t Transport) KnowsHostKey(c sshconfig.Resolved) (bool, error) {
+	algos, err := algorithmsOf(c)
+	if err != nil {
+		return false, err
+	}
+	host := c.Host
+	if host == "" {
+		host = c.HostName
+	}
+	name, port, files := knownHostsName(c)
+	_, err = loadHostKeys(host, name, port, files, algos.hostKey)
+	var uh *UnknownHostError
+	switch {
+	case errors.As(err, &uh):
+		return false, nil
+	case err != nil:
+		return false, err
+	}
+	return true, nil
+}
+
+// knownHostsName is the name and port that known_hosts is asked about for
+// c, and the files to ask: HostKeyAlias, with no port, when it is set
+// (ssh.md §5.1), as bootstrap's pin asks (agent.md §2.3); otherwise the
+// HostName and Port.
+func knownHostsName(c sshconfig.Resolved) (name string, port int, files []string) {
+	name, port = c.HostName, c.Port
+	if c.HostKeyAlias != "" && c.HostKeyAlias != "none" {
+		name, port = c.HostKeyAlias, 22
+	}
+	return name, port, append(slices.Clone(c.UserKnownHosts), c.GlobalKnownHosts...)
+}
 
 // algorithms are the lists of ssh.md §3.9 for one host.
 type algorithms struct {

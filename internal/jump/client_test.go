@@ -551,3 +551,60 @@ func TestACarrierForgetsAFlowThatEitherSideClosed(t *testing.T) {
 		theirs.Close()
 	})
 }
+
+// A carrier over a connection that its owner runs, as a hand-up's is
+// over the session's connection to A (jump.md §2, §10): B's flow works on
+// it, Close leaves the connection and the mux alone, so other hand-ups
+// that share the carrier keep it, and the carrier ends when its owner's
+// mux stops, with the flow waiting for a Move.
+func TestACarrierOverAnOwnersConnectionNeverEndsIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(t)
+		key := mustGet(handshake.NewOneShotKey())(t)
+		cred := mustGet(w.credsA.Mint(mustGet(handshake.NewSessionID())(t), key.PublicKey(), ""))(t)
+		pc := mustGet(w.client.Listen(netip.AddrPortFrom(clientIP, 41000)))(t)
+		conn, err := transport.DialWith(context.Background(), pc, aAddr, cred, key, transport.Offer{Channels: jumpChannels}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		ctx, stop := context.WithCancel(context.Background())
+		defer stop()
+		m := channel.NewMux(conn, channel.Config{Role: channel.Client})
+		go m.Run(ctx)
+		c, err := Over(conn, m, "a", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := c.OpenFlow(context.Background(), bIP, bAddr.Port(), netip.Addr{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		client, server := w.dialB(f)
+		exchange(t, client, server, "over the session's connection")
+
+		c.Close()
+		synctest.Wait()
+		select {
+		case <-c.Done():
+			t.Fatal("Close ended a shared carrier")
+		case <-m.Done():
+			t.Fatal("Close stopped the owner's mux")
+		default:
+		}
+		exchange(t, client, server, "after Close")
+
+		stop()
+		synctest.Wait()
+		select {
+		case <-c.Done():
+		default:
+			t.Fatal("the carrier outlived its owner's mux")
+		}
+		select {
+		case <-f.Lost():
+		default:
+			t.Error("the flow is not lost with its carrier")
+		}
+	})
+}

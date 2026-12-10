@@ -249,11 +249,25 @@ func startStack(t *testing.T) *stackHarness {
 func (h *stackHarness) push(t *testing.T, name string, id byte) (*fakeStacked, *fakeHandupStream) {
 	t.Helper()
 	b, stream := newFakeStacked(name), &fakeHandupStream{}
-	if err := h.st.push(b, handup.ID{id}, stream); err != nil {
+	if err := h.pushOn(h.topView(), b, handup.ID{id}, stream); err != nil {
 		t.Fatalf("push: %v", err)
 	}
 	synctest.Wait()
 	return b, stream
+}
+
+// topView is the view at the top of the stack.
+func (h *stackHarness) topView() *stackView {
+	h.st.mu.Lock()
+	defer h.st.mu.Unlock()
+	return h.st.top()
+}
+
+// pushOn is a hand-up of id from the session of from, on stream: begin,
+// then push, as the client's serve does once it has connected.
+func (h *stackHarness) pushOn(from *stackView, b stackSession, id handup.ID, stream handupStream) error {
+	hu := h.st.begin(id, stream, func() {})
+	return h.st.push(from, b, hu)
 }
 
 // result is run's error once the stack is empty.
@@ -430,7 +444,7 @@ func TestBEndingWhileDetachedStillGivesItsStatusToA(t *testing.T) {
 		b.ends(&Failure{Msg: "B failed"})
 		// A client attaches again, and proto asks for the hand-up.
 		again := &fakeHandupStream{}
-		if err := h.st.rejoin(handup.ID{1}, again); err != nil {
+		if _, err := h.st.rejoin(handup.ID{1}, again); err != nil {
 			t.Fatalf("rejoin: %v", err)
 		}
 		if got, want := again.messages(t), []string{"ANSWER held", "EXIT 1", "FIN"}; !slices.Equal(got, want) {
@@ -439,7 +453,7 @@ func TestBEndingWhileDetachedStillGivesItsStatusToA(t *testing.T) {
 		// That write is not delivery either: if the connection goes
 		// again, proto asks again, and gets B's status again.
 		third := &fakeHandupStream{}
-		if err := h.st.rejoin(handup.ID{1}, third); err != nil {
+		if _, err := h.st.rejoin(handup.ID{1}, third); err != nil {
 			t.Fatalf("rejoin: %v", err)
 		}
 		if got, want := third.messages(t), []string{"ANSWER held", "EXIT 1", "FIN"}; !slices.Equal(got, want) {
@@ -455,7 +469,7 @@ func TestARejoinOfBStillOnTheStackIsHeldAndGetsBsExitLater(t *testing.T) {
 		b, first := h.push(t, "B", 1)
 		first.breakIt()
 		again := &fakeHandupStream{}
-		if err := h.st.rejoin(handup.ID{1}, again); err != nil {
+		if _, err := h.st.rejoin(handup.ID{1}, again); err != nil {
 			t.Fatalf("rejoin: %v", err)
 		}
 		if got, want := again.messages(t), []string{"ANSWER held"}; !slices.Equal(got, want) {
@@ -473,7 +487,7 @@ func TestARejoinOfAnUnknownIDIsAnsweredUnknown(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := startStack(t)
 		s := &fakeHandupStream{}
-		if err := h.st.rejoin(handup.ID{9}, s); err != nil {
+		if _, err := h.st.rejoin(handup.ID{9}, s); err != nil {
 			t.Fatalf("rejoin: %v", err)
 		}
 		if got, want := s.messages(t), []string{"ANSWER unknown", "FIN"}; !slices.Equal(got, want) {
@@ -509,7 +523,7 @@ func TestAPushAfterTheStackEndedIsRefused(t *testing.T) {
 		h := startStack(t)
 		h.finish(t)
 		s := &fakeHandupStream{}
-		if err := h.st.push(newFakeStacked("B"), handup.ID{1}, s); !errors.Is(err, errStackDone) {
+		if err := h.pushOn(nil, newFakeStacked("B"), handup.ID{1}, s); !errors.Is(err, errStackDone) {
 			t.Errorf("push after the end gave %v, want errStackDone", err)
 		}
 		if got := s.messages(t); len(got) != 0 {
@@ -524,7 +538,7 @@ func TestAKeyTypedRightAfterAPushReachesOnlyB(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := startStack(t)
 		b := newFakeStacked("B")
-		if err := h.st.push(b, handup.ID{1}, &fakeHandupStream{}); err != nil {
+		if err := h.pushOn(h.topView(), b, handup.ID{1}, &fakeHandupStream{}); err != nil {
 			t.Fatalf("push: %v", err)
 		}
 		h.term.type_("b1")
@@ -571,5 +585,103 @@ func TestAKeyTypedBetweenBsEndAndItsPopReachesA(t *testing.T) {
 		term.close()
 		synctest.Wait()
 		st.remove(<-st.ends)
+	})
+}
+
+// Two hand-ups from A that connect at the same time cannot both go on top
+// of A (jump.md §14.1 step 2): once B1 is on top, the push of B2, which A
+// asked for, is refused, and B2's stream gets nothing from the stack.
+func TestAPushFromASessionThatIsNoLongerTheTopIsRefused(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := startStack(t)
+		a := h.topView()
+		s1, s2 := &fakeHandupStream{}, &fakeHandupStream{}
+		h1 := h.st.begin(handup.ID{1}, s1, func() {})
+		h2 := h.st.begin(handup.ID{2}, s2, func() {})
+		if err := h.st.push(a, newFakeStacked("B1"), h1); err != nil {
+			t.Fatalf("the first push: %v", err)
+		}
+		if err := h.st.push(a, newFakeStacked("B2"), h2); !errors.Is(err, errNotTop) {
+			t.Errorf("the second push gave %v, want errNotTop", err)
+		}
+		synctest.Wait()
+		h.st.mu.Lock()
+		depth := len(h.st.views)
+		h.st.mu.Unlock()
+		if depth != 2 {
+			t.Errorf("the stack holds %d sessions, want A and B1", depth)
+		}
+		if got := s2.messages(t); len(got) != 0 {
+			t.Errorf("B2's stream got %q, want nothing yet", got)
+		}
+		if err := h.st.settle(h2, handup.ReasonNotTopCode); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := s2.messages(t), []string{"ANSWER nest", "FIN"}; !slices.Equal(got, want) {
+			t.Errorf("B2's stream got %q, want %q", got, want)
+		}
+		h.finish(t)
+	})
+}
+
+// A REJOIN that comes while the connect to B is still in progress takes
+// the hand-up's place (jump.md §12.3): it gets held when B is pushed, and
+// B's EXIT later, and nothing goes on the old stream.
+func TestARejoinDuringTheConnectIsHeldWhenBIsPushed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := startStack(t)
+		first := &fakeHandupStream{}
+		hu := h.st.begin(handup.ID{1}, first, func() {})
+		first.breakIt()
+		again := &fakeHandupStream{}
+		if got, err := h.st.rejoin(handup.ID{1}, again); got != hu || err != nil {
+			t.Fatalf("rejoin: %v, %v; want the hand-up in progress", got, err)
+		}
+		if got := again.messages(t); len(got) != 0 {
+			t.Errorf("the rejoin got %q before the connect ended", got)
+		}
+		b := newFakeStacked("B")
+		if err := h.st.push(h.topView(), b, hu); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		b.ends(nil)
+		if got, want := again.messages(t), []string{"ANSWER held", "EXIT 0", "FIN"}; !slices.Equal(got, want) {
+			t.Errorf("A got %q, want %q", got, want)
+		}
+		h.finish(t)
+	})
+}
+
+// A REJOIN during a connect that then fails gets unknown, since §13 has no
+// nest after a REJOIN; and a reset of the old stream no longer ends the
+// connect: the hand-up is the new stream's (§12.3).
+func TestARejoinDuringAConnectThatFailsGetsUnknown(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := startStack(t)
+		first := &fakeHandupStream{}
+		aborted := 0
+		hu := h.st.begin(handup.ID{1}, first, func() { aborted++ })
+		again := &fakeHandupStream{}
+		h.st.rejoin(handup.ID{1}, again)
+		if h.st.abort(hu, first) || aborted != 0 {
+			t.Error("a reset of the old stream ended the connect")
+		}
+		if !h.st.abort(hu, again) || aborted != 1 {
+			t.Error("a reset of the new stream did not end the connect")
+		}
+		if err := h.st.settle(hu, handup.ReasonConnectFailedCode); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := again.messages(t), []string{"ANSWER unknown", "FIN"}; !slices.Equal(got, want) {
+			t.Errorf("A got %q, want %q", got, want)
+		}
+		if got := first.messages(t); len(got) != 0 {
+			t.Errorf("the old stream got %q", got)
+		}
+		if h.st.abort(hu, again) {
+			t.Error("a settled hand-up was ended again")
+		}
+		h.finish(t)
 	})
 }

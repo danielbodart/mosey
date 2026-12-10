@@ -132,6 +132,12 @@ type route struct {
 	// 3, D21). The Session reads it as AddressChanged.
 	moved chan struct{}
 
+	// next, if set, is the next carrier after old, for a hand-up (§7.5
+	// step 1): the connection that R3 gives to A's session. It is false
+	// once A's session has ended, and keep then makes a jump connection
+	// to A, as for -J. Only keep reads it.
+	next func(ctx context.Context, old *jump.Carrier) (*jump.Carrier, bool)
+
 	mu      sync.Mutex
 	carrier *jump.Carrier
 	flows   []*jump.Flow
@@ -283,7 +289,7 @@ func (r *route) keep(ctx context.Context) {
 			case <-old.Done():
 			}
 			r.log.Info("the carrier ended", "jump", where(r.a), "err", old.Err())
-			c, ok := r.redial(ctx)
+			c, ok := r.redial(ctx, old)
 			if !ok {
 				return
 			}
@@ -325,8 +331,22 @@ func (r *route) keep(ctx context.Context) {
 	})
 }
 
-// redial makes a new carrier to A, trying until it has one or ctx ends.
-func (r *route) redial(ctx context.Context) (*jump.Carrier, bool) {
+// redial makes a new carrier to A, after old, trying until it has one or
+// ctx ends. A hand-up's route takes the next connection to A's session
+// while there is one (§7.5 step 1).
+func (r *route) redial(ctx context.Context, old *jump.Carrier) (*jump.Carrier, bool) {
+	if r.next != nil {
+		if c, ok := r.next(ctx, old); ok {
+			r.log.Info("a new carrier: the session's connection to A", "jump", where(r.a))
+			return c, true
+		}
+		if ctx.Err() != nil {
+			return nil, false
+		}
+		// A's session has ended: B stays, on a jump connection to A
+		// (§12.3, §14.3).
+		r.next = nil
+	}
 	o := r.o
 	o.Stderr = &logLines{log: r.log}
 	o.Upload, o.Ask = UploadNo, nil

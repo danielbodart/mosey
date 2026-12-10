@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/netip"
 	"os"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -145,6 +144,10 @@ func (c *Cmd) Name() string { return "mosey's ssh" }
 // Pid is 0: the run is in this process (ssh.md §2.3).
 func (c *Cmd) Pid() int { return 0 }
 
+// InProcess says, before Start, that the run is in this process, so the
+// client gives it pipes in memory rather than files.
+func (c *Cmd) InProcess() bool { return true }
+
 // SessionBind is the bind of this connection with is_forwarding 1,
 // verified (ssh.md §6.3, §6.5), or an error that says why there is none.
 // It waits until the agent request has its reply, or the run ends. The
@@ -280,13 +283,7 @@ func (c *Cmd) run(ctx context.Context) error {
 	if err != nil {
 		return c.fail(err)
 	}
-	// known_hosts is asked about HostKeyAlias, with no port, when it is
-	// set (ssh.md §5.1), as bootstrap's pin asks (agent.md §2.3).
-	name, port := s.HostName, s.Port
-	if s.HostKeyAlias != "" && s.HostKeyAlias != "none" {
-		name, port = s.HostKeyAlias, 22
-	}
-	known := append(slices.Clone(s.UserKnownHosts), s.GlobalKnownHosts...)
+	name, port, known := knownHostsName(s)
 	hk, err := loadHostKeys(s.Host, name, port, known, algos.hostKey)
 	if err != nil {
 		return c.fail(err)
@@ -336,7 +333,14 @@ func (c *Cmd) run(ctx context.Context) error {
 		conn.SetDeadline(time.Now().Add(s.ConnectTimeout))
 	}
 	var ag sshagent.Agent
-	if a, err := c.t.agentConn(s.IdentityAgent); err == nil && a != nil {
+	forwarded := !c.t.Forwarded.Bind.IsZero()
+	if a, err := c.loginAgent(ctx, s.IdentityAgent); err != nil {
+		if forwarded {
+			// A forwarded login signs only through the agent, so with
+			// none it cannot log in (jump.md §14.2).
+			return c.fail(err)
+		}
+	} else if a != nil {
 		defer a.Close()
 		ag = &authAgent{ExtendedAgent: sshagent.NewClient(a), bind: func(sid []byte) ([]byte, error) {
 			key := hk.acceptedKey()
@@ -345,13 +349,13 @@ func (c *Cmd) run(ctx context.Context) error {
 				return nil, err
 			}
 			return agent.BindContents(key.Marshal(), sid, sig, false), nil
-		}}
+		}, strict: forwarded}
 	}
 	var notes []string
 	auth := ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
 		conn.SetDeadline(time.Time{})
 		var keys []ssh.Signer
-		keys, notes = signers(s.IdentityFiles, s.IdentitiesOnly, ag, algos.pubkey)
+		keys, notes = signers(s.IdentityFiles, s.IdentitiesOnly, ag, algos.pubkey, forwarded)
 		return keys, nil
 	})
 	cfg := &ssh.ClientConfig{
@@ -379,6 +383,33 @@ func (c *Cmd) run(ctx context.Context) error {
 	client := ssh.NewClient(sc, chans, reqs)
 	defer client.Close()
 	return c.session(ctx, client, bind, bindErr)
+}
+
+// loginAgent is the agent connection that the login signs on. For a
+// forwarded login (jump.md §14.2) it is a new connection to the agent that
+// the client forwards to A, which first gets A's bind, with is_forwarding
+// 1, as the agent connection of `ssh -A A` gets it; the login's own bind
+// follows before the first sign. Otherwise it is the agent that
+// IdentityAgent selects (agentConn). nil and no error is no agent.
+func (c *Cmd) loginAgent(ctx context.Context, identityAgent string) (net.Conn, error) {
+	f := c.t.Forwarded
+	if f.Bind.IsZero() {
+		return c.t.agentConn(identityAgent)
+	}
+	if f.Dial == nil {
+		return nil, errors.New("a forwarded login with no agent to sign through")
+	}
+	actx, cancel := context.WithTimeout(ctx, agent.DialTimeout)
+	defer cancel()
+	conn, err := f.Dial(actx)
+	if err != nil {
+		return nil, fmt.Errorf("connecting to the forwarded agent: %w", err)
+	}
+	if err := agent.Replay(actx, conn, f.Bind); err != nil {
+		conn.Close()
+		return nil, fmt.Errorf("binding the forwarded agent to the jump host: %w", err)
+	}
+	return conn, nil
 }
 
 // sessionBind is the connection's bind with is_forwarding 1 (ssh.md

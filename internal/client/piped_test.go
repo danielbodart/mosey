@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"testing"
+	"testing/synctest"
 )
 
 // fakeRun is a bootstrap.Cmd with no process, as mosey's own SSH is
@@ -72,4 +73,46 @@ func TestAnInProcessRunsPipesEndWhenTheRunEnds(t *testing.T) {
 	if f.waits != 1 {
 		t.Errorf("the run was waited for %d times", f.waits)
 	}
+}
+
+// inProcessFakeRun is fakeRun that says before Start that it runs in this
+// process, as mosey's own SSH does.
+type inProcessFakeRun struct{ fakeRun }
+
+func (f *inProcessFakeRun) InProcess() bool { return true }
+
+// A run that says it is in this process gets pipes in memory, not files,
+// so the client's tests can run it in a synctest bubble (D18). They end
+// as the files do: stdout and stderr read EOF when the run ends, and its
+// exit status reaches reap.
+func TestAnInProcessRunGetsPipesInMemoryThatEndWithTheRun(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := &inProcessFakeRun{}
+		p, err := startPiped(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := p.stdout.(*os.File); ok {
+			t.Error("the run got a pipe that is a file")
+		}
+		said := make(chan string, 1)
+		go func() {
+			b, _ := io.ReadAll(p.stderr)
+			said <- string(b)
+		}()
+		if _, err := p.stdin.Write([]byte("line\n")); err != nil {
+			t.Fatal(err)
+		}
+		p.stdin.Close()
+		out, err := io.ReadAll(p.stdout)
+		if err != nil || string(out) != "line\n" {
+			t.Errorf("stdout %q, %v", out, err)
+		}
+		if got := <-said; got != "said\n" {
+			t.Errorf("stderr %q", got)
+		}
+		if status := reap(p.cmd, slog.New(slog.DiscardHandler)); status != 7 {
+			t.Errorf("status %d", status)
+		}
+	})
 }

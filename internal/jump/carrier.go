@@ -54,6 +54,9 @@ type Carrier struct {
 	// name is A as the user typed it, for the words of a refusal (jump.md
 	// §4.3, §9).
 	name string
+	// shared says that the connection and its mux are their owner's: a
+	// carrier made by Over. It neither ends nor closes them.
+	shared bool
 
 	mu       sync.Mutex
 	flows    map[uint16]*Flow
@@ -116,6 +119,45 @@ func NewCarrier(conn *transport.Conn, name string, log *slog.Logger) (*Carrier, 
 	return c, nil
 }
 
+// Over is a carrier over conn, a terminal connection to A whose owner,
+// the client's session on A, runs mux: for a hand-up, the carrier is the
+// connection that exists (jump.md §2, §10). It sends no keepalive, since
+// A's SSP heartbeat already passes every 3 s, and it does not count A
+// silent, since the session does that and R3 replaces its connection
+// (bootstrap.md §9.2.2). The carrier ends when the mux stops or the
+// connection's datagrams end, so its flows wait for a Move, as on a -J
+// carrier (§7.5).
+//
+// Close does nothing to the connection: the session owns it, and every
+// hand-up on it shares the one carrier, since only one reader may take
+// its DATAGRAM frames.
+func Over(conn *transport.Conn, mux *channel.Mux, name string, log *slog.Logger) (*Carrier, error) {
+	if !conn.Carries(handshake.ChannelDirectTCP) || !conn.Carries(handshake.ChannelDirectUDP) {
+		return nil, handshake.ErrNoForwarding
+	}
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	c := &Carrier{conn: conn, mux: mux, log: log, name: name, shared: true, flows: map[uint16]*Flow{},
+		lastSent: time.Now(), cancel: cancel, done: make(chan struct{})}
+	c.ran.Add(2)
+	go func() {
+		defer c.ran.Done()
+		c.end(c.receive(ctx))
+	}()
+	go func() {
+		defer c.ran.Done()
+		select {
+		case <-ctx.Done():
+			c.end(nil)
+		case <-mux.Done():
+			c.end(channel.ErrClosed)
+		}
+	}()
+	return c, nil
+}
+
 // sending is the carrier's connection as its mux sees it: each CHANNEL
 // frame sent counts as something sent, for the keepalive.
 type sending struct {
@@ -148,8 +190,11 @@ func (c *Carrier) end(err error) {
 		c.log.Info("the jump connection ended", "why", err)
 		c.cancel()
 		// Its mux then stops, and each flow's stream fails, so each flow
-		// is lost until it moves.
-		c.conn.Close()
+		// is lost until it moves. A shared connection is its owner's to
+		// end: it has ended already, or its mux has.
+		if !c.shared {
+			c.conn.Close()
+		}
 		close(c.done)
 	})
 }
@@ -226,8 +271,12 @@ func (c *Carrier) Err() error {
 
 // Close tells A that the jump connection is over, so its jump session
 // ends at once rather than after JumpIdle (jump.md §5.3), and ends the
-// carrier. It waits for the carrier's loops.
+// carrier. It waits for the carrier's loops. On a carrier made by Over it
+// does nothing: the connection and the carrier are the session's.
 func (c *Carrier) Close() error {
+	if c.shared {
+		return nil
+	}
 	select {
 	case <-c.done:
 	default:

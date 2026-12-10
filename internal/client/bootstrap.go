@@ -128,7 +128,9 @@ func (b *spawn) run(ctx context.Context) (bootstrap.CredentialLine, sshconfig.Re
 	}
 
 	// One write: at most MaxClientLine (8 KiB) into a 64 KiB pipe, so it
-	// cannot block, and ssh delivers it and then EOF.
+	// cannot block, and ssh delivers it and then EOF. mosey's own SSH,
+	// on an io.Pipe, takes it once its session has started, or fails it
+	// when the run ends first.
 	if _, err := p.stdin.Write(bootstrap.MarshalClientLine(b.line)); err != nil {
 		b.log.Warn("writing the client line", "err", err)
 	}
@@ -447,21 +449,46 @@ func localServer(s bootstrap.SSH) string {
 // piped is the parent's ends of a child's stdio pipes, and the run to
 // wait for and signal.
 type piped struct {
-	stdin          *os.File
-	stdout, stderr *os.File
+	stdin          io.WriteCloser
+	stdout, stderr io.ReadCloser
 	cmd            bootstrap.Cmd
 }
 
-// startPiped starts cmd with its stdio on pipes the parent holds. The
-// pipes are *os.Files rather than exec's own, so cmd.Wait never waits on
-// a copying goroutine and the parent decides when each end closes.
+// inProcessRun is a Cmd that says, before Start, that it runs in this
+// process: mosey's own SSH (ssh.md §2.3). A Cmd's Pid says so only after
+// Start, and the pipes are chosen before it.
+type inProcessRun interface{ InProcess() bool }
+
+// startPiped starts cmd with its stdio on pipes the parent holds.
 //
-// A process has its own copies of the child's ends, so the parent closes
-// its copies at once. A run with no process (mosey's own SSH, ssh.md
-// §2.3, which has Pid 0) writes to the parent's copies in this process,
-// so they are closed only when the run ends: then stdout reads EOF, as
-// it does when ssh exits.
+// A process gets *os.File pipes rather than exec's own, so cmd.Wait never
+// waits on a copying goroutine and the parent decides when each end
+// closes. A process has its own copies of the child's ends, so the parent
+// closes its copies at once.
+//
+// A run in this process gets io.Pipes: nothing leaves the process, and a
+// goroutine that waits on one is durably blocked, so the client's tests
+// can run a whole hand-up in a synctest bubble (D18). The run writes to
+// the child's ends in this process, so they are closed only when the run
+// ends: then stdout reads EOF, as it does when ssh exits, and a write to
+// stdin that the run never read fails.
 func startPiped(cmd bootstrap.Cmd) (*piped, error) {
+	if r, ok := cmd.(inProcessRun); ok && r.InProcess() {
+		inR, inW := io.Pipe()
+		outR, outW := io.Pipe()
+		errR, errW := io.Pipe()
+		cmd.SetStdio(inR, outW, errW)
+		closeChildEnds := func() {
+			inR.Close()
+			outW.Close()
+			errW.Close()
+		}
+		if err := cmd.Start(); err != nil {
+			closeChildEnds()
+			return nil, err
+		}
+		return &piped{stdin: inW, stdout: outR, stderr: errR, cmd: waitInProcess(cmd, closeChildEnds)}, nil
+	}
 	inR, inW, err := os.Pipe()
 	if err != nil {
 		return nil, err
@@ -498,14 +525,20 @@ func startPiped(cmd bootstrap.Cmd) (*piped, error) {
 		closeChildEnds()
 		return p, nil
 	}
+	p.cmd = waitInProcess(cmd, closeChildEnds)
+	return p, nil
+}
+
+// waitInProcess waits for a run with no process, once, and closes the
+// child's ends of its pipes when it ends.
+func waitInProcess(cmd bootstrap.Cmd, closeChildEnds func()) *inProcess {
 	ip := &inProcess{Cmd: cmd, done: make(chan struct{})}
 	go func() {
 		ip.err = cmd.Wait()
 		closeChildEnds()
 		close(ip.done)
 	}()
-	p.cmd = ip
-	return p, nil
+	return ip
 }
 
 // inProcess is a run with no process, waited for once by startPiped,

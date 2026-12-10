@@ -122,7 +122,10 @@ func readBounded(name string, max int64) ([]byte, error) {
 // §3.9): a key with no algorithm in it is skipped, and an RSA key signs
 // with its algorithms in the order of the list. notes say why a file or
 // a key gave no signer; they are shown only when authentication fails.
-func signers(files []string, identitiesOnly bool, ag sshagent.Agent, accepted []string) (out []ssh.Signer, notes []string) {
+// agentOnly is a forwarded login's (jump.md §14.2): a key that the agent
+// does not have gives no signer, since a program on the jump host could
+// not use the client's key files.
+func signers(files []string, identitiesOnly bool, ag sshagent.Agent, accepted []string, agentOnly bool) (out []ssh.Signer, notes []string) {
 	var fromAgent []ssh.Signer
 	if ag != nil {
 		var err error
@@ -165,6 +168,8 @@ func signers(files []string, identitiesOnly bool, ag sshagent.Agent, accepted []
 		switch s := inAgent[string(id.pub.Marshal())]; {
 		case s != nil:
 			add(s)
+		case agentOnly:
+			notes = append(notes, fmt.Sprintf("%s: a login through a jump host signs only with the agent, and the agent does not have this key", id.file))
 		case id.signer != nil:
 			add(id.signer)
 		default:

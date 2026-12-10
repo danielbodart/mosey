@@ -322,3 +322,119 @@ func hasChild(pid int, path, role string) bool {
 	}
 	return false
 }
+
+// handupWorld is the jump world with a throwaway agent that holds the
+// sshd's user key, forwarded to a: a hand-up needs the session to a to
+// forward the agent, and its login to b signs only with the agent
+// (jump.md §14.1 step 4, §14.2).
+func handupWorld(t *testing.T) (*jumpWorld, *throwawayAgent) {
+	t.Helper()
+	agentKeys := startAgent(t)
+	w := startJumpWorld(t, jumpOptions{agent: agentKeys})
+	agentKeys.add(filepath.Join(w.s.dir, "user"))
+	return w, agentKeys
+}
+
+// mosey b, typed in a session on a with the client attached, hands up
+// (jump.md §1, §10): the client connects to b through a and puts b on
+// top; when b's shell ends, a comes back, and the command on a exits with
+// b's status, with no line of mosey's.
+func TestMoseyBInASessionOnAHandsUp(t *testing.T) {
+	w, agentKeys := handupWorld(t)
+	c := w.start(t, agentKeys, nil, "a")
+	c.shows("$")
+	c.typeLine("printenv MOSEY_UI")
+	c.shows("/ui.sock")
+	c.typeLine(w.mosey + " b; echo handed-$?-back")
+	// Keys typed before b is on top go to a, so wait until b's session
+	// is up: the second connected in the log.
+	waitFor(t, "the hand-up", func() bool {
+		log := c.log()
+		i := strings.Index(log, "handing up")
+		return i >= 0 && strings.Contains(log[i:], "msg=connected")
+	})
+	c.works()
+	c.typeLine("exit")
+	c.shows("handed-0-back")
+	if log := c.log(); !strings.Contains(log, "a flow is open") {
+		t.Errorf("b's UDP did not go through a:\n%s", log)
+	}
+	if out := screenOf([]byte(c.screen.String()), 100, 30); strings.Contains(out, "mosey:") {
+		t.Errorf("mosey said something:\n%s", out)
+	}
+	c.typeLine("exit")
+	if st := c.exits(); st != 0 {
+		t.Errorf("exit status %d", st)
+	}
+}
+
+// With no client attached to a's session, mosey b nests (jump.md §12.2
+// step 1, §15): it asks on the session socket, proto answers no-client,
+// and the command connects to b itself, as it does today, and prints
+// nothing about the fallback. The commands run here with MOSEY_UI set to
+// the session's socket, as the shell of the detached session would.
+func TestMoseyBNestsWhenNoClientIsAttached(t *testing.T) {
+	w, agentKeys := handupWorld(t)
+	first := w.start(t, agentKeys, nil, "a")
+	first.shows("$")
+	first.cmd.Process.Signal(syscall.SIGTERM)
+	if st := first.exits(); st != 0 {
+		t.Fatalf("the detach exited %d", st)
+	}
+	var socks []string
+	filepath.WalkDir(w.s.runtime, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && d.Name() == "ui.sock" {
+			socks = append(socks, p)
+		}
+		return nil
+	})
+	if len(socks) != 1 {
+		t.Fatalf("session sockets: %q, want a's alone", socks)
+	}
+
+	// A command with only the options that hand-up carries asks on the
+	// socket (§12.1), and proto answers nest, no-client. The command logs
+	// that reason only at debug level, which mosey has no switch for yet
+	// (§15), so proto's session log shows it. What the command does next
+	// is the nesting below.
+	asks := startArgs(t, "the command that asks", w.client, []string{"b"},
+		"HOME="+t.TempDir(), "SSH_AUTH_SOCK="+agentKeys.sock, "XDG_RUNTIME_DIR="+runtimeDir(t), "MOSEY_UI="+socks[0])
+	waitFor(t, "proto's answer no-client", func() bool {
+		return strings.Contains(sessionLogs(w.s.home), `msg="a hand-up request nests" origin=user destination=b reason=no-client`)
+	})
+	asks.cmd.Process.Signal(syscall.SIGTERM)
+	asks.exits()
+	if strings.Contains(asks.log(), "handed up") {
+		t.Errorf("the command handed up with no client attached:\n%s", asks.log())
+	}
+
+	// The nested command runs b's session, and says nothing about the
+	// fallback. -remote, which this test needs, is not carried, so this
+	// one nests before it asks (§12.1).
+	nested := startArgs(t, "the nested command", w.client,
+		[]string{"-remote", w.mosey, "--", "-F", w.config, "b"},
+		"HOME="+t.TempDir(), "SSH_AUTH_SOCK="+agentKeys.sock, "XDG_RUNTIME_DIR="+runtimeDir(t), "MOSEY_UI="+socks[0])
+	nested.works()
+	if strings.Contains(nested.log(), "handed up") {
+		t.Errorf("the command handed up with no client attached:\n%s", nested.log())
+	}
+	if out := screenOf([]byte(nested.screen.String()), 100, 30); strings.Contains(out, "mosey:") {
+		t.Errorf("mosey said something about the fallback:\n%s", out)
+	}
+	nested.typeLine("exit")
+	if st := nested.exits(); st != 0 {
+		t.Errorf("exit status %d", st)
+	}
+}
+
+// sessionLogs is every session log on the throwaway sshd's host: proto's
+// lines, in ~/.local/state/mosey of the home that the sshd gives
+// (server.md §6.4).
+func sessionLogs(home string) string {
+	paths, _ := filepath.Glob(filepath.Join(home, ".local", "state", "mosey", "serve-*.log"))
+	var all strings.Builder
+	for _, p := range paths {
+		all.WriteString(readFile(p))
+	}
+	return all.String()
+}

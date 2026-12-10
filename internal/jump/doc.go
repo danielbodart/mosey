@@ -9,7 +9,9 @@
 // DialTCP opens a direct-tcp stream as a net.Conn with deadlines, which
 // mosey's own SSH runs B's exec over. OpenFlow opens a direct-udp flow to
 // the address that SSH stream reached, as a net.PacketConn, which B's
-// transport runs over unchanged. When a carrier goes, its flows wait, and
+// transport runs over unchanged. For a hand-up, Over makes a carrier over
+// the client's terminal connection to A's session, whose mux and
+// keepalive are the session's own. When a carrier goes, its flows wait, and
 // Move puts each on a new carrier: to B that is a roam (D21), and B's
 // keys never change. SSP and its keys exist only on the client and on B.
 //

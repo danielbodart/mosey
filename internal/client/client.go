@@ -133,23 +133,11 @@ func Run(ctx context.Context, o Options) error {
 	if route != nil {
 		defer route.close()
 	}
-	key, err := handshake.NewOneShotKey()
-	if err != nil {
-		return fail(err, "making a key: %v", err)
-	}
-	// Wiped on every way out; Session.Run wipes it as soon as the
-	// handshake is over.
-	defer key.Wipe()
-
-	cols, rows, err := o.Terminal.Size()
-	if err != nil {
-		o.Log.Debug("terminal size", "err", err)
-	}
-	size := clampSize(cols, rows)
 	// The terminal's colours, asked once, before ssh can need the
 	// terminal: every attach of this process sends them, R3's reconnects
 	// too, which cannot ask while the session reads the terminal (G7,
-	// bootstrap.md §6.2.1).
+	// bootstrap.md §6.2.1). A hand-up's session takes the same, since the
+	// terminal is then the session's below it.
 	var colors screen.Colors
 	if c, ok := o.Terminal.(terminal.Colorer); ok {
 		colors = c.Colors()
@@ -166,94 +154,13 @@ func Run(ctx context.Context, o Options) error {
 	if p, ok := o.Terminal.(terminal.StatusProber); ok {
 		caps.ProgramStatus = p.ProgramStatus()
 	}
-	b := &spawn{
-		ssh: o.SSH,
-		line: bootstrap.ClientLine{
-			Attach:  o.Attach,
-			Name:    o.Name,
-			Dir:     o.Dir,
-			Type:    o.Type,
-			Command: o.Command,
-			Cols:    uint16(size.Cols),
-			Rows:    uint16(size.Rows),
-			Env:     o.LineEnv,
-			Host:    o.Host,
-			Colors:  colors,
-			Public:  key.PublicKey(),
-		},
-		stderr: o.Stderr,
-		log:    o.Log,
-		agent:  o.Agent,
-	}
-	line, cfg, err := b.run(ctx)
-	var ns *bootstrap.NoServerError
-	if errors.As(err, &ns) && o.SSH.Probes() {
-		// D7: no mosey there that this client can use. Copy it over, with
-		// the user's consent, and start once more with the same line,
-		// whose one-shot key no launcher has read (bootstrap.md §4.7.8).
-		// Through a jump host the upload goes on a stream through A too,
-		// so a refused stream is said in A's words (jump.md §9).
-		if err := newCopier(o, o.SSH, b.cfg).copy(ctx, ns.Probe); err != nil {
-			return route.explain(ctx, err)
-		}
-		line, cfg, err = b.run(ctx)
-		if errors.As(err, &ns) {
-			return route.explain(ctx, fail(err, "copied mosey to %s, but it is still not found there", o.SSH.Destination))
-		}
-	}
-	var re *bootstrap.RemoteError
-	if o.DirImplicit && errors.As(err, &re) && re.Code == bootstrap.CodeDir {
-		// A directory the client chose is not there (bootstrap.md
-		// §9.2.4). The launcher started nothing, so nothing was sealed to
-		// the one-shot key, and the same line less its dir goes once more.
-		o.Log.Info("the implicit directory is not there; starting in home", "dir", b.line.Dir)
-		b.line.Dir = ""
-		line, cfg, err = b.run(ctx)
-	}
+	s, err := connect(ctx, o, route, colors, caps)
 	if err != nil {
-		return route.explain(ctx, err)
+		return err
 	}
-	if b.forward != nil {
-		b.forward.Log = o.Log
-	}
-
-	server, pc, err := route.udpTo(ctx, line, cfg, b.reached, o.Log)
-	if err != nil {
-		return fail(err, "%s: %v", where(o.SSH), err)
-	}
-	if cfg.ProxyCommand != "" {
-		// UDP cannot follow an ssh proxy, so say where it goes instead.
-		fmt.Fprintf(o.Stderr, "mosey: UDP goes straight to %s, not through the ssh proxy\n", server)
-		o.Log.Info("ssh went through a proxy; UDP does not", "server", server)
-	}
-	o.Log.Info("session", "name", line.Name, "existing", line.Existing)
-	if o.Command != "" && line.Existing {
-		// -s NAME found NAME running something else: it is taken as it
-		// is (bootstrap.md §9.2.3). Said while the terminal is still
-		// cooked.
-		fmt.Fprintf(o.Stderr, "mosey: session %s was already running, so the command was not run\n", line.Name)
-	}
-	s := &Session{
-		Conn:         pc,
-		Server:       server,
-		Credential:   credentialFrom(line),
-		Key:          key,
-		Terminal:     o.Terminal,
-		Painter:      o.Painter,
-		Log:          o.Log,
-		Capabilities: caps,
-		Agent:        b.forward,
-		Predict:      o.Predict,
-		Name:         line.Name,
-		Destination:  where(o.SSH),
-		Remote:       remoteMark(o.SSH),
-		Reconnect:    reconnector(o, route, line.SessionID, colors),
-		CloseIfIdle:  o.CloseIfIdle,
-		Jumped:       route != nil,
-	}
-	// The Session has its own copy, which dial wipes once msg1 is built
-	// (threat-model.md §4.10).
-	clear(line.PSK[:])
+	// Wiped on every way out; Session.Run wipes it as soon as the
+	// handshake is over.
+	defer s.Key.Wipe()
 	// D21: a roam is told to the server at once (transport.md §7.4).
 	// Where there is no watcher the session goes on without one.
 	wctx, unwatch := context.WithCancel(ctx)
@@ -282,7 +189,9 @@ func Run(ctx context.Context, o Options) error {
 		// The terminal client runs its session at the bottom of a stack,
 		// which a hand-up pushes B onto (jump.md §14.3). A window keeps
 		// its own (gui-and-platforms.md).
-		err = newStack(o.Terminal, o.Log).run(ctx, sessionOnStack{s})
+		st := newStack(o.Terminal, o.Log)
+		s.handUps = newHandUps(st, o, colors, caps)
+		err = st.run(ctx, sessionOnStack{s})
 	} else {
 		err = s.Run(ctx)
 	}
@@ -298,6 +207,120 @@ func Run(ctx context.Context, o Options) error {
 		g.Destination = where(o.SSH)
 	}
 	return err
+}
+
+// connect is the bootstrap of a session and what it gives (bootstrap.md
+// §3–§7): the SSH run with its line, D7's copy when there is no mosey,
+// and the UDP that the session then dials, through route when there is
+// one. It does not dial: the Session it returns runs the handshake. Its
+// errors are for the user, as Run's are. colors and caps are the
+// terminal's, asked once by Run: a hand-up cannot ask while the session
+// below it reads the terminal.
+func connect(ctx context.Context, o Options, route *route, colors screen.Colors, caps render.Capabilities) (*Session, error) {
+	key, err := handshake.NewOneShotKey()
+	if err != nil {
+		return nil, fail(err, "making a key: %v", err)
+	}
+	ok := false
+	defer func() {
+		if !ok {
+			key.Wipe()
+		}
+	}()
+	cols, rows, err := o.Terminal.Size()
+	if err != nil {
+		o.Log.Debug("terminal size", "err", err)
+	}
+	size := clampSize(cols, rows)
+	b := &spawn{
+		ssh: o.SSH,
+		line: bootstrap.ClientLine{
+			Attach:  o.Attach,
+			Name:    o.Name,
+			Dir:     o.Dir,
+			Type:    o.Type,
+			Command: o.Command,
+			Cols:    uint16(size.Cols),
+			Rows:    uint16(size.Rows),
+			Env:     o.LineEnv,
+			Host:    o.Host,
+			Colors:  colors,
+			Public:  key.PublicKey(),
+		},
+		stderr: o.Stderr,
+		log:    o.Log,
+		agent:  o.Agent,
+	}
+	line, cfg, err := b.run(ctx)
+	var ns *bootstrap.NoServerError
+	if errors.As(err, &ns) && o.SSH.Probes() {
+		// D7: no mosey there that this client can use. Copy it over, with
+		// the user's consent, and start once more with the same line,
+		// whose one-shot key no launcher has read (bootstrap.md §4.7.8).
+		// Through a jump host the upload goes on a stream through A too,
+		// so a refused stream is said in A's words (jump.md §9).
+		if err := newCopier(o, o.SSH, b.cfg).copy(ctx, ns.Probe); err != nil {
+			return nil, route.explain(ctx, err)
+		}
+		line, cfg, err = b.run(ctx)
+		if errors.As(err, &ns) {
+			return nil, route.explain(ctx, fail(err, "copied mosey to %s, but it is still not found there", o.SSH.Destination))
+		}
+	}
+	var re *bootstrap.RemoteError
+	if o.DirImplicit && errors.As(err, &re) && re.Code == bootstrap.CodeDir {
+		// A directory the client chose is not there (bootstrap.md
+		// §9.2.4). The launcher started nothing, so nothing was sealed to
+		// the one-shot key, and the same line less its dir goes once more.
+		o.Log.Info("the implicit directory is not there; starting in home", "dir", b.line.Dir)
+		b.line.Dir = ""
+		line, cfg, err = b.run(ctx)
+	}
+	if err != nil {
+		return nil, route.explain(ctx, err)
+	}
+	// The Session has its own copy, which dial wipes once msg1 is built
+	// (threat-model.md §4.10).
+	defer clear(line.PSK[:])
+	if b.forward != nil {
+		b.forward.Log = o.Log
+	}
+
+	server, pc, err := route.udpTo(ctx, line, cfg, b.reached, o.Log)
+	if err != nil {
+		return nil, fail(err, "%s: %v", where(o.SSH), err)
+	}
+	if cfg.ProxyCommand != "" && route == nil {
+		// UDP cannot follow an ssh proxy, so say where it goes instead.
+		fmt.Fprintf(o.Stderr, "mosey: UDP goes straight to %s, not through the ssh proxy\n", server)
+		o.Log.Info("ssh went through a proxy; UDP does not", "server", server)
+	}
+	o.Log.Info("session", "name", line.Name, "existing", line.Existing)
+	if o.Command != "" && line.Existing {
+		// -s NAME found NAME running something else: it is taken as it
+		// is (bootstrap.md §9.2.3). Said while the terminal is still
+		// cooked.
+		fmt.Fprintf(o.Stderr, "mosey: session %s was already running, so the command was not run\n", line.Name)
+	}
+	ok = true
+	return &Session{
+		Conn:         pc,
+		Server:       server,
+		Credential:   credentialFrom(line),
+		Key:          key,
+		Terminal:     o.Terminal,
+		Painter:      o.Painter,
+		Log:          o.Log,
+		Capabilities: caps,
+		Agent:        b.forward,
+		Predict:      o.Predict,
+		Name:         line.Name,
+		Destination:  where(o.SSH),
+		Remote:       remoteMark(o.SSH),
+		Reconnect:    reconnector(o, route, line.SessionID, colors),
+		CloseIfIdle:  o.CloseIfIdle,
+		Jumped:       route != nil,
+	}, nil
 }
 
 // udpTo is where the session's UDP goes, checked as bootstrap.md §7.2

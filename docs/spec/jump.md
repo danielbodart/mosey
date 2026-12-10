@@ -846,7 +846,11 @@ step 3 is a second check.
   negotiates `handup`, proto opens a stream with REJOIN(id) for each
   pending hand-up. The client that holds B answers `held`, and later
   EXIT. Any other client answers `unknown`, and proto tells the command
-  `gone`.
+  `gone`. The loss of the connection does not stop a connect to B that
+  is in progress. A REJOIN that comes during the connect takes the
+  hand-up's place: the client answers `held` when B is on the stack, or
+  `unknown` if the connect fails, because §13 has no `nest` after a
+  REJOIN.
   If the connection goes before proto sends the REQUEST, no client was
   asked. The next client then gets the REQUEST, not REJOIN.
 - **The stream limit** (`agent.md` §5): proto cannot open the stream
@@ -951,13 +955,19 @@ When a REQUEST arrives, the client:
 1. **Rate.** If this carrier has had `MaxQuietAnswers` = 3 answers other
    than `started` in the last `QuietWindow` = 1 min: `nest`, reason
    `busy`, until that minute ends [choice]. A `busy` answer from this
-   step does not count.
+   step does not count. The count is kept for the session to A, so a
+   connection that R3 gives to the session (§7.5) does not reset it. A
+   REQUEST that passes this step counts until its answer goes, so
+   REQUESTs that arrive together cannot all pass. A
+   REQUEST with an unknown critical element (§13) is answered
+   `unsupported` after this step.
 2. **Top.** If the connection that the REQUEST came on is not the
    connection of the session at the top of the stack: `nest`, reason
    `not-top`. A session below the top cannot put a session on top of
    the one that the user types in. No document can hide the frame
    [G20 (1)], so no session that the user cannot see can change what is
-   under the frame.
+   under the frame. The client checks this again at step 8: another
+   B can go on top while this connect is in progress.
 3. **Chain.** If that connection is itself through a jump: `nest`,
    reason `chain` (§3, §8).
 4. **Agent.** If that connection does not carry the agent channel (it
@@ -1001,7 +1011,10 @@ connection to its local agent and sends, in this order:
 2. The bind of the SSH to B, which the client makes from its own key
    exchange (`ssh.md` §6.5), with `is_forwarding=0`.
 
-Then it signs the login on that agent connection. Both are
+Then it signs the login on that agent connection. If the client cannot
+send B's bind, or the agent refuses it, the client does not sign: the
+agent would see a sign after A's bind with no destination. The connect
+then fails (§14.1 step 7). Both are
 `session-bind@openssh.com` messages [OpenSSH `PROTOCOL.agent`]. The
 agent thus sees the same chain as for `ssh -A A`, then `ssh B` on A: a
 forwarded sign, through A, for a login to B. mosey already sends a bind
@@ -1015,6 +1028,13 @@ the same message.
 - **A plain `ssh-agent`** signs with no question, as for `ssh -A`.
 - **The agent on B** comes from B's own agent channel, with B's bind
   (§7.1). A does not get it.
+- **Which agent, which keys.** The agent connection is to the agent that
+  the client forwards to A, not to B's `IdentityAgent`: a program on A
+  signs through that agent. Only the agent's keys sign. A key file of the
+  client is not something that A could use, so a key that the agent does
+  not have gives no signer.
+- **B's options.** Of the command line's ssh options only `-F` applies to
+  B, as for a hop (`ssh.md` §3.10): the others were given for A.
 
 ### 14.3 The stack
 

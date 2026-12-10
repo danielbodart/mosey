@@ -122,6 +122,12 @@ type Session struct {
 	// §7.4). Nil, or closed, is no watcher.
 	AddressChanged <-chan struct{}
 
+	// handUps, if set, serves the hand-ups that proto asks this session
+	// for (jump.md §14): the session is on a stack, so its connection
+	// offers handup, and direct-tcp and direct-udp, on which the client
+	// reaches B through this host.
+	handUps *handUps
+
 	// view, if set, is this session's place on a client's stack
 	// (jump.md §14.3, sessionOnStack): Terminal is the view, and the
 	// painter draws through its gate, so only the top reaches the
@@ -195,7 +201,12 @@ func (s *Session) Run(ctx context.Context) error {
 		// free it before SilentAfter.
 		return err
 	}
-	conn, err := dial(ctx, log, s.Conn, s.Server, s.Destination, &s.Credential, s.Key, s.Agent != nil, s.Jumped)
+	if s.handUps != nil {
+		// A hand-up's route through this session waits for the next
+		// connection, until the session ends (jump.md §7.5).
+		defer s.handUps.end()
+	}
+	conn, err := dial(ctx, log, s.Conn, s.Server, s.Destination, &s.Credential, s.Key, s.offer(s.Agent != nil))
 	if err != nil {
 		return err
 	}
@@ -277,13 +288,35 @@ func (s *Session) Run(ctx context.Context) error {
 // prediction, each from scratch (ssp.md §1.3).
 func (s *Session) newLink(ctx context.Context, conn *transport.Conn, fwd *agent.Forwarder, log *slog.Logger) link[*userinput.Stream, *screen.Grid] {
 	lctx, stop := context.WithCancel(ctx)
-	if fwd != nil {
-		if conn.Carries(handshake.ChannelAgent) {
-			mux := channel.NewMux(conn, channel.Config{Role: channel.Client, Accept: fwd.Accept, Log: log})
-			go mux.Run(lctx)
-		} else {
-			log.Warn("the server does not forward an agent")
+	agentOK := fwd != nil && conn.Carries(handshake.ChannelAgent)
+	if fwd != nil && !agentOK {
+		log.Warn("the server does not forward an agent")
+	}
+	// The server opens the agent's channels and the handup streams
+	// (agent.md §3, jump.md §13); the client opens direct-tcp and
+	// direct-udp on the same mux, for a hand-up's B (§7).
+	handsUp := s.handUps != nil && conn.Carries(handshake.ChannelHandup)
+	if agentOK || handsUp {
+		var hl *handupLink
+		accept := func(ctx context.Context, r channel.Request) (channel.Accepted, error) {
+			switch {
+			case agentOK && r.Type == uint8(handshake.ChannelAgent):
+				return fwd.Accept(ctx, r)
+			case hl != nil && r.Type == uint8(handshake.ChannelHandup):
+				return hl.accept(ctx, r)
+			}
+			return channel.Accepted{}, channel.ErrRefused
 		}
+		mux := channel.NewMux(conn, channel.Config{Role: channel.Client, Accept: accept, Log: log})
+		if handsUp {
+			linkFwd := fwd
+			if !agentOK {
+				linkFwd = nil
+			}
+			hl = &handupLink{h: s.handUps, view: s.view, conn: conn, mux: mux, fwd: linkFwd, jumped: s.Jumped || conn.Jumped()}
+			s.handUps.setLink(hl)
+		}
+		go mux.Run(lctx)
 	}
 	// One stream: the loop appends to it and hands it to Set, and the
 	// endpoint starts from the same empty version 0 (ssp.md §10.1).
@@ -349,7 +382,7 @@ func (s *Session) reconnect(log *slog.Logger) func(context.Context, [8]byte, fun
 			r.Conn.Close()
 			return link[*userinput.Stream, *screen.Grid]{}, errAbandoned
 		}
-		conn, err := dial(tctx, log, r.Conn, r.Server, s.Destination, &r.Credential, r.Key, r.Agent != nil, s.Jumped)
+		conn, err := dial(tctx, log, r.Conn, r.Server, s.Destination, &r.Credential, r.Key, s.offer(r.Agent != nil))
 		if err != nil {
 			return link[*userinput.Stream, *screen.Grid]{}, err
 		}
@@ -357,11 +390,25 @@ func (s *Session) reconnect(log *slog.Logger) func(context.Context, [8]byte, fun
 	}
 }
 
+// offer is what the session's hello offers (transport.md §3.6): the
+// terminal; the agent channel when the client forwards one; on a stack,
+// handup, and direct-tcp and direct-udp, which a hand-up needs (jump.md
+// §12.2 step 2, §13); and the feature jumped through a jump host (§7.3).
+func (s *Session) offer(agent bool) transport.Offer {
+	o := transport.Offer{Channels: []handshake.ChannelType{handshake.ChannelTerminal}, Jumped: s.Jumped}
+	if agent {
+		o.Channels = append(o.Channels, handshake.ChannelAgent)
+	}
+	if s.handUps != nil {
+		o.Channels = append(o.Channels, handshake.ChannelDirectTCP, handshake.ChannelDirectUDP, handshake.ChannelHandup)
+	}
+	return o
+}
+
 // dial runs the handshake (bootstrap.md §7.3) within the credential's
-// life: after CredentialTTL the server has forgotten it anyway. It offers
-// the agent channel when the client forwards one, and the feature jumped
-// through a jump host (jump.md §7.3).
-func dial(ctx context.Context, log *slog.Logger, pc net.PacketConn, server netip.AddrPort, dest string, cred *handshake.Credential, key *handshake.OneShotKey, agent, jumped bool) (*transport.Conn, error) {
+// life: after CredentialTTL the server has forgotten it anyway, with the
+// hello's offer.
+func dial(ctx context.Context, log *slog.Logger, pc net.PacketConn, server netip.AddrPort, dest string, cred *handshake.Credential, key *handshake.OneShotKey, offer transport.Offer) (*transport.Conn, error) {
 	// Nothing needs the key or the PSK once the handshake is over, however
 	// it went: a resume makes new ones (D8).
 	defer key.Wipe()
@@ -369,10 +416,7 @@ func dial(ctx context.Context, log *slog.Logger, pc net.PacketConn, server netip
 	dctx, cancel := context.WithTimeout(ctx, handshake.CredentialTTL)
 	defer cancel()
 	log.Info("dialling", "server", server)
-	offer := transport.Offer{Channels: []handshake.ChannelType{handshake.ChannelTerminal}, Jumped: jumped}
-	if agent {
-		offer.Channels = append(offer.Channels, handshake.ChannelAgent)
-	}
+	jumped := offer.Jumped
 	conn, err := transport.DialWith(dctx, pc, server, *cred, key, offer, log)
 	if err == nil {
 		log.Info("connected", "server", server)

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -51,8 +52,10 @@ type handupStream interface {
 	CloseWrite() error
 }
 
-// stackHandup is the hand-up that pushed a session: its id, and the
-// stream its EXIT goes on, which a REJOIN replaces (jump.md §12.3).
+// stackHandup is one hand-up of a REQUEST: its id, and the stream its
+// answer and EXIT go on, which a REJOIN replaces (jump.md §12.3). It is in
+// the stack's connecting list from begin until push or settle, and then,
+// if pushed, on the view of its session.
 type stackHandup struct {
 	id handup.ID
 	// mu orders the writes on the stream: a REJOIN's held goes before
@@ -61,6 +64,12 @@ type stackHandup struct {
 	mu sync.Mutex
 	// stream is guarded by stack.mu.
 	stream handupStream
+	// rejoined says stream came with a REJOIN while the connect was in
+	// progress: its answer is held or unknown, not started or nest
+	// (§13). Guarded by stack.mu.
+	rejoined bool
+	// abort ends the connect while it is in progress (§12.3).
+	abort context.CancelFunc
 }
 
 // endedHandup is a hand-up whose session ended: what a REJOIN of its id
@@ -72,6 +81,10 @@ type endedHandup struct {
 
 // errStackDone is a push after the stack emptied: the client is exiting.
 var errStackDone = errors.New("the client's stack is empty")
+
+// errNotTop is a push for a session that is no longer the top: another
+// hand-up put a session on it while this one connected (§14.1 step 2).
+var errNotTop = errors.New("the session that asked is not the top of the stack")
 
 // stack is one terminal client's sessions (jump.md §14.3).
 type stack struct {
@@ -103,9 +116,13 @@ type stack struct {
 	// ended is the hand-ups whose session ended, oldest first, at most
 	// handup.MaxHandups.
 	ended []endedHandup
-	raw   bool
-	seq   uint64
-	done  bool
+	// connecting is the hand-ups whose connect is in progress, so that a
+	// REJOIN of one finds it (§12.3). Each handUps holds at most
+	// MaxQuietAnswers of them (reserve).
+	connecting []*stackHandup
+	raw        bool
+	seq        uint64
+	done       bool
 }
 
 // stackEnd is one session's end.
@@ -199,6 +216,19 @@ func (s *stack) top() *stackView {
 		return nil
 	}
 	return s.views[len(s.views)-1]
+}
+
+// context is run's context, for the sessions that a hand-up starts, or a
+// done one before run and after the stack is empty.
+func (s *stack) context() context.Context {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ctx == nil || s.done {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		return ctx
+	}
+	return s.ctx
 }
 
 // isTop says whether v is the top: only the top can hand up (§14.1,
@@ -306,27 +336,93 @@ func (s *stack) exit(stream handupStream, status uint8) {
 	}
 }
 
-// push puts sess on top for the hand-up id and answers started on stream
-// (jump.md §14.1, step 8). The caller has connected sess already. On
-// errStackDone the client is exiting: push has written nothing and has
-// not run sess, and the caller closes sess.
-//
-// push decides and starts sess under s.mu, and holds the hand-up's lock
-// until ANSWER started is written: so the stack cannot refuse after it
-// answered, and a session that ends at once sends its EXIT after the
-// ANSWER, not before it.
-func (s *stack) push(sess stackSession, id handup.ID, stream handupStream) error {
-	h := &stackHandup{id: id, stream: stream}
+// begin registers the hand-up id of a REQUEST on stream, whose connect
+// abort ends, until push or settle: a REJOIN of id that comes on a new
+// connection meanwhile takes its place (§12.3).
+func (s *stack) begin(id handup.ID, stream handupStream, abort context.CancelFunc) *stackHandup {
+	h := &stackHandup{id: id, stream: stream, abort: abort}
 	s.mu.Lock()
-	if s.ctx == nil || s.done {
-		s.mu.Unlock()
-		return errStackDone
+	defer s.mu.Unlock()
+	s.connecting = append(s.connecting, h)
+	return h
+}
+
+// unregister takes h out of the connecting list, and says whether it was
+// there. The caller holds s.mu.
+func (s *stack) unregister(h *stackHandup) bool {
+	i := slices.Index(s.connecting, h)
+	if i < 0 {
+		return false
 	}
-	s.start(sess, h)
+	s.connecting = slices.Delete(s.connecting, i, i+1)
+	return true
+}
+
+// abort ends h's connect if it is still in progress and stream is still
+// h's: proto reset that stream because the command went (§12.3). It
+// says whether it did.
+func (s *stack) abort(h *stackHandup, stream handupStream) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !slices.Contains(s.connecting, h) || h.stream != stream {
+		return false
+	}
+	h.abort()
+	return true
+}
+
+// settle answers h nest with reason, and FIN, on its newest stream, and
+// forgets it. A REJOIN that took h's place gets unknown instead, as §13
+// has no nest after a REJOIN: the command on A then gets gone.
+func (s *stack) settle(h *stackHandup, reason handup.Reason) error {
+	s.mu.Lock()
+	s.unregister(h)
+	stream, rejoined := h.stream, h.rejoined
 	h.mu.Lock()
 	s.mu.Unlock()
 	defer h.mu.Unlock()
-	if err := handup.WriteMessage(stream, handup.Message{Type: handup.MsgAnswer, State: handup.AnswerStarted}); err != nil {
+	answer := handup.Message{Type: handup.MsgAnswer, State: handup.AnswerNest, Reason: reason}
+	if rejoined {
+		answer = handup.Message{Type: handup.MsgAnswer, State: handup.AnswerUnknown}
+	}
+	if err := handup.WriteMessage(stream, answer); err != nil {
+		return err
+	}
+	return stream.CloseWrite()
+}
+
+// push puts sess on top for the hand-up h, which from asked for, and
+// answers started on h's newest stream, or held if a REJOIN took its
+// place (jump.md §14.1, step 8, §12.3). The caller has connected sess
+// already. On errStackDone the client is exiting, and on errNotTop from
+// is no longer the top (step 2): push has then written nothing and has
+// not run sess, and the caller closes sess and settles h.
+//
+// push checks from, decides and starts sess under s.mu, and holds the
+// hand-up's lock until its answer is written: so two hand-ups that
+// connected at the same time cannot both go on top of from, the stack
+// cannot refuse after it answered, and a session that ends at once
+// sends its EXIT after the answer, not before it.
+func (s *stack) push(from *stackView, sess stackSession, h *stackHandup) error {
+	s.mu.Lock()
+	switch {
+	case s.ctx == nil || s.done:
+		s.mu.Unlock()
+		return errStackDone
+	case s.top() != from:
+		s.mu.Unlock()
+		return errNotTop
+	}
+	s.unregister(h)
+	s.start(sess, h)
+	stream, answer := h.stream, handup.Message{Type: handup.MsgAnswer, State: handup.AnswerStarted}
+	if h.rejoined {
+		answer.State = handup.AnswerHeld
+	}
+	h.mu.Lock()
+	s.mu.Unlock()
+	defer h.mu.Unlock()
+	if err := handup.WriteMessage(stream, answer); err != nil {
 		// The connection to A has gone: B goes on, and its status waits
 		// for a REJOIN (§12.3).
 		s.log.Debug("answering a hand-up started", "err", err)
@@ -340,9 +436,21 @@ func (s *stack) push(sess stackSession, id handup.ID, stream handupStream) error
 // after its answer here too: this write is not delivery either, and if
 // the connection goes again proto asks again. Only the oldest-first
 // bound of handup.MaxHandups forgets it.
-func (s *stack) rejoin(id handup.ID, stream handupStream) error {
+//
+// A hand-up whose connect is still in progress takes stream as its own,
+// and gets its answer when the connect ends (push, settle). rejoin then
+// gives it back, so that the caller can watch stream for the command
+// going.
+func (s *stack) rejoin(id handup.ID, stream handupStream) (*stackHandup, error) {
 	held := handup.Message{Type: handup.MsgAnswer, State: handup.AnswerHeld}
 	s.mu.Lock()
+	for _, h := range s.connecting {
+		if h.id == id {
+			h.stream, h.rejoined = stream, true
+			s.mu.Unlock()
+			return h, nil
+		}
+	}
 	for _, v := range s.views {
 		if h := v.handup; h != nil && h.id == id {
 			h.stream = stream
@@ -350,26 +458,26 @@ func (s *stack) rejoin(id handup.ID, stream handupStream) error {
 			s.mu.Unlock()
 			defer h.mu.Unlock()
 			if err := handup.WriteMessage(stream, held); err != nil {
-				return fmt.Errorf("answering a rejoin held: %w", err)
+				return nil, fmt.Errorf("answering a rejoin held: %w", err)
 			}
-			return nil
+			return nil, nil
 		}
 	}
 	for _, e := range s.ended {
 		if e.id == id {
 			s.mu.Unlock()
 			if err := handup.WriteMessage(stream, held); err != nil {
-				return fmt.Errorf("answering a rejoin held: %w", err)
+				return nil, fmt.Errorf("answering a rejoin held: %w", err)
 			}
 			s.exit(stream, e.status)
-			return nil
+			return nil, nil
 		}
 	}
 	s.mu.Unlock()
 	if err := handup.WriteMessage(stream, handup.Message{Type: handup.MsgAnswer, State: handup.AnswerUnknown}); err != nil {
-		return fmt.Errorf("answering a rejoin unknown: %w", err)
+		return nil, fmt.Errorf("answering a rejoin unknown: %w", err)
 	}
-	return stream.CloseWrite()
+	return nil, stream.CloseWrite()
 }
 
 // restore puts the terminal back, once the last session has gone.
