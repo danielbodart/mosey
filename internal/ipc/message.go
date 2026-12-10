@@ -20,6 +20,10 @@ const (
 	Spawner
 	Proto
 	Emu
+	// ForwardRole is the forward role (server.md §2.14): it and the
+	// spawner exchange only ForwardRequest and ForwardAnswer, never a
+	// Message.
+	ForwardRole
 )
 
 func (p Peer) String() string {
@@ -32,6 +36,8 @@ func (p Peer) String() string {
 		return "proto"
 	case Emu:
 		return "emu"
+	case ForwardRole:
+		return "forward"
 	}
 	return "unknown"
 }
@@ -86,6 +92,7 @@ const (
 	typeEmuPaused   = 0x06
 	typeRoot        = 0x07
 	typeHome        = 0x08
+	typeForwardConn = 0x0A
 	typeInit        = 0x10
 	typeOutput      = 0x11
 	typeResize      = 0x12
@@ -100,6 +107,7 @@ const (
 	typeDetached    = 0x34
 	typeFirstOutput = 0x35
 	typeDescribe    = 0x36
+	typeForward     = 0x37
 	// 0x40 to 0x4F are the attach protocol, open across releases
 	// (server.md §2.8); everything else is private to one build, and
 	// closed.
@@ -404,12 +412,18 @@ func (Ready) typ() byte        { return typeReady }
 func (Failed) typ() byte       { return typeFailed }
 func (Hangup) typ() byte       { return typeHangup }
 func (HangupIfIdle) typ() byte { return typeHangupIfIdle }
+func (Forward) typ() byte      { return typeForward }
+func (ForwardConn) typ() byte  { return typeForwardConn }
 
-// route is who may send a type to whom, and how many fds it carries.
+// route is who may send a type to whom, and how many fds it carries:
+// anyFDs for a type whose count depends on its fields (fdCount).
 type route struct {
 	from, to Peer
 	fds      int
 }
+
+// anyFDs marks a route whose message says how many fds it carries.
+const anyFDs = -1
 
 var routes = map[byte]route{
 	typeStart:        {Spawner, Proto, 2},
@@ -420,6 +434,7 @@ var routes = map[byte]route{
 	typeEmuPaused:    {Spawner, Proto, 0},
 	typeRoot:         {Spawner, Proto, 0},
 	typeHome:         {Spawner, Proto, 0},
+	typeForwardConn:  {Spawner, Proto, anyFDs},
 	typeInit:         {Proto, Emu, 0},
 	typeOutput:       {Proto, Emu, 0},
 	typeResize:       {Proto, Emu, 0},
@@ -434,6 +449,7 @@ var routes = map[byte]route{
 	typeDetached:     {Proto, Spawner, 0},
 	typeFirstOutput:  {Proto, Spawner, 0},
 	typeDescribe:     {Proto, Spawner, 0},
+	typeForward:      {Proto, Spawner, 0},
 	typeClientLine:   {Launcher, Spawner, 0},
 	typeReady:        {Spawner, Launcher, 0},
 	typeFailed:       {Spawner, Launcher, 0},
@@ -458,8 +474,24 @@ func files(m Message) []*os.File {
 		return []*os.File{m.Conn}
 	case AgentConn:
 		return []*os.File{m.Conn}
+	case ForwardConn:
+		if m.Status == ForwardOK {
+			return []*os.File{m.Conn}
+		}
 	}
 	return nil
+}
+
+// fdCount is how many fds m must arrive with: its route's count, or for
+// ForwardConn one with status 0 and none with any other (server.md §3.3).
+func fdCount(m Message) int {
+	if c, ok := m.(ForwardConn); ok {
+		if c.Status == ForwardOK {
+			return 1
+		}
+		return 0
+	}
+	return routes[m.typ()].fds
 }
 
 // withFiles is m with fs attached; fs has the count routes says.
@@ -472,6 +504,9 @@ func withFiles(m Message, fs []*os.File) Message {
 		v.Conn = fs[0]
 		return v
 	case AgentConn:
+		v.Conn = fs[0]
+		return v
+	case ForwardConn:
 		v.Conn = fs[0]
 		return v
 	}
@@ -563,6 +598,15 @@ func Marshal(m Message) ([]byte, error) {
 		b = append(b, m.Text...)
 	case HangupIfIdle:
 		b = append(b, m.Credential[:]...)
+	case Forward:
+		b = binary.BigEndian.AppendUint32(b, m.ID)
+		b = appendForwardRequest(b, ForwardRequest{Kind: m.Kind, Port: m.Port, Host: m.Host})
+	case ForwardConn:
+		if m.Status != ForwardOK && m.Addr.IsValid() {
+			return nil, fmt.Errorf("ipc: a ForwardConn with status %d has an address", m.Status)
+		}
+		b = binary.BigEndian.AppendUint32(b, m.ID)
+		b = appendForwardResult(b, m.Status, m.Addr)
 	default:
 		return nil, fmt.Errorf("ipc: cannot marshal %T", m)
 	}
@@ -842,6 +886,24 @@ func Parse(from, to Peer, b []byte) (Message, error) {
 		return FirstOutput{}, fixed(0)
 	case typeDescribe:
 		return parseDescribe(body)
+	case typeForward:
+		if len(body) < 4 {
+			return nil, malformed("Forward is short")
+		}
+		r, err := parseForwardRequest(body[4:], "Forward")
+		if err != nil {
+			return nil, err
+		}
+		return Forward{ID: u32(0), Kind: r.Kind, Port: r.Port, Host: r.Host}, nil
+	case typeForwardConn:
+		if len(body) < 4 {
+			return nil, malformed("ForwardConn is short")
+		}
+		status, addr, err := parseForwardResult(body[4:], "ForwardConn")
+		if err != nil {
+			return nil, err
+		}
+		return ForwardConn{ID: u32(0), Status: status, Addr: addr}, nil
 	case typeHangup:
 		// Its fields, none, then a tail of fields from a later release,
 		// skipped: an attach message, open to a later release

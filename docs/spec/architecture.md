@@ -91,7 +91,7 @@ netsim(test-only)               (userenv)
 handshake                       (wire)
 transport                       (wire, replay, handshake, hostname)
 ssp                             (wire)          -- never transport: it takes a Datagrams
-channel                         (wire)          -- never transport: it takes a Datagrams too
+channel                         (wire, hostname) -- never transport: it takes a Datagrams too
 agent                           (channel, handshake) -- the bind, pin, replay, relay
 userinput                       ()              -- satisfies ssp.State structurally
 screen                          ()              -- satisfies ssp.State structurally
@@ -498,17 +498,22 @@ which keeps a never-attached session waiting. `Colors`, if set, gives
 the colours of the client whose credential a connection was made with,
 and the session gives them to the emulator on each attach (G7,
 `server.md` §3.6).
-`Launcher`, `RunSpawner`, `RunProto` and `RunEmu` are the roles' mains.
+`Launcher`, `RunSpawner`, `RunProto`, `RunEmu` and `RunForward` are the
+roles' mains.
 
 **ipc.** `Pair()`, `Conn.Send(Message)`, `Conn.Recv()`; messages, with
 fixed layouts and a fuzzed `Parse` (`server.md` §3): launcher↔spawner
 `ClientLine`, `Ready`, `Failed`; spawner→proto `Start`, `EmuLink`,
-`ShellExit`, `EmuPaused`, `Resume`, `Root`, `Home`; proto→spawner `Credential`,
-`Attached{Peer}`, `Detached`, `FirstOutput`, `Describe`, `KillEmu`, `Exit`; proto→emu `Init`,
+`ShellExit`, `EmuPaused`, `Resume`, `Root`, `Home`, `ForwardConn`; proto→spawner `Credential`,
+`Attached{Peer}`, `Detached`, `FirstOutput`, `Describe`, `KillEmu`, `Exit`, `Forward`; proto→emu `Init`,
 `Output`, `Resize`, `Flush`, `Recolor`; `Start`, `Resume`, `Init` and
 `Recolor` carry `ipc.Colors`; emu→proto `Update`, `Replies`; and the
 stable attach protocol (`server.md` §2.8) `ClientLine`, `Ready`,
-`Failed`, `Hangup`, `HangupIfIdle`.
+`Failed`, `Hangup`, `HangupIfIdle`. The forward role's fd 3 carries
+two records that are not messages (`server.md` §2.14):
+`Conn.SendForwardRequest`/`RecvForwardRequest` and
+`Conn.SendForwardAnswer`/`RecvForwardAnswer`, with a fuzzed
+`ParseForwardRequest` and `ParseForwardAnswer`.
 
 **bootstrap.** As `bootstrap.md` §10.1: `ClientLine`, `CredentialLine`,
 `ErrorLine`, their `Marshal`/`Parse`, `ReadCredential(r)`, `Sanitize`,

@@ -68,7 +68,28 @@ func examples() []Message {
 		ClientLine{Line: line(1)}, ClientLine{Line: line(MaxClientLine)},
 		Ready{Line: line(MaxCredentialLine)},
 		Failed{Text: "x"}, Failed{Text: strings.Repeat(" ", MaxFailed)},
+		Forward{ID: 1, Kind: ForwardTCP, Port: 1, Host: "b"},
+		Forward{ID: 0xffffffff, Kind: ForwardUDP, Port: 65535, Host: longHost()},
+		Forward{ID: 2, Kind: ForwardTCP, Port: 22, Host: "2001:db8::1"},
+		Forward{ID: 3, Kind: ForwardTCP, Port: 22, Host: "192.0.2.1"},
+		Forward{ID: 4, Kind: ForwardUDP, Port: 60001, Host: "my_host.example."},
+		ForwardConn{ID: 1, Status: ForwardOK, Addr: netip.MustParseAddr("192.0.2.1")},
+		ForwardConn{ID: 0xffffffff, Status: ForwardOK, Addr: netip.MustParseAddr("2001:db8::1")},
+		ForwardConn{ID: 2, Status: ForwardOK, Addr: netip.MustParseAddr("127.0.0.1")},
+		ForwardConn{ID: 3, Status: ForwardNoHost}, ForwardConn{ID: 4, Status: ForwardForbidden},
+		ForwardConn{ID: 5, Status: ForwardRefused}, ForwardConn{ID: 6, Status: ForwardUnreachable},
+		ForwardConn{ID: 7, Status: ForwardLimit}, ForwardConn{ID: 8, Status: ForwardUnavailable},
 	}
+}
+
+// longHost is a DNS name of hostname.MaxDestination bytes: labels of 63.
+func longHost() string {
+	l := strings.Repeat("a", 63)
+	h := l + "." + l + "." + l + "." + strings.Repeat("b", 61)
+	if len(h) != hostname.MaxDestination {
+		panic(len(h))
+	}
+	return h
 }
 
 func roundTrip(t *testing.T, m Message) []byte {
@@ -231,6 +252,25 @@ func TestFieldsOutOfRangeAreRefused(t *testing.T) {
 		KillEmu{Generation: 0, Why: KillDeadline}, KillEmu{Generation: 1, Why: 0}, KillEmu{Generation: 1, Why: 3},
 		ClientLine{Line: append(make([]byte, MaxClientLine), '\n')},
 		Failed{}, Failed{Text: "tab\t"}, Failed{Text: strings.Repeat("x", MaxFailed+1)},
+		Forward{ID: 1, Kind: 0, Port: 22, Host: "b"}, Forward{ID: 1, Kind: 3, Port: 22, Host: "b"},
+		Forward{ID: 1, Kind: ForwardTCP, Port: 0, Host: "b"},
+		Forward{ID: 1, Kind: ForwardTCP, Port: 22},
+		Forward{ID: 1, Kind: ForwardTCP, Port: 22, Host: longHost() + "c"},
+		Forward{ID: 1, Kind: ForwardTCP, Port: 22, Host: "a b"},
+		Forward{ID: 1, Kind: ForwardTCP, Port: 22, Host: "-b"},
+		Forward{ID: 1, Kind: ForwardTCP, Port: 22, Host: "."},
+		Forward{ID: 1, Kind: ForwardTCP, Port: 22, Host: "[::1]"},
+		Forward{ID: 1, Kind: ForwardTCP, Port: 22, Host: "fe80::1%eth0"},
+		Forward{ID: 1, Kind: ForwardTCP, Port: 22, Host: "b\x1b"},
+		ForwardConn{ID: 1, Status: ForwardUnavailable + 1},
+		ForwardConn{ID: 1, Status: ForwardOK},
+		ForwardConn{ID: 1, Status: ForwardOK, Addr: netip.MustParseAddr("0.0.0.0")},
+		ForwardConn{ID: 1, Status: ForwardOK, Addr: netip.MustParseAddr("::")},
+		ForwardConn{ID: 1, Status: ForwardOK, Addr: netip.MustParseAddr("::ffff:192.0.2.1")},
+		ForwardConn{ID: 1, Status: ForwardOK, Addr: netip.MustParseAddr("224.0.0.1")},
+		ForwardConn{ID: 1, Status: ForwardOK, Addr: netip.MustParseAddr("ff02::1")},
+		ForwardConn{ID: 1, Status: ForwardOK, Addr: netip.MustParseAddr("255.255.255.255")},
+		ForwardConn{ID: 1, Status: ForwardNoHost, Addr: netip.MustParseAddr("192.0.2.1")},
 	}
 	for _, m := range bad {
 		if b, err := Marshal(m); err == nil {
@@ -315,7 +355,7 @@ func TestADescribeOutsideItsRulesIsRefused(t *testing.T) {
 // Each Conn accepts only its own peer's types: the spawner never even
 // parses an Update.
 func TestATypeFromTheWrongPeerIsRefused(t *testing.T) {
-	peers := []Peer{Launcher, Spawner, Proto, Emu}
+	peers := []Peer{Launcher, Spawner, Proto, Emu, ForwardRole}
 	for _, m := range examples() {
 		b, _ := Marshal(m)
 		r := routes[b[0]]
@@ -379,7 +419,7 @@ func FuzzParse(f *testing.F) {
 			f.Add(b)
 		}
 	}
-	peers := []Peer{Launcher, Spawner, Proto, Emu}
+	peers := []Peer{Launcher, Spawner, Proto, Emu, ForwardRole}
 	f.Fuzz(func(t *testing.T, b []byte) {
 		for _, from := range peers {
 			for _, to := range peers {

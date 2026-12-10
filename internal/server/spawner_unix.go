@@ -109,7 +109,7 @@ func RunSpawner(ctx context.Context, ipcFD *os.File, cfg SpawnerConfig) error {
 	if cfg.IdleTimeout == 0 {
 		cfg.IdleTimeout = IdleTimeout
 	}
-	s := &spawner{cfg: cfg, start: newStarter(), log: slog.New(slog.DiscardHandler)}
+	s := &spawner{cfg: cfg, start: newStarter(), log: slog.New(slog.DiscardHandler), forwards: newForwardState()}
 	return s.run(ctx, ipcFD)
 }
 
@@ -217,6 +217,10 @@ type spawner struct {
 	// greeting (bootstrap.md §9.2.1).
 	title  string
 	status bootstrap.ProgramStatus
+
+	// forwards are proto's requests for connections, each served by a
+	// forward role (server.md §2.14).
+	forwards forwardState
 }
 
 // resumeRequest is a checked resume on its way to proto: the client's key,
@@ -869,6 +873,8 @@ func (s *spawner) supervise(ctx context.Context) error {
 			}
 		case f := <-s.agentConns:
 			s.passAgentConn(f)
+		case ev := <-s.forwards.events:
+			s.forwardEvent(ev)
 		case r := <-s.resumes:
 			if err := s.ctl.Send(ipc.Resume{ClientPublic: r.public, Colors: colorsToIPC(r.colors), ClientHost: r.host}); err != nil {
 				s.log.Warn("forwarding a resume to proto", "err", err)
@@ -920,6 +926,15 @@ func (s *spawner) supervise(ctx context.Context) error {
 				home.attached()
 				s.setAttached(m.Credential, m.Peer, m.Host)
 				s.log.Info("a client attached", "peer", m.Peer, "host", m.Host, "credential", fmt.Sprintf("%x", m.Credential))
+			case ipc.Forward:
+				ans, err := s.startForward(m)
+				if err != nil {
+					s.violation(err)
+					continue
+				}
+				if ans != nil {
+					s.answerForward(*ans)
+				}
 			case ipc.Detached:
 				s.setDetached()
 				idle.detached()
@@ -1071,6 +1086,8 @@ func (s *spawner) closeSockets() {
 func (s *spawner) teardown(why string) {
 	start := time.Now()
 	s.closeSockets()
+	// A forward in progress has no proto left to answer.
+	s.killForwards()
 	if s.proto != nil {
 		if s.ctl != nil {
 			s.ctl.Close()

@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
-	"strings"
 
+	"github.com/danielbodart/mosey/internal/hostname"
 	"github.com/danielbodart/mosey/internal/wire"
 )
 
@@ -27,9 +27,7 @@ const (
 	maxOffset = 1 << 62
 	// MaxHost is the longest host in an OPEN of a type with a
 	// destination: a DNS name's limit (jump.md §4.2, RFC 1035 §2.3.4).
-	MaxHost = 253
-	// maxLabel is the longest label of a DNS name (RFC 1035 §2.3.4).
-	maxLabel = 63
+	MaxHost = hostname.MaxDestination
 )
 
 // The channel types whose OPEN carries a destination and whose ACCEPT
@@ -328,37 +326,10 @@ func (f Frame) check() error {
 	return nil
 }
 
-// ValidHost says whether h is a host an OPEN may name (jump.md §4.2): an
-// IPv6 literal with no brackets and no zone, or a DNS name of 1 to 253
-// bytes whose labels are 1 to 63 letters, digits, '-' and '_', none
-// starting or ending with '-' (RFC 1035 §2.3.4, RFC 952, RFC 1123 §2.1;
-// '_' because ssh_config permits it in HostName), with a trailing '.'
-// permitted. An IPv4 literal is such a name.
-func ValidHost(h string) bool {
-	if len(h) == 0 || len(h) > MaxHost {
-		return false
-	}
-	if strings.ContainsRune(h, ':') {
-		a, err := netip.ParseAddr(h)
-		return err == nil && a.Is6() && a.Zone() == ""
-	}
-	name := strings.TrimSuffix(h, ".")
-	if name == "" {
-		return false
-	}
-	for label := range strings.SplitSeq(name, ".") {
-		if len(label) == 0 || len(label) > maxLabel || label[0] == '-' || label[len(label)-1] == '-' {
-			return false
-		}
-		for i := range len(label) {
-			c := label[i]
-			if !('a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || c == '-' || c == '_') {
-				return false
-			}
-		}
-	}
-	return true
-}
+// ValidHost says whether h is a host an OPEN may name (jump.md §4.2):
+// hostname.ValidDestination, the one rule that the IPC's Forward shares
+// (server.md §3.3).
+func ValidHost(h string) bool { return hostname.ValidDestination(h) }
 
 // ParseFrame reads a CHANNEL body: a known op, its fields within their
 // bounds and reserved bits zero, the fields of its type, then the tail

@@ -77,6 +77,10 @@ func fakeServe(role string) int {
 		err = RunEmu(ctx, os.NewFile(3, "ipc"), log, sandbox.ParseAction(e))
 	case "proto":
 		err = fakeProto(os.NewFile(3, "ipc"))
+	case "forward":
+		// The real role, on a network with a few test hosts of its own
+		// (forwardspawn_unix_test.go).
+		return runForward(ctx, os.NewFile(3, "ipc"), log, fakeNet{})
 	case shellRole:
 		err = ExecShell(os.Args[2:], e)
 	default:

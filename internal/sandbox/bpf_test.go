@@ -124,7 +124,7 @@ func TestASyscallOffTheListGetsTheAction(t *testing.T) {
 	for _, arch := range arches {
 		for _, action := range []Action{Kill, Errno, Log} {
 			c := compile(t, arch, Emu, action)
-			for _, name := range append(absent, "recvfrom", "sendto", "recvmsg", "getrandom", "ioctl") {
+			for _, name := range append(absent, "recvfrom", "sendto", "recvmsg", "getrandom", "shutdown", "ioctl") {
 				c.expect(name, nil, action.ret())
 			}
 			c = compile(t, arch, Proto, action)
@@ -335,7 +335,7 @@ func TestThePoliciesMatchTheSpec(t *testing.T) {
 	for _, n := range emu.Allow {
 		delete(extra, n)
 	}
-	want := map[string]bool{"recvfrom": true, "sendto": true, "recvmsg": true, "getrandom": true}
+	want := map[string]bool{"recvfrom": true, "sendto": true, "recvmsg": true, "getrandom": true, "shutdown": true}
 	if fmt.Sprint(extra) != fmt.Sprint(want) {
 		t.Errorf("proto adds %v to emu's list, want %v", extra, want)
 	}

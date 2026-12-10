@@ -147,3 +147,28 @@ func accept(fd int) (int, error) {
 	}
 	return nfd, nil
 }
+
+// socketKind is a socket's SO_TYPE and its family, for the check of a
+// forwarded fd (server.md §2.14 step 4). macOS has no SO_DOMAIN, so the
+// family is that of the socket's own address, which getsockname gives
+// for any socket, bound or not.
+func socketKind(fd int) (typ, family int, err error) {
+	if typ, err = unix.GetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_TYPE); err != nil {
+		return 0, 0, err
+	}
+	sa, err := unix.Getsockname(fd)
+	if err != nil {
+		return 0, 0, err
+	}
+	switch sa.(type) {
+	case *unix.SockaddrInet4:
+		family = unix.AF_INET
+	case *unix.SockaddrInet6:
+		family = unix.AF_INET6
+	case *unix.SockaddrUnix:
+		family = unix.AF_UNIX
+	default:
+		family = -1
+	}
+	return typ, family, nil
+}

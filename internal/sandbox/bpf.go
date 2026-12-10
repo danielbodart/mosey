@@ -176,7 +176,10 @@ func PolicyFor(role Role) Policy {
 		// WriteToUDPAddrPort): never sendmsg, so proto can pass no fd.
 		// recvmsg is EmuLink's fd after the sandbox is on. getrandom is
 		// crypto/rand: the credential, handshakes, rekeys, path challenges.
-		p.Allow = append(p.Allow, "recvfrom", "sendto", "recvmsg", "getrandom")
+		// shutdown is the half-close of a direct-tcp stream's socket on the
+		// client's FIN, as direct-tcpip does (G21, jump.md §4.4): it acts
+		// only on an fd proto already holds, so it gives no new reach.
+		p.Allow = append(p.Allow, "recvfrom", "sendto", "recvmsg", "getrandom", "shutdown")
 		p.Rules = append(p.Rules, IoctlPTY)
 	case Emu:
 		// Nothing: emu reads and writes its one socket with read and write.

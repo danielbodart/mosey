@@ -204,12 +204,20 @@ func (c *Conn) Send(m Message) error {
 	// Credential and Ready carry the credential line, PSK and all: no
 	// copy of it outlives the send (threat-model.md §4.10).
 	defer clear(b)
+	if fc, ok := m.(ForwardConn); ok && fc.Status != ForwardOK && fc.Conn != nil {
+		return fmt.Errorf("ipc: a ForwardConn with status %d carries no file", fc.Status)
+	}
+	return c.send(b, files(m), m)
+}
+
+// send writes one message, b, with fs attached as SCM_RIGHTS, framed on
+// darwin. what names it in errors.
+func (c *Conn) send(b []byte, fs []*os.File, what any) error {
 	if c.framed {
 		framed := appendFrame(make([]byte, 0, frameHeader+len(b)), b)
 		defer clear(framed)
 		b = framed
 	}
-	fs := files(m)
 	if len(fs) == 0 {
 		_, err := c.f.Write(b)
 		return err
@@ -217,7 +225,7 @@ func (c *Conn) Send(m Message) error {
 	fds := make([]int, len(fs))
 	for i, f := range fs {
 		if f == nil {
-			return fmt.Errorf("ipc: %T is missing a file", m)
+			return fmt.Errorf("ipc: %T is missing a file", what)
 		}
 		raw, err := f.SyscallConn()
 		if err != nil {
@@ -231,7 +239,7 @@ func (c *Conn) Send(m Message) error {
 	rights := unix.UnixRights(fds...)
 	var serr error
 	var n int
-	err = c.raw.Write(func(fd uintptr) bool {
+	err := c.raw.Write(func(fd uintptr) bool {
 		n, serr = unix.SendmsgN(int(fd), b, rights, nil, 0)
 		return serr != unix.EAGAIN
 	})
@@ -310,7 +318,6 @@ func (c *Conn) recv() (Message, error) {
 		return nil, malformed("over %d bytes", MaxMessage)
 	}
 	m, err := Parse(c.peer, c.self, c.buf[:n])
-	want := routes[c.buf[0]].fds
 	// Parse copies what it keeps; the buffer may have held the credential
 	// line, which is wiped as soon as it is read (threat-model.md §4.10).
 	clear(c.buf[:n])
@@ -318,6 +325,7 @@ func (c *Conn) recv() (Message, error) {
 		closeFDs(fds)
 		return nil, err
 	}
+	want := fdCount(m)
 	if len(fds) != want {
 		closeFDs(fds)
 		return nil, malformed("%T came with %d fds, not %d", m, len(fds), want)
@@ -325,9 +333,18 @@ func (c *Conn) recv() (Message, error) {
 	if want == 0 {
 		return m, nil
 	}
+	fs, err := wrapFDs(fds, c.peer)
+	if err != nil {
+		return nil, err
+	}
+	return withFiles(m, fs), nil
+}
+
+// wrapFDs wraps received fds as files, or closes them all on a failure.
+func wrapFDs(fds []int, from Peer) ([]*os.File, error) {
 	fs := make([]*os.File, len(fds))
 	for i, fd := range fds {
-		f, err := Wrap(fd, fmt.Sprintf("fd from %s", c.peer))
+		f, err := Wrap(fd, fmt.Sprintf("fd from %s", from))
 		if err != nil {
 			for _, g := range fs[:i] {
 				g.Close()
@@ -337,7 +354,7 @@ func (c *Conn) recv() (Message, error) {
 		}
 		fs[i] = f
 	}
-	return withFiles(m, fs), nil
+	return fs, nil
 }
 
 // CloseFiles closes every fd m carries. Recv hands the fds of a message

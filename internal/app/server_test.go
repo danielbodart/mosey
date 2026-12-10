@@ -14,6 +14,7 @@ func TestServeRole(t *testing.T) {
 		{"--serve=proto", "proto", true},
 		{"--serve=emu", "emu", true},
 		{"--serve=install", "install", true},
+		{"--serve=forward", "forward", true},
 		{"server", "", false},
 		{"serve", "", false},
 		{"--server", "", false},

@@ -28,6 +28,7 @@ import (
 var roleChildren = map[string]func() error{
 	"emu":           childEmu,
 	"proto-restart": childProtoRestart,
+	"proto-forward": childProtoForward,
 }
 
 // childAction is the sandbox action a child runs under: Kill unless the

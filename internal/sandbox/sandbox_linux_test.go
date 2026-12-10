@@ -459,7 +459,7 @@ func TestSyscallTableMatchesTheHost(t *testing.T) {
 		"mmap": unix.SYS_MMAP, "clone": unix.SYS_CLONE, "clone3": unix.SYS_CLONE3,
 		"tgkill": unix.SYS_TGKILL, "fcntl": unix.SYS_FCNTL, "ioctl": unix.SYS_IOCTL,
 		"recvfrom": unix.SYS_RECVFROM, "sendto": unix.SYS_SENDTO, "recvmsg": unix.SYS_RECVMSG,
-		"getrandom": unix.SYS_GETRANDOM, "epoll_pwait": unix.SYS_EPOLL_PWAIT,
+		"getrandom": unix.SYS_GETRANDOM, "shutdown": unix.SYS_SHUTDOWN, "epoll_pwait": unix.SYS_EPOLL_PWAIT,
 		"pread64": unix.SYS_PREAD64, "prctl": unix.SYS_PRCTL, "exit": unix.SYS_EXIT,
 		"exit_group": unix.SYS_EXIT_GROUP, "futex": unix.SYS_FUTEX, "openat": unix.SYS_OPENAT,
 		"socket": unix.SYS_SOCKET, "kill": unix.SYS_KILL, "rt_sigreturn": unix.SYS_RT_SIGRETURN,

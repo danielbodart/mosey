@@ -60,3 +60,17 @@ func TestALabelNeverShowsTheNameWithoutTheAddress(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+// A destination is a DNS name, '_' and a trailing '.' included, or an IP
+// literal with no brackets and no zone (jump.md §4.2).
+func TestADestinationIsANameOrALiteralWithNoZone(t *testing.T) {
+	for h, want := range map[string]bool{
+		"b": true, "my_host.example.": true, "192.0.2.1": true, "2001:db8::1": true,
+		"": false, ".": false, "-b": false, "b-": false, "[::1]": false, "fe80::1%eth0": false,
+		"a b": false, "a..b": false, "::ffff:192.0.2.1": true,
+	} {
+		if got := ValidDestination(h); got != want {
+			t.Errorf("ValidDestination(%q) = %v, want %v", h, got, want)
+		}
+	}
+}

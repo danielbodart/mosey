@@ -6,7 +6,9 @@ package app
 // exits, so ssh can too. The spawner, `mosey --serve=spawner`, serves the
 // session, re-executing this same binary as its sandboxed roles,
 // `mosey --serve=proto` and `mosey --serve=emu` (D22, server.md §1), and
-// starting the login shell through `mosey --serve=shell` (GO8). A
+// starting the login shell through `mosey --serve=shell` (GO8). For each
+// connection a client asks for through a jump, it starts
+// `mosey --serve=forward` (G21). A
 // launcher given a resume hands it to the session's spawner over its
 // attach socket instead (D8), `mosey --serve=list` prints the user's
 // sessions for `mosey -list`, and `mosey --serve=kill NAME` ends one for
@@ -107,6 +109,11 @@ func runServer(o Options, role string, self startup.Process, args []string, e us
 		err = server.RunProto(ctx, os.NewFile(ipcFD, "ipc"), log, sandbox.ParseAction(e), h.Name)
 	case "emu":
 		err = server.RunEmu(ctx, os.NewFile(ipcFD, "ipc"), log, sandbox.ParseAction(e))
+	case "forward":
+		// One connection for proto, to the destination the spawner wrote
+		// on fd 3, never in argv (G21, server.md §2.14). Its exit status
+		// says whether it answered.
+		os.Exit(server.RunForward(ctx, os.NewFile(ipcFD, "ipc"), log))
 	case "list":
 		// The user's sessions on this host, for mosey -list
 		// (bootstrap.md §9.4).

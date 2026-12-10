@@ -1,6 +1,9 @@
 package hostname
 
-import "strings"
+import (
+	"net/netip"
+	"strings"
+)
 
 // Max bounds a claimed host name, in bytes [D: one DNS label's bound
 // (RFC 1035 §2.3.4), so a host's first label always fits, and a whole
@@ -25,6 +28,45 @@ func Valid(h string) bool {
 		for i := 0; i < len(label); i++ {
 			c := label[i]
 			if !('a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || c == '-') {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// MaxDestination bounds a destination's host, in bytes: a DNS name's
+// limit (jump.md §4.2, RFC 1035 §2.3.4).
+const MaxDestination = maxName
+
+// ValidDestination says whether h is a host a direct-tcp or direct-udp
+// OPEN, and the forward request that follows it, may name (jump.md §4.2):
+// an IPv6 literal with no brackets and no zone, or a DNS name of 1 to 253
+// bytes whose labels are 1 to 63 letters, digits, '-' and '_', none
+// starting or ending with '-' (RFC 1035 §2.3.4, RFC 952, RFC 1123 §2.1;
+// '_' because ssh_config permits it in HostName), with a trailing '.'
+// permitted. An IPv4 literal is such a name. It is here, not in channel,
+// because the OPEN's parser and the IPC's (server.md §3.3) must agree,
+// and neither imports the other.
+func ValidDestination(h string) bool {
+	if len(h) == 0 || len(h) > MaxDestination {
+		return false
+	}
+	if strings.ContainsRune(h, ':') {
+		a, err := netip.ParseAddr(h)
+		return err == nil && a.Is6() && a.Zone() == ""
+	}
+	name := strings.TrimSuffix(h, ".")
+	if name == "" {
+		return false
+	}
+	for label := range strings.SplitSeq(name, ".") {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for i := range len(label) {
+			c := label[i]
+			if !('a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || c == '-' || c == '_') {
 				return false
 			}
 		}

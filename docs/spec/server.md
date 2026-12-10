@@ -717,8 +717,8 @@ forward role (§1) for each request and passes the socket on:
    with no other argument, with fd 3 one end of a new socketpair (§3.1's
    kind), an empty environment as for a role (§2.3), and its own
    `Pdeathsig`. On darwin it uses os/exec. It writes the request to fd
-   3: kind (1), port (2, u16 LE), host length n (1), host (n), the
-   fields of `Forward` without the id. The destination is not in argv:
+   3: kind (1), port (2, big-endian as in §3.1), host length n (1),
+   host (n), the fields of `Forward` without the id. The destination is not in argv:
    on a shared host, other users can read argv in `/proc/PID/cmdline`
    [`proc(5)`].
 3. The role parses the request as `ipc.Parse` parses `Forward`, and

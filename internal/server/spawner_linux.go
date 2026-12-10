@@ -106,3 +106,15 @@ func accept(fd int) (int, error) {
 	nfd, _, err := unix.Accept4(fd, unix.SOCK_CLOEXEC|unix.SOCK_NONBLOCK)
 	return nfd, err
 }
+
+// socketKind is a socket's SO_TYPE and SO_DOMAIN, for the check of a
+// forwarded fd (server.md §2.14 step 4).
+func socketKind(fd int) (typ, family int, err error) {
+	if typ, err = unix.GetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_TYPE); err != nil {
+		return 0, 0, err
+	}
+	if family, err = unix.GetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_DOMAIN); err != nil {
+		return 0, 0, err
+	}
+	return typ, family, nil
+}
