@@ -21,7 +21,7 @@ import (
 // §2.1, ssh.md §8).
 type Request struct {
 	Destination string   // host, user@host, or ssh://[user@]host[:port]
-	Args        []string // -o K=V, -p N, -l U, -i F, -F FILE, each as two words
+	Args        []string // -o K=V, -p N, -l U, -i F, -F FILE, -J HOPS, each as two words
 	Agent       byte     // 'A', 'a' or 0, as bootstrap.SSHOptions.Agent
 }
 
@@ -75,6 +75,15 @@ type Resolved struct {
 	UserKnownHosts        []string      // expanded; empty for "none"
 	GlobalKnownHosts      []string
 	ProxyCommand          string // expanded; "" for none
+	// ProxyJump is the jump hosts, in order, with the tokens of their
+	// users and hosts expanded; nil for none or not set (ssh.md §3.10).
+	// More than one hop parses, but the client stops before it
+	// connects (jump.md §3).
+	ProxyJump []Hop
+	// ProxyJumpText is the ProxyJump value in normal form (FormatHops),
+	// before the expansion; "" for none or not set. ssh -G prints the
+	// last hop in this form.
+	ProxyJumpText string
 	// IdentityAgent is as ssh -G prints it: "" when not set, "none",
 	// "SSH_AUTH_SOCK", "$VAR", or a socket path after the expansion
 	// (ssh.md §3.1, §6.1).
@@ -262,8 +271,14 @@ func validName(s, bad string) bool {
 // commandLine applies the options as config lines, before every file
 // (ssh.md §8). -l, -p and -i are User, Port and IdentityFile; the first
 // on the line wins [ssh: checked black-box]. It returns the file of -F.
+//
+// -J V is -o ProxyJump=V at its place, with two more rules [ssh: checked
+// black-box, OpenSSH 10.6p2] (ssh.md §3.10): only one -J, and no -J after
+// a ProxyJump or a ProxyCommand of any value, none too, on the line
+// before it.
 func (z *resolver) commandLine(args []string) (string, error) {
 	file := ""
+	var sawJump, sawProxy bool
 	for i := 0; i < len(args); i += 2 {
 		a := args[i]
 		if len(a) != 2 || a[0] != '-' {
@@ -271,7 +286,7 @@ func (z *resolver) commandLine(args []string) (string, error) {
 		}
 		// bootstrap.ParseSSHOptions has already refused every other
 		// option, with the user's message (ssh.md §8).
-		if !strings.ContainsRune("oplFi", rune(a[1])) {
+		if !strings.ContainsRune("oplFiJ", rune(a[1])) {
 			return "", fmt.Errorf("%q is not an ssh option that mosey takes", a)
 		}
 		if i+1 == len(args) {
@@ -298,6 +313,14 @@ func (z *resolver) commandLine(args []string) (string, error) {
 			if l.key == "user" && len(l.args) == 1 && !validName(l.args[0], badUser) {
 				return "", fmt.Errorf("ssh option -o %q: the user holds a character that ssh refuses", v)
 			}
+		case 'J':
+			if sawJump {
+				return "", errors.New("only one -J is allowed; separate jump hosts with commas")
+			}
+			if sawProxy {
+				return "", errors.New("-J cannot be used with a ProxyCommand given before it")
+			}
+			l = line{keyword: "ProxyJump", key: "proxyjump", args: []string{v}, rest: v}
 		case 'p':
 			l = line{keyword: "Port", key: "port", args: []string{v}}
 		case 'l':
@@ -310,8 +333,18 @@ func (z *resolver) commandLine(args []string) (string, error) {
 		case 'i':
 			l = line{keyword: "IdentityFile", key: "identityfile", args: []string{v}}
 		}
+		sawJump = sawJump || l.key == "proxyjump"
+		sawProxy = sawProxy || l.key == "proxycommand"
 		if err := z.apply("the command line", l, true); err != nil {
 			return "", err
+		}
+		// ssh checks a ProxyJump from the command line as it checks a
+		// destination, whether it is used or not [ssh: checked black-box:
+		// -o ProxyCommand=x -o ProxyJump='a;b' is "invalid hostname"].
+		if l.key == "proxyjump" {
+			if _, err := proxyJump(value{pos: "the command line", args: l.args, rest: l.rest}); err != nil {
+				return "", err
+			}
 		}
 	}
 	return file, nil
@@ -468,11 +501,27 @@ func (z *resolver) apply(pos string, l line, active bool) error {
 }
 
 // set keeps the first value of a directive: first match wins [ssh:
-// ssh_config(5)].
+// ssh_config(5)]. ProxyJump and ProxyCommand compete: "whichever is
+// specified first will prevent later instances of the other from taking
+// effect" [ssh: ssh_config(5)]. A ProxyCommand of any value, none too,
+// stops a later ProxyJump; a ProxyJump with hops stops a later
+// ProxyCommand; ProxyJump none stops only a later ProxyJump [ssh: checked
+// black-box, OpenSSH 10.6p2] (ssh.md §3.10).
 func (z *resolver) set(key string, v value) {
-	if _, ok := z.first[key]; !ok {
-		z.first[key] = v
+	if _, ok := z.first[key]; ok {
+		return
 	}
+	switch key {
+	case "proxyjump":
+		if _, ok := z.first["proxycommand"]; ok {
+			return
+		}
+	case "proxycommand":
+		if j, ok := z.first["proxyjump"]; ok && !strings.EqualFold(jumpValue(j.rest), "none") {
+			return
+		}
+	}
+	z.first[key] = v
 }
 
 // check validates the arguments of a supported directive.
@@ -538,6 +587,8 @@ func check(l line) error {
 		if l.rest == "" {
 			return errors.New("needs a command")
 		}
+	case "proxyjump":
+		return checkProxyJump(l)
 	}
 	return nil
 }
@@ -695,7 +746,28 @@ func (z *resolver) finish(agent byte) (Resolved, error) {
 		// expanded [ssh: checked black-box, OpenSSH 10.6p2].
 		r.HostKeyAlias = lowerASCII(s)
 	}
-	t := z.pathTokens(r)
+	// ProxyJump takes %h, %n, %p and %r, as ProxyCommand does [ssh:
+	// ssh_config(5) TOKENS].
+	pt := tokens{'h': r.HostName, 'n': z.host, 'p': strconv.Itoa(r.Port), 'r': r.User}
+	jump := ""
+	if v, ok := z.first["proxyjump"]; ok {
+		hops, err := proxyJump(v)
+		if err != nil {
+			return Resolved{}, err
+		}
+		if hops != nil {
+			r.ProxyJumpText = FormatHops(hops)
+			// %j is the host of the last hop, as written: no token
+			// expanded, no case changed, and no brackets [ssh: checked
+			// black-box, OpenSSH 10.6p2: ProxyJump u@a:1,v@b:2 gives b,
+			// u@[::1]:22 gives ::1, j%h gives j%h].
+			jump = hops[len(hops)-1].Host
+			if r.ProxyJump, err = expandHops(v.pos, hops, pt); err != nil {
+				return Resolved{}, err
+			}
+		}
+	}
+	t := z.pathTokens(r, jump)
 	ids := z.ids
 	if len(ids) == 0 {
 		for _, d := range defaultIdentities {
@@ -760,7 +832,6 @@ func (z *resolver) finish(agent byte) (Resolved, error) {
 	// print no proxycommand; "none # c" is a command]. ProxyCommand takes
 	// only %h, %n, %p and %r [ssh: ssh_config(5) TOKENS].
 	if v, ok := z.first["proxycommand"]; ok && !strings.EqualFold(v.rest, "none") {
-		pt := tokens{'h': t['h'], 'n': t['n'], 'p': t['p'], 'r': t['r']}
 		if r.ProxyCommand, err = expand(v.rest, pt, nil); err != nil {
 			return Resolved{}, fmt.Errorf("%s: ProxyCommand: %w", v.pos, err)
 		}
@@ -799,14 +870,14 @@ func (z *resolver) user() string {
 
 // pathTokens are the tokens of IdentityFile, IdentityAgent and
 // UserKnownHostsFile [ssh: ssh_config(5) TOKENS]: %%, %C, %d, %h, %i, %j,
-// %k, %L, %l, %n, %p, %r and %u. %j is ProxyJump, which mosey refuses
-// where it applies (ssh.md §3.5), so it is always empty. %i, %l, %L and
+// %k, %L, %l, %n, %p, %r and %u. jump is %j: the host of the last
+// ProxyJump hop as written, or "" (ssh.md §3.3, §3.10). %i, %l, %L and
 // %C are left out when Env does not know the local user ID or host name:
 // they are then an error, not a wrong path.
-func (z *resolver) pathTokens(r Resolved) tokens {
+func (z *resolver) pathTokens(r Resolved, jump string) tokens {
 	t := tokens{
 		'h': r.HostName, 'p': strconv.Itoa(r.Port), 'r': r.User,
-		'n': z.host, 'd': z.env.Home, 'u': z.env.LocalUser, 'j': "", 'k': z.host,
+		'n': z.host, 'd': z.env.Home, 'u': z.env.LocalUser, 'j': jump, 'k': z.host,
 	}
 	if r.HostKeyAlias != "" {
 		t['k'] = r.HostKeyAlias

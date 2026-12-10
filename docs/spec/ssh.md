@@ -127,9 +127,10 @@ type Resolved struct {
 	UserKnownHosts     []string // expanded; empty for "none"
 	GlobalKnownHosts   []string
 	ProxyCommand       string   // expanded; "" for none
-	ProxyJump          []Hop    // §3.10; nil for none or not set. Hop is
-	                            // {User, Host, Port int (0: not given)}
-	ProxyJumpText      string   // as written, for %j; "" for none or not set
+	ProxyJump          []Hop    // §3.10; tokens expanded; nil for none or not set.
+	                            // Hop is {User, Host, Port int (0: not given)}
+	ProxyJumpText      string   // the hops in normal form, before expansion;
+	                            // "" for none or not set
 	IdentityAgent      string   // as ssh -G prints it; "" when not set
 	HostKeyAlias       string   // lower case; "" when not set
 	// The §3.9 values as written, with their +, - or ^; "" when not set.
@@ -445,7 +446,7 @@ cannot use much stack. Its time is O(len(pattern) × len(host)) [derived].
 | `%l` | the local host name, `Env.LocalHost` |
 | `%L` | `%l` up to the first `.` |
 | `%k` | `HostKeyAlias` if set, else the host as typed |
-| `%j` | the `ProxyJump` value as written; empty when it is not set or is `none` (§3.10) |
+| `%j` | the host of the last `ProxyJump` hop, as written; empty when it is not set or is `none` (§3.10) |
 | `%C` | the SHA-1 of `%l%h%p%r%j`, in hex [ssh: checked black-box] |
 
 The path tokens are all of these. `IdentityFile`, `UserKnownHostsFile`
@@ -758,15 +759,53 @@ the jump host is `jump.md`. This section is only the config.
 **The value** [ssh: `ssh_config(5)` `ProxyJump`, `ssh(1)` `-J`]:
 
 - `none` (any case), or one or more hops separated by commas, with no
-  spaces. A hop is `[user@]host[:port]` or `ssh://[user@]host[:port]`,
-  the grammar of a destination (`Request.Destination`). An IPv6 host
-  is in brackets: `[::1]:2202`.
+  spaces. A hop is `[user@]host[:port]` or `ssh://[user@]host[:port]`.
+  The host and the user follow the rules of a destination (§3.2). An
+  IPv6 host is in brackets: `[::1]:2202`.
 - The hops are visited in order. The last hop connects to the
   destination.
-- The user part may not hold `%`: `ProxyJump %r@j%h:%p` is refused at
-  read time [ssh: black-box, "Invalid ProxyJump"]. The host and the
-  port may hold tokens. The parser checks the value with each token in
-  place, then again after expansion at connect time.
+- The host and the user may hold tokens. The port may not:
+  `ProxyJump %r@j%h:%p` and `ProxyJump j:%p` are refused at read time,
+  and `ProxyJump u%h@j` is taken [ssh: black-box, 2026-12-10, "Invalid
+  ProxyJump"]. Each hop is expanded after the split, so a comma from a
+  token does not make a second hop [ssh: black-box, 2026-12-10:
+  `HostName a,b` with `ProxyJump x%h` gives "hostname contains invalid
+  characters"]. The parser checks each hop before and after the
+  expansion.
+
+More black-box facts [ssh: OpenSSH 10.6p2, 2026-12-10]:
+
+- The user is up to the last `@`: `a@b@c` is the user `a@b` at `c`.
+- The port is empty (no port), a number from 1 to 65535 with an
+  optional `+`, or a service name: `a:`, `a:022`, `a:+22` and `a:http`
+  are taken. `a:0`, `::1` and `a:1:2` are refused.
+- `ssh://` takes one trailing `/`. It takes no brackets and no `%`:
+  `ssh://[::1]` and `ssh://j%h` are refused.
+- `ssh -G` prints each hop but the last as written, and the last in
+  normal form: `u@a:22` for `ssh://u@a:022/`, `a:80` for `a:http`,
+  `a` for `[a]`. `ProxyJumpText` is every hop in this normal form.
+- ssh checks the host and the user as for a destination only in `-J`
+  and `-o ProxyJump`. In a file, it takes `ProxyJump a;b`. In a file, it
+  also reads the value as the rest of the line, with its quotes and
+  backslashes kept: `ProxyJump "a b"` is the host `"a b"`.
+- ssh cuts the value at the first `#`, from any source: `-J 'a#b'`,
+  `-o ProxyJump=a#b` and `ProxyJump a#b` in a file all print
+  `proxyjump a`.
+
+mosey refuses a little more than ssh, but only in a value that applies
+(§3.7). In a block that does not apply, it refuses only what ssh
+refuses. Where the value applies, mosey refuses:
+
+- a host or a user that a destination may not hold (§3.2), from a file
+  too;
+- a quote, a backslash or a space in the value from a file;
+- a `#` in the value from any source, `-J` and `-o ProxyJump` too;
+- a host in brackets that holds a bracket, or that is empty (ssh takes
+  `[[a]` and `[]`);
+- one hop `none:`, `[none]` or `ssh://none`. ssh takes it as the host
+  `none`, but prints it as `none`, which means no jump host;
+- a user that starts with `ssh://`, because it prints as the other
+  form.
 
 **First wins, with `ProxyCommand`** [ssh: `ssh_config(5)`: "whichever
 is specified first will prevent later instances of the other from
@@ -792,11 +831,13 @@ Each fact is an agreement test against `ssh -G`:
 | `-J u1@a:2201,[::1]:2202 c` | `proxyjump u1@a:2201,[::1]:2202` |
 | `-o ProxyCommand=none -J a` | error, as above [ssh: `Cannot specify -J with ProxyCommand`, 2026-12-10] |
 | two `-J` | error: `mosey: only one -J is allowed; separate jump hosts with commas` |
+| `-o ProxyJump=b -J a`, also with `-o ProxyJump=none` | error, as for two `-J` [ssh: `Only a single -J option is permitted`, 2026-12-10] |
 | `-F f -J a b`, with `a` defined only in `f` | the hop `a` is resolved from `f` [ssh: black-box, 2026-12-10: a `ProxyCommand` in `f`'s `Host a` block ran for the hop]; the test compares the hop with `ssh -G -F f a` |
 
 So `-J V` is `-o ProxyJump=V` at its place among the options, with two
-more rules: only one `-J`, and an error if a `ProxyCommand` of any
-value, `none` too, came before it on the command line. mosey's own `-J`
+more rules: only one `-J`, with no `-o ProxyJump` before it, and an
+error if a `ProxyCommand` of any value, `none` too, came before it on
+the command line. mosey's own `-J`
 flag counts as the first ssh option (`bootstrap.md` §2).
 
 **Each hop uses its own config** [ssh: `ssh_config(5)`: the
@@ -810,10 +851,13 @@ hop's own `ProxyJump` makes a longer chain, which `jump.md` §3 stops
 with one line. A hop's own `ProxyCommand` is used for the SSH to that
 hop.
 
-**Tokens.** `%j` is the value as written, before expansion [ssh: `ssh -G`
-prints `j%h` unexpanded, and an `IdentityFile /x/%j` stays `/x/%j`].
-`%C` is the SHA-1 of `%l%h%p%r%j`, so a `ProxyJump` changes it, as in
-OpenSSH. For `none`, `%j` is empty.
+**Tokens.** `%j` is the host of the last hop, as written: no token
+expanded, the case kept, and no brackets [ssh: black-box, 2026-12-10,
+from `ssh -G`, which expands `IdentityAgent`: `u@a:1,v@b:2` gives `b`,
+`u@[::1]:22` gives `::1`, `j%h` gives `j%h`]. `ssh_config(5)` says "the
+contents of the ProxyJump option", but ssh does not do that. `%C` is
+the SHA-1 of `%l%h%p%r%j`, so a `ProxyJump` changes it, as in OpenSSH.
+For `none`, `%j` is empty.
 
 ---
 
@@ -1354,6 +1398,7 @@ commit message has the duration and the exec count):
 | `FuzzMatch` (sshconfig) | a pattern and a host | agrees with a reference matcher built on `regexp` |
 | `FuzzExpand` (sshconfig) | a value with tokens | an error, or a result with no `%` sequence left but the `%` of `%%` |
 | `FuzzExpandVars` (sshconfig) | a value with tokens and `${VAR}` | the same errors and result as a second, regexp-based expander |
+| `FuzzProxyJump` (sshconfig) | a `ProxyJump` value | refused, or the hops print in normal form, and the normal form reads back as the same hops and prints the same; each hop is a destination with the same user, host and port; `-J` with the value gives the same text, or an error (§3.10) |
 | `FuzzSplit` (sshconfig) | the arguments of a line | each argument, quoted and split again, gives the same arguments |
 | `FuzzPin` (agent) | a known_hosts file | a key is pinned only when a line that is not `@cert-authority` holds it |
 | `FuzzKexTap` (sshclient) | bytes from a server, read in chunks of any size | no panic; the bytes passed on equal the bytes read; the candidates are exactly those of a reference reader that reads the whole stream at once, so every candidate comes from a packet of type 31 or 33 before the server's message 21; the tap holds at most one packet and 4 candidates |

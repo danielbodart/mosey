@@ -1158,8 +1158,8 @@ true.
 
 - `sshconfig`: the agreement test against `ssh -G` for every
   black-box fact of `ssh.md` §3.10, `%j` and `%C`; a fuzz target for the
-  `ProxyJump` value: it either refuses or gives hops that print back to
-  the same value.
+  `ProxyJump` value: it either refuses, or gives hops that print in
+  normal form, and the normal form reads back as the same hops.
 - `bootstrap`: `-J` as a mosey flag and after `--`; two `-J` refused;
   `-o ProxyCommand=x -J a` and `-o ProxyCommand=none -J a` refused;
   `-J` with no destination refused; `-J a localhost` accepted;

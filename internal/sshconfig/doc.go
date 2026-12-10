@@ -14,8 +14,8 @@
 // all of them and never read ~/.ssh or /etc/ssh.
 //
 // The subset is small on purpose. A directive outside it in a block that
-// applies is an error, not a silent skip: a directive such as ProxyJump
-// or KnownHostsCommand can change the host or the key that is trusted,
+// applies is an error, not a silent skip: a directive such as
+// KnownHostsCommand or CertificateFile can change the key that is trusted,
 // and to ignore it could connect to another host (ssh.md §3.5). The
 // directives that change nothing for a two-line, non-interactive
 // bootstrap are in a table of their own, each with its reason.
@@ -35,6 +35,11 @@
 // lower-cased; and -l, -p and -o on the command line come before the user
 // and the port of the destination, the first of them winning (ssh.md
 // §3.2, §3.3).
+//
+// ProxyJump and -J (G21) are read here as the jump hosts: Resolve gives
+// the hops of the destination, and Request.ForHop the request that
+// resolves one hop with its own config and the file of -F (ssh.md §3.10).
+// What is done with a jump host is jump.md.
 //
 // The config is the user's own file, so it is not attacker input (§5).
 // It is bounded and fuzzed anyway (ssh.md §3.6, §9).

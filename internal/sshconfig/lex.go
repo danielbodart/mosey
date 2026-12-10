@@ -143,7 +143,7 @@ var supported = map[string]bool{
 	"identityfile": true, "identitiesonly": true, "forwardagent": true,
 	"connecttimeout": true, "stricthostkeychecking": true,
 	"userknownhostsfile": true, "globalknownhostsfile": true,
-	"include": true, "proxycommand": true,
+	"include": true, "proxycommand": true, "proxyjump": true,
 	"identityagent": true, "hostkeyalias": true,
 	"kexalgorithms": true, "ciphers": true, "macs": true,
 	"hostkeyalgorithms": true, "pubkeyacceptedalgorithms": true,

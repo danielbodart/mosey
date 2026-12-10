@@ -103,11 +103,26 @@ func TestResolveGivesTheConfigAndItsAlgorithmLists(t *testing.T) {
 // typo in ~/.ssh/config is with ssh -G (ssh.md §3.5).
 func TestResolveRefusesADirectiveOutsideTheSubset(t *testing.T) {
 	env, home := testEnv(t)
+	writeFile(t, filepath.Join(home, ".ssh"), "config", "Host h\n  CertificateFile j\n")
+	_, err := Transport{Env: env}.Resolve(context.Background(), "h", bootstrap.SSHOptions{})
+	var re *bootstrap.ResolveError
+	if !errors.As(err, &re) || !strings.Contains(string(re.Stderr), "CertificateFile") {
+		t.Fatalf("Resolve = %v", err)
+	}
+}
+
+// sshconfig reads ProxyJump, but until the connection through a jump
+// host lands, a host with one is refused, never reached straight.
+func TestAHostWithAJumpHostIsRefusedUntilJumpsAreSupported(t *testing.T) {
+	env, home := testEnv(t)
 	writeFile(t, filepath.Join(home, ".ssh"), "config", "Host h\n  ProxyJump j\n")
 	_, err := Transport{Env: env}.Resolve(context.Background(), "h", bootstrap.SSHOptions{})
 	var re *bootstrap.ResolveError
-	if !errors.As(err, &re) || !strings.Contains(string(re.Stderr), "ProxyJump") {
+	if !errors.As(err, &re) || string(re.Stderr) != "mosey: h: mosey's own SSH does not support ProxyJump yet\n" {
 		t.Fatalf("Resolve = %v", err)
+	}
+	if _, err := (Transport{Env: env}).Resolve(context.Background(), "other", bootstrap.SSHOptions{}); err != nil {
+		t.Fatalf("a host with no jump host: %v", err)
 	}
 }
 

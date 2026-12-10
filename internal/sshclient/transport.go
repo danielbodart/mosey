@@ -62,6 +62,13 @@ func (t Transport) Resolve(_ context.Context, dest string, o bootstrap.SSHOption
 	if err == nil {
 		_, err = algorithmsOf(r)
 	}
+	// sshconfig reads ProxyJump (ssh.md §3.10), but the connection
+	// through a jump host is a later step of G21 slice 1 (jump.md §5,
+	// §7). Until then the host is refused, as it was: to connect straight
+	// to it would ignore the jump host.
+	if err == nil && r.ProxyJump != nil {
+		err = fmt.Errorf("%s: mosey's own SSH does not support ProxyJump yet", r.Host)
+	}
 	if err != nil {
 		return sshconfig.Resolved{}, &bootstrap.ResolveError{Stderr: []byte("mosey: " + err.Error() + "\n"), Err: err}
 	}

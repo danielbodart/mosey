@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -52,7 +53,9 @@ func normalForm(t *testing.T, config string) (string, bool) {
 		}
 		n := len(b.String())
 		b.WriteString(l.keyword)
-		if rawRest[l.key] {
+		// ProxyJump is read from its rest too, as ssh reads it
+		// (jumpValue), so its quotes stay as written.
+		if rawRest[l.key] || l.key == "proxyjump" {
 			// " = " so that a rest that starts with = is not read as
 			// the separator.
 			b.WriteString(" = " + l.rest)
@@ -180,6 +183,59 @@ func FuzzBlockThatCannotApply(f *testing.F) {
 		}
 		if _, alone := run(block); alone == nil {
 			t.Fatalf("the block %q is refused after %q (%v), but not alone", block, config, errw)
+		}
+	})
+}
+
+// FuzzProxyJump: a ProxyJump value is refused, or its hops print back to
+// their normal form, which reads back as the same hops and prints the
+// same (jump.md §18, ssh.md §3.10). Each hop is also a destination of its
+// own with the same user, host and port, and -J with the value gives the
+// same text in Resolved, or an error.
+func FuzzProxyJump(f *testing.F) {
+	for _, s := range []string{
+		"j", "none", "NONE", "u1@a:2201,[::1]:2202", "ssh://u@j:022/", "a:http", "a@b@c", "ssh://u:pw@j", "[a]:2",
+		"j%h", "u%r@j-%n:1", "a,,b", "[[a]", "[]", "fe80::1", "ssh://[::1]", "a;b", "none,a", "a:", "j:%p",
+	} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, v string) {
+		hops, err := ParseProxyJump(v)
+		r, rerr := Resolve(Request{Destination: "dest", Args: []string{"-J", v}}, memEnv(map[string]string{}))
+		if err != nil {
+			if rerr == nil {
+				t.Fatalf("%q is refused (%v), but -J takes it: %+v", v, err, r)
+			}
+			return
+		}
+		if rerr == nil && r.ProxyJumpText != FormatHops(hops) {
+			t.Fatalf("-J %q gave the text %q, the hops print %q", v, r.ProxyJumpText, FormatHops(hops))
+		}
+		if hops == nil {
+			if !strings.EqualFold(v, "none") {
+				t.Fatalf("%q gave no hops", v)
+			}
+			return
+		}
+		// What mosey takes, ssh's own check in a file takes too.
+		if lenient, err := parseHops(v, false); err != nil || !reflect.DeepEqual(lenient, hops) {
+			t.Fatalf("%q: strict %+v, ssh's check %+v %v", v, hops, lenient, err)
+		}
+		s := FormatHops(hops)
+		again, err := ParseProxyJump(s)
+		if err != nil || !reflect.DeepEqual(again, hops) || FormatHops(again) != s {
+			t.Fatalf("%q gave %+v; its normal form %q gives %+v %v", v, hops, s, again, err)
+		}
+		for _, h := range hops {
+			d := Request{}.ForHop(h).Destination
+			user, host, port, err := splitDestination(d)
+			want := ""
+			if h.Port != 0 {
+				want = strconv.Itoa(h.Port)
+			}
+			if err != nil || user != h.User || host != h.Host || port != want {
+				t.Fatalf("the hop %+v is the destination %q: %q %q %q %v", h, d, user, host, port, err)
+			}
 		}
 	})
 }

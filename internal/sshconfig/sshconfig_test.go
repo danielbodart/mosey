@@ -225,7 +225,7 @@ func TestDashAAndDashLowerAOverrideForwardAgent(t *testing.T) {
 }
 
 func TestAnSSHOptionOutsideTheSubsetIsAnError(t *testing.T) {
-	for _, args := range [][]string{{"-J", "x"}, {"-4"}, {"-o", "ProxyJump=x"}, {"-o", "Host=x"}, {"-o", "Include=/x"}, {"-o", "=x"}, {"-p"}, {"-F", "/a", "-F", "/b"}} {
+	for _, args := range [][]string{{"-4"}, {"-o", "KnownHostsCommand=x"}, {"-o", "Host=x"}, {"-o", "Include=/x"}, {"-o", "=x"}, {"-p"}, {"-F", "/a", "-F", "/b"}} {
 		resolveErr(t, map[string]string{}, "h", args...)
 	}
 	// An ignored directive is accepted on the command line (ssh.md §8).
@@ -299,10 +299,10 @@ func TestIncludeDepthIsBounded(t *testing.T) {
 }
 
 func TestAnUnsupportedDirectiveIsAnErrorOnlyInABlockThatApplies(t *testing.T) {
-	config := "Host unix/* vsock/*\n ProxyUseFdpass yes\n HostKeyAlias x\nHost h\n ProxyJump j\n"
+	config := "Host unix/* vsock/*\n ProxyUseFdpass yes\n HostKeyAlias x\nHost h\n CertificateFile j\n"
 	resolve(t, config, "ok")
 	msg := resolveErr(t, map[string]string{"/home/u/.ssh/config": config}, "h")
-	if want := "/home/u/.ssh/config:5: mosey's own SSH does not support ProxyJump"; msg != want {
+	if want := "/home/u/.ssh/config:5: mosey's own SSH does not support CertificateFile"; msg != want {
 		t.Errorf("error %q, want %q", msg, want)
 	}
 	resolveErr(t, map[string]string{"/home/u/.ssh/config": "AddressFamily inet\n"}, "h")
