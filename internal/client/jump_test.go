@@ -245,3 +245,18 @@ func (f recordResolve) Resolve(_ context.Context, dest string, _ bootstrap.SSHOp
 func (f recordResolve) Exec(context.Context, sshconfig.Resolved, bootstrap.ExecRequest) bootstrap.Cmd {
 	panic("not for running")
 }
+
+// The bar's jump host is A as the user typed it, in -J or ProxyJump (the
+// hop's normal form), as the remote mark is B as typed (jump.md §7.6). No
+// route is no jump host.
+func TestTheJumpMarkIsTheJumpHostAsTyped(t *testing.T) {
+	var none *route
+	if m := none.mark(); m != "" {
+		t.Errorf("no route marks %q", m)
+	}
+	b := bootstrap.SSH{Destination: "b"}
+	r := &route{a: hopSSH(b, sshconfig.Hop{User: "u", Host: "a", Port: 2201})}
+	if m := r.mark(); m != "u@a:2201" {
+		t.Errorf("the jump host marks %q, want u@a:2201", m)
+	}
+}

@@ -20,8 +20,8 @@
 // one cell, so that the harness can find the cell under a pixel and see
 // when Shift reached the window. It logs the title bar's height, what
 // the bar shows, the window's mode and each window button's action
-// (bar.go), and the program status mark (status.go). The cells start
-// under the bar.
+// (bar.go), the program status mark (status.go), and which layer of
+// the window's stack shows (layer.go). The cells start under the bar.
 //
 // MOSEYGUI_SCREEN=PATH is a test aid: on each new screen, moseygui writes
 // the screen's text rows to PATH. The headless harness

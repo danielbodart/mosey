@@ -22,6 +22,8 @@
 // (§3.8). The server already
 // applies the allow-list (docs/spec/screen.md §4). The window applies a
 // stricter rule of its own: only printable text, cut to a fixed length.
+// Through a jump host the chain starts with the jump host, which the
+// client names itself: "A › server › shell" (jump.md §7.6).
 // A name in the hop chain ("server › shell") has a stricter rule again:
 // an allow-list of letters, digits, marks and ".-_:" (HopName). So a name
 // cannot fake a hop, a separator or a tick. The app keeps only its

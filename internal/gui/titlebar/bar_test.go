@@ -132,6 +132,44 @@ func TestTheHostIsTheServerThenWhereTheShellIs(t *testing.T) {
 	}
 }
 
+// Through a jump host the bar shows the measured chain "A › B" (jump.md
+// §7.6, §14.3): the jump host leads, then the server, then the shell's
+// host from output, which cannot take the place of either.
+func TestTheJumpHostLeadsTheMeasuredChain(t *testing.T) {
+	cases := []struct {
+		s    State
+		want string
+	}{
+		// Before B's first screen: A and B as the user typed them.
+		{State{Jump: "a", Remote: "b", Here: "blade"}, "a › b"},
+		// B's server measures its own host.
+		{State{Jump: "a", Server: "frisket", Remote: "b"}, "a › frisket"},
+		{State{Jump: "a", Server: "frisket", Remote: "b", Cwd: "file://chase-trusted/x"}, "a › frisket › chase-trusted"},
+		// Output cannot fake the jump host: its name is cleaned.
+		{State{Jump: "a", Server: "frisket", Remote: "b", Cwd: "file://a%20%E2%80%BA%20b/x"}, "a › frisket › ab"},
+		// A control in the client's own text is cleaned as the server's is.
+		{State{Jump: "a\x1b", Server: "frisket"}, "a › frisket"},
+		// No jump host: as before.
+		{State{Server: "frisket", Remote: "b"}, "frisket"},
+	}
+	for _, c := range cases {
+		if got := Host(c.s); got != c.want {
+			t.Errorf("%+v: host %q, want %q", c.s, got, c.want)
+		}
+	}
+}
+
+// A session through a jump host is remote, whatever B's own marks say
+// below root and container.
+func TestASessionThroughAJumpHostIsRemote(t *testing.T) {
+	if k := Bar(State{Jump: "a", Server: "b"}).Kind; k != Remote {
+		t.Errorf("kind %v, want remote", k)
+	}
+	if h := Bar(State{Jump: "a", Server: "b", Cwd: "file://b/home/dan/src", Homes: map[string]string{"b": "/home/dan"}}); h.Subtitle != "a › b · ~/src" {
+		t.Errorf("subtitle %q, want %q", h.Subtitle, "a › b · ~/src")
+	}
+}
+
 func TestAContainerShowsItsHost(t *testing.T) {
 	s := State{
 		Cwd:       "file://toolbx/home/dan",

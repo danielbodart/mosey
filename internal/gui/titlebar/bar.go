@@ -97,6 +97,11 @@ type State struct {
 	Remote string
 	// Here is this machine's host name.
 	Here string
+	// Jump is the jump host the client reached the session through, as
+	// the user typed it, or "" for none (client.JumpMarker, jump.md
+	// §7.6, §14.3). The client made that hop itself, so it is a measured
+	// hop [G20 (4)], as the server's host is.
+	Jump string
 	// App is the program status app that the bar shows before the
 	// title: statusmark.Mark's App, or "" (§3.1, "Program status"). It
 	// is far-side text that statusmark.App made safe; Bar checks it
@@ -185,8 +190,14 @@ func Bar(s State) Header {
 // The server's host comes from the server the client authenticated. The
 // shell's host comes from output, so a program may write any name there,
 // as it may in its prompt. HopName cleans it, so it cannot fake a hop, a
-// separator or a tick. Thus the host part has one " › " or none. A new window opens from the same facts
+// separator or a tick. Thus the host part has one " › " or none after
+// the server. A new window opens from the same facts
 // (internal/gui/newwindow).
+//
+// Through a jump host the measured chain leads: "A › server", then the
+// shell's host as above (jump.md §7.6, §14.3). The client made both hops
+// itself [G20 (4)]. A is the client's own text, cleaned with Text as the
+// server's host is.
 func Host(s State) string {
 	server := ""
 	for _, h := range []string{s.Server, s.Remote, s.Here} {
@@ -195,13 +206,18 @@ func Host(s State) string {
 		}
 	}
 	shell := ShellHost(s)
-	if shell == "" || strings.EqualFold(shell, server) {
-		return server
+	host := server
+	switch {
+	case shell == "" || strings.EqualFold(shell, server):
+	case server == "":
+		host = shell
+	default:
+		host = server + hop + shell
 	}
-	if server == "" {
-		return shell
+	if jump := Text(s.Jump); jump != "" && host != "" {
+		return jump + hop + host
 	}
-	return server + hop + shell
+	return host
 }
 
 // hop goes between the server's host and the shell's, when they differ.
@@ -238,7 +254,7 @@ func kind(s State) Kind {
 		return Root
 	case HopName(s.Container.Name) != "":
 		return Container
-	case s.Remote != "" || s.FarRemote != "":
+	case s.Remote != "" || s.Jump != "" || s.FarRemote != "":
 		return Remote
 	}
 	return Local

@@ -120,29 +120,16 @@ func whiteOver(bg color.NRGBA, a float64) color.NRGBA {
 // barPad is the space above and below the two lines.
 const barPad = unit.Dp(4)
 
-// SetRemote takes the client's own remote fact (client.RemoteMarker):
-// the bar is purple for a remote session (§3.1). The directory line
-// writes the far home as "~", from the grid's Home, which the server
-// measures (docs/spec/screen.md §4.9). For a server that does not, a
-// local session falls back to this user's home; in a remote one the path
-// shows in full. The host and this machine's name are also what the bar
-// shows as the host when the shell names none (titlebar.Host), and where
-// a new window opens (newwindow.go).
-func (w *window) SetRemote(host string) {
-	home, name := w.env.Dirs.Home, w.host.Name
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.remote, w.here = host, name
-	w.homes = titlebar.Homes(host != "", home, name)
-}
-
 // barFacts is the bar's facts for the newest screen. The caller holds
 // w.mu.
 func (w *window) barFacts() titlebar.State {
-	if w.grid == nil {
-		return titlebar.State{Remote: w.remote, Here: w.here}
+	s := titlebar.State{Remote: w.remote, Here: w.here}
+	if w.grid != nil {
+		s = titlebar.StateOf(w.grid, w.homes, w.remote, w.here)
 	}
-	return titlebar.StateOf(w.grid, w.homes, w.remote, w.here)
+	// The measured chain leads (jump.md §7.6, §14.3).
+	s.Jump = w.jump
+	return s
 }
 
 // header is what the bar shows for the newest screen, and the program

@@ -8,7 +8,8 @@
 # The command gets:
 #   - WAYLAND_DISPLAY: the headless sway, one 1280x800 output.
 #   - wtype, grim, swaymsg, and wl-copy and wl-paste (wl-clipboard, a
-#     test tool only) on PATH.
+#     test tool only) on PATH. Also OpenSSH's sshd, ssh-keygen, ssh-agent
+#     and ssh-add, for a throwaway sshd on 127.0.0.1.
 #   - Its own HOME, XDG_RUNTIME_DIR and XDG state, config, data and cache
 #     directories under one temporary directory, so that its mosey
 #     sessions never mix with the user's own. SSH_AUTH_SOCK is unset.
@@ -35,7 +36,7 @@ set -euo pipefail
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 nixout() { nix-build --no-out-link "$root/nix/gui-build.nix" -A "$1" 2>/dev/null; }
 sway=$(nixout sway-unwrapped) wtype=$(nixout wtype) grim=$(nixout grim)
-wlclip=$(nixout wl-clipboard)
+wlclip=$(nixout wl-clipboard) openssh=$(nixout openssh)
 mesa=$(nixout mesa) glvnd=$(nixout libglvnd) vulkan=$(nixout vulkan-loader)
 
 dir=$(mktemp -d "${TMPDIR:-/tmp}/gui-harness.XXXXXX")
@@ -48,7 +49,7 @@ chmod 700 "$dir/run"
 # Wayland and X displays, its agent, its runtime directory) leaks in.
 harness_env=(
   env -i
-  PATH="$dir/tools:$wtype/bin:$grim/bin:$wlclip/bin:$sway/bin:$PATH"
+  PATH="$dir/tools:$wtype/bin:$grim/bin:$wlclip/bin:$openssh/bin:$sway/bin:$PATH"
   TERM="${TERM:-xterm-256color}" LANG=C.UTF-8
   HOME="$dir/home" USER="${USER:-$(id -un)}"
   XDG_RUNTIME_DIR="$dir/run"

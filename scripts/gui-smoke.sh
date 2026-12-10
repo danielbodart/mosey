@@ -10,11 +10,13 @@
 # alternate screen (§3.2), a sixth Ctrl+Shift+V, the clipboard and
 # bracketed paste (§3.3), a seventh the links and the right-click menu
 # (G15, §3.6, §3.3), then a file drop (§3.6), the title bar (§3.1),
-# the states that sway sets (G14), and last Ctrl+Shift+N (§3.6). It saves the screenshots
+# the states that sway sets (G14), Ctrl+Shift+N (§3.6), and last the
+# window's stack through a jump host (jump.md §14.3, §7.6). It saves the screenshots
 # as OUT/moseygui.png, OUT/moseygui-kitty.png, OUT/moseygui-mouse.png,
 # OUT/moseygui-select.png, OUT/moseygui-scroll.png,
 # OUT/moseygui-less.png, OUT/moseygui-paste.png,
 # OUT/moseygui-links.png, OUT/moseygui-drop.png, OUT/moseygui-bar.png,
+# OUT/moseygui-handup.png, OUT/moseygui-jump.png,
 # and for the cursor's shapes OUT/moseygui-cursor-underline.png,
 # OUT/moseygui-cursor-bar.png and OUT/moseygui-cursor-block.png.
 #
@@ -44,8 +46,19 @@ screen="$HARNESS_DIR/screen"
 # the wl-copy that holds the clipboard in the paste check, and dragpid
 # the drag source in the file drop check.
 shiftpid="" copypid="" dragpid="" drop=""
+# sshdpid and agentpid are the throwaway sshd and agent of the jump
+# check.
+sshdpid="" agentpid=""
+
+# stopssh: stop the throwaway sshd and agent.
+stopssh() {
+  [ -z "$sshdpid" ] || kill "$sshdpid" 2>/dev/null || true
+  [ -z "$agentpid" ] || kill "$agentpid" 2>/dev/null || true
+  sshdpid="" agentpid=""
+}
 
 fail() {
+  stopssh
   [ -z "$shiftpid" ] || kill "$shiftpid" 2>/dev/null || true
   [ -z "$copypid" ] || kill "$copypid" 2>/dev/null || true
   [ -z "$dragpid" ] || kill "$dragpid" 2>/dev/null || true
@@ -1275,7 +1288,10 @@ start
 nw="$HARNESS_DIR/new-$n"
 mkdir -p "$nw"
 printf '%s\n' "printf '\\033]7;file://localhost%s\\033\\\\' '$nw'" >"$HARNESS_DIR/here.sh"
-wtype "sh $HARNESS_DIR/here.sh" -k Return
+# The shell goes to the directory too: a login shell whose prompt writes
+# OSC 7 itself (vte.sh in NixOS's /etc/bashrc) then names the same one,
+# and does not take the bar back to where the shell started.
+wtype "cd $nw && sh $HARNESS_DIR/here.sh" -k Return
 waitfor "the bar with this machine's name" grep -qF "subtitle=\"$(uname -n) · $nw\"" "$log"
 waitfor "prompt after the directory script" prompt
 wtype -M ctrl -M shift n -m shift -m ctrl
@@ -1301,4 +1317,136 @@ status=0
 wait "$gui" || status=$?
 [ "$status" -eq 0 ] || fail "moseygui ended with status $status after the new window"
 
-echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, title bar, window buttons, program status, cursor blink, cursor shapes, new window); screenshots in $out"
+# The window's stack (jump.md §14.3): in a window on a, `mosey b` hands
+# up. The window then shows b on top of a, and its bar the measured
+# chain "a › HOST", where HOST is the name b's server measures. When b
+# ends, a shows again, and the command on a exits with b's status: 0,
+# as mosey's own when the shell exits (bootstrap.md §10). Then
+# `moseygui -J a b` shows the same chain (§7.6). a and b are one
+# throwaway sshd on 127.0.0.1 under two names, as in the e2e tests
+# (internal/e2e/jump_ssh_test.go). Its sessions get the harness's own
+# HOME and XDG_RUNTIME_DIR, so the harness stops them at its end, and the
+# far shell reads no profile (internal/testkit/sshdtest). Hand-up needs
+# the session to a to forward the agent (§14.1 step 4), so a throwaway
+# agent holds the throwaway user key. Each session keeps its own title,
+# screen and scrollback (§14.3): a and b each set a title, b prints
+# only-on-b, and after the pop the window shows a's title and screen,
+# and a search of a's scrollback does not find only-on-b. Each session
+# is a new one (-new): the Ctrl+Shift+N check leaves its first window's
+# session detached, and a and b are the same server, so without -new
+# they would attach to it, a login shell whose prompt sets the title.
+far="$HARNESS_DIR/far"
+mkdir -p "$far"
+ssh-keygen -q -t ed25519 -N '' -C mosey-harness -f "$far/host"
+ssh-keygen -q -t ed25519 -N '' -C mosey-harness -f "$far/user"
+printf '%s\n' '#!/bin/sh' '[ $# -eq 0 ] && exec /bin/sh -i' 'exec /bin/sh "$@"' >"$far/plainsh"
+chmod +x "$far/plainsh"
+agent="$far/agent.sock"
+ssh-agent -D -a "$agent" >/dev/null 2>&1 &
+agentpid=$!
+# agentup: the agent answers. ssh-add -l exits 1 for an agent with no
+# keys, and 2 when it cannot reach one.
+agentup() {
+  local st=0
+  SSH_AUTH_SOCK="$agent" ssh-add -l >/dev/null 2>&1 || st=$?
+  [ "$st" -ne 2 ]
+}
+gui=$agentpid waitfor "the throwaway agent" agentup
+SSH_AUTH_SOCK="$agent" ssh-add -q "$far/user" 2>/dev/null || fail "ssh-add of the throwaway key"
+# sshd wants its own path in full. A port can be taken: then sshd ends,
+# and another is tried.
+sshd=$(command -v sshd)
+listening() { (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; }
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  port=$((20000 + RANDOM % 40000))
+  printf '%s\n' "Port $port" "ListenAddress 127.0.0.1" "HostKey $far/host" \
+    "PidFile $far/sshd.pid" "AuthorizedKeysFile $far/user.pub" \
+    "PasswordAuthentication no" "KbdInteractiveAuthentication no" \
+    "StrictModes no" "UsePAM no" "AllowAgentForwarding yes" \
+    "AllowTcpForwarding no" "X11Forwarding no" \
+    "SetEnv HOME=$HOME XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR XDG_STATE_HOME=$XDG_STATE_HOME __NIXOS_SET_ENVIRONMENT_DONE=1 PATH=$bin:$PATH SHELL=$far/plainsh" \
+    >"$far/sshd_config"
+  "$sshd" -t -f "$far/sshd_config" || fail "sshd refuses the throwaway config"
+  "$sshd" -D -f "$far/sshd_config" -E "$far/sshd.log" &
+  sshdpid=$!
+  until listening || ! kill -0 "$sshdpid" 2>/dev/null; do sleep 0.05; done
+  listening && break
+  wait "$sshdpid" 2>/dev/null || true
+  sshdpid=""
+done
+[ -n "$sshdpid" ] || fail "the throwaway sshd did not listen"
+printf '[127.0.0.1]:%s %s\n' "$port" "$(cat "$far/host.pub")" >"$far/known_hosts"
+printf '%s\n' "Host a b" "  HostName 127.0.0.1" "  Port $port" "  User $USER" \
+  "  IdentityFile $far/user" "  IdentitiesOnly yes" "  IdentityAgent SSH_AUTH_SOCK" \
+  "  ForwardAgent yes" "  UserKnownHostsFile $far/known_hosts" \
+  "  GlobalKnownHostsFile /dev/null" "  StrictHostKeyChecking yes" >"$far/ssh_config"
+here=$(uname -n)
+# subtitle TEXT: the bar's newest second line starts with TEXT.
+subtitle() { grep 'keylog: bar title=' "$log" | tail -1 | grep -qF "subtitle=\"$1"; }
+# ontop N: the window showed layer N last: 1 is the session that the
+# window started, 2 the first hand-up's (cmd/moseygui/layer.go).
+ontop() { [ "$(grep 'keylog: session shown ' "$log" | tail -1 | sed 's/.*keylog: //')" = "session shown layer=$1" ]; }
+
+log="$out/moseygui-handup.log"
+rm -f "$screen"
+env SSH_AUTH_SOCK="$agent" MOSEYGUI_KEYLOG=1 MOSEYGUI_SCREEN="$screen" SHELL=/bin/sh \
+  "$bin/moseygui" -predict never -remote "$bin/mosey" -new -- -F "$far/ssh_config" a 2>"$log" &
+gui=$!
+waitfor "a's prompt" prompt
+waitfor "keyboard focus on a" ready
+waitfor "a's bar" subtitle "$here"
+if subtitle "a › "; then fail "a's bar shows a jump host"; fi
+wtype "printf '\\033]0;title-a\\007'" -k Return
+waitfor "a's title" topis "title-a"
+waitfor "a's prompt after its title" prompt
+wtype "mosey -new b" -k Return
+waitfor "b shown on top of a" ontop 2
+waitfor "the chain in b's bar" subtitle "a › $here"
+waitfor "b's prompt" prompt
+wtype "printf '\\033]0;title-b\\007'; echo only-on-b" -k Return
+waitfor "b's title" topis "title-b"
+waitfor "b's output" line "only-on-b"
+# Ctrl+Shift+N on b opens no window until it can go through a (jump.md
+# §7.6, §14.4): b is the name that a resolves.
+wtype -M ctrl -M shift n -m shift -m ctrl
+waitfor "the new window refused on b" counted 'new window refused jump="a"$' 1
+counted 'new window args=' 1 && fail "Ctrl+Shift+N on b started a window"
+grim "$out/moseygui-handup.png"
+wtype "exit" -k Return
+waitfor "a shown again" ontop 1
+waitfor "a's bar again" subtitle "$here"
+waitfor "a's title again" topis "title-a"
+waitfor "a's prompt after b" prompt
+if line "only-on-b"; then fail "a's screen shows b's output"; fi
+# nomatch: the last search line is the search for only-on-b, and it
+# found no match in a's screen and scrollback.
+nomatch() { grep 'keylog: find ' "$log" | tail -1 | grep -F 'find text="only-on-b" ' | grep -qF ' match=false '; }
+wtype -M ctrl -M shift f -m shift -m ctrl
+waitfor "the search open on a" counted 'find open$' 1
+wtype "only-on-b"
+waitfor "no only-on-b in a's scrollback" nomatch
+wtype -k Escape
+waitfor "the search closed on a" counted 'find closed$' 1
+wtype "echo b-said-\$?" -k Return
+waitfor "b's status on a" line "b-said-0"
+wtype "exit" -k Return
+status=0
+wait "$gui" || status=$?
+[ "$status" -eq 0 ] || fail "moseygui ended with status $status after the hand-up"
+
+log="$out/moseygui-jump.log"
+rm -f "$screen"
+env SSH_AUTH_SOCK="$agent" MOSEYGUI_KEYLOG=1 MOSEYGUI_SCREEN="$screen" SHELL=/bin/sh \
+  "$bin/moseygui" -predict never -remote "$bin/mosey" -new -J a -- -F "$far/ssh_config" b 2>"$log" &
+gui=$!
+waitfor "b's prompt through a" prompt
+waitfor "keyboard focus on b" ready
+waitfor "the chain in the bar of -J a b" subtitle "a › $here"
+grim "$out/moseygui-jump.png"
+wtype "exit" -k Return
+status=0
+wait "$gui" || status=$?
+[ "$status" -eq 0 ] || fail "moseygui ended with status $status after -J a b"
+stopssh
+
+echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, title bar, window buttons, program status, cursor blink, cursor shapes, new window, hand-up, -J); screenshots in $out"

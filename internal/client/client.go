@@ -185,10 +185,12 @@ func Run(ctx context.Context, o Options) error {
 		s.AddressChanged = route.moved
 		route.keep(ctx)
 	}
-	if o.Painter == nil {
-		// The terminal client runs its session at the bottom of a stack,
-		// which a hand-up pushes B onto (jump.md §14.3). A window keeps
-		// its own (gui-and-platforms.md).
+	if _, layered := o.Painter.(Layered); o.Painter == nil || layered {
+		// The client runs its session at the bottom of a stack, which a
+		// hand-up pushes B onto (jump.md §14.3). The terminal client's
+		// sessions share the terminal; a window gives each its own layer.
+		// A painter with no layers has no place to draw B, so it offers
+		// no hand-up and a `mosey B` on A nests.
 		st := newStack(o.Terminal, o.Log)
 		s.handUps = newHandUps(st, o, colors, caps)
 		err = st.run(ctx, sessionOnStack{s})
@@ -317,6 +319,7 @@ func connect(ctx context.Context, o Options, route *route, colors screen.Colors,
 		Name:         line.Name,
 		Destination:  where(o.SSH),
 		Remote:       remoteMark(o.SSH),
+		Jump:         route.mark(),
 		Reconnect:    reconnector(o, route, line.SessionID, colors),
 		CloseIfIdle:  o.CloseIfIdle,
 		Jumped:       route != nil,

@@ -402,6 +402,16 @@ func (r *route) udpTo(ctx context.Context, line bootstrap.CredentialLine, cfg ss
 	return f.To(), f, nil
 }
 
+// mark is the jump host that the bar shows before B (jump.md §7.6,
+// §14.3): A as the user typed it, for -J, ProxyJump and a hand-up alike,
+// as Session.Remote is B as typed. With no route it is "".
+func (r *route) mark() string {
+	if r == nil {
+		return ""
+	}
+	return where(r.a)
+}
+
 // explain is err, a failed bootstrap, for the user. When a stream to B
 // failed, the reason is the whole message, in one line (jump.md §9):
 // "A cannot find HOST", not "ssh to B failed". With no route it is err.

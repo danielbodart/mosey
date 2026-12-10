@@ -102,7 +102,10 @@ func (p *namePainter) Resize(int, int) {}
 // on each resize and on draw, records what it reads, and ends when the
 // test sends its end, or detaches as Session.Run does.
 type fakeStacked struct {
-	name    string
+	name string
+	// paint, if set, is the session's own painter, a window's layer, in
+	// place of a namePainter on the terminal.
+	paint   Painter
 	end     chan error
 	draw    chan struct{}
 	resizes atomic.Int32
@@ -115,7 +118,11 @@ func newFakeStacked(name string) *fakeStacked {
 }
 
 func (f *fakeStacked) run(ctx context.Context, v *stackView) error {
-	p := v.gate(&namePainter{name: f.name, w: v})
+	inner := Painter(&namePainter{name: f.name, w: v})
+	if f.paint != nil {
+		inner = f.paint
+	}
+	p := v.gate(inner)
 	if err := v.Raw(); err != nil {
 		return err
 	}
@@ -684,4 +691,153 @@ func TestARejoinDuringAConnectThatFailsGetsUnknown(t *testing.T) {
 		}
 		h.finish(t)
 	})
+}
+
+// fakeWindow is a window's painter (Layered): one layer for each session,
+// and a record of which layer it showed, in order, and with which marks
+// ("remote through jump") it showed it.
+type fakeWindow struct {
+	mu     sync.Mutex
+	shown  *fakeLayer
+	shows  []string
+	marked []string
+	made   int
+}
+
+// fakeLayer is one session's layer of a fakeWindow: its frames, and the
+// marks its session gave it.
+type fakeLayer struct {
+	w            *fakeWindow
+	name         string
+	frames       int
+	remote, jump string
+}
+
+var (
+	_ Layered      = (*fakeLayer)(nil)
+	_ RemoteMarker = (*fakeLayer)(nil)
+	_ JumpMarker   = (*fakeLayer)(nil)
+)
+
+func (l *fakeLayer) Render(*screen.Grid) error {
+	l.w.mu.Lock()
+	defer l.w.mu.Unlock()
+	l.frames++
+	return nil
+}
+func (l *fakeLayer) Invalidate()     {}
+func (l *fakeLayer) Enter() error    { return nil }
+func (l *fakeLayer) Leave() error    { return nil }
+func (l *fakeLayer) Resize(int, int) {}
+
+func (l *fakeLayer) SetRemote(host string) {
+	l.w.mu.Lock()
+	defer l.w.mu.Unlock()
+	l.remote = host
+}
+
+func (l *fakeLayer) SetJump(host string) {
+	l.w.mu.Lock()
+	defer l.w.mu.Unlock()
+	l.jump = host
+}
+
+// Layer is a new layer, named L1, L2 and so on.
+func (l *fakeLayer) Layer() Layered {
+	w := l.w
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.made++
+	return &fakeLayer{w: w, name: "L" + string(rune('0'+w.made))}
+}
+
+func (l *fakeLayer) Show() {
+	l.w.mu.Lock()
+	defer l.w.mu.Unlock()
+	l.w.shown = l
+	l.w.shows = append(l.w.shows, l.name)
+	l.w.marked = append(l.w.marked, l.remote+" through "+l.jump)
+}
+
+// showing is the name of the layer the window shows, and every layer it
+// showed, in order.
+func (w *fakeWindow) showing() (string, []string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	name := ""
+	if w.shown != nil {
+		name = w.shown.name
+	}
+	return name, slices.Clone(w.shows)
+}
+
+// framesOf is how many frames l got.
+func (l *fakeLayer) framesOf() int {
+	l.w.mu.Lock()
+	defer l.w.mu.Unlock()
+	return l.frames
+}
+
+// In a window each session of the stack draws on a layer of its own, and
+// the window shows the top's (jump.md §14.3): a push shows B's layer, A
+// goes on drawing into its own hidden one, and B's end shows A's again.
+// Nothing reaches the terminal, which only gives the keys and the size.
+func TestAWindowShowsTheTopsLayerAndTheOneUnderItAfterAPop(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		win := &fakeWindow{}
+		a := &fakeLayer{w: win, name: "A"}
+		h := &stackHarness{term: newStackTerm(), a: newFakeStacked("A"), done: make(chan error, 1)}
+		h.a.paint = a
+		h.st = newStack(h.term, nil)
+		go func() { h.done <- h.st.run(t.Context(), h.a) }()
+		synctest.Wait()
+		if name, _ := win.showing(); name != "A" {
+			t.Fatalf("the window shows %q, want A", name)
+		}
+
+		bLayer := a.Layer().(*fakeLayer)
+		b := newFakeStacked("B")
+		b.paint = bLayer
+		if err := h.pushOn(h.topView(), b, handup.ID{1}, &fakeHandupStream{}); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if name, _ := win.showing(); name != "L1" {
+			t.Fatalf("after the push the window shows %q, want B's layer", name)
+		}
+		before := a.framesOf()
+		h.a.draw <- struct{}{}
+		synctest.Wait()
+		if a.framesOf() != before+1 {
+			t.Error("A's frame under B did not reach A's own layer")
+		}
+		if name, _ := win.showing(); name != "L1" {
+			t.Errorf("a frame of A under B showed %q", name)
+		}
+
+		b.ends(nil)
+		name, shows := win.showing()
+		if name != "A" || !slices.Equal(shows, []string{"A", "L1", "A"}) {
+			t.Errorf("the window shows %q after B's end, and showed %q, want A, and A, B, A", name, shows)
+		}
+		if got := h.term.written(); got != "" {
+			t.Errorf("the terminal got %q from a window's layers", got)
+		}
+		h.finish(t)
+	})
+}
+
+// A terminal's painter has no layers: a hand-up's B draws on the terminal,
+// through the stack's gate.
+func TestATerminalHasNoLayerForB(t *testing.T) {
+	if p := layerOf(nil); p != nil {
+		t.Errorf("the terminal client got the layer %v", p)
+	}
+	if p := layerOf(&namePainter{}); p != nil {
+		t.Errorf("a painter with no layers gave %v", p)
+	}
+	win := &fakeWindow{}
+	if p, ok := layerOf(&fakeLayer{w: win, name: "A"}).(*fakeLayer); !ok || p.name != "L1" {
+		t.Errorf("a window gave %v, want a new layer", p)
+	}
 }

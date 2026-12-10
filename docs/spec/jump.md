@@ -603,11 +603,16 @@ connection itself is silent for `SilentAfter`, R3 resumes B as usual
 
 ### 7.6 What the client shows
 
-- In slice 1 the remote mark (`screen.md` §8.8) is B, as without a
-  jump. `newwindow.Facts.Remote` reads the mark as one host, so the
-  chain `A › B` comes with slice 2 (§14.3, §14.4). The client measured
-  both hops [G20 (4)]. The relay claim of G20 (4) (FARREMOTE) stays
-  only for nesting.
+- The remote mark (`screen.md` §8.8) is B, as without a jump.
+  moseygui's bar shows the chain `A › B` (§14.3): A as the user typed
+  it in `-J`, `ProxyJump` or the command line to A, then B's host as
+  B's server measures it. The client measured both hops [G20 (4)]. The
+  relay claim of G20 (4) (FARREMOTE) stays only for nesting.
+  `newwindow.Facts.Remote` reads the mark as one host, so Ctrl+Shift+N
+  through the chain comes with §14.4. Until §14.4 lands, Ctrl+Shift+N in
+  a window whose top is through a jump host opens no window and logs
+  why. B's name is the one that A resolves, so a window that started B
+  from the client could reach another machine.
 - No UDP notice is printed for B: B's UDP goes through A. The notice of
   `bootstrap.md` §7.2 still applies to A's own UDP when A has a
   `ProxyCommand`.
@@ -1050,7 +1055,11 @@ One window, or one terminal client, has a stack of sessions [G21 (1)].
   §3.2), search, title and marks. Pop draws the next session's grid in
   full.
 - **The frame** shows the measured chain: `A › B`. The client measured
-  both hops [G20 (4)].
+  both hops [G20 (4)]. In moseygui each session draws on a layer of its
+  own (`client.Layered`). The stack tells the window which layer is the
+  top, and the window shows that layer's grid, title and marks. A layer
+  under the top goes on taking its session's screens, so a pop shows it
+  whole at once.
 - **The terminal client** does the same on the local tty. On push and
   pop it draws the new top's screen in full, and sets the remote mark
   (`screen.md` §8.8) for the new top.

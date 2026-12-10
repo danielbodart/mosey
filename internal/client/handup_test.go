@@ -211,6 +211,9 @@ type handupOptions struct {
 	// reconnect gives the session to A an R3 (bootstrap.md §9.2.2) that
 	// resumes it on a new socket, as a new bootstrap would.
 	reconnect bool
+	// window, if set, is the session to A's painter: a window's layer
+	// (§14.3).
+	window *fakeLayer
 }
 
 // newUserKey is a throwaway user key.
@@ -302,6 +305,9 @@ func newHandupWorld(t *testing.T, o handupOptions) *handupWorld {
 		Log:      log,
 		Stderr:   io.Discard,
 		Upload:   UploadNo,
+	}
+	if o.window != nil {
+		w.session.Painter, opts.Painter = o.window, o.window
 	}
 	w.session.handUps = newHandUps(w.stack, opts, screen.Colors{}, w.session.Capabilities)
 	w.session.handUps.connect = o.connect
@@ -743,6 +749,50 @@ func TestAHandupPushesBAndPopsBackToA(t *testing.T) {
 			if !w.stack.isTop(w.session.view) {
 				t.Error("A is not the top again")
 			}
+		}
+	})
+}
+
+// In a window, B draws on a layer of its own, which the window shows
+// while B is the top, with the chain a › b in its bar: the client made
+// both hops. When B ends, A's layer shows again (jump.md §14.3, §7.6).
+func TestAHandupInAWindowShowsBsLayerThroughAAndThenAAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ag := startFakeAgent(t)
+		win := &fakeWindow{}
+		aLayer := &fakeLayer{w: win, name: "A"}
+		w := newHandupWorld(t, handupOptions{agent: ag, user: ag.key, window: aLayer})
+		a := w.ask("b")
+		a.started(t)
+		w.waitFor("B's layer shown", func() bool { name, _ := win.showing(); return name == "L1" })
+		win.mu.Lock()
+		b := win.shown
+		remote, jump := b.remote, b.jump
+		win.mu.Unlock()
+		if remote != "b" || jump != "a" {
+			t.Errorf("B's layer is marked %q through %q, want b through a", remote, jump)
+		}
+		win.mu.Lock()
+		remote, jump = aLayer.remote, aLayer.jump
+		win.mu.Unlock()
+		if remote != "a" || jump != "" {
+			t.Errorf("A's layer is marked %q through %q, want a with no jump host", remote, jump)
+		}
+		w.endB()
+		if st, err := w.exit(a); err != nil || st != 0 {
+			t.Errorf("B's status: %d, %v", st, err)
+		}
+		w.waitFor("A's layer shown again", func() bool { name, _ := win.showing(); return name == "A" })
+		if _, shows := win.showing(); !slices.Equal(shows, []string{"A", "L1", "A"}) {
+			t.Errorf("the window showed %q, want A, B, A", shows)
+		}
+		// Each layer had its marks when it showed, so no frame drew B's
+		// bar as a local session with no chain [G20 (4)].
+		win.mu.Lock()
+		marked := slices.Clone(win.marked)
+		win.mu.Unlock()
+		if want := []string{"a through ", "b through a", "a through "}; !slices.Equal(marked, want) {
+			t.Errorf("the window showed the layers marked %q, want %q", marked, want)
 		}
 	})
 }

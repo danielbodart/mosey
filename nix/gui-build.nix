@@ -52,4 +52,8 @@ in
   # primary selection with them (Dan, 2026-12-01). A test tool only: it
   # does not go into moseygui or the release.
   inherit (pkgs) wl-clipboard;
+  # sshd, ssh-keygen, ssh-agent and ssh-add: the harness's jump host and
+  # destination are a throwaway sshd on 127.0.0.1, with a throwaway agent
+  # (jump.md §18). A test tool only.
+  inherit (pkgs) openssh;
 }

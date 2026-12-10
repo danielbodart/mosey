@@ -25,7 +25,6 @@ import (
 	"github.com/danielbodart/mosey/internal/gui/keys"
 	"github.com/danielbodart/mosey/internal/gui/scrollback"
 	"github.com/danielbodart/mosey/internal/gui/theme"
-	"github.com/danielbodart/mosey/internal/gui/titlebar"
 	"github.com/danielbodart/mosey/internal/screen"
 	"github.com/danielbodart/mosey/internal/terminal"
 	"github.com/danielbodart/mosey/internal/userenv"
@@ -105,26 +104,27 @@ type window struct {
 	glideCost glideCost
 
 	mu sync.Mutex
-	// grid is the newest screen; cols and rows are the window's size in
-	// cells. Both are shared between the session's goroutine and the
-	// window's.
-	grid       *screen.Grid
+	// sessionView is the view of the session that shows: the top of the
+	// stack (layer.go). Its grid is the newest screen, and its history
+	// the session's own scrollback (§3.2): the session's goroutine adds
+	// to it on each Render, and the window's scrolls it. The window's
+	// goroutine uses its find, the search, under mu, because a search
+	// reads the history.
+	sessionView
+	// cols and rows are the window's size in cells, shared between the
+	// sessions' goroutines and the window's.
 	cols, rows int
-	title      string
-	// history is the window's own scrollback (§3.2). The session's
-	// goroutine adds to it on each Render, and the window's scrolls it.
-	// find is the search in it. The window's goroutine uses find, under
-	// mu, because a search reads the history.
-	history scrollback.Scrollback
-	find    scrollback.Finder
-	// wrapUntil is when the search bar stops showing "wrapped", after a
-	// step that went round an end (§3.2).
-	wrapUntil time.Time
-	// remote is the client's own remote fact: the host as the user typed
-	// it, or "" for this machine. here is this machine's name, and homes
-	// the homes that the directory line knows (SetRemote in bar.go).
-	remote, here string
-	homes        map[string]string
+	// shown is the layer that shows, and shownSeq counts its changes
+	// (followShown). named is the program's title that the window was
+	// last named with.
+	shown    *layer
+	shownSeq uint64
+	named    string
+	// layers is the number of the newest layer (layer.go).
+	layers int
+	// followed is the shownSeq that the event loop has followed. Only
+	// the event loop's goroutine uses it.
+	followed uint64
 	// desk is the desktop's settings (desktop.Default until the settings
 	// portal gives them, settings_linux.go). buttonsForced says that
 	// MOSEYGUI_BUTTONS set the buttons, so the portal's layout does not
@@ -136,20 +136,15 @@ type window struct {
 	// host is what main read about this machine and this process: the
 	// name that SetRemote makes here, and the file a new window runs.
 	host userenv.Host
-	// status is the program status that the window shows (status.go),
-	// under mu.
-	status statusState
 	// active is the time of the last key, paste, new output or focus:
 	// the cursor's blink starts again from it (internal/gui/blink).
 	active time.Time
 }
 
 var (
-	_ app.Frontend        = (*window)(nil)
-	_ terminal.Terminal   = (*window)(nil)
-	_ terminal.Colorer    = (*window)(nil)
-	_ client.Painter      = (*window)(nil)
-	_ client.RemoteMarker = (*window)(nil)
+	_ app.Frontend      = (*window)(nil)
+	_ terminal.Terminal = (*window)(nil)
+	_ terminal.Colorer  = (*window)(nil)
 )
 
 // Colors is the theme's colours, which the client sends to the server on
@@ -228,7 +223,9 @@ func (w *window) textSize() unit.Sp { return unit.Sp(w.zoom.Size()) }
 
 // Open opens the window and waits for its first frame. app.Main calls it
 // only for a session, after -h, -list and the other commands that print
-// and end, so those never open a window.
+// and end, so those never open a window. The painter is the layer of the
+// session that the user started, the bottom of the window's stack
+// (layer.go), and shows from the start.
 func (w *window) Open() (terminal.Terminal, client.Painter, error) {
 	faces, err := fonts()
 	if err != nil {
@@ -244,8 +241,12 @@ func (w *window) Open() (terminal.Terminal, client.Painter, error) {
 	if err := watchDesktop(w.env, w.setDesktop); err != nil {
 		keylogf("desktop settings: %v", err)
 	}
+	base := &layer{w: w, n: 1}
+	w.mu.Lock()
+	w.shown, w.layers = base, 1
+	w.mu.Unlock()
 	<-w.sized
-	return w, w, nil
+	return w, base, nil
 }
 
 // The terminal half: what the session reads the keys and the size from.
@@ -266,48 +267,6 @@ func (w *window) Size() (int, int, error) {
 func (w *window) Resized() <-chan struct{} { return w.resized }
 func (w *window) Raw() error               { return nil }
 func (w *window) Restore() error           { return nil }
-
-// The painter half: what the session draws with.
-
-// Render takes a new screen and asks for a frame.
-func (w *window) Render(g *screen.Grid) error {
-	w.mu.Lock()
-	if w.grid == nil || !w.grid.Equal(g) {
-		// New output starts the cursor's blink again, as a key does.
-		w.active = time.Now()
-	}
-	w.grid = g.Clone()
-	// Each history line goes into the window's own history once, by
-	// number (§3.2). The clone's lines are the screen state's, which it
-	// never writes again.
-	w.history.Update(w.grid)
-	if w.grid.Modes.AltScreen {
-		// The alternate screen has no history to scroll back to.
-		w.history.Bottom()
-	}
-	// The window's name is the bar's top line, made safe to draw: the
-	// remote program sets it (§3.8).
-	title := titlebar.Text(g.Title)
-	w.mu.Unlock()
-	writeScreen(g)
-	if title != w.title {
-		w.title = title
-		name := "mosey"
-		if title != "" {
-			name = title
-		}
-		w.w.Option(gioapp.Title(name))
-	}
-	// The program status mark (status.go).
-	w.statusUpdate()
-	w.w.Invalidate()
-	return nil
-}
-
-func (w *window) Invalidate()     {} // every frame draws everything
-func (w *window) Enter() error    { return nil }
-func (w *window) Leave() error    { return nil }
-func (w *window) Resize(int, int) {}
 
 // loop is the window's event loop.
 func (w *window) loop() {
@@ -351,6 +310,7 @@ func (w *window) loop() {
 			start := time.Now()
 			gtx := gioapp.NewContext(&ops, e)
 			w.scale = gtx.Metric.PxPerDp
+			w.followShown()
 			w.input(gtx, &tag)
 			w.pointerInput(gtx, &tag)
 			w.clipboardWork(gtx, &tag)

@@ -42,19 +42,28 @@ type statusState struct {
 // on each change of the focus.
 func (w *window) statusUpdate() {
 	w.mu.Lock()
-	var rs []screen.StatusRecord
-	if w.grid != nil {
-		rs = w.grid.Status
-	}
-	s := &w.status
-	m := s.watch.Mark(rs, s.focus)
-	changed := m != s.mark
-	s.mark = m
+	changed := w.updateStatus(w.status.focus)
 	w.mu.Unlock()
 
 	if changed {
 		w.w.Invalidate()
 	}
+}
+
+// updateStatus takes the newest records of v's screen, and focus, and
+// makes the mark that they ask for. It says whether the mark changed. A
+// session under the top of the stack has no focus: it is not seen
+// (layer.go). The caller holds the window's mu.
+func (v *sessionView) updateStatus(focus bool) bool {
+	var rs []screen.StatusRecord
+	if v.grid != nil {
+		rs = v.grid.Status
+	}
+	s := &v.status
+	m := s.watch.Mark(rs, focus)
+	changed := m != s.mark
+	s.mark = m
+	return changed
 }
 
 // The mark's size and colours. The mark is a circle of markDp, as tall

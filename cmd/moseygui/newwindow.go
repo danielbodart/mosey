@@ -30,6 +30,17 @@ func (w *window) newWindowKey(e key.Event) bool {
 // gives from the newest screen. The window does not wait for it.
 func (w *window) openWindow() {
 	w.mu.Lock()
+	if jump := w.jump; jump != "" {
+		w.mu.Unlock()
+		// The top is B, reached through the jump host A, and its name
+		// is the one A's DNS resolves (G21 (2)). A window that started
+		// B straight from here could reach another machine of that
+		// name. The new window through the chain is jump.md §14.4;
+		// until it lands, the key opens no window.
+		keylogf("new window refused jump=%q", jump)
+		log.Printf("moseygui: opening a new window: the session is through the jump host %s, and a new window through a jump host is not done yet (jump.md §14.4)", jump)
+		return
+	}
 	f := newwindow.Facts{Remote: w.remote, Here: w.here}
 	if w.grid != nil {
 		f.Cwd, f.Container, f.FarRemote, f.Server = w.grid.Cwd, w.grid.Container.Name, w.grid.FarRemote, w.grid.Host

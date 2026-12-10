@@ -58,6 +58,57 @@ func markRemote(p Painter, host string) {
 	}
 }
 
+// JumpMarker is a Painter that shows the jump host the client reached
+// the session through, before the session's own host: moseygui's bar
+// shows the chain "A › B" (jump.md §7.6, §14.3). The client made both
+// hops itself, so both are measured facts [G20 (4)]; nothing the far
+// side prints can set them.
+type JumpMarker interface {
+	// SetJump is called once, before the first Render. host is
+	// Session.Jump: "" for a session with no jump host.
+	SetJump(host string)
+}
+
+// markJump gives p the jump host, if p shows it.
+func markJump(p Painter, host string) {
+	if m, ok := p.(JumpMarker); ok {
+		m.SetJump(host)
+	}
+}
+
+// Layered is a Painter with a surface of its own, a window, that keeps
+// one layer for each session of the client's stack (jump.md §14.3): each
+// session keeps its own grid, scrollback, search, title and marks, and
+// the window shows the top's. The terminal client has no such painter:
+// its sessions share the one terminal, through the stack's gate.
+type Layered interface {
+	Painter
+	// Layer is a new layer of the same window, for a session that a
+	// hand-up puts on top. It shows nothing until Show.
+	Layer() Layered
+	// Show makes this layer the one the window shows: its session is
+	// the top of the stack now. The window draws the layer's screen in
+	// full. The stack calls it under its lock, as it calls every draw, so
+	// a draw and a Show never cross.
+	Show()
+}
+
+// show makes p the shown layer, if p is one.
+func show(p Painter) {
+	if l, ok := p.(Layered); ok {
+		l.Show()
+	}
+}
+
+// layerOf is a new layer of p's window for a session that a hand-up puts
+// on top, or nil, which draws on the terminal, for the terminal client.
+func layerOf(p Painter) Painter {
+	if l, ok := p.(Layered); ok {
+		return l.Layer()
+	}
+	return nil
+}
+
 type Session struct {
 	// Conn is the UDP socket, which the transport then owns: a
 	// *net.UDPConn in production, a *netsim.Conn in tests.
@@ -98,6 +149,10 @@ type Session struct {
 	// `mosey localhost`, a session on this machine. It is the client's own
 	// fact; nothing the far side prints can set it.
 	Remote string
+	// Jump is the jump host the session is reached through, as the
+	// client names it (route.a), or "" for none (jump.md §7.6, §14.3).
+	// It is the client's own fact too.
+	Jump string
 	// Reconnect, if set, is R3 (bootstrap.md §9.2.2): after
 	// ReconnectAfter of silence the session calls it, in the background,
 	// for a fresh bootstrap that resumes this same session naming holder,
@@ -232,10 +287,25 @@ func (s *Session) Run(ctx context.Context) error {
 	if paint == nil {
 		paint = render.New(s.Terminal, s.Capabilities)
 	}
+	marked := false
 	if s.view != nil {
+		if _, layered := paint.(Layered); layered {
+			// A window's layer takes its marks before the gate shows it,
+			// so no frame draws a hand-up's B with an empty bar: the bar
+			// is the measured chain [G20 (4)], and a hidden layer keeps
+			// the marks in its own view (jump.md §14.3). No other
+			// session has this layer yet, so the gate's lock is not
+			// needed.
+			markRemote(paint, s.Remote)
+			markJump(paint, s.Jump)
+			marked = true
+		}
 		paint = s.view.gate(paint)
 	}
-	markRemote(paint, s.Remote)
+	if !marked {
+		markRemote(paint, s.Remote)
+		markJump(paint, s.Jump)
+	}
 	if cols, rows, err := s.Terminal.Size(); err == nil {
 		// The renderer clips to the local size (screen.md §8.3); after
 		// this, the loop tells it of every change.

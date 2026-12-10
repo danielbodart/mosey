@@ -374,6 +374,12 @@ sends its agent a bind for A, then one for B. It puts B on top of its
 stack. When B ends it sends EXIT with B's status, which
 the command on A exits with (`jump.md` §10–§15).
 
+In moseygui the painter is `client.Layered`: each session of the
+stack draws on a layer of its own, and the stack tells the window
+which layer is the top. The bar shows the chain `A › B` from
+`client.JumpMarker`, for a hand-up and for `-J` alike (`jump.md` §7.6,
+§14.3).
+
 ## 4. Sizes on the wire (D5)
 
 ```

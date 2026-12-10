@@ -377,7 +377,9 @@ func (h *handUps) optionsFor(asked handup.Asked) Options {
 	b.Dir, b.DirImplicit, b.Type, b.Command = asked.Dir, false, asked.Type, asked.Command
 	b.Stderr = &logLines{log: h.log}
 	b.Ask = nil
-	b.Painter = nil
+	// B draws on a layer of its own in a window, and on the terminal
+	// for the terminal client (§14.3).
+	b.Painter = layerOf(h.o.Painter)
 	b.CloseIfIdle = nil
 	return b
 }

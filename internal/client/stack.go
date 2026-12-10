@@ -27,7 +27,10 @@ import (
 // stay attached and keep drawing, into nothing, so their screens and
 // their renderers' counters stay new (a bell rung below the top is not
 // rung later); on pop, the new top's renderer is reset and draws its
-// screen in full, with its own remote mark (screen.md §8.8).
+// screen in full, with its own remote mark (screen.md §8.8). A window's
+// painter (Layered) gives each session a layer of its own instead: the
+// stack tells the window which layer is the top (show), and the window
+// keeps each session's grid, scrollback, title and marks apart.
 
 // stackSession is one session the stack runs: a Session in mosey
 // (sessionOnStack), a fake in the tests. run runs it until it ends, on v,
@@ -272,6 +275,11 @@ func (s *stack) reveal(v *stackView) {
 			s.log.Debug("setting the terminal up for the new top", "err", err)
 		}
 		v.inner.Invalidate()
+	}
+	if v.inner != nil {
+		// A window shows the new top's own layer, which drew its
+		// screens all along, so it is whole at once (§14.3).
+		show(v.inner)
 	}
 	v.visible.Store(true)
 	poke(v.resized)
@@ -636,6 +644,10 @@ func (v *stackView) gate(inner Painter) Painter {
 	v.s.mu.Lock()
 	defer v.s.mu.Unlock()
 	v.inner = inner
+	if v.visible.Load() {
+		// A window shows the top's own layer (§14.3).
+		show(inner)
+	}
 	return stackPaint{v}
 }
 
@@ -680,4 +692,12 @@ func (p stackPaint) SetRemote(host string) {
 	p.v.s.mu.Lock()
 	defer p.v.s.mu.Unlock()
 	markRemote(p.v.inner, host)
+}
+
+// SetJump is the session's own jump host, which a window's bar shows
+// before the session's host (§14.3, jump.md §7.6).
+func (p stackPaint) SetJump(host string) {
+	p.v.s.mu.Lock()
+	defer p.v.s.mu.Unlock()
+	markJump(p.v.inner, host)
 }
