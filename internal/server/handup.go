@@ -13,11 +13,6 @@ import (
 	"github.com/danielbodart/mosey/internal/transport"
 )
 
-// MaxHandups is how many hand-ups may be pending in one session at once
-// (jump.md §12.2, §17) [choice]. Each holds a session-socket connection
-// and a handup stream; one more nests, reason busy.
-const MaxHandups = 4
-
 // handUp serves one valid request from the command on c (jump.md §12.2):
 // it nests at once when proto's own checks say so; otherwise it asks the
 // attached client on a handup stream, relays the client's answers to the
@@ -108,7 +103,7 @@ func (s *Session) admitHandup() (string, *channel.Mux) {
 		return handup.ReasonNoClient, nil
 	case !handsUp(s.conn) || s.streams == nil:
 		return handup.ReasonOldClient, nil
-	case s.handups >= MaxHandups:
+	case s.handups >= handup.MaxHandups:
 		return handup.ReasonBusy, nil
 	}
 	s.handups++

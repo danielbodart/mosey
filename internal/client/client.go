@@ -278,7 +278,14 @@ func Run(ctx context.Context, o Options) error {
 		s.AddressChanged = route.moved
 		route.keep(ctx)
 	}
-	err = s.Run(ctx)
+	if o.Painter == nil {
+		// The terminal client runs its session at the bottom of a stack,
+		// which a hand-up pushes B onto (jump.md §14.3). A window keeps
+		// its own (gui-and-platforms.md).
+		err = newStack(o.Terminal, o.Log).run(ctx, sessionOnStack{s})
+	} else {
+		err = s.Run(ctx)
+	}
 	var d *DetachedError
 	var g *GoneError
 	switch {

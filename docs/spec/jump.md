@@ -856,10 +856,14 @@ step 3 is a second check.
   `Linger`, or when a client attaches [choice].
 - **B ends while the client is away from A.** The client pops B, as
   always. It keeps the id and the exit status of each hand-up whose
-  EXIT it could not send, in memory, for at most `MaxHandups` hand-ups
-  (the oldest goes first). To a REJOIN of such an id it answers `held`,
-  sends EXIT at once, and forgets the id. So the command on A still
-  exits with B's status [G21 (1)].
+  session ended, in memory, for at most `MaxHandups` hand-ups (the
+  oldest goes first). It keeps them even when its write of EXIT
+  succeeds: a write into a stream is not delivery, and proto sends
+  REJOIN only for a hand-up whose EXIT it did not get. To a REJOIN of
+  such an id it answers `held` and sends EXIT at once. It keeps the id
+  after that too, for the same reason: if the connection goes again,
+  proto sends REJOIN again. So the command on A still exits with B's
+  status [G21 (1)].
 - **A's session ends**: the command ends with the shell. B stays on the
   client's stack, and the client moves it to a jump connection (§7.5).
 
@@ -1031,12 +1035,15 @@ One window, or one terminal client, has a stack of sessions [G21 (1)].
   pop it draws the new top's screen in full, and sets the remote mark
   (`screen.md` §8.8) for the new top.
 - **Exit.** The client exits when the stack is empty. Its status is the
-  status of the session that ended last (`bootstrap.md` §10).
+  status of the session that ended last (`bootstrap.md` §10). A detach
+  ends every session at once; then the status and the line are the
+  bottom's, the session that the user started.
 - **Detach.** Closing the window detaches every session of the stack
   (G8). The command on A then gets `gone` when the next client attaches
   (§12.3), or waits until then.
 - **When B ends**, the client sends EXIT with the status that it would
-  exit with for B alone (`bootstrap.md` §10), and FIN.
+  exit with for B alone (`bootstrap.md` §10), and FIN. A detach is not
+  an end: B goes on, and the client sends no EXIT.
 - **When A ends while B is on top**, A leaves the stack. B stays, on a
   new carrier (§7.5).
 

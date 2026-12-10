@@ -18,6 +18,13 @@ const (
 	headerSize = 3
 	// IDSize is a hand-up's id: 16 random bytes (jump.md §12.2).
 	IDSize = 16
+	// MaxHandups is how many hand-ups may be pending in one session at
+	// once (jump.md §12.2, §17) [choice]. Each holds a session-socket
+	// connection and a handup stream; one more nests, reason busy. It is
+	// also how many ended hand-ups a client keeps for a REJOIN (§12.3):
+	// proto can have no more pending, so it can ask for no more. Both
+	// sides take it from here, so the two cannot drift apart.
+	MaxHandups = 4
 )
 
 // MessageType is a handup message's type. Bit 7 set: a receiver that does

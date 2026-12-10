@@ -286,17 +286,17 @@ func TestAHandupPastMaxHandupsNestsAsBusy(t *testing.T) {
 		defer rig.stop()
 		synctest.Wait()
 		rig.s.mu.Lock()
-		rig.s.handups = MaxHandups
+		rig.s.handups = handup.MaxHandups
 		rig.s.mu.Unlock()
 		if got := run(t, rig.s, handupLine).next(); got != answerLine(`{"state":"nest","reason":"busy"}`) {
-			t.Errorf("hand-up %d: %q", MaxHandups+1, got)
+			t.Errorf("hand-up %d: %q", handup.MaxHandups+1, got)
 		}
 		synctest.Wait()
 		if len(asked) != 0 {
 			t.Error("the client was asked")
 		}
 		rig.s.mu.Lock()
-		if rig.s.handups != MaxHandups {
+		if rig.s.handups != handup.MaxHandups {
 			t.Errorf("%d pending after a busy answer", rig.s.handups)
 		}
 		rig.s.mu.Unlock()

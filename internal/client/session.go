@@ -121,6 +121,12 @@ type Session struct {
 	// path without waiting for SSP's next datagram (D21, transport.md
 	// §7.4). Nil, or closed, is no watcher.
 	AddressChanged <-chan struct{}
+
+	// view, if set, is this session's place on a client's stack
+	// (jump.md §14.3, sessionOnStack): Terminal is the view, and the
+	// painter draws through its gate, so only the top reaches the
+	// terminal.
+	view *stackView
 }
 
 // Reattach is what one R3 try's bootstrap gives: a new socket and
@@ -214,6 +220,9 @@ func (s *Session) Run(ctx context.Context) error {
 	paint := s.Painter
 	if paint == nil {
 		paint = render.New(s.Terminal, s.Capabilities)
+	}
+	if s.view != nil {
+		paint = s.view.gate(paint)
 	}
 	markRemote(paint, s.Remote)
 	if cols, rows, err := s.Terminal.Size(); err == nil {
