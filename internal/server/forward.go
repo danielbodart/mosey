@@ -84,7 +84,27 @@ func runForward(ctx context.Context, ipcFD *os.File, log *slog.Logger, n forward
 		log.Error("answering the spawner", "err", err)
 		return 1
 	}
+	waitForSpawnerClose(conn.File())
 	return 0
+}
+
+// waitForSpawnerClose waits until the spawner closes its end of fd 3, which
+// it does once it has read the answer, or until the read deadline. The
+// role must not close fd 3 while its socket is still in flight: on darwin,
+// the close of a Unix socket while descriptors are in flight can start the
+// kernel's collector of in-flight descriptors. That collector can flush the
+// socket that the spawner is receiving, which then reads 0 bytes forever
+// ([M] 2026-12-10, dan-mac, macOS 15: 13 of 200 runs of
+// TestTheForwardRoleConnectsOnlyToItsDestination, with the role's exit right
+// after the send). The spawner writes nothing more, so any read ends at its
+// close.
+func waitForSpawnerClose(f *os.File) {
+	var b [1]byte
+	for {
+		if _, err := f.Read(b[:]); err != nil {
+			return
+		}
+	}
 }
 
 // forwardNet is the network as the role uses it, so that a test can

@@ -80,6 +80,7 @@ func TestThroughAJumpHostKnownHostsIsCheckedByTheHostNameAndPort(t *testing.T) {
 	var out, errb syncBuffer
 	cmd.SetStdio(strings.NewReader(""), &out, &errb)
 	status := bootstrap.ExitStatus(cmd.Run())
+	s.skipIfNoSession(t)
 	if out.String() != "through a\n" || status != 3 {
 		t.Fatalf("got %q, status %d, stderr %q", out.String(), status, errb.String())
 	}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -122,9 +123,13 @@ func TestADatagramFrameIsDroppedUnlessDirectUDPWasNegotiated(t *testing.T) {
 func TestAJumpedConnectionNeverSendsAPacketOver1200Bytes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := newSetupServing(t, 10*time.Millisecond, terminalServer)
+		// The tap runs on the sender's goroutine, so largest is shared.
+		var mu sync.Mutex
 		largest := 0
 		s.net.setTap(func(p memPacket) []memPacket {
+			mu.Lock()
 			largest = max(largest, len(p.data))
+			mu.Unlock()
 			return []memPacket{p}
 		})
 		client, server, _ := s.connectWith(clientAddr.String(), Offer{Channels: terminalServer, Jumped: true})
@@ -163,6 +168,8 @@ func TestAJumpedConnectionNeverSendsAPacketOver1200Bytes(t *testing.T) {
 		time.Sleep(RekeyAfter)
 		exchange(t, client, server, "after the rekey")
 		time.Sleep(time.Second)
+		mu.Lock()
+		defer mu.Unlock()
 		if largest != wire.MaxHandshake {
 			t.Errorf("the largest packet was %d bytes, want exactly %d (msg1 and full frames)", largest, wire.MaxHandshake)
 		}
