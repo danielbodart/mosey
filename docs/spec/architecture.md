@@ -42,7 +42,6 @@ decision wins.
 | `internal/agent` | The session-bind, its known_hosts pin, the replay, and the relay (D25; `agent.md` §2–§3) | client, proto | **agent** | `doc.go`, `bind.go`, `pin.go`, `relay.go` |
 | `internal/jump` | G21 slice 1 (`jump.md` §4–§7): the client's jump connection, the `net.Conn` over a `direct-tcp` stream, the flow `PacketConn` over `direct-udp` and its move to a new carrier; proto's side of the two types | client, proto | **jump** | `doc.go`, `conn.go`, `flow.go`, `serve.go` |
 | `internal/handup` | G21 slice 2 (`jump.md` §11–§13): the session socket's line reader, the `mosey_handup` request, the `handup` channel's messages, and the client's checks | client, proto | **jump** | `doc.go`, `line.go`, `message.go`, `request.go` |
-| `internal/consent` | G21 (5): the hand-up question to galley through `galley/services`, and the grants kept in memory (`jump.md` §14.2). Linux only; elsewhere `errors.ErrUnsupported` | client | **jump** | `doc.go`, `consent.go`, `consent_linux.go`, `consent_other.go` |
 | `internal/userinput` | The client's SSP object: keystrokes and resizes | proto, client | **ssp** | `userinput.go` |
 | `internal/screen` | The server's SSP object: `Grid`, the diff format (O11), the D9/D27 allow-list, the D23 bounds | proto, emu, client | **screen** | `doc.go`, `grid.go`, `diff.go`, `allow.go` |
 | `internal/render` | Draws a `Grid` on the local terminal with escape sequences it writes itself | client | **screen** | `render.go` |
@@ -368,9 +367,10 @@ the client and on B (`jump.md` §5–§7).
 
 Hand-up: `mosey B` in a session on A writes a `mosey_handup` line on
 `MOSEY_UI`. proto opens a `handup` stream to the attached client. The
-client checks the chain and B's host key, asks galley (`internal/consent`),
-connects to B as above but over its terminal connection to A, and puts B
-on top of its stack. When B ends it sends EXIT with B's status, which
+client checks the chain, the agent forwarding to A and B's host key.
+It connects to B as above, but over its terminal connection to A, and
+sends its agent a bind for A, then one for B. It puts B on top of its
+stack. When B ends it sends EXIT with B's status, which
 the command on A exits with (`jump.md` §10–§15).
 
 ## 4. Sizes on the wire (D5)

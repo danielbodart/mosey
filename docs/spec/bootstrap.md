@@ -1311,8 +1311,8 @@ back.
 **Hand-up** (G21). When the session has an attached client, `mosey
 otherhost` asks that client to open otherhost through this host, in the
 same window, and waits (`jump.md` §10–§15). Only when it cannot does it
-hop on as this section says: it prints one line with the reason, and
-then runs nested.
+hop on as this section says. It runs nested, and prints nothing about
+the fallback: the reason goes to the debug log (`jump.md` §15).
 
 **NixOS needs mosey from Nix** to hop on, because no stock NixOS profile
 puts `~/.local/bin` on `PATH`. §12's e2e test proves hopping for a shell
@@ -2689,7 +2689,7 @@ working directory. A session that starts in `$HOME` loses it.
   through a jump host does not use `MOSEY_FROM`, which names a host and
   no chain. The terminal starts the new client with `[-F FILE] -J
   ssh://USER@HOST:PORT -new [-dir DIR] B`, with A's host as typed and
-  A's resolved user and port (`jump.md` §14.5).
+  A's resolved user and port (`jump.md` §14.4).
 - **Remote: `MOSEY_FROM`.** A window that shows a remote session has an
   OSC 7 URI whose host is the remote one. The terminal starts the new
   client in a local directory, so the client cannot know the host. A
@@ -2937,7 +2937,7 @@ reports any other failure as it does for `-list`.
 | `-kill` | §9.5 | 0, or 1 if there is no such session or ssh failed |
 | shell exited | none | 0 |
 | a jump host or a destination through it fails (G21) | `jump.md` §9 | 1 |
-| `mosey B` on a session host that cannot hand up (G21) | `jump.md` §15, then the nested client's own | the nested client's |
+| `mosey B` on a session host that cannot hand up (G21) | none for the fallback (`jump.md` §15), then the nested client's own | the nested client's |
 | `mosey B` that handed up | none on A; B's status (`jump.md` §12.1) | B's |
 
 Errors are values (§10.1). `client.Run` matches them with

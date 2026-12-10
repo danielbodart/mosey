@@ -7,7 +7,6 @@ Owner: **jump** slice. Packages:
   channel types.
 - `internal/handup`: the hand-up request on the session socket, the
   `handup` channel's messages, and the client's checks.
-- `internal/consent`: the galley question (Linux only).
 - The jump and hand-up parts of `internal/sshconfig`, `internal/sshclient`,
   `internal/transport`, `internal/handshake`, `internal/channel`,
   `internal/server`, `internal/ipc`, `internal/client`, `internal/app` and
@@ -65,10 +64,13 @@ offers only a choice of the address that UDP goes to
   The client connects to B through its connection to A. When B ends,
   A comes back. The command on A waits, and then exits with B's status.
   This is **hand-up**.
-- Before a hand-up, the client asks the user in galley. The question
-  shows the chain and the destination.
+- Hand-up happens only when the client's session to A forwards the
+  agent. Then a program on A could already log in to B as the user, so
+  hand-up gives A nothing new. mosey asks no question of its own. The
+  agent decides about the login to B with its own rules (§14.2).
 - If hand-up is not possible, `mosey B` runs nested in A's session, as
-  it does today. It prints one line that says why.
+  it does today. It prints nothing about this: hand-up is an
+  optimisation. The reason goes to the debug log (§15).
 - A cannot read the session on B. The keys of B's session exist only on
   the client and on B. The agent on B comes from the client, over B's
   own agent channel. A does not get the agent.
@@ -116,7 +118,7 @@ mosey: ProxyJump through more than one host is not supported yet
 
 §8 gives the reason: B's handshake does not fit through two jump
 connections. A chain of hops that comes from a jump host's own
-`ProxyJump` is the same case. §16, question 1, is for Dan.
+`ProxyJump` is the same case: one hop only (§16, decision 1).
 
 ## 4. The channel types
 
@@ -624,8 +626,8 @@ DATAGRAM frame on the connection to A2: 2 + 1200 = 1202 bytes of body,
 so a packet of 1232 bytes. That does not fit in A1's flow, which takes
 at most 1200 [derived]. D5 fixes the outer limit at 1232. The wire
 version fixes msg1 at 1200. Only fragmentation could carry it, and the
-transport has none (`transport.md` §1). So chains wait for Dan (§16,
-question 1).
+transport has none (`transport.md` §1). So mosey allows one hop (§16,
+decision 1).
 
 ## 9. Errors (slice 1)
 
@@ -659,14 +661,16 @@ the client uses its connection to A that exists, so A is the same
 session, not a jump session.
 
 ```
-shell on A                proto on A           client               galley
+shell on A                proto on A           client               agent
  mosey B ── JSON line ──►  checks
           (MOSEY_UI)       opens handup ───► REQUEST
+                                              agent forwarded to A?
                                               known_hosts for B?
-                                              ask ─────────────────► question
-                                              ◄──────────────────── answer
-                                              SSH to B and UDP to B,
-                                              both through A
+                                              SSH to B through A:
+                                              binds A (forwarding),
+                                              then B ──────────────► sign?
+                                              ◄──────────────────── signature
+                                              UDP to B through A
                            ◄─── ANSWER started
  ◄── started ──────────────                   B goes on the stack
                   … B runs in the same window, on top of A …
@@ -696,8 +700,7 @@ adds the A2UI messages on the same socket and lines.
 - proto serves at most `MaxUIConns` = 4 connections at once [choice: as
   `MaxAttachConns`]. It closes more at once.
 - Origin listeners for containers (G20 (6)) come with the UI slice. A
-  request on them will carry their origin, and the consent shows it
-  [G21 (6)].
+  request on them will carry their origin [G21 (6)].
 
 ### 11.2 The lines
 
@@ -748,7 +751,8 @@ client then tries hand-up when **all** of these are true:
 - There is no `-list`, `-kill`, `-completion` or `-version`.
 
 If the command has a flag or option that hand-up does not carry, the
-client does not ask. It runs nested and prints one line (§15). Hand-up
+client does not ask. It runs nested, and logs the reason at debug level
+(§15). Hand-up
 carries only these:
 
 | On A | In the request | Why only these |
@@ -783,13 +787,13 @@ The client on A then waits for lines from proto:
 | Line from proto | What the command on A does |
 |---|---|
 | `{"state":"started"}` | waits |
-| `{"state":"nest","reason":R}` | prints the line of §15 for R, then runs nested, as today |
+| `{"state":"nest","reason":R}` | logs R at debug level (§15), then runs nested, as today, with no line on stderr |
 | `{"state":"exit","status":N}` | exits with N |
 | `{"state":"gone"}` | prints `mosey: the client that took B has gone; the session on B goes on`, exits 1 |
 
 Each of these is the member `mosey_handup` of a line. If the socket
 cannot be reached, or it closes before an answer, the command runs
-nested and prints the line for `socket`. Ctrl+C on A ends the command.
+nested, and logs the reason `socket` at debug level. Ctrl+C on A ends the command.
 That closes the socket, and proto withdraws the request (§12.3).
 
 ### 12.2 In proto
@@ -808,8 +812,8 @@ proto reads one request on a connection. Then, in this order:
 ### 12.3 Lifetimes
 
 - **The command goes** (Ctrl+C, a closed socket): proto RESETs the
-  stream, aborted. The client withdraws the galley question, or ends B's
-  connect if it is still in progress. If B is already on the stack, B
+  stream, aborted. The client ends B's connect if it is still in
+  progress. If B is already on the stack, B
   stays: it is a session of its own. Its end then goes nowhere.
 - **The connection to the client goes** (detach, silence, takeover):
   the stream ends with the mux (`agent.md` §5.6). proto keeps the
@@ -869,7 +873,7 @@ value. Types strictly increase. Bit 7 set: optional.
 | Type | Element | Value | Mandatory | Critical | Why |
 |---|---|---|---|---|---|
 | `0x01` | destination | as `DESTINATION`, 1..1024 | yes | yes | it selects where to connect |
-| `0x02` | origin | kind (1): 0 user, 1 root; then a tail | yes | yes | the consent shows it; a later kind (a container) must not show as the user [G21 (6)] |
+| `0x02` | origin | kind (1): 0 user, 1 root; then a tail | yes | yes | the debug log shows it; a later kind (a container) must not pass as the user [G21 (6)] |
 | `0x03` | session | `sname` | no | yes | it selects B's session |
 | `0x04` | new | 1 byte, `1` | no | yes | as above |
 | `0x05` | dir | `dirtext` | no | yes | it instructs |
@@ -883,25 +887,28 @@ The value of each string element (destination, session, dir, type,
 command) fills the element. A later field goes in a new element.
 
 **ANSWER states:** 0 `started`, 1 `nest`, 2 `held`, 3 `unknown`.
-**Reasons:** 1 `refused`, 2 `no-consent`, 3 `unknown-host-key`,
-4 `chain`, 5 `connect-failed`, 6 `unsupported`, 7 `busy`, 8 `not-top`.
+**Reasons:** 1 `no-agent`, 2 `unknown-host-key`, 3 `chain`,
+4 `connect-failed`, 5 `unsupported`, 6 `busy`, 7 `not-top`.
 proto writes a reason byte N that it does not know as the string
-`"reason-N"`, with N in decimal. The command prints the line for any
-reason that it does not know (§15).
+`"reason-N"`, with N in decimal. The command logs any reason, known or
+not, at debug level (§15).
 
 `handup.ParseMessage` and `handup.ParseRequest` are the parsers. Each has
 a fuzz target. Its invariant is the hello's (`transport.md` §3.6): an
 accepted message re-encodes to the same bytes, less its unknown
 optional elements and its tails; a refused input changes no state.
 
-## 14. The client: checks, consent, the stack
+## 14. The client: checks, the agent, the stack
+
+*Changed 2026-12-10 (Dan): mosey asks no question of its own for a
+hand-up. G21 (5) as amended.*
 
 ### 14.1 Checks, in order
 
 When a REQUEST arrives, the client:
 
-1. **Rate.** If this carrier has had `MaxQuietAnswers` = 3 answers with
-   no question in the last `QuietWindow` = 1 min: `nest`, reason
+1. **Rate.** If this carrier has had `MaxQuietAnswers` = 3 answers other
+   than `started` in the last `QuietWindow` = 1 min: `nest`, reason
    `busy`, until that minute ends [choice]. A `busy` answer from this
    step does not count.
 2. **Top.** If the connection that the REQUEST came on is not the
@@ -912,108 +919,63 @@ When a REQUEST arrives, the client:
    under the frame.
 3. **Chain.** If that connection is itself through a jump: `nest`,
    reason `chain` (§3, §8).
-4. **Config.** It resolves `destination` with its own config
+4. **Agent.** If that connection does not carry the agent channel (it
+   has no pinned bind, `bootstrap.md` §8): `nest`, reason `no-agent`.
+   A program on A may use the user's key only if the user forwarded the
+   agent to A, as with `ssh -A`. So hand-up gives A no power that A does
+   not have already [G21 (5) as amended]. Without the agent, `mosey B` on
+   A nests and uses A's own keys, as `ssh B` on A would.
+5. **Config.** It resolves `destination` with its own config
    (`ssh.md` §2.1), as for `mosey -J A destination`. A is a `-J` on the
    command line, so a `ProxyJump` or `ProxyCommand` in B's config does
    not apply (`ssh.md` §3.10). If the config refuses B: `nest`, reason
    `connect-failed`.
-5. **Host key.** It loads `known_hosts` for B. If B's host key is not
-   known: `nest`, reason `unknown-host-key` [G21 (7)]. No question is
-   asked for a request that would fail.
-6. **Back-off.** If the user refused the same A, origin kind and B
-   (§14.2) less than the back-off time ago: `nest`, reason `refused`,
-   with no question.
-7. **Consent** (§14.2). Refused: `nest`, reason `refused`. No galley:
-   `nest`, reason `no-consent`.
-8. **Connect.** It connects to B through the connection to A that
-   exists (§7), with the flags of the request. On failure: `nest`,
-   reason `connect-failed`. The client's log has the error.
-9. **Push.** It answers `started`, and puts B on top of the stack.
+6. **Host key.** It loads `known_hosts` for B. If B's host key is not
+   known: `nest`, reason `unknown-host-key` [G21 (7)].
+7. **Connect.** It connects to B through the connection to A that
+   exists (§7), with the flags of the request, and logs in through the
+   agent as §14.2 says. On failure, a refusal by the agent included:
+   `nest`, reason `connect-failed`. The client's log has the error.
+8. **Push.** It answers `started`, and puts B on top of the stack.
 
-The client handles one hand-up at a time per window. A second REQUEST
-while one waits for consent gets `nest`, reason `busy`.
-
-**What A learns, and the limits.** Steps 4 and 5 answer at once, with
-no question. A known B gives a question, which takes longer. So a
-hostile A, or any process on A, can send REQUESTs for a list of names
-and learn from the reasons and the times which hosts are in the
-client's config and `known_hosts`. This defeats `HashKnownHosts` for
-those names. The user sees nothing for most of these probes. Step 1
+**What A learns, and the limits.** Steps 5 and 6 answer at once. A
+known B gives a connect, which takes longer. So a hostile A, or any
+process on A, can send REQUESTs for a list of names and learn from the
+reasons and the times which hosts are in the client's config and
+`known_hosts`. This defeats `HashKnownHosts` for those names. Step 1
 limits it to 3 names a minute on each carrier. It does not close it
-[accepted: the alternative, a fixed delay on every answer with no
-question, makes each fallback slow]. Step 6 stops a process on A from
-asking again and again until the user presses `Open`.
+[accepted: the alternative, a fixed delay on every answer, makes each
+fallback slow]. A process on A that holds the forwarded agent can
+already try logins to those names itself.
 
-### 14.2 Consent through galley
+### 14.2 The login to B and the agent
 
-The client asks galley through galley's services API
-(`github.com/danielbodart/galley/services`), as quoin-signer does
-[G21 (5)]. The question is a `wire.Item`:
+The client logs in to B with its local agent, as for `mosey -J A B`
+(§7.1). For a hand-up, the agent must also see that A asked for the
+login. So, before the first sign of the login, the client opens a new
+connection to its local agent and sends, in this order:
 
-| Field | Value |
-|---|---|
-| `Kind` | `question` |
-| `Title` | `Open B in this window?` |
-| `Table` | rows: **From**: the chain, `here › A`, with A as the client measured it (the name the user typed and the server's host, `screen.md` §4.10), then the origin (`user` or `root`); **To**: B's `User@HostName:Port` from the client's config; **Runs**: what the request asks B to do: `-s NAME` or `-new`, `-dir DIR`, and the command or `-type TEXT`, or `a shell` when there is none of these |
-| `Buttons` | `Nest` (answer `cancel`), `Open` (answer `ok`); `Default` is 0, `Nest` |
-| `Level` | `warning` when the origin is `root`, else `normal` |
-| `Always` | true |
+1. The pinned bind of its session to A (`bootstrap.md` §8): A's host
+   key, the session id and its signature, with `is_forwarding=1`.
+2. The bind of the SSH to B, which the client makes from its own key
+   exchange (`ssh.md` §6.5), with `is_forwarding=0`.
 
-Names from A (the destination, the session name, the directory, the
-command and the text) pass through `titlebar.HopName`'s cleaning, so
-they cannot fake a hop or a mark [G20 (4)].
+Then it signs the login on that agent connection. Both are
+`session-bind@openssh.com` messages [OpenSSH `PROTOCOL.agent`]. The
+agent thus sees the same chain as for `ssh -A A`, then `ssh B` on A: a
+forwarded sign, through A, for a login to B. mosey already sends a bind
+at the head of every agent channel (`bootstrap.md` §8, step 5). This is
+the same message.
 
-galley's answers apply as for quoin-signer [G21 (5); quoin's
-`galleyask`]. They are the answers of galley's `wire` package, and no
-others:
+- **The agent decides.** quoin-signer, for one, applies its rules for
+  forwarded signs (`forwardedThrough`), and asks the user in galley when
+  its rules say so. mosey adds no question, no grant and no rule
+  [G21 (5) as amended; Dan, 2026-12-10].
+- **A plain `ssh-agent`** signs with no question, as for `ssh -A`.
+- **The agent on B** comes from B's own agent channel, with B's bind
+  (§7.1). A does not get it.
 
-| galley's answer | The client |
-|---|---|
-| `ok` (`Open`) | allows this request |
-| `always` | allows this request, and keeps a grant (below) |
-| `cancel` (`Nest`), `close` (Escape), `timeout` (the question timed out) | refuses: reason `refused`; starts or doubles the back-off |
-| `services.ErrNobody`, or galley refuses the item | reason `no-consent` |
-
-- **The key of a grant** is the whole request as the question showed
-  it: A (its `HostName`, `Port` and host key), the origin kind, B (its
-  `User`, `HostName` and `Port`), and the **Runs** row (`session` or
-  `new`, `dir`, `type`, `command`). A request that differs in any of
-  these asks again. So after one `always` for a shell on B, a process on
-  A cannot use the grant to run a command on B, type text into a new
-  session, or take over a named session on B (D26).
-- **The back-off** is kept for A, the origin kind and B, without the
-  **Runs** row, so a changed command does not ask again. It is 1 min
-  after the first refusal, and doubles after each refusal that follows
-  it, to at most 30 min [choice]. `Open` or `always` for that key ends
-  it.
-- **The client keeps grants and back-offs in memory** for its life
-  [choice: the client keeps nothing on disk (D8); galley stores no
-  grant, the asker does]. A new client process asks again.
-- The client withdraws the question when the stream ends (§12.3).
-- **No galley.** If the platform has no galley (§14.3): `nest`, reason
-  `no-consent`.
-
-### 14.3 Platforms and the dependency
-
-- `galley/services` builds on Linux and Android only (it uses
-  `SO_PEERCRED`, `SO_PEERPIDFD` and `PIDFD_GET_INFO`). So the call is in
-  `internal/consent/consent_linux.go`. `consent_other.go` returns
-  `errors.ErrUnsupported`, and hand-up nests with `no-consent`
-  (AGENTS.md layout rule; D22).
-- The module has no dependency outside the standard library:
-  `services` (about 430 lines) and `wire` (about 415 lines). It is a
-  direct dependency, so `DEPENDENCIES.md` gets its reason in the commit
-  that adds it (D19).
-- It is not a hard dependency on galley (D17): without galley, hand-up
-  nests. It is not a remote galley (D16): the question is asked on the
-  client's machine.
-- **Admission.** galley's services socket admits a caller by the uid of
-  a system user that its settings name. The client runs as the user.
-  G21 (5) says the client is admitted as quoin-signer is. §16,
-  question 2, is for Dan. Until he decides, galley refuses the client,
-  and hand-up nests with `no-consent`.
-
-### 14.4 The stack
+### 14.3 The stack
 
 One window, or one terminal client, has a stack of sessions [G21 (1)].
 
@@ -1041,7 +1003,7 @@ One window, or one terminal client, has a stack of sessions [G21 (1)].
 - **When A ends while B is on top**, A leaves the stack. B stays, on a
   new carrier (§7.5).
 
-### 14.5 Ctrl+Shift+N through the chain
+### 14.4 Ctrl+Shift+N through the chain
 
 A new window from a window whose top is B opens through the same chain
 [G21 (1)]. This changes the rule of 2026-12-02 for such a window
@@ -1069,57 +1031,45 @@ A new window from a window whose top is B opens through the same chain
 - A window whose top is not through a jump keeps the rule of
   2026-12-02.
 
-## 15. Fallback lines
+## 15. Fallback reasons
 
-When hand-up does not happen, `mosey B` on A prints one line and runs
-nested, as today [G21 (7)]:
+When hand-up does not happen, `mosey B` on A runs nested, as today
+[G21 (7)]. **It prints nothing about this.** Hand-up is an optimisation,
+and nesting gives the same session. The command logs the reason at
+debug level, for debugging (Dan, 2026-12-10):
 
-```
-mosey: B runs nested in this session: REASON
-```
-
-| Reason | REASON text |
+| Reason | Meaning |
 |---|---|
 | `no-client` | no client is attached to this session |
 | `old-client` | the attached client cannot hand up |
-| `busy` | another hand-up is in progress, or too many were asked for |
-| `refused` | the hand-up was refused |
-| `no-consent` | the client cannot ask for consent |
+| `busy` | too many hand-ups were asked for |
+| `no-agent` | the client's session to A does not forward the agent |
 | `unknown-host-key` | the client does not know B's host key |
 | `chain` | this session is reached through a jump host already |
 | `not-top` | this session is not in front |
 | `connect-failed` | the client cannot connect to B through A |
 | `unsupported` | the client cannot do what was asked |
 | `socket` | the session socket does not answer |
-| an option | hand-up does not carry -X |
+| `option` | hand-up does not carry an option of the command |
 | any other, `reason-N` included | the client did not take B |
 
-B is the destination as typed on A. The line goes to stderr before the
-nested client starts.
+The lines that remain on stderr are for errors, not for the choice of
+path: the line for `gone` (§12.1), and the lines of §9 for `-J`.
 
-## 16. Questions for Dan
+## 16. Decisions by Dan (2026-12-10)
 
-1. **Chains (§8).** G21 (2) asks for `ProxyJump` faithful to OpenSSH,
-   which permits a list. One hop fits. Two hops do not fit under D5
-   and the fixed size of msg1, unless the DATAGRAM frame can carry a
-   datagram in two fragments. Options:
-   (a) one hop only, as this spec says, with a clear error;
-   (b) two fragments in DATAGRAM frames: a flag bit in the flow id, one
-   reassembly slot for each flow on each end, a fuzz target, and twice
-   the packets for B's full-size packets at each extra hop.
-   With (a), a hand-up from a window on a B that is itself behind a jump
-   nests (`chain`).
-2. **galley admission (§14.3).** galley admits services by the uid of a
-   system user. quoin-signer has its own user; the mosey client runs as
-   the user, and a uid alone would admit every process of the user
-   under mosey's label. Options:
-   (a) galley admits a caller by its executable or cgroup as well as its
-   uid (a galley change);
-   (b) the client asks on the user's own galley socket
-   (`$XDG_RUNTIME_DIR/galley/sock`), with no service label;
-   (c) a small helper as its own system user.
-   G21 (5) says "No new approval rules". (a) and (c) touch galley's
-   admission rules, so this spec does not choose.
+1. **Chains (§8).** One jump host only. A list of jump hosts gives the
+   line of §9. A hand-up from a session that is already behind a jump
+   host nests, through one check (§14.1, step 3). DATAGRAM fragments are
+   a possible later named feature, if chains are ever needed.
+2. **Consent (§14).** mosey asks no question of its own. Hand-up
+   happens only when the session to A forwards the agent, and the agent
+   sees a bind for A, then one for B (§14.2). The agent, such as
+   quoin-signer, decides with its own rules. So there is no galley
+   dependency, no admission in galley's settings and no grant in mosey.
+3. **No lines for the choice of path (§15).** Hand-up and nesting are
+   two ways to give the same session, so the user sees no message about
+   which one ran. The reason goes to the debug log.
 
 ## 17. Constants
 
@@ -1144,7 +1094,6 @@ nested client starts.
 | `MaxHandups` | 4 per session; also the ended hand-ups that a client keeps for REJOIN (§12.3) | [choice] |
 | `MaxQuietAnswers` | 3 per `QuietWindow` per carrier | [choice] §14.1 |
 | `QuietWindow` | 1 min | [choice] §14.1 |
-| Back-off after a refusal | 1 min, doubling, at most 30 min | [choice] §14.2 |
 | `MaxHandupMessage` | 8192 B | [derived] §13 |
 
 ## 18. Tests
@@ -1216,10 +1165,11 @@ true.
   `TestAHandupWithNoClientNests`;
   `TestAPendingHandupRejoinsAfterAReconnect`;
   `TestAnUnknownReasonReachesTheCommandAsReasonN`.
-- `consent`: against a fake galley socket in `t.TempDir()`: `ok`,
-  `always`, `cancel`, `close`, `timeout`, `ErrNobody`, a refused item,
-  and a withdrawn question; `TestAGrantDoesNotCoverAnotherCommand`;
-  `TestARefusalBacksOffAndDoubles`.
+- `client` (agent): against a fake agent in `t.TempDir()`:
+  `TestAHandupLoginBindsAAsForwardingThenB`;
+  `TestAHandupWithoutAgentForwardingNests`;
+  `TestAnAgentRefusalNestsWithConnectFailed`.
+- `app`: `TestANestedFallbackPrintsNothingOnStderr`.
 - `client` (netsim): `TestAHandupPushesBAndPopsBackToA`;
   `TestKeysGoOnlyToTheTop`; `TestAnUnknownHostKeyNestsWithoutAQuestion`;
   `TestOnlyTheTopSessionCanHandUp`;
