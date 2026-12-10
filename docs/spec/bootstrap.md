@@ -2942,6 +2942,8 @@ reports any other failure as it does for `-list`.
 | a jump host or a destination through it fails (G21) | `jump.md` §9 | 1 |
 | `mosey B` on a session host that cannot hand up (G21) | none for the fallback (`jump.md` §15), then the nested client's own | the nested client's |
 | `mosey B` that handed up | none on A; B's status (`jump.md` §12.1) | B's |
+| `mosey B` whose client has gone (G21) | `jump.md` §12.1's gone line | 1 |
+| `mosey B` ended by a signal while it waits (G21) | none (`jump.md` §12.1) [choice: as a detached client] | 0 |
 
 Errors are values (§10.1). `client.Run` matches them with
 `errors.Is`/`errors.As`. Only `cmd/mosey` prints and exits.

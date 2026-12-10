@@ -41,7 +41,7 @@ decision wins.
 | `internal/channel` | Reliable, flow-controlled byte streams multiplexed over `transport.KindChannel` frames (D15; `agent.md` §5) | proto, client | **agent** | `doc.go`, `frame.go`, `mux.go`, `stream.go` |
 | `internal/agent` | The session-bind, its known_hosts pin, the replay, and the relay (D25; `agent.md` §2–§3) | client, proto | **agent** | `doc.go`, `bind.go`, `pin.go`, `relay.go` |
 | `internal/jump` | G21 slice 1 (`jump.md` §4–§7): the client's jump connection, the `net.Conn` over a `direct-tcp` stream, the flow `PacketConn` over `direct-udp` and its move to a new carrier; proto's side of the two types | client, proto | **jump** | `doc.go`, `carrier.go`, `conn.go`, `flow.go`, `serve.go` |
-| `internal/handup` | G21 slice 2 (`jump.md` §11–§13): the session socket's line reader, the `mosey_handup` request, the `handup` channel's messages, and the client's checks | client, proto | **jump** | `doc.go`, `line.go`, `message.go`, `request.go` |
+| `internal/handup` | G21 slice 2 (`jump.md` §11–§13): the session socket's line reader, the `mosey_handup` request and its answers, the command's wait on A, the `handup` channel's messages, and the client's checks | client, proto | **jump** | `doc.go`, `line.go`, `answer.go`, `ask.go`, `message.go`, `request.go` |
 | `internal/userinput` | The client's SSP object: keystrokes and resizes | proto, client | **ssp** | `userinput.go` |
 | `internal/screen` | The server's SSP object: `Grid`, the diff format (O11), the D9/D27 allow-list, the D23 bounds | proto, emu, client | **screen** | `doc.go`, `grid.go`, `diff.go`, `allow.go` |
 | `internal/render` | Draws a `Grid` on the local terminal with escape sequences it writes itself | client | **screen** | `render.go` |

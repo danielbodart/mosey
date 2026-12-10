@@ -13,6 +13,11 @@
 // which jump.md §11.2 refuses, since JSON has no critical marking and
 // every member of a mosey message is critical.
 //
+// On A, Ask sends the request and waits for proto's answer lines, which
+// ParseAnswer checks with the same envelope (jump.md §12.1). The command
+// exits with B's status, says gone, or runs nested with a reason for the
+// debug log and nothing on stderr (§15).
+//
 // proto asks the attached client on a handup stream (jump.md §13): binary
 // messages of a type, a u16 length and a value, at most MaxHandupMessage.
 // ReadMessage bounds the length before it reads the value, ParseMessage

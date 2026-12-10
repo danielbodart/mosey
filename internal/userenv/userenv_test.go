@@ -155,3 +155,15 @@ func FuzzParse(f *testing.F) {
 		}
 	})
 }
+
+// jump.md §12.1: hand-up is tried only when MOSEY_UI is an absolute path.
+func TestMoseyUIIsTakenOnlyAsAnAbsolutePath(t *testing.T) {
+	if u := ParseUI(New([]string{"MOSEY_UI=/run/user/1/mosey/ab/ui.sock"})); u.Socket != "/run/user/1/mosey/ab/ui.sock" {
+		t.Errorf("got %+v", u)
+	}
+	for _, v := range []string{"MOSEY_UI=ui.sock", "MOSEY_UI=", "OTHER=/x"} {
+		if u := ParseUI(New([]string{v})); u != (UI{}) {
+			t.Errorf("%s gives %+v", v, u)
+		}
+	}
+}

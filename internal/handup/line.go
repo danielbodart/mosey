@@ -151,64 +151,80 @@ func MarshalLine(r Request) ([]byte, error) {
 // unknown member in mosey_handup, a value of the wrong JSON type, or a
 // request that Check refuses. It never changes line.
 func ParseLine(line []byte) (Request, error) {
-	if len(line) > MaxUILine {
-		return Request{}, ErrTooLong
-	}
-	body, ok := bytes.CutSuffix(line, []byte{'\n'})
-	if !ok || bytes.IndexByte(body, '\n') >= 0 {
-		return Request{}, fmt.Errorf("%w: not one line", ErrInvalid)
-	}
-	// encoding/json would read invalid UTF-8 inside a string as U+FFFD;
-	// RFC 8259 §8.1 says the text is UTF-8, so it is refused instead.
-	if !utf8.Valid(body) || !json.Valid(body) {
-		return Request{}, fmt.Errorf("%w: not JSON", ErrInvalid)
-	}
-	d := json.NewDecoder(bytes.NewReader(body))
-	d.UseNumber()
-	if err := delim(d, '{'); err != nil {
+	var req Request
+	err := parseEnvelope(line, func(d *json.Decoder) (err error) {
+		req, err = readRequest(d)
+		return err
+	})
+	if err != nil {
 		return Request{}, err
-	}
-	var (
-		version, typ string
-		req          Request
-		seen         = map[string]bool{}
-	)
-	for d.More() {
-		name, err := key(d, seen)
-		if err != nil {
-			return Request{}, err
-		}
-		switch {
-		case name == "version":
-			if version, err = str(d); err != nil {
-				return Request{}, err
-			}
-		case typ != "":
-			return Request{}, fmt.Errorf("%w: a member besides version and %s", ErrInvalid, typ)
-		case name == TypeHandup:
-			typ = name
-			if req, err = readRequest(d); err != nil {
-				return Request{}, err
-			}
-		default:
-			typ = name
-			if err := skip(d); err != nil {
-				return Request{}, err
-			}
-		}
-	}
-	switch {
-	case version != Version:
-		return Request{}, fmt.Errorf("%w: version %q", ErrInvalid, version)
-	case typ == "":
-		return Request{}, fmt.Errorf("%w: no message type", ErrInvalid)
-	case typ != TypeHandup:
-		return Request{}, ErrUnsupported
 	}
 	if err := req.Check(); err != nil {
 		return Request{}, err
 	}
 	return req, nil
+}
+
+// parseEnvelope reads line as one A2UI line (jump.md §11.2): one JSON
+// object in UTF-8 then LF, at most MaxUILine bytes, with version "1.0"
+// and exactly one other member. If that member is mosey_handup, body
+// reads its value; any other type is ErrUnsupported. Every refusal is
+// ErrTooLong, ErrUnsupported or ErrInvalid, and line is never changed.
+func parseEnvelope(line []byte, body func(*json.Decoder) error) error {
+	if len(line) > MaxUILine {
+		return ErrTooLong
+	}
+	b, ok := bytes.CutSuffix(line, []byte{'\n'})
+	if !ok || bytes.IndexByte(b, '\n') >= 0 {
+		return fmt.Errorf("%w: not one line", ErrInvalid)
+	}
+	// encoding/json would read invalid UTF-8 inside a string as U+FFFD;
+	// RFC 8259 §8.1 says the text is UTF-8, so it is refused instead.
+	if !utf8.Valid(b) || !json.Valid(b) {
+		return fmt.Errorf("%w: not JSON", ErrInvalid)
+	}
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.UseNumber()
+	if err := delim(d, '{'); err != nil {
+		return err
+	}
+	var (
+		version, typ string
+		seen         = map[string]bool{}
+	)
+	for d.More() {
+		name, err := key(d, seen)
+		if err != nil {
+			return err
+		}
+		switch {
+		case name == "version":
+			if version, err = str(d); err != nil {
+				return err
+			}
+		case typ != "":
+			return fmt.Errorf("%w: a member besides version and %s", ErrInvalid, typ)
+		case name == TypeHandup:
+			typ = name
+			if err := body(d); err != nil {
+				return err
+			}
+		default:
+			typ = name
+			if err := skip(d); err != nil {
+				return err
+			}
+		}
+	}
+	switch {
+	case version != Version:
+		return fmt.Errorf("%w: version %q", ErrInvalid, version)
+	case typ == "":
+		return fmt.Errorf("%w: no message type", ErrInvalid)
+	case typ != TypeHandup:
+		return ErrUnsupported
+	}
+	return nil
 }
 
 // readRequest reads mosey_handup's object. A member that is absent stays

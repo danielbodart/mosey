@@ -806,9 +806,16 @@ The client on A then waits for lines from proto:
 | `{"state":"gone"}` | prints `mosey: the client that took B has gone; the session on B goes on`, exits 1 |
 
 Each of these is the member `mosey_handup` of a line. If the socket
-cannot be reached, or it closes before an answer, the command runs
-nested, and logs the reason `socket` at debug level. Ctrl+C on A ends the command.
-That closes the socket, and proto withdraws the request (§12.3).
+cannot be reached, or it closes or sends a line that is not one of
+these before an answer, the command runs nested, and logs the reason
+`socket` at debug level. After `started`, the same is `gone`: the
+client has taken B, so a nested session would be a second one
+[choice]. Ctrl+C on A ends the command.
+That closes the socket, and proto withdraws the request (§12.3). A
+signal while the command waits (Ctrl+C, SIGTERM, SIGHUP) ends it with
+exit 0 and no line on stderr, as a client that detaches on a signal
+(`bootstrap.md` §9.3) [choice: B's session, if the client took it,
+goes on, as a detached session does].
 
 ### 12.2 In proto
 
@@ -1086,6 +1093,11 @@ debug level, for debugging (Dan, 2026-12-10):
 A reason is 1 to 32 bytes of `a`–`z`, `0`–`9` and `-` [choice: the
 longest name above is 16 bytes, and `reason-255` is 10]. The command
 logs a reason as it is, so it needs no escaping.
+
+The client's log (`bootstrap.md` §7.4) writes debug lines only when
+debug logging is on. mosey has no switch for this yet. **Open item:** a
+typed log level, parsed once in `internal/userenv` (such as
+`MOSEY_LOG=debug`), given to the client's log.
 
 The lines that remain on stderr are for errors, not for the choice of
 path: the line for `gone` (§12.1), and the lines of §9 for `-J`.

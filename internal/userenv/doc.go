@@ -10,6 +10,7 @@
 //   - the login user and the login shell (Login)
 //   - the agent socket (Agent)
 //   - the command search path (SearchPath)
+//   - the session socket of the session that this process runs in (UI)
 //
 // Each package below app gets the typed value that it needs, as a
 // parameter or as a struct field. It never gets a getenv function. Thus

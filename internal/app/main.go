@@ -156,7 +156,19 @@ type cli struct {
 	// completion is -completion's shell: its completion script is printed,
 	// and nothing started.
 	completion string
+	// typedDestination says DESTINATION was on the command line, not
+	// this machine or MOSEY_FROM's host by default: only a typed one is
+	// handed up (jump.md §12.1).
+	typedDestination bool
+	// uncarried are the flags and options given that a hand-up does not
+	// carry (jump.md §12.1): with any, the command nests.
+	uncarried []string
 }
+
+// uncarriedFlags are the client's flags that a hand-up does not carry
+// (jump.md §12.1): an option from A must not change how the client
+// authenticates or what it runs locally.
+var uncarriedFlags = []string{"A", "a", "remote", "upload", "predict", "J", "close-if-idle"}
 
 // clientFlags are the client's flags that parseArgs reads into something
 // other than cli itself.
@@ -273,6 +285,15 @@ func parseArgs(args []string, o origin) (cli, error) {
 	// does not take (-L 80:x:80) is the mistake to name, not what the split
 	// made of the words after it.
 	sshArgs, rest := bootstrap.SplitSSHOptions(flags.Args())
+	flags.Visit(func(fl *flag.Flag) {
+		if slices.Contains(uncarriedFlags, fl.Name) {
+			c.uncarried = append(c.uncarried, "-"+fl.Name)
+		}
+	})
+	if len(sshArgs) > 0 {
+		c.uncarried = append(c.uncarried, "--")
+	}
+	c.typedDestination = len(rest) > 0
 	// mosey's own -J is the first ssh option (bootstrap.md §2), so a -J
 	// or a ProxyCommand after -- meets ssh.md §3.10's rules after it.
 	var jumps []string
@@ -447,6 +468,12 @@ func runClient(o Options, self startup.Process, args []string, e userenv.Environ
 	log, closeLog := clientLog(ce.dirs)
 	defer closeLog()
 	log.Info("starting", "version", o.Version, "destination", c.ssh.Destination, "attach", c.attach, "name", c.name, "list", c.list, "kill", c.kill, "command", c.command != "")
+
+	// In a session with a session socket, `mosey B` first asks the
+	// attached client to take B through this host (G21, jump.md §12.1).
+	if status, done := handUp(ctx, c, ce.ui, os.Stderr, log); done {
+		return status
+	}
 
 	if c.list || c.kill != "" {
 		var err error

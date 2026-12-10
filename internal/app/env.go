@@ -24,6 +24,9 @@ type clientEnv struct {
 	dirs    userenv.Dirs
 	login   userenv.Login
 	agent   userenv.Agent
+	// ui is the session socket of the session this command runs in, for
+	// hand-up (jump.md §12.1).
+	ui userenv.UI
 	// sshHome is the home ssh_config's "~" expands to: dirs.Home, else on
 	// Android /sdcard, as os.UserHomeDir gives it there.
 	sshHome string
@@ -44,6 +47,7 @@ func parseClientEnv(e userenv.Environ) clientEnv {
 		dirs:    userenv.ParseDirs(rest),
 		login:   userenv.ParseLogin(rest),
 		agent:   userenv.ParseAgent(rest),
+		ui:      userenv.ParseUI(rest),
 		caps:    render.ParseCapabilities(rest),
 	}
 	c.lineEnv, c.dropped = bootstrap.ClientEnv(rest)

@@ -140,3 +140,22 @@ func ParseSearchPath(e Environ) SearchPath {
 	}
 	return SearchPath(filepath.SplitList(p))
 }
+
+// UIVar names the session socket in a session's shell (server.md §2.5,
+// jump.md §11.1).
+const UIVar = "MOSEY_UI"
+
+// UI is the session socket of the mosey session that this process runs
+// in, if any (jump.md §11.1). A `mosey B` asks on it to hand B up to the
+// attached client (§12.1).
+type UI struct {
+	// Socket is $MOSEY_UI if it is an absolute path, else "": hand-up
+	// is tried only with an absolute path (§12.1), since a relative one
+	// names no socket that the spawner made.
+	Socket string
+}
+
+// ParseUI is the UI that e gives.
+func ParseUI(e Environ) UI {
+	return UI{Socket: absolute(e.Get(UIVar))}
+}
