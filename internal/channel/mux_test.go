@@ -17,19 +17,28 @@ const typeAgent = 1
 
 // echo is an Accept that serves every stream by sending back what it
 // reads, then ending its direction.
-func echo(context.Context, uint8) (func(*Stream), error) {
-	return func(s *Stream) {
+func echo(context.Context, Request) (Accepted, error) {
+	return Accepted{Serve: func(s *Stream) {
 		io.Copy(s, s)
 		s.CloseWrite()
 		s.Close()
-	}, nil
+	}}, nil
+}
+
+// agentStream is the Request of an agent channel, which has no fields of
+// its own.
+var agentStream = Request{Type: typeAgent}
+
+// serving is an Accept that takes every stream and serves it with serve.
+func serving(serve func(*Stream)) Accept {
+	return func(context.Context, Request) (Accepted, error) { return Accepted{Serve: serve}, nil }
 }
 
 // roundTrip opens a stream, writes data, ends its direction, and returns
 // everything read back.
 func roundTrip(t *testing.T, m *Mux, data []byte) []byte {
 	t.Helper()
-	s, err := m.Open(context.Background(), typeAgent)
+	s, err := m.Open(context.Background(), agentStream)
 	if err != nil {
 		t.Error(err)
 		return nil
@@ -112,11 +121,9 @@ func TestStreamsDeliverEveryByteInOrderOverALossyPath(t *testing.T) {
 func TestASlowReaderHoldsTheWriterToTheWindows(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		streams := make(chan *Stream, 1)
-		p := newPair(newLink(1, 10*time.Millisecond), func(context.Context, uint8) (func(*Stream), error) {
-			return func(s *Stream) { streams <- s }, nil
-		})
+		p := newPair(newLink(1, 10*time.Millisecond), serving(func(s *Stream) { streams <- s }))
 		defer p.stop()
-		s, err := p.server.Open(context.Background(), typeAgent)
+		s, err := p.server.Open(context.Background(), agentStream)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -157,11 +164,11 @@ func TestASlowReaderHoldsTheWriterToTheWindows(t *testing.T) {
 // A type the far side does not serve is refused, and Open says so.
 func TestOpeningATypeThePeerDoesNotServeIsRefused(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		p := newPair(newLink(1, 10*time.Millisecond), func(context.Context, uint8) (func(*Stream), error) {
-			return nil, ErrRefused
+		p := newPair(newLink(1, 10*time.Millisecond), func(context.Context, Request) (Accepted, error) {
+			return Accepted{}, ErrRefused
 		})
 		defer p.stop()
-		if _, err := p.server.Open(context.Background(), 9); !errors.Is(err, ErrRefused) {
+		if _, err := p.server.Open(context.Background(), Request{Type: 9}); !errors.Is(err, ErrRefused) {
 			t.Fatalf("Open: %v, want ErrRefused", err)
 		}
 		if p.server.Live() != 0 || p.client.Live() != 0 {
@@ -173,11 +180,11 @@ func TestOpeningATypeThePeerDoesNotServeIsRefused(t *testing.T) {
 // A local end that cannot be reached is a RESET unavailable, not a hang.
 func TestAnUnreachableFarEndFailsTheOpen(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		p := newPair(newLink(1, 10*time.Millisecond), func(context.Context, uint8) (func(*Stream), error) {
-			return nil, errors.New("no agent")
+		p := newPair(newLink(1, 10*time.Millisecond), func(context.Context, Request) (Accepted, error) {
+			return Accepted{}, errors.New("no agent")
 		})
 		defer p.stop()
-		_, err := p.server.Open(context.Background(), typeAgent)
+		_, err := p.server.Open(context.Background(), agentStream)
 		var re *ResetError
 		if !errors.As(err, &re) || re.Reason != ReasonUnavailable || !re.Remote {
 			t.Fatalf("Open: %v", err)
@@ -193,7 +200,7 @@ func TestAnOpenNobodyAnswersGivesUp(t *testing.T) {
 		p := newPair(l, echo)
 		defer p.stop()
 		start := time.Now()
-		if _, err := p.server.Open(context.Background(), typeAgent); err == nil {
+		if _, err := p.server.Open(context.Background(), agentStream); err == nil {
 			t.Fatal("an unanswered open succeeded")
 		}
 		if took := time.Since(start); took != OpenTimeout {
@@ -209,17 +216,15 @@ func TestAnOpenNobodyAnswersGivesUp(t *testing.T) {
 func TestNoMoreThanMaxStreamsAreLive(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		hold := make(chan struct{})
-		p := newPair(newLink(1, 10*time.Millisecond), func(context.Context, uint8) (func(*Stream), error) {
-			return func(s *Stream) { <-hold; s.Close() }, nil
-		})
+		p := newPair(newLink(1, 10*time.Millisecond), serving(func(s *Stream) { <-hold; s.Close() }))
 		defer p.stop()
 		defer close(hold)
 		for i := range MaxStreams {
-			if _, err := p.server.Open(context.Background(), typeAgent); err != nil {
+			if _, err := p.server.Open(context.Background(), agentStream); err != nil {
 				t.Fatalf("stream %d: %v", i, err)
 			}
 		}
-		if _, err := p.server.Open(context.Background(), typeAgent); !errors.Is(err, ErrLimit) {
+		if _, err := p.server.Open(context.Background(), agentStream); !errors.Is(err, ErrLimit) {
 			t.Fatalf("stream %d: %v, want ErrLimit", MaxStreams, err)
 		}
 	})
@@ -228,8 +233,11 @@ func TestNoMoreThanMaxStreamsAreLive(t *testing.T) {
 // rawPeer is a Mux on one end of a link, with the test speaking frames
 // directly on the other.
 type rawPeer struct {
-	m      *Mux
-	end    *linkEnd
+	m   *Mux
+	end *linkEnd
+	// opened is the type of each stream the test opened, so that the
+	// mux's ACCEPTs parse with their fields.
+	opened map[uint32]uint8
 	cancel context.CancelFunc
 	done   chan struct{}
 }
@@ -237,7 +245,7 @@ type rawPeer struct {
 func newRawPeer(role Role, accept Accept) *rawPeer {
 	l := newLink(1, time.Millisecond)
 	ctx, cancel := context.WithCancel(context.Background())
-	r := &rawPeer{m: NewMux(l.end[0], Config{Role: role, Accept: accept}), end: l.end[1], cancel: cancel, done: make(chan struct{})}
+	r := &rawPeer{m: NewMux(l.end[0], Config{Role: role, Accept: accept}), end: l.end[1], opened: map[uint32]uint8{}, cancel: cancel, done: make(chan struct{})}
 	go func() { defer close(r.done); r.m.Run(ctx) }()
 	return r
 }
@@ -246,6 +254,9 @@ func (r *rawPeer) stop() { r.cancel(); <-r.done }
 
 func (r *rawPeer) send(t *testing.T, f Frame) {
 	t.Helper()
+	if f.Op == OpOpen {
+		r.opened[f.Stream] = f.Type
+	}
 	if err := r.end.SendChannel(Marshal(f)); err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +274,7 @@ func (r *rawPeer) replies(t *testing.T) []Frame {
 	for {
 		select {
 		case b := <-r.end.q:
-			f, err := ParseFrame(b)
+			f, err := ParseFrame(b, func(id uint32) uint8 { return r.opened[id] })
 			if err != nil {
 				t.Fatalf("the mux sent a frame it cannot parse: %v", err)
 			}
@@ -280,11 +291,11 @@ func (r *rawPeer) replies(t *testing.T) []Frame {
 func TestOpensBeyondTheRulesAreResetWithTheirReason(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		hold := make(chan struct{})
-		r := newRawPeer(Client, func(_ context.Context, typ uint8) (func(*Stream), error) {
-			if typ != typeAgent {
-				return nil, ErrRefused
+		r := newRawPeer(Client, func(_ context.Context, r Request) (Accepted, error) {
+			if r.Type != typeAgent {
+				return Accepted{}, ErrRefused
 			}
-			return func(*Stream) { <-hold }, nil
+			return Accepted{Serve: func(*Stream) { <-hold }}, nil
 		})
 		defer r.stop()
 		defer close(hold)
@@ -338,9 +349,7 @@ func TestFramesForUnknownStreamsAreResetButResetsAreNot(t *testing.T) {
 func TestAFrameOfALaterOpIsDroppedUnlessCritical(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		streams := make(chan *Stream, 1)
-		r := newRawPeer(Client, func(context.Context, uint8) (func(*Stream), error) {
-			return func(s *Stream) { streams <- s }, nil
-		})
+		r := newRawPeer(Client, serving(func(s *Stream) { streams <- s }))
 		defer r.stop()
 		r.send(t, Frame{Stream: 1, Op: OpOpen, Type: typeAgent, Window: RecvBuffer})
 		<-streams
@@ -381,9 +390,7 @@ func TestBreakingTheStreamRulesResetsTheStream(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				streams := make(chan *Stream, 1)
-				r := newRawPeer(Client, func(context.Context, uint8) (func(*Stream), error) {
-					return func(s *Stream) { streams <- s }, nil
-				})
+				r := newRawPeer(Client, serving(func(s *Stream) { streams <- s }))
 				defer r.stop()
 				r.send(t, Frame{Stream: 1, Op: OpOpen, Type: typeAgent, Window: RecvBuffer})
 				s := <-streams
@@ -442,11 +449,9 @@ func TestAFinishedStreamLingersAndIsThenForgotten(t *testing.T) {
 func TestClosingEarlyResetsThePeer(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		streams := make(chan *Stream, 1)
-		p := newPair(newLink(1, 10*time.Millisecond), func(context.Context, uint8) (func(*Stream), error) {
-			return func(s *Stream) { streams <- s }, nil
-		})
+		p := newPair(newLink(1, 10*time.Millisecond), serving(func(s *Stream) { streams <- s }))
 		defer p.stop()
-		s, err := p.server.Open(context.Background(), typeAgent)
+		s, err := p.server.Open(context.Background(), agentStream)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -465,10 +470,8 @@ func TestClosingEarlyResetsThePeer(t *testing.T) {
 func TestTheConnectionGoingFailsEveryStream(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		streams := make(chan *Stream, 1)
-		p := newPair(newLink(1, 10*time.Millisecond), func(context.Context, uint8) (func(*Stream), error) {
-			return func(s *Stream) { streams <- s }, nil
-		})
-		s, err := p.server.Open(context.Background(), typeAgent)
+		p := newPair(newLink(1, 10*time.Millisecond), serving(func(s *Stream) { streams <- s }))
+		s, err := p.server.Open(context.Background(), agentStream)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -483,7 +486,7 @@ func TestTheConnectionGoingFailsEveryStream(t *testing.T) {
 		if _, err := s.Write([]byte("x")); !errors.Is(err, ErrClosed) {
 			t.Errorf("a write after the end: %v", err)
 		}
-		if _, err := p.server.Open(context.Background(), typeAgent); !errors.Is(err, ErrClosed) {
+		if _, err := p.server.Open(context.Background(), agentStream); !errors.Is(err, ErrClosed) {
 			t.Errorf("an open after the end: %v", err)
 		}
 	})

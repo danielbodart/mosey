@@ -12,6 +12,11 @@
 // of order data is dropped rather than reassembled; the sender goes back
 // to its oldest unacknowledged byte on a timeout.
 //
+// The client also opens streams, of direct-tcp and direct-udp, to a
+// destination that a jump host reaches for it (G21, jump.md §4): their
+// OPEN names the host and port, and their ACCEPT the address the
+// destination was reached on.
+//
 // A Mux runs the streams of one connection. It takes a Datagrams, which
 // *transport.Conn satisfies with SendChannel and RecvChannel, and never
 // imports transport (architecture.md §1). ParseFrame is the one parser of

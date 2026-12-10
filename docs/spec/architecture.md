@@ -435,10 +435,13 @@ a newer local version, which proto's hold waits on, `screen.md` §2.5),
 `Stats()`.
 
 **channel.** `NewMux(d, Config{Role, Accept, Log})` over a `Datagrams`
-(`SendChannel`, `RecvChannel`, which `*transport.Conn` satisfies), then
-`Run`, `Open(ctx, typ)` and `Live`; a `*Stream` is `Read`, `Write`,
-`CloseWrite`, `Close`. `ParseFrame` and `Marshal` are the frame codec
-(`agent.md` §5).
+(`SendChannel`, `RecvChannel`, `MaxPayload`, which `*transport.Conn`
+satisfies), then `Run`, `Open(ctx, Request{Type, Host, Port})` and
+`Live`; an `Accept` gets the `Request` and answers `Accepted{Serve,
+Reached}`. A `*Stream` is `Read`, `Write`, `CloseWrite`, `Close`, and
+`Host`, `Port`, `Reached` for `direct-tcp` and `direct-udp`.
+`ParseFrame` and `Marshal` are the frame codec (`agent.md` §5,
+`jump.md` §4.2, §4.3).
 
 **agent.** `ParseBind`, `NewBind`, `Pin`,
 `Forwarder{Dial, Bind, Log}` whose `Accept` is a `channel.Accept`,

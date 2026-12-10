@@ -20,6 +20,8 @@ type link struct {
 	jitter time.Duration
 	loss   float64
 	dup    float64
+	// maxPayload, if set, is what both ends say they carry.
+	maxPayload int
 	// tap, if set, sees every body and says what to deliver instead.
 	tap func(from int, body []byte) [][]byte
 	end [2]*linkEnd
@@ -83,6 +85,15 @@ func (e *linkEnd) SendChannel(body []byte) error {
 	return nil
 }
 
+// MaxPayload is the link's largest body: MaxBody, or less to stand for a
+// connection through a jump host.
+func (e *linkEnd) MaxPayload() int {
+	if e.l.maxPayload != 0 {
+		return e.l.maxPayload
+	}
+	return MaxBody
+}
+
 func (e *linkEnd) RecvChannel(ctx context.Context) ([]byte, error) {
 	select {
 	case b := <-e.q:
@@ -105,11 +116,15 @@ type pair struct {
 	wg             sync.WaitGroup
 }
 
-func newPair(l *link, accept Accept) *pair {
+func newPair(l *link, accept Accept) *pair { return newPairs(l, nil, accept) }
+
+// newPairs is a pair whose server takes the streams the client opens with
+// serverAccept, as proto's forwarder takes direct-tcp and direct-udp.
+func newPairs(l *link, serverAccept, clientAccept Accept) *pair {
 	ctx, cancel := context.WithCancel(context.Background())
 	p := &pair{link: l, cancel: cancel}
-	p.server = NewMux(l.end[0], Config{Role: Server})
-	p.client = NewMux(l.end[1], Config{Role: Client, Accept: accept})
+	p.server = NewMux(l.end[0], Config{Role: Server, Accept: serverAccept})
+	p.client = NewMux(l.end[1], Config{Role: Client, Accept: clientAccept})
 	for _, m := range []*Mux{p.server, p.client} {
 		p.wg.Add(1)
 		go func() { defer p.wg.Done(); m.Run(ctx) }()

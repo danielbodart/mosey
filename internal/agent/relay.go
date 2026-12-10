@@ -47,25 +47,25 @@ func DialUnix(path string) func(ctx context.Context) (net.Conn, error) {
 // Accept takes an agent channel: anything else is refused. The agent
 // connection is made, and any bind replayed and answered, before the
 // channel is accepted, so a channel that is accepted reaches an agent.
-func (f *Forwarder) Accept(ctx context.Context, typ uint8) (func(*channel.Stream), error) {
-	if typ != uint8(handshake.ChannelAgent) || f.Bind.IsZero() && !f.Unbound {
-		return nil, channel.ErrRefused
+func (f *Forwarder) Accept(ctx context.Context, r channel.Request) (channel.Accepted, error) {
+	if r.Type != uint8(handshake.ChannelAgent) || f.Bind.IsZero() && !f.Unbound {
+		return channel.Accepted{}, channel.ErrRefused
 	}
 	ctx, cancel := context.WithTimeout(ctx, DialTimeout)
 	defer cancel()
 	conn, err := f.Dial(ctx)
 	if err != nil {
 		f.log().Warn("connecting to the agent", "err", err)
-		return nil, fmt.Errorf("connecting to the agent: %w", err)
+		return channel.Accepted{}, fmt.Errorf("connecting to the agent: %w", err)
 	}
 	if !f.Unbound {
 		if err := Replay(ctx, conn, f.Bind); err != nil {
 			conn.Close()
 			f.log().Warn("replaying the session-bind", "err", err)
-			return nil, err
+			return channel.Accepted{}, err
 		}
 	}
-	return func(s *channel.Stream) { Relay(conn, s) }, nil
+	return channel.Accepted{Serve: func(s *channel.Stream) { Relay(conn, s) }}, nil
 }
 
 func (f *Forwarder) log() *slog.Logger {
@@ -136,7 +136,7 @@ func Relay(local io.ReadWriteCloser, s *channel.Stream) {
 // channel on m and relay, or close conn if the channel cannot be opened
 // (agent.md §4.2).
 func Serve(ctx context.Context, m *channel.Mux, conn io.ReadWriteCloser, log *slog.Logger) {
-	s, err := m.Open(ctx, uint8(handshake.ChannelAgent))
+	s, err := m.Open(ctx, channel.Request{Type: uint8(handshake.ChannelAgent)})
 	if err != nil {
 		if log != nil {
 			log.Info("an agent connection was not forwarded", "err", err)

@@ -3,6 +3,7 @@ package channel
 import (
 	"errors"
 	"io"
+	"net/netip"
 	"time"
 )
 
@@ -28,7 +29,13 @@ type Stream struct {
 	id    uint32
 	typ   uint8
 	state state
-	err   error
+	// host and port are a direct-tcp or direct-udp stream's destination,
+	// and reached the address its ACCEPT said it was reached on (jump.md
+	// §4.2, §4.3).
+	host    string
+	port    uint16
+	reached netip.Addr
+	err     error
 
 	opened   chan struct{}
 	readable chan struct{}
@@ -65,6 +72,13 @@ type Stream struct {
 // ID is the stream's id; Type the channel type it was opened with.
 func (s *Stream) ID() uint32  { return s.id }
 func (s *Stream) Type() uint8 { return s.typ }
+
+// Host and Port are the destination of a direct-tcp or direct-udp stream
+// (jump.md §4.2); Reached is the address its ACCEPT said the destination
+// was reached on (§4.3), which the client sends B's UDP to (§7.2).
+func (s *Stream) Host() string        { return s.host }
+func (s *Stream) Port() uint16        { return s.port }
+func (s *Stream) Reached() netip.Addr { return s.reached }
 
 func (s *Stream) end() uint64 { return s.sUna + uint64(len(s.sbuf)) }
 
@@ -118,7 +132,7 @@ func (s *Stream) Read(p []byte) (int, error) {
 			// A window update once a good part of the buffer is free, or
 			// a shut window opens (agent.md §5.4).
 			w := s.window()
-			if s.state == stateOpen && (w >= s.advertised+RecvBuffer/2 || s.advertised < MaxData && w >= MaxData) {
+			if s.state == stateOpen && (w >= s.advertised+RecvBuffer/2 || s.advertised < uint32(m.maxData) && w >= uint32(m.maxData)) {
 				m.ack(s)
 			}
 			m.mu.Unlock()
@@ -150,10 +164,17 @@ func (s *Stream) Read(p []byte) (int, error) {
 // ErrWriteClosed is Write's error after CloseWrite.
 var ErrWriteClosed = errors.New("channel: write after CloseWrite")
 
+// ErrNoBytes is Write's error on a direct-udp stream, which carries no
+// bytes: its datagrams go in DATAGRAM frames (jump.md §4.5).
+var ErrNoBytes = errors.New("channel: a direct-udp stream carries no bytes")
+
 // Write queues p to send, waiting while the stream's SendBuffer is full:
 // the back-pressure into whatever feeds it.
 func (s *Stream) Write(p []byte) (int, error) {
 	m := s.m
+	if s.typ == TypeDirectUDP && len(p) > 0 {
+		return 0, ErrNoBytes
+	}
 	written := 0
 	for written < len(p) {
 		m.mu.Lock()

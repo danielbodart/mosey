@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/netip"
 	"sync"
 	"time"
 )
@@ -47,20 +48,46 @@ const (
 	Server
 )
 
-// Datagrams is what a Mux runs over: *transport.Conn's SendChannel and
-// RecvChannel. A body that SendChannel holds back or loses is resent on
-// the RTO.
+// Datagrams is what a Mux runs over: *transport.Conn's SendChannel,
+// RecvChannel and MaxPayload. A body that SendChannel holds back or loses
+// is resent on the RTO. MaxPayload is the largest body SendChannel takes,
+// less through a jump host (jump.md §7.3); it is fixed for the life of
+// the connection, and at most MaxBody.
 type Datagrams interface {
 	SendChannel(body []byte) error
 	RecvChannel(ctx context.Context) ([]byte, error)
+	MaxPayload() int
 }
 
-// Accept decides about a stream the peer opened, of type typ. It runs in a
-// goroutine of its own, so it may take its time (the client's connects to
-// the user's agent). It returns the function that serves the stream once
-// it is accepted, or an error to refuse it: ErrRefused refuses the type,
-// anything else says the local end is unavailable.
-type Accept func(ctx context.Context, typ uint8) (serve func(*Stream), err error)
+// Request is what an OPEN asks for: a channel type, and for direct-tcp
+// and direct-udp the destination's host and port (jump.md §4.2). Every
+// other type has no destination.
+type Request struct {
+	Type uint8
+	Host string
+	Port uint16
+}
+
+// Accepted is an owner's yes to a stream the peer opened.
+type Accepted struct {
+	// Serve serves the stream once it is accepted, in a goroutine of its
+	// own.
+	Serve func(*Stream)
+	// Reached is the address the destination of a direct-tcp or
+	// direct-udp stream was connected on, which its ACCEPT carries
+	// (jump.md §4.3). Other types leave it zero.
+	Reached netip.Addr
+}
+
+// Accept decides about a stream the peer opened. It runs in a goroutine of
+// its own, so it may take its time (the client's connects to the user's
+// agent; proto's forwarder connects to the destination before it says
+// yes, so an ACCEPT means "connected", jump.md §4.3). An error refuses the
+// stream, with the reason of its RESET: ErrRefused is refused, ErrLimit is
+// limit, a *ResetError gives its own reason (jump.md §4.3's no-host,
+// forbidden, connect-refused and unreachable), and anything else says the
+// local end is unavailable.
+type Accept func(ctx context.Context, r Request) (Accepted, error)
 
 // Config is a Mux's.
 type Config struct {
@@ -100,6 +127,9 @@ type Mux struct {
 	d   Datagrams
 	cfg Config
 	log *slog.Logger
+	// maxBody is the connection's largest CHANNEL body, and maxData the
+	// most one DATA carries on it: Conn.MaxPayload() − 16 (agent.md §5.3).
+	maxBody, maxData int
 
 	mu      sync.Mutex
 	streams map[uint32]*Stream
@@ -129,8 +159,13 @@ func NewMux(d Datagrams, cfg Config) *Mux {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
+	maxBody := min(d.MaxPayload(), MaxBody)
+	if maxBody <= dataHeader || maxBody < fixedLen(OpOpen)+3+MaxHost {
+		panic(fmt.Sprintf("channel: a connection that carries %d bytes", maxBody))
+	}
 	m := &Mux{
 		d: d, cfg: cfg, log: log,
+		maxBody: maxBody, maxData: maxBody - dataHeader,
 		streams: map[uint32]*Stream{},
 		rto:     InitialRTO,
 		wake:    make(chan struct{}, 1),
@@ -193,10 +228,18 @@ func (m *Mux) stop() {
 	close(m.done)
 }
 
-// Open opens a stream of type typ and waits until the peer accepts it,
-// refuses it (an error wrapping ErrRefused or a *ResetError), OpenTimeout
-// passes, or ctx is done.
-func (m *Mux) Open(ctx context.Context, typ uint8) (*Stream, error) {
+// Open opens a stream for r and waits until the peer accepts it, refuses
+// it (an error wrapping ErrRefused or a *ResetError), OpenTimeout passes,
+// or ctx is done. Only the client opens direct-tcp and direct-udp, and
+// their destination must be one an OPEN may carry (jump.md §4.1, §4.2).
+func (m *Mux) Open(ctx context.Context, r Request) (*Stream, error) {
+	open := Frame{Op: OpOpen, Type: r.Type, Window: RecvBuffer, Host: r.Host, Port: r.Port}
+	if err := open.check(); err != nil {
+		return nil, fmt.Errorf("opening a channel of type %d: %w", r.Type, err)
+	}
+	if hasDestination(r.Type) && m.cfg.Role != Client {
+		return nil, fmt.Errorf("opening a channel of type %d: only the client opens one", r.Type)
+	}
 	m.mu.Lock()
 	if m.stopped {
 		m.mu.Unlock()
@@ -206,12 +249,12 @@ func (m *Mux) Open(ctx context.Context, typ uint8) (*Stream, error) {
 		m.mu.Unlock()
 		return nil, ErrLimit
 	}
-	id := m.nextID
-	m.nextID += 2
+	id := m.newID()
 	now := time.Now()
-	s := m.newStream(id, typ, stateOpening)
+	s := m.newStream(id, r, stateOpening)
 	s.openBy = now.Add(OpenTimeout)
-	m.send(Frame{Stream: id, Op: OpOpen, Type: typ, Window: RecvBuffer})
+	open.Stream = id
+	m.send(open)
 	s.rtoAt = now.Add(m.rto)
 	m.mu.Unlock()
 	m.poke()
@@ -234,9 +277,53 @@ func (m *Mux) Open(ctx context.Context, typ uint8) (*Stream, error) {
 	return s, nil
 }
 
-func (m *Mux) newStream(id uint32, typ uint8, st state) *Stream {
+// newID is the id of the next stream this side opens. Ids only grow, in
+// steps of 2, so the two sides never pick the same one (agent.md §5.1).
+// An id whose low 16 bits are those of a stream this side still knows is
+// skipped: a direct-udp flow is named by those bits (jump.md §4.5). At
+// most MaxStreams + MaxLinger streams are known, so the loop ends. The
+// caller holds the lock.
+func (m *Mux) newID() uint32 {
+	for {
+		id := m.nextID
+		m.nextID += 2
+		if !m.low16Known(id) {
+			return id
+		}
+	}
+}
+
+// low16Known says whether a stream this side knows, lingering or not, has
+// the low 16 bits of id. It is stricter than the receiver's liveFlow, so
+// an id it lets through is never refused as a duplicate flow. The caller
+// holds the lock.
+func (m *Mux) low16Known(id uint32) bool {
+	for other := range m.streams {
+		if uint16(other) == uint16(id) {
+			return true
+		}
+	}
+	return false
+}
+
+// liveFlow is the live direct-udp stream whose flow id, the low 16 bits
+// of its stream id, is flow, or nil. A finished or failed stream may
+// linger in m.streams with the same bits as a live one, so "live" is what
+// makes the answer unique (jump.md §4.5). The duplicate check here and
+// the routing of DATAGRAM frames must both use this, so they agree. The
+// caller holds the lock.
+func (m *Mux) liveFlow(flow uint16) *Stream {
+	for id, s := range m.streams {
+		if uint16(id) == flow && s.typ == TypeDirectUDP && s.state != stateDone && s.state != stateFailed {
+			return s
+		}
+	}
+	return nil
+}
+
+func (m *Mux) newStream(id uint32, r Request, st state) *Stream {
 	s := &Stream{
-		m: m, id: id, typ: typ, state: st,
+		m: m, id: id, typ: r.Type, host: r.Host, port: r.Port, state: st,
 		opened:   make(chan struct{}),
 		readable: make(chan struct{}, 1),
 		writable: make(chan struct{}, 1),
@@ -249,7 +336,7 @@ func (m *Mux) newStream(id uint32, typ uint8, st state) *Stream {
 // send marshals and sends f. A send the connection holds back or fails
 // is a loss, which the RTO repairs. The caller holds the lock.
 func (m *Mux) send(f Frame) {
-	if err := m.d.SendChannel(Marshal(f)); err != nil {
+	if err := m.d.SendChannel(marshal(f, m.maxBody)); err != nil {
 		m.log.Debug("channel frame not sent", "op", f.Op, "stream", f.Stream, "err", err)
 	}
 }
@@ -270,16 +357,25 @@ func (m *Mux) peerOpens(id uint32) bool {
 	return odd == (m.cfg.Role == Client)
 }
 
+// openedType is the type of a stream this side opened with id, or 0: what
+// ParseFrame needs to read an ACCEPT's fields. The caller holds the lock.
+func (m *Mux) openedType(id uint32) uint8 {
+	if s := m.streams[id]; s != nil && !m.peerOpens(id) {
+		return s.typ
+	}
+	return 0
+}
+
 // receive handles one body from the peer. A body that does not parse
 // changes nothing, save that a stream it names is reset (agent.md §5.7).
 func (m *Mux) receive(body []byte) {
-	f, err := ParseFrame(body)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	defer m.poke()
 	if m.stopped {
 		return
 	}
+	f, err := ParseFrame(body, m.openedType)
 	if errors.Is(err, ErrIgnored) {
 		// A later release's op that may be ignored: dropped and counted,
 		// and no stream is touched (agent.md §5.1).
@@ -292,8 +388,16 @@ func (m *Mux) receive(body []byte) {
 		m.log.Debug("dropped a malformed channel frame", "bytes", len(body))
 		if len(body) >= 4 {
 			id := uint32(body[0]) | uint32(body[1])<<8 | uint32(body[2])<<16 | uint32(body[3])<<24
-			if s := m.streams[id]; s != nil && s.state != stateDone {
-				m.reset(s, ReasonProtocol)
+			if s := m.streams[id]; s != nil {
+				if s.state != stateDone {
+					m.reset(s, ReasonProtocol)
+				}
+			} else if len(body) >= 6 && Op(body[4]) == OpOpen {
+				// An OPEN with a bad destination, say, would otherwise be
+				// sent again until OpenTimeout: its stream is reset, and
+				// nothing is made (jump.md §4.2). A RESET is never the
+				// answer to a RESET, so this cannot bounce.
+				m.send(Frame{Stream: id, Op: OpReset, Reason: m.openRefusal(id, body[5], ReasonProtocol)})
 			}
 		}
 		return
@@ -316,7 +420,7 @@ func (m *Mux) receive(body []byte) {
 		// A resend: answer again once accepted; while the owner decides,
 		// or for a finished stream, nothing.
 		if s.state == stateOpen && m.peerOpens(s.id) {
-			m.send(Frame{Stream: s.id, Op: OpAccept, Window: s.window()})
+			m.send(Frame{Stream: s.id, Op: OpAccept, Window: s.window(), Addr: s.reached})
 		}
 	case OpAccept:
 		m.onAccept(s, f)
@@ -333,38 +437,85 @@ func (m *Mux) receive(body []byte) {
 	}
 }
 
+// openRefusal is the reason an OPEN for id, of type typ, gets before
+// anything else is looked at, or otherwise: refused for an id of the
+// wrong parity, for no owner, and for a type with a destination sent to
+// the client, since only the client opens those (jump.md §4.1).
+func (m *Mux) openRefusal(id uint32, typ uint8, otherwise Reason) Reason {
+	if !m.peerOpens(id) || m.cfg.Accept == nil || hasDestination(typ) && m.cfg.Role == Client {
+		return ReasonRefused
+	}
+	return otherwise
+}
+
 func (m *Mux) onOpen(f Frame) {
-	switch {
-	case !m.peerOpens(f.Stream) || m.cfg.Accept == nil:
-		m.send(Frame{Stream: f.Stream, Op: OpReset, Reason: ReasonRefused})
+	if why := m.openRefusal(f.Stream, f.Type, 0); why != 0 {
+		m.send(Frame{Stream: f.Stream, Op: OpReset, Reason: why})
 		return
-	case m.live >= MaxStreams:
+	}
+	if f.Type == TypeDirectUDP && m.liveFlow(uint16(f.Stream)) != nil {
+		// A flow is named by the low 16 bits of its id (jump.md §4.5): a
+		// second live one with the same bits would make the far side's
+		// map from flow to socket ambiguous. The live one is untouched.
+		m.send(Frame{Stream: f.Stream, Op: OpReset, Reason: ReasonProtocol})
+		return
+	}
+	if m.live >= MaxStreams {
 		m.send(Frame{Stream: f.Stream, Op: OpReset, Reason: ReasonLimit})
 		return
 	}
-	s := m.newStream(f.Stream, f.Type, stateAccepting)
+	r := Request{Type: f.Type, Host: f.Host, Port: f.Port}
+	s := m.newStream(f.Stream, r, stateAccepting)
 	s.peerLimit = uint64(f.Window)
 	ctx := m.ctx
 	go func() {
-		serve, err := m.cfg.Accept(ctx, f.Type)
+		yes, err := m.cfg.Accept(ctx, r)
+		// An owner that said yes holds a resource for the stream: an agent
+		// connection, or proto's socket to the destination. If the stream
+		// is then dropped, the owner still gets it, already failed, so
+		// that its Serve sees the error at once and releases what it holds.
+		saidYes := err == nil
+		handBack := func() {
+			if saidYes && yes.Serve != nil {
+				go yes.Serve(s)
+			}
+		}
 		m.mu.Lock()
 		if s.state != stateAccepting {
 			m.mu.Unlock()
-			return // reset, or the mux stopped, while the owner decided
+			handBack() // reset, or the mux stopped, while the owner decided
+			return
+		}
+		if err == nil && hasDestination(s.typ) && (!yes.Reached.IsValid() || yes.Reached.Zone() != "") {
+			// The ACCEPT of these types must say where the destination
+			// was reached (jump.md §4.3); an owner that does not know is
+			// a bug, and the stream cannot be accepted.
+			err = fmt.Errorf("accepted with no address that the destination was reached on: %v", yes.Reached)
 		}
 		if err != nil {
 			reason := ReasonUnavailable
-			if errors.Is(err, ErrRefused) {
+			var re *ResetError
+			switch {
+			case errors.Is(err, ErrRefused):
 				reason = ReasonRefused
+			case errors.Is(err, ErrLimit):
+				reason = ReasonLimit
+			case errors.As(err, &re):
+				reason = re.Reason
 			}
 			m.log.Info("refused a channel", "stream", s.id, "type", s.typ, "err", err)
 			m.reset(s, reason)
 			m.mu.Unlock()
+			handBack()
 			return
 		}
+		if hasDestination(s.typ) {
+			s.reached = yes.Reached
+		}
+		serve := yes.Serve
 		s.state = stateOpen
 		close(s.opened)
-		m.send(Frame{Stream: s.id, Op: OpAccept, Window: s.window()})
+		m.send(Frame{Stream: s.id, Op: OpAccept, Window: s.window(), Addr: s.reached})
 		s.advertised = s.window()
 		m.flush(s, time.Now())
 		m.mu.Unlock()
@@ -379,6 +530,7 @@ func (m *Mux) onAccept(s *Stream, f Frame) {
 	}
 	s.state = stateOpen
 	s.peerLimit = uint64(f.Window)
+	s.reached = f.Addr
 	s.advertised = RecvBuffer
 	s.rtoAt = time.Time{}
 	close(s.opened)
@@ -392,9 +544,11 @@ func (m *Mux) onData(s *Stream, f Frame) {
 		m.ack(s)
 		return
 	}
-	if s.state == stateAccepting {
+	if s.state == stateAccepting || s.typ == TypeDirectUDP && len(f.Data) > 0 {
 		// The peer opened this stream and is not yet accepted, so it has
 		// sent no ACCEPT to justify data; it has no business sending any.
+		// A direct-udp stream carries no bytes at all, only its FIN: its
+		// datagrams go in DATAGRAM frames (jump.md §4.5).
 		m.reset(s, ReasonProtocol)
 		return
 	}
@@ -432,9 +586,11 @@ func (m *Mux) ack(s *Stream) {
 // onAck is the sending half's bookkeeping (agent.md §5.3, §5.5).
 func (m *Mux) onAck(s *Stream, f Frame) {
 	if s.state != stateOpen {
-		if s.state == stateOpening {
+		if s.state == stateOpening && !hasDestination(s.typ) {
 			// An ACK before the ACCEPT is a peer that is ahead of us: its
-			// ACCEPT was lost. Its window is as good as the ACCEPT's.
+			// ACCEPT was lost. Its window is as good as the ACCEPT's. Not
+			// for a type whose ACCEPT carries an address, which an ACK
+			// does not: the OPEN sent again gets the ACCEPT again.
 			m.onAccept(s, Frame{Window: 0})
 		} else {
 			return
@@ -500,7 +656,7 @@ func (m *Mux) flush(s *Stream, now time.Time) {
 	for {
 		end := s.end()
 		if s.sNxt < end {
-			lim := min(end, s.peerLimit, s.sNxt+MaxData)
+			lim := min(end, s.peerLimit, s.sNxt+uint64(m.maxData))
 			if lim <= s.sNxt {
 				return // the peer's window is shut: the timer probes it
 			}
@@ -604,7 +760,7 @@ func (m *Mux) tick(now time.Time) {
 				continue
 			}
 			if !now.Before(s.rtoAt) {
-				m.send(Frame{Stream: s.id, Op: OpOpen, Type: s.typ, Window: RecvBuffer})
+				m.send(Frame{Stream: s.id, Op: OpOpen, Type: s.typ, Window: RecvBuffer, Host: s.host, Port: s.port})
 				m.backoff()
 				s.rtoAt = now.Add(m.rto)
 			}

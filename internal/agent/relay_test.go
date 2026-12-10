@@ -26,6 +26,8 @@ func (p pipeDatagrams) SendChannel(b []byte) error {
 	return nil
 }
 
+func (p pipeDatagrams) MaxPayload() int { return channel.MaxBody }
+
 func (p pipeDatagrams) RecvChannel(ctx context.Context) ([]byte, error) {
 	select {
 	case b := <-p.in:
@@ -127,11 +129,11 @@ func TestAnUnreachableAgentClosesTheFarConnection(t *testing.T) {
 // A forwarder with no bind, or asked for another type, refuses.
 func TestTheForwarderServesOnlyAgentChannelsWithABind(t *testing.T) {
 	dial := func(context.Context) (net.Conn, error) { t.Error("dialled"); return nil, errors.New("no") }
-	if _, err := (&Forwarder{Dial: dial}).Accept(context.Background(), 1); !errors.Is(err, channel.ErrRefused) {
+	if _, err := (&Forwarder{Dial: dial}).Accept(context.Background(), channel.Request{Type: 1}); !errors.Is(err, channel.ErrRefused) {
 		t.Errorf("no bind: %v", err)
 	}
 	bind, _ := ParseBind(bindFrame(t, hostKey(t), sid(), 1))
-	if _, err := (&Forwarder{Dial: dial, Bind: bind}).Accept(context.Background(), 0); !errors.Is(err, channel.ErrRefused) {
+	if _, err := (&Forwarder{Dial: dial, Bind: bind}).Accept(context.Background(), channel.Request{Type: 0}); !errors.Is(err, channel.ErrRefused) {
 		t.Errorf("the terminal's type: %v", err)
 	}
 }
