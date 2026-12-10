@@ -612,13 +612,23 @@ else if (ackDue is not zero and now >= ackDue) or now >= lastAny + 3 s:
 - `Set(x)` with `x.Equal(pending)` changes nothing.
 - **The fit** (G20 item 3, `ui.md` §3.5). If `pending` implements
   `Fitter[S]`, the mint step numbers
-  `pending.Fit(sent[acked], sent[latest], room)` in place of a clone of
-  `pending`, where `room` = `Burst` × `Chunk` − `InstructionHeaderMax`.
-  If that version is not `Equal` to `pending`, `changeAt` is set to
-  `now` again, so the rest goes in a later version. This is the first
-  line of the pseudocode above, done at once. An object that is not a
-  `Fitter` is numbered whole, as before. The container uses it to send
-  whole surfaces only, in the space that the terminal leaves.
+  `next, retry = pending.Fit(sent[acked], sent[latest], room)` in place
+  of a clone of `pending`. `room.Fragment` = `Chunk` −
+  `InstructionHeaderMax` and `room.Burst` = `Burst` × `Chunk` −
+  `InstructionHeaderMax`.
+  - If `next` is `Equal` to `sent[latest]`, the step mints nothing and
+    sends nothing. `changeAt` stays set, but `changed` counts as false
+    until the next ack, the next `Set`, or `retry` when it is not zero.
+    The sender also wakes at `retry`. So a fit that adds nothing never
+    sends an identical version, and never fills the `Window`.
+  - Else the step mints `next`. If `next` is not `Equal` to `pending`,
+    `changeAt` is set to `now` again, so the rest goes in a later
+    version. This is the first line of the pseudocode above, done at
+    once.
+
+  An object that is not a `Fitter` is numbered whole, as before. The
+  container uses it to send whole surfaces only, in the space that the
+  terminal leaves, and to keep a large UI version away from a key echo.
 
 ### 6.4 Acks
 
@@ -1207,7 +1217,7 @@ receiver can step over one it does not know:
 |---|---|---|---|---|
 | `0x01` | keys | the bytes for the pty, 1..`MaxKeyEvent` | yes | it is the user's input: dropping it would lose keystrokes |
 | `0x02` | resize | cols uvarint (1 .. 65535), rows uvarint (1 .. 65535), then a tail | yes | it instructs: the pty and the emulator take the size (D23) |
-| `0x03` | action | surface id, name, source component id, context, then a tail (`ui.md` §6). Only on a connection with the feature `ui`; on any other it is an error | yes | it instructs: the surface's owner acts on it |
+| `0x03` | action | surface seq, name, source component id, context, then a tail (`ui.md` §6). Only on a connection with the feature `ui`; on any other it is an error | yes | it instructs: the surface's owner acts on it |
 | `0x04`–`0x7F` | | unknown: an error | yes | |
 | `0x80`–`0xFF` | | unknown: an event that does nothing | no | |
 

@@ -731,8 +731,13 @@ differ.** A connection stays open for many lines. `MaxUIConns` becomes
 32. `MaxUILine` becomes 131,072 bytes. A `mosey_handup` line keeps the
 bound of 8192 bytes, as `MaxHandupLine`. A well-formed line that is
 refused gets `error` and the connection stays open; a framing error
-still closes it. The rest of this section, and all of §12 and §13,
-stay.
+still closes it. Each `error` line carries `code` and `surfaceId`
+(`ui.md` §5.3): `"unsupported"` for "unsupported message",
+`"too-large"` for "message too long", and `"invalid"` for "invalid
+message". `surfaceId` is `""`. A `mosey_handup` on an origin's
+listener is refused with `"not-allowed"` (`ui.md` §5.2). The last
+paragraph of §12.2 is replaced: step 3 there is the only hand-up limit.
+The rest of this section, and the rest of §12 and §13, stay.
 
 ### 11.1 The socket
 
@@ -871,7 +876,8 @@ proto reads one request on a connection. Then, in this order:
 
 A pending hand-up holds its command's connection, and `MaxUIConns` is
 `MaxHandups`. So the limit of §11.1 closes a fifth connection first, and
-step 3 is a second check.
+step 3 is a second check. From G20 slice B, `MaxUIConns` is 32, and
+step 3 is the only hand-up limit (`ui.md` §5.1).
 
 ### 12.3 Lifetimes
 

@@ -393,7 +393,10 @@ cheaper:
 
 No element of protocol 1 carries `c`, except a component of the `ui`
 sub-diff (`ui.md` §4.2; G20 item 7): a later release can add a critical
-property to a component that exists. Each format's table gives the
+property to a component that exists. A component's two sections are
+lists of indexed props, not positional fields, and it has no tail: its
+optional props fill the rest of its record, and a reader skips a prop
+whose index it does not know. Each format's table gives the
 reason for each critical element in one line. Whether an element
 carries `c` is fixed when its type is assigned. A later release that
 needs `c` in an element assigns a new type.

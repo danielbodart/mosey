@@ -9,9 +9,13 @@ Owner: **ui** slice. Packages:
   from the server to the client (§3).
 - `internal/ui/a2ui`: the UI model. It holds the values, the
   components, the catalog as a Go table, the checks of A2UI JSON lines,
-  the surfaces, the diff and the apply (§4, §5, §7).
-- `internal/ui/tlv`: the binary form of the model on the wire (§4.2).
-- `internal/ui/hop`: the hop chain of a surface (§8).
+  the surfaces, the diff and the apply (§4, §5, §7). It imports
+  `ui/tlv` to write and read the records.
+- `internal/ui/tlv`: the primitives of the binary form on the wire:
+  varints, strings, values and the element reader (§4.2). It imports
+  nothing.
+- `internal/ui/hop`: the hop chain of a surface and its records (§8).
+  It imports `ui/tlv`.
 - `internal/uisock`: the line reader, the envelope and the error line of
   the session socket. `internal/handup` and `internal/ui/a2ui` both use
   it (§5).
@@ -164,11 +168,19 @@ subdiff = the rest of the record: the sub-state's own diff
 
 - **Apply** checks the whole diff before it changes anything: the
   count, each length against the bytes left, the order of the ids, an
-  unknown critical id, a known id that was not negotiated. Then it
-  applies each sub-diff to a scratch copy of its sub-state, with that
-  sub-state's own `Apply`. If one fails, the container is unchanged.
-  Then it commits all of them. This keeps `ssp.md` §1's rule: Apply
-  leaves the receiver unchanged on error.
+  unknown critical id, a known id that was not negotiated. Then, in
+  this order:
+  1. It applies the `ui` sub-diff to a copy on write of the `ui`
+     sub-state (§4.4). The copy costs only the map of pointers.
+  2. It applies the `terminal` sub-diff in place, with
+     `screen.Grid.Apply`. That Apply leaves the grid unchanged on error
+     by itself. So the client clones no grid on the key-echo path.
+  3. If both succeed, it commits the `ui` copy. If one fails, it drops
+     the copy, and the container is unchanged.
+
+  This keeps `ssp.md` §1's rule: Apply leaves the receiver unchanged on
+  error. A later sub-state goes to a copy, as `ui` does, before the
+  `terminal` sub-diff.
 - **The first-screen rule** (`screen.md` §5.8) applies to the
   `terminal` sub-state, as before. The client's version 0 of it is
   `screen.FromServer()`. The first `terminal` sub-diff that changes
@@ -183,7 +195,15 @@ subdiff = the rest of the record: the sub-state's own diff
   a change to surfaces costs a client without `ui` no frame (§9).
 - **Clone** clones each sub-state. The `ui` sub-state shares the
   surfaces that did not change (copy on write, §4.4). So the `Window`
-  = 16 versions that SSP keeps cost little more than one.
+  = 16 versions that SSP keeps usually cost little more than one. In
+  the worst case each version holds other surfaces (§15).
+- **The stamps.** The container keeps times that are not part of its
+  value: the time of the last key event, the time of the last UI change
+  of more than one fragment (§3.5), and for each waiting surface change
+  the time at which it entered `pending`. proto calls `Typed()` on its
+  container when it writes a key event to the pty. When proto changes a
+  surface, the container stamps the change with `time.Now()`. Equal
+  ignores the stamps. Clone copies them.
 
 ### 3.4 The features `layers` and `ui`
 
@@ -215,28 +235,52 @@ The container and the `ui` sub-state are named features [G20 (2)]
 ### 3.5 What goes in a version: the fit (G20 item 3)
 
 `ssp.md` §6.3 numbers a version from the whole of `pending`. That
-cannot keep two rules of G20 (3): the UI uses the space that the
-terminal leaves, and the container never sends half a surface. So SSP
-gets one optional hook (`ssp.md` §6.3):
+cannot keep two rules of G20 (2) and (3): the UI uses the space that
+the terminal leaves, and the container never sends half a surface. So
+SSP gets one optional hook (`ssp.md` §6.3):
 
 ```go
+// Room is the space for the diff of one version from acked.
+type Room struct {
+	Fragment int // a diff of at most this goes in one fragment
+	Burst    int // a diff of at most this goes in one burst
+}
+
 // Fitter is an optional interface of a local object.
 type Fitter[S any] interface {
 	// Fit returns the state to number next: a state between latest and
-	// pending (the receiver), whose diff from acked is at most room
-	// bytes where it can be.
-	Fit(acked, latest S, room int) S
+	// pending (the receiver), whose diff from acked fits room where it
+	// can. Later changes to pending do not change next. retry is the
+	// time at which a change that waits can go, or zero.
+	Fit(acked, latest S, room Room) (next S, retry time.Time)
 }
 ```
 
 - At mint time, if `pending` is a `Fitter`, the endpoint numbers
-  `pending.Fit(sent[acked], sent[latest], room)` in place of `pending`.
-  If the result is not `Equal` to `pending`, the endpoint arms
-  `changeAt` again at once. So the rest goes in a later version.
-- `room` = `Burst` × `Chunk` − `InstructionHeaderMax` = 18,747 bytes,
-  or 18,235 bytes with `jumped` [derived: `ssp.md` §11]. DEFLATE never
-  makes an instruction body longer than its diff (`ssp.md` §4.1). So a
-  diff of at most `room` bytes goes in one burst.
+  `next` = `pending.Fit(sent[acked], sent[latest], room)` in place of a
+  clone of `pending`.
+- If `next` is `Equal` to `sent[latest]`, the endpoint mints nothing.
+  `changeAt` stays set. The endpoint tries again at the next ack, the
+  next `Set`, or at `retry`. So a fit that adds nothing never sends an
+  identical version.
+- If `next` is not `Equal` to `pending`, the endpoint arms `changeAt`
+  again at once. So the rest goes in a later version.
+- `room.Burst` = `Burst` × `Chunk` − `InstructionHeaderMax` = 18,747
+  bytes, or 18,235 bytes with `jumped`. `room.Fragment` = `Chunk` −
+  `InstructionHeaderMax` = 1,152 bytes, or 1,120 bytes with `jumped`
+  [derived: `ssp.md` §11]. DEFLATE never makes an instruction body
+  longer than its diff (`ssp.md` §4.1). So a diff within `room.Fragment`
+  goes in one fragment, and a diff within `room.Burst` in one burst.
+
+**The terminal goes first in time, not only in bytes.** `ssp.md` §6.3
+mints no new version while a multi-fragment instruction is not acked.
+A key echo that comes then waits at least one round trip. So the fit
+makes a version with more than `room.Fragment` bytes of UI only out of
+the **hold**. The hold is the time `UIHold` = 1 s after a key event,
+and after a UI change of more than `room.Fragment` bytes [choice:
+longer than the gap between a typist's keys; it also limits a hostile
+owner to one large version a second]. In the hold, the UI gets only the
+room that is left in one fragment [G20 (2), (12)].
 
 The container's `Fit`:
 
@@ -245,24 +289,38 @@ The container's `Fit`:
 2. The `ui` sub-state starts as `latest`'s. A surface change that a
    version already carries stays in each later version. So a version
    never takes a surface back to an older state.
-3. Then it adds whole surface changes from `pending`, in the order the
-   surfaces were created, while the diff from `acked` stays within
-   `room`. A surface change is all that changed in one surface from
-   `latest` to `pending`. It goes whole or not at all. So the container
-   never sends half a surface [G20 (3)].
-4. If no surface change fits and the oldest waiting change has waited
-   `UIStarve` = 250 ms, it goes anyway [choice: the longest frame
-   interval, `ssp.md` §6.2]. Without this, a terminal that changes
-   much all the time could keep a surface out for ever. That version
-   then takes more than one burst. SSP paces it as any large diff.
-5. The `room` counts raw bytes. A terminal diff that compresses well
-   thus leaves less room than it could. This is safe, and it keeps the
-   fit free of compression work.
+3. The room is `room.Fragment` in the hold, else `room.Burst`.
+4. Then it adds whole surface changes from `pending`, in the order of
+   seq, while the diff from `acked` stays within the room. A surface
+   change is all that changed in one surface from `latest` to
+   `pending`. It goes whole or not at all. So the container never sends
+   half a surface [G20 (3)].
+5. Out of the hold, if no surface change fits and the oldest waiting
+   change has waited `UIStarve` = 250 ms, it goes anyway [choice: the
+   longest frame interval, `ssp.md` §6.2]. Without this, a terminal
+   that prints much all the time could keep a surface out for ever.
+   That version then takes more than one burst. SSP paces it as any
+   large diff. In the hold, a change that does not fit waits for the
+   end of the hold. So a person who types for a long time holds a large
+   surface back, and the terminal goes first.
+6. The room counts raw bytes. A terminal diff that compresses well thus
+   leaves less room than it could. This is safe, and it keeps the fit
+   free of compression work.
+7. Fit reads the time with `time.Now()`, and it records the time of a
+   UI change of more than `room.Fragment` bytes in the stamps (§3.3).
+   `next` shares no mutable part with `pending` (copy on write, §4.4).
+   `retry` is the end of the hold or the time at which the oldest
+   waiting change starves, whichever is first.
 
-A surface's change is never longer than the surface's whole create
-record (§4.4). The create record is at most `MaxSurface` (§4.3), and
-`MaxSurface` < `room`. So each surface change fits in an empty version,
-and the fit always makes progress [derived].
+**Progress.** A surface change is never longer than the surface's whole
+create record (§4.4). A create record is at most `MaxSurface` + 4 bytes
+(§4.3), less than `room.Burst`. So when `acked` = `latest`, out of the
+hold, each surface change fits in a version with no terminal change
+[derived]. When `latest` holds changes that are not acked, the diff
+from `acked` can fill the room, so that no new change fits. Then
+progress comes from the acks: each ack makes the diff from `acked`
+smaller. `UIStarve` covers a terminal that never stops, and the end of
+the hold covers the typist.
 
 ### 3.6 Bounds
 
@@ -277,7 +335,8 @@ and the fit always makes progress [derived].
 
 A container with no `terminal` sub-state is valid [G20 (2)]. Its
 diffs have no `terminal` record, and "no surface before the screen"
-does not apply. Each surface's frame then takes its host from its own
+does not apply. Each surface's frame then takes the server from the
+client's own path, which ends at that server, and the rest from its
 hop chain (§8). Version 1 makes no such connection. A jump connection
 (`jump.md` §5) has no SSP at all. The format permits it, so a later
 UI-only connection needs no change of format.
@@ -304,25 +363,33 @@ change in key-echo latency [G20 (12)].
 - **The runs.** For each profile of `netsim.Profiles()`, with the same
   seed, it types the same 200 keys at 150 ms intervals [choice: a fast
   typist] and measures the virtual time from each key to its echo on
-  the client's screen. Three runs:
+  the client's screen. Four runs:
   1. **bare:** the client does not offer `layers`.
   2. **layers:** `layers` and no surfaces.
   3. **layers + ui** (from slice B): a test owner on the session socket
      changes a 40-byte progress value every 200 ms [S13 §6: the
      netsim run], and creates a surface of `MaxSurface` bytes again
-     every 5 s [choice].
-- **The measure:** p50 and p95 of key to echo, for each run and
-  profile.
-- **Pass:** for each profile, p50 and p95 of runs 2 and 3 are within
-  `EchoSlack` of run 1. `EchoSlack` is the larger of 5 ms and 5 % of
-  run 1's value [choice: a different traffic draws different losses
-  from the same seed, so "no change" needs a small band]. The test logs
-  the table, and the table is recorded here as [M] when slice A lands
-  (run 2) and when slice B lands (run 3).
+     every 1 s [choice: often enough that p95 covers the keys that meet
+     a large change].
+  4. **a hostile owner** (from slice B): a test owner changes most of a
+     surface of `MaxSurface` bytes in each message, as fast as proto
+     takes the messages.
+- **The measure:** p50, p95 and p99 of key to echo, for each run and
+  profile. For runs 3 and 4 also the **overlapping keys**: the keys
+  whose echo the server made while a UI change of more than
+  `room.Fragment` bytes was not acked.
+- **Pass:** for each profile, p50, p95 and p99 of runs 2, 3 and 4 are
+  within `EchoSlack` of run 1. The p95 of the overlapping keys of runs
+  3 and 4 is within `EchoSlack` of run 1's p95. `EchoSlack` is the
+  larger of 5 ms and 5 % of run 1's value [choice: a different traffic
+  draws different losses from the same seed, so "no change" needs a
+  small band]. The test logs the table with the maximum of each run,
+  and the table is recorded here as [M] when slice A lands (run 2) and
+  when slice B lands (runs 3 and 4).
 - **If it fails,** stop and tell Dan. Do not change SSP's timing to pass
   it. The likely cause is `ssp.md` §6.3's rule that a multi-fragment
-  instruction holds new versions until it is acked: a large surface
-  change then delays the next echo by a round trip.
+  instruction holds new versions until it is acked. The hold of §3.5 is
+  there to keep it away from a key echo.
 
 Results [M]: to measure in steps A4 and B9.
 
@@ -341,7 +408,7 @@ A surface has:
 
 | part | what | who writes it |
 |---|---|---|
-| id | the A2UI `surfaceId`: 1..`MaxID` bytes of ASCII letters, digits and `_`, not first a digit [S13: a subset of UAX #31] | the owner |
+| id | the A2UI `surfaceId`: 1..`MaxID` bytes of ASCII letters, digits and `_`, not first a digit [S13: a subset of UAX #31]. It is unique only in its owner's connection, and only proto holds it (§5.5) | the owner |
 | catalog | the catalog id; version 1 knows only mosey's (§7) | the owner |
 | group | `mosey_group`, or none (§11) | the owner |
 | label | `mosey_label`, or none (§8) | the owner |
@@ -351,9 +418,11 @@ A surface has:
 | components | a map of component id to component, with one `root` [A2UI] | the owner |
 | data model | one JSON object [A2UI], in a canonical form: object members sorted and unique (S13 `a2ui/value.go`) | the owner |
 | hops | the hop chain (§8) | proto, never the owner |
-| seq | the order of creation in the session: a counter that only goes up | proto |
+| seq | the order of creation in the session: a counter that only goes up. It is the surface's key in the sub-state, the TLV and the action event | proto |
 
-The owner itself is not in the sub-state. Only proto knows it (§5.5).
+The owner and the `surfaceId` are not in the sub-state. Only proto
+knows them (§5.5). So the ids of two owners never collide, and an origin
+cannot take an id that the session's own tools use.
 
 ### 4.2 The TLV (G20 item 7)
 
@@ -361,32 +430,37 @@ The wire form is S13's TLV, under the element rule of `versioning.md`
 §8 [G20 (7)]. The `ui` sub-diff is a list of records:
 
 ```
-uidiff  = count uvarint (0..2 × MaxSurfaces) record*
+uidiff  = count uvarint (0..MaxUIRecords) record*
 record  = kind u8, len uvarint, body
 ```
 
 Bit 7 of the kind marks a record that a receiver may ignore.
+`MaxUIRecords` = 18 × `MaxSurfaces` = 1,152 [derived: each surface in
+`to` gives one create, or one update and at most 16 data records
+(§4.4); each surface in `from` that went gives one delete; so at most
+17 × 64 + 64 records].
 
 | kind | record | body | Critical |
 |---|---|---|---|
 | `0x01` | create | surface fields, then a tail (below) | yes |
-| `0x02` | update | surface id, components (records), then a tail | yes |
-| `0x03` | data | surface id, path, value, then a tail | yes |
-| `0x04` | delete | surface id, then a tail | yes |
-| `0x05` | remove | surface id, component ids (a count, then each), then a tail | yes |
-| `0x06`–`0x7F` | unknown: an error | | yes |
+| `0x02` | update | seq, components (records), then a tail | yes |
+| `0x03` | data | seq, path, value, then a tail | yes |
+| `0x04` | delete | seq, then a tail | yes |
+| `0x05`–`0x7F` | unknown: an error | | yes |
 | `0x80`–`0xFF` | unknown: skipped | | no |
 
 Each is critical: it changes what the surface shows or what its actions
 do. A record for a surface that the receiver holds as unreadable
 (below) is skipped.
 
-**create** (a whole surface, also when the id exists: then it
+There is no record that removes a component. When components went,
+the encoder sends create for that surface (§4.4).
+
+**create** (a whole surface, also when the seq exists: then it
 replaces that surface):
 
 | field | form | Critical |
 |---|---|---|
-| surface id | str | yes |
 | seq | uvarint | yes |
 | catalog | uvarint: 1 is mosey's catalog v1 | yes |
 | hops | records (§8) | yes |
@@ -405,11 +479,15 @@ bound of §15 is checked before the bytes are read.
 critical length [G20 (7)]:
 
 ```
-component = varint(c) critical optional tail
+component = varint(c) critical optional
 critical  = id str, type uvarint, cprop*      ; c bytes
-optional  = oprop*
+optional  = oprop*                            ; to the end of the record
 prop      = index uvarint, len uvarint, value ; len bounded by the bytes left
 ```
+
+A component has no tail. Its optional props fill the rest of its
+record, and it is open because a reader skips a prop whose index it
+does not know.
 
 - **Why a critical length.** A later release can add a critical
   property to a component that exists, for example a `confirm` on a
@@ -423,8 +501,8 @@ prop      = index uvarint, len uvarint, value ; len bounded by the bytes left
   component. An unknown type refuses the component.
 - A refused component refuses its surface's record (`versioning.md`
   §8.2 rule 6: a record of a list). The client then holds the surface
-  as **unreadable**: its id, its seq, its hops and its group, with no
-  components. It draws its frame and the text "This surface needs a
+  as **unreadable**: its seq, the hops before the first hop that it
+  could not read (§8), and its group, with no components. It draws its frame and the text "This surface needs a
   newer moseygui" [choice]. A later create of that id replaces it. A
   delete removes it. Other records for it are skipped.
 - A value has no tail. The value tags are closed (below).
@@ -438,18 +516,22 @@ TAB and LF [choice: they draw nothing, and the rule bounds the JSON
 form, §15]. The value tags are closed: an unknown tag is malformed.
 
 **Canonical.** The encoder writes every field of this document and no
-tail. A decoder checks that what it accepted re-encodes, without tails,
-to the same bytes (`versioning.md` §7 item 4).
+tail. What a decoder accepted re-encodes, without tails, unknown
+optional properties and unknown flag bits, to bytes that parse back to
+the same model (`versioning.md` §7 item 4). Only for an input with no
+unknown part must the re-encoding be the same bytes. So an older client
+does not refuse a newer server's diff.
 
-The surface ids and component ids go as strings. Short numbers for
-them (G18) are left for later. They save about a third of a small
+The component ids go as strings. Short numbers for them (G18) are
+left for later. They save about a third of a small
 update [S13 §9 question 1]. Add them only when a measurement shows a
 need.
 
 ### 4.3 The size of one surface (G20 item 3)
 
 `MaxSurface` = 16,384 bytes: the most that one surface's create record
-body may be [G20 (3)]. Proto refuses a message that would make a
+body may be [G20 (3)]. The whole create record, with its kind and
+length, is then at most 16,388 bytes. Proto refuses a message that would make a
 surface's create record longer (§5.3).
 
 - **Why this value.** It fits in one burst with a terminal diff. One
@@ -477,17 +559,31 @@ The catalog's documentation says so (§10).
 
 - **Diff** from `from` to `to`: in the order of seq, for each surface
   that changed. A new surface gives create. A surface that went gives
-  delete. A changed surface gives update for changed or new
-  components, remove for components that went, and data at the
-  deepest changed path (null deletes). After 16 data records for one
-  surface, it sends the whole data model at path `/` [S13
-  `a2ui/surface.go`]. If those records together would be longer than
-  the surface's create record, it sends create in their place. So a
-  surface change is never longer than its create record [derived].
-- **Apply** checks every record against the bounds and the catalog on
-  copies, then commits all of them, or none (S13 §6). A create from a
-  connection with a hop chain that does not start with a measured hop
-  is refused (§8).
+  delete. A surface whose components went gives create. Another changed
+  surface gives update for changed or new components, and data at the
+  deepest changed path (null deletes). It gives at most 16 data records
+  for one surface. When it needs more, it sends one data record with
+  the whole data model at path `/` in their place [S13
+  `a2ui/surface.go`]. If the records of one surface together would be
+  longer than its create record, it sends create in their place. So a
+  surface change is never longer than its create record, and a diff
+  has at most `MaxUIRecords` records [derived].
+- **Apply on the client** is hostile input. It checks every record in
+  full on copies, then commits all of them, or none (S13 §6):
+  - each record against the bounds of §15 and the catalog of §7;
+  - the component codes 6 (`Terminal`) and 7 (`Surfaces`) are refused
+    in every surface from the wire. They are only for the local layout
+    (§7). A diff that holds one is refused, and the session ends
+    (`screen.md` §5.9). So no document from the far side can shape,
+    hide or hold a frame, or show the terminal [G20 (1)];
+  - a create with a hop chain that does not start with a measured hop
+    is refused (§8);
+  - the result: Apply encodes the create record of each changed
+    surface on its copy. It refuses the diff if a body is longer than
+    `MaxSurface`, or if the sub-state would hold more than
+    `MaxSurfaces` surfaces. So update and data records cannot grow a
+    surface, or the client's memory, past the bounds over many
+    versions.
 - **Copy on write.** A surface is not changed in place. A change makes
   a new surface value. Clone copies the map of pointers.
 
@@ -508,10 +604,17 @@ it. From slice B, where the two differ, this section wins.
 - proto serves at most `MaxUIConns` = 32 connections at once [choice: a
   galley question is a connection of its own (G19); 32 is more than a
   person answers at once]. It closes more with no answer.
-  `MaxHandups` = 4 stays, and §12.2 step 3 of `jump.md` is now the
+  `MaxHandups` = 4 stays, and §12.2 step 3 of `jump.md` is now the only
   hand-up limit.
 - A connection's origin comes from its listener (§14). On the
   session's own listener it is `user` or `root` (`jump.md` §11.1).
+- **Shares.** An origin is less trusted than the session. So it must
+  not use up the session's limits. Each origin's listener has at most
+  `MaxOriginConns` = 4 connections and `MaxOriginSurfaces` = 16
+  surfaces. All origins together have at most half of `MaxUIConns` and
+  of `MaxSurfaces` [choice]. So the session's own listener always has
+  16 connections and 32 surfaces, for galley's questions and hand-up.
+  Surface ids cannot collide across owners (§4.1).
 
 ### 5.2 The lines in
 
@@ -526,20 +629,27 @@ whose name is the type.
 | `updateComponents` | the owner | §5.3 |
 | `updateDataModel` | the owner | §5.3 |
 | `deleteSurface` | the owner | the surface goes |
-| `mosey_handup` | any | `jump.md` §12. The line keeps its own bound, `MaxHandupLine` = 8192 bytes |
+| `mosey_handup` | the session's own listener only | `jump.md` §12. The line keeps its own bound, `MaxHandupLine` = 8192 bytes. On an origin's listener it is refused with `error`, code `"not-allowed"` |
 | `mosey_origin` | the session's own listener only | §14 (slice D) |
 | `callAgentFunction`, `callRendererFunction` | | refused with `error`, "unsupported message", until a real panel needs them [G20 (5)] |
 | any other | | refused with `error`, "unsupported message" |
 
-- A message about a surface that another connection owns is refused.
-  A `createSurface` with an id that exists in the session is refused,
-  as A2UI says [A2UI].
+- **A hand-up from an origin.** The REQUEST origin element of
+  `jump.md` §13 knows only `user` and `root`, and a container must not
+  pass as the user [G21 (6)]. So proto refuses `mosey_handup` on an
+  origin's listener. Then a process in a container cannot make the
+  client open SSH onward with the user's keys. A later kind for the
+  REQUEST is a protocol change for Dan.
+- A message names a surface by its `surfaceId` in its own connection.
+  So a connection cannot name a surface of another connection: proto
+  refuses the id as unknown. A `createSurface` with an id that exists in
+  the connection is refused, as A2UI says [A2UI].
 - `createSurface.metadata.extensions` may hold `mosey_group`,
   `mosey_label`, `mosey_keys` and `mosey_frame` (§8, §11–§13). Any other
   member of `extensions` that starts with `mosey_` is refused: mosey
   owns that prefix. Other extension members are ignored: A2UI permits
   them [A2UI].
-- `removeComponents` is a record of the TLV only (§4.2). An owner that
+- A2UI v1.0 has no message that removes a component. An owner that
   wants to remove a component deletes and creates its surface, as
   A2UI says [A2UI].
 
@@ -567,17 +677,33 @@ Then proto commits the change and calls `Set` on the container.
 {"version":"1.0","error":{"code":C,"surfaceId":S,"message":M}}
 ```
 
-`code` is one of `"invalid"`, `"unsupported"`, `"too-large"`,
-`"limit"` and `"not-owner"` [choice]. `surfaceId` is present when the
-message named one. `message` is for a person; nothing reads it as a
-code. A refused message changes nothing. The connection stays open
-[choice: a long-lived owner must not lose its other surfaces for one
-bad message].
+`code` is one of these [choice]:
+
+| code | when |
+|---|---|
+| `"invalid"` | the message breaks a grammar or the catalog, or names a surface that its connection does not have |
+| `"unsupported"` | a message type that proto does not take (§5.2) |
+| `"too-large"` | a line over its bound, or a surface over `MaxSurface` |
+| `"limit"` | a limit of §15 on the connection, the origin or the session |
+| `"not-allowed"` | a message that this listener may not send (§5.2, §14.1) |
+
+`surfaceId` is the id that the message named, or `""` when it named
+none [A2UI `renderer_to_agent.json`: a generic error has a `code` and a
+`message`, and exactly one of `surfaceId` and `functionCallId`; no
+surface id is empty, so `""` names none]. None of the codes is one of
+A2UI's validation codes, so each line is a generic error. `message` is
+for a person; nothing reads it as a code. A refused message changes
+nothing. The connection stays open [choice: a long-lived owner must not
+lose its other surfaces for one bad message].
 
 A framing error closes the connection, after an `error` line where the
 socket still takes one: a line over `MaxUILine`, a line that is not
 UTF-8 or not JSON, or a partial line at EOF. Reason: the next line
-boundary is then not sure. The owner's surfaces go (§5.5).
+boundary is then not sure. The owner's surfaces go (§5.5). A line over
+`MaxUILine` is a framing error also when its surface would fit in
+`MaxSurface`. So an owner writes compact JSON, with no white space
+between tokens and no escape that JSON does not need. The catalog's
+documentation says so (§10).
 
 ### 5.4 The lines out
 
@@ -593,11 +719,19 @@ proto sends three kinds of line to an owner [G20 (5)]:
 - **`error`**: §5.3.
 - **`sendDataModel`**: when the surface was created with
   `sendDataModel` true, each `action` line also carries the surface's
-  data model, as proto holds it, where A2UI v1.0 puts it [A2UI].
+  data model, as proto holds it, in
+  `action.metadata.extensions.mosey_dataModel`. A2UI v1.0 puts the data
+  model in the metadata of the A2A message that carries the action
+  [A2UI `agent_to_renderer.json`, `sendDataModel`]. The socket has no
+  such envelope, and `action.metadata` permits only `extensions`
+  [A2UI `renderer_to_agent.json`].
 
 The exact member names are A2UI v1.0's `renderer_to_agent.json`. Step
 B1 copies A2UI's schemas into `internal/ui/a2ui/testdata` (Apache-2.0,
-test only), and a test checks each line that proto writes against them.
+test only). A test checks each A2UI message line that proto writes,
+`action` and `error`, against them. The `mosey_handup` and
+`mosey_origin` answer lines are mosey's own, not A2UI messages, and
+their own tests check them.
 
 Each connection has an out queue of at most `MaxOutQueue` bytes (§15).
 An owner that does not read fills it. proto then closes the connection,
@@ -621,19 +755,9 @@ and its surfaces go [choice: proto must not hold unbounded memory,
 
 ### 5.6 A `SecretField` value is never in the data model
 
-G20 (5) and `ui-discussion.md` §8.2 give the rule. The catalog of
-version 1 has no `SecretField` (§7). When the first surface that needs
-it comes (the galley inbox, G19), these rules hold:
-
-- The renderer never writes a `SecretField`'s value into the data model,
-  the TLV, the client's state or an action's `sendDataModel`.
-- The value goes only in the action of its own submit, under the
-  context key `secret`, to the owner.
-- proto takes a `SecretField` only from a connection on the session's
-  own listener, with origin `user`. moseygui draws it only in a local
-  surface. Elsewhere it draws an empty box with the text "A secret
-  field shows only in a local session" [choice]. So a remote surface
-  cannot pretend to be a password prompt.
+A `SecretField` value is never in the data model [G20 (5)]. The catalog
+of version 1 has no `SecretField` (§7). It comes with the galley inbox
+(G19). The rules for it are written when that surface is specified.
 
 ## 6. The action event (G20 item 5)
 
@@ -642,7 +766,7 @@ socket as a JSON line [G20 (5)].
 
 | kind | event | body | Critical | Why |
 |---|---|---|---|---|
-| `0x03` | action | surface id str, name str, source component id str, context value (an object, §4.2), then a tail | yes | it instructs: the owner acts on it |
+| `0x03` | action | seq uvarint, name str, source component id str, context value (an object, §4.2), then a tail | yes | it instructs: the owner acts on it |
 
 - The client sends it only on a connection that negotiated `ui`. So
   the server always knows it, and it needs no ignorable bit. S13 §9
@@ -654,6 +778,14 @@ socket as a JSON line [G20 (5)].
   every event.
 - The context is resolved at the press, from the client's copy of the
   data model [A2UI].
+- **The body is hostile input** to proto. `userinput`'s Apply checks it
+  in full before the stream changes: the varints minimal, the name and
+  the component id of their grammars and within `MaxID`, the context
+  value by §4.2's value rules (the closed tags, the C0 rule, sorted
+  unique keys) and within `MaxString`, `MaxItems` and `MaxDepth`. A
+  refused event refuses the diff.
+- proto finds the surface by seq. It writes the owner's `surfaceId`
+  into the action line (§5.4).
 - proto reads the events in stream order (`ssp.md` §10.1). It writes
   key events to the pty. It sends each action to the owner's queue, and
   counts it as consumed at once. So an action waits only behind the
@@ -685,8 +817,9 @@ a list of details, and the buttons Approve and Deny. Its group is
   never its position (§10).
 - An optional property with an enum value reads an unknown value as
   its default (`versioning.md` §8.2 rule 5).
-- `Terminal` and `Surfaces` are refused from the socket. They are
-  only for the local layout. `Terminal` refers to a terminal sub-state
+- `Terminal` and `Surfaces` are only for the local layout. proto
+  refuses them from the socket, and the client refuses them in every
+  surface from the wire (§4.4). `Terminal` refers to a terminal sub-state
   by its id [G20 (2)]. In version 1 a connection has one, `terminal`.
 - There are no catalog functions in version 1. A `{"@call"}` binding
   is refused. `formatString` comes when a surface needs it.
@@ -709,7 +842,15 @@ A hop is a record of the create record's `hops` list:
 | tail | | | |
 
 - A role that the client does not know refuses the hop, and so the
-  surface's record (rule 6). The surface shows as unreadable (§4.2).
+  surface's record (rule 6). The surface shows as unreadable (§4.2). Its
+  frame shows the hops before the unknown one, then the mark "unknown
+  hop", and it takes the root colour [choice: a new role, such as a VM,
+  must not show with a colour that is too safe; the most alarming
+  colour is the safe one] (§13).
+- **Hop names on the client.** A hop name from the wire is hostile. The
+  client cleans each one with `titlebar.HopName` before it draws it. So
+  no name can draw a separator (›), a tick or a space, and no name can
+  look like more hops.
 - **The signature** is the optional field that G20 (4) keeps. Version 1
   writes length 0 and reads nothing from it. Signed hops (the
   hop-provenance exploration) can turn a claim into a measured hop later.
@@ -724,7 +865,13 @@ A hop is a record of the create record's `hops` list:
 - **The client's hops.** The client knows its own path: this machine,
   a jump host (G21), the server. It draws them in front of the
   surface's hops, as `titlebar.Host` does today. It writes nothing into
-  the surface.
+  the surface. The surface's first hop is the server's own hop, and the
+  client's path already ends at that server. So the client does not
+  draw the first hop's name. It takes only its role: a `root` first hop
+  marks the client's last hop as root. The rest of the surface's hops
+  follow. So the server shows once, as the client measured it. The
+  first hop's name is in the debug log. On a connection with no
+  terminal (§3.7) the client's path ends at the server too.
 - **Claims.** A hop that a relay adds is a claim. It shows dimmed,
   after the measured hops. It never changes the colour [G20 (4)]. A
   claim after a measured hop is valid; a measured hop after a claim is
@@ -767,6 +914,8 @@ the `description` of `Button.action` and `List.children` in
   the subject that the user saw.
 - In a list, bind a row's value, never its position.
 - Page large data: send the rows that show (§4.3).
+- Write compact JSON: a line over `MaxUILine` closes the connection
+  even when its surface would fit (§5.3).
 
 `mosey_version` is an option for later [G20 (11)].
 
@@ -810,6 +959,13 @@ the `description` of `Button.action` and `List.children` in
   creates it again [choice]. moseygui sends nothing: A2UI has no close.
 - **Showing a remote surface needs no prompt** [G20 (9)]. A new surface
   never takes the keyboard focus (§12).
+- **No click on a moving target.** Surfaces of different owners stack
+  in one place. So an owner can delete or create a surface and move
+  another owner's button, for example a galley Approve, under the
+  pointer. moseygui ignores a pointer press on a surface, and gives it
+  no focus, for `UIClickDelay` = 500 ms after the surface appears or
+  its position or size changes [choice: as browsers do for permission
+  prompts]. It logs each press that it ignores.
 - Tests run both modes on Linux [G20 (8)] (§16).
 
 ## 12. Keys and focus (G20 item 9)
@@ -840,8 +996,12 @@ the `description` of `Button.action` and `List.children` in
   moseygui drops such a binding when it draws the surface, and logs it.
   The check is at draw time, because the layout can change.
 - **No surface gets keys without the focus** [G20 (9)]. The focus goes
-  into a surface only by a user's act: a pointer press in it, or
-  `focusNext` and `focusPrevious`. In `separate`, a window that the
+  into a surface only by a user's act: a pointer press in it (not in
+  the `UIClickDelay` of §11), or `focusNext` and `focusPrevious`. After
+  a press on a `Button`, the focus goes back to where it was before
+  the press, unless the surface has an input component. Version 1's
+  catalog has none, so a click never keeps the keys from the
+  terminal. In `separate`, a window that the
   compositor activates when it opens does not give its surface the
   focus until such an act. Keys that come to it before that are dropped,
   and logged [choice: a remote program must not catch keys that the user
@@ -866,8 +1026,9 @@ the `description` of `Button.action` and `List.children` in
 - **The colour** follows today's order (`titlebar.Kind`): root, then
   container, then remote, then local. For a surface it comes from its
   measured hops only: role `root` gives root; role `container` or
-  `sandbox` gives container; a session on another host gives remote. A
-  claim never changes it [G20 (4)].
+  `sandbox` gives container; a session on another host gives remote. An
+  unreadable hop chain gives root (§8). A claim never changes it
+  [G20 (4)].
 - **The terminal's frame** is today's title bar, with no change in this
   slice. Open for Dan: a program writes the OSC 666 container and remote
   marks (`screen.md` §4.6), so mosey does not measure them. Do they keep
@@ -883,10 +1044,10 @@ the `description` of `Button.action` and `List.children` in
   opt-in [G20 (1)], with `mosey_frame` = `"off"`. "Local" means the
   session's own listener on this machine [G20 (1)]. moseygui honours it
   only when all of these are true: the session runs on the client's own
-  machine (`mosey localhost`, `bootstrap.md` §2.2), the surface's only
-  hop is a measured `host` hop, and so the origin is `user`. A root
-  surface always has its frame [choice: the red frame is the fact that
-  matters most]. Elsewhere moseygui ignores the value and logs it.
+  machine (`mosey localhost`, `bootstrap.md` §2.2), and the surface's
+  only hop is a measured `host` or `root` hop, so it came from the
+  session's own listener. Elsewhere moseygui ignores the value and logs
+  it.
 
 ---
 
@@ -917,14 +1078,18 @@ kind [G20 (6)]:
   with origin `user` or `root`. On an origin's listener it is refused
   with `error`, code `"not-allowed"`. So a process inside an origin
   cannot ask for a listener [G20 (6)].
+- proto checks the request in full before it changes anything, as it
+  checks every line (§5.3). A refused request makes no origin.
 - The answer:
   ```
   {"version":"1.0","mosey_origin":{"path":P}}
   ```
   `P` is the path of the origin's socket. The same name and kind give
   the same listener again, so a tool that restarts gets the same path
-  and its bind stays good. The same name with another kind is refused.
-- At most `MaxOrigins` origins in a session (§15).
+  and its bind stays good. The same name with another kind is refused
+  with code `"invalid"`.
+- At most `MaxOrigins` origins in a session (§15). One more is refused
+  with code `"limit"`.
 
 ### 14.2 The listener
 
@@ -985,12 +1150,17 @@ one.
 | feature `layers` | `0x02` | handshake | [G20 (2)], `versioning.md` §4 |
 | feature `ui` | `0x03` | handshake | [G20 (2), (10)] |
 | `MaxSubStates` | 8 | layers | [choice] §3.2 |
-| `room` | 18,747 B; 18,235 B with `jumped` | ssp | [derived] §3.5 |
+| `room.Burst` | 18,747 B; 18,235 B with `jumped` | ssp | [derived] §3.5 |
+| `room.Fragment` | 1,152 B; 1,120 B with `jumped` | ssp | [derived] §3.5 |
+| `UIHold` | 1 s | layers | [choice] §3.5 |
 | `UIStarve` | 250 ms | layers | [choice] §3.5 |
 | `MaxSurface` | 16,384 B: one create record body | ui, proto | [G20 (3)]; [M], to measure, §4.3 |
 | `MaxSurfaces` | 64 in a session | proto, client | [choice: S13 `a2ui/catalog.go`] |
 | `MaxConnSurfaces` | 16 for one connection | proto | [choice] |
-| `MaxUIDiff` | 1,056,768 B | client | [derived: 64 creates of `MaxSurface` + 1 + 3 B, and 64 deletes of at most 72 B, and the count: 1,053,450 B, rounded up to 1 MiB + 8 KiB] |
+| `MaxOriginConns` | 4 for one origin; all origins together at most 16 | proto | [choice] §5.1 |
+| `MaxOriginSurfaces` | 16 for one origin; all origins together at most 32 | proto | [choice] §5.1 |
+| `MaxUIRecords` | 1,152 in one `ui` sub-diff | ui, client | [derived] §4.2: 18 × `MaxSurfaces` |
+| `MaxUIDiff` | 1,056,768 B | client | [derived: at most 64 surfaces in `to`, each at most one create record of 16,388 B (kind 1, len 3, body `MaxSurface`), since a surface change is never longer (§4.4): 1,048,832 B; at most 64 deletes of at most 12 B (kind 1, len 1, seq at most 10): 768 B; the count, 2 B. The sum is 1,049,602 B, rounded up to 1 MiB + 8 KiB] |
 | `MaxID` | 64 B: a surface or component id | ui | [choice: S13] |
 | `MaxString` | 4096 B | ui | [choice: S13] |
 | `MaxPath` | 256 B | ui | [choice: S13] |
@@ -1002,18 +1172,30 @@ one.
 | `MaxHops` | 8 | ui | [choice: G21 allows one jump host; 8 leaves room for claims] |
 | `MaxHopName` | 64 B | ui | [choice: as `MaxID`] |
 | `MaxUIConns` | 32 | proto | [choice] §5.1 |
-| `MaxUILine` | 131,072 B | uisock | [derived: JSON is at most 5 bytes for one TLV byte (`true,` in an array), so a `MaxSurface` surface is at most 81,920 B of JSON, plus the envelope; then rounded up to a power of two] |
+| `MaxUILine` | 131,072 B | uisock | [choice: compact JSON with no needless escape takes at most about 6 bytes for one TLV byte (`false,` in an array), so a `MaxSurface` surface is at most about 98,304 B of JSON, plus the envelope; then rounded up to a power of two. JSON with white space or needless escapes can be longer, and is then a framing error (§5.3)] |
 | `MaxHandupLine` | 8192 B | handup | [derived] `jump.md` §11.2 |
-| `MaxOutQueue` | 262,144 B for one connection | proto | [derived: 2 × `MaxUILine`] |
+| `MaxOutQueue` | 262,144 B for one connection | proto | [choice: it holds at least two of the largest action lines with `sendDataModel`, about 6 × `MaxSurface` each] |
 | action event | at most `MaxKeyEvent` = 4096 B | userinput | `ssp.md` §10.1 |
 | `MaxOrigins` | 16 in a session | proto, spawner | [choice] |
 | `EchoSlack` | max(5 ms, 5 %) | e2e | [choice] §3.9 |
+| `UIClickDelay` | 500 ms | moseygui | [choice] §11 |
 
-proto's memory for the UI is bounded by these: 32 connections with a
-line buffer of `MaxUILine` and a queue of `MaxOutQueue` each (12 MiB),
-and 64 surfaces of `MaxSurface` bytes in their encoded form (1 MiB)
-[derived]. This keeps `server.md` §6.3's rule that proto holds no
-unbounded structure that an attacker controls.
+proto's memory for the UI is bounded by these [derived]:
+
+- 32 connections with a line buffer of `MaxUILine` and a queue of
+  `MaxOutQueue` each: 12 MiB.
+- The surfaces. SSP keeps at most 17 versions (`ssp.md` §11), and proto
+  keeps its own store. With copy on write they usually share their
+  surfaces. In the worst case each of the 18 holds other surfaces, each
+  at most `MaxUIDiff` in TLV form: 18 MiB.
+- The decoded Go model is larger than its TLV form, by a factor F.
+  Step B4 measures F on the largest test surfaces and records it here
+  as [M].
+
+The total is at most 12 MiB + 18 MiB × F. The client holds the same
+surfaces, and the same bound holds for it. This keeps `server.md`
+§6.3's rule that proto holds no unbounded structure that an attacker
+controls.
 
 ## 16. Tests (all slices)
 
@@ -1029,11 +1211,18 @@ Each test name says what is true.
   `TestBareModeIsTodaysScreenDiff` (byte for byte),
   `TestTheFitNeverSendsHalfASurface`,
   `TestTheFitNeverTakesASurfaceBack`,
-  `TestTheFitSendsAStarvedSurfaceAfterUIStarve`.
+  `TestTheFitSendsAStarvedSurfaceAfterUIStarve`,
+  `TestTheFitKeepsUIInOneFragmentInTheHold` (the surface tests come
+  with slice B, when there are surfaces).
 - Fuzz: `FuzzApply` in `layers`, with `versioning.md` §7 items 1 to 3
-  and "a refused diff changes no state".
-- `ssp`: `TestAFitterLeavesTheRestPending` and
-  `TestAFitterReArmsTheChange`, on `netsim` in `synctest`.
+  and "a refused diff changes no state". From slice B it also holds:
+  no accepted diff leaves a surface over `MaxSurface`, more than
+  `MaxSurfaces` surfaces, or a component of code 6 or 7.
+- `ssp`: `TestAFitterLeavesTheRestPending`,
+  `TestAFitterReArmsTheChange` and
+  `TestAFitThatAddsNothingMintsNoVersion` (an unacked large version
+  and a pending change that does not fit mint no duplicate version),
+  on `netsim` in `synctest`.
 - `handshake`, `transport`: the features `layers` and `ui` are offered
   and answered as the intersection; `ui` is never answered without
   `layers`.
@@ -1041,10 +1230,18 @@ Each test name says what is true.
 
 **Slice B**
 
-- `ui/tlv`: `FuzzDecode`: an accepted input re-encodes to the same
-  bytes; a tail or an unknown optional property changes nothing; an
-  unknown critical property or type refuses the surface record and
-  nothing else; a refused diff changes no state (`versioning.md` §7).
+- `ui/tlv` and `ui/a2ui`: `FuzzDecode`: an accepted input re-encodes,
+  without its unknown parts, to bytes that parse back to the same
+  model, and to the same bytes when it has no unknown part; a tail or
+  an unknown optional property changes nothing; an unknown critical
+  property or type refuses the surface record and nothing else; a
+  component of code 6 or 7 refuses the diff; no accepted diff leaves a
+  surface over `MaxSurface` or more than `MaxSurfaces` surfaces; a
+  refused diff changes no state (`versioning.md` §7).
+- `ui/a2ui`: `TestADiffWithEverySurfaceAtItsRecordMaximumApplies`: 64
+  surfaces that each change in every way give a diff within
+  `MaxUIRecords` and `MaxUIDiff`, and the client applies it.
+  `TestATerminalOrSurfacesFromTheWireIsRefused`.
 - `ui/a2ui`: `FuzzCheckJSONLine`: a refused line changes no state; an
   accepted line converts to TLV and back to the same model. The
   checker agrees with A2UI's schemas on the test documents (a negative
@@ -1057,22 +1254,31 @@ Each test name says what is true.
   `TestAFullOutQueueClosesTheConnection`,
   `TestCallAgentFunctionIsRefusedWithAnError`,
   `TestSurfacesStayWhileNoUIClientIsAttached`,
-  `TestEveryActionLineIsValidA2UI`.
+  `TestEveryActionAndErrorLineIsValidA2UI` (against the copied
+  schemas, with an error line that names no surface).
 - `client`: `TestTheTerminalClientNeverOffersUI`,
   `TestUISubStateWithoutTheFeatureStopsWithTheWhiteBar`.
-- `userinput`: the action event round-trips; its body bound holds.
-- `e2e`: `TestTheContainerKeepsKeyEchoLatency`, run 3.
+- `userinput`: the action event round-trips; its body bound holds. The
+  userinput fuzz target covers action events: a refused event changes
+  no state, and an accepted event re-encodes to the same bytes.
+- `e2e`: `TestTheContainerKeepsKeyEchoLatency`, runs 3 and 4.
 
 **Slice C**
 
 - `gui/layout`: placement (a group with no place goes to the default
   place; surfaces stack by seq), key routing (local actions first; a
-  surface cannot bind a layout key; no keys without the focus), and a
-  fuzz target for `mosey_keys` and the layout file.
+  surface cannot bind a layout key; no keys without the focus), clicks
+  (a press in the `UIClickDelay` after a surface appears or moves does
+  nothing and gives no focus; after a `Button` press the focus goes
+  back), and a fuzz target for `mosey_keys` and the layout file.
 - `gui/frame`: a claim never changes the colour; a root hop always
-  makes the frame red; frame-off holds only for a local `user`
-  surface. A fuzz target: the facts show only printable bounded text,
-  as the title bar's fuzz targets do.
+  makes the frame red; an unreadable hop chain shows the hops before
+  the unknown one, the mark "unknown hop" and the root colour; the
+  server shows once; frame-off holds only for a surface from the
+  session's own listener in a `mosey localhost` session. A fuzz
+  target: the facts show only printable bounded text, as the title
+  bar's fuzz targets do, and no hop name makes a separator or a
+  tick.
 - The harness (`scripts/gui-smoke.sh`), in both modes: a test owner
   creates an approval surface; the key log shows
   `surface shown id= group= place= mode=`, `frame hops= claims= kind=
@@ -1090,5 +1296,10 @@ Each test name says what is true.
   `TestAProcessInAnOriginCannotAskForAListener`,
   `TestTheSameOriginNameGivesTheSameListener`,
   `TestAnOriginListenerDoesNotCheckTheUID`,
-  `TestTheSpawnerRefusesAnOriginRequestOverTheLimit`.
+  `TestTheSpawnerRefusesAnOriginRequestOverTheLimit`,
+  `TestAProcessInAnOriginCannotPassAsTheUserInAHandup`,
+  `TestAnOriginCannotUseTheSessionsOwnLimits`.
 - `ipc`: the fuzz target covers `Origin` and `OriginReady`.
+- `ui/a2ui`: the line fuzz target covers `mosey_origin`: a refused
+  request makes no origin and changes no state, as handup's
+  `FuzzParseRequest` does for hand-up.

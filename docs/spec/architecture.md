@@ -44,9 +44,9 @@ decision wins.
 | `internal/handup` | G21 slice 2 (`jump.md` §11–§13): the session socket's line reader, the `mosey_handup` request and its answers, the command's wait on A, the `handup` channel's messages, and the client's checks | client, proto | **jump** | `doc.go`, `line.go`, `answer.go`, `ask.go`, `message.go`, `request.go` |
 | `internal/userinput` | The client's SSP object: keystrokes, resizes, and from G20 the action event (`ui.md` §6) | proto, client | **ssp** | `userinput.go` |
 | `internal/layers` | G20 (`ui.md` §3): the server's SSP object with the feature `layers`, a container of the `terminal` and `ui` sub-states, its bare mode, and the fit | proto, client | **ui** | `doc.go`, `layers.go`, `fit.go` |
-| `internal/ui/a2ui` | G20 (`ui.md` §4, §5, §7): the UI model, the catalog as a Go table, the checks of A2UI JSON lines, the surfaces, their diff and apply. Imports nothing from the terminal side | proto, client | **ui** | `doc.go`, `value.go`, `model.go`, `catalog.go`, `json.go`, `surface.go` |
-| `internal/ui/tlv` | G20 (`ui.md` §4.2): the binary form of the model, under the element rule | proto, client | **ui** | `doc.go`, `tlv.go` |
-| `internal/ui/hop` | G20 (`ui.md` §8): the hop chain of a surface | proto, client | **ui** | `doc.go`, `hop.go` |
+| `internal/ui/a2ui` | G20 (`ui.md` §4, §5, §7): the UI model, the catalog as a Go table, the checks of A2UI JSON lines, the surfaces, their diff and apply, which write and read the TLV records. Imports nothing from the terminal side | proto, client | **ui** | `doc.go`, `value.go`, `model.go`, `catalog.go`, `json.go`, `surface.go` |
+| `internal/ui/tlv` | G20 (`ui.md` §4.2): the primitives of the binary form (varints, strings, values, the element reader), under the element rule. Imports nothing | proto, client | **ui** | `doc.go`, `tlv.go` |
+| `internal/ui/hop` | G20 (`ui.md` §8): the hop chain of a surface and its records | proto, client | **ui** | `doc.go`, `hop.go` |
 | `internal/uisock` | G20 (`ui.md` §5): the session socket's line reader, envelope and error line, which `handup` and `ui/a2ui` share | proto, client | **ui** | `doc.go`, `line.go` |
 | `internal/screen` | The server's SSP object: `Grid`, the diff format (O11), the D9/D27 allow-list, the D23 bounds | proto, emu, client | **screen** | `doc.go`, `grid.go`, `diff.go`, `allow.go` |
 | `internal/render` | Draws a `Grid` on the local terminal with escape sequences it writes itself | client | **screen** | `render.go` |
@@ -100,9 +100,9 @@ channel                         (wire, hostname) -- never transport: it takes a 
 agent                           (channel, handshake) -- the bind, pin, replay, relay
 jump                            (channel, agent, transport, handshake, wire) -- the client's carrier and flows; proto's side of direct-tcp and direct-udp; agent.Relay for the stream
 uisock                          ()              -- the session socket's lines (G20)
-ui/hop                          ()
-ui/a2ui                         (ui/hop, uisock) -- never screen, userinput or ssp (G20 item 2)
-ui/tlv                          (ui/a2ui, ui/hop)
+ui/tlv                          ()              -- the primitives of the binary form
+ui/hop                          (ui/tlv)
+ui/a2ui                         (ui/hop, ui/tlv, uisock) -- never screen, userinput or ssp (G20 item 2)
 userinput                       ()              -- satisfies ssp.State structurally
 screen                          ()              -- satisfies ssp.State structurally
 layers                          (screen, ui/a2ui, ui/tlv) -- the one package that joins the terminal and the UI; satisfies ssp.State and ssp.Fitter structurally

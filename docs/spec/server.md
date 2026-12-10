@@ -1936,8 +1936,9 @@ cell, gigabytes at the clamp):
 proto gets neither: it holds no unbounded structure an attacker
 controls (every buffer it fills from the network or emu has a bound
 above), and a memory death of proto ends the session. The surfaces and
-the session socket's connections are bounded too (`ui.md` §15: about
-13 MiB at most).
+the session socket's connections are bounded too (`ui.md` §15: at most
+12 MiB + 18 MiB × F, where F is the size of the decoded model over its
+TLV form, which step B4 measures).
 
 ### 6.4 Logs
 
