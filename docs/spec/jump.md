@@ -744,7 +744,10 @@ valid request too long. proto answers it with `error`.
   closes. `error` is the A2UI message that G20 (5) names.
 - A line that is not valid JSON, is over `MaxUILine`, has a duplicate
   member or an unknown member inside `mosey_handup`, is answered with
-  `error` and closed. JSON has no critical marking (`versioning.md` §3).
+  `error` and closed. The message is `"message too long"` for a line
+  over `MaxUILine`, and `"invalid message"` for the others [choice].
+  These texts are for a person. Nothing reads them as codes.
+  JSON has no critical marking (`versioning.md` §3).
   So every member of a mosey message is critical, and a later member is
   added only with a new message type.
 
@@ -1063,6 +1066,10 @@ debug level, for debugging (Dan, 2026-12-10):
 | `socket` | the session socket does not answer |
 | `option` | hand-up does not carry an option of the command |
 | any other, `reason-N` included | the client did not take B |
+
+A reason is 1 to 32 bytes of `a`–`z`, `0`–`9` and `-` [choice: the
+longest name above is 16 bytes, and `reason-255` is 10]. The command
+logs a reason as it is, so it needs no escaping.
 
 The lines that remain on stderr are for errors, not for the choice of
 path: the line for `gone` (§12.1), and the lines of §9 for `-J`.

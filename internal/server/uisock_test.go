@@ -1,0 +1,119 @@
+package server
+
+import (
+	"bufio"
+	"io"
+	"net"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/danielbodart/mosey/internal/handup"
+	"github.com/danielbodart/mosey/internal/ipc"
+)
+
+// jump.md §11.1: the spawner's own uid is the user, 0 is root, and any
+// other uid has no origin. A spawner that runs as root serves root's own
+// session, whose processes are the user.
+func TestTheUISocketsOriginIsUserOrRootAndNoOneElse(t *testing.T) {
+	for _, c := range []struct {
+		uid, self int
+		origin    ipc.Origin
+		ok        bool
+	}{
+		{1000, 1000, ipc.OriginUser, true},
+		{0, 1000, ipc.OriginRoot, true},
+		{0, 0, ipc.OriginUser, true},
+		{1001, 1000, 0, false},
+		{65534, 1000, 0, false},
+	} {
+		if o, ok := uiOrigin(c.uid, c.self); o != c.origin || ok != c.ok {
+			t.Errorf("uid %d to a spawner of %d: %v, %v", c.uid, c.self, o, ok)
+		}
+	}
+}
+
+// The shell's MOSEY_UI is its own session's socket, or unset: one that
+// sshd's environment had names another session's socket (server.md
+// §2.5).
+func TestTheShellGetsOnlyItsOwnSessionsMoseyUI(t *testing.T) {
+	base := []string{"PATH=/bin", "MOSEY_UI=/run/user/1/mosey/other/ui.sock"}
+	get := func(env []string) []string {
+		var got []string
+		for _, kv := range env {
+			if v, ok := strings.CutPrefix(kv, "MOSEY_UI="); ok {
+				got = append(got, v)
+			}
+		}
+		return got
+	}
+	if got := get(shellEnv(base, nil, "", "/run/user/1/mosey/abc/ui.sock", "", discardLog())); len(got) != 1 || got[0] != "/run/user/1/mosey/abc/ui.sock" {
+		t.Errorf("MOSEY_UI %q", got)
+	}
+	if got := get(shellEnv(base, nil, "", "", "", discardLog())); len(got) != 0 {
+		t.Errorf("with no session socket, MOSEY_UI %q", got)
+	}
+}
+
+// ask sends line on a new session-socket connection and returns what
+// proto answers before it closes the connection.
+func ask(t *testing.T, s *Session, line string) string {
+	t.Helper()
+	ours, theirs := net.Pipe()
+	defer ours.Close()
+	s.UIConn(theirs, ipc.OriginUser)
+	ours.SetDeadline(time.Now().Add(10 * time.Second))
+	go ours.Write([]byte(line))
+	b, err := io.ReadAll(bufio.NewReader(ours))
+	if err != nil {
+		t.Fatalf("%q: %v", line, err)
+	}
+	return string(b)
+}
+
+// jump.md §12.2 step 1: with no client attached a request nests, reason
+// no-client; and §11.2: a line proto refuses is answered with A2UI's
+// error, then closed.
+func TestAHandupWithNoClientNests(t *testing.T) {
+	s := &Session{}
+	if got, want := ask(t, s, `{"version":"1.0","mosey_handup":{"destination":"B"}}`+"\n"),
+		`{"version":"1.0","mosey_handup":{"state":"nest","reason":"no-client"}}`+"\n"; got != want {
+		t.Errorf("the answer is %q", got)
+	}
+	for line, want := range map[string]string{
+		`{"version":"1.0","createSurface":{}}` + "\n":                              handup.MessageUnsupported,
+		`{"version":"1.0","mosey_handup":{"destination":"B","agent":true}}` + "\n": handup.MessageInvalid,
+		"not json\n": handup.MessageInvalid,
+		strings.Repeat(" ", handup.MaxUILine) + "\n": handup.MessageTooLong,
+	} {
+		if got := ask(t, s, line); got != `{"version":"1.0","error":{"message":"`+want+`"}}`+"\n" {
+			t.Errorf("%.40q: the answer is %q", line, got)
+		}
+	}
+}
+
+// jump.md §11.1: proto serves MaxUIConns connections at once and closes
+// any more at once, unanswered.
+func TestProtoClosesASessionSocketConnectionPastMaxUIConns(t *testing.T) {
+	s := &Session{}
+	var held []net.Conn
+	for range MaxUIConns {
+		ours, theirs := net.Pipe()
+		defer ours.Close()
+		held = append(held, ours)
+		s.UIConn(theirs, ipc.OriginUser)
+	}
+	ours, theirs := net.Pipe()
+	defer ours.Close()
+	s.UIConn(theirs, ipc.OriginRoot)
+	ours.SetReadDeadline(time.Now().Add(10 * time.Second))
+	if n, err := ours.Read(make([]byte, 1)); n != 0 || err != io.EOF {
+		t.Errorf("connection %d read %d bytes, %v; want it closed", MaxUIConns+1, n, err)
+	}
+	// The ones being served are still open: a request on one is answered.
+	held[0].SetDeadline(time.Now().Add(10 * time.Second))
+	go held[0].Write([]byte(`{"version":"1.0","mosey_handup":{"destination":"B"}}` + "\n"))
+	if b, err := io.ReadAll(held[0]); err != nil || !strings.Contains(string(b), "no-client") {
+		t.Errorf("a served connection: %q, %v", b, err)
+	}
+}

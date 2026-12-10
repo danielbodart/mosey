@@ -11,29 +11,46 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// agentListener is the spawner's agent socket (server.md §2.7).
-type agentListener struct {
-	f      *os.File
-	path   string
+// peerListener is a SOCK_STREAM socket that the spawner makes in the
+// session's private directory and hands each connection of to proto: the
+// agent socket (server.md §2.7) and the session socket (§2.13). proto may
+// not make, bind or accept on a filesystem socket, so the spawner does.
+type peerListener struct {
+	f    *os.File
+	path string
+	// what names the socket in errors.
+	what string
+	// peers are the uids admitted (agentPeers, uiPeers); any other is
+	// closed unanswered. A test sets them to play another user.
+	peers  []int
 	closed atomic.Bool
 }
 
-// listenAgent listens on dir/agent.sock: SOCK_STREAM, as agents are,
-// bound under a temporary name and renamed once it listens, mode 0600, in
-// a directory the caller made and checked private.
+// agentListener is the spawner's agent socket (server.md §2.7).
+type agentListener = peerListener
+
+// listenAgent listens on dir/agent.sock (server.md §2.7).
 func listenAgent(dir string) (*agentListener, error) {
+	return listenPeers(dir, agentName, "agent", agentBacklog, agentPeers())
+}
+
+// listenPeers listens on dir/name: SOCK_STREAM, bound under a temporary
+// name and renamed once it listens, so a socket at the final name always
+// accepts, mode 0600, in a directory the caller made and that is checked
+// private here.
+func listenPeers(dir, name, what string, backlog int, peers []int) (*peerListener, error) {
 	if err := checkPrivateDir(dir); err != nil {
 		return nil, err
 	}
-	l := &agentListener{path: filepath.Join(dir, agentName)}
+	l := &peerListener{path: filepath.Join(dir, name), what: what, peers: peers}
 	fd, err := socket(unix.AF_UNIX, unix.SOCK_STREAM, true)
 	if err != nil {
-		return nil, fmt.Errorf("making the agent socket: %w", err)
+		return nil, fmt.Errorf("making the %s socket: %w", what, err)
 	}
 	tmp := l.path + ".tmp"
 	err = unix.Bind(fd, &unix.SockaddrUnix{Name: tmp})
 	if err == nil {
-		err = unix.Listen(fd, agentBacklog)
+		err = unix.Listen(fd, backlog)
 	}
 	if err == nil {
 		err = os.Chmod(tmp, 0o600)
@@ -44,7 +61,7 @@ func listenAgent(dir string) (*agentListener, error) {
 	if err != nil {
 		unix.Close(fd)
 		os.Remove(tmp)
-		return nil, fmt.Errorf("listening on the agent socket: %w", err)
+		return nil, fmt.Errorf("listening on the %s socket: %w", what, err)
 	}
 	l.f = os.NewFile(uintptr(fd), l.path)
 	return l, nil
@@ -59,14 +76,20 @@ func listenAgent(dir string) (*agentListener, error) {
 // the user's behalf. The uid is the kernel's own, as in samePeer.
 func agentPeers() []int { return []int{os.Getuid(), 0} }
 
-// Accept returns the next connection from a process of this user or root, in
-// non-blocking mode so proto can wrap it inside its sandbox (ipc.AgentConn).
-// One from any other uid is closed unanswered and reported as
-// errForeignPeer. Once closed it returns an error that is os.ErrClosed.
-func (l *agentListener) Accept() (*os.File, error) {
+// Accept returns the next connection from an admitted uid, in
+// non-blocking mode so proto can wrap it inside its sandbox (ipc.AgentConn,
+// ipc.UIConn). One from any other uid is closed unanswered and reported
+// as errForeignPeer. Once closed it returns an error that is os.ErrClosed.
+func (l *peerListener) Accept() (*os.File, error) {
+	f, _, err := l.AcceptPeer()
+	return f, err
+}
+
+// AcceptPeer is Accept, with the uid of the process that connected.
+func (l *peerListener) AcceptPeer() (*os.File, int, error) {
 	raw, err := l.f.SyscallConn()
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	var nfd int
 	var aerr error
@@ -79,19 +102,20 @@ func (l *agentListener) Accept() (*os.File, error) {
 	}
 	if err != nil {
 		if l.closed.Load() {
-			return nil, fmt.Errorf("the agent socket: %w", os.ErrClosed)
+			return nil, 0, fmt.Errorf("the %s socket: %w", l.what, os.ErrClosed)
 		}
-		return nil, err
+		return nil, 0, err
 	}
-	if err := peerIs(nfd, agentPeers()...); err != nil {
+	uid, err := admit(nfd, l.peers)
+	if err != nil {
 		unix.Close(nfd)
-		return nil, err
+		return nil, 0, err
 	}
-	return os.NewFile(uintptr(nfd), "agent"), nil
+	return os.NewFile(uintptr(nfd), l.what), uid, nil
 }
 
 // Close stops accepting and removes the socket.
-func (l *agentListener) Close() error {
+func (l *peerListener) Close() error {
 	l.closed.Store(true)
 	os.Remove(l.path)
 	return l.f.Close()

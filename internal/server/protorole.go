@@ -264,7 +264,7 @@ func exitFor(ctx context.Context, err error) (ipc.Exit, bool) {
 // at once (server.md §7).
 var errSpawnerGone = errors.New("the spawner closed the control socket")
 
-// readControl is proto's C reader: EmuLink, EmuPaused, AgentConn,
+// readControl is proto's C reader: EmuLink, EmuPaused, AgentConn, UIConn,
 // ForwardConn, ShellExit, Resume, Root and Home from the spawner. A malformed message is a bug in a more trusted process, so
 // proto logs it and ends (server.md §5.3).
 func readControl(ctl *ipc.Conn, em *ipcEmulator, sess *Session, forwards *protoForwards, resume func(ipc.Resume) error, cancel context.CancelCauseFunc, log *slog.Logger) {
@@ -298,6 +298,8 @@ func readControl(ctl *ipc.Conn, em *ipcEmulator, sess *Session, forwards *protoF
 			em.pause(m.Seconds)
 		case ipc.AgentConn:
 			sess.AgentConn(m.Conn)
+		case ipc.UIConn:
+			sess.UIConn(m.Conn, m.Origin)
 		case ipc.ForwardConn:
 			if err := forwards.deliver(m); err != nil {
 				log.Error("a forward's answer", "err", err)

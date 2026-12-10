@@ -75,14 +75,15 @@ func validVar(v string) bool {
 // rest are as an ssh login has them, except that SSH_TTY names no tty of
 // this session, sshd's SSH_AUTH_SOCK dies with the bootstrap connection,
 // TERM and VTE_VERSION are the emulator's, COLORTERM and the locale come
-// from the client, and hop, if not "", goes first on PATH (hopDir).
-func shellEnv(base []string, from map[string]string, agentSock, hop string, log *slog.Logger) []string {
+// from the client, MOSEY_UI is uiSock or unset, and hop, if not "", goes
+// first on PATH (hopDir).
+func shellEnv(base []string, from map[string]string, agentSock, uiSock, hop string, log *slog.Logger) []string {
 	var env []string
 	path, hasPath := "", false
 	for _, kv := range base {
 		name, value, _ := strings.Cut(kv, "=")
 		switch {
-		case name == "SSH_TTY", name == "SSH_AUTH_SOCK", clientVars[name]:
+		case name == "SSH_TTY", name == "SSH_AUTH_SOCK", name == uiEnv, clientVars[name]:
 			continue
 		case name == "PATH" && hop != "":
 			// The last PATH wins, as getenv would read it.
@@ -102,6 +103,12 @@ func shellEnv(base []string, from map[string]string, agentSock, hop string, log 
 		// mosey's own agent socket replaces sshd's, which dies with the
 		// bootstrap login (server.md §2.5, §2.7).
 		env = append(env, "SSH_AUTH_SOCK="+agentSock)
+	}
+	if uiSock != "" {
+		// This session's own socket. One that sshd's environment had is
+		// another session's, or nobody's: a `mosey B` here must never
+		// hand B up through it (server.md §2.5, §2.13).
+		env = append(env, uiEnv+"="+uiSock)
 	}
 	names := make([]string, 0, len(from))
 	for name := range from {

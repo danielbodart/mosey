@@ -92,6 +92,7 @@ const (
 	typeEmuPaused   = 0x06
 	typeRoot        = 0x07
 	typeHome        = 0x08
+	typeUIConn      = 0x09
 	typeForwardConn = 0x0A
 	typeInit        = 0x10
 	typeOutput      = 0x11
@@ -209,6 +210,35 @@ type EmuLink struct {
 // socket (server.md §2.7, §3.3), non-blocking so proto can wrap it inside
 // its sandbox. Proto serves it over an agent channel or closes it.
 type AgentConn struct{ Conn *os.File }
+
+// Origin is who made a connection to the session socket, as the spawner
+// measured it by SO_PEERCRED (server.md §2.13, jump.md §11.1).
+type Origin uint8
+
+const (
+	// OriginUser is a process of the session's own user.
+	OriginUser Origin = 0
+	// OriginRoot is a process of root.
+	OriginRoot Origin = 1
+)
+
+func (o Origin) String() string {
+	switch o {
+	case OriginUser:
+		return "user"
+	case OriginRoot:
+		return "root"
+	}
+	return "unknown"
+}
+
+// UIConn hands proto one connection accepted on the session socket
+// (server.md §2.13, §3.3), non-blocking as AgentConn's, with the origin
+// the spawner measured. Proto reads its lines; the spawner reads none.
+type UIConn struct {
+	Origin Origin
+	Conn   *os.File
+}
 
 // ShellExit tells proto the login shell has exited.
 type ShellExit struct{ Status int32 }
@@ -403,6 +433,7 @@ func (Resume) typ() byte       { return typeResume }
 func (EmuPaused) typ() byte    { return typeEmuPaused }
 func (Root) typ() byte         { return typeRoot }
 func (Home) typ() byte         { return typeHome }
+func (UIConn) typ() byte       { return typeUIConn }
 func (Init) typ() byte         { return typeInit }
 func (Output) typ() byte       { return typeOutput }
 func (Resize) typ() byte       { return typeResize }
@@ -444,6 +475,7 @@ var routes = map[byte]route{
 	typeEmuPaused:    {Spawner, Proto, 0},
 	typeRoot:         {Spawner, Proto, 0},
 	typeHome:         {Spawner, Proto, 0},
+	typeUIConn:       {Spawner, Proto, 1},
 	typeForwardConn:  {Spawner, Proto, anyFDs},
 	typeInit:         {Proto, Emu, 0},
 	typeOutput:       {Proto, Emu, 0},
@@ -487,6 +519,8 @@ func files(m Message) []*os.File {
 		return []*os.File{m.Conn}
 	case AgentConn:
 		return []*os.File{m.Conn}
+	case UIConn:
+		return []*os.File{m.Conn}
 	case ForwardConn:
 		if m.Status == ForwardOK {
 			return []*os.File{m.Conn}
@@ -527,6 +561,9 @@ func withFiles(m Message, fs []*os.File) Message {
 		v.Conn = fs[0]
 		return v
 	case AgentConn:
+		v.Conn = fs[0]
+		return v
+	case UIConn:
 		v.Conn = fs[0]
 		return v
 	case ForwardConn:
@@ -576,6 +613,8 @@ func Marshal(m Message) ([]byte, error) {
 		}
 	case Home:
 		b = append(b, m.Home...)
+	case UIConn:
+		b = append(b, byte(m.Origin))
 	case Init:
 		b = binary.BigEndian.AppendUint16(b, m.Cols)
 		b = binary.BigEndian.AppendUint16(b, m.Rows)
@@ -786,6 +825,14 @@ func Parse(from, to Peer, b []byte) (Message, error) {
 			return nil, malformed("Root %#02x, not 0 or 1", body[0])
 		}
 		return Root{Root: body[0] == 1}, nil
+	case typeUIConn:
+		if err := fixed(1); err != nil {
+			return nil, err
+		}
+		if body[0] > byte(OriginRoot) {
+			return nil, malformed("UIConn origin %d", body[0])
+		}
+		return UIConn{Origin: Origin(body[0])}, nil
 	case typeHome:
 		if err := ranged(0, screen.MaxCwd); err != nil {
 			return nil, err

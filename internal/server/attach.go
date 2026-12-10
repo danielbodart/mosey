@@ -226,16 +226,23 @@ func samePeer(fd int) error { return peerIs(fd, os.Getuid()) }
 // peerIs is samePeer for a given set of uids, so a test can play another
 // user.
 func peerIs(fd int, uids ...int) error {
+	_, err := admit(fd, uids)
+	return err
+}
+
+// admit is the uid of the process at the other end of fd, if it is one of
+// uids, else errForeignPeer.
+func admit(fd int, uids []int) (int, error) {
 	uid, err := ipc.PeerUID(fd)
 	if err != nil {
-		return fmt.Errorf("reading the peer's credentials: %w", err)
+		return 0, fmt.Errorf("reading the peer's credentials: %w", err)
 	}
 	for _, u := range uids {
 		if uid == u {
-			return nil
+			return uid, nil
 		}
 	}
-	return fmt.Errorf("%w (uid %d)", errForeignPeer, uid)
+	return 0, fmt.Errorf("%w (uid %d)", errForeignPeer, uid)
 }
 
 // connectRetry is how often dialAttach tries again to connect to a

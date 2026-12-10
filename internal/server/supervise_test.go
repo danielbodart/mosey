@@ -224,7 +224,7 @@ func TestTheShellGetsSSHDsEnvironmentWithTheClientsLocale(t *testing.T) {
 		"TERM": "alacritty", "COLORTERM": "truecolor", "LANG": "en_GB.UTF-8",
 		"LC_ALL": "bad value with spaces", "EVIL": "x", "VTE_VERSION": "8401",
 	}
-	env := shellEnv(base, from, "", "", discardLog())
+	env := shellEnv(base, from, "", "", "", discardLog())
 	got := map[string]string{}
 	for _, kv := range env {
 		k, v, _ := strings.Cut(kv, "=")
@@ -265,7 +265,7 @@ func TestShellGetsTheServersVTEVersionWhateverTheClientSends(t *testing.T) {
 	} {
 		for _, base := range [][]string{{"HOME=/home/u"}, {"HOME=/home/u", "VTE_VERSION=7600"}} {
 			var got []string
-			for _, kv := range shellEnv(base, from, "", "", discardLog()) {
+			for _, kv := range shellEnv(base, from, "", "", "", discardLog()) {
 				if strings.HasPrefix(kv, "VTE_VERSION=") {
 					got = append(got, kv)
 				}
@@ -316,7 +316,7 @@ func s(a netip.Addr) string {
 // §2.5, §2.7).
 func TestTheShellsAgentIsMoseysSocketWhenTheAgentIsForwarded(t *testing.T) {
 	base := []string{"PATH=/bin", "SSH_AUTH_SOCK=/tmp/ssh-x/agent.1"}
-	env := shellEnv(base, nil, "/run/user/1/mosey/abc/agent.sock", "", discardLog())
+	env := shellEnv(base, nil, "/run/user/1/mosey/abc/agent.sock", "", "", discardLog())
 	var socks []string
 	for _, kv := range env {
 		if v, ok := strings.CutPrefix(kv, "SSH_AUTH_SOCK="); ok {
@@ -420,7 +420,7 @@ func TestLocalBinGoesFirstOnTheShellsPathOnlyWhenNeeded(t *testing.T) {
 		{[]string{"HOME=" + home}, dir},
 	} {
 		var paths []string
-		for _, kv := range shellEnv(c.base, nil, "", dir, discardLog()) {
+		for _, kv := range shellEnv(c.base, nil, "", "", dir, discardLog()) {
 			if p, ok := strings.CutPrefix(kv, "PATH="); ok {
 				paths = append(paths, p)
 			}

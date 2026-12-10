@@ -181,6 +181,12 @@ type spawner struct {
 	agent      *agentListener
 	agentConns chan *os.File
 	agentDone  chan struct{}
+	// ui is the session socket (server.md §2.13), or nil, and uiConns
+	// carries its connections to the supervision loop, which hands them
+	// to proto.
+	ui      *peerListener
+	uiConns chan uiConn
+	uiDone  chan struct{}
 	// socketsClosed: closeSockets has run, at the shell's exit or the
 	// teardown, whichever came first.
 	socketsClosed bool
@@ -419,9 +425,25 @@ func (s *spawner) bootstrap(ctx context.Context) error {
 		}
 	}
 
+	// The session socket, before the shell, whose MOSEY_UI names it
+	// (server.md §2.13). Without one the shell has no MOSEY_UI, and a
+	// `mosey B` in it runs nested (jump.md §12.1).
+	uiSock := ""
+	if s.attach != nil {
+		if s.ui, err = listenUI(s.attach.dir); err != nil {
+			s.log.Warn("no session socket: the shell gets no MOSEY_UI", "err", err)
+			s.ui = nil
+		} else {
+			uiSock = s.ui.path
+			s.uiConns = make(chan uiConn)
+			s.uiDone = make(chan struct{})
+			s.log.Info("session socket", "path", uiSock)
+		}
+	}
+
 	// The shell starts this late so a failure earlier leaves none behind,
 	// and so its start-up overlaps the client's handshake.
-	if err := s.startShell(cl, agentSock, slave); err != nil {
+	if err := s.startShell(cl, agentSock, uiSock, slave); err != nil {
 		return err
 	}
 	slave.Close()
@@ -682,7 +704,7 @@ func (s *spawner) startEmu() (*os.File, error) {
 	return local, nil
 }
 
-func (s *spawner) startShell(cl bootstrap.ClientLine, agentSock string, slave *os.File) error {
+func (s *spawner) startShell(cl bootstrap.ClientLine, agentSock, uiSock string, slave *os.File) error {
 	// The same passwd file as the launcher's -dir check, so both resolve
 	// a relative -dir against the same home.
 	path, home := shellAndHome(s.cfg.Env, passwdFile)
@@ -696,7 +718,7 @@ func (s *spawner) startShell(cl bootstrap.ClientLine, agentSock string, slave *o
 	if hop != "" {
 		s.log.Info("the server is ~/.local/bin/mosey: putting ~/.local/bin on the shell's PATH", "dir", hop)
 	}
-	proc, err := pty.Shell{Self: s.cfg.Self, Path: path, Dir: dir, Env: shellEnv(s.cfg.Env.Environ.List(), cl.Env, agentSock, hop, s.log), Command: cl.Command, Wrap: shellWrap(s.cfg.Self)}.Start(slave)
+	proc, err := pty.Shell{Self: s.cfg.Self, Path: path, Dir: dir, Env: shellEnv(s.cfg.Env.Environ.List(), cl.Env, agentSock, uiSock, hop, s.log), Command: cl.Command, Wrap: shellWrap(s.cfg.Self)}.Start(slave)
 	if err != nil {
 		return fmt.Errorf("starting the shell %s: %w", path, err)
 	}
@@ -806,6 +828,9 @@ func (s *spawner) supervise(ctx context.Context) error {
 	}
 	if s.agent != nil {
 		go s.serveAgent()
+	}
+	if s.ui != nil {
+		go s.serveUI()
 	}
 	attached := false
 	backstopTimer := time.NewTimer(backstop)
@@ -931,6 +956,8 @@ func (s *spawner) supervise(ctx context.Context) error {
 			}
 		case f := <-s.agentConns:
 			s.passAgentConn(f)
+		case c := <-s.uiConns:
+			s.passUIConn(c)
 		case ev := <-s.forwards.events:
 			s.forwardEvent(ev)
 		case r := <-s.resumes:
@@ -1123,10 +1150,11 @@ func describe(st *os.ProcessState) string {
 }
 
 // closeSockets takes the session out of sight: no launcher lists it or
-// resumes it after this (server.md §2.6). The agent socket goes before the
-// attach socket because closing the attach listener removes the session's
-// directory, which it can only do once agent.sock has left it (server.md
-// §2.7). It is safe to call twice.
+// resumes it after this (server.md §2.6). The agent socket and the
+// session socket go before the attach socket because closing the attach
+// listener removes the session's directory, which it can only do once
+// agent.sock and ui.sock have left it (server.md §2.7, §2.13). It is safe
+// to call twice.
 func (s *spawner) closeSockets() {
 	if s.socketsClosed {
 		return
@@ -1135,6 +1163,10 @@ func (s *spawner) closeSockets() {
 	if s.agent != nil {
 		s.agent.Close()
 		close(s.agentDone)
+	}
+	if s.ui != nil {
+		s.ui.Close()
+		close(s.uiDone)
 	}
 	if s.attach != nil {
 		s.attach.Close()

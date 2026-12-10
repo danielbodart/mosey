@@ -189,11 +189,17 @@ type Session struct {
 	// broken is an endpoint whose client broke the input protocol, for
 	// the main loop to drop.
 	broken chan *ssp.Endpoint[*screen.Grid, *userinput.Stream]
+	// conn is the attached client's connection, or nil while none is: a
+	// hand-up asks what it negotiated (jump.md §12.2).
+	conn *transport.Conn
 	// mux is the attached connection's agent channels, or nil while no
 	// client that negotiated the agent is attached (agent.md §4.2).
 	mux *channel.Mux
 	// agentIn carries local agent connections to serveAgents.
 	agentIn chan io.ReadWriteCloser
+	// uiSlots holds one token for each session-socket connection being
+	// served, at most MaxUIConns (jump.md §11.1).
+	uiSlots chan struct{}
 	// firstAttach closes when the first client attaches, so serveAgents
 	// can stop holding connections made before it (agent.md §4.2), and a
 	// shell that exited first stops waiting for one (server.md §2.4).
@@ -262,6 +268,7 @@ func (s *Session) init() {
 		s.shellExit = make(chan struct{})
 		s.done = make(chan struct{})
 		s.agentIn = make(chan io.ReadWriteCloser, channel.MaxStreams)
+		s.uiSlots = make(chan struct{}, MaxUIConns)
 		s.firstAttach = make(chan struct{})
 	})
 }
@@ -696,7 +703,7 @@ func (s *Session) attach(parent context.Context, c *transport.Conn) *attachment 
 		go a.mux.Run(sctx)
 	}
 	s.mu.Lock()
-	s.ep, s.consumed = ep, 0
+	s.ep, s.conn, s.consumed = ep, c, 0
 	s.echo, s.published = echoTracker{}, nil
 	s.mux = nil
 	if c.Carries(handshake.ChannelAgent) {
@@ -788,7 +795,7 @@ func (s *Session) drop(a *attachment) {
 	close(a.quit)
 	s.mu.Lock()
 	if s.ep == a.ep {
-		s.ep = nil
+		s.ep, s.conn = nil, nil
 	}
 	if a.mux != nil && s.mux == a.mux {
 		s.mux = nil

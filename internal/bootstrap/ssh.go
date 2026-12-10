@@ -70,9 +70,10 @@ const (
 	RoleKill = "kill"
 )
 
-// Bounds on what the user may name (§2, §4.1).
+// Bounds on what the user may name (§2, §4.1). MaxDestination bounds a
+// DESTINATION, which a hand-up request carries too (jump.md §11.2).
 const (
-	maxDestination = 1024
+	MaxDestination = 1024
 	maxServer      = 256
 )
 
@@ -82,16 +83,8 @@ func (s SSH) Check() error {
 	if s.Local() {
 		return s.checkLocal()
 	}
-	d := s.Destination
-	if d == "" || len(d) > maxDestination || d[0] == '-' {
+	if d := s.Destination; !ValidDestination(d) {
 		return &UsageError{fmt.Sprintf("mosey: %q is not a destination", d)}
-	}
-	for i := 0; i < len(d); i++ {
-		// ssh would read a space as the start of the remote command, and
-		// the destination is written back in messages and commands.
-		if d[i] < 0x21 || d[i] == 0x7f {
-			return &UsageError{fmt.Sprintf("mosey: %q is not a destination", d)}
-		}
 	}
 	if err := s.checkRole(); err != nil {
 		return err
@@ -100,6 +93,24 @@ func (s SSH) Check() error {
 		return &UsageError{fmt.Sprintf("mosey: -remote %q: a remote path may hold only letters, digits and ._/+- (and start with ~/)", s.Server)}
 	}
 	return nil
+}
+
+// ValidDestination says whether d may be a DESTINATION (§2): 1 to 1024
+// bytes with no space, no ASCII control character and no DEL, not
+// starting with '-'. A hand-up request carries one (jump.md §12.1), and
+// is checked by this same rule.
+func ValidDestination(d string) bool {
+	if d == "" || len(d) > MaxDestination || d[0] == '-' {
+		return false
+	}
+	for i := 0; i < len(d); i++ {
+		// ssh would read a space as the start of the remote command, and
+		// the destination is written back in messages and commands.
+		if d[i] < 0x21 || d[i] == 0x7f {
+			return false
+		}
+	}
+	return true
 }
 
 // checkRole says whether Role and RoleArg are a role the client runs.
