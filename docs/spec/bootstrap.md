@@ -99,7 +99,7 @@ enter raw mode, run Session
 ## 2. The command line the client accepts
 
 ```
-mosey [-remote PATH] [-upload ask|yes|no] [-A | -a] [-predict adaptive|always|never] [-s NAME | -new | -list | -kill NAME] [-dir DIR] [-type TEXT] [-close-if-idle] [-- SSH-OPTION...] [DESTINATION [COMMAND [ARG...]]]
+mosey [-remote PATH] [-upload ask|yes|no] [-A | -a] [-J HOPS] [-predict adaptive|always|never] [-s NAME | -new | -list | -kill NAME] [-dir DIR] [-type TEXT] [-close-if-idle] [-- SSH-OPTION...] [DESTINATION [COMMAND [ARG...]]]
 ```
 
 The client reads the words in this order. Each part ends where the next
@@ -151,6 +151,13 @@ The words and flags:
   on or off. You can give them as mosey flags or among the ssh options.
   The last one given wins, as in ssh ([ssh]: `ssh -A -a` resolves to
   `forwardagent no`, and `ssh -a -A` to `yes`).
+- **`-J HOPS`** is ssh's own `-J` (G21 (2)): connect through a jump
+  host. You can give it as a mosey flag or among the ssh options, but
+  only once. As a mosey flag it counts as the first ssh option. Its
+  rules are `ssh.md` §3.10, and what the client does with it is
+  `jump.md`. In this slice HOPS is one host (`jump.md` §3). `-J` with
+  no `DESTINATION` is a usage error. `-J A localhost` is not this
+  machine: it is A's loopback (§2.2).
 - **`-predict adaptive|always|never`** says when the client shows
   typed text before the host echoes it (`prediction.md` §11.1). The
   default is `adaptive`. Any other value is a usage error.
@@ -275,9 +282,9 @@ each option with its argument as two arguments (`-p`, `2222`).
 
 | Kind | Letters | What happens |
 |---|---|---|
-| Options with an argument, passed through | `F i l o p` | to mosey's own SSH (`ssh.md` §8) |
+| Options with an argument, passed through | `F i l o p J` | to mosey's own SSH (`ssh.md` §8; `-J`: §3.10) |
 | Used by mosey | `A a` | decide agent forwarding (§5) |
-| All other letters | e.g. `4 6 C v J E t T N L R D X` | refused when the command line is read: `mosey: ssh option -J is not supported by mosey's own SSH`, exit 2 |
+| All other letters | e.g. `4 6 C v E t T N L R D X` | refused when the command line is read: `mosey: ssh option -L is not supported by mosey's own SSH`, exit 2 |
 
 *Changed 2026-12-03.* Until then the parser passed on more letters for
 the system ssh. Now it refuses them at once.
@@ -314,6 +321,12 @@ end-to-end test that needs no sshd [D: Dan, 2026-11-16; no `DESTINATION`
 again, Dan, 2026-11-18]. A hint for this machine names no host (`mosey -s
 NAME`). The client compares the word `localhost` without regard to case.
 No other word means this machine: no `user@`, no address and no alias.
+
+The rule does not apply when `-J` or a `ProxyJump` directive gives a
+jump host (G21 (2), `jump.md` §3). Then `localhost` is the jump host's
+own loopback, as in OpenSSH: `mosey -J A localhost` connects through A
+to a mosey on A. The client resolves `localhost` with its own config,
+as any destination.
 
 **The local launcher.** In place of §4.1's SSH run, the client runs the
 server binary itself, as `SERVER --serve` (or `--serve=list`, or
@@ -1295,6 +1308,12 @@ that sets `PATH` outright undoes it (Debian's `/etc/profile`, NixOS's
 `set-environment`). On Debian, `~/.profile` then adds `~/.local/bin`
 back.
 
+**Hand-up** (G21). When the session has an attached client, `mosey
+otherhost` asks that client to open otherhost through this host, in the
+same window, and waits (`jump.md` §10–§15). Only when it cannot does it
+hop on as this section says: it prints one line with the reason, and
+then runs nested.
+
 **NixOS needs mosey from Nix** to hop on, because no stock NixOS profile
 puts `~/.local/bin` on `PATH`. §12's e2e test proves hopping for a shell
 whose profile keeps `PATH`. `tests/install.nix` covers only the install.
@@ -1443,6 +1462,8 @@ attach  = "auto"                    ; R1: the newest detached session started wi
         / "new:" sname              ; launcher → spawner only: start a session called sname
         / "resume:" b64(16)         ; launcher → attach socket: take over session SID
           [":" b64(8)]              ; R3: ... only if it is detached or held by this credential
+        / "jump"                    ; -J: a jump session, no terminal (jump.md §5, server.md §2.12);
+                                    ;   refused with code platform by a server that does not offer forwarding
 sname   = (ALPHA / DIGIT) 0*31(ALPHA / DIGIT / "-" / "_" / ".")
 var     = ename "=" 1*64vchar       ; names strictly ascending (byte order), no repeats
 ename   = UPALPHA 0*31(UPALPHA / DIGIT / "_")   ; a name not in the list below is skipped
@@ -1692,6 +1713,7 @@ far:
 | `version` | the ClientLine's number is not the server's line number (§6.1) | absent | `mosey: DEST's mosey speaks protocol P; this mosey speaks N`, where P is the ErrorLine's number. A CredentialLine or ProbeLine with another number (`*VersionError`) gets the same message |
 | `attach` | `name:NAME` or `resume:SID…` names a session whose spawner speaks another attach protocol (§9.2.1), which this launcher cannot attach | `P-N`: that spawner's attach protocol, then the launcher's | `mosey: session NAME on DEST speaks attach protocol P; DEST's mosey speaks N`. The client makes it from the detail alone, so it names both numbers even where the launcher's stderr is not shown (R3's reconnect logs it). `-kill` says the same |
 | `unsupported` | the ClientLine has a critical field that this server does not know (§6.2), or a value of one that it does not yet accept | the field's key | `mosey: DEST's mosey can't do F yet` |
+| `platform` | the ClientLine asks for something that this server knows but cannot do on its platform yet: `!attach=jump` on a server that does not offer forwarding (`jump.md` §5.1, §6.5; G21) | the field's key | for `attach`: `mosey: DEST cannot be a jump host on this platform yet` |
 | `session` | `resume:SID…` names no session of this user that answers (§9.2) | absent | R3's reconnect (§9.2.2): `mosey: session NAME on DEST has ended: its shell exited, or the host restarted` |
 | `taken` | R3's `resume:SID:CREDID` finds its session held by a credential other than CREDID: another client took it over (§9.2.2, D26) | the time that client attached, in unix seconds | `mosey: session NAME taken over by another client at TIME` (exit 3, as §9.1) |
 | `dir` | the line would create a session, and its `dir` is not a directory that the launcher can reach (§9.2.3). No session was started | absent | `mosey: DIR is not a directory on DEST, so no session was started`, with DIR as the user gave it |
@@ -1868,12 +1890,19 @@ rule fails loudly.
 If the config has a `proxycommand`, the client prints a one-line notice on
 stderr, and logs it. The notice says that UDP goes straight to ADDR:PORT,
 not through the proxy. The client prints it before Dial, while the
-terminal is still cooked. Through a jump host, `SSH_CONNECTION` holds the
-address that the jump host reached. The client possibly cannot reach that
-address at all. Mosh's man page gives the same problem and offers a
-choice of address sources [mosh-man, `--experimental-remote-ip`]. A
-choice among them is a later flag. The client tries `addr`. If the
-handshake times out, the client says which address it tried.
+terminal is still cooked.
+
+**Through a jump host** (G21; `jump.md` §7.2), `SSH_CONNECTION` holds
+the address that the jump host reached. The client possibly cannot
+reach that address, but the jump host can. So the client does not send
+UDP to it: it asks the jump host for a `direct-udp` flow to the IP address that the jump host reached B's SSH on, and the
+line's `port`. It does not use `addr`, which B supplies, and it does not
+resolve `HostName` again (`jump.md` §7.2). The jump host checks the
+destination (`jump.md` §6). The loopback rule above does not apply: it
+is the client's view, and the flow uses A's.
+No notice is printed for B. Mosh's man page gives the same problem and
+offers a choice of address sources [mosh-man,
+`--experimental-remote-ip`]; mosey has no such flag.
 
 The client binds its socket to the wildcard address of the chosen
 address's family, unconnected. Thus roaming (D21) needs no new socket. An
@@ -1986,6 +2015,12 @@ This describes the process shape as built. It is not a promise to any
 tool that the shape stays so (D28). What a tool does with it is the
 tool's own affair. A forged argv proves nothing, because any process of
 the user's can set its own.
+
+The shell's environment has `MOSEY_UI`, the session socket
+(`server.md` §2.13). A program can connect to it. It is the way to ask
+the session for something (G20 item 5, G21 (6)). A process outside the
+session can copy the variable, so it proves nothing either; the
+socket's peer check and the origin are what count.
 
 ---
 
@@ -2650,6 +2685,11 @@ working directory. A session that starts in `$HOME` loses it.
   If `os.Getwd` fails, or `ValidDir` refuses the result, the client
   sends no `dir`. As with any `dir`, it applies only when the line
   creates a session (§9.2.3). `-list` and `-kill` send none.
+- **Through a jump host** (G21 (1)). A window whose session is
+  through a jump host does not use `MOSEY_FROM`, which names a host and
+  no chain. The terminal starts the new client with `[-F FILE] -J
+  ssh://USER@HOST:PORT -new [-dir DIR] B`, with A's host as typed and
+  A's resolved user and port (`jump.md` §14.5).
 - **Remote: `MOSEY_FROM`.** A window that shows a remote session has an
   OSC 7 URI whose host is the remote one. The terminal starts the new
   client in a local directory, so the client cannot know the host. A
@@ -2896,6 +2936,9 @@ reports any other failure as it does for `-list`.
 | `-list` | the table of §9.4, laid out by the client | 0, or 1 if ssh failed |
 | `-kill` | §9.5 | 0, or 1 if there is no such session or ssh failed |
 | shell exited | none | 0 |
+| a jump host or a destination through it fails (G21) | `jump.md` §9 | 1 |
+| `mosey B` on a session host that cannot hand up (G21) | `jump.md` §15, then the nested client's own | the nested client's |
+| `mosey B` that handed up | none on A; B's status (`jump.md` §12.1) | B's |
 
 Errors are values (§10.1). `client.Run` matches them with
 `errors.Is`/`errors.As`. Only `cmd/mosey` prints and exits.

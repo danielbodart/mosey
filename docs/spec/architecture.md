@@ -40,6 +40,9 @@ decision wins.
 | `internal/ssp` | Generic State Synchronization Protocol: `State[S]`, `Endpoint`, D11 timing, fragmentation, compression (D24) | proto, client | **ssp** | `doc.go`, `ssp.go`, `endpoint.go` |
 | `internal/channel` | Reliable, flow-controlled byte streams multiplexed over `transport.KindChannel` frames (D15; `agent.md` §5) | proto, client | **agent** | `doc.go`, `frame.go`, `mux.go`, `stream.go` |
 | `internal/agent` | The session-bind, its known_hosts pin, the replay, and the relay (D25; `agent.md` §2–§3) | client, proto | **agent** | `doc.go`, `bind.go`, `pin.go`, `relay.go` |
+| `internal/jump` | G21 slice 1 (`jump.md` §4–§7): the client's jump connection, the `net.Conn` over a `direct-tcp` stream, the flow `PacketConn` over `direct-udp` and its move to a new carrier; proto's side of the two types | client, proto | **jump** | `doc.go`, `conn.go`, `flow.go`, `serve.go` |
+| `internal/handup` | G21 slice 2 (`jump.md` §11–§13): the session socket's line reader, the `mosey_handup` request, the `handup` channel's messages, and the client's checks | client, proto | **jump** | `doc.go`, `line.go`, `message.go`, `request.go` |
+| `internal/consent` | G21 (5): the hand-up question to galley through `galley/services`, and the grants kept in memory (`jump.md` §14.2). Linux only; elsewhere `errors.ErrUnsupported` | client | **jump** | `doc.go`, `consent.go`, `consent_linux.go`, `consent_other.go` |
 | `internal/userinput` | The client's SSP object: keystrokes and resizes | proto, client | **ssp** | `userinput.go` |
 | `internal/screen` | The server's SSP object: `Grid`, the diff format (O11), the D9/D27 allow-list, the D23 bounds | proto, emu, client | **screen** | `doc.go`, `grid.go`, `diff.go`, `allow.go` |
 | `internal/render` | Draws a `Grid` on the local terminal with escape sequences it writes itself | client | **screen** | `render.go` |
@@ -165,6 +168,19 @@ line to ssh's stdout and exits, which lets ssh exit.
 - **emu** (`server.RunEmu`) answers `Init`, `Output`, `Resize` and
   `Flush` with `Update` (a screen diff from its last update, with a HELD
   bit under synchronised output) and `Replies`.
+- **forward** (`mosey --serve=forward`, G21) is started by the spawner
+  for each `direct-tcp` or `direct-udp` request. It reads the
+  destination on fd 3, not in argv, resolves it, connects one socket,
+  gives it and the address to the spawner on fd 3 (which checks the
+  socket's kind and passes it to proto in `ipc.ForwardConn`), and
+  exits. It is
+  not sandboxed: one request, then exit (`server.md` §2.14, `jump.md`
+  §6).
+- **A jump session** (`!attach=jump`, G21) is a spawner and proto with
+  no pty, emu or shell, for a client's `-J` (`server.md` §2.12).
+- The spawner of a terminal session also accepts on
+  `R/mosey/SID-HEX/ui.sock`, the shell's `MOSEY_UI`, and hands each
+  connection to proto as an `ipc.UIConn` fd (`server.md` §2.13).
 
 Sandbox setup order in proto and emu (S4 §5.4): wrap the inherited fds,
 `PR_SET_DUMPABLE=0`, Landlock deny-all, seccomp with TSYNC, then read
@@ -337,6 +353,25 @@ datagram, chaff included, to at least 64 (Padmé above that; `ssp.md`
 tell which ticks carried keys. `ssp.md` §9.1 says what it hides and what
 it does not. A client whose server address is loopback does not chaff:
 there is no wire to observe (`ssp.md` §6.2.1).
+
+### 3.10 Jump hosts and hand-up (G21)
+
+`mosey -J A B`: the client bootstraps a jump connection to A
+(`!attach=jump`, no terminal). It runs each SSH exec to B over a
+`direct-tcp` stream on it (`sshclient.Transport.Jump`), with its own
+config, `known_hosts` and agent for B. After B's credential it opens a
+`direct-udp` flow and dials B's transport over a flow `PacketConn`
+(DATAGRAM frames, `transport.md` §4.5), offering the feature `jumped`.
+On A, proto gets each socket from the forward role through the spawner
+and relays opaque bytes and datagrams. SSP and its keys exist only on
+the client and on B (`jump.md` §5–§7).
+
+Hand-up: `mosey B` in a session on A writes a `mosey_handup` line on
+`MOSEY_UI`. proto opens a `handup` stream to the attached client. The
+client checks the chain and B's host key, asks galley (`internal/consent`),
+connects to B as above but over its terminal connection to A, and puts B
+on top of its stack. When B ends it sends EXIT with B's status, which
+the command on A exits with (`jump.md` §10–§15).
 
 ## 4. Sizes on the wire (D5)
 
@@ -582,5 +617,6 @@ when the server ends the session, and otherwise tells the server with
 | Prediction (D12) | **built** (prediction slice): `prediction.md`, `internal/predict`, `Grid.EchoApplied`, the server's echo ack (`prediction.md` §3.1), `mosey -predict` |
 | Chaff (D11, O10) | **built** (chaff slice; the client's 64 B chaffing floor in the dequoin slice): `ssp.Chaffer`, `transport.Conn.SendChaff` and `ChaffArrived`, `ssp.md` §9.1 |
 | Auto-upload (D7) | Landed, simplified 2026-11-15 to one installed file used only where the host has no mosey, and moved 2026-11-16 to `~/.local/bin/mosey` so hopping needs no rc file: `bootstrap.md` §4.7, `internal/install`; the release job attests every binary for `gh attestation verify` by hand (`bootstrap.md` §4.6); a client-side signature check is parked (PLAN O16) |
+| Jump hosts and hand-up (G21) | `jump.md`: channel types `0x02`–`0x04`, frame kind `0x0B` DATAGRAM, the feature `jumped` (`0x01`), `!attach=jump`, the forward role, the session socket. The client opens even stream ids, which `agent.md` §5.1 had reserved for this |
 | NAT traversal (O6) | packet type `0x05` |
 | macOS server (D22) | **built**: the darwin spawner, `internal/spawn`, and the Seatbelt sandbox (`server.md` §10) |

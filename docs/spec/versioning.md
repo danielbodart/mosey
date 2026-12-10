@@ -176,7 +176,7 @@ understands first, and the sender sends only what was advertised:
 - **Names.** A feature is a name in a registry kept here. In the text
   lines it is written as its name; in the binary hello as its registry
   code, one byte, to keep msg1 within 1200 bytes (D5).
-- **No feature is registered.** Everything defined when these rules were
+- **No feature was registered until G21.** Everything defined when these rules were
   adopted (2026-11-17) is part of protocol 1, and every receiver of
   protocol 1 knows it. The additions that prompted the rules need no
   feature: the screen's ROOT, CONTAINER and CWD are property ops that may
@@ -194,9 +194,16 @@ understands first, and the sender sends only what was advertised:
   The ClientLine's `colors` (2026-11-30, G7) is added in the same way,
   with no feature: a field that may be ignored (`bootstrap.md` §6.2).
 
+The jump slice (G21, 2026-12-09) adds the first feature. A client
+offers `jumped` only on a connection that goes through a jump host. A
+server that knows it answers with it. Then both ends send data packets
+of at most 1200 bytes, so that each fits in the jump host's DATAGRAM
+frame, and neither end counts the path as local. A server without it
+would send packets that do not fit, so the client refuses its msg2.
+
 | code | name | what it allows | defined in |
 |---|---|---|---|
-| | | (none yet) | |
+| `0x01` | `jumped` | the server knows that the client reaches it through a jump host: it sends data packets of at most `wire.MaxHandshake` (1200 B), and `ssp.Config.Local` is false | `jump.md` §7.3, `transport.md` §4.5 |
 
 ## 5. One protocol number per layer, and it names the envelope
 
@@ -390,7 +397,8 @@ fields:
 | attach socket | `Hangup`, `HangupIfIdle` | `Failed` | `server.md` §2.8, §3.3 |
 | screen diff | every property op, and each STATUS record | none | `screen.md` §5.4, §5.6 |
 | userinput | resize | keys | `ssp.md` §10.1 |
-| channel frame | every op; the padding is part of the tail | none | `agent.md` §5.1 |
+| channel frame | every op; the padding is part of the tail. The OPEN and ACCEPT of `direct-tcp` and `direct-udp` have their type's fields (the destination; the address) before the tail | none | `agent.md` §5.1, `jump.md` §4.2, §4.3 |
+| `handup` messages | REJOIN, ANSWER, EXIT; the REQUEST element origin | REQUEST (its elements fill it); the REQUEST elements destination, session, new, dir, type and command | `jump.md` §13 |
 
 Each spec gives the reason for an element whose last field fills the
 body: a length to make room for a tail would cost bytes where they
@@ -404,7 +412,12 @@ Not in the list, and not changed:
 - SSP's datagram and instruction headers, the transport's frame kinds
   and the private IPC: closed formats (§3, §5);
 - `ClientLine` (0x40) and `Ready` (0x41) on the attach socket: each body
-  is one text line, which is open by §6.
+  is one text line, which is open by §6;
+- the DATAGRAM frame (`transport.md` §4.5): a frame kind, so closed. Its
+  payload fills the body;
+- the session socket's JSON lines (`jump.md` §11.2): JSON has no
+  critical marking (§3), so every member of a mosey message is
+  critical, and a later member comes only with a new message type.
 
 ### 8.2 The rules
 

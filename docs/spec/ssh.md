@@ -96,7 +96,7 @@ values for one destination. It does no network I/O and runs no program.
 // that bootstrap.SplitSSHOptions kept (bootstrap.md §2.1).
 type Request struct {
 	Destination string   // host, user@host, or ssh://[user@]host[:port]
-	Args        []string // normal form: -o K=V, -p N, -l U, -i F, -F FILE
+	Args        []string // normal form: -o K=V, -p N, -l U, -i F, -F FILE, -J HOPS
 	Agent       byte     // 'A', 'a' or 0, as bootstrap.SSHOptions.Agent
 }
 
@@ -127,6 +127,9 @@ type Resolved struct {
 	UserKnownHosts     []string // expanded; empty for "none"
 	GlobalKnownHosts   []string
 	ProxyCommand       string   // expanded; "" for none
+	ProxyJump          []Hop    // §3.10; nil for none or not set. Hop is
+	                            // {User, Host, Port int (0: not given)}
+	ProxyJumpText      string   // as written, for %j; "" for none or not set
 	IdentityAgent      string   // as ssh -G prints it; "" when not set
 	HostKeyAlias       string   // lower case; "" when not set
 	// The §3.9 values as written, with their +, - or ^; "" when not set.
@@ -151,6 +154,7 @@ It implements the seam (§2.3) with x/crypto/ssh.
 | `cmd.go` | `Cmd`: one SSH connection, one session, one `exec` request |
 | `dial.go` | TCP dial with `ConnectTimeout`, each address in turn (§4.1) |
 | `proxy_unix.go`, `proxy_other.go` | `ProxyCommand` with `/bin/sh -c` (§7). `unix` only, Android included; the other file returns `errors.ErrUnsupported` |
+| `jump.go` | a connection over the jump host: `Transport.Jump`, a dialer that `internal/jump` gives, returns a `net.Conn` over a `direct-tcp` stream (§3.10, `jump.md` §7.1). `Cmd.run` uses it in place of `dialDirect` and `startProxy` when it is set |
 | `hostkey.go` | known_hosts check and `HostKeyAlgorithms` (§5) |
 | `auth.go` | public-key auth from the agent and `IdentityFile` (§4.3) |
 | `forward.go` | the bind for authentication (§4.3) |
@@ -240,6 +244,7 @@ The client uses these fields:
 | `HostName`, `Port`, `HostKeyAlias`, `UserKnownHosts`, `GlobalKnownHosts` | the pin of the bind (`agent.md` §2.3) |
 | `HostName` | the UDP address fallback: `ChooseAddr` (`bootstrap.md` §7.2) |
 | `ProxyCommand` | the note that UDP does not follow a proxy (`bootstrap.md` §7.2) |
+| `ProxyJump` | the jump host (`jump.md` §3, §5); more than one hop stops the client (`jump.md` §8) |
 | `User`, `HostName`, `Port` | the remembered host (`bootstrap.md` §4.7.5) |
 
 `Exec` uses every field. It builds the §3.9 lists again from the values.
@@ -276,6 +281,7 @@ what mosey's own SSH does with it.
 | `GlobalKnownHostsFile` | one or more paths, or `none`, as written | none, and no `~` [ssh] |
 | `Include` | one or more paths with globs (§3.4) | `~`, `${VAR}` |
 | `ProxyCommand` | the rest of the line, or `none` in any case [ssh] | `%h`, `%n`, `%p`, `%r`, `%%` |
+| `ProxyJump` | `none`, or a comma list of `[user@]host[:port]` or `ssh://[user@]host[:port]` (§3.10) | `%h`, `%n`, `%p`, `%r`, `%%`, at connect time (§3.10) |
 | `IdentityAgent` | `none`, `SSH_AUTH_SOCK`, `$VAR`, or a socket path (§4.3) | in a path: the path tokens, `~`, `${VAR}` |
 | `HostKeyAlias` | a name; known_hosts is asked about it (§5.1) | none; lower-cased [ssh] |
 | `KexAlgorithms`, `Ciphers`, `MACs` | a list, with an optional `+`, `-` or `^` (§3.9) | none |
@@ -439,13 +445,13 @@ cannot use much stack. Its time is O(len(pattern) × len(host)) [derived].
 | `%l` | the local host name, `Env.LocalHost` |
 | `%L` | `%l` up to the first `.` |
 | `%k` | `HostKeyAlias` if set, else the host as typed |
-| `%j` | always empty: `ProxyJump` is refused where it applies |
+| `%j` | the `ProxyJump` value as written; empty when it is not set or is `none` (§3.10) |
 | `%C` | the SHA-1 of `%l%h%p%r%j`, in hex [ssh: checked black-box] |
 
 The path tokens are all of these. `IdentityFile`, `UserKnownHostsFile`
 and `IdentityAgent` take them [ssh: `ssh_config(5)` TOKENS]. `HostName`
-takes `%h` and `%%`. `ProxyCommand` takes `%h`, `%n`, `%p`, `%r` and
-`%%`. When `Env` does not know `%i` or `%l`, the token is an error, not
+takes `%h` and `%%`. `ProxyCommand` and `ProxyJump` take `%h`, `%n`,
+`%p`, `%r` and `%%`. When `Env` does not know `%i` or `%l`, the token is an error, not
 a wrong path. Any other `%` sequence, and a `%` at the end, is an error
 [ssh: ssh refuses an unknown token]. A directive with no tokens in the
 table of §3.1 takes `%` as a plain character.
@@ -509,7 +515,7 @@ The parser puts each directive in one of three classes:
    `PubkeyAuthentication` only with `yes`. The list is a table in the
    code, with the reason for each.
 3. **Refused**: every other directive. These can change the
-   destination, the trust or the authentication: for example `ProxyJump`,
+   destination, the trust or the authentication: for example
    `KnownHostsCommand`, `CertificateFile`, `CanonicalizeHostname`, `ProxyUseFdpass`,
    `PKCS11Provider`, `PubkeyAuthentication no`. To ignore them could
    connect to another host, or trust another key. So mosey stops with
@@ -742,6 +748,72 @@ How mosey uses the lists:
 
 `Resolve` writes the results as `hostkeyalgorithms` and
 `pubkeyacceptedalgorithms` (§2.4).
+
+### 3.10 `ProxyJump` and `-J` (G21)
+
+*Added 2026-12-09 (G21 (2)): mosey supports `-J` and `ProxyJump`,
+faithful to OpenSSH. Until then they were refused.* What mosey does with
+the jump host is `jump.md`. This section is only the config.
+
+**The value** [ssh: `ssh_config(5)` `ProxyJump`, `ssh(1)` `-J`]:
+
+- `none` (any case), or one or more hops separated by commas, with no
+  spaces. A hop is `[user@]host[:port]` or `ssh://[user@]host[:port]`,
+  the grammar of a destination (`Request.Destination`). An IPv6 host
+  is in brackets: `[::1]:2202`.
+- The hops are visited in order. The last hop connects to the
+  destination.
+- The user part may not hold `%`: `ProxyJump %r@j%h:%p` is refused at
+  read time [ssh: black-box, "Invalid ProxyJump"]. The host and the
+  port may hold tokens. The parser checks the value with each token in
+  place, then again after expansion at connect time.
+
+**First wins, with `ProxyCommand`** [ssh: `ssh_config(5)`: "whichever
+is specified first will prevent later instances of the other from
+taking effect"]. Each directive keeps its first value, as every
+directive does (§3.3). Then, from the black-box facts below:
+
+- A `ProxyCommand` of any value, `none` too, stops a later `ProxyJump`.
+- A `ProxyJump` with hops stops a later `ProxyCommand`.
+- `ProxyJump none` stops only a later `ProxyJump`.
+
+Each fact is an agreement test against `ssh -G`:
+
+| Input | Result |
+|---|---|
+| config `ProxyCommand x`, then `ProxyJump j` | `proxycommand x` |
+| config `ProxyJump j`, then `ProxyCommand x` | `proxyjump j` |
+| `-J j`, config `ProxyCommand x` | `proxyjump j` |
+| `-J a -o ProxyCommand=x` | `proxyjump a`, no proxycommand |
+| `-o ProxyJump=a -o ProxyCommand=x` | `proxyjump a` |
+| `-o ProxyCommand=x -J a` | error: `mosey: -J cannot be used with a ProxyCommand given before it` |
+| `-J none`, config `ProxyJump j`, then `ProxyCommand x` | `proxycommand x`: `none` blocks a later `ProxyJump`, not a later `ProxyCommand` |
+| `-o ProxyCommand=none`, config `ProxyJump j` | neither |
+| `-J u1@a:2201,[::1]:2202 c` | `proxyjump u1@a:2201,[::1]:2202` |
+| `-o ProxyCommand=none -J a` | error, as above [ssh: `Cannot specify -J with ProxyCommand`, 2026-12-10] |
+| two `-J` | error: `mosey: only one -J is allowed; separate jump hosts with commas` |
+| `-F f -J a b`, with `a` defined only in `f` | the hop `a` is resolved from `f` [ssh: black-box, 2026-12-10: a `ProxyCommand` in `f`'s `Host a` block ran for the hop]; the test compares the hop with `ssh -G -F f a` |
+
+So `-J V` is `-o ProxyJump=V` at its place among the options, with two
+more rules: only one `-J`, and an error if a `ProxyCommand` of any
+value, `none` too, came before it on the command line. mosey's own `-J`
+flag counts as the first ssh option (`bootstrap.md` §2).
+
+**Each hop uses its own config** [ssh: `ssh_config(5)`: the
+destination's config is "not generally applied to jump hosts"]. The
+client resolves each hop as a destination of its own, with no `-o`,
+`-p`, `-l` or `-i` from the command line. It reads the same files as
+for the destination: `-F FILE` applies to every hop, as in OpenSSH
+(table above); without `-F`, the user's and the system's files. The
+hop's own `User` and `Port` give way to those in the hop's text. A
+hop's own `ProxyJump` makes a longer chain, which `jump.md` §3 stops
+with one line. A hop's own `ProxyCommand` is used for the SSH to that
+hop.
+
+**Tokens.** `%j` is the value as written, before expansion [ssh: `ssh -G`
+prints `j%h` unexpanded, and an `IdentityFile /x/%j` stays `/x/%j`].
+`%C` is the SHA-1 of `%l%h%p%r%j`, so a `ProxyJump` changes it, as in
+OpenSSH. For `none`, `%j` is empty.
 
 ---
 
@@ -1216,10 +1288,11 @@ message says that `ProxyCommand` does not work on this platform yet.
 | `-i FILE` | an `IdentityFile`, before those of the files |
 | `-F FILE` | the config file, in place of `~/.ssh/config` and the system file |
 | `-A`, `-a` | agent forwarding on or off (`bootstrap.md` §5) |
+| `-J HOPS` | `ProxyJump`, with the rules of §3.10 |
 
 Every other option is a usage error. `bootstrap.ParseSSHOptions` refuses
 it when the command line is read, before any connection:
-`mosey: ssh option -J is not supported by mosey's own SSH`. A later step
+`mosey: ssh option -L is not supported by mosey's own SSH`. A later step
 can add an option when it is needed.
 
 *Changed 2026-12-03:* until then the parser passed on `-4 -6 -C -K -k -q

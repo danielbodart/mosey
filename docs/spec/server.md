@@ -45,6 +45,7 @@ the same file, re-executed with a flag. A plain word never selects a role
 | `mosey --serve=install HASH SIZE TEMP` | installs the uploaded copy it is running from as `~/.local/bin/mosey` (D7, `bootstrap.md` §4.7.7) | no | instant |
 | `mosey --serve=shell PATH ARGV...` | **shell start** (Linux): sets every signal to its default action, clears the signal mask, and execs the login shell (§2.5, GO8) | no | instant: it becomes the shell |
 | `mosey --serve=list` | **lister**: reads every session's greeting (§2.6) and prints one line each (`bootstrap.md` §9.4) | no | instant |
+| `mosey --serve=forward` | **forward** (G21): reads one request (kind, host, port) on fd 3, resolves that destination, connects one TCP or UDP socket to it, gives the socket to the spawner on fd 3, exits (`jump.md` §6). The destination is not in argv, which other users can read (§2.14) | no: one request, then exit (`jump.md` §6.5) | seconds |
 
 Any other `--serve=` value prints `mosey --serve: unknown role` and exits
 2 (already in `internal/app/server.go`).
@@ -69,7 +70,8 @@ because `Pdeathsig` fires when the *parent* goes (S4 §3.2).
 |---|---|---|---|
 | launcher | ssh's stdin, stdout, stderr | the `ClientLine` (from whoever controls the ssh session: the user) | nothing an ssh login does not already give |
 | spawner | the pty master (its own reference), the shell's pid, the children's pids, the log file | the `ClientLine` again; proto's messages (§3.4); the roles' stderr lines (§6.4); on the attach socket, the attach protocol (§2.8) | the user. It is never reachable from the network or from emu directly; only proto can reach its parser, and only with three fixed layouts |
-| proto | the session's keys, the UDP socket, the pty master, its IPC sockets | every datagram (pre-auth: a fixed header and stdlib AEAD; post-auth: SSP, the screen and input diffs), emu's messages, the spawner's messages | **the user**: it holds the pty master and can type into the shell (S4 §3.6, row C). The sandbox is defence in depth against logic bugs, not containment |
+| proto | the session's keys, the UDP socket, the pty master, its IPC sockets, the forwarded sockets (G21) | every datagram (pre-auth: a fixed header and stdlib AEAD; post-auth: SSP, the screen and input diffs, channel frames), emu's messages, the spawner's messages, the session socket's lines (`jump.md` §11) | **the user**: it holds the pty master and can type into the shell (S4 §3.6, row C). The sandbox is defence in depth against logic bugs, not containment |
+| forward | its fd 3, one socket that it connects | the request on fd 3 (from the spawner, which checked it); the resolver's answers (Go's `net` package; network input from DNS) | one connection that the user could make from a shell on this host anyway (`jump.md` §6.3). It holds no key and no pty, and exits after one request |
 | emu | its IPC socket, its stderr pipe | everything that reaches the screen (D9): the most attacker-reachable input mosey has | **contained** (S4 §3.6, row E): no file, no socket, no pty, no key, and no signal to any other process. The last holds on every kernel, with or without Landlock: seccomp alone denies `kill`, and filters `tgkill` to emu's own pid and `fcntl` to commands that cannot arm `O_ASYNC` (§6.3). It can feed proto screen diffs, which proto validates with the same decoder the client uses, and replies, which proto filters through §4. Worst case: wrong pixels on screen, a blank screen for a while (§5.2), and a few tokens of harmless reply-shaped text in a line being edited (§4.1, S4 §3.6) |
 
 The spawner never reads the network and never holds a key after proto
@@ -389,6 +391,9 @@ triggers above (nothing emu does is one of them):
     checked against tuios.
   - The locale variables (`LANG`, `LANGUAGE`, `LC_*`) from the
     `ClientLine`, replacing any of the same name.
+  - `MOSEY_UI` set to the session socket's path, if the spawner made it
+    (§2.13); else removed. A `mosey DEST` in the session reads it to
+    hand up (G21, `jump.md` §12.1).
   - **Hopping** (D7, `bootstrap.md` §4.7.9): if the spawner's binary is
     `$HOME/.local/bin/mosey` (the same file, by device and inode, as
     `/proc/self/exe` when the shell starts), and no `mosey` is on the
@@ -653,6 +658,105 @@ a session is (Dan, 2026-12-02).
   `Root`. A grid from emu with `Host` set is a violation (`screen.md`
   §7.3).
 
+### 2.12 A jump session (G21)
+
+A `ClientLine` with `!attach=jump` asks for a jump session: a connection
+with no terminal, for the client's `-J` (`jump.md` §5). The line has no
+`!agent`, `!cmd`, `!dir` or `!type`; a line with one is refused
+(`line`). A server that does not offer `direct-tcp` and `direct-udp`
+(darwin, until `jump.md` §6.5 is measured) refuses `!attach=jump` with
+the ErrorLine code `platform` and the detail `attach`
+(`bootstrap.md` §6.4). A jump session there would have no channel type
+for its hello, and a hello with none is refused (`transport.md` §3.6).
+
+- **Launcher.** It takes no lock and chooses no session. It starts the
+  spawner with the line, as for `new`.
+- **Spawner.** It does §2.1's steps without the pty, emu, the shell and
+  the sockets of §2.6, §2.7 and §2.13: parse, chdir, log, scope, bind
+  UDP, start proto, `Start` with flags bit 0 set and one fd (§3.3),
+  await `Credential`, `Ready`. The session's name is `jump`.
+- **proto.** It runs the transport with a hello of `{direct-tcp,
+  direct-udp}` (`transport.md` §3.6). It has no emu link, no SSP, no
+  screen and no pty. It serves `direct-tcp` and `direct-udp` as a
+  terminal session does (§2.14).
+- **End.** proto sends `Exit{JumpEnded}` when the client ends the
+  connection (END), or nothing authentic has come for `JumpIdle`
+  (5 min), or no client confirmed a credential in `CredentialTTL`
+  (`Exit{NoClient}`). The teardown is §2.4's, with no pty, emu or shell
+  steps.
+- **Not listed, not resumable.** It has no attach socket, so `-list`
+  does not see it and nothing can resume it.
+
+### 2.13 The session socket (G20 item 5, G21)
+
+`R/mosey/SID-HEX/ui.sock`, beside `attach.sock` and `agent.sock`, for
+the same reason: proto cannot make or accept on a filesystem socket.
+`jump.md` §11 is its full rule; in short:
+
+- made by the spawner of every terminal session, after the attach
+  socket and before the shell starts, with §2.6's checks; `SOCK_STREAM`,
+  bound at `ui.sock.tmp`, listening, mode 0600, renamed to `ui.sock`.
+  A failure is logged, and the shell starts with no `MOSEY_UI`;
+- the shell's `MOSEY_UI` is its path (§2.5);
+- each accepted connection's `SO_PEERCRED` uid gives its origin: the
+  spawner's own uid is `user`, 0 is `root`, and any other is closed with
+  no answer (G20 item 6); then the spawner sends it to proto as
+  `UIConn` (§3.3) and closes its own copy. The spawner reads nothing on
+  it;
+- removed at teardown (§2.4), with the agent socket, before
+  `attach.sock`.
+
+### 2.14 Forwarding (G21)
+
+A client opens `direct-tcp` or `direct-udp` with a destination
+(`jump.md` §4). proto cannot make a socket. The spawner starts the
+forward role (§1) for each request and passes the socket on:
+
+1. proto sends `Forward{id, kind, port, host}` (§3.3).
+2. The spawner checks it (§3.4). It starts `mosey --serve=forward`,
+   with no other argument, with fd 3 one end of a new socketpair (§3.1's
+   kind), an empty environment as for a role (§2.3), and its own
+   `Pdeathsig`. On darwin it uses os/exec. It writes the request to fd
+   3: kind (1), port (2, u16 LE), host length n (1), host (n), the
+   fields of `Forward` without the id. The destination is not in argv:
+   on a shared host, other users can read argv in `/proc/PID/cmdline`
+   [`proc(5)`].
+3. The role parses the request as `ipc.Parse` parses `Forward`, and
+   exits with status 6 if it is malformed. It answers on fd 3 with one
+   message: status (1 byte); on status 0, the address length (1: 4 or
+   16), the address that it connected to, and one fd, the connected
+   socket. Then it exits.
+4. The spawner checks the answer. On status 0 the fd must be a socket
+   of the kind asked for (`getsockopt` `SO_TYPE`: `SOCK_STREAM` for
+   tcp, `SOCK_DGRAM` for udp) and of the address's family (`SO_DOMAIN`).
+   Any other fd, a missing fd, or a malformed answer gives status 6,
+   and the spawner closes what it got. The role parses DNS answers, so
+   the spawner does not trust it. proto cannot make the check, because
+   its policy has no `getsockopt` (§6.3).
+5. The spawner sends proto `ForwardConn{id, status, address}` with that
+   fd, or with none. It closes its own copy. If the role does not answer
+   in `ForwardTimeout` (20 s), the spawner SIGKILLs it and sends status
+   4.
+6. proto wraps the fd with `os.NewFile`, as for `AgentConn`, never with
+   `net.FileConn` (§3.3). It answers the client: ACCEPT with the
+   address, or RESET with the reason (`jump.md` §4.3).
+
+At most `MaxForwards` = 4 roles run at once for a session; a fifth
+`Forward` gets status 5 at once. The spawner reaps each role and logs
+its status. The role's stderr goes to the log, as a role's does (§6.4).
+
+The role reads the status codes from this table:
+
+| status | meaning | RESET reason (`agent.md` §5.1) |
+|---|---|---|
+| 0 | connected; one fd follows | (ACCEPT) |
+| 1 | the name does not resolve | 7 no-host |
+| 2 | every address is refused (`jump.md` §6.3) | 8 forbidden |
+| 3 | the connection was refused | 9 connect-refused |
+| 4 | no answer in time, or no route | 10 unreachable |
+| 5 | too many forwards in progress | 2 limit |
+| 6 | the role could not start, or another error | 3 unavailable |
+
 ---
 
 ## 3. IPC
@@ -757,6 +861,8 @@ a session is (Dan, 2026-12-02).
 | 0x06 | EmuPaused | spawner → proto | 0 |
 | 0x07 | Root | spawner → proto | 0 |
 | 0x08 | Home | spawner → proto | 0 |
+| 0x09 | UIConn | spawner → proto | 1 |
+| 0x0A | ForwardConn | spawner → proto | 0 or 1 |
 | 0x10 | Init | proto → emu | 0 |
 | 0x11 | Output | proto → emu | 0 |
 | 0x12 | Resize | proto → emu | 0 |
@@ -771,6 +877,7 @@ a session is (Dan, 2026-12-02).
 | 0x34 | Detached | proto → spawner | 0 |
 | 0x35 | FirstOutput | proto → spawner | 0 |
 | 0x36 | Describe | proto → spawner | 0 |
+| 0x37 | Forward | proto → spawner | 0 |
 | 0x40 | ClientLine | launcher → spawner | 0 |
 | 0x41 | Ready | spawner → launcher | 0 |
 | 0x42 | Failed | spawner → launcher | 0 |
@@ -798,7 +905,7 @@ Offsets and lengths in bytes.
 | off | len | field | valid |
 |---|---|---|---|
 | 0 | 1 | type 0x01 | |
-| 1 | 1 | flags | 0 |
+| 1 | 1 | flags | bit 0: a jump session (§2.12); other bits 0 |
 | 2 | 2 | cols | 1..`screen.MaxCols` |
 | 4 | 2 | rows | 1..`screen.MaxRows` |
 | 6 | 2 | port | 1..65535, the bound port |
@@ -810,7 +917,9 @@ Offsets and lengths in bytes.
 | after the colours | 1 + h | client host | its length h, 0..63, then the name the client claimed for its machine: the ClientLine's `host`, a `hostname` (`bootstrap.md` §6.2). 0 is none. Proto gives it to `Mint`, for the REVOKED frame (`transport.md` §8.3). Any other length, or a name that is not a `hostname`, is malformed (§3.1): both ends are this build, and the spawner sends only what `ParseClientLine` kept |
 
 Length 1300..1410. fds: exactly 2, `[0]` the UDP socket, `[1]`
-the pty master.
+the pty master. With flags bit 0 (a jump session), exactly 1, the UDP
+socket; proto then expects no `EmuLink`, and ignores cols, rows and the
+colours.
 
 **0x02 EmuLink** (spawner → proto). Once straight after `Start`, then
 once per emu restart.
@@ -858,6 +967,26 @@ number, at any time after `Start`; any other byte is malformed.
 message, 0..`screen.MaxCwd` bytes: the far keyboard's `HOME`, as §2.10
 measured it, or none. Length 1..2049. Any number, at any time after
 `Start`. A home that fails `screen.ValidHome` is malformed.
+
+**0x09 UIConn** (spawner → proto): type, then origin (1): 0 `user`, 1
+`root` (§2.13). Length 2. fds: exactly 1, a connected `SOCK_STREAM`
+unix socket accepted on the session socket, in non-blocking mode, as
+`AgentConn`. Any number, at any time after `Start`, never in a jump
+session. Proto serves it (`jump.md` §11, §12.2).
+
+**0x0A ForwardConn** (spawner → proto): type, id (4), status (1): the
+codes of §2.14; then, for status 0, the address length n (1): 4 or 16,
+and the address (n) that the role connected to; for any other status,
+nothing. Length 6, 11 or 23. fds: exactly 1 when status is 0, a
+connected TCP or UDP socket in non-blocking mode, of the kind and
+family that the spawner checked (§2.14); else none. Only in answer to a
+`Forward` with that id, once. proto wraps the fd with `os.NewFile`.
+
+**0x37 Forward** (proto → spawner): type, id (4), kind (1): 1 `tcp`,
+2 `udp`; port (2): 1..65535; host length n (1): 1..253; host (n), as
+`jump.md` §4.2 says. Length 10..262. Each id is larger than the one
+before in the session. The spawner answers each with exactly one
+`ForwardConn`.
 
 **0x10 Init** (proto → emu). Exactly the first message on each E.
 
@@ -935,7 +1064,7 @@ tokens proto passes on is bounded by the request's reply allowance
 1806 bytes].
 
 **0x31 Exit** (proto → spawner): type; code (1): 1 ShellExited, 3
-NoClient, 5 Error (2 was ClientClosed and is refused since the resume
+NoClient, 5 Error, 6 JumpEnded (a jump session, §2.12) (2 was ClientClosed and is refused since the resume
 slice: a client leaving never ends a session, `bootstrap.md` §9.3; 4 is
 unassigned and refused: an emu failure never ends a session, §5.2); then
 0..200 bytes of
@@ -1050,6 +1179,16 @@ one place a compromised proto could reach further. It accepts exactly:
 - `Describe`, any number. `ipc.Parse` checks each field as §3.3 says.
   The spawner fits the title again (`bootstrap.md` §9.2.1). It changes
   only what the greeting says.
+- `Forward`, any number, each with an id larger than the one before.
+  The spawner keeps only the last id and the ids of the requests in
+  progress (at most `MaxForwards`). `ipc.Parse` checks the kind, the
+  port and the host's grammar in full (`jump.md` §4.2). The spawner
+  writes the fields to the forward role's fd 3; it does not resolve or
+  connect (§2.14). This widens what a
+  compromised proto reaches by one thing: the forward role connects
+  where proto asks. proto already holds the pty master, so that is no
+  more than it has (§1.2). A jump session's proto has no pty, but its
+  client logged in to this host with SSH, which gives as much.
 
 Anything else (another type, a second `Credential`, a malformed
 message, any fd) is a violation: the spawner logs it, SIGKILLs proto,
@@ -1646,6 +1785,7 @@ suspend.
 |---|---|---|
 | emu | nothing | it reads and writes E with `read` and `write` |
 | proto | `recvfrom`, `sendto` | the UDP socket (`ReadFromUDPAddrPort`, `WriteToUDPAddrPort`). The transport must use these two calls and not `ReadMsgUDP`/`WriteMsgUDP` without a policy change: `recvmsg` is allowed for C, `sendmsg` is not |
+| | `shutdown` | G21: the half-close of a `direct-tcp` stream's socket on the client's FIN, as `direct-tcpip` does (`jump.md` §4.4). It acts only on fds that proto already holds, so it gives no new reach |
 | | `recvmsg` | `EmuLink` with its fd, after the sandbox is on |
 | | `getrandom` | `crypto/rand`: the credential, the handshake, rekeys, path challenges |
 | | `ioctl` (argument rule, step 4) | `TCGETS` for the echo-off bit (D12), `TIOCSWINSZ` for the window size and the repaint after a rebuild (§5.2) |
@@ -1656,7 +1796,13 @@ Absent from both, on purpose: `socket`, `socketpair`, `connect`, `bind`,
 `userfaultfd`, `keyctl`, `unshare`, `setns`, `sendmsg`, `mprotect`.
 The agent slice adds nothing: the spawner accepts agent connections and
 passes each to proto (§2.7, `AgentConn`), so proto never needs `accept4`,
-which S4 §5.2 had expected it to.
+which S4 §5.2 had expected it to. The jump slice (G21) adds only
+`shutdown` (above): the forward role makes and connects each socket,
+and proto gets it in `ForwardConn` (§2.14); the session socket's
+connections come in `UIConn` (§2.13). proto wraps each with
+`os.NewFile` and uses `read`, `write` and, for TCP, `shutdown`. A test
+runs this I/O on a forwarded TCP and UDP socket under `Kill`
+(`TestProtoUsesAForwardedSocketUnderItsPolicy`, `jump.md` §18).
 
 **S4's list was traced from a stand-in.** Its emu was a toy, not tuios,
 and its proto ran a toy wire format, not B3, SSP and flate. So before
@@ -1788,8 +1934,9 @@ is its threads of control and the ordering rules the IPC imposes:
   new size, and that output must reach an emulator already at it
   [derived].
 - **network**: the transport listener and SSP endpoint (their specs).
-- **C reader**: `EmuLink`, `EmuPaused`, `AgentConn`, `ShellExit` and `Root`
-  from the spawner; EOF ends the session at once.
+- **C reader**: `EmuLink`, `EmuPaused`, `AgentConn`, `UIConn`,
+  `ForwardConn`, `ShellExit` and `Root` from the spawner; EOF ends the
+  session at once.
 
 ---
 
@@ -2115,6 +2262,19 @@ and record in `architecture.md`:
    the local terminal shows, the shell could always get
    `COLORTERM=truecolor`; until that is settled the client's value is
    passed through (§2.5).
+10. **Jump and hand-up** (G21; `jump.md`). `app/server.go` gains the
+   `forward` role. `ipc` gains `UIConn`, `ForwardConn` and `Forward`,
+   `Start`'s flags bit 0 and `Exit`'s `JumpEnded`. The spawner gains the
+   jump mode (§2.12), the session socket (§2.13) and the forward requests
+   (§2.14). proto's `Session` gets a mode with no terminal and no emu,
+   a `channel.Mux` whenever any of agent, `direct-tcp`, `direct-udp` or
+   `handup` is negotiated, an `Accept` for the two direct types, and the
+   hand-up relay of `jump.md` §12.2. `sandbox` adds `shutdown` to
+   proto's policy (§6.3); the forward role is not sandboxed
+   (`jump.md` §6.5). On darwin the server
+   leaves the three new types out of its hello until a measurement on
+   dan-mac shows that proto's Seatbelt profile lets it use a forwarded
+   socket [M].
 
 ---
 
@@ -2123,6 +2283,8 @@ and record in `architecture.md`:
 Every package has unit tests; every parser of input from another
 process has a fuzz target, run locally for at least a few minutes before
 it lands, with the duration and exec count in the commit message.
+The jump session, the forward role and the session socket have their
+tests in `jump.md` §18.
 
 **resume** (§2.6; `internal/server`)
 - The attach socket: made under a checked 0700 directory; refused under

@@ -454,7 +454,8 @@ off  len  field
 - **Padding.** Zero bytes pad each body, so that the sealed plaintext
   (the kind byte and the body) is a minimum of `wire.PadFloor` = 64
   bytes. Above that, Padmé rounds the size up, to a maximum of
-  `transport.MaxPayload` + 1. This is the rule of `ssp.md` §9.2. We
+  the connection's `Conn.MaxPayload()` + 1: 1203, or 1171 with the
+  feature `jumped` (`jump.md` §7.3). This is the rule of `ssp.md` §9.2. We
   apply it here so that the exact size does not identify an agent
   request [derived]. The sender writes the padding as zeros. The parser
   skips it as part of the tail, and does not check it.
@@ -464,9 +465,23 @@ off  len  field
   `MaxWindow` = 1 MiB [choice]. A larger window is a protocol error.
 - **Stream ids.** The side that opens a stream chooses its id. The
   **server** opens odd ids, 1, 3, 5, …, and each id is larger than the
-  one before. The even ids of the client are reserved for a later
-  channel type that the client opens (port forwarding, D15). Thus the
-  two sides cannot use the same id [RFC 9000 §2.1].
+  one before. The **client** opens even ids, 2, 4, 6, …, in the same
+  way, for `direct-tcp` and `direct-udp` (G21, `jump.md` §4). Thus the
+  two sides cannot use the same id [RFC 9000 §2.1]. An opener may skip
+  ids. The client skips an id whose low 16 bits are those of a live
+  stream, because a `direct-udp` flow is named by those bits
+  (`jump.md` §4.5). The receiver answers RESET protocol to a
+  `direct-udp` OPEN whose low 16 bits equal those of a live
+  `direct-udp` stream on that connection, and changes nothing else.
+- **The fields of a type.** An OPEN of `direct-tcp` or `direct-udp`
+  carries a destination after the window: port (2, u16 LE, 1..65535),
+  host length n (1, 1..253), host (n) (`jump.md` §4.2). Their ACCEPT
+  carries the address that the destination was reached on after the
+  window: n (1, 4 or 16), the address (n) (`jump.md` §4.3). Then the
+  tail starts. A receiver that does not serve the type answers RESET
+  refused and does not read them. A receiver that serves it checks them
+  in full; a bad one is malformed. Every other type has no fields of
+  its own.
 - **RESET reasons:**
   1. refused: the type is not negotiated, or this side does not serve it.
   2. limit: too many streams.
@@ -474,6 +489,11 @@ off  len  field
   4. protocol: the peer did not obey the rules of §5.
   5. gone: no such stream.
   6. aborted: the local end failed.
+  7. no-host: the destination's name does not resolve (`jump.md` §4.3).
+  8. forbidden: the destination is one that this side refuses.
+  9. connect-refused: the destination refused the connection.
+  10. unreachable: no answer from the destination in time, or no
+      route.
 
   A receiver handles all values the same: the stream is over.
 
@@ -501,8 +521,11 @@ actions:
   whose id has the wrong parity for the sender.
 - It answers RESET limit when it already has `MaxStreams` = 16 live
   streams [choice].
-- If not, it makes the stream (state *Opening*), and asks its owner (the
-  agent forwarder of the client, §3) in the background. It ignores an
+- If not, it makes the stream (state *Opening*), and asks its owner in
+  the background: the agent forwarder of the client (§3), or proto's
+  forwarder for `direct-tcp` and `direct-udp`, which gets the
+  destination too and accepts only once the socket is connected
+  (`jump.md` §4.3). It ignores an
   OPEN sent again for an *Opening* stream. It answers ACCEPT again to an
   OPEN sent again for an open stream.
 - It sends ACCEPT(window) when the owner accepts the stream. It sends
@@ -529,8 +552,9 @@ two conditions that follow are true:
   maximum of `MaxInFlight` = 32 KiB [choice: a burst of a maximum of 28
   datagrams next to the traffic of the terminal].
 
-Each DATA carries a maximum of `MaxData` = `transport.MaxPayload` − 16 =
-1186 bytes. The end of the local input is a FIN: the flag on the last
+Each DATA carries a maximum of `MaxData` = `Conn.MaxPayload()` − 16
+bytes: 1186, or 1154 on a connection with the feature `jumped`
+(`jump.md` §7.3). The end of the local input is a FIN: the flag on the last
 DATA, or a DATA of length 0 at the end offset.
 
 ### 5.4 Receiving
@@ -638,12 +662,12 @@ answer a RESET.
 | `agent.MaxRefusedRequests`, answers for each refused connection | 16 | [choice] |
 | `SendBuffer`, `RecvBuffer` for each stream | 64 KiB each | [choice] |
 | `MaxInFlight` for each connection | 32 KiB | [choice] |
-| `MaxData` | 1186 B | [derived] `transport.MaxPayload` − 16 |
+| `MaxData` | 1186 B; 1154 B with `jumped` | [derived] `Conn.MaxPayload()` − 16 (`jump.md` §7.3) |
 | `MaxWindow` | 1 MiB | [choice] |
 | Initial RTO, `MinRTO`, `MaxRTO` | 1 s, 200 ms, 4 s | [RFC 6298 §2]; [choice] |
 | `OpenTimeout` | 30 s | [choice] |
 | `Linger`, `MaxLinger` | 10 s, 64 | [choice] |
-| Padding | sealed plaintext ≥ 64 B, Padmé above, ≤ D5 | `ssp.md` §9.2 |
+| Padding | sealed plaintext ≥ 64 B, Padmé above, ≤ `Conn.MaxPayload()` + 1 (D5; smaller with `jumped`, `jump.md` §7.3) | `ssp.md` §9.2 |
 
 ## 7. Tests
 

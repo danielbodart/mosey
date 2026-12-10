@@ -144,8 +144,11 @@ a loopback address. It changes only timing and the client's chaff
 ## 3. Datagram format
 
 Each payload SSP hands to `Datagrams.Send` is one SSP datagram, at most
-`Config.MaxPayload` bytes (in production `transport.MaxPayload` = 1202,
-which makes the UDP payload at most 1232, D5).
+`Config.MaxPayload` bytes. In production that is the connection's
+`Conn.MaxPayload()`: `transport.MaxPayload` = 1202, which makes the UDP
+payload at most 1232 (D5), or `JumpedMaxPayload` = 1170 on a connection
+with the feature `jumped`, so that each packet fits in a jump host's
+DATAGRAM frame (`jump.md` §7.3).
 
 ```
 offset  size   field
@@ -193,7 +196,7 @@ failure:
 **Sizes.** The largest header is 1 + 4 + 4 + 10 + 8 = **27** bytes, and
 every datagram ends in at least the 2-byte padding trailer (§9.2), so a
 fragment's chunk is at most `Chunk = MaxPayload − 27 − 2` = **1173** bytes
-in production [derived]. Reserving the trailer means the longest datagram
+in production, or **1141** with `jumped` [derived]. Reserving the trailer means the longest datagram
 there can be still has room for P, so the padding rule never has to be
 broken for lack of space. A sender fills every chunk but the last to exactly
 `Chunk`, even when its own header is shorter, so the fragment boundaries of
@@ -323,7 +326,7 @@ hostile, D4):
 | Bound | Value | Why |
 |---|---|---|
 | `MaxInstruction` | `MaxRemoteBytes + 21` | The largest body is the largest diff (§4.1) plus the largest header [derived]. |
-| `MaxFragments` | `ceil(MaxInstruction / Chunk)`, and at most 65535 | Both ends compute `Chunk` from the same `MaxPayload` (transport.MaxPayload, D5); a larger `count` is a protocol error [derived]. |
+| `MaxFragments` | `ceil(MaxInstruction / Chunk)`, and at most 65535 | Both ends compute `Chunk` from the same `MaxPayload` (the connection's `Conn.MaxPayload()`, D5, which both ends know from the hello: `jump.md` §7.3); a larger `count` is a protocol error [derived]. |
 | partial instructions held | 4 | An honest sender has at most one multi-fragment instruction unacknowledged at a time (§6.3), and a completed one supersedes all older ids (below), so more than a few at once only happens under heavy reordering [D]. |
 | bytes held in partials | `MaxPartialBytes = 2 × MaxFragments × Chunk` | Twice the most one partial can hold (§3 fixes every chunk's size, so a partial of `count ≤ MaxFragments` fragments holds at most `count × Chunk`): one maximal instruction and the start of the next, and eviction of the others always makes room for the one being filled [derived]. It is at least `2 × MaxInstruction`. S5 used 16 partials and 1 MiB total for a fixed-size toy screen [S5 §10 item 2]; ours scale with `MaxRemoteBytes`. |
 
@@ -451,6 +454,10 @@ Each end reads this fact from its own transport and sets `Config.Local`:
 
 - The client reads the server address that it dials.
 - The server reads the client's address when it attaches the connection.
+- A connection with the feature `jumped` is never local, at either end,
+  whatever the address is (`jump.md` §7.3). Through a jump host the
+  server sees the jump host's address, which can be loopback, but the
+  client is not on the same machine.
 
 **Why.** Every GNOME Console window runs a local mosey session
 (`mosey -new -close-if-idle`, `bootstrap.md` §2.2). Thus every key echo
@@ -1084,7 +1091,9 @@ evidence is [M S5 padding.md]):
 - **The cap.** Padding never takes a datagram past the D5 limit. Padmé
   rounds 1153 to 1203 up to 1216, past `FrameOverhead + MaxPayload` =
   1203, so those are padded to exactly 1203 instead; every full fragment
-  therefore goes out at the D5 maximum, a 1232-byte UDP payload. `Chunk`
+  therefore goes out at the D5 maximum, a 1232-byte UDP payload. With
+  `jumped`, `MaxPayload` is 1170, the cap is 1171, and a full fragment
+  is a 1200-byte packet that fits in a DATAGRAM frame (`jump.md` §7.3). `Chunk`
   leaves room for the trailer (§3), so *U* is never over the limit and k is
   never negative.
 - **Receivers do not enforce the rule.** They strip any padding §3 step 2
@@ -1343,9 +1352,9 @@ What SSP needs from it:
 
 | Constant | Value | Source |
 |---|---|---|
-| Max SSP datagram | `Config.MaxPayload` = transport.MaxPayload = 1202 | D5; architecture §4 |
+| Max SSP datagram | `Config.MaxPayload` = `Conn.MaxPayload()`: transport.MaxPayload = 1202, or `JumpedMaxPayload` = 1170 with `jumped` | D5; architecture §4; `jump.md` §7.3 |
 | SSP header | 6–27 bytes | §3 [D] |
-| `Chunk` | `MaxPayload − 27 − 2` = 1173 | [derived], §3 |
+| `Chunk` | `MaxPayload − 27 − 2` = 1173, or 1141 with `jumped` | [derived], §3 |
 | Instruction header | ≤ 21 bytes | §4 [D] |
 | Frame interval | `clamp(SRTT/2, 20 ms, 250 ms)`, 20 ms before a sample | [P §2.3], [P §2.3 fn. 1], [P §4 Fig. 3], D11 |
 | Collection, server / client | 8 ms / 0 | [P §2.3, §4], D11 / [M], [S5 §7] |

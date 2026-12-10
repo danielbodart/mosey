@@ -377,22 +377,35 @@ Inside each element (`versioning.md` §8, Dan, 2026-12-06):
 |---|---|---|
 | terminal | `0x00` | slice 1 (`handshake.ChannelTerminal`) |
 | agent | `0x01` | agent-forwarding slice (D25; `handshake.ChannelAgent`) |
-| `0x02`–`0xFF` | | reserved: port forwarding and later channels (D15) |
+| direct-tcp | `0x02` | jump slice (G21; `handshake.ChannelDirectTCP`): a stream to a TCP host and port that the client names (`jump.md` §4) |
+| direct-udp | `0x03` | jump slice (G21; `handshake.ChannelDirectUDP`): datagrams to a UDP host and port that the client names (`jump.md` §4.5, §4.5 here) |
+| handup | `0x04` | hand-up slice (G21; `handshake.ChannelHandup`): the server asks the client to hand up (`jump.md` §13) |
+| `0x05`–`0xFF` | | reserved: later channels (D15) |
 
-Feature codes are `versioning.md` §4's registry; none is defined yet.
+Feature codes are `versioning.md` §4's registry. The first is `jumped`
+(`0x01`): the client reaches this server through a jump host
+(`jump.md` §7.3).
 
 Policy:
 
 - The **client** offers its own protocol number, every channel type it
-  supports (the terminal, and the agent when it has a bind, `agent.md`),
-  every feature it understands (none yet: the element is then absent),
-  and `attach = 0`.
+  supports, every feature it understands, and `attach = 0`. On a
+  terminal connection the types are the terminal, the agent when it has
+  a bind (`agent.md`), `direct-tcp`, `direct-udp` and `handup`. On a
+  jump connection they are `direct-tcp` and `direct-udp` only
+  (`jump.md` §4.1, §5). The feature `jumped` goes only on a connection
+  through a jump host (`jump.md` §7.3); otherwise the element is
+  absent.
 - **The number.** Each side checks the other's `protocol` equals its
   own, from the first byte of the decrypted hello before it parses the
   rest (D8 V1, §2.3), and the connection runs at it
   (`transport.Conn.Protocol`).
-- The **server** refuses a msg1 whose hello lacks the terminal channel or
-  asks for an attach mode it does not support. Refusing means sending
+- The **server** refuses a msg1 whose hello lacks the channel types
+  that its session needs, or asks for an attach mode it does not
+  support. A terminal session needs the terminal. A jump session
+  (`server.md` §2.12) needs `direct-tcp` and `direct-udp`, and refuses a
+  hello with the terminal (G20 item 2: a connection with no terminal is
+  valid). Refusing means sending
   nothing, as for any bad msg1 (§3.8); it logs at Info, because a peer
   that knows the PSK and is still wrong is a bug worth seeing.
 - The **server's hello** has its own protocol number, the attach mode it
@@ -427,8 +440,11 @@ Policy:
   cannot do what was asked`. The client should not get there: what needs
   a critical element is a feature first (`versioning.md` §4).
 - The **client** refuses a msg2 whose hello names a channel type or a
-  feature it did not offer, lacks the terminal, or has a different attach
-  mode. That msg2 authenticated, so the server is genuine and
+  feature it did not offer, lacks a type that the connection needs (the
+  terminal; or `direct-tcp` and `direct-udp` on a jump connection), or
+  has a different attach mode. A connection through a jump host whose
+  msg2 lacks `jumped` fails Dial with an error that says the server is
+  too old (`jump.md` §7.3). That msg2 authenticated, so the server is genuine and
   incompatible: Dial fails with an error that says so, rather than
   waiting.
 
@@ -723,7 +739,8 @@ The kind is the first byte of the plaintext. These match `transport.Kind`.
 | `0x08` | CHANNEL | a stream frame of `agent.md` §5.1: stream id (u32 LE) ‖ op ‖ fields ‖ zero padding, 6–1202 B | 64–1232 | any live receive key | agent slice (D15, D25); §4.4 |
 | `0x09` | REVOKED | §8.3 | 45 or 57; 47–121 with a name | any live receive key | slice 1; fires from the resume slice (D26) |
 | `0x0A` | END | 1 B: why (`0x01` the shell exited, `0x02` the client detached; any other value still ends the connection) | 31 | any live receive key | slice 1, added at integration (§8.4) |
-| `0x0B`–`0xFF` | | | | | reserved |
+| `0x0B` | DATAGRAM | flow id (u16 LE) ‖ one UDP payload, 2–1202 B, no padding (§4.5) | 32–1232 | any live receive key | jump slice (G21; `jump.md` §4.5) |
+| `0x0C`–`0xFF` | | | | | reserved |
 
 Rules for every kind:
 
@@ -740,8 +757,9 @@ Rules for every kind:
   every peer of protocol 1 knows. A known kind's body is checked in full,
   and its reserved values are its own business (END's reason, for one,
   ends the connection whatever it is).
-- **Only TERMINAL reaches SSP** through `Conn.Recv`, and only CHANNEL
-  reaches `Conn.RecvChannel` (§4.4). The transport handles the others
+- **Only TERMINAL reaches SSP** through `Conn.Recv`, only CHANNEL
+  reaches `Conn.RecvChannel` (§4.4), and only DATAGRAM reaches
+  `Conn.RecvDatagram` (§4.5). The transport handles the others
   itself.
 - **KEEPALIVE(answer requested)** is answered with exactly one
   KEEPALIVE(none) under the receiver's *current* keys, once per received
@@ -789,17 +807,22 @@ Rules for every kind:
 ### 4.4 Channels (D15)
 
 The hello (§3.6) settles which channel types a connection carries: the
-intersection of the client's offer and the server's. This build's server
-offers `{terminal, agent}`; the client offers `agent` only when it has a
-pinned bind (`bootstrap.md` §7.3, `agent.md` §2).
+intersection of the client's offer and the server's. This build's
+terminal server offers `{terminal, agent, direct-tcp, direct-udp,
+handup}` (on darwin, `{terminal, agent}` until `jump.md` §6.5 is
+measured); a jump server offers `{direct-tcp, direct-udp}`. The client
+offers `agent` only when it has a pinned bind (`bootstrap.md` §7.3,
+`agent.md` §2).
 
 - `Conn.SendChannel(body)` seals a CHANNEL frame under the current keys,
   with the same rules as `Send` (§6.2's `RejectAfterTime` hold,
   anti-amplification, `ErrBlocked` for a frame held back). The body is at
   most `MaxPayload` bytes.
 - An authentic CHANNEL frame is queued for `Conn.RecvChannel` **only if
-  the connection negotiated some channel type besides the terminal**;
-  otherwise it is dropped and counted, like a body of the wrong length.
+  the connection negotiated some channel type that uses CHANNEL frames**
+  (agent, direct-tcp, direct-udp or handup); otherwise it is dropped
+  and counted, like a body of the wrong length. A jump connection has
+  no terminal, so the test is the type, not the count of types.
   So a client that did not offer the agent cannot be made to carry an agent
   channel, whatever the server sends [S3 E7b]. The transport does not look
   inside the body: the stream layer (`internal/channel`) parses it, and
@@ -808,6 +831,40 @@ pinned bind (`bootstrap.md` §7.3, `agent.md` §2).
   which the stream layer treats as loss.
 - `Conn.Channels()` is the negotiated hello's channel list, so the layers
   above know which channels exist.
+
+### 4.5 Datagrams (G21)
+
+A `direct-udp` flow (`jump.md` §4.5) carries UDP payloads in DATAGRAM
+frames, not in CHANNEL frames. They must not wait behind a stream's
+retransmission, and SSP inside them measures its own round trip.
+
+```
+off  len  field
+0    2    flow id, u16 LE: the low 16 bits of the flow's stream id
+2    n    one UDP payload, 0..1200 bytes (MaxDatagramBody)
+```
+
+- `Conn.SendDatagram(flow, payload)` seals one DATAGRAM frame under the
+  rules of `Send` (§6.2's hold, anti-amplification, `ErrBlocked`). A
+  payload over `MaxDatagramBody` = 1200 is refused [derived:
+  `MaxPayload` 1202 less the 2-byte flow id].
+- An authentic DATAGRAM frame is queued for `Conn.RecvDatagram` **only
+  if the connection negotiated `direct-udp`**. Otherwise it is dropped
+  and counted, as for CHANNEL. A body under 2 bytes is the wrong
+  length: ignored.
+- The queue is its own, `datagramQueue` = 64 bodies [choice]. More are
+  dropped and counted. A full CHANNEL queue does not stop datagrams,
+  and a full datagram queue does not stop streams.
+- The transport does not read the flow id. `internal/jump` gives each
+  datagram to its flow, and drops one for a flow that is not open.
+- No padding: the payload is a packet of another mosey connection, which
+  pads its own (`ssp.md` §9.2).
+
+**A connection through a jump host** (`jumped` negotiated, `jump.md`
+§7.3) has `Conn.MaxPayload()` = `JumpedMaxPayload` = 1170 [derived:
+`wire.MaxHandshake` 1200 less `Overhead` 30], so that each of its data
+packets fits in one DATAGRAM frame. `Send`, `SendChannel` and
+`SendChaff` refuse more. Every other connection has 1202.
 
 ## 5. Receiving a data packet
 
@@ -874,9 +931,11 @@ never sent, and is what `transport.Rekeyed` reports.
 
 - **No rekey is triggered by idleness** (D20). The check runs when the
   side sends something, and SSP's 3 s heartbeat (D11) means a live
-  connection always does.
+  connection always does. A jump connection has no SSP. Its client
+  sends a KEEPALIVE after 3 s with nothing sent (`jump.md` §5.3), so it
+  sends something too.
 - **`RejectAfterTime` = 180 s** [WG REJECT_AFTER_TIME]: a side never
-  seals a **TERMINAL** (or, later, CHANNEL) frame under a `cur` that it
+  seals a **TERMINAL**, CHANNEL or DATAGRAM frame under a `cur` that it
   installed this long ago. Everything the rekey and the paths need keeps
   flowing under that `cur`: REKEY_INIT, REKEY_RESP, KEEPALIVE,
   PATH_CHALLENGE, PATH_RESPONSE and REVOKED. `Conn.Send` returns
@@ -1049,7 +1108,7 @@ root, and its guard would then ignore the initiator's real INIT for ever
 | Server's start, past `RekeyAfter` | +10 s | [ours] |
 | `RekeyAfterMessages` | 2^60 | [WG] |
 | `RekeyRetry` (INIT and confirmation resends) | 1 s | [S1], untuned |
-| `RejectAfterTime`: no TERMINAL or CHANNEL frame is sealed under a `cur` this old | 180 s | [WG] REJECT_AFTER_TIME; §6.2 |
+| `RejectAfterTime`: no TERMINAL, CHANNEL or DATAGRAM frame is sealed under a `cur` this old | 180 s | [WG] REJECT_AFTER_TIME; §6.2 |
 | `RekeyMinEpochAge`: a responder ignores an INIT under a `cur` younger than | 1 s | `threat-model.md` §4.3 (its "responder floor", [ours]) |
 | `KeepPrevFor` | 10 s | [S1], untuned: long enough for packets in flight at any RTT SSP copes with |
 | Reassembly slots for INIT halves | 1 | [ours] |
@@ -1629,7 +1688,7 @@ Beyond the general rules in `architecture.md` §6:
 | `RejectAfterMessages` | 2^64 − 2^13 − 1 | §10.1 | [WG] |
 | Failed opens per key | 2^36 | §10.1 | [RFC 9001 §6.6] |
 | `RekeyRetry` | 1 s | §6.5 | [S1] |
-| `RejectAfterTime` (TERMINAL and CHANNEL only) | 180 s | §6.2 | [WG] |
+| `RejectAfterTime` (TERMINAL, CHANNEL and DATAGRAM only) | 180 s | §6.2 | [WG] |
 | `RekeyMinEpochAge` | 1 s | §6.4 | `threat-model.md` §4.3, [ours] |
 | `KeepPrevFor` | 10 s | §6.5 | [S1] |
 | INIT reassembly slots | 1 | §6.4 | [ours] |
@@ -1642,6 +1701,9 @@ Beyond the general rules in `architecture.md` §6:
 | Largest REVOKED packet | 121 B | §8.3 | [derived] 27 + 1 + 63 + 30 |
 | Tombstone life | 60 s | §8.3 | [ours] |
 | END copies, spacing | 3, 100 ms | §8.4 | [ours] |
+| `MaxDatagramBody` | 1200 B | §4.5 | [derived] 1202 − 2 |
+| `datagramQueue` | 64 bodies | §4.5 | [ours] |
+| `JumpedMaxPayload` | 1170 B | §4.5 | [derived] 1200 − 30 |
 
 ## 13. References
 

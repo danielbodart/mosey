@@ -405,6 +405,18 @@ on the same host.
   user typed instead, because the server's name may not resolve here.
   A held key
   opens one window. The harness checks a new window on this machine.
+  **Changed by G21 (2026-12-09):** in a window whose top session is
+  through a jump host (a hand-up, or `-J`), the new window opens through
+  the same chain. It runs `[-F FILE] -J ssh://USER@HOST:PORT -new
+  [-dir DIR] B`, with A's host as typed and A's resolved user and port,
+  with no `MOSEY_FROM`, and makes its own jump connection to A
+  (`docs/spec/jump.md` §14.5). Other windows keep the rule above.
+- **Hand-up (G21):** `mosey B` typed in a session on A opens B in the
+  same window, on top of A, through the client's connection to A. When
+  B ends, A comes back. The window keeps a stack of sessions: each
+  keeps its own grid, scrollback, search and title, and only the top
+  gets keys and the frame. The bar shows the measured chain `A › B`.
+  The question goes to galley first. Spec: `docs/spec/jump.md`.
 - **Font zoom:** Ctrl+plus, Ctrl+minus and Ctrl+0. The font stays
   JetBrains Mono. Done on 2026-12-01: Ctrl+= also zooms in, and the
   keypad keys work. The steps go from half size to three times
@@ -652,6 +664,11 @@ Each step says who does it:
 | 13 | S12, the Windows server. | Main | Research spike. |
 | 14 | galley as a Gio app, and iOS when there is a device. | Main | — |
 | 15 | **Spike S13, A2UI on Gio (G18).** Draw one A2UI panel in moseygui from a mosey catalog that has a `Terminal` component and a tab strip. Find out if A2UI can describe a whole layout, or only panels. Compare CBOR (RFC 8949, integer keys) with mosey's own TLV on the wire: bytes for each update, binary size, and a fuzz run of each decoder. Send panel state as synced state, not as RPC calls. | Agent | **Done 2026-12-06** (602a209, `docs/spikes/s13-a2ui/FINDINGS.md`). Dan accepted its recommendation (G18). |
+| 16 | **G21 spec:** `docs/spec/jump.md`, and the changes to `transport.md`, `agent.md`, `server.md`, `bootstrap.md`, `ssh.md`, `versioning.md` and `architecture.md`. Done 2026-12-09 on branch `g21-spec`. | Agent | Spec first (AGENTS.md). Dan reviews `jump.md` §16 before slice 2's consent step. |
+| 17 | **Workflow C, G21 slice 1, ProxyJump** (`jump.md` §3–§9), in this order, each a green commit: (a) `sshconfig`: `ProxyJump`, `%j`, `%C`, the first-wins rules, agreement tests against `ssh -G`, a fuzz target for the value; (b) `-J` as a mosey flag and an ssh option, refused at connect time with `not built yet` until (i); (c) `handshake` and `transport`: the three channel types, the feature `jumped`, a hello with no terminal by mode, `Conn.MaxPayload()`, the DATAGRAM frame and its queue; (d) `channel`: the OPEN destination, the RESET reasons, the client's even ids; (e) `server`: the forward role and `Forward`/`ForwardConn`; (f) proto serves `direct-tcp` and `direct-udp`; (g) the jump session (`!attach=jump`); (h) `internal/jump` on the client and `sshclient.Transport.Jump`; (i) `mosey -J A B` end to end, with the flow's move to a new carrier. | Workflow | Attacker input on A (the OPEN destination, `Forward`), so each step has its fuzz target and an adversarial review. Network behaviour on netsim in `synctest`; SSH end to end on `sshdtest`. |
+| 18 | **darwin forwarding:** measure on dan-mac whether proto's Seatbelt profile lets it use a forwarded TCP and UDP socket [M]; then a darwin server offers the types (`jump.md` §6.5). | Main | Needs dan-mac. |
+| 19 | **Workflow D, G21 slice 2, hand-up** (`jump.md` §10–§15): (a) the session socket, `MOSEY_UI` and `UIConn`, with the line reader's fuzz target; (b) the `handup` channel's messages and proto's relay, with REJOIN; (c) `mosey B` on A: the request, the wait, the fallback lines; (d) the client's stack in the terminal client, as a unit step: its tests push and pop fake sessions, because no real push exists before (f); (e) `internal/consent` (after Dan answers `jump.md` §16 question 2); (f) the client's checks and the push and pop; (g) the stack in moseygui and the bar's chain; (h) Ctrl+Shift+N through the chain. | Workflow | (a) to (d) do not need galley. (e) waits for Dan. (g) and (h) change `cmd/moseygui`, so one agent does them in order. |
+| 20 | **nix-config:** admit the client in galley's settings, as Dan decides (`jump.md` §16 question 2). | Main | It touches Dan's machines and galley's admission. |
 
 ## 8. Open
 
