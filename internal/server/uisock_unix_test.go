@@ -69,7 +69,7 @@ func TestAnotherUsersConnectionToTheUISocketIsClosed(t *testing.T) {
 // attach socket, which can then remove the session's directory (server.md
 // §2.13).
 func TestTeardownRemovesTheDirectoryOfASessionWithTheUISocket(t *testing.T) {
-	base := filepath.Join(runtimeDir(t), "mosey")
+	base := filepath.Join(shortDir(t), "mosey")
 	s := &spawner{log: discardLog()}
 	var err error
 	if s.attach, err = listenAttach(base, [16]byte{2}); err != nil {
