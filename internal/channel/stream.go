@@ -296,3 +296,19 @@ func (s *Stream) Close() error {
 	}
 	return nil
 }
+
+// Reset ends the stream with a RESET of why, unless it has already ended:
+// for an owner that finds the peer broke the protocol of the stream's
+// type, which is RESET protocol (jump.md §13), where Close would say
+// aborted.
+func (s *Stream) Reset(why Reason) error {
+	m := s.m
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if s.state == stateFailed || s.state == stateDone || m.stopped {
+		return nil
+	}
+	m.reset(s, why)
+	m.poke()
+	return nil
+}

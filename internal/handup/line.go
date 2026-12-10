@@ -127,12 +127,12 @@ type wireRequest struct {
 	Command     string `json:"command,omitempty"`
 }
 
-// MarshalRequest is r's line in the canonical form, its LF included:
+// MarshalLine is r's line in the canonical form, its LF included:
 // version first, then mosey_handup with its members in the order of
 // Request's fields, written by json.Encoder with SetEscapeHTML(false), as
 // jump.md §11.2 sizes it. It refuses a request that Check refuses, or
 // one whose line would be over MaxUILine.
-func MarshalRequest(r Request) ([]byte, error) {
+func MarshalLine(r Request) ([]byte, error) {
 	if err := r.Check(); err != nil {
 		return nil, err
 	}
@@ -142,7 +142,7 @@ func MarshalRequest(r Request) ([]byte, error) {
 	}{Version, wireRequest(r)})
 }
 
-// ParseRequest reads one line, its LF included, as a mosey_handup request
+// ParseLine reads one line, its LF included, as a mosey_handup request
 // (jump.md §11.2, §12.1). It refuses with ErrTooLong a line over
 // MaxUILine; with ErrUnsupported a valid line of another type; and with
 // ErrInvalid anything else that is not exactly a request: not one JSON
@@ -150,7 +150,7 @@ func MarshalRequest(r Request) ([]byte, error) {
 // than version and the one type, a duplicate member at either level, an
 // unknown member in mosey_handup, a value of the wrong JSON type, or a
 // request that Check refuses. It never changes line.
-func ParseRequest(line []byte) (Request, error) {
+func ParseLine(line []byte) (Request, error) {
 	if len(line) > MaxUILine {
 		return Request{}, ErrTooLong
 	}
@@ -365,6 +365,39 @@ func MarshalNest(reason string) ([]byte, error) {
 	}{Version, nestAnswer{StateNest, reason}})
 }
 
+// MarshalStarted is proto's started answer, its LF included (jump.md
+// §12.1): the client took B, and the command waits.
+func MarshalStarted() ([]byte, error) { return marshalState(StateStarted) }
+
+// MarshalGone is proto's gone answer, its LF included (jump.md §12.1,
+// §12.3): the client that took B went, and the one that came back does
+// not hold it.
+func MarshalGone() ([]byte, error) { return marshalState(StateGone) }
+
+// marshalState is an answer that is only a state.
+func marshalState(state string) ([]byte, error) {
+	type stateAnswer struct {
+		State string `json:"state"`
+	}
+	return marshalLine(struct {
+		Version string      `json:"version"`
+		Handup  stateAnswer `json:"mosey_handup"`
+	}{Version, stateAnswer{state}})
+}
+
+// MarshalExit is proto's exit answer with B's status, its LF included
+// (jump.md §12.1): the command exits with it.
+func MarshalExit(status uint8) ([]byte, error) {
+	type exitAnswer struct {
+		State  string `json:"state"`
+		Status uint8  `json:"status"`
+	}
+	return marshalLine(struct {
+		Version string     `json:"version"`
+		Handup  exitAnswer `json:"mosey_handup"`
+	}{Version, exitAnswer{StateExit, status}})
+}
+
 // MarshalError is A2UI's error with message, its LF included: proto's
 // answer to a line it refuses, before it closes (jump.md §11.2).
 func MarshalError(message string) ([]byte, error) {
@@ -381,7 +414,7 @@ func MarshalError(message string) ([]byte, error) {
 }
 
 // ErrorMessage is the text of the error line that answers err, a refusal
-// of ParseRequest or of LineReader.Next.
+// of ParseLine or of LineReader.Next.
 func ErrorMessage(err error) string {
 	switch {
 	case errors.Is(err, ErrUnsupported):

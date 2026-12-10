@@ -465,6 +465,31 @@ func TestClosingEarlyResetsThePeer(t *testing.T) {
 	})
 }
 
+// Reset ends a stream with the reason its owner gives, which the peer
+// reads: an owner that finds a protocol error says protocol (jump.md
+// §13), not aborted.
+func TestResetGivesThePeerItsReason(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		streams := make(chan *Stream, 1)
+		p := newPair(newLink(1, 10*time.Millisecond), serving(func(s *Stream) { streams <- s }))
+		defer p.stop()
+		s, err := p.server.Open(context.Background(), agentStream)
+		if err != nil {
+			t.Fatal(err)
+		}
+		far := <-streams
+		s.Reset(ReasonProtocol)
+		_, err = io.ReadAll(far)
+		var re *ResetError
+		if !errors.As(err, &re) || re.Reason != ReasonProtocol || !re.Remote {
+			t.Fatalf("the peer read %v", err)
+		}
+		if _, err := s.Write([]byte("x")); !errors.As(err, &re) || re.Remote {
+			t.Errorf("a write after the reset: %v", err)
+		}
+	})
+}
+
 // When the connection under the mux goes, every stream fails and a
 // blocked reader or writer wakes.
 func TestTheConnectionGoingFailsEveryStream(t *testing.T) {

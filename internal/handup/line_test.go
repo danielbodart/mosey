@@ -12,7 +12,7 @@ import (
 
 // The canonical line of jump.md §12.1's example.
 func TestARequestMarshalsToTheSpecsLine(t *testing.T) {
-	b, err := MarshalRequest(Request{Destination: "B", Session: "work", Dir: "src", Command: "htop"})
+	b, err := MarshalLine(Request{Destination: "B", Session: "work", Dir: "src", Command: "htop"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,12 +50,12 @@ func TestTheLargestValidRequestFitsInMaxUILine(t *testing.T) {
 					} else {
 						r.Command = fill(text, bootstrap.MaxStartText)
 					}
-					b, err := MarshalRequest(r)
+					b, err := MarshalLine(r)
 					if err != nil {
 						t.Fatalf("%q %q %q: %v", dest, dir, text, err)
 					}
 					longest = max(longest, len(b))
-					if got, err := ParseRequest(b); err != nil || got != r {
+					if got, err := ParseLine(b); err != nil || got != r {
 						t.Fatalf("the largest request does not read back: %v", err)
 					}
 				}
@@ -109,7 +109,7 @@ func TestLinesOutsideTheGrammarAreRefused(t *testing.T) {
 		"{\"version\":\"1.0\",\"mosey_handup\":{\"destination\":\"B\xff\"}}\n",
 	}
 	for _, l := range invalid {
-		if r, err := ParseRequest([]byte(l)); !errors.Is(err, ErrInvalid) || r != (Request{}) {
+		if r, err := ParseLine([]byte(l)); !errors.Is(err, ErrInvalid) || r != (Request{}) {
 			t.Errorf("%q: %+v, %v", l, r, err)
 		}
 	}
@@ -118,11 +118,11 @@ func TestLinesOutsideTheGrammarAreRefused(t *testing.T) {
 		`{"createSurface":[1,{"a":[]}],"version":"1.0"}` + "\n",
 		`{"version":"1.0","mosey_other":null}` + "\n",
 	} {
-		if _, err := ParseRequest([]byte(l)); !errors.Is(err, ErrUnsupported) {
+		if _, err := ParseLine([]byte(l)); !errors.Is(err, ErrUnsupported) {
 			t.Errorf("%q: %v, want unsupported", l, err)
 		}
 	}
-	if _, err := ParseRequest(append(bytes.Repeat([]byte{' '}, MaxUILine), '\n')); !errors.Is(err, ErrTooLong) {
+	if _, err := ParseLine(append(bytes.Repeat([]byte{' '}, MaxUILine), '\n')); !errors.Is(err, ErrTooLong) {
 		t.Errorf("a line over MaxUILine: %v", err)
 	}
 }
@@ -130,14 +130,14 @@ func TestLinesOutsideTheGrammarAreRefused(t *testing.T) {
 // Members may come in any order, and escapes are read; the request is the
 // same as the canonical line's.
 func TestARequestInAnyOrderReadsAsTheCanonicalOne(t *testing.T) {
-	r, err := ParseRequest([]byte(` { "mosey_handup" : { "new" : true , "destination" : "dan@B", "type":"ls\t-l" } , "version" : "1.0" } ` + "\n"))
+	r, err := ParseLine([]byte(` { "mosey_handup" : { "new" : true , "destination" : "dan@B", "type":"ls\t-l" } , "version" : "1.0" } ` + "\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want := (Request{Destination: "dan@B", New: true, Type: "ls\t-l"}); r != want {
 		t.Fatalf("got %+v", r)
 	}
-	b, _ := MarshalRequest(r)
+	b, _ := MarshalLine(r)
 	if want := `{"version":"1.0","mosey_handup":{"destination":"dan@B","new":true,"type":"ls\t-l"}}` + "\n"; string(b) != want {
 		t.Errorf("canonical: %s", b)
 	}
@@ -190,14 +190,14 @@ func TestProtosAnswersAreTheSpecsLines(t *testing.T) {
 // state, here the line itself and the request given back; an accepted
 // one reads back the same from its canonical form, and the canonical
 // form is a fixed point.
-func FuzzParseRequest(f *testing.F) {
+func FuzzParseLine(f *testing.F) {
 	for _, r := range []Request{
 		{Destination: "B"},
 		{Destination: "dan@b.example", Session: "work", Dir: "src", Command: "htop"},
 		{Destination: "b", New: true, Dir: "/tmp/漢", Type: "ls\t-l "},
 		{Destination: `"\`, Command: `<&>"\`},
 	} {
-		b, err := MarshalRequest(r)
+		b, err := MarshalLine(r)
 		if err != nil {
 			f.Fatal(err)
 		}
@@ -208,9 +208,9 @@ func FuzzParseRequest(f *testing.F) {
 	f.Add([]byte(`{"version":"1.0","mosey_handup":{"destination":"B","destination":"C"}}` + "\n"))
 	f.Fuzz(func(t *testing.T, line []byte) {
 		before := append([]byte(nil), line...)
-		r, err := ParseRequest(line)
+		r, err := ParseLine(line)
 		if !bytes.Equal(line, before) {
-			t.Fatalf("ParseRequest changed its input")
+			t.Fatalf("ParseLine changed its input")
 		}
 		if err != nil {
 			if r != (Request{}) {
@@ -221,15 +221,15 @@ func FuzzParseRequest(f *testing.F) {
 			}
 			return
 		}
-		b, err := MarshalRequest(r)
+		b, err := MarshalLine(r)
 		if err != nil {
 			t.Fatalf("accepted %q as %+v, which does not marshal: %v", line, r, err)
 		}
-		again, err := ParseRequest(b)
+		again, err := ParseLine(b)
 		if err != nil || again != r {
 			t.Fatalf("%q reads as %+v; its canonical form %q reads as %+v, %v", line, r, b, again, err)
 		}
-		if c, _ := MarshalRequest(again); !bytes.Equal(c, b) {
+		if c, _ := MarshalLine(again); !bytes.Equal(c, b) {
 			t.Fatalf("the canonical form %q is not a fixed point: %q", b, c)
 		}
 	})

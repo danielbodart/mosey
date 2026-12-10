@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/netip"
 	"os"
 	"runtime"
@@ -46,6 +47,10 @@ type forwardRig struct {
 	stop   func()
 	mu     sync.Mutex
 	asked  []channel.Request
+	// host is the client's netsim host, and connect dials the session
+	// from one of its sockets as another client.
+	host    *netsim.Host
+	connect func(sock net.PacketConn, offer []handshake.ChannelType, accept channel.Accept) (*transport.Conn, *channel.Mux)
 }
 
 // requests is what the Session's Forward was asked for.
@@ -59,6 +64,13 @@ func (r *forwardRig) requests() []channel.Request {
 // client that offers offer, over a path with params each way. Call it in
 // a synctest bubble.
 func newForwardRig(t *testing.T, params netsim.LinkParams, offer []handshake.ChannelType, dial jump.Dial) *forwardRig {
+	t.Helper()
+	return newForwardRigAccepting(t, params, offer, dial, nil)
+}
+
+// newForwardRigAccepting is newForwardRig whose client mux decides about
+// the streams proto opens with accept: a hand-up's (jump.md §13).
+func newForwardRigAccepting(t *testing.T, params netsim.LinkParams, offer []handshake.ChannelType, dial jump.Dial, accept channel.Accept) *forwardRig {
 	t.Helper()
 	n := netsim.New(21)
 	ch, sh := n.NewHost("client"), n.NewHost("a")
@@ -81,6 +93,7 @@ func newForwardRig(t *testing.T, params netsim.LinkParams, offer []handshake.Cha
 		Listener: transport.ListenOffering(ssock, creds, []handshake.ChannelType{
 			handshake.ChannelTerminal, handshake.ChannelAgent,
 			handshake.ChannelDirectTCP, handshake.ChannelDirectUDP,
+			handshake.ChannelHandup,
 		}, nil),
 		Terminal: term,
 		Emulator: promptEmu{},
@@ -99,33 +112,42 @@ func newForwardRig(t *testing.T, params netsim.LinkParams, offer []handshake.Cha
 		rig.s.Run(ctx)
 	}()
 
-	session, err := handshake.NewSessionID()
-	if err != nil {
-		t.Fatal(err)
+	var muxes sync.WaitGroup
+	var clients []*transport.Conn
+	// rig.connect dials the session as one more client, which takes it
+	// over (D26).
+	rig.connect = func(sock net.PacketConn, offer []handshake.ChannelType, accept channel.Accept) (*transport.Conn, *channel.Mux) {
+		t.Helper()
+		session, err := handshake.NewSessionID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		key, err := handshake.NewOneShotKey()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cred, err := creds.Mint(session, key.PublicKey(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := transport.DialWith(ctx, sock, fwdServerAddr, cred, key, transport.Offer{Channels: offer}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		clients = append(clients, c)
+		m := channel.NewMux(c, channel.Config{Role: channel.Client, Accept: accept})
+		muxes.Go(func() { m.Run(ctx) })
+		return c, m
 	}
-	key, err := handshake.NewOneShotKey()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cred, err := creds.Mint(session, key.PublicKey(), "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	rig.client, err = transport.DialWith(ctx, csock, fwdServerAddr, cred, key, transport.Offer{Channels: offer}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rig.mux = channel.NewMux(rig.client, channel.Config{Role: channel.Client})
-	muxDone := make(chan struct{})
-	go func() {
-		defer close(muxDone)
-		rig.mux.Run(ctx)
-	}()
+	rig.host = ch
+	rig.client, rig.mux = rig.connect(csock, offer, accept)
 	rig.stop = func() {
 		cancel()
 		<-ran
-		<-muxDone
-		rig.client.Close()
+		muxes.Wait()
+		for _, c := range clients {
+			c.Close()
+		}
 		rig.s.Listener.Close()
 		n.Close()
 	}

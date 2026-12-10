@@ -57,13 +57,11 @@ func (s *Session) serveUI(c io.ReadWriteCloser, origin ipc.Origin) {
 	line, err := handup.NewLineReader(c).Next()
 	var req handup.Request
 	if err == nil {
-		req, err = handup.ParseRequest(line)
+		req, err = handup.ParseLine(line)
 	}
 	switch {
 	case err == nil:
-		reason := s.handupNests()
-		s.Log.Info("a hand-up request nests", "origin", origin, "destination", req.Destination, "reason", reason)
-		s.answerUI(c, func() ([]byte, error) { return handup.MarshalNest(reason) })
+		s.handUp(c, req, origin)
 	case isLineError(err):
 		s.Log.Info("refusing a session-socket line", "origin", origin, "err", err)
 		s.answerUI(c, func() ([]byte, error) { return handup.MarshalError(handup.ErrorMessage(err)) })
@@ -87,21 +85,4 @@ func (s *Session) answerUI(c io.Writer, line func() ([]byte, error)) {
 	if err != nil {
 		s.Log.Info("answering on the session socket", "err", err)
 	}
-}
-
-// handupNests is the reason that a hand-up request nests, by the checks
-// of jump.md §12.2 in order: no client is attached, or the attached one
-// did not negotiate handup, direct-tcp and direct-udp. This server does
-// not offer handup yet (offeredChannels), so no attached connection
-// carries it: the relay of §12.2's last step comes with the handup
-// channel (§13), and until then every request with a client nests as
-// old-client.
-func (s *Session) handupNests() string {
-	s.mu.Lock()
-	c := s.conn
-	s.mu.Unlock()
-	if c == nil {
-		return handup.ReasonNoClient
-	}
-	return handup.ReasonOldClient
 }

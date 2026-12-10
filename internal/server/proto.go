@@ -200,6 +200,15 @@ type Session struct {
 	// uiSlots holds one token for each session-socket connection being
 	// served, at most MaxUIConns (jump.md §11.1).
 	uiSlots chan struct{}
+	// streams is the attached connection's mux, whatever types it
+	// carries, or nil: a hand-up opens its handup stream on it (jump.md
+	// §12.2). attachWake closes, and is replaced, each time a client
+	// attaches, so a pending hand-up can REJOIN on the new connection
+	// (§12.3). handups is how many hand-ups are pending, at most
+	// MaxHandups.
+	streams    *channel.Mux
+	attachWake chan struct{}
+	handups    int
 	// firstAttach closes when the first client attaches, so serveAgents
 	// can stop holding connections made before it (agent.md §4.2), and a
 	// shell that exited first stops waiting for one (server.md §2.4).
@@ -269,6 +278,7 @@ func (s *Session) init() {
 		s.done = make(chan struct{})
 		s.agentIn = make(chan io.ReadWriteCloser, channel.MaxStreams)
 		s.uiSlots = make(chan struct{}, MaxUIConns)
+		s.attachWake = make(chan struct{})
 		s.firstAttach = make(chan struct{})
 	})
 }
@@ -709,6 +719,9 @@ func (s *Session) attach(parent context.Context, c *transport.Conn) *attachment 
 	if c.Carries(handshake.ChannelAgent) {
 		s.mux = a.mux
 	}
+	s.streams = a.mux
+	close(s.attachWake)
+	s.attachWake = make(chan struct{})
 	s.mu.Unlock()
 	s.wake(s.switched)
 	go func() {
@@ -799,6 +812,9 @@ func (s *Session) drop(a *attachment) {
 	}
 	if a.mux != nil && s.mux == a.mux {
 		s.mux = nil
+	}
+	if a.mux != nil && s.streams == a.mux {
+		s.streams = nil
 	}
 	s.mu.Unlock()
 	s.wake(s.switched)

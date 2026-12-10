@@ -823,6 +823,10 @@ proto reads one request on a connection. Then, in this order:
    `handup` stream to the client and sends REQUEST (§13). It relays
    each ANSWER and EXIT to the command as the lines above.
 
+A pending hand-up holds its command's connection, and `MaxUIConns` is
+`MaxHandups`. So the limit of §11.1 closes a fifth connection first, and
+step 3 is a second check.
+
 ### 12.3 Lifetimes
 
 - **The command goes** (Ctrl+C, a closed socket): proto RESETs the
@@ -836,6 +840,13 @@ proto reads one request on a connection. Then, in this order:
   pending hand-up. The client that holds B answers `held`, and later
   EXIT. Any other client answers `unknown`, and proto tells the command
   `gone`.
+  If the connection goes before proto sends the REQUEST, no client was
+  asked. The next client then gets the REQUEST, not REJOIN.
+- **The stream limit** (`agent.md` §5): proto cannot open the stream
+  when `MaxStreams` are live, or the client RESETs it, `limit`. For a
+  REQUEST, the command gets `nest`, reason `busy`. A REJOIN is not
+  `gone`, because the client can hold B. proto sends it again after
+  `Linger`, or when a client attaches [choice].
 - **B ends while the client is away from A.** The client pops B, as
   always. It keeps the id and the exit status of each hand-up whose
   EXIT it could not send, in memory, for at most `MaxHandups` hand-ups
@@ -876,6 +887,11 @@ An unknown critical type is a protocol error. Each side sends the first
 message of its own once: the server REQUEST or REJOIN, the client one
 ANSWER. The client sends EXIT once, after `started` or `held`, and then
 FIN.
+
+A protocol error ends the hand-up, and so does a RESET from the client
+while the connection stays. A command that got `started` then gets
+`gone`. proto closes any other command with no answer, so it nests,
+reason `socket` [choice].
 
 The values of REJOIN, ANSWER and EXIT take a tail (`versioning.md` §8):
 a receiver skips the bytes after the fields that it knows. A REQUEST's
