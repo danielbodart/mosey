@@ -82,6 +82,7 @@ const (
 	attachNewNamed = "new:"
 	attachName     = "name:"
 	attachResume   = "resume:"
+	attachJump     = "jump"
 )
 
 // Attach is which session a ClientLine asks for (§6.2, §9.2).
@@ -101,6 +102,10 @@ const (
 	// AttachResume is session SessionID: from a launcher to the session's
 	// spawner, or, with HasHolder, R3's reconnect (§9.2.2).
 	AttachResume
+	// AttachJump is `mosey -J`'s jump session: a connection with no
+	// terminal, which carries direct-tcp and direct-udp (jump.md §5,
+	// server.md §2.12). It is never listed or resumed.
+	AttachJump
 )
 
 // MaxSessionName bounds a session's name (§6.2's sname).
@@ -234,6 +239,11 @@ const (
 	// session; its detail is when that client attached, in unix seconds
 	// (§9.2.2).
 	CodeTaken = "taken"
+	// CodePlatform answers a line that asks for something this server
+	// knows but cannot do on its platform yet: !attach=jump on a server
+	// that does not offer forwarding (jump.md §5.1, §6.5). Its detail is
+	// the field's key (§6.4).
+	CodePlatform = "platform"
 )
 
 var (
@@ -374,6 +384,12 @@ func ParseClientLine(line []byte) (ClientLine, error) {
 		// meaning (§2).
 		return ClientLine{}, badLine("a command and a type")
 	}
+	if c.Attach == AttachJump && (c.Agent || c.Command != "" || c.Dir != "" || c.Type != "") {
+		// A jump session has no shell: nothing could use an agent, run a
+		// command, start in a directory or be typed into (server.md
+		// §2.12, jump.md §5.2).
+		return ClientLine{}, badLine("a jump session with an agent, a command, a directory or a type")
+	}
 	if f, err = p.mandatory("public"); err != nil {
 		return ClientLine{}, err
 	}
@@ -402,6 +418,8 @@ func (c ClientLine) attach() string {
 		return attachAuto
 	case AttachName:
 		return attachName + c.Name
+	case AttachJump:
+		return attachJump
 	case AttachResume:
 		a := attachResume + b64.EncodeToString(c.SessionID[:])
 		if c.HasHolder {
@@ -429,6 +447,8 @@ func (c *ClientLine) parseAttach(f []byte) error {
 		c.Attach = AttachNew
 	case string(f) == attachAuto:
 		c.Attach = AttachAuto
+	case string(f) == attachJump:
+		c.Attach = AttachJump
 	case bytes.HasPrefix(f, []byte(attachNewNamed)):
 		c.Attach = AttachNew
 		c.Name, err = name(f[len(attachNewNamed):])

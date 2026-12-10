@@ -96,6 +96,31 @@ func TestStartCarriesTheSocketAndThePTYMaster(t *testing.T) {
 	pty.Close()
 }
 
+// A jump session's Start carries the UDP socket alone (server.md §3.3):
+// one fd, and no pty master.
+func TestAJumpStartCarriesTheSocketAlone(t *testing.T) {
+	spawner, proto := pairOf(t, Spawner, Proto)
+	udp, other, _ := Pair()
+	defer other.Close()
+	defer udp.Close()
+	before := openFDs(t)
+	if err := spawner.Send(Start{Jump: true, Cols: 80, Rows: 24, Port: 60000, ClientPublic: key(), Name: "jump", UDP: udp}); err != nil {
+		t.Fatal(err)
+	}
+	m, err := proto.Recv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := m.(Start)
+	if !s.Jump || s.UDP == nil || s.PTY != nil {
+		t.Fatalf("got jump %v, udp %v, pty %v", s.Jump, s.UDP, s.PTY)
+	}
+	if openFDs(t) != before+1 {
+		t.Fatalf("fds: %d before, %d after", before, openFDs(t))
+	}
+	s.UDP.Close()
+}
+
 // A message that carries the wrong number of fds is refused and every fd
 // that came with it is closed, so a compromised peer cannot fill the
 // receiver's fd table.
@@ -120,6 +145,8 @@ func TestAMessageWithTheWrongFDsIsRefusedAndItsFDsClosed(t *testing.T) {
 	}
 	shellExit, _ := Marshal(ShellExit{Status: 1})
 	emuLink, _ := Marshal(EmuLink{Generation: 1})
+	start, _ := Marshal(Start{Cols: 1, Rows: 1, Port: 1, ClientPublic: key(), Name: "s"})
+	jumpStart, _ := Marshal(Start{Jump: true, Cols: 1, Rows: 1, Port: 1, ClientPublic: key(), Name: "jump"})
 	before := openFDs(t)
 	for _, c := range []struct {
 		payload []byte
@@ -129,6 +156,9 @@ func TestAMessageWithTheWrongFDsIsRefusedAndItsFDsClosed(t *testing.T) {
 		{emuLink, nil},
 		{emuLink, []*os.File{a, b}},
 		{[]byte{0x7f}, []*os.File{a, b}},
+		{start, []*os.File{a}},
+		{jumpStart, []*os.File{a, b}},
+		{jumpStart, nil},
 	} {
 		send(c.payload, c.files...)
 		if _, err := proto.Recv(); !errors.Is(err, ErrMalformed) {

@@ -326,6 +326,12 @@ func Compile(arch Arch, p Policy, action Action, params Params) ([]Instruction, 
 			a.load(argLow(2))
 			a.jset(oAsync, refuse, allow)
 		case IoctlPTY:
+			if params.NoPTY {
+				// A jump session's proto has no pty, so no fd it may
+				// ioctl (server.md §2.12): straight to the refusal.
+				a.jeq(nr, refuse, refuse)
+				break
+			}
 			if params.PTY <= 0 {
 				return nil, fmt.Errorf("sandbox: policy %s needs the pty master's fd", p.Name)
 			}

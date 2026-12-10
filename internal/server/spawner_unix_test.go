@@ -114,6 +114,9 @@ func fakeProto(f *os.File) error {
 	if !ok {
 		return fmt.Errorf("got %T, not Start", m)
 	}
+	if start.Jump {
+		return fakeJumpProto(ctl, start, goAhead)
+	}
 	if m, err = ctl.Recv(); err != nil {
 		return err
 	}
@@ -203,6 +206,49 @@ func fakeProto(f *os.File) error {
 	}
 	return ctl.Send(ipc.Exit{Code: ipc.ShellExited,
 		Reason: fmt.Sprintf("saw %s after rebuild %d reason %d", saw, g.Rebuilt.Seq, g.Rebuilt.Reason)})
+}
+
+// testJumpWaitingLine is what the stand-in proto of a jump session writes
+// once the session is up; it then waits for SIGUSR1.
+const testJumpWaitingLine = "the jump session is up; waiting for the test's SIGUSR1"
+
+var jumpProtoWaiting = regexp.MustCompile(`proto pid=(\d+)[^\n]*` + regexp.QuoteMeta(testJumpWaitingLine))
+
+// fakeJumpProto stands in for a jump session's proto (server.md §2.12):
+// Start came with the UDP socket alone, and no EmuLink follows. It sends
+// the credential and Attached, waits for the test, and then ends the
+// session with Exit{JumpEnded}.
+func fakeJumpProto(ctl *ipc.Conn, start ipc.Start, goAhead <-chan os.Signal) error {
+	if start.UDP == nil || start.PTY != nil {
+		return fmt.Errorf("a jump Start with udp %v and pty %v", start.UDP, start.PTY)
+	}
+	start.UDP.Close()
+	line := bootstrap.MarshalCredentialLine(bootstrap.CredentialLine{
+		Addr: start.Addr, Port: start.Port, Name: start.Name, Public: start.ClientPublic,
+	})
+	if err := ctl.Send(ipc.Credential{Line: line}); err != nil {
+		return err
+	}
+	if err := ctl.Send(ipc.Attached{}); err != nil {
+		return err
+	}
+	// Anything the spawner sends now (an EmuLink, a Root) is wrong.
+	sent := make(chan string, 1)
+	go func() {
+		m, err := ctl.Recv()
+		if err == nil {
+			sent <- fmt.Sprintf("%T", m)
+		}
+	}()
+	fmt.Fprintln(os.Stderr, testJumpWaitingLine)
+	<-goAhead
+	reason := "nothing from the spawner"
+	select {
+	case m := <-sent:
+		reason = "the spawner sent " + m
+	default:
+	}
+	return ctl.Send(ipc.Exit{Code: ipc.JumpEnded, Reason: reason})
 }
 
 // TestTheSpawnerRunsASessionAndRebuildsEmu: `mosey --serve`'s launcher

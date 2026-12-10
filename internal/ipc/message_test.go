@@ -29,6 +29,7 @@ func examples() []Message {
 		Start{Cols: 80, Rows: 24, Port: 60001, Addr: netip.MustParseAddr("2001:db8::1"), ClientPublic: key(), Name: strings.Repeat("n", MaxSessionName), ClientHost: strings.Repeat("h", hostname.Max)},
 		Start{Cols: 1, Rows: 1, Port: 1, ClientPublic: key(), Name: "s", ClientHost: "blade"},
 		Start{Cols: 1, Rows: 1, Port: 1, ClientPublic: key(), Name: "s", Colors: colors, ClientHost: "blade"},
+		Start{Jump: true, Cols: 80, Rows: 24, Port: 60001, Addr: netip.MustParseAddr("192.0.2.1"), ClientPublic: key(), Name: "jump"},
 		EmuLink{Generation: 1, Reason: EmuFirst},
 		EmuLink{Generation: 2, Reason: EmuSignalled, Status: -31},
 		EmuLink{Generation: 0xffffffff, Reason: EmuKilled, Status: 0x7fffffff},
@@ -50,6 +51,7 @@ func examples() []Message {
 		Credential{Line: line(1)}, Credential{Line: line(MaxCredentialLine)},
 		Exit{Code: ShellExited}, Exit{Code: ExitError, Reason: strings.Repeat("~", MaxExitReason)},
 		Exit{Code: NoClient, Reason: " "}, Exit{Code: NoClient},
+		Exit{Code: JumpEnded}, Exit{Code: JumpEnded, Reason: "idle"},
 		KillEmu{Generation: 1, Why: KillDeadline}, KillEmu{Generation: 0xffffffff, Why: KillViolation},
 		Attached{}, Attached{Credential: [8]byte{1, 2}, Peer: netip.MustParseAddrPort("192.0.2.7:1")},
 		Attached{Credential: [8]byte{1, 2}, Peer: netip.MustParseAddrPort("127.0.0.1:41234"), Host: "desktop"},
@@ -247,7 +249,7 @@ func TestFieldsOutOfRangeAreRefused(t *testing.T) {
 		Attached{Peer: netip.MustParseAddrPort("192.0.2.7:0")},
 		Attached{Peer: netip.MustParseAddrPort("0.0.0.0:1")},
 		Attached{Peer: netip.MustParseAddrPort("[::ffff:192.0.2.1]:1")},
-		Exit{Code: 0}, Exit{Code: 2}, Exit{Code: 4}, Exit{Code: 6}, Exit{Code: ShellExited, Reason: "a\nb"},
+		Exit{Code: 0}, Exit{Code: 2}, Exit{Code: 4}, Exit{Code: 7}, Exit{Code: ShellExited, Reason: "a\nb"},
 		Exit{Code: ShellExited, Reason: strings.Repeat("x", MaxExitReason+1)},
 		KillEmu{Generation: 0, Why: KillDeadline}, KillEmu{Generation: 1, Why: 0}, KillEmu{Generation: 1, Why: 3},
 		ClientLine{Line: append(make([]byte, MaxClientLine), '\n')},
@@ -281,7 +283,7 @@ func TestFieldsOutOfRangeAreRefused(t *testing.T) {
 
 func TestReservedBitsAreRefused(t *testing.T) {
 	start, _ := Marshal(Start{Cols: 1, Rows: 1, Port: 1, ClientPublic: key(), Name: "s"})
-	start[1] = 1
+	start[1] = 2 // bit 0 is a jump session; the rest are reserved
 	update := []byte{typeUpdate, 1 << 2}
 	family, _ := Marshal(Start{Cols: 1, Rows: 1, Port: 1, ClientPublic: key(), Name: "s"})
 	family[8] = 5
@@ -449,4 +451,16 @@ func FuzzParse(f *testing.F) {
 			}
 		}
 	})
+}
+
+// Exit's codes are 1, 3, 5 and 6 (server.md §3.3): 2 and 4 were retired,
+// and 6 is a jump session's end.
+func TestExitCodesAreOnlyTheAssignedOnes(t *testing.T) {
+	for code := range 256 {
+		_, err := Parse(Proto, Spawner, []byte{typeExit, byte(code)})
+		want := code == 1 || code == 3 || code == 5 || code == 6
+		if (err == nil) != want {
+			t.Errorf("Exit code %d: %v", code, err)
+		}
+	}
 }

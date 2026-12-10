@@ -309,6 +309,15 @@ func (c *Conn) Stats() Stats {
 	return s
 }
 
+// LastHeard is when the last authentic packet of any kind arrived on the
+// connection, a keepalive included, or the zero Time before any. A jump
+// session, which has no SSP to count it, ends on it (jump.md §5.3).
+func (c *Conn) LastHeard() time.Time {
+	c.e.lock()
+	defer c.e.unlock()
+	return c.heard
+}
+
 // LocalAddressChanged tells the client's transport that its own address
 // changed (netlink on Linux, D21), so it sends at once rather than waiting
 // for SSP's next datagram, and the server starts validating the new path

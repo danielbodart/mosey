@@ -55,6 +55,9 @@ func RunProto(ctx context.Context, ipcFD *os.File, log *slog.Logger, action sand
 	if !ok {
 		return fmt.Errorf("the spawner's first message is %T, not Start", m)
 	}
+	if start.Jump {
+		return runJumpProto(ctx, ctl, start, log, action)
+	}
 	m, err = ctl.RecvUntil(ctx, startBy)
 	if err != nil {
 		ipc.CloseFiles(start)
@@ -249,6 +252,8 @@ func exitFor(ctx context.Context, err error) (ipc.Exit, bool) {
 		return ipc.Exit{Code: ipc.ShellExited}, true
 	case errors.Is(err, ErrNoClient):
 		return ipc.Exit{Code: ipc.NoClient}, true
+	case errors.Is(err, ErrJumpEnded):
+		return ipc.Exit{Code: ipc.JumpEnded, Reason: printableASCII(err.Error(), ipc.MaxExitReason)}, true
 	case errors.Is(context.Cause(ctx), errSpawnerGone):
 		return ipc.Exit{}, false
 	}
@@ -361,3 +366,120 @@ func printableASCII(s string, max int) string {
 var _ = [1]struct{}{}[ipc.MaxCols-screen.MaxCols]
 var _ = [1]struct{}{}[ipc.MaxRows-screen.MaxRows]
 var _ = [1]struct{}{}[ipc.MaxScrollbackCells/10-emu.DefaultScrollbackCells]
+
+// runJumpProto is proto for a jump session (server.md §2.12): the UDP
+// socket alone, no emu link, no pty and no SSP. It mints the credential
+// and serves direct-tcp and direct-udp through the spawner's forward
+// role, as a terminal session does, until the client ends the
+// connection, is silent for JumpIdle, or never comes.
+func runJumpProto(ctx context.Context, ctl *ipc.Conn, start ipc.Start, log *slog.Logger, action sandbox.Action) error {
+	// As for a terminal session: wrapped before the sandbox (S4 §3.3).
+	pc, err := net.FilePacketConn(start.UDP)
+	start.UDP.Close()
+	if err != nil {
+		return fmt.Errorf("wrapping the UDP socket: %w", err)
+	}
+	var udpPort int
+	if a, ok := pc.LocalAddr().(*net.UDPAddr); ok {
+		udpPort = a.Port
+	}
+	settleLazyInit()
+	// No pty, so no fd it may ioctl (sandbox.Params.NoPTY).
+	params := sandbox.Params{NoPTY: true, UDPPort: udpPort}
+	if err := sandbox.Enter(sandbox.Proto, action, params, func(w string) { log.Warn(w) }); err != nil {
+		return fmt.Errorf("entering the sandbox: %w", err)
+	}
+	churn()
+
+	creds := handshake.NewCredentials(log)
+	var session [16]byte
+	for session == ([16]byte{}) {
+		rand.Read(session[:])
+	}
+	cred, err := creds.Mint(session, start.ClientPublic, start.ClientHost)
+	if err != nil {
+		return fmt.Errorf("minting a credential: %w", err)
+	}
+	line := bootstrap.MarshalCredentialLine(bootstrap.CredentialLine{
+		Addr: start.Addr, Port: start.Port, CredentialID: cred.ID, SessionID: cred.SessionID,
+		Name: start.Name, PSK: cred.PSK, Public: cred.ServerPublic,
+	})
+	err = ctl.Send(ipc.Credential{Line: line})
+	clear(line)
+	clear(cred.PSK[:])
+	if err != nil {
+		return fmt.Errorf("sending the credential: %w", err)
+	}
+
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	forwards := newProtoForwards(func(m ipc.Forward) error { return ctl.Send(m) }, log)
+	sess := &JumpSession{
+		Listener: transport.ListenOffering(pc, creds, jumpChannels, log),
+		Forward:  forwards.dial,
+		Log:      log,
+		Attached: func(peer netip.AddrPort, host string, credential [8]byte) {
+			if peer.IsValid() {
+				peer = netip.AddrPortFrom(peer.Addr().Unmap().WithZone(""), peer.Port())
+			}
+			if err := ctl.Send(ipc.Attached{Credential: credential, Peer: peer, Host: host}); err != nil {
+				log.Warn("telling the spawner a client attached", "err", err)
+			}
+		},
+	}
+	ctlDone := make(chan struct{})
+	go func() {
+		defer close(ctlDone)
+		readJumpControl(ctl, forwards, cancel, log)
+	}()
+	// As a terminal session's: the end goes to the spawner, and proto
+	// waits for it to close C before it lets go (server.md §2.4).
+	sess.Ending = func(err error) {
+		exit, ok := exitFor(ctx, err)
+		if !ok {
+			return
+		}
+		if serr := ctl.Send(exit); serr != nil {
+			log.Warn("telling the spawner the session ended", "err", serr)
+			return
+		}
+		select {
+		case <-ctlDone:
+		case <-time.After(T3):
+			log.Warn("the spawner did not close the control socket after Exit")
+		}
+	}
+	sess.Run(ctx)
+	sess.Listener.Close()
+	return nil
+}
+
+// readJumpControl is a jump session's C reader: only ForwardConn comes
+// from the spawner. Anything else is a bug in a more trusted process, so
+// proto logs it and ends (server.md §5.3).
+func readJumpControl(ctl *ipc.Conn, forwards *protoForwards, cancel context.CancelCauseFunc, log *slog.Logger) {
+	for {
+		m, err := ctl.Recv()
+		if err != nil {
+			if !ipc.IsEOF(err) {
+				log.Error("control socket", "err", err)
+				cancel(err)
+				return
+			}
+			cancel(errSpawnerGone)
+			return
+		}
+		fc, ok := m.(ipc.ForwardConn)
+		if !ok {
+			ipc.CloseFiles(m)
+			log.Error("unexpected control message in a jump session", "type", fmt.Sprintf("%T", m))
+			cancel(fmt.Errorf("unexpected %T from the spawner in a jump session", m))
+			return
+		}
+		if err := forwards.deliver(fc); err != nil {
+			log.Error("a forward's answer", "err", err)
+			cancel(err)
+			return
+		}
+	}
+}

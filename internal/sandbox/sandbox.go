@@ -68,6 +68,10 @@ type Params struct {
 	// Needed for Proto on Linux; ignored for Emu, and on macOS, whose
 	// profile cannot name an fd.
 	PTY int
+	// NoPTY says the process has no pty: a jump session's proto
+	// (server.md §2.12). Its filter then refuses every ioctl, and PTY is
+	// not needed.
+	NoPTY bool
 	// UDPPort is the local port of proto's UDP socket, the only port its
 	// macOS profile lets it receive and send on. Needed for Proto on
 	// macOS; ignored for Emu, and on Linux, whose filter cannot see a

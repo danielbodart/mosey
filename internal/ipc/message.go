@@ -153,6 +153,10 @@ type Message interface {
 // spawner hands over the client's public key and the facts the credential
 // line must carry, which it checks when the line comes back (§3.4).
 type Start struct {
+	// Jump is flags bit 0: a jump session, with no pty, emu or shell
+	// (server.md §2.12). It carries the UDP socket alone, proto expects
+	// no EmuLink, and it ignores Cols, Rows and Colors.
+	Jump       bool
 	Cols, Rows uint16
 	// Port is the bound UDP port.
 	Port uint16
@@ -174,8 +178,11 @@ type Start struct {
 	// §8.3).
 	ClientHost string
 	UDP        *os.File // the bound socket, never connected
-	PTY        *os.File // the master
+	PTY        *os.File // the master; nil in a jump session
 }
+
+// startJump is Start's flags bit 0 (server.md §3.3).
+const startJump = 0x01
 
 // EmuEnd is how the previous emu ended, as an EmuLink tells proto.
 type EmuEnd uint8
@@ -299,6 +306,9 @@ const (
 	// 4 was "emu failed" and is refused: an emu failure never ends a
 	// session (server.md §5.2).
 	ExitError ExitCode = 5
+	// JumpEnded ends a jump session: its client sent END, or nothing
+	// authentic came for JumpIdle (server.md §2.12).
+	JumpEnded ExitCode = 6
 )
 
 // Exit tells the spawner the session is over and why.
@@ -426,7 +436,7 @@ type route struct {
 const anyFDs = -1
 
 var routes = map[byte]route{
-	typeStart:        {Spawner, Proto, 2},
+	typeStart:        {Spawner, Proto, anyFDs},
 	typeEmuLink:      {Spawner, Proto, 1},
 	typeShellExit:    {Spawner, Proto, 0},
 	typeAgentConn:    {Spawner, Proto, 1},
@@ -469,6 +479,9 @@ func malformed(format string, args ...any) error {
 func files(m Message) []*os.File {
 	switch m := m.(type) {
 	case Start:
+		if m.Jump {
+			return []*os.File{m.UDP}
+		}
 		return []*os.File{m.UDP, m.PTY}
 	case EmuLink:
 		return []*os.File{m.Conn}
@@ -483,13 +496,20 @@ func files(m Message) []*os.File {
 }
 
 // fdCount is how many fds m must arrive with: its route's count, or for
-// ForwardConn one with status 0 and none with any other (server.md §3.3).
+// ForwardConn one with status 0 and none with any other, and for Start
+// two, or one in a jump session (server.md §3.3).
 func fdCount(m Message) int {
-	if c, ok := m.(ForwardConn); ok {
-		if c.Status == ForwardOK {
+	switch m := m.(type) {
+	case ForwardConn:
+		if m.Status == ForwardOK {
 			return 1
 		}
 		return 0
+	case Start:
+		if m.Jump {
+			return 1
+		}
+		return 2
 	}
 	return routes[m.typ()].fds
 }
@@ -498,7 +518,10 @@ func fdCount(m Message) int {
 func withFiles(m Message, fs []*os.File) Message {
 	switch v := m.(type) {
 	case Start:
-		v.UDP, v.PTY = fs[0], fs[1]
+		v.UDP = fs[0]
+		if !v.Jump {
+			v.PTY = fs[1]
+		}
 		return v
 	case EmuLink:
 		v.Conn = fs[0]
@@ -520,7 +543,11 @@ func Marshal(m Message) ([]byte, error) {
 	b := []byte{m.typ()}
 	switch m := m.(type) {
 	case Start:
-		b = append(b, 0)
+		var flags byte
+		if m.Jump {
+			flags |= startJump
+		}
+		b = append(b, flags)
 		b = binary.BigEndian.AppendUint16(b, m.Cols)
 		b = binary.BigEndian.AppendUint16(b, m.Rows)
 		b = binary.BigEndian.AppendUint16(b, m.Port)
@@ -665,10 +692,10 @@ func Parse(from, to Peer, b []byte) (Message, error) {
 		if len(body) < 8 {
 			return nil, malformed("Start is short")
 		}
-		if body[0] != 0 {
+		if body[0]&^startJump != 0 {
 			return nil, malformed("Start has flags %#02x", body[0])
 		}
-		m := Start{Cols: u16(1), Rows: u16(3), Port: u16(5)}
+		m := Start{Jump: body[0]&startJump != 0, Cols: u16(1), Rows: u16(3), Port: u16(5)}
 		if err := size(m.Cols, m.Rows); err != nil {
 			return nil, err
 		}
@@ -839,7 +866,7 @@ func Parse(from, to Peer, b []byte) (Message, error) {
 		}
 		m := Exit{Code: ExitCode(body[0])}
 		switch m.Code {
-		case ShellExited, NoClient, ExitError:
+		case ShellExited, NoClient, ExitError, JumpEnded:
 		default:
 			return nil, malformed("Exit code %d", m.Code)
 		}

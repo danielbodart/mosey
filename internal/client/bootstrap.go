@@ -330,6 +330,14 @@ func (b *spawn) refused(e *bootstrap.RemoteError) error {
 		// nothing rather than act without it (versioning.md §3); the
 		// detail is the field's key, a word (§6.4).
 		return fail(e, "%s's mosey can't do %s yet", where(b.ssh), e.Detail)
+	case bootstrap.CodePlatform:
+		// Something the server knows but cannot do on its platform yet:
+		// so far only a jump session where forwarding is not offered
+		// (jump.md §5.1, §6.5).
+		if e.Detail == "attach" {
+			return fail(e, "%s cannot be a jump host on this platform yet", where(b.ssh))
+		}
+		return fail(e, "%s's mosey can't do %s on its platform yet", where(b.ssh), e.Detail)
 	case bootstrap.CodeSession:
 		return fail(e, "no such session on %s", where(b.ssh))
 	case bootstrap.CodeTaken:

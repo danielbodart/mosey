@@ -6,8 +6,9 @@ import (
 
 // reference is what a role's filter must decide, in plain Go, written from
 // server.md §6.3 rather than from the compiler, so the fuzzer can hold one
-// against the other.
-func reference(arch Arch, role Role, action Action, c call) uint32 {
+// against the other. noPTY is a jump session's proto, which may ioctl
+// nothing (server.md §2.12).
+func reference(arch Arch, role Role, noPTY bool, action Action, c call) uint32 {
 	if c.arch != arch.audit() {
 		return retKillProcess
 	}
@@ -46,7 +47,7 @@ func reference(arch Arch, role Role, action Action, c call) uint32 {
 		}
 		return action.ret()
 	case "ioctl":
-		if role != Proto {
+		if role != Proto || noPTY {
 			return action.ret()
 		}
 		return allowIf(low(0) == testPTY && (low(1) == ioctlTCGETS || low(1) == ioctlTIOCSWIN))
@@ -69,11 +70,18 @@ func FuzzCompile(f *testing.F) {
 	f.Add(uint8(1), uint8(0), uint8(0), uint32(25), uint64(3), uint64(fSetFL), uint64(oAsync), false)
 	f.Add(uint8(0), uint8(1), uint8(0), uint32(234), uint64(testPid), uint64(1), uint64(9), false)
 	f.Add(uint8(0), uint8(1), uint8(0), uint32(56), uint64(cloneThread), uint64(0), uint64(0), false)
+	f.Add(uint8(0), uint8(2), uint8(1), uint32(16), uint64(testPTY), uint64(ioctlTCGETS), uint64(0), false)
 	f.Fuzz(func(t *testing.T, archSel, roleSel, actionSel uint8, nr uint32, a0, a1, a2 uint64, foreign bool) {
 		arch := arches[int(archSel)%len(arches)]
-		role := []Role{Proto, Emu}[int(roleSel)%2]
+		// The third is a jump session's proto, with no pty.
+		role := []Role{Proto, Emu, Proto}[int(roleSel)%3]
+		noPTY := int(roleSel)%3 == 2
 		action := []Action{Kill, Errno, Log}[int(actionSel)%3]
-		prog, err := Compile(arch, PolicyFor(role), action, Params{PTY: testPTY, Pid: testPid})
+		params := Params{PTY: testPTY, Pid: testPid}
+		if noPTY {
+			params = Params{NoPTY: true, Pid: testPid}
+		}
+		prog, err := Compile(arch, PolicyFor(role), action, params)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -89,7 +97,7 @@ func FuzzCompile(f *testing.F) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if want := reference(arch, role, action, c); got != want {
+		if want := reference(arch, role, noPTY, action, c); got != want {
 			t.Fatalf("%s %s %s nr %d args %x: filter %#x, reference %#x", arch, role, action, nr, c.args[:3], got, want)
 		}
 	})

@@ -91,6 +91,9 @@ func (l *Launcher) run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if cl.Attach == bootstrap.AttachJump {
+		return l.jump(ctx, line)
+	}
 
 	// Choosing and starting are one step (bootstrap.md §9.2 "The lock"):
 	// the lock is held until the spawner has answered.
@@ -149,6 +152,20 @@ func (l *Launcher) run(ctx context.Context) error {
 	to.Attach, to.SessionID, to.Name = bootstrap.AttachResume, sessions[c.take].SessionID, ""
 	to.Dir, to.Type, to.Command = "", "", ""
 	return l.resume(taken.f, bootstrap.MarshalClientLine(to), notRun(cl, sessions[c.take]))
+}
+
+// jump is a jump session (server.md §2.12): it takes no lock and chooses
+// no session, since none is listed or resumed, and starts the spawner with
+// the line, as for new. A server that does not offer direct-tcp and
+// direct-udp refuses it with platform: the jump session's hello would have
+// no channel type, and a hello with none is refused (transport.md §3.6,
+// jump.md §5.1, §6.5).
+func (l *Launcher) jump(ctx context.Context, line []byte) error {
+	if !offersForwarding() {
+		return &LaunchError{Code: bootstrap.CodePlatform, Detail: "attach",
+			Text: "this host cannot be a jump host on this platform yet"}
+	}
+	return l.start(ctx, line)
 }
 
 // start is a new session: the spawner, started in a session of its own,
@@ -395,11 +412,18 @@ func parseClientLine(line []byte) (bootstrap.ClientLine, error) {
 
 // checkClientLine is what a new session's spawner checks of the line its
 // launcher sends: as the launcher did, and that it starts a session with
-// a name the launcher chose (new:NAME, bootstrap.md §9.2 step 2).
+// a name the launcher chose (new:NAME, bootstrap.md §9.2 step 2), or a
+// jump session, which has no name of the client's (server.md §2.12).
 func checkClientLine(line []byte) error {
 	cl, err := parseClientLine(line)
 	if err != nil {
 		return err
+	}
+	if cl.Attach == bootstrap.AttachJump {
+		if !offersForwarding() {
+			return &LaunchError{Code: bootstrap.CodePlatform, Detail: "attach", Text: "not a jump host on this platform"}
+		}
+		return nil
 	}
 	if cl.Attach != bootstrap.AttachNew || cl.Name == "" {
 		// A spawner started for a session never takes another, and every

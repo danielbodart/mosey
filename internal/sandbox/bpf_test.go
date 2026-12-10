@@ -343,3 +343,25 @@ func TestThePoliciesMatchTheSpec(t *testing.T) {
 		t.Errorf("ioctl rule: proto %v, emu %v", proto.Rules, emu.Rules)
 	}
 }
+
+// A jump session's proto has no pty (server.md §2.12): with NoPTY its
+// filter refuses every ioctl, on any fd, and the rules after it still
+// apply.
+func TestAProtoWithNoPTYMayIoctlNothing(t *testing.T) {
+	for _, arch := range arches {
+		for _, action := range []Action{Kill, Errno} {
+			prog, err := Compile(arch, PolicyFor(Proto), action, Params{NoPTY: true, Pid: testPid})
+			if err != nil {
+				t.Fatal(err)
+			}
+			c := checker{t, arch, prog}
+			for _, fd := range []uint64{0, 1, testPTY, 1000} {
+				c.expect("ioctl", []uint64{fd, ioctlTCGETS}, action.ret())
+				c.expect("ioctl", []uint64{fd, ioctlTIOCSWIN}, action.ret())
+			}
+			c.expect("fcntl", []uint64{3, fGetFL}, retAllow)
+			c.expect("tgkill", []uint64{testPid, 1, 23}, retAllow)
+			c.expect("read", nil, retAllow)
+		}
+	}
+}

@@ -216,11 +216,12 @@ func TestExistingIsAnOptionalFieldOfTheCredentialLine(t *testing.T) {
 func TestEveryAttachIsWrittenAsTheSpecShows(t *testing.T) {
 	sid := [16]byte{1}
 	for want, c := range map[string]ClientLine{
-		" !attach=auto ":                                      {Attach: AttachAuto},
-		" !attach=new ":                                       {Attach: AttachNew},
-		" !attach=new:work ":                                  {Attach: AttachNew, Name: "work"},
-		" !attach=name:a.b_c ":                                {Attach: AttachName, Name: "a.b_c"},
-		" !attach=resume:AQAAAAAAAAAAAAAAAAAAAA ":             {Attach: AttachResume, SessionID: sid},
+		" !attach=auto ":                          {Attach: AttachAuto},
+		" !attach=new ":                           {Attach: AttachNew},
+		" !attach=jump ":                          {Attach: AttachJump},
+		" !attach=new:work ":                      {Attach: AttachNew, Name: "work"},
+		" !attach=name:a.b_c ":                    {Attach: AttachName, Name: "a.b_c"},
+		" !attach=resume:AQAAAAAAAAAAAAAAAAAAAA ": {Attach: AttachResume, SessionID: sid},
 		" !attach=resume:AQAAAAAAAAAAAAAAAAAAAA:CQAAAAAAAAA ": {Attach: AttachResume, SessionID: sid, Holder: [8]byte{9}, HasHolder: true},
 	} {
 		c.Cols, c.Rows, c.Public = 80, 24, key(1)
@@ -262,6 +263,39 @@ func TestABadAttachIsRefused(t *testing.T) {
 	for _, n := range []string{"a", "A9", "quiet-heron", "x.y_z-1", strings.Repeat("z", 32)} {
 		if !ValidSessionName(n) {
 			t.Errorf("%q refused", n)
+		}
+	}
+}
+
+// A jump session has no shell (server.md §2.12, jump.md §5.2): its line
+// carries no agent, command, directory or type, and one that does is
+// refused. A colour, a host and the env only describe, so they may come.
+func TestAJumpLineCarriesNothingForAShell(t *testing.T) {
+	jump := ClientLine{Attach: AttachJump, Cols: 80, Rows: 24, Public: key(1)}
+	described := jump
+	described.Host, described.Env, described.Colors = "blade", map[string]string{"LANG": "C.UTF-8"}, sampleColors()
+	for _, c := range []ClientLine{jump, described} {
+		if got, err := ParseClientLine(MarshalClientLine(c)); err != nil || got.Attach != AttachJump {
+			t.Errorf("%q: %+v, %v", MarshalClientLine(c), got, err)
+		}
+	}
+	for name, with := range map[string]func(*ClientLine){
+		"agent":   func(c *ClientLine) { c.Agent = true },
+		"command": func(c *ClientLine) { c.Command = "ls" },
+		"dir":     func(c *ClientLine) { c.Dir = "src" },
+		"type":    func(c *ClientLine) { c.Type = "ls" },
+	} {
+		c := jump
+		with(&c)
+		if _, err := ParseClientLine(MarshalClientLine(c)); !errors.Is(err, ErrBadLine) {
+			t.Errorf("a jump line with %s: %v", name, err)
+		}
+	}
+	// jump is a whole value: no name, no prefix of another.
+	good := string(MarshalClientLine(jump))
+	for _, bad := range []string{"jump:work", "jumps", "JUMP", "jum"} {
+		if _, err := ParseClientLine([]byte(strings.Replace(good, "=jump ", "="+bad+" ", 1))); !errors.Is(err, ErrBadLine) {
+			t.Errorf("%q: %v", bad, err)
 		}
 	}
 }

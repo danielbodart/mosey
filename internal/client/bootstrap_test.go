@@ -186,6 +186,7 @@ func TestTheServersRefusalIsExplained(t *testing.T) {
 		"MOSEY-ERROR 1 !code=line\n":                   "the server could not read this client's request: a bug, please report it",
 		"MOSEY-ERROR 1 !code=unsupported detail=cmd\n": "far's mosey can't do cmd yet",
 		"MOSEY-ERROR 1 !code=internal\n":               "the server failed to start (see above)",
+		"MOSEY-ERROR 1 !code=platform detail=attach\n": "far cannot be a jump host on this platform yet",
 		"MOSEY-ERROR 1 !code=dir\n":                    "src/my project is not a directory on far, so no session was started",
 		"MOSEY-ERROR 1 !code=overloaded later=yes\n":   "the server refused: overloaded (see above)",
 		"MOSEY-ERROR 1 !code=overloaded !later=yes\n":  "far sent a malformed mosey line",

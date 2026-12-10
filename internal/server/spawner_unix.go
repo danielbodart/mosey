@@ -221,7 +221,15 @@ type spawner struct {
 	// forwards are proto's requests for connections, each served by a
 	// forward role (server.md §2.14).
 	forwards forwardState
+	// jump is a jump session (server.md §2.12): no pty, emu, shell or
+	// sockets, so nothing to watch, hang up or list.
+	jump bool
 }
+
+// jumpSessionName is every jump session's name, on its credential line
+// (jump.md §5.1). Nothing lists a jump session, so the name tells no two
+// apart, and need not.
+const jumpSessionName = "jump"
 
 // resumeRequest is a checked resume on its way to proto: the client's key,
 // the credential a reconnecting client named (bootstrap.md §9.2.2), and
@@ -290,6 +298,10 @@ func (s *spawner) bootstrap(ctx context.Context) error {
 	}
 	cl, _ := bootstrap.ParseClientLine(lineMsg.Line)
 	s.name, s.command = cl.Name, cl.Command
+	s.jump = cl.Attach == bootstrap.AttachJump
+	if s.jump {
+		s.name = jumpSessionName
+	}
 	cols, rows := screen.ClampSize(int(cl.Cols), int(cl.Rows))
 
 	// Pin no mount; outlive the ssh login's hangup; never die of a write
@@ -322,6 +334,9 @@ func (s *spawner) bootstrap(ctx context.Context) error {
 	defer udp.Close()
 	s.port = port
 	s.log.Info("bound", "advertised", s.advertised, "bind", bindTo, "port", port)
+	if s.jump {
+		return s.bootstrapJump(ctx, cl, cols, rows, udp)
+	}
 
 	master, slave, err := pty.Open(pty.Size{Cols: cols, Rows: rows})
 	if err != nil {
@@ -418,6 +433,46 @@ func (s *spawner) bootstrap(ctx context.Context) error {
 	s.launcher.Close()
 	s.launcher = nil
 	s.ready = true
+	return nil
+}
+
+// bootstrapJump is the rest of server.md §2.12's spawner steps for a jump
+// session: no pty, emu, shell or sockets; proto, Start with flags bit 0
+// and the UDP socket alone, the credential, and Ready.
+func (s *spawner) bootstrapJump(ctx context.Context, cl bootstrap.ClientLine, cols, rows int, udp *os.File) error {
+	local, remote, err := ipc.Pair()
+	if err != nil {
+		return err
+	}
+	s.proto, err = s.startRole("proto", remote, 0)
+	remote.Close()
+	if err != nil {
+		local.Close()
+		return fmt.Errorf("starting proto: %w", err)
+	}
+	if s.ctl, err = ipc.NewConn(local, ipc.Spawner, ipc.Proto); err != nil {
+		return err
+	}
+	s.readCtl()
+	if err := s.ctl.Send(ipc.Start{
+		Jump: true, Cols: uint16(cols), Rows: uint16(rows), Port: s.port, Addr: s.advertised,
+		ClientPublic: cl.Public, Name: s.name, ClientHost: cl.Host, UDP: udp,
+	}); err != nil {
+		return fmt.Errorf("handing proto its socket: %w", err)
+	}
+	line, err := s.awaitCredential(ctx)
+	defer func() { clear(line) }()
+	if err != nil {
+		return err
+	}
+	s.started = time.Now()
+	if err := s.launcher.Send(ipc.Ready{Line: line}); err != nil {
+		s.log.Warn("telling the launcher", "err", err)
+	}
+	s.launcher.Close()
+	s.launcher = nil
+	s.ready = true
+	s.log.Info("jump session started")
 	return nil
 }
 
@@ -773,7 +828,10 @@ func (s *spawner) supervise(ctx context.Context) error {
 	var restart <-chan time.Time
 	var nextReason ipc.EmuEnd
 	var nextStatus int32
-	shellDone := s.shell.done
+	var shellDone chan *os.ProcessState
+	if s.shell != nil {
+		shellDone = s.shell.done
+	}
 	gotExit := false
 	reason := "proto ended"
 
@@ -922,8 +980,12 @@ func (s *spawner) supervise(ctx context.Context) error {
 					backstopTimer.Stop()
 				}
 				idle.attached()
-				root.attached()
-				home.attached()
+				if s.master != nil {
+					// The far keyboard is the pty's: a jump session has
+					// none to measure (server.md §2.12).
+					root.attached()
+					home.attached()
+				}
 				s.setAttached(m.Credential, m.Peer, m.Host)
 				s.log.Info("a client attached", "peer", m.Peer, "host", m.Host, "credential", fmt.Sprintf("%x", m.Credential))
 			case ipc.Forward:

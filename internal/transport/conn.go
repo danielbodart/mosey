@@ -60,6 +60,8 @@ type Conn struct {
 	// one candidate being challenged.
 	peer netip.AddrPort
 	cand *candidate
+	// heard is when the last authentic packet arrived, zero before any.
+	heard time.Time
 
 	listener *Listener
 
@@ -156,6 +158,7 @@ func (c *Conn) receive(pkt []byte, from netip.AddrPort, idx uint32) {
 	}
 
 	// Authentic: only now does anything move.
+	c.heard = time.Now()
 	top, seen := ks.window.Top()
 	newest := !seen || counter > top
 	ks.window.Commit(counter)

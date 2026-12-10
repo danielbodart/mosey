@@ -118,6 +118,19 @@ func FuzzParseClientLine(f *testing.F) {
 	for _, v := range badColors[:4] {
 		f.Add([]byte(addField(string(MarshalClientLine(sampleClientLine())), "colors="+v)))
 	}
+	// A jump line, and one with each field a jump session cannot use
+	// (server.md §2.12), which the parser refuses.
+	j := sampleClientLine()
+	j.Attach = AttachJump
+	f.Add(MarshalClientLine(j))
+	j.Agent = true
+	f.Add(MarshalClientLine(j))
+	j.Agent, j.Command = false, "ls"
+	f.Add(MarshalClientLine(j))
+	j.Command, j.Dir = "", "src"
+	f.Add(MarshalClientLine(j))
+	j.Dir, j.Type = "", "ls"
+	f.Add(MarshalClientLine(j))
 	f.Add([]byte("MOSEY-CLIENT 1 !attach=new cols=80 rows=24 !public=AAAA\n"))
 	f.Add([]byte("MOSEY-CLIENT 2\n"))
 	f.Fuzz(func(t *testing.T, line []byte) {
@@ -157,6 +170,9 @@ func FuzzParseClientLine(f *testing.F) {
 			if _, ok := slices.BinarySearch(EnvNames, n); !ok || !ValidEnvValue(v) {
 				t.Fatalf("accepted env %s=%q", n, v)
 			}
+		}
+		if c.Attach == AttachJump && (c.Agent || c.Command != "" || c.Dir != "" || c.Type != "" || c.Name != "" || c.HasHolder) {
+			t.Fatalf("accepted a jump line for a shell: %+v", c)
 		}
 		if c.Dir != "" && !referenceText(c.Dir, false) || c.Type != "" && !referenceText(c.Type, true) ||
 			c.Command != "" && (!referenceText(c.Command, true) || c.Type != "") {

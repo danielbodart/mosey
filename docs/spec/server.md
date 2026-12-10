@@ -678,7 +678,9 @@ for its hello, and a hello with none is refused (`transport.md` §3.6).
 - **proto.** It runs the transport with a hello of `{direct-tcp,
   direct-udp}` (`transport.md` §3.6). It has no emu link, no SSP, no
   screen and no pty. It serves `direct-tcp` and `direct-udp` as a
-  terminal session does (§2.14).
+  terminal session does (§2.14). With no pty, its seccomp policy
+  (§6.3) refuses every `ioctl`, on any fd. The spawner sends it only
+  `ForwardConn`; any other message is a violation (§5.3).
 - **End.** proto sends `Exit{JumpEnded}` when the client ends the
   connection (END), or nothing authentic has come for `JumpIdle`
   (5 min), or no client confirmed a credential in `CredentialTTL`
@@ -1709,7 +1711,8 @@ list of syscall names; small enough that an assembler buys nothing
      ioctls]. The kernel takes both arguments as `unsigned int`, so the
      high halves cannot change what it does [kernel ABI, `ioctl(2)`].
      The fd number is known only after `Start`, which is why proto's
-     filter is compiled after the fds are wrapped.
+     filter is compiled after the fds are wrapped. A jump session's proto
+     has no pty master (§2.12), so its filter refuses every `ioctl`.
    - `tgkill`, both roles: allowed only if the low 32 bits of `args[0]`
      (the tgid) equal the role's own pid, `Params.Pid`, which
      `Enter` takes from `getpid()` when it compiles the filter;

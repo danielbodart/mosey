@@ -222,6 +222,45 @@ func TestAKeepaliveAskingForAnAnswerGetsExactlyOne(t *testing.T) {
 	})
 }
 
+// LastHeard moves with every authentic packet, a keepalive included, and
+// not with a replay: a jump session ends on it (jump.md §5.3).
+func TestLastHeardMovesWithAKeepaliveAndNotWithAReplay(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := newSetup(t, 10*time.Millisecond)
+		client, server, _ := s.connect(clientAddr.String())
+		var captured []memPacket
+		s.net.setTap(func(p memPacket) []memPacket {
+			if p.to == serverAddr {
+				captured = append(captured, p)
+			}
+			return []memPacket{p}
+		})
+		sent := time.Now()
+		client.LocalAddressChanged()
+		time.Sleep(time.Second)
+		heard := server.LastHeard()
+		if heard.Before(sent) {
+			t.Fatalf("LastHeard %v, before the keepalive sent at %v", heard, sent)
+		}
+		time.Sleep(time.Minute)
+		if !server.LastHeard().Equal(heard) {
+			t.Fatal("LastHeard moved with nothing sent")
+		}
+		replays := read(s.net, &captured)
+		if len(replays) == 0 {
+			t.Fatal("no keepalive was captured")
+		}
+		s.net.setTap(nil)
+		for _, p := range replays {
+			s.net.send(p)
+		}
+		time.Sleep(time.Second)
+		if !server.LastHeard().Equal(heard) {
+			t.Fatal("LastHeard moved for a replay")
+		}
+	})
+}
+
 func TestUnknownFrameKindsAreIgnoredAfterAuthentication(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := newSetup(t, 10*time.Millisecond)

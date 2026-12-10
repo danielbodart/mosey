@@ -635,8 +635,13 @@ func runResult(cause error, parent context.Context) error {
 
 // accept hands over every connection the listener confirms.
 func (s *Session) accept(ctx context.Context, conns chan<- *transport.Conn) error {
+	return acceptInto(ctx, s.Listener, conns)
+}
+
+// acceptInto hands over every connection l confirms, until ctx is done.
+func acceptInto(ctx context.Context, l *transport.Listener, conns chan<- *transport.Conn) error {
 	for {
-		c, err := s.Listener.Accept(ctx)
+		c, err := l.Accept(ctx)
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil
@@ -686,24 +691,8 @@ func (s *Session) attach(parent context.Context, c *transport.Conn) *attachment 
 	// direct-udp it opens (jump.md §4). They end with the connection:
 	// detach or takeover resets every one, the far programs see their
 	// connections close, and every flow ends (jump.md §4.5).
-	if carriesStreams(c) {
-		var accept channel.Accept
-		if c.Carries(handshake.ChannelDirectTCP) || c.Carries(handshake.ChannelDirectUDP) {
-			a.forwards = &jump.Server{Dial: s.Forward, Log: s.Log}
-			if c.Carries(handshake.ChannelDirectUDP) {
-				a.forwards.Datagrams = c
-				go a.forwards.Run(sctx)
-			}
-			accept = func(ctx context.Context, r channel.Request) (channel.Accepted, error) {
-				// A type that was not negotiated is refused (jump.md
-				// §4.1), and proto serves no other the client opens.
-				if !c.Carries(handshake.ChannelType(r.Type)) {
-					return channel.Accepted{}, channel.ErrRefused
-				}
-				return a.forwards.Accept(ctx, r)
-			}
-		}
-		a.mux = channel.NewMux(c, channel.Config{Role: channel.Server, Accept: accept, Log: s.Log})
+	a.mux, a.forwards = serveStreams(sctx, c, s.Forward, s.Log)
+	if a.mux != nil {
 		go a.mux.Run(sctx)
 	}
 	s.mu.Lock()
@@ -737,6 +726,36 @@ func (s *Session) attach(parent context.Context, c *transport.Conn) *attachment 
 	}()
 	s.publish()
 	return a
+}
+
+// serveStreams makes c's streams, whenever it negotiated a type that has
+// them: the mux, which the caller runs, and the server of its direct-tcp
+// and direct-udp, which dials each with dial and runs until ctx is done
+// (jump.md §4). Both are nil when c has no streams; forwards is nil when
+// it has neither direct type. A terminal session and a jump session serve
+// them alike (server.md §2.12).
+func serveStreams(ctx context.Context, c *transport.Conn, dial jump.Dial, log *slog.Logger) (*channel.Mux, *jump.Server) {
+	if !carriesStreams(c) {
+		return nil, nil
+	}
+	var forwards *jump.Server
+	var accept channel.Accept
+	if c.Carries(handshake.ChannelDirectTCP) || c.Carries(handshake.ChannelDirectUDP) {
+		forwards = &jump.Server{Dial: dial, Log: log}
+		if c.Carries(handshake.ChannelDirectUDP) {
+			forwards.Datagrams = c
+			go forwards.Run(ctx)
+		}
+		accept = func(ctx context.Context, r channel.Request) (channel.Accepted, error) {
+			// A type that was not negotiated is refused (jump.md §4.1),
+			// and proto serves no other the client opens.
+			if !c.Carries(handshake.ChannelType(r.Type)) {
+				return channel.Accepted{}, channel.ErrRefused
+			}
+			return forwards.Accept(ctx, r)
+		}
+	}
+	return channel.NewMux(c, channel.Config{Role: channel.Server, Accept: accept, Log: log}), forwards
 }
 
 // carriesStreams says whether c negotiated a channel type whose streams go
