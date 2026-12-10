@@ -320,8 +320,8 @@ critical). The client then says:
 mosey: A's mosey is older and cannot be a jump host
 ```
 
-A server that does not offer `direct-tcp` and `direct-udp` (darwin,
-until §6.5 is measured) knows `jump` but refuses the line with an
+A server that does not offer `direct-tcp` and `direct-udp` (a platform
+with no forward role, §6.5) knows `jump` but refuses the line with an
 `ErrorLine` of code `platform` (`bootstrap.md` §6.4, `server.md` §2.12). A jump session
 there would have no channel type for its hello. The client then says:
 
@@ -489,11 +489,37 @@ for this reason). On both kinds of socket proto uses only `read` and
 Landlock policy does not change. A test under the policy shows this
 (§18).
 
-**macOS.** The forward role runs as on Linux. Whether proto's Seatbelt
-profile lets it use a TCP or UDP socket that it did not make is not
-measured. It must be measured on dan-mac [M]. Until then, a darwin
-server does not offer `direct-tcp`, `direct-udp` and `handup`. A darwin
-**client** can use any Linux A. Nothing here rules macOS out (D22).
+**macOS.** The forward role runs as on Linux. proto's Seatbelt profile
+(`server.md` §10) needs no new rule for a forwarded socket [M: dan-mac,
+macOS 15.7.4, arm64, 2026-12-10]:
+
+- Under proto's real profile, a child read, wrote and shut down
+  (`SHUT_WR`) a TCP socket, and wrote and read a connected UDP socket.
+  The test made and connected both sockets, and passed them over a Unix
+  socket with `SCM_RIGHTS`. The UDP socket's local port is not the port
+  that the profile names. The destinations were on `127.0.0.1` and on
+  the Mac's LAN address. In the same child, a new TCP connect, a new
+  UDP bind and a send from a new UDP socket were still refused.
+  (`TestProtoUnderItsProfileUsesSocketsTheForwardRoleConnected`,
+  `internal/sandbox`.)
+- So Seatbelt checks `network-outbound` and `network-bind` when a
+  socket connects, binds or sends to an address. It does not check a
+  read, a write or a `shutdown` on a socket that is already connected.
+  proto still cannot make or connect a socket of its own.
+- The real binary served a jump session with proto in its sandbox: a
+  `direct-tcp` stream and a `direct-udp` flow to `127.0.0.1`, 200 of
+  200 runs (`TestAJumpSessionServesDirectTCPAndUDPInProtosSandbox`,
+  `internal/server`). This needed the spawner's order of `server.md`
+  §2.14 step 5. Without it, 26 of 30 runs failed, also with the
+  sandbox off.
+- The session socket works on darwin. `LOCAL_PEERCRED` gives the
+  peer's uid, as `SO_PEERCRED` does on Linux (§11.1). The longest path
+  is `/tmp/mosey-UID/SID-HEX/ui.sock.tmp`: 60 bytes with the NUL for
+  uid 501, and 67 for the largest uid. `sun_path` holds 104.
+
+So a darwin server offers `direct-tcp`, `direct-udp` and `handup`, as a
+Linux server does. A platform with no forward role offers none of the
+three. Nothing here rules macOS out (D22).
 
 ## 7. The client through a jump
 
@@ -1214,7 +1240,7 @@ true.
   `-J` with no destination refused; `-J a localhost` accepted;
   completion knows `-J`; the ClientLine fuzz target accepts
   `!attach=jump` and refuses it with `!agent`, `!cmd`, `!dir` or
-  `!type`; `TestADarwinServerRefusesAJumpLineWithPlatform`.
+  `!type`; `TestAServerThatCannotForwardRefusesAJumpLineWithPlatform`.
 - `handshake`: a jump hello with no terminal is accepted by a jump
   server and refused by a terminal server; the reverse too; the hello
   fuzz target with the new types and the feature.

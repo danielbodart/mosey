@@ -96,16 +96,25 @@ func (s *spawner) startForward(m ipc.Forward) (*ipc.ForwardConn, error) {
 	return nil, nil
 }
 
-// superviseForward waits for one role's answer until deadline, sends it on,
-// and then reaps the role, which exits once it has answered. A role that
-// has not answered, or not exited, by the deadline is killed.
+// superviseForward waits for one role's answer until deadline, reaps the
+// role, which exits once the spawner closes its end of fd 3, and only then
+// sends the answer on. A role that has not answered, or not exited, by the
+// deadline is killed.
+//
+// The answer waits for the role's exit because of darwin: the role's exit
+// closes a Unix socket, and on darwin that close can start the kernel's
+// collector of in-flight descriptors. If the socket is then in flight to
+// proto, the collector can flush it, and proto reads 0 bytes from it
+// forever ([M] 2026-12-10, dan-mac, macOS 15.7.4: 26 of 30 runs of
+// TestAJumpSessionServesDirectTCPAndUDPInProtosSandbox, with the answer sent
+// as the role exited, also with proto's sandbox off). The role's own side
+// has the same rule (waitForSpawnerClose). The wait costs a process exit,
+// a few milliseconds, once for each forward.
 func (s *spawner) superviseForward(m ipc.Forward, c *child, conn *ipc.Conn, deadline time.Time) {
 	ans := s.askForward(m, c, conn, deadline)
 	if conn != nil {
 		conn.Close()
 	}
-	events := s.forwards.events
-	events <- forwardEvent{id: m.ID, answer: &ans}
 	t := time.NewTimer(time.Until(deadline))
 	defer t.Stop()
 	var st *os.ProcessState
@@ -115,6 +124,8 @@ func (s *spawner) superviseForward(m ipc.Forward, c *child, conn *ipc.Conn, dead
 		c.cmd.Process.Kill()
 		st = <-c.done
 	}
+	events := s.forwards.events
+	events <- forwardEvent{id: m.ID, answer: &ans}
 	events <- forwardEvent{id: m.ID, ended: st}
 }
 

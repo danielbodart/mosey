@@ -3,23 +3,15 @@ package server
 import (
 	"bytes"
 	"context"
-	"io"
-	"net"
-	"net/netip"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
-	"time"
 
 	"github.com/danielbodart/mosey/internal/bootstrap"
-	"github.com/danielbodart/mosey/internal/channel"
-	"github.com/danielbodart/mosey/internal/handshake"
 	"github.com/danielbodart/mosey/internal/startup"
-	"github.com/danielbodart/mosey/internal/transport"
 )
 
 // A jump session (server.md §2.12) is the spawner and proto alone: no pty,
@@ -93,106 +85,6 @@ func TestAJumpSessionHasNoPtyNoEmuAndNoShell(t *testing.T) {
 		t.Errorf("the session did not end with JumpEnded, or the spawner sent proto something:\n%s", log)
 	}
 	for _, bad := range []string{"emu pid=", "shell started", "attach socket", "agent socket"} {
-		if strings.Contains(log, bad) {
-			t.Errorf("the log says %q:\n%s", bad, log)
-		}
-	}
-}
-
-// The real binary serves a jump session (server.md §2.12) with proto under
-// seccomp Kill, its policy refusing every ioctl: a client dials with no
-// terminal, a direct-tcp stream reaches a destination on this host through
-// the forward role, and the client's END ends the session with JumpEnded.
-// A syscall missing from the policy would kill proto, and the log says so.
-func TestAJumpSessionServesADirectTCPStreamUnderKill(t *testing.T) {
-	needsEverything(t)
-	if testing.Short() {
-		t.Skip("builds and runs the real binary")
-	}
-	bin := buildMosey(t, "soak")
-	dest, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer dest.Close()
-	go func() {
-		c, err := dest.Accept()
-		if err != nil {
-			return
-		}
-		defer c.Close()
-		c.Write([]byte("SSH-2.0-B\r\n"))
-		io.Copy(c, c)
-	}()
-
-	key, err := handshake.NewOneShotKey()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer key.Wipe()
-	home := t.TempDir()
-	state := filepath.Join(home, "state")
-	cmd := exec.Command(bin, "--serve")
-	cmd.Env = []string{
-		"PATH=" + os.Getenv("PATH"),
-		"HOME=" + home,
-		"XDG_STATE_HOME=" + state,
-		"XDG_RUNTIME_DIR=" + runtimeDir(t),
-		"SHELL=/bin/sh",
-		"SSH_CONNECTION=127.0.0.1 40000 127.0.0.1 22",
-		"MOSEY_SOAK_ACTION=kill",
-	}
-	cmd.Dir = home
-	cmd.Stdin = bytes.NewReader(bootstrap.MarshalClientLine(bootstrap.ClientLine{
-		Attach: bootstrap.AttachJump, Cols: 80, Rows: 24, Public: key.PublicKey(),
-	}))
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	t.Cleanup(func() { killSpawner(t, state) })
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("mosey --serve: %v\nstderr: %s\nlog:\n%s", err, stderr.String(), sessionLog(state))
-	}
-	cl, err := bootstrap.ParseCredentialLine(out)
-	if err != nil || cl.Name != "jump" {
-		t.Fatalf("stdout %q: %v", out, err)
-	}
-
-	pc, err := net.ListenUDP("udp", net.UDPAddrFromAddrPort(netip.MustParseAddrPort("127.0.0.1:0")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	cred := handshake.Credential{ID: cl.CredentialID, SessionID: cl.SessionID, PSK: cl.PSK, ServerPublic: cl.Public}
-	conn, err := transport.DialWith(ctx, pc, netip.AddrPortFrom(cl.Addr, cl.Port), cred, key,
-		transport.Offer{Channels: jumpChannels}, discardLog())
-	if err != nil {
-		t.Fatalf("dialling the jump session: %v\nlog:\n%s", err, sessionLog(state))
-	}
-	defer conn.Close()
-	mux := channel.NewMux(conn, channel.Config{Role: channel.Client})
-	go mux.Run(ctx)
-	port := uint16(dest.Addr().(*net.TCPAddr).Port)
-	s, err := mux.Open(ctx, channel.Request{Type: channel.TypeDirectTCP, Host: "127.0.0.1", Port: port})
-	if err != nil {
-		t.Fatalf("opening direct-tcp: %v\nlog:\n%s", err, sessionLog(state))
-	}
-	if _, err := s.Write([]byte("hello")); err != nil {
-		t.Fatal(err)
-	}
-	want := "SSH-2.0-B\r\nhello"
-	got := make([]byte, len(want))
-	if _, err := io.ReadFull(s, got); err != nil || string(got) != want {
-		t.Fatalf("read %q, %v\nlog:\n%s", got, err, sessionLog(state))
-	}
-
-	conn.End(transport.EndDetached)
-	log := waitForLog(t, logPath(state), func(s string) bool { return strings.Contains(s, "session ended") })
-	if !strings.Contains(log, "exit code 6") {
-		t.Errorf("the session did not end with JumpEnded:\n%s", log)
-	}
-	for _, bad := range []string{"bad system call", "violat", "emu pid=", "shell started"} {
 		if strings.Contains(log, bad) {
 			t.Errorf("the log says %q:\n%s", bad, log)
 		}

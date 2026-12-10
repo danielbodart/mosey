@@ -663,8 +663,9 @@ a session is (Dan, 2026-12-02).
 A `ClientLine` with `!attach=jump` asks for a jump session: a connection
 with no terminal, for the client's `-J` (`jump.md` §5). The line has no
 `!agent`, `!cmd`, `!dir` or `!type`; a line with one is refused
-(`line`). A server that does not offer `direct-tcp` and `direct-udp`
-(darwin, until `jump.md` §6.5 is measured) refuses `!attach=jump` with
+(`line`). Linux and darwin servers offer `direct-tcp` and `direct-udp`
+(`jump.md` §6.5). A server that does not offer them (a platform with no
+forward role) refuses `!attach=jump` with
 the ErrorLine code `platform` and the detail `attach`
 (`bootstrap.md` §6.4). A jump session there would have no channel type
 for its hello, and a hello with none is refused (`transport.md` §3.6).
@@ -727,7 +728,8 @@ forward role (§1) for each request and passes the socket on:
    exits with status 6 if it is malformed. It answers on fd 3 with one
    message: status (1 byte); on status 0, the address length (1: 4 or
    16), the address that it connected to, and one fd, the connected
-   socket. Then it exits.
+   socket. Then it waits until the spawner closes its end of fd 3, and
+   exits. It does not close fd 3 while its fd is in flight (step 5).
 4. The spawner checks the answer. On status 0 the fd must be a socket
    of the kind asked for (`getsockopt` `SO_TYPE`: `SOCK_STREAM` for
    tcp, `SOCK_DGRAM` for udp) and of the address's family (`SO_DOMAIN`).
@@ -735,10 +737,19 @@ forward role (§1) for each request and passes the socket on:
    and the spawner closes what it got. The role parses DNS answers, so
    the spawner does not trust it. proto cannot make the check, because
    its policy has no `getsockopt` (§6.3).
-5. The spawner sends proto `ForwardConn{id, status, address}` with that
-   fd, or with none. It closes its own copy. If the role does not answer
+5. The spawner closes its end of fd 3 and reaps the role. Then it
+   sends proto `ForwardConn{id, status, address}` with that fd, or with
+   none, and closes its own copy. If the role does not answer
    in `ForwardTimeout` (20 s), the spawner SIGKILLs it and sends status
-   4.
+   4. **Why the order.** On darwin, the close of a Unix socket while an
+   fd is in flight can start the kernel's collector of in-flight fds.
+   The collector can flush the fd in flight, and its reader then reads
+   0 bytes forever [M: dan-mac, macOS 15.7.4, 2026-12-10]. When the
+   role closed fd 3 at once, the spawner read 0 bytes in 13 of 200
+   runs. When the spawner sent `ForwardConn` while the role exited,
+   proto read 0 bytes in 26 of 30 runs of the jump session's test.
+   With this order, 0 of 200 failed. The wait costs one process exit
+   for each forward. Linux keeps the same order, so one rule holds.
 6. proto wraps the fd with `os.NewFile`, as for `AgentConn`, never with
    `net.FileConn` (§3.3). It answers the client: ACCEPT with the
    address, or RESET with the reason (`jump.md` §4.3).
@@ -2274,10 +2285,9 @@ and record in `architecture.md`:
    `handup` is negotiated, an `Accept` for the two direct types, and the
    hand-up relay of `jump.md` §12.2. `sandbox` adds `shutdown` to
    proto's policy (§6.3); the forward role is not sandboxed
-   (`jump.md` §6.5). On darwin the server
-   leaves the three new types out of its hello until a measurement on
-   dan-mac shows that proto's Seatbelt profile lets it use a forwarded
-   socket [M].
+   (`jump.md` §6.5). On darwin the server offers the three new types
+   too: proto's Seatbelt profile lets it use a forwarded socket with no
+   new rule (`jump.md` §6.5 [M: dan-mac, 2026-12-10]).
 
 ---
 

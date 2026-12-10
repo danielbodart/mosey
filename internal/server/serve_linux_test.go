@@ -25,8 +25,6 @@ import (
 	"github.com/danielbodart/mosey/internal/userinput"
 )
 
-const serveVersion = "servetest"
-
 // needsEverything skips until every package a real session runs through
 // is built.
 func needsEverything(t *testing.T) {
@@ -38,27 +36,6 @@ func needsEverything(t *testing.T) {
 	needs(t, "ssp", func() {
 		ssp.NewEndpoint(nil, ssp.Config{MaxPayload: transport.MaxPayload, FrameOverhead: transport.FrameOverhead, MaxRemoteBytes: 1}, userinput.NewStream(), screen.NewGrid(0, 0))
 	})
-}
-
-// buildMosey builds the one binary, with the soak tag when asked, into a
-// temporary directory.
-func buildMosey(t *testing.T, tags string) string {
-	t.Helper()
-	gobin, err := exec.LookPath("go")
-	if err != nil {
-		t.Skip("no go toolchain on PATH to build mosey with")
-	}
-	bin := filepath.Join(t.TempDir(), "mosey")
-	args := []string{"build", "-ldflags", "-X main.version=" + serveVersion, "-o", bin}
-	if tags != "" {
-		args = append(args, "-tags", tags)
-	}
-	cmd := exec.Command(gobin, append(args, "../../cmd/mosey")...)
-	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("building mosey: %v\n%s", err, out)
-	}
-	return bin
 }
 
 // served is a session started the way ssh starts it, with a client of SSP

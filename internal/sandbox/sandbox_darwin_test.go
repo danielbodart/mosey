@@ -3,6 +3,7 @@ package sandbox
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -40,8 +41,9 @@ func TestMain(m *testing.M) {
 }
 
 var children = map[string]func() error{
-	"proto": childProto,
-	"emu":   childEmu,
+	"proto":         childProto,
+	"proto-forward": childProtoForward,
+	"emu":           childEmu,
 }
 
 // The fds a child is started with (exec.Cmd.ExtraFiles).
@@ -113,6 +115,61 @@ func childProto() error {
 	if ws, err := unix.IoctlGetWinsize(fd, unix.TIOCGWINSZ); err != nil || ws.Col != 120 {
 		return fmt.Errorf("TIOCGWINSZ: %+v, %v", ws, err)
 	}
+	return refusals()
+}
+
+// childProtoForward is proto's use of a forwarded socket (jump.md §6.5):
+// the forward role, not proto, made and connected a TCP and a UDP socket,
+// and the spawner passed them over IPC with SCM_RIGHTS. Under its profile,
+// proto reads, writes and half-closes the TCP socket, and reads and writes
+// the connected UDP socket, whose local port is not the one its profile
+// names. It wraps each fd with os.NewFile only, as proto does.
+func childProtoForward() error {
+	pc, err := net.FilePacketConn(os.NewFile(fdUDP, "udp"))
+	if err != nil {
+		return err
+	}
+	port := pc.LocalAddr().(*net.UDPAddr).Port
+	if err := Enter(Proto, Kill, Params{UDPPort: port}, nil); err != nil {
+		return fmt.Errorf("entering the sandbox: %w", err)
+	}
+	if err := checkSandboxed(); err != nil {
+		return err
+	}
+	fds, err := recvFDs(fdIPC)
+	if err != nil {
+		return fmt.Errorf("recvmsg of the TCP socket: %w", err)
+	}
+	tcp := os.NewFile(uintptr(fds[0]), "tcp")
+	if _, err := tcp.Write([]byte("ping")); err != nil {
+		return fmt.Errorf("write on the TCP socket: %w", err)
+	}
+	buf := make([]byte, 64)
+	if _, err := io.ReadFull(tcp, buf[:4]); err != nil || string(buf[:4]) != "pong" {
+		return fmt.Errorf("read on the TCP socket: %q, %v", buf[:4], err)
+	}
+	if err := unix.Shutdown(int(tcp.Fd()), unix.SHUT_WR); err != nil {
+		return fmt.Errorf("shutdown(SHUT_WR) on the TCP socket: %w", err)
+	}
+	rest, err := io.ReadAll(tcp)
+	if err != nil || string(rest) != "bye" {
+		return fmt.Errorf("read after the half-close: %q, %v", rest, err)
+	}
+	tcp.Close()
+
+	fds, err = recvFDs(fdIPC)
+	if err != nil {
+		return fmt.Errorf("recvmsg of the UDP socket: %w", err)
+	}
+	udp := os.NewFile(uintptr(fds[0]), "udp")
+	if _, err := udp.Write([]byte("u1")); err != nil {
+		return fmt.Errorf("write on the connected UDP socket: %w", err)
+	}
+	n, err := udp.Read(buf)
+	if err != nil || string(buf[:n]) != "u2" {
+		return fmt.Errorf("read on the connected UDP socket: %q, %v", buf[:n], err)
+	}
+	udp.Close()
 	return refusals()
 }
 
@@ -371,6 +428,95 @@ func TestProtoUnderItsProfileDoesItsJobAndNothingElse(t *testing.T) {
 	w.peer.SetReadDeadline(time.Now().Add(30 * time.Second))
 	if n, _, err := w.peer.ReadFrom(buf); err != nil || string(buf[:n]) != "pong" {
 		t.Errorf("proto's answer was %q, %v", buf[:n], err)
+	}
+}
+
+// The forward role makes and connects the sockets; proto only uses them
+// (jump.md §6.1, §6.5). This is the measurement §6.5 asked for, on a Mac:
+// proto's profile has no rule for a TCP socket or for a UDP socket other
+// than its own port, and still the passed sockets work, while the
+// refusals show it still cannot make or connect one itself.
+func TestProtoUnderItsProfileUsesSocketsTheForwardRoleConnected(t *testing.T) {
+	w := newWorld(t)
+	udp, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	udpFile, err := udp.File()
+	udp.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer udpFile.Close()
+
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	client, err := net.Dial("tcp4", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dest, err := ln.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dest.Close()
+	udest, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer udest.Close()
+	uc, err := net.DialUDP("udp4", nil, udest.LocalAddr().(*net.UDPAddr))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Both fds go before the child starts, each in a message of its own,
+	// so the test sends nothing while the child runs but the answers.
+	pass := func(c interface{ File() (*os.File, error) }) {
+		f, err := c.File()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if err := unix.Sendmsg(int(w.ipc.Fd()), []byte{0}, unix.UnixRights(int(f.Fd())), nil, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pass(client.(*net.TCPConn))
+	pass(uc)
+	client.Close()
+	uc.Close()
+
+	deadline := time.Now().Add(time.Minute)
+	dest.SetDeadline(deadline)
+	udest.SetDeadline(deadline)
+	done := make(chan error, 1)
+	go func() {
+		buf := make([]byte, 64)
+		if _, err := io.ReadFull(dest, buf[:4]); err != nil || string(buf[:4]) != "ping" {
+			done <- fmt.Errorf("the TCP destination read %q, %v", buf[:4], err)
+			return
+		}
+		dest.Write([]byte("pong"))
+		if n, err := dest.Read(buf); !errors.Is(err, io.EOF) {
+			done <- fmt.Errorf("after the half-close the TCP destination read %q, %v", buf[:n], err)
+			return
+		}
+		dest.Write([]byte("bye"))
+		dest.Close()
+		n, from, err := udest.ReadFromUDP(buf)
+		if err != nil || string(buf[:n]) != "u1" {
+			done <- fmt.Errorf("the UDP destination read %q, %v", buf[:n], err)
+			return
+		}
+		_, err = udest.WriteToUDP([]byte("u2"), from)
+		done <- err
+	}()
+	w.run("proto-forward", udpFile)
+	if err := <-done; err != nil {
+		t.Error(err)
 	}
 }
 
