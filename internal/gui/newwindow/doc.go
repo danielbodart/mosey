@@ -17,6 +17,11 @@
 // the client's own remote host. So the bar and the new window always
 // agree on the host.
 //
+// A window whose top session is through a jump host, after a hand-up or
+// -J, opens the new window through the same chain, with no MOSEY_FROM
+// (jump.md §14.4, G21 (1)): B is the name that A resolves, and from
+// here the same name can be another machine.
+//
 // The package is pure Go with no Gio, so the root module's tests cover
 // it (§3.8). The window starts the process (cmd/moseygui/newwindow.go).
 package newwindow

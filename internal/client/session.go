@@ -15,6 +15,7 @@ import (
 	"github.com/danielbodart/mosey/internal/predict"
 	"github.com/danielbodart/mosey/internal/render"
 	"github.com/danielbodart/mosey/internal/screen"
+	"github.com/danielbodart/mosey/internal/sshconfig"
 	"github.com/danielbodart/mosey/internal/ssp"
 	"github.com/danielbodart/mosey/internal/terminal"
 	"github.com/danielbodart/mosey/internal/transport"
@@ -60,19 +61,44 @@ func markRemote(p Painter, host string) {
 
 // JumpMarker is a Painter that shows the jump host the client reached
 // the session through, before the session's own host: moseygui's bar
-// shows the chain "A › B" (jump.md §7.6, §14.3). The client made both
-// hops itself, so both are measured facts [G20 (4)]; nothing the far
-// side prints can set them.
+// shows the chain "A › B" (jump.md §7.6, §14.3), and Ctrl+Shift+N opens
+// a new window through the same chain (§14.4). The client made both hops
+// itself, so both are measured facts [G20 (4)]; nothing the far side
+// prints can set them.
 type JumpMarker interface {
-	// SetJump is called once, before the first Render. host is
-	// Session.Jump: "" for a session with no jump host.
-	SetJump(host string)
+	// SetJump is called once, before the first Render, with
+	// Session.Jump: the zero Jump for a session with no jump host.
+	SetJump(j Jump)
+}
+
+// Jump is the chain that the client reached a session through: the jump
+// host A and the destination B (jump.md §7.6, §14.4).
+type Jump struct {
+	// Mark is A as the user typed it, for the bar (§7.6): the hop of -J
+	// or ProxyJump in normal form, or the destination of the session
+	// that handed up. "" is no jump host.
+	Mark string
+	// Hop is A for a new process (§14.4): A's host as typed, so that
+	// A's Host blocks match as before, with the user and the port that
+	// the client resolved for A, so that a -l or -p for A, or user@ and
+	// :port in its text, still apply. Its Host is "" when A's config
+	// did not resolve.
+	Hop sshconfig.Hop
+	// Options are B's own ssh options as words, for after "--": -F, -l,
+	// -p, -i and -o as two words each, then -A or -a, without -J, -o
+	// ProxyJump and -o ProxyCommand (sshconfig.OwnArgs). After a hand-up
+	// they are only -F, as B's SSH has (§14.1). -F applies to the hop
+	// too, as in OpenSSH (ssh.md §3.10).
+	Options []string
+	// Destination is B as the user typed it, or as the hand-up's request
+	// named it (§12.1).
+	Destination string
 }
 
 // markJump gives p the jump host, if p shows it.
-func markJump(p Painter, host string) {
+func markJump(p Painter, j Jump) {
 	if m, ok := p.(JumpMarker); ok {
-		m.SetJump(host)
+		m.SetJump(j)
 	}
 }
 
@@ -149,10 +175,10 @@ type Session struct {
 	// `mosey localhost`, a session on this machine. It is the client's own
 	// fact; nothing the far side prints can set it.
 	Remote string
-	// Jump is the jump host the session is reached through, as the
-	// client names it (route.a), or "" for none (jump.md §7.6, §14.3).
-	// It is the client's own fact too.
-	Jump string
+	// Jump is the chain the session is reached through (route.a and
+	// Destination), or the zero Jump for none (jump.md §7.6, §14.3,
+	// §14.4). It is the client's own fact too.
+	Jump Jump
 	// Reconnect, if set, is R3 (bootstrap.md §9.2.2): after
 	// ReconnectAfter of silence the session calls it, in the background,
 	// for a fresh bootstrap that resumes this same session naming holder,

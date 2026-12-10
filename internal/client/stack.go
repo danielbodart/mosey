@@ -696,8 +696,8 @@ func (p stackPaint) SetRemote(host string) {
 
 // SetJump is the session's own jump host, which a window's bar shows
 // before the session's host (§14.3, jump.md §7.6).
-func (p stackPaint) SetJump(host string) {
+func (p stackPaint) SetJump(j Jump) {
 	p.v.s.mu.Lock()
 	defer p.v.s.mu.Unlock()
-	markJump(p.v.inner, host)
+	markJump(p.v.inner, j)
 }

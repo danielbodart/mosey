@@ -128,7 +128,7 @@ func (w *window) barFacts() titlebar.State {
 		s = titlebar.StateOf(w.grid, w.homes, w.remote, w.here)
 	}
 	// The measured chain leads (jump.md §7.6, §14.3).
-	s.Jump = w.jump
+	s.Jump = w.jump.Mark
 	return s
 }
 

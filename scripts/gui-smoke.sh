@@ -11,7 +11,8 @@
 # bracketed paste (§3.3), a seventh the links and the right-click menu
 # (G15, §3.6, §3.3), then a file drop (§3.6), the title bar (§3.1),
 # the states that sway sets (G14), Ctrl+Shift+N (§3.6), and last the
-# window's stack through a jump host (jump.md §14.3, §7.6). It saves the screenshots
+# window's stack through a jump host, with Ctrl+Shift+N through it
+# (jump.md §14.3, §14.4, §7.6). It saves the screenshots
 # as OUT/moseygui.png, OUT/moseygui-kitty.png, OUT/moseygui-mouse.png,
 # OUT/moseygui-select.png, OUT/moseygui-scroll.png,
 # OUT/moseygui-less.png, OUT/moseygui-paste.png,
@@ -1406,14 +1407,37 @@ waitfor "b's prompt" prompt
 wtype "printf '\\033]0;title-b\\007'; echo only-on-b" -k Return
 waitfor "b's title" topis "title-b"
 waitfor "b's output" line "only-on-b"
-# Ctrl+Shift+N on b opens no window until it can go through a (jump.md
-# §7.6, §14.4): b is the name that a resolves.
-wtype -M ctrl -M shift n -m shift -m ctrl
-waitfor "the new window refused on b" counted 'new window refused jump="a"$' 1
-counted 'new window args=' 1 && fail "Ctrl+Shift+N on b started a window"
 grim "$out/moseygui-handup.png"
+# Ctrl+Shift+N on b opens b through a (jump.md §14.4): b is the name
+# that a resolves. The new window gets a's host as typed, with the user
+# and the port, which is not 22, that the client resolved for a, and the
+# -F of the first window. It makes its own jump connection to a, and
+# its bar shows the chain. It writes the same key log and screen file;
+# sway gives it the keyboard, so the harness types exit there, which
+# ends it. The counts before it keep its lines apart from the first
+# window's.
+# grep -c exits 1 for no line, and still prints 0.
+readies=$(grep -c 'keylog: keys ready=true' "$log" || true)
+shown=$(grep -c 'keylog: session shown layer=1$' "$log" || true)
+wtype -M ctrl -M shift n -m shift -m ctrl
+waitfor "the new window's start on b" counted 'new window args=' 1
+grep 'keylog: new window ' "$log" | tail -1 |
+  grep -qF "args=[\"-J\" \"$USER@a:$port\" \"-new\" \"--\" \"-F\" \"$far/ssh_config\" \"b\"] from=\"\" dir=\"\"" ||
+  fail "the new window on b started as: $(grep 'keylog: new window ' "$log" | tail -1)"
+waitfor "the new window on b" newwin
+new=$(other)
+waitfor "the new window's keys on b" counted 'keys ready=true' $((readies + 1))
+# Its bar shows A as its -J names it, in the hop's normal form (§7.6).
+waitfor "the chain in the new window's bar" counted "bar title=.* subtitle=\"$USER@a:$port › $here" 1
+waitfor "the new window's prompt on b" prompt
+wtype "echo new-on-b" -k Return
+waitfor "the new window's output on b" line "new-on-b"
 wtype "exit" -k Return
-waitfor "a shown again" ontop 1
+waitfor "the new window's end on b" gone
+waitfor "keyboard focus on b again" ready
+wtype "exit" -k Return
+waitfor "a shown again" counted 'session shown layer=1$' $((shown + 1))
+waitfor "a shown again, last" ontop 1
 waitfor "a's bar again" subtitle "$here"
 waitfor "a's title again" topis "title-a"
 waitfor "a's prompt after b" prompt
@@ -1449,4 +1473,4 @@ wait "$gui" || status=$?
 [ "$status" -eq 0 ] || fail "moseygui ended with status $status after -J a b"
 stopssh
 
-echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, title bar, window buttons, program status, cursor blink, cursor shapes, new window, hand-up, -J); screenshots in $out"
+echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, title bar, window buttons, program status, cursor blink, cursor shapes, new window, hand-up, new window through a jump host, -J); screenshots in $out"

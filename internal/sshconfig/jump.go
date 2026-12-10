@@ -261,3 +261,26 @@ func (r Request) ForHop(h Hop) Request {
 	}
 	return Request{Destination: "ssh://" + h.String(), Args: args}
 }
+
+// OwnArgs is the destination's own options in a command line of two
+// words each: all but -J, -o ProxyJump and -o ProxyCommand, which say
+// how to reach the destination and not how to log in to it. A new window
+// through the same jump host gives them after its own -J (jump.md
+// §14.4), so that -F, -l, -p, -i and -o still apply to the destination.
+// An -o value that does not lex is kept: Resolve says why, as it did for
+// the first command.
+func OwnArgs(args []string) []string {
+	var out []string
+	for i := 0; i+1 < len(args); i += 2 {
+		switch args[i] {
+		case "-J":
+			continue
+		case "-o":
+			if l, err := lex(args[i+1]); err == nil && (l.key == "proxyjump" || l.key == "proxycommand") {
+				continue
+			}
+		}
+		out = append(out, args[i], args[i+1])
+	}
+	return out
+}

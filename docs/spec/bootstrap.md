@@ -2690,9 +2690,9 @@ working directory. A session that starts in `$HOME` loses it.
   creates a session (§9.2.3). `-list` and `-kill` send none.
 - **Through a jump host** (G21 (1)). A window whose session is
   through a jump host does not use `MOSEY_FROM`, which names a host and
-  no chain. The terminal starts the new client with `[-F FILE] -J
-  ssh://USER@HOST:PORT -new [-dir DIR] B`, with A's host as typed and
-  A's resolved user and port (`jump.md` §14.4).
+  no chain. The terminal starts the new client with `-J USER@HOST:PORT
+  -new [-dir DIR] -- [OPTIONS] B`, with A's host as typed, A's
+  resolved user and port, and B's own ssh options (`jump.md` §14.4).
 - **Remote: `MOSEY_FROM`.** A window that shows a remote session has an
   OSC 7 URI whose host is the remote one. The terminal starts the new
   client in a local directory, so the client cannot know the host. A

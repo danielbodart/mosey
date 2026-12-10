@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/danielbodart/mosey/internal/bootstrap"
 	"github.com/danielbodart/mosey/internal/handshake"
+	"github.com/danielbodart/mosey/internal/sshclient"
 	"github.com/danielbodart/mosey/internal/sshconfig"
 	"github.com/danielbodart/mosey/internal/testkit/netsim"
 	"github.com/danielbodart/mosey/internal/transport"
@@ -258,5 +260,74 @@ func TestTheJumpMarkIsTheJumpHostAsTyped(t *testing.T) {
 	r := &route{a: hopSSH(b, sshconfig.Hop{User: "u", Host: "a", Port: 2201})}
 	if m := r.mark(); m != "u@a:2201" {
 		t.Errorf("the jump host marks %q, want u@a:2201", m)
+	}
+}
+
+// A new window through the chain needs A's host as typed, with the user
+// and port that the client resolved for A, and B's own options (jump.md
+// §14.4). The hop's own user and port win over A's config, and the
+// config gives what the hop does not (ssh.md §3.10).
+func TestTheChainForANewWindowHasAsResolvedUserAndPortAndBsOwnOptions(t *testing.T) {
+	home := t.TempDir()
+	cfg := filepath.Join(home, "cfg")
+	if err := os.WriteFile(cfg, []byte("Host a\n  HostName 192.0.2.1\n  User cfguser\n  Port 2222\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tr := sshclient.Transport{Env: sshconfig.Env{Home: home, LocalUser: "me", ReadFile: os.ReadFile, Glob: filepath.Glob}}
+	b := bootstrap.SSH{Destination: "b", Options: bootstrap.SSHOptions{Args: []string{"-F", cfg, "-l", "buser"}}, Transport: tr}
+	log := slog.New(slog.DiscardHandler)
+	cases := []struct {
+		hop  sshconfig.Hop
+		want sshconfig.Hop
+	}{
+		{sshconfig.Hop{Host: "a"}, sshconfig.Hop{User: "cfguser", Host: "a", Port: 2222}},
+		{sshconfig.Hop{User: "u", Host: "a", Port: 2201}, sshconfig.Hop{User: "u", Host: "a", Port: 2201}},
+		{sshconfig.Hop{Host: "other"}, sshconfig.Hop{User: "me", Host: "other", Port: 22}},
+	}
+	for _, c := range cases {
+		r := &route{a: hopSSH(b, c.hop), log: log}
+		got := r.jump(context.Background(), b)
+		want := Jump{Mark: c.hop.String(), Hop: c.want, Options: []string{"-F", cfg, "-l", "buser"}, Destination: "b"}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("through %s: %+v, want %+v", c.hop, got, want)
+		}
+	}
+	var none *route
+	if j := none.jump(context.Background(), b); !reflect.DeepEqual(j, Jump{}) {
+		t.Errorf("no route gives %+v", j)
+	}
+}
+
+// A hand-up's route is the session's own SSH to A, with all its options:
+// a -p and a -l given for A apply to the new window's hop too (jump.md
+// §14.4).
+func TestAHandupsChainKeepsTheOptionsGivenForA(t *testing.T) {
+	home := t.TempDir()
+	tr := sshclient.Transport{Env: sshconfig.Env{Home: home, LocalUser: "me", ReadFile: os.ReadFile, Glob: filepath.Glob}}
+	a := bootstrap.SSH{Destination: "a.example", Options: bootstrap.SSHOptions{Args: []string{"-p", "2200", "-l", "dan"}}, Transport: tr}
+	r := &route{a: a, log: slog.New(slog.DiscardHandler)}
+	want := Jump{Mark: "a.example", Hop: sshconfig.Hop{User: "dan", Host: "a.example", Port: 2200}, Destination: "b"}
+	if got := r.jump(context.Background(), bootstrap.SSH{Destination: "b"}); !reflect.DeepEqual(got, want) {
+		t.Errorf("%+v, want %+v", got, want)
+	}
+}
+
+// `mosey -J a -l root -p 2022 -A b`: the new window logs in to b as root
+// on port 2022 with the agent, as the first did, and through a only once
+// (jump.md §14.4). -J and -o ProxyJump or ProxyCommand say how to reach
+// b, and the new window's own -J says that.
+func TestAJumpsChainKeepsBsOwnOptionsAndNotTheWayToB(t *testing.T) {
+	home := t.TempDir()
+	tr := sshclient.Transport{Env: sshconfig.Env{Home: home, LocalUser: "me", ReadFile: os.ReadFile, Glob: filepath.Glob}}
+	opts, err := bootstrap.ParseSSHOptions([]string{"-J", "a", "-l", "root", "-p", "2022", "-A", "-o", "ProxyCommand=x", "-i", "/k"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := bootstrap.SSH{Destination: "b", Options: opts, Transport: tr}
+	r := &route{a: hopSSH(b, sshconfig.Hop{Host: "a"}), log: slog.New(slog.DiscardHandler)}
+	want := Jump{Mark: "a", Hop: sshconfig.Hop{User: "me", Host: "a", Port: 22},
+		Options: []string{"-l", "root", "-p", "2022", "-i", "/k", "-A"}, Destination: "b"}
+	if got := r.jump(context.Background(), b); !reflect.DeepEqual(got, want) {
+		t.Errorf("%+v, want %+v", got, want)
 	}
 }

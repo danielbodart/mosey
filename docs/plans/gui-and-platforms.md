@@ -407,10 +407,12 @@ on the same host.
   opens one window. The harness checks a new window on this machine.
   **Changed by G21 (2026-12-09):** in a window whose top session is
   through a jump host (a hand-up, or `-J`), the new window opens through
-  the same chain. It runs `[-F FILE] -J ssh://USER@HOST:PORT -new
-  [-dir DIR] B`, with A's host as typed and A's resolved user and port,
-  with no `MOSEY_FROM`, and makes its own jump connection to A
-  (`docs/spec/jump.md` §14.4). Other windows keep the rule above.
+  the same chain. It runs `-J USER@HOST:PORT -new [-dir DIR] --
+  [OPTIONS] B`, with A's host as typed and A's resolved user and port,
+  B's own ssh options, no `MOSEY_FROM`, and makes its own jump connection to A
+  (`docs/spec/jump.md` §14.4). Other windows keep the rule above. The
+  harness checks a new window on B through A, with A on a port that is
+  not 22.
 - **Hand-up (G21):** `mosey B` typed in a session on A opens B in the
   same window, on top of A, through the client's connection to A. When
   B ends, A comes back. The window keeps a stack of sessions: each

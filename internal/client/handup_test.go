@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"sync"
 	"testing"
@@ -767,10 +768,16 @@ func TestAHandupInAWindowShowsBsLayerThroughAAndThenAAgain(t *testing.T) {
 		w.waitFor("B's layer shown", func() bool { name, _ := win.showing(); return name == "L1" })
 		win.mu.Lock()
 		b := win.shown
-		remote, jump := b.remote, b.jump
+		remote, jump, chain := b.remote, b.jump, b.chain
 		win.mu.Unlock()
 		if remote != "b" || jump != "a" {
 			t.Errorf("B's layer is marked %q through %q, want b through a", remote, jump)
+		}
+		// A new window goes through the same chain (§14.4): A's host as
+		// typed with the user and port the client resolved for it, and
+		// B as the request named it.
+		if want := (Jump{Mark: "a", Hop: sshconfig.Hop{User: "me", Host: "a", Port: 22}, Destination: "b"}); !reflect.DeepEqual(chain, want) {
+			t.Errorf("B's chain is %+v, want %+v", chain, want)
 		}
 		win.mu.Lock()
 		remote, jump = aLayer.remote, aLayer.jump

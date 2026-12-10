@@ -412,6 +412,32 @@ func (r *route) mark() string {
 	return where(r.a)
 }
 
+// jump is the chain to b, the session's SSH, through this route: what
+// the bar shows, and what a new window goes through (jump.md §14.4).
+// A's config is resolved again here, as for the connection to A, for
+// A's host as typed and its user and port after -l, -p, user@, :port and
+// the config. B keeps its own options, -A and -a included, less the
+// ones that say how to reach it: B's own -l, -p, -i and -o still apply
+// in the new window. A config that no longer resolves leaves the Hop
+// empty, and the window then opens no new window through the chain.
+// With no route it is the zero Jump.
+func (r *route) jump(ctx context.Context, b bootstrap.SSH) Jump {
+	if r == nil {
+		return Jump{}
+	}
+	j := Jump{Mark: r.mark(), Destination: b.Destination, Options: sshconfig.OwnArgs(b.Options.Args)}
+	if b.Options.Agent != 0 {
+		j.Options = append(j.Options, "-"+string(b.Options.Agent))
+	}
+	cfg, err := r.a.Resolve(ctx)
+	if err != nil {
+		r.log.Info("resolving the jump host for a new window", "jump", where(r.a), "err", err)
+		return j
+	}
+	j.Hop = sshconfig.Hop{User: cfg.User, Host: cfg.Host, Port: cfg.Port}
+	return j
+}
+
 // explain is err, a failed bootstrap, for the user. When a stream to B
 // failed, the reason is the whole message, in one line (jump.md §9):
 // "A cannot find HOST", not "ssh to B failed". With no route it is err.

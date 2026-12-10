@@ -4,6 +4,7 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -250,5 +251,16 @@ func TestAHopIsResolvedWithItsOwnConfigAndTheFileOfDashF(t *testing.T) {
 	// An IPv6 hop is a destination in brackets.
 	if d := (Request{}).ForHop(Hop{User: "u", Host: "::1", Port: 2202}).Destination; d != "ssh://u@[::1]:2202" {
 		t.Errorf("destination %q", d)
+	}
+}
+
+// A new window through the jump host keeps the destination's own options
+// and drops what says how to reach it (jump.md §14.4).
+func TestOwnArgsKeepEveryOptionButTheWayToTheDestination(t *testing.T) {
+	in := []string{"-J", "a", "-l", "root", "-p", "2022", "-i", "/k", "-o", "proxyjump = c", "-o", "ProxyCommand=x %h",
+		"-o", "User=ops", "-F", "/f", "-o", "\x01bad"}
+	want := []string{"-l", "root", "-p", "2022", "-i", "/k", "-o", "User=ops", "-F", "/f", "-o", "\x01bad"}
+	if got := OwnArgs(in); !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }

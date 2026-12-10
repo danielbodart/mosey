@@ -36,10 +36,12 @@ type sessionView struct {
 	// remote is the client's own remote fact: the host as the user typed
 	// it, or "" for this machine. here is this machine's name, and homes
 	// the homes that the directory line knows (SetRemote in bar.go).
-	// jump is the jump host that the session is reached through, or ""
-	// (SetJump): the bar shows "jump › host" (jump.md §7.6).
-	remote, here, jump string
-	homes              map[string]string
+	// jump is the chain that the session is reached through, or the
+	// zero Jump (SetJump): the bar shows "jump › host" (jump.md §7.6),
+	// and a new window goes through it (§14.4).
+	remote, here string
+	jump         client.Jump
+	homes        map[string]string
 	// status is the program status (status.go). Its focus is the
 	// window's, and Show keeps it.
 	status statusState
@@ -220,14 +222,15 @@ func (l *layer) SetRemote(host string) {
 	}
 }
 
-// SetJump takes the jump host that the client reached the session
-// through (client.JumpMarker): the bar shows it before the session's
-// host, "A › B" (jump.md §7.6, §14.3).
-func (l *layer) SetJump(host string) {
+// SetJump takes the chain that the client reached the session through
+// (client.JumpMarker): the bar shows its jump host before the session's
+// host, "A › B" (jump.md §7.6, §14.3), and Ctrl+Shift+N opens a new
+// window through it (§14.4, newwindow.go).
+func (l *layer) SetJump(j client.Jump) {
 	w := l.w
 	w.mu.Lock()
 	v := l.view()
-	v.jump = host
+	v.jump = j
 	shown := w.shown == l
 	w.mu.Unlock()
 	if shown {

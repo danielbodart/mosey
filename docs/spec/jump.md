@@ -608,11 +608,10 @@ connection itself is silent for `SilentAfter`, R3 resumes B as usual
   it in `-J`, `ProxyJump` or the command line to A, then B's host as
   B's server measures it. The client measured both hops [G20 (4)]. The
   relay claim of G20 (4) (FARREMOTE) stays only for nesting.
-  `newwindow.Facts.Remote` reads the mark as one host, so Ctrl+Shift+N
-  through the chain comes with §14.4. Until §14.4 lands, Ctrl+Shift+N in
-  a window whose top is through a jump host opens no window and logs
-  why. B's name is the one that A resolves, so a window that started B
-  from the client could reach another machine.
+  Ctrl+Shift+N in a window whose top is through a jump host opens the
+  new window through the same chain (§14.4). B's name is the one that A
+  resolves, so a window that started B from the client could reach
+  another machine.
 - No UDP notice is printed for B: B's UDP goes through A. The notice of
   `bootstrap.md` §7.2 still applies to A's own UDP when A has a
   `ProxyCommand`.
@@ -1083,22 +1082,41 @@ A new window from a window whose top is B opens through the same chain
 (`gui-and-platforms.md` §3.6).
 
 - `internal/gui/newwindow` gets the chain of the top session: the jump
-  host A, and B as the request named it.
+  host A, B as typed or as the request named it, and B's own ssh
+  options.
 - The new process gets the arguments
-  `[-F FILE] -J ssh://USER@HOST:PORT -new [-dir DIR] B`. HOST is A's
+  `-J USER@HOST:PORT -new [-dir DIR] -- [OPTIONS] B`. HOST is A's
   host as the user typed it, so that A's `Host` blocks match as before.
   USER and PORT are the values that the client resolved for A, so that
   a `-l` or `-p` given for A, or `user@` and `:port` in its text, still
   apply: a hop's own text wins over its config (`ssh.md` §3.10).
-  `-F FILE` is there when the first client had one. It applies to the
-  hop too, as in OpenSSH (`ssh.md` §3.10). An IPv6 HOST is in brackets.
-- DIR is the OSC 7 path when its host is B. The new process does not
-  use `MOSEY_FROM`, which names a host and no chain.
+  An IPv6 HOST is in brackets. The hop has no `ssh://`, because the
+  `ssh://` form takes no brackets (`ssh.md` §3.10).
+- OPTIONS are B's own ssh options, so they go after `--`. For `-J` and
+  `ProxyJump` they are the first command's ssh options: `-F`, `-l`,
+  `-p`, `-i` and `-o`, then `-A` or `-a`. They do not include `-J`,
+  `-o ProxyJump` or `-o ProxyCommand`, which say how to reach B: the
+  new `-J` says that. So `mosey -J a -l root -p 2022 b` gives
+  `-J dan@a:22 -new -- -l root -p 2022 b`. After a hand-up, OPTIONS
+  are only `-F FILE`, as for B's SSH (§14.1): the other options were
+  given for A. `-F` applies to the hop too, as in OpenSSH (`ssh.md`
+  §3.10).
+- The hop must read back as the same user, host and port. OPTIONS must
+  read back as the same ssh options after the `-J`, with no other jump
+  host, and B must not start with `-`. If not, the key opens no window:
+  B is a name that A resolves, so the rule of 2026-12-02 could reach
+  another machine.
+- DIR is the OSC 7 path when its host is B: no host, `localhost`, the
+  name that B's server measured (`screen.md` §4.10), or B's host as
+  named. A shell in a container or in a nested client gives no DIR. The
+  new process does not use `MOSEY_FROM`, which names a host and no
+  chain.
 - **A known limit.** A hop's text cannot carry `-i FILE` or `-o`
   options. If the user reached A with them, the new window's hop uses
   A's config without them, and can fail to log in. A `Host` block for A
   in the ssh config is the way to give A an `IdentityFile` that every
-  window uses.
+  window uses. B keeps its own options (above), so the limit is only
+  for A.
 - The new window is a new process with its own jump connection to A
   (§5). A process cannot share the first window's connection to A.
 - A window whose top is not through a jump keeps the rule of

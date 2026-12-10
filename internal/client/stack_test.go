@@ -711,6 +711,8 @@ type fakeLayer struct {
 	name         string
 	frames       int
 	remote, jump string
+	// chain is the whole Jump that SetJump gave (jump.md §14.4).
+	chain Jump
 }
 
 var (
@@ -736,10 +738,10 @@ func (l *fakeLayer) SetRemote(host string) {
 	l.remote = host
 }
 
-func (l *fakeLayer) SetJump(host string) {
+func (l *fakeLayer) SetJump(j Jump) {
 	l.w.mu.Lock()
 	defer l.w.mu.Unlock()
-	l.jump = host
+	l.jump, l.chain = j.Mark, j
 }
 
 // Layer is a new layer, named L1, L2 and so on.
