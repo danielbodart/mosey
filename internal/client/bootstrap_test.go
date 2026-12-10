@@ -22,8 +22,8 @@ import (
 // runs the remote command on this machine with /bin/sh as the login
 // shell, with env added to the environment, as sshd would run it. So the
 // real §4.1 remote command runs against whatever server the test puts in
-// dir. Each run appends its remote command to dir/remote, one line, and
-// "batch" or "ask" to dir/batch.
+// dir. Each run appends its remote command to dir/remote, one line,
+// "batch" or "ask" to dir/batch, and "agent" or "no agent" to dir/agent.
 type shSSH struct {
 	dir    string
 	config sshconfig.Resolved
@@ -48,6 +48,11 @@ func (s *shSSH) Exec(ctx context.Context, _ sshconfig.Resolved, r bootstrap.Exec
 		batch = "batch"
 	}
 	appendLine(filepath.Join(s.dir, "batch"), batch)
+	agent := "no agent"
+	if r.ForwardAgent {
+		agent = "agent"
+	}
+	appendLine(filepath.Join(s.dir, "agent"), agent)
 	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", r.Remote)
 	cmd.Env = append(os.Environ(), s.env...)
 	cmd.WaitDelay = time.Second

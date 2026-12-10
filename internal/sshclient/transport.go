@@ -30,6 +30,11 @@ type Transport struct {
 	// Environ is the environment of a ProxyCommand: the client's, as main
 	// read it. The zero Environ is an empty one, never this process's.
 	Environ userenv.Environ
+	// Jump, when set, carries every run's SSH connection through the jump
+	// host, in place of a TCP dial or a ProxyCommand (jump.md §7.1). The
+	// host key check is the same: the client's known_hosts for B's
+	// HostName and Port (G21 (4)).
+	Jump JumpDialer
 
 	// dial replaces the TCP dial in tests. Nil is net.Dialer.
 	dial func(ctx context.Context, addr string, timeout time.Duration) (net.Conn, error)
@@ -62,10 +67,11 @@ func (t Transport) Resolve(_ context.Context, dest string, o bootstrap.SSHOption
 	if err == nil {
 		_, err = algorithmsOf(r)
 	}
-	// sshconfig reads ProxyJump (ssh.md §3.10), but the connection
-	// through a jump host is a later step of G21 slice 1 (jump.md §5,
-	// §7). Until then the host is refused, as it was: to connect straight
-	// to it would ignore the jump host.
+	// sshconfig reads ProxyJump (ssh.md §3.10), and Jump carries a run
+	// through a jump host, but the client connects to the jump host only
+	// in G21 slice 1's end-to-end step (jump.md §5, §7). Until then the
+	// host is refused, as it was: to connect straight to it would ignore
+	// the jump host.
 	if err == nil && r.ProxyJump != nil {
 		err = fmt.Errorf("%s: mosey's own SSH does not support ProxyJump yet", r.Host)
 	}

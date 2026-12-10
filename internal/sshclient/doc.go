@@ -14,6 +14,11 @@
 // once, every failure arrives through Wait, and Wait gives the numbers
 // ssh exits with (ssh.md §4.5).
 //
+// Through a jump host, Transport.Jump gives each run's connection: a
+// direct-tcp stream on the client's connection to A, in place of a TCP
+// dial or a ProxyCommand (jump.md §7.1). Everything above the connection
+// is the same, the host-key check by B's HostName and Port included.
+//
 // The host-key check is agent.KnownHosts, the one that agent.Pin uses
 // (plan §5). HostKeyAlgorithms comes from the keys known_hosts lists for
 // the host, in the order of the config's HostKeyAlgorithms, so a server

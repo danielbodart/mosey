@@ -78,9 +78,16 @@ func (b *spawn) run(ctx context.Context) (bootstrap.CredentialLine, sshconfig.Re
 	// with the session-bind that mosey's own SSH makes (ssh.md §6). With
 	// no ssh there is no bind, and no far host to need one (§2.2).
 	var sock string
-	if b.ssh.Local() {
+	switch {
+	case b.line.Attach == bootstrap.AttachJump:
+		// A jump session has no shell, so nothing on A could use the
+		// agent: it is never forwarded there, and the line says nothing
+		// of it (jump.md §5.2). The login to A still signs with it.
+		b.ssh.ForwardAgent = false
+		b.log.Info("agent forwarding", "jump host", true, "off", true)
+	case b.ssh.Local():
 		b.startLocalAgent()
-	} else {
+	default:
 		sock = b.sshAgent(cfg)
 	}
 
@@ -311,7 +318,18 @@ func (b *spawn) explain(err error, status int) error {
 // §6.4).
 func (b *spawn) refused(e *bootstrap.RemoteError) error {
 	switch e.Code {
-	case bootstrap.CodeLine:
+	case bootstrap.CodeLine, bootstrap.CodeUnsupported:
+		if b.line.Attach == bootstrap.AttachJump && (e.Code == bootstrap.CodeLine || e.Detail == "attach") {
+			// A server that does not know !attach=jump refuses the line:
+			// the attach value is critical (jump.md §5.1, §9).
+			return fail(e, "%s's mosey is older and cannot be a jump host", where(b.ssh))
+		}
+		if e.Code == bootstrap.CodeUnsupported {
+			// A critical field the server does not know, so it started
+			// nothing rather than act without it (versioning.md §3); the
+			// detail is the field's key, a word (§6.4).
+			return fail(e, "%s's mosey can't do %s yet", where(b.ssh), e.Detail)
+		}
 		return fail(e, "the server could not read this client's request: a bug, please report it")
 	case bootstrap.CodeVersion:
 		// A line version the server cannot read: there is one each side,
@@ -325,11 +343,6 @@ func (b *spawn) refused(e *bootstrap.RemoteError) error {
 			session = "session " + b.line.Name
 		}
 		return attachRefused(e, session, where(b.ssh))
-	case bootstrap.CodeUnsupported:
-		// A critical field the server does not know, so it started
-		// nothing rather than act without it (versioning.md §3); the
-		// detail is the field's key, a word (§6.4).
-		return fail(e, "%s's mosey can't do %s yet", where(b.ssh), e.Detail)
 	case bootstrap.CodePlatform:
 		// Something the server knows but cannot do on its platform yet:
 		// so far only a jump session where forwarding is not offered

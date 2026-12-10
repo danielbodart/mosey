@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"net/netip"
+	"os"
 	"time"
 )
 
@@ -67,6 +68,12 @@ type Stream struct {
 	advertised uint32
 
 	lingerUntil time.Time
+
+	// readBy and writeBy are the deadlines of Read and Write, zero for
+	// none, as a net.Conn has them: the jump host's direct-tcp stream is
+	// the SSH connection to B, and ConnectTimeout is a deadline on it
+	// (jump.md §7.1, ssh.md §4.1).
+	readBy, writeBy time.Time
 }
 
 // ID is the stream's id; Type the channel type it was opened with.
@@ -99,6 +106,50 @@ func (s *Stream) signal(c chan struct{}) {
 func (s *Stream) wakeAll() {
 	s.signal(s.readable)
 	s.signal(s.writable)
+}
+
+// wait waits for a signal on c, or until by when it is not zero. It
+// returns false once by has passed. The caller does not hold the lock.
+func wait(c <-chan struct{}, by time.Time) bool {
+	if by.IsZero() {
+		<-c
+		return true
+	}
+	d := time.Until(by)
+	if d <= 0 {
+		return false
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-c:
+		return true
+	case <-t.C:
+		return false
+	}
+}
+
+// SetReadDeadline makes a Read that waits past t return
+// os.ErrDeadlineExceeded, as on a net.Conn; the zero t is no deadline. A
+// later t lets reads go on. It wakes a Read that is waiting, so the new
+// deadline counts at once.
+func (s *Stream) SetReadDeadline(t time.Time) error {
+	s.m.mu.Lock()
+	s.readBy = t
+	s.m.mu.Unlock()
+	s.signal(s.readable)
+	return nil
+}
+
+// SetWriteDeadline is SetReadDeadline for Write, which waits while the
+// stream's SendBuffer is full. A Write that times out has queued only
+// the bytes it reports.
+func (s *Stream) SetWriteDeadline(t time.Time) error {
+	s.m.mu.Lock()
+	s.writeBy = t
+	s.m.mu.Unlock()
+	s.signal(s.writable)
+	return nil
 }
 
 // fail ends the stream with err and wakes everything waiting on it. The
@@ -156,8 +207,11 @@ func (s *Stream) Read(p []byte) (int, error) {
 			m.mu.Unlock()
 			return 0, io.EOF
 		}
+		by := s.readBy
 		m.mu.Unlock()
-		<-s.readable
+		if !wait(s.readable, by) {
+			return 0, os.ErrDeadlineExceeded
+		}
 	}
 }
 
@@ -189,8 +243,11 @@ func (s *Stream) Write(p []byte) (int, error) {
 		}
 		room := SendBuffer - len(s.sbuf)
 		if room == 0 {
+			by := s.writeBy
 			m.mu.Unlock()
-			<-s.writable
+			if !wait(s.writable, by) {
+				return written, os.ErrDeadlineExceeded
+			}
 			continue
 		}
 		n := min(room, len(p)-written)

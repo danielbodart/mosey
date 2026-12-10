@@ -40,7 +40,7 @@ decision wins.
 | `internal/ssp` | Generic State Synchronization Protocol: `State[S]`, `Endpoint`, D11 timing, fragmentation, compression (D24) | proto, client | **ssp** | `doc.go`, `ssp.go`, `endpoint.go` |
 | `internal/channel` | Reliable, flow-controlled byte streams multiplexed over `transport.KindChannel` frames (D15; `agent.md` §5) | proto, client | **agent** | `doc.go`, `frame.go`, `mux.go`, `stream.go` |
 | `internal/agent` | The session-bind, its known_hosts pin, the replay, and the relay (D25; `agent.md` §2–§3) | client, proto | **agent** | `doc.go`, `bind.go`, `pin.go`, `relay.go` |
-| `internal/jump` | G21 slice 1 (`jump.md` §4–§7): the client's jump connection, the `net.Conn` over a `direct-tcp` stream, the flow `PacketConn` over `direct-udp` and its move to a new carrier; proto's side of the two types | client, proto | **jump** | `doc.go`, `conn.go`, `flow.go`, `serve.go` |
+| `internal/jump` | G21 slice 1 (`jump.md` §4–§7): the client's jump connection, the `net.Conn` over a `direct-tcp` stream, the flow `PacketConn` over `direct-udp` and its move to a new carrier; proto's side of the two types | client, proto | **jump** | `doc.go`, `carrier.go`, `conn.go`, `flow.go`, `serve.go` |
 | `internal/handup` | G21 slice 2 (`jump.md` §11–§13): the session socket's line reader, the `mosey_handup` request, the `handup` channel's messages, and the client's checks | client, proto | **jump** | `doc.go`, `line.go`, `message.go`, `request.go` |
 | `internal/userinput` | The client's SSP object: keystrokes and resizes | proto, client | **ssp** | `userinput.go` |
 | `internal/screen` | The server's SSP object: `Grid`, the diff format (O11), the D9/D27 allow-list, the D23 bounds | proto, emu, client | **screen** | `doc.go`, `grid.go`, `diff.go`, `allow.go` |
@@ -58,7 +58,7 @@ decision wins.
 | `internal/server` | The four roles (launcher, spawner, proto, emu); proto's `Session`, runnable in process for tests; the emu reply grammar | all server roles | **server-proc** | `doc.go`, `proto.go`, `launcher.go`, `spawner_unix.go` (with `spawner_linux.go` and `spawner_darwin.go`), `startdir.go`, `protorole.go`, `emurole.go`, `ipcemu.go`, `reply.go` |
 | `internal/bootstrap` | The SSH command line, the stdin and stdout lines (D6, D20, D25); D7's probe line, upload command and release rules; the local launcher of `mosey localhost` (`bootstrap.md` §2.2); the seam to mosey's own SSH (`ssh.md` §2.3) | client, spawner | **bootstrap-client** | `doc.go`, `line.go`, `ssh.go`, `transport.go`, `probe.go`, `upload.go` |
 | `internal/sshconfig` | S10, `ssh.md` §3: the `ssh_config` subset of plan §5, with first match wins, `Host` patterns, tokens and `Include`. It gives what `ssh -G` gives | client | **bootstrap-client** | `doc.go`, `lex.go`, `match.go`, `sshconfig.go` |
-| `internal/sshclient` | S10, `ssh.md` §2–§7: mosey's own SSH client behind `bootstrap.Transport`: dial, `ProxyCommand`, host keys, auth, and agent forwarding with a session-bind read from its own key exchange and verified (D25, `ssh.md` §6.3). It is the only SSH (D6 as amended 2026-12-03): `app.Main` always sets `bootstrap.SSH.Transport` to it (`ssh.md` §2.3) | client | **bootstrap-client** | `doc.go`, `transport.go`, `cmd.go`, `dial.go`, `proxy_unix.go`, `proxy_other.go`, `hostkey.go`, `auth.go`, `kextap.go`, `forward.go` |
+| `internal/sshclient` | S10, `ssh.md` §2–§7: mosey's own SSH client behind `bootstrap.Transport`: dial, `ProxyCommand`, host keys, auth, and agent forwarding with a session-bind read from its own key exchange and verified (D25, `ssh.md` §6.3). It is the only SSH (D6 as amended 2026-12-03): `app.Main` always sets `bootstrap.SSH.Transport` to it (`ssh.md` §2.3) | client | **bootstrap-client** | `doc.go`, `transport.go`, `cmd.go`, `dial.go`, `proxy_unix.go`, `proxy_other.go`, `jump.go`, `hostkey.go`, `auth.go`, `kextap.go`, `forward.go` |
 | `internal/install` | `mosey --serve=install`: puts an uploaded copy at `~/.local/bin/mosey` safely (D7, `bootstrap.md` §4.7.7) | server host (one-shot) | **bootstrap-client** | `doc.go`, `install.go`, `install_unix.go` |
 | `internal/terminal` | The client's own tty: raw mode, size, SIGWINCH, and one query at start for its colours (G7) and kitty keys (G17) | client | **bootstrap-client** | `terminal.go`, `colors.go` |
 | `internal/termkeys` | The keys from the local terminal for a program that asks for kitty codes (G17): the translation of legacy bytes, and the legacy view of kitty codes for prediction | client | **bootstrap-client** | `doc.go`, `translate.go`, `legacy.go` |
@@ -93,7 +93,7 @@ transport                       (wire, replay, handshake, hostname)
 ssp                             (wire)          -- never transport: it takes a Datagrams
 channel                         (wire, hostname) -- never transport: it takes a Datagrams too
 agent                           (channel, handshake) -- the bind, pin, replay, relay
-jump                            (channel, agent, transport, wire) -- proto's side of direct-tcp and direct-udp; agent.Relay for the stream
+jump                            (channel, agent, transport, handshake, wire) -- the client's carrier and flows; proto's side of direct-tcp and direct-udp; agent.Relay for the stream
 userinput                       ()              -- satisfies ssp.State structurally
 screen                          ()              -- satisfies ssp.State structurally
 render                          (screen, userenv)
@@ -415,7 +415,7 @@ server, with `Listener.Addr` and `Listener.Stats`. `*Conn` has
 `Send(payload)`, `Recv(ctx)`, `Events()` (`PeerChanged`, `Rekeyed`,
 `RekeyOverdue`, `Revoked`, `Ended`), `Peer()`,
 `Stats()`, `Protocol()` (the version the handshake agreed, D8 V1),
-`LocalAddressChanged()`, `End(reason)` (tell the peer the
+`LocalAddressChanged()`, `Keepalive()` (a jump connection's, `jump.md` §5.3), `End(reason)` (tell the peer the
 session is over, then close: `transport.md` §8.4) and `Close()`. Errors
 are `ErrBlocked` (a send held back), `ErrRevoked` and `ErrEnded` (both
 `net.ErrClosed`). `pc` is any `net.PacketConn`, so a
@@ -439,12 +439,25 @@ a newer local version, which proto's hold waits on, `screen.md` §2.5),
 (`SendChannel`, `RecvChannel`, `MaxPayload`, which `*transport.Conn`
 satisfies), then `Run`, `Open(ctx, Request{Type, Host, Port})` and
 `Live`; an `Accept` gets the `Request` and answers `Accepted{Serve,
-Reached}`. A `*Stream` is `Read`, `Write`, `CloseWrite`, `Close`, and
+Reached}`. A `*Stream` is `Read`, `Write`, `CloseWrite`, `Close`,
+`SetReadDeadline` and `SetWriteDeadline` (as a `net.Conn`'s), and
 `Host`, `Port`, `Reached` for `direct-tcp` and `direct-udp`.
 `ParseFrame` and `Marshal` are the frame codec (`agent.md` §5,
 `jump.md` §4.2, §4.3).
 
-**jump.** `Server{Datagrams, Dial, Log}` is proto's side of
+**jump.** On the client, `Connect` dials A's jump session with a jump
+hello and returns a `*Carrier`, which sends a keepalive after
+`JumpKeepalive` with nothing sent and ends itself after `SilentAfter`
+with nothing heard (`Done`, `Err`, `Close`, `LocalAddressChanged`).
+`Carrier.DialTCP` is a direct-tcp stream as a `*Conn` (a `net.Conn` with
+deadlines, `RemoteAddr` `[host]:port`, and `Reached`); `NewConn` makes
+one of any direct-tcp stream. `Carrier.OpenFlow` opens a `*Flow` to the
+address the SSH stream reached: a `net.PacketConn` with
+`ReadFromAddrPort` and `WriteToAddrPort` that `transport.Dial` runs B
+over, which `Move` puts on a new carrier and whose `Lost` says when it
+needs to (`jump.md` §5, §7). `sshclient.Transport.Jump` is a
+`JumpDialer`, and `Cmd.Reached` the address a run's stream reached.
+`Server{Datagrams, Dial, Log}` is proto's side of
 `direct-tcp` and `direct-udp` for one connection: its `Accept` is a
 `channel.Accept` that calls `Dial` (proto's `Forward` to the spawner)
 and answers with the address reached; `Run` hands the connection's

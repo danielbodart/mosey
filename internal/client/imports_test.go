@@ -14,6 +14,9 @@ var clientPath = []string{
 	"client", "render", "screen", "terminal", "userinput", "predict",
 	"ssp", "transport", "handshake", "bootstrap", "nocore", "channel", "agent",
 	"startup", "hostname", "addrwatch",
+	// The jump host's carrier and flows (G21): B's traffic is opaque
+	// bytes and datagrams to it (jump.md §4.5).
+	"jump",
 	// The keys from the local terminal: the user's own input, not remote
 	// output (G17, screen.md §8.5).
 	"termkeys", "gui/keys",

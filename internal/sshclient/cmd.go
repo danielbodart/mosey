@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"slices"
 	"strings"
@@ -128,6 +129,9 @@ type Cmd struct {
 	bind     agent.Bind
 	bindErr  error
 	answered chan struct{}
+	// reached is the address A connected this run's stream to, through a
+	// jump host (jump.md §7.2).
+	reached netip.Addr
 }
 
 var _ bootstrap.Cmd = (*Cmd)(nil)
@@ -166,6 +170,17 @@ func (c *Cmd) SessionBind() (agent.Bind, error) {
 		return agent.Bind{}, errNotConnected
 	}
 	return c.bind, c.bindErr
+}
+
+// Reached is the IP address that A connected this run's SSH stream to,
+// when the run went through a jump host: the address its ACCEPT carried
+// (jump.md §4.3). The client sends B's UDP there, to the host whose host
+// key it checked (§7.2). It is the zero Addr before the dial, and for a
+// run that did not go through a jump host.
+func (c *Cmd) Reached() netip.Addr {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.reached
 }
 
 // setBind is the answer to the agent request. It is called at most once
@@ -277,9 +292,16 @@ func (c *Cmd) run(ctx context.Context) error {
 		return c.fail(err)
 	}
 	var conn net.Conn
-	if s.ProxyCommand != "" {
+	switch {
+	case c.t.Jump != nil:
+		conn, err = c.t.dialJump(ctx, s.HostName, s.Port, s.ConnectTimeout)
+	case s.ProxyJump != nil:
+		// A jump host that is not connected: to dial straight to the
+		// host would ignore it (jump.md §5).
+		err = fmt.Errorf("%s: the jump host %s is not connected", s.Host, s.ProxyJumpText)
+	case s.ProxyCommand != "":
 		conn, err = startProxy(s.ProxyCommand, c.t.Environ, c.req.Batch, &c.stderr)
-	} else {
+	default:
 		conn, err = c.t.dialDirect(ctx, s.Host, s.HostName, s.Port, s.ConnectTimeout)
 	}
 	if err != nil {
@@ -289,6 +311,9 @@ func (c *Cmd) run(ctx context.Context) error {
 		return c.fail(err)
 	}
 	defer conn.Close()
+	c.mu.Lock()
+	c.reached = reachedOf(conn)
+	c.mu.Unlock()
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stop()
 	// The tap reads the server's key exchange reply for the session-bind

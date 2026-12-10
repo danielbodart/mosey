@@ -323,6 +323,14 @@ func (c *Conn) LastHeard() time.Time {
 // for SSP's next datagram, and the server starts validating the new path
 // sooner (transport.md §7.4).
 func (c *Conn) LocalAddressChanged() {
+	c.Keepalive()
+}
+
+// Keepalive sends one KEEPALIVE that asks for an answer. A jump
+// connection has no SSP heartbeat, so its client sends one when it has
+// sent nothing for jump.JumpKeepalive (jump.md §5.3). The answer is one
+// KEEPALIVE with none asked, so it amplifies nothing (§4.2).
+func (c *Conn) Keepalive() {
 	c.e.lock()
 	defer c.e.unlock()
 	if !c.closed {
