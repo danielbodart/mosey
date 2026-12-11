@@ -1,0 +1,74 @@
+# Spike S14: key-echo latency with a GUI surface
+
+Spike S14 measures key-echo latency while a GUI surface changes
+(`docs/spec/ui.md` §3.9). It runs on each profile of
+`netsim.Profiles()` in `testing/synctest`. It compares three designs:
+the terminal alone, one shared SSP channel, and a separate SSP channel
+for the UI. It measures and does not pass or fail. Dan reads the
+results and sets the thresholds of the latency gate.
+
+The typist of the case comes from Dan's own measured key gaps [M], for
+normal typing and for voice dictation (Dan, 2026-12-11). `keygaps`
+records these gaps.
+
+## keygaps
+
+`keygaps` runs a command on a new pty. It copies your keys to the
+command and the command's output to your terminal, unchanged. For each
+read of the keyboard, it writes one line: the time, the byte count, and
+the count of each class of key. It never writes the keys. The file has
+only digits and tabs after its header, so passwords are safe.
+
+The classes are printable, enter, backspace, escape, paste, paste bytes
+and other.
+
+### Record a session
+
+1. Build the tool:
+
+   ```sh
+   cd spikes/s14-key-echo
+   mise exec -- go build -o /tmp/keygaps ./cmd/keygaps
+   ```
+
+2. Start a recording of normal typing:
+
+   ```sh
+   /tmp/keygaps -label typing
+   ```
+
+3. Work in the shell as usual for 10 to 20 minutes.
+4. Type `exit` to stop. keygaps prints the path of the file.
+5. Do steps 2 to 4 again with `-label dictation`. Dictate in place of
+   typing.
+
+The files go to `recordings/keygaps-LABEL-YYYYMMDD-HHMMSS.tsv`. Git
+ignores `recordings/`. To use a different file, give `-o FILE`. To run
+a different command, put it after `--`, for example
+`/tmp/keygaps -label typing -- vim notes.txt`.
+
+### Read the results
+
+```sh
+/tmp/keygaps -summary recordings/*.tsv
+```
+
+For each file, and for all files together, the summary gives:
+
+- the number of reads;
+- the gap between reads in ms: p50, p90, p95, p99 and max;
+- the share of reads with more than one printable rune (bursts), and
+  the burst sizes;
+- the number of pauses (gaps over 2 s).
+
+Gaps over 30 s are not in the percentiles, because you were away. The
+summary gives their number.
+
+### Limits
+
+- The classes are best effort. An escape sequence or a paste marker
+  that is split between two reads can count twice.
+- If stdin is not a terminal, keygaps records it but does not set raw
+  mode. At the end of stdin, it sends Ctrl-D to the command. An
+  interactive shell can miss this Ctrl-D while it starts, and then
+  keygaps waits. Use a terminal for real recordings.
