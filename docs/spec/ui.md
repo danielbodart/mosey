@@ -22,6 +22,8 @@ Owner: **ui** slice. Packages:
 - `internal/gui/layout`: placement, focus and key routing in moseygui,
   in pure Go (§11, §12).
 - `internal/gui/frame`: the facts of a frame, in pure Go (§13).
+- `internal/gui/theme`: the built-in theme and the theme file, in pure
+  Go (§7.2).
 - The UI parts of `internal/ssp`, `internal/handshake`,
   `internal/transport`, `internal/userinput`, `internal/server`,
   `internal/ipc`, `internal/client`, `internal/app` and `cmd/moseygui`.
@@ -46,6 +48,10 @@ Other documents give the adjacent parts:
 - `docs/spikes/s13-a2ui/FINDINGS.md`: the spike that this design comes
   from. Production code does not import the spike. The spike's ideas
   are written again here and in clean code.
+- `docs/spikes/s14-*/FINDINGS.md`: spike S14, which measures key-echo
+  latency with a GUI surface before slice A (§3.9).
+- `docs/plans/galley-surfaces.md`: stage two, in which galley shows its
+  questions as surfaces. Stage one (this document) has no galley change.
 
 Provenance tags:
 
@@ -57,8 +63,11 @@ Provenance tags:
 - **[RFC n]**: an RFC.
 - **[M]**: our own measurement. A value marked "[M], to measure" is a
   target until its step records the result here.
+- **[S14]**: a value that spike S14 measures and Dan then sets (§3.9).
+  Until then it has no number.
 - **[derived]**: calculated here from other cited values.
-- **[choice]**: our choice, not tuned.
+- **[choice]**: our choice, not tuned. It is a bound open to discussion,
+  not a locked decision (§15).
 
 ---
 
@@ -82,19 +91,31 @@ shows only facts that mosey measured.
 | (9) Keys | `mosey_keys`, local actions, focus | §12 | C |
 | (10) Clients | who advertises `ui`; the white bar | §3.4, §9 | B |
 | (11) Stale actions | catalog documentation only | §10 | B |
-| (12) Order | the latency gate | §3.9 | A |
+| (12) Order | spike S14, then the latency gate | §3.9 | S14, A |
 
-The work has four slices. Each slice lands as small commits that pass
-`mise run check`. Do them in this order. G21 is done, so item (12)'s
-condition "hand-up first" holds.
+Dan's review of 2026-12-11 adds three parts that are not G20 items: the
+stage-one surfaces, a hosts list and a sessions list (§7.1); the theme
+(§7.2); and the namespace fact of a terminal (§14.5).
 
+The work starts with a spike, then has four slices. Each slice lands as
+small commits that pass `mise run check`. Do them in this order. G21 is
+done, so item (12)'s condition "hand-up first" holds.
+
+- **First, spike S14** (§3.9). It measures key-echo latency while a
+  surface changes. Dan reads its results and decides before slice A
+  starts.
 - **Slice A, the container:** §3. No UI yet. The server sends a
   container with one sub-state, `terminal`. The latency gate (§3.9)
   must pass before the container is on by default.
 - **Slice B, the `ui` sub-state and the socket:** §4 to §8 (§8 for the
   format only), §9 and §10.
-- **Slice C, moseygui draws:** §8 (drawing), §11, §12 and §13.
-- **Slice D, origins:** §14.
+- **Slice C, moseygui draws:** §7.1 (the first surfaces), §7.2 (the
+  theme), §8 (drawing), §11, §12 and §13.
+- **Slice D, origins:** §14, with the namespace fact (§14.5).
+
+galley's approval surface is not in these slices. It is stage two
+(`docs/plans/galley-surfaces.md`): first the UI work must show that it
+works, then galley becomes a client of it (Dan, 2026-12-11).
 
 ## 2. Terms
 
@@ -276,11 +297,12 @@ type Fitter[S any] interface {
 mints no new version while a multi-fragment instruction is not acked.
 A key echo that comes then waits at least one round trip. So the fit
 makes a version with more than `room.Fragment` bytes of UI only out of
-the **hold**. The hold is the time `UIHold` = 1 s after a key event,
-and after a UI change of more than `room.Fragment` bytes [choice:
-longer than the gap between a typist's keys; it also limits a hostile
-owner to one large version a second]. In the hold, the UI gets only the
-room that is left in one fragment [G20 (2), (12)].
+the **hold**. The hold is the time `UIHold` after a key event, and
+after a UI change of more than `room.Fragment` bytes. `UIHold` has no
+value yet: it is to measure in S14 [S14] (§3.9). It must be longer than
+the gap between a typist's keys. It also limits a hostile owner to one
+large version in each `UIHold`. In the hold, the UI gets only the room
+that is left in one fragment [G20 (2), (12)].
 
 The container's `Fit`:
 
@@ -296,9 +318,10 @@ The container's `Fit`:
    `pending`. It goes whole or not at all. So the container never sends
    half a surface [G20 (3)].
 5. Out of the hold, if no surface change fits and the oldest waiting
-   change has waited `UIStarve` = 250 ms, it goes anyway [choice: the
-   longest frame interval, `ssp.md` §6.2]. Without this, a terminal
-   that prints much all the time could keep a surface out for ever.
+   change has waited `UIStarve`, it goes anyway. `UIStarve` has no
+   value yet: it is to measure in S14 [S14] (§3.9). Without this, a
+   terminal that prints much all the time could keep a surface out for
+   ever.
    That version then takes more than one burst. SSP paces it as any
    large diff. In the hold, a change that does not fit waits for the
    end of the hold. So a person who types for a long time holds a large
@@ -337,9 +360,9 @@ A container with no `terminal` sub-state is valid [G20 (2)]. Its
 diffs have no `terminal` record, and "no surface before the screen"
 does not apply. Each surface's frame then takes the server from the
 client's own path, which ends at that server, and the rest from its
-hop chain (§8). Version 1 makes no such connection. A jump connection
-(`jump.md` §5) has no SSP at all. The format permits it, so a later
-UI-only connection needs no change of format.
+hop chain (§8). Stage one makes such a connection: a host's sessions
+list comes on it (§7.1). A jump connection (`jump.md` §5) also has no
+terminal, but it has no SSP at all. How the two relate is open (§7.1).
 
 ### 3.8 The client
 
@@ -351,26 +374,54 @@ UI-only connection needs no change of format.
 - The `ui` sub-state goes to a `client.SurfacePainter`, if the
   frontend has one (§9). The terminal client has none.
 
-### 3.9 The latency gate (G20 item 12)
+### 3.9 Spike S14 and the latency gate (G20 item 12)
 
 The container lands as the default only after a netsim run shows no
-change in key-echo latency [G20 (12)].
+change in key-echo latency [G20 (12)]. The thresholds of that run come
+from a measurement, not from a guess (Dan, 2026-12-11). So spike S14 is
+the first step of G20, before slice A.
+
+**Spike S14** measures. It does not pass or fail.
+
+- It is a throwaway spike in `spikes/s14-*`, a module of its own, as
+  S1 to S13 are. Its findings go in `docs/spikes/s14-*/FINDINGS.md`.
+  Production code does not import it.
+- **The case.** On each profile of `netsim.Profiles()`, in
+  `testing/synctest`, a person types in the terminal while a GUI
+  surface changes. There are three changes: a small progress value, a
+  list refresh, and a refresh of a large surface.
+- **The designs.** It measures the same case for three designs:
+  1. the terminal alone, as today;
+  2. one shared SSP channel: the `layers` container of G20 (2), with
+     the fit and the hold of §3.5;
+  3. the UI on its own SSP instance, on its own D15 channel.
+- **The measure.** Key-echo latency: p50, p95 and p99, and the latency
+  of the keys that overlap a large UI change.
+- **Background.** The known coupling is `ssp.md` §6.3: a multi-fragment
+  instruction holds new versions until it is acked. Design 3 removes
+  only that coupling. A separate channel still shares the UDP path and
+  its bandwidth.
+- For design 2 it also gives the values of `UIHold` and `UIStarve`
+  (§3.5).
+
+**Dan reads the results and decides.** If the shared channel costs
+little, G20 (2) stays, and the measured values become the thresholds of
+the gate below. If it costs a lot, Dan reviews G20 (2) before any step
+of slice A.
+
+**The gate.** It applies when G20 (2) stays.
 
 - **The test:** `TestTheContainerKeepsKeyEchoLatency` in
   `internal/e2e`. It is in `testing/synctest` on `netsim` (D18). It
   uses the real client and server in process, as `echoTimes` in
   `latency_test.go` does.
 - **The runs.** For each profile of `netsim.Profiles()`, with the same
-  seed, it types the same 200 keys at 150 ms intervals [choice: a fast
-  typist] and measures the virtual time from each key to its echo on
-  the client's screen. Four runs:
+  seed, it types the keys of S14's case and measures the virtual time
+  from each key to its echo on the client's screen. Four runs:
   1. **bare:** the client does not offer `layers`.
   2. **layers:** `layers` and no surfaces.
   3. **layers + ui** (from slice B): a test owner on the session socket
-     changes a 40-byte progress value every 200 ms [S13 §6: the
-     netsim run], and creates a surface of `MaxSurface` bytes again
-     every 1 s [choice: often enough that p95 covers the keys that meet
-     a large change].
+     makes the surface changes of S14's case.
   4. **a hostile owner** (from slice B): a test owner changes most of a
      surface of `MaxSurface` bytes in each message, as fast as proto
      takes the messages.
@@ -378,18 +429,17 @@ change in key-echo latency [G20 (12)].
   profile. For runs 3 and 4 also the **overlapping keys**: the keys
   whose echo the server made while a UI change of more than
   `room.Fragment` bytes was not acked.
-- **Pass:** for each profile, p50, p95 and p99 of runs 2, 3 and 4 are
-  within `EchoSlack` of run 1. The p95 of the overlapping keys of runs
-  3 and 4 is within `EchoSlack` of run 1's p95. `EchoSlack` is the
-  larger of 5 ms and 5 % of run 1's value [choice: a different traffic
-  draws different losses from the same seed, so "no change" needs a
-  small band]. The test logs the table with the maximum of each run,
-  and the table is recorded here as [M] when slice A lands (run 2) and
-  when slice B lands (runs 3 and 4).
+- **Pass:** for each profile, the values of runs 2, 3 and 4 are within
+  the thresholds that Dan sets from S14's results [S14]. The test logs
+  the table with the maximum of each run. The table is recorded here as
+  [M] when slice A lands (run 2) and when slice B lands (runs 3 and 4).
 - **If it fails,** stop and tell Dan. Do not change SSP's timing to pass
-  it. The likely cause is `ssp.md` §6.3's rule that a multi-fragment
-  instruction holds new versions until it is acked. The hold of §3.5 is
-  there to keep it away from a key echo.
+  it, and do not change the thresholds. The likely cause is `ssp.md`
+  §6.3's rule that a multi-fragment instruction holds new versions
+  until it is acked. The hold of §3.5 is there to keep it away from a
+  key echo.
+
+Thresholds [S14]: Dan sets them after S14.
 
 Results [M]: to measure in steps A4 and B9.
 
@@ -601,9 +651,11 @@ it. From slice B, where the two differ, this section wins.
   proto reads lines in a loop. One writer goroutine for each connection
   writes the lines out, so lines never mix. Hand-up's answers go
   through the same writer.
-- proto serves at most `MaxUIConns` = 32 connections at once [choice: a
-  galley question is a connection of its own (G19); 32 is more than a
-  person answers at once]. It closes more with no answer.
+- proto serves at most `MaxUIConns` = 32 connections at once [choice:
+  more than a person answers at once; in stage two each galley
+  question is a connection of its own (G19,
+  `docs/plans/galley-surfaces.md`)]. It closes more with no answer.
+  The value is a bound open to discussion, not a hard limit (§15).
   `MaxHandups` = 4 stays, and §12.2 step 3 of `jump.md` is now the only
   hand-up limit.
 - A connection's origin comes from its listener (§14). On the
@@ -613,13 +665,17 @@ it. From slice B, where the two differ, this section wins.
   `MaxOriginConns` = 4 connections and `MaxOriginSurfaces` = 16
   surfaces. All origins together have at most half of `MaxUIConns` and
   of `MaxSurfaces` [choice]. So the session's own listener always has
-  16 connections and 32 surfaces, for galley's questions and hand-up.
+  16 connections and 32 surfaces, for the session's own tools and
+  hand-up.
   Surface ids cannot collide across owners (§4.1).
 
 ### 5.2 The lines in
 
 Each line is one JSON object, then LF [RFC 8259]. A line is at most
-`MaxUILine` = 131,072 bytes (§15). The envelope is the one of
+`MaxUILine` = 131,072 bytes (§15). The value follows from the size of a
+surface (`MaxSurface`, §4.3). If S14 or G20 (3) changes that size,
+`MaxUILine` changes with it. It is a bound open to discussion, not a
+hard limit (§15). The envelope is the one of
 `jump.md` §11.2: `version` is `"1.0"`, and exactly one other member,
 whose name is the type.
 
@@ -727,8 +783,12 @@ proto sends three kinds of line to an owner [G20 (5)]:
   [A2UI `renderer_to_agent.json`].
 
 The exact member names are A2UI v1.0's `renderer_to_agent.json`. Step
-B1 copies A2UI's schemas into `internal/ui/a2ui/testdata` (Apache-2.0,
-test only). A test checks each A2UI message line that proto writes,
+B1 copies A2UI's schemas into `internal/ui/a2ui/testdata` (test only).
+A `README` there gives the source URL, the commit, and the copyright
+line: "Copyright Google LLC", Apache-2.0. If A2UI has a `NOTICE` file,
+B1 copies it there too. B1 also adds a line for the schemas to
+`DEPENDENCIES.md`. mosey is Apache-2.0 too (PLAN D2), so it needs no
+second licence text. A test checks each A2UI message line that proto writes,
 `action` and `error`, against them. The `mosey_handup` and
 `mosey_origin` answer lines are mosey's own, not A2UI messages, and
 their own tests check them.
@@ -736,7 +796,8 @@ their own tests check them.
 Each connection has an out queue of at most `MaxOutQueue` bytes (§15).
 An owner that does not read fills it. proto then closes the connection,
 and its surfaces go [choice: proto must not hold unbounded memory,
-`server.md` §6.3].
+`server.md` §6.3]. The value of `MaxOutQueue` is a bound open to
+discussion, not a hard limit (§15).
 
 ### 5.5 Ownership and lifetime
 
@@ -757,7 +818,8 @@ and its surfaces go [choice: proto must not hold unbounded memory,
 
 A `SecretField` value is never in the data model [G20 (5)]. The catalog
 of version 1 has no `SecretField` (§7). It comes with the galley inbox
-(G19). The rules for it are written when that surface is specified.
+(G19), in stage two at the earliest (`docs/plans/galley-surfaces.md`).
+The rules for it are written when that surface is specified.
 
 ## 6. The action event (G20 item 5)
 
@@ -796,19 +858,18 @@ socket as a JSON line [G20 (5)].
 ## 7. The catalog, version 1
 
 The catalog grows only when a real surface needs a component (G20,
-reason). Version 1 has what the first real surface and the local
-layouts need. The first real surface is an **approval**: a program in
-the session asks the user a yes-or-no question, with a title, a text,
-a list of details, and the buttons Approve and Deny. Its group is
-`approvals`.
+reason). Version 1 has what the stage-one surfaces and the local
+layouts need. The stage-one surfaces are a **hosts list** and a
+**sessions list** (§7.1). galley's approval surface is stage two
+(`docs/plans/galley-surfaces.md`). It uses the same components.
 
 | code | component | properties (critical in bold) | used by |
 |---|---|---|---|
 | 1 | `Column` | **children**, justify, weight | all |
 | 2 | `Row` | **children**, justify, weight | all |
-| 3 | `Text` | **text**, variant (`body`, `caption`, `title`), weight | approval |
-| 4 | `Button` | **child**, **action**, variant (`default`, `primary`, `borderless`), weight | approval |
-| 5 | `List` | **children** (ids or a template), weight | approval details |
+| 3 | `Text` | **text**, variant (`body`, `caption`, `title`), weight | the hosts list, the sessions list |
+| 4 | `Button` | **child**, **action**, variant (`default`, `primary`, `borderless`), weight | a host, a session |
+| 5 | `List` | **children** (ids or a template), weight | the hosts list, the sessions list |
 | 6 | `Terminal` | **substate** (default `terminal`), weight | the local layout only |
 | 7 | `Surfaces` | **group** (`""` is the default place), frame (`bar`, `line`), weight | the local layout only |
 
@@ -823,9 +884,99 @@ a list of details, and the buttons Approve and Deny. Its group is
   by its id [G20 (2)]. In version 1 a connection has one, `terminal`.
 - There are no catalog functions in version 1. A `{"@call"}` binding
   is refused. `formatString` comes when a surface needs it.
+- **No `Tree` component.** The two lists use `List`. If they look ugly,
+  Dan reviews a `Tree` (Dan, 2026-12-11).
 - The catalog id is `"https://github.com/danielbodart/mosey/catalog/v1"`
   in JSON, and 1 in the TLV. `docs/spec/catalog.json`, made from the
   Go table by a test, is its A2UI JSON Schema form [S13 §3.2].
+
+### 7.1 The stage-one surfaces: hosts and sessions
+
+This is Dan's design of 2026-12-11. The two surfaces prove the UI work
+with mosey's own data. Stage one makes no change to galley.
+
+**The hosts list** is a local surface [G20 (1)]. It comes from this
+machine, not from a far side.
+
+- Its hosts are the literal names of the `Host` lines in `ssh_config`,
+  and the hosts in the list `$XDG_STATE_HOME/mosey/hosts`
+  (`userenv.Dirs.State`). A line with only patterns, such as `Host *`,
+  gives no host. A name in both comes once.
+- mosey adds to that list each host that it connected to. A later "add
+  a machine" writes to it too. Its form is written here at its step.
+- `localhost` comes first.
+- A click on a host opens that host's sessions list. This is also true
+  for `localhost`, so the code is the same for each host.
+
+**The sessions list** belongs to the host's server.
+
+- That host's server owns the surface. It sends it on a connection with
+  no terminal (§3.7, G20 (2)). So a real remote owner uses the wire,
+  the frame and the hop chain. Which part of the server owns the
+  surface is open. Its step writes it here first.
+- Each row holds the record that `mosey -list` prints
+  (`bootstrap.md` §9.4).
+- The surface shows its frame. The frame-off rule of §13 stays strict,
+  so a remote sessions list cannot switch its frame off. A thin `line`
+  frame is good.
+- The connection stays open. A click on a session attaches through
+  it. So each host needs one login and one agent approval.
+- **Open, to learn in the build:** how an attach uses a connection that
+  is already open. It relates to G21's jump connection, which also has
+  no terminal (`jump.md` §5).
+
+**Placement** uses the groups of G20 (8): the hosts list has the group
+`machines`, and each sessions list has the group `sessions` (§11).
+
+- On a phone, the two surfaces stack.
+- On a desktop, they are separate windows, or one sidebar window. Learn
+  which with use (Dan uses PaperWM).
+- **The look** follows herdr's `agents` sidebar: a 268 dp sidebar
+  (S9 FINDINGS §1), with the machines at the top and the sessions
+  grouped under them. Keep it simple.
+
+**Not in stage one:** "add a machine". It needs text input and the
+host-key flow (`docs/plans/gui-and-platforms.md` §3.7, the startup
+screen).
+
+**Later:** a "slick" form, in which the sessions list is data in the
+mosey protocol and the whole UI is local. Its wire form is open. Dan: a
+local look needs a data connection behind the scenes, with the whole UI
+local; a remote surface exercises the remote UI.
+
+### 7.2 The theme
+
+Styling is local only. A surface never sends a colour or a size. It
+names only a `variant` (§7). The renderer maps each component and
+variant to tokens of the theme. For example, a `Button` with the
+variant `primary` uses the button's primary tokens. The map is written
+here at its step.
+
+- **The file** is `theme.json` in the user's config directory
+  (`$XDG_CONFIG_HOME/mosey`, else `~/.config/mosey`).
+- **The format** is the JSON format of the W3C Design Tokens Community
+  Group. The colour tokens have the names of Material Design 3, for
+  example `color.primary`, `color.on-primary` and `color.surface`.
+- It holds the colours, the sizes, the spacing, the radii and the
+  fonts, on one scale, as the Tailwind-like scale of herdr and GPUI
+  does (S9 FINDINGS §3.1).
+- **The subset:** values, references to other tokens, and groups. There
+  are no expressions and no selectors. A file with another part is
+  refused. So is a reference to a token that does not exist, or a
+  cycle of references.
+- **The built-in theme** is a Go value of the same structure. It holds
+  the Dracula colours and the terminal palette, which today are Go
+  constants in `internal/gui/theme/theme.go` (G6). The file overrides
+  it.
+- **Why a file in a format of its own.** Gio has no style format:
+  `material.Theme` is a Go struct. The Go team's frozen
+  `golang.org/x/exp/shiny/widget/theme` is also only a Go struct.
+- **A watch.** moseygui watches the file, as it watches the layout file
+  (§11), and applies a change at once. A refused file keeps the theme
+  that moseygui shows. moseygui shows the error in the white bar and
+  logs it.
+- **The parser** has a fuzz target. The file is the user's own, but the
+  parser must refuse bad input with no change of state (AGENTS.md).
 
 ## 8. Provenance: the hop chain (G20 item 4)
 
@@ -934,9 +1085,20 @@ the `description` of `Button.action` and `List.children` in
 - **The local layout** is an A2UI surface on the client's machine. It
   is the file `layout.jsonl` in the user's config directory
   (`$XDG_CONFIG_HOME/mosey`, else `~/.config/mosey`), as A2UI JSON lines
-  [G18]. moseygui reads it once at start, with the same checks as the
-  socket (§5.3), the local-only components included. If it is absent or
-  refused, moseygui uses its built-in layout for the mode, and logs why.
+  [G18]. People do not write it by hand; agents do. The file lets us
+  change the layout fast, with no new build (Dan, 2026-12-11).
+  moseygui reads it at start, with the same checks as the socket
+  (§5.3), the local-only components included. If it is absent,
+  moseygui uses its built-in layout for the mode. The built-in layout
+  is a Go value of the same structure: the binary holds no layout file.
+- **The watch.** moseygui watches the layout file and the theme file
+  (§7.2), with inotify on Linux and kqueue on macOS, through
+  `golang.org/x/sys` (no new dependency). It applies a change at once.
+  A refused file keeps the layout that moseygui shows (at start, the
+  built-in one). moseygui shows the error in the white bar and logs
+  it. The watch sits behind a portable function. On another platform
+  it returns `errors.ErrUnsupported` (AGENTS.md), and moseygui reads
+  the files only at start.
 - **The modes** are `separate` and `combined` [G11, G20 (8)]. The local
   layout says which, in `mosey_mode` in its `createSurface.metadata
   .extensions`. The default is `separate` on the desktop.
@@ -961,8 +1123,8 @@ the `description` of `Button.action` and `List.children` in
   never takes the keyboard focus (§12).
 - **No click on a moving target.** Surfaces of different owners stack
   in one place. So an owner can delete or create a surface and move
-  another owner's button, for example a galley Approve, under the
-  pointer. moseygui ignores a pointer press on a surface, and gives it
+  another owner's button, for example a session in a sessions list,
+  under the pointer. moseygui ignores a pointer press on a surface, and gives it
   no focus, for `UIClickDelay` = 500 ms after the surface appears or
   its position or size changes [choice: as browsers do for permission
   prompts]. It logs each press that it ignores.
@@ -1011,7 +1173,8 @@ the `description` of `Button.action` and `List.children` in
   `Terminal`, they go to the session, as today.
 - **Elevated actions go through galley** [G20 (9)]. mosey adds no
   approval of its own. An owner that needs approval for what an action
-  does asks galley itself.
+  does asks galley itself. galley's own surfaces are stage two
+  (`docs/plans/galley-surfaces.md`).
 
 ## 13. The frame (G20 item 1)
 
@@ -1030,10 +1193,13 @@ the `description` of `Button.action` and `List.children` in
   unreadable hop chain gives root (§8). A claim never changes it
   [G20 (4)].
 - **The terminal's frame** is today's title bar, with no change in this
-  slice. Open for Dan: a program writes the OSC 666 container and remote
-  marks (`screen.md` §4.6), so mosey does not measure them. Do they keep
-  their colour once origins give a measured container? Until Dan
-  decides, they keep it.
+  slice. A program writes the OSC 666 container and far-remote marks
+  (`screen.md` §4.6), so mosey does not measure them. They are
+  information, as in other tools, and they keep their colours as today
+  (Dan, 2026-12-11). A forged mark can only add a lower colour. It can
+  never hide red: root, measured from the uid of the pty's foreground
+  process, stays the only security fact (Dan, 2026-11-16). On Linux,
+  slice D adds a measured container fact for the terminal (§14.5).
 - **Shape and place.** A layout can place and shape a frame [G20 (1)].
   `Surfaces.frame` gives the shape of the frames in that place: `bar`,
   two lines as the title bar today, or `line`, one line. In `separate`,
@@ -1139,9 +1305,33 @@ only that directory, read-only at the same path, and set `MOSEY_UI` in
 the container to the origin's socket. That is chase's spec, not this
 one.
 
+### 14.5 The namespace fact of a terminal (Linux)
+
+A terminal's container colour can come from a measurement too (Dan,
+2026-12-11). The OSC 666 marks stay information (§13).
+
+- proto compares the namespaces of the pty's foreground process with
+  its own: `/proc/<pid>/ns/mnt`, `/proc/<pid>/ns/pid` and
+  `/proc/<pid>/ns/user`.
+- A different namespace sets the container colour, also when no
+  program wrote a mark. A mark then adds its name as a label.
+- macOS has no namespaces. There the mark stays information only. The
+  check sits in a `_linux.go` file behind a portable function, and the
+  `_other.go` returns `errors.ErrUnsupported` (AGENTS.md).
+- If proto's Landlock sandbox blocks the read of `/proc/<pid>/ns`, the
+  step stops and tells Dan.
+- How the fact goes to the client is open. Its step writes it in
+  `screen.md` first.
+
 ---
 
 ## 15. Constants
+
+**Every [choice] value is a bound open to discussion, not a locked
+decision** (Dan, 2026-12-11). An agent that hits one stops and tells
+Dan. It does not work around the bound. A [derived] value follows the
+values that it cites. An [S14] value has no number until Dan sets it
+from spike S14 (§3.9).
 
 | name | value | where | provenance |
 |---|---|---|---|
@@ -1152,8 +1342,8 @@ one.
 | `MaxSubStates` | 8 | layers | [choice] §3.2 |
 | `room.Burst` | 18,747 B; 18,235 B with `jumped` | ssp | [derived] §3.5 |
 | `room.Fragment` | 1,152 B; 1,120 B with `jumped` | ssp | [derived] §3.5 |
-| `UIHold` | 1 s | layers | [choice] §3.5 |
-| `UIStarve` | 250 ms | layers | [choice] §3.5 |
+| `UIHold` | to measure in S14 | layers | [S14] §3.5, §3.9 |
+| `UIStarve` | to measure in S14 | layers | [S14] §3.5, §3.9 |
 | `MaxSurface` | 16,384 B: one create record body | ui, proto | [G20 (3)]; [M], to measure, §4.3 |
 | `MaxSurfaces` | 64 in a session | proto, client | [choice: S13 `a2ui/catalog.go`] |
 | `MaxConnSurfaces` | 16 for one connection | proto | [choice] |
@@ -1171,13 +1361,13 @@ one.
 | `MaxKeys` | 16 in `mosey_keys` | ui | [choice] |
 | `MaxHops` | 8 | ui | [choice: G21 allows one jump host; 8 leaves room for claims] |
 | `MaxHopName` | 64 B | ui | [choice: as `MaxID`] |
-| `MaxUIConns` | 32 | proto | [choice] §5.1 |
-| `MaxUILine` | 131,072 B | uisock | [choice: compact JSON with no needless escape takes at most about 6 bytes for one TLV byte (`false,` in an array), so a `MaxSurface` surface is at most about 98,304 B of JSON, plus the envelope; then rounded up to a power of two. JSON with white space or needless escapes can be longer, and is then a framing error (§5.3)] |
+| `MaxUIConns` | 32 | proto | [choice] §5.1. A bound open to discussion, not a hard limit; origins have at most half |
+| `MaxUILine` | 131,072 B | uisock | [choice: compact JSON with no needless escape takes at most about 6 bytes for one TLV byte (`false,` in an array), so a `MaxSurface` surface is at most about 98,304 B of JSON, plus the envelope; then rounded up to a power of two. JSON with white space or needless escapes can be longer, and is then a framing error (§5.3)]. It follows `MaxSurface`: if S14 or G20 (3) changes the size of a surface, it changes too. A bound open to discussion, not a hard limit |
 | `MaxHandupLine` | 8192 B | handup | [derived] `jump.md` §11.2 |
-| `MaxOutQueue` | 262,144 B for one connection | proto | [choice: it holds at least two of the largest action lines with `sendDataModel`, about 6 × `MaxSurface` each] |
+| `MaxOutQueue` | 262,144 B for one connection | proto | [choice: it holds at least two of the largest action lines with `sendDataModel`, about 6 × `MaxSurface` each]. A bound open to discussion, not a hard limit |
 | action event | at most `MaxKeyEvent` = 4096 B | userinput | `ssp.md` §10.1 |
 | `MaxOrigins` | 16 in a session | proto, spawner | [choice] |
-| `EchoSlack` | max(5 ms, 5 %) | e2e | [choice] §3.9 |
+| the gate's thresholds | to set by Dan from S14 | e2e | [S14] §3.9 |
 | `UIClickDelay` | 500 ms | moseygui | [choice] §11 |
 
 proto's memory for the UI is bounded by these [derived]:
@@ -1200,6 +1390,9 @@ controls.
 ## 16. Tests (all slices)
 
 Each test name says what is true.
+
+**Spike S14** has no test in the root module. It measures; it does not
+pass or fail (§3.9).
 
 **Slice A**
 
@@ -1226,7 +1419,8 @@ Each test name says what is true.
 - `handshake`, `transport`: the features `layers` and `ui` are offered
   and answered as the intersection; `ui` is never answered without
   `layers`.
-- `e2e`: `TestTheContainerKeepsKeyEchoLatency` (§3.9), runs 1 and 2.
+- `e2e`: `TestTheContainerKeepsKeyEchoLatency` (§3.9), runs 1 and 2,
+  with the thresholds that Dan set from S14.
 
 **Slice B**
 
@@ -1270,7 +1464,20 @@ Each test name says what is true.
   surface cannot bind a layout key; no keys without the focus), clicks
   (a press in the `UIClickDelay` after a surface appears or moves does
   nothing and gives no focus; after a `Button` press the focus goes
-  back), and a fuzz target for `mosey_keys` and the layout file.
+  back), and a fuzz target for `mosey_keys` and the layout file. A
+  changed layout file applies at once; a refused one keeps the layout
+  that shows and puts the error in the white bar (§11).
+- `gui/theme`: a fuzz target for the theme file: a refused file changes
+  no state, and a reference cycle is refused. A changed theme file
+  applies at once; a refused one keeps the theme that shows (§7.2).
+- The hosts list (§7.1): the hosts are the literal `Host` names of
+  `ssh_config` and the names in `$XDG_STATE_HOME/mosey/hosts`, each
+  once; `Host *` gives no host; `localhost` is first. The hosts file's
+  parser has a fuzz target.
+- The sessions list (§7.1): a server sends it on a connection with no
+  terminal, each row holds the record of `mosey -list`, and its frame
+  shows. The tests of the attach through the open connection are
+  written when that open item is decided.
 - `gui/frame`: a claim never changes the colour; a root hop always
   makes the frame red; an unreadable hop chain shows the hops before
   the unknown one, the mark "unknown hop" and the root colour; the
@@ -1280,15 +1487,17 @@ Each test name says what is true.
   bar's fuzz targets do, and no hop name makes a separator or a
   tick.
 - The harness (`scripts/gui-smoke.sh`), in both modes: a test owner
-  creates an approval surface; the key log shows
+  creates a surface with a `Text`, a `List` and two `Button`s; the key
+  log shows
   `surface shown id= group= place= mode=`, `frame hops= claims= kind=
-  colour=` and `surface focus id=`; a click on Approve gives the
+  colour=` and `surface focus id=`; a click on a button gives the
   owner an `action` line; the surface goes when the owner closes. In
   `separate`, `swaymsg get_tree` finds the surface's window. In
   `combined`, it finds one window.
 - The test owner is `internal/testkit/uiowner`, a small Go program that
   the harness builds. It writes JSON lines to `MOSEY_UI` and prints the
-  lines it reads.
+  lines it reads. It is for tests only. The stage-one surfaces are the
+  hosts list and the sessions list (§7.1).
 
 **Slice D**
 
@@ -1300,6 +1509,9 @@ Each test name says what is true.
   `TestAProcessInAnOriginCannotPassAsTheUserInAHandup`,
   `TestAnOriginCannotUseTheSessionsOwnLimits`.
 - `ipc`: the fuzz target covers `Origin` and `OriginReady`.
+- `server` (Linux): the namespace fact (§14.5): a foreground process in
+  another mount, pid or user namespace sets the container colour with
+  no mark, and a process in proto's own namespaces sets none.
 - `ui/a2ui`: the line fuzz target covers `mosey_origin`: a refused
   request makes no origin and changes no state, as handup's
   `FuzzParseRequest` does for hand-up.

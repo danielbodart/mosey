@@ -557,6 +557,11 @@ in it is a nested client, and without its mark the tab stays local. A
 forged remote mark can only make a tab purple. The terminal puts root
 above it (§8.8), so it cannot hide red.
 
+The container and remote marks are information, as in other tools, and
+they keep their colours (Dan, 2026-12-11). On Linux, G20 slice D adds a
+measured fact: proto sets the container colour when the pty's foreground
+process is in another namespace (`ui.md` §14.5).
+
 **`FarRemote`** must pass `ValidContainerValue`, the same rule as a
 container name.
 
