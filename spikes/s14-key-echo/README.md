@@ -72,3 +72,31 @@ summary gives their number.
   mode. At the end of stdin, it sends Ctrl-D to the command. An
   interactive shell can miss this Ctrl-D while it starts, and then
   keygaps waits. Use a terminal for real recordings.
+
+## The measurement
+
+The packages are:
+
+- `ssp`: a copy of `internal/ssp` with the fit hook of `ui.md` §3.5.
+  `ssp/doc.go` lists each difference from production.
+- `layers`: a toy of the container, with the fit and the hold.
+- `sim`: the datagram path with the rate limit, the echo server, the
+  typists, the workloads, the runs and the tables.
+
+`go test ./...` runs the unit tests and a short smoke run.
+
+### Run the full sweep
+
+1. Put recordings in `recordings/`, if you have them. Without them,
+   the sweep uses the log-normal typist only.
+2. Run the sweep:
+
+   ```sh
+   cd spikes/s14-key-echo
+   S14_FULL=1 mise exec -- go test ./sim -run TestSweep -timeout 0
+   ```
+
+3. Read `results/sweep.md`. `results/sweep.csv` has every number.
+
+The sweep takes about 1.5 hours on 24 CPUs. For a smaller trial, set
+`S14_SEEDS`, `S14_MINUTES` and `S14_OUT`.
