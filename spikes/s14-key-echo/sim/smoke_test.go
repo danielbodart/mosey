@@ -16,12 +16,12 @@ func TestSmoke(t *testing.T) {
 	profiles := []netsim.Profile{netsim.LAN(), netsim.HotelWifi()}
 	for _, p := range profiles {
 		for _, rate := range []int{0, 1_000_000} {
-			for _, d := range []Design{Terminal, SharedNoFit, SharedFit, Separate} {
+			for _, d := range sweepDesigns {
 				for _, wl := range Workloads {
 					if d == Terminal && wl != None && wl != Flood {
 						continue
 					}
-					cfg := Config{Profile: p, Rate: rate, Design: d, Hold: 500 * time.Millisecond, Starve: 5 * time.Second,
+					cfg := Config{Profile: p, Rate: rate, Design: d, Hold: Reference.Hold, Starve: Reference.Starve,
 						Workload: wl, Typist: LogNormal, Seed: 1, Duration: time.Minute}
 					t.Run(fmt.Sprintf("%s/%d/%s/%s", p.Name, rate, d, wl), func(t *testing.T) {
 						t.Parallel()
@@ -59,6 +59,6 @@ func checkSmoke(t *testing.T, cfg Config, res Result) {
 		t.Errorf("the client held none of %d surface changes", res.UIChanges)
 	}
 	s := summarise(res.Keys, func(k Key) bool { return !k.Outage })
-	t.Logf("keys %d p50 %v p95 %v p99 %v; ui %d/%d; down %d B, up %d B, dropped %d; %+v big %d starved %d",
-		s.n, s.p50, s.p95, s.p99, res.UIHeld, res.UIChanges, res.DownBytes, res.UpBytes, res.Dropped, res.Server, res.Big, res.Starved)
+	t.Logf("keys %d p50 %v p95 %v p99 %v; in flight %d, collisions %d/%d; ui %d/%d; down %d B, up %d B, dropped %d; %+v",
+		s.n, s.p50, s.p95, s.p99, inFlight(res.Keys), res.Collisions, res.BigChanges, res.UIHeld, res.UIChanges, res.DownBytes, res.UpBytes, res.Dropped, res.Server)
 }

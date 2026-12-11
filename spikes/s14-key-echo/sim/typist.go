@@ -70,24 +70,44 @@ type draw struct {
 	letters, enter, backsp int
 }
 
-// recordedTypist replays the gaps and the sizes of the reads of a
-// recording, drawn from its empirical distribution with the run's seed:
-// each read is a gap and its read, taken together, so a dictated burst
-// keeps the gap that came before it.
+// The block resampling of a recording [D]. A gap of at least RunBreak
+// ends a run of reads: a phrase of dictation, or a burst of typing. Both
+// recordings keep their gaps inside a phrase or a word far below it
+// (dictation's p95 gap is 481 ms, typing's 783 ms), and their pauses
+// above it. A gap over MaxPause is time away from the keyboard, as
+// keygaps' own summary takes it, and is left out.
+const (
+	RunBreak = time.Second
+	MaxPause = 30 * time.Second
+)
+
+// recordedTypist replays a recording by blocks: it draws a whole run of
+// reads, with its gaps and its sizes in order, then a pause from the
+// recording's pauses, then another run, each drawn with the run's seed.
+// Drawing each gap alone would mix the 14 ms gaps inside a dictated
+// phrase with the pauses between phrases, and lose the phrases.
 type recordedTypist struct {
-	r     *rand.Rand
-	draws []draw
-	i     int
+	r      *rand.Rand
+	runs   [][]draw
+	pauses []time.Duration
+	run    []draw
+	i      int
 }
 
 // Recorded is a typist from the reads of keygaps recordings. A read of N
-// printable runes is N bytes in one read, as dictation sends them.
+// printable runes is N bytes in one read, as dictation would send them.
 func Recorded(name string, reads [][]keygaps.Read) (TypistSource, error) {
-	var draws []draw
+	var runs [][]draw
+	var pauses []time.Duration
 	for _, rs := range reads {
-		for i := 1; i < len(rs); i++ {
+		var run []draw
+		for i := range rs {
 			c := rs[i].Counts
-			d := draw{gap: rs[i].At - rs[i-1].At, enter: c.Enter, backsp: c.Backspace}
+			d := draw{enter: c.Enter, backsp: c.Backspace}
+			if i > 0 {
+				// The first read of a recording starts its first run.
+				d.gap = rs[i].At - rs[i-1].At
+			}
 			// A printable rune is one byte, as dictation sends them; an
 			// escape sequence, a pasted byte and any other key are typed as
 			// one letter each: the echo server writes each at the cursor,
@@ -100,19 +120,42 @@ func Recorded(name string, reads [][]keygaps.Read) (TypistSource, error) {
 			if d.gap < 0 {
 				continue
 			}
-			draws = append(draws, d)
+			if d.gap >= RunBreak {
+				if len(run) > 0 {
+					runs = append(runs, run)
+				}
+				run = nil
+				if d.gap <= MaxPause {
+					pauses = append(pauses, d.gap)
+				}
+				d.gap = 0 // the run's first read follows its pause
+			}
+			run = append(run, d)
+		}
+		if len(run) > 0 {
+			runs = append(runs, run)
 		}
 	}
-	if len(draws) == 0 {
-		return TypistSource{}, fmt.Errorf("recordings %s: no gaps between reads", name)
+	if len(runs) == 0 {
+		return TypistSource{}, fmt.Errorf("recordings %s: no reads", name)
+	}
+	if len(pauses) == 0 {
+		pauses = []time.Duration{RunBreak}
 	}
 	return TypistSource{Name: name, New: func(seed uint64) Typist {
-		return &recordedTypist{r: rand.New(rand.NewPCG(seed, 0x726563)), draws: draws}
+		return &recordedTypist{r: rand.New(rand.NewPCG(seed, 0x726563)), runs: runs, pauses: pauses}
 	}}, nil
 }
 
 func (t *recordedTypist) Next() (time.Duration, []byte) {
-	d := t.draws[t.r.IntN(len(t.draws))]
+	var gap time.Duration
+	if len(t.run) == 0 {
+		t.run = t.runs[t.r.IntN(len(t.runs))]
+		gap = t.pauses[t.r.IntN(len(t.pauses))]
+	}
+	d := t.run[0]
+	t.run = t.run[1:]
+	gap += d.gap
 	var b []byte
 	for range d.backsp {
 		b = append(b, keyBackspace)
@@ -124,7 +167,7 @@ func (t *recordedTypist) Next() (time.Duration, []byte) {
 	for range d.enter {
 		b = append(b, keyEnter)
 	}
-	return d.gap, b
+	return gap, b
 }
 
 // LoadRecordings reads every recordings/*.tsv under dir, one typist for

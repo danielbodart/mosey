@@ -53,9 +53,37 @@ func TestARecordedTypistReplaysAReadOfManyRunesAsOneBurst(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gap, keys := src.New(1).Next()
+	ty := src.New(1)
+	ty.Next() // the run's first read, after a pause
+	gap, keys := ty.Next()
 	if gap != 200*time.Millisecond || len(keys) != 12 {
 		t.Errorf("got a gap of %v and %d bytes, want 200ms and 12", gap, len(keys))
+	}
+}
+
+func TestARecordedTypistKeepsEachPhraseWholeAndDrawsThePausesBetween(t *testing.T) {
+	ms := time.Millisecond
+	one := keygaps.Counts{Printable: 1}
+	reads := []keygaps.Read{
+		{At: 0, Bytes: 1, Counts: one},
+		{At: 14 * ms, Bytes: 1, Counts: one},
+		{At: 28 * ms, Bytes: 1, Counts: one},
+		{At: 2028 * ms, Bytes: 1, Counts: one}, // a 2 s pause, then a phrase
+		{At: 2042 * ms, Bytes: 1, Counts: one},
+		{At: 2056 * ms, Bytes: 1, Counts: one},
+		{At: 2070 * ms, Bytes: 1, Counts: one},
+		{At: 99999 * ms, Bytes: 1, Counts: one}, // away: no pause drawn from it
+	}
+	src, err := Recorded("test", [][]keygaps.Read{reads})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ty := src.New(3)
+	for range 1000 {
+		gap, _ := ty.Next()
+		if gap != 14*ms && gap != 2*time.Second {
+			t.Fatalf("a gap of %v: want 14 ms inside a phrase, or the 2 s pause before one", gap)
+		}
 	}
 }
 
