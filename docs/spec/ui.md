@@ -142,6 +142,11 @@ works, then galley becomes a client of it (Dan, 2026-12-11).
 
 ## 3. The container (G20 items 2, 3 and 12)
 
+> **Under rewrite (G20 (i), Dan, 2026-12-11).** The UI goes on its own
+> SSP instance, on its own D15 channel, not in a container on the
+> terminal's channel. The fit, the hold, `UIHold` and `UIStarve` go.
+> This section changes after spike S14's findings. Do not build from it.
+
 ### 3.1 Sub-states
 
 SSP syncs any `ssp.State` (`ssp.md` §1). The object from the server to
