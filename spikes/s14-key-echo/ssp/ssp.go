@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 )
 
 // State is an object SSP can synchronise. S is the concrete type, so an
@@ -79,6 +80,11 @@ type Config struct {
 	// talked into it. A connection through a jump host is never local
 	// (ssp.md §6.2.1): the server sees the jump host's address.
 	Local bool
+	// FragmentGap, if not zero, paces each transmission at one fragment
+	// per FragmentGap in place of Burst fragments per frame interval. It
+	// is spike S14's separate-paced design, for the UI channel's sender
+	// only; production has no such field.
+	FragmentGap time.Duration
 }
 
 // ErrProtocol is what Run's error wraps when the peer broke a rule of the

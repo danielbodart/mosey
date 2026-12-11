@@ -59,8 +59,10 @@ type Endpoint[L State[L], R State[R]] struct {
 	// it; production has no fit yet.
 	fitIdle  bool
 	fitRetry time.Time
-	// counts is the spike's instrumentation (Counts).
-	counts Counts
+	// counts is the spike's instrumentation (Counts), and onInstruction
+	// its hook on each new instruction (OnInstruction).
+	counts        Counts
+	onInstruction func(to L, fragments int)
 
 	// The receiver (§7.3).
 
@@ -576,6 +578,9 @@ func (e *Endpoint[L, R]) make() error {
 	if count > 1 {
 		e.counts.MultiFragment++
 	}
+	if e.onInstruction != nil {
+		e.onInstruction(e.sent[to], count)
+	}
 	e.nextID++
 	return nil
 }
@@ -589,7 +594,12 @@ func (e *Endpoint[L, R]) transmit(now time.Time) {
 // burst sends the transmission's next Burst fragments.
 func (e *Endpoint[L, R]) burst(now time.Time) {
 	in := e.instr
-	end := min(e.tx.next+Burst, in.count)
+	n, interval := Burst, e.rtt.frameInterval()
+	if e.cfg.FragmentGap > 0 {
+		// S14: separate-paced spreads the fragments out (Config.FragmentGap).
+		n, interval = 1, e.cfg.FragmentGap
+	}
+	end := min(e.tx.next+n, in.count)
 	for i := e.tx.next; i < end; i++ {
 		chunk := in.bytes[i*e.lim.chunk : min((i+1)*e.lim.chunk, len(in.bytes))]
 		e.emit(now, &fragment{id: in.id, index: uint16(i), count: uint16(in.count), chunk: chunk})
@@ -600,7 +610,7 @@ func (e *Endpoint[L, R]) burst(now time.Time) {
 		e.lastData = now
 		return
 	}
-	e.tx.at = now.Add(e.rtt.frameInterval())
+	e.tx.at = now.Add(interval)
 }
 
 // emit queues one datagram carrying frag, or an ack if frag is nil. Every
@@ -712,4 +722,15 @@ func (e *Endpoint[L, R]) Counts() Counts {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.counts
+}
+
+// OnInstruction sets f, which the endpoint calls each time it makes a new
+// instruction, just before its first fragment goes, with the version it
+// carries the peer to and its fragment count. f runs with the endpoint's
+// lock held: it must not call the endpoint, and must not change to. Call
+// it before Run. It is the spike's instrumentation; production has none.
+func (e *Endpoint[L, R]) OnInstruction(f func(to L, fragments int)) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.onInstruction = f
 }

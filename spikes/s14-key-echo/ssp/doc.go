@@ -41,8 +41,12 @@
 //     send: a fit that adds nothing mints nothing and waits for the next
 //     ack, the next Set or its retry time (nextWake wakes then); a fit
 //     that leaves part of pending sets changeAt again at once.
-//   - endpoint.go counts what the sender did (Counts), and Room exports
-//     the endpoint's Room, for the spike's measures.
+//   - endpoint.go counts what the sender did (Counts), calls a hook on
+//     each new instruction (OnInstruction), and Room exports the
+//     endpoint's Room, for the spike's measures.
+//   - Config.FragmentGap, when set, makes burst send one fragment per
+//     gap in place of Burst per frame interval: the separate-paced
+//     design, which only the UI channel's sender uses.
 //
 // Everything else, the timing, chaff, padding, fragments and the window,
 // is production's, so that the spike's numbers mean something for
