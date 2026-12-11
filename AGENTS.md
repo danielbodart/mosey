@@ -96,3 +96,8 @@ owner calls `os.Getuid` itself, because the kernel gives the other side.
 Trunk-based: commit to `trunk`, in small commits that each pass
 `mise run check`. Every green commit on trunk is a release (D10). Don't
 rewrite history that is already on trunk.
+
+A commit that changes only `.md` files needs no `mise run check`. No test
+reads a `.md` file, and CI starts no run for such a push either
+(`paths-ignore` in `ci.yml`). A commit that changes any other file, even
+in `docs/`, runs the check.

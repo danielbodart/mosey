@@ -1,9 +1,15 @@
 name: CI
 
 on:
+  # A push or pull request that changes only Markdown starts no run (Dan,
+  # 2026-12-11): no test reads a .md file, and no binary embeds one. GitHub looks at every file of the push, so a push
+  # with one code change among the .md files still runs everything. A
+  # skipped push cancels no running test, since it starts no run.
   push:
     branches: [trunk]
+    paths-ignore: ['**.md']
   pull_request:
+    paths-ignore: ['**.md']
   # A dispatch is checked and built as a push is; `release` releases even if
   # nothing a release is built from (scripts/release-due.sh) changed since
   # the last release.
