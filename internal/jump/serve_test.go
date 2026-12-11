@@ -353,3 +353,30 @@ func TestADatagramForAFlowThatIsNotOpenIsDroppedAndCounted(t *testing.T) {
 		}
 	})
 }
+
+// The flow is open from the ACCEPT on (jump.md §4.5), and the mux sends
+// the ACCEPT when Accept returns, before Serve runs. So a datagram that
+// comes after Accept returns reaches the socket even if Serve has not run
+// yet: the test calls Accept alone and never runs Serve. CI once saw the
+// client's first datagram dropped as for no flow, because the flow was
+// opened only in Serve.
+func TestAFlowIsOpenWhenAcceptReturnsBeforeServeRuns(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		defer r.stop()
+		const id = 2
+		if _, err := r.sv.Accept(t.Context(), channel.Request{Type: channel.TypeDirectUDP, Host: "b", Port: 60001, Stream: id}); err != nil {
+			t.Fatal(err)
+		}
+		r.client.SendDatagram(id, []byte("first"))
+		synctest.Wait()
+		select {
+		case got := <-r.sock(0).written:
+			if string(got) != "first" {
+				t.Errorf("the flow's socket got %q", got)
+			}
+		default:
+			t.Errorf("the first datagram did not reach the flow's socket; NoFlow is %d", r.sv.Stats().NoFlow)
+		}
+	})
+}

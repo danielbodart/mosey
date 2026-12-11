@@ -84,8 +84,12 @@ func TestAClientOpenedStreamCarriesItsDestinationAndTheAddressBack(t *testing.T)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := <-seen; got != toB {
-			t.Errorf("the owner saw %+v, want %+v", got, toB)
+		// The owner is told the stream's id too, so that a flow can be
+		// ready before the ACCEPT (jump.md §4.5).
+		want := toB
+		want.Stream = s.ID()
+		if got := <-seen; got != want {
+			t.Errorf("the owner saw %+v, want %+v", got, want)
 		}
 		if s.ID()%2 != 0 || s.Reached() != bAddr || s.Host() != toB.Host || s.Port() != toB.Port {
 			t.Errorf("stream %d reached %v for %s:%d", s.ID(), s.Reached(), s.Host(), s.Port())

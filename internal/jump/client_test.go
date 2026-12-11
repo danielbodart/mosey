@@ -383,6 +383,11 @@ func TestTheFlowGoesToTheAddressThatTheSSHStreamReached(t *testing.T) {
 		w.mu.Lock()
 		reqs := append([]channel.Request(nil), w.requests...)
 		w.mu.Unlock()
+		// The stream ids are the mux's to choose; the destinations are
+		// what counts.
+		for i := range reqs {
+			reqs[i].Stream = 0
+		}
 		want := []channel.Request{
 			{Type: channel.TypeDirectTCP, Host: "b.internal", Port: 22},
 			{Type: channel.TypeDirectUDP, Host: bIP.String(), Port: bAddr.Port()},

@@ -66,6 +66,12 @@ type Request struct {
 	Type uint8
 	Host string
 	Port uint16
+	// Stream is the id of the stream the peer opened, which an Accept is
+	// given so that it can make ready what the peer may use as soon as
+	// the ACCEPT arrives: a direct-udp flow, named by the id's low 16
+	// bits, is open from the ACCEPT on (jump.md §4.5), and Serve may run
+	// after the peer's first datagram. Open ignores it.
+	Stream uint32
 }
 
 // Accepted is an owner's yes to a stream the peer opened.
@@ -464,7 +470,7 @@ func (m *Mux) onOpen(f Frame) {
 		m.send(Frame{Stream: f.Stream, Op: OpReset, Reason: ReasonLimit})
 		return
 	}
-	r := Request{Type: f.Type, Host: f.Host, Port: f.Port}
+	r := Request{Type: f.Type, Host: f.Host, Port: f.Port, Stream: f.Stream}
 	s := m.newStream(f.Stream, r, stateAccepting)
 	s.peerLimit = uint64(f.Window)
 	ctx := m.ctx

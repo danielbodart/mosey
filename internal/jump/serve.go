@@ -142,9 +142,39 @@ func (sv *Server) Accept(ctx context.Context, r channel.Request) (channel.Accept
 			sv.releaseFlow()
 			return channel.Accepted{}, err
 		}
-		return channel.Accepted{Serve: func(s *channel.Stream) { sv.serveFlow(s, d.Conn) }, Reached: d.Reached}, nil
+		// The flow is open from the ACCEPT on (jump.md §4.5), and the
+		// mux sends the ACCEPT before Serve runs: the client may send a
+		// datagram at once, and Run must find the flow when it comes.
+		id := uint16(r.Stream)
+		f := &flow{sock: d.Conn}
+		if !sv.openFlow(id, f) {
+			return channel.Accepted{}, channel.ErrRefused
+		}
+		return channel.Accepted{Serve: func(s *channel.Stream) { sv.serveFlow(s, id, f) }, Reached: d.Reached}, nil
 	}
 	return channel.Accepted{}, channel.ErrRefused
+}
+
+// openFlow puts f in the map under id, where Run finds it. Once the
+// carrier has ended it closes f's socket and gives back its place instead,
+// and says no. A flow already under id is one whose stream has ended but
+// whose serveFlow has not yet taken it out: the mux refuses an OPEN with
+// the bits of a live flow (jump.md §4.5), so f replaces it, and that
+// serveFlow takes out only its own.
+func (sv *Server) openFlow(id uint16, f *flow) bool {
+	sv.mu.Lock()
+	if sv.stopped {
+		sv.flowsUsed--
+		sv.mu.Unlock()
+		f.sock.Close()
+		return false
+	}
+	if sv.flows == nil {
+		sv.flows = map[uint16]*flow{}
+	}
+	sv.flows[id] = f
+	sv.mu.Unlock()
+	return true
 }
 
 func (sv *Server) reserveFlow() bool {
@@ -163,27 +193,23 @@ func (sv *Server) releaseFlow() {
 	sv.flowsUsed--
 }
 
-// serveFlow runs one flow for its stream's life (jump.md §4.5): the flow
-// is open from here until a FIN or a RESET from either side, or the end of
+// serveFlow runs one flow, which Accept opened, for its stream's life
+// (jump.md §4.5): until a FIN or a RESET from either side, or the end of
 // the carrier, and then its socket is closed. The stream itself carries no
 // bytes.
-func (sv *Server) serveFlow(s *channel.Stream, sock io.ReadWriteCloser) {
-	id := uint16(s.ID())
-	f := &flow{sock: sock}
+func (sv *Server) serveFlow(s *channel.Stream, id uint16, f *flow) {
+	sock := f.sock
 	sv.mu.Lock()
-	if sv.stopped || sv.flows[id] != nil {
-		// Stopped: the carrier has ended. A live flow with the same id
-		// cannot be: the mux refuses its OPEN.
+	if sv.flows[id] != f {
+		// The carrier ended after Accept, and stop closed the socket; a
+		// later flow with the same id cannot replace this one while its
+		// stream is live.
 		sv.flowsUsed--
 		sv.mu.Unlock()
 		sock.Close()
 		s.Close()
 		return
 	}
-	if sv.flows == nil {
-		sv.flows = map[uint16]*flow{}
-	}
-	sv.flows[id] = f
 	sv.mu.Unlock()
 	sv.log().Info("a flow is open", "flow", id, "to", s.Reached())
 

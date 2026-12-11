@@ -308,7 +308,7 @@ func TestAStreamReachesItsDestinationAndTheAcceptCarriesTheAddress(t *testing.T)
 		if s.Reached() != fwdReached {
 			t.Errorf("the ACCEPT says %v, not %v", s.Reached(), fwdReached)
 		}
-		if got := rig.requests(); len(got) != 1 || got[0] != (channel.Request{Type: channel.TypeDirectTCP, Host: "b.example", Port: 22}) {
+		if got := rig.requests(); len(got) != 1 || got[0] != (channel.Request{Type: channel.TypeDirectTCP, Host: "b.example", Port: 22, Stream: s.ID()}) {
 			t.Errorf("Forward was asked for %+v", got)
 		}
 		want := "SSH-2.0-B\r\n" + "hello, B"

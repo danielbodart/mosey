@@ -88,6 +88,11 @@ func TestThroughAJumpHostKnownHostsIsCheckedByTheHostNameAndPort(t *testing.T) {
 		t.Errorf("Reached is %v, want the address A's ACCEPT carried", got)
 	}
 	mu.Lock()
+	// The stream's id is the mux's to choose; the destination is what
+	// counts.
+	for i := range asked {
+		asked[i].Stream = 0
+	}
 	if len(asked) != 1 || asked[0] != (channel.Request{Type: channel.TypeDirectTCP, Host: "b.internal", Port: 2222}) {
 		t.Errorf("A was asked for %+v", asked)
 	}
