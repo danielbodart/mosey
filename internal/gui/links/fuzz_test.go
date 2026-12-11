@@ -95,6 +95,9 @@ func FuzzDetect(f *testing.F) {
 	f.Fuzz(func(t *testing.T, b []byte, link string) {
 		link = screen.SanitizeLink(link)
 		row := cells(b, link)
+		// A screen row has at most screen.MaxCols cells (the grid refuses
+		// wider), so a longer input shows nothing new and only costs time.
+		row = row[:min(len(row), screen.MaxCols)]
 		found := Detect(row)
 		prev := 0
 		for _, l := range found {
@@ -113,9 +116,23 @@ func FuzzDetect(f *testing.F) {
 				t.Fatalf("Detect gives %+v, which is not an openable plain-text link", l)
 			}
 		}
-		for x := -1; x <= len(row); x++ {
-			l, ok := At(row, x)
-			if !ok {
+		for _, x := range []int{-1, len(row)} {
+			if l, ok := At(row, x); ok {
+				t.Fatalf("At(%d) gives %+v outside a row of %d", x, l, len(row))
+			}
+		}
+		// At costs one Detect, which is linear in the row. Call it once
+		// per column and compare the results, so that the check is
+		// quadratic in the row. Calling At again for each column of each
+		// range was cubic: a 860-byte URL row took over 10 s on CI, and
+		// the fuzzer killed the worker (nightly run 48601799948).
+		at := make([]Link, len(row))
+		has := make([]bool, len(row))
+		for x := range row {
+			at[x], has[x] = At(row, x)
+		}
+		for x, l := range at {
+			if !has[x] {
 				continue
 			}
 			if l.Start > x || x >= l.End || l.Start < 0 || l.End > len(row) {
@@ -127,8 +144,8 @@ func FuzzDetect(f *testing.F) {
 			// The window underlines the range that At gives, so a
 			// click anywhere in it must open the same link.
 			for y := l.Start; y < l.End; y++ {
-				if m, ok := At(row, y); !ok || m != l {
-					t.Fatalf("At(%d) gives %+v, but At(%d) gives %+v, %v", x, l, y, m, ok)
+				if !has[y] || at[y] != l {
+					t.Fatalf("At(%d) gives %+v, but At(%d) gives %+v, %v", x, l, y, at[y], has[y])
 				}
 			}
 		}

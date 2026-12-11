@@ -1,6 +1,7 @@
 package links
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/danielbodart/mosey/internal/screen"
@@ -205,6 +206,20 @@ func TestAtOutsideTheRowHasNoLink(t *testing.T) {
 	}
 	if _, ok := At(cells, 0); !ok {
 		t.Error("At(0) has no link")
+	}
+}
+
+// A URL can fill a row as wide as the screen allows. Every column of it
+// gives the same link, so the underline and a click agree. This is the
+// shape of the input that hung FuzzDetect (nightly run 48601799948).
+func TestEveryColumnOfAFullWidthURLGivesTheSameLink(t *testing.T) {
+	text := "http://" + strings.Repeat("K", screen.MaxCols-11) + "00:0"
+	cells := row(text)
+	want := Link{URL: text, Start: 0, End: screen.MaxCols}
+	for x := range cells {
+		if l, ok := At(cells, x); !ok || l != want {
+			t.Fatalf("At(%d) = %+v, %v, want %+v", x, l, ok, want)
+		}
 	}
 }
 
