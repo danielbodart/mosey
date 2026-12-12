@@ -32,6 +32,12 @@ var (
 	// UTF-8 then LF, a duplicate member, not the envelope, or a body
 	// outside its message's grammar.
 	ErrInvalid = errors.New("uisock: invalid message")
+	// ErrNotJSON is the part of ErrInvalid that is a framing error: a
+	// line that is not one line of UTF-8 JSON. proto closes the
+	// connection after it, because the next line boundary is not sure
+	// (ui.md §5.3). It wraps ErrInvalid, so its error line has the code
+	// "invalid".
+	ErrNotJSON = fmt.Errorf("%w: not one line of JSON in UTF-8", ErrInvalid)
 	// ErrUnsupported is a valid line of a message type that its reader
 	// does not take.
 	ErrUnsupported = errors.New("uisock: unsupported message")
@@ -95,7 +101,8 @@ type Envelope struct {
 // jump.md §11.2): at most MaxUILine bytes, one line that ends in LF,
 // UTF-8, one valid JSON object with no duplicate member at any depth,
 // version "1.0", and exactly one other member, whose name is the type.
-// Every refusal is ErrTooLong or ErrInvalid; it never changes line. It
+// Every refusal is ErrTooLong or ErrInvalid, and a line that is not one
+// line of UTF-8 JSON is also ErrNotJSON; it never changes line. It
 // does not judge the type: the reader that owns a type checks its body,
 // and refuses a type it does not take with ErrUnsupported.
 func ParseEnvelope(line []byte) (Envelope, error) {
@@ -104,12 +111,12 @@ func ParseEnvelope(line []byte) (Envelope, error) {
 	}
 	b, ok := bytes.CutSuffix(line, []byte{'\n'})
 	if !ok || bytes.IndexByte(b, '\n') >= 0 {
-		return Envelope{}, fmt.Errorf("%w: not one line", ErrInvalid)
+		return Envelope{}, fmt.Errorf("%w: not one line", ErrNotJSON)
 	}
 	// encoding/json would read invalid UTF-8 inside a string as U+FFFD;
 	// RFC 8259 §8.1 says the text is UTF-8, so it is refused instead.
 	if !utf8.Valid(b) || !json.Valid(b) {
-		return Envelope{}, fmt.Errorf("%w: not JSON", ErrInvalid)
+		return Envelope{}, ErrNotJSON
 	}
 	if err := noDuplicates(b); err != nil {
 		return Envelope{}, err

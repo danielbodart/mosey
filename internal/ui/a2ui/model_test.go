@@ -71,8 +71,10 @@ func TestAComponentWithTwoParentsIsRefusedAndATemplateIsTheOnlyReuse(t *testing.
 		"a template's row in a list":   create(column("root", "l", "row"), list("l", "row"), text("row")),
 		"two templates of one row":     create(column("root", "l", "m"), list("l", "row"), list("m", "row"), text("row")),
 		"a label that is also a child": create(column("root", "b", "c"), button("b", "t"), button("c", "t"), text("t")),
+		"root as a child":              create(column("x", "root"), text("root")),
+		"root as its own child":        create(column("root", "root")),
 	} {
-		if _, err := newSurface(t, line); !errors.Is(err, errModel) {
+		if _, err := newSurface(t, line); !errors.Is(err, errNotTree) {
 			t.Errorf("%s: %v, want a refusal", name, err)
 		}
 	}
@@ -85,7 +87,7 @@ func TestAComponentWithTwoParentsIsRefusedAndATemplateIsTheOnlyReuse(t *testing.
 		t.Fatal(err)
 	}
 	up := `{"version":"1.0","updateComponents":{"surfaceId":"s","components":[` + column("b", "t") + `]}}`
-	if _, err := s.Apply(mustCheck(t, up, Remote)); !errors.Is(err, errModel) {
+	if _, err := s.Apply(mustCheck(t, up, Remote)); !errors.Is(err, errNotTree) {
 		t.Errorf("a second parent by an update: %v, want a refusal", err)
 	}
 }

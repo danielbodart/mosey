@@ -3,15 +3,14 @@ package a2ui
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"math"
 	"slices"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/danielbodart/mosey/internal/ui/tlv"
+	"github.com/danielbodart/mosey/internal/uisock"
 )
 
 // Scope says where an A2UI line comes from, and so which components it may
@@ -28,26 +27,15 @@ const (
 	Local
 )
 
-// The refusals of CheckJSONLine. Each comes inside a *LineError.
-var (
-	// ErrNotJSON is a line that is not UTF-8 or not JSON: a framing error,
-	// after which proto closes the connection, because the next line
-	// boundary is not sure (ui.md §5.3).
-	ErrNotJSON = errors.New("a2ui: a line that is not JSON in UTF-8")
-	// ErrInvalid is a line that breaks a grammar, the catalog or a bound
-	// (ui.md §5.3 steps 1 to 3): proto answers with the code "invalid",
-	// and the connection stays open.
-	ErrInvalid = errors.New("a2ui: invalid message")
-	// ErrUnsupported is a valid envelope of a message type that this
-	// package does not take (ui.md §5.2): proto answers with the code
-	// "unsupported". proto routes mosey_handup and mosey_origin before it
-	// calls CheckJSONLine, so here they are unsupported too.
-	ErrUnsupported = errors.New("a2ui: unsupported message")
-)
-
-// LineError is a refused line: one of the errors above, wrapped with what
-// broke, and the surface id that the message named, for the error line
-// (ui.md §5.3).
+// LineError is a refused line, and the surface id that the message
+// named, for the error line (ui.md §5.3). Err is one of uisock's
+// refusals, so proto answers it with uisock.ErrorFor, as it answers a
+// hand-up line: uisock.ErrNotJSON is a framing error, after which proto
+// closes the connection; uisock.ErrInvalid is a line that breaks a
+// grammar, the catalog or a bound (ui.md §5.3 steps 1 to 3);
+// uisock.ErrUnsupported is a valid envelope of a type that this package
+// does not take (ui.md §5.2). proto routes mosey_handup and mosey_origin
+// before it calls CheckJSONLine, so here they are unsupported too.
 type LineError struct {
 	// SurfaceID is the message's surfaceId, or "" when it named none or
 	// named one outside the id grammar: the error line never echoes a
@@ -58,9 +46,6 @@ type LineError struct {
 
 func (e *LineError) Error() string { return e.Err.Error() }
 func (e *LineError) Unwrap() error { return e.Err }
-
-// Version is A2UI's version, which every line carries (jump.md §11.2).
-const Version = "1.0"
 
 // The message types that CheckJSONLine reads (ui.md §5.2).
 const (
@@ -73,65 +58,73 @@ const (
 // lineDepth bounds the nesting of a whole line: a value of MaxDepth
 // levels, under the deepest frame of members around a value, which is 8
 // (the envelope, createSurface, metadata, extensions, mosey_keys, an
-// action, its event and its context) [derived].
+// action, its event and its context) [derived]. The body of the envelope
+// is at depth 1.
 const lineDepth = tlv.MaxDepth + 8
 
 // CheckJSONLine reads one line of the session socket, or of the local
 // layout, as an A2UI message about a surface, and checks it in full
 // against the grammar, the catalog and the bounds of one message (ui.md
-// §5.3 steps 1 to 3). The line may end in one LF; the bound of the line
-// itself, MaxUILine, is the line reader's (ui.md §5.2).
+// §5.3 steps 1 to 3). The line ends in its LF, as uisock.LineReader gives
+// it. The framing and the envelope are uisock.ParseEnvelope's, which
+// hand-up shares, so one line gets one verdict whichever reader looks at
+// it first (architecture.md).
 //
 // The checks against state are the caller's: a surface's whole component
 // tree (NewSurface, Surface.Apply), the limits of a connection and of the
 // session, and the size of the result (ui.md §5.3 steps 4 and 5).
 // CheckJSONLine changes nothing, and it never changes line.
 func CheckJSONLine(line []byte, scope Scope) (*Message, error) {
-	b, _ := bytes.CutSuffix(line, []byte{'\n'})
-	// encoding/json would read invalid UTF-8 inside a string as U+FFFD;
-	// RFC 8259 §8.1 says the text is UTF-8, so it is refused instead.
-	if bytes.IndexByte(b, '\n') >= 0 || !utf8.Valid(b) || !json.Valid(b) {
-		return nil, &LineError{Err: ErrNotJSON}
-	}
-	top, err := parseValue(b, true)
-	if err != nil {
-		// The envelope is step 1 and the value rules are step 2 (ui.md
-		// §5.3), so a line of a type that proto does not take is
-		// unsupported, whatever its body holds. A second read, with only
-		// the framing rules, finds the envelope.
-		framed, ferr := parseValue(b, false)
-		if ferr != nil {
-			err = ferr
-		} else if _, _, eerr := envelope(framed); eerr != nil {
-			return nil, &LineError{Err: eerr}
-		}
-		return nil, &LineError{Err: fmt.Errorf("%w: %w", ErrInvalid, err)}
-	}
-	typ, body, err := envelope(top)
+	// The envelope is step 1 and the value rules are step 2 (ui.md
+	// §5.3), so a line of a type that proto does not take is
+	// unsupported, whatever its body holds.
+	env, err := uisock.ParseEnvelope(line)
 	if err != nil {
 		return nil, &LineError{Err: err}
 	}
-	m, err := readMessage(typ, body, scope)
+	switch env.Type {
+	case typeCreateSurface, typeUpdateComponents, typeUpdateDataModel, typeDeleteSurface:
+	default:
+		return nil, &LineError{Err: fmt.Errorf("%w: %.64q", uisock.ErrUnsupported, env.Type)}
+	}
+	body, err := parseValue(env.Body, true)
 	if err != nil {
-		id := ""
-		if v, ok := get(body, "surfaceId"); ok && v.Kind == String && validID(v.S) {
-			id = v.S
-		}
-		return nil, &LineError{SurfaceID: id, Err: err}
+		// The error line still names the surface (ui.md §5.3): a second
+		// read, with only the framing rules, finds the id.
+		framed, _ := parseValue(env.Body, false)
+		return nil, &LineError{SurfaceID: surfaceIDOf(framed), Err: fmt.Errorf("%w: %w", uisock.ErrInvalid, err)}
+	}
+	m, err := readMessage(env.Type, body, scope)
+	if err != nil {
+		return nil, &LineError{SurfaceID: surfaceIDOf(body), Err: err}
 	}
 	return m, nil
 }
 
-// parseValue reads b, which json.Valid took, as one Value: no duplicate
-// member at any depth (ui.md §5.3 step 1) and at most lineDepth levels.
+// surfaceIDOf is the surfaceId of a message's body, or "" when it names
+// none or names one outside the id grammar: the error line never echoes
+// a string that the grammar refused.
+func surfaceIDOf(body Value) string {
+	if body.Kind != Object {
+		return ""
+	}
+	if v, ok := get(body, "surfaceId"); ok && v.Kind == String && validID(v.S) {
+		return v.S
+	}
+	return ""
+}
+
+// parseValue reads b, the body of an envelope that uisock.ParseEnvelope
+// took, as one Value: no duplicate member at any depth (ui.md §5.3 step
+// 1) and at most lineDepth levels of the whole line.
 // With rules, it also holds the value rules of step 2: every string and
 // key to checkString, every number to readNumber, and at most MaxItems
 // members in an array or object. Without them, a number it cannot read
-// is a null; that read is only for the envelope.
+// is a null; that read is only for the surface id of the error line.
 func parseValue(b []byte, rules bool) (Value, error) {
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.UseNumber()
-	return readValue(d, 0, rules)
+	return readValue(d, 1, rules)
 }
 
 func readValue(d *json.Decoder, depth int, rules bool) (Value, error) {
@@ -225,28 +218,6 @@ func readNumber(s string) (Value, error) {
 	return NumberValue(f), nil
 }
 
-// envelope reads the envelope of jump.md §11.2: version "1.0" and exactly
-// one other member, whose name is the type.
-func envelope(top Value) (typ string, body Value, err error) {
-	if top.Kind != Object {
-		return "", Value{}, fmt.Errorf("%w: not an object", ErrInvalid)
-	}
-	v, ok := get(top, "version")
-	if !ok || v.Kind != String || v.S != Version || len(top.O) != 2 {
-		return "", Value{}, fmt.Errorf("%w: not an A2UI %s envelope", ErrInvalid, Version)
-	}
-	for _, m := range top.O {
-		if m.K != "version" {
-			typ, body = m.K, m.V
-		}
-	}
-	switch typ {
-	case typeCreateSurface, typeUpdateComponents, typeUpdateDataModel, typeDeleteSurface:
-		return typ, body, nil
-	}
-	return "", Value{}, fmt.Errorf("%w: %.64q", ErrUnsupported, typ)
-}
-
 // reader turns a checked Value into the model. The first error sticks, so
 // each step reads as one line and the caller checks once.
 type reader struct {
@@ -256,7 +227,7 @@ type reader struct {
 
 func (r *reader) fail(format string, a ...any) {
 	if r.err == nil {
-		r.err = fmt.Errorf("%w: "+format, append([]any{ErrInvalid}, a...)...)
+		r.err = fmt.Errorf("%w: "+format, append([]any{uisock.ErrInvalid}, a...)...)
 	}
 }
 
@@ -649,13 +620,13 @@ func hasBindingKey(v Value) bool {
 	return false
 }
 
-// AppendJSON appends m as one A2UI line, LF not included, in compact JSON:
+// AppendJSON appends m as one A2UI line, its LF included, in compact JSON:
 // no white space between tokens and no escape that JSON does not need, as
 // the catalog's documentation asks of owners (ui.md §10). The members come
 // in one fixed order, and a value's members sorted, so a message has one
 // form. CheckJSONLine reads the line back to an equal message.
 func (m *Message) AppendJSON(b []byte) []byte {
-	b = append(b, `{"version":"`+Version+`","`...)
+	b = append(b, `{"version":"`+uisock.Version+`","`...)
 	switch m.Kind {
 	case CreateSurface:
 		b = append(b, typeCreateSurface+`":{"surfaceId":`...)
@@ -724,7 +695,7 @@ func (m *Message) AppendJSON(b []byte) []byte {
 		b = append(b, typeDeleteSurface+`":{"surfaceId":`...)
 		b = appendString(b, m.SurfaceID)
 	}
-	return append(b, "}}"...)
+	return append(b, "}}\n"...)
 }
 
 func appendComponents(b []byte, cs []Component) []byte {

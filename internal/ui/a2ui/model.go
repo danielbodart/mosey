@@ -1,13 +1,13 @@
 package a2ui
 
 import (
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
 
 	"github.com/danielbodart/mosey/internal/ui/tlv"
+	"github.com/danielbodart/mosey/internal/uisock"
 )
 
 // Dyn is a dynamic property: a literal, or a binding {"@path": p} to the
@@ -211,8 +211,15 @@ func (s *Surface) Equal(o *Surface) bool {
 }
 
 // errModel is every refusal of a message that is valid alone but not
-// against its surface (ui.md §5.3 steps 3 and 5).
-var errModel = errors.New("a surface outside the catalog's rules")
+// against its surface (ui.md §5.3 step 3). It wraps uisock.ErrInvalid,
+// so its error line has the code "invalid".
+var errModel = fmt.Errorf("%w: a surface outside the catalog's rules", uisock.ErrInvalid)
+
+// errNotTree is a surface whose components are not a strict tree (ui.md
+// §5.3 step 3): an id named as a child twice, or root named as a child.
+// It is apart from errModel's other refusals so that the fuzz target can
+// hold it to a reference.
+var errNotTree = fmt.Errorf("%w: not a strict tree", errModel)
 
 // NewSurface is the surface that a createSurface message makes, with the
 // seq that proto gives it. The surface shares m's components, so m is not
@@ -282,7 +289,8 @@ func (s *Surface) Apply(m *Message) (*Surface, error) {
 // component has exactly one root (the map's key makes it unique); each
 // child id is present; the components form a strict tree, so each id is
 // named as a child at most once in all the children lists and child
-// properties, and has at most one parent; there is no cycle; and no
+// properties, and has at most one parent, and root has none; there is no
+// cycle; and no
 // chain from a component to a child is longer than tlv.MaxDepth levels.
 // A surface with no component is valid: A2UI lets an owner send them
 // later [A2UI], and it draws nothing until then.
@@ -309,10 +317,15 @@ func (s *Surface) checkTree() error {
 	for _, id := range ids {
 		for _, child := range s.Components[id].childIDs() {
 			if p, named := parent[child]; named {
-				return fmt.Errorf("%w: %q is a child of %q and of %q, not a strict tree", errModel, child, p, id)
+				return fmt.Errorf("%w: %q is a child of %q and of %q", errNotTree, child, p, id)
 			}
 			parent[child] = id
 		}
+	}
+	// root is the top of the tree, which the depth counts from (ui.md
+	// §5.3 step 3), so nothing names it as a child.
+	if p, named := parent["root"]; named {
+		return fmt.Errorf("%w: root is a child of %q", errNotTree, p)
 	}
 	// levels[id] is the number of levels from id down, itself included,
 	// once known; 0 marks an id on the walk's path, which finds a cycle.

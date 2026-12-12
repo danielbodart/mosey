@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/danielbodart/mosey/internal/ui/tlv"
+	"github.com/danielbodart/mosey/internal/uisock"
 )
 
 // deep is a value of n arrays, one inside another, around a number.
@@ -60,8 +61,8 @@ func TestAValueAtTheDepthBoundCrossesTheWire(t *testing.T) {
 	if got := r.Value(); r.Err() != nil || !got.Equal(m.Value) {
 		t.Fatalf("the wire reads %+v, %v", got, r.Err())
 	}
-	if _, err := check(t, line(tlv.MaxDepth+1), Remote); !errors.Is(err, ErrInvalid) {
-		t.Errorf("a value of %d levels: %v, want ErrInvalid", tlv.MaxDepth+1, err)
+	if _, err := check(t, line(tlv.MaxDepth+1), Remote); !errors.Is(err, uisock.ErrInvalid) {
+		t.Errorf("a value of %d levels: %v, want uisock.ErrInvalid", tlv.MaxDepth+1, err)
 	}
 }
 

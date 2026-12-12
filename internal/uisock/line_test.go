@@ -79,6 +79,17 @@ func TestALineOutsideTheFramingIsRefused(t *testing.T) {
 			t.Errorf("%q: %+v, %v", l, e, err)
 		}
 	}
+	// Only a line that is not one line of UTF-8 JSON is a framing error;
+	// a line of JSON outside the envelope is not (ui.md §5.3).
+	for l, framing := range map[string]bool{
+		"\n": true, "{\n": true, `{"version":"1.0","t":{}} {}` + "\n": true, "{\"version\":\"1.0\",\"t\":\"\xff\"}\n": true,
+		`{"version":"1.0","t":{}}`: true, `{"version":"1.0",` + "\n" + `"t":{}}` + "\n": true,
+		`["version"]` + "\n": false, `{"version":"2.0","t":{}}` + "\n": false, `{"version":"1.0","t":{"a":1,"a":2}}` + "\n": false,
+	} {
+		if _, err := ParseEnvelope([]byte(l)); errors.Is(err, ErrNotJSON) != framing || !errors.Is(err, ErrInvalid) {
+			t.Errorf("%q: %v, want a framing error %v", l, err, framing)
+		}
+	}
 	// The same name in two different objects is not a duplicate.
 	if _, err := ParseEnvelope([]byte(`{"version":"1.0","t":{"a":{"a":1},"b":[{"a":1},{"a":2}]}}` + "\n")); err != nil {
 		t.Errorf("one name in two objects: %v", err)

@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/danielbodart/mosey/internal/ui/tlv"
+	"github.com/danielbodart/mosey/internal/uisock"
 )
 
 // readLines is the lines of a testdata file, without their LF.
@@ -28,9 +29,13 @@ func readLines(t testing.TB, path string) [][]byte {
 	return bytes.Split(bytes.TrimSuffix(b, []byte{'\n'}), []byte{'\n'})
 }
 
+// lf is line with its LF, as uisock.LineReader gives it.
+func lf(line []byte) []byte { return append(bytes.Clone(line), '\n') }
+
+// check checks line, which the tests write without its LF.
 func check(t *testing.T, line string, scope Scope) (*Message, error) {
 	t.Helper()
-	return CheckJSONLine([]byte(line), scope)
+	return CheckJSONLine(lf([]byte(line)), scope)
 }
 
 func mustCheck(t *testing.T, line string, scope Scope) *Message {
@@ -95,7 +100,7 @@ func TestTheCheckerAgreesWithA2UIsSchemas(t *testing.T) {
 			if got, rec := verdicts[where], hex.EncodeToString(sum[:8])+" "+w.schema; got != rec {
 				t.Errorf("%s: the recorded verdict is %q, want %q: run testdata/schema/check.py again", where, got, rec)
 			}
-			if _, err := CheckJSONLine(line, Remote); (err == nil) != w.takes {
+			if _, err := CheckJSONLine(lf(line), Remote); (err == nil) != w.takes {
 				t.Errorf("%s: CheckJSONLine = %v, want taken %v: %s", where, err, w.takes, line)
 			}
 		}
@@ -109,7 +114,7 @@ func TestTheCheckerAgreesWithA2UIsSchemas(t *testing.T) {
 // an equal message, and its JSON is then the same bytes.
 func TestAnAcceptedLineRoundTripsThroughItsJSON(t *testing.T) {
 	for i, line := range readLines(t, "testdata/schema/accept.jsonl") {
-		m, err := CheckJSONLine(line, Remote)
+		m, err := CheckJSONLine(lf(line), Remote)
 		if err != nil {
 			t.Fatalf("line %d: %v", i+1, err)
 		}
@@ -143,8 +148,8 @@ func TestALocalLayoutMayHoldTerminalAndSurfaces(t *testing.T) {
 func TestATerminalOrSurfacesFromTheSocketIsRefused(t *testing.T) {
 	for _, c := range []string{`{"id":"root","component":"Terminal"}`, `{"id":"root","component":"Surfaces","group":"sessions"}`} {
 		line := `{"version":"1.0","updateComponents":{"surfaceId":"s","components":[` + c + `]}}`
-		if _, err := check(t, line, Remote); !errors.Is(err, ErrInvalid) {
-			t.Errorf("%s from the socket: %v, want ErrInvalid", c, err)
+		if _, err := check(t, line, Remote); !errors.Is(err, uisock.ErrInvalid) {
+			t.Errorf("%s from the socket: %v, want uisock.ErrInvalid", c, err)
 		}
 		if _, err := check(t, line, Local); err != nil {
 			t.Errorf("%s in the local layout: %v", c, err)
@@ -152,23 +157,47 @@ func TestATerminalOrSurfacesFromTheSocketIsRefused(t *testing.T) {
 	}
 }
 
-// A line that is not UTF-8 or not JSON is a framing error, after which
-// proto closes the connection; a line that is JSON but breaks a grammar is
-// not (ui.md §5.3).
+// A line that is not one line of UTF-8 JSON is a framing error, after
+// which proto closes the connection; a line that is JSON but breaks a
+// grammar is not (ui.md §5.3). The framing is uisock's, so a line without
+// its LF, which uisock.LineReader never gives, is one too.
 func TestOnlyALineThatIsNotUTF8OrNotJSONIsAFramingError(t *testing.T) {
-	for _, line := range []string{"", "\n", "{", `{"version":"1.0"}{}`, "{\"version\":\"1.0\",\"deleteSurface\":{\"surfaceId\":\"\xff\"}}",
-		`{"version":"1.0",` + "\n" + `"deleteSurface":{"surfaceId":"s"}}`} {
-		if _, err := check(t, line, Remote); !errors.Is(err, ErrNotJSON) {
-			t.Errorf("%q: %v, want ErrNotJSON", line, err)
+	for _, line := range []string{"\n", "{\n", `{"version":"1.0"}{}` + "\n", "{\"version\":\"1.0\",\"deleteSurface\":{\"surfaceId\":\"\xff\"}}\n",
+		`{"version":"1.0",` + "\n" + `"deleteSurface":{"surfaceId":"s"}}` + "\n", `{"version":"1.0","deleteSurface":{"surfaceId":"s"}}`} {
+		if _, err := CheckJSONLine([]byte(line), Remote); !errors.Is(err, uisock.ErrNotJSON) {
+			t.Errorf("%q: %v, want uisock.ErrNotJSON", line, err)
 		}
 	}
 	for _, line := range []string{"[]", `"x"`, `{"version":"1.0"}`, `{"version":"1.0","deleteSurface":{"surfaceId":"s","surfaceId":"t"}}`} {
-		if _, err := check(t, line, Remote); !errors.Is(err, ErrInvalid) {
-			t.Errorf("%q: %v, want ErrInvalid", line, err)
+		if _, err := check(t, line, Remote); !errors.Is(err, uisock.ErrInvalid) || errors.Is(err, uisock.ErrNotJSON) {
+			t.Errorf("%q: %v, want uisock.ErrInvalid and no framing error", line, err)
 		}
 	}
-	if _, err := check(t, `{"version":"1.0","deleteSurface":{"surfaceId":"s"}}`+"\n", Remote); err != nil {
+	if _, err := CheckJSONLine([]byte(`{"version":"1.0","deleteSurface":{"surfaceId":"s"}}`+"\n"), Remote); err != nil {
 		t.Errorf("a line with its LF: %v", err)
+	}
+}
+
+// Each refusal of CheckJSONLine is one of uisock's, so proto's error line
+// has the code that ui.md §5.3 gives it, as for a hand-up line.
+func TestARefusedLineHasTheErrorCodeOfUISock(t *testing.T) {
+	for line, want := range map[string]uisock.Code{
+		`{"version":"1.0","callAgentFunction":{}}`:                                        uisock.CodeUnsupported,
+		`{"version":"1.0","deleteSurface":{"surfaceId":"s","x":1}}`:                       uisock.CodeInvalid,
+		`{"version":"1.0","deleteSurface":{"surfaceId":"s"},"x":1}`:                       uisock.CodeInvalid,
+		`{"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/n","value":1e400}}`: uisock.CodeInvalid,
+	} {
+		_, err := check(t, line, Remote)
+		if code, _ := uisock.ErrorFor(err); !uisock.Refused(err) || code != want {
+			t.Errorf("%s: %v has the code %q, want %q", line, err, code, want)
+		}
+	}
+	if _, err := CheckJSONLine(append(bytes.Repeat([]byte{' '}, uisock.MaxUILine), '\n'), Remote); !errors.Is(err, uisock.ErrTooLong) {
+		t.Errorf("a line over MaxUILine: %v, want uisock.ErrTooLong", err)
+	}
+	_, err := newSurface(t, create(column("root", "gone")))
+	if code, _ := uisock.ErrorFor(err); !uisock.Refused(err) || code != uisock.CodeInvalid {
+		t.Errorf("a surface outside the catalog's rules: %v has the code %q, want %q", err, code, uisock.CodeInvalid)
 	}
 }
 
@@ -178,8 +207,8 @@ func TestADuplicateMemberAtAnyDepthIsRefused(t *testing.T) {
 		`{"version":"1.0","updateDataModel":{"surfaceId":"s","value":{"a":{"b":1,"b":2}}}}`,
 		`{"version":"1.0","updateDataModel":{"surfaceId":"s","value":[{"x":[{"k":1,"k":1}]}]}}`,
 	} {
-		if _, err := check(t, line, Remote); !errors.Is(err, ErrInvalid) {
-			t.Errorf("%s: %v, want ErrInvalid", line, err)
+		if _, err := check(t, line, Remote); !errors.Is(err, uisock.ErrInvalid) {
+			t.Errorf("%s: %v, want uisock.ErrInvalid", line, err)
 		}
 	}
 }
@@ -190,23 +219,23 @@ func TestADuplicateMemberAtAnyDepthIsRefused(t *testing.T) {
 func TestAMessageThatIsNotAboutASurfaceIsUnsupported(t *testing.T) {
 	for _, typ := range []string{"callAgentFunction", "callRendererFunction", "mosey_handup", "mosey_origin", "action", "error", "x"} {
 		line := `{"version":"1.0","` + typ + `":{"surfaceId":"s"}}`
-		if _, err := check(t, line, Remote); !errors.Is(err, ErrUnsupported) {
-			t.Errorf("%s: %v, want ErrUnsupported", typ, err)
+		if _, err := check(t, line, Remote); !errors.Is(err, uisock.ErrUnsupported) {
+			t.Errorf("%s: %v, want uisock.ErrUnsupported", typ, err)
 		}
 	}
 	// A bad envelope is invalid first.
-	if _, err := check(t, `{"version":"2.0","callAgentFunction":{}}`, Remote); !errors.Is(err, ErrInvalid) {
-		t.Errorf("version 2.0: %v, want ErrInvalid", err)
+	if _, err := check(t, `{"version":"2.0","callAgentFunction":{}}`, Remote); !errors.Is(err, uisock.ErrInvalid) {
+		t.Errorf("version 2.0: %v, want uisock.ErrInvalid", err)
 	}
 	// The envelope is step 1 and the value rules are step 2 (ui.md §5.3),
 	// so a body that breaks a value rule is still unsupported; a duplicate
 	// member is step 1, so it is invalid.
 	for line, want := range map[string]error{
-		`{"version":"1.0","callAgentFunction":{"x":"\u0007"}}`:                                       ErrUnsupported,
-		`{"version":"1.0","callAgentFunction":{"x":1e400}}`:                                          ErrUnsupported,
-		`{"version":"1.0","callAgentFunction":{"x":"` + strings.Repeat("a", tlv.MaxString+1) + `"}}`: ErrUnsupported,
-		`{"version":"1.0","callAgentFunction":{"x":1,"x":1}}`:                                        ErrInvalid,
-		`{"version":"1.0","deleteSurface":{"surfaceId":"s","x":"\u0007"}}`:                           ErrInvalid,
+		`{"version":"1.0","callAgentFunction":{"x":"\u0007"}}`:                                       uisock.ErrUnsupported,
+		`{"version":"1.0","callAgentFunction":{"x":1e400}}`:                                          uisock.ErrUnsupported,
+		`{"version":"1.0","callAgentFunction":{"x":"` + strings.Repeat("a", tlv.MaxString+1) + `"}}`: uisock.ErrUnsupported,
+		`{"version":"1.0","callAgentFunction":{"x":1,"x":1}}`:                                        uisock.ErrInvalid,
+		`{"version":"1.0","deleteSurface":{"surfaceId":"s","x":"\u0007"}}`:                           uisock.ErrInvalid,
 	} {
 		if _, err := check(t, line, Remote); !errors.Is(err, want) {
 			t.Errorf("%.80s: %v, want %v", line, err, want)
@@ -233,8 +262,8 @@ func TestAnActionsContextLiteralLeavesRoomForTheContextObject(t *testing.T) {
 			}
 		}
 	}
-	if _, err := check(t, line(tlv.MaxDepth), Remote); !errors.Is(err, ErrInvalid) {
-		t.Errorf("a literal of %d levels: %v, want ErrInvalid", tlv.MaxDepth, err)
+	if _, err := check(t, line(tlv.MaxDepth), Remote); !errors.Is(err, uisock.ErrInvalid) {
+		t.Errorf("a literal of %d levels: %v, want uisock.ErrInvalid", tlv.MaxDepth, err)
 	}
 }
 
@@ -243,12 +272,15 @@ func TestAnActionsContextLiteralLeavesRoomForTheContextObject(t *testing.T) {
 // grammar refused (ui.md §5.3).
 func TestARefusedLineNamesItsSurfaceOnlyWhenTheIDIsValid(t *testing.T) {
 	for line, id := range map[string]string{
-		`{"version":"1.0","updateComponents":{"surfaceId":"hosts","components":[]}}`:        "hosts",
-		`{"version":"1.0","updateComponents":{"surfaceId":"a b","components":[]}}`:          "",
-		`{"version":"1.0","updateComponents":{"surfaceId":7,"components":[]}}`:              "",
-		`{"version":"1.0","updateComponents":{"components":[]}}`:                            "",
-		`{"version":"1.0","unknownThing":{"surfaceId":"hosts"}}`:                            "",
-		`{"version":"1.0","deleteSurface":{"surfaceId":"` + strings.Repeat("x", 65) + `"}}`: "",
+		`{"version":"1.0","updateComponents":{"surfaceId":"hosts","components":[]}}`:         "hosts",
+		`{"version":"1.0","createSurface":{"surfaceId":"hosts","dataModel":{"x":"\u0001"}}}`: "hosts",
+		`{"version":"1.0","createSurface":{"surfaceId":"hosts","dataModel":{"x":1e999}}}`:    "hosts",
+		`{"version":"1.0","createSurface":{"surfaceId":"a b","dataModel":{"x":1e999}}}`:      "",
+		`{"version":"1.0","updateComponents":{"surfaceId":"a b","components":[]}}`:           "",
+		`{"version":"1.0","updateComponents":{"surfaceId":7,"components":[]}}`:               "",
+		`{"version":"1.0","updateComponents":{"components":[]}}`:                             "",
+		`{"version":"1.0","unknownThing":{"surfaceId":"hosts"}}`:                             "",
+		`{"version":"1.0","deleteSurface":{"surfaceId":"` + strings.Repeat("x", 65) + `"}}`:  "",
 	} {
 		_, err := check(t, line, Remote)
 		var le *LineError
@@ -283,8 +315,8 @@ func TestAJSONNumberIsAFloat64AndAWholeOneWithin2To53WritesAsAnInteger(t *testin
 			t.Errorf("%s writes back as %s, want %s", text, got, want)
 		}
 	}
-	if _, err := check(t, `{"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/n","value":1e400}}`, Remote); !errors.Is(err, ErrInvalid) {
-		t.Errorf("1e400: %v, want ErrInvalid", err)
+	if _, err := check(t, `{"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/n","value":1e400}}`, Remote); !errors.Is(err, uisock.ErrInvalid) {
+		t.Errorf("1e400: %v, want uisock.ErrInvalid", err)
 	}
 }
 
@@ -295,8 +327,8 @@ func TestAStringWithAC0ControlOtherThanTabAndLFIsRefused(t *testing.T) {
 	}
 	for _, s := range []string{`"\u0000"`, `"\r"`, `"\u001b[31m"`, `{"\u0007":1}`} {
 		line := `{"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/t","value":` + s + `}}`
-		if _, err := check(t, line, Remote); !errors.Is(err, ErrInvalid) {
-			t.Errorf("%s: %v, want ErrInvalid", s, err)
+		if _, err := check(t, line, Remote); !errors.Is(err, uisock.ErrInvalid) {
+			t.Errorf("%s: %v, want uisock.ErrInvalid", s, err)
 		}
 	}
 }
@@ -312,8 +344,8 @@ func TestAnUnknownMoseyExtensionIsRefusedAndAnotherIsIgnored(t *testing.T) {
 		t.Errorf("the extensions read as %q %q %v", m.Group, m.Label, m.FrameOff)
 	}
 	for _, ext := range []string{`"mosey_slot":"side"`, `"mosey_label":""`, `"mosey_group":""`, `"mosey_group":"` + strings.Repeat("a", MaxGroup+1) + `"`} {
-		if _, err := check(t, create(ext), Remote); !errors.Is(err, ErrInvalid) {
-			t.Errorf("%s: %v, want ErrInvalid", ext, err)
+		if _, err := check(t, create(ext), Remote); !errors.Is(err, uisock.ErrInvalid) {
+			t.Errorf("%s: %v, want uisock.ErrInvalid", ext, err)
 		}
 	}
 }
@@ -333,8 +365,8 @@ func TestMoseyKeysTakesAtMostMaxKeysKeysOfItsGrammar(t *testing.T) {
 	if len(m.Keys) != MaxKeys {
 		t.Fatalf("%d keys read", len(m.Keys))
 	}
-	if _, err := check(t, keys(MaxKeys+1), Remote); !errors.Is(err, ErrInvalid) {
-		t.Errorf("%d keys: %v, want ErrInvalid", MaxKeys+1, err)
+	if _, err := check(t, keys(MaxKeys+1), Remote); !errors.Is(err, uisock.ErrInvalid) {
+		t.Errorf("%d keys: %v, want uisock.ErrInvalid", MaxKeys+1, err)
 	}
 }
 
@@ -354,7 +386,7 @@ func TestTheDataModelAtTheRootIsAnObject(t *testing.T) {
 // fuzzBase is the surface that FuzzCheckJSONLine applies each accepted
 // message to.
 func fuzzBase(t testing.TB) *Surface {
-	m, err := CheckJSONLine(readLines(t, "testdata/schema/accept.jsonl")[0], Remote)
+	m, err := CheckJSONLine(lf(readLines(t, "testdata/schema/accept.jsonl")[0]), Remote)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -369,21 +401,24 @@ func fuzzBase(t testing.TB) *Surface {
 // a refused line changes no state; an accepted line reads back from its
 // own JSON as an equal message, with the same bytes again; and applying an
 // accepted message to a surface never changes that surface, and gives a
-// surface that keeps the catalog's rules, a strict tree by a reference
-// count, and a data model that ui/tlv's reader takes back unchanged; or
-// an error. The round trip of the whole surface through the TLV joins
+// surface that keeps the catalog's rules and a data model that ui/tlv's
+// reader takes back unchanged; or an error. A reference count of parents,
+// written apart from checkTree, agrees with it both ways: a surface is
+// refused as no strict tree exactly when the reference finds a second
+// parent. The round trip of the whole surface through the TLV joins
 // when the TLV encodes a surface (step 22 (d)).
 func FuzzCheckJSONLine(f *testing.F) {
 	for _, name := range []string{"accept", "refuse", "stricter"} {
 		for _, line := range readLines(f, filepath.Join("testdata/schema", name+".jsonl")) {
-			f.Add(line)
+			f.Add(lf(line))
 		}
 	}
 	// Lines that pass CheckJSONLine but break the strict tree, which
 	// NewSurface and Apply refuse (ui.md §5.3 step 3).
-	f.Add([]byte(create(column("root", "a", "b"), column("a", "t"), column("b", "t"), text("t"))))
-	f.Add([]byte(create(column("root", "l", "row"), list("l", "row"), text("row"))))
-	f.Add([]byte(`{"version":"1.0","updateComponents":{"surfaceId":"s","components":[` + column("x", "title") + `]}}`))
+	f.Add(lf([]byte(create(column("root", "a", "b"), column("a", "t"), column("b", "t"), text("t")))))
+	f.Add(lf([]byte(create(column("root", "l", "row"), list("l", "row"), text("row")))))
+	f.Add(lf([]byte(`{"version":"1.0","updateComponents":{"surfaceId":"s","components":[` + column("x", "title") + `]}}`)))
+	f.Add(lf([]byte(`{"version":"1.0","updateComponents":{"surfaceId":"s","components":[` + column("x", "root") + `]}}`)))
 	base := fuzzBase(f)
 	before := surfaceJSON(base)
 	f.Fuzz(func(t *testing.T, line []byte) {
@@ -395,7 +430,7 @@ func FuzzCheckJSONLine(f *testing.F) {
 			}
 			if err != nil {
 				var le *LineError
-				if !errors.As(err, &le) || !(errors.Is(err, ErrNotJSON) || errors.Is(err, ErrInvalid) || errors.Is(err, ErrUnsupported)) {
+				if !errors.As(err, &le) || !(errors.Is(err, uisock.ErrNotJSON) || errors.Is(err, uisock.ErrInvalid) || errors.Is(err, uisock.ErrUnsupported)) {
 					t.Fatalf("a refusal %v that is not a LineError of the three kinds", err)
 				}
 				if le.SurfaceID != "" && !validID(le.SurfaceID) {
@@ -417,25 +452,34 @@ func FuzzCheckJSONLine(f *testing.F) {
 			if b2 := m2.AppendJSON(nil); !bytes.Equal(b, b2) {
 				t.Fatalf("the JSON changed on a second round\n%s\n%s", b, b2)
 			}
-			var got *Surface
+			var (
+				got  *Surface
+				cand map[string]*Component
+			)
 			switch m.Kind {
 			case CreateSurface:
 				got, err = NewSurface(2, m)
-			case UpdateComponents, UpdateDataModel:
+				cand = overlay(nil, m.Components)
+			case UpdateComponents:
+				got, err = base.Apply(m)
+				cand = overlay(base.Components, m.Components)
+			case UpdateDataModel:
 				got, err = base.Apply(m)
 			}
 			if !bytes.Equal(surfaceJSON(base), before) {
 				t.Fatal("applying a message changed the surface")
 			}
-			if err == nil && got != nil {
-				if err := got.checkTree(); err != nil {
-					t.Fatalf("an applied message left a surface that breaks the rules: %v", err)
+			// checkTree counts the components and looks for root before
+			// the parents, so the reference speaks only past those.
+			if _, root := cand["root"]; root && len(cand) <= MaxComponents {
+				p, child := secondParent(cand)
+				if notTree := errors.Is(err, errNotTree); notTree != (p != "") {
+					t.Fatalf("the strict tree: the reference finds %q a second parent of %q, but the checker says %v", p, child, err)
 				}
+			}
+			if err == nil && got != nil {
 				if err := got.Data.Check(); err != nil || got.Data.Kind != Object {
 					t.Fatalf("an applied message left a data model outside the rules: %v", err)
-				}
-				if p, child := secondParent(got); p != "" {
-					t.Fatalf("an applied message left %q with a second parent %q", child, p)
 				}
 				r := tlv.NewReader(tlv.AppendValue(nil, got.Data))
 				if v := r.Value(); r.Err() != nil || r.Len() != 0 || !v.Equal(got.Data) {
@@ -446,13 +490,27 @@ func FuzzCheckJSONLine(f *testing.F) {
 	})
 }
 
+// overlay is the components of a surface after a message, built apart
+// from NewSurface and Apply: base's, then each of cs by id.
+func overlay(base map[string]*Component, cs []Component) map[string]*Component {
+	o := maps.Clone(base)
+	if o == nil {
+		o = map[string]*Component{}
+	}
+	for i := range cs {
+		o[cs[i].ID] = &cs[i]
+	}
+	return o
+}
+
 // secondParent is a reference for the strict tree of ui.md §5.3 step 3,
 // written apart from checkTree: it counts how often each id is named as a
-// child, a template's row included, and gives the parent that names an
-// id a second time, or "".
-func secondParent(s *Surface) (parent, child string) {
-	named := map[string]int{}
-	for id, c := range s.Components {
+// child, a template's row included, with root counted once already as
+// the top of the tree, and gives the parent that names an id once too
+// often, or "".
+func secondParent(components map[string]*Component) (parent, child string) {
+	named := map[string]int{"root": 1}
+	for id, c := range components {
 		for _, p := range c.Props {
 			ids := p.Children.IDs
 			if p.Children.Template != nil {

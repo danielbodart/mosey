@@ -740,6 +740,7 @@ proto checks each line in full before it changes anything:
    also bounds the nodes drawn outside templates. A template inside a
    template multiplies rows: the renderer bounds that in slice C.
    The depth counts the levels of the component tree, `root` included.
+   `root` is the top of the tree: no component names it as a child.
    A surface with no components is valid, because A2UI lets an owner
    send them later [A2UI]. It draws nothing until then. A surface with
    any component has a `root`. The tree checks apply to the surface

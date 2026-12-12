@@ -3,6 +3,8 @@ package a2ui
 import (
 	"encoding/json"
 	"fmt"
+
+	"github.com/danielbodart/mosey/internal/uisock"
 )
 
 // The bounds of one surface (ui.md §15). Each count and length from a
@@ -247,7 +249,7 @@ func CatalogJSON() []byte {
 		"$schema":         "https://json-schema.org/draft/2020-12/schema",
 		"$id":             CatalogID + "/catalog.json",
 		"catalogId":       CatalogID,
-		"protocolVersion": Version,
+		"protocolVersion": uisock.Version,
 		"title":           "mosey catalog v1",
 		"instructions": "Surfaces for mosey (docs/spec/ui.md). " +
 			"Terminal and Surfaces are for the local layout only: mosey refuses them from a program. " +
