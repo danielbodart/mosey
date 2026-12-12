@@ -77,6 +77,17 @@ func (c *command) next() string {
 	return l
 }
 
+// stillServed checks that proto serves the connection still: its next
+// line answers the probe, so no other line came after the hand-up's last
+// (ui.md §5.1).
+func (c *command) stillServed() {
+	c.t.Helper()
+	go c.c.Write([]byte(probe + "\n"))
+	if got := c.next(); got != errorLine("invalid", "probe_", "invalid message") {
+		c.t.Errorf("after the hand-up's last line: %q", got)
+	}
+}
+
 // answerLine is proto's line to the command with the member body.
 func answerLine(body string) string {
 	return `{"version":"1.0","mosey_handup":` + body + "}\n"
@@ -114,7 +125,7 @@ func TestAClientThatCannotHandUpNestsAsOldClient(t *testing.T) {
 // jump.md §12.2: proto asks the client in a REQUEST with a random id, the
 // request's elements and the origin the spawner measured; the client's
 // started and EXIT reach the command as started and exit, and then the
-// connection closes.
+// connection stays open for more lines (ui.md §5.1).
 func TestAHandupRelaysStartedAndTheExitStatus(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		asked := make(chan handup.Message, 1)
@@ -134,9 +145,7 @@ func TestAHandupRelaysStartedAndTheExitStatus(t *testing.T) {
 		if got := cmd.next(); got != answerLine(`{"state":"exit","status":42}`) {
 			t.Errorf("then %q", got)
 		}
-		if got := cmd.next(); got != "EOF" {
-			t.Errorf("then %q", got)
-		}
+		cmd.stillServed()
 		m := <-asked
 		a, err := handup.ParseRequest(m.Elements)
 		if m.Type != handup.MsgRequest || m.ID == (handup.ID{}) || err != nil ||
@@ -162,9 +171,7 @@ func TestAnUnknownReasonReachesTheCommandAsReasonN(t *testing.T) {
 		if got := cmd.next(); got != answerLine(`{"state":"nest","reason":"reason-200"}`) {
 			t.Errorf("the answer is %q", got)
 		}
-		if got := cmd.next(); got != "EOF" {
-			t.Errorf("then %q", got)
-		}
+		cmd.stillServed()
 	})
 }
 

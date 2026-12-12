@@ -1,7 +1,7 @@
 package server
 
 import (
-	"io"
+	"bufio"
 	"net"
 	"os"
 	"path/filepath"
@@ -15,7 +15,8 @@ import (
 // §2.5, §2.13); a request on it reaches proto through the spawner, which
 // reads nothing on it, and proto answers by jump.md §12.2. The test's
 // client negotiated no handup, so the request nests as old-client; a line
-// proto refuses gets A2UI's error.
+// proto refuses gets A2UI's error; proto takes a surface inside its
+// sandbox (ui.md §5).
 func TestMoseyUIIsInTheShellsEnvironment(t *testing.T) {
 	needsEverything(t)
 	if testing.Short() {
@@ -38,9 +39,13 @@ func TestMoseyUIIsInTheShellsEnvironment(t *testing.T) {
 		t.Fatalf("MOSEY_UI's socket: %v, %v", fi, err)
 	}
 
+	// Each connection stays open for many lines (ui.md §5.1), so each
+	// answer is one line. A surface that proto takes gets no line: the
+	// probe after it, which proto refuses, says that it was served.
 	for line, want := range map[string]string{
 		`{"version":"1.0","mosey_handup":{"destination":"b.example","command":"htop"}}` + "\n": `{"version":"1.0","mosey_handup":{"state":"nest","reason":"old-client"}}` + "\n",
-		`{"version":"1.0","createSurface":{}}` + "\n":                                          `{"version":"1.0","error":{"code":"unsupported","surfaceId":"","message":"unsupported message"}}` + "\n",
+		`{"version":"1.0","callAgentFunction":{}}` + "\n":                                      `{"version":"1.0","error":{"code":"unsupported","surfaceId":"","message":"unsupported message"}}` + "\n",
+		create("s") + "\n" + probe + "\n":                                                      errorLine("invalid", "probe_", "invalid message"),
 	} {
 		c, err := net.Dial("unix", path)
 		if err != nil {
@@ -50,10 +55,10 @@ func TestMoseyUIIsInTheShellsEnvironment(t *testing.T) {
 		if _, err := c.Write([]byte(line)); err != nil {
 			t.Fatal(err)
 		}
-		got, err := io.ReadAll(c)
+		got, err := bufio.NewReader(c).ReadString('\n')
 		c.Close()
-		if err != nil || string(got) != want {
-			t.Errorf("%q: proto answered %q, %v; want %q\nlog:\n%s", line, got, err, want, sessionLog(s.state))
+		if err != nil || got != want {
+			t.Errorf("%.80q: proto answered %q, %v; want %q\nlog:\n%s", line, got, err, want, sessionLog(s.state))
 		}
 	}
 

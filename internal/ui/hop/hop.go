@@ -13,8 +13,11 @@ const (
 	// MaxHops is the most hops in one chain [choice: G21 allows one jump
 	// host; 8 leaves room for claims].
 	MaxHops = 8
-	// MaxHopName is the most bytes in one hop's name [choice: as MaxID].
-	MaxHopName = 64
+	// MaxHopName is the most bytes in one hop's name [derived: the
+	// largest host name that server.md §2.11 allows]. proto writes the
+	// server's plain host name, so every host name it can have must fit
+	// (ui.md §8, Dan 2026-12-12).
+	MaxHopName = 255
 )
 
 // Role is what a hop is, and so its trust colour (ui.md §8, §13). It is

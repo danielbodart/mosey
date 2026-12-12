@@ -307,6 +307,20 @@ func HostFact(name string) (host string, ok bool) {
 	return string(b), true
 }
 
+// HostName is the host name that the HOST host carries: HostFact's
+// inverse. proto writes the plain name in a surface's first hop (ui.md
+// §8). ok is false for a host that ValidHost refuses.
+func HostName(host string) (name string, ok bool) {
+	if !ValidHost(host) {
+		return "", false
+	}
+	b, ok := percentDecode(host)
+	if !ok {
+		return "", false
+	}
+	return string(b), true
+}
+
 func printableASCII(s string) bool {
 	for i := 0; i < len(s); i++ {
 		if s[i] < 0x21 || s[i] > 0x7e {

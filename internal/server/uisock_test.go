@@ -56,8 +56,8 @@ func TestTheShellGetsOnlyItsOwnSessionsMoseyUI(t *testing.T) {
 	}
 }
 
-// ask sends line on a new session-socket connection and returns what
-// proto answers before it closes the connection.
+// ask sends line on a new session-socket connection and returns proto's
+// first line in answer.
 func ask(t *testing.T, s *Session, line string) string {
 	t.Helper()
 	ours, theirs := net.Pipe()
@@ -65,11 +65,11 @@ func ask(t *testing.T, s *Session, line string) string {
 	s.UIConn(theirs, ipc.OriginUser)
 	ours.SetDeadline(time.Now().Add(10 * time.Second))
 	go ours.Write([]byte(line))
-	b, err := io.ReadAll(bufio.NewReader(ours))
+	b, err := bufio.NewReader(ours).ReadString('\n')
 	if err != nil {
-		t.Fatalf("%q: %v", line, err)
+		t.Fatalf("%q: %q, %v", line, b, err)
 	}
-	return string(b)
+	return b
 }
 
 // jump.md §12.2 step 1: with no client attached a request nests, reason
@@ -89,7 +89,8 @@ func TestAHandupWithNoClientNests(t *testing.T) {
 		tooLong     = `"code":"too-large","surfaceId":"","message":"message too long"`
 	)
 	for line, want := range map[string]string{
-		`{"version":"1.0","createSurface":{}}` + "\n":                              unsupported,
+		`{"version":"1.0","createSurface":{}}` + "\n":                              invalid,
+		`{"version":"1.0","callAgentFunction":{}}` + "\n":                          unsupported,
 		`{"version":"1.0","mosey_handup":{"destination":"B","agent":true}}` + "\n": invalid,
 		"not json\n": invalid,
 		strings.Repeat(" ", uisock.MaxUILine) + "\n": tooLong,
@@ -115,13 +116,15 @@ func (h *halfClosed) Close() error                { return nil }
 // error line, because the socket still takes one.
 func TestAPartialLineAtEOFIsAnsweredWithAnErrorLine(t *testing.T) {
 	c := &halfClosed{Reader: strings.NewReader(`{"version":"1.0"`)}
-	(&Session{Log: discardLog()}).serveUI(c, ipc.OriginUser)
+	s := &Session{Log: discardLog()}
+	s.init()
+	s.serveUI(c, uiListener{kind: ipc.OriginUser})
 	if got, want := c.out.String(), `{"version":"1.0","error":{"code":"invalid","surfaceId":"","message":"invalid message"}}`+"\n"; got != want {
 		t.Errorf("the answer is %q", got)
 	}
 }
 
-// jump.md §11.1: proto serves MaxUIConns connections at once and closes
+// ui.md §5.1: proto serves MaxUIConns connections at once and closes
 // any more at once, unanswered.
 func TestProtoClosesASessionSocketConnectionPastMaxUIConns(t *testing.T) {
 	s := &Session{}
@@ -142,7 +145,7 @@ func TestProtoClosesASessionSocketConnectionPastMaxUIConns(t *testing.T) {
 	// The ones being served are still open: a request on one is answered.
 	held[0].SetDeadline(time.Now().Add(10 * time.Second))
 	go held[0].Write([]byte(`{"version":"1.0","mosey_handup":{"destination":"B"}}` + "\n"))
-	if b, err := io.ReadAll(held[0]); err != nil || !strings.Contains(string(b), "no-client") {
+	if b, err := bufio.NewReader(held[0]).ReadString('\n'); err != nil || !strings.Contains(b, "no-client") {
 		t.Errorf("a served connection: %q, %v", b, err)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"sync"
 	"time"
 
 	"github.com/danielbodart/mosey/internal/channel"
@@ -13,19 +14,40 @@ import (
 	"github.com/danielbodart/mosey/internal/transport"
 )
 
-// handUp serves one valid request from the command on c (jump.md §12.2):
-// it nests at once when proto's own checks say so; otherwise it asks the
-// attached client on a handup stream, relays the client's answers to the
-// command as lines, and keeps the hand-up through a reconnect, until the
-// command has its last line, goes, or the session ends (§12.3).
-func (s *Session) handUp(c io.ReadWriteCloser, req handup.Request, origin ipc.Origin) {
+// startHandUp runs proto's own checks on one valid request from the
+// command on u (jump.md §12.2). When they say nest, it answers at once,
+// on the reader's goroutine. Otherwise it starts handUp on a goroutine of
+// its own. So at most MaxHandups goroutines run hand-ups in the session,
+// however many requests a connection sends, and §12.2 step 3 stays the
+// only hand-up limit (ui.md §5.1).
+func (s *Session) startHandUp(u *uiOwner, req handup.Request, handups *sync.WaitGroup) {
+	origin := u.from.kind
 	reason, mux := s.admitHandup()
 	if reason != "" {
 		s.Log.Info("a hand-up request nests", "origin", origin, "destination", req.Destination, "reason", reason)
-		s.answerUI(c, func() ([]byte, error) { return handup.MarshalNest(reason) })
+		s.answerUI(u, func() ([]byte, error) { return handup.MarshalNest(reason) })
 		return
 	}
-	defer s.releaseHandup()
+	handups.Add(1)
+	go func() {
+		defer handups.Done()
+		defer s.releaseHandup()
+		if !s.handUp(u, req, origin, mux) {
+			// A hand-up that ended with no answer closes its connection:
+			// so the command nests, reason socket (jump.md §12.1).
+			u.c.Close()
+		}
+	}()
+}
+
+// handUp serves one admitted request from the command on u: it asks the
+// attached client on a handup stream of mux, relays the client's answers
+// to the command as lines, and keeps the hand-up through a reconnect,
+// until the command has its last line, goes, or the session ends
+// (jump.md §12.3). It says whether the command got an answer: one that
+// did not must see its connection close, so that it nests, reason socket
+// (§12.1).
+func (s *Session) handUp(u *uiOwner, req handup.Request, origin ipc.Origin, mux *channel.Mux) bool {
 	id, err := handup.NewID()
 	var ask handup.Message
 	if err == nil {
@@ -36,17 +58,14 @@ func (s *Session) handUp(c io.ReadWriteCloser, req handup.Request, origin ipc.Or
 	if err != nil {
 		// Closing with no answer: the command nests, reason socket.
 		s.Log.Info("a hand-up request", "err", err)
-		return
+		return false
 	}
 	s.Log.Info("asking the client to hand up", "origin", origin, "destination", req.Destination)
-	// The command sends nothing after its request: its side ending is
-	// the command going (Ctrl+C on A), which withdraws the hand-up.
-	cmdGone := make(chan struct{})
-	go func() {
-		io.Copy(io.Discard, c)
-		close(cmdGone)
-	}()
-	h := &pendingHandup{s: s, cmd: c, cmdGone: cmdGone}
+	// The command sends nothing after its request: its side ending, which
+	// ends proto's read of the connection, is the command going (Ctrl+C
+	// on A), which withdraws the hand-up.
+	cmdGone := u.gone
+	h := &pendingHandup{s: s, cmd: u, cmdGone: cmdGone}
 	for {
 		switch h.relay(mux, ask) {
 		case relayLost:
@@ -59,7 +78,7 @@ func (s *Session) handUp(c io.ReadWriteCloser, req handup.Request, origin ipc.Or
 				ask = handup.Message{Type: handup.MsgRejoin, ID: id}
 			}
 			if mux = s.nextStreams(mux, cmdGone); mux == nil {
-				return
+				return true
 			}
 			s.Log.Info("asking a client that attached again about a hand-up", "type", ask.Type)
 		case relayFull:
@@ -72,10 +91,10 @@ func (s *Session) handUp(c io.ReadWriteCloser, req handup.Request, origin ipc.Or
 			if ask.Type == handup.MsgRequest {
 				s.Log.Info("a hand-up request nests", "origin", origin, "destination", req.Destination, "reason", handup.ReasonBusy)
 				h.answer(func() ([]byte, error) { return handup.MarshalNest(handup.ReasonBusy) })
-				return
+				return true
 			}
 			if mux = s.retryStreams(cmdGone); mux == nil {
-				return
+				return true
 			}
 		case relayBroken:
 			// The client broke §13 or refused the stream on a connection
@@ -85,9 +104,9 @@ func (s *Session) handUp(c io.ReadWriteCloser, req handup.Request, origin ipc.Or
 			if h.told {
 				h.answer(handup.MarshalGone)
 			}
-			return
+			return h.told
 		default:
-			return
+			return true
 		}
 	}
 }

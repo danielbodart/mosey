@@ -198,9 +198,9 @@ type Session struct {
 	mux *channel.Mux
 	// agentIn carries local agent connections to serveAgents.
 	agentIn chan io.ReadWriteCloser
-	// uiSlots holds one token for each session-socket connection being
-	// served, at most MaxUIConns (jump.md §11.1).
-	uiSlots chan struct{}
+	// ui is the store of the session's surfaces, and the count of the
+	// session-socket connections being served (ui.md §5).
+	ui uiStore
 	// streams is the attached connection's mux, whatever types it
 	// carries, or nil: a hand-up opens its handup stream on it (jump.md
 	// §12.2). attachWake closes, and is replaced, each time a client
@@ -278,7 +278,7 @@ func (s *Session) init() {
 		s.shellExit = make(chan struct{})
 		s.done = make(chan struct{})
 		s.agentIn = make(chan io.ReadWriteCloser, channel.MaxStreams)
-		s.uiSlots = make(chan struct{}, MaxUIConns)
+		s.ui.init()
 		s.attachWake = make(chan struct{})
 		s.firstAttach = make(chan struct{})
 	})
@@ -433,6 +433,8 @@ func (s *Session) Minted() {
 type attachment struct {
 	conn *transport.Conn
 	ep   *ssp.Endpoint[*screen.Grid, *userinput.Stream]
+	// ui is the UI's endpoint, or nil when the client did not offer ui.
+	ui   *ssp.Endpoint[*a2ui.Surfaces, *a2ui.Events]
 	stop context.CancelFunc
 	// sspDone closes when the endpoint's Run has returned; gone carries
 	// why the client went, once.
@@ -713,7 +715,9 @@ func (s *Session) attach(parent context.Context, c *transport.Conn) *attachment 
 	// connection's UI frames, with its own timing, so a key echo never
 	// waits behind a UI version. It has the terminal's MaxPayload, and it
 	// takes UI event diffs within the bounds of ssp.md §10.1 (ui.md §3.6).
-	// Its objects are empty until slice B (ui.md §1).
+	// It starts from the empty state, version 0 of both ends, and the
+	// store then gives it every surface, so a ui client that attaches
+	// gets them all in its first diff (ui.md §5.5).
 	var ui *ssp.Endpoint[*a2ui.Surfaces, *a2ui.Events]
 	if c.Carries(handshake.ChannelUI) {
 		ui = ssp.NewEndpoint(c.UI(), ssp.Config{
@@ -727,7 +731,7 @@ func (s *Session) attach(parent context.Context, c *transport.Conn) *attachment 
 		}, a2ui.NewSurfaces(), a2ui.NewEvents())
 	}
 	sctx, stop := context.WithCancel(parent)
-	a := &attachment{conn: c, ep: ep, stop: stop, sspDone: make(chan struct{}), gone: make(chan error, 1), quit: make(chan struct{}), at: time.Now()}
+	a := &attachment{conn: c, ep: ep, ui: ui, stop: stop, sspDone: make(chan struct{}), gone: make(chan error, 1), quit: make(chan struct{}), at: time.Now()}
 	// The connection's streams, whenever it negotiated a type that has
 	// them (server.md §11 item 10): the agent's channels, if this client
 	// forwards an agent (agent.md §4.2), and the direct-tcp and
@@ -750,6 +754,7 @@ func (s *Session) attach(parent context.Context, c *transport.Conn) *attachment 
 	s.attachWake = make(chan struct{})
 	s.mu.Unlock()
 	s.wake(s.switched)
+	s.ui.attach(ui)
 	go func() {
 		defer close(a.sspDone)
 		var uiDone chan struct{}
@@ -850,6 +855,7 @@ func (s *Session) drop(a *attachment) {
 	a.conn.Close()
 	<-a.sspDone
 	close(a.quit)
+	s.ui.detach(a.ui)
 	s.mu.Lock()
 	if s.ep == a.ep {
 		s.ep, s.conn = nil, nil

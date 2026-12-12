@@ -257,11 +257,24 @@ func FuzzSanitize(f *testing.F) {
 			if !ValidHost(host) || err != nil || back != s {
 				t.Fatalf("host %q -> %q -> %q (%v)", s, host, back, err)
 			}
+			if name, ok := HostName(host); !ok || name != s {
+				t.Fatalf("host %q -> %q -> HostName %q, %v", s, host, name, ok)
+			}
 		}
-		// A valid HOST is printable ASCII and always reads back.
+		// A valid HOST is printable ASCII and always reads back, and
+		// HostName agrees with url.PathUnescape on it. HostName takes
+		// only a valid HOST.
+		name, ok := HostName(s)
+		if ok != ValidHost(s) {
+			t.Fatalf("HostName(%q) ok %v, ValidHost %v", s, ok, ValidHost(s))
+		}
 		if ValidHost(s) {
-			if _, err := url.PathUnescape(s); err != nil {
+			back, err := url.PathUnescape(s)
+			if err != nil {
 				t.Fatalf("valid host %q does not read back: %v", s, err)
+			}
+			if name != back {
+				t.Fatalf("HostName(%q) = %q, url.PathUnescape gives %q", s, name, back)
 			}
 		}
 	})
@@ -281,6 +294,9 @@ func TestAHostNameReachesTheClientAsItIs(t *testing.T) {
 		if got, ok := HostFact(name); !ok || got != want || !ValidHost(got) {
 			t.Errorf("HostFact(%q) = %q, %v; want %q", name, got, ok, want)
 		}
+		if back, ok := HostName(want); !ok || back != name {
+			t.Errorf("HostName(%q) = %q, %v; want %q", want, back, ok, name)
+		}
 	}
 	for _, name := range []string{"", strings.Repeat("a", 256)} {
 		if got, ok := HostFact(name); ok {
@@ -290,6 +306,9 @@ func TestAHostNameReachesTheClientAsItIs(t *testing.T) {
 	for _, host := range []string{"", "a b", "%", "%4", "%4g", "%e6", "a\x7f", "\u6f22", strings.Repeat("a", MaxHost+1)} {
 		if ValidHost(host) {
 			t.Errorf("ValidHost(%q)", host)
+		}
+		if name, ok := HostName(host); ok {
+			t.Errorf("HostName(%q) = %q", host, name)
 		}
 	}
 }

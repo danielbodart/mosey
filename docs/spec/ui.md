@@ -1168,7 +1168,10 @@ A hop is a record of the create record's `hops` list:
   created, from the owner's connection:
   - on the session's own listener: one hop, role `host` (origin
     `user`) or `root` (origin `root`), with the server's host name
-    (`server.md` §2.11), measured;
+    (`server.md` §2.11), measured. The name is the plain host name,
+    decoded from HOST's `%XX` form (`screen.HostFact`), never the
+    `%XX` form [D: Dan, 2026-12-12]. The client cleans it with
+    `titlebar.HopName` as it cleans every hop name;
   - on an origin's listener (slice D): the same host hop with role
     `host`, then a hop with the origin's role and name, measured
     (§14).
@@ -1527,7 +1530,7 @@ values that it cites.
 | `MaxGroup` | 32 B | ui | [choice] |
 | `MaxKeys` | 16 in `mosey_keys` | ui | [choice] |
 | `MaxHops` | 8 | ui | [choice: G21 allows one jump host; 8 leaves room for claims] |
-| `MaxHopName` | 64 B | ui | [choice: as `MaxID`] |
+| `MaxHopName` | 255 B | ui | [derived: the largest host name that `server.md` §2.11 allows] §8 |
 | `MaxUIConns` | 32 | proto | [choice] §5.1. A bound open to discussion, not a hard limit; origins have at most half |
 | `MaxUILine` | 131,072 B | uisock | [choice: compact JSON with no needless escape takes at most about 6 bytes for one TLV byte (`false,` in an array), so a `MaxSurface` surface is at most about 98,304 B of JSON, plus the envelope; then rounded up to a power of two. JSON with white space or needless escapes can be longer, and is then a framing error (§5.3)]. It follows `MaxSurface`: if the size of a surface changes, it changes too. A bound open to discussion, not a hard limit |
 | `MaxHandupLine` | 8192 B | handup | [derived] `jump.md` §11.2 |
@@ -1640,6 +1643,11 @@ Each test name says what is true.
   `TestSurfacesStayWhileNoUIClientIsAttached`,
   `TestEveryActionAndErrorLineIsValidA2UI` (against the copied
   schemas, with an error line that names no surface).
+- `server`: `FuzzUIStoreLines`: lines from an owner on the session's
+  own listener and one on an origin's. A refused line changes no state.
+  After each line the store keeps the bounds of §15, each surface has
+  one owner, and the shares of §5.1 hold. When the owners close, no
+  surface stays.
 - `client`: `TestTheTerminalClientNeverOffersUI`,
   `TestASurfaceWaitsForTheFirstScreen`,
   `TestAPressWaitsWhileTheUIEventsAreFull` (§3.8).
