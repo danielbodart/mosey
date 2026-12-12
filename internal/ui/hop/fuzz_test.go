@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/danielbodart/mosey/internal/ui/tlv"
@@ -48,13 +49,17 @@ func withTails(c Chain, tail []byte) []byte {
 //   - a tail on every hop changes nothing;
 //   - an unknown role in the last hop refuses that hop alone, and gives
 //     the hops before it;
-//   - after an unknown role, the hops given pass every check but length.
+//   - after an unknown role, the hops given pass every check but length;
+//   - role 0 in the last hop is malformed, never unknown (ui.md §8).
 func FuzzDecode(f *testing.F) {
 	for _, c := range sampleChains {
 		f.Add(Append(nil, c))
 	}
 	f.Add(list(record(1, 0, "h", []byte("sig"), []byte("tail"))))
 	f.Add(list(record(1, 0, "h", nil, nil), record(77, 0, "x", nil, nil)))
+	f.Add(list(record(1, 0, "h", nil, nil), record(4, 0, "frisket", nil, nil)))
+	f.Add(list(record(1, 0, "h", nil, nil), record(0, 0, "x", nil, nil)))
+	f.Add(list(record(0, 0, "", nil, nil)))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		r := tlv.NewReader(b)
 		c, err := Read(r)
@@ -92,10 +97,14 @@ func FuzzDecode(f *testing.F) {
 		}
 		last := withTails(c[:len(c)-1], nil)
 		last[0]++
+		zeroed := append(slices.Clone(last), record(0, 0, "vm", nil, nil)...)
 		last = append(last, record(0xEE, 0, "vm", nil, nil)...)
 		prefix, _, uerr := read(last)
 		if !errors.Is(uerr, tlv.ErrUnknown) || !prefix.Equal(c[:len(c)-1]) {
 			t.Fatalf("an unknown last role: %v, %v", prefix, uerr)
+		}
+		if z, _, zerr := read(zeroed); !errors.Is(zerr, tlv.ErrMalformed) || errors.Is(zerr, tlv.ErrUnknown) || z != nil {
+			t.Fatalf("role 0 in the last hop: %v, %v", z, zerr)
 		}
 	})
 }

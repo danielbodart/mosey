@@ -37,7 +37,7 @@ var sampleChains = []Chain{
 	{{Role: Host, Name: "dan-desktop"}},
 	{{Role: Root, Name: "server"}},
 	{{Role: Host, Name: "dan-desktop"}, {Role: Container, Name: "chase-trusted"}},
-	{{Role: Host, Name: "h"}, {Role: Sandbox, Name: "frisket"}, {Role: Host, Name: "relay", Claim: true}, {Role: Root, Name: "far", Claim: true}},
+	{{Role: Host, Name: "h"}, {Role: Container, Name: "frisket"}, {Role: Host, Name: "relay", Claim: true}, {Role: Root, Name: "far", Claim: true}},
 	{{Role: Host, Name: strings.Repeat("n", MaxHopName)}, {Role: Host, Name: "ü"}, {Role: Host, Name: "3"}, {Role: Host, Name: "4"},
 		{Role: Host, Name: "5"}, {Role: Host, Name: "6"}, {Role: Host, Name: "7"}, {Role: Host, Name: "8", Claim: true}},
 }
@@ -92,7 +92,7 @@ func TestAMeasuredHopAfterAClaimIsRefused(t *testing.T) {
 }
 
 func TestAClaimAfterAMeasuredHopIsValid(t *testing.T) {
-	c, _, err := read(list(record(1, 0, "h", nil, nil), record(4, 1, "relay", nil, nil)))
+	c, _, err := read(list(record(1, 0, "h", nil, nil), record(3, 1, "relay", nil, nil)))
 	if err != nil || len(c) != 2 || !c[1].Claim {
 		t.Fatalf("got %v, %v", c, err)
 	}
@@ -156,13 +156,27 @@ func TestAnUnknownRoleGivesTheHopsBeforeItAndReadsOnAfterTheList(t *testing.T) {
 	if r.Err() != nil || r.Byte() != 0x42 {
 		t.Fatalf("the reader does not stand after the list: %v", r.Err())
 	}
-	// An unknown first hop gives no hops.
-	got, _, err = read(list(record(0, 0, "h", nil, nil)))
+	// An unknown first hop gives no hops. Role 4 was sandbox in a draft;
+	// version 1 does not know it (ui.md §8).
+	got, _, err = read(list(record(4, 0, "h", nil, nil)))
 	if !errors.Is(err, tlv.ErrUnknown) || len(got) != 0 {
 		t.Fatalf("an unknown first hop: %v, %v", got, err)
 	}
-	if (Chain{{Role: 5, Name: "vm"}}).Check() == nil {
-		t.Fatal("Check took an unknown role")
+	for _, role := range []Role{4, 5} {
+		if (Chain{{Role: role, Name: "vm"}}).Check() == nil {
+			t.Fatalf("Check took the unknown role %d", role)
+		}
+	}
+}
+
+// Role 0 is never assigned (ui.md §8), so a zeroed hop is malformed and
+// refuses the whole list, in any place.
+func TestAHopWithRole0IsMalformedNotUnknown(t *testing.T) {
+	malformed(t, list(record(0, 0, "h", nil, nil)))
+	malformed(t, list(record(1, 0, "h", nil, nil), record(0, 0, "x", nil, nil)))
+	malformed(t, list(record(1, 0, "h", nil, nil), record(0, 0, "", nil, nil), record(1, 1, "c", nil, nil)))
+	if (Chain{{Role: 0, Name: "h"}}).Check() == nil {
+		t.Fatal("Check took role 0")
 	}
 }
 

@@ -18,19 +18,22 @@ const (
 )
 
 // Role is what a hop is, and so its trust colour (ui.md §8, §13). It is
-// an open set: a later release may add a role, such as a VM.
+// an open set: a later release may add a role, such as a VM. Role 0 is
+// never assigned, so a zeroed hop never reads as a hop: it is malformed,
+// not unknown (ui.md §8, as the hello's element type 0x00).
 type Role uint8
 
-// The roles that version 1 knows.
+// The roles that version 1 knows. Container is the only boundary role:
+// any boundary that a tool such as chase or frisket makes looks the
+// same to the user (ui.md §8, §14).
 const (
 	Host      Role = 1
 	Root      Role = 2
 	Container Role = 3
-	Sandbox   Role = 4
 )
 
 // Known says whether this build knows the role.
-func (r Role) Known() bool { return r >= Host && r <= Sandbox }
+func (r Role) Known() bool { return r >= Host && r <= Container }
 
 func (r Role) String() string {
 	switch r {
@@ -40,8 +43,6 @@ func (r Role) String() string {
 		return "root"
 	case Container:
 		return "container"
-	case Sandbox:
-		return "sandbox"
 	}
 	return fmt.Sprintf("role %d", uint8(r))
 }
@@ -52,7 +53,7 @@ type Hop struct {
 	// Claim is true for a hop that a relay added and mosey did not
 	// measure (G20 (4)).
 	Claim bool
-	// Name is the host, container or sandbox name: 1..MaxHopName bytes
+	// Name is the host or container name: 1..MaxHopName bytes
 	// of UTF-8, as it came. It is hostile on the client until
 	// titlebar.HopName cleans it (ui.md §8).
 	Name string
@@ -191,6 +192,11 @@ func readHop(rec *tlv.Reader) (Hop, error) {
 	role := Role(rec.Byte())
 	if err := rec.Err(); err != nil {
 		return Hop{}, err
+	}
+	if role == 0 {
+		// Role 0 is never assigned (ui.md §8): no release can send it,
+		// so a zeroed hop refuses the whole diff.
+		return Hop{}, fmt.Errorf("%w: the role 0, which is never assigned", tlv.ErrMalformed)
 	}
 	if !role.Known() {
 		// An open set in a critical field: a later release's role
