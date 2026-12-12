@@ -128,7 +128,7 @@ works, then galley becomes a client of it (Dan, 2026-12-11).
 | **frame** | the native part around a surface or a terminal. It shows the facts of §13 |
 | **hop** | one entry of a hop chain: a name, a role, and whether mosey measured it (§8) |
 | **claim** | a hop that a relay adds. mosey did not measure it (§8) |
-| **origin** | a set of processes that mosey trusts as one: the session, one container or one sandbox (§14) |
+| **origin** | a set of processes that mosey trusts as one: the session or one container (§14) |
 | **local surface** | a surface from the session's own listener, in a session on the client's own machine [G20 (1)] |
 | **white bar** | the status line of the terminal client: the top row in reverse video (`client.statusLine`). R3's reconnect notice uses it |
 
@@ -1015,9 +1015,9 @@ A hop is a record of the create record's `hops` list:
 
 | field | form | Critical | meaning |
 |---|---|---|---|
-| role | u8: 1 host, 2 root, 3 container, 4 sandbox. An open set. 0 is never assigned: a hop with role 0 is malformed, so a zeroed hop never reads as a hop [D: Dan, 2026-12-12; as the hello's element type `0x00`, `transport.md` §3.6] | yes | what the hop is, and its trust colour (§13) |
+| role | u8: 1 host, 2 root, 3 container. An open set. 0 is never assigned: a hop with role 0 is malformed, so a zeroed hop never reads as a hop [D: Dan, 2026-12-12; as the hello's element type `0x00`, `transport.md` §3.6] | yes | what the hop is, and its trust colour (§13) |
 | claim | u8: 0 measured, 1 claim | yes | whether mosey measured it |
-| name | str, 1..`MaxHopName` bytes | yes | the host, container or sandbox name |
+| name | str, 1..`MaxHopName` bytes | yes | the host or container name |
 | signature | bytes, 0 for none | no | reserved for signed hops |
 | tail | | | |
 
@@ -1224,8 +1224,8 @@ the `description` of `Button.action` and `List.children` in
   these facts, hide a frame or change the trust colours [G20 (1)].
 - **The colour** follows today's order (`titlebar.Kind`): root, then
   container, then remote, then local. For a surface it comes from its
-  measured hops only: role `root` gives root; role `container` or
-  `sandbox` gives container; a session on another host gives remote. An
+  measured hops only: role `root` gives root; role `container` gives
+  container; a session on another host gives remote. An
   unreadable hop chain gives root (§8). A claim never changes it
   [G20 (4)].
 - **The terminal's frame** is today's title bar, with no change in this
@@ -1258,7 +1258,7 @@ the `description` of `Button.action` and `List.children` in
 ## 14. Origins (G20 item 6)
 
 An origin is a set of processes that mosey trusts as one: the session,
-one container or one sandbox [G20 (6)]. Each origin has its own
+or one container [G20 (6)]. A container is any boundary that a tool such as chase or frisket makes [D: Dan, 2026-12-12: they look the same to the user]. Each origin has its own
 listener [G20 (6)].
 
 ### 14.1 The request
@@ -1274,7 +1274,7 @@ kind [G20 (6)]:
 - `name`: 1..`MaxHopName` bytes; the first byte a letter or a digit,
   then letters, digits, `_`, `.` and `-` [the grammar of a Docker or
   Podman container name, as `titlebar.HopName` cites].
-- `kind`: `container` or `sandbox`. A closed set: a new kind is a new
+- `kind`: `container`. A closed set, kept so that a later kind (a VM, for one) has a place: a new kind is a new
   value that an older server refuses, so the tool learns at once.
 - proto takes it only from a connection on the session's own listener,
   with origin `user` or `root`. On an origin's listener it is refused

@@ -776,7 +776,7 @@ The role reads the status codes from this table:
 
 ### 2.15 Origin listeners (G20 item 6)
 
-A tool that makes a boundary (a container, a sandbox) asks for an
+A tool that makes a boundary (a container: chase, frisket) asks for an
 origin listener on the session socket (`ui.md` §14). proto cannot make
 a socket, so the spawner makes it, as for forwarding:
 
@@ -1014,7 +1014,7 @@ measured it, or none. Length 1..2049. Any number, at any time after
 `Start`. A home that fails `screen.ValidHome` is malformed.
 
 **0x09 UIConn** (spawner → proto): type, then origin (1): 0 `user`, 1
-`root` (§2.13); from G20 slice D also 2 `container` and 3 `sandbox`
+`root` (§2.13); from G20 slice D also 2 `container`
 (§2.15); then, from slice D, the origin id (1): 0 for the session's
 own listener, else 1..`MaxOrigins` from an `OriginReady` with status
 0. Length 2, or 3 from slice D. Kinds 0 and 1 go only with id 0, and
@@ -1037,7 +1037,7 @@ made, 1 failed. Length 3. Only in answer to an `Origin` with that id,
 once.
 
 **0x38 Origin** (proto → spawner): type, id (1): 1..`MaxOrigins`, kind
-(1): 2 `container`, 3 `sandbox`. Length 3. Each id is one more than the
+(1): 2 `container`. Length 3. Each id is one more than the
 one before in the session, from 1.
 
 **0x37 Forward** (proto → spawner): type, id (4), kind (1): 1 `tcp`,
