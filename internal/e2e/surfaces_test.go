@@ -33,6 +33,7 @@ func TestASurfacePainterIsGivenTheUIStateAfterTheFirstScreen(t *testing.T) {
 			c.Painter = p
 			offerUI(c)
 			surfaces = c.Surfaces.(*simSurfaces)
+			surfaces.drawn = p.drewHost
 		})
 		defer func() {
 			cancel()
@@ -53,6 +54,9 @@ func TestASurfacePainterIsGivenTheUIStateAfterTheFirstScreen(t *testing.T) {
 		}
 		surfaces.mu.Lock()
 		defer surfaces.mu.Unlock()
+		if !surfaces.afterScreen {
+			t.Error("the painter was given the UI state before the first screen was drawn")
+		}
 		if got := surfaces.shown.Len(); got != 0 {
 			t.Errorf("the painter shows %d surfaces, want the empty state", got)
 		}

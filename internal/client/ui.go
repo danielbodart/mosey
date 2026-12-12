@@ -160,6 +160,14 @@ func (u *uiChannel) pump(ctx context.Context) {
 				actions = nil
 				continue
 			}
+			if ctx.Err() != nil {
+				// The link ends, and select chose the press over ctx.Done
+				// at random. A press put in this link's stream would go
+				// with it, so the pump says so: the press is lost, as a
+				// key that waits unacknowledged at a reconnect is.
+				u.log.Warn("a press lost: the link ended", "action", a.Name)
+				return
+			}
 			if err := u.events.Act(a); err != nil {
 				// The renderer sends no action that breaks a bound of
 				// ui.md §6; it logs it, and the stream is as it was.

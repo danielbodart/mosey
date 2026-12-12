@@ -262,11 +262,18 @@ type simSurfaces struct {
 	mu    sync.Mutex
 	shown *a2ui.Surfaces
 	n     int
+	// drawn, when set, says whether the first screen is drawn. The first
+	// call of Surfaces keeps its answer in afterScreen (ui.md §3.8).
+	drawn       func() bool
+	afterScreen bool
 }
 
 func (p *simSurfaces) Surfaces(s *a2ui.Surfaces) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.n == 0 && p.drawn != nil {
+		p.afterScreen = p.drawn()
+	}
 	p.shown, p.n = s, p.n+1
 }
 

@@ -74,6 +74,14 @@ func (p *gridPainter) Enter() error {
 	return nil
 }
 
+// drewHost says whether a screen with a HOST is drawn: the client's
+// first screen (screen.md §5.8).
+func (p *gridPainter) drewHost() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.g != nil && p.g.Host != ""
+}
+
 // text is the newest screen's text, one line per row.
 func (p *gridPainter) text() string {
 	p.mu.Lock()
