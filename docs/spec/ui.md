@@ -310,20 +310,41 @@ profile. For runs 3 and 4 also the in-flight keys: the keys whose echo
 the server made while a multi-fragment UI instruction was not acked
 [S14 §4.6].
 
-**Pass:**
+**The gate observes. It is not a target** (Dan, 2026-12-12). It
+exists to catch an unexpected change in key echo. A change that a
+commit expects, and says it expects, is fine. Do not chase a number.
 
-- On each profile of `netsim.Profiles()`, runs 2, 3 and 4 show no
-  change in key echo against run 1.
-- On the gate profiles, the first production run records the cost of
-  runs 3 and 4 here as [M]. After that the gate fails only if the cost
-  gets worse.
-- **Open:** what counts as "no change" and as "worse" (a tolerance for
-  noise). Dan sets it. S14 saw key p95 within 13 ms and p99 within
-  29 ms of the terminal's on lan and the calm profiles. A hostile owner
-  on `lte-driving` added up to 72 ms at p95 [S14 §6].
+**The noise.** The test runs run 1 twice, with two different sets of
+seeds. The difference between the two is the noise of the measure,
+for each profile and percentile. Record it here as [M]. It is the
+tolerance. More seeds give less noise, so the gate gets stricter by
+itself.
 
-**If it fails,** stop and tell Dan. Do not change SSP's timing to pass
-it, and do not change the tolerance.
+**Two classes of case:**
+
+| class | cases | the gate compares |
+|---|---|---|
+| no change expected | runs 2 and 3 on the profiles of `netsim.Profiles()` without a capacity limit (all but `lte-driving`) | each run against run 1 |
+| known cost, recorded | the gate profiles; `lte-driving`; run 4 everywhere | each run against its [M] record here, made by the first production run |
+
+S14 saw these costs: a hostile owner added up to 72 ms at p95 on
+`lte-driving`, whose trace has its own capacity [S14 §6].
+
+**Three outcomes, with leeway:**
+
+1. **Within the noise:** pass.
+2. **Close, up to about twice the noise:** pass. The test logs the
+   numbers. Do not work on it.
+3. **A big jump, clearly more than that:** the test fails. This is a
+   human decision: stop and tell Dan, with the numbers. It is a point
+   for discussion, not a bug to fix at once.
+
+**An expected change.** A commit that means to change key echo (for
+example, a pacer) says so in its message. It updates the [M] records
+here in the same commit, with the reason.
+
+**Do not** change SSP's timing to pass the gate. Do not widen the
+tolerance to pass it.
 
 **No pacer on the UI channel.** A pacer waits for real data from a real
 UI that Dan uses on a train. In S14, a fixed pace failed on links slower
