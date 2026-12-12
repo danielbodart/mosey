@@ -364,6 +364,10 @@ the server made while a multi-fragment UI instruction was not acked
 keys: `server.Session.UIStats` gives the UI endpoint's `ssp.Stats`, and
 its `Fragmented` says that the newest instruction has more than one
 fragment and is unacked (the hold of `ssp.md` §6.3).
+For each run the gate also prints p50 and p95 of the outage keys, which
+it leaves out of the measure. This is an observation only, with no
+verdict: it shows a slower recovery after an outage [D: Dan,
+2026-12-12].
 
 **The gate observes. It is not a target** (Dan, 2026-12-12). It
 exists to catch an unexpected change in key echo. A change that a

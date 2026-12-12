@@ -119,6 +119,9 @@ type gateSet struct {
 	p        percentiles
 	outages  int
 	inFlight int
+	// outageP is the percentiles of the outage keys: an observation with
+	// no verdict, so a slower recovery after an outage shows (ui.md §3.9).
+	outageP percentiles
 }
 
 // gateRunSpec is one run on one seed set: run 1 without ui, run 2 with
@@ -225,19 +228,19 @@ func isOutageKey(ws []netsim.Window, at time.Duration) bool {
 // §3.9]: on train and the gate profiles they dominate p95 and p99 and
 // would hide a real change.
 func gateSetOf(keys []gateKey) gateSet {
-	var took []time.Duration
-	outages, inFlight := 0, 0
+	var took, inOutage []time.Duration
+	inFlight := 0
 	for _, k := range keys {
 		if k.inFlight {
 			inFlight++
 		}
 		if k.inOutage {
-			outages++
+			inOutage = append(inOutage, k.took)
 			continue
 		}
 		took = append(took, k.took)
 	}
-	return gateSet{p: percentilesOf(took), outages: outages, inFlight: inFlight}
+	return gateSet{p: percentilesOf(took), outages: len(inOutage), inFlight: inFlight, outageP: percentilesOf(inOutage)}
 }
 
 // TestTheUIChannelKeepsKeyEchoLatency is the latency gate (ui.md §3.9):
@@ -256,7 +259,7 @@ func TestTheUIChannelKeepsKeyEchoLatency(t *testing.T) {
 	res := runGateSets(t, profiles, runs)
 
 	var table strings.Builder
-	fmt.Fprintf(&table, "set 0, %d seeds of %d keys; ms, p50 / p95 / p99; outage keys left out; ratio is the largest difference over its tolerance\n", gateSeeds, gateKeys)
+	fmt.Fprintf(&table, "set 0, %d seeds of %d keys; ms, p50 / p95 / p99; outage keys left out; ratio is the largest difference over its tolerance; outage keys are count: p50 / p95, an observation only\n", gateSeeds, gateKeys)
 	fmt.Fprintf(&table, "| profile | run | result | against | tolerance | difference | ratio | outage keys | in-flight keys | verdict |\n|---|---|---|---|---|---|---|---|---|---|\n")
 	worst := 0.0
 	for i, p := range profiles {
@@ -270,7 +273,7 @@ func TestTheUIChannelKeepsKeyEchoLatency(t *testing.T) {
 			tol[q] = max(tol[q], gateFloor)
 		}
 		run1 := res[i][0]
-		fmt.Fprintf(&table, "| %s | 1 | %v | | %v | | | %d | %d | |\n", p.Name, run1.p, tol, run1.outages, run1.inFlight)
+		fmt.Fprintf(&table, "| %s | 1 | %v | | %v | | | %s | %d | |\n", p.Name, run1.p, tol, run1.outageObs(), run1.inFlight)
 		// Runs 2 to 4, as far as runs goes.
 		for r, c := range []struct {
 			record percentiles
@@ -289,8 +292,8 @@ func TestTheUIChannelKeepsKeyEchoLatency(t *testing.T) {
 			v := gateVerdictOf(delta, tol, c.known)
 			ratio := gateRatioOf(delta, tol, c.known)
 			worst = max(worst, ratio)
-			fmt.Fprintf(&table, "| %s | %d | %v | %s, %v | %v | %v | %.2f | %d | %d | %s |\n",
-				p.Name, n, run.p, what, against, tol, delta, ratio, run.outages, run.inFlight, v)
+			fmt.Fprintf(&table, "| %s | %d | %v | %s, %v | %v | %v | %.2f | %s | %d | %s |\n",
+				p.Name, n, run.p, what, against, tol, delta, ratio, run.outageObs(), run.inFlight, v)
 			switch v {
 			case gateClose:
 				t.Logf("%s: run %d differs from %s by %v ms, within %d times the tolerance %v ms: it passes, and nobody works on it (ui.md §3.9)", p.Name, n, what, delta, gateBigJumpFactor, tol)
@@ -371,6 +374,17 @@ func (p percentiles) max(o percentiles) percentiles {
 		p[i] = max(p[i], o[i])
 	}
 	return p
+}
+
+// outageObs is the outage keys' count, p50 and p95, for the table.
+func (g gateSet) outageObs() string {
+	if g.outages == 0 {
+		return "0"
+	}
+	ms := func(d time.Duration) string {
+		return strconv.FormatFloat(float64(d)/float64(time.Millisecond), 'f', 1, 64)
+	}
+	return strconv.Itoa(g.outages) + ": " + ms(g.outageP[0]) + " / " + ms(g.outageP[1])
 }
 
 func (p percentiles) String() string {
