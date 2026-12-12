@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/danielbodart/mosey/internal/testkit/netsim"
+	"github.com/danielbodart/mosey/internal/ui/a2ui"
 	"github.com/danielbodart/mosey/internal/userinput"
 )
 
@@ -137,12 +138,25 @@ func (c muxChannel) Recv(ctx context.Context) ([]byte, error) {
 
 // gridPair is a connection with two SSP channels, the terminal and the
 // UI, each side's two endpoints on one grid.
+// The UI's endpoints: the client sends the real UI event stream
+// (ui.md §6), so its action events reach the grid as a renderer's would
+// (§9.1.1); the server sends a board, which stands in for the UI state.
+type (
+	uiClientEnd = Endpoint[*a2ui.Events, *board]
+	uiServerEnd = Endpoint[*board, *a2ui.Events]
+)
+
 type gridPair struct {
-	cTerm, cUI *clientEnd
-	sTerm, sUI *serverEnd
+	cTerm      *clientEnd
+	cUI        *uiClientEnd
+	sTerm      *serverEnd
+	sUI        *uiServerEnd
 	cMux, sMux *muxSim
 	// keys and events are the client's terminal and UI objects.
-	keys, events *userinput.Stream
+	keys   *userinput.Stream
+	events *a2ui.Events
+	// acts counts the client's action events.
+	acts int
 	// stopUI ends the client's UI endpoint alone.
 	stopUI context.CancelFunc
 }
@@ -179,12 +193,14 @@ func overGrid(t *testing.T, delay time.Duration, f func(g *gridPair)) {
 	g := &gridPair{
 		// The UI's endpoints are made first, so the order on a tick
 		// comes from Channel, not from the order they joined.
-		cUI:    client(UI, muxChannel{cm, kindUI, cm.ui}),
-		sUI:    server(UI, muxChannel{sm, kindUI, sm.ui}),
+		cUI: NewEndpoint(muxChannel{cm, kindUI, cm.ui}, Config{Role: Client, MaxPayload: maxPayload, FrameOverhead: frameOverhead, MaxRemoteBytes: boardLimit, Grid: cGrid, Channel: UI},
+			a2ui.NewEvents(), newBoard("")),
+		sUI: NewEndpoint(muxChannel{sm, kindUI, sm.ui}, Config{Role: Server, MaxPayload: maxPayload, FrameOverhead: frameOverhead, MaxRemoteBytes: a2ui.MaxDiffBytes, Grid: sGrid, Channel: UI},
+			newBoard(""), a2ui.NewEvents()),
 		cMux:   cm,
 		sMux:   sm,
 		keys:   userinput.NewStream(),
-		events: userinput.NewStream(),
+		events: a2ui.NewEvents(),
 	}
 	g.cTerm = client(Terminal, muxChannel{cm, kindTerminal, cm.term})
 	g.sTerm = server(Terminal, muxChannel{sm, kindTerminal, sm.term})
@@ -227,9 +243,15 @@ func (g *gridPair) typeKey(k string) {
 	g.cTerm.Set(g.keys)
 }
 
-// act sends one UI event from the client, as an action would (ui.md §6).
+// act sends one action event from the client, as a press of the button
+// e would (ui.md §6).
 func (g *gridPair) act(e string) {
-	g.events.Type([]byte(e))
+	g.acts++
+	err := g.events.Act(a2ui.ActionEvent{Seq: 1, Name: "press", Source: e,
+		Context: a2ui.ObjectOf(a2ui.M("n", a2ui.NumberValue(float64(g.acts))))})
+	if err != nil {
+		panic(err)
+	}
 	g.cUI.Set(g.events)
 }
 
@@ -472,6 +494,9 @@ func TestInputOnTheUIChannelStartsTheClientsChaff(t *testing.T) {
 			// The server chaffs on the client's CHAFF frames, whatever
 			// channel the input was on (§9.1.2).
 			chaffSpan(t, g.sMux.sent())
+			if events, _ := g.sUI.Remote(); events.Len() != 1 || events.Since(0)[0].Action.Source != "A" {
+				t.Errorf("the server's UI event stream holds %+v; want the one action", events.Since(0))
+			}
 		})
 	})
 }

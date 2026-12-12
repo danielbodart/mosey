@@ -1,32 +1,352 @@
 package a2ui
 
-import "fmt"
+import (
+	"bytes"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"math"
 
-// Events is the UI event stream, which the client sends on the UI channel
-// (ui.md §3.1, §6). In slice A it holds no events, so every version is
-// equal to every other.
-type Events struct{}
+	"github.com/danielbodart/mosey/internal/ui/tlv"
+)
+
+// The UI event stream's bounds. They are the bounds of the terminal's
+// input stream (ui.md §6, ssp.md §10.1), restated here because this
+// package imports nothing from the terminal side (G20 (2)); a test holds
+// the two sets equal.
+const (
+	// MaxKeyEvent is the most bytes in one event's body (ssp.md §10.1,
+	// ui.md §6). Act refuses an action whose body would be longer.
+	MaxKeyEvent = 4096
+	// MaxPendingInput is how many encoded bytes of events not yet
+	// consumed by the server the client lets wait before it adds no more
+	// (ssp.md §10.1, ui.md §6). proto consumes an action as soon as it
+	// reads it, so for this stream what is acked is what is consumed.
+	MaxPendingInput = 64 << 10
+	// MaxDiffBytes is the most one diff may be, the server's
+	// ssp.Config.MaxRemoteBytes for the UI channel (ui.md §3.6). A client
+	// adds an event only while less than MaxPendingInput waits, and one
+	// event is at most 1 + 2 + MaxKeyEvent bytes, so with the header (two
+	// uvarints, at most 20 bytes) a diff is under 69 KiB [derived]. The
+	// bound is the input stream's (ssp.md §10.1), which leaves room.
+	MaxDiffBytes = 128 << 10
+	// MaxDiffEvents caps the events in one diff, as for the input stream
+	// (ssp.md §10.1), so a diff of small events is not costly to check.
+	MaxDiffEvents = 65536
+	// RetainBytes is how much of its newest events a stream keeps; older
+	// ones are counted, not kept. Twice MaxDiffBytes, so a diff from the
+	// acknowledged version never needs a forgotten event (ssp.md §10.1).
+	RetainBytes = 256 << 10
+)
+
+// The event kinds of the UI event stream: a registry of its own (ui.md
+// §6). Every event is a kind, a length and a body, as on the input
+// stream, and bit 7 of the kind (tlv.Ignorable) marks an event that a
+// receiver that does not know it may ignore.
+const kindAction = 0x01
+
+// ActionEvent is one press of a component's action, as the client
+// resolved it (ui.md §6).
+type ActionEvent struct {
+	// Seq is the surface's key in the UI state (ui.md §4.1). proto finds
+	// the owner and its surfaceId by it (ui.md §5.4).
+	Seq uint64
+	// Name is the action's name, of the grammar of an id (ui.md §4.1).
+	Name string
+	// Source is the id of the component that was pressed.
+	Source string
+	// Context is the action's context, resolved at the press from the
+	// client's copy of the data model [A2UI]: always an object.
+	Context Value
+}
+
+// Event is one entry of the UI event stream.
+type Event struct {
+	// Action is the event when Other is 0.
+	Action ActionEvent
+	// Other is the kind of an event of a later release that this build
+	// does not know and that its sender marked as one to ignore, and
+	// OtherLen is its body's length. It takes its index in the stream, so
+	// both ends number events alike, and does nothing (ui.md §6, ssp.md
+	// §10.1).
+	Other    byte
+	OtherLen int
+}
+
+// Events is the UI event stream, the UI channel's object from the client
+// to the server (ui.md §3.1, §6). It has the shape of the terminal's
+// input stream (ssp.md §10.1): events are only ever appended, so two
+// streams of one session with the same length hold the same events, and
+// old ones are forgotten once RetainBytes of newer ones are kept.
+//
+// A stream is cloned for every version SSP numbers, so clones share the
+// events they have in common, which no one changes once appended. The
+// first of them to append claims the shared array's spare room and
+// appends in place; any other copies first. So a Clone costs a struct
+// copy, and an append is amortised constant time.
+type Events struct {
+	// entries are the kept events; the first is number first.
+	entries []eventEntry
+	first   uint64
+	// total is the encoded size of every event ever appended, and kept
+	// that of the kept ones.
+	total uint64
+	kept  int
+	// room is shared with every stream whose entries share the array.
+	room *eventRoom
+}
+
+// eventEntry is an event, its kind and body as they go on the wire, and
+// the encoded size of every event ever appended up to and including it,
+// so the encoded size of any kept run is a subtraction. The body is kept
+// as received, so a received stream re-encodes to the bytes it took.
+type eventEntry struct {
+	Event
+	kind byte
+	body []byte
+	end  uint64
+}
+
+func (e *eventEntry) encodedLen() int { return encodedLen(len(e.body)) }
+
+// encodedLen is an event's size in a diff: its kind, its body's length
+// and its body.
+func encodedLen(body int) int {
+	var buf [binary.MaxVarintLen64]byte
+	return 1 + binary.PutUvarint(buf[:], uint64(body)) + body
+}
+
+// eventRoom is how much of an array's capacity past the end of the
+// streams that share it no stream has yet claimed. A stream whose spare
+// capacity is exactly that ends where the claimed part does, so it may
+// append in place.
+type eventRoom struct{ free int }
 
 // NewEvents is the empty UI event stream, version 0 of both ends (ssp.md
 // §1.3).
 func NewEvents() *Events { return &Events{} }
 
-// Clone is a copy.
-func (e *Events) Clone() *Events { return &Events{} }
+// Act appends one action event. The renderer does not send an action
+// whose event would break a bound of ui.md §6: a body over MaxKeyEvent,
+// or a context deeper than MaxDepth once the context object adds its
+// level. Only the press knows the resolved values, so the check is here.
+// Act holds the event to the very checks that the server's Apply makes,
+// so what it appends the server takes. On error the stream is as it was,
+// and the caller logs it (ui.md §6).
+func (e *Events) Act(a ActionEvent) error {
+	if err := a.Context.Check(); err != nil {
+		return fmt.Errorf("a2ui: the action %q of component %q: %w", a.Name, a.Source, err)
+	}
+	body := appendActionEvent(nil, a)
+	if len(body) > MaxKeyEvent {
+		return fmt.Errorf("a2ui: the action %q of component %q is %d bytes, over %d", a.Name, a.Source, len(body), MaxKeyEvent)
+	}
+	got, err := readActionEvent(body)
+	if err != nil {
+		return fmt.Errorf("a2ui: the action %q of component %q: %w", a.Name, a.Source, err)
+	}
+	e.append(eventEntry{Event: Event{Action: got}, kind: kindAction, body: body})
+	return nil
+}
 
-// Equal says whether two versions hold the same events: always, while
-// there are none.
-func (e *Events) Equal(other *Events) bool { return true }
+// appendActionEvent appends the body of an action event (ui.md §6): seq,
+// name, source component id, context, and no tail.
+func appendActionEvent(b []byte, a ActionEvent) []byte {
+	b = tlv.AppendUvarint(b, a.Seq)
+	b = tlv.AppendStr(b, a.Name)
+	b = tlv.AppendStr(b, a.Source)
+	return tlv.AppendValue(b, a.Context)
+}
 
-// Diff is empty: there is nothing to send.
-func (e *Events) Diff(from *Events) []byte { return nil }
+// readActionEvent reads and checks the body of an action event in full (ui.md
+// §6): minimal varints, the name and the component id of the grammar of
+// an id and within MaxID, and the context an object by the value rules
+// of ui.md §4.2 within MaxString, MaxItems and MaxDepth, the object's
+// own level counted. What follows the context is a later release's tail,
+// skipped (versioning.md §8.2 rule 4).
+func readActionEvent(body []byte) (ActionEvent, error) {
+	r := tlv.NewReader(body)
+	var a ActionEvent
+	a.Seq = r.Uvarint(math.MaxUint64)
+	a.Name = r.Str(MaxID)
+	if r.Err() == nil && !validID(a.Name) {
+		r.Fail(fmt.Errorf("%w: the action name %q is not an id", tlv.ErrMalformed, a.Name))
+	}
+	a.Source = r.Str(MaxID)
+	if r.Err() == nil && !validID(a.Source) {
+		r.Fail(fmt.Errorf("%w: the source component id %q is not an id", tlv.ErrMalformed, a.Source))
+	}
+	a.Context = r.Value()
+	if r.Err() == nil && a.Context.Kind != Object {
+		r.Fail(fmt.Errorf("%w: an action's context of kind %d, not an object", tlv.ErrMalformed, a.Context.Kind))
+	}
+	r.Skip()
+	if err := r.Err(); err != nil {
+		return ActionEvent{}, fmt.Errorf("reading an action event: %w", err)
+	}
+	return a, nil
+}
 
-// Apply takes the empty diff only. The diff is the peer's and so hostile
-// (ssp.State). Until slice B gives the stream its events (ui.md §6), any
-// byte is one this build cannot read, so the diff is refused whole.
+func (e *Events) append(en eventEntry) {
+	n := en.encodedLen()
+	e.total += uint64(n)
+	e.kept += n
+	if e.room == nil || e.room.free == 0 || cap(e.entries)-len(e.entries) != e.room.free {
+		// Another clone has appended past our end, or there is no room:
+		// copy, which also lets go of any forgotten events the old array
+		// still holds.
+		grown := make([]eventEntry, len(e.entries), 2*len(e.entries)+16)
+		copy(grown, e.entries)
+		e.entries = grown
+		e.room = &eventRoom{free: cap(grown) - len(grown)}
+	}
+	en.end = e.total
+	e.entries = append(e.entries, en)
+	e.room.free--
+	drop := 0
+	for e.kept > RetainBytes && drop < len(e.entries)-1 {
+		e.kept -= e.entries[drop].encodedLen()
+		drop++
+	}
+	e.entries = e.entries[drop:]
+	e.first += uint64(drop)
+}
+
+// Len is the number of events ever appended, so the server can ask for
+// what it has not yet read.
+func (e *Events) Len() uint64 { return e.first + uint64(len(e.entries)) }
+
+// Since is every event from index n onwards that the stream still holds.
+// If the stream has forgotten some of them, the first event returned is
+// numbered Len() - len(result), above n: the server treats that as a
+// client that ignored flow control (ssp.md §10.1).
+func (e *Events) Since(n uint64) []Event {
+	if n >= e.Len() {
+		return nil
+	}
+	kept := e.entries[max(n, e.first)-e.first:]
+	events := make([]Event, len(kept))
+	for i := range kept {
+		events[i] = kept[i].Event
+	}
+	return events
+}
+
+// EncodedSince is the encoded size of the events from index n to Len():
+// how much the client has pending past n (ssp.md §10.1). An n before the
+// oldest kept event counts as more than anything: the stream cannot say,
+// and a client that sees it adds nothing, which is safe.
+func (e *Events) EncodedSince(n uint64) int {
+	switch {
+	case n >= e.Len():
+		return 0
+	case n < e.first:
+		return math.MaxInt
+	case n == e.first:
+		return e.kept
+	}
+	return int(e.total - e.entries[n-e.first-1].end)
+}
+
+// Clone is a copy that later appends to either do not affect.
+func (e *Events) Clone() *Events {
+	c := *e
+	return &c
+}
+
+// Equal compares lengths: events are only appended, so two streams of one
+// session with the same length hold the same events.
+func (e *Events) Equal(other *Events) bool { return e.Len() == other.Len() }
+
+// Diff is every event from from.Len() to e.Len(), in the form of ssp.md
+// §10.1: start, count, then a kind, a length and a body for each event.
+// from must be an earlier version of e whose events e still keeps; SSP
+// diffs only from what the server acknowledged, which RetainBytes keeps,
+// so anything else is a bug. The empty diff is no change.
+func (e *Events) Diff(from *Events) []byte {
+	start := from.Len()
+	if start == e.Len() {
+		return nil
+	}
+	if start > e.Len() {
+		panic(fmt.Sprintf("a2ui: a UI event diff from %d events to %d", start, e.Len()))
+	}
+	if start < e.first {
+		panic(fmt.Sprintf("a2ui: a UI event diff from event %d, which the stream has forgotten (it keeps from %d)", start, e.first))
+	}
+	entries := e.entries[start-e.first:]
+	b := tlv.AppendUvarint(nil, start)
+	b = tlv.AppendUvarint(b, uint64(len(entries)))
+	for i := range entries {
+		b = tlv.AppendKindRecord(b, entries[i].kind, entries[i].body)
+	}
+	return b
+}
+
+// errEventDiff marks every refusal of a UI event diff.
+var errEventDiff = errors.New("a2ui: a UI event diff refused")
+
+// Apply appends the events of a diff made from a stream of exactly this
+// length. The diff is the client's, so it is hostile input to proto
+// (ui.md §6): it is checked in full before anything is appended, a
+// refused event refuses the whole diff, and on error the stream is as it
+// was. The empty diff is no change.
 func (e *Events) Apply(diff []byte) error {
-	if len(diff) != 0 {
-		return fmt.Errorf("a2ui: a UI event diff of %d bytes, but this build's UI event stream has no events", len(diff))
+	if len(diff) == 0 {
+		return nil
+	}
+	if len(diff) > MaxDiffBytes {
+		return fmt.Errorf("%w: %d bytes, over %d", errEventDiff, len(diff), MaxDiffBytes)
+	}
+	r := tlv.NewReader(diff)
+	start := r.Uvarint(math.MaxUint64)
+	n := r.Uvarint(MaxDiffEvents)
+	if err := r.Err(); err != nil {
+		return fmt.Errorf("%w: reading its header: %w", errEventDiff, err)
+	}
+	if start != e.Len() {
+		return fmt.Errorf("%w: it starts at event %d, but the stream has %d", errEventDiff, start, e.Len())
+	}
+	if n == 0 {
+		return fmt.Errorf("%w: a diff of no events, which only the empty diff says", errEventDiff)
+	}
+	// Every event is at least 3 bytes, so the count can make us
+	// allocate no more than the diff's own length does.
+	if n > uint64(r.Len()/3) {
+		return fmt.Errorf("%w: %d events in %d bytes", errEventDiff, n, r.Len())
+	}
+	events := make([]eventEntry, 0, n)
+	for i := range n {
+		kind, body := r.Byte(), r.Bytes(MaxKeyEvent)
+		if err := r.Err(); err != nil {
+			return fmt.Errorf("%w: reading event %d: %w", errEventDiff, start+i, err)
+		}
+		if len(body) == 0 {
+			return fmt.Errorf("%w: event %d has an empty body", errEventDiff, start+i)
+		}
+		en := eventEntry{kind: kind, body: bytes.Clone(body)}
+		switch {
+		case kind == kindAction:
+			a, err := readActionEvent(en.body)
+			if err != nil {
+				return fmt.Errorf("%w: event %d: %w", errEventDiff, start+i, err)
+			}
+			en.Action = a
+		case kind&tlv.Ignorable != 0:
+			// A later release's event, marked as one to ignore: it keeps
+			// its index and does nothing (ui.md §6).
+			en.Other, en.OtherLen = kind, len(body)
+		default:
+			return fmt.Errorf("%w: event %d has the unknown critical kind %#02x", errEventDiff, start+i, kind)
+		}
+		events = append(events, en)
+	}
+	r.End()
+	if err := r.Err(); err != nil {
+		return fmt.Errorf("%w: %w", errEventDiff, err)
+	}
+	for _, en := range events {
+		e.append(en)
 	}
 	return nil
 }

@@ -875,6 +875,8 @@ registry of kinds:
   An action can name a view that changed after the user saw it. The
   stale-action rule covers that: an action binds the subject's id, not
   a position (§10) [G20 (11)].
+- The diff of no change is empty. A diff that counts no events is
+  refused, so that each diff has one encoding.
 - The body is at most `MaxKeyEvent` = 4096 bytes, as every event of
   `ssp.md` §10.1. The renderer does not send an action whose event
   would break a bound of this section: its length, or its depth after
@@ -1101,8 +1103,9 @@ A hop is a record of the create record's `hops` list:
   [G20 (10)]. moseygui does. The plain `mosey` never does (§3.4).
 - The frontend says so: `app.Frontend` gets an optional
   `client.SurfacePainter` with `Surfaces(*a2ui.Surfaces)` and an
-  `Actions() <-chan a2ui.Action`. The client offers `ui` only when the
-  frontend has one.
+  `Actions() <-chan a2ui.ActionEvent`. The client offers `ui` only when
+  the frontend has one. (`a2ui.Action` is a `Button`'s action as the
+  owner wrote it; an `ActionEvent` is one press, resolved, §6.)
 - **A server that names `ui` to a client that did not offer it.** The
   client refuses that msg2, and Dial fails, as for every channel type
   (`transport.md` §3.6). A UI frame on a connection without `ui` is

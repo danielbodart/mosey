@@ -17,9 +17,10 @@ import (
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
 )
 
-// hostileEvents is a client's UI event stream that sends a diff this
-// build's empty stream cannot read (ui.md §3.1, §6): a peer that holds
-// the session's keys and breaks the UI channel's object.
+// hostileEvents is a client's UI event stream that sends a diff the
+// server's UI event stream refuses, an event of an unknown critical kind
+// (ui.md §3.1, §6): a peer that holds the session's keys and breaks the
+// UI channel's object.
 type hostileEvents struct{ n int }
 
 func (h *hostileEvents) Clone() *hostileEvents       { c := *h; return &c }
@@ -29,7 +30,7 @@ func (h *hostileEvents) Diff(from *hostileEvents) []byte {
 	if h.n == from.n {
 		return nil
 	}
-	return []byte{0x01, 0x05, 0x00}
+	return []byte{0x00, 0x01, 0x05, 0x01, 0x00}
 }
 
 // wentLog keeps why the session said the client went.

@@ -19,8 +19,10 @@
 // changed in place (ui.md §4.4, copy on write). The model is spike S13's
 // (spikes/s13-a2ui/a2ui), written again here.
 //
-// Step 22 (b) gives the model and the JSON checks. The two SSP objects
-// are still empty: the only diff is the empty one, and Apply refuses any
-// byte. Step 22 (d) gives Surfaces its TLV form and its diff, and step 22
-// (e) gives Events the action event (ui.md §4.2, §4.4, §6).
+// Step 22 (b) gives the model and the JSON checks, and step 22 (e) gives
+// Events the action event (ui.md §6). Events has the shape of the
+// terminal's input stream, written again here because the package
+// imports nothing from the terminal side. Surfaces is still empty: its
+// only diff is the empty one, and Apply refuses any byte. Step 22 (d)
+// gives it its TLV form and its diff (ui.md §4.2, §4.4).
 package a2ui

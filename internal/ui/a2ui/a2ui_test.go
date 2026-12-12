@@ -39,25 +39,6 @@ func TestTheEmptyUIStateRefusesAnyByte(t *testing.T) {
 	}
 }
 
-func TestTheEmptyUIEventStreamTakesItsOwnDiff(t *testing.T) {
-	a, b := NewEvents(), NewEvents().Clone()
-	if !a.Equal(b) {
-		t.Fatal("two empty UI event streams are not equal")
-	}
-	if d := b.Diff(a); len(d) != 0 {
-		t.Fatalf("the diff between two empty UI event streams is %x, want empty", d)
-	}
-	if err := b.Apply(b.Diff(a)); err != nil {
-		t.Fatalf("the empty UI event stream refused its own diff: %v", err)
-	}
-}
-
-func TestTheEmptyUIEventStreamRefusesAnyByte(t *testing.T) {
-	if err := NewEvents().Apply([]byte{0x01}); err == nil {
-		t.Fatal("the empty UI event stream took a diff of one byte")
-	}
-}
-
 // A diff from the server is hostile (ssp.State): the UI state takes the
 // empty diff, refuses every other, and a refused diff changes nothing.
 func FuzzSurfacesApply(f *testing.F) {
@@ -73,26 +54,6 @@ func FuzzSurfacesApply(f *testing.F) {
 		}
 		if !reflect.DeepEqual(s, before) || !s.Equal(before) {
 			t.Fatal("Apply changed the UI state")
-		}
-	})
-}
-
-// A diff from the client is hostile (ssp.State): the UI event stream
-// takes the empty diff, refuses every other, and a refused diff changes
-// nothing.
-func FuzzEventsApply(f *testing.F) {
-	f.Add([]byte{})
-	f.Add([]byte{0})
-	f.Add([]byte{0, 1, 0x01, 4, 0, 1, 'a', 1})
-	f.Fuzz(func(t *testing.T, diff []byte) {
-		e := NewEvents()
-		before := e.Clone()
-		err := e.Apply(diff)
-		if (err == nil) != (len(diff) == 0) {
-			t.Fatalf("Apply(%x) = %v; only the empty diff is taken", diff, err)
-		}
-		if !reflect.DeepEqual(e, before) || !e.Equal(before) {
-			t.Fatal("Apply changed the UI event stream")
 		}
 	})
 }
