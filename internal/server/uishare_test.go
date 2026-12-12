@@ -175,6 +175,24 @@ func TestASurfaceCarriesTheHopOfItsOwnersListener(t *testing.T) {
 // bytes, the most server.md §2.11 allows, fits in MaxHopName and gives a
 // surface; bytes outside printable ASCII go into the hop as they are, for
 // the client's titlebar.HopName to clean.
+func TestAHostNameThatIsNotUTF8StillGivesASurface(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		host, ok := screen.HostFact("box\xff\xfe-1")
+		if !ok {
+			t.Fatal("HostFact refused a host name of any bytes")
+		}
+		s := &Session{Host: host, Log: discardLog()}
+		s.init()
+		o := connect(t, s, ownListener)
+		o.send(create("s"))
+		o.served()
+		want := hop.Chain{{Role: hop.Host, Name: "box\uFFFD-1"}}
+		if x, ok := state(s).Get(1); !ok || !x.Hops.Equal(want) {
+			t.Errorf("surface 1 is there %v; want hops %v", ok, want)
+		}
+	})
+}
+
 func TestTheHopCarriesThePlainHostName(t *testing.T) {
 	for _, name := range []string{
 		strings.Repeat("n", 255),

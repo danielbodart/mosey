@@ -1244,7 +1244,11 @@ A hop is a record of the create record's `hops` list:
     `user`) or `root` (origin `root`), with the server's host name
     (`server.md` §2.11), measured. The name is the plain host name,
     decoded from HOST's `%XX` form (`screen.HostFact`), never the
-    `%XX` form [D: Dan, 2026-12-12]. The client cleans it with
+    `%XX` form [D: Dan, 2026-12-12]. A host name may hold any bytes
+    (`server.md` §2.11), but a hop name is UTF-8 (§2): proto writes
+    each run of bytes that is not valid UTF-8 as one U+FFFD, so surfaces still
+    work on such a host and its name shows as odd [D: 2026-12-12,
+    Dan's standing call to Claude]. The client cleans it with
     `titlebar.HopName` as it cleans every hop name;
   - on an origin's listener (slice D): the same host hop with role
     `host`, then a hop with the origin's role and name, measured

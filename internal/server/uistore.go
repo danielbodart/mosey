@@ -3,6 +3,7 @@ package server
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -355,11 +356,15 @@ func (st *uiStore) action(a a2ui.ActionEvent, at time.Time) error {
 // hop name with titlebar.HopName before it draws it. proto made host with
 // HostFact, so it always decodes; a host that did not would give an empty
 // name, which Check refuses, so no surface would carry a wrong name.
+// A host name may hold any bytes (server.md §2.11), but a hop name is
+// UTF-8 (ui.md §2), so each run of invalid bytes becomes one U+FFFD (ui.md §8):
+// otherwise Check would refuse every surface on that host.
 func hopsFor(l uiListener, host string) hop.Chain {
 	role := hop.Host
 	if l.kind == ipc.OriginRoot {
 		role = hop.Root
 	}
 	name, _ := screen.HostName(host)
+	name = strings.ToValidUTF8(name, "\uFFFD")
 	return hop.Chain{{Role: role, Name: name}}
 }
