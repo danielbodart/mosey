@@ -13,7 +13,7 @@ becomes a client of it. So mosey ships stage one of G20 with no change
 to galley. This file keeps what we learned about galley's surfaces, so
 that it is not lost.
 
-- **Stage one** (`docs/spec/ui.md`): the container, the `ui` sub-state,
+- **Stage one** (`docs/spec/ui.md`): the UI channel, the UI state,
   the socket, the renderer and origins. Its surfaces are a hosts list
   and a sessions list (`ui.md` §7.1).
 - **Stage two** (this file): galley shows its questions as surfaces in

@@ -186,8 +186,9 @@ RPC is in the draft `protocol-robustness.md` §5.3 (not on trunk).
 ## 6. Open points
 
 1. **Spike S13: done** (602a209). A2UI describes whole layouts. Dan
-   accepted the recommendation (G18). Open from it: where an action goes
-   in `userinput`, where the key table lives, and named composites.
+   accepted the recommendation (G18). An action goes on the UI channel
+   (`ui.md` §6). Open from it: where the key table lives, and named
+   composites.
 2. **The command that opens a window** (`mosey open`): its name, and
    whether it starts a process or asks a running one.
 3. **Separate windows on Android desktop mode and DeX.** This needs a
