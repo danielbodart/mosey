@@ -19,10 +19,14 @@
 // changed in place (ui.md §4.4, copy on write). The model is spike S13's
 // (spikes/s13-a2ui/a2ui), written again here.
 //
-// Step 22 (b) gives the model and the JSON checks, and step 22 (e) gives
+// Surfaces writes and reads the TLV records of ui.md §4.2 (wire.go). Its
+// Apply reads a diff from the server, which is hostile, in full against
+// the bounds and the catalog, applies it to a copy, checks the result
+// (each changed surface within MaxSurface, at most MaxSurfaces), and
+// commits all of it or nothing. A part of a later release is skipped, or
+// makes only its surface unreadable, so an older client does not end the
+// session on a newer server's diff (versioning.md §8). Step 22 (e) gives
 // Events the action event (ui.md §6). Events has the shape of the
 // terminal's input stream, written again here because the package
-// imports nothing from the terminal side. Surfaces is still empty: its
-// only diff is the empty one, and Apply refuses any byte. Step 22 (d)
-// gives it its TLV form and its diff (ui.md §4.2, §4.4).
+// imports nothing from the terminal side.
 package a2ui

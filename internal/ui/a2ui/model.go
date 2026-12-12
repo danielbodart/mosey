@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/danielbodart/mosey/internal/ui/hop"
 	"github.com/danielbodart/mosey/internal/ui/tlv"
 	"github.com/danielbodart/mosey/internal/uisock"
 )
@@ -182,13 +183,18 @@ type Message struct {
 // Surface is one surface of the UI state (ui.md §4.1). A Surface is never
 // changed in place: Apply makes a new one, which shares the components
 // that did not change (ui.md §4.4, copy on write).
-//
-// The hop chain, which proto writes and never the owner, joins the model
-// with the TLV in step 22 (d) (ui.md §8).
 type Surface struct {
 	// Seq is the order of creation in the session; proto gives it, and it
 	// is the surface's key in the UI state (ui.md §4.1).
-	Seq           uint64
+	Seq uint64
+	// Hops is the hop chain: proto writes it when the surface is made,
+	// from the owner's connection, and never the owner (ui.md §8).
+	Hops hop.Chain
+	// Unreadable marks a surface that the client got from a later release
+	// and could not read: it holds only Seq, the hops before the first one
+	// that it could not read, and Group. Its frame shows "This surface
+	// needs a newer moseygui" (ui.md §4.2). Only the client holds one.
+	Unreadable    bool
 	SendDataModel bool
 	Group         string
 	Label         string
@@ -203,7 +209,8 @@ type Surface struct {
 
 // Equal is deep equality of two surfaces.
 func (s *Surface) Equal(o *Surface) bool {
-	return s.Seq == o.Seq && s.SendDataModel == o.SendDataModel && s.Group == o.Group &&
+	return s.Seq == o.Seq && s.Hops.Equal(o.Hops) && s.Unreadable == o.Unreadable &&
+		s.SendDataModel == o.SendDataModel && s.Group == o.Group &&
 		s.Label == o.Label && s.FrameOff == o.FrameOff &&
 		slices.EqualFunc(s.Keys, o.Keys, func(a, b KeyBinding) bool { return a.Key == b.Key && a.Action.equal(b.Action) }) &&
 		maps.EqualFunc(s.Components, o.Components, (*Component).Equal) &&

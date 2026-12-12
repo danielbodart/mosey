@@ -1,7 +1,6 @@
 package a2ui
 
 import (
-	"reflect"
 	"testing"
 )
 
@@ -31,29 +30,4 @@ func TestTheEmptyUIStateTakesItsOwnDiff(t *testing.T) {
 	if err := b.Apply(b.Diff(a)); err != nil {
 		t.Fatalf("the empty UI state refused its own diff: %v", err)
 	}
-}
-
-func TestTheEmptyUIStateRefusesAnyByte(t *testing.T) {
-	if err := NewSurfaces().Apply([]byte{0}); err == nil {
-		t.Fatal("the empty UI state took a diff of one byte")
-	}
-}
-
-// A diff from the server is hostile (ssp.State): the UI state takes the
-// empty diff, refuses every other, and a refused diff changes nothing.
-func FuzzSurfacesApply(f *testing.F) {
-	f.Add([]byte{})
-	f.Add([]byte{0})
-	f.Add([]byte{1, 1, 3, 0, 0, 0})
-	f.Fuzz(func(t *testing.T, diff []byte) {
-		s := NewSurfaces()
-		before := s.Clone()
-		err := s.Apply(diff)
-		if (err == nil) != (len(diff) == 0) {
-			t.Fatalf("Apply(%x) = %v; only the empty diff is taken", diff, err)
-		}
-		if !reflect.DeepEqual(s, before) || !s.Equal(before) {
-			t.Fatal("Apply changed the UI state")
-		}
-	})
 }

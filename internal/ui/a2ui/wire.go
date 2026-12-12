@@ -1,0 +1,736 @@
+package a2ui
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"math"
+	"slices"
+
+	"github.com/danielbodart/mosey/internal/ui/hop"
+	"github.com/danielbodart/mosey/internal/ui/tlv"
+)
+
+// The records of a UI diff on the wire (ui.md §4.2). A diff is a count,
+// then the records; each record is a kind, a length and a body, and bit 7
+// of the kind marks a record that a receiver may ignore.
+const (
+	recCreate = 0x01
+	recUpdate = 0x02
+	recData   = 0x03
+	recDelete = 0x04
+)
+
+// MaxUIRecords bounds the records of one UI diff: 1,152 [derived in
+// ui.md §4.2: each surface in to gives one create, or one update and at
+// most maxDataRecords data records; each surface that went gives one
+// delete; so at most 17 × MaxSurfaces + MaxSurfaces].
+const MaxUIRecords = (1+maxDataRecords)*MaxSurfaces + MaxSurfaces
+
+// maxDataRecords is the most data records that a diff sends for one
+// surface; past it, one record carries the whole data model at "/"
+// (ui.md §4.4) [S13 a2ui/surface.go].
+const maxDataRecords = 16
+
+// The bits of a create record's flags (ui.md §4.2). The set is open: a
+// bit that this build does not know reads as 0 (versioning.md §8.2 rule
+// 5), since a dropped bit only shows a frame or sends the owner less.
+const (
+	flagSendDataModel = 1 << 0
+	flagFrameOff      = 1 << 1
+	flagsKnown        = flagSendDataModel | flagFrameOff
+)
+
+// The forms of a dynamic property and of a ChildList on the wire (ui.md
+// §4.2, "Properties"). Each set is closed: a later form, such as a
+// function call, comes as a new property index, which the component's
+// critical length can carry (versioning.md §8.1).
+const (
+	dynLiteral       = 0
+	dynBinding       = 1
+	childrenIDs      = 0
+	childrenTemplate = 1
+)
+
+// errLocalOnly is a Terminal or a Surfaces component in a catalog 1
+// surface in a diff from the wire. Only the local layout may hold them, so no document from the far
+// side can shape, hide or hold a frame, or show the terminal [G20 (1)]
+// (ui.md §4.4). It refuses the whole diff, and so ends the session
+// (screen.md §5.9).
+var errLocalOnly = fmt.Errorf("%w: a component that only the local layout may hold", tlv.ErrMalformed)
+
+// malformed is a refusal of the whole diff: a message wrapped as
+// tlv.ErrMalformed.
+func malformed(format string, a ...any) error {
+	return fmt.Errorf("%w: %s", tlv.ErrMalformed, fmt.Sprintf(format, a...))
+}
+
+// unknown is a refusal of a component, and so of its surface's record:
+// a message wrapped as tlv.ErrUnknown.
+func unknown(format string, a ...any) error {
+	return fmt.Errorf("%w: %s", tlv.ErrUnknown, fmt.Sprintf(format, a...))
+}
+
+// --- Encoding ---
+
+// AppendCreate appends s's create record body (ui.md §4.2): every field
+// of the spec and no tail, with the components in id order, so one
+// surface has one encoding. s must be readable and its hop chain must
+// pass hop.Chain.Check.
+func (s *Surface) AppendCreate(b []byte) []byte {
+	b = tlv.AppendUvarint(b, s.Seq)
+	b = tlv.AppendUvarint(b, CatalogV1)
+	b = hop.Append(b, s.Hops)
+	var flags byte
+	if s.SendDataModel {
+		flags |= flagSendDataModel
+	}
+	if s.FrameOff {
+		flags |= flagFrameOff
+	}
+	b = append(b, flags)
+	b = tlv.AppendStr(b, s.Group)
+	b = tlv.AppendStr(b, s.Label)
+	b = tlv.AppendUvarint(b, uint64(len(s.Keys)))
+	var rec []byte
+	for _, k := range s.Keys {
+		rec = tlv.AppendStr(rec[:0], k.Key)
+		rec = wireAction(rec, k.Action)
+		b = tlv.AppendRecord(b, rec)
+	}
+	b = tlv.AppendValue(b, s.Data)
+	ids := slices.Sorted(maps.Keys(s.Components))
+	b = tlv.AppendUvarint(b, uint64(len(ids)))
+	for _, id := range ids {
+		rec = appendComponent(rec[:0], s.Components[id])
+		b = tlv.AppendRecord(b, rec)
+	}
+	return b
+}
+
+// Size is the length of s's create record body: what MaxSurface bounds
+// (ui.md §4.3, §5.3 step 5).
+func (s *Surface) Size() int { return len(s.AppendCreate(nil)) }
+
+func appendUpdate(b []byte, seq uint64, cs []*Component) []byte {
+	b = tlv.AppendUvarint(b, seq)
+	b = tlv.AppendUvarint(b, uint64(len(cs)))
+	var rec []byte
+	for _, c := range cs {
+		rec = appendComponent(rec[:0], c)
+		b = tlv.AppendRecord(b, rec)
+	}
+	return b
+}
+
+func appendData(b []byte, seq uint64, p Pointer, v Value) []byte {
+	b = tlv.AppendUvarint(b, seq)
+	b = tlv.AppendStr(b, p.String())
+	return tlv.AppendValue(b, v)
+}
+
+// appendComponent appends a component's record body: its critical length
+// and critical props, then its optional props (ui.md §4.2). It has no
+// tail.
+func appendComponent(b []byte, c *Component) []byte {
+	def := c.Def()
+	crit := tlv.AppendStr(nil, c.ID)
+	crit = tlv.AppendUvarint(crit, uint64(c.Type))
+	var opt []byte
+	for _, p := range c.Props {
+		pd, _ := def.PropByIndex(p.Index)
+		if pd.Critical {
+			crit = wireProp(crit, pd, p)
+		} else {
+			opt = wireProp(opt, pd, p)
+		}
+	}
+	b = tlv.AppendCritical(b, crit)
+	return append(b, opt...)
+}
+
+// wireProp appends one prop: its index, then its value with its length
+// in front, so that a reader can skip a prop it does not know.
+func wireProp(b []byte, pd *PropDef, p Prop) []byte {
+	var v []byte
+	switch pd.Kind {
+	case KString, KNumber, KBool:
+		v = wireDyn(v, p.Dyn)
+	case KEnum:
+		v = tlv.AppendUvarint(v, uint64(slices.Index(pd.Enum, p.Text)))
+	case KChild, KGroup:
+		v = tlv.AppendStr(v, p.Text)
+	case KChildren:
+		if t := p.Children.Template; t != nil {
+			v = append(v, childrenTemplate)
+			v = tlv.AppendStr(v, t.Component)
+			v = tlv.AppendStr(v, t.Path)
+		} else {
+			v = append(v, childrenIDs)
+			v = tlv.AppendUvarint(v, uint64(len(p.Children.IDs)))
+			for _, id := range p.Children.IDs {
+				v = tlv.AppendStr(v, id)
+			}
+		}
+	case KAction:
+		v = wireAction(v, p.Action)
+	}
+	b = tlv.AppendUvarint(b, uint64(p.Index))
+	return tlv.AppendBytes(b, v)
+}
+
+func wireDyn(b []byte, d Dyn) []byte {
+	if d.Bound {
+		return tlv.AppendStr(append(b, dynBinding), d.Path)
+	}
+	return tlv.AppendValue(append(b, dynLiteral), d.Lit)
+}
+
+func wireAction(b []byte, a Action) []byte {
+	b = tlv.AppendStr(b, a.Name)
+	b = tlv.AppendUvarint(b, uint64(len(a.Context)))
+	for _, e := range a.Context {
+		b = tlv.AppendStr(b, e.Key)
+		b = wireDyn(b, e.Value)
+	}
+	return b
+}
+
+// --- Decoding ---
+
+// record is one record of a UI diff, read and checked alone. Which fields
+// are set follows kind. A record that this build cannot read in full
+// (ErrUnknown) has unreadable set: for a create, surface holds what the
+// client keeps of it (ui.md §4.2).
+type record struct {
+	kind byte
+	seq  uint64
+	// create
+	surface *Surface
+	// update; an unreadable update makes its surface unreadable.
+	components []*Component
+	unreadable bool
+	// data
+	path  Pointer
+	value Value
+}
+
+// decoder reads one UI diff. lossy says that the diff held a part that
+// this build skipped: a tail, an unknown optional prop, an unknown flag
+// bit or enum value, a key it does not know, an ignorable record or an
+// unreadable surface. Only a diff that is not lossy must re-encode to the
+// same bytes (ui.md §4.2, "Canonical").
+type decoder struct{ lossy bool }
+
+// decodeDiff reads a whole UI diff and checks each record alone, against
+// the bounds of ui.md §15 and the catalog (§7). It changes nothing: the
+// checks against the state are Apply's. An error wraps tlv.ErrMalformed,
+// which refuses the whole diff.
+func (d *decoder) decodeDiff(b []byte) ([]record, error) {
+	r := tlv.NewReader(b)
+	n := r.Count(MaxUIRecords)
+	if err := r.Err(); err != nil {
+		return nil, fmt.Errorf("reading the record count: %w", err)
+	}
+	recs := make([]record, 0, min(n, 64))
+	for i := range n {
+		kind, body := r.KindRecord()
+		if err := r.Err(); err != nil {
+			return nil, fmt.Errorf("reading record %d: %w", i, err)
+		}
+		rec, err := d.readRecord(kind, body)
+		if err != nil {
+			return nil, fmt.Errorf("reading record %d (kind %#x): %w", i, kind, err)
+		}
+		if rec != nil {
+			recs = append(recs, *rec)
+		}
+	}
+	r.End()
+	if err := r.Err(); err != nil {
+		return nil, fmt.Errorf("reading the end of the diff: %w", err)
+	}
+	return recs, nil
+}
+
+// readRecord reads one record's body. It gives nil and no error for an
+// ignorable record that this build does not know.
+func (d *decoder) readRecord(kind byte, body *tlv.Reader) (*record, error) {
+	rec := &record{kind: kind}
+	switch kind {
+	case recCreate:
+		s, err := d.readCreate(body)
+		if err != nil {
+			return nil, err
+		}
+		rec.seq, rec.surface, rec.unreadable = s.Seq, s, s.Unreadable
+		return rec, nil
+	case recUpdate:
+		rec.seq = body.Uvarint(math.MaxUint64)
+		n := body.Count(MaxComponents)
+		if err := body.Err(); err != nil {
+			return nil, err
+		}
+		if n == 0 {
+			return nil, malformed("an update with no components")
+		}
+		cs, unreadable, err := d.readComponents(body, n)
+		if err != nil {
+			return nil, err
+		}
+		rec.components, rec.unreadable = cs, unreadable
+	case recData:
+		rec.seq = body.Uvarint(math.MaxUint64)
+		path := body.Str(MaxPath)
+		rec.value = body.Value()
+		if err := body.Err(); err != nil {
+			return nil, err
+		}
+		p, err := ParsePointer(path)
+		if err != nil || p.String() != path {
+			// One path has one form: "/" for the whole data model, never
+			// "" (ui.md §4.2, "Canonical").
+			return nil, malformed("the path %.64q is not an RFC 6901 pointer in its one form", path)
+		}
+		if len(p) == 0 && rec.value.Kind != Object && rec.value.Kind != Null {
+			return nil, malformed("a data model that is not an object")
+		}
+		rec.path = p
+	case recDelete:
+		rec.seq = body.Uvarint(math.MaxUint64)
+	default:
+		if kind&tlv.Ignorable != 0 {
+			d.lossy = true
+			return nil, nil
+		}
+		return nil, malformed("the record kind %#x", kind)
+	}
+	if body.Skip() > 0 {
+		d.lossy = true // a later release's fields (versioning.md §8.2 rule 4)
+	}
+	return rec, body.Err()
+}
+
+// readCreate reads a create record's body (ui.md §4.2). A part that this
+// build does not know makes the surface unreadable: then it keeps the
+// seq, the hops before the first one that it could not read, and the
+// group, and reads the rest only to frame it.
+func (d *decoder) readCreate(body *tlv.Reader) (*Surface, error) {
+	s := &Surface{Seq: body.Uvarint(math.MaxUint64)}
+	catalog := body.Uvarint(math.MaxUint64)
+	if err := body.Err(); err != nil {
+		return nil, err
+	}
+	var unreadable bool
+	if catalog != CatalogV1 {
+		// An open set in a critical field (versioning.md §8.2 rule 5).
+		unreadable = true
+	}
+	before := body.Len()
+	hops, err := hop.Read(body)
+	switch {
+	case errors.Is(err, tlv.ErrUnknown):
+		unreadable = true
+	case err != nil:
+		return nil, err
+	case before-body.Len() != len(hop.Append(nil, hops)):
+		// hop.Read is canonical but for what it skips: a signature,
+		// which version 1 does not read, or a hop's tail.
+		d.lossy = true
+	}
+	s.Hops = hops
+	flags := body.Byte()
+	if flags&^flagsKnown != 0 {
+		d.lossy = true
+	}
+	s.SendDataModel, s.FrameOff = flags&flagSendDataModel != 0, flags&flagFrameOff != 0
+	s.Group = body.Str(MaxGroup)
+	s.Label = body.Text(tlv.MaxString)
+	if err := body.Err(); err != nil {
+		return nil, err
+	}
+	if s.Group != "" && !validGroup(s.Group) {
+		return nil, malformed("the group %q is not a group", s.Group)
+	}
+	keys, err := d.readKeys(body)
+	if err != nil {
+		return nil, err
+	}
+	s.Keys = keys
+	s.Data = body.Value()
+	if err := body.Err(); err != nil {
+		return nil, err
+	}
+	if s.Data.Kind != Object {
+		return nil, malformed("a data model that is not an object")
+	}
+	n := body.Count(MaxComponents)
+	if err := body.Err(); err != nil {
+		return nil, err
+	}
+	if catalog != CatalogV1 {
+		// A type code means something only inside its own catalog (ui.md
+		// §4.2): frame the components and check their bounds, and refuse
+		// no type, not even 6 or 7. An unreadable surface draws nothing,
+		// so nothing in it can show the terminal.
+		if err := frameComponents(body, n); err != nil {
+			return nil, err
+		}
+		body.Skip()
+		d.lossy = true
+		return &Surface{Seq: s.Seq, Hops: s.Hops, Group: s.Group, Unreadable: true}, nil
+	}
+	cs, bad, err := d.readComponents(body, n)
+	if err != nil {
+		return nil, err
+	}
+	if body.Skip() > 0 {
+		d.lossy = true
+	}
+	if unreadable || bad {
+		d.lossy = true
+		return &Surface{Seq: s.Seq, Hops: s.Hops, Group: s.Group, Unreadable: true}, nil
+	}
+	s.Components = make(map[string]*Component, len(cs))
+	for _, c := range cs {
+		s.Components[c.ID] = c
+	}
+	if err := s.checkTree(); err != nil {
+		return nil, fmt.Errorf("%w: %w", tlv.ErrMalformed, err)
+	}
+	return s, nil
+}
+
+// readKeys reads mosey_keys (ui.md §4.2, §12): the field is optional, so
+// a key that this build does not name drops its binding alone
+// (versioning.md §8.2 rule 5): a later release may add key names. The
+// keys are strictly increasing, so one set has one encoding.
+func (d *decoder) readKeys(body *tlv.Reader) ([]KeyBinding, error) {
+	n := body.Count(MaxKeys)
+	if err := body.Err(); err != nil {
+		return nil, err
+	}
+	var ks []KeyBinding
+	prev := ""
+	for i := range n {
+		kr := body.Record()
+		if err := body.Err(); err != nil {
+			return nil, err
+		}
+		key := kr.Text(tlv.MaxString)
+		if err := kr.Err(); err != nil {
+			return nil, err
+		}
+		if i > 0 && key <= prev {
+			return nil, malformed("the key %.64q is not after %.64q", key, prev)
+		}
+		prev = key
+		if !ValidKey(key) {
+			d.lossy = true
+			continue
+		}
+		a, err := readAction(kr)
+		if err != nil {
+			return nil, fmt.Errorf("the action of %q: %w", key, err)
+		}
+		if kr.Skip() > 0 {
+			d.lossy = true
+		}
+		ks = append(ks, KeyBinding{Key: key, Action: a})
+	}
+	return ks, nil
+}
+
+// readComponents reads n component records, in strictly increasing id
+// order. unreadable says that one of
+// them is of a type, or has a critical prop, that this build does not
+// know (ErrUnknown): that refuses the surface's record, and the rest are
+// still framed and read, so that a malformed one or a Terminal refuses
+// the diff (versioning.md §8.2 rule 6).
+func (d *decoder) readComponents(body *tlv.Reader, n int) (cs []*Component, unreadable bool, err error) {
+	cs = make([]*Component, 0, min(n, 64))
+	for i := range n {
+		cr := body.Record()
+		if err := body.Err(); err != nil {
+			return nil, false, err
+		}
+		c, err := d.readComponent(cr)
+		switch {
+		case errors.Is(err, tlv.ErrUnknown):
+			unreadable, d.lossy = true, true
+			continue
+		case err != nil:
+			return nil, false, fmt.Errorf("component %d: %w", i, err)
+		}
+		// The ids are strictly increasing, as the encoder writes them, so
+		// one record has one encoding and no id comes twice.
+		if len(cs) > 0 && c.ID <= cs[len(cs)-1].ID {
+			return nil, false, malformed("the component %q is not after %q", c.ID, cs[len(cs)-1].ID)
+		}
+		cs = append(cs, c)
+	}
+	return cs, unreadable, nil
+}
+
+// frameComponents frames n component records of a catalog other than 1
+// and reads each one's id and type only within their bounds (ui.md
+// §4.2). It refuses no type code: a code means something only inside its
+// own catalog, so 6 and 7 are Terminal and Surfaces only in catalog 1
+// (Dan, 2026-12-12).
+func frameComponents(body *tlv.Reader, n int) error {
+	for i := range n {
+		cr := body.Record()
+		if err := body.Err(); err != nil {
+			return err
+		}
+		crit := cr.Critical()
+		crit.Str(MaxID)
+		crit.Uvarint(math.MaxUint64)
+		if err := crit.Err(); err != nil {
+			return fmt.Errorf("component %d: %w", i, err)
+		}
+	}
+	return nil
+}
+
+// readComponent reads one component record (ui.md §4.2): the critical
+// length, the id, the type and the critical props, then the optional
+// props to the end. A component has no tail.
+func (d *decoder) readComponent(cr *tlv.Reader) (*Component, error) {
+	crit := cr.Critical()
+	c := &Component{ID: crit.Str(MaxID)}
+	code := crit.Uvarint(math.MaxUint64)
+	if err := crit.Err(); err != nil {
+		return nil, err
+	}
+	if !validID(c.ID) {
+		return nil, malformed("the component id %.64q is outside the grammar", c.ID)
+	}
+	def, ok := LookupCode(uint8(code))
+	if code > math.MaxUint8 || !ok {
+		return nil, unknown("%s: the component type %d", c.ID, code)
+	}
+	if def.LocalOnly {
+		return nil, fmt.Errorf("%s: %s: %w", c.ID, def.Name, errLocalOnly)
+	}
+	c.Type = def.Code
+	var last uint64
+	for crit.Len() > 0 {
+		idx := crit.Uvarint(math.MaxUint64)
+		if err := crit.Err(); err != nil {
+			return nil, err
+		}
+		if idx <= last {
+			return nil, malformed("%s: the prop index %d is not after %d", c.ID, idx, last)
+		}
+		last = idx
+		pd, ok := def.PropByIndex(uint8(idx))
+		if idx > math.MaxUint8 || !ok {
+			// A critical prop of a later release (ui.md §4.2): refuse the
+			// component, and read no more of it.
+			return nil, unknown("%s: the critical prop index %d", c.ID, idx)
+		}
+		if !pd.Critical {
+			return nil, malformed("%s: the optional prop %s in the critical section", c.ID, pd.Name)
+		}
+		p, keep, err := d.readProp(crit.Record(), pd, crit)
+		if err != nil {
+			return nil, fmt.Errorf("%s.%s: %w", c.ID, pd.Name, err)
+		}
+		if keep {
+			c.Props = append(c.Props, p)
+		}
+	}
+	// Every critical prop of version 1 is required, so a critical
+	// section that ends before one is malformed (versioning.md §8.2 rule
+	// 3).
+	for _, pd := range def.Props {
+		if _, ok := c.Prop(pd.Index); pd.Critical && !ok {
+			return nil, malformed("%s: %s needs %s", c.ID, def.Name, pd.Name)
+		}
+	}
+	last = 0
+	for cr.Len() > 0 {
+		idx := cr.Uvarint(math.MaxUint64)
+		if err := cr.Err(); err != nil {
+			return nil, err
+		}
+		if idx <= last {
+			return nil, malformed("%s: the prop index %d is not after %d", c.ID, idx, last)
+		}
+		last = idx
+		pd, ok := def.PropByIndex(uint8(idx))
+		if idx > math.MaxUint8 || !ok {
+			// An optional prop of a later release: skip it (ui.md §4.2).
+			cr.Record()
+			if err := cr.Err(); err != nil {
+				return nil, err
+			}
+			d.lossy = true
+			continue
+		}
+		if pd.Critical {
+			return nil, malformed("%s: the critical prop %s in the optional section", c.ID, pd.Name)
+		}
+		p, keep, err := d.readProp(cr.Record(), pd, cr)
+		if err != nil {
+			return nil, fmt.Errorf("%s.%s: %w", c.ID, pd.Name, err)
+		}
+		if keep {
+			c.Props = append(c.Props, p)
+		}
+	}
+	return c, nil
+}
+
+// readProp reads one prop's value, which fills its record exactly. parent
+// holds the error of the record's framing. keep is false for an optional
+// enum value that this build does not know: it reads as the default, so
+// the prop is dropped (versioning.md §8.2 rule 5, ui.md §7).
+func (d *decoder) readProp(vr *tlv.Reader, pd *PropDef, parent *tlv.Reader) (p Prop, keep bool, err error) {
+	if err := parent.Err(); err != nil {
+		return Prop{}, false, err
+	}
+	p = Prop{Index: pd.Index}
+	switch pd.Kind {
+	case KString, KNumber, KBool:
+		p.Dyn, err = readDyn(vr)
+		if err == nil && !p.Dyn.Bound && p.Dyn.Lit.Kind != map[PropKind]Kind{KString: String, KNumber: Number, KBool: Bool}[pd.Kind] {
+			err = malformed("a literal of the wrong type")
+		}
+	case KEnum:
+		i := vr.Uvarint(math.MaxUint64)
+		if vr.Err() == nil && i >= uint64(len(pd.Enum)) {
+			vr.End()
+			d.lossy = true
+			return Prop{}, false, vr.Err()
+		}
+		p.Text = pd.Enum[i]
+	case KChild:
+		p.Text = vr.Str(MaxID)
+		if vr.Err() == nil && !validID(p.Text) {
+			err = malformed("a child id outside the grammar")
+		}
+	case KGroup:
+		p.Text = vr.Str(MaxGroup)
+		if vr.Err() == nil && p.Text != "" && !validGroup(p.Text) {
+			err = malformed("not a group")
+		}
+	case KChildren:
+		p.Children, err = readChildren(vr)
+	case KAction:
+		p.Action, err = readAction(vr)
+	}
+	if err != nil {
+		return Prop{}, false, err
+	}
+	vr.End()
+	if err := vr.Err(); err != nil {
+		return Prop{}, false, err
+	}
+	return p, true, nil
+}
+
+func readChildren(vr *tlv.Reader) (Children, error) {
+	switch form := vr.Byte(); form {
+	case childrenIDs:
+		n := vr.Count(MaxComponents)
+		var ids []string
+		for range n {
+			id := vr.Str(MaxID)
+			if vr.Err() != nil {
+				break
+			}
+			if !validID(id) {
+				return Children{}, malformed("a child id outside the grammar")
+			}
+			ids = append(ids, id)
+		}
+		return Children{IDs: ids}, vr.Err()
+	case childrenTemplate:
+		t := &Template{Component: vr.Str(MaxID), Path: vr.Str(MaxPath)}
+		if err := vr.Err(); err != nil {
+			return Children{}, err
+		}
+		if !validID(t.Component) {
+			return Children{}, malformed("a template's component id outside the grammar")
+		}
+		if err := checkBindingPath(t.Path); err != nil {
+			return Children{}, malformed("a template's path: %v", err)
+		}
+		return Children{Template: t}, nil
+	default:
+		if err := vr.Err(); err != nil {
+			return Children{}, err
+		}
+		return Children{}, malformed("the children form %d", form)
+	}
+}
+
+// readDyn reads a dynamic value: a literal, or a binding to a path that
+// is an RFC 6901 pointer (ui.md §7).
+func readDyn(vr *tlv.Reader) (Dyn, error) {
+	switch form := vr.Byte(); form {
+	case dynLiteral:
+		v := vr.Value()
+		return Dyn{Lit: v}, vr.Err()
+	case dynBinding:
+		p := vr.Str(MaxPath)
+		if err := vr.Err(); err != nil {
+			return Dyn{}, err
+		}
+		if err := checkBindingPath(p); err != nil {
+			return Dyn{}, malformed("a binding: %v", err)
+		}
+		return Dyn{Bound: true, Path: p}, nil
+	default:
+		if err := vr.Err(); err != nil {
+			return Dyn{}, err
+		}
+		return Dyn{}, malformed("the dynamic form %d", form)
+	}
+}
+
+// readAction reads an action in its event form (ui.md §7): a name in the
+// id grammar and a context sorted by key, with the rules that the JSON
+// checks hold it to, so that the wire takes no action that a socket line
+// could not give.
+func readAction(r *tlv.Reader) (Action, error) {
+	a := Action{Name: r.Str(MaxID)}
+	n := r.Count(tlv.MaxItems)
+	if err := r.Err(); err != nil {
+		return Action{}, err
+	}
+	if !validID(a.Name) {
+		return Action{}, malformed("an action's name outside the grammar")
+	}
+	for i := range n {
+		e := ContextEntry{Key: r.Text(tlv.MaxString)}
+		if err := r.Err(); err != nil {
+			return Action{}, err
+		}
+		if i > 0 && e.Key <= a.Context[i-1].Key {
+			return Action{}, malformed("the context key %.64q is not after the one before it", e.Key)
+		}
+		v, err := readDyn(r)
+		if err != nil {
+			return Action{}, err
+		}
+		if !v.Bound {
+			switch {
+			case v.Lit.Kind == Null:
+				return Action{}, malformed("a context value is null")
+			case v.Lit.Kind == Object && hasBindingKey(v.Lit):
+				return Action{}, malformed("a context literal with a binding's member")
+			}
+			// As the JSON checks: the literal is a member of the context
+			// object that an event carries (ui.md §6).
+			if err := ObjectOf(M(e.Key, v.Lit)).Check(); err != nil {
+				return Action{}, malformed("a context value: %v", err)
+			}
+		}
+		e.Value = v
+		a.Context = append(a.Context, e)
+	}
+	return a, nil
+}

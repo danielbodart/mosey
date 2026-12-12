@@ -32,6 +32,8 @@ var clientPath = []string{
 	// binary, no escape sequences. ui/tlv is their binary form's
 	// primitives (ui.md §4.2), which ui/a2ui imports for its values.
 	"ui/a2ui", "ui/tlv",
+	// The hop chain of each surface (ui.md §8): checked binary records.
+	"ui/hop",
 }
 
 // The client never parses a remote escape sequence (D9), so nothing on its

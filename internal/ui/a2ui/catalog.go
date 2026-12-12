@@ -33,8 +33,9 @@ const (
 	// MaxSurfaces bounds the surfaces of one session [choice: S13].
 	MaxSurfaces = 64
 	// MaxSurface bounds one surface's create record body, so that one
-	// surface fits in one SSP burst [G20 (3)] (ui.md §4.3). proto holds a
-	// message to it once the TLV can encode the record (step 22 (d)).
+	// surface fits in one SSP burst [G20 (3)] (ui.md §4.3): a surface of
+	// this size went in 14 fragments of 16 [M]. Surface.Size gives the
+	// length that proto holds a message to (ui.md §5.3 step 5).
 	MaxSurface = 16_384
 )
 
@@ -99,7 +100,7 @@ type ComponentDef struct {
 	Code uint8
 	// LocalOnly marks Terminal and Surfaces: only the local layout may
 	// hold them. proto refuses them from the socket, and the client in
-	// every surface from the wire, so no document from the far side can
+	// every catalog 1 surface from the wire, so no document from the far side can
 	// shape, hide or hold a frame, or show the terminal [G20 (1)] (ui.md
 	// §4.4, §7).
 	LocalOnly bool

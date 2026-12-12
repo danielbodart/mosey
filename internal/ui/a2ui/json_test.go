@@ -485,9 +485,65 @@ func FuzzCheckJSONLine(f *testing.F) {
 				if v := r.Value(); r.Err() != nil || r.Len() != 0 || !v.Equal(got.Data) {
 					t.Fatalf("the data model does not cross the wire: %v", r.Err())
 				}
+				if scope == Remote {
+					// A local layout never goes on the wire (ui.md §7).
+					crossesTheWire(t, m, got)
+				}
 			}
 		}
 	})
+}
+
+// crossesTheWire holds an accepted message to the TLV (ui.md §4.2): the
+// record that it gives on the wire reads back as the same model. A
+// createSurface gives its surface's create record, with the hops that
+// proto writes, when it is within MaxSurface; an updateComponents gives an
+// update record, its components in id order as the encoder writes them;
+// an updateDataModel gives a data record.
+func crossesTheWire(t *testing.T, m *Message, got *Surface) {
+	t.Helper()
+	var rec []byte
+	switch m.Kind {
+	case CreateSurface:
+		got.Hops = testHops
+		if got.Size() > MaxSurface {
+			return
+		}
+		rec = createRecord(got)
+	case UpdateComponents:
+		cs := make([]*Component, len(m.Components))
+		for i := range m.Components {
+			cs[i] = &m.Components[i]
+		}
+		slices.SortFunc(cs, func(a, b *Component) int { return strings.Compare(a.ID, b.ID) })
+		rec = tlv.AppendKindRecord(nil, recUpdate, appendUpdate(nil, got.Seq, cs))
+	case UpdateDataModel:
+		rec = tlv.AppendKindRecord(nil, recData, appendData(nil, got.Seq, m.Path, m.Value))
+	default:
+		return
+	}
+	var d decoder
+	recs, err := d.decodeDiff(encodeRecords(rec))
+	if err != nil || len(recs) != 1 || d.lossy {
+		t.Fatalf("the TLV of an accepted message is refused: %v", err)
+	}
+	r := recs[0]
+	switch m.Kind {
+	case CreateSurface:
+		if !r.surface.Equal(got) {
+			t.Fatal("the TLV of an accepted createSurface reads as another surface")
+		}
+	case UpdateComponents:
+		for _, c := range r.components {
+			if want := got.Components[c.ID]; !c.Equal(want) {
+				t.Fatalf("the TLV of component %q reads as another component", c.ID)
+			}
+		}
+	case UpdateDataModel:
+		if !slices.Equal(r.path, m.Path) || !r.value.Equal(m.Value) {
+			t.Fatal("the TLV of an accepted updateDataModel reads as another change")
+		}
+	}
 }
 
 // overlay is the components of a surface after a message, built apart

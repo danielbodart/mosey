@@ -543,9 +543,55 @@ does not know.
   §8.2 rule 6: a record of a list). The client then holds the surface
   as **unreadable**: its seq, the hops before the first hop that it
   could not read (§8), and its group, with no components. It draws its frame and the text "This surface needs a
-  newer moseygui" [choice]. A later create of that id replaces it. A
+  newer moseygui" [choice]. A later create of that seq replaces it. A
   delete removes it. Other records for it are skipped.
+- An update whose component is refused makes its surface unreadable
+  in the same way. The seq, the hops and the group are those that the
+  client holds.
+- A catalog other than 1 also makes the surface unreadable: it is an
+  open set in a critical field (`versioning.md` §8.2 rule 5). The
+  client checks only the framing and the bounds of its components. It
+  refuses no component type, not even the codes 6 and 7. A type code
+  has a meaning only in its own catalog, and an unreadable surface
+  draws nothing (Dan, 2026-12-12).
+- Under catalog 1, the client still frames and reads the other
+  components of a refused record. So a malformed component, or a
+  `Terminal` or a `Surfaces` (§4.4), refuses the diff also in an
+  unreadable surface.
 - A value has no tail. The value tags are closed (below).
+
+**The value of a prop** follows the kind of its property (§7). It fills
+the prop's `len` exactly:
+
+| kind | value |
+|---|---|
+| a string, a number, a boolean (`text`, `weight`) | u8 form, then: 0 a literal, a value of the property's type; 1 a binding, a path str of at most `MaxPath` bytes, an RFC 6901 pointer, absolute or relative to a template's row |
+| an enum (`justify`, `variant`, `frame`) | uvarint: the place of the value in the catalog's list, from 0 |
+| a child (`child`) | str: a component id |
+| children (`children`) | u8 form, then: 0 ids, a count of at most `MaxComponents`, then each id as a str; 1 a template, its component id as a str, then its path as a str |
+| an action (`action`, and each of `keys`) | the name as a str, then the context: a count of at most `MaxItems`, then for each entry its key as a str and a value in the form of a string's prop above |
+| a group (`group`) | str: a group, or 0 bytes for the default place |
+
+- **The forms are closed.** A form that is not in this table is
+  malformed. A later form, for example a function call, comes as a new
+  property, and the critical length (above) carries it.
+- An enum is optional in catalog v1. A place that the receiver does not
+  know reads as the default, so the receiver drops the prop
+  (`versioning.md` §8.2 rule 5).
+- A context entry holds the rules of the JSON checks (§7): a literal is
+  not null, an object literal has no member whose name is `@` or starts
+  with one `@`, and the literal as a member of an object is within
+  `MaxDepth`. So the wire takes no action that a socket line could not
+  give.
+- **keys** is an optional field. A key that is not in the key grammar
+  of §12 drops its binding alone [D: a later release may add a key
+  name; `versioning.md` §8.2 rule 5]. Each key record has a tail.
+- **One form for each model.** The component ids of a create or an
+  update are strictly increasing. So are the keys of `keys` and of a
+  context. An update has at least one component. The path of a data
+  record is in the form that the encoder writes: the whole data model is
+  `/`, never the empty string. A data record at `/` holds an object, or
+  a null for the empty object. Anything else is malformed.
 
 **Values** keep S13's tags: 0 null, 1 false, 2 true, 3 zigzag int,
 4 f64 little-endian, 5 str, 6 array (count, then values), 7 object
@@ -572,8 +618,9 @@ its path as a delete [A2UI].
 
 **Canonical.** The encoder writes every field of this document and no
 tail. What a decoder accepted re-encodes, without tails, unknown
-optional properties and unknown flag bits, to bytes that parse back to
-the same model (`versioning.md` §7 item 4). Only for an input with no
+optional properties, unknown flag bits, unknown enum places, unnamed
+keys, hop signatures, ignorable records and unreadable records, to
+bytes that parse back to the same model (`versioning.md` §7 item 4). Only for an input with no
 unknown part must the re-encoding be the same bytes. So an older client
 does not refuse a newer server's diff.
 
@@ -600,13 +647,30 @@ surface's create record longer (§5.3).
   `internal/ui/a2ui` (an external test package, which may import `ssp`
   and `netsim`), on every netsim profile in `synctest`. A server UI
   endpoint holds a surface of exactly `MaxSurface` bytes of data that
-  DEFLATE cannot compress. The test checks that the instruction has at most `Burst` fragments with
+  DEFLATE compresses as little as a value allows: random float64s, then
+  a string of random printable ASCII. No value is data that DEFLATE
+  cannot compress at all: each float has a tag byte, and a string is
+  text. The test checks that the instruction has at most `Burst` fragments with
   the `jumped` chunk, and that the client holds the surface one frame
   interval plus one path delay after the change, on `LAN`. It also
   finds the largest surface that still fits, by halving, and logs it.
   Record that value here as [M].
 
-Result [M]: to measure in step 22 (d).
+Result [M: step 22 (d), 2026-12-12, `go test -run
+TestASurfaceAtTheLimitGoesInOneBurst -v ./internal/ui/a2ui`]:
+
+- A surface of `MaxSurface` went in 14 fragments on every profile of
+  `netsim.Profiles()`. DEFLATE saved about 5% of the random floats.
+- On `LAN` the client held it 8.25 ms after the change: the server's
+  collection of 8 ms and the path delay of 0.25 ms (`ssp.md` §11).
+  That is within one frame interval (20 ms) and one path delay.
+- The largest surface that still goes in one burst, with this data, has
+  a create record body of 19,159 bytes.
+- With data that does not compress at all, the largest is 18,230 bytes
+  [derived: one burst of 18,235 bytes (above), less 5 bytes of count,
+  kind and length]. The header is `InstructionHeaderMax`, since the
+  versions grow in a session. So `MaxSurface` leaves at least 1,846
+  bytes free [derived].
 
 A program pages large data, as a native list view does [G20 (3)]. It
 sends the rows that show, and it changes them when the user scrolls.
@@ -625,13 +689,33 @@ The catalog's documentation says so (§10).
   longer than its create record, it sends create in their place. So a
   surface change is never longer than its create record, and a diff
   has at most `MaxUIRecords` records [derived].
+  - A change that a data record cannot say goes as the whole value at
+    the path above it. A null deletes, so a value that became null is
+    set with its parent. No pointer reaches a member whose key is the
+    empty string, so its change too is set with its parent. A data
+    record's path is at most `MaxPath` bytes, and a key may be longer
+    (`MaxString`). So a change whose path would be longer is set with
+    the deepest parent whose path fits. `/` always fits. A change to
+    the hops, the flags, the group, the label or the keys gives create.
+  - Nothing changed gives the empty diff, with no count.
+  - Only the server diffs. `Surfaces.With` puts a surface into the
+    server's UI state only if the client would take it: its create
+    record reads back as the same surface, with no part skipped; it is
+    at most `MaxSurface` bytes; and the state holds at most
+    `MaxSurfaces` surfaces. So the server
+    never sends a diff that ends the session.
 - **Apply on the client** is hostile input. It checks every record in
   full on copies, then commits all of them, or none (S13 §6):
   - each record against the bounds of §15 and the catalog of §7;
+  - an update, a data record or a delete for a seq that the state does
+    not hold refuses the diff;
+  - the component tree of each surface that results is a strict tree
+    (§5.3 step 3), and its data model is an object within the bounds;
   - the component codes 6 (`Terminal`) and 7 (`Surfaces`) are refused
-    in every surface from the wire. They are only for the local layout
-    (§7). A diff that holds one is refused, and the session ends
-    (`screen.md` §5.9). So no document from the far side can shape,
+    in every catalog 1 surface from the wire. They are only for the
+    local layout (§7). A diff that holds one is refused, and the session
+    ends (`screen.md` §5.9). In a surface of another catalog, the codes
+    6 and 7 refuse nothing (§4.2). So no document from the far side can shape,
     hide or hold a frame, or show the terminal [G20 (1)];
   - a create with a hop chain that does not start with a measured hop
     is refused (§8);
@@ -939,7 +1023,7 @@ layouts need. The stage-one surfaces are a **hosts list** and a
   its default (`versioning.md` §8.2 rule 5).
 - `Terminal` and `Surfaces` are only for the local layout. proto
   refuses them from the socket, and the client refuses them in every
-  surface from the wire (§4.4). `Terminal` shows the terminal channel
+  catalog 1 surface from the wire (§4.4). `Terminal` shows the terminal channel
   of the session's connection [G20 (2)] (§3.1).
 - There are no catalog functions in version 1. A `{"@call"}` binding
   is refused. `formatString` comes when a surface needs it.
@@ -1410,7 +1494,7 @@ values that it cites.
 | frame kind `UI` | `0x0C` | transport | [G20 (2)], `transport.md` §4.2 |
 | UI event `action` | `0x01` | ui | [G20 (5)] §6 |
 | one SSP burst | 18,747 B; 18,235 B with `jumped` | ssp | [derived] `ssp.md` §11: `Burst` × `Chunk` − `InstructionHeaderMax` |
-| `MaxSurface` | 16,384 B: one create record body | ui, proto | [G20 (3)]: one surface in one burst, §4.3; [M], to measure |
+| `MaxSurface` | 16,384 B: one create record body | ui, proto | [G20 (3)]: one surface in one burst, §4.3; [M]: it goes in 14 fragments of 16, and the largest that fits is 19,159 B (18,230 B [derived] for data that does not compress), §4.3 |
 | `MaxSurfaces` | 64 in a session | proto, client | [choice: S13 `a2ui/catalog.go`] |
 | `MaxConnSurfaces` | 16 for one connection | proto | [choice] |
 | `MaxOriginConns` | 4 for one origin; all origins together at most 16 | proto | [choice] §5.1 |
@@ -1446,13 +1530,29 @@ proto's memory for the UI is bounded by these [derived]:
   surfaces. In the worst case each of the 18 holds other surfaces, each
   at most `MaxUIDiff` in TLV form: 18 MiB.
 - The decoded Go model is larger than its TLV form, by a factor F.
-  Step 22 (d) measures F on the largest test surfaces and records it here
-  as [M].
+  F is at most 80.1 [M: step 22 (d), 2026-12-12,
+  `MOSEY_MEASURE_UI=1 go test -run TestMeasureTheModelFactor -v
+  ./internal/ui/a2ui`, the heap after the client's Apply of 200 copies
+  of each surface]:
 
-The total is at most 12 MiB + 18 MiB × F. The client holds the same
-surfaces, and the same bound holds for it. This keeps `server.md`
-§6.3's rule that proto holds no unbounded structure that an attacker
-controls.
+  | surface (a create record body of at most `MaxSurface`) | F |
+  |---|---|
+  | five long strings | 1.1 |
+  | 512 `Text` components | 18.1 |
+  | objects of one null member, in arrays | 35.5 |
+  | small ints in arrays | 40.1 |
+  | nulls in arrays | 80.1 |
+
+  The worst case is a value of one byte on the wire, a null, that is a
+  `tlv.Value` of 80 bytes in memory.
+
+The total is at most 12 MiB + 18 MiB × F: about 1.4 GiB with F = 80.1
+[derived]. The client holds the same surfaces, and the same bound holds
+for it. This keeps `server.md` §6.3's rule that proto holds no
+unbounded structure that an attacker controls. The bound is large. It
+is open to discussion (§15): a smaller in-memory form of a value would
+lower F, and fewer versions with their own surfaces would lower the
+18 MiB.
 
 ## 16. Tests (all slices)
 
@@ -1494,9 +1594,16 @@ Each test name says what is true.
   surfaces that each change in every way give a diff within
   `MaxUIRecords` and `MaxUIDiff`, and the client applies it.
   `TestATerminalOrSurfacesFromTheWireIsRefused`.
+- `ui/a2ui`: `FuzzSurfacesApply`: a refused diff changes no state; an
+  accepted diff leaves a state within the bounds, and the sender's own
+  diff from the old state gives it again.
+  `TestARandomStateRoundTripsThroughItsDiff`: diff then apply gives the
+  state that the diff was made towards, from every earlier version.
+  `FuzzDecode` also holds each readable surface from the wire to the
+  JSON checks: as a `createSurface` line it reads as the same surface.
 - `ui/a2ui`: `FuzzCheckJSONLine`: a refused line changes no state; an
-  accepted line converts to TLV and back to the same model (step 22 (d)
-  adds the TLV part; until then, to JSON and back). The
+  accepted line converts to JSON and back, and to TLV and back, to the
+  same model. The
   checker agrees with A2UI's schemas on the test documents (a negative
   control included, as S13 did):
   `TestTheCheckerAgreesWithA2UIsSchemas`. The schemas' verdicts are
