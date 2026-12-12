@@ -326,11 +326,26 @@ the server made while a multi-fragment UI instruction was not acked
 exists to catch an unexpected change in key echo. A change that a
 commit expects, and says it expects, is fine. Do not chase a number.
 
-**The noise.** The test runs run 1 twice, with two different sets of
-seeds. The difference between the two is the noise of the measure,
-for each profile and percentile. Record it here as [M]. It is the
-tolerance. More seeds give less noise, so the gate gets stricter by
-itself.
+**The noise** (Dan, 2026-12-12). One pair of runs is too noisy to
+give the noise: the difference between two seed sets is itself a
+random sample, and in step 21 (d) a single pair called a change "a big
+jump" in 3 runs of 8, with every difference under 1 ms. So:
+
+1. **Measure it once, over many repeats.** Run run 1 on 20 pairs of
+   seed sets. For each profile and percentile, the largest difference
+   between the two sets of a pair is the noise. Record it here as [M].
+   The test compares against this record; it does not measure the
+   noise again on each run. Measure it again when the test's keys,
+   seeds or typist change.
+2. **A floor of 1 ms.** The tolerance is never less than 1 ms, the
+   time grain of netsim's traces [D: Dan, 2026-12-12]. Some
+   percentiles do not move between seed sets, and a noise of 0 ms
+   would fail on any change.
+3. **Outage keys stay out,** as in S14 [S14 §4, review F3]: a key
+   typed while netsim's outage window is open, by the time it was
+   typed. They dominate p95 and p99 on `train` and the gate profiles
+   and would hide a real change. The test reports them in a column of
+   their own.
 
 **Two classes of case:**
 
@@ -1299,7 +1314,7 @@ values that it cites.
 | action event | at most `MaxKeyEvent` = 4096 B | ui | `ssp.md` §10.1, §6 |
 | `MaxOrigins` | 16 in a session | proto, spawner | [choice] |
 | the gate profiles `train-1mbit`, `train-256k` | 1 Mbit/s and 256 kbit/s each way, a constant trace, a drop-tail queue of 32 KiB | netsim | [D: as S14 §4.2] §3.9 |
-| the gate's tolerance | [M]: the noise between two seed sets of run 1; a result up to about twice it passes | e2e | §3.9 |
+| the gate's tolerance | [M]: the largest difference between the two seed sets of run 1 over 20 pairs, at least 1 ms [D]; outage keys left out; a result up to about twice it passes | e2e | §3.9 |
 | `UIClickDelay` | 500 ms | moseygui | [choice] §11 |
 
 proto's memory for the UI is bounded by these [derived]:
