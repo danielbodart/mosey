@@ -218,3 +218,10 @@ GC reuses the memory.
   `MOSEY_MAHIMAHI_DIR` points at a directory that already has them.
   Whether CI may fetch them is Dan's call (S5 §9, Q6); until he says no,
   it does.
+- **A2UI v1.0 JSON schemas** (Copyright Google LLC, Apache-2.0): copied
+  unchanged into `internal/ui/a2ui/testdata/a2ui/` from
+  `github.com/a2ui-project/a2ui`, `specification/v1_0/json`, at commit
+  `aaf3b14ece0688a1818bd968cf2991ed85899d8e`. Tests check mosey's A2UI
+  lines against them (`ui.md` §5.4). Data only: no binary contains them.
+  A2UI has no `NOTICE` file. The `README` there gives the source and a
+  SHA-256 for each file.

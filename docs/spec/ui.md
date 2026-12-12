@@ -789,11 +789,11 @@ proto sends three kinds of line to an owner [G20 (5)]:
   [A2UI `renderer_to_agent.json`].
 
 The exact member names are A2UI v1.0's `renderer_to_agent.json`.
-Step 22 (a) copies A2UI's schemas into `internal/ui/a2ui/testdata` (test
-only).
+Step 22 (a) copied A2UI's schemas into `internal/ui/a2ui/testdata/a2ui` (test
+only), from commit `aaf3b14` of A2UI, the commit that S13 read.
 A `README` there gives the source URL, the commit, and the copyright
-line: "Copyright Google LLC", Apache-2.0. If A2UI has a `NOTICE` file,
-Step 22 (a) copies it there too. It also adds a line for the schemas to
+line: "Copyright Google LLC", Apache-2.0. A2UI has no `NOTICE` file at
+that commit. Step 22 (a) also added a line for the schemas to
 `DEPENDENCIES.md`. mosey is Apache-2.0 too (PLAN D2), so it needs no
 second licence text. A test checks each A2UI message line that proto writes,
 `action` and `error`, against them. The `mosey_handup` and
