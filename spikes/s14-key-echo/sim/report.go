@@ -104,7 +104,7 @@ func (p *Pool) Row() Row {
 
 // designOrder is the order of the designs in the tables: the three under
 // decision first, then the two references.
-var designOrder = map[Design]int{Terminal: 0, Separate: 1, SeparatePaced: 2, SharedNoFit: 3, SharedFit: 4}
+var designOrder = map[Design]int{Terminal: 0, Separate: 1, SeparatePaced: 2, SeparateLedbat: 3, SharedNoFit: 4, SharedFit: 5}
 
 // SortRows orders rows by typist, profile, rate, workload and design.
 func SortRows(rows []Row, typists, profiles []string) {
@@ -142,6 +142,9 @@ func ms(d time.Duration, n int) string {
 func rateName(r int) string {
 	if r == 0 {
 		return "as is"
+	}
+	if r < 1_000_000 {
+		return fmt.Sprintf("%g kbit/s", float64(r)/1e3)
 	}
 	return fmt.Sprintf("%g Mbit/s", float64(r)/1e6)
 }
@@ -199,6 +202,9 @@ func WriteMarkdown(w io.Writer, rows []Row, intro string) error {
 	p := func(format string, args ...any) { fmt.Fprintf(w, format, args...) }
 	p("%s\n", intro)
 	table := func(title, note string, keep func(Row) bool) {
+		if !slices.ContainsFunc(rows, keep) {
+			return
+		}
 		p("\n## %s\n\n%s\n\n", title, note)
 		p("| typist | profile | rate | workload | design | keys | p50 | p95 | p99 | in-flight keys | in-flight p50 | in-flight p95 | in-flight p99 | collisions / big changes | overlap keys | overlap p99 | outage keys | lost | UI delay p50 | UI delay p95 | UI delay p99 | down kB/min | up kB/min | dropped |\n")
 		p("|%s\n", strings.Repeat("---|", 24))

@@ -14,6 +14,7 @@ import (
 	"github.com/danielbodart/mosey/internal/testkit/netsim"
 	"github.com/danielbodart/mosey/internal/userinput"
 	"github.com/danielbodart/mosey/spikes/s14-key-echo/layers"
+	"github.com/danielbodart/mosey/spikes/s14-key-echo/ledbat"
 	"github.com/danielbodart/mosey/spikes/s14-key-echo/ssp"
 )
 
@@ -35,10 +36,16 @@ const (
 	// SeparatePaced is design 3 with the UI channel's sender pacing its
 	// fragments (UIFragmentGap); the terminal channel is unchanged.
 	SeparatePaced Design = "separate-paced"
+	// SeparateLedbat is design 3 with the UI channel's sender pacing its
+	// fragments by delay (package ledbat), from the round trips of both
+	// channels; the terminal channel is unchanged.
+	SeparateLedbat Design = "separate-ledbat"
 )
 
 // separate says whether the design puts the UI on its own channel.
-func (d Design) separate() bool { return d == Separate || d == SeparatePaced }
+func (d Design) separate() bool {
+	return d == Separate || d == SeparatePaced || d == SeparateLedbat
+}
 
 // UIFragmentGap is how far apart separate-paced's UI channel sends its
 // fragments [D]. One datagram of at most 1,260 bytes on the wire (1,232 of
@@ -124,6 +131,8 @@ type Config struct {
 	Seed     uint64
 	// Duration is how long the person types and the surface changes.
 	Duration time.Duration
+	// OnGap, if set, hears each new gap of separate-ledbat's pacer.
+	OnGap func(now time.Time, gap time.Duration)
 }
 
 // Warmup is the time before the first key [D]: the server's first screen
@@ -296,8 +305,12 @@ func onInstruction(cfg Config, rec *recorder) func(*layers.State, int) {
 func connect(cfg Config, cp, sp *Path, term *Term, rec *recorder) *wiring {
 	w := &wiring{typed: func(time.Time) {}}
 	grid := term.Grid()
-	termEndpoints := func() {
-		server := ssp.NewEndpoint[*screen.Grid, *userinput.Stream](sp.Terminal(), serverConfig(MaxPayload, 1), screen.NewGrid(0, 0), userinput.NewStream())
+	termEndpoints := func(onRTT func(time.Time, time.Duration)) {
+		tcfg := serverConfig(MaxPayload, 1)
+		// The hook only reads the samples; the terminal channel sends as
+		// it always does.
+		tcfg.OnRTT = onRTT
+		server := ssp.NewEndpoint[*screen.Grid, *userinput.Stream](sp.Terminal(), tcfg, screen.NewGrid(0, 0), userinput.NewStream())
 		client := ssp.NewEndpoint[*userinput.Stream, *screen.Grid](cp.Terminal(), clientConfig(MaxPayload, 1, screen.MaxDiff), userinput.NewStream(), screen.NewGrid(0, 0))
 		w.runs = append(w.runs, server.Run, client.Run)
 		w.keys = server.RemoteChanged()
@@ -313,7 +326,7 @@ func connect(cfg Config, cp, sp *Path, term *Term, rec *recorder) *wiring {
 	}
 	switch cfg.Design {
 	case Terminal:
-		termEndpoints()
+		termEndpoints(nil)
 		w.setSurface = func(uint8, []byte, time.Time) {}
 	case SharedNoFit, SharedFit:
 		pol := &layers.Policy{Fit: cfg.Design == SharedFit, Hold: cfg.Hold, Starve: cfg.Starve}
@@ -339,8 +352,15 @@ func connect(cfg Config, cp, sp *Path, term *Term, rec *recorder) *wiring {
 		w.echoed = func() uint64 { s, _ := client.Remote(); return s.Terminal().EchoApplied }
 		w.surface = func(id uint8) []byte { s, _ := client.Remote(); return s.Surface(id) }
 		w.counts = func() (ssp.Counts, ssp.Counts) { return server.Counts(), ssp.Counts{} }
-	case Separate, SeparatePaced:
-		termEndpoints()
+	case Separate, SeparatePaced, SeparateLedbat:
+		var pacer *ledbat.Pacer
+		if cfg.Design == SeparateLedbat {
+			pacer = ledbat.New()
+			pacer.OnGap = cfg.OnGap
+			termEndpoints(pacer.Sample)
+		} else {
+			termEndpoints(nil)
+		}
 		// The UI channel's frames have a channel id after the tag, so its
 		// MaxPayload is one less and its frame overhead one more
 		// (ssp.md §1.2).
@@ -348,6 +368,9 @@ func connect(cfg Config, cp, sp *Path, term *Term, rec *recorder) *wiring {
 		scfg := serverConfig(MaxPayload-1, 2)
 		if cfg.Design == SeparatePaced {
 			scfg.FragmentGap = UIFragmentGap
+		}
+		if pacer != nil {
+			scfg.Pacer, scfg.OnRTT = pacer, pacer.Own
 		}
 		server := ssp.NewEndpoint[*layers.State, *userinput.Stream](sp.UI(), scfg, layers.New(nil, nil), userinput.NewStream())
 		client := ssp.NewEndpoint[*userinput.Stream, *layers.State](cp.UI(), clientConfig(MaxPayload-1, 2, maxUIDiff+16), userinput.NewStream(), layers.New(nil, nil))

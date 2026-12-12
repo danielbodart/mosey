@@ -80,6 +80,9 @@ The packages are:
 - `ssp`: a copy of `internal/ssp` with the fit hook of `ui.md` §3.5.
   `ssp/doc.go` lists each difference from production.
 - `layers`: a toy of the container, with the fit and the hold.
+- `ledbat`: the delay-based pacer of the separate-ledbat design, from
+  RFC 6817 and the LEDBAT++ draft. `ledbat/ledbat.go` gives each
+  constant and its reason.
 - `sim`: the datagram path with the rate limit, the echo server, the
   typists, the workloads, the runs and the tables.
 
@@ -93,14 +96,28 @@ The packages are:
 
    ```sh
    cd spikes/s14-key-echo
-   S14_FULL=1 mise exec -- go test ./sim -run TestSweep -timeout 0
+   S14_FULL=1 mise exec -- go test ./sim -run 'TestSweep$' -timeout 0
    ```
 
 3. Read `results/sweep.md`. `results/sweep.csv` has every number.
 
-The sweep takes about 1.5 hours on 24 CPUs. For a smaller trial, set
+The sweep takes about 3.5 hours on 24 CPUs. For a smaller trial, set
 `S14_SEEDS`, `S14_MINUTES` and `S14_OUT`.
 
 The decision rows are lan, lte-driving and the calm profiles. The
 calm profiles have no delay spikes. The stress rows are hotel-wifi,
 train and hsr as netsim has them.
+
+### Run round 3
+
+Round 3 compares the terminal, separate, separate-paced and
+separate-ledbat. It runs on the decision profiles only, at three rates:
+as is, 1 Mbit/s and 256 kbit/s. It also measures how fast the ledbat
+pacer comes back after the path changes.
+
+```sh
+cd spikes/s14-key-echo
+S14_ROUND3=1 mise exec -- go test ./sim -run TestRound3 -timeout 0
+```
+
+Read `results/round3.md`. `results/round3.csv` has every number.

@@ -11,12 +11,13 @@ import (
 
 // TestSmoke runs every design and workload for one virtual minute on lan
 // and hotel-wifi, one seed, so that `go test ./...` shows the whole run
-// works. The full sweep is TestSweep, under S14_FULL=1.
+// works. The full sweeps are TestSweep and TestRound3, under S14_FULL=1
+// and S14_ROUND3=1.
 func TestSmoke(t *testing.T) {
 	profiles := []netsim.Profile{netsim.LAN(), netsim.HotelWifi()}
 	for _, p := range profiles {
-		for _, rate := range []int{0, 1_000_000} {
-			for _, d := range sweepDesigns {
+		for _, rate := range []int{0, 1_000_000, 256_000} {
+			for _, d := range allDesigns {
 				for _, wl := range Workloads {
 					if d == Terminal && wl != None && wl != Flood {
 						continue
