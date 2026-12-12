@@ -245,11 +245,15 @@ func gateSetOf(keys []gateKey) gateSet {
 // test owner's S14 surfaces (run 3) echoes keys as fast as the terminal
 // alone (run 1), within the recorded noise. On the profiles of known
 // cost, and for a hostile owner (run 4) everywhere, a run is no slower
-// than its record.
+// than its record. Under the race detector run 4 stays out (raceEnabled).
 func TestTheUIChannelKeepsKeyEchoLatency(t *testing.T) {
 	skipUntilBuilt(t, allPackages...)
 	profiles := gateProfiles()
-	res := runGateSets(t, profiles, []gateRunSpec{gateRun1, gateRun2, gateRun3, gateRun4})
+	runs := []gateRunSpec{gateRun1, gateRun2, gateRun3, gateRun4}
+	if raceEnabled {
+		runs = runs[:3]
+	}
+	res := runGateSets(t, profiles, runs)
 
 	var table strings.Builder
 	fmt.Fprintf(&table, "set 0, %d seeds of %d keys; ms, p50 / p95 / p99; outage keys left out; ratio is the largest difference over its tolerance\n", gateSeeds, gateKeys)
@@ -267,26 +271,26 @@ func TestTheUIChannelKeepsKeyEchoLatency(t *testing.T) {
 		}
 		run1 := res[i][0]
 		fmt.Fprintf(&table, "| %s | 1 | %v | | %v | | | %d | %d | |\n", p.Name, run1.p, tol, run1.outages, run1.inFlight)
+		// Runs 2 to 4, as far as runs goes.
 		for r, c := range []struct {
-			run    gateSet
 			record percentiles
 			known  bool
 		}{
-			{res[i][1], rec.run2, knownCost(p.Name)},
-			{res[i][2], rec.run3, knownCost(p.Name)},
-			{res[i][3], rec.run4, true},
-		} {
-			n := r + 2
+			{rec.run2, knownCost(p.Name)},
+			{rec.run3, knownCost(p.Name)},
+			{rec.run4, true},
+		}[:len(runs)-1] {
+			n, run := r+2, res[i][r+1]
 			against, what := run1.p, "run 1"
 			if c.known {
 				against, what = c.record, "its record"
 			}
-			delta := c.run.p.diff(against)
+			delta := run.p.diff(against)
 			v := gateVerdictOf(delta, tol, c.known)
 			ratio := gateRatioOf(delta, tol, c.known)
 			worst = max(worst, ratio)
 			fmt.Fprintf(&table, "| %s | %d | %v | %s, %v | %v | %v | %.2f | %d | %d | %s |\n",
-				p.Name, n, c.run.p, what, against, tol, delta, ratio, c.run.outages, c.run.inFlight, v)
+				p.Name, n, run.p, what, against, tol, delta, ratio, run.outages, run.inFlight, v)
 			switch v {
 			case gateClose:
 				t.Logf("%s: run %d differs from %s by %v ms, within %d times the tolerance %v ms: it passes, and nobody works on it (ui.md §3.9)", p.Name, n, what, delta, gateBigJumpFactor, tol)

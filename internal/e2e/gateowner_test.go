@@ -59,6 +59,15 @@ const (
 	listNameLen = 93
 )
 
+// progressValue is the progress surface's text after n changes. Its
+// change is a UI diff of 33 bytes, S14's progress change [S14 §4.4, S13
+// FINDINGS §5.1]: S13's record had a 12-byte surface id, and a diff here
+// names the surface by its seq, so the text is longer [M:
+// TestTheGateOwnersSurfacesHaveS14sSizes].
+func progressValue(n int) string {
+	return fmt.Sprintf(`"%3d%% of the task is done"`, n%101)
+}
+
 // The components of the test owner's surfaces. The large and the hostile
 // surface are the same: a Text, and the data that fills the rest.
 const (
@@ -121,7 +130,7 @@ func (o *gateOwner) send(line string) bool {
 // s14 makes the three surfaces of run 3 and changes each at its pace
 // until stopped.
 func (o *gateOwner) s14() {
-	if !o.send(createLine("progress", progressComponents, `{"p":"0%"}`)) ||
+	if !o.send(createLine("progress", progressComponents, `{"p":`+progressValue(0)+`}`)) ||
 		!o.send(createLine("list", listComponents, `{"rows":`+o.rows()+`}`)) ||
 		!o.send(createLine("large", hostileComponents, `{"d":`+o.fill()+`}`)) {
 		return
@@ -136,7 +145,7 @@ func (o *gateOwner) s14() {
 		case <-o.stop:
 			return
 		case <-progress.C:
-			line = dataLine("progress", "/p", fmt.Sprintf(`"%d%%"`, n%101))
+			line = dataLine("progress", "/p", progressValue(n))
 			n++
 		case <-list.C:
 			line = dataLine("list", "/rows", o.rows())
@@ -286,8 +295,14 @@ func ownerSurfaceSize(components, data string) int {
 
 // The test owner's surfaces have S14's sizes [S14 §4.4]: the large and
 // hostile ones exactly MaxSurface bytes, "16,384 B (MaxSurface, all of
-// it)", and the list's 40 rows about 4,096 bytes.
+// it)", the list's 40 rows about 4,096 bytes, and a progress change a
+// diff of 33 bytes.
 func TestTheGateOwnersSurfacesHaveS14sSizes(t *testing.T) {
+	for _, n := range []int{1, 57, 100} {
+		if got := progressDiffSize(t, n); got != 33 {
+			t.Errorf("progress change %d is a diff of %d bytes; want 33", n, got)
+		}
+	}
 	o := &gateOwner{r: rand.New(rand.NewPCG(1, 2))}
 	if got := ownerSurfaceSize(hostileComponents, `{"d":`+o.fill()+`}`); got != a2ui.MaxSurface {
 		t.Errorf("the large surface is %d bytes; want MaxSurface, %d", got, a2ui.MaxSurface)
@@ -296,4 +311,37 @@ func TestTheGateOwnersSurfacesHaveS14sSizes(t *testing.T) {
 	if rows < 4000 || rows > 4096 {
 		t.Errorf("the list's rows are %d bytes; want about 4,096", rows)
 	}
+}
+
+// progressDiffSize is the UI diff from the progress surface at its
+// creation to the surface after change n, as the server would send it
+// (ui.md §4.4).
+func progressDiffSize(t *testing.T, n int) int {
+	t.Helper()
+	check := func(line string) *a2ui.Message {
+		m, err := a2ui.CheckJSONLine([]byte(line+"\n"), a2ui.Remote)
+		if err != nil {
+			t.Fatalf("checking %s: %v", line, err)
+		}
+		return m
+	}
+	before, err := a2ui.NewSurface(1, check(createLine("progress", progressComponents, `{"p":`+progressValue(0)+`}`)))
+	if err != nil {
+		t.Fatalf("making the progress surface: %v", err)
+	}
+	name, _ := screen.HostName(simHost)
+	before.Hops = hop.Chain{{Role: hop.Host, Name: name}}
+	after, err := before.Apply(check(dataLine("progress", "/p", progressValue(n))))
+	if err != nil {
+		t.Fatalf("changing the progress surface: %v", err)
+	}
+	from, err := a2ui.NewSurfaces().With(before)
+	if err != nil {
+		t.Fatalf("adding the progress surface: %v", err)
+	}
+	to, err := a2ui.NewSurfaces().With(after)
+	if err != nil {
+		t.Fatalf("adding the changed progress surface: %v", err)
+	}
+	return len(to.Diff(from))
 }
