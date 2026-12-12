@@ -104,24 +104,104 @@ func Train() Profile {
 		Name:   "train",
 		Source: "modelled [D], S5 §2",
 		Setup: func(n *Network, client, server *Host, clientConn *Conn) {
-			r := n.profileRand("train")
-			l := LinkParams{
-				Delay: 35 * time.Millisecond, Jitter: 15 * time.Millisecond, JitterCap: 200 * time.Millisecond,
-				MTU:    ProfileMTU,
-				GE:     &GilbertElliott{MeanGood: 30 * time.Second, MeanBad: 1500 * time.Millisecond, GoodLoss: 0.005, BadLoss: 0.5},
-				Spikes: &DelaySpikes{P: 0.02, Min: 200 * time.Millisecond, Max: 1500 * time.Millisecond},
-			}
-			l.Outages = poisson(r, 2*time.Minute, func() time.Duration {
-				return min(max(lognormal(r, 6*time.Second, 0.9), time.Second), 45*time.Second)
-			})
-			connect(n, client, server, l, l)
-			var roams []time.Duration
-			for t := 10 * time.Minute; t < ProfileSpan; t += 10 * time.Minute {
-				roams = append(roams, t+time.Duration(r.Int64N(int64(time.Minute))))
-			}
-			roam(n, clientConn, roams)
+			setupTrain(n, client, server, clientConn, nil, 0)
 		},
 	}
+}
+
+// setupTrain connects client and server as Train does. If trace is set,
+// both links take it as their capacity, behind a drop-tail queue of
+// queueBytes; else their capacity has no limit. The events draw from
+// train's own stream, so for one seed a gate profile has the same outages
+// and roams as train.
+func setupTrain(n *Network, client, server *Host, clientConn *Conn, trace *Trace, queueBytes int) {
+	r := n.profileRand("train")
+	l := LinkParams{
+		Delay: 35 * time.Millisecond, Jitter: 15 * time.Millisecond, JitterCap: 200 * time.Millisecond,
+		MTU:        ProfileMTU,
+		GE:         &GilbertElliott{MeanGood: 30 * time.Second, MeanBad: 1500 * time.Millisecond, GoodLoss: 0.005, BadLoss: 0.5},
+		Spikes:     &DelaySpikes{P: 0.02, Min: 200 * time.Millisecond, Max: 1500 * time.Millisecond},
+		Trace:      trace,
+		QueueBytes: queueBytes,
+	}
+	l.Outages = poisson(r, 2*time.Minute, func() time.Duration {
+		return min(max(lognormal(r, 6*time.Second, 0.9), time.Second), 45*time.Second)
+	})
+	connect(n, client, server, l, l)
+	var roams []time.Duration
+	for t := 10 * time.Minute; t < ProfileSpan; t += 10 * time.Minute {
+		roams = append(roams, t+time.Duration(r.Int64N(int64(time.Minute))))
+	}
+	roam(n, clientConn, roams)
+}
+
+// GateQueueBytes is the drop-tail queue of each gate profile, each way:
+// 32 KiB, room for one full SSP burst and the other channel beside it
+// [D: as S14 §4.2]. That is 262 ms of queue at 1 Mbit/s [derived].
+const GateQueueBytes = 32 << 10
+
+// GateProfiles are the latency gate's own profiles (ui.md §3.9): train
+// with a constant trace and a drop-tail queue of GateQueueBytes, at the
+// two rates where S14 saw the UI channel cost key echo [S14 §7]. They are
+// not in Profiles(): many tests range over every profile there, and the
+// [M] tables of ssp.md §9.1.5 would change.
+func GateProfiles() []Profile {
+	return []Profile{
+		trainAt("train-1mbit", 1_000_000, "the cost of a large surface"),
+		trainAt("train-256k", 256_000, "the cost of a list"),
+	}
+}
+
+// trainAt is train limited to bitsPerSecond each way [D: S14 §4.2's
+// rates]. The rate counts the UDP payload, as netsim's trace model does
+// for lte-driving too. S14's limiter also counted the IPv4 and UDP
+// headers [S14 §4.2], 28 bytes a datagram (RFC 791, RFC 768); this leaves
+// them out, so full datagrams get about 2% more through than in S14
+// [derived: 28 bytes on wire.MaxDatagram's 1,232].
+func trainAt(name string, bitsPerSecond int, shows string) Profile {
+	tr := constantTrace(bitsPerSecond)
+	return Profile{
+		Name:   name,
+		Source: "train with a constant trace and a 32 KiB drop-tail queue [D: as S14 §4.2], ui.md §3.9: " + shows,
+		Setup: func(n *Network, client, server *Host, clientConn *Conn) {
+			setupTrain(n, client, server, clientConn, tr, GateQueueBytes)
+		},
+	}
+}
+
+// constantTrace is a trace whose delivery opportunities come evenly
+// spaced, for a capacity of exactly bitsPerSecond. Each opportunity
+// carries OpportunityBytes, so they are 12,000/bitsPerSecond seconds apart
+// [derived]. A trace counts whole milliseconds, so the cycle is the fewest
+// opportunities that fill a whole number of milliseconds, and each one
+// falls on the millisecond at or before its exact time: within 1 ms of
+// even. 1 Mbit/s is one opportunity each 12 ms; 256 kbit/s is 8 in 375 ms.
+// The profiles' rates are constants, so a bad rate is a programming error
+// and panics.
+func constantTrace(bitsPerSecond int) *Trace {
+	const bitMillis = OpportunityBytes * 8 * 1000 // one opportunity's bits, times ms in a second
+	if bitsPerSecond <= 0 {
+		panic("netsim: a constant trace needs a positive rate")
+	}
+	n := bitsPerSecond / gcd(bitMillis, bitsPerSecond)
+	if n > MaxTraceOpportunities {
+		panic("netsim: a constant trace at this rate has too long a cycle")
+	}
+	period := n * bitMillis / bitsPerSecond
+	t := &Trace{opps: make([]uint32, n), period: uint32(period)}
+	for i := range n {
+		// The last opportunity falls on the period itself, as LoadTrace
+		// takes a trace's length to be its last timestamp.
+		t.opps[i] = uint32((i + 1) * period / n)
+	}
+	return t
+}
+
+func gcd(a, b int) int {
+	for b != 0 {
+		a, b = b, a%b
+	}
+	return a
 }
 
 // HSR is high-speed rail at 300 km/h, informed by POLYCORN (NSDI 2023): a

@@ -286,8 +286,20 @@ drop-tail queue of 32 KiB [D: as S14 §4.2]:
 | `train-1mbit` | 1 Mbit/s | the cost of a large surface |
 | `train-256k` | 256 kbit/s | the cost of a list |
 
-They go in a list of their own for the gate, not in
-`netsim.Profiles()`. Reason: many tests run on every profile of
+- The rate and the queue count the UDP payload only, as netsim's trace
+  model does. S14 also counted the IPv4 and UDP headers, 28 bytes for
+  each datagram [S14 §4.2]. So more gets through than in S14, and the
+  queue holds more. The gap is 28 bytes for each datagram, so small
+  datagrams gain more than full ones. A full datagram gains about 2%
+  [derived: 28 bytes on 1,232].
+- The trace has whole milliseconds. Each opportunity is at most 1 ms
+  before its exact time, and the mean rate is exact. 1 Mbit/s is one
+  opportunity each 12 ms. 256 kbit/s is 8 opportunities in 375 ms
+  [derived: 1,500 bytes for each opportunity].
+- They have the outages and roams of `train` for the same seed.
+
+They go in `netsim.GateProfiles()`, a list of their own for the gate,
+not in `netsim.Profiles()`. Reason: many tests run on every profile of
 `netsim.Profiles()`, and the [M] tables of `ssp.md` §9.1.5 would change.
 
 **The test:** `TestTheUIChannelKeepsKeyEchoLatency` in `internal/e2e`.
@@ -1328,8 +1340,9 @@ Each test name says what is true.
 - `e2e`: `TestARealSessionChaffsOnTheTickGridWhileTheUserTypes` also
   runs with the UI channel, and the wire shows one grid with one
   datagram on each tick.
-- `netsim`: `TestTheGateProfilesDeliverAtTheirRate`, and the gate
-  profiles are not in `netsim.Profiles()`.
+- `netsim`: `TestTheGateProfilesDeliverAtTheirRate`,
+  `TestEachGateProfilesQueueDropsBeyond32KiB` and
+  `TestTheGateProfilesAreNotInProfiles`.
 - `e2e`: `TestTheUIChannelKeepsKeyEchoLatency` (§3.9), runs 1 and 2.
 
 **Slice B**

@@ -99,7 +99,7 @@ func quantile(sorted []time.Duration, q float64) time.Duration {
 }
 
 func TestEveryProfileCarriesTraffic(t *testing.T) {
-	for _, p := range Profiles() {
+	for _, p := range everyProfile() {
 		t.Run(p.Name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				rtts, loss := pingStats(t, 1, p, 10*time.Minute)
@@ -117,7 +117,7 @@ func TestEveryProfileDropsWhatMoseyMayNotSend(t *testing.T) {
 	if ProfileMTU != wire.MaxDatagram {
 		t.Fatalf("ProfileMTU is %d, wire.MaxDatagram %d", ProfileMTU, wire.MaxDatagram)
 	}
-	for _, p := range Profiles() {
+	for _, p := range everyProfile() {
 		t.Run(p.Name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				n, client, _ := onProfile(t, 1, p)
@@ -132,7 +132,7 @@ func TestEveryProfileDropsWhatMoseyMayNotSend(t *testing.T) {
 
 func TestProfilesAreNamedAndSourced(t *testing.T) {
 	seen := map[string]bool{}
-	for _, p := range Profiles() {
+	for _, p := range everyProfile() {
 		if p.Name == "" || p.Source == "" || p.Setup == nil || seen[p.Name] {
 			t.Errorf("profile %+v", p)
 		}
