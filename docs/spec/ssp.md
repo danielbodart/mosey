@@ -843,9 +843,10 @@ more than one due (a burst of fragments, §5).
   burst [D].
 - **Ending.** The mode ends at the first tick at or after `until`, which
   §6.3 handles as it would without chaff, as it does everything after.
-- **Heartbeats** need nothing new: a chaffing side sends far more often
-  than every 3 s, and each endpoint's datagrams among its ticks keep its
-  `lastAny` current.
+- **Heartbeats** need nothing new. An endpoint whose heartbeat falls
+  due sends it on a tick, as its datagram, by §6.3. The terminal's
+  datagrams among the ticks keep its `lastAny` current; the UI's
+  endpoint, with nothing to send, takes one tick each 3 s.
 - **A local client never chaffs** (§6.2.1). With no CHAFF from it, its
   server does not chaff either.
 - **The receiver** of a CHAFF frame is the transport, which drops it after
@@ -915,16 +916,76 @@ type Chaffer interface {
 }
 ```
 
-The grid is an `ssp` value, one for each connection, made from the
-connection's `Chaffer`. Each SSP endpoint of the connection is made with
-it. An endpoint tells the grid when it has something to send, and when
-the user gave input. The grid decides which endpoint sends on each tick
-(§9.1.1). The transport does not change: SSP decides when a datagram
-goes and how big it is. The Go shape of the grid is written here at its
-build step (`gui-and-platforms.md` §7 step 21 (b)).
+The grid is an `ssp` value, one for each side of a connection, made
+from the connection's `Chaffer`. Each SSP endpoint of the connection is
+made with it. An endpoint tells the grid when it has something to send,
+and when the user gave input. The grid decides which endpoint sends on
+each tick (§9.1.1). The transport does not change: SSP decides when a
+datagram goes and how big it is. The Go shape (written at step 21 (b) of
+`gui-and-platforms.md` §7):
 
-An endpoint made with no grid (SSP's own small path in tests) behaves
-as §6 alone says. `transport.Conn` implements `Chaffer` (`transport.md`
+```go
+// Grid is the chaff grid of one side of a connection (§9.1.1). It is
+// in grid.go.
+type Grid struct{ /* unexported */ }
+
+// NewGrid makes the grid of one side of a connection. role and local
+// are that side's, as in Config. A nil c, or a local client (§6.2.1),
+// gives a grid that never chaffs.
+func NewGrid(c Chaffer, role Role, local bool) *Grid
+
+// Channel is an SSP channel's place in the order of a tick.
+type Channel uint8
+
+const (
+	Terminal Channel = iota // first on each tick
+	UI                      // after the terminal
+)
+
+type Config struct {
+	// ... the fields of §6 ...
+
+	// Grid is the connection's chaff grid. If it is nil, the endpoint
+	// makes a grid of its own when its Datagrams is a Chaffer, and
+	// else it never chaffs.
+	Grid *Grid
+	// Channel is the endpoint's place on the Grid. The zero value is
+	// Terminal.
+	Channel Channel
+}
+```
+
+- **Joining.** `NewEndpoint` puts the endpoint on its grid, and the end
+  of `Run` takes it off. `NewEndpoint` panics if the grid has an
+  endpoint of the same `Channel`, or if the grid's role or `local` is
+  not the `Config`'s. These are programming errors.
+- **No goroutine of its own.** While the grid chaffs, each endpoint's
+  `Run` wakes at each tick. The first to take the grid's lock at a tick
+  does the tick for all of them: it asks each endpoint, in `Channel`
+  order, to queue what §6.3 has due, or an owed ack. It stops at the
+  first endpoint that queues a datagram, and sends that endpoint's
+  datagrams. If none queues one, it sends one CHAFF frame. The others
+  find the tick done and wait for the next.
+- **Starting.** A client endpoint's `Set` that changes `pending` starts
+  or extends the mode, on either channel. A server endpoint's `Run`
+  reads `ChaffArrived` and extends the mode; any endpoint on the grid
+  can do this. When the mode starts, the grid wakes every endpoint on
+  it, so that each one wakes at the ticks.
+- **Lock order:** the grid, then the endpoint. Every decision to send,
+  on the grid or not, is made with the grid's lock held. So a mode that
+  starts cannot meet a datagram that goes outside the grid. The sends
+  themselves happen after the locks are released, as before.
+- **Errors.** If an endpoint's turn fails (a diff too big to send),
+  that endpoint's own `Run` ends with the error, not the `Run` that did
+  the tick.
+- **One endpoint.** An endpoint over a `Chaffer` with no `Config.Grid`
+  has a grid of its own, with only itself on it. Its wire is the same
+  as before the grid was shared. Production makes the terminal's
+  endpoint this way until the UI's endpoint comes (`ui.md` §3.8).
+
+An endpoint made with no grid and over `Datagrams` that are not a
+`Chaffer` (SSP's own small path in tests) behaves as §6 alone says.
+`transport.Conn` implements `Chaffer` (`transport.md`
 §4.2), so production always chaffs, except a client on a local
 connection (§6.2.1): it is D11, not an option. Since nothing would fail
 if that link broke (the endpoints would quietly not chaff), both
