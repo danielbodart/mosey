@@ -19,6 +19,7 @@ import (
 	"github.com/danielbodart/mosey/internal/screen"
 	"github.com/danielbodart/mosey/internal/ssp"
 	"github.com/danielbodart/mosey/internal/transport"
+	"github.com/danielbodart/mosey/internal/ui/a2ui"
 	"github.com/danielbodart/mosey/internal/userinput"
 )
 
@@ -685,7 +686,7 @@ var _ ssp.Chaffer = (*transport.Conn)(nil)
 // The endpoint runs on parent, not the session's context: when the shell
 // exits, SSP must still carry the final screen (server.md §2.4).
 func (s *Session) attach(parent context.Context, c *transport.Conn) *attachment {
-	s.Log.Info("client attached", "peer", c.Peer())
+	s.Log.Info("client attached", "peer", c.Peer(), "channels", c.Channels())
 	// MaxRemoteBytes is the largest diff a client may send (ssp.md §10.1).
 	// MaxPayload is the connection's: less through a jump host (ssp.md §3).
 	// The link is local when the client's address is loopback (ssp.md
@@ -693,13 +694,38 @@ func (s *Session) attach(parent context.Context, c *transport.Conn) *attachment 
 	// this machine, since the kernel drops one that claims it from outside.
 	// Through a jump host it never is: the address is the jump host's flow
 	// socket, which can be loopback while the client is far (jump.md §7.3).
+	//
+	// The connection's SSP channels share one chaff grid (ssp.md §9.1.4,
+	// ui.md §3.3): the terminal's endpoint and, when the client offered
+	// ui, the UI's. So each tick sends one datagram for the connection,
+	// the terminal's first.
+	local := !c.Jumped() && c.Peer().Addr().Unmap().IsLoopback()
+	grid := ssp.NewGrid(c, ssp.Server, local)
 	ep := ssp.NewEndpoint(c, ssp.Config{
 		Role:           ssp.Server,
 		MaxPayload:     c.MaxPayload(),
 		FrameOverhead:  transport.FrameOverhead,
 		MaxRemoteBytes: userinput.MaxDiffBytes,
-		Local:          !c.Jumped() && c.Peer().Addr().Unmap().IsLoopback(),
+		Local:          local,
+		Grid:           grid,
 	}, screen.NewGrid(0, 0), userinput.NewStream())
+	// The UI's endpoint (ui.md §3.1, §3.2): its own SSP instance over the
+	// connection's UI frames, with its own timing, so a key echo never
+	// waits behind a UI version. It has the terminal's MaxPayload, and it
+	// takes UI event diffs within the bounds of ssp.md §10.1 (ui.md §3.6).
+	// Its objects are empty until slice B (ui.md §1).
+	var ui *ssp.Endpoint[*a2ui.Surfaces, *a2ui.Events]
+	if c.Carries(handshake.ChannelUI) {
+		ui = ssp.NewEndpoint(c.UI(), ssp.Config{
+			Role:           ssp.Server,
+			MaxPayload:     c.MaxPayload(),
+			FrameOverhead:  transport.FrameOverhead,
+			MaxRemoteBytes: userinput.MaxDiffBytes,
+			Local:          local,
+			Grid:           grid,
+			Channel:        ssp.UI,
+		}, a2ui.NewSurfaces(), a2ui.NewEvents())
+	}
 	sctx, stop := context.WithCancel(parent)
 	a := &attachment{conn: c, ep: ep, stop: stop, sspDone: make(chan struct{}), gone: make(chan error, 1), quit: make(chan struct{}), at: time.Now()}
 	// The connection's streams, whenever it negotiated a type that has
@@ -726,6 +752,24 @@ func (s *Session) attach(parent context.Context, c *transport.Conn) *attachment 
 	s.wake(s.switched)
 	go func() {
 		defer close(a.sspDone)
+		var uiDone chan struct{}
+		if ui != nil {
+			// A UI endpoint that fails, for a peer that broke SSP on the
+			// UI channel, ends the attachment as the terminal's does: both
+			// are the one connection's (ui.md §3.2). It stops when the
+			// terminal's does, so sspDone still says that SSP has stopped
+			// (deliverFinal).
+			uiDone = make(chan struct{})
+			uctx, ustop := context.WithCancel(sctx)
+			defer func() { ustop(); <-uiDone }()
+			go func() {
+				defer close(uiDone)
+				err := ui.Run(uctx)
+				if uctx.Err() == nil {
+					a.leave(fmt.Errorf("ssp on the UI channel: %w", err))
+				}
+			}()
+		}
 		err := ep.Run(sctx)
 		if sctx.Err() == nil {
 			a.leave(fmt.Errorf("ssp: %w", err))

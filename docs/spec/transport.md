@@ -817,8 +817,8 @@ Rules for every kind:
 The hello (§3.6) settles which channel types a connection carries: the
 intersection of the client's offer and the server's. This build's
 terminal server offers `{terminal, agent, direct-tcp, direct-udp,
-handup}` on Linux and on darwin (`jump.md` §6.5), and `ui` from the UI
-slice; a jump server offers `{direct-tcp, direct-udp}`. The client
+handup, ui}` on Linux and on darwin (`jump.md` §6.5, `ui.md` §3.4); a
+jump server offers `{direct-tcp, direct-udp}`. The client
 offers `agent` only when it has a pinned bind (`bootstrap.md` §7.3,
 `agent.md` §2), and `ui` only when it has a renderer (`ui.md` §3.4).
 

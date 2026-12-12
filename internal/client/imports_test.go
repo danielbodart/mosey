@@ -26,6 +26,9 @@ var clientPath = []string{
 	// The user's own ssh config, which the client takes typed from
 	// Resolve (ssh.md §2.4): a local file, not remote output.
 	"sshconfig",
+	// The UI channel's two SSP objects (G20, ui.md §3.1): checked
+	// binary, no escape sequences.
+	"ui/a2ui",
 }
 
 // The client never parses a remote escape sequence (D9), so nothing on its

@@ -980,8 +980,11 @@ type Config struct {
   the tick.
 - **One endpoint.** An endpoint over a `Chaffer` with no `Config.Grid`
   has a grid of its own, with only itself on it. Its wire is the same
-  as before the grid was shared. Production makes the terminal's
-  endpoint this way until the UI's endpoint comes (`ui.md` §3.8).
+  as before the grid was shared. Production does not rely on this: proto
+  and the client make the connection's grid with `NewGrid` and give it
+  to the terminal's endpoint, and to the UI's when the connection
+  carries `ui` (`ui.md` §3.8). Without `ui` the grid has only the
+  terminal on it, so the wire is as before.
 
 An endpoint made with no grid and over `Datagrams` that are not a
 `Chaffer` (SSP's own small path in tests) behaves as §6 alone says.

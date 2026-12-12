@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -246,12 +247,62 @@ type simNet struct {
 	clientHook func(*client.Session)
 }
 
+// simServerChannels is what the sim's server supports: the terminal, the
+// agent and ui.
+var simServerChannels = []handshake.ChannelType{handshake.ChannelTerminal, handshake.ChannelAgent, handshake.ChannelUI}
+
+// offerUI is a client hook that makes the client offer ui (ui.md §3.8).
+func offerUI(s *client.Session) { s.OfferUI = true }
+
+// attachLog is a log handler that keeps whether the server's "client
+// attached" said that the connection carries ui: the wire cannot say,
+// since the frame kind is encrypted.
+type attachLog struct {
+	mu sync.Mutex
+	ui *bool
+}
+
+func (a *attachLog) Enabled(context.Context, slog.Level) bool { return true }
+func (a *attachLog) WithAttrs([]slog.Attr) slog.Handler       { return a }
+func (a *attachLog) WithGroup(string) slog.Handler            { return a }
+
+func (a *attachLog) Handle(_ context.Context, r slog.Record) error {
+	if r.Message != "client attached" {
+		return nil
+	}
+	r.Attrs(func(at slog.Attr) bool {
+		if chs, ok := at.Value.Any().([]handshake.ChannelType); ok && at.Key == "channels" {
+			ui := slices.Contains(chs, handshake.ChannelUI)
+			a.mu.Lock()
+			a.ui = &ui
+			a.mu.Unlock()
+		}
+		return true
+	})
+	return nil
+}
+
+// carriesUI says whether the connection that the server attached carries
+// ui.
+func (a *attachLog) carriesUI() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.ui != nil && *a.ui
+}
+
 // sessionID is the one session every sim test serves.
 var sessionID = [16]byte{1}
 
 func newSimNet(t *testing.T, p netsim.Profile) *simNet {
 	t.Helper()
-	n := netsim.New(1)
+	return newSimNetSeeded(t, p, 1)
+}
+
+// newSimNetSeeded is newSimNet on a network of the given seed, which
+// places the profile's losses, outages and roams.
+func newSimNetSeeded(t *testing.T, p netsim.Profile, seed uint64) *simNet {
+	t.Helper()
+	n := netsim.New(seed)
 	t.Cleanup(func() { n.Close() })
 	ch, sh := n.NewHost("client"), n.NewHost("server")
 	cc, err := ch.Listen(clientAddr)
@@ -298,7 +349,9 @@ func (n *simNet) serveWith(t *testing.T, ctx context.Context, prog server.Termin
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
-	srv := &server.Session{Listener: transport.Listen(n.sc, n.creds, n.log), Terminal: prog, Emulator: em, Log: n.log, Host: simHost}
+	// The server supports ui, as proto's does (ui.md §3.4); a connection
+	// carries it only when the client offers it too.
+	srv := &server.Session{Listener: transport.ListenOffering(n.sc, n.creds, simServerChannels, n.log), Terminal: prog, Emulator: em, Log: n.log, Host: simHost}
 	if hook != nil {
 		hook(srv)
 	}

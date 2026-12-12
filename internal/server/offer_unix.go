@@ -11,9 +11,11 @@ import "github.com/danielbodart/mosey/internal/handshake"
 // goes only where the other two do. Linux and macOS both have the forward
 // role. On macOS, proto's Seatbelt profile lets it use the sockets that
 // the role connected, with no rule added (jump.md §6.5 [M: dan-mac,
-// 2026-12-10]).
+// 2026-12-10]). It also offers ui: proto runs the UI's endpoint for a
+// client that offers ui, and only a client with a renderer does
+// (ui.md §3.4, transport.md §4.4).
 var offeredChannels = []handshake.ChannelType{
 	handshake.ChannelTerminal, handshake.ChannelAgent,
 	handshake.ChannelDirectTCP, handshake.ChannelDirectUDP,
-	handshake.ChannelHandup,
+	handshake.ChannelHandup, handshake.ChannelUI,
 }

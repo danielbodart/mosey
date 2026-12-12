@@ -260,6 +260,10 @@ terminal, but it has no SSP at all. How the two relate is open (§7.1).
   the terminal's endpoint.
 - The UI state goes to a `client.SurfacePainter`, if the frontend has
   one (§9). The terminal client has none, so it never offers `ui`.
+- Until slice B gives `SurfacePainter`, the field `Session.OfferUI`
+  makes the client offer `ui`. No frontend sets it. Only the tests of
+  the UI channel set it (§3.9, §16). In slice A the UI's objects are
+  empty: their only diff is the empty one.
 - **No surface before the screen.** On a connection with a terminal,
   the client draws no surface until the terminal's grid holds ROOT and
   HOST (`screen.md` §5.8). A surface's frame needs those facts (§13).
