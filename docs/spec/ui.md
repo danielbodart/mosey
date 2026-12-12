@@ -345,18 +345,17 @@ answers fails the test, so each message counts.
   200 ms; a list of 40 rows, all of them new, each 2 s; and a whole
   large surface each 10 s [S14 §4.4]. S14 ran each workload alone, to
   show its cost. The gate only looks for a change, so one run holds
-  all three [D: step 22 (i)].
+  all three [D: Dan, 2026-12-12].
 - The large and the hostile surface have a create record body of
   exactly `MaxSurface` bytes, with the hop that proto gives. Their data
   is four strings of random printable ASCII; a change sends new strings
   of the same lengths, at `/d`. The 40 rows take 4,080 bytes, near
   S14's 4,096 [M: `TestTheGateOwnersSurfacesHaveS14sSizes`].
-- **Run 4 sends each 10 ms, as S14's hostile owner did** [S14 §4.4].
-  The first text of this section said "as fast as proto takes the
-  messages". That cannot run in a `synctest` bubble: proto takes a line
-  in no virtual time, so an owner that never waits stops the clock.
-  10 ms is faster than SSP's 20 ms frame floor, so each frame that the
-  server sends still finds a new change.
+- **Run 4 sends each 10 ms, as S14's hostile owner did** [S14 §4.4;
+  D: Dan, 2026-12-12]. 10 ms is faster than SSP's 20 ms frame floor, so
+  each frame that the server sends finds a new change. A faster owner
+  adds nothing: in virtual time proto takes a line in no time, so an
+  owner that never waits stops the `synctest` clock.
 
 **The measure:** p50, p95 and p99 of key to echo, for each run and
 profile. For runs 3 and 4 also the in-flight keys: the keys whose echo
