@@ -37,14 +37,13 @@ decision wins.
 | `internal/replay` | RFC 6479 anti-replay window, check and commit separate | proto, client | **crypto-transport** | `replay.go` |
 | `internal/handshake` | B3 handshake, one-shot X-Wing keys, credential store, hello, hybrid rekey (D20) | proto, client | **crypto-transport** | `doc.go`, `key.go`, `credential.go`, `hello.go`, `handshake.go`, `rekey.go` |
 | `internal/transport` | Sealed frames over UDP: handshake driving, AEAD, replay, rekey with split INIT, path validation and anti-amplification (D21), exclusive attach (D26) | proto, client | **crypto-transport** | `doc.go`, `frame.go`, `transport.go` (`End` and the END frame added at integration) |
-| `internal/ssp` | Generic State Synchronization Protocol: `State[S]`, `Endpoint`, D11 timing, fragmentation, compression (D24) | proto, client | **ssp** | `doc.go`, `ssp.go`, `endpoint.go` |
+| `internal/ssp` | Generic State Synchronization Protocol: `State[S]`, `Endpoint`, D11 timing, fragmentation, compression (D24), and the chaff grid that the SSP channels of one connection share (`ssp.md` §9.1, `ui.md` §3.3) | proto, client | **ssp** | `doc.go`, `ssp.go`, `endpoint.go`, `grid.go` |
 | `internal/channel` | Reliable, flow-controlled byte streams multiplexed over `transport.KindChannel` frames (D15; `agent.md` §5) | proto, client | **agent** | `doc.go`, `frame.go`, `mux.go`, `stream.go` |
 | `internal/agent` | The session-bind, its known_hosts pin, the replay, and the relay (D25; `agent.md` §2–§3) | client, proto | **agent** | `doc.go`, `bind.go`, `pin.go`, `relay.go` |
 | `internal/jump` | G21 slice 1 (`jump.md` §4–§7): the client's jump connection, the `net.Conn` over a `direct-tcp` stream, the flow `PacketConn` over `direct-udp` and its move to a new carrier; proto's side of the two types | client, proto | **jump** | `doc.go`, `carrier.go`, `conn.go`, `flow.go`, `serve.go` |
 | `internal/handup` | G21 slice 2 (`jump.md` §11–§13): the session socket's line reader, the `mosey_handup` request and its answers, the command's wait on A, the `handup` channel's messages, and the client's checks | client, proto | **jump** | `doc.go`, `line.go`, `answer.go`, `ask.go`, `message.go`, `request.go` |
-| `internal/userinput` | The client's SSP object: keystrokes, resizes, and from G20 the action event (`ui.md` §6) | proto, client | **ssp** | `userinput.go` |
-| `internal/layers` | G20 (`ui.md` §3): the server's SSP object with the feature `layers`, a container of the `terminal` and `ui` sub-states, its bare mode, and the fit | proto, client | **ui** | `doc.go`, `layers.go`, `fit.go` |
-| `internal/ui/a2ui` | G20 (`ui.md` §4, §5, §7): the UI model, the catalog as a Go table, the checks of A2UI JSON lines, the surfaces, their diff and apply, which write and read the TLV records. Imports nothing from the terminal side | proto, client | **ui** | `doc.go`, `value.go`, `model.go`, `catalog.go`, `json.go`, `surface.go` |
+| `internal/userinput` | The client's SSP object on the terminal channel: keystrokes and resizes | proto, client | **ssp** | `userinput.go` |
+| `internal/ui/a2ui` | G20 (`ui.md` §4–§7): the UI model, the catalog as a Go table, the checks of A2UI JSON lines, the surfaces, their diff and apply, which write and read the TLV records, and the UI event stream. These are the two SSP objects of the UI channel (`ui.md` §3.1). Imports nothing from the terminal side | proto, client | **ui** | `doc.go`, `value.go`, `model.go`, `catalog.go`, `json.go`, `surface.go` |
 | `internal/ui/tlv` | G20 (`ui.md` §4.2): the primitives of the binary form (varints, strings, values, the element reader), under the element rule. Imports nothing | proto, client | **ui** | `doc.go`, `tlv.go` |
 | `internal/ui/hop` | G20 (`ui.md` §8): the hop chain of a surface and its records | proto, client | **ui** | `doc.go`, `hop.go` |
 | `internal/uisock` | G20 (`ui.md` §5): the session socket's line reader, envelope and error line, which `handup` and `ui/a2ui` share | proto, client | **ui** | `doc.go`, `line.go` |
@@ -102,10 +101,9 @@ jump                            (channel, agent, transport, handshake, wire) -- 
 uisock                          ()              -- the session socket's lines (G20)
 ui/tlv                          ()              -- the primitives of the binary form
 ui/hop                          (ui/tlv)
-ui/a2ui                         (ui/hop, ui/tlv, uisock) -- never screen, userinput or ssp (G20 item 2)
+ui/a2ui                         (ui/hop, ui/tlv, uisock) -- never screen, userinput or ssp (G20 item 2); satisfies ssp.State structurally
 userinput                       ()              -- satisfies ssp.State structurally
 screen                          ()              -- satisfies ssp.State structurally
-layers                          (screen, ui/a2ui, ui/tlv) -- the one package that joins the terminal and the UI; satisfies ssp.State and ssp.Fitter structurally
 render                          (screen, userenv)
 predict                         (screen; golang.org/x/text/width) -- never parses remote output (D9)
 emu                             (screen)
@@ -495,6 +493,14 @@ Transport adds `DialOffering`, `Conn.Channels`, `Conn.Carries`,
 `client.Session` gains `Agent`, `server.Session` gains `AgentConn`, and
 `ipc` gains `AgentConn` (0x04).
 
+**The UI channel** (G20, `ui.md` §3). A second `ssp.Endpoint` on the
+same connection, over `Conn.SendUI` and `Conn.RecvUI` (`transport.md`
+§4.4). proto (`internal/server`) holds the server's end, with
+`*a2ui.Surfaces` as its local object. `client.Session` holds the
+client's end, with `*a2ui.Events` as its local object, when the
+connection negotiated `ui`. On each side, the UI's endpoint and the
+terminal's share one chaff grid from `internal/ssp` (`ssp.md` §9.1).
+
 **userinput.** `*Stream` is an `ssp.State[*Stream]`: `Type`, `Resize`,
 `Len`, `Since(n)`, and `EncodedSince(n)`, the pending input the client
 throttles on (`ssp.md` §10.1).
@@ -670,6 +676,6 @@ when the server ends the session, and otherwise tells the server with
 | Chaff (D11, O10) | **built** (chaff slice; the client's 64 B chaffing floor in the dequoin slice): `ssp.Chaffer`, `transport.Conn.SendChaff` and `ChaffArrived`, `ssp.md` §9.1 |
 | Auto-upload (D7) | Landed, simplified 2026-11-15 to one installed file used only where the host has no mosey, and moved 2026-11-16 to `~/.local/bin/mosey` so hopping needs no rc file: `bootstrap.md` §4.7, `internal/install`; the release job attests every binary for `gh attestation verify` by hand (`bootstrap.md` §4.6); a client-side signature check is parked (PLAN O16) |
 | Jump hosts and hand-up (G21) | `jump.md`: channel types `0x02`–`0x04`, frame kind `0x0B` DATAGRAM, the feature `jumped` (`0x01`), `!attach=jump`, the forward role, the session socket. The client opens even stream ids, which `agent.md` §5.1 had reserved for this |
-| The UI framework (G20) | `ui.md`: the features `layers` (`0x02`) and `ui` (`0x03`), the container's sub-state ids, the action event `0x03`, `ssp.Fitter`, the A2UI lines on the session socket, `ipc.Origin` (`0x38`) and `OriginReady` (`0x0B`) |
+| The UI framework (G20) | `ui.md`: the channel type `ui` (`0x05`), the frame kind `UI` (`0x0C`), the UI event stream's action event (`0x01`), the shared chaff grid in `ssp`, the A2UI lines on the session socket, `ipc.Origin` (`0x38`) and `OriginReady` (`0x0B`) |
 | NAT traversal (O6) | packet type `0x05` |
 | macOS server (D22) | **built**: the darwin spawner, `internal/spawn`, and the Seatbelt sandbox (`server.md` §10) |

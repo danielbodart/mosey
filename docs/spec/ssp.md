@@ -42,11 +42,8 @@ duplicates, delays and reorders datagrams [P §2]:
 - Each direction synchronises one **object**. Its **sender** owns it and
   changes it; its **receiver** holds a copy. Client to server, the object
   is everything the user did (`userinput.Stream`); server to client, it is
-  the screen (`screen.Grid`) [P §2]. With the feature `layers` (G20), the
-  server's object is a container of sub-states, `layers.State`: the
-  screen is its `terminal` sub-state, and the surfaces are its `ui`
-  sub-state (`ui.md` §3). Without the feature it is the bare screen, as
-  here.
+  the screen (`screen.Grid`) [P §2]. The UI (G20) is a second SSP
+  channel with its own pair of objects (§1.2, `ui.md` §3).
 - An object passes through numbered **versions**. Numbers belong to the
   sender, are `uint64`, start at 0 and only go up. Version 0 is the empty
   object both sides construct for themselves, so it never travels [D].
@@ -102,21 +99,24 @@ addresses. What remains of the paper's datagram layer, the timestamps that
 measure the round-trip time [P §2.2], is SSP's and lives in the SSP header
 (§3).
 
-The transport delivers only `KindTerminal` frames to SSP; rekeys,
+The transport delivers only `KindTerminal` frames to the terminal's SSP,
+and `KindUI` frames to the UI's (§1.2); rekeys,
 keepalives, path challenges and chaff never reach it (a CHAFF frame only
 tells the server to chaff, §9.1.4). A rekey does
 not touch SSP's state or timers.
 
 ### 1.2 Channels (D15)
 
-One `Endpoint` synchronises one pair of objects over one `Datagrams`. The
-terminal is one channel, carried in `transport.KindTerminal` frames, and
-SSP datagrams carry no channel field: the transport's frame kind (and, for
-later channels, the channel id prefix of `transport.KindChannel`) says
-which endpoint a payload is for. A later SSP-synchronised channel gets its
-own `Endpoint` over its own `Datagrams`, with `Config.MaxPayload` reduced
-by the channel prefix. The UI is not such a channel: G20 item 2 puts it
-in the terminal channel's object, as a sub-state (`ui.md` §3). The agent channel (D25) is a byte stream with its
+One `Endpoint` synchronises one pair of objects over one `Datagrams`.
+SSP datagrams carry no channel field: the transport's frame kind says
+which endpoint a payload is for. The terminal is one channel, carried
+in `transport.KindTerminal` frames. The UI (G20) is a second, carried in
+`transport.KindUI` frames, with its own `Endpoint` over its own
+`Datagrams` and the same `Config.MaxPayload` (`ui.md` §3). Each
+endpoint has its own versions, RTT estimate, frame interval, retransmit
+timer, acks and heartbeats. So §6.3's multi-fragment rule holds only its
+own channel. The SSP channels of one connection share one chaff grid
+(§9.1). The agent channel (D25) is a byte stream with its
 own reliability (`agent.md` §5); it does not use SSP, but pads its frames
 by §9.2's rule. Which
 channel types each side supports is negotiated in the handshake
@@ -610,25 +610,6 @@ else if (ackDue is not zero and now >= ackDue) or now >= lastAny + 3 s:
   timers advance as though it went [D]. The datagram is not retried at
   once, which is what the limit wants (transport.md).
 - `Set(x)` with `x.Equal(pending)` changes nothing.
-- **The fit** (G20 item 3, `ui.md` §3.5). If `pending` implements
-  `Fitter[S]`, the mint step numbers
-  `next, retry = pending.Fit(sent[acked], sent[latest], room)` in place
-  of a clone of `pending`. `room.Fragment` = `Chunk` −
-  `InstructionHeaderMax` and `room.Burst` = `Burst` × `Chunk` −
-  `InstructionHeaderMax`.
-  - If `next` is `Equal` to `sent[latest]`, the step mints nothing and
-    sends nothing. `changeAt` stays set, but `changed` counts as false
-    until the next ack, the next `Set`, or `retry` when it is not zero.
-    The sender also wakes at `retry`. So a fit that adds nothing never
-    sends an identical version, and never fills the `Window`.
-  - Else the step mints `next`. If `next` is not `Equal` to `pending`,
-    `changeAt` is set to `now` again, so the rest goes in a later
-    version. This is the first line of the pseudocode above, done at
-    once.
-
-  An object that is not a `Fitter` is numbered whole, as before. The
-  container uses it to send whole surfaces only, in the space that the
-  terminal leaves, and to keep a large UI version away from a key echo.
 
 ### 6.4 Acks
 
@@ -815,47 +796,68 @@ keys piling up unacknowledged, a paste, or the output a command prints
 
 #### 9.1.1 The mode
 
-Each endpoint is either **chaffing** or not. While chaffing it sends only
-on its own **tick grid**, instants `start + n·T` for the tick `T`
-(§9.1.5), and sends exactly one datagram per tick unless SSP has more than
-one due (a burst of fragments, §5).
+Each side of a connection is either **chaffing** or not. The side has
+one **tick grid**, instants `start + n·T` for the tick `T` (§9.1.5).
+The SSP channels of the connection, the terminal and the UI (§1.2,
+`ui.md` §3.3), share it. CHANNEL streams and DATAGRAM frames stay
+outside it. While chaffing, the side sends SSP datagrams only on its
+grid, and sends exactly one datagram per tick unless an endpoint has
+more than one due (a burst of fragments, §5).
 
 | | Client | Server |
 |---|---|---|
-| Starts or extends | on every `Set` that changes `pending` (a key or a resize; §10.1) | on every CHAFF frame from the client |
+| Starts or extends | on every `Set` that changes `pending`, on either channel (a key, a resize or a UI action; §10.1, `ui.md` §6) | on every CHAFF frame from the client |
 | Until | at least `now + L`, `L` drawn afresh, uniformly from [1 s, 2 s), on each input | at least `now + 1 s` |
 | Chaff size (sealed plaintext) | 64, above its floor `F` of 40 (§9.2) [D, Dan 2026-11-15] | 64, its floor `F` |
 
-- **Starting.** An endpoint that was not chaffing starts its grid at
+- **Starting.** A side that was not chaffing starts its grid at
   `now`: the input that starts the mode goes at once, as the first key
   after idle does without chaff (§6.2) [D]. Delaying it would hide nothing,
   since the first chaff gives the start of the run away just the same.
-- **At each tick**, §6.3 runs as usual. Then, if it queued nothing and an
-  ack is owed (`ackDue` set, even if not yet reached), the ack goes now:
-  the delayed ack exists to save a datagram, and one goes this tick
-  regardless [D]. If still nothing is queued, one CHAFF frame goes, of the
-  side's chaff size. Every SSP datagram is padded by §9.2 as always, and
-  while chaffing to at least the side's chaff size, so a keystroke, an ack
-  and a chaff frame from the client are all 64 bytes on the tick grid, as
-  the server's echoes, acks and chaff are. When the mode ends the client
-  goes back to its floor of 40.
-- **Between ticks** the endpoint receives as usual and sends nothing. A
-  key typed, a screen change, an ack or retransmission falling due between
-  ticks waits for the next tick, which is at most `T` away.
+- **At each tick**, one datagram goes, in this order [D: Dan,
+  2026-12-12]:
+  1. the terminal endpoint's: §6.3 runs as usual, and if it queues
+     nothing and an ack is owed (`ackDue` set, even if not yet
+     reached), the ack goes;
+  2. else the UI endpoint's, by the same rule;
+  3. else one CHAFF frame, of the side's chaff size.
+
+  The delayed ack exists to save a datagram, and one goes this tick
+  regardless [D]. A burst of fragments goes whole on its tick. An
+  endpoint whose datagram did not go keeps it due for the next tick.
+- **Why exactly one datagram per tick.** If a tick could carry a key
+  and a UI datagram together, then a tick with two datagrams would show
+  that the terminal had a key.
+- **Padding.** Every SSP datagram is padded by §9.2 as always, and
+  while chaffing to at least the side's chaff size, on either channel.
+  So a keystroke, an ack, a UI datagram and a chaff frame from the
+  client are all 64 bytes on the tick grid, as the server's echoes,
+  acks, UI datagrams and chaff are. When the mode ends the client goes
+  back to its floor of 40.
+- **Between ticks** the side receives as usual and sends no SSP
+  datagram. A key typed, a screen or UI change, an ack or a
+  retransmission falling due between ticks waits for the next tick,
+  which is at most `T` away.
 - **The grid holds.** After a late wake-up (a busy scheduler) the next tick
   is the first grid point after `now`; missed ticks are not made up in a
   burst [D].
 - **Ending.** The mode ends at the first tick at or after `until`, which
   §6.3 handles as it would without chaff, as it does everything after.
-- **Heartbeats** need nothing new: a chaffing endpoint sends far more often
-  than every 3 s, and SSP's datagrams among its ticks keep `lastAny`
-  current.
+- **Heartbeats** need nothing new: a chaffing side sends far more often
+  than every 3 s, and each endpoint's datagrams among its ticks keep its
+  `lastAny` current.
 - **A local client never chaffs** (§6.2.1). With no CHAFF from it, its
   server does not chaff either.
 - **The receiver** of a CHAFF frame is the transport, which drops it after
   authenticating it. Chaff never reaches SSP's parser, its state, its RTT
   estimate or its silence clock (§6.2); the only thing it does is tell the
-  server's endpoint to chaff (`Chaffer.ChaffArrived`, §9.1.4).
+  server's grid to chaff (`Chaffer.ChaffArrived`, §9.1.4).
+
+**Why one grid for the connection, not one for each channel** [D: Dan,
+2026-12-12]. The observer sees the connection, not the channel: the
+frame kind is encrypted. So the mechanism belongs to the connection. It
+scales to more channels with one rate and one rule. It is also the one
+place that sees the sends of every channel.
 
 Why the linger is random and between 1 and 2 s [D]: a fixed linger would
 put the end of the chaff exactly `L` after the last key, which is often
@@ -913,15 +915,23 @@ type Chaffer interface {
 }
 ```
 
-An `Endpoint` whose `Datagrams` is a `Chaffer` chaffs; one whose
-`Datagrams` is not (SSP's own small path in tests) behaves as §6 alone
-says. `transport.Conn` implements it (`transport.md` §4.2), so production
-always chaffs, except a client on a local connection (§6.2.1): it is D11,
-not an option. Since nothing would fail if that
-link broke (the endpoint would quietly not chaff), both `internal/client`
-and `internal/server` assert `var _ ssp.Chaffer = (*transport.Conn)(nil)`
-at compile time, and `TestARealSessionChaffsOnTheTickGridWhileTheUserTypes`
-in `internal/e2e` checks the wire of a real session for the tick grid.
+The grid is an `ssp` value, one for each connection, made from the
+connection's `Chaffer`. Each SSP endpoint of the connection is made with
+it. An endpoint tells the grid when it has something to send, and when
+the user gave input. The grid decides which endpoint sends on each tick
+(§9.1.1). The transport does not change: SSP decides when a datagram
+goes and how big it is. The Go shape of the grid is written here at its
+build step (`gui-and-platforms.md` §7 step 21 (b)).
+
+An endpoint made with no grid (SSP's own small path in tests) behaves
+as §6 alone says. `transport.Conn` implements `Chaffer` (`transport.md`
+§4.2), so production always chaffs, except a client on a local
+connection (§6.2.1): it is D11, not an option. Since nothing would fail
+if that link broke (the endpoints would quietly not chaff), both
+`internal/client` and `internal/server` assert
+`var _ ssp.Chaffer = (*transport.Conn)(nil)` at compile time, and
+`TestARealSessionChaffsOnTheTickGridWhileTheUserTypes` in
+`internal/e2e` checks the wire of a real session for the tick grid.
 
 #### 9.1.5 The tick (O10)
 
@@ -1217,8 +1227,7 @@ receiver can step over one it does not know:
 |---|---|---|---|---|
 | `0x01` | keys | the bytes for the pty, 1..`MaxKeyEvent` | yes | it is the user's input: dropping it would lose keystrokes |
 | `0x02` | resize | cols uvarint (1 .. 65535), rows uvarint (1 .. 65535), then a tail | yes | it instructs: the pty and the emulator take the size (D23) |
-| `0x03` | action | surface seq, name, source component id, context, then a tail (`ui.md` §6). Only on a connection with the feature `ui`; on any other it is an error | yes | it instructs: the surface's owner acts on it |
-| `0x04`–`0x7F` | | unknown: an error | yes | |
+| `0x03`–`0x7F` | | unknown: an error | yes | |
 | `0x80`–`0xFF` | | unknown: an event that does nothing | no | |
 
 Inside an event (`versioning.md` §8, Dan, 2026-12-06):
@@ -1326,10 +1335,6 @@ already counts encoded bytes for `RetainBytes`.
 
 ### 10.2 The server's object: `screen.Grid`
 
-With the feature `layers`, the server's object is `layers.State`
-(`ui.md` §3). What follows holds for its `terminal` sub-state. The
-container adds the `ui` sub-state and the fit (§6.3).
-
 The format of its diff, the allow-list and the bounds are `screen.md`'s.
 What SSP needs from it:
 
@@ -1406,6 +1411,7 @@ What SSP needs from it:
 | Chaff tick `T` | 20 ms, both ends | [D, Dan 2026-11-15, O10 closed], [M] §9.1.5, equal to the 50 Hz cap [P §2.3 fn. 1] |
 | Chaff linger, client / server | uniform 1–2 s after each input / 1 s after each CHAFF frame | [D] §9.1.1, §9.1.2 |
 | Chaff size, client / server | 64 / 64 bytes of sealed plaintext | [D, Dan 2026-11-15, from the train profile: by-size exposure 50% → 7% for +35% client bytes while typing] §9.1.1, [M] §9.1.5 |
+| Chaff grid | one for each side of a connection, shared by its SSP channels (terminal, UI); one datagram per tick, the terminal's first, then the UI's, then chaff | [D, Dan 2026-12-12] §9.1.1, `ui.md` §3.3 |
 | `Window` (versions outstanding) | 16 | [D], §6.1 |
 | Versions kept, sender / receiver | at most 17 / at most 17, neither evicts | [derived], §6.1, §7.3 |
 | Fragment burst | 16 datagrams per frame interval | [D, provisional], §5 |
@@ -1493,8 +1499,10 @@ in the commit message):
   arrives, sends one datagram per tick on its own grid, at 64; a key
   waits at most one tick; the mode ends between 1 and 2 s after the last
   key on the client and 1 s after the last chaff on the server; an idle
-  session sends no chaff at all, only heartbeats; an endpoint whose
-  `Datagrams` is not a `Chaffer` sends exactly what it did before;
+  session sends no chaff at all, only heartbeats; an endpoint made with
+  no grid sends exactly what it did before; two endpoints on one grid
+  send one datagram per tick, the terminal's before the UI's, and a
+  burst of fragments goes whole on one tick (`ui.md` §16, slice A);
 - **padding** (§9.2): Padmé matches hand-worked values, including the
   paper's Table 1; over a simulated session every datagram either side
   sends has P set and exactly the sealed length the rule gives, every

@@ -5,12 +5,10 @@ sentences, active voice, one meaning for each word. -->
 
 Owner: **ui** slice. Packages:
 
-- `internal/layers`: the container of typed sub-states that SSP syncs
-  from the server to the client (§3).
 - `internal/ui/a2ui`: the UI model. It holds the values, the
   components, the catalog as a Go table, the checks of A2UI JSON lines,
-  the surfaces, the diff and the apply (§4, §5, §7). It imports
-  `ui/tlv` to write and read the records.
+  the surfaces, the diff and the apply, and the UI event stream (§4,
+  §5, §6, §7). It imports `ui/tlv` to write and read the records.
 - `internal/ui/tlv`: the primitives of the binary form on the wire:
   varints, strings, values and the element reader (§4.2). It imports
   nothing.
@@ -24,32 +22,32 @@ Owner: **ui** slice. Packages:
 - `internal/gui/frame`: the facts of a frame, in pure Go (§13).
 - `internal/gui/theme`: the built-in theme and the theme file, in pure
   Go (§7.2).
-- The UI parts of `internal/ssp`, `internal/handshake`,
-  `internal/transport`, `internal/userinput`, `internal/server`,
-  `internal/ipc`, `internal/client`, `internal/app` and `cmd/moseygui`.
+- The UI parts of `internal/ssp` (the shared chaff grid, §3.3),
+  `internal/handshake`, `internal/transport`, `internal/testkit/netsim`
+  (the gate profiles, §3.9), `internal/server`, `internal/ipc`,
+  `internal/client`, `internal/app` and `cmd/moseygui`.
 
-This document implements G20 (`docs/plans/gui-and-platforms.md` §2,
-Dan, 2026-12-09). It also uses G11, G18, G19, G21, D9, D11, D15 and
-D26. PLAN §1 reason 4 applies to the whole UI: a remote program sends
-data from a fixed catalog, never code. PLAN §2 and G20 win over this
-document.
+This document implements G20 (`docs/plans/gui-and-platforms.md` §2).
+It also uses G11, G18, G19, G21, D9, D11, D15 and D26. PLAN §1 reason
+4 applies to the whole UI: a remote program sends data from a fixed
+catalog, never code. PLAN §2 and G20 win over this document.
 
 Other documents give the adjacent parts:
 
-- `ssp.md` §1, §6.3, §12: SSP, the fit at mint time, and the action
-  event.
-- `versioning.md` §4, §8: the features `layers` and `ui`, and the
-  element rule that the TLV follows.
+- `ssp.md` §1.2, §9.1: the SSP channels of one connection, and the
+  chaff grid that they share.
+- `transport.md` §3.6, §4.2, §4.4: the channel type `ui` and the frame
+  kind `UI`.
+- `versioning.md` §8: the element rule that the TLV follows.
 - `server.md` §2.13, §2.15, §3: the session socket, the origin
   listeners and the IPC.
 - `jump.md` §11: the minimal form of the session socket, which §5 grows.
-- `screen.md` §5.8: the first-screen rule, which applies to the
-  terminal sub-state.
+- `screen.md` §5.8: the first-screen rule of the terminal channel.
 - `docs/spikes/s13-a2ui/FINDINGS.md`: the spike that this design comes
   from. Production code does not import the spike. The spike's ideas
   are written again here and in clean code.
-- `docs/spikes/s14-*/FINDINGS.md`: spike S14, which measures key-echo
-  latency with a GUI surface before slice A (§3.9).
+- `docs/spikes/s14-key-echo/FINDINGS.md`: spike S14, which measured
+  key-echo latency with a GUI surface (§3.9).
 - `docs/plans/galley-surfaces.md`: stage two, in which galley shows its
   questions as surfaces. Stage one (this document) has no galley change.
 
@@ -60,11 +58,10 @@ Provenance tags:
 - **[A2UI]**: the A2UI v1.0 specification and schemas, read at commit
   aaf3b14 (S13 FINDINGS).
 - **[S13 §x]**: a measurement or a fact in the S13 FINDINGS.
+- **[S14 §x]**: a measurement or a fact in the S14 FINDINGS.
 - **[RFC n]**: an RFC.
 - **[M]**: our own measurement. A value marked "[M], to measure" is a
   target until its step records the result here.
-- **[S14]**: a value that spike S14 measures and Dan then sets (§3.9).
-  Until then it has no number.
 - **[derived]**: calculated here from other cited values.
 - **[choice]**: our choice, not tuned. It is a bound open to discussion,
   not a locked decision (§15).
@@ -81,33 +78,31 @@ shows only facts that mosey measured.
 | G20 item | What | Sections | Slice |
 |---|---|---|---|
 | (1) The frame is facts | the frame, its facts, frame-off | §13 | C |
-| (2) Layers | the container, its sub-states, the features | §3, §4 | A, B |
-| (3) Size | `MaxSurface`, never half a surface, the fit | §3.5, §4.3 | A, B |
+| (2) Channels | the UI channel, its frame kind, the shared chaff grid | §3 | A |
+| (3) Size | `MaxSurface`, never half a surface | §3.5, §4.3 | A, B |
 | (4) Provenance | the hop chain, claims, the label | §8 | B (format), C (drawing) |
 | (5) The socket | A2UI lines, ownership, actions | §5, §6 | B |
 | (6) Origins | origin listeners | §14 | D |
 | (7) The wire | the TLV under the element rule | §4.2 | B |
 | (8) Placement | `mosey_group`, `Surfaces`, the modes | §11 | C |
 | (9) Keys | `mosey_keys`, local actions, focus | §12 | C |
-| (10) Clients | who advertises `ui`; the white bar | §3.4, §9 | B |
+| (10) Clients | who offers `ui` | §3.4, §9 | A, B |
 | (11) Stale actions | catalog documentation only | §10 | B |
-| (12) Order | spike S14, then the latency gate | §3.9 | S14, A |
+| (12) Order | the latency gate | §3.9 | A, B |
 
 Dan's review of 2026-12-11 adds three parts that are not G20 items: the
 stage-one surfaces, a hosts list and a sessions list (§7.1); the theme
 (§7.2); and the namespace fact of a terminal (§14.5).
 
-The work starts with a spike, then has four slices. Each slice lands as
-small commits that pass `mise run check`. Do them in this order. G21 is
-done, so item (12)'s condition "hand-up first" holds.
+The work has four slices. Each slice lands as small commits that pass
+`mise run check`. Do them in this order. G21 (hand-up) and spike S14
+are done, so the conditions of item (12) hold.
 
-- **First, spike S14** (§3.9). It measures key-echo latency while a
-  surface changes. Dan reads its results and decides before slice A
-  starts.
-- **Slice A, the container:** §3. No UI yet. The server sends a
-  container with one sub-state, `terminal`. The latency gate (§3.9)
-  must pass before the container is on by default.
-- **Slice B, the `ui` sub-state and the socket:** §4 to §8 (§8 for the
+- **Slice A, the UI channel:** §3. No surfaces yet. The connection gets
+  the channel type `ui`, the frame kind `UI`, the shared chaff grid, the
+  gate profiles in netsim, and the UI's SSP endpoints. The latency gate
+  (§3.9) must pass before a client offers `ui`.
+- **Slice B, the UI state and the socket:** §4 to §8 (§8 for the
   format only), §9 and §10.
 - **Slice C, moseygui draws:** §7.1 (the first surfaces), §7.2 (the
   theme), §8 (drawing), §11, §12 and §13.
@@ -121,8 +116,9 @@ works, then galley becomes a client of it (Dan, 2026-12-11).
 
 | term | meaning |
 |---|---|
-| **container** | the object that SSP syncs from the server to the client: a set of typed sub-states (§3) |
-| **sub-state** | one part of the container, with an id: `terminal` or `ui` |
+| **UI channel** | the UI's own SSP instance on the connection, in `UI` frames (§3) |
+| **UI state** | the object that the UI channel syncs from the server to the client: the set of surfaces of one session (§4) |
+| **UI event stream** | the object that the UI channel syncs from the client to the server: the user's actions (§6) |
 | **surface** | one A2UI surface: an id, a flat list of components, a data model, an owner and a hop chain [A2UI] |
 | **owner** | the socket connection that created a surface (§5.5) |
 | **catalog** | the fixed list of component types and their properties that mosey knows (§7) |
@@ -138,325 +134,214 @@ works, then galley becomes a client of it (Dan, 2026-12-11).
 
 ---
 
-# Slice A: the container
+# Slice A: the UI channel
 
-## 3. The container (G20 items 2, 3 and 12)
+## 3. The UI channel (G20 items 2, 3, 10 and 12)
 
-> **Under rewrite (G20 (i), Dan, 2026-12-11).** The UI goes on its own
-> SSP instance, on its own D15 channel, not in a container on the
-> terminal's channel. The fit, the hold, `UIHold` and `UIStarve` go.
-> This section changes after spike S14's findings. Do not build from it.
+### 3.1 Separate channels
 
-### 3.1 Sub-states
+The UI is its own SSP instance, on its own channel of the connection
+[G20 (2)]. It has its own pair of objects:
 
-SSP syncs any `ssp.State` (`ssp.md` §1). The object from the server to
-the client becomes `layers.State`, a container of typed sub-states
-[G20 (2)]. The object from the client to the server stays
-`userinput.Stream`. An action travels in it as an event (§6).
+| direction | object | section |
+|---|---|---|
+| server to client | the UI state, `*a2ui.Surfaces` | §4 |
+| client to server | the UI event stream, `*a2ui.Events` | §6 |
 
-| id | name | sub-state | Critical | Why |
-|---|---|---|---|---|
-| `0x01` | `terminal` | `*screen.Grid`, unchanged | yes | it is the screen. A client that drops it draws a wrong screen |
-| `0x02` | `ui` | `*a2ui.Surfaces` (§4) | yes | it instructs: it makes surfaces that take the user's actions |
-| `0x03`–`0x7F` | | unknown: an error | yes | |
-| `0x80`–`0xFF` | | unknown: skipped, changes nothing | no | |
+- **Each SSP instance has its own timing.** The UI's `ssp.Endpoint` has
+  its own versions, RTT estimate, frame interval, retransmit timer,
+  acks and heartbeats (`ssp.md` §6, §7). So the multi-fragment rule of
+  SSP (`mayMint`, `ssp.md` §6.3) holds only the UI's own channel. A key
+  echo on the terminal channel never waits behind a UI version.
+- **Do not put the UI on the terminal's SSP channel.** Then a key echo
+  waits behind a large UI version, by the rule of `ssp.md` §6.3. Spike
+  S14 measured this [S14 §2, §6].
+- **The terminal channel does not change.** The server sends
+  `screen.Grid`, and the client sends `userinput.Stream`.
+- The UI packages import nothing from the terminal side [G20 (2)]. The
+  terminal is one content type in the UI: the local layout's `Terminal`
+  component shows the connection's terminal channel (§7).
 
-- Bit 7 of the id marks a sub-state that a receiver may ignore, as for
-  userinput events (`versioning.md` §3).
-- A known id that the connection did not negotiate is an error. The
-  `ui` sub-state needs the feature `ui` (§3.4). A client that gets a
-  `ui` record without it refuses the diff (§9).
-- Each sub-state is a value of its own type. `layers` imports `screen`
-  and `ui/a2ui`. Neither of them imports `layers`, `ssp` or the other
-  [G20 (2): the UI packages import nothing from the terminal side].
+### 3.2 The frame kind `UI`
 
-### 3.2 The diff
+- The UI channel's datagrams go in frames of kind `UI` = `0x0C`
+  (`transport.md` §4.2). The body is one SSP datagram, exactly as for
+  TERMINAL.
+- `transport.Conn` gives the UI frames to the UI's endpoint through a
+  `Datagrams` of their own (`Conn.SendUI`, `Conn.RecvUI`), with the
+  rules of `Send` and `Recv`. `Config.MaxPayload` is
+  `Conn.MaxPayload()`, as for the terminal: 1202 bytes, or 1170 bytes
+  with `jumped` (`transport.md` §4.5).
+- The transport passes a UI frame to the UI's endpoint only if the
+  connection negotiated `ui` (§3.4). Otherwise it drops the frame and
+  counts it, as for CHANNEL (`transport.md` §4.4).
+- The UI shares the connection's keys, packet counter, path and
+  roaming. A rekey, a roam or a path change acts on both channels at
+  once. The UI adds no keys and no socket.
+- A new connection to the session (resume, D8; takeover, D26) gets a
+  new UI endpoint too. Both directions start again from version 0
+  (`ssp.md` §1.3). So the first UI instruction holds every surface.
 
-```
-diff    = count uvarint (0..MaxSubStates) record*
-record  = len uvarint (1..bytes left) id u8 subdiff
-subdiff = the rest of the record: the sub-state's own diff
-```
+### 3.3 Chaff: one grid for the connection
 
-- The records are in increasing order of id. Each id is in the diff at
-  most once. So the `terminal` record is always first [G20 (2)].
-- A record is in the diff only when its sub-state changed from `from`
-  to `to`. The diff is the list of the sub-diffs that changed
-  [G20 (2)]. A diff with count 0 is the identity.
-- The records follow `versioning.md` §8.2 rule 7: a count, then a length
-  and a body for each. The sub-diff fills the rest of the body and
-  takes no tail. Reason: each sub-diff is a format of its own, and it
-  is open by its own rules. A later field goes in a new sub-state.
-- `MaxSubStates` = 8 [choice: four times the two that exist]. The count
-  is checked against it before any record is read.
+The connection has one chaff grid (`ssp.md` §9.1). Its SSP channels,
+the terminal and the UI, share it. CHANNEL streams and DATAGRAM frames
+stay outside it.
 
-### 3.3 Apply, Equal, Clone
+- The grid is in `internal/ssp`, because it is SSP timing: SSP decides
+  when a datagram goes and how big it is (`ssp.md` §9.1). The transport
+  does not change.
+- Each endpoint tells the grid that it has something to send, and that
+  the user gave input.
+- While the connection chaffs, **each tick sends exactly one datagram,
+  in this order: the terminal's, then the UI's, then a chaff frame.** A
+  burst of fragments still goes whole on one tick (`ssp.md` §9.1.1).
+- **Why exactly one.** If a tick could carry a key and a UI datagram
+  together, then a tick with two datagrams would show that the
+  terminal had a key.
+- The client's mode starts on input on either channel: a key, a resize
+  or an action. The server's mode starts on CHAFF frames.
+- The 64-byte floor applies to every datagram on the grid, from either
+  channel (`ssp.md` §9.1.1, §9.2).
+- **Why one grid for the connection, not one for each channel.** The
+  observer sees the connection, not the channel: the frame kind is
+  encrypted. So the mechanism belongs to the connection. It scales to
+  more channels with one rate and one rule. It is also the one place
+  that sees the sends of every channel.
+- A grid belongs to an SSP channel, not to a UI element. All the
+  surfaces are in one UI state, so they share the UI's place on the
+  grid.
 
-- **Apply** checks the whole diff before it changes anything: the
-  count, each length against the bytes left, the order of the ids, an
-  unknown critical id, a known id that was not negotiated. Then, in
-  this order:
-  1. It applies the `ui` sub-diff to a copy on write of the `ui`
-     sub-state (§4.4). The copy costs only the map of pointers.
-  2. It applies the `terminal` sub-diff in place, with
-     `screen.Grid.Apply`. That Apply leaves the grid unchanged on error
-     by itself. So the client clones no grid on the key-echo path.
-  3. If both succeed, it commits the `ui` copy. If one fails, it drops
-     the copy, and the container is unchanged.
+### 3.4 The channel type `ui` (G20 item 10)
 
-  This keeps `ssp.md` §1's rule: Apply leaves the receiver unchanged on
-  error. A later sub-state goes to a copy, as `ui` does, before the
-  `terminal` sub-diff.
-- **The first-screen rule** (`screen.md` §5.8) applies to the
-  `terminal` sub-state, as before. The client's version 0 of it is
-  `screen.FromServer()`. The first `terminal` sub-diff that changes
-  anything must hold ROOT and HOST.
-- **No surface before the screen.** On a connection with a terminal,
-  a client refuses a `ui` record until its `terminal` sub-state holds
-  ROOT and HOST. A surface's frame needs those facts (§13). The server
-  sends both in one diff, and the `terminal` record is first, so an
-  honest server never meets this rule.
-- **Equal** is true when each negotiated sub-state is equal. A
-  sub-state that the connection did not negotiate is not compared. So
-  a change to surfaces costs a client without `ui` no frame (§9).
-- **Clone** clones each sub-state. The `ui` sub-state shares the
-  surfaces that did not change (copy on write, §4.4). So the `Window`
-  = 16 versions that SSP keeps usually cost little more than one. In
-  the worst case each version holds other surfaces (§15).
-- **The stamps.** The container keeps times that are not part of its
-  value: the time of the last key event, the time of the last UI change
-  of more than one fragment (§3.5), and for each waiting surface change
-  the time at which it entered `pending`. proto calls `Typed()` on its
-  container when it writes a key event to the pty. When proto changes a
-  surface, the container stamps the change with `time.Now()`. Equal
-  ignores the stamps. Clone copies them.
+- The UI channel is the channel type `ui` = `0x05` in the hello
+  (`transport.md` §3.6, D15).
+- **A client offers `ui` only if it has a renderer** [G20 (10)].
+  moseygui does. The plain `mosey` never does (§9).
+- The server answers with the intersection, as for every channel type.
+  A server hello that names `ui` to a client that did not offer it
+  fails Dial (`transport.md` §3.6).
+- The channel type is an addition inside protocol 1 (`versioning.md`
+  §5). No protocol number changes.
+- The hello stays within `MaxHello` = 34 bytes. A client's hello with
+  six channel types and the feature `jumped` is 15 bytes [derived: the
+  protocol byte 1, attach 3, channels 2 + 6, features 2 + 1].
 
-### 3.4 The features `layers` and `ui`
+### 3.5 Never half a surface, and one surface in one burst (G20 item 3)
 
-The container and the `ui` sub-state are named features [G20 (2)]
-(`versioning.md` §4):
-
-| code | name | the client offers it | the server sends |
-|---|---|---|---|
-| `0x02` | `layers` | always, from the build that adds it | the container of §3.2 |
-| `0x03` | `ui` | only with `layers`, and only if it has a renderer (§9) | `ui` records in the container |
-
-- A refused diff ends the session (`screen.md` §5.9). So both need a
-  feature, by `versioning.md` §4.
-- The server answers with the intersection, as for `jumped`. It never
-  answers `ui` without `layers`.
-- **A peer without `layers` gets today's screen diff** [G20 (2)]. The
-  server's container is then in **bare** mode: its diff is the
-  `terminal` sub-diff alone, with no count and no record framing. Its
-  Apply on the client applies a screen diff. One type does both. So the
-  endpoint's types do not change at run time. The mode comes from the
-  negotiated features when the endpoint is made.
-- `transport.Offer` gets a list of features in place of `Jumped bool`.
-  `transport.Conn` gets `Understands(handshake.Feature) bool`. The
-  server's hello offers every feature it knows.
-- The hello stays within `MaxHello` = 34 bytes: a hello with five
-  channels and three features is 16 bytes (`transport.md` §3.6)
-  [derived].
-
-### 3.5 What goes in a version: the fit (G20 item 3)
-
-`ssp.md` §6.3 numbers a version from the whole of `pending`. That
-cannot keep two rules of G20 (2) and (3): the UI uses the space that
-the terminal leaves, and the container never sends half a surface. So
-SSP gets one optional hook (`ssp.md` §6.3):
-
-```go
-// Room is the space for the diff of one version from acked.
-type Room struct {
-	Fragment int // a diff of at most this goes in one fragment
-	Burst    int // a diff of at most this goes in one burst
-}
-
-// Fitter is an optional interface of a local object.
-type Fitter[S any] interface {
-	// Fit returns the state to number next: a state between latest and
-	// pending (the receiver), whose diff from acked fits room where it
-	// can. Later changes to pending do not change next. retry is the
-	// time at which a change that waits can go, or zero.
-	Fit(acked, latest S, room Room) (next S, retry time.Time)
-}
-```
-
-- At mint time, if `pending` is a `Fitter`, the endpoint numbers
-  `next` = `pending.Fit(sent[acked], sent[latest], room)` in place of a
-  clone of `pending`.
-- If `next` is `Equal` to `sent[latest]`, the endpoint mints nothing.
-  `changeAt` stays set. The endpoint tries again at the next ack, the
-  next `Set`, or at `retry`. So a fit that adds nothing never sends an
-  identical version.
-- If `next` is not `Equal` to `pending`, the endpoint arms `changeAt`
-  again at once. So the rest goes in a later version.
-- `room.Burst` = `Burst` × `Chunk` − `InstructionHeaderMax` = 18,747
-  bytes, or 18,235 bytes with `jumped`. `room.Fragment` = `Chunk` −
-  `InstructionHeaderMax` = 1,152 bytes, or 1,120 bytes with `jumped`
-  [derived: `ssp.md` §11]. DEFLATE never makes an instruction body
-  longer than its diff (`ssp.md` §4.1). So a diff within `room.Fragment`
-  goes in one fragment, and a diff within `room.Burst` in one burst.
-
-**The terminal goes first in time, not only in bytes.** `ssp.md` §6.3
-mints no new version while a multi-fragment instruction is not acked.
-A key echo that comes then waits at least one round trip. So the fit
-makes a version with more than `room.Fragment` bytes of UI only out of
-the **hold**. The hold is the time `UIHold` after a key event, and
-after a UI change of more than `room.Fragment` bytes. `UIHold` has no
-value yet: it is to measure in S14 [S14] (§3.9). It must be longer than
-the gap between a typist's keys. It also limits a hostile owner to one
-large version in each `UIHold`. In the hold, the UI gets only the room
-that is left in one fragment [G20 (2), (12)].
-
-The container's `Fit`:
-
-1. The `terminal` sub-state is always `pending`'s. The terminal never
-   waits for the UI [G20 (2)].
-2. The `ui` sub-state starts as `latest`'s. A surface change that a
-   version already carries stays in each later version. So a version
-   never takes a surface back to an older state.
-3. The room is `room.Fragment` in the hold, else `room.Burst`.
-4. Then it adds whole surface changes from `pending`, in the order of
-   seq, while the diff from `acked` stays within the room. A surface
-   change is all that changed in one surface from `latest` to
-   `pending`. It goes whole or not at all. So the container never sends
-   half a surface [G20 (3)].
-5. Out of the hold, if no surface change fits and the oldest waiting
-   change has waited `UIStarve`, it goes anyway. `UIStarve` has no
-   value yet: it is to measure in S14 [S14] (§3.9). Without this, a
-   terminal that prints much all the time could keep a surface out for
-   ever.
-   That version then takes more than one burst. SSP paces it as any
-   large diff. In the hold, a change that does not fit waits for the
-   end of the hold. So a person who types for a long time holds a large
-   surface back, and the terminal goes first.
-6. The room counts raw bytes. A terminal diff that compresses well thus
-   leaves less room than it could. This is safe, and it keeps the fit
-   free of compression work.
-7. Fit reads the time with `time.Now()`, and it records the time of a
-   UI change of more than `room.Fragment` bytes in the stamps (§3.3).
-   `next` shares no mutable part with `pending` (copy on write, §4.4).
-   `retry` is the end of the hold or the time at which the oldest
-   waiting change starves, whichever is first.
-
-**Progress.** A surface change is never longer than the surface's whole
-create record (§4.4). A create record is at most `MaxSurface` + 4 bytes
-(§4.3), less than `room.Burst`. So when `acked` = `latest`, out of the
-hold, each surface change fits in a version with no terminal change
-[derived]. When `latest` holds changes that are not acked, the diff
-from `acked` can fill the room, so that no new change fits. Then
-progress comes from the acks: each ack makes the diff from `acked`
-smaller. `UIStarve` covers a terminal that never stops, and the end of
-the hold covers the typist.
+- The UI's SSP syncs a whole state. Each version is the whole set of
+  surfaces. The client applies an instruction whole or not at all
+  (§4.4). So it never holds half a surface [G20 (3)].
+- One surface fits in one SSP burst (§4.3). So a change to one surface
+  reaches the client in one frame interval when the path loses nothing.
 
 ### 3.6 Bounds
 
-- The client's `Config.MaxRemoteBytes` with `layers` is
-  `screen.MaxDiff` + `MaxUIDiff` + 32 [derived: the count and two
-  record headers are at most 1 + 2 × (5 + 1) = 13 bytes]. In bare mode
-  it is `screen.MaxDiff`, as today.
-- SSP's reassembly bounds follow from `MaxRemoteBytes`, as today
-  (`ssp.md` §5).
+- The client's UI endpoint has `Config.MaxRemoteBytes` = `MaxUIDiff`
+  (§15). SSP's reassembly bounds follow from it (`ssp.md` §5).
+- The server's UI endpoint takes UI event diffs within the bounds of
+  `ssp.md` §10.1: `MaxKeyEvent` for one event, `MaxPendingInput` for
+  the events that wait (§6).
 
 ### 3.7 A connection with no terminal
 
-A container with no `terminal` sub-state is valid [G20 (2)]. Its
-diffs have no `terminal` record, and "no surface before the screen"
-does not apply. Each surface's frame then takes the server from the
-client's own path, which ends at that server, and the rest from its
-hop chain (§8). Stage one makes such a connection: a host's sessions
-list comes on it (§7.1). A jump connection (`jump.md` §5) also has no
+A connection with no terminal is valid [G20 (2)]. It negotiates `ui`
+and not `terminal`. Each surface's frame then takes the server from the
+client's own path, which ends at that server, and the rest from its hop
+chain (§8). Stage one makes such a connection: a host's sessions list
+comes on it (§7.1). Which server role serves it is open; step 23 (i)
+writes it here first. A jump connection (`jump.md` §5) also has no
 terminal, but it has no SSP at all. How the two relate is open (§7.1).
 
 ### 3.8 The client
 
-- `client.Session` makes its endpoint with `layers.State` as the remote
-  object, bare when the server did not answer `layers`.
-- Prediction and the renderer take the `terminal` sub-state:
-  `layers.State.Terminal() *screen.Grid`. The client's `predictor`,
-  `painter` and `statusLine` work on that grid as today.
-- The `ui` sub-state goes to a `client.SurfacePainter`, if the
-  frontend has one (§9). The terminal client has none.
+- `client.Session` makes the UI's endpoint when the connection
+  negotiated `ui`. Prediction, the renderer and the white bar stay on
+  the terminal's endpoint.
+- The UI state goes to a `client.SurfacePainter`, if the frontend has
+  one (§9). The terminal client has none, so it never offers `ui`.
+- **No surface before the screen.** On a connection with a terminal,
+  the client draws no surface until the terminal's grid holds ROOT and
+  HOST (`screen.md` §5.8). A surface's frame needs those facts (§13).
+  The two channels have no common order, so a UI instruction can come
+  first. The client applies it, and holds the surfaces until the first
+  screen comes.
 
-### 3.9 Spike S14 and the latency gate (G20 item 12)
+### 3.9 The latency gate (G20 item 12)
 
-The container lands as the default only after a netsim run shows no
-change in key-echo latency [G20 (12)]. The thresholds of that run come
-from a measurement, not from a guess (Dan, 2026-12-11). So spike S14 is
-the first step of G20, before slice A.
+Spike S14 measured key-echo latency while a surface changes
+(`docs/spikes/s14-key-echo/FINDINGS.md`). With separate channels,
+progress and list surfaces cost key echo nothing on the decision
+profiles, with no rate limit and at 1 Mbit/s [S14 §6, §7]. A whole
+16 KiB surface in one burst costs at 1 Mbit/s or less, and a list
+costs at 256 kbit/s [S14 §7].
 
-**Spike S14** measures. It does not pass or fail.
+**The gate profiles.** Two netsim profiles show those costs. Each is
+`train` with a constant trace (delivery opportunities evenly spaced,
+netsim's trace model in `internal/testkit/netsim/trace.go`) and a
+drop-tail queue of 32 KiB [D: as S14 §4.2]:
 
-- It is a throwaway spike in `spikes/s14-*`, a module of its own, as
-  S1 to S13 are. Its findings go in `docs/spikes/s14-*/FINDINGS.md`.
-  Production code does not import it.
-- **The case.** On each profile of `netsim.Profiles()`, in
-  `testing/synctest`, a person types in the terminal while a GUI
-  surface changes. There are three changes: a small progress value, a
-  list refresh, and a refresh of a large surface.
-- **The designs.** It measures the same case for three designs:
-  1. the terminal alone, as today;
-  2. one shared SSP channel: the `layers` container of G20 (2), with
-     the fit and the hold of §3.5;
-  3. the UI on its own SSP instance, on its own D15 channel.
-- **The measure.** Key-echo latency: p50, p95 and p99, and the latency
-  of the keys that overlap a large UI change.
-- **Background.** The known coupling is `ssp.md` §6.3: a multi-fragment
-  instruction holds new versions until it is acked. Design 3 removes
-  only that coupling. A separate channel still shares the UDP path and
-  its bandwidth.
-- For design 2 it also gives the values of `UIHold` and `UIStarve`
-  (§3.5).
+| profile | rate each way | what it shows |
+|---|---|---|
+| `train-1mbit` | 1 Mbit/s | the cost of a large surface |
+| `train-256k` | 256 kbit/s | the cost of a list |
 
-**Dan reads the results and decides.** If the shared channel costs
-little, G20 (2) stays, and the measured values become the thresholds of
-the gate below. If it costs a lot, Dan reviews G20 (2) before any step
-of slice A.
+They go in a list of their own for the gate, not in
+`netsim.Profiles()`. Reason: many tests run on every profile of
+`netsim.Profiles()`, and the [M] tables of `ssp.md` §9.1.5 would change.
 
-**The gate.** It applies when G20 (2) stays.
+**The test:** `TestTheUIChannelKeepsKeyEchoLatency` in `internal/e2e`.
+It is in `testing/synctest` on `netsim` (D18). It uses the real client
+and server in process, as `echoTimes` in `latency_test.go` does. For
+each profile, with the same seed, it types S14's keys and measures the
+virtual time from each key to its echo on the client's screen. Four
+runs:
 
-- **The test:** `TestTheContainerKeepsKeyEchoLatency` in
-  `internal/e2e`. It is in `testing/synctest` on `netsim` (D18). It
-  uses the real client and server in process, as `echoTimes` in
-  `latency_test.go` does.
-- **The runs.** For each profile of `netsim.Profiles()`, with the same
-  seed, it types the keys of S14's case and measures the virtual time
-  from each key to its echo on the client's screen. Four runs:
-  1. **bare:** the client does not offer `layers`.
-  2. **layers:** `layers` and no surfaces.
-  3. **layers + ui** (from slice B): a test owner on the session socket
-     makes the surface changes of S14's case.
-  4. **a hostile owner** (from slice B): a test owner changes most of a
-     surface of `MaxSurface` bytes in each message, as fast as proto
-     takes the messages.
-- **The measure:** p50, p95 and p99 of key to echo, for each run and
-  profile. For runs 3 and 4 also the **overlapping keys**: the keys
-  whose echo the server made while a UI change of more than
-  `room.Fragment` bytes was not acked.
-- **Pass:** for each profile, the values of runs 2, 3 and 4 are within
-  the thresholds that Dan sets from S14's results [S14]. The test logs
-  the table with the maximum of each run. The table is recorded here as
-  [M] when slice A lands (run 2) and when slice B lands (runs 3 and 4).
-- **If it fails,** stop and tell Dan. Do not change SSP's timing to pass
-  it, and do not change the thresholds. The likely cause is `ssp.md`
-  §6.3's rule that a multi-fragment instruction holds new versions
-  until it is acked. The hold of §3.5 is there to keep it away from a
-  key echo.
+1. **terminal:** the client does not offer `ui`.
+2. **terminal + UI channel:** `ui` and no surfaces.
+3. **terminal + UI** (from slice B): a test owner on the session socket
+   makes S14's surface changes: progress, list and large [S14 §4.4].
+4. **a hostile owner** (from slice B): a test owner changes most of a
+   surface of `MaxSurface` bytes in each message, as fast as proto
+   takes the messages.
 
-Thresholds [S14]: Dan sets them after S14.
+**The measure:** p50, p95 and p99 of key to echo, for each run and
+profile. For runs 3 and 4 also the in-flight keys: the keys whose echo
+the server made while a multi-fragment UI instruction was not acked
+[S14 §4.6].
 
-Results [M]: to measure in steps A4 and B9.
+**Pass:**
+
+- On each profile of `netsim.Profiles()`, runs 2, 3 and 4 show no
+  change in key echo against run 1.
+- On the gate profiles, the first production run records the cost of
+  runs 3 and 4 here as [M]. After that the gate fails only if the cost
+  gets worse.
+- **Open:** what counts as "no change" and as "worse" (a tolerance for
+  noise). Dan sets it. S14 saw key p95 within 13 ms and p99 within
+  29 ms of the terminal's on lan and the calm profiles. A hostile owner
+  on `lte-driving` added up to 72 ms at p95 [S14 §6].
+
+**If it fails,** stop and tell Dan. Do not change SSP's timing to pass
+it, and do not change the tolerance.
+
+**No pacer on the UI channel.** A pacer waits for real data from a real
+UI that Dan uses on a train. In S14, a fixed pace failed on links slower
+than its rate, and a delay-based pacer was complex and weak on LTE and
+after a roam [S14 §7].
+
+Results [M]: to record in step 21 (d) (runs 1 and 2) and step 22 (i)
+(runs 3 and 4).
 
 ---
 
-# Slice B: the `ui` sub-state and the socket
+# Slice B: the UI state and the socket
 
-## 4. The `ui` sub-state (G20 items 2, 3 and 7)
+## 4. The UI state (G20 items 3 and 7)
 
 ### 4.1 The model
 
-The `ui` sub-state is the set of surfaces of one session. S13 built the
+The UI state is the set of surfaces of one session. S13 built the
 same model (`synced.Panels`, S13 §6). It is written again here.
 
 A surface has:
@@ -473,16 +358,16 @@ A surface has:
 | components | a map of component id to component, with one `root` [A2UI] | the owner |
 | data model | one JSON object [A2UI], in a canonical form: object members sorted and unique (S13 `a2ui/value.go`) | the owner |
 | hops | the hop chain (§8) | proto, never the owner |
-| seq | the order of creation in the session: a counter that only goes up. It is the surface's key in the sub-state, the TLV and the action event | proto |
+| seq | the order of creation in the session: a counter that only goes up. It is the surface's key in the UI state, the TLV and the action event | proto |
 
-The owner and the `surfaceId` are not in the sub-state. Only proto
+The owner and the `surfaceId` are not in the UI state. Only proto
 knows them (§5.5). So the ids of two owners never collide, and an origin
 cannot take an id that the session's own tools use.
 
 ### 4.2 The TLV (G20 item 7)
 
 The wire form is S13's TLV, under the element rule of `versioning.md`
-§8 [G20 (7)]. The `ui` sub-diff is a list of records:
+§8 [G20 (7)]. The UI diff is a list of records:
 
 ```
 uidiff  = count uvarint (0..MaxUIRecords) record*
@@ -589,22 +474,24 @@ body may be [G20 (3)]. The whole create record, with its kind and
 length, is then at most 16,388 bytes. Proto refuses a message that would make a
 surface's create record longer (§5.3).
 
-- **Why this value.** It fits in one burst with a terminal diff. One
-  burst holds `room` = 18,235 bytes with `jumped` (§3.5). A surface at
-  the limit leaves 1,851 bytes for the terminal sub-diff, a record
-  header and the container's framing [derived]. A key echo is much
-  smaller.
-- **The measure.** `TestASurfaceAtTheLimitGoesInOneBurstWithAnEcho` in
-  `internal/layers`, on every netsim profile in `synctest`. A server
+- **Why this value.** One surface fits in one SSP burst. One burst
+  holds `Burst` × `Chunk` − `InstructionHeaderMax` = 18,235 bytes with
+  `jumped` [derived: `ssp.md` §11, 16 × 1,141 − 21]. A UI diff that
+  creates one surface at the limit is 16,389 bytes: the count, then the
+  create record [derived]. DEFLATE never makes an instruction body
+  longer than its diff (`ssp.md` §4.1). So a change to one surface goes
+  in one frame interval (§3.5).
+- **The measure.** `TestASurfaceAtTheLimitGoesInOneBurst` in
+  `internal/ui/a2ui` (an external test package, which may import `ssp`
+  and `netsim`), on every netsim profile in `synctest`. A server UI
   endpoint holds a surface of exactly `MaxSurface` bytes of data that
-  DEFLATE cannot compress, and a key echo comes at the same time. The
-  test checks that the instruction has at most `Burst` fragments with
+  DEFLATE cannot compress. The test checks that the instruction has at most `Burst` fragments with
   the `jumped` chunk, and that the client holds the surface one frame
   interval plus one path delay after the change, on `LAN`. It also
   finds the largest surface that still fits, by halving, and logs it.
   Record that value here as [M].
 
-Result [M]: to measure in step B4.
+Result [M]: to measure in step 22 (d).
 
 A program pages large data, as a native list view does [G20 (3)]. It
 sends the rows that show, and it changes them when the user scrolls.
@@ -635,7 +522,7 @@ The catalog's documentation says so (§10).
     is refused (§8);
   - the result: Apply encodes the create record of each changed
     surface on its copy. It refuses the diff if a body is longer than
-    `MaxSurface`, or if the sub-state would hold more than
+    `MaxSurface`, or if the UI state would hold more than
     `MaxSurfaces` surfaces. So update and data records cannot grow a
     surface, or the client's memory, past the bounds over many
     versions.
@@ -678,8 +565,8 @@ it. From slice B, where the two differ, this section wins.
 
 Each line is one JSON object, then LF [RFC 8259]. A line is at most
 `MaxUILine` = 131,072 bytes (§15). The value follows from the size of a
-surface (`MaxSurface`, §4.3). If S14 or G20 (3) changes that size,
-`MaxUILine` changes with it. It is a bound open to discussion, not a
+surface (`MaxSurface`, §4.3). If that size changes, `MaxUILine`
+changes with it. It is a bound open to discussion, not a
 hard limit (§15). The envelope is the one of
 `jump.md` §11.2: `version` is `"1.0"`, and exactly one other member,
 whose name is the type.
@@ -730,7 +617,8 @@ proto checks each line in full before it changes anything:
    encodes its create record. If the record is longer than
    `MaxSurface`, the message is refused.
 
-Then proto commits the change and calls `Set` on the container.
+Then proto commits the change and calls `Set` on the server's UI
+endpoint.
 
 **Errors.** proto answers a refused message with one `error` line:
 
@@ -787,11 +675,12 @@ proto sends three kinds of line to an owner [G20 (5)]:
   such envelope, and `action.metadata` permits only `extensions`
   [A2UI `renderer_to_agent.json`].
 
-The exact member names are A2UI v1.0's `renderer_to_agent.json`. Step
-B1 copies A2UI's schemas into `internal/ui/a2ui/testdata` (test only).
+The exact member names are A2UI v1.0's `renderer_to_agent.json`.
+Step 22 (a) copies A2UI's schemas into `internal/ui/a2ui/testdata` (test
+only).
 A `README` there gives the source URL, the commit, and the copyright
 line: "Copyright Google LLC", Apache-2.0. If A2UI has a `NOTICE` file,
-B1 copies it there too. B1 also adds a line for the schemas to
+Step 22 (a) copies it there too. It also adds a line for the schemas to
 `DEPENDENCIES.md`. mosey is Apache-2.0 too (PLAN D2), so it needs no
 second licence text. A test checks each A2UI message line that proto writes,
 `action` and `error`, against them. The `mosey_handup` and
@@ -807,8 +696,8 @@ discussion, not a hard limit (§15).
 ### 5.5 Ownership and lifetime
 
 - A surface belongs to the connection that created it [G20 (5)]. proto
-  keeps the owner beside each surface. The owner is not in the
-  sub-state.
+  keeps the owner beside each surface. The owner is not in the UI
+  state.
 - Its actions go only to that connection [G20 (5)].
 - When the connection closes (EOF, a framing error, a full queue, the
   session's end), proto deletes each surface it owns, in one `Set`
@@ -826,26 +715,40 @@ of version 1 has no `SecretField` (§7). It comes with the galley inbox
 (G19), in stage two at the earliest (`docs/plans/galley-surfaces.md`).
 The rules for it are written when that surface is specified.
 
-## 6. The action event (G20 item 5)
+## 6. The UI event stream and the action event (G20 item 5)
 
-An action goes from the client in its input stream, then to the owner's
+An action goes from the client on the UI channel, then to the owner's
 socket as a JSON line [G20 (5)].
+
+**The stream.** The UI channel's object from the client to the server
+is the UI event stream, `a2ui.Events`. It has the shape of
+`userinput.Stream` (`ssp.md` §10.1): the same diff, the same kind,
+length and body for each event, bit 7 of the kind for an event that a
+receiver may ignore, and the same consumption rule. It has its own
+registry of kinds:
 
 | kind | event | body | Critical | Why |
 |---|---|---|---|---|
-| `0x03` | action | seq uvarint, name str, source component id str, context value (an object, §4.2), then a tail | yes | it instructs: the owner acts on it |
+| `0x01` | action | seq uvarint, name str, source component id str, context value (an object, §4.2), then a tail | yes | it instructs: the owner acts on it |
+| `0x02`–`0x7F` | | unknown: an error | yes | |
+| `0x80`–`0xFF` | | unknown: an event that does nothing | no | |
 
-- The client sends it only on a connection that negotiated `ui`. So
-  the server always knows it, and it needs no ignorable bit. S13 §9
-  question 2 asked for an ignorable kind for an older server. The
-  feature makes that unnecessary.
-- The body is at most `MaxKeyEvent` = 4096 bytes, as every event
-  (`ssp.md` §10.1). The renderer does not send an action whose event
-  would be longer. It logs it. It counts toward `MaxPendingInput`, as
-  every event.
+- The stream exists only on a connection that negotiated `ui`. So the
+  server always knows the action event, and it needs no ignorable bit.
+- It works on a connection with no terminal: the sessions list of
+  stage one takes its clicks on it (§3.7, §7.1).
+- **Keys and actions are not in one order.** Keys go on the terminal
+  channel and actions on the UI channel. Neither waits for the other.
+  An action can name a view that changed after the user saw it. The
+  stale-action rule covers that: an action binds the subject's id, not
+  a position (§10) [G20 (11)].
+- The body is at most `MaxKeyEvent` = 4096 bytes, as every event of
+  `ssp.md` §10.1. The renderer does not send an action whose event
+  would be longer. It logs it. The events that wait are bounded by
+  `MaxPendingInput`, as for `userinput.Stream`.
 - The context is resolved at the press, from the client's copy of the
   data model [A2UI].
-- **The body is hostile input** to proto. `userinput`'s Apply checks it
+- **The body is hostile input** to proto. `a2ui.Events`' Apply checks it
   in full before the stream changes: the varints minimal, the name and
   the component id of their grammars and within `MaxID`, the context
   value by §4.2's value rules (the closed tags, the C0 rule, sorted
@@ -853,12 +756,9 @@ socket as a JSON line [G20 (5)].
   refused event refuses the diff.
 - proto finds the surface by seq. It writes the owner's `surfaceId`
   into the action line (§5.4).
-- proto reads the events in stream order (`ssp.md` §10.1). It writes
-  key events to the pty. It sends each action to the owner's queue, and
-  counts it as consumed at once. So an action waits only behind the
-  keys typed before it.
-- An action event on a connection without `ui` is a protocol error:
-  the client broke the feature rule.
+- proto reads the events in stream order. It sends each action to the
+  owner's queue, and counts it as consumed at once. So an action waits
+  only behind the actions before it.
 
 ## 7. The catalog, version 1
 
@@ -875,7 +775,7 @@ layouts need. The stage-one surfaces are a **hosts list** and a
 | 3 | `Text` | **text**, variant (`body`, `caption`, `title`), weight | the hosts list, the sessions list |
 | 4 | `Button` | **child**, **action**, variant (`default`, `primary`, `borderless`), weight | a host, a session |
 | 5 | `List` | **children** (ids or a template), weight | the hosts list, the sessions list |
-| 6 | `Terminal` | **substate** (default `terminal`), weight | the local layout only |
+| 6 | `Terminal` | weight | the local layout only |
 | 7 | `Surfaces` | **group** (`""` is the default place), frame (`bar`, `line`), weight | the local layout only |
 
 - `children` is a list of ids, or a template `{componentId, path}` over
@@ -885,8 +785,8 @@ layouts need. The stage-one surfaces are a **hosts list** and a
   its default (`versioning.md` §8.2 rule 5).
 - `Terminal` and `Surfaces` are only for the local layout. proto
   refuses them from the socket, and the client refuses them in every
-  surface from the wire (§4.4). `Terminal` refers to a terminal sub-state
-  by its id [G20 (2)]. In version 1 a connection has one, `terminal`.
+  surface from the wire (§4.4). `Terminal` shows the terminal channel
+  of the session's connection [G20 (2)] (§3.1).
 - There are no catalog functions in version 1. A `{"@call"}` binding
   is refused. `formatString` comes when a surface needs it.
 - **No `Tree` component.** The two lists use `List`. If they look ugly,
@@ -1042,20 +942,19 @@ A hop is a record of the create record's `hops` list:
 
 ## 9. Clients (G20 item 10)
 
-- A client advertises `ui` only if it has a renderer [G20 (10)].
-  moseygui does. The plain `mosey` never does. Both advertise `layers`.
+- A client offers the channel type `ui` only if it has a renderer
+  [G20 (10)]. moseygui does. The plain `mosey` never does (§3.4).
 - The frontend says so: `app.Frontend` gets an optional
   `client.SurfacePainter` with `Surfaces(*a2ui.Surfaces)` and an
   `Actions() <-chan a2ui.Action`. The client offers `ui` only when the
   frontend has one.
-- **A `ui` record without the feature.** The client refuses the diff
-  with an error that wraps `ssp.ErrProtocol`: "protocol error: the
-  server sent surfaces that this client did not ask for". As for every
-  refused diff, the session's connection ends (`screen.md` §5.9). The
-  client draws the error in the white bar, then exits with status 1 and
-  the same line on stderr [G20 (10)].
+- **A server that names `ui` to a client that did not offer it.** The
+  client refuses that msg2, and Dial fails, as for every channel type
+  (`transport.md` §3.6). A UI frame on a connection without `ui` is
+  dropped and counted (§3.2).
 - The terminal client draws no surfaces and shows no notice
-  [G20 (10)]. With `layers` and no `ui`, it gets no `ui` record at all.
+  [G20 (10)]. Without `ui` it has no UI channel, so it gets no UI
+  frame.
 - The server keeps surfaces while no `ui` client is attached
   [G20 (10)] (§5.5).
 
@@ -1335,26 +1234,20 @@ A terminal's container colour can come from a measurement too (Dan,
 **Every [choice] value is a bound open to discussion, not a locked
 decision** (Dan, 2026-12-11). An agent that hits one stops and tells
 Dan. It does not work around the bound. A [derived] value follows the
-values that it cites. An [S14] value has no number until Dan sets it
-from spike S14 (§3.9).
+values that it cites.
 
 | name | value | where | provenance |
 |---|---|---|---|
-| sub-state `terminal` | `0x01` | layers | [G20 (2)] |
-| sub-state `ui` | `0x02` | layers | [G20 (2)] |
-| feature `layers` | `0x02` | handshake | [G20 (2)], `versioning.md` §4 |
-| feature `ui` | `0x03` | handshake | [G20 (2), (10)] |
-| `MaxSubStates` | 8 | layers | [choice] §3.2 |
-| `room.Burst` | 18,747 B; 18,235 B with `jumped` | ssp | [derived] §3.5 |
-| `room.Fragment` | 1,152 B; 1,120 B with `jumped` | ssp | [derived] §3.5 |
-| `UIHold` | to measure in S14 | layers | [S14] §3.5, §3.9 |
-| `UIStarve` | to measure in S14 | layers | [S14] §3.5, §3.9 |
-| `MaxSurface` | 16,384 B: one create record body | ui, proto | [G20 (3)]; [M], to measure, §4.3 |
+| channel type `ui` | `0x05` | handshake | [G20 (2), (10)], D15, `transport.md` §3.6 |
+| frame kind `UI` | `0x0C` | transport | [G20 (2)], `transport.md` §4.2 |
+| UI event `action` | `0x01` | ui | [G20 (5)] §6 |
+| one SSP burst | 18,747 B; 18,235 B with `jumped` | ssp | [derived] `ssp.md` §11: `Burst` × `Chunk` − `InstructionHeaderMax` |
+| `MaxSurface` | 16,384 B: one create record body | ui, proto | [G20 (3)]: one surface in one burst, §4.3; [M], to measure |
 | `MaxSurfaces` | 64 in a session | proto, client | [choice: S13 `a2ui/catalog.go`] |
 | `MaxConnSurfaces` | 16 for one connection | proto | [choice] |
 | `MaxOriginConns` | 4 for one origin; all origins together at most 16 | proto | [choice] §5.1 |
 | `MaxOriginSurfaces` | 16 for one origin; all origins together at most 32 | proto | [choice] §5.1 |
-| `MaxUIRecords` | 1,152 in one `ui` sub-diff | ui, client | [derived] §4.2: 18 × `MaxSurfaces` |
+| `MaxUIRecords` | 1,152 in one UI diff | ui, client | [derived] §4.2: 18 × `MaxSurfaces` |
 | `MaxUIDiff` | 1,056,768 B | client | [derived: at most 64 surfaces in `to`, each at most one create record of 16,388 B (kind 1, len 3, body `MaxSurface`), since a surface change is never longer (§4.4): 1,048,832 B; at most 64 deletes of at most 12 B (kind 1, len 1, seq at most 10): 768 B; the count, 2 B. The sum is 1,049,602 B, rounded up to 1 MiB + 8 KiB] |
 | `MaxID` | 64 B: a surface or component id | ui | [choice: S13] |
 | `MaxString` | 4096 B | ui | [choice: S13] |
@@ -1367,12 +1260,13 @@ from spike S14 (§3.9).
 | `MaxHops` | 8 | ui | [choice: G21 allows one jump host; 8 leaves room for claims] |
 | `MaxHopName` | 64 B | ui | [choice: as `MaxID`] |
 | `MaxUIConns` | 32 | proto | [choice] §5.1. A bound open to discussion, not a hard limit; origins have at most half |
-| `MaxUILine` | 131,072 B | uisock | [choice: compact JSON with no needless escape takes at most about 6 bytes for one TLV byte (`false,` in an array), so a `MaxSurface` surface is at most about 98,304 B of JSON, plus the envelope; then rounded up to a power of two. JSON with white space or needless escapes can be longer, and is then a framing error (§5.3)]. It follows `MaxSurface`: if S14 or G20 (3) changes the size of a surface, it changes too. A bound open to discussion, not a hard limit |
+| `MaxUILine` | 131,072 B | uisock | [choice: compact JSON with no needless escape takes at most about 6 bytes for one TLV byte (`false,` in an array), so a `MaxSurface` surface is at most about 98,304 B of JSON, plus the envelope; then rounded up to a power of two. JSON with white space or needless escapes can be longer, and is then a framing error (§5.3)]. It follows `MaxSurface`: if the size of a surface changes, it changes too. A bound open to discussion, not a hard limit |
 | `MaxHandupLine` | 8192 B | handup | [derived] `jump.md` §11.2 |
 | `MaxOutQueue` | 262,144 B for one connection | proto | [choice: it holds at least two of the largest action lines with `sendDataModel`, about 6 × `MaxSurface` each]. A bound open to discussion, not a hard limit |
-| action event | at most `MaxKeyEvent` = 4096 B | userinput | `ssp.md` §10.1 |
+| action event | at most `MaxKeyEvent` = 4096 B | ui | `ssp.md` §10.1, §6 |
 | `MaxOrigins` | 16 in a session | proto, spawner | [choice] |
-| the gate's thresholds | to set by Dan from S14 | e2e | [S14] §3.9 |
+| the gate profiles `train-1mbit`, `train-256k` | 1 Mbit/s and 256 kbit/s each way, a constant trace, a drop-tail queue of 32 KiB | netsim | [D: as S14 §4.2] §3.9 |
+| the gate's tolerance | open: Dan sets it | e2e | §3.9 |
 | `UIClickDelay` | 500 ms | moseygui | [choice] §11 |
 
 proto's memory for the UI is bounded by these [derived]:
@@ -1384,7 +1278,7 @@ proto's memory for the UI is bounded by these [derived]:
   surfaces. In the worst case each of the 18 holds other surfaces, each
   at most `MaxUIDiff` in TLV form: 18 MiB.
 - The decoded Go model is larger than its TLV form, by a factor F.
-  Step B4 measures F on the largest test surfaces and records it here
+  Step 22 (d) measures F on the largest test surfaces and records it here
   as [M].
 
 The total is at most 12 MiB + 18 MiB × F. The client holds the same
@@ -1396,36 +1290,26 @@ controls.
 
 Each test name says what is true.
 
-**Spike S14** has no test in the root module. It measures; it does not
-pass or fail (§3.9).
-
 **Slice A**
 
-- `layers`: `TestAContainerDiffHasTheTerminalFirst`,
-  `TestARefusedSubDiffChangesNoSubState`,
-  `TestAnUnknownIgnorableSubStateChangesNothing`,
-  `TestAnUnknownCriticalSubStateIsRefused`,
-  `TestAUIRecordWithoutTheFeatureIsAProtocolError`,
-  `TestBareModeIsTodaysScreenDiff` (byte for byte),
-  `TestTheFitNeverSendsHalfASurface`,
-  `TestTheFitNeverTakesASurfaceBack`,
-  `TestTheFitSendsAStarvedSurfaceAfterUIStarve`,
-  `TestTheFitKeepsUIInOneFragmentInTheHold` (the surface tests come
-  with slice B, when there are surfaces).
-- Fuzz: `FuzzApply` in `layers`, with `versioning.md` §7 items 1 to 3
-  and "a refused diff changes no state". From slice B it also holds:
-  no accepted diff leaves a surface over `MaxSurface`, more than
-  `MaxSurfaces` surfaces, or a component of code 6 or 7.
-- `ssp`: `TestAFitterLeavesTheRestPending`,
-  `TestAFitterReArmsTheChange` and
-  `TestAFitThatAddsNothingMintsNoVersion` (an unacked large version
-  and a pending change that does not fit mint no duplicate version),
-  on `netsim` in `synctest`.
-- `handshake`, `transport`: the features `layers` and `ui` are offered
-  and answered as the intersection; `ui` is never answered without
-  `layers`.
-- `e2e`: `TestTheContainerKeepsKeyEchoLatency` (§3.9), runs 1 and 2,
-  with the thresholds that Dan set from S14.
+- `handshake`, `transport`: the channel type `ui` is offered and
+  answered as the intersection; a msg2 that names `ui` to a client that
+  did not offer it fails Dial;
+  `TestAUIFrameWithoutTheUIChannelIsDropped`,
+  `TestAUIFrameReachesOnlyTheUIEndpoint`. The hello's fuzz target
+  covers the new channel type.
+- `ssp`, on `netsim` in `synctest`:
+  `TestTwoEndpointsOnOneGridSendOneDatagramPerTick`,
+  `TestTheTerminalGoesBeforeTheUIOnATick`,
+  `TestABurstOfFragmentsGoesWholeOnOneTick`,
+  `TestInputOnTheUIChannelStartsTheClientsChaff`,
+  `TestEveryDatagramOnTheGridIsAtLeastTheChaffSize`.
+- `e2e`: `TestARealSessionChaffsOnTheTickGridWhileTheUserTypes` also
+  runs with the UI channel, and the wire shows one grid with one
+  datagram on each tick.
+- `netsim`: `TestTheGateProfilesDeliverAtTheirRate`, and the gate
+  profiles are not in `netsim.Profiles()`.
+- `e2e`: `TestTheUIChannelKeepsKeyEchoLatency` (§3.9), runs 1 and 2.
 
 **Slice B**
 
@@ -1446,7 +1330,7 @@ pass or fail (§3.9).
   checker agrees with A2UI's schemas on the test documents (a negative
   control included, as S13 did).
 - `uisock`: `FuzzLineReader` keeps the reader's bound and framing.
-- `layers`: `TestASurfaceAtTheLimitGoesInOneBurstWithAnEcho` (§4.3).
+- `ui/a2ui`: `TestASurfaceAtTheLimitGoesInOneBurst` (§4.3).
 - `server`: `TestASurfaceGoesWhenItsOwnerCloses`,
   `TestAnActionGoesOnlyToItsOwner`,
   `TestAnotherConnectionCannotChangeASurface`,
@@ -1456,11 +1340,13 @@ pass or fail (§3.9).
   `TestEveryActionAndErrorLineIsValidA2UI` (against the copied
   schemas, with an error line that names no surface).
 - `client`: `TestTheTerminalClientNeverOffersUI`,
-  `TestUISubStateWithoutTheFeatureStopsWithTheWhiteBar`.
-- `userinput`: the action event round-trips; its body bound holds. The
-  userinput fuzz target covers action events: a refused event changes
-  no state, and an accepted event re-encodes to the same bytes.
-- `e2e`: `TestTheContainerKeepsKeyEchoLatency`, runs 3 and 4.
+  `TestASurfaceWaitsForTheFirstScreen` (§3.8).
+- `ui/a2ui`: the UI event stream: the action event round-trips; its
+  body bound and `MaxPendingInput` hold. `FuzzEventsApply`: a refused
+  event changes no state, and an accepted event re-encodes to the same
+  bytes.
+- `e2e`: `TestAnActionWorksOnAConnectionWithNoTerminal` (§6);
+  `TestTheUIChannelKeepsKeyEchoLatency`, runs 3 and 4.
 
 **Slice C**
 

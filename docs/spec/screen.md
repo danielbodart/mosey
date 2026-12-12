@@ -1516,9 +1516,8 @@ the end would already have done the work the budget exists to bound.
   screens start from `NewGrid(0, 0)`, where the rule does not apply,
   because emu must not set them (§7.3). Thus ROOT and HOST can get no
   critical field or value (§5.6): a client that dropped one would
-  refuse the screen. With the feature `layers` (G20), the rule
-  applies to the container's `terminal` sub-state, and a client takes
-  no surface before it (`ui.md` §3.3).
+  refuse the screen. A client draws no surface of the UI channel (G20)
+  before this first screen (`ui.md` §3.8).
 
 If every check passes, the scratch rows and fields replace the Grid's.
 Otherwise the Grid is untouched. `Apply` also refuses, without reading

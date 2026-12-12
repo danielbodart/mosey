@@ -109,7 +109,7 @@ without knowing the element:
 | hello elements | bit 7 of the type: clear is critical (`transport.md` §3.6) |
 | screen diff | the core opcodes are all critical; a property op's bit 5: `0xC0`–`0xDF` critical, `0xE0`–`0xFF` may be ignored (`screen.md` §5.4) |
 | userinput events | bit 7 of the kind: clear is critical (`ssp.md` §10.1) |
-| container sub-states, `ui` records | bit 7 of the id or the kind: clear is critical (`ui.md` §3.1, §4.2) |
+| UI diff records, UI events | bit 7 of the kind: clear is critical (`ui.md` §4.2, §6) |
 | channel frame ops | bit 7 of the op: clear is critical (`agent.md` §5.1) |
 | transport frame kinds | none: every unknown kind is ignored, so a kind that must not be is sent only after a feature (§4; `transport.md` §4.2) |
 | SSP datagram flags, instruction encoding | none needed: they are envelope, each bit saying which fields follow and the encoding how the body reads, so every unknown one is refused (`ssp.md` §3, §4.1) |
@@ -195,10 +195,11 @@ understands first, and the sender sends only what was advertised:
   The ClientLine's `colors` (2026-11-30, G7) is added in the same way,
   with no feature: a field that may be ignored (`bootstrap.md` §6.2).
 
-The UI slice (G20, 2026-12-09) adds `layers` and `ui`. A screen diff
-that a client refuses ends the session (`screen.md` §5.9). So a client
-must ask for the container and for surfaces before the server sends
-them. A client without `layers` gets the bare screen diff, as before.
+The UI slice (G20) adds the channel type `ui` (`transport.md` §3.6).
+A client offers it only if it has a renderer (`ui.md` §3.4), and a
+server sends UI frames only on a connection that negotiated it. The
+channel type does the job of a feature: both sides know from the hello
+what the connection carries.
 
 The jump slice (G21, 2026-12-09) adds the first feature. A client
 offers `jumped` only on a connection that goes through a jump host. A
@@ -210,8 +211,6 @@ would send packets that do not fit, so the client refuses its msg2.
 | code | name | what it allows | defined in |
 |---|---|---|---|
 | `0x01` | `jumped` | the server knows that the client reaches it through a jump host: it sends data packets of at most `wire.MaxHandshake` (1200 B), and `ssp.Config.Local` is false | `jump.md` §7.3, `transport.md` §4.5 |
-| `0x02` | `layers` | the server sends the container of sub-states (`ui.md` §3) in place of the bare screen diff. Every client offers it | `ui.md` §3.4 |
-| `0x03` | `ui` | the server sends `ui` sub-states, and the client sends action events. Only a client with a renderer offers it, and only with `layers` | `ui.md` §3.4, §6, §9 |
 
 ## 5. One protocol number per layer, and it names the envelope
 
@@ -391,8 +390,8 @@ cheaper:
   new value of an enumeration. A receiver that does not know it refuses
   it (rule 5).
 
-No element of protocol 1 carries `c`, except a component of the `ui`
-sub-diff (`ui.md` §4.2; G20 item 7): a later release can add a critical
+No element of protocol 1 carries `c`, except a component of the UI
+diff (`ui.md` §4.2; G20 item 7): a later release can add a critical
 property to a component that exists. A component's two sections are
 lists of indexed props, not positional fields, and it has no tail: its
 optional props fill the rest of its record, and a reader skips a prop
@@ -409,9 +408,9 @@ fields:
 | hello | attach | channels, features | `transport.md` §3.6 |
 | attach socket | `Hangup`, `HangupIfIdle` | `Failed` | `server.md` §2.8, §3.3 |
 | screen diff | every property op, and each STATUS record | none | `screen.md` §5.4, §5.6 |
-| userinput | resize, action | keys | `ssp.md` §10.1, `ui.md` §6 |
-| the container (`layers`) | none | each record: its sub-diff fills it | `ui.md` §3.2 |
-| the `ui` sub-diff (TLV) | every record; each component, which also has a critical length; each hop | none | `ui.md` §4.2, §8 |
+| userinput | resize | keys | `ssp.md` §10.1 |
+| the UI event stream | action | none | `ui.md` §6 |
+| the UI diff (TLV) | every record; each component, which also has a critical length; each hop | none | `ui.md` §4.2, §8 |
 | channel frame | every op; the padding is part of the tail. The OPEN and ACCEPT of `direct-tcp` and `direct-udp` have their type's fields (the destination; the address) before the tail | none | `agent.md` §5.1, `jump.md` §4.2, §4.3 |
 | `handup` messages | REJOIN, ANSWER, EXIT; the REQUEST element origin | REQUEST (its elements fill it); the REQUEST elements destination, session, new, dir, type and command | `jump.md` §13 |
 

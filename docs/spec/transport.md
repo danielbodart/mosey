@@ -380,7 +380,8 @@ Inside each element (`versioning.md` §8, Dan, 2026-12-06):
 | direct-tcp | `0x02` | jump slice (G21; `handshake.ChannelDirectTCP`): a stream to a TCP host and port that the client names (`jump.md` §4) |
 | direct-udp | `0x03` | jump slice (G21; `handshake.ChannelDirectUDP`): datagrams to a UDP host and port that the client names (`jump.md` §4.5, §4.5 here) |
 | handup | `0x04` | hand-up slice (G21; `handshake.ChannelHandup`): the server asks the client to hand up (`jump.md` §13) |
-| `0x05`–`0xFF` | | reserved: later channels (D15) |
+| ui | `0x05` | UI slice (G20; `handshake.ChannelUI`): the UI's own SSP instance, in UI frames (§4.2, `ui.md` §3). Only a client with a renderer offers it |
+| `0x06`–`0xFF` | | reserved: later channels (D15) |
 
 Feature codes are `versioning.md` §4's registry. The first is `jumped`
 (`0x01`): the client reaches this server through a jump host
@@ -394,9 +395,13 @@ Policy:
   a bind (`agent.md`), `direct-tcp`, `direct-udp` and `handup`. On a
   jump connection they are `direct-tcp` and `direct-udp` only
   (`jump.md` §4.1, §5). The feature `jumped` goes only on a connection
-  through a jump host (`jump.md` §7.3). From G20, a terminal connection
-  offers `layers`, and `ui` when the client has a renderer (`ui.md`
-  §3.4). The element is absent when no feature is offered.
+  through a jump host (`jump.md` §7.3). The element is absent when no
+  feature is offered. A client with a renderer also offers the channel
+  type `ui` (`ui.md` §3.4). A client's hello with six channel types
+  and `jumped` is 15 bytes, within `MaxHello` [derived: the protocol
+  byte 1, attach 3, channels 2 + 6, features 2 + 1]. A connection with
+  no terminal for a sessions list offers `ui` and not the terminal;
+  which server role serves it is open (`ui.md` §3.7).
 - **The number.** Each side checks the other's `protocol` equals its
   own, from the first byte of the decrypted hello before it parses the
   rest (D8 V1, §2.3), and the connection runs at it
@@ -741,7 +746,8 @@ The kind is the first byte of the plaintext. These match `transport.Kind`.
 | `0x09` | REVOKED | §8.3 | 45 or 57; 47–121 with a name | any live receive key | slice 1; fires from the resume slice (D26) |
 | `0x0A` | END | 1 B: why (`0x01` the shell exited, `0x02` the client detached; any other value still ends the connection) | 31 | any live receive key | slice 1, added at integration (§8.4) |
 | `0x0B` | DATAGRAM | flow id (u16 LE) ‖ one UDP payload, 2–1202 B, no padding (§4.5) | 32–1232 | any live receive key | jump slice (G21; `jump.md` §4.5) |
-| `0x0C`–`0xFF` | | | | | reserved |
+| `0x0C` | UI | an SSP datagram for the UI channel, 0–1202 B, exactly as TERMINAL (`ui.md` §3.2) | 30–1232 | any live receive key | UI slice (G20; §4.4) |
+| `0x0D`–`0xFF` | | | | | reserved |
 
 Rules for every kind:
 
@@ -758,8 +764,9 @@ Rules for every kind:
   every peer of protocol 1 knows. A known kind's body is checked in full,
   and its reserved values are its own business (END's reason, for one,
   ends the connection whatever it is).
-- **Only TERMINAL reaches SSP** through `Conn.Recv`, only CHANNEL
-  reaches `Conn.RecvChannel` (§4.4), and only DATAGRAM reaches
+- **Only TERMINAL reaches SSP** through `Conn.Recv`, only UI reaches
+  the UI's SSP through `Conn.RecvUI` (§4.4), only CHANNEL reaches
+  `Conn.RecvChannel` (§4.4), and only DATAGRAM reaches
   `Conn.RecvDatagram` (§4.5). The transport handles the others
   itself.
 - **KEEPALIVE(answer requested)** is answered with exactly one
@@ -810,9 +817,10 @@ Rules for every kind:
 The hello (§3.6) settles which channel types a connection carries: the
 intersection of the client's offer and the server's. This build's
 terminal server offers `{terminal, agent, direct-tcp, direct-udp,
-handup}` on Linux and on darwin (`jump.md` §6.5); a jump server offers `{direct-tcp, direct-udp}`. The client
+handup}` on Linux and on darwin (`jump.md` §6.5), and `ui` from the UI
+slice; a jump server offers `{direct-tcp, direct-udp}`. The client
 offers `agent` only when it has a pinned bind (`bootstrap.md` §7.3,
-`agent.md` §2).
+`agent.md` §2), and `ui` only when it has a renderer (`ui.md` §3.4).
 
 - `Conn.SendChannel(body)` seals a CHANNEL frame under the current keys,
   with the same rules as `Send` (§6.2's `RejectAfterTime` hold,
@@ -829,8 +837,13 @@ offers `agent` only when it has a pinned bind (`bootstrap.md` §7.3,
   its parser is the fuzzed one.
 - The queue holds `recvQueue` (256) bodies; more are dropped and counted,
   which the stream layer treats as loss.
-- `Conn.Channels()` is the negotiated hello's channel list, so the layers
-  above know which channels exist.
+- **UI frames.** `Conn.SendUI(body)` seals a UI frame under the rules
+  of `Send`. An authentic UI frame is queued for `Conn.RecvUI` **only if
+  the connection negotiated `ui`**. Otherwise it is dropped and
+  counted, as for CHANNEL. The UI channel is its own SSP instance, so
+  its queue is apart from the terminal's (`ui.md` §3.2).
+- `Conn.Channels()` is the negotiated hello's channel list, so the code
+  above knows which channels exist.
 
 ### 4.5 Datagrams (G21)
 
@@ -939,7 +952,7 @@ never sent, and is what `transport.Rekeyed` reports.
   sends a KEEPALIVE after 3 s with nothing sent (`jump.md` §5.3), so it
   sends something too.
 - **`RejectAfterTime` = 180 s** [WG REJECT_AFTER_TIME]: a side never
-  seals a **TERMINAL**, CHANNEL or DATAGRAM frame under a `cur` that it
+  seals a **TERMINAL**, UI, CHANNEL or DATAGRAM frame under a `cur` that it
   installed this long ago. Everything the rekey and the paths need keeps
   flowing under that `cur`: REKEY_INIT, REKEY_RESP, KEEPALIVE,
   PATH_CHALLENGE, PATH_RESPONSE and REVOKED. `Conn.Send` returns
@@ -1112,7 +1125,7 @@ root, and its guard would then ignore the initiator's real INIT for ever
 | Server's start, past `RekeyAfter` | +10 s | [ours] |
 | `RekeyAfterMessages` | 2^60 | [WG] |
 | `RekeyRetry` (INIT and confirmation resends) | 1 s | [S1], untuned |
-| `RejectAfterTime`: no TERMINAL, CHANNEL or DATAGRAM frame is sealed under a `cur` this old | 180 s | [WG] REJECT_AFTER_TIME; §6.2 |
+| `RejectAfterTime`: no TERMINAL, UI, CHANNEL or DATAGRAM frame is sealed under a `cur` this old | 180 s | [WG] REJECT_AFTER_TIME; §6.2 |
 | `RekeyMinEpochAge`: a responder ignores an INIT under a `cur` younger than | 1 s | `threat-model.md` §4.3 (its "responder floor", [ours]) |
 | `KeepPrevFor` | 10 s | [S1], untuned: long enough for packets in flight at any RTT SSP copes with |
 | Reassembly slots for INIT halves | 1 | [ours] |
@@ -1554,7 +1567,7 @@ nonce. With the 120 s rekey neither counter limit is reached in practice.
   credential, replay, authentication, wrong state) for tests and
   debugging, and logged at Debug at most once a second per reason, so a
   flood cannot fill the log.
-- **Nothing reaches SSP** but TERMINAL payloads, `ErrBlocked` from `Send`,
+- **Nothing reaches SSP** but TERMINAL and UI payloads, `ErrBlocked` from `Send`,
   and `net.ErrClosed` after Close or revocation. Events (`PeerChanged`,
   `Rekeyed`, `RekeyOverdue`, `Revoked`) go to `Conn.Events`.
 - **Fatal for a connection**: revocation, `Close`, the failure count
@@ -1692,7 +1705,7 @@ Beyond the general rules in `architecture.md` §6:
 | `RejectAfterMessages` | 2^64 − 2^13 − 1 | §10.1 | [WG] |
 | Failed opens per key | 2^36 | §10.1 | [RFC 9001 §6.6] |
 | `RekeyRetry` | 1 s | §6.5 | [S1] |
-| `RejectAfterTime` (TERMINAL, CHANNEL and DATAGRAM only) | 180 s | §6.2 | [WG] |
+| `RejectAfterTime` (TERMINAL, UI, CHANNEL and DATAGRAM only) | 180 s | §6.2 | [WG] |
 | `RekeyMinEpochAge` | 1 s | §6.4 | `threat-model.md` §4.3, [ours] |
 | `KeepPrevFor` | 10 s | §6.5 | [S1] |
 | INIT reassembly slots | 1 | §6.4 | [ours] |
