@@ -1287,7 +1287,7 @@ values that it cites.
 | action event | at most `MaxKeyEvent` = 4096 B | ui | `ssp.md` §10.1, §6 |
 | `MaxOrigins` | 16 in a session | proto, spawner | [choice] |
 | the gate profiles `train-1mbit`, `train-256k` | 1 Mbit/s and 256 kbit/s each way, a constant trace, a drop-tail queue of 32 KiB | netsim | [D: as S14 §4.2] §3.9 |
-| the gate's tolerance | open: Dan sets it | e2e | §3.9 |
+| the gate's tolerance | [M]: the noise between two seed sets of run 1; a result up to about twice it passes | e2e | §3.9 |
 | `UIClickDelay` | 500 ms | moseygui | [choice] §11 |
 
 proto's memory for the UI is bounded by these [derived]:
