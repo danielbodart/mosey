@@ -863,6 +863,7 @@ registry of kinds:
 | kind | event | body | Critical | Why |
 |---|---|---|---|---|
 | `0x01` | action | seq uvarint, name str, source component id str, context value (an object, §4.2), then a tail | yes | it instructs: the owner acts on it |
+| `0x00` | | reserved: an error | yes | |
 | `0x02`–`0x7F` | | unknown: an error | yes | |
 | `0x80`–`0xFF` | | unknown: an event that does nothing | no | |
 
@@ -875,8 +876,6 @@ registry of kinds:
   An action can name a view that changed after the user saw it. The
   stale-action rule covers that: an action binds the subject's id, not
   a position (§10) [G20 (11)].
-- The diff of no change is empty. A diff that counts no events is
-  refused, so that each diff has one encoding.
 - The body is at most `MaxKeyEvent` = 4096 bytes, as every event of
   `ssp.md` §10.1. The renderer does not send an action whose event
   would break a bound of this section: its length, or its depth after

@@ -136,8 +136,6 @@ func (c muxChannel) Recv(ctx context.Context) ([]byte, error) {
 	}
 }
 
-// gridPair is a connection with two SSP channels, the terminal and the
-// UI, each side's two endpoints on one grid.
 // The UI's endpoints: the client sends the real UI event stream
 // (ui.md §6), so its action events reach the grid as a renderer's would
 // (§9.1.1); the server sends a board, which stands in for the UI state.
@@ -146,6 +144,8 @@ type (
 	uiServerEnd = Endpoint[*board, *a2ui.Events]
 )
 
+// gridPair is a connection with two SSP channels, the terminal and the
+// UI, each side's two endpoints on one grid.
 type gridPair struct {
 	cTerm      *clientEnd
 	cUI        *uiClientEnd

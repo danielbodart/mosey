@@ -131,7 +131,11 @@ func NewEvents() *Events { return &Events{} }
 // or a context deeper than MaxDepth once the context object adds its
 // level. Only the press knows the resolved values, so the check is here.
 // Act holds the event to the very checks that the server's Apply makes,
-// so what it appends the server takes. On error the stream is as it was,
+// so the server takes each event it appends. Act does not throttle: the
+// caller adds an action only while EncodedSince of the acknowledged
+// length is under MaxPendingInput (ui.md §6, ssp.md §10.1). Without that,
+// a diff can grow past MaxDiffBytes, which the server refuses, or past
+// RetainBytes, which Diff cannot make. On error the stream is as it was,
 // and the caller logs it (ui.md §6).
 func (e *Events) Act(a ActionEvent) error {
 	if err := a.Context.Check(); err != nil {
@@ -262,12 +266,10 @@ func (e *Events) Equal(other *Events) bool { return e.Len() == other.Len() }
 // §10.1: start, count, then a kind, a length and a body for each event.
 // from must be an earlier version of e whose events e still keeps; SSP
 // diffs only from what the server acknowledged, which RetainBytes keeps,
-// so anything else is a bug. The empty diff is no change.
+// so anything else is a bug. No change is a diff of no events, as on the
+// input stream (ssp.md §10.1, ui.md §6: the same diff).
 func (e *Events) Diff(from *Events) []byte {
 	start := from.Len()
-	if start == e.Len() {
-		return nil
-	}
 	if start > e.Len() {
 		panic(fmt.Sprintf("a2ui: a UI event diff from %d events to %d", start, e.Len()))
 	}
@@ -290,11 +292,9 @@ var errEventDiff = errors.New("a2ui: a UI event diff refused")
 // length. The diff is the client's, so it is hostile input to proto
 // (ui.md §6): it is checked in full before anything is appended, a
 // refused event refuses the whole diff, and on error the stream is as it
-// was. The empty diff is no change.
+// was. A diff of no events is no change; an empty diff has no header, so
+// it is refused, as on the input stream (ssp.md §10.1).
 func (e *Events) Apply(diff []byte) error {
-	if len(diff) == 0 {
-		return nil
-	}
 	if len(diff) > MaxDiffBytes {
 		return fmt.Errorf("%w: %d bytes, over %d", errEventDiff, len(diff), MaxDiffBytes)
 	}
@@ -306,9 +306,6 @@ func (e *Events) Apply(diff []byte) error {
 	}
 	if start != e.Len() {
 		return fmt.Errorf("%w: it starts at event %d, but the stream has %d", errEventDiff, start, e.Len())
-	}
-	if n == 0 {
-		return fmt.Errorf("%w: a diff of no events, which only the empty diff says", errEventDiff)
 	}
 	// Every event is at least 3 bytes, so the count can make us
 	// allocate no more than the diff's own length does.

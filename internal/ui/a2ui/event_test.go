@@ -202,7 +202,7 @@ func TestADiffThatIsNotFromThisLengthIsRefused(t *testing.T) {
 	for name, d := range map[string][]byte{
 		"from a later event":             eventDiff(1, good),
 		"with bytes after it":            append(eventDiff(0, good), 0),
-		"with no events":                 eventDiff(0),
+		"with no header":                 {},
 		"with more events than it holds": append([]byte{0, 2}, good...),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -214,6 +214,22 @@ func TestADiffThatIsNotFromThisLengthIsRefused(t *testing.T) {
 				t.Fatal("a refused diff changed the stream")
 			}
 		})
+	}
+}
+
+// ui.md §6: the stream takes the input stream's diff, so no change is a
+// header that counts no events (ssp.md §10.1), from either side.
+func TestADiffOfNoEventsIsNoChangeAsOnTheInputStream(t *testing.T) {
+	e := streamOf(2)
+	d := e.Diff(e.Clone())
+	if want := eventDiff(2); !bytes.Equal(d, want) {
+		t.Fatalf("the diff of no change is %x, want %x", d, want)
+	}
+	if err := e.Apply(d); err != nil {
+		t.Fatalf("the diff of no change was refused: %v", err)
+	}
+	if e.Len() != 2 {
+		t.Fatalf("the diff of no change made the stream %d events long", e.Len())
 	}
 }
 
@@ -355,6 +371,7 @@ func FuzzEventsApply(f *testing.F) {
 		return append([]byte{byte(prefix)}, e.Diff(from)...)
 	}
 	f.Add([]byte{0})
+	f.Add(append([]byte{2}, eventDiff(2)...))
 	f.Add(seedFrom(0, press(0, "open", "row", M("host", StringValue("h")))))
 	f.Add(seedFrom(2, press(9, "a", "b"), ActionEvent{Name: "deep", Source: "c", Context: nested(tlv.MaxDepth - 1)}))
 	f.Add(append([]byte{0}, eventDiff(0, event(0x93, []byte("later")))...))
@@ -373,12 +390,6 @@ func FuzzEventsApply(f *testing.F) {
 		if err != nil {
 			if !reflect.DeepEqual(stateOf(e), was) || !e.Equal(before) {
 				t.Fatalf("a refused diff (%v) changed the stream", err)
-			}
-			return
-		}
-		if len(diff) == 0 {
-			if !e.Equal(before) {
-				t.Fatal("the empty diff changed the stream")
 			}
 			return
 		}
