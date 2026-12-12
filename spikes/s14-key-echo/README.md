@@ -100,3 +100,7 @@ The packages are:
 
 The sweep takes about 1.5 hours on 24 CPUs. For a smaller trial, set
 `S14_SEEDS`, `S14_MINUTES` and `S14_OUT`.
+
+The decision rows are lan, lte-driving and the calm profiles. The
+calm profiles have no delay spikes. The stress rows are hotel-wifi,
+train and hsr as netsim has them.

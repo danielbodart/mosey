@@ -1,563 +1,1085 @@
-# Spike S14: key-echo latency with a GUI surface, results
+# Spike S14: key-echo latency with a GUI surface, results (round 2)
 
-Made by `S14_FULL=1 go test ./sim -run TestSweep -timeout 0` at commit a7e9b33 on 2026-12-11, in 1h3m35s of wall time on 24 CPUs.
+Made by `S14_FULL=1 go test ./sim -run TestSweep -timeout 0` at commit b87522b on 2026-12-12, in 3h26m0s of wall time on 24 CPUs.
 It measures; it does not pass or fail (docs/spec/ui.md §3.9).
 
-- Method: S5's (S5 FINDINGS §3): 10 seeds × 20 virtual minutes for each cell, pooled; the same seeds for every design.
-- Profiles: lan, hotel-wifi, train, hsr, lte-driving, each as it is and with a 1 Mbit/s limit each way in the spike's own datagram adapter (drop-tail queue of 32768 bytes [D]).
-- Typists: lognormal. No recordings were present in `recordings/`, so the run used S5's log-normal typist only (`typistGaps` of internal/ssp, rewritten).
-- Designs: terminal (design 1), shared-nofit (design 2, numbered whole), shared-fit (design 2 with the fit and the hold of ui.md §3.5), separate (design 3, the UI on its own SSP instance on the same UDP path).
-- Workloads: none; progress (33 B each 200 ms); list (4,096 B each 2 s); large (16,384 B each 10 s); hostile (16,384 B each 10 ms); flood (the terminal prints without a stop, flow-controlled as screen.md §2.5, and the large surface).
+- Method: S5's (S5 FINDINGS §3): 10 seeds × 20 virtual minutes for each cell, pooled; the same seeds and keys for every design.
+- Profiles: lan, hotel-wifi, train, hsr, lte-driving, hotel-wifi-calm, train-calm, hsr-calm. Each runs as it is and with a 1 Mbit/s limit each way in the spike's own datagram adapter (drop-tail queue of 32768 bytes [D]). The calm profiles have no delay spikes (sim.Calm).
+- Typists: lognormal, recorded-dictation, recorded-typing. The recorded typists replay `recordings/*.tsv` by blocks: whole runs of reads split at gaps of 1s or more, with the pauses between drawn from the recording's pauses up to 30s.
+- Designs: terminal (design 1); separate (design 3, the UI on its own SSP instance on the same UDP path); separate-paced (design 3, the UI channel sends one fragment each 20ms); shared-nofit (design 2, numbered whole) and shared-fit (design 2 with the fit, UIHold 1s, UIStarve 5s) as references.
+- Workloads: none; progress (33 B each 200 ms); list (4,096 B each 2 s); large (16,384 B each 10 s); hostile (16,384 B each 10 ms); flood (the terminal prints without a stop, flow-controlled as screen.md §2.5, and the large surface), for the log-normal typist on the decision profiles only.
 - Keys: one read of the keyboard is one key; its latency is from the read at the client until the client holds a screen that counts it.
-- Outage keys are every key typed in an outage window of either link, or whose echo spans one, of any length: hsr's 30–100 ms handover gaps count.
+- Outage keys: every key typed from 2s before an outage of at least 1s (scripted, or a gap in a Mahimahi trace) to its end. They depend on the time of typing alone, so each design leaves out the same keys.
 
-## Key echo by design
 
-shared-fit at UIHold 500ms, UIStarve 5s. Latencies in ms, pooled over the seeds; "overlap" is the keys whose echo the server made while a UI change of more than room.Fragment bytes was not acked; "outage" is the keys typed in an outage or whose echo spans one, left out of the other columns. UI delay is from a surface change at the server until the client holds it or a later change.
+## Decision rows: lan, lte-driving and the calm profiles
 
-| typist | profile | rate | workload | design | keys | p50 | p95 | p99 | overlap keys | overlap p50 | overlap p95 | overlap p99 | outage keys | outage p50 | lost | UI held | UI delay p50 | UI delay p95 | UI delay p99 | down kB/min | up kB/min | dropped |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| lognormal | lan | as is | none | terminal | 49826 | 30 | 40 | 42 | 0 | - | - | - | 0 | - | 0 | 0/0 | - | - | - | 250 | 232 | 0 |
-| lognormal | lan | as is | none | shared-nofit | 49826 | 30 | 40 | 43 | 0 | - | - | - | 0 | - | 0 | 0/0 | - | - | - | 250 | 232 | 0 |
-| lognormal | lan | as is | none | shared-fit | 49826 | 30 | 40 | 42 | 0 | - | - | - | 0 | - | 0 | 0/0 | - | - | - | 250 | 232 | 0 |
-| lognormal | lan | as is | none | separate | 49826 | 30 | 40 | 43 | 0 | - | - | - | 0 | - | 0 | 0/0 | - | - | - | 252 | 233 | 0 |
-| lognormal | lan | as is | progress | shared-nofit | 49826 | 30 | 40 | 43 | 0 | - | - | - | 0 | - | 0 | 59990/59990 | 15 | 27 | 28 | 256 | 235 | 0 |
-| lognormal | lan | as is | progress | shared-fit | 49826 | 30 | 40 | 41 | 0 | - | - | - | 0 | - | 0 | 59990/59990 | 15 | 27 | 28 | 256 | 235 | 0 |
-| lognormal | lan | as is | progress | separate | 49826 | 30 | 40 | 42 | 0 | - | - | - | 0 | - | 0 | 59990/59990 | 8 | 8 | 8 | 280 | 252 | 0 |
-| lognormal | lan | as is | list | shared-nofit | 49826 | 30 | 40 | 44 | 593 | 45 | 59 | 60 | 0 | - | 0 | 5990/5990 | 15 | 27 | 28 | 377 | 232 | 0 |
-| lognormal | lan | as is | list | shared-fit | 49826 | 29 | 39 | 40 | 38380 | 29 | 39 | 40 | 0 | - | 0 | 5977/5990 | 1499 | 9591 | 15230 | 322 | 232 | 0 |
-| lognormal | lan | as is | list | separate | 49826 | 30 | 40 | 42 | 2661 | 30 | 40 | 41 | 0 | - | 0 | 5990/5990 | 8 | 8 | 8 | 381 | 234 | 0 |
-| lognormal | lan | as is | large | shared-nofit | 49826 | 30 | 40 | 42 | 123 | 44 | 58 | 60 | 0 | - | 0 | 1190/1190 | 15 | 26 | 28 | 355 | 232 | 0 |
-| lognormal | lan | as is | large | shared-fit | 49826 | 29 | 40 | 42 | 17065 | 28 | 39 | 40 | 0 | - | 0 | 1190/1190 | 1498 | 10049 | 14649 | 350 | 232 | 0 |
-| lognormal | lan | as is | large | separate | 49826 | 30 | 40 | 43 | 545 | 30 | 40 | 44 | 0 | - | 0 | 1190/1190 | 8 | 8 | 8 | 355 | 234 | 0 |
-| lognormal | lan | as is | hostile | shared-nofit | 49826 | 29 | 39 | 40 | 47035 | 29 | 39 | 40 | 0 | - | 0 | 1199976/1199990 | 12 | 71 | 95 | 44695 | 239 | 0 |
-| lognormal | lan | as is | hostile | shared-fit | 49826 | 29 | 39 | 40 | 49812 | 29 | 39 | 40 | 0 | - | 0 | 1196537/1199990 | 1620 | 9862 | 15530 | 1276 | 233 | 0 |
-| lognormal | lan | as is | hostile | separate | 49826 | 30 | 40 | 41 | 49826 | 30 | 40 | 41 | 0 | - | 0 | 1199983/1199990 | 50 | 96 | 100 | 10548 | 273 | 0 |
-| lognormal | lan | as is | flood | terminal | 49826 | 19 | 28 | 32 | 0 | - | - | - | 0 | - | 0 | 0/0 | - | - | - | 1811 | 238 | 0 |
-| lognormal | lan | as is | flood | shared-nofit | 49826 | 19 | 28 | 34 | 64 | 18 | 28 | 28 | 0 | - | 0 | 1190/1190 | 9 | 19 | 20 | 1925 | 238 | 0 |
-| lognormal | lan | as is | flood | shared-fit | 49826 | 19 | 28 | 34 | 26167 | 19 | 28 | 34 | 0 | - | 0 | 1188/1190 | 4397 | 13412 | 20399 | 1911 | 238 | 0 |
-| lognormal | lan | as is | flood | separate | 49826 | 19 | 28 | 34 | 541 | 19 | 28 | 34 | 0 | - | 0 | 1190/1190 | 8 | 8 | 8 | 1915 | 239 | 0 |
-| lognormal | lan | 1 Mbit/s | none | terminal | 49826 | 32 | 42 | 44 | 0 | - | - | - | 0 | - | 0 | 0/0 | - | - | - | 250 | 232 | 0 |
-| lognormal | lan | 1 Mbit/s | none | shared-nofit | 49826 | 32 | 42 | 44 | 0 | - | - | - | 0 | - | 0 | 0/0 | - | - | - | 250 | 232 | 0 |
-| lognormal | lan | 1 Mbit/s | none | shared-fit | 49826 | 32 | 42 | 44 | 0 | - | - | - | 0 | - | 0 | 0/0 | - | - | - | 250 | 232 | 0 |
-| lognormal | lan | 1 Mbit/s | none | separate | 49826 | 32 | 42 | 44 | 0 | - | - | - | 0 | - | 0 | 0/0 | - | - | - | 252 | 233 | 0 |
-| lognormal | lan | 1 Mbit/s | progress | shared-nofit | 49826 | 32 | 42 | 43 | 0 | - | - | - | 0 | - | 0 | 59990/59990 | 16 | 28 | 29 | 256 | 235 | 0 |
-| lognormal | lan | 1 Mbit/s | progress | shared-fit | 49826 | 32 | 42 | 44 | 0 | - | - | - | 0 | - | 0 | 59990/59990 | 16 | 28 | 29 | 256 | 235 | 0 |
-| lognormal | lan | 1 Mbit/s | progress | separate | 49826 | 32 | 42 | 44 | 0 | - | - | - | 0 | - | 0 | 59990/59990 | 9 | 9 | 10 | 280 | 253 | 0 |
-| lognormal | lan | 1 Mbit/s | list | shared-nofit | 49826 | 32 | 42 | 69 | 1187 | 62 | 79 | 81 | 0 | - | 0 | 5990/5990 | 51 | 63 | 64 | 379 | 232 | 0 |
-| lognormal | lan | 1 Mbit/s | list | shared-fit | 49826 | 31 | 41 | 42 | 38485 | 31 | 41 | 42 | 0 | - | 0 | 5979/5990 | 1528 | 9605 | 15269 | 322 | 232 | 0 |
-| lognormal | lan | 1 Mbit/s | list | separate | 49826 | 32 | 42 | 48 | 3569 | 33 | 48 | 58 | 0 | - | 0 | 5990/5990 | 44 | 44 | 45 | 381 | 234 | 0 |
-| lognormal | lan | 1 Mbit/s | large | shared-nofit | 49826 | 32 | 42 | 155 | 812 | 135 | 303 | 320 | 0 | - | 0 | 1190/1190 | 156 | 168 | 169 | 410 | 232 | 622 |
-| lognormal | lan | 1 Mbit/s | large | shared-fit | 49826 | 32 | 42 | 102 | 17337 | 31 | 42 | 198 | 0 | - | 0 | 1190/1190 | 1632 | 10191 | 14791 | 459 | 232 | 1635 |
-| lognormal | lan | 1 Mbit/s | large | separate | 49826 | 32 | 44 | 217 | 1271 | 205 | 272 | 287 | 0 | - | 0 | 1190/1190 | 149 | 149 | 150 | 553 | 234 | 929 |
-| lognormal | lan | 1 Mbit/s | hostile | shared-nofit | 49826 | 249 | 331 | 340 | 49826 | 249 | 331 | 340 | 0 | - | 0 | 1199882/1199990 | 233 | 320 | 375 | 5821 | 234 | 0 |
-| lognormal | lan | 1 Mbit/s | hostile | shared-fit | 49826 | 32 | 65 | 203 | 49826 | 32 | 65 | 203 | 0 | - | 0 | 1196954/1199990 | 1760 | 9977 | 15643 | 1634 | 235 | 9693 |
-| lognormal | lan | 1 Mbit/s | hostile | separate | 49826 | 57 | 161 | 173 | 49826 | 57 | 161 | 173 | 0 | - | 0 | 1199787/1199990 | 263 | 372 | 381 | 4519 | 249 | 0 |
-| lognormal | lan | 1 Mbit/s | flood | terminal | 49826 | 25 | 35 | 36 | 0 | - | - | - | 0 | - | 0 | 0/0 | - | - | - | 1801 | 237 | 0 |
-| lognormal | lan | 1 Mbit/s | flood | shared-nofit | 49826 | 33 | 47 | 153 | 784 | 128 | 311 | 327 | 0 | - | 0 | 1190/1190 | 160 | 173 | 177 | 1556 | 238 | 0 |
-| lognormal | lan | 1 Mbit/s | flood | shared-fit | 49826 | 28 | 44 | 47 | 27315 | 28 | 43 | 47 | 0 | - | 0 | 1187/1190 | 5150 | 14015 | 20550 | 1799 | 237 | 0 |
-| lognormal | lan | 1 Mbit/s | flood | separate | 49826 | 34 | 60 | 249 | 1268 | 236 | 286 | 298 | 0 | - | 0 | 1190/1190 | 149 | 154 | 155 | 1684 | 240 | 10329 |
-| lognormal | hotel-wifi | as is | none | terminal | 49329 | 230 | 700 | 925 | 0 | - | - | - | 497 | 4704 | 0 | 0/0 | - | - | - | 250 | 232 | 0 |
-| lognormal | hotel-wifi | as is | none | shared-nofit | 49333 | 232 | 707 | 933 | 0 | - | - | - | 493 | 4768 | 0 | 0/0 | - | - | - | 249 | 232 | 0 |
-| lognormal | hotel-wifi | as is | none | shared-fit | 49333 | 234 | 705 | 937 | 0 | - | - | - | 493 | 4900 | 0 | 0/0 | - | - | - | 249 | 232 | 0 |
-| lognormal | hotel-wifi | as is | none | separate | 49333 | 237 | 708 | 937 | 0 | - | - | - | 493 | 4826 | 0 | 0/0 | - | - | - | 251 | 233 | 0 |
-| lognormal | hotel-wifi | as is | progress | shared-nofit | 49328 | 239 | 718 | 953 | 0 | - | - | - | 498 | 5308 | 0 | 59990/59990 | 68 | 496 | 788 | 259 | 234 | 0 |
-| lognormal | hotel-wifi | as is | progress | shared-fit | 49328 | 239 | 718 | 956 | 0 | - | - | - | 498 | 5080 | 0 | 59990/59990 | 68 | 495 | 731 | 259 | 234 | 0 |
-| lognormal | hotel-wifi | as is | progress | separate | 49327 | 269 | 750 | 975 | 0 | - | - | - | 499 | 5072 | 0 | 59990/59990 | 60 | 495 | 742 | 295 | 249 | 0 |
-| lognormal | hotel-wifi | as is | list | shared-nofit | 49335 | 253 | 799 | 1091 | 5703 | 493 | 1150 | 1455 | 491 | 4985 | 0 | 5990/5990 | 89 | 578 | 1412 | 517 | 232 | 0 |
-| lognormal | hotel-wifi | as is | list | shared-fit | 49331 | 243 | 848 | 1207 | 29129 | 254 | 936 | 1314 | 495 | 5020 | 0 | 5986/5990 | 800 | 4360 | 7034 | 496 | 232 | 0 |
-| lognormal | hotel-wifi | as is | list | separate | 49329 | 248 | 727 | 949 | 7731 | 304 | 775 | 986 | 497 | 4714 | 0 | 5990/5990 | 55 | 546 | 1113 | 527 | 235 | 0 |
-| lognormal | hotel-wifi | as is | large | shared-nofit | 49326 | 244 | 761 | 1067 | 1763 | 620 | 1509 | 2129 | 500 | 5286 | 0 | 1190/1190 | 237 | 760 | 1984 | 519 | 232 | 0 |
-| lognormal | hotel-wifi | as is | large | shared-fit | 49334 | 242 | 786 | 1150 | 7833 | 283 | 1197 | 1688 | 492 | 5275 | 0 | 1190/1190 | 914 | 4097 | 6958 | 556 | 232 | 0 |
-| lognormal | hotel-wifi | as is | large | separate | 49329 | 248 | 725 | 948 | 2107 | 399 | 851 | 1037 | 497 | 5001 | 0 | 1190/1190 | 221 | 633 | 1561 | 629 | 234 | 0 |
-| lognormal | hotel-wifi | as is | hostile | shared-nofit | 49308 | 694 | 1548 | 2005 | 49308 | 694 | 1548 | 2005 | 518 | 5382 | 0 | 1199844/1199990 | 608 | 1445 | 2337 | 5239 | 234 | 0 |
-| lognormal | hotel-wifi | as is | hostile | shared-fit | 49321 | 291 | 1077 | 1605 | 49321 | 291 | 1077 | 1605 | 505 | 4997 | 0 | 1198870/1199990 | 1109 | 4621 | 7287 | 2598 | 234 | 0 |
-| lognormal | hotel-wifi | as is | hostile | separate | 49321 | 428 | 901 | 1098 | 49321 | 428 | 901 | 1098 | 505 | 4874 | 0 | 1199603/1199990 | 630 | 1301 | 1934 | 6286 | 245 | 0 |
-| lognormal | hotel-wifi | as is | flood | terminal | 49330 | 236 | 712 | 942 | 0 | - | - | - | 496 | 4785 | 0 | 0/0 | - | - | - | 611 | 235 | 0 |
-| lognormal | hotel-wifi | as is | flood | shared-nofit | 49327 | 247 | 763 | 1044 | 1779 | 603 | 1370 | 2066 | 499 | 5137 | 0 | 1190/1190 | 264 | 810 | 2212 | 911 | 235 | 0 |
-| lognormal | hotel-wifi | as is | flood | shared-fit | 49338 | 241 | 767 | 1067 | 25466 | 253 | 810 | 1198 | 488 | 5106 | 0 | 1190/1190 | 5337 | 8631 | 11097 | 898 | 235 | 0 |
-| lognormal | hotel-wifi | as is | flood | separate | 49324 | 252 | 728 | 953 | 2072 | 400 | 848 | 1020 | 502 | 4804 | 0 | 1190/1190 | 212 | 634 | 2071 | 978 | 237 | 0 |
-| lognormal | hotel-wifi | 1 Mbit/s | none | terminal | 49327 | 234 | 702 | 934 | 0 | - | - | - | 499 | 4846 | 0 | 0/0 | - | - | - | 250 | 232 | 0 |
-| lognormal | hotel-wifi | 1 Mbit/s | none | shared-nofit | 49329 | 237 | 707 | 937 | 0 | - | - | - | 497 | 4954 | 0 | 0/0 | - | - | - | 249 | 232 | 0 |
-| lognormal | hotel-wifi | 1 Mbit/s | none | shared-fit | 49322 | 234 | 712 | 949 | 0 | - | - | - | 504 | 4811 | 0 | 0/0 | - | - | - | 250 | 232 | 0 |
-| lognormal | hotel-wifi | 1 Mbit/s | none | separate | 49328 | 240 | 720 | 955 | 0 | - | - | - | 498 | 4666 | 0 | 0/0 | - | - | - | 252 | 233 | 0 |
-| lognormal | hotel-wifi | 1 Mbit/s | progress | shared-nofit | 49336 | 241 | 724 | 957 | 0 | - | - | - | 490 | 4883 | 0 | 59989/59990 | 71 | 494 | 702 | 259 | 235 | 0 |
-| lognormal | hotel-wifi | 1 Mbit/s | progress | shared-fit | 49329 | 240 | 719 | 935 | 0 | - | - | - | 497 | 4834 | 0 | 59990/59990 | 70 | 496 | 713 | 259 | 235 | 0 |
-| lognormal | hotel-wifi | 1 Mbit/s | progress | separate | 49329 | 271 | 751 | 981 | 0 | - | - | - | 497 | 5041 | 0 | 59990/59990 | 61 | 497 | 771 | 295 | 248 | 0 |
-| lognormal | hotel-wifi | 1 Mbit/s | list | shared-nofit | 49317 | 266 | 829 | 1160 | 6219 | 505 | 1237 | 1567 | 509 | 4921 | 0 | 5990/5990 | 114 | 606 | 1486 | 525 | 232 | 0 |
-| lognormal | hotel-wifi | 1 Mbit/s | list | shared-fit | 49329 | 251 | 868 | 1266 | 29882 | 262 | 965 | 1402 | 497 | 5001 | 0 | 5988/5990 | 828 | 4384 | 7286 | 502 | 232 | 0 |
-| lognormal | hotel-wifi | 1 Mbit/s | list | separate | 49324 | 254 | 738 | 968 | 8098 | 318 | 792 | 985 | 502 | 4617 | 0 | 5990/5990 | 80 | 568 | 1045 | 543 | 236 | 0 |
-| lognormal | hotel-wifi | 1 Mbit/s | large | shared-nofit | 49318 | 260 | 798 | 1120 | 2107 | 667 | 1472 | 1957 | 508 | 5231 | 0 | 1190/1190 | 278 | 802 | 2130 | 533 | 232 | 2947 |
-| lognormal | hotel-wifi | 1 Mbit/s | large | shared-fit | 49328 | 256 | 827 | 1263 | 8951 | 316 | 1274 | 1759 | 498 | 5318 | 0 | 1190/1190 | 1019 | 4486 | 7661 | 560 | 232 | 3781 |
-| lognormal | hotel-wifi | 1 Mbit/s | large | separate | 49337 | 256 | 751 | 980 | 2461 | 442 | 924 | 1125 | 489 | 5025 | 0 | 1190/1190 | 283 | 742 | 1340 | 604 | 234 | 1253 |
-| lognormal | hotel-wifi | 1 Mbit/s | hostile | shared-nofit | 49307 | 837 | 1729 | 2211 | 49307 | 837 | 1729 | 2211 | 519 | 5898 | 0 | 1199819/1199990 | 749 | 1645 | 2516 | 4204 | 234 | 6983 |
-| lognormal | hotel-wifi | 1 Mbit/s | hostile | shared-fit | 49323 | 329 | 1229 | 1754 | 49322 | 329 | 1229 | 1754 | 503 | 5714 | 0 | 1199180/1199990 | 1300 | 4840 | 7578 | 2277 | 234 | 14008 |
-| lognormal | hotel-wifi | 1 Mbit/s | hostile | separate | 49313 | 523 | 1029 | 1245 | 49313 | 523 | 1029 | 1245 | 513 | 5324 | 0 | 1199569/1199990 | 765 | 1524 | 2213 | 5041 | 246 | 4089 |
-| lognormal | hotel-wifi | 1 Mbit/s | flood | terminal | 49319 | 243 | 722 | 946 | 0 | - | - | - | 507 | 4789 | 0 | 0/0 | - | - | - | 599 | 235 | 0 |
-| lognormal | hotel-wifi | 1 Mbit/s | flood | shared-nofit | 49334 | 269 | 811 | 1155 | 2264 | 688 | 1545 | 2020 | 492 | 5399 | 0 | 1190/1190 | 307 | 944 | 2022 | 870 | 235 | 5093 |
-| lognormal | hotel-wifi | 1 Mbit/s | flood | shared-fit | 49331 | 257 | 800 | 1192 | 25666 | 264 | 863 | 1409 | 495 | 5247 | 0 | 1190/1190 | 5390 | 9132 | 11957 | 877 | 235 | 6801 |
-| lognormal | hotel-wifi | 1 Mbit/s | flood | separate | 49330 | 265 | 752 | 992 | 2494 | 458 | 939 | 1162 | 496 | 4814 | 0 | 1190/1190 | 282 | 730 | 2164 | 941 | 237 | 1374 |
-| lognormal | train | as is | none | terminal | 46484 | 876 | 2011 | 2530 | 0 | - | - | - | 3342 | 6694 | 0 | 0/0 | - | - | - | 232 | 233 | 0 |
-| lognormal | train | as is | none | shared-nofit | 46532 | 871 | 1990 | 2496 | 0 | - | - | - | 3294 | 6450 | 0 | 0/0 | - | - | - | 232 | 232 | 0 |
-| lognormal | train | as is | none | shared-fit | 46551 | 879 | 1989 | 2492 | 0 | - | - | - | 3275 | 6632 | 0 | 0/0 | - | - | - | 232 | 232 | 0 |
-| lognormal | train | as is | none | separate | 46559 | 875 | 1985 | 2498 | 0 | - | - | - | 3267 | 6407 | 0 | 0/0 | - | - | - | 233 | 234 | 0 |
-| lognormal | train | as is | progress | shared-nofit | 46582 | 875 | 2003 | 2532 | 0 | - | - | - | 3244 | 6757 | 0 | 59984/59990 | 299 | 2367 | 16457 | 239 | 234 | 0 |
-| lognormal | train | as is | progress | shared-fit | 46508 | 870 | 1985 | 2483 | 0 | - | - | - | 3318 | 6408 | 0 | 59987/59990 | 300 | 2215 | 16459 | 240 | 234 | 0 |
-| lognormal | train | as is | progress | separate | 46517 | 935 | 2078 | 2544 | 0 | - | - | - | 3309 | 6709 | 0 | 59874/59990 | 344 | 2337 | 17006 | 260 | 243 | 0 |
-| lognormal | train | as is | list | shared-nofit | 46477 | 1033 | 2685 | 3664 | 16486 | 1513 | 3294 | 4326 | 3349 | 7346 | 0 | 5990/5990 | 444 | 3371 | 17351 | 675 | 233 | 0 |
-| lognormal | train | as is | list | shared-fit | 46450 | 984 | 2614 | 3422 | 29078 | 1064 | 2843 | 3595 | 3376 | 7453 | 0 | 5990/5990 | 1161 | 5323 | 19776 | 667 | 233 | 0 |
-| lognormal | train | as is | list | separate | 46503 | 954 | 2082 | 2560 | 17090 | 1084 | 2185 | 2628 | 3323 | 6539 | 0 | 5984/5990 | 367 | 3024 | 16388 | 725 | 237 | 0 |
-| lognormal | train | as is | large | shared-nofit | 46546 | 945 | 2263 | 2990 | 3754 | 1773 | 3394 | 3981 | 3280 | 7001 | 0 | 1190/1190 | 618 | 2797 | 14261 | 677 | 232 | 0 |
-| lognormal | train | as is | large | shared-fit | 46501 | 922 | 2241 | 2980 | 6186 | 1213 | 3124 | 3862 | 3325 | 7457 | 0 | 1190/1190 | 1049 | 4342 | 19022 | 739 | 233 | 0 |
-| lognormal | train | as is | large | separate | 46544 | 921 | 2066 | 2572 | 4190 | 1123 | 2287 | 2708 | 3282 | 6606 | 0 | 1189/1190 | 558 | 2391 | 14069 | 686 | 235 | 0 |
-| lognormal | train | as is | hostile | shared-nofit | 46332 | 1648 | 3278 | 4196 | 46332 | 1648 | 3278 | 4196 | 3494 | 7321 | 0 | 1199659/1199990 | 1424 | 4246 | 17741 | 3589 | 233 | 0 |
-| lognormal | train | as is | hostile | shared-fit | 46395 | 1161 | 2903 | 3764 | 46395 | 1161 | 2903 | 3764 | 3431 | 6933 | 0 | 1197523/1199990 | 1765 | 6170 | 21352 | 2538 | 233 | 0 |
-| lognormal | train | as is | hostile | separate | 46466 | 1205 | 2317 | 2752 | 46466 | 1205 | 2317 | 2752 | 3360 | 6791 | 0 | 1198373/1199990 | 1468 | 4212 | 19292 | 4171 | 240 | 0 |
-| lognormal | train | as is | flood | terminal | 46478 | 877 | 1994 | 2522 | 0 | - | - | - | 3348 | 6512 | 0 | 0/0 | - | - | - | 422 | 234 | 0 |
-| lognormal | train | as is | flood | shared-nofit | 46481 | 950 | 2262 | 3002 | 3857 | 1701 | 3383 | 4268 | 3345 | 7118 | 0 | 1190/1190 | 662 | 2971 | 14176 | 889 | 234 | 0 |
-| lognormal | train | as is | flood | shared-fit | 46469 | 922 | 2286 | 3101 | 23162 | 975 | 2548 | 3496 | 3357 | 6967 | 0 | 1190/1190 | 5500 | 9320 | 25825 | 890 | 234 | 0 |
-| lognormal | train | as is | flood | separate | 46497 | 921 | 2070 | 2577 | 4173 | 1168 | 2316 | 2786 | 3329 | 6900 | 0 | 1189/1190 | 592 | 2447 | 13369 | 876 | 236 | 0 |
-| lognormal | train | 1 Mbit/s | none | terminal | 46556 | 881 | 1998 | 2484 | 0 | - | - | - | 3270 | 6587 | 0 | 0/0 | - | - | - | 232 | 232 | 0 |
-| lognormal | train | 1 Mbit/s | none | shared-nofit | 46542 | 873 | 1997 | 2492 | 0 | - | - | - | 3284 | 6469 | 0 | 0/0 | - | - | - | 232 | 232 | 0 |
-| lognormal | train | 1 Mbit/s | none | shared-fit | 46561 | 884 | 2008 | 2489 | 0 | - | - | - | 3265 | 6541 | 0 | 0/0 | - | - | - | 232 | 232 | 0 |
-| lognormal | train | 1 Mbit/s | none | separate | 46560 | 876 | 2015 | 2496 | 0 | - | - | - | 3266 | 6420 | 0 | 0/0 | - | - | - | 234 | 234 | 0 |
-| lognormal | train | 1 Mbit/s | progress | shared-nofit | 46508 | 884 | 2024 | 2535 | 0 | - | - | - | 3318 | 6659 | 0 | 59988/59990 | 304 | 2423 | 16577 | 239 | 234 | 0 |
-| lognormal | train | 1 Mbit/s | progress | shared-fit | 46525 | 878 | 2015 | 2520 | 0 | - | - | - | 3301 | 6534 | 0 | 59990/59990 | 302 | 2338 | 16550 | 239 | 234 | 0 |
-| lognormal | train | 1 Mbit/s | progress | separate | 46526 | 940 | 2050 | 2535 | 0 | - | - | - | 3300 | 6779 | 0 | 59919/59990 | 343 | 2465 | 16457 | 260 | 243 | 0 |
-| lognormal | train | 1 Mbit/s | list | shared-nofit | 46470 | 1052 | 2666 | 3493 | 16531 | 1555 | 3190 | 4013 | 3356 | 7469 | 0 | 5990/5990 | 452 | 3277 | 18197 | 682 | 233 | 0 |
-| lognormal | train | 1 Mbit/s | list | shared-fit | 46438 | 1004 | 2648 | 3429 | 30481 | 1086 | 2863 | 3603 | 3388 | 6788 | 0 | 5983/5990 | 1225 | 5567 | 20455 | 674 | 233 | 0 |
-| lognormal | train | 1 Mbit/s | list | separate | 46509 | 957 | 2107 | 2564 | 17291 | 1086 | 2197 | 2677 | 3317 | 6843 | 0 | 5984/5990 | 382 | 3250 | 16839 | 735 | 237 | 0 |
-| lognormal | train | 1 Mbit/s | large | shared-nofit | 46501 | 949 | 2302 | 3090 | 4178 | 1803 | 3451 | 4187 | 3325 | 7199 | 0 | 1190/1190 | 670 | 3036 | 17910 | 688 | 232 | 531 |
-| lognormal | train | 1 Mbit/s | large | shared-fit | 46486 | 948 | 2363 | 3221 | 6879 | 1330 | 3347 | 4133 | 3340 | 7356 | 0 | 1190/1190 | 1134 | 4495 | 17685 | 744 | 233 | 1026 |
-| lognormal | train | 1 Mbit/s | large | separate | 46491 | 933 | 2066 | 2532 | 4505 | 1210 | 2292 | 2685 | 3335 | 6929 | 0 | 1189/1190 | 528 | 2600 | 14415 | 705 | 235 | 43 |
-| lognormal | train | 1 Mbit/s | hostile | shared-nofit | 46244 | 1741 | 3372 | 4225 | 46244 | 1741 | 3372 | 4225 | 3582 | 7039 | 0 | 1199636/1199990 | 1516 | 4378 | 18023 | 3478 | 234 | 397 |
-| lognormal | train | 1 Mbit/s | hostile | shared-fit | 46391 | 1207 | 3017 | 3871 | 46391 | 1207 | 3017 | 3871 | 3435 | 7133 | 0 | 1197060/1199990 | 1847 | 6386 | 20842 | 2529 | 234 | 1670 |
-| lognormal | train | 1 Mbit/s | hostile | separate | 46457 | 1268 | 2361 | 2794 | 46457 | 1268 | 2361 | 2794 | 3369 | 6666 | 0 | 1197805/1199990 | 1556 | 4343 | 17927 | 4020 | 241 | 30 |
-| lognormal | train | 1 Mbit/s | flood | terminal | 46545 | 884 | 2022 | 2536 | 0 | - | - | - | 3281 | 6604 | 0 | 0/0 | - | - | - | 420 | 234 | 0 |
-| lognormal | train | 1 Mbit/s | flood | shared-nofit | 46539 | 962 | 2334 | 3128 | 4324 | 1851 | 3569 | 4660 | 3287 | 8051 | 0 | 1190/1190 | 696 | 3303 | 19142 | 906 | 234 | 1634 |
-| lognormal | train | 1 Mbit/s | flood | shared-fit | 46469 | 938 | 2269 | 3111 | 23102 | 994 | 2528 | 3478 | 3357 | 7155 | 0 | 1190/1190 | 5557 | 9383 | 22202 | 908 | 234 | 1444 |
-| lognormal | train | 1 Mbit/s | flood | separate | 46498 | 946 | 2087 | 2593 | 4385 | 1243 | 2314 | 2772 | 3328 | 6550 | 0 | 1189/1190 | 602 | 2709 | 14320 | 888 | 236 | 0 |
-| lognormal | hsr | as is | none | terminal | 43248 | 637 | 918 | 1042 | 0 | - | - | - | 6578 | 799 | 0 | 0/0 | - | - | - | 245 | 232 | 0 |
-| lognormal | hsr | as is | none | shared-nofit | 43264 | 635 | 915 | 1044 | 0 | - | - | - | 6562 | 810 | 0 | 0/0 | - | - | - | 245 | 232 | 0 |
-| lognormal | hsr | as is | none | shared-fit | 43295 | 635 | 917 | 1046 | 0 | - | - | - | 6531 | 809 | 0 | 0/0 | - | - | - | 245 | 232 | 0 |
-| lognormal | hsr | as is | none | separate | 43329 | 635 | 915 | 1041 | 0 | - | - | - | 6497 | 806 | 0 | 0/0 | - | - | - | 247 | 233 | 0 |
-| lognormal | hsr | as is | progress | shared-nofit | 43245 | 639 | 922 | 1047 | 0 | - | - | - | 6581 | 805 | 0 | 59988/59990 | 322 | 590 | 5634 | 252 | 234 | 0 |
-| lognormal | hsr | as is | progress | shared-fit | 43344 | 637 | 922 | 1054 | 0 | - | - | - | 6482 | 798 | 0 | 59987/59990 | 323 | 589 | 5664 | 252 | 234 | 0 |
-| lognormal | hsr | as is | progress | separate | 43152 | 656 | 933 | 1062 | 0 | - | - | - | 6674 | 823 | 0 | 59988/59990 | 326 | 597 | 5793 | 273 | 247 | 0 |
-| lognormal | hsr | as is | list | shared-nofit | 42727 | 676 | 1151 | 1579 | 11564 | 862 | 1458 | 1984 | 7099 | 914 | 0 | 5990/5990 | 365 | 1183 | 6112 | 493 | 232 | 0 |
-| lognormal | hsr | as is | list | shared-fit | 43205 | 644 | 976 | 1295 | 35409 | 655 | 996 | 1335 | 6621 | 835 | 0 | 5972/5990 | 1866 | 9914 | 15115 | 416 | 233 | 0 |
-| lognormal | hsr | as is | list | separate | 43167 | 652 | 929 | 1064 | 12061 | 679 | 952 | 1092 | 6659 | 815 | 0 | 5990/5990 | 302 | 644 | 5927 | 662 | 238 | 0 |
-| lognormal | hsr | as is | large | shared-nofit | 43151 | 649 | 986 | 1364 | 2850 | 922 | 1697 | 2095 | 6675 | 830 | 0 | 1190/1190 | 437 | 1423 | 5146 | 481 | 232 | 0 |
-| lognormal | hsr | as is | large | shared-fit | 43220 | 641 | 951 | 1245 | 15109 | 659 | 1051 | 1503 | 6606 | 827 | 0 | 1190/1190 | 2023 | 10243 | 14415 | 513 | 232 | 0 |
-| lognormal | hsr | as is | large | separate | 43286 | 639 | 922 | 1053 | 2997 | 681 | 963 | 1151 | 6540 | 815 | 0 | 1190/1190 | 371 | 975 | 5129 | 549 | 235 | 0 |
-| lognormal | hsr | as is | hostile | shared-nofit | 40355 | 961 | 1788 | 2239 | 40355 | 961 | 1788 | 2239 | 9471 | 1319 | 0 | 1199831/1199990 | 744 | 1895 | 6414 | 3023 | 234 | 0 |
-| lognormal | hsr | as is | hostile | shared-fit | 42980 | 655 | 1060 | 1609 | 42980 | 655 | 1060 | 1609 | 6846 | 848 | 0 | 1195265/1199990 | 2249 | 10770 | 16846 | 1422 | 234 | 0 |
-| lognormal | hsr | as is | hostile | separate | 42915 | 702 | 976 | 1104 | 42915 | 702 | 976 | 1104 | 6911 | 857 | 0 | 1199494/1199990 | 788 | 1750 | 6707 | 3513 | 246 | 0 |
-| lognormal | hsr | as is | flood | terminal | 43280 | 634 | 918 | 1043 | 0 | - | - | - | 6546 | 801 | 0 | 0/0 | - | - | - | 409 | 234 | 0 |
-| lognormal | hsr | as is | flood | shared-nofit | 43190 | 646 | 986 | 1391 | 2876 | 932 | 1755 | 2255 | 6636 | 843 | 0 | 1190/1190 | 455 | 1509 | 5085 | 640 | 234 | 0 |
-| lognormal | hsr | as is | flood | shared-fit | 43202 | 639 | 945 | 1197 | 26074 | 652 | 972 | 1319 | 6624 | 814 | 0 | 1187/1190 | 5525 | 14086 | 19947 | 660 | 234 | 0 |
-| lognormal | hsr | as is | flood | separate | 43273 | 641 | 921 | 1058 | 2992 | 678 | 967 | 1177 | 6553 | 805 | 0 | 1190/1190 | 372 | 943 | 5216 | 709 | 236 | 0 |
-| lognormal | hsr | 1 Mbit/s | none | terminal | 43270 | 640 | 924 | 1058 | 0 | - | - | - | 6556 | 808 | 0 | 0/0 | - | - | - | 245 | 232 | 0 |
-| lognormal | hsr | 1 Mbit/s | none | shared-nofit | 43303 | 640 | 920 | 1050 | 0 | - | - | - | 6523 | 813 | 0 | 0/0 | - | - | - | 245 | 232 | 0 |
-| lognormal | hsr | 1 Mbit/s | none | shared-fit | 43318 | 637 | 920 | 1041 | 0 | - | - | - | 6508 | 811 | 0 | 0/0 | - | - | - | 245 | 232 | 0 |
-| lognormal | hsr | 1 Mbit/s | none | separate | 43280 | 638 | 921 | 1051 | 0 | - | - | - | 6546 | 814 | 0 | 0/0 | - | - | - | 247 | 234 | 0 |
-| lognormal | hsr | 1 Mbit/s | progress | shared-nofit | 43256 | 639 | 924 | 1061 | 0 | - | - | - | 6570 | 804 | 0 | 59987/59990 | 326 | 591 | 5631 | 252 | 234 | 0 |
-| lognormal | hsr | 1 Mbit/s | progress | shared-fit | 43261 | 640 | 926 | 1060 | 0 | - | - | - | 6565 | 804 | 0 | 59987/59990 | 324 | 591 | 5719 | 252 | 234 | 0 |
-| lognormal | hsr | 1 Mbit/s | progress | separate | 43179 | 659 | 942 | 1079 | 0 | - | - | - | 6647 | 825 | 0 | 59987/59990 | 328 | 604 | 5847 | 274 | 247 | 0 |
-| lognormal | hsr | 1 Mbit/s | list | shared-nofit | 42742 | 686 | 1184 | 1601 | 12077 | 877 | 1481 | 1942 | 7084 | 940 | 0 | 5990/5990 | 382 | 1268 | 5965 | 498 | 233 | 0 |
-| lognormal | hsr | 1 Mbit/s | list | shared-fit | 43184 | 650 | 984 | 1317 | 35539 | 660 | 1002 | 1359 | 6642 | 844 | 0 | 5985/5990 | 1956 | 10386 | 15812 | 420 | 233 | 0 |
-| lognormal | hsr | 1 Mbit/s | list | separate | 43134 | 662 | 941 | 1076 | 12403 | 686 | 965 | 1116 | 6692 | 820 | 0 | 5990/5990 | 314 | 676 | 6034 | 667 | 238 | 0 |
-| lognormal | hsr | 1 Mbit/s | large | shared-nofit | 43039 | 656 | 1029 | 1473 | 3291 | 996 | 1758 | 2291 | 6787 | 855 | 0 | 1190/1190 | 521 | 1555 | 5695 | 505 | 232 | 0 |
-| lognormal | hsr | 1 Mbit/s | large | shared-fit | 43155 | 648 | 975 | 1384 | 15711 | 666 | 1147 | 1652 | 6671 | 835 | 0 | 1189/1190 | 2148 | 10729 | 15952 | 534 | 232 | 0 |
-| lognormal | hsr | 1 Mbit/s | large | separate | 43158 | 653 | 941 | 1080 | 3353 | 736 | 1036 | 1224 | 6668 | 820 | 0 | 1190/1190 | 448 | 1066 | 5262 | 557 | 235 | 2 |
-| lognormal | hsr | 1 Mbit/s | hostile | shared-nofit | 39398 | 1105 | 1971 | 2423 | 39398 | 1105 | 1971 | 2423 | 10428 | 1556 | 0 | 1199690/1199990 | 885 | 2098 | 6962 | 2826 | 234 | 14 |
-| lognormal | hsr | 1 Mbit/s | hostile | shared-fit | 42792 | 673 | 1148 | 1727 | 42792 | 673 | 1148 | 1727 | 7034 | 883 | 0 | 1195711/1199990 | 2345 | 10687 | 17454 | 1392 | 234 | 13 |
-| lognormal | hsr | 1 Mbit/s | hostile | separate | 42358 | 771 | 1063 | 1203 | 42358 | 771 | 1063 | 1203 | 7468 | 921 | 0 | 1199534/1199990 | 924 | 1975 | 6847 | 3298 | 247 | 0 |
-| lognormal | hsr | 1 Mbit/s | flood | terminal | 43304 | 639 | 920 | 1047 | 0 | - | - | - | 6522 | 804 | 0 | 0/0 | - | - | - | 408 | 234 | 0 |
-| lognormal | hsr | 1 Mbit/s | flood | shared-nofit | 43026 | 656 | 1036 | 1547 | 3413 | 1007 | 1825 | 2272 | 6800 | 843 | 0 | 1190/1190 | 554 | 1621 | 5161 | 661 | 234 | 0 |
-| lognormal | hsr | 1 Mbit/s | flood | shared-fit | 43151 | 646 | 963 | 1307 | 26054 | 654 | 1004 | 1448 | 6675 | 820 | 0 | 1186/1190 | 5627 | 14693 | 19783 | 676 | 234 | 0 |
-| lognormal | hsr | 1 Mbit/s | flood | separate | 43174 | 654 | 943 | 1072 | 3407 | 740 | 1017 | 1141 | 6652 | 821 | 0 | 1190/1190 | 453 | 1087 | 5387 | 718 | 237 | 22 |
-| lognormal | lte-driving | as is | none | terminal | 49826 | 97 | 294 | 4882 | 0 | - | - | - | 0 | - | 0 | 0/0 | - | - | - | 247 | 232 | 0 |
-| lognormal | lte-driving | as is | none | shared-nofit | 49826 | 97 | 294 | 4882 | 0 | - | - | - | 0 | - | 0 | 0/0 | - | - | - | 247 | 232 | 0 |
-| lognormal | lte-driving | as is | none | shared-fit | 49826 | 97 | 293 | 4882 | 0 | - | - | - | 0 | - | 0 | 0/0 | - | - | - | 247 | 232 | 0 |
-| lognormal | lte-driving | as is | none | separate | 49826 | 97 | 296 | 4870 | 0 | - | - | - | 0 | - | 0 | 0/0 | - | - | - | 249 | 233 | 0 |
-| lognormal | lte-driving | as is | progress | shared-nofit | 49826 | 98 | 293 | 5003 | 0 | - | - | - | 0 | - | 0 | 59990/59990 | 51 | 126 | 4788 | 256 | 235 | 0 |
-| lognormal | lte-driving | as is | progress | shared-fit | 49826 | 98 | 293 | 5020 | 0 | - | - | - | 0 | - | 0 | 59990/59990 | 51 | 126 | 4788 | 256 | 235 | 0 |
-| lognormal | lte-driving | as is | progress | separate | 49826 | 97 | 299 | 4970 | 0 | - | - | - | 0 | - | 0 | 59990/59990 | 39 | 101 | 4943 | 279 | 252 | 0 |
-| lognormal | lte-driving | as is | list | shared-nofit | 49826 | 98 | 320 | 5689 | 3827 | 178 | 11749 | 15620 | 0 | - | 0 | 5990/5990 | 55 | 145 | 5743 | 407 | 232 | 0 |
-| lognormal | lte-driving | as is | list | shared-fit | 49826 | 94 | 300 | 5417 | 39315 | 93 | 366 | 6879 | 0 | - | 0 | 5977/5990 | 1681 | 11373 | 18906 | 381 | 232 | 0 |
-| lognormal | lte-driving | as is | list | separate | 49826 | 97 | 305 | 5500 | 5766 | 103 | 9523 | 15055 | 0 | - | 0 | 5990/5990 | 43 | 107 | 6030 | 402 | 234 | 0 |
-| lognormal | lte-driving | as is | large | shared-nofit | 49826 | 98 | 319 | 5876 | 1648 | 2357 | 16265 | 17514 | 0 | - | 0 | 1190/1190 | 71 | 236 | 2606 | 420 | 232 | 0 |
-| lognormal | lte-driving | as is | large | shared-fit | 49826 | 96 | 311 | 5103 | 18132 | 93 | 1370 | 11861 | 0 | - | 0 | 1190/1190 | 1636 | 11217 | 16548 | 476 | 232 | 0 |
-| lognormal | lte-driving | as is | large | separate | 49826 | 97 | 317 | 5673 | 2045 | 662 | 15436 | 16102 | 0 | - | 0 | 1190/1190 | 60 | 232 | 2606 | 504 | 234 | 0 |
-| lognormal | lte-driving | as is | hostile | shared-nofit | 49826 | 158 | 528 | 7492 | 49826 | 158 | 528 | 7492 | 0 | - | 0 | 1199944/1199990 | 120 | 469 | 7693 | 8479 | 235 | 0 |
-| lognormal | lte-driving | as is | hostile | shared-fit | 49826 | 93 | 321 | 5642 | 49826 | 93 | 321 | 5642 | 0 | - | 0 | 1196572/1199990 | 1864 | 11596 | 19397 | 1966 | 234 | 0 |
-| lognormal | lte-driving | as is | hostile | separate | 49826 | 99 | 394 | 6677 | 49826 | 99 | 394 | 6677 | 0 | - | 0 | 1199906/1199990 | 159 | 569 | 7324 | 5801 | 253 | 0 |
-| lognormal | lte-driving | as is | flood | terminal | 49826 | 98 | 304 | 5524 | 0 | - | - | - | 0 | - | 0 | 0/0 | - | - | - | 736 | 236 | 0 |
-| lognormal | lte-driving | as is | flood | shared-nofit | 49826 | 99 | 327 | 6348 | 1671 | 2301 | 16196 | 17499 | 0 | - | 0 | 1190/1190 | 75 | 277 | 2631 | 903 | 236 | 0 |
-| lognormal | lte-driving | as is | flood | shared-fit | 49826 | 97 | 305 | 5598 | 28954 | 96 | 665 | 9376 | 0 | - | 0 | 1187/1190 | 5076 | 15070 | 20651 | 903 | 235 | 0 |
-| lognormal | lte-driving | as is | flood | separate | 49826 | 99 | 330 | 6195 | 2043 | 689 | 15436 | 16121 | 0 | - | 0 | 1190/1190 | 60 | 232 | 2631 | 990 | 237 | 0 |
-| lognormal | lte-driving | 1 Mbit/s | none | terminal | 49826 | 99 | 295 | 4859 | 0 | - | - | - | 0 | - | 0 | 0/0 | - | - | - | 247 | 232 | 0 |
-| lognormal | lte-driving | 1 Mbit/s | none | shared-nofit | 49826 | 99 | 295 | 4859 | 0 | - | - | - | 0 | - | 0 | 0/0 | - | - | - | 247 | 232 | 0 |
-| lognormal | lte-driving | 1 Mbit/s | none | shared-fit | 49826 | 99 | 296 | 4859 | 0 | - | - | - | 0 | - | 0 | 0/0 | - | - | - | 247 | 232 | 0 |
-| lognormal | lte-driving | 1 Mbit/s | none | separate | 49826 | 99 | 294 | 4861 | 0 | - | - | - | 0 | - | 0 | 0/0 | - | - | - | 249 | 234 | 0 |
-| lognormal | lte-driving | 1 Mbit/s | progress | shared-nofit | 49826 | 100 | 300 | 5044 | 0 | - | - | - | 0 | - | 0 | 59990/59990 | 53 | 131 | 4795 | 256 | 235 | 0 |
-| lognormal | lte-driving | 1 Mbit/s | progress | shared-fit | 49826 | 100 | 301 | 5044 | 0 | - | - | - | 0 | - | 0 | 59990/59990 | 53 | 130 | 4795 | 256 | 235 | 0 |
-| lognormal | lte-driving | 1 Mbit/s | progress | separate | 49826 | 99 | 301 | 4914 | 0 | - | - | - | 0 | - | 0 | 59990/59990 | 41 | 104 | 4943 | 278 | 252 | 0 |
-| lognormal | lte-driving | 1 Mbit/s | list | shared-nofit | 49826 | 100 | 325 | 5717 | 4561 | 188 | 10593 | 15539 | 0 | - | 0 | 5990/5990 | 88 | 197 | 6021 | 413 | 232 | 0 |
-| lognormal | lte-driving | 1 Mbit/s | list | shared-fit | 49826 | 95 | 303 | 5366 | 39496 | 95 | 374 | 6856 | 0 | - | 0 | 5977/5990 | 1715 | 11400 | 18928 | 392 | 232 | 0 |
-| lognormal | lte-driving | 1 Mbit/s | list | separate | 49826 | 100 | 317 | 5524 | 6512 | 106 | 8751 | 15022 | 0 | - | 0 | 5990/5990 | 76 | 125 | 6037 | 405 | 234 | 0 |
-| lognormal | lte-driving | 1 Mbit/s | large | shared-nofit | 49826 | 100 | 356 | 5878 | 2223 | 443 | 15729 | 17460 | 0 | - | 0 | 1190/1190 | 195 | 282 | 2606 | 465 | 232 | 1028 |
-| lognormal | lte-driving | 1 Mbit/s | large | shared-fit | 49826 | 99 | 333 | 5124 | 18409 | 95 | 1324 | 11792 | 0 | - | 0 | 1190/1190 | 1737 | 11336 | 16662 | 530 | 232 | 4796 |
-| lognormal | lte-driving | 1 Mbit/s | large | separate | 49826 | 100 | 348 | 5683 | 2620 | 334 | 15094 | 16058 | 0 | - | 0 | 1190/1190 | 181 | 264 | 2606 | 624 | 235 | 7164 |
-| lognormal | lte-driving | 1 Mbit/s | hostile | shared-nofit | 49826 | 350 | 633 | 7694 | 49826 | 350 | 633 | 7694 | 0 | - | 0 | 1199872/1199990 | 315 | 618 | 7843 | 4513 | 235 | 1084 |
-| lognormal | lte-driving | 1 Mbit/s | hostile | shared-fit | 49826 | 97 | 346 | 5662 | 49826 | 97 | 346 | 5662 | 0 | - | 0 | 1196424/1199990 | 1986 | 11753 | 19513 | 1673 | 235 | 10017 |
-| lognormal | lte-driving | 1 Mbit/s | hostile | separate | 49826 | 158 | 442 | 7211 | 49826 | 158 | 442 | 7211 | 0 | - | 0 | 1199711/1199990 | 401 | 736 | 7952 | 4311 | 253 | 1161 |
-| lognormal | lte-driving | 1 Mbit/s | flood | terminal | 49826 | 106 | 315 | 5540 | 0 | - | - | - | 0 | - | 0 | 0/0 | - | - | - | 724 | 235 | 0 |
-| lognormal | lte-driving | 1 Mbit/s | flood | shared-nofit | 49826 | 107 | 371 | 6339 | 2252 | 422 | 15654 | 17427 | 0 | - | 0 | 1190/1190 | 203 | 317 | 2631 | 927 | 235 | 427 |
-| lognormal | lte-driving | 1 Mbit/s | flood | shared-fit | 49826 | 105 | 329 | 5495 | 28971 | 104 | 705 | 9394 | 0 | - | 0 | 1187/1190 | 5197 | 15099 | 20624 | 953 | 235 | 460 |
-| lognormal | lte-driving | 1 Mbit/s | flood | separate | 49826 | 108 | 361 | 6190 | 2616 | 341 | 15047 | 16041 | 0 | - | 0 | 1190/1190 | 182 | 264 | 2631 | 1078 | 238 | 8449 |
+Latencies in ms, pooled over the seeds, outage keys left out. shared-fit is at UIHold 1s and UIStarve 5s. "in-flight" is the keys whose echo the server made between the first send of a UI change of more than one fragment and its ack; "collisions" is the large changes with at least one such key; "overlap" counts from the making of the change, so also while it waits. UI delay is from a surface change at the server until the client holds it or a later change.
 
-## UIHold sweep (shared-fit)
+| typist | profile | rate | workload | design | keys | p50 | p95 | p99 | in-flight keys | in-flight p50 | in-flight p95 | in-flight p99 | collisions / big changes | overlap keys | overlap p99 | outage keys | lost | UI delay p50 | UI delay p95 | UI delay p99 | down kB/min | up kB/min | dropped |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| lognormal | lan | as is | none | terminal | 49826 | 30 | 40 | 42 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | - | - | - | 250 | 232 | 0 |
+| lognormal | lan | as is | none | separate | 49826 | 30 | 40 | 43 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | - | - | - | 252 | 233 | 0 |
+| lognormal | lan | as is | none | separate-paced | 49826 | 30 | 40 | 42 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | - | - | - | 252 | 233 | 0 |
+| lognormal | lan | as is | none | shared-nofit | 49826 | 30 | 40 | 42 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | - | - | - | 250 | 232 | 0 |
+| lognormal | lan | as is | none | shared-fit | 49826 | 30 | 40 | 42 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | - | - | - | 250 | 232 | 0 |
+| lognormal | lan | as is | progress | separate | 49826 | 30 | 40 | 41 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | 8 | 8 | 8 | 280 | 252 | 0 |
+| lognormal | lan | as is | progress | separate-paced | 49826 | 30 | 40 | 42 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | 8 | 8 | 8 | 280 | 253 | 0 |
+| lognormal | lan | as is | progress | shared-nofit | 49826 | 30 | 40 | 42 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | 15 | 27 | 28 | 256 | 235 | 0 |
+| lognormal | lan | as is | progress | shared-fit | 49826 | 30 | 40 | 42 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | 15 | 27 | 28 | 256 | 235 | 0 |
+| lognormal | lan | as is | list | separate | 49826 | 30 | 40 | 42 | 2471 | 30 | 39 | 41 | 2271 / 5990 | 2665 | 41 | 0 | 0 | 8 | 8 | 8 | 381 | 234 | 0 |
+| lognormal | lan | as is | list | separate-paced | 49826 | 30 | 40 | 42 | 3930 | 30 | 40 | 42 | 3118 / 5990 | 4123 | 42 | 0 | 0 | 68 | 68 | 68 | 381 | 234 | 0 |
+| lognormal | lan | as is | list | shared-nofit | 49826 | 30 | 40 | 44 | 384 | 49 | 59 | 60 | 384 / 5990 | 584 | 60 | 0 | 0 | 15 | 27 | 28 | 378 | 232 | 0 |
+| lognormal | lan | as is | list | shared-fit | 49826 | 29 | 39 | 40 | 5 | 46 | 50 | 50 | 5 / 2311 | 43686 | 40 | 0 | 0 | 3528 | 19816 | 29590 | 299 | 232 | 0 |
+| lognormal | lan | as is | large | separate | 49826 | 30 | 40 | 42 | 498 | 30 | 40 | 42 | 461 / 1190 | 545 | 42 | 0 | 0 | 8 | 8 | 8 | 354 | 233 | 0 |
+| lognormal | lan | as is | large | separate-paced | 49826 | 30 | 40 | 43 | 1809 | 30 | 40 | 43 | 856 / 1190 | 1858 | 43 | 0 | 0 | 268 | 268 | 268 | 355 | 234 | 0 |
+| lognormal | lan | as is | large | shared-nofit | 49826 | 30 | 40 | 43 | 72 | 50 | 59 | 60 | 72 / 1190 | 121 | 60 | 0 | 0 | 15 | 27 | 28 | 355 | 232 | 0 |
+| lognormal | lan | as is | large | shared-fit | 49826 | 29 | 39 | 40 | 1 | 50 | 50 | 50 | 1 / 934 | 27900 | 40 | 0 | 0 | 3788 | 19842 | 30212 | 333 | 232 | 0 |
+| lognormal | lan | as is | hostile | separate | 49826 | 30 | 40 | 42 | 49826 | 30 | 40 | 42 | 45907 / 119403 | 49826 | 42 | 0 | 0 | 50 | 96 | 100 | 10548 | 273 | 0 |
+| lognormal | lan | as is | hostile | separate-paced | 49826 | 30 | 40 | 42 | 48464 | 30 | 40 | 42 | 22356 / 32383 | 49826 | 42 | 0 | 0 | 446 | 612 | 633 | 3443 | 249 | 0 |
+| lognormal | lan | as is | hostile | shared-nofit | 49826 | 29 | 39 | 40 | 40856 | 30 | 40 | 40 | 40856 / 518359 | 48441 | 40 | 0 | 0 | 12 | 71 | 95 | 44704 | 239 | 0 |
+| lognormal | lan | as is | hostile | shared-fit | 49826 | 29 | 39 | 40 | 5 | 47 | 56 | 56 | 5 / 3228 | 49823 | 40 | 0 | 0 | 3912 | 20258 | 29937 | 528 | 233 | 0 |
+| lognormal | lan | as is | flood | terminal | 49826 | 19 | 28 | 34 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | - | - | - | 1812 | 238 | 0 |
+| lognormal | lan | as is | flood | separate | 49826 | 19 | 28 | 33 | 494 | 19 | 28 | 32 | 458 / 1190 | 542 | 32 | 0 | 0 | 8 | 8 | 8 | 1916 | 240 | 0 |
+| lognormal | lan | as is | flood | separate-paced | 49826 | 19 | 28 | 34 | 1810 | 19 | 28 | 32 | 858 / 1190 | 1857 | 32 | 0 | 0 | 268 | 268 | 268 | 1913 | 239 | 0 |
+| lognormal | lan | as is | flood | shared-nofit | 49826 | 19 | 28 | 34 | 0 | - | - | - | 0 / 1190 | 64 | 28 | 0 | 0 | 9 | 19 | 20 | 1925 | 238 | 0 |
+| lognormal | lan | as is | flood | shared-fit | 49826 | 19 | 28 | 33 | 8 | 20 | 20 | 20 | 8 / 917 | 29231 | 33 | 0 | 0 | 4694 | 20170 | 30473 | 1899 | 238 | 0 |
+| lognormal | lan | 1 Mbit/s | none | terminal | 49826 | 32 | 42 | 44 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | - | - | - | 250 | 232 | 0 |
+| lognormal | lan | 1 Mbit/s | none | separate | 49826 | 32 | 42 | 44 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | - | - | - | 252 | 233 | 0 |
+| lognormal | lan | 1 Mbit/s | none | separate-paced | 49826 | 32 | 42 | 44 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | - | - | - | 252 | 233 | 0 |
+| lognormal | lan | 1 Mbit/s | none | shared-nofit | 49826 | 32 | 42 | 44 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | - | - | - | 250 | 232 | 0 |
+| lognormal | lan | 1 Mbit/s | none | shared-fit | 49826 | 32 | 42 | 44 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | - | - | - | 250 | 232 | 0 |
+| lognormal | lan | 1 Mbit/s | progress | separate | 49826 | 32 | 42 | 44 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | 9 | 9 | 10 | 280 | 253 | 0 |
+| lognormal | lan | 1 Mbit/s | progress | separate-paced | 49826 | 32 | 42 | 45 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | 9 | 9 | 10 | 281 | 253 | 0 |
+| lognormal | lan | 1 Mbit/s | progress | shared-nofit | 49826 | 32 | 42 | 43 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | 16 | 28 | 29 | 256 | 235 | 0 |
+| lognormal | lan | 1 Mbit/s | progress | shared-fit | 49826 | 32 | 42 | 44 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | 16 | 28 | 29 | 256 | 235 | 0 |
+| lognormal | lan | 1 Mbit/s | list | separate | 49826 | 32 | 42 | 49 | 3371 | 33 | 43 | 51 | 2848 / 5990 | 3568 | 58 | 0 | 0 | 44 | 44 | 45 | 381 | 234 | 0 |
+| lognormal | lan | 1 Mbit/s | list | separate-paced | 49826 | 32 | 42 | 44 | 4124 | 32 | 42 | 47 | 3202 / 5990 | 4328 | 47 | 0 | 0 | 74 | 74 | 74 | 381 | 234 | 0 |
+| lognormal | lan | 1 Mbit/s | list | shared-nofit | 49826 | 32 | 42 | 69 | 975 | 61 | 80 | 82 | 975 / 5990 | 1182 | 81 | 0 | 0 | 51 | 62 | 64 | 379 | 232 | 0 |
+| lognormal | lan | 1 Mbit/s | list | shared-fit | 49826 | 31 | 41 | 42 | 45 | 47 | 69 | 79 | 45 / 2313 | 43698 | 42 | 0 | 0 | 3549 | 19853 | 29626 | 300 | 232 | 0 |
+| lognormal | lan | 1 Mbit/s | large | separate | 49826 | 32 | 45 | 217 | 1219 | 207 | 273 | 287 | 775 / 1190 | 1267 | 287 | 0 | 0 | 149 | 149 | 150 | 553 | 234 | 931 |
+| lognormal | lan | 1 Mbit/s | large | separate-paced | 49826 | 32 | 42 | 45 | 1875 | 34 | 46 | 50 | 864 / 1190 | 1924 | 50 | 0 | 0 | 278 | 278 | 279 | 355 | 233 | 0 |
+| lognormal | lan | 1 Mbit/s | large | shared-nofit | 49826 | 32 | 42 | 157 | 764 | 120 | 305 | 320 | 614 / 1190 | 812 | 320 | 0 | 0 | 156 | 168 | 169 | 411 | 232 | 619 |
+| lognormal | lan | 1 Mbit/s | large | shared-fit | 49826 | 31 | 42 | 42 | 53 | 142 | 295 | 313 | 45 / 935 | 27927 | 42 | 0 | 0 | 3930 | 19984 | 30354 | 404 | 232 | 278 |
+| lognormal | lan | 1 Mbit/s | hostile | separate | 49826 | 57 | 160 | 173 | 49826 | 57 | 160 | 173 | 31039 / 49477 | 49826 | 173 | 0 | 0 | 263 | 372 | 381 | 4519 | 249 | 0 |
+| lognormal | lan | 1 Mbit/s | hostile | separate-paced | 49826 | 34 | 45 | 49 | 48493 | 34 | 45 | 49 | 21815 / 31460 | 49826 | 49 | 0 | 0 | 461 | 633 | 654 | 3351 | 248 | 0 |
+| lognormal | lan | 1 Mbit/s | hostile | shared-nofit | 49826 | 248 | 331 | 340 | 44167 | 258 | 333 | 341 | 35135 / 64869 | 49826 | 340 | 0 | 0 | 233 | 320 | 375 | 5817 | 235 | 0 |
+| lognormal | lan | 1 Mbit/s | hostile | shared-fit | 49826 | 31 | 42 | 80 | 210 | 145 | 209 | 310 | 193 / 3227 | 49826 | 80 | 0 | 0 | 4053 | 20390 | 30075 | 964 | 233 | 0 |
+| lognormal | lan | 1 Mbit/s | flood | terminal | 49826 | 25 | 35 | 36 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | - | - | - | 1802 | 238 | 0 |
+| lognormal | lan | 1 Mbit/s | flood | separate | 49826 | 34 | 60 | 249 | 1219 | 238 | 287 | 298 | 777 / 1190 | 1267 | 298 | 0 | 0 | 149 | 154 | 155 | 1684 | 240 | 10340 |
+| lognormal | lan | 1 Mbit/s | flood | separate-paced | 49826 | 28 | 43 | 47 | 1874 | 30 | 44 | 47 | 863 / 1190 | 1923 | 47 | 0 | 0 | 278 | 283 | 284 | 1777 | 239 | 0 |
+| lognormal | lan | 1 Mbit/s | flood | shared-nofit | 49826 | 33 | 47 | 152 | 728 | 122 | 310 | 326 | 601 / 1190 | 783 | 326 | 0 | 0 | 160 | 173 | 177 | 1565 | 238 | 0 |
+| lognormal | lan | 1 Mbit/s | flood | shared-fit | 49826 | 27 | 40 | 46 | 51 | 127 | 309 | 311 | 44 / 904 | 29875 | 46 | 0 | 0 | 5066 | 20624 | 30624 | 1859 | 237 | 0 |
+| lognormal | lte-driving | as is | none | terminal | 47592 | 97 | 157 | 396 | 0 | - | - | - | 0 / 0 | 0 | - | 2234 | 0 | - | - | - | 247 | 232 | 0 |
+| lognormal | lte-driving | as is | none | separate | 47592 | 97 | 156 | 399 | 0 | - | - | - | 0 / 0 | 0 | - | 2234 | 0 | - | - | - | 249 | 233 | 0 |
+| lognormal | lte-driving | as is | none | separate-paced | 47592 | 97 | 156 | 396 | 0 | - | - | - | 0 / 0 | 0 | - | 2234 | 0 | - | - | - | 249 | 234 | 0 |
+| lognormal | lte-driving | as is | none | shared-nofit | 47592 | 97 | 157 | 398 | 0 | - | - | - | 0 / 0 | 0 | - | 2234 | 0 | - | - | - | 247 | 232 | 0 |
+| lognormal | lte-driving | as is | none | shared-fit | 47592 | 97 | 156 | 399 | 0 | - | - | - | 0 / 0 | 0 | - | 2234 | 0 | - | - | - | 247 | 232 | 0 |
+| lognormal | lte-driving | as is | progress | separate | 47592 | 97 | 157 | 411 | 0 | - | - | - | 0 / 0 | 0 | - | 2234 | 0 | 39 | 101 | 4943 | 278 | 252 | 0 |
+| lognormal | lte-driving | as is | progress | separate-paced | 47592 | 97 | 158 | 421 | 0 | - | - | - | 0 / 0 | 0 | - | 2234 | 0 | 39 | 102 | 4943 | 278 | 252 | 0 |
+| lognormal | lte-driving | as is | progress | shared-nofit | 47592 | 97 | 157 | 414 | 0 | - | - | - | 0 / 0 | 0 | - | 2234 | 0 | 51 | 126 | 4788 | 256 | 235 | 0 |
+| lognormal | lte-driving | as is | progress | shared-fit | 47592 | 97 | 157 | 411 | 0 | - | - | - | 0 / 0 | 0 | - | 2234 | 0 | 51 | 126 | 4788 | 256 | 235 | 0 |
+| lognormal | lte-driving | as is | list | separate | 47592 | 97 | 160 | 428 | 4111 | 98 | 288 | 1527 | 3064 / 5894 | 4341 | 1516 | 2234 | 0 | 43 | 107 | 6037 | 402 | 234 | 0 |
+| lognormal | lte-driving | as is | list | separate-paced | 47592 | 97 | 158 | 417 | 5424 | 97 | 233 | 1280 | 3511 / 5894 | 5652 | 1239 | 2234 | 0 | 100 | 143 | 6037 | 396 | 235 | 0 |
+| lognormal | lte-driving | as is | list | shared-nofit | 47592 | 97 | 173 | 435 | 1884 | 142 | 519 | 2036 | 1704 / 5893 | 2428 | 1905 | 2234 | 0 | 55 | 149 | 6037 | 408 | 232 | 0 |
+| lognormal | lte-driving | as is | list | shared-fit | 47592 | 92 | 157 | 415 | 81 | 150 | 1556 | 1876 | 67 / 2284 | 41937 | 420 | 2234 | 0 | 3718 | 19853 | 29612 | 329 | 233 | 0 |
+| lognormal | lte-driving | as is | large | separate | 47592 | 97 | 168 | 436 | 944 | 101 | 323 | 464 | 667 / 1190 | 998 | 458 | 2234 | 0 | 60 | 232 | 2606 | 504 | 234 | 0 |
+| lognormal | lte-driving | as is | large | separate-paced | 47592 | 97 | 161 | 435 | 2067 | 97 | 179 | 516 | 845 / 1190 | 2122 | 516 | 2234 | 0 | 299 | 338 | 2631 | 400 | 234 | 0 |
+| lognormal | lte-driving | as is | large | shared-nofit | 47592 | 97 | 171 | 455 | 498 | 156 | 417 | 1203 | 421 / 1190 | 606 | 1092 | 2234 | 0 | 70 | 236 | 2606 | 420 | 232 | 0 |
+| lognormal | lte-driving | as is | large | shared-fit | 47592 | 94 | 160 | 426 | 38 | 157 | 1314 | 1876 | 30 / 942 | 26600 | 454 | 2234 | 0 | 3918 | 19774 | 29996 | 399 | 232 | 0 |
+| lognormal | lte-driving | as is | hostile | separate | 47592 | 98 | 226 | 543 | 46388 | 98 | 197 | 477 | 32874 / 58867 | 47592 | 543 | 2234 | 0 | 159 | 569 | 7332 | 5801 | 254 | 0 |
+| lognormal | lte-driving | as is | hostile | separate-paced | 47592 | 97 | 171 | 447 | 43349 | 97 | 155 | 377 | 17376 / 24769 | 47592 | 447 | 2234 | 0 | 539 | 818 | 7950 | 2847 | 248 | 0 |
+| lognormal | lte-driving | as is | hostile | shared-nofit | 47592 | 155 | 352 | 667 | 36665 | 166 | 357 | 657 | 33145 / 93150 | 47592 | 667 | 2234 | 0 | 120 | 471 | 7704 | 8478 | 235 | 0 |
+| lognormal | lte-driving | as is | hostile | shared-fit | 47592 | 91 | 162 | 434 | 149 | 150 | 1117 | 1719 | 125 / 3147 | 47592 | 434 | 2234 | 0 | 4096 | 20423 | 30213 | 815 | 233 | 0 |
+| lognormal | lte-driving | as is | flood | terminal | 47592 | 98 | 160 | 414 | 0 | - | - | - | 0 / 0 | 0 | - | 2234 | 0 | - | - | - | 736 | 235 | 0 |
+| lognormal | lte-driving | as is | flood | separate | 47592 | 98 | 170 | 458 | 947 | 103 | 348 | 499 | 668 / 1190 | 1000 | 498 | 2234 | 0 | 60 | 232 | 2631 | 991 | 238 | 0 |
+| lognormal | lte-driving | as is | flood | separate-paced | 47592 | 98 | 164 | 436 | 2074 | 98 | 207 | 516 | 847 / 1190 | 2126 | 516 | 2234 | 0 | 300 | 338 | 2690 | 888 | 238 | 0 |
+| lognormal | lte-driving | as is | flood | shared-nofit | 47592 | 98 | 173 | 455 | 509 | 158 | 442 | 1106 | 430 / 1190 | 629 | 1092 | 2234 | 0 | 75 | 262 | 2631 | 902 | 235 | 0 |
+| lognormal | lte-driving | as is | flood | shared-fit | 47592 | 96 | 160 | 425 | 47 | 156 | 363 | 547 | 42 / 889 | 29986 | 491 | 2234 | 0 | 5206 | 20951 | 30557 | 887 | 236 | 0 |
+| lognormal | lte-driving | 1 Mbit/s | none | terminal | 47592 | 99 | 160 | 398 | 0 | - | - | - | 0 / 0 | 0 | - | 2234 | 0 | - | - | - | 247 | 232 | 0 |
+| lognormal | lte-driving | 1 Mbit/s | none | separate | 47592 | 99 | 160 | 399 | 0 | - | - | - | 0 / 0 | 0 | - | 2234 | 0 | - | - | - | 249 | 233 | 0 |
+| lognormal | lte-driving | 1 Mbit/s | none | separate-paced | 47592 | 99 | 160 | 403 | 0 | - | - | - | 0 / 0 | 0 | - | 2234 | 0 | - | - | - | 249 | 234 | 0 |
+| lognormal | lte-driving | 1 Mbit/s | none | shared-nofit | 47592 | 99 | 160 | 396 | 0 | - | - | - | 0 / 0 | 0 | - | 2234 | 0 | - | - | - | 247 | 232 | 0 |
+| lognormal | lte-driving | 1 Mbit/s | none | shared-fit | 47592 | 99 | 160 | 398 | 0 | - | - | - | 0 / 0 | 0 | - | 2234 | 0 | - | - | - | 247 | 232 | 0 |
+| lognormal | lte-driving | 1 Mbit/s | progress | separate | 47592 | 99 | 161 | 413 | 0 | - | - | - | 0 / 0 | 0 | - | 2234 | 0 | 41 | 104 | 4943 | 279 | 252 | 0 |
+| lognormal | lte-driving | 1 Mbit/s | progress | separate-paced | 47592 | 99 | 160 | 416 | 0 | - | - | - | 0 / 0 | 0 | - | 2234 | 0 | 41 | 104 | 4943 | 278 | 252 | 0 |
+| lognormal | lte-driving | 1 Mbit/s | progress | shared-nofit | 47592 | 100 | 161 | 416 | 0 | - | - | - | 0 / 0 | 0 | - | 2234 | 0 | 53 | 129 | 4788 | 256 | 235 | 0 |
+| lognormal | lte-driving | 1 Mbit/s | progress | shared-fit | 47592 | 100 | 162 | 417 | 0 | - | - | - | 0 / 0 | 0 | - | 2234 | 0 | 53 | 128 | 4788 | 256 | 235 | 0 |
+| lognormal | lte-driving | 1 Mbit/s | list | separate | 47592 | 99 | 163 | 431 | 4858 | 100 | 254 | 1360 | 3343 / 5893 | 5104 | 1295 | 2234 | 0 | 76 | 125 | 6037 | 405 | 234 | 0 |
+| lognormal | lte-driving | 1 Mbit/s | list | separate-paced | 47592 | 99 | 162 | 416 | 5585 | 100 | 240 | 1255 | 3548 / 5892 | 5823 | 1205 | 2234 | 0 | 105 | 161 | 6037 | 397 | 234 | 0 |
+| lognormal | lte-driving | 1 Mbit/s | list | shared-nofit | 47592 | 100 | 190 | 434 | 2582 | 163 | 441 | 2044 | 2236 / 5894 | 3125 | 1969 | 2234 | 0 | 88 | 200 | 6037 | 413 | 232 | 0 |
+| lognormal | lte-driving | 1 Mbit/s | list | shared-fit | 47592 | 94 | 161 | 417 | 108 | 165 | 1422 | 1869 | 89 / 2282 | 41942 | 421 | 2234 | 0 | 3767 | 19899 | 29620 | 334 | 232 | 0 |
+| lognormal | lte-driving | 1 Mbit/s | large | separate | 47592 | 100 | 253 | 458 | 1516 | 282 | 372 | 478 | 797 / 1190 | 1566 | 469 | 2234 | 0 | 181 | 264 | 2606 | 623 | 235 | 7176 |
+| lognormal | lte-driving | 1 Mbit/s | large | separate-paced | 47592 | 99 | 164 | 442 | 2127 | 102 | 184 | 516 | 847 / 1190 | 2179 | 498 | 2234 | 0 | 310 | 347 | 2631 | 404 | 234 | 0 |
+| lognormal | lte-driving | 1 Mbit/s | large | shared-nofit | 47592 | 100 | 215 | 476 | 1045 | 233 | 428 | 969 | 709 / 1190 | 1153 | 714 | 2234 | 0 | 195 | 274 | 2606 | 465 | 232 | 1030 |
+| lognormal | lte-driving | 1 Mbit/s | large | shared-fit | 47592 | 96 | 164 | 431 | 95 | 240 | 1314 | 1771 | 63 / 939 | 26622 | 449 | 2234 | 0 | 3967 | 19922 | 30102 | 456 | 232 | 487 |
+| lognormal | lte-driving | 1 Mbit/s | hostile | separate | 47592 | 154 | 300 | 603 | 41169 | 140 | 280 | 565 | 20117 / 29906 | 47592 | 603 | 2234 | 0 | 401 | 742 | 7925 | 4310 | 253 | 1191 |
+| lognormal | lte-driving | 1 Mbit/s | hostile | separate-paced | 47592 | 101 | 176 | 459 | 42834 | 101 | 163 | 394 | 16752 / 23831 | 47592 | 459 | 2234 | 0 | 559 | 844 | 8064 | 2816 | 248 | 0 |
+| lognormal | lte-driving | 1 Mbit/s | hostile | shared-nofit | 47592 | 345 | 479 | 796 | 42046 | 357 | 478 | 754 | 28189 / 44911 | 47592 | 796 | 2234 | 0 | 315 | 616 | 7906 | 4514 | 235 | 1049 |
+| lognormal | lte-driving | 1 Mbit/s | hostile | shared-fit | 47592 | 95 | 182 | 431 | 380 | 227 | 1139 | 1869 | 270 / 3139 | 47592 | 431 | 2234 | 0 | 4214 | 20554 | 30328 | 1062 | 234 | 2766 |
+| lognormal | lte-driving | 1 Mbit/s | flood | terminal | 47592 | 106 | 169 | 422 | 0 | - | - | - | 0 / 0 | 0 | - | 2234 | 0 | - | - | - | 725 | 235 | 0 |
+| lognormal | lte-driving | 1 Mbit/s | flood | separate | 47592 | 107 | 263 | 468 | 1520 | 293 | 383 | 494 | 799 / 1190 | 1570 | 492 | 2234 | 0 | 182 | 264 | 2631 | 1077 | 238 | 8455 |
+| lognormal | lte-driving | 1 Mbit/s | flood | separate-paced | 47592 | 106 | 174 | 449 | 2129 | 107 | 211 | 509 | 848 / 1190 | 2180 | 504 | 2234 | 0 | 310 | 347 | 2690 | 879 | 237 | 0 |
+| lognormal | lte-driving | 1 Mbit/s | flood | shared-nofit | 47592 | 107 | 220 | 482 | 1086 | 245 | 448 | 1086 | 724 / 1190 | 1205 | 1072 | 2234 | 0 | 203 | 317 | 2631 | 929 | 235 | 379 |
+| lognormal | lte-driving | 1 Mbit/s | flood | shared-fit | 47592 | 104 | 171 | 436 | 90 | 193 | 390 | 446 | 69 / 881 | 30307 | 505 | 2234 | 0 | 5380 | 21352 | 32495 | 936 | 235 | 357 |
+| lognormal | hotel-wifi-calm | as is | none | terminal | 49239 | 75 | 111 | 233 | 0 | - | - | - | 0 / 0 | 0 | - | 587 | 0 | - | - | - | 248 | 232 | 0 |
+| lognormal | hotel-wifi-calm | as is | none | separate | 49239 | 75 | 112 | 228 | 0 | - | - | - | 0 / 0 | 0 | - | 587 | 0 | - | - | - | 250 | 233 | 0 |
+| lognormal | hotel-wifi-calm | as is | none | separate-paced | 49239 | 75 | 111 | 233 | 0 | - | - | - | 0 / 0 | 0 | - | 587 | 0 | - | - | - | 250 | 233 | 0 |
+| lognormal | hotel-wifi-calm | as is | none | shared-nofit | 49239 | 75 | 112 | 241 | 0 | - | - | - | 0 / 0 | 0 | - | 587 | 0 | - | - | - | 248 | 232 | 0 |
+| lognormal | hotel-wifi-calm | as is | none | shared-fit | 49239 | 75 | 112 | 236 | 0 | - | - | - | 0 / 0 | 0 | - | 587 | 0 | - | - | - | 248 | 232 | 0 |
+| lognormal | hotel-wifi-calm | as is | progress | separate | 49239 | 75 | 113 | 240 | 0 | - | - | - | 0 / 0 | 0 | - | 587 | 0 | 30 | 57 | 457 | 282 | 253 | 0 |
+| lognormal | hotel-wifi-calm | as is | progress | separate-paced | 49239 | 75 | 112 | 231 | 0 | - | - | - | 0 / 0 | 0 | - | 587 | 0 | 30 | 56 | 479 | 282 | 252 | 0 |
+| lognormal | hotel-wifi-calm | as is | progress | shared-nofit | 49239 | 75 | 112 | 238 | 0 | - | - | - | 0 / 0 | 0 | - | 587 | 0 | 40 | 69 | 415 | 256 | 235 | 0 |
+| lognormal | hotel-wifi-calm | as is | progress | shared-fit | 49239 | 75 | 113 | 241 | 0 | - | - | - | 0 / 0 | 0 | - | 587 | 0 | 40 | 68 | 438 | 256 | 235 | 0 |
+| lognormal | hotel-wifi-calm | as is | list | separate | 49239 | 75 | 112 | 239 | 4243 | 75 | 123 | 288 | 3045 / 5957 | 4419 | 285 | 587 | 0 | 39 | 294 | 960 | 395 | 234 | 0 |
+| lognormal | hotel-wifi-calm | as is | list | separate-paced | 49239 | 75 | 112 | 233 | 5633 | 75 | 119 | 262 | 3521 / 5958 | 5795 | 258 | 587 | 0 | 91 | 370 | 1147 | 393 | 234 | 0 |
+| lognormal | hotel-wifi-calm | as is | list | shared-nofit | 49239 | 75 | 121 | 272 | 1704 | 116 | 520 | 1069 | 1427 / 5958 | 2140 | 962 | 587 | 0 | 49 | 223 | 1079 | 392 | 232 | 0 |
+| lognormal | hotel-wifi-calm | as is | list | shared-fit | 49239 | 69 | 107 | 226 | 87 | 129 | 987 | 1227 | 57 / 2308 | 43218 | 226 | 587 | 0 | 3640 | 19808 | 29629 | 316 | 232 | 0 |
+| lognormal | hotel-wifi-calm | as is | large | separate | 49239 | 75 | 112 | 230 | 920 | 78 | 133 | 380 | 653 / 1190 | 956 | 369 | 587 | 0 | 49 | 159 | 1037 | 482 | 234 | 0 |
+| lognormal | hotel-wifi-calm | as is | large | separate-paced | 49239 | 75 | 112 | 235 | 2339 | 76 | 125 | 338 | 885 / 1190 | 2382 | 331 | 587 | 0 | 292 | 630 | 1547 | 393 | 234 | 0 |
+| lognormal | hotel-wifi-calm | as is | large | shared-nofit | 49239 | 75 | 114 | 253 | 518 | 136 | 704 | 1173 | 372 / 1190 | 626 | 1161 | 587 | 0 | 61 | 277 | 1580 | 394 | 232 | 0 |
+| lognormal | hotel-wifi-calm | as is | large | shared-fit | 49239 | 71 | 110 | 231 | 41 | 196 | 763 | 983 | 27 / 936 | 27836 | 226 | 587 | 0 | 4012 | 19952 | 30425 | 366 | 232 | 0 |
+| lognormal | hotel-wifi-calm | as is | hostile | separate | 49239 | 76 | 116 | 241 | 48490 | 76 | 116 | 240 | 32876 / 61645 | 49239 | 241 | 587 | 0 | 156 | 432 | 928 | 8060 | 254 | 0 |
+| lognormal | hotel-wifi-calm | as is | hostile | separate-paced | 49239 | 76 | 114 | 239 | 46885 | 76 | 114 | 237 | 17832 / 25239 | 49239 | 239 | 587 | 0 | 556 | 992 | 1848 | 3095 | 247 | 0 |
+| lognormal | hotel-wifi-calm | as is | hostile | shared-nofit | 49239 | 139 | 442 | 832 | 37529 | 156 | 486 | 906 | 29535 / 94972 | 49239 | 832 | 587 | 0 | 117 | 431 | 1460 | 9968 | 235 | 0 |
+| lognormal | hotel-wifi-calm | as is | hostile | shared-fit | 49239 | 68 | 107 | 233 | 178 | 145 | 1530 | 2384 | 114 / 3216 | 49239 | 233 | 587 | 0 | 4003 | 20308 | 30005 | 764 | 233 | 0 |
+| lognormal | hotel-wifi-calm | as is | flood | terminal | 49239 | 76 | 113 | 244 | 0 | - | - | - | 0 / 0 | 0 | - | 587 | 0 | - | - | - | 808 | 236 | 0 |
+| lognormal | hotel-wifi-calm | as is | flood | separate | 49239 | 76 | 113 | 245 | 963 | 78 | 130 | 368 | 646 / 1190 | 1000 | 368 | 587 | 0 | 50 | 166 | 1057 | 1046 | 238 | 0 |
+| lognormal | hotel-wifi-calm | as is | flood | separate-paced | 49239 | 76 | 113 | 245 | 2322 | 78 | 122 | 286 | 881 / 1190 | 2358 | 276 | 587 | 0 | 292 | 629 | 1978 | 953 | 238 | 0 |
+| lognormal | hotel-wifi-calm | as is | flood | shared-nofit | 49239 | 76 | 117 | 271 | 558 | 143 | 1013 | 2547 | 380 / 1190 | 668 | 2302 | 587 | 0 | 63 | 299 | 1832 | 957 | 236 | 0 |
+| lognormal | hotel-wifi-calm | as is | flood | shared-fit | 49239 | 74 | 111 | 248 | 92 | 362 | 3082 | 3386 | 40 / 890 | 30866 | 251 | 587 | 0 | 5195 | 21169 | 32333 | 958 | 236 | 0 |
+| lognormal | hotel-wifi-calm | 1 Mbit/s | none | terminal | 49239 | 76 | 114 | 241 | 0 | - | - | - | 0 / 0 | 0 | - | 587 | 0 | - | - | - | 249 | 232 | 0 |
+| lognormal | hotel-wifi-calm | 1 Mbit/s | none | separate | 49239 | 76 | 114 | 236 | 0 | - | - | - | 0 / 0 | 0 | - | 587 | 0 | - | - | - | 250 | 233 | 0 |
+| lognormal | hotel-wifi-calm | 1 Mbit/s | none | separate-paced | 49239 | 76 | 114 | 239 | 0 | - | - | - | 0 / 0 | 0 | - | 587 | 0 | - | - | - | 250 | 233 | 0 |
+| lognormal | hotel-wifi-calm | 1 Mbit/s | none | shared-nofit | 49239 | 76 | 113 | 229 | 0 | - | - | - | 0 / 0 | 0 | - | 587 | 0 | - | - | - | 248 | 232 | 0 |
+| lognormal | hotel-wifi-calm | 1 Mbit/s | none | shared-fit | 49239 | 76 | 114 | 243 | 0 | - | - | - | 0 / 0 | 0 | - | 587 | 0 | - | - | - | 248 | 232 | 0 |
+| lognormal | hotel-wifi-calm | 1 Mbit/s | progress | separate | 49239 | 77 | 114 | 237 | 0 | - | - | - | 0 / 0 | 0 | - | 587 | 0 | 31 | 57 | 433 | 282 | 252 | 0 |
+| lognormal | hotel-wifi-calm | 1 Mbit/s | progress | separate-paced | 49239 | 77 | 114 | 236 | 0 | - | - | - | 0 / 0 | 0 | - | 587 | 0 | 32 | 57 | 481 | 282 | 252 | 0 |
+| lognormal | hotel-wifi-calm | 1 Mbit/s | progress | shared-nofit | 49239 | 77 | 115 | 247 | 0 | - | - | - | 0 / 0 | 0 | - | 587 | 0 | 41 | 69 | 390 | 256 | 235 | 0 |
+| lognormal | hotel-wifi-calm | 1 Mbit/s | progress | shared-fit | 49239 | 77 | 114 | 246 | 0 | - | - | - | 0 / 0 | 0 | - | 587 | 0 | 41 | 69 | 418 | 256 | 235 | 0 |
+| lognormal | hotel-wifi-calm | 1 Mbit/s | list | separate | 49239 | 77 | 115 | 236 | 4948 | 79 | 126 | 281 | 3318 / 5956 | 5134 | 280 | 587 | 0 | 67 | 304 | 638 | 395 | 234 | 0 |
+| lognormal | hotel-wifi-calm | 1 Mbit/s | list | separate-paced | 49239 | 77 | 115 | 236 | 5767 | 78 | 127 | 280 | 3552 / 5958 | 5951 | 275 | 587 | 0 | 96 | 378 | 1207 | 394 | 234 | 0 |
+| lognormal | hotel-wifi-calm | 1 Mbit/s | list | shared-nofit | 49239 | 78 | 133 | 296 | 2441 | 131 | 477 | 1243 | 2008 / 5957 | 2889 | 1117 | 587 | 0 | 79 | 261 | 1347 | 398 | 232 | 0 |
+| lognormal | hotel-wifi-calm | 1 Mbit/s | list | shared-fit | 49239 | 71 | 109 | 236 | 117 | 141 | 1066 | 1370 | 83 / 2309 | 43256 | 236 | 587 | 0 | 3669 | 19874 | 29725 | 321 | 232 | 0 |
+| lognormal | hotel-wifi-calm | 1 Mbit/s | large | separate | 49239 | 77 | 198 | 319 | 1588 | 279 | 355 | 491 | 825 / 1190 | 1631 | 497 | 587 | 0 | 173 | 305 | 1165 | 615 | 235 | 11951 |
+| lognormal | hotel-wifi-calm | 1 Mbit/s | large | separate-paced | 49239 | 77 | 114 | 240 | 2398 | 81 | 126 | 316 | 890 / 1190 | 2438 | 316 | 587 | 0 | 301 | 641 | 2491 | 399 | 234 | 0 |
+| lognormal | hotel-wifi-calm | 1 Mbit/s | large | shared-nofit | 49239 | 77 | 139 | 335 | 1200 | 223 | 883 | 1871 | 698 / 1190 | 1310 | 1823 | 587 | 0 | 185 | 469 | 1856 | 435 | 232 | 953 |
+| lognormal | hotel-wifi-calm | 1 Mbit/s | large | shared-fit | 49239 | 73 | 112 | 248 | 133 | 286 | 1609 | 2248 | 65 / 937 | 27837 | 252 | 587 | 0 | 4095 | 19894 | 30479 | 430 | 232 | 575 |
+| lognormal | hotel-wifi-calm | 1 Mbit/s | hostile | separate | 49239 | 165 | 320 | 393 | 46582 | 159 | 311 | 386 | 17342 / 25169 | 49239 | 393 | 587 | 0 | 617 | 1322 | 1725 | 4967 | 250 | 20744 |
+| lognormal | hotel-wifi-calm | 1 Mbit/s | hostile | separate-paced | 49239 | 81 | 119 | 245 | 46252 | 81 | 119 | 243 | 17273 / 24341 | 49239 | 245 | 587 | 0 | 576 | 1020 | 1860 | 3020 | 248 | 0 |
+| lognormal | hotel-wifi-calm | 1 Mbit/s | hostile | shared-nofit | 49239 | 366 | 989 | 1539 | 44072 | 377 | 1020 | 1572 | 24480 / 39029 | 49239 | 1539 | 587 | 0 | 360 | 1177 | 2098 | 4714 | 235 | 7854 |
+| lognormal | hotel-wifi-calm | 1 Mbit/s | hostile | shared-fit | 49239 | 71 | 123 | 259 | 436 | 226 | 1088 | 2717 | 266 / 3198 | 49239 | 259 | 587 | 0 | 4173 | 20478 | 30110 | 1054 | 234 | 5060 |
+| lognormal | hotel-wifi-calm | 1 Mbit/s | flood | terminal | 49239 | 82 | 119 | 249 | 0 | - | - | - | 0 / 0 | 0 | - | 587 | 0 | - | - | - | 788 | 236 | 0 |
+| lognormal | hotel-wifi-calm | 1 Mbit/s | flood | separate | 49239 | 84 | 208 | 321 | 1593 | 285 | 353 | 428 | 817 / 1190 | 1640 | 428 | 587 | 0 | 173 | 306 | 1171 | 1134 | 239 | 13614 |
+| lognormal | hotel-wifi-calm | 1 Mbit/s | flood | separate-paced | 49239 | 83 | 119 | 239 | 2366 | 86 | 131 | 294 | 883 / 1190 | 2418 | 294 | 587 | 0 | 301 | 629 | 1875 | 937 | 238 | 0 |
+| lognormal | hotel-wifi-calm | 1 Mbit/s | flood | shared-nofit | 49239 | 84 | 144 | 360 | 1294 | 234 | 937 | 1805 | 726 / 1190 | 1393 | 1774 | 587 | 0 | 195 | 498 | 1925 | 975 | 236 | 775 |
+| lognormal | hotel-wifi-calm | 1 Mbit/s | flood | shared-fit | 49239 | 80 | 118 | 254 | 143 | 290 | 2536 | 3175 | 69 / 887 | 31042 | 259 | 587 | 0 | 5351 | 21071 | 30802 | 992 | 236 | 1408 |
+| lognormal | train-calm | as is | none | terminal | 46211 | 138 | 221 | 479 | 0 | - | - | - | 0 / 0 | 0 | - | 3615 | 0 | - | - | - | 237 | 232 | 0 |
+| lognormal | train-calm | as is | none | separate | 46211 | 138 | 221 | 470 | 0 | - | - | - | 0 / 0 | 0 | - | 3615 | 0 | - | - | - | 239 | 233 | 0 |
+| lognormal | train-calm | as is | none | separate-paced | 46211 | 138 | 220 | 455 | 0 | - | - | - | 0 / 0 | 0 | - | 3615 | 0 | - | - | - | 239 | 233 | 0 |
+| lognormal | train-calm | as is | none | shared-nofit | 46211 | 138 | 220 | 458 | 0 | - | - | - | 0 / 0 | 0 | - | 3615 | 0 | - | - | - | 237 | 232 | 0 |
+| lognormal | train-calm | as is | none | shared-fit | 46211 | 138 | 221 | 468 | 0 | - | - | - | 0 / 0 | 0 | - | 3615 | 0 | - | - | - | 237 | 232 | 0 |
+| lognormal | train-calm | as is | progress | separate | 46211 | 139 | 222 | 470 | 0 | - | - | - | 0 / 0 | 0 | - | 3615 | 0 | 61 | 2075 | 16446 | 269 | 251 | 0 |
+| lognormal | train-calm | as is | progress | separate-paced | 46211 | 139 | 222 | 486 | 0 | - | - | - | 0 / 0 | 0 | - | 3615 | 0 | 61 | 1874 | 15705 | 269 | 251 | 0 |
+| lognormal | train-calm | as is | progress | shared-nofit | 46211 | 140 | 227 | 498 | 0 | - | - | - | 0 / 0 | 0 | - | 3615 | 0 | 74 | 1946 | 16186 | 247 | 235 | 0 |
+| lognormal | train-calm | as is | progress | shared-fit | 46211 | 140 | 225 | 491 | 0 | - | - | - | 0 / 0 | 0 | - | 3615 | 0 | 73 | 1936 | 16336 | 247 | 235 | 0 |
+| lognormal | train-calm | as is | list | separate | 46211 | 138 | 222 | 477 | 5961 | 142 | 342 | 628 | 3368 / 5734 | 6156 | 626 | 3615 | 0 | 76 | 2081 | 15740 | 437 | 234 | 0 |
+| lognormal | train-calm | as is | list | separate-paced | 46211 | 138 | 223 | 484 | 7243 | 141 | 347 | 657 | 3628 / 5736 | 7427 | 643 | 3615 | 0 | 123 | 2183 | 15925 | 415 | 235 | 0 |
+| lognormal | train-calm | as is | list | shared-nofit | 46211 | 140 | 313 | 1041 | 3709 | 230 | 1694 | 2916 | 2396 / 5748 | 4289 | 2841 | 3615 | 0 | 90 | 2430 | 16370 | 426 | 233 | 0 |
+| lognormal | train-calm | as is | list | shared-fit | 46211 | 133 | 221 | 496 | 239 | 297 | 2279 | 3655 | 116 / 2260 | 40757 | 495 | 3615 | 0 | 4036 | 22244 | 33481 | 352 | 233 | 0 |
+| lognormal | train-calm | as is | large | separate | 46211 | 138 | 221 | 470 | 1406 | 150 | 444 | 863 | 728 / 1183 | 1438 | 863 | 3615 | 0 | 93 | 1881 | 12522 | 603 | 234 | 0 |
+| lognormal | train-calm | as is | large | separate-paced | 46211 | 138 | 222 | 465 | 2707 | 144 | 395 | 784 | 865 / 1177 | 2746 | 784 | 3615 | 0 | 325 | 2637 | 14176 | 440 | 234 | 0 |
+| lognormal | train-calm | as is | large | shared-nofit | 46211 | 138 | 239 | 608 | 1006 | 254 | 1915 | 3586 | 571 / 1184 | 1129 | 3440 | 3615 | 0 | 110 | 2201 | 14095 | 447 | 232 | 0 |
+| lognormal | train-calm | as is | large | shared-fit | 46211 | 135 | 221 | 488 | 166 | 420 | 2130 | 3238 | 64 / 943 | 25862 | 510 | 3615 | 0 | 4108 | 21265 | 33552 | 475 | 232 | 0 |
+| lognormal | train-calm | as is | hostile | separate | 46211 | 143 | 231 | 490 | 44873 | 142 | 229 | 487 | 24882 / 40660 | 46211 | 490 | 3615 | 0 | 247 | 2406 | 16657 | 5651 | 248 | 0 |
+| lognormal | train-calm | as is | hostile | separate-paced | 46211 | 142 | 225 | 471 | 41473 | 142 | 228 | 477 | 14095 / 19866 | 46211 | 471 | 3615 | 0 | 644 | 3585 | 16952 | 2804 | 247 | 0 |
+| lognormal | train-calm | as is | hostile | shared-nofit | 46211 | 243 | 885 | 2319 | 36880 | 260 | 1061 | 2509 | 26275 / 55821 | 46211 | 2319 | 3615 | 0 | 201 | 2885 | 16487 | 6068 | 235 | 0 |
+| lognormal | train-calm | as is | hostile | shared-fit | 46211 | 133 | 223 | 532 | 442 | 392 | 1955 | 2816 | 208 / 3115 | 46211 | 532 | 3615 | 0 | 4339 | 22742 | 34038 | 1032 | 233 | 0 |
+| lognormal | train-calm | as is | flood | terminal | 46211 | 141 | 222 | 497 | 0 | - | - | - | 0 / 0 | 0 | - | 3615 | 0 | - | - | - | 626 | 235 | 0 |
+| lognormal | train-calm | as is | flood | separate | 46211 | 141 | 224 | 497 | 1436 | 150 | 451 | 799 | 723 / 1182 | 1471 | 798 | 3615 | 0 | 94 | 2099 | 18103 | 990 | 237 | 0 |
+| lognormal | train-calm | as is | flood | separate-paced | 46211 | 141 | 226 | 506 | 2693 | 147 | 395 | 842 | 868 / 1179 | 2740 | 842 | 3615 | 0 | 324 | 2579 | 14196 | 826 | 237 | 0 |
+| lognormal | train-calm | as is | flood | shared-nofit | 46211 | 142 | 250 | 674 | 1011 | 263 | 1728 | 2822 | 554 / 1185 | 1148 | 2784 | 3615 | 0 | 113 | 2186 | 14092 | 835 | 235 | 0 |
+| lognormal | train-calm | as is | flood | shared-fit | 46211 | 139 | 222 | 528 | 181 | 402 | 1490 | 2027 | 71 / 893 | 29065 | 543 | 3615 | 0 | 5495 | 23344 | 33789 | 828 | 235 | 0 |
+| lognormal | train-calm | 1 Mbit/s | none | terminal | 46211 | 140 | 222 | 470 | 0 | - | - | - | 0 / 0 | 0 | - | 3615 | 0 | - | - | - | 237 | 232 | 0 |
+| lognormal | train-calm | 1 Mbit/s | none | separate | 46211 | 140 | 221 | 465 | 0 | - | - | - | 0 / 0 | 0 | - | 3615 | 0 | - | - | - | 239 | 233 | 0 |
+| lognormal | train-calm | 1 Mbit/s | none | separate-paced | 46211 | 140 | 222 | 463 | 0 | - | - | - | 0 / 0 | 0 | - | 3615 | 0 | - | - | - | 239 | 233 | 0 |
+| lognormal | train-calm | 1 Mbit/s | none | shared-nofit | 46211 | 140 | 221 | 469 | 0 | - | - | - | 0 / 0 | 0 | - | 3615 | 0 | - | - | - | 237 | 232 | 0 |
+| lognormal | train-calm | 1 Mbit/s | none | shared-fit | 46211 | 140 | 223 | 467 | 0 | - | - | - | 0 / 0 | 0 | - | 3615 | 0 | - | - | - | 237 | 232 | 0 |
+| lognormal | train-calm | 1 Mbit/s | progress | separate | 46211 | 141 | 223 | 471 | 0 | - | - | - | 0 / 0 | 0 | - | 3615 | 0 | 62 | 1878 | 15725 | 269 | 251 | 0 |
+| lognormal | train-calm | 1 Mbit/s | progress | separate-paced | 46211 | 141 | 224 | 485 | 0 | - | - | - | 0 / 0 | 0 | - | 3615 | 0 | 62 | 1869 | 15739 | 269 | 251 | 0 |
+| lognormal | train-calm | 1 Mbit/s | progress | shared-nofit | 46211 | 142 | 229 | 498 | 0 | - | - | - | 0 / 0 | 0 | - | 3615 | 0 | 74 | 1937 | 16353 | 247 | 235 | 0 |
+| lognormal | train-calm | 1 Mbit/s | progress | shared-fit | 46211 | 142 | 227 | 480 | 0 | - | - | - | 0 / 0 | 0 | - | 3615 | 0 | 74 | 1945 | 16279 | 247 | 235 | 0 |
+| lognormal | train-calm | 1 Mbit/s | list | separate | 46211 | 141 | 223 | 458 | 6546 | 149 | 327 | 606 | 3520 / 5736 | 6770 | 600 | 3615 | 0 | 102 | 2158 | 15642 | 503 | 236 | 0 |
+| lognormal | train-calm | 1 Mbit/s | list | separate-paced | 46211 | 140 | 224 | 483 | 7506 | 144 | 329 | 646 | 3686 / 5734 | 7710 | 646 | 3615 | 0 | 130 | 2238 | 16209 | 418 | 234 | 0 |
+| lognormal | train-calm | 1 Mbit/s | list | shared-nofit | 46211 | 144 | 327 | 1041 | 4424 | 246 | 1453 | 2596 | 2739 / 5752 | 5032 | 2513 | 3615 | 0 | 117 | 2413 | 16153 | 437 | 232 | 0 |
+| lognormal | train-calm | 1 Mbit/s | list | shared-fit | 46211 | 136 | 222 | 495 | 299 | 294 | 1111 | 1347 | 150 / 2263 | 40749 | 491 | 3615 | 0 | 4007 | 22171 | 33368 | 365 | 233 | 0 |
+| lognormal | train-calm | 1 Mbit/s | large | separate | 46211 | 143 | 308 | 487 | 1966 | 303 | 501 | 788 | 826 / 1180 | 1995 | 788 | 3615 | 0 | 205 | 2089 | 12391 | 672 | 234 | 3697 |
+| lognormal | train-calm | 1 Mbit/s | large | separate-paced | 46211 | 140 | 226 | 482 | 2780 | 149 | 377 | 738 | 873 / 1180 | 2822 | 738 | 3615 | 0 | 334 | 2846 | 17960 | 444 | 234 | 0 |
+| lognormal | train-calm | 1 Mbit/s | large | shared-nofit | 46211 | 142 | 299 | 699 | 1633 | 336 | 1581 | 2625 | 751 / 1183 | 1753 | 2582 | 3615 | 0 | 225 | 2360 | 14204 | 474 | 232 | 1607 |
+| lognormal | train-calm | 1 Mbit/s | large | shared-fit | 46211 | 138 | 236 | 539 | 296 | 483 | 2256 | 3386 | 89 / 939 | 26018 | 587 | 3615 | 0 | 4248 | 22522 | 35575 | 521 | 232 | 667 |
+| lognormal | train-calm | 1 Mbit/s | hostile | separate | 46211 | 223 | 397 | 668 | 41826 | 218 | 392 | 675 | 16917 / 24554 | 46211 | 668 | 3615 | 0 | 488 | 2861 | 17031 | 4324 | 250 | 2369 |
+| lognormal | train-calm | 1 Mbit/s | hostile | separate-paced | 46211 | 147 | 235 | 491 | 41121 | 148 | 238 | 498 | 13785 / 19367 | 46211 | 491 | 3615 | 0 | 660 | 3563 | 17144 | 2763 | 246 | 0 |
+| lognormal | train-calm | 1 Mbit/s | hostile | shared-nofit | 46211 | 436 | 1301 | 2909 | 40597 | 452 | 1402 | 3009 | 21359 / 32761 | 46211 | 2909 | 3615 | 0 | 404 | 3473 | 17030 | 3964 | 235 | 1794 |
+| lognormal | train-calm | 1 Mbit/s | hostile | shared-fit | 46211 | 138 | 257 | 652 | 933 | 407 | 2509 | 3869 | 351 / 3087 | 46211 | 652 | 3615 | 0 | 4516 | 23280 | 34535 | 1195 | 234 | 2369 |
+| lognormal | train-calm | 1 Mbit/s | flood | terminal | 46211 | 147 | 230 | 499 | 0 | - | - | - | 0 / 0 | 0 | - | 3615 | 0 | - | - | - | 618 | 235 | 0 |
+| lognormal | train-calm | 1 Mbit/s | flood | separate | 46211 | 151 | 324 | 542 | 1910 | 315 | 463 | 770 | 809 / 1180 | 1954 | 770 | 3615 | 0 | 207 | 2006 | 12397 | 1030 | 238 | 4795 |
+| lognormal | train-calm | 1 Mbit/s | flood | separate-paced | 46211 | 148 | 229 | 516 | 2821 | 156 | 397 | 872 | 873 / 1179 | 2865 | 859 | 3615 | 0 | 334 | 2604 | 17958 | 825 | 237 | 0 |
+| lognormal | train-calm | 1 Mbit/s | flood | shared-nofit | 46211 | 150 | 317 | 766 | 1705 | 348 | 1545 | 2401 | 771 / 1183 | 1813 | 2404 | 3615 | 0 | 236 | 2419 | 13547 | 843 | 235 | 1994 |
+| lognormal | train-calm | 1 Mbit/s | flood | shared-fit | 46211 | 146 | 237 | 543 | 285 | 455 | 2740 | 4937 | 103 / 890 | 29402 | 575 | 3615 | 0 | 5632 | 24070 | 36033 | 866 | 235 | 2983 |
+| lognormal | hsr-calm | as is | none | terminal | 47408 | 163 | 245 | 393 | 0 | - | - | - | 0 / 0 | 0 | - | 2418 | 0 | - | - | - | 244 | 232 | 0 |
+| lognormal | hsr-calm | as is | none | separate | 47408 | 164 | 248 | 390 | 0 | - | - | - | 0 / 0 | 0 | - | 2418 | 0 | - | - | - | 245 | 233 | 0 |
+| lognormal | hsr-calm | as is | none | separate-paced | 47408 | 163 | 247 | 392 | 0 | - | - | - | 0 / 0 | 0 | - | 2418 | 0 | - | - | - | 245 | 233 | 0 |
+| lognormal | hsr-calm | as is | none | shared-nofit | 47408 | 163 | 245 | 385 | 0 | - | - | - | 0 / 0 | 0 | - | 2418 | 0 | - | - | - | 243 | 232 | 0 |
+| lognormal | hsr-calm | as is | none | shared-fit | 47408 | 163 | 245 | 388 | 0 | - | - | - | 0 / 0 | 0 | - | 2418 | 0 | - | - | - | 243 | 232 | 0 |
+| lognormal | hsr-calm | as is | progress | separate | 47408 | 165 | 249 | 393 | 0 | - | - | - | 0 / 0 | 0 | - | 2418 | 0 | 70 | 267 | 5319 | 275 | 252 | 0 |
+| lognormal | hsr-calm | as is | progress | separate-paced | 47408 | 165 | 249 | 387 | 0 | - | - | - | 0 / 0 | 0 | - | 2418 | 0 | 70 | 268 | 5486 | 275 | 252 | 0 |
+| lognormal | hsr-calm | as is | progress | shared-nofit | 47408 | 167 | 250 | 391 | 0 | - | - | - | 0 / 0 | 0 | - | 2418 | 0 | 86 | 257 | 5318 | 253 | 235 | 0 |
+| lognormal | hsr-calm | as is | progress | shared-fit | 47408 | 167 | 250 | 387 | 0 | - | - | - | 0 / 0 | 0 | - | 2418 | 0 | 86 | 258 | 5280 | 253 | 235 | 0 |
+| lognormal | hsr-calm | as is | list | separate | 47408 | 164 | 248 | 391 | 6185 | 166 | 266 | 471 | 3592 / 5881 | 6397 | 471 | 2418 | 0 | 85 | 346 | 5495 | 476 | 235 | 0 |
+| lognormal | hsr-calm | as is | list | separate-paced | 47408 | 164 | 247 | 385 | 7553 | 165 | 262 | 466 | 3821 / 5883 | 7758 | 466 | 2418 | 0 | 133 | 466 | 5891 | 423 | 235 | 0 |
+| lognormal | hsr-calm | as is | list | shared-nofit | 47408 | 167 | 286 | 512 | 3817 | 249 | 602 | 1069 | 2807 / 5882 | 4595 | 1001 | 2418 | 0 | 102 | 451 | 5505 | 423 | 232 | 0 |
+| lognormal | hsr-calm | as is | list | shared-fit | 47408 | 160 | 248 | 409 | 288 | 280 | 1053 | 1531 | 164 / 2299 | 41810 | 411 | 2418 | 0 | 3807 | 19796 | 30738 | 362 | 232 | 0 |
+| lognormal | hsr-calm | as is | large | separate | 47408 | 164 | 248 | 396 | 1422 | 176 | 308 | 635 | 761 / 1190 | 1464 | 631 | 2418 | 0 | 104 | 400 | 4465 | 606 | 234 | 0 |
+| lognormal | hsr-calm | as is | large | separate-paced | 47408 | 164 | 248 | 401 | 2762 | 167 | 289 | 757 | 884 / 1190 | 2813 | 757 | 2418 | 0 | 338 | 1037 | 5298 | 432 | 234 | 0 |
+| lognormal | hsr-calm | as is | large | shared-nofit | 47408 | 165 | 260 | 475 | 1108 | 289 | 1139 | 1924 | 621 / 1190 | 1260 | 1878 | 2418 | 0 | 123 | 973 | 5018 | 425 | 232 | 0 |
+| lognormal | hsr-calm | as is | large | shared-fit | 47408 | 161 | 247 | 406 | 186 | 408 | 1082 | 1253 | 83 / 949 | 26092 | 407 | 2418 | 0 | 3983 | 19207 | 30047 | 467 | 232 | 0 |
+| lognormal | hsr-calm | as is | hostile | separate | 47408 | 170 | 258 | 401 | 45408 | 170 | 257 | 397 | 23988 / 37972 | 47408 | 401 | 2418 | 0 | 273 | 859 | 5842 | 5474 | 248 | 0 |
+| lognormal | hsr-calm | as is | hostile | separate-paced | 47408 | 169 | 255 | 399 | 42038 | 169 | 256 | 402 | 13674 / 19014 | 47408 | 399 | 2418 | 0 | 691 | 1437 | 6880 | 2773 | 247 | 0 |
+| lognormal | hsr-calm | as is | hostile | shared-nofit | 47408 | 284 | 738 | 1218 | 39200 | 302 | 792 | 1258 | 26467 / 50325 | 47408 | 1218 | 2418 | 0 | 228 | 973 | 5703 | 5620 | 234 | 0 |
+| lognormal | hsr-calm | as is | hostile | shared-fit | 47408 | 160 | 250 | 419 | 423 | 304 | 1049 | 1292 | 230 / 3138 | 47408 | 419 | 2418 | 0 | 4217 | 20144 | 30438 | 1063 | 233 | 0 |
+| lognormal | hsr-calm | as is | flood | terminal | 47408 | 168 | 248 | 394 | 0 | - | - | - | 0 / 0 | 0 | - | 2418 | 0 | - | - | - | 593 | 235 | 0 |
+| lognormal | hsr-calm | as is | flood | separate | 47408 | 169 | 249 | 404 | 1413 | 177 | 302 | 692 | 757 / 1190 | 1451 | 689 | 2418 | 0 | 103 | 377 | 4529 | 951 | 237 | 0 |
+| lognormal | hsr-calm | as is | flood | separate-paced | 47408 | 169 | 251 | 411 | 2782 | 173 | 283 | 662 | 878 / 1190 | 2833 | 662 | 2418 | 0 | 336 | 989 | 5308 | 779 | 237 | 0 |
+| lognormal | hsr-calm | as is | flood | shared-nofit | 47408 | 169 | 263 | 475 | 1106 | 289 | 934 | 1473 | 649 / 1190 | 1253 | 1399 | 2418 | 0 | 132 | 870 | 4772 | 768 | 234 | 0 |
+| lognormal | hsr-calm | as is | flood | shared-fit | 47408 | 167 | 251 | 417 | 181 | 394 | 1137 | 1606 | 74 / 892 | 29957 | 425 | 2418 | 0 | 5368 | 20779 | 30974 | 759 | 235 | 0 |
+| lognormal | hsr-calm | 1 Mbit/s | none | terminal | 47408 | 166 | 252 | 392 | 0 | - | - | - | 0 / 0 | 0 | - | 2418 | 0 | - | - | - | 243 | 232 | 0 |
+| lognormal | hsr-calm | 1 Mbit/s | none | separate | 47408 | 166 | 251 | 395 | 0 | - | - | - | 0 / 0 | 0 | - | 2418 | 0 | - | - | - | 245 | 233 | 0 |
+| lognormal | hsr-calm | 1 Mbit/s | none | separate-paced | 47408 | 167 | 250 | 389 | 0 | - | - | - | 0 / 0 | 0 | - | 2418 | 0 | - | - | - | 245 | 233 | 0 |
+| lognormal | hsr-calm | 1 Mbit/s | none | shared-nofit | 47408 | 166 | 252 | 397 | 0 | - | - | - | 0 / 0 | 0 | - | 2418 | 0 | - | - | - | 243 | 232 | 0 |
+| lognormal | hsr-calm | 1 Mbit/s | none | shared-fit | 47408 | 166 | 251 | 391 | 0 | - | - | - | 0 / 0 | 0 | - | 2418 | 0 | - | - | - | 244 | 232 | 0 |
+| lognormal | hsr-calm | 1 Mbit/s | progress | separate | 47408 | 168 | 252 | 385 | 0 | - | - | - | 0 / 0 | 0 | - | 2418 | 0 | 72 | 270 | 5347 | 275 | 252 | 0 |
+| lognormal | hsr-calm | 1 Mbit/s | progress | separate-paced | 47408 | 168 | 252 | 391 | 0 | - | - | - | 0 / 0 | 0 | - | 2418 | 0 | 71 | 269 | 5400 | 276 | 252 | 0 |
+| lognormal | hsr-calm | 1 Mbit/s | progress | shared-nofit | 47408 | 171 | 257 | 387 | 0 | - | - | - | 0 / 0 | 0 | - | 2418 | 0 | 87 | 259 | 5288 | 253 | 235 | 0 |
+| lognormal | hsr-calm | 1 Mbit/s | progress | shared-fit | 47408 | 171 | 255 | 393 | 0 | - | - | - | 0 / 0 | 0 | - | 2418 | 0 | 88 | 263 | 5380 | 253 | 235 | 0 |
+| lognormal | hsr-calm | 1 Mbit/s | list | separate | 47408 | 169 | 254 | 390 | 6842 | 175 | 270 | 461 | 3734 / 5883 | 7060 | 459 | 2418 | 0 | 111 | 360 | 5578 | 523 | 236 | 0 |
+| lognormal | hsr-calm | 1 Mbit/s | list | separate-paced | 47408 | 168 | 251 | 388 | 7683 | 171 | 269 | 494 | 3840 / 5877 | 7877 | 490 | 2418 | 0 | 139 | 461 | 5898 | 433 | 235 | 0 |
+| lognormal | hsr-calm | 1 Mbit/s | list | shared-nofit | 47408 | 173 | 312 | 577 | 4607 | 265 | 662 | 1065 | 3083 / 5887 | 5436 | 1063 | 2418 | 0 | 131 | 508 | 5613 | 438 | 232 | 0 |
+| lognormal | hsr-calm | 1 Mbit/s | list | shared-fit | 47408 | 164 | 253 | 417 | 324 | 283 | 919 | 1058 | 179 / 2299 | 41878 | 416 | 2418 | 0 | 3847 | 19559 | 29556 | 373 | 233 | 0 |
+| lognormal | hsr-calm | 1 Mbit/s | large | separate | 47408 | 171 | 308 | 436 | 2020 | 316 | 474 | 725 | 841 / 1190 | 2055 | 724 | 2418 | 0 | 216 | 616 | 5078 | 652 | 235 | 1563 |
+| lognormal | hsr-calm | 1 Mbit/s | large | separate-paced | 47408 | 167 | 253 | 397 | 2781 | 176 | 284 | 586 | 881 / 1190 | 2821 | 586 | 2418 | 0 | 346 | 934 | 5289 | 435 | 234 | 0 |
+| lognormal | hsr-calm | 1 Mbit/s | large | shared-nofit | 47408 | 169 | 298 | 563 | 1712 | 362 | 1055 | 1563 | 777 / 1190 | 1880 | 1557 | 2418 | 0 | 237 | 1131 | 5186 | 455 | 232 | 1193 |
+| lognormal | hsr-calm | 1 Mbit/s | large | shared-fit | 47408 | 166 | 257 | 414 | 296 | 415 | 1162 | 1501 | 112 / 948 | 26217 | 439 | 2418 | 0 | 4089 | 19485 | 30728 | 519 | 232 | 505 |
+| lognormal | hsr-calm | 1 Mbit/s | hostile | separate | 47408 | 249 | 398 | 503 | 43487 | 244 | 390 | 498 | 16797 / 24063 | 47408 | 503 | 2418 | 0 | 513 | 1286 | 6309 | 4323 | 250 | 188 |
+| lognormal | hsr-calm | 1 Mbit/s | hostile | separate-paced | 47408 | 175 | 263 | 399 | 41871 | 176 | 263 | 404 | 13306 / 18477 | 47408 | 399 | 2418 | 0 | 711 | 1473 | 6751 | 2727 | 247 | 0 |
+| lognormal | hsr-calm | 1 Mbit/s | hostile | shared-nofit | 47408 | 491 | 1132 | 1759 | 42303 | 507 | 1167 | 1789 | 20339 / 30224 | 47408 | 1759 | 2418 | 0 | 443 | 1451 | 6367 | 3858 | 235 | 530 |
+| lognormal | hsr-calm | 1 Mbit/s | hostile | shared-fit | 47408 | 166 | 269 | 456 | 728 | 342 | 1071 | 1441 | 372 / 3136 | 47408 | 456 | 2418 | 0 | 4338 | 20416 | 31219 | 1201 | 234 | 1258 |
+| lognormal | hsr-calm | 1 Mbit/s | flood | terminal | 47408 | 178 | 260 | 411 | 0 | - | - | - | 0 / 0 | 0 | - | 2418 | 0 | - | - | - | 576 | 234 | 0 |
+| lognormal | hsr-calm | 1 Mbit/s | flood | separate | 47408 | 182 | 317 | 447 | 2034 | 322 | 467 | 677 | 838 / 1190 | 2067 | 667 | 2418 | 0 | 217 | 640 | 5557 | 973 | 237 | 2463 |
+| lognormal | hsr-calm | 1 Mbit/s | flood | separate-paced | 47408 | 179 | 261 | 412 | 2799 | 186 | 305 | 658 | 877 / 1190 | 2842 | 658 | 2418 | 0 | 344 | 974 | 5321 | 768 | 237 | 0 |
+| lognormal | hsr-calm | 1 Mbit/s | flood | shared-nofit | 47408 | 181 | 316 | 626 | 1785 | 377 | 1000 | 1407 | 798 / 1190 | 1964 | 1407 | 2418 | 0 | 259 | 1191 | 4853 | 783 | 235 | 1392 |
+| lognormal | hsr-calm | 1 Mbit/s | flood | shared-fit | 47408 | 177 | 262 | 437 | 269 | 414 | 1227 | 1533 | 109 / 887 | 30263 | 451 | 2418 | 0 | 5519 | 21066 | 33689 | 797 | 235 | 2685 |
+| recorded-dictation | lan | as is | none | terminal | 119044 | 27 | 39 | 40 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | - | - | - | 250 | 229 | 0 |
+| recorded-dictation | lan | as is | none | separate | 119044 | 27 | 39 | 40 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | - | - | - | 251 | 230 | 0 |
+| recorded-dictation | lan | as is | none | separate-paced | 119044 | 27 | 39 | 40 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | - | - | - | 252 | 230 | 0 |
+| recorded-dictation | lan | as is | none | shared-nofit | 119044 | 27 | 39 | 40 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | - | - | - | 250 | 229 | 0 |
+| recorded-dictation | lan | as is | none | shared-fit | 119044 | 27 | 39 | 40 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | - | - | - | 250 | 229 | 0 |
+| recorded-dictation | lan | as is | progress | separate | 119044 | 27 | 39 | 40 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | 8 | 8 | 8 | 280 | 249 | 0 |
+| recorded-dictation | lan | as is | progress | separate-paced | 119044 | 27 | 39 | 40 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | 8 | 8 | 8 | 280 | 249 | 0 |
+| recorded-dictation | lan | as is | progress | shared-nofit | 119044 | 27 | 39 | 40 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | 16 | 27 | 28 | 256 | 232 | 0 |
+| recorded-dictation | lan | as is | progress | shared-fit | 119044 | 27 | 39 | 40 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | 16 | 27 | 28 | 256 | 232 | 0 |
+| recorded-dictation | lan | as is | list | separate | 119044 | 27 | 39 | 40 | 5964 | 26 | 39 | 40 | 1274 / 5990 | 6449 | 40 | 0 | 0 | 8 | 8 | 8 | 380 | 231 | 0 |
+| recorded-dictation | lan | as is | list | separate-paced | 119044 | 27 | 39 | 40 | 9603 | 27 | 39 | 40 | 1633 / 5990 | 10084 | 40 | 0 | 0 | 68 | 68 | 68 | 380 | 231 | 0 |
+| recorded-dictation | lan | as is | list | shared-nofit | 119044 | 27 | 39 | 42 | 682 | 50 | 59 | 60 | 448 / 5990 | 1098 | 60 | 0 | 0 | 16 | 27 | 28 | 377 | 229 | 0 |
+| recorded-dictation | lan | as is | list | shared-fit | 119044 | 26 | 39 | 40 | 259 | 48 | 60 | 60 | 159 / 4371 | 67537 | 40 | 0 | 0 | 937 | 4448 | 6226 | 342 | 229 | 0 |
+| recorded-dictation | lan | as is | large | separate | 119044 | 27 | 39 | 40 | 1239 | 27 | 39 | 40 | 264 / 1190 | 1346 | 40 | 0 | 0 | 8 | 8 | 8 | 354 | 230 | 0 |
+| recorded-dictation | lan | as is | large | separate-paced | 119044 | 27 | 39 | 40 | 4210 | 26 | 39 | 40 | 529 / 1190 | 4314 | 40 | 0 | 0 | 268 | 268 | 268 | 354 | 230 | 0 |
+| recorded-dictation | lan | as is | large | shared-nofit | 119044 | 27 | 39 | 40 | 144 | 50 | 60 | 60 | 90 / 1190 | 237 | 60 | 0 | 0 | 16 | 27 | 28 | 355 | 229 | 0 |
+| recorded-dictation | lan | as is | large | shared-fit | 119044 | 27 | 39 | 40 | 93 | 48 | 60 | 60 | 55 / 1190 | 17401 | 40 | 0 | 0 | 865 | 4278 | 5790 | 355 | 229 | 0 |
+| recorded-dictation | lan | as is | hostile | separate | 119044 | 27 | 39 | 40 | 119044 | 27 | 39 | 40 | 25393 / 119403 | 119044 | 40 | 0 | 0 | 50 | 96 | 100 | 10548 | 270 | 0 |
+| recorded-dictation | lan | as is | hostile | separate-paced | 119044 | 27 | 39 | 40 | 115788 | 27 | 39 | 40 | 14906 / 32382 | 119044 | 40 | 0 | 0 | 445 | 612 | 633 | 3442 | 246 | 0 |
+| recorded-dictation | lan | as is | hostile | shared-nofit | 119044 | 29 | 39 | 40 | 96409 | 30 | 39 | 40 | 64357 / 512352 | 114537 | 40 | 0 | 0 | 12 | 73 | 95 | 44186 | 236 | 0 |
+| recorded-dictation | lan | as is | hostile | shared-fit | 119044 | 27 | 39 | 40 | 304 | 48 | 60 | 60 | 188 / 5660 | 119027 | 40 | 0 | 0 | 1114 | 4682 | 6416 | 735 | 229 | 0 |
+| recorded-dictation | lan | 1 Mbit/s | none | terminal | 119044 | 29 | 41 | 42 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | - | - | - | 250 | 229 | 0 |
+| recorded-dictation | lan | 1 Mbit/s | none | separate | 119044 | 29 | 41 | 42 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | - | - | - | 251 | 230 | 0 |
+| recorded-dictation | lan | 1 Mbit/s | none | separate-paced | 119044 | 29 | 41 | 42 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | - | - | - | 252 | 230 | 0 |
+| recorded-dictation | lan | 1 Mbit/s | none | shared-nofit | 119044 | 29 | 41 | 42 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | - | - | - | 250 | 229 | 0 |
+| recorded-dictation | lan | 1 Mbit/s | none | shared-fit | 119044 | 29 | 41 | 42 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | - | - | - | 250 | 229 | 0 |
+| recorded-dictation | lan | 1 Mbit/s | progress | separate | 119044 | 29 | 41 | 42 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | 9 | 9 | 10 | 280 | 249 | 0 |
+| recorded-dictation | lan | 1 Mbit/s | progress | separate-paced | 119044 | 29 | 41 | 42 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | 9 | 9 | 10 | 280 | 249 | 0 |
+| recorded-dictation | lan | 1 Mbit/s | progress | shared-nofit | 119044 | 29 | 41 | 42 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | 17 | 28 | 29 | 256 | 232 | 0 |
+| recorded-dictation | lan | 1 Mbit/s | progress | shared-fit | 119044 | 29 | 41 | 42 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | 17 | 28 | 29 | 256 | 232 | 0 |
+| recorded-dictation | lan | 1 Mbit/s | list | separate | 119044 | 29 | 41 | 47 | 8194 | 30 | 43 | 52 | 1498 / 5990 | 8658 | 58 | 0 | 0 | 44 | 44 | 45 | 380 | 231 | 0 |
+| recorded-dictation | lan | 1 Mbit/s | list | separate-paced | 119044 | 29 | 41 | 43 | 9978 | 29 | 42 | 46 | 1681 / 5990 | 10426 | 46 | 0 | 0 | 74 | 74 | 75 | 380 | 231 | 0 |
+| recorded-dictation | lan | 1 Mbit/s | list | shared-nofit | 119044 | 29 | 42 | 66 | 2393 | 58 | 79 | 82 | 935 / 5990 | 2771 | 81 | 0 | 0 | 51 | 62 | 64 | 380 | 229 | 0 |
+| recorded-dictation | lan | 1 Mbit/s | list | shared-fit | 119044 | 29 | 41 | 42 | 877 | 55 | 79 | 82 | 415 / 4374 | 68069 | 46 | 0 | 0 | 971 | 4483 | 6236 | 343 | 229 | 0 |
+| recorded-dictation | lan | 1 Mbit/s | large | separate | 119044 | 29 | 54 | 211 | 2946 | 199 | 273 | 286 | 419 / 1190 | 3049 | 286 | 0 | 0 | 149 | 149 | 150 | 552 | 231 | 933 |
+| recorded-dictation | lan | 1 Mbit/s | large | separate-paced | 119044 | 29 | 41 | 42 | 4320 | 30 | 44 | 49 | 539 / 1190 | 4422 | 49 | 0 | 0 | 278 | 278 | 279 | 354 | 230 | 0 |
+| recorded-dictation | lan | 1 Mbit/s | large | shared-nofit | 119044 | 29 | 44 | 152 | 1936 | 131 | 290 | 319 | 334 / 1190 | 2023 | 319 | 0 | 0 | 157 | 168 | 169 | 424 | 229 | 1097 |
+| recorded-dictation | lan | 1 Mbit/s | large | shared-fit | 119044 | 29 | 42 | 94 | 2206 | 95 | 195 | 308 | 395 / 1190 | 19827 | 170 | 0 | 0 | 1021 | 4449 | 5990 | 412 | 229 | 366 |
+| recorded-dictation | lan | 1 Mbit/s | hostile | separate | 119044 | 61 | 164 | 183 | 119015 | 61 | 164 | 183 | 17475 / 49457 | 119044 | 183 | 0 | 0 | 263 | 372 | 382 | 4520 | 246 | 0 |
+| recorded-dictation | lan | 1 Mbit/s | hostile | separate-paced | 119044 | 31 | 44 | 48 | 115931 | 31 | 44 | 48 | 14781 / 31460 | 119044 | 48 | 0 | 0 | 461 | 633 | 654 | 3351 | 245 | 0 |
+| recorded-dictation | lan | 1 Mbit/s | hostile | shared-nofit | 119044 | 250 | 332 | 349 | 108039 | 257 | 334 | 350 | 18686 / 65919 | 119044 | 349 | 0 | 0 | 232 | 322 | 377 | 5907 | 231 | 0 |
+| recorded-dictation | lan | 1 Mbit/s | hostile | shared-fit | 119044 | 31 | 95 | 155 | 8251 | 92 | 183 | 305 | 1465 / 5649 | 119044 | 155 | 0 | 0 | 1258 | 4812 | 6520 | 1297 | 231 | 0 |
+| recorded-dictation | lte-driving | as is | none | terminal | 113668 | 108 | 192 | 463 | 0 | - | - | - | 0 / 0 | 0 | - | 5376 | 0 | - | - | - | 246 | 229 | 0 |
+| recorded-dictation | lte-driving | as is | none | separate | 113668 | 108 | 193 | 462 | 0 | - | - | - | 0 / 0 | 0 | - | 5376 | 0 | - | - | - | 248 | 230 | 0 |
+| recorded-dictation | lte-driving | as is | none | separate-paced | 113668 | 108 | 193 | 458 | 0 | - | - | - | 0 / 0 | 0 | - | 5376 | 0 | - | - | - | 248 | 230 | 0 |
+| recorded-dictation | lte-driving | as is | none | shared-nofit | 113668 | 108 | 192 | 462 | 0 | - | - | - | 0 / 0 | 0 | - | 5376 | 0 | - | - | - | 246 | 229 | 0 |
+| recorded-dictation | lte-driving | as is | none | shared-fit | 113668 | 108 | 193 | 461 | 0 | - | - | - | 0 / 0 | 0 | - | 5376 | 0 | - | - | - | 247 | 229 | 0 |
+| recorded-dictation | lte-driving | as is | progress | separate | 113668 | 108 | 194 | 483 | 0 | - | - | - | 0 / 0 | 0 | - | 5376 | 0 | 39 | 102 | 5188 | 278 | 249 | 0 |
+| recorded-dictation | lte-driving | as is | progress | separate-paced | 113668 | 108 | 194 | 478 | 0 | - | - | - | 0 / 0 | 0 | - | 5376 | 0 | 39 | 102 | 5188 | 278 | 249 | 0 |
+| recorded-dictation | lte-driving | as is | progress | shared-nofit | 113668 | 108 | 181 | 450 | 0 | - | - | - | 0 / 0 | 0 | - | 5376 | 0 | 50 | 125 | 5001 | 254 | 232 | 0 |
+| recorded-dictation | lte-driving | as is | progress | shared-fit | 113668 | 108 | 181 | 453 | 0 | - | - | - | 0 / 0 | 0 | - | 5376 | 0 | 50 | 124 | 5001 | 254 | 232 | 0 |
+| recorded-dictation | lte-driving | as is | list | separate | 113668 | 108 | 196 | 477 | 10020 | 109 | 310 | 1497 | 1697 / 5891 | 10565 | 1483 | 5376 | 0 | 43 | 107 | 6037 | 402 | 231 | 0 |
+| recorded-dictation | lte-driving | as is | list | separate-paced | 113668 | 108 | 194 | 477 | 13139 | 109 | 272 | 1128 | 2008 / 5891 | 13642 | 1107 | 5376 | 0 | 100 | 143 | 6037 | 396 | 231 | 0 |
+| recorded-dictation | lte-driving | as is | list | shared-nofit | 113668 | 109 | 206 | 480 | 4291 | 150 | 590 | 1900 | 1083 / 5891 | 5799 | 1852 | 5376 | 0 | 54 | 162 | 6037 | 416 | 229 | 0 |
+| recorded-dictation | lte-driving | as is | list | shared-fit | 113668 | 106 | 199 | 481 | 2044 | 136 | 1420 | 2333 | 762 / 4080 | 71013 | 510 | 5376 | 0 | 1127 | 5663 | 10544 | 373 | 229 | 0 |
+| recorded-dictation | lte-driving | as is | large | separate | 113668 | 108 | 206 | 498 | 2400 | 114 | 313 | 523 | 388 / 1190 | 2494 | 519 | 5376 | 0 | 60 | 232 | 2606 | 503 | 231 | 0 |
+| recorded-dictation | lte-driving | as is | large | separate-paced | 113668 | 108 | 200 | 497 | 4849 | 109 | 201 | 858 | 583 / 1190 | 4943 | 853 | 5376 | 0 | 299 | 338 | 2631 | 399 | 231 | 0 |
+| recorded-dictation | lte-driving | as is | large | shared-nofit | 113668 | 108 | 210 | 513 | 1147 | 160 | 368 | 556 | 257 / 1190 | 1413 | 544 | 5376 | 0 | 71 | 232 | 2606 | 433 | 229 | 0 |
+| recorded-dictation | lte-driving | as is | large | shared-fit | 113668 | 108 | 206 | 508 | 1035 | 151 | 1061 | 1610 | 282 / 1185 | 20420 | 554 | 5376 | 0 | 1086 | 5080 | 7767 | 419 | 229 | 0 |
+| recorded-dictation | lte-driving | as is | hostile | separate | 113668 | 111 | 264 | 563 | 110673 | 110 | 236 | 511 | 18153 / 58856 | 113668 | 563 | 5376 | 0 | 159 | 570 | 7312 | 5800 | 250 | 0 |
+| recorded-dictation | lte-driving | as is | hostile | separate-paced | 113668 | 108 | 211 | 511 | 103371 | 108 | 192 | 473 | 12628 / 24761 | 113668 | 511 | 5376 | 0 | 539 | 819 | 7830 | 2846 | 245 | 0 |
+| recorded-dictation | lte-driving | as is | hostile | shared-nofit | 113668 | 166 | 374 | 708 | 87205 | 176 | 379 | 706 | 20505 / 92420 | 113668 | 708 | 5376 | 0 | 120 | 486 | 7736 | 8432 | 232 | 0 |
+| recorded-dictation | lte-driving | as is | hostile | shared-fit | 113668 | 105 | 214 | 515 | 3391 | 148 | 770 | 2124 | 983 / 5280 | 113668 | 515 | 5376 | 0 | 1353 | 6005 | 10815 | 1061 | 230 | 0 |
+| recorded-dictation | lte-driving | 1 Mbit/s | none | terminal | 113668 | 110 | 197 | 461 | 0 | - | - | - | 0 / 0 | 0 | - | 5376 | 0 | - | - | - | 246 | 229 | 0 |
+| recorded-dictation | lte-driving | 1 Mbit/s | none | separate | 113668 | 110 | 196 | 459 | 0 | - | - | - | 0 / 0 | 0 | - | 5376 | 0 | - | - | - | 248 | 230 | 0 |
+| recorded-dictation | lte-driving | 1 Mbit/s | none | separate-paced | 113668 | 110 | 196 | 461 | 0 | - | - | - | 0 / 0 | 0 | - | 5376 | 0 | - | - | - | 248 | 230 | 0 |
+| recorded-dictation | lte-driving | 1 Mbit/s | none | shared-nofit | 113668 | 110 | 197 | 463 | 0 | - | - | - | 0 / 0 | 0 | - | 5376 | 0 | - | - | - | 246 | 229 | 0 |
+| recorded-dictation | lte-driving | 1 Mbit/s | none | shared-fit | 113668 | 110 | 196 | 459 | 0 | - | - | - | 0 / 0 | 0 | - | 5376 | 0 | - | - | - | 247 | 229 | 0 |
+| recorded-dictation | lte-driving | 1 Mbit/s | progress | separate | 113668 | 110 | 197 | 481 | 0 | - | - | - | 0 / 0 | 0 | - | 5376 | 0 | 41 | 104 | 5188 | 277 | 249 | 0 |
+| recorded-dictation | lte-driving | 1 Mbit/s | progress | separate-paced | 113668 | 110 | 197 | 484 | 0 | - | - | - | 0 / 0 | 0 | - | 5376 | 0 | 41 | 104 | 5188 | 278 | 249 | 0 |
+| recorded-dictation | lte-driving | 1 Mbit/s | progress | shared-nofit | 113668 | 111 | 186 | 448 | 0 | - | - | - | 0 / 0 | 0 | - | 5376 | 0 | 52 | 126 | 5001 | 255 | 232 | 0 |
+| recorded-dictation | lte-driving | 1 Mbit/s | progress | shared-fit | 113668 | 111 | 186 | 443 | 0 | - | - | - | 0 / 0 | 0 | - | 5376 | 0 | 52 | 126 | 5001 | 255 | 232 | 0 |
+| recorded-dictation | lte-driving | 1 Mbit/s | list | separate | 113668 | 110 | 200 | 482 | 11847 | 112 | 275 | 1420 | 1896 / 5891 | 12400 | 1391 | 5376 | 0 | 76 | 126 | 6037 | 404 | 231 | 0 |
+| recorded-dictation | lte-driving | 1 Mbit/s | list | separate-paced | 113668 | 110 | 199 | 476 | 13613 | 111 | 285 | 1186 | 2045 / 5891 | 14162 | 1138 | 5376 | 0 | 105 | 161 | 6037 | 396 | 231 | 0 |
+| recorded-dictation | lte-driving | 1 Mbit/s | list | shared-nofit | 113668 | 113 | 217 | 485 | 5962 | 169 | 484 | 1999 | 1282 / 5891 | 7521 | 1914 | 5376 | 0 | 87 | 207 | 6037 | 429 | 229 | 0 |
+| recorded-dictation | lte-driving | 1 Mbit/s | list | shared-fit | 113668 | 109 | 204 | 476 | 3640 | 147 | 266 | 2052 | 1031 / 4070 | 72837 | 500 | 5376 | 0 | 1165 | 5776 | 10503 | 378 | 229 | 0 |
+| recorded-dictation | lte-driving | 1 Mbit/s | large | separate | 113668 | 113 | 282 | 506 | 3641 | 291 | 378 | 491 | 493 / 1190 | 3717 | 489 | 5376 | 0 | 181 | 264 | 2606 | 622 | 232 | 7206 |
+| recorded-dictation | lte-driving | 1 Mbit/s | large | separate-paced | 113668 | 110 | 202 | 499 | 4969 | 113 | 202 | 892 | 591 / 1190 | 5051 | 888 | 5376 | 0 | 310 | 347 | 2631 | 403 | 231 | 0 |
+| recorded-dictation | lte-driving | 1 Mbit/s | large | shared-nofit | 113668 | 114 | 248 | 515 | 2524 | 236 | 423 | 556 | 393 / 1190 | 2769 | 544 | 5376 | 0 | 195 | 284 | 2606 | 494 | 229 | 1848 |
+| recorded-dictation | lte-driving | 1 Mbit/s | large | shared-fit | 113668 | 112 | 233 | 510 | 2675 | 212 | 402 | 1111 | 357 / 1184 | 22362 | 556 | 5376 | 0 | 1197 | 5206 | 8497 | 478 | 229 | 872 |
+| recorded-dictation | lte-driving | 1 Mbit/s | hostile | separate | 113668 | 181 | 341 | 632 | 98583 | 171 | 321 | 598 | 13504 / 29924 | 113668 | 632 | 5376 | 0 | 401 | 736 | 7877 | 4312 | 251 | 1167 |
+| recorded-dictation | lte-driving | 1 Mbit/s | hostile | separate-paced | 113668 | 113 | 216 | 516 | 102237 | 112 | 198 | 477 | 12281 / 23827 | 113668 | 516 | 5376 | 0 | 559 | 846 | 8082 | 2812 | 245 | 0 |
+| recorded-dictation | lte-driving | 1 Mbit/s | hostile | shared-nofit | 113668 | 367 | 511 | 853 | 100257 | 377 | 509 | 803 | 16022 / 44531 | 113668 | 853 | 5376 | 0 | 317 | 633 | 7825 | 4537 | 232 | 988 |
+| recorded-dictation | lte-driving | 1 Mbit/s | hostile | shared-fit | 113668 | 121 | 261 | 517 | 9595 | 210 | 374 | 1610 | 1351 / 5255 | 113668 | 517 | 5376 | 0 | 1479 | 6190 | 10885 | 1384 | 231 | 2619 |
+| recorded-dictation | hotel-wifi-calm | as is | none | terminal | 117672 | 86 | 124 | 165 | 0 | - | - | - | 0 / 0 | 0 | - | 1372 | 0 | - | - | - | 248 | 229 | 0 |
+| recorded-dictation | hotel-wifi-calm | as is | none | separate | 117672 | 86 | 124 | 162 | 0 | - | - | - | 0 / 0 | 0 | - | 1372 | 0 | - | - | - | 250 | 230 | 0 |
+| recorded-dictation | hotel-wifi-calm | as is | none | separate-paced | 117672 | 86 | 123 | 161 | 0 | - | - | - | 0 / 0 | 0 | - | 1372 | 0 | - | - | - | 250 | 230 | 0 |
+| recorded-dictation | hotel-wifi-calm | as is | none | shared-nofit | 117672 | 86 | 123 | 164 | 0 | - | - | - | 0 / 0 | 0 | - | 1372 | 0 | - | - | - | 248 | 229 | 0 |
+| recorded-dictation | hotel-wifi-calm | as is | none | shared-fit | 117672 | 86 | 123 | 163 | 0 | - | - | - | 0 / 0 | 0 | - | 1372 | 0 | - | - | - | 248 | 229 | 0 |
+| recorded-dictation | hotel-wifi-calm | as is | progress | separate | 117672 | 86 | 123 | 165 | 0 | - | - | - | 0 / 0 | 0 | - | 1372 | 0 | 30 | 56 | 445 | 282 | 249 | 0 |
+| recorded-dictation | hotel-wifi-calm | as is | progress | separate-paced | 117672 | 87 | 124 | 161 | 0 | - | - | - | 0 / 0 | 0 | - | 1372 | 0 | 30 | 56 | 458 | 281 | 249 | 0 |
+| recorded-dictation | hotel-wifi-calm | as is | progress | shared-nofit | 117672 | 86 | 124 | 159 | 0 | - | - | - | 0 / 0 | 0 | - | 1372 | 0 | 40 | 67 | 373 | 255 | 232 | 0 |
+| recorded-dictation | hotel-wifi-calm | as is | progress | shared-fit | 117672 | 86 | 124 | 162 | 0 | - | - | - | 0 / 0 | 0 | - | 1372 | 0 | 40 | 67 | 376 | 255 | 232 | 0 |
+| recorded-dictation | hotel-wifi-calm | as is | list | separate | 117672 | 86 | 124 | 164 | 10143 | 86 | 127 | 259 | 1731 / 5956 | 10557 | 269 | 1372 | 0 | 39 | 292 | 944 | 394 | 231 | 0 |
+| recorded-dictation | hotel-wifi-calm | as is | list | separate-paced | 117672 | 86 | 124 | 163 | 13358 | 87 | 127 | 264 | 1989 / 5956 | 13752 | 261 | 1372 | 0 | 91 | 371 | 1186 | 393 | 231 | 0 |
+| recorded-dictation | hotel-wifi-calm | as is | list | shared-nofit | 117672 | 87 | 129 | 261 | 3858 | 124 | 488 | 877 | 1086 / 5958 | 4944 | 852 | 1372 | 0 | 49 | 215 | 808 | 398 | 229 | 0 |
+| recorded-dictation | hotel-wifi-calm | as is | list | shared-fit | 117672 | 83 | 125 | 192 | 1691 | 121 | 580 | 1037 | 603 / 4124 | 72682 | 242 | 1372 | 0 | 1082 | 5299 | 7751 | 357 | 229 | 0 |
+| recorded-dictation | hotel-wifi-calm | as is | large | separate | 117672 | 86 | 124 | 161 | 2291 | 88 | 135 | 448 | 359 / 1190 | 2374 | 444 | 1372 | 0 | 50 | 170 | 1073 | 485 | 231 | 0 |
+| recorded-dictation | hotel-wifi-calm | as is | large | separate-paced | 117672 | 86 | 124 | 163 | 5243 | 87 | 130 | 348 | 593 / 1190 | 5352 | 336 | 1372 | 0 | 292 | 631 | 2589 | 392 | 231 | 0 |
+| recorded-dictation | hotel-wifi-calm | as is | large | shared-nofit | 117672 | 86 | 125 | 198 | 1050 | 137 | 564 | 1130 | 248 / 1190 | 1247 | 1100 | 1372 | 0 | 61 | 267 | 1459 | 398 | 229 | 0 |
+| recorded-dictation | hotel-wifi-calm | as is | large | shared-fit | 117672 | 85 | 124 | 186 | 853 | 155 | 596 | 1093 | 225 / 1185 | 21058 | 316 | 1372 | 0 | 1030 | 5281 | 7628 | 386 | 229 | 0 |
+| recorded-dictation | hotel-wifi-calm | as is | hostile | separate | 117672 | 88 | 127 | 166 | 115882 | 88 | 127 | 166 | 18871 / 61698 | 117672 | 166 | 1372 | 0 | 156 | 431 | 937 | 8061 | 251 | 0 |
+| recorded-dictation | hotel-wifi-calm | as is | hostile | separate-paced | 117672 | 88 | 126 | 163 | 112066 | 88 | 125 | 163 | 13099 / 25255 | 117672 | 163 | 1372 | 0 | 556 | 993 | 1858 | 3096 | 244 | 0 |
+| recorded-dictation | hotel-wifi-calm | as is | hostile | shared-nofit | 117672 | 148 | 441 | 687 | 90206 | 165 | 487 | 745 | 21230 / 94119 | 117672 | 687 | 1372 | 0 | 118 | 419 | 1164 | 10029 | 232 | 0 |
+| recorded-dictation | hotel-wifi-calm | as is | hostile | shared-fit | 117672 | 82 | 128 | 261 | 2872 | 151 | 540 | 934 | 752 / 5358 | 117672 | 261 | 1372 | 0 | 1313 | 5540 | 8093 | 1014 | 230 | 0 |
+| recorded-dictation | hotel-wifi-calm | 1 Mbit/s | none | terminal | 117672 | 88 | 125 | 165 | 0 | - | - | - | 0 / 0 | 0 | - | 1372 | 0 | - | - | - | 248 | 229 | 0 |
+| recorded-dictation | hotel-wifi-calm | 1 Mbit/s | none | separate | 117672 | 88 | 125 | 164 | 0 | - | - | - | 0 / 0 | 0 | - | 1372 | 0 | - | - | - | 250 | 230 | 0 |
+| recorded-dictation | hotel-wifi-calm | 1 Mbit/s | none | separate-paced | 117672 | 88 | 125 | 163 | 0 | - | - | - | 0 / 0 | 0 | - | 1372 | 0 | - | - | - | 250 | 230 | 0 |
+| recorded-dictation | hotel-wifi-calm | 1 Mbit/s | none | shared-nofit | 117672 | 89 | 126 | 165 | 0 | - | - | - | 0 / 0 | 0 | - | 1372 | 0 | - | - | - | 248 | 229 | 0 |
+| recorded-dictation | hotel-wifi-calm | 1 Mbit/s | none | shared-fit | 117672 | 88 | 126 | 168 | 0 | - | - | - | 0 / 0 | 0 | - | 1372 | 0 | - | - | - | 248 | 229 | 0 |
+| recorded-dictation | hotel-wifi-calm | 1 Mbit/s | progress | separate | 117672 | 89 | 126 | 166 | 0 | - | - | - | 0 / 0 | 0 | - | 1372 | 0 | 31 | 57 | 425 | 281 | 249 | 0 |
+| recorded-dictation | hotel-wifi-calm | 1 Mbit/s | progress | separate-paced | 117672 | 89 | 126 | 165 | 0 | - | - | - | 0 / 0 | 0 | - | 1372 | 0 | 31 | 57 | 437 | 281 | 249 | 0 |
+| recorded-dictation | hotel-wifi-calm | 1 Mbit/s | progress | shared-nofit | 117672 | 88 | 126 | 164 | 0 | - | - | - | 0 / 0 | 0 | - | 1372 | 0 | 41 | 68 | 375 | 255 | 232 | 0 |
+| recorded-dictation | hotel-wifi-calm | 1 Mbit/s | progress | shared-fit | 117672 | 88 | 126 | 161 | 0 | - | - | - | 0 / 0 | 0 | - | 1372 | 0 | 41 | 68 | 379 | 255 | 232 | 0 |
+| recorded-dictation | hotel-wifi-calm | 1 Mbit/s | list | separate | 117672 | 89 | 127 | 165 | 11734 | 90 | 130 | 271 | 1880 / 5956 | 12182 | 268 | 1372 | 0 | 68 | 304 | 966 | 395 | 231 | 0 |
+| recorded-dictation | hotel-wifi-calm | 1 Mbit/s | list | separate-paced | 117672 | 89 | 126 | 165 | 13619 | 90 | 129 | 257 | 2048 / 5956 | 14121 | 249 | 1372 | 0 | 96 | 378 | 1154 | 392 | 231 | 0 |
+| recorded-dictation | hotel-wifi-calm | 1 Mbit/s | list | shared-nofit | 117672 | 90 | 140 | 284 | 5551 | 140 | 413 | 814 | 1259 / 5958 | 6671 | 697 | 1372 | 0 | 78 | 234 | 774 | 409 | 229 | 0 |
+| recorded-dictation | hotel-wifi-calm | 1 Mbit/s | list | shared-fit | 117672 | 86 | 129 | 238 | 2878 | 124 | 448 | 869 | 881 / 4105 | 74416 | 267 | 1372 | 0 | 1115 | 5499 | 8276 | 362 | 229 | 0 |
+| recorded-dictation | hotel-wifi-calm | 1 Mbit/s | large | separate | 117672 | 90 | 177 | 326 | 3663 | 290 | 365 | 495 | 483 / 1190 | 3755 | 492 | 1372 | 0 | 174 | 307 | 1423 | 616 | 232 | 12228 |
+| recorded-dictation | hotel-wifi-calm | 1 Mbit/s | large | separate-paced | 117672 | 88 | 126 | 162 | 5452 | 93 | 133 | 396 | 605 / 1190 | 5534 | 396 | 1372 | 0 | 302 | 639 | 2046 | 396 | 231 | 0 |
+| recorded-dictation | hotel-wifi-calm | 1 Mbit/s | large | shared-nofit | 117672 | 90 | 146 | 298 | 2571 | 218 | 637 | 793 | 398 / 1190 | 2770 | 797 | 1372 | 0 | 185 | 420 | 1192 | 464 | 229 | 1678 |
+| recorded-dictation | hotel-wifi-calm | 1 Mbit/s | large | shared-fit | 117672 | 89 | 137 | 296 | 2659 | 195 | 665 | 795 | 355 / 1185 | 23597 | 539 | 1372 | 0 | 1185 | 5482 | 7951 | 449 | 229 | 434 |
+| recorded-dictation | hotel-wifi-calm | 1 Mbit/s | hostile | separate | 117672 | 186 | 349 | 432 | 111206 | 181 | 340 | 426 | 12555 / 25291 | 117672 | 432 | 1372 | 0 | 610 | 1322 | 1882 | 4961 | 247 | 20774 |
+| recorded-dictation | hotel-wifi-calm | 1 Mbit/s | hostile | separate-paced | 117672 | 92 | 131 | 170 | 110635 | 92 | 131 | 171 | 12808 / 24386 | 117672 | 170 | 1372 | 0 | 574 | 1021 | 1817 | 3015 | 244 | 0 |
+| recorded-dictation | hotel-wifi-calm | 1 Mbit/s | hostile | shared-nofit | 117672 | 403 | 1185 | 1549 | 105617 | 417 | 1205 | 1567 | 14383 / 37135 | 117672 | 1549 | 1372 | 0 | 387 | 1207 | 1884 | 4856 | 232 | 11063 |
+| recorded-dictation | hotel-wifi-calm | 1 Mbit/s | hostile | shared-fit | 117672 | 92 | 204 | 537 | 9709 | 190 | 722 | 1077 | 1401 / 5360 | 117672 | 537 | 1372 | 0 | 1438 | 5666 | 8419 | 1396 | 231 | 4839 |
+| recorded-dictation | train-calm | as is | none | terminal | 110276 | 159 | 238 | 510 | 0 | - | - | - | 0 / 0 | 0 | - | 8768 | 0 | - | - | - | 237 | 229 | 0 |
+| recorded-dictation | train-calm | as is | none | separate | 110276 | 159 | 241 | 530 | 0 | - | - | - | 0 / 0 | 0 | - | 8768 | 0 | - | - | - | 239 | 231 | 0 |
+| recorded-dictation | train-calm | as is | none | separate-paced | 110276 | 159 | 241 | 537 | 0 | - | - | - | 0 / 0 | 0 | - | 8768 | 0 | - | - | - | 239 | 231 | 0 |
+| recorded-dictation | train-calm | as is | none | shared-nofit | 110276 | 159 | 238 | 526 | 0 | - | - | - | 0 / 0 | 0 | - | 8768 | 0 | - | - | - | 237 | 229 | 0 |
+| recorded-dictation | train-calm | as is | none | shared-fit | 110276 | 159 | 241 | 524 | 0 | - | - | - | 0 / 0 | 0 | - | 8768 | 0 | - | - | - | 237 | 229 | 0 |
+| recorded-dictation | train-calm | as is | progress | separate | 110276 | 161 | 241 | 519 | 0 | - | - | - | 0 / 0 | 0 | - | 8768 | 0 | 61 | 1909 | 15714 | 269 | 248 | 0 |
+| recorded-dictation | train-calm | as is | progress | separate-paced | 110276 | 160 | 242 | 525 | 0 | - | - | - | 0 / 0 | 0 | - | 8768 | 0 | 61 | 1871 | 15872 | 269 | 248 | 0 |
+| recorded-dictation | train-calm | as is | progress | shared-nofit | 110276 | 161 | 243 | 511 | 0 | - | - | - | 0 / 0 | 0 | - | 8768 | 0 | 70 | 1942 | 16159 | 246 | 232 | 0 |
+| recorded-dictation | train-calm | as is | progress | shared-fit | 110276 | 161 | 242 | 532 | 0 | - | - | - | 0 / 0 | 0 | - | 8768 | 0 | 71 | 1895 | 16237 | 246 | 232 | 0 |
+| recorded-dictation | train-calm | as is | list | separate | 110276 | 160 | 240 | 513 | 14375 | 164 | 291 | 630 | 2044 / 5732 | 14858 | 630 | 8768 | 0 | 75 | 2256 | 16196 | 436 | 232 | 0 |
+| recorded-dictation | train-calm | as is | list | separate-paced | 110276 | 160 | 241 | 520 | 17553 | 164 | 290 | 618 | 2317 / 5735 | 17973 | 620 | 8768 | 0 | 124 | 2208 | 16144 | 414 | 232 | 0 |
+| recorded-dictation | train-calm | as is | list | shared-nofit | 110276 | 162 | 279 | 857 | 7579 | 243 | 1153 | 1813 | 1379 / 5747 | 9350 | 1729 | 8768 | 0 | 87 | 2126 | 16183 | 444 | 229 | 0 |
+| recorded-dictation | train-calm | as is | list | shared-fit | 110276 | 161 | 251 | 627 | 4141 | 215 | 1001 | 1713 | 932 / 3871 | 72667 | 693 | 8768 | 0 | 1309 | 7835 | 19186 | 398 | 230 | 0 |
+| recorded-dictation | train-calm | as is | large | separate | 110276 | 160 | 241 | 520 | 3091 | 168 | 333 | 613 | 434 / 1183 | 3175 | 613 | 8768 | 0 | 94 | 1881 | 12243 | 606 | 231 | 0 |
+| recorded-dictation | train-calm | as is | large | separate-paced | 110276 | 160 | 240 | 509 | 6174 | 166 | 283 | 712 | 630 / 1180 | 6259 | 711 | 8768 | 0 | 325 | 2660 | 14193 | 441 | 231 | 0 |
+| recorded-dictation | train-calm | as is | large | shared-nofit | 110276 | 160 | 250 | 592 | 1937 | 258 | 1183 | 1891 | 320 / 1185 | 2255 | 1842 | 8768 | 0 | 105 | 1960 | 13930 | 461 | 229 | 0 |
+| recorded-dictation | train-calm | as is | large | shared-fit | 110276 | 160 | 246 | 571 | 1731 | 233 | 1197 | 2341 | 300 / 1175 | 22961 | 703 | 8768 | 0 | 1305 | 7910 | 18080 | 476 | 229 | 0 |
+| recorded-dictation | train-calm | as is | hostile | separate | 110276 | 165 | 249 | 532 | 107446 | 164 | 247 | 529 | 15374 / 40716 | 110264 | 530 | 8768 | 0 | 246 | 2041 | 15980 | 5636 | 245 | 0 |
+| recorded-dictation | train-calm | as is | hostile | separate-paced | 110276 | 163 | 245 | 548 | 98814 | 163 | 247 | 554 | 10836 / 19902 | 110276 | 548 | 8768 | 0 | 643 | 3359 | 16969 | 2805 | 244 | 0 |
+| recorded-dictation | train-calm | as is | hostile | shared-nofit | 110276 | 262 | 868 | 2077 | 88649 | 279 | 1023 | 2174 | 15873 / 55450 | 110275 | 2077 | 8768 | 0 | 203 | 2631 | 16696 | 6254 | 232 | 0 |
+| recorded-dictation | train-calm | as is | hostile | shared-fit | 110276 | 162 | 262 | 707 | 5814 | 232 | 1222 | 1774 | 1103 / 5017 | 110276 | 707 | 8768 | 0 | 1556 | 8209 | 19816 | 1323 | 230 | 0 |
+| recorded-dictation | train-calm | 1 Mbit/s | none | terminal | 110276 | 161 | 241 | 529 | 0 | - | - | - | 0 / 0 | 0 | - | 8768 | 0 | - | - | - | 237 | 229 | 0 |
+| recorded-dictation | train-calm | 1 Mbit/s | none | separate | 110276 | 162 | 244 | 533 | 0 | - | - | - | 0 / 0 | 0 | - | 8768 | 0 | - | - | - | 239 | 231 | 0 |
+| recorded-dictation | train-calm | 1 Mbit/s | none | separate-paced | 110276 | 161 | 242 | 535 | 0 | - | - | - | 0 / 0 | 0 | - | 8768 | 0 | - | - | - | 239 | 230 | 0 |
+| recorded-dictation | train-calm | 1 Mbit/s | none | shared-nofit | 110276 | 161 | 242 | 533 | 0 | - | - | - | 0 / 0 | 0 | - | 8768 | 0 | - | - | - | 237 | 229 | 0 |
+| recorded-dictation | train-calm | 1 Mbit/s | none | shared-fit | 110276 | 161 | 242 | 516 | 0 | - | - | - | 0 / 0 | 0 | - | 8768 | 0 | - | - | - | 237 | 229 | 0 |
+| recorded-dictation | train-calm | 1 Mbit/s | progress | separate | 110276 | 163 | 244 | 550 | 0 | - | - | - | 0 / 0 | 0 | - | 8768 | 0 | 62 | 1863 | 15660 | 269 | 249 | 0 |
+| recorded-dictation | train-calm | 1 Mbit/s | progress | separate-paced | 110276 | 162 | 244 | 513 | 0 | - | - | - | 0 / 0 | 0 | - | 8768 | 0 | 62 | 1865 | 15727 | 269 | 248 | 0 |
+| recorded-dictation | train-calm | 1 Mbit/s | progress | shared-nofit | 110276 | 163 | 243 | 530 | 0 | - | - | - | 0 / 0 | 0 | - | 8768 | 0 | 72 | 1945 | 16198 | 245 | 232 | 0 |
+| recorded-dictation | train-calm | 1 Mbit/s | progress | shared-fit | 110276 | 163 | 246 | 547 | 0 | - | - | - | 0 / 0 | 0 | - | 8768 | 0 | 71 | 1930 | 16168 | 246 | 232 | 0 |
+| recorded-dictation | train-calm | 1 Mbit/s | list | separate | 110276 | 163 | 245 | 524 | 15827 | 169 | 271 | 633 | 2189 / 5735 | 16289 | 632 | 8768 | 0 | 102 | 2058 | 15866 | 504 | 233 | 0 |
+| recorded-dictation | train-calm | 1 Mbit/s | list | separate-paced | 110276 | 162 | 243 | 531 | 17751 | 167 | 291 | 669 | 2342 / 5735 | 18184 | 666 | 8768 | 0 | 130 | 2382 | 16050 | 415 | 232 | 0 |
+| recorded-dictation | train-calm | 1 Mbit/s | list | shared-nofit | 110276 | 167 | 305 | 1002 | 9390 | 254 | 1235 | 2848 | 1556 / 5744 | 11038 | 2495 | 8768 | 0 | 114 | 2209 | 16181 | 458 | 229 | 0 |
+| recorded-dictation | train-calm | 1 Mbit/s | list | shared-fit | 110276 | 164 | 260 | 658 | 5370 | 228 | 1180 | 2290 | 990 / 3858 | 74451 | 726 | 8768 | 0 | 1356 | 7634 | 18511 | 421 | 230 | 0 |
+| recorded-dictation | train-calm | 1 Mbit/s | large | separate | 110276 | 168 | 317 | 575 | 4535 | 326 | 478 | 823 | 545 / 1181 | 4638 | 820 | 8768 | 0 | 207 | 2089 | 12380 | 672 | 232 | 3696 |
+| recorded-dictation | train-calm | 1 Mbit/s | large | separate-paced | 110276 | 162 | 243 | 531 | 6381 | 171 | 294 | 632 | 640 / 1178 | 6509 | 629 | 8768 | 0 | 334 | 2835 | 17954 | 444 | 231 | 0 |
+| recorded-dictation | train-calm | 1 Mbit/s | large | shared-nofit | 110276 | 167 | 291 | 745 | 3413 | 332 | 1388 | 1939 | 445 / 1183 | 3755 | 1911 | 8768 | 0 | 221 | 2120 | 18093 | 509 | 229 | 2719 |
+| recorded-dictation | train-calm | 1 Mbit/s | large | shared-fit | 110276 | 167 | 270 | 618 | 2799 | 305 | 1043 | 1721 | 336 / 1177 | 23486 | 874 | 8768 | 0 | 1430 | 7809 | 18728 | 531 | 229 | 908 |
+| recorded-dictation | train-calm | 1 Mbit/s | hostile | separate | 110276 | 255 | 427 | 791 | 99651 | 250 | 419 | 798 | 12236 / 24531 | 110276 | 791 | 8768 | 0 | 488 | 2764 | 16466 | 4321 | 248 | 2324 |
+| recorded-dictation | train-calm | 1 Mbit/s | hostile | separate-paced | 110276 | 170 | 255 | 565 | 98501 | 170 | 256 | 566 | 10661 / 19398 | 110276 | 565 | 8768 | 0 | 660 | 3454 | 16713 | 2767 | 244 | 0 |
+| recorded-dictation | train-calm | 1 Mbit/s | hostile | shared-nofit | 110276 | 467 | 1315 | 2621 | 95040 | 486 | 1415 | 2724 | 13341 / 32455 | 110264 | 2621 | 8768 | 0 | 409 | 3125 | 17136 | 4140 | 232 | 1662 |
+| recorded-dictation | train-calm | 1 Mbit/s | hostile | shared-fit | 110276 | 181 | 372 | 963 | 10999 | 299 | 1289 | 2145 | 1339 / 4963 | 110276 | 963 | 8768 | 0 | 1706 | 8093 | 19403 | 1531 | 231 | 2371 |
+| recorded-dictation | hsr-calm | as is | none | terminal | 112787 | 191 | 278 | 474 | 0 | - | - | - | 0 / 0 | 0 | - | 6257 | 0 | - | - | - | 243 | 229 | 0 |
+| recorded-dictation | hsr-calm | as is | none | separate | 112787 | 192 | 277 | 432 | 0 | - | - | - | 0 / 0 | 0 | - | 6257 | 0 | - | - | - | 245 | 231 | 0 |
+| recorded-dictation | hsr-calm | as is | none | separate-paced | 112787 | 191 | 277 | 478 | 0 | - | - | - | 0 / 0 | 0 | - | 6257 | 0 | - | - | - | 244 | 231 | 0 |
+| recorded-dictation | hsr-calm | as is | none | shared-nofit | 112787 | 191 | 277 | 470 | 0 | - | - | - | 0 / 0 | 0 | - | 6257 | 0 | - | - | - | 243 | 229 | 0 |
+| recorded-dictation | hsr-calm | as is | none | shared-fit | 112787 | 191 | 276 | 472 | 0 | - | - | - | 0 / 0 | 0 | - | 6257 | 0 | - | - | - | 243 | 229 | 0 |
+| recorded-dictation | hsr-calm | as is | progress | separate | 112787 | 193 | 282 | 481 | 0 | - | - | - | 0 / 0 | 0 | - | 6257 | 0 | 70 | 266 | 5375 | 275 | 249 | 0 |
+| recorded-dictation | hsr-calm | as is | progress | separate-paced | 112787 | 193 | 281 | 474 | 0 | - | - | - | 0 / 0 | 0 | - | 6257 | 0 | 70 | 268 | 5379 | 275 | 249 | 0 |
+| recorded-dictation | hsr-calm | as is | progress | shared-nofit | 112787 | 193 | 280 | 440 | 0 | - | - | - | 0 / 0 | 0 | - | 6257 | 0 | 81 | 268 | 5324 | 251 | 232 | 0 |
+| recorded-dictation | hsr-calm | as is | progress | shared-fit | 112787 | 194 | 278 | 465 | 0 | - | - | - | 0 / 0 | 0 | - | 6257 | 0 | 81 | 267 | 5274 | 251 | 232 | 0 |
+| recorded-dictation | hsr-calm | as is | list | separate | 112787 | 192 | 278 | 449 | 14702 | 194 | 286 | 517 | 2231 / 5880 | 15128 | 515 | 6257 | 0 | 85 | 350 | 5474 | 477 | 232 | 0 |
+| recorded-dictation | hsr-calm | as is | list | separate-paced | 112787 | 192 | 278 | 441 | 18188 | 194 | 284 | 484 | 2480 / 5882 | 18628 | 490 | 6257 | 0 | 133 | 458 | 5800 | 422 | 232 | 0 |
+| recorded-dictation | hsr-calm | as is | list | shared-nofit | 112787 | 196 | 304 | 573 | 8127 | 268 | 698 | 1067 | 1531 / 5885 | 10168 | 991 | 6257 | 0 | 98 | 440 | 5485 | 443 | 230 | 0 |
+| recorded-dictation | hsr-calm | as is | list | shared-fit | 112787 | 193 | 285 | 511 | 4681 | 239 | 631 | 1001 | 1002 / 3944 | 75517 | 528 | 6257 | 0 | 1283 | 6431 | 9705 | 413 | 229 | 0 |
+| recorded-dictation | hsr-calm | as is | large | separate | 112787 | 192 | 277 | 459 | 3271 | 198 | 291 | 575 | 484 / 1190 | 3380 | 568 | 6257 | 0 | 104 | 382 | 5022 | 603 | 231 | 0 |
+| recorded-dictation | hsr-calm | as is | large | separate-paced | 112787 | 192 | 277 | 443 | 6419 | 197 | 290 | 539 | 662 / 1190 | 6549 | 535 | 6257 | 0 | 338 | 1007 | 5298 | 430 | 231 | 0 |
+| recorded-dictation | hsr-calm | as is | large | shared-nofit | 112787 | 193 | 285 | 515 | 2027 | 286 | 754 | 1129 | 367 / 1190 | 2438 | 1129 | 6257 | 0 | 118 | 536 | 4623 | 444 | 229 | 0 |
+| recorded-dictation | hsr-calm | as is | large | shared-fit | 112787 | 192 | 283 | 504 | 2001 | 277 | 840 | 1149 | 321 / 1182 | 22436 | 644 | 6257 | 0 | 1219 | 5969 | 9965 | 474 | 229 | 0 |
+| recorded-dictation | hsr-calm | as is | hostile | separate | 112787 | 198 | 289 | 491 | 107969 | 197 | 288 | 491 | 15157 / 38051 | 112787 | 491 | 6257 | 0 | 272 | 848 | 5763 | 5477 | 245 | 0 |
+| recorded-dictation | hsr-calm | as is | hostile | separate-paced | 112787 | 197 | 286 | 472 | 100119 | 197 | 286 | 470 | 10658 / 19006 | 112787 | 472 | 6257 | 0 | 691 | 1414 | 6695 | 2775 | 244 | 0 |
+| recorded-dictation | hsr-calm | as is | hostile | shared-nofit | 112787 | 307 | 736 | 1091 | 93247 | 325 | 763 | 1116 | 15898 / 50275 | 112787 | 1091 | 6257 | 0 | 228 | 869 | 5788 | 5848 | 232 | 0 |
+| recorded-dictation | hsr-calm | as is | hostile | shared-fit | 112787 | 195 | 292 | 546 | 6203 | 257 | 679 | 846 | 1175 / 5111 | 112787 | 546 | 6257 | 0 | 1509 | 6756 | 10033 | 1368 | 230 | 0 |
+| recorded-dictation | hsr-calm | 1 Mbit/s | none | terminal | 112787 | 195 | 283 | 463 | 0 | - | - | - | 0 / 0 | 0 | - | 6257 | 0 | - | - | - | 243 | 229 | 0 |
+| recorded-dictation | hsr-calm | 1 Mbit/s | none | separate | 112787 | 195 | 283 | 476 | 0 | - | - | - | 0 / 0 | 0 | - | 6257 | 0 | - | - | - | 245 | 231 | 0 |
+| recorded-dictation | hsr-calm | 1 Mbit/s | none | separate-paced | 112787 | 195 | 284 | 459 | 0 | - | - | - | 0 / 0 | 0 | - | 6257 | 0 | - | - | - | 245 | 231 | 0 |
+| recorded-dictation | hsr-calm | 1 Mbit/s | none | shared-nofit | 112787 | 195 | 283 | 489 | 0 | - | - | - | 0 / 0 | 0 | - | 6257 | 0 | - | - | - | 243 | 229 | 0 |
+| recorded-dictation | hsr-calm | 1 Mbit/s | none | shared-fit | 112787 | 195 | 283 | 462 | 0 | - | - | - | 0 / 0 | 0 | - | 6257 | 0 | - | - | - | 243 | 229 | 0 |
+| recorded-dictation | hsr-calm | 1 Mbit/s | progress | separate | 112787 | 196 | 286 | 482 | 0 | - | - | - | 0 / 0 | 0 | - | 6257 | 0 | 71 | 269 | 5427 | 274 | 249 | 0 |
+| recorded-dictation | hsr-calm | 1 Mbit/s | progress | separate-paced | 112787 | 196 | 286 | 473 | 0 | - | - | - | 0 / 0 | 0 | - | 6257 | 0 | 72 | 271 | 5485 | 275 | 249 | 0 |
+| recorded-dictation | hsr-calm | 1 Mbit/s | progress | shared-nofit | 112787 | 198 | 283 | 437 | 0 | - | - | - | 0 / 0 | 0 | - | 6257 | 0 | 83 | 271 | 5300 | 251 | 232 | 0 |
+| recorded-dictation | hsr-calm | 1 Mbit/s | progress | shared-fit | 112787 | 198 | 284 | 452 | 0 | - | - | - | 0 / 0 | 0 | - | 6257 | 0 | 83 | 270 | 5256 | 251 | 232 | 0 |
+| recorded-dictation | hsr-calm | 1 Mbit/s | list | separate | 112787 | 197 | 287 | 471 | 16296 | 204 | 303 | 521 | 2356 / 5880 | 16776 | 518 | 6257 | 0 | 111 | 364 | 5512 | 522 | 233 | 0 |
+| recorded-dictation | hsr-calm | 1 Mbit/s | list | separate-paced | 112787 | 195 | 284 | 469 | 18449 | 198 | 295 | 522 | 2500 / 5883 | 18799 | 522 | 6257 | 0 | 139 | 467 | 5818 | 432 | 232 | 0 |
+| recorded-dictation | hsr-calm | 1 Mbit/s | list | shared-nofit | 112787 | 201 | 321 | 582 | 9402 | 281 | 628 | 842 | 1681 / 5890 | 11791 | 846 | 6257 | 0 | 125 | 479 | 5666 | 462 | 230 | 0 |
+| recorded-dictation | hsr-calm | 1 Mbit/s | list | shared-fit | 112787 | 198 | 295 | 520 | 5844 | 257 | 572 | 795 | 1063 / 3957 | 76275 | 535 | 6257 | 0 | 1285 | 6410 | 9390 | 428 | 230 | 0 |
+| recorded-dictation | hsr-calm | 1 Mbit/s | large | separate | 112787 | 200 | 327 | 506 | 4632 | 345 | 496 | 719 | 586 / 1190 | 4713 | 716 | 6257 | 0 | 216 | 605 | 5167 | 651 | 232 | 1610 |
+| recorded-dictation | hsr-calm | 1 Mbit/s | large | separate-paced | 112787 | 195 | 283 | 459 | 6698 | 206 | 308 | 636 | 671 / 1190 | 6801 | 634 | 6257 | 0 | 346 | 1000 | 5323 | 435 | 231 | 0 |
+| recorded-dictation | hsr-calm | 1 Mbit/s | large | shared-nofit | 112787 | 200 | 317 | 597 | 3570 | 348 | 943 | 1351 | 484 / 1190 | 4025 | 1331 | 6257 | 0 | 232 | 733 | 5151 | 487 | 229 | 1850 |
+| recorded-dictation | hsr-calm | 1 Mbit/s | large | shared-fit | 112787 | 200 | 304 | 573 | 3209 | 343 | 909 | 1507 | 357 / 1187 | 24428 | 837 | 6257 | 0 | 1368 | 6689 | 8988 | 531 | 229 | 705 |
+| recorded-dictation | hsr-calm | 1 Mbit/s | hostile | separate | 112787 | 280 | 438 | 634 | 103463 | 276 | 430 | 634 | 12474 / 24054 | 112787 | 634 | 6257 | 0 | 513 | 1283 | 6252 | 4319 | 248 | 190 |
+| recorded-dictation | hsr-calm | 1 Mbit/s | hostile | separate-paced | 112787 | 202 | 295 | 482 | 99056 | 203 | 295 | 486 | 10480 / 18523 | 112787 | 482 | 6257 | 0 | 709 | 1451 | 6690 | 2721 | 244 | 0 |
+| recorded-dictation | hsr-calm | 1 Mbit/s | hostile | shared-nofit | 112787 | 520 | 1114 | 1491 | 98487 | 542 | 1140 | 1512 | 13108 / 30074 | 112786 | 1491 | 6257 | 0 | 448 | 1282 | 6192 | 4109 | 232 | 279 |
+| recorded-dictation | hsr-calm | 1 Mbit/s | hostile | shared-fit | 112787 | 212 | 368 | 753 | 11110 | 327 | 846 | 1224 | 1414 / 5094 | 112787 | 753 | 6257 | 0 | 1635 | 6903 | 10387 | 1558 | 231 | 805 |
+| recorded-typing | lan | as is | none | terminal | 40619 | 28 | 40 | 44 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | - | - | - | 249 | 230 | 0 |
+| recorded-typing | lan | as is | none | separate | 40619 | 28 | 40 | 45 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | - | - | - | 251 | 232 | 0 |
+| recorded-typing | lan | as is | none | separate-paced | 40619 | 28 | 40 | 44 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | - | - | - | 251 | 232 | 0 |
+| recorded-typing | lan | as is | none | shared-nofit | 40619 | 29 | 40 | 44 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | - | - | - | 249 | 230 | 0 |
+| recorded-typing | lan | as is | none | shared-fit | 40619 | 28 | 40 | 44 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | - | - | - | 249 | 230 | 0 |
+| recorded-typing | lan | as is | progress | separate | 40619 | 29 | 40 | 45 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | 8 | 8 | 8 | 279 | 251 | 0 |
+| recorded-typing | lan | as is | progress | separate-paced | 40619 | 28 | 40 | 44 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | 8 | 8 | 8 | 279 | 251 | 0 |
+| recorded-typing | lan | as is | progress | shared-nofit | 40619 | 28 | 40 | 44 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | 16 | 27 | 28 | 255 | 233 | 0 |
+| recorded-typing | lan | as is | progress | shared-fit | 40619 | 28 | 40 | 44 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | 16 | 27 | 28 | 255 | 234 | 0 |
+| recorded-typing | lan | as is | list | separate | 40619 | 28 | 40 | 45 | 2021 | 28 | 40 | 45 | 1886 / 5990 | 2193 | 45 | 0 | 0 | 8 | 8 | 8 | 380 | 233 | 0 |
+| recorded-typing | lan | as is | list | separate-paced | 40619 | 28 | 40 | 44 | 3222 | 28 | 40 | 44 | 2600 / 5990 | 3391 | 44 | 0 | 0 | 68 | 68 | 68 | 380 | 232 | 0 |
+| recorded-typing | lan | as is | list | shared-nofit | 40619 | 29 | 40 | 45 | 235 | 50 | 60 | 60 | 235 / 5990 | 464 | 60 | 0 | 0 | 15 | 27 | 28 | 376 | 231 | 0 |
+| recorded-typing | lan | as is | list | shared-fit | 40619 | 25 | 39 | 40 | 3 | 54 | 54 | 54 | 3 / 2700 | 35363 | 40 | 0 | 0 | 2743 | 15637 | 18181 | 306 | 230 | 0 |
+| recorded-typing | lan | as is | large | separate | 40619 | 29 | 40 | 44 | 391 | 29 | 40 | 44 | 366 / 1190 | 427 | 44 | 0 | 0 | 8 | 8 | 8 | 353 | 232 | 0 |
+| recorded-typing | lan | as is | large | separate-paced | 40619 | 28 | 40 | 45 | 1391 | 29 | 40 | 44 | 684 / 1190 | 1424 | 45 | 0 | 0 | 268 | 268 | 268 | 353 | 232 | 0 |
+| recorded-typing | lan | as is | large | shared-nofit | 40619 | 29 | 40 | 45 | 42 | 51 | 59 | 60 | 42 / 1190 | 88 | 60 | 0 | 0 | 15 | 28 | 28 | 354 | 230 | 0 |
+| recorded-typing | lan | as is | large | shared-fit | 40619 | 27 | 40 | 43 | 0 | - | - | - | 0 / 1033 | 19941 | 40 | 0 | 0 | 2468 | 15288 | 18344 | 340 | 230 | 0 |
+| recorded-typing | lan | as is | hostile | separate | 40619 | 28 | 40 | 44 | 40619 | 28 | 40 | 44 | 37935 / 119402 | 40619 | 44 | 0 | 0 | 51 | 96 | 100 | 10547 | 272 | 0 |
+| recorded-typing | lan | as is | hostile | separate-paced | 40619 | 28 | 40 | 45 | 39547 | 29 | 40 | 45 | 18997 / 32382 | 40619 | 45 | 0 | 0 | 445 | 612 | 633 | 3441 | 247 | 0 |
+| recorded-typing | lan | as is | hostile | shared-nofit | 40619 | 27 | 39 | 40 | 32439 | 29 | 40 | 40 | 32400 / 515643 | 39028 | 40 | 0 | 0 | 12 | 72 | 95 | 44470 | 237 | 0 |
+| recorded-typing | lan | as is | hostile | shared-fit | 40619 | 25 | 39 | 40 | 0 | - | - | - | 0 / 3732 | 40619 | 40 | 0 | 0 | 3030 | 16051 | 18580 | 569 | 230 | 0 |
+| recorded-typing | lan | 1 Mbit/s | none | terminal | 40619 | 30 | 42 | 46 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | - | - | - | 249 | 230 | 0 |
+| recorded-typing | lan | 1 Mbit/s | none | separate | 40619 | 30 | 42 | 47 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | - | - | - | 251 | 231 | 0 |
+| recorded-typing | lan | 1 Mbit/s | none | separate-paced | 40619 | 30 | 42 | 47 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | - | - | - | 251 | 232 | 0 |
+| recorded-typing | lan | 1 Mbit/s | none | shared-nofit | 40619 | 30 | 42 | 46 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | - | - | - | 249 | 230 | 0 |
+| recorded-typing | lan | 1 Mbit/s | none | shared-fit | 40619 | 30 | 42 | 46 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | - | - | - | 249 | 230 | 0 |
+| recorded-typing | lan | 1 Mbit/s | progress | separate | 40619 | 30 | 42 | 47 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | 9 | 9 | 10 | 279 | 251 | 0 |
+| recorded-typing | lan | 1 Mbit/s | progress | separate-paced | 40619 | 30 | 42 | 46 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | 9 | 9 | 10 | 279 | 251 | 0 |
+| recorded-typing | lan | 1 Mbit/s | progress | shared-nofit | 40619 | 30 | 42 | 46 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | 17 | 28 | 29 | 255 | 234 | 0 |
+| recorded-typing | lan | 1 Mbit/s | progress | shared-fit | 40619 | 30 | 42 | 46 | 0 | - | - | - | 0 / 0 | 0 | - | 0 | 0 | 16 | 28 | 29 | 255 | 234 | 0 |
+| recorded-typing | lan | 1 Mbit/s | list | separate | 40619 | 30 | 43 | 49 | 2771 | 31 | 45 | 52 | 2381 / 5990 | 2944 | 58 | 0 | 0 | 44 | 44 | 45 | 380 | 233 | 0 |
+| recorded-typing | lan | 1 Mbit/s | list | separate-paced | 40619 | 31 | 42 | 47 | 3349 | 31 | 44 | 48 | 2657 / 5990 | 3522 | 49 | 0 | 0 | 74 | 74 | 75 | 380 | 232 | 0 |
+| recorded-typing | lan | 1 Mbit/s | list | shared-nofit | 40619 | 31 | 45 | 67 | 781 | 57 | 79 | 82 | 779 / 5990 | 1028 | 81 | 0 | 0 | 51 | 63 | 64 | 378 | 230 | 0 |
+| recorded-typing | lan | 1 Mbit/s | list | shared-fit | 40619 | 28 | 41 | 42 | 64 | 42 | 62 | 76 | 64 / 2701 | 35421 | 42 | 0 | 0 | 2775 | 15673 | 18205 | 307 | 230 | 0 |
+| recorded-typing | lan | 1 Mbit/s | large | separate | 40619 | 31 | 47 | 215 | 944 | 205 | 273 | 286 | 601 / 1190 | 979 | 286 | 0 | 0 | 149 | 149 | 150 | 552 | 233 | 939 |
+| recorded-typing | lan | 1 Mbit/s | large | separate-paced | 40619 | 31 | 42 | 47 | 1456 | 33 | 47 | 50 | 694 / 1190 | 1486 | 50 | 0 | 0 | 278 | 278 | 279 | 353 | 232 | 0 |
+| recorded-typing | lan | 1 Mbit/s | large | shared-nofit | 40619 | 31 | 44 | 147 | 565 | 122 | 303 | 320 | 480 / 1190 | 612 | 320 | 0 | 0 | 156 | 168 | 169 | 413 | 230 | 868 |
+| recorded-typing | lan | 1 Mbit/s | large | shared-fit | 40619 | 29 | 42 | 47 | 225 | 99 | 272 | 288 | 224 / 1033 | 20202 | 71 | 0 | 0 | 2637 | 15430 | 18486 | 405 | 230 | 368 |
+| recorded-typing | lan | 1 Mbit/s | hostile | separate | 40619 | 57 | 160 | 173 | 40613 | 57 | 160 | 173 | 25812 / 49464 | 40619 | 173 | 0 | 0 | 263 | 372 | 382 | 4519 | 248 | 0 |
+| recorded-typing | lan | 1 Mbit/s | hostile | separate-paced | 40619 | 32 | 46 | 50 | 39507 | 32 | 46 | 50 | 18536 / 31460 | 40619 | 50 | 0 | 0 | 461 | 633 | 654 | 3350 | 247 | 0 |
+| recorded-typing | lan | 1 Mbit/s | hostile | shared-nofit | 40619 | 242 | 327 | 340 | 35787 | 252 | 328 | 340 | 29553 / 66255 | 40619 | 340 | 0 | 0 | 232 | 321 | 376 | 5935 | 233 | 0 |
+| recorded-typing | lan | 1 Mbit/s | hostile | shared-fit | 40619 | 28 | 42 | 78 | 474 | 100 | 269 | 279 | 473 / 3732 | 40619 | 78 | 0 | 0 | 3171 | 16192 | 18721 | 1023 | 232 | 0 |
+| recorded-typing | lte-driving | as is | none | terminal | 38815 | 96 | 154 | 366 | 0 | - | - | - | 0 / 0 | 0 | - | 1804 | 0 | - | - | - | 246 | 230 | 0 |
+| recorded-typing | lte-driving | as is | none | separate | 38815 | 96 | 154 | 370 | 0 | - | - | - | 0 / 0 | 0 | - | 1804 | 0 | - | - | - | 248 | 232 | 0 |
+| recorded-typing | lte-driving | as is | none | separate-paced | 38815 | 96 | 154 | 379 | 0 | - | - | - | 0 / 0 | 0 | - | 1804 | 0 | - | - | - | 248 | 232 | 0 |
+| recorded-typing | lte-driving | as is | none | shared-nofit | 38815 | 96 | 154 | 369 | 0 | - | - | - | 0 / 0 | 0 | - | 1804 | 0 | - | - | - | 246 | 231 | 0 |
+| recorded-typing | lte-driving | as is | none | shared-fit | 38815 | 96 | 154 | 373 | 0 | - | - | - | 0 / 0 | 0 | - | 1804 | 0 | - | - | - | 246 | 231 | 0 |
+| recorded-typing | lte-driving | as is | progress | separate | 38815 | 96 | 155 | 389 | 0 | - | - | - | 0 / 0 | 0 | - | 1804 | 0 | 39 | 102 | 5185 | 277 | 250 | 0 |
+| recorded-typing | lte-driving | as is | progress | separate-paced | 38815 | 96 | 154 | 379 | 0 | - | - | - | 0 / 0 | 0 | - | 1804 | 0 | 39 | 102 | 5185 | 277 | 250 | 0 |
+| recorded-typing | lte-driving | as is | progress | shared-nofit | 38815 | 96 | 152 | 374 | 0 | - | - | - | 0 / 0 | 0 | - | 1804 | 0 | 51 | 126 | 5001 | 254 | 234 | 0 |
+| recorded-typing | lte-driving | as is | progress | shared-fit | 38815 | 96 | 153 | 375 | 0 | - | - | - | 0 / 0 | 0 | - | 1804 | 0 | 51 | 126 | 5037 | 254 | 234 | 0 |
+| recorded-typing | lte-driving | as is | list | separate | 38815 | 96 | 157 | 399 | 3340 | 97 | 267 | 1305 | 2560 / 5892 | 3508 | 1297 | 1804 | 0 | 43 | 107 | 6037 | 401 | 233 | 0 |
+| recorded-typing | lte-driving | as is | list | separate-paced | 38815 | 96 | 156 | 393 | 4356 | 97 | 215 | 1174 | 2887 / 5892 | 4538 | 1169 | 1804 | 0 | 100 | 143 | 6037 | 395 | 233 | 0 |
+| recorded-typing | lte-driving | as is | list | shared-nofit | 38815 | 97 | 169 | 409 | 1521 | 142 | 492 | 1822 | 1410 / 5892 | 1955 | 1711 | 1804 | 0 | 55 | 156 | 6037 | 415 | 231 | 0 |
+| recorded-typing | lte-driving | as is | list | shared-fit | 38815 | 91 | 154 | 393 | 246 | 134 | 1244 | 1933 | 231 / 2663 | 34109 | 404 | 1804 | 0 | 2928 | 15893 | 18571 | 334 | 231 | 0 |
+| recorded-typing | lte-driving | as is | large | separate | 38815 | 96 | 164 | 423 | 730 | 99 | 326 | 476 | 530 / 1190 | 769 | 471 | 1804 | 0 | 60 | 232 | 2606 | 502 | 232 | 0 |
+| recorded-typing | lte-driving | as is | large | separate-paced | 38815 | 96 | 159 | 402 | 1611 | 96 | 172 | 438 | 705 / 1190 | 1646 | 438 | 1804 | 0 | 299 | 338 | 2631 | 398 | 233 | 0 |
+| recorded-typing | lte-driving | as is | large | shared-nofit | 38815 | 96 | 170 | 434 | 391 | 156 | 422 | 573 | 343 / 1190 | 482 | 567 | 1804 | 0 | 72 | 235 | 2606 | 424 | 231 | 0 |
+| recorded-typing | lte-driving | as is | large | shared-fit | 38815 | 93 | 160 | 411 | 157 | 148 | 1371 | 2199 | 138 / 1045 | 18797 | 432 | 1804 | 0 | 2582 | 15561 | 18459 | 411 | 230 | 0 |
+| recorded-typing | lte-driving | as is | hostile | separate | 38815 | 98 | 213 | 509 | 37883 | 97 | 191 | 444 | 27533 / 58855 | 38815 | 509 | 1804 | 0 | 159 | 572 | 7314 | 5800 | 252 | 0 |
+| recorded-typing | lte-driving | as is | hostile | separate-paced | 38815 | 96 | 166 | 425 | 35299 | 96 | 152 | 373 | 15128 / 24773 | 38815 | 425 | 1804 | 0 | 538 | 817 | 7904 | 2844 | 247 | 0 |
+| recorded-typing | lte-driving | as is | hostile | shared-nofit | 38815 | 153 | 340 | 635 | 29513 | 164 | 349 | 643 | 27178 / 93120 | 38815 | 635 | 1804 | 0 | 120 | 478 | 7691 | 8480 | 234 | 0 |
+| recorded-typing | lte-driving | as is | hostile | shared-fit | 38815 | 90 | 161 | 418 | 341 | 152 | 1294 | 2199 | 306 / 3641 | 38815 | 418 | 1804 | 0 | 3233 | 16286 | 18951 | 867 | 231 | 0 |
+| recorded-typing | lte-driving | 1 Mbit/s | none | terminal | 38815 | 98 | 158 | 375 | 0 | - | - | - | 0 / 0 | 0 | - | 1804 | 0 | - | - | - | 246 | 231 | 0 |
+| recorded-typing | lte-driving | 1 Mbit/s | none | separate | 38815 | 98 | 158 | 372 | 0 | - | - | - | 0 / 0 | 0 | - | 1804 | 0 | - | - | - | 247 | 232 | 0 |
+| recorded-typing | lte-driving | 1 Mbit/s | none | separate-paced | 38815 | 98 | 158 | 372 | 0 | - | - | - | 0 / 0 | 0 | - | 1804 | 0 | - | - | - | 248 | 232 | 0 |
+| recorded-typing | lte-driving | 1 Mbit/s | none | shared-nofit | 38815 | 98 | 159 | 372 | 0 | - | - | - | 0 / 0 | 0 | - | 1804 | 0 | - | - | - | 246 | 230 | 0 |
+| recorded-typing | lte-driving | 1 Mbit/s | none | shared-fit | 38815 | 98 | 158 | 369 | 0 | - | - | - | 0 / 0 | 0 | - | 1804 | 0 | - | - | - | 246 | 230 | 0 |
+| recorded-typing | lte-driving | 1 Mbit/s | progress | separate | 38815 | 98 | 158 | 392 | 0 | - | - | - | 0 / 0 | 0 | - | 1804 | 0 | 41 | 102 | 5182 | 277 | 251 | 0 |
+| recorded-typing | lte-driving | 1 Mbit/s | progress | separate-paced | 38815 | 98 | 158 | 395 | 0 | - | - | - | 0 / 0 | 0 | - | 1804 | 0 | 41 | 104 | 5185 | 277 | 251 | 0 |
+| recorded-typing | lte-driving | 1 Mbit/s | progress | shared-nofit | 38815 | 99 | 156 | 377 | 0 | - | - | - | 0 / 0 | 0 | - | 1804 | 0 | 53 | 131 | 5001 | 254 | 234 | 0 |
+| recorded-typing | lte-driving | 1 Mbit/s | progress | shared-fit | 38815 | 99 | 156 | 380 | 0 | - | - | - | 0 / 0 | 0 | - | 1804 | 0 | 53 | 130 | 5033 | 254 | 233 | 0 |
+| recorded-typing | lte-driving | 1 Mbit/s | list | separate | 38815 | 98 | 161 | 401 | 3922 | 99 | 224 | 1212 | 2776 / 5892 | 4107 | 1212 | 1804 | 0 | 76 | 126 | 6037 | 404 | 233 | 0 |
+| recorded-typing | lte-driving | 1 Mbit/s | list | separate-paced | 38815 | 98 | 161 | 393 | 4504 | 99 | 222 | 1203 | 2929 / 5892 | 4674 | 1171 | 1804 | 0 | 105 | 161 | 6037 | 395 | 232 | 0 |
+| recorded-typing | lte-driving | 1 Mbit/s | list | shared-nofit | 38815 | 99 | 187 | 419 | 2128 | 159 | 434 | 2071 | 1898 / 5892 | 2558 | 1922 | 1804 | 0 | 88 | 199 | 6037 | 425 | 231 | 0 |
+| recorded-typing | lte-driving | 1 Mbit/s | list | shared-fit | 38815 | 93 | 161 | 392 | 371 | 156 | 681 | 1529 | 356 / 2659 | 34245 | 403 | 1804 | 0 | 2978 | 15941 | 18610 | 339 | 231 | 0 |
+| recorded-typing | lte-driving | 1 Mbit/s | large | separate | 38815 | 99 | 245 | 438 | 1162 | 280 | 374 | 462 | 633 / 1190 | 1204 | 462 | 1804 | 0 | 181 | 264 | 2606 | 621 | 233 | 7172 |
+| recorded-typing | lte-driving | 1 Mbit/s | large | separate-paced | 38815 | 98 | 163 | 410 | 1649 | 100 | 174 | 447 | 710 / 1190 | 1691 | 442 | 1804 | 0 | 310 | 347 | 2631 | 402 | 233 | 0 |
+| recorded-typing | lte-driving | 1 Mbit/s | large | shared-nofit | 38815 | 99 | 211 | 448 | 810 | 243 | 431 | 720 | 560 / 1190 | 902 | 589 | 1804 | 0 | 195 | 300 | 2606 | 474 | 231 | 1479 |
+| recorded-typing | lte-driving | 1 Mbit/s | large | shared-fit | 38815 | 95 | 174 | 418 | 294 | 267 | 1186 | 2025 | 225 / 1043 | 19051 | 456 | 1804 | 0 | 2689 | 15702 | 18689 | 471 | 231 | 651 |
+| recorded-typing | lte-driving | 1 Mbit/s | hostile | separate | 38815 | 151 | 296 | 570 | 33588 | 137 | 277 | 533 | 17027 / 29922 | 38815 | 570 | 1804 | 0 | 401 | 738 | 7903 | 4309 | 251 | 1195 |
+| recorded-typing | lte-driving | 1 Mbit/s | hostile | separate-paced | 38815 | 100 | 174 | 429 | 34958 | 100 | 162 | 384 | 14688 / 23836 | 38815 | 429 | 1804 | 0 | 559 | 844 | 8092 | 2813 | 247 | 0 |
+| recorded-typing | lte-driving | 1 Mbit/s | hostile | shared-nofit | 38815 | 344 | 475 | 782 | 34247 | 355 | 476 | 755 | 23494 / 44858 | 38815 | 782 | 1804 | 0 | 315 | 621 | 7603 | 4526 | 234 | 912 |
+| recorded-typing | lte-driving | 1 Mbit/s | hostile | shared-fit | 38815 | 94 | 192 | 419 | 599 | 256 | 1103 | 1964 | 467 / 3639 | 38815 | 419 | 1804 | 0 | 3349 | 16409 | 19074 | 1142 | 232 | 2433 |
+| recorded-typing | hotel-wifi-calm | as is | none | terminal | 40020 | 74 | 111 | 240 | 0 | - | - | - | 0 / 0 | 0 | - | 599 | 0 | - | - | - | 247 | 230 | 0 |
+| recorded-typing | hotel-wifi-calm | as is | none | separate | 40020 | 74 | 111 | 234 | 0 | - | - | - | 0 / 0 | 0 | - | 599 | 0 | - | - | - | 249 | 232 | 0 |
+| recorded-typing | hotel-wifi-calm | as is | none | separate-paced | 40020 | 74 | 112 | 239 | 0 | - | - | - | 0 / 0 | 0 | - | 599 | 0 | - | - | - | 249 | 232 | 0 |
+| recorded-typing | hotel-wifi-calm | as is | none | shared-nofit | 40020 | 74 | 112 | 242 | 0 | - | - | - | 0 / 0 | 0 | - | 599 | 0 | - | - | - | 247 | 231 | 0 |
+| recorded-typing | hotel-wifi-calm | as is | none | shared-fit | 40020 | 74 | 112 | 235 | 0 | - | - | - | 0 / 0 | 0 | - | 599 | 0 | - | - | - | 247 | 230 | 0 |
+| recorded-typing | hotel-wifi-calm | as is | progress | separate | 40020 | 74 | 112 | 232 | 0 | - | - | - | 0 / 0 | 0 | - | 599 | 0 | 30 | 57 | 408 | 281 | 251 | 0 |
+| recorded-typing | hotel-wifi-calm | as is | progress | separate-paced | 40020 | 74 | 111 | 224 | 0 | - | - | - | 0 / 0 | 0 | - | 599 | 0 | 30 | 57 | 396 | 280 | 251 | 0 |
+| recorded-typing | hotel-wifi-calm | as is | progress | shared-nofit | 40020 | 74 | 112 | 244 | 0 | - | - | - | 0 / 0 | 0 | - | 599 | 0 | 40 | 68 | 362 | 255 | 234 | 0 |
+| recorded-typing | hotel-wifi-calm | as is | progress | shared-fit | 40020 | 74 | 112 | 244 | 0 | - | - | - | 0 / 0 | 0 | - | 599 | 0 | 40 | 68 | 344 | 254 | 234 | 0 |
+| recorded-typing | hotel-wifi-calm | as is | list | separate | 40020 | 74 | 112 | 235 | 3438 | 74 | 117 | 274 | 2551 / 5956 | 3600 | 274 | 599 | 0 | 39 | 293 | 813 | 392 | 232 | 0 |
+| recorded-typing | hotel-wifi-calm | as is | list | separate-paced | 40020 | 74 | 112 | 233 | 4571 | 75 | 120 | 283 | 2952 / 5957 | 4716 | 285 | 599 | 0 | 91 | 371 | 1152 | 392 | 232 | 0 |
+| recorded-typing | hotel-wifi-calm | as is | list | shared-nofit | 40020 | 75 | 119 | 264 | 1347 | 115 | 442 | 919 | 1140 / 5959 | 1747 | 887 | 599 | 0 | 50 | 220 | 783 | 396 | 230 | 0 |
+| recorded-typing | hotel-wifi-calm | as is | list | shared-fit | 40020 | 68 | 107 | 237 | 231 | 110 | 413 | 687 | 202 / 2698 | 35057 | 235 | 599 | 0 | 2828 | 15678 | 18263 | 322 | 231 | 0 |
+| recorded-typing | hotel-wifi-calm | as is | large | separate | 40020 | 74 | 112 | 232 | 723 | 76 | 150 | 379 | 530 / 1190 | 755 | 360 | 599 | 0 | 49 | 165 | 1041 | 484 | 232 | 0 |
+| recorded-typing | hotel-wifi-calm | as is | large | separate-paced | 40020 | 74 | 112 | 240 | 1812 | 76 | 124 | 392 | 734 / 1190 | 1843 | 392 | 599 | 0 | 293 | 622 | 1550 | 394 | 232 | 0 |
+| recorded-typing | hotel-wifi-calm | as is | large | shared-nofit | 40020 | 74 | 115 | 255 | 412 | 136 | 850 | 1301 | 301 / 1190 | 476 | 1279 | 599 | 0 | 60 | 277 | 1418 | 395 | 230 | 0 |
+| recorded-typing | hotel-wifi-calm | as is | large | shared-fit | 40020 | 71 | 110 | 244 | 181 | 139 | 716 | 1167 | 130 / 1036 | 19691 | 245 | 599 | 0 | 2573 | 15508 | 18461 | 379 | 231 | 0 |
+| recorded-typing | hotel-wifi-calm | as is | hostile | separate | 40020 | 76 | 115 | 238 | 39410 | 76 | 115 | 238 | 27484 / 61742 | 40020 | 238 | 599 | 0 | 156 | 433 | 924 | 8053 | 252 | 0 |
+| recorded-typing | hotel-wifi-calm | as is | hostile | separate-paced | 40020 | 75 | 113 | 233 | 38044 | 75 | 113 | 233 | 15593 / 25260 | 40020 | 233 | 599 | 0 | 555 | 993 | 1834 | 3092 | 246 | 0 |
+| recorded-typing | hotel-wifi-calm | as is | hostile | shared-nofit | 40020 | 140 | 440 | 767 | 30555 | 157 | 482 | 825 | 24223 / 94390 | 40020 | 767 | 599 | 0 | 117 | 424 | 1317 | 9967 | 234 | 0 |
+| recorded-typing | hotel-wifi-calm | as is | hostile | shared-fit | 40020 | 67 | 107 | 241 | 335 | 132 | 640 | 1165 | 260 / 3725 | 40020 | 241 | 599 | 0 | 3128 | 16109 | 18697 | 821 | 231 | 0 |
+| recorded-typing | hotel-wifi-calm | 1 Mbit/s | none | terminal | 40020 | 76 | 113 | 240 | 0 | - | - | - | 0 / 0 | 0 | - | 599 | 0 | - | - | - | 247 | 230 | 0 |
+| recorded-typing | hotel-wifi-calm | 1 Mbit/s | none | separate | 40020 | 76 | 113 | 239 | 0 | - | - | - | 0 / 0 | 0 | - | 599 | 0 | - | - | - | 249 | 232 | 0 |
+| recorded-typing | hotel-wifi-calm | 1 Mbit/s | none | separate-paced | 40020 | 76 | 113 | 233 | 0 | - | - | - | 0 / 0 | 0 | - | 599 | 0 | - | - | - | 249 | 231 | 0 |
+| recorded-typing | hotel-wifi-calm | 1 Mbit/s | none | shared-nofit | 40020 | 76 | 113 | 232 | 0 | - | - | - | 0 / 0 | 0 | - | 599 | 0 | - | - | - | 247 | 230 | 0 |
+| recorded-typing | hotel-wifi-calm | 1 Mbit/s | none | shared-fit | 40020 | 76 | 113 | 234 | 0 | - | - | - | 0 / 0 | 0 | - | 599 | 0 | - | - | - | 247 | 230 | 0 |
+| recorded-typing | hotel-wifi-calm | 1 Mbit/s | progress | separate | 40020 | 76 | 114 | 236 | 0 | - | - | - | 0 / 0 | 0 | - | 599 | 0 | 31 | 57 | 442 | 280 | 251 | 0 |
+| recorded-typing | hotel-wifi-calm | 1 Mbit/s | progress | separate-paced | 40020 | 76 | 114 | 242 | 0 | - | - | - | 0 / 0 | 0 | - | 599 | 0 | 32 | 57 | 428 | 281 | 251 | 0 |
+| recorded-typing | hotel-wifi-calm | 1 Mbit/s | progress | shared-nofit | 40020 | 76 | 115 | 248 | 0 | - | - | - | 0 / 0 | 0 | - | 599 | 0 | 41 | 69 | 378 | 255 | 233 | 0 |
+| recorded-typing | hotel-wifi-calm | 1 Mbit/s | progress | shared-fit | 40020 | 76 | 114 | 245 | 0 | - | - | - | 0 / 0 | 0 | - | 599 | 0 | 41 | 69 | 416 | 254 | 233 | 0 |
+| recorded-typing | hotel-wifi-calm | 1 Mbit/s | list | separate | 40020 | 76 | 115 | 241 | 4029 | 78 | 123 | 283 | 2798 / 5954 | 4166 | 280 | 599 | 0 | 68 | 306 | 794 | 393 | 233 | 0 |
+| recorded-typing | hotel-wifi-calm | 1 Mbit/s | list | separate-paced | 40020 | 76 | 113 | 233 | 4693 | 78 | 120 | 284 | 2966 / 5956 | 4859 | 283 | 599 | 0 | 96 | 379 | 1206 | 392 | 232 | 0 |
+| recorded-typing | hotel-wifi-calm | 1 Mbit/s | list | shared-nofit | 40020 | 77 | 134 | 285 | 1988 | 130 | 380 | 752 | 1695 / 5958 | 2341 | 741 | 599 | 0 | 78 | 254 | 731 | 406 | 230 | 0 |
+| recorded-typing | hotel-wifi-calm | 1 Mbit/s | list | shared-fit | 40020 | 70 | 110 | 246 | 311 | 130 | 745 | 2039 | 274 / 2690 | 35198 | 244 | 599 | 0 | 2867 | 15807 | 18352 | 325 | 230 | 0 |
+| recorded-typing | hotel-wifi-calm | 1 Mbit/s | large | separate | 40020 | 77 | 184 | 314 | 1224 | 278 | 345 | 425 | 646 / 1190 | 1256 | 425 | 599 | 0 | 173 | 310 | 1285 | 614 | 233 | 12068 |
+| recorded-typing | hotel-wifi-calm | 1 Mbit/s | large | separate-paced | 40020 | 76 | 114 | 232 | 1811 | 81 | 136 | 355 | 738 / 1190 | 1840 | 355 | 599 | 0 | 301 | 640 | 1556 | 396 | 232 | 0 |
+| recorded-typing | hotel-wifi-calm | 1 Mbit/s | large | shared-nofit | 40020 | 77 | 137 | 321 | 885 | 226 | 725 | 1173 | 566 / 1190 | 961 | 1152 | 599 | 0 | 186 | 451 | 2040 | 450 | 230 | 1310 |
+| recorded-typing | hotel-wifi-calm | 1 Mbit/s | large | shared-fit | 40020 | 73 | 115 | 254 | 313 | 226 | 764 | 1182 | 224 / 1034 | 20001 | 266 | 599 | 0 | 2722 | 15626 | 18530 | 439 | 230 | 606 |
+| recorded-typing | hotel-wifi-calm | 1 Mbit/s | hostile | separate | 40020 | 163 | 317 | 393 | 37728 | 157 | 306 | 387 | 15271 / 25326 | 40020 | 393 | 599 | 0 | 607 | 1319 | 1857 | 4954 | 248 | 20375 |
+| recorded-typing | hotel-wifi-calm | 1 Mbit/s | hostile | separate-paced | 40020 | 80 | 118 | 240 | 37700 | 80 | 118 | 237 | 15199 / 24331 | 40020 | 240 | 599 | 0 | 576 | 1024 | 1950 | 3018 | 246 | 0 |
+| recorded-typing | hotel-wifi-calm | 1 Mbit/s | hostile | shared-nofit | 40020 | 372 | 1074 | 1572 | 35900 | 382 | 1113 | 1590 | 20458 / 38524 | 40020 | 1572 | 599 | 0 | 365 | 1184 | 2044 | 4752 | 233 | 8604 |
+| recorded-typing | hotel-wifi-calm | 1 Mbit/s | hostile | shared-fit | 40020 | 70 | 125 | 271 | 638 | 226 | 761 | 1033 | 477 / 3722 | 40020 | 271 | 599 | 0 | 3255 | 16247 | 18828 | 1129 | 233 | 3884 |
+| recorded-typing | train-calm | as is | none | terminal | 37534 | 136 | 222 | 485 | 0 | - | - | - | 0 / 0 | 0 | - | 3085 | 0 | - | - | - | 236 | 231 | 0 |
+| recorded-typing | train-calm | as is | none | separate | 37534 | 137 | 220 | 476 | 0 | - | - | - | 0 / 0 | 0 | - | 3085 | 0 | - | - | - | 238 | 232 | 0 |
+| recorded-typing | train-calm | as is | none | separate-paced | 37534 | 137 | 222 | 478 | 0 | - | - | - | 0 / 0 | 0 | - | 3085 | 0 | - | - | - | 238 | 232 | 0 |
+| recorded-typing | train-calm | as is | none | shared-nofit | 37534 | 136 | 220 | 485 | 0 | - | - | - | 0 / 0 | 0 | - | 3085 | 0 | - | - | - | 236 | 230 | 0 |
+| recorded-typing | train-calm | as is | none | shared-fit | 37534 | 136 | 221 | 480 | 0 | - | - | - | 0 / 0 | 0 | - | 3085 | 0 | - | - | - | 236 | 230 | 0 |
+| recorded-typing | train-calm | as is | progress | separate | 37534 | 137 | 222 | 482 | 0 | - | - | - | 0 / 0 | 0 | - | 3085 | 0 | 61 | 1906 | 15735 | 268 | 250 | 0 |
+| recorded-typing | train-calm | as is | progress | separate-paced | 37534 | 137 | 220 | 490 | 0 | - | - | - | 0 / 0 | 0 | - | 3085 | 0 | 61 | 1961 | 16119 | 268 | 250 | 0 |
+| recorded-typing | train-calm | as is | progress | shared-nofit | 37534 | 139 | 227 | 520 | 0 | - | - | - | 0 / 0 | 0 | - | 3085 | 0 | 72 | 1877 | 16059 | 245 | 234 | 0 |
+| recorded-typing | train-calm | as is | progress | shared-fit | 37534 | 139 | 225 | 498 | 0 | - | - | - | 0 / 0 | 0 | - | 3085 | 0 | 72 | 1951 | 16042 | 245 | 234 | 0 |
+| recorded-typing | train-calm | as is | list | separate | 37534 | 137 | 221 | 469 | 4899 | 141 | 354 | 689 | 2829 / 5733 | 5036 | 680 | 3085 | 0 | 75 | 2260 | 16253 | 434 | 233 | 0 |
+| recorded-typing | train-calm | as is | list | separate-paced | 37534 | 136 | 220 | 487 | 5921 | 140 | 317 | 665 | 3057 / 5737 | 6061 | 665 | 3085 | 0 | 123 | 2175 | 16246 | 412 | 233 | 0 |
+| recorded-typing | train-calm | as is | list | shared-nofit | 37534 | 139 | 311 | 1032 | 3065 | 230 | 1594 | 2652 | 2029 / 5747 | 3537 | 2568 | 3085 | 0 | 89 | 2326 | 16148 | 437 | 231 | 0 |
+| recorded-typing | train-calm | as is | list | shared-fit | 37534 | 132 | 226 | 546 | 513 | 223 | 1068 | 1687 | 395 / 2644 | 33101 | 532 | 3085 | 0 | 3186 | 16996 | 24250 | 359 | 231 | 0 |
+| recorded-typing | train-calm | as is | large | separate | 37534 | 137 | 222 | 478 | 1156 | 150 | 503 | 891 | 597 / 1181 | 1184 | 891 | 3085 | 0 | 94 | 2013 | 18094 | 604 | 233 | 0 |
+| recorded-typing | train-calm | as is | large | separate-paced | 37534 | 137 | 220 | 468 | 2188 | 143 | 420 | 869 | 749 / 1179 | 2220 | 869 | 3085 | 0 | 324 | 2606 | 14187 | 440 | 232 | 0 |
+| recorded-typing | train-calm | as is | large | shared-nofit | 37534 | 137 | 245 | 648 | 827 | 278 | 1785 | 2614 | 447 / 1183 | 928 | 2548 | 3085 | 0 | 107 | 2126 | 18079 | 458 | 231 | 0 |
+| recorded-typing | train-calm | as is | large | shared-fit | 37534 | 134 | 226 | 545 | 371 | 280 | 1717 | 2326 | 229 / 1043 | 18337 | 613 | 3085 | 0 | 2853 | 16516 | 22488 | 482 | 231 | 0 |
+| recorded-typing | train-calm | as is | hostile | separate | 37534 | 141 | 231 | 494 | 36486 | 141 | 229 | 490 | 20973 / 40758 | 37534 | 494 | 3085 | 0 | 246 | 2233 | 15989 | 5634 | 247 | 0 |
+| recorded-typing | train-calm | as is | hostile | separate-paced | 37534 | 141 | 226 | 494 | 33730 | 141 | 228 | 496 | 12604 / 19954 | 37534 | 494 | 3085 | 0 | 641 | 3413 | 16900 | 2808 | 245 | 0 |
+| recorded-typing | train-calm | as is | hostile | shared-nofit | 37534 | 243 | 920 | 2469 | 29869 | 260 | 1071 | 2636 | 21876 / 55661 | 37534 | 2469 | 3085 | 0 | 202 | 2813 | 16396 | 6145 | 233 | 0 |
+| recorded-typing | train-calm | as is | hostile | shared-fit | 37534 | 132 | 229 | 557 | 649 | 256 | 1284 | 1962 | 445 / 3575 | 37534 | 557 | 3085 | 0 | 3512 | 17463 | 26785 | 1111 | 232 | 0 |
+| recorded-typing | train-calm | 1 Mbit/s | none | terminal | 37534 | 138 | 222 | 479 | 0 | - | - | - | 0 / 0 | 0 | - | 3085 | 0 | - | - | - | 236 | 231 | 0 |
+| recorded-typing | train-calm | 1 Mbit/s | none | separate | 37534 | 139 | 223 | 487 | 0 | - | - | - | 0 / 0 | 0 | - | 3085 | 0 | - | - | - | 238 | 232 | 0 |
+| recorded-typing | train-calm | 1 Mbit/s | none | separate-paced | 37534 | 139 | 223 | 487 | 0 | - | - | - | 0 / 0 | 0 | - | 3085 | 0 | - | - | - | 238 | 232 | 0 |
+| recorded-typing | train-calm | 1 Mbit/s | none | shared-nofit | 37534 | 139 | 225 | 489 | 0 | - | - | - | 0 / 0 | 0 | - | 3085 | 0 | - | - | - | 236 | 231 | 0 |
+| recorded-typing | train-calm | 1 Mbit/s | none | shared-fit | 37534 | 138 | 223 | 478 | 0 | - | - | - | 0 / 0 | 0 | - | 3085 | 0 | - | - | - | 236 | 230 | 0 |
+| recorded-typing | train-calm | 1 Mbit/s | progress | separate | 37534 | 140 | 225 | 493 | 0 | - | - | - | 0 / 0 | 0 | - | 3085 | 0 | 62 | 2079 | 16349 | 268 | 250 | 0 |
+| recorded-typing | train-calm | 1 Mbit/s | progress | separate-paced | 37534 | 140 | 225 | 495 | 0 | - | - | - | 0 / 0 | 0 | - | 3085 | 0 | 62 | 1881 | 15698 | 268 | 250 | 0 |
+| recorded-typing | train-calm | 1 Mbit/s | progress | shared-nofit | 37534 | 141 | 231 | 496 | 0 | - | - | - | 0 / 0 | 0 | - | 3085 | 0 | 73 | 1924 | 16112 | 245 | 233 | 0 |
+| recorded-typing | train-calm | 1 Mbit/s | progress | shared-fit | 37534 | 141 | 229 | 485 | 0 | - | - | - | 0 / 0 | 0 | - | 3085 | 0 | 73 | 1913 | 16166 | 245 | 234 | 0 |
+| recorded-typing | train-calm | 1 Mbit/s | list | separate | 37534 | 140 | 226 | 488 | 5347 | 147 | 329 | 666 | 2952 / 5736 | 5485 | 651 | 3085 | 0 | 101 | 2019 | 15507 | 501 | 234 | 0 |
+| recorded-typing | train-calm | 1 Mbit/s | list | separate-paced | 37534 | 139 | 225 | 482 | 6110 | 143 | 343 | 666 | 3092 / 5740 | 6272 | 669 | 3085 | 0 | 129 | 2131 | 15915 | 417 | 233 | 0 |
+| recorded-typing | train-calm | 1 Mbit/s | list | shared-nofit | 37534 | 143 | 335 | 1186 | 3524 | 247 | 1735 | 3076 | 2213 / 5744 | 4025 | 2973 | 3085 | 0 | 116 | 2409 | 16373 | 452 | 231 | 0 |
+| recorded-typing | train-calm | 1 Mbit/s | list | shared-fit | 37534 | 135 | 232 | 571 | 612 | 245 | 1315 | 3148 | 446 / 2638 | 33167 | 570 | 3085 | 0 | 3199 | 16965 | 24970 | 374 | 231 | 0 |
+| recorded-typing | train-calm | 1 Mbit/s | large | separate | 37534 | 142 | 309 | 514 | 1531 | 303 | 529 | 811 | 670 / 1180 | 1560 | 811 | 3085 | 0 | 207 | 2125 | 12411 | 671 | 233 | 3746 |
+| recorded-typing | train-calm | 1 Mbit/s | large | separate-paced | 37534 | 139 | 223 | 479 | 2215 | 148 | 386 | 792 | 749 / 1179 | 2245 | 792 | 3085 | 0 | 334 | 2588 | 17956 | 443 | 233 | 0 |
+| recorded-typing | train-calm | 1 Mbit/s | large | shared-nofit | 37534 | 141 | 306 | 819 | 1269 | 361 | 1910 | 2807 | 595 / 1184 | 1370 | 2784 | 3085 | 0 | 219 | 2502 | 14255 | 495 | 231 | 2290 |
+| recorded-typing | train-calm | 1 Mbit/s | large | shared-fit | 37534 | 137 | 241 | 544 | 450 | 346 | 1282 | 1915 | 244 / 1034 | 18420 | 622 | 3085 | 0 | 2879 | 16886 | 23511 | 528 | 231 | 800 |
+| recorded-typing | train-calm | 1 Mbit/s | hostile | separate | 37534 | 220 | 392 | 693 | 33918 | 214 | 384 | 693 | 14644 / 24542 | 37534 | 693 | 3085 | 0 | 488 | 2679 | 16601 | 4318 | 249 | 2391 |
+| recorded-typing | train-calm | 1 Mbit/s | hostile | separate-paced | 37534 | 146 | 234 | 490 | 33527 | 147 | 238 | 502 | 12363 / 19377 | 37534 | 490 | 3085 | 0 | 661 | 3435 | 17236 | 2764 | 245 | 0 |
+| recorded-typing | train-calm | 1 Mbit/s | hostile | shared-nofit | 37534 | 437 | 1428 | 3060 | 32973 | 453 | 1518 | 3166 | 17822 / 32518 | 37534 | 3060 | 3085 | 0 | 406 | 3518 | 17053 | 4032 | 234 | 1757 |
+| recorded-typing | train-calm | 1 Mbit/s | hostile | shared-fit | 37534 | 137 | 292 | 743 | 952 | 353 | 1783 | 3159 | 516 / 3586 | 37534 | 743 | 3085 | 0 | 3623 | 17498 | 26416 | 1290 | 232 | 2228 |
+| recorded-typing | hsr-calm | as is | none | terminal | 38533 | 162 | 241 | 361 | 0 | - | - | - | 0 / 0 | 0 | - | 2086 | 0 | - | - | - | 242 | 230 | 0 |
+| recorded-typing | hsr-calm | as is | none | separate | 38533 | 162 | 242 | 372 | 0 | - | - | - | 0 / 0 | 0 | - | 2086 | 0 | - | - | - | 244 | 232 | 0 |
+| recorded-typing | hsr-calm | as is | none | separate-paced | 38533 | 162 | 241 | 364 | 0 | - | - | - | 0 / 0 | 0 | - | 2086 | 0 | - | - | - | 244 | 232 | 0 |
+| recorded-typing | hsr-calm | as is | none | shared-nofit | 38533 | 161 | 242 | 353 | 0 | - | - | - | 0 / 0 | 0 | - | 2086 | 0 | - | - | - | 242 | 230 | 0 |
+| recorded-typing | hsr-calm | as is | none | shared-fit | 38533 | 162 | 242 | 366 | 0 | - | - | - | 0 / 0 | 0 | - | 2086 | 0 | - | - | - | 242 | 230 | 0 |
+| recorded-typing | hsr-calm | as is | progress | separate | 38533 | 163 | 244 | 364 | 0 | - | - | - | 0 / 0 | 0 | - | 2086 | 0 | 70 | 266 | 5471 | 274 | 250 | 0 |
+| recorded-typing | hsr-calm | as is | progress | separate-paced | 38533 | 163 | 244 | 366 | 0 | - | - | - | 0 / 0 | 0 | - | 2086 | 0 | 70 | 267 | 5336 | 274 | 250 | 0 |
+| recorded-typing | hsr-calm | as is | progress | shared-nofit | 38533 | 165 | 247 | 369 | 0 | - | - | - | 0 / 0 | 0 | - | 2086 | 0 | 83 | 261 | 5295 | 251 | 233 | 0 |
+| recorded-typing | hsr-calm | as is | progress | shared-fit | 38533 | 165 | 247 | 367 | 0 | - | - | - | 0 / 0 | 0 | - | 2086 | 0 | 83 | 263 | 5295 | 251 | 234 | 0 |
+| recorded-typing | hsr-calm | as is | list | separate | 38533 | 162 | 243 | 365 | 5004 | 164 | 253 | 448 | 3006 / 5879 | 5137 | 448 | 2086 | 0 | 85 | 349 | 5570 | 475 | 234 | 0 |
+| recorded-typing | hsr-calm | as is | list | separate-paced | 38533 | 162 | 244 | 365 | 6046 | 164 | 254 | 430 | 3195 / 5883 | 6183 | 423 | 2086 | 0 | 133 | 469 | 5789 | 422 | 233 | 0 |
+| recorded-typing | hsr-calm | as is | list | shared-nofit | 38533 | 165 | 283 | 518 | 3089 | 251 | 635 | 987 | 2286 / 5892 | 3659 | 966 | 2086 | 0 | 101 | 460 | 5483 | 437 | 231 | 0 |
+| recorded-typing | hsr-calm | as is | list | shared-fit | 38533 | 158 | 246 | 395 | 542 | 251 | 730 | 988 | 441 / 2665 | 34091 | 394 | 2086 | 0 | 3102 | 15753 | 18467 | 367 | 231 | 0 |
+| recorded-typing | hsr-calm | as is | large | separate | 38533 | 162 | 244 | 375 | 1049 | 171 | 258 | 452 | 606 / 1190 | 1081 | 451 | 2086 | 0 | 104 | 442 | 4706 | 598 | 232 | 0 |
+| recorded-typing | hsr-calm | as is | large | separate-paced | 38533 | 162 | 243 | 366 | 2156 | 166 | 265 | 514 | 768 / 1190 | 2184 | 514 | 2086 | 0 | 337 | 1029 | 5458 | 431 | 232 | 0 |
+| recorded-typing | hsr-calm | as is | large | shared-nofit | 38533 | 163 | 254 | 450 | 822 | 281 | 1009 | 1537 | 504 / 1190 | 941 | 1532 | 2086 | 0 | 121 | 791 | 4771 | 437 | 230 | 0 |
+| recorded-typing | hsr-calm | as is | large | shared-fit | 38533 | 160 | 242 | 373 | 302 | 276 | 950 | 1372 | 220 / 1041 | 19020 | 386 | 2086 | 0 | 2736 | 15122 | 18552 | 465 | 230 | 0 |
+| recorded-typing | hsr-calm | as is | hostile | separate | 38533 | 168 | 252 | 376 | 36970 | 168 | 251 | 376 | 20337 / 37988 | 38533 | 376 | 2086 | 0 | 273 | 858 | 5783 | 5471 | 246 | 0 |
+| recorded-typing | hsr-calm | as is | hostile | separate-paced | 38533 | 167 | 248 | 358 | 34184 | 167 | 248 | 361 | 12370 / 19031 | 38533 | 358 | 2086 | 0 | 690 | 1417 | 6682 | 2771 | 245 | 0 |
+| recorded-typing | hsr-calm | as is | hostile | shared-nofit | 38533 | 283 | 725 | 1193 | 31755 | 300 | 773 | 1224 | 22266 / 50150 | 38533 | 1193 | 2086 | 0 | 228 | 929 | 5687 | 5719 | 233 | 0 |
+| recorded-typing | hsr-calm | as is | hostile | shared-fit | 38533 | 158 | 246 | 396 | 582 | 265 | 834 | 1381 | 459 / 3647 | 38533 | 396 | 2086 | 0 | 3382 | 16447 | 19238 | 1150 | 232 | 0 |
+| recorded-typing | hsr-calm | 1 Mbit/s | none | terminal | 38533 | 165 | 244 | 367 | 0 | - | - | - | 0 / 0 | 0 | - | 2086 | 0 | - | - | - | 242 | 231 | 0 |
+| recorded-typing | hsr-calm | 1 Mbit/s | none | separate | 38533 | 165 | 245 | 367 | 0 | - | - | - | 0 / 0 | 0 | - | 2086 | 0 | - | - | - | 243 | 232 | 0 |
+| recorded-typing | hsr-calm | 1 Mbit/s | none | separate-paced | 38533 | 165 | 247 | 371 | 0 | - | - | - | 0 / 0 | 0 | - | 2086 | 0 | - | - | - | 243 | 231 | 0 |
+| recorded-typing | hsr-calm | 1 Mbit/s | none | shared-nofit | 38533 | 165 | 246 | 368 | 0 | - | - | - | 0 / 0 | 0 | - | 2086 | 0 | - | - | - | 242 | 231 | 0 |
+| recorded-typing | hsr-calm | 1 Mbit/s | none | shared-fit | 38533 | 165 | 246 | 363 | 0 | - | - | - | 0 / 0 | 0 | - | 2086 | 0 | - | - | - | 242 | 230 | 0 |
+| recorded-typing | hsr-calm | 1 Mbit/s | progress | separate | 38533 | 166 | 247 | 366 | 0 | - | - | - | 0 / 0 | 0 | - | 2086 | 0 | 71 | 268 | 5437 | 274 | 250 | 0 |
+| recorded-typing | hsr-calm | 1 Mbit/s | progress | separate-paced | 38533 | 166 | 249 | 367 | 0 | - | - | - | 0 / 0 | 0 | - | 2086 | 0 | 71 | 270 | 5345 | 274 | 250 | 0 |
+| recorded-typing | hsr-calm | 1 Mbit/s | progress | shared-nofit | 38533 | 169 | 250 | 375 | 0 | - | - | - | 0 / 0 | 0 | - | 2086 | 0 | 85 | 265 | 5276 | 251 | 234 | 0 |
+| recorded-typing | hsr-calm | 1 Mbit/s | progress | shared-fit | 38533 | 169 | 252 | 383 | 0 | - | - | - | 0 / 0 | 0 | - | 2086 | 0 | 85 | 263 | 5310 | 251 | 234 | 0 |
+| recorded-typing | hsr-calm | 1 Mbit/s | list | separate | 38533 | 167 | 250 | 373 | 5439 | 173 | 263 | 432 | 3108 / 5879 | 5590 | 431 | 2086 | 0 | 111 | 370 | 5539 | 521 | 235 | 0 |
+| recorded-typing | hsr-calm | 1 Mbit/s | list | separate-paced | 38533 | 165 | 249 | 370 | 6125 | 167 | 260 | 433 | 3213 / 5878 | 6267 | 432 | 2086 | 0 | 139 | 467 | 6066 | 430 | 233 | 0 |
+| recorded-typing | hsr-calm | 1 Mbit/s | list | shared-nofit | 38533 | 171 | 307 | 575 | 3646 | 268 | 691 | 1084 | 2526 / 5889 | 4263 | 1059 | 2086 | 0 | 128 | 503 | 5508 | 453 | 231 | 0 |
+| recorded-typing | hsr-calm | 1 Mbit/s | list | shared-fit | 38533 | 162 | 250 | 396 | 559 | 264 | 728 | 930 | 454 / 2659 | 34218 | 397 | 2086 | 0 | 3136 | 15879 | 18709 | 379 | 231 | 0 |
+| recorded-typing | hsr-calm | 1 Mbit/s | large | separate | 38533 | 169 | 302 | 434 | 1560 | 314 | 461 | 640 | 692 / 1190 | 1588 | 640 | 2086 | 0 | 218 | 637 | 5118 | 650 | 233 | 1635 |
+| recorded-typing | hsr-calm | 1 Mbit/s | large | separate-paced | 38533 | 166 | 248 | 375 | 2116 | 173 | 263 | 467 | 768 / 1190 | 2147 | 467 | 2086 | 0 | 346 | 906 | 5325 | 432 | 232 | 0 |
+| recorded-typing | hsr-calm | 1 Mbit/s | large | shared-nofit | 38533 | 168 | 296 | 540 | 1293 | 356 | 896 | 1224 | 629 / 1190 | 1409 | 1224 | 2086 | 0 | 236 | 844 | 4883 | 472 | 231 | 1458 |
+| recorded-typing | hsr-calm | 1 Mbit/s | large | shared-fit | 38533 | 164 | 255 | 418 | 418 | 366 | 883 | 1118 | 243 / 1040 | 19070 | 452 | 2086 | 0 | 2805 | 15330 | 18774 | 520 | 231 | 488 |
+| recorded-typing | hsr-calm | 1 Mbit/s | hostile | separate | 38533 | 245 | 390 | 500 | 35313 | 241 | 384 | 496 | 14739 / 24087 | 38533 | 500 | 2086 | 0 | 512 | 1281 | 6202 | 4319 | 249 | 183 |
+| recorded-typing | hsr-calm | 1 Mbit/s | hostile | separate-paced | 38533 | 173 | 258 | 375 | 34008 | 173 | 259 | 379 | 12090 / 18513 | 38533 | 375 | 2086 | 0 | 709 | 1465 | 6878 | 2722 | 245 | 0 |
+| recorded-typing | hsr-calm | 1 Mbit/s | hostile | shared-nofit | 38533 | 489 | 1124 | 1635 | 34229 | 506 | 1156 | 1670 | 17221 / 30157 | 38533 | 1635 | 2086 | 0 | 445 | 1373 | 6390 | 3974 | 233 | 535 |
+| recorded-typing | hsr-calm | 1 Mbit/s | hostile | shared-fit | 38533 | 165 | 274 | 480 | 857 | 364 | 1044 | 1516 | 485 / 3627 | 38533 | 480 | 2086 | 0 | 3531 | 16366 | 19100 | 1303 | 233 | 1087 |
 
-UIStarve 5s. "big" is the UI changes of more than one fragment that the fit let go.
+## Stress rows: hotel-wifi, train and hsr as they are
 
-| typist | profile | rate | workload | UIHold | UIStarve | keys | p50 | p95 | p99 | overlap keys | overlap p95 | overlap p99 | UI delay p50 | UI delay p95 | UI delay p99 | big | starved |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| lognormal | lan | as is | none | 500ms | 5s | 49826 | 30 | 40 | 42 | 0 | - | - | - | - | - | 0 | 0 |
-| lognormal | lan | as is | progress | 0s | 5s | 49826 | 30 | 40 | 42 | 0 | - | - | 15 | 27 | 28 | 0 | 0 |
-| lognormal | lan | as is | progress | 250ms | 5s | 49826 | 30 | 40 | 41 | 0 | - | - | 15 | 27 | 28 | 0 | 0 |
-| lognormal | lan | as is | progress | 500ms | 5s | 49826 | 30 | 40 | 41 | 0 | - | - | 15 | 27 | 28 | 0 | 0 |
-| lognormal | lan | as is | progress | 1s | 5s | 49826 | 30 | 40 | 41 | 0 | - | - | 15 | 27 | 28 | 0 | 0 |
-| lognormal | lan | as is | progress | 2s | 5s | 49826 | 30 | 40 | 42 | 0 | - | - | 15 | 27 | 28 | 0 | 0 |
-| lognormal | lan | as is | list | 0s | 5s | 49826 | 30 | 40 | 44 | 581 | 59 | 60 | 14 | 27 | 28 | 5990 | 0 |
-| lognormal | lan | as is | list | 250ms | 5s | 49826 | 29 | 40 | 45 | 14335 | 40 | 55 | 192 | 1682 | 2777 | 5802 | 0 |
-| lognormal | lan | as is | list | 500ms | 5s | 49826 | 29 | 39 | 40 | 38380 | 39 | 40 | 1499 | 9591 | 15230 | 3371 | 0 |
-| lognormal | lan | as is | list | 1s | 5s | 49826 | 29 | 39 | 40 | 43688 | 39 | 40 | 3528 | 19816 | 29590 | 2311 | 0 |
-| lognormal | lan | as is | list | 2s | 5s | 49826 | 29 | 39 | 40 | 47738 | 39 | 40 | 6471 | 28900 | 43212 | 1291 | 0 |
-| lognormal | lan | as is | large | 0s | 5s | 49826 | 30 | 40 | 42 | 118 | 58 | 60 | 15 | 27 | 28 | 1190 | 0 |
-| lognormal | lan | as is | large | 250ms | 5s | 49826 | 30 | 40 | 43 | 2985 | 40 | 55 | 222 | 1654 | 2811 | 1190 | 0 |
-| lognormal | lan | as is | large | 500ms | 5s | 49826 | 29 | 40 | 42 | 17065 | 39 | 40 | 1498 | 10049 | 14649 | 1130 | 0 |
-| lognormal | lan | as is | large | 1s | 5s | 49826 | 29 | 39 | 40 | 27882 | 39 | 40 | 3788 | 19842 | 30231 | 935 | 0 |
-| lognormal | lan | as is | large | 2s | 5s | 49826 | 29 | 39 | 40 | 32201 | 39 | 40 | 6043 | 29087 | 42108 | 790 | 0 |
-| lognormal | lan | as is | hostile | 0s | 5s | 49826 | 29 | 39 | 40 | 47414 | 39 | 40 | 12 | 71 | 95 | 518089 | 0 |
-| lognormal | lan | as is | hostile | 250ms | 5s | 49826 | 29 | 40 | 54 | 49705 | 40 | 54 | 261 | 1760 | 2871 | 23238 | 0 |
-| lognormal | lan | as is | hostile | 500ms | 5s | 49826 | 29 | 39 | 40 | 49812 | 39 | 40 | 1620 | 9862 | 15530 | 7925 | 0 |
-| lognormal | lan | as is | hostile | 1s | 5s | 49826 | 28 | 39 | 40 | 49823 | 39 | 40 | 3912 | 20250 | 29934 | 3228 | 0 |
-| lognormal | lan | as is | hostile | 2s | 5s | 49826 | 29 | 39 | 40 | 49824 | 39 | 40 | 6518 | 29048 | 43542 | 1301 | 0 |
-| lognormal | lan | 1 Mbit/s | none | 500ms | 5s | 49826 | 32 | 42 | 44 | 0 | - | - | - | - | - | 0 | 0 |
-| lognormal | lan | 1 Mbit/s | progress | 0s | 5s | 49826 | 32 | 42 | 43 | 0 | - | - | 16 | 28 | 29 | 0 | 0 |
-| lognormal | lan | 1 Mbit/s | progress | 250ms | 5s | 49826 | 32 | 42 | 43 | 0 | - | - | 16 | 28 | 29 | 0 | 0 |
-| lognormal | lan | 1 Mbit/s | progress | 500ms | 5s | 49826 | 32 | 42 | 44 | 0 | - | - | 16 | 28 | 29 | 0 | 0 |
-| lognormal | lan | 1 Mbit/s | progress | 1s | 5s | 49826 | 32 | 42 | 44 | 0 | - | - | 16 | 28 | 29 | 0 | 0 |
-| lognormal | lan | 1 Mbit/s | progress | 2s | 5s | 49826 | 32 | 42 | 44 | 0 | - | - | 16 | 28 | 29 | 0 | 0 |
-| lognormal | lan | 1 Mbit/s | list | 0s | 5s | 49826 | 32 | 42 | 69 | 1182 | 79 | 82 | 51 | 62 | 64 | 5990 | 0 |
-| lognormal | lan | 1 Mbit/s | list | 250ms | 5s | 49826 | 32 | 42 | 65 | 15000 | 57 | 77 | 228 | 1724 | 2857 | 5796 | 0 |
-| lognormal | lan | 1 Mbit/s | list | 500ms | 5s | 49826 | 31 | 41 | 42 | 38485 | 41 | 42 | 1528 | 9605 | 15269 | 3378 | 0 |
-| lognormal | lan | 1 Mbit/s | list | 1s | 5s | 49826 | 31 | 41 | 42 | 43720 | 41 | 42 | 3561 | 19853 | 29626 | 2311 | 0 |
-| lognormal | lan | 1 Mbit/s | list | 2s | 5s | 49826 | 31 | 41 | 42 | 47754 | 41 | 42 | 6507 | 28935 | 43268 | 1292 | 0 |
-| lognormal | lan | 1 Mbit/s | large | 0s | 5s | 49826 | 32 | 42 | 157 | 813 | 303 | 320 | 156 | 168 | 169 | 1190 | 0 |
-| lognormal | lan | 1 Mbit/s | large | 250ms | 5s | 49826 | 32 | 42 | 142 | 3646 | 258 | 312 | 364 | 1804 | 2953 | 1190 | 0 |
-| lognormal | lan | 1 Mbit/s | large | 500ms | 5s | 49826 | 32 | 42 | 102 | 17337 | 42 | 198 | 1632 | 10191 | 14791 | 1130 | 0 |
-| lognormal | lan | 1 Mbit/s | large | 1s | 5s | 49826 | 31 | 42 | 43 | 27953 | 41 | 42 | 3930 | 19984 | 30354 | 934 | 0 |
-| lognormal | lan | 1 Mbit/s | large | 2s | 5s | 49826 | 31 | 41 | 42 | 32200 | 41 | 42 | 6161 | 29222 | 42250 | 791 | 0 |
-| lognormal | lan | 1 Mbit/s | hostile | 0s | 5s | 49826 | 249 | 332 | 341 | 49826 | 332 | 341 | 233 | 320 | 375 | 64788 | 0 |
-| lognormal | lan | 1 Mbit/s | hostile | 250ms | 5s | 49826 | 35 | 173 | 202 | 49826 | 173 | 202 | 417 | 1890 | 2995 | 23001 | 0 |
-| lognormal | lan | 1 Mbit/s | hostile | 500ms | 5s | 49826 | 32 | 65 | 203 | 49826 | 65 | 203 | 1760 | 9977 | 15643 | 7929 | 0 |
-| lognormal | lan | 1 Mbit/s | hostile | 1s | 5s | 49826 | 31 | 42 | 80 | 49826 | 42 | 80 | 4053 | 20396 | 30075 | 3228 | 0 |
-| lognormal | lan | 1 Mbit/s | hostile | 2s | 5s | 49826 | 31 | 41 | 42 | 49826 | 41 | 42 | 6660 | 29190 | 43684 | 1301 | 0 |
-| lognormal | hotel-wifi | as is | none | 500ms | 5s | 49333 | 234 | 705 | 937 | 0 | - | - | - | - | - | 0 | 0 |
-| lognormal | hotel-wifi | as is | progress | 0s | 5s | 49318 | 238 | 713 | 939 | 0 | - | - | 68 | 496 | 720 | 0 | 0 |
-| lognormal | hotel-wifi | as is | progress | 250ms | 5s | 49327 | 235 | 715 | 943 | 0 | - | - | 68 | 495 | 714 | 0 | 0 |
-| lognormal | hotel-wifi | as is | progress | 500ms | 5s | 49328 | 239 | 718 | 956 | 0 | - | - | 68 | 495 | 731 | 0 | 0 |
-| lognormal | hotel-wifi | as is | progress | 1s | 5s | 49320 | 239 | 721 | 955 | 0 | - | - | 68 | 495 | 721 | 0 | 0 |
-| lognormal | hotel-wifi | as is | progress | 2s | 5s | 49324 | 240 | 718 | 950 | 0 | - | - | 68 | 495 | 715 | 0 | 0 |
-| lognormal | hotel-wifi | as is | list | 0s | 5s | 49325 | 258 | 821 | 1157 | 6084 | 1250 | 1662 | 87 | 590 | 1479 | 5954 | 0 |
-| lognormal | hotel-wifi | as is | list | 250ms | 5s | 49328 | 252 | 816 | 1120 | 11835 | 1036 | 1412 | 294 | 1257 | 2587 | 5930 | 0 |
-| lognormal | hotel-wifi | as is | list | 500ms | 5s | 49331 | 243 | 848 | 1207 | 29129 | 936 | 1314 | 800 | 4360 | 7034 | 4819 | 0 |
-| lognormal | hotel-wifi | as is | list | 1s | 5s | 49322 | 229 | 709 | 949 | 43690 | 719 | 961 | 3671 | 19113 | 28265 | 2308 | 0 |
-| lognormal | hotel-wifi | as is | list | 2s | 5s | 49333 | 233 | 711 | 946 | 47521 | 713 | 948 | 6945 | 29679 | 43395 | 1257 | 0 |
-| lognormal | hotel-wifi | as is | large | 0s | 5s | 49327 | 245 | 762 | 1067 | 1763 | 1486 | 2163 | 257 | 818 | 2015 | 1190 | 0 |
-| lognormal | hotel-wifi | as is | large | 250ms | 5s | 49332 | 245 | 760 | 1035 | 2823 | 1266 | 1859 | 442 | 1381 | 2492 | 1190 | 0 |
-| lognormal | hotel-wifi | as is | large | 500ms | 5s | 49334 | 242 | 786 | 1150 | 7833 | 1197 | 1688 | 914 | 4097 | 6958 | 1190 | 0 |
-| lognormal | hotel-wifi | as is | large | 1s | 5s | 49328 | 232 | 716 | 956 | 27731 | 730 | 972 | 4080 | 19746 | 30944 | 942 | 0 |
-| lognormal | hotel-wifi | as is | large | 2s | 5s | 49314 | 231 | 712 | 944 | 32772 | 717 | 948 | 6626 | 30480 | 42589 | 778 | 0 |
-| lognormal | hotel-wifi | as is | hostile | 0s | 5s | 49307 | 694 | 1551 | 2005 | 49307 | 1551 | 2005 | 609 | 1450 | 2257 | 27114 | 0 |
-| lognormal | hotel-wifi | as is | hostile | 250ms | 5s | 49316 | 383 | 1143 | 1584 | 49316 | 1143 | 1584 | 705 | 1828 | 3014 | 16131 | 0 |
-| lognormal | hotel-wifi | as is | hostile | 500ms | 5s | 49321 | 291 | 1077 | 1605 | 49321 | 1077 | 1605 | 1109 | 4621 | 7287 | 9012 | 0 |
-| lognormal | hotel-wifi | as is | hostile | 1s | 5s | 49334 | 239 | 736 | 991 | 49334 | 736 | 991 | 4207 | 20159 | 31086 | 3154 | 0 |
-| lognormal | hotel-wifi | as is | hostile | 2s | 5s | 49336 | 231 | 715 | 946 | 49336 | 715 | 946 | 7068 | 30508 | 44272 | 1268 | 0 |
-| lognormal | hotel-wifi | 1 Mbit/s | none | 500ms | 5s | 49322 | 234 | 712 | 949 | 0 | - | - | - | - | - | 0 | 0 |
-| lognormal | hotel-wifi | 1 Mbit/s | progress | 0s | 5s | 49337 | 242 | 717 | 958 | 0 | - | - | 70 | 497 | 737 | 0 | 0 |
-| lognormal | hotel-wifi | 1 Mbit/s | progress | 250ms | 5s | 49328 | 242 | 716 | 950 | 0 | - | - | 70 | 495 | 748 | 0 | 0 |
-| lognormal | hotel-wifi | 1 Mbit/s | progress | 500ms | 5s | 49329 | 240 | 719 | 935 | 0 | - | - | 70 | 496 | 713 | 0 | 0 |
-| lognormal | hotel-wifi | 1 Mbit/s | progress | 1s | 5s | 49319 | 242 | 717 | 947 | 0 | - | - | 69 | 495 | 700 | 0 | 0 |
-| lognormal | hotel-wifi | 1 Mbit/s | progress | 2s | 5s | 49324 | 240 | 713 | 940 | 0 | - | - | 70 | 494 | 755 | 0 | 0 |
-| lognormal | hotel-wifi | 1 Mbit/s | list | 0s | 5s | 49328 | 265 | 826 | 1150 | 6421 | 1224 | 1618 | 116 | 592 | 1451 | 5955 | 0 |
-| lognormal | hotel-wifi | 1 Mbit/s | list | 250ms | 5s | 49335 | 260 | 838 | 1165 | 12356 | 1084 | 1494 | 312 | 1307 | 2459 | 5931 | 0 |
-| lognormal | hotel-wifi | 1 Mbit/s | list | 500ms | 5s | 49329 | 251 | 868 | 1266 | 29882 | 965 | 1402 | 828 | 4384 | 7286 | 4800 | 0 |
-| lognormal | hotel-wifi | 1 Mbit/s | list | 1s | 5s | 49322 | 236 | 720 | 949 | 43891 | 729 | 956 | 3734 | 19429 | 29267 | 2287 | 0 |
-| lognormal | hotel-wifi | 1 Mbit/s | list | 2s | 5s | 49326 | 233 | 715 | 945 | 47589 | 717 | 947 | 6992 | 30804 | 44598 | 1248 | 0 |
-| lognormal | hotel-wifi | 1 Mbit/s | large | 0s | 5s | 49333 | 257 | 798 | 1140 | 2140 | 1629 | 2202 | 281 | 854 | 2116 | 1190 | 0 |
-| lognormal | hotel-wifi | 1 Mbit/s | large | 250ms | 5s | 49321 | 257 | 808 | 1186 | 3444 | 1443 | 1825 | 491 | 1458 | 2471 | 1190 | 0 |
-| lognormal | hotel-wifi | 1 Mbit/s | large | 500ms | 5s | 49328 | 256 | 827 | 1263 | 8951 | 1274 | 1759 | 1019 | 4486 | 7661 | 1189 | 0 |
-| lognormal | hotel-wifi | 1 Mbit/s | large | 1s | 5s | 49332 | 237 | 726 | 974 | 27306 | 731 | 983 | 4035 | 18715 | 28173 | 947 | 0 |
-| lognormal | hotel-wifi | 1 Mbit/s | large | 2s | 5s | 49331 | 235 | 716 | 966 | 32799 | 728 | 977 | 6687 | 29537 | 41857 | 779 | 0 |
-| lognormal | hotel-wifi | 1 Mbit/s | hostile | 0s | 5s | 49306 | 844 | 1733 | 2223 | 49306 | 1733 | 2223 | 753 | 1651 | 2507 | 20645 | 0 |
-| lognormal | hotel-wifi | 1 Mbit/s | hostile | 250ms | 5s | 49317 | 461 | 1319 | 1814 | 49317 | 1319 | 1814 | 874 | 2078 | 3316 | 13660 | 0 |
-| lognormal | hotel-wifi | 1 Mbit/s | hostile | 500ms | 5s | 49323 | 329 | 1229 | 1754 | 49322 | 1229 | 1754 | 1300 | 4840 | 7578 | 8095 | 0 |
-| lognormal | hotel-wifi | 1 Mbit/s | hostile | 1s | 5s | 49327 | 245 | 739 | 999 | 49327 | 739 | 999 | 4277 | 20847 | 31056 | 3148 | 0 |
-| lognormal | hotel-wifi | 1 Mbit/s | hostile | 2s | 5s | 49333 | 238 | 721 | 965 | 49333 | 721 | 965 | 7111 | 29819 | 44080 | 1272 | 0 |
-| lognormal | train | as is | none | 500ms | 5s | 46551 | 879 | 1989 | 2492 | 0 | - | - | - | - | - | 0 | 0 |
-| lognormal | train | as is | progress | 0s | 5s | 46541 | 883 | 2010 | 2514 | 0 | - | - | 300 | 2331 | 16613 | 0 | 0 |
-| lognormal | train | as is | progress | 250ms | 5s | 46529 | 873 | 2008 | 2513 | 0 | - | - | 300 | 2438 | 16928 | 0 | 0 |
-| lognormal | train | as is | progress | 500ms | 5s | 46508 | 870 | 1985 | 2483 | 0 | - | - | 300 | 2215 | 16459 | 0 | 0 |
-| lognormal | train | as is | progress | 1s | 5s | 46522 | 885 | 2010 | 2492 | 0 | - | - | 300 | 2423 | 16397 | 0 | 0 |
-| lognormal | train | as is | progress | 2s | 5s | 46553 | 879 | 2009 | 2492 | 0 | - | - | 298 | 2491 | 17963 | 0 | 0 |
-| lognormal | train | as is | list | 0s | 5s | 46492 | 1026 | 2605 | 3458 | 16091 | 3154 | 3883 | 419 | 3128 | 16559 | 5718 | 0 |
-| lognormal | train | as is | list | 250ms | 5s | 46477 | 1010 | 2560 | 3371 | 23355 | 2899 | 3671 | 799 | 4119 | 18125 | 5547 | 0 |
-| lognormal | train | as is | list | 500ms | 5s | 46450 | 984 | 2614 | 3422 | 29078 | 2843 | 3595 | 1161 | 5323 | 19776 | 4990 | 0 |
-| lognormal | train | as is | list | 1s | 5s | 46512 | 937 | 2633 | 3502 | 37115 | 2762 | 3616 | 2060 | 9444 | 22411 | 3526 | 0 |
-| lognormal | train | as is | list | 2s | 5s | 46510 | 880 | 2025 | 2554 | 45139 | 2033 | 2559 | 8092 | 34052 | 50052 | 1164 | 0 |
-| lognormal | train | as is | large | 0s | 5s | 46482 | 928 | 2230 | 2960 | 3715 | 3335 | 4002 | 573 | 2657 | 14688 | 1182 | 0 |
-| lognormal | train | as is | large | 250ms | 5s | 46509 | 926 | 2279 | 3074 | 4981 | 3347 | 3960 | 849 | 3216 | 14193 | 1181 | 0 |
-| lognormal | train | as is | large | 500ms | 5s | 46501 | 922 | 2241 | 2980 | 6186 | 3124 | 3862 | 1049 | 4342 | 19022 | 1180 | 0 |
-| lognormal | train | as is | large | 1s | 5s | 46453 | 932 | 2375 | 3288 | 12889 | 3083 | 4104 | 1938 | 9057 | 20956 | 1164 | 0 |
-| lognormal | train | as is | large | 2s | 5s | 46507 | 891 | 2034 | 2556 | 32211 | 2089 | 2600 | 7687 | 33547 | 49321 | 752 | 0 |
-| lognormal | train | as is | hostile | 0s | 5s | 46246 | 1637 | 3205 | 4123 | 46246 | 3205 | 4123 | 1407 | 4203 | 17733 | 11578 | 0 |
-| lognormal | train | as is | hostile | 250ms | 5s | 46365 | 1256 | 2890 | 3659 | 46365 | 2890 | 3659 | 1557 | 5097 | 18754 | 8085 | 0 |
-| lognormal | train | as is | hostile | 500ms | 5s | 46395 | 1161 | 2903 | 3764 | 46395 | 2903 | 3764 | 1765 | 6170 | 21352 | 6266 | 0 |
-| lognormal | train | as is | hostile | 1s | 5s | 46431 | 1031 | 2885 | 3782 | 46431 | 2885 | 3782 | 2431 | 10057 | 23969 | 3963 | 0 |
-| lognormal | train | as is | hostile | 2s | 5s | 46488 | 896 | 2047 | 2602 | 46488 | 2047 | 2602 | 8103 | 33233 | 46542 | 1160 | 0 |
-| lognormal | train | 1 Mbit/s | none | 500ms | 5s | 46561 | 884 | 2008 | 2489 | 0 | - | - | - | - | - | 0 | 0 |
-| lognormal | train | 1 Mbit/s | progress | 0s | 5s | 46535 | 882 | 2010 | 2505 | 0 | - | - | 300 | 2194 | 16643 | 0 | 0 |
-| lognormal | train | 1 Mbit/s | progress | 250ms | 5s | 46542 | 881 | 2014 | 2525 | 0 | - | - | 300 | 2336 | 17213 | 0 | 0 |
-| lognormal | train | 1 Mbit/s | progress | 500ms | 5s | 46525 | 878 | 2015 | 2520 | 0 | - | - | 302 | 2338 | 16550 | 0 | 0 |
-| lognormal | train | 1 Mbit/s | progress | 1s | 5s | 46540 | 874 | 1992 | 2482 | 0 | - | - | 298 | 2303 | 16573 | 0 | 0 |
-| lognormal | train | 1 Mbit/s | progress | 2s | 5s | 46530 | 881 | 2004 | 2504 | 0 | - | - | 302 | 2272 | 16635 | 0 | 0 |
-| lognormal | train | 1 Mbit/s | list | 0s | 5s | 46501 | 1036 | 2659 | 3466 | 16454 | 3171 | 4009 | 447 | 3438 | 18480 | 5707 | 0 |
-| lognormal | train | 1 Mbit/s | list | 250ms | 5s | 46444 | 1024 | 2571 | 3400 | 23729 | 2900 | 3746 | 805 | 4203 | 17398 | 5541 | 0 |
-| lognormal | train | 1 Mbit/s | list | 500ms | 5s | 46438 | 1004 | 2648 | 3429 | 30481 | 2863 | 3603 | 1225 | 5567 | 20455 | 4963 | 0 |
-| lognormal | train | 1 Mbit/s | list | 1s | 5s | 46473 | 942 | 2639 | 3481 | 37138 | 2762 | 3584 | 2027 | 9912 | 23796 | 3530 | 0 |
-| lognormal | train | 1 Mbit/s | list | 2s | 5s | 46516 | 892 | 2044 | 2597 | 45255 | 2052 | 2602 | 7965 | 33839 | 48626 | 1162 | 0 |
-| lognormal | train | 1 Mbit/s | large | 0s | 5s | 46510 | 956 | 2306 | 3147 | 4074 | 3558 | 4186 | 650 | 2898 | 14361 | 1182 | 0 |
-| lognormal | train | 1 Mbit/s | large | 250ms | 5s | 46508 | 949 | 2325 | 3119 | 5256 | 3383 | 4344 | 909 | 3368 | 19981 | 1179 | 0 |
-| lognormal | train | 1 Mbit/s | large | 500ms | 5s | 46486 | 948 | 2363 | 3221 | 6879 | 3347 | 4133 | 1134 | 4495 | 17685 | 1180 | 0 |
-| lognormal | train | 1 Mbit/s | large | 1s | 5s | 46501 | 940 | 2441 | 3426 | 12894 | 3200 | 4013 | 2010 | 9220 | 23379 | 1160 | 0 |
-| lognormal | train | 1 Mbit/s | large | 2s | 5s | 46522 | 885 | 2024 | 2604 | 32177 | 2077 | 2685 | 7798 | 32727 | 48340 | 770 | 0 |
-| lognormal | train | 1 Mbit/s | hostile | 0s | 5s | 46254 | 1741 | 3350 | 4123 | 46249 | 3350 | 4123 | 1504 | 4473 | 18559 | 10331 | 0 |
-| lognormal | train | 1 Mbit/s | hostile | 250ms | 5s | 46401 | 1302 | 3045 | 4003 | 46401 | 3045 | 4003 | 1640 | 5153 | 19675 | 7475 | 0 |
-| lognormal | train | 1 Mbit/s | hostile | 500ms | 5s | 46391 | 1207 | 3017 | 3871 | 46391 | 3017 | 3871 | 1847 | 6386 | 20842 | 6033 | 0 |
-| lognormal | train | 1 Mbit/s | hostile | 1s | 5s | 46436 | 1053 | 3004 | 3905 | 46434 | 3004 | 3905 | 2570 | 9866 | 21034 | 3819 | 0 |
-| lognormal | train | 1 Mbit/s | hostile | 2s | 5s | 46519 | 899 | 2106 | 2709 | 46519 | 2106 | 2709 | 8158 | 34053 | 50159 | 1169 | 0 |
-| lognormal | hsr | as is | none | 500ms | 5s | 43295 | 635 | 917 | 1046 | 0 | - | - | - | - | - | 0 | 0 |
-| lognormal | hsr | as is | progress | 0s | 5s | 43274 | 638 | 918 | 1057 | 0 | - | - | 323 | 583 | 5552 | 0 | 0 |
-| lognormal | hsr | as is | progress | 250ms | 5s | 43246 | 637 | 922 | 1047 | 0 | - | - | 323 | 589 | 5587 | 0 | 0 |
-| lognormal | hsr | as is | progress | 500ms | 5s | 43344 | 637 | 922 | 1054 | 0 | - | - | 323 | 589 | 5664 | 0 | 0 |
-| lognormal | hsr | as is | progress | 1s | 5s | 43256 | 638 | 922 | 1050 | 0 | - | - | 324 | 589 | 5597 | 0 | 0 |
-| lognormal | hsr | as is | progress | 2s | 5s | 43305 | 640 | 924 | 1059 | 0 | - | - | 324 | 593 | 5662 | 0 | 0 |
-| lognormal | hsr | as is | list | 0s | 5s | 42763 | 677 | 1156 | 1546 | 11704 | 1436 | 1896 | 366 | 1189 | 5956 | 5875 | 0 |
-| lognormal | hsr | as is | list | 250ms | 5s | 42713 | 673 | 1200 | 1591 | 21443 | 1350 | 1813 | 620 | 2588 | 6862 | 5697 | 0 |
-| lognormal | hsr | as is | list | 500ms | 5s | 43205 | 644 | 976 | 1295 | 35409 | 996 | 1335 | 1866 | 9914 | 15115 | 3374 | 0 |
-| lognormal | hsr | as is | list | 1s | 5s | 43332 | 632 | 923 | 1069 | 39333 | 927 | 1073 | 4361 | 20917 | 32424 | 2174 | 0 |
-| lognormal | hsr | as is | list | 2s | 5s | 43311 | 637 | 920 | 1059 | 41997 | 921 | 1060 | 7502 | 31157 | 46253 | 1205 | 0 |
-| lognormal | hsr | as is | large | 0s | 5s | 43132 | 646 | 977 | 1327 | 2832 | 1570 | 2025 | 435 | 1433 | 5437 | 1190 | 0 |
-| lognormal | hsr | as is | large | 250ms | 5s | 43100 | 648 | 988 | 1360 | 5010 | 1519 | 2069 | 731 | 2706 | 5891 | 1190 | 0 |
-| lognormal | hsr | as is | large | 500ms | 5s | 43220 | 641 | 951 | 1245 | 15109 | 1051 | 1503 | 2023 | 10243 | 14415 | 1143 | 0 |
-| lognormal | hsr | as is | large | 1s | 5s | 43270 | 635 | 924 | 1073 | 24922 | 932 | 1101 | 4482 | 19760 | 31862 | 937 | 0 |
-| lognormal | hsr | as is | large | 2s | 5s | 43309 | 634 | 919 | 1063 | 29544 | 927 | 1076 | 7100 | 30387 | 43193 | 776 | 0 |
-| lognormal | hsr | as is | hostile | 0s | 5s | 40464 | 962 | 1814 | 2281 | 40464 | 1814 | 2281 | 745 | 1918 | 6542 | 16602 | 0 |
-| lognormal | hsr | as is | hostile | 250ms | 5s | 41992 | 741 | 1495 | 2078 | 41991 | 1495 | 2078 | 1005 | 3164 | 7477 | 10470 | 0 |
-| lognormal | hsr | as is | hostile | 500ms | 5s | 42980 | 655 | 1060 | 1609 | 42980 | 1060 | 1609 | 2249 | 10770 | 16846 | 5782 | 0 |
-| lognormal | hsr | as is | hostile | 1s | 5s | 43257 | 638 | 930 | 1102 | 43257 | 930 | 1102 | 4725 | 20796 | 31085 | 2938 | 0 |
-| lognormal | hsr | as is | hostile | 2s | 5s | 43254 | 637 | 922 | 1075 | 43254 | 922 | 1075 | 7592 | 30946 | 44833 | 1213 | 0 |
-| lognormal | hsr | 1 Mbit/s | none | 500ms | 5s | 43318 | 637 | 920 | 1041 | 0 | - | - | - | - | - | 0 | 0 |
-| lognormal | hsr | 1 Mbit/s | progress | 0s | 5s | 43258 | 639 | 921 | 1044 | 0 | - | - | 325 | 591 | 5546 | 0 | 0 |
-| lognormal | hsr | 1 Mbit/s | progress | 250ms | 5s | 43241 | 639 | 924 | 1052 | 0 | - | - | 325 | 592 | 5628 | 0 | 0 |
-| lognormal | hsr | 1 Mbit/s | progress | 500ms | 5s | 43261 | 640 | 926 | 1060 | 0 | - | - | 324 | 591 | 5719 | 0 | 0 |
-| lognormal | hsr | 1 Mbit/s | progress | 1s | 5s | 43248 | 641 | 922 | 1052 | 0 | - | - | 324 | 588 | 5593 | 0 | 0 |
-| lognormal | hsr | 1 Mbit/s | progress | 2s | 5s | 43299 | 640 | 924 | 1056 | 0 | - | - | 325 | 592 | 5665 | 0 | 0 |
-| lognormal | hsr | 1 Mbit/s | list | 0s | 5s | 42726 | 684 | 1163 | 1536 | 11921 | 1428 | 1861 | 376 | 1208 | 5963 | 5867 | 0 |
-| lognormal | hsr | 1 Mbit/s | list | 250ms | 5s | 42701 | 678 | 1220 | 1620 | 21691 | 1369 | 1831 | 629 | 2679 | 6579 | 5677 | 0 |
-| lognormal | hsr | 1 Mbit/s | list | 500ms | 5s | 43184 | 650 | 984 | 1317 | 35539 | 1002 | 1359 | 1956 | 10386 | 15812 | 3343 | 0 |
-| lognormal | hsr | 1 Mbit/s | list | 1s | 5s | 43220 | 639 | 926 | 1066 | 39146 | 930 | 1073 | 4252 | 19979 | 30103 | 2204 | 0 |
-| lognormal | hsr | 1 Mbit/s | list | 2s | 5s | 43261 | 639 | 925 | 1060 | 41987 | 926 | 1061 | 7498 | 30978 | 45276 | 1199 | 0 |
-| lognormal | hsr | 1 Mbit/s | large | 0s | 5s | 43037 | 660 | 1033 | 1492 | 3272 | 1802 | 2235 | 520 | 1576 | 5524 | 1190 | 0 |
-| lognormal | hsr | 1 Mbit/s | large | 250ms | 5s | 43004 | 652 | 1031 | 1515 | 5330 | 1634 | 2185 | 804 | 2799 | 5866 | 1190 | 0 |
-| lognormal | hsr | 1 Mbit/s | large | 500ms | 5s | 43155 | 648 | 975 | 1384 | 15711 | 1147 | 1652 | 2148 | 10729 | 15952 | 1136 | 0 |
-| lognormal | hsr | 1 Mbit/s | large | 1s | 5s | 43210 | 642 | 930 | 1078 | 24539 | 941 | 1101 | 4551 | 20285 | 30912 | 943 | 0 |
-| lognormal | hsr | 1 Mbit/s | large | 2s | 5s | 43242 | 641 | 927 | 1072 | 29474 | 930 | 1078 | 7111 | 29738 | 43054 | 778 | 0 |
-| lognormal | hsr | 1 Mbit/s | hostile | 0s | 5s | 39460 | 1102 | 1977 | 2443 | 39460 | 1977 | 2443 | 888 | 2102 | 6870 | 14539 | 0 |
-| lognormal | hsr | 1 Mbit/s | hostile | 250ms | 5s | 41405 | 787 | 1641 | 2223 | 41405 | 1641 | 2223 | 1151 | 3339 | 7290 | 9548 | 0 |
-| lognormal | hsr | 1 Mbit/s | hostile | 500ms | 5s | 42792 | 673 | 1148 | 1727 | 42792 | 1148 | 1727 | 2345 | 10687 | 17454 | 5284 | 0 |
-| lognormal | hsr | 1 Mbit/s | hostile | 1s | 5s | 43235 | 646 | 947 | 1152 | 43235 | 947 | 1152 | 4873 | 21651 | 32828 | 2916 | 0 |
-| lognormal | hsr | 1 Mbit/s | hostile | 2s | 5s | 43213 | 642 | 934 | 1093 | 43213 | 934 | 1093 | 7676 | 31315 | 45058 | 1218 | 0 |
-| lognormal | lte-driving | as is | none | 500ms | 5s | 49826 | 97 | 293 | 4882 | 0 | - | - | - | - | - | 0 | 0 |
-| lognormal | lte-driving | as is | progress | 0s | 5s | 49826 | 98 | 292 | 5020 | 0 | - | - | 51 | 126 | 4788 | 0 | 0 |
-| lognormal | lte-driving | as is | progress | 250ms | 5s | 49826 | 98 | 296 | 5003 | 0 | - | - | 51 | 127 | 4785 | 0 | 0 |
-| lognormal | lte-driving | as is | progress | 500ms | 5s | 49826 | 98 | 293 | 5020 | 0 | - | - | 51 | 126 | 4788 | 0 | 0 |
-| lognormal | lte-driving | as is | progress | 1s | 5s | 49826 | 98 | 295 | 5020 | 0 | - | - | 51 | 127 | 4788 | 0 | 0 |
-| lognormal | lte-driving | as is | progress | 2s | 5s | 49826 | 98 | 294 | 5003 | 0 | - | - | 51 | 126 | 4788 | 0 | 0 |
-| lognormal | lte-driving | as is | list | 0s | 5s | 49826 | 98 | 317 | 5690 | 3833 | 11731 | 15647 | 55 | 156 | 6037 | 5893 | 0 |
-| lognormal | lte-driving | as is | list | 250ms | 5s | 49826 | 97 | 316 | 5771 | 18212 | 2084 | 12131 | 284 | 2428 | 7772 | 5618 | 0 |
-| lognormal | lte-driving | as is | list | 500ms | 5s | 49826 | 94 | 300 | 5417 | 39315 | 366 | 6879 | 1681 | 11373 | 18906 | 3261 | 0 |
-| lognormal | lte-driving | as is | list | 1s | 5s | 49826 | 93 | 297 | 5302 | 44003 | 330 | 6003 | 3731 | 19853 | 29607 | 2281 | 0 |
-| lognormal | lte-driving | as is | list | 2s | 5s | 49826 | 92 | 295 | 4986 | 47823 | 298 | 5216 | 6717 | 28437 | 43445 | 1276 | 0 |
-| lognormal | lte-driving | as is | large | 0s | 5s | 49826 | 98 | 322 | 5876 | 1654 | 16236 | 17512 | 71 | 236 | 2606 | 1190 | 0 |
-| lognormal | lte-driving | as is | large | 250ms | 5s | 49826 | 97 | 317 | 5673 | 4644 | 12084 | 16562 | 315 | 2297 | 4156 | 1188 | 0 |
-| lognormal | lte-driving | as is | large | 500ms | 5s | 49826 | 96 | 311 | 5103 | 18132 | 1370 | 11861 | 1636 | 11217 | 16548 | 1119 | 0 |
-| lognormal | lte-driving | as is | large | 1s | 5s | 49826 | 95 | 308 | 5065 | 28165 | 507 | 9135 | 3886 | 19774 | 29996 | 942 | 0 |
-| lognormal | lte-driving | as is | large | 2s | 5s | 49826 | 94 | 301 | 4931 | 32644 | 449 | 8709 | 6251 | 28689 | 42320 | 795 | 0 |
-| lognormal | lte-driving | as is | hostile | 0s | 5s | 49826 | 158 | 524 | 7454 | 49826 | 524 | 7454 | 119 | 467 | 7654 | 93295 | 0 |
-| lognormal | lte-driving | as is | hostile | 250ms | 5s | 49826 | 95 | 376 | 7105 | 49826 | 376 | 7105 | 389 | 2617 | 8948 | 21382 | 0 |
-| lognormal | lte-driving | as is | hostile | 500ms | 5s | 49826 | 93 | 321 | 5642 | 49826 | 321 | 5642 | 1864 | 11596 | 19397 | 7556 | 0 |
-| lognormal | lte-driving | as is | hostile | 1s | 5s | 49826 | 92 | 314 | 5606 | 49826 | 314 | 5606 | 4088 | 20406 | 30213 | 3150 | 0 |
-| lognormal | lte-driving | as is | hostile | 2s | 5s | 49826 | 92 | 296 | 5124 | 49826 | 296 | 5124 | 6747 | 28694 | 43798 | 1284 | 0 |
-| lognormal | lte-driving | 1 Mbit/s | none | 500ms | 5s | 49826 | 99 | 296 | 4859 | 0 | - | - | - | - | - | 0 | 0 |
-| lognormal | lte-driving | 1 Mbit/s | progress | 0s | 5s | 49826 | 100 | 302 | 5044 | 0 | - | - | 53 | 129 | 4788 | 0 | 0 |
-| lognormal | lte-driving | 1 Mbit/s | progress | 250ms | 5s | 49826 | 100 | 303 | 5044 | 0 | - | - | 53 | 131 | 4788 | 0 | 0 |
-| lognormal | lte-driving | 1 Mbit/s | progress | 500ms | 5s | 49826 | 100 | 301 | 5044 | 0 | - | - | 53 | 130 | 4795 | 0 | 0 |
-| lognormal | lte-driving | 1 Mbit/s | progress | 1s | 5s | 49826 | 100 | 303 | 5044 | 0 | - | - | 53 | 130 | 4782 | 0 | 0 |
-| lognormal | lte-driving | 1 Mbit/s | progress | 2s | 5s | 49826 | 100 | 303 | 5044 | 0 | - | - | 53 | 129 | 4788 | 0 | 0 |
-| lognormal | lte-driving | 1 Mbit/s | list | 0s | 5s | 49826 | 100 | 326 | 5735 | 4565 | 10593 | 15539 | 88 | 197 | 6037 | 5894 | 0 |
-| lognormal | lte-driving | 1 Mbit/s | list | 250ms | 5s | 49826 | 99 | 321 | 5716 | 18895 | 2005 | 11965 | 314 | 2469 | 7976 | 5619 | 0 |
-| lognormal | lte-driving | 1 Mbit/s | list | 500ms | 5s | 49826 | 95 | 303 | 5366 | 39496 | 374 | 6856 | 1715 | 11400 | 18928 | 3258 | 0 |
-| lognormal | lte-driving | 1 Mbit/s | list | 1s | 5s | 49826 | 95 | 298 | 5250 | 44039 | 327 | 6017 | 3767 | 19912 | 29620 | 2281 | 0 |
-| lognormal | lte-driving | 1 Mbit/s | list | 2s | 5s | 49826 | 94 | 296 | 4991 | 47850 | 299 | 5208 | 6754 | 28457 | 43479 | 1275 | 0 |
-| lognormal | lte-driving | 1 Mbit/s | large | 0s | 5s | 49826 | 100 | 355 | 5878 | 2198 | 15741 | 17460 | 195 | 282 | 2606 | 1190 | 0 |
-| lognormal | lte-driving | 1 Mbit/s | large | 250ms | 5s | 49826 | 100 | 351 | 5679 | 5130 | 11150 | 16435 | 432 | 2468 | 4293 | 1188 | 0 |
-| lognormal | lte-driving | 1 Mbit/s | large | 500ms | 5s | 49826 | 99 | 333 | 5124 | 18409 | 1324 | 11792 | 1737 | 11336 | 16662 | 1119 | 0 |
-| lognormal | lte-driving | 1 Mbit/s | large | 1s | 5s | 49826 | 97 | 309 | 5103 | 28210 | 543 | 9483 | 3967 | 19922 | 30102 | 941 | 0 |
-| lognormal | lte-driving | 1 Mbit/s | large | 2s | 5s | 49826 | 96 | 307 | 4894 | 32684 | 467 | 8500 | 6374 | 28813 | 42435 | 794 | 0 |
-| lognormal | lte-driving | 1 Mbit/s | hostile | 0s | 5s | 49826 | 350 | 631 | 7740 | 49826 | 631 | 7740 | 315 | 616 | 7824 | 44915 | 0 |
-| lognormal | lte-driving | 1 Mbit/s | hostile | 250ms | 5s | 49826 | 109 | 447 | 6965 | 49826 | 447 | 6965 | 542 | 2691 | 9048 | 18562 | 0 |
-| lognormal | lte-driving | 1 Mbit/s | hostile | 500ms | 5s | 49826 | 97 | 346 | 5662 | 49826 | 346 | 5662 | 1986 | 11753 | 19513 | 7522 | 0 |
-| lognormal | lte-driving | 1 Mbit/s | hostile | 1s | 5s | 49826 | 96 | 313 | 5605 | 49826 | 313 | 5605 | 4221 | 20568 | 30328 | 3138 | 0 |
-| lognormal | lte-driving | 1 Mbit/s | hostile | 2s | 5s | 49826 | 94 | 299 | 5066 | 49826 | 299 | 5066 | 6883 | 28805 | 43895 | 1282 | 0 |
+As above. netsim draws a delay spike for each packet on these links, so a design that sends more packets meets more spikes (see Calm in sim/run.go).
 
-## UIStarve sweep (shared-fit)
-
-UIHold 500ms. "starved" is the changes that went by rule 5 of ui.md §3.5.
-
-| typist | profile | rate | workload | UIHold | UIStarve | keys | p50 | p95 | p99 | overlap keys | overlap p95 | overlap p99 | UI delay p50 | UI delay p95 | UI delay p99 | big | starved |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| lognormal | lan | as is | large | 500ms | 1s | 49826 | 29 | 40 | 41 | 17001 | 39 | 40 | 1490 | 9890 | 14252 | 1131 | 0 |
-| lognormal | lan | as is | large | 500ms | 2s | 49826 | 30 | 40 | 41 | 17003 | 39 | 40 | 1498 | 9890 | 14252 | 1131 | 0 |
-| lognormal | lan | as is | large | 500ms | 5s | 49826 | 29 | 40 | 42 | 17065 | 39 | 40 | 1498 | 10049 | 14649 | 1130 | 0 |
-| lognormal | lan | as is | large | 500ms | 10s | 49826 | 29 | 40 | 41 | 17030 | 39 | 40 | 1486 | 10049 | 14649 | 1130 | 0 |
-| lognormal | lan | as is | hostile | 500ms | 1s | 49826 | 29 | 39 | 40 | 49811 | 39 | 40 | 1613 | 9812 | 15410 | 7933 | 0 |
-| lognormal | lan | as is | hostile | 500ms | 2s | 49826 | 29 | 39 | 40 | 49812 | 39 | 40 | 1613 | 9863 | 15661 | 7934 | 0 |
-| lognormal | lan | as is | hostile | 500ms | 5s | 49826 | 29 | 39 | 40 | 49812 | 39 | 40 | 1620 | 9862 | 15530 | 7925 | 0 |
-| lognormal | lan | as is | hostile | 500ms | 10s | 49826 | 29 | 39 | 40 | 49817 | 39 | 40 | 1621 | 9880 | 15553 | 7924 | 0 |
-| lognormal | lan | as is | flood | 500ms | 1s | 49826 | 19 | 28 | 33 | 20394 | 28 | 33 | 2080 | 11130 | 16445 | 1107 | 833 |
-| lognormal | lan | as is | flood | 500ms | 2s | 49826 | 19 | 28 | 33 | 22573 | 28 | 34 | 2730 | 11376 | 18671 | 1095 | 753 |
-| lognormal | lan | as is | flood | 500ms | 5s | 49826 | 19 | 28 | 34 | 26167 | 28 | 34 | 4397 | 13412 | 20399 | 1047 | 510 |
-| lognormal | lan | as is | flood | 500ms | 10s | 49826 | 19 | 28 | 34 | 27186 | 28 | 34 | 3983 | 15270 | 21551 | 915 | 256 |
-| lognormal | lan | 1 Mbit/s | large | 500ms | 1s | 49826 | 32 | 42 | 102 | 17422 | 42 | 199 | 1672 | 10191 | 14791 | 1130 | 0 |
-| lognormal | lan | 1 Mbit/s | large | 500ms | 2s | 49826 | 32 | 42 | 106 | 17371 | 42 | 201 | 1640 | 10032 | 14395 | 1131 | 0 |
-| lognormal | lan | 1 Mbit/s | large | 500ms | 5s | 49826 | 32 | 42 | 102 | 17337 | 42 | 198 | 1632 | 10191 | 14791 | 1130 | 0 |
-| lognormal | lan | 1 Mbit/s | large | 500ms | 10s | 49826 | 32 | 42 | 104 | 17334 | 42 | 199 | 1672 | 10032 | 14395 | 1131 | 0 |
-| lognormal | lan | 1 Mbit/s | hostile | 500ms | 1s | 49826 | 32 | 65 | 202 | 49826 | 65 | 202 | 1755 | 9958 | 15526 | 7934 | 0 |
-| lognormal | lan | 1 Mbit/s | hostile | 500ms | 2s | 49826 | 32 | 65 | 202 | 49826 | 65 | 202 | 1760 | 9997 | 15668 | 7927 | 0 |
-| lognormal | lan | 1 Mbit/s | hostile | 500ms | 5s | 49826 | 32 | 65 | 203 | 49826 | 65 | 203 | 1760 | 9977 | 15643 | 7929 | 0 |
-| lognormal | lan | 1 Mbit/s | hostile | 500ms | 10s | 49826 | 31 | 63 | 202 | 49826 | 63 | 202 | 1762 | 10000 | 15680 | 7927 | 0 |
-| lognormal | lan | 1 Mbit/s | flood | 500ms | 1s | 49826 | 30 | 45 | 57 | 20681 | 44 | 96 | 2255 | 10999 | 16859 | 1108 | 885 |
-| lognormal | lan | 1 Mbit/s | flood | 500ms | 2s | 49826 | 29 | 45 | 54 | 23115 | 44 | 73 | 2947 | 11515 | 18849 | 1095 | 794 |
-| lognormal | lan | 1 Mbit/s | flood | 500ms | 5s | 49826 | 28 | 44 | 47 | 27315 | 43 | 47 | 5150 | 14015 | 20550 | 1037 | 552 |
-| lognormal | lan | 1 Mbit/s | flood | 500ms | 10s | 49826 | 28 | 42 | 47 | 27643 | 41 | 47 | 4322 | 15475 | 21702 | 904 | 267 |
-| lognormal | hotel-wifi | as is | large | 500ms | 1s | 49331 | 244 | 777 | 1105 | 7995 | 1111 | 1575 | 889 | 4382 | 6911 | 1190 | 0 |
-| lognormal | hotel-wifi | as is | large | 500ms | 2s | 49321 | 245 | 773 | 1129 | 7717 | 1173 | 1619 | 888 | 4042 | 6997 | 1190 | 0 |
-| lognormal | hotel-wifi | as is | large | 500ms | 5s | 49334 | 242 | 786 | 1150 | 7833 | 1197 | 1688 | 914 | 4097 | 6958 | 1190 | 0 |
-| lognormal | hotel-wifi | as is | large | 500ms | 10s | 49329 | 245 | 775 | 1105 | 8190 | 1105 | 1538 | 918 | 4508 | 6901 | 1190 | 0 |
-| lognormal | hotel-wifi | as is | hostile | 500ms | 1s | 49320 | 288 | 1048 | 1541 | 49320 | 1048 | 1541 | 1106 | 4662 | 7605 | 9003 | 0 |
-| lognormal | hotel-wifi | as is | hostile | 500ms | 2s | 49323 | 288 | 1075 | 1605 | 49323 | 1075 | 1605 | 1118 | 4602 | 7273 | 8950 | 0 |
-| lognormal | hotel-wifi | as is | hostile | 500ms | 5s | 49321 | 291 | 1077 | 1605 | 49321 | 1077 | 1605 | 1109 | 4621 | 7287 | 9012 | 0 |
-| lognormal | hotel-wifi | as is | hostile | 500ms | 10s | 49320 | 285 | 1044 | 1525 | 49320 | 1044 | 1525 | 1115 | 4779 | 7804 | 8949 | 0 |
-| lognormal | hotel-wifi | as is | flood | 500ms | 1s | 49329 | 249 | 785 | 1111 | 12347 | 995 | 1469 | 1763 | 5317 | 7590 | 1188 | 977 |
-| lognormal | hotel-wifi | as is | flood | 500ms | 2s | 49327 | 244 | 779 | 1103 | 16197 | 924 | 1408 | 2639 | 6298 | 9083 | 1188 | 925 |
-| lognormal | hotel-wifi | as is | flood | 500ms | 5s | 49338 | 241 | 767 | 1067 | 25466 | 810 | 1198 | 5337 | 8631 | 11097 | 1175 | 745 |
-| lognormal | hotel-wifi | as is | flood | 500ms | 10s | 49326 | 239 | 738 | 1031 | 26301 | 765 | 1121 | 3961 | 13008 | 15684 | 836 | 349 |
-| lognormal | hotel-wifi | 1 Mbit/s | large | 500ms | 1s | 49328 | 254 | 830 | 1318 | 8505 | 1358 | 1888 | 1003 | 4181 | 7083 | 1189 | 0 |
-| lognormal | hotel-wifi | 1 Mbit/s | large | 500ms | 2s | 49326 | 256 | 831 | 1284 | 8792 | 1309 | 1835 | 1014 | 4554 | 7194 | 1189 | 0 |
-| lognormal | hotel-wifi | 1 Mbit/s | large | 500ms | 5s | 49328 | 256 | 827 | 1263 | 8951 | 1274 | 1759 | 1019 | 4486 | 7661 | 1189 | 0 |
-| lognormal | hotel-wifi | 1 Mbit/s | large | 500ms | 10s | 49332 | 253 | 829 | 1270 | 8657 | 1307 | 1768 | 1005 | 4616 | 7031 | 1190 | 0 |
-| lognormal | hotel-wifi | 1 Mbit/s | hostile | 500ms | 1s | 49323 | 330 | 1215 | 1778 | 49323 | 1215 | 1778 | 1312 | 5120 | 8020 | 8050 | 0 |
-| lognormal | hotel-wifi | 1 Mbit/s | hostile | 500ms | 2s | 49322 | 335 | 1205 | 1774 | 49322 | 1205 | 1774 | 1294 | 4791 | 7680 | 8143 | 0 |
-| lognormal | hotel-wifi | 1 Mbit/s | hostile | 500ms | 5s | 49323 | 329 | 1229 | 1754 | 49322 | 1229 | 1754 | 1300 | 4840 | 7578 | 8095 | 0 |
-| lognormal | hotel-wifi | 1 Mbit/s | hostile | 500ms | 10s | 49318 | 333 | 1205 | 1733 | 49318 | 1205 | 1733 | 1299 | 4795 | 7620 | 8122 | 0 |
-| lognormal | hotel-wifi | 1 Mbit/s | flood | 500ms | 1s | 49329 | 263 | 847 | 1305 | 13267 | 1196 | 1737 | 1859 | 5739 | 8680 | 1186 | 981 |
-| lognormal | hotel-wifi | 1 Mbit/s | flood | 500ms | 2s | 49327 | 259 | 836 | 1260 | 16205 | 1064 | 1598 | 2690 | 6376 | 8622 | 1189 | 916 |
-| lognormal | hotel-wifi | 1 Mbit/s | flood | 500ms | 5s | 49331 | 257 | 800 | 1192 | 25666 | 863 | 1409 | 5390 | 9132 | 11957 | 1166 | 735 |
-| lognormal | hotel-wifi | 1 Mbit/s | flood | 500ms | 10s | 49337 | 252 | 775 | 1088 | 25962 | 814 | 1210 | 3774 | 12805 | 15853 | 846 | 346 |
-| lognormal | train | as is | large | 500ms | 1s | 46513 | 930 | 2297 | 3114 | 6777 | 3240 | 3962 | 1137 | 4813 | 18109 | 1179 | 0 |
-| lognormal | train | as is | large | 500ms | 2s | 46489 | 924 | 2276 | 3074 | 6429 | 3189 | 4050 | 1036 | 4922 | 18865 | 1179 | 0 |
-| lognormal | train | as is | large | 500ms | 5s | 46501 | 922 | 2241 | 2980 | 6186 | 3124 | 3862 | 1049 | 4342 | 19022 | 1180 | 0 |
-| lognormal | train | as is | large | 500ms | 10s | 46505 | 926 | 2326 | 3134 | 6955 | 3226 | 3933 | 1140 | 4458 | 18188 | 1180 | 0 |
-| lognormal | train | as is | hostile | 500ms | 1s | 46425 | 1165 | 2931 | 3853 | 46425 | 2931 | 3853 | 1753 | 5955 | 19011 | 6234 | 0 |
-| lognormal | train | as is | hostile | 500ms | 2s | 46384 | 1158 | 2927 | 3835 | 46384 | 2927 | 3835 | 1758 | 6215 | 20723 | 6279 | 0 |
-| lognormal | train | as is | hostile | 500ms | 5s | 46395 | 1161 | 2903 | 3764 | 46395 | 2903 | 3764 | 1765 | 6170 | 21352 | 6266 | 0 |
-| lognormal | train | as is | hostile | 500ms | 10s | 46415 | 1157 | 2938 | 3792 | 46410 | 2939 | 3792 | 1765 | 6235 | 19156 | 6236 | 0 |
-| lognormal | train | as is | flood | 500ms | 1s | 46471 | 930 | 2306 | 3147 | 10751 | 3016 | 3915 | 1917 | 5683 | 19665 | 1178 | 911 |
-| lognormal | train | as is | flood | 500ms | 2s | 46485 | 931 | 2276 | 3064 | 14273 | 2763 | 3852 | 2828 | 7029 | 20614 | 1173 | 878 |
-| lognormal | train | as is | flood | 500ms | 5s | 46469 | 922 | 2286 | 3101 | 23162 | 2548 | 3496 | 5500 | 9320 | 25825 | 1169 | 744 |
-| lognormal | train | as is | flood | 500ms | 10s | 46521 | 906 | 2177 | 2861 | 23463 | 2358 | 3138 | 3201 | 13541 | 28116 | 798 | 387 |
-| lognormal | train | 1 Mbit/s | large | 500ms | 1s | 46497 | 954 | 2337 | 3160 | 6879 | 3292 | 3999 | 1145 | 4824 | 19108 | 1179 | 0 |
-| lognormal | train | 1 Mbit/s | large | 500ms | 2s | 46468 | 942 | 2352 | 3217 | 6959 | 3366 | 4095 | 1163 | 4741 | 19093 | 1180 | 0 |
-| lognormal | train | 1 Mbit/s | large | 500ms | 5s | 46486 | 948 | 2363 | 3221 | 6879 | 3347 | 4133 | 1134 | 4495 | 17685 | 1180 | 0 |
-| lognormal | train | 1 Mbit/s | large | 500ms | 10s | 46506 | 937 | 2397 | 3241 | 7036 | 3348 | 4104 | 1144 | 4640 | 18801 | 1180 | 0 |
-| lognormal | train | 1 Mbit/s | hostile | 500ms | 1s | 46454 | 1225 | 3017 | 3869 | 46449 | 3016 | 3862 | 1831 | 6342 | 20271 | 6087 | 0 |
-| lognormal | train | 1 Mbit/s | hostile | 500ms | 2s | 46431 | 1208 | 2970 | 3814 | 46431 | 2970 | 3814 | 1846 | 6222 | 19874 | 6040 | 0 |
-| lognormal | train | 1 Mbit/s | hostile | 500ms | 5s | 46391 | 1207 | 3017 | 3871 | 46391 | 3017 | 3871 | 1847 | 6386 | 20842 | 6033 | 0 |
-| lognormal | train | 1 Mbit/s | hostile | 500ms | 10s | 46373 | 1209 | 3027 | 3923 | 46373 | 3027 | 3923 | 1860 | 6429 | 21998 | 6013 | 0 |
-| lognormal | train | 1 Mbit/s | flood | 500ms | 1s | 46481 | 939 | 2338 | 3137 | 11108 | 3025 | 3842 | 2067 | 6195 | 20921 | 1179 | 916 |
-| lognormal | train | 1 Mbit/s | flood | 500ms | 2s | 46481 | 945 | 2345 | 3215 | 14485 | 2911 | 3788 | 2876 | 7145 | 20122 | 1177 | 864 |
-| lognormal | train | 1 Mbit/s | flood | 500ms | 5s | 46469 | 938 | 2269 | 3111 | 23102 | 2528 | 3478 | 5557 | 9383 | 22202 | 1171 | 734 |
-| lognormal | train | 1 Mbit/s | flood | 500ms | 10s | 46476 | 916 | 2189 | 2845 | 22740 | 2352 | 3188 | 2944 | 13174 | 28231 | 820 | 364 |
-| lognormal | hsr | as is | large | 500ms | 1s | 43189 | 641 | 953 | 1212 | 15006 | 1038 | 1466 | 2048 | 10128 | 14818 | 1146 | 0 |
-| lognormal | hsr | as is | large | 500ms | 2s | 43223 | 643 | 956 | 1261 | 15106 | 1069 | 1553 | 1920 | 10307 | 14478 | 1137 | 0 |
-| lognormal | hsr | as is | large | 500ms | 5s | 43220 | 641 | 951 | 1245 | 15109 | 1051 | 1503 | 2023 | 10243 | 14415 | 1143 | 0 |
-| lognormal | hsr | as is | large | 500ms | 10s | 43217 | 641 | 955 | 1262 | 15660 | 1063 | 1554 | 1999 | 10316 | 15220 | 1138 | 0 |
-| lognormal | hsr | as is | hostile | 500ms | 1s | 42981 | 654 | 1044 | 1603 | 42981 | 1044 | 1603 | 2260 | 10772 | 17486 | 5742 | 0 |
-| lognormal | hsr | as is | hostile | 500ms | 2s | 42998 | 650 | 1044 | 1552 | 42998 | 1044 | 1552 | 2245 | 10610 | 15710 | 5746 | 0 |
-| lognormal | hsr | as is | hostile | 500ms | 5s | 42980 | 655 | 1060 | 1609 | 42980 | 1060 | 1609 | 2249 | 10770 | 16846 | 5782 | 0 |
-| lognormal | hsr | as is | hostile | 500ms | 10s | 43045 | 655 | 1057 | 1566 | 43045 | 1057 | 1566 | 2215 | 10355 | 15543 | 5791 | 0 |
-| lognormal | hsr | as is | flood | 500ms | 1s | 43244 | 639 | 943 | 1200 | 19488 | 985 | 1420 | 2868 | 11862 | 16186 | 1096 | 852 |
-| lognormal | hsr | as is | flood | 500ms | 2s | 43200 | 640 | 948 | 1243 | 21017 | 999 | 1430 | 3445 | 11794 | 18018 | 1105 | 816 |
-| lognormal | hsr | as is | flood | 500ms | 5s | 43202 | 639 | 945 | 1197 | 26074 | 972 | 1319 | 5525 | 14086 | 19947 | 1038 | 651 |
-| lognormal | hsr | as is | flood | 500ms | 10s | 43226 | 636 | 927 | 1095 | 25991 | 941 | 1157 | 5302 | 16144 | 20222 | 813 | 360 |
-| lognormal | hsr | 1 Mbit/s | large | 500ms | 1s | 43139 | 650 | 982 | 1373 | 14979 | 1170 | 1708 | 2135 | 9519 | 14949 | 1145 | 0 |
-| lognormal | hsr | 1 Mbit/s | large | 500ms | 2s | 43071 | 650 | 979 | 1388 | 15083 | 1162 | 1696 | 2009 | 10281 | 15130 | 1141 | 0 |
-| lognormal | hsr | 1 Mbit/s | large | 500ms | 5s | 43155 | 648 | 975 | 1384 | 15711 | 1147 | 1652 | 2148 | 10729 | 15952 | 1136 | 0 |
-| lognormal | hsr | 1 Mbit/s | large | 500ms | 10s | 43141 | 650 | 983 | 1371 | 15259 | 1164 | 1662 | 2037 | 9808 | 14202 | 1144 | 0 |
-| lognormal | hsr | 1 Mbit/s | hostile | 500ms | 1s | 42900 | 670 | 1123 | 1684 | 42900 | 1123 | 1684 | 2366 | 10400 | 14754 | 5256 | 0 |
-| lognormal | hsr | 1 Mbit/s | hostile | 500ms | 2s | 42879 | 669 | 1141 | 1761 | 42879 | 1141 | 1761 | 2375 | 10732 | 16048 | 5251 | 0 |
-| lognormal | hsr | 1 Mbit/s | hostile | 500ms | 5s | 42792 | 673 | 1148 | 1727 | 42792 | 1148 | 1727 | 2345 | 10687 | 17454 | 5284 | 0 |
-| lognormal | hsr | 1 Mbit/s | hostile | 500ms | 10s | 42823 | 672 | 1145 | 1697 | 42823 | 1145 | 1697 | 2351 | 10700 | 16464 | 5290 | 0 |
-| lognormal | hsr | 1 Mbit/s | flood | 500ms | 1s | 43078 | 646 | 964 | 1351 | 19456 | 1061 | 1628 | 2963 | 11971 | 18060 | 1110 | 864 |
-| lognormal | hsr | 1 Mbit/s | flood | 500ms | 2s | 43110 | 645 | 966 | 1329 | 21537 | 1029 | 1561 | 3641 | 12715 | 17273 | 1094 | 805 |
-| lognormal | hsr | 1 Mbit/s | flood | 500ms | 5s | 43151 | 646 | 963 | 1307 | 26054 | 1004 | 1448 | 5627 | 14693 | 19783 | 1032 | 629 |
-| lognormal | hsr | 1 Mbit/s | flood | 500ms | 10s | 43254 | 644 | 942 | 1153 | 26064 | 960 | 1257 | 5499 | 16823 | 21082 | 798 | 363 |
-| lognormal | lte-driving | as is | large | 500ms | 1s | 49826 | 96 | 314 | 5079 | 18113 | 1356 | 11861 | 1636 | 11220 | 16548 | 1118 | 0 |
-| lognormal | lte-driving | as is | large | 500ms | 2s | 49826 | 96 | 310 | 5121 | 18174 | 1488 | 11965 | 1632 | 11220 | 16548 | 1118 | 0 |
-| lognormal | lte-driving | as is | large | 500ms | 5s | 49826 | 96 | 311 | 5103 | 18132 | 1370 | 11861 | 1636 | 11217 | 16548 | 1119 | 0 |
-| lognormal | lte-driving | as is | large | 500ms | 10s | 49826 | 96 | 311 | 5103 | 18185 | 1350 | 11839 | 1636 | 11220 | 16548 | 1118 | 0 |
-| lognormal | lte-driving | as is | hostile | 500ms | 1s | 49826 | 93 | 320 | 5664 | 49826 | 320 | 5664 | 1860 | 11579 | 19350 | 7559 | 0 |
-| lognormal | lte-driving | as is | hostile | 500ms | 2s | 49826 | 93 | 321 | 5664 | 49826 | 321 | 5664 | 1860 | 11568 | 19348 | 7559 | 0 |
-| lognormal | lte-driving | as is | hostile | 500ms | 5s | 49826 | 93 | 321 | 5642 | 49826 | 321 | 5642 | 1864 | 11596 | 19397 | 7556 | 0 |
-| lognormal | lte-driving | as is | hostile | 500ms | 10s | 49826 | 93 | 323 | 5657 | 49826 | 323 | 5657 | 1864 | 11559 | 19390 | 7558 | 0 |
-| lognormal | lte-driving | as is | flood | 500ms | 1s | 49826 | 97 | 314 | 5598 | 21494 | 1100 | 11011 | 2335 | 11654 | 19315 | 1102 | 905 |
-| lognormal | lte-driving | as is | flood | 500ms | 2s | 49826 | 97 | 308 | 5606 | 24227 | 911 | 10394 | 2983 | 12714 | 19845 | 1085 | 836 |
-| lognormal | lte-driving | as is | flood | 500ms | 5s | 49826 | 97 | 305 | 5598 | 28954 | 665 | 9376 | 5076 | 15070 | 20651 | 1024 | 623 |
-| lognormal | lte-driving | as is | flood | 500ms | 10s | 49826 | 97 | 304 | 5553 | 29530 | 457 | 8509 | 5264 | 16375 | 22679 | 830 | 343 |
-| lognormal | lte-driving | 1 Mbit/s | large | 500ms | 1s | 49826 | 99 | 330 | 5103 | 18398 | 1417 | 11861 | 1736 | 11336 | 16662 | 1119 | 0 |
-| lognormal | lte-driving | 1 Mbit/s | large | 500ms | 2s | 49826 | 99 | 333 | 5121 | 18382 | 1329 | 11792 | 1736 | 11342 | 16662 | 1119 | 0 |
-| lognormal | lte-driving | 1 Mbit/s | large | 500ms | 5s | 49826 | 99 | 333 | 5124 | 18409 | 1324 | 11792 | 1737 | 11336 | 16662 | 1119 | 0 |
-| lognormal | lte-driving | 1 Mbit/s | large | 500ms | 10s | 49826 | 99 | 331 | 5103 | 18422 | 1326 | 11792 | 1737 | 11342 | 16662 | 1119 | 0 |
-| lognormal | lte-driving | 1 Mbit/s | hostile | 500ms | 1s | 49826 | 97 | 346 | 5662 | 49826 | 346 | 5662 | 1991 | 11838 | 19512 | 7512 | 0 |
-| lognormal | lte-driving | 1 Mbit/s | hostile | 500ms | 2s | 49826 | 97 | 344 | 5664 | 49826 | 344 | 5664 | 1993 | 11841 | 19593 | 7514 | 0 |
-| lognormal | lte-driving | 1 Mbit/s | hostile | 500ms | 5s | 49826 | 97 | 346 | 5662 | 49826 | 346 | 5662 | 1986 | 11753 | 19513 | 7522 | 0 |
-| lognormal | lte-driving | 1 Mbit/s | hostile | 500ms | 10s | 49826 | 97 | 343 | 5676 | 49826 | 343 | 5676 | 1991 | 11764 | 19505 | 7519 | 0 |
-| lognormal | lte-driving | 1 Mbit/s | flood | 500ms | 1s | 49826 | 106 | 342 | 5506 | 21730 | 1112 | 10902 | 2434 | 11971 | 17839 | 1099 | 908 |
-| lognormal | lte-driving | 1 Mbit/s | flood | 500ms | 2s | 49826 | 106 | 336 | 5560 | 24385 | 930 | 10396 | 3075 | 12735 | 19925 | 1085 | 833 |
-| lognormal | lte-driving | 1 Mbit/s | flood | 500ms | 5s | 49826 | 105 | 329 | 5495 | 28971 | 705 | 9394 | 5197 | 15099 | 20624 | 1022 | 618 |
-| lognormal | lte-driving | 1 Mbit/s | flood | 500ms | 10s | 49826 | 105 | 321 | 5493 | 29177 | 473 | 7099 | 5254 | 16464 | 22769 | 828 | 342 |
+| typist | profile | rate | workload | design | keys | p50 | p95 | p99 | in-flight keys | in-flight p50 | in-flight p95 | in-flight p99 | collisions / big changes | overlap keys | overlap p99 | outage keys | lost | UI delay p50 | UI delay p95 | UI delay p99 | down kB/min | up kB/min | dropped |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| lognormal | hotel-wifi | as is | none | terminal | 49239 | 231 | 713 | 942 | 0 | - | - | - | 0 / 0 | 0 | - | 587 | 0 | - | - | - | 249 | 232 | 0 |
+| lognormal | hotel-wifi | as is | none | separate | 49239 | 233 | 702 | 926 | 0 | - | - | - | 0 / 0 | 0 | - | 587 | 0 | - | - | - | 252 | 233 | 0 |
+| lognormal | hotel-wifi | as is | none | separate-paced | 49239 | 233 | 711 | 936 | 0 | - | - | - | 0 / 0 | 0 | - | 587 | 0 | - | - | - | 251 | 233 | 0 |
+| lognormal | hotel-wifi | as is | none | shared-nofit | 49239 | 232 | 703 | 928 | 0 | - | - | - | 0 / 0 | 0 | - | 587 | 0 | - | - | - | 250 | 232 | 0 |
+| lognormal | hotel-wifi | as is | none | shared-fit | 49239 | 232 | 708 | 939 | 0 | - | - | - | 0 / 0 | 0 | - | 587 | 0 | - | - | - | 250 | 232 | 0 |
+| lognormal | hotel-wifi | as is | progress | separate | 49239 | 269 | 747 | 969 | 0 | - | - | - | 0 / 0 | 0 | - | 587 | 0 | 58 | 495 | 840 | 295 | 248 | 0 |
+| lognormal | hotel-wifi | as is | progress | separate-paced | 49239 | 266 | 744 | 967 | 0 | - | - | - | 0 / 0 | 0 | - | 587 | 0 | 59 | 496 | 771 | 295 | 248 | 0 |
+| lognormal | hotel-wifi | as is | progress | shared-nofit | 49239 | 240 | 714 | 948 | 0 | - | - | - | 0 / 0 | 0 | - | 587 | 0 | 68 | 493 | 773 | 259 | 234 | 0 |
+| lognormal | hotel-wifi | as is | progress | shared-fit | 49239 | 238 | 717 | 947 | 0 | - | - | - | 0 / 0 | 0 | - | 587 | 0 | 68 | 494 | 736 | 259 | 234 | 0 |
+| lognormal | hotel-wifi | as is | list | separate | 49239 | 246 | 726 | 945 | 7516 | 307 | 770 | 970 | 3197 / 5953 | 7744 | 970 | 587 | 0 | 55 | 542 | 1215 | 527 | 235 | 0 |
+| lognormal | hotel-wifi | as is | list | separate-paced | 49239 | 244 | 720 | 942 | 8702 | 291 | 756 | 971 | 3489 / 5952 | 8901 | 970 | 587 | 0 | 108 | 591 | 1205 | 493 | 235 | 0 |
+| lognormal | hotel-wifi | as is | list | shared-nofit | 49239 | 259 | 816 | 1129 | 5080 | 540 | 1239 | 1579 | 2257 / 5953 | 5906 | 1556 | 587 | 0 | 92 | 574 | 1468 | 522 | 232 | 0 |
+| lognormal | hotel-wifi | as is | list | shared-fit | 49239 | 232 | 715 | 955 | 352 | 621 | 1386 | 1660 | 155 / 2297 | 43595 | 960 | 587 | 0 | 3646 | 19132 | 28517 | 365 | 233 | 0 |
+| lognormal | hotel-wifi | as is | large | separate | 49239 | 248 | 722 | 954 | 2069 | 394 | 831 | 1005 | 739 / 1190 | 2115 | 1008 | 587 | 0 | 219 | 624 | 1199 | 615 | 234 | 0 |
+| lognormal | hotel-wifi | as is | large | separate-paced | 49239 | 241 | 716 | 946 | 3256 | 325 | 796 | 973 | 887 / 1190 | 3276 | 973 | 587 | 0 | 446 | 951 | 1807 | 445 | 234 | 0 |
+| lognormal | hotel-wifi | as is | large | shared-nofit | 49239 | 249 | 762 | 1055 | 1575 | 665 | 1506 | 2394 | 568 / 1190 | 1749 | 2294 | 587 | 0 | 243 | 814 | 2187 | 521 | 232 | 0 |
+| lognormal | hotel-wifi | as is | large | shared-fit | 49239 | 230 | 717 | 968 | 271 | 662 | 1728 | 2068 | 98 / 938 | 27636 | 995 | 587 | 0 | 4114 | 19610 | 30567 | 490 | 232 | 0 |
+| lognormal | hotel-wifi | as is | hostile | separate | 49239 | 430 | 907 | 1097 | 34622 | 372 | 809 | 1031 | 13537 / 22280 | 49238 | 1097 | 587 | 0 | 635 | 1312 | 1897 | 6284 | 245 | 0 |
+| lognormal | hotel-wifi | as is | hostile | separate-paced | 49239 | 333 | 803 | 1014 | 36165 | 297 | 750 | 969 | 10906 / 15801 | 49239 | 1014 | 587 | 0 | 867 | 1642 | 2489 | 2920 | 244 | 0 |
+| lognormal | hotel-wifi | as is | hostile | shared-nofit | 49239 | 698 | 1544 | 2007 | 32150 | 764 | 1649 | 2119 | 13342 / 27121 | 49239 | 2007 | 587 | 0 | 609 | 1446 | 2402 | 5230 | 234 | 0 |
+| lognormal | hotel-wifi | as is | hostile | shared-fit | 49239 | 235 | 731 | 995 | 774 | 627 | 1601 | 2189 | 325 / 3156 | 49239 | 995 | 587 | 0 | 4172 | 19924 | 29002 | 1114 | 233 | 0 |
+| lognormal | hotel-wifi | 1 Mbit/s | none | terminal | 49239 | 233 | 704 | 939 | 0 | - | - | - | 0 / 0 | 0 | - | 587 | 0 | - | - | - | 250 | 232 | 0 |
+| lognormal | hotel-wifi | 1 Mbit/s | none | separate | 49239 | 240 | 716 | 940 | 0 | - | - | - | 0 / 0 | 0 | - | 587 | 0 | - | - | - | 252 | 233 | 0 |
+| lognormal | hotel-wifi | 1 Mbit/s | none | separate-paced | 49239 | 239 | 717 | 953 | 0 | - | - | - | 0 / 0 | 0 | - | 587 | 0 | - | - | - | 251 | 233 | 0 |
+| lognormal | hotel-wifi | 1 Mbit/s | none | shared-nofit | 49239 | 233 | 716 | 951 | 0 | - | - | - | 0 / 0 | 0 | - | 587 | 0 | - | - | - | 250 | 232 | 0 |
+| lognormal | hotel-wifi | 1 Mbit/s | none | shared-fit | 49239 | 236 | 708 | 936 | 0 | - | - | - | 0 / 0 | 0 | - | 587 | 0 | - | - | - | 250 | 232 | 0 |
+| lognormal | hotel-wifi | 1 Mbit/s | progress | separate | 49239 | 269 | 755 | 976 | 0 | - | - | - | 0 / 0 | 0 | - | 587 | 0 | 60 | 497 | 735 | 295 | 248 | 0 |
+| lognormal | hotel-wifi | 1 Mbit/s | progress | separate-paced | 49239 | 270 | 747 | 956 | 0 | - | - | - | 0 / 0 | 0 | - | 587 | 0 | 60 | 496 | 749 | 295 | 248 | 0 |
+| lognormal | hotel-wifi | 1 Mbit/s | progress | shared-nofit | 49239 | 239 | 715 | 946 | 0 | - | - | - | 0 / 0 | 0 | - | 587 | 0 | 71 | 498 | 721 | 259 | 235 | 0 |
+| lognormal | hotel-wifi | 1 Mbit/s | progress | shared-fit | 49239 | 239 | 719 | 952 | 0 | - | - | - | 0 / 0 | 0 | - | 587 | 0 | 70 | 496 | 751 | 259 | 235 | 0 |
+| lognormal | hotel-wifi | 1 Mbit/s | list | separate | 49239 | 253 | 730 | 945 | 8080 | 309 | 791 | 983 | 3372 / 5955 | 8278 | 982 | 587 | 0 | 82 | 564 | 953 | 545 | 236 | 0 |
+| lognormal | hotel-wifi | 1 Mbit/s | list | separate-paced | 49239 | 250 | 731 | 959 | 8813 | 306 | 791 | 1019 | 3499 / 5953 | 9013 | 1019 | 587 | 0 | 112 | 603 | 1403 | 497 | 235 | 0 |
+| lognormal | hotel-wifi | 1 Mbit/s | list | shared-nofit | 49239 | 264 | 821 | 1133 | 5634 | 533 | 1225 | 1583 | 2593 / 5955 | 6446 | 1575 | 587 | 0 | 115 | 606 | 1426 | 525 | 232 | 0 |
+| lognormal | hotel-wifi | 1 Mbit/s | list | shared-fit | 49239 | 235 | 725 | 964 | 437 | 617 | 1483 | 1978 | 184 / 2309 | 43714 | 971 | 587 | 0 | 3699 | 19011 | 27922 | 371 | 233 | 0 |
+| lognormal | hotel-wifi | 1 Mbit/s | large | separate | 49239 | 258 | 746 | 986 | 2429 | 442 | 936 | 1168 | 818 / 1190 | 2475 | 1167 | 587 | 0 | 275 | 756 | 2164 | 606 | 234 | 1280 |
+| lognormal | hotel-wifi | 1 Mbit/s | large | separate-paced | 49239 | 247 | 721 | 947 | 3194 | 338 | 812 | 1000 | 880 / 1190 | 3229 | 1009 | 587 | 0 | 440 | 936 | 1918 | 443 | 234 | 0 |
+| lognormal | hotel-wifi | 1 Mbit/s | large | shared-nofit | 49239 | 262 | 795 | 1143 | 1996 | 711 | 1568 | 1962 | 706 / 1190 | 2157 | 1937 | 587 | 0 | 274 | 860 | 2124 | 527 | 232 | 3192 |
+| lognormal | hotel-wifi | 1 Mbit/s | large | shared-fit | 49239 | 237 | 711 | 950 | 279 | 590 | 1694 | 2700 | 111 / 937 | 27651 | 962 | 587 | 0 | 4150 | 19943 | 30274 | 522 | 232 | 1217 |
+| lognormal | hotel-wifi | 1 Mbit/s | hostile | separate | 49239 | 517 | 1029 | 1240 | 35145 | 461 | 931 | 1156 | 11836 / 17936 | 49239 | 1240 | 587 | 0 | 768 | 1533 | 2256 | 5035 | 246 | 4169 |
+| lognormal | hotel-wifi | 1 Mbit/s | hostile | separate-paced | 49239 | 346 | 811 | 1017 | 35880 | 310 | 761 | 984 | 10808 / 15638 | 49239 | 1017 | 587 | 0 | 876 | 1635 | 2398 | 2889 | 244 | 0 |
+| lognormal | hotel-wifi | 1 Mbit/s | hostile | shared-nofit | 49239 | 844 | 1770 | 2274 | 34170 | 897 | 1860 | 2371 | 12950 / 20649 | 49239 | 2274 | 587 | 0 | 752 | 1673 | 2696 | 4195 | 234 | 6932 |
+| lognormal | hotel-wifi | 1 Mbit/s | hostile | shared-fit | 49239 | 249 | 742 | 1016 | 1094 | 646 | 1648 | 2027 | 429 / 3147 | 49239 | 1016 | 587 | 0 | 4267 | 20467 | 31189 | 1175 | 233 | 3852 |
+| lognormal | train | as is | none | terminal | 46211 | 874 | 2013 | 2520 | 0 | - | - | - | 0 / 0 | 0 | - | 3615 | 0 | - | - | - | 232 | 232 | 0 |
+| lognormal | train | as is | none | separate | 46211 | 873 | 1998 | 2498 | 0 | - | - | - | 0 / 0 | 0 | - | 3615 | 0 | - | - | - | 234 | 234 | 0 |
+| lognormal | train | as is | none | separate-paced | 46211 | 878 | 2010 | 2547 | 0 | - | - | - | 0 / 0 | 0 | - | 3615 | 0 | - | - | - | 234 | 234 | 0 |
+| lognormal | train | as is | none | shared-nofit | 46211 | 874 | 2000 | 2501 | 0 | - | - | - | 0 / 0 | 0 | - | 3615 | 0 | - | - | - | 232 | 232 | 0 |
+| lognormal | train | as is | none | shared-fit | 46211 | 876 | 2007 | 2499 | 0 | - | - | - | 0 / 0 | 0 | - | 3615 | 0 | - | - | - | 232 | 233 | 0 |
+| lognormal | train | as is | progress | separate | 46211 | 940 | 2077 | 2562 | 0 | - | - | - | 0 / 0 | 0 | - | 3615 | 0 | 341 | 2443 | 17951 | 260 | 243 | 0 |
+| lognormal | train | as is | progress | separate-paced | 46211 | 945 | 2073 | 2580 | 0 | - | - | - | 0 / 0 | 0 | - | 3615 | 0 | 339 | 2388 | 16609 | 260 | 243 | 0 |
+| lognormal | train | as is | progress | shared-nofit | 46211 | 878 | 2030 | 2548 | 0 | - | - | - | 0 / 0 | 0 | - | 3615 | 0 | 301 | 2328 | 16205 | 239 | 234 | 0 |
+| lognormal | train | as is | progress | shared-fit | 46211 | 880 | 2025 | 2534 | 0 | - | - | - | 0 / 0 | 0 | - | 3615 | 0 | 299 | 2240 | 16278 | 239 | 234 | 0 |
+| lognormal | train | as is | list | separate | 46211 | 950 | 2107 | 2618 | 15558 | 1057 | 2210 | 2694 | 3324 / 5701 | 16972 | 2715 | 3615 | 0 | 390 | 3114 | 17141 | 724 | 237 | 0 |
+| lognormal | train | as is | list | separate-paced | 46211 | 936 | 2068 | 2564 | 16602 | 1028 | 2138 | 2628 | 3484 / 5710 | 18109 | 2660 | 3615 | 0 | 432 | 3378 | 17726 | 655 | 237 | 0 |
+| lognormal | train | as is | list | shared-nofit | 46211 | 1037 | 2661 | 3501 | 12376 | 1697 | 3320 | 4162 | 2824 / 5712 | 16037 | 4018 | 3615 | 0 | 437 | 3193 | 17148 | 674 | 233 | 0 |
+| lognormal | train | as is | list | shared-fit | 46211 | 941 | 2620 | 3490 | 9403 | 1918 | 3449 | 4256 | 1478 / 3530 | 36528 | 3592 | 3615 | 0 | 2039 | 9205 | 22385 | 513 | 233 | 0 |
+| lognormal | train | as is | large | separate | 46211 | 919 | 2072 | 2551 | 3910 | 1146 | 2235 | 2633 | 747 / 1180 | 3966 | 2671 | 3615 | 0 | 501 | 2342 | 13533 | 676 | 234 | 0 |
+| lognormal | train | as is | large | separate-paced | 46211 | 905 | 2053 | 2537 | 5155 | 1065 | 2175 | 2672 | 852 / 1179 | 5219 | 2672 | 3615 | 0 | 808 | 3449 | 14547 | 527 | 235 | 0 |
+| lognormal | train | as is | large | shared-nofit | 46211 | 945 | 2262 | 3079 | 3470 | 1825 | 3473 | 4243 | 671 / 1182 | 3968 | 4189 | 3615 | 0 | 634 | 2958 | 14672 | 683 | 233 | 0 |
+| lognormal | train | as is | large | shared-fit | 46211 | 916 | 2376 | 3279 | 4307 | 2066 | 3665 | 4430 | 643 / 1171 | 12534 | 3941 | 3615 | 0 | 1888 | 8874 | 21617 | 678 | 233 | 0 |
+| lognormal | train | as is | hostile | separate | 46211 | 1203 | 2293 | 2713 | 28267 | 1082 | 2135 | 2603 | 6350 / 10017 | 46211 | 2713 | 3615 | 0 | 1451 | 4033 | 17773 | 4172 | 240 | 0 |
+| lognormal | train | as is | hostile | separate-paced | 46211 | 1064 | 2170 | 2652 | 28236 | 967 | 2050 | 2561 | 5586 / 8139 | 46211 | 2652 | 3615 | 0 | 1680 | 5116 | 18876 | 2200 | 240 | 0 |
+| lognormal | train | as is | hostile | shared-nofit | 46211 | 1655 | 3247 | 4222 | 25986 | 1844 | 3526 | 4569 | 6328 / 11610 | 46206 | 4222 | 3615 | 0 | 1412 | 4387 | 19240 | 3591 | 234 | 0 |
+| lognormal | train | as is | hostile | shared-fit | 46211 | 1042 | 2985 | 4016 | 11728 | 2077 | 3874 | 4883 | 1753 / 3968 | 46211 | 4016 | 3615 | 0 | 2450 | 9570 | 23859 | 1613 | 233 | 0 |
+| lognormal | train | 1 Mbit/s | none | terminal | 46211 | 875 | 1996 | 2531 | 0 | - | - | - | 0 / 0 | 0 | - | 3615 | 0 | - | - | - | 232 | 232 | 0 |
+| lognormal | train | 1 Mbit/s | none | separate | 46211 | 889 | 2020 | 2505 | 0 | - | - | - | 0 / 0 | 0 | - | 3615 | 0 | - | - | - | 234 | 234 | 0 |
+| lognormal | train | 1 Mbit/s | none | separate-paced | 46211 | 893 | 2022 | 2521 | 0 | - | - | - | 0 / 0 | 0 | - | 3615 | 0 | - | - | - | 234 | 234 | 0 |
+| lognormal | train | 1 Mbit/s | none | shared-nofit | 46211 | 887 | 1998 | 2483 | 0 | - | - | - | 0 / 0 | 0 | - | 3615 | 0 | - | - | - | 232 | 232 | 0 |
+| lognormal | train | 1 Mbit/s | none | shared-fit | 46211 | 883 | 2027 | 2544 | 0 | - | - | - | 0 / 0 | 0 | - | 3615 | 0 | - | - | - | 232 | 232 | 0 |
+| lognormal | train | 1 Mbit/s | progress | separate | 46211 | 950 | 2073 | 2537 | 0 | - | - | - | 0 / 0 | 0 | - | 3615 | 0 | 349 | 2529 | 17105 | 259 | 243 | 0 |
+| lognormal | train | 1 Mbit/s | progress | separate-paced | 46211 | 939 | 2098 | 2581 | 0 | - | - | - | 0 / 0 | 0 | - | 3615 | 0 | 342 | 2193 | 16294 | 260 | 243 | 0 |
+| lognormal | train | 1 Mbit/s | progress | shared-nofit | 46211 | 886 | 2026 | 2523 | 0 | - | - | - | 0 / 0 | 0 | - | 3615 | 0 | 302 | 2287 | 16541 | 239 | 234 | 0 |
+| lognormal | train | 1 Mbit/s | progress | shared-fit | 46211 | 892 | 2018 | 2517 | 0 | - | - | - | 0 / 0 | 0 | - | 3615 | 0 | 301 | 2421 | 17210 | 239 | 234 | 0 |
+| lognormal | train | 1 Mbit/s | list | separate | 46211 | 966 | 2107 | 2590 | 15450 | 1061 | 2184 | 2654 | 3394 / 5713 | 16958 | 2673 | 3615 | 0 | 375 | 2917 | 16929 | 738 | 237 | 0 |
+| lognormal | train | 1 Mbit/s | list | separate-paced | 46211 | 935 | 2075 | 2562 | 16580 | 1032 | 2148 | 2615 | 3514 / 5703 | 18393 | 2653 | 3615 | 0 | 448 | 3279 | 16671 | 660 | 237 | 0 |
+| lognormal | train | 1 Mbit/s | list | shared-nofit | 46211 | 1052 | 2652 | 3548 | 12887 | 1692 | 3348 | 4408 | 2918 / 5718 | 16504 | 4231 | 3615 | 0 | 449 | 3197 | 16499 | 682 | 233 | 0 |
+| lognormal | train | 1 Mbit/s | list | shared-fit | 46211 | 951 | 2628 | 3508 | 9509 | 1935 | 3494 | 4427 | 1490 / 3490 | 36942 | 3639 | 3615 | 0 | 2070 | 9408 | 22390 | 514 | 233 | 0 |
+| lognormal | train | 1 Mbit/s | large | separate | 46211 | 941 | 2087 | 2589 | 4216 | 1216 | 2364 | 2780 | 809 / 1179 | 4250 | 2780 | 3615 | 0 | 550 | 2512 | 14225 | 704 | 235 | 11 |
+| lognormal | train | 1 Mbit/s | large | separate-paced | 46211 | 917 | 2069 | 2548 | 5358 | 1115 | 2286 | 2694 | 852 / 1180 | 5443 | 2732 | 3615 | 0 | 788 | 3386 | 17980 | 533 | 235 | 0 |
+| lognormal | train | 1 Mbit/s | large | shared-nofit | 46211 | 946 | 2288 | 3089 | 3632 | 1810 | 3460 | 4167 | 733 / 1180 | 4155 | 4061 | 3615 | 0 | 640 | 3346 | 20298 | 689 | 232 | 838 |
+| lognormal | train | 1 Mbit/s | large | shared-fit | 46211 | 942 | 2474 | 3475 | 4838 | 2120 | 3788 | 4468 | 685 / 1163 | 13324 | 4107 | 3615 | 0 | 1955 | 9286 | 25415 | 700 | 233 | 185 |
+| lognormal | train | 1 Mbit/s | hostile | separate | 46211 | 1274 | 2387 | 2798 | 28037 | 1147 | 2228 | 2694 | 5890 / 8868 | 46211 | 2798 | 3615 | 0 | 1563 | 4325 | 18039 | 4022 | 241 | 33 |
+| lognormal | train | 1 Mbit/s | hostile | separate-paced | 46211 | 1083 | 2219 | 2678 | 28623 | 994 | 2123 | 2643 | 5507 / 8048 | 46211 | 2678 | 3615 | 0 | 1699 | 5097 | 20344 | 2193 | 240 | 0 |
+| lognormal | train | 1 Mbit/s | hostile | shared-nofit | 46211 | 1740 | 3314 | 4218 | 27060 | 1901 | 3559 | 4561 | 6619 / 10256 | 46211 | 4218 | 3615 | 0 | 1507 | 4692 | 19412 | 3478 | 234 | 499 |
+| lognormal | train | 1 Mbit/s | hostile | shared-fit | 46211 | 1063 | 3015 | 4029 | 12593 | 2070 | 3845 | 4928 | 1933 / 3888 | 46211 | 4029 | 3615 | 0 | 2530 | 9823 | 23809 | 1673 | 234 | 508 |
+| lognormal | hsr | as is | none | terminal | 47408 | 643 | 928 | 1071 | 0 | - | - | - | 0 / 0 | 0 | - | 2418 | 0 | - | - | - | 245 | 232 | 0 |
+| lognormal | hsr | as is | none | separate | 47408 | 645 | 932 | 1078 | 0 | - | - | - | 0 / 0 | 0 | - | 2418 | 0 | - | - | - | 247 | 233 | 0 |
+| lognormal | hsr | as is | none | separate-paced | 47408 | 646 | 935 | 1079 | 0 | - | - | - | 0 / 0 | 0 | - | 2418 | 0 | - | - | - | 247 | 233 | 0 |
+| lognormal | hsr | as is | none | shared-nofit | 47408 | 642 | 933 | 1072 | 0 | - | - | - | 0 / 0 | 0 | - | 2418 | 0 | - | - | - | 245 | 232 | 0 |
+| lognormal | hsr | as is | none | shared-fit | 47408 | 643 | 931 | 1075 | 0 | - | - | - | 0 / 0 | 0 | - | 2418 | 0 | - | - | - | 245 | 232 | 0 |
+| lognormal | hsr | as is | progress | separate | 47408 | 664 | 948 | 1088 | 0 | - | - | - | 0 / 0 | 0 | - | 2418 | 0 | 325 | 602 | 5769 | 273 | 247 | 0 |
+| lognormal | hsr | as is | progress | separate-paced | 47408 | 663 | 948 | 1091 | 0 | - | - | - | 0 / 0 | 0 | - | 2418 | 0 | 326 | 602 | 5733 | 273 | 247 | 0 |
+| lognormal | hsr | as is | progress | shared-nofit | 47408 | 644 | 934 | 1075 | 0 | - | - | - | 0 / 0 | 0 | - | 2418 | 0 | 322 | 586 | 5620 | 252 | 235 | 0 |
+| lognormal | hsr | as is | progress | shared-fit | 47408 | 644 | 933 | 1077 | 0 | - | - | - | 0 / 0 | 0 | - | 2418 | 0 | 322 | 588 | 5488 | 252 | 234 | 0 |
+| lognormal | hsr | as is | list | separate | 47408 | 657 | 947 | 1091 | 13017 | 677 | 960 | 1107 | 4187 / 5869 | 13287 | 1107 | 2418 | 0 | 300 | 637 | 5931 | 660 | 238 | 0 |
+| lognormal | hsr | as is | list | separate-paced | 47408 | 654 | 944 | 1094 | 14280 | 673 | 960 | 1108 | 4259 / 5864 | 14550 | 1107 | 2418 | 0 | 351 | 731 | 5959 | 605 | 238 | 0 |
+| lognormal | hsr | as is | list | shared-nofit | 47408 | 689 | 1200 | 1637 | 10863 | 933 | 1539 | 1989 | 3898 / 5872 | 13270 | 1935 | 2418 | 0 | 366 | 1217 | 6068 | 494 | 233 | 0 |
+| lognormal | hsr | as is | list | shared-fit | 47408 | 640 | 938 | 1098 | 528 | 854 | 1552 | 2210 | 267 / 2180 | 43072 | 1101 | 2418 | 0 | 4287 | 20547 | 31531 | 381 | 233 | 0 |
+| lognormal | hsr | as is | large | separate | 47408 | 649 | 937 | 1086 | 3246 | 685 | 969 | 1173 | 893 / 1190 | 3281 | 1169 | 2418 | 0 | 372 | 1034 | 5248 | 549 | 234 | 0 |
+| lognormal | hsr | as is | large | separate-paced | 47408 | 648 | 938 | 1077 | 4336 | 679 | 961 | 1122 | 925 / 1190 | 4370 | 1116 | 2418 | 0 | 567 | 1533 | 5940 | 456 | 234 | 0 |
+| lognormal | hsr | as is | large | shared-nofit | 47408 | 654 | 1006 | 1420 | 2793 | 989 | 1844 | 2421 | 848 / 1190 | 3245 | 2365 | 2418 | 0 | 432 | 1441 | 5092 | 476 | 232 | 0 |
+| lognormal | hsr | as is | large | shared-fit | 47408 | 641 | 935 | 1104 | 466 | 997 | 2038 | 2495 | 175 / 938 | 27160 | 1146 | 2418 | 0 | 4465 | 19755 | 31351 | 521 | 232 | 0 |
+| lognormal | hsr | as is | hostile | separate | 47408 | 708 | 991 | 1135 | 37378 | 706 | 992 | 1142 | 10614 / 14705 | 47408 | 1135 | 2418 | 0 | 789 | 1773 | 6700 | 3516 | 246 | 0 |
+| lognormal | hsr | as is | hostile | separate-paced | 47408 | 694 | 979 | 1124 | 36790 | 698 | 981 | 1125 | 7978 / 10563 | 47408 | 1124 | 2418 | 0 | 1185 | 2374 | 7468 | 2084 | 243 | 0 |
+| lognormal | hsr | as is | hostile | shared-nofit | 47408 | 996 | 1903 | 2373 | 33394 | 1107 | 2003 | 2465 | 11499 / 16518 | 47408 | 2373 | 2418 | 0 | 747 | 1896 | 6425 | 3014 | 234 | 0 |
+| lognormal | hsr | as is | hostile | shared-fit | 47408 | 645 | 947 | 1141 | 1164 | 885 | 1591 | 2077 | 560 / 2949 | 47408 | 1141 | 2418 | 0 | 4708 | 20657 | 30469 | 1019 | 234 | 0 |
+| lognormal | hsr | 1 Mbit/s | none | terminal | 47408 | 648 | 938 | 1078 | 0 | - | - | - | 0 / 0 | 0 | - | 2418 | 0 | - | - | - | 245 | 232 | 0 |
+| lognormal | hsr | 1 Mbit/s | none | separate | 47408 | 646 | 937 | 1083 | 0 | - | - | - | 0 / 0 | 0 | - | 2418 | 0 | - | - | - | 247 | 233 | 0 |
+| lognormal | hsr | 1 Mbit/s | none | separate-paced | 47408 | 647 | 936 | 1080 | 0 | - | - | - | 0 / 0 | 0 | - | 2418 | 0 | - | - | - | 247 | 233 | 0 |
+| lognormal | hsr | 1 Mbit/s | none | shared-nofit | 47408 | 647 | 937 | 1080 | 0 | - | - | - | 0 / 0 | 0 | - | 2418 | 0 | - | - | - | 245 | 232 | 0 |
+| lognormal | hsr | 1 Mbit/s | none | shared-fit | 47408 | 646 | 935 | 1075 | 0 | - | - | - | 0 / 0 | 0 | - | 2418 | 0 | - | - | - | 245 | 232 | 0 |
+| lognormal | hsr | 1 Mbit/s | progress | separate | 47408 | 666 | 955 | 1102 | 0 | - | - | - | 0 / 0 | 0 | - | 2418 | 0 | 329 | 599 | 5718 | 273 | 247 | 0 |
+| lognormal | hsr | 1 Mbit/s | progress | separate-paced | 47408 | 666 | 959 | 1114 | 0 | - | - | - | 0 / 0 | 0 | - | 2418 | 0 | 328 | 603 | 5845 | 273 | 247 | 0 |
+| lognormal | hsr | 1 Mbit/s | progress | shared-nofit | 47408 | 646 | 938 | 1085 | 0 | - | - | - | 0 / 0 | 0 | - | 2418 | 0 | 324 | 592 | 5543 | 252 | 235 | 0 |
+| lognormal | hsr | 1 Mbit/s | progress | shared-fit | 47408 | 648 | 935 | 1072 | 0 | - | - | - | 0 / 0 | 0 | - | 2418 | 0 | 325 | 592 | 5593 | 252 | 234 | 0 |
+| lognormal | hsr | 1 Mbit/s | list | separate | 47408 | 666 | 954 | 1108 | 13313 | 691 | 979 | 1160 | 4231 / 5869 | 13574 | 1160 | 2418 | 0 | 314 | 674 | 5875 | 667 | 238 | 0 |
+| lognormal | hsr | 1 Mbit/s | list | separate-paced | 47408 | 663 | 953 | 1104 | 14346 | 683 | 968 | 1135 | 4281 / 5868 | 14621 | 1142 | 2418 | 0 | 356 | 733 | 6412 | 606 | 238 | 0 |
+| lognormal | hsr | 1 Mbit/s | list | shared-nofit | 47408 | 696 | 1229 | 1691 | 11365 | 945 | 1582 | 2088 | 3989 / 5871 | 13969 | 2032 | 2418 | 0 | 382 | 1239 | 6020 | 498 | 233 | 0 |
+| lognormal | hsr | 1 Mbit/s | list | shared-fit | 47408 | 646 | 944 | 1110 | 608 | 875 | 1513 | 2001 | 302 / 2184 | 43144 | 1114 | 2418 | 0 | 4329 | 20552 | 30825 | 385 | 233 | 0 |
+| lognormal | hsr | 1 Mbit/s | large | separate | 47408 | 661 | 955 | 1098 | 3584 | 745 | 1024 | 1174 | 896 / 1190 | 3630 | 1174 | 2418 | 0 | 447 | 1106 | 5166 | 553 | 235 | 2 |
+| lognormal | hsr | 1 Mbit/s | large | separate-paced | 47408 | 652 | 946 | 1093 | 4364 | 688 | 978 | 1193 | 927 / 1190 | 4411 | 1193 | 2418 | 0 | 579 | 1456 | 5440 | 456 | 235 | 0 |
+| lognormal | hsr | 1 Mbit/s | large | shared-nofit | 47408 | 666 | 1059 | 1619 | 3246 | 1057 | 1964 | 2465 | 879 / 1190 | 3756 | 2420 | 2418 | 0 | 519 | 1611 | 5383 | 496 | 232 | 0 |
+| lognormal | hsr | 1 Mbit/s | large | shared-fit | 47408 | 648 | 945 | 1118 | 486 | 981 | 1723 | 2097 | 184 / 937 | 27344 | 1135 | 2418 | 0 | 4568 | 20344 | 31698 | 539 | 233 | 0 |
+| lognormal | hsr | 1 Mbit/s | hostile | separate | 47408 | 780 | 1082 | 1250 | 37917 | 774 | 1081 | 1263 | 9699 / 13143 | 47408 | 1250 | 2418 | 0 | 924 | 1961 | 6873 | 3291 | 247 | 0 |
+| lognormal | hsr | 1 Mbit/s | hostile | separate-paced | 47408 | 701 | 989 | 1136 | 36773 | 706 | 990 | 1133 | 7866 / 10500 | 47408 | 1136 | 2418 | 0 | 1193 | 2368 | 7639 | 2072 | 243 | 0 |
+| lognormal | hsr | 1 Mbit/s | hostile | shared-nofit | 47408 | 1141 | 2107 | 2601 | 34751 | 1253 | 2208 | 2687 | 10547 / 14568 | 47408 | 2601 | 2418 | 0 | 885 | 2125 | 6759 | 2827 | 234 | 14 |
+| lognormal | hsr | 1 Mbit/s | hostile | shared-fit | 47408 | 654 | 961 | 1188 | 1415 | 922 | 1614 | 2116 | 645 / 2923 | 47408 | 1188 | 2418 | 0 | 4800 | 20789 | 31210 | 1018 | 234 | 13 |
+| recorded-dictation | hotel-wifi | as is | none | terminal | 117672 | 249 | 722 | 955 | 0 | - | - | - | 0 / 0 | 0 | - | 1372 | 0 | - | - | - | 249 | 229 | 0 |
+| recorded-dictation | hotel-wifi | as is | none | separate | 117672 | 244 | 726 | 955 | 0 | - | - | - | 0 / 0 | 0 | - | 1372 | 0 | - | - | - | 251 | 231 | 0 |
+| recorded-dictation | hotel-wifi | as is | none | separate-paced | 117672 | 243 | 715 | 951 | 0 | - | - | - | 0 / 0 | 0 | - | 1372 | 0 | - | - | - | 251 | 231 | 0 |
+| recorded-dictation | hotel-wifi | as is | none | shared-nofit | 117672 | 249 | 724 | 953 | 0 | - | - | - | 0 / 0 | 0 | - | 1372 | 0 | - | - | - | 249 | 229 | 0 |
+| recorded-dictation | hotel-wifi | as is | none | shared-fit | 117672 | 246 | 718 | 951 | 0 | - | - | - | 0 / 0 | 0 | - | 1372 | 0 | - | - | - | 249 | 229 | 0 |
+| recorded-dictation | hotel-wifi | as is | progress | separate | 117672 | 279 | 759 | 989 | 0 | - | - | - | 0 / 0 | 0 | - | 1372 | 0 | 59 | 494 | 758 | 295 | 246 | 0 |
+| recorded-dictation | hotel-wifi | as is | progress | separate-paced | 117672 | 282 | 755 | 978 | 0 | - | - | - | 0 / 0 | 0 | - | 1372 | 0 | 58 | 494 | 712 | 294 | 246 | 0 |
+| recorded-dictation | hotel-wifi | as is | progress | shared-nofit | 117672 | 249 | 728 | 982 | 0 | - | - | - | 0 / 0 | 0 | - | 1372 | 0 | 64 | 491 | 711 | 258 | 232 | 0 |
+| recorded-dictation | hotel-wifi | as is | progress | shared-fit | 117672 | 250 | 729 | 966 | 0 | - | - | - | 0 / 0 | 0 | - | 1372 | 0 | 64 | 494 | 719 | 258 | 232 | 0 |
+| recorded-dictation | hotel-wifi | as is | list | separate | 117672 | 261 | 738 | 968 | 17399 | 315 | 790 | 1004 | 2202 / 5953 | 17828 | 1002 | 1372 | 0 | 55 | 550 | 1065 | 523 | 233 | 0 |
+| recorded-dictation | hotel-wifi | as is | list | separate-paced | 117672 | 262 | 739 | 976 | 21167 | 316 | 788 | 1004 | 2470 / 5953 | 21571 | 1002 | 1372 | 0 | 109 | 599 | 1260 | 495 | 233 | 0 |
+| recorded-dictation | hotel-wifi | as is | list | shared-nofit | 117672 | 272 | 835 | 1144 | 11618 | 549 | 1239 | 1503 | 1579 / 5952 | 13791 | 1477 | 1372 | 0 | 90 | 576 | 1139 | 535 | 230 | 0 |
+| recorded-dictation | hotel-wifi | as is | list | shared-fit | 117672 | 253 | 768 | 1036 | 5160 | 543 | 1240 | 1605 | 775 / 3988 | 79837 | 1074 | 1372 | 0 | 1291 | 6064 | 9150 | 449 | 230 | 0 |
+| recorded-dictation | hotel-wifi | as is | large | separate | 117672 | 259 | 742 | 966 | 4488 | 372 | 898 | 1083 | 517 / 1190 | 4554 | 1078 | 1372 | 0 | 212 | 630 | 1257 | 617 | 231 | 0 |
+| recorded-dictation | hotel-wifi | as is | large | separate-paced | 117672 | 254 | 743 | 971 | 7162 | 340 | 787 | 1043 | 671 / 1190 | 7256 | 1043 | 1372 | 0 | 444 | 984 | 2465 | 442 | 231 | 0 |
+| recorded-dictation | hotel-wifi | as is | large | shared-nofit | 117672 | 258 | 766 | 1055 | 3505 | 657 | 1429 | 1808 | 405 / 1190 | 3890 | 1754 | 1372 | 0 | 228 | 721 | 1844 | 542 | 229 | 0 |
+| recorded-dictation | hotel-wifi | as is | large | shared-fit | 117672 | 255 | 761 | 1025 | 2289 | 608 | 1327 | 1778 | 286 / 1186 | 24418 | 1193 | 1372 | 0 | 1350 | 5883 | 8229 | 550 | 229 | 0 |
+| recorded-dictation | hotel-wifi | as is | hostile | separate | 117672 | 444 | 930 | 1116 | 83425 | 391 | 834 | 1055 | 9913 / 22449 | 117672 | 1116 | 1372 | 0 | 630 | 1313 | 1989 | 6310 | 243 | 0 |
+| recorded-dictation | hotel-wifi | as is | hostile | separate-paced | 117672 | 352 | 821 | 1047 | 86771 | 318 | 766 | 1006 | 8676 / 15850 | 117672 | 1047 | 1372 | 0 | 865 | 1644 | 2570 | 2915 | 242 | 0 |
+| recorded-dictation | hotel-wifi | as is | hostile | shared-nofit | 117672 | 700 | 1501 | 1915 | 76756 | 756 | 1590 | 1995 | 9648 / 27494 | 117672 | 1915 | 1372 | 0 | 596 | 1352 | 2130 | 5608 | 232 | 0 |
+| recorded-dictation | hotel-wifi | as is | hostile | shared-fit | 117672 | 274 | 827 | 1152 | 8695 | 607 | 1401 | 1736 | 1136 / 5089 | 117672 | 1152 | 1372 | 0 | 1618 | 6623 | 9785 | 1571 | 231 | 0 |
+| recorded-dictation | hotel-wifi | 1 Mbit/s | none | terminal | 117672 | 248 | 731 | 967 | 0 | - | - | - | 0 / 0 | 0 | - | 1372 | 0 | - | - | - | 249 | 229 | 0 |
+| recorded-dictation | hotel-wifi | 1 Mbit/s | none | separate | 117672 | 251 | 727 | 957 | 0 | - | - | - | 0 / 0 | 0 | - | 1372 | 0 | - | - | - | 251 | 231 | 0 |
+| recorded-dictation | hotel-wifi | 1 Mbit/s | none | separate-paced | 117672 | 250 | 737 | 966 | 0 | - | - | - | 0 / 0 | 0 | - | 1372 | 0 | - | - | - | 251 | 231 | 0 |
+| recorded-dictation | hotel-wifi | 1 Mbit/s | none | shared-nofit | 117672 | 245 | 722 | 966 | 0 | - | - | - | 0 / 0 | 0 | - | 1372 | 0 | - | - | - | 249 | 229 | 0 |
+| recorded-dictation | hotel-wifi | 1 Mbit/s | none | shared-fit | 117672 | 244 | 722 | 948 | 0 | - | - | - | 0 / 0 | 0 | - | 1372 | 0 | - | - | - | 249 | 229 | 0 |
+| recorded-dictation | hotel-wifi | 1 Mbit/s | progress | separate | 117672 | 284 | 761 | 987 | 0 | - | - | - | 0 / 0 | 0 | - | 1372 | 0 | 61 | 495 | 710 | 295 | 246 | 0 |
+| recorded-dictation | hotel-wifi | 1 Mbit/s | progress | separate-paced | 117672 | 283 | 768 | 986 | 0 | - | - | - | 0 / 0 | 0 | - | 1372 | 0 | 61 | 498 | 728 | 294 | 245 | 0 |
+| recorded-dictation | hotel-wifi | 1 Mbit/s | progress | shared-nofit | 117672 | 249 | 733 | 966 | 0 | - | - | - | 0 / 0 | 0 | - | 1372 | 0 | 66 | 492 | 706 | 258 | 232 | 0 |
+| recorded-dictation | hotel-wifi | 1 Mbit/s | progress | shared-fit | 117672 | 251 | 734 | 977 | 0 | - | - | - | 0 / 0 | 0 | - | 1372 | 0 | 66 | 492 | 691 | 258 | 232 | 0 |
+| recorded-dictation | hotel-wifi | 1 Mbit/s | list | separate | 117672 | 270 | 754 | 984 | 18969 | 330 | 787 | 1009 | 2318 / 5956 | 19546 | 1013 | 1372 | 0 | 82 | 561 | 957 | 545 | 233 | 0 |
+| recorded-dictation | hotel-wifi | 1 Mbit/s | list | separate-paced | 117672 | 263 | 751 | 983 | 21372 | 324 | 795 | 1023 | 2520 / 5953 | 21798 | 1021 | 1372 | 0 | 113 | 610 | 1355 | 496 | 233 | 0 |
+| recorded-dictation | hotel-wifi | 1 Mbit/s | list | shared-nofit | 117672 | 274 | 838 | 1169 | 12609 | 554 | 1245 | 1576 | 1709 / 5957 | 14798 | 1560 | 1372 | 0 | 107 | 604 | 1198 | 541 | 230 | 0 |
+| recorded-dictation | hotel-wifi | 1 Mbit/s | list | shared-fit | 117672 | 262 | 766 | 1027 | 5900 | 501 | 1126 | 1572 | 878 / 3982 | 81060 | 1055 | 1372 | 0 | 1352 | 6102 | 8872 | 452 | 230 | 0 |
+| recorded-dictation | hotel-wifi | 1 Mbit/s | large | separate | 117672 | 278 | 767 | 1002 | 5741 | 455 | 943 | 1159 | 596 / 1190 | 5856 | 1166 | 1372 | 0 | 278 | 712 | 1767 | 605 | 232 | 1169 |
+| recorded-dictation | hotel-wifi | 1 Mbit/s | large | separate-paced | 117672 | 258 | 743 | 965 | 7773 | 352 | 853 | 1132 | 698 / 1190 | 7850 | 1143 | 1372 | 0 | 460 | 996 | 2054 | 447 | 232 | 0 |
+| recorded-dictation | hotel-wifi | 1 Mbit/s | large | shared-nofit | 117672 | 271 | 810 | 1131 | 4215 | 655 | 1479 | 1825 | 490 / 1190 | 4676 | 1810 | 1372 | 0 | 277 | 779 | 1955 | 553 | 230 | 3721 |
+| recorded-dictation | hotel-wifi | 1 Mbit/s | large | shared-fit | 117672 | 264 | 780 | 1080 | 3503 | 650 | 1496 | 1941 | 390 / 1185 | 24698 | 1388 | 1372 | 0 | 1419 | 5760 | 8648 | 568 | 230 | 1170 |
+| recorded-dictation | hotel-wifi | 1 Mbit/s | hostile | separate | 117672 | 542 | 1051 | 1257 | 84106 | 491 | 967 | 1190 | 9224 / 18000 | 117670 | 1257 | 1372 | 0 | 767 | 1526 | 2282 | 5048 | 244 | 4542 |
+| recorded-dictation | hotel-wifi | 1 Mbit/s | hostile | separate-paced | 117672 | 360 | 834 | 1069 | 86043 | 327 | 773 | 1025 | 8561 / 15551 | 117672 | 1069 | 1372 | 0 | 880 | 1653 | 2448 | 2884 | 242 | 0 |
+| recorded-dictation | hotel-wifi | 1 Mbit/s | hostile | shared-nofit | 117672 | 859 | 1695 | 2145 | 81295 | 912 | 1769 | 2230 | 9553 / 20809 | 117670 | 2145 | 1372 | 0 | 743 | 1593 | 2392 | 4464 | 232 | 7142 |
+| recorded-dictation | hotel-wifi | 1 Mbit/s | hostile | shared-fit | 117672 | 310 | 909 | 1324 | 12013 | 666 | 1500 | 1980 | 1446 / 5072 | 117672 | 1324 | 1372 | 0 | 1703 | 6636 | 9830 | 1624 | 231 | 3878 |
+| recorded-dictation | train | as is | none | terminal | 110276 | 877 | 2000 | 2478 | 0 | - | - | - | 0 / 0 | 0 | - | 8768 | 0 | - | - | - | 232 | 231 | 0 |
+| recorded-dictation | train | as is | none | separate | 110276 | 899 | 2028 | 2538 | 0 | - | - | - | 0 / 0 | 0 | - | 8768 | 0 | - | - | - | 233 | 232 | 0 |
+| recorded-dictation | train | as is | none | separate-paced | 110276 | 881 | 2016 | 2542 | 0 | - | - | - | 0 / 0 | 0 | - | 8768 | 0 | - | - | - | 233 | 232 | 0 |
+| recorded-dictation | train | as is | none | shared-nofit | 110276 | 882 | 2009 | 2536 | 0 | - | - | - | 0 / 0 | 0 | - | 8768 | 0 | - | - | - | 232 | 231 | 0 |
+| recorded-dictation | train | as is | none | shared-fit | 110276 | 900 | 2018 | 2558 | 0 | - | - | - | 0 / 0 | 0 | - | 8768 | 0 | - | - | - | 231 | 231 | 0 |
+| recorded-dictation | train | as is | progress | separate | 110276 | 946 | 2096 | 2591 | 0 | - | - | - | 0 / 0 | 0 | - | 8768 | 0 | 340 | 2465 | 16299 | 260 | 242 | 0 |
+| recorded-dictation | train | as is | progress | separate-paced | 110276 | 958 | 2065 | 2573 | 0 | - | - | - | 0 / 0 | 0 | - | 8768 | 0 | 337 | 2475 | 16402 | 259 | 242 | 0 |
+| recorded-dictation | train | as is | progress | shared-nofit | 110276 | 885 | 2037 | 2564 | 0 | - | - | - | 0 / 0 | 0 | - | 8768 | 0 | 297 | 2268 | 16733 | 240 | 233 | 0 |
+| recorded-dictation | train | as is | progress | shared-fit | 110276 | 888 | 2027 | 2517 | 0 | - | - | - | 0 / 0 | 0 | - | 8768 | 0 | 298 | 2228 | 16478 | 239 | 233 | 0 |
+| recorded-dictation | train | as is | list | separate | 110276 | 960 | 2110 | 2624 | 37395 | 1055 | 2191 | 2698 | 2823 / 5704 | 40651 | 2721 | 8768 | 0 | 380 | 3174 | 17382 | 722 | 236 | 0 |
+| recorded-dictation | train | as is | list | separate-paced | 110276 | 944 | 2088 | 2592 | 39429 | 1047 | 2148 | 2582 | 2964 / 5699 | 43703 | 2630 | 8768 | 0 | 445 | 3180 | 16633 | 657 | 236 | 0 |
+| recorded-dictation | train | as is | list | shared-nofit | 110276 | 1059 | 2691 | 3588 | 30438 | 1710 | 3390 | 4244 | 2279 / 5716 | 38732 | 4134 | 8768 | 0 | 425 | 3311 | 18003 | 673 | 232 | 0 |
+| recorded-dictation | train | as is | list | shared-fit | 110276 | 974 | 2596 | 3410 | 23925 | 1875 | 3363 | 4236 | 1664 / 4224 | 80497 | 3590 | 8768 | 0 | 1626 | 6793 | 20495 | 570 | 232 | 0 |
+| recorded-dictation | train | as is | large | separate | 110276 | 926 | 2069 | 2555 | 9181 | 1157 | 2200 | 2602 | 659 / 1180 | 9268 | 2600 | 8768 | 0 | 533 | 2797 | 13854 | 690 | 233 | 0 |
+| recorded-dictation | train | as is | large | separate-paced | 110276 | 923 | 2045 | 2520 | 11998 | 1096 | 2215 | 2687 | 771 / 1178 | 12161 | 2685 | 8768 | 0 | 804 | 3688 | 18978 | 530 | 233 | 0 |
+| recorded-dictation | train | as is | large | shared-nofit | 110276 | 948 | 2293 | 3100 | 8285 | 1940 | 3466 | 4409 | 568 / 1181 | 9368 | 4284 | 8768 | 0 | 647 | 2976 | 18007 | 682 | 231 | 0 |
+| recorded-dictation | train | as is | large | shared-fit | 110276 | 941 | 2326 | 3216 | 9306 | 1966 | 3720 | 4425 | 585 / 1176 | 21392 | 4077 | 8768 | 0 | 1415 | 6540 | 19028 | 683 | 231 | 0 |
+| recorded-dictation | train | as is | hostile | separate | 110276 | 1218 | 2312 | 2735 | 66777 | 1096 | 2131 | 2629 | 5406 / 10115 | 110276 | 2735 | 8768 | 0 | 1459 | 4103 | 17630 | 4189 | 239 | 0 |
+| recorded-dictation | train | as is | hostile | separate-paced | 110276 | 1097 | 2224 | 2695 | 68746 | 1003 | 2096 | 2628 | 4935 / 8122 | 110276 | 2695 | 8768 | 0 | 1684 | 5196 | 19864 | 2209 | 239 | 0 |
+| recorded-dictation | train | as is | hostile | shared-nofit | 110276 | 1690 | 3264 | 4143 | 63505 | 1855 | 3501 | 4331 | 5268 / 11599 | 110276 | 4143 | 8768 | 0 | 1407 | 4193 | 17730 | 3663 | 233 | 0 |
+| recorded-dictation | train | as is | hostile | shared-fit | 110276 | 1087 | 2969 | 3894 | 30725 | 1982 | 3687 | 4500 | 2070 / 4721 | 110272 | 3894 | 8768 | 0 | 2060 | 7481 | 20501 | 1902 | 232 | 0 |
+| recorded-dictation | train | 1 Mbit/s | none | terminal | 110276 | 884 | 1991 | 2493 | 0 | - | - | - | 0 / 0 | 0 | - | 8768 | 0 | - | - | - | 231 | 231 | 0 |
+| recorded-dictation | train | 1 Mbit/s | none | separate | 110276 | 886 | 2034 | 2529 | 0 | - | - | - | 0 / 0 | 0 | - | 8768 | 0 | - | - | - | 233 | 233 | 0 |
+| recorded-dictation | train | 1 Mbit/s | none | separate-paced | 110276 | 890 | 2054 | 2576 | 0 | - | - | - | 0 / 0 | 0 | - | 8768 | 0 | - | - | - | 233 | 233 | 0 |
+| recorded-dictation | train | 1 Mbit/s | none | shared-nofit | 110276 | 872 | 1998 | 2513 | 0 | - | - | - | 0 / 0 | 0 | - | 8768 | 0 | - | - | - | 231 | 231 | 0 |
+| recorded-dictation | train | 1 Mbit/s | none | shared-fit | 110276 | 885 | 2010 | 2499 | 0 | - | - | - | 0 / 0 | 0 | - | 8768 | 0 | - | - | - | 231 | 231 | 0 |
+| recorded-dictation | train | 1 Mbit/s | progress | separate | 110276 | 943 | 2076 | 2580 | 0 | - | - | - | 0 / 0 | 0 | - | 8768 | 0 | 338 | 2281 | 16181 | 260 | 242 | 0 |
+| recorded-dictation | train | 1 Mbit/s | progress | separate-paced | 110276 | 935 | 2063 | 2587 | 0 | - | - | - | 0 / 0 | 0 | - | 8768 | 0 | 344 | 2590 | 16964 | 259 | 242 | 0 |
+| recorded-dictation | train | 1 Mbit/s | progress | shared-nofit | 110276 | 899 | 2057 | 2572 | 0 | - | - | - | 0 / 0 | 0 | - | 8768 | 0 | 300 | 2477 | 16875 | 239 | 233 | 0 |
+| recorded-dictation | train | 1 Mbit/s | progress | shared-fit | 110276 | 899 | 2047 | 2563 | 0 | - | - | - | 0 / 0 | 0 | - | 8768 | 0 | 302 | 2263 | 16528 | 240 | 233 | 0 |
+| recorded-dictation | train | 1 Mbit/s | list | separate | 110276 | 976 | 2110 | 2589 | 37873 | 1085 | 2213 | 2639 | 2902 / 5704 | 41220 | 2660 | 8768 | 0 | 380 | 2872 | 16588 | 733 | 236 | 0 |
+| recorded-dictation | train | 1 Mbit/s | list | separate-paced | 110276 | 923 | 2084 | 2594 | 40019 | 1015 | 2172 | 2679 | 3056 / 5709 | 44378 | 2735 | 8768 | 0 | 440 | 3123 | 17956 | 656 | 235 | 0 |
+| recorded-dictation | train | 1 Mbit/s | list | shared-nofit | 110276 | 1059 | 2682 | 3469 | 30815 | 1669 | 3294 | 3846 | 2462 / 5714 | 38534 | 3783 | 8768 | 0 | 438 | 3327 | 17097 | 679 | 232 | 0 |
+| recorded-dictation | train | 1 Mbit/s | list | shared-fit | 110276 | 987 | 2638 | 3460 | 25105 | 1834 | 3378 | 4110 | 1732 / 4235 | 80497 | 3621 | 8768 | 0 | 1630 | 6749 | 19459 | 575 | 232 | 0 |
+| recorded-dictation | train | 1 Mbit/s | large | separate | 110276 | 939 | 2121 | 2621 | 9929 | 1215 | 2450 | 2835 | 686 / 1178 | 10092 | 2950 | 8768 | 0 | 564 | 2576 | 13698 | 723 | 234 | 42 |
+| recorded-dictation | train | 1 Mbit/s | large | separate-paced | 110276 | 911 | 2028 | 2518 | 12153 | 1107 | 2206 | 2669 | 757 / 1179 | 12241 | 2669 | 8768 | 0 | 814 | 3508 | 18904 | 530 | 233 | 0 |
+| recorded-dictation | train | 1 Mbit/s | large | shared-nofit | 110276 | 947 | 2323 | 3241 | 8962 | 1887 | 3629 | 4392 | 616 / 1181 | 10053 | 4370 | 8768 | 0 | 631 | 3035 | 18098 | 695 | 231 | 497 |
+| recorded-dictation | train | 1 Mbit/s | large | shared-fit | 110276 | 952 | 2376 | 3263 | 9487 | 2036 | 3589 | 4248 | 608 / 1174 | 21951 | 3882 | 8768 | 0 | 1594 | 6832 | 19929 | 716 | 231 | 291 |
+| recorded-dictation | train | 1 Mbit/s | hostile | separate | 110276 | 1276 | 2373 | 2828 | 67935 | 1151 | 2214 | 2732 | 5119 / 8967 | 110265 | 2828 | 8768 | 0 | 1555 | 4127 | 18033 | 4029 | 240 | 46 |
+| recorded-dictation | train | 1 Mbit/s | hostile | separate-paced | 110276 | 1094 | 2215 | 2667 | 68632 | 1009 | 2064 | 2518 | 4913 / 8119 | 110276 | 2667 | 8768 | 0 | 1680 | 5191 | 18370 | 2202 | 239 | 0 |
+| recorded-dictation | train | 1 Mbit/s | hostile | shared-nofit | 110276 | 1764 | 3389 | 4290 | 66768 | 1909 | 3593 | 4515 | 5595 / 10436 | 110276 | 4290 | 8768 | 0 | 1497 | 4577 | 18532 | 3548 | 233 | 338 |
+| recorded-dictation | train | 1 Mbit/s | hostile | shared-fit | 110276 | 1117 | 3017 | 3986 | 30953 | 2044 | 3802 | 4809 | 2138 / 4614 | 110276 | 3986 | 8768 | 0 | 2133 | 7531 | 21103 | 1942 | 232 | 570 |
+| recorded-dictation | hsr | as is | none | terminal | 112787 | 663 | 968 | 1146 | 0 | - | - | - | 0 / 0 | 0 | - | 6257 | 0 | - | - | - | 244 | 230 | 0 |
+| recorded-dictation | hsr | as is | none | separate | 112787 | 661 | 966 | 1140 | 0 | - | - | - | 0 / 0 | 0 | - | 6257 | 0 | - | - | - | 246 | 231 | 0 |
+| recorded-dictation | hsr | as is | none | separate-paced | 112787 | 666 | 969 | 1141 | 0 | - | - | - | 0 / 0 | 0 | - | 6257 | 0 | - | - | - | 246 | 231 | 0 |
+| recorded-dictation | hsr | as is | none | shared-nofit | 112787 | 665 | 966 | 1154 | 0 | - | - | - | 0 / 0 | 0 | - | 6257 | 0 | - | - | - | 244 | 230 | 0 |
+| recorded-dictation | hsr | as is | none | shared-fit | 112787 | 666 | 965 | 1153 | 0 | - | - | - | 0 / 0 | 0 | - | 6257 | 0 | - | - | - | 244 | 230 | 0 |
+| recorded-dictation | hsr | as is | progress | separate | 112787 | 686 | 980 | 1140 | 0 | - | - | - | 0 / 0 | 0 | - | 6257 | 0 | 327 | 600 | 5881 | 273 | 245 | 0 |
+| recorded-dictation | hsr | as is | progress | separate-paced | 112787 | 683 | 980 | 1147 | 0 | - | - | - | 0 / 0 | 0 | - | 6257 | 0 | 326 | 602 | 5809 | 273 | 245 | 0 |
+| recorded-dictation | hsr | as is | progress | shared-nofit | 112787 | 671 | 968 | 1155 | 0 | - | - | - | 0 / 0 | 0 | - | 6257 | 0 | 322 | 593 | 5538 | 252 | 232 | 0 |
+| recorded-dictation | hsr | as is | progress | shared-fit | 112787 | 671 | 960 | 1119 | 0 | - | - | - | 0 / 0 | 0 | - | 6257 | 0 | 324 | 590 | 5567 | 252 | 232 | 0 |
+| recorded-dictation | hsr | as is | list | separate | 112787 | 680 | 979 | 1149 | 30280 | 700 | 982 | 1127 | 3347 / 5866 | 30932 | 1128 | 6257 | 0 | 300 | 641 | 6181 | 658 | 235 | 0 |
+| recorded-dictation | hsr | as is | list | separate-paced | 112787 | 678 | 975 | 1158 | 34100 | 695 | 982 | 1148 | 3510 / 5864 | 34561 | 1147 | 6257 | 0 | 350 | 734 | 6202 | 604 | 236 | 0 |
+| recorded-dictation | hsr | as is | list | shared-nofit | 112787 | 711 | 1232 | 1632 | 25353 | 960 | 1568 | 1986 | 2948 / 5871 | 31153 | 1940 | 6257 | 0 | 355 | 1107 | 6007 | 512 | 231 | 0 |
+| recorded-dictation | hsr | as is | list | shared-fit | 112787 | 676 | 1011 | 1276 | 7149 | 911 | 1462 | 2057 | 1022 / 3465 | 89035 | 1314 | 6257 | 0 | 1866 | 8824 | 13228 | 435 | 231 | 0 |
+| recorded-dictation | hsr | as is | large | separate | 112787 | 672 | 974 | 1157 | 7340 | 712 | 998 | 1158 | 745 / 1190 | 7434 | 1157 | 6257 | 0 | 374 | 1024 | 5198 | 551 | 232 | 0 |
+| recorded-dictation | hsr | as is | large | separate-paced | 112787 | 671 | 977 | 1192 | 10156 | 700 | 997 | 1211 | 824 / 1190 | 10252 | 1210 | 6257 | 0 | 568 | 1539 | 6120 | 455 | 232 | 0 |
+| recorded-dictation | hsr | as is | large | shared-nofit | 112787 | 681 | 1051 | 1440 | 6277 | 1041 | 1793 | 2289 | 674 / 1190 | 7289 | 2261 | 6257 | 0 | 421 | 1356 | 4909 | 499 | 230 | 0 |
+| recorded-dictation | hsr | as is | large | shared-fit | 112787 | 670 | 996 | 1290 | 3361 | 1036 | 1946 | 2173 | 417 / 1170 | 31068 | 1681 | 6257 | 0 | 1800 | 7865 | 11538 | 545 | 230 | 0 |
+| recorded-dictation | hsr | as is | hostile | separate | 112787 | 734 | 1027 | 1220 | 88692 | 731 | 1025 | 1216 | 8778 / 14706 | 112785 | 1220 | 6257 | 0 | 789 | 1779 | 6645 | 3529 | 244 | 0 |
+| recorded-dictation | hsr | as is | hostile | separate-paced | 112787 | 715 | 1011 | 1181 | 87269 | 719 | 1014 | 1178 | 7105 / 10619 | 112787 | 1181 | 6257 | 0 | 1179 | 2379 | 7428 | 2091 | 241 | 0 |
+| recorded-dictation | hsr | as is | hostile | shared-nofit | 112787 | 1025 | 1874 | 2373 | 79492 | 1142 | 1980 | 2472 | 8961 / 16480 | 112787 | 2373 | 6257 | 0 | 747 | 1832 | 6518 | 3184 | 232 | 0 |
+| recorded-dictation | hsr | as is | hostile | shared-fit | 112787 | 685 | 1074 | 1512 | 11264 | 963 | 1762 | 2147 | 1505 / 4475 | 112787 | 1512 | 6257 | 0 | 2121 | 8706 | 12518 | 1310 | 232 | 0 |
+| recorded-dictation | hsr | 1 Mbit/s | none | terminal | 112787 | 665 | 967 | 1140 | 0 | - | - | - | 0 / 0 | 0 | - | 6257 | 0 | - | - | - | 244 | 230 | 0 |
+| recorded-dictation | hsr | 1 Mbit/s | none | separate | 112787 | 669 | 967 | 1136 | 0 | - | - | - | 0 / 0 | 0 | - | 6257 | 0 | - | - | - | 246 | 231 | 0 |
+| recorded-dictation | hsr | 1 Mbit/s | none | separate-paced | 112787 | 667 | 974 | 1159 | 0 | - | - | - | 0 / 0 | 0 | - | 6257 | 0 | - | - | - | 246 | 231 | 0 |
+| recorded-dictation | hsr | 1 Mbit/s | none | shared-nofit | 112787 | 665 | 968 | 1133 | 0 | - | - | - | 0 / 0 | 0 | - | 6257 | 0 | - | - | - | 244 | 230 | 0 |
+| recorded-dictation | hsr | 1 Mbit/s | none | shared-fit | 112787 | 668 | 971 | 1160 | 0 | - | - | - | 0 / 0 | 0 | - | 6257 | 0 | - | - | - | 244 | 230 | 0 |
+| recorded-dictation | hsr | 1 Mbit/s | progress | separate | 112787 | 688 | 979 | 1168 | 0 | - | - | - | 0 / 0 | 0 | - | 6257 | 0 | 327 | 608 | 5835 | 273 | 244 | 0 |
+| recorded-dictation | hsr | 1 Mbit/s | progress | separate-paced | 112787 | 687 | 985 | 1162 | 0 | - | - | - | 0 / 0 | 0 | - | 6257 | 0 | 328 | 601 | 5867 | 273 | 245 | 0 |
+| recorded-dictation | hsr | 1 Mbit/s | progress | shared-nofit | 112787 | 679 | 971 | 1152 | 0 | - | - | - | 0 / 0 | 0 | - | 6257 | 0 | 325 | 589 | 5515 | 252 | 232 | 0 |
+| recorded-dictation | hsr | 1 Mbit/s | progress | shared-fit | 112787 | 675 | 970 | 1148 | 0 | - | - | - | 0 / 0 | 0 | - | 6257 | 0 | 325 | 593 | 5667 | 252 | 232 | 0 |
+| recorded-dictation | hsr | 1 Mbit/s | list | separate | 112787 | 689 | 993 | 1197 | 31855 | 712 | 1002 | 1209 | 3390 / 5868 | 32361 | 1205 | 6257 | 0 | 317 | 662 | 6106 | 667 | 236 | 0 |
+| recorded-dictation | hsr | 1 Mbit/s | list | separate-paced | 112787 | 686 | 985 | 1169 | 34534 | 706 | 1006 | 1188 | 3508 / 5866 | 34969 | 1194 | 6257 | 0 | 355 | 736 | 6165 | 605 | 236 | 0 |
+| recorded-dictation | hsr | 1 Mbit/s | list | shared-nofit | 112787 | 725 | 1262 | 1663 | 26025 | 976 | 1589 | 1991 | 3012 / 5869 | 31543 | 1958 | 6257 | 0 | 365 | 1101 | 6166 | 514 | 230 | 0 |
+| recorded-dictation | hsr | 1 Mbit/s | list | shared-fit | 112787 | 680 | 1031 | 1324 | 8096 | 935 | 1538 | 1871 | 1097 / 3504 | 88711 | 1365 | 6257 | 0 | 1850 | 8455 | 12516 | 442 | 231 | 0 |
+| recorded-dictation | hsr | 1 Mbit/s | large | separate | 112787 | 684 | 984 | 1164 | 8387 | 767 | 1051 | 1217 | 781 / 1190 | 8445 | 1217 | 6257 | 0 | 446 | 1064 | 5309 | 557 | 232 | 2 |
+| recorded-dictation | hsr | 1 Mbit/s | large | separate-paced | 112787 | 675 | 977 | 1165 | 10510 | 714 | 999 | 1244 | 843 / 1190 | 10650 | 1243 | 6257 | 0 | 581 | 1452 | 5464 | 457 | 232 | 0 |
+| recorded-dictation | hsr | 1 Mbit/s | large | shared-nofit | 112787 | 691 | 1106 | 1629 | 7210 | 1095 | 1915 | 2319 | 722 / 1190 | 8451 | 2308 | 6257 | 0 | 517 | 1494 | 5791 | 528 | 230 | 0 |
+| recorded-dictation | hsr | 1 Mbit/s | large | shared-fit | 112787 | 681 | 1015 | 1340 | 4163 | 1045 | 1791 | 2058 | 487 / 1173 | 30812 | 1700 | 6257 | 0 | 1799 | 8014 | 11937 | 565 | 230 | 0 |
+| recorded-dictation | hsr | 1 Mbit/s | hostile | separate | 112787 | 813 | 1117 | 1307 | 90717 | 807 | 1113 | 1311 | 8395 / 13185 | 112787 | 1307 | 6257 | 0 | 923 | 1975 | 6906 | 3314 | 244 | 11 |
+| recorded-dictation | hsr | 1 Mbit/s | hostile | separate-paced | 112787 | 726 | 1021 | 1194 | 87497 | 730 | 1022 | 1192 | 7068 / 10519 | 112787 | 1194 | 6257 | 0 | 1194 | 2369 | 7593 | 2081 | 241 | 0 |
+| recorded-dictation | hsr | 1 Mbit/s | hostile | shared-nofit | 112787 | 1184 | 2080 | 2546 | 82266 | 1301 | 2174 | 2622 | 8518 / 14448 | 112787 | 2546 | 6257 | 0 | 890 | 2070 | 6995 | 2967 | 232 | 22 |
+| recorded-dictation | hsr | 1 Mbit/s | hostile | shared-fit | 112787 | 705 | 1180 | 1670 | 13932 | 1030 | 1842 | 2289 | 1662 / 4446 | 112787 | 1670 | 6257 | 0 | 2200 | 8866 | 12965 | 1334 | 232 | 27 |
+| recorded-typing | hotel-wifi | as is | none | terminal | 40020 | 232 | 700 | 924 | 0 | - | - | - | 0 / 0 | 0 | - | 599 | 0 | - | - | - | 248 | 230 | 0 |
+| recorded-typing | hotel-wifi | as is | none | separate | 40020 | 234 | 701 | 917 | 0 | - | - | - | 0 / 0 | 0 | - | 599 | 0 | - | - | - | 250 | 232 | 0 |
+| recorded-typing | hotel-wifi | as is | none | separate-paced | 40020 | 234 | 709 | 933 | 0 | - | - | - | 0 / 0 | 0 | - | 599 | 0 | - | - | - | 250 | 232 | 0 |
+| recorded-typing | hotel-wifi | as is | none | shared-nofit | 40020 | 231 | 702 | 928 | 0 | - | - | - | 0 / 0 | 0 | - | 599 | 0 | - | - | - | 248 | 231 | 0 |
+| recorded-typing | hotel-wifi | as is | none | shared-fit | 40020 | 230 | 703 | 938 | 0 | - | - | - | 0 / 0 | 0 | - | 599 | 0 | - | - | - | 248 | 230 | 0 |
+| recorded-typing | hotel-wifi | as is | progress | separate | 40020 | 263 | 737 | 954 | 0 | - | - | - | 0 / 0 | 0 | - | 599 | 0 | 59 | 495 | 737 | 293 | 247 | 0 |
+| recorded-typing | hotel-wifi | as is | progress | separate-paced | 40020 | 267 | 735 | 958 | 0 | - | - | - | 0 / 0 | 0 | - | 599 | 0 | 59 | 495 | 704 | 293 | 247 | 0 |
+| recorded-typing | hotel-wifi | as is | progress | shared-nofit | 40020 | 236 | 714 | 956 | 0 | - | - | - | 0 / 0 | 0 | - | 599 | 0 | 66 | 492 | 692 | 257 | 233 | 0 |
+| recorded-typing | hotel-wifi | as is | progress | shared-fit | 40020 | 236 | 712 | 945 | 0 | - | - | - | 0 / 0 | 0 | - | 599 | 0 | 67 | 494 | 696 | 257 | 234 | 0 |
+| recorded-typing | hotel-wifi | as is | list | separate | 40020 | 246 | 719 | 953 | 6191 | 306 | 788 | 993 | 2791 / 5955 | 6312 | 993 | 599 | 0 | 55 | 545 | 1079 | 527 | 233 | 0 |
+| recorded-typing | hotel-wifi | as is | list | separate-paced | 40020 | 243 | 723 | 953 | 7103 | 294 | 776 | 1009 | 3046 / 5951 | 7274 | 1025 | 599 | 0 | 106 | 596 | 1000 | 490 | 234 | 0 |
+| recorded-typing | hotel-wifi | as is | list | shared-nofit | 40020 | 256 | 807 | 1113 | 3960 | 534 | 1221 | 1557 | 1933 / 5955 | 4624 | 1517 | 599 | 0 | 87 | 585 | 1325 | 529 | 231 | 0 |
+| recorded-typing | hotel-wifi | as is | list | shared-fit | 40020 | 230 | 723 | 992 | 803 | 602 | 1424 | 1950 | 431 / 2806 | 34803 | 1005 | 599 | 0 | 2617 | 14887 | 18517 | 385 | 231 | 0 |
+| recorded-typing | hotel-wifi | as is | large | separate | 40020 | 240 | 715 | 942 | 1592 | 398 | 840 | 1029 | 632 / 1190 | 1622 | 1034 | 599 | 0 | 205 | 628 | 1545 | 622 | 233 | 0 |
+| recorded-typing | hotel-wifi | as is | large | separate-paced | 40020 | 238 | 715 | 947 | 2451 | 313 | 796 | 1051 | 770 / 1190 | 2486 | 1051 | 599 | 0 | 421 | 998 | 1945 | 443 | 232 | 0 |
+| recorded-typing | hotel-wifi | as is | large | shared-nofit | 40020 | 239 | 754 | 1043 | 1251 | 627 | 1411 | 1833 | 513 / 1190 | 1405 | 1847 | 599 | 0 | 246 | 778 | 2004 | 533 | 230 | 0 |
+| recorded-typing | hotel-wifi | as is | large | shared-fit | 40020 | 232 | 731 | 976 | 490 | 661 | 1411 | 1755 | 245 / 1059 | 18726 | 1023 | 599 | 0 | 2356 | 14433 | 18719 | 514 | 231 | 0 |
+| recorded-typing | hotel-wifi | as is | hostile | separate | 40020 | 421 | 899 | 1100 | 27996 | 366 | 803 | 1025 | 11978 / 22557 | 40018 | 1100 | 599 | 0 | 629 | 1308 | 1959 | 6303 | 244 | 0 |
+| recorded-typing | hotel-wifi | as is | hostile | separate-paced | 40020 | 330 | 797 | 1005 | 29283 | 297 | 745 | 963 | 9932 / 15834 | 40020 | 1005 | 599 | 0 | 865 | 1632 | 2526 | 2909 | 243 | 0 |
+| recorded-typing | hotel-wifi | as is | hostile | shared-nofit | 40020 | 683 | 1518 | 1989 | 25899 | 749 | 1616 | 2084 | 11598 / 27169 | 40020 | 1989 | 599 | 0 | 606 | 1409 | 2192 | 5425 | 232 | 0 |
+| recorded-typing | hotel-wifi | as is | hostile | shared-fit | 40020 | 237 | 756 | 1055 | 1385 | 660 | 1433 | 1817 | 668 / 3898 | 40020 | 1055 | 599 | 0 | 2807 | 14801 | 19149 | 1278 | 232 | 0 |
+| recorded-typing | hotel-wifi | 1 Mbit/s | none | terminal | 40020 | 232 | 706 | 938 | 0 | - | - | - | 0 / 0 | 0 | - | 599 | 0 | - | - | - | 248 | 230 | 0 |
+| recorded-typing | hotel-wifi | 1 Mbit/s | none | separate | 40020 | 237 | 716 | 942 | 0 | - | - | - | 0 / 0 | 0 | - | 599 | 0 | - | - | - | 250 | 232 | 0 |
+| recorded-typing | hotel-wifi | 1 Mbit/s | none | separate-paced | 40020 | 233 | 708 | 934 | 0 | - | - | - | 0 / 0 | 0 | - | 599 | 0 | - | - | - | 250 | 232 | 0 |
+| recorded-typing | hotel-wifi | 1 Mbit/s | none | shared-nofit | 40020 | 234 | 705 | 935 | 0 | - | - | - | 0 / 0 | 0 | - | 599 | 0 | - | - | - | 248 | 230 | 0 |
+| recorded-typing | hotel-wifi | 1 Mbit/s | none | shared-fit | 40020 | 233 | 710 | 938 | 0 | - | - | - | 0 / 0 | 0 | - | 599 | 0 | - | - | - | 248 | 231 | 0 |
+| recorded-typing | hotel-wifi | 1 Mbit/s | progress | separate | 40020 | 265 | 734 | 950 | 0 | - | - | - | 0 / 0 | 0 | - | 599 | 0 | 60 | 495 | 717 | 294 | 247 | 0 |
+| recorded-typing | hotel-wifi | 1 Mbit/s | progress | separate-paced | 40020 | 266 | 742 | 960 | 0 | - | - | - | 0 / 0 | 0 | - | 599 | 0 | 60 | 495 | 730 | 293 | 247 | 0 |
+| recorded-typing | hotel-wifi | 1 Mbit/s | progress | shared-nofit | 40020 | 239 | 723 | 958 | 0 | - | - | - | 0 / 0 | 0 | - | 599 | 0 | 69 | 494 | 695 | 257 | 233 | 0 |
+| recorded-typing | hotel-wifi | 1 Mbit/s | progress | shared-fit | 40020 | 239 | 722 | 960 | 0 | - | - | - | 0 / 0 | 0 | - | 599 | 0 | 69 | 496 | 703 | 257 | 233 | 0 |
+| recorded-typing | hotel-wifi | 1 Mbit/s | list | separate | 40020 | 253 | 739 | 961 | 6366 | 302 | 776 | 985 | 2901 / 5952 | 6564 | 1001 | 599 | 0 | 81 | 549 | 1026 | 541 | 234 | 0 |
+| recorded-typing | hotel-wifi | 1 Mbit/s | list | separate-paced | 40020 | 241 | 719 | 952 | 7268 | 294 | 768 | 974 | 3100 / 5954 | 7403 | 976 | 599 | 0 | 112 | 593 | 1100 | 493 | 233 | 0 |
+| recorded-typing | hotel-wifi | 1 Mbit/s | list | shared-nofit | 40020 | 259 | 818 | 1130 | 4431 | 524 | 1215 | 1607 | 2186 / 5955 | 5056 | 1574 | 599 | 0 | 111 | 588 | 1369 | 533 | 230 | 0 |
+| recorded-typing | hotel-wifi | 1 Mbit/s | list | shared-fit | 40020 | 233 | 726 | 981 | 881 | 572 | 1241 | 1583 | 482 / 2821 | 34826 | 990 | 599 | 0 | 2595 | 14590 | 18301 | 393 | 231 | 0 |
+| recorded-typing | hotel-wifi | 1 Mbit/s | large | separate | 40020 | 255 | 740 | 978 | 1901 | 428 | 923 | 1085 | 699 / 1190 | 1941 | 1085 | 599 | 0 | 280 | 743 | 1303 | 607 | 233 | 1089 |
+| recorded-typing | hotel-wifi | 1 Mbit/s | large | separate-paced | 40020 | 241 | 719 | 946 | 2582 | 307 | 767 | 952 | 787 / 1190 | 2602 | 952 | 599 | 0 | 443 | 966 | 2270 | 443 | 232 | 0 |
+| recorded-typing | hotel-wifi | 1 Mbit/s | large | shared-nofit | 40020 | 253 | 790 | 1145 | 1544 | 706 | 1585 | 2031 | 636 / 1190 | 1653 | 2017 | 599 | 0 | 290 | 844 | 2357 | 543 | 230 | 3675 |
+| recorded-typing | hotel-wifi | 1 Mbit/s | large | shared-fit | 40020 | 241 | 738 | 1011 | 686 | 747 | 1596 | 1990 | 309 / 1060 | 18783 | 1075 | 599 | 0 | 2414 | 14087 | 18340 | 543 | 231 | 1114 |
+| recorded-typing | hotel-wifi | 1 Mbit/s | hostile | separate | 40020 | 515 | 1021 | 1232 | 28782 | 462 | 937 | 1164 | 10816 / 17955 | 40020 | 1232 | 599 | 0 | 770 | 1526 | 2153 | 5031 | 245 | 4691 |
+| recorded-typing | hotel-wifi | 1 Mbit/s | hostile | separate-paced | 40020 | 340 | 803 | 1015 | 29327 | 311 | 755 | 974 | 9846 / 15562 | 40020 | 1015 | 599 | 0 | 882 | 1658 | 2604 | 2888 | 243 | 0 |
+| recorded-typing | hotel-wifi | 1 Mbit/s | hostile | shared-nofit | 40020 | 841 | 1744 | 2218 | 27707 | 897 | 1827 | 2318 | 11533 / 20678 | 40020 | 2218 | 599 | 0 | 753 | 1649 | 2621 | 4329 | 233 | 7498 |
+| recorded-typing | hotel-wifi | 1 Mbit/s | hostile | shared-fit | 40020 | 259 | 796 | 1131 | 1577 | 714 | 1565 | 1842 | 831 / 3832 | 40020 | 1131 | 599 | 0 | 3015 | 15692 | 19639 | 1325 | 232 | 3190 |
+| recorded-typing | train | as is | none | terminal | 37534 | 888 | 2021 | 2533 | 0 | - | - | - | 0 / 0 | 0 | - | 3085 | 0 | - | - | - | 230 | 231 | 0 |
+| recorded-typing | train | as is | none | separate | 37534 | 898 | 2020 | 2524 | 0 | - | - | - | 0 / 0 | 0 | - | 3085 | 0 | - | - | - | 232 | 232 | 0 |
+| recorded-typing | train | as is | none | separate-paced | 37534 | 895 | 1993 | 2504 | 0 | - | - | - | 0 / 0 | 0 | - | 3085 | 0 | - | - | - | 232 | 233 | 0 |
+| recorded-typing | train | as is | none | shared-nofit | 37534 | 882 | 2008 | 2518 | 0 | - | - | - | 0 / 0 | 0 | - | 3085 | 0 | - | - | - | 231 | 231 | 0 |
+| recorded-typing | train | as is | none | shared-fit | 37534 | 887 | 2008 | 2515 | 0 | - | - | - | 0 / 0 | 0 | - | 3085 | 0 | - | - | - | 230 | 231 | 0 |
+| recorded-typing | train | as is | progress | separate | 37534 | 933 | 2049 | 2560 | 0 | - | - | - | 0 / 0 | 0 | - | 3085 | 0 | 336 | 2359 | 16653 | 258 | 241 | 0 |
+| recorded-typing | train | as is | progress | separate-paced | 37534 | 950 | 2088 | 2596 | 0 | - | - | - | 0 / 0 | 0 | - | 3085 | 0 | 335 | 2388 | 16388 | 258 | 241 | 0 |
+| recorded-typing | train | as is | progress | shared-nofit | 37534 | 893 | 2038 | 2536 | 0 | - | - | - | 0 / 0 | 0 | - | 3085 | 0 | 299 | 2297 | 16830 | 238 | 232 | 0 |
+| recorded-typing | train | as is | progress | shared-fit | 37534 | 895 | 2015 | 2517 | 0 | - | - | - | 0 / 0 | 0 | - | 3085 | 0 | 297 | 2264 | 16696 | 237 | 233 | 0 |
+| recorded-typing | train | as is | list | separate | 37534 | 935 | 2070 | 2557 | 12387 | 1048 | 2140 | 2605 | 3057 / 5714 | 13559 | 2658 | 3085 | 0 | 356 | 2913 | 16470 | 716 | 235 | 0 |
+| recorded-typing | train | as is | list | separate-paced | 37534 | 940 | 2077 | 2552 | 13555 | 1029 | 2108 | 2563 | 3254 / 5703 | 14957 | 2609 | 3085 | 0 | 426 | 3176 | 16846 | 655 | 235 | 0 |
+| recorded-typing | train | as is | list | shared-nofit | 37534 | 1037 | 2625 | 3492 | 10207 | 1693 | 3295 | 4217 | 2618 / 5723 | 13040 | 4074 | 3085 | 0 | 421 | 3296 | 17326 | 667 | 231 | 0 |
+| recorded-typing | train | as is | list | shared-fit | 37534 | 959 | 2638 | 3534 | 8239 | 1872 | 3474 | 4367 | 1633 / 3771 | 29916 | 3624 | 3085 | 0 | 1856 | 8667 | 20465 | 532 | 231 | 0 |
+| recorded-typing | train | as is | large | separate | 37534 | 924 | 2071 | 2592 | 3137 | 1164 | 2307 | 2795 | 700 / 1180 | 3197 | 2806 | 3085 | 0 | 527 | 2605 | 14436 | 678 | 233 | 0 |
+| recorded-typing | train | as is | large | separate-paced | 37534 | 901 | 2048 | 2542 | 4150 | 1100 | 2248 | 2707 | 799 / 1176 | 4209 | 2703 | 3085 | 0 | 785 | 3688 | 17892 | 529 | 233 | 0 |
+| recorded-typing | train | as is | large | shared-nofit | 37534 | 938 | 2284 | 3071 | 2830 | 1771 | 3472 | 4148 | 614 / 1180 | 3200 | 4081 | 3085 | 0 | 665 | 2723 | 18039 | 680 | 231 | 0 |
+| recorded-typing | train | as is | large | shared-fit | 37534 | 935 | 2420 | 3312 | 3612 | 2136 | 3702 | 4551 | 622 / 1171 | 9624 | 4118 | 3085 | 0 | 1686 | 8225 | 20294 | 685 | 231 | 0 |
+| recorded-typing | train | as is | hostile | separate | 37534 | 1202 | 2311 | 2748 | 22586 | 1081 | 2152 | 2606 | 5840 / 10048 | 37534 | 2748 | 3085 | 0 | 1467 | 4209 | 19683 | 4193 | 239 | 0 |
+| recorded-typing | train | as is | hostile | separate-paced | 37534 | 1058 | 2169 | 2641 | 22979 | 965 | 2061 | 2578 | 5311 / 8205 | 37534 | 2641 | 3085 | 0 | 1671 | 4997 | 19163 | 2213 | 238 | 0 |
+| recorded-typing | train | as is | hostile | shared-nofit | 37534 | 1645 | 3226 | 4066 | 20551 | 1853 | 3484 | 4395 | 5779 / 11620 | 37529 | 4066 | 3085 | 0 | 1408 | 4202 | 17579 | 3642 | 232 | 0 |
+| recorded-typing | train | as is | hostile | shared-fit | 37534 | 1060 | 2907 | 3836 | 9835 | 2043 | 3660 | 4830 | 1963 / 4244 | 37534 | 3836 | 3085 | 0 | 2278 | 9106 | 21515 | 1726 | 232 | 0 |
+| recorded-typing | train | 1 Mbit/s | none | terminal | 37534 | 883 | 2018 | 2523 | 0 | - | - | - | 0 / 0 | 0 | - | 3085 | 0 | - | - | - | 230 | 231 | 0 |
+| recorded-typing | train | 1 Mbit/s | none | separate | 37534 | 892 | 2022 | 2522 | 0 | - | - | - | 0 / 0 | 0 | - | 3085 | 0 | - | - | - | 232 | 232 | 0 |
+| recorded-typing | train | 1 Mbit/s | none | separate-paced | 37534 | 899 | 2034 | 2538 | 0 | - | - | - | 0 / 0 | 0 | - | 3085 | 0 | - | - | - | 232 | 232 | 0 |
+| recorded-typing | train | 1 Mbit/s | none | shared-nofit | 37534 | 882 | 2005 | 2498 | 0 | - | - | - | 0 / 0 | 0 | - | 3085 | 0 | - | - | - | 230 | 231 | 0 |
+| recorded-typing | train | 1 Mbit/s | none | shared-fit | 37534 | 884 | 2009 | 2512 | 0 | - | - | - | 0 / 0 | 0 | - | 3085 | 0 | - | - | - | 230 | 231 | 0 |
+| recorded-typing | train | 1 Mbit/s | progress | separate | 37534 | 943 | 2092 | 2571 | 0 | - | - | - | 0 / 0 | 0 | - | 3085 | 0 | 338 | 2410 | 16360 | 258 | 241 | 0 |
+| recorded-typing | train | 1 Mbit/s | progress | separate-paced | 37534 | 934 | 2067 | 2531 | 0 | - | - | - | 0 / 0 | 0 | - | 3085 | 0 | 336 | 2356 | 17778 | 258 | 242 | 0 |
+| recorded-typing | train | 1 Mbit/s | progress | shared-nofit | 37534 | 898 | 2043 | 2553 | 0 | - | - | - | 0 / 0 | 0 | - | 3085 | 0 | 298 | 2318 | 16352 | 237 | 232 | 0 |
+| recorded-typing | train | 1 Mbit/s | progress | shared-fit | 37534 | 890 | 2019 | 2522 | 0 | - | - | - | 0 / 0 | 0 | - | 3085 | 0 | 298 | 2342 | 16733 | 237 | 233 | 0 |
+| recorded-typing | train | 1 Mbit/s | list | separate | 37534 | 949 | 2110 | 2607 | 12760 | 1070 | 2206 | 2677 | 3134 / 5705 | 14020 | 2697 | 3085 | 0 | 375 | 3054 | 16153 | 733 | 236 | 0 |
+| recorded-typing | train | 1 Mbit/s | list | separate-paced | 37534 | 931 | 2109 | 2613 | 13456 | 1015 | 2170 | 2644 | 3252 / 5711 | 14984 | 2693 | 3085 | 0 | 445 | 3094 | 16235 | 655 | 235 | 0 |
+| recorded-typing | train | 1 Mbit/s | list | shared-nofit | 37534 | 1046 | 2676 | 3591 | 10449 | 1647 | 3376 | 4357 | 2651 / 5716 | 13298 | 4217 | 3085 | 0 | 432 | 3158 | 17387 | 683 | 231 | 0 |
+| recorded-typing | train | 1 Mbit/s | list | shared-fit | 37534 | 962 | 2684 | 3551 | 8295 | 1899 | 3491 | 4554 | 1659 / 3745 | 30147 | 3647 | 3085 | 0 | 1868 | 8642 | 21716 | 536 | 231 | 0 |
+| recorded-typing | train | 1 Mbit/s | large | separate | 37534 | 935 | 2086 | 2592 | 3407 | 1187 | 2350 | 2821 | 735 / 1180 | 3452 | 2835 | 3085 | 0 | 552 | 2641 | 13620 | 711 | 233 | 127 |
+| recorded-typing | train | 1 Mbit/s | large | separate-paced | 37534 | 911 | 2045 | 2562 | 4389 | 1127 | 2258 | 2808 | 794 / 1177 | 4457 | 2808 | 3085 | 0 | 816 | 3874 | 20061 | 533 | 233 | 0 |
+| recorded-typing | train | 1 Mbit/s | large | shared-nofit | 37534 | 950 | 2337 | 3210 | 3146 | 1907 | 3616 | 4379 | 684 / 1181 | 3601 | 4368 | 3085 | 0 | 655 | 3352 | 19001 | 695 | 231 | 581 |
+| recorded-typing | train | 1 Mbit/s | large | shared-fit | 37534 | 938 | 2395 | 3413 | 3866 | 1991 | 3737 | 4376 | 664 / 1170 | 9705 | 4034 | 3085 | 0 | 1699 | 8689 | 21565 | 690 | 231 | 292 |
+| recorded-typing | train | 1 Mbit/s | hostile | separate | 37534 | 1260 | 2363 | 2795 | 23006 | 1137 | 2196 | 2669 | 5617 / 8969 | 37534 | 2795 | 3085 | 0 | 1550 | 4214 | 18958 | 4029 | 240 | 79 |
+| recorded-typing | train | 1 Mbit/s | hostile | separate-paced | 37534 | 1072 | 2191 | 2647 | 22959 | 983 | 2068 | 2566 | 5205 / 8109 | 37534 | 2647 | 3085 | 0 | 1686 | 4991 | 19642 | 2197 | 238 | 0 |
+| recorded-typing | train | 1 Mbit/s | hostile | shared-nofit | 37534 | 1741 | 3372 | 4294 | 21971 | 1919 | 3608 | 4579 | 6095 / 10316 | 37534 | 4294 | 3085 | 0 | 1500 | 4543 | 18477 | 3514 | 232 | 427 |
+| recorded-typing | train | 1 Mbit/s | hostile | shared-fit | 37534 | 1094 | 3084 | 4062 | 10339 | 2087 | 3882 | 4867 | 2063 / 4204 | 37534 | 4062 | 3085 | 0 | 2354 | 9294 | 22557 | 1792 | 232 | 368 |
+| recorded-typing | hsr | as is | none | terminal | 38533 | 640 | 933 | 1077 | 0 | - | - | - | 0 / 0 | 0 | - | 2086 | 0 | - | - | - | 243 | 231 | 0 |
+| recorded-typing | hsr | as is | none | separate | 38533 | 640 | 933 | 1080 | 0 | - | - | - | 0 / 0 | 0 | - | 2086 | 0 | - | - | - | 245 | 232 | 0 |
+| recorded-typing | hsr | as is | none | separate-paced | 38533 | 639 | 937 | 1093 | 0 | - | - | - | 0 / 0 | 0 | - | 2086 | 0 | - | - | - | 245 | 232 | 0 |
+| recorded-typing | hsr | as is | none | shared-nofit | 38533 | 637 | 931 | 1085 | 0 | - | - | - | 0 / 0 | 0 | - | 2086 | 0 | - | - | - | 243 | 230 | 0 |
+| recorded-typing | hsr | as is | none | shared-fit | 38533 | 641 | 937 | 1084 | 0 | - | - | - | 0 / 0 | 0 | - | 2086 | 0 | - | - | - | 243 | 230 | 0 |
+| recorded-typing | hsr | as is | progress | separate | 38533 | 659 | 950 | 1094 | 0 | - | - | - | 0 / 0 | 0 | - | 2086 | 0 | 326 | 602 | 5726 | 271 | 245 | 0 |
+| recorded-typing | hsr | as is | progress | separate-paced | 38533 | 659 | 952 | 1109 | 0 | - | - | - | 0 / 0 | 0 | - | 2086 | 0 | 326 | 597 | 5825 | 272 | 245 | 0 |
+| recorded-typing | hsr | as is | progress | shared-nofit | 38533 | 645 | 939 | 1085 | 0 | - | - | - | 0 / 0 | 0 | - | 2086 | 0 | 322 | 587 | 5605 | 250 | 233 | 0 |
+| recorded-typing | hsr | as is | progress | shared-fit | 38533 | 646 | 937 | 1082 | 0 | - | - | - | 0 / 0 | 0 | - | 2086 | 0 | 321 | 593 | 5529 | 250 | 233 | 0 |
+| recorded-typing | hsr | as is | list | separate | 38533 | 655 | 946 | 1099 | 10275 | 677 | 963 | 1117 | 3843 / 5864 | 10472 | 1117 | 2086 | 0 | 300 | 665 | 6139 | 658 | 236 | 0 |
+| recorded-typing | hsr | as is | list | separate-paced | 38533 | 654 | 949 | 1095 | 11403 | 670 | 963 | 1121 | 3939 / 5863 | 11599 | 1119 | 2086 | 0 | 349 | 736 | 6395 | 603 | 236 | 0 |
+| recorded-typing | hsr | as is | list | shared-nofit | 38533 | 681 | 1189 | 1623 | 8639 | 929 | 1530 | 1994 | 3510 / 5865 | 10539 | 1938 | 2086 | 0 | 366 | 1168 | 6311 | 501 | 231 | 0 |
+| recorded-typing | hsr | as is | list | shared-fit | 38533 | 643 | 949 | 1164 | 961 | 894 | 1606 | 1956 | 571 / 2567 | 34956 | 1174 | 2086 | 0 | 3504 | 16583 | 21709 | 396 | 231 | 0 |
+| recorded-typing | hsr | as is | large | separate | 38533 | 648 | 939 | 1086 | 2419 | 687 | 969 | 1185 | 794 / 1190 | 2459 | 1183 | 2086 | 0 | 370 | 1008 | 5196 | 548 | 232 | 0 |
+| recorded-typing | hsr | as is | large | separate-paced | 38533 | 647 | 942 | 1103 | 3455 | 679 | 980 | 1145 | 867 / 1190 | 3497 | 1145 | 2086 | 0 | 575 | 1414 | 5481 | 453 | 233 | 0 |
+| recorded-typing | hsr | as is | large | shared-nofit | 38533 | 654 | 1013 | 1419 | 2190 | 983 | 1811 | 2512 | 760 / 1190 | 2536 | 2579 | 2086 | 0 | 422 | 1389 | 5187 | 486 | 231 | 0 |
+| recorded-typing | hsr | as is | large | shared-fit | 38533 | 642 | 944 | 1142 | 565 | 980 | 1829 | 2176 | 291 / 1014 | 20416 | 1213 | 2086 | 0 | 3185 | 15979 | 23366 | 521 | 231 | 0 |
+| recorded-typing | hsr | as is | hostile | separate | 38533 | 700 | 988 | 1135 | 30180 | 698 | 987 | 1133 | 9772 / 14752 | 38533 | 1135 | 2086 | 0 | 788 | 1752 | 6693 | 3520 | 245 | 0 |
+| recorded-typing | hsr | as is | hostile | separate-paced | 38533 | 688 | 979 | 1142 | 29720 | 693 | 983 | 1149 | 7636 / 10611 | 38533 | 1142 | 2086 | 0 | 1180 | 2372 | 7461 | 2083 | 242 | 0 |
+| recorded-typing | hsr | as is | hostile | shared-nofit | 38533 | 991 | 1879 | 2351 | 27075 | 1101 | 1975 | 2428 | 10315 / 16568 | 38533 | 2351 | 2086 | 0 | 744 | 1887 | 6813 | 3103 | 233 | 0 |
+| recorded-typing | hsr | as is | hostile | shared-fit | 38533 | 647 | 960 | 1226 | 1412 | 886 | 1726 | 2195 | 847 / 3463 | 38533 | 1226 | 2086 | 0 | 3987 | 17583 | 23908 | 1117 | 232 | 0 |
+| recorded-typing | hsr | 1 Mbit/s | none | terminal | 38533 | 644 | 940 | 1094 | 0 | - | - | - | 0 / 0 | 0 | - | 2086 | 0 | - | - | - | 243 | 230 | 0 |
+| recorded-typing | hsr | 1 Mbit/s | none | separate | 38533 | 645 | 939 | 1084 | 0 | - | - | - | 0 / 0 | 0 | - | 2086 | 0 | - | - | - | 245 | 232 | 0 |
+| recorded-typing | hsr | 1 Mbit/s | none | separate-paced | 38533 | 645 | 938 | 1088 | 0 | - | - | - | 0 / 0 | 0 | - | 2086 | 0 | - | - | - | 245 | 232 | 0 |
+| recorded-typing | hsr | 1 Mbit/s | none | shared-nofit | 38533 | 640 | 933 | 1073 | 0 | - | - | - | 0 / 0 | 0 | - | 2086 | 0 | - | - | - | 243 | 230 | 0 |
+| recorded-typing | hsr | 1 Mbit/s | none | shared-fit | 38533 | 639 | 937 | 1091 | 0 | - | - | - | 0 / 0 | 0 | - | 2086 | 0 | - | - | - | 243 | 230 | 0 |
+| recorded-typing | hsr | 1 Mbit/s | progress | separate | 38533 | 664 | 959 | 1119 | 0 | - | - | - | 0 / 0 | 0 | - | 2086 | 0 | 329 | 604 | 5815 | 271 | 245 | 0 |
+| recorded-typing | hsr | 1 Mbit/s | progress | separate-paced | 38533 | 663 | 952 | 1106 | 0 | - | - | - | 0 / 0 | 0 | - | 2086 | 0 | 328 | 606 | 5917 | 271 | 245 | 0 |
+| recorded-typing | hsr | 1 Mbit/s | progress | shared-nofit | 38533 | 650 | 949 | 1095 | 0 | - | - | - | 0 / 0 | 0 | - | 2086 | 0 | 323 | 590 | 5559 | 250 | 233 | 0 |
+| recorded-typing | hsr | 1 Mbit/s | progress | shared-fit | 38533 | 649 | 945 | 1100 | 0 | - | - | - | 0 / 0 | 0 | - | 2086 | 0 | 325 | 595 | 5658 | 250 | 233 | 0 |
+| recorded-typing | hsr | 1 Mbit/s | list | separate | 38533 | 662 | 956 | 1104 | 10797 | 684 | 973 | 1149 | 3883 / 5867 | 10946 | 1151 | 2086 | 0 | 313 | 653 | 6070 | 665 | 237 | 0 |
+| recorded-typing | hsr | 1 Mbit/s | list | separate-paced | 38533 | 658 | 954 | 1103 | 11453 | 676 | 962 | 1117 | 3923 / 5869 | 11621 | 1118 | 2086 | 0 | 357 | 758 | 6197 | 605 | 236 | 0 |
+| recorded-typing | hsr | 1 Mbit/s | list | shared-nofit | 38533 | 693 | 1225 | 1683 | 9135 | 939 | 1590 | 2133 | 3550 / 5865 | 11012 | 2076 | 2086 | 0 | 376 | 1210 | 6266 | 502 | 231 | 0 |
+| recorded-typing | hsr | 1 Mbit/s | list | shared-fit | 38533 | 645 | 951 | 1149 | 959 | 886 | 1553 | 1937 | 577 / 2542 | 35110 | 1161 | 2086 | 0 | 3624 | 17257 | 24091 | 397 | 232 | 0 |
+| recorded-typing | hsr | 1 Mbit/s | large | separate | 38533 | 655 | 960 | 1114 | 2775 | 729 | 1053 | 1226 | 823 / 1190 | 2803 | 1226 | 2086 | 0 | 453 | 1085 | 5658 | 550 | 233 | 37 |
+| recorded-typing | hsr | 1 Mbit/s | large | separate-paced | 38533 | 648 | 944 | 1101 | 3441 | 680 | 985 | 1207 | 875 / 1190 | 3470 | 1200 | 2086 | 0 | 576 | 1486 | 5503 | 452 | 233 | 0 |
+| recorded-typing | hsr | 1 Mbit/s | large | shared-nofit | 38533 | 663 | 1059 | 1581 | 2534 | 1072 | 1990 | 2428 | 796 / 1190 | 2880 | 2420 | 2086 | 0 | 517 | 1542 | 5623 | 510 | 230 | 0 |
+| recorded-typing | hsr | 1 Mbit/s | large | shared-fit | 38533 | 648 | 954 | 1163 | 628 | 1027 | 1827 | 2254 | 320 / 1011 | 20559 | 1265 | 2086 | 0 | 3464 | 16237 | 23251 | 550 | 231 | 0 |
+| recorded-typing | hsr | 1 Mbit/s | hostile | separate | 38533 | 767 | 1072 | 1248 | 30957 | 761 | 1066 | 1243 | 9194 / 13199 | 38533 | 1248 | 2086 | 0 | 921 | 1985 | 7086 | 3303 | 245 | 9 |
+| recorded-typing | hsr | 1 Mbit/s | hostile | separate-paced | 38533 | 695 | 987 | 1151 | 29946 | 699 | 991 | 1155 | 7584 / 10526 | 38533 | 1151 | 2086 | 0 | 1191 | 2398 | 7563 | 2074 | 242 | 0 |
+| recorded-typing | hsr | 1 Mbit/s | hostile | shared-nofit | 38533 | 1131 | 2044 | 2510 | 28130 | 1242 | 2132 | 2593 | 9646 / 14593 | 38533 | 2510 | 2086 | 0 | 882 | 2049 | 6850 | 2900 | 233 | 11 |
+| recorded-typing | hsr | 1 Mbit/s | hostile | shared-fit | 38533 | 654 | 987 | 1334 | 1838 | 966 | 1790 | 2238 | 1015 / 3462 | 38533 | 1334 | 2086 | 0 | 3999 | 17213 | 22896 | 1138 | 232 | 23 |
