@@ -400,17 +400,18 @@ func validGroup(s string) bool {
 // §12).
 var keyMods = []string{"Ctrl", "Shift", "Alt", "Super"}
 
-// keyNames is the fixed table of key names (ui.md §12): key values of the
-// W3C UI Events standard, KeyboardEvent.key [D: Dan, 2026-12-12: a public
-// standard in ASCII that people and agents know; the wire does not depend
-// on one toolkit]. A named key is spelled as the standard spells it. A
-// character is one printable ASCII character other than a space, and a
-// letter is upper case, so that one key has one name, as the spec's `A`
-// shows [choice]. moseygui maps each name to Gio's key.Name in one table.
+// keyNames is the fixed table of key names (ui.md §12). A named key is a
+// W3C KeyboardEvent.key name, and the space bar is "Space", from W3C's
+// code property, since key's " " is invisible. A single character is an
+// upper-case letter, a digit or printable ASCII punctuation, so each key
+// has one name [D: Dan, 2026-12-12: it reads as people expect, as GNOME
+// shows shortcuts (Ctrl+Shift+N); the wire does not depend on one
+// toolkit]. moseygui maps each name to Gio's key.Name in one table.
 var keyNames = func() map[string]bool {
 	t := map[string]bool{}
 	for _, n := range []string{"Enter", "Tab", "Escape", "Backspace", "Delete",
-		"ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Home", "End"} {
+		"ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Home", "End",
+		"Space"} {
 		t[n] = true
 	}
 	for i := 1; i <= 12; i++ {

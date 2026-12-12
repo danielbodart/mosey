@@ -6,3 +6,4 @@
 {"version":"1.0","updateDataModel":{"surfaceId":"hosts","path":"/selected","value":null}}
 {"version":"1.0","updateDataModel":{"surfaceId":"hosts","value":{"hosts":[]}}}
 {"version":"1.0","deleteSurface":{"surfaceId":"hosts"}}
+{"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","metadata":{"extensions":{"mosey_keys":{"Ctrl+Space":{"event":{"name":"complete"}},"Space":{"event":{"name":"toggle"}}}}}}}

@@ -24,3 +24,5 @@
 {"version":"1.0","deleteSurface":{"surfaceId":"a","surfaceId":"b"}}
 {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","metadata":{"extensions":{"mosey_keys":{"Return":{"event":{"name":"open"}}}}}}}
 {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","metadata":{"extensions":{"mosey_keys":{"Ctrl+a":{"event":{"name":"all"}}}}}}}
+{"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","metadata":{"extensions":{"mosey_keys":{"Ctrl+ ":{"event":{"name":"complete"}}}}}}}
+{"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","metadata":{"extensions":{"mosey_keys":{"space":{"event":{"name":"toggle"}}}}}}}

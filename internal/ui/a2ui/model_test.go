@@ -197,19 +197,21 @@ func TestADataChangeThatBreaksABoundIsRefused(t *testing.T) {
 	}
 }
 
-// The key names are W3C UI Events KeyboardEvent.key values, a lookup in a
+// The key names are W3C KeyboardEvent.key names, "Space" for the space
+// bar, an upper-case letter, a digit or ASCII punctuation, a lookup in a
 // fixed table, with the modifiers Ctrl, Shift, Alt and Super in that
 // order, each at most once (ui.md §12, Dan 2026-12-12). Gio's names that
 // the standard spells otherwise are not names.
-func TestTheKeyGrammarTakesW3CKeyNamesAndModifiersInOrderOnce(t *testing.T) {
+func TestTheKeyGrammarTakesW3CKeyNamesSpaceAndModifiersInOrderOnce(t *testing.T) {
 	for k, ok := range map[string]bool{
 		"A": true, "0": true, "Ctrl+Shift+N": true, "Ctrl+=": true, "Ctrl++": true, "Ctrl+-": true,
 		"Shift+PageUp": true, "Ctrl+Shift+Alt+Super+F12": true, "+": true, "Ctrl+Tab": true, "F1": true,
 		"Enter": true, "Tab": true, "Escape": true, "Backspace": true, "Delete": true, "ArrowUp": true,
 		"ArrowDown": true, "ArrowLeft": true, "Alt+ArrowRight": true, "PageDown": true, "Home": true, "End": true,
+		"Space": true, "Ctrl+Space": true, "Ctrl+Shift+Space": true, "Z": true, "9": true, "~": true, "!": true,
 		"a": false, "Shift+Ctrl+N": false, "Ctrl+Ctrl+N": false, "Ctrl+": false, "": false, " ": false,
 		"F13": false, "F0": false, "Ctrl": false, "⏎": false, "Ctrl+Shift": false, "Meta+A": false,
-		"Return": false, "UpArrow": false, "DeleteBackward": false, "Space": false, "enter": false,
+		"Return": false, "UpArrow": false, "DeleteBackward": false, "space": false, "Ctrl+ ": false, "z": false, "Ctrl+z": false, "enter": false,
 		"ctrl+A": false, "Ctrl-A": false, "Ctrl+A+B": false, "\x7f": false, "é": false,
 	} {
 		if ValidKey(k) != ok {

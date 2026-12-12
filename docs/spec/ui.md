@@ -1197,21 +1197,20 @@ the `description` of `Button.action` and `List.children` in
   action in the form of a `Button`'s `action`. At most `MaxKeys`
   members.
 - **The key grammar:** `*(mod "+") name`, where `mod` is one of `Ctrl`,
-  `Shift`, `Alt` and `Super`, in that order, and `name` is a key
-  value of the W3C UI Events standard (`KeyboardEvent.key`): a single
-  character such as `A` or `0`, or a named key such as `Enter`, `Tab`,
-  `Escape`, `Backspace`, `Delete`, `ArrowUp`, `ArrowDown`, `ArrowLeft`,
-  `ArrowRight`, `PageUp`, `PageDown`, `Home`, `End` and `F1`–`F12`
-  [D: Dan, 2026-12-12: a public standard in ASCII that people and
-  agents know; the wire does not depend on one toolkit]. The check is a
-  lookup in a fixed table. moseygui maps each name to Gio's `key.Name`
-  in one table.
-  Each `mod` comes at most once. The modifiers are not names. The table
-  holds the named keys above and no others. A single character is one
-  printable ASCII character other than a space, and a letter is upper
-  case: `A`, never `a`. So one key has one name, as the example `A`
-  shows [choice: Gio names a letter key by its upper case, so `a` and
-  `A` would be one key with two names].
+  `Shift`, `Alt` and `Super`, in that order, each at most once, joined
+  by `+`. The modifiers are not names. A `name` is one of these:
+  - a named key: `Enter`, `Tab`, `Escape`, `Backspace`, `Delete`,
+    `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `PageUp`,
+    `PageDown`, `Home`, `End` and `F1`–`F12`;
+  - `Space` for the space bar;
+  - a single character: a letter in upper case only (`A`, never `a`),
+    a digit, or printable ASCII punctuation as it is.
+  So each key has one name, for example `Ctrl+Shift+N` [D: Dan,
+  2026-12-12: it reads as people expect, as GNOME shows shortcuts
+  (Ctrl+Shift+N); named keys from W3C; Space from W3C's code
+  property, since key's " " is invisible; the wire does not depend on
+  one toolkit]. The check is a lookup in a fixed table. moseygui maps
+  each name to Gio's `key.Name` in one table.
 - **In the local layout,** the actions come from a fixed set of local
   actions, and they are checked first [G20 (9)]. The set:
   `newWindow`, `zoomIn`, `zoomOut`, `zoomReset`, `copy`, `paste`,
