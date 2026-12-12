@@ -28,7 +28,8 @@ reg = reg.with_resource(base + "catalog.json", Resource.from_contents(cat))
 messages = Draft202012Validator(json.load(open(os.path.join(spec, "agent_to_renderer.json"))), registry=reg)
 definition = Draft202012Validator(json.load(open(os.path.join(spec, "catalog_definition.json"))), registry=reg)
 
-print("catalog.json", "valid" if definition.is_valid(cat) else "invalid")
+cat_digest = hashlib.sha256(open(catalog, "rb").read()).hexdigest()[:16]
+print("catalog.json", cat_digest, "valid" if definition.is_valid(cat) else "invalid")
 for name in ("accept", "refuse", "stricter"):
     for i, line in enumerate(open(os.path.join(here, name + ".jsonl")), 1):
         line = line.rstrip("\n")

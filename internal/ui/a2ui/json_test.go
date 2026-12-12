@@ -47,7 +47,8 @@ func mustCheck(t *testing.T, line string, scope Scope) *Message {
 // line of stricter.jsonl, which the schemas take but mosey does not. So
 // the checker never takes a line that A2UI refuses. testdata/schema/
 // check.py recorded the schemas' verdicts in verdicts.txt, with a digest
-// of each line, so a line that changed without a new verdict fails here.
+// of each line and of the catalog, so a line or a catalog that changed
+// without new verdicts fails here.
 func TestTheCheckerAgreesWithA2UIsSchemas(t *testing.T) {
 	verdicts := map[string]string{}
 	f, err := os.Open("testdata/schema/verdicts.txt")
@@ -67,8 +68,16 @@ func TestTheCheckerAgreesWithA2UIsSchemas(t *testing.T) {
 			t.Fatalf("verdicts.txt: a line %q", sc.Text())
 		}
 	}
-	if verdicts["catalog.json"] != "valid" {
-		t.Error("A2UI's catalog_definition.json refused catalog.json")
+	// A verdict depends on the catalog too, so the catalog's verdict
+	// carries its digest: a catalog.json rewritten from the Go table
+	// without new verdicts fails here.
+	cat, err := os.ReadFile(catalogPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	catSum := sha256.Sum256(cat)
+	if got, rec := verdicts["catalog.json"], hex.EncodeToString(catSum[:8])+" valid"; got != rec {
+		t.Errorf("catalog.json: the recorded verdict is %q, want %q: run testdata/schema/check.py again", got, rec)
 	}
 	want := map[string]struct {
 		schema string
@@ -185,6 +194,44 @@ func TestAMessageThatIsNotAboutASurfaceIsUnsupported(t *testing.T) {
 	// A bad envelope is invalid first.
 	if _, err := check(t, `{"version":"2.0","callAgentFunction":{}}`, Remote); !errors.Is(err, ErrInvalid) {
 		t.Errorf("version 2.0: %v, want ErrInvalid", err)
+	}
+	// The envelope is step 1 and the value rules are step 2 (ui.md §5.3),
+	// so a body that breaks a value rule is still unsupported; a duplicate
+	// member is step 1, so it is invalid.
+	for line, want := range map[string]error{
+		`{"version":"1.0","callAgentFunction":{"x":"\u0007"}}`:                                   ErrUnsupported,
+		`{"version":"1.0","callAgentFunction":{"x":1e400}}`:                                      ErrUnsupported,
+		`{"version":"1.0","callAgentFunction":{"x":"` + strings.Repeat("a", MaxString+1) + `"}}`: ErrUnsupported,
+		`{"version":"1.0","callAgentFunction":{"x":1,"x":1}}`:                                    ErrInvalid,
+		`{"version":"1.0","deleteSurface":{"surfaceId":"s","x":"\u0007"}}`:                       ErrInvalid,
+	} {
+		if _, err := check(t, line, Remote); !errors.Is(err, want) {
+			t.Errorf("%.80s: %v, want %v", line, err, want)
+		}
+	}
+}
+
+// A literal in an action's context is a member of the context object
+// that the event carries, and a2ui.Events holds that object to MaxDepth
+// (ui.md §6). So a literal has at most MaxDepth-1 levels: one more would
+// make a button whose every press is refused.
+func TestAnActionsContextLiteralLeavesRoomForTheContextObject(t *testing.T) {
+	line := func(levels int) string {
+		lit := strings.Repeat("[", levels) + "1" + strings.Repeat("]", levels)
+		return `{"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"` + CatalogID +
+			`","components":[{"id":"root","component":"Button","child":"t","action":{"event":{"name":"go","context":{"x":` + lit +
+			`}}}},{"id":"t","component":"Text","text":"Go"}],"dataModel":{}}}`
+	}
+	m := mustCheck(t, line(MaxDepth-1), Remote)
+	for _, p := range m.Components[0].Props {
+		for _, e := range p.Action.Context {
+			if err := ObjectOf(M(e.Key, e.Value.Lit)).Check(); err != nil {
+				t.Errorf("the context object of the accepted literal: %v", err)
+			}
+		}
+	}
+	if _, err := check(t, line(MaxDepth), Remote); !errors.Is(err, ErrInvalid) {
+		t.Errorf("a literal of %d levels: %v, want ErrInvalid", MaxDepth, err)
 	}
 }
 

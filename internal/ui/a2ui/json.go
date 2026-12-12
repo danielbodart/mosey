@@ -91,8 +91,18 @@ func CheckJSONLine(line []byte, scope Scope) (*Message, error) {
 	if bytes.IndexByte(b, '\n') >= 0 || !utf8.Valid(b) || !json.Valid(b) {
 		return nil, &LineError{Err: ErrNotJSON}
 	}
-	top, err := parseValue(b)
+	top, err := parseValue(b, true)
 	if err != nil {
+		// The envelope is step 1 and the value rules are step 2 (ui.md
+		// §5.3), so a line of a type that proto does not take is
+		// unsupported, whatever its body holds. A second read, with only
+		// the framing rules, finds the envelope.
+		framed, ferr := parseValue(b, false)
+		if ferr != nil {
+			err = ferr
+		} else if _, _, eerr := envelope(framed); eerr != nil {
+			return nil, &LineError{Err: eerr}
+		}
 		return nil, &LineError{Err: fmt.Errorf("%w: %w", ErrInvalid, err)}
 	}
 	typ, body, err := envelope(top)
@@ -110,17 +120,19 @@ func CheckJSONLine(line []byte, scope Scope) (*Message, error) {
 	return m, nil
 }
 
-// parseValue reads b, which json.Valid took, as one Value: every string
-// and key held to checkString, no duplicate member at any depth (ui.md
-// §5.3 step 1), at most MaxItems members in an array or object, and at
-// most lineDepth levels.
-func parseValue(b []byte) (Value, error) {
+// parseValue reads b, which json.Valid took, as one Value: no duplicate
+// member at any depth (ui.md §5.3 step 1) and at most lineDepth levels.
+// With rules, it also holds the value rules of step 2: every string and
+// key to checkString, every number to readNumber, and at most MaxItems
+// members in an array or object. Without them, a number it cannot read
+// is a null; that read is only for the envelope.
+func parseValue(b []byte, rules bool) (Value, error) {
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.UseNumber()
-	return readValue(d, 0)
+	return readValue(d, 0, rules)
 }
 
-func readValue(d *json.Decoder, depth int) (Value, error) {
+func readValue(d *json.Decoder, depth int, rules bool) (Value, error) {
 	t, err := d.Token()
 	if err != nil {
 		return Value{}, err
@@ -131,9 +143,16 @@ func readValue(d *json.Decoder, depth int) (Value, error) {
 	case bool:
 		return BoolValue(t), nil
 	case string:
+		if !rules {
+			return StringValue(t), nil
+		}
 		return StringValue(t), checkString(t)
 	case json.Number:
-		return readNumber(string(t))
+		v, err := readNumber(string(t))
+		if err != nil && !rules {
+			return NullValue(), nil
+		}
+		return v, err
 	case json.Delim:
 		if depth >= lineDepth {
 			return Value{}, fmt.Errorf("a line nested deeper than %d", lineDepth)
@@ -141,10 +160,10 @@ func readValue(d *json.Decoder, depth int) (Value, error) {
 		if t == '[' {
 			var a []Value
 			for d.More() {
-				if len(a) == MaxItems {
+				if rules && len(a) == MaxItems {
 					return Value{}, fmt.Errorf("an array of more than %d items", MaxItems)
 				}
-				v, err := readValue(d, depth+1)
+				v, err := readValue(d, depth+1, rules)
 				if err != nil {
 					return Value{}, err
 				}
@@ -155,7 +174,7 @@ func readValue(d *json.Decoder, depth int) (Value, error) {
 		}
 		var o []Member
 		for d.More() {
-			if len(o) == MaxItems {
+			if rules && len(o) == MaxItems {
 				return Value{}, fmt.Errorf("an object of more than %d members", MaxItems)
 			}
 			k, err := d.Token()
@@ -163,10 +182,12 @@ func readValue(d *json.Decoder, depth int) (Value, error) {
 				return Value{}, err
 			}
 			key := k.(string) // json.Valid took b, so a member name is a string
-			if err := checkString(key); err != nil {
-				return Value{}, err
+			if rules {
+				if err := checkString(key); err != nil {
+					return Value{}, err
+				}
 			}
-			v, err := readValue(d, depth+1)
+			v, err := readValue(d, depth+1, rules)
 			if err != nil {
 				return Value{}, err
 			}
@@ -597,7 +618,11 @@ func (r *reader) action(v Value) Action {
 		case m.Value.Kind == Object && hasBindingKey(m.Value):
 			e.Value = r.dyn("a context value", m.Value)
 		default:
-			if err := m.Value.Check(); err != nil {
+			// The literal is a member of the context object that the event
+			// carries, and a2ui.Events holds that object to MaxDepth (ui.md
+			// §6). So the literal is checked one level down: a literal of
+			// MaxDepth levels would make every press an event that is refused.
+			if err := m.Value.check(1); err != nil {
 				r.fail("a context value: %v", err)
 			}
 			e.Value = Dyn{Lit: m.Value}

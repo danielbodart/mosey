@@ -1,4 +1,4 @@
-catalog.json valid
+catalog.json 15d6360eb7207336 valid
 accept.jsonl:1 f560a21e72a09838 valid
 accept.jsonl:2 076564a666d7a7ce valid
 accept.jsonl:3 acddd3ac81c293ef valid
