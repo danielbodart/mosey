@@ -1,6 +1,8 @@
 package a2ui
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"runtime"
@@ -29,6 +31,10 @@ func TestMeasureTheModelFactor(t *testing.T) {
 		{"nulls in arrays", func(n int) *Surface { return padTo(t, n, NullValue()) }},
 		{"objects of one null member", func(n int) *Surface { return padTo(t, n, ObjectOf(M("k", NullValue()))) }},
 		{"512 Text components", func(n int) *Surface { return texts(t) }},
+		// Normal surfaces: the hosts list of the schema test data as it is,
+		// and with 40 rows, the size of S14's list (S14 §4.4).
+		{"hosts list, 2 rows", func(n int) *Surface { return hostsList(t, 2) }},
+		{"hosts list, 40 rows", func(n int) *Surface { return hostsList(t, 40) }},
 	} {
 		s := c.make(MaxSurface)
 		size := s.Size()
@@ -50,6 +56,35 @@ func TestMeasureTheModelFactor(t *testing.T) {
 		t.Logf("%-28s a create record body of %5d bytes; the model is %.1f times as large", c.name, size, f)
 		runtime.KeepAlive(kept)
 	}
+}
+
+// hostsList is the hosts surface of testdata/schema/accept.jsonl, line 1,
+// with rows hosts in its data model, each a name of 12 letters.
+func hostsList(t *testing.T, rows int) *Surface {
+	t.Helper()
+	b, err := os.ReadFile("testdata/schema/accept.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var line map[string]any
+	if err := json.Unmarshal(bytes.SplitN(b, []byte("\n"), 2)[0], &line); err != nil {
+		t.Fatal(err)
+	}
+	hosts := make([]any, rows)
+	for i := range hosts {
+		hosts[i] = map[string]any{"name": fmt.Sprintf("host-%07d", i)}
+	}
+	line["createSurface"].(map[string]any)["dataModel"] = map[string]any{"hosts": hosts, "selected": "host-0000000"}
+	out, err := json.Marshal(line)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := NewSurface(1, mustCheck(t, string(out), Remote))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Hops = testHops
+	return s
 }
 
 // padTo is a surface with no components whose data model holds arrays of

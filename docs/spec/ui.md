@@ -1559,6 +1559,8 @@ proto's memory for the UI is bounded by these [derived]:
   | objects of one null member, in arrays | 35.5 |
   | small ints in arrays | 40.1 |
   | nulls in arrays | 80.1 |
+| the hosts list of `testdata/schema/accept.jsonl`, 2 rows (282 B) | 14.8: 4.2 KiB |
+| the same, 40 rows (1,080 B), the size of S14's list | 12.6: 13.6 KiB |
 
   The worst case is a value of one byte on the wire, a null, that is a
   `tlv.Value` of 80 bytes in memory.
@@ -1569,8 +1571,9 @@ for it. This keeps `server.md` §6.3's rule that proto holds no
 unbounded structure that an attacker controls. The bound is large, and
 it is accepted [D: Dan, 2026-12-12]: it is the worst case of a hostile
 sender, whose every version holds other surfaces made only of tiny
-values. Normal surfaces are mostly text, whose F is near 1 (the table
-above), and versions share their unchanged surfaces.
+values. A normal surface is small: the hosts list with 40 rows holds
+13.6 KiB in memory (the table above), and versions share their
+unchanged surfaces.
 
 ## 16. Tests (all slices)
 
