@@ -1,0 +1,158 @@
+package tlv
+
+import (
+	"bytes"
+	"errors"
+	"testing"
+)
+
+// FuzzDecode holds the value decoder to its invariants (ui.md §4.2,
+// versioning.md §7): a value has no unknown part, so what is accepted
+// passes Check and re-encodes to exactly the same bytes, and those parse
+// back to the same value. Every refusal is ErrMalformed, because the
+// value tags are closed.
+func FuzzDecode(f *testing.F) {
+	for _, v := range sampleValues() {
+		f.Add(AppendValue(nil, v))
+	}
+	f.Add([]byte{tagFloat, 0, 0, 0, 0, 0, 0, 0xf8, 0x7f})
+	f.Add([]byte{tagObject, 2, 1, 'b', tagNull, 1, 'a', tagNull})
+	f.Fuzz(func(t *testing.T, b []byte) {
+		r := NewReader(b)
+		v := r.Value()
+		r.End()
+		if err := r.Err(); err != nil {
+			if !errors.Is(err, ErrMalformed) || errors.Is(err, ErrUnknown) {
+				t.Fatalf("a value refused with %v, not ErrMalformed alone", err)
+			}
+			return
+		}
+		if err := v.Check(); err != nil {
+			t.Fatalf("an accepted value fails Check: %v", err)
+		}
+		again := AppendValue(nil, v)
+		if !bytes.Equal(again, b) {
+			t.Fatalf("not canonical:\n in %x\nout %x", b, again)
+		}
+		r = NewReader(again)
+		if w := r.Value(); r.Err() != nil || !w.Equal(v) {
+			t.Fatalf("the re-encoding does not parse back the same: %v", r.Err())
+		}
+	})
+}
+
+// elem is an element of the shape that the UI diff uses (versioning.md
+// §8.1), to hold the Reader's element rule to its invariants: a critical
+// section with a string and a value, an optional uvarint, then a tail.
+type elem struct {
+	name string
+	v    Value
+	opt  uint64
+}
+
+const maxElems = 8
+
+func appendElems(b []byte, es []elem, tail, critExtra []byte) []byte {
+	b = AppendUvarint(b, uint64(len(es)))
+	for _, e := range es {
+		crit := AppendStr(nil, e.name)
+		crit = AppendValue(crit, e.v)
+		crit = append(crit, critExtra...)
+		body := AppendCritical(nil, crit)
+		body = AppendUvarint(body, e.opt)
+		body = append(body, tail...)
+		b = AppendRecord(b, body)
+	}
+	return b
+}
+
+// readElems reads a list of elems. A record with a critical field that
+// this build does not know is refused alone (versioning.md §8.2 rule 6),
+// and counted; anything malformed refuses the list. tails says whether
+// any record had a tail.
+func readElems(b []byte) (es []elem, unknown int, tails bool, err error) {
+	r := NewReader(b)
+	n := r.Count(maxElems)
+	for range n {
+		rec := r.Record()
+		c := rec.Critical()
+		e := elem{name: c.Text(64), v: c.Value()}
+		c.CriticalEnd()
+		e.opt = rec.Uvarint(1 << 20)
+		if rec.Skip() > 0 {
+			tails = true
+		}
+		switch {
+		case r.Err() != nil:
+		case errors.Is(c.Err(), ErrUnknown):
+			unknown++
+			continue
+		case c.Err() != nil:
+			r.Fail(c.Err())
+		case rec.Err() != nil:
+			r.Fail(rec.Err())
+		}
+		if r.Err() != nil {
+			break
+		}
+		es = append(es, e)
+	}
+	r.End()
+	if err := r.Err(); err != nil {
+		return nil, 0, false, err
+	}
+	return es, unknown, tails, nil
+}
+
+func elemsEqual(a, b []elem) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].name != b[i].name || !a[i].v.Equal(b[i].v) || a[i].opt != b[i].opt {
+			return false
+		}
+	}
+	return true
+}
+
+// FuzzElement holds the element reader to versioning.md §7 item 4: the
+// known part round-trips; a tail of any bytes changes nothing; a longer
+// critical length refuses the record alone, with nothing else changed;
+// and what is accepted re-encodes, without its tails, to bytes that
+// parse back the same, and to the same bytes when it had none.
+func FuzzElement(f *testing.F) {
+	es := []elem{{"a", num(1), 0}, {"b", obj(Member{"k", str("v")}), 99}}
+	f.Add(appendElems(nil, es, nil, nil))
+	f.Add(appendElems(nil, es, []byte{1, 2, 3}, nil))
+	f.Add(appendElems(nil, es, nil, []byte{0}))
+	f.Add([]byte{1, 3, 0x80, 0, 0})
+	f.Fuzz(func(t *testing.T, b []byte) {
+		got, unknown, tails, err := readElems(b)
+		if err != nil {
+			if !errors.Is(err, ErrMalformed) {
+				t.Fatalf("a list refused with %v, not ErrMalformed", err)
+			}
+			return
+		}
+		plain := appendElems(nil, got, nil, nil)
+		again, u2, t2, err := readElems(plain)
+		if err != nil || u2 != 0 || t2 || !elemsEqual(again, got) {
+			t.Fatalf("the re-encoding does not parse back the same: %v", err)
+		}
+		if unknown == 0 && !tails && !bytes.Equal(plain, b) {
+			t.Fatalf("not canonical:\n in %x\nout %x", b, plain)
+		}
+		if len(got) == 0 {
+			return
+		}
+		withTail, _, _, err := readElems(appendElems(nil, got, b[:min(len(b), 9)], nil))
+		if err != nil || !elemsEqual(withTail, got) {
+			t.Fatalf("a tail changed the result: %v", err)
+		}
+		longer, u3, _, err := readElems(appendElems(nil, got, nil, []byte{0}))
+		if err != nil || len(longer) != 0 || u3 != len(got) {
+			t.Fatalf("a longer critical length: %d read, %d refused, %v", len(longer), u3, err)
+		}
+	})
+}

@@ -554,6 +554,19 @@ integer within ±2^53 is an int, never a float. NaN and infinity are
 refused. Every varint is minimal. A string has no C0 control other than
 TAB and LF [choice: they draw nothing, and the rule bounds the JSON
 form, §15]. The value tags are closed: an unknown tag is malformed.
+A value nests at most `MaxDepth` levels: a scalar or an empty array or
+object is one level, and each array or object around it adds one. The
+JSON checks of §5.3 count the same way. The bounds of a value
+(`MaxString`, `MaxItems`, `MaxDepth`) are constants of `ui/tlv`,
+because it reads the values from the wire and imports nothing.
+
+**Two kinds of refusal** (`versioning.md` §8.2 rules 5 and 6). `ui/tlv`
+gives each error one of two marks. *Malformed* is input that no release
+can send: a broken bound, a varint that is not minimal, a closed value
+out of its range. It refuses the whole diff. *Unknown* is a critical
+field or a value of a critical field that a later release can send: a
+longer critical length or an unknown hop role. It refuses only the
+record of the surface, which the client then holds as unreadable.
 
 **Canonical.** The encoder writes every field of this document and no
 tail. What a decoder accepted re-encodes, without tails, unknown
@@ -1002,7 +1015,9 @@ A hop is a record of the create record's `hops` list:
   frame shows the hops before the unknown one, then the mark "unknown
   hop", and it takes the root colour [choice: a new role, such as a VM,
   must not show with a colour that is too safe; the most alarming
-  colour is the safe one] (§13).
+  colour is the safe one] (§13). The client frames the hop records
+  after the unknown one, so it can read the rest of the diff, but it
+  reads no more of them (`versioning.md` §8.2 rule 3).
 - **Hop names on the client.** A hop name from the wire is hostile. The
   client cleans each one with `titlebar.HopName` before it draws it. So
   no name can draw a separator (›), a tick or a space, and no name can
