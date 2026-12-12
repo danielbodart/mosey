@@ -27,9 +27,12 @@ import (
 // which everything sent to it is an unknown index, refused), so the END
 // seeds are sealed for the second, and the first stays open for the rest
 // of the corpus. The first negotiated only the terminal and the third
-// direct-udp too, so a DATAGRAM frame (transport.md §4.5) is queued only
-// on the third, and only with a whole flow id: on the first it is dropped
-// and counted, and a short body is ignored, each with no other change.
+// direct-udp and ui too, so a DATAGRAM frame (transport.md §4.5) is
+// queued only on the third, and only with a whole flow id: on the first it
+// is dropped and counted, and a short body is ignored, each with no other
+// change. Likewise a UI frame (transport.md §4.4, ui.md §3.2), of any
+// length, is queued only on the third, and dropped and counted on the
+// first.
 func FuzzReceive(f *testing.F) {
 	type side struct {
 		s      *setup
@@ -51,6 +54,8 @@ func FuzzReceive(f *testing.F) {
 		{KindDatagram, []byte{2, 0}},
 		{KindDatagram, []byte{3}},
 		{KindDatagram, nil},
+		{KindUI, []byte("a UI datagram")},
+		{KindUI, nil},
 	}
 	sides := make([]side, 3)
 	genuine := map[string]sealed{}
@@ -78,9 +83,9 @@ func FuzzReceive(f *testing.F) {
 		var client, server *Conn
 		var s *setup
 		if i == 2 {
-			s = newSetupServing(f, 0, []handshake.ChannelType{handshake.ChannelTerminal, handshake.ChannelDirectTCP, handshake.ChannelDirectUDP})
-			client, server, _ = s.connectWith(clientAddr.String(),
-				Offer{Channels: []handshake.ChannelType{handshake.ChannelTerminal, handshake.ChannelDirectTCP, handshake.ChannelDirectUDP}})
+			third := []handshake.ChannelType{handshake.ChannelTerminal, handshake.ChannelDirectTCP, handshake.ChannelDirectUDP, handshake.ChannelUI}
+			s = newSetupServing(f, 0, third)
+			client, server, _ = s.connectWith(clientAddr.String(), Offer{Channels: third})
 		} else {
 			s = newSetup(f, 0)
 			client, server, _ = s.connect(clientAddr.String())
@@ -105,13 +110,16 @@ func FuzzReceive(f *testing.F) {
 			before := snapshotLocked(sd.server)
 			dropped := totalDrops(sd.s.l.e.drops.count)
 			queued, refusedDatagrams := len(sd.server.dgramq), sd.server.stats.DatagramRefused
+			queuedUI, refusedUI := len(sd.server.uiq), sd.server.stats.UIRefused
 			sd.s.l.handle(pkt, sd.from)
 			refused := totalDrops(sd.s.l.e.drops.count) > dropped
 			after := snapshotLocked(sd.server)
 			queuedNow, refusedNow := len(sd.server.dgramq), sd.server.stats.DatagramRefused
+			queuedUINow, refusedUINow := len(sd.server.uiq), sd.server.stats.UIRefused
 			sd.s.l.e.unlock()
 			if refused {
-				if after != before || queuedNow != queued || refusedNow != refusedDatagrams {
+				if after != before || queuedNow != queued || refusedNow != refusedDatagrams ||
+					queuedUINow != queuedUI || refusedUINow != refusedUI {
 					t.Fatalf("a refused datagram changed the connection: %+v → %+v", before, after)
 				}
 				continue
@@ -131,6 +139,17 @@ func FuzzReceive(f *testing.F) {
 			if queuedNow == queued+1 {
 				// Keep the queue from filling over a long campaign.
 				<-sd.server.dgramq
+			}
+			// Only a genuine UI frame, on the connection that negotiated
+			// ui, reaches RecvUI; on one without it, it is counted and
+			// nothing else.
+			isUI := g.side == i && g.kind == KindUI
+			if (queuedUINow == queuedUI+1) != (isUI && i == 2) || (refusedUINow == refusedUI+1) != (isUI && i != 2) {
+				t.Fatalf("side %d: a %v frame of %d bytes queued %d UI payloads and refused %d",
+					i, g.kind, g.n, queuedUINow-queuedUI, refusedUINow-refusedUI)
+			}
+			if queuedUINow == queuedUI+1 {
+				<-sd.server.uiq
 			}
 		}
 		if accepted == 0 {

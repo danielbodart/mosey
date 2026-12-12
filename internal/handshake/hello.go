@@ -25,7 +25,8 @@ type Hello struct {
 	// transport.md §2.3): the two sides' must be equal. 0 is invalid.
 	Protocol uint8
 	// Channels are the channel types this side supports (D15): the
-	// terminal, the agent, and the jump host's forwarding (G21). Strictly
+	// terminal, the agent, the jump host's forwarding and hand-up (G21),
+	// and the UI (G20). Strictly
 	// increasing. The channels element: mandatory and critical. Whether
 	// the terminal is in it is what makes a hello a terminal hello or a
 	// jump hello (transport.md §3.6, jump.md §4.1).
@@ -60,6 +61,11 @@ const (
 	// ChannelHandup is the server's request that the client hand up
 	// (G21 (6), jump.md §13): slice 2.
 	ChannelHandup ChannelType = 0x04
+	// ChannelUI is the UI's own SSP instance, in UI frames (G20 (2),
+	// transport.md §4.2, ui.md §3). Only a client with a renderer offers
+	// it (ui.md §3.4). It is an addition inside protocol 1, so no number
+	// changes (versioning.md §5).
+	ChannelUI ChannelType = 0x05
 )
 
 // AttachMode is how a new client treats the others attached to a session.

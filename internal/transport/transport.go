@@ -81,8 +81,8 @@ const (
 	endCopies  = 3
 	endSpacing = 100 * time.Millisecond
 
-	// recvQueue is how many terminal payloads wait for Recv before more are
-	// dropped. SSP treats a drop as loss and sends its state again, so the
+	// recvQueue is how many terminal payloads wait for Recv, and how many
+	// UI payloads wait for RecvUI, before more are dropped. SSP treats a drop as loss and sends its state again, so the
 	// queue only has to ride out a scheduling hiccup: 256 payloads is a
 	// full 16-fragment burst sixteen times over, about 300 KiB [D].
 	recvQueue = 256
@@ -223,6 +223,11 @@ type Stats struct {
 	Blocked uint64
 	// QueueFull is terminal payloads dropped because Recv was not keeping up.
 	QueueFull uint64
+	// UIQueueFull is UI frames dropped because RecvUI was not keeping up;
+	// UIRefused is UI frames on a connection that did not negotiate ui
+	// (transport.md §4.4, ui.md §3.2).
+	UIQueueFull uint64
+	UIRefused   uint64
 	// ChannelQueueFull is CHANNEL frames dropped because RecvChannel was
 	// not keeping up; ChannelRefused is CHANNEL frames on a connection
 	// that negotiated no channel besides the terminal (transport.md §4.4).
@@ -479,6 +484,49 @@ func (c *Conn) SendDatagram(flow uint16, payload []byte) error {
 	return c.sendData(KindDatagram, append(body, payload...))
 }
 
+// RecvUI returns the next authentic UI payload, for the UI's own SSP
+// endpoint (transport.md §4.4, ui.md §3.2). Only a connection that
+// negotiated ui ever has one. The returned slice is the caller's.
+func (c *Conn) RecvUI(ctx context.Context) ([]byte, error) {
+	select {
+	case p := <-c.uiq:
+		return p, nil
+	default:
+	}
+	select {
+	case p := <-c.uiq:
+		return p, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-c.done:
+		return nil, c.err
+	}
+}
+
+// SendUI seals payload as a UI frame and sends it, under the rules of
+// Send (transport.md §4.4): a payload over MaxPayload is an error, and
+// one held back is ErrBlocked, which the UI's SSP treats as lost. It
+// shares the connection's keys, counter and path with the terminal
+// (ui.md §3.2).
+func (c *Conn) SendUI(payload []byte) error {
+	return c.sendData(KindUI, payload)
+}
+
+// UI is the UI channel as SSP's Datagrams (ui.md §3.2): Send is SendUI
+// and Recv is RecvUI, so the UI's endpoint has a path of its own on the
+// same connection.
+func (c *Conn) UI() UIDatagrams { return UIDatagrams{c} }
+
+// UIDatagrams is a connection's UI channel, with the method set of
+// ssp.Datagrams. Make one with Conn.UI.
+type UIDatagrams struct{ c *Conn }
+
+// Send is Conn.SendUI.
+func (u UIDatagrams) Send(payload []byte) error { return u.c.SendUI(payload) }
+
+// Recv is Conn.RecvUI.
+func (u UIDatagrams) Recv(ctx context.Context) ([]byte, error) { return u.c.RecvUI(ctx) }
+
 // Send seals payload as a terminal frame and sends it to the peer. A payload
 // over MaxPayload is an error. A send held back is dropped and reported as
 // ErrBlocked: SSP treats it as lost and sends again.
@@ -505,7 +553,7 @@ func (c *Conn) SendChaff(size int) error {
 // itself is dropped; this is all it does (ssp.md §9.1.4).
 func (c *Conn) ChaffArrived() <-chan struct{} { return c.chaffed }
 
-// sendData seals one data frame, terminal, channel, datagram or chaff,
+// sendData seals one data frame, terminal, UI, channel, datagram or chaff,
 // which the rekey schedule and the key-age limit hold back alike, so chaff
 // never goes when data could not. A body over the connection's MaxPayload
 // is an error, so a connection with jumped never sends a data packet over

@@ -6,7 +6,8 @@
 // specification.
 //
 // Above it, SSP sees only Send and Recv of payloads of at most
-// Conn.MaxPayload bytes, and Events. The stream layer sees SendChannel and
+// Conn.MaxPayload bytes, and Events; the UI's own SSP sees SendUI and
+// RecvUI, with a queue apart from the terminal's (ui.md §3.2). The stream layer sees SendChannel and
 // RecvChannel, and a jump host's flows SendDatagram and RecvDatagram, each
 // with a queue of its own so that a datagram never waits behind a stream
 // (transport.md §4.4, §4.5). Below it is any net.PacketConn: a real UDP socket, or a

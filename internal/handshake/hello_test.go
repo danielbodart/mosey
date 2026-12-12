@@ -136,6 +136,7 @@ func FuzzParseHello(f *testing.F) {
 	f.Add(MarshalHello(jumpHello))
 	f.Add(MarshalHello(fullTerminal))
 	f.Add(MarshalHello(jumpServer))
+	f.Add(MarshalHello(Hello{Protocol: ProtocolVersion, Channels: []ChannelType{ChannelTerminal, ChannelUI}}))
 	f.Add([]byte{1, 0x01, 1, 0, 0x02, 2, 0, 1, 0x81, 1, 5, 0x90, 1, 0})
 	f.Add([]byte{1, 0x01, 1, 0, 0x02, 2, 0, 1, 0x70, 1, 0})
 	f.Add([]byte{1, 0x01, 3, 0, 9, 9, 0x02, 1, 0})

@@ -9,15 +9,20 @@ import (
 // The hellos of jump.md §4.1 and transport.md §3.6: what this build's
 // client offers on a terminal connection, on a jump connection and on a
 // connection through a jump host, and what a terminal server and a jump
-// server offer.
+// server offer. terminalServer is the server of the UI slice, with ui
+// (transport.md §4.4); noUIServer is one without it.
 var (
 	jumpHello = Hello{Protocol: ProtocolVersion, Channels: []ChannelType{ChannelDirectTCP, ChannelDirectUDP}}
-	// fullTerminal is the largest hello of this build: every channel type
-	// and the one feature.
+	// fullTerminal is the largest hello of this build: every channel type,
+	// ui included (a client with a renderer, ui.md §3.4), and the one
+	// feature.
 	fullTerminal = Hello{Protocol: ProtocolVersion,
-		Channels: []ChannelType{ChannelTerminal, ChannelAgent, ChannelDirectTCP, ChannelDirectUDP, ChannelHandup},
+		Channels: []ChannelType{ChannelTerminal, ChannelAgent, ChannelDirectTCP, ChannelDirectUDP, ChannelHandup, ChannelUI},
 		Features: []Feature{FeatureJumped}}
 	terminalServer = Hello{Protocol: ProtocolVersion,
+		Channels: []ChannelType{ChannelTerminal, ChannelAgent, ChannelDirectTCP, ChannelDirectUDP, ChannelHandup, ChannelUI},
+		Features: []Feature{FeatureJumped}}
+	noUIServer = Hello{Protocol: ProtocolVersion,
 		Channels: []ChannelType{ChannelTerminal, ChannelAgent, ChannelDirectTCP, ChannelDirectUDP, ChannelHandup},
 		Features: []Feature{FeatureJumped}}
 	jumpServer = Hello{Protocol: ProtocolVersion, Channels: []ChannelType{ChannelDirectTCP, ChannelDirectUDP}, Features: []Feature{FeatureJumped}}
@@ -151,13 +156,14 @@ func TestJumpedIsAnsweredOnlyWhenOffered(t *testing.T) {
 	}
 }
 
-// The largest hello of this build is 14 bytes, within MaxHello (jump.md
-// §4.1), and every hello in this file round-trips.
+// The largest hello of this build is 15 bytes, within MaxHello: six
+// channel types and jumped (jump.md §4.1, ui.md §3.4 [derived: 1 + 3 +
+// 2 + 6 + 2 + 1]). Every hello in this file round-trips.
 func TestTheLargestHelloOfThisBuildFits(t *testing.T) {
-	if n := len(MarshalHello(fullTerminal)); n != 14 {
-		t.Errorf("the largest hello is %d bytes, want 14", n)
+	if n := len(MarshalHello(fullTerminal)); n != 15 {
+		t.Errorf("the largest hello is %d bytes, want 15", n)
 	}
-	for _, h := range []Hello{jumpHello, fullTerminal, terminalServer, jumpServer} {
+	for _, h := range []Hello{jumpHello, fullTerminal, terminalServer, noUIServer, jumpServer} {
 		if err := h.own(); err != nil {
 			t.Errorf("%+v: %v", h, err)
 		}

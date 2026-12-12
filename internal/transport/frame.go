@@ -52,6 +52,14 @@ const (
 	// waits behind a stream's retransmission, and SSP inside it measures
 	// its own round trip.
 	KindDatagram Kind = 0x0B
+
+	// Added by the UI slice (G20).
+
+	// KindUI carries the UI channel's SSP datagrams, exactly as
+	// KindTerminal carries the terminal's (transport.md §4.2, ui.md
+	// §3.2). The UI is its own SSP instance, so a key echo never waits
+	// behind a UI version (G20 (2), S14).
+	KindUI Kind = 0x0C
 )
 
 // Packet types: the first byte of every datagram, in the clear.

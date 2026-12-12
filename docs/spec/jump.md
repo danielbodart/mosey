@@ -150,9 +150,9 @@ ruled out].
   refuses such an OPEN with RESET refused.
 
 Cost in the hello: two bytes in the channels element [derived]. The
-largest hello of this build is 14 bytes: the protocol byte (1), attach
-(3), channels with five types (7) and features with one code (3).
-`MaxHello` is 34.
+largest hello of this build is 15 bytes: the protocol byte (1), attach
+(3), channels with six types (8), `ui` included (`ui.md` §3.4), and
+features with one code (3). `MaxHello` is 34.
 
 ### 4.2 OPEN with a destination
 

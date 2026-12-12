@@ -85,18 +85,22 @@ func FuzzReadMsg2(f *testing.F) {
 // the AEAD. Each input is sealed into a genuine msg1, as a client holding
 // the credential could send, so every hello reaches the server's check
 // of the protocol byte and, for this protocol, ParseHello (transport.md
-// §3.6, D8 V1). Each goes to a terminal server and to a jump server
-// (jump.md §4.1). The invariants: a refused msg1 changes nothing and
+// §3.6, D8 V1). Each goes to a terminal server with ui, to one without
+// it (ui.md §3.4), and to a jump server (jump.md §4.1). The invariants: a refused msg1 changes nothing and
 // draws no index; a hello of another protocol is answered with the
 // server's own channels, whatever its rest, by a pending that can never
 // be confirmed; one of this protocol is answered only if it parses and
 // the server's mode admits it, by a pending of this protocol; and the
-// answer is a subset of the client's offer, with the mode's channels.
+// answer is a subset of the client's offer and of the server's own
+// channels, with the mode's channels.
 func FuzzReadMsg1Hello(f *testing.F) {
 	f.Add(MarshalHello(terminalOnly))
 	f.Add(MarshalHello(terminalyAgent))
 	f.Add(MarshalHello(jumpHello))
 	f.Add(MarshalHello(fullTerminal))
+	f.Add(MarshalHello(Hello{Protocol: ProtocolVersion, Channels: []ChannelType{ChannelTerminal, ChannelUI}}))
+	f.Add(MarshalHello(Hello{Protocol: ProtocolVersion, Channels: []ChannelType{ChannelUI}}))
+	f.Add(MarshalHello(Hello{Protocol: ProtocolVersion, Channels: []ChannelType{ChannelDirectTCP, ChannelDirectUDP, ChannelUI}}))
 	f.Add(MarshalHello(Hello{Protocol: ProtocolVersion, Channels: jumpHello.Channels, Features: []Feature{FeatureJumped}}))
 	f.Add(MarshalHello(Hello{Protocol: ProtocolVersion, Channels: []ChannelType{ChannelDirectUDP}}))
 	f.Add(MarshalHello(Hello{Protocol: 2, Channels: []ChannelType{ChannelTerminal}}))
@@ -107,7 +111,7 @@ func FuzzReadMsg1Hello(f *testing.F) {
 	f.Add(append(MarshalHello(terminalOnly), 0x90, 1, 0))
 	f.Add(append(MarshalHello(terminalOnly), 0x70, 1, 0))
 	f.Fuzz(func(t *testing.T, hello []byte) {
-		for _, server := range []Hello{terminalServer, jumpServer} {
+		for _, server := range []Hello{terminalServer, noUIServer, jumpServer} {
 			synctest.Test(t, func(t *testing.T) {
 				w := newWorldServing(t, server)
 				msg1, st, err := buildMsg1(&w.cred, w.key.PublicKey(), hello, 1)
@@ -164,6 +168,13 @@ func FuzzReadMsg1Hello(f *testing.F) {
 					// and so passes the client's own check.
 					if err := p.Answer.agrees(parsed); err != nil {
 						t.Fatalf("%v answered %+v to %+v, which the client refuses: %v", server.Channels, p.Answer, parsed, err)
+					}
+					// And it holds no channel the server lacks: a server
+					// without ui never answers ui (ui.md §3.4).
+					for _, c := range p.Answer.Channels {
+						if !server.Supports(c) {
+							t.Fatalf("%v answered channel type %d, which it does not have", server.Channels, c)
+						}
 					}
 					if len(MarshalHello(p.Answer)) > len(hello) {
 						t.Fatalf("an answer longer than the hello it answers: %+v to %x", p.Answer, hello)

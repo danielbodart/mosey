@@ -75,6 +75,9 @@ type Conn struct {
 	version uint8
 
 	recvq chan []byte
+	// uiq is RecvUI's: the UI is its own SSP instance, so its queue is
+	// apart from the terminal's (transport.md §4.4, ui.md §3.2).
+	uiq   chan []byte
 	chanq chan []byte
 	// dgramq is RecvDatagram's, apart from chanq so that neither queue
 	// stops the other (transport.md §4.5).
@@ -124,6 +127,7 @@ func newConn(e *engine, server bool, cur *keyset, root *[32]byte) *Conn {
 	c := &Conn{
 		e: e, server: server, cur: cur, root: *root,
 		recvq:   make(chan []byte, recvQueue),
+		uiq:     make(chan []byte, recvQueue),
 		chanq:   make(chan []byte, recvQueue),
 		dgramq:  make(chan []byte, datagramQueue),
 		chaffed: make(chan struct{}, 1),
@@ -203,6 +207,19 @@ func (c *Conn) act(ks *keyset, plain []byte, from netip.AddrPort) {
 		case c.recvq <- body:
 		default:
 			c.stats.QueueFull++
+		}
+	case KindUI:
+		// Only a connection that negotiated ui carries UI frames
+		// (transport.md §4.4, ui.md §3.2): a client without a renderer
+		// cannot be made to queue a UI it will never read.
+		if !slices.Contains(c.channels, handshake.ChannelUI) {
+			c.stats.UIRefused++
+			return
+		}
+		select {
+		case c.uiq <- body:
+		default:
+			c.stats.UIQueueFull++
 		}
 	case KindChaff:
 		// Its body means nothing; that it came is what tells the server's

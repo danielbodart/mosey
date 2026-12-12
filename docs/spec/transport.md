@@ -841,7 +841,11 @@ offers `agent` only when it has a pinned bind (`bootstrap.md` §7.3,
   of `Send`. An authentic UI frame is queued for `Conn.RecvUI` **only if
   the connection negotiated `ui`**. Otherwise it is dropped and
   counted, as for CHANNEL. The UI channel is its own SSP instance, so
-  its queue is apart from the terminal's (`ui.md` §3.2).
+  its queue is apart from the terminal's (`ui.md` §3.2). It holds
+  `recvQueue` (256) payloads, as the terminal's queue does; more are
+  dropped and counted. `SendUI` does not refuse a frame on a connection
+  without `ui`: the receiver drops it. `Conn.UI()` gives the two calls
+  as SSP's `Datagrams`.
 - `Conn.Channels()` is the negotiated hello's channel list, so the code
   above knows which channels exist.
 
@@ -1663,6 +1667,15 @@ Beyond the general rules in `architecture.md` §6:
   the new client's name when it claimed one, and the time. Its later
   packets get at most three copies, also when the copies carry a 63-byte
   name. A bad name part reads as the address alone.
+- **The UI channel** (`ui.md` §3.2, §3.4): a client that offers `ui`
+  gets it only from a server that has it; a server hello with `ui` to a
+  client that did not offer it fails Dial. UI payloads travel both ways
+  and reach only `RecvUI`; a UI frame on a connection without `ui` is
+  dropped and counted; a full UI queue does not stop the terminal, nor
+  the reverse; a UI payload is bounded by `Conn.MaxPayload()`; UI
+  payloads still travel after a rekey and a roam. The receive-path fuzz
+  target queues a genuine UI frame only on a connection with `ui`, and
+  the hello's fuzz target offers `ui` to servers with and without it.
 - **Fuzz targets** (each run for minutes locally, durations recorded):
   `ParseHello` (round trip of known elements; an unknown element with
   bit 7 set changes nothing, with it clear is refused), `Responder.ReadMsg1` with mac1 recomputed so
