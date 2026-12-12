@@ -345,10 +345,18 @@ jump" in 3 runs of 8, with every difference under 1 ms. So:
    time grain of netsim's traces [D: Dan, 2026-12-12]. Some
    percentiles do not move between seed sets, and a noise of 0 ms
    would fail on any change.
-3. **Outage keys stay out,** as in S14 [S14 §4.6, review F3]: a key
-   typed from 2 s before an outage of at least 1 s until its end, by
-   the time it was typed. They dominate p95 and p99 on `train` and the
-   gate profiles and would hide a real change. The test reports them
+3. **Outage keys stay out,** with S14's rule [S14 §4.6, reviews F3
+   and F4; D: Dan, 2026-12-12]:
+   - An outage key is a key typed from 2 s before an outage of at
+     least 1 s until the end of that outage.
+   - An outage is a scripted outage of a link, or a gap of at least
+     1 s with no delivery opportunity in a link's Mahimahi trace. A
+     trace repeats, so its gaps repeat in each cycle.
+   - The test reads the time of typing only. So runs 1 and 2 on one
+     seed leave out the same keys.
+
+   Outage keys dominate p95 and p99 on `train`, the gate profiles and
+   `lte-driving`, and would hide a real change. The test reports them
    in a column of their own. A key typed just before an outage waits
    for all of it. Without the 2 s, the p99 noise was 7.4 s on `train`
    and 15.6 s on `train-1mbit` [M: step 21 (d), 2026-12-12].
@@ -363,14 +371,20 @@ jump" in 3 runs of 8, with every difference under 1 ms. So:
 S14 saw these costs: a hostile owner added up to 72 ms at p95 on
 `lte-driving`, whose trace has its own capacity [S14 §6].
 
-**Three outcomes, with leeway:**
+**Three outcomes.** The tolerance is the noise, at least 1 ms:
 
-1. **Within the noise:** pass.
-2. **Close, up to about twice the noise:** pass. The test logs the
-   numbers. Do not work on it.
-3. **A big jump, clearly more than that:** the test fails. This is a
-   human decision: stop and tell Dan, with the numbers. It is a point
-   for discussion, not a bug to fix at once.
+1. **Within the tolerance:** pass.
+2. **Close, more than the tolerance and up to 4 times it:** pass.
+   The test logs the numbers. Do not work on it.
+3. **A big jump, more than 4 times the tolerance:** the test fails.
+   This is a human decision: stop and tell Dan, with the numbers. It
+   is a point for discussion, not a bug to fix at once.
+
+The boundary is 4 times the tolerance [D: Dan, 2026-12-12]. The gate
+spots what is out of the ordinary, not what is there before a change
+starts. The worst of 100 normal runs reached 1.92 times the tolerance
+[M: the review of step 21 (d)]. The constant is `gateBigJumpFactor` in
+`internal/e2e/gate_test.go`.
 
 **An expected change.** A commit that means to change key echo (for
 example, a pacer) says so in its message. It updates the [M] records
@@ -397,22 +411,25 @@ after a roam [S14 §7].
 
 | profile | noise | run 1, set 0 | run 2, set 0 | outage keys, set 0 (of 1,600) | outage keys, run 1, 40 sets (of 64,000) |
 |---|---|---|---|---|---|
-| `lan` | 1.6 / 2.3 / 5.5 | 29.7 / 39.7 / 40.5 | 28.2 / 39.5 / 40.5 | 0 | 0 |
-| `hotel-wifi` | 52.9 / 69.8 / 101.1 | 219.0 / 702.7 / 948.5 | 211.3 / 744.2 / 988.2 | 0 | 1,238 |
-| `train` | 155.3 / 164.6 / 223.4 | 842.0 / 1,883.8 / 2,322.9 | 824.8 / 1,994.1 / 2,474.5 | 138 | 5,686 |
-| `hsr` | 25.1 / 44.2 / 236.4 | 638.3 / 917.5 / 1,020.5 | 640.1 / 950.6 / 1,148.6 | 26 | 3,611 |
-| `lte-driving` | 1.5 / 7.0 / 369.5 | 94.5 / 119.4 / 218.2 | 93.7 / 119.0 / 206.1 | 0 | 0 |
-| `train-1mbit` | 157.6 / 244.7 / 465.7 | 858.7 / 1,969.1 / 2,451.1 | 925.9 / 2,036.4 / 2,573.8 | 138 | 5,686 |
-| `train-256k` | 163.4 / 257.6 / 309.2 | 928.6 / 1,996.8 / 2,444.1 | 916.8 / 1,980.4 / 2,417.3 | 138 | 5,689 |
+| `lan` | 1.4 / 2.1 / 5.6 | 29.7 / 39.7 / 40.7 | 30.0 / 40.1 / 44.0 | 0 | 0 |
+| `hotel-wifi` | 57.0 / 96.1 / 98.1 | 215.2 / 714.4 / 922.7 | 213.2 / 735.8 / 930.2 | 0 | 1,238 |
+| `train` | 173.1 / 288.7 / 294.3 | 834.9 / 1,925.4 / 2,502.4 | 838.2 / 2,003.3 / 2,505.9 | 138 | 5,686 |
+| `hsr` | 19.2 / 49.6 / 128.0 | 641.7 / 937.3 / 1,110.4 | 635.9 / 924.9 / 1,047.9 | 26 | 3,611 |
+| `lte-driving` | 1.9 / 4.8 / 38.2 | 94.4 / 116.5 / 143.0 | 93.5 / 116.6 / 143.0 | 32 | 2,007 |
+| `train-1mbit` | 158.3 / 287.9 / 380.8 | 926.0 / 1,963.0 / 2,376.2 | 886.9 / 1,862.8 / 2,429.1 | 138 | 5,686 |
+| `train-256k` | 192.0 / 206.5 / 312.8 | 950.6 / 2,117.2 / 2,601.4 | 985.7 / 2,099.0 / 2,783.2 | 138 | 5,689 |
 
 - A run is not exactly the same each time on the same seeds: the
   goroutines' order in the bubble changes. Over 8 invocations, run 1
   on set 0 on `lan` was 28.2 to 30.5 ms at p50 and 40.5 to 43.3 ms at
   p99. So the noise record is itself a sample, and the "close" band
   takes the rest.
-- 8 runs of the test passed. 6 cases of 56 were close: `train` 3
-  times (run 2 slower at p95 by 191 to 271 ms), `lan`, `hotel-wifi`
-  and `lte-driving` once each. None was a big jump.
+- The trace gaps of `lte-driving` are outages (point 3). With them,
+  its p99 noise is 38.2 ms.
+- 12 runs of the test passed. 3 cases of 84 were close: `lan` twice
+  (p50 by 1.7 ms, either way) and `train` once (run 2 faster at p99 by
+  353 ms). The worst difference was 1.21 times the tolerance. None
+  was a big jump.
 
 Runs 3 and 4: to record in step 22 (i).
 
@@ -1349,7 +1366,7 @@ values that it cites.
 | action event | at most `MaxKeyEvent` = 4096 B | ui | `ssp.md` §10.1, §6 |
 | `MaxOrigins` | 16 in a session | proto, spawner | [choice] |
 | the gate profiles `train-1mbit`, `train-256k` | 1 Mbit/s and 256 kbit/s each way, a constant trace, a drop-tail queue of 32 KiB | netsim | [D: as S14 §4.2] §3.9 |
-| the gate's tolerance | [M]: the largest difference between the two seed sets of run 1 over 20 pairs, at least 1 ms [D]; outage keys left out; a result up to about twice it passes | e2e | §3.9 |
+| the gate's tolerance | [M]: the largest difference between the two seed sets of run 1 over 20 pairs, at least 1 ms [D]; outage keys (trace gaps too) left out [D]; a result up to 4 times it passes, more fails [D] | e2e | §3.9 |
 | `UIClickDelay` | 500 ms | moseygui | [choice] §11 |
 
 proto's memory for the UI is bounded by these [derived]:

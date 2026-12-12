@@ -34,8 +34,9 @@ import (
 // is the noise of run 1, measured once over 20 pairs of seed sets by
 // TestMeasureTheGateNoise and recorded in gateRecords and in ui.md §3.9,
 // never less than 1 ms. A result within the tolerance passes, one up to
-// twice it passes and is logged, and a bigger one fails, for Dan to
-// decide. Do not change SSP's timing or the tolerance to pass it.
+// gateBigJumpFactor times it passes and is logged, and a bigger one
+// fails, for Dan to decide. Do not change SSP's timing or the tolerance
+// to pass it.
 
 // The scale of the gate. The records hold only for this scale: measure
 // them again (MOSEY_MEASURE_GATE=1) when the keys, the seeds or the
@@ -56,6 +57,14 @@ const (
 // between seed sets, and a noise of 0 would fail on any change.
 const gateFloor = time.Millisecond
 
+// gateBigJumpFactor is where "close" ends: a difference of more than
+// gateBigJumpFactor times the tolerance is a big jump, and the gate fails
+// [D: Dan, 2026-12-12, ui.md §3.9]. The gate spots what is out of the
+// ordinary, not what is there before a change starts: the worst of 100
+// normal runs reached 1.92 times the tolerance [M: the review of step 21
+// (d)].
+const gateBigJumpFactor = 4
+
 // percentiles are p50, p95 and p99 of key to echo.
 type percentiles [3]time.Duration
 
@@ -75,13 +84,13 @@ type gateRecord struct {
 // on 2026-12-12. A commit that expects a change in key echo updates them
 // and ui.md §3.9 together, and says why.
 var gateRecords = map[string]gateRecord{
-	"lan":         {noise: percentiles{1610 * time.Microsecond, 2313 * time.Microsecond, 5532 * time.Microsecond}, run2: percentiles{28195 * time.Microsecond, 39464 * time.Microsecond, 40497 * time.Microsecond}},
-	"hotel-wifi":  {noise: percentiles{52861 * time.Microsecond, 69803 * time.Microsecond, 101135 * time.Microsecond}, run2: percentiles{211295 * time.Microsecond, 744243 * time.Microsecond, 988246 * time.Microsecond}},
-	"train":       {noise: percentiles{155335 * time.Microsecond, 164555 * time.Microsecond, 223368 * time.Microsecond}, run2: percentiles{824849 * time.Microsecond, 1994053 * time.Microsecond, 2474538 * time.Microsecond}},
-	"hsr":         {noise: percentiles{25070 * time.Microsecond, 44151 * time.Microsecond, 236353 * time.Microsecond}, run2: percentiles{640147 * time.Microsecond, 950558 * time.Microsecond, 1148564 * time.Microsecond}},
-	"lte-driving": {noise: percentiles{1488 * time.Microsecond, 7005 * time.Microsecond, 369514 * time.Microsecond}, run2: percentiles{93686 * time.Microsecond, 118987 * time.Microsecond, 206115 * time.Microsecond}},
-	"train-1mbit": {noise: percentiles{157640 * time.Microsecond, 244738 * time.Microsecond, 465702 * time.Microsecond}, run2: percentiles{925865 * time.Microsecond, 2036400 * time.Microsecond, 2573779 * time.Microsecond}},
-	"train-256k":  {noise: percentiles{163355 * time.Microsecond, 257625 * time.Microsecond, 309163 * time.Microsecond}, run2: percentiles{916774 * time.Microsecond, 1980410 * time.Microsecond, 2417342 * time.Microsecond}},
+	"lan":         {noise: percentiles{1449 * time.Microsecond, 2082 * time.Microsecond, 5554 * time.Microsecond}, run2: percentiles{29988 * time.Microsecond, 40133 * time.Microsecond, 44007 * time.Microsecond}},
+	"hotel-wifi":  {noise: percentiles{56970 * time.Microsecond, 96066 * time.Microsecond, 98110 * time.Microsecond}, run2: percentiles{213222 * time.Microsecond, 735769 * time.Microsecond, 930204 * time.Microsecond}},
+	"train":       {noise: percentiles{173120 * time.Microsecond, 288746 * time.Microsecond, 294329 * time.Microsecond}, run2: percentiles{838160 * time.Microsecond, 2003329 * time.Microsecond, 2505886 * time.Microsecond}},
+	"hsr":         {noise: percentiles{19215 * time.Microsecond, 49630 * time.Microsecond, 127991 * time.Microsecond}, run2: percentiles{635938 * time.Microsecond, 924907 * time.Microsecond, 1047870 * time.Microsecond}},
+	"lte-driving": {noise: percentiles{1912 * time.Microsecond, 4761 * time.Microsecond, 38204 * time.Microsecond}, run2: percentiles{93476 * time.Microsecond, 116585 * time.Microsecond, 142959 * time.Microsecond}},
+	"train-1mbit": {noise: percentiles{158255 * time.Microsecond, 287938 * time.Microsecond, 380783 * time.Microsecond}, run2: percentiles{886855 * time.Microsecond, 1862788 * time.Microsecond, 2429073 * time.Microsecond}},
+	"train-256k":  {noise: percentiles{191960 * time.Microsecond, 206469 * time.Microsecond, 312795 * time.Microsecond}, run2: percentiles{985695 * time.Microsecond, 2099033 * time.Microsecond, 2783202 * time.Microsecond}},
 }
 
 // knownCost is the second class of ui.md §3.9, "known cost, recorded":
@@ -147,19 +156,48 @@ func runGateSets(t *testing.T, profiles []netsim.Profile, runs []gateRunSpec) []
 }
 
 // An outage key is one typed from gateOutageLead before an outage of at
-// least gateOutageMin until its end, as S14 §4.6 defines it (reviews F3,
-// F4) and ui.md §3.9 follows. A key typed just before an outage waits
-// for all of it as much as one typed in it: without the lead, train's
-// p99 noise was 7.4 s and train-1mbit's 15.6 s, against 0.2 s and 0.5 s
-// with it [M: TestMeasureTheGateNoise, 2026-12-12].
+// least gateOutageMin until its end, and a gap of at least gateOutageMin
+// in a Mahimahi trace counts as an outage, as S14 §4.6 defines it
+// (reviews F3, F4) and ui.md §3.9 follows [D: Dan, 2026-12-12]. A key
+// typed just before an outage waits for all of it as much as one typed
+// in it: without the lead, train's p99 noise was 7.4 s and
+// train-1mbit's 15.6 s, against 0.3 s and 0.4 s with it [M:
+// TestMeasureTheGateNoise, 2026-12-12].
 const (
 	gateOutageLead = 2 * time.Second
 	gateOutageMin  = time.Second
 )
 
+// gateOutageWindows are the outages of the links ps that last at least
+// gateOutageMin, from the network's start: the scripted outages, and the
+// gaps of at least gateOutageMin in a link's trace, in each of the
+// trace's cycles that start before span [S14 §4.6, review F4]. A trace
+// starts at the network's start, as netsim's links run it.
+func gateOutageWindows(ps []netsim.LinkParams, span time.Duration) []netsim.Window {
+	var out []netsim.Window
+	for _, p := range ps {
+		for _, o := range p.Outages {
+			if o.End-o.Start >= gateOutageMin {
+				out = append(out, o)
+			}
+		}
+		if p.Trace == nil {
+			continue
+		}
+		gaps := p.Trace.Gaps(gateOutageMin)
+		for cycle := time.Duration(0); len(gaps) > 0 && cycle < span; cycle += p.Trace.Duration() {
+			for _, g := range gaps {
+				out = append(out, netsim.Window{Start: cycle + g.Start, End: cycle + g.End})
+			}
+		}
+	}
+	return out
+}
+
 // isOutageKey says whether a key typed at, from the network's start, is
-// an outage key of the windows ws. It reads the time of typing only, so
-// run 1 and run 2 on one seed leave out the same keys.
+// an outage key of the windows ws, which gateOutageWindows gives. It
+// reads the time of typing only, so run 1 and run 2 on one seed leave
+// out the same keys [S14 §4.6, review F3].
 func isOutageKey(ws []netsim.Window, at time.Duration) bool {
 	return slices.ContainsFunc(ws, func(w netsim.Window) bool {
 		return w.End-w.Start >= gateOutageMin && w.Start-gateOutageLead <= at && at < w.End
@@ -217,9 +255,9 @@ func TestTheUIChannelKeepsKeyEchoLatency(t *testing.T) {
 			p.Name, run1.p, run2.p, what, against, tol, delta, run1.outages, run2.outages, v)
 		switch v {
 		case gateClose:
-			t.Logf("%s: run 2 differs from %s by %v ms, within twice the tolerance %v ms: it passes, and nobody works on it (ui.md §3.9)", p.Name, what, delta, tol)
+			t.Logf("%s: run 2 differs from %s by %v ms, within %d times the tolerance %v ms: it passes, and nobody works on it (ui.md §3.9)", p.Name, what, delta, gateBigJumpFactor, tol)
 		case gateBigJump:
-			t.Errorf("%s: run 2 differs from %s by %v ms, more than twice the tolerance %v ms. This is Dan's decision: stop and tell him, with these numbers (ui.md §3.9). Do not change SSP's timing or the tolerance to pass", p.Name, what, delta, tol)
+			t.Errorf("%s: run 2 differs from %s by %v ms, more than %d times the tolerance %v ms. This is Dan's decision [D: Dan, 2026-12-12]: stop and tell him, with these numbers (ui.md §3.9). Do not change SSP's timing or the tolerance to pass", p.Name, what, delta, gateBigJumpFactor, tol)
 		}
 	}
 	t.Logf("the latency gate, runs 1 and 2 (ui.md §3.9):\n%s", table.String())
@@ -323,8 +361,8 @@ func (v gateVerdict) String() string {
 
 // gateVerdictOf is the worst outcome over the three percentiles of a
 // difference delta against tolerance tol (ui.md §3.9): within tol, close
-// up to twice it, else a big jump. With worseOnly, only a slower echo
-// counts: on a profile of known cost the gate fails only if the cost
+// up to gateBigJumpFactor times it, else a big jump. With worseOnly, only
+// a slower echo counts: on a profile of known cost the gate fails only if the cost
 // gets worse (G20 (12)). Else a change either way counts, since the
 // first class checks that nothing changes.
 func gateVerdictOf(delta, tol percentiles, worseOnly bool) gateVerdict {
@@ -336,7 +374,7 @@ func gateVerdictOf(delta, tol percentiles, worseOnly bool) gateVerdict {
 		}
 		switch {
 		case d <= tol[q]:
-		case d <= 2*tol[q]:
+		case d <= gateBigJumpFactor*tol[q]:
 			v = max(v, gateClose)
 		default:
 			v = gateBigJump
@@ -358,12 +396,13 @@ func TestTheGateVerdictIsWithinCloseOrABigJump(t *testing.T) {
 		{ms(1, 2, 4), false, gateWithin},
 		{ms(-1, -2, -4), false, gateWithin},
 		{ms(0, 3, 0), false, gateClose},
-		{ms(0, 0, -8), false, gateClose},
-		{ms(0, 0, 9), false, gateBigJump},
-		{ms(-3, 0, 0), false, gateBigJump},
-		{ms(-3, -5, -9), true, gateWithin},
-		{ms(2, 0, 0), true, gateClose},
-		{ms(0, 5, 0), true, gateBigJump},
+		{ms(0, 0, -16), false, gateClose},
+		{ms(4, 8, 16), false, gateClose},
+		{ms(0, 0, 17), false, gateBigJump},
+		{ms(-5, 0, 0), false, gateBigJump},
+		{ms(-5, -9, -17), true, gateWithin},
+		{ms(4, 0, 0), true, gateClose},
+		{ms(0, 9, 0), true, gateBigJump},
 	} {
 		if got := gateVerdictOf(c.delta, tol, c.worseOnly); got != c.want {
 			t.Errorf("delta %v against %v (worse only %v) is %v; want %v", c.delta, tol, c.worseOnly, got, c.want)
@@ -389,6 +428,40 @@ func TestAnOutageKeyIsTypedFromTwoSecondsBeforeAnOutageOfASecondUntilItsEnd(t *t
 		if got := isOutageKey(ws, c.at); got != c.want {
 			t.Errorf("a key typed at %v is an outage key: %v; want %v", c.at, got, c.want)
 		}
+	}
+}
+
+func TestATraceGapOfASecondIsAnOutageInEachCycle(t *testing.T) {
+	ms := time.Millisecond
+	// One cycle is 2 s, with a gap of 1.5 s from 100 ms and one of 400 ms.
+	gappy, err := netsim.LoadTrace(strings.NewReader("0\n100\n1600\n2000\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A gap of 999 ms is not an outage.
+	short, err := netsim.LoadTrace(strings.NewReader("0\n999\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ps := []netsim.LinkParams{
+		{Trace: gappy, Outages: []netsim.Window{{Start: 10 * time.Second, End: 12 * time.Second}, {Start: 20 * time.Second, End: 20*time.Second + 999*ms}}},
+		{Trace: short},
+	}
+	got := gateOutageWindows(ps, 5*time.Second)
+	want := []netsim.Window{
+		{Start: 10 * time.Second, End: 12 * time.Second},
+		{Start: 100 * ms, End: 1600 * ms},
+		{Start: 2100 * ms, End: 3600 * ms},
+		{Start: 4100 * ms, End: 5600 * ms},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("the outage windows are %v; want %v", got, want)
+	}
+	// A key typed after the first gap, in the lead of the second cycle's,
+	// is an outage key. No cycle starts at 5 s or later, so a key typed
+	// at the end of the last window is not.
+	if !isOutageKey(got, 1900*ms) || isOutageKey(got, 5600*ms) {
+		t.Errorf("a key at 1.9 s is an outage key: %v; at 5.6 s: %v; want true and false", isOutageKey(got, 1900*ms), isOutageKey(got, 5600*ms))
 	}
 }
 
@@ -477,12 +550,14 @@ func gateRun(t *testing.T, p netsim.Profile, seed uint64, ui bool) []gateKey {
 			}
 		}
 		read, echoed := term.times(), paint.times()
-		// Both links carry the profile's outages. The client reads a key
-		// when it is typed, so the read time is the time of typing.
-		var outages []netsim.Window
+		// Both links carry the profile's outages and traces. The client
+		// reads a key when it is typed, so the read time is the time of
+		// typing.
+		var ps []netsim.LinkParams
 		for _, l := range n.links {
-			outages = append(outages, l.Params().Outages...)
+			ps = append(ps, l.Params())
 		}
+		outages := gateOutageWindows(ps, time.Since(n.net.Start()))
 		out = make([]gateKey, keys)
 		for i := range keys {
 			at := read[i].Sub(n.net.Start())
