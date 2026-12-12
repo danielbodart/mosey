@@ -1566,10 +1566,11 @@ proto's memory for the UI is bounded by these [derived]:
 The total is at most 12 MiB + 18 MiB × F: about 1.4 GiB with F = 80.1
 [derived]. The client holds the same surfaces, and the same bound holds
 for it. This keeps `server.md` §6.3's rule that proto holds no
-unbounded structure that an attacker controls. The bound is large. It
-is open to discussion (§15): a smaller in-memory form of a value would
-lower F, and fewer versions with their own surfaces would lower the
-18 MiB.
+unbounded structure that an attacker controls. The bound is large, and
+it is accepted [D: Dan, 2026-12-12]: it is the worst case of a hostile
+sender, whose every version holds other surfaces made only of tiny
+values. Normal surfaces are mostly text, whose F is near 1 (the table
+above), and versions share their unchanged surfaces.
 
 ## 16. Tests (all slices)
 
