@@ -1,5 +1,5 @@
 catalog.json 15d6360eb7207336 valid
-accept.jsonl:1 f560a21e72a09838 valid
+accept.jsonl:1 1c77387259af9a83 valid
 accept.jsonl:2 076564a666d7a7ce valid
 accept.jsonl:3 acddd3ac81c293ef valid
 accept.jsonl:4 39c15eb68059bb68 valid
@@ -61,3 +61,5 @@ stricter.jsonl:21 0d0c3223bc51d4e5 valid
 stricter.jsonl:22 74444878715ee944 valid
 stricter.jsonl:23 90405fef093a5387 valid
 stricter.jsonl:24 ab553ea7190792fd valid
+stricter.jsonl:25 791f8e7806282d24 valid
+stricter.jsonl:26 143bd7e8b182923e valid

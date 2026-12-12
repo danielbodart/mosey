@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/danielbodart/mosey/internal/ui/tlv"
 )
 
 // Scope says where an A2UI line comes from, and so which components it may
@@ -72,7 +74,7 @@ const (
 // levels, under the deepest frame of members around a value, which is 8
 // (the envelope, createSurface, metadata, extensions, mosey_keys, an
 // action, its event and its context) [derived].
-const lineDepth = MaxDepth + 8
+const lineDepth = tlv.MaxDepth + 8
 
 // CheckJSONLine reads one line of the session socket, or of the local
 // layout, as an A2UI message about a surface, and checks it in full
@@ -112,8 +114,8 @@ func CheckJSONLine(line []byte, scope Scope) (*Message, error) {
 	m, err := readMessage(typ, body, scope)
 	if err != nil {
 		id := ""
-		if v, ok := body.Get("surfaceId"); ok && v.Kind == String && validID(v.Str) {
-			id = v.Str
+		if v, ok := get(body, "surfaceId"); ok && v.Kind == String && validID(v.S) {
+			id = v.S
 		}
 		return nil, &LineError{SurfaceID: id, Err: err}
 	}
@@ -160,8 +162,8 @@ func readValue(d *json.Decoder, depth int, rules bool) (Value, error) {
 		if t == '[' {
 			var a []Value
 			for d.More() {
-				if rules && len(a) == MaxItems {
-					return Value{}, fmt.Errorf("an array of more than %d items", MaxItems)
+				if rules && len(a) == tlv.MaxItems {
+					return Value{}, fmt.Errorf("an array of more than %d items", tlv.MaxItems)
 				}
 				v, err := readValue(d, depth+1, rules)
 				if err != nil {
@@ -174,8 +176,8 @@ func readValue(d *json.Decoder, depth int, rules bool) (Value, error) {
 		}
 		var o []Member
 		for d.More() {
-			if rules && len(o) == MaxItems {
-				return Value{}, fmt.Errorf("an object of more than %d members", MaxItems)
+			if rules && len(o) == tlv.MaxItems {
+				return Value{}, fmt.Errorf("an object of more than %d members", tlv.MaxItems)
 			}
 			k, err := d.Token()
 			if err != nil {
@@ -191,36 +193,36 @@ func readValue(d *json.Decoder, depth int, rules bool) (Value, error) {
 			if err != nil {
 				return Value{}, err
 			}
-			o = append(o, Member{key, v})
+			o = append(o, Member{K: key, V: v})
 		}
 		if _, err := d.Token(); err != nil {
 			return Value{}, err
 		}
 		sortMembers(o)
 		for i := 1; i < len(o); i++ {
-			if o[i-1].Key == o[i].Key {
-				return Value{}, fmt.Errorf("a duplicate member %q", o[i].Key)
+			if o[i-1].K == o[i].K {
+				return Value{}, fmt.Errorf("a duplicate member %q", o[i].K)
 			}
 		}
-		return Value{Kind: Object, Obj: o}, nil
+		return Value{Kind: Object, O: o}, nil
 	}
 	return Value{}, fmt.Errorf("a token %v", t)
 }
 
-// readNumber reads a JSON number in the canonical form (ui.md §4.2): an
-// integer within ±2^53 is an Int, also when it is written with a fraction
-// or an exponent; a number beyond the range of a float64 is refused.
+// readNumber reads a JSON number as a float64, as A2UI's JavaScript
+// renderers do (ui.md §4.2): an integer within ±2^53 is exact, also when
+// it is written with a fraction or an exponent, and the TLV writes it as
+// an int. A number beyond the range of a float64 is refused. -0 reads as
+// 0, the number that it encodes as.
 func readNumber(s string) (Value, error) {
-	if !strings.ContainsAny(s, ".eE") {
-		if i, err := strconv.ParseInt(s, 10, 64); err == nil && i >= -maxSafeInt && i <= maxSafeInt {
-			return IntValue(i), nil
-		}
-	}
 	f, err := strconv.ParseFloat(s, 64)
 	if err != nil || math.IsInf(f, 0) {
 		return Value{}, fmt.Errorf("a number beyond a float64")
 	}
-	return FloatValue(f), nil
+	if f == 0 {
+		f = 0
+	}
+	return NumberValue(f), nil
 }
 
 // envelope reads the envelope of jump.md §11.2: version "1.0" and exactly
@@ -229,13 +231,13 @@ func envelope(top Value) (typ string, body Value, err error) {
 	if top.Kind != Object {
 		return "", Value{}, fmt.Errorf("%w: not an object", ErrInvalid)
 	}
-	v, ok := top.Get("version")
-	if !ok || v.Kind != String || v.Str != Version || len(top.Obj) != 2 {
+	v, ok := get(top, "version")
+	if !ok || v.Kind != String || v.S != Version || len(top.O) != 2 {
 		return "", Value{}, fmt.Errorf("%w: not an A2UI %s envelope", ErrInvalid, Version)
 	}
-	for _, m := range top.Obj {
-		if m.Key != "version" {
-			typ, body = m.Key, m.Value
+	for _, m := range top.O {
+		if m.K != "version" {
+			typ, body = m.K, m.V
 		}
 	}
 	switch typ {
@@ -265,14 +267,14 @@ func (r *reader) members(where string, v Value, required []string, allowed ...st
 		r.fail("%s is not an object", where)
 		return false
 	}
-	for _, m := range v.Obj {
-		if !slices.Contains(allowed, m.Key) && !slices.Contains(required, m.Key) {
-			r.fail("%s has an unknown member %.64q", where, m.Key)
+	for _, m := range v.O {
+		if !slices.Contains(allowed, m.K) && !slices.Contains(required, m.K) {
+			r.fail("%s has an unknown member %.64q", where, m.K)
 			return false
 		}
 	}
 	for _, q := range required {
-		if _, ok := v.Get(q); !ok {
+		if _, ok := get(v, q); !ok {
 			r.fail("%s has no %s", where, q)
 			return false
 		}
@@ -284,7 +286,7 @@ func (r *reader) str(where string, v Value) string {
 	if v.Kind != String {
 		r.fail("%s is not a string", where)
 	}
-	return v.Str
+	return v.S
 }
 
 func (r *reader) id(where string, v Value) string {
@@ -311,17 +313,17 @@ func readMessage(typ string, body Value, scope Scope) (*Message, error) {
 		if r.str("catalogId", member(body, "catalogId")) != CatalogID {
 			r.fail("catalogId is not %s", CatalogID)
 		}
-		if v, ok := body.Get("sendDataModel"); ok {
-			if !v.isBool() {
+		if v, ok := get(body, "sendDataModel"); ok {
+			if v.Kind != Bool {
 				r.fail("sendDataModel is not a boolean")
 			}
-			m.SendDataModel = v.Kind == True
+			m.SendDataModel = v.B
 		}
-		if v, ok := body.Get("components"); ok {
+		if v, ok := get(body, "components"); ok {
 			m.Components = r.components(v)
 		}
 		m.Data = emptyObject()
-		if v, ok := body.Get("dataModel"); ok {
+		if v, ok := get(body, "dataModel"); ok {
 			if v.Kind != Object {
 				r.fail("dataModel is not an object")
 			} else if err := v.Check(); err != nil {
@@ -329,8 +331,8 @@ func readMessage(typ string, body Value, scope Scope) (*Message, error) {
 			}
 			m.Data = v
 		}
-		if v, ok := body.Get("metadata"); ok && r.members("metadata", v, nil, "extensions") {
-			if ex, ok := v.Get("extensions"); ok {
+		if v, ok := get(body, "metadata"); ok && r.members("metadata", v, nil, "extensions") {
+			if ex, ok := get(v, "extensions"); ok {
 				r.extensions(m, ex)
 			}
 		}
@@ -347,7 +349,7 @@ func readMessage(typ string, body Value, scope Scope) (*Message, error) {
 		}
 		m.SurfaceID = r.id("surfaceId", member(body, "surfaceId"))
 		m.Path = Pointer{}
-		if v, ok := body.Get("path"); ok {
+		if v, ok := get(body, "path"); ok {
 			p, err := ParsePointer(r.str("path", v))
 			if err != nil && r.err == nil {
 				r.fail("path: %v", err)
@@ -376,7 +378,7 @@ func readMessage(typ string, body Value, scope Scope) (*Message, error) {
 // member is the member k of v, or a null, which every reader of a
 // required member refuses.
 func member(v Value, k string) Value {
-	x, _ := v.Get(k)
+	x, _ := get(v, k)
 	return x
 }
 
@@ -389,35 +391,35 @@ func (r *reader) extensions(m *Message, ex Value) {
 		r.fail("extensions is not an object")
 		return
 	}
-	for _, x := range ex.Obj {
+	for _, x := range ex.O {
 		// A2UI's keys are UAX #31 identifiers; mosey takes the ASCII part
 		// of that rule only [S13: as for ids].
-		if !validID(x.Key) {
-			r.fail("an extension key %.64q that is not an identifier", x.Key)
+		if !validID(x.K) {
+			r.fail("an extension key %.64q that is not an identifier", x.K)
 			return
 		}
-		switch x.Key {
+		switch x.K {
 		case "mosey_group":
-			if m.Group = r.str(x.Key, x.Value); r.err == nil && !validGroup(m.Group) {
+			if m.Group = r.str(x.K, x.V); r.err == nil && !validGroup(m.Group) {
 				r.fail("mosey_group is not a group")
 			}
 		case "mosey_label":
 			// "" is not a label: in the TLV, 0 bytes means none (ui.md §4.2).
-			if m.Label = r.str(x.Key, x.Value); r.err == nil && m.Label == "" {
+			if m.Label = r.str(x.K, x.V); r.err == nil && m.Label == "" {
 				r.fail("mosey_label is empty")
 			}
 		case "mosey_frame":
-			if r.str(x.Key, x.Value) != "off" {
+			if r.str(x.K, x.V) != "off" {
 				r.fail(`mosey_frame is not "off"`)
 			}
 			m.FrameOff = true
 		case "mosey_keys":
-			m.Keys = r.keys(x.Value)
+			m.Keys = r.keys(x.V)
 		default:
-			if strings.HasPrefix(x.Key, "mosey_") {
-				r.fail("an unknown mosey extension %q", x.Key)
-			} else if err := x.Value.Check(); err != nil {
-				r.fail("extension %q: %v", x.Key, err)
+			if strings.HasPrefix(x.K, "mosey_") {
+				r.fail("an unknown mosey extension %q", x.K)
+			} else if err := x.V.Check(); err != nil {
+				r.fail("extension %q: %v", x.K, err)
 			}
 		}
 	}
@@ -426,17 +428,17 @@ func (r *reader) extensions(m *Message, ex Value) {
 // keys reads mosey_keys (ui.md §12): at most MaxKeys members, each a key in
 // the key grammar and an action in the form of a Button's.
 func (r *reader) keys(v Value) []KeyBinding {
-	if v.Kind != Object || len(v.Obj) > MaxKeys {
+	if v.Kind != Object || len(v.O) > MaxKeys {
 		r.fail("mosey_keys is not an object of at most %d keys", MaxKeys)
 		return nil
 	}
-	ks := make([]KeyBinding, 0, len(v.Obj))
-	for _, m := range v.Obj {
-		if !ValidKey(m.Key) {
-			r.fail("mosey_keys has a key %.64q outside the grammar", m.Key)
+	ks := make([]KeyBinding, 0, len(v.O))
+	for _, m := range v.O {
+		if !ValidKey(m.K) {
+			r.fail("mosey_keys has a key %.64q outside the grammar", m.K)
 			return nil
 		}
-		ks = append(ks, KeyBinding{Key: m.Key, Action: r.action(m.Value)})
+		ks = append(ks, KeyBinding{Key: m.K, Action: r.action(m.V)})
 	}
 	return ks
 }
@@ -444,13 +446,13 @@ func (r *reader) keys(v Value) []KeyBinding {
 // components reads a components list [A2UI ComponentsList]: at least one,
 // at most MaxComponents, and no id twice in one list.
 func (r *reader) components(v Value) []Component {
-	if v.Kind != Array || len(v.Arr) == 0 || len(v.Arr) > MaxComponents {
+	if v.Kind != Array || len(v.A) == 0 || len(v.A) > MaxComponents {
 		r.fail("components is not a list of 1 to %d components", MaxComponents)
 		return nil
 	}
-	cs := make([]Component, 0, len(v.Arr))
-	seen := make(map[string]bool, len(v.Arr))
-	for _, x := range v.Arr {
+	cs := make([]Component, 0, len(v.A))
+	seen := make(map[string]bool, len(v.A))
+	for _, x := range v.A {
 		c := r.component(x)
 		if r.err != nil {
 			return nil
@@ -490,17 +492,17 @@ func (r *reader) component(v Value) Component {
 		return Component{}
 	}
 	c.Type = def.Code
-	for _, m := range v.Obj {
-		if m.Key == "id" || m.Key == "component" {
+	for _, m := range v.O {
+		if m.K == "id" || m.K == "component" {
 			continue
 		}
-		if _, ok := def.Prop(m.Key); !ok {
-			r.fail("%s: %s has no property %.64q", c.ID, def.Name, m.Key)
+		if _, ok := def.Prop(m.K); !ok {
+			r.fail("%s: %s has no property %.64q", c.ID, def.Name, m.K)
 			return Component{}
 		}
 	}
 	for _, pd := range def.Props {
-		x, ok := v.Get(pd.Name)
+		x, ok := get(v, pd.Name)
 		if !ok {
 			if pd.Critical {
 				r.fail("%s: %s needs %s", c.ID, def.Name, pd.Name)
@@ -522,7 +524,7 @@ func (r *reader) prop(pd *PropDef, where string, v Value) Prop {
 	case KString, KNumber, KBool:
 		p.Dyn = r.dyn(where, v)
 		if !p.Dyn.Bound {
-			ok := map[PropKind]bool{KString: v.Kind == String, KNumber: v.isNumber(), KBool: v.isBool()}[pd.Kind]
+			ok := map[PropKind]Kind{KString: String, KNumber: Number, KBool: Bool}[pd.Kind] == v.Kind
 			if !ok {
 				r.fail("%s is a literal of the wrong type", where)
 			}
@@ -553,15 +555,15 @@ func (r *reader) dyn(where string, v Value) Dyn {
 	if v.Kind != Object {
 		return Dyn{Lit: v}
 	}
-	p, ok := v.Get("@path")
-	if !ok || len(v.Obj) != 1 || p.Kind != String {
+	p, ok := get(v, "@path")
+	if !ok || len(v.O) != 1 || p.Kind != String {
 		r.fail("%s is an object that is not a binding", where)
 		return Dyn{}
 	}
-	if err := checkBindingPath(p.Str); err != nil {
+	if err := checkBindingPath(p.S); err != nil {
 		r.fail("%s: %v", where, err)
 	}
-	return Dyn{Bound: true, Path: p.Str}
+	return Dyn{Bound: true, Path: p.S}
 }
 
 func (r *reader) children(where string, v Value) Children {
@@ -579,8 +581,8 @@ func (r *reader) children(where string, v Value) Children {
 		r.fail("%s is not a list or a template", where)
 		return Children{}
 	}
-	ids := make([]string, 0, len(v.Arr))
-	for _, x := range v.Arr {
+	ids := make([]string, 0, len(v.A))
+	for _, x := range v.A {
 		ids = append(ids, r.id(where, x))
 	}
 	return Children{IDs: ids}
@@ -601,7 +603,7 @@ func (r *reader) action(v Value) Action {
 		return Action{}
 	}
 	a := Action{Name: r.id("an action's name", member(ev, "name"))}
-	ctx, ok := ev.Get("context")
+	ctx, ok := get(ev, "context")
 	if !ok {
 		return a
 	}
@@ -609,23 +611,26 @@ func (r *reader) action(v Value) Action {
 		r.fail("an action's context is not an object")
 		return Action{}
 	}
-	a.Context = make([]ContextEntry, 0, len(ctx.Obj))
-	for _, m := range ctx.Obj {
-		e := ContextEntry{Key: m.Key}
+	a.Context = make([]ContextEntry, 0, len(ctx.O))
+	for _, m := range ctx.O {
+		e := ContextEntry{Key: m.K}
 		switch {
-		case m.Value.Kind == Null:
+		case m.V.Kind == Null:
 			r.fail("a context value is null")
-		case m.Value.Kind == Object && hasBindingKey(m.Value):
-			e.Value = r.dyn("a context value", m.Value)
+		case m.V.Kind == Object && hasBindingKey(m.V):
+			e.Value = r.dyn("a context value", m.V)
 		default:
 			// The literal is a member of the context object that the event
 			// carries, and a2ui.Events holds that object to MaxDepth (ui.md
-			// §6). So the literal is checked one level down: a literal of
-			// MaxDepth levels would make every press an event that is refused.
-			if err := m.Value.check(1); err != nil {
+			// §6). So the literal is checked as a member of an object, by
+			// ui/tlv's one depth rule: a literal of MaxDepth levels, which
+			// would make every press an event that is refused, is refused
+			// here. The depth of a resolved binding is the renderer's, at
+			// the press (ui.md §6).
+			if err := ObjectOf(M(m.K, m.V)).Check(); err != nil {
 				r.fail("a context value: %v", err)
 			}
-			e.Value = Dyn{Lit: m.Value}
+			e.Value = Dyn{Lit: m.V}
 		}
 		a.Context = append(a.Context, e)
 	}
@@ -636,8 +641,8 @@ func (r *reader) action(v Value) Action {
 // starts with "@" then not "@": the names that A2UI keeps for bindings and
 // calls [A2UI common_types.json, DynamicValue].
 func hasBindingKey(v Value) bool {
-	for _, m := range v.Obj {
-		if m.Key == "@" || strings.HasPrefix(m.Key, "@") && !strings.HasPrefix(m.Key, "@@") {
+	for _, m := range v.O {
+		if m.K == "@" || strings.HasPrefix(m.K, "@") && !strings.HasPrefix(m.K, "@@") {
 			return true
 		}
 	}
@@ -799,28 +804,28 @@ func appendAction(b []byte, a Action) []byte {
 	return append(b, "}}"...)
 }
 
-// AppendJSON appends v as compact JSON, its object members in their
+// AppendValueJSON appends v as compact JSON, its object members in their
 // sorted order.
-func (v Value) AppendJSON(b []byte) []byte { return appendValue(b, v) }
+func AppendValueJSON(b []byte, v Value) []byte { return appendValue(b, v) }
 
 func appendValue(b []byte, v Value) []byte {
 	switch v.Kind {
-	case False:
-		return append(b, "false"...)
-	case True:
-		return append(b, "true"...)
-	case Int:
-		return strconv.AppendInt(b, v.Int, 10)
-	case Float:
-		// 'g' with the shortest digits reads back to the same float64, and
-		// a Float is never a whole number within ±2^53, so it reads back
-		// as a Float.
-		return strconv.AppendFloat(b, v.Float, 'g', -1, 64)
+	case Bool:
+		return strconv.AppendBool(b, v.B)
+	case Number:
+		// A whole number within ±2^53 is written as an integer, as the
+		// TLV writes it as an int (ui.md §4.2); -0 is 0. Any other number
+		// is 'g' with the shortest digits, which reads back to the same
+		// float64.
+		if v.N == math.Trunc(v.N) && math.Abs(v.N) <= 1<<53 {
+			return strconv.AppendInt(b, int64(v.N), 10)
+		}
+		return strconv.AppendFloat(b, v.N, 'g', -1, 64)
 	case String:
-		return appendString(b, v.Str)
+		return appendString(b, v.S)
 	case Array:
 		b = append(b, '[')
-		for i, e := range v.Arr {
+		for i, e := range v.A {
 			if i > 0 {
 				b = append(b, ',')
 			}
@@ -829,13 +834,13 @@ func appendValue(b []byte, v Value) []byte {
 		return append(b, ']')
 	case Object:
 		b = append(b, '{')
-		for i, m := range v.Obj {
+		for i, m := range v.O {
 			if i > 0 {
 				b = append(b, ',')
 			}
-			b = appendString(b, m.Key)
+			b = appendString(b, m.K)
 			b = append(b, ':')
-			b = appendValue(b, m.Value)
+			b = appendValue(b, m.V)
 		}
 		return append(b, '}')
 	}

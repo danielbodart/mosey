@@ -5,27 +5,22 @@ import (
 	"fmt"
 )
 
-// The bounds of one surface and of every value in it (ui.md §15). Each
-// count and length from a socket line or the wire is held to one of
-// these before it becomes an int or an allocation (AGENTS.md, "Tests").
-// Each is a [choice] that is open to discussion: a check that hits one
-// refuses the input, and nothing works around it (ui.md §15).
+// The bounds of one surface (ui.md §15). Each count and length from a
+// socket line or the wire is held to one of these, or to the bounds of a
+// value in ui/tlv (MaxString, MaxItems, MaxDepth), before it becomes an
+// int or an allocation (AGENTS.md, "Tests"). The value's bounds are
+// ui/tlv's alone, because it reads the values from the wire and imports
+// nothing (ui.md §4.2); tlv.MaxDepth also bounds the levels of a
+// surface's component tree, root included (ui.md §5.3 step 3). Each is a
+// [choice] that is open to discussion: a check that hits one refuses the
+// input, and nothing works around it (ui.md §15).
 const (
 	// MaxID bounds a surface id or a component id, and an action's name
 	// [choice: S13].
 	MaxID = 64
-	// MaxString bounds a string or an object key in a value, and a label
-	// [choice: S13].
-	MaxString = 4096
 	// MaxPath bounds a binding path or an updateDataModel path, in its
 	// RFC 6901 text form [choice: S13].
 	MaxPath = 256
-	// MaxItems bounds the members of one array or object [choice: S13].
-	MaxItems = 1024
-	// MaxDepth bounds the nesting of a value (a scalar is 0, [] is 1), and
-	// the levels of a surface's component tree, root included [choice:
-	// S13].
-	MaxDepth = 16
 	// MaxComponents bounds the components of one surface [choice: S13].
 	MaxComponents = 512
 	// MaxGroup bounds mosey_group, and the group of a Surfaces component

@@ -1205,7 +1205,12 @@ the `description` of `Button.action` and `List.children` in
   agents know; the wire does not depend on one toolkit]. The check is a
   lookup in a fixed table. moseygui maps each name to Gio's `key.Name`
   in one table.
-  Each `mod` comes at most once. The modifiers are not names.
+  Each `mod` comes at most once. The modifiers are not names. The table
+  holds the named keys above and no others. A single character is one
+  printable ASCII character other than a space, and a letter is upper
+  case: `A`, never `a`. So one key has one name, as the example `A`
+  shows [choice: Gio names a letter key by its upper case, so `a` and
+  `A` would be one key with two names].
 - **In the local layout,** the actions come from a fixed set of local
   actions, and they are checked first [G20 (9)]. The set:
   `newWindow`, `zoomIn`, `zoomOut`, `zoomReset`, `copy`, `paste`,

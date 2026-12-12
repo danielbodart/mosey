@@ -1,13 +1,15 @@
 # Records what A2UI v1.0's own JSON schemas say of each test line, for
 # TestTheCheckerAgreesWithA2UIsSchemas (ui.md §16, slice B). It is data
 # only: it runs no A2UI code. Run it again when a .jsonl file here, the
-# catalog or the schemas change:
+# catalog or the schemas change. From internal/ui/a2ui:
 #
 #   nix shell --impure --expr 'with import <nixpkgs> {}; python3.withPackages (p: [p.jsonschema])' \
-#     -c python3 check.py SCHEMAS ../../../../../docs/spec/catalog.json > verdicts.txt
+#     -c python3 -I testdata/schema/check.py testdata/a2ui ../../../docs/spec/catalog.json \
+#     > testdata/schema/verdicts.txt
 #
-# SCHEMAS is A2UI's specification/v1_0/json directory, at the commit that
-# ui.md cites. catalog.json takes the place of A2UI's "catalog.json".
+# testdata/a2ui is A2UI's specification/v1_0/json directory, at the
+# commit that its README cites. catalog.json takes the place of A2UI's
+# "catalog.json".
 import hashlib, json, os, sys
 from jsonschema import Draft202012Validator
 from referencing import Registry, Resource

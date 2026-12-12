@@ -29,8 +29,9 @@ var clientPath = []string{
 	// Resolve (ssh.md §2.4): a local file, not remote output.
 	"sshconfig",
 	// The UI channel's two SSP objects (G20, ui.md §3.1): checked
-	// binary, no escape sequences.
-	"ui/a2ui",
+	// binary, no escape sequences. ui/tlv is their binary form's
+	// primitives (ui.md §4.2), which ui/a2ui imports for its values.
+	"ui/a2ui", "ui/tlv",
 }
 
 // The client never parses a remote escape sequence (D9), so nothing on its

@@ -8,11 +8,14 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/danielbodart/mosey/internal/ui/tlv"
 )
 
 // readLines is the lines of a testdata file, without their LF.
@@ -199,11 +202,11 @@ func TestAMessageThatIsNotAboutASurfaceIsUnsupported(t *testing.T) {
 	// so a body that breaks a value rule is still unsupported; a duplicate
 	// member is step 1, so it is invalid.
 	for line, want := range map[string]error{
-		`{"version":"1.0","callAgentFunction":{"x":"\u0007"}}`:                                   ErrUnsupported,
-		`{"version":"1.0","callAgentFunction":{"x":1e400}}`:                                      ErrUnsupported,
-		`{"version":"1.0","callAgentFunction":{"x":"` + strings.Repeat("a", MaxString+1) + `"}}`: ErrUnsupported,
-		`{"version":"1.0","callAgentFunction":{"x":1,"x":1}}`:                                    ErrInvalid,
-		`{"version":"1.0","deleteSurface":{"surfaceId":"s","x":"\u0007"}}`:                       ErrInvalid,
+		`{"version":"1.0","callAgentFunction":{"x":"\u0007"}}`:                                       ErrUnsupported,
+		`{"version":"1.0","callAgentFunction":{"x":1e400}}`:                                          ErrUnsupported,
+		`{"version":"1.0","callAgentFunction":{"x":"` + strings.Repeat("a", tlv.MaxString+1) + `"}}`: ErrUnsupported,
+		`{"version":"1.0","callAgentFunction":{"x":1,"x":1}}`:                                        ErrInvalid,
+		`{"version":"1.0","deleteSurface":{"surfaceId":"s","x":"\u0007"}}`:                           ErrInvalid,
 	} {
 		if _, err := check(t, line, Remote); !errors.Is(err, want) {
 			t.Errorf("%.80s: %v, want %v", line, err, want)
@@ -212,8 +215,8 @@ func TestAMessageThatIsNotAboutASurfaceIsUnsupported(t *testing.T) {
 }
 
 // A literal in an action's context is a member of the context object
-// that the event carries, and a2ui.Events holds that object to MaxDepth
-// (ui.md §6). So a literal has at most MaxDepth-1 levels: one more would
+// that the event carries, and a2ui.Events holds that object to tlv.MaxDepth
+// (ui.md §6). So a literal has at most tlv.MaxDepth-1 levels: one more would
 // make a button whose every press is refused.
 func TestAnActionsContextLiteralLeavesRoomForTheContextObject(t *testing.T) {
 	line := func(levels int) string {
@@ -222,7 +225,7 @@ func TestAnActionsContextLiteralLeavesRoomForTheContextObject(t *testing.T) {
 			`","components":[{"id":"root","component":"Button","child":"t","action":{"event":{"name":"go","context":{"x":` + lit +
 			`}}}},{"id":"t","component":"Text","text":"Go"}],"dataModel":{}}}`
 	}
-	m := mustCheck(t, line(MaxDepth-1), Remote)
+	m := mustCheck(t, line(tlv.MaxDepth-1), Remote)
 	for _, p := range m.Components[0].Props {
 		for _, e := range p.Action.Context {
 			if err := ObjectOf(M(e.Key, e.Value.Lit)).Check(); err != nil {
@@ -230,8 +233,8 @@ func TestAnActionsContextLiteralLeavesRoomForTheContextObject(t *testing.T) {
 			}
 		}
 	}
-	if _, err := check(t, line(MaxDepth), Remote); !errors.Is(err, ErrInvalid) {
-		t.Errorf("a literal of %d levels: %v, want ErrInvalid", MaxDepth, err)
+	if _, err := check(t, line(tlv.MaxDepth), Remote); !errors.Is(err, ErrInvalid) {
+		t.Errorf("a literal of %d levels: %v, want ErrInvalid", tlv.MaxDepth, err)
 	}
 }
 
@@ -262,18 +265,22 @@ func (e *LineError) surfaceID() string {
 	return e.SurfaceID
 }
 
-// An integer within ±2^53 is an Int, never a Float, also when JSON writes
-// it with a fraction or an exponent (ui.md §4.2).
-func TestAWholeNumberWithin2To53IsAnInt(t *testing.T) {
-	for text, want := range map[string]Value{
-		"1": IntValue(1), "1.0": IntValue(1), "1e2": IntValue(100), "-0": IntValue(0), "-0.0": IntValue(0),
-		"9007199254740992": IntValue(1 << 53), "-9007199254740992": IntValue(-1 << 53),
-		"9007199254740994": {Kind: Float, Float: 9007199254740994}, "0.5": {Kind: Float, Float: 0.5},
-		"1e300": {Kind: Float, Float: 1e300},
+// A JSON number reads as a float64, as A2UI's JavaScript renderers hold
+// it, and writes back as an integer when it is a whole number within
+// ±2^53, also when the line wrote it with a fraction or an exponent: the
+// TLV writes such a number as an int (ui.md §4.2). -0 reads as 0.
+func TestAJSONNumberIsAFloat64AndAWholeOneWithin2To53WritesAsAnInteger(t *testing.T) {
+	for text, want := range map[string]string{
+		"1": "1", "1.0": "1", "1e2": "100", "-0": "0", "-0.0": "0",
+		"9007199254740992": "9007199254740992", "-9007199254740992": "-9007199254740992",
+		"9007199254740994": "9.007199254740994e+15", "0.5": "0.5", "1e300": "1e+300",
 	} {
 		m := mustCheck(t, `{"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/n","value":`+text+`}}`, Remote)
-		if !m.Value.Equal(want) {
-			t.Errorf("%s reads as %+v, want %+v", text, m.Value, want)
+		if m.Value.Kind != Number || m.Value.N == 0 && math.Signbit(m.Value.N) {
+			t.Errorf("%s reads as %+v", text, m.Value)
+		}
+		if got := string(AppendValueJSON(nil, m.Value)); got != want {
+			t.Errorf("%s writes back as %s, want %s", text, got, want)
 		}
 	}
 	if _, err := check(t, `{"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/n","value":1e400}}`, Remote); !errors.Is(err, ErrInvalid) {
@@ -283,8 +290,8 @@ func TestAWholeNumberWithin2To53IsAnInt(t *testing.T) {
 
 func TestAStringWithAC0ControlOtherThanTabAndLFIsRefused(t *testing.T) {
 	ok := mustCheck(t, `{"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/t","value":"a\tb\nc"}}`, Remote)
-	if ok.Value.Str != "a\tb\nc" {
-		t.Errorf("the string reads as %q", ok.Value.Str)
+	if ok.Value.S != "a\tb\nc" {
+		t.Errorf("the string reads as %q", ok.Value.S)
 	}
 	for _, s := range []string{`"\u0000"`, `"\r"`, `"\u001b[31m"`, `{"\u0007":1}`} {
 		line := `{"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/t","value":` + s + `}}`
@@ -362,14 +369,21 @@ func fuzzBase(t testing.TB) *Surface {
 // a refused line changes no state; an accepted line reads back from its
 // own JSON as an equal message, with the same bytes again; and applying an
 // accepted message to a surface never changes that surface, and gives a
-// surface that keeps the catalog's rules, or an error. The round trip
-// through the TLV joins when the TLV encodes a surface (step 22 (d)).
+// surface that keeps the catalog's rules, a strict tree by a reference
+// count, and a data model that ui/tlv's reader takes back unchanged; or
+// an error. The round trip of the whole surface through the TLV joins
+// when the TLV encodes a surface (step 22 (d)).
 func FuzzCheckJSONLine(f *testing.F) {
 	for _, name := range []string{"accept", "refuse", "stricter"} {
 		for _, line := range readLines(f, filepath.Join("testdata/schema", name+".jsonl")) {
 			f.Add(line)
 		}
 	}
+	// Lines that pass CheckJSONLine but break the strict tree, which
+	// NewSurface and Apply refuse (ui.md §5.3 step 3).
+	f.Add([]byte(create(column("root", "a", "b"), column("a", "t"), column("b", "t"), text("t"))))
+	f.Add([]byte(create(column("root", "l", "row"), list("l", "row"), text("row"))))
+	f.Add([]byte(`{"version":"1.0","updateComponents":{"surfaceId":"s","components":[` + column("x", "title") + `]}}`))
 	base := fuzzBase(f)
 	before := surfaceJSON(base)
 	f.Fuzz(func(t *testing.T, line []byte) {
@@ -420,9 +434,41 @@ func FuzzCheckJSONLine(f *testing.F) {
 				if err := got.Data.Check(); err != nil || got.Data.Kind != Object {
 					t.Fatalf("an applied message left a data model outside the rules: %v", err)
 				}
+				if p, child := secondParent(got); p != "" {
+					t.Fatalf("an applied message left %q with a second parent %q", child, p)
+				}
+				r := tlv.NewReader(tlv.AppendValue(nil, got.Data))
+				if v := r.Value(); r.Err() != nil || r.Len() != 0 || !v.Equal(got.Data) {
+					t.Fatalf("the data model does not cross the wire: %v", r.Err())
+				}
 			}
 		}
 	})
+}
+
+// secondParent is a reference for the strict tree of ui.md §5.3 step 3,
+// written apart from checkTree: it counts how often each id is named as a
+// child, a template's row included, and gives the parent that names an
+// id a second time, or "".
+func secondParent(s *Surface) (parent, child string) {
+	named := map[string]int{}
+	for id, c := range s.Components {
+		for _, p := range c.Props {
+			ids := p.Children.IDs
+			if p.Children.Template != nil {
+				ids = []string{p.Children.Template.Component}
+			}
+			if pd, _ := c.Def().PropByIndex(p.Index); pd.Kind == KChild {
+				ids = []string{p.Text}
+			}
+			for _, x := range ids {
+				if named[x]++; named[x] > 1 {
+					return id, x
+				}
+			}
+		}
+	}
+	return "", ""
 }
 
 // surfaceJSON is the whole of s as text, to see that nothing changed it:

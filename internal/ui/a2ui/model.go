@@ -6,6 +6,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/danielbodart/mosey/internal/ui/tlv"
 )
 
 // Dyn is a dynamic property: a literal, or a binding {"@path": p} to the
@@ -258,7 +260,7 @@ func (s *Surface) Apply(m *Message) (*Surface, error) {
 			return nil, err
 		}
 	case UpdateDataModel:
-		d, err := s.Data.Set(m.Path, m.Value)
+		d, err := Set(s.Data, m.Path, m.Value)
 		if err != nil {
 			return nil, fmt.Errorf("%w: %w", errModel, err)
 		}
@@ -278,10 +280,18 @@ func (s *Surface) Apply(m *Message) (*Surface, error) {
 // checkTree holds the components of s to the catalog's rules for a whole
 // surface (ui.md §5.3 step 3): at most MaxComponents; a surface with any
 // component has exactly one root (the map's key makes it unique); each
-// child id is present; there is no cycle; and no chain from a component
-// to a child is longer than MaxDepth levels. A surface with no component
-// is valid: A2UI lets an owner send them later [A2UI], and it draws
-// nothing until then.
+// child id is present; the components form a strict tree, so each id is
+// named as a child at most once in all the children lists and child
+// properties, and has at most one parent; there is no cycle; and no
+// chain from a component to a child is longer than tlv.MaxDepth levels.
+// A surface with no component is valid: A2UI lets an owner send them
+// later [A2UI], and it draws nothing until then.
+//
+// The strict tree is Dan's decision of 2026-12-12 (ui.md §5.3 step 3):
+// A2UI calls an id one component instance, but does not check it. A
+// template is the only reuse, and it names its component once, so it
+// counts as that component's one parent. So MaxComponents also bounds
+// the nodes drawn outside templates.
 func (s *Surface) checkTree() error {
 	if len(s.Components) > MaxComponents {
 		return fmt.Errorf("%w: %d components", errModel, len(s.Components))
@@ -291,6 +301,18 @@ func (s *Surface) checkTree() error {
 	}
 	if _, ok := s.Components["root"]; !ok {
 		return fmt.Errorf("%w: no root component", errModel)
+	}
+	// The ids in order, so that the error for a bad surface is the same on
+	// every run.
+	ids := slices.Sorted(maps.Keys(s.Components))
+	parent := make(map[string]string, len(s.Components))
+	for _, id := range ids {
+		for _, child := range s.Components[id].childIDs() {
+			if p, named := parent[child]; named {
+				return fmt.Errorf("%w: %q is a child of %q and of %q, not a strict tree", errModel, child, p, id)
+			}
+			parent[child] = id
+		}
 	}
 	// levels[id] is the number of levels from id down, itself included,
 	// once known; 0 marks an id on the walk's path, which finds a cycle.
@@ -316,16 +338,15 @@ func (s *Surface) checkTree() error {
 			}
 			most = max(most, l)
 		}
-		if most+1 > MaxDepth {
-			return 0, fmt.Errorf("%w: a component tree deeper than %d", errModel, MaxDepth)
+		if most+1 > tlv.MaxDepth {
+			return 0, fmt.Errorf("%w: a component tree deeper than %d", errModel, tlv.MaxDepth)
 		}
 		levels[id] = most + 1
 		return most + 1, nil
 	}
-	// The ids in order, so that the error for a bad surface is the same on
-	// every run. The walk recurses at most MaxComponents deep, as each
-	// level is another component.
-	for _, id := range slices.Sorted(maps.Keys(s.Components)) {
+	// The walk recurses at most MaxComponents deep, as each level is
+	// another component.
+	for _, id := range ids {
 		if _, err := walk(id); err != nil {
 			return err
 		}
@@ -366,32 +387,37 @@ func validGroup(s string) bool {
 // §12).
 var keyMods = []string{"Ctrl", "Shift", "Alt", "Super"}
 
-// keyNames are the key names that are not one printable ASCII character:
-// the names of Gio's key.Name constants for the keys that are not
-// modifiers, without the prefix "Name" (ui.md §12) [choice: Gio's names,
-// so the check is a lookup]. They are spelled in ASCII, not as Gio's
-// values (Gio's NameReturn is "⏎"), so that a person or an agent can type
-// them; moseygui maps each to its key.Name.
-var keyNames = map[string]bool{
-	"LeftArrow": true, "RightArrow": true, "UpArrow": true, "DownArrow": true,
-	"Return": true, "Enter": true, "Escape": true, "Home": true, "End": true,
-	"DeleteBackward": true, "DeleteForward": true, "PageUp": true, "PageDown": true,
-	"Insert": true, "Tab": true, "Space": true, "Back": true,
-	"F1": true, "F2": true, "F3": true, "F4": true, "F5": true, "F6": true,
-	"F7": true, "F8": true, "F9": true, "F10": true, "F11": true, "F12": true,
-}
+// keyNames is the fixed table of key names (ui.md §12): key values of the
+// W3C UI Events standard, KeyboardEvent.key [D: Dan, 2026-12-12: a public
+// standard in ASCII that people and agents know; the wire does not depend
+// on one toolkit]. A named key is spelled as the standard spells it. A
+// character is one printable ASCII character other than a space, and a
+// letter is upper case, so that one key has one name, as the spec's `A`
+// shows [choice]. moseygui maps each name to Gio's key.Name in one table.
+var keyNames = func() map[string]bool {
+	t := map[string]bool{}
+	for _, n := range []string{"Enter", "Tab", "Escape", "Backspace", "Delete",
+		"ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Home", "End"} {
+		t[n] = true
+	}
+	for i := 1; i <= 12; i++ {
+		t[fmt.Sprintf("F%d", i)] = true
+	}
+	for c := byte('!'); c <= '~'; c++ {
+		if c < 'a' || c > 'z' {
+			t[string(c)] = true
+		}
+	}
+	return t
+}()
 
-// ValidKey is the key grammar of mosey_keys: *(mod "+") name, with each
-// modifier at most once and in the order Ctrl, Shift, Alt, Super; the name
-// is A-Z, 0-9, another printable ASCII character other than a space or a
-// lower-case letter (Gio names a printable key by its upper-case
-// character), or one of keyNames (ui.md §12).
+// ValidKey is the key grammar of mosey_keys (ui.md §12): *(mod "+")
+// name, with each modifier at most once and in the order Ctrl, Shift,
+// Alt, Super, and the name a lookup in keyNames. A modifier is not a
+// name.
 func ValidKey(k string) bool {
 	for _, m := range keyMods {
 		k, _ = strings.CutPrefix(k, m+"+")
-	}
-	if len(k) == 1 {
-		return k[0] > ' ' && k[0] < 0x7f && !(k[0] >= 'a' && k[0] <= 'z')
 	}
 	return keyNames[k]
 }
