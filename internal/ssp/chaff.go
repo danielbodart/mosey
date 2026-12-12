@@ -6,10 +6,10 @@ import (
 )
 
 // Chaffer is what Datagrams implements when it can send cover traffic
-// (docs/spec/ssp.md §9.1.4). An Endpoint over one chaffs while the user
-// types, as D11 requires, unless it is a client on a local connection
-// (§6.2.1); over Datagrams that are not, it sends exactly
-// what §6 says and nothing more. transport.Conn is one.
+// (docs/spec/ssp.md §9.1.4). A Grid made from one chaffs while the user
+// types, as D11 requires, unless it is a client's on a local connection
+// (§6.2.1); an Endpoint with no Grid and over Datagrams that are not one
+// sends exactly what §6 says and nothing more. transport.Conn is one.
 type Chaffer interface {
 	// SendChaff sends one CHAFF frame whose sealed plaintext, frame kind
 	// included, is size bytes. An error is a loss, as for Send.
@@ -51,9 +51,9 @@ const (
 	serverChaffSize = serverPadFloor
 )
 
-// chaffing is an endpoint's §9.1 state.
+// chaffing is a grid's §9.1 state: its mode and its tick grid.
 type chaffing struct {
-	// c is nil when the Datagrams cannot chaff; nothing below is used then.
+	// c is nil when the grid cannot chaff; nothing below is used then.
 	c Chaffer
 	// tick is chaffTick; tests that measure other ticks set it (§9.1.5).
 	tick time.Duration

@@ -77,19 +77,17 @@ type Endpoint[L State[L], R State[R]] struct {
 	echoDue bool
 	// ackDue is when an ack must have gone by; zero when none is owed.
 	ackDue time.Time
-	// queue is what this pass has made to send. Run sends it once the lock
-	// is released, so a slow Send never holds up Set or Remote.
-	queue []outgoing
+	// queue is what this pass has made to send. Run sends it once the
+	// locks are released, so a slow Send never holds up Set or Remote.
+	queue [][]byte
+	// fatal is an error from a turn on the grid that another endpoint's
+	// Run did (§9.1.4): it ends this endpoint's Run, not that one's.
+	fatal error
 
-	// ch is the chaff schedule (§9.1).
-	ch chaffing
-}
-
-// outgoing is one datagram queued to send: an SSP payload, or, if payload
-// is nil, a CHAFF frame of chaff bytes of sealed plaintext.
-type outgoing struct {
-	payload []byte
-	chaff   int
+	// grid is the connection's chaff grid (§9.1.4), and ch its schedule,
+	// read and changed only with grid.mu held.
+	grid *Grid
+	ch   *chaffing
 }
 
 // made is an instruction encoded and ready to fragment. A retransmission
@@ -142,13 +140,15 @@ func NewEndpoint[L State[L], R State[R]](d Datagrams, cfg Config, local L, remot
 	}
 	e.sent[0] = e.pending
 	e.re.limits = e.lim
-	// A local client does not chaff: on loopback there is no wire for an
-	// observer to read key timing off (§6.2.1). The server still chaffs
-	// whenever chaff arrives, so whether a session hides its keys is the
-	// client's decision alone, made on the address it dials (§9.1.2).
-	if c, ok := d.(Chaffer); ok && !(cfg.Local && cfg.Role == Client) {
-		e.ch = chaffing{c: c, tick: chaffTick, size: e.chaffSize()}
+	// With no grid given, an endpoint over a Chaffer is the one SSP
+	// channel of its connection, on a grid of its own (§9.1.4).
+	e.grid = cfg.Grid
+	if e.grid == nil {
+		c, _ := d.(Chaffer)
+		e.grid = NewGrid(c, cfg.Role, cfg.Local)
 	}
+	e.ch = &e.grid.ch
+	e.grid.join(e, cfg)
 	e.ackWait = ackDelay
 	if cfg.Role == Server {
 		e.collection = serverCollection
@@ -185,9 +185,11 @@ func (e *Endpoint[L, R]) Run(ctx context.Context) error {
 	})
 	defer reader.Wait()
 	defer cancel()
+	defer e.grid.leave(e)
 
 	// Only the server chaffs because the peer does; the client chaffs
-	// because the user types (§9.1.1).
+	// because the user types (§9.1.1). Every server endpoint on the grid
+	// may read the signal: any of them extends the one mode.
 	var chaffArrived <-chan struct{}
 	if e.ch.c != nil && e.cfg.Role == Server {
 		chaffArrived = e.ch.c.ChaffArrived()
@@ -213,9 +215,9 @@ func (e *Endpoint[L, R]) Run(ctx context.Context) error {
 			return fmt.Errorf("ssp: receiving: %w", err)
 		case payload = <-received:
 		case <-chaffArrived:
-			e.mu.Lock()
-			e.ch.extend(time.Now(), serverLinger)
-			e.mu.Unlock()
+			e.grid.mu.Lock()
+			e.grid.extend(time.Now(), serverLinger)
+			e.grid.mu.Unlock()
 		case <-e.wake:
 		case <-timer.C:
 		}
@@ -225,67 +227,112 @@ func (e *Endpoint[L, R]) Run(ctx context.Context) error {
 // pass handles one received payload, if there is one, sends whatever is
 // due, and says when the next thing will be.
 func (e *Endpoint[L, R]) pass(payload []byte) (time.Time, error) {
-	e.mu.Lock()
-	now := time.Now()
 	var err error
 	if payload != nil {
-		err = e.receive(payload, now)
+		// Receiving sends nothing, so it needs only this endpoint's lock.
+		e.mu.Lock()
+		err = e.receive(payload, time.Now())
+		e.mu.Unlock()
 	}
+	// Every decision to send is made with the grid's lock held, then
+	// this endpoint's (§9.1.4).
+	g := e.grid
+	g.mu.Lock()
+	now := time.Now()
+	var send func()
 	if err == nil {
 		switch {
-		case !e.ch.active(now):
+		case !g.ch.active(now):
+			e.mu.Lock()
 			err = e.send(now)
-		case e.ch.due(now):
-			err = e.tick(now)
+			send = e.takeQueue()
+			e.mu.Unlock()
+		case g.ch.due(now):
+			// The tick takes each endpoint's lock in turn, this one's
+			// included.
+			send = g.tick(now)
 		}
 		// Chaffing, between ticks: nothing goes until the next (§9.1.1).
 	}
+	e.mu.Lock()
+	if err == nil {
+		err = e.fatal
+	}
 	next := e.nextWake(now)
-	queue := e.queue
-	e.queue = nil
 	e.mu.Unlock()
-	for _, o := range queue {
-		// A failed send is a loss, and SSP recovers from losses (§6.3).
-		if o.payload != nil {
-			_ = e.d.Send(o.payload)
-		} else {
-			_ = e.ch.c.SendChaff(o.chaff)
-		}
+	g.mu.Unlock()
+	if send != nil {
+		send()
 	}
 	return next, err
 }
 
-// tick is one tick of the grid while chaffing (§9.1.1): whatever §6.3 has
-// due, else an owed ack, early, since a datagram goes this tick anyway,
-// else one CHAFF frame of this side's chaff size, which every datagram is
-// padded to while chaffing, so that it looks like a keystroke or an echo.
-func (e *Endpoint[L, R]) tick(now time.Time) error {
-	before := len(e.queue)
-	if err := e.send(now); err != nil {
-		return err
+// turn is the endpoint's place on a tick of its grid (§9.1.1): whatever
+// §6.3 has due, else an owed ack, early, since a datagram goes this tick
+// anyway. It gives back what sends it, or nil if nothing is due. The
+// grid's lock is held, by this endpoint's Run or another's.
+func (e *Endpoint[L, R]) turn(now time.Time) func() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.fatal != nil {
+		return nil
 	}
-	if len(e.queue) == before && !e.ackDue.IsZero() {
+	if err := e.send(now); err != nil {
+		// Another endpoint's Run may be doing this tick: the error is
+		// this endpoint's, so its own Run ends with it.
+		e.fatal = err
+		e.queue = nil
+		e.wakeUp()
+		return nil
+	}
+	if len(e.queue) == 0 && !e.ackDue.IsZero() {
 		e.emit(now, nil)
 	}
-	if len(e.queue) == before {
-		e.queue = append(e.queue, outgoing{chaff: e.ch.size})
+	return e.takeQueue()
+}
+
+// takeQueue empties the queue into what sends it, to call once the locks
+// are released; nil if the queue is empty.
+func (e *Endpoint[L, R]) takeQueue() func() {
+	queue := e.queue
+	e.queue = nil
+	if len(queue) == 0 {
+		return nil
 	}
-	e.ch.advance(now)
-	return nil
+	return func() {
+		for _, p := range queue {
+			// A failed send is a loss, and SSP recovers from losses (§6.3).
+			_ = e.d.Send(p)
+		}
+	}
+}
+
+func (e *Endpoint[L, R]) channel() Channel { return e.cfg.Channel }
+
+func (e *Endpoint[L, R]) wakeUp() {
+	select {
+	case e.wake <- struct{}{}:
+	default:
+	}
 }
 
 // Set makes local the newest version of the local object. The endpoint
 // keeps its own clone.
 func (e *Endpoint[L, R]) Set(local L) {
+	// The grid's lock is held too, so that the input that starts the
+	// mode cannot go outside the grid from another pass (§9.1.4).
+	e.grid.mu.Lock()
 	e.mu.Lock()
 	if local.Equal(e.pending) {
 		e.mu.Unlock()
+		e.grid.mu.Unlock()
 		return
 	}
 	e.pending = local.Clone()
 	if e.cfg.Role == Client {
-		// Every input starts or extends the chaff (§9.1.1).
-		e.ch.extend(time.Now(), clientLinger())
+		// Every input, on either channel, starts or extends the chaff
+		// (§9.1.1).
+		e.grid.extend(time.Now(), clientLinger())
 	}
 	if e.pending.Equal(e.sent[e.latest]) {
 		// Changed back to what was last sent: nothing to send after all.
@@ -294,10 +341,8 @@ func (e *Endpoint[L, R]) Set(local L) {
 		e.changeAt = time.Now()
 	}
 	e.mu.Unlock()
-	select {
-	case e.wake <- struct{}{}:
-	default:
-	}
+	e.grid.mu.Unlock()
+	e.wakeUp()
 }
 
 // Remote is a clone of the newest version of the peer's object, and its
@@ -583,7 +628,7 @@ func (e *Endpoint[L, R]) emit(now time.Time, frag *fragment) {
 		e.echoDue = false
 	}
 	e.pad(&d, now)
-	e.queue = append(e.queue, outgoing{payload: appendDatagram(make([]byte, 0, e.cfg.MaxPayload), d)})
+	e.queue = append(e.queue, appendDatagram(make([]byte, 0, e.cfg.MaxPayload), d))
 	e.ackDue = time.Time{}
 	e.lastAny = now
 }
@@ -592,6 +637,7 @@ func (e *Endpoint[L, R]) emit(now time.Time, frag *fragment) {
 // below SSP plus the whole datagram, is as long as §9.2 says: this side's
 // floor, Padmé above it, capped at the most the layer below carries. Acks
 // and heartbeats are padded like data, so size does not tell them apart.
+// The grid's lock is held, as for every send (§9.1.4).
 func (e *Endpoint[L, R]) pad(d *datagram, now time.Time) {
 	floor := e.padFloor()
 	if e.ch.active(now) {
@@ -609,15 +655,6 @@ func (e *Endpoint[L, R]) padFloor() int {
 		return serverPadFloor
 	}
 	return clientPadFloor
-}
-
-// chaffSize is the size of this side's chaff, and its floor while it
-// chaffs (§9.1.1).
-func (e *Endpoint[L, R]) chaffSize() int {
-	if e.cfg.Role == Server {
-		return serverChaffSize
-	}
-	return clientChaffSize
 }
 
 // nextWake is when send next has something to do, short of a payload

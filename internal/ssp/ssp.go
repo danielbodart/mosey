@@ -79,6 +79,14 @@ type Config struct {
 	// talked into it. A connection through a jump host is never local
 	// (ssp.md §6.2.1): the server sees the jump host's address.
 	Local bool
+	// Grid is the connection's chaff grid, which its SSP endpoints share
+	// (ssp.md §9.1.4). If it is nil, the endpoint makes a grid of its own
+	// when its Datagrams is a Chaffer, and else it never chaffs.
+	Grid *Grid
+	// Channel is the endpoint's place on the Grid: on each tick the
+	// terminal goes first, then the UI (ssp.md §9.1.1). The zero value is
+	// Terminal.
+	Channel Channel
 }
 
 // ErrProtocol is what Run's error wraps when the peer broke a rule of the
