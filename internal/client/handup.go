@@ -380,6 +380,9 @@ func (h *handUps) optionsFor(asked handup.Asked) Options {
 	// B draws on a layer of its own in a window, and on the terminal
 	// for the terminal client (§14.3).
 	b.Painter = layerOf(h.o.Painter)
+	// The painter of surfaces is the bottom session's: B offers no ui
+	// until a frontend gives a layer its own (ui.md §9).
+	b.Surfaces = nil
 	b.CloseIfIdle = nil
 	return b
 }

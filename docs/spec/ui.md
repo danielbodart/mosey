@@ -260,16 +260,30 @@ terminal, but it has no SSP at all. How the two relate is open (§7.1).
   the terminal's endpoint.
 - The UI state goes to a `client.SurfacePainter`, if the frontend has
   one (§9). The terminal client has none, so it never offers `ui`.
-- Until slice B gives `SurfacePainter`, the field `Session.OfferUI`
-  makes the client offer `ui`. No frontend sets it. Only the tests of
-  the UI channel set it (§3.9, §16). In slice A the UI's objects are
-  empty: their only diff is the empty one.
+- `Session.Surfaces` is that painter. The client offers `ui` only when
+  it is set. It replaces slice A's test-only field `Session.OfferUI`.
+  The tests of the UI channel give a painter that keeps the newest
+  state and makes no presses (§3.9, §16).
+- A session that a hand-up pushes (`jump.md` §14.3) has no painter of
+  surfaces, so it offers no `ui`. A frontend that gives each layer its
+  own painter is later work (plan step 23).
 - **No surface before the screen.** On a connection with a terminal,
   the client draws no surface until the terminal's grid holds ROOT and
   HOST (`screen.md` §5.8). A surface's frame needs those facts (§13).
   The two channels have no common order, so a UI instruction can come
   first. The client applies it, and holds the surfaces until the first
   screen comes.
+- The client knows that the facts came when it has drawn a screen with
+  HOST. HOST is never cleared, and the client refuses a first screen
+  without ROOT and HOST (`screen.md` §4.10, §5.8). ROOT is a flag, so
+  only HOST can show it. Then the painter gets the newest UI state, and
+  after that each new one.
+- Each link has its own UI state and its own first screen. After a
+  reconnect (`bootstrap.md` §9.2.2), the painter gets the new link's
+  state at its first screen. That state replaces the old one.
+- **Presses.** The client takes a press from `Actions()` only while the
+  events that wait are under `MaxPendingInput` (§6). Until then the
+  press waits in the painter's channel, as keys wait in the terminal.
 
 ### 3.9 The latency gate (G20 item 12)
 
@@ -1189,6 +1203,9 @@ A hop is a record of the create record's `hops` list:
   `Actions() <-chan a2ui.ActionEvent`. The client offers `ui` only when
   the frontend has one. (`a2ui.Action` is a `Button`'s action as the
   owner wrote it; an `ActionEvent` is one press, resolved, §6.)
+- A frontend that has one is an `app.SurfaceFrontend`: a `Frontend`
+  with the method `SurfacePainter()`. The terminal mosey was started
+  in is not one.
 - **A server that names `ui` to a client that did not offer it.** The
   client refuses that msg2, and Dial fails, as for every channel type
   (`transport.md` §3.6). A UI frame on a connection without `ui` is
@@ -1620,7 +1637,10 @@ Each test name says what is true.
   `TestEveryActionAndErrorLineIsValidA2UI` (against the copied
   schemas, with an error line that names no surface).
 - `client`: `TestTheTerminalClientNeverOffersUI`,
-  `TestASurfaceWaitsForTheFirstScreen` (§3.8).
+  `TestASurfaceWaitsForTheFirstScreen`,
+  `TestAPressWaitsWhileTheUIEventsAreFull` (§3.8).
+- `e2e`: `TestASurfacePainterIsGivenTheUIStateAfterTheFirstScreen`
+  (§3.8).
 - `ui/a2ui`: the UI event stream: the action event round-trips; its
   body bound and `MaxPendingInput` hold. `FuzzEventsApply`: a refused
   event changes no state, and an accepted event re-encodes to the same

@@ -26,6 +26,7 @@ import (
 	"github.com/danielbodart/mosey/internal/terminal"
 	"github.com/danielbodart/mosey/internal/testkit/netsim"
 	"github.com/danielbodart/mosey/internal/transport"
+	"github.com/danielbodart/mosey/internal/ui/a2ui"
 )
 
 // shell is a shell-like program on the server's side of a fake pty: it
@@ -251,8 +252,25 @@ type simNet struct {
 // agent and ui.
 var simServerChannels = []handshake.ChannelType{handshake.ChannelTerminal, handshake.ChannelAgent, handshake.ChannelUI}
 
-// offerUI is a client hook that makes the client offer ui (ui.md §3.8).
-func offerUI(s *client.Session) { s.OfferUI = true }
+// offerUI is a client hook that gives the client a SurfacePainter, so
+// that it offers ui (ui.md §3.8, §9).
+func offerUI(s *client.Session) { s.Surfaces = &simSurfaces{} }
+
+// simSurfaces is a frontend's painter of surfaces that keeps the newest
+// UI state and makes no presses.
+type simSurfaces struct {
+	mu    sync.Mutex
+	shown *a2ui.Surfaces
+	n     int
+}
+
+func (p *simSurfaces) Surfaces(s *a2ui.Surfaces) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.shown, p.n = s, p.n+1
+}
+
+func (p *simSurfaces) Actions() <-chan a2ui.ActionEvent { return nil }
 
 // attachLog is a log handler that keeps whether the server's "client
 // attached" said that the connection carries ui: the wire cannot say,

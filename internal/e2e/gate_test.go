@@ -517,7 +517,9 @@ func gateRun(t *testing.T, p netsim.Profile, seed uint64, ui bool) []gateKey {
 			s.Painter = paint
 			// The echo, not a prediction of it [S14 §4.6].
 			s.Predict = predict.Never
-			s.OfferUI = ui
+			if ui {
+				offerUI(s)
+			}
 		})
 		defer func() {
 			cancel()

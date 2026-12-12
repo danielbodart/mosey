@@ -86,6 +86,24 @@ type Frontend interface {
 	Open() (terminal.Terminal, client.Painter, error)
 }
 
+// SurfaceFrontend is a Frontend that also draws the UI's surfaces: the
+// optional client.SurfacePainter of ui.md §9. Only with one does the
+// client offer the channel type ui [G20 (10)]. The terminal mosey was
+// started in has none, so plain mosey never offers ui.
+type SurfaceFrontend interface {
+	Frontend
+	// SurfacePainter is called once, after Open.
+	SurfacePainter() client.SurfacePainter
+}
+
+// surfacesOf is f's painter of surfaces, or nil when f draws none.
+func surfacesOf(f Frontend) client.SurfacePainter {
+	if sf, ok := f.(SurfaceFrontend); ok {
+		return sf.SurfacePainter()
+	}
+	return nil
+}
+
 // Main is the mosey command: the server roles (--serve), or the client.
 // It returns the exit status; a server role exits by itself.
 //
@@ -511,6 +529,7 @@ func runClient(o Options, self startup.Process, args []string, e userenv.Environ
 		Version:      o.Version,
 		Terminal:     tty,
 		Painter:      painter,
+		Surfaces:     surfacesOf(o.Frontend),
 		Stderr:       os.Stderr,
 		Log:          log,
 		Capabilities: ce.caps,

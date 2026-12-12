@@ -96,6 +96,10 @@ type loop[L inputLog, R any] struct {
 	// moved tells the current link that a local address changed, so it
 	// sends at once (transport.md §7.4).
 	moved func()
+	// drew, if set, is told each screen of the current link once it is
+	// drawn: the UI channel holds its surfaces until the first (ui.md
+	// §3.8).
+	drew func(R)
 
 	// addrChanged, if set, reports that a local address changed
 	// (internal/addrwatch, D21). Nil, or closed, is no watcher: the
@@ -142,13 +146,14 @@ type link[L inputLog, R any] struct {
 	retire  func()
 	end     func(transport.EndReason)
 	moved   func()
+	drew    func(R)
 }
 
 // adopt makes lk the current link.
 func (l *loop[L, R]) adopt(lk link[L, R]) {
 	l.sync, l.input, l.events, l.paused = lk.sync, lk.input, lk.events, lk.paused
 	l.predict, l.rtt, l.heard, l.holder, l.retire, l.end = lk.predict, lk.rtt, lk.heard, lk.holder, lk.retire, lk.end
-	l.moved = lk.moved
+	l.moved, l.drew = lk.moved, lk.drew
 }
 
 // errAbandoned is a reconnect that found the old link alive again before
@@ -497,6 +502,9 @@ func (l *loop[L, R]) run(ctx context.Context) error {
 			}
 			if err := l.draw(screen); err != nil {
 				return err
+			}
+			if l.drew != nil {
+				l.drew(screen)
 			}
 			if heldSize != nil && !l.paused() {
 				l.resized(*heldSize)

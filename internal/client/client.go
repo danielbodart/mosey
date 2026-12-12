@@ -35,6 +35,10 @@ type Options struct {
 	// Painter, if set, is the Session's (Session.Painter): a GUI draws
 	// the session in its window. Nil draws on Terminal.
 	Painter Painter
+	// Surfaces, if set, is the Session's (Session.Surfaces): the frontend
+	// draws the UI's surfaces, so the client offers ui (ui.md §9). Nil,
+	// the terminal client's, offers no ui.
+	Surfaces SurfacePainter
 	// Stderr is where the user reads what happens before raw mode: ssh's
 	// filtered stderr and the notices of bootstrap.md §7.2. Never written
 	// once the session's screen is up.
@@ -312,6 +316,7 @@ func connect(ctx context.Context, o Options, route *route, colors screen.Colors,
 		Key:          key,
 		Terminal:     o.Terminal,
 		Painter:      o.Painter,
+		Surfaces:     o.Surfaces,
 		Log:          o.Log,
 		Capabilities: caps,
 		Agent:        b.forward,

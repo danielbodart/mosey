@@ -203,13 +203,12 @@ type Session struct {
 	// path without waiting for SSP's next datagram (D21, transport.md
 	// §7.4). Nil, or closed, is no watcher.
 	AddressChanged <-chan struct{}
-	// OfferUI makes the hello offer the channel type ui. When the server
-	// answers with it, the session runs the UI's own SSP endpoint beside
-	// the terminal's, on the connection's one chaff grid (ui.md §3.8). A
-	// client offers ui only with a renderer [G20 (10)], so no frontend
-	// sets it: slice B's SurfacePainter replaces it (ui.md §9). Until
-	// then only the latency gate's test sets it (ui.md §3.9).
-	OfferUI bool
+	// Surfaces, if set, shows the UI state: the hello offers the channel
+	// type ui, and when the server answers with it the session runs the
+	// UI's own SSP endpoint beside the terminal's, on the connection's one
+	// chaff grid (ui.md §3.8). A client offers ui only with a renderer
+	// [G20 (10)], so nil, the terminal client's, offers no ui (ui.md §9).
+	Surfaces SurfacePainter
 
 	// handUps, if set, serves the hand-ups that proto asks this session
 	// for (jump.md §14): the session is on a stack, so its connection
@@ -450,11 +449,16 @@ func (s *Session) newLink(ctx context.Context, conn *transport.Conn, fwd *agent.
 		Grid:           grid,
 	}, input.Clone(), screen.FromServer())
 	var endpoints syncer[*userinput.Stream, *screen.Grid] = ep
+	var drew func(*screen.Grid)
 	if conn.Carries(handshake.ChannelUI) {
 		// The UI's endpoint (ui.md §3.8): its own SSP instance over the
 		// connection's UI frames, beside the terminal's. Prediction, the
-		// renderer and the white bar stay on the terminal's endpoint. Its
-		// objects are empty until slice B (ui.md §1).
+		// renderer and the white bar stay on the terminal's endpoint. The
+		// connection carries ui only if the hello offered it, so
+		// s.Surfaces is set (§3.4). As with the input stream, the client
+		// keeps the event stream it appends to, and the endpoint starts
+		// from a clone of the same empty version 0.
+		events := a2ui.NewEvents()
 		ui := ssp.NewEndpoint(conn.UI(), ssp.Config{
 			Role:           ssp.Client,
 			MaxPayload:     conn.MaxPayload(),
@@ -463,8 +467,13 @@ func (s *Session) newLink(ctx context.Context, conn *transport.Conn, fwd *agent.
 			Local:          local,
 			Grid:           grid,
 			Channel:        ssp.UI,
-		}, a2ui.NewEvents(), a2ui.NewSurfaces())
-		endpoints = withUI[*userinput.Stream, *screen.Grid]{syncer: ep, ui: ui}
+		}, events.Clone(), a2ui.NewSurfaces())
+		first := newFirstScreen()
+		drew = first.drew
+		endpoints = withUI[*userinput.Stream, *screen.Grid]{
+			syncer: ep,
+			ui:     &uiChannel{ep: ui, events: events, paint: s.Surfaces, screen: first.ready, log: log},
+		}
 	}
 	engine := predict.New(predict.Config{Mode: s.Predict})
 	began := time.Now()
@@ -489,6 +498,7 @@ func (s *Session) newLink(ctx context.Context, conn *transport.Conn, fwd *agent.
 		},
 		end:   func(r transport.EndReason) { conn.End(r) },
 		moved: conn.LocalAddressChanged,
+		drew:  drew,
 	}
 }
 
@@ -520,7 +530,8 @@ func (s *Session) reconnect(log *slog.Logger) func(context.Context, [8]byte, fun
 // offer is what the session's hello offers (transport.md §3.6): the
 // terminal; the agent channel when the client forwards one; on a stack,
 // handup, and direct-tcp and direct-udp, which a hand-up needs (jump.md
-// §12.2 step 2, §13); ui with OfferUI (ui.md §3.4); and the feature jumped
+// §12.2 step 2, §13); ui with a SurfacePainter (ui.md §3.4, §9); and the
+// feature jumped
 // through a jump host (§7.3).
 func (s *Session) offer(agent bool) transport.Offer {
 	o := transport.Offer{Channels: []handshake.ChannelType{handshake.ChannelTerminal}, Jumped: s.Jumped}
@@ -530,7 +541,7 @@ func (s *Session) offer(agent bool) transport.Offer {
 	if s.handUps != nil {
 		o.Channels = append(o.Channels, handshake.ChannelDirectTCP, handshake.ChannelDirectUDP, handshake.ChannelHandup)
 	}
-	if s.OfferUI {
+	if s.Surfaces != nil {
 		o.Channels = append(o.Channels, handshake.ChannelUI)
 	}
 	return o

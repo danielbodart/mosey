@@ -140,6 +140,9 @@ type harness struct {
 	// link's calls to send at once.
 	addr  chan struct{}
 	moved atomic.Int32
+	// drew is, for each screen the link was told of, how many screens
+	// had been drawn then.
+	drew []int
 }
 
 // start runs a loop with fakes all round, inside the test's bubble.
@@ -170,6 +173,7 @@ func startKeys(t *testing.T, pr *fakePredict, kc keyCoder[*fakeScreen]) *harness
 		addrChanged: h.addr,
 		moved:       func() { h.moved.Add(1) },
 	}
+	l.drew = func(*fakeScreen) { h.drew = append(h.drew, len(h.paint.drawnSoFar())) }
 	if pr != nil {
 		l.predict = pr
 		l.rtt = func() time.Duration { return 123 * time.Millisecond }
@@ -269,6 +273,22 @@ func TestEachNewScreenIsDrawn(t *testing.T) {
 		synctest.Wait()
 		if !slices.Equal(h.paint.drawn, []string{"$ ", "$ ls"}) {
 			t.Errorf("drew %q", h.paint.drawn)
+		}
+		h.stop(t)
+	})
+}
+
+// The link is told each new screen only once it is drawn, so the UI
+// channel shows no surface before the first screen (ui.md §3.8).
+func TestTheLinkIsToldEachScreenAfterItIsDrawn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := start(t)
+		h.sync.show("$ ")
+		synctest.Wait()
+		h.sync.show("$ ls")
+		synctest.Wait()
+		if !slices.Equal(h.drew, []int{1, 2}) {
+			t.Errorf("the link was told of screens when %v had been drawn, want [1 2]", h.drew)
 		}
 		h.stop(t)
 	})
