@@ -1,0 +1,37 @@
+# Records what A2UI v1.0's own JSON schemas say of each test line, for
+# TestTheCheckerAgreesWithA2UIsSchemas (ui.md §16, slice B). It is data
+# only: it runs no A2UI code. Run it again when a .jsonl file here, the
+# catalog or the schemas change:
+#
+#   nix shell --impure --expr 'with import <nixpkgs> {}; python3.withPackages (p: [p.jsonschema])' \
+#     -c python3 check.py SCHEMAS ../../../../../docs/spec/catalog.json > verdicts.txt
+#
+# SCHEMAS is A2UI's specification/v1_0/json directory, at the commit that
+# ui.md cites. catalog.json takes the place of A2UI's "catalog.json".
+import hashlib, json, os, sys
+from jsonschema import Draft202012Validator
+from referencing import Registry, Resource
+
+spec, catalog = sys.argv[1], sys.argv[2]
+here = os.path.dirname(os.path.abspath(__file__))
+base = "https://a2ui.org/specification/v1_0/"
+reg = Registry()
+for f in sorted(os.listdir(spec)):
+    if f.endswith(".json"):
+        # Python's re has no \p{...}: the XID classes become ASCII ones,
+        # which only makes the schema stricter.
+        raw = open(os.path.join(spec, f)).read()
+        raw = raw.replace(r"\\p{XID_Start}", "a-zA-Z").replace(r"\\p{XID_Continue}", r"\\w")
+        reg = reg.with_resource(base + f, Resource.from_contents(json.loads(raw)))
+cat = json.load(open(catalog))
+reg = reg.with_resource(base + "catalog.json", Resource.from_contents(cat))
+messages = Draft202012Validator(json.load(open(os.path.join(spec, "agent_to_renderer.json"))), registry=reg)
+definition = Draft202012Validator(json.load(open(os.path.join(spec, "catalog_definition.json"))), registry=reg)
+
+print("catalog.json", "valid" if definition.is_valid(cat) else "invalid")
+for name in ("accept", "refuse", "stricter"):
+    for i, line in enumerate(open(os.path.join(here, name + ".jsonl")), 1):
+        line = line.rstrip("\n")
+        digest = hashlib.sha256(line.encode()).hexdigest()[:16]
+        verdict = "valid" if messages.is_valid(json.loads(line)) else "invalid"
+        print(f"{name}.jsonl:{i} {digest} {verdict}")

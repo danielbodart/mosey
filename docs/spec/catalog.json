@@ -1,0 +1,236 @@
+{
+  "$defs": {
+    "anyComponent": {
+      "discriminator": {
+        "propertyName": "component"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/components/Column"
+        },
+        {
+          "$ref": "#/components/Row"
+        },
+        {
+          "$ref": "#/components/Text"
+        },
+        {
+          "$ref": "#/components/Button"
+        },
+        {
+          "$ref": "#/components/List"
+        },
+        {
+          "$ref": "#/components/Terminal"
+        },
+        {
+          "$ref": "#/components/Surfaces"
+        }
+      ]
+    },
+    "anyFunction": false
+  },
+  "$id": "https://github.com/danielbodart/mosey/catalog/v1/catalog.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "catalogId": "https://github.com/danielbodart/mosey/catalog/v1",
+  "components": {
+    "Button": {
+      "description": "A button with one child as its label.",
+      "properties": {
+        "action": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/Action",
+          "description": "What a press does: an event to the surface's owner. Bind the subject's id into the context, for example {\"plan\": {\"@path\": \"id\"}}, so that a press on an old view still names the subject that the user saw. In a list, bind the row's value, never its position."
+        },
+        "child": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/Child",
+          "description": "The label."
+        },
+        "component": {
+          "const": "Button"
+        },
+        "variant": {
+          "description": "The style.",
+          "enum": [
+            "default",
+            "primary",
+            "borderless"
+          ],
+          "type": "string"
+        },
+        "weight": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicNumber",
+          "description": "Flex weight inside a Row or a Column."
+        }
+      },
+      "required": [
+        "component",
+        "child",
+        "action"
+      ],
+      "type": "object"
+    },
+    "Column": {
+      "description": "Children from top to bottom.",
+      "properties": {
+        "children": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ChildList",
+          "description": "Ids, or a template {componentId, path} over a list in the data model."
+        },
+        "component": {
+          "const": "Column"
+        },
+        "justify": {
+          "description": "Main-axis arrangement.",
+          "enum": [
+            "start",
+            "center",
+            "end",
+            "spaceBetween"
+          ],
+          "type": "string"
+        },
+        "weight": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicNumber",
+          "description": "Flex weight inside a Row or a Column."
+        }
+      },
+      "required": [
+        "component",
+        "children"
+      ],
+      "type": "object"
+    },
+    "List": {
+      "description": "A vertical list that scrolls.",
+      "properties": {
+        "children": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ChildList",
+          "description": "Ids, or a template {componentId, path} over a list in the data model. A template binds each row's value, never its position. Page large data: send the rows that show, and change them when the user scrolls."
+        },
+        "component": {
+          "const": "List"
+        },
+        "weight": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicNumber",
+          "description": "Flex weight inside a Row or a Column."
+        }
+      },
+      "required": [
+        "component",
+        "children"
+      ],
+      "type": "object"
+    },
+    "Row": {
+      "description": "Children from left to right.",
+      "properties": {
+        "children": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ChildList",
+          "description": "Ids, or a template {componentId, path} over a list in the data model."
+        },
+        "component": {
+          "const": "Row"
+        },
+        "justify": {
+          "description": "Main-axis arrangement.",
+          "enum": [
+            "start",
+            "center",
+            "end",
+            "spaceBetween"
+          ],
+          "type": "string"
+        },
+        "weight": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicNumber",
+          "description": "Flex weight inside a Row or a Column."
+        }
+      },
+      "required": [
+        "component",
+        "children"
+      ],
+      "type": "object"
+    },
+    "Surfaces": {
+      "description": "The local layout only: a place that shows the surfaces of one group, each in its frame, in the order that they were created.",
+      "properties": {
+        "component": {
+          "const": "Surfaces"
+        },
+        "frame": {
+          "description": "The shape of the frames: two lines, or one.",
+          "enum": [
+            "bar",
+            "line"
+          ],
+          "type": "string"
+        },
+        "group": {
+          "description": "The group that this place shows; \"\" is the default place.",
+          "pattern": "^[a-z0-9-]{0,32}$",
+          "type": "string"
+        },
+        "weight": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicNumber",
+          "description": "Flex weight inside a Row or a Column."
+        }
+      },
+      "required": [
+        "component",
+        "group"
+      ],
+      "type": "object"
+    },
+    "Terminal": {
+      "description": "The local layout only: the terminal of the session's connection. Its cells, keys, selection and size are moseygui's, never a document's.",
+      "properties": {
+        "component": {
+          "const": "Terminal"
+        },
+        "weight": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicNumber",
+          "description": "Flex weight inside a Row or a Column."
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "type": "object"
+    },
+    "Text": {
+      "description": "Plain text. No Markdown, no links.",
+      "properties": {
+        "component": {
+          "const": "Text"
+        },
+        "text": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+          "description": "The text."
+        },
+        "variant": {
+          "description": "The style.",
+          "enum": [
+            "body",
+            "caption",
+            "title"
+          ],
+          "type": "string"
+        },
+        "weight": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicNumber",
+          "description": "Flex weight inside a Row or a Column."
+        }
+      },
+      "required": [
+        "component",
+        "text"
+      ],
+      "type": "object"
+    }
+  },
+  "functions": {},
+  "instructions": "Surfaces for mosey (docs/spec/ui.md). Terminal and Surfaces are for the local layout only: mosey refuses them from a program. createSurface.metadata.extensions may hold mosey_group, mosey_label, mosey_keys and mosey_frame; mosey owns the prefix mosey_. There are no functions: an action is an event to the surface's owner. Bind the subject's id into an action's context, and in a list bind a row's value, never its position. Page large data: send the rows that show. One surface is at most 16 KiB in mosey's binary form. Write compact JSON, with no white space between tokens and no escape that JSON does not need: a line over 128 KiB closes the connection, even when its surface would fit.",
+  "protocolVersion": "1.0",
+  "title": "mosey catalog v1"
+}

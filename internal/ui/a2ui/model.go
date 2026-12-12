@@ -1,0 +1,397 @@
+package a2ui
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+)
+
+// Dyn is a dynamic property: a literal, or a binding {"@path": p} to the
+// data model [A2UI common_types.json, DynamicString and its kin]. Catalog
+// v1 has no functions, so there is no {"@call"} form (ui.md §7).
+type Dyn struct {
+	// Bound says that Path, not Lit, is the value.
+	Bound bool
+	// Path is absolute, or relative to a template's row [A2UI].
+	Path string
+	Lit  Value
+}
+
+func (d Dyn) equal(o Dyn) bool {
+	return d.Bound == o.Bound && d.Path == o.Path && d.Lit.Equal(o.Lit)
+}
+
+// Template is the template form of a ChildList: one component for each
+// item of a list in the data model [A2UI]. It binds each row's value,
+// never its position (ui.md §10).
+type Template struct {
+	Component string
+	Path      string
+}
+
+// Children is A2UI's ChildList: a list of ids, or a template.
+type Children struct {
+	IDs      []string
+	Template *Template
+}
+
+func (c Children) equal(o Children) bool {
+	if (c.Template == nil) != (o.Template == nil) {
+		return false
+	}
+	if c.Template != nil {
+		return *c.Template == *o.Template
+	}
+	return slices.Equal(c.IDs, o.IDs)
+}
+
+// ContextEntry is one member of an action's context: a literal, or a
+// binding that the renderer resolves at the press [A2UI].
+type ContextEntry struct {
+	Key   string
+	Value Dyn
+}
+
+// Action is A2UI's Action in its event form: a name for the owner, and a
+// context sorted by key [A2UI]. Catalog v1 has no functions, so there is
+// no functionCall form (ui.md §7).
+type Action struct {
+	Name    string
+	Context []ContextEntry
+}
+
+func (a Action) equal(o Action) bool {
+	return a.Name == o.Name && slices.EqualFunc(a.Context, o.Context, func(x, y ContextEntry) bool {
+		return x.Key == y.Key && x.Value.equal(y.Value)
+	})
+}
+
+// Prop is one property of a component. Which field holds the value
+// follows the kind of the catalog's PropDef with this Index.
+type Prop struct {
+	Index    uint8
+	Dyn      Dyn      // KString, KNumber, KBool
+	Text     string   // KEnum, KChild, KGroup
+	Children Children // KChildren
+	Action   Action   // KAction
+}
+
+func (p Prop) equal(o Prop) bool {
+	return p.Index == o.Index && p.Dyn.equal(o.Dyn) && p.Text == o.Text &&
+		p.Children.equal(o.Children) && p.Action.equal(o.Action)
+}
+
+// Component is one entry of A2UI's flat list of components [A2UI].
+type Component struct {
+	ID string
+	// Type is the catalog code (ComponentDef.Code).
+	Type uint8
+	// Props are sorted by Index.
+	Props []Prop
+}
+
+// Equal is deep equality of two components.
+func (c *Component) Equal(o *Component) bool {
+	return c.ID == o.ID && c.Type == o.Type && slices.EqualFunc(c.Props, o.Props, Prop.equal)
+}
+
+// Def is the component's catalog entry. A Component that this package
+// made always has one.
+func (c *Component) Def() *ComponentDef {
+	d, _ := LookupCode(c.Type)
+	return d
+}
+
+// Prop is the property with the given index.
+func (c *Component) Prop(index uint8) (*Prop, bool) {
+	for i := range c.Props {
+		if c.Props[i].Index == index {
+			return &c.Props[i], true
+		}
+	}
+	return nil, false
+}
+
+// childIDs are the ids that c names as its children: a Button's child,
+// the ids of a ChildList, or a template's component.
+func (c *Component) childIDs() []string {
+	var ids []string
+	for _, p := range c.Props {
+		pd, _ := c.Def().PropByIndex(p.Index)
+		switch pd.Kind {
+		case KChild:
+			ids = append(ids, p.Text)
+		case KChildren:
+			if p.Children.Template != nil {
+				ids = append(ids, p.Children.Template.Component)
+			} else {
+				ids = append(ids, p.Children.IDs...)
+			}
+		}
+	}
+	return ids
+}
+
+// KeyBinding is one member of mosey_keys: a key, and the action that it
+// gives while the focus is in the surface (ui.md §12).
+type KeyBinding struct {
+	Key    string
+	Action Action
+}
+
+// MessageKind is one of the A2UI messages that an owner sends about a
+// surface (ui.md §5.2).
+type MessageKind uint8
+
+const (
+	CreateSurface MessageKind = iota + 1
+	UpdateComponents
+	UpdateDataModel
+	DeleteSurface
+)
+
+// Message is one checked A2UI message from an owner (ui.md §5.2). Which
+// fields are set follows Kind.
+type Message struct {
+	Kind MessageKind
+	// SurfaceID is the owner's own name for the surface. Only proto holds
+	// it; the UI state does not (ui.md §4.1, §5.5).
+	SurfaceID string
+
+	// CreateSurface. The catalog is always catalog v1, the only one that
+	// this version knows (ui.md §4.1).
+	SendDataModel bool
+	Group         string       // mosey_group, or ""
+	Label         string       // mosey_label, or ""
+	Keys          []KeyBinding // mosey_keys, sorted by key
+	FrameOff      bool         // mosey_frame = "off"
+	Data          Value        // dataModel; {} when absent
+
+	// CreateSurface and UpdateComponents, in the order of the line.
+	Components []Component
+
+	// UpdateDataModel. A null Value deletes what is at Path [A2UI].
+	Path  Pointer
+	Value Value
+}
+
+// Surface is one surface of the UI state (ui.md §4.1). A Surface is never
+// changed in place: Apply makes a new one, which shares the components
+// that did not change (ui.md §4.4, copy on write).
+//
+// The hop chain, which proto writes and never the owner, joins the model
+// with the TLV in step 22 (d) (ui.md §8).
+type Surface struct {
+	// Seq is the order of creation in the session; proto gives it, and it
+	// is the surface's key in the UI state (ui.md §4.1).
+	Seq           uint64
+	SendDataModel bool
+	Group         string
+	Label         string
+	Keys          []KeyBinding
+	FrameOff      bool
+	// Components maps a component id to its component. A component is
+	// never changed in place.
+	Components map[string]*Component
+	// Data is the data model: always an object.
+	Data Value
+}
+
+// Equal is deep equality of two surfaces.
+func (s *Surface) Equal(o *Surface) bool {
+	return s.Seq == o.Seq && s.SendDataModel == o.SendDataModel && s.Group == o.Group &&
+		s.Label == o.Label && s.FrameOff == o.FrameOff &&
+		slices.EqualFunc(s.Keys, o.Keys, func(a, b KeyBinding) bool { return a.Key == b.Key && a.Action.equal(b.Action) }) &&
+		maps.EqualFunc(s.Components, o.Components, (*Component).Equal) &&
+		s.Data.Equal(o.Data)
+}
+
+// errModel is every refusal of a message that is valid alone but not
+// against its surface (ui.md §5.3 steps 3 and 5).
+var errModel = errors.New("a surface outside the catalog's rules")
+
+// NewSurface is the surface that a createSurface message makes, with the
+// seq that proto gives it. The surface shares m's components, so m is not
+// changed after. It refuses a message of another kind, and a
+// surface whose component tree breaks the catalog's rules (checkTree).
+func NewSurface(seq uint64, m *Message) (*Surface, error) {
+	if m.Kind != CreateSurface {
+		return nil, fmt.Errorf("%w: a surface comes from createSurface", errModel)
+	}
+	s := &Surface{
+		Seq:           seq,
+		SendDataModel: m.SendDataModel,
+		Group:         m.Group,
+		Label:         m.Label,
+		Keys:          m.Keys,
+		FrameOff:      m.FrameOff,
+		Components:    make(map[string]*Component, len(m.Components)),
+		Data:          m.Data,
+	}
+	for i := range m.Components {
+		s.Components[m.Components[i].ID] = &m.Components[i]
+	}
+	if err := s.checkTree(); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// Apply is the surface after an updateComponents or an updateDataModel
+// message. It never changes s: the result is a new surface, or an error
+// and nothing (ui.md §5.3: a refused message changes nothing). A
+// component with an id that exists replaces it, as A2UI says [A2UI]; a
+// data change follows Set, and the data model that results is held to
+// the value rules. createSurface and deleteSurface are proto's, against
+// its store (ui.md §5.2).
+func (s *Surface) Apply(m *Message) (*Surface, error) {
+	n := *s
+	switch m.Kind {
+	case UpdateComponents:
+		n.Components = maps.Clone(s.Components)
+		for i := range m.Components {
+			n.Components[m.Components[i].ID] = &m.Components[i]
+		}
+		if err := n.checkTree(); err != nil {
+			return nil, err
+		}
+	case UpdateDataModel:
+		d, err := s.Data.Set(m.Path, m.Value)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", errModel, err)
+		}
+		if d.Kind != Object {
+			return nil, fmt.Errorf("%w: the data model is not an object", errModel)
+		}
+		if err := d.Check(); err != nil {
+			return nil, fmt.Errorf("%w: the data model: %w", errModel, err)
+		}
+		n.Data = d
+	default:
+		return nil, fmt.Errorf("%w: Apply takes updateComponents and updateDataModel", errModel)
+	}
+	return &n, nil
+}
+
+// checkTree holds the components of s to the catalog's rules for a whole
+// surface (ui.md §5.3 step 3): at most MaxComponents; a surface with any
+// component has exactly one root (the map's key makes it unique); each
+// child id is present; there is no cycle; and no chain from a component
+// to a child is longer than MaxDepth levels. A surface with no component
+// is valid: A2UI lets an owner send them later [A2UI], and it draws
+// nothing until then.
+func (s *Surface) checkTree() error {
+	if len(s.Components) > MaxComponents {
+		return fmt.Errorf("%w: %d components", errModel, len(s.Components))
+	}
+	if len(s.Components) == 0 {
+		return nil
+	}
+	if _, ok := s.Components["root"]; !ok {
+		return fmt.Errorf("%w: no root component", errModel)
+	}
+	// levels[id] is the number of levels from id down, itself included,
+	// once known; 0 marks an id on the walk's path, which finds a cycle.
+	levels := make(map[string]int, len(s.Components))
+	var walk func(id string) (int, error)
+	walk = func(id string) (int, error) {
+		if l, seen := levels[id]; seen {
+			if l == 0 {
+				return 0, fmt.Errorf("%w: a cycle through %q", errModel, id)
+			}
+			return l, nil
+		}
+		c, ok := s.Components[id]
+		if !ok {
+			return 0, fmt.Errorf("%w: a child %q that is not there", errModel, id)
+		}
+		levels[id] = 0
+		most := 0
+		for _, child := range c.childIDs() {
+			l, err := walk(child)
+			if err != nil {
+				return 0, err
+			}
+			most = max(most, l)
+		}
+		if most+1 > MaxDepth {
+			return 0, fmt.Errorf("%w: a component tree deeper than %d", errModel, MaxDepth)
+		}
+		levels[id] = most + 1
+		return most + 1, nil
+	}
+	// The ids in order, so that the error for a bad surface is the same on
+	// every run. The walk recurses at most MaxComponents deep, as each
+	// level is another component.
+	for _, id := range slices.Sorted(maps.Keys(s.Components)) {
+		if _, err := walk(id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validID is the grammar of a surface id, a component id and an action's
+// name: 1..MaxID bytes of ASCII letters, digits and "_", not first a digit
+// (ui.md §4.1) [S13: a subset of A2UI's UAX #31 rule].
+func validID(s string) bool {
+	if s == "" || len(s) > MaxID || s[0] >= '0' && s[0] <= '9' {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; !(c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9') {
+			return false
+		}
+	}
+	return true
+}
+
+// validGroup is the grammar of mosey_group and of a Surfaces group:
+// 1..MaxGroup bytes of a-z, 0-9 and "-" (ui.md §11) [choice].
+func validGroup(s string) bool {
+	if s == "" || len(s) > MaxGroup {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; !(c == '-' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9') {
+			return false
+		}
+	}
+	return true
+}
+
+// The modifiers of a key, in the one order that the grammar takes (ui.md
+// §12).
+var keyMods = []string{"Ctrl", "Shift", "Alt", "Super"}
+
+// keyNames are the key names that are not one printable ASCII character:
+// the names of Gio's key.Name constants for the keys that are not
+// modifiers, without the prefix "Name" (ui.md §12) [choice: Gio's names,
+// so the check is a lookup]. They are spelled in ASCII, not as Gio's
+// values (Gio's NameReturn is "⏎"), so that a person or an agent can type
+// them; moseygui maps each to its key.Name.
+var keyNames = map[string]bool{
+	"LeftArrow": true, "RightArrow": true, "UpArrow": true, "DownArrow": true,
+	"Return": true, "Enter": true, "Escape": true, "Home": true, "End": true,
+	"DeleteBackward": true, "DeleteForward": true, "PageUp": true, "PageDown": true,
+	"Insert": true, "Tab": true, "Space": true, "Back": true,
+	"F1": true, "F2": true, "F3": true, "F4": true, "F5": true, "F6": true,
+	"F7": true, "F8": true, "F9": true, "F10": true, "F11": true, "F12": true,
+}
+
+// ValidKey is the key grammar of mosey_keys: *(mod "+") name, with each
+// modifier at most once and in the order Ctrl, Shift, Alt, Super; the name
+// is A-Z, 0-9, another printable ASCII character other than a space or a
+// lower-case letter (Gio names a printable key by its upper-case
+// character), or one of keyNames (ui.md §12).
+func ValidKey(k string) bool {
+	for _, m := range keyMods {
+		k, _ = strings.CutPrefix(k, m+"+")
+	}
+	if len(k) == 1 {
+		return k[0] > ' ' && k[0] < 0x7f && !(k[0] >= 'a' && k[0] <= 'z')
+	}
+	return keyNames[k]
+}

@@ -1,6 +1,8 @@
-// Package a2ui holds the two SSP objects of the UI channel (G20,
-// docs/spec/ui.md §3.1): the UI state, Surfaces, which the server sends,
-// and the UI event stream, Events, which the client sends.
+// Package a2ui is the UI model of G20 (docs/spec/ui.md §4 to §7): the
+// values, the components, catalog v1 as a Go table, the checks of an A2UI
+// JSON line, and the two SSP objects of the UI channel (ui.md §3.1): the
+// UI state, Surfaces, which the server sends, and the UI event stream,
+// Events, which the client sends.
 //
 // The UI is its own SSP instance on its own channel of the connection, not
 // a part of the terminal's, so that a key echo never waits behind a large
@@ -9,8 +11,16 @@
 // not screen, not userinput, not ssp (G20 (2)). Each type satisfies
 // ssp.State structurally.
 //
-// Slice A (ui.md §1) gives the channel only, so both objects are empty
-// for now: the only diff is the empty one, and Apply refuses any byte.
-// Slice B (ui.md §4, §6) gives them their content: the surfaces, their
-// TLV form and their diff, and the action event.
+// A program sends data from a fixed catalog, never code (PLAN §1 reason
+// 4). So every line from the session socket is hostile: CheckJSONLine
+// checks it in full against the grammar, the catalog and the bounds
+// before anything changes, and NewSurface and Surface.Apply check the
+// whole surface that results on a copy (ui.md §5.3). A surface is never
+// changed in place (ui.md §4.4, copy on write). The model is spike S13's
+// (spikes/s13-a2ui/a2ui), written again here.
+//
+// Step 22 (b) gives the model and the JSON checks. The two SSP objects
+// are still empty: the only diff is the empty one, and Apply refuses any
+// byte. Step 22 (d) gives Surfaces its TLV form and its diff, and step 22
+// (e) gives Events the action event (ui.md §4.2, §4.4, §6).
 package a2ui

@@ -567,6 +567,8 @@ out of its range. It refuses the whole diff. *Unknown* is a critical
 field or a value of a critical field that a later release can send: a
 longer critical length or an unknown hop role. It refuses only the
 record of the surface, which the client then holds as unreadable.
+A null may be anywhere in a value; `updateDataModel` reads a null at
+its path as a delete [A2UI].
 
 **Canonical.** The encoder writes every field of this document and no
 tail. What a decoder accepted re-encodes, without tails, unknown
@@ -709,7 +711,12 @@ whose name is the type.
   `mosey_label`, `mosey_keys` and `mosey_frame` (§8, §11–§13). Any other
   member of `extensions` that starts with `mosey_` is refused: mosey
   owns that prefix. Other extension members are ignored: A2UI permits
-  them [A2UI].
+  them [A2UI]. Each extension key has the id grammar of §4.1, the ASCII
+  part of A2UI's UAX #31 rule. `mosey_label` is a string of 1 to
+  `MaxString` bytes. `mosey_frame` takes only `"off"`.
+- `createSurface` names catalog v1 in `catalogId` (§7). A2UI lets a
+  surface leave `catalogId` out, but then the renderer chooses the
+  catalog. Version 1 knows only one, so the member is required.
 - A2UI v1.0 has no message that removes a component. An owner that
   wants to remove a component deletes and creates its surface, as
   A2UI says [A2UI].
@@ -732,6 +739,11 @@ proto checks each line in full before it changes anything:
    "the component tree", but does not check it]. So `MaxComponents`
    also bounds the nodes drawn outside templates. A template inside a
    template multiplies rows: the renderer bounds that in slice C.
+   The depth counts the levels of the component tree, `root` included.
+   A surface with no components is valid, because A2UI lets an owner
+   send them later [A2UI]. It draws nothing until then. A surface with
+   any component has a `root`. The tree checks apply to the surface
+   that results from the message, so each message leaves a whole tree.
 4. The limits of §15 on the connection and the session.
 5. The result: proto applies the message to a copy of the surface and
    encodes its create record. If the record is longer than
@@ -902,9 +914,25 @@ layouts need. The stage-one surfaces are a **hosts list** and a
 | 6 | `Terminal` | weight | the local layout only |
 | 7 | `Surfaces` | **group** (`""` is the default place), frame (`bar`, `line`), weight | the local layout only |
 
+- A critical property is also required: a component without it is
+  refused. It carries what the component is for.
+- The TLV index of a property is its place in its row of the table,
+  from 1. The critical properties come first, so the indexes go up in
+  each section (§4.2).
+- `justify` is one of `start`, `center`, `end` and `spaceBetween`
+  [S13]. `weight` is a number or a binding.
 - `children` is a list of ids, or a template `{componentId, path}` over
   a list in the data model [A2UI]. A template binds each row's value,
   never its position (§10).
+- An `action` is A2UI's event form only: a `name` in the id grammar of
+  §4.1, and an optional `context`. A context value is a binding
+  `{"@path": p}` or a literal. A literal is not null, and a literal
+  object has no member whose name is `@` or starts with one `@`, as
+  A2UI's `DynamicValue` says. The `functionCall` form and the event's
+  `userMessage` are refused.
+- A component has only `id`, `component` and its properties. A2UI's
+  `@catalogId`, `@accessibility` and `@metadata` are refused: catalog v1
+  has none of them.
 - An optional property with an enum value reads an unknown value as
   its default (`versioning.md` §8.2 rule 5).
 - `Terminal` and `Surfaces` are only for the local layout. proto
@@ -1177,6 +1205,7 @@ the `description` of `Button.action` and `List.children` in
   agents know; the wire does not depend on one toolkit]. The check is a
   lookup in a fixed table. moseygui maps each name to Gio's `key.Name`
   in one table.
+  Each `mod` comes at most once. The modifiers are not names.
 - **In the local layout,** the actions come from a fixed set of local
   actions, and they are checked first [G20 (9)]. The set:
   `newWindow`, `zoomIn`, `zoomOut`, `zoomReset`, `copy`, `paste`,
@@ -1459,9 +1488,13 @@ Each test name says what is true.
   `MaxUIRecords` and `MaxUIDiff`, and the client applies it.
   `TestATerminalOrSurfacesFromTheWireIsRefused`.
 - `ui/a2ui`: `FuzzCheckJSONLine`: a refused line changes no state; an
-  accepted line converts to TLV and back to the same model. The
+  accepted line converts to TLV and back to the same model (step 22 (d)
+  adds the TLV part; until then, to JSON and back). The
   checker agrees with A2UI's schemas on the test documents (a negative
-  control included, as S13 did).
+  control included, as S13 did):
+  `TestTheCheckerAgreesWithA2UIsSchemas`. The schemas' verdicts are
+  recorded once, by `internal/ui/a2ui/testdata/schema/check.py`, because
+  a JSON Schema validator in Go is not in the standard library.
 - `uisock`: `FuzzLineReader` keeps the reader's bound and framing.
 - `ui/a2ui`: `TestASurfaceAtTheLimitGoesInOneBurst` (§4.3).
 - `server`: `TestASurfaceGoesWhenItsOwnerCloses`,

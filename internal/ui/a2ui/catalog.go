@@ -1,0 +1,278 @@
+package a2ui
+
+import (
+	"encoding/json"
+	"fmt"
+)
+
+// The bounds of one surface and of every value in it (ui.md §15). Each
+// count and length from a socket line or the wire is held to one of
+// these before it becomes an int or an allocation (AGENTS.md, "Tests").
+// Each is a [choice] that is open to discussion: a check that hits one
+// refuses the input, and nothing works around it (ui.md §15).
+const (
+	// MaxID bounds a surface id or a component id, and an action's name
+	// [choice: S13].
+	MaxID = 64
+	// MaxString bounds a string or an object key in a value, and a label
+	// [choice: S13].
+	MaxString = 4096
+	// MaxPath bounds a binding path or an updateDataModel path, in its
+	// RFC 6901 text form [choice: S13].
+	MaxPath = 256
+	// MaxItems bounds the members of one array or object [choice: S13].
+	MaxItems = 1024
+	// MaxDepth bounds the nesting of a value (a scalar is 0, [] is 1), and
+	// the levels of a surface's component tree, root included [choice:
+	// S13].
+	MaxDepth = 16
+	// MaxComponents bounds the components of one surface [choice: S13].
+	MaxComponents = 512
+	// MaxGroup bounds mosey_group, and the group of a Surfaces component
+	// [choice] (ui.md §11).
+	MaxGroup = 32
+	// MaxKeys bounds the members of mosey_keys [choice] (ui.md §12).
+	MaxKeys = 16
+	// MaxSurfaces bounds the surfaces of one session [choice: S13].
+	MaxSurfaces = 64
+	// MaxSurface bounds one surface's create record body, so that one
+	// surface fits in one SSP burst [G20 (3)] (ui.md §4.3). proto holds a
+	// message to it once the TLV can encode the record (step 22 (d)).
+	MaxSurface = 16_384
+)
+
+// CatalogID names catalog v1 in A2UI JSON (ui.md §7). A2UI asks for an id
+// under a name that the author owns (agent_to_renderer.json, catalogId).
+const CatalogID = "https://github.com/danielbodart/mosey/catalog/v1"
+
+// CatalogV1 is catalog v1's number in the TLV (ui.md §4.2, §7).
+const CatalogV1 = 1
+
+// PropKind is what a property holds. A2UI's catalogs say this with JSON
+// Schema references (DynamicString, Child, ChildList, Action); mosey's
+// catalog is a Go table, and catalog.json is made from it (ui.md §7).
+type PropKind uint8
+
+const (
+	// KString is A2UI's DynamicString: a literal string or a binding.
+	KString PropKind = iota + 1
+	// KNumber is A2UI's DynamicNumber: a literal number or a binding.
+	KNumber
+	// KBool is A2UI's DynamicBoolean: a literal boolean or a binding.
+	KBool
+	// KEnum is a literal string from a fixed list.
+	KEnum
+	// KChild is A2UI's Child: one component id.
+	KChild
+	// KChildren is A2UI's ChildList: ids, or a template over a list in the
+	// data model.
+	KChildren
+	// KAction is A2UI's Action, in its event form only: catalog v1 has no
+	// functions (ui.md §7).
+	KAction
+	// KGroup is a literal group name, or "" for the default place (ui.md
+	// §11).
+	KGroup
+)
+
+// PropDef is one property of a component.
+type PropDef struct {
+	Name string
+	// Index is the property's number in the TLV (ui.md §4.2). The indexes
+	// go up in table order, and every critical property comes before
+	// every optional one, so each section's indexes are strictly
+	// increasing.
+	Index uint8
+	Kind  PropKind
+	// Critical says that a renderer that does not know the property must
+	// refuse the component (ui.md §4.2, versioning.md §8). A critical
+	// property is also required: each one carries what the component is
+	// for, so a component without it is refused.
+	Critical bool
+	// Enum is the list of a KEnum; the first value is the default, which
+	// an unknown value from the wire reads as (versioning.md §8.2 rule 5).
+	Enum []string
+	Doc  string
+}
+
+// ComponentDef is one component of the catalog.
+type ComponentDef struct {
+	Name string
+	// Code is the component's number in the TLV (ui.md §7).
+	Code uint8
+	// LocalOnly marks Terminal and Surfaces: only the local layout may
+	// hold them. proto refuses them from the socket, and the client in
+	// every surface from the wire, so no document from the far side can
+	// shape, hide or hold a frame, or show the terminal [G20 (1)] (ui.md
+	// §4.4, §7).
+	LocalOnly bool
+	Props     []PropDef
+	Doc       string
+}
+
+// The texts that catalog.json gives agents about stale actions and size
+// (ui.md §10). They are in the catalog's own descriptions, because that is
+// what an agent reads.
+const (
+	docAction = "What a press does: an event to the surface's owner. " +
+		"Bind the subject's id into the context, for example {\"plan\": {\"@path\": \"id\"}}, " +
+		"so that a press on an old view still names the subject that the user saw. " +
+		"In a list, bind the row's value, never its position."
+	docListChildren = "Ids, or a template {componentId, path} over a list in the data model. " +
+		"A template binds each row's value, never its position. " +
+		"Page large data: send the rows that show, and change them when the user scrolls."
+	docChildren = "Ids, or a template {componentId, path} over a list in the data model."
+	docWeight   = "Flex weight inside a Row or a Column."
+	docJustify  = "Main-axis arrangement."
+)
+
+// Catalog is catalog v1 (ui.md §7). It grows only when a real surface
+// needs a component (G20, reason). Column, Row, Text and Button follow
+// A2UI's basic catalog; List takes the hosts and the sessions lists of
+// stage one (ui.md §7.1); Terminal and Surfaces are for the local layout
+// only.
+var Catalog = []ComponentDef{
+	{Name: "Column", Code: 1, Doc: "Children from top to bottom.", Props: []PropDef{
+		{Name: "children", Index: 1, Kind: KChildren, Critical: true, Doc: docChildren},
+		{Name: "justify", Index: 2, Kind: KEnum, Enum: justify, Doc: docJustify},
+		{Name: "weight", Index: 3, Kind: KNumber, Doc: docWeight}}},
+	{Name: "Row", Code: 2, Doc: "Children from left to right.", Props: []PropDef{
+		{Name: "children", Index: 1, Kind: KChildren, Critical: true, Doc: docChildren},
+		{Name: "justify", Index: 2, Kind: KEnum, Enum: justify, Doc: docJustify},
+		{Name: "weight", Index: 3, Kind: KNumber, Doc: docWeight}}},
+	{Name: "Text", Code: 3, Doc: "Plain text. No Markdown, no links.", Props: []PropDef{
+		{Name: "text", Index: 1, Kind: KString, Critical: true, Doc: "The text."},
+		{Name: "variant", Index: 2, Kind: KEnum, Enum: []string{"body", "caption", "title"}, Doc: "The style."},
+		{Name: "weight", Index: 3, Kind: KNumber, Doc: docWeight}}},
+	{Name: "Button", Code: 4, Doc: "A button with one child as its label.", Props: []PropDef{
+		{Name: "child", Index: 1, Kind: KChild, Critical: true, Doc: "The label."},
+		{Name: "action", Index: 2, Kind: KAction, Critical: true, Doc: docAction},
+		{Name: "variant", Index: 3, Kind: KEnum, Enum: []string{"default", "primary", "borderless"}, Doc: "The style."},
+		{Name: "weight", Index: 4, Kind: KNumber, Doc: docWeight}}},
+	{Name: "List", Code: 5, Doc: "A vertical list that scrolls.", Props: []PropDef{
+		{Name: "children", Index: 1, Kind: KChildren, Critical: true, Doc: docListChildren},
+		{Name: "weight", Index: 2, Kind: KNumber, Doc: docWeight}}},
+	{Name: "Terminal", Code: 6, LocalOnly: true, Doc: "The local layout only: the terminal of the session's connection. " +
+		"Its cells, keys, selection and size are moseygui's, never a document's.", Props: []PropDef{
+		{Name: "weight", Index: 1, Kind: KNumber, Doc: docWeight}}},
+	{Name: "Surfaces", Code: 7, LocalOnly: true, Doc: "The local layout only: a place that shows the surfaces of one group, " +
+		"each in its frame, in the order that they were created.", Props: []PropDef{
+		{Name: "group", Index: 1, Kind: KGroup, Critical: true, Doc: "The group that this place shows; \"\" is the default place."},
+		{Name: "frame", Index: 2, Kind: KEnum, Enum: []string{"bar", "line"}, Doc: "The shape of the frames: two lines, or one."},
+		{Name: "weight", Index: 3, Kind: KNumber, Doc: docWeight}}},
+}
+
+var justify = []string{"start", "center", "end", "spaceBetween"}
+
+var (
+	byName = map[string]*ComponentDef{}
+	byCode = map[uint8]*ComponentDef{}
+)
+
+func init() {
+	for i := range Catalog {
+		c := &Catalog[i]
+		byName[c.Name] = c
+		byCode[c.Code] = c
+	}
+}
+
+// LookupComponent finds a component by its JSON name.
+func LookupComponent(name string) (*ComponentDef, bool) {
+	c, ok := byName[name]
+	return c, ok
+}
+
+// LookupCode finds a component by its TLV code.
+func LookupCode(code uint8) (*ComponentDef, bool) {
+	c, ok := byCode[code]
+	return c, ok
+}
+
+// Prop finds a property of c by its JSON name.
+func (c *ComponentDef) Prop(name string) (*PropDef, bool) {
+	for i := range c.Props {
+		if c.Props[i].Name == name {
+			return &c.Props[i], true
+		}
+	}
+	return nil, false
+}
+
+// PropByIndex finds a property of c by its TLV index.
+func (c *ComponentDef) PropByIndex(index uint8) (*PropDef, bool) {
+	for i := range c.Props {
+		if c.Props[i].Index == index {
+			return &c.Props[i], true
+		}
+	}
+	return nil, false
+}
+
+// CatalogJSON is catalog v1 as an A2UI catalog document [A2UI
+// catalog_definition.json]: a JSON Schema for each component, with the
+// kinds of its properties as references to A2UI's common_types.json. An
+// agent reads it to learn what it may send, and its descriptions carry
+// the rules of ui.md §10. docs/spec/catalog.json is this output, and a
+// test keeps it so (ui.md §7) [S13 §3.2].
+//
+// The schema is looser than CheckJSONLine where a JSON Schema cannot say
+// a rule simply, for example an Action's functionCall form, or a
+// binding's path, which CheckJSONLine holds to RFC 6901. The checker
+// refuses more than the schema; it never takes what the schema refuses.
+func CatalogJSON() []byte {
+	const common = "https://a2ui.org/specification/v1_0/common_types.json#/$defs/"
+	ref := map[PropKind]string{KString: "DynamicString", KNumber: "DynamicNumber", KBool: "DynamicBoolean",
+		KChild: "Child", KChildren: "ChildList", KAction: "Action"}
+	comps := map[string]any{}
+	var anyOf []any
+	for _, c := range Catalog {
+		props := map[string]any{"component": map[string]any{"const": c.Name}}
+		required := []string{"component"}
+		for _, p := range c.Props {
+			var s map[string]any
+			switch p.Kind {
+			case KEnum:
+				s = map[string]any{"type": "string", "enum": p.Enum}
+			case KGroup:
+				s = map[string]any{"type": "string", "pattern": fmt.Sprintf("^[a-z0-9-]{0,%d}$", MaxGroup)}
+			default:
+				s = map[string]any{"$ref": common + ref[p.Kind]}
+			}
+			s["description"] = p.Doc
+			props[p.Name] = s
+			if p.Critical {
+				required = append(required, p.Name)
+			}
+		}
+		comps[c.Name] = map[string]any{"type": "object", "description": c.Doc, "properties": props, "required": required}
+		anyOf = append(anyOf, map[string]any{"$ref": "#/components/" + c.Name})
+	}
+	doc := map[string]any{
+		"$schema":         "https://json-schema.org/draft/2020-12/schema",
+		"$id":             CatalogID + "/catalog.json",
+		"catalogId":       CatalogID,
+		"protocolVersion": Version,
+		"title":           "mosey catalog v1",
+		"instructions": "Surfaces for mosey (docs/spec/ui.md). " +
+			"Terminal and Surfaces are for the local layout only: mosey refuses them from a program. " +
+			"createSurface.metadata.extensions may hold mosey_group, mosey_label, mosey_keys and mosey_frame; " +
+			"mosey owns the prefix mosey_. There are no functions: an action is an event to the surface's owner. " +
+			"Bind the subject's id into an action's context, and in a list bind a row's value, never its position. " +
+			"Page large data: send the rows that show. One surface is at most 16 KiB in mosey's binary form. " +
+			"Write compact JSON, with no white space between tokens and no escape that JSON does not need: " +
+			"a line over 128 KiB closes the connection, even when its surface would fit.",
+		"components": comps,
+		"functions":  map[string]any{},
+		"$defs": map[string]any{
+			"anyComponent": map[string]any{"oneOf": anyOf, "discriminator": map[string]any{"propertyName": "component"}},
+			// No function: a schema that takes nothing.
+			"anyFunction": false,
+		},
+	}
+	b, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		panic(fmt.Sprint("a2ui: the catalog document: ", err)) // only maps, slices, strings and bools
+	}
+	return append(b, '\n')
+}
