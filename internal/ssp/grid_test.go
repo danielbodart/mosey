@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"net/netip"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -563,4 +564,112 @@ func TestAGridTakesOneEndpointOfEachChannelAndOneSide(t *testing.T) {
 	ui := cfg
 	ui.Channel = UI
 	NewEndpoint[*userinput.Stream, *board](c, ui, userinput.NewStream(), newBoard(""))
+}
+
+// TestAFailedTurnEndsOnlyItsOwnEndpointsRun is §9.1.4's errors rule: when
+// the UI's turn fails on a tick that the terminal's Run does, the UI's own
+// Run ends with the error, and the terminal's Run goes on with its ticks.
+// The UI's Run starts only after the failed tick, so the terminal's Run is
+// the one that did it.
+func TestAFailedTurnEndsOnlyItsOwnEndpointsRun(t *testing.T) {
+	needNetsim(t)
+	synctest.Test(t, func(t *testing.T) {
+		n := netsim.New(1)
+		defer n.Close()
+		ch, sh := n.NewHost("client"), n.NewHost("server")
+		n.Connect(ch, sh, netsim.LinkParams{Delay: 30 * time.Millisecond})
+		n.Connect(sh, ch, netsim.LinkParams{Delay: 30 * time.Millisecond})
+		cc, err := ch.Listen(clientAddr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sc, err := sh.Listen(serverAddr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cm, sm := newMuxSim(cc, serverAddr), newMuxSim(sc, clientAddr)
+		defer close(cm.done)
+		defer close(sm.done)
+		cGrid := NewGrid(cm, Client, false)
+		cTerm := NewEndpoint(muxChannel{cm, kindTerminal, cm.term},
+			Config{Role: Client, MaxPayload: maxPayload, FrameOverhead: frameOverhead, MaxRemoteBytes: boardLimit, Grid: cGrid, Channel: Terminal},
+			userinput.NewStream(), newBoard(""))
+		sTerm := NewEndpoint(muxChannel{sm, kindTerminal, sm.term},
+			Config{Role: Server, MaxPayload: maxPayload, FrameOverhead: frameOverhead, MaxRemoteBytes: userinput.MaxDiffBytes},
+			newBoard(""), userinput.NewStream())
+		// A one-byte chunk makes a diff of 1<<16 bytes that do not
+		// compress more fragments than an instruction may have (§3).
+		cUI := NewEndpoint(muxChannel{cm, kindUI, cm.ui},
+			Config{Role: Client, MaxPayload: HeaderMax + padTrailer + 1, FrameOverhead: frameOverhead, MaxRemoteBytes: boardLimit, Grid: cGrid, Channel: UI},
+			newBoard(""), newBoard(""))
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		termDone, sDone := make(chan error, 1), make(chan error, 1)
+		go func() { termDone <- cTerm.Run(ctx) }()
+		go func() { sDone <- sTerm.Run(ctx) }()
+
+		keys := userinput.NewStream()
+		typeKey := func(k string) {
+			keys.Type([]byte(k))
+			cTerm.Set(keys)
+		}
+		time.Sleep(time.Second)
+		typeKey("a")
+		big := make([]byte, 1<<16)
+		rng := rand.New(rand.NewPCG(1, 2))
+		for i := range big {
+			// Never 0xff, which board refuses.
+			big[i] = byte(rng.IntN(0xff))
+		}
+		cUI.Set(newBoard(string(big)))
+		time.Sleep(10 * chaffTick)
+
+		uiDone := make(chan error, 1)
+		go func() { uiDone <- cUI.Run(ctx) }()
+		select {
+		case err := <-uiDone:
+			if err == nil || !strings.Contains(err.Error(), "too big to send") {
+				t.Fatalf("the UI's Run ended with %v; want the error of its failed turn", err)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("the UI's Run did not end after its turn failed")
+		}
+		select {
+		case err := <-termDone:
+			t.Fatalf("the terminal's Run ended with %v when the UI's turn failed", err)
+		default:
+		}
+
+		failed := time.Now()
+		typeKey("b")
+		time.Sleep(5 * time.Second)
+		s, _ := sTerm.Remote()
+		var typed []byte
+		for _, e := range s.Since(0) {
+			typed = append(typed, e.Keys...)
+		}
+		if string(typed) != "ab" {
+			t.Errorf("the server has the keys %q; want %q", typed, "ab")
+		}
+		log := cm.sent()
+		var ticked bool
+		for _, d := range log {
+			if d.kind == kindUI {
+				t.Errorf("the client sent a UI datagram %v after it was made", d.at.Sub(failed))
+			}
+			if d.kind == kindChaff && d.at.After(failed) {
+				ticked = true
+			}
+		}
+		if !ticked {
+			t.Error("the client's grid did not tick after the UI's turn failed")
+		}
+		cancel()
+		for _, done := range []chan error{termDone, sDone} {
+			if err := <-done; !errors.Is(err, context.Canceled) {
+				t.Errorf("Run: %v", err)
+			}
+		}
+	})
 }

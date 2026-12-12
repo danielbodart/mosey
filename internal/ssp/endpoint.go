@@ -110,7 +110,9 @@ type transmission struct {
 }
 
 // NewEndpoint starts with local and remote as version 0, the empty object
-// both sides know. It keeps clones of both.
+// both sides know. It keeps clones of both. The endpoint is on its grid
+// until its Run ends, so call Run on every endpoint made: until then, the
+// other endpoints' ticks send for it (§9.1.4).
 func NewEndpoint[L State[L], R State[R]](d Datagrams, cfg Config, local L, remote R) *Endpoint[L, R] {
 	if cfg.MaxPayload <= HeaderMax+padTrailer || cfg.MaxPayload > 1<<16-1 {
 		// The top bound keeps every k a u16 (§3).

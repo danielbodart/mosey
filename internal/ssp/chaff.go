@@ -60,19 +60,19 @@ type chaffing struct {
 	// size is the sealed size of a chaff frame, and the least any datagram
 	// is padded to while chaffing: this side's chaff size (§9.1.1).
 	size int
-	// until is when the mode ends: the endpoint chaffs while now is
-	// before it.
+	// until is when the mode ends: the grid chaffs while now is before
+	// it.
 	until time.Time
 	// next is the next instant on the tick grid.
 	next time.Time
 }
 
-// active says whether the endpoint is chaffing at now.
+// active says whether the grid is chaffing at now.
 func (c *chaffing) active(now time.Time) bool {
 	return c.c != nil && now.Before(c.until)
 }
 
-// extend keeps the endpoint chaffing until at least now+linger, starting
+// extend keeps the grid chaffing until at least now+linger, starting
 // the tick grid at now if it was not chaffing, so whatever started the
 // mode goes at once, as the first key after idle does without chaff
 // (§9.1.1).

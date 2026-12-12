@@ -30,7 +30,9 @@ type State[S any] interface {
 // Datagrams is the path SSP sends over: in production a transport.Conn.
 type Datagrams interface {
 	// Send sends one payload of at most the Config's MaxPayload bytes. An
-	// error is not fatal: SSP treats the payload as lost.
+	// error is not fatal: SSP treats the payload as lost. Send must not
+	// block: on a shared grid, another endpoint's Run may call it to send
+	// a tick's datagram (§9.1.4), and a block there stalls that channel.
 	Send(payload []byte) error
 	// Recv blocks for the next payload, and returns when ctx is done. SSP
 	// keeps the payload, so it must not be reused.
