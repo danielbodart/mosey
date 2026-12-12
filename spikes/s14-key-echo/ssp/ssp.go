@@ -85,6 +85,17 @@ type Config struct {
 	// is spike S14's separate-paced design, for the UI channel's sender
 	// only; production has no such field.
 	FragmentGap time.Duration
+	// Pacer, if not nil, gives the wait before each next fragment of a
+	// transmission, one fragment at a time, in place of FragmentGap and
+	// Burst. It is spike S14's separate-ledbat design; production has no
+	// such field.
+	Pacer interface {
+		Gap(now time.Time) time.Duration
+	}
+	// OnRTT, if not nil, is called with each round-trip sample, under the
+	// endpoint's lock, so it must not call the endpoint. S14 feeds the
+	// samples of both channels to the UI channel's Pacer.
+	OnRTT func(now time.Time, rtt time.Duration)
 }
 
 // ErrProtocol is what Run's error wraps when the peer broke a rule of the

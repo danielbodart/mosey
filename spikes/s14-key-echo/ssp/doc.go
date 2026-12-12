@@ -47,6 +47,9 @@
 //   - Config.FragmentGap, when set, makes burst send one fragment per
 //     gap in place of Burst per frame interval: the separate-paced
 //     design, which only the UI channel's sender uses.
+//   - Config.Pacer, when set, asks a pacer for each gap in the same way:
+//     the separate-ledbat design. Config.OnRTT reports each round-trip
+//     sample, which that design's pacer takes from both channels.
 //
 // Everything else, the timing, chaff, padding, fragments and the window,
 // is production's, so that the spike's numbers mean something for

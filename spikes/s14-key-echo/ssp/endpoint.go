@@ -382,6 +382,9 @@ func (e *Endpoint[L, R]) receive(p []byte, now time.Time) error {
 		// [P §2.2].
 		if r := time.Duration(e.clock(now)-d.echo) * time.Microsecond; r < bogusRTT {
 			e.rtt.sample(r)
+			if e.cfg.OnRTT != nil {
+				e.cfg.OnRTT(now, r) // S14: Config.OnRTT
+			}
 		}
 	}
 	if d.ack > e.acked {
@@ -598,6 +601,10 @@ func (e *Endpoint[L, R]) burst(now time.Time) {
 	if e.cfg.FragmentGap > 0 {
 		// S14: separate-paced spreads the fragments out (Config.FragmentGap).
 		n, interval = 1, e.cfg.FragmentGap
+	}
+	if e.cfg.Pacer != nil {
+		// S14: separate-ledbat asks its pacer (Config.Pacer).
+		n, interval = 1, e.cfg.Pacer.Gap(now)
 	}
 	end := min(e.tx.next+n, in.count)
 	for i := e.tx.next; i < end; i++ {
