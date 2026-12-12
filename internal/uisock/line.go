@@ -41,9 +41,12 @@ var (
 )
 
 // Refused says whether err is a refusal of a line, which proto answers
-// with an error line, rather than an error of the connection itself.
+// with an error line, rather than an error of the connection itself. A
+// partial line at EOF is one: the peer closed only its write side, and
+// ui.md §5.3 answers it while the socket still takes a line.
 func Refused(err error) bool {
-	return errors.Is(err, ErrInvalid) || errors.Is(err, ErrUnsupported) || errors.Is(err, ErrTooLong)
+	return errors.Is(err, ErrInvalid) || errors.Is(err, ErrUnsupported) || errors.Is(err, ErrTooLong) ||
+		errors.Is(err, io.ErrUnexpectedEOF)
 }
 
 // LineReader reads the session socket's lines, each at most MaxUILine

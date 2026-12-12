@@ -101,6 +101,26 @@ func TestAHandupWithNoClientNests(t *testing.T) {
 	}
 }
 
+// halfClosed is a connection whose peer wrote in and then closed its
+// write side: reads end in EOF, and writes still go to out.
+type halfClosed struct {
+	io.Reader
+	out strings.Builder
+}
+
+func (h *halfClosed) Write(b []byte) (int, error) { return h.out.Write(b) }
+func (h *halfClosed) Close() error                { return nil }
+
+// ui.md §5.3: a partial line at EOF is a framing error, answered with an
+// error line, because the socket still takes one.
+func TestAPartialLineAtEOFIsAnsweredWithAnErrorLine(t *testing.T) {
+	c := &halfClosed{Reader: strings.NewReader(`{"version":"1.0"`)}
+	(&Session{Log: discardLog()}).serveUI(c, ipc.OriginUser)
+	if got, want := c.out.String(), `{"version":"1.0","error":{"code":"invalid","surfaceId":"","message":"invalid message"}}`+"\n"; got != want {
+		t.Errorf("the answer is %q", got)
+	}
+}
+
 // jump.md §11.1: proto serves MaxUIConns connections at once and closes
 // any more at once, unanswered.
 func TestProtoClosesASessionSocketConnectionPastMaxUIConns(t *testing.T) {

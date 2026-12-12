@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
 	"testing/iotest"
+	"unicode/utf8"
 )
 
 // The line reader takes a line of MaxUILine bytes with its LF, and
@@ -99,6 +101,15 @@ func TestTheErrorLineIsTheSpecsLine(t *testing.T) {
 		if b, merr := MarshalError(code, "", text); merr != nil || string(b) != want {
 			t.Errorf("%v: %s, %v", err, b, merr)
 		}
+	}
+	// Each error that ErrorFor maps is one that proto answers.
+	for _, err := range []error{ErrUnsupported, ErrTooLong, ErrInvalid, io.ErrUnexpectedEOF} {
+		if !Refused(fmt.Errorf("reading: %w", err)) {
+			t.Errorf("%v is not Refused", err)
+		}
+	}
+	if Refused(io.EOF) {
+		t.Errorf("a clean end is Refused")
 	}
 	b, err := MarshalError(CodeLimit, "s<1>", "too many surfaces")
 	if want := `{"version":"1.0","error":{"code":"limit","surfaceId":"s<1>","message":"too many surfaces"}}` + "\n"; err != nil || string(b) != want {
@@ -204,9 +215,34 @@ func FuzzLineReader(f *testing.F) {
 	})
 }
 
+// referenceEnvelope is ParseEnvelope's rule written another way, with
+// encoding/json's map decoding for the top level: the fuzz target checks
+// that the two agree on every line.
+func referenceEnvelope(line []byte) (Envelope, bool) {
+	b, ok := bytes.CutSuffix(line, []byte{'\n'})
+	if len(line) > MaxUILine || !ok || bytes.IndexByte(b, '\n') >= 0 || !utf8.Valid(b) || noDuplicates(b) != nil {
+		return Envelope{}, false
+	}
+	var m map[string]json.RawMessage
+	if json.Unmarshal(b, &m) != nil || len(m) != 2 {
+		return Envelope{}, false
+	}
+	var version string
+	if json.Unmarshal(m["version"], &version) != nil || version != Version {
+		return Envelope{}, false
+	}
+	for name, body := range m {
+		if name != "version" && name != "" {
+			return Envelope{Type: name, Body: body}, true
+		}
+	}
+	return Envelope{}, false
+}
+
 // FuzzParseEnvelope: a refused line changes no state, here the line and
 // the envelope given back; an accepted one has no duplicate member, and
-// its body is valid JSON that is in the line.
+// its body is valid JSON that is in the line; and ParseEnvelope agrees
+// with referenceEnvelope on what it accepts and what it gives back.
 func FuzzParseEnvelope(f *testing.F) {
 	f.Add([]byte(`{"version":"1.0","mosey_handup":{"destination":"B"}}` + "\n"))
 	f.Add([]byte(`{"createSurface":{"a":[1,{"b":null}]},"version":"1.0"}` + "\n"))
@@ -216,6 +252,9 @@ func FuzzParseEnvelope(f *testing.F) {
 		e, err := ParseEnvelope(line)
 		if !bytes.Equal(line, before) {
 			t.Fatalf("ParseEnvelope changed its input")
+		}
+		if ref, ok := referenceEnvelope(before); ok != (err == nil) || ref.Type != e.Type || !bytes.Equal(ref.Body, e.Body) {
+			t.Fatalf("%q: ParseEnvelope gave %q %s, %v; the reference %q %s, %v", line, e.Type, e.Body, err, ref.Type, ref.Body, ok)
 		}
 		if err != nil {
 			if e.Type != "" || e.Body != nil {
