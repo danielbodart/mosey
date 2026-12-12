@@ -17,7 +17,7 @@ func str(s string) Value     { return Value{Kind: String, S: s} }
 // sampleValues has one of each tag and the edges of each bound.
 func sampleValues() []Value {
 	nested := num(1)
-	for range MaxDepth - 1 {
+	for range MaxDepth {
 		nested = arr(nested)
 	}
 	items := make([]Value, MaxItems)
@@ -163,22 +163,30 @@ func TestAStringOverMaxStringIsRefusedBeforeItIsRead(t *testing.T) {
 }
 
 func TestAValueDeeperThanMaxDepthIsRefused(t *testing.T) {
-	ok := bytes.Repeat([]byte{tagArray, 1}, MaxDepth-1)
-	ok = append(ok, tagNull)
-	r := NewReader(ok)
-	r.Value()
-	r.End()
-	if err := r.Err(); err != nil {
-		t.Fatalf("a value of %d levels: %v", MaxDepth, err)
+	// MaxDepth arrays around a scalar, and MaxDepth arrays with an
+	// empty one innermost, are the most that nest.
+	for _, ok := range [][]byte{
+		append(bytes.Repeat([]byte{tagArray, 1}, MaxDepth), tagNull),
+		append(bytes.Repeat([]byte{tagArray, 1}, MaxDepth-1), tagArray, 0),
+	} {
+		r := NewReader(ok)
+		r.Value()
+		r.End()
+		if err := r.Err(); err != nil {
+			t.Fatalf("%d nested arrays: %v", MaxDepth, err)
+		}
 	}
-	deep := append(bytes.Repeat([]byte{tagArray, 1}, MaxDepth), tagNull)
-	refused(t, deep, ErrMalformed)
+	refused(t, append(bytes.Repeat([]byte{tagArray, 1}, MaxDepth), tagArray, 0), ErrMalformed)
+	refused(t, append(bytes.Repeat([]byte{tagArray, 1}, MaxDepth), tagObject, 0), ErrMalformed)
 	v := Value{}
 	for range MaxDepth {
 		v = arr(v)
 	}
-	if v.Check() == nil {
-		t.Fatalf("Check took a value of %d levels", MaxDepth+1)
+	if err := v.Check(); err != nil {
+		t.Fatalf("Check refused %d nested arrays around a scalar: %v", MaxDepth, err)
+	}
+	if arr(v).Check() == nil {
+		t.Fatalf("Check took %d nested arrays", MaxDepth+1)
 	}
 }
 

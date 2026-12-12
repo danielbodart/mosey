@@ -554,9 +554,9 @@ integer within ±2^53 is an int, never a float. NaN and infinity are
 refused. Every varint is minimal. A string has no C0 control other than
 TAB and LF [choice: they draw nothing, and the rule bounds the JSON
 form, §15]. The value tags are closed: an unknown tag is malformed.
-A value nests at most `MaxDepth` levels: a scalar or an empty array or
-object is one level, and each array or object around it adds one. The
-JSON checks of §5.3 count the same way. The bounds of a value
+At most `MaxDepth` arrays and objects nest one inside another in a
+value. A scalar adds no level. This is S13's count. The JSON checks of
+§5.3 count the same way. The bounds of a value
 (`MaxString`, `MaxItems`, `MaxDepth`) are constants of `ui/tlv`,
 because it reads the values from the wire and imports nothing.
 

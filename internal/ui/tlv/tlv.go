@@ -19,9 +19,9 @@ const (
 	// MaxItems is the most elements in one array or members in one
 	// object.
 	MaxItems = 1024
-	// MaxDepth is the most levels a value nests: a scalar or an empty
-	// container is one level, and each array or object around it adds
-	// one.
+	// MaxDepth is the most arrays and objects that nest one inside
+	// another in a value. A scalar adds no level. This is S13's count,
+	// and the JSON checks of ui.md §5.3 count the same way.
 	MaxDepth = 16
 )
 
@@ -359,11 +359,13 @@ func (v Value) Equal(o Value) bool {
 // §15): the bounds, finite numbers, the text rule for strings and keys,
 // and object keys sorted and unique. An encoder checks a value it did
 // not read from the wire with it, so that what it writes decodes.
-func (v Value) Check() error { return v.check(1) }
+func (v Value) Check() error { return v.check(0) }
 
+// check holds v to the rules. depth is the number of arrays and objects
+// around v.
 func (v Value) check(depth int) error {
-	if depth > MaxDepth {
-		return fmt.Errorf("checking a value: nested deeper than %d", MaxDepth)
+	if (v.Kind == Array || v.Kind == Object) && depth >= MaxDepth {
+		return fmt.Errorf("checking a value: more than %d arrays or objects nested", MaxDepth)
 	}
 	switch v.Kind {
 	case Null, Bool:
@@ -439,6 +441,12 @@ func AppendValue(b []byte, v Value) []byte {
 	}
 }
 
+// startCap is the most elements that the reader reserves for an array
+// or object before it reads them. The bytes left bound a count, but all
+// the nested levels share those bytes. So a reservation of the whole
+// count at each level could take far more memory than the input.
+const startCap = 16
+
 // isSafeInt says whether the wire carries n as an int: a whole number
 // within ±2^53 (ui.md §4.2).
 func isSafeInt(n float64) bool { return n == math.Trunc(n) && math.Abs(n) <= maxSafeInt }
@@ -447,13 +455,11 @@ func isSafeInt(n float64) bool { return n == math.Trunc(n) && math.Abs(n) <= max
 // every count and length against its bound and the bytes left, the
 // depth before each level so that no input can recurse further, and the
 // canonical form, so that what is accepted re-encodes to the same bytes.
-func (r *Reader) Value() Value { return r.value(1) }
+func (r *Reader) Value() Value { return r.value(0) }
 
+// value reads one value. depth is the number of arrays and objects
+// around it.
 func (r *Reader) value(depth int) Value {
-	if depth > MaxDepth {
-		r.malformed("a value nested deeper than %d", MaxDepth)
-		return Value{}
-	}
 	switch tag := r.Byte(); tag {
 	case tagNull:
 		return Value{}
@@ -486,8 +492,12 @@ func (r *Reader) value(depth int) Value {
 		}
 		return Value{Kind: String, S: s}
 	case tagArray:
+		if depth >= MaxDepth {
+			r.malformed("more than %d arrays or objects nested", MaxDepth)
+			return Value{}
+		}
 		n := r.Count(MaxItems)
-		a := make([]Value, 0, n)
+		a := make([]Value, 0, min(n, startCap))
 		for range n {
 			e := r.value(depth + 1)
 			if r.err != nil {
@@ -497,8 +507,12 @@ func (r *Reader) value(depth int) Value {
 		}
 		return Value{Kind: Array, A: a}
 	case tagObject:
+		if depth >= MaxDepth {
+			r.malformed("more than %d arrays or objects nested", MaxDepth)
+			return Value{}
+		}
 		n := r.Count(MaxItems)
-		o := make([]Member, 0, n)
+		o := make([]Member, 0, min(n, startCap))
 		for i := range n {
 			k := r.Text(MaxString)
 			if r.err == nil && i > 0 && o[i-1].K >= k {
