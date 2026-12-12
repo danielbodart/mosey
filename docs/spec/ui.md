@@ -345,11 +345,13 @@ jump" in 3 runs of 8, with every difference under 1 ms. So:
    time grain of netsim's traces [D: Dan, 2026-12-12]. Some
    percentiles do not move between seed sets, and a noise of 0 ms
    would fail on any change.
-3. **Outage keys stay out,** as in S14 [S14 §4, review F3]: a key
-   typed while netsim's outage window is open, by the time it was
-   typed. They dominate p95 and p99 on `train` and the gate profiles
-   and would hide a real change. The test reports them in a column of
-   their own.
+3. **Outage keys stay out,** as in S14 [S14 §4.6, review F3]: a key
+   typed from 2 s before an outage of at least 1 s until its end, by
+   the time it was typed. They dominate p95 and p99 on `train` and the
+   gate profiles and would hide a real change. The test reports them
+   in a column of their own. A key typed just before an outage waits
+   for all of it. Without the 2 s, the p99 noise was 7.4 s on `train`
+   and 15.6 s on `train-1mbit` [M: step 21 (d), 2026-12-12].
 
 **Two classes of case:**
 
@@ -382,8 +384,37 @@ UI that Dan uses on a train. In S14, a fixed pace failed on links slower
 than its rate, and a delay-based pacer was complex and weak on LTE and
 after a roam [S14 §7].
 
-Results [M]: to record in step 21 (d) (runs 1 and 2) and step 22 (i)
-(runs 3 and 4).
+**Results, runs 1 and 2** [M: step 21 (d), 2026-12-12]. Command:
+`MOSEY_MEASURE_GATE=1 go test -count=1 -run TestMeasureTheGateNoise
+./internal/e2e`. It took 12 s on 24 CPUs.
+
+- Scale: a seed set is 4 seeds of 400 keys each. Set *i* is seeds
+  4*i*+1 to 4*i*+4. The noise uses sets 0 to 39 as 20 pairs. The test
+  runs runs 1 and 2 on set 0, at the same scale as the noise.
+- Times are in ms, p50 / p95 / p99, with the outage keys left out.
+- "Run 2" is the record that the second class compares against.
+  `gateRecords` in `internal/e2e/gate_test.go` holds the same values.
+
+| profile | noise | run 1, set 0 | run 2, set 0 | outage keys, set 0 (of 1,600) | outage keys, run 1, 40 sets (of 64,000) |
+|---|---|---|---|---|---|
+| `lan` | 1.6 / 2.3 / 5.5 | 29.7 / 39.7 / 40.5 | 28.2 / 39.5 / 40.5 | 0 | 0 |
+| `hotel-wifi` | 52.9 / 69.8 / 101.1 | 219.0 / 702.7 / 948.5 | 211.3 / 744.2 / 988.2 | 0 | 1,238 |
+| `train` | 155.3 / 164.6 / 223.4 | 842.0 / 1,883.8 / 2,322.9 | 824.8 / 1,994.1 / 2,474.5 | 138 | 5,686 |
+| `hsr` | 25.1 / 44.2 / 236.4 | 638.3 / 917.5 / 1,020.5 | 640.1 / 950.6 / 1,148.6 | 26 | 3,611 |
+| `lte-driving` | 1.5 / 7.0 / 369.5 | 94.5 / 119.4 / 218.2 | 93.7 / 119.0 / 206.1 | 0 | 0 |
+| `train-1mbit` | 157.6 / 244.7 / 465.7 | 858.7 / 1,969.1 / 2,451.1 | 925.9 / 2,036.4 / 2,573.8 | 138 | 5,686 |
+| `train-256k` | 163.4 / 257.6 / 309.2 | 928.6 / 1,996.8 / 2,444.1 | 916.8 / 1,980.4 / 2,417.3 | 138 | 5,689 |
+
+- A run is not exactly the same each time on the same seeds: the
+  goroutines' order in the bubble changes. Over 8 invocations, run 1
+  on set 0 on `lan` was 28.2 to 30.5 ms at p50 and 40.5 to 43.3 ms at
+  p99. So the noise record is itself a sample, and the "close" band
+  takes the rest.
+- 8 runs of the test passed. 6 cases of 56 were close: `train` 3
+  times (run 2 slower at p95 by 191 to 271 ms), `lan`, `hotel-wifi`
+  and `lte-driving` once each. None was a big jump.
+
+Runs 3 and 4: to record in step 22 (i).
 
 ---
 

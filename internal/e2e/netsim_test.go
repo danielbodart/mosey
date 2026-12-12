@@ -314,7 +314,9 @@ func newSimNetSeeded(t *testing.T, p netsim.Profile, seed uint64) *simNet {
 		t.Fatal(err)
 	}
 	p.Setup(n, ch, sh, cc)
-	return newSimNetOver(t, n, sh, cc, sc, serverAddr)
+	sn := newSimNetOver(t, n, sh, cc, sc, serverAddr)
+	sn.links = []*netsim.Link{n.Link(ch, sh), n.Link(sh, ch)}
+	return sn
 }
 
 // newSimNetOver is newSimNet on sockets the caller has made: the client's
