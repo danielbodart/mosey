@@ -56,9 +56,13 @@ run = "go test ./..."
 # release stays static (D1). Tests that run a sandboxed copy of the test
 # binary skip under -race (internal/server's raceEnabled), and the sandbox's
 # own tests skip in a cgo build, so kill-soak, not this, covers those.
+# The race detector makes the e2e package's virtual-time tests (the
+# latency gate, ui.md §3.9) cost several times their CPU: it took 571 s
+# before gate run 3, near go test's default limit of 10 minutes for one
+# package. The limit is not a target, so it is set wide.
 [tasks.race]
 description = "go test -race, every package (needs cgo and a C compiler: CI's race job)"
-run = "CGO_ENABLED=1 go test -race ./..."
+run = "CGO_ENABLED=1 go test -race -timeout 30m ./..."
 
 [tasks.test-slow]
 description = "The tests that wait in real time (an abandoned session's 30 s credential), skipped by test"
