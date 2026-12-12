@@ -25,6 +25,20 @@ func (s *Session) UIConn(c io.ReadWriteCloser, origin ipc.Origin) {
 	s.takeUIConn(c, uiListener{kind: origin})
 }
 
+// UIStats is the attached client's UI endpoint's view of the path, and
+// false while no client that carries ui is attached. The latency gate
+// reads it at each echo the server makes: an echo made while Fragmented
+// is S14's in-flight key (ui.md §3.9).
+func (s *Session) UIStats() (ssp.Stats, bool) {
+	s.init()
+	s.ui.mu.Lock()
+	defer s.ui.mu.Unlock()
+	if s.ui.ep == nil {
+		return ssp.Stats{}, false
+	}
+	return s.ui.ep.Stats(), true
+}
+
 // takeUIConn serves c, a connection on the listener l. Slice D's origin
 // listeners come in here too, with their id (ui.md §14.2).
 func (s *Session) takeUIConn(c io.ReadWriteCloser, l uiListener) {

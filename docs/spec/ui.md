@@ -332,13 +332,39 @@ runs:
 3. **terminal + UI** (from slice B): a test owner on the session socket
    makes S14's surface changes: progress, list and large [S14 §4.4].
 4. **a hostile owner** (from slice B): a test owner changes most of a
-   surface of `MaxSurface` bytes in each message, as fast as proto
-   takes the messages.
+   surface of `MaxSurface` bytes in each message, one message each
+   10 ms.
+
+**The test owner** (step 22 (i)) is in `gateowner_test.go` in
+`internal/e2e`. It writes A2UI JSON lines on a connection that proto
+serves as one of the session's own (`user`). Any line that proto
+answers fails the test, so each message counts.
+
+- Run 3 makes three surfaces on one connection, and changes each at
+  S14's pace, all at the same time: progress (a string at `/p`) each
+  200 ms; a list of 40 rows, all of them new, each 2 s; and a whole
+  large surface each 10 s [S14 §4.4]. S14 ran each workload alone, to
+  show its cost. The gate only looks for a change, so one run holds
+  all three [D: step 22 (i)].
+- The large and the hostile surface have a create record body of
+  exactly `MaxSurface` bytes, with the hop that proto gives. Their data
+  is four strings of random printable ASCII; a change sends new strings
+  of the same lengths, at `/d`. The 40 rows take 4,080 bytes, near
+  S14's 4,096 [M: `TestTheGateOwnersSurfacesHaveS14sSizes`].
+- **Run 4 sends each 10 ms, as S14's hostile owner did** [S14 §4.4].
+  The first text of this section said "as fast as proto takes the
+  messages". That cannot run in a `synctest` bubble: proto takes a line
+  in no virtual time, so an owner that never waits stops the clock.
+  10 ms is faster than SSP's 20 ms frame floor, so each frame that the
+  server sends still finds a new change.
 
 **The measure:** p50, p95 and p99 of key to echo, for each run and
 profile. For runs 3 and 4 also the in-flight keys: the keys whose echo
 the server made while a multi-fragment UI instruction was not acked
-[S14 §4.6].
+[S14 §4.6]. The test's program asks proto at each print that echoes
+keys: `server.Session.UIStats` gives the UI endpoint's `ssp.Stats`, and
+its `Fragmented` says that the newest instruction has more than one
+fragment and is unacked (the hold of `ssp.md` §6.3).
 
 **The gate observes. It is not a target** (Dan, 2026-12-12). It
 exists to catch an unexpected change in key echo. A change that a
@@ -445,7 +471,41 @@ after a roam [S14 §7].
   353 ms). The worst difference was 1.21 times the tolerance. None
   was a big jump.
 
-Runs 3 and 4: to record in step 22 (i).
+**Results, runs 3 and 4** [M: step 22 (i), 2026-12-12]. The same
+command, once. The noise and the run 2 records above stay as they were:
+the keys, the seeds and the typist did not change. Only the run 3 and
+run 4 values of that run became records. Times are in ms, p50 / p95 /
+p99, on set 0, with the outage keys left out. "Run 1" is the same
+invocation's, for the cost. In-flight keys are of all 1,600 keys.
+
+| profile | run 1, set 0 | run 3, set 0 | run 4, set 0 | in-flight keys, runs 3 and 4 |
+|---|---|---|---|---|
+| `lan` | 29.9 / 39.7 / 41.0 | 28.3 / 39.5 / 40.7 | 19.1 / 28.2 / 34.1 | 34, 1,600 |
+| `hotel-wifi` | 234.7 / 726.0 / 999.6 | 231.8 / 735.0 / 922.3 | 376.1 / 858.8 / 1,071.9 | 212, 1,065 |
+| `train` | 826.0 / 1,900.3 / 2,367.4 | 836.2 / 2,017.9 / 2,578.0 | 1,139.7 / 2,274.5 / 2,758.2 | 508, 882 |
+| `hsr` | 630.7 / 930.1 / 1,081.3 | 650.1 / 930.9 / 1,096.4 | 676.6 / 967.8 / 1,121.2 | 415, 1,208 |
+| `lte-driving` | 94.5 / 116.7 / 141.9 | 94.6 / 116.6 / 146.9 | 94.8 / 119.2 / 169.0 | 85, 1,498 |
+| `train-1mbit` | 865.2 / 1,964.6 / 2,580.6 | 956.1 / 2,038.5 / 2,511.0 | 1,138.4 / 2,133.9 / 2,540.8 | 556, 979 |
+| `train-256k` | 955.5 / 2,186.1 / 2,601.7 | 1,137.2 / 2,440.3 / 3,042.5 | 1,827.8 / 3,006.4 / 3,421.1 | 646, 1,396 |
+
+- **Run 3** costs nothing on the profiles of the first class: in 12
+  runs of the test it stayed within 1.51 times the tolerance of run 1.
+  On `train-256k` it costs about 180 / 250 / 440 ms, the cost of a
+  list at 256 kbit/s that S14 saw [S14 §7.2]. On `train-1mbit` and
+  `lte-driving` its cost is within the noise.
+- **Run 4** costs on every profile but `lan`: from +0.3 / +2.5 / +27 ms
+  on `lte-driving` to +870 / +820 / +820 ms on `train-256k`. On `lan`
+  key echo is faster with a hostile owner, by about 11 / 11 / 7 ms.
+  The cause is not studied; it is a point for Dan.
+- Almost every key of run 4 on `lan` is in flight: a new change always
+  waits there. On the slower profiles fewer are, because outages and
+  queues hold the keys too.
+- The gate now takes about 18 s on 24 CPUs, against under 1 s for runs
+  1 and 2. Most of it is run 4: proto checks 100 lines of 16 KiB each
+  virtual second.
+- 12 runs of the test passed. 19 cases of 252 were close. The worst was
+  1.61 times the tolerance (`train`, run 2 faster at p99 by 472 ms).
+  None was a big jump.
 
 ---
 

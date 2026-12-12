@@ -450,7 +450,9 @@ protocol), `Set(local)`, `Remote()`, `Acked()` (the acknowledged local
 version, for the client's input flow control, `ssp.md` §10.1),
 `RemoteChanged()`, `AckedChanged()` (signalled when the peer acknowledges
 a newer local version, which proto's hold waits on, `screen.md` §2.5),
-`Stats()`.
+`Stats()` (its `Fragmented` says that the newest instruction has more
+than one fragment and is unacknowledged, the hold of `ssp.md` §6.3; the
+latency gate counts in-flight keys by it, `ui.md` §3.9).
 
 **channel.** `NewMux(d, Config{Role, Accept, Log})` over a `Datagrams`
 (`SendChannel`, `RecvChannel`, `MaxPayload`, which `*transport.Conn`
@@ -501,6 +503,8 @@ same connection, over `Conn.SendUI` and `Conn.RecvUI` (`transport.md`
 client's end, with `*a2ui.Events` as its local object, when the
 connection negotiated `ui`. On each side, the UI's endpoint and the
 terminal's share one chaff grid from `internal/ssp` (`ssp.md` §9.1).
+`server.Session.UIStats` gives the `Stats` of the attached client's UI
+endpoint, for the latency gate (`ui.md` §3.9).
 
 **userinput.** `*Stream` is an `ssp.State[*Stream]`: `Type`, `Resize`,
 `Len`, `Since(n)`, and `EncodedSince(n)`, the pending input the client

@@ -21,6 +21,7 @@ import (
 	"github.com/danielbodart/mosey/internal/client"
 	"github.com/danielbodart/mosey/internal/predict"
 	"github.com/danielbodart/mosey/internal/screen"
+	"github.com/danielbodart/mosey/internal/server"
 	"github.com/danielbodart/mosey/internal/testkit/netsim"
 )
 
@@ -28,7 +29,7 @@ import (
 // real client and server over netsim, in synctest, and measures each
 // key's time from the client's read to the first screen at the client
 // that counts it, without prediction [S14 §4.6]. Runs 1 and 2 are slice
-// A's; runs 3 and 4 come with slice B.
+// A's; runs 3 and 4, with a test owner on the session socket, slice B's.
 //
 // The gate observes; it is not a target (Dan, 2026-12-12). Its tolerance
 // is the noise of run 1, measured once over 20 pairs of seed sets by
@@ -74,29 +75,33 @@ type gateRecord struct {
 	// noise is the largest difference of run 1 between the two seed
 	// sets of a pair, over gateNoisePairs pairs.
 	noise percentiles
-	// run2 is run 2 on set 0. The gate compares run 2 with it on the
-	// profiles of the second class, "known cost, recorded".
-	run2 percentiles
+	// run2, run3 and run4 are runs 2, 3 and 4 on set 0. The gate
+	// compares a run with its record on the profiles where it is of the
+	// second class, "known cost, recorded": runs 2 and 3 on the gate
+	// profiles and lte-driving, run 4 on every profile (ui.md §3.9).
+	run2, run3, run4 percentiles
 }
 
 // gateRecords are ui.md §3.9's [M] records, made by
 // MOSEY_MEASURE_GATE=1 go test -run TestMeasureTheGateNoise ./internal/e2e
-// on 2026-12-12. A commit that expects a change in key echo updates them
-// and ui.md §3.9 together, and says why.
+// on 2026-12-12: the noise and run 2 in step 21 (d), runs 3 and 4 in
+// step 22 (i), which kept the noise as it was. A commit that expects a
+// change in key echo updates them and ui.md §3.9 together, and says why.
 var gateRecords = map[string]gateRecord{
-	"lan":         {noise: percentiles{1449 * time.Microsecond, 2082 * time.Microsecond, 5554 * time.Microsecond}, run2: percentiles{29988 * time.Microsecond, 40133 * time.Microsecond, 44007 * time.Microsecond}},
-	"hotel-wifi":  {noise: percentiles{56970 * time.Microsecond, 96066 * time.Microsecond, 98110 * time.Microsecond}, run2: percentiles{213222 * time.Microsecond, 735769 * time.Microsecond, 930204 * time.Microsecond}},
-	"train":       {noise: percentiles{173120 * time.Microsecond, 288746 * time.Microsecond, 294329 * time.Microsecond}, run2: percentiles{838160 * time.Microsecond, 2003329 * time.Microsecond, 2505886 * time.Microsecond}},
-	"hsr":         {noise: percentiles{19215 * time.Microsecond, 49630 * time.Microsecond, 127991 * time.Microsecond}, run2: percentiles{635938 * time.Microsecond, 924907 * time.Microsecond, 1047870 * time.Microsecond}},
-	"lte-driving": {noise: percentiles{1912 * time.Microsecond, 4761 * time.Microsecond, 38204 * time.Microsecond}, run2: percentiles{93476 * time.Microsecond, 116585 * time.Microsecond, 142959 * time.Microsecond}},
-	"train-1mbit": {noise: percentiles{158255 * time.Microsecond, 287938 * time.Microsecond, 380783 * time.Microsecond}, run2: percentiles{886855 * time.Microsecond, 1862788 * time.Microsecond, 2429073 * time.Microsecond}},
-	"train-256k":  {noise: percentiles{191960 * time.Microsecond, 206469 * time.Microsecond, 312795 * time.Microsecond}, run2: percentiles{985695 * time.Microsecond, 2099033 * time.Microsecond, 2783202 * time.Microsecond}},
+	"lan":         {noise: percentiles{1449 * time.Microsecond, 2082 * time.Microsecond, 5554 * time.Microsecond}, run2: percentiles{29988 * time.Microsecond, 40133 * time.Microsecond, 44007 * time.Microsecond}, run3: percentiles{28253 * time.Microsecond, 39490 * time.Microsecond, 40689 * time.Microsecond}, run4: percentiles{19136 * time.Microsecond, 28196 * time.Microsecond, 34050 * time.Microsecond}},
+	"hotel-wifi":  {noise: percentiles{56970 * time.Microsecond, 96066 * time.Microsecond, 98110 * time.Microsecond}, run2: percentiles{213222 * time.Microsecond, 735769 * time.Microsecond, 930204 * time.Microsecond}, run3: percentiles{231781 * time.Microsecond, 735043 * time.Microsecond, 922266 * time.Microsecond}, run4: percentiles{376082 * time.Microsecond, 858827 * time.Microsecond, 1071866 * time.Microsecond}},
+	"train":       {noise: percentiles{173120 * time.Microsecond, 288746 * time.Microsecond, 294329 * time.Microsecond}, run2: percentiles{838160 * time.Microsecond, 2003329 * time.Microsecond, 2505886 * time.Microsecond}, run3: percentiles{836249 * time.Microsecond, 2017936 * time.Microsecond, 2578046 * time.Microsecond}, run4: percentiles{1139650 * time.Microsecond, 2274502 * time.Microsecond, 2758179 * time.Microsecond}},
+	"hsr":         {noise: percentiles{19215 * time.Microsecond, 49630 * time.Microsecond, 127991 * time.Microsecond}, run2: percentiles{635938 * time.Microsecond, 924907 * time.Microsecond, 1047870 * time.Microsecond}, run3: percentiles{650109 * time.Microsecond, 930917 * time.Microsecond, 1096404 * time.Microsecond}, run4: percentiles{676584 * time.Microsecond, 967775 * time.Microsecond, 1121236 * time.Microsecond}},
+	"lte-driving": {noise: percentiles{1912 * time.Microsecond, 4761 * time.Microsecond, 38204 * time.Microsecond}, run2: percentiles{93476 * time.Microsecond, 116585 * time.Microsecond, 142959 * time.Microsecond}, run3: percentiles{94635 * time.Microsecond, 116585 * time.Microsecond, 146857 * time.Microsecond}, run4: percentiles{94774 * time.Microsecond, 119198 * time.Microsecond, 169025 * time.Microsecond}},
+	"train-1mbit": {noise: percentiles{158255 * time.Microsecond, 287938 * time.Microsecond, 380783 * time.Microsecond}, run2: percentiles{886855 * time.Microsecond, 1862788 * time.Microsecond, 2429073 * time.Microsecond}, run3: percentiles{956118 * time.Microsecond, 2038453 * time.Microsecond, 2510970 * time.Microsecond}, run4: percentiles{1138430 * time.Microsecond, 2133925 * time.Microsecond, 2540759 * time.Microsecond}},
+	"train-256k":  {noise: percentiles{191960 * time.Microsecond, 206469 * time.Microsecond, 312795 * time.Microsecond}, run2: percentiles{985695 * time.Microsecond, 2099033 * time.Microsecond, 2783202 * time.Microsecond}, run3: percentiles{1137233 * time.Microsecond, 2440340 * time.Microsecond, 3042478 * time.Microsecond}, run4: percentiles{1827832 * time.Microsecond, 3006380 * time.Microsecond, 3421103 * time.Microsecond}},
 }
 
 // knownCost is the second class of ui.md §3.9, "known cost, recorded":
-// the gate profiles and lte-driving, whose links have a capacity. Run 2
-// is compared with its record there. On the other profiles (the first
-// class, "no change expected") it is compared with run 1.
+// the gate profiles and lte-driving, whose links have a capacity. Runs 2
+// and 3 are compared with their records there. On the other profiles
+// (the first class, "no change expected") they are compared with run 1.
+// Run 4, a hostile owner, is of the second class everywhere.
 func knownCost(profile string) bool {
 	return strings.HasPrefix(profile, "lte-driving") || strings.HasPrefix(profile, "train-")
 }
@@ -108,19 +113,30 @@ func gateProfiles() []netsim.Profile {
 }
 
 // gateSet is one run on one seed set: the percentiles of key to echo
-// without the outage keys, and how many outage keys were left out.
+// without the outage keys, how many outage keys were left out, and how
+// many keys of all were in flight (ui.md §3.9).
 type gateSet struct {
-	p       percentiles
-	outages int
+	p        percentiles
+	outages  int
+	inFlight int
 }
 
 // gateRunSpec is one run on one seed set: run 1 without ui, run 2 with
-// it.
+// it, runs 3 and 4 with it and a test owner's work.
 type gateRunSpec struct {
 	name string
 	set  int
 	ui   bool
+	work gateWork
 }
+
+// The four runs of ui.md §3.9 on seed set 0.
+var (
+	gateRun1 = gateRunSpec{"run1", 0, false, workNone}
+	gateRun2 = gateRunSpec{"run2", 0, true, workNone}
+	gateRun3 = gateRunSpec{"run3", 0, true, workS14}
+	gateRun4 = gateRunSpec{"run4", 0, true, workHostile}
+)
 
 // runGateSets runs, for each profile, each run of runs on its seed set,
 // with every seed in parallel. The result is indexed by profile, then run.
@@ -136,7 +152,7 @@ func runGateSets(t *testing.T, profiles []netsim.Profile, runs []gateRunSpec) []
 					seed := uint64(r.set*gateSeeds + s + 1)
 					t.Run(fmt.Sprintf("%s/%s/seed-%d", p.Name, r.name, seed), func(t *testing.T) {
 						t.Parallel()
-						copy(keys[i][j][s*gateKeys:], gateRun(t, p, seed, r.ui))
+						copy(keys[i][j][s*gateKeys:], gateRun(t, p, seed, r.ui, r.work))
 					})
 				}
 			}
@@ -210,32 +226,36 @@ func isOutageKey(ws []netsim.Window, at time.Duration) bool {
 // would hide a real change.
 func gateSetOf(keys []gateKey) gateSet {
 	var took []time.Duration
-	outages := 0
+	outages, inFlight := 0, 0
 	for _, k := range keys {
+		if k.inFlight {
+			inFlight++
+		}
 		if k.inOutage {
 			outages++
 			continue
 		}
 		took = append(took, k.took)
 	}
-	return gateSet{p: percentilesOf(took), outages: outages}
+	return gateSet{p: percentilesOf(took), outages: outages, inFlight: inFlight}
 }
 
-// TestTheUIChannelKeepsKeyEchoLatency is the latency gate, runs 1 and 2
-// (ui.md §3.9): on every profile, the terminal with the UI channel and
-// no surfaces echoes keys as fast as the terminal alone, within the
-// recorded noise. On the profiles of known cost it is no slower than its
-// record.
+// TestTheUIChannelKeepsKeyEchoLatency is the latency gate (ui.md §3.9):
+// on every profile, the terminal with the UI channel (run 2) and with a
+// test owner's S14 surfaces (run 3) echoes keys as fast as the terminal
+// alone (run 1), within the recorded noise. On the profiles of known
+// cost, and for a hostile owner (run 4) everywhere, a run is no slower
+// than its record.
 func TestTheUIChannelKeepsKeyEchoLatency(t *testing.T) {
 	skipUntilBuilt(t, allPackages...)
 	profiles := gateProfiles()
-	res := runGateSets(t, profiles, []gateRunSpec{{"run1", 0, false}, {"run2", 0, true}})
+	res := runGateSets(t, profiles, []gateRunSpec{gateRun1, gateRun2, gateRun3, gateRun4})
 
 	var table strings.Builder
-	fmt.Fprintf(&table, "set 0, %d seeds of %d keys; ms, p50 / p95 / p99; outage keys left out\n", gateSeeds, gateKeys)
-	fmt.Fprintf(&table, "| profile | run 1 | run 2 | against | tolerance | difference | outage keys, runs 1 and 2 | verdict |\n|---|---|---|---|---|---|---|---|\n")
+	fmt.Fprintf(&table, "set 0, %d seeds of %d keys; ms, p50 / p95 / p99; outage keys left out; ratio is the largest difference over its tolerance\n", gateSeeds, gateKeys)
+	fmt.Fprintf(&table, "| profile | run | result | against | tolerance | difference | ratio | outage keys | in-flight keys | verdict |\n|---|---|---|---|---|---|---|---|---|---|\n")
+	worst := 0.0
 	for i, p := range profiles {
-		run1, run2 := res[i][0], res[i][1]
 		rec, ok := gateRecords[p.Name]
 		if !ok {
 			t.Errorf("%s: no record; measure it with MOSEY_MEASURE_GATE=1 and record it in ui.md §3.9", p.Name)
@@ -245,28 +265,43 @@ func TestTheUIChannelKeepsKeyEchoLatency(t *testing.T) {
 		for q := range tol {
 			tol[q] = max(tol[q], gateFloor)
 		}
-		against, what := run1.p, "run 1"
-		if knownCost(p.Name) {
-			against, what = rec.run2, "its record"
-		}
-		delta := run2.p.diff(against)
-		v := gateVerdictOf(delta, tol, knownCost(p.Name))
-		fmt.Fprintf(&table, "| %s | %v | %v | %s, %v | %v | %v | %d, %d | %s |\n",
-			p.Name, run1.p, run2.p, what, against, tol, delta, run1.outages, run2.outages, v)
-		switch v {
-		case gateClose:
-			t.Logf("%s: run 2 differs from %s by %v ms, within %d times the tolerance %v ms: it passes, and nobody works on it (ui.md §3.9)", p.Name, what, delta, gateBigJumpFactor, tol)
-		case gateBigJump:
-			t.Errorf("%s: run 2 differs from %s by %v ms, more than %d times the tolerance %v ms. This is Dan's decision [D: Dan, 2026-12-12]: stop and tell him, with these numbers (ui.md §3.9). Do not change SSP's timing or the tolerance to pass", p.Name, what, delta, gateBigJumpFactor, tol)
+		run1 := res[i][0]
+		fmt.Fprintf(&table, "| %s | 1 | %v | | %v | | | %d | %d | |\n", p.Name, run1.p, tol, run1.outages, run1.inFlight)
+		for r, c := range []struct {
+			run    gateSet
+			record percentiles
+			known  bool
+		}{
+			{res[i][1], rec.run2, knownCost(p.Name)},
+			{res[i][2], rec.run3, knownCost(p.Name)},
+			{res[i][3], rec.run4, true},
+		} {
+			n := r + 2
+			against, what := run1.p, "run 1"
+			if c.known {
+				against, what = c.record, "its record"
+			}
+			delta := c.run.p.diff(against)
+			v := gateVerdictOf(delta, tol, c.known)
+			ratio := gateRatioOf(delta, tol, c.known)
+			worst = max(worst, ratio)
+			fmt.Fprintf(&table, "| %s | %d | %v | %s, %v | %v | %v | %.2f | %d | %d | %s |\n",
+				p.Name, n, c.run.p, what, against, tol, delta, ratio, c.run.outages, c.run.inFlight, v)
+			switch v {
+			case gateClose:
+				t.Logf("%s: run %d differs from %s by %v ms, within %d times the tolerance %v ms: it passes, and nobody works on it (ui.md §3.9)", p.Name, n, what, delta, gateBigJumpFactor, tol)
+			case gateBigJump:
+				t.Errorf("%s: run %d differs from %s by %v ms, more than %d times the tolerance %v ms. This is Dan's decision [D: Dan, 2026-12-12]: stop and tell him, with these numbers (ui.md §3.9). Do not change SSP's timing or the tolerance to pass", p.Name, n, what, delta, gateBigJumpFactor, tol)
+			}
 		}
 	}
-	t.Logf("the latency gate, runs 1 and 2 (ui.md §3.9):\n%s", table.String())
+	t.Logf("the latency gate (ui.md §3.9); the worst ratio is %.2f:\n%s", worst, table.String())
 }
 
 // TestMeasureTheGateNoise makes the [M] records of ui.md §3.9 and
 // gateRecords. For each profile it runs run 1 on gateNoisePairs pairs of
 // seed sets: the largest difference in each percentile is the noise. It
-// also runs runs 1 and 2 on set 0, the gate's own. The gate does not
+// also runs runs 1 to 4 on set 0, the gate's own. The gate does not
 // measure the noise on each run (ui.md §3.9), so this runs only when
 // asked.
 func TestMeasureTheGateNoise(t *testing.T) {
@@ -275,17 +310,17 @@ func TestMeasureTheGateNoise(t *testing.T) {
 	}
 	skipUntilBuilt(t, allPackages...)
 	profiles := gateProfiles()
-	// Run 1 on sets 0 to 2*gateNoisePairs-1, then run 2 on set 0.
+	// Run 1 on sets 0 to 2*gateNoisePairs-1, then runs 2 to 4 on set 0.
 	var runs []gateRunSpec
 	for s := range 2 * gateNoisePairs {
-		runs = append(runs, gateRunSpec{fmt.Sprintf("run1-set%d", s), s, false})
+		runs = append(runs, gateRunSpec{fmt.Sprintf("run1-set%d", s), s, false, workNone})
 	}
-	runs = append(runs, gateRunSpec{"run2-set0", 0, true})
+	runs = append(runs, gateRun2, gateRun3, gateRun4)
 	res := runGateSets(t, profiles, runs)
 
 	var table, code strings.Builder
 	fmt.Fprintf(&table, "%d pairs of seed sets; a set is %d seeds of %d keys; ms, p50 / p95 / p99; outage keys left out\n", gateNoisePairs, gateSeeds, gateKeys)
-	fmt.Fprintf(&table, "| profile | noise | run 1, set 0 | run 2, set 0 | outage keys, set 0 | outage keys, all sets of run 1 |\n|---|---|---|---|---|---|\n")
+	fmt.Fprintf(&table, "| profile | noise | run 1, set 0 | run 2, set 0 | run 3, set 0 | run 4, set 0 | in-flight keys, runs 3 and 4 | outage keys, set 0 | outage keys, all sets of run 1 |\n|---|---|---|---|---|---|---|---|---|\n")
 	for i, p := range profiles {
 		var noise percentiles
 		outages := 0
@@ -294,9 +329,10 @@ func TestMeasureTheGateNoise(t *testing.T) {
 			noise = noise.max(a.p.diff(b.p).abs())
 			outages += a.outages + b.outages
 		}
-		run1, run2 := res[i][0], res[i][len(runs)-1]
-		fmt.Fprintf(&table, "| %s | %v | %v | %v | %d | %d of %d |\n", p.Name, noise, run1.p, run2.p, run1.outages, outages, 2*gateNoisePairs*gateSeeds*gateKeys)
-		fmt.Fprintf(&code, "\t%q: {noise: %s, run2: %s},\n", p.Name, noise.goString(), run2.p.goString())
+		run1 := res[i][0]
+		run2, run3, run4 := res[i][len(runs)-3], res[i][len(runs)-2], res[i][len(runs)-1]
+		fmt.Fprintf(&table, "| %s | %v | %v | %v | %v | %v | %d, %d | %d | %d of %d |\n", p.Name, noise, run1.p, run2.p, run3.p, run4.p, run3.inFlight, run4.inFlight, run1.outages, outages, 2*gateNoisePairs*gateSeeds*gateKeys)
+		fmt.Fprintf(&code, "\t%q: {noise: %s, run2: %s, run3: %s, run4: %s},\n", p.Name, noise.goString(), run2.p.goString(), run3.p.goString(), run4.p.goString())
 	}
 	t.Logf("the gate's records (ui.md §3.9):\n%s\ngateRecords:\n%s", table.String(), code.String())
 }
@@ -383,6 +419,22 @@ func gateVerdictOf(delta, tol percentiles, worseOnly bool) gateVerdict {
 	return v
 }
 
+// gateRatioOf is the largest of a difference's percentiles over their
+// tolerance, counted as gateVerdictOf counts them: a ratio above 1 is
+// close, and above gateBigJumpFactor a big jump. The gate reports it, so
+// that the worst over many runs can be read (ui.md §3.9).
+func gateRatioOf(delta, tol percentiles, worseOnly bool) float64 {
+	worst := 0.0
+	for q := range delta {
+		d := delta[q]
+		if !worseOnly {
+			d = max(d, -d)
+		}
+		worst = max(worst, float64(d)/float64(tol[q]))
+	}
+	return worst
+}
+
 func TestTheGateVerdictIsWithinCloseOrABigJump(t *testing.T) {
 	ms := func(a, b, c int) percentiles {
 		return percentiles{time.Duration(a) * time.Millisecond, time.Duration(b) * time.Millisecond, time.Duration(c) * time.Millisecond}
@@ -406,6 +458,11 @@ func TestTheGateVerdictIsWithinCloseOrABigJump(t *testing.T) {
 	} {
 		if got := gateVerdictOf(c.delta, tol, c.worseOnly); got != c.want {
 			t.Errorf("delta %v against %v (worse only %v) is %v; want %v", c.delta, tol, c.worseOnly, got, c.want)
+		}
+		// The ratio tells the same outcome as the verdict.
+		r := gateRatioOf(c.delta, tol, c.worseOnly)
+		if got := (r > 1) != (c.want != gateWithin) || (r > gateBigJumpFactor) != (c.want == gateBigJump); got {
+			t.Errorf("delta %v against %v (worse only %v) has the ratio %.2f, which disagrees with %v", c.delta, tol, c.worseOnly, r, c.want)
 		}
 	}
 }
@@ -491,17 +548,20 @@ func gateTypistGaps(seed uint64, n int) []time.Duration {
 }
 
 // gateKey is one key: its time from the client's read of it to the first
-// screen at the client that counts it, and whether it was typed while an
-// outage window of the profile was open.
+// screen at the client that counts it, whether it was typed while an
+// outage window of the profile was open, and whether the server made its
+// echo while a multi-fragment UI instruction was not acked, S14's
+// in-flight key [S14 §4.6, ui.md §3.9].
 type gateKey struct {
 	took     time.Duration
 	inOutage bool
+	inFlight bool
 }
 
 // gateRun is one seed of one run on p: it types gateKeys keys with the
-// typist's gaps. With ui the client offers ui, and the run fails unless
-// the connection carries it.
-func gateRun(t *testing.T, p netsim.Profile, seed uint64, ui bool) []gateKey {
+// typist's gaps, while a test owner does work. With ui the client offers
+// ui, and the run fails unless the connection carries it.
+func gateRun(t *testing.T, p netsim.Profile, seed uint64, ui bool, work gateWork) []gateKey {
 	keys := gateKeys
 	var out []gateKey
 	synctest.Test(t, func(t *testing.T) {
@@ -512,7 +572,16 @@ func gateRun(t *testing.T, p netsim.Profile, seed uint64, ui bool) []gateKey {
 		term := &gateTerminal{keys: make(chan byte), resized: make(chan struct{})}
 		paint := &countPainter{changed: make(chan struct{}, 1)}
 		prog := newCounter()
-		served := n.serve(t, ctx, prog)
+		var srv *server.Session
+		// The server makes a key's echo when the program prints the count
+		// that holds it: it asks then whether the UI's endpoint holds an
+		// unacked multi-fragment instruction [S14 §4.6].
+		prog.inFlight = func() bool {
+			st, ok := srv.UIStats()
+			return ok && st.Fragmented
+		}
+		served := n.serveWith(t, ctx, prog, func(s *server.Session) { srv = s })
+		stopOwner := startGateOwner(t, srv, work, seed)
 		connected := n.connectWith(ctx, term, func(s *client.Session) {
 			s.Painter = paint
 			// The echo, not a prediction of it [S14 §4.6].
@@ -522,6 +591,7 @@ func gateRun(t *testing.T, p netsim.Profile, seed uint64, ui bool) []gateKey {
 			}
 		})
 		defer func() {
+			stopOwner()
 			cancel()
 			close(term.keys)
 			prog.Close()
@@ -530,6 +600,7 @@ func gateRun(t *testing.T, p netsim.Profile, seed uint64, ui bool) []gateKey {
 		}()
 
 		// Let the session settle and go idle, so what follows is typing.
+		// The owner's surfaces are made in this time too.
 		time.Sleep(5 * time.Second)
 		if got := attached.carriesUI(); got != ui {
 			t.Fatalf("the connection carries ui: %v; the run wants %v", got, ui)
@@ -551,7 +622,7 @@ func gateRun(t *testing.T, p netsim.Profile, seed uint64, ui bool) []gateKey {
 				t.Fatalf("%d of %d keys echoed after 10 minutes", paint.count(), keys)
 			}
 		}
-		read, echoed := term.times(), paint.times()
+		read, echoed, flight := term.times(), paint.times(), prog.flight()
 		// Both links carry the profile's outages and traces. The client
 		// reads a key when it is typed, so the read time is the time of
 		// typing.
@@ -563,7 +634,7 @@ func gateRun(t *testing.T, p netsim.Profile, seed uint64, ui bool) []gateKey {
 		out = make([]gateKey, keys)
 		for i := range keys {
 			at := read[i].Sub(n.net.Start())
-			out[i] = gateKey{took: echoed[i].Sub(read[i]), inOutage: isOutageKey(outages, at)}
+			out[i] = gateKey{took: echoed[i].Sub(read[i]), inOutage: isOutageKey(outages, at), inFlight: flight[i]}
 		}
 	})
 	return out
@@ -617,6 +688,11 @@ type counter struct {
 	mu     sync.Mutex
 	n      int
 	closed bool
+	// inFlight, if set, says whether a print now makes the echo of an
+	// in-flight key (ui.md §3.9); inFlights keeps its answer for each
+	// byte by the first print that counts it.
+	inFlight  func() bool
+	inFlights []bool
 }
 
 func newCounter() *counter {
@@ -631,10 +707,25 @@ func (c *counter) Read(p []byte) (int, error) {
 	case <-c.done:
 		return 0, io.EOF
 	}
+	f := c.inFlight != nil && c.inFlight()
 	c.mu.Lock()
 	n := c.n
+	for len(c.inFlights) < n {
+		c.inFlights = append(c.inFlights, f)
+	}
 	c.mu.Unlock()
 	return copy(p, fmt.Appendf(nil, "\r%0*d", counterDigits, n)), nil
+}
+
+// flight is, for each byte had so far, whether the print that first
+// counted it was made while a multi-fragment UI instruction was not
+// acked. A byte not yet printed counts as not in flight.
+func (c *counter) flight() []bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := make([]bool, c.n)
+	copy(out, c.inFlights)
+	return out
 }
 
 func (c *counter) Write(p []byte) (int, error) {

@@ -122,6 +122,65 @@ func holds(t *testing.T, s *Session, ui *ssp.Endpoint[*a2ui.Events, *a2ui.Surfac
 	}
 }
 
+// UIStats speaks only for an attached client that carries ui, and then
+// says Fragmented while a surface's multi-fragment change is not acked
+// (ui.md §3.9).
+func TestUIStatsSpeakOnlyForAUIClientAndSayWhenAChangeIsFragmented(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, stop := newUIRig(t)
+		defer stop()
+		if _, ok := r.s.UIStats(); ok {
+			t.Fatal("UIStats speaks with no client attached")
+		}
+		r.dial(handshake.ChannelTerminal)
+		synctest.Wait()
+		if _, ok := r.s.UIStats(); ok {
+			t.Fatal("UIStats speaks for a client without ui")
+		}
+		_, ui := r.dial(handshake.ChannelTerminal, handshake.ChannelUI)
+		holds(t, r.s, ui)
+		if st, ok := r.s.UIStats(); !ok || st.Fragmented {
+			t.Fatalf("UIStats for an idle ui client: %+v, %v; want not Fragmented, true", st, ok)
+		}
+		// A data model of random text, which DEFLATE barely shrinks, needs
+		// several fragments.
+		o := connect(t, r.s, ownListener)
+		o.send(`{"version":"1.0","createSurface":{"surfaceId":"big","catalogId":"` + a2ui.CatalogID +
+			`","components":[{"id":"root","component":"Text","text":"x"}],"dataModel":{"d":"` + printable(4000) + `"}}}`)
+		o.served()
+		fragmented := false
+		for range 50 {
+			time.Sleep(time.Millisecond)
+			st, _ := r.s.UIStats()
+			fragmented = fragmented || st.Fragmented
+		}
+		if !fragmented {
+			t.Error("UIStats never said Fragmented while a surface of 4 KB went")
+		}
+		holds(t, r.s, ui)
+		time.Sleep(time.Second)
+		if st, _ := r.s.UIStats(); st.Fragmented {
+			t.Errorf("UIStats say Fragmented after the client holds the surface: %+v", st)
+		}
+	})
+}
+
+// printable is n bytes of pseudo-random printable ASCII with no quote or
+// backslash, so that it goes in a JSON string as it is.
+func printable(n int) string {
+	b := make([]byte, n)
+	x := uint32(1)
+	for i := range b {
+		x = x*1664525 + 1013904223
+		c := byte(' ' + (x>>24)%95)
+		if c == '"' || c == '\\' {
+			c = '#'
+		}
+		b[i] = c
+	}
+	return string(b)
+}
+
 // ui.md §5.5, G20 (10): the surfaces stay while no client is attached, and
 // while a client without ui is; a ui client that attaches gets them all,
 // and then each change, the going of an owner's surfaces included.

@@ -382,7 +382,7 @@ func (e *Endpoint[L, R]) AckedChanged() <-chan struct{} {
 func (e *Endpoint[L, R]) Stats() Stats {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	s := Stats{SRTT: e.rtt.srtt, RTTVar: e.rtt.rttvar, RTO: e.rtt.rto(), LocalAcked: e.acked}
+	s := Stats{SRTT: e.rtt.srtt, RTTVar: e.rtt.rttvar, RTO: e.rtt.rto(), LocalAcked: e.acked, Fragmented: e.fragmentedHold()}
 	if e.heard {
 		s.LastHeard = e.lastHeard
 	}
@@ -397,6 +397,12 @@ type Stats struct {
 	LastHeard time.Time
 	// LocalAcked is the newest local version the peer has acknowledged.
 	LocalAcked uint64
+	// Fragmented says that the newest instruction has more than one
+	// fragment and the peer has not acknowledged it: the hold of §6.3,
+	// in which no new version is numbered. The latency gate counts the
+	// keys whose echo the server makes while its UI endpoint is in it,
+	// S14's in-flight keys (ui.md §3.9).
+	Fragmented bool
 }
 
 // receive handles one payload from the peer (§7.2). Everything that can be
@@ -570,7 +576,13 @@ func (e *Endpoint[L, R]) mayMint() bool {
 	if e.latest-e.acked >= Window {
 		return false
 	}
-	return !(e.latest > e.acked && e.instr != nil && e.instr.to == e.latest && e.instr.count > 1)
+	return !e.fragmentedHold()
+}
+
+// fragmentedHold says whether the newest instruction has more than one
+// fragment and is unacknowledged (§6.3).
+func (e *Endpoint[L, R]) fragmentedHold() bool {
+	return e.latest > e.acked && e.instr != nil && e.instr.to == e.latest && e.instr.count > 1
 }
 
 func (e *Endpoint[L, R]) ackOwed(now time.Time) bool {

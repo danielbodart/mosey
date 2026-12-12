@@ -641,6 +641,41 @@ func TestAFragmentedInstructionCompletesFromTwoTransmissions(t *testing.T) {
 	})
 }
 
+// Stats says Fragmented from the first send of a multi-fragment
+// instruction until the peer acknowledges it, and never for one of a
+// single fragment: the latency gate counts S14's in-flight keys by it
+// (ui.md §3.9).
+func TestStatsSayFragmentedWhileAMultiFragmentInstructionIsUnacked(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		delay := 20 * time.Millisecond
+		c, s := symmetric(delay)
+		p := start(t, c, s)
+		settle(p)
+		if p.server.Stats().Fragmented {
+			t.Error("Fragmented while idle")
+		}
+		p.server.Set(newBoard("small"))
+		time.Sleep(serverCollection + delay)
+		if p.server.Stats().Fragmented {
+			t.Error("Fragmented for an instruction of one fragment")
+		}
+		time.Sleep(time.Second)
+
+		big := randomText(5, 3*prodLimits.chunk)
+		p.server.Set(newBoard(big))
+		// Sent after the collection; the ack needs a round trip at least.
+		time.Sleep(serverCollection + delay)
+		if !p.server.Stats().Fragmented {
+			t.Error("not Fragmented while a multi-fragment instruction is unacked")
+		}
+		sleepUntil(t, 5*time.Second, "the big screen", func() bool { return p.screen() == big })
+		time.Sleep(time.Second)
+		if s := p.server.Stats(); s.Fragmented {
+			t.Errorf("still Fragmented after the ack: %+v", s)
+		}
+	})
+}
+
 func TestALargeRedrawIsPacedAndCompletesUnderContinuousOutput(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rng := rand.New(rand.NewPCG(3, 3))
