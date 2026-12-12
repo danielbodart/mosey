@@ -82,7 +82,8 @@ const (
 	endSpacing = 100 * time.Millisecond
 
 	// recvQueue is how many terminal payloads wait for Recv, and how many
-	// UI payloads wait for RecvUI, before more are dropped. SSP treats a drop as loss and sends its state again, so the
+	// UI payloads wait for RecvUI, before more are dropped. SSP treats a
+	// drop as loss and sends its state again, so the
 	// queue only has to ride out a scheduling hiccup: 256 payloads is a
 	// full 16-fragment burst sixteen times over, about 300 KiB [D].
 	recvQueue = 256
@@ -518,14 +519,28 @@ func (c *Conn) SendUI(payload []byte) error {
 func (c *Conn) UI() UIDatagrams { return UIDatagrams{c} }
 
 // UIDatagrams is a connection's UI channel, with the method set of
-// ssp.Datagrams. Make one with Conn.UI.
+// ssp.Datagrams. Make one with Conn.UI. The zero value has no connection:
+// its Send and Recv return errNoUIConn rather than panic.
 type UIDatagrams struct{ c *Conn }
 
+// errNoUIConn is a UIDatagrams that Conn.UI did not make.
+var errNoUIConn = errors.New("transport: a UIDatagrams with no connection: make it with Conn.UI")
+
 // Send is Conn.SendUI.
-func (u UIDatagrams) Send(payload []byte) error { return u.c.SendUI(payload) }
+func (u UIDatagrams) Send(payload []byte) error {
+	if u.c == nil {
+		return errNoUIConn
+	}
+	return u.c.SendUI(payload)
+}
 
 // Recv is Conn.RecvUI.
-func (u UIDatagrams) Recv(ctx context.Context) ([]byte, error) { return u.c.RecvUI(ctx) }
+func (u UIDatagrams) Recv(ctx context.Context) ([]byte, error) {
+	if u.c == nil {
+		return nil, errNoUIConn
+	}
+	return u.c.RecvUI(ctx)
+}
 
 // Send seals payload as a terminal frame and sends it to the peer. A payload
 // over MaxPayload is an error. A send held back is dropped and reported as

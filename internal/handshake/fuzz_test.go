@@ -86,13 +86,13 @@ func FuzzReadMsg2(f *testing.F) {
 // the credential could send, so every hello reaches the server's check
 // of the protocol byte and, for this protocol, ParseHello (transport.md
 // §3.6, D8 V1). Each goes to a terminal server with ui, to one without
-// it (ui.md §3.4), and to a jump server (jump.md §4.1). The invariants: a refused msg1 changes nothing and
-// draws no index; a hello of another protocol is answered with the
-// server's own channels, whatever its rest, by a pending that can never
-// be confirmed; one of this protocol is answered only if it parses and
-// the server's mode admits it, by a pending of this protocol; and the
-// answer is a subset of the client's offer and of the server's own
-// channels, with the mode's channels.
+// it (ui.md §3.4), and to a jump server (jump.md §4.1). The invariants: a
+// refused msg1 changes nothing and draws no index; a hello of another
+// protocol is answered with the server's own channels, whatever its
+// rest, by a pending that can never be confirmed; one of this protocol
+// is answered only if it parses and the server's mode admits it, by a
+// pending of this protocol; and the answer is a subset of the client's
+// offer and of the server's own channels, with the mode's channels.
 func FuzzReadMsg1Hello(f *testing.F) {
 	f.Add(MarshalHello(terminalOnly))
 	f.Add(MarshalHello(terminalyAgent))

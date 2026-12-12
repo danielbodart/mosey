@@ -3,6 +3,7 @@ package transport
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"net/netip"
 	"slices"
@@ -18,6 +19,18 @@ import (
 
 // The UI channel is SSP's Datagrams for the UI's own endpoint.
 var _ ssp.Datagrams = UIDatagrams{}
+
+// A UIDatagrams that Conn.UI did not make has no connection: it returns
+// an error, not a nil-pointer panic.
+func TestAZeroUIDatagramsReturnsAnErrorAndDoesNotPanic(t *testing.T) {
+	var d UIDatagrams
+	if err := d.Send([]byte("x")); !errors.Is(err, errNoUIConn) {
+		t.Errorf("Send = %v, want errNoUIConn", err)
+	}
+	if _, err := d.Recv(context.Background()); !errors.Is(err, errNoUIConn) {
+		t.Errorf("Recv = %v, want errNoUIConn", err)
+	}
+}
 
 var (
 	uiOffer  = []handshake.ChannelType{handshake.ChannelUI}

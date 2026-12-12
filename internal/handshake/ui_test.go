@@ -65,3 +65,23 @@ func TestAClientRefusesAnAnswerWithUIThatItDidNotOffer(t *testing.T) {
 		t.Errorf("an answer with ui to a client that offered it: %v", err)
 	}
 }
+
+// The same rule on the client's whole path: ReadMsg2, which Dial calls,
+// gets a genuine msg2 whose answer names ui. The server was sent a hello
+// with ui, but the client's own record says it offered none. ReadMsg2
+// fails and gives no keys (G20 (10), transport.md §3.6).
+func TestReadMsg2RefusesAGenuineAnswerWithUIThatTheClientDidNotOffer(t *testing.T) {
+	w := newWorldServing(t, terminalServer)
+	i := initiatorWith(t, w, terminalyAgent, MarshalHello(withUI))
+	msg2, p, err := w.resp.ReadMsg1(i.Msg1())
+	if err != nil || !p.Answer.Supports(ChannelUI) {
+		t.Fatalf("the server did not answer with ui: %v, %v", err, p.Answer.Channels)
+	}
+	keys, _, err := i.ReadMsg2(msg2)
+	if !errors.Is(err, ErrIncompatible) {
+		t.Fatalf("the client took an answer with ui it did not offer: %v", err)
+	}
+	if keys != (Keys{}) {
+		t.Errorf("the refused answer gave keys")
+	}
+}
