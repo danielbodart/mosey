@@ -41,7 +41,7 @@ decision wins.
 | `internal/channel` | Reliable, flow-controlled byte streams multiplexed over `transport.KindChannel` frames (D15; `agent.md` §5) | proto, client | **agent** | `doc.go`, `frame.go`, `mux.go`, `stream.go` |
 | `internal/agent` | The session-bind, its known_hosts pin, the replay, and the relay (D25; `agent.md` §2–§3) | client, proto | **agent** | `doc.go`, `bind.go`, `pin.go`, `relay.go` |
 | `internal/jump` | G21 slice 1 (`jump.md` §4–§7): the client's jump connection, the `net.Conn` over a `direct-tcp` stream, the flow `PacketConn` over `direct-udp` and its move to a new carrier; proto's side of the two types | client, proto | **jump** | `doc.go`, `carrier.go`, `conn.go`, `flow.go`, `serve.go` |
-| `internal/handup` | G21 slice 2 (`jump.md` §11–§13): the session socket's line reader, the `mosey_handup` request and its answers, the command's wait on A, the `handup` channel's messages, and the client's checks | client, proto | **jump** | `doc.go`, `line.go`, `answer.go`, `ask.go`, `message.go`, `request.go` |
+| `internal/handup` | G21 slice 2 (`jump.md` §11–§13): the `mosey_handup` request and its answers on the session socket's lines (`uisock`, `MaxHandupLine`), the command's wait on A, the `handup` channel's messages, and the client's checks | client, proto | **jump** | `doc.go`, `line.go`, `answer.go`, `ask.go`, `message.go`, `request.go` |
 | `internal/userinput` | The client's SSP object on the terminal channel: keystrokes and resizes | proto, client | **ssp** | `userinput.go` |
 | `internal/ui/a2ui` | G20 (`ui.md` §4–§7): the UI model, the catalog as a Go table, the checks of A2UI JSON lines, the surfaces, their diff and apply, which write and read the TLV records, and the UI event stream. These are the two SSP objects of the UI channel (`ui.md` §3.1). Imports nothing from the terminal side. Slice A has both objects empty: only the empty diff | proto, client | **ui** | `doc.go`, `value.go`, `model.go`, `catalog.go`, `json.go`, `surface.go`, `event.go` |
 | `internal/ui/tlv` | G20 (`ui.md` §4.2): the primitives of the binary form (varints, strings, values, the element reader), under the element rule. Imports nothing | proto, client | **ui** | `doc.go`, `tlv.go` |
@@ -110,6 +110,7 @@ emu                             (screen)
 startup                         ()
 sshconfig                       ()              -- S10: the ssh_config subset
 bootstrap                       (startup, hostname, screen, sshconfig, userenv) -- raw bytes; never handshake
+handup                          (bootstrap, uisock) -- the hand-up lines and the handup stream (G21)
 pty                             (startup)
 sandbox                         (userenv)       -- the soak build's action only
 nocore, spawn                   ()

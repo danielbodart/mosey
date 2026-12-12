@@ -3,11 +3,11 @@ package handup
 import (
 	"bytes"
 	"errors"
-	"io"
 	"strings"
 	"testing"
 
 	"github.com/danielbodart/mosey/internal/bootstrap"
+	"github.com/danielbodart/mosey/internal/uisock"
 )
 
 // The canonical line of jump.md §12.1's example.
@@ -24,9 +24,9 @@ func TestARequestMarshalsToTheSpecsLine(t *testing.T) {
 
 // jump.md §11.2: each byte of a value becomes at most 2 bytes under
 // json.Encoder with SetEscapeHTML(false), so the largest request mosey
-// writes is about 6.3 KiB, under MaxUILine. Each value here is at the top
+// writes is about 6.3 KiB, under MaxHandupLine. Each value here is at the top
 // of its grammar, made of the character that grows most in it.
-func TestTheLargestValidRequestFitsInMaxUILine(t *testing.T) {
+func TestTheLargestValidRequestFitsInMaxHandupLine(t *testing.T) {
 	sname := strings.Repeat("s", bootstrap.MaxSessionName)
 	// Each text is at most MaxStartText bytes: a character of n bytes
 	// fits MaxStartText/n times.
@@ -63,8 +63,8 @@ func TestTheLargestValidRequestFitsInMaxUILine(t *testing.T) {
 		}
 	}
 	// Two bytes for each byte of the values, and the rest is under 150.
-	if bound := 2*(bootstrap.MaxDestination+bootstrap.MaxSessionName+2*bootstrap.MaxStartText) + 150; longest > bound || longest > MaxUILine {
-		t.Errorf("the largest request is %d bytes; the bound is %d and MaxUILine %d", longest, bound, MaxUILine)
+	if bound := 2*(bootstrap.MaxDestination+bootstrap.MaxSessionName+2*bootstrap.MaxStartText) + 150; longest > bound || longest > MaxHandupLine {
+		t.Errorf("the largest request is %d bytes; the bound is %d and MaxHandupLine %d", longest, bound, MaxHandupLine)
 	}
 	t.Logf("the largest request is %d bytes", longest)
 }
@@ -109,7 +109,7 @@ func TestLinesOutsideTheGrammarAreRefused(t *testing.T) {
 		"{\"version\":\"1.0\",\"mosey_handup\":{\"destination\":\"B\xff\"}}\n",
 	}
 	for _, l := range invalid {
-		if r, err := ParseLine([]byte(l)); !errors.Is(err, ErrInvalid) || r != (Request{}) {
+		if r, err := ParseLine([]byte(l)); !errors.Is(err, uisock.ErrInvalid) || r != (Request{}) {
 			t.Errorf("%q: %+v, %v", l, r, err)
 		}
 	}
@@ -118,12 +118,34 @@ func TestLinesOutsideTheGrammarAreRefused(t *testing.T) {
 		`{"createSurface":[1,{"a":[]}],"version":"1.0"}` + "\n",
 		`{"version":"1.0","mosey_other":null}` + "\n",
 	} {
-		if _, err := ParseLine([]byte(l)); !errors.Is(err, ErrUnsupported) {
+		if _, err := ParseLine([]byte(l)); !errors.Is(err, uisock.ErrUnsupported) {
 			t.Errorf("%q: %v, want unsupported", l, err)
 		}
 	}
-	if _, err := ParseLine(append(bytes.Repeat([]byte{' '}, MaxUILine), '\n')); !errors.Is(err, ErrTooLong) {
+	if _, err := ParseLine(append(bytes.Repeat([]byte{' '}, uisock.MaxUILine), '\n')); !errors.Is(err, uisock.ErrTooLong) {
 		t.Errorf("a line over MaxUILine: %v", err)
+	}
+}
+
+// ui.md §5.2: a mosey_handup line keeps its own bound, MaxHandupLine,
+// below the socket's MaxUILine; a line of another type does not take it.
+func TestAHandupLineKeepsMaxHandupLine(t *testing.T) {
+	pad := func(typ string, n int) []byte {
+		head := `{"version":"1.0",` + strings.Repeat(" ", n) + `"` + typ + `":{"destination":"B"}}` + "\n"
+		return []byte(head)
+	}
+	base := len(pad(TypeHandup, 0))
+	if _, err := ParseLine(pad(TypeHandup, MaxHandupLine-base)); err != nil {
+		t.Errorf("a request of MaxHandupLine: %v", err)
+	}
+	if _, err := ParseLine(pad(TypeHandup, MaxHandupLine-base+1)); !errors.Is(err, uisock.ErrTooLong) {
+		t.Errorf("a request of MaxHandupLine+1: %v", err)
+	}
+	if _, err := ParseAnswer([]byte(`{"version":"1.0",` + strings.Repeat(" ", MaxHandupLine) + `"mosey_handup":{"state":"started"}}` + "\n")); !errors.Is(err, uisock.ErrTooLong) {
+		t.Errorf("an answer over MaxHandupLine: %v", err)
+	}
+	if _, err := ParseLine(pad("createSurface", MaxHandupLine)); !errors.Is(err, uisock.ErrUnsupported) {
+		t.Errorf("another type over MaxHandupLine: %v", err)
 	}
 }
 
@@ -143,38 +165,11 @@ func TestARequestInAnyOrderReadsAsTheCanonicalOne(t *testing.T) {
 	}
 }
 
-// The line reader takes a line of MaxUILine bytes with its LF, and
-// refuses one byte more; an end inside a line is not a line.
-func TestTheLineReaderBoundsALineAtMaxUILine(t *testing.T) {
-	full := append(bytes.Repeat([]byte{'x'}, MaxUILine-1), '\n')
-	l := NewLineReader(bytes.NewReader(append(append([]byte{}, full...), "next\n"...)))
-	if b, err := l.Next(); err != nil || !bytes.Equal(b, full) {
-		t.Fatalf("a line of MaxUILine: %d bytes, %v", len(b), err)
-	}
-	if b, err := l.Next(); err != nil || string(b) != "next\n" {
-		t.Fatalf("the line after: %q, %v", b, err)
-	}
-	if _, err := l.Next(); err != io.EOF {
-		t.Fatalf("the end: %v", err)
-	}
-	over := append(bytes.Repeat([]byte{'x'}, MaxUILine), '\n')
-	if _, err := NewLineReader(bytes.NewReader(over)).Next(); !errors.Is(err, ErrTooLong) {
-		t.Errorf("a line of MaxUILine+1: %v", err)
-	}
-	if _, err := NewLineReader(strings.NewReader("{")).Next(); err != io.ErrUnexpectedEOF {
-		t.Errorf("an end inside a line: %v", err)
-	}
-}
-
 // proto's answers (jump.md §11.2, §12.1).
 func TestProtosAnswersAreTheSpecsLines(t *testing.T) {
 	b, err := MarshalNest(ReasonNoClient)
 	if want := `{"version":"1.0","mosey_handup":{"state":"nest","reason":"no-client"}}` + "\n"; err != nil || string(b) != want {
 		t.Errorf("nest: %s, %v", b, err)
-	}
-	b, err = MarshalError(ErrorMessage(ErrUnsupported))
-	if want := `{"version":"1.0","error":{"message":"unsupported message"}}` + "\n"; err != nil || string(b) != want {
-		t.Errorf("error: %s, %v", b, err)
 	}
 	for _, bad := range []string{"", "No-Client", "a b", strings.Repeat("r", maxReason+1)} {
 		if _, err := MarshalNest(bad); err == nil {
@@ -216,7 +211,7 @@ func FuzzParseLine(f *testing.F) {
 			if r != (Request{}) {
 				t.Fatalf("refused %q (%v) but gave %+v", line, err, r)
 			}
-			if !errors.Is(err, ErrInvalid) && !errors.Is(err, ErrUnsupported) && !errors.Is(err, ErrTooLong) {
+			if !errors.Is(err, uisock.ErrInvalid) && !errors.Is(err, uisock.ErrUnsupported) && !errors.Is(err, uisock.ErrTooLong) {
 				t.Fatalf("refusal of an unknown kind: %v", err)
 			}
 			return

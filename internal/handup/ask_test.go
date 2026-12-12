@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/danielbodart/mosey/internal/uisock"
 )
 
 // fakeProto listens on a session socket and, for each connection, reads
@@ -34,7 +36,7 @@ func fakeProto(t *testing.T, answers ...[]byte) (string, <-chan Request) {
 			return
 		}
 		defer c.Close()
-		line, err := NewLineReader(c).Next()
+		line, err := uisock.NewLineReader(c).Next()
 		if err != nil {
 			return
 		}
@@ -98,7 +100,7 @@ func TestAGoneAnswerIsGone(t *testing.T) {
 func TestASocketThatDoesNotAnswerNestsWithReasonSocket(t *testing.T) {
 	unreachable := filepath.Join(t.TempDir(), "none.sock")
 	closes, _ := fakeProto(t)
-	refuses, _ := fakeProto(t, []byte(`{"version":"1.0","error":{"message":"invalid message"}}`+"\n"))
+	refuses, _ := fakeProto(t, []byte(`{"version":"1.0","error":{"code":"invalid","surfaceId":"","message":"invalid message"}}`+"\n"))
 	for name, path := range map[string]string{"unreachable": unreachable, "closes": closes, "refuses": refuses} {
 		o, err := Ask(context.Background(), path, Request{Destination: "b"})
 		if o != (Outcome{Nest: true, Reason: ReasonSocket}) || err == nil {
@@ -139,7 +141,7 @@ func TestCancellingTheWaitClosesTheSocket(t *testing.T) {
 			return
 		}
 		defer c.Close()
-		r := NewLineReader(c)
+		r := uisock.NewLineReader(c)
 		if _, err := r.Next(); err != nil {
 			closed <- err
 			return

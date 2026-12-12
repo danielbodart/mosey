@@ -1,11 +1,11 @@
 package server
 
 import (
-	"errors"
 	"io"
 
 	"github.com/danielbodart/mosey/internal/handup"
 	"github.com/danielbodart/mosey/internal/ipc"
+	"github.com/danielbodart/mosey/internal/uisock"
 )
 
 // MaxUIConns is how many session-socket connections proto serves at once
@@ -54,7 +54,7 @@ func (s *Session) serveUI(c io.ReadWriteCloser, origin ipc.Origin) {
 		case <-finished:
 		}
 	}()
-	line, err := handup.NewLineReader(c).Next()
+	line, err := uisock.NewLineReader(c).Next()
 	var req handup.Request
 	if err == nil {
 		req, err = handup.ParseLine(line)
@@ -62,18 +62,13 @@ func (s *Session) serveUI(c io.ReadWriteCloser, origin ipc.Origin) {
 	switch {
 	case err == nil:
 		s.handUp(c, req, origin)
-	case isLineError(err):
+	case uisock.Refused(err):
 		s.Log.Info("refusing a session-socket line", "origin", origin, "err", err)
-		s.answerUI(c, func() ([]byte, error) { return handup.MarshalError(handup.ErrorMessage(err)) })
+		code, text := uisock.ErrorFor(err)
+		s.answerUI(c, func() ([]byte, error) { return uisock.MarshalError(code, "", text) })
 	default:
 		// The command went, or the connection broke: nobody to answer.
 	}
-}
-
-// isLineError says whether err is the line reader's or the parser's
-// refusal of a line, which is answered, rather than the connection's own.
-func isLineError(err error) bool {
-	return errors.Is(err, handup.ErrInvalid) || errors.Is(err, handup.ErrUnsupported) || errors.Is(err, handup.ErrTooLong)
 }
 
 // answerUI writes one answer line on c.

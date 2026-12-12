@@ -20,6 +20,8 @@ var clientPath = []string{
 	// Hand-up's messages on the handup stream (jump.md §13): checked
 	// binary, no escape sequences.
 	"handup",
+	// The session socket's lines (ui.md §5): JSON, no escape sequences.
+	"uisock",
 	// The keys from the local terminal: the user's own input, not remote
 	// output (G17, screen.md §8.5).
 	"termkeys", "gui/keys",

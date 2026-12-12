@@ -1232,7 +1232,8 @@ path: the line for `gone` (§12.1), and the lines of §9 for `-J`.
 | `MaxForwards` | 4 per session | [choice] |
 | `MaxFlows` | 4 per connection | [choice] |
 | `MaxUIConns` | 4; 32 from G20 slice B (`ui.md` §5.1) | [choice] |
-| `MaxUILine` | 8192 B; 131,072 B from G20 slice B, when `MaxHandupLine` keeps 8192 B for `mosey_handup` (`ui.md` §15) | [derived] §11.2 |
+| `MaxUILine` | 8192 B; 131,072 B from G20 slice B, in `uisock` (`ui.md` §15) | [derived] §11.2; then [choice] `ui.md` §15 |
+| `MaxHandupLine` | 8192 B: a `mosey_handup` line, from G20 slice B, in `handup` | [derived] §11.2 |
 | `MaxHandups` | 4 per session; also the ended hand-ups that a client keeps for REJOIN (§12.3) | [choice] |
 | `MaxQuietAnswers` | 3 per `QuietWindow` per carrier | [choice] §14.1 |
 | `QuietWindow` | 1 min | [choice] §14.1 |
@@ -1300,7 +1301,7 @@ true.
 - `handup` (`line.go`): a fuzz target for the line reader: a refused
   line changes no state; for an accepted line, parse(marshal(parse(x)))
   equals parse(x), and marshal gives the canonical form;
-  `TestTheLargestValidRequestFitsInMaxUILine`.
+  `TestTheLargestValidRequestFitsInMaxHandupLine` (`MaxUILine` before G20 slice B).
 - `handup`: fuzz targets for `ParseMessage` and `ParseRequest` (§13).
 - `server`: `TestMoseyUIIsInTheShellsEnvironment`;
   `TestAnotherUsersConnectionToTheUISocketIsClosed`;

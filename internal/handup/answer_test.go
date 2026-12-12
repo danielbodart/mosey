@@ -5,6 +5,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/danielbodart/mosey/internal/uisock"
 )
 
 // Each answer proto writes reads back as itself (jump.md §12.1).
@@ -53,20 +55,20 @@ func TestAnswersOutsideTheGrammarAreRefused(t *testing.T) {
 		`{"version":"1.0","mosey_handup":{"state":"started"},"other":{}}`,
 	}
 	for _, line := range invalid {
-		if a, err := ParseAnswer([]byte(line + "\n")); !errors.Is(err, ErrInvalid) || a != (Answer{}) {
+		if a, err := ParseAnswer([]byte(line + "\n")); !errors.Is(err, uisock.ErrInvalid) || a != (Answer{}) {
 			t.Errorf("%q: %+v, %v", line, a, err)
 		}
 	}
-	if _, err := ParseAnswer([]byte(`{"version":"1.0","mosey_handup":{"state":"started"}}`)); !errors.Is(err, ErrInvalid) {
+	if _, err := ParseAnswer([]byte(`{"version":"1.0","mosey_handup":{"state":"started"}}`)); !errors.Is(err, uisock.ErrInvalid) {
 		t.Errorf("a line with no LF: %v", err)
 	}
 	// A2UI's error, which proto sends for a line it refuses, is another
 	// type: the command does not take it as an answer.
-	b, err := MarshalError(MessageInvalid)
+	b, err := uisock.MarshalError(uisock.CodeInvalid, "", uisock.MessageInvalid)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ParseAnswer(b); !errors.Is(err, ErrUnsupported) {
+	if _, err := ParseAnswer(b); !errors.Is(err, uisock.ErrUnsupported) {
 		t.Errorf("an error line: %v", err)
 	}
 }
@@ -88,7 +90,7 @@ func FuzzParseAnswer(f *testing.F) {
 		f.Add(b)
 	}
 	f.Add([]byte(`{"mosey_handup":{"status":3,"state":"exit"},"version":"1.0"}` + "\n"))
-	f.Add([]byte(`{"version":"1.0","error":{"message":"invalid message"}}` + "\n"))
+	f.Add([]byte(`{"version":"1.0","error":{"code":"invalid","surfaceId":"","message":"invalid message"}}` + "\n"))
 	f.Fuzz(func(t *testing.T, line []byte) {
 		before := append([]byte(nil), line...)
 		a, err := ParseAnswer(line)
@@ -99,7 +101,7 @@ func FuzzParseAnswer(f *testing.F) {
 			if a != (Answer{}) {
 				t.Fatalf("refused %q (%v) but gave %+v", line, err, a)
 			}
-			if !errors.Is(err, ErrInvalid) && !errors.Is(err, ErrUnsupported) && !errors.Is(err, ErrTooLong) {
+			if !errors.Is(err, uisock.ErrInvalid) && !errors.Is(err, uisock.ErrUnsupported) && !errors.Is(err, uisock.ErrTooLong) {
 				t.Fatalf("refusal of an unknown kind: %v", err)
 			}
 			return

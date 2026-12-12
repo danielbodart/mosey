@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net"
+
+	"github.com/danielbodart/mosey/internal/uisock"
 )
 
 // Outcome is how `mosey B` on A goes on after it asked (jump.md §12.1).
@@ -57,7 +59,7 @@ func Ask(ctx context.Context, socket string, r Request) (Outcome, error) {
 		}
 		return Outcome{Nest: true, Reason: ReasonSocket}, fmt.Errorf("sending the hand-up request: %w", err)
 	}
-	lines := NewLineReader(c)
+	lines := uisock.NewLineReader(c)
 	started := false
 	for {
 		b, err := lines.Next()

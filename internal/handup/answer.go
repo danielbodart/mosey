@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+
+	"github.com/danielbodart/mosey/internal/uisock"
 )
 
 // The reasons the command itself gives for running nested (jump.md §15).
@@ -32,20 +34,21 @@ type Answer struct {
 }
 
 // ParseAnswer reads one line, its LF included, as proto's answer to a
-// request (jump.md §12.1). It refuses with ErrTooLong a line over
-// MaxUILine; with ErrUnsupported a valid line of another type, such as
-// A2UI's error; and with ErrInvalid anything else that is not exactly an
-// answer: the envelope of ParseLine, a duplicate or an unknown member, a
-// state that is not one of the four, a nest with no reason or one outside
-// §15's grammar, or an exit whose status is not an integer 0..255. Every
-// member of a mosey message is critical (§11.2), so a member that this
-// build does not know is refused, not skipped. It never changes line.
+// request (jump.md §12.1). It refuses with uisock.ErrTooLong a line over
+// MaxHandupLine; with uisock.ErrUnsupported a valid line of another
+// type, such as A2UI's error; and with uisock.ErrInvalid anything else
+// that is not exactly an answer: the envelope of ParseLine, a duplicate
+// or an unknown member, a state that is not one of the four, a nest with
+// no reason or one outside §15's grammar, or an exit whose status is not
+// an integer 0..255. Every member of a mosey message is critical
+// (§11.2), so a member that this build does not know is refused, not
+// skipped. It never changes line.
 func ParseAnswer(line []byte) (Answer, error) {
-	var a Answer
-	err := parseEnvelope(line, func(d *json.Decoder) (err error) {
-		a, err = readAnswer(d)
-		return err
-	})
+	d, err := handupBody(line)
+	if err != nil {
+		return Answer{}, err
+	}
+	a, err := readAnswer(d)
 	if err != nil {
 		return Answer{}, err
 	}
@@ -78,17 +81,17 @@ func readAnswer(d *json.Decoder) (Answer, error) {
 			t, err := d.Token()
 			n, ok := t.(json.Number)
 			if err != nil || !ok {
-				return Answer{}, fmt.Errorf("%w: a status that is not a number", ErrInvalid)
+				return Answer{}, fmt.Errorf("%w: a status that is not a number", uisock.ErrInvalid)
 			}
 			// ParseUint takes only digits: no sign, fraction or
 			// exponent, and JSON has no leading zeros.
 			s, err := strconv.ParseUint(n.String(), 10, 8)
 			if err != nil {
-				return Answer{}, fmt.Errorf("%w: a status that is not 0..255", ErrInvalid)
+				return Answer{}, fmt.Errorf("%w: a status that is not 0..255", uisock.ErrInvalid)
 			}
 			a.Status = uint8(s)
 		default:
-			return Answer{}, fmt.Errorf("%w: an unknown member in %s", ErrInvalid, TypeHandup)
+			return Answer{}, fmt.Errorf("%w: an unknown member in %s", uisock.ErrInvalid, TypeHandup)
 		}
 	}
 	if err := delim(d, '}'); err != nil {
@@ -97,18 +100,18 @@ func readAnswer(d *json.Decoder) (Answer, error) {
 	switch a.State {
 	case StateStarted, StateGone:
 		if seen["reason"] || seen["status"] {
-			return Answer{}, fmt.Errorf("%w: a member that %s does not take", ErrInvalid, a.State)
+			return Answer{}, fmt.Errorf("%w: a member that %s does not take", uisock.ErrInvalid, a.State)
 		}
 	case StateNest:
 		if seen["status"] || !validReason(a.Reason) {
-			return Answer{}, fmt.Errorf("%w: a nest without a valid reason", ErrInvalid)
+			return Answer{}, fmt.Errorf("%w: a nest without a valid reason", uisock.ErrInvalid)
 		}
 	case StateExit:
 		if seen["reason"] || !seen["status"] {
-			return Answer{}, fmt.Errorf("%w: an exit without a status", ErrInvalid)
+			return Answer{}, fmt.Errorf("%w: an exit without a status", uisock.ErrInvalid)
 		}
 	default:
-		return Answer{}, fmt.Errorf("%w: the state", ErrInvalid)
+		return Answer{}, fmt.Errorf("%w: the state", uisock.ErrInvalid)
 	}
 	return a, nil
 }

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/danielbodart/mosey/internal/handup"
+	"github.com/danielbodart/mosey/internal/uisock"
 	"github.com/danielbodart/mosey/internal/userenv"
 )
 
@@ -45,7 +46,7 @@ func sessionSocket(t *testing.T, answers ...handup.Answer) (userenv.UI, <-chan h
 			return
 		}
 		defer c.Close()
-		line, err := handup.NewLineReader(c).Next()
+		line, err := uisock.NewLineReader(c).Next()
 		if err != nil {
 			return
 		}
@@ -109,7 +110,7 @@ func TestASignalWhileWaitingExitsZeroAndPrintsNothing(t *testing.T) {
 			return
 		}
 		defer c.Close()
-		if _, err := handup.NewLineReader(c).Next(); err != nil {
+		if _, err := uisock.NewLineReader(c).Next(); err != nil {
 			return
 		}
 		b, err := handup.MarshalAnswer(handup.Answer{State: handup.StateStarted})

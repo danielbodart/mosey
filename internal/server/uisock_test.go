@@ -10,6 +10,7 @@ import (
 
 	"github.com/danielbodart/mosey/internal/handup"
 	"github.com/danielbodart/mosey/internal/ipc"
+	"github.com/danielbodart/mosey/internal/uisock"
 )
 
 // jump.md §11.1: the spawner's own uid is the user, 0 is root, and any
@@ -80,13 +81,21 @@ func TestAHandupWithNoClientNests(t *testing.T) {
 		`{"version":"1.0","mosey_handup":{"state":"nest","reason":"no-client"}}`+"\n"; got != want {
 		t.Errorf("the answer is %q", got)
 	}
+	// ui.md §5.3: each error line carries code and surfaceId, here "";
+	// a mosey_handup line keeps MaxHandupLine (ui.md §5.2).
+	const (
+		unsupported = `"code":"unsupported","surfaceId":"","message":"unsupported message"`
+		invalid     = `"code":"invalid","surfaceId":"","message":"invalid message"`
+		tooLong     = `"code":"too-large","surfaceId":"","message":"message too long"`
+	)
 	for line, want := range map[string]string{
-		`{"version":"1.0","createSurface":{}}` + "\n":                              handup.MessageUnsupported,
-		`{"version":"1.0","mosey_handup":{"destination":"B","agent":true}}` + "\n": handup.MessageInvalid,
-		"not json\n": handup.MessageInvalid,
-		strings.Repeat(" ", handup.MaxUILine) + "\n": handup.MessageTooLong,
+		`{"version":"1.0","createSurface":{}}` + "\n":                              unsupported,
+		`{"version":"1.0","mosey_handup":{"destination":"B","agent":true}}` + "\n": invalid,
+		"not json\n": invalid,
+		strings.Repeat(" ", uisock.MaxUILine) + "\n": tooLong,
+		`{"version":"1.0",` + strings.Repeat(" ", handup.MaxHandupLine) + `"mosey_handup":{"destination":"B"}}` + "\n": tooLong,
 	} {
-		if got := ask(t, s, line); got != `{"version":"1.0","error":{"message":"`+want+`"}}`+"\n" {
+		if got := ask(t, s, line); got != `{"version":"1.0","error":{`+want+`}}`+"\n" {
 			t.Errorf("%.40q: the answer is %q", line, got)
 		}
 	}

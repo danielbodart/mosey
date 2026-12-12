@@ -3,15 +3,15 @@
 // as `mosey -J A B` on that client.
 //
 // The command on A asks on the session socket, the shell's MOSEY_UI
-// (jump.md §11). Each line on it is one JSON object, then LF, at most
-// MaxUILine bytes, in A2UI's envelope: a version and one member named for
-// the message's type. LineReader reads such lines with that bound, and
-// ParseLine takes one mosey_handup request, checked in full before
-// proto acts on any of it. The line parser is its own, over
-// encoding/json's tokens, and not json.Unmarshal: Unmarshal takes a
-// duplicate member, the last one winning, and an unknown member, both of
-// which jump.md §11.2 refuses, since JSON has no critical marking and
-// every member of a mosey message is critical.
+// (jump.md §11). The socket's lines, their reader, A2UI's envelope and
+// the error line are internal/uisock's, which the UI shares (ui.md §5).
+// ParseLine takes one mosey_handup request from such a line, checked in
+// full before proto acts on any of it. A mosey_handup line keeps its own
+// bound, MaxHandupLine, below the socket's (ui.md §5.2). The body parser
+// is its own, over encoding/json's tokens, and not json.Unmarshal:
+// Unmarshal takes an unknown member, which jump.md §11.2 refuses, since
+// JSON has no critical marking and every member of a mosey message is
+// critical.
 //
 // On A, Ask sends the request and waits for proto's answer lines, which
 // ParseAnswer checks with the same envelope (jump.md §12.1). The command

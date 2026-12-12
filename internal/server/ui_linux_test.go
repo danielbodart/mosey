@@ -40,7 +40,7 @@ func TestMoseyUIIsInTheShellsEnvironment(t *testing.T) {
 
 	for line, want := range map[string]string{
 		`{"version":"1.0","mosey_handup":{"destination":"b.example","command":"htop"}}` + "\n": `{"version":"1.0","mosey_handup":{"state":"nest","reason":"old-client"}}` + "\n",
-		`{"version":"1.0","createSurface":{}}` + "\n":                                          `{"version":"1.0","error":{"message":"unsupported message"}}` + "\n",
+		`{"version":"1.0","createSurface":{}}` + "\n":                                          `{"version":"1.0","error":{"code":"unsupported","surfaceId":"","message":"unsupported message"}}` + "\n",
 	} {
 		c, err := net.Dial("unix", path)
 		if err != nil {

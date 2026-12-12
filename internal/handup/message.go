@@ -12,8 +12,8 @@ import (
 // The handup channel's messages (jump.md §13, §17).
 const (
 	// MaxHandupMessage bounds one message, its 3-byte header included
-	// [derived: MaxUILine, since a REQUEST carries what one line did].
-	MaxHandupMessage = MaxUILine
+	// [derived: MaxHandupLine, since a REQUEST carries what one line did].
+	MaxHandupMessage = MaxHandupLine
 	// headerSize is a message's type and length.
 	headerSize = 3
 	// IDSize is a hand-up's id: 16 random bytes (jump.md §12.2).
