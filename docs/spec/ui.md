@@ -914,15 +914,26 @@ line: "Copyright Google LLC", Apache-2.0. A2UI has no `NOTICE` file at
 that commit. Step 22 (a) also added a line for the schemas to
 `DEPENDENCIES.md`. mosey is Apache-2.0 too (PLAN D2), so it needs no
 second licence text. A test checks each A2UI message line that proto writes,
-`action` and `error`, against them. The `mosey_handup` and
+`action` and `error`, against them. The lines are in
+`testdata/schema/out.jsonl`, with a negative control.
+`check.py` records the verdicts of `renderer_to_agent.json` on them,
+with the format check of `timestamp` (step 22 (g)).
+The `mosey_handup` and
 `mosey_origin` answer lines are mosey's own, not A2UI messages, and
 their own tests check them.
 
 Each connection has an out queue of at most `MaxOutQueue` bytes (§15).
-An owner that does not read fills it. proto then closes the connection,
+All lines out go through it: the actions, the `error` lines and
+hand-up's answers. An owner that does not read fills it. proto then closes the connection,
 and its surfaces go [choice: proto must not hold unbounded memory,
 `server.md` §6.3]. The value of `MaxOutQueue` is a bound open to
-discussion, not a hard limit (§15).
+discussion, not a hard limit (§15). An action line is at most about
+6 × (`MaxSurface` + `MaxKeyEvent`) = 122,880 bytes with its data model
+[derived: §15, `MaxUILine`], so one line always fits an empty queue.
+When proto stops reading a connection, the writer first writes the
+lines that wait, then closes it. A write that fails also closes it.
+The connection counts against `MaxUIConns` until its writer stops. So a
+peer that does not read holds only its own slot and its queue.
 
 ### 5.5 Ownership and lifetime
 
@@ -995,6 +1006,10 @@ registry of kinds:
 - proto reads the events in stream order. It sends each action to the
   owner's queue, and counts it as consumed at once. So an action waits
   only behind the actions before it.
+- An event of an ignorable kind does nothing. If the stream has
+  forgotten events that proto did not read, the client ignored the
+  flow control. proto skips nothing silently, so the attachment ends,
+  as for `userinput.Stream` (`ssp.md` §10.1).
 
 ## 7. The catalog, version 1
 
@@ -1640,9 +1655,11 @@ Each test name says what is true.
   `TestAnotherConnectionCannotChangeASurface`,
   `TestAFullOutQueueClosesTheConnection`,
   `TestCallAgentFunctionIsRefusedWithAnError`,
-  `TestSurfacesStayWhileNoUIClientIsAttached`,
-  `TestEveryActionAndErrorLineIsValidA2UI` (against the copied
-  schemas, with an error line that names no surface).
+  `TestSurfacesStayWhileNoUIClientIsAttached`.
+- `ui/a2ui`: `TestEveryActionAndErrorLineIsValidA2UI` (against the
+  copied schemas, with an error line that names no surface). It is in
+  `ui/a2ui` because `a2ui.AppendActionLine` and `uisock.MarshalError`
+  write the lines that proto sends, and the schemas are there.
 - `server`: `FuzzUIStoreLines`: lines from an owner on the session's
   own listener and one on an origin's. A refused line changes no state.
   After each line the store keeps the bounds of §15, each surface has

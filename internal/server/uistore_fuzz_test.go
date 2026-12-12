@@ -2,12 +2,14 @@ package server
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"maps"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
 )
@@ -33,8 +35,13 @@ var fuzzListeners = [8]uiListener{
 // connection owns more than MaxConnSurfaces, no origin more than
 // MaxOriginSurfaces, all origins no more than half of MaxSurfaces, the
 // session no more than MaxSurfaces; and no surface is over MaxSurface.
-// When the owners close, every surface goes (ui.md §5.5).
+// When the owners close, every surface goes (ui.md §5.5). A line whose
+// first byte has bit 7 set is instead an action from the client for the
+// surface whose seq is its second byte: it goes only to that surface's
+// owner, or nowhere (ui.md §5.4, §6).
 func FuzzUIStoreLines(f *testing.F) {
+	f.Add([]byte("\x00" + create("s") + "\n\x01" + create("s") + "\n\x80\x01\n\x81\x02\n\x80\x03\n" +
+		"\x00" + `{"version":"1.0","deleteSurface":{"surfaceId":"s"}}` + "\n\x80\x01\n"))
 	f.Add([]byte("\x00" + create("s") + "\n" +
 		"\x00" + `{"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/n","value":2}}` + "\n" +
 		"\x00" + `{"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Text","text":"bye"}]}}` + "\n" +
@@ -64,20 +71,25 @@ func FuzzUIStoreLines(f *testing.F) {
 	f.Fuzz(func(t *testing.T, b []byte) {
 		s := newUISession()
 		var owners []*uiOwner
-		sinks := map[*uiOwner]*fuzzSink{}
 		for _, l := range fuzzListeners {
 			if !s.ui.admit(l) {
 				t.Fatal("the store refused a connection under its limits")
 			}
-			sink := &fuzzSink{}
-			u := &uiOwner{c: sink, from: l, hops: hopsFor(l, s.Host), gone: make(chan struct{}), ids: map[string]uint64{}}
+			u := newUIOwner(&fuzzSink{}, l, s.Host)
 			owners = append(owners, u)
-			sinks[u] = sink
 		}
 		closed := map[*uiOwner]bool{}
 		var handups sync.WaitGroup
 		for _, line := range bytes.SplitAfter(b, []byte("\n")) {
 			if len(line) < 2 {
+				continue
+			}
+			if line[0]&0x80 != 0 {
+				// An action from the client for the surface of seq line[1]
+				// (ui.md §6): it goes only to that surface's owner, as one
+				// action line with the owner's surfaceId, or nowhere when
+				// no surface has the seq (§5.5).
+				fuzzAction(t, s, owners, uint64(line[1]))
 				continue
 			}
 			u := owners[int(line[0])%len(owners)]
@@ -93,12 +105,11 @@ func FuzzUIStoreLines(f *testing.F) {
 			}
 			origin := maps.Clone(s.ui.originSurfaces)
 			s.ui.mu.Unlock()
-			written := sinks[u].n
 
 			more := s.uiLine(u, line, &handups)
 
 			s.ui.mu.Lock()
-			if sinks[u].n != written {
+			if answered(u) > 0 {
 				changed := s.ui.state != before || s.ui.seq != seq || !maps.Equal(origin, s.ui.originSurfaces)
 				for i, o := range owners {
 					changed = changed || !maps.Equal(ids[i], o.ids)
@@ -110,7 +121,8 @@ func FuzzUIStoreLines(f *testing.F) {
 			checkStoreBooks(t, s, owners)
 			s.ui.mu.Unlock()
 			if !more {
-				s.ui.close(u)
+				s.ui.drop(u)
+				s.ui.release(u)
 				closed[u] = true
 			}
 		}
@@ -119,7 +131,8 @@ func FuzzUIStoreLines(f *testing.F) {
 		handups.Wait()
 		for _, u := range owners {
 			if !closed[u] {
-				s.ui.close(u)
+				s.ui.drop(u)
+				s.ui.release(u)
 			}
 		}
 		if n := state(s).Len(); n != 0 || len(s.ui.owner) != 0 || s.ui.conns != 0 {
@@ -128,13 +141,67 @@ func FuzzUIStoreLines(f *testing.F) {
 	})
 }
 
-// fuzzSink is an owner's connection in FuzzUIStoreLines: it counts the
-// bytes of proto's answers.
-type fuzzSink struct{ n int }
+// fuzzSink is an owner's connection in FuzzUIStoreLines. No writer runs:
+// proto's answers wait in the owner's out queue, and answered takes them.
+type fuzzSink struct{}
 
-func (k *fuzzSink) Read([]byte) (int, error)    { return 0, io.EOF }
-func (k *fuzzSink) Write(b []byte) (int, error) { k.n += len(b); return len(b), nil }
-func (k *fuzzSink) Close() error                { return nil }
+func (fuzzSink) Read([]byte) (int, error)    { return 0, io.EOF }
+func (fuzzSink) Write(b []byte) (int, error) { return len(b), nil }
+func (fuzzSink) Close() error                { return nil }
+
+// answered takes the lines that wait in u's out queue, as its writer
+// would, and says how many there were.
+func answered(u *uiOwner) int { return len(takeLines(u)) }
+
+func takeLines(u *uiOwner) [][]byte {
+	q := u.out
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	lines := q.lines
+	q.lines, q.held = nil, 0
+	return lines
+}
+
+// fuzzAction gives the store an action for the surface of seq and checks
+// where it went: one action line to the surface's owner, naming the
+// owner's own id for it, and nothing to any other owner (ui.md §5.4,
+// §5.5, §6). Every queue is empty before: each owner's answers are taken
+// after its own line.
+func fuzzAction(t *testing.T, s *Session, owners []*uiOwner, seq uint64) {
+	t.Helper()
+	s.ui.mu.Lock()
+	want := s.ui.owner[seq]
+	var id string
+	if want != nil {
+		for name, n := range want.ids {
+			if n == seq {
+				id = name
+			}
+		}
+	}
+	s.ui.mu.Unlock()
+	err := s.ui.action(a2ui.ActionEvent{Seq: seq, Name: "go", Source: "root", Context: a2ui.ObjectOf()}, time.Time{})
+	if (err == nil) != (want != nil) {
+		t.Fatalf("the action for seq %d: %v, with owner %v", seq, err, want != nil)
+	}
+	for _, o := range owners {
+		lines := takeLines(o)
+		if o != want {
+			if len(lines) != 0 {
+				t.Fatalf("an action for seq %d went to another owner: %q", seq, lines)
+			}
+			continue
+		}
+		var got struct {
+			Action struct {
+				SurfaceID string `json:"surfaceId"`
+			} `json:"action"`
+		}
+		if len(lines) != 1 || json.Unmarshal(lines[0], &got) != nil || got.Action.SurfaceID != id {
+			t.Fatalf("the owner of seq %d (%q) got %q", seq, id, lines)
+		}
+	}
+}
 
 // checkStoreBooks holds the store to its bounds and its books; the caller
 // holds its mu.

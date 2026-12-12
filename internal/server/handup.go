@@ -34,8 +34,9 @@ func (s *Session) startHandUp(u *uiOwner, req handup.Request, handups *sync.Wait
 		defer s.releaseHandup()
 		if !s.handUp(u, req, origin, mux) {
 			// A hand-up that ended with no answer closes its connection:
-			// so the command nests, reason socket (jump.md §12.1).
-			u.c.Close()
+			// so the command nests, reason socket (jump.md §12.1). The
+			// lines before it still go out first.
+			u.out.finish()
 		}
 	}()
 }

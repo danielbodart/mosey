@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/danielbodart/mosey/internal/ipc"
 	"github.com/danielbodart/mosey/internal/screen"
@@ -276,9 +277,10 @@ func (st *uiStore) forget(u *uiOwner, id string, seq uint64) {
 	}
 }
 
-// close ends u: each surface it owns goes, in one Set, and it no longer
-// counts against the limits (ui.md §5.5).
-func (st *uiStore) close(u *uiOwner) {
+// drop deletes each surface that u owns, in one Set, when its connection
+// closes (ui.md §5.5). An action for one of them that comes later finds
+// no owner and is dropped.
+func (st *uiStore) drop(u *uiOwner) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if len(u.ids) > 0 {
@@ -290,10 +292,57 @@ func (st *uiStore) close(u *uiOwner) {
 		st.state = n
 		st.publish()
 	}
+}
+
+// release ends u's count against the limits of ui.md §5.1, once its
+// writer has stopped.
+func (st *uiStore) release(u *uiOwner) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
 	st.conns--
 	if u.from.origin() {
 		st.originConns[u.from.id]--
 	}
+}
+
+// action gives a, one action event from the attached client, to the
+// owner of its surface, as an action line in the owner's out queue (ui.md
+// §5.4, §6). proto finds the surface by seq and writes the owner's own
+// surfaceId into the line. When the surface was created with
+// sendDataModel true, the line carries its data model as proto holds it.
+// at is when proto read the event. It says why the action was dropped,
+// or nil: a surface that has gone, or an owner that has gone or whose
+// queue is full (ui.md §5.5).
+func (st *uiStore) action(a a2ui.ActionEvent, at time.Time) error {
+	st.mu.Lock()
+	u, ok := st.owner[a.Seq]
+	var x *a2ui.Surface
+	if ok {
+		x, ok = st.state.Get(a.Seq)
+	}
+	if !ok {
+		st.mu.Unlock()
+		return fmt.Errorf("no surface has seq %d", a.Seq)
+	}
+	var id string
+	for name, seq := range u.ids {
+		if seq == a.Seq {
+			id = name
+			break
+		}
+	}
+	var data *a2ui.Value
+	if x.SendDataModel {
+		// A surface does not change once it is in a state (copy on
+		// write, ui.md §4.4), so its data model may be read after the
+		// lock.
+		data = &x.Data
+	}
+	st.mu.Unlock()
+	if err := u.out.send(a2ui.AppendActionLine(nil, id, a, at, data)); err != nil {
+		return fmt.Errorf("the owner of surface %q: %w", id, err)
+	}
+	return nil
 }
 
 // hopsFor is the hop chain of a surface from a connection on l (ui.md

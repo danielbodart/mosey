@@ -1,0 +1,234 @@
+package server
+
+import (
+	"encoding/json"
+	"io"
+	"regexp"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/danielbodart/mosey/internal/handshake"
+	"github.com/danielbodart/mosey/internal/ssp"
+	"github.com/danielbodart/mosey/internal/ui/a2ui"
+)
+
+// actionLine is an action line as an owner reads it (ui.md §5.4).
+type actionLine struct {
+	Version string `json:"version"`
+	Action  struct {
+		Name      string          `json:"name"`
+		SurfaceID string          `json:"surfaceId"`
+		Source    string          `json:"sourceComponentId"`
+		Timestamp string          `json:"timestamp"`
+		Context   json.RawMessage `json:"context"`
+		Metadata  *struct {
+			Extensions map[string]json.RawMessage `json:"extensions"`
+		} `json:"metadata"`
+	} `json:"action"`
+}
+
+func readAction(t *testing.T, line string) actionLine {
+	t.Helper()
+	var a actionLine
+	if err := json.Unmarshal([]byte(line), &a); err != nil || a.Version != "1.0" || a.Action.Name == "" {
+		t.Fatalf("%q is not an action line: %v", line, err)
+	}
+	return a
+}
+
+// presser is the client side of the UI event stream: it appends actions
+// and gives the stream to the client's UI endpoint, as the client's pump
+// does (ui.md §3.8, §6).
+type presser struct {
+	ep     *ssp.Endpoint[*a2ui.Events, *a2ui.Surfaces]
+	events *a2ui.Events
+}
+
+func (p *presser) press(t *testing.T, seq uint64, name string, ctx a2ui.Value) {
+	t.Helper()
+	if err := p.events.Act(a2ui.ActionEvent{Seq: seq, Name: name, Source: "root", Context: ctx}); err != nil {
+		t.Fatal(err)
+	}
+	p.ep.Set(p.events)
+}
+
+// attachUI attaches a client that offers ui, and waits until it holds the
+// store's surfaces.
+func attachUI(t *testing.T, r *uiRig) *presser {
+	t.Helper()
+	_, ui := r.dial(handshake.ChannelTerminal, handshake.ChannelUI)
+	holds(t, r.s, ui)
+	return &presser{ep: ui, events: a2ui.NewEvents()}
+}
+
+var rfc3339Millis = regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$`)
+
+// ui.md §5.4, §5.5, §6: an action goes only to the connection that owns
+// its surface, named by that connection's own surfaceId, with the
+// context that the client resolved and the time at which proto read it;
+// actions come in the order of the stream, and a surface without
+// sendDataModel sends no data model.
+func TestAnActionGoesOnlyToItsOwner(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, stop := newUIRig(t)
+		defer stop()
+		a, b := connect(t, r.s, ownListener), connect(t, r.s, ownListener)
+		a.send(create("one"))
+		a.served()
+		b.send(create("one"))
+		b.served()
+		p := attachUI(t, r)
+
+		p.press(t, 1, "first", a2ui.ObjectOf(a2ui.M("plan", a2ui.StringValue("p1"))))
+		p.press(t, 1, "second", a2ui.ObjectOf())
+		for _, want := range []struct{ name, ctx string }{{"first", `{"plan":"p1"}`}, {"second", `{}`}} {
+			got := readAction(t, a.next()).Action
+			if got.Name != want.name || got.SurfaceID != "one" || got.Source != "root" || string(got.Context) != want.ctx || got.Metadata != nil {
+				t.Errorf("the owner got %+v; want %s with %s", got, want.name, want.ctx)
+			}
+			if !rfc3339Millis.MatchString(got.Timestamp) {
+				t.Errorf("the timestamp %q is not RFC 3339 with milliseconds", got.Timestamp)
+			}
+			if at, err := time.Parse(time.RFC3339, got.Timestamp); err != nil || !at.Equal(time.Now().Truncate(time.Millisecond)) {
+				t.Errorf("the timestamp %q is not when proto read the event (%v): %v", got.Timestamp, time.Now(), err)
+			}
+		}
+		p.press(t, 2, "theirs", a2ui.ObjectOf())
+		if got := readAction(t, b.next()).Action; got.Name != "theirs" || got.SurfaceID != "one" {
+			t.Errorf("the other owner got %+v", got)
+		}
+		// b's action went before a's probe is answered: a got no line of it.
+		a.served()
+	})
+}
+
+// ui.md §5.4: a surface created with sendDataModel true sends its data
+// model, as proto holds it, in action.metadata.extensions.mosey_dataModel.
+func TestAnActionCarriesTheDataModelWhenItsSurfaceAsks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, stop := newUIRig(t)
+		defer stop()
+		o := connect(t, r.s, ownListener)
+		o.send(strings.Replace(create("s"), `"surfaceId":"s",`, `"surfaceId":"s","sendDataModel":true,`, 1))
+		o.send(`{"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/n","value":7}}`)
+		o.served()
+		p := attachUI(t, r)
+		p.press(t, 1, "go", a2ui.ObjectOf())
+		got := readAction(t, o.next()).Action
+		if got.Metadata == nil || len(got.Metadata.Extensions) != 1 || string(got.Metadata.Extensions[a2ui.ExtDataModel]) != `{"n":7}` {
+			t.Errorf("the action's metadata is %+v; want the data model {\"n\":7}", got.Metadata)
+		}
+	})
+}
+
+// ui.md §5.5: an action for a surface that has gone is dropped, and the
+// actions after it still go.
+func TestAnActionForASurfaceThatHasGoneIsDropped(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, stop := newUIRig(t)
+		defer stop()
+		o := connect(t, r.s, ownListener)
+		o.send(create("one"))
+		o.send(create("two"))
+		o.send(`{"version":"1.0","deleteSurface":{"surfaceId":"one"}}`)
+		o.served()
+		p := attachUI(t, r)
+		p.press(t, 1, "lost", a2ui.ObjectOf())
+		p.press(t, 99, "nowhere", a2ui.ObjectOf())
+		p.press(t, 2, "kept", a2ui.ObjectOf())
+		if got := readAction(t, o.next()).Action; got.Name != "kept" || got.SurfaceID != "two" {
+			t.Errorf("the owner got %+v; want only the action on two", got)
+		}
+	})
+}
+
+// ui.md §5.4, §5.5: an owner that does not read fills its out queue;
+// proto then closes the connection, and its surfaces go.
+func TestAFullOutQueueClosesTheConnection(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, stop := newUIRig(t)
+		defer stop()
+		o := connect(t, r.s, ownListener)
+		// Each action line carries a data model of about 12 KB, so a few
+		// dozen fill MaxOutQueue.
+		big := strings.Repeat("x", 4000)
+		o.send(`{"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"` + a2ui.CatalogID + `","sendDataModel":true,` +
+			`"components":[{"id":"root","component":"Text","text":"hello"}],"dataModel":{"a":"` + big + `","b":"` + big + `","c":"` + big + `"}}}`)
+		o.served()
+		p := attachUI(t, r)
+		for range MaxOutQueue/12000 + 2 {
+			p.press(t, 1, "go", a2ui.ObjectOf())
+		}
+		// The owner reads nothing until its surface has gone from the
+		// client too.
+		deadline := time.After(10 * time.Second)
+		for {
+			if got, _ := p.ep.Remote(); got.Len() == 0 {
+				break
+			}
+			select {
+			case <-p.ep.RemoteChanged():
+			case <-deadline:
+				t.Fatal("the surface of an owner that does not read stayed")
+			}
+		}
+		if _, err := io.ReadAll(o.c); err != nil {
+			t.Errorf("reading what proto wrote before the close: %v", err)
+		}
+		synctest.Wait()
+		r.s.ui.mu.Lock()
+		conns := r.s.ui.conns
+		r.s.ui.mu.Unlock()
+		if conns != 0 {
+			t.Errorf("%d connections still count after the close", conns)
+		}
+	})
+}
+
+// recorder is a connection whose writes are kept.
+type recorder struct {
+	strings.Builder
+	closed bool
+}
+
+func (r *recorder) Close() error { r.closed = true; return nil }
+
+// ui.md §5.1, §5.3: the writer writes the lines in the order sent, and
+// finish writes the lines that wait before it closes the connection; then
+// no more lines are taken.
+func TestTheOutQueueWritesItsLinesBeforeItCloses(t *testing.T) {
+	c := &recorder{}
+	q := newUIOut(c)
+	for _, l := range []string{"a\n", "b\n", "c\n"} {
+		if err := q.send([]byte(l)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	q.finish()
+	if err := q.send([]byte("late\n")); err == nil {
+		t.Error("a line after finish was taken")
+	}
+	q.run()
+	if c.String() != "a\nb\nc\n" || !c.closed {
+		t.Errorf("wrote %q, closed %v", c.String(), c.closed)
+	}
+}
+
+// ui.md §5.4: a line that would take the queue past MaxOutQueue closes
+// the connection at once, and the lines that wait are dropped.
+func TestALineOverMaxOutQueueClosesAtOnce(t *testing.T) {
+	c := &recorder{}
+	q := newUIOut(c)
+	if err := q.send(make([]byte, MaxOutQueue)); err != nil {
+		t.Fatalf("a queue of exactly MaxOutQueue: %v", err)
+	}
+	if err := q.send([]byte("\n")); err == nil || !c.closed {
+		t.Fatalf("one byte past MaxOutQueue: %v, closed %v", err, c.closed)
+	}
+	q.run()
+	if c.Len() != 0 {
+		t.Errorf("wrote %d bytes after a full queue", c.Len())
+	}
+}

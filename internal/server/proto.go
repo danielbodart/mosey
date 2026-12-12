@@ -755,6 +755,10 @@ func (s *Session) attach(parent context.Context, c *transport.Conn) *attachment 
 	s.mu.Unlock()
 	s.wake(s.switched)
 	s.ui.attach(ui)
+	if ui != nil {
+		// The client's actions go to their owners' sockets (ui.md §6).
+		go s.serveActions(sctx, ui, a.leave)
+	}
 	go func() {
 		defer close(a.sspDone)
 		var uiDone chan struct{}

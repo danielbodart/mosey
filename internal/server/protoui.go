@@ -1,12 +1,16 @@
 package server
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"io"
 	"sync"
+	"time"
 
 	"github.com/danielbodart/mosey/internal/handup"
 	"github.com/danielbodart/mosey/internal/ipc"
+	"github.com/danielbodart/mosey/internal/ssp"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
 	"github.com/danielbodart/mosey/internal/ui/hop"
 	"github.com/danielbodart/mosey/internal/uisock"
@@ -46,9 +50,10 @@ type uiOwner struct {
 	from uiListener
 	// hops is the hop chain of each surface it creates (ui.md §8).
 	hops hop.Chain
-	// wmu keeps each line whole: the reader's error lines and a hand-up's
-	// answers both write here, so lines never mix (ui.md §5.1).
-	wmu sync.Mutex
+	// out is the connection's out queue and its one writer: the reader's
+	// error lines, the actions and a hand-up's answers all go there, so
+	// lines never mix (ui.md §5.1, §5.4).
+	out *uiOut
 	// gone closes when proto stops reading the connection: its EOF, a
 	// framing error, or the session's end. A hand-up on it takes that as
 	// the command going (jump.md §12.3).
@@ -58,11 +63,16 @@ type uiOwner struct {
 	ids map[string]uint64
 }
 
-// Write writes one whole line.
+func newUIOwner(c io.ReadWriteCloser, l uiListener, host string) *uiOwner {
+	return &uiOwner{c: c, from: l, hops: hopsFor(l, host), gone: make(chan struct{}), ids: map[string]uint64{}, out: newUIOut(c)}
+}
+
+// Write queues one whole line for the connection's writer (ui.md §5.4).
 func (u *uiOwner) Write(b []byte) (int, error) {
-	u.wmu.Lock()
-	defer u.wmu.Unlock()
-	return u.c.Write(b)
+	if err := u.out.send(b); err != nil {
+		return 0, err
+	}
+	return len(b), nil
 }
 
 // serveUI reads lines on c until it ends, and answers each that proto
@@ -72,18 +82,24 @@ func (u *uiOwner) Write(b []byte) (int, error) {
 // error line, because the next line boundary is then not sure. When it
 // ends, each surface it owns goes, in one Set (ui.md §5.5).
 func (s *Session) serveUI(c io.ReadWriteCloser, l uiListener) {
-	u := &uiOwner{c: c, from: l, hops: hopsFor(l, s.Host), gone: make(chan struct{}), ids: map[string]uint64{}}
+	u := newUIOwner(c, l, s.Host)
+	go u.out.run()
 	var handups sync.WaitGroup
 	finished := make(chan struct{})
 	defer func() {
 		// The reader has stopped, so the command has gone (jump.md
-		// §12.3). Close the connection before the wait, so that a
-		// hand-up blocked in a write to a peer that does not read ends
-		// too. The surfaces go after the hand-ups end.
+		// §12.3). The writer writes what waits, such as a framing error's
+		// line, and then closes the connection. No hand-up waits on a
+		// write: its answers go to the queue. The surfaces go after the
+		// hand-ups end, and the connection counts against MaxUIConns
+		// until its writer has stopped, so a peer that does not read
+		// holds at most its own slot and MaxOutQueue (ui.md §5.1, §5.4).
 		close(u.gone)
-		c.Close()
+		u.out.finish()
 		handups.Wait()
-		s.ui.close(u)
+		s.ui.drop(u)
+		<-u.out.done
+		s.ui.release(u)
 		close(finished)
 	}()
 	go func() {
@@ -169,5 +185,42 @@ func (s *Session) answerUI(c io.Writer, line func() ([]byte, error)) {
 	}
 	if err != nil {
 		s.Log.Info("answering on the session socket", "err", err)
+	}
+}
+
+// serveActions reads the UI event stream of ep, the attached client's UI
+// endpoint, in stream order, and gives each action to the owner of its
+// surface (ui.md §6). It counts each event as consumed at once, so an
+// action waits only behind the actions before it: a send never waits for
+// an owner, it goes to the owner's queue. An action for a surface or an
+// owner that has gone is dropped and logged at debug level (ui.md §5.5).
+// A stream that has forgotten events not yet read is a client that
+// ignored flow control: nothing is skipped silently (ssp.md §10.1), so
+// the attachment ends. It returns when ctx is done.
+func (s *Session) serveActions(ctx context.Context, ep *ssp.Endpoint[*a2ui.Surfaces, *a2ui.Events], leave func(error)) {
+	var read uint64
+	for {
+		stream, _ := ep.Remote()
+		events := stream.Since(read)
+		if first := stream.Len() - uint64(len(events)); first > read {
+			leave(fmt.Errorf("the UI event stream forgot events %d to %d before proto read them", read, first))
+			return
+		}
+		for _, ev := range events {
+			if ev.Other != 0 {
+				// A later release's event that its sender marked as one to
+				// ignore: it does nothing (ui.md §6).
+				continue
+			}
+			if err := s.ui.action(ev.Action, time.Now()); err != nil {
+				s.Log.Debug("dropping an action", "name", ev.Action.Name, "seq", ev.Action.Seq, "err", err)
+			}
+		}
+		read = stream.Len()
+		select {
+		case <-ctx.Done():
+			return
+		case <-ep.RemoteChanged():
+		}
 	}
 }

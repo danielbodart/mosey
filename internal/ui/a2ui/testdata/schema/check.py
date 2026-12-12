@@ -1,9 +1,11 @@
 # Records what A2UI v1.0's own JSON schemas say of each test line, for
-# TestTheCheckerAgreesWithA2UIsSchemas (ui.md §16, slice B). It is data
+# TestTheCheckerAgreesWithA2UIsSchemas (ui.md §16, slice B), and of each
+# line that proto writes to an owner (out.jsonl), for
+# TestEveryActionAndErrorLineIsValidA2UI (ui.md §5.4). It is data
 # only: it runs no A2UI code. Run it again when a .jsonl file here, the
 # catalog or the schemas change. From internal/ui/a2ui:
 #
-#   nix shell --impure --expr 'with import <nixpkgs> {}; python3.withPackages (p: [p.jsonschema])' \
+#   nix shell --impure --expr 'with import <nixpkgs> {}; python3.withPackages (p: [p.jsonschema p.rfc3339-validator])' \
 #     -c python3 -I testdata/schema/check.py testdata/a2ui ../../../docs/spec/catalog.json \
 #     > testdata/schema/verdicts.txt
 #
@@ -38,3 +40,14 @@ for name in ("accept", "refuse", "stricter"):
         digest = hashlib.sha256(line.encode()).hexdigest()[:16]
         verdict = "valid" if messages.is_valid(json.loads(line)) else "invalid"
         print(f"{name}.jsonl:{i} {digest} {verdict}")
+
+# The lines that proto writes go to an owner, so renderer_to_agent.json
+# is their schema. The format checker holds the timestamp to RFC 3339's
+# date-time (rfc3339-validator), which the schema names.
+from jsonschema import FormatChecker
+events = Draft202012Validator(json.load(open(os.path.join(spec, "renderer_to_agent.json"))), registry=reg, format_checker=FormatChecker())
+for i, line in enumerate(open(os.path.join(here, "out.jsonl")), 1):
+    line = line.rstrip("\n")
+    digest = hashlib.sha256(line.encode()).hexdigest()[:16]
+    verdict = "valid" if events.is_valid(json.loads(line)) else "invalid"
+    print(f"out.jsonl:{i} {digest} {verdict}")

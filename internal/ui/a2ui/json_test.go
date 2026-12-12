@@ -67,6 +67,10 @@ func TestTheCheckerAgreesWithA2UIsSchemas(t *testing.T) {
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
 		fields := strings.Fields(sc.Text())
+		if len(fields) > 0 && strings.HasPrefix(fields[0], "out.jsonl:") {
+			// The lines that proto writes: TestEveryActionAndErrorLineIsValidA2UI.
+			continue
+		}
 		switch len(fields) {
 		case 2:
 			verdicts[fields[0]] = fields[1]

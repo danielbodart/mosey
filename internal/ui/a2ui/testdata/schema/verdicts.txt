@@ -66,3 +66,17 @@ stricter.jsonl:25 791f8e7806282d24 valid
 stricter.jsonl:26 143bd7e8b182923e valid
 stricter.jsonl:27 5eaf80458d8d1dcd valid
 stricter.jsonl:28 ed777e44a4c85334 valid
+out.jsonl:1 dbd5332c5e39f0a3 valid
+out.jsonl:2 0b0a6035286f62b2 valid
+out.jsonl:3 8146e5a917bd1c8b valid
+out.jsonl:4 baf826e903d09908 valid
+out.jsonl:5 942041fce0c7906a valid
+out.jsonl:6 731f8dd32ebe4f37 valid
+out.jsonl:7 bc41ac1af024942b valid
+out.jsonl:8 40b91876576cff1e valid
+out.jsonl:9 b5313e506f549f13 valid
+out.jsonl:10 3fbc424d3cd69356 valid
+out.jsonl:11 ea50b8ada537b083 valid
+out.jsonl:12 48078015ea62d4fd valid
+out.jsonl:13 f98be3854cae2a30 valid
+out.jsonl:14 6c2a8a3722e5947d invalid
