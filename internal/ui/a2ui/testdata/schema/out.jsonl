@@ -11,4 +11,4 @@
 {"version":"1.0","error":{"code":"limit","surfaceId":"s","message":"a message"}}
 {"version":"1.0","error":{"code":"not-allowed","surfaceId":"","message":"a message"}}
 {"version":"1.0","error":{"code":"not-allowed","surfaceId":"s","message":"a message"}}
-{"version":"1.0","action":{"name":"open","surfaceId":"hosts","sourceComponentId":"row","context":{}}}
+{"version":"1.0","action":{"name":"open","surfaceId":"hosts","sourceComponentId":"row","timestamp":"2026-12-12T09:20:30.456","context":{}}}

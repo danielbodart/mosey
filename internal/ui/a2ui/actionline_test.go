@@ -42,10 +42,11 @@ func outLines(t *testing.T) [][]byte {
 	return lines
 }
 
-// outControl is the last line of out.jsonl: an action line with no
-// timestamp, which A2UI's schema refuses. Its verdict shows that check.py
-// ran the schema.
-const outControl = `{"version":"1.0","action":{"name":"open","surfaceId":"hosts","sourceComponentId":"row","context":{}}}`
+// outControl is the last line of out.jsonl: an action line whose
+// timestamp has no time zone, so it is not an RFC 3339 date-time. The
+// schema without its format check takes it, so its verdict "invalid"
+// shows that check.py ran the schema and the format check both.
+const outControl = `{"version":"1.0","action":{"name":"open","surfaceId":"hosts","sourceComponentId":"row","timestamp":"2026-12-12T09:20:30.456","context":{}}}`
 
 // ui.md §5.4: a test checks each A2UI line that proto writes, action and
 // error, against A2UI's schemas. The lines that AppendActionLine and

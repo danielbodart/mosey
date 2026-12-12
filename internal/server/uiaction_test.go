@@ -12,6 +12,7 @@ import (
 	"github.com/danielbodart/mosey/internal/handshake"
 	"github.com/danielbodart/mosey/internal/ssp"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
+	"github.com/danielbodart/mosey/internal/ui/tlv"
 )
 
 // actionLine is an action line as an owner reads it (ui.md §5.4).
@@ -230,5 +231,66 @@ func TestALineOverMaxOutQueueClosesAtOnce(t *testing.T) {
 	q.run()
 	if c.Len() != 0 {
 		t.Errorf("wrote %d bytes after a full queue", c.Len())
+	}
+}
+
+// ignorableDiff is a client's UI event diff that appends to stream n
+// events of a later release's kind that its sender marks as one to
+// ignore, each with a body of size bytes (ui.md §6).
+func ignorableDiff(stream *a2ui.Events, n, size int) []byte {
+	b := tlv.AppendUvarint(nil, stream.Len())
+	b = tlv.AppendUvarint(b, uint64(n))
+	for range n {
+		b = tlv.AppendKindRecord(b, tlv.Ignorable|0x01, make([]byte, size))
+	}
+	return b
+}
+
+// ui.md §6: an ignorable event keeps its index in the stream and does
+// nothing; the actions around it go in stream order.
+func TestAnIgnorableEventDoesNothing(t *testing.T) {
+	stream := a2ui.NewEvents()
+	if err := stream.Act(a2ui.ActionEvent{Seq: 1, Name: "before", Source: "root", Context: a2ui.ObjectOf()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := stream.Apply(ignorableDiff(stream, 1, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := stream.Act(a2ui.ActionEvent{Seq: 1, Name: "after", Source: "root", Context: a2ui.ObjectOf()}); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	read, err := readActions(stream, 0, func(a a2ui.ActionEvent) { got = append(got, a.Name) })
+	if err != nil || read != 3 || strings.Join(got, ",") != "before,after" {
+		t.Errorf("read to %d with %v and gave %q; want 3, nil and before,after", read, err, got)
+	}
+}
+
+// ssp.md §10.1: a stream that forgot events proto has not read is a
+// client that ignored flow control. Nothing is skipped silently, so proto
+// reads none of it, and the error ends the attachment.
+func TestAStreamThatForgotUnreadEventsIsAnError(t *testing.T) {
+	stream := a2ui.NewEvents()
+	// Three diffs of about 100 KiB each: more than RetainBytes keeps.
+	for range 3 {
+		if err := stream.Apply(ignorableDiff(stream, 25, a2ui.MaxKeyEvent)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if kept := stream.Since(0); uint64(len(kept)) == stream.Len() {
+		t.Fatalf("the stream still keeps all %d events", len(kept))
+	}
+	if err := stream.Act(a2ui.ActionEvent{Seq: 1, Name: "late", Source: "root", Context: a2ui.ObjectOf()}); err != nil {
+		t.Fatal(err)
+	}
+	called := false
+	read, err := readActions(stream, 0, func(a2ui.ActionEvent) { called = true })
+	if err == nil || read != 0 || called {
+		t.Errorf("read to %d with %v, an action given: %v; want an error, 0 and none", read, err, called)
+	}
+	// From an event that the stream still keeps, the read goes on.
+	read, err = readActions(stream, stream.Len()-1, func(a2ui.ActionEvent) { called = true })
+	if err != nil || read != stream.Len() || !called {
+		t.Errorf("from a kept event: read to %d with %v, an action given: %v", read, err, called)
 	}
 }

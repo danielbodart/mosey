@@ -198,29 +198,44 @@ func (s *Session) answerUI(c io.Writer, line func() ([]byte, error)) {
 // ignored flow control: nothing is skipped silently (ssp.md §10.1), so
 // the attachment ends. It returns when ctx is done.
 func (s *Session) serveActions(ctx context.Context, ep *ssp.Endpoint[*a2ui.Surfaces, *a2ui.Events], leave func(error)) {
+	act := func(a a2ui.ActionEvent) {
+		if err := s.ui.action(a, time.Now()); err != nil {
+			s.Log.Debug("dropping an action", "name", a.Name, "seq", a.Seq, "err", err)
+		}
+	}
 	var read uint64
 	for {
 		stream, _ := ep.Remote()
-		events := stream.Since(read)
-		if first := stream.Len() - uint64(len(events)); first > read {
-			leave(fmt.Errorf("the UI event stream forgot events %d to %d before proto read them", read, first))
+		var err error
+		if read, err = readActions(stream, read, act); err != nil {
+			leave(err)
 			return
 		}
-		for _, ev := range events {
-			if ev.Other != 0 {
-				// A later release's event that its sender marked as one to
-				// ignore: it does nothing (ui.md §6).
-				continue
-			}
-			if err := s.ui.action(ev.Action, time.Now()); err != nil {
-				s.Log.Debug("dropping an action", "name", ev.Action.Name, "seq", ev.Action.Seq, "err", err)
-			}
-		}
-		read = stream.Len()
 		select {
 		case <-ctx.Done():
 			return
 		case <-ep.RemoteChanged():
 		}
 	}
+}
+
+// readActions gives act each action of stream from event read onwards, in
+// stream order, and returns the stream's length: the next event to read.
+// An ignorable event does nothing (ui.md §6). Events that the stream has
+// forgotten before proto read them are an error, and act then sees none
+// of the events: nothing is skipped silently (ssp.md §10.1).
+func readActions(stream *a2ui.Events, read uint64, act func(a2ui.ActionEvent)) (uint64, error) {
+	events := stream.Since(read)
+	if first := stream.Len() - uint64(len(events)); first > read {
+		return read, fmt.Errorf("the UI event stream forgot events %d to %d before proto read them", read, first)
+	}
+	for _, ev := range events {
+		if ev.Other != 0 {
+			// A later release's event that its sender marked as one to
+			// ignore: it does nothing (ui.md §6).
+			continue
+		}
+		act(ev.Action)
+	}
+	return stream.Len(), nil
 }
