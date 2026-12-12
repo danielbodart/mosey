@@ -724,7 +724,14 @@ proto checks each line in full before it changes anything:
 3. The catalog (§7): each component type known, each property known
    and of its kind, each binding path a valid RFC 6901 pointer, each
    child id present, exactly one `root`, no cycle, the depth at most
-   `MaxDepth`.
+   `MaxDepth`. The components form a strict tree: in the `children`
+   lists and `child` properties, each id appears at most once, and each
+   component has at most one parent. A `List` template is the only
+   reuse: it draws its component once for each row [D: Dan, 2026-12-12;
+   A2UI calls an id "this specific component instance" and the surface
+   "the component tree", but does not check it]. So `MaxComponents`
+   also bounds the nodes drawn outside templates. A template inside a
+   template multiplies rows: the renderer bounds that in slice C.
 4. The limits of §15 on the connection and the session.
 5. The result: proto applies the message to a copy of the surface and
    encodes its create record. If the record is longer than
@@ -857,7 +864,11 @@ registry of kinds:
   a position (§10) [G20 (11)].
 - The body is at most `MaxKeyEvent` = 4096 bytes, as every event of
   `ssp.md` §10.1. The renderer does not send an action whose event
-  would be longer. It logs it. The events that wait are bounded by
+  would break a bound of this section: its length, or its depth after
+  the context object adds one level. It logs it [D: Dan, 2026-12-12].
+  Only the press knows the resolved values, so no check of the surface
+  can know these in advance. The checker allows a context literal of
+  at most `MaxDepth` − 1 levels, so that a literal alone always fits. The events that wait are bounded by
   `MaxPendingInput`, as for `userinput.Stream`.
 - The context is resolved at the press, from the client's copy of the
   data model [A2UI].
@@ -1004,7 +1015,7 @@ A hop is a record of the create record's `hops` list:
 
 | field | form | Critical | meaning |
 |---|---|---|---|
-| role | u8: 1 host, 2 root, 3 container, 4 sandbox. An open set | yes | what the hop is, and its trust colour (§13) |
+| role | u8: 1 host, 2 root, 3 container, 4 sandbox. An open set. 0 is never assigned: a hop with role 0 is malformed, so a zeroed hop never reads as a hop [D: Dan, 2026-12-12; as the hello's element type `0x00`, `transport.md` §3.6] | yes | what the hop is, and its trust colour (§13) |
 | claim | u8: 0 measured, 1 claim | yes | whether mosey measured it |
 | name | str, 1..`MaxHopName` bytes | yes | the host, container or sandbox name |
 | signature | bytes, 0 for none | no | reserved for signed hops |
@@ -1157,9 +1168,15 @@ the `description` of `Button.action` and `List.children` in
   action in the form of a `Button`'s `action`. At most `MaxKeys`
   members.
 - **The key grammar:** `*(mod "+") name`, where `mod` is one of `Ctrl`,
-  `Shift`, `Alt` and `Super`, in that order, and `name` is a Gio key
-  name (`A`–`Z`, `0`–`9`, `Return`, `Tab`, `F1`–`F12`, the arrows and the
-  rest of `key.Name`) [choice: Gio's names, so the check is a lookup].
+  `Shift`, `Alt` and `Super`, in that order, and `name` is a key
+  value of the W3C UI Events standard (`KeyboardEvent.key`): a single
+  character such as `A` or `0`, or a named key such as `Enter`, `Tab`,
+  `Escape`, `Backspace`, `Delete`, `ArrowUp`, `ArrowDown`, `ArrowLeft`,
+  `ArrowRight`, `PageUp`, `PageDown`, `Home`, `End` and `F1`–`F12`
+  [D: Dan, 2026-12-12: a public standard in ASCII that people and
+  agents know; the wire does not depend on one toolkit]. The check is a
+  lookup in a fixed table. moseygui maps each name to Gio's `key.Name`
+  in one table.
 - **In the local layout,** the actions come from a fixed set of local
   actions, and they are checked first [G20 (9)]. The set:
   `newWindow`, `zoomIn`, `zoomOut`, `zoomReset`, `copy`, `paste`,
@@ -1169,7 +1186,7 @@ the `description` of `Button.action` and `List.children` in
   Shift+PageUp, Shift+PageDown. `combined` also binds Ctrl+Tab and
   Ctrl+Shift+Tab to `focusNext` and `focusPrevious` [choice: kitty's
   keys for the next and the previous tab]. Keys that act inside a
-  widget, such as the search field's Escape and Return, are the
+  widget, such as the search field's Escape and Enter, are the
   widget's, not the layout's.
 - **In any other surface,** the actions are A2UI actions to the owner
   [G20 (9)] (§6).
