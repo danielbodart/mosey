@@ -45,23 +45,20 @@ func TestNoQueueDoublesTheRateEachIntervalWhileSending(t *testing.T) {
 
 func TestAQueueOfTwiceTargetHalvesTheRateEachInterval(t *testing.T) {
 	p := New()
-	p.Sample(t0, 50*time.Millisecond) // the base, and one interval of growth
-	start := p.CurrentGap()
-	// Fill the filter so its lowest is the queued delay.
-	at := t0
-	for i := range 4 {
-		at = t0.Add(time.Duration(i+1) * 25 * time.Millisecond)
-		p.Sample(at, 50*time.Millisecond+2*Target)
-	}
-	// Nothing was sent yet, so the first three, whose filter still holds
-	// the base, change nothing; the fourth sees the queue and cuts.
-	if got := p.CurrentGap(); got <= start {
-		t.Fatalf("gap %v did not grow past %v under a queue of twice target", got, start)
-	}
+	at := feed(p, t0, 50*time.Millisecond, 10*time.Millisecond, 50*time.Millisecond, true)
 	before := p.CurrentGap()
-	feed(p, at.Add(10*time.Millisecond), Interval, 10*time.Millisecond, 50*time.Millisecond+2*Target, true)
+	// A second later, past the filter's span: the first sample counts as
+	// a whole Interval.
+	at = at.Add(time.Second)
+	p.Gap(at)
+	p.Sample(at, 50*time.Millisecond+2*Target)
 	if got := p.CurrentGap(); !near(got, 2*before) {
-		t.Errorf("gap after one interval at twice target = %v, want about %v", got, 2*before)
+		t.Fatalf("gap after one interval's sample at twice target = %v, want about %v", got, 2*before)
+	}
+	// Ten more, 10 ms apart, are one more Interval.
+	feed(p, at.Add(10*time.Millisecond), Interval, 10*time.Millisecond, 50*time.Millisecond+2*Target, true)
+	if got := p.CurrentGap(); !near(got, 4*before) {
+		t.Errorf("gap after one more interval at twice target = %v, want about %v", got, 4*before)
 	}
 }
 
@@ -125,6 +122,93 @@ func TestAfterAPathGetsLongerTheBaseCatchesUpWithinItsHistory(t *testing.T) {
 	history := BaseBucket * BaseBuckets
 	if back == 0 || back > history+time.Second {
 		t.Errorf("the rate came back after %v, want within the base history of %v", back, history)
+	}
+}
+
+func TestATerminalSampleAfterTheUIStoppedDoesNotGrowTheRate(t *testing.T) {
+	p := New()
+	p.Gap(t0)
+	p.Sample(t0.Add(time.Second), 50*time.Millisecond)
+	if got := p.CurrentGap(); got != StartGap {
+		t.Errorf("gap = %v after a terminal sample a second after the last fragment, want %v unchanged", got, StartGap)
+	}
+}
+
+func TestTheUIChannelsOwnAckGrowsTheRate(t *testing.T) {
+	p := New()
+	p.Gap(t0)
+	p.Own(t0.Add(300*time.Millisecond), 50*time.Millisecond)
+	if got := p.CurrentGap(); got >= StartGap {
+		t.Errorf("gap = %v after the UI's own ack with no queue, want less than %v", got, StartGap)
+	}
+}
+
+func TestAUIThatSendsWithoutAPauseSlowsDownNowAndThen(t *testing.T) {
+	p := New()
+	var slow []time.Time
+	var length time.Duration
+	for at := t0; at.Before(t0.Add(10 * time.Second)); at = at.Add(10 * time.Millisecond) {
+		p.Sample(at, 30*time.Millisecond)
+		if g := p.Gap(at); g >= MinSlowdown {
+			slow, length = append(slow, at), g
+		}
+	}
+	if len(slow) < 2 {
+		t.Fatalf("slowdowns at %v in 10 s of sending, want several", slow)
+	}
+	if first := slow[0].Sub(t0); first != FirstSlowdown {
+		t.Errorf("first slowdown after %v, want %v", first, FirstSlowdown)
+	}
+	if length != MinSlowdown {
+		t.Errorf("a slowdown on a 30 ms path lasts %v, want the floor %v", length, MinSlowdown)
+	}
+	if every := slow[1].Sub(slow[0]); every != (SlowdownRepeat+1)*length {
+		t.Errorf("slowdowns %v apart, want %v", every, (SlowdownRepeat+1)*length)
+	}
+}
+
+func TestAShortBurstNeverSlowsDown(t *testing.T) {
+	p := New()
+	for burst := range 5 {
+		start := t0.Add(time.Duration(burst) * 10 * time.Second)
+		for i := range 15 {
+			if g := p.Gap(start.Add(time.Duration(i) * 20 * time.Millisecond)); g >= MinSlowdown {
+				t.Fatalf("burst %d slowed down at fragment %d", burst, i)
+			}
+		}
+	}
+}
+
+// jittered is 100 ms plus 0 or 30 ms in turn.
+func jittered(i int) time.Duration {
+	return 100*time.Millisecond + time.Duration(i%2)*30*time.Millisecond
+}
+
+func TestTheUIDoesNotGiveWayToJitterItMeasuredWhileIdle(t *testing.T) {
+	p := New()
+	at := t0
+	for i := range 200 {
+		p.Sample(at, jittered(i))
+		at = at.Add(50 * time.Millisecond)
+	}
+	for i := range 40 {
+		p.Gap(at)
+		p.Sample(at, jittered(i))
+		at = at.Add(10 * time.Millisecond)
+	}
+	if got := p.CurrentGap(); got >= StartGap {
+		t.Errorf("gap = %v after sending on a path with 30 ms of jitter, want less than %v", got, StartGap)
+	}
+	// Without the idle samples, the same jitter is a queue above target
+	// half the time, and the rate does not grow.
+	q := New()
+	for i := range 40 {
+		q.Gap(at)
+		q.Sample(at, jittered(i))
+		at = at.Add(10 * time.Millisecond)
+	}
+	if got := q.CurrentGap(); got < p.CurrentGap() {
+		t.Errorf("gap %v with no noise measured is less than %v with it", got, p.CurrentGap())
 	}
 }
 
