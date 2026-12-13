@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"log"
+	"strings"
 
 	gioapp "gioui.org/app"
 	"gioui.org/font"
@@ -18,6 +19,7 @@ import (
 	"gioui.org/text"
 	"gioui.org/unit"
 
+	"github.com/danielbodart/mosey/internal/gui/hosts"
 	uilayout "github.com/danielbodart/mosey/internal/gui/layout"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
 )
@@ -107,8 +109,13 @@ func (w *window) syncWindows() []*surfaceWin {
 			continue
 		}
 		sw := &surfaceWin{parent: w, seq: seq, w: new(gioapp.Window), faces: w.ui.faces, wd: newUIWidgets(), held: map[key.Name]bool{}}
-		// Decorated(false): the frame is the title bar (ui.md §13).
-		sw.w.Option(gioapp.Title("mosey surface"), gioapp.Size(surfaceWinSize[0], surfaceWinSize[1]), gioapp.Decorated(false))
+		// Decorated(false): the frame is the title bar (ui.md §13). The
+		// app_id is the group's (uilayout.AppID), so that the user's
+		// window manager rules can place each kind of surface window: a
+		// compositor takes no placement from the application (ui.md
+		// §11). The title is the frame's line from the first frame on.
+		id := uilayout.AppID(s.Group)
+		sw.w.Option(gioapp.AppID(id), gioapp.Title(strings.Replace(id, ".", " ", 1)), gioapp.Size(surfaceWinSize[0], surfaceWinSize[1]), gioapp.Decorated(false))
 		w.ui.wins[seq] = sw
 		keylogf("surface shown id=%d group=%s place=window mode=%s", seq, s.Group, w.ui.lay.Mode)
 		go sw.loop()
@@ -189,7 +196,11 @@ func (sw *surfaceWin) frame(gtx layout.Context) {
 	p.mu.Lock()
 	closing := sw.closing
 	var s *a2ui.Surface
-	if p.ui.surfaces != nil {
+	if sw.seq == hosts.Seq {
+		// The hosts list is local, not in the UI state; shownSurfaces
+		// shows no remote surface with its seq (ui.md §7.1).
+		s = p.ui.hostsList
+	} else if p.ui.surfaces != nil {
 		s, _ = p.ui.surfaces.Get(sw.seq)
 	}
 	path := p.uiPath()

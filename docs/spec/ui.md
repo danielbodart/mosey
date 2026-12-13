@@ -1212,14 +1212,16 @@ machine, not from a far side.
   opens. A host that mosey adds later shows in the next window [D:
   Claude, 2026-12-13, Dan's standing call: the list changes only when
   mosey connects to a new host, and from moseygui a new window does
-  that]. The list shows only when the local layout has a `Surfaces`
-  of group `machines`. Without one it does not show, also not in the
-  default place: in `separate` it would open a window of its own next
-  to each session's window [D: Claude, 2026-12-13, Dan's standing call:
-  the list is a sidebar, which a layout places]. The built-in layouts
-  have no such place, so a layout file turns the list on. For example,
-  in `combined`, a `Column` with a `Surfaces` of group `machines` above
-  the one of group `""`.
+  that].
+- **Where it shows.** The list is placed as any group is (§11) [D:
+  Dan, 2026-12-13]. A layout with a `Surfaces` of group `machines`
+  puts it there. Without one it goes to the default place. In
+  `combined` that is the `Surfaces` of group `""`. In `separate` it
+  gets a native window of its own, with the app_id `mosey.machines`,
+  and the window manager places it (§11). A moseygui process has one
+  session window, so it has one hosts window. The list is local and
+  belongs to no session, so this window does not wait for the UI
+  state: it opens with the session's window.
 
 **The sessions list** belongs to the host's server.
 
@@ -1636,7 +1638,26 @@ the `description` of `Button.action` and `List.children` in
     not in a frame of the session's window, because a hidden window
     can get no frames. For the same reason, a surface's window checks
     for its close on each event of its own loop, not only on a frame.
-  - `combined`: all surfaces are in one window. The built-in layout is a
+    - **Window identifiers** [D: Dan, 2026-12-13]. Each surface's window
+    has its own Wayland app_id: `mosey.` and its group, for example
+    `mosey.machines` for the hosts list. The user writes window
+    manager rules on it (sway's `for_window`, PaperWM's winprops), and
+    a remote owner cannot change it into another kind of window's.
+    The terminal's window keeps its app_id, `moseygui`, which has no
+    dot. The group comes from a remote owner, so `layout.AppID` keeps
+    only the bytes `a`–`z`, `0`–`9`, `.`, `_` and `-`, at most
+    `MaxGroup` of them, and drops the others. A group that gives no
+    byte, such as `""`, gives `mosey.surface` [D: Claude, 2026-12-13,
+    Dan's standing call: the simplest rule that keeps the app_id
+    readable and safe in a rule's pattern]. The title is the frame's
+    line (§13), so it stays readable. Gio sets one app_id for each
+    process, so Dan's Gio fork adds the window option `app.AppID`
+    (G14). It does nothing where the platform has no app_id.
+  - **Placement in `separate` is the window manager's.** A Wayland
+    application cannot ask the compositor for a layout or a position.
+    So moseygui places no window: the app_ids above guide the user's
+    rules.
+- `combined`: all surfaces are in one window. The built-in layout is a
     `Row` of the `Terminal` (weight 3) and a `Column` with one
     `Surfaces` of group `""` (weight 1), with the keys of §12.
 - **Places.** The local layout places a group with a `Surfaces`
@@ -2165,6 +2186,12 @@ Each test name says what is true.
   add keeps the file within its bounds. An add leaves a refused file as
   it is. The surface passes the client's checks, its frame is this
   machine in the local colour, and each press asks for its row's host.
+  With no place for `machines`, it shows in the default place in
+  `combined`, and in one window of its own, with the app_id
+  `mosey.machines`, in `separate` (the GUI harness).
+- `gui/layout`: a surface's window has the app_id `mosey.` and its
+  clean group, and a group with no safe byte gives `mosey.surface`
+  (§11). `FuzzAppID` checks it for any group.
 - The sessions list (§7.1): a server sends it on a connection with no
   terminal, each row holds the record of `mosey -list`, and its frame
   shows. The tests of the attach through the open connection are

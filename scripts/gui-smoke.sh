@@ -21,7 +21,8 @@
 # OUT/moseygui-less.png, OUT/moseygui-paste.png,
 # OUT/moseygui-links.png, OUT/moseygui-drop.png, OUT/moseygui-bar.png,
 # OUT/moseygui-handup.png, OUT/moseygui-jump.png,
-# OUT/moseygui-surfaces.png, OUT/moseygui-hosts.png, OUT/moseygui-separate.png,
+# OUT/moseygui-surfaces.png, OUT/moseygui-hosts.png,
+# OUT/moseygui-hosts-separate.png, OUT/moseygui-separate.png,
 # and for the cursor's shapes OUT/moseygui-cursor-underline.png,
 # OUT/moseygui-cursor-bar.png and OUT/moseygui-cursor-block.png.
 #
@@ -783,13 +784,13 @@ dragpid=$!
 dragsays() { grep -qxF "$1" "$dragged"; }
 # rectof PID: the x, y, width and height on the output of the window of
 # PID, from sway.
-rectof() { swaymsg -t get_tree | jq -r --argjson pid "$1" '.. | objects | select(.pid? == $pid) | "\(.rect.x) \(.rect.y) \(.rect.width) \(.rect.height)"'; }
+rectof() { swaymsg -t get_tree | jq -r --argjson pid "$1" '.. | objects | select(.pid? == $pid and (.app_id // "" | startswith("mosey.") | not)) | "\(.rect.x) \(.rect.y) \(.rect.width) \(.rect.height)"'; }
 waitfor "dragsrc's window" dragsays ready
 # focused: sway gives moseygui the keyboard focus again, and its key log
 # says that keys reach it. sway's tree is the authority: the key log's
 # last line may be from before dragsrc took the focus.
 focused() {
-  swaymsg "[pid=$gui] focus" >/dev/null 2>&1 &&
+  swaymsg "[pid=$gui app_id=^moseygui$] focus" >/dev/null 2>&1 &&
     [ "$(swaymsg -t get_tree | jq '.. | objects | select(.focused? == true) | .pid')" = "$gui" ] &&
     ready
 }
@@ -882,14 +883,14 @@ swaymsg 'for_window [all] floating enable' >/dev/null
 log="$out/moseygui-bar.log"
 start MOSEYGUI_BUTTONS=appmenu:minimize,maximize,close
 # rect: the window's x, y and width on the output, from sway.
-rect() { swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(.pid? == $pid) | "\(.rect.x) \(.rect.y) \(.rect.width)"'; }
+rect() { swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(.pid? == $pid and (.app_id // "" | startswith("mosey.") | not)) | "\(.rect.x) \(.rect.y) \(.rect.width)"'; }
 # csd: the bar has a height, so sway lets the window draw it.
 csd() { [ "$(barh)" -gt 0 ]; }
 waitfor "the client-side bar" csd
 h=$(barh)
 # The Wayland app ID that scripts/build-gui.sh sets: GNOME matches the
 # window to moseygui.desktop by it (§3.6).
-appid=$(swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(.pid? == $pid) | .app_id')
+appid=$(swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(.pid? == $pid and (.app_id // "" | startswith("mosey.") | not)) | .app_id')
 [ "$appid" = moseygui ] || fail "the window's app ID is $appid, not moseygui"
 # bar KIND TITLE SUBTITLE: the key log's last header is this.
 bar() {
@@ -1152,10 +1153,10 @@ waitfor "the block in the key log" shaped 2
   fail "the block is $x0,$y0-$x1,$y1, not a ${cw}x$ch cell"
 grim "$out/moseygui-cursor-block.png"
 
-swaymsg "[pid=$gui] fullscreen enable" >/dev/null
+swaymsg "[pid=$gui app_id=^moseygui$] fullscreen enable" >/dev/null
 waitfor "the full screen" mode fullscreen
 waitfor "no bar in the full screen" nobar
-swaymsg "[pid=$gui] fullscreen disable" >/dev/null
+swaymsg "[pid=$gui app_id=^moseygui$] fullscreen disable" >/dev/null
 waitfor "the end of the full screen" mode windowed
 waitfor "the bar after the full screen" csd
 # sway (wlroots 0.20) sends a decoration mode only when it differs from
@@ -1164,9 +1165,9 @@ waitfor "the bar after the full screen" csd
 # client-side mode back. The Gio fork sends each ack before the program
 # sees the configure (G14 (11)), so tiled=true in the key log means that
 # sway has the ack.
-swaymsg "[pid=$gui] floating disable" >/dev/null
+swaymsg "[pid=$gui app_id=^moseygui$] floating disable" >/dev/null
 waitfor "the tiled window" tiled true
-swaymsg "[pid=$gui] floating enable" >/dev/null
+swaymsg "[pid=$gui app_id=^moseygui$] floating enable" >/dev/null
 waitfor "the floating window" tiled false
 waitfor "the bar after the tiling" csd
 finish
@@ -1317,7 +1318,7 @@ waitfor "the new window's directory" line "$nw"
 wtype "exit" -k Return
 gone() { ! kill -0 "$new" 2>/dev/null; }
 waitfor "the new window's end" gone
-swaymsg "[pid=$gui] kill" >/dev/null
+swaymsg "[pid=$gui app_id=^moseygui$] kill" >/dev/null
 status=0
 wait "$gui" || status=$?
 [ "$status" -eq 0 ] || fail "moseygui ended with status $status after the new window"
@@ -1520,7 +1521,7 @@ clicked() {
 }
 mkdir -p "$XDG_CONFIG_HOME/mosey"
 catalog=https://github.com/danielbodart/mosey/catalog/v1
-printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"layout","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Row","children":["terminal","side"]},{"id":"terminal","component":"Terminal","weight":3},{"id":"side","component":"Column","children":["surfaces"],"weight":1},{"id":"surfaces","component":"Surfaces","group":""}],"metadata":{"extensions":{"mosey_mode":"combined","mosey_keys":{"Ctrl+Tab":{"event":{"name":"focusNext"}}}}}}}' \
+printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"layout","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Row","children":["terminal","side"]},{"id":"terminal","component":"Terminal","weight":3},{"id":"side","component":"Column","children":["machines","surfaces"],"weight":1},{"id":"machines","component":"Surfaces","group":"machines","weight":1},{"id":"surfaces","component":"Surfaces","group":"","weight":2}],"metadata":{"extensions":{"mosey_mode":"combined","mosey_keys":{"Ctrl+Tab":{"event":{"name":"focusNext"}}}}}}}' \
   >"$XDG_CONFIG_HOME/mosey/layout.jsonl"
 start
 grep -q 'keylog: layout mode=combined$' "$log" || fail "the layout file did not give combined mode"
@@ -1532,10 +1533,11 @@ mkfifo "$owner.in"
 exec 4<>"$owner.in"
 wtype "($HARNESS_DIR/tools/uiowner \"\$MOSEY_UI\" <$owner.in >$owner.out; touch $owner.done) &" -k Return
 waitfor "prompt after the owner's start" prompt
-printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"hosts","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Column","children":["title","list","buttons"]},{"id":"title","component":"Text","text":"Machines","variant":"title"},{"id":"list","component":"List","children":{"componentId":"host","path":"/hosts"}},{"id":"host","component":"Text","text":{"@path":"name"}},{"id":"buttons","component":"Row","children":["open","close"]},{"id":"open","component":"Button","child":"openLabel","variant":"primary","action":{"event":{"name":"open","context":{"host":{"@path":"/hosts/1/name"}}}}},{"id":"openLabel","component":"Text","text":"Open"},{"id":"close","component":"Button","child":"closeLabel","action":{"event":{"name":"close"}}},{"id":"closeLabel","component":"Text","text":"Close"}],"dataModel":{"hosts":[{"name":"localhost"},{"name":"far-'"$n"'"}]},"metadata":{"extensions":{"mosey_group":"machines","mosey_label":"hosts-'"$n"'","mosey_keys":{"Ctrl+R":{"event":{"name":"refresh","context":{"host":{"@path":"/hosts/1/name"}}}},"Ctrl+Tab":{"event":{"name":"steal"}}}}}}}' >&4
+printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"hosts","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Column","children":["title","list","buttons"]},{"id":"title","component":"Text","text":"Machines","variant":"title"},{"id":"list","component":"List","children":{"componentId":"host","path":"/hosts"}},{"id":"host","component":"Text","text":{"@path":"name"}},{"id":"buttons","component":"Row","children":["open","close"]},{"id":"open","component":"Button","child":"openLabel","variant":"primary","action":{"event":{"name":"open","context":{"host":{"@path":"/hosts/1/name"}}}}},{"id":"openLabel","component":"Text","text":"Open"},{"id":"close","component":"Button","child":"closeLabel","action":{"event":{"name":"close"}}},{"id":"closeLabel","component":"Text","text":"Close"}],"dataModel":{"hosts":[{"name":"localhost"},{"name":"far-'"$n"'"}]},"metadata":{"extensions":{"mosey_group":"tasks","mosey_label":"hosts-'"$n"'","mosey_keys":{"Ctrl+R":{"event":{"name":"refresh","context":{"host":{"@path":"/hosts/1/name"}}}},"Ctrl+Tab":{"event":{"name":"steal"}}}}}}}' >&4
 # surfaceid: the id of the surface that the key log shows in the default
-# place.
-surfaceid() { sed -n 's/.*keylog: surface shown id=\([0-9]*\) group=machines place=surfaces mode=combined$/\1/p' "$log" | tail -1; }
+# place. The layout places the hosts list (group machines, ui.md §7.1)
+# above it, so the bottom of the default place is the owner's surface.
+surfaceid() { sed -n 's/.*keylog: surface shown id=\([0-9]*\) group=tasks place=surfaces mode=combined$/\1/p' "$log" | tail -1; }
 surfaced() { [ -n "$(surfaceid)" ]; }
 waitfor "the surface in the default place" surfaced
 id=$(surfaceid)
@@ -1553,7 +1555,7 @@ read -r x0 y0 x1 y1 <<<"$(buttonrect open)"
 grim "$out/moseygui-surfaces.png"
 # The window is where sway put it: the checks before this one can leave
 # it floating, away from the output's top left.
-read -r wx wy < <(swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(.pid? == $pid) | "\(.rect.x) \(.rect.y)"')
+read -r wx wy < <(swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(.pid? == $pid and (.app_id // "" | startswith("mosey.") | not)) | "\(.rect.x) \(.rect.y)"')
 clicksurface $((wx + (x0 + x1) / 2)) $((wy + $(barh) + (y0 + y1) / 2)) acted '"name":"open"'
 grep -F '"name":"open"' "$owner.out" | grep -qF "\"host\":\"far-$n\"" ||
   fail "the action line is: $(grep -F '"name":"open"' "$owner.out")"
@@ -1565,7 +1567,7 @@ waitfor "the terminal's keys after the click" line "after-click-$n"
 # no component, and is dropped and logged. A press on the terminal
 # gives the keys back to it.
 hasfocus() { grep -q "keylog: surface focus id=$1 window=$2$" "$log"; }
-read -r wh < <(swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(.pid? == $pid) | .rect.height')
+read -r wh < <(swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(.pid? == $pid and (.app_id // "" | startswith("mosey.") | not)) | .rect.height')
 clicksurface $((wx + (x0 + x1) / 2)) $((wy + wh - 40)) hasfocus "$id" main
 wtype "q"
 waitfor "the dropped key" grep -q "keylog: surface key id=$id dropped: catalog v1 has no input component$" "$log"
@@ -1588,8 +1590,12 @@ rawpointer press left
 rawpointer release left
 waitfor "the terminal's focus" grep -q "keylog: surface focus id=0 window=main$" "$log"
 waitfor "the terminal's frame at full strength" lastbarfocus true
-# Ctrl+Tab, the layout's focusNext, moves the focus into the surface,
-# and again back to the terminal (§12).
+# Ctrl+Tab, the layout's focusNext, moves the focus in the order that
+# the window draws: into the hosts list above, into the surface, and
+# back to the terminal (§12).
+hostsid=18446744073709551615
+wtype -M ctrl -k Tab -m ctrl
+waitfor "the focus in the hosts list by Ctrl+Tab" grep -q "keylog: surface focus id=$hostsid window=main$" "$log"
 wtype -M ctrl -k Tab -m ctrl
 waitfor "the focus in the surface by Ctrl+Tab" counted "surface focus id=$id window=main$" 2
 wtype -M ctrl -k Tab -m ctrl
@@ -1603,25 +1609,55 @@ waitfor "the surface gone" grep -q "keylog: surface gone id=$id$" "$log"
 rm -f "$XDG_CONFIG_HOME/mosey/layout.jsonl"
 finish
 
-# The hosts list (docs/spec/ui.md §7.1, §16): a local surface of
-# localhost, the ssh config's Host names and the hosts file. It shows
-# where the layout places the group machines, from this machine: its
-# one hop is this host, in the local colour. The built-in layouts have
-# no such place, so the checks above never see it.
+# The hosts list (docs/spec/ui.md §7.1, §11, §16): a local surface of
+# localhost, the ssh config's Host names and the hosts file, from this
+# machine: its one hop is this host, in the local colour. It is placed
+# as any group: with no place for machines, it goes to the default
+# place. In combined mode that is the Surfaces of group "".
 log="$out/moseygui-hosts.log"
 hostsid=18446744073709551615
 mkdir -p "$XDG_STATE_HOME/mosey"
 printf 'box-%s\n' "$n" >"$XDG_STATE_HOME/mosey/hosts"
-printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"layout","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Row","children":["terminal","side"]},{"id":"terminal","component":"Terminal","weight":3},{"id":"side","component":"Column","children":["machines","surfaces"],"weight":1},{"id":"machines","component":"Surfaces","group":"machines","weight":1},{"id":"surfaces","component":"Surfaces","group":"","weight":1}],"metadata":{"extensions":{"mosey_mode":"combined"}}}}' \
+printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"layout","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Row","children":["terminal","side"]},{"id":"terminal","component":"Terminal","weight":3},{"id":"side","component":"Column","children":["surfaces"],"weight":1},{"id":"surfaces","component":"Surfaces","group":""}],"metadata":{"extensions":{"mosey_mode":"combined"}}}}' \
   >"$XDG_CONFIG_HOME/mosey/layout.jsonl"
 start
 grep -Eq 'keylog: hosts list hosts=[0-9]+$' "$log" || fail "no hosts list in the log"
-waitfor "the hosts list in its place" grep -q "keylog: surface shown id=$hostsid group=machines place=machines mode=combined$" "$log"
+waitfor "the hosts list in the default place" grep -q "keylog: surface shown id=$hostsid group=machines place=surfaces mode=combined$" "$log"
 waitfor "the hosts list's frame" grep -Eq "keylog: frame id=$hostsid hops=1 claims=0 kind=local colour=#[0-9a-f]{6} off=false$" "$log"
 grep -F "keylog: frame id=$hostsid spoken=" "$log" | tail -1 | grep -qF "local: $(uname -n) · hosts" ||
   fail "the hosts list's frame says: $(grep -F "keylog: frame id=$hostsid spoken=" "$log" | tail -1)"
 grim "$out/moseygui-hosts.png"
-rm -f "$XDG_CONFIG_HOME/mosey/layout.jsonl" "$XDG_STATE_HOME/mosey/hosts"
+rm -f "$XDG_CONFIG_HOME/mosey/layout.jsonl"
+finish
+
+# In separate mode the hosts list has a window of its own, one for the
+# moseygui process, with the app_id mosey.machines, so that a window
+# manager rule places it (ui.md §11). The harness's rule puts it in the
+# scratchpad (scripts/gui-harness.sh). Here sway shows it, so that it
+# draws, and the harness then gives the keys back to the terminal by its
+# app_id.
+log="$out/moseygui-hosts-separate.log"
+start
+waitfor "the hosts list's own window" grep -q "keylog: surface shown id=$hostsid group=machines place=window mode=separate$" "$log"
+# hostswin FIELDS: the jq fields of this moseygui's hosts window.
+hostswin() { swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(.pid? == $pid and .app_id? == "mosey.machines") | '"$1"; }
+hostsshown() { [ -n "$(hostswin .id)" ]; }
+waitfor "the hosts window in sway" hostsshown
+[ "$(hostswin .id | wc -l)" -eq 1 ] || fail "moseygui has $(hostswin .id | wc -l) hosts windows"
+swaymsg "[pid=$gui app_id=^mosey\\.machines$] scratchpad show" >/dev/null
+waitfor "the hosts window's keyboard focus" grep -q "keylog: surface window id=$hostsid focused=true$" "$log"
+waitfor "the hosts window's frame" grep -Eq "keylog: frame id=$hostsid hops=1 claims=0 kind=local colour=#[0-9a-f]{6} off=false$" "$log"
+hoststitle() { hostswin .name | grep -qxF "$(uname -n) · hosts"; }
+waitfor "the hosts window's title from its frame" hoststitle
+grim "$out/moseygui-hosts-separate.png"
+# sway may give the session window the focus back with the move, so the
+# count is taken before it.
+focusin=$(grep -c 'keylog: window focused=true$' "$log")
+swaymsg "[pid=$gui app_id=^mosey\\.machines$] move to scratchpad" >/dev/null
+swaymsg "[pid=$gui app_id=^moseygui$] focus" >/dev/null
+waitfor "the session window's focus after the hosts window" counted 'window focused=true$' $((focusin + 1))
+waitfor "the session window's keys after the hosts window" ready
+rm -f "$XDG_STATE_HOME/mosey/hosts"
 finish
 
 # The UI's surfaces in separate mode (docs/spec/ui.md §11, §12, §13,
@@ -1643,16 +1679,17 @@ exec 5<>"$owner.in"
 wtype "($HARNESS_DIR/tools/uiowner \"\$MOSEY_UI\" <$owner.in >$owner.out; touch $owner.done) &" -k Return
 waitfor "prompt after the owner's start" prompt
 label="separate-$n"
-printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"hosts","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Column","children":["title","list","buttons"]},{"id":"title","component":"Text","text":"Machines","variant":"title"},{"id":"list","component":"List","children":{"componentId":"host","path":"/hosts"}},{"id":"host","component":"Text","text":{"@path":"name"}},{"id":"buttons","component":"Row","children":["open","close"]},{"id":"open","component":"Button","child":"openLabel","variant":"primary","action":{"event":{"name":"open","context":{"host":{"@path":"/hosts/1/name"}}}}},{"id":"openLabel","component":"Text","text":"Open"},{"id":"close","component":"Button","child":"closeLabel","action":{"event":{"name":"close"}}},{"id":"closeLabel","component":"Text","text":"Close"}],"dataModel":{"hosts":[{"name":"localhost"},{"name":"far-'"$n"'"}]},"metadata":{"extensions":{"mosey_group":"machines","mosey_label":"'"$label"'"}}}}' >&5
-surfaceid() { sed -n 's/.*keylog: surface shown id=\([0-9]*\) group=machines place=window mode=separate$/\1/p' "$log" | tail -1; }
+printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"hosts","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Column","children":["title","list","buttons"]},{"id":"title","component":"Text","text":"Machines","variant":"title"},{"id":"list","component":"List","children":{"componentId":"host","path":"/hosts"}},{"id":"host","component":"Text","text":{"@path":"name"}},{"id":"buttons","component":"Row","children":["open","close"]},{"id":"open","component":"Button","child":"openLabel","variant":"primary","action":{"event":{"name":"open","context":{"host":{"@path":"/hosts/1/name"}}}}},{"id":"openLabel","component":"Text","text":"Open"},{"id":"close","component":"Button","child":"closeLabel","action":{"event":{"name":"close"}}},{"id":"closeLabel","component":"Text","text":"Close"}],"dataModel":{"hosts":[{"name":"localhost"},{"name":"far-'"$n"'"}]},"metadata":{"extensions":{"mosey_group":"tasks","mosey_label":"'"$label"'"}}}}' >&5
+surfaceid() { sed -n 's/.*keylog: surface shown id=\([0-9]*\) group=tasks place=window mode=separate$/\1/p' "$log" | tail -1; }
 waitfor "the surface's own window" surfaced
 id=$(surfaceid)
 waitfor "the surface's frame" grep -Eq "keylog: frame id=$id hops=1 claims=0 kind=local colour=#[0-9a-f]{6} off=false$" "$log"
-# swin FIELDS: the jq fields of the surface's window, or nothing.
-swin() { swaymsg -t get_tree | jq -r --arg l "$label" '.. | objects | select(.app_id? == "moseygui" and ((.name // "") | endswith($l))) | '"$1" | head -1; }
+# swin FIELDS: the jq fields of the surface's window, or nothing. Its
+# app_id is mosey. and its group (ui.md §11).
+swin() { swaymsg -t get_tree | jq -r --arg l "$label" '.. | objects | select(.app_id? == "mosey.tasks" and ((.name // "") | endswith($l))) | '"$1" | head -1; }
 swinshown() { [ -n "$(swin .id)" ]; }
 waitfor "the surface's window in sway" swinshown
-windows=$(swaymsg -t get_tree | jq '[.. | objects | select(.app_id? == "moseygui")] | length')
+windows=$(swaymsg -t get_tree | jq '[.. | objects | select(.app_id? == "moseygui" or .app_id? == "mosey.tasks")] | length')
 [ "$windows" -eq 2 ] || fail "separate mode shows $windows windows; want the session's and the surface's"
 waitfor "the surface window's keyboard focus" grep -q "keylog: surface window id=$id focused=true$" "$log"
 wtype "q"
@@ -1672,7 +1709,7 @@ wtype "q"
 waitfor "the key dropped with the focus" grep -q "keylog: surface key id=$id dropped: catalog v1 has no input component$" "$log"
 # A click in the session's window gives it the keyboard back, and the
 # surface loses the focus with its window's.
-read -r mx my < <(swaymsg -t get_tree | jq -r --arg l "$label" --argjson pid "$gui" '.. | objects | select(.pid? == $pid and ((.name // "") | endswith($l) | not)) | "\(.rect.x) \(.rect.y)"' | head -1)
+read -r mx my < <(swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(.pid? == $pid and (.app_id // "" | startswith("mosey.") | not)) | "\(.rect.x) \(.rect.y)"' | head -1)
 rawpointer move $((mx + 40)) $((my + $(barh) + 40))
 rawpointer press left
 rawpointer release left
@@ -1691,7 +1728,7 @@ waitfor "the surface's window gone" swingone
 # the same (ui.md §11).
 printf '%s\n' '{"version":"1.0","deleteSurface":{"surfaceId":"hosts"}}' >&5
 waitfor "the hidden surface gone" grep -q "keylog: surface gone id=$id$" "$log"
-printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"hosts","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Text","text":"again"}],"metadata":{"extensions":{"mosey_group":"machines","mosey_label":"'"$label"'"}}}}' >&5
+printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"hosts","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Text","text":"again"}],"metadata":{"extensions":{"mosey_group":"tasks","mosey_label":"'"$label"'"}}}}' >&5
 again() { local i; i=$(surfaceid); [ -n "$i" ] && [ "$i" != "$id" ]; }
 waitfor "the surface's new window" again
 id=$(surfaceid)
@@ -1752,4 +1789,4 @@ rm -f "$XDG_CONFIG_HOME/mosey/theme.json"
 waitfor "the built-in theme after the file went" grep -q 'keylog: theme primary=#bd93f9$' "$log"
 finish
 
-echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, title bar, window buttons, program status, cursor blink, cursor shapes, new window, hand-up, new window through a jump host, -J, surfaces in combined and separate mode, the layout and theme files' watch); screenshots in $out"
+echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, title bar, window buttons, program status, cursor blink, cursor shapes, new window, hand-up, new window through a jump host, -J, surfaces in combined and separate mode, the hosts list, the layout and theme files' watch); screenshots in $out"

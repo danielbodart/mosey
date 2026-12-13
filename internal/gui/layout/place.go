@@ -47,3 +47,28 @@ func (l *Layout) Place(surfaces iter.Seq[*a2ui.Surface]) Placement {
 	}
 	return p
 }
+
+// AppID is the Wayland app_id of the native window of a surface of group
+// g in Separate (ui.md §11): "mosey." and the group, such as
+// "mosey.machines" for the hosts list. An application cannot ask a
+// Wayland compositor for a place, so the user's window manager rules
+// (sway's for_window, PaperWM's winprops) place the windows, and those
+// rules match the app_id. The group comes from a remote owner, so AppID
+// keeps only the bytes a-z, 0-9, '.', '_' and '-', at most
+// a2ui.MaxGroup of them, and drops the others. A group that gives no
+// byte is "surface" [D: Claude, 2026-12-13, Dan's standing call: the
+// simplest rule that keeps the app_id readable and safe in a rule's
+// pattern]. No group gives the terminal's app_id, which has no dot.
+func AppID(g string) string {
+	b := make([]byte, 0, min(len(g), a2ui.MaxGroup))
+	for i := 0; i < len(g) && len(b) < a2ui.MaxGroup; i++ {
+		switch c := g[i]; {
+		case 'a' <= c && c <= 'z', '0' <= c && c <= '9', c == '.', c == '_', c == '-':
+			b = append(b, c)
+		}
+	}
+	if len(b) == 0 {
+		return "mosey.surface"
+	}
+	return "mosey." + string(b)
+}

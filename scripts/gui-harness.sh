@@ -15,6 +15,7 @@
 #     sessions never mix with the user's own. SSH_AUTH_SOCK is unset.
 #   - HARNESS_DIR: that temporary directory, for the command's own files.
 #   - A keyboard on the seat for the whole run (see below).
+#   - The hosts list's window in sway's scratchpad (see below).
 #   - A pointer on the seat for the whole run: HARNESS_POINTER is a pipe
 #     that takes scripts/vpointer's commands, for example
 #     echo "move 100 50" >"$HARNESS_POINTER".
@@ -106,8 +107,15 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# The hosts list's window (app_id mosey.machines, docs/spec/ui.md §7.1,
+# §11) opens with each moseygui in separate mode. A user places it with
+# window manager rules on its app_id, and the harness does too: it goes
+# to the scratchpad, so it takes no keyboard focus, no tile beside the
+# terminal and no click meant for the terminal. A check of it shows it
+# with swaymsg (scripts/gui-smoke.sh).
 printf '%s\n' 'output HEADLESS-1 resolution 1280x800' 'default_border none' \
-  'xwayland disable' >"$dir/sway.cfg"
+  'xwayland disable' 'no_focus [app_id="^mosey\.machines$"]' \
+  'for_window [app_id="^mosey\.machines$"] move to scratchpad' >"$dir/sway.cfg"
 "${harness_env[@]}" WLR_BACKENDS=headless WLR_RENDERER=pixman \
   WLR_LIBINPUT_NO_DEVICES=1 sway -c "$dir/sway.cfg" >"$dir/sway.log" 2>&1 &
 swaypid=$!

@@ -65,8 +65,7 @@ type uiShared struct {
 	// surfaces is the newest UI state that the client gave (Surfaces).
 	surfaces *a2ui.Surfaces
 	// hostsList is the hosts list, a local surface made at start
-	// (loadHosts), or nil. It shows only where the layout places its
-	// group (shownSurfaces).
+	// (loadHosts), or nil. It is placed as any group is (shownSurfaces).
 	hostsList *a2ui.Surface
 	// base is the layer of the session that the user started: its
 	// connection is the one whose UI state shows, so its path names the
@@ -477,11 +476,10 @@ func (w *window) placement() uilayout.Placement {
 }
 
 // shownSurfaces gives the surfaces of the newest UI state in the order
-// of seq, then the hosts list when the layout has a place for its group
-// `machines` (ui.md §7.1). Without such a place it does not show: in
-// separate mode it would open a window of its own next to each session's
-// window [D: Claude, 2026-12-13, Dan's standing call: the list is a
-// sidebar, which a layout places; a window for each session is noise].
+// of seq, then the hosts list (ui.md §7.1). The hosts list is placed as
+// any group is: where the layout places `machines`, else in the default
+// place, which in separate mode is a window of its own. A moseygui
+// process has one session window, so it has at most one hosts window.
 // The caller holds w.mu.
 func (w *window) shownSurfaces(yield func(*a2ui.Surface) bool) {
 	if s := w.ui.surfaces; s != nil {
@@ -497,9 +495,7 @@ func (w *window) shownSurfaces(yield func(*a2ui.Surface) bool) {
 		}
 	}
 	if h := w.ui.hostsList; h != nil {
-		if _, ok := w.ui.lay.PlaceOf(hosts.Group); ok {
-			yield(h)
-		}
+		yield(h)
 	}
 }
 

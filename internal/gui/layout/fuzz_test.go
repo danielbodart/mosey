@@ -3,6 +3,7 @@ package layout
 import (
 	"bytes"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
@@ -182,4 +183,38 @@ func reachable(s *a2ui.Surface) (map[string]string, []string) {
 		}
 	}
 	return places, terminals
+}
+
+// FuzzAppID holds a surface window's app_id (ui.md §11) to these
+// invariants, for any group that a remote owner can send: it is
+// "mosey." and 1..MaxGroup bytes of a-z, 0-9, '.', '_' and '-'; it is
+// the group's first MaxGroup safe bytes in their order; and a group
+// with no safe byte gives "mosey.surface".
+func FuzzAppID(f *testing.F) {
+	for _, g := range []string{"", "machines", "approvals-2", "MOSEY", "a b\x00\xff", "x_y.z"} {
+		f.Add(g)
+	}
+	safe := func(c byte) bool {
+		return 'a' <= c && c <= 'z' || '0' <= c && c <= '9' || c == '.' || c == '_' || c == '-'
+	}
+	f.Fuzz(func(t *testing.T, g string) {
+		id := AppID(g)
+		rest, ok := strings.CutPrefix(id, "mosey.")
+		if !ok || len(rest) == 0 || len(rest) > a2ui.MaxGroup {
+			t.Fatalf("AppID(%q) = %q", g, id)
+		}
+		var kept []byte
+		for i := 0; i < len(g); i++ {
+			if safe(g[i]) {
+				kept = append(kept, g[i])
+			}
+		}
+		want := "surface"
+		if len(kept) > 0 {
+			want = string(kept[:min(len(kept), a2ui.MaxGroup)])
+		}
+		if rest != want {
+			t.Fatalf("AppID(%q) = %q, want mosey.%s", g, id, want)
+		}
+	})
 }

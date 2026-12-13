@@ -263,6 +263,14 @@ func (w *window) Open() (terminal.Terminal, client.Painter, error) {
 	// After faces: a new layout may open surfaces' windows.
 	w.watchFiles()
 	<-w.sized
+	// The hosts list is local, so it does not wait for UI state: in
+	// separate mode its window opens with the session's (ui.md §7.1).
+	w.mu.Lock()
+	wins := w.syncWindows()
+	w.mu.Unlock()
+	for _, sw := range wins {
+		sw.w.Invalidate()
+	}
 	return w, base, nil
 }
 

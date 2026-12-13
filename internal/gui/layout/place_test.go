@@ -2,6 +2,7 @@ package layout
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
@@ -17,6 +18,25 @@ func seqs(ss []*a2ui.Surface) []uint64 {
 		out = append(out, s.Seq)
 	}
 	return out
+}
+
+// ui.md §11: a surface's window has the app_id "mosey." and its group,
+// with only the safe bytes of the group, so that a remote owner cannot
+// give its window the terminal's app_id or a pattern's special bytes.
+func TestASurfaceWindowsAppIDIsMoseyDotItsCleanGroup(t *testing.T) {
+	for _, c := range []struct{ group, want string }{
+		{"machines", "mosey.machines"},
+		{"approvals-2", "mosey.approvals-2"},
+		{"", "mosey.surface"},
+		{"MOSEY GUI", "mosey.surface"},
+		{"a b/c\x00é*", "mosey.abc"},
+		{"x_y.z", "mosey.x_y.z"},
+		{strings.Repeat("a", 3*a2ui.MaxGroup), "mosey." + strings.Repeat("a", a2ui.MaxGroup)},
+	} {
+		if got := AppID(c.group); got != c.want {
+			t.Errorf("AppID(%q) = %q, want %q", c.group, got, c.want)
+		}
+	}
 }
 
 // ui.md §11: in combined, a group with no place goes to the Surfaces of
