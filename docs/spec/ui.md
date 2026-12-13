@@ -1466,7 +1466,16 @@ the `description` of `Button.action` and `List.children` in
   standing call: the title bar puts " · " between the host and the
   directory]. A cleaned name has no space, so no name can be the mark,
   and no name or label can draw either separator. `Facts.Line` gives
-  this text on one line, for the key log and the screen reader.
+  this text on one line, for the `line` shape.
+- **The text in words.** `Facts.Spoken` is for the key log and the
+  screen reader. It gives in words each fact that the colour and the
+  dimming show: the kind first ("root: "), " (root)" or " (container)"
+  after a hop of that role, " (claim)" after a claim, then the mark, the
+  label, and "This surface needs a newer moseygui" for an unreadable
+  surface (§4.2). Each word starts with a space, so no cleaned name can
+  make one [D: Claude, 2026-12-13, Dan's standing call: the screen
+  reader must get the same trust facts as the eye, and words are the
+  simplest way].
 - **The terminal's frame** is today's title bar, with no change in this
   slice. A program writes the OSC 666 container and far-remote marks
   (`screen.md` §4.6), so mosey does not measure them. They are

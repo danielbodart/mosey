@@ -215,3 +215,40 @@ func TestFrameOffHoldsOnlyForASurfaceFromTheSessionsOwnListenerInALocalSession(t
 		t.Fatalf("off %v ignored %v, want neither", f.Off, f.OffIgnored)
 	}
 }
+
+func TestTheSpokenTextNamesEveryTrustFactInWords(t *testing.T) {
+	for name, c := range map[string]struct {
+		p    Path
+		s    Surface
+		want string
+	}{
+		"a claim":                 {remotePath, Surface{Hops: hop.Chain{measured(hop.Host, "srv"), claimed(hop.Host, "prod")}}, "remote: srv.example › prod (claim)"},
+		"a measured root hop":     {localPath, Surface{Hops: hop.Chain{measured(hop.Root, "blade")}}, "root: blade (root)"},
+		"a container and a label": {localPath, Surface{Hops: hop.Chain{measured(hop.Host, "blade"), measured(hop.Container, "c")}, Label: "herdr"}, "container: blade › c (container) · herdr"},
+		"a claimed root":          {localPath, Surface{Hops: hop.Chain{measured(hop.Host, "blade"), claimed(hop.Root, "r")}}, "local: blade › r (root) (claim)"},
+		"an unknown hop":          {localPath, Surface{Hops: hop.Chain{measured(hop.Host, "blade")}, UnknownHop: true}, "root: blade › unknown hop"},
+		"an unreadable surface":   {localPath, Surface{Hops: hop.Chain{measured(hop.Host, "blade")}, Unreadable: true}, "local: blade. This surface needs a newer moseygui"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := FactsOf(c.p, c.s).Spoken(); got != c.want {
+				t.Fatalf("spoken %q, want %q", got, c.want)
+			}
+		})
+	}
+	// A claim and a measured hop have the same Line: only the colour,
+	// the dimming and Spoken tell them apart.
+	a := FactsOf(remotePath, Surface{Hops: hop.Chain{measured(hop.Host, "srv"), claimed(hop.Host, "prod")}})
+	b := FactsOf(remotePath, Surface{Hops: hop.Chain{measured(hop.Host, "srv"), measured(hop.Host, "prod")}})
+	if a.Line() != b.Line() || a.Spoken() == b.Spoken() {
+		t.Fatalf("line %q and %q, spoken %q and %q", a.Line(), b.Line(), a.Spoken(), b.Spoken())
+	}
+}
+
+func TestAnUnreadableSurfaceIsAFactOfTheFrame(t *testing.T) {
+	if !FactsOf(localPath, Surface{Hops: hop.Chain{measured(hop.Host, "blade")}, Unreadable: true}).Unreadable {
+		t.Fatal("an unreadable surface's frame does not say so")
+	}
+	if FactsOf(localPath, Surface{Hops: hop.Chain{measured(hop.Host, "blade")}}).Unreadable {
+		t.Fatal("a readable surface's frame says it is unreadable")
+	}
+}

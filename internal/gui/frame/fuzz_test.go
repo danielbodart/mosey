@@ -22,6 +22,9 @@ import (
 //     label;
 //   - the chain has one hop for each client hop and each surface hop
 //     after the first, up to an unknown role;
+//   - the spoken text starts with the kind and has one word for each
+//     claim, root and container hop, and NeedsNewer only when the
+//     surface is unreadable;
 //   - a claim never changes the colour, a measured root hop or an
 //     unreadable chain always gives root, and frame-off holds only for
 //     one measured host or root hop in a local session.
@@ -43,8 +46,29 @@ func FuzzFactsShowOnlyPrintableBoundedText(f *testing.F) {
 		for i := 0; i+1 < len(roles) && len(chain) < hop.MaxHops; i += 2 {
 			chain = append(chain, hop.Hop{Role: hop.Role(roles[i]), Claim: roles[i+1]&1 == 1, Name: names[len(chain)%len(names)]})
 		}
-		s := Surface{Hops: chain, UnknownHop: unknown, Label: label, FrameOff: off}
+		s := Surface{Hops: chain, UnknownHop: unknown, Label: label, FrameOff: off, Unreadable: path&0x80 != 0}
 		fs := FactsOf(p, s)
+
+		// The spoken text has every trust fact in words, and no name
+		// from the wire can add or hide one.
+		spoken := fs.Spoken()
+		if !utf8.ValidString(spoken) || !strings.HasPrefix(spoken, fs.Kind.String()+": ") {
+			t.Fatalf("the spoken text %q is not valid UTF-8 or does not start with %v", spoken, fs.Kind)
+		}
+		if got := strings.Count(spoken, ClaimWord); got != fs.Claims() {
+			t.Fatalf("the spoken text %q has %d claim words, want %d", spoken, got, fs.Claims())
+		}
+		roots, containers := 0, 0
+		for _, h := range fs.Hops {
+			roots += b2i(h.Role == hop.Root)
+			containers += b2i(h.Role == hop.Container)
+		}
+		if strings.Count(spoken, RootWord) != roots || strings.Count(spoken, ContainerWord) != containers {
+			t.Fatalf("the spoken text %q does not have %d root and %d container words", spoken, roots, containers)
+		}
+		if strings.Contains(spoken, NeedsNewer) != s.Unreadable || fs.Unreadable != s.Unreadable {
+			t.Fatalf("the spoken text %q and Unreadable %v for an unreadable surface %v", spoken, fs.Unreadable, s.Unreadable)
+		}
 
 		line := fs.Line()
 		clientHops := 1

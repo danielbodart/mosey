@@ -44,6 +44,9 @@ type Surface struct {
 	FrameOff bool
 	// Focus is true when the surface has the keyboard focus (ui.md §12).
 	Focus bool
+	// Unreadable is a2ui.Surface.Unreadable: the surface came from a
+	// later release, so its frame says NeedsNewer (ui.md §4.2).
+	Unreadable bool
 }
 
 // Hop is one hop of the chain that the frame draws.
@@ -81,6 +84,9 @@ type Facts struct {
 	// is a local surface (FactsOf). OffIgnored is true when the surface
 	// asked for it and is not, so moseygui logs it (ui.md §13).
 	Off, OffIgnored bool
+	// Unreadable is true when the surface came from a later release:
+	// the frame shows NeedsNewer (ui.md §4.2).
+	Unreadable bool
 }
 
 // The text the frame draws besides the names.
@@ -100,6 +106,15 @@ const (
 	// symbol, so titlebar.HopName never keeps it, and no real name can be
 	// it [D: Claude, 2026-12-13, Dan's standing call].
 	Unnamed = "�"
+	// NeedsNewer is the frame's text for an unreadable surface
+	// (ui.md §4.2).
+	NeedsNewer = "This surface needs a newer moseygui"
+	// ClaimWord and the role words mark a hop in Spoken, where no colour
+	// or dimming can show. Each starts with a space, so no cleaned name
+	// can make one (ui.md §13).
+	ClaimWord     = " (claim)"
+	RootWord      = " (root)"
+	ContainerWord = " (container)"
 )
 
 // FactsOf is the frame of surface s on a connection with path p
@@ -117,7 +132,7 @@ const (
 // and a hop after a claim counts as a claim. So no input makes a frame
 // show less alarm than its hops ask for.
 func FactsOf(p Path, s Surface) Facts {
-	f := Facts{Unknown: s.UnknownHop, Label: titlebar.HopName(s.Label), Focus: s.Focus}
+	f := Facts{Unknown: s.UnknownHop, Label: titlebar.HopName(s.Label), Focus: s.Focus, Unreadable: s.Unreadable}
 	if jump := titlebar.Text(p.Jump); jump != "" {
 		f.Hops = append(f.Hops, Hop{Name: jump, Role: hop.Host})
 	}
@@ -226,11 +241,45 @@ func (f Facts) Chain() string {
 }
 
 // Line is the frame as one line: the chain, then the label after
-// LabelSeparator. It is the `line` shape (ui.md §13), and the text for
-// the key log and the screen reader.
+// LabelSeparator. It is the text of the `line` shape (ui.md §13): the
+// colour and the dimming of claims show the other facts, so Line does
+// not hold them. Spoken does.
 func (f Facts) Line() string {
 	if f.Label == "" {
 		return f.Chain()
 	}
 	return f.Chain() + LabelSeparator + f.Label
+}
+
+// Spoken is the frame as text with every fact in words, for the key log
+// and the screen reader (ui.md §13): the colour's kind first, then each
+// hop with RootWord or ContainerWord for its role and ClaimWord for a
+// claim, then UnknownMark, the label and NeedsNewer. A user who cannot
+// see the colour or the dimming gets the same trust facts.
+func (f Facts) Spoken() string {
+	words := make([]string, 0, len(f.Hops)+1)
+	for _, h := range f.Hops {
+		w := h.Name
+		switch h.Role {
+		case hop.Root:
+			w += RootWord
+		case hop.Container:
+			w += ContainerWord
+		}
+		if h.Claim {
+			w += ClaimWord
+		}
+		words = append(words, w)
+	}
+	if f.Unknown {
+		words = append(words, UnknownMark)
+	}
+	s := f.Kind.String() + ": " + strings.Join(words, Separator)
+	if f.Label != "" {
+		s += LabelSeparator + f.Label
+	}
+	if f.Unreadable {
+		s += ". " + NeedsNewer
+	}
+	return s
 }
