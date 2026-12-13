@@ -330,7 +330,7 @@ func (d *decoder) readCreate(body *tlv.Reader) (*Surface, error) {
 	hops, err := hop.Read(body)
 	switch {
 	case errors.Is(err, tlv.ErrUnknown):
-		unreadable = true
+		unreadable, s.UnknownHop = true, true
 	case err != nil:
 		return nil, err
 	case before-body.Len() != len(hop.Append(nil, hops)):
@@ -378,7 +378,7 @@ func (d *decoder) readCreate(body *tlv.Reader) (*Surface, error) {
 		}
 		body.Skip()
 		d.lossy = true
-		return &Surface{Seq: s.Seq, Hops: s.Hops, Group: s.Group, Unreadable: true}, nil
+		return &Surface{Seq: s.Seq, Hops: s.Hops, UnknownHop: s.UnknownHop, Group: s.Group, Unreadable: true}, nil
 	}
 	cs, bad, err := d.readComponents(body, n)
 	if err != nil {
@@ -389,7 +389,7 @@ func (d *decoder) readCreate(body *tlv.Reader) (*Surface, error) {
 	}
 	if unreadable || bad {
 		d.lossy = true
-		return &Surface{Seq: s.Seq, Hops: s.Hops, Group: s.Group, Unreadable: true}, nil
+		return &Surface{Seq: s.Seq, Hops: s.Hops, UnknownHop: s.UnknownHop, Group: s.Group, Unreadable: true}, nil
 	}
 	s.Components = make(map[string]*Component, len(cs))
 	for _, c := range cs {

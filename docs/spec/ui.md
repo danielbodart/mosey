@@ -1234,11 +1234,19 @@ A hop is a record of the create record's `hops` list:
   must not show with a colour that is too safe; the most alarming
   colour is the safe one] (§13). The client frames the hop records
   after the unknown one, so it can read the rest of the diff, but it
-  reads no more of them (`versioning.md` §8.2 rule 3).
+  reads no more of them (`versioning.md` §8.2 rule 3). The client
+  marks the surface with `a2ui.Surface.UnknownHop`. A surface that is
+  unreadable for another reason, such as a later catalog, has all its
+  hops, and its colour comes from them [D: Claude, 2026-12-13, Dan's
+  standing call: the frame must tell an unknown hop from another
+  unknown part, and the flag is not on the wire].
 - **Hop names on the client.** A hop name from the wire is hostile. The
   client cleans each one with `titlebar.HopName` before it draws it. So
   no name can draw a separator (›), a tick or a space, and no name can
-  look like more hops.
+  look like more hops. A name that cleans to nothing shows as U+FFFD
+  (`frame.Unnamed`), so the hop still shows [D: Claude, 2026-12-13,
+  Dan's standing call: `HopName` drops U+FFFD, so no real name can look
+  like it, and an empty name would hide a hop].
 - **The signature** is the optional field that G20 (4) keeps. Version 1
   writes length 0 and reads nothing from it. Signed hops (the
   hop-provenance exploration) can turn a claim into a measured hop later.
@@ -1449,7 +1457,16 @@ the `description` of `Button.action` and `List.children` in
   measured hops only: role `root` gives root; role `container` gives
   container; a session on another host gives remote. An
   unreadable hop chain gives root (§8). A claim never changes it
-  [G20 (4)].
+  [G20 (4)]. A measured hop after a claim, which `hop.Read` refuses,
+  counts as a claim in `frame.Facts` too, so no input can lower the
+  colour.
+- **The text.** The hops are joined by " › ", as in the title bar. The
+  mark "unknown hop" follows them when the chain stopped at an unknown
+  role. The label follows after " · " [D: Claude, 2026-12-13, Dan's
+  standing call: the title bar puts " · " between the host and the
+  directory]. A cleaned name has no space, so no name can be the mark,
+  and no name or label can draw either separator. `Facts.Line` gives
+  this text on one line, for the key log and the screen reader.
 - **The terminal's frame** is today's title bar, with no change in this
   slice. A program writes the OSC 666 container and far-remote marks
   (`screen.md` §4.6), so mosey does not measure them. They are
@@ -1468,7 +1485,8 @@ the `description` of `Button.action` and `List.children` in
   opt-in [G20 (1)], with `mosey_frame` = `"off"`. "Local" means the
   session's own listener on this machine [G20 (1)]. moseygui honours it
   only when all of these are true: the session runs on the client's own
-  machine (`mosey localhost`, `bootstrap.md` §2.2), and the surface's
+  machine (`mosey localhost`, `bootstrap.md` §2.2, with no jump host:
+  `-J A localhost` is not this machine), and the surface's
   only hop is a measured `host` or `root` hop, so it came from the
   session's own listener. Elsewhere moseygui ignores the value and logs
   it.

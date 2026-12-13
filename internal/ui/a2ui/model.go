@@ -194,7 +194,12 @@ type Surface struct {
 	// and could not read: it holds only Seq, the hops before the first one
 	// that it could not read, and Group. Its frame shows "This surface
 	// needs a newer moseygui" (ui.md §4.2). Only the client holds one.
-	Unreadable    bool
+	Unreadable bool
+	// UnknownHop marks an unreadable surface whose hop chain stopped at a
+	// hop of a role that this build does not know: Hops holds the hops
+	// before it. Its frame then shows the mark "unknown hop" and the root
+	// colour (ui.md §8, §13, gui/frame). Only the client holds one.
+	UnknownHop    bool
 	SendDataModel bool
 	Group         string
 	Label         string
@@ -210,6 +215,7 @@ type Surface struct {
 // Equal is deep equality of two surfaces.
 func (s *Surface) Equal(o *Surface) bool {
 	return s.Seq == o.Seq && s.Hops.Equal(o.Hops) && s.Unreadable == o.Unreadable &&
+		s.UnknownHop == o.UnknownHop &&
 		s.SendDataModel == o.SendDataModel && s.Group == o.Group &&
 		s.Label == o.Label && s.FrameOff == o.FrameOff &&
 		slices.EqualFunc(s.Keys, o.Keys, func(a, b KeyBinding) bool { return a.Key == b.Key && a.Action.equal(b.Action) }) &&

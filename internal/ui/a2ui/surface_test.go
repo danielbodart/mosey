@@ -427,7 +427,8 @@ func TestAPartOfALaterReleaseChangesNothing(t *testing.T) {
 
 // An unknown critical part refuses only its surface's record: the client
 // holds the surface as unreadable, with its seq, the hops before the first
-// one it could not read, and its group, and the rest of the diff applies
+// one it could not read (and whether a hop stopped it), and its group,
+// and the rest of the diff applies
 // (ui.md §4.2, versioning.md §8.2 rule 6).
 func TestAnUnknownCriticalPartMakesOnlyItsSurfaceUnreadable(t *testing.T) {
 	s := surfaceOf(t, 1, `{"version":"1.0","createSurface":{"surfaceId":"s",`+catalog+`,"components":[`+text("root")+`],`+
@@ -477,16 +478,22 @@ func TestAnUnknownCriticalPartMakesOnlyItsSurfaceUnreadable(t *testing.T) {
 	}
 
 	for name, c := range map[string]struct {
-		body []byte
-		hops hop.Chain
+		body       []byte
+		hops       hop.Chain
+		unknownHop bool
 	}{
-		"a later catalog":          {laterCatalog, s.Hops},
-		"another catalog's props":  {op, s.Hops},
-		"another catalog's code 6": {otherCodes(&Component{ID: "root", Type: 6}), s.Hops},
-		"another catalog's code 7": {otherCodes(&Component{ID: "root", Type: 7, Props: []Prop{{Index: 1, Text: ""}}}), s.Hops},
-		"a later hop role":         {laterRole, s.Hops[:1]},
-		"a later component":        {body, s.Hops},
-		"a later critical prop":    {lp, s.Hops},
+		"a later catalog":          {laterCatalog, s.Hops, false},
+		"another catalog's props":  {op, s.Hops, false},
+		"another catalog's code 6": {otherCodes(&Component{ID: "root", Type: 6}), s.Hops, false},
+		"another catalog's code 7": {otherCodes(&Component{ID: "root", Type: 7, Props: []Prop{{Index: 1, Text: ""}}}), s.Hops, false},
+		"a later hop role":         {laterRole, s.Hops[:1], true},
+		"a later hop role and catalog": {func() []byte {
+			b := bytes.Clone(laterRole)
+			b[1] = 2
+			return b
+		}(), s.Hops[:1], true},
+		"a later component":     {body, s.Hops, false},
+		"a later critical prop": {lp, s.Hops, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			st := NewSurfaces()
@@ -494,7 +501,7 @@ func TestAnUnknownCriticalPartMakesOnlyItsSurfaceUnreadable(t *testing.T) {
 				t.Fatalf("Apply: %v", err)
 			}
 			got, ok := st.Get(1)
-			want := &Surface{Seq: 1, Hops: c.hops, Group: "g", Unreadable: true}
+			want := &Surface{Seq: 1, Hops: c.hops, UnknownHop: c.unknownHop, Group: "g", Unreadable: true}
 			if !ok || !got.Equal(want) {
 				t.Fatalf("surface 1 is %+v, want %+v", got, want)
 			}
