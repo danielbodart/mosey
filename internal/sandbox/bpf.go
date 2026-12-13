@@ -92,10 +92,12 @@ const (
 	// which only sendmsg carries. An AF_INET or AF_INET6 socket carries
 	// no SCM_RIGHTS, so proto still cannot pass an fd. Like IoctlPTY's,
 	// the check is of an fd number, which a compromised proto could give
-	// to another socket it holds (close, then F_DUPFD_CLOEXEC). That
-	// reaches only the spawner, which closes every fd proto sends it
-	// (server.md §3.1), and a compromised proto is already the user
-	// (threat-model.md R4).
+	// to another socket it holds (close, then F_DUPFD_CLOEXEC onto it),
+	// and then pass fds on that one. It could reach the spawner, which
+	// closes every fd proto sends it (server.md §3.1); emu, whose read(2)
+	// discards them; or the agent's peer on an AgentConn, a process of
+	// the same user. None gains proto anything, and a compromised proto
+	// is already the user (threat-model.md R4).
 	SendmsgUDP
 )
 

@@ -239,6 +239,10 @@ ssh ──stdin──► launcher                       spawner                p
   other error stops. None free: `Failed{"no free UDP port in
   60000-61000"}`. Sequential is enough: a credential is needed to talk
   to the port, so its predictability costs nothing.
+  Each session binds the wildcard on its own port, so the range holds
+  at most 1001 sessions on a host, shared by all its users [derived].
+  When sockets were bound to the address that ssh reached, sessions on
+  different addresses could use the same port.
 - **Shape.** `socket(AF_INET6|AF_INET, SOCK_DGRAM|SOCK_CLOEXEC, 0)`,
   bound, **never connected** (proto sends to whatever path validation
   has settled on, D21), blocking mode is proto's business once wrapped.
@@ -864,8 +868,14 @@ listener lives until the session ends.
   `recvmsg` it refuses any message flagged `MSG_TRUNC` or `MSG_CTRUNC`;
   with `read` it refuses one that fills the whole buffer.
 - **File descriptors** travel with `SCM_RIGHTS`, on the spawner's
-  messages only. Proto and emu cannot send any (emu's seccomp policy
-  has no `sendmsg`, and proto's allows it only on its UDP socket, §6.3). A receiver that expects none uses `read(2)`, and
+  messages only. Proto and emu cannot send any: emu's seccomp policy
+  has no `sendmsg`, and proto's allows it only on its UDP socket's fd
+  number (§6.3). The one way round that is to renumber: a compromised
+  proto can `close` the UDP socket and `F_DUPFD_CLOEXEC` another socket
+  onto its number. Such an fd could reach the spawner, which closes
+  every fd from proto; emu, whose `read(2)` discards them; or the
+  agent's peer on an `AgentConn`, a process of the same user. None gains
+  proto anything (`threat-model.md` R4). A receiver that expects none uses `read(2)`, and
   the kernel discards and closes any fds that came with the message
   [kernel ABI]; one that may get fds uses `recvmsg` and closes every fd
   of any message it refuses. A message that must carry fds and arrives
@@ -1921,7 +1931,7 @@ suspend.
 |---|---|---|
 | emu | nothing | it reads and writes E with `read` and `write` |
 | proto | `recvfrom`, `sendto` | the UDP socket (`ReadFromUDPAddrPort`, `WriteToUDPAddrPort`) |
-| | `sendmsg` (argument rule, step 4) | the UDP socket's fd only: a reply that names its source address in an `IP_PKTINFO` or `IPV6_PKTINFO` control message (§2.2), which follows from [D: Dan, 2026-12-13]. An `AF_INET` or `AF_INET6` socket carries no `SCM_RIGHTS`, so proto still cannot pass an fd. The rule checks an fd number, as the `ioctl` rule does. A compromised proto can give that number to another socket it holds (`close`, then `F_DUPFD_CLOEXEC`), but that reaches only the spawner, which closes every fd from proto (§3.1) |
+| | `sendmsg` (argument rule, step 4) | the UDP socket's fd only: a reply that names its source address in an `IP_PKTINFO` or `IPV6_PKTINFO` control message (§2.2), which follows from [D: Dan, 2026-12-13]. An `AF_INET` or `AF_INET6` socket carries no `SCM_RIGHTS`, so proto still cannot pass an fd. The rule checks an fd number, as the `ioctl` rule does. A compromised proto can give that number to another socket it holds (`close`, then `F_DUPFD_CLOEXEC`), and pass fds to the spawner (which closes them), emu (whose `read(2)` discards them) or the agent's peer of the same user (§3.1); none gains it anything |
 | | `shutdown` | G21: the half-close of a `direct-tcp` stream's socket on the client's FIN, as `direct-tcpip` does (`jump.md` §4.4). It acts only on fds that proto already holds, so it gives no new reach |
 | | `recvmsg` | `EmuLink` with its fd, after the sandbox is on; the UDP socket's datagrams with their destination address (§2.2) |
 | | `getrandom` | `crypto/rand`: the credential, the handshake, rekeys, path challenges |

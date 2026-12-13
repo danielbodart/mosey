@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -16,6 +17,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/unix"
 )
@@ -244,19 +246,41 @@ func TestLandlockInForceAfterEnter(t *testing.T) {
 	}
 }
 
-// The pty master is opened before Enter, as proto's is (it arrives with
-// Start), and must still answer the two ioctls proto needs afterwards.
+// The pty master and the UDP socket are opened before Enter, as proto's
+// are (they arrive with Start). Afterwards the master must still answer
+// the two ioctls proto needs, and the socket must still send a reply that
+// names its source in a control message, through the real kernel filter
+// and Go's own send call: if Go moved to another syscall (sendmmsg, say),
+// this would see EPERM (server.md §2.2, §6.3).
 func childPTY() error {
 	master, err := unix.Open("/dev/ptmx", unix.O_RDWR|unix.O_NOCTTY|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return err
 	}
-	udp, err := unix.Socket(unix.AF_INET, unix.SOCK_DGRAM|unix.SOCK_CLOEXEC, 0)
+	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
 		return err
 	}
+	var udp int
+	if raw, err := conn.SyscallConn(); err != nil {
+		return err
+	} else if err := raw.Control(func(fd uintptr) { udp = int(fd) }); err != nil {
+		return err
+	}
+	to := conn.LocalAddr().(*net.UDPAddr).AddrPort()
 	if err := Enter(Proto, Errno, Params{PTY: master, UDP: udp}, nil); err != nil {
 		return err
+	}
+	oob := make([]byte, unix.CmsgSpace(unix.SizeofInet4Pktinfo))
+	h := (*unix.Cmsghdr)(unsafe.Pointer(&oob[0]))
+	h.Level, h.Type = unix.IPPROTO_IP, unix.IP_PKTINFO
+	h.SetLen(unix.CmsgLen(unix.SizeofInet4Pktinfo))
+	(*unix.Inet4Pktinfo)(unsafe.Pointer(&oob[unix.CmsgLen(0)])).Spec_dst = [4]byte{127, 0, 0, 1}
+	if _, _, err := conn.WriteMsgUDPAddrPort([]byte("reply"), oob, to); err != nil {
+		return fmt.Errorf("a reply with its source after Enter: %w", err)
+	}
+	if err := unix.Sendmsg(master, []byte("x"), nil, nil, 0); !errors.Is(err, unix.EPERM) {
+		return fmt.Errorf("sendmsg on another fd: got %v, want EPERM", err)
 	}
 	if err := unix.IoctlSetWinsize(master, unix.TIOCSWINSZ, &unix.Winsize{Col: 132, Row: 43}); err != nil {
 		return fmt.Errorf("TIOCSWINSZ after Enter: %w", err)
