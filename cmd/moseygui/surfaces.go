@@ -70,6 +70,13 @@ type uiDraw struct {
 	buttons map[nodeKey]string
 	// presses is the channel that Actions gives the client.
 	presses chan a2ui.ActionEvent
+	// trees is each shown surface's tree (tree). A surface is never
+	// changed in place (client.SurfacePainter), so its tree is built once,
+	// not in every frame: a surface near view.MaxNodes takes milliseconds
+	// to build. builtNow marks those this frame drew; the others go at
+	// the end of the frame.
+	trees    map[*a2ui.Surface]*uiview.Node
+	builtNow map[*a2ui.Surface]bool
 }
 
 // nodeKey is one node of one surface: the local layout is seq 0, which
@@ -78,14 +85,44 @@ type nodeKey struct{ seq, key uint64 }
 
 func newUIDraw() uiDraw {
 	return uiDraw{
-		clicks:  map[nodeKey]*widget.Clickable{},
-		lists:   map[nodeKey]*widget.List{},
-		used:    map[nodeKey]bool{},
-		shown:   map[uint64]string{},
-		waiting: map[uint64]bool{},
-		buttons: map[nodeKey]string{},
-		presses: make(chan a2ui.ActionEvent, maxPresses),
+		clicks:   map[nodeKey]*widget.Clickable{},
+		lists:    map[nodeKey]*widget.List{},
+		used:     map[nodeKey]bool{},
+		shown:    map[uint64]string{},
+		waiting:  map[uint64]bool{},
+		buttons:  map[nodeKey]string{},
+		presses:  make(chan a2ui.ActionEvent, maxPresses),
+		trees:    map[*a2ui.Surface]*uiview.Node{},
+		builtNow: map[*a2ui.Surface]bool{},
 	}
+}
+
+// tree is s's tree, built when s first shows. The rows past
+// view.MaxNodes do not show, and the log says so once (ui.md §7.3).
+func (w *window) tree(s *a2ui.Surface) *uiview.Node {
+	d := &w.uiDraw
+	d.builtNow[s] = true
+	root, ok := d.trees[s]
+	if !ok {
+		var full bool
+		root, full = uiview.Build(s, false)
+		if !full {
+			uilogf("surface id=%d cut at %d nodes", s.Seq, uiview.MaxNodes)
+		}
+		d.trees[s] = root
+	}
+	return root
+}
+
+// uilogf logs what ui.md says is logged: a refused press, a cut surface,
+// an ignored frame off. With the key log on, it is a key log line, which
+// the harness reads.
+func uilogf(format string, args ...any) {
+	if keylog {
+		keylogf(format, args...)
+		return
+	}
+	log.Printf("moseygui: "+format, args...)
 }
 
 // loadLayout is the local layout from the layout file under configDir,
@@ -174,6 +211,12 @@ func (w *window) drawLayout(gtx layout.Context, terminal layout.Widget) {
 		}
 	}
 	clear(w.uiDraw.used)
+	for s := range w.uiDraw.trees {
+		if !w.uiDraw.builtNow[s] {
+			delete(w.uiDraw.trees, s)
+		}
+	}
+	clear(w.uiDraw.builtNow)
 }
 
 // logSurfaces writes to the key log each surface that comes, goes or
@@ -196,7 +239,7 @@ func (w *window) logSurfaces(f uiFrame) {
 				keylogf("%s", line)
 				keylogf("frame id=%d spoken=%q", s.Seq, facts.Spoken())
 				if facts.OffIgnored {
-					keylogf("frame id=%d off ignored: not a local surface", s.Seq)
+					uilogf("frame id=%d off ignored: not a local surface", s.Seq)
 				}
 				d.shown[s.Seq] = line
 			}

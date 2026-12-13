@@ -138,19 +138,37 @@ func NewEvents() *Events { return &Events{} }
 // RetainBytes, which Diff cannot make. On error the stream is as it was,
 // and the caller logs it (ui.md §6).
 func (e *Events) Act(a ActionEvent) error {
-	if err := a.Context.Check(); err != nil {
-		return fmt.Errorf("a2ui: the action %q of component %q: %w", a.Name, a.Source, err)
-	}
-	body := appendActionEvent(nil, a)
-	if len(body) > MaxKeyEvent {
-		return fmt.Errorf("a2ui: the action %q of component %q is %d bytes, over %d", a.Name, a.Source, len(body), MaxKeyEvent)
-	}
-	got, err := readActionEvent(body)
+	got, body, err := a.encode()
 	if err != nil {
-		return fmt.Errorf("a2ui: the action %q of component %q: %w", a.Name, a.Source, err)
+		return err
 	}
 	e.append(eventEntry{Event: Event{Action: got}, kind: kindAction, body: body})
 	return nil
+}
+
+// Check is the check that Act makes, with no stream: the renderer calls
+// it at the press, so that it logs a press that would not be sent where
+// it logs the press (ui.md §6).
+func (a ActionEvent) Check() error {
+	_, _, err := a.encode()
+	return err
+}
+
+// encode is a's body, and a as the server reads it back, or why a breaks
+// a bound of ui.md §6.
+func (a ActionEvent) encode() (ActionEvent, []byte, error) {
+	if err := a.Context.Check(); err != nil {
+		return ActionEvent{}, nil, fmt.Errorf("a2ui: the action %q of component %q: %w", a.Name, a.Source, err)
+	}
+	body := appendActionEvent(nil, a)
+	if len(body) > MaxKeyEvent {
+		return ActionEvent{}, nil, fmt.Errorf("a2ui: the action %q of component %q is %d bytes, over %d", a.Name, a.Source, len(body), MaxKeyEvent)
+	}
+	got, err := readActionEvent(body)
+	if err != nil {
+		return ActionEvent{}, nil, fmt.Errorf("a2ui: the action %q of component %q: %w", a.Name, a.Source, err)
+	}
+	return got, body, nil
 }
 
 // appendActionEvent appends the body of an action event (ui.md §6): seq,

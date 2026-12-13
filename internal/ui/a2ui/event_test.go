@@ -106,6 +106,17 @@ func TestAnActionAtMaxKeyEventIsSentAndOneByteMoreIsNot(t *testing.T) {
 	}
 }
 
+func TestCheckRefusesWhatActRefuses(t *testing.T) {
+	at := press(0, "a", "b", M("k", StringValue(strings.Repeat("x", MaxKeyEvent-12))))
+	over := press(0, "a", "b", M("k", StringValue(strings.Repeat("x", MaxKeyEvent-11))))
+	if err := at.Check(); err != nil {
+		t.Fatalf("Check refused an action of %d bytes: %v", MaxKeyEvent, err)
+	}
+	if err := over.Check(); err == nil {
+		t.Fatalf("Check passed an action of %d bytes", MaxKeyEvent+1)
+	}
+}
+
 func TestAnEventBodyOverMaxKeyEventRefusesTheDiff(t *testing.T) {
 	body := actionBody(press(0, "a", "b", M("k", StringValue(strings.Repeat("x", MaxKeyEvent-11)))))
 	e := NewEvents()

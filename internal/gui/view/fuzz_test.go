@@ -33,7 +33,9 @@ func FuzzBuild(f *testing.F) {
 			if s == nil {
 				continue
 			}
-			before := cloneSurface(s)
+			// A second surface from the same lines shares no memory with
+			// s, so a change that Build makes anywhere in s shows.
+			before := surfaceFrom(in, scope)
 			local := scope == a2ui.Local
 			root, full := Build(s, local)
 			if !s.Equal(before) {
@@ -101,17 +103,4 @@ func surfaceFrom(in []byte, scope a2ui.Scope) *a2ui.Surface {
 		}
 	}
 	return s
-}
-
-// cloneSurface is a copy of s that shares nothing that Build could
-// change: a Surface is never changed in place, so a shallow copy of the
-// map is enough to see a change.
-func cloneSurface(s *a2ui.Surface) *a2ui.Surface {
-	c := *s
-	c.Components = make(map[string]*a2ui.Component, len(s.Components))
-	for k, v := range s.Components {
-		cp := *v
-		c.Components[k] = &cp
-	}
-	return &c
 }

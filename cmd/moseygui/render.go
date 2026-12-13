@@ -49,8 +49,24 @@ func (r *renderer) moved(start int, off image.Point) {
 	}
 }
 
-// node draws n, a node of the surface seq (0 for the local layout).
+// node draws n, a node of the surface seq (0 for the local layout). A
+// node with no room is not drawn, so the work of a frame follows what
+// shows, not how many nodes a surface has. Its size never passes its
+// constraints, also where an inset adds its padding, so no node can push
+// the next one out of its place (ui.md §11, §13).
 func (r *renderer) node(gtx layout.Context, seq uint64, n *uiview.Node) layout.Dimensions {
+	// The Terminal draws in every frame: it asks for the keyboard focus
+	// there (input.go).
+	if (gtx.Constraints.Max.X <= 0 || gtx.Constraints.Max.Y <= 0) && n.Type != "Terminal" {
+		return layout.Dimensions{Size: gtx.Constraints.Min}
+	}
+	d := r.kind(gtx, seq, n)
+	d.Size = gtx.Constraints.Constrain(d.Size)
+	return d
+}
+
+// kind draws n by its type.
+func (r *renderer) kind(gtx layout.Context, seq uint64, n *uiview.Node) layout.Dimensions {
 	switch n.Type {
 	case "Column":
 		return r.flex(gtx, seq, layout.Vertical, n.Justify, n.Children)
@@ -189,7 +205,9 @@ func (r *renderer) inset(gtx layout.Context, w layout.Widget) layout.Dimensions 
 // button draws a Button and sends its action when it is clicked. Its
 // Clickable takes no keyboard focus: the terminal asks for the focus in
 // every frame (input.go), so after a press the keys still go where they
-// went before it (ui.md §12).
+// went before it (ui.md §12). The UIClickDelay of ui.md §11, no click on
+// a moving target, comes in step 23 (d): until then a press is taken at
+// once.
 func (r *renderer) button(gtx layout.Context, seq uint64, n *uiview.Node) layout.Dimensions {
 	k := nodeKey{seq, n.Key}
 	d := &r.w.uiDraw
@@ -263,14 +281,20 @@ func (w *window) logSurfaceButtons(bs []buttonAt) {
 // (e); until then a press on one does nothing.
 func (w *window) pressed(seq uint64, n *uiview.Node) {
 	if seq == 0 {
-		keylogf("layout press id=%s action=%s: local actions come in step 23 (e)", n.ID, n.Action.Name)
+		uilogf("layout press id=%s action=%s: local actions come in step 23 (e)", n.ID, n.Action.Name)
+		return
+	}
+	// The renderer sends no action that breaks a bound of ui.md §6, and
+	// says so here, where the press is logged.
+	if err := n.Action.Check(); err != nil {
+		uilogf("surface press id=%d source=%s action=%s not sent: %v", seq, n.ID, n.Action.Name, err)
 		return
 	}
 	select {
 	case w.uiDraw.presses <- n.Action:
 		keylogf("surface press id=%d source=%s action=%s", seq, n.ID, n.Action.Name)
 	default:
-		keylogf("surface press id=%d source=%s action=%s dropped: %d presses wait", seq, n.ID, n.Action.Name, maxPresses)
+		uilogf("surface press id=%d source=%s action=%s dropped: %d presses wait", seq, n.ID, n.Action.Name, maxPresses)
 	}
 }
 
@@ -295,20 +319,29 @@ func (r *renderer) list(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 
 // place draws the surfaces that the layout puts in the Surfaces n, each
 // in its frame, stacked in the order that they were created (ui.md
-// §11). It takes all of its space, and cuts what does not fit.
+// §11). It takes all of its space. Each of the n surfaces gets at most
+// one n-th of the height, its frame at the top of it, and is cut to it.
+// So no surface can push another one, or its frame, out of sight [D:
+// Claude, 2026-12-13, Dan's standing call, ui.md §11].
 func (r *renderer) place(gtx layout.Context, n *uiview.Node) layout.Dimensions {
 	defer clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop()
-	width := gtx.Constraints.Max.X
+	width, height := gtx.Constraints.Max.X, gtx.Constraints.Max.Y
+	ss := r.f.placement.Places[n.ID]
 	y := 0
-	for _, s := range r.f.placement.Places[n.ID] {
+	for i, s := range ss {
+		// Each share ends where the shares so far end, so they add up to
+		// the height, with no pixel lost.
+		share := height*(i+1)/len(ss) - height*i/len(ss)
 		g := gtx
-		g.Constraints = layout.Constraints{Min: image.Pt(width, 0), Max: image.Pt(width, max(gtx.Constraints.Max.Y-y, 0))}
+		g.Constraints = layout.Constraints{Min: image.Pt(width, 0), Max: image.Pt(width, share)}
 		start := len(r.buttons)
 		t := op.Offset(image.Pt(0, y)).Push(gtx.Ops)
+		c := clip.Rect{Max: image.Pt(width, share)}.Push(gtx.Ops)
 		d := r.surface(g, s, n.Frame)
+		c.Pop()
 		t.Pop()
 		r.moved(start, image.Pt(0, y))
-		y += d.Size.Y
+		y += min(d.Size.Y, share)
 	}
 	return layout.Dimensions{Size: gtx.Constraints.Max}
 }
@@ -318,11 +351,7 @@ func (r *renderer) place(gtx layout.Context, n *uiview.Node) layout.Dimensions {
 // says why (ui.md §4.2).
 func (r *renderer) surface(gtx layout.Context, s *a2ui.Surface, shape string) layout.Dimensions {
 	facts := factsOf(r.f.path, s)
-	root, full := uiview.Build(s, false)
-	if !full {
-		// The rows past view.MaxNodes do not show.
-		keylogf("surface id=%d cut at %d nodes", s.Seq, uiview.MaxNodes)
-	}
+	root := r.w.tree(s)
 	var parts []layout.Widget
 	if !facts.Off {
 		parts = append(parts, func(gtx layout.Context) layout.Dimensions { return r.frame(gtx, facts, shape) })
@@ -344,7 +373,7 @@ func (r *renderer) surface(gtx layout.Context, s *a2ui.Surface, shape string) la
 		y += d.Size.Y
 	}
 	call := m.Stop()
-	size := image.Pt(gtx.Constraints.Max.X, y)
+	size := image.Pt(gtx.Constraints.Max.X, min(y, gtx.Constraints.Max.Y))
 	paint.FillShape(gtx.Ops, uiPanel, clip.Rect{Max: size}.Op())
 	call.Add(gtx.Ops)
 	return layout.Dimensions{Size: size}

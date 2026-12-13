@@ -1233,6 +1233,13 @@ written again. The rules of the tree:
   for each row of each list. So a surface within `MaxSurface` can ask
   for millions of nodes. `view.Build` stops at `MaxNodes`, and moseygui
   logs it. The rows past the bound do not show.
+- **The work of a frame.** A surface never changes in place, so
+  moseygui builds its tree once, when the surface first shows, not in
+  each frame. A node with no room is not drawn, and no node is larger
+  than its constraints. So the work of a frame follows what shows, not
+  how many nodes the surfaces hold [D: Claude, 2026-12-13, Dan's
+  standing call: a surface near `MaxNodes` takes milliseconds to build,
+  and the terminal draws many frames a second].
 - **Missing parts.** A reference that names no component draws nothing
   [A2UI]. A binding that finds no value reads as empty text, and as
   null in an action's context.
@@ -1251,7 +1258,9 @@ written again. The rules of the tree:
   colours of the terminal (G6), and the terminal's font. A `primary`
   button is purple, a `default` one grey-blue, a `borderless` one has no
   fill.
-- **A press** goes to the client on a channel that holds the presses
+- **A press** whose event breaks a bound of §6 is not sent, and is
+  logged where the press is logged. Any other press
+  goes to the client on a channel that holds the presses
   that wait. The window never waits on the client: a press past the
   bound is dropped and logged [D: Claude, 2026-12-13, Dan's standing
   call: the event loop must not stop for the network].
@@ -1446,7 +1455,11 @@ the `description` of `Button.action` and `List.children` in
   component (`group`) [G20 (8)]. A group with no place goes to the
   default place: the `Surfaces` of group `""` in `combined`, or a window
   of its own in `separate`. Surfaces in one place stack in the order
-  that they were created (seq) [G20 (8)].
+  that they were created (seq) [G20 (8)]. Each of the n surfaces in a
+  place gets at most one n-th of its height, with its frame at the top,
+  and is cut to it. A surface that needs less leaves the rest empty [D:
+  Claude, 2026-12-13, Dan's standing call: the simplest share in which
+  no surface can push another one, or its frame, out of sight (§13)].
 - **A closed window.** In `separate`, the user can close a surface's
   window. The surface is then hidden until its owner deletes it or
   creates it again [choice]. moseygui sends nothing: A2UI has no close.
@@ -1458,7 +1471,9 @@ the `description` of `Button.action` and `List.children` in
   under the pointer. moseygui ignores a pointer press on a surface, and gives it
   no focus, for `UIClickDelay` = 500 ms after the surface appears or
   its position or size changes [choice: as browsers do for permission
-  prompts]. It logs each press that it ignores.
+  prompts]. It logs each press that it ignores. This guard comes in
+  step 23 (d), with the focus rule. Until then a press on a surface is
+  taken at once.
 - Tests run both modes on Linux [G20 (8)] (§16).
 
 ## 12. Keys and focus (G20 item 9)
