@@ -6,28 +6,15 @@ import (
 	"os/exec"
 	"path/filepath"
 
-	"gioui.org/io/key"
-
 	"github.com/danielbodart/mosey/internal/bootstrap"
 	"github.com/danielbodart/mosey/internal/gui/newwindow"
 )
 
-// newWindowKey takes Ctrl+Shift+N, which opens a new window where the
-// shell is, as in GNOME Console (§3.6). It is true when the window took
-// the key, which then does not go to the program. A held key opens one
-// window: its repeats come while the press is still in w.eaten.
-func (w *window) newWindowKey(e key.Event) bool {
-	if e.State != key.Press || e.Modifiers.WithoutLocks() != key.ModCtrl|key.ModShift || e.Name != "N" {
-		return false
-	}
-	if !w.eaten[e.Name] {
-		w.openWindow()
-	}
-	return true
-}
-
 // openWindow starts a new moseygui for the launch that newwindow.For
-// gives from the newest screen. The window does not wait for it.
+// gives from the newest screen, where the shell is, as in GNOME Console
+// (§3.6). The local action newWindow comes here (keymap.go); the
+// built-in layouts bind it to Ctrl+Shift+N (ui.md §12). The window does
+// not wait for it.
 func (w *window) openWindow() {
 	w.mu.Lock()
 	f := newwindow.Facts{Remote: w.remote, Here: w.here}

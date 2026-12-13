@@ -1,6 +1,11 @@
 package layout
 
-import "github.com/danielbodart/mosey/internal/ui/a2ui"
+import (
+	"slices"
+	"strings"
+
+	"github.com/danielbodart/mosey/internal/ui/a2ui"
+)
 
 // builtinID is the surface id of the built-in layouts. An agent that
 // writes the built-in layout out as a file (AppendJSON) gets this id.
@@ -30,7 +35,7 @@ func Builtin(mode Mode) *Layout {
 	} else {
 		cs = []a2ui.Component{{ID: "root", Type: code("Terminal")}}
 	}
-	m := &a2ui.Message{Kind: a2ui.CreateSurface, SurfaceID: builtinID, Components: cs, Data: a2ui.ObjectOf()}
+	m := &a2ui.Message{Kind: a2ui.CreateSurface, SurfaceID: builtinID, Components: cs, Data: a2ui.ObjectOf(), Keys: Keys(mode)}
 	if mode == Combined {
 		m.Mode = a2ui.ModeCombined
 	}
@@ -43,6 +48,36 @@ func Builtin(mode Mode) *Layout {
 		panic("layout: the built-in layout breaks a layout rule: " + err.Error())
 	}
 	return l
+}
+
+// Keys are the built-in layouts' bindings for mode, sorted by key as
+// mosey_keys are (ui.md §12). They are the keys that moseygui had before
+// the layout held them, as GNOME Console has them: Ctrl+Shift+N,
+// Ctrl+= and Ctrl++, Ctrl+-, Ctrl+0, Ctrl+Shift+C, Ctrl+Shift+V,
+// Ctrl+Shift+F, Shift+PageUp and Shift+PageDown. Combined also binds
+// Ctrl+Tab and Ctrl+Shift+Tab to move the focus [choice: kitty's keys
+// for the next and the previous tab]; in separate the window manager
+// moves it between windows.
+func Keys(mode Mode) []a2ui.KeyBinding {
+	ks := []a2ui.KeyBinding{
+		{Key: "Ctrl++", Action: a2ui.Action{Name: ActZoomIn}},
+		{Key: "Ctrl+=", Action: a2ui.Action{Name: ActZoomIn}},
+		{Key: "Ctrl+-", Action: a2ui.Action{Name: ActZoomOut}},
+		{Key: "Ctrl+0", Action: a2ui.Action{Name: ActZoomReset}},
+		{Key: "Ctrl+Shift+C", Action: a2ui.Action{Name: ActCopy}},
+		{Key: "Ctrl+Shift+V", Action: a2ui.Action{Name: ActPaste}},
+		{Key: "Ctrl+Shift+F", Action: a2ui.Action{Name: ActFind}},
+		{Key: "Ctrl+Shift+N", Action: a2ui.Action{Name: ActNewWindow}},
+		{Key: "Shift+PageUp", Action: a2ui.Action{Name: ActPageUp}},
+		{Key: "Shift+PageDown", Action: a2ui.Action{Name: ActPageDown}},
+	}
+	if mode == Combined {
+		ks = append(ks,
+			a2ui.KeyBinding{Key: "Ctrl+Tab", Action: a2ui.Action{Name: ActFocusNext}},
+			a2ui.KeyBinding{Key: "Ctrl+Shift+Tab", Action: a2ui.Action{Name: ActFocusPrevious}})
+	}
+	slices.SortFunc(ks, func(a, b a2ui.KeyBinding) int { return strings.Compare(a.Key, b.Key) })
+	return ks
 }
 
 func def(name string) *a2ui.ComponentDef {

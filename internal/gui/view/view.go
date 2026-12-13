@@ -161,6 +161,21 @@ func (b *builder) children(c *a2ui.Component, scope a2ui.Pointer, parent uint64)
 	return out
 }
 
+// KeySource is the source component of an action that a key gives
+// (mosey_keys, ui.md §12): A2UI's action names the component that the
+// user acted on, and a key acts on the whole surface, which is its root
+// [D: Claude, 2026-12-13, Dan's standing call: the id grammar and A2UI's
+// schema hold, and the owner needs no new field].
+const KeySource = "root"
+
+// KeyAction is a press of the key binding a of surface s, with its
+// context resolved now, from the data that the user sees, in the scope of
+// the root (ui.md §6, §12).
+func KeyAction(s *a2ui.Surface, a a2ui.Action) a2ui.ActionEvent {
+	b := builder{s: s}
+	return b.action(KeySource, a, nil)
+}
+
 // action is a press of a Button's action, with its context resolved now
 // (ui.md §6). A binding that finds nothing gives null.
 func (b *builder) action(source string, a a2ui.Action, scope a2ui.Pointer) a2ui.ActionEvent {

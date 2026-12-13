@@ -3,6 +3,7 @@ package view
 import (
 	"bytes"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
@@ -18,7 +19,7 @@ import (
 // its own, keeps every weight in its bounds, shows no Terminal or
 // Surfaces in a remote surface, gives each action the surface's seq and
 // an object as its context, does the same each time, and never changes
-// the surface.
+// the surface. KeyAction does the same for each mosey_keys binding.
 func FuzzBuild(f *testing.F) {
 	f.Add([]byte(createLine(hostsList, `{"hosts":[{"name":"localhost"},{"name":"dan-mac"}]}`)))
 	f.Add([]byte(createLine(`{"id":"root","component":"List","children":{"componentId":"inner","path":"/r"}},`+
@@ -27,6 +28,8 @@ func FuzzBuild(f *testing.F) {
 	f.Add([]byte(createLine(`{"id":"root","component":"Row","children":["a"],"justify":"spaceBetween"},{"id":"a","component":"Text","text":"a","weight":{"@path":"/w"}}`, `{"w":2}`) +
 		`{"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/w","value":-1}}` + "\n"))
 	f.Add([]byte(createLine(`{"id":"root","component":"Row","children":["t"]},{"id":"t","component":"Terminal"}`, "")))
+	f.Add([]byte(strings.Replace(createLine(hostsList, `{"sel":{"a":[1]}}`), `"components"`,
+		`"metadata":{"extensions":{"mosey_keys":{"Ctrl+R":{"event":{"name":"refresh","context":{"s":{"@path":"/sel"}}}}}}},"components"`, 1)))
 	f.Fuzz(func(t *testing.T, in []byte) {
 		for _, scope := range []a2ui.Scope{a2ui.Remote, a2ui.Local} {
 			s := surfaceFrom(in, scope)
@@ -71,6 +74,15 @@ func FuzzBuild(f *testing.F) {
 			}
 			if n > MaxNodes || !full && n != MaxNodes {
 				t.Fatalf("%d nodes, full=%v", n, full)
+			}
+			for _, k := range s.Keys {
+				a := KeyAction(s, k.Action)
+				if a.Seq != s.Seq || a.Name != k.Action.Name || a.Source != KeySource || a.Context.Kind != a2ui.Object {
+					t.Fatalf("the key %s gives %+v", k.Key, a)
+				}
+			}
+			if !s.Equal(before) {
+				t.Fatal("KeyAction changed the surface")
 			}
 		}
 	})

@@ -1426,6 +1426,9 @@ the `description` of `Button.action` and `List.children` in
       to a terminal that the user cannot see].
     - At most one `Surfaces` for each group, so a surface has one place.
     - `combined` has a `Surfaces` of group `""`, the default place.
+    - Each action, in `mosey_keys` or in a `Button`, is a local action
+      (§12). This rule holds every component, not only what `root`
+      reaches.
   - **`mosey_mode`** is `"separate"` or `"combined"`. Only the local
     layout may send it. From the socket it is an unknown `mosey_`
     member, and it is refused (§5.2).
@@ -1443,7 +1446,8 @@ the `description` of `Button.action` and `List.children` in
   - `separate`: each surface has its own native window. The local layout
     is a template for one window. A session's window shows its
     `Terminal`. Each surface of a group with no place gets a window of
-    its own. The built-in layout is only the `Terminal`, as `root`
+    its own. The built-in layout is only the `Terminal`, as `root`, with
+    the keys of §12
     [D: Claude, 2026-12-13, Dan's standing call: the simplest window
     template; the surfaces get windows of their own]. moseygui opens
     these windows in its own process, as more `gioapp.Window`s,
@@ -1457,7 +1461,7 @@ the `description` of `Button.action` and `List.children` in
     for its close on each event of its own loop, not only on a frame.
   - `combined`: all surfaces are in one window. The built-in layout is a
     `Row` of the `Terminal` (weight 3) and a `Column` with one
-    `Surfaces` of group `""` (weight 1).
+    `Surfaces` of group `""` (weight 1), with the keys of §12.
 - **Places.** The local layout places a group with a `Surfaces`
   component (`group`) [G20 (8)]. A group with no place goes to the
   default place: the `Surfaces` of group `""` in `combined`, or a window
@@ -1516,7 +1520,17 @@ the `description` of `Button.action` and `List.children` in
   (Ctrl+Shift+N); named keys from W3C; Space from W3C's code
   property, since key's " " is invisible; the wire does not depend on
   one toolkit]. The check is a lookup in a fixed table. moseygui maps
-  each name to Gio's `key.Name` in one table.
+  each name to Gio's `key.Name` in one table (`cmd/moseygui/keymap.go`),
+  and `layout.KeyName` gives a press its name.
+- **A character holds its Shift.** A single character that is not a
+  letter already holds the Shift state: on a US keyboard Shift+= gives
+  `+`, and Gio names the key `+`. So for such a name the press drops
+  Shift, and Ctrl+Shift+= is `Ctrl++`. A letter and a named key keep
+  Shift. A binding of Shift with such a character never matches [D:
+  Claude, 2026-12-13, Dan's standing call: it keeps today's zoom keys,
+  which take Ctrl+plus with Shift down, and each press has one name].
+  Caps Lock and Num Lock are states, not held keys, so they change no
+  binding. macOS's Command counts as `Super`.
 - **In the local layout,** the actions come from a fixed set of local
   actions, and they are checked first [G20 (9)]. The set:
   `newWindow`, `zoomIn`, `zoomOut`, `zoomReset`, `copy`, `paste`,
@@ -1528,11 +1542,44 @@ the `description` of `Button.action` and `List.children` in
   keys for the next and the previous tab]. Keys that act inside a
   widget, such as the search field's Escape and Enter, are the
   widget's, not the layout's.
+  - **The check of the file.** Each action in the local layout, in
+    `mosey_keys` or in a `Button`, is a local action. `layout.Parse`
+    refuses a file that names another [D: Claude, 2026-12-13, Dan's
+    standing call: a mistake shows at load, in the white bar, not at the
+    first press]. A press on a `Button` of the layout does its local
+    action.
+  - **Where they act.** The local actions act only in a session's
+    window, because they act on the terminal and its window. In a
+    surface's own window (`separate`) no local action acts, and a
+    surface there still cannot bind a key that the layout uses [D:
+    Claude, 2026-12-13, Dan's standing call: a surface's own window has
+    no terminal to act on].
+  - **A held key.** `newWindow`, `copy` and `paste` act once for each
+    press. The zoom, the paging and the focus repeat, as before.
+  - **While the search is open,** it has the keys, except for
+    `newWindow`, the zoom and the focus: `copy`, `paste`, `find`,
+    `pageUp` and `pageDown` do nothing, and the key goes on to the
+    search, as before. On the alternate screen, which has no history,
+    `pageUp` and `pageDown` do nothing, and the key goes on to the
+    program, as before.
+  - **`focusNext` and `focusPrevious`** go round these stops: the
+    terminal, then each surface in the order that the last frame drew
+    them [D: Claude, 2026-12-13, Dan's standing call: the drawing order
+    is the order that the user reads, and the terminal is a stop so
+    that the keys can come back to it]. They have no `UIClickDelay`:
+    the delay guards the pointer against a target that moves under it,
+    and a key has no target.
 - **In any other surface,** the actions are A2UI actions to the owner
-  [G20 (9)] (§6).
+  [G20 (9)] (§6). A key's action goes as a `Button`'s press goes: once
+  for each press, its context resolved at the press in the scope of the
+  root, and its source component is `root` [D: Claude, 2026-12-13, Dan's
+  standing call: A2UI's action names a component, a key acts on the
+  whole surface, and the id grammar and A2UI's schema then hold with no
+  new field].
 - **A surface cannot bind a key that the layout uses** [G20 (9)].
-  moseygui drops such a binding when it draws the surface, and logs it.
-  The check is at draw time, because the layout can change.
+  moseygui drops such a binding when it draws the surface, and logs it
+  once for each surface and layout (`surface key binding id= key=
+  dropped`). The check is at draw time, because the layout can change.
 - **No surface gets keys without the focus** [G20 (9)]. The focus goes
   into a surface only by a user's act: a pointer press in it (not in
   the `UIClickDelay` of §11), or `focusNext` and `focusPrevious`. After
@@ -1557,8 +1604,8 @@ the `description` of `Button.action` and `List.children` in
   catalog has no input component, so a surface drops them. In a
   `Terminal`, they go to the session, as today. While a surface in a
   session's window has the focus, the terminal gets no keys. The
-  window's own keys, such as the zoom, still act: they become the local
-  actions of the layout in step 23 (e), which are checked first.
+  layout's keys, such as the zoom, still act: they are checked first.
+  `layout.Route` holds this order.
 - **Elevated actions go through galley** [G20 (9)]. mosey adds no
   approval of its own. An owner that needs approval for what an action
   does asks galley itself. galley's own surfaces are stage two
@@ -1907,7 +1954,9 @@ Each test name says what is true.
   surface cannot bind a layout key; no keys without the focus), clicks
   (a press in the `UIClickDelay` after a surface appears or moves does
   nothing and gives no focus; after a `Button` press the focus goes
-  back), and a fuzz target for `mosey_keys` and the layout file:
+  back; `focusNext` goes round the terminal and the surfaces in drawing
+  order; a layout that names an action outside the local set is
+  refused), and a fuzz target for `mosey_keys` and the layout file:
   `FuzzParse` (a refused file gives no layout; an accepted one is
   within `MaxSurface`, its JSON reads back as itself, its places agree
   with a reference walk from `root`, and each surface has exactly one
@@ -1946,7 +1995,11 @@ Each test name says what is true.
   focus (0 for none), in the window `main` or the seq of a surface's
   own window. In both modes a press off the buttons gives the surface
   the focus, a key is then dropped and logged, and a press in the
-  terminal gives the keys back. The line `bar focus=` says whether the
+  terminal gives the keys back. In `combined`, a key that the surface
+  binds in `mosey_keys` then gives the owner an `action` line with the
+  source `root`, the surface's binding of `Ctrl+Tab`, which the layout
+  uses, is dropped and logged, and Ctrl+Tab moves the focus into the
+  surface and back to the terminal. The line `bar focus=` says whether the
   terminal's frame draws at full strength. In `separate`, a key that
   comes before such a press is dropped and logged, and a window that
   the user closes hides its surface. The window of a surface that its

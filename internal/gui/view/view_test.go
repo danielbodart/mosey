@@ -180,3 +180,30 @@ func count(n *Node) int {
 	}
 	return c
 }
+
+// A key's action (mosey_keys, ui.md §12) resolves its context from the
+// data that the user sees, in the root's scope, and names the root as
+// its source, so it has the form of a Button's press.
+func TestAKeyActionResolvesItsContextAtTheRootAndNamesTheRoot(t *testing.T) {
+	line := `{"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"` + a2ui.CatalogID + `",` +
+		`"components":[{"id":"root","component":"Text","text":"x"}],"dataModel":{"sel":"far"},` +
+		`"metadata":{"extensions":{"mosey_keys":{"Ctrl+R":{"event":{"name":"refresh","context":{"host":{"@path":"/sel"},"n":1}}}}}}}}` + "\n"
+	m, err := a2ui.CheckJSONLine([]byte(line), a2ui.Remote)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := a2ui.NewSurface(7, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := KeyAction(s, s.Keys[0].Action)
+	if a.Seq != 7 || a.Name != "refresh" || a.Source != "root" {
+		t.Errorf("the action is %+v", a)
+	}
+	if got := string(a2ui.AppendValueJSON(nil, a.Context)); got != `{"host":"far","n":1}` {
+		t.Errorf("context = %s", got)
+	}
+	if err := a.Check(); err != nil {
+		t.Errorf("the action breaks a bound: %v", err)
+	}
+}

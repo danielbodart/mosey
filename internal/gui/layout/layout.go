@@ -200,7 +200,12 @@ func Parse(r io.Reader) (*Layout, error) {
 //   - At most one Surfaces for each group, so that a surface has one place.
 //   - In combined, a Surfaces of group "": it is the default place, where
 //     a group with no place goes (ui.md §11).
+//   - Each action, in mosey_keys or in a Button, is a local action
+//     (checkLocalActions, ui.md §12).
 func newLayout(id string, mode Mode, s *a2ui.Surface) (*Layout, error) {
+	if err := checkLocalActions(s); err != nil {
+		return nil, err
+	}
 	l := &Layout{Mode: mode, SurfaceID: id, Surface: s, places: map[string]string{}}
 	if root, ok := s.Components["root"]; ok {
 		if err := l.walk(root, true); err != nil {

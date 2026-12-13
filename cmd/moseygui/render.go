@@ -312,12 +312,14 @@ func (d *uiWidgets) logSurfaceButtons(bs []placedAt) {
 }
 
 // pressed sends a press of n's action to the client (ui.md §6), or logs
-// why not. The layout's own buttons get the local actions of step 23
-// (e); until then a press on one does nothing. The surfaces' own windows
-// call it too: it uses only the channel and the log.
+// why not. A press on a Button of the local layout, seq 0, does its
+// local action instead (ui.md §12); only the session's window draws the
+// layout, so only its event loop gets here with seq 0. The surfaces' own
+// windows call it too: for them it uses only the channel and the log.
 func (w *window) pressed(seq uint64, n *uiview.Node) {
 	if seq == 0 {
-		uilogf("layout press id=%s action=%s: local actions come in step 23 (e)", n.ID, n.Action.Name)
+		keylogf("layout press id=%s", n.ID)
+		w.localAction(n.Action.Name, true)
 		return
 	}
 	// The renderer sends no action that breaks a bound of ui.md §6, and
@@ -426,7 +428,7 @@ func (r *renderer) surface(gtx layout.Context, s *a2ui.Surface, shape string) la
 	}()
 
 	facts := factsOf(r.f.path, s, d.focus.At() == s.Seq)
-	root := d.tree(s)
+	root := d.tree(s, r.f.lay)
 	var parts []layout.Widget
 	if !facts.Off {
 		parts = append(parts, func(gtx layout.Context) layout.Dimensions { return r.frame(gtx, facts, shape) })

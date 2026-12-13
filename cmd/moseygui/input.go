@@ -113,22 +113,17 @@ func (w *window) input(gtx layout.Context, tag *int) {
 				w.eat(e)
 				continue
 			}
-			if w.newWindowKey(e) {
+			// The layout's keys first, then the keys of the surface with
+			// the focus (ui.md §12, keymap.go).
+			if e.State == key.Press && w.routeKey(e) {
 				w.eat(e)
-				continue
-			}
-			if e.State == key.Press && w.zoomKey(e) {
-				w.eat(e)
-				continue
-			}
-			if e.State == key.Press && w.historyKey(e) {
-				w.eat(e)
-				continue
-			}
-			if w.copyShortcut(gtx, e) || w.pasteShortcut(e) {
 				continue
 			}
 			if (e.State == key.Press || e.State == key.Release) && w.surfaceKeyEvent(e) {
+				continue
+			}
+			if e.State == key.Press && w.findKey(e) {
+				w.eat(e)
 				continue
 			}
 			b := w.keyBytes(e, modes)
@@ -144,8 +139,8 @@ func (w *window) input(gtx layout.Context, tag *int) {
 }
 
 // surfaceKeyEvent drops e when a surface has the focus, and logs a press
-// (surfaceKey). The window's own keys, such as the zoom, come before it,
-// as the local actions come first (ui.md §12).
+// (surfaceKey). The layout's keys and the surface's own bindings come
+// before it (routeKey), as the local actions come first (ui.md §12).
 func (w *window) surfaceKeyEvent(e key.Event) bool {
 	if w.uiDraw.focus.At() == uilayout.NoSurface {
 		return false

@@ -4,7 +4,6 @@ import (
 	"io"
 
 	"gioui.org/io/clipboard"
-	"gioui.org/io/key"
 	"gioui.org/io/transfer"
 	"gioui.org/layout"
 
@@ -19,12 +18,10 @@ const uriListType = "text/uri-list"
 // frame (§3.3, §3.6). Only the event loop's goroutine uses it.
 type pasteState struct {
 	// readClipboard asks for the clipboard's text, and readPrimary for
-	// the primary selection's text, to paste it.
+	// the primary selection's text, to paste it. The local action paste
+	// (keymap.go) sets readClipboard.
 	readClipboard bool
 	readPrimary   bool
-	// pasteKey is set from Ctrl+Shift+V's press to its release, so that
-	// neither goes to the program.
-	pasteKey bool
 }
 
 // clipboardWork runs the clipboard commands that this frame's events
@@ -86,27 +83,4 @@ func (w *window) paste(text string) {
 	keylogf("paste bytes=%d", len(text))
 	w.activity()
 	w.toProgram(paste.Paste(text, w.modes().BracketedPaste))
-}
-
-// pasteShortcut takes Ctrl+Shift+V (§3.3), which pastes the clipboard. It
-// is true when the event is that key's press, repeat or release, which
-// then does not go to the program. A held key pastes once.
-func (w *window) pasteShortcut(e key.Event) bool {
-	p := &w.pasting
-	if e.Name != "V" {
-		return false
-	}
-	if e.State == key.Release {
-		was := p.pasteKey
-		p.pasteKey = false
-		return was
-	}
-	if !e.Modifiers.Contain(key.ModCtrl|key.ModShift) || e.Modifiers&(key.ModAlt|key.ModSuper|key.ModCommand) != 0 {
-		return false
-	}
-	if !p.pasteKey {
-		p.pasteKey = true
-		p.readClipboard = true
-	}
-	return true
 }

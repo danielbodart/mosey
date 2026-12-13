@@ -18,6 +18,7 @@ import (
 	"gioui.org/text"
 	"gioui.org/unit"
 
+	uilayout "github.com/danielbodart/mosey/internal/gui/layout"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
 )
 
@@ -57,8 +58,11 @@ type surfaceWin struct {
 	// focused is whether the compositor gave the window the keyboard
 	// focus. It does not give the surface the focus (ui.md §12).
 	focused bool
-	// tag takes the window's keys, to drop and log them (keys).
-	tag int
+	// tag takes the window's keys, to drop and log them (keys). held is
+	// each key whose press sent an action, until its release, so that its
+	// repeats send none.
+	tag  int
+	held map[key.Name]bool
 	// title and frameLine are what the window's title and the key log
 	// showed last.
 	title, frameLine string
@@ -102,7 +106,7 @@ func (w *window) syncWindows() []*surfaceWin {
 		if _, ok := w.ui.wins[seq]; ok || w.ui.hidden[seq] {
 			continue
 		}
-		sw := &surfaceWin{parent: w, seq: seq, w: new(gioapp.Window), faces: w.ui.faces, wd: newUIWidgets()}
+		sw := &surfaceWin{parent: w, seq: seq, w: new(gioapp.Window), faces: w.ui.faces, wd: newUIWidgets(), held: map[key.Name]bool{}}
 		// Decorated(false): the frame is the title bar (ui.md §13).
 		sw.w.Option(gioapp.Title("mosey surface"), gioapp.Size(surfaceWinSize[0], surfaceWinSize[1]), gioapp.Decorated(false))
 		w.ui.wins[seq] = sw
@@ -129,6 +133,8 @@ func (sw *surfaceWin) loop() {
 				continue
 			}
 			sw.focused = e.Config.Focused
+			// No release comes for a key that goes up from now on.
+			clear(sw.held)
 			keylogf("surface window id=%d focused=%v", sw.seq, sw.focused)
 			if !sw.focused && sw.wd.focus.Blur() {
 				sw.wd.logFocus(sw.name())
@@ -187,6 +193,7 @@ func (sw *surfaceWin) frame(gtx layout.Context) {
 		s, _ = p.ui.surfaces.Get(sw.seq)
 	}
 	path := p.uiPath()
+	lay := p.ui.lay
 	p.mu.Unlock()
 
 	size := gtx.Constraints.Max
@@ -201,7 +208,7 @@ func (sw *surfaceWin) frame(gtx layout.Context) {
 	defer area.Pop()
 	event.Op(gtx.Ops, &sw.tag)
 	gtx.Execute(key.FocusCmd{Tag: &sw.tag})
-	sw.keys(gtx)
+	sw.keys(gtx, lay, s)
 	sw.entered(gtx)
 	if closing || s == nil {
 		return
@@ -218,7 +225,7 @@ func (sw *surfaceWin) frame(gtx layout.Context) {
 	}
 	r := &renderer{
 		wd: &sw.wd, shaper: sw.shaper, mono: font.Font{Typeface: typeface},
-		f: &uiFrame{path: path}, press: p.pressed, titleBar: true,
+		f: &uiFrame{lay: lay, path: path}, press: p.pressed, titleBar: true,
 	}
 	gtx.Constraints.Min = image.Point{}
 	r.surface(gtx, s, "bar")
@@ -243,11 +250,15 @@ func (sw *surfaceWin) entered(gtx layout.Context) {
 	}
 }
 
-// keys drops this frame's keys and logs each press: catalog v1 has no
-// input component, so a surface takes no keys, and without the focus it
-// may not (ui.md §12). The key itself is not logged: it may be a
-// password that the user typed for the terminal.
-func (sw *surfaceWin) keys(gtx layout.Context) {
+// keys takes this frame's keys. While the surface has the focus, a key
+// that it binds in mosey_keys sends its action to the owner, but for a
+// key that the layout uses; the local actions do not act here, because
+// the window has no terminal (uilayout.Route, ui.md §12). Every other key
+// is dropped, and each press is logged: catalog v1 has no input
+// component, so a surface takes no other key, and without the focus it
+// may take none. The key itself is not logged: it may be a password that
+// the user typed for the terminal.
+func (sw *surfaceWin) keys(gtx layout.Context, lay *uilayout.Layout, s *a2ui.Surface) {
 	all := key.ModCtrl | key.ModAlt | key.ModShift | key.ModSuper | key.ModCommand
 	for {
 		ev, ok := gtx.Event(
@@ -263,6 +274,22 @@ func (sw *surfaceWin) keys(gtx layout.Context) {
 		switch e := ev.(type) {
 		case key.Event:
 			pressed = e.State == key.Press
+			if !pressed {
+				delete(sw.held, e.Name)
+				continue
+			}
+			var focused *a2ui.Surface
+			if sw.wd.focus.At() == sw.seq {
+				focused = s
+			}
+			if d, a := lay.Route(wireKey(e), focused, false); d == uilayout.ToSurface {
+				// A held key sends its action once (keymap.go).
+				if !sw.held[e.Name] {
+					sw.held[e.Name] = true
+					sendKeyAction(sw.parent.uiDraw.presses, s, a)
+				}
+				continue
+			}
 		case key.EditEvent:
 			pressed = true
 		}

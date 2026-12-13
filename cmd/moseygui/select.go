@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"gioui.org/io/clipboard"
-	"gioui.org/io/key"
 	"gioui.org/layout"
 
 	"github.com/danielbodart/mosey/internal/gui/mouse"
@@ -29,9 +28,6 @@ type selectState struct {
 	// primary is the text for the primary selection, when want is set.
 	primary string
 	want    bool
-	// copyKey is set from Ctrl+Shift+C's press to its release, so that
-	// neither goes to the program.
-	copyKey bool
 }
 
 // localMouse takes a press, a drag or a release that stays in the window
@@ -89,31 +85,9 @@ func (w *window) writePrimary(gtx layout.Context) {
 	}
 }
 
-// copyShortcut takes Ctrl+Shift+C (§3.3), which copies the selection to
-// the clipboard. It is true when the event is that key's press, repeat or
-// release, which then does not go to the program.
-func (w *window) copyShortcut(gtx layout.Context, e key.Event) bool {
-	s := &w.selecting
-	if e.Name != "C" {
-		return false
-	}
-	if e.State == key.Release {
-		was := s.copyKey
-		s.copyKey = false
-		return was
-	}
-	if !e.Modifiers.Contain(key.ModCtrl|key.ModShift) || e.Modifiers&(key.ModAlt|key.ModSuper|key.ModCommand) != 0 {
-		return false
-	}
-	if !s.copyKey {
-		s.copyKey = true
-		w.copySelection(gtx)
-	}
-	return true
-}
-
-// copySelection copies the selection to the clipboard. Ctrl+Shift+C and
-// the menu's Copy come here (§3.3).
+// copySelection copies the selection to the clipboard. The local action
+// copy, which the built-in layouts bind to Ctrl+Shift+C (ui.md §12), and
+// the menu's Copy come here (§3.3), both through linking.copyWant.
 func (w *window) copySelection(gtx layout.Context) {
 	s := &w.selecting
 	w.mu.Lock()

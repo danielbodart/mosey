@@ -17,7 +17,10 @@ import (
 // Surfaces by a breadth-first search with a parent map, and it finds
 // exactly one Terminal. Combined has the
 // default place. Placement puts each of a fixed set of surfaces in
-// exactly one place or window, in the order of seq.
+// exactly one place or window, in the order of seq. Each action that the
+// layout names is a local action, each of its keys routes to it, and a
+// surface keeps exactly its bindings of the keys that the layout does
+// not use (ui.md §12).
 func FuzzParse(f *testing.F) {
 	f.Add(Builtin(Separate).AppendJSON(nil))
 	f.Add(Builtin(Combined).AppendJSON(nil))
@@ -27,6 +30,13 @@ func FuzzParse(f *testing.F) {
 	f.Add([]byte(create("", row("root", "a", "b"), surfaces("a", "x"), surfaces("b", "x"))))
 	f.Add([]byte(create(`"mosey_label":"l","mosey_group":"g","mosey_keys":{"Ctrl+Shift+N":{"event":{"name":"newWindow"}}}`, terminal("root")) +
 		`{"version":"1.0","updateDataModel":{"surfaceId":"layout","path":"/rows","value":[1,2]}}` + "\n"))
+	f.Add([]byte(create(`"mosey_keys":{"Ctrl+Tab":{"event":{"name":"focusNext"}},"Ctrl+R":{"event":{"name":"refresh"}}}`, terminal("root"))))
+	f.Add([]byte(create(`"mosey_keys":{"Ctrl+Tab":{"event":{"name":"focusNext"}},"Alt+F4":{"event":{"name":"copy"}}}`, column("root", "t", "b"), terminal("t"),
+		`{"id":"b","component":"Button","child":"l","action":{"event":{"name":"paste"}}}`, `{"id":"l","component":"Text","text":"p"}`)))
+	remote := &a2ui.Surface{Seq: 9, Keys: []a2ui.KeyBinding{
+		{Key: "Alt+F4", Action: a2ui.Action{Name: "a"}}, {Key: "Ctrl+R", Action: a2ui.Action{Name: "r"}},
+		{Key: "Ctrl+Shift+N", Action: a2ui.Action{Name: "n"}}, {Key: "Ctrl+Tab", Action: a2ui.Action{Name: "t"}},
+	}}
 	set := []*a2ui.Surface{surface(5, "machines"), surface(1, ""), surface(3, "sessions"), surface(2, "x"), surface(4, "machines")}
 	f.Fuzz(func(t *testing.T, file []byte) {
 		in := bytes.Clone(file)
@@ -68,6 +78,25 @@ func FuzzParse(f *testing.F) {
 		}
 		if _, ok := l.places[""]; l.Mode == Combined && !ok {
 			t.Fatal("combined with no default place")
+		}
+		for _, k := range l.Surface.Keys {
+			if !IsLocalAction(k.Action.Name) {
+				t.Fatalf("%s binds %q, not a local action", k.Key, k.Action.Name)
+			}
+			if d, a := l.Route(k.Key, remote, true); d != ToLocal || a.Name != k.Action.Name {
+				t.Fatalf("%s routes to %v %q, not to its local action %q", k.Key, d, a.Name, k.Action.Name)
+			}
+		}
+		keep, dropped := l.SurfaceKeys(remote)
+		if len(keep)+len(dropped) != len(remote.Keys) {
+			t.Fatalf("the surface's %d keys became %d kept and %d dropped", len(remote.Keys), len(keep), len(dropped))
+		}
+		for _, k := range remote.Keys {
+			_, used := l.LocalKey(k.Key)
+			d, a := l.Route(k.Key, remote, false)
+			if used != slices.Contains(dropped, k.Key) || used == (d == ToSurface) || !used && a.Name != k.Action.Name {
+				t.Fatalf("%s: used by the layout %v, dropped %q, routes to %v", k.Key, used, dropped, d)
+			}
 		}
 		p := l.Place(slices.Values(set))
 		var placed []*a2ui.Surface

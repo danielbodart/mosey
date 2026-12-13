@@ -249,66 +249,79 @@ func (w *window) toBottom() {
 	}
 }
 
-// historyKey takes the keys of the scrollback: Shift+Page Up and Page
-// Down, Ctrl+Shift+F, and each key while the search is open. It is true
-// when the window takes the key, which then does not go to the program.
-// The caller gets only presses here: the release of a taken key is
-// taken too (eatRelease).
-func (w *window) historyKey(e key.Event) bool {
-	// Caps Lock and Num Lock are states, not held keys: they do not
-	// change the shortcuts.
-	mods := e.Modifiers.WithoutLocks()
+// findKey takes each key while the search is open: Escape, Enter and
+// Backspace act in it, and other keys do nothing. They are the search
+// widget's keys, not the layout's (ui.md §12). It is true when the window
+// takes the key, which then does not go to the program. The caller gets
+// only presses here: the release of a taken key is taken too
+// (eatRelease).
+func (w *window) findKey(e key.Event) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.grid == nil || !w.find.IsOpen() {
+		return false
+	}
+	h, g := &w.history, w.grid
+	found := true
+	switch e.Name {
+	case key.NameEscape:
+		w.find.Close()
+		keylogf("find closed")
+		w.w.Invalidate()
+		return true
+	case key.NameReturn, key.NameEnter:
+		// Caps Lock and Num Lock are states, not held keys: they do not
+		// change the keys.
+		if e.Modifiers.WithoutLocks().Contain(key.ModShift) {
+			found = w.find.Newer(h, g)
+		} else {
+			found = w.find.Older(h, g)
+		}
+	case key.NameDeleteBackward:
+		found = w.find.Backspace(h, g)
+	default:
+		// Text comes as an EditEvent (findText). Other keys do nothing
+		// while the search is open.
+		return true
+	}
+	w.wrapUntil = time.Time{}
+	if w.find.Wrapped() {
+		w.wrapUntil = time.Now().Add(wrapShow)
+	}
+	// The search bar covers the bottom row, so a match must show above
+	// it.
+	w.showMatch(max(w.screenRows()-1, 1), found)
+	return true
+}
+
+// openFind opens the search: the local action find, which the built-in
+// layouts bind to Ctrl+Shift+F (ui.md §12). It says whether it took the
+// key: not before the first screen, as before.
+func (w *window) openFind() bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.grid == nil {
 		return false
 	}
-	h, g := &w.history, w.grid
-	// The search bar covers the bottom row, so a match must show above
-	// it.
-	rows := max(w.screenRows()-1, 1)
-	if w.find.IsOpen() {
-		found := true
-		switch e.Name {
-		case key.NameEscape:
-			w.find.Close()
-			keylogf("find closed")
-			w.w.Invalidate()
-			return true
-		case key.NameReturn, key.NameEnter:
-			if mods.Contain(key.ModShift) {
-				found = w.find.Newer(h, g)
-			} else {
-				found = w.find.Older(h, g)
-			}
-		case key.NameDeleteBackward:
-			found = w.find.Backspace(h, g)
-		default:
-			// Text comes as an EditEvent (findText). Other keys do
-			// nothing while the search is open.
-			return true
-		}
-		w.wrapUntil = time.Time{}
-		if w.find.Wrapped() {
-			w.wrapUntil = time.Now().Add(wrapShow)
-		}
-		w.showMatch(rows, found)
-		return true
+	w.find.Open()
+	keylogf("find open")
+	w.w.Invalidate()
+	return true
+}
+
+// page moves the view one page up or down the history: the local actions
+// pageUp and pageDown, which the built-in layouts bind to Shift+Page Up
+// and Shift+Page Down (ui.md §12). The alternate screen has no history,
+// so there it does not take the key, which goes on to the program.
+func (w *window) page(up bool) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.grid == nil || w.grid.Modes.AltScreen {
+		return false
 	}
-	switch {
-	case e.Name == "F" && mods == key.ModCtrl|key.ModShift:
-		w.find.Open()
-		keylogf("find open")
-		w.w.Invalidate()
-		return true
-	case (e.Name == key.NamePageUp || e.Name == key.NamePageDown) && mods == key.ModShift && !g.Modes.AltScreen:
-		// The alternate screen has no history, so there the keys go to
-		// the program.
-		h.Page(e.Name == key.NamePageUp, w.screenRows())
-		w.w.Invalidate()
-		return true
-	}
-	return false
+	w.history.Page(up, w.screenRows())
+	w.w.Invalidate()
+	return true
 }
 
 // findOpen says whether the search is open.

@@ -84,6 +84,10 @@ type uiWidgets struct {
 	// the end of the frame.
 	trees    map[*a2ui.Surface]*uiview.Node
 	builtNow map[*a2ui.Surface]bool
+	// keysFor is the layout that each shown surface's bindings were
+	// checked against last (tree), so that a dropped binding is logged
+	// once, and again when the layout changes. It goes with trees.
+	keysFor map[*a2ui.Surface]*uilayout.Layout
 	// focus is the keyboard focus in the window and the click delay
 	// (ui.md §11, §12). logged is the focus that the key log showed last.
 	focus  uilayout.Focus
@@ -100,6 +104,7 @@ func newUIWidgets() uiWidgets {
 		buttons:  map[nodeKey]string{},
 		trees:    map[*a2ui.Surface]*uiview.Node{},
 		builtNow: map[*a2ui.Surface]bool{},
+		keysFor:  map[*a2ui.Surface]*uilayout.Layout{},
 	}
 }
 
@@ -128,9 +133,19 @@ func newUIDraw() uiDraw {
 }
 
 // tree is s's tree, built when s first shows. The rows past
-// view.MaxNodes do not show, and the log says so once (ui.md §7.3).
-func (d *uiWidgets) tree(s *a2ui.Surface) *uiview.Node {
+// view.MaxNodes do not show, and the log says so once (ui.md §7.3). It
+// also logs each binding of s that lay uses, which s cannot have: the
+// keys drop it (uilayout.Route). The check is when the surface is drawn,
+// because the layout can change (ui.md §12).
+func (d *uiWidgets) tree(s *a2ui.Surface, lay *uilayout.Layout) *uiview.Node {
 	d.builtNow[s] = true
+	if lay != nil && d.keysFor[s] != lay {
+		d.keysFor[s] = lay
+		_, dropped := lay.SurfaceKeys(s)
+		for _, k := range dropped {
+			uilogf("surface key binding id=%d key=%s dropped: the layout uses it", s.Seq, k)
+		}
+	}
 	root, ok := d.trees[s]
 	if !ok {
 		var full bool
@@ -178,6 +193,7 @@ func (d *uiWidgets) endFrame(gtx layout.Context, placed []placedAt, window strin
 	dropUnused(d.tags, d.tagged)
 	clear(d.tagged)
 	dropUnused(d.trees, d.builtNow)
+	dropUnused(d.keysFor, d.builtNow)
 	clear(d.builtNow)
 }
 

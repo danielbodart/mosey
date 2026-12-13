@@ -296,8 +296,6 @@ func (w *window) loop() {
 			if w.focused && !e.Config.Focused {
 				// No release comes for a key that goes up from now on.
 				w.tracker.Reset()
-				w.selecting.copyKey = false
-				w.pasting.pasteKey = false
 				clear(w.eaten)
 				// The keys go back to the terminal: when the window
 				// comes back, no surface has them until a new press

@@ -82,7 +82,8 @@ func TestEachBuiltinLayoutReadsBackThroughParseAsItself(t *testing.T) {
 // Terminal, and a group with no place gets a window.
 func TestTheBuiltinLayoutsAreAsTheSpecGivesThem(t *testing.T) {
 	c := Builtin(Combined)
-	want := create(`"mosey_mode":"combined"`,
+	want := create(`"mosey_mode":"combined","mosey_keys":{`+builtinKeys+`,`+
+		`"Ctrl+Tab":{"event":{"name":"focusNext"}},"Ctrl+Shift+Tab":{"event":{"name":"focusPrevious"}}}`,
 		`{"id":"root","component":"Row","children":["terminal","side"]}`,
 		`{"id":"side","component":"Column","children":["surfaces"],"weight":1}`,
 		`{"id":"surfaces","component":"Surfaces","group":""}`,
@@ -94,6 +95,9 @@ func TestTheBuiltinLayoutsAreAsTheSpecGivesThem(t *testing.T) {
 		t.Errorf("combined's default place is %q, %v", id, ok)
 	}
 	s := Builtin(Separate)
+	if !equalLayouts(s, mustParse(t, create(`"mosey_keys":{`+builtinKeys+`}`, terminal("root")))) {
+		t.Errorf("separate is\n%s", s.AppendJSON(nil))
+	}
 	if id := s.Terminal(); id != "root" || s.Mode != Separate {
 		t.Errorf("separate's terminal is %q, mode %v", id, s.Mode)
 	}
@@ -101,6 +105,15 @@ func TestTheBuiltinLayoutsAreAsTheSpecGivesThem(t *testing.T) {
 		t.Error("separate has a default place")
 	}
 }
+
+// builtinKeys are today's window keys, which both built-in layouts bind
+// (ui.md §12).
+const builtinKeys = `"Ctrl+Shift+N":{"event":{"name":"newWindow"}},` +
+	`"Ctrl+=":{"event":{"name":"zoomIn"}},"Ctrl++":{"event":{"name":"zoomIn"}},` +
+	`"Ctrl+-":{"event":{"name":"zoomOut"}},"Ctrl+0":{"event":{"name":"zoomReset"}},` +
+	`"Ctrl+Shift+C":{"event":{"name":"copy"}},"Ctrl+Shift+V":{"event":{"name":"paste"}},` +
+	`"Ctrl+Shift+F":{"event":{"name":"find"}},` +
+	`"Shift+PageUp":{"event":{"name":"pageUp"}},"Shift+PageDown":{"event":{"name":"pageDown"}}`
 
 func TestBuiltinGivesANewValueEachTime(t *testing.T) {
 	a, b := Builtin(Combined), Builtin(Combined)

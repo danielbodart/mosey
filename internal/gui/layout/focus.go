@@ -2,6 +2,7 @@ package layout
 
 import (
 	"image"
+	"slices"
 	"time"
 )
 
@@ -26,9 +27,8 @@ const NoSurface uint64 = 0
 // into a surface only by a user's act, a press in it after its
 // ClickDelay. A new surface never takes it. A press on a Button does not
 // move it: after the press the focus is where it was before, because
-// catalog v1 has no input component (ui.md §12). focusNext and
-// focusPrevious, the other user's act, come with the local actions in
-// step 23 (e).
+// catalog v1 has no input component (ui.md §12). The local actions
+// focusNext and focusPrevious are the other user's act (Cycle).
 //
 // The window tells Focus where each surface was drawn (Show) at the end
 // of each frame (EndFrame), and the presses of the next frame are judged
@@ -36,6 +36,9 @@ const NoSurface uint64 = 0
 type Focus struct {
 	at    uint64
 	shown map[uint64]*shown
+	// drawing is the order in which this frame drew the surfaces, and
+	// order the one of the last frame that ended: Cycle follows it.
+	drawing, order []uint64
 }
 
 // shown is one surface as the frames so far drew it.
@@ -65,6 +68,9 @@ func (f *Focus) Show(seq uint64, r image.Rectangle, now time.Time) {
 		f.shown = map[uint64]*shown{}
 	}
 	s, ok := f.shown[seq]
+	if !ok || !s.drawn {
+		f.drawing = append(f.drawing, seq)
+	}
 	if !ok {
 		f.shown[seq] = &shown{rect: r, since: now, drawn: true}
 		return
@@ -98,6 +104,7 @@ func (f *Focus) EndFrame() bool {
 		}
 		s.drawn = false
 	}
+	f.order, f.drawing = f.drawing, f.order[:0]
 	if _, ok := f.shown[f.at]; !ok && f.at != NoSurface {
 		f.at = NoSurface
 		return true
@@ -129,6 +136,33 @@ func (f *Focus) Press(seq uint64, now time.Time) bool {
 func (f *Focus) Clicked(seq uint64) bool {
 	s, ok := f.shown[seq]
 	return ok && !s.ignored
+}
+
+// Cycle is the local action focusNext, or focusPrevious when back is
+// true (ui.md §12): a user's act, so it moves the focus, also into a
+// surface. The cycle is NoSurface, the terminal, then each surface in
+// the order that the last frame drew them, and round again [D: Claude,
+// 2026-12-13, Dan's standing call: the drawing order is the order that
+// the user reads, and the terminal is a stop so that the keys can come
+// back to it]. It has no click delay: the delay guards the pointer
+// against a target that moves under it, and a key has no target. It
+// says whether the focus changed.
+func (f *Focus) Cycle(back bool) bool {
+	stops := append([]uint64{NoSurface}, f.order...)
+	i := slices.Index(stops, f.at)
+	if i < 0 {
+		i = 0
+	}
+	if back {
+		i = (i + len(stops) - 1) % len(stops)
+	} else {
+		i = (i + 1) % len(stops)
+	}
+	if stops[i] == f.at {
+		return false
+	}
+	f.at = stops[i]
+	return true
 }
 
 // Take gives the focus to the surface seq after a press that counted and

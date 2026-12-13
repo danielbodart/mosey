@@ -1519,7 +1519,7 @@ clicked() {
 }
 mkdir -p "$XDG_CONFIG_HOME/mosey"
 catalog=https://github.com/danielbodart/mosey/catalog/v1
-printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"layout","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Row","children":["terminal","side"]},{"id":"terminal","component":"Terminal","weight":3},{"id":"side","component":"Column","children":["surfaces"],"weight":1},{"id":"surfaces","component":"Surfaces","group":""}],"metadata":{"extensions":{"mosey_mode":"combined"}}}}' \
+printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"layout","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Row","children":["terminal","side"]},{"id":"terminal","component":"Terminal","weight":3},{"id":"side","component":"Column","children":["surfaces"],"weight":1},{"id":"surfaces","component":"Surfaces","group":""}],"metadata":{"extensions":{"mosey_mode":"combined","mosey_keys":{"Ctrl+Tab":{"event":{"name":"focusNext"}}}}}}}' \
   >"$XDG_CONFIG_HOME/mosey/layout.jsonl"
 start
 grep -q 'keylog: layout mode=combined$' "$log" || fail "the layout file did not give combined mode"
@@ -1531,7 +1531,7 @@ mkfifo "$owner.in"
 exec 4<>"$owner.in"
 wtype "($HARNESS_DIR/tools/uiowner \"\$MOSEY_UI\" <$owner.in >$owner.out; touch $owner.done) &" -k Return
 waitfor "prompt after the owner's start" prompt
-printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"hosts","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Column","children":["title","list","buttons"]},{"id":"title","component":"Text","text":"Machines","variant":"title"},{"id":"list","component":"List","children":{"componentId":"host","path":"/hosts"}},{"id":"host","component":"Text","text":{"@path":"name"}},{"id":"buttons","component":"Row","children":["open","close"]},{"id":"open","component":"Button","child":"openLabel","variant":"primary","action":{"event":{"name":"open","context":{"host":{"@path":"/hosts/1/name"}}}}},{"id":"openLabel","component":"Text","text":"Open"},{"id":"close","component":"Button","child":"closeLabel","action":{"event":{"name":"close"}}},{"id":"closeLabel","component":"Text","text":"Close"}],"dataModel":{"hosts":[{"name":"localhost"},{"name":"far-'"$n"'"}]},"metadata":{"extensions":{"mosey_group":"machines","mosey_label":"hosts-'"$n"'"}}}}' >&4
+printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"hosts","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Column","children":["title","list","buttons"]},{"id":"title","component":"Text","text":"Machines","variant":"title"},{"id":"list","component":"List","children":{"componentId":"host","path":"/hosts"}},{"id":"host","component":"Text","text":{"@path":"name"}},{"id":"buttons","component":"Row","children":["open","close"]},{"id":"open","component":"Button","child":"openLabel","variant":"primary","action":{"event":{"name":"open","context":{"host":{"@path":"/hosts/1/name"}}}}},{"id":"openLabel","component":"Text","text":"Open"},{"id":"close","component":"Button","child":"closeLabel","action":{"event":{"name":"close"}}},{"id":"closeLabel","component":"Text","text":"Close"}],"dataModel":{"hosts":[{"name":"localhost"},{"name":"far-'"$n"'"}]},"metadata":{"extensions":{"mosey_group":"machines","mosey_label":"hosts-'"$n"'","mosey_keys":{"Ctrl+R":{"event":{"name":"refresh","context":{"host":{"@path":"/hosts/1/name"}}}},"Ctrl+Tab":{"event":{"name":"steal"}}}}}}}' >&4
 # surfaceid: the id of the surface that the key log shows in the default
 # place.
 surfaceid() { sed -n 's/.*keylog: surface shown id=\([0-9]*\) group=machines place=surfaces mode=combined$/\1/p' "$log" | tail -1; }
@@ -1572,11 +1572,28 @@ waitfor "the dropped key" grep -q "keylog: surface key id=$id dropped: catalog v
 # the focus (§13 "Focus").
 lastbarfocus() { grep "keylog: bar focus=" "$log" | tail -1 | grep -q "focus=$1$"; }
 waitfor "the terminal's frame dimmed" lastbarfocus false
+# A key that the surface binds in mosey_keys sends its action to the
+# owner while the surface has the focus. The surface cannot bind
+# Ctrl+Tab, which the layout uses, so moseygui drops that binding and
+# logs it (§12).
+wtype -M ctrl r -m ctrl
+waitfor "the key's action" acted '"name":"refresh"'
+grep -F '"name":"refresh"' "$owner.out" | grep -qF '"sourceComponentId":"root"' ||
+  fail "the key's action line is: $(grep -F '"name":"refresh"' "$owner.out")"
+grep -q "keylog: surface key binding id=$id key=Ctrl+Tab dropped: the layout uses it$" "$log" ||
+  fail "the surface's binding of a layout key was not dropped"
 rawpointer move $((wx + 40)) $((wy + $(barh) + 40))
 rawpointer press left
 rawpointer release left
 waitfor "the terminal's focus" grep -q "keylog: surface focus id=0 window=main$" "$log"
 waitfor "the terminal's frame at full strength" lastbarfocus true
+# Ctrl+Tab, the layout's focusNext, moves the focus into the surface,
+# and again back to the terminal (§12).
+wtype -M ctrl -k Tab -m ctrl
+waitfor "the focus in the surface by Ctrl+Tab" counted "surface focus id=$id window=main$" 2
+wtype -M ctrl -k Tab -m ctrl
+waitfor "the focus back in the terminal by Ctrl+Tab" counted "surface focus id=0 window=main$" 2
+grep -qF '"name":"steal"' "$owner.out" && fail "the surface got Ctrl+Tab, which the layout uses"
 wtype "echo after-focus-$n" -k Return
 waitfor "the terminal's keys after the focus" line "after-focus-$n"
 exec 4>&-
