@@ -1568,10 +1568,15 @@ read -r wh < <(swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | 
 clicksurface $((wx + (x0 + x1) / 2)) $((wy + wh - 40)) hasfocus "$id" main
 wtype "q"
 waitfor "the dropped key" grep -q "keylog: surface key id=$id dropped: catalog v1 has no input component$" "$log"
+# The terminal's frame, the title bar, draws dimmed while the surface has
+# the focus (§13 "Focus").
+lastbarfocus() { grep "keylog: bar focus=" "$log" | tail -1 | grep -q "focus=$1$"; }
+waitfor "the terminal's frame dimmed" lastbarfocus false
 rawpointer move $((wx + 40)) $((wy + $(barh) + 40))
 rawpointer press left
 rawpointer release left
 waitfor "the terminal's focus" grep -q "keylog: surface focus id=0 window=main$" "$log"
+waitfor "the terminal's frame at full strength" lastbarfocus true
 wtype "echo after-focus-$n" -k Return
 waitfor "the terminal's keys after the focus" line "after-focus-$n"
 exec 4>&-
@@ -1641,9 +1646,24 @@ swaymsg "[con_id=$(swin .id)] kill" >/dev/null
 waitfor "the hidden surface" grep -q "keylog: surface window closed id=$id: hidden" "$log"
 swingone() { [ -z "$(swin .id)" ]; }
 waitfor "the surface's window gone" swingone
+# The owner deletes the hidden surface, then creates it again: a new
+# window opens. sway moves it to another workspace, where it gets no
+# frames, and the owner deletes it there: moseygui closes the window all
+# the same (ui.md §11).
+printf '%s\n' '{"version":"1.0","deleteSurface":{"surfaceId":"hosts"}}' >&5
+waitfor "the hidden surface gone" grep -q "keylog: surface gone id=$id$" "$log"
+printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"hosts","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Text","text":"again"}],"metadata":{"extensions":{"mosey_group":"machines","mosey_label":"'"$label"'"}}}}' >&5
+again() { local i; i=$(surfaceid); [ -n "$i" ] && [ "$i" != "$id" ]; }
+waitfor "the surface's new window" again
+id=$(surfaceid)
+waitfor "the new window in sway" swinshown
+swaymsg "[con_id=$(swin .id)] move to workspace hidden-$n" >/dev/null
+printf '%s\n' '{"version":"1.0","deleteSurface":{"surfaceId":"hosts"}}' >&5
+waitfor "the deleted surface gone" grep -q "keylog: surface gone id=$id$" "$log"
+waitfor "the window of the deleted surface closed on another workspace" swingone
 exec 5>&-
 waitfor "the owner's end" test -f "$owner.done"
-waitfor "the hidden surface gone" grep -q "keylog: surface gone id=$id$" "$log"
+waitfor "the session window's keys after the surface windows" ready
 # The window lost the keyboard focus to the surface's window on purpose,
 # so finish's check of the focus does not apply.
 wtype "exit" -k Return

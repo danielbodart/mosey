@@ -74,7 +74,7 @@ func TestAPressAfterTheClickDelayCountsAndOffAButtonTakesTheFocus(t *testing.T) 
 	}
 }
 
-func TestAfterAButtonPressTheFocusGoesBack(t *testing.T) {
+func TestAPressThatTheWindowDoesNotTakeLeavesTheFocusWhereItWas(t *testing.T) {
 	var f Focus
 	frame(&f, t0, here, 1, 2)
 	now := t0.Add(time.Second)
@@ -138,5 +138,18 @@ func TestAWindowThatLosesTheFocusGivesItBackToTheTerminal(t *testing.T) {
 	}
 	if f.Blur() {
 		t.Fatal("a second Blur said that the focus changed")
+	}
+}
+
+func TestRestartStartsTheClickDelayOfASurfaceThatDidNotMove(t *testing.T) {
+	var f Focus
+	frame(&f, t0, here, 1)
+	later := t0.Add(time.Minute)
+	f.Restart(1, later)
+	if f.Press(1, later.Add(ClickDelay/2)) {
+		t.Fatal("a press in the delay after a restart counted")
+	}
+	if !f.Press(1, later.Add(ClickDelay)) {
+		t.Fatal("a press after the restarted delay did not count")
 	}
 }

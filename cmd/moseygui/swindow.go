@@ -9,6 +9,7 @@ import (
 	"gioui.org/font"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
+	"gioui.org/io/pointer"
 	"gioui.org/io/system"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -83,9 +84,9 @@ func (w *window) syncWindows() []*surfaceWin {
 			stay = append(stay, sw)
 			continue
 		}
-		// The window closes itself in its next frame (surfaceWin.loop):
-		// Perform waits for the window's own loop, which may wait for
-		// w.mu.
+		// The window closes itself in its own loop (surfaceWin.loop),
+		// when the Invalidate after w.mu is let go wakes it: Gio's
+		// Perform is not safe from another goroutine.
 		sw.closing = true
 		delete(w.ui.wins, seq)
 		stay = append(stay, sw)
@@ -114,6 +115,7 @@ func (w *window) syncWindows() []*surfaceWin {
 // loop is the surface window's event loop.
 func (sw *surfaceWin) loop() {
 	var ops op.Ops
+	asked := false
 	for {
 		switch e := sw.w.Event().(type) {
 		case gioapp.DestroyEvent:
@@ -134,13 +136,24 @@ func (sw *surfaceWin) loop() {
 			sw.w.Invalidate()
 		case gioapp.FrameEvent:
 			gtx := gioapp.NewContext(&ops, e)
-			closing := sw.frame(gtx)
+			sw.frame(gtx)
 			e.Frame(gtx.Ops)
-			if closing {
-				sw.w.Perform(system.ActionClose)
-			}
+		}
+		// Every event checks for the close, not only a frame: a hidden
+		// window, minimised or on another workspace, gets no frames, but
+		// Gio gives an event for each Invalidate (syncWindows).
+		if !asked && sw.isClosing() {
+			asked = true
+			sw.w.Perform(system.ActionClose)
 		}
 	}
+}
+
+// isClosing says whether moseygui closes the window (closing).
+func (sw *surfaceWin) isClosing() bool {
+	sw.parent.mu.Lock()
+	defer sw.parent.mu.Unlock()
+	return sw.closing
 }
 
 // name is the window's name in the key log.
@@ -164,8 +177,8 @@ func (sw *surfaceWin) ended() {
 }
 
 // frame draws the surface in all of the window, its frame on top as the
-// title bar. It says whether the window is to close.
-func (sw *surfaceWin) frame(gtx layout.Context) bool {
+// title bar.
+func (sw *surfaceWin) frame(gtx layout.Context) {
 	p := sw.parent
 	p.mu.Lock()
 	closing := sw.closing
@@ -180,14 +193,18 @@ func (sw *surfaceWin) frame(gtx layout.Context) bool {
 	paint.FillShape(gtx.Ops, uiPanel, clip.Rect{Max: size}.Op())
 	// The window takes every key, so that a key that the user meant for
 	// the terminal is dropped and logged here, not lost unseen
-	// (ui.md §12).
+	// (ui.md §12). The surface draws inside the window's area, so that
+	// the window sees the pointer enter over the surface too (entered):
+	// Gio gives a pointer event to the area under it and to the areas
+	// that hold that one.
 	area := clip.Rect{Max: size}.Push(gtx.Ops)
+	defer area.Pop()
 	event.Op(gtx.Ops, &sw.tag)
-	area.Pop()
 	gtx.Execute(key.FocusCmd{Tag: &sw.tag})
 	sw.keys(gtx)
+	sw.entered(gtx)
 	if closing || s == nil {
-		return closing
+		return
 	}
 	if sw.shaper == nil {
 		sw.shaper = text.NewShaper(text.WithCollection(sw.faces))
@@ -206,7 +223,24 @@ func (sw *surfaceWin) frame(gtx layout.Context) bool {
 	gtx.Constraints.Min = image.Point{}
 	r.surface(gtx, s, "bar")
 	sw.wd.endFrame(gtx, r.placed, sw.name())
-	return false
+}
+
+// entered starts the surface's click delay again when the pointer comes
+// into the window. The window manager can uncover the window under the
+// pointer, when another owner's window above it goes, and the window's
+// size does not change, so Focus.Show sees no move (ui.md §11). It runs
+// before the surface's presses are judged (renderer.surface), so a press
+// in the frame of the entry is in the delay.
+func (sw *surfaceWin) entered(gtx layout.Context) {
+	for {
+		ev, ok := gtx.Event(pointer.Filter{Target: &sw.tag, Kinds: pointer.Enter})
+		if !ok {
+			return
+		}
+		if e, ok := ev.(pointer.Event); ok && e.Kind == pointer.Enter {
+			sw.wd.focus.Restart(sw.seq, gtx.Now)
+		}
+	}
 }
 
 // keys drops this frame's keys and logs each press: catalog v1 has no

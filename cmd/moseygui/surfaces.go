@@ -7,6 +7,7 @@ import (
 
 	"gioui.org/font"
 	"gioui.org/layout"
+	"gioui.org/op"
 	"gioui.org/unit"
 	"gioui.org/widget"
 
@@ -164,7 +165,11 @@ func (d *uiWidgets) endFrame(gtx layout.Context, placed []placedAt, window strin
 			d.focus.Show(p.key.seq, p.rect, gtx.Now)
 		}
 	}
-	d.focus.EndFrame()
+	if d.focus.EndFrame() {
+		// The surface with the focus went: the next frame draws the
+		// terminal's frame at full strength again (drawBar).
+		gtx.Execute(op.InvalidateCmd{})
+	}
 	d.logFocus(window)
 	d.logSurfaceButtons(placed)
 	dropUnused(d.clicks, d.used)

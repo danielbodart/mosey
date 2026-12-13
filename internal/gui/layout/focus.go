@@ -75,6 +75,17 @@ func (f *Focus) Show(seq uint64, r image.Rectangle, now time.Time) {
 	s.drawn = true
 }
 
+// Restart starts the ClickDelay of the surface seq again at time now,
+// though it did not move. A surface's own window calls it when the
+// pointer enters the window: the window manager can uncover a window
+// under the pointer, when another owner's window above it goes, and the
+// window's rect does not change (ui.md §11).
+func (f *Focus) Restart(seq uint64, now time.Time) {
+	if s, ok := f.shown[seq]; ok {
+		s.since = now
+	}
+}
+
 // EndFrame forgets each surface that this frame did not draw. When the
 // surface with the focus went, the focus goes back to NoSurface: the
 // terminal has it again, as it had before the user's act. It says

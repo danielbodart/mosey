@@ -20,6 +20,7 @@ import (
 	"gioui.org/widget"
 	"golang.org/x/image/math/fixed"
 
+	uilayout "github.com/danielbodart/mosey/internal/gui/layout"
 	"github.com/danielbodart/mosey/internal/gui/statusmark"
 	"github.com/danielbodart/mosey/internal/gui/titlebar"
 )
@@ -58,6 +59,9 @@ type barState struct {
 	shown  titlebar.Header
 	height int
 	logged bool
+	// dimmed is whether the bar drew dimmed last, because a surface in
+	// the window had the focus (drawBar), once dimLogged is set.
+	dimmed, dimLogged bool
 	// fitted is the last two lines cut to fit the bar: the header, the
 	// width of the lines and of the mark, and the results, so a frame
 	// measures text only when one of them changes. topWidth is the
@@ -230,8 +234,21 @@ func (w *window) drawBar(gtx layout.Context, h int) {
 	if h == 0 {
 		return
 	}
+	// The bar is the terminal's frame. While a surface in this window has
+	// the focus, it draws dimmed, as the frame of a surface without the
+	// focus does, so that only one frame says it has the keys
+	// (ui.md §13 "Focus").
+	bg := hd.Colour
+	dimmed := w.uiDraw.focus.At() != uilayout.NoSurface
+	if dimmed {
+		bg = mix(bg, uiPanel, 0.5)
+	}
+	if dimmed != w.bar.dimmed || !w.bar.dimLogged {
+		keylogf("bar focus=%v", !dimmed)
+		w.bar.dimmed, w.bar.dimLogged = dimmed, true
+	}
 	bar := clip.Rect{Max: image.Pt(width, h)}
-	paint.FillShape(gtx.Ops, hd.Colour, bar.Op())
+	paint.FillShape(gtx.Ops, bg, bar.Op())
 
 	// The whole bar moves the window. The buttons sit over it with an
 	// action of their own, so a press on them does not move it (Gio's
@@ -244,7 +261,7 @@ func (w *window) drawBar(gtx layout.Context, h int) {
 	pad := gtx.Dp(barPad)
 	textW := min(topW, lines-markW)
 	x := side + (lines-markW-textW)/2
-	w.drawMark(gtx, mark, x, pad, hd.Colour)
+	w.drawMark(gtx, mark, x, pad, bg)
 	w.barText(gtx, top, font.Bold, barText, image.Pt(x+markW, pad), lines-markW-(x-side), text.Start)
 	w.barLine(gtx, hd.Subtitle, font.Normal, barDim, image.Pt(side, pad+w.barCellH), lines)
 
@@ -254,7 +271,7 @@ func (w *window) drawBar(gtx layout.Context, h int) {
 	for _, p := range placed {
 		b := w.bar.button(p.Button)
 		b.shown = true
-		w.barButton(gtx, b, p.Rect, m.Circle, hd.Colour)
+		w.barButton(gtx, b, p.Rect, m.Circle, bg)
 	}
 	w.logButtons(placed)
 }

@@ -1453,7 +1453,8 @@ the `description` of `Button.action` and `List.children` in
     Claude, 2026-12-13, Dan's standing call: room for a short list and
     its buttons]. The windows open and close when the UI state comes,
     not in a frame of the session's window, because a hidden window
-    can get no frames.
+    can get no frames. For the same reason, a surface's window checks
+    for its close on each event of its own loop, not only on a frame.
   - `combined`: all surfaces are in one window. The built-in layout is a
     `Row` of the `Terminal` (weight 3) and a `Column` with one
     `Surfaces` of group `""` (weight 1).
@@ -1485,7 +1486,12 @@ the `description` of `Button.action` and `List.children` in
   press came in the delay does nothing too. The delay counts from the
   frame that drew the surface where it is, because the press goes to
   what that frame showed. In `separate`, the size of the surface's
-  window counts as its size. `internal/gui/layout`'s `Focus` holds this
+  window counts as its size. The delay also starts again when the
+  pointer enters a surface's window. The window manager can uncover a
+  window under the pointer when another owner's window above it goes,
+  and the window's size does not change [D: Claude, 2026-12-13, Dan's
+  standing call: the pointer's entry is the first moment that the user
+  can see the surface there]. `internal/gui/layout`'s `Focus` holds this
   rule and the focus rule of §12, one for each window.
 - Tests run both modes on Linux [G20 (8)] (§16).
 
@@ -1593,7 +1599,11 @@ the `description` of `Button.action` and `List.children` in
   reader must get the same trust facts as the eye, and words are the
   simplest way].
 - **The terminal's frame** is today's title bar, with no change in this
-  slice. A program writes the OSC 666 container and far-remote marks
+  slice to its facts. Only the focus changes it: while a surface in the
+  window has the focus, the title bar draws dimmed, as "Focus" below
+  says [D: Claude, 2026-12-13, Dan's standing call: "Focus" names the
+  terminal, and only one frame may say that it has the keys]. When
+  the compositor draws the decorations, moseygui cannot dim them. A program writes the OSC 666 container and far-remote marks
   (`screen.md` §4.6), so mosey does not measure them. They are
   information, as in other tools, and they keep their colours as today
   (Dan, 2026-12-11). A forged mark can only add a lower colour. It can
@@ -1936,9 +1946,11 @@ Each test name says what is true.
   focus (0 for none), in the window `main` or the seq of a surface's
   own window. In both modes a press off the buttons gives the surface
   the focus, a key is then dropped and logged, and a press in the
-  terminal gives the keys back. In `separate`, a key that comes before
-  such a press is dropped and logged, and a window that the user closes
-  hides its surface. A press in the `UIClickDelay` is logged, and the
+  terminal gives the keys back. The line `bar focus=` says whether the
+  terminal's frame draws at full strength. In `separate`, a key that
+  comes before such a press is dropped and logged, and a window that
+  the user closes hides its surface. The window of a surface that its
+  owner deletes closes, also on another workspace. A press in the `UIClickDelay` is logged, and the
   harness clicks again: it never waits for a fixed time.
 - `gui/view`: `FuzzBuild`: on every surface that the checks of §5.3
   and §4.4 accept, `Build` stays within `MaxNodes`, gives each node its
