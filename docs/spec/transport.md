@@ -399,9 +399,15 @@ Policy:
   feature is offered. A client with a renderer also offers the channel
   type `ui` (`ui.md` §3.4). A client's hello with six channel types
   and `jumped` is 15 bytes, within `MaxHello` [derived: the protocol
-  byte 1, attach 3, channels 2 + 6, features 2 + 1]. A connection with
-  no terminal for a sessions list offers `ui` and not the terminal;
-  which server role serves it is open (`ui.md` §3.7).
+  byte 1, attach 3, channels 2 + 6, features 2 + 1]. On a sessions
+  connection (`server.md` §2.16, `ui.md` §3.7) the type is `ui` only:
+  no terminal and no forwarding type [D: Dan, 2026-12-13].
+- **The mode.** Each side knows the mode from its own hello, so the mode
+  needs no element on the wire. A hello with the terminal is a terminal
+  hello. A hello with no terminal and both forwarding types is a jump
+  hello. A hello with no terminal, with `ui` and with neither forwarding
+  type is a sessions hello. A side's own hello that is none of these is
+  a bug.
 - **The number.** Each side checks the other's `protocol` equals its
   own, from the first byte of the decrypted hello before it parses the
   rest (D8 V1, §2.3), and the connection runs at it
@@ -411,7 +417,9 @@ Policy:
   support. A terminal session needs the terminal. A jump session
   (`server.md` §2.12) needs `direct-tcp` and `direct-udp`, and refuses a
   hello with the terminal (G20 item 2: a connection with no terminal is
-  valid). Refusing means sending
+  valid). A sessions session (`server.md` §2.16) needs a sessions hello:
+  it refuses a hello with the terminal, with a forwarding type, or
+  without `ui`. Refusing means sending
   nothing, as for any bad msg1 (§3.8); it logs at Info, because a peer
   that knows the PSK and is still wrong is a bug worth seeing.
 - The **server's hello** has its own protocol number, the attach mode it
@@ -447,7 +455,8 @@ Policy:
   a critical element is a feature first (`versioning.md` §4).
 - The **client** refuses a msg2 whose hello names a channel type or a
   feature it did not offer, lacks a type that the connection needs (the
-  terminal; or `direct-tcp` and `direct-udp` on a jump connection), or
+  terminal; `direct-tcp` and `direct-udp` on a jump connection; `ui` on
+  a sessions connection), or
   has a different attach mode. A connection through a jump host whose
   msg2 lacks `jumped` fails Dial with an error that says the server is
   too old (`jump.md` §7.3). That msg2 authenticated, so the server is genuine and

@@ -83,6 +83,7 @@ const (
 	attachName     = "name:"
 	attachResume   = "resume:"
 	attachJump     = "jump"
+	attachSessions = "sessions"
 )
 
 // Attach is which session a ClientLine asks for (§6.2, §9.2).
@@ -106,7 +107,18 @@ const (
 	// terminal, which carries direct-tcp and direct-udp (jump.md §5,
 	// server.md §2.12). It is never listed or resumed.
 	AttachJump
+	// AttachSessions is moseygui's sessions list of a host: a connection
+	// with no terminal, which carries only the UI channel, on which proto
+	// sends the host's sessions list (ui.md §7.1, server.md §2.16)
+	// [D: Dan, 2026-12-13]. It is never listed or resumed.
+	AttachSessions
 )
+
+// NoShell says whether a is a session kind with no shell: a jump
+// session or a sessions list (server.md §2.12, §2.16). Such a line has
+// no agent, command, directory or type, and the launcher chooses no
+// session for it.
+func (a Attach) NoShell() bool { return a == AttachJump || a == AttachSessions }
 
 // MaxSessionName bounds a session's name (§6.2's sname).
 const MaxSessionName = 32
@@ -392,11 +404,11 @@ func ParseClientLine(line []byte) (ClientLine, error) {
 		// meaning (§2).
 		return ClientLine{}, badLine("a command and a type")
 	}
-	if c.Attach == AttachJump && (c.Agent || c.Command != "" || c.Dir != "" || c.Type != "") {
-		// A jump session has no shell: nothing could use an agent, run a
-		// command, start in a directory or be typed into (server.md
-		// §2.12, jump.md §5.2).
-		return ClientLine{}, badLine("a jump session with an agent, a command, a directory or a type")
+	if c.Attach.NoShell() && (c.Agent || c.Command != "" || c.Dir != "" || c.Type != "") {
+		// A jump session and a sessions list have no shell: nothing could
+		// use an agent, run a command, start in a directory or be typed
+		// into (server.md §2.12, §2.16, jump.md §5.2).
+		return ClientLine{}, badLine("a session with no shell with an agent, a command, a directory or a type")
 	}
 	if f, err = p.mandatory("public"); err != nil {
 		return ClientLine{}, err
@@ -428,6 +440,8 @@ func (c ClientLine) attach() string {
 		return attachName + c.Name
 	case AttachJump:
 		return attachJump
+	case AttachSessions:
+		return attachSessions
 	case AttachResume:
 		a := attachResume + b64.EncodeToString(c.SessionID[:])
 		if c.HasHolder {
@@ -457,6 +471,8 @@ func (c *ClientLine) parseAttach(f []byte) error {
 		c.Attach = AttachAuto
 	case string(f) == attachJump:
 		c.Attach = AttachJump
+	case string(f) == attachSessions:
+		c.Attach = AttachSessions
 	case bytes.HasPrefix(f, []byte(attachNewNamed)):
 		c.Attach = AttachNew
 		c.Name, err = name(f[len(attachNewNamed):])

@@ -28,6 +28,9 @@ func examples() []Message {
 		Start{Cols: 80, Rows: 24, Port: 60001, Addr: netip.MustParseAddr("2001:db8::1"), ClientPublic: key(), Name: strings.Repeat("n", MaxSessionName)},
 		Start{Cols: 80, Rows: 24, Port: 60001, Addr: netip.MustParseAddr("2001:db8::1"), ClientPublic: key(), Name: strings.Repeat("n", MaxSessionName), ClientHost: strings.Repeat("h", hostname.Max)},
 		Start{Cols: 1, Rows: 1, Port: 1, ClientPublic: key(), Name: "s", ClientHost: "blade"},
+		Start{Sessions: true, Cols: 80, Rows: 24, Port: 60001, ClientPublic: key(), Name: "sessions"},
+		Sessions{},
+		Sessions{Records: []SessionRecord{{Name: "work", State: SessionDetached, Started: 1765600000}, {Name: "a.b_c-1", State: SessionAttached}}},
 		Start{Cols: 1, Rows: 1, Port: 1, ClientPublic: key(), Name: "s", Colors: colors, ClientHost: "blade"},
 		Start{Jump: true, Cols: 80, Rows: 24, Port: 60001, Addr: netip.MustParseAddr("192.0.2.1"), ClientPublic: key(), Name: "jump"},
 		EmuLink{Generation: 1, Reason: EmuFirst},
@@ -299,7 +302,7 @@ func TestFieldsOutOfRangeAreRefused(t *testing.T) {
 
 func TestReservedBitsAreRefused(t *testing.T) {
 	start, _ := Marshal(Start{Cols: 1, Rows: 1, Port: 1, ClientPublic: key(), Name: "s"})
-	start[1] = 2 // bit 0 is a jump session; the rest are reserved
+	start[1] = 4 // bit 0 is a jump session, bit 1 a sessions session; the rest are reserved
 	update := []byte{typeUpdate, 1 << 2}
 	family, _ := Marshal(Start{Cols: 1, Rows: 1, Port: 1, ClientPublic: key(), Name: "s"})
 	family[8] = 5

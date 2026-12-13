@@ -108,6 +108,7 @@ func FuzzParseClientLine(f *testing.F) {
 	f.Add(MarshalClientLine(r))
 	r.Attach, r.Name, r.Dir = AttachName, "work", ""
 	f.Add(MarshalClientLine(r))
+	f.Add(MarshalClientLine(ClientLine{Attach: AttachSessions, Cols: 80, Rows: 24, Host: "blade", Public: r.Public}))
 	f.Add([]byte(addField(string(MarshalClientLine(r)), "later=1")))
 	f.Add([]byte(addField(string(MarshalClientLine(r)), "!later=1")))
 	r.Host = "blade.lan"

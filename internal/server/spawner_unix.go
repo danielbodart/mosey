@@ -230,6 +230,15 @@ type spawner struct {
 	// jump is a jump session (server.md §2.12): no pty, emu, shell or
 	// sockets, so nothing to watch, hang up or list.
 	jump bool
+	// listing is a sessions session (server.md §2.16): as a jump session,
+	// but proto serves the sessions list, from the records that the
+	// spawner sends it in Sessions (sendSessions), and asks for no
+	// forward. sent is the last list it sent.
+	listing bool
+	sent    []ipc.SessionRecord
+	// sessionsPoll is how often a sessions session reads the list again;
+	// zero is SessionsPoll. Tests shorten it.
+	sessionsPoll time.Duration
 }
 
 // jumpSessionName is every jump session's name, on its credential line
@@ -323,8 +332,12 @@ func (s *spawner) bootstrap(ctx context.Context) error {
 	cl, _ := bootstrap.ParseClientLine(lineMsg.Line)
 	s.name, s.command = cl.Name, cl.Command
 	s.jump = cl.Attach == bootstrap.AttachJump
-	if s.jump {
+	s.listing = cl.Attach == bootstrap.AttachSessions
+	switch {
+	case s.jump:
 		s.name = jumpSessionName
+	case s.listing:
+		s.name = sessionsSessionName
 	}
 	cols, rows := screen.ClampSize(int(cl.Cols), int(cl.Rows))
 
@@ -354,7 +367,7 @@ func (s *spawner) bootstrap(ctx context.Context) error {
 	defer udp.Close()
 	s.port = port
 	s.log.Info("bound", "advertised", s.advertised, "port", port)
-	if s.jump {
+	if s.jump || s.listing {
 		return s.bootstrapJump(ctx, cl, cols, rows, udp)
 	}
 
@@ -474,7 +487,9 @@ func (s *spawner) bootstrap(ctx context.Context) error {
 
 // bootstrapJump is the rest of server.md §2.12's spawner steps for a jump
 // session: no pty, emu, shell or sockets; proto, Start with flags bit 0
-// and the UDP socket alone, the credential, and Ready.
+// and the UDP socket alone, the credential, and Ready. A sessions session
+// (§2.16) takes the same steps, with flags bit 1, and sends proto the
+// first Sessions before Ready, so the client's first diff holds the list.
 func (s *spawner) bootstrapJump(ctx context.Context, cl bootstrap.ClientLine, cols, rows int, udp *os.File) error {
 	local, remote, err := ipc.Pair()
 	if err != nil {
@@ -491,7 +506,7 @@ func (s *spawner) bootstrapJump(ctx context.Context, cl bootstrap.ClientLine, co
 	}
 	s.readCtl()
 	if err := s.ctl.Send(ipc.Start{
-		Jump: true, Cols: uint16(cols), Rows: uint16(rows), Port: s.port, Addr: s.advertised,
+		Jump: s.jump, Sessions: s.listing, Cols: uint16(cols), Rows: uint16(rows), Port: s.port, Addr: s.advertised,
 		ClientPublic: cl.Public, Name: s.name, ClientHost: cl.Host, UDP: udp,
 	}); err != nil {
 		return fmt.Errorf("handing proto its socket: %w", err)
@@ -502,13 +517,18 @@ func (s *spawner) bootstrapJump(ctx context.Context, cl bootstrap.ClientLine, co
 		return err
 	}
 	s.started = time.Now()
+	if s.listing {
+		if err := s.sendSessions(); err != nil {
+			return err
+		}
+	}
 	if err := s.launcher.Send(ipc.Ready{Line: line}); err != nil {
 		s.log.Warn("telling the launcher", "err", err)
 	}
 	s.launcher.Close()
 	s.launcher = nil
 	s.ready = true
-	s.log.Info("jump session started")
+	s.log.Info("session with no terminal started", "name", s.name)
 	return nil
 }
 
@@ -873,6 +893,19 @@ func (s *spawner) supervise(ctx context.Context) error {
 	}
 	gotExit := false
 	reason := "proto ended"
+	// A sessions session reads the list again on each tick, and sends
+	// proto a fresh Sessions when it changed, so the list is live
+	// (server.md §2.16).
+	var listTick <-chan time.Time
+	if s.listing {
+		poll := s.sessionsPoll
+		if poll == 0 {
+			poll = SessionsPoll
+		}
+		t := time.NewTicker(poll)
+		defer t.Stop()
+		listTick = t.C
+	}
 
 	for {
 		var emuDone chan *os.ProcessState
@@ -892,6 +925,11 @@ func (s *spawner) supervise(ctx context.Context) error {
 			if !attached {
 				reason = "no client attached"
 				s.teardown(reason)
+				return nil
+			}
+		case <-listTick:
+			if err := s.sendSessions(); err != nil {
+				s.teardown("proto gone")
 				return nil
 			}
 		case <-root.C():
@@ -1032,6 +1070,12 @@ func (s *spawner) supervise(ctx context.Context) error {
 				s.setAttached(m.Credential, m.Peer, m.Host)
 				s.log.Info("a client attached", "peer", m.Peer, "host", m.Host, "credential", fmt.Sprintf("%x", m.Credential))
 			case ipc.Forward:
+				if s.listing {
+					// A sessions session has no forwarding power
+					// (server.md §2.16, §3.4).
+					s.violation(errors.New("a Forward in a sessions session"))
+					continue
+				}
 				ans, err := s.startForward(m)
 				if err != nil {
 					s.violation(err)

@@ -334,20 +334,31 @@ func (h Hello) forwards() bool {
 	return h.Supports(ChannelDirectTCP) && h.Supports(ChannelDirectUDP)
 }
 
-// jump says whether h is a jump hello: no terminal (G20 item 2). Its own
-// hello is how each side knows which mode it is in, so the mode needs no
-// field of its own and no element on the wire (transport.md §3.6).
+// jump says whether h is a hello with no terminal (G20 item 2): a jump
+// hello or a sessions hello. Its own hello is how each side knows which
+// mode it is in, so the mode needs no field of its own and no element on
+// the wire (transport.md §3.6).
 func (h Hello) jump() bool { return !h.Supports(ChannelTerminal) }
 
+// sessions says whether h is a sessions hello: no terminal, the UI
+// channel, and neither forwarding type (transport.md §3.6, ui.md §7.1,
+// server.md §2.16) [D: Dan, 2026-12-13]. A sessions connection carries a
+// host's sessions list and gives no forwarding power.
+func (h Hello) sessions() bool {
+	return h.jump() && h.Supports(ChannelUI) &&
+		!h.Supports(ChannelDirectTCP) && !h.Supports(ChannelDirectUDP)
+}
+
 // own checks a side's own hello, beyond what the parser checks: it is a
-// terminal hello, or a jump hello with both forwarding types. A side with
-// neither would make a connection that carries nothing.
+// terminal hello, a jump hello with both forwarding types, or a sessions
+// hello. A side with none of these would make a connection that carries
+// nothing it serves.
 func (h Hello) own() error {
 	if err := h.check(); err != nil {
 		return err
 	}
-	if h.jump() && !h.forwards() {
-		return fmt.Errorf("%w: a hello with no terminal and no forwarding: %v", ErrMalformed, h.Channels)
+	if h.jump() && !h.forwards() && !h.sessions() {
+		return fmt.Errorf("%w: a hello with no terminal, no forwarding and no sessions list: %v", ErrMalformed, h.Channels)
 	}
 	return nil
 }
@@ -355,17 +366,23 @@ func (h Hello) own() error {
 // admits is the server's policy for a client's hello (transport.md
 // §3.6), by the mode of its own hello h: a terminal server needs the
 // terminal; a jump server needs direct-tcp and direct-udp and refuses the
-// terminal (jump.md §4.1). Either way the attach mode must be one this
-// build has.
+// terminal (jump.md §4.1); a sessions server needs a sessions hello, so
+// it refuses the terminal and the forwarding types (server.md §2.16).
+// Either way the attach mode must be one this build has.
 func (h Hello) admits(client Hello) error {
-	if h.jump() {
+	switch {
+	case h.sessions():
+		if !client.sessions() {
+			return fmt.Errorf("%w: a sessions server was offered more or less than a sessions list: %v", ErrIncompatible, client.Channels)
+		}
+	case h.jump():
 		if !client.jump() {
 			return fmt.Errorf("%w: a jump server was offered the terminal", ErrIncompatible)
 		}
 		if !client.forwards() {
 			return fmt.Errorf("%w: the client's hello lacks direct-tcp or direct-udp", ErrIncompatible)
 		}
-	} else if client.jump() {
+	case client.jump():
 		return fmt.Errorf("%w: the client's hello has no terminal channel", ErrIncompatible)
 	}
 	if client.Attach != Exclusive {
@@ -374,11 +391,16 @@ func (h Hello) admits(client Hello) error {
 	return nil
 }
 
+// ErrNoSessions is a sessions connection's msg2 whose hello lacks ui: the
+// server cannot send a sessions list (server.md §2.16).
+// errors.Is(err, ErrIncompatible).
+var ErrNoSessions = fmt.Errorf("%w: the server does not send a sessions list", ErrIncompatible)
+
 // agrees is the client's policy for the server's answer (transport.md
 // §3.6): a subset of what it offered, channels and features both, with
 // its own attach mode, and with what the connection's mode needs: the
 // terminal on a terminal connection, direct-tcp and direct-udp on a jump
-// connection, and jumped when the client offered it. The protocol is
+// connection, ui on a sessions connection, and jumped when the client offered it. The protocol is
 // checked before the hello is parsed (ReadMsg2).
 func (server Hello) agrees(offered Hello) error {
 	for _, c := range server.Channels {
@@ -391,7 +413,11 @@ func (server Hello) agrees(offered Hello) error {
 			return fmt.Errorf("%w: the server chose feature %d, which was not offered", ErrIncompatible, f)
 		}
 	}
-	if offered.jump() {
+	if offered.sessions() {
+		if !server.Supports(ChannelUI) {
+			return ErrNoSessions
+		}
+	} else if offered.jump() {
 		if !server.forwards() {
 			return ErrNoForwarding
 		}

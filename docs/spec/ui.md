@@ -254,9 +254,33 @@ A connection with no terminal is valid [G20 (2)]. It negotiates `ui`
 and not `terminal`. Each surface's frame then takes the server from the
 client's own path, which ends at that server, and the rest from its hop
 chain (§8). Stage one makes such a connection: a host's sessions list
-comes on it (§7.1). Which server role serves it is open; step 23 (i)
-writes it here first. A jump connection (`jump.md` §5) also has no
-terminal, but it has no SSP at all. How the two relate is open (§7.1).
+comes on it (§7.1).
+
+- **The connection** [D: Dan, 2026-12-13]. The client's line has
+  `!attach=sessions` (`bootstrap.md` §6.2), an addition inside protocol
+  1. The server starts a sessions session (`server.md` §2.16): proto
+  with no pty, no shell and no emu. Both hellos have `ui` alone: no
+  terminal, and no forwarding type, so the connection gives no
+  forwarding power (`transport.md` §3.6). An older server refuses the
+  unknown critical value, as it does today.
+- **The owner** [D: Dan, 2026-12-13]. proto owns the sessions list. It
+  builds the surface itself, as a Go value with no JSON, from the
+  records that the spawner sends in `Sessions` messages (`server.md`
+  §2.16, §3.3). The spawner sends a fresh message each time the list
+  changes, so the list is live. Data goes one way only: the spawner
+  parses nothing new from proto.
+- **The UI channel alone.** The UI's SSP endpoint is the only one on
+  the connection's chaff grid (§3.3). There is no first screen, so the
+  client shows each UI state as it comes: the frame needs no ROOT or
+  HOST, because it takes the server from the client's own path (§3.8,
+  §13).
+- **Its life** is a jump session's (`server.md` §2.12): it ends on the
+  client's END, after `JumpIdle` with nothing authentic, or when no
+  client confirmed the credential. It is never listed or resumed.
+- A jump connection (`jump.md` §5) also has no terminal. It has no SSP
+  and no `ui`. The two kinds are apart: a sessions session never
+  forwards, and a jump session never sends a list. How a click on a
+  session attaches through the open connection is step 23 (j) (§7.1).
 
 ### 3.8 The client
 
@@ -1210,8 +1234,7 @@ machine, not from a far side.
   path, not the session's. moseygui knows the list by its own pointer,
   not by its seq, because a seq comes from the wire. So it has the local colour in a
   remote session too. A press on it goes to no socket. moseygui logs it
-  (`hosts press host=`), and step 23 (i) opens the sessions list from
-  it.
+  (`hosts press host=`), and opens that host's sessions list.
 - **When it shows.** moseygui reads the two sources once, when a window
   opens. A host that mosey adds later shows in the next window [D:
   Claude, 2026-12-13, Dan's standing call: the list changes only when
@@ -1231,13 +1254,55 @@ machine, not from a far side.
 
 - That host's server owns the surface. It sends it on a connection with
   no terminal (§3.7, G20 (2)). So a real remote owner uses the wire,
-  the frame and the hop chain. Which part of the server owns the
-  surface is open. Its step writes it here first.
-- Each row holds the record that `mosey -list` prints
-  (`bootstrap.md` §9.4).
+  the frame and the hop chain.
+- **proto owns it** [D: Dan, 2026-12-13]: the proto of the host's
+  sessions session (`server.md` §2.16). It builds the surface as a Go
+  value, from the spawner's records, and writes its one hop, this host,
+  measured (§8). It has the seq 1, the group `sessions` and the label
+  `sessions`.
+- **The records** [D: Dan, 2026-12-13] are the minimal set: each
+  session's name, state (`new`, `attached` or `detached`) and start
+  time, oldest first, at most `MaxSessionRecords` (`server.md` §3.3).
+  The spawner reads them as `mosey -list` does (`bootstrap.md` §9.4),
+  every `SessionsPoll`, and sends them again when they change.
+- **The surface** is a `List` over `/sessions`. Each row is a `Button`
+  (variant `borderless`) whose label is a `Row` (`spaceBetween`) of the
+  session's name as a `Text` and its state as a `Text` of variant
+  `caption`. Its action is `attach`, with the context
+  `{"session": name}`, bound to the row's value (§10). The rows past
+  `tlv.MaxItems`, or past what fits in `MaxSurface`, do not show, and
+  proto logs how many show. proto holds the whole surface to the
+  client's checks before it sends it.
+- **A press** on a row reaches proto on the UI event stream (§6). In
+  this step it does nothing: proto logs it, and the connection and the
+  list stay. What it does is step 23 (j).
 - The surface shows its frame. The frame-off rule of §13 stays strict,
   so a remote sessions list cannot switch its frame off. A thin `line`
   frame is good.
+- **The client** (`client.DialSessions`) bootstraps the host over SSH
+  as for a session, with the probe, and the line `!attach=sessions`. It
+  does not forward the agent: a sessions session has no shell to use it.
+  It does not copy mosey to a host that has none: moseygui has no
+  terminal for the consent, so the list fails and the log says why
+  [D: Claude, 2026-12-13, Dan's standing call: the copy needs the
+  user's consent, which a click on a list cannot give]. It dials with a
+  hello of `ui` alone, and runs the UI's SSP endpoint with the painter.
+  A press goes out on the UI event stream, under the bound of §6.
+  When the connection fails, the list goes, and the log says why. A
+  click on the host opens it again. There is no R3 reconnect for it
+  [D: Claude, 2026-12-13, Dan's standing call: the simplest form; a
+  list that a click opens again loses nothing].
+- **In moseygui.** A click on a host of the hosts list opens that
+  host's sessions connection, once for each host: a second click while
+  one is open or opening does nothing. The list is placed as any
+  surface of the group `sessions` (§11). moseygui keys it by a local
+  seq of its own, below the hosts list's (`hosts.Seq` − 1 − n for the
+  n-th host opened), because each connection's seqs start at 1 and the
+  base session's seqs come from the wire [D: Claude, 2026-12-13, Dan's
+  standing call: the far end of the seqs keeps the lists apart, as for
+  the hosts list]. Its frame takes the path of its own connection:
+  this machine, then the host as the user clicked it (§3.7, §13). A
+  press on it goes to that connection.
 - The connection stays open. A click on a session attaches through
   it. So each host needs one login and one agent approval.
 - **Open, to learn in the build:** how an attach uses a connection that
@@ -2202,10 +2267,17 @@ Each test name says what is true.
 - `gui/layout`: a surface's window has the app_id `mosey.` and its
   clean group, and a group with no safe byte gives `mosey.surface`
   (§11). `FuzzAppID` checks it for any group.
-- The sessions list (§7.1): a server sends it on a connection with no
-  terminal, each row holds the record of `mosey -list`, and its frame
-  shows. The tests of the attach through the open connection are
-  written when that open item is decided.
+- The sessions list (§7.1, §3.7): `ipc`'s `FuzzSessions` holds the
+  `Sessions` parser to a second reader of its layout; `handshake`'s
+  sessions hello tests and `FuzzReadMsg1Hello` with a sessions server;
+  `server`'s `TestASessionsClientGetsTheListAndEachChange`,
+  `TestAPressOnTheSessionsListKeepsTheConnection`,
+  `TestASessionsSessionRefusesTheTerminalAndForwarding` and
+  `TestASessionsClientsEndEndsTheSession` on netsim in synctest, and
+  `TestASessionsSessionListsTheUsersSessionsInProtosSandbox` with the
+  real binary and proto's sandbox; `client`'s sessions tests on netsim.
+  The tests of the attach through the open connection are written in
+  step 23 (j).
 - `gui/frame`: a claim never changes the colour; a root hop always
   makes the frame red; an unreadable hop chain shows the hops before
   the unknown one, the mark "unknown hop" and the root colour; the

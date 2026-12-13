@@ -94,6 +94,7 @@ const (
 	typeHome        = 0x08
 	typeUIConn      = 0x09
 	typeForwardConn = 0x0A
+	typeSessions    = 0x0C
 	typeInit        = 0x10
 	typeOutput      = 0x11
 	typeResize      = 0x12
@@ -160,7 +161,12 @@ type Start struct {
 	// Jump is flags bit 0: a jump session, with no pty, emu or shell
 	// (server.md §2.12). It carries the UDP socket alone, proto expects
 	// no EmuLink, and it ignores Cols, Rows and Colors.
-	Jump       bool
+	Jump bool
+	// Sessions is flags bit 1: a sessions session, with no pty, emu or
+	// shell (server.md §2.16). As with Jump, it carries the UDP socket
+	// alone, and proto ignores Cols, Rows and Colors. A Start has at most
+	// one of Jump and Sessions.
+	Sessions   bool
 	Cols, Rows uint16
 	// Port is the bound UDP port.
 	Port uint16
@@ -185,8 +191,16 @@ type Start struct {
 	PTY        *os.File // the master; nil in a jump session
 }
 
-// startJump is Start's flags bit 0 (server.md §3.3).
-const startJump = 0x01
+// startJump and startSessions are Start's flags bits 0 and 1 (server.md
+// §3.3).
+const (
+	startJump     = 0x01
+	startSessions = 0x02
+)
+
+// NoPTY says whether the Start is for a session with no pty: a jump
+// session or a sessions session. It then carries the UDP socket alone.
+func (m Start) NoPTY() bool { return m.Jump || m.Sessions }
 
 // EmuEnd is how the previous emu ended, as an EmuLink tells proto.
 type EmuEnd uint8
@@ -494,6 +508,7 @@ var routes = map[byte]route{
 	typeHome:         {Spawner, Proto, 0},
 	typeUIConn:       {Spawner, Proto, 1},
 	typeForwardConn:  {Spawner, Proto, anyFDs},
+	typeSessions:     {Spawner, Proto, 0},
 	typeInit:         {Proto, Emu, 0},
 	typeOutput:       {Proto, Emu, 0},
 	typeResize:       {Proto, Emu, 0},
@@ -529,7 +544,7 @@ func malformed(format string, args ...any) error {
 func files(m Message) []*os.File {
 	switch m := m.(type) {
 	case Start:
-		if m.Jump {
+		if m.NoPTY() {
 			return []*os.File{m.UDP}
 		}
 		return []*os.File{m.UDP, m.PTY}
@@ -558,7 +573,7 @@ func fdCount(m Message) int {
 		}
 		return 0
 	case Start:
-		if m.Jump {
+		if m.NoPTY() {
 			return 1
 		}
 		return 2
@@ -571,7 +586,7 @@ func withFiles(m Message, fs []*os.File) Message {
 	switch v := m.(type) {
 	case Start:
 		v.UDP = fs[0]
-		if !v.Jump {
+		if !v.NoPTY() {
 			v.PTY = fs[1]
 		}
 		return v
@@ -601,6 +616,9 @@ func Marshal(m Message) ([]byte, error) {
 		var flags byte
 		if m.Jump {
 			flags |= startJump
+		}
+		if m.Sessions {
+			flags |= startSessions
 		}
 		b = append(b, flags)
 		b = binary.BigEndian.AppendUint16(b, m.Cols)
@@ -688,6 +706,11 @@ func Marshal(m Message) ([]byte, error) {
 	case Forward:
 		b = binary.BigEndian.AppendUint32(b, m.ID)
 		b = appendForwardRequest(b, ForwardRequest{Kind: m.Kind, Port: m.Port, Host: m.Host})
+	case Sessions:
+		if len(m.Records) > MaxSessionRecords {
+			return nil, fmt.Errorf("ipc: %d session records, over %d", len(m.Records), MaxSessionRecords)
+		}
+		b = appendSessions(b, m)
 	case ForwardConn:
 		if m.Status != ForwardOK && m.Addr.IsValid() {
 			return nil, fmt.Errorf("ipc: a ForwardConn with status %d has an address", m.Status)
@@ -752,10 +775,10 @@ func Parse(from, to Peer, b []byte) (Message, error) {
 		if len(body) < 8 {
 			return nil, malformed("Start is short")
 		}
-		if body[0]&^startJump != 0 {
+		if body[0]&^(startJump|startSessions) != 0 || body[0] == startJump|startSessions {
 			return nil, malformed("Start has flags %#02x", body[0])
 		}
-		m := Start{Jump: body[0]&startJump != 0, Cols: u16(1), Rows: u16(3), Port: u16(5)}
+		m := Start{Jump: body[0]&startJump != 0, Sessions: body[0]&startSessions != 0, Cols: u16(1), Rows: u16(3), Port: u16(5)}
 		if err := size(m.Cols, m.Rows); err != nil {
 			return nil, err
 		}
@@ -861,6 +884,12 @@ func Parse(from, to Peer, b []byte) (Message, error) {
 			return nil, malformed("UIConn origin %d", body[0])
 		}
 		return UIConn{Origin: Origin(body[0])}, nil
+	case typeSessions:
+		m, err := parseSessions(body)
+		if err != nil {
+			return nil, err
+		}
+		return m, nil
 	case typeHome:
 		if err := ranged(0, screen.MaxCwd); err != nil {
 			return nil, err

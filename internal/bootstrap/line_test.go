@@ -219,6 +219,7 @@ func TestEveryAttachIsWrittenAsTheSpecShows(t *testing.T) {
 		" !attach=auto ":                          {Attach: AttachAuto},
 		" !attach=new ":                           {Attach: AttachNew},
 		" !attach=jump ":                          {Attach: AttachJump},
+		" !attach=sessions ":                      {Attach: AttachSessions},
 		" !attach=new:work ":                      {Attach: AttachNew, Name: "work"},
 		" !attach=name:a.b_c ":                    {Attach: AttachName, Name: "a.b_c"},
 		" !attach=resume:AQAAAAAAAAAAAAAAAAAAAA ": {Attach: AttachResume, SessionID: sid},
@@ -295,6 +296,34 @@ func TestAJumpLineCarriesNothingForAShell(t *testing.T) {
 	good := string(MarshalClientLine(jump))
 	for _, bad := range []string{"jump:work", "jumps", "JUMP", "jum"} {
 		if _, err := ParseClientLine([]byte(strings.Replace(good, "=jump ", "="+bad+" ", 1))); !errors.Is(err, ErrBadLine) {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+}
+
+// A sessions list has no shell either (server.md §2.16): its line is
+// refused with an agent, a command, a directory or a type, and sessions
+// is a whole value.
+func TestASessionsLineCarriesNothingForAShell(t *testing.T) {
+	list := ClientLine{Attach: AttachSessions, Cols: 80, Rows: 24, Public: key(1), Host: "blade"}
+	if got, err := ParseClientLine(MarshalClientLine(list)); err != nil || got.Attach != AttachSessions {
+		t.Fatalf("%q: %+v, %v", MarshalClientLine(list), got, err)
+	}
+	for name, with := range map[string]func(*ClientLine){
+		"agent":   func(c *ClientLine) { c.Agent = true },
+		"command": func(c *ClientLine) { c.Command = "ls" },
+		"dir":     func(c *ClientLine) { c.Dir = "src" },
+		"type":    func(c *ClientLine) { c.Type = "ls" },
+	} {
+		c := list
+		with(&c)
+		if _, err := ParseClientLine(MarshalClientLine(c)); !errors.Is(err, ErrBadLine) {
+			t.Errorf("a sessions line with %s: %v", name, err)
+		}
+	}
+	good := string(MarshalClientLine(list))
+	for _, bad := range []string{"sessions:work", "session", "SESSIONS", "sessionss"} {
+		if _, err := ParseClientLine([]byte(strings.Replace(good, "=sessions ", "="+bad+" ", 1))); !errors.Is(err, ErrBadLine) {
 			t.Errorf("%q: %v", bad, err)
 		}
 	}

@@ -68,7 +68,7 @@ decision wins.
 | `internal/terminal` | The client's own tty: raw mode, size, SIGWINCH, and one query at start for its colours (G7) and kitty keys (G17) | client | **bootstrap-client** | `terminal.go`, `colors.go` |
 | `internal/termkeys` | The keys from the local terminal for a program that asks for kitty codes (G17): the translation of legacy bytes, and the legacy view of kitty codes for prediction | client | **bootstrap-client** | `doc.go`, `translate.go`, `legacy.go` |
 | `internal/addrwatch` | Reports that a local address or a default route changed, so the client sends at once (D21, `transport.md` §7.4): a netlink route socket on Linux, `errors.ErrUnsupported` elsewhere | client | **bootstrap-client** | `doc.go`, `addrwatch.go`, `message.go`, `addrwatch_linux.go`, `addrwatch_other.go` |
-| `internal/client` | `mosey host`, or `mosey localhost` for this machine with no ssh (`bootstrap.md` §2.2): bootstrap (copying mosey over first if need be, D7), then `Session` (SSP + render + input), and the UI channel's client side with `SurfacePainter` (`ui.md` §3.8, §9) | client | **bootstrap-client** | `client.go`, `upload.go`, `stack.go`, `ui.go` |
+| `internal/client` | `mosey host`, or `mosey localhost` for this machine with no ssh (`bootstrap.md` §2.2): bootstrap (copying mosey over first if need be, D7), then `Session` (SSP + render + input), the UI channel's client side with `SurfacePainter` (`ui.md` §3.8, §9), and `DialSessions`, a host's sessions list on a connection with no terminal (`ui.md` §3.7, §7.1) | client | **bootstrap-client** | `client.go`, `upload.go`, `stack.go`, `ui.go` |
 | `internal/app` | The mosey command: `main.go` is the client (`mosey host`) and its command line, `server.go` the server (`mosey --serve`, re-executing itself as `mosey --serve=proto` and `mosey --serve=emu`; a flag, so it never collides with a host called server). A package, so a GUI build runs the same code with its own `Frontend` (spike S8) | | **bootstrap-client** (`main.go`), **server-proc** (`server.go`) | `doc.go`, `main.go`, `server.go` |
 | `cmd/mosey` | The one static binary: `app.Main` with the build's version | | **bootstrap-client** | `main.go` |
 | `internal/testkit/sshdtest` | The far side's whole environment for a test's throwaway sshd: no NixOS system environment, the test's `PATH`, a shell that reads no profile | tests only | **bootstrap-client** | `doc.go`, `sshdtest.go` |
@@ -198,6 +198,12 @@ line to ssh's stdout and exits, which lets ssh exit.
   §6).
 - **A jump session** (`!attach=jump`, G21) is a spawner and proto with
   no pty, emu or shell, for a client's `-J` (`server.md` §2.12).
+- **A sessions session** (`!attach=sessions`, G20) is a spawner and
+  proto with no pty, emu or shell, for moseygui's sessions list of a
+  host. The spawner reads the sessions as `--serve=list` does and sends
+  proto `ipc.Sessions` records each time they change; proto builds the
+  list as a surface (`server.md` §2.16, `ui.md` §7.1) [D: Dan,
+  2026-12-13].
 - The spawner of a terminal session also accepts on
   `R/mosey/SID-HEX/ui.sock`, the shell's `MOSEY_UI`, and hands each
   connection to proto as an `ipc.UIConn` fd (`server.md` §2.13).
@@ -568,7 +574,7 @@ roles' mains.
 **ipc.** `Pair()`, `Conn.Send(Message)`, `Conn.Recv()`; messages, with
 fixed layouts and a fuzzed `Parse` (`server.md` §3): launcher↔spawner
 `ClientLine`, `Ready`, `Failed`; spawner→proto `Start`, `EmuLink`,
-`ShellExit`, `EmuPaused`, `Resume`, `Root`, `Home`, `ForwardConn`; proto→spawner `Credential`,
+`ShellExit`, `EmuPaused`, `Resume`, `Root`, `Home`, `ForwardConn`, `Sessions`; proto→spawner `Credential`,
 `Attached{Peer}`, `Detached`, `FirstOutput`, `Describe`, `KillEmu`, `Exit`, `Forward`; proto→emu `Init`,
 `Output`, `Resize`, `Flush`, `Recolor`; `Start`, `Resume`, `Init` and
 `Recolor` carry `ipc.Colors`; emu→proto `Update`, `Replies`; and the

@@ -875,6 +875,58 @@ a socket, so the spawner makes it, as for forwarding:
 At most `MaxOrigins` = 16 origins in a session [choice]. An origin
 listener lives until the session ends.
 
+### 2.16 A sessions session (G20, `ui.md` §7.1)
+
+[D: Dan, 2026-12-13] A `ClientLine` with `!attach=sessions` asks for a
+sessions session: a connection with no terminal, on which proto sends
+this host's sessions list as a surface (`ui.md` §7.1). moseygui opens one
+for each host that the user opens in the hosts list. It is an addition
+inside protocol 1, as `jump` was. No protocol number changes. An older
+server refuses the unknown critical value, as it refuses any
+(`bootstrap.md` §6.4).
+
+The line has no `!agent`, `!cmd`, `!dir` or `!type`; a line with one is
+refused (`line`). Every platform that the server runs on serves it: it
+needs only the UI channel, so there is no `platform` refusal.
+
+- **Launcher.** It takes no lock and chooses no session. It starts the
+  spawner with the line, as for `jump`.
+- **Spawner.** It does §2.12's steps, with flags bit 1 in `Start` in
+  place of bit 0 (§3.3). The session's name is `sessions`. After the
+  credential and before `Ready`, it reads the greeting of every session
+  of the user, as `--serve=list` does (`bootstrap.md` §9.4), and sends
+  proto the records in a `Sessions` message (§3.3). Then it reads them
+  again every `SessionsPoll` (2 s), and sends a fresh `Sessions` each
+  time the records change, so the list is live [choice: a session that
+  starts or ends shows within two seconds. A poll and not a watch of
+  the directory: an attach or a detach changes a greeting, not the
+  directory, and a poll is the same on every platform]. Data goes one
+  way only: the spawner parses nothing new from proto.
+- **The records.** Each record is the minimal set that the list shows
+  and that an attach by name needs: the name (an `sname`), the state
+  (`new`, `attached` or `detached`) and the start time (unix seconds).
+  The records are in the order of `-list`, oldest first, each name
+  once, at most `MaxSessionRecords` = 128 [choice: far more sessions
+  than one person keeps on one host; the list of that many fits in one
+  surface]. A greeting that does not parse, or one of a state that this
+  build does not know, gives no record.
+- **proto.** It runs the transport with a hello of `{ui}` alone
+  (`transport.md` §3.6): no terminal and no forwarding types, so the
+  client gets no forwarding power. It has no emu link, no screen and no
+  pty. For each connection it runs the UI's SSP endpoint alone on the
+  chaff grid (`ui.md` §3.3). It builds the sessions list itself, as a Go
+  value, from the newest records (`ui.md` §7.1). With no pty, its
+  seccomp filter refuses every `ioctl`, on any fd: the filter of a jump
+  session's proto (§6.3). The spawner sends it only `Sessions`; any
+  other message is a violation (§5.3). proto sends the spawner no
+  `Forward`; one is a violation (§3.4).
+- **End.** As §2.12: `Exit{JumpEnded}` when the client ends the
+  connection, or nothing authentic has come for `JumpIdle`, or
+  `Exit{NoClient}` when no client confirmed a credential in
+  `CredentialTTL`.
+- **Not listed, not resumable.** It has no attach socket, so `-list`
+  does not see it, and it does not list itself.
+
 ---
 
 ## 3. IPC
@@ -988,6 +1040,7 @@ listener lives until the session ends.
 | 0x09 | UIConn | spawner → proto | 1 |
 | 0x0A | ForwardConn | spawner → proto | 0 or 1 |
 | 0x0B | OriginReady | spawner → proto | 0 |
+| 0x0C | Sessions | spawner → proto | 0 |
 | 0x10 | Init | proto → emu | 0 |
 | 0x11 | Output | proto → emu | 0 |
 | 0x12 | Resize | proto → emu | 0 |
@@ -1032,7 +1085,7 @@ Offsets and lengths in bytes.
 | off | len | field | valid |
 |---|---|---|---|
 | 0 | 1 | type 0x01 | |
-| 1 | 1 | flags | bit 0: a jump session (§2.12); other bits 0 |
+| 1 | 1 | flags | bit 0: a jump session (§2.12); bit 1: a sessions session (§2.16); not both; other bits 0 |
 | 2 | 2 | cols | 1..`screen.MaxCols` |
 | 4 | 2 | rows | 1..`screen.MaxRows` |
 | 6 | 2 | port | 1..65535, the bound port |
@@ -1044,9 +1097,9 @@ Offsets and lengths in bytes.
 | after the colours | 1 + h | client host | its length h, 0..63, then the name the client claimed for its machine: the ClientLine's `host`, a `hostname` (`bootstrap.md` §6.2). 0 is none. Proto gives it to `Mint`, for the REVOKED frame (`transport.md` §8.3). Any other length, or a name that is not a `hostname`, is malformed (§3.1): both ends are this build, and the spawner sends only what `ParseClientLine` kept |
 
 Length 1300..1410. fds: exactly 2, `[0]` the UDP socket, `[1]`
-the pty master. With flags bit 0 (a jump session), exactly 1, the UDP
-socket; proto then expects no `EmuLink`, and ignores cols, rows and the
-colours.
+the pty master. With flags bit 0 (a jump session) or bit 1 (a sessions
+session), exactly 1, the UDP socket; proto then expects no `EmuLink`,
+and ignores cols, rows and the colours.
 
 **0x02 EmuLink** (spawner → proto). Once straight after `Start`, then
 once per emu restart.
@@ -1119,6 +1172,17 @@ family that the spawner checked (§2.14); else none. Only in answer to a
 **0x0B OriginReady** (spawner → proto): type, id (1), status (1): 0
 made, 1 failed. Length 3. Only in answer to an `Origin` with that id,
 once.
+
+**0x0C Sessions** (spawner → proto, in a sessions session only, §2.16)
+[D: Dan, 2026-12-13]: type, count (1): 0..`MaxSessionRecords` (128),
+then that many records, each: name length n (1): 1..32; name (n): an
+`sname` (`bootstrap.md` §6.2); state (1): 1 `new`, 2 `attached`, 3
+`detached`; started (8): unix seconds, 0..2^40 [choice: always a
+positive `int64`]. No name comes twice. Length 2..5378 [derived: 2 +
+128 × 42]. fds: none. The message is refused whole on one bad byte, a
+count past the records, or a byte after them; it changes nothing then.
+proto builds the list again from each one (`ui.md` §7.1). `FuzzSessions`
+holds the parser to a second reader of this layout.
 
 **0x38 Origin** (proto → spawner): type, id (1): 1..`MaxOrigins`, kind
 (1): 2 `container`. Length 3. Each id is one more than the
@@ -1210,7 +1274,8 @@ tokens proto passes on is bounded by the request's reply allowance
 1806 bytes].
 
 **0x31 Exit** (proto → spawner): type; code (1): 1 ShellExited, 3
-NoClient, 5 Error, 6 JumpEnded (a jump session, §2.12) (2 was ClientClosed and is refused since the resume
+NoClient, 5 Error, 6 JumpEnded (a jump session, §2.12, or a sessions
+session, §2.16) (2 was ClientClosed and is refused since the resume
 slice: a client leaving never ends a session, `bootstrap.md` §9.3; 4 is
 unassigned and refused: an emu failure never ends a session, §5.2); then
 0..200 bytes of
@@ -1348,7 +1413,8 @@ one place a compromised proto could reach further. It accepts exactly:
   compromised proto reaches by one thing: the forward role connects
   where proto asks. proto already holds the pty master, so that is no
   more than it has (§1.2). A jump session's proto has no pty, but its
-  client logged in to this host with SSH, which gives as much.
+  client logged in to this host with SSH, which gives as much. A
+  sessions session's proto sends none: one is a violation (§2.16).
 
 - `Origin`, at most `MaxOrigins`, each id one more than the one before
   (§2.15). The spawner makes one directory and one listener for each.
@@ -1876,7 +1942,11 @@ list of syscall names; small enough that an assembler buys nothing
      high halves cannot change what it does [kernel ABI, `ioctl(2)`].
      The fd number is known only after `Start`, which is why proto's
      filter is compiled after the fds are wrapped. A jump session's proto
-     has no pty master (§2.12), so its filter refuses every `ioctl`.
+     has no pty master (§2.12), so its filter refuses every `ioctl`. A
+     sessions session's proto (§2.16) has none either, and has the same
+     filter [D: Claude, 2026-12-13, Dan's standing call: Dan asked for
+     no ioctl at all; the jump session's filter is exactly that, and is
+     already tested].
    - `sendmsg`, proto only: allowed only if `args[0]` is the UDP
      socket's fd, `Params.UDP`, in a terminal session and in a jump
      session alike. The kernel takes the fd as an `int`, so the high half

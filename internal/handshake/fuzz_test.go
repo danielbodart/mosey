@@ -100,6 +100,8 @@ func FuzzReadMsg1Hello(f *testing.F) {
 	f.Add(MarshalHello(fullTerminal))
 	f.Add(MarshalHello(Hello{Protocol: ProtocolVersion, Channels: []ChannelType{ChannelTerminal, ChannelUI}}))
 	f.Add(MarshalHello(Hello{Protocol: ProtocolVersion, Channels: []ChannelType{ChannelUI}}))
+	f.Add(MarshalHello(Hello{Protocol: ProtocolVersion, Channels: []ChannelType{ChannelAgent, ChannelUI}}))
+	f.Add(MarshalHello(Hello{Protocol: ProtocolVersion, Channels: []ChannelType{ChannelDirectTCP, ChannelUI}}))
 	f.Add(MarshalHello(Hello{Protocol: ProtocolVersion, Channels: []ChannelType{ChannelDirectTCP, ChannelDirectUDP, ChannelUI}}))
 	f.Add(MarshalHello(Hello{Protocol: ProtocolVersion, Channels: jumpHello.Channels, Features: []Feature{FeatureJumped}}))
 	f.Add(MarshalHello(Hello{Protocol: ProtocolVersion, Channels: []ChannelType{ChannelDirectUDP}}))
@@ -111,7 +113,7 @@ func FuzzReadMsg1Hello(f *testing.F) {
 	f.Add(append(MarshalHello(terminalOnly), 0x90, 1, 0))
 	f.Add(append(MarshalHello(terminalOnly), 0x70, 1, 0))
 	f.Fuzz(func(t *testing.T, hello []byte) {
-		for _, server := range []Hello{terminalServer, noUIServer, jumpServer} {
+		for _, server := range []Hello{terminalServer, noUIServer, jumpServer, sessionsServer} {
 			synctest.Test(t, func(t *testing.T) {
 				w := newWorldServing(t, server)
 				msg1, st, err := buildMsg1(&w.cred, w.key.PublicKey(), hello, 1)

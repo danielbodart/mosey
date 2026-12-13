@@ -64,7 +64,9 @@ func Listen(pc net.PacketConn, creds *handshake.Credentials, log *slog.Logger) *
 // increasing order. With the terminal in them it is a terminal server;
 // without it, a jump server, which must support direct-tcp and direct-udp
 // and refuses a client that offers the terminal (transport.md §3.6,
-// jump.md §4.1). A list that is neither panics, as a bug.
+// jump.md §4.1), or, with ui alone, a sessions server, which refuses a
+// client that offers the terminal or a forwarding type (server.md
+// §2.16). A list that is none of these panics, as a bug.
 func ListenOffering(pc net.PacketConn, creds *handshake.Credentials, channels []handshake.ChannelType, log *slog.Logger) *Listener {
 	hello := serverHello
 	hello.Channels = slices.Clone(channels)

@@ -20,16 +20,20 @@ import (
 // keepalives every 3 s are what keep it.
 const JumpIdle = 5 * time.Minute
 
-// ErrJumpEnded is the end of a jump session: its client sent END, or
-// nothing authentic came for JumpIdle (server.md §2.12). proto tells the
-// spawner Exit{JumpEnded}.
+// ErrJumpEnded is the end of a session with no terminal, a jump session
+// or a sessions session: its client sent END, or nothing authentic came
+// for JumpIdle (server.md §2.12, §2.16). proto tells the spawner
+// Exit{JumpEnded}.
 var ErrJumpEnded = errors.New("server: the jump connection ended")
 
 // JumpSession is what proto runs for a jump session (server.md §2.12,
 // jump.md §5): a connection with no terminal, for a client's -J. It has
 // no pty, no emu, no SSP and no screen. It serves direct-tcp and
 // direct-udp as a terminal session does (server.md §2.14), and nothing
-// else. It is not resumable: a client that connects again with a
+// else. With List set it is a sessions session instead (server.md
+// §2.16): it serves the UI channel alone, with the sessions list, and no
+// streams. The two kinds share the life of a session with no terminal:
+// the credential's wait, JumpIdle, END and the takeover. It is not resumable: a client that connects again with a
 // credential of this session takes it over, as D26 says, but no
 // launcher mints one, so a new jump connection is a new jump session.
 type JumpSession struct {
@@ -45,6 +49,9 @@ type JumpSession struct {
 	// Ending, if set, is called once with what Run will return, after the
 	// connection is closed: proto tells the spawner here.
 	Ending func(err error)
+	// List, if set, makes this a sessions session: each connection gets
+	// the sessions list on its UI channel, and Forward is not used.
+	List *SessionsList
 
 	// idle is JumpIdle, and noClientAfter handshake.CredentialTTL, when
 	// zero. Tests shorten them.
@@ -183,6 +190,17 @@ func (s *JumpSession) attach(parent context.Context, c *transport.Conn) *jumpCon
 	s.Log.Info("client attached", "peer", c.Peer())
 	ctx, stop := context.WithCancel(parent)
 	j := &jumpConn{conn: c, stop: stop, gone: make(chan error, 1), at: time.Now()}
+	if s.List != nil {
+		// The listener admits only a sessions hello, which carries ui
+		// alone (transport.md §3.6): no streams, so no forwarding.
+		go func() {
+			err := s.List.serve(ctx, c)
+			if ctx.Err() == nil {
+				j.gone <- err
+			}
+		}()
+		return j
+	}
 	mux, _ := serveStreams(ctx, c, s.Forward, s.Log)
 	if mux == nil {
 		// The listener admits only a jump hello, which has both direct

@@ -84,12 +84,13 @@ func (b *spawn) run(ctx context.Context) (bootstrap.CredentialLine, sshconfig.Re
 	// no ssh there is no bind, and no far host to need one (§2.2).
 	var sock string
 	switch {
-	case b.line.Attach == bootstrap.AttachJump:
-		// A jump session has no shell, so nothing on A could use the
-		// agent: it is never forwarded there, and the line says nothing
-		// of it (jump.md §5.2). The login to A still signs with it.
+	case b.line.Attach.NoShell():
+		// A jump session and a sessions session have no shell, so nothing
+		// there could use the agent: it is never forwarded, and the line
+		// says nothing of it (jump.md §5.2, server.md §2.16). The login
+		// still signs with it.
 		b.ssh.ForwardAgent = false
-		b.log.Info("agent forwarding", "jump host", true, "off", true)
+		b.log.Info("agent forwarding", "sessions", b.line.Attach == bootstrap.AttachSessions, "jump host", b.line.Attach == bootstrap.AttachJump, "off", true)
 	case b.ssh.Local():
 		b.startLocalAgent()
 	default:
@@ -343,6 +344,10 @@ func (b *spawn) refused(e *bootstrap.RemoteError) error {
 			// A server that does not know !attach=jump refuses the line:
 			// the attach value is critical (jump.md §5.1, §9).
 			return fail(e, "%s's mosey is older and cannot be a jump host", where(b.ssh))
+		}
+		if b.line.Attach == bootstrap.AttachSessions && (e.Code == bootstrap.CodeLine || e.Detail == "attach") {
+			// The same for !attach=sessions (bootstrap.md §6.2).
+			return fail(e, "%s's mosey is older and cannot send a sessions list", where(b.ssh))
 		}
 		if e.Code == bootstrap.CodeUnsupported {
 			// A critical field the server does not know, so it started

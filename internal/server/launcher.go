@@ -94,6 +94,13 @@ func (l *Launcher) run(ctx context.Context) error {
 	if cl.Attach == bootstrap.AttachJump {
 		return l.jump(ctx, line)
 	}
+	if cl.Attach == bootstrap.AttachSessions {
+		// A sessions session (server.md §2.16): as a jump session, no
+		// lock and no choice, since none is listed or resumed. Every
+		// platform the server runs on can serve one: it needs only the UI
+		// channel, so there is no platform refusal [D: Dan, 2026-12-13].
+		return l.start(ctx, line)
+	}
 
 	// Choosing and starting are one step (bootstrap.md §9.2 "The lock"):
 	// the lock is held until the spawner has answered.
@@ -432,6 +439,9 @@ func checkClientLine(line []byte) error {
 		if !offersForwarding() {
 			return &LaunchError{Code: bootstrap.CodePlatform, Detail: "attach", Text: "not a jump host on this platform"}
 		}
+		return nil
+	}
+	if cl.Attach == bootstrap.AttachSessions {
 		return nil
 	}
 	if cl.Attach != bootstrap.AttachNew || cl.Name == "" {

@@ -56,8 +56,8 @@ func RunProto(ctx context.Context, ipcFD *os.File, log *slog.Logger, action sand
 	if !ok {
 		return fmt.Errorf("the spawner's first message is %T, not Start", m)
 	}
-	if start.Jump {
-		return runJumpProto(ctx, ctl, start, log, action)
+	if start.NoPTY() {
+		return runJumpProto(ctx, ctl, start, log, action, hostName)
 	}
 	m, err = ctl.RecvUntil(ctx, startBy)
 	if err != nil {
@@ -382,12 +382,15 @@ func sessionSocket(pc net.PacketConn) (port, fd int) {
 	return port, fd
 }
 
-// runJumpProto is proto for a jump session (server.md §2.12): the UDP
-// socket alone, no emu link, no pty and no SSP. It mints the credential
-// and serves direct-tcp and direct-udp through the spawner's forward
-// role, as a terminal session does, until the client ends the
-// connection, is silent for JumpIdle, or never comes.
-func runJumpProto(ctx context.Context, ctl *ipc.Conn, start ipc.Start, log *slog.Logger, action sandbox.Action) error {
+// runJumpProto is proto for a session with no terminal: a jump session
+// (server.md §2.12) or a sessions session (§2.16). It has the UDP socket
+// alone, no emu link and no pty. It mints the credential and serves,
+// until the client ends the connection, is silent for JumpIdle, or never
+// comes: for a jump session direct-tcp and direct-udp through the
+// spawner's forward role, as a terminal session does; for a sessions
+// session the sessions list on the UI channel, from the spawner's
+// Sessions messages.
+func runJumpProto(ctx context.Context, ctl *ipc.Conn, start ipc.Start, log *slog.Logger, action sandbox.Action, hostName string) error {
 	// As for a terminal session: wrapped before the sandbox (S4 §3.3).
 	pc, err := net.FilePacketConn(start.UDP)
 	start.UDP.Close()
@@ -395,8 +398,20 @@ func runJumpProto(ctx context.Context, ctl *ipc.Conn, start ipc.Start, log *slog
 		return fmt.Errorf("wrapping the UDP socket: %w", err)
 	}
 	udpPort, udpFD := sessionSocket(pc)
+	var list *SessionsList
+	channels := jumpChannels
+	if start.Sessions {
+		// The list's one hop is this host, measured before the sandbox,
+		// as a terminal session's HOST is (screen.md §4.10).
+		host, ok := screen.HostFact(hostName)
+		if !ok {
+			return fmt.Errorf("this host's name %q is unknown, empty or too long", hostName)
+		}
+		list, channels = &SessionsList{Host: host, Log: log}, sessionsChannels
+	}
 	settleLazyInit()
-	// No pty, so no fd it may ioctl (sandbox.Params.NoPTY).
+	// No pty, so no fd it may ioctl (sandbox.Params.NoPTY): the same
+	// filter for a jump session and a sessions session (server.md §6.3).
 	params := sandbox.Params{NoPTY: true, UDP: udpFD, UDPPort: udpPort}
 	if err := sandbox.Enter(sandbox.Proto, action, params, func(w string) { log.Warn(w) }); err != nil {
 		return fmt.Errorf("entering the sandbox: %w", err)
@@ -427,9 +442,10 @@ func runJumpProto(ctx context.Context, ctl *ipc.Conn, start ipc.Start, log *slog
 	defer cancel(nil)
 	forwards := newProtoForwards(func(m ipc.Forward) error { return ctl.Send(m) }, log)
 	sess := &JumpSession{
-		Listener: transport.ListenOffering(pc, creds, jumpChannels, log),
+		Listener: transport.ListenOffering(pc, creds, channels, log),
 		Forward:  forwards.dial,
 		Log:      log,
+		List:     list,
 		Attached: func(peer netip.AddrPort, host string, credential [8]byte) {
 			if peer.IsValid() {
 				peer = netip.AddrPortFrom(peer.Addr().Unmap().WithZone(""), peer.Port())
@@ -442,7 +458,7 @@ func runJumpProto(ctx context.Context, ctl *ipc.Conn, start ipc.Start, log *slog
 	ctlDone := make(chan struct{})
 	go func() {
 		defer close(ctlDone)
-		readJumpControl(ctl, forwards, cancel, log)
+		readJumpControl(ctl, forwards, list, cancel, log)
 	}()
 	// As a terminal session's: the end goes to the spawner, and proto
 	// waits for it to close C before it lets go (server.md §2.4).
@@ -466,10 +482,12 @@ func runJumpProto(ctx context.Context, ctl *ipc.Conn, start ipc.Start, log *slog
 	return nil
 }
 
-// readJumpControl is a jump session's C reader: only ForwardConn comes
-// from the spawner. Anything else is a bug in a more trusted process, so
-// proto logs it and ends (server.md §5.3).
-func readJumpControl(ctl *ipc.Conn, forwards *protoForwards, cancel context.CancelCauseFunc, log *slog.Logger) {
+// readJumpControl is the C reader of a session with no terminal: only
+// ForwardConn comes from the spawner in a jump session, and only
+// Sessions in a sessions session, which list is then. Anything else is a
+// bug in a more trusted process, so proto logs it and ends (server.md
+// §5.3).
+func readJumpControl(ctl *ipc.Conn, forwards *protoForwards, list *SessionsList, cancel context.CancelCauseFunc, log *slog.Logger) {
 	for {
 		m, err := ctl.Recv()
 		if err != nil {
@@ -481,8 +499,13 @@ func readJumpControl(ctl *ipc.Conn, forwards *protoForwards, cancel context.Canc
 			cancel(errSpawnerGone)
 			return
 		}
+		if sl, ok := m.(ipc.Sessions); ok && list != nil {
+			// ipc checked every record before this point (server.md §3.3).
+			list.Set(sl.Records)
+			continue
+		}
 		fc, ok := m.(ipc.ForwardConn)
-		if !ok {
+		if !ok || list != nil {
 			ipc.CloseFiles(m)
 			log.Error("unexpected control message in a jump session", "type", fmt.Sprintf("%T", m))
 			cancel(fmt.Errorf("unexpected %T from the spawner in a jump session", m))
