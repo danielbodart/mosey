@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Request is what the user typed: the destination, and the ssh options
@@ -127,6 +128,10 @@ type resolver struct {
 	final     bool
 	wantFinal bool
 	hostname  string
+
+	// hosts, when it is not nil, gets the patterns of each Host line,
+	// and nothing else is read: HostNames lists, it does not resolve.
+	hosts func([]string)
 }
 
 // Resolve gives the values for r.Destination, as ssh -G gives them for
@@ -175,6 +180,59 @@ func Resolve(r Request, e Env) (Resolved, error) {
 		}
 	}
 	return z.finish(r.Agent)
+}
+
+// HostNames is the literal names of the Host lines in ~/.ssh/config and
+// the system file, with the files that they include, in order, each once
+// (ui.md §7.1: the hosts list). A pattern with *, ? or ! (negated),
+// and a name that ValidHost refuses give no name, so `Host *` gives
+// none. Only Host lines count: a Match line names no host. The other
+// lines are not checked here; Resolve checks them for the host that the
+// user picks.
+func HostNames(e Env) ([]string, error) {
+	var names []string
+	seen := map[string]bool{}
+	z := &resolver{env: e, first: map[string]value{}}
+	z.hosts = func(patterns []string) {
+		for _, p := range patterns {
+			if strings.ContainsAny(p, "*?!") || !ValidHost(p) || seen[p] {
+				continue
+			}
+			seen[p] = true
+			names = append(names, p)
+		}
+	}
+	if err := z.readFiles(""); err != nil {
+		return nil, fmt.Errorf("listing the ssh config's hosts: %w", err)
+	}
+	return names, nil
+}
+
+// MaxHost is the longest host name that ValidHost takes, in bytes [derived:
+// the largest host name that server.md §2.11 allows, as ui/hop's
+// MaxHopName].
+const MaxHost = 255
+
+// ValidHost says whether s is a host that a destination can be by
+// itself: what splitDestination gives as the host of s, with no user,
+// no port and no ssh:// in front, and at most MaxHost bytes of UTF-8. So
+// it holds no space, no control character, no @ and none of the shell's
+// special characters, and does not start with "-" (badHost). It must be
+// UTF-8 because the hosts list shows the name as a label, and the UI's
+// values are UTF-8 (ui.md §4.2, §7.1).
+func ValidHost(s string) bool {
+	if len(s) > MaxHost || !utf8.ValidString(s) {
+		return false
+	}
+	user, host, port, err := splitDestination(s)
+	return err == nil && user == "" && port == "" && host == s
+}
+
+// DestinationHost is the host of the destination d: host, user@host or
+// ssh://[user@]host[:port] (Request.Destination).
+func DestinationHost(d string) (string, error) {
+	_, host, _, err := splitDestination(d)
+	return host, err
 }
 
 // readFiles reads -F FILE, or ~/.ssh/config and then the system file
@@ -422,6 +480,21 @@ func (z *resolver) read(name string, depth int, user, must, applies bool) error 
 		}
 		if err != nil {
 			return fmt.Errorf("%s: %w", pos, err)
+		}
+		if z.hosts != nil {
+			// Only the Host lines and the files that Include names
+			// count for the hosts list (HostNames). Every other line is
+			// left to Resolve, which checks it for the host that is
+			// asked for.
+			switch l.key {
+			case "host":
+				z.hosts(l.args)
+			case "include":
+				if err := z.include(pos, l, depth, user, active); err != nil {
+					return err
+				}
+			}
+			continue
 		}
 		switch l.key {
 		case "host":

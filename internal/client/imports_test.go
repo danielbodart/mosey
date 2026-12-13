@@ -28,6 +28,9 @@ var clientPath = []string{
 	// The user's own ssh config, which the client takes typed from
 	// Resolve (ssh.md §2.4): a local file, not remote output.
 	"sshconfig",
+	// The hosts file that the client adds each host to (ui.md §7.1): a
+	// local file of host names, not remote output.
+	"hostlist",
 	// The UI channel's two SSP objects (G20, ui.md §3.1): checked
 	// binary, no escape sequences. ui/tlv is their binary form's
 	// primitives (ui.md §4.2), which ui/a2ui imports for its values.

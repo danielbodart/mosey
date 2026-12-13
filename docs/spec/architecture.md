@@ -62,6 +62,7 @@ decision wins.
 | `internal/server` | The four roles (launcher, spawner, proto, emu); proto's `Session`, runnable in process for tests; the emu reply grammar | all server roles | **server-proc** | `doc.go`, `proto.go`, `launcher.go`, `spawner_unix.go` (with `spawner_linux.go` and `spawner_darwin.go`), `startdir.go`, `protorole.go`, `emurole.go`, `ipcemu.go`, `reply.go` |
 | `internal/bootstrap` | The SSH command line, the stdin and stdout lines (D6, D20, D25); D7's probe line, upload command and release rules; the local launcher of `mosey localhost` (`bootstrap.md` §2.2); the seam to mosey's own SSH (`ssh.md` §2.3) | client, spawner | **bootstrap-client** | `doc.go`, `line.go`, `ssh.go`, `transport.go`, `probe.go`, `upload.go` |
 | `internal/sshconfig` | S10, `ssh.md` §3: the `ssh_config` subset of plan §5, with first match wins, `Host` patterns, tokens and `Include`. It gives what `ssh -G` gives | client | **bootstrap-client** | `doc.go`, `lex.go`, `match.go`, `sshconfig.go` |
+| `internal/hostlist` | G20 (`ui.md` §7.1): the hosts file `$XDG_STATE_HOME/mosey/hosts`, which the client adds each host to, and the order of the hosts list | client, moseygui | **ui** | `doc.go`, `hostlist.go` |
 | `internal/sshclient` | S10, `ssh.md` §2–§7: mosey's own SSH client behind `bootstrap.Transport`: dial, `ProxyCommand`, host keys, auth, and agent forwarding with a session-bind read from its own key exchange and verified (D25, `ssh.md` §6.3). It is the only SSH (D6 as amended 2026-12-03): `app.Main` always sets `bootstrap.SSH.Transport` to it (`ssh.md` §2.3) | client | **bootstrap-client** | `doc.go`, `transport.go`, `cmd.go`, `dial.go`, `proxy_unix.go`, `proxy_other.go`, `jump.go`, `hostkey.go`, `auth.go`, `kextap.go`, `forward.go` |
 | `internal/install` | `mosey --serve=install`: puts an uploaded copy at `~/.local/bin/mosey` safely (D7, `bootstrap.md` §4.7.7) | server host (one-shot) | **bootstrap-client** | `doc.go`, `install.go`, `install_unix.go` |
 | `internal/terminal` | The client's own tty: raw mode, size, SIGWINCH, and one query at start for its colours (G7) and kitty keys (G17) | client | **bootstrap-client** | `terminal.go`, `colors.go` |
@@ -110,6 +111,7 @@ predict                         (screen; golang.org/x/text/width) -- never parse
 emu                             (screen)
 startup                         ()
 sshconfig                       ()              -- S10: the ssh_config subset
+hostlist                        (sshconfig)     -- the hosts file $XDG_STATE_HOME/mosey/hosts and the hosts list's order (ui.md §7.1)
 bootstrap                       (startup, hostname, screen, sshconfig, userenv) -- raw bytes; never handshake
 handup                          (bootstrap, uisock) -- the hand-up lines and the handup stream (G21)
 pty                             (startup)
@@ -131,6 +133,7 @@ gui/view                        (ui/a2ui)       -- one surface as the tree that 
 gui/filewatch                   (x/sys/unix)    -- "look again" at the layout and theme files: inotify, kqueue (ui.md §11)
 gui/whitebar                    (screen)        -- moseygui's white bar: R3's notice and a refused file's error (ui.md §11)
 gui/theme                       (screen)        -- the built-in theme, the theme file's parser, the map from component and variant to tokens (ui.md §7.2)
+gui/hosts                       (gui/frame, hostlist, sshconfig, ui/a2ui, ui/hop, ui/tlv) -- the hosts list, a local surface (ui.md §7.1)
 cmd/mosey                       (app)           -- the only reader of os.Args and os.Environ, with cmd/moseygui
 e2e                             (everything; tests only)
 ```

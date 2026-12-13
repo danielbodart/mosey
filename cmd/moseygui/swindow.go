@@ -218,7 +218,7 @@ func (sw *surfaceWin) frame(gtx layout.Context) {
 		sw.shaper = text.NewShaper(text.WithCollection(sw.faces))
 	}
 
-	facts := factsOf(path, s, sw.wd.focus.At() == sw.seq)
+	facts := factsOf(path, s, s == p.ui.hostsList, sw.wd.focus.At() == sw.seq)
 	sw.frameLine = logFrame(sw.seq, facts, sw.frameLine)
 	if t := facts.Line(); t != sw.title {
 		sw.title = t

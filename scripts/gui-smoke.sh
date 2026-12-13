@@ -13,14 +13,15 @@
 # the states that sway sets (G14), Ctrl+Shift+N (§3.6), and last the
 # window's stack through a jump host, with Ctrl+Shift+N through it
 # (jump.md §14.3, §14.4, §7.6), and a test owner's surface in combined
-# and in separate mode (docs/spec/ui.md §11, §12, §16). It saves the
+# and in separate mode (docs/spec/ui.md §11, §12, §16), and the hosts
+# list (ui.md §7.1). It saves the
 # screenshots
 # as OUT/moseygui.png, OUT/moseygui-kitty.png, OUT/moseygui-mouse.png,
 # OUT/moseygui-select.png, OUT/moseygui-scroll.png,
 # OUT/moseygui-less.png, OUT/moseygui-paste.png,
 # OUT/moseygui-links.png, OUT/moseygui-drop.png, OUT/moseygui-bar.png,
 # OUT/moseygui-handup.png, OUT/moseygui-jump.png,
-# OUT/moseygui-surfaces.png, OUT/moseygui-separate.png,
+# OUT/moseygui-surfaces.png, OUT/moseygui-hosts.png, OUT/moseygui-separate.png,
 # and for the cursor's shapes OUT/moseygui-cursor-underline.png,
 # OUT/moseygui-cursor-bar.png and OUT/moseygui-cursor-block.png.
 #
@@ -1600,6 +1601,27 @@ exec 4>&-
 waitfor "the owner's end" test -f "$owner.done"
 waitfor "the surface gone" grep -q "keylog: surface gone id=$id$" "$log"
 rm -f "$XDG_CONFIG_HOME/mosey/layout.jsonl"
+finish
+
+# The hosts list (docs/spec/ui.md §7.1, §16): a local surface of
+# localhost, the ssh config's Host names and the hosts file. It shows
+# where the layout places the group machines, from this machine: its
+# one hop is this host, in the local colour. The built-in layouts have
+# no such place, so the checks above never see it.
+log="$out/moseygui-hosts.log"
+hostsid=18446744073709551615
+mkdir -p "$XDG_STATE_HOME/mosey"
+printf 'box-%s\n' "$n" >"$XDG_STATE_HOME/mosey/hosts"
+printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"layout","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Row","children":["terminal","side"]},{"id":"terminal","component":"Terminal","weight":3},{"id":"side","component":"Column","children":["machines","surfaces"],"weight":1},{"id":"machines","component":"Surfaces","group":"machines","weight":1},{"id":"surfaces","component":"Surfaces","group":"","weight":1}],"metadata":{"extensions":{"mosey_mode":"combined"}}}}' \
+  >"$XDG_CONFIG_HOME/mosey/layout.jsonl"
+start
+grep -Eq 'keylog: hosts list hosts=[0-9]+$' "$log" || fail "no hosts list in the log"
+waitfor "the hosts list in its place" grep -q "keylog: surface shown id=$hostsid group=machines place=machines mode=combined$" "$log"
+waitfor "the hosts list's frame" grep -Eq "keylog: frame id=$hostsid hops=1 claims=0 kind=local colour=#[0-9a-f]{6} off=false$" "$log"
+grep -F "keylog: frame id=$hostsid spoken=" "$log" | tail -1 | grep -qF "local: $(uname -n) · hosts" ||
+  fail "the hosts list's frame says: $(grep -F "keylog: frame id=$hostsid spoken=" "$log" | tail -1)"
+grim "$out/moseygui-hosts.png"
+rm -f "$XDG_CONFIG_HOME/mosey/layout.jsonl" "$XDG_STATE_HOME/mosey/hosts"
 finish
 
 # The UI's surfaces in separate mode (docs/spec/ui.md §11, §12, §13,

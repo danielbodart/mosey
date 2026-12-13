@@ -16,6 +16,7 @@ import (
 	"github.com/danielbodart/mosey/internal/addrwatch"
 	"github.com/danielbodart/mosey/internal/bootstrap"
 	"github.com/danielbodart/mosey/internal/handshake"
+	"github.com/danielbodart/mosey/internal/hostlist"
 	"github.com/danielbodart/mosey/internal/predict"
 	"github.com/danielbodart/mosey/internal/render"
 	"github.com/danielbodart/mosey/internal/screen"
@@ -215,6 +216,26 @@ func Run(ctx context.Context, o Options) error {
 	return err
 }
 
+// recordHost adds the host that the session connected to to the hosts
+// file, which the hosts list of moseygui shows (ui.md §7.1). mosey
+// localhost is not added: localhost is always first in the list. A
+// session through a jump host from the command line is not added
+// either: its host is a name as the jump host sees it, and a click
+// would connect to it from here (ui.md §7.1). A failure is only logged:
+// the list is a convenience, and the session goes on.
+func recordHost(o Options) {
+	if o.SSH.Local() || o.SSH.Options.Jump || o.Dirs.State == "" {
+		return
+	}
+	host, err := sshconfig.DestinationHost(o.SSH.Destination)
+	if err == nil {
+		err = hostlist.Add(o.Dirs.State, host)
+	}
+	if err != nil {
+		o.Log.Info("not added to the hosts list", "err", err)
+	}
+}
+
 // connect is the bootstrap of a session and what it gives (bootstrap.md
 // §3–§7): the SSH run with its line, D7's copy when there is no mosey,
 // and the UDP that the session then dials, through route when there is
@@ -302,6 +323,7 @@ func connect(ctx context.Context, o Options, route *route, colors screen.Colors,
 		o.Log.Info("ssh went through a proxy; UDP does not", "server", server)
 	}
 	o.Log.Info("session", "name", line.Name, "existing", line.Existing)
+	recordHost(o)
 	if o.Command != "" && line.Existing {
 		// -s NAME found NAME running something else: it is taken as it
 		// is (bootstrap.md §9.2.3). Said while the terminal is still

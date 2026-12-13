@@ -180,6 +180,7 @@ func newWindow(g guienv.Env, h userenv.Host) *window {
 	w.ui.theme.Store(th)
 	w.ui.themeErr = themeErr
 	w.ui.wins, w.ui.hidden = map[uint64]*surfaceWin{}, map[uint64]bool{}
+	w.ui.hostsList = loadHosts(g, h)
 	// MOSEYGUI_BUTTONS is a test aid: a button layout in GNOME's form
 	// that wins over the desktop's. The harness's headless sway has no
 	// settings portal, so without it the harness sees only GNOME's

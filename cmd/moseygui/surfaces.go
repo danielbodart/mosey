@@ -17,10 +17,14 @@ import (
 	"github.com/danielbodart/mosey/internal/client"
 	"github.com/danielbodart/mosey/internal/gui/filewatch"
 	"github.com/danielbodart/mosey/internal/gui/frame"
+	"github.com/danielbodart/mosey/internal/gui/guienv"
+	"github.com/danielbodart/mosey/internal/gui/hosts"
 	uilayout "github.com/danielbodart/mosey/internal/gui/layout"
 	"github.com/danielbodart/mosey/internal/gui/theme"
 	uiview "github.com/danielbodart/mosey/internal/gui/view"
+	"github.com/danielbodart/mosey/internal/sshconfig"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // The window draws the local layout and the surfaces of the session's UI
@@ -60,6 +64,10 @@ type uiShared struct {
 	themeErr string
 	// surfaces is the newest UI state that the client gave (Surfaces).
 	surfaces *a2ui.Surfaces
+	// hostsList is the hosts list, a local surface made at start
+	// (loadHosts), or nil. It shows only where the layout places its
+	// group (shownSurfaces).
+	hostsList *a2ui.Surface
 	// base is the layer of the session that the user started: its
 	// connection is the one whose UI state shows, so its path names the
 	// server in every frame (ui.md §8).
@@ -448,6 +456,9 @@ type uiFrame struct {
 	lay       *uilayout.Layout
 	placement uilayout.Placement
 	path      frame.Path
+	// hosts is the hosts list (uiShared.hostsList), so that factsOf
+	// knows it by its pointer: a seq can come from the wire.
+	hosts *a2ui.Surface
 }
 
 // uiSnapshot is the layout, where each surface goes, and the client's
@@ -455,17 +466,66 @@ type uiFrame struct {
 func (w *window) uiSnapshot() uiFrame {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	f := uiFrame{lay: w.ui.lay, placement: w.placement(), path: w.uiPath(), th: w.th()}
+	f := uiFrame{lay: w.ui.lay, placement: w.placement(), path: w.uiPath(), th: w.th(), hosts: w.ui.hostsList}
 	return f
 }
 
 // placement is where each surface of the newest UI state goes. The
 // caller holds w.mu.
 func (w *window) placement() uilayout.Placement {
+	return w.ui.lay.Place(w.shownSurfaces)
+}
+
+// shownSurfaces gives the surfaces of the newest UI state in the order
+// of seq, then the hosts list when the layout has a place for its group
+// `machines` (ui.md §7.1). Without such a place it does not show: in
+// separate mode it would open a window of its own next to each session's
+// window [D: Claude, 2026-12-13, Dan's standing call: the list is a
+// sidebar, which a layout places; a window for each session is noise].
+// The caller holds w.mu.
+func (w *window) shownSurfaces(yield func(*a2ui.Surface) bool) {
 	if s := w.ui.surfaces; s != nil {
-		return w.ui.lay.Place(s.All())
+		for x := range s.All() {
+			// proto never gives the hosts list's seq (hosts.Seq), so a
+			// surface with it is not shown: the local one has the key.
+			if x.Seq == hosts.Seq {
+				continue
+			}
+			if !yield(x) {
+				return
+			}
+		}
 	}
-	return w.ui.lay.Place(func(func(*a2ui.Surface) bool) {})
+	if h := w.ui.hostsList; h != nil {
+		if _, ok := w.ui.lay.PlaceOf(hosts.Group); ok {
+			yield(h)
+		}
+	}
+}
+
+// loadHosts is the hosts list (ui.md §7.1): localhost, the literal Host
+// names of ssh_config and the names in the hosts file, from this machine
+// here. It is read once, when the window opens: a host that mosey adds
+// later shows in the next window [D: Claude, 2026-12-13, Dan's standing
+// call: the list changes only when mosey connects somewhere new, and a
+// new window is how that happens from moseygui]. A source that fails is
+// logged, and the list shows what the other gives.
+func loadHosts(g guienv.Env, h userenv.Host) *a2ui.Surface {
+	e := sshconfig.OSEnv(sshconfig.Env{Home: g.Dirs.Home, LookupEnv: g.Environ.Lookup})
+	names, errs := hosts.Names(e, g.Dirs.State)
+	for _, err := range errs {
+		uilogf("hosts list: %v", err)
+	}
+	s, n, err := hosts.Surface(names, h.Name)
+	if err != nil {
+		uilogf("hosts list: %v", err)
+		return nil
+	}
+	if n < len(names) {
+		uilogf("hosts list cut at %d of %d hosts", n, len(names))
+	}
+	keylogf("hosts list hosts=%d", n)
+	return s
 }
 
 // uiPath is the client's path to the server whose UI state shows. The
@@ -513,7 +573,7 @@ func (w *window) logSurfaces(f uiFrame) {
 			if !ok {
 				keylogf("surface shown id=%d group=%s place=%s mode=%s", s.Seq, s.Group, place, f.lay.Mode)
 			}
-			d.shown[s.Seq] = logFrame(s.Seq, factsOf(f.path, s, false), old)
+			d.shown[s.Seq] = logFrame(s.Seq, factsOf(f.path, s, s == f.hosts, false), old)
 		}
 	}
 	for seq := range d.shown {
@@ -540,10 +600,19 @@ func logFrame(seq uint64, facts frame.Facts, old string) string {
 	return line
 }
 
-// factsOf is the frame of s on the connection with path p. focus says
-// whether s has the keyboard focus: its frame then draws at full
-// strength, and the others dimmed (ui.md §13).
-func factsOf(p frame.Path, s *a2ui.Surface, focus bool) frame.Facts {
+// factsOf is the frame of s on the connection with path p, or on this
+// machine when s is the hosts list (local). The caller gives local from
+// the pointer of the hosts list, not from its seq, because a seq can
+// come from the wire. focus says whether s has the keyboard focus: its
+// frame then draws at full strength, and the others dimmed (ui.md §13).
+func factsOf(p frame.Path, s *a2ui.Surface, local, focus bool) frame.Facts {
+	if local && len(s.Hops) == 1 {
+		// The hosts list comes from this machine, not from the session's
+		// far side (ui.md §7.1): its frame is this machine's, which its
+		// one hop names (hosts.Surface: the host fact, or frame.Unnamed).
+		// The session's path may not exist yet, so it is not used.
+		p = frame.Path{Here: s.Hops[0].Name}
+	}
 	return frame.FactsOf(p, frame.Surface{
 		Hops: s.Hops, UnknownHop: s.UnknownHop, Label: s.Label,
 		FrameOff: s.FrameOff, Unreadable: s.Unreadable, Focus: focus,

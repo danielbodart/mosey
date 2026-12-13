@@ -18,6 +18,7 @@ import (
 	"gioui.org/widget"
 
 	"github.com/danielbodart/mosey/internal/gui/frame"
+	"github.com/danielbodart/mosey/internal/gui/hosts"
 	uilayout "github.com/danielbodart/mosey/internal/gui/layout"
 	uiview "github.com/danielbodart/mosey/internal/gui/view"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
@@ -332,9 +333,18 @@ func (w *window) pressed(seq uint64, n *uiview.Node) {
 		return
 	}
 	// The renderer sends no action that breaks a bound of ui.md §6, and
-	// says so here, where the press is logged.
+	// says so here, where the press is logged. The hosts list's press is
+	// held to it too: a host that it gives is one that the UI takes.
 	if err := n.Action.Check(); err != nil {
 		uilogf("surface press id=%d source=%s action=%s not sent: %v", seq, n.ID, n.Action.Name, err)
+		return
+	}
+	if seq == hosts.Seq {
+		// A press on a host of the hosts list stays here: it is a local
+		// surface, with no owner on a socket (ui.md §7.1). Step 23 (i)
+		// opens that host's sessions list from it.
+		h, _ := hosts.Host(n.Action)
+		keylogf("hosts press host=%s", h)
 		return
 	}
 	select {
@@ -436,7 +446,7 @@ func (r *renderer) surface(gtx layout.Context, s *a2ui.Surface, shape string) la
 		}
 	}()
 
-	facts := factsOf(r.f.path, s, d.focus.At() == s.Seq)
+	facts := factsOf(r.f.path, s, s == r.f.hosts, d.focus.At() == s.Seq)
 	root := d.tree(s, r.f.lay)
 	var parts []layout.Widget
 	if !facts.Off {

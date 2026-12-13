@@ -1145,10 +1145,81 @@ machine, not from a far side.
   (`userenv.Dirs.State`). A line with only patterns, such as `Host *`,
   gives no host. A name in both comes once.
 - mosey adds to that list each host that it connected to. A later "add
-  a machine" writes to it too. Its form is written here at its step.
+  a machine" writes to it too.
 - `localhost` comes first.
 - A click on a host opens that host's sessions list. This is also true
   for `localhost`, so the code is the same for each host.
+- **The hosts file** (`internal/hostlist`) is plain text: one host on
+  each line, each line ended by `\n` (the last one may have none). An
+  empty line is skipped. Each other line is a host that
+  `sshconfig.ValidHost` takes: what a destination can be alone, with no
+  user, no port and no `ssh://`, at most 255 bytes of UTF-8. So it has
+  no space, no `@` and none of the shell's special characters, and does
+  not start with `-`. A click connects to the name, so the name must be
+  safe as a destination. The name shows as a label, so it must be UTF-8,
+  as every UI string is (§4.2). A name that comes again counts once. One bad line, more
+  than `MaxHostsFile` bytes or more than `MaxHostsNames` names refuse the
+  whole file, as for the layout and the theme files. A refused file
+  gives no names, and the log says why [D: Claude, 2026-12-13, Dan's
+  standing call: the simplest form that a person can read and edit, with
+  the checks of the other files]. `FuzzParse` checks the parser.
+- **The add.** After the bootstrap of a session (the credential line is
+  read), the client adds the destination's host to the file, if it is
+  not there yet. `mosey localhost` adds nothing. A session through a
+  jump host from the command line (`-J`) adds nothing: its host is a
+  name as the jump host sees it, and a click connects to it from here
+  [D: Claude, 2026-12-13, Dan's standing call: the list must not hold a
+  name that leads to another machine]. The name is the host as
+  typed, without user and port (`sshconfig.DestinationHost`), because
+  the `Host` lines match that name. The new name goes last. The oldest
+  names, at the top, go until the file is within its bounds. The add
+  writes a new file and renames it into place (mode 0600, directory
+  0700). It leaves a refused file as it is. Two clients that add at
+  the same moment can lose one add, and the next connect adds it again
+  [D: Claude, 2026-12-13, Dan's standing call: a lock costs more than a
+  host that shows one connect later]. A failed add is only logged.
+- **The `Host` names** (`sshconfig.HostNames`) come from `~/.ssh/config`
+  and the system file, with the files that they include, in order. A
+  pattern with `*`, `?` or `!`, and a name that `ValidHost` refuses,
+  give no host. Only `Host` lines count: a `Match` line names no host.
+  The other lines are not checked here: `Resolve` checks them for the
+  host that the user clicks. If one source fails, the list shows the
+  other, and the log says why.
+- **The order** is `localhost`, then the `Host` names, then the names
+  of the file, each once.
+- **The surface** (`internal/gui/hosts`) is a `List` over `/hosts`.
+  Each row is a `Button` (variant `borderless`) with the row's name as
+  its `Text`. Its action is `open`, with the context `{"host": name}`,
+  bound to the row's value (§10). It has the group `machines` and the
+  label `hosts`. Its template is made with the socket's checks
+  (`Remote` scope), and the whole surface, with its rows, then passes
+  the client's checks (`Surfaces.With`). A press on it passes the
+  check of §6 too.
+  The names past `MaxItems`, or past what fits in `MaxSurface`, do not
+  show, and the log says how many show.
+- **What makes it local.** Its seq is the largest `uint64`, which proto
+  never gives (§4.1), and moseygui does not show a remote surface with
+  that seq [D: Claude, 2026-12-13, Dan's standing call: the far end of
+  the seqs keeps the local surface apart with no new field]. Its one
+  hop is this machine, measured: its host name, or the frame's unnamed
+  mark when the name is unknown. Its frame comes from this machine's
+  path, not the session's. moseygui knows the list by its own pointer,
+  not by its seq, because a seq comes from the wire. So it has the local colour in a
+  remote session too. A press on it goes to no socket. moseygui logs it
+  (`hosts press host=`), and step 23 (i) opens the sessions list from
+  it.
+- **When it shows.** moseygui reads the two sources once, when a window
+  opens. A host that mosey adds later shows in the next window [D:
+  Claude, 2026-12-13, Dan's standing call: the list changes only when
+  mosey connects to a new host, and from moseygui a new window does
+  that]. The list shows only when the local layout has a `Surfaces`
+  of group `machines`. Without one it does not show, also not in the
+  default place: in `separate` it would open a window of its own next
+  to each session's window [D: Claude, 2026-12-13, Dan's standing call:
+  the list is a sidebar, which a layout places]. The built-in layouts
+  have no such place, so a layout file turns the list on. For example,
+  in `combined`, a `Column` with a `Surfaces` of group `machines` above
+  the one of group `""`.
 
 **The sessions list** belongs to the host's server.
 
@@ -1943,6 +2014,8 @@ values that it cites.
 | `MaxTextPx` | 1000 px: the largest text that moseygui draws | gui/theme | [M: Gio's shaper keeps a glyph's size in 16 bits of 26.6 fixed point and panics at 1024 px] §7.2 |
 | `MaxWeight` | 1000 | gui/view | [choice: a weight is a share, so a larger one only crowds out the others] §7.3 |
 | the presses that wait | 64 | moseygui | [choice: far more than a user clicks while the server acknowledges] §7.3 |
+| `MaxHostsFile` | 65,536 B: one hosts file (`hostlist.MaxFile`) | hostlist | [choice: 1024 names of 63 bytes] §7.1 |
+| `MaxHostsNames` | 1024 names in the hosts file (`hostlist.MaxNames`) | hostlist | [choice: `MaxItems`, the most rows of one list] §7.1 |
 
 proto's memory for the UI is bounded by these [derived]:
 
@@ -2087,7 +2160,11 @@ Each test name says what is true.
 - The hosts list (§7.1): the hosts are the literal `Host` names of
   `ssh_config` and the names in `$XDG_STATE_HOME/mosey/hosts`, each
   once; `Host *` gives no host; `localhost` is first. The hosts file's
-  parser has a fuzz target.
+  parser has a fuzz target: an accepted file gives back its names
+  through `Format` and `Parse`, a refused file gives no names, and an
+  add keeps the file within its bounds. An add leaves a refused file as
+  it is. The surface passes the client's checks, its frame is this
+  machine in the local colour, and each press asks for its row's host.
 - The sessions list (§7.1): a server sends it on a connection with no
   terminal, each row holds the record of `mosey -list`, and its frame
   shows. The tests of the attach through the open connection are
