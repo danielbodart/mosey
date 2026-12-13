@@ -454,6 +454,24 @@ on the same host.
   as `vpointer`). It drops two paths, one with a space and a single
   quote. The window pastes them quoted, nothing runs, and the shell
   then reads the paths back as they are.
+- **What a program asks of the terminal (Dan, 2026-12-13).** The
+  server's emulator offers programs the full feature set, and each
+  client draws what it can. moseygui is a full client, so it handles
+  all that the emulator offers:
+  - Double and curly underlines, the underline colour (SGR 58) and
+    strikethrough (`internal/gui/decor`, `theme.Cell`). Blink (SGR 5)
+    is not drawn yet.
+  - Focus reports: with mode 1004 set, the window sends CSI I and
+    CSI O when it gains and loses the focus (`keys.Focus`).
+  - OSC 52 clipboard writes go to the system clipboard, by the
+    terminal client's rules (`internal/gui/clipwrite`, D27). Reads
+    stay refused.
+  - A bell flashes the title bar for 150 ms, at most once in 500 ms
+    (`internal/gui/bell`). There is no sound and no desktop
+    notification. A window with the compositor's decorations, or in a
+    full screen, has no bar and shows no flash.
+  The harness checks the focus reports, the clipboard write and the
+  bell's key log line, and saves `moseygui-styles.png`.
 - **Desktop entry:** a `.desktop` file and an icon. The search provider
   can open moseygui after the switch (G10). Done on 2026-12-01:
   `cmd/moseygui/moseygui.desktop` ("Mosey Terminal" since 2026-12-02) runs
@@ -474,7 +492,6 @@ on the same host.
 | galley's questions as approval surfaces: stage two of G20 (`galley-surfaces.md`), with one agent that has access to both mosey and galley. | after stage one of G20 |
 | A glide stops when the fingers rest on the touchpad, as in GTK's hold gesture (Dan, 2026-12-02). It needs the pointer-gestures protocol's hold events in the Gio fork. Until then a glide stops on a new scroll, a key, a press or a move of the pointer (§3.2). | later |
 | A `linux/arm` (32-bit ARM) server, for example on an OpenWrt router. Dan's gateway is the test device: OpenWrt 25.12.6, kernel 6.12, ARMv7 (GOARM=7), 494 MB, seccomp but no Landlock (measured 2026-12-02). `mosey` already builds for `linux/arm`. The work: an amendment to D10, a seccomp policy for arm (`gensysnum.go`, the audit architecture, the 32-bit syscall names such as `mmap2` and `fcntl64`), lengths from the wire bounded for a 32-bit `int`, and a test on the device, because CI has no 32-bit ARM runner. Without Landlock the server continues with seccomp alone (`server.md` §6.1). Dan, 2026-12-03: small use for him (a hop when the desktop and the server do not respond), but other people may value it. | when a user asks |
-| Bell flash in the header | later |
 | Font and colour choice, and a configuration file | later |
 | Link schemes other than http and https | later, as other terminals allow them (G15) |
 | Images (sixel, kitty graphics) | later |

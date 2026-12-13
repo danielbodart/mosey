@@ -101,6 +101,10 @@ var (
 	barDim  = color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x8c}
 )
 
+// bellFlash is how far a bell's flash takes the bar's colour toward
+// barText: plain to see, and the white text still reads on it [D].
+const bellFlash = 0.35
+
 // libadwaita draws each window button's circle at all times, a little
 // stronger under the pointer and stronger again while pressed. The three
 // strengths, as white over the bar's colour, are ours [D], for Dan to
@@ -242,6 +246,15 @@ func (w *window) drawBar(gtx layout.Context, h int) {
 	dimmed := w.uiDraw.focus.At() != uilayout.NoSurface
 	if dimmed {
 		bg = mix(bg, framePanel, 0.5)
+	}
+	// A bell flashes the bar, lighter for a short time
+	// (internal/gui/bell): no sound, and no desktop notification.
+	w.mu.Lock()
+	flashing, next := w.flash.At(gtx.Now)
+	w.mu.Unlock()
+	if flashing {
+		bg = mix(bg, barText, bellFlash)
+		gtx.Execute(op.InvalidateCmd{At: next})
 	}
 	if dimmed != w.bar.dimmed || !w.bar.dimLogged {
 		keylogf("bar focus=%v", !dimmed)

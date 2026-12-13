@@ -10,7 +10,8 @@
 # alternate screen (§3.2), a sixth Ctrl+Shift+V, the clipboard and
 # bracketed paste (§3.3), a seventh the links and the right-click menu
 # (G15, §3.6, §3.3), then a file drop (§3.6), what a program asks of
-# the terminal (focus reports, OSC 52, §3.6), the title bar (§3.1),
+# the terminal (focus reports, OSC 52, the bell, text styles, §3.6),
+# the title bar (§3.1),
 # the states that sway sets (G14), Ctrl+Shift+N (§3.6), and last the
 # window's stack through a jump host, with Ctrl+Shift+N through it
 # (jump.md §14.3, §14.4, §7.6), and a test owner's surface in combined
@@ -20,7 +21,8 @@
 # as OUT/moseygui.png, OUT/moseygui-kitty.png, OUT/moseygui-mouse.png,
 # OUT/moseygui-select.png, OUT/moseygui-scroll.png,
 # OUT/moseygui-less.png, OUT/moseygui-paste.png,
-# OUT/moseygui-links.png, OUT/moseygui-drop.png, OUT/moseygui-bar.png,
+# OUT/moseygui-links.png, OUT/moseygui-drop.png,
+# OUT/moseygui-styles.png, OUT/moseygui-bar.png,
 # OUT/moseygui-handup.png, OUT/moseygui-jump.png,
 # OUT/moseygui-surfaces.png, OUT/moseygui-hosts.png,
 # OUT/moseygui-hosts-separate.png, OUT/moseygui-separate.png,
@@ -854,6 +856,11 @@ wait "$gui" || status=$?
 #     bytes, and the line shows them as ^[[O^[[I.
 #   - A clipboard write (OSC 52): the window puts the text in the system
 #     clipboard, and wl-paste reads it there.
+#   - A bell flashes the title bar: the key log says so. Only
+#     internal/gui/bell's tests check the flash's time and its limit.
+#   - Underline styles, an underline colour and a strikethrough, saved
+#     as OUT/moseygui-styles.png for the eye. internal/gui/decor's tests
+#     check their geometry.
 # The session ends as the drop's does: finish() fails on a lost focus.
 log="$out/moseygui-asks.log"
 start
@@ -875,6 +882,12 @@ b64=$(printf 'clip-%s' "$n" | base64)
 wtype "printf '\\033]52;c;$b64\\033\\\\'; echo clip-sent-$n" -k Return
 waitfor "the program's clipboard write" counted 'program clipboard bytes=' 1
 waitfor "clip-$n in the clipboard" clipboard "clip-$n"
+wtype "printf '\\a'; echo bell-$n" -k Return
+waitfor "output bell-$n" line "bell-$n"
+waitfor "the bell's flash" counted 'bell flash$' 1
+wtype "printf '\\033[4mone\\033[0m \\033[4:2mtwo\\033[0m \\033[4:3;58;2;255;0;0mcurl\\033[0m \\033[9mstrike\\033[0m-$n\\n'" -k Return
+waitfor "the styled line" line "one two curl strike-$n"
+grim "$out/moseygui-styles.png"
 wtype "exit" -k Return
 status=0
 wait "$gui" || status=$?
@@ -1831,4 +1844,4 @@ rm -f "$XDG_CONFIG_HOME/mosey/theme.json"
 waitfor "the built-in theme after the file went" grep -q 'keylog: theme primary=#bd93f9$' "$log"
 finish
 
-echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, focus reports, OSC 52, title bar, window buttons, program status, cursor blink, cursor shapes, new window, hand-up, new window through a jump host, -J, surfaces in combined and separate mode, the hosts list, the layout and theme files' watch); screenshots in $out"
+echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, focus reports, OSC 52, bell, title bar, window buttons, program status, cursor blink, cursor shapes, new window, hand-up, new window through a jump host, -J, surfaces in combined and separate mode, the hosts list, the layout and theme files' watch); screenshots in $out"

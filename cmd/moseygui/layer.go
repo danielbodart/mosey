@@ -6,6 +6,7 @@ import (
 	gioapp "gioui.org/app"
 
 	"github.com/danielbodart/mosey/internal/client"
+	"github.com/danielbodart/mosey/internal/gui/bell"
 	"github.com/danielbodart/mosey/internal/gui/clipwrite"
 	"github.com/danielbodart/mosey/internal/gui/scrollback"
 	"github.com/danielbodart/mosey/internal/gui/titlebar"
@@ -82,6 +83,9 @@ type layer struct {
 	// clip is the session's count of clipboard writes (OSC 52), under
 	// w.mu: each session has its own count (internal/gui/clipwrite).
 	clip clipwrite.Writes
+	// bells is the session's count of bells, under w.mu
+	// (internal/gui/bell).
+	bells bell.Counter
 }
 
 var (
@@ -187,6 +191,11 @@ func (l *layer) Render(g *screen.Grid) error {
 	if text, ok := l.clip.Take(g.Clipboard, w.shown == l); ok {
 		// The frame writes it: Gio's clipboard is the event loop's.
 		w.progClip, w.progClipWant = text, true
+	}
+	// A bell flashes the title bar (bar.go). The harness waits for the
+	// log line (scripts/gui-smoke.sh).
+	if l.bells.Rang(g.Bell, w.shown == l) && w.flash.Ring(time.Now()) {
+		keylogf("bell flash")
 	}
 	if w.shown != l {
 		// The session's own program status goes on while it is under

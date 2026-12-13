@@ -20,6 +20,7 @@ import (
 
 	"github.com/danielbodart/mosey/internal/app"
 	"github.com/danielbodart/mosey/internal/client"
+	"github.com/danielbodart/mosey/internal/gui/bell"
 	"github.com/danielbodart/mosey/internal/gui/desktop"
 	"github.com/danielbodart/mosey/internal/gui/guienv"
 	"github.com/danielbodart/mosey/internal/gui/keys"
@@ -147,6 +148,8 @@ type window struct {
 	// frame to make, when progClipWant (layer.go, paste.go).
 	progClip     string
 	progClipWant bool
+	// flash is the title bar's flash for a bell (layer.go, bar.go).
+	flash bell.Flash
 	// ui is the local layout and the UI state (surfaces.go), under mu.
 	ui uiShared
 	// uiDraw is the surfaces' widget state (surfaces.go). Only the event
