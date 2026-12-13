@@ -85,6 +85,8 @@ func TestStyledUnderlinesOnlyForTerminalsKnownToTakeThem(t *testing.T) {
 		{map[string]string{"TERM": "xterm-256color", "TERM_PROGRAM": "iTerm.app"}, false},
 		{map[string]string{"TERM": "xterm-256color"}, false},
 		{map[string]string{"TERM": "screen-256color"}, false},
+		{map[string]string{"TERM": "screen-256color", "VTE_VERSION": "8401"}, false},
+		{map[string]string{"TERM": "tmux-256color", "TERM_PROGRAM": "WezTerm"}, false},
 	} {
 		if got := render.ParseCapabilities(environ(c.env)).StyledUnderlines; got != c.want {
 			t.Errorf("%v: %v, want %v", c.env, got, c.want)
@@ -117,11 +119,11 @@ func FuzzParseCapabilities(f *testing.F) {
 			Hyperlinks: vte != "" || program == "iTerm.app" || program == "WezTerm" || program == "vscode" || program == "ghostty" ||
 				strings.Contains(term, "kitty") || strings.Contains(term, "ghostty") || strings.Contains(term, "foot") ||
 				strings.Contains(term, "wezterm") || strings.Contains(term, "alacritty") || strings.Contains(term, "contour"),
-			StyledUnderlines: program == "WezTerm" || program == "ghostty" ||
-				strings.Contains(term, "kitty") || strings.Contains(term, "ghostty") || strings.Contains(term, "foot") ||
+			StyledUnderlines: strings.Contains(term, "kitty") || strings.Contains(term, "ghostty") || strings.Contains(term, "foot") ||
 				strings.Contains(term, "wezterm") || strings.Contains(term, "alacritty"),
 		}
-		if v, err := strconv.Atoi(vte); err == nil && v >= 5200 {
+		multiplexer := strings.HasPrefix(term, "screen") || strings.HasPrefix(term, "tmux")
+		if v, err := strconv.Atoi(vte); !multiplexer && (program == "WezTerm" || program == "ghostty" || err == nil && v >= 5200) {
 			want.StyledUnderlines = true
 		}
 		locale := lang

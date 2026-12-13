@@ -82,6 +82,11 @@ func styledUnderlines(e userenv.Environ, term string) bool {
 			return true
 		}
 	}
+	// Inside tmux or screen, TERM_PROGRAM and VTE_VERSION still name the
+	// outer terminal, but the multiplexer draws the cells.
+	if strings.HasPrefix(term, "screen") || strings.HasPrefix(term, "tmux") {
+		return false
+	}
 	switch e.Get("TERM_PROGRAM") {
 	case "WezTerm", "ghostty":
 		return true
