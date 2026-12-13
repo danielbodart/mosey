@@ -43,8 +43,12 @@ func childProtoForward() error {
 		return err
 	}
 	raw.Control(func(fd uintptr) { ptyFD = int(fd) })
+	udpFD, err := childUDPSocket()
+	if err != nil {
+		return err
+	}
 	settleLazyInit()
-	if err := sandbox.Enter(sandbox.Proto, childAction(), sandbox.Params{PTY: ptyFD}, nil); err != nil {
+	if err := sandbox.Enter(sandbox.Proto, childAction(), sandbox.Params{PTY: ptyFD, UDP: udpFD}, nil); err != nil {
 		return fmt.Errorf("entering the sandbox: %w", err)
 	}
 	conn := func(kind ipc.ForwardKind) (io.ReadWriteCloser, error) {

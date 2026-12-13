@@ -88,8 +88,12 @@ func childProtoRestart() error {
 		return err
 	}
 	raw.Control(func(fd uintptr) { ptyFD = int(fd) })
+	udpFD, err := childUDPSocket()
+	if err != nil {
+		return err
+	}
 	settleLazyInit()
-	if err := sandbox.Enter(sandbox.Proto, childAction(), sandbox.Params{PTY: ptyFD}, nil); err != nil {
+	if err := sandbox.Enter(sandbox.Proto, childAction(), sandbox.Params{PTY: ptyFD, UDP: udpFD}, nil); err != nil {
 		return fmt.Errorf("entering the sandbox: %w", err)
 	}
 
@@ -500,4 +504,14 @@ func TestARoleRefusesASocketThatIsNotSeqpacket(t *testing.T) {
 	if _, err := r.Stat(); !errors.Is(err, os.ErrClosed) {
 		t.Errorf("the pipe was left open: %v", err)
 	}
+}
+
+// childUDPSocket is a UDP socket for a test child's proto policy, which
+// names the one fd it may sendmsg on (server.md §6.3); nothing uses it.
+func childUDPSocket() (int, error) {
+	fd, err := unix.Socket(unix.AF_INET, unix.SOCK_DGRAM|unix.SOCK_CLOEXEC, 0)
+	if err != nil {
+		return 0, fmt.Errorf("making the UDP socket: %w", err)
+	}
+	return fd, nil
 }

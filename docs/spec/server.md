@@ -850,8 +850,8 @@ listener lives until the session ends.
   `recvmsg` it refuses any message flagged `MSG_TRUNC` or `MSG_CTRUNC`;
   with `read` it refuses one that fills the whole buffer.
 - **File descriptors** travel with `SCM_RIGHTS`, on the spawner's
-  messages only. Proto and emu cannot send any (their seccomp policies
-  have no `sendmsg`). A receiver that expects none uses `read(2)`, and
+  messages only. Proto and emu cannot send any (emu's seccomp policy
+  has no `sendmsg`, and proto's allows it only on its UDP socket, §6.3). A receiver that expects none uses `read(2)`, and
   the kernel discards and closes any fds that came with the message
   [kernel ABI]; one that may get fds uses `recvmsg` and closes every fd
   of any message it refuses. A message that must carry fds and arrives
@@ -1828,6 +1828,10 @@ list of syscall names; small enough that an assembler buys nothing
      The fd number is known only after `Start`, which is why proto's
      filter is compiled after the fds are wrapped. A jump session's proto
      has no pty master (§2.12), so its filter refuses every `ioctl`.
+   - `sendmsg`, proto only: allowed only if `args[0]` is the UDP
+     socket's fd, `Params.UDP`, in a terminal session and in a jump
+     session alike. The kernel takes the fd as an `int`, so the high half
+     cannot change which socket is named [kernel ABI, `sendmsg(2)`].
    - `tgkill`, both roles: allowed only if the low 32 bits of `args[0]`
      (the tgid) equal the role's own pid, `Params.Pid`, which
      `Enter` takes from `getpid()` when it compiles the filter;
@@ -1902,16 +1906,18 @@ suspend.
 | role | adds | why |
 |---|---|---|
 | emu | nothing | it reads and writes E with `read` and `write` |
-| proto | `recvfrom`, `sendto` | the UDP socket (`ReadFromUDPAddrPort`, `WriteToUDPAddrPort`). The transport must use these two calls and not `ReadMsgUDP`/`WriteMsgUDP` without a policy change: `recvmsg` is allowed for C, `sendmsg` is not |
+| proto | `recvfrom`, `sendto` | the UDP socket (`ReadFromUDPAddrPort`, `WriteToUDPAddrPort`) |
+| | `sendmsg` (argument rule, step 4) | the UDP socket's fd only: a reply that names its source address in an `IP_PKTINFO` or `IPV6_PKTINFO` control message (§2.2), which follows from [D: Dan, 2026-12-13]. An `AF_INET` or `AF_INET6` socket carries no `SCM_RIGHTS`, so proto still cannot pass an fd. The rule checks an fd number, as the `ioctl` rule does. A compromised proto can give that number to another socket it holds (`close`, then `F_DUPFD_CLOEXEC`), but that reaches only the spawner, which closes every fd from proto (§3.1) |
 | | `shutdown` | G21: the half-close of a `direct-tcp` stream's socket on the client's FIN, as `direct-tcpip` does (`jump.md` §4.4). It acts only on fds that proto already holds, so it gives no new reach |
-| | `recvmsg` | `EmuLink` with its fd, after the sandbox is on |
+| | `recvmsg` | `EmuLink` with its fd, after the sandbox is on; the UDP socket's datagrams with their destination address (§2.2) |
 | | `getrandom` | `crypto/rand`: the credential, the handshake, rekeys, path challenges |
 | | `ioctl` (argument rule, step 4) | `TCGETS` for the echo-off bit (D12), `TIOCSWINSZ` for the window size and the repaint after a rebuild (§5.2) |
 
 Absent from both, on purpose: `socket`, `socketpair`, `connect`, `bind`,
 `listen`, `accept4`, `open`/`openat`, `execve`, `fork`/`vfork`,
 `ptrace`, `process_vm_*`, `pidfd_*`, `kill`, `io_uring_*`,
-`userfaultfd`, `keyctl`, `unshare`, `setns`, `sendmsg`, `mprotect`.
+`userfaultfd`, `keyctl`, `unshare`, `setns`, `mprotect`; `sendmsg` on
+any fd but the UDP socket's.
 The agent slice adds nothing: the spawner accepts agent connections and
 passes each to proto (§2.7, `AgentConn`), so proto never needs `accept4`,
 which S4 §5.2 had expected it to. The jump slice (G21) adds only

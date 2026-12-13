@@ -87,6 +87,16 @@ const (
 	// IoctlPTY allows ioctl(2) only on the pty master's fd, and only
 	// TCGETS (the echo-off bit, D12) and TIOCSWINSZ (the window size).
 	IoctlPTY
+	// SendmsgUDP allows sendmsg(2) only on the UDP socket's fd. A reply
+	// names its source address in a control message (server.md §2.2),
+	// which only sendmsg carries. An AF_INET or AF_INET6 socket carries
+	// no SCM_RIGHTS, so proto still cannot pass an fd. Like IoctlPTY's,
+	// the check is of an fd number, which a compromised proto could give
+	// to another socket it holds (close, then F_DUPFD_CLOEXEC). That
+	// reaches only the spawner, which closes every fd proto sends it
+	// (server.md §3.1), and a compromised proto is already the user
+	// (threat-model.md R4).
+	SendmsgUDP
 )
 
 func (r Rule) syscall() string {
@@ -99,6 +109,8 @@ func (r Rule) syscall() string {
 		return "fcntl"
 	case IoctlPTY:
 		return "ioctl"
+	case SendmsgUDP:
+		return "sendmsg"
 	}
 	return ""
 }
@@ -173,14 +185,17 @@ func PolicyFor(role Role) Policy {
 	switch role {
 	case Proto:
 		// recvfrom and sendto are the UDP socket (ReadFromUDPAddrPort,
-		// WriteToUDPAddrPort): never sendmsg, so proto can pass no fd.
-		// recvmsg is EmuLink's fd after the sandbox is on. getrandom is
+		// WriteToUDPAddrPort). recvmsg is EmuLink's fd after the sandbox
+		// is on, and the UDP socket's datagrams with their destination
+		// address. getrandom is
 		// crypto/rand: the credential, handshakes, rekeys, path challenges.
 		// shutdown is the half-close of a direct-tcp stream's socket on the
 		// client's FIN, as direct-tcpip does (G21, jump.md §4.4): it acts
 		// only on an fd proto already holds, so it gives no new reach.
 		p.Allow = append(p.Allow, "recvfrom", "sendto", "recvmsg", "getrandom", "shutdown")
-		p.Rules = append(p.Rules, IoctlPTY)
+		// sendmsg is the UDP socket's alone (SendmsgUDP): a reply leaves
+		// from the address the client sent to (server.md §2.2).
+		p.Rules = append(p.Rules, IoctlPTY, SendmsgUDP)
 	case Emu:
 		// Nothing: emu reads and writes its one socket with read and write.
 	}
@@ -341,6 +356,12 @@ func Compile(arch Arch, p Policy, action Action, params Params) ([]Instruction, 
 			a.load(argLow(1))
 			a.jeq(ioctlTCGETS, allow, "")
 			a.jeq(ioctlTIOCSWIN, allow, refuse)
+		case SendmsgUDP:
+			if params.UDP <= 0 {
+				return nil, fmt.Errorf("sandbox: policy %s needs the UDP socket's fd", p.Name)
+			}
+			a.load(argLow(0))
+			a.jeq(uint32(params.UDP), allow, refuse)
 		default:
 			return nil, fmt.Errorf("sandbox: unknown rule %d", r)
 		}

@@ -66,6 +66,7 @@ func interpret(prog []Instruction, c call) (uint32, error) {
 
 const testPid = 4242
 const testPTY = 7
+const testUDP = 9
 
 var arches = []Arch{AMD64, ARM64}
 
@@ -77,7 +78,7 @@ type checker struct {
 
 func compile(t *testing.T, arch Arch, role Role, action Action) checker {
 	t.Helper()
-	prog, err := Compile(arch, PolicyFor(role), action, Params{PTY: testPTY, Pid: testPid})
+	prog, err := Compile(arch, PolicyFor(role), action, Params{PTY: testPTY, UDP: testUDP, Pid: testPid})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,6 +231,23 @@ func TestIoctlOnlyOnThePTYMasterAndOnlyTCGETSOrTIOCSWINSZ(t *testing.T) {
 	}
 }
 
+func TestSendmsgOnlyOnTheUDPSocket(t *testing.T) {
+	for _, arch := range arches {
+		for _, action := range []Action{Kill, Errno} {
+			c := compile(t, arch, Proto, action)
+			c.expect("sendmsg", []uint64{testUDP, 0, 0}, retAllow)
+			c.expect("sendmsg", []uint64{testUDP | 0xdead00000000, 0, 0}, retAllow)
+			c.expect("sendmsg", []uint64{testUDP + 1, 0, 0}, action.ret())
+			c.expect("sendmsg", []uint64{testPTY, 0, 0}, action.ret())
+			c.expect("sendmsg", []uint64{3, testUDP, testUDP}, action.ret())
+			c.expect("sendmmsg", []uint64{testUDP}, action.ret())
+
+			e := compile(t, arch, Emu, action)
+			e.expect("sendmsg", []uint64{testUDP, 0, 0}, action.ret())
+		}
+	}
+}
+
 func TestTgkillOnlyAtTheRolesOwnPid(t *testing.T) {
 	const sigurg, sigkill = 23, 9
 	for _, arch := range arches {
@@ -275,12 +293,15 @@ func TestFcntlOnlyWithCommandsThatCannotArmASignal(t *testing.T) {
 	}
 }
 
-func TestAPolicyNeedsThePidAndForProtoThePTY(t *testing.T) {
+func TestAPolicyNeedsThePidAndForProtoThePTYAndTheUDPSocket(t *testing.T) {
 	if _, err := Compile(AMD64, PolicyFor(Emu), Kill, Params{}); err == nil {
 		t.Error("compiled tgkill's rule without a pid")
 	}
-	if _, err := Compile(AMD64, PolicyFor(Proto), Kill, Params{Pid: testPid}); err == nil {
+	if _, err := Compile(AMD64, PolicyFor(Proto), Kill, Params{UDP: testUDP, Pid: testPid}); err == nil {
 		t.Error("compiled proto's ioctl rule without the pty's fd")
+	}
+	if _, err := Compile(AMD64, PolicyFor(Proto), Kill, Params{PTY: testPTY, Pid: testPid}); err == nil {
+		t.Error("compiled proto's sendmsg rule without the UDP socket's fd")
 	}
 	if _, err := Compile(AMD64, PolicyFor(Emu), Kill, Params{Pid: testPid}); err != nil {
 		t.Errorf("emu needs no pty: %v", err)
@@ -339,8 +360,10 @@ func TestThePoliciesMatchTheSpec(t *testing.T) {
 	if fmt.Sprint(extra) != fmt.Sprint(want) {
 		t.Errorf("proto adds %v to emu's list, want %v", extra, want)
 	}
-	if !slices.Contains(proto.Rules, IoctlPTY) || slices.Contains(emu.Rules, IoctlPTY) {
-		t.Errorf("ioctl rule: proto %v, emu %v", proto.Rules, emu.Rules)
+	for _, r := range []Rule{IoctlPTY, SendmsgUDP} {
+		if !slices.Contains(proto.Rules, r) || slices.Contains(emu.Rules, r) {
+			t.Errorf("%s rule: proto %v, emu %v", r.syscall(), proto.Rules, emu.Rules)
+		}
 	}
 }
 
@@ -350,7 +373,7 @@ func TestThePoliciesMatchTheSpec(t *testing.T) {
 func TestAProtoWithNoPTYMayIoctlNothing(t *testing.T) {
 	for _, arch := range arches {
 		for _, action := range []Action{Kill, Errno} {
-			prog, err := Compile(arch, PolicyFor(Proto), action, Params{NoPTY: true, Pid: testPid})
+			prog, err := Compile(arch, PolicyFor(Proto), action, Params{NoPTY: true, UDP: testUDP, Pid: testPid})
 			if err != nil {
 				t.Fatal(err)
 			}

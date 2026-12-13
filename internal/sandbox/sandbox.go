@@ -72,6 +72,10 @@ type Params struct {
 	// (server.md §2.12). Its filter then refuses every ioctl, and PTY is
 	// not needed.
 	NoPTY bool
+	// UDP is the UDP socket's fd number, the only fd proto may sendmsg
+	// on. Needed for Proto on Linux; ignored for Emu, and on macOS, whose
+	// profile names the socket by its port.
+	UDP int
 	// UDPPort is the local port of proto's UDP socket, the only port its
 	// macOS profile lets it receive and send on. Needed for Proto on
 	// macOS; ignored for Emu, and on Linux, whose filter cannot see a

@@ -51,6 +51,8 @@ func reference(arch Arch, role Role, noPTY bool, action Action, c call) uint32 {
 			return action.ret()
 		}
 		return allowIf(low(0) == testPTY && (low(1) == ioctlTCGETS || low(1) == ioctlTIOCSWIN))
+	case "sendmsg":
+		return allowIf(role == Proto && low(0) == testUDP)
 	case "clone3":
 		return retErrno | errnoENOSYS
 	case "prctl":
@@ -71,15 +73,16 @@ func FuzzCompile(f *testing.F) {
 	f.Add(uint8(0), uint8(1), uint8(0), uint32(234), uint64(testPid), uint64(1), uint64(9), false)
 	f.Add(uint8(0), uint8(1), uint8(0), uint32(56), uint64(cloneThread), uint64(0), uint64(0), false)
 	f.Add(uint8(0), uint8(2), uint8(1), uint32(16), uint64(testPTY), uint64(ioctlTCGETS), uint64(0), false)
+	f.Add(uint8(0), uint8(0), uint8(0), uint32(46), uint64(testUDP), uint64(0), uint64(0), false)
 	f.Fuzz(func(t *testing.T, archSel, roleSel, actionSel uint8, nr uint32, a0, a1, a2 uint64, foreign bool) {
 		arch := arches[int(archSel)%len(arches)]
 		// The third is a jump session's proto, with no pty.
 		role := []Role{Proto, Emu, Proto}[int(roleSel)%3]
 		noPTY := int(roleSel)%3 == 2
 		action := []Action{Kill, Errno, Log}[int(actionSel)%3]
-		params := Params{PTY: testPTY, Pid: testPid}
+		params := Params{PTY: testPTY, UDP: testUDP, Pid: testPid}
 		if noPTY {
-			params = Params{NoPTY: true, Pid: testPid}
+			params = Params{NoPTY: true, UDP: testUDP, Pid: testPid}
 		}
 		prog, err := Compile(arch, PolicyFor(role), action, params)
 		if err != nil {

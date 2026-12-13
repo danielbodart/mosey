@@ -251,7 +251,11 @@ func childPTY() error {
 	if err != nil {
 		return err
 	}
-	if err := Enter(Proto, Errno, Params{PTY: master}, nil); err != nil {
+	udp, err := unix.Socket(unix.AF_INET, unix.SOCK_DGRAM|unix.SOCK_CLOEXEC, 0)
+	if err != nil {
+		return err
+	}
+	if err := Enter(Proto, Errno, Params{PTY: master, UDP: udp}, nil); err != nil {
 		return err
 	}
 	if err := unix.IoctlSetWinsize(master, unix.TIOCSWINSZ, &unix.Winsize{Col: 132, Row: 43}); err != nil {

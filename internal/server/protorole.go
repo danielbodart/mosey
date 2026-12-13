@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"syscall"
 	"time"
 
 	"github.com/danielbodart/mosey/internal/bootstrap"
@@ -81,12 +82,7 @@ func RunProto(ctx context.Context, ipcFD *os.File, log *slog.Logger, action sand
 		raw.Control(func(fd uintptr) { ptyFD = int(fd) })
 	}
 
-	// The macOS profile names the UDP socket's own port, read from the
-	// socket, not from Start (server.md §10).
-	var udpPort int
-	if a, ok := pc.LocalAddr().(*net.UDPAddr); ok {
-		udpPort = a.Port
-	}
+	udpPort, udpFD := sessionSocket(pc)
 
 	// main measured the host name before the sandbox, which may not let
 	// os.Hostname read /proc (screen.md §4.10). It does not change while
@@ -98,7 +94,7 @@ func RunProto(ctx context.Context, ipcFD *os.File, log *slog.Logger, action sand
 
 	warn := func(w string) { log.Warn(w) }
 	settleLazyInit()
-	params := sandbox.Params{PTY: ptyFD, UDPPort: udpPort}
+	params := sandbox.Params{PTY: ptyFD, UDP: udpFD, UDPPort: udpPort}
 	if err := sandbox.Enter(sandbox.Proto, action, params, warn); err != nil {
 		return fmt.Errorf("entering the sandbox: %w", err)
 	}
@@ -371,6 +367,21 @@ var _ = [1]struct{}{}[ipc.MaxCols-screen.MaxCols]
 var _ = [1]struct{}{}[ipc.MaxRows-screen.MaxRows]
 var _ = [1]struct{}{}[ipc.MaxScrollbackCells/10-emu.DefaultScrollbackCells]
 
+// sessionSocket is the UDP socket's local port, which the macOS profile
+// names (read from the socket, not from Start: server.md §10), and its fd
+// number, the only fd the Linux filter lets proto sendmsg on (§6.3).
+func sessionSocket(pc net.PacketConn) (port, fd int) {
+	if a, ok := pc.LocalAddr().(*net.UDPAddr); ok {
+		port = a.Port
+	}
+	if sc, ok := pc.(syscall.Conn); ok {
+		if raw, err := sc.SyscallConn(); err == nil {
+			raw.Control(func(f uintptr) { fd = int(f) })
+		}
+	}
+	return port, fd
+}
+
 // runJumpProto is proto for a jump session (server.md §2.12): the UDP
 // socket alone, no emu link, no pty and no SSP. It mints the credential
 // and serves direct-tcp and direct-udp through the spawner's forward
@@ -383,13 +394,10 @@ func runJumpProto(ctx context.Context, ctl *ipc.Conn, start ipc.Start, log *slog
 	if err != nil {
 		return fmt.Errorf("wrapping the UDP socket: %w", err)
 	}
-	var udpPort int
-	if a, ok := pc.LocalAddr().(*net.UDPAddr); ok {
-		udpPort = a.Port
-	}
+	udpPort, udpFD := sessionSocket(pc)
 	settleLazyInit()
 	// No pty, so no fd it may ioctl (sandbox.Params.NoPTY).
-	params := sandbox.Params{NoPTY: true, UDPPort: udpPort}
+	params := sandbox.Params{NoPTY: true, UDP: udpFD, UDPPort: udpPort}
 	if err := sandbox.Enter(sandbox.Proto, action, params, func(w string) { log.Warn(w) }); err != nil {
 		return fmt.Errorf("entering the sandbox: %w", err)
 	}

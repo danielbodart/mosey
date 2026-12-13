@@ -810,6 +810,12 @@ code execution (R4).
   - **Requirement on `server.md`:** proto's `ioctl` is argument-filtered
     to exactly `TIOCSWINSZ` (window size) and `TCGETS` (the echo-off bit,
     D12) on the fd of the pty master. Nothing else.
+  - **Requirement on `server.md`:** proto's `sendmsg` is argument-filtered
+    to the fd of its UDP socket. A reply names its source address in a
+    control message (`server.md` §2.2), and only `sendmsg` carries one.
+    An IP socket carries no `SCM_RIGHTS`, so proto passes no fd. A
+    compromised proto can move another socket to that fd number, but
+    the spawner closes every fd that proto sends (`server.md` §3.1, §6.3).
 - **No signals out of the sandbox, on any kernel.**
   - The runtime set contains `tgkill` and `fcntl`. Without a filter,
     either one reaches other processes of the same uid.
