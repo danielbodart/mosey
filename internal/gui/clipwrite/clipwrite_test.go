@@ -104,25 +104,35 @@ func TestBytesThatAreNotUTF8BecomeReplacementCharacters(t *testing.T) {
 }
 
 // Whatever the program sends, the text is UTF-8, never over the limit,
-// and only a rise of the count writes.
+// and only a rise of the count writes. UTF-8 data is written as it is,
+// byte for byte, and a grid whose count does not rise again writes
+// nothing more.
 func FuzzTake(f *testing.F) {
-	f.Add(uint64(0), uint64(1), []byte("hello"), true)
-	f.Add(uint64(3), uint64(2), []byte("\xff\xfe"), true)
-	f.Add(uint64(1), uint64(2), []byte{}, false)
-	f.Fuzz(func(t *testing.T, first, next uint64, data []byte, shown bool) {
+	f.Add(uint64(0), uint64(1), uint64(1), []byte("hello"), true)
+	f.Add(uint64(3), uint64(2), uint64(4), []byte("\xff\xfe"), true)
+	f.Add(uint64(1), uint64(2), uint64(0), []byte{}, false)
+	f.Fuzz(func(t *testing.T, first, next, again uint64, data []byte, shown bool) {
 		var w clipwrite.Writes
 		if _, ok := w.Take(screen.Clipboard{Seq: first}, true); ok {
 			t.Fatal("the first grid wrote")
 		}
 		got, ok := w.Take(screen.Clipboard{Seq: next, Data: data}, shown)
-		if want := next > first && shown && len(data) <= screen.MaxClipboard; ok != want {
-			t.Fatalf("wrote %v, want %v", ok, want)
+		if ok && (next <= first || !shown || len(data) > screen.MaxClipboard) {
+			t.Fatalf("wrote with the count %d after %d, shown %v, %d bytes", next, first, shown, len(data))
+		}
+		if !ok && next > first && shown && len(data) <= screen.MaxClipboard {
+			t.Fatal("a new write that fits was not made")
 		}
 		if !utf8.ValidString(got) {
 			t.Fatalf("%q is not UTF-8", got)
 		}
-		if ok && len(data) > 0 && len(got) == 0 {
-			t.Fatal("data became nothing")
+		if ok && utf8.Valid(data) && got != string(data) {
+			t.Fatalf("UTF-8 data %q was written as %q", data, got)
+		}
+		if again <= next {
+			if got, ok := w.Take(screen.Clipboard{Seq: again, Data: data}, true); ok {
+				t.Fatalf("the count %d after %d wrote %q", again, next, got)
+			}
 		}
 	})
 }
