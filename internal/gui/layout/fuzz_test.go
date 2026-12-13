@@ -83,6 +83,9 @@ func FuzzParse(f *testing.F) {
 			if !IsLocalAction(k.Action.Name) {
 				t.Fatalf("%s binds %q, not a local action", k.Key, k.Action.Name)
 			}
+			if !Reachable(k.Key) {
+				t.Fatalf("%s is accepted, but no press gives it", k.Key)
+			}
 			if d, a := l.Route(k.Key, remote, true); d != ToLocal || a.Name != k.Action.Name {
 				t.Fatalf("%s routes to %v %q, not to its local action %q", k.Key, d, a.Name, k.Action.Name)
 			}

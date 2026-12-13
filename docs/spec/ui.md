@@ -1529,7 +1529,11 @@ the `description` of `Button.action` and `List.children` in
   Shift. A binding of Shift with such a character never matches [D:
   Claude, 2026-12-13, Dan's standing call: it keeps today's zoom keys,
   which take Ctrl+plus with Shift down, and each press has one name].
-  Caps Lock and Num Lock are states, not held keys, so they change no
+  `layout.Parse` refuses such a binding in the local layout. moseygui
+  logs a surface's such binding once for each surface and layout
+  (`surface key binding id= key= never acts`) [D: Claude, 2026-12-13,
+  Dan's standing call: a binding that never acts shows, at load or in
+  the log, not without a word]. Caps Lock and Num Lock are states, not held keys, so they change no
   binding. macOS's Command counts as `Super`.
 - **In the local layout,** the actions come from a fixed set of local
   actions, and they are checked first [G20 (9)]. The set:
@@ -1580,6 +1584,8 @@ the `description` of `Button.action` and `List.children` in
   moseygui drops such a binding when it draws the surface, and logs it
   once for each surface and layout (`surface key binding id= key=
   dropped`). The check is at draw time, because the layout can change.
+  An update of the surface's data does not log it again: only a change
+  of the layout or of the dropped bindings does.
 - **No surface gets keys without the focus** [G20 (9)]. The focus goes
   into a surface only by a user's act: a pointer press in it (not in
   the `UIClickDelay` of §11), or `focusNext` and `focusPrevious`. After

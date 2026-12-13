@@ -165,6 +165,32 @@ func TestALayoutThatNamesAnActionOutsideTheLocalSetIsRefused(t *testing.T) {
 	}
 }
 
+// ui.md §12: a single character that is not a letter holds its Shift, so
+// no press gives Shift with it. Every name that KeyName gives is
+// reachable, and the local layout refuses a binding that is not.
+func TestABindingOfShiftWithACharacterThatHoldsItIsUnreachableAndTheLayoutRefusesIt(t *testing.T) {
+	for k, want := range map[string]bool{
+		"Ctrl+Shift+=": false, "Shift+1": false, "Ctrl+Shift++": false, "Shift++": false,
+		"Ctrl++": true, "+": true, "Ctrl+Shift+N": true, "Shift+PageUp": true,
+		"Ctrl+Shift+Tab": true, "Ctrl+=": true, "Shift+Space": true,
+	} {
+		if got := Reachable(k); got != want {
+			t.Errorf("Reachable(%q) = %v; want %v", k, got, want)
+		}
+	}
+	for _, m := range []Mods{0, Shift, Ctrl | Shift, Ctrl | Shift | Alt | Super} {
+		for _, name := range []string{"=", "+", "1", "N", "Tab", "Space"} {
+			if k, ok := KeyName(m, name); ok && !Reachable(k) {
+				t.Errorf("KeyName gives %q, which Reachable refuses", k)
+			}
+		}
+	}
+	file := create(`"mosey_keys":{"Ctrl+Shift+=":{"event":{"name":"zoomIn"}}}`, terminal("root"))
+	if _, err := Parse(strings.NewReader(file)); !errors.Is(err, errLayout) {
+		t.Errorf("a binding that no press gives is accepted: %v", err)
+	}
+}
+
 // ui.md §12: focusNext goes from the terminal through each surface in the
 // order that the last frame drew them, and round to the terminal again;
 // focusPrevious goes the other way. It needs no click delay.

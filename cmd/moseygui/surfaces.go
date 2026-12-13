@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image/color"
 	"log"
+	"slices"
 
 	"gioui.org/font"
 	"gioui.org/layout"
@@ -84,10 +85,15 @@ type uiWidgets struct {
 	// the end of the frame.
 	trees    map[*a2ui.Surface]*uiview.Node
 	builtNow map[*a2ui.Surface]bool
-	// keysFor is the layout that each shown surface's bindings were
-	// checked against last (tree), so that a dropped binding is logged
-	// once, and again when the layout changes. It goes with trees.
-	keysFor map[*a2ui.Surface]*uilayout.Layout
+	// drawn is each shown surface as the last frame drew it, by seq, and
+	// what tree logged of its bindings. A key resolves its action from
+	// it, so from the data that the user sees (routeKey). It is keyed by
+	// seq, not by the surface, because each update gives a new surface:
+	// a dropped binding is logged once for each surface and layout
+	// (ui.md §12), not again at each update of the surface's data.
+	// drawnNow marks those this frame drew.
+	drawn    map[uint64]drawnSurface
+	drawnNow map[uint64]bool
 	// focus is the keyboard focus in the window and the click delay
 	// (ui.md §11, §12). logged is the focus that the key log showed last.
 	focus  uilayout.Focus
@@ -104,8 +110,23 @@ func newUIWidgets() uiWidgets {
 		buttons:  map[nodeKey]string{},
 		trees:    map[*a2ui.Surface]*uiview.Node{},
 		builtNow: map[*a2ui.Surface]bool{},
-		keysFor:  map[*a2ui.Surface]*uilayout.Layout{},
+		drawn:    map[uint64]drawnSurface{},
+		drawnNow: map[uint64]bool{},
 	}
+}
+
+// drawnSurface is one surface as the last frame drew it (uiWidgets.drawn).
+type drawnSurface struct {
+	s *a2ui.Surface
+	// lay is the layout that the bindings of s were checked against
+	// last, and keyLog is what that check logged.
+	lay    *uilayout.Layout
+	keyLog []string
+}
+
+// drawnSurface is the surface seq as the last frame drew it, or nil.
+func (d *uiWidgets) drawnSurface(seq uint64) *a2ui.Surface {
+	return d.drawn[seq].s
 }
 
 // uiDraw is the UI's part of the session's window that only its event
@@ -135,17 +156,24 @@ func newUIDraw() uiDraw {
 // tree is s's tree, built when s first shows. The rows past
 // view.MaxNodes do not show, and the log says so once (ui.md §7.3). It
 // also logs each binding of s that lay uses, which s cannot have: the
-// keys drop it (uilayout.Route). The check is when the surface is drawn,
-// because the layout can change (ui.md §12).
+// keys drop it (uilayout.Route), and each binding that no press gives.
+// The check is when the surface is drawn, because the layout can change
+// (ui.md §12). It logs once for each surface and layout: again when the
+// layout or the logged bindings change, not at each update of the data.
 func (d *uiWidgets) tree(s *a2ui.Surface, lay *uilayout.Layout) *uiview.Node {
 	d.builtNow[s] = true
-	if lay != nil && d.keysFor[s] != lay {
-		d.keysFor[s] = lay
-		_, dropped := lay.SurfaceKeys(s)
-		for _, k := range dropped {
-			uilogf("surface key binding id=%d key=%s dropped: the layout uses it", s.Seq, k)
+	d.drawnNow[s.Seq] = true
+	prev := d.drawn[s.Seq]
+	cur := drawnSurface{s: s, lay: lay, keyLog: prev.keyLog}
+	if lay != nil && (prev.s != s || prev.lay != lay) {
+		cur.keyLog = keyLog(s, lay)
+		if prev.lay != lay || !slices.Equal(cur.keyLog, prev.keyLog) {
+			for _, line := range cur.keyLog {
+				uilogf("%s", line)
+			}
 		}
 	}
+	d.drawn[s.Seq] = cur
 	root, ok := d.trees[s]
 	if !ok {
 		var full bool
@@ -156,6 +184,23 @@ func (d *uiWidgets) tree(s *a2ui.Surface, lay *uilayout.Layout) *uiview.Node {
 		d.trees[s] = root
 	}
 	return root
+}
+
+// keyLog is what the log says of the bindings of s under lay, a line
+// for each: a binding of a key that the layout uses, which the keys
+// drop, and a binding that no press gives (uilayout.Reachable).
+func keyLog(s *a2ui.Surface, lay *uilayout.Layout) []string {
+	var lines []string
+	_, dropped := lay.SurfaceKeys(s)
+	for _, k := range dropped {
+		lines = append(lines, fmt.Sprintf("surface key binding id=%d key=%s dropped: the layout uses it", s.Seq, k))
+	}
+	for _, k := range s.Keys {
+		if !uilayout.Reachable(k.Key) {
+			lines = append(lines, fmt.Sprintf("surface key binding id=%d key=%s never acts: no press gives it", s.Seq, k.Key))
+		}
+	}
+	return lines
 }
 
 // tag is the surface seq's press tag.
@@ -193,7 +238,8 @@ func (d *uiWidgets) endFrame(gtx layout.Context, placed []placedAt, window strin
 	dropUnused(d.tags, d.tagged)
 	clear(d.tagged)
 	dropUnused(d.trees, d.builtNow)
-	dropUnused(d.keysFor, d.builtNow)
+	dropUnused(d.drawn, d.drawnNow)
+	clear(d.drawnNow)
 	clear(d.builtNow)
 }
 

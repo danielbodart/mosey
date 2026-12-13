@@ -208,7 +208,7 @@ func (sw *surfaceWin) frame(gtx layout.Context) {
 	defer area.Pop()
 	event.Op(gtx.Ops, &sw.tag)
 	gtx.Execute(key.FocusCmd{Tag: &sw.tag})
-	sw.keys(gtx, lay, s)
+	sw.keys(gtx, lay)
 	sw.entered(gtx)
 	if closing || s == nil {
 		return
@@ -258,7 +258,7 @@ func (sw *surfaceWin) entered(gtx layout.Context) {
 // component, so a surface takes no other key, and without the focus it
 // may take none. The key itself is not logged: it may be a password that
 // the user typed for the terminal.
-func (sw *surfaceWin) keys(gtx layout.Context, lay *uilayout.Layout, s *a2ui.Surface) {
+func (sw *surfaceWin) keys(gtx layout.Context, lay *uilayout.Layout) {
 	all := key.ModCtrl | key.ModAlt | key.ModShift | key.ModSuper | key.ModCommand
 	for {
 		ev, ok := gtx.Event(
@@ -278,15 +278,17 @@ func (sw *surfaceWin) keys(gtx layout.Context, lay *uilayout.Layout, s *a2ui.Sur
 				delete(sw.held, e.Name)
 				continue
 			}
+			// The surface that the last frame drew, so that the action
+			// resolves from the data that the user sees (routeKey).
 			var focused *a2ui.Surface
 			if sw.wd.focus.At() == sw.seq {
-				focused = s
+				focused = sw.wd.drawnSurface(sw.seq)
 			}
 			if d, a := lay.Route(wireKey(e), focused, false); d == uilayout.ToSurface {
 				// A held key sends its action once (keymap.go).
 				if !sw.held[e.Name] {
 					sw.held[e.Name] = true
-					sendKeyAction(sw.parent.uiDraw.presses, s, a)
+					sendKeyAction(sw.parent.uiDraw.presses, focused, a)
 				}
 				continue
 			}

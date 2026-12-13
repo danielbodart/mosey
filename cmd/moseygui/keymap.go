@@ -64,15 +64,17 @@ func wireKey(e key.Event) string {
 // takes it: a local action of the layout, or an action of the surface
 // with the focus. It says whether it took the key. A key that it does
 // not take goes on: to the surface's drop, the search or the terminal
-// (input).
+// (input). The focused surface is the one that the last frame drew, not
+// the newest state, so that its action resolves from the data that the
+// user sees, as a Button's does.
 func (w *window) routeKey(e key.Event) bool {
 	w.mu.Lock()
 	lay := w.ui.lay
-	var focused *a2ui.Surface
-	if seq := w.uiDraw.focus.At(); seq != uilayout.NoSurface && w.ui.surfaces != nil {
-		focused, _ = w.ui.surfaces.Get(seq)
-	}
 	w.mu.Unlock()
+	var focused *a2ui.Surface
+	if seq := w.uiDraw.focus.At(); seq != uilayout.NoSurface {
+		focused = w.uiDraw.drawnSurface(seq)
+	}
 	d, a := lay.Route(wireKey(e), focused, true)
 	switch d {
 	case uilayout.ToLocal:

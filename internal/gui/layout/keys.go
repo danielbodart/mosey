@@ -42,9 +42,13 @@ func IsLocalAction(name string) bool { return localActions[name] }
 // standing call: a mistake shows at load, in the white bar, not at the
 // first press]. Every Button counts, not only the ones that root
 // reaches: the check is cheap, and a later update can make root reach
-// one.
+// one. A key that no press gives (Reachable) is refused for the same
+// reason: the binding would never act.
 func checkLocalActions(s *a2ui.Surface) error {
 	for _, k := range s.Keys {
+		if !Reachable(k.Key) {
+			return fmt.Errorf("%w: mosey_keys binds %s, which no press gives: the character already holds its Shift", errLayout, k.Key)
+		}
 		if !IsLocalAction(k.Action.Name) {
 			return fmt.Errorf("%w: mosey_keys binds %s to %q, which is not a local action", errLayout, k.Key, k.Action.Name)
 		}
@@ -103,6 +107,20 @@ func KeyName(m Mods, name string) (string, bool) {
 		return "", false
 	}
 	return k, true
+}
+
+// Reachable says whether some press gives the wire name k (KeyName):
+// not Shift with a single character that is not a letter, because such a
+// character already holds its Shift (ui.md §12).
+func Reachable(k string) bool {
+	name := k
+	if strings.HasSuffix(k, "++") || k == "+" {
+		name = "+"
+	} else if i := strings.LastIndexByte(k, '+'); i >= 0 {
+		name = k[i+1:]
+	}
+	shift := strings.HasPrefix(k, "Shift+") || strings.Contains(k, "+Shift+")
+	return !shift || len(name) != 1 || name[0] >= 'A' && name[0] <= 'Z'
 }
 
 // LocalKey is the local action that the layout binds to the key k, a
