@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"image"
-	"image/color"
 	"math"
 
 	"gioui.org/f32"
@@ -84,33 +83,11 @@ func (w *window) draw(gtx layout.Context, v view) {
 	w.drawMenu(gtx)
 }
 
-// cellStyle is what drawing needs of a cell's style. It is comparable, so
-// that neighbouring cells of one style join into one run.
-type cellStyle struct {
-	fg, bg       color.NRGBA
-	bold, italic bool
-	underline    bool
-}
+// cellStyle is what drawing needs of a cell's style (theme.Cell, which
+// keeps RGB colours as they are).
+type cellStyle = theme.Cell
 
-func styleOf(th *theme.Theme, s screen.Style) cellStyle {
-	st := cellStyle{
-		fg:        th.Resolve(s.Fg, th.Foreground),
-		bg:        th.Resolve(s.Bg, th.Background),
-		bold:      s.Attrs&screen.Bold != 0,
-		italic:    s.Attrs&screen.Italic != 0,
-		underline: s.Attrs&(screen.Underlined|screen.DoubleUnderline|screen.CurlyUnderline) != 0,
-	}
-	if s.Attrs&screen.Reverse != 0 {
-		st.fg, st.bg = st.bg, st.fg
-	}
-	if s.Attrs&screen.Faint != 0 {
-		st.fg.A = 0xa0
-	}
-	if s.Attrs&screen.Invisible != 0 {
-		st.fg = st.bg
-	}
-	return st
-}
+func styleOf(th *theme.Theme, s screen.Style) cellStyle { return th.Cell(s) }
 
 // run is a stretch of one row in one style, drawn as one string.
 type run struct {
@@ -152,10 +129,10 @@ func (w *window) drawCells(gtx layout.Context, v view) {
 			}
 			st := styleOf(v.th, c.Style)
 			if v.sel && v.span.Contains(selection.Pos{Row: n, Col: x}) {
-				st.bg = v.th.Selection
+				st.Bg = v.th.Selection
 			}
 			if v.found && v.match.Row == n && x >= v.match.Start && x < v.match.End {
-				st.fg, st.bg = v.th.Background, v.th.Match
+				st.Fg, st.Bg = v.th.Background, v.th.Match
 			}
 			s := c.Text
 			if s == "" {
@@ -170,14 +147,14 @@ func (w *window) drawCells(gtx layout.Context, v view) {
 			runs = append(runs, run{x: x, w: max(int(c.Width), 1), style: st, text: []byte(s)})
 		}
 		for _, r := range runs {
-			if r.style.bg != v.th.Background {
-				paint.FillShape(gtx.Ops, r.style.bg, clip.Rect(w.cells(r.x, y, r.w)).Op())
+			if r.style.Bg != v.th.Background {
+				paint.FillShape(gtx.Ops, r.style.Bg, clip.Rect(w.cells(r.x, y, r.w)).Op())
 			}
-			if r.style.underline {
+			if r.style.Underline {
 				rect := w.cells(r.x, y, r.w)
 				rect.Min.Y = rect.Max.Y - 2
 				rect.Max.Y--
-				paint.FillShape(gtx.Ops, r.style.fg, clip.Rect(rect).Op())
+				paint.FillShape(gtx.Ops, r.style.Fg, clip.Rect(rect).Op())
 			}
 		}
 		for _, r := range runs {
@@ -214,13 +191,13 @@ func (w *window) drawText(gtx layout.Context, r run, y int) {
 func (w *window) drawTextAt(gtx layout.Context, r run, at f32.Point) {
 	defer op.Affine(f32.AffineId().Offset(at)).Push(gtx.Ops).Pop()
 	m := op.Record(gtx.Ops)
-	paint.ColorOp{Color: r.style.fg}.Add(gtx.Ops)
+	paint.ColorOp{Color: r.style.Fg}.Add(gtx.Ops)
 	material := m.Stop()
 	f := w.mono
-	if r.style.bold {
+	if r.style.Bold {
 		f.Weight = font.Bold
 	}
-	if r.style.italic {
+	if r.style.Italic {
 		f.Style = font.Italic
 	}
 	c := gtx
@@ -323,7 +300,7 @@ func (w *window) drawFind(gtx layout.Context, v view) {
 		// Draw again when the word must go.
 		gtx.Execute(op.InvalidateCmd{At: v.wrapUntil})
 	}
-	st := cellStyle{fg: v.th.Foreground, bg: v.th.Selection}
-	paint.FillShape(gtx.Ops, st.bg, clip.Rect(w.cells(0, y, cols)).Op())
+	st := cellStyle{Fg: v.th.Foreground, Bg: v.th.Selection}
+	paint.FillShape(gtx.Ops, st.Bg, clip.Rect(w.cells(0, y, cols)).Op())
 	w.drawText(gtx, run{x: 0, w: cols, style: st, text: []byte(bar)}, y)
 }

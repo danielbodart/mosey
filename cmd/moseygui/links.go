@@ -231,9 +231,9 @@ func (w *window) drawLinkBar(gtx layout.Context, v view) {
 		y = 0
 	}
 	text := " " + links.Status(v.link.URL, max(cols-2, 0)) + " "
-	st := cellStyle{fg: v.th.Foreground, bg: v.th.Selection}
+	st := cellStyle{Fg: v.th.Foreground, Bg: v.th.Selection}
 	n := min(len(text), cols)
-	paint.FillShape(gtx.Ops, st.bg, clip.Rect(w.cells(0, y, n)).Op())
+	paint.FillShape(gtx.Ops, st.Bg, clip.Rect(w.cells(0, y, n)).Op())
 	w.drawText(gtx, run{x: 0, w: n, style: st, text: []byte(text[:n])}, y)
 }
 
@@ -276,8 +276,8 @@ func (w *window) drawMenu(gtx layout.Context) {
 		// The text is one cell high, in the middle of its row.
 		y := y0 + (m.Row-float32(w.cellH))/2
 		label, key := it.String(), it.Shortcut()
-		w.drawTextAt(gtx, run{w: len(label), style: cellStyle{fg: th.Foreground}, text: []byte(label)}, f32.Pt(m.LabelX(), y))
-		w.drawTextAt(gtx, run{w: len(key), style: cellStyle{fg: menuDim(th.Foreground)}, text: []byte(key)}, f32.Pt(m.ShortcutX(it), y))
+		w.drawTextAt(gtx, run{w: len(label), style: cellStyle{Fg: th.Foreground}, text: []byte(label)}, f32.Pt(m.LabelX(), y))
+		w.drawTextAt(gtx, run{w: len(key), style: cellStyle{Fg: menuDim(th.Foreground)}, text: []byte(key)}, f32.Pt(m.ShortcutX(it), y))
 	}
 }
 

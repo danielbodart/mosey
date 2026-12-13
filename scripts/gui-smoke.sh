@@ -170,6 +170,13 @@ wtype "echo hello-$n" -k Return
 waitfor "output hello-$n" line "hello-$n"
 waitfor "prompt after hello-$n" prompt
 
+# The harness starts moseygui with no COLORTERM (env -i), as a desktop
+# launcher does. The server still gives the shell COLORTERM=truecolor,
+# because its emulator keeps full RGB and moseygui draws it as it is
+# (server.md §2.5; theme.Cell's test checks the drawn colour).
+wtype "echo colorterm-\$COLORTERM" -k Return
+waitfor "the shell's COLORTERM=truecolor" line "colorterm-truecolor"
+
 # Ctrl+C. The window gets it as a key event, not as text, and moseygui's
 # own encoder makes its byte, 0x03. It stops a cat that waits on the
 # terminal. The echo shows when the shell has taken the line, and from
