@@ -19,6 +19,23 @@ func (t *Theme) Text(v string) TextStyle {
 	return t.Body
 }
 
+// MaxTextPx is the largest text size, in pixels, that moseygui draws
+// [M: Gio's shaper keeps a glyph's size in 16 bits of 26.6 fixed point,
+// so it panics at 1024 px or more; 1000 leaves room for its rounding].
+// A font size token can be up to MaxDimension sp, and the display scale
+// multiplies it, so no bound on the file alone keeps it under the limit.
+const MaxTextPx = 1000
+
+// SizeSp is s's size in sp, held to MaxTextPx at pxPerSp pixels to the
+// sp, so a large size in a theme file draws large, not as a crash
+// (ui.md §7.2).
+func (s TextStyle) SizeSp(pxPerSp float32) float32 {
+	if pxPerSp > 0 && float64(pxPerSp)*s.Size > MaxTextPx {
+		return MaxTextPx / pxPerSp
+	}
+	return float32(s.Size)
+}
+
 // ButtonStyle is the look of a Button: its fill, with A = 0 for none,
 // and the colour of the text in it.
 type ButtonStyle struct {

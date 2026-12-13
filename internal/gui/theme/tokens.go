@@ -23,8 +23,9 @@ const (
 	// MaxTokens is the most tokens in one file [choice: the built-in
 	// theme has about 50].
 	MaxTokens = 1024
-	// MaxDepth is the most nested groups and tokens [choice: the
-	// deepest built-in token, terminal.ansi.0, is at depth 3].
+	// MaxDepth is the most nested groups, so a token's path has at most
+	// MaxDepth+1 names [choice: the deepest built-in token,
+	// terminal.ansi.0, is in 2 groups].
 	MaxDepth = 16
 	// MaxName is the longest name of a token or a group, in bytes
 	// [choice].
@@ -339,9 +340,12 @@ func readRef(s, p string) (string, error) {
 		return "", refuse("%s: %q is not a reference", p, s)
 	}
 	ref := s[1 : len(s)-1]
+	// A token sits in at most MaxDepth groups, so its path has at most
+	// MaxDepth+1 names, and a reference to any token that a file may
+	// define must be read.
 	names := strings.Split(ref, ".")
-	if len(names) > MaxDepth {
-		return "", refuse("%s: a reference deeper than %d", p, MaxDepth)
+	if len(names) > MaxDepth+1 {
+		return "", refuse("%s: a reference deeper than %d", p, MaxDepth+1)
 	}
 	for _, n := range names {
 		if err := checkName(n, []string{p}); err != nil {

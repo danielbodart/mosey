@@ -52,9 +52,10 @@ type renderer struct {
 	// because Gio gives a widget no way to learn where it is.
 	placed []placedAt
 	// on is the colour of text in the Button that is being drawn, from
-	// the button's variant (theme.Button); zero outside a Button, where
-	// text takes color.on-surface (ui.md §7.2).
-	on color.NRGBA
+	// the button's variant (theme.Button); nil outside a Button, where
+	// text takes color.on-surface (ui.md §7.2). A pointer, not a zero
+	// colour, so a button whose text colour is transparent is still one.
+	on *color.NRGBA
 	// hit says that a Button of the surface that is being drawn took a
 	// press or a click in this frame, so the press does not move the
 	// focus (ui.md §12). Surfaces do not nest, so one flag is enough.
@@ -103,8 +104,8 @@ func (r *renderer) kind(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 		return r.flex(gtx, seq, layout.Horizontal, n.Justify, n.Children)
 	case "Text":
 		c := r.f.th.OnSurface
-		if r.on != (color.NRGBA{}) {
-			c = r.on
+		if r.on != nil {
+			c = *r.on
 		}
 		return r.text(gtx, n.Text, n.Variant, c)
 	case "Button":
@@ -211,7 +212,7 @@ func (r *renderer) flex(gtx layout.Context, seq uint64, axis layout.Axis, justif
 func (r *renderer) text(gtx layout.Context, s, variant string, c color.NRGBA) layout.Dimensions {
 	ts := r.f.th.Text(variant)
 	// Gio's weights are CSS's less 400: font.Normal is 0.
-	size, weight := unit.Sp(float32(ts.Size)), font.Weight(ts.Weight-400)
+	size, weight := unit.Sp(ts.SizeSp(gtx.Metric.PxPerSp)), font.Weight(ts.Weight-400)
 	return r.inset(gtx, func(gtx layout.Context) layout.Dimensions {
 		m := op.Record(gtx.Ops)
 		paint.ColorOp{Color: c}.Add(gtx.Ops)
@@ -272,7 +273,7 @@ func (r *renderer) button(gtx layout.Context, seq uint64, n *uiview.Node) layout
 		dims := c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			m := op.Record(gtx.Ops)
 			on := r.on
-			r.on = st.Content
+			r.on = &st.Content
 			dims := r.inset(gtx, func(gtx layout.Context) layout.Dimensions {
 				return r.flex(gtx, seq, layout.Vertical, "start", n.Children)
 			})

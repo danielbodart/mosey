@@ -215,9 +215,10 @@ func TestTheBoundsAreHeld(t *testing.T) {
 	if _, err := parse(t, big); err == nil {
 		t.Error("a file over MaxFile is accepted")
 	}
-	deep := strings.Repeat(`{"g":`, MaxDepth+1) + `{"$type":"color","$value":"#ffffff"}` + strings.Repeat("}", MaxDepth+2)
-	if _, err := parse(t, deep); err == nil {
-		t.Error("a token past MaxDepth is accepted")
+	// The top object and MaxDepth+1 groups, then the token.
+	deep := strings.Repeat(`{"g":`, MaxDepth+2) + `{"$type":"color","$value":"#ffffff"}` + strings.Repeat("}", MaxDepth+2)
+	if _, err := parse(t, deep); err == nil || !strings.Contains(err.Error(), "deeper") {
+		t.Errorf("a token past MaxDepth groups gives %v, want a refusal for its depth", err)
 	}
 	var b strings.Builder
 	b.WriteString(`{"$type":"color"`)
@@ -299,5 +300,37 @@ func TestARefusalIsATypedError(t *testing.T) {
 	_, err := ParseTokens(bytes.NewReader([]byte(`{"x":1}`)))
 	if !errors.Is(err, errTheme) {
 		t.Fatalf("%v is not a theme error", err)
+	}
+}
+
+func TestTheLargestFontSizeDrawsUnderGiosLimitAtAnyScale(t *testing.T) {
+	big := TextStyle{Size: MaxDimension}
+	for _, scale := range []float32{1, 1.5, 2, 3, 4} {
+		if px := big.SizeSp(scale) * scale; px > MaxTextPx || px < MaxTextPx-1 {
+			t.Errorf("at scale %g, %g sp draws at %g px, want %d", scale, big.Size, px, MaxTextPx)
+		}
+	}
+	if got := (TextStyle{Size: 14}).SizeSp(2); got != 14 {
+		t.Errorf("14 sp at scale 2 is %g sp, want it unchanged", got)
+	}
+}
+
+func TestATokenInTheDeepestGroupCanBeReferenced(t *testing.T) {
+	// MaxDepth groups and then the token: MaxDepth+1 names in its path.
+	names := make([]string, MaxDepth+1)
+	for i := range names {
+		names[i] = "g" + strconv.Itoa(i)
+	}
+	var b strings.Builder
+	b.WriteString(`{"$type":"color",`)
+	for _, n := range names {
+		b.WriteString(`"` + n + `":{`)
+	}
+	b.WriteString(`"$value":"#123456"`)
+	b.WriteString(strings.Repeat("}", len(names)))
+	b.WriteString(`,"color":{"primary":{"$value":"{` + strings.Join(names, ".") + `}"}}}`)
+	th := mustParse(t, b.String())
+	if got := th.Primary; got != (color.NRGBA{0x12, 0x34, 0x56, 0xff}) {
+		t.Errorf("color.primary = %v, want the deepest token's #123456", got)
 	}
 }

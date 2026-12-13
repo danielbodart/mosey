@@ -1244,6 +1244,10 @@ variant `primary` uses the button's primary tokens. The map:
     or `"0.875rem"`. A px is a Gio dp, or an sp for a font size [D:
     Claude, 2026-12-13, Dan's standing call: tools still write the
     strings, and a person types them].
+    moseygui draws text at most `MaxTextPx` pixels high, after the
+    display scale: a larger font size draws at that size [D: Claude,
+    2026-12-13, Dan's standing call: Gio's shaper panics at 1024 px,
+    and the scale is not known when the file is read].
   - A reference is the whole `$value`, `"{group.token}"`. A token that
     names another token takes its type. If the token has a type too,
     the two types must be the same.
@@ -1933,9 +1937,10 @@ values that it cites.
 | `MaxNodes` | 4096 nodes in the tree of one surface | gui/view | [choice: a list of a few hundred rows of a few components each] §7.3 |
 | `MaxThemeFile` | 65,536 B: one theme file (`theme.MaxFile`) | gui/theme | [choice: the built-in theme is about 3 KiB of JSON] §7.2 |
 | `MaxThemeTokens` | 1024 tokens in one theme file | gui/theme | [choice: the built-in theme has about 50] §7.2 |
-| `MaxThemeDepth` | 16 nested groups | gui/theme | [choice: the deepest built-in token is at depth 3] §7.2 |
+| `MaxThemeDepth` | 16 nested groups, so a token's path and a reference have at most 17 names | gui/theme | [choice: the deepest built-in token is in 2 groups] §7.2 |
 | `MaxThemeName` | 64 B: a token or group name | gui/theme | [choice] §7.2 |
 | `MaxDimension` | 1024 px | gui/theme | [choice: larger than any font size or pad that fits a window] §7.2 |
+| `MaxTextPx` | 1000 px: the largest text that moseygui draws | gui/theme | [M: Gio's shaper keeps a glyph's size in 16 bits of 26.6 fixed point and panics at 1024 px] §7.2 |
 | `MaxWeight` | 1000 | gui/view | [choice: a weight is a share, so a larger one only crowds out the others] §7.3 |
 | the presses that wait | 64 | moseygui | [choice: far more than a user clicks while the server acknowledges] §7.3 |
 
