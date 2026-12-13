@@ -9,7 +9,8 @@
 # (§3.3), a fifth the scrollback, its search and the wheel on the
 # alternate screen (§3.2), a sixth Ctrl+Shift+V, the clipboard and
 # bracketed paste (§3.3), a seventh the links and the right-click menu
-# (G15, §3.6, §3.3), then a file drop (§3.6), the title bar (§3.1),
+# (G15, §3.6, §3.3), then a file drop (§3.6), what a program asks of
+# the terminal (focus reports, §3.6), the title bar (§3.1),
 # the states that sway sets (G14), Ctrl+Shift+N (§3.6), and last the
 # window's stack through a jump host, with Ctrl+Shift+N through it
 # (jump.md §14.3, §14.4, §7.6), and a test owner's surface in combined
@@ -840,6 +841,34 @@ waitfor "prompt after drop-$n" prompt
   fail "more than one line after the output of the drop"
 rm -rf "$drop"
 drop=""
+wtype "exit" -k Return
+status=0
+wait "$gui" || status=$?
+[ "$status" -eq 0 ] || fail "moseygui ended with status $status"
+
+# What a program asks of the terminal (§3.6), in its own session: the
+# emulator advertises it, so moseygui handles it [D: Dan, 2026-12-13].
+#   - Focus reports: with mode 1004 set, the window sends CSI O when it
+#     loses the focus and CSI I when it gets it back. sway takes the
+#     focus away by a switch to an empty workspace. cat -v reads the
+#     bytes, and the line shows them as ^[[O^[[I.
+# The session ends as the drop's does: finish() fails on a lost focus.
+log="$out/moseygui-asks.log"
+start
+home=$(swaymsg -t get_workspaces | jq -r '.[] | select(.focused) | .name')
+wtype "printf '\\033[?1004h'; echo focus-on-$n; cat -v" -k Return
+waitfor "mode 1004 set" line "focus-on-$n"
+swaymsg "workspace away-$n" >/dev/null
+waitfor "the focus-out report" counted 'focus report in=false' 1
+swaymsg "workspace $home" >/dev/null
+waitfor "the focus-in report" counted 'focus report in=true' 1
+waitfor "the keys back on moseygui" ready
+wtype -k Return
+waitfor "CSI O and CSI I read by cat" line '^[[O^[[I'
+wtype -M ctrl c -m ctrl
+waitfor "prompt after cat" prompt
+wtype "printf '\\033[?1004l'; echo focus-off-$n" -k Return
+waitfor "mode 1004 reset" line "focus-off-$n"
 wtype "exit" -k Return
 status=0
 wait "$gui" || status=$?

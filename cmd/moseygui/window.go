@@ -332,6 +332,7 @@ func (w *window) loop() {
 			w.barConfig(e.Config)
 			keylogf("window focused=%v", w.focused)
 			if changed {
+				w.reportFocus()
 				// The focus makes a done mark seen (status.go).
 				w.mu.Lock()
 				w.status.focus = w.focused
@@ -368,6 +369,17 @@ func (w *window) loop() {
 			e.Frame(gtx.Ops)
 			w.countGlideFrame(laid, time.Since(start))
 		}
+	}
+}
+
+// reportFocus sends the program CSI I or CSI O for the window's new
+// focus, if the program set mode 1004 (internal/gui/keys). It does not
+// scroll the view to the bottom, as a key does: the user typed nothing.
+// The harness waits for the log line (scripts/gui-smoke.sh).
+func (w *window) reportFocus() {
+	if b := keys.Focus(w.focused, w.modes().FocusEvents); b != nil {
+		keylogf("focus report in=%v", w.focused)
+		w.keys.Push(b)
 	}
 }
 
