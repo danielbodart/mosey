@@ -216,15 +216,34 @@ func Run(ctx context.Context, o Options) error {
 	return err
 }
 
+// changesWhereHostLeads says whether the command line has an option that
+// can make the typed host lead to a machine other than the one a click on
+// the bare name reaches (ui.md §7.1, "The add"): -F, -J, or any -o, such
+// as ProxyJump, ProxyCommand or HostName. -l, -p and -i only change the
+// user, the port or the key, which the list drops as it drops them from
+// user@host:port.
+func changesWhereHostLeads(o bootstrap.SSHOptions) bool {
+	if o.Jump {
+		return true
+	}
+	for i := 0; i < len(o.Args); i += 2 {
+		switch o.Args[i] {
+		case "-F", "-J", "-o":
+			return true
+		}
+	}
+	return false
+}
+
 // recordHost adds the host that the session connected to to the hosts
 // file, which the hosts list of moseygui shows (ui.md §7.1). mosey
 // localhost is not added: localhost is always first in the list. A
-// session through a jump host from the command line is not added
-// either: its host is a name as the jump host sees it, and a click
-// would connect to it from here (ui.md §7.1). A failure is only logged:
+// session whose command line changes where the host leads is not added
+// either: a click resolves the bare name from here, with the default
+// config, and would reach another machine (ui.md §7.1). A failure is only logged:
 // the list is a convenience, and the session goes on.
 func recordHost(o Options) {
-	if o.SSH.Local() || o.SSH.Options.Jump || o.Dirs.State == "" {
+	if o.SSH.Local() || o.Dirs.State == "" || changesWhereHostLeads(o.SSH.Options) {
 		return
 	}
 	host, err := sshconfig.DestinationHost(o.SSH.Destination)

@@ -1165,11 +1165,15 @@ machine, not from a far side.
   the checks of the other files]. `FuzzParse` checks the parser.
 - **The add.** After the bootstrap of a session (the credential line is
   read), the client adds the destination's host to the file, if it is
-  not there yet. `mosey localhost` adds nothing. A session through a
-  jump host from the command line (`-J`) adds nothing: its host is a
-  name as the jump host sees it, and a click connects to it from here
+  not there yet. `mosey localhost` adds nothing. A session whose
+  command line has `-F`, `-J` or any `-o` adds nothing. These options
+  can change where the name leads (a jump host, `ProxyCommand`,
+  `HostName`, another config file). A click resolves the bare name from
+  here with the default config
   [D: Claude, 2026-12-13, Dan's standing call: the list must not hold a
-  name that leads to another machine]. The name is the host as
+  name that leads to another machine; any `-o` is refused because a
+  list of safe keys is harder to keep right]. `-l`, `-p` and `-i` do
+  not stop the add: the list drops user and port. The name is the host as
   typed, without user and port (`sshconfig.DestinationHost`), because
   the `Host` lines match that name. The new name goes last. The oldest
   names, at the top, go until the file is within its bounds. The add
@@ -1639,25 +1643,28 @@ the `description` of `Button.action` and `List.children` in
     can get no frames. For the same reason, a surface's window checks
     for its close on each event of its own loop, not only on a frame.
     - **Window identifiers** [D: Dan, 2026-12-13]. Each surface's window
-    has its own Wayland app_id: `mosey.` and its group, for example
-    `mosey.machines` for the hosts list. The user writes window
-    manager rules on it (sway's `for_window`, PaperWM's winprops), and
-    a remote owner cannot change it into another kind of window's.
-    The terminal's window keeps its app_id, `moseygui`, which has no
-    dot. The group comes from a remote owner, so `layout.AppID` keeps
-    only the bytes `a`–`z`, `0`–`9`, `.`, `_` and `-`, at most
-    `MaxGroup` of them, and drops the others. A group that gives no
-    byte, such as `""`, gives `mosey.surface` [D: Claude, 2026-12-13,
-    Dan's standing call: the simplest rule that keeps the app_id
-    readable and safe in a rule's pattern]. The title is the frame's
-    line (§13), so it stays readable. Gio sets one app_id for each
-    process, so Dan's Gio fork adds the window option `app.AppID`
-    (G14). It does nothing where the platform has no app_id.
+      has its own Wayland app_id: `mosey.` and its group, for example
+      `mosey.machines` for the hosts list. The user writes window
+      manager rules on it (sway's `for_window`, PaperWM's winprops). A
+      remote owner cannot reach the terminal's app_id. A remote surface
+      of group `machines` shares the hosts list's app_id, so a rule for
+      `mosey.machines` applies to it too; its frame still shows its
+      owner (§13).
+      The terminal's window keeps its app_id, `moseygui`, which has no
+      dot. The group comes from a remote owner, so `layout.AppID` keeps
+      only the bytes `a`–`z`, `0`–`9`, `.`, `_` and `-`, at most
+      `MaxGroup` of them, and drops the others. A group that gives no
+      byte, such as `""`, gives `mosey.surface` [D: Claude, 2026-12-13,
+      Dan's standing call: the simplest rule that keeps the app_id
+      readable and safe in a rule's pattern]. The title is the frame's
+      line (§13), so it stays readable. Gio sets one app_id for each
+      process, so Dan's Gio fork adds the window option `app.AppID`
+      (G14). It does nothing where the platform has no app_id.
   - **Placement in `separate` is the window manager's.** A Wayland
     application cannot ask the compositor for a layout or a position.
     So moseygui places no window: the app_ids above guide the user's
     rules.
-- `combined`: all surfaces are in one window. The built-in layout is a
+  - `combined`: all surfaces are in one window. The built-in layout is a
     `Row` of the `Terminal` (weight 3) and a `Column` with one
     `Surfaces` of group `""` (weight 1), with the keys of §12.
 - **Places.** The local layout places a group with a `Surfaces`
@@ -1672,7 +1679,10 @@ the `description` of `Button.action` and `List.children` in
 - **A closed window.** In `separate`, the user can close a surface's
   window. The surface is then hidden until its owner deletes it or
   creates it again [choice]. A new create gives a new seq (§4.1, §5.2),
-  so moseygui keeps the hidden seqs. moseygui sends nothing: A2UI has
+  so moseygui keeps the hidden seqs. The hosts list has no owner, so its
+  closed window stays closed for the life of the moseygui process. A
+  new moseygui shows it again [D: Claude, 2026-12-13, Dan's standing
+  call: a window that comes back after the user closed it is worse]. moseygui sends nothing: A2UI has
   no close. The user closes it as any window, with the window manager's
   key or menu: moseygui draws no close button in the frame [D: Claude,
   2026-12-13, Dan's standing call: the frame holds only facts (§13)].

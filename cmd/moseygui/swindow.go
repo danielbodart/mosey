@@ -174,7 +174,8 @@ func (sw *surfaceWin) name() string { return fmt.Sprint(sw.seq) }
 
 // ended is the window's end. When moseygui did not close it, the user
 // did: the surface stays hidden until its owner deletes it or creates it
-// again (ui.md §11).
+// again (ui.md §11). The hosts list has no owner, so it stays hidden for
+// the life of the process.
 func (sw *surfaceWin) ended() {
 	p := sw.parent
 	p.mu.Lock()
