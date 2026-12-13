@@ -503,7 +503,7 @@ reaches the client in any form. That includes:
 
 - DCS, APC, PM and SOS strings;
 - DECRQM for modes the session cannot carry to the user's terminal (mouse
-  1001, 1005, 1015, 1016; notifications 2031, 2048), answered "not
+  1001, 1005, 1015, 1016; the size notification 2048), answered "not
   recognised" so the program uses what works, and in-band resize reports
   (`CSI 48 ; … t`), never sent: SIGWINCH carries the size;
 - sixel and kitty graphics (sixel is not advertised and a kitty graphics
@@ -1974,6 +1974,8 @@ creates it at the clamped size and sets it up as follows. Each item is
   changes them after `New`, when another client attaches (G7,
   `server.md` §3.6). If the colours change while the program has mode
   2031 set, tuios tells it with `CSI ? 997 ; 1 n` or `CSI ? 997 ; 2 n`.
+  So DECRQM reports mode 2031 as tuios keeps it, set or reset: the
+  emulator offers it [D: Dan, 2026-12-13].
 - **The scrollback line cap** is `min(10000, Options.ScrollbackCells /
   cols)`, set at `New` and again on every `Resize` [D23].
 - **DECCOLM never changes the size.** `Snapshot` always produces the size

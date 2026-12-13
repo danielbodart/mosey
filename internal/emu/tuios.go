@@ -265,12 +265,15 @@ func dropAPC(r []byte) []byte {
 // session cannot carry to the user's terminal: 1001, 1005, 1015 and 1016
 // have no screen.MouseEncoding (§11 item 10), so the local terminal would
 // encode the mouse as X10 or cell SGR while the program parsed something
-// else; 2031 and 2048 are notifications, which are unsolicited and so get
-// no reply allowance from proto (server.md §4.1), and in-band resize's CSI
-// 48 t is not on its list either. A program told "not recognised" (0)
-// uses what does work; one told "supported" waits for what never comes.
+// else; 2048 is a notification of a size, which SIGWINCH carries, and
+// in-band resize's CSI 48 t is not on proto's list. A program told "not
+// recognised" (0) uses what does work; one told "supported" waits for what
+// never comes. 2031 is not here: tuios queues its CSI ? 997 notice when a
+// Recolor changes the scheme, and proto gives a Recolor an allowance of
+// one reply for it (server.md §4.1), so the emulator offers the program
+// the mode and its answer is tuios' own set or reset [D: Dan, 2026-12-13].
 var (
-	unsupportedMode = regexp.MustCompile(`\x1b\[\?(1001|1005|1015|1016|2031|2048);[0-4]\$y`)
+	unsupportedMode = regexp.MustCompile(`\x1b\[\?(1001|1005|1015|1016|2048);[0-4]\$y`)
 	inBandResize    = regexp.MustCompile(`\x1b\[48;[0-9;]*t`)
 )
 

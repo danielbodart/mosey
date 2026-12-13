@@ -352,6 +352,24 @@ func TestAChangeOfSchemeIsNoticedToAProgramThatAsked(t *testing.T) {
 	}
 }
 
+// Mode 2031 is offered: the emulator sends its notice on a Recolor, so
+// DECRQM reports it reset until the program sets it, and set after.
+func TestColourSchemeNoticesAreReportedSetAndReset(t *testing.T) {
+	e := newEmu(t, 80, 24)
+	e.Write([]byte("\x1b[?2031$p"))
+	if r := string(e.TakeReplies()); r != "\x1b[?2031;2$y" {
+		t.Fatalf("before set: %q", r)
+	}
+	e.Write([]byte("\x1b[?2031h\x1b[?2031$p"))
+	if r := string(e.TakeReplies()); r != "\x1b[?2031;1$y" {
+		t.Fatalf("after set: %q", r)
+	}
+	e.Write([]byte("\x1b[?2031l\x1b[?2031$p"))
+	if r := string(e.TakeReplies()); r != "\x1b[?2031;2$y" {
+		t.Fatalf("after reset: %q", r)
+	}
+}
+
 func TestXTVersionIsMosey(t *testing.T) {
 	e := newEmu(t, 20, 5)
 	e.Write([]byte("\x1b[>q"))
@@ -376,7 +394,7 @@ func TestAGraphicsQueryIsNotAnsweredButTheOthersAre(t *testing.T) {
 // program falls back to one that works; the others keep tuios' answer.
 func TestModesTheSessionCannotCarryAreReportedUnrecognised(t *testing.T) {
 	for mode, want := range map[string]string{
-		"1001": "0", "1005": "0", "1015": "0", "1016": "0", "2031": "0", "2048": "0",
+		"1001": "0", "1005": "0", "1015": "0", "1016": "0", "2048": "0",
 		"1006": "2", "2026": "2", "1004": "2",
 	} {
 		e := newEmu(t, 80, 24)
