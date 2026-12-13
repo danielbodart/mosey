@@ -161,10 +161,15 @@ func TestADirectoryLinkReplacedIsWatchedAtItsNewTarget(t *testing.T) {
 	if err := os.Symlink(a, link); err != nil {
 		t.Fatal(err)
 	}
-	w, _ := watchIn(t, dir)
+	// The new link is made before the watch starts, so that the rename
+	// is the only change the watch sees. Made after, its own event could
+	// give the signal that expect takes, and the write in b could then
+	// come before the watch has opened b: on macOS that write was lost,
+	// and the test waited until it timed out.
 	if err := os.Symlink(b, link+".tmp"); err != nil {
 		t.Fatal(err)
 	}
+	w, _ := watchIn(t, dir)
 	if err := os.Rename(link+".tmp", link); err != nil {
 		t.Fatal(err)
 	}
