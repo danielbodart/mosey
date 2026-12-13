@@ -11,7 +11,7 @@ import (
 // imports nothing of screen's (architecture §1): each colour is a
 // screen.Color value either way.
 func colorsToIPC(c screen.Colors) ipc.Colors {
-	out := ipc.Colors{Foreground: uint32(c.Foreground), Background: uint32(c.Background)}
+	out := ipc.Colors{Foreground: uint32(c.Foreground), Background: uint32(c.Background), Cursor: uint32(c.Cursor)}
 	for i, p := range c.Palette {
 		out.Palette[i] = uint32(p)
 	}
@@ -19,7 +19,7 @@ func colorsToIPC(c screen.Colors) ipc.Colors {
 }
 
 func colorsFromIPC(c ipc.Colors) screen.Colors {
-	out := screen.Colors{Foreground: screen.Color(c.Foreground), Background: screen.Color(c.Background)}
+	out := screen.Colors{Foreground: screen.Color(c.Foreground), Background: screen.Color(c.Background), Cursor: screen.Color(c.Cursor)}
 	for i, p := range c.Palette {
 		out.Palette[i] = screen.Color(p)
 	}

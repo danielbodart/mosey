@@ -510,7 +510,7 @@ reaches the client in any form. That includes:
   query goes unanswered, as from a terminal without graphics: the emulator
   drops every APC it would answer with, since proto refuses APC replies;
   kitty uploads that name a file are refused);
-- OSC 4/10/11 colour queries, which the emulator answers with the client's
+- OSC 4/10/11/12 colour queries, which the emulator answers with the client's
   colours from `emu.Options`;
 - OSC 9, OSC 777 and OSC 133 (a prompt mark still ends some status
   records, §4.11); and OSC 666 apart from the three
@@ -1969,8 +1969,8 @@ creates it at the clamped size and sets it up as follows. Each item is
   for as well as it can. The terminal client sets the flags in a local
   terminal with kitty support, or translates the legacy bytes of one
   without it (§8.5).
-- **Colour queries** (OSC 4/10/11) are answered from `Options.Colors`
-  (`SetReportColors`). `SetColors` (the `emu.Recolorer` interface)
+- **Colour queries** (OSC 4/10/11/12) are answered from `Options.Colors`
+  (`SetReportColors`; OSC 12 from `SetThemeColors`'s cursor). `SetColors` (the `emu.Recolorer` interface)
   changes them after `New`, when another client attaches (G7,
   `server.md` §3.6). If the colours change while the program has mode
   2031 set, tuios tells it with `CSI ? 997 ; 1 n` or `CSI ? 997 ; 2 n`.

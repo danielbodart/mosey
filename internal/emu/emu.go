@@ -56,7 +56,7 @@ type Holder interface {
 // new client's colours (G7, server.md §3.6). It is an interface of its
 // own, as Holder is, so a test fake need not have it.
 type Recolorer interface {
-	// SetColors changes the colours the emulator answers OSC 10, 11 and 4
+	// SetColors changes the colours the emulator answers OSC 10, 11, 4 and 12
 	// with. If they change while the program asked for colour-scheme
 	// notices (mode 2031), the notice is queued for TakeReplies.
 	SetColors(c screen.Colors)

@@ -991,7 +991,7 @@ Offsets and lengths in bytes.
 | 9 | 0, 4 or 16 | advertised address | §2.2; unmapped, not unspecified, no zone |
 | 9, 13 or 25 | 1216 | client public key | the X-Wing encapsulation key from the `ClientLine` [D20]; its length is `handshake`'s constant |
 | 1225, 1229 or 1241 | 1 + n | session name | its length n, 1..32, then the `sname` (`bootstrap.md` §6.2), which proto puts in every credential line it mints (§2.6 "The name") |
-| after the name | 72 | client colours | the `ClientLine`'s `colors` (`bootstrap.md` §6.2): 18 × `screen.Color`, 4 bytes each, foreground, background, then palette 0..15. Each is `DefaultColor` (not known) or a valid `screen.Color`, as in `Init`. Proto gives them to the first emu's `Init`, and keeps them with the first credential (§3.6) |
+| after the name | 76 | client colours | the `ClientLine`'s `colors` and `cursor` (`bootstrap.md` §6.2): 19 × `screen.Color`, 4 bytes each, foreground, background, palette 0..15, then the cursor. Each is `DefaultColor` (not known) or a valid `screen.Color`, as in `Init`. Proto gives them to the first emu's `Init`, and keeps them with the first credential (§3.6) |
 | after the colours | 1 + h | client host | its length h, 0..63, then the name the client claimed for its machine: the ClientLine's `host`, a `hostname` (`bootstrap.md` §6.2). 0 is none. Proto gives it to `Mint`, for the REVOKED frame (`transport.md` §8.3). Any other length, or a name that is not a `hostname`, is malformed (§3.1): both ends are this build, and the spawner sends only what `ParseClientLine` kept |
 
 Length 1300..1410. fds: exactly 2, `[0]` the UDP socket, `[1]`
@@ -1025,7 +1025,7 @@ IPC answer.
 X-Wing public key, exactly 1216 bytes (as in `Start`), then the family
 (1) and the address (0, 4 or 16) for this attach's credential line, as
 in `Start` (§2.2 "Address on an attach"), then its colours
-(72 bytes, as in `Start`), then its claimed host as in `Start` (1 + h,
+(76 bytes, as in `Start`), then its claimed host as in `Start` (1 + h,
 h 0..63). Length 1291..1370. Proto
 mints a credential for its own session id bound to that key (TTL, cap of
 2 unused per session, `transport.md` §8.1), writes that address in its
@@ -1092,16 +1092,20 @@ before in the session. The spawner answers each with exactly one
 | 9 | 4 | foreground (`screen.Color`) | a valid `screen.Color` (`screen.md`) |
 | 13 | 4 | background | as above |
 | 17 | 64 | palette: 16 × `screen.Color` | as above |
+| 81 | 4 | cursor | as above |
 
-Length 81. The colours are what emu answers OSC 10, 11 and 4 with
-(S2: fish, vim and Claude Code adapt to them). They are the newest
+Length 85. The colours are what emu answers OSC 10, 11, 4 and 12 with
+(S2: fish, vim and Claude Code adapt to them). OSC 12 gets the cursor
+colour only while the program has set none of its own with OSC 12
+[D: Dan, 2026-12-13]. They are the newest
 attached client's (G7, `bootstrap.md` §6.2 `colors`): the first
 client's for the first emu, and after a restart the colours of the
 client attached then, so a rebuilt emu answers as the old one did.
 
 **0x14 Recolor** (proto → emu): type, then the colours as in `Init`
-(foreground, background, palette 0..15, 18 × 4 bytes). Length 73. emu
-answers OSC 10, 11 and 4 with these colours from now on (G7). It is
+(foreground, background, palette 0..15, cursor, 19 × 4 bytes). Length
+77. emu answers OSC 10, 11, 4 and 12 with these colours from now on
+(G7). It is
 answered as any other request: at most one `Replies`, then the diff.
 The diff is empty, because the colours a program is told change no cell.
 The `Replies` can hold one token: tuios tells a program that asked for

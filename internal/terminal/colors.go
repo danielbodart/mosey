@@ -8,9 +8,10 @@ import (
 )
 
 // Colorer is a Terminal that can give its own colours: its default
-// foreground and background and its 16 palette colours. The client puts
-// them in the ClientLine, so the server's emulator answers a program's
-// OSC 10, 11 and 4 with what the user sees (G7, bootstrap.md §6.2.1).
+// foreground and background, its 16 palette colours and its cursor
+// colour. The client puts them in the ClientLine, so the server's
+// emulator answers a program's OSC 10, 11, 4 and 12 with what the user
+// sees (G7, bootstrap.md §6.2.1).
 //
 // A GUI's terminal knows its colours and returns them as they are. TTY
 // asks the terminal it runs in. A colour that is not known is
@@ -21,8 +22,8 @@ type Colorer interface {
 
 // The bounds of TTY's query (bootstrap.md §6.2.1).
 const (
-	// MaxColorReplies is the most bytes the query reads: the 18 answers
-	// are at most 18 × 27 bytes and a DA1 answer at most 99, so the rest
+	// MaxColorReplies is the most bytes the query reads: the 19 answers
+	// are at most 19 × 27 bytes and a DA1 answer at most 99, so the rest
 	// is room for keys the user types meanwhile [derived].
 	MaxColorReplies = 4096
 	// ColorWait is the longest the query waits for the DA1 answer. Only a
@@ -46,8 +47,8 @@ type KittyProber interface {
 	KittyKeys() bool
 }
 
-// colorQuery asks for the foreground (OSC 10), the background (OSC 11)
-// and palette 0..15 (OSC 4), one sequence each, then for the kitty
+// colorQuery asks for the foreground (OSC 10), the background (OSC 11),
+// the cursor (OSC 12) and palette 0..15 (OSC 4), one sequence each, then for the kitty
 // keyboard flags (CSI ? u), then the program-status probe (OSC 7501 ; ?),
 // then for DA1: the terminal answers in order and always answers DA1, so
 // its answer marks the end, and a terminal that knows no OSC colour query,
@@ -57,7 +58,7 @@ type KittyProber interface {
 // "Detection of support for this protocol"; G17; the Program Status
 // Protocol 0.4, "Feature detection").
 var colorQuery = func() []byte {
-	b := []byte("\x1b]10;?\x1b\\\x1b]11;?\x1b\\")
+	b := []byte("\x1b]10;?\x1b\\\x1b]11;?\x1b\\\x1b]12;?\x1b\\")
 	for i := range 16 {
 		b = append(b, "\x1b]4;"...)
 		b = appendDec(b, i)
@@ -101,7 +102,7 @@ type features struct {
 // makes it say it is not done, so the caller reads on. Once final, such a
 // tail is typed bytes.
 func parseColorReplies(b []byte, final bool) (c screen.Colors, f features, typed []byte, done bool) {
-	var set [18]bool
+	var set [19]bool
 	for i := 0; i < len(b); {
 		if b[i] != esc {
 			typed = append(typed, b[i])
@@ -255,9 +256,9 @@ func digits(b []byte) bool {
 	return len(b) > 0
 }
 
-// takeColor sets the colour an OSC 10, 11 or 4 answer names, unless an
-// earlier answer set it. Anything else is dropped.
-func takeColor(body []byte, c *screen.Colors, set *[18]bool) {
+// takeColor sets the colour an OSC 10, 11, 12 or 4 answer names, unless
+// an earlier answer set it. Anything else is dropped.
+func takeColor(body []byte, c *screen.Colors, set *[19]bool) {
 	var slot int
 	var spec []byte
 	switch {
@@ -265,6 +266,8 @@ func takeColor(body []byte, c *screen.Colors, set *[18]bool) {
 		slot, spec = 0, body[3:]
 	case bytes.HasPrefix(body, []byte("11;")):
 		slot, spec = 1, body[3:]
+	case bytes.HasPrefix(body, []byte("12;")):
+		slot, spec = 18, body[3:]
 	case bytes.HasPrefix(body, []byte("4;")):
 		idx, rest, ok := bytes.Cut(body[2:], []byte(";"))
 		i, okIdx := smallIndex(idx)
@@ -285,6 +288,8 @@ func takeColor(body []byte, c *screen.Colors, set *[18]bool) {
 		c.Foreground = col
 	case 1:
 		c.Background = col
+	case 18:
+		c.Cursor = col
 	default:
 		c.Palette[slot-2] = col
 	}

@@ -24,6 +24,9 @@ func answers(c screen.Colors, st string) string {
 	if c.Background != screen.DefaultColor {
 		b.WriteString("\x1b]11;" + rgb(c.Background) + st)
 	}
+	if c.Cursor != screen.DefaultColor {
+		b.WriteString("\x1b]12;" + rgb(c.Cursor) + st)
+	}
 	for i, p := range c.Palette {
 		if p != screen.DefaultColor {
 			fmt.Fprintf(&b, "\x1b]4;%d;%s%s", i, rgb(p), st)
@@ -33,7 +36,7 @@ func answers(c screen.Colors, st string) string {
 }
 
 func sample() screen.Colors {
-	c := screen.Colors{Foreground: screen.RGB(0xd4, 0xd4, 0xd4), Background: screen.RGB(0x1e, 0x1e, 0x1e)}
+	c := screen.Colors{Foreground: screen.RGB(0xd4, 0xd4, 0xd4), Background: screen.RGB(0x1e, 0x1e, 0x1e), Cursor: screen.RGB(0xff, 0x80, 0x0a)}
 	for i := range c.Palette {
 		c.Palette[i] = screen.RGB(uint8(i*16), 0x80, uint8(255-i))
 	}
@@ -107,7 +110,7 @@ func TestColourComponentsScaleAsXParseColorDoes(t *testing.T) {
 // Only the first answer for a colour counts, and an index outside 0..15,
 // or an OSC that is not an answer, sets nothing.
 func TestOnlyTheFirstAnswerOfTheSixteenCounts(t *testing.T) {
-	in := "\x1b]4;1;rgb:ff/00/00\x1b\\\x1b]4;1;rgb:00/ff/00\x1b\\\x1b]4;16;rgb:00/00/ff\x1b\\\x1b]4;01;rgb:00/00/ff\x1b\\\x1b]12;rgb:ff/ff/ff\x1b\\\x1b[?62c"
+	in := "\x1b]4;1;rgb:ff/00/00\x1b\\\x1b]4;1;rgb:00/ff/00\x1b\\\x1b]4;16;rgb:00/00/ff\x1b\\\x1b]4;01;rgb:00/00/ff\x1b\\\x1b]13;rgb:ff/ff/ff\x1b\\\x1b[?62c"
 	c, _, _, done := parseColorReplies([]byte(in), false)
 	want := screen.Colors{}
 	want.Palette[1] = screen.RGB(0xff, 0, 0)
@@ -116,13 +119,13 @@ func TestOnlyTheFirstAnswerOfTheSixteenCounts(t *testing.T) {
 	}
 }
 
-// The query asks for all 18 colours, one sequence each, then the kitty
+// The query asks for all 19 colours, one sequence each, then the kitty
 // keyboard flags, then the program-status probe, and DA1 last.
-func TestTheQueryAsksForEighteenColoursTheKittyFlagsProgramStatusThenDA1(t *testing.T) {
+func TestTheQueryAsksForNineteenColoursTheKittyFlagsProgramStatusThenDA1(t *testing.T) {
 	q := string(colorQuery)
-	if strings.Count(q, "\x1b]") != 19 || !strings.HasSuffix(q, "\x1b[c") ||
+	if strings.Count(q, "\x1b]") != 20 || !strings.HasSuffix(q, "\x1b[c") ||
 		!strings.HasSuffix(q, "\x1b[?u\x1b]7501;?\x1b\\\x1b[c") ||
-		!strings.Contains(q, "\x1b]4;15;?\x1b\\") || !strings.HasPrefix(q, "\x1b]10;?\x1b\\\x1b]11;?\x1b\\") {
+		!strings.Contains(q, "\x1b]4;15;?\x1b\\") || !strings.HasPrefix(q, "\x1b]10;?\x1b\\\x1b]11;?\x1b\\\x1b]12;?\x1b\\") {
 		t.Fatalf("query %q", q)
 	}
 }
@@ -142,7 +145,7 @@ func FuzzParseColorReplies(f *testing.F) {
 			if !subsequence(typed, b) {
 				t.Fatalf("typed %q is not within %q", typed, b)
 			}
-			for _, col := range append([]screen.Color{c.Foreground, c.Background}, c.Palette[:]...) {
+			for _, col := range append([]screen.Color{c.Foreground, c.Background, c.Cursor}, c.Palette[:]...) {
 				if col != screen.DefaultColor && !isRGB(col) {
 					t.Fatalf("colours %+v", c)
 				}
@@ -155,7 +158,7 @@ func FuzzParseColorReplies(f *testing.F) {
 		// answers to colours made from rgb, and after the DA1 answer.
 		keys = bytes.ReplaceAll(keys, []byte{0x1b}, nil)
 		var want screen.Colors
-		all := []*screen.Color{&want.Foreground, &want.Background}
+		all := []*screen.Color{&want.Foreground, &want.Background, &want.Cursor}
 		for i := range want.Palette {
 			all = append(all, &want.Palette[i])
 		}

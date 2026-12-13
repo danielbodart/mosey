@@ -118,6 +118,11 @@ func FuzzParseClientLine(f *testing.F) {
 	for _, v := range badColors[:4] {
 		f.Add([]byte(addField(string(MarshalClientLine(sampleClientLine())), "colors="+v)))
 	}
+	r.Colors.Cursor = screen.RGB(0xff, 0x80, 0)
+	f.Add(MarshalClientLine(r))
+	for _, v := range badCursors[:3] {
+		f.Add([]byte(addField(string(MarshalClientLine(sampleClientLine())), "cursor="+v)))
+	}
 	// A jump line, and one with each field a jump session cannot use
 	// (server.md §2.12), which the parser refuses.
 	j := sampleClientLine()
@@ -155,7 +160,7 @@ func FuzzParseClientLine(f *testing.F) {
 		if c.Colors.Known() && !referenceColors.Match(appendColors(nil, c.Colors)) || !c.Colors.Valid() {
 			t.Fatalf("accepted colours %+v", c.Colors)
 		}
-		for _, col := range append([]screen.Color{c.Colors.Foreground, c.Colors.Background}, c.Colors.Palette[:]...) {
+		for _, col := range append([]screen.Color{c.Colors.Foreground, c.Colors.Background, c.Colors.Cursor}, c.Colors.Palette[:]...) {
 			if _, _, _, rgb := col.IsRGB(); col != screen.DefaultColor && !rgb {
 				t.Fatalf("accepted colour %#x, neither RGB nor not known", col)
 			}

@@ -114,9 +114,9 @@ func TestAClientLineSurvivesARoundTrip(t *testing.T) {
 		max.Env[n] = strings.Repeat("x", 64)
 	}
 	max.Host = maxHost
-	// Every colour known is the longest colors field: 18 entries of 6 hex
-	// digits (§6.2).
-	max.Colors = screen.Colors{Foreground: screen.RGB(1, 2, 3), Background: screen.RGB(4, 5, 6)}
+	// Every colour known is the longest colors field, 18 entries of 6 hex
+	// digits, and the longest cursor field (§6.2).
+	max.Colors = screen.Colors{Foreground: screen.RGB(1, 2, 3), Background: screen.RGB(4, 5, 6), Cursor: screen.RGB(9, 10, 11)}
 	for i := range max.Colors.Palette {
 		max.Colors.Palette[i] = screen.RGB(uint8(i), 7, 8)
 	}
@@ -138,11 +138,11 @@ func TestAClientLineSurvivesARoundTrip(t *testing.T) {
 	}
 	// The longest legal line is the size §6.2 derives: the type's key is
 	// a byte longer than the command's.
-	if n := len(MarshalClientLine(max)); n != 5960 {
-		t.Errorf("longest client line is %d bytes, §6.2 says 5960", n)
+	if n := len(MarshalClientLine(max)); n != 5974 {
+		t.Errorf("longest client line is %d bytes, §6.2 says 5974", n)
 	}
-	if n := len(MarshalClientLine(maxCommand)); n != 5959 {
-		t.Errorf("longest client line with a command is %d bytes, not 5959", n)
+	if n := len(MarshalClientLine(maxCommand)); n != 5973 {
+		t.Errorf("longest client line with a command is %d bytes, not 5973", n)
 	}
 }
 

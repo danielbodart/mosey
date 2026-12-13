@@ -290,15 +290,17 @@ type Init struct {
 }
 
 // Colors are screen.Colors as IPC carries them, each a screen.Color value:
-// the attached client's foreground, background and 16 palette colours,
-// which emu answers OSC 10, 11 and 4 with (G7). 0 is not known.
+// the attached client's foreground, background, 16 palette colours and
+// cursor colour, which emu answers OSC 10, 11, 4 and 12 with (G7). 0 is
+// not known.
 type Colors struct {
 	Foreground, Background uint32
 	Palette                [16]uint32
+	Cursor                 uint32
 }
 
-// colorsSize is Colors on the wire: 18 colours of 4 bytes.
-const colorsSize = 18 * 4
+// colorsSize is Colors on the wire: 19 colours of 4 bytes.
+const colorsSize = 19 * 4
 
 // Recolor changes the colours emu answers colour queries with, when
 // another client attaches (G7, server.md §3.3).
@@ -1043,15 +1045,16 @@ func Parse(from, to Peer, b []byte) (Message, error) {
 	return nil, malformed("unknown type %#02x", t)
 }
 
-// appendColors writes c as 18 big-endian screen.Color values: the
-// foreground, the background, then palette 0..15 (server.md §3.3).
+// appendColors writes c as 19 big-endian screen.Color values: the
+// foreground, the background, palette 0..15, then the cursor (server.md
+// §3.3).
 func appendColors(b []byte, c Colors) []byte {
 	b = binary.BigEndian.AppendUint32(b, c.Foreground)
 	b = binary.BigEndian.AppendUint32(b, c.Background)
 	for _, p := range c.Palette {
 		b = binary.BigEndian.AppendUint32(b, p)
 	}
-	return b
+	return binary.BigEndian.AppendUint32(b, c.Cursor)
 }
 
 // parseColors reads appendColors' layout from the front of b and returns
@@ -1061,14 +1064,14 @@ func parseColors(b []byte, what string) (Colors, []byte, error) {
 	if len(b) < colorsSize {
 		return Colors{}, nil, malformed("%s's colours are %d bytes, not %d", what, len(b), colorsSize)
 	}
-	var all [18]uint32
+	var all [19]uint32
 	for i := range all {
 		all[i] = binary.BigEndian.Uint32(b[4*i:])
 		if !ValidColor(all[i]) {
 			return Colors{}, nil, malformed("%s colour %#08x", what, all[i])
 		}
 	}
-	return Colors{Foreground: all[0], Background: all[1], Palette: [16]uint32(all[2:])}, b[colorsSize:], nil
+	return Colors{Foreground: all[0], Background: all[1], Palette: [16]uint32(all[2:18]), Cursor: all[18]}, b[colorsSize:], nil
 }
 
 // appendHost writes a claimed host name as its length, 0 for none, and its

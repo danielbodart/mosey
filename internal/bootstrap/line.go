@@ -25,7 +25,7 @@ const (
 	// to 1 by Dan, 2026-11-17.
 	Version = 1
 	// MaxClientLine bounds the stdin line, LF included. The longest legal
-	// line is 5960 bytes (§6.2); this is the next power of two, so the
+	// line is 5974 bytes (§6.2); this is the next power of two, so the
 	// launcher's read bound is fixed and generous.
 	MaxClientLine = 8192
 	// MaxCredentialLine bounds the stdout line, LF included: at most 1853
@@ -181,7 +181,8 @@ type ClientLine struct {
 	// parser drops one, so a bad name is no name, never a refused line.
 	Host string
 	// Colors are the client terminal's foreground, background and 16
-	// palette colours (G7, §6.2.1), each an RGB colour or DefaultColor
+	// palette colours (G7, §6.2.1), in the colors field, and its cursor
+	// colour, in the cursor field; each an RGB colour or DefaultColor
 	// for one the client does not know. They only describe: Marshal
 	// writes no field when none is known, and writes a colour of another
 	// form as not known; the parser drops a field that is not §6.2's
@@ -287,7 +288,7 @@ var b64 = base64.RawURLEncoding.Strict()
 // that does not know it refuses the line rather than start a session
 // that does something else; cols, rows and env only describe the client.
 var clientSpec = lineSpec{
-	"agent": true, "attach": true, "cmd": true, "colors": false, "cols": false, "dir": true,
+	"agent": true, "attach": true, "cmd": true, "colors": false, "cols": false, "cursor": false, "dir": true,
 	"env": false, "host": false, "public": true, "rows": false, "type": true,
 }
 
@@ -309,6 +310,9 @@ func MarshalClientLine(c ClientLine) []byte {
 		w.add("colors", false, string(v))
 	}
 	w.add("cols", false, strconv.Itoa(int(c.Cols)))
+	if v := appendHexColor(nil, c.Colors.Cursor); len(v) > 0 {
+		w.add("cursor", false, string(v))
+	}
 	if c.Dir != "" {
 		w.addB64("dir", true, []byte(c.Dir))
 	}
@@ -373,6 +377,7 @@ func ParseClientLine(line []byte) (ClientLine, error) {
 	}
 	c.Host = optionalHost(&p, "host", true)
 	c.Colors = optionalColors(&p)
+	c.Colors.Cursor = optionalCursor(&p)
 	if c.Dir, err = optionalText(p, "dir", ValidDir); err != nil {
 		return ClientLine{}, err
 	}
@@ -936,19 +941,65 @@ const colorEntries = 2 + 16
 // lower-case hex, or empty for a colour that is not an RGB colour, joined
 // by commas.
 func appendColors(b []byte, c screen.Colors) []byte {
-	const digits = "0123456789abcdef"
 	all := append([]screen.Color{c.Foreground, c.Background}, c.Palette[:]...)
 	for i, col := range all {
 		if i > 0 {
 			b = append(b, ',')
 		}
-		if r, g, bl, ok := col.IsRGB(); ok {
-			for _, v := range []uint8{r, g, bl} {
-				b = append(b, digits[v>>4], digits[v&0xf])
-			}
+		b = appendHexColor(b, col)
+	}
+	return b
+}
+
+// appendHexColor writes col as rrggbb in lower-case hex, or nothing if it
+// is not an RGB colour.
+func appendHexColor(b []byte, col screen.Color) []byte {
+	const digits = "0123456789abcdef"
+	if r, g, bl, ok := col.IsRGB(); ok {
+		for _, v := range []uint8{r, g, bl} {
+			b = append(b, digits[v>>4], digits[v&0xf])
 		}
 	}
 	return b
+}
+
+// parseHexColor reads appendHexColor's rrggbb, exactly 6 lower-case hex
+// digits.
+func parseHexColor(e []byte) (screen.Color, bool) {
+	if len(e) != 6 {
+		return screen.DefaultColor, false
+	}
+	var v [3]uint8
+	for j := range 6 {
+		d := e[j]
+		var n uint8
+		switch {
+		case d >= '0' && d <= '9':
+			n = d - '0'
+		case d >= 'a' && d <= 'f':
+			n = d - 'a' + 10
+		default:
+			return screen.DefaultColor, false
+		}
+		v[j/2] = v[j/2]<<4 | n
+	}
+	return screen.RGB(v[0], v[1], v[2]), true
+}
+
+// optionalCursor reads §6.2's cursor, the client terminal's cursor
+// colour, as optionalColors reads colors: absent or not rrggbb is not
+// known, and a dropped field is cut from the stripped line
+// [D: Dan, 2026-12-13].
+func optionalCursor(p *parsed) screen.Color {
+	f, ok := p.known["cursor"]
+	if !ok {
+		return screen.DefaultColor
+	}
+	if c, ok := parseHexColor(f); ok {
+		return c
+	}
+	p.stripped = replaceField(p.stripped, "cursor", f, nil)
+	return screen.DefaultColor
 }
 
 // parseColors reads §6.2's colors value. It is false for anything else,
@@ -969,24 +1020,11 @@ func parseColors(f []byte) (screen.Colors, bool) {
 		if len(e) == 0 {
 			continue
 		}
-		if len(e) != 6 {
+		col, ok := parseHexColor(e)
+		if !ok {
 			return screen.Colors{}, false
 		}
-		var v [3]uint8
-		for j := range 6 {
-			d := e[j]
-			var n uint8
-			switch {
-			case d >= '0' && d <= '9':
-				n = d - '0'
-			case d >= 'a' && d <= 'f':
-				n = d - 'a' + 10
-			default:
-				return screen.Colors{}, false
-			}
-			v[j/2] = v[j/2]<<4 | n
-		}
-		all[i] = screen.RGB(v[0], v[1], v[2])
+		all[i] = col
 	}
 	c := screen.Colors{Foreground: all[0], Background: all[1], Palette: [16]screen.Color(all[2:])}
 	return c, c.Known()

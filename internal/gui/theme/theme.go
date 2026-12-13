@@ -316,11 +316,12 @@ func (t *Theme) Resolve(c screen.Color, def color.NRGBA) color.NRGBA {
 	return def
 }
 
-// Reported is the theme as screen colours: the foreground, the background
-// and the 16 ANSI colours, as the client reports them to the server (G7),
-// so that a program's OSC 10, 11 and 4 queries get what the window draws.
+// Reported is the theme as screen colours: the foreground, the
+// background, the 16 ANSI colours and the cursor, as the client reports
+// them to the server (G7), so that a program's OSC 10, 11, 4 and 12
+// queries get what the window draws [D: Dan, 2026-12-13].
 func (t *Theme) Reported() screen.Colors {
-	c := screen.Colors{Foreground: toScreen(t.Foreground), Background: toScreen(t.Background)}
+	c := screen.Colors{Foreground: toScreen(t.Foreground), Background: toScreen(t.Background), Cursor: toScreen(t.Cursor)}
 	for i := range c.Palette {
 		c.Palette[i] = toScreen(t.Palette[i])
 	}

@@ -100,8 +100,12 @@ func TestBadColoursAreDroppedNotFatal(t *testing.T) {
 // digits or nothing, not all empty.
 var referenceColors = regexp.MustCompile(`^(|[0-9a-f]{6})(,(|[0-9a-f]{6})){17}$`)
 
+// referenceCursor is §6.2's cursor grammar: six lower-case hex digits.
+var referenceCursor = regexp.MustCompile(`^[0-9a-f]{6}$`)
+
 // withoutBadColors is the reference's rule for a parsed line: a colors
-// field that is not the grammar, or knows no colour, is left out.
+// field that is not the grammar, or knows no colour, is left out, and so
+// is a cursor field that is not its grammar.
 func withoutBadColors(line []byte) []byte {
 	words := strings.Split(strings.TrimSuffix(string(line), "\n"), " ")
 	out := words[:0]
@@ -109,7 +113,55 @@ func withoutBadColors(line []byte) []byte {
 		if v, ok := strings.CutPrefix(w, "colors="); ok && (!referenceColors.MatchString(v) || v == strings.Repeat(",", 17)) {
 			continue
 		}
+		if v, ok := strings.CutPrefix(w, "cursor="); ok && !referenceCursor.MatchString(v) {
+			continue
+		}
 		out = append(out, w)
 	}
 	return []byte(strings.Join(out, " ") + "\n")
+}
+
+// The client's cursor colour travels in its own optional field, so a
+// server that does not know it still takes the colors field
+// (versioning.md §2) [D: Dan, 2026-12-13].
+func TestAClientLineCarriesTheClientsCursorColour(t *testing.T) {
+	c := sampleClientLine()
+	c.Colors = sampleColors()
+	c.Colors.Cursor = screen.RGB(0xff, 0x80, 0x0a)
+	line := MarshalClientLine(c)
+	if !bytes.Contains(line, []byte(" cursor=ff800a ")) {
+		t.Fatalf("%q has no cursor field", line)
+	}
+	got, err := ParseClientLine(line)
+	if err != nil || got.Colors != c.Colors {
+		t.Fatalf("%q gave %+v, %v", line, got.Colors, err)
+	}
+	c.Colors = screen.Colors{Cursor: screen.RGB(1, 2, 3)}
+	line = MarshalClientLine(c)
+	if bytes.Contains(line, []byte("colors=")) || !bytes.Contains(line, []byte(" cursor=010203 ")) {
+		t.Fatalf("a cursor alone: %q", line)
+	}
+	c.Colors.Cursor = screen.Palette(3) // not RGB: not known
+	if line = MarshalClientLine(c); bytes.Contains(line, []byte("cursor=")) {
+		t.Fatalf("a cursor not known: %q", line)
+	}
+}
+
+// badCursors are cursor values the shared grammar lets through but §6.2's
+// cursor is not.
+var badCursors = []string{"FF800A", "ff800", "ff800a0", "gg800a", "#ff800a", "ff800a,", "rgb:ffff/8080/0a0a"}
+
+// A cursor that is not the grammar is dropped, never fatal, as colors is.
+func TestABadCursorColourIsDroppedNotFatal(t *testing.T) {
+	want := MarshalClientLine(sampleClientLine())
+	for _, v := range badCursors {
+		got, err := ParseClientLine([]byte(addField(string(want), "cursor="+v)))
+		if err != nil {
+			t.Errorf("cursor %q refused the line: %v", v, err)
+			continue
+		}
+		if got.Colors.Cursor != screen.DefaultColor || !bytes.Equal(MarshalClientLine(got), want) {
+			t.Errorf("cursor %q gave %#x, which marshals to %q", v, got.Colors.Cursor, MarshalClientLine(got))
+		}
+	}
 }

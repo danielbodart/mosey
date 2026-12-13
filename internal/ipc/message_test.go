@@ -21,7 +21,7 @@ func examples() []Message {
 	for i := range pal {
 		pal[i] = 1<<24 | uint32(i)
 	}
-	colors := Colors{Foreground: 2<<24 | 0xffffff, Background: 1<<24 | 255, Palette: pal}
+	colors := Colors{Foreground: 2<<24 | 0xffffff, Background: 1<<24 | 255, Palette: pal, Cursor: 2<<24 | 0x123456}
 	return []Message{
 		Start{Cols: 1, Rows: 1, Port: 1, ClientPublic: key(), Name: "s"},
 		Start{Cols: MaxCols, Rows: MaxRows, Port: 65535, Addr: netip.MustParseAddr("192.0.2.1"), ClientPublic: key(), Name: "s"},
@@ -237,7 +237,7 @@ func TestFieldsOutOfRangeAreRefused(t *testing.T) {
 		Init{Cols: 1, Rows: 1, ScrollbackCells: 1, Colors: Colors{Foreground: 1}},
 		Init{Cols: 1, Rows: 1, ScrollbackCells: 1, Colors: Colors{Background: 1<<24 | 256}},
 		Init{Cols: 1, Rows: 1, ScrollbackCells: 1, Colors: Colors{Palette: [16]uint32{15: 3 << 24}}},
-		Recolor{Colors: Colors{Foreground: 1}}, Recolor{Colors: Colors{Palette: [16]uint32{0: 2<<24 | 1<<24}}},
+		Recolor{Colors: Colors{Foreground: 1}}, Recolor{Colors: Colors{Palette: [16]uint32{0: 2<<24 | 1<<24}}}, Recolor{Colors: Colors{Cursor: 1}},
 		Start{Cols: 1, Rows: 1, Port: 1, ClientPublic: key(), Name: "s", Colors: Colors{Background: 4 << 24}},
 		Resume{ClientPublic: key(), Colors: Colors{Palette: [16]uint32{7: 0xff}}},
 		Output{}, Output{Data: make([]byte, MaxOutput+1)},

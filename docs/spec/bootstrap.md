@@ -1455,6 +1455,7 @@ client-line = "MOSEY-CLIENT" SP "1" *(SP field) LF     ; fields in key order
 | `!cmd` | `b64text` of a `cmdtext` | optional | yes | it instructs: run this in place of the shell. `auto` matches on it (§9.2). If ignored, the user gets a shell, or a detached session that runs something else |
 | `colors` | `colors` below | optional | no | it describes the client's terminal: the colours that emu answers OSC 10, 11 and 4 with. A server that dropped it answers with its own defaults, as before G7 |
 | `cols` | `dec`, 1..65535 | mandatory | no | it describes the client's terminal. The server clamps it, and the client sends its size again as its first event |
+| `cursor` | `6LHEX` | optional | no | it describes the client's terminal: the cursor colour that emu answers OSC 12 with. A server that dropped it answers with its own default [D: Dan, 2026-12-13] |
 | `!dir` | `b64text` of a `dirtext` | optional | yes | it instructs: start here. If ignored, the next command that the user types runs in another directory |
 | `env` | `var *("," var)` | optional | no | it describes the client's locale and terminal. A server that dropped it gives the shell the default locale |
 | `host` | `hostname` | optional | no | it describes the client's machine, for the takeover message and `-list` (§9.1, §9.4). A server that dropped it shows the client's address alone |
@@ -1502,6 +1503,7 @@ LHEX    = DIGIT / %x61-66           ; 0-9 a-f, lower case only
 | `attach` | which session (D8, §9.2). `auto` for a plain `mosey DEST` or `mosey DEST COMMAND`. `new` for `-new`. `name:NAME` for `-s NAME`. `resume:SID:CREDID` for R3's background reconnect: it names the session and the credential that this client last held it with. `new:NAME` and `resume:SID` are what the launcher gives the session's spawner after it chooses (§9.2). A reconnect's CREDID stays (§9.2.2). A launcher refuses `new:NAME` from a client with `line`. The all-zero SID is refused: no session has it |
 | `agent` | whether the client will forward an agent (D25). The server needs it at spawn time to give the shell an `SSH_AUTH_SOCK` (`agent.md` §4.1) |
 | `colors` | the client terminal's default foreground, default background and 16 palette colours, in that order (G7, `docs/plans/gui-and-platforms.md`). emu answers OSC 10, 11 and 4 with them, so a program such as vim can choose a light or a dark scheme (`server.md` §3.3). §6.2.1 says how the client gets them. An empty entry is a colour that the client does not know, and emu gives its own default for it. If the client knows no colour, the field is absent. Every line that attaches carries the field, a new session's and a resume's alike: the newest client's colours apply (`server.md` §3.6). **A `colors` that is not this grammar is dropped**, as if absent, and the line is canonical without it. It never refuses the line, because the field only describes. Thus a later client can send another form, and this server answers with its defaults [D: Dan, G7, 2026-11-30] |
+| `cursor` | the client terminal's cursor colour, rrggbb (§6.2.1). emu answers OSC 12 with it while the program has set no cursor colour of its own (`server.md` §3.3). It is a field of its own, not a 19th `colors` entry: a server that does not know it skips the field and keeps `colors` (`versioning.md` §2). If the client does not know the colour, the field is absent. **A `cursor` that is not `6LHEX` is dropped**, as `colors` is [D: Dan, 2026-12-13] |
 | `cols`, `rows` | the size of the client's terminal. A terminal that reports 0 is sent as 80×24. The server clamps it (D23, `screen.ClampSize`). The client sends its size again as the first userinput event after it connects, in case the size changed during the bootstrap |
 | `env` | the client's locale and terminal variables, from the allow-list (`name`) only. A variable is left out (logged at debug), never escaped, if it is unset, empty, longer than 64 bytes, or holds a byte outside `vchar`. If no variable remains, the field is absent. The server gives the locale variables to the shell. `server.md` defines what the server does with `TERM` and `VTE_VERSION` (the shell's `TERM` and `VTE_VERSION` describe the server's emulator, not the client's terminal). `COLORTERM` is not in the list: the server always gives the shell `COLORTERM=truecolor` (`server.md` §2.5) [D: Dan, 2026-12-13]. An older client's `COLORTERM` entry is skipped by the rule below. **An entry whose `ename` is not in the list is skipped**, as an unknown field is (`versioning.md` §2). It must still be a valid `var` in its place in the order, so it is bounded. The line is canonical without it. Thus a later client can add a variable, and an older server gives the shell the rest [D: Dan, 2026-11-27] |
 | `dir` | `-dir`: the directory where a new session's login shell starts. It is relative to the remote `$HOME` unless absolute (§9.2.3). If absent, the shell starts in `$HOME` (`server.md` §2.5). Only a session that the line creates uses it |
@@ -1538,9 +1540,9 @@ later release) refuses the line with `MOSEY-ERROR 1 !code=unsupported
 detail=KEY` (§6.4). The client says `mosey: DEST's mosey can't do KEY
 yet`. A server never starts a session without doing what the line asked.
 
-Size: at most 5960 bytes from this build [derived: `MOSEY-CLIENT 1` 14;
+Size: at most 5974 bytes from this build [derived: `MOSEY-CLIENT 1` 14;
 ` !agent=yes` 11; ` !attach=` and the longest attach, `resume:SID:CREDID`
-at 41, 50; ` colors=` 133 (18 × 6 hex digits and 17 commas); ` cols=` and
+at 41, 50; ` colors=` 133 (18 × 6 hex digits and 17 commas); ` cursor=` 14; ` cols=` and
 ` rows=` 11 each; ` !dir=` 1372 (the base64url of 1024 bytes is 1366);
 ` env=` 1284 (at most 1279: 158 bytes of names, 17 × 65 for `=` and value,
 16 commas); ` host=` 69; ` !public=` 1631; then either ` !type=` 1373 or
@@ -1565,14 +1567,16 @@ The `colors` field comes from one of two sources [D: Dan, G7,
 2026-11-30]:
 
 - **A frontend that knows its colours** (a GUI window draws with its own
-  colours) gives them through its terminal, `terminal.Colorer`. The
+  colours, its cursor's included) gives them through its terminal,
+  `terminal.Colorer`. The
   client asks nothing.
 - **The terminal client asks its own terminal**, once per process, before
   the bootstrap starts. `terminal.TTY` puts the terminal in raw mode,
   writes the queries in one write, reads the answers, and puts the mode
   back. The queries are, in this order:
-  1. OSC 10 (foreground), OSC 11 (background), then OSC 4 for each of
-     palette entries 0 to 15. Each is one sequence, ended by `ESC \`.
+  1. OSC 10 (foreground), OSC 11 (background), OSC 12 (cursor), then
+     OSC 4 for each of palette entries 0 to 15. Each is one sequence,
+     ended by `ESC \`.
   2. The kitty keyboard query (`CSI ? u`).
   3. The program-status probe (`OSC 7501 ; ? ST`, `screen.md` §4.11).
   4. A DA1 query (`CSI c`).
@@ -1601,7 +1605,7 @@ and so does a terminal without support.
 The rules of the read:
 
 - **Bounds.** The client reads at most `MaxColorReplies` = 4096 bytes
-  [derived: the 18 colour answers are at most 18 × 27 bytes
+  [derived: the 19 colour answers are at most 19 × 27 bytes
   (`ESC ] 4 ; 15 ; rgb:ffff/ffff/ffff ESC \`), the DA1 answer at most 99
   bytes (`server.md` §4.2: 16 parameters of 5 digits), the program-status
   answer under 100 bytes, and the rest is room for keys that the user
@@ -1612,7 +1616,7 @@ The rules of the read:
   across a slow ssh hop answers in a few round trips of 300 ms; only a
   terminal that does not answer DA1 waits this long].
 - **The answers it takes.** `OSC 10 ; rgb: H / H / H ST`, `OSC 11 ; rgb:
-  H / H / H ST` and `OSC 4 ; N ; rgb: H / H / H ST` with N 0 to 15. H is
+  H / H / H ST`, `OSC 12 ; rgb: H / H / H ST` and `OSC 4 ; N ; rgb: H / H / H ST` with N 0 to 15. H is
   1 to 4 hex digits, scaled to 8 bits as XParseColor does: the value ×
   255 / (16^n − 1), rounded, for n digits. ST is `ESC \` or BEL. The
   first answer for a colour is used. Any other OSC answer is dropped.
@@ -3227,7 +3231,7 @@ any held bytes, escaped.
 |---|---|---|
 | `bootstrap.Version` | 1 | ours (§6.1, `versioning.md` §5: the number names the lines' envelope only; reset from 2 by Dan, 2026-11-17) |
 | `MaxFields` (any line) | 32 | [choice] `versioning.md` §6 |
-| `MaxClientLine` | 8192 B | [derived] §6.2: at most 5960 B used |
+| `MaxClientLine` | 8192 B | [derived] §6.2: at most 5974 B used |
 | `-dir`, `-type` length | 1–1024 B each | [choice] §6.2: macOS `PATH_MAX`; a quarter of termios(3)'s 4096-byte canonical line |
 | `MaxCredentialLine` | 2048 B | [derived] §6.3: at most 1853 B used |
 | `MaxErrorLine` | 256 B, frozen | [choice] §6.4: at most 112 B used by its two fields |

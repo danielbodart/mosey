@@ -284,8 +284,8 @@ func honestModes(r []byte) []byte {
 	return inBandResize.ReplaceAll(r, nil)
 }
 
-// SetColors is Recolorer's: the colours tuios answers OSC 10, 11 and 4
-// with, and any colour-scheme notice the change makes (mode 2031) is
+// SetColors is Recolorer's: the colours tuios answers OSC 10, 11, 4 and
+// 12 with, and any colour-scheme notice the change makes (mode 2031) is
 // queued with the other replies (G7).
 func (e *tuios) SetColors(c screen.Colors) {
 	e.opts.Colors = c
@@ -295,12 +295,20 @@ func (e *tuios) SetColors(c screen.Colors) {
 
 // setColors gives tuios c to answer colour queries with; DefaultColor
 // keeps tuios' own answer.
+//
+// tuios answers OSC 12 with the program's own cursor colour, else its
+// default cursor colour, which only SetThemeColors sets. Its foreground
+// and background there are tuios' own construction defaults, white and
+// black, so nothing else changes: no cell is drawn from them, the palette
+// stays unclaimed, and SetThemeColors sends no mode 2031 notice. A nil
+// cursor is tuios' white [D: Dan, 2026-12-13].
 func (e *tuios) setColors(c screen.Colors) {
 	var pal [16]color.Color
 	for i, p := range c.Palette {
 		pal[i] = stdColor(p)
 	}
 	e.t.SetReportColors(stdColor(c.Foreground), stdColor(c.Background), pal)
+	e.t.SetThemeColors(color.White, color.Black, stdColor(c.Cursor), [16]color.Color{})
 }
 
 func (e *tuios) TakeReplies() []byte {

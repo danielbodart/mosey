@@ -352,6 +352,40 @@ func TestAChangeOfSchemeIsNoticedToAProgramThatAsked(t *testing.T) {
 	}
 }
 
+// OSC 12 is answered with the attached client's cursor colour, as OSC 10
+// and 11 are with its others, until the program sets its own; a new
+// client's colours change the answer [D: Dan, 2026-12-13].
+func TestTheCursorColourQueryIsAnsweredWithTheClientsCursor(t *testing.T) {
+	e, err := emu.New(20, 5, emu.Options{Colors: screen.Colors{Cursor: screen.RGB(0x12, 0x34, 0x56)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	query := func() string {
+		e.Write([]byte("\x1b]12;?\x1b\\"))
+		return string(e.TakeReplies())
+	}
+	if r := query(); r != "\x1b]12;rgb:1212/3434/5656\x1b\\" {
+		t.Fatalf("client's cursor: %q", r)
+	}
+	e.(emu.Recolorer).SetColors(screen.Colors{Cursor: screen.RGB(0xfe, 0xdc, 0xba)})
+	if r := e.TakeReplies(); len(r) != 0 {
+		t.Fatalf("a new cursor colour answered %q", r)
+	}
+	if r := query(); r != "\x1b]12;rgb:fefe/dcdc/baba\x1b\\" {
+		t.Fatalf("new client's cursor: %q", r)
+	}
+	e.Write([]byte("\x1b]12;rgb:00/ff/00\x1b\\"))
+	if r := query(); r != "\x1b]12;rgb:0000/ffff/0000\x1b\\" {
+		t.Fatalf("program's own cursor: %q", r)
+	}
+	e.(emu.Recolorer).SetColors(screen.Colors{})
+	e.Write([]byte("\x1b]112\x1b\\"))
+	if r := query(); r != "\x1b]12;rgb:ffff/ffff/ffff\x1b\\" {
+		t.Fatalf("no cursor known: %q", r)
+	}
+}
+
 // Mode 2031 is offered: the emulator sends its notice on a Recolor, so
 // DECRQM reports it reset until the program sets it, and set after.
 func TestColourSchemeNoticesAreReportedSetAndReset(t *testing.T) {

@@ -92,8 +92,11 @@ func TestResolveGivesTheDefaultOnlyForTheDefaultColour(t *testing.T) {
 }
 
 func TestReportedColoursAreWhatIsDrawn(t *testing.T) {
-	th := mustParse(t, `{"terminal":{"$type":"color","background":{"$value":"#102030"},"ansi":{"3":{"$value":"#abcdef"}}}}`)
+	th := mustParse(t, `{"terminal":{"$type":"color","background":{"$value":"#102030"},"cursor":{"$value":"#ff800a"},"ansi":{"3":{"$value":"#abcdef"}}}}`)
 	c := th.Reported()
+	if got := th.Resolve(c.Cursor, color.NRGBA{}); got != rgb(0xff800a) || th.Cursor != rgb(0xff800a) {
+		t.Errorf("reported cursor draws as %v, want #ff800a", got)
+	}
 	if got := th.Resolve(c.Foreground, color.NRGBA{}); got != th.Foreground {
 		t.Errorf("reported foreground draws as %v, want %v", got, th.Foreground)
 	}
