@@ -83,9 +83,10 @@ func validVar(v string) bool {
 // rest are as an ssh login has them, except that SSH_TTY names no tty of
 // this session, sshd's SSH_AUTH_SOCK dies with the bootstrap connection,
 // TERM, COLORTERM and VTE_VERSION are the emulator's, the locale comes
-// from the client, MOSEY_UI is uiSock or unset, and hop, if not "", goes
-// first on PATH (hopDir).
-func shellEnv(base []string, from map[string]string, agentSock, uiSock, hop string, log *slog.Logger) []string {
+// from the client but its character set is UTF-8 (utf8CType, with utf8
+// the host's UTF-8 locale or ""), MOSEY_UI is uiSock or unset, and hop,
+// if not "", goes first on PATH (hopDir).
+func shellEnv(base []string, from map[string]string, utf8, agentSock, uiSock, hop string, log *slog.Logger) []string {
 	var env []string
 	path, hasPath := "", false
 	for _, kv := range base {
@@ -118,13 +119,8 @@ func shellEnv(base []string, from map[string]string, agentSock, uiSock, hop stri
 		// hand B up through it (server.md §2.5, §2.13).
 		env = append(env, uiEnv+"="+uiSock)
 	}
-	names := make([]string, 0, len(from))
-	for name := range from {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		value := from[name]
+	vars := make(map[string]string, len(from))
+	for name, value := range from {
 		if name == "TERM" || name == "VTE_VERSION" {
 			// The emulator's own, set above.
 			continue
@@ -133,9 +129,60 @@ func shellEnv(base []string, from map[string]string, agentSock, uiSock, hop stri
 			log.Warn("dropping a variable from the client's line", "name", printableASCII(name, 32))
 			continue
 		}
-		env = append(env, name+"="+value)
+		vars[name] = value
+	}
+	vars = utf8CType(vars, utf8, log)
+	names := make([]string, 0, len(vars))
+	for name := range vars {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		env = append(env, name+"="+vars[name])
 	}
 	return env
+}
+
+// utf8CType is the client's locale variables vars with the character set
+// made UTF-8 (server.md §2.5) [D: Dan, 2026-12-13]. The server's emulator
+// is always UTF-8, so a shell whose LC_CTYPE is C or Latin-1, because the
+// first client had LANG=C or no locale, would write and read bytes the
+// emulator takes for something else, for the whole life of the session.
+//
+// If the effective LC_CTYPE (LC_ALL, else LC_CTYPE, else LANG) is not
+// UTF-8 and the host has a UTF-8 locale, utf8 (main's probe), LC_CTYPE
+// becomes utf8. The language and the formats (LANG, LC_MESSAGES, LC_TIME
+// and the rest) stay the client's. LC_ALL overrides LC_CTYPE, so a
+// non-UTF-8 LC_ALL is spread out: LANG takes its value and the other
+// LC_* the client sent go, which gives every other category the same
+// value as before, and then LC_CTYPE is utf8. With no utf8, vars is
+// returned as it is: no name is safe to guess (glibc 2.35 NEWS).
+func utf8CType(vars map[string]string, utf8 string, log *slog.Logger) map[string]string {
+	effective := vars["LC_ALL"]
+	if effective == "" {
+		effective = vars["LC_CTYPE"]
+	}
+	if effective == "" {
+		effective = vars["LANG"]
+	}
+	if userenv.UTF8Codeset(effective) {
+		return vars
+	}
+	if utf8 == "" {
+		log.Warn("the client's character set is not UTF-8, and this host lists no UTF-8 locale", "locale", printableASCII(effective, 64))
+		return vars
+	}
+	if all := vars["LC_ALL"]; all != "" {
+		for name := range vars {
+			if strings.HasPrefix(name, "LC_") {
+				delete(vars, name)
+			}
+		}
+		vars["LANG"] = all
+		log.Info("the client's LC_ALL is not UTF-8: it becomes LANG, with LC_CTYPE UTF-8", "lc_all", all, "lc_ctype", utf8)
+	}
+	vars["LC_CTYPE"] = utf8
+	return vars
 }
 
 // hopDir is the directory to put first on the session shell's PATH, or ""

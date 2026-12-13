@@ -1,8 +1,13 @@
 package main
 
 import (
+	"context"
+	"io"
 	"os"
+	"os/exec"
 	"os/user"
+	"sync"
+	"time"
 
 	"github.com/danielbodart/mosey/internal/app"
 	"github.com/danielbodart/mosey/internal/userenv"
@@ -35,5 +40,33 @@ func readHost() userenv.Host {
 	if u, err := user.Current(); err == nil {
 		h.User = u.Username
 	}
+	h.UTF8Locale = sync.OnceValue(probeUTF8Locale)
 	return h
+}
+
+// probeUTF8Locale asks the host's own `locale -a` which locales exist and
+// picks a UTF-8 one. It asks rather than assumes: glibc's C.UTF-8 is not
+// built in and must be installed (glibc 2.35 NEWS), and macOS names its
+// own differently, so no fixed name is a fact about every server host.
+// A host whose `locale` cannot run (Alpine without musl-locales) gives "",
+// and the shell's locale is then the client's, as before.
+func probeUTF8Locale() string {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "locale", "-a")
+	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return ""
+	}
+	if err := cmd.Start(); err != nil {
+		return ""
+	}
+	// A host has hundreds of locales at most; 1 MiB is far more than
+	// their names take.
+	list, _ := io.ReadAll(io.LimitReader(out, 1<<20))
+	if err := cmd.Wait(); err != nil {
+		return ""
+	}
+	return userenv.PickUTF8Locale(string(list))
 }

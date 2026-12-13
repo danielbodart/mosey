@@ -31,6 +31,10 @@ type Env struct {
 	// UID is this user's id, as main read it. It names the sessions
 	// directory (sessionsDir) and finds the passwd entry (shellAndHome).
 	UID int
+	// UTF8Locale is a UTF-8 locale that this host has, or "" (main's
+	// userenv.Host.UTF8Locale). shellEnv sets the shell's LC_CTYPE to it
+	// when the client's character set is not UTF-8 (server.md §2.5).
+	UTF8Locale string
 }
 
 // ParseEnv is the Env that e gives, for the user uid.

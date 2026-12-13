@@ -24,4 +24,12 @@ type Host struct {
 	// It can differ from Login.User, which is $USER. Without cgo, Go's
 	// user.Current falls back to $USER itself, but only in main.
 	User string
+	// UTF8Locale gives a UTF-8 locale that this host's C library
+	// accepts, chosen by PickUTF8Locale from `locale -a`, or "" if it
+	// lists none or cannot run. It is a function, so that only a server
+	// spawner pays for the probe, and it runs the probe at most once.
+	// nil means "". The session shell's LC_CTYPE comes from it when the
+	// client's character set is not UTF-8 (server.md §2.5)
+	// [D: Dan, 2026-12-13].
+	UTF8Locale func() string
 }

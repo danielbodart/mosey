@@ -88,7 +88,8 @@ facts: it gives them to `app.Main`, which parses each once into a typed
 value that is passed down (`internal/userenv`; a test there enforces it).
 A host fact is a fact about this machine or process that changes what
 mosey does: the host name, the working directory, the program's own
-file, the uid and the user database's name. A check of a peer or a file
+file, the uid, the user database's name and a UTF-8 locale that
+`locale -a` lists (asked in the spawner only). A check of a peer or a file
 owner calls `os.Getuid` itself, because the kernel gives the other side.
 
 ## Git

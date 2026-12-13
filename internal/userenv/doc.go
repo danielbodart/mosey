@@ -27,6 +27,8 @@
 //   - the path of the program's own file
 //   - the user id
 //   - the user name from the user database
+//   - a UTF-8 locale that the host has (`locale -a`), read only when a
+//     server spawner asks for it
 //
 // main reads each host fact one time into a Host and gives it to
 // app.Main. app gives each package only the facts that it needs.

@@ -433,7 +433,32 @@ triggers above (nothing emu does is one of them):
     A higher value claims a later VTE, with features that nobody
     checked against tuios.
   - The locale variables (`LANG`, `LANGUAGE`, `LC_*`) from the
-    `ClientLine`, replacing any of the same name.
+    `ClientLine`. sshd's own locale variables are removed.
+  - **The character set is always UTF-8** [D: Dan, 2026-12-13]. The
+    emulator is always UTF-8. A first client with `LANG=C`, or with no
+    locale, must not give the shell another character set for the
+    life of the session. The rule:
+    - The effective character set is that of `LC_ALL`, else
+      `LC_CTYPE`, else `LANG`. A codeset of `UTF-8` or `utf8`, in any
+      case, is UTF-8. So is a bare `UTF-8` (macOS's `LC_CTYPE`).
+    - If it is not UTF-8, `LC_CTYPE` becomes a UTF-8 locale of this
+      host. The other variables (`LANG`, `LANGUAGE`, `LC_MESSAGES`,
+      `LC_TIME` and the rest) stay the client's.
+    - `LC_ALL` overrides `LC_CTYPE`. So a non-UTF-8 `LC_ALL` is spread
+      out: `LANG` gets its value, and the client's other `LC_*`
+      variables are removed. Every other category then has the value
+      it had. Then `LC_CTYPE` becomes the UTF-8 locale. The spawner logs
+      this.
+    - The UTF-8 locale comes from the host, not from a fixed name.
+      glibc's `C.UTF-8` is not built in and must be installed (glibc
+      2.35 NEWS). macOS names its own differently. So `main` runs
+      `locale -a` one time, in the spawner only, and chooses: a `C`
+      locale with a UTF-8 codeset; else a bare `UTF-8`; else an `en_US`
+      UTF-8 locale; else the first UTF-8 locale in the list
+      (`userenv.PickUTF8Locale`).
+    - If `locale -a` lists no UTF-8 locale, or cannot run (Alpine
+      without `musl-locales`), the client's variables stay as they are,
+      and the spawner logs a warning.
   - `MOSEY_UI` set to the session socket's path, if the spawner made it
     (§2.13); else removed. A `mosey DEST` in the session reads it to
     hand up (G21, `jump.md` §12.1).

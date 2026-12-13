@@ -100,10 +100,14 @@ func runServer(o Options, role string, self startup.Process, args []string, e us
 		}
 		return
 	case "spawner":
+		env := server.ParseEnv(e, h.UID)
+		if h.UTF8Locale != nil {
+			env.UTF8Locale = h.UTF8Locale()
+		}
 		err = server.RunSpawner(ctx, os.NewFile(ipcFD, "ipc"), server.SpawnerConfig{
 			Self:    self,
 			Version: o.Version,
-			Env:     server.ParseEnv(e, h.UID),
+			Env:     env,
 		})
 	case "proto":
 		err = server.RunProto(ctx, os.NewFile(ipcFD, "ipc"), log, sandbox.ParseAction(e), h.Name)

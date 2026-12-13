@@ -48,10 +48,10 @@ func TestTheShellGetsOnlyItsOwnSessionsMoseyUI(t *testing.T) {
 		}
 		return got
 	}
-	if got := get(shellEnv(base, nil, "", "/run/user/1/mosey/abc/ui.sock", "", discardLog())); len(got) != 1 || got[0] != "/run/user/1/mosey/abc/ui.sock" {
+	if got := get(shellEnv(base, nil, "", "", "/run/user/1/mosey/abc/ui.sock", "", discardLog())); len(got) != 1 || got[0] != "/run/user/1/mosey/abc/ui.sock" {
 		t.Errorf("MOSEY_UI %q", got)
 	}
-	if got := get(shellEnv(base, nil, "", "", "", discardLog())); len(got) != 0 {
+	if got := get(shellEnv(base, nil, "", "", "", "", discardLog())); len(got) != 0 {
 		t.Errorf("with no session socket, MOSEY_UI %q", got)
 	}
 }
