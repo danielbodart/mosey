@@ -57,7 +57,9 @@ func newEngine(pc net.PacketConn, log *slog.Logger) *engine {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &engine{sock: newSocket(pc), log: log, table: indexTable{m: map[uint32]any{}}}
+	sock := newSocket(pc)
+	sock.log = log
+	return &engine{sock: sock, log: log, table: indexTable{m: map[uint32]any{}}}
 }
 
 func (e *engine) lock() { e.mu.Lock() }
@@ -182,6 +184,18 @@ type socket struct {
 	oob []byte
 	lc  localConn
 	ap  addrPortConn
+
+	// log is the engine's, for the first fallback below; nil logs
+	// nothing.
+	log *slog.Logger
+	// mu guards sources, the control message that sends from each local
+	// address, built once so that a send allocates nothing. Its keys are
+	// this host's own addresses, which the kernel reported, so it stays
+	// small. fellBack is set at the first send the kernel would not make
+	// from its source.
+	mu       sync.Mutex
+	sources  map[netip.Addr][]byte
+	fellBack bool
 }
 
 // addrPortConn is the allocation-free interface netsim's sockets have.
@@ -241,14 +255,17 @@ func (s *socket) read(b []byte) (int, path, error) {
 // write sends b to to, from the address src if it is valid. If the kernel
 // will not send from src (the address is gone), it sends from where the
 // kernel chooses: the client may still get it, and is told nothing worse.
+// The first such fallback on a socket is logged, so a session that seems
+// dead on a multi-homed host can be diagnosed.
 func (s *socket) write(b []byte, to netip.AddrPort, src netip.Addr) error {
 	var err error
 	switch {
 	case s.udp != nil:
 		if src.IsValid() {
-			if _, _, err = s.udp.WriteMsgUDPAddrPort(b, source(src), to); err == nil || errors.Is(err, net.ErrClosed) {
+			if _, _, err = s.udp.WriteMsgUDPAddrPort(b, s.source(src), to); err == nil || errors.Is(err, net.ErrClosed) {
 				return err
 			}
+			s.noteFallback(src, to, err)
 		}
 		_, err = s.udp.WriteToUDPAddrPort(b, to)
 	case s.lc != nil:
@@ -259,6 +276,33 @@ func (s *socket) write(b []byte, to netip.AddrPort, src netip.Addr) error {
 		_, err = s.pc.WriteTo(b, net.UDPAddrFromAddrPort(to))
 	}
 	return err
+}
+
+// source is the control message that sends from src, built at its first
+// use.
+func (s *socket) source(src netip.Addr) []byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	oob, ok := s.sources[src]
+	if !ok {
+		if s.sources == nil {
+			s.sources = map[netip.Addr][]byte{}
+		}
+		oob = source(src)
+		s.sources[src] = oob
+	}
+	return oob
+}
+
+func (s *socket) noteFallback(src netip.Addr, to netip.AddrPort, err error) {
+	s.mu.Lock()
+	first := !s.fellBack
+	s.fellBack = true
+	s.mu.Unlock()
+	if first && s.log != nil {
+		s.log.Debug("the kernel would not send from the address the client sent to; sending from its own choice (logged once)",
+			"from", src, "to", to, "err", err)
+	}
 }
 
 func (s *socket) close() error { return s.pc.Close() }

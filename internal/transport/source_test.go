@@ -138,3 +138,34 @@ func TestAForgedOrReplayedPacketToAnotherServerAddressMovesNoReplySource(t *test
 		}
 	})
 }
+
+// A packet that came with no destination, on a socket that reports them,
+// is not a move to another server address: the path keeps its own.
+func TestAPacketWithNoDestinationKeepsThePathsServerAddress(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := newMultiSetup(t, 10*time.Millisecond)
+		client, server, _ := s.connect(clientAddr.String())
+		var captured []byte
+		s.net.setTap(func(p memPacket) []memPacket {
+			if p.to == serverAddr && captured == nil {
+				captured = bytes.Clone(p.data)
+				return nil
+			}
+			return []memPacket{p}
+		})
+		client.Send([]byte("no destination"))
+		time.Sleep(time.Second)
+		s.net.setTap(nil)
+		captured = read(s.net, &captured)
+		before := snapshotConn(server)
+		s.l.e.lock()
+		s.l.handle(captured, path{remote: clientAddr})
+		s.l.e.unlock()
+		if got := string(recv(t, server)); got != "no destination" {
+			t.Fatalf("got %q", got)
+		}
+		if after := snapshotConn(server); after.peer != before.peer || after.cand != "" {
+			t.Errorf("the path moved: %+v -> %+v", before, after)
+		}
+	})
+}

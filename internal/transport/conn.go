@@ -164,6 +164,12 @@ func (c *Conn) receive(pkt []byte, from path, idx uint32) {
 
 	// Authentic: only now does anything move.
 	c.heard = time.Now()
+	if c.server && !from.local.IsValid() && from.remote == c.peer.remote {
+		// No destination came with it, though the socket reports them
+		// (or the peer would have none either): not a move to another
+		// server address, so the path keeps the one it has.
+		from.local = c.peer.local
+	}
 	top, seen := ks.window.Top()
 	newest := !seen || counter > top
 	ks.window.Commit(counter)

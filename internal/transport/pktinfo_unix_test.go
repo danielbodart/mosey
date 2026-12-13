@@ -3,9 +3,12 @@
 package transport
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"net"
 	"net/netip"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -200,5 +203,48 @@ func TestAServerOnTheWildcardAnswersFromTheAddressTheClientDialled(t *testing.T)
 		if from != dialled {
 			t.Fatalf("the client dialled %v and got a datagram from %v", dialled, from)
 		}
+	}
+}
+
+func TestASendFromItsSourceAllocatesNothing(t *testing.T) {
+	c := wildcardSocket(t)
+	srv := newSocket(c)
+	cl, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	to, src, b := unmap(cl.LocalAddr().(*net.UDPAddr).AddrPort()), netip.MustParseAddr("127.0.0.1"), []byte("x")
+	srv.write(b, to, src) // builds the control message once
+	if n := testing.AllocsPerRun(100, func() { srv.write(b, to, src) }); n != 0 {
+		t.Errorf("a send from its source allocated %v times", n)
+	}
+}
+
+func TestASendTheKernelRefusesItsSourceGoesFromItsChoiceAndIsLoggedOnce(t *testing.T) {
+	c := wildcardSocket(t)
+	srv := newSocket(c)
+	var log bytes.Buffer
+	srv.log = slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	cl, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	to := unmap(cl.LocalAddr().(*net.UDPAddr).AddrPort())
+	gone := netip.MustParseAddr("192.0.2.77") // TEST-NET-1: no host has it
+	for range 2 {
+		if err := srv.write([]byte("still here"), to, gone); err != nil {
+			t.Fatal(err)
+		}
+		cl.SetReadDeadline(time.Now().Add(10 * time.Second))
+		buf := make([]byte, 16)
+		n, _, err := cl.ReadFromUDPAddrPort(buf)
+		if err != nil || string(buf[:n]) != "still here" {
+			t.Fatalf("got %q, %v", buf[:n], err)
+		}
+	}
+	if n := strings.Count(log.String(), "would not send from"); n != 1 {
+		t.Errorf("the fallback was logged %d times:\n%s", n, log.String())
 	}
 }
