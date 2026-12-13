@@ -241,7 +241,7 @@ func (w *window) drawBar(gtx layout.Context, h int) {
 	bg := hd.Colour
 	dimmed := w.uiDraw.focus.At() != uilayout.NoSurface
 	if dimmed {
-		bg = mix(bg, uiPanel, 0.5)
+		bg = mix(bg, framePanel, 0.5)
 	}
 	if dimmed != w.bar.dimmed || !w.bar.dimLogged {
 		keylogf("bar focus=%v", !dimmed)

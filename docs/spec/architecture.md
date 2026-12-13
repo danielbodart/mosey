@@ -130,6 +130,7 @@ gui/layout                      (ui/a2ui, uisock) -- the layout file, placement,
 gui/view                        (ui/a2ui)       -- one surface as the tree that moseygui draws (ui.md §7.3)
 gui/filewatch                   (x/sys/unix)    -- "look again" at the layout and theme files: inotify, kqueue (ui.md §11)
 gui/whitebar                    (screen)        -- moseygui's white bar: R3's notice and a refused file's error (ui.md §11)
+gui/theme                       (screen)        -- the built-in theme, the theme file's parser, the map from component and variant to tokens (ui.md §7.2)
 cmd/mosey                       (app)           -- the only reader of os.Args and os.Environ, with cmd/moseygui
 e2e                             (everything; tests only)
 ```

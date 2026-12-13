@@ -14,6 +14,7 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/text"
+	"gioui.org/unit"
 	"gioui.org/widget"
 
 	"github.com/danielbodart/mosey/internal/gui/frame"
@@ -50,6 +51,10 @@ type renderer struct {
 	// own top left, and the node that placed it moves them (moved),
 	// because Gio gives a widget no way to learn where it is.
 	placed []placedAt
+	// on is the colour of text in the Button that is being drawn, from
+	// the button's variant (theme.Button); zero outside a Button, where
+	// text takes color.on-surface (ui.md §7.2).
+	on color.NRGBA
 	// hit says that a Button of the surface that is being drawn took a
 	// press or a click in this frame, so the press does not move the
 	// focus (ui.md §12). Surfaces do not nest, so one flag is enough.
@@ -97,7 +102,11 @@ func (r *renderer) kind(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 	case "Row":
 		return r.flex(gtx, seq, layout.Horizontal, n.Justify, n.Children)
 	case "Text":
-		return r.text(gtx, n.Text, n.Variant, uiText)
+		c := r.f.th.OnSurface
+		if r.on != (color.NRGBA{}) {
+			c = r.on
+		}
+		return r.text(gtx, n.Text, n.Variant, c)
 	case "Button":
 		return r.button(gtx, seq, n)
 	case "List":
@@ -197,15 +206,12 @@ func (r *renderer) flex(gtx layout.Context, seq uint64, axis layout.Axis, justif
 	return layout.Dimensions{Size: at(max(pos, minMain), max(size, minCross))}
 }
 
-// text draws s in the variant's size and colour c, wrapped to the width.
+// text draws s in colour c, in the size and weight of the theme's tokens
+// for the variant (theme.Text, ui.md §7.2), wrapped to the width.
 func (r *renderer) text(gtx layout.Context, s, variant string, c color.NRGBA) layout.Dimensions {
-	size, weight := uiBody, font.Normal
-	switch variant {
-	case "caption":
-		size = uiCaption
-	case "title":
-		size, weight = uiTitle, font.Bold
-	}
+	ts := r.f.th.Text(variant)
+	// Gio's weights are CSS's less 400: font.Normal is 0.
+	size, weight := unit.Sp(float32(ts.Size)), font.Weight(ts.Weight-400)
 	return r.inset(gtx, func(gtx layout.Context) layout.Dimensions {
 		m := op.Record(gtx.Ops)
 		paint.ColorOp{Color: c}.Add(gtx.Ops)
@@ -217,11 +223,13 @@ func (r *renderer) text(gtx layout.Context, s, variant string, c color.NRGBA) la
 	})
 }
 
-// inset draws w with uiPad on each side, and moves its buttons with it.
+// inset draws w with the theme's pad (spacing.pad) on each side, and
+// moves its buttons with it.
 func (r *renderer) inset(gtx layout.Context, w layout.Widget) layout.Dimensions {
 	start := len(r.placed)
-	d := layout.UniformInset(uiPad).Layout(gtx, w)
-	p := gtx.Dp(uiPad)
+	pad := unit.Dp(float32(r.f.th.Pad))
+	d := layout.UniformInset(pad).Layout(gtx, w)
+	p := gtx.Dp(pad)
 	r.moved(start, image.Pt(p, p))
 	return d
 }
@@ -252,13 +260,10 @@ func (r *renderer) button(gtx layout.Context, seq uint64, n *uiview.Node) layout
 	if c.Pressed() {
 		r.hit = true
 	}
-	bg := uiButton
-	switch n.Variant {
-	case "primary":
-		bg = uiPrimary
-	case "borderless":
-		bg = color.NRGBA{}
-	}
+	// The variant's tokens (theme.Button, ui.md §7.2): a fill, or none,
+	// and the colour of the text in it.
+	st := r.f.th.Button(n.Variant)
+	bg := st.Fill
 	if c.Hovered() && bg.A != 0 {
 		bg = whiteOver(bg, barHover)
 	}
@@ -266,12 +271,15 @@ func (r *renderer) button(gtx layout.Context, seq uint64, n *uiview.Node) layout
 		start := len(r.placed)
 		dims := c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			m := op.Record(gtx.Ops)
+			on := r.on
+			r.on = st.Content
 			dims := r.inset(gtx, func(gtx layout.Context) layout.Dimensions {
 				return r.flex(gtx, seq, layout.Vertical, "start", n.Children)
 			})
+			r.on = on
 			call := m.Stop()
 			if bg.A != 0 {
-				rr := gtx.Dp(uiPad)
+				rr := gtx.Dp(unit.Dp(float32(r.f.th.Radius)))
 				paint.FillShape(gtx.Ops, bg, clip.UniformRRect(image.Rectangle{Max: dims.Size}, rr).Op(gtx.Ops))
 			}
 			call.Add(gtx.Ops)
@@ -451,7 +459,7 @@ func (r *renderer) surface(gtx layout.Context, s *a2ui.Surface, shape string) la
 	}
 	call := m.Stop()
 	size := image.Pt(gtx.Constraints.Max.X, min(y, gtx.Constraints.Max.Y))
-	paint.FillShape(gtx.Ops, uiPanel, clip.Rect{Max: size}.Op())
+	paint.FillShape(gtx.Ops, r.f.th.SurfaceContainer, clip.Rect{Max: size}.Op())
 	call.Add(gtx.Ops)
 	// Where it was drawn starts its click delay again when it changes
 	// (uiDraw.endFrame).
@@ -464,12 +472,12 @@ func (r *renderer) surface(gtx layout.Context, s *a2ui.Surface, shape string) la
 // label, on the trust colour; `bar` puts the label, or NeedsNewer, on a
 // second line. The frame of the surface with the focus draws at full
 // strength; the others draw dimmed, the trust colour at half strength
-// over the panel. As a window's title bar (titleBar), a drag on it moves
-// the window.
+// over the panel. Its colours are fixed, not the theme's (framePanel). As
+// a window's title bar (titleBar), a drag on it moves the window.
 func (r *renderer) frame(gtx layout.Context, f frame.Facts, shape string) layout.Dimensions {
 	bg := f.Colour()
 	if !f.Focus {
-		bg = mix(bg, uiPanel, 0.5)
+		bg = mix(bg, framePanel, 0.5)
 	}
 	var top []layout.FlexChild
 	piece := func(s string, c color.NRGBA) {
@@ -479,19 +487,19 @@ func (r *renderer) frame(gtx layout.Context, f frame.Facts, shape string) layout
 	}
 	for i, h := range f.Hops {
 		if i > 0 {
-			piece(frame.Separator, uiDim)
+			piece(frame.Separator, frameDim)
 		}
-		c := uiText
+		c := frameText
 		if h.Claim {
-			c = uiDim
+			c = frameDim
 		}
 		piece(h.Name, c)
 	}
 	if f.Unknown {
 		if len(f.Hops) > 0 {
-			piece(frame.Separator, uiDim)
+			piece(frame.Separator, frameDim)
 		}
-		piece(frame.UnknownMark, uiText)
+		piece(frame.UnknownMark, frameText)
 	}
 	second := f.Label
 	if f.Unreadable {
@@ -501,17 +509,17 @@ func (r *renderer) frame(gtx layout.Context, f frame.Facts, shape string) layout
 		}
 	}
 	if shape == "line" && second != "" {
-		piece(frame.LabelSeparator+second, uiDim)
+		piece(frame.LabelSeparator+second, frameDim)
 	}
 	m := op.Record(gtx.Ops)
-	dims := layout.UniformInset(uiPad).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	dims := layout.UniformInset(framePad).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
 		lines := []layout.FlexChild{layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Horizontal}.Layout(gtx, top...)
 		})}
 		if shape != "line" {
 			lines = append(lines, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return r.frameText(gtx, second, uiDim)
+				return r.frameText(gtx, second, frameDim)
 			}))
 		}
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, lines...)

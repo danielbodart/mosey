@@ -1191,8 +1191,33 @@ local; a remote surface exercises the remote UI.
 Styling is local only. A surface never sends a colour or a size. It
 names only a `variant` (§7). The renderer maps each component and
 variant to tokens of the theme. For example, a `Button` with the
-variant `primary` uses the button's primary tokens. The map is written
-here at its step.
+variant `primary` uses the button's primary tokens. The map:
+
+| component, variant | tokens |
+|---|---|
+| `Text` `body` | `typography.body.size`, `typography.body.weight` |
+| `Text` `caption` | `typography.caption.size`, `typography.caption.weight` |
+| `Text` `title` | `typography.title.size`, `typography.title.weight` |
+| `Text`, colour | `color.on-surface`; in a `Button`, that button's text colour |
+| `Text` and `Button`, space round them | `spacing.pad` |
+| `Button` `default` | fill `color.secondary-container`, text `color.on-secondary-container` |
+| `Button` `primary` | fill `color.primary`, text `color.on-primary` |
+| `Button` `borderless` | no fill, text `color.on-surface` |
+| `Button`, corner of the fill | `radius.button` |
+| a surface's panel | `color.surface-container` |
+| the terminal | `terminal.foreground`, `terminal.background`, `terminal.cursor`, `terminal.selection`, `terminal.match`, `terminal.ansi.0` to `terminal.ansi.15` |
+
+- An unknown variant reads as the first one in its row of §7
+  (`versioning.md` §8.2 rule 5).
+- **The frame is not in the theme.** Its colours, the trust colours and
+  the panel under a dimmed frame, are fixed in moseygui [D: Claude,
+  2026-12-13, Dan's standing call: a frame shows trust facts, and no
+  document can change the trust colours (§13), so no file can make a
+  dimmed root frame look like another one]. The title bar, the white
+  bar and the status marks are not in the theme either.
+- `internal/gui/theme` holds the built-in theme, the parser and the
+  map. A `theme.Theme` holds each token of the map, resolved. It never
+  changes in place: a changed file gives a new one.
 
 - **The file** is `theme.json` in the user's config directory
   (`$XDG_CONFIG_HOME/mosey`, else `~/.config/mosey`).
@@ -1206,10 +1231,40 @@ here at its step.
   are no expressions and no selectors. A file with another part is
   refused. So is a reference to a token that does not exist, or a
   cycle of references.
-- **The built-in theme** is a Go value of the same structure. It holds
-  the Dracula colours and the terminal palette, which today are Go
-  constants in `internal/gui/theme/theme.go` (G6). The file overrides
-  it.
+  - A group or a token has only `$type` and `$description`, and a token
+    its `$value`. `$ref`, `$extends`, `$extensions`, `$deprecated` and
+    every other `$` member are another part, and are refused.
+  - The types are `color`, `dimension` and `fontWeight`: the types of
+    the built-in tokens. Another type is refused [D: Claude,
+    2026-12-13, Dan's standing call: moseygui draws only with these].
+  - A colour is sRGB only: the object `{colorSpace: "srgb",
+    components, alpha, hex}` of the format, or the string `"#rrggbb"`
+    or `"#rrggbbaa"` of its earlier drafts. A dimension is `{value,
+    unit}` with the unit `px` or `rem` (16 px), or the string `"14px"`
+    or `"0.875rem"`. A px is a Gio dp, or an sp for a font size [D:
+    Claude, 2026-12-13, Dan's standing call: tools still write the
+    strings, and a person types them].
+  - A reference is the whole `$value`, `"{group.token}"`. A token that
+    names another token takes its type. If the token has a type too,
+    the two types must be the same.
+  - A token cannot also be a group: a file's `spacing.pad.x` over the
+    built-in `spacing.pad` is refused. A name of the map with another
+    type is refused. A token of the file that is not in the map is
+    allowed, for its references.
+  - A duplicate name in one object is refused. So is a name that is
+    empty, starts with `$`, or has `{`, `}`, `.` or a byte outside
+    printable ASCII [D: Claude, 2026-12-13, Dan's standing call: the
+    white bar shows the path of a refused token].
+  - The bounds of §15 (`MaxThemeFile` and the others) are held before
+    the parts that pass them are kept.
+- **The built-in theme** is a Go value of the same structure: a set of
+  tokens by path, some of them references [D: Claude, 2026-12-13,
+  Dan's standing call: a set by path is what a file gives once its
+  groups are walked]. It holds Dracula's palette (`dracula.*`), the
+  terminal palette, the tokens of the map, and the scale `spacing.1` to
+  `spacing.4` (4 px steps). The tokens of the map name the palette and
+  the scale, so a file that changes `dracula.purple` changes
+  `color.primary` too. The file overrides it token by token (G6).
 - **Why a file in a format of its own.** Gio has no style format:
   `material.Theme` is a Go struct. The Go team's frozen
   `golang.org/x/exp/shiny/widget/theme` is also only a Go struct.
@@ -1217,6 +1272,16 @@ here at its step.
   (§11), and applies a change at once. A refused file keeps the theme
   that moseygui shows. moseygui shows the error in the white bar and
   logs it.
+  - One watch holds both files. It does not say which file changed, so
+    moseygui reads both again. A theme equal to the one that shows
+    draws nothing new.
+  - The terminal draws with the new colours at once. The colours that
+    the client reported to the server (G7) are those of the theme at
+    start, since the client asks for them once (`bootstrap.md`
+    §6.2.1). So until the next start, a program's OSC 10, 11 or 4
+    query gets the colours of the start [D: Claude, 2026-12-13, Dan's
+    standing call: a new report on each change would change the attach,
+    and a change of the terminal's colours is rare].
 - **The parser** has a fuzz target. The file is the user's own, but the
   parser must refuse bad input with no change of state (AGENTS.md).
 
@@ -1254,10 +1319,10 @@ written again. The rules of the tree:
   takes its own size. A weight above `MaxWeight` reads as `MaxWeight`.
 - **`Terminal` and `Surfaces`** draw only in the local layout, also if
   a slip lets one into another surface (§7).
-- **The look** until the theme (§7.2, step 23 (g)): the Dracula
-  colours of the terminal (G6), and the terminal's font. A `primary`
-  button is purple, a `default` one grey-blue, a `borderless` one has no
-  fill.
+- **The look** comes from the theme (§7.2), in the terminal's font
+  (G6). The built-in theme draws as moseygui drew before it: a
+  `primary` button is purple, a `default` one grey-blue, a `borderless`
+  one has no fill.
 - **A press** whose event breaks a bound of §6 is not sent, and is
   logged where the press is logged. Any other press
   goes to the client on a channel that holds the presses
@@ -1866,6 +1931,11 @@ values that it cites.
 | the gate's tolerance | [M]: the largest difference between the two seed sets of run 1 over 20 pairs, at least 1 ms [D]; outage keys (trace gaps too) left out [D]; a result up to 4 times it passes, more fails [D] | e2e | §3.9 |
 | `UIClickDelay` | 500 ms | moseygui | [choice] §11 |
 | `MaxNodes` | 4096 nodes in the tree of one surface | gui/view | [choice: a list of a few hundred rows of a few components each] §7.3 |
+| `MaxThemeFile` | 65,536 B: one theme file (`theme.MaxFile`) | gui/theme | [choice: the built-in theme is about 3 KiB of JSON] §7.2 |
+| `MaxThemeTokens` | 1024 tokens in one theme file | gui/theme | [choice: the built-in theme has about 50] §7.2 |
+| `MaxThemeDepth` | 16 nested groups | gui/theme | [choice: the deepest built-in token is at depth 3] §7.2 |
+| `MaxThemeName` | 64 B: a token or group name | gui/theme | [choice] §7.2 |
+| `MaxDimension` | 1024 px | gui/theme | [choice: larger than any font size or pad that fits a window] §7.2 |
 | `MaxWeight` | 1000 | gui/view | [choice: a weight is a share, so a larger one only crowds out the others] §7.3 |
 | the presses that wait | 64 | moseygui | [choice: far more than a user clicks while the server acknowledges] §7.3 |
 

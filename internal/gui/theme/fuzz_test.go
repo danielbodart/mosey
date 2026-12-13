@@ -1,0 +1,56 @@
+package theme
+
+import (
+	"bytes"
+	"testing"
+)
+
+// FuzzParse holds the theme file's parser (ui.md §7.2, §16) to these
+// invariants. Parse does not change its input. A refused file gives no
+// theme; Parse keeps no state, so nothing else can change. An accepted
+// file gives a theme whose JSON reads back to the same theme, and to the
+// same bytes on a second round. Each token that moseygui draws with and
+// that the file gives as a value draws as that value: no reference or
+// built-in token wins over it.
+func FuzzParse(f *testing.F) {
+	f.Add(Builtin().AppendJSON(nil))
+	f.Add([]byte(`{"color":{"$type":"color","primary":{"$value":"{color.a}"},"a":{"$value":"{color.primary}"}}}`))
+	f.Add([]byte(`{"color":{"$type":"color","primary":{"$value":{"colorSpace":"srgb","components":[1,0.5,0],"alpha":0.5,"hex":"#ff8000"}}}}`))
+	f.Add([]byte(`{"spacing":{"$type":"dimension","pad":{"$value":{"value":0.5,"unit":"rem"}},"1":{"$value":"6px"}},"radius":{"button":{"$value":"{spacing.1}"}}}`))
+	f.Add([]byte(`{"typography":{"title":{"weight":{"$type":"fontWeight","$value":"semi-bold"}}},"$description":"d"}`))
+	f.Add([]byte(`{"dracula":{"purple":{"$type":"color","$value":"#01020304"}},"terminal":{"ansi":{"3":{"$type":"color","$value":"{dracula.purple}"}}}}`))
+	f.Add([]byte(`{"spacing":{"pad":{"x":{"$type":"dimension","$value":"1px"}}}}`))
+	f.Fuzz(func(t *testing.T, file []byte) {
+		in := bytes.Clone(file)
+		th, err := Parse(bytes.NewReader(file))
+		if !bytes.Equal(in, file) {
+			t.Fatal("Parse changed its input")
+		}
+		if err != nil {
+			if th != nil {
+				t.Fatal("a refused file gave a theme")
+			}
+			return
+		}
+		b := th.AppendJSON(nil)
+		th2, err := Parse(bytes.NewReader(b))
+		if err != nil {
+			t.Fatalf("the JSON of an accepted theme is refused: %v\n%s\n%s", err, file, b)
+		}
+		if *th2 != *th {
+			t.Fatalf("the JSON of an accepted theme reads as another theme\n%s\n%s", file, b)
+		}
+		if b2 := th2.AppendJSON(nil); !bytes.Equal(b, b2) {
+			t.Fatalf("the JSON changed on a second round\n%s\n%s", b, b2)
+		}
+		toks, err := ParseTokens(bytes.NewReader(file))
+		if err != nil {
+			t.Fatalf("Parse accepts a file whose tokens are refused: %v", err)
+		}
+		for _, k := range known {
+			if tok, ok := toks[k.path]; ok && tok.Ref == "" && k.get(th) != tok.Value {
+				t.Fatalf("%s is %v in the file, and draws as %v", k.path, tok.Value, k.get(th))
+			}
+		}
+	})
+}

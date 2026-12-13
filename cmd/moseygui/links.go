@@ -18,7 +18,6 @@ import (
 	"github.com/danielbodart/mosey/internal/gui/links"
 	"github.com/danielbodart/mosey/internal/gui/menu"
 	"github.com/danielbodart/mosey/internal/gui/mouse"
-	"github.com/danielbodart/mosey/internal/gui/theme"
 	"github.com/danielbodart/mosey/internal/screen"
 	"github.com/danielbodart/mosey/internal/userenv"
 )
@@ -215,7 +214,7 @@ func (w *window) drawLinkLine(gtx layout.Context, v view) {
 	rect := w.cells(v.link.Start, v.linkRow, v.link.End-v.link.Start)
 	rect.Min.Y = rect.Max.Y - 2
 	rect.Max.Y--
-	paint.FillShape(gtx.Ops, theme.Foreground, clip.Rect(rect).Op())
+	paint.FillShape(gtx.Ops, v.th.Foreground, clip.Rect(rect).Op())
 }
 
 // drawLinkBar shows the URL of the link under the pointer on a bar
@@ -232,7 +231,7 @@ func (w *window) drawLinkBar(gtx layout.Context, v view) {
 		y = 0
 	}
 	text := " " + links.Status(v.link.URL, max(cols-2, 0)) + " "
-	st := cellStyle{fg: theme.Foreground, bg: theme.Selection}
+	st := cellStyle{fg: v.th.Foreground, bg: v.th.Selection}
 	n := min(len(text), cols)
 	paint.FillShape(gtx.Ops, st.bg, clip.Rect(w.cells(0, y, n)).Op())
 	w.drawText(gtx, run{x: 0, w: n, style: st, text: []byte(text[:n])}, y)
@@ -245,8 +244,10 @@ var (
 	menuEdge   = color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x1c}
 	menuShadow = color.NRGBA{A: 0x60}
 	menuHover  = color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x1c}
-	menuDim    = color.NRGBA{R: theme.Foreground.R, G: theme.Foreground.G, B: theme.Foreground.B, A: 0x8c}
 )
+
+// menuDim is the shortcuts' colour: fg at 55%.
+func menuDim(fg color.NRGBA) color.NRGBA { fg.A = 0x8c; return fg }
 
 // drawMenu draws the open menu over everything else: a rounded box with
 // a margin round its rows, each label at the left and its shortcut at
@@ -263,7 +264,8 @@ func (w *window) drawMenu(gtx layout.Context) {
 	edge := gtx.Dp(1)
 	paint.FillShape(gtx.Ops, menuShadow, clip.UniformRRect(box.Add(image.Pt(0, 2*edge)), r).Op(gtx.Ops))
 	paint.FillShape(gtx.Ops, menuEdge, clip.UniformRRect(box, r).Op(gtx.Ops))
-	paint.FillShape(gtx.Ops, theme.Selection, clip.UniformRRect(box.Inset(edge), max(r-edge, 0)).Op(gtx.Ops))
+	th := w.th()
+	paint.FillShape(gtx.Ops, th.Selection, clip.UniformRRect(box.Inset(edge), max(r-edge, 0)).Op(gtx.Ops))
 	_, hover, hit := m.At(w.pointer.pos.X, w.pointer.pos.Y)
 	for i, it := range m.Items {
 		x0, y0, x1, y1 := m.RowRect(i)
@@ -274,8 +276,8 @@ func (w *window) drawMenu(gtx layout.Context) {
 		// The text is one cell high, in the middle of its row.
 		y := y0 + (m.Row-float32(w.cellH))/2
 		label, key := it.String(), it.Shortcut()
-		w.drawTextAt(gtx, run{w: len(label), style: cellStyle{fg: theme.Foreground}, text: []byte(label)}, f32.Pt(m.LabelX(), y))
-		w.drawTextAt(gtx, run{w: len(key), style: cellStyle{fg: menuDim}, text: []byte(key)}, f32.Pt(m.ShortcutX(it), y))
+		w.drawTextAt(gtx, run{w: len(label), style: cellStyle{fg: th.Foreground}, text: []byte(label)}, f32.Pt(m.LabelX(), y))
+		w.drawTextAt(gtx, run{w: len(key), style: cellStyle{fg: menuDim(th.Foreground)}, text: []byte(key)}, f32.Pt(m.ShortcutX(it), y))
 	}
 }
 

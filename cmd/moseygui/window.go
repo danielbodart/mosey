@@ -156,7 +156,7 @@ var (
 // Colors is the theme's colours, which the client sends to the server on
 // each attach, so that emu answers OSC 10, 11 and 4 with what the window
 // draws (G7). The window knows them, so it needs no query.
-func (w *window) Colors() screen.Colors { return theme.Reported() }
+func (w *window) Colors() screen.Colors { return w.th().Reported() }
 
 // newWindow is the window, with what moseygui took from the environment
 // its main read. The harness settings are package-wide (keylog and
@@ -174,6 +174,11 @@ func newWindow(g guienv.Env, h userenv.Host) *window {
 		uiDraw:  newUIDraw(),
 	}
 	w.ui.lay, w.ui.layoutErr = loadLayout(g.Dirs.Config, uilayout.Builtin(uilayout.Separate))
+	// Before the client asks for Colors: the colours that it reports are
+	// those of the theme at start (ui.md §7.2).
+	th, themeErr := loadTheme(g.Dirs.Config, theme.Builtin())
+	w.ui.theme.Store(th)
+	w.ui.themeErr = themeErr
 	w.ui.wins, w.ui.hidden = map[uint64]*surfaceWin{}, map[uint64]bool{}
 	// MOSEYGUI_BUTTONS is a test aid: a button layout in GNOME's form
 	// that wins over the desktop's. The harness's headless sway has no
@@ -255,7 +260,7 @@ func (w *window) Open() (terminal.Terminal, client.Painter, error) {
 	w.shown, w.layers, w.ui.base, w.ui.faces = base, 1, base, faces
 	w.mu.Unlock()
 	// After faces: a new layout may open surfaces' windows.
-	w.watchLayout()
+	w.watchFiles()
 	<-w.sized
 	return w, base, nil
 }
@@ -344,7 +349,7 @@ func (w *window) loop() {
 			below := op.Offset(image.Pt(0, h)).Push(gtx.Ops)
 			gtx.Constraints.Max.Y = max(gtx.Constraints.Max.Y-h, 0)
 			gtx.Constraints.Min = image.Point{}
-			paint.FillShape(gtx.Ops, theme.Background, clip.Rect{Max: gtx.Constraints.Max}.Op())
+			paint.FillShape(gtx.Ops, w.th().Background, clip.Rect{Max: gtx.Constraints.Max}.Op())
 			w.drawLayout(gtx, func(gtx layout.Context) layout.Dimensions { return w.drawTerminal(gtx, &tag) })
 			below.Pop()
 			laid := time.Since(start)
@@ -358,7 +363,7 @@ func (w *window) loop() {
 // between the side margins, and the area that takes the pointer events.
 func (w *window) drawTerminal(gtx layout.Context, tag *int) layout.Dimensions {
 	full := gtx.Constraints.Max
-	paint.FillShape(gtx.Ops, theme.Background, clip.Rect{Max: full}.Op())
+	paint.FillShape(gtx.Ops, w.th().Background, clip.Rect{Max: full}.Op())
 	// The cells sit between the side margins, in their own coordinates
 	// again.
 	side := w.side(gtx)

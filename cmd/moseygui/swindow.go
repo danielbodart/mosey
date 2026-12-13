@@ -197,7 +197,8 @@ func (sw *surfaceWin) frame(gtx layout.Context) {
 	p.mu.Unlock()
 
 	size := gtx.Constraints.Max
-	paint.FillShape(gtx.Ops, uiPanel, clip.Rect{Max: size}.Op())
+	th := p.th()
+	paint.FillShape(gtx.Ops, th.SurfaceContainer, clip.Rect{Max: size}.Op())
 	// The window takes every key, so that a key that the user meant for
 	// the terminal is dropped and logged here, not lost unseen
 	// (ui.md §12). The surface draws inside the window's area, so that
@@ -225,7 +226,7 @@ func (sw *surfaceWin) frame(gtx layout.Context) {
 	}
 	r := &renderer{
 		wd: &sw.wd, shaper: sw.shaper, mono: font.Font{Typeface: typeface},
-		f: &uiFrame{lay: lay, path: path}, press: p.pressed, titleBar: true,
+		f: &uiFrame{lay: lay, path: path, th: th}, press: p.pressed, titleBar: true,
 	}
 	gtx.Constraints.Min = image.Point{}
 	r.surface(gtx, s, "bar")

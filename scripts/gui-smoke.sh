@@ -1709,6 +1709,25 @@ waitfor "the white bar gone" grep -q 'keylog: white bar text=""$' "$log"
 rm -f "$XDG_CONFIG_HOME/mosey/layout.jsonl"
 sepagain() { [ "$(separates)" -gt "$before" ]; }
 waitfor "the built-in layout after the file went" sepagain
+
+# The watch of the theme file (docs/spec/ui.md §7.2), in the same watch:
+# a refused file keeps the theme and puts the error in the white bar; a
+# good one applies at once; with the file gone, the built-in theme is
+# back.
+clears() { grep -c 'keylog: white bar text=""$' "$log" || true; }
+cleared=$(clears)
+printf '%s\n' '{"color":' >"$XDG_CONFIG_HOME/mosey/theme.json"
+waitfor "the refused theme file" grep -q 'keylog: theme refused: ' "$log"
+waitfor "the theme error in the white bar" grep -q 'keylog: white bar text="reading the theme file ' "$log"
+# The $ names are the format's, not the shell's.
+# shellcheck disable=SC2016
+printf '%s\n' '{"color":{"$type":"color","primary":{"$value":"#ff0000"}}}' >"$XDG_CONFIG_HOME/mosey/theme.json"
+waitfor "the changed theme file" grep -q 'keylog: theme primary=#ff0000$' "$log"
+clearagain() { [ "$(clears)" -gt "$cleared" ]; }
+waitfor "the white bar gone after the theme" clearagain
+grim "$out/moseygui-watch-theme.png"
+rm -f "$XDG_CONFIG_HOME/mosey/theme.json"
+waitfor "the built-in theme after the file went" grep -q 'keylog: theme primary=#bd93f9$' "$log"
 finish
 
-echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, title bar, window buttons, program status, cursor blink, cursor shapes, new window, hand-up, new window through a jump host, -J, surfaces in combined and separate mode, the layout file's watch); screenshots in $out"
+echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, title bar, window buttons, program status, cursor blink, cursor shapes, new window, hand-up, new window through a jump host, -J, surfaces in combined and separate mode, the layout and theme files' watch); screenshots in $out"

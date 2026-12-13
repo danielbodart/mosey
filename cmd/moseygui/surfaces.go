@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"log"
 	"slices"
+	"sync/atomic"
 
 	"gioui.org/font"
 	"gioui.org/layout"
@@ -50,6 +51,13 @@ type uiShared struct {
 	layoutErr string
 	// barLogged is the white bar's text that the key log showed last.
 	barLogged string
+	// theme is the theme that shows (ui.md §7.2): the file's, or the
+	// built-in one. A Theme never changes in place, and a frame reads it
+	// with no lock (window.th).
+	theme atomic.Pointer[theme.Theme]
+	// themeErr is why the theme file was refused, or "": the white bar
+	// shows it until the file is good again (ui.md §7.2).
+	themeErr string
 	// surfaces is the newest UI state that the client gave (Surfaces).
 	surfaces *a2ui.Surfaces
 	// base is the layer of the session that the user started: its
@@ -293,33 +301,94 @@ func loadLayout(configDir string, keep *uilayout.Layout) (*uilayout.Layout, stri
 	return l, ""
 }
 
-// watchLayout watches the layout file, and applies each change at once
-// (ui.md §11). It reads the file once after the watch starts, so a change
-// since newWindow's read is not lost. With no watch (another platform,
-// or no config directory) the file is read only at start.
-func (w *window) watchLayout() {
+// watchFiles watches the layout file and the theme file, and applies
+// each change at once (ui.md §11, §7.2). It reads the files once after
+// the watch starts, so a change since newWindow's read is not lost. With
+// no watch (another platform, or no config directory) the files are read
+// only at start.
+func (w *window) watchFiles() {
 	p := uilayout.Path(w.env.Dirs.Config)
 	if p == "" {
 		return
 	}
-	fw, err := filewatch.Watch(p)
+	fw, err := filewatch.Watch(p, theme.Path(w.env.Dirs.Config))
 	if err != nil {
-		log.Printf("moseygui: %v; the layout file is read only at start", err)
+		log.Printf("moseygui: %v; the layout and theme files are read only at start", err)
 		return
 	}
 	go func() {
 		w.reloadLayout()
+		w.reloadTheme()
 		// After the first read, so the harness's count of layout lines
-		// from here on counts only the file's changes (gui-smoke.sh).
+		// from here on counts only the files' changes (gui-smoke.sh).
 		keylogf("layout watched")
 		for range fw.C {
+			// The watch does not say which file changed. A theme that
+			// is the same draws nothing new (reloadTheme).
 			w.reloadLayout()
+			w.reloadTheme()
 		}
 		// Nothing closes the watch while the window lives, so C closed
 		// because the kernel's watch failed (filewatch.Watcher.C).
-		log.Printf("moseygui: the watch of %s ended; the layout file is read again only at the next start", p)
+		log.Printf("moseygui: the watch of %s ended; the layout and theme files are read again only at the next start", p)
 	}()
 }
+
+// loadTheme is the theme from the theme file under configDir, or the
+// built-in one when there is no file (ui.md §7.2). A refused file gives
+// keep, the theme that shows (at start, the built-in one), and the error,
+// which the white bar shows and the log has.
+func loadTheme(configDir string, keep *theme.Theme) (*theme.Theme, string) {
+	t, err := theme.Load(configDir)
+	if err != nil {
+		uilogf("theme refused: %v", err)
+		return keep, err.Error()
+	}
+	return t, ""
+}
+
+// reloadTheme reads the theme file again, and shows what it gives: a new
+// theme in each window, or the theme that shows with the error in the
+// white bar. Only the watch's goroutine calls it, so two reads never
+// race. The colours that the client reported to the server (Colors) stay
+// those of the start (ui.md §7.2).
+func (w *window) reloadTheme() {
+	keep := w.th()
+	w.mu.Lock()
+	was := w.ui.themeErr
+	w.mu.Unlock()
+	t, refused := loadTheme(w.env.Dirs.Config, keep)
+	// Each read of a good file gives a new Theme; one equal to the one
+	// that shows draws nothing new.
+	same := *t == *keep
+	if same && refused == was {
+		return
+	}
+	w.mu.Lock()
+	if !same {
+		w.ui.theme.Store(t)
+	}
+	w.ui.themeErr = refused
+	wins := make([]*surfaceWin, 0, len(w.ui.wins))
+	for _, sw := range w.ui.wins {
+		wins = append(wins, sw)
+	}
+	w.mu.Unlock()
+	if !same {
+		// The harness waits for this line (gui-smoke.sh).
+		keylogf("theme primary=%s", hex(t.Primary))
+	}
+	if w.w != nil {
+		w.w.Invalidate()
+	}
+	for _, sw := range wins {
+		sw.w.Invalidate()
+	}
+}
+
+// th is the theme that shows (ui.md §7.2). A frame takes it once, so it
+// draws with one theme.
+func (w *window) th() *theme.Theme { return w.ui.theme.Load() }
 
 // reloadLayout reads the layout file again, and shows what it gives: a
 // new layout, with the surfaces' windows that it asks for (a new mode or
@@ -374,6 +443,8 @@ func (w *window) Actions() <-chan a2ui.ActionEvent { return w.uiDraw.presses }
 
 // uiFrame is what one frame draws the layout from, taken under w.mu once.
 type uiFrame struct {
+	// th is the theme of the frame (ui.md §7.2).
+	th        *theme.Theme
 	lay       *uilayout.Layout
 	placement uilayout.Placement
 	path      frame.Path
@@ -384,7 +455,7 @@ type uiFrame struct {
 func (w *window) uiSnapshot() uiFrame {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	f := uiFrame{lay: w.ui.lay, placement: w.placement(), path: w.uiPath()}
+	f := uiFrame{lay: w.ui.lay, placement: w.placement(), path: w.uiPath(), th: w.th()}
 	return f
 }
 
@@ -481,21 +552,16 @@ func factsOf(p frame.Path, s *a2ui.Surface, focus bool) frame.Facts {
 
 func hex(c color.NRGBA) string { return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B) }
 
-// The look of a surface until the theme (ui.md §7.2, step 23 (g)) maps
-// each component and variant to tokens: the Dracula colours of the
-// terminal (G6).
+// The colours of a frame (ui.md §13): fixed, not the theme's. A frame
+// shows trust facts, and no document can change the trust colours
+// [G20 (1)]; so neither the theme nor a surface can make a dimmed root
+// frame look like another one [D: Claude, 2026-12-13, Dan's standing
+// call, ui.md §7.2].
 var (
-	uiText    = theme.Foreground
-	uiDim     = color.NRGBA{R: 0xf8, G: 0xf8, B: 0xf2, A: 0x8c}
-	uiPanel   = theme.Selection
-	uiButton  = color.NRGBA{R: 0x62, G: 0x72, B: 0xa4, A: 0xff} // Dracula's comment colour
-	uiPrimary = color.NRGBA{R: 0xbd, G: 0x93, B: 0xf9, A: 0xff} // Dracula's purple
+	frameText  = color.NRGBA{R: 0xf8, G: 0xf8, B: 0xf2, A: 0xff}
+	frameDim   = color.NRGBA{R: 0xf8, G: 0xf8, B: 0xf2, A: 0x8c}
+	framePanel = color.NRGBA{R: 0x44, G: 0x47, B: 0x5a, A: 0xff}
 )
 
-// The sizes of a surface's text, in the bar's font size scale.
-const (
-	uiBody    = unit.Sp(theme.FontSize)
-	uiCaption = unit.Sp(theme.FontSize * 0.85)
-	uiTitle   = unit.Sp(theme.FontSize * 1.25)
-	uiPad     = unit.Dp(4)
-)
+// framePad is the space round a frame's text.
+const framePad = unit.Dp(4)

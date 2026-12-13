@@ -68,7 +68,7 @@ func (w *window) measure(px int) (cw float32, ch int) {
 func (w *window) draw(gtx layout.Context, v view) {
 	// Only the terminal's area: the title bar is above it (bar.go).
 	area := clip.Rect{Max: gtx.Constraints.Max}
-	paint.FillShape(gtx.Ops, theme.Background, area.Op())
+	paint.FillShape(gtx.Ops, v.th.Background, area.Op())
 	if v.g == nil {
 		return
 	}
@@ -92,10 +92,10 @@ type cellStyle struct {
 	underline    bool
 }
 
-func styleOf(s screen.Style) cellStyle {
+func styleOf(th *theme.Theme, s screen.Style) cellStyle {
 	st := cellStyle{
-		fg:        theme.Resolve(s.Fg, theme.Foreground),
-		bg:        theme.Resolve(s.Bg, theme.Background),
+		fg:        th.Resolve(s.Fg, th.Foreground),
+		bg:        th.Resolve(s.Bg, th.Background),
 		bold:      s.Attrs&screen.Bold != 0,
 		italic:    s.Attrs&screen.Italic != 0,
 		underline: s.Attrs&(screen.Underlined|screen.DoubleUnderline|screen.CurlyUnderline) != 0,
@@ -150,12 +150,12 @@ func (w *window) drawCells(gtx layout.Context, v view) {
 			if c.Width == 0 {
 				continue // the second column of a wide character
 			}
-			st := styleOf(c.Style)
+			st := styleOf(v.th, c.Style)
 			if v.sel && v.span.Contains(selection.Pos{Row: n, Col: x}) {
-				st.bg = theme.Selection
+				st.bg = v.th.Selection
 			}
 			if v.found && v.match.Row == n && x >= v.match.Start && x < v.match.End {
-				st.fg, st.bg = theme.Background, theme.Match
+				st.fg, st.bg = v.th.Background, v.th.Match
 			}
 			s := c.Text
 			if s == "" {
@@ -170,7 +170,7 @@ func (w *window) drawCells(gtx layout.Context, v view) {
 			runs = append(runs, run{x: x, w: max(int(c.Width), 1), style: st, text: []byte(s)})
 		}
 		for _, r := range runs {
-			if r.style.bg != theme.Background {
+			if r.style.bg != v.th.Background {
 				paint.FillShape(gtx.Ops, r.style.bg, clip.Rect(w.cells(r.x, y, r.w)).Op())
 			}
 			if r.style.underline {
@@ -263,7 +263,7 @@ func (w *window) drawCursor(gtx layout.Context, v view) {
 	if !on {
 		return
 	}
-	col := theme.Cursor
+	col := v.th.Cursor
 	if cursor.Line(g.Cursor.Shape) {
 		col.A = 0xff
 	}
@@ -323,7 +323,7 @@ func (w *window) drawFind(gtx layout.Context, v view) {
 		// Draw again when the word must go.
 		gtx.Execute(op.InvalidateCmd{At: v.wrapUntil})
 	}
-	st := cellStyle{fg: theme.Foreground, bg: theme.Selection}
+	st := cellStyle{fg: v.th.Foreground, bg: v.th.Selection}
 	paint.FillShape(gtx.Ops, st.bg, clip.Rect(w.cells(0, y, cols)).Op())
 	w.drawText(gtx, run{x: 0, w: cols, style: st, text: []byte(bar)}, y)
 }

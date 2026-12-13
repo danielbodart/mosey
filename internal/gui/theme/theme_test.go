@@ -1,18 +1,62 @@
 package theme
 
 import (
+	"bytes"
+	"errors"
 	"image/color"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/danielbodart/mosey/internal/screen"
 )
 
+func parse(t *testing.T, s string) (*Theme, error) {
+	t.Helper()
+	return Parse(strings.NewReader(s))
+}
+
+func mustParse(t *testing.T, s string) *Theme {
+	t.Helper()
+	th, err := parse(t, s)
+	if err != nil {
+		t.Fatalf("Parse: %v\n%s", err, s)
+	}
+	return th
+}
+
 func TestTheFirstSixteenColoursAreDraculas(t *testing.T) {
-	if got, want := Palette[1], rgb(0xff5555); got != want {
+	p := Builtin().Palette
+	if got, want := p[1], rgb(0xff5555); got != want {
 		t.Errorf("red is %v, want %v", got, want)
 	}
-	if got, want := Palette[15], rgb(0xffffff); got != want {
+	if got, want := p[15], rgb(0xffffff); got != want {
 		t.Errorf("bright white is %v, want %v", got, want)
+	}
+}
+
+func TestTheBuiltInThemeDrawsWhatMoseyguiDrewBefore(t *testing.T) {
+	b := Builtin()
+	cases := map[string][2]color.NRGBA{
+		"foreground":     {b.Foreground, rgb(0xf8f8f2)},
+		"background":     {b.Background, rgb(0x282a36)},
+		"cursor":         {b.Cursor, {0xf8, 0xf8, 0xf2, 0xa0}},
+		"selection":      {b.Selection, rgb(0x44475a)},
+		"match":          {b.Match, rgb(0xffb86c)},
+		"panel":          {b.SurfaceContainer, rgb(0x44475a)},
+		"dim text":       {b.OnSurfaceVariant, {0xf8, 0xf8, 0xf2, 0x8c}},
+		"primary button": {b.Button("primary").Fill, rgb(0xbd93f9)},
+		"default button": {b.Button("default").Fill, rgb(0x6272a4)},
+	}
+	for name, c := range cases {
+		if c[0] != c[1] {
+			t.Errorf("%s is %v, want %v", name, c[0], c[1])
+		}
+	}
+	if b.Pad != 4 || b.Radius != 4 || b.Body != (TextStyle{14, 400}) || b.Title != (TextStyle{17.5, 700}) {
+		t.Errorf("sizes: pad %v radius %v body %v title %v", b.Pad, b.Radius, b.Body, b.Title)
 	}
 }
 
@@ -27,37 +71,233 @@ func TestTheCubeAndGreyRampAreXterms(t *testing.T) {
 		255: {238, 238, 238, 0xff},
 	}
 	for i, want := range cases {
-		if got := Palette[i]; got != want {
+		if got := Builtin().Palette[i]; got != want {
 			t.Errorf("colour %d is %v, want %v", i, got, want)
 		}
 	}
 }
 
 func TestResolveGivesTheDefaultOnlyForTheDefaultColour(t *testing.T) {
+	b := Builtin()
 	def := color.NRGBA{1, 2, 3, 0xff}
-	if got := Resolve(screen.DefaultColor, def); got != def {
+	if got := b.Resolve(screen.DefaultColor, def); got != def {
 		t.Errorf("default resolves to %v, want %v", got, def)
 	}
-	if got := Resolve(screen.Palette(4), def); got != Palette[4] {
-		t.Errorf("palette 4 resolves to %v, want %v", got, Palette[4])
+	if got := b.Resolve(screen.Palette(4), def); got != b.Palette[4] {
+		t.Errorf("palette 4 resolves to %v, want %v", got, b.Palette[4])
 	}
-	if got, want := Resolve(screen.RGB(10, 20, 30), def), (color.NRGBA{10, 20, 30, 0xff}); got != want {
+	if got, want := b.Resolve(screen.RGB(10, 20, 30), def), (color.NRGBA{10, 20, 30, 0xff}); got != want {
 		t.Errorf("RGB resolves to %v, want %v", got, want)
 	}
 }
 
 func TestReportedColoursAreWhatIsDrawn(t *testing.T) {
-	c := Reported()
-	fg, bg, ansi16 := c.Foreground, c.Background, c.Palette
-	if got := Resolve(fg, color.NRGBA{}); got != Foreground {
-		t.Errorf("reported foreground draws as %v, want %v", got, Foreground)
+	th := mustParse(t, `{"terminal":{"$type":"color","background":{"$value":"#102030"},"ansi":{"3":{"$value":"#abcdef"}}}}`)
+	c := th.Reported()
+	if got := th.Resolve(c.Foreground, color.NRGBA{}); got != th.Foreground {
+		t.Errorf("reported foreground draws as %v, want %v", got, th.Foreground)
 	}
-	if got := Resolve(bg, color.NRGBA{}); got != Background {
-		t.Errorf("reported background draws as %v, want %v", got, Background)
+	if got := th.Resolve(c.Background, color.NRGBA{}); got != rgb(0x102030) {
+		t.Errorf("reported background draws as %v, want #102030", got)
 	}
-	for i, c := range ansi16 {
-		if got := Resolve(c, color.NRGBA{}); got != Palette[i] {
-			t.Errorf("reported colour %d draws as %v, want %v", i, got, Palette[i])
+	for i, c := range c.Palette {
+		if got := th.Resolve(c, color.NRGBA{}); got != th.Palette[i] {
+			t.Errorf("reported colour %d draws as %v, want %v", i, got, th.Palette[i])
 		}
+	}
+	if th.Palette[3] != rgb(0xabcdef) {
+		t.Errorf("ansi 3 is %v, want #abcdef", th.Palette[3])
+	}
+}
+
+func TestAFileOverridesOnlyTheTokensItNames(t *testing.T) {
+	th := mustParse(t, `{"color":{"primary":{"$type":"color","$value":"#ff0000"}}}`)
+	want := *Builtin()
+	want.Primary = rgb(0xff0000)
+	if *th != want {
+		t.Errorf("the theme differs from the built-in one in more than color.primary")
+	}
+}
+
+func TestAChangedPaletteColourChangesEachTokenThatNamesIt(t *testing.T) {
+	th := mustParse(t, `{"dracula":{"purple":{"$type":"color","$value":"#010203"}}}`)
+	if th.Primary != rgb(0x010203) {
+		t.Errorf("color.primary is %v, want the new purple", th.Primary)
+	}
+	if th.Palette[4] != Builtin().Palette[4] {
+		t.Error("ansi 4 changed, but it has its own token")
+	}
+}
+
+func TestTheFormatsColourAndDimensionFormsAreRead(t *testing.T) {
+	th := mustParse(t, `{
+		"color": {"$type": "color",
+			"primary": {"$value": {"colorSpace": "srgb", "components": [1, 0.5, 0], "alpha": 0.5, "hex": "#ff8000"}},
+			"on-primary": {"$value": "#11223344"}},
+		"spacing": {"$type": "dimension",
+			"pad": {"$value": {"value": 0.5, "unit": "rem"}},
+			"1": {"$value": "6px"}},
+		"radius": {"button": {"$type": "dimension", "$value": "{spacing.1}"}},
+		"typography": {"title": {"weight": {"$type": "fontWeight", "$value": "semi-bold"}},
+			"body": {"weight": {"$type": "fontWeight", "$value": 300}}}
+	}`)
+	if th.Primary != (color.NRGBA{0xff, 0x80, 0, 0x80}) {
+		t.Errorf("the object colour is %v", th.Primary)
+	}
+	if th.OnPrimary != (color.NRGBA{0x11, 0x22, 0x33, 0x44}) {
+		t.Errorf("the hex colour with alpha is %v", th.OnPrimary)
+	}
+	if th.Pad != 8 || th.Radius != 6 {
+		t.Errorf("pad %v (0.5rem), radius %v (spacing.1 = 6px)", th.Pad, th.Radius)
+	}
+	if th.Title.Weight != 600 || th.Body.Weight != 300 {
+		t.Errorf("weights: title %d, body %d", th.Title.Weight, th.Body.Weight)
+	}
+}
+
+func TestAReferenceCycleIsRefused(t *testing.T) {
+	_, err := parse(t, `{"color":{"$type":"color","primary":{"$value":"{color.a}"},"a":{"$value":"{color.b}"},"b":{"$value":"{color.a}"}}}`)
+	if err == nil || !strings.Contains(err.Error(), "cycle") {
+		t.Fatalf("a cycle gives %v", err)
+	}
+	if _, err := parse(t, `{"x":{"$type":"color","$value":"{x}"}}`); err == nil {
+		t.Fatal("a token that names itself is accepted")
+	}
+}
+
+func TestEachBadFileIsRefused(t *testing.T) {
+	cases := map[string]string{
+		"a reference to no token":           `{"color":{"primary":{"$type":"color","$value":"{color.nothing}"}}}`,
+		"an unused reference to no token":   `{"x":{"$type":"color","$value":"{y}"}}`,
+		"a known token of another type":     `{"color":{"primary":{"$type":"dimension","$value":"4px"}}}`,
+		"a typed reference to another type": `{"color":{"primary":{"$type":"color","$value":"{spacing.1}"}}}`,
+		"a value with no type":              `{"color":{"primary":{"$value":"#ffffff"}}}`,
+		"another type":                      `{"x":{"$type":"duration","$value":"1s"}}`,
+		"a composite type":                  `{"x":{"$type":"shadow","$value":{}}}`,
+		"an expression":                     `{"x":{"$type":"dimension","$value":"{spacing.1} * 2"}}`,
+		"a $ref":                            `{"x":{"$ref":"#/spacing/1"}}`,
+		"$extensions":                       `{"color":{"$extensions":{}}}`,
+		"$extends":                          `{"g":{"$extends":"{color}"}}`,
+		"a token with a child":              `{"spacing":{"pad":{"x":{"$type":"dimension","$value":"1px"}}}}`,
+		"a member in a token":               `{"x":{"$type":"color","$value":"#ffffff","y":{}}}`,
+		"a name with a dot":                 `{"a.b":{"$type":"color","$value":"#ffffff"}}`,
+		"a name with a brace":               `{"a{":{"$type":"color","$value":"#ffffff"}}`,
+		"a duplicate name":                  `{"x":{"$type":"color","$value":"#ffffff"},"x":{"$type":"color","$value":"#000000"}}`,
+		"a short hex":                       `{"x":{"$type":"color","$value":"#fff"}}`,
+		"another colour space":              `{"x":{"$type":"color","$value":{"colorSpace":"display-p3","components":[1,1,1]}}}`,
+		"a component over 1":                `{"x":{"$type":"color","$value":{"colorSpace":"srgb","components":[2,0,0]}}}`,
+		"a negative dimension":              `{"x":{"$type":"dimension","$value":"-1px"}}`,
+		"a dimension too large":             `{"x":{"$type":"dimension","$value":{"value":100,"unit":"rem"}}}`,
+		"another unit":                      `{"x":{"$type":"dimension","$value":"1em"}}`,
+		"a weight of 0":                     `{"x":{"$type":"fontWeight","$value":0}}`,
+		"a weight that is not whole":        `{"x":{"$type":"fontWeight","$value":400.5}}`,
+		"not an object":                     `[]`,
+		"two values":                        `{} {}`,
+		"bad JSON":                          `{"x":`,
+		"empty":                             ``,
+		"a scalar member":                   `{"x":1}`,
+	}
+	for name, s := range cases {
+		if th, err := parse(t, s); err == nil || th != nil {
+			t.Errorf("%s: accepted\n%s", name, s)
+		}
+	}
+}
+
+func TestAFileWithNoTokensIsTheBuiltInTheme(t *testing.T) {
+	if th := mustParse(t, `{"$description":"empty"}`); *th != *Builtin() {
+		t.Error("an empty theme differs from the built-in one")
+	}
+}
+
+func TestTheBoundsAreHeld(t *testing.T) {
+	big := `{"$description":"` + strings.Repeat("a", MaxFile) + `"}`
+	if _, err := parse(t, big); err == nil {
+		t.Error("a file over MaxFile is accepted")
+	}
+	deep := strings.Repeat(`{"g":`, MaxDepth+1) + `{"$type":"color","$value":"#ffffff"}` + strings.Repeat("}", MaxDepth+2)
+	if _, err := parse(t, deep); err == nil {
+		t.Error("a token past MaxDepth is accepted")
+	}
+	var b strings.Builder
+	b.WriteString(`{"$type":"color"`)
+	for i := range MaxTokens + 1 {
+		b.WriteString(`,"t` + strconv.Itoa(i) + `":{"$value":"#ffffff"}`)
+	}
+	b.WriteString("}")
+	if _, err := parse(t, b.String()); err == nil {
+		t.Error("a file of more than MaxTokens tokens is accepted")
+	}
+	if _, err := parse(t, `{"`+strings.Repeat("n", MaxName+1)+`":{"$type":"color","$value":"#ffffff"}}`); err == nil {
+		t.Error("a name over MaxName is accepted")
+	}
+}
+
+func TestTheBuiltInThemeReadsBackFromItsJSON(t *testing.T) {
+	b := Builtin().AppendJSON(nil)
+	if th := mustParse(t, string(b)); *th != *Builtin() {
+		t.Errorf("the built-in theme's JSON reads as another theme\n%s", b)
+	}
+}
+
+func TestEachVariantMapsToItsTokens(t *testing.T) {
+	b := Builtin()
+	if b.Text("caption") != b.Caption || b.Text("title") != b.Title || b.Text("body") != b.Body || b.Text("shout") != b.Body {
+		t.Error("a Text variant maps to the wrong tokens")
+	}
+	if got := b.Button("primary"); got != (ButtonStyle{b.Primary, b.OnPrimary}) {
+		t.Errorf("primary is %v", got)
+	}
+	if got := b.Button("borderless"); got.Fill.A != 0 || got.Content != b.OnSurface {
+		t.Errorf("borderless is %v", got)
+	}
+	if got := b.Button("loud"); got != b.Button("default") || got.Fill != b.SecondaryContainer {
+		t.Errorf("an unknown variant is %v, not the default", got)
+	}
+}
+
+func TestLoadGivesTheBuiltInThemeWithNoFile(t *testing.T) {
+	if th, err := Load(t.TempDir()); err != nil || th != Builtin() {
+		t.Fatalf("Load with no file: %v, %v", th, err)
+	}
+	if th, err := Load(""); err != nil || th != Builtin() {
+		t.Fatalf("Load with no config directory: %v, %v", th, err)
+	}
+}
+
+func TestLoadReadsTheFileAndRefusesABadOne(t *testing.T) {
+	dir := t.TempDir()
+	p := Path(dir)
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(`{"color":{"primary":{"$type":"color","$value":"#000001"}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	th, err := Load(dir)
+	if err != nil || th.Primary != rgb(1) {
+		t.Fatalf("Load: %v, primary %v", err, th)
+	}
+	if err := os.WriteFile(p, []byte(`{"x":`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if th, err := Load(dir); err == nil || th != nil || !strings.Contains(err.Error(), p) {
+		t.Fatalf("a bad file gives %v, %v", th, err)
+	}
+	if err := os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(p, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(dir); err == nil {
+		t.Fatal("a directory in the file's place is read")
+	}
+}
+
+func TestARefusalIsATypedError(t *testing.T) {
+	_, err := ParseTokens(bytes.NewReader([]byte(`{"x":1}`)))
+	if !errors.Is(err, errTheme) {
+		t.Fatalf("%v is not a theme error", err)
 	}
 }

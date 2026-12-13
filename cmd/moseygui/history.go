@@ -14,6 +14,7 @@ import (
 	"github.com/danielbodart/mosey/internal/gui/links"
 	"github.com/danielbodart/mosey/internal/gui/scrollback"
 	"github.com/danielbodart/mosey/internal/gui/selection"
+	"github.com/danielbodart/mosey/internal/gui/theme"
 	"github.com/danielbodart/mosey/internal/gui/whitebar"
 	"github.com/danielbodart/mosey/internal/screen"
 )
@@ -35,7 +36,9 @@ const wrapShow = 2 * time.Second
 // and the screen that the view shows, with the selection and the search
 // match on them.
 type view struct {
-	g *screen.Grid
+	// th is the theme of the frame (ui.md §7.2).
+	th *theme.Theme
+	g  *screen.Grid
 	// top is the number of rows[0]: rows[y] is row top+y. There is one
 	// row for each row of the screen.
 	top    uint64
@@ -77,7 +80,7 @@ type view struct {
 func (w *window) snapshot() view {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	v := view{g: w.grid}
+	v := view{g: w.grid, th: w.th()}
 	if v.g == nil {
 		return v
 	}
@@ -94,7 +97,7 @@ func (w *window) snapshot() view {
 	}
 	// The white bar: R3's notice and a refused layout file, over the top
 	// row that shows (whitebar, ui.md §11).
-	bar := whitebar.Text(w.notice, w.ui.layoutErr)
+	bar := whitebar.Text(w.notice, w.ui.layoutErr, w.ui.themeErr)
 	if bar != "" && rows > 0 {
 		cols, _ := v.g.Size()
 		v.rows[0] = scrollback.Row{Cells: whitebar.Cells(bar, cols)}
@@ -194,7 +197,7 @@ func (w *window) glideHistory(e pointer.Event) {
 // bar covers it (view): a link there is hidden, so it is neither hovered
 // nor opened. The caller holds w.mu.
 func (w *window) underBar(n uint64) bool {
-	return n == w.history.Top() && whitebar.Text(w.notice, w.ui.layoutErr) != ""
+	return n == w.history.Top() && whitebar.Text(w.notice, w.ui.layoutErr, w.ui.themeErr) != ""
 }
 
 // viewRow is the number of the row under the pointer, for the selection
