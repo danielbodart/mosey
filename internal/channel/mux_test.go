@@ -103,9 +103,19 @@ func TestStreamsDeliverEveryByteInOrderOverALossyPath(t *testing.T) {
 					}()
 				}
 				wg.Wait()
-				// Both ends finish every stream, once the last ACKs are
-				// in: nothing is left live.
-				time.Sleep(5 * time.Second)
+				// Both ends finish every stream once the last ACKs are in:
+				// nothing is left live. Every byte and FIN has arrived by
+				// now, but an ACK of one may still be lost, and the
+				// resend waits out an RTO backed off by earlier losses.
+				// On a path that still loses, the number of such losses
+				// in a row has no bound, so no wait is long enough (CI run
+				// 49151355574). So heal the path first: then the pending
+				// resend goes within MaxRTO, and it and its ACK each
+				// arrive within delay+jitter.
+				l.mu.Lock()
+				l.loss, l.dup = 0, 0
+				l.mu.Unlock()
+				time.Sleep(MaxRTO + 2*(c.delay+c.jitter))
 				synctest.Wait()
 				if n := p.server.Live() + p.client.Live(); n != 0 {
 					t.Errorf("%d streams still live", n)
