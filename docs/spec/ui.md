@@ -1447,7 +1447,13 @@ the `description` of `Button.action` and `List.children` in
     [D: Claude, 2026-12-13, Dan's standing call: the simplest window
     template; the surfaces get windows of their own]. moseygui opens
     these windows in its own process, as more `gioapp.Window`s,
-    because the surface state comes on the session's connection.
+    because the surface state comes on the session's connection. Each
+    window has its own event loop, focus and text shaper. A surface's
+    window opens at 360 × 240 dp, and the window manager places it [D:
+    Claude, 2026-12-13, Dan's standing call: room for a short list and
+    its buttons]. The windows open and close when the UI state comes,
+    not in a frame of the session's window, because a hidden window
+    can get no frames.
   - `combined`: all surfaces are in one window. The built-in layout is a
     `Row` of the `Terminal` (weight 3) and a `Column` with one
     `Surfaces` of group `""` (weight 1).
@@ -1462,7 +1468,11 @@ the `description` of `Button.action` and `List.children` in
   no surface can push another one, or its frame, out of sight (§13)].
 - **A closed window.** In `separate`, the user can close a surface's
   window. The surface is then hidden until its owner deletes it or
-  creates it again [choice]. moseygui sends nothing: A2UI has no close.
+  creates it again [choice]. A new create gives a new seq (§4.1, §5.2),
+  so moseygui keeps the hidden seqs. moseygui sends nothing: A2UI has
+  no close. The user closes it as any window, with the window manager's
+  key or menu: moseygui draws no close button in the frame [D: Claude,
+  2026-12-13, Dan's standing call: the frame holds only facts (§13)].
 - **Showing a remote surface needs no prompt** [G20 (9)]. A new surface
   never takes the keyboard focus (§12).
 - **No click on a moving target.** Surfaces of different owners stack
@@ -1471,9 +1481,12 @@ the `description` of `Button.action` and `List.children` in
   under the pointer. moseygui ignores a pointer press on a surface, and gives it
   no focus, for `UIClickDelay` = 500 ms after the surface appears or
   its position or size changes [choice: as browsers do for permission
-  prompts]. It logs each press that it ignores. This guard comes in
-  step 23 (d), with the focus rule. Until then a press on a surface is
-  taken at once.
+  prompts]. It logs each press that it ignores. A Button's click whose
+  press came in the delay does nothing too. The delay counts from the
+  frame that drew the surface where it is, because the press goes to
+  what that frame showed. In `separate`, the size of the surface's
+  window counts as its size. `internal/gui/layout`'s `Focus` holds this
+  rule and the focus rule of §12, one for each window.
 - Tests run both modes on Linux [G20 (8)] (§16).
 
 ## 12. Keys and focus (G20 item 9)
@@ -1524,10 +1537,22 @@ the `description` of `Button.action` and `List.children` in
   compositor activates when it opens does not give its surface the
   focus until such an act. Keys that come to it before that are dropped,
   and logged [choice: a remote program must not catch keys that the user
-  typed for the terminal].
+  typed for the terminal]. The log does not name the key, because it
+  can be a password.
+- **When a window loses the keyboard focus,** the focus in it goes back
+  to the terminal, or to nothing in a surface's own window. So when the
+  window manager activates the window again, at its open or later, no
+  surface has the keys until a new press [D: Claude, 2026-12-13, Dan's
+  standing call: the window manager's act is not the user's act, and
+  one rule for every window is the simplest]. A press in the terminal
+  gives it the focus back. When the surface with the focus goes, the
+  focus goes back to the terminal.
 - Keys that no binding takes go to the focused component. Version 1's
   catalog has no input component, so a surface drops them. In a
-  `Terminal`, they go to the session, as today.
+  `Terminal`, they go to the session, as today. While a surface in a
+  session's window has the focus, the terminal gets no keys. The
+  window's own keys, such as the zoom, still act: they become the local
+  actions of the layout in step 23 (e), which are checked first.
 - **Elevated actions go through galley** [G20 (9)]. mosey adds no
   approval of its own. An owner that needs approval for what an action
   does asks galley itself. galley's own surfaces are stage two
@@ -1907,8 +1932,14 @@ Each test name says what is true.
   `separate`, `swaymsg get_tree` finds the surface's window. In
   `combined`, it finds one window. The key log gives each `Button`'s
   place as `surface button id= source= rect=`, so the harness can click
-  it. `combined` is in the harness since step 23 (c); `separate` and the
-  focus line come with step 23 (d).
+  it. The focus line is `surface focus id= window=`: the seq with the
+  focus (0 for none), in the window `main` or the seq of a surface's
+  own window. In both modes a press off the buttons gives the surface
+  the focus, a key is then dropped and logged, and a press in the
+  terminal gives the keys back. In `separate`, a key that comes before
+  such a press is dropped and logged, and a window that the user closes
+  hides its surface. A press in the `UIClickDelay` is logged, and the
+  harness clicks again: it never waits for a fixed time.
 - `gui/view`: `FuzzBuild`: on every surface that the checks of §5.3
   and §4.4 accept, `Build` stays within `MaxNodes`, gives each node its
   own key, keeps weights in their bounds, shows no `Terminal` or

@@ -6,13 +6,18 @@ import (
 	"image/color"
 
 	"gioui.org/font"
+	"gioui.org/io/event"
+	"gioui.org/io/pointer"
+	"gioui.org/io/system"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
+	"gioui.org/text"
 	"gioui.org/widget"
 
 	"github.com/danielbodart/mosey/internal/gui/frame"
+	uilayout "github.com/danielbodart/mosey/internal/gui/layout"
 	uiview "github.com/danielbodart/mosey/internal/gui/view"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
 )
@@ -24,28 +29,47 @@ import (
 
 // renderer draws the nodes of one frame.
 type renderer struct {
-	w        *window
-	f        *uiFrame
+	// wd is the widget state of the window that draws: each window has
+	// its own event loop, and its own shaper, because a text.Shaper is
+	// for one goroutine.
+	wd     *uiWidgets
+	shaper *text.Shaper
+	mono   font.Font
+	f      *uiFrame
+	// terminal draws the session's terminal; nil in a surface's own
+	// window, whose tree has no Terminal.
 	terminal layout.Widget
-	// buttons is where each Button of a surface was drawn, from the top
-	// left of the layout's area (logSurfaceButtons). Each node adds its own
-	// from its own top left, and the node that placed it moves them
-	// (moved), because Gio gives a widget no way to learn where it is.
-	buttons []buttonAt
+	// press sends a press of a Button (window.pressed).
+	press func(seq uint64, n *uiview.Node)
+	// titleBar says that a surface's frame is its window's title bar
+	// (ui.md §13, separate): a drag on it moves the window.
+	titleBar bool
+	// placed is where each Button and each surface of a surface was
+	// drawn, from the top left of the area that the renderer drew in
+	// (logSurfaceButtons, uilayout.Focus). Each node adds its own from its
+	// own top left, and the node that placed it moves them (moved),
+	// because Gio gives a widget no way to learn where it is.
+	placed []placedAt
+	// hit says that a Button of the surface that is being drawn took a
+	// press or a click in this frame, so the press does not move the
+	// focus (ui.md §12). Surfaces do not nest, so one flag is enough.
+	hit bool
 }
 
-// buttonAt is one Button that a frame drew, and where.
-type buttonAt struct {
-	key    nodeKey
-	source string
-	rect   image.Rectangle
+// placedAt is one Button or surface that a frame drew, and where.
+type placedAt struct {
+	// surface says that it is a surface, key.seq; else it is a Button.
+	surface bool
+	key     nodeKey
+	source  string
+	rect    image.Rectangle
 }
 
-// moved moves the buttons from index start by off: the node that drew
-// them is at off in its parent.
+// moved moves the placed rectangles from index start by off: the node
+// that drew them is at off in its parent.
 func (r *renderer) moved(start int, off image.Point) {
-	for i := start; i < len(r.buttons); i++ {
-		r.buttons[i].rect = r.buttons[i].rect.Add(off)
+	for i := start; i < len(r.placed); i++ {
+		r.placed[i].rect = r.placed[i].rect.Add(off)
 	}
 }
 
@@ -91,7 +115,7 @@ func (r *renderer) kind(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 // size, then those with a weight share what is left by weight. justify
 // shares the space up to the minimum size, as Flex's Spacing does
 // [S13]. It is written here, not taken from Flex, so that the renderer
-// knows where each child lands (renderer.buttons).
+// knows where each child lands (renderer.placed).
 func (r *renderer) flex(gtx layout.Context, seq uint64, axis layout.Axis, justify string, kids []*uiview.Node) layout.Dimensions {
 	main := func(p image.Point) int { return axis.Convert(p).X }
 	cross := func(p image.Point) int { return axis.Convert(p).Y }
@@ -108,10 +132,10 @@ func (r *renderer) flex(gtx layout.Context, seq uint64, axis layout.Axis, justif
 	draw := func(i int, cs layout.Constraints) {
 		g := gtx
 		g.Constraints = cs
-		start := len(r.buttons)
+		start := len(r.placed)
 		m := op.Record(gtx.Ops)
 		d := r.node(g, seq, kids[i])
-		out[i] = laid{call: m.Stop(), size: d.Size, start: start, end: len(r.buttons)}
+		out[i] = laid{call: m.Stop(), size: d.Size, start: start, end: len(r.placed)}
 	}
 	used := 0
 	var weights float32
@@ -162,7 +186,7 @@ func (r *renderer) flex(gtx layout.Context, seq uint64, axis layout.Axis, justif
 		// The children were drawn in order, so their ranges of buttons
 		// do not overlap.
 		for j := l.start; j < l.end; j++ {
-			r.buttons[j].rect = r.buttons[j].rect.Add(off)
+			r.placed[j].rect = r.placed[j].rect.Add(off)
 		}
 		t := op.Offset(off).Push(gtx.Ops)
 		l.call.Add(gtx.Ops)
@@ -186,16 +210,16 @@ func (r *renderer) text(gtx layout.Context, s, variant string, c color.NRGBA) la
 		m := op.Record(gtx.Ops)
 		paint.ColorOp{Color: c}.Add(gtx.Ops)
 		material := m.Stop()
-		f := r.w.mono
+		f := r.mono
 		f.Weight = weight
 		gtx.Constraints.Min = image.Point{}
-		return widget.Label{}.Layout(gtx, r.w.shaper, f, size, s, material)
+		return widget.Label{}.Layout(gtx, r.shaper, f, size, s, material)
 	})
 }
 
 // inset draws w with uiPad on each side, and moves its buttons with it.
 func (r *renderer) inset(gtx layout.Context, w layout.Widget) layout.Dimensions {
-	start := len(r.buttons)
+	start := len(r.placed)
 	d := layout.UniformInset(uiPad).Layout(gtx, w)
 	p := gtx.Dp(uiPad)
 	r.moved(start, image.Pt(p, p))
@@ -205,12 +229,12 @@ func (r *renderer) inset(gtx layout.Context, w layout.Widget) layout.Dimensions 
 // button draws a Button and sends its action when it is clicked. Its
 // Clickable takes no keyboard focus: the terminal asks for the focus in
 // every frame (input.go), so after a press the keys still go where they
-// went before it (ui.md §12). The UIClickDelay of ui.md §11, no click on
-// a moving target, comes in step 23 (d): until then a press is taken at
-// once.
+// went before it (ui.md §12). A click whose press came in the surface's
+// UIClickDelay does nothing (ui.md §11): surface judged the press before
+// it drew this button.
 func (r *renderer) button(gtx layout.Context, seq uint64, n *uiview.Node) layout.Dimensions {
 	k := nodeKey{seq, n.Key}
-	d := &r.w.uiDraw
+	d := r.wd
 	d.used[k] = true
 	c, ok := d.clicks[k]
 	if !ok {
@@ -218,7 +242,15 @@ func (r *renderer) button(gtx layout.Context, seq uint64, n *uiview.Node) layout
 		d.clicks[k] = c
 	}
 	for c.Clicked(gtx) {
-		r.w.pressed(seq, n)
+		r.hit = true
+		if seq != 0 && !d.focus.Clicked(seq) {
+			uilogf("surface click id=%d source=%s ignored: its press came in the click delay", seq, n.ID)
+			continue
+		}
+		r.press(seq, n)
+	}
+	if c.Pressed() {
+		r.hit = true
 	}
 	bg := uiButton
 	switch n.Variant {
@@ -231,7 +263,7 @@ func (r *renderer) button(gtx layout.Context, seq uint64, n *uiview.Node) layout
 		bg = whiteOver(bg, barHover)
 	}
 	return r.inset(gtx, func(gtx layout.Context) layout.Dimensions {
-		start := len(r.buttons)
+		start := len(r.placed)
 		dims := c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			m := op.Record(gtx.Ops)
 			dims := r.inset(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -247,21 +279,24 @@ func (r *renderer) button(gtx layout.Context, seq uint64, n *uiview.Node) layout
 		})
 		// A button inside a button's label is not one the harness
 		// clicks: the outer one takes the press.
-		r.buttons = r.buttons[:start]
+		r.placed = r.placed[:start]
 		if seq != 0 {
-			r.buttons = append(r.buttons, buttonAt{key: k, source: n.ID, rect: image.Rectangle{Max: dims.Size}})
+			r.placed = append(r.placed, placedAt{key: k, source: n.ID, rect: image.Rectangle{Max: dims.Size}})
 		}
 		return dims
 	})
 }
 
-// logSurfaceButtons writes to the key log where each surface's Button is, from
-// the top left of the layout's area below the bar, when it moves: the
+// logSurfaceButtons writes to the key log where each surface's Button is
+// when it moves: in a session's window from the top left of the layout's
+// area below the bar, in a surface's own window from its top left. The
 // harness clicks it there (scripts/gui-smoke.sh).
-func (w *window) logSurfaceButtons(bs []buttonAt) {
-	d := &w.uiDraw
+func (d *uiWidgets) logSurfaceButtons(bs []placedAt) {
 	seen := map[nodeKey]bool{}
 	for _, b := range bs {
+		if b.surface {
+			continue
+		}
 		seen[b.key] = true
 		at := fmt.Sprintf("rect=%d,%d-%d,%d", b.rect.Min.X, b.rect.Min.Y, b.rect.Max.X, b.rect.Max.Y)
 		if d.buttons[b.key] != at {
@@ -278,7 +313,8 @@ func (w *window) logSurfaceButtons(bs []buttonAt) {
 
 // pressed sends a press of n's action to the client (ui.md §6), or logs
 // why not. The layout's own buttons get the local actions of step 23
-// (e); until then a press on one does nothing.
+// (e); until then a press on one does nothing. The surfaces' own windows
+// call it too: it uses only the channel and the log.
 func (w *window) pressed(seq uint64, n *uiview.Node) {
 	if seq == 0 {
 		uilogf("layout press id=%s action=%s: local actions come in step 23 (e)", n.ID, n.Action.Name)
@@ -302,18 +338,18 @@ func (w *window) pressed(seq uint64, n *uiview.Node) {
 // moves with the scroll, so its buttons are not logged.
 func (r *renderer) list(gtx layout.Context, seq uint64, n *uiview.Node) layout.Dimensions {
 	k := nodeKey{seq, n.Key}
-	d := &r.w.uiDraw
+	d := r.wd
 	d.used[k] = true
 	l, ok := d.lists[k]
 	if !ok {
 		l = &widget.List{List: layout.List{Axis: layout.Vertical}}
 		d.lists[k] = l
 	}
-	start := len(r.buttons)
+	start := len(r.placed)
 	dims := l.List.Layout(gtx, len(n.Children), func(gtx layout.Context, i int) layout.Dimensions {
 		return r.node(gtx, seq, n.Children[i])
 	})
-	r.buttons = r.buttons[:start]
+	r.placed = r.placed[:start]
 	return dims
 }
 
@@ -334,7 +370,7 @@ func (r *renderer) place(gtx layout.Context, n *uiview.Node) layout.Dimensions {
 		share := height*(i+1)/len(ss) - height*i/len(ss)
 		g := gtx
 		g.Constraints = layout.Constraints{Min: image.Pt(width, 0), Max: image.Pt(width, share)}
-		start := len(r.buttons)
+		start := len(r.placed)
 		t := op.Offset(image.Pt(0, y)).Push(gtx.Ops)
 		c := clip.Rect{Max: image.Pt(width, share)}.Push(gtx.Ops)
 		d := r.surface(g, s, n.Frame)
@@ -350,8 +386,47 @@ func (r *renderer) place(gtx layout.Context, n *uiview.Node) layout.Dimensions {
 // above its content. An unreadable surface has no content: its frame
 // says why (ui.md §4.2).
 func (r *renderer) surface(gtx layout.Context, s *a2ui.Surface, shape string) layout.Dimensions {
-	facts := factsOf(r.f.path, s)
-	root := r.w.tree(s)
+	d := r.wd
+	// The presses on the surface are judged before its buttons draw, so
+	// that a click whose press came in the click delay is known to them,
+	// also when the press and the release come in one frame (ui.md §11).
+	tag := d.tag(s.Seq)
+	counted := false
+	for {
+		// The filter takes the release too, so that the surface's handler
+		// follows each press to its end as Gio's own widgets do.
+		ev, ok := gtx.Event(pointer.Filter{Target: tag, Kinds: pointer.Press | pointer.Release | pointer.Cancel})
+		if !ok {
+			break
+		}
+		if e, ok := ev.(pointer.Event); !ok || e.Kind != pointer.Press {
+			continue
+		}
+		if d.focus.Press(s.Seq, gtx.Now) {
+			counted = true
+		} else {
+			uilogf("surface press id=%d ignored: in the click delay of %v after it appeared or moved", s.Seq, uilayout.ClickDelay)
+		}
+	}
+	// The surface takes the presses in all of its space. Its buttons'
+	// areas are inside this one, so Gio gives a press on a button to both
+	// (Gio routes a press to the area under it and to the areas that hold
+	// that one).
+	area := clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops)
+	defer area.Pop()
+	event.Op(gtx.Ops, tag)
+	r.hit = false
+	defer func() {
+		// A press that counted and was on no Button gives the surface the
+		// focus; after a press on a Button the focus stays where it was
+		// (ui.md §12).
+		if counted && !r.hit && d.focus.Take(s.Seq) {
+			gtx.Execute(op.InvalidateCmd{})
+		}
+	}()
+
+	facts := factsOf(r.f.path, s, d.focus.At() == s.Seq)
+	root := d.tree(s)
 	var parts []layout.Widget
 	if !facts.Off {
 		parts = append(parts, func(gtx layout.Context) layout.Dimensions { return r.frame(gtx, facts, shape) })
@@ -365,7 +440,7 @@ func (r *renderer) surface(gtx layout.Context, s *a2ui.Surface, shape string) la
 		g := gtx
 		g.Constraints.Min.Y = 0
 		g.Constraints.Max.Y = max(gtx.Constraints.Max.Y-y, 0)
-		start := len(r.buttons)
+		start := len(r.placed)
 		t := op.Offset(image.Pt(0, y)).Push(gtx.Ops)
 		d := part(g)
 		t.Pop()
@@ -376,14 +451,19 @@ func (r *renderer) surface(gtx layout.Context, s *a2ui.Surface, shape string) la
 	size := image.Pt(gtx.Constraints.Max.X, min(y, gtx.Constraints.Max.Y))
 	paint.FillShape(gtx.Ops, uiPanel, clip.Rect{Max: size}.Op())
 	call.Add(gtx.Ops)
+	// Where it was drawn starts its click delay again when it changes
+	// (uiDraw.endFrame).
+	r.placed = append(r.placed, placedAt{surface: true, key: nodeKey{seq: s.Seq}, rect: image.Rectangle{Max: size}})
 	return layout.Dimensions{Size: size}
 }
 
 // frame draws a surface's frame (ui.md §13): the hops joined by
 // frame.Separator, a claim dimmed, the mark "unknown hop", then the
 // label, on the trust colour; `bar` puts the label, or NeedsNewer, on a
-// second line. No surface has the focus before step 23 (d), so every
-// frame draws dimmed: the trust colour at half strength over the panel.
+// second line. The frame of the surface with the focus draws at full
+// strength; the others draw dimmed, the trust colour at half strength
+// over the panel. As a window's title bar (titleBar), a drag on it moves
+// the window.
 func (r *renderer) frame(gtx layout.Context, f frame.Facts, shape string) layout.Dimensions {
 	bg := f.Colour()
 	if !f.Focus {
@@ -437,21 +517,27 @@ func (r *renderer) frame(gtx layout.Context, f frame.Facts, shape string) layout
 	call := m.Stop()
 	paint.FillShape(gtx.Ops, bg, clip.Rect{Max: dims.Size}.Op())
 	call.Add(gtx.Ops)
+	if r.titleBar {
+		area := clip.Rect{Max: dims.Size}.Push(gtx.Ops)
+		system.ActionInputOp(system.ActionMove).Add(gtx.Ops)
+		area.Pop()
+	}
 	return dims
 }
 
 // frameText draws one piece of a frame on one line, cut with an ellipsis
 // if it does not fit. An empty piece still takes its line's height, so a
-// `bar` frame is always two lines.
+// `bar` frame is always two lines: it is drawn as a space, which has the
+// line's height and shows nothing.
 func (r *renderer) frameText(gtx layout.Context, s string, c color.NRGBA) layout.Dimensions {
 	if s == "" {
-		return layout.Dimensions{Size: image.Pt(0, r.w.barCellH)}
+		s = " "
 	}
 	m := op.Record(gtx.Ops)
 	paint.ColorOp{Color: c}.Add(gtx.Ops)
 	material := m.Stop()
 	gtx.Constraints.Min = image.Point{}
-	return widget.Label{MaxLines: 1}.Layout(gtx, r.w.shaper, r.w.mono, fontSize, s, material)
+	return widget.Label{MaxLines: 1}.Layout(gtx, r.shaper, r.mono, fontSize, s, material)
 }
 
 // mix is a at strength t over b, in sRGB, opaque.

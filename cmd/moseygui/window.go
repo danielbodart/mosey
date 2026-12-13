@@ -173,6 +173,7 @@ func newWindow(g guienv.Env, h userenv.Host) *window {
 		uiDraw:  newUIDraw(),
 	}
 	w.ui.lay = loadLayout(g.Dirs.Config)
+	w.ui.wins, w.ui.hidden = map[uint64]*surfaceWin{}, map[uint64]bool{}
 	// MOSEYGUI_BUTTONS is a test aid: a button layout in GNOME's form
 	// that wins over the desktop's. The harness's headless sway has no
 	// settings portal, so without it the harness sees only GNOME's
@@ -250,7 +251,7 @@ func (w *window) Open() (terminal.Terminal, client.Painter, error) {
 	}
 	base := &layer{w: w, n: 1}
 	w.mu.Lock()
-	w.shown, w.layers, w.ui.base = base, 1, base
+	w.shown, w.layers, w.ui.base, w.ui.faces = base, 1, base, faces
 	w.mu.Unlock()
 	<-w.sized
 	return w, base, nil
@@ -298,6 +299,12 @@ func (w *window) loop() {
 				w.selecting.copyKey = false
 				w.pasting.pasteKey = false
 				clear(w.eaten)
+				// The keys go back to the terminal: when the window
+				// comes back, no surface has them until a new press
+				// (ui.md §12, uilayout.Focus.Blur).
+				if w.uiDraw.focus.Blur() {
+					w.uiDraw.logFocus("main")
+				}
 			}
 			if e.Config.Focused && !w.focused {
 				w.activity()

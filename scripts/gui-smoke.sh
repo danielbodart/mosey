@@ -13,13 +13,14 @@
 # the states that sway sets (G14), Ctrl+Shift+N (§3.6), and last the
 # window's stack through a jump host, with Ctrl+Shift+N through it
 # (jump.md §14.3, §14.4, §7.6), and a test owner's surface in combined
-# mode (docs/spec/ui.md §11, §16). It saves the screenshots
+# and in separate mode (docs/spec/ui.md §11, §12, §16). It saves the
+# screenshots
 # as OUT/moseygui.png, OUT/moseygui-kitty.png, OUT/moseygui-mouse.png,
 # OUT/moseygui-select.png, OUT/moseygui-scroll.png,
 # OUT/moseygui-less.png, OUT/moseygui-paste.png,
 # OUT/moseygui-links.png, OUT/moseygui-drop.png, OUT/moseygui-bar.png,
 # OUT/moseygui-handup.png, OUT/moseygui-jump.png,
-# OUT/moseygui-surfaces.png,
+# OUT/moseygui-surfaces.png, OUT/moseygui-separate.png,
 # and for the cursor's shapes OUT/moseygui-cursor-underline.png,
 # OUT/moseygui-cursor-bar.png and OUT/moseygui-cursor-block.png.
 #
@@ -1490,6 +1491,32 @@ stopssh
 # go to the terminal after it (§12). The surface goes
 # when the owner's input ends, and with it the connection (§5.5).
 log="$out/moseygui-surfaces.log"
+# acted TEXT: the owner printed a line with TEXT.
+acted() { [ -f "$owner.out" ] && grep -qF "$1" "$owner.out"; }
+# ignored: how many presses on the surface $id moseygui ignored, because
+# they came in its click delay (ui.md §11).
+ignored() { grep -c "keylog: surface press id=$id ignored" "$log" || true; }
+# clicksurface X Y CHECK...: click at X Y on the output until CHECK
+# holds. A surface ignores a press for UIClickDelay after it appears or
+# moves, and sway can move a window after it opens, so a click that the
+# key log says was ignored is made again. Each click waits for its
+# result, ignored or CHECK, never for a time.
+clicksurface() {
+  local x=$1 y=$2 before
+  shift 2
+  until "$@"; do
+    before=$(ignored)
+    rawpointer move "$x" "$y"
+    rawpointer press left
+    rawpointer release left
+    waitfor "the click taken or ignored" clicked "$before" "$@"
+  done
+}
+clicked() {
+  local before=$1
+  shift
+  [ "$(ignored)" -gt "$before" ] || "$@"
+}
 mkdir -p "$XDG_CONFIG_HOME/mosey"
 catalog=https://github.com/danielbodart/mosey/catalog/v1
 printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"layout","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Row","children":["terminal","side"]},{"id":"terminal","component":"Terminal","weight":3},{"id":"side","component":"Column","children":["surfaces"],"weight":1},{"id":"surfaces","component":"Surfaces","group":""}],"metadata":{"extensions":{"mosey_mode":"combined"}}}}' \
@@ -1526,20 +1553,102 @@ grim "$out/moseygui-surfaces.png"
 # The window is where sway put it: the checks before this one can leave
 # it floating, away from the output's top left.
 read -r wx wy < <(swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(.pid? == $pid) | "\(.rect.x) \(.rect.y)"')
-rawpointer move $((wx + (x0 + x1) / 2)) $((wy + $(barh) + (y0 + y1) / 2))
-rawpointer press left
-rawpointer release left
-acted() { [ -f "$owner.out" ] && grep -qF "$1" "$owner.out"; }
-waitfor "the open action at the owner" acted '"name":"open"'
+clicksurface $((wx + (x0 + x1) / 2)) $((wy + $(barh) + (y0 + y1) / 2)) acted '"name":"open"'
 grep -F '"name":"open"' "$owner.out" | grep -qF "\"host\":\"far-$n\"" ||
   fail "the action line is: $(grep -F '"name":"open"' "$owner.out")"
 # The terminal keeps the keys after the click (ui.md §12).
 wtype "echo after-click-$n" -k Return
 waitfor "the terminal's keys after the click" line "after-click-$n"
+# A press on the surface off its buttons gives it the focus (§12): the
+# bottom of its place is its own, below its content. A key then goes to
+# no component, and is dropped and logged. A press on the terminal
+# gives the keys back to it.
+hasfocus() { grep -q "keylog: surface focus id=$1 window=$2$" "$log"; }
+read -r wh < <(swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(.pid? == $pid) | .rect.height')
+clicksurface $((wx + (x0 + x1) / 2)) $((wy + wh - 40)) hasfocus "$id" main
+wtype "q"
+waitfor "the dropped key" grep -q "keylog: surface key id=$id dropped: catalog v1 has no input component$" "$log"
+rawpointer move $((wx + 40)) $((wy + $(barh) + 40))
+rawpointer press left
+rawpointer release left
+waitfor "the terminal's focus" grep -q "keylog: surface focus id=0 window=main$" "$log"
+wtype "echo after-focus-$n" -k Return
+waitfor "the terminal's keys after the focus" line "after-focus-$n"
 exec 4>&-
 waitfor "the owner's end" test -f "$owner.done"
 waitfor "the surface gone" grep -q "keylog: surface gone id=$id$" "$log"
 rm -f "$XDG_CONFIG_HOME/mosey/layout.jsonl"
 finish
 
-echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, title bar, window buttons, program status, cursor blink, cursor shapes, new window, hand-up, new window through a jump host, -J, surfaces in combined mode); screenshots in $out"
+# The UI's surfaces in separate mode (docs/spec/ui.md §11, §12, §13,
+# §16). With no layout file the built-in layout is separate: the window
+# shows only the terminal, and a surface of a group with no place gets a
+# window of its own, in the same process. Its title bar is its frame, so
+# sway finds it by its title, which ends with the surface's label. sway
+# gives the new window the keyboard focus, but the surface gets no keys:
+# a key is dropped and logged. A click on its button gives the owner its
+# action, and does not give the surface the focus; a press off the
+# buttons does. When the user closes the window, the surface is hidden,
+# and it goes when the owner ends.
+log="$out/moseygui-separate.log"
+start
+grep -q 'keylog: layout mode=separate$' "$log" || fail "with no layout file the mode is not separate"
+owner="$HARNESS_DIR/owner-separate"
+mkfifo "$owner.in"
+exec 5<>"$owner.in"
+wtype "($HARNESS_DIR/tools/uiowner \"\$MOSEY_UI\" <$owner.in >$owner.out; touch $owner.done) &" -k Return
+waitfor "prompt after the owner's start" prompt
+label="separate-$n"
+printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"hosts","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Column","children":["title","list","buttons"]},{"id":"title","component":"Text","text":"Machines","variant":"title"},{"id":"list","component":"List","children":{"componentId":"host","path":"/hosts"}},{"id":"host","component":"Text","text":{"@path":"name"}},{"id":"buttons","component":"Row","children":["open","close"]},{"id":"open","component":"Button","child":"openLabel","variant":"primary","action":{"event":{"name":"open","context":{"host":{"@path":"/hosts/1/name"}}}}},{"id":"openLabel","component":"Text","text":"Open"},{"id":"close","component":"Button","child":"closeLabel","action":{"event":{"name":"close"}}},{"id":"closeLabel","component":"Text","text":"Close"}],"dataModel":{"hosts":[{"name":"localhost"},{"name":"far-'"$n"'"}]},"metadata":{"extensions":{"mosey_group":"machines","mosey_label":"'"$label"'"}}}}' >&5
+surfaceid() { sed -n 's/.*keylog: surface shown id=\([0-9]*\) group=machines place=window mode=separate$/\1/p' "$log" | tail -1; }
+waitfor "the surface's own window" surfaced
+id=$(surfaceid)
+waitfor "the surface's frame" grep -Eq "keylog: frame id=$id hops=1 claims=0 kind=local colour=#[0-9a-f]{6} off=false$" "$log"
+# swin FIELDS: the jq fields of the surface's window, or nothing.
+swin() { swaymsg -t get_tree | jq -r --arg l "$label" '.. | objects | select(.app_id? == "moseygui" and ((.name // "") | endswith($l))) | '"$1" | head -1; }
+swinshown() { [ -n "$(swin .id)" ]; }
+waitfor "the surface's window in sway" swinshown
+windows=$(swaymsg -t get_tree | jq '[.. | objects | select(.app_id? == "moseygui")] | length')
+[ "$windows" -eq 2 ] || fail "separate mode shows $windows windows; want the session's and the surface's"
+waitfor "the surface window's keyboard focus" grep -q "keylog: surface window id=$id focused=true$" "$log"
+wtype "q"
+waitfor "the key dropped without the focus" grep -q "keylog: surface key id=$id dropped: the surface does not have the focus$" "$log"
+waitfor "the open button" buttonshown open
+read -r x0 y0 x1 y1 <<<"$(buttonrect open)"
+grim "$out/moseygui-separate.png"
+read -r sx sy sh < <(swin '"\(.rect.x) \(.rect.y) \(.rect.height)"')
+clicksurface $((sx + (x0 + x1) / 2)) $((sy + (y0 + y1) / 2)) acted '"name":"open"'
+grep -F '"name":"open"' "$owner.out" | grep -qF "\"host\":\"far-$n\"" ||
+  fail "the action line is: $(grep -F '"name":"open"' "$owner.out")"
+if hasfocus "$id" "$id"; then
+  fail "a click on a button gave the surface the focus"
+fi
+clicksurface $((sx + (x0 + x1) / 2)) $((sy + sh - 40)) hasfocus "$id" "$id"
+wtype "q"
+waitfor "the key dropped with the focus" grep -q "keylog: surface key id=$id dropped: catalog v1 has no input component$" "$log"
+# A click in the session's window gives it the keyboard back, and the
+# surface loses the focus with its window's.
+read -r mx my < <(swaymsg -t get_tree | jq -r --arg l "$label" --argjson pid "$gui" '.. | objects | select(.pid? == $pid and ((.name // "") | endswith($l) | not)) | "\(.rect.x) \(.rect.y)"' | head -1)
+rawpointer move $((mx + 40)) $((my + $(barh) + 40))
+rawpointer press left
+rawpointer release left
+waitfor "the surface's focus gone with its window's" grep -q "keylog: surface focus id=0 window=$id$" "$log"
+waitfor "the session window's keys" ready
+wtype "echo after-separate-$n" -k Return
+waitfor "the terminal's keys in separate mode" line "after-separate-$n"
+# The user closes the surface's window: it stays hidden, with no window.
+swaymsg "[con_id=$(swin .id)] kill" >/dev/null
+waitfor "the hidden surface" grep -q "keylog: surface window closed id=$id: hidden" "$log"
+swingone() { [ -z "$(swin .id)" ]; }
+waitfor "the surface's window gone" swingone
+exec 5>&-
+waitfor "the owner's end" test -f "$owner.done"
+waitfor "the hidden surface gone" grep -q "keylog: surface gone id=$id$" "$log"
+# The window lost the keyboard focus to the surface's window on purpose,
+# so finish's check of the focus does not apply.
+wtype "exit" -k Return
+status=0
+wait "$gui" || status=$?
+[ "$status" -eq 0 ] || fail "moseygui ended with status $status in separate mode"
+
+echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, title bar, window buttons, program status, cursor blink, cursor shapes, new window, hand-up, new window through a jump host, -J, surfaces in combined and separate mode); screenshots in $out"

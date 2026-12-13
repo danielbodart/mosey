@@ -8,6 +8,7 @@ import (
 	"gioui.org/layout"
 
 	"github.com/danielbodart/mosey/internal/gui/keys"
+	uilayout "github.com/danielbodart/mosey/internal/gui/layout"
 )
 
 // keylog is MOSEYGUI_KEYLOG=1 (main.go), set once by newWindow.
@@ -90,6 +91,9 @@ func (w *window) input(gtx layout.Context, tag *int) {
 		case key.EditEvent:
 			// Any key starts the cursor's blink again (§3.6).
 			w.activity()
+			if w.surfaceKey() {
+				continue
+			}
 			// Text from the input method: a printable key with no Ctrl
 			// or Alt, or composed text. The IME's edit model comes later
 			// (§3.5). While the search is open, the text is for it.
@@ -124,6 +128,9 @@ func (w *window) input(gtx layout.Context, tag *int) {
 			if w.copyShortcut(gtx, e) || w.pasteShortcut(e) {
 				continue
 			}
+			if (e.State == key.Press || e.State == key.Release) && w.surfaceKeyEvent(e) {
+				continue
+			}
 			b := w.keyBytes(e, modes)
 			if modifierKey(e.Name) {
 				// Shift must not put the view at the bottom before
@@ -134,6 +141,32 @@ func (w *window) input(gtx layout.Context, tag *int) {
 			w.toProgram(b)
 		}
 	}
+}
+
+// surfaceKeyEvent drops e when a surface has the focus, and logs a press
+// (surfaceKey). The window's own keys, such as the zoom, come before it,
+// as the local actions come first (ui.md §12).
+func (w *window) surfaceKeyEvent(e key.Event) bool {
+	if w.uiDraw.focus.At() == uilayout.NoSurface {
+		return false
+	}
+	if e.State == key.Press {
+		w.surfaceKey()
+	}
+	return true
+}
+
+// surfaceKey drops a key when a surface has the focus, logs it, and says
+// so. Catalog v1 has no input component, so the surface takes no key,
+// and the terminal gets none without the focus (ui.md §12). The key
+// itself is not logged: it may be a password.
+func (w *window) surfaceKey() bool {
+	seq := w.uiDraw.focus.At()
+	if seq == uilayout.NoSurface {
+		return false
+	}
+	uilogf("surface key id=%d dropped: catalog v1 has no input component", seq)
+	return true
 }
 
 // toProgram queues b for the program. Bytes for the program put the view

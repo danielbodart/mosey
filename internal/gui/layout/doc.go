@@ -1,7 +1,8 @@
 // Package layout is moseygui's local layout (docs/spec/ui.md §11): the
 // layout file, the built-in layouts, and the placement of surfaces in the
-// places that a layout gives. Step 23 (e) adds the keys and step 23 (d)
-// the focus (ui.md §12).
+// places that a layout gives, and the keyboard focus inside one window
+// with its click delay (Focus, ui.md §11, §12). Step 23 (e) adds the
+// keys.
 //
 // The local layout is an A2UI surface that the user owns (G18 layer 2).
 // Agents write it, not people, so it is the file layout.jsonl of A2UI JSON

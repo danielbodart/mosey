@@ -9,6 +9,7 @@ import (
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 
+	uilayout "github.com/danielbodart/mosey/internal/gui/layout"
 	"github.com/danielbodart/mosey/internal/gui/mouse"
 	"github.com/danielbodart/mosey/internal/gui/scrollback"
 	"github.com/danielbodart/mosey/internal/screen"
@@ -79,6 +80,11 @@ func (w *window) pointerInput(gtx layout.Context, tag *int) {
 		// The harness reads these lines: a move's modifiers say that
 		// Shift reached the window (scripts/gui-smoke.sh).
 		keylogf("pointer %v mods=%v buttons=%v at %v scroll=%v source=%v steps=%v", e.Kind, e.Modifiers, e.Buttons, e.Position, e.Scroll, e.ScrollSource, e.ScrollSteps)
+		// A press in the terminal gives it the keys back from a surface
+		// (ui.md §12).
+		if e.Kind == pointer.Press && w.uiDraw.focus.Press(uilayout.NoSurface, gtx.Now) {
+			w.uiDraw.logFocus("main")
+		}
 		w.pointerEvent(m, e)
 	}
 }

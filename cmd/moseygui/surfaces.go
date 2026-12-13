@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"log"
 
+	"gioui.org/font"
 	"gioui.org/layout"
 	"gioui.org/unit"
 	"gioui.org/widget"
@@ -21,11 +22,8 @@ import (
 // The window draws the local layout and the surfaces of the session's UI
 // state in it (docs/spec/ui.md §7, §11, §13). This file is the window's
 // side: the client.SurfacePainter, the layout, where each surface goes
-// and the key log of it. render.go draws.
-//
-// In separate mode each surface of a group with no place gets a window
-// of its own; those windows are step 23 (d). Until then such a surface
-// does not show, and the key log says so once.
+// and the key log of it. render.go draws, and swindow.go is a surface's
+// own window in separate mode.
 
 var (
 	_ app.SurfaceFrontend   = (*window)(nil)
@@ -38,8 +36,8 @@ var (
 // past it is dropped and logged (pressed).
 const maxPresses = 64
 
-// uiShared is the UI's part of the window that the session's goroutine
-// and the event loop share, under w.mu.
+// uiShared is the UI's part of the window that the session's goroutine,
+// the event loop and the surfaces' windows share, under w.mu.
 type uiShared struct {
 	// lay is the local layout (ui.md §11): the file's, or the built-in
 	// one for the mode.
@@ -50,26 +48,34 @@ type uiShared struct {
 	// connection is the one whose UI state shows, so its path names the
 	// server in every frame (ui.md §8).
 	base *layer
+	// faces is the font, for the surfaces' windows: each window has its
+	// own text.Shaper, because a Shaper is for one goroutine.
+	faces []font.FontFace
+	// wins is each surface's own window in separate mode, by seq
+	// (swindow.go). hidden is each surface whose window the user closed:
+	// it stays hidden until its owner deletes it, or creates it again,
+	// which gives a new seq (ui.md §11).
+	wins   map[uint64]*surfaceWin
+	hidden map[uint64]bool
 }
 
-// uiDraw is the UI's part of the window that only the event loop uses.
-type uiDraw struct {
+// uiWidgets is the widget state of the surfaces that one native window
+// draws. Each window's event loop has its own, and only it uses it.
+type uiWidgets struct {
 	// clicks and lists are each Button's and List's widget state, by
 	// surface and node key. used marks those this frame drew, so the
 	// state of a node that went is dropped at the end of the frame.
 	clicks map[nodeKey]*widget.Clickable
 	lists  map[nodeKey]*widget.List
 	used   map[nodeKey]bool
-	// shown is each surface that the key log said shows, with what it
-	// said of its frame, so it logs each change once.
-	shown map[uint64]string
-	// waiting is each surface that waits for a window of its own.
-	waiting map[uint64]bool
+	// tags is each surface's press tag: the surface takes the presses in
+	// all of its area, for the focus and the click delay (render.go).
+	// tagged marks those this frame drew.
+	tags   map[uint64]*int
+	tagged map[uint64]bool
 	// buttons is where the key log said each Button is, so it logs each
 	// move once.
 	buttons map[nodeKey]string
-	// presses is the channel that Actions gives the client.
-	presses chan a2ui.ActionEvent
 	// trees is each shown surface's tree (tree). A surface is never
 	// changed in place (client.SurfacePainter), so its tree is built once,
 	// not in every frame: a surface near view.MaxNodes takes milliseconds
@@ -77,6 +83,35 @@ type uiDraw struct {
 	// the end of the frame.
 	trees    map[*a2ui.Surface]*uiview.Node
 	builtNow map[*a2ui.Surface]bool
+	// focus is the keyboard focus in the window and the click delay
+	// (ui.md §11, §12). logged is the focus that the key log showed last.
+	focus  uilayout.Focus
+	logged uint64
+}
+
+func newUIWidgets() uiWidgets {
+	return uiWidgets{
+		clicks:   map[nodeKey]*widget.Clickable{},
+		lists:    map[nodeKey]*widget.List{},
+		used:     map[nodeKey]bool{},
+		tags:     map[uint64]*int{},
+		tagged:   map[uint64]bool{},
+		buttons:  map[nodeKey]string{},
+		trees:    map[*a2ui.Surface]*uiview.Node{},
+		builtNow: map[*a2ui.Surface]bool{},
+	}
+}
+
+// uiDraw is the UI's part of the session's window that only its event
+// loop uses, but for its channel of presses.
+type uiDraw struct {
+	uiWidgets
+	// shown is each surface that the key log said shows in a place, with
+	// what it said of its frame, so it logs each change once.
+	shown map[uint64]string
+	// presses is the channel that Actions gives the client. The surfaces'
+	// own windows send on it too.
+	presses chan a2ui.ActionEvent
 }
 
 // nodeKey is one node of one surface: the local layout is seq 0, which
@@ -85,22 +120,15 @@ type nodeKey struct{ seq, key uint64 }
 
 func newUIDraw() uiDraw {
 	return uiDraw{
-		clicks:   map[nodeKey]*widget.Clickable{},
-		lists:    map[nodeKey]*widget.List{},
-		used:     map[nodeKey]bool{},
-		shown:    map[uint64]string{},
-		waiting:  map[uint64]bool{},
-		buttons:  map[nodeKey]string{},
-		presses:  make(chan a2ui.ActionEvent, maxPresses),
-		trees:    map[*a2ui.Surface]*uiview.Node{},
-		builtNow: map[*a2ui.Surface]bool{},
+		uiWidgets: newUIWidgets(),
+		shown:     map[uint64]string{},
+		presses:   make(chan a2ui.ActionEvent, maxPresses),
 	}
 }
 
 // tree is s's tree, built when s first shows. The rows past
 // view.MaxNodes do not show, and the log says so once (ui.md §7.3).
-func (w *window) tree(s *a2ui.Surface) *uiview.Node {
-	d := &w.uiDraw
+func (d *uiWidgets) tree(s *a2ui.Surface) *uiview.Node {
 	d.builtNow[s] = true
 	root, ok := d.trees[s]
 	if !ok {
@@ -114,9 +142,62 @@ func (w *window) tree(s *a2ui.Surface) *uiview.Node {
 	return root
 }
 
-// uilogf logs what ui.md says is logged: a refused press, a cut surface,
-// an ignored frame off. With the key log on, it is a key log line, which
-// the harness reads.
+// tag is the surface seq's press tag.
+func (d *uiWidgets) tag(seq uint64) *int {
+	d.tagged[seq] = true
+	t, ok := d.tags[seq]
+	if !ok {
+		t = new(int)
+		d.tags[seq] = t
+	}
+	return t
+}
+
+// endFrame ends a frame that drew placed: it tells the focus where each
+// surface was drawn, so that the presses of the next frame are judged by
+// what the user saw (uilayout.Focus), logs the focus and the buttons,
+// and drops the widget state of what went. window names the window in
+// the key log: "main", or the seq of a surface's own window.
+func (d *uiWidgets) endFrame(gtx layout.Context, placed []placedAt, window string) {
+	for _, p := range placed {
+		if p.surface {
+			d.focus.Show(p.key.seq, p.rect, gtx.Now)
+		}
+	}
+	d.focus.EndFrame()
+	d.logFocus(window)
+	d.logSurfaceButtons(placed)
+	dropUnused(d.clicks, d.used)
+	dropUnused(d.lists, d.used)
+	clear(d.used)
+	dropUnused(d.tags, d.tagged)
+	clear(d.tagged)
+	dropUnused(d.trees, d.builtNow)
+	clear(d.builtNow)
+}
+
+// dropUnused deletes each entry of m that used does not mark.
+func dropUnused[K comparable, V any](m map[K]V, used map[K]bool) {
+	for k := range m {
+		if !used[k] {
+			delete(m, k)
+		}
+	}
+}
+
+// logFocus writes the focus to the key log when it changed: the seq of
+// the surface with the keys, or 0 for none (the terminal, in a session's
+// window). The harness reads it (scripts/gui-smoke.sh, ui.md §16).
+func (d *uiWidgets) logFocus(window string) {
+	if at := d.focus.At(); at != d.logged {
+		d.logged = at
+		keylogf("surface focus id=%d window=%s", at, window)
+	}
+}
+
+// uilogf logs what ui.md says is logged: a refused or ignored press, a
+// cut surface, an ignored frame off, a dropped key. With the key log on,
+// it is a key log line, which the harness reads.
 func uilogf(format string, args ...any) {
 	if keylog {
 		keylogf(format, args...)
@@ -144,13 +225,19 @@ func loadLayout(configDir string) *uilayout.Layout {
 func (w *window) SurfacePainter() client.SurfacePainter { return w }
 
 // Surfaces takes the newest UI state (client.SurfacePainter). s is never
-// changed in place, so the window keeps it.
+// changed in place, so the window keeps it. The surfaces' own windows
+// open and close here, not in a frame of the session's window: a hidden
+// window may get no frames.
 func (w *window) Surfaces(s *a2ui.Surfaces) {
 	w.mu.Lock()
 	w.ui.surfaces = s
+	wins := w.syncWindows()
 	w.mu.Unlock()
 	if w.w != nil {
 		w.w.Invalidate()
+	}
+	for _, sw := range wins {
+		sw.w.Invalidate()
 	}
 }
 
@@ -169,20 +256,31 @@ type uiFrame struct {
 func (w *window) uiSnapshot() uiFrame {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	f := uiFrame{lay: w.ui.lay}
+	f := uiFrame{lay: w.ui.lay, placement: w.placement(), path: w.uiPath()}
+	return f
+}
+
+// placement is where each surface of the newest UI state goes. The
+// caller holds w.mu.
+func (w *window) placement() uilayout.Placement {
 	if s := w.ui.surfaces; s != nil {
-		f.placement = f.lay.Place(s.All())
-	} else {
-		f.placement = f.lay.Place(func(func(*a2ui.Surface) bool) {})
+		return w.ui.lay.Place(s.All())
 	}
+	return w.ui.lay.Place(func(func(*a2ui.Surface) bool) {})
+}
+
+// uiPath is the client's path to the server whose UI state shows. The
+// caller holds w.mu.
+func (w *window) uiPath() frame.Path {
+	var p frame.Path
 	if b := w.ui.base; b != nil {
 		v := b.view()
-		f.path = frame.Path{Here: v.here, Remote: v.remote, Jump: v.jump.Mark}
+		p = frame.Path{Here: v.here, Remote: v.remote, Jump: v.jump.Mark}
 		if v.grid != nil {
-			f.path.Server = v.grid.Host
+			p.Server = v.grid.Host
 		}
 	}
-	return f
+	return p
 }
 
 // drawLayout draws the local layout in gtx, with the terminal where its
@@ -191,7 +289,7 @@ func (w *window) drawLayout(gtx layout.Context, terminal layout.Widget) {
 	f := w.uiSnapshot()
 	w.logSurfaces(f)
 	root, _ := uiview.Build(f.lay.Surface, true)
-	r := &renderer{w: w, f: &f, terminal: terminal}
+	r := &renderer{wd: &w.uiDraw.uiWidgets, shaper: w.shaper, mono: w.mono, f: &f, terminal: terminal, press: w.pressed}
 	if root == nil {
 		// Each checked layout has a root with the Terminal under it
 		// (layout.newLayout); this is only a guard.
@@ -199,57 +297,24 @@ func (w *window) drawLayout(gtx layout.Context, terminal layout.Widget) {
 	} else {
 		r.node(gtx, 0, root)
 	}
-	w.logSurfaceButtons(r.buttons)
-	for k := range w.uiDraw.clicks {
-		if !w.uiDraw.used[k] {
-			delete(w.uiDraw.clicks, k)
-		}
-	}
-	for k := range w.uiDraw.lists {
-		if !w.uiDraw.used[k] {
-			delete(w.uiDraw.lists, k)
-		}
-	}
-	clear(w.uiDraw.used)
-	for s := range w.uiDraw.trees {
-		if !w.uiDraw.builtNow[s] {
-			delete(w.uiDraw.trees, s)
-		}
-	}
-	clear(w.uiDraw.builtNow)
+	w.uiDraw.endFrame(gtx, r.placed, "main")
 }
 
-// logSurfaces writes to the key log each surface that comes, goes or
-// changes its frame, and each that waits for a window of its own. The
-// harness reads these lines (scripts/gui-smoke.sh, ui.md §16).
+// logSurfaces writes to the key log each surface that comes to a place
+// of the layout, goes or changes its frame. A surface's own window logs
+// its own (swindow.go). The harness reads these lines
+// (scripts/gui-smoke.sh, ui.md §16).
 func (w *window) logSurfaces(f uiFrame) {
 	d := &w.uiDraw
 	seen := map[uint64]bool{}
 	for place, ss := range f.placement.Places {
 		for _, s := range ss {
 			seen[s.Seq] = true
-			facts := factsOf(f.path, s)
-			line := fmt.Sprintf("frame id=%d hops=%d claims=%d kind=%s colour=%s off=%v",
-				s.Seq, len(facts.Hops), facts.Claims(), facts.Kind, hex(facts.Colour()), facts.Off)
 			old, ok := d.shown[s.Seq]
 			if !ok {
 				keylogf("surface shown id=%d group=%s place=%s mode=%s", s.Seq, s.Group, place, f.lay.Mode)
 			}
-			if old != line {
-				keylogf("%s", line)
-				keylogf("frame id=%d spoken=%q", s.Seq, facts.Spoken())
-				if facts.OffIgnored {
-					uilogf("frame id=%d off ignored: not a local surface", s.Seq)
-				}
-				d.shown[s.Seq] = line
-			}
-		}
-	}
-	for _, s := range f.placement.Windows {
-		seen[s.Seq] = true
-		if !d.waiting[s.Seq] {
-			d.waiting[s.Seq] = true
-			keylogf("surface waits id=%d group=%s mode=%s: a window of its own comes in step 23 (d)", s.Seq, s.Group, f.lay.Mode)
+			d.shown[s.Seq] = logFrame(s.Seq, factsOf(f.path, s, false), old)
 		}
 	}
 	for seq := range d.shown {
@@ -258,21 +323,31 @@ func (w *window) logSurfaces(f uiFrame) {
 			keylogf("surface gone id=%d", seq)
 		}
 	}
-	for seq := range d.waiting {
-		if !seen[seq] {
-			delete(d.waiting, seq)
-			keylogf("surface gone id=%d", seq)
-		}
-	}
 }
 
-// factsOf is the frame of s on the connection with path p. No surface
-// has the keyboard focus before step 23 (d) gives the focus rule, so
-// every frame draws dimmed (ui.md §13).
-func factsOf(p frame.Path, s *a2ui.Surface) frame.Facts {
+// logFrame writes the frame of the surface seq to the key log when it is
+// not old, the line that the key log showed last, and gives the line.
+// The focus is not in it: logFocus logs that.
+func logFrame(seq uint64, facts frame.Facts, old string) string {
+	line := fmt.Sprintf("frame id=%d hops=%d claims=%d kind=%s colour=%s off=%v",
+		seq, len(facts.Hops), facts.Claims(), facts.Kind, hex(facts.Colour()), facts.Off)
+	if line != old {
+		keylogf("%s", line)
+		keylogf("frame id=%d spoken=%q", seq, facts.Spoken())
+		if facts.OffIgnored {
+			uilogf("frame id=%d off ignored: not a local surface", seq)
+		}
+	}
+	return line
+}
+
+// factsOf is the frame of s on the connection with path p. focus says
+// whether s has the keyboard focus: its frame then draws at full
+// strength, and the others dimmed (ui.md §13).
+func factsOf(p frame.Path, s *a2ui.Surface, focus bool) frame.Facts {
 	return frame.FactsOf(p, frame.Surface{
 		Hops: s.Hops, UnknownHop: s.UnknownHop, Label: s.Label,
-		FrameOff: s.FrameOff, Unreadable: s.Unreadable,
+		FrameOff: s.FrameOff, Unreadable: s.Unreadable, Focus: focus,
 	})
 }
 
