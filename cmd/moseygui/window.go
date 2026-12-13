@@ -23,6 +23,7 @@ import (
 	"github.com/danielbodart/mosey/internal/gui/desktop"
 	"github.com/danielbodart/mosey/internal/gui/guienv"
 	"github.com/danielbodart/mosey/internal/gui/keys"
+	uilayout "github.com/danielbodart/mosey/internal/gui/layout"
 	"github.com/danielbodart/mosey/internal/gui/scrollback"
 	"github.com/danielbodart/mosey/internal/gui/theme"
 	"github.com/danielbodart/mosey/internal/screen"
@@ -172,7 +173,7 @@ func newWindow(g guienv.Env, h userenv.Host) *window {
 		desk:    desktop.Default(),
 		uiDraw:  newUIDraw(),
 	}
-	w.ui.lay = loadLayout(g.Dirs.Config)
+	w.ui.lay, w.ui.layoutErr = loadLayout(g.Dirs.Config, uilayout.Builtin(uilayout.Separate))
 	w.ui.wins, w.ui.hidden = map[uint64]*surfaceWin{}, map[uint64]bool{}
 	// MOSEYGUI_BUTTONS is a test aid: a button layout in GNOME's form
 	// that wins over the desktop's. The harness's headless sway has no
@@ -253,6 +254,8 @@ func (w *window) Open() (terminal.Terminal, client.Painter, error) {
 	w.mu.Lock()
 	w.shown, w.layers, w.ui.base, w.ui.faces = base, 1, base, faces
 	w.mu.Unlock()
+	// After faces: a new layout may open surfaces' windows.
+	w.watchLayout()
 	<-w.sized
 	return w, base, nil
 }

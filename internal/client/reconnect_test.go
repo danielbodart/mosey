@@ -73,6 +73,12 @@ func startReconnecting(t *testing.T, answers ...func(dial func() bool) (link[*fa
 // startReconnectingFrom is startReconnecting over first, made beforehand
 // so an answer can use it.
 func startReconnectingFrom(t *testing.T, first *fakeLink, answers ...func(dial func() bool) (link[*fakeInput, *fakeScreen], error)) *rcHarness {
+	return startReconnectingWith(t, nil, first, answers...)
+}
+
+// startReconnectingWith is startReconnectingFrom with tweak, if set, run
+// on the loop before it starts.
+func startReconnectingWith(t *testing.T, tweak func(*loop[*fakeInput, *fakeScreen]), first *fakeLink, answers ...func(dial func() bool) (link[*fakeInput, *fakeScreen], error)) *rcHarness {
 	h := &rcHarness{first: first, paint: &fakePaint{}, term: newFakeTerm(100, 30), done: make(chan error, 1)}
 	l := &loop[*fakeInput, *fakeScreen]{
 		paint:          h.paint,
@@ -83,6 +89,9 @@ func startReconnectingFrom(t *testing.T, first *fakeLink, answers ...func(dial f
 		status:         func(s *fakeScreen, text string) *fakeScreen { return &fakeScreen{s.text + "|" + text} },
 	}
 	l.adopt(h.first.link(1))
+	if tweak != nil {
+		tweak(l)
+	}
 	var mu sync.Mutex
 	n := 0
 	l.reconnect = func(ctx context.Context, holder [8]byte, dial func() bool) (link[*fakeInput, *fakeScreen], error) {
@@ -307,6 +316,43 @@ func TestAFailingReconnectIsShownOnTheScreenUntilTheServerIsHeard(t *testing.T) 
 		synctest.Wait()
 		if last() != "shell" {
 			t.Errorf("once the server was heard again drew %q, want the screen alone", last())
+		}
+	})
+}
+
+// A painter that draws the white bar itself (Noticer, moseygui) gets each
+// change of R3's notice, and "" when the server is heard again, and the
+// screen comes to it without the notice over it: so its own notices and
+// R3's share the bar (ui.md §11).
+func TestANoticerGetsTheReconnectNoticeInsteadOfItOverTheScreen(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var (
+			mu      sync.Mutex
+			notices []string
+		)
+		notify := func(text string) { mu.Lock(); notices = append(notices, text); mu.Unlock() }
+		h := startReconnectingWith(t, func(l *loop[*fakeInput, *fakeScreen]) { l.notify = notify }, newFakeLink(), fails)
+		h.first.sync.show("shell")
+		synctest.Wait()
+		time.Sleep(ReconnectAfter)
+		synctest.Wait()
+		h.first.hear()
+		time.Sleep(time.Second)
+		synctest.Wait()
+		for _, d := range h.paint.drawnSoFar() {
+			if d != "shell" {
+				t.Errorf("drew %q: the notice went over the screen", d)
+			}
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		want := []string{
+			"mosey: no contact for 15s; reconnecting",
+			"mosey: no contact for 15s; reconnecting (last try: ssh: connect to host far port 22: Network is unreachable)",
+			"",
+		}
+		if !slices.Equal(notices, want) {
+			t.Errorf("notices %q, want %q", notices, want)
 		}
 	})
 }

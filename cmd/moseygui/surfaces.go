@@ -14,6 +14,7 @@ import (
 
 	"github.com/danielbodart/mosey/internal/app"
 	"github.com/danielbodart/mosey/internal/client"
+	"github.com/danielbodart/mosey/internal/gui/filewatch"
 	"github.com/danielbodart/mosey/internal/gui/frame"
 	uilayout "github.com/danielbodart/mosey/internal/gui/layout"
 	"github.com/danielbodart/mosey/internal/gui/theme"
@@ -44,6 +45,11 @@ type uiShared struct {
 	// lay is the local layout (ui.md §11): the file's, or the built-in
 	// one for the mode.
 	lay *uilayout.Layout
+	// layoutErr is why the layout file was refused, or "": the white bar
+	// shows it until the file is good again (ui.md §11).
+	layoutErr string
+	// barLogged is the white bar's text that the key log showed last.
+	barLogged string
 	// surfaces is the newest UI state that the client gave (Surfaces).
 	surfaces *a2ui.Surfaces
 	// base is the layer of the session that the user started: its
@@ -275,16 +281,66 @@ func uilogf(format string, args ...any) {
 
 // loadLayout is the local layout from the layout file under configDir,
 // or the built-in one when there is no file (ui.md §11). A refused file
-// keeps the built-in layout, and the error goes to the log; the white
-// bar shows it from step 23 (f), with the watch of the file.
-func loadLayout(configDir string) *uilayout.Layout {
+// gives keep, the layout that shows (at start, the built-in one), and
+// the error, which the white bar shows and the log has.
+func loadLayout(configDir string, keep *uilayout.Layout) (*uilayout.Layout, string) {
 	l, err := uilayout.Load(configDir)
 	if err != nil {
-		log.Printf("moseygui: %v; the built-in layout shows", err)
-		l = uilayout.Builtin(uilayout.Separate)
+		uilogf("layout refused: %v", err)
+		return keep, err.Error()
 	}
 	keylogf("layout mode=%s", l.Mode)
-	return l
+	return l, ""
+}
+
+// watchLayout watches the layout file, and applies each change at once
+// (ui.md §11). It reads the file once after the watch starts, so a change
+// since newWindow's read is not lost. With no watch (another platform,
+// or no config directory) the file is read only at start.
+func (w *window) watchLayout() {
+	p := uilayout.Path(w.env.Dirs.Config)
+	if p == "" {
+		return
+	}
+	fw, err := filewatch.Watch(p)
+	if err != nil {
+		log.Printf("moseygui: %v; the layout file is read only at start", err)
+		return
+	}
+	keylogf("layout watched")
+	go func() {
+		w.reloadLayout()
+		for range fw.C {
+			w.reloadLayout()
+		}
+	}()
+}
+
+// reloadLayout reads the layout file again, and shows what it gives: a
+// new layout, with the surfaces' windows that it asks for (a new mode or
+// new places), or the layout that shows with the error in the white bar.
+// Only the watch's goroutine calls it, so two reads never race.
+func (w *window) reloadLayout() {
+	w.mu.Lock()
+	keep, was := w.ui.lay, w.ui.layoutErr
+	w.mu.Unlock()
+	l, refused := loadLayout(w.env.Dirs.Config, keep)
+	w.mu.Lock()
+	w.ui.lay, w.ui.layoutErr = l, refused
+	var wins []*surfaceWin
+	if l != keep {
+		wins = w.syncWindows()
+	}
+	w.mu.Unlock()
+	if l == keep && refused == was {
+		return
+	}
+	if w.w != nil {
+		w.w.Invalidate()
+	}
+	for _, sw := range wins {
+		sw.w.Invalidate()
+	}
 }
 
 // SurfacePainter is the window: it draws the surfaces, so the client

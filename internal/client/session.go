@@ -60,6 +60,17 @@ func markRemote(p Painter, host string) {
 	}
 }
 
+// Noticer is a Painter that draws the white bar itself (moseygui): the
+// client then gives it R3's notice rather than draw the notice over the
+// screen, so the window can put its own notices beside it, such as a
+// refused layout file (docs/spec/ui.md §11), and neither covers the
+// other.
+type Noticer interface {
+	// Notice is called each time R3's notice changes: its text, or ""
+	// when there is nothing to say. The text is printable ASCII.
+	Notice(text string)
+}
+
 // JumpMarker is a Painter that shows the jump host the client reached
 // the session through, before the session's own host: moseygui's bar
 // shows the chain "A › B" (jump.md §7.6, §14.3), and Ctrl+Shift+N opens
@@ -359,6 +370,10 @@ func (s *Session) Run(ctx context.Context) error {
 	if s.Reconnect != nil {
 		l.reconnect = s.reconnect(log)
 		l.status = statusLine
+		// s.Painter, not paint: the view's gate wraps it.
+		if n, ok := s.Painter.(Noticer); ok {
+			l.notify = n.Notice
+		}
 	}
 	err = l.run(ctx)
 	if errors.Is(err, errSessionEnded) {

@@ -14,6 +14,7 @@ import (
 	"github.com/danielbodart/mosey/internal/gui/links"
 	"github.com/danielbodart/mosey/internal/gui/scrollback"
 	"github.com/danielbodart/mosey/internal/gui/selection"
+	"github.com/danielbodart/mosey/internal/gui/whitebar"
 	"github.com/danielbodart/mosey/internal/screen"
 )
 
@@ -90,6 +91,19 @@ func (w *window) snapshot() view {
 	if v.sub > 0 {
 		v.above, v.hasAbove = h.Line(v.g, v.top-1)
 		v.below, v.hasBelow = h.Line(v.g, v.top+uint64(rows))
+	}
+	// The white bar: R3's notice and a refused layout file, over the top
+	// row that shows (whitebar, ui.md §11).
+	bar := whitebar.Text(w.notice, w.ui.layoutErr)
+	if bar != "" && rows > 0 {
+		cols, _ := v.g.Size()
+		v.rows[0] = scrollback.Row{Cells: whitebar.Cells(bar, cols)}
+	}
+	// The harness waits for the frame that draws the bar
+	// (scripts/gui-smoke.sh).
+	if bar != w.ui.barLogged {
+		w.ui.barLogged = bar
+		keylogf("white bar text=%q", bar)
 	}
 	v.span, v.sel = w.selectionSpan(w.source())
 	if w.find.IsOpen() {

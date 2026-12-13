@@ -1688,4 +1688,27 @@ status=0
 wait "$gui" || status=$?
 [ "$status" -eq 0 ] || fail "moseygui ended with status $status in separate mode"
 
-echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, title bar, window buttons, program status, cursor blink, cursor shapes, new window, hand-up, new window through a jump host, -J, surfaces in combined and separate mode); screenshots in $out"
+# The watch of the layout file (docs/spec/ui.md §11): a change applies at
+# once, with no restart. A refused file keeps the layout that shows and
+# puts the error in the white bar; a good file gives its mode; with the
+# file gone, the built-in layout is back. Each step waits for the key
+# log line of the file event's result, never for a time.
+log="$out/moseygui-watch.log"
+start
+waitfor "the watch of the layout file" grep -q 'keylog: layout watched$' "$log"
+separates() { grep -c 'keylog: layout mode=separate$' "$log" || true; }
+before=$(separates)
+printf '%s\n' 'not a layout' >"$XDG_CONFIG_HOME/mosey/layout.jsonl"
+waitfor "the refused layout file" grep -q 'keylog: layout refused: ' "$log"
+waitfor "the error in the white bar" grep -q 'keylog: white bar text="reading the layout file ' "$log"
+grim "$out/moseygui-watch-refused.png"
+printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"layout","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Row","children":["terminal","side"]},{"id":"terminal","component":"Terminal","weight":3},{"id":"side","component":"Column","children":["surfaces"],"weight":1},{"id":"surfaces","component":"Surfaces","group":""}],"metadata":{"extensions":{"mosey_mode":"combined"}}}}' \
+  >"$XDG_CONFIG_HOME/mosey/layout.jsonl"
+waitfor "the changed layout file" grep -q 'keylog: layout mode=combined$' "$log"
+waitfor "the white bar gone" grep -q 'keylog: white bar text=""$' "$log"
+rm -f "$XDG_CONFIG_HOME/mosey/layout.jsonl"
+sepagain() { [ "$(separates)" -gt "$before" ]; }
+waitfor "the built-in layout after the file went" sepagain
+finish
+
+echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, title bar, window buttons, program status, cursor blink, cursor shapes, new window, hand-up, new window through a jump host, -J, surfaces in combined and separate mode, the layout file's watch); screenshots in $out"

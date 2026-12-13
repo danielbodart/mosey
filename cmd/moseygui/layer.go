@@ -45,6 +45,8 @@ type sessionView struct {
 	// status is the program status (status.go). Its focus is the
 	// window's, and Show keeps it.
 	status statusState
+	// notice is R3's reconnect notice for the session, or "" (Notice).
+	notice string
 }
 
 // take makes g the newest screen of v. It says whether g differs from the
@@ -83,6 +85,7 @@ var (
 	_ client.Layered      = (*layer)(nil)
 	_ client.RemoteMarker = (*layer)(nil)
 	_ client.JumpMarker   = (*layer)(nil)
+	_ client.Noticer      = (*layer)(nil)
 )
 
 // view is the session's view: the window's while it shows. The caller
@@ -192,6 +195,20 @@ func (l *layer) Render(g *screen.Grid) error {
 	w.mu.Unlock()
 	w.shownChanged(g, title)
 	return nil
+}
+
+// Notice takes R3's notice (client.Noticer): the window draws the white
+// bar itself, so that a refused layout file and R3's notice share it
+// (whitebar, ui.md §11).
+func (l *layer) Notice(text string) {
+	w := l.w
+	w.mu.Lock()
+	l.view().notice = text
+	shown := w.shown == l
+	w.mu.Unlock()
+	if shown {
+		w.w.Invalidate()
+	}
 }
 
 func (l *layer) Invalidate()     {} // every frame draws everything

@@ -125,6 +125,9 @@ type loop[L inputLog, R any] struct {
 	// leave them guessing). notice is "" when there is nothing to say.
 	status func(screen R, text string) R
 	notice string
+	// notify, if set, takes each change of notice instead of status: a
+	// painter that draws the white bar itself (Noticer).
+	notify func(text string)
 
 	// keys, if set, is how keys reach the program (G17): it sees each
 	// screen, and takes each read in parts. Nil sends each read as it
@@ -192,6 +195,17 @@ func (l *loop[L, R]) resized(size userinput.Size) {
 	}
 }
 
+// setNotice makes text R3's notice, and gives a Noticer each change.
+func (l *loop[L, R]) setNotice(text string) {
+	if text == l.notice {
+		return
+	}
+	l.notice = text
+	if l.notify != nil {
+		l.notify(text)
+	}
+}
+
 // draw renders screen, or prediction's overlay of it.
 func (l *loop[L, R]) draw(screen R) error {
 	if l.predict != nil {
@@ -200,7 +214,7 @@ func (l *loop[L, R]) draw(screen R) error {
 		}
 		screen = l.predict.Overlay()
 	}
-	if l.status != nil && l.notice != "" {
+	if l.status != nil && l.notify == nil && l.notice != "" {
 		screen = l.status(screen, l.notice)
 	}
 	if err := l.paint.Render(screen); err != nil {
@@ -301,7 +315,7 @@ func (l *loop[L, R]) run(ctx context.Context) error {
 		if text == l.notice {
 			return nil
 		}
-		l.notice = text
+		l.setNotice(text)
 		if haveOne {
 			return l.draw(screen)
 		}
@@ -391,7 +405,8 @@ func (l *loop[L, R]) run(ctx context.Context) error {
 				runLink()
 				tries, notBefore = 0, time.Time{}
 				showing, lastErr = false, ""
-				l.notice, tick = "", nil // the whole screen is redrawn below
+				l.setNotice("") // the whole screen is redrawn below
+				tick = nil
 				// SSP starts afresh on the new transport (ssp.md §1.3): the
 				// size goes first again, and the whole screen comes back.
 				heldSize = nil

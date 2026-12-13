@@ -135,7 +135,7 @@ works, then galley becomes a client of it (Dan, 2026-12-11).
 | **claim** | a hop that a relay adds. mosey did not measure it (§8) |
 | **origin** | a set of processes that mosey trusts as one: the session or one container (§14) |
 | **local surface** | a surface from the session's own listener, in a session on the client's own machine [G20 (1)] |
-| **white bar** | the status line of the terminal client: the top row in reverse video (`client.statusLine`). R3's reconnect notice uses it |
+| **white bar** | the status line of the terminal client: the top row in reverse video (`client.statusLine`). R3's reconnect notice uses it. moseygui draws its own, with R3's notice and a refused file's error (§11) |
 
 ---
 
@@ -1440,6 +1440,33 @@ the `description` of `Button.action` and `List.children` in
   it. The watch sits behind a portable function. On another platform
   it returns `errors.ErrUnsupported` (AGENTS.md), and moseygui reads
   the files only at start.
+  - `internal/gui/filewatch` holds the watch. It watches the file's
+    directory and that directory's parent, not only the file [D: Claude,
+    2026-12-13, Dan's standing call: an agent renames a whole file into
+    place, a home-manager link is replaced, and
+    `$XDG_CONFIG_HOME/mosey` may not exist at start]. One of the two
+    must exist at start. It only says "look again": moseygui then reads
+    the file with `layout.Load`, which does every check.
+  - On Linux, a change is a watched name that is closed after a write,
+    renamed in or out, or removed, and a new link. A new regular file
+    counts when its writer closes it, not when it is made empty [D:
+    Claude, 2026-12-13, Dan's standing call: an empty file is refused,
+    so the bar would show an error for a moment]. kqueue tells no
+    names, so on macOS each event in the two directories or on the file
+    is a change. A read too many changes nothing.
+  - moseygui starts the watch when its window opens, and then reads the
+    file once more. So a change after the first read is not lost. A
+    removed file gives the built-in layout, as at start.
+  - **The white bar in moseygui** is the top row of the terminal, in
+    reverse video, as in the terminal client. moseygui draws it itself,
+    over the row that shows. It holds R3's notice and the error of a
+    refused file, in that order, joined by ` | ` [D: Claude,
+    2026-12-13, Dan's standing call: neither notice covers the other].
+    So the client gives a painter that draws the bar (`client.Noticer`)
+    each change of R3's notice, and does not draw it over the screen.
+    The bar's text is the first line of each part, in printable ASCII,
+    at most `whitebar.MaxText` = 512 bytes [choice: wider than any
+    row; the log has the whole error] (`internal/gui/whitebar`).
 - **The modes** are `separate` and `combined` [G11, G20 (8)]. The local
   layout says which, in `mosey_mode` in its `createSurface.metadata
   .extensions`. The default is `separate` on the desktop.
