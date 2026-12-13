@@ -1,6 +1,7 @@
 package render
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/danielbodart/mosey/internal/userenv"
@@ -29,7 +30,8 @@ func UTF8Locale(e userenv.Environ) bool {
 
 // ParseCapabilities is a terminal's capabilities as far as its
 // environment tells: TERM and COLORTERM for colours, the locale for UTF-8,
-// and a short list of terminals known to take OSC 8. Clipboard writes and
+// and short lists of terminals known to take OSC 8 and styled underlines
+// (styledUnderlines). Clipboard writes and
 // synchronised updates are on: a terminal that lacks them ignores them, as
 // it ignores any OSC or private mode it does not know. app parses them
 // once, from the environment main read, and the client takes the result.
@@ -56,5 +58,34 @@ func ParseCapabilities(e userenv.Environ) Capabilities {
 	if e.Get("VTE_VERSION") != "" {
 		caps.Hyperlinks = true
 	}
+	caps.StyledUnderlines = styledUnderlines(e, term)
 	return caps
+}
+
+// styledUnderlines says whether the terminal is one whose own docs or
+// source say it draws SGR 4:2, 4:3 and 58 [D: Dan, 2026-12-13]. Each is
+// checked there; a terminal that is not sure stays out, and gets plain
+// SGR 4:
+//   - kitty: sw.kovidgoyal.net/kitty/underlines (it defined 4:n and 58).
+//   - WezTerm: wezterm.org/escape-sequences (4:2, 4:3, 58:2::r:g:b).
+//   - alacritty: CHANGELOG, 4:2 since 0.6.0, 4:3 and 58 since 0.11.0.
+//   - foot: foot-ctlseqs(7), "styled underlines" and 58.
+//   - Ghostty: src/terminal/sgr.zig parses 4:n and 58.
+//   - VTE 0.52 and later (VTE_VERSION 5200): Neovim's tui.c turns
+//     styled underlines and 58 on from 5102, and every VTE release from
+//     0.52 is above that.
+//
+// iTerm2 stays out: its escape-code docs give 4:3 but not 4:2.
+func styledUnderlines(e userenv.Environ, term string) bool {
+	for _, known := range []string{"kitty", "ghostty", "foot", "wezterm", "alacritty"} {
+		if strings.Contains(term, known) {
+			return true
+		}
+	}
+	switch e.Get("TERM_PROGRAM") {
+	case "WezTerm", "ghostty":
+		return true
+	}
+	v, err := strconv.Atoi(e.Get("VTE_VERSION"))
+	return err == nil && v >= 5200
 }

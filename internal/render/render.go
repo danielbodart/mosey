@@ -33,6 +33,11 @@ type Capabilities struct {
 	// probe (terminal.StatusProber). Only then are the session's OSC 7501
 	// records written to it (docs/spec/screen.md §8.4 item 7a).
 	ProgramStatus bool
+	// StyledUnderlines is whether the terminal is known to draw double
+	// and curly underlines (SGR 4:2, 4:3) and the underline colour (SGR
+	// 58). Without it, every underline is plain SGR 4 and the colour is
+	// not written (docs/spec/screen.md §8.3) [D: Dan, 2026-12-13].
+	StyledUnderlines bool
 }
 
 // Renderer draws grids to one terminal. It is not safe for concurrent use.
@@ -521,13 +526,23 @@ func (r *Renderer) closeLink() {
 // sgr is the SGR parameters for a style, always from a reset, so the local
 // terminal never carries a pen state the renderer doesn't know.
 func (r *Renderer) sgr(s screen.Style) string {
+	const underlines = screen.Underlined | screen.DoubleUnderline | screen.CurlyUnderline
 	b := []byte{'0'}
+	underline := "4"
+	if r.caps.StyledUnderlines {
+		switch {
+		case s.Attrs&screen.DoubleUnderline != 0:
+			underline = "4:2"
+		case s.Attrs&screen.CurlyUnderline != 0:
+			underline = "4:3"
+		}
+	}
 	for _, a := range []struct {
 		attr screen.Attrs
 		code string
 	}{
 		{screen.Bold, "1"}, {screen.Faint, "2"}, {screen.Italic, "3"},
-		{screen.Underlined | screen.DoubleUnderline | screen.CurlyUnderline, "4"},
+		{underlines, underline},
 		{screen.Blink, "5"}, {screen.Reverse, "7"}, {screen.Invisible, "8"}, {screen.Strikethrough, "9"},
 	} {
 		if s.Attrs&a.attr != 0 {
@@ -537,7 +552,32 @@ func (r *Renderer) sgr(s screen.Style) string {
 	}
 	b = r.color(b, s.Fg, false)
 	b = r.color(b, s.Bg, true)
+	if r.caps.StyledUnderlines && s.Attrs&underlines != 0 {
+		b = underlineColor(b, s.Underline)
+	}
 	return string(b)
+}
+
+// underlineColor appends SGR 58 for c in the colon forms of ITU T.416:
+// 58:2::r:g:b and 58:5:n. These are the forms WezTerm documents and the
+// ones Neovim writes to every terminal it knows to take styled
+// underlines. A terminal that takes 58 at all takes direct colour in it,
+// so no downgrade applies. DefaultColor writes nothing, and the
+// underline is the text's colour.
+func underlineColor(b []byte, c screen.Color) []byte {
+	if red, green, blue, ok := c.IsRGB(); ok {
+		b = append(b, ";58:2::"...)
+		b = strconv.AppendInt(b, int64(red), 10)
+		b = append(b, ':')
+		b = strconv.AppendInt(b, int64(green), 10)
+		b = append(b, ':')
+		return strconv.AppendInt(b, int64(blue), 10)
+	}
+	if idx, ok := c.IsPalette(); ok {
+		b = append(b, ";58:5:"...)
+		return strconv.AppendInt(b, int64(idx), 10)
+	}
+	return b
 }
 
 func (r *Renderer) color(b []byte, c screen.Color, bg bool) []byte {

@@ -2266,10 +2266,19 @@ this (§10).
     reset, so the local terminal never carries a pen state the renderer
     doesn't know.
   - Attributes map as: `Bold` 1, `Faint` 2, `Italic` 3, any underline 4,
-    `Blink` 5, `Reverse` 7, `Invisible` 8, `Strikethrough` 9. In slice 1,
-    double and curly underlines are drawn as plain 4, and the underline
-    colour is not drawn. Styled underlines (`4:n`, `58`) wait for a
-    capability (§11 item 11).
+    `Blink` 5, `Reverse` 7, `Invisible` 8, `Strikethrough` 9.
+  - **Styled underlines** [D: Dan, 2026-12-13]. With
+    `Capabilities.StyledUnderlines`, a double underline is `4:2` and a
+    curly one `4:3`. A non-default underline colour follows the colours
+    as `58:2::r:g:b` (RGB) or `58:5:n` (palette), the colon forms of ITU
+    T.416. Without the capability, every underline is plain 4 and the
+    colour is not written.
+  - `StyledUnderlines` is on only for a terminal whose own docs or
+    source say it takes `4:2`, `4:3` and `58`: `TERM` containing
+    `kitty`, `ghostty`, `foot`, `wezterm` or `alacritty`;
+    `TERM_PROGRAM` `WezTerm` or `ghostty`; or `VTE_VERSION` 5200 or
+    more (VTE 0.52). iTerm2 is left out: its docs give `4:3` but not
+    `4:2`.
   - Colours:
     - `Palette(i)` for `i < 16` is 30–37 / 90–97 (fg) and 40–47 / 100–107
       (bg).
@@ -2962,9 +2971,9 @@ agreed first).
 10. **Mouse encodings 1005 and 1015** have no `MouseEncoding` value, so
     they are sent as X10 (§6.2). Adding them changes `Modes` and the MODES
     byte's range. That is cheap now and a format change later.
-11. **Styled underlines and the underline colour** are carried in the
-    Grid but drawn as plain SGR 4 in slice 1 (§8.3). Drawing them needs a
-    `Capabilities` field, probed from the local terminal.
+11. **Styled underlines and the underline colour** are drawn where
+    `Capabilities.StyledUnderlines` is set (§8.3). Dotted and dashed
+    underlines are kept as single in the Grid, so they are drawn as 4.
 12. **Synchronised output over IPC** (§6.3). Owners: screen and
     server-proc. In `server.md` §3.3 and §3.5:
     - `Update`'s flags gain bit 1, HELD, meaningful only on the last

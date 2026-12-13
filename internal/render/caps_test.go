@@ -2,6 +2,7 @@ package render_test
 
 import (
 	"bytes"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -62,6 +63,35 @@ func TestVTEAndTermProgramTakeLinks(t *testing.T) {
 	}
 }
 
+// Styled underlines and SGR 58 are written only to a terminal whose own
+// docs say it takes them [D: Dan, 2026-12-13].
+func TestStyledUnderlinesOnlyForTerminalsKnownToTakeThem(t *testing.T) {
+	for _, c := range []struct {
+		env  map[string]string
+		want bool
+	}{
+		{map[string]string{"TERM": "xterm-kitty"}, true},
+		{map[string]string{"TERM": "xterm-ghostty"}, true},
+		{map[string]string{"TERM": "foot"}, true},
+		{map[string]string{"TERM": "foot-extra"}, true},
+		{map[string]string{"TERM": "wezterm"}, true},
+		{map[string]string{"TERM": "alacritty"}, true},
+		{map[string]string{"TERM": "xterm-256color", "TERM_PROGRAM": "WezTerm"}, true},
+		{map[string]string{"TERM": "xterm-256color", "TERM_PROGRAM": "ghostty"}, true},
+		{map[string]string{"TERM": "xterm-256color", "VTE_VERSION": "5200"}, true},
+		{map[string]string{"TERM": "xterm-256color", "VTE_VERSION": "8401"}, true},
+		{map[string]string{"TERM": "xterm-256color", "VTE_VERSION": "5102"}, false},
+		{map[string]string{"TERM": "xterm-256color", "VTE_VERSION": "x"}, false},
+		{map[string]string{"TERM": "xterm-256color", "TERM_PROGRAM": "iTerm.app"}, false},
+		{map[string]string{"TERM": "xterm-256color"}, false},
+		{map[string]string{"TERM": "screen-256color"}, false},
+	} {
+		if got := render.ParseCapabilities(environ(c.env)).StyledUnderlines; got != c.want {
+			t.Errorf("%v: %v, want %v", c.env, got, c.want)
+		}
+	}
+}
+
 // FuzzParseCapabilities agrees with a reference reading of the five
 // variables, written from the doc comment rather than the code.
 func FuzzParseCapabilities(f *testing.F) {
@@ -87,6 +117,12 @@ func FuzzParseCapabilities(f *testing.F) {
 			Hyperlinks: vte != "" || program == "iTerm.app" || program == "WezTerm" || program == "vscode" || program == "ghostty" ||
 				strings.Contains(term, "kitty") || strings.Contains(term, "ghostty") || strings.Contains(term, "foot") ||
 				strings.Contains(term, "wezterm") || strings.Contains(term, "alacritty") || strings.Contains(term, "contour"),
+			StyledUnderlines: program == "WezTerm" || program == "ghostty" ||
+				strings.Contains(term, "kitty") || strings.Contains(term, "ghostty") || strings.Contains(term, "foot") ||
+				strings.Contains(term, "wezterm") || strings.Contains(term, "alacritty"),
+		}
+		if v, err := strconv.Atoi(vte); err == nil && v >= 5200 {
+			want.StyledUnderlines = true
 		}
 		locale := lang
 		if lcAll != "" {

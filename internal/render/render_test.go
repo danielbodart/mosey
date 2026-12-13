@@ -256,6 +256,8 @@ func TestACellOfAnyWidthIsFollowedByAFreshPlacement(t *testing.T) {
 }
 
 func TestStylesAreDrawnFromAResetWithinTheCapabilities(t *testing.T) {
+	styled := allCaps
+	styled.StyledUnderlines = true
 	cell := func(st screen.Style) *screen.Grid {
 		g := screen.NewGrid(2, 1)
 		g.SetCell(0, 0, screen.Cell{Text: "x", Width: 1, Style: st})
@@ -274,7 +276,13 @@ func TestStylesAreDrawnFromAResetWithinTheCapabilities(t *testing.T) {
 		{"rgb", render.Capabilities{TrueColor: true}, screen.Style{Bg: screen.RGB(1, 2, 3)}, "\x1b[0;48;2;1;2;3m"},
 		{"rgb as 256", render.Capabilities{Colors256: true}, screen.Style{Fg: screen.RGB(255, 0, 0)}, "\x1b[0;38;5;196m"},
 		{"rgb as 16", render.Capabilities{}, screen.Style{Fg: screen.RGB(0, 0, 250)}, "\x1b[0;34m"},
-		{"curly underline", allCaps, screen.Style{Attrs: screen.CurlyUnderline, Underline: screen.Palette(3)}, "\x1b[0;4m"},
+		{"curly underline without styles", allCaps, screen.Style{Attrs: screen.CurlyUnderline, Underline: screen.Palette(3)}, "\x1b[0;4m"},
+		{"double underline without styles", allCaps, screen.Style{Attrs: screen.DoubleUnderline, Underline: screen.RGB(1, 2, 3)}, "\x1b[0;4m"},
+		{"curly underline", styled, screen.Style{Attrs: screen.CurlyUnderline, Underline: screen.Palette(3)}, "\x1b[0;4:3;58:5:3m"},
+		{"double underline", styled, screen.Style{Attrs: screen.DoubleUnderline, Underline: screen.RGB(1, 2, 3)}, "\x1b[0;4:2;58:2::1:2:3m"},
+		{"plain underline, coloured", styled, screen.Style{Attrs: screen.Underlined | screen.Bold, Fg: screen.Palette(1), Underline: screen.Palette(200)}, "\x1b[0;1;4;31;58:5:200m"},
+		{"underline in the text's colour", styled, screen.Style{Attrs: screen.CurlyUnderline}, "\x1b[0;4:3m"},
+		{"no underline, no colour", styled, screen.Style{Attrs: screen.Bold, Underline: screen.RGB(1, 2, 3)}, "\x1b[0;1m"},
 		{"everything", allCaps, screen.Style{Attrs: 0x3ff &^ (screen.DoubleUnderline | screen.CurlyUnderline)}, "\x1b[0;1;2;3;4;5;7;8;9m"},
 	} {
 		var out bytes.Buffer
