@@ -266,6 +266,15 @@ func (l *Launcher) resume(f *os.File, line []byte, notRun bool) error {
 	if err != nil {
 		return err
 	}
+	// Where this attach's ssh reached the host, for a session whose
+	// socket is bound to the wildcard: it may have started with no ssh,
+	// or over another route (server.md §2.2, §2.6). A spawner of a
+	// release before Reached skips it (§2.8).
+	if a := l.Env.Reached.Advertise; a.IsValid() {
+		if err := conn.Send(ipc.Reached{Addr: a}); err != nil {
+			return fmt.Errorf("the session did not answer: %w", err)
+		}
+	}
 	if err := conn.Send(ipc.ClientLine{Line: line}); err != nil {
 		return fmt.Errorf("the session did not answer: %w", err)
 	}

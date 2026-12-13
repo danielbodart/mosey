@@ -373,7 +373,8 @@ two results:
   even when the client itself runs inside one.
   - With no `SSH_CONNECTION`, the spawner advertises no address and binds
     the wildcard (`server.md` §2.2). Thus a client from a different
-    network can still reach a session that started here.
+    network can still reach a session that started here. An attach over
+    ssh gets the address that its own ssh reached (`server.md` §2.2).
   - The local client finds the session on `127.0.0.1` (the fallback of
     §7.2). Loopback is allowed because the destination is loopback.
   - A session that started over ssh advertises the address that the
@@ -616,7 +617,7 @@ the socketpair B). `server.md` §8 gives the timeouts T1–T3.
      within T3 = 10 s [choice].
    - **Check every field that the spawner owns.** The line must parse
      (`ParseCredentialLine`) and re-marshal to the same bytes. It must
-     carry exactly the spawner's own advertised `addr` (or none), its own
+     carry exactly the `addr` that the spawner chose (or none), its own
      bound `port` and the session's `name` (`server.md` §3.4). Proto
      chooses only `credid`, `sid`, `psk` and `public`, the four values
      that only proto knows. Thus a compromised or buggy proto cannot
@@ -658,6 +659,9 @@ documented range, so firewall rules written for Mosh admit mosey]. It
 binds on the server address from `SSH_CONNECTION` when there is one. On a
 multi-homed host, replies then leave from the address that the client
 sends to. Otherwise it binds the wildcard address (`server.md` §2.2).
+On a resume, a spawner bound to the wildcard advertises the address that
+the ssh of that attach reached. A spawner bound to an address keeps it
+(`server.md` §2.2 "Address on an attach").
 
 **Requirement on `server.md` §2.2:** when that address is loopback, the
 spawner advertises it but binds the wildcard. It already does this for
@@ -1655,7 +1659,7 @@ ipv4 / ipv6   ; netip.Addr.String() form, no zone, never 4-in-6;
 
 | Field | Meaning |
 |---|---|
-| `addr` | the server's address as SSH reached it. This is the third field of `SSH_CONNECTION`, parsed with `netip.ParseAddr`, unmapped (`Unmap`), with any zone dropped. It is absent if there is no `SSH_CONNECTION`, if that does not parse as four fields, or if the grammar forbids the address. The spawner sets it from its own environment. proto must copy it exactly (§4.4 step 3) |
+| `addr` | the server's address as SSH reached it. This is the third field of `SSH_CONNECTION`, parsed with `netip.ParseAddr`, unmapped (`Unmap`), with any zone dropped. It is absent if there is no `SSH_CONNECTION`, if that does not parse as four fields, or if the grammar forbids the address. At a start, the spawner sets it from its own environment. On a resume, a spawner bound to the wildcard sets it from the `SSH_CONNECTION` of the resume's launcher (`server.md` §2.2). proto must copy it exactly (§4.4 step 3) |
 | `port` | the UDP port that the spawner bound. This value is also the spawner's, and it is checked |
 | `name` | the session's name (D8 R2): the name that the user gave with `-s`, or the name that the launcher generated. The client shows it and keeps it, in memory only, for R3. Its grammar is letters, digits and `-_.`, so it is safe to print as it is |
 | `existing` | present only in answer to a ClientLine with a `cmd`. It means that the line took a session that was already running and was not started with that `cmd`, so the command was not run. This occurs with `name:NAME` only, because `auto` takes only a session started with the same `cmd` (§9.2.3). The client says so |
@@ -2206,16 +2210,19 @@ The steps:
 3. **Spawner.** The session's spawner owns the socket. It:
    - checks the peer's uid with `SO_PEERCRED` [S1 `resume.go`],
    - sends its greeting (§9.2.1),
-   - reads the launcher's `ClientLine` (0x40),
+   - reads the launcher's `Reached` (0x48), if the launcher has an
+     address from its `SSH_CONNECTION`, and then its `ClientLine` (0x40),
    - parses it again (it trusts no parse from another process),
    - checks that it is `resume:SID` or `resume:SID:CREDID` for its own
      SID, and that the client's public key is an X-Wing key,
-   - forwards the key to proto (`Resume`, 0x05).
+   - chooses the address for this attach (`server.md` §2.2),
+   - forwards the key and that address to proto (`Resume`, 0x05).
 
    Then proto mints a credential for the **same SID**, with the usual TTL
    (30 s) and cap (2 unused; proto evicts and logs the oldest). The
    credential comes back as `Credential` (0x30). The spawner checks it as
-   at bootstrap (§4.4 step 3), and checks that its `sid` is the session's.
+   at bootstrap (§4.4 step 3), against the address of this attach, and
+   checks that its `sid` is the session's.
    The spawner marks the session as held by that credential (see "The
    lock" above).
 

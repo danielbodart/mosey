@@ -69,6 +69,8 @@ type stubSession struct {
 	runtime  string
 	log      *syncBuffer
 	ended    chan struct{}
+	// sshConnection is the launchers' SSH_CONNECTION, "" for none.
+	sshConnection string
 }
 
 const (
@@ -111,6 +113,14 @@ func startStubSession(t *testing.T, sid [16]byte) *stubSession {
 // its idle timeout, and how long a resume holds the greeting (0 is the
 // credential's TTL).
 func startStubSessionWith(t *testing.T, sid [16]byte, cfg SpawnerConfig, hold time.Duration) *stubSession {
+	t.Helper()
+	return startStubSessionAt(t, sid, cfg, hold, stubAddr, netip.Addr{})
+}
+
+// startStubSessionAt is startStubSessionWith with the address the start
+// advertised and the one the socket is bound to, the zero Addr for the
+// wildcard (server.md §2.2).
+func startStubSessionAt(t *testing.T, sid [16]byte, cfg SpawnerConfig, hold time.Duration, advertised, bound netip.Addr) *stubSession {
 	t.Helper()
 	if cfg.IdleTimeout == 0 {
 		cfg.IdleTimeout = IdleTimeout
@@ -157,7 +167,7 @@ func startStubSessionWith(t *testing.T, sid [16]byte, cfg SpawnerConfig, hold ti
 	s := &spawner{
 		cfg: cfg, start: newStarter(),
 		log: slog.New(slog.NewTextHandler(log, nil)),
-		ctl: ctl, advertised: stubAddr, port: stubPort, master: master,
+		ctl: ctl, advertised: advertised, bound: bound, port: stubPort, master: master,
 		proto: proto, shell: shell, ready: true,
 		sid: sid, name: stubName, started: now, state: bootstrap.SessionNew, since: now,
 		resumes: make(chan resumeRequest), hangups: make(chan struct{}, 1),
@@ -211,8 +221,11 @@ func (ss *stubSession) launchLine(cl bootstrap.ClientLine) (public []byte, resul
 	ch := make(chan launchResult, 1)
 	go func() {
 		var stdout, stderr bytes.Buffer
-		l := &Launcher{Stdin: bytes.NewReader(line), Stdout: &stdout, Stderr: &stderr,
-			Env: envOf("XDG_RUNTIME_DIR=" + ss.runtime)}
+		env := []string{"XDG_RUNTIME_DIR=" + ss.runtime}
+		if ss.sshConnection != "" {
+			env = append(env, "SSH_CONNECTION="+ss.sshConnection)
+		}
+		l := &Launcher{Stdin: bytes.NewReader(line), Stdout: &stdout, Stderr: &stderr, Env: envOf(env...)}
 		err := l.Run(context.Background())
 		ch <- launchResult{public, stdout.String(), err}
 	}()
@@ -286,6 +299,9 @@ func TestAResumeReachesProtoAndItsCredentialReachesTheLauncher(t *testing.T) {
 	public, done := ss.launch(sid)
 	if r := ss.recvResume(); !bytes.Equal(r.ClientPublic, public) {
 		t.Errorf("proto was asked to mint for another key")
+	} else if r.Addr != stubAddr {
+		// A launcher with no SSH_CONNECTION leaves the session's own.
+		t.Errorf("proto was asked to mint for %v, not %v", r.Addr, stubAddr)
 	}
 	want := bootstrap.MarshalCredentialLine(credential(t, sid, 1))
 	ss.send(ipc.Credential{Line: bytes.Clone(want)})
@@ -717,5 +733,145 @@ func TestAClosedAttachSocketSaysItIsClosed(t *testing.T) {
 	}
 	if _, err := l.Accept(); !errors.Is(err, os.ErrClosed) {
 		t.Errorf("an Accept after the close: %v", err)
+	}
+}
+
+// lanAddr is where an attach's ssh reached the host in these tests: a LAN
+// address, not the start's.
+var lanAddr = netip.MustParseAddr("192.168.1.20")
+
+const lanSSH = "192.168.1.5 50000 192.168.1.20 22"
+
+// resumeOver resumes a stub session whose start advertised advertised and
+// bound bound, from a launcher whose SSH_CONNECTION is sshConnection, and
+// returns the address the spawner asked proto to mint for and, once proto
+// answers with a line carrying lineAddr, what the launcher printed.
+func resumeOver(t *testing.T, sid [16]byte, advertised, bound netip.Addr, sshConnection string, lineAddr netip.Addr) (asked netip.Addr, ss *stubSession, want []byte, r launchResult) {
+	t.Helper()
+	ss = startStubSessionAt(t, sid, SpawnerConfig{Version: stubVersion}, 0, advertised, bound)
+	ss.sshConnection = sshConnection
+	_, done := ss.launch(sid)
+	asked = ss.recvResume().Addr
+	c := credential(t, sid, 1)
+	c.Addr = lineAddr
+	want = bootstrap.MarshalCredentialLine(c)
+	ss.send(ipc.Credential{Line: bytes.Clone(want)})
+	return asked, ss, want, wait(t, done)
+}
+
+// The phone's case (server.md §2.2): a session started with no ssh
+// advertises nothing and binds the wildcard; a later attach over ssh gets
+// a credential line with the address that attach's ssh reached, so the
+// client need not resolve the host name.
+func TestAnAttachOverSSHAfterAStartWithoutSSHCarriesTheAddressThatSSHReached(t *testing.T) {
+	sid := [16]byte{0x5e, 0x10}
+	asked, ss, want, r := resumeOver(t, sid, netip.Addr{}, netip.Addr{}, lanSSH, lanAddr)
+	if asked != lanAddr {
+		t.Errorf("proto was asked to mint for %v, not %v", asked, lanAddr)
+	}
+	if r.err != nil || r.out != string(want) {
+		t.Fatalf("the launcher: %v, printed %q\nlog:\n%s", r.err, r.out, ss.log.String())
+	}
+}
+
+// A session that started over a loopback ssh (a tunnel) binds the
+// wildcard too, so an attach over the LAN gets the LAN address.
+func TestAnAttachToAWildcardSocketCarriesItsOwnAddressNotTheStarts(t *testing.T) {
+	sid := [16]byte{0x5e, 0x11}
+	asked, ss, want, r := resumeOver(t, sid, stubAddr, netip.Addr{}, lanSSH, lanAddr)
+	if asked != lanAddr {
+		t.Errorf("proto was asked to mint for %v, not %v", asked, lanAddr)
+	}
+	if r.err != nil || r.out != string(want) {
+		t.Fatalf("the launcher: %v, printed %q\nlog:\n%s", r.err, r.out, ss.log.String())
+	}
+}
+
+// A socket bound to an address keeps it: replies leave from it, so the
+// client must send to it, whatever this attach's ssh reached.
+func TestAnAttachToASocketBoundToAnAddressCarriesThatAddress(t *testing.T) {
+	sid := [16]byte{0x5e, 0x12}
+	asked, ss, want, r := resumeOver(t, sid, stubAddr, stubAddr, lanSSH, stubAddr)
+	if asked != stubAddr {
+		t.Errorf("proto was asked to mint for %v, not %v", asked, stubAddr)
+	}
+	if r.err != nil || r.out != string(want) {
+		t.Fatalf("the launcher: %v, printed %q\nlog:\n%s", r.err, r.out, ss.log.String())
+	}
+}
+
+// Proto still cannot choose the address (server.md §3.4): a line that
+// carries the start's address, not the one the spawner chose for this
+// attach, is a violation.
+func TestACredentialWithoutTheAttachsAddressKillsProto(t *testing.T) {
+	sid := [16]byte{0x5e, 0x13}
+	_, ss, _, r := resumeOver(t, sid, netip.Addr{}, netip.Addr{}, lanSSH, netip.Addr{})
+	if r.err == nil {
+		t.Errorf("the launcher printed %q", r.out)
+	}
+	if !ss.protoKilled() {
+		t.Errorf("proto lives on after a credential with the wrong address\nlog:\n%s", ss.log.String())
+	}
+}
+
+// Two attaches waiting on proto at once, one with an address and one
+// without: each line is checked against its own attach's choice.
+func TestAttachesWaitingTogetherAreEachCheckedAgainstTheirOwnAddress(t *testing.T) {
+	sid := [16]byte{0x5e, 0x14}
+	ss := startStubSessionAt(t, sid, SpawnerConfig{Version: stubVersion}, 0, netip.Addr{}, netip.Addr{})
+	ss.sshConnection = lanSSH
+	_, doneLAN := ss.launch(sid)
+	first := ss.recvResume()
+	_, doneDirect := ss.direct(sid) // no Reached: the start's, none
+	second := ss.recvResume()
+	if first.Addr != lanAddr || second.Addr.IsValid() {
+		t.Fatalf("proto was asked for %v then %v", first.Addr, second.Addr)
+	}
+	a, b := credential(t, sid, 1), credential(t, sid, 2)
+	a.Addr, b.Addr = lanAddr, netip.Addr{}
+	lineA, lineB := bootstrap.MarshalCredentialLine(a), bootstrap.MarshalCredentialLine(b)
+	ss.send(ipc.Credential{Line: bytes.Clone(lineA)})
+	ss.send(ipc.Credential{Line: bytes.Clone(lineB)})
+	if r := wait(t, doneLAN); r.err != nil || r.out != string(lineA) {
+		t.Errorf("the LAN launcher: %v, printed %q\nlog:\n%s", r.err, r.out, ss.log.String())
+	}
+	if r := wait(t, doneDirect); r.err != nil || r.out != string(lineB) {
+		t.Errorf("the direct launcher: %v, printed %q\nlog:\n%s", r.err, r.out, ss.log.String())
+	}
+}
+
+// Reached comes only before a resume's ClientLine (server.md §3.3): a
+// Reached before Hangup or HangupIfIdle is a bad sequence, so the
+// spawner closes the connection and does neither.
+func TestAReachedBeforeAHangupIsRefusedAndHangsNothingUp(t *testing.T) {
+	for _, next := range []ipc.Message{ipc.Hangup{}, ipc.HangupIfIdle{Credential: [8]byte{1}}} {
+		s := &spawner{
+			log:     slog.New(slog.NewTextHandler(io.Discard, nil)),
+			hangups: make(chan struct{}, 1), idleHangups: make(chan idleHangupRequest, 1),
+			superviseDone: make(chan struct{}),
+		}
+		ours, theirs, err := ipc.Pair()
+		if err != nil {
+			t.Fatal(err)
+		}
+		launcher, err := ipc.NewConn(theirs, ipc.Launcher, ipc.Spawner)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Both wait in the socket, so serveResume reads them in turn.
+		if err := launcher.Send(ipc.Reached{Addr: lanAddr}); err != nil {
+			t.Fatal(err)
+		}
+		if err := launcher.Send(next); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.serveResume(ours); err == nil {
+			t.Errorf("%T after Reached was served", next)
+		}
+		if len(s.hangups) != 0 || len(s.idleHangups) != 0 {
+			t.Errorf("%T after Reached asked for a hangup", next)
+		}
+		ours.Close()
+		launcher.Close()
 	}
 }

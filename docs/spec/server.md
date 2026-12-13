@@ -231,6 +231,26 @@ ssh ──stdin──► launcher                       spawner                p
 - The advertised address (or none) and the bound port go to proto in
   `Start`, so proto can write them into the credential line, and the
   spawner checks the line carries exactly them (§3.4).
+- **Address on an attach** [D: Dan, 2026-12-13]. A launcher that an ssh
+  login started sends the spawner `Reached` (0x48) before the
+  `ClientLine` (§2.6). `Reached` holds the advertised address of the
+  launcher's own `SSH_CONNECTION`, by the rules above. A launcher with no
+  advertised address sends no `Reached`. The spawner then chooses the
+  address for the credential line of this attach:
+  - If the socket is bound to the wildcard, it uses the address in
+    `Reached`. With no `Reached`, it uses the advertised address of the
+    start.
+  - If the socket is bound to an address, it uses that address. Replies
+    leave from it, so the client must send to it.
+
+  Thus a session that started without ssh (a local terminal, `moseygui`)
+  gives an attach over ssh an address. When that address is usable to
+  the client (`bootstrap.md` §7.2: not loopback unless the destination
+  is), the client does not resolve `hostname`. The spawner sends the
+  chosen address to proto in `Resume`, and keeps it with that resume
+  until the credential comes back. It checks the line against the address of that
+  resume (§3.4). Thus proto cannot choose the address, and two attaches
+  at the same time each get their own address.
 
 ### 2.3 Starting proto and emu
 
@@ -452,6 +472,10 @@ since it holds the keys.
   requesting credential still holds (or last held) the session and the
   shell is idle (§2.4), and then closes with nothing sent; or nothing (a
   lister closes).
+  Before a `ClientLine`, a launcher that an ssh login started sends
+  `Reached` (0x48), the address of the attach (§2.2), within the same
+  T2. If another message follows `Reached`, the spawner closes the
+  connection.
   All of it is the stable attach protocol (§2.8).
   The spawner reads with `recvmsg` and closes any fd that arrives, as on B
   (§3.1).
@@ -463,9 +487,10 @@ since it holds the keys.
   its public key is an X-Wing key (`agent` may be either: the
   resuming client's own bootstrap made its own bind, and whether its
   connection carries the agent is the hello's business, `agent.md` §4.1)
-  (`handshake.CheckPublicKey`). Then it sends proto `Resume` and waits up
-  to T3 for the `Credential`, which it checks as in §3.4, and also that
-  its `sid` is the session's. Once it has sent `Ready` the greeting
+  (`handshake.CheckPublicKey`). Then it sends proto `Resume`, with the
+  address it chose for this attach (§2.2), and waits up to T3 for the
+  `Credential`. It checks the `Credential` as in §3.4, against that
+  address, and also that its `sid` is the session's. Once it has sent `Ready` the greeting
   says `attached`, held by that credential, for `handshake.CredentialTTL`
   unless an `Attached` or `Detached` comes first (`bootstrap.md` §9.2
   "The lock").
@@ -521,7 +546,7 @@ releases that speak the same attach protocol.
 **The stability promise.** The attach protocol is the greeting
 (`bootstrap.md` §9.2.1) and the messages that follow it on an attach
 socket: `ClientLine` (0x40), `Ready` (0x41), `Failed` (0x42),
-`Hangup` (0x43) and `HangupIfIdle` (0x44) (§3.3), with §3.1's framing (one seqpacket message each,
+`Hangup` (0x43), `HangupIfIdle` (0x44) and `Reached` (0x48) (§3.3), with §3.1's framing (one seqpacket message each,
 type byte first). This is **attach protocol 1** (`bootstrap.AttachProtocol`,
 reset from 2 by Dan, 2026-11-17); the greeting's `aproto` says which one
 number a session's spawner speaks, and a launcher attaches it only if it
@@ -541,8 +566,8 @@ this framing. What the messages carry is open:
   critical field is a new critical type (0x45–0x47). `HangupIfIdle`'s
   credential id is critical: it restricts the hangup to the session
   that this credential holds. `Failed` takes no tail: its text fills
-  the message, and a later field goes in a new type. The wire bytes of
-  this build do not change.
+  the message, and a later field goes in a new type. `Reached` takes a
+  tail for the same reason as `Hangup`.
 - **New message types** come from 0x45 to 0x4F, and bit 3 of the type
   says whether a peer that does not know one may ignore it
   (`versioning.md` §3):
@@ -558,10 +583,12 @@ this framing. What the messages carry is open:
   nothing.
 
 A message type is critical or not by its number, which fixes it once
-for every message of the type. The four defined are all critical and
+for every message of the type. 0x40 to 0x44 are critical and
 mandatory to understand: a spawner that ignored `Hangup` would leave a
 session the user ended running, and a launcher that ignored `Failed`
-would wait out its deadline. Every other IPC type (§3.2) is private to one build: a
+would wait out its deadline. `Reached` (0x48) may be ignored: a
+spawner that does not know it skips it, and uses the advertised address
+of the start for the attach. Every other IPC type (§3.2) is private to one build: a
 spawner only ever exchanges them with its own proto and emu, and a
 launcher with the spawner it started from its own file, so they stay
 closed (`versioning.md` §5: an unknown one is refused).
@@ -928,6 +955,7 @@ listener lives until the session ends.
 | 0x42 | Failed | spawner → launcher | 0 |
 | 0x43 | Hangup | launcher (`--serve=kill`) → spawner | 0 |
 | 0x44 | HangupIfIdle | launcher (local `-close-if-idle`) → spawner | 0 |
+| 0x48 | Reached | launcher (a resume over ssh) → spawner | 0 |
 
 The high nibble names the direction, so a stray message is easy to spot
 in a trace. Unlisted types are refused, but for 0x48–0x4F on an attach
@@ -989,12 +1017,14 @@ its sandbox as it does each E (§3.6). Any number, at any time after
 IPC answer.
 
 **0x05 Resume** (spawner → proto): type, then the resuming client's
-X-Wing public key, exactly 1216 bytes (as in `Start`), then its colours
+X-Wing public key, exactly 1216 bytes (as in `Start`), then the family
+(1) and the address (0, 4 or 16) for this attach's credential line, as
+in `Start` (§2.2 "Address on an attach"), then its colours
 (72 bytes, as in `Start`), then its claimed host as in `Start` (1 + h,
-h 0..63). Length 1290..1353. Proto
+h 0..63). Length 1291..1370. Proto
 mints a credential for its own session id bound to that key (TTL, cap of
-2 unused per session, `transport.md` §8.1) and answers with exactly one
-`Credential`. It keeps the colours with that credential, and gives them
+2 unused per session, `transport.md` §8.1), writes that address in its
+line, and answers with exactly one `Credential`. It keeps the colours with that credential, and gives them
 to emu only when a client connects with it (§3.6). The spawner has checked the key, so a key `Mint` refuses is
 a bug: proto logs it and ends the session with `Exit{Error}`.
 
@@ -1215,6 +1245,18 @@ the shell up as for the idle timeout (§2.4). Otherwise it does nothing.
 Either way it closes the connection with nothing sent. Any error in the
 idle check fails safe and keeps the session alive.
 
+**0x48 Reached** (launcher → spawner, on the attach socket only): type,
+then family (1): 4 or 6, then the address (4 or 16 bytes): the
+advertised address of the launcher's `SSH_CONNECTION` (§2.2). Length 6
+or 18, and more with a tail, which is skipped (§2.8). The address is
+unmapped, not unspecified, not multicast and not the limited broadcast;
+family 0 is malformed, because a launcher with no address sends no
+`Reached`. At most one, and only before the `ClientLine` of a resume
+(§2.6): the spawner closes the connection when another message follows
+it. Any process of the user can connect to the attach socket and send
+it. That gives nothing new: the same process gets the credential line, and can
+write any address in it before it gives it to a client.
+
 ### 3.4 What the spawner accepts from proto
 
 The spawner is unsandboxed, so its parser of proto's messages is the
@@ -1223,7 +1265,9 @@ one place a compromised proto could reach further. It accepts exactly:
 - `Credential`, once before T3 at bootstrap, and afterwards once for each
   `Resume` outstanding (§2.6) and only then; each only if
   `bootstrap.ParseCredentialLine` accepts it, its `addr` is exactly the
-  advertised address (or none, the field absent) and its `port` the bound port,
+  address the spawner chose (or none, the field absent): the advertised
+  address at bootstrap, and for a resume the address in that `Resume`
+  (§2.2); and its `port` the bound port,
   and `bootstrap.MarshalCredentialLine`
   of the parse is byte for byte the line received (so what reaches
   stdout is canonical printable ASCII and nothing else).

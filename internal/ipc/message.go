@@ -117,6 +117,9 @@ const (
 	typeFailed       = 0x42
 	typeHangup       = 0x43
 	typeHangupIfIdle = 0x44
+	// typeReached is the first type of the half that may be ignored: a
+	// spawner that does not know it skips it and resumes as before.
+	typeReached = 0x48
 	// attachIgnorable is the attach protocol's critical mark: a type of
 	// 0x48 to 0x4F that this build does not know may be skipped, while
 	// one of 0x40 to 0x47 is refused like any malformed message
@@ -248,6 +251,11 @@ type ShellExit struct{ Status int32 }
 // checked the key; proto answers with exactly one Credential.
 type Resume struct {
 	ClientPublic []byte
+	// Addr is the address the credential line must carry, or the zero
+	// Addr for none (the line's "-"): the address this attach's ssh
+	// reached when the spawner's socket is bound to the wildcard, else
+	// the session's own (server.md §2.2).
+	Addr netip.Addr
 	// Colors are the resuming client's (G7). Proto gives them to emu only
 	// when a client connects with the credential it mints (server.md
 	// §3.6).
@@ -418,6 +426,13 @@ type Failed struct{ Text string }
 // shell up: `mosey -kill` (bootstrap.md §9.5).
 type Hangup struct{}
 
+// Reached tells a session's spawner, over its attach socket and before
+// the ClientLine of a resume, the address that this attach's ssh reached:
+// the launcher's own SSH_CONNECTION, by the same rules as at a start
+// (server.md §2.2, §2.6). Addr is never the zero Addr: a launcher with no
+// address sends no Reached.
+type Reached struct{ Addr netip.Addr }
+
 // HangupIfIdle asks a session's spawner, over its attach socket, to hang
 // the shell up only if Credential still holds (or last held) the session
 // and the shell is idle: local `mosey -close-if-idle` (server.md §2.4).
@@ -453,6 +468,7 @@ func (Ready) typ() byte        { return typeReady }
 func (Failed) typ() byte       { return typeFailed }
 func (Hangup) typ() byte       { return typeHangup }
 func (HangupIfIdle) typ() byte { return typeHangupIfIdle }
+func (Reached) typ() byte      { return typeReached }
 func (Forward) typ() byte      { return typeForward }
 func (ForwardConn) typ() byte  { return typeForwardConn }
 
@@ -497,6 +513,7 @@ var routes = map[byte]route{
 	typeFailed:       {Spawner, Launcher, 0},
 	typeHangup:       {Launcher, Spawner, 0},
 	typeHangupIfIdle: {Launcher, Spawner, 0},
+	typeReached:      {Launcher, Spawner, 0},
 }
 
 // ErrMalformed is wrapped by every refusal of a message: a violation by the
@@ -601,6 +618,7 @@ func Marshal(m Message) ([]byte, error) {
 		b = binary.BigEndian.AppendUint32(b, uint32(m.Status))
 	case Resume:
 		b = append(b, m.ClientPublic...)
+		b = appendAddr(b, m.Addr)
 		b = appendColors(b, m.Colors)
 		b = appendHost(b, m.ClientHost)
 	case EmuPaused:
@@ -664,6 +682,8 @@ func Marshal(m Message) ([]byte, error) {
 		b = append(b, m.Text...)
 	case HangupIfIdle:
 		b = append(b, m.Credential[:]...)
+	case Reached:
+		b = appendAddr(b, m.Addr)
 	case Forward:
 		b = binary.BigEndian.AppendUint32(b, m.ID)
 		b = appendForwardRequest(b, ForwardRequest{Kind: m.Kind, Port: m.Port, Host: m.Host})
@@ -746,7 +766,7 @@ func Parse(from, to Peer, b []byte) (Message, error) {
 			return nil, err
 		}
 		m.Addr = addr
-		if m.Addr.IsValid() && (m.Addr.IsMulticast() || m.Addr == netip.AddrFrom4([4]byte{255, 255, 255, 255})) {
+		if !advertisable(m.Addr) {
 			return nil, malformed("Start advertises %s", m.Addr)
 		}
 		if len(rest) < PublicKeySize+2 {
@@ -799,7 +819,14 @@ func Parse(from, to Peer, b []byte) (Message, error) {
 		if len(body) < PublicKeySize {
 			return nil, malformed("Resume's public key is %d bytes, not %d", len(body), PublicKeySize)
 		}
-		colors, rest, err := parseColors(body[PublicKeySize:], "Resume")
+		addr, rest, err := parseAddr(body[PublicKeySize:], "Resume")
+		if err != nil {
+			return nil, err
+		}
+		if !advertisable(addr) {
+			return nil, malformed("Resume advertises %s", addr)
+		}
+		colors, rest, err := parseColors(rest, "Resume")
 		if err != nil {
 			return nil, err
 		}
@@ -807,7 +834,7 @@ func Parse(from, to Peer, b []byte) (Message, error) {
 		if err != nil {
 			return nil, err
 		}
-		return Resume{ClientPublic: append([]byte(nil), body[:PublicKeySize]...), Colors: colors, ClientHost: host}, nil
+		return Resume{ClientPublic: append([]byte(nil), body[:PublicKeySize]...), Addr: addr, Colors: colors, ClientHost: host}, nil
 	case typeEmuPaused:
 		if err := fixed(2); err != nil {
 			return nil, err
@@ -989,6 +1016,16 @@ func Parse(from, to Peer, b []byte) (Message, error) {
 			return nil, malformed("HangupIfIdle is %d bytes", len(b))
 		}
 		return HangupIfIdle{Credential: [CredentialIDSize]byte(body[:CredentialIDSize])}, nil
+	case typeReached:
+		// The address, then a tail, skipped, as for Hangup.
+		addr, _, err := parseAddr(body, "Reached")
+		if err != nil {
+			return nil, err
+		}
+		if !addr.IsValid() || !advertisable(addr) {
+			return nil, malformed("Reached carries %s", addr)
+		}
+		return Reached{Addr: addr}, nil
 	case typeClientLine:
 		if err := line(body, MaxClientLine); err != nil {
 			return nil, err
@@ -1107,6 +1144,14 @@ func parseAddr(b []byte, what string) (netip.Addr, []byte, error) {
 		return netip.Addr{}, nil, malformed("%s has address %s", what, a)
 	}
 	return a, rest, nil
+}
+
+// advertisable says whether a, as parseAddr gave it, may be the address
+// a credential line carries: none, or one that is not multicast or the
+// limited broadcast (server.md §2.2, bootstrap.md §6.3). parseAddr has
+// already refused an unspecified or mapped one.
+func advertisable(a netip.Addr) bool {
+	return !a.IsValid() || !a.IsMulticast() && a != netip.AddrFrom4([4]byte{255, 255, 255, 255})
 }
 
 // describeHead is Describe's fixed part: state, progress and the app's

@@ -216,7 +216,7 @@ func TestRecvReadsPastAnAttachMessageItMayIgnore(t *testing.T) {
 		if m, err := c.Recv(); err != nil || m.typ() != next[0] {
 			t.Errorf("recvmsg %v: %v, %v", recvmsg, m, err)
 		}
-		l.Write([]byte{0x48})
+		l.Write([]byte{0x49})
 		if _, err := c.Recv(); !errors.Is(err, ErrMalformed) {
 			t.Errorf("recvmsg %v: one past MaxSkipped: %v", recvmsg, err)
 		}

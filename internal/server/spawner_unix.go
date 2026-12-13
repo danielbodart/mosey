@@ -137,8 +137,12 @@ type spawner struct {
 	ctlMsgs  chan ctlEvent
 	// spoke closes when proto says the shell has written its first
 	// output (ipc.FirstOutput), for typeInto.
-	spoke      chan struct{}
+	spoke chan struct{}
+	// advertised is the address the start's credential line carries, and
+	// bound the one the UDP socket is bound to, the zero Addr for the
+	// wildcard. A resume's line carries attachAddr's choice.
 	advertised netip.Addr
+	bound      netip.Addr
 	port       uint16
 	master     *os.File
 	// sessionScope is the unit the spawner moved itself into, or "" if
@@ -238,15 +242,33 @@ type spawner struct {
 const jumpSessionName = "jump"
 
 // resumeRequest is a checked resume on its way to proto: the client's key,
-// the credential a reconnecting client named (bootstrap.md §9.2.2), and
-// where the credential line goes back to.
+// the credential a reconnecting client named (bootstrap.md §9.2.2), the
+// address this attach's ssh reached, if its launcher sent one, and where
+// the credential line goes back to. addr is the address its credential
+// line must carry, which the supervision loop sets as it forwards the
+// resume: each resume keeps its own until its line is checked, so two
+// attaches at once never check one's line against the other's address.
 type resumeRequest struct {
 	public       []byte
 	host         string
 	colors       screen.Colors
 	requester    [8]byte
 	hasRequester bool
+	reached      netip.Addr
+	addr         netip.Addr
 	reply        chan []byte
+}
+
+// attachAddr is the address a resume's credential line carries (server.md
+// §2.2): the address this attach's ssh reached, reached, when the socket
+// is bound to the wildcard (bound is the zero Addr) and the attach gave
+// one; else started, the session's own. A socket bound to an address
+// keeps it, since replies leave from it [D: Dan, 2026-12-13].
+func attachAddr(bound, started, reached netip.Addr) netip.Addr {
+	if bound.IsValid() || !reached.IsValid() {
+		return started
+	}
+	return reached
 }
 
 // idleHangupRequest is a HangupIfIdle on its way from the attach socket to
@@ -328,18 +350,17 @@ func (s *spawner) bootstrap(ctx context.Context) error {
 
 	// The address the client's ssh reached is advertised and, unless it
 	// is loopback or link-local, bound (server.md §2.2).
-	var bindTo netip.Addr
-	s.advertised, bindTo = s.cfg.Env.Reached.Advertise, s.cfg.Env.Reached.Bind
+	s.advertised, s.bound = s.cfg.Env.Reached.Advertise, s.cfg.Env.Reached.Bind
 	if s.cfg.BindAddr.IsValid() {
-		s.advertised, bindTo = s.cfg.BindAddr, s.cfg.BindAddr
+		s.advertised, s.bound = s.cfg.BindAddr, s.cfg.BindAddr
 	}
-	udp, port, err := bindUDP(bindTo, s.cfg.FirstPort, s.cfg.LastPort)
+	udp, port, err := bindUDP(s.bound, s.cfg.FirstPort, s.cfg.LastPort)
 	if err != nil {
 		return err
 	}
 	defer udp.Close()
 	s.port = port
-	s.log.Info("bound", "advertised", s.advertised, "bind", bindTo, "port", port)
+	s.log.Info("bound", "advertised", s.advertised, "bind", s.bound, "port", port)
 	if s.jump {
 		return s.bootstrapJump(ctx, cl, cols, rows, udp)
 	}
@@ -961,7 +982,9 @@ func (s *spawner) supervise(ctx context.Context) error {
 		case ev := <-s.forwards.events:
 			s.forwardEvent(ev)
 		case r := <-s.resumes:
-			if err := s.ctl.Send(ipc.Resume{ClientPublic: r.public, Colors: colorsToIPC(r.colors), ClientHost: r.host}); err != nil {
+			r.addr = attachAddr(s.bound, s.advertised, r.reached)
+			s.log.Info("resume", "reached", r.reached, "advertised", r.addr)
+			if err := s.ctl.Send(ipc.Resume{ClientPublic: r.public, Addr: r.addr, Colors: colorsToIPC(r.colors), ClientHost: r.host}); err != nil {
 				s.log.Warn("forwarding a resume to proto", "err", err)
 				close(r.reply)
 				continue
@@ -1037,7 +1060,7 @@ func (s *spawner) supervise(ctx context.Context) error {
 				}
 				r := s.pending[0]
 				s.pending = s.pending[1:]
-				if err := s.checkResumed(m.Line); err != nil {
+				if err := s.checkResumed(m.Line, r.addr); err != nil {
 					clear(m.Line)
 					close(r.reply)
 					s.violation(err)

@@ -38,6 +38,9 @@ func examples() []Message {
 		UIConn{Origin: OriginUser}, UIConn{Origin: OriginRoot},
 		Resume{ClientPublic: key()}, Resume{ClientPublic: key(), ClientHost: "desktop.lan"},
 		Resume{ClientPublic: key(), Colors: colors, ClientHost: "desktop.lan"},
+		Resume{ClientPublic: key(), Addr: netip.MustParseAddr("192.168.1.20")},
+		Resume{ClientPublic: key(), Addr: netip.MustParseAddr("2001:db8::1"), Colors: colors, ClientHost: strings.Repeat("h", hostname.Max)},
+		Resume{ClientPublic: key(), Addr: netip.MustParseAddr("127.0.0.1")},
 		EmuPaused{Seconds: 1}, EmuPaused{Seconds: MaxEmuPause},
 		Root{Root: false}, Root{Root: true},
 		Home{}, Home{Home: "/"}, Home{Home: "/home/dan smith/漢"}, Home{Home: "/" + strings.Repeat("h", screen.MaxCwd-1)},
@@ -59,6 +62,8 @@ func examples() []Message {
 		Attached{Host: "blade"},
 		Hangup{},
 		HangupIfIdle{}, HangupIfIdle{Credential: [8]byte{1, 2, 3, 4, 5, 6, 7, 8}},
+		Reached{Addr: netip.MustParseAddr("192.168.1.20")}, Reached{Addr: netip.MustParseAddr("2001:db8::1")},
+		Reached{Addr: netip.MustParseAddr("127.0.0.1")}, Reached{Addr: netip.MustParseAddr("fe80::1")},
 		Attached{Peer: netip.MustParseAddrPort("[2001:db8::7]:65535")},
 		Detached{},
 		FirstOutput{},
@@ -132,7 +137,7 @@ func TestEveryTypeRoundTripsAtItsBounds(t *testing.T) {
 // tailed are the types that take a tail of fields from a later release
 // after their own (server.md §2.8, versioning.md §8): attach messages
 // whose fields have fixed sizes.
-func tailed(t byte) bool { return t == typeHangup || t == typeHangupIfIdle }
+func tailed(t byte) bool { return t == typeHangup || t == typeHangupIfIdle || t == typeReached }
 
 // One byte more or less than a fixed layout, or past a range, is refused,
 // but for a type that takes a tail, where a byte more is skipped.
@@ -244,6 +249,15 @@ func TestFieldsOutOfRangeAreRefused(t *testing.T) {
 		Credential{Line: append(make([]byte, MaxCredentialLine), '\n')},
 		Resume{ClientPublic: key()[1:]}, Resume{ClientPublic: append(key(), 0)},
 		Resume{ClientPublic: key(), ClientHost: "bad_name"},
+		Resume{ClientPublic: key(), Addr: netip.MustParseAddr("0.0.0.0")},
+		Resume{ClientPublic: key(), Addr: netip.MustParseAddr("::ffff:192.0.2.1")},
+		Resume{ClientPublic: key(), Addr: netip.MustParseAddr("224.0.0.1")},
+		Resume{ClientPublic: key(), Addr: netip.MustParseAddr("ff02::1")},
+		Resume{ClientPublic: key(), Addr: netip.MustParseAddr("255.255.255.255")},
+		Reached{}, Reached{Addr: netip.MustParseAddr("::")}, Reached{Addr: netip.MustParseAddr("0.0.0.0")},
+		Reached{Addr: netip.MustParseAddr("::ffff:192.0.2.1")},
+		Reached{Addr: netip.MustParseAddr("224.0.0.1")}, Reached{Addr: netip.MustParseAddr("ff02::1")},
+		Reached{Addr: netip.MustParseAddr("255.255.255.255")},
 		Resume{ClientPublic: key(), ClientHost: strings.Repeat("h", hostname.Max+1)},
 		Start{Cols: 1, Rows: 1, Port: 1, ClientPublic: key(), Name: "s", ClientHost: "-x"},
 		Attached{Peer: netip.MustParseAddrPort("192.0.2.7:1"), Host: "a\x1b"},
@@ -399,6 +413,9 @@ func TestAMessageOverMaxMessageIsRefusedNotCut(t *testing.T) {
 // skipped between any other peers, whose IPC is closed.
 func TestAnUnknownAttachMessageIsSkippedOnlyWhenItMayBe(t *testing.T) {
 	for typ := byte(0x45); typ <= 0x4f; typ++ {
+		if _, known := routes[typ]; known {
+			continue
+		}
 		for _, ends := range [][2]Peer{{Launcher, Spawner}, {Spawner, Launcher}} {
 			_, err := Parse(ends[0], ends[1], []byte{typ, 1, 2, 3})
 			if typ >= 0x48 && !errors.Is(err, ErrSkipped) || typ < 0x48 && !errors.Is(err, ErrMalformed) {
@@ -463,6 +480,33 @@ func TestExitCodesAreOnlyTheAssignedOnes(t *testing.T) {
 		want := code == 1 || code == 3 || code == 5 || code == 6
 		if (err == nil) != want {
 			t.Errorf("Exit code %d: %v", code, err)
+		}
+	}
+}
+
+// Reached is an attach message a spawner may ignore (server.md §2.8): a
+// spawner of a release before it, whose routes lack it, skips it, so a
+// launcher can send it to any session of attach protocol 1.
+func TestReachedIsAnAttachMessageAnOlderSpawnerSkips(t *testing.T) {
+	b, err := Marshal(Reached{Addr: netip.MustParseAddr("192.168.1.20")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := routes[typeReached]
+	delete(routes, typeReached)
+	defer func() { routes[typeReached] = r }()
+	if m, err := Parse(Launcher, Spawner, b); !errors.Is(err, ErrSkipped) {
+		t.Errorf("a spawner without Reached: %v, %v", m, err)
+	}
+}
+
+// A Reached whose family byte says none carries no address: a launcher
+// with none sends no Reached, so the spawner refuses it rather than read
+// it as "advertise nothing".
+func TestAReachedWithNoAddressIsRefused(t *testing.T) {
+	for _, b := range [][]byte{{typeReached}, {typeReached, 0}, {typeReached, 0, 1, 2}, {typeReached, 4, 10, 0, 0}} {
+		if m, err := Parse(Launcher, Spawner, b); !errors.Is(err, ErrMalformed) {
+			t.Errorf("Parse(% x) = %v, %v", b, m, err)
 		}
 	}
 }

@@ -471,13 +471,17 @@ The resume itself (`bootstrap.md` §9.2, `server.md` §2.6):
 - **The spawner's new input.**
   - A `ClientLine` from any process of the user that connects to the
     socket. It uses the same fuzzed, canonical parser as at bootstrap.
+  - `Reached`, a fixed-layout address (`server.md` §3.3). The address
+    goes only into the credential line for that same process, which can
+    rewrite the line anyway.
   - `Hangup` (type only).
   - Two more fixed-layout messages from proto: `Attached` with a
     credential id and an address, and `Detached`.
 
   The spawner forwards only an X-Wing key that it has checked. proto's
-  new input is `Resume`, a fixed-length key, and `Start`'s name, which
-  proto only copies into the credential line that the spawner checks.
+  new input is `Resume`, a fixed-length key and an address, and `Start`'s
+  name. proto only copies the address and the name into the credential
+  line that the spawner checks.
 - **The client's new input.** The CredentialLine's `name` (an `sname`,
   refused otherwise) and `-list`'s lines (`ParseListLine`, canonical and
   fuzzed). The client lays out the table itself. So a hostile server

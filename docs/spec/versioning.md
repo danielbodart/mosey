@@ -406,7 +406,7 @@ fields:
 | format | elements that take a tail | elements whose last field fills the body | where |
 |---|---|---|---|
 | hello | attach | channels, features | `transport.md` §3.6 |
-| attach socket | `Hangup`, `HangupIfIdle` | `Failed` | `server.md` §2.8, §3.3 |
+| attach socket | `Hangup`, `HangupIfIdle`, `Reached` | `Failed` | `server.md` §2.8, §3.3 |
 | screen diff | every property op, and each STATUS record | none | `screen.md` §5.4, §5.6 |
 | userinput | resize | keys | `ssp.md` §10.1 |
 | the UI event stream | action | none | `ui.md` §6 |

@@ -135,14 +135,14 @@ func RunProto(ctx context.Context, ipcFD *os.File, log *slog.Logger, action sand
 	// for each resume (transport.md §8.1). The client's colours wait with
 	// the credential until a connection made with it is accepted
 	// (server.md §3.6).
-	mint := func(clientPublic []byte, clientHost string, clientColors ipc.Colors) error {
+	mint := func(clientPublic []byte, clientHost string, clientColors ipc.Colors, addr netip.Addr) error {
 		cred, err := creds.Mint(session, clientPublic, clientHost)
 		if err != nil {
 			return fmt.Errorf("minting a credential: %w", err)
 		}
 		colors.put(cred.ID, colorsFromIPC(clientColors))
 		line := bootstrap.MarshalCredentialLine(bootstrap.CredentialLine{
-			Addr:         start.Addr,
+			Addr:         addr,
 			Port:         start.Port,
 			CredentialID: cred.ID,
 			SessionID:    cred.SessionID,
@@ -160,7 +160,7 @@ func RunProto(ctx context.Context, ipcFD *os.File, log *slog.Logger, action sand
 		}
 		return nil
 	}
-	if err := mint(start.ClientPublic, start.ClientHost, start.Colors); err != nil {
+	if err := mint(start.ClientPublic, start.ClientHost, start.Colors, start.Addr); err != nil {
 		return err
 	}
 
@@ -202,7 +202,9 @@ func RunProto(ctx context.Context, ipcFD *os.File, log *slog.Logger, action sand
 	}
 	em.repaint = sess.Repaint
 	resume := func(m ipc.Resume) error {
-		if err := mint(m.ClientPublic, m.ClientHost, m.Colors); err != nil {
+		// A resume's line carries the address the spawner chose for it
+		// (server.md §2.2), which the spawner checks (§3.4).
+		if err := mint(m.ClientPublic, m.ClientHost, m.Colors, m.Addr); err != nil {
 			return err
 		}
 		sess.Minted()

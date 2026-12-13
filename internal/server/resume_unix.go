@@ -74,11 +74,26 @@ func (s *spawner) serveResume(f *os.File) error {
 	}
 	f.SetReadDeadline(time.Now().Add(T2))
 	m, err := conn.Recv()
+	// A launcher that an ssh login started says first where that login
+	// reached this host (server.md §2.6), within the same deadline.
+	var reached netip.Addr
+	re, hasReached := m.(ipc.Reached)
+	if hasReached && err == nil {
+		reached = re.Addr
+		m, err = conn.Recv()
+	}
 	if ipc.IsEOF(err) {
 		return nil // a lister
 	}
 	if err != nil {
 		return fmt.Errorf("reading the client's line: %w", err)
+	}
+	if _, ok := m.(ipc.ClientLine); hasReached && !ok {
+		// Reached comes only before a resume's ClientLine (server.md
+		// §3.3): anything else after it is a bad sequence, and closing
+		// the connection refuses it.
+		ipc.CloseFiles(m)
+		return fmt.Errorf("the launcher sent %T after Reached", m)
 	}
 	if _, ok := m.(ipc.Hangup); ok {
 		// mosey -kill (bootstrap.md §9.5): the supervision loop hangs the
@@ -122,7 +137,8 @@ func (s *spawner) serveResume(f *os.File) error {
 	if err != nil {
 		return refuse(err)
 	}
-	r := resumeRequest{public: cl.Public, host: cl.Host, colors: cl.Colors, requester: cl.Holder, hasRequester: cl.HasHolder, reply: make(chan []byte, 1)}
+	r := resumeRequest{public: cl.Public, host: cl.Host, colors: cl.Colors, requester: cl.Holder, hasRequester: cl.HasHolder,
+		reached: reached, reply: make(chan []byte, 1)}
 	timeout := time.NewTimer(T3)
 	defer timeout.Stop()
 	select {
@@ -177,9 +193,10 @@ func checkResumeLine(line []byte, sid [16]byte) (bootstrap.ClientLine, error) {
 }
 
 // checkResumed is §3.4's check of a credential minted for a resume: as at
-// the bootstrap, and for this session.
-func (s *spawner) checkResumed(line []byte) error {
-	if err := checkCredential(line, s.advertised, s.port, s.name); err != nil {
+// the bootstrap, but with addr, the address the spawner chose for this
+// resume (attachAddr), and for this session.
+func (s *spawner) checkResumed(line []byte, addr netip.Addr) error {
+	if err := checkCredential(line, addr, s.port, s.name); err != nil {
 		return err
 	}
 	cl, _ := bootstrap.ParseCredentialLine(line)

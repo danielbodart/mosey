@@ -150,7 +150,7 @@ line to ssh's stdout and exits, which lets ssh exit.
    │      stdout: CredentialLine               │   re-execs itself as proto and emu
    │                                           │   SCM_RIGHTS: UDP socket + pty master → proto
    │                                           │   accepts on R/mosey/SID-HEX/attach.sock
-   │                                           │     (a resume's launcher: ClientLine → Resume)
+   │                                           │     (a resume's launcher: Reached, ClientLine → Resume)
    │                                           │   accepts on R/mosey/SID-HEX/agent.sock
    │                                           │     (the shell's SSH_AUTH_SOCK) → AgentConn fd
    │                                           ▼
@@ -564,7 +564,7 @@ fixed layouts and a fuzzed `Parse` (`server.md` §3): launcher↔spawner
 `Output`, `Resize`, `Flush`, `Recolor`; `Start`, `Resume`, `Init` and
 `Recolor` carry `ipc.Colors`; emu→proto `Update`, `Replies`; and the
 stable attach protocol (`server.md` §2.8) `ClientLine`, `Ready`,
-`Failed`, `Hangup`, `HangupIfIdle`. The forward role's fd 3 carries
+`Failed`, `Hangup`, `HangupIfIdle`, `Reached`. The forward role's fd 3 carries
 two records that are not messages (`server.md` §2.14):
 `Conn.SendForwardRequest`/`RecvForwardRequest` and
 `Conn.SendForwardAnswer`/`RecvForwardAnswer`, with a fuzzed

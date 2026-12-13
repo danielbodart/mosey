@@ -6,7 +6,7 @@
 // a 4-byte length before each message (frame.go, server.md §10); the
 // messages themselves are the same bytes.
 //
-//	launcher -> spawner  ClientLine
+//	launcher -> spawner  ClientLine, Reached, Hangup, HangupIfIdle
 //	spawner -> launcher  Ready, Failed
 //	spawner -> proto     Start (UDP socket, pty master), EmuLink (emu's socket),
 //	                     ShellExit, EmuPaused, Resume, Root, Home
