@@ -91,3 +91,27 @@ func TestAnEmptyRunHasNoWave(t *testing.T) {
 		t.Fatalf("got %v", got)
 	}
 }
+
+// With a 15 px ascent in a 20 px cell, the line is
+// 5 px above the baseline, through the middle of an "x".
+func TestAStrikethroughCrossesTheMiddleOfALowerCaseLetter(t *testing.T) {
+	cell := image.Rect(9, 20, 18, 40)
+	if got, want := decor.Strike(cell, 15, 1), image.Rect(9, 30, 18, 31); got != want {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+func TestAStrikethroughNeverLeavesTheCell(t *testing.T) {
+	for _, c := range []struct {
+		cell      image.Rectangle
+		ascent, t int
+	}{
+		{image.Rect(0, 0, 9, 3), 30, 2},
+		{image.Rect(0, 10, 9, 12), 0, 4},
+		{image.Rect(0, 10, 9, 30), -5, 1},
+	} {
+		if r := decor.Strike(c.cell, c.ascent, c.t); !r.In(c.cell) {
+			t.Errorf("ascent %d, %d px in %v: %v leaves it", c.ascent, c.t, c.cell, r)
+		}
+	}
+}

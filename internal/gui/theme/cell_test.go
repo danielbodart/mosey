@@ -84,3 +84,16 @@ func TestUnderlineStylesAndColourAreDrawnAsTheProgramSetThem(t *testing.T) {
 		}
 	}
 }
+
+func TestStrikethroughIsDrawnUnlessTheTextIsConcealed(t *testing.T) {
+	th := theme.Builtin()
+	if !th.Cell(screen.Style{Attrs: screen.Strikethrough}).Strike {
+		t.Error("SGR 9 is not drawn")
+	}
+	if th.Cell(screen.Style{Attrs: screen.Strikethrough | screen.Invisible}).Strike {
+		t.Error("concealed text shows its strikethrough")
+	}
+	if th.Cell(screen.Style{}).Strike {
+		t.Error("a plain cell is struck through")
+	}
+}

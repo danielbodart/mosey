@@ -17,6 +17,8 @@ type Cell struct {
 	// the one SGR 58 set, else the text's (decor).
 	Underline      decor.Underline
 	UnderlineColor color.NRGBA
+	// Strike is a line through the text (SGR 9), in the text's colour.
+	Strike bool
 }
 
 // Cell is how a cell of style s is drawn. An RGB colour is drawn as it
@@ -30,6 +32,7 @@ func (t *Theme) Cell(s screen.Style) Cell {
 		Bg:     t.Resolve(s.Bg, t.Background),
 		Bold:   s.Attrs&screen.Bold != 0,
 		Italic: s.Attrs&screen.Italic != 0,
+		Strike: s.Attrs&screen.Strikethrough != 0,
 	}
 	// The grid keeps one underline style at most (G6), but the order
 	// still picks one if a forged grid had two.
@@ -55,6 +58,7 @@ func (t *Theme) Cell(s screen.Style) Cell {
 		// Concealed text hides its lines too.
 		c.Fg = c.Bg
 		c.Underline = decor.NoUnderline
+		c.Strike = false
 	}
 	if c.Underline == decor.NoUnderline {
 		// So that runs differ only by what is drawn.

@@ -30,21 +30,22 @@ import (
 func (w *window) metrics(gtx layout.Context) {
 	if px := gtx.Sp(fontSize); px != w.barPx {
 		w.barPx = px
-		_, w.barCellH = w.measure(px)
+		_, w.barCellH, _ = w.measure(px)
 	}
 	px := gtx.Sp(w.textSize())
 	if px == w.cellPx {
 		return
 	}
 	w.cellPx = px
-	w.cellW, w.cellH = w.measure(px)
+	w.cellW, w.cellH, w.ascent = w.measure(px)
 	// The harness reads the cell's size to find the cell under a pixel
 	// (scripts/gui-smoke.sh).
 	keylogf("cell %vx%v", w.cellW, w.cellH)
 }
 
-// measure is one cell's width and height at px pixels per em.
-func (w *window) measure(px int) (cw float32, ch int) {
+// measure is one cell's width and height at px pixels per em, and the
+// font's ascent: the baseline's distance from the cell's top.
+func (w *window) measure(px int) (cw float32, ch, ascent int) {
 	w.shaper.LayoutString(text.Parameters{
 		Font:     w.mono,
 		PxPerEm:  fixed.I(px),
@@ -54,8 +55,9 @@ func (w *window) measure(px int) (cw float32, ch int) {
 	for g, ok := w.shaper.NextGlyph(); ok; g, ok = w.shaper.NextGlyph() {
 		cw = float32(g.Advance) / 64
 		ch = (g.Ascent + g.Descent).Ceil()
+		ascent = g.Ascent.Round()
 	}
-	return cw, ch
+	return cw, ch, ascent
 }
 
 // draw draws the view: the rows of the history and the screen that it
@@ -102,10 +104,10 @@ type run struct {
 func (r run) simple() bool { return len(r.text) == r.w }
 
 // drawCells draws each row as runs of one style: backgrounds and
-// underlines first, as rectangles, then the text. A cell wider than one
-// column, or one that is not ASCII, is a run of its own placed at its
-// column, so that a fallback font whose advance differs from the main
-// font's cannot shift the cells after it (S8 §8). A selected cell gets
+// underlines first, then the text, then the strikethroughs (decor). A
+// cell wider than one column, or one that is not ASCII, is a run of its
+// own placed at its column, so that a fallback font whose advance
+// differs from the main font's cannot shift the cells after it (S8 §8). A selected cell gets
 // the selection's background (§3.3), and a cell of the search match the
 // match's colours (§3.2), so a run ends where they do. A history row
 // keeps the width it had, so it is cut at the screen's width.
@@ -156,6 +158,12 @@ func (w *window) drawCells(gtx layout.Context, v view) {
 		for _, r := range runs {
 			if !blank(r.text) {
 				w.drawText(gtx, r, y)
+			}
+			// Over the text, as a line through it is. A space gets it
+			// too, so a struck-through phrase has one unbroken line [D].
+			if r.style.Strike {
+				t := cursor.Thickness(w.cellH, gtx.Metric.PxPerDp)
+				paint.FillShape(gtx.Ops, r.style.Fg, clip.Rect(decor.Strike(w.cells(r.x, y, r.w), w.ascent, t)).Op())
 			}
 		}
 	}

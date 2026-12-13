@@ -87,6 +87,9 @@ type window struct {
 	// is placed at it too, or runs drift apart. cellH is whole pixels.
 	cellW float32
 	cellH int
+	// ascent is the font's baseline below a cell's top, for the
+	// strikethrough (internal/gui/decor).
+	ascent int
 	// cellPx is the text size in pixels that cellW and cellH were
 	// measured at. A zoom or a new display scale changes it.
 	cellPx int

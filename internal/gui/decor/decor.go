@@ -64,3 +64,15 @@ func Wave(cell image.Rectangle, x0, cellW float32, t int) []Point {
 	}
 	return pts
 }
+
+// Strike is the rectangle of a strikethrough across cell, a line t
+// pixels thick. Its middle is a third of the font's ascent above the
+// baseline, which is ascent pixels below the cell's top: near the middle
+// of a lower-case letter, so the line crosses "a" and "A" alike [D]. A
+// line never leaves the cell.
+func Strike(cell image.Rectangle, ascent, t int) image.Rectangle {
+	t = max(t, 1)
+	mid := cell.Min.Y + ascent - ascent/3
+	top := max(min(mid-t/2, cell.Max.Y-t), cell.Min.Y)
+	return image.Rect(cell.Min.X, top, cell.Max.X, min(top+t, cell.Max.Y))
+}
