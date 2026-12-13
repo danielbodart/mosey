@@ -686,12 +686,12 @@ for it by construction (`ssh.md` §4.4, `bootstrap.md` §4.1).*
 - **Lines** are printable ASCII, with fields in base64url without
   padding, one line each. Neither line carries anything that lets a
   reader impersonate either side (T9, §4.1). The client's line carries
-  only its public key, window size and `TERM`/`COLORTERM`/locale.
+  only its public key, window size and `TERM`/locale.
 - **The spawner's parser.** `ParseClientLine` runs without a sandbox. But
   its input comes from someone that SSH already authenticated as the
   user, who has a shell anyway (D14). So it is not a privilege boundary.
   It is still strict, canonical and fuzzed. Requirement: `Env` accepts
-  only the names `TERM`, `COLORTERM`, `LANG`, `LC_*`, with values of
+  only the names `TERM`, `VTE_VERSION`, `LANG`, `LANGUAGE`, `LC_*`, with values of
   printable ASCII and bounded length. They are set through
   `exec.Cmd.Env`, never interpolated into a shell string.
 - **The client's parser** (T5). `ReadCredential` skips lines that are not

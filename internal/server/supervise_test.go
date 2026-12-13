@@ -212,16 +212,15 @@ func FuzzLogLine(f *testing.F) {
 }
 
 // The shell's environment (server.md §2.5): sshd's, without SSH_TTY and
-// sshd's agent, with the emulator's TERM and VTE_VERSION, and the
-// client's locale and COLORTERM re-checked here whatever the parser
-// accepted.
+// sshd's agent, with the emulator's TERM, COLORTERM and VTE_VERSION, and
+// the client's locale re-checked here whatever the parser accepted.
 func TestTheShellGetsSSHDsEnvironmentWithTheClientsLocale(t *testing.T) {
 	base := []string{
 		"PATH=/usr/bin:/bin", "HOME=/home/u", "USER=u", "SSH_CONNECTION=1.2.3.4 5 6.7.8.9 22",
-		"SSH_TTY=/dev/pts/3", "SSH_AUTH_SOCK=/tmp/ssh-x/agent.1", "TERM=dumb", "LANG=C",
+		"SSH_TTY=/dev/pts/3", "SSH_AUTH_SOCK=/tmp/ssh-x/agent.1", "TERM=dumb", "LANG=C", "COLORTERM=24bit",
 	}
 	from := map[string]string{
-		"TERM": "alacritty", "COLORTERM": "truecolor", "LANG": "en_GB.UTF-8",
+		"TERM": "alacritty", "COLORTERM": "8bit", "LANG": "en_GB.UTF-8",
 		"LC_ALL": "bad value with spaces", "EVIL": "x", "VTE_VERSION": "8401",
 	}
 	env := shellEnv(base, from, "", "", "", discardLog())

@@ -19,7 +19,7 @@ func sampleClientLine() ClientLine {
 	return ClientLine{
 		Cols:   211,
 		Rows:   58,
-		Env:    map[string]string{"TERM": "xterm-256color", "LANG": "en_GB.UTF-8", "COLORTERM": "truecolor"},
+		Env:    map[string]string{"TERM": "xterm-256color", "LANG": "en_GB.UTF-8"},
 		Public: key(7),
 	}
 }
@@ -138,11 +138,11 @@ func TestAClientLineSurvivesARoundTrip(t *testing.T) {
 	}
 	// The longest legal line is the size §6.2 derives: the type's key is
 	// a byte longer than the command's.
-	if n := len(MarshalClientLine(max)); n != 6035 {
-		t.Errorf("longest client line is %d bytes, §6.2 says 6035", n)
+	if n := len(MarshalClientLine(max)); n != 5960 {
+		t.Errorf("longest client line is %d bytes, §6.2 says 5960", n)
 	}
-	if n := len(MarshalClientLine(maxCommand)); n != 6034 {
-		t.Errorf("longest client line with a command is %d bytes, not 6034", n)
+	if n := len(MarshalClientLine(maxCommand)); n != 5959 {
+		t.Errorf("longest client line with a command is %d bytes, not 5959", n)
 	}
 }
 
@@ -304,7 +304,7 @@ func TestTheClientLineIsWhatTheSpecShows(t *testing.T) {
 	c := sampleClientLine()
 	c.Dir = "src"
 	line := string(MarshalClientLine(c))
-	want := "MOSEY-CLIENT 1 !attach=new cols=211 !dir=c3Jj env=COLORTERM=truecolor,LANG=en_GB.UTF-8,TERM=xterm-256color !public="
+	want := "MOSEY-CLIENT 1 !attach=new cols=211 !dir=c3Jj env=LANG=en_GB.UTF-8,TERM=xterm-256color !public="
 	if !strings.HasPrefix(line, want) || !strings.HasSuffix(line, " rows=58\n") {
 		t.Errorf("got %q", line[:len(want)])
 	}
@@ -563,6 +563,9 @@ func TestAnUnknownEnvNameIsSkippedAndTheRestApplies(t *testing.T) {
 	for _, c := range []struct{ env, want string }{
 		{"env=AAA=1,LANG=C,ZZ_TOP=2", "LANG=C"},
 		{"env=HOME=x", ""},
+		// An older client's COLORTERM is skipped: the server sets the
+		// shell's itself [D: Dan, 2026-12-13].
+		{"env=COLORTERM=truecolor,LANG=C", "LANG=C"},
 		{"env=LANG=C,VTE_VERSION=8401", "LANG=C,VTE_VERSION=8401"},
 	} {
 		line := setField(t, good, "env", c.env)

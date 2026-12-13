@@ -225,7 +225,7 @@ proto writes them to the pty.
    pty and no forwarding except the agent when D25 says so, of
    `mosey --serve` (the remote mosey on PATH, or `-remote PATH`).
 2. The client writes `bootstrap.ClientLine` (its public key, window size,
-   TERM/COLORTERM/locale) to the run's stdin.
+   TERM/locale) to the run's stdin.
 3. The spawner parses it, sets up as in §2, and proto mints a
    `handshake.Credential` for that key: credential id, session id, PSK,
    server one-shot public key. The spawner prints it as a

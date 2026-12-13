@@ -43,9 +43,17 @@ const shellTERM = "xterm-256color"
 // later VTE, with features that nobody checked against tuios.
 const shellVTEVersion = "5400"
 
+// shellCOLORTERM is the session shell's COLORTERM, whatever the client's
+// terminal can show [D: Dan, 2026-12-13; server.md §2.5]. The shell's
+// programs talk to the server's emulator, which keeps each cell's full
+// RGB colour, and each client's renderer maps that down to what its own
+// terminal shows (render.nearest). It is the rule of shellTERM and of
+// G17's kitty keys: the server offers everything, each client adapts.
+const shellCOLORTERM = "truecolor"
+
 // clientVars are the names a ClientLine may carry (bootstrap.md §6.2).
 var clientVars = map[string]bool{
-	"COLORTERM": true, "LANG": true, "LANGUAGE": true, "LC_ADDRESS": true, "LC_ALL": true,
+	"LANG": true, "LANGUAGE": true, "LC_ADDRESS": true, "LC_ALL": true,
 	"LC_COLLATE": true, "LC_CTYPE": true, "LC_IDENTIFICATION": true, "LC_MEASUREMENT": true,
 	"LC_MESSAGES": true, "LC_MONETARY": true, "LC_NAME": true, "LC_NUMERIC": true,
 	"LC_PAPER": true, "LC_TELEPHONE": true, "LC_TIME": true, "TERM": true,
@@ -74,7 +82,7 @@ func validVar(v string) bool {
 // spawner's own, which is sshd's, so SSH_CONNECTION, USER, PATH and the
 // rest are as an ssh login has them, except that SSH_TTY names no tty of
 // this session, sshd's SSH_AUTH_SOCK dies with the bootstrap connection,
-// TERM and VTE_VERSION are the emulator's, COLORTERM and the locale come
+// TERM, COLORTERM and VTE_VERSION are the emulator's, the locale comes
 // from the client, MOSEY_UI is uiSock or unset, and hop, if not "", goes
 // first on PATH (hopDir).
 func shellEnv(base []string, from map[string]string, agentSock, uiSock, hop string, log *slog.Logger) []string {
@@ -83,7 +91,7 @@ func shellEnv(base []string, from map[string]string, agentSock, uiSock, hop stri
 	for _, kv := range base {
 		name, value, _ := strings.Cut(kv, "=")
 		switch {
-		case name == "SSH_TTY", name == "SSH_AUTH_SOCK", name == uiEnv, clientVars[name]:
+		case name == "SSH_TTY", name == "SSH_AUTH_SOCK", name == uiEnv, name == "COLORTERM", clientVars[name]:
 			continue
 		case name == "PATH" && hop != "":
 			// The last PATH wins, as getenv would read it.
@@ -98,7 +106,7 @@ func shellEnv(base []string, from map[string]string, agentSock, uiSock, hop stri
 		}
 		env = append(env, "PATH="+hop)
 	}
-	env = append(env, "TERM="+shellTERM, "VTE_VERSION="+shellVTEVersion)
+	env = append(env, "TERM="+shellTERM, "COLORTERM="+shellCOLORTERM, "VTE_VERSION="+shellVTEVersion)
 	if agentSock != "" {
 		// mosey's own agent socket replaces sshd's, which dies with the
 		// bootstrap login (server.md §2.5, §2.7).

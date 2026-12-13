@@ -381,9 +381,14 @@ triggers above (nothing emu does is one of them):
     terminal (D9, `bootstrap.md` §6.2), and tuios emulates an xterm with
     256 colours and truecolor. The client's own `TERM` is for the
     client's renderer.
-  - `COLORTERM` as the client sent it, or unset: whether truecolor is
-    worth emitting depends on what the user's terminal can show
-    (§11, item 9).
+  - `COLORTERM=truecolor`, whatever the client sent [D: Dan, 2026-12-13].
+    The shell's programs talk to the server's emulator, which keeps the
+    full RGB colour of each cell. Each client's renderer maps that colour
+    down to what its own terminal can show (`render`). moseygui draws it
+    at full colour. This is the rule for `TERM` and for the kitty keys
+    (G17): the server offers everything, and each client adapts. The
+    client's `COLORTERM` does not reach the shell, and the client line
+    does not carry it (`bootstrap.md` §6.2).
   - `VTE_VERSION=5400`, whatever the client sent [D: Dan, 2026-12-04].
     The program that reads the shell's OSC 7 and OSC 666 is the
     server's emulator, not the client's terminal. So the server sets
@@ -2371,10 +2376,8 @@ and record in `architecture.md`:
 8. **emu** (screen owner): `emu.XTVersion`, the exact XTVERSION name,
    so proto can pin it (§4.2); and emu's tuios set-up must turn kitty
    graphics and sixel off (S2), which §4.2's list assumes.
-9. **COLORTERM** (screen owner): if `render` maps truecolor down to what
-   the local terminal shows, the shell could always get
-   `COLORTERM=truecolor`; until that is settled the client's value is
-   passed through (§2.5).
+9. Settled: the shell always gets `COLORTERM=truecolor` (§2.5)
+   [D: Dan, 2026-12-13].
 10. **Jump and hand-up** (G21; `jump.md`). `app/server.go` gains the
    `forward` role. `ipc` gains `UIConn`, `ForwardConn` and `Forward`,
    `Start`'s flags bit 0 and `Exit`'s `JumpEnded`. The spawner gains the

@@ -25,7 +25,7 @@ const (
 	// to 1 by Dan, 2026-11-17.
 	Version = 1
 	// MaxClientLine bounds the stdin line, LF included. The longest legal
-	// line is 6035 bytes (§6.2); this is the next power of two, so the
+	// line is 5960 bytes (§6.2); this is the next power of two, so the
 	// launcher's read bound is fixed and generous.
 	MaxClientLine = 8192
 	// MaxCredentialLine bounds the stdout line, LF included: at most 1853
@@ -129,13 +129,16 @@ func ValidSessionName(n string) bool {
 
 // EnvNames are the variables a ClientLine carries (§6.2), in byte order,
 // which is the order they must appear in on the line. The server gives
-// the locale to the shell; TERM, COLORTERM and VTE_VERSION describe the
-// client's terminal, and what the server does with them is server.md's
-// (§2.5: the shell's TERM and VTE_VERSION are the emulator's).
+// the locale to the shell; TERM and VTE_VERSION describe the client's
+// terminal, and what the server does with them is server.md's (§2.5: the
+// shell's TERM and VTE_VERSION are the emulator's). COLORTERM is not
+// here: the server sets the shell's to truecolor whatever the client's
+// is [D: Dan, 2026-12-13], so the line has no use for it, and an older
+// client's COLORTERM entry is skipped as any unknown name is.
 // A parser skips an env entry whose name is not here (versioning.md §2),
 // so a later build can add a name without a new protocol number.
 var EnvNames = []string{
-	"COLORTERM", "LANG", "LANGUAGE", "LC_ADDRESS", "LC_ALL",
+	"LANG", "LANGUAGE", "LC_ADDRESS", "LC_ALL",
 	"LC_COLLATE", "LC_CTYPE", "LC_IDENTIFICATION", "LC_MEASUREMENT",
 	"LC_MESSAGES", "LC_MONETARY", "LC_NAME", "LC_NUMERIC",
 	"LC_PAPER", "LC_TELEPHONE", "LC_TIME", "TERM", "VTE_VERSION",

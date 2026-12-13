@@ -1474,7 +1474,7 @@ attach  = "auto"                    ; R1: the newest detached session started wi
 sname   = (ALPHA / DIGIT) 0*31(ALPHA / DIGIT / "-" / "_" / ".")
 var     = ename "=" 1*64vchar       ; names strictly ascending (byte order), no repeats
 ename   = UPALPHA 0*31(UPALPHA / DIGIT / "_")   ; a name not in the list below is skipped
-name    = "COLORTERM" / "LANG" / "LANGUAGE" / "LC_ADDRESS" / "LC_ALL"
+name    = "LANG" / "LANGUAGE" / "LC_ADDRESS" / "LC_ALL"
         / "LC_COLLATE" / "LC_CTYPE" / "LC_IDENTIFICATION" / "LC_MEASUREMENT"
         / "LC_MESSAGES" / "LC_MONETARY" / "LC_NAME" / "LC_NUMERIC"
         / "LC_PAPER" / "LC_TELEPHONE" / "LC_TIME" / "TERM" / "VTE_VERSION"
@@ -1503,7 +1503,7 @@ LHEX    = DIGIT / %x61-66           ; 0-9 a-f, lower case only
 | `agent` | whether the client will forward an agent (D25). The server needs it at spawn time to give the shell an `SSH_AUTH_SOCK` (`agent.md` §4.1) |
 | `colors` | the client terminal's default foreground, default background and 16 palette colours, in that order (G7, `docs/plans/gui-and-platforms.md`). emu answers OSC 10, 11 and 4 with them, so a program such as vim can choose a light or a dark scheme (`server.md` §3.3). §6.2.1 says how the client gets them. An empty entry is a colour that the client does not know, and emu gives its own default for it. If the client knows no colour, the field is absent. Every line that attaches carries the field, a new session's and a resume's alike: the newest client's colours apply (`server.md` §3.6). **A `colors` that is not this grammar is dropped**, as if absent, and the line is canonical without it. It never refuses the line, because the field only describes. Thus a later client can send another form, and this server answers with its defaults [D: Dan, G7, 2026-11-30] |
 | `cols`, `rows` | the size of the client's terminal. A terminal that reports 0 is sent as 80×24. The server clamps it (D23, `screen.ClampSize`). The client sends its size again as the first userinput event after it connects, in case the size changed during the bootstrap |
-| `env` | the client's locale and terminal variables, from the allow-list (`name`) only. A variable is left out (logged at debug), never escaped, if it is unset, empty, longer than 64 bytes, or holds a byte outside `vchar`. If no variable remains, the field is absent. The server gives the locale variables to the shell. `server.md` defines what the server does with `TERM`, `COLORTERM` and `VTE_VERSION` (the shell's `TERM` and `VTE_VERSION` describe the server's emulator, not the client's terminal). **An entry whose `ename` is not in the list is skipped**, as an unknown field is (`versioning.md` §2). It must still be a valid `var` in its place in the order, so it is bounded. The line is canonical without it. Thus a later client can add a variable, and an older server gives the shell the rest [D: Dan, 2026-11-27] |
+| `env` | the client's locale and terminal variables, from the allow-list (`name`) only. A variable is left out (logged at debug), never escaped, if it is unset, empty, longer than 64 bytes, or holds a byte outside `vchar`. If no variable remains, the field is absent. The server gives the locale variables to the shell. `server.md` defines what the server does with `TERM` and `VTE_VERSION` (the shell's `TERM` and `VTE_VERSION` describe the server's emulator, not the client's terminal). `COLORTERM` is not in the list: the server always gives the shell `COLORTERM=truecolor` (`server.md` §2.5) [D: Dan, 2026-12-13]. An older client's `COLORTERM` entry is skipped by the rule below. **An entry whose `ename` is not in the list is skipped**, as an unknown field is (`versioning.md` §2). It must still be a valid `var` in its place in the order, so it is bounded. The line is canonical without it. Thus a later client can add a variable, and an older server gives the shell the rest [D: Dan, 2026-11-27] |
 | `dir` | `-dir`: the directory where a new session's login shell starts. It is relative to the remote `$HOME` unless absolute (§9.2.3). If absent, the shell starts in `$HOME` (`server.md` §2.5). Only a session that the line creates uses it |
 | `type` | `-type`: the text typed into a new session's pty after its shell starts, followed by Enter (§9.2.3). Only a session that the line creates uses it |
 | `cmd` | the command after `DESTINATION` (§2), joined with spaces. It runs as `SHELL -c CMD` in place of the interactive shell (§9.2.3). Only a session that the line creates runs it. With `auto`, the launcher also matches a detached session on it (§9.2). A line with `cmd` and `type` is refused (`line`) |
@@ -1538,12 +1538,12 @@ later release) refuses the line with `MOSEY-ERROR 1 !code=unsupported
 detail=KEY` (§6.4). The client says `mosey: DEST's mosey can't do KEY
 yet`. A server never starts a session without doing what the line asked.
 
-Size: at most 6035 bytes from this build [derived: `MOSEY-CLIENT 1` 14;
+Size: at most 5960 bytes from this build [derived: `MOSEY-CLIENT 1` 14;
 ` !agent=yes` 11; ` !attach=` and the longest attach, `resume:SID:CREDID`
 at 41, 50; ` colors=` 133 (18 × 6 hex digits and 17 commas); ` cols=` and
 ` rows=` 11 each; ` !dir=` 1372 (the base64url of 1024 bytes is 1366);
-` env=` 1359 (at most 1354: 167 bytes of names, 18 × 65 for `=` and value,
-17 commas); ` host=` 69; ` !public=` 1631; then either ` !type=` 1373 or
+` env=` 1284 (at most 1279: 158 bytes of names, 17 × 65 for `=` and value,
+16 commas); ` host=` 69; ` !public=` 1631; then either ` !type=` 1373 or
 ` !cmd=` 1372, never both; LF 1]. **`MaxClientLine` = 8192** [derived:
 the next power of two, so the server's read bound is fixed and generous,
 and over 2 KiB is left for fields that a later release adds].
@@ -1556,7 +1556,7 @@ them first. On the line, the grammar is ours and the parser is fuzzed.
 Example (key shortened; `c3Jj` is `-dir src`):
 
 ```
-MOSEY-CLIENT 1 !attach=new cols=211 !dir=c3Jj env=COLORTERM=truecolor,LANG=en_GB.UTF-8,TERM=xterm-256color host=blade !public=nW3b…Qe8 rows=58
+MOSEY-CLIENT 1 !attach=new cols=211 !dir=c3Jj env=LANG=en_GB.UTF-8,TERM=xterm-256color host=blade !public=nW3b…Qe8 rows=58
 ```
 
 #### 6.2.1 The client's colours (G7)
