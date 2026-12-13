@@ -1,10 +1,13 @@
 package render_test
 
 import (
+	"bytes"
 	"strings"
 	"testing"
 
+	"github.com/danielbodart/mosey/internal/emu"
 	"github.com/danielbodart/mosey/internal/render"
+	"github.com/danielbodart/mosey/internal/screen"
 	"github.com/danielbodart/mosey/internal/userenv"
 )
 
@@ -102,4 +105,35 @@ func FuzzParseCapabilities(f *testing.F) {
 			t.Fatalf("got %+v, want %+v", got, want)
 		}
 	})
+}
+
+// The session's shell always has COLORTERM=truecolor (server.md §2.5), so
+// programs write 24-bit SGRs. The emulator keeps them as RGB, and the
+// client draws them as they are on a truecolor terminal, and maps them to
+// the 256 colours on a terminal whose COLORTERM is unset.
+func TestTwentyFourBitColourFromTheSessionIsMappedDownOnlyForTheLocalTerminal(t *testing.T) {
+	e, err := emu.New(4, 1, emu.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = e.Close() }()
+	e.Write([]byte("\x1b[38;2;255;0;0;48;2;95;135;175mx"))
+	g := screen.NewGrid(0, 0)
+	e.Snapshot(g)
+	for _, c := range []struct {
+		name string
+		env  map[string]string
+		want string
+	}{
+		{"truecolor", map[string]string{"TERM": "xterm-256color", "COLORTERM": "truecolor"}, "38;2;255;0;0;48;2;95;135;175m"},
+		{"COLORTERM unset", map[string]string{"TERM": "xterm-256color"}, "38;5;196;48;5;67m"},
+	} {
+		var out bytes.Buffer
+		if err := render.New(&out, render.ParseCapabilities(environ(c.env))).Render(g); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out.String(), c.want+"x") {
+			t.Errorf("%s: %q has no %q", c.name, out.String(), c.want+"x")
+		}
+	}
 }
