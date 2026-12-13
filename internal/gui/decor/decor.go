@@ -46,24 +46,43 @@ type Point struct{ X, Y float32 }
 // runs join. Its peaks are t, or 0.075 of the cell's height if that is
 // more, above and below its middle, and the stroke touches the cell's
 // bottom: with a 1 px line in a 20 px cell, a wave 3 px from crest to
-// trough, which shows as a wave and not as a rough line [D]. It has a
-// point every t pixels or so, and one on each edge of the cell.
+// trough, which shows as a wave and not as a rough line [D]. It has
+// a point at each eighth of a period, and one on each edge of the cell:
+// a screen of curly text is then a few points per cell, not one per
+// pixel, and the eighths need no math.Sin [D].
 func Wave(cell image.Rectangle, x0, cellW float32, t int) []Point {
 	t = max(t, 1)
 	if cell.Dx() <= 0 || cellW <= 0 {
 		return nil
 	}
-	amp := max(float64(t), curlAmp*float64(cell.Dy()))
-	mid := float32(cell.Max.Y) - float32(amp+float64(t)/2)
-	n := max(cell.Dx()/t, 2)
-	pts := make([]Point, 0, n+1)
-	for i := range n + 1 {
-		x := float32(cell.Min.X) + float32(cell.Dx())*float32(i)/float32(n)
+	amp := float32(max(float64(t), curlAmp*float64(cell.Dy())))
+	mid := float32(cell.Max.Y) - amp - float32(t)/2
+	at := func(x float32) Point {
 		phase := 2 * math.Pi * float64((x-x0)/cellW)
-		pts = append(pts, Point{X: x, Y: mid - float32(amp*math.Sin(phase))})
+		return Point{X: x, Y: mid - amp*float32(math.Sin(phase))}
 	}
-	return pts
+	minX, maxX := float32(cell.Min.X), float32(cell.Max.X)
+	step := cellW / wavePoints
+	k := int(math.Floor(float64((minX-x0)/step))) + 1
+	pts := make([]Point, 0, int(float32(cell.Dx())/step)+3)
+	pts = append(pts, at(minX))
+	for ; ; k++ {
+		x := x0 + float32(k)*step
+		if x >= maxX {
+			break
+		}
+		if x > minX {
+			pts = append(pts, Point{X: x, Y: mid - amp*eighths[(k%wavePoints+wavePoints)%wavePoints]})
+		}
+	}
+	return append(pts, at(maxX))
 }
+
+// wavePoints is the points in one period of a curly underline, and
+// eighths the sine at each of them.
+const wavePoints = 8
+
+var eighths = [wavePoints]float32{0, math.Sqrt2 / 2, 1, math.Sqrt2 / 2, 0, -math.Sqrt2 / 2, -1, -math.Sqrt2 / 2}
 
 // Strike is the rectangle of a strikethrough across cell, a line t
 // pixels thick. Its middle is a third of the font's ascent above the

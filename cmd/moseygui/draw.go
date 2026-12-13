@@ -190,8 +190,9 @@ func (w *window) drawUnderline(gtx layout.Context, r run, y int) {
 	if len(pts) == 0 {
 		return
 	}
-	// The stroke's round ends reach past the run's edges: keep them in
-	// the run's cells, so they do not draw over a neighbour's text.
+	// The stroke's flat ends are square to the wave, so at a slope they
+	// reach past the run's edges: keep them in the run's cells, so they
+	// do not draw over a neighbour's text.
 	defer clip.Rect(cell).Push(gtx.Ops).Pop()
 	var p clip.Path
 	p.Begin(gtx.Ops)

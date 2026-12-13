@@ -115,3 +115,25 @@ func TestAStrikethroughNeverLeavesTheCell(t *testing.T) {
 		}
 	}
 }
+
+// A row of curly text is a few points per cell, whatever the line's
+// thickness: eight to a period, and the two edges.
+func TestAWaveHasEightPointsToACell(t *testing.T) {
+	pts := decor.Wave(image.Rect(0, 0, 900, 40), 0, 9, 1)
+	if want := 100*8 + 1; len(pts) != want {
+		t.Fatalf("%d points for 100 cells, want %d", len(pts), want)
+	}
+	for i := 1; i < len(pts); i++ {
+		if pts[i].X <= pts[i-1].X {
+			t.Fatalf("point %d at %v is not right of %v", i, pts[i].X, pts[i-1].X)
+		}
+	}
+}
+
+// A full row of curly text, 200 cells.
+func BenchmarkWaveRow(b *testing.B) {
+	cell := image.Rect(0, 0, 1682, 19)
+	for b.Loop() {
+		decor.Wave(cell, 0, 8.40625, 1)
+	}
+}
