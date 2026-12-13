@@ -386,6 +386,34 @@ func TestTheCursorColourQueryIsAnsweredWithTheClientsCursor(t *testing.T) {
 	}
 }
 
+// A program's OSC 112 gives the cursor back to the client's colour, and
+// that keeps following the attached client: a takeover after an OSC 112
+// answers with the new client's cursor, not the old one's.
+func TestAfterTheProgramResetsTheCursorItFollowsTheNextClient(t *testing.T) {
+	a, b := screen.Colors{Cursor: screen.RGB(0xaa, 0, 0)}, screen.Colors{Cursor: screen.RGB(0, 0xbb, 0)}
+	for _, c := range []struct {
+		name  string
+		setup string
+		next  screen.Colors
+		want  string
+	}{
+		{"set then reset", "\x1b]12;rgb:00/00/ff\x1b\\\x1b]112\x1b\\", b, "\x1b]12;rgb:0000/bbbb/0000\x1b\\"},
+		{"reset alone, no cursor known next", "\x1b]112\x1b\\", screen.Colors{}, "\x1b]12;rgb:ffff/ffff/ffff\x1b\\"},
+		{"unparsable OSC 12", "\x1b]12;nonsense\x1b\\", b, "\x1b]12;rgb:0000/bbbb/0000\x1b\\"},
+	} {
+		e := newEmu(t, 20, 5)
+		e.(emu.Recolorer).SetColors(a)
+		e.Write([]byte(c.setup))
+		e.TakeReplies()
+		e.(emu.Recolorer).SetColors(c.next)
+		e.TakeReplies()
+		e.Write([]byte("\x1b]12;?\x1b\\"))
+		if r := string(e.TakeReplies()); r != c.want {
+			t.Errorf("%s: %q, want %q", c.name, r, c.want)
+		}
+	}
+}
+
 // Mode 2031 is offered: the emulator sends its notice on a Recolor, so
 // DECRQM reports it reset until the program sets it, and set after.
 func TestColourSchemeNoticesAreReportedSetAndReset(t *testing.T) {

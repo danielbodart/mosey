@@ -309,6 +309,16 @@ func (e *tuios) setColors(c screen.Colors) {
 	}
 	e.t.SetReportColors(stdColor(c.Foreground), stdColor(c.Background), pal)
 	e.t.SetThemeColors(color.White, color.Black, stdColor(c.Cursor), [16]color.Color{})
+	// A program's OSC 112 makes tuios copy the default of that moment
+	// into its current cursor colour, which a new default would then not
+	// reach. So, unless the program holds a colour of its own, the
+	// current colour is reset to follow the new default (SetCursorColor
+	// with nil is tuios' own OSC 112 path).
+	if e.t.GuestCursorColor() == nil {
+		if s, ok := e.t.(interface{ SetCursorColor(color.Color) }); ok {
+			s.SetCursorColor(nil)
+		}
+	}
 }
 
 func (e *tuios) TakeReplies() []byte {
