@@ -887,6 +887,7 @@ waitfor "output bell-$n" line "bell-$n"
 waitfor "the bell's flash" counted 'bell flash$' 1
 wtype "printf '\\033[4mone\\033[0m \\033[4:2mtwo\\033[0m \\033[4:3;58;2;255;0;0mcurl\\033[0m \\033[9mstrike\\033[0m-$n\\n'" -k Return
 waitfor "the styled line" line "one two curl strike-$n"
+waitfor "the prompt after the styled line" prompt
 grim "$out/moseygui-styles.png"
 wtype "exit" -k Return
 status=0
