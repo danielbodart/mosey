@@ -10,7 +10,7 @@
 # alternate screen (§3.2), a sixth Ctrl+Shift+V, the clipboard and
 # bracketed paste (§3.3), a seventh the links and the right-click menu
 # (G15, §3.6, §3.3), then a file drop (§3.6), what a program asks of
-# the terminal (focus reports, §3.6), the title bar (§3.1),
+# the terminal (focus reports, OSC 52, §3.6), the title bar (§3.1),
 # the states that sway sets (G14), Ctrl+Shift+N (§3.6), and last the
 # window's stack through a jump host, with Ctrl+Shift+N through it
 # (jump.md §14.3, §14.4, §7.6), and a test owner's surface in combined
@@ -852,6 +852,8 @@ wait "$gui" || status=$?
 #     loses the focus and CSI I when it gets it back. sway takes the
 #     focus away by a switch to an empty workspace. cat -v reads the
 #     bytes, and the line shows them as ^[[O^[[I.
+#   - A clipboard write (OSC 52): the window puts the text in the system
+#     clipboard, and wl-paste reads it there.
 # The session ends as the drop's does: finish() fails on a lost focus.
 log="$out/moseygui-asks.log"
 start
@@ -869,6 +871,10 @@ wtype -M ctrl c -m ctrl
 waitfor "prompt after cat" prompt
 wtype "printf '\\033[?1004l'; echo focus-off-$n" -k Return
 waitfor "mode 1004 reset" line "focus-off-$n"
+b64=$(printf 'clip-%s' "$n" | base64)
+wtype "printf '\\033]52;c;$b64\\033\\\\'; echo clip-sent-$n" -k Return
+waitfor "the program's clipboard write" counted 'program clipboard bytes=' 1
+waitfor "clip-$n in the clipboard" clipboard "clip-$n"
 wtype "exit" -k Return
 status=0
 wait "$gui" || status=$?
@@ -1825,4 +1831,4 @@ rm -f "$XDG_CONFIG_HOME/mosey/theme.json"
 waitfor "the built-in theme after the file went" grep -q 'keylog: theme primary=#bd93f9$' "$log"
 finish
 
-echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, title bar, window buttons, program status, cursor blink, cursor shapes, new window, hand-up, new window through a jump host, -J, surfaces in combined and separate mode, the hosts list, the layout and theme files' watch); screenshots in $out"
+echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, focus reports, OSC 52, title bar, window buttons, program status, cursor blink, cursor shapes, new window, hand-up, new window through a jump host, -J, surfaces in combined and separate mode, the hosts list, the layout and theme files' watch); screenshots in $out"

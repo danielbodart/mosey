@@ -2,6 +2,7 @@ package main
 
 import (
 	"io"
+	"strings"
 
 	"gioui.org/io/clipboard"
 	"gioui.org/io/transfer"
@@ -29,6 +30,7 @@ type pasteState struct {
 // selection brings, and the paths of a file drop.
 func (w *window) clipboardWork(gtx layout.Context, tag *int) {
 	w.writePrimary(gtx)
+	w.writeProgramClip(gtx)
 	if w.linking.copyWant {
 		w.copySelection(gtx)
 		w.linking.copyWant = false
@@ -73,6 +75,22 @@ func (w *window) clipboardWork(gtx layout.Context, tag *int) {
 				w.paste(paste.QuotePath(paths...))
 			}
 		}
+	}
+}
+
+// writeProgramClip puts a program's clipboard write (OSC 52) in the
+// system clipboard, as a terminal does for the client
+// (internal/gui/clipwrite). Only the latest write of a frame is made.
+// The harness reads the clipboard after the key log line
+// (scripts/gui-smoke.sh).
+func (w *window) writeProgramClip(gtx layout.Context) {
+	w.mu.Lock()
+	text, want := w.progClip, w.progClipWant
+	w.progClip, w.progClipWant = "", false
+	w.mu.Unlock()
+	if want {
+		keylogf("program clipboard bytes=%d", len(text))
+		gtx.Execute(clipboard.WriteCmd{Type: textType, Data: io.NopCloser(strings.NewReader(text))})
 	}
 }
 

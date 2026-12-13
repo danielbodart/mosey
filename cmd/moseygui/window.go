@@ -143,6 +143,10 @@ type window struct {
 	// active is the time of the last key, paste, new output or focus:
 	// the cursor's blink starts again from it (internal/gui/blink).
 	active time.Time
+	// progClip is a program's clipboard write (OSC 52) for the next
+	// frame to make, when progClipWant (layer.go, paste.go).
+	progClip     string
+	progClipWant bool
 	// ui is the local layout and the UI state (surfaces.go), under mu.
 	ui uiShared
 	// uiDraw is the surfaces' widget state (surfaces.go). Only the event

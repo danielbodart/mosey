@@ -6,6 +6,7 @@ import (
 	gioapp "gioui.org/app"
 
 	"github.com/danielbodart/mosey/internal/client"
+	"github.com/danielbodart/mosey/internal/gui/clipwrite"
 	"github.com/danielbodart/mosey/internal/gui/scrollback"
 	"github.com/danielbodart/mosey/internal/gui/titlebar"
 	"github.com/danielbodart/mosey/internal/screen"
@@ -78,6 +79,9 @@ type layer struct {
 	n int
 	// saved is the session's view while another layer shows, under w.mu.
 	saved sessionView
+	// clip is the session's count of clipboard writes (OSC 52), under
+	// w.mu: each session has its own count (internal/gui/clipwrite).
+	clip clipwrite.Writes
 }
 
 var (
@@ -180,6 +184,10 @@ func (l *layer) Render(g *screen.Grid) error {
 	w.mu.Lock()
 	v := l.view()
 	changed := v.take(g)
+	if text, ok := l.clip.Take(g.Clipboard, w.shown == l); ok {
+		// The frame writes it: Gio's clipboard is the event loop's.
+		w.progClip, w.progClipWant = text, true
+	}
 	if w.shown != l {
 		// The session's own program status goes on while it is under
 		// the top: it is not seen, so it has no focus (status.go).
