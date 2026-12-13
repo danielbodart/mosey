@@ -125,7 +125,7 @@ client                          (all of the above but server, pty, sandbox, spaw
 app                             (client, server, install, bootstrap, sshclient, sshconfig, terminal, nocore, predict, render, sandbox, startup, userenv)
 gui/guienv                      (bootstrap, userenv) -- moseygui's part of the environment
 gui/frame                       (ui/hop, gui/titlebar) -- the facts of a frame (G20 item 1)
-gui/layout                      (ui/a2ui)       -- placement, focus and key routing (G20 items 8, 9)
+gui/layout                      (ui/a2ui, uisock) -- the layout file, placement, focus and key routing (G20 items 8, 9)
 cmd/mosey                       (app)           -- the only reader of os.Args and os.Environ, with cmd/moseygui
 e2e                             (everything; tests only)
 ```

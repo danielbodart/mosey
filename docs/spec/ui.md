@@ -874,7 +874,9 @@ whose name is the type.
   owns that prefix. Other extension members are ignored: A2UI permits
   them [A2UI]. Each extension key has the id grammar of §4.1, the ASCII
   part of A2UI's UAX #31 rule. `mosey_label` is a string of 1 to
-  `MaxString` bytes. `mosey_frame` takes only `"off"`.
+  `MaxString` bytes. `mosey_frame` takes only `"off"`. `mosey_mode` is
+  for the local layout only (§11), so the socket refuses it as any
+  other unknown `mosey_` member.
 - `createSurface` names catalog v1 in `catalogId` (§7). A2UI lets a
   surface leave `catalogId` out, but then the renderer chooses the
   catalog. Version 1 knows only one, so the member is required.
@@ -1346,6 +1348,33 @@ the `description` of `Button.action` and `List.children` in
   (§5.3), the local-only components included. If it is absent,
   moseygui uses its built-in layout for the mode. The built-in layout
   is a Go value of the same structure: the binary holds no layout file.
+  `internal/gui/layout` reads the file (`layout.Load`, `layout.Parse`),
+  from `userenv.Dirs.Config`: `$XDG_CONFIG_HOME`, else `$HOME/.config`.
+  - **The lines.** The file holds one surface. The first line is its
+    `createSurface`. Each later line is an `updateComponents` or an
+    `updateDataModel` of the same `surfaceId`. A `deleteSurface`, a
+    second `createSurface`, another id or an empty file is refused [D:
+    Claude, 2026-12-13, Dan's standing call: one file is one surface,
+    and a delete in it would leave no layout]. Each line is at most
+    `MaxUILine`, and the surface stays within `MaxSurface` after each
+    line, as on the socket. Only a regular file is read: a FIFO would
+    block the read.
+  - **The rules of a layout.** The socket's checks do not see these,
+    because the socket refuses `Terminal` and `Surfaces`. Only what
+    `root` reaches counts, because only that is drawn [D: Claude,
+    2026-12-13, Dan's standing call: each rule is the simplest one that
+    leaves no surface without one known place]:
+    - A `Terminal` or a `Surfaces` has only `Row`s and `Column`s above
+      it. In a `List` template it would draw once for each row, and in
+      a `Button` it would be a label.
+    - At most one `Terminal`: it shows the one terminal channel of the
+      connection. A layout without one is valid: a connection with no
+      terminal shows only surfaces (§3.7).
+    - At most one `Surfaces` for each group, so a surface has one place.
+    - `combined` has a `Surfaces` of group `""`, the default place.
+  - **`mosey_mode`** is `"separate"` or `"combined"`. Only the local
+    layout may send it. From the socket it is an unknown `mosey_`
+    member, and it is refused (§5.2).
 - **The watch.** moseygui watches the layout file and the theme file
   (§7.2), with inotify on Linux and kqueue on macOS, through
   `golang.org/x/sys` (no new dependency). It applies a change at once.
@@ -1360,9 +1389,11 @@ the `description` of `Button.action` and `List.children` in
   - `separate`: each surface has its own native window. The local layout
     is a template for one window. A session's window shows its
     `Terminal`. Each surface of a group with no place gets a window of
-    its own. moseygui opens these windows in its own process, as more
-    `gioapp.Window`s, because the surface state comes on the session's
-    connection.
+    its own. The built-in layout is only the `Terminal`, as `root`
+    [D: Claude, 2026-12-13, Dan's standing call: the simplest window
+    template; the surfaces get windows of their own]. moseygui opens
+    these windows in its own process, as more `gioapp.Window`s,
+    because the surface state comes on the session's connection.
   - `combined`: all surfaces are in one window. The built-in layout is a
     `Row` of the `Terminal` (weight 3) and a `Column` with one
     `Surfaces` of group `""` (weight 1).
@@ -1778,9 +1809,13 @@ Each test name says what is true.
   surface cannot bind a layout key; no keys without the focus), clicks
   (a press in the `UIClickDelay` after a surface appears or moves does
   nothing and gives no focus; after a `Button` press the focus goes
-  back), and a fuzz target for `mosey_keys` and the layout file. A
-  changed layout file applies at once; a refused one keeps the layout
-  that shows and puts the error in the white bar (§11).
+  back), and a fuzz target for `mosey_keys` and the layout file:
+  `FuzzParse` (a refused file gives no layout; an accepted one is
+  within `MaxSurface`, its JSON reads back as itself, its places agree
+  with a reference walk from `root`, and each surface has exactly one
+  place or window). A changed layout file applies at once; a refused
+  one keeps the layout that shows and puts the error in the white bar
+  (§11).
 - `gui/theme`: a fuzz target for the theme file: a refused file changes
   no state, and a reference cycle is refused. A changed theme file
   applies at once; a refused one keeps the theme that shows (§7.2).

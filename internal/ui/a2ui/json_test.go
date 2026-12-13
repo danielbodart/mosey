@@ -354,6 +354,28 @@ func TestAnUnknownMoseyExtensionIsRefusedAndAnotherIsIgnored(t *testing.T) {
 	}
 }
 
+// mosey_mode is the local layout's (ui.md §11): a program on the socket
+// may not send it, and the layout names one of the two modes.
+func TestMoseyModeIsOnlyForTheLocalLayout(t *testing.T) {
+	create := func(ext string) string {
+		return `{"version":"1.0","createSurface":{"surfaceId":"s",` + catalog + `,"metadata":{"extensions":{` + ext + `}}}}`
+	}
+	for _, mode := range []string{ModeSeparate, ModeCombined} {
+		line := create(`"mosey_mode":"` + mode + `"`)
+		if m := mustCheck(t, line, Local); m.Mode != mode {
+			t.Errorf("%s reads as %q", mode, m.Mode)
+		}
+		if _, err := check(t, line, Remote); !errors.Is(err, uisock.ErrInvalid) {
+			t.Errorf("%s from the socket: %v, want uisock.ErrInvalid", mode, err)
+		}
+	}
+	for _, ext := range []string{`"mosey_mode":"tabs"`, `"mosey_mode":""`, `"mosey_mode":1`} {
+		if _, err := check(t, create(ext), Local); !errors.Is(err, uisock.ErrInvalid) {
+			t.Errorf("%s: %v, want uisock.ErrInvalid", ext, err)
+		}
+	}
+}
+
 func TestMoseyKeysTakesAtMostMaxKeysKeysOfItsGrammar(t *testing.T) {
 	keys := func(n int) string {
 		var b strings.Builder
@@ -423,6 +445,8 @@ func FuzzCheckJSONLine(f *testing.F) {
 	f.Add(lf([]byte(create(column("root", "l", "row"), list("l", "row"), text("row")))))
 	f.Add(lf([]byte(`{"version":"1.0","updateComponents":{"surfaceId":"s","components":[` + column("x", "title") + `]}}`)))
 	f.Add(lf([]byte(`{"version":"1.0","updateComponents":{"surfaceId":"s","components":[` + column("x", "root") + `]}}`)))
+	// A local layout's line, with mosey_mode (ui.md §11).
+	f.Add(lf([]byte(`{"version":"1.0","createSurface":{"surfaceId":"layout",` + catalog + `,"components":[{"id":"root","component":"Row","children":["t","s"]},{"id":"t","component":"Terminal"},{"id":"s","component":"Surfaces","group":""}],"metadata":{"extensions":{"mosey_mode":"combined"}}}}`)))
 	base := fuzzBase(f)
 	before := surfaceJSON(base)
 	f.Fuzz(func(t *testing.T, line []byte) {

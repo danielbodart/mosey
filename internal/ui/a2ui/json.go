@@ -386,6 +386,17 @@ func (r *reader) extensions(m *Message, ex Value) {
 			m.FrameOff = true
 		case "mosey_keys":
 			m.Keys = r.keys(x.V)
+		case "mosey_mode":
+			// Only the local layout says how moseygui places its
+			// surfaces (ui.md §11); from the socket it is one more
+			// mosey_ member that a program may not send (§5.2).
+			if r.scope != Local {
+				r.fail("mosey_mode is only for the local layout")
+				return
+			}
+			if m.Mode = r.str(x.K, x.V); r.err == nil && m.Mode != ModeSeparate && m.Mode != ModeCombined {
+				r.fail("mosey_mode is not %q or %q", ModeSeparate, ModeCombined)
+			}
 		default:
 			if strings.HasPrefix(x.K, "mosey_") {
 				r.fail("an unknown mosey extension %q", x.K)
@@ -642,7 +653,7 @@ func (m *Message) AppendJSON(b []byte) []byte {
 		}
 		b = append(b, `,"dataModel":`...)
 		b = appendValue(b, m.Data)
-		if m.Group != "" || m.Label != "" || len(m.Keys) > 0 || m.FrameOff {
+		if m.Group != "" || m.Label != "" || len(m.Keys) > 0 || m.FrameOff || m.Mode != "" {
 			b = append(b, `,"metadata":{"extensions":{`...)
 			first := true
 			sep := func(name string) {
@@ -676,6 +687,10 @@ func (m *Message) AppendJSON(b []byte) []byte {
 			if m.Label != "" {
 				sep("mosey_label")
 				b = appendString(b, m.Label)
+			}
+			if m.Mode != "" {
+				sep("mosey_mode")
+				b = appendString(b, m.Mode)
 			}
 			b = append(b, "}}"...)
 		}
@@ -844,7 +859,7 @@ func appendString(b []byte, s string) []byte {
 // Equal is deep equality of two messages.
 func (m *Message) Equal(o *Message) bool {
 	return m.Kind == o.Kind && m.SurfaceID == o.SurfaceID && m.SendDataModel == o.SendDataModel &&
-		m.Group == o.Group && m.Label == o.Label && m.FrameOff == o.FrameOff &&
+		m.Group == o.Group && m.Label == o.Label && m.FrameOff == o.FrameOff && m.Mode == o.Mode &&
 		slices.EqualFunc(m.Keys, o.Keys, func(a, b KeyBinding) bool { return a.Key == b.Key && a.Action.equal(b.Action) }) &&
 		m.Data.Equal(o.Data) &&
 		slices.EqualFunc(m.Components, o.Components, func(a, b Component) bool { return a.Equal(&b) }) &&

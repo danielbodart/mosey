@@ -137,6 +137,16 @@ func (c *Component) childIDs() []string {
 	return ids
 }
 
+// The values of mosey_mode, which only the local layout sends (ui.md
+// §11): how moseygui places its surfaces in native windows [G11].
+const (
+	// ModeSeparate gives each surface its own window: the desktop
+	// default.
+	ModeSeparate = "separate"
+	// ModeCombined puts all surfaces in one window.
+	ModeCombined = "combined"
+)
+
 // KeyBinding is one member of mosey_keys: a key, and the action that it
 // gives while the focus is in the surface (ui.md §12).
 type KeyBinding struct {
@@ -170,6 +180,7 @@ type Message struct {
 	Label         string       // mosey_label, or ""
 	Keys          []KeyBinding // mosey_keys, sorted by key
 	FrameOff      bool         // mosey_frame = "off"
+	Mode          string       // mosey_mode, local layout only, or ""
 	Data          Value        // dataModel; {} when absent
 
 	// CreateSurface and UpdateComponents, in the order of the line.
