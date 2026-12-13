@@ -17,6 +17,7 @@ import (
 
 	"github.com/danielbodart/mosey/internal/gui/blink"
 	"github.com/danielbodart/mosey/internal/gui/cursor"
+	"github.com/danielbodart/mosey/internal/gui/decor"
 	"github.com/danielbodart/mosey/internal/gui/selection"
 	"github.com/danielbodart/mosey/internal/gui/theme"
 	"github.com/danielbodart/mosey/internal/screen"
@@ -150,12 +151,7 @@ func (w *window) drawCells(gtx layout.Context, v view) {
 			if r.style.Bg != v.th.Background {
 				paint.FillShape(gtx.Ops, r.style.Bg, clip.Rect(w.cells(r.x, y, r.w)).Op())
 			}
-			if r.style.Underline {
-				rect := w.cells(r.x, y, r.w)
-				rect.Min.Y = rect.Max.Y - 2
-				rect.Max.Y--
-				paint.FillShape(gtx.Ops, r.style.Fg, clip.Rect(rect).Op())
-			}
+			w.drawUnderline(gtx, r, y)
 		}
 		for _, r := range runs {
 			if !blank(r.text) {
@@ -163,6 +159,39 @@ func (w *window) drawCells(gtx layout.Context, v view) {
 			}
 		}
 	}
+}
+
+// drawUnderline draws the underline of r in its style and colour
+// (internal/gui/decor): one or two lines, or a wave stroked as thick as
+// a line.
+func (w *window) drawUnderline(gtx layout.Context, r run, y int) {
+	u := r.style.Underline
+	if u == decor.NoUnderline {
+		return
+	}
+	cell := w.cells(r.x, y, r.w)
+	t := cursor.Thickness(w.cellH, gtx.Metric.PxPerDp)
+	col := r.style.UnderlineColor
+	if u != decor.Curly {
+		for _, rect := range decor.Lines(cell, u, t) {
+			paint.FillShape(gtx.Ops, col, clip.Rect(rect).Op())
+		}
+		return
+	}
+	pts := decor.Wave(cell, 0, w.cellW, t)
+	if len(pts) == 0 {
+		return
+	}
+	// The stroke's round ends reach past the run's edges: keep them in
+	// the run's cells, so they do not draw over a neighbour's text.
+	defer clip.Rect(cell).Push(gtx.Ops).Pop()
+	var p clip.Path
+	p.Begin(gtx.Ops)
+	p.MoveTo(f32.Pt(pts[0].X, pts[0].Y))
+	for _, q := range pts[1:] {
+		p.LineTo(f32.Pt(q.X, q.Y))
+	}
+	paint.FillShape(gtx.Ops, col, clip.Stroke{Path: p.End(), Width: float32(t)}.Op())
 }
 
 // cells is the pixel rectangle of n cells from column x of row y, with

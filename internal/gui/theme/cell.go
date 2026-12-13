@@ -3,6 +3,7 @@ package theme
 import (
 	"image/color"
 
+	"github.com/danielbodart/mosey/internal/gui/decor"
 	"github.com/danielbodart/mosey/internal/screen"
 )
 
@@ -12,7 +13,10 @@ import (
 type Cell struct {
 	Fg, Bg       color.NRGBA
 	Bold, Italic bool
-	Underline    bool
+	// Underline is the underline's style, and UnderlineColor its colour:
+	// the one SGR 58 set, else the text's (decor).
+	Underline      decor.Underline
+	UnderlineColor color.NRGBA
 }
 
 // Cell is how a cell of style s is drawn. An RGB colour is drawn as it
@@ -22,11 +26,20 @@ type Cell struct {
 // here, not in cmd/moseygui, so that `mise run check` tests it.
 func (t *Theme) Cell(s screen.Style) Cell {
 	c := Cell{
-		Fg:        t.Resolve(s.Fg, t.Foreground),
-		Bg:        t.Resolve(s.Bg, t.Background),
-		Bold:      s.Attrs&screen.Bold != 0,
-		Italic:    s.Attrs&screen.Italic != 0,
-		Underline: s.Attrs&(screen.Underlined|screen.DoubleUnderline|screen.CurlyUnderline) != 0,
+		Fg:     t.Resolve(s.Fg, t.Foreground),
+		Bg:     t.Resolve(s.Bg, t.Background),
+		Bold:   s.Attrs&screen.Bold != 0,
+		Italic: s.Attrs&screen.Italic != 0,
+	}
+	// The grid keeps one underline style at most (G6), but the order
+	// still picks one if a forged grid had two.
+	switch {
+	case s.Attrs&screen.CurlyUnderline != 0:
+		c.Underline = decor.Curly
+	case s.Attrs&screen.DoubleUnderline != 0:
+		c.Underline = decor.Double
+	case s.Attrs&screen.Underlined != 0:
+		c.Underline = decor.Single
 	}
 	if s.Attrs&screen.Reverse != 0 {
 		c.Fg, c.Bg = c.Bg, c.Fg
@@ -34,8 +47,18 @@ func (t *Theme) Cell(s screen.Style) Cell {
 	if s.Attrs&screen.Faint != 0 {
 		c.Fg.A = 0xa0
 	}
+	// An underline colour that the program set is drawn as it is set:
+	// reverse and faint change the text, not it [D]. Without one, the
+	// line is the text's colour.
+	c.UnderlineColor = t.Resolve(s.Underline, c.Fg)
 	if s.Attrs&screen.Invisible != 0 {
+		// Concealed text hides its lines too.
 		c.Fg = c.Bg
+		c.Underline = decor.NoUnderline
+	}
+	if c.Underline == decor.NoUnderline {
+		// So that runs differ only by what is drawn.
+		c.UnderlineColor = color.NRGBA{}
 	}
 	return c
 }

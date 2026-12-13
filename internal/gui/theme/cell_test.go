@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/danielbodart/mosey/internal/emu"
+	"github.com/danielbodart/mosey/internal/gui/decor"
 	"github.com/danielbodart/mosey/internal/gui/theme"
 	"github.com/danielbodart/mosey/internal/screen"
 )
@@ -45,5 +46,41 @@ func TestAPaletteColourIsTheThemesAndTheDefaultIsTheThemesDefault(t *testing.T) 
 	got := th.Cell(screen.Style{Fg: screen.Palette(1)})
 	if got.Fg != th.Palette[1] || got.Bg != th.Background {
 		t.Errorf("drawn %v on %v, want %v on %v", got.Fg, got.Bg, th.Palette[1], th.Background)
+	}
+}
+
+// The emulator keeps the underline's style and colour (SGR 4:2, 4:3 and
+// 58), and moseygui draws them: a double or curly line, in the colour
+// set, else in the text's colour [D: Dan, 2026-12-13].
+func TestUnderlineStylesAndColourAreDrawnAsTheProgramSetThem(t *testing.T) {
+	e, err := emu.New(10, 2, emu.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = e.Close() }()
+	e.Write([]byte("\x1b[4mA\x1b[4:2mB\x1b[4:3;58;2;9;8;7mC\x1b[0;31;4;7mD\x1b[0;4;8mE\x1b[0mF"))
+	g := screen.NewGrid(0, 0)
+	e.Snapshot(g)
+
+	th := theme.Builtin()
+	for _, c := range []struct {
+		x     int
+		style decor.Underline
+		col   color.NRGBA
+	}{
+		{0, decor.Single, th.Foreground},
+		{1, decor.Double, th.Foreground},
+		{2, decor.Curly, color.NRGBA{R: 9, G: 8, B: 7, A: 0xff}},
+		// Without a colour of its own the line takes the text's, which
+		// reverse made the background.
+		{3, decor.Single, th.Background},
+		// Concealed text hides its line too.
+		{4, decor.NoUnderline, color.NRGBA{}},
+		{5, decor.NoUnderline, color.NRGBA{}},
+	} {
+		got := th.Cell(g.Cell(c.x, 0).Style)
+		if got.Underline != c.style || got.UnderlineColor != c.col {
+			t.Errorf("cell %d: underline %d in %v, want %d in %v", c.x, got.Underline, got.UnderlineColor, c.style, c.col)
+		}
 	}
 }

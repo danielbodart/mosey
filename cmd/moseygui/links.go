@@ -15,6 +15,8 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 
+	"github.com/danielbodart/mosey/internal/gui/cursor"
+	"github.com/danielbodart/mosey/internal/gui/decor"
 	"github.com/danielbodart/mosey/internal/gui/links"
 	"github.com/danielbodart/mosey/internal/gui/menu"
 	"github.com/danielbodart/mosey/internal/gui/mouse"
@@ -211,10 +213,11 @@ func (w *window) drawLinkLine(gtx layout.Context, v view) {
 	if !v.linked {
 		return
 	}
-	rect := w.cells(v.link.Start, v.linkRow, v.link.End-v.link.Start)
-	rect.Min.Y = rect.Max.Y - 2
-	rect.Max.Y--
-	paint.FillShape(gtx.Ops, v.th.Foreground, clip.Rect(rect).Op())
+	cell := w.cells(v.link.Start, v.linkRow, v.link.End-v.link.Start)
+	t := cursor.Thickness(w.cellH, gtx.Metric.PxPerDp)
+	for _, rect := range decor.Lines(cell, decor.Single, t) {
+		paint.FillShape(gtx.Ops, v.th.Foreground, clip.Rect(rect).Op())
+	}
 }
 
 // drawLinkBar shows the URL of the link under the pointer on a bar
