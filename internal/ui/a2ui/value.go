@@ -120,6 +120,26 @@ func checkBindingPath(p string) error {
 	return err
 }
 
+// ResolvePath is a binding's path as an absolute pointer: an absolute
+// path as it is, and a relative one under scope, the pointer of a
+// template's row [A2UI]. "" names the whole data model, as
+// checkBindingPath reads it. It is the renderer's half of the binding
+// rule that checkBindingPath holds a line to (ui.md §7), so both read a
+// path alike.
+func ResolvePath(scope Pointer, p string) (Pointer, error) {
+	if err := checkBindingPath(p); err != nil {
+		return nil, err
+	}
+	if p == "" || p[0] == '/' {
+		return ParsePointer(p)
+	}
+	rel, err := parseTokens(p)
+	if err != nil {
+		return nil, err
+	}
+	return append(slices.Clone(scope), rel...), nil
+}
+
 func parseTokens(s string) (Pointer, error) {
 	parts := strings.Split(s, "/")
 	for i, t := range parts {

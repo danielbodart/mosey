@@ -102,3 +102,33 @@ func TestLookupFindsAValueByItsPointer(t *testing.T) {
 		}
 	}
 }
+
+func TestARelativePathResolvesUnderItsRowAndAnAbsoluteOneDoesNot(t *testing.T) {
+	row := Pointer{"rows", "2"}
+	for _, c := range []struct {
+		path string
+		want string
+	}{
+		{"name", "/rows/2/name"},
+		{"a~1b/c", "/rows/2/a~1b/c"},
+		{"/title", "/title"},
+		{"", "/"},
+		{"/", "/"},
+	} {
+		got, err := ResolvePath(row, c.path)
+		if err != nil || got.String() != c.want {
+			t.Errorf("ResolvePath(%v, %q) = %v, %v; want %s", row, c.path, got, err, c.want)
+		}
+	}
+	if _, err := ResolvePath(row, "bad~2"); err == nil {
+		t.Error("a bad ~ escape resolves")
+	}
+	if _, err := ResolvePath(row, strings.Repeat("a", MaxPath+1)); err == nil {
+		t.Error("a path over MaxPath resolves")
+	}
+	got, _ := ResolvePath(row, "x")
+	got[0] = "changed"
+	if row[0] != "rows" {
+		t.Error("ResolvePath shares its scope's array with its result")
+	}
+}

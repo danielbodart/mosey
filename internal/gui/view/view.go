@@ -1,0 +1,263 @@
+package view
+
+import (
+	"encoding/binary"
+	"hash/fnv"
+	"math"
+	"strconv"
+
+	"github.com/danielbodart/mosey/internal/ui/a2ui"
+)
+
+// MaxNodes is the most nodes that Build makes for one surface [choice: a
+// list of a few hundred rows of a few components each; a hosts list or a
+// sessions list is far below it]. Templates multiply, so the bound is on
+// the result, not on the surface (doc.go). The rows past it do not show,
+// and Build says so, so moseygui can log it.
+const MaxNodes = 4096
+
+// MaxWeight is the largest flex weight that a node keeps. A weight is a
+// share of the space, so a larger one only crowds the others out; the
+// bound keeps the sum of a Row's weights finite in a float32 [choice].
+const MaxWeight = 1000
+
+// Node is one component as moseygui draws it.
+type Node struct {
+	// Type is the component's name in catalog v1, for example "Text".
+	Type string
+	// ID is the component's id in its surface.
+	ID string
+	// Key tells this node from every other node of its tree, and stays
+	// the same from one Build to the next while the node keeps its place:
+	// the renderer keeps a widget's state, such as a Button's press, by
+	// it. A template makes one node for each row from one component, so
+	// the key holds the row's index on each level, not only the id.
+	Key uint64
+	// Text is a Text's text, resolved.
+	Text string
+	// Variant is a Text's or a Button's variant; Justify is a Row's or a
+	// Column's; Frame is a Surfaces's. Each is the catalog's default when
+	// the component has none.
+	Variant, Justify, Frame string
+	// Group is a Surfaces's group: "" is the default place.
+	Group string
+	// Weight is the flex weight inside a Row or a Column, in (0,
+	// MaxWeight]; 0 is no weight, so the node takes its own size.
+	Weight float32
+	// Children are a Row's, a Column's or a List's children in order, and
+	// a Button's one label.
+	Children []*Node
+	// Action is a Button's press, resolved against the data model that
+	// this tree was built from: the data that the user sees (ui.md §6).
+	Action a2ui.ActionEvent
+}
+
+// Build is the tree of surface s from its root, or nil when s has no
+// root or is unreadable (ui.md §4.2: its frame then says why). full is
+// false when the tree stopped at MaxNodes.
+//
+// local says that s is the local layout, the one surface that may hold
+// Terminal and Surfaces (ui.md §7, §11). From any other surface Build
+// leaves them out, although a2ui refuses them already (§4.4): a slip
+// there must not give a remote program the terminal or a place.
+func Build(s *a2ui.Surface, local bool) (root *Node, full bool) {
+	if s == nil || s.Unreadable {
+		return nil, true
+	}
+	b := builder{s: s, local: local, left: MaxNodes}
+	root = b.node("root", nil, 0)
+	return root, !b.cut
+}
+
+type builder struct {
+	s     *a2ui.Surface
+	local bool
+	// left is how many more nodes the tree may have; cut says that a node
+	// was left out for that.
+	left int
+	cut  bool
+}
+
+// node is the node of component id in the row scope, or nil when there is
+// no such component, it is local-only in a remote surface, or the tree is
+// full. parent is the key of the node above.
+func (b *builder) node(id string, scope a2ui.Pointer, parent uint64) *Node {
+	c, ok := b.s.Components[id]
+	if !ok {
+		return nil // A2UI: a reference that names no component is skipped
+	}
+	def := c.Def()
+	if def == nil || def.LocalOnly && !b.local {
+		return nil
+	}
+	if b.left == 0 {
+		b.cut = true
+		return nil
+	}
+	b.left--
+	n := &Node{Type: def.Name, ID: id, Key: key(parent, id, -1)}
+	if w, ok := b.number(c, "weight", scope); ok && w > 0 {
+		n.Weight = float32(min(w, MaxWeight))
+	}
+	switch def.Name {
+	case "Column", "Row":
+		n.Justify = b.enum(c, "justify")
+		n.Children = b.children(c, scope, n.Key)
+	case "List":
+		n.Children = b.children(c, scope, n.Key)
+	case "Text":
+		n.Text = b.text(c, "text", scope)
+		n.Variant = b.enum(c, "variant")
+	case "Button":
+		n.Variant = b.enum(c, "variant")
+		if p, ok := prop(c, "child"); ok {
+			if label := b.node(p.Text, scope, n.Key); label != nil {
+				n.Children = []*Node{label}
+			}
+		}
+		if p, ok := prop(c, "action"); ok {
+			n.Action = b.action(id, p.Action, scope)
+		}
+	case "Surfaces":
+		if p, ok := prop(c, "group"); ok {
+			n.Group = p.Text
+		}
+		n.Frame = b.enum(c, "frame")
+	}
+	return n
+}
+
+// children are a container's children: the ids in order, or one node for
+// each row of a template's list, in the row's scope [A2UI].
+func (b *builder) children(c *a2ui.Component, scope a2ui.Pointer, parent uint64) []*Node {
+	p, ok := prop(c, "children")
+	if !ok {
+		return nil
+	}
+	var out []*Node
+	if t := p.Children.Template; t != nil {
+		list, ok := b.lookup(t.Path, scope)
+		if !ok || list.Kind != a2ui.Array {
+			return nil
+		}
+		base, _ := a2ui.ResolvePath(scope, t.Path)
+		for i := range list.A {
+			row := append(base[:len(base):len(base)], strconv.Itoa(i))
+			if n := b.node(t.Component, row, key(parent, "", i)); n != nil {
+				out = append(out, n)
+			} else if b.cut {
+				break
+			}
+		}
+		return out
+	}
+	for _, id := range p.Children.IDs {
+		if n := b.node(id, scope, parent); n != nil {
+			out = append(out, n)
+		} else if b.cut {
+			break
+		}
+	}
+	return out
+}
+
+// action is a press of a Button's action, with its context resolved now
+// (ui.md §6). A binding that finds nothing gives null.
+func (b *builder) action(source string, a a2ui.Action, scope a2ui.Pointer) a2ui.ActionEvent {
+	ms := make([]a2ui.Member, 0, len(a.Context))
+	for _, e := range a.Context {
+		v, _ := b.dyn(e.Value, scope)
+		ms = append(ms, a2ui.M(e.Key, v))
+	}
+	return a2ui.ActionEvent{Seq: b.s.Seq, Name: a.Name, Source: source, Context: a2ui.ObjectOf(ms...)}
+}
+
+// dyn is a dynamic value: its literal, or what its binding finds.
+func (b *builder) dyn(d a2ui.Dyn, scope a2ui.Pointer) (a2ui.Value, bool) {
+	if !d.Bound {
+		return d.Lit, true
+	}
+	return b.lookup(d.Path, scope)
+}
+
+func (b *builder) lookup(path string, scope a2ui.Pointer) (a2ui.Value, bool) {
+	p, err := a2ui.ResolvePath(scope, path)
+	if err != nil {
+		return a2ui.Value{}, false
+	}
+	return a2ui.Lookup(b.s.Data, p)
+}
+
+// text is a string property as text: a string as it is, a number or a
+// boolean in its JSON form, and anything else, or nothing, as "" (a list
+// or an object has no one text; the surface binds the member it means).
+func (b *builder) text(c *a2ui.Component, name string, scope a2ui.Pointer) string {
+	p, ok := prop(c, name)
+	if !ok {
+		return ""
+	}
+	v, ok := b.dyn(p.Dyn, scope)
+	if !ok {
+		return ""
+	}
+	switch v.Kind {
+	case a2ui.String:
+		return v.S
+	case a2ui.Number, a2ui.Bool:
+		return string(a2ui.AppendValueJSON(nil, v))
+	}
+	return ""
+}
+
+// number is a number property, if it resolves to a finite number.
+func (b *builder) number(c *a2ui.Component, name string, scope a2ui.Pointer) (float64, bool) {
+	p, ok := prop(c, name)
+	if !ok {
+		return 0, false
+	}
+	v, ok := b.dyn(p.Dyn, scope)
+	if !ok || v.Kind != a2ui.Number || math.IsNaN(v.N) || math.IsInf(v.N, 0) {
+		return 0, false
+	}
+	return v.N, true
+}
+
+// enum is an enum property, or the catalog's default, its first value,
+// when it is absent (versioning.md §8.2 rule 5).
+func (b *builder) enum(c *a2ui.Component, name string) string {
+	pd, ok := c.Def().Prop(name)
+	if !ok || len(pd.Enum) == 0 {
+		return ""
+	}
+	if p, ok := c.Prop(pd.Index); ok {
+		for _, e := range pd.Enum {
+			if e == p.Text {
+				return e
+			}
+		}
+	}
+	return pd.Enum[0]
+}
+
+// prop is c's property of that name, if c has it.
+func prop(c *a2ui.Component, name string) (*a2ui.Prop, bool) {
+	pd, ok := c.Def().Prop(name)
+	if !ok {
+		return nil, false
+	}
+	return c.Prop(pd.Index)
+}
+
+// key is a node's key: a hash of its parent's key, its id, and its row's
+// index in a template, or -1. FNV-1a is enough: a clash only shares one
+// widget's press state between two nodes, and the input is the user's
+// own view, not a secret.
+func key(parent uint64, id string, row int) uint64 {
+	h := fnv.New64a()
+	var b [16]byte
+	binary.LittleEndian.PutUint64(b[:8], parent)
+	binary.LittleEndian.PutUint64(b[8:], uint64(int64(row)))
+	h.Write(b[:])
+	h.Write([]byte(id))
+	return h.Sum64()
+}

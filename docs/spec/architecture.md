@@ -71,6 +71,7 @@ decision wins.
 | `internal/app` | The mosey command: `main.go` is the client (`mosey host`) and its command line, `server.go` the server (`mosey --serve`, re-executing itself as `mosey --serve=proto` and `mosey --serve=emu`; a flag, so it never collides with a host called server). A package, so a GUI build runs the same code with its own `Frontend` (spike S8) | | **bootstrap-client** (`main.go`), **server-proc** (`server.go`) | `doc.go`, `main.go`, `server.go` |
 | `cmd/mosey` | The one static binary: `app.Main` with the build's version | | **bootstrap-client** | `main.go` |
 | `internal/testkit/sshdtest` | The far side's whole environment for a test's throwaway sshd: no NixOS system environment, the test's `PATH`, a shell that reads no profile | tests only | **bootstrap-client** | `doc.go`, `sshdtest.go` |
+| `internal/testkit/uiowner` | A test owner on the session socket: a program that the GUI harness runs in a session, which writes its stdin to the socket and prints what it reads (`ui.md` §16) | tests only | **ui** | `main.go` |
 | `internal/e2e` | End-to-end tests: netsim + synctest in process, and real binaries over loopback through a throwaway sshd | tests only | **bootstrap-client** (integrator) | `doc.go` |
 
 Each owner writes their spec section in `docs/spec/` **before** the code
@@ -126,6 +127,7 @@ app                             (client, server, install, bootstrap, sshclient, 
 gui/guienv                      (bootstrap, userenv) -- moseygui's part of the environment
 gui/frame                       (ui/hop, gui/titlebar) -- the facts of a frame (G20 item 1)
 gui/layout                      (ui/a2ui, uisock) -- the layout file, placement, focus and key routing (G20 items 8, 9)
+gui/view                        (ui/a2ui)       -- one surface as the tree that moseygui draws (ui.md §7.3)
 cmd/mosey                       (app)           -- the only reader of os.Args and os.Environ, with cmd/moseygui
 e2e                             (everything; tests only)
 ```

@@ -1,0 +1,182 @@
+package view
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/danielbodart/mosey/internal/ui/a2ui"
+)
+
+// surfaceOf is the surface that one createSurface line makes, as proto
+// and the client hold it, with seq 7.
+func surfaceOf(t testing.TB, scope a2ui.Scope, components, data string) *a2ui.Surface {
+	t.Helper()
+	m, err := a2ui.CheckJSONLine([]byte(createLine(components, data)), scope)
+	if err != nil {
+		t.Fatalf("CheckJSONLine: %v", err)
+	}
+	s, err := a2ui.NewSurface(7, m)
+	if err != nil {
+		t.Fatalf("NewSurface: %v", err)
+	}
+	return s
+}
+
+func createLine(components, data string) string {
+	body := `"surfaceId":"s","catalogId":"` + a2ui.CatalogID + `","components":[` + components + "]"
+	if data != "" {
+		body += `,"dataModel":` + data
+	}
+	return `{"version":"1.0","createSurface":{` + body + "}}\n"
+}
+
+const hostsList = `{"id":"root","component":"Column","children":["title","list"]},` +
+	`{"id":"title","component":"Text","text":"Machines","variant":"title"},` +
+	`{"id":"list","component":"List","children":{"componentId":"row","path":"/hosts"},"weight":1},` +
+	`{"id":"row","component":"Button","child":"name","action":{"event":{"name":"open","context":{"host":{"@path":"name"},"from":"list"}}}},` +
+	`{"id":"name","component":"Text","text":{"@path":"name"}}`
+
+func TestATemplateMakesOneNodeForEachRowWithItsOwnBindings(t *testing.T) {
+	s := surfaceOf(t, a2ui.Remote, hostsList, `{"hosts":[{"name":"localhost"},{"name":"dan-mac"}]}`)
+	root, full := Build(s, false)
+	if !full || root == nil {
+		t.Fatalf("Build = %v, %v", root, full)
+	}
+	if root.Type != "Column" || len(root.Children) != 2 {
+		t.Fatalf("root = %+v", root)
+	}
+	title, list := root.Children[0], root.Children[1]
+	if title.Text != "Machines" || title.Variant != "title" {
+		t.Errorf("title = %+v", title)
+	}
+	if list.Weight != 1 || len(list.Children) != 2 {
+		t.Fatalf("list = %+v", list)
+	}
+	for i, want := range []string{"localhost", "dan-mac"} {
+		row := list.Children[i]
+		if row.Type != "Button" || row.Variant != "default" || len(row.Children) != 1 || row.Children[0].Text != want {
+			t.Errorf("row %d = %+v", i, row)
+		}
+		a := row.Action
+		if a.Seq != 7 || a.Name != "open" || a.Source != "row" {
+			t.Errorf("row %d's action = %+v", i, a)
+		}
+		if got := string(a2ui.AppendValueJSON(nil, a.Context)); got != `{"from":"list","host":"`+want+`"}` {
+			t.Errorf("row %d's context = %s", i, got)
+		}
+	}
+	if list.Children[0].Key == list.Children[1].Key {
+		t.Error("two rows of one template share a key")
+	}
+}
+
+func TestAKeyStaysTheSameFromOneBuildToTheNext(t *testing.T) {
+	s := surfaceOf(t, a2ui.Remote, hostsList, `{"hosts":[{"name":"a"},{"name":"b"}]}`)
+	r1, _ := Build(s, false)
+	s2 := surfaceOf(t, a2ui.Remote, hostsList, `{"hosts":[{"name":"x"},{"name":"y"},{"name":"z"}]}`)
+	r2, _ := Build(s2, false)
+	for i := range 2 {
+		if r1.Children[1].Children[i].Key != r2.Children[1].Children[i].Key {
+			t.Errorf("row %d's key changed with its data", i)
+		}
+	}
+}
+
+func TestABindingThatFindsNothingReadsAsEmptyAndAnActionGetsNull(t *testing.T) {
+	s := surfaceOf(t, a2ui.Remote,
+		`{"id":"root","component":"Row","children":["t","b","n"]},`+
+			`{"id":"t","component":"Text","text":{"@path":"/missing"}},`+
+			`{"id":"n","component":"Text","text":{"@path":"/count"}},`+
+			`{"id":"l","component":"Text","text":"go"},`+
+			`{"id":"b","component":"Button","child":"l","action":{"event":{"name":"go","context":{"x":{"@path":"/missing"}}}}}`,
+		`{"count":3.5}`)
+	root, _ := Build(s, false)
+	if root.Children[0].Text != "" {
+		t.Errorf("a missing value reads as %q", root.Children[0].Text)
+	}
+	if root.Children[2].Text != "3.5" {
+		t.Errorf("a number reads as %q", root.Children[2].Text)
+	}
+	if got := string(a2ui.AppendValueJSON(nil, root.Children[1].Action.Context)); got != `{"x":null}` {
+		t.Errorf("context = %s", got)
+	}
+}
+
+func TestAReferenceThatNamesNoComponentDrawsNothing(t *testing.T) {
+	// a2ui refuses such a surface (ui.md §4.4); Build still skips the
+	// reference, as A2UI says, rather than trust that.
+	s := surfaceOf(t, a2ui.Remote, `{"id":"root","component":"Column","children":["a","b"]},{"id":"a","component":"Text","text":"x"},{"id":"b","component":"Text","text":"y"}`, "")
+	delete(s.Components, "b")
+	root, full := Build(s, false)
+	if !full || len(root.Children) != 1 || root.Children[0].ID != "a" {
+		t.Errorf("Build = %+v, %v", root, full)
+	}
+	delete(s.Components, "root")
+	if r, _ := Build(s, false); r != nil {
+		t.Errorf("a surface with no root builds %+v", r)
+	}
+}
+
+func TestAnUnreadableSurfaceBuildsNothing(t *testing.T) {
+	if r, full := Build(&a2ui.Surface{Seq: 1, Unreadable: true}, false); r != nil || !full {
+		t.Errorf("Build = %v, %v", r, full)
+	}
+}
+
+func TestTheLocalOnlyComponentsShowOnlyInTheLocalLayout(t *testing.T) {
+	s := surfaceOf(t, a2ui.Local, `{"id":"root","component":"Row","children":["t","p"]},{"id":"t","component":"Terminal","weight":3},{"id":"p","component":"Surfaces","group":"machines","frame":"line"}`, "")
+	local, _ := Build(s, true)
+	if len(local.Children) != 2 || local.Children[0].Type != "Terminal" || local.Children[0].Weight != 3 {
+		t.Fatalf("local = %+v", local)
+	}
+	if p := local.Children[1]; p.Group != "machines" || p.Frame != "line" {
+		t.Errorf("place = %+v", p)
+	}
+	remote, _ := Build(s, false)
+	if len(remote.Children) != 0 {
+		t.Errorf("a remote surface shows %+v", remote.Children)
+	}
+}
+
+func TestAWeightIsHeldToItsBounds(t *testing.T) {
+	s := surfaceOf(t, a2ui.Remote, `{"id":"root","component":"Row","children":["a","b","c"]},`+
+		`{"id":"a","component":"Text","text":"a","weight":-2},`+
+		`{"id":"b","component":"Text","text":"b","weight":1e300},`+
+		`{"id":"c","component":"Text","text":"c","weight":{"@path":"/w"}}`, `{"w":"wide"}`)
+	root, _ := Build(s, false)
+	for i, want := range []float32{0, MaxWeight, 0} {
+		if got := root.Children[i].Weight; got != want {
+			t.Errorf("child %d's weight = %v, want %v", i, got, want)
+		}
+	}
+}
+
+func TestNestedTemplatesStopAtMaxNodes(t *testing.T) {
+	// 100 rows, each a template over the same 100 rows: 10,000 rows of
+	// two nodes each, from a surface of a few KiB.
+	rows := strings.Repeat(`1,`, 99) + "1"
+	s := surfaceOf(t, a2ui.Remote,
+		`{"id":"root","component":"List","children":{"componentId":"inner","path":"/r"}},`+
+			`{"id":"inner","component":"Column","children":{"componentId":"cell","path":"/r"}},`+
+			`{"id":"cell","component":"Text","text":"x"}`,
+		fmt.Sprintf(`{"r":[%s]}`, rows))
+	root, full := Build(s, false)
+	if full {
+		t.Fatal("Build says the tree is whole")
+	}
+	if n := count(root); n != MaxNodes {
+		t.Errorf("%d nodes, want %d", n, MaxNodes)
+	}
+}
+
+func count(n *Node) int {
+	if n == nil {
+		return 0
+	}
+	c := 1
+	for _, ch := range n.Children {
+		c += count(ch)
+	}
+	return c
+}
