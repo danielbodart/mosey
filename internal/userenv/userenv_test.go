@@ -45,7 +45,7 @@ func TestWithoutDropsEveryEntryOfTheNames(t *testing.T) {
 }
 
 func TestDirsTakeOnlyAbsolutePaths(t *testing.T) {
-	d := ParseDirs(New([]string{"HOME=home", "XDG_STATE_HOME=state", "XDG_RUNTIME_DIR=run", "TMPDIR=tmp"}))
+	d := ParseDirs(New([]string{"HOME=home", "XDG_STATE_HOME=state", "XDG_CONFIG_HOME=config", "XDG_RUNTIME_DIR=run", "TMPDIR=tmp"}))
 	if d != (Dirs{Temp: "/tmp"}) {
 		t.Errorf("got %+v", d)
 	}
@@ -62,9 +62,23 @@ func TestStateFallsBackToHome(t *testing.T) {
 	}
 }
 
+func TestConfigFallsBackToHome(t *testing.T) {
+	d := ParseDirs(New([]string{"HOME=/home/u"}))
+	if d.Config != "/home/u/.config" {
+		t.Errorf("got %+v", d)
+	}
+	d = ParseDirs(New([]string{"HOME=/home/u", "XDG_CONFIG_HOME=/c"}))
+	if d.Config != "/c" {
+		t.Errorf("got %+v", d)
+	}
+	if d = ParseDirs(New([]string{"XDG_CONFIG_HOME=/c"})); d.Config != "/c" {
+		t.Errorf("got %+v", d)
+	}
+}
+
 func TestDirsAreAsSet(t *testing.T) {
 	d := ParseDirs(New([]string{"HOME=/h", "XDG_RUNTIME_DIR=/run/user/1", "TMPDIR=/var/tmp"}))
-	want := Dirs{Home: "/h", State: "/h/.local/state", Runtime: "/run/user/1", Temp: "/var/tmp"}
+	want := Dirs{Home: "/h", State: "/h/.local/state", Config: "/h/.config", Runtime: "/run/user/1", Temp: "/var/tmp"}
 	if d != want {
 		t.Errorf("got %+v, want %+v", d, want)
 	}
@@ -124,7 +138,7 @@ func FuzzParse(f *testing.F) {
 			t.Fatal("List is not the list")
 		}
 		d := ParseDirs(e)
-		for _, p := range []string{d.Home, d.State, d.Runtime} {
+		for _, p := range []string{d.Home, d.State, d.Config, d.Runtime} {
 			if p != "" && !filepath.IsAbs(p) {
 				t.Fatalf("%q is not absolute: %+v", p, d)
 			}
@@ -137,6 +151,9 @@ func FuzzParse(f *testing.F) {
 		}
 		if d.State == "" && (filepath.IsAbs(ref["XDG_STATE_HOME"]) || filepath.IsAbs(ref["HOME"])) {
 			t.Fatalf("no State from %q", list)
+		}
+		if d.Config == "" && (filepath.IsAbs(ref["XDG_CONFIG_HOME"]) || filepath.IsAbs(ref["HOME"])) {
+			t.Fatalf("no Config from %q", list)
 		}
 		l := ParseLogin(e)
 		if l.User != ref["USER"] || l.Shell != "" && l.Shell != ref["SHELL"] {

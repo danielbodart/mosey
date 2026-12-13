@@ -66,6 +66,10 @@ type Dirs struct {
 	// State is the XDG state directory: $XDG_STATE_HOME, else
 	// Home/.local/state, else "".
 	State string
+	// Config is the XDG config directory: $XDG_CONFIG_HOME, else
+	// Home/.config, else "". moseygui reads its layout and theme files
+	// from Config/mosey (ui.md §7.2, §11).
+	Config string
 	// Runtime is $XDG_RUNTIME_DIR.
 	Runtime string
 	// Temp is $TMPDIR, else /tmp. It is never "".
@@ -77,11 +81,15 @@ func ParseDirs(e Environ) Dirs {
 	d := Dirs{
 		Home:    absolute(e.Get("HOME")),
 		State:   absolute(e.Get("XDG_STATE_HOME")),
+		Config:  absolute(e.Get("XDG_CONFIG_HOME")),
 		Runtime: absolute(e.Get("XDG_RUNTIME_DIR")),
 		Temp:    absolute(e.Get("TMPDIR")),
 	}
 	if d.State == "" && d.Home != "" {
 		d.State = filepath.Join(d.Home, ".local", "state")
+	}
+	if d.Config == "" && d.Home != "" {
+		d.Config = filepath.Join(d.Home, ".config")
 	}
 	if d.Temp == "" {
 		d.Temp = "/tmp"
