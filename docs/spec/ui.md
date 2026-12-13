@@ -20,6 +20,11 @@ Owner: **ui** slice. Packages:
 - `internal/gui/layout`: placement, focus and key routing in moseygui,
   in pure Go (§11, §12).
 - `internal/gui/frame`: the facts of a frame, in pure Go (§13).
+- `internal/gui/view`: one surface as the tree that moseygui draws, in
+  pure Go (§7.3) [D: Claude, 2026-12-13, Dan's standing call:
+  cmd/moseygui is a module of its own that `mise run check` does not
+  test, so the part that reads a hostile surface gets tests and a fuzz
+  target in the root module].
 - `internal/gui/theme`: the built-in theme and the theme file, in pure
   Go (§7.2).
 - The UI parts of `internal/ssp` (the shared chaff grid, §3.3),
@@ -1215,6 +1220,44 @@ here at its step.
 - **The parser** has a fuzz target. The file is the user's own, but the
   parser must refuse bad input with no change of state (AGENTS.md).
 
+### 7.3 The renderer
+
+moseygui draws catalog v1 in two parts. `internal/gui/view` turns one
+surface into a tree of nodes: each binding resolved against the data
+model, each template grown into its rows, each `Button`'s action
+resolved into the event that a press sends (§6). The renderer in
+`cmd/moseygui` only walks the tree with Gio. It is spike S13's renderer,
+written again. The rules of the tree:
+
+- **A bound on the tree.** A template in a template grows one subtree
+  for each row of each list. So a surface within `MaxSurface` can ask
+  for millions of nodes. `view.Build` stops at `MaxNodes`, and moseygui
+  logs it. The rows past the bound do not show.
+- **Missing parts.** A reference that names no component draws nothing
+  [A2UI]. A binding that finds no value reads as empty text, and as
+  null in an action's context.
+- **Text of a value.** A string shows as it is. A number or a boolean
+  shows in its JSON form. A null, a list or an object shows as empty
+  text [D: Claude, 2026-12-13, Dan's standing call: a list or an object
+  has no one text, and the owner binds the member it means].
+- **An enum property that is absent** reads as its first value in the
+  catalog: `start`, `body`, `default` or `bar` (`versioning.md` §8.2
+  rule 5).
+- **A weight** that is not a number above 0 gives no weight: the node
+  takes its own size. A weight above `MaxWeight` reads as `MaxWeight`.
+- **`Terminal` and `Surfaces`** draw only in the local layout, also if
+  a slip lets one into another surface (§7).
+- **The look** until the theme (§7.2, step 23 (g)): the Dracula
+  colours of the terminal (G6), and the terminal's font. A `primary`
+  button is purple, a `default` one grey-blue, a `borderless` one has no
+  fill.
+- **A press** goes to the client on a channel that holds the presses
+  that wait. The window never waits on the client: a press past the
+  bound is dropped and logged [D: Claude, 2026-12-13, Dan's standing
+  call: the event loop must not stop for the network].
+- **The layout's own `Button`s** get the local actions of §12 in step
+  23 (e). Until then a press on one does nothing and is logged.
+
 ## 8. Provenance: the hop chain (G20 item 4)
 
 Each surface carries a hop chain [G20 (4)]. Only mosey writes a hop.
@@ -1682,6 +1725,9 @@ values that it cites.
 | the gate profiles `train-1mbit`, `train-256k` | 1 Mbit/s and 256 kbit/s each way, a constant trace, a drop-tail queue of 32 KiB | netsim | [D: as S14 §4.2] §3.9 |
 | the gate's tolerance | [M]: the largest difference between the two seed sets of run 1 over 20 pairs, at least 1 ms [D]; outage keys (trace gaps too) left out [D]; a result up to 4 times it passes, more fails [D] | e2e | §3.9 |
 | `UIClickDelay` | 500 ms | moseygui | [choice] §11 |
+| `MaxNodes` | 4096 nodes in the tree of one surface | gui/view | [choice: a list of a few hundred rows of a few components each] §7.3 |
+| `MaxWeight` | 1000 | gui/view | [choice: a weight is a share, so a larger one only crowds out the others] §7.3 |
+| the presses that wait | 64 | moseygui | [choice: far more than a user clicks while the server acknowledges] §7.3 |
 
 proto's memory for the UI is bounded by these [derived]:
 
@@ -1840,15 +1886,26 @@ Each test name says what is true.
 - The harness (`scripts/gui-smoke.sh`), in both modes: a test owner
   creates a surface with a `Text`, a `List` and two `Button`s; the key
   log shows
-  `surface shown id= group= place= mode=`, `frame hops= claims= kind=
-  colour=` and `surface focus id=`; a click on a button gives the
+  `surface shown id= group= place= mode=`, `frame id= hops= claims=
+  kind= colour= off=` and `surface focus id=`; a click on a button gives the
   owner an `action` line; the surface goes when the owner closes. In
   `separate`, `swaymsg get_tree` finds the surface's window. In
-  `combined`, it finds one window.
+  `combined`, it finds one window. The key log gives each `Button`'s
+  place as `surface button id= source= rect=`, so the harness can click
+  it. `combined` is in the harness since step 23 (c); `separate` and the
+  focus line come with step 23 (d).
+- `gui/view`: `FuzzBuild`: on every surface that the checks of §5.3
+  and §4.4 accept, `Build` stays within `MaxNodes`, gives each node its
+  own key, keeps weights in their bounds, shows no `Terminal` or
+  `Surfaces` in a remote surface, gives each action the surface's seq
+  and an object as its context, and never changes the surface.
 - The test owner is `internal/testkit/uiowner`, a small Go program that
-  the harness builds. It writes JSON lines to `MOSEY_UI` and prints the
-  lines it reads. It is for tests only. The stage-one surfaces are the
-  hosts list and the sessions list (§7.1).
+  the harness builds. It takes the socket as its argument, which the
+  shell gives as `"$MOSEY_UI"`, so it reads no environment. It writes
+  the lines of its stdin to the socket and prints the lines it reads.
+  When its stdin ends it closes the connection. It is for tests only.
+  The stage-one surfaces are the hosts list and the sessions list
+  (§7.1).
 
 **Slice D**
 

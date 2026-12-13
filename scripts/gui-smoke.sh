@@ -12,12 +12,14 @@
 # (G15, §3.6, §3.3), then a file drop (§3.6), the title bar (§3.1),
 # the states that sway sets (G14), Ctrl+Shift+N (§3.6), and last the
 # window's stack through a jump host, with Ctrl+Shift+N through it
-# (jump.md §14.3, §14.4, §7.6). It saves the screenshots
+# (jump.md §14.3, §14.4, §7.6), and a test owner's surface in combined
+# mode (docs/spec/ui.md §11, §16). It saves the screenshots
 # as OUT/moseygui.png, OUT/moseygui-kitty.png, OUT/moseygui-mouse.png,
 # OUT/moseygui-select.png, OUT/moseygui-scroll.png,
 # OUT/moseygui-less.png, OUT/moseygui-paste.png,
 # OUT/moseygui-links.png, OUT/moseygui-drop.png, OUT/moseygui-bar.png,
 # OUT/moseygui-handup.png, OUT/moseygui-jump.png,
+# OUT/moseygui-surfaces.png,
 # and for the cursor's shapes OUT/moseygui-cursor-underline.png,
 # OUT/moseygui-cursor-bar.png and OUT/moseygui-cursor-block.png.
 #
@@ -1473,4 +1475,71 @@ wait "$gui" || status=$?
 [ "$status" -eq 0 ] || fail "moseygui ended with status $status after -J a b"
 stopssh
 
-echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, title bar, window buttons, program status, cursor blink, cursor shapes, new window, hand-up, new window through a jump host, -J); screenshots in $out"
+# The UI's surfaces in combined mode (docs/spec/ui.md §11, §13, §16). A
+# layout file puts all surfaces in the one window: the terminal, and a
+# column with the default place. A test owner (internal/testkit/uiowner)
+# runs in the background of the session's shell, so the shell still
+# takes keys. It creates a surface on $MOSEY_UI with a Text, a List and
+# two Buttons, in a group with no place of its own. Its output is a file
+# and its end a marker file: what a background job prints can follow the
+# prompt on its line. The key log
+# shows the surface in the default place, and its frame: one hop, the
+# session's server, which is this machine, so the kind is local. sway
+# finds one window. A click on a button gives the owner an action line,
+# with the context resolved from the data that shows, and the keys still
+# go to the terminal after it (§12). The surface goes
+# when the owner's input ends, and with it the connection (§5.5).
+log="$out/moseygui-surfaces.log"
+mkdir -p "$XDG_CONFIG_HOME/mosey"
+catalog=https://github.com/danielbodart/mosey/catalog/v1
+printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"layout","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Row","children":["terminal","side"]},{"id":"terminal","component":"Terminal","weight":3},{"id":"side","component":"Column","children":["surfaces"],"weight":1},{"id":"surfaces","component":"Surfaces","group":""}],"metadata":{"extensions":{"mosey_mode":"combined"}}}}' \
+  >"$XDG_CONFIG_HOME/mosey/layout.jsonl"
+start
+grep -q 'keylog: layout mode=combined$' "$log" || fail "the layout file did not give combined mode"
+owner="$HARNESS_DIR/owner"
+mkfifo "$owner.in"
+# The harness holds the FIFO open for reading and writing, so that it
+# never waits for the owner to open it, and the owner's input ends only
+# when the harness closes it.
+exec 4<>"$owner.in"
+wtype "($HARNESS_DIR/tools/uiowner \"\$MOSEY_UI\" <$owner.in >$owner.out; touch $owner.done) &" -k Return
+waitfor "prompt after the owner's start" prompt
+printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"hosts","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Column","children":["title","list","buttons"]},{"id":"title","component":"Text","text":"Machines","variant":"title"},{"id":"list","component":"List","children":{"componentId":"host","path":"/hosts"}},{"id":"host","component":"Text","text":{"@path":"name"}},{"id":"buttons","component":"Row","children":["open","close"]},{"id":"open","component":"Button","child":"openLabel","variant":"primary","action":{"event":{"name":"open","context":{"host":{"@path":"/hosts/1/name"}}}}},{"id":"openLabel","component":"Text","text":"Open"},{"id":"close","component":"Button","child":"closeLabel","action":{"event":{"name":"close"}}},{"id":"closeLabel","component":"Text","text":"Close"}],"dataModel":{"hosts":[{"name":"localhost"},{"name":"far-'"$n"'"}]},"metadata":{"extensions":{"mosey_group":"machines","mosey_label":"hosts-'"$n"'"}}}}' >&4
+# surfaceid: the id of the surface that the key log shows in the default
+# place.
+surfaceid() { sed -n 's/.*keylog: surface shown id=\([0-9]*\) group=machines place=surfaces mode=combined$/\1/p' "$log" | tail -1; }
+surfaced() { [ -n "$(surfaceid)" ]; }
+waitfor "the surface in the default place" surfaced
+id=$(surfaceid)
+waitfor "the surface's frame" grep -Eq "keylog: frame id=$id hops=1 claims=0 kind=local colour=#[0-9a-f]{6} off=false$" "$log"
+grep -F "keylog: frame id=$id spoken=" "$log" | tail -1 | grep -qF "local: $(uname -n) · hosts-$n" ||
+  fail "the frame says: $(grep -F "keylog: frame id=$id spoken=" "$log" | tail -1)"
+windows=$(swaymsg -t get_tree | jq '[.. | objects | select(.app_id? == "moseygui")] | length')
+[ "$windows" -eq 1 ] || fail "combined mode shows $windows windows"
+# buttonrect SOURCE: the newest rectangle of that button, from the top
+# left of the area below the bar, as "X0 Y0 X1 Y1".
+buttonrect() { sed -n "s/.*keylog: surface button id=$id source=$1 rect=\([0-9]*\),\([0-9]*\)-\([0-9]*\),\([0-9]*\)$/\1 \2 \3 \4/p" "$log" | tail -1; }
+buttonshown() { [ -n "$(buttonrect "$1")" ]; }
+waitfor "the open button" buttonshown open
+read -r x0 y0 x1 y1 <<<"$(buttonrect open)"
+grim "$out/moseygui-surfaces.png"
+# The window is where sway put it: the checks before this one can leave
+# it floating, away from the output's top left.
+read -r wx wy < <(swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(.pid? == $pid) | "\(.rect.x) \(.rect.y)"')
+rawpointer move $((wx + (x0 + x1) / 2)) $((wy + $(barh) + (y0 + y1) / 2))
+rawpointer press left
+rawpointer release left
+acted() { [ -f "$owner.out" ] && grep -qF "$1" "$owner.out"; }
+waitfor "the open action at the owner" acted '"name":"open"'
+grep -F '"name":"open"' "$owner.out" | grep -qF "\"host\":\"far-$n\"" ||
+  fail "the action line is: $(grep -F '"name":"open"' "$owner.out")"
+# The terminal keeps the keys after the click (ui.md §12).
+wtype "echo after-click-$n" -k Return
+waitfor "the terminal's keys after the click" line "after-click-$n"
+exec 4>&-
+waitfor "the owner's end" test -f "$owner.done"
+waitfor "the surface gone" grep -q "keylog: surface gone id=$id$" "$log"
+rm -f "$XDG_CONFIG_HOME/mosey/layout.jsonl"
+finish
+
+echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, title bar, window buttons, program status, cursor blink, cursor shapes, new window, hand-up, new window through a jump host, -J, surfaces in combined mode); screenshots in $out"

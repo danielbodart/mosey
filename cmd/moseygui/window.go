@@ -139,6 +139,11 @@ type window struct {
 	// active is the time of the last key, paste, new output or focus:
 	// the cursor's blink starts again from it (internal/gui/blink).
 	active time.Time
+	// ui is the local layout and the UI state (surfaces.go), under mu.
+	ui uiShared
+	// uiDraw is the surfaces' widget state (surfaces.go). Only the event
+	// loop's goroutine uses it, but for its channel of presses.
+	uiDraw uiDraw
 }
 
 var (
@@ -165,7 +170,9 @@ func newWindow(g guienv.Env, h userenv.Host) *window {
 		sized:   make(chan struct{}),
 		bar:     newBarState(),
 		desk:    desktop.Default(),
+		uiDraw:  newUIDraw(),
 	}
+	w.ui.lay = loadLayout(g.Dirs.Config)
 	// MOSEYGUI_BUTTONS is a test aid: a button layout in GNOME's form
 	// that wins over the desktop's. The harness's headless sway has no
 	// settings portal, so without it the harness sees only GNOME's
@@ -243,7 +250,7 @@ func (w *window) Open() (terminal.Terminal, client.Painter, error) {
 	}
 	base := &layer{w: w, n: 1}
 	w.mu.Lock()
-	w.shown, w.layers = base, 1
+	w.shown, w.layers, w.ui.base = base, 1, base
 	w.mu.Unlock()
 	<-w.sized
 	return w, base, nil
@@ -319,8 +326,9 @@ func (w *window) loop() {
 				ready = r
 				keylogf("keys ready=%v", ready)
 			}
-			// The title bar is on top (bar.go). The terminal is below
-			// it, in its own coordinates: its pointer events come with
+			// The title bar is on top (bar.go). The local layout is below
+			// it (surfaces.go), with the terminal where its Terminal is,
+			// in its own coordinates: its pointer events come with
 			// positions from its own top left.
 			w.metrics(gtx)
 			h := w.barHeight(gtx)
@@ -329,28 +337,37 @@ func (w *window) loop() {
 			gtx.Constraints.Max.Y = max(gtx.Constraints.Max.Y-h, 0)
 			gtx.Constraints.Min = image.Point{}
 			paint.FillShape(gtx.Ops, theme.Background, clip.Rect{Max: gtx.Constraints.Max}.Op())
-			// The cells sit between the side margins, in their own
-			// coordinates again.
-			side := w.side(gtx)
-			full := gtx.Constraints.Max
-			term := op.Offset(image.Pt(side, 0)).Push(gtx.Ops)
-			gtx.Constraints.Max.X = max(full.X-2*side, 0)
-			v := w.layout(gtx)
-			// The pointer events come for the whole window, the margins
-			// too: Gio sends them to a tag only inside the clip area of
-			// its event.Op. A point in a margin is on the nearest cell.
-			area := clip.Rect{Min: image.Pt(-side, 0), Max: image.Pt(full.X-side, full.Y)}.Push(gtx.Ops)
-			event.Op(gtx.Ops, &tag)
-			pointerCursor(w.modes(), v.linked && !w.linking.open).Add(gtx.Ops)
-			area.Pop()
-			key.InputHintOp{Tag: &tag, Hint: key.HintAny}.Add(gtx.Ops)
-			term.Pop()
+			w.drawLayout(gtx, func(gtx layout.Context) layout.Dimensions { return w.drawTerminal(gtx, &tag) })
 			below.Pop()
 			laid := time.Since(start)
 			e.Frame(gtx.Ops)
 			w.countGlideFrame(laid, time.Since(start))
 		}
 	}
+}
+
+// drawTerminal draws the terminal in all of gtx's space: the cells
+// between the side margins, and the area that takes the pointer events.
+func (w *window) drawTerminal(gtx layout.Context, tag *int) layout.Dimensions {
+	full := gtx.Constraints.Max
+	paint.FillShape(gtx.Ops, theme.Background, clip.Rect{Max: full}.Op())
+	// The cells sit between the side margins, in their own coordinates
+	// again.
+	side := w.side(gtx)
+	term := op.Offset(image.Pt(side, 0)).Push(gtx.Ops)
+	gtx.Constraints.Min = image.Point{}
+	gtx.Constraints.Max.X = max(full.X-2*side, 0)
+	v := w.layout(gtx)
+	// The pointer events come for the whole terminal, the margins too:
+	// Gio sends them to a tag only inside the clip area of its event.Op.
+	// A point in a margin is on the nearest cell.
+	area := clip.Rect{Min: image.Pt(-side, 0), Max: image.Pt(full.X-side, full.Y)}.Push(gtx.Ops)
+	event.Op(gtx.Ops, tag)
+	pointerCursor(w.modes(), v.linked && !w.linking.open).Add(gtx.Ops)
+	area.Pop()
+	key.InputHintOp{Tag: tag, Hint: key.HintAny}.Add(gtx.Ops)
+	term.Pop()
+	return layout.Dimensions{Size: full}
 }
 
 // sidePad is the margin left and right of the cells. GNOME Console

@@ -20,6 +20,8 @@
 #     echo "move 100 50" >"$HARNESS_POINTER".
 #   - dragsrc (scripts/dragsrc) on PATH: a window that starts a file drag
 #     when the pointer presses on it.
+#   - uiowner (internal/testkit/uiowner) on PATH: a test owner on a
+#     session socket (docs/spec/ui.md §16).
 #   - Mesa's software drivers from Nix (llvmpipe for EGL, lavapipe for
 #     Vulkan), so it needs no GPU and no graphics libraries on the host.
 #
@@ -69,11 +71,12 @@ gfx_env=(
   VK_ICD_FILENAMES="$mesa/share/vulkan/icd.d/lvp_icd.x86_64.json"
 )
 
-# vpointer (scripts/vpointer) holds the seat's pointer, and dragsrc
-# (scripts/dragsrc) starts a drag. They are Go with no cgo, built here
-# for this run.
+# vpointer (scripts/vpointer) holds the seat's pointer, dragsrc
+# (scripts/dragsrc) starts a drag, and uiowner (internal/testkit/uiowner)
+# owns surfaces. They are Go with no cgo, built here for this run.
 (cd "$root" && mise exec -- go build -o "$dir/vpointer" ./scripts/vpointer &&
-  mise exec -- go build -o "$dir/tools/dragsrc" ./scripts/dragsrc)
+  mise exec -- go build -o "$dir/tools/dragsrc" ./scripts/dragsrc &&
+  mise exec -- go build -o "$dir/tools/uiowner" ./internal/testkit/uiowner)
 
 swaypid="" holdpid="" pointerpid=""
 # shellcheck disable=SC2329 # the EXIT trap calls it
