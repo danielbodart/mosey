@@ -478,6 +478,9 @@ on the same host.
 | Font and colour choice, and a configuration file | later |
 | Link schemes other than http and https | later, as other terminals allow them (G15) |
 | Images (sixel, kitty graphics) | later |
+| Colour changes from programs reach the clients (Dan, 2026-12-13, the sweep of emulator limits). The emulator stores a program's OSC 10, 11 and 12 (foreground, background and cursor colour) and OSC 4 for palette slots 16 to 255, but the grid has no field for them, so no client draws them. Add the fields to the grid and to the wire as optional fields (`versioning.md`), and let each client draw them or map them down. | later |
+| OSC 133 prompt marks reach the clients (Dan, 2026-12-13, the same sweep). The emulator uses the marks only to clear status records, then drops them, so prompt jumps in kitty, Ghostty or WezTerm cannot work in a session. Carry the marks in the grid; the terminal client sends them to a local terminal that takes them, and moseygui can jump between prompts. | later |
+| Pixel mouse positions, mode 1016 (Dan, 2026-12-13, the same sweep). The emulator reports the mode as not recognised, because `screen.MouseEncoding` has no pixel form. moseygui has the pixel positions; the terminal client maps them down to cells when its local terminal lacks 1016. | later |
 | On Linux, `mosey` hands over to `moseygui` when the desktop starts it. It needs a strict rule: never in server mode, never with a command or a listing flag, and only in a graphical session (`WAYLAND_DISPLAY` set) with no tty on stdin, stdout or stderr. | after v1 (Dan: "maybe this isn't for V one") |
 | `mosey` downloads `moseygui` when it is missing | after O16 (release signature check) |
 
