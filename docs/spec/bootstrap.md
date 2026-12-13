@@ -3227,7 +3227,7 @@ any held bytes, escaped.
 |---|---|---|
 | `bootstrap.Version` | 1 | ours (§6.1, `versioning.md` §5: the number names the lines' envelope only; reset from 2 by Dan, 2026-11-17) |
 | `MaxFields` (any line) | 32 | [choice] `versioning.md` §6 |
-| `MaxClientLine` | 8192 B | [derived] §6.2: at most 6035 B used |
+| `MaxClientLine` | 8192 B | [derived] §6.2: at most 5960 B used |
 | `-dir`, `-type` length | 1–1024 B each | [choice] §6.2: macOS `PATH_MAX`; a quarter of termios(3)'s 4096-byte canonical line |
 | `MaxCredentialLine` | 2048 B | [derived] §6.3: at most 1853 B used |
 | `MaxErrorLine` | 256 B, frozen | [choice] §6.4: at most 112 B used by its two fields |
