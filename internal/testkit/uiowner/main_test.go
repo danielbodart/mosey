@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"io"
 	"net"
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -13,7 +14,7 @@ import (
 // action line, and sees the connection end when the owner's input ends.
 // Each step waits on the one before it through the pipes, never on time.
 func TestTheOwnerRelaysLinesBothWaysAndClosesWhenItsInputEnds(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "ui.sock")
+	path := filepath.Join(shortDir(t), "ui.sock")
 	l, err := net.Listen("unix", path)
 	if err != nil {
 		t.Fatal(err)
@@ -63,4 +64,17 @@ func TestTheOwnerFailsWithNoSocket(t *testing.T) {
 	if err == nil {
 		t.Fatal("run connected to a socket that is not there")
 	}
+}
+
+// shortDir is a private directory under /tmp, not $TMPDIR: on macOS
+// $TMPDIR is long enough that the socket's path would not fit in
+// sun_path (server.md §10 [M]).
+func shortDir(t *testing.T) string {
+	t.Helper()
+	d, err := os.MkdirTemp("/tmp", "uio")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(d) })
+	return d
 }
