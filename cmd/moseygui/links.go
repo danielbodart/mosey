@@ -54,7 +54,11 @@ func (w *window) linkUnder(e mouse.Event) (links.Link, bool) {
 	if w.grid == nil {
 		return links.Link{}, false
 	}
-	r, ok := w.history.Line(w.grid, w.viewRow())
+	n := w.viewRow()
+	if w.underBar(n) {
+		return links.Link{}, false
+	}
+	r, ok := w.history.Line(w.grid, n)
 	if !ok || r.Missed > 0 {
 		return links.Link{}, false
 	}
@@ -179,6 +183,9 @@ func (w *window) hoverLink(v *view) {
 	// The row under the pointer, while the view rests between rows too
 	// (§3.2): it may be the row above the view.
 	n := w.history.RowAt(p.pos.Y, w.cellH, len(v.rows))
+	if w.underBar(n) {
+		return
+	}
 	r, ok := w.history.Line(v.g, n)
 	if !ok || r.Missed > 0 {
 		return

@@ -54,3 +54,53 @@ func TestACutEventMakesTheWatchLookAgain(t *testing.T) {
 		t.Error("less than one event made the watch look again")
 	}
 }
+
+// twoNodes is a watch of mosey/layout.jsonl under parent: watch 1 on
+// parent, watch 2 on parent/mosey.
+func twoNodes() *inotifyWatch {
+	return &inotifyWatch{
+		nodes: map[string]*dirNode{
+			"/p":       {files: map[string]bool{}, dirs: map[string]bool{"mosey": true}, wd: 1, drop: -1},
+			"/p/mosey": {files: map[string]bool{"layout.jsonl": true}, dirs: map[string]bool{}, wd: 2, drop: -1},
+		},
+		byWD: map[int]string{1: "/p", 2: "/p/mosey"},
+	}
+}
+
+// inotify keeps a moved directory's watch, which follows it. The watch
+// goes, so that arm watches a directory made again at the path.
+func TestAMovedDirectoryLosesItsWatch(t *testing.T) {
+	w := twoNodes()
+	if !w.event(2, unix.IN_MOVE_SELF, "") {
+		t.Error("a moved directory did not make the watch look again")
+	}
+	n := w.nodes["/p/mosey"]
+	if n.wd != -1 || n.drop != 2 {
+		t.Errorf("after the move wd=%d drop=%d, want -1 and 2", n.wd, n.drop)
+	}
+	if _, ok := w.byWD[2]; ok {
+		t.Error("the moved directory's events are still taken")
+	}
+}
+
+// An event in the parent about the watched directory's name, such as a
+// link to it that is replaced, drops the directory's watch, which is on
+// what the name named before. Another name in the parent drops nothing.
+func TestAnEventAboutTheDirectorysNameDropsItsWatch(t *testing.T) {
+	for _, m := range []uint32{unix.IN_MOVED_TO, unix.IN_CREATE | unix.IN_ISDIR, unix.IN_MOVED_FROM | unix.IN_ISDIR, unix.IN_DELETE | unix.IN_ISDIR} {
+		w := twoNodes()
+		if !w.event(1, m, "mosey") {
+			t.Errorf("mask %#x: the directory's entry did not make the watch look again", m)
+		}
+		if n := w.nodes["/p/mosey"]; n.wd != -1 || n.drop != 2 {
+			t.Errorf("mask %#x: wd=%d drop=%d, want -1 and 2", m, n.wd, n.drop)
+		}
+	}
+	w := twoNodes()
+	if w.event(1, unix.IN_CREATE|unix.IN_ISDIR, "other") {
+		t.Error("another directory made the watch look again")
+	}
+	if n := w.nodes["/p/mosey"]; n.wd != 2 {
+		t.Errorf("another directory dropped the watch: wd=%d", n.wd)
+	}
+}

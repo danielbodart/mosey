@@ -1454,6 +1454,16 @@ the `description` of `Button.action` and `List.children` in
     so the bar would show an error for a moment]. kqueue tells no
     names, so on macOS each event in the two directories or on the file
     is a change. A read too many changes nothing.
+  - On Linux, a watched directory that moves, or whose name in the
+    parent changes (a link to it replaced), loses its watch. The watch
+    is then added again at the path. inotify's watch follows a moved
+    directory, so a directory made at the old path would stay
+    unwatched.
+  - On Linux, only the two directories are watched. So an edit to the
+    target of a linked file is not seen; a replaced link or file is.
+    kqueue opens the file's path, so macOS sees that edit too [D:
+    Claude, 2026-12-13, Dan's standing call: tools replace a link,
+    and a watch of each link's target is more code for a rare case].
   - moseygui starts the watch when its window opens, and then reads the
     file once more. So a change after the first read is not lost. A
     removed file gives the built-in layout, as at start.

@@ -28,6 +28,8 @@ type dirNode struct {
 	files, dirs map[string]bool
 	// wd is the inotify watch, or -1 while the directory does not exist.
 	wd int
+	// drop is a watch that arm removes before it adds wd again, or -1.
+	drop int
 }
 
 // inotifyWatch is the state of one Watch. Only its goroutine uses it,
@@ -54,7 +56,7 @@ func start(ws []watched, c chan<- struct{}, done chan struct{}) (func(), error) 
 	node := func(p string) *dirNode {
 		n := w.nodes[p]
 		if n == nil {
-			n = &dirNode{files: map[string]bool{}, dirs: map[string]bool{}, wd: -1}
+			n = &dirNode{files: map[string]bool{}, dirs: map[string]bool{}, wd: -1, drop: -1}
 			w.nodes[p] = n
 		}
 		return n
@@ -77,8 +79,9 @@ func start(ws []watched, c chan<- struct{}, done chan struct{}) (func(), error) 
 	return func() { w.f.Close() }, nil
 }
 
-// arm adds a watch for each directory that has none. A directory that
-// does not exist yet waits for its parent's event. The descriptor is
+// arm removes the watches that events dropped, and adds a watch for each
+// directory that has none. A directory that does not exist yet waits for
+// its parent's event. The descriptor is
 // used inside Control, not through Fd: Fd would take it out of the
 // poller, and Control keeps a Close from freeing its number meanwhile.
 func (w *inotifyWatch) arm() error {
@@ -90,6 +93,13 @@ func (w *inotifyWatch) arm() error {
 }
 
 func (w *inotifyWatch) armOn(fd int) error {
+	for _, n := range w.nodes {
+		if n.drop >= 0 {
+			// EINVAL if the kernel removed it already: no matter.
+			unix.InotifyRmWatch(fd, uint32(n.drop))
+			n.drop = -1
+		}
+	}
 	for p, n := range w.nodes {
 		if n.wd >= 0 {
 			continue
@@ -182,13 +192,43 @@ func (w *inotifyWatch) event(wd int, m uint32, name string) bool {
 		n.wd = -1
 		return true
 	}
-	if m&(unix.IN_DELETE_SELF|unix.IN_MOVE_SELF) != 0 {
+	if m&unix.IN_MOVE_SELF != 0 {
+		// The kernel keeps a moved directory's watch, which then follows
+		// it to its new name. A directory made at the old path would
+		// stay unwatched, so the watch goes, and arm adds one at the
+		// path if a directory is there.
+		w.unwatch(n)
 		return true
 	}
-	return matters(m, name, n, func() bool {
+	if m&unix.IN_DELETE_SELF != 0 {
+		return true
+	}
+	if !matters(m, name, n, func() bool {
 		fi, err := os.Lstat(filepath.Join(p, name))
 		return err == nil && fi.Mode().IsRegular()
-	})
+	}) {
+		return false
+	}
+	if n.dirs[name] {
+		// The watched directory's entry changed: a directory came, went,
+		// or a link to one was replaced. A watch kept from before is on
+		// what the entry named then, so it goes, and arm watches what
+		// the entry names now.
+		if d := w.nodes[filepath.Join(p, name)]; d != nil {
+			w.unwatch(d)
+		}
+	}
+	return true
+}
+
+// unwatch drops the watch of n, for arm to remove. Events still queued
+// for it are then not taken, and arm adds a new watch at n's path.
+func (w *inotifyWatch) unwatch(n *dirNode) {
+	if n.wd < 0 {
+		return
+	}
+	delete(w.byWD, n.wd)
+	n.drop, n.wd = n.wd, -1
 }
 
 // matters says whether an event about name in a directory n changes a

@@ -190,6 +190,13 @@ func (w *window) glideHistory(e pointer.Event) {
 	w.w.Invalidate()
 }
 
+// underBar says whether row n is the top row that shows while the white
+// bar covers it (view): a link there is hidden, so it is neither hovered
+// nor opened. The caller holds w.mu.
+func (w *window) underBar(n uint64) bool {
+	return n == w.history.Top() && whitebar.Text(w.notice, w.ui.layoutErr) != ""
+}
+
 // viewRow is the number of the row under the pointer, for the selection
 // and the links: the view may rest between rows (§3.2), so the row is
 // not the cell's row of the window. The caller holds w.mu.

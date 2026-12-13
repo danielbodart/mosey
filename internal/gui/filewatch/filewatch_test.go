@@ -41,6 +41,17 @@ func write(t *testing.T, p, s string) {
 	}
 }
 
+// drain takes a signal that is already there, so that the next expect
+// waits for the next change's signal. A signal from an event list that
+// the kernel gave in two reads may still come later: signals carry no
+// name, so a test can only make that less likely.
+func drain(w *Watcher) {
+	select {
+	case <-w.C:
+	default:
+	}
+}
+
 // expect waits for a signal, and fails if the watch ended instead.
 func expect(t *testing.T, w *Watcher, what string) {
 	t.Helper()
@@ -112,10 +123,55 @@ func TestADirectoryRemovedAndMadeAgainIsWatchedAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	expect(t, w, "the removed directory")
+	drain(w)
 	mkdir(t, filepath.Join(dir, "mosey"))
 	expect(t, w, "the directory made again")
+	drain(w)
 	write(t, p, "one")
 	expect(t, w, "a file in the directory made again")
+}
+
+// A directory that is moved away and made again is watched again, at
+// its path: not the moved one, which inotify's watch would follow.
+func TestADirectoryMovedAwayAndMadeAgainIsWatchedAgain(t *testing.T) {
+	dir := t.TempDir()
+	mkdir(t, filepath.Join(dir, "mosey"))
+	w, p := watchIn(t, dir)
+	if err := os.Rename(filepath.Join(dir, "mosey"), filepath.Join(dir, "mosey.bak")); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, w, "the moved directory")
+	drain(w)
+	mkdir(t, filepath.Join(dir, "mosey"))
+	expect(t, w, "the directory made again")
+	drain(w)
+	write(t, p, "one")
+	expect(t, w, "a file in the directory made again")
+}
+
+// A home-manager style link to the directory that is replaced points
+// the watch at the new target (ln -sfn makes a link and renames it into
+// place).
+func TestADirectoryLinkReplacedIsWatchedAtItsNewTarget(t *testing.T) {
+	dir := t.TempDir()
+	a, b := filepath.Join(dir, "a"), filepath.Join(dir, "b")
+	mkdir(t, a)
+	mkdir(t, b)
+	link := filepath.Join(dir, "mosey")
+	if err := os.Symlink(a, link); err != nil {
+		t.Fatal(err)
+	}
+	w, _ := watchIn(t, dir)
+	if err := os.Symlink(b, link+".tmp"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(link+".tmp", link); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, w, "the replaced link")
+	drain(w)
+	write(t, filepath.Join(b, "layout.jsonl"), "one")
+	expect(t, w, "a file in the link's new target")
 }
 
 func TestAWatchWithNeitherTheDirectoryNorItsParentIsRefused(t *testing.T) {

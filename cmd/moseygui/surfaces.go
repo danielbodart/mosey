@@ -307,12 +307,17 @@ func (w *window) watchLayout() {
 		log.Printf("moseygui: %v; the layout file is read only at start", err)
 		return
 	}
-	keylogf("layout watched")
 	go func() {
 		w.reloadLayout()
+		// After the first read, so the harness's count of layout lines
+		// from here on counts only the file's changes (gui-smoke.sh).
+		keylogf("layout watched")
 		for range fw.C {
 			w.reloadLayout()
 		}
+		// Nothing closes the watch while the window lives, so C closed
+		// because the kernel's watch failed (filewatch.Watcher.C).
+		log.Printf("moseygui: the watch of %s ended; the layout file is read again only at the next start", p)
 	}()
 }
 
