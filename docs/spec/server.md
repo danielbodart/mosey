@@ -209,25 +209,41 @@ ssh ──stdin──► launcher                       spawner                p
 - **Address** (`bootstrap.md` §4.4, §6.3). The *advertised* address is
   the third field of `SSH_CONNECTION`, parsed with `netip.ParseAddr`,
   unmapped and with any zone dropped: the address the client's ssh
-  reached. The spawner binds to it, so replies leave from the address
-  the client sends to on a multihomed host; this is Mosh's default,
-  `--bind-server=ssh` [mosh(1)]. When there is no usable
-  `SSH_CONNECTION` (absent, or not four fields) there is no advertised
-  address (the line carries `-`) and the spawner binds the wildcard
-  `[::]`, dual-stack, falling back to `0.0.0.0` on a host without IPv6.
-  A link-local IPv6 address is advertised but cannot be bound without
-  its zone, so the spawner binds `[::]` for it. `Spawner.BindAddr`
-  overrides both, for tests.
+  reached. Loopback and link-local addresses are advertised too. When
+  there is no usable `SSH_CONNECTION` (absent, not four fields, or an
+  address no client could have reached) there is no advertised address,
+  and the line carries `-`.
+- **Bind: the wildcard, always** [D: Dan, 2026-12-13]. The spawner binds
+  `[::]`, dual-stack (`IPV6_V6ONLY` 0), and falls back to `0.0.0.0` on a
+  host without IPv6. The socket thus gets datagrams to every address of
+  the host, so an attach that reached the host by another route (a
+  WireGuard tunnel, another interface) can use the same session.
+- **Replies leave from the address the datagram came to**
+  [D: Dan, 2026-12-13]. The spawner turns on `IPV6_RECVPKTINFO` (or
+  `IP_PKTINFO` on an IPv4 socket) when it binds
+  (`transport.ReportDestinations`), because proto's sandbox has no
+  `setsockopt`. The kernel then gives the destination address of each
+  datagram. The transport sends each datagram on a path from that path's
+  server address, in an `IP_PKTINFO` or `IPV6_PKTINFO` control message
+  with `sendmsg` (`transport.md` §7.3, §6.3 here). Thus a reply leaves
+  by the route the client chose, and the client's NAT and firewall let
+  it in. Only an authentic packet can change the reply source, by the
+  same rules that move the peer address (D21). Linux and macOS both do
+  this the same way, so there is no fallback per platform [M: Linux
+  6.18 and macOS 15.7, 2026-12-13]. On macOS an IPv4 source must go in
+  `IP_PKTINFO`, even on the dual-stack socket: macOS ignores an
+  IPv4-mapped source in `IPV6_PKTINFO` [M].
 - **Port.** The first free port from `FirstPort` to `LastPort`
   (60000–61000 [mosh(1)], so a firewall opened for Mosh lets mosey
   through), trying each in order: `EADDRINUSE` moves to the next, any
   other error stops. None free: `Failed{"no free UDP port in
   60000-61000"}`. Sequential is enough: a credential is needed to talk
   to the port, so its predictability costs nothing.
-- **Shape.** `socket(AF_INET|AF_INET6, SOCK_DGRAM|SOCK_CLOEXEC, 0)`,
-  bound, **never connected** (proto sends with `sendto` to whatever
-  address path validation has settled on, D21), blocking mode is
-  proto's business once wrapped. No socket options in slice 1.
+- **Shape.** `socket(AF_INET6|AF_INET, SOCK_DGRAM|SOCK_CLOEXEC, 0)`,
+  bound, **never connected** (proto sends to whatever path validation
+  has settled on, D21), blocking mode is proto's business once wrapped.
+  The socket options are `IPV6_V6ONLY` 0 and the destination option
+  above.
 - The advertised address (or none) and the bound port go to proto in
   `Start`, so proto can write them into the credential line, and the
   spawner checks the line carries exactly them (§3.4).
@@ -235,13 +251,11 @@ ssh ──stdin──► launcher                       spawner                p
   login started sends the spawner `Reached` (0x48) before the
   `ClientLine` (§2.6). `Reached` holds the advertised address of the
   launcher's own `SSH_CONNECTION`, by the rules above. A launcher with no
-  advertised address sends no `Reached`. The spawner then chooses the
-  address for the credential line of this attach:
-  - If the socket is bound to the wildcard, it uses the address in
-    `Reached`. With no `Reached`, it uses the advertised address of the
-    start.
-  - If the socket is bound to an address, it uses that address. Replies
-    leave from it, so the client must send to it.
+  advertised address sends no `Reached`. The credential line of this
+  attach carries the address in `Reached`. With no `Reached`, it carries
+  the advertised address of the start. The socket listens on every
+  address and answers from the one each datagram came to, so any address
+  that the host was reached at is good.
 
   Thus a session that started without ssh (a local terminal, `moseygui`)
   gives an attach over ssh an address. When that address is usable to
@@ -2072,7 +2086,7 @@ is its threads of control and the ordering rules the IPC imposes:
 | name | value | where | provenance |
 |---|---|---|---|
 | UDP port range | 60000–61000 | spawner | [mosh(1)] |
-| bind address | `SSH_CONNECTION` server address | spawner | [mosh(1), `--bind-server=ssh`] |
+| bind address | the wildcard; each reply from the datagram's destination | spawner | [D: Dan, 2026-12-13] |
 | `MaxMessage` | 65536 B | ipc | [derived: < `wmem_default` 212992] |
 | `MaxOutput` | 16384 B | ipc | [derived] |
 | `MaxReplies` | 4096 B | ipc | [derived from S2] |
@@ -2335,8 +2349,7 @@ and record in `architecture.md`:
 1. **Roles.** `internal/app/server.go`: `--serve` becomes the launcher and a
    new `--serve=spawner` role is the spawner (§1.1). `server.Spawner.Run`
    becomes the launcher's main; the spawner's main is new (for example
-   `server.RunSpawner(ctx, ipcFD)`), and `Spawner` gains `BindAddr` for
-   tests.
+   `server.RunSpawner(ctx, ipcFD)`).
 2. **ipc messages.** `Start` gains `Flags`, `Addr` and `Port`; new
    `EmuLink{Generation, Reason, Status, Conn *os.File}`, `ShellExit`,
    `EmuPaused{Seconds}`, `KillEmu`, `Init{Cols, Rows, ScrollbackCells, Foreground,

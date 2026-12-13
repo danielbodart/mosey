@@ -37,8 +37,9 @@ func (s SSH) checkLocal() error {
 }
 
 // localHost is where a local client sends UDP when the server names no
-// address (§2.2, §7.2): a spawner started with no SSH_CONNECTION binds the
-// wildcard and advertises nothing, and loopback reaches the wildcard.
+// address (§2.2, §7.2): a spawner started with no SSH_CONNECTION
+// advertises nothing, and every spawner binds the wildcard, which loopback
+// reaches.
 const localHost = "127.0.0.1"
 
 // LocalConfig stands in for the ssh config when there is no ssh (§2.2):

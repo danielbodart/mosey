@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/netip"
+	"strings"
 
 	"github.com/danielbodart/mosey/internal/userenv"
 )
@@ -23,8 +24,10 @@ type Env struct {
 	Login userenv.Login
 	// Path is PATH, which hopDir reads for a mosey of the host's own.
 	Path userenv.SearchPath
-	// Reached is where the client's ssh reached this host.
-	Reached Reached
+	// Reached is the address the client's ssh reached this host at, which
+	// a credential line tells the client to send to; the zero Addr for
+	// none (server.md §2.2).
+	Reached netip.Addr
 	// UID is this user's id, as main read it. It names the sessions
 	// directory (sessionsDir) and finds the passwd entry (shellAndHome).
 	UID int
@@ -42,16 +45,24 @@ func ParseEnv(e userenv.Environ, uid int) Env {
 	}
 }
 
-// Reached is the address the client is told to send to and the one the
-// spawner's socket binds, from SSH_CONNECTION (server.md §2.2). Either
-// may be the zero Addr: advertise none, or bind the wildcard.
-type Reached struct {
-	Advertise, Bind netip.Addr
-}
-
-// ParseReached is the Reached that sshConnection, SSH_CONNECTION's
-// "client port server port", gives (addresses).
-func ParseReached(sshConnection string) Reached {
-	a, b := addresses(sshConnection)
-	return Reached{Advertise: a, Bind: b}
+// ParseReached is the address the client is told to send to, from
+// sshConnection, SSH_CONNECTION's "client port server port" (server.md
+// §2.2, bootstrap.md §4.4): the address the client's ssh reached,
+// unmapped and with no zone. Loopback (ssh through a forward or tunnel)
+// and link-local addresses are advertised too. One no client could have
+// reached is not: the zero Addr.
+func ParseReached(sshConnection string) netip.Addr {
+	f := strings.Fields(sshConnection)
+	if len(f) != 4 {
+		return netip.Addr{}
+	}
+	a, err := netip.ParseAddr(f[2])
+	if err != nil {
+		return netip.Addr{}
+	}
+	a = a.Unmap().WithZone("")
+	if a.IsUnspecified() || a.IsMulticast() || a == netip.AddrFrom4([4]byte{255, 255, 255, 255}) {
+		return netip.Addr{}
+	}
+	return a
 }

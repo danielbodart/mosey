@@ -66,11 +66,17 @@ func fakeServe(role string) int {
 	switch role {
 	case "spawner":
 		self, _ := os.Executable()
+		env := ParseEnv(e, os.Getuid())
+		if !env.Reached.IsValid() {
+			// A start with no SSH_CONNECTION advertises no address, and
+			// the test client would resolve the host's name: give it
+			// the loopback that every test client is on.
+			env.Reached = netip.MustParseAddr("127.0.0.1")
+		}
 		err = RunSpawner(ctx, os.NewFile(3, "ipc"), SpawnerConfig{
 			Self:     startup.Process{Path: self},
 			Version:  fakeVersion,
-			BindAddr: netip.MustParseAddr("127.0.0.1"),
-			Env:      ParseEnv(e, os.Getuid()),
+			Env:      env,
 			sessions: testSessionsDir(userenv.ParseDirs(e)),
 		})
 	case "emu":
@@ -360,10 +366,10 @@ func TestAnExitQueuedBehindProtosExitIsNotLost(t *testing.T) {
 	}
 }
 
-// A resume's line carries the address this attach's ssh reached only
-// when the socket is bound to the wildcard; else the session's own
+// A resume's line carries the address this attach's ssh reached, if it
+// gave one; else the session's own. Every socket listens on every address
 // (server.md §2.2) [D: Dan, 2026-12-13].
-func TestAnAttachsAddressReplacesTheStartsOnlyOnAWildcardSocket(t *testing.T) {
+func TestAnAttachsAddressReplacesTheStartsWheneverItHasOne(t *testing.T) {
 	var (
 		none     netip.Addr
 		start    = netip.MustParseAddr("10.0.0.2")
@@ -371,18 +377,16 @@ func TestAnAttachsAddressReplacesTheStartsOnlyOnAWildcardSocket(t *testing.T) {
 		loopback = netip.MustParseAddr("127.0.0.1")
 		linkLoc  = netip.MustParseAddr("fe80::1")
 	)
-	for name, c := range map[string]struct{ bound, started, reached, want netip.Addr }{
-		"wildcard, an attach address":            {none, none, lan, lan},
-		"wildcard, a loopback start, an attach":  {none, loopback, lan, lan},
-		"wildcard, a loopback attach address":    {none, none, loopback, loopback},
-		"wildcard, a link-local attach address":  {none, start, linkLoc, linkLoc},
-		"wildcard, no attach address":            {none, start, none, start},
-		"wildcard, nothing at all":               {none, none, none, none},
-		"bound to an address, an attach address": {start, start, lan, start},
-		"bound to an address, no attach address": {start, start, none, start},
-		"bound to an address, a loopback attach": {start, start, loopback, start},
+	for name, c := range map[string]struct{ started, reached, want netip.Addr }{
+		"an attach address after a start with none": {none, lan, lan},
+		"an attach address after a loopback start":  {loopback, lan, lan},
+		"a loopback attach address":                 {none, loopback, loopback},
+		"a link-local attach address":               {start, linkLoc, linkLoc},
+		"an attach address after a start with one":  {start, lan, lan},
+		"no attach address":                         {start, none, start},
+		"nothing at all":                            {none, none, none},
 	} {
-		if got := attachAddr(c.bound, c.started, c.reached); got != c.want {
+		if got := attachAddr(c.started, c.reached); got != c.want {
 			t.Errorf("%s: %v, want %v", name, got, c.want)
 		}
 	}

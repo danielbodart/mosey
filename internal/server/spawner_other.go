@@ -5,7 +5,6 @@ package server
 import (
 	"context"
 	"errors"
-	"net/netip"
 	"os"
 
 	"github.com/danielbodart/mosey/internal/startup"
@@ -20,7 +19,6 @@ type SpawnerConfig struct {
 	Self                startup.Process
 	Version             string
 	FirstPort, LastPort uint16
-	BindAddr            netip.Addr
 	Env                 Env
 	LogDir              string
 }

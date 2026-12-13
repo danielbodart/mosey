@@ -23,7 +23,7 @@ func TestParseEnvTakesEachPartOnce(t *testing.T) {
 	if !slices.Equal(e.Path, userenv.SearchPath{"/a", "/b"}) {
 		t.Errorf("path %q", e.Path)
 	}
-	if want := netip.MustParseAddr("10.0.0.2"); e.Reached != (Reached{Advertise: want, Bind: want}) {
+	if want := netip.MustParseAddr("10.0.0.2"); e.Reached != want {
 		t.Errorf("reached %+v", e.Reached)
 	}
 	if e.Environ.Get("USER") != "u" {
@@ -34,8 +34,7 @@ func TestParseEnvTakesEachPartOnce(t *testing.T) {
 // FuzzParseReached agrees with a reference reading of SSH_CONNECTION
 // (server.md §2.2): the third of exactly four fields, if it is an address
 // a client could have reached, is advertised, unmapped and with no zone;
-// it is bound too unless it is loopback or link-local; anything else is
-// neither advertised nor bound.
+// anything else is not.
 func FuzzParseReached(f *testing.F) {
 	for _, s := range []string{
 		"10.0.0.1 50000 10.0.0.2 22", "::ffff:10.0.0.1 50000 ::ffff:10.0.0.2 22",
@@ -46,16 +45,12 @@ func FuzzParseReached(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, s string) {
 		got := ParseReached(s)
-		var want Reached
+		var want netip.Addr
 		if fields := strings.Fields(s); len(fields) == 4 {
 			if a, err := netip.ParseAddr(fields[2]); err == nil {
 				a = a.Unmap().WithZone("")
-				switch {
-				case a.IsUnspecified() || a.IsMulticast() || a == netip.MustParseAddr("255.255.255.255"):
-				case a.IsLoopback() || a.IsLinkLocalUnicast():
-					want.Advertise = a
-				default:
-					want.Advertise, want.Bind = a, a
+				if !a.IsUnspecified() && !a.IsMulticast() && a != netip.MustParseAddr("255.255.255.255") {
+					want = a
 				}
 			}
 		}

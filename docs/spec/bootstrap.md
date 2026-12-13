@@ -371,10 +371,11 @@ two results:
 - The launcher gets the environment of the client, minus `SSH_CONNECTION`,
   `SSH_CLIENT`, `SSH_TTY` and `SSH_AUTH_SOCK`. This is not an ssh login,
   even when the client itself runs inside one.
-  - With no `SSH_CONNECTION`, the spawner advertises no address and binds
-    the wildcard (`server.md` §2.2). Thus a client from a different
-    network can still reach a session that started here. An attach over
-    ssh gets the address that its own ssh reached (`server.md` §2.2).
+  - With no `SSH_CONNECTION`, the spawner advertises no address. Its
+    socket listens on every address, as always (`server.md` §2.2). Thus
+    a client from a different network can still reach a session that
+    started here. An attach over ssh gets the address that its own ssh
+    reached (`server.md` §2.2).
   - The local client finds the session on `127.0.0.1` (the fallback of
     §7.2). Loopback is allowed because the destination is loopback.
   - A session that started over ssh advertises the address that the
@@ -656,20 +657,20 @@ down (`server.md` §2.4).
 
 **Bind address.** The spawner binds UDP in 60000–61000 [mosh-man: the
 documented range, so firewall rules written for Mosh admit mosey]. It
-binds on the server address from `SSH_CONNECTION` when there is one. On a
-multi-homed host, replies then leave from the address that the client
-sends to. Otherwise it binds the wildcard address (`server.md` §2.2).
-On a resume, a spawner bound to the wildcard advertises the address that
-the ssh of that attach reached. A spawner bound to an address keeps it
-(`server.md` §2.2 "Address on an attach").
+always binds the wildcard address, and each reply leaves from the
+address that the client's datagram came to (`server.md` §2.2)
+[D: Dan, 2026-12-13]. Thus a multi-homed host answers from the address
+the client sends to, and a client can reach the session at any address
+of the host. The spawner advertises the server address from
+`SSH_CONNECTION` when there is one. On a resume, it advertises the
+address that the ssh of that attach reached (`server.md` §2.2 "Address
+on an attach").
 
-**Requirement on `server.md` §2.2:** when that address is loopback, the
-spawner advertises it but binds the wildcard. It already does this for
-link-local. SSH reached over a local forward or tunnel shows a loopback
-`SSH_CONNECTION`. The client then falls back to `hostname` (§7.2), and a
-socket bound to 127.0.0.1 never sees its packets. In the same way, the
-spawner advertises no address (`addr` absent), never an address that the
-client must refuse (§6.3: unspecified, multicast, limited broadcast).
+SSH reached over a local forward or tunnel shows a loopback
+`SSH_CONNECTION`. The spawner advertises it, and the client then falls
+back to `hostname` (§7.2), which the wildcard socket hears. The spawner
+advertises no address (`addr` absent) where it would be one the client
+must refuse (§6.3: unspecified, multicast, limited broadcast).
 
 ### 4.5 A session nobody connects to
 
@@ -1663,7 +1664,7 @@ ipv4 / ipv6   ; netip.Addr.String() form, no zone, never 4-in-6;
 
 | Field | Meaning |
 |---|---|
-| `addr` | the server's address as SSH reached it. This is the third field of `SSH_CONNECTION`, parsed with `netip.ParseAddr`, unmapped (`Unmap`), with any zone dropped. It is absent if there is no `SSH_CONNECTION`, if that does not parse as four fields, or if the grammar forbids the address. At a start, the spawner sets it from its own environment. On a resume, a spawner bound to the wildcard sets it from the `SSH_CONNECTION` of the resume's launcher (`server.md` §2.2). proto must copy it exactly (§4.4 step 3) |
+| `addr` | the server's address as SSH reached it. This is the third field of `SSH_CONNECTION`, parsed with `netip.ParseAddr`, unmapped (`Unmap`), with any zone dropped. It is absent if there is no `SSH_CONNECTION`, if that does not parse as four fields, or if the grammar forbids the address. At a start, the spawner sets it from its own environment. On a resume, the spawner sets it from the `SSH_CONNECTION` of the resume's launcher, if it has one (`server.md` §2.2). proto must copy it exactly (§4.4 step 3) |
 | `port` | the UDP port that the spawner bound. This value is also the spawner's, and it is checked |
 | `name` | the session's name (D8 R2): the name that the user gave with `-s`, or the name that the launcher generated. The client shows it and keeps it, in memory only, for R3. Its grammar is letters, digits and `-_.`, so it is safe to print as it is |
 | `existing` | present only in answer to a ClientLine with a `cmd`. It means that the line took a session that was already running and was not started with that `cmd`, so the command was not run. This occurs with `name:NAME` only, because `auto` takes only a session started with the same `cmd` (§9.2.3). The client says so |
@@ -1865,8 +1866,8 @@ The **destination is loopback** when every address that `hostname`
 resolves to is loopback (`localhost`, `127.0.0.1`, `::1`, the test
 harnesses). Thus the client uses a loopback `addr` when the user really
 did ssh to their own host. Otherwise it skips the `addr` and uses
-`hostname`. server.md binds the wildcard for a loopback `SSH_CONNECTION`
-(§4.4), so this fallback is reachable.
+`hostname`. The spawner always binds the wildcard (§4.4), so this
+fallback is reachable.
 
 A refused `addr` that is not a grammar violation (rows 4–5) is not fatal
 by itself. The client logs it (warn) and continues to `hostname`. A

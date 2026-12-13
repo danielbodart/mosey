@@ -27,6 +27,7 @@ import (
 	"github.com/danielbodart/mosey/internal/pty"
 	"github.com/danielbodart/mosey/internal/screen"
 	"github.com/danielbodart/mosey/internal/startup"
+	"github.com/danielbodart/mosey/internal/transport"
 	"github.com/danielbodart/mosey/internal/userenv"
 )
 
@@ -56,9 +57,6 @@ type SpawnerConfig struct {
 	// FirstPort and LastPort are the UDP port range; zero for both is
 	// the package's FirstPort and LastPort.
 	FirstPort, LastPort uint16
-	// BindAddr, if valid, is bound and advertised instead of what
-	// SSH_CONNECTION says, for tests.
-	BindAddr netip.Addr
 	// Env is what the spawner took from its environment, sshd's, which
 	// app parsed once from what main read.
 	Env Env
@@ -138,11 +136,9 @@ type spawner struct {
 	// spoke closes when proto says the shell has written its first
 	// output (ipc.FirstOutput), for typeInto.
 	spoke chan struct{}
-	// advertised is the address the start's credential line carries, and
-	// bound the one the UDP socket is bound to, the zero Addr for the
-	// wildcard. A resume's line carries attachAddr's choice.
+	// advertised is the address the start's credential line carries, the
+	// zero Addr for none. A resume's line carries attachAddr's choice.
 	advertised netip.Addr
-	bound      netip.Addr
 	port       uint16
 	master     *os.File
 	// sessionScope is the unit the spawner moved itself into, or "" if
@@ -260,12 +256,12 @@ type resumeRequest struct {
 }
 
 // attachAddr is the address a resume's credential line carries (server.md
-// §2.2): the address this attach's ssh reached, reached, when the socket
-// is bound to the wildcard (bound is the zero Addr) and the attach gave
-// one; else started, the session's own. A socket bound to an address
-// keeps it, since replies leave from it [D: Dan, 2026-12-13].
-func attachAddr(bound, started, reached netip.Addr) netip.Addr {
-	if bound.IsValid() || !reached.IsValid() {
+// §2.2): the address this attach's ssh reached, reached, if it gave one;
+// else started, the session's own. The socket listens on every address
+// and answers from the one each datagram came to, so any address the
+// host was reached at will do [D: Dan, 2026-12-13].
+func attachAddr(started, reached netip.Addr) netip.Addr {
+	if !reached.IsValid() {
 		return started
 	}
 	return reached
@@ -348,19 +344,16 @@ func (s *spawner) bootstrap(ctx context.Context) error {
 	// in the session's own scope (§2.1 step 4.2).
 	s.joinSessionScope()
 
-	// The address the client's ssh reached is advertised and, unless it
-	// is loopback or link-local, bound (server.md §2.2).
-	s.advertised, s.bound = s.cfg.Env.Reached.Advertise, s.cfg.Env.Reached.Bind
-	if s.cfg.BindAddr.IsValid() {
-		s.advertised, s.bound = s.cfg.BindAddr, s.cfg.BindAddr
-	}
-	udp, port, err := bindUDP(s.bound, s.cfg.FirstPort, s.cfg.LastPort)
+	// The address the client's ssh reached is advertised; the socket
+	// listens on every address (server.md §2.2).
+	s.advertised = s.cfg.Env.Reached
+	udp, port, err := bindUDP(s.cfg.FirstPort, s.cfg.LastPort)
 	if err != nil {
 		return err
 	}
 	defer udp.Close()
 	s.port = port
-	s.log.Info("bound", "advertised", s.advertised, "bind", s.bound, "port", port)
+	s.log.Info("bound", "advertised", s.advertised, "port", port)
 	if s.jump {
 		return s.bootstrapJump(ctx, cl, cols, rows, udp)
 	}
@@ -982,7 +975,7 @@ func (s *spawner) supervise(ctx context.Context) error {
 		case ev := <-s.forwards.events:
 			s.forwardEvent(ev)
 		case r := <-s.resumes:
-			r.addr = attachAddr(s.bound, s.advertised, r.reached)
+			r.addr = attachAddr(s.advertised, r.reached)
 			s.log.Info("resume", "reached", r.reached, "advertised", r.addr)
 			if err := s.ctl.Send(ipc.Resume{ClientPublic: r.public, Addr: r.addr, Colors: colorsToIPC(r.colors), ClientHost: r.host}); err != nil {
 				s.log.Warn("forwarding a resume to proto", "err", err)
@@ -1263,26 +1256,21 @@ func (s *starter) run(f func() error) error {
 	return <-done
 }
 
-// bindUDP binds the session's socket at addr, or the wildcard, on the
-// first free port in [first, last], trying each in order: EADDRINUSE moves
-// on, anything else stops. Sequential is enough: a credential is needed to
+// bindUDP binds the session's socket at the wildcard on the first free
+// port in [first, last], trying each in order: EADDRINUSE moves on,
+// anything else stops. Sequential is enough: a credential is needed to
 // talk to the port, so its predictability costs nothing (server.md §2.2).
-// It is never connected: proto sends to whatever path validation settles
-// on (D21).
-func bindUDP(addr netip.Addr, first, last uint16) (*os.File, uint16, error) {
+// It listens on every address of the host, so an attach that reached it by
+// another route can use it, and the kernel says which address each
+// datagram came to, which proto answers from (transport.ReportDestinations)
+// [D: Dan, 2026-12-13]. It is never connected: proto sends to whatever
+// path validation settles on (D21).
+func bindUDP(first, last uint16) (*os.File, uint16, error) {
 	family, sa := unix.AF_INET6, func(port int) unix.Sockaddr {
 		return &unix.SockaddrInet6{Port: port}
 	}
-	switch {
-	case addr.Is4():
-		family, sa = unix.AF_INET, func(port int) unix.Sockaddr {
-			return &unix.SockaddrInet4{Port: port, Addr: addr.As4()}
-		}
-	case addr.Is6():
-		sa = func(port int) unix.Sockaddr { return &unix.SockaddrInet6{Port: port, Addr: addr.As16()} }
-	}
 	fd, err := socket(family, unix.SOCK_DGRAM, false)
-	if err != nil && !addr.IsValid() {
+	if err != nil {
 		// A host without IPv6: the IPv4 wildcard.
 		family, sa = unix.AF_INET, func(port int) unix.Sockaddr { return &unix.SockaddrInet4{Port: port} }
 		fd, err = socket(family, unix.SOCK_DGRAM, false)
@@ -1290,12 +1278,17 @@ func bindUDP(addr netip.Addr, first, last uint16) (*os.File, uint16, error) {
 	if err != nil {
 		return nil, 0, fmt.Errorf("making the UDP socket: %w", err)
 	}
-	if family == unix.AF_INET6 && !addr.IsValid() {
+	if family == unix.AF_INET6 {
 		// The wildcard is dual-stack, whatever the host's default.
 		if err := unix.SetsockoptInt(fd, unix.IPPROTO_IPV6, unix.IPV6_V6ONLY, 0); err != nil {
 			unix.Close(fd)
 			return nil, 0, fmt.Errorf("making the UDP socket dual-stack: %w", err)
 		}
+	}
+	// Here, not in proto, whose sandbox has no setsockopt (§6.3).
+	if err := transport.ReportDestinations(fd, family == unix.AF_INET6); err != nil {
+		unix.Close(fd)
+		return nil, 0, fmt.Errorf("asking for each datagram's destination address: %w", err)
 	}
 	for port := int(first); port <= int(last); port++ {
 		err := unix.Bind(fd, sa(port))

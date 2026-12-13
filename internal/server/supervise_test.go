@@ -276,29 +276,27 @@ func TestShellGetsTheServersVTEVersionWhateverTheClientSends(t *testing.T) {
 	}
 }
 
-// The address advertised and bound (server.md §2.2, bootstrap.md §2.2):
-// the one SSH reached, bound, unless it is loopback or link-local, which
-// are advertised with the wildcard bound; none at all without a usable
-// SSH_CONNECTION.
+// The address advertised (server.md §2.2, bootstrap.md §2.2): the one
+// SSH reached, loopback and link-local included; none at all without a
+// usable SSH_CONNECTION. The socket listens on every address, so nothing
+// is bound.
 func TestTheAddressComesFromSSHConnection(t *testing.T) {
 	for _, c := range []struct {
-		conn            string
-		advertise, bind string
+		conn, advertise string
 	}{
-		{"10.0.0.1 50000 10.0.0.2 22", "10.0.0.2", "10.0.0.2"},
-		{"2001:db8::1 50000 2001:db8::2 22", "2001:db8::2", "2001:db8::2"},
-		{"::ffff:10.0.0.1 50000 ::ffff:10.0.0.2 22", "10.0.0.2", "10.0.0.2"},
-		{"127.0.0.1 50000 127.0.0.1 22", "127.0.0.1", ""},
-		{"fe80::1%eth0 50000 fe80::2%eth0 22", "fe80::2", ""},
-		{"", "", ""},
-		{"10.0.0.1 50000 10.0.0.2", "", ""},
-		{"10.0.0.1 50000 not-an-address 22", "", ""},
-		{"10.0.0.1 50000 0.0.0.0 22", "", ""},
-		{"10.0.0.1 50000 224.0.0.1 22", "", ""},
+		{"10.0.0.1 50000 10.0.0.2 22", "10.0.0.2"},
+		{"2001:db8::1 50000 2001:db8::2 22", "2001:db8::2"},
+		{"::ffff:10.0.0.1 50000 ::ffff:10.0.0.2 22", "10.0.0.2"},
+		{"127.0.0.1 50000 127.0.0.1 22", "127.0.0.1"},
+		{"fe80::1%eth0 50000 fe80::2%eth0 22", "fe80::2"},
+		{"", ""},
+		{"10.0.0.1 50000 10.0.0.2", ""},
+		{"10.0.0.1 50000 not-an-address 22", ""},
+		{"10.0.0.1 50000 0.0.0.0 22", ""},
+		{"10.0.0.1 50000 224.0.0.1 22", ""},
 	} {
-		adv, bind := addresses(c.conn)
-		if s(adv) != c.advertise || s(bind) != c.bind {
-			t.Errorf("addresses(%q) = %v, %v; want %q, %q", c.conn, adv, bind, c.advertise, c.bind)
+		if adv := ParseReached(c.conn); s(adv) != c.advertise {
+			t.Errorf("ParseReached(%q) = %v; want %q", c.conn, adv, c.advertise)
 		}
 	}
 }

@@ -216,32 +216,6 @@ func installersRulesHold(home string) bool {
 	return true
 }
 
-// addresses decides, from SSH_CONNECTION ("client port server port"), the
-// address the client is told to send to and the one the socket binds
-// (server.md §2.2, bootstrap.md §4.4): the address the client's ssh reached,
-// bound so replies leave from it on a multihomed host (Mosh's
-// --bind-server=ssh). A loopback address (ssh through a forward or tunnel)
-// or a link-local one (no zone to bind with) is advertised but the wildcard
-// bound; one no client could have reached is not advertised at all.
-func addresses(sshConnection string) (advertise, bind netip.Addr) {
-	f := strings.Fields(sshConnection)
-	if len(f) != 4 {
-		return netip.Addr{}, netip.Addr{}
-	}
-	a, err := netip.ParseAddr(f[2])
-	if err != nil {
-		return netip.Addr{}, netip.Addr{}
-	}
-	a = a.Unmap().WithZone("")
-	if a.IsUnspecified() || a.IsMulticast() || a == netip.AddrFrom4([4]byte{255, 255, 255, 255}) {
-		return netip.Addr{}, netip.Addr{}
-	}
-	if a.IsLoopback() || a.IsLinkLocalUnicast() {
-		return a, netip.Addr{}
-	}
-	return a, a
-}
-
 // checkCredential is the spawner's check of proto's Credential (server.md
 // §3.4): the line must parse, carry exactly the address, port and name
 // the spawner itself owns, and re-marshal to the same bytes, so what

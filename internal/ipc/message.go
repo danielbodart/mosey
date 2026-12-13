@@ -253,8 +253,7 @@ type Resume struct {
 	ClientPublic []byte
 	// Addr is the address the credential line must carry, or the zero
 	// Addr for none (the line's "-"): the address this attach's ssh
-	// reached when the spawner's socket is bound to the wildcard, else
-	// the session's own (server.md §2.2).
+	// reached if it gave one, else the session's own (server.md §2.2).
 	Addr netip.Addr
 	// Colors are the resuming client's (G7). Proto gives them to emu only
 	// when a client connects with the credential it mints (server.md

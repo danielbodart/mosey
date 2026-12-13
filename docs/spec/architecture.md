@@ -36,7 +36,7 @@ decision wins.
 | `internal/wire` | The size limits every layer is built to (D5), and the padding rule SSP and channel frames share (O12: `PadFloor`, `Padme`, `PaddedLen`) | everywhere | **crypto-transport** | `wire.go`, `pad.go` |
 | `internal/replay` | RFC 6479 anti-replay window, check and commit separate | proto, client | **crypto-transport** | `replay.go` |
 | `internal/handshake` | B3 handshake, one-shot X-Wing keys, credential store, hello, hybrid rekey (D20) | proto, client | **crypto-transport** | `doc.go`, `key.go`, `credential.go`, `hello.go`, `handshake.go`, `rekey.go` |
-| `internal/transport` | Sealed frames over UDP: handshake driving, AEAD, replay, rekey with split INIT, path validation and anti-amplification (D21), exclusive attach (D26) | proto, client | **crypto-transport** | `doc.go`, `frame.go`, `transport.go` (`End` and the END frame added at integration) |
+| `internal/transport` | Sealed frames over UDP: handshake driving, AEAD, replay, rekey with split INIT, path validation and anti-amplification (D21), exclusive attach (D26), replies from the address each datagram came to (`transport.md` §7.3) | proto, client; spawner (`ReportDestinations`) | **crypto-transport** | `doc.go`, `frame.go`, `transport.go` (`End` and the END frame added at integration), `pktinfo_unix.go`, `pktinfo_other.go` |
 | `internal/ssp` | Generic State Synchronization Protocol: `State[S]`, `Endpoint`, D11 timing, fragmentation, compression (D24), and the chaff grid that the SSP channels of one connection share (`ssp.md` §9.1, `ui.md` §3.3) | proto, client | **ssp** | `doc.go`, `ssp.go`, `endpoint.go`, `grid.go` |
 | `internal/channel` | Reliable, flow-controlled byte streams multiplexed over `transport.KindChannel` frames (D15; `agent.md` §5) | proto, client | **agent** | `doc.go`, `frame.go`, `mux.go`, `stream.go` |
 | `internal/agent` | The session-bind, its known_hosts pin, the replay, and the relay (D25; `agent.md` §2–§3) | client, proto | **agent** | `doc.go`, `bind.go`, `pin.go`, `relay.go` |
@@ -173,7 +173,8 @@ line to ssh's stdout and exits, which lets ssh exit.
 ```
 
 - **spawner** (`server.RunSpawner`) parses the `ClientLine` again, binds a
-  UDP port in 60000–61000, opens the pty at the client's size, starts
+  UDP port in 60000–61000 on the wildcard, with the destination of each
+  datagram reported (`server.md` §2.2), opens the pty at the client's size, starts
   proto and emu, sends proto `ipc.Start` with the socket and the pty
   master, starts the login shell once proto's `ipc.Credential` line is
   in, and hands that line to the launcher (`ipc.Ready`). It never reads the

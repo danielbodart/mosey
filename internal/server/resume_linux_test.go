@@ -114,13 +114,12 @@ func startStubSession(t *testing.T, sid [16]byte) *stubSession {
 // credential's TTL).
 func startStubSessionWith(t *testing.T, sid [16]byte, cfg SpawnerConfig, hold time.Duration) *stubSession {
 	t.Helper()
-	return startStubSessionAt(t, sid, cfg, hold, stubAddr, netip.Addr{})
+	return startStubSessionAt(t, sid, cfg, hold, stubAddr)
 }
 
 // startStubSessionAt is startStubSessionWith with the address the start
-// advertised and the one the socket is bound to, the zero Addr for the
-// wildcard (server.md §2.2).
-func startStubSessionAt(t *testing.T, sid [16]byte, cfg SpawnerConfig, hold time.Duration, advertised, bound netip.Addr) *stubSession {
+// advertised, the zero Addr for none (server.md §2.2).
+func startStubSessionAt(t *testing.T, sid [16]byte, cfg SpawnerConfig, hold time.Duration, advertised netip.Addr) *stubSession {
 	t.Helper()
 	if cfg.IdleTimeout == 0 {
 		cfg.IdleTimeout = IdleTimeout
@@ -167,7 +166,7 @@ func startStubSessionAt(t *testing.T, sid [16]byte, cfg SpawnerConfig, hold time
 	s := &spawner{
 		cfg: cfg, start: newStarter(),
 		log: slog.New(slog.NewTextHandler(log, nil)),
-		ctl: ctl, advertised: advertised, bound: bound, port: stubPort, master: master,
+		ctl: ctl, advertised: advertised, port: stubPort, master: master,
 		proto: proto, shell: shell, ready: true,
 		sid: sid, name: stubName, started: now, state: bootstrap.SessionNew, since: now,
 		resumes: make(chan resumeRequest), hangups: make(chan struct{}, 1),
@@ -742,13 +741,13 @@ var lanAddr = netip.MustParseAddr("192.168.1.20")
 
 const lanSSH = "192.168.1.5 50000 192.168.1.20 22"
 
-// resumeOver resumes a stub session whose start advertised advertised and
-// bound bound, from a launcher whose SSH_CONNECTION is sshConnection, and
-// returns the address the spawner asked proto to mint for and, once proto
-// answers with a line carrying lineAddr, what the launcher printed.
-func resumeOver(t *testing.T, sid [16]byte, advertised, bound netip.Addr, sshConnection string, lineAddr netip.Addr) (asked netip.Addr, ss *stubSession, want []byte, r launchResult) {
+// resumeOver resumes a stub session whose start advertised advertised,
+// from a launcher whose SSH_CONNECTION is sshConnection, and returns the
+// address the spawner asked proto to mint for and, once proto answers with
+// a line carrying lineAddr, what the launcher printed.
+func resumeOver(t *testing.T, sid [16]byte, advertised netip.Addr, sshConnection string, lineAddr netip.Addr) (asked netip.Addr, ss *stubSession, want []byte, r launchResult) {
 	t.Helper()
-	ss = startStubSessionAt(t, sid, SpawnerConfig{Version: stubVersion}, 0, advertised, bound)
+	ss = startStubSessionAt(t, sid, SpawnerConfig{Version: stubVersion}, 0, advertised)
 	ss.sshConnection = sshConnection
 	_, done := ss.launch(sid)
 	asked = ss.recvResume().Addr
@@ -760,12 +759,12 @@ func resumeOver(t *testing.T, sid [16]byte, advertised, bound netip.Addr, sshCon
 }
 
 // The phone's case (server.md §2.2): a session started with no ssh
-// advertises nothing and binds the wildcard; a later attach over ssh gets
-// a credential line with the address that attach's ssh reached, so the
-// client need not resolve the host name.
+// advertises nothing; a later attach over ssh gets a credential line with
+// the address that attach's ssh reached, so the client need not resolve
+// the host name.
 func TestAnAttachOverSSHAfterAStartWithoutSSHCarriesTheAddressThatSSHReached(t *testing.T) {
 	sid := [16]byte{0x5e, 0x10}
-	asked, ss, want, r := resumeOver(t, sid, netip.Addr{}, netip.Addr{}, lanSSH, lanAddr)
+	asked, ss, want, r := resumeOver(t, sid, netip.Addr{}, lanSSH, lanAddr)
 	if asked != lanAddr {
 		t.Errorf("proto was asked to mint for %v, not %v", asked, lanAddr)
 	}
@@ -774,26 +773,14 @@ func TestAnAttachOverSSHAfterAStartWithoutSSHCarriesTheAddressThatSSHReached(t *
 	}
 }
 
-// A session that started over a loopback ssh (a tunnel) binds the
-// wildcard too, so an attach over the LAN gets the LAN address.
-func TestAnAttachToAWildcardSocketCarriesItsOwnAddressNotTheStarts(t *testing.T) {
+// The socket listens on every address, so an attach over another route
+// (the LAN, a tunnel) gets the address its own ssh reached, not the
+// start's.
+func TestAnAttachCarriesTheAddressItsSSHReachedNotTheStarts(t *testing.T) {
 	sid := [16]byte{0x5e, 0x11}
-	asked, ss, want, r := resumeOver(t, sid, stubAddr, netip.Addr{}, lanSSH, lanAddr)
+	asked, ss, want, r := resumeOver(t, sid, stubAddr, lanSSH, lanAddr)
 	if asked != lanAddr {
 		t.Errorf("proto was asked to mint for %v, not %v", asked, lanAddr)
-	}
-	if r.err != nil || r.out != string(want) {
-		t.Fatalf("the launcher: %v, printed %q\nlog:\n%s", r.err, r.out, ss.log.String())
-	}
-}
-
-// A socket bound to an address keeps it: replies leave from it, so the
-// client must send to it, whatever this attach's ssh reached.
-func TestAnAttachToASocketBoundToAnAddressCarriesThatAddress(t *testing.T) {
-	sid := [16]byte{0x5e, 0x12}
-	asked, ss, want, r := resumeOver(t, sid, stubAddr, stubAddr, lanSSH, stubAddr)
-	if asked != stubAddr {
-		t.Errorf("proto was asked to mint for %v, not %v", asked, stubAddr)
 	}
 	if r.err != nil || r.out != string(want) {
 		t.Fatalf("the launcher: %v, printed %q\nlog:\n%s", r.err, r.out, ss.log.String())
@@ -805,7 +792,7 @@ func TestAnAttachToASocketBoundToAnAddressCarriesThatAddress(t *testing.T) {
 // attach, is a violation.
 func TestACredentialWithoutTheAttachsAddressKillsProto(t *testing.T) {
 	sid := [16]byte{0x5e, 0x13}
-	_, ss, _, r := resumeOver(t, sid, netip.Addr{}, netip.Addr{}, lanSSH, netip.Addr{})
+	_, ss, _, r := resumeOver(t, sid, netip.Addr{}, lanSSH, netip.Addr{})
 	if r.err == nil {
 		t.Errorf("the launcher printed %q", r.out)
 	}
@@ -818,7 +805,7 @@ func TestACredentialWithoutTheAttachsAddressKillsProto(t *testing.T) {
 // without: each line is checked against its own attach's choice.
 func TestAttachesWaitingTogetherAreEachCheckedAgainstTheirOwnAddress(t *testing.T) {
 	sid := [16]byte{0x5e, 0x14}
-	ss := startStubSessionAt(t, sid, SpawnerConfig{Version: stubVersion}, 0, netip.Addr{}, netip.Addr{})
+	ss := startStubSessionAt(t, sid, SpawnerConfig{Version: stubVersion}, 0, netip.Addr{})
 	ss.sshConnection = lanSSH
 	_, doneLAN := ss.launch(sid)
 	first := ss.recvResume()

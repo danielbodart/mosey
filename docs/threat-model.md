@@ -387,6 +387,25 @@ mosey follows RFC 9000 §8:
 5. The first transport packet validates the address that msg1 came from,
    because those keys depend on msg2, which went only there [S1 §1.5].
 
+**The port is open on every address of the host** [D: Dan, 2026-12-13].
+The spawner binds the wildcard, so an attach that reached the host by
+another route (a tunnel, another interface) can use the session
+(`server.md` §2.2). Before, the socket was bound to the address that ssh
+reached, and a T1 attacker on another network of the host could not
+reach the port. Now it can, so the rules of §4.1 and §4.2 hold on every
+interface:
+
+- Every datagram is authenticated before anything moves. One that fails
+  changes no state, whatever address it came to.
+- An address here is a path: the client's address and the server address
+  that its datagram came to (`transport.md` §7.3). Each reply leaves from
+  that server address. Only an authentic, newest packet can make a new
+  path the candidate, and only the candidate's answer makes it the peer
+  (items 1 to 4). Thus a forged or replayed packet to another address of
+  the host cannot change the source of the replies.
+- The anti-amplification limit of item 4 applies to each new path, so a
+  datagram to another address of the host draws at most 3x its bytes.
+
 Measured with the same attack: the victim got **54.8 kB for 18.5 kB sent
 (2.96x)**. The real client was not affected, and the server never
 switched [M S5 §6]. In S4's real-process red team, validation held the
