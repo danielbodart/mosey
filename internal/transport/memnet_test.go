@@ -181,13 +181,73 @@ func (s *memSock) rebind(addr string) {
 	s.n.socks[s.addr] = s
 }
 
+// memMultiSock is a server's socket bound to the wildcard on a host with
+// several addresses: it says which of them each datagram came to, and
+// sends from the one it is asked to, as a UDP socket does after
+// ReportDestinations (server.md §2.2).
+type memMultiSock struct{ *memSock }
+
+// listenMulti binds one socket at every address in addrs. The first is
+// where it sends from when asked for no address.
+func (n *memNet) listenMulti(addrs ...string) *memMultiSock {
+	s := n.listen(addrs[0])
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for _, a := range addrs[1:] {
+		n.socks[netip.MustParseAddrPort(a)] = s
+	}
+	return &memMultiSock{s}
+}
+
+func (s *memMultiSock) ReadFromLocal(b []byte) (int, netip.AddrPort, netip.Addr, error) {
+	select {
+	case p := <-s.in:
+		return copy(b, p.data), p.from, p.to.Addr(), nil
+	case <-s.closed:
+		return 0, netip.AddrPort{}, netip.Addr{}, net.ErrClosed
+	}
+}
+
+func (s *memMultiSock) WriteFromLocal(b []byte, to netip.AddrPort, from netip.Addr) (int, error) {
+	select {
+	case <-s.closed:
+		return 0, net.ErrClosed
+	default:
+	}
+	s.n.mu.Lock()
+	src := s.addr
+	delay := s.n.delay
+	s.n.mu.Unlock()
+	if from.IsValid() {
+		src = netip.AddrPortFrom(from, src.Port())
+	}
+	s.n.send(memPacket{from: src, to: to, data: bytes.Clone(b), delay: delay})
+	return len(b), nil
+}
+
 // --- A server and a client on a memNet ---
 
 var (
 	serverAddr = netip.MustParseAddrPort("192.0.2.1:60001")
 	clientAddr = netip.MustParseAddrPort("198.51.100.7:40000")
 	victimAddr = netip.MustParseAddrPort("203.0.113.66:9")
+	// serverAddr2 is another address of the server's host, on the same
+	// port: one more interface, or a tunnel's.
+	serverAddr2 = netip.MustParseAddrPort("10.9.0.1:60001")
 )
+
+// newMultiSetup is newSetup with the server's socket bound to the wildcard
+// of a host with the addresses serverAddr and serverAddr2.
+func newMultiSetup(t testing.TB, delay time.Duration) *setup {
+	n := newMemNet(delay)
+	s := &setup{t: t, net: n, creds: handshake.NewCredentials(nil), dial: serverAddr}
+	ms := n.listenMulti(serverAddr.String(), serverAddr2.String())
+	s.ssock = ms.memSock
+	s.l = Listen(ms, s.creds, nil)
+	s.session = must(handshake.NewSessionID())
+	t.Cleanup(func() { s.l.Close() })
+	return s
+}
 
 type setup struct {
 	t       testing.TB
@@ -196,6 +256,9 @@ type setup struct {
 	l       *Listener
 	ssock   *memSock
 	session [16]byte
+	// dial is the server address a client dials: serverAddr unless a
+	// test says otherwise.
+	dial netip.AddrPort
 	// host is the name the next credential minted says its client
 	// claimed (§8.3), "" for none.
 	host string
@@ -209,7 +272,7 @@ func newSetup(t testing.TB, delay time.Duration) *setup {
 // (ListenOffering): without the terminal, a jump server.
 func newSetupServing(t testing.TB, delay time.Duration, channels []handshake.ChannelType) *setup {
 	n := newMemNet(delay)
-	s := &setup{t: t, net: n, creds: handshake.NewCredentials(nil)}
+	s := &setup{t: t, net: n, creds: handshake.NewCredentials(nil), dial: serverAddr}
 	s.ssock = n.listen(serverAddr.String())
 	s.l = ListenOffering(s.ssock, s.creds, channels, nil)
 	s.session = must(handshake.NewSessionID())
@@ -254,7 +317,7 @@ func (s *setup) connectWith(addr string, offer Offer) (client, server *Conn, cso
 		}
 		accepted <- c
 	}()
-	client, err := DialWith(context.Background(), csock, serverAddr, cred, key, offer, nil)
+	client, err := DialWith(context.Background(), csock, s.dial, cred, key, offer, nil)
 	if err != nil {
 		s.t.Fatal(err)
 	}

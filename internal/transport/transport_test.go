@@ -123,7 +123,7 @@ func TestEveryTamperedByteOfADataPacketIsRefusedAndChangesNothing(t *testing.T) 
 				bad := bytes.Clone(captured)
 				bad[at] ^= flip
 				s.l.e.lock()
-				s.l.handle(bad, victimAddr)
+				s.l.handle(bad, path{remote: victimAddr})
 				s.l.e.unlock()
 				if after := snapshotConn(server); after != before {
 					t.Fatalf("byte %d ^ %#x changed the connection: %+v → %+v", at, flip, before, after)
@@ -132,7 +132,7 @@ func TestEveryTamperedByteOfADataPacketIsRefusedAndChangesNothing(t *testing.T) 
 		}
 		// The genuine packet, from the genuine address, still lands.
 		s.l.e.lock()
-		s.l.handle(captured, clientAddr)
+		s.l.handle(captured, path{remote: clientAddr})
 		s.l.e.unlock()
 		if got := string(recv(t, server)); got != "the genuine keystrokes" {
 			t.Errorf("got %q", got)
@@ -318,7 +318,7 @@ func TestAPacketToAReservedIndexIsDroppedAndChangesNothing(t *testing.T) {
 		before := snapshotConn(server)
 		drops := s.l.Stats().Dropped[UnknownIndex]
 		s.l.e.lock()
-		s.l.handle(pkt, clientAddr)
+		s.l.handle(pkt, path{remote: clientAddr})
 		s.l.e.unlock()
 		if snapshotConn(server) != before || s.l.Stats().Dropped[UnknownIndex] != drops+1 {
 			t.Error("a packet to a reserved index was not dropped as unknown")

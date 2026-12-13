@@ -1154,9 +1154,10 @@ root, and its guard would then ignore the initiator's real INIT for ever
 - The client sends every datagram to one address: the one from the
   credential line (or the user's override). It never changes it.
 - It uses an **unconnected** UDP socket and accepts msg2 and authentic data
-  packets from any source address. A multi-homed or NATed server may
-  answer from an address the client did not send to, and the
-  authentication, not the address, says who sent it. Junk from other
+  packets from any source address. A mosey server answers from the
+  address the client sent to (§7.3, "Paths and sources"), but a NAT in
+  front of it may not, and the authentication, not the address, says who
+  sent it. Junk from other
   sources costs a lookup at most.
 - It sends no PATH_CHALLENGE of its own in v1; the server does not roam.
 
@@ -1178,6 +1179,28 @@ whole UDP payloads.
 - **A validated address has no limit.**
 
 ### 7.3 The server's state machine (D21)
+
+**Paths and sources.** The server's socket is bound to the wildcard
+(`server.md` §2.2), so a client can reach it at any of the host's
+addresses. A *path* is the client's address and port together with the
+server address that the client's datagram was sent to: the 4-tuple, as
+in QUIC [RFC 9000 §9]. Below, "address" for `peer`, `cand`, `S`, `X`
+and `Z` means a path. The server sends every datagram on a path from
+that path's server address, so a reply leaves by the route the client
+chose, and the client's NAT and firewall let it in
+[D: Dan, 2026-12-13]. msg2 leaves from the address its msg1 came to; a
+challenge leaves from the address that the packet that made `cand` came
+to. The kernel gives the destination of each datagram (`IP_PKTINFO`,
+`IPV6_PKTINFO`), and a control message of the same kind gives the
+source of each reply (`transport.ReportDestinations`, `server.md` §2.2).
+Where the socket does not give it (the client's socket, a test network),
+the server address is none and the kernel chooses the source. If the
+kernel refuses the source (the address is gone), the datagram goes from
+the source that the kernel chooses. When a client's datagrams start to
+arrive at another server address from the same client address, that is a
+new path. The server challenges it from that address and moves to it
+only when the client answers, as for a roam. A move that keeps the
+client's address reports no `PeerChanged`.
 
 The server holds, per connection:
 

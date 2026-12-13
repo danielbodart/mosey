@@ -7,7 +7,6 @@ import (
 	"errors"
 	"log/slog"
 	"net"
-	"net/netip"
 	"slices"
 	"time"
 
@@ -40,14 +39,14 @@ type Listener struct {
 }
 
 // pending is the transport's half of a handshake.Pending: the epoch-0
-// keys, copied out of the handshake's hands, and the addresses its msg2 went
+// keys, copied out of the handshake's hands, and the paths its msg2 went
 // to with what each has been sent and has proved it sent (transport.md §3.8,
-// §7.2).
+// §7.2). msg2 leaves each from the address its msg1 came to.
 type pending struct {
 	p     *handshake.Pending
 	ks    *keyset
 	root  [32]byte
-	addrs map[netip.AddrPort]*budget
+	addrs map[path]*budget
 }
 
 type budget struct{ recv, sent int }
@@ -211,7 +210,7 @@ func (l *Listener) wakeHousekeeping() {
 	}
 }
 
-func (l *Listener) handle(pkt []byte, from netip.AddrPort) {
+func (l *Listener) handle(pkt []byte, from path) {
 	if len(pkt) == 0 || len(pkt) > maxDatagram {
 		l.e.drop(Malformed, from, "size")
 		return
@@ -229,7 +228,7 @@ func (l *Listener) handle(pkt []byte, from netip.AddrPort) {
 // handleMsg1 answers a msg1 (transport.md §3.8). Every check is the
 // responder's; the transport's part is the index it draws at step 8, the
 // address table and the anti-amplification budget.
-func (l *Listener) handleMsg1(pkt []byte, from netip.AddrPort) {
+func (l *Listener) handleMsg1(pkt []byte, from path) {
 	l.reserved = 0
 	msg2, p, err := l.resp.ReadMsg1(pkt)
 	l.collectErased()
@@ -239,7 +238,7 @@ func (l *Listener) handleMsg1(pkt []byte, from netip.AddrPort) {
 		}
 		if errors.Is(err, handshake.ErrIncompatible) {
 			// Only a PSK holder gets this far: a bug worth seeing.
-			l.e.log.Info("refused a handshake", "from", from, "err", err)
+			l.e.log.Info("refused a handshake", "from", from.String(), "err", err)
 		}
 		l.e.drop(reasonFor(err), from, "msg1")
 		return
@@ -260,11 +259,11 @@ func (l *Listener) handleMsg1(pkt []byte, from netip.AddrPort) {
 			// speaks another protocol, or its hello has a critical
 			// element this build does not know. Its confirmation is
 			// refused below.
-			l.e.log.Info("answered a client this server cannot serve", "from", from,
+			l.e.log.Info("answered a client this server cannot serve", "from", from.String(),
 				"client", p.Hello.Protocol, "server", handshake.ProtocolVersion)
 		}
 		pc = &pending{p: p, ks: newKeyset(&p.Keys, time.Now()), root: p.Keys.Root,
-			addrs: map[netip.AddrPort]*budget{}}
+			addrs: map[path]*budget{}}
 		p.Keys.Wipe()
 		l.e.table.set(pc.ks.local, pc)
 		l.pendings[p] = pc
@@ -290,7 +289,7 @@ func (l *Listener) handleMsg1(pkt []byte, from netip.AddrPort) {
 	l.e.send(msg2, from)
 }
 
-func (l *Listener) handleData(pkt []byte, from netip.AddrPort) {
+func (l *Listener) handleData(pkt []byte, from path) {
 	if len(pkt) < Overhead {
 		l.e.drop(Malformed, from, "short data packet")
 		return
@@ -317,7 +316,7 @@ func (l *Listener) handleData(pkt []byte, from netip.AddrPort) {
 // consumes the credential, sets up the connection's path, revokes the
 // session's other connections (D26), queues it for Accept, and then
 // handles the packet's frame like any other.
-func (l *Listener) confirm(pc *pending, pkt []byte, from netip.AddrPort) {
+func (l *Listener) confirm(pc *pending, pkt []byte, from path) {
 	plain, counter, why, ok := pc.ks.open(pkt)
 	if !ok {
 		l.e.drop(why, from, "confirmation")
@@ -369,11 +368,11 @@ func (l *Listener) confirm(pc *pending, pkt []byte, from netip.AddrPort) {
 	now := time.Now()
 	for other := range l.conns {
 		if other.sid == c.sid {
-			other.revoke(l, from, c.clientHost, now)
+			other.revoke(l, from.remote, c.clientHost, now)
 		}
 	}
 	l.conns[c] = struct{}{}
-	l.e.log.Info("a client connected", "from", from,
+	l.e.log.Info("a client connected", "from", from.String(),
 		"session", hex.EncodeToString(c.sid[:]), "credential", hex.EncodeToString(pc.p.CredentialID[:]))
 	l.accepted = append(l.accepted, c)
 	select {

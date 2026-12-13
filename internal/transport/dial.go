@@ -107,7 +107,7 @@ func DialWith(ctx context.Context, pc net.PacketConn, addr netip.AddrPort, cred 
 		done: make(chan struct{}),
 	}
 	hs := c.hs
-	e.send(hs.msg1, c.serverAddr)
+	e.send(hs.msg1, path{remote: c.serverAddr})
 	e.unlock()
 
 	go c.readLoop()
@@ -158,7 +158,7 @@ func (c *Conn) readLoop() {
 // handleClientDatagram routes one datagram on the client. It accepts msg2
 // and data from any source: the authentication, not the address, says who
 // sent it (transport.md §7.1).
-func (c *Conn) handleClientDatagram(pkt []byte, from netip.AddrPort) {
+func (c *Conn) handleClientDatagram(pkt []byte, from path) {
 	if c.closed {
 		return
 	}
@@ -189,7 +189,7 @@ func (c *Conn) handleClientDatagram(pkt []byte, from netip.AddrPort) {
 	}
 }
 
-func (hs *clientHandshake) onMsg2(c *Conn, pkt []byte, from netip.AddrPort) {
+func (hs *clientHandshake) onMsg2(c *Conn, pkt []byte, from path) {
 	if hs.accepted != nil && bytes.Equal(pkt, hs.accepted) {
 		return // the cached answer to a resend: nothing new
 	}
@@ -237,7 +237,7 @@ func (hs *clientHandshake) tick(c *Conn, now time.Time) {
 	}
 	hs.interval = min(2*hs.interval, handshakeCap)
 	hs.next = now.Add(hs.interval)
-	c.e.send(hs.msg1, c.serverAddr)
+	c.e.send(hs.msg1, path{remote: c.serverAddr})
 	if hs.established {
 		c.sendFrame(KindKeepalive, keepaliveAnswer)
 	}

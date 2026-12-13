@@ -133,12 +133,12 @@ func TestARefusedMsg1LeavesNoIndexBehind(t *testing.T) {
 		for at := range genuine {
 			bad := bytes.Clone(genuine)
 			bad[at] ^= 0x40
-			s.l.handle(bad, clientAddr)
+			s.l.handle(bad, path{remote: clientAddr})
 		}
 		if after := len(s.l.e.table.m); after != before {
 			t.Errorf("refused msg1s left %d indices behind", after-before)
 		}
-		s.l.handle(genuine, clientAddr)
+		s.l.handle(genuine, path{remote: clientAddr})
 		if after := len(s.l.e.table.m); after != before+1 {
 			t.Errorf("the genuine msg1 registered %d indices", after-before)
 		}
@@ -156,7 +156,7 @@ func TestAPendingGivenUpIsNeverRebuiltFromWipedKeys(t *testing.T) {
 		msg1 := must(handshake.ForgeMsg1(cred, key.PublicKey(), 7))
 		s.l.e.lock()
 		defer s.l.e.unlock()
-		s.l.handle(msg1, clientAddr)
+		s.l.handle(msg1, path{remote: clientAddr})
 		if len(s.l.pendings) != 1 {
 			t.Fatalf("%d pendings after msg1", len(s.l.pendings))
 		}
@@ -169,12 +169,12 @@ func TestAPendingGivenUpIsNeverRebuiltFromWipedKeys(t *testing.T) {
 		forged := make([]byte, Overhead+8)
 		forged[0] = TypeData
 		binary.LittleEndian.PutUint32(forged[1:], old.ks.local)
-		s.l.handle(forged, clientAddr)
+		s.l.handle(forged, path{remote: clientAddr})
 		if len(s.l.pendings) != 0 || !old.p.Erased() {
 			t.Fatalf("after MaxFailedOpens: %d pendings, the old erased %v", len(s.l.pendings), old.p.Erased())
 		}
 
-		s.l.handle(msg1, clientAddr)
+		s.l.handle(msg1, path{remote: clientAddr})
 		if len(s.l.pendings) != 1 {
 			t.Fatalf("%d pendings after the resend", len(s.l.pendings))
 		}
@@ -196,7 +196,7 @@ func TestAPendingWithWipedKeysIsDropped(t *testing.T) {
 		msg1 := must(handshake.ForgeMsg1(cred, key.PublicKey(), 7))
 		s.l.e.lock()
 		defer s.l.e.unlock()
-		s.l.handle(msg1, clientAddr)
+		s.l.handle(msg1, path{remote: clientAddr})
 		// The listener forgets its pending without telling the responder:
 		// the bug Evict closes.
 		for p, pc := range s.l.pendings {
@@ -204,7 +204,7 @@ func TestAPendingWithWipedKeysIsDropped(t *testing.T) {
 			delete(s.l.pendings, p)
 		}
 		before := len(s.l.e.table.m)
-		s.l.handle(msg1, clientAddr)
+		s.l.handle(msg1, path{remote: clientAddr})
 		if len(s.l.pendings) != 0 || len(s.l.e.table.m) != before {
 			t.Fatalf("a pending was rebuilt from wiped keys: %d pendings, %d indices", len(s.l.pendings), len(s.l.e.table.m)-before)
 		}
@@ -217,7 +217,7 @@ func TestTheIndexOfAPendingIsFreedWhenItsCredentialExpires(t *testing.T) {
 		cred, key := s.mint()
 		s.l.e.lock()
 		before := len(s.l.e.table.m)
-		s.l.handle(must(handshake.ForgeMsg1(cred, key.PublicKey(), 7)), clientAddr)
+		s.l.handle(must(handshake.ForgeMsg1(cred, key.PublicKey(), 7)), path{remote: clientAddr})
 		during := len(s.l.e.table.m)
 		s.l.e.unlock()
 		time.Sleep(handshake.CredentialTTL + 2*time.Second)

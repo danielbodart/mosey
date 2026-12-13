@@ -111,7 +111,7 @@ func FuzzReceive(f *testing.F) {
 			dropped := totalDrops(sd.s.l.e.drops.count)
 			queued, refusedDatagrams := len(sd.server.dgramq), sd.server.stats.DatagramRefused
 			queuedUI, refusedUI := len(sd.server.uiq), sd.server.stats.UIRefused
-			sd.s.l.handle(pkt, sd.from)
+			sd.s.l.handle(pkt, path{remote: sd.from})
 			refused := totalDrops(sd.s.l.e.drops.count) > dropped
 			after := snapshotLocked(sd.server)
 			queuedNow, refusedNow := len(sd.server.dgramq), sd.server.stats.DatagramRefused

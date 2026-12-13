@@ -301,7 +301,7 @@ func (c *Conn) Peer() netip.AddrPort {
 	c.e.lock()
 	defer c.e.unlock()
 	if c.server {
-		return c.peer
+		return c.peer.remote
 	}
 	return c.serverAddr
 }

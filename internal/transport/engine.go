@@ -31,7 +31,26 @@ type engine struct {
 
 type outgoing struct {
 	pkt []byte
-	to  netip.AddrPort
+	to  path
+}
+
+// path is where a datagram came from and which of this host's addresses
+// it was sent to: a path is the 4-tuple, as in QUIC [RFC 9000 §9]. The
+// server answers from the address the client sent to, so a reply leaves
+// by the route the client chose and passes the client's NAT and firewall
+// (server.md §2.2) [D: Dan, 2026-12-13]. local is the zero Addr where the
+// socket does not say (a client's socket, a test network), and the kernel
+// then chooses the source.
+type path struct {
+	remote netip.AddrPort
+	local  netip.Addr
+}
+
+func (p path) String() string {
+	if !p.local.IsValid() {
+		return p.remote.String()
+	}
+	return p.remote.String() + " to " + p.local.String()
 }
 
 func newEngine(pc net.PacketConn, log *slog.Logger) *engine {
@@ -51,14 +70,15 @@ func (e *engine) unlock() {
 	e.out = nil
 	e.mu.Unlock()
 	for _, o := range out {
-		if err := e.sock.write(o.pkt, o.to); err != nil && !errors.Is(err, net.ErrClosed) {
+		if err := e.sock.write(o.pkt, o.to.remote, o.to.local); err != nil && !errors.Is(err, net.ErrClosed) {
 			e.log.Debug("writing a datagram", "to", o.to, "err", err)
 		}
 	}
 }
 
-// send queues pkt for to. The caller holds the lock.
-func (e *engine) send(pkt []byte, to netip.AddrPort) {
+// send queues pkt for to, from the address to names. The caller holds
+// the lock.
+func (e *engine) send(pkt []byte, to path) {
 	if len(pkt) > maxDatagram {
 		// Every message is built to fit; one that doesn't is a bug, and
 		// sending it would be dropped on a minimum-MTU path anyway (D5).
@@ -136,14 +156,14 @@ type dropLog struct {
 	logged [reasons]time.Time
 }
 
-func (e *engine) drop(r Reason, from netip.AddrPort, detail string) {
+func (e *engine) drop(r Reason, from path, detail string) {
 	e.drops.count[r]++
 	now := time.Now()
 	if now.Sub(e.drops.logged[r]) < time.Second {
 		return
 	}
 	e.drops.logged[r] = now
-	e.log.Debug("dropped a datagram", "reason", r.String(), "from", from, "detail", detail, "so far", e.drops.count[r])
+	e.log.Debug("dropped a datagram", "reason", r.String(), "from", from.String(), "detail", detail, "so far", e.drops.count[r])
 }
 
 // Drops is how many datagrams were dropped for each reason.
@@ -151,10 +171,16 @@ type Drops [reasons]uint64
 
 // socket reads and writes datagrams with netip addresses, whatever kind of
 // net.PacketConn it was given, and unmaps IPv4-mapped IPv6 addresses so an
-// address compares equal however it arrived.
+// address compares equal however it arrived. On a UDP socket it also reads
+// each datagram's destination address, where ReportDestinations turned
+// that on, and sends from a chosen address.
 type socket struct {
 	pc  net.PacketConn
 	udp *net.UDPConn
+	// oob is the UDP socket's control buffer. Only the one goroutine that
+	// reads the socket uses it.
+	oob []byte
+	lc  localConn
 	ap  addrPortConn
 }
 
@@ -164,23 +190,42 @@ type addrPortConn interface {
 	WriteToAddrPort(b []byte, addr netip.AddrPort) (int, error)
 }
 
+// localConn is a socket that says which of its addresses a datagram came
+// to and sends from a chosen one, as a UDP socket does with
+// ReportDestinations: the package's test network, with a server on
+// several addresses.
+type localConn interface {
+	ReadFromLocal(b []byte) (int, netip.AddrPort, netip.Addr, error)
+	WriteFromLocal(b []byte, to netip.AddrPort, from netip.Addr) (int, error)
+}
+
 func newSocket(pc net.PacketConn) *socket {
 	s := &socket{pc: pc}
 	if u, ok := pc.(*net.UDPConn); ok {
 		s.udp = u
+		s.oob = make([]byte, oobSize)
+	} else if lc, ok := pc.(localConn); ok {
+		s.lc = lc
 	} else if ap, ok := pc.(addrPortConn); ok {
 		s.ap = ap
 	}
 	return s
 }
 
-func (s *socket) read(b []byte) (int, netip.AddrPort, error) {
+// read reads one datagram: who sent it, and to which of this host's
+// addresses, the zero Addr if the socket does not say.
+func (s *socket) read(b []byte) (int, path, error) {
 	var n int
 	var from netip.AddrPort
+	var local netip.Addr
 	var err error
 	switch {
 	case s.udp != nil:
-		n, from, err = s.udp.ReadFromUDPAddrPort(b)
+		var oobn int
+		n, oobn, _, from, err = s.udp.ReadMsgUDPAddrPort(b, s.oob)
+		local = destination(s.oob[:oobn])
+	case s.lc != nil:
+		n, from, local, err = s.lc.ReadFromLocal(b)
 	case s.ap != nil:
 		n, from, err = s.ap.ReadFromAddrPort(b)
 	default:
@@ -190,14 +235,24 @@ func (s *socket) read(b []byte) (int, netip.AddrPort, error) {
 			from = u.AddrPort()
 		}
 	}
-	return n, unmap(from), err
+	return n, path{remote: unmap(from), local: local.Unmap()}, err
 }
 
-func (s *socket) write(b []byte, to netip.AddrPort) error {
+// write sends b to to, from the address src if it is valid. If the kernel
+// will not send from src (the address is gone), it sends from where the
+// kernel chooses: the client may still get it, and is told nothing worse.
+func (s *socket) write(b []byte, to netip.AddrPort, src netip.Addr) error {
 	var err error
 	switch {
 	case s.udp != nil:
+		if src.IsValid() {
+			if _, _, err = s.udp.WriteMsgUDPAddrPort(b, source(src), to); err == nil || errors.Is(err, net.ErrClosed) {
+				return err
+			}
+		}
 		_, err = s.udp.WriteToUDPAddrPort(b, to)
+	case s.lc != nil:
+		_, err = s.lc.WriteFromLocal(b, to, src)
 	case s.ap != nil:
 		_, err = s.ap.WriteToAddrPort(b, to)
 	default:

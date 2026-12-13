@@ -57,8 +57,9 @@ type Conn struct {
 	hs *clientHandshake
 
 	// The server's paths (§7.3): the validated peer, if any, and at most
-	// one candidate being challenged.
-	peer netip.AddrPort
+	// one candidate being challenged. Each is the client's address and the
+	// one of ours it sent to, which replies leave from (server.md §2.2).
+	peer path
 	cand *candidate
 	// heard is when the last authentic packet arrived, zero before any.
 	heard time.Time
@@ -101,7 +102,7 @@ type rekeyAnswer struct {
 // candidate is an address the server has seen an authentic, newest packet
 // from and is challenging (D21).
 type candidate struct {
-	addr       netip.AddrPort
+	addr       path
 	token      [8]byte
 	recv, sent int
 	born, next time.Time
@@ -142,7 +143,7 @@ func newConn(e *engine, server bool, cur *keyset, root *[32]byte) *Conn {
 // receive handles a data packet routed to this connection by its index.
 // The caller holds the lock. Nothing changes until the packet has
 // authenticated (transport.md §5).
-func (c *Conn) receive(pkt []byte, from netip.AddrPort, idx uint32) {
+func (c *Conn) receive(pkt []byte, from path, idx uint32) {
 	if c.closed {
 		c.e.drop(UnknownIndex, from, "closed connection")
 		return
@@ -199,7 +200,7 @@ func (c *Conn) lookup(idx uint32) *keyset {
 // act does what an authentic frame asks (transport.md §4.2). A body of the
 // wrong length, and an unknown kind, are ignored: only the peer could have
 // sealed them, and ignoring is what lets a later slice add kinds.
-func (c *Conn) act(ks *keyset, plain []byte, from netip.AddrPort) {
+func (c *Conn) act(ks *keyset, plain []byte, from path) {
 	kind, body := Kind(plain[0]), plain[1:]
 	switch kind {
 	case KindTerminal:
@@ -335,11 +336,11 @@ func (c *Conn) sendFrame(kind Kind, body []byte) {
 // whether the packet went anywhere.
 func (c *Conn) route(pkt []byte) bool {
 	if !c.server {
-		c.e.send(pkt, c.serverAddr)
+		c.e.send(pkt, path{remote: c.serverAddr})
 		return true
 	}
 	sent := false
-	if c.peer.IsValid() {
+	if c.peer.remote.IsValid() {
 		c.e.send(pkt, c.peer)
 		sent = true
 	}
@@ -538,9 +539,10 @@ func (s *initSlot) clear() { *s = initSlot{} }
 // --- Paths (transport.md §7.3, D21) ---
 
 // onAuthentic is the server's bookkeeping for an authentic packet under the
-// current keys that raised the window's top: a packet from somewhere new
-// makes that address the candidate, which is challenged at once.
-func (c *Conn) onAuthentic(from netip.AddrPort, size int) {
+// current keys that raised the window's top: a packet from somewhere new,
+// or to another of our addresses, makes that path the candidate, which is
+// challenged at once, from the address the packet came to.
+func (c *Conn) onAuthentic(from path, size int) {
 	switch {
 	case from == c.peer:
 	case c.cand != nil && from == c.cand.addr:
@@ -550,7 +552,7 @@ func (c *Conn) onAuthentic(from netip.AddrPort, size int) {
 	}
 }
 
-func (c *Conn) newCandidate(addr netip.AddrPort, recv, sent int) {
+func (c *Conn) newCandidate(addr path, recv, sent int) {
 	now := time.Now()
 	c.cand = &candidate{addr: addr, recv: recv, sent: sent, born: now, interval: challengeFirst}
 	if _, err := rand.Read(c.cand.token[:]); err != nil {
@@ -579,9 +581,10 @@ func (c *Conn) challenge(now time.Time) {
 }
 
 // onPathResponse validates the candidate if the response carries its token
-// and came from its address. Stricter than QUIC: from anywhere else, a
-// relayed challenge would validate a victim (transport.md §7.3).
-func (c *Conn) onPathResponse(token []byte, from netip.AddrPort) {
+// and came from its address, to the address the challenge left from.
+// Stricter than QUIC: from anywhere else, a relayed challenge would
+// validate a victim (transport.md §7.3).
+func (c *Conn) onPathResponse(token []byte, from path) {
 	cand := c.cand
 	if cand == nil || from != cand.addr || subtle.ConstantTimeCompare(token, cand.token[:]) != 1 {
 		return
@@ -589,8 +592,10 @@ func (c *Conn) onPathResponse(token []byte, from netip.AddrPort) {
 	old := c.peer
 	c.peer = cand.addr
 	c.cand = nil
-	c.e.log.Info("the client moved", "from", old, "to", c.peer)
-	c.emit(PeerChanged{From: old, To: c.peer})
+	c.e.log.Info("the client moved", "from", old.String(), "to", c.peer.String())
+	if old.remote != c.peer.remote {
+		c.emit(PeerChanged{From: old.remote, To: c.peer.remote})
+	}
 }
 
 // --- Revocation (D26), the client's side ---

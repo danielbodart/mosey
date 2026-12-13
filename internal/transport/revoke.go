@@ -55,7 +55,7 @@ func (c *Conn) revoke(l *Listener, by netip.AddrPort, host string, at time.Time)
 // for a revoked index: at most one per tombstoneEvery, and only if it is no
 // more than 3x the size of what arrived (§7.2's factor), so a spoofed
 // packet can draw at most the remaining copies, each small.
-func (ts *tombstone) answer(l *Listener, from netip.AddrPort, size int) {
+func (ts *tombstone) answer(l *Listener, from path, size int) {
 	now := time.Now()
 	if len(ts.copies) == 0 || now.Sub(ts.last) < tombstoneEvery {
 		return

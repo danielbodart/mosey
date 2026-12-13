@@ -55,4 +55,9 @@
 // one keeps everything. At confirmation the client's address is validated
 // only if msg2 went there and nowhere else and the confirming packet came
 // back from it: a round trip, as a challenge would be.
+//
+// A path is the client's address and the server address it sent to (RFC
+// 9000 §9). The server's socket binds the wildcard, and every reply
+// leaves from the address the client sent to, which the kernel gives
+// with each datagram once ReportDestinations is on (transport.md §7.3).
 package transport
