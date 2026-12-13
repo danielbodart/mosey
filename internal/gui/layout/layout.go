@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
 	"github.com/danielbodart/mosey/internal/uisock"
@@ -60,7 +61,7 @@ type Layout struct {
 	// places maps a group to the id of the Surfaces component that shows
 	// it.
 	places map[string]string
-	// terminal is the id of the Terminal component, or "".
+	// terminal is the id of the one Terminal component.
 	terminal string
 }
 
@@ -76,11 +77,11 @@ func (l *Layout) PlaceOf(group string) (string, bool) {
 	return id, ok
 }
 
-// Terminal is the id of the layout's Terminal component, if it has one.
-// A layout without one is valid: a connection with no terminal shows
-// only surfaces [G20 (2)].
-func (l *Layout) Terminal() (string, bool) {
-	return l.terminal, l.terminal != ""
+// Terminal is the id of the layout's one Terminal component. Each
+// checked layout has one (newLayout). On a connection with no terminal
+// (ui.md §3.7), it draws empty.
+func (l *Layout) Terminal() string {
+	return l.terminal
 }
 
 // Load reads the layout file under configDir (Path). With no config
@@ -94,23 +95,26 @@ func Load(configDir string) (*Layout, error) {
 		return Builtin(Separate), nil
 	}
 	// A FIFO or a device in the file's place would block the open or
-	// never end, so only a regular file is read. The file is the user's
-	// own, so the gap between the stat and the open does not matter.
-	fi, err := os.Stat(p)
+	// never end, so only a regular file is read. O_NONBLOCK keeps the
+	// open of a FIFO from waiting for a writer, and the stat is of the
+	// file that is open, so the file cannot change between the two. The
+	// watch (ui.md §11) loads again on each change, so a block would stop
+	// every later layout.
+	f, err := os.OpenFile(p, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if errors.Is(err, os.ErrNotExist) {
 		return Builtin(Separate), nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("reading the layout file: %w", err)
 	}
-	if !fi.Mode().IsRegular() {
-		return nil, fmt.Errorf("reading the layout file: %s is not a regular file", p)
-	}
-	f, err := os.Open(p)
+	defer f.Close()
+	fi, err := f.Stat()
 	if err != nil {
 		return nil, fmt.Errorf("reading the layout file: %w", err)
 	}
-	defer f.Close()
+	if !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("reading the layout file: %s is not a regular file", p)
+	}
 	l, err := Parse(f)
 	if err != nil {
 		return nil, fmt.Errorf("reading the layout file %s: %w", p, err)
@@ -189,8 +193,10 @@ func Parse(r io.Reader) (*Layout, error) {
 //   - A Terminal or a Surfaces has only Rows and Columns above it. Inside
 //     a List template it would be drawn once for each row, and inside a
 //     Button it would be a label.
-//   - At most one Terminal: Terminal shows the connection's one terminal
-//     channel [G20 (2)].
+//   - Exactly one Terminal: Terminal shows the connection's one terminal
+//     channel [G20 (2)], and a session's window shows it (ui.md §11).
+//     Without one, the keys of §12 would go to a terminal that the user
+//     cannot see.
 //   - At most one Surfaces for each group, so that a surface has one place.
 //   - In combined, a Surfaces of group "": it is the default place, where
 //     a group with no place goes (ui.md §11).
@@ -200,6 +206,9 @@ func newLayout(id string, mode Mode, s *a2ui.Surface) (*Layout, error) {
 		if err := l.walk(root, true); err != nil {
 			return nil, err
 		}
+	}
+	if l.terminal == "" {
+		return nil, fmt.Errorf("%w: no Terminal that root reaches", errLayout)
 	}
 	if _, ok := l.places[""]; mode == Combined && !ok {
 		return nil, fmt.Errorf(`%w: combined has no Surfaces of group "", the default place`, errLayout)

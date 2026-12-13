@@ -1367,9 +1367,11 @@ the `description` of `Button.action` and `List.children` in
     - A `Terminal` or a `Surfaces` has only `Row`s and `Column`s above
       it. In a `List` template it would draw once for each row, and in
       a `Button` it would be a label.
-    - At most one `Terminal`: it shows the one terminal channel of the
-      connection. A layout without one is valid: a connection with no
-      terminal shows only surfaces (§3.7).
+    - Exactly one `Terminal`: it shows the one terminal channel of the
+      connection. On a connection with no terminal (§3.7), it draws
+      empty [D: Claude, 2026-12-13, Dan's standing call: a session's
+      window shows its `Terminal`, and without one the keys of §12 go
+      to a terminal that the user cannot see].
     - At most one `Surfaces` for each group, so a surface has one place.
     - `combined` has a `Surfaces` of group `""`, the default place.
   - **`mosey_mode`** is `"separate"` or `"combined"`. Only the local

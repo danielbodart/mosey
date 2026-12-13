@@ -230,7 +230,7 @@
     }
   },
   "functions": {},
-  "instructions": "Surfaces for mosey (docs/spec/ui.md). Terminal and Surfaces are for the local layout only: mosey refuses them from a program. createSurface.metadata.extensions may hold mosey_group, mosey_label, mosey_keys and mosey_frame; mosey owns the prefix mosey_. There are no functions: an action is an event to the surface's owner. Bind the subject's id into an action's context, and in a list bind a row's value, never its position. Page large data: send the rows that show. One surface is at most 16 KiB in mosey's binary form. Write compact JSON, with no white space between tokens and no escape that JSON does not need: a line over 128 KiB closes the connection, even when its surface would fit.",
+  "instructions": "Surfaces for mosey (docs/spec/ui.md). Terminal and Surfaces are for the local layout only: mosey refuses them from a program. createSurface.metadata.extensions may hold mosey_group, mosey_label, mosey_keys and mosey_frame; mosey owns the prefix mosey_. The local layout (layout.jsonl) may also hold mosey_mode, \"separate\" (the default) or \"combined\", and root must reach exactly one Terminal. There are no functions: an action is an event to the surface's owner. Bind the subject's id into an action's context, and in a list bind a row's value, never its position. Page large data: send the rows that show. One surface is at most 16 KiB in mosey's binary form. Write compact JSON, with no white space between tokens and no escape that JSON does not need: a line over 128 KiB closes the connection, even when its surface would fit.",
   "protocolVersion": "1.0",
   "title": "mosey catalog v1"
 }

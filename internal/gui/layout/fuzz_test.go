@@ -14,7 +14,8 @@ import (
 // MaxSurface whose one-line JSON reads back to the same layout, and to
 // the same bytes on a second round. Its places and terminal agree with a
 // reference walk from root, which finds every reachable Terminal and
-// Surfaces by a breadth-first search with a parent map. Combined has the
+// Surfaces by a breadth-first search with a parent map, and it finds
+// exactly one Terminal. Combined has the
 // default place. Placement puts each of a fixed set of surfaces in
 // exactly one place or window, in the order of seq.
 func FuzzParse(f *testing.F) {
@@ -62,7 +63,7 @@ func FuzzParse(f *testing.F) {
 				t.Fatalf("group %q: the reference finds %q, the layout %q", g, id, l.places[g])
 			}
 		}
-		if len(terminals) > 1 || len(terminals) == 1 && terminals[0] != l.terminal || len(terminals) == 0 && l.terminal != "" {
+		if len(terminals) != 1 || terminals[0] != l.terminal {
 			t.Fatalf("the reference finds terminals %q, the layout %q", terminals, l.terminal)
 		}
 		if _, ok := l.places[""]; l.Mode == Combined && !ok {

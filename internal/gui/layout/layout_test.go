@@ -94,8 +94,8 @@ func TestTheBuiltinLayoutsAreAsTheSpecGivesThem(t *testing.T) {
 		t.Errorf("combined's default place is %q, %v", id, ok)
 	}
 	s := Builtin(Separate)
-	if id, ok := s.Terminal(); !ok || id != "root" || s.Mode != Separate {
-		t.Errorf("separate's terminal is %q, %v, mode %v", id, ok, s.Mode)
+	if id := s.Terminal(); id != "root" || s.Mode != Separate {
+		t.Errorf("separate's terminal is %q, mode %v", id, s.Mode)
 	}
 	if _, ok := s.PlaceOf(""); ok {
 		t.Error("separate has a default place")
@@ -150,9 +150,9 @@ func TestLoadReadsTheLayoutFile(t *testing.T) {
 	}
 }
 
-// A FIFO or a device would block the read or never end, so only a regular
-// file is a layout file.
-func TestLoadRefusesALayoutFileThatIsNotARegularFile(t *testing.T) {
+// Only a regular file is a layout file. The FIFO case, which the check is
+// for, is in layout_unix_test.go.
+func TestLoadRefusesADirectoryInTheLayoutFilesPlace(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.MkdirAll(Path(dir), 0o700); err != nil {
 		t.Fatal(err)
@@ -181,10 +181,19 @@ func TestASurfacesThatRootDoesNotReachIsNoPlace(t *testing.T) {
 	}
 }
 
-func TestAnEmptySeparateLayoutIsValid(t *testing.T) {
-	l := mustParse(t, create(""))
-	if _, ok := l.Terminal(); ok || l.Mode != Separate {
-		t.Errorf("an empty layout has a terminal or mode %v", l.Mode)
+// A session's window shows its Terminal (ui.md §11), and the keys go to
+// it (§12). So a layout that root does not lead to one Terminal is
+// refused, and moseygui keeps the layout that it shows.
+func TestALayoutWithNoReachableTerminalIsRefused(t *testing.T) {
+	for name, file := range map[string]string{
+		"no components":           create(""),
+		"only Surfaces":           create("", column("root", "m"), surfaces("m", "machines")),
+		"an unreachable Terminal": create("", surfaces("root", "machines"), terminal("lost")),
+	} {
+		l, err := Parse(strings.NewReader(file))
+		if !errors.Is(err, errLayout) || l != nil {
+			t.Errorf("%s: got %v, %v", name, l, err)
+		}
 	}
 }
 
