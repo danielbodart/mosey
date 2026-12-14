@@ -380,8 +380,10 @@ two results:
     §7.2). Loopback is allowed because the destination is loopback.
   - A session that started over ssh advertises the address that the
     login reached. The local client sends to that address.
-  - The shell gets the remaining environment of the client, as under
-    tmux. Under ssh, it gets the environment of sshd.
+  - The shell gets a login's environment, as from sshd: only the login
+    and desktop session variables of the client, and a minimal `PATH`
+    (`server.md` §2.5) [D: Dan, 2026-12-14]. Under ssh, it gets the
+    environment of sshd.
 - A local `-dir` is relative to `$HOME`, as over ssh. It is not relative
   to the working directory of the client. With no `-dir`, a new local
   session starts in the working directory of the client (§9.2.4).

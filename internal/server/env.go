@@ -78,9 +78,10 @@ func validVar(v string) bool {
 	return true
 }
 
-// shellEnv is the login shell's environment (server.md §2.5): the
-// spawner's own, which is sshd's, so SSH_CONNECTION, USER, PATH and the
-// rest are as an ssh login has them, except that SSH_TTY names no tty of
+// shellEnv is the login shell's environment (server.md §2.5): base, which
+// is Env.Shell (sshd's over ssh, so SSH_CONNECTION, USER, PATH and the
+// rest are as an ssh login has them; the allow-list of localShellBase for
+// a local start), except that SSH_TTY names no tty of
 // this session, sshd's SSH_AUTH_SOCK dies with the bootstrap connection,
 // TERM, COLORTERM and VTE_VERSION are the emulator's, the locale comes
 // from the client but its character set is UTF-8 (utf8CType, with utf8

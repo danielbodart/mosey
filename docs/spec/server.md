@@ -387,9 +387,42 @@ triggers above (nothing emu does is one of them):
   with. bash starts a background job with SIGINT ignored, so without
   this, Ctrl+C did nothing in a session started from one. The shell
   keeps the pid, the session and the controlling terminal.
-- **Environment.** The spawner's own environment (sshd's, so
-  `SSH_CONNECTION`, `SSH_CLIENT`, `USER`, `LOGNAME`, `PATH`, `MAIL` are
-  as an ssh login has them), with these changes:
+- **Environment.** A base, with the changes below. The base depends on
+  how the session started:
+  - **Over ssh**, the base is the spawner's own environment. That is
+    sshd's, so `SSH_CONNECTION`, `SSH_CLIENT`, `USER`, `LOGNAME`, `PATH`
+    and `MAIL` are as an ssh login has them.
+  - **A local start** (no `SSH_CONNECTION`; `bootstrap.md` §2.2) has
+    an allow-list base [D: Dan, 2026-12-14]. sshd sets
+    `SSH_CONNECTION` for every login, and the local launcher removes it,
+    so the spawner needs no other mark. The spawner's own environment
+    is the client's, and the client's terminal sets variables that are
+    false for every later client: `TERM_PROGRAM`, `KITTY_*`,
+    `WEZTERM_*`, `WINDOWID`, `TMUX`, `STY`, a dev shell's `PATH`,
+    `IN_NIX_SHELL`, `VIRTUAL_ENV`, `SHLVL`, `OLDPWD` and others. tmux
+    has the same problem: it keeps the first client's environment and
+    updates only a short list (tmux(1), `update-environment`). So the
+    base is a login's, as sshd makes it:
+    - From the client: `HOME`, `USER`, `LOGNAME`, `SHELL` and `MAIL`,
+      which sshd sets from the password database (sshd(8),
+      ENVIRONMENT). Also `XDG_RUNTIME_DIR`, `XDG_SEAT`, `XDG_VTNR` and
+      `XDG_SESSION_*`, which pam_systemd(8) sets for the login session.
+    - From the client's desktop session: `WAYLAND_DISPLAY`, `DISPLAY`,
+      `XAUTHORITY`, `DBUS_SESSION_BUS_ADDRESS` and
+      `XDG_CURRENT_DESKTOP`. These tell about the session that the user
+      logged in to, not about one terminal. So they stay true for every
+      later client, and the shell's programs can open windows, the
+      user's bus and the desktop's portals.
+    - `PATH=/usr/bin:/bin:/usr/sbin:/sbin`: `_PATH_STDPATH` of glibc's
+      and macOS's `<paths.h>`, the minimal `PATH` that sshd gives. The
+      login profile extends it. On NixOS, `/etc/profile` sets the full
+      `PATH`.
+    The launcher and the spawner keep the whole environment for their
+    own use (§2.1 step 2): only the shell's base is the allow-list.
+    `TMPDIR` is not on the list: a dev shell sets it to a directory
+    that it deletes.
+
+  The changes:
   - `SSH_TTY` removed: it names no tty of this session.
   - `SSH_AUTH_SOCK` removed: sshd's socket dies with the bootstrap
     connection (`bootstrap.md` §4.4). If the agent socket was made (§2.7)
@@ -465,7 +498,7 @@ triggers above (nothing emu does is one of them):
   - **Hopping** (D7, `bootstrap.md` §4.7.9): if the spawner's binary is
     `$HOME/.local/bin/mosey` (the same file, by device and inode, as
     `/proc/self/exe` when the shell starts), and no `mosey` is on the
-    environment's `PATH`, `PATH` gets `$HOME/.local/bin` put first, so
+    base's `PATH`, `PATH` gets `$HOME/.local/bin` put first, so
     `mosey otherhost` in the session finds it. A `PATH` that already has
     a `mosey` (`~/.local/bin` itself, say), a server anywhere else
     (Nix's, a package's, `-remote`'s), or a `~/.local/bin` that breaks

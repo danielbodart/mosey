@@ -20,7 +20,10 @@ import (
 // attach sockets and a login shell, all the test's own, so nothing
 // touches the user's sessions, agent or rc files (AGENTS.md).
 type thisMachine struct {
-	home, runtime string
+	home, runtime, shell string
+	// terminal is more of the client's environment, NAME=value: what the
+	// terminal the client starts in sets.
+	terminal []string
 }
 
 func newMachine(t *testing.T) *thisMachine {
@@ -28,7 +31,24 @@ func newMachine(t *testing.T) *thisMachine {
 	if _, err := os.Stat("/bin/sh"); err != nil {
 		t.Skip("no /bin/sh")
 	}
-	return &thisMachine{home: t.TempDir(), runtime: runtimeDir(t)}
+	return &thisMachine{home: t.TempDir(), runtime: runtimeDir(t), shell: profileShell(t)}
+}
+
+// profileShell writes the machine's login shell into a directory of t's
+// and returns its path. A local start gives the shell sshd's minimal PATH
+// and none of the client's other variables (server.md §2.5), and a real
+// login profile then extends PATH. This shell is that profile: it sets
+// the test's own PATH and runs /bin/sh as no login shell, so it reads no
+// profile of the host's, which could name another agent or PATH.
+func profileShell(t *testing.T) string {
+	t.Helper()
+	path := sshdtest.Path(t)
+	file := filepath.Join(t.TempDir(), "profilesh")
+	script := "#!/bin/sh\nPATH='" + path + "'; export PATH\n[ $# -eq 0 ] && exec /bin/sh -i\nexec /bin/sh \"$@\"\n"
+	if err := os.WriteFile(file, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return file
 }
 
 // env is the client's environment on this machine: the test's own, less
@@ -36,15 +56,17 @@ func newMachine(t *testing.T) *thisMachine {
 // directories, and the agent socket if one is given. Local mode passes
 // the client's SSH_AUTH_SOCK to the session on purpose (bootstrap.md
 // §2.2), so it is only ever the throwaway agent's, or unset, and the
-// login shell reads no system environment that could name another.
+// login shell (profileShell) reads no system environment that could name
+// another.
 func (m *thisMachine) env(state, agentSock string) []string {
 	agent := "SSH_AUTH_SOCK"
 	if agentSock != "" {
 		agent += "=" + agentSock
 	}
-	return childEnv("XDG_CONFIG_HOME", "ENV", "BASH_ENV", agent,
-		"HOME="+m.home, "XDG_RUNTIME_DIR="+m.runtime, "XDG_STATE_HOME="+state,
-		"SHELL=/bin/sh", "TERM=xterm-256color", "LANG=C.UTF-8", sshdtest.NoSystemEnvironment)
+	set := []string{"XDG_CONFIG_HOME", "ENV", "BASH_ENV", agent,
+		"HOME=" + m.home, "XDG_RUNTIME_DIR=" + m.runtime, "XDG_STATE_HOME=" + state,
+		"SHELL=" + m.shell, "TERM=xterm-256color", "LANG=C.UTF-8", sshdtest.NoSystemEnvironment}
+	return childEnv(append(set, m.terminal...)...)
 }
 
 // startLocal is the real mosey client given flags and then localhost, and
@@ -238,6 +260,34 @@ func TestANewLocalSessionStartsInTheClientsDirectory(t *testing.T) {
 		if status := c.exits(); status != 0 {
 			t.Errorf("%s exited %d after exit, not 0", c.label, status)
 		}
+	}
+	waitFor(t, "every session's processes to end", func() bool { return len(spawners(mosey)) == 0 })
+}
+
+// A local start gives the shell a login's environment, as sshd does, not
+// the terminal's it started from (server.md §2.5) [D: Dan, 2026-12-14]:
+// the terminal's, the multiplexer's and the project's variables would be
+// false for every later client. The desktop session's variables stay.
+// The bus is one that does not exist, so no test session reaches the
+// user's systemd manager.
+func TestALocalSessionsShellHasALoginsEnvironmentNotTheTerminals(t *testing.T) {
+	skipUntilBuilt(t, allPackages...)
+	m := newMachine(t)
+	m.terminal = []string{
+		"TERM_PROGRAM=kitty", "KITTY_WINDOW_ID=7", "TMUX=/tmp/tmux-1/default,1,0", "STY=1.pts-0",
+		"VIRTUAL_ENV=/proj/.venv", "IN_NIX_SHELL=impure", "OLDPWD=/proj",
+		"WAYLAND_DISPLAY=wayland-9", "XDG_SESSION_TYPE=wayland",
+		"DBUS_SESSION_BUS_ADDRESS=unix:path=" + filepath.Join(m.runtime, "no-bus"),
+	}
+	mosey := buildMosey(t, "e2e")
+
+	c := startLocal(t, "a client in a kitty tab", mosey, m, "", []string{"-new"})
+	c.shows("$")
+	c.typeLine(`echo "env:${TERM_PROGRAM-}:${KITTY_WINDOW_ID-}:${TMUX-}:${STY-}:${VIRTUAL_ENV-}:${IN_NIX_SHELL-}:${OLDPWD-}:${WAYLAND_DISPLAY-}:${XDG_SESSION_TYPE-}"`)
+	c.showsLine("env::::::::wayland-9:wayland")
+	c.typeLine("exit")
+	if status := c.exits(); status != 0 {
+		t.Errorf("the client exited %d after exit, not 0", status)
 	}
 	waitFor(t, "every session's processes to end", func() bool { return len(spawners(mosey)) == 0 })
 }
