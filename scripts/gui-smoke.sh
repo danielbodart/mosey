@@ -24,7 +24,7 @@
 # OUT/moseygui-links.png, OUT/moseygui-drop.png,
 # OUT/moseygui-styles.png, OUT/moseygui-bar.png,
 # OUT/moseygui-handup.png, OUT/moseygui-jump.png,
-# OUT/moseygui-surfaces.png, OUT/moseygui-hosts.png,
+# OUT/moseygui-surfaces.png, OUT/moseygui-hosts.png, OUT/moseygui-sessions.png,
 # OUT/moseygui-hosts-separate.png, OUT/moseygui-separate.png,
 # and for the cursor's shapes OUT/moseygui-cursor-underline.png,
 # OUT/moseygui-cursor-bar.png and OUT/moseygui-cursor-block.png.
@@ -1683,8 +1683,34 @@ waitfor "the hosts list's frame" grep -Eq "keylog: frame id=$hostsid hops=1 clai
 grep -F "keylog: frame id=$hostsid spoken=" "$log" | tail -1 | grep -qF "local: $(uname -n) · hosts" ||
   fail "the hosts list's frame says: $(grep -F "keylog: frame id=$hostsid spoken=" "$log" | tail -1)"
 grim "$out/moseygui-hosts.png"
-rm -f "$XDG_CONFIG_HOME/mosey/layout.jsonl"
+# A click on localhost, the first row, opens its sessions list (ui.md
+# §3.7, §7.1): a connection with no terminal to this machine's server,
+# whose list is a surface of group sessions, with moseygui's seq for the
+# first list (hosts.Seq - 1). The list has a row for this window's own
+# session. A press on that row goes to the server, which does nothing
+# with it yet (step 23 (j)), and the list stays.
+id=$hostsid
+firstrow() { sed -n "s/.*keylog: surface button id=$hostsid source=row rect=\([0-9]*\),\([0-9]*\)-\([0-9]*\),\([0-9]*\)$/\1 \2 \3 \4/p" "$log" | head -1; }
+read -r x0 y0 x1 y1 <<<"$(firstrow)"
+read -r wx wy < <(swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(.pid? == $pid and (.app_id // "" | startswith("mosey.") | not)) | "\(.rect.x) \(.rect.y)"')
+clicksurface $((wx + (x0 + x1) / 2)) $((wy + $(barh) + (y0 + y1) / 2)) grep -q "keylog: hosts press host=localhost$" "$log"
+sessid=18446744073709551614
+waitfor "the sessions connection" grep -q "keylog: sessions open host=localhost id=$sessid$" "$log"
+waitfor "the sessions list in the default place" grep -q "keylog: surface shown id=$sessid group=sessions place=surfaces mode=combined$" "$log"
+waitfor "the sessions list's frame" grep -Eq "keylog: frame id=$sessid hops=[0-9]+ claims=0 kind=local colour=#[0-9a-f]{6} off=false$" "$log"
+sessrow() { grep -q "keylog: surface button id=$sessid source=row rect=" "$log"; }
+waitfor "a row of the sessions list" sessrow
+grim "$out/moseygui-sessions.png"
+id=$sessid
+read -r x0 y0 x1 y1 <<<"$(sed -n "s/.*keylog: surface button id=$sessid source=row rect=\([0-9]*\),\([0-9]*\)-\([0-9]*\),\([0-9]*\)$/\1 \2 \3 \4/p" "$log" | tail -1)"
+clicksurface $((wx + (x0 + x1) / 2)) $((wy + $(barh) + (y0 + y1) / 2)) grep -q "keylog: sessions press host=localhost source=row action=attach$" "$log"
+grep -q "sessions list of localhost closed" "$log" && fail "the press on the sessions list closed it: $(grep "sessions list of localhost closed" "$log")"
+# The layout file goes only after moseygui ended: moseygui watches it,
+# and without it the built-in layout is separate, which gives the
+# sessions list a window of its own that takes the keyboard focus from
+# the keys of finish.
 finish
+rm -f "$XDG_CONFIG_HOME/mosey/layout.jsonl"
 
 # In separate mode the hosts list has a window of its own, one for the
 # moseygui process, with the app_id mosey.machines, so that a window

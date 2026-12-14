@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"slices"
 
 	"gioui.org/font"
 	"gioui.org/io/event"
@@ -341,10 +342,18 @@ func (w *window) pressed(seq uint64, n *uiview.Node) {
 	}
 	if seq == hosts.Seq {
 		// A press on a host of the hosts list stays here: it is a local
-		// surface, with no owner on a socket (ui.md §7.1). Step 23 (i)
-		// opens that host's sessions list from it.
-		h, _ := hosts.Host(n.Action)
+		// surface, with no owner on a socket (ui.md §7.1). It opens that
+		// host's sessions list.
+		h, ok := hosts.Host(n.Action)
 		keylogf("hosts press host=%s", h)
+		if ok {
+			w.openSessions(h)
+		}
+		return
+	}
+	if w.pressList(seq, n.Action, n.ID) {
+		// A press on a sessions list goes to that list's connection, not
+		// the session's (ui.md §7.1).
 		return
 	}
 	select {
@@ -355,8 +364,11 @@ func (w *window) pressed(seq uint64, n *uiview.Node) {
 	}
 }
 
-// list draws a List: its children from the top, scrolled. A row's place
-// moves with the scroll, so its buttons are not logged.
+// list draws a List: its children from the top, scrolled. Its rows'
+// Buttons are placed where this frame drew them, from the list's scroll
+// position, so the focus and the key log know them as any other Button
+// (logSurfaceButtons logs one again when the scroll moves it). A row
+// that the list did not show this frame places nothing.
 func (r *renderer) list(gtx layout.Context, seq uint64, n *uiview.Node) layout.Dimensions {
 	k := nodeKey{seq, n.Key}
 	d := r.wd
@@ -367,10 +379,39 @@ func (r *renderer) list(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 		d.lists[k] = l
 	}
 	start := len(r.placed)
+	// Gio lays out the rows in no fixed order (a scroll back lays out
+	// the rows before First last), so each row's placed rectangles are
+	// kept by its index, from its own top left, and moved once the list
+	// says where each shown row is.
+	type row struct {
+		placed []placedAt
+		size   int
+	}
+	rows := map[int]row{}
 	dims := l.List.Layout(gtx, len(n.Children), func(gtx layout.Context, i int) layout.Dimensions {
-		return r.node(gtx, seq, n.Children[i])
+		from := len(r.placed)
+		d := r.node(gtx, seq, n.Children[i])
+		rows[i] = row{placed: slices.Clone(r.placed[from:]), size: d.Size.Y}
+		r.placed = r.placed[:from]
+		return d
 	})
 	r.placed = r.placed[:start]
+	pos := l.List.Position
+	area := image.Rectangle{Max: dims.Size}
+	y := -pos.Offset
+	for i := pos.First; i < pos.First+pos.Count; i++ {
+		rw, ok := rows[i]
+		if !ok {
+			break
+		}
+		for _, p := range rw.placed {
+			p.rect = p.rect.Add(image.Pt(0, y)).Intersect(area)
+			if !p.rect.Empty() {
+				r.placed = append(r.placed, p)
+			}
+		}
+		y += rw.size
+	}
 	return dims
 }
 
@@ -446,7 +487,7 @@ func (r *renderer) surface(gtx layout.Context, s *a2ui.Surface, shape string) la
 		}
 	}()
 
-	facts := factsOf(r.f.path, s, s == r.f.hosts, d.focus.At() == s.Seq)
+	facts := factsOf(r.f.pathOf(s), s, s == r.f.hosts, d.focus.At() == s.Seq)
 	root := d.tree(s, r.f.lay)
 	var parts []layout.Widget
 	if !facts.Off {

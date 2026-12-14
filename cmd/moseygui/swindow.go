@@ -197,14 +197,18 @@ func (sw *surfaceWin) frame(gtx layout.Context) {
 	p.mu.Lock()
 	closing := sw.closing
 	var s *a2ui.Surface
+	path := p.uiPath()
 	if sw.seq == hosts.Seq {
 		// The hosts list is local, not in the UI state; shownSurfaces
 		// shows no remote surface with its seq (ui.md §7.1).
 		s = p.ui.hostsList
+	} else if l := p.listBySeq(sw.seq); l != nil {
+		// A sessions list, on its own connection, with its own path
+		// (ui.md §3.7, §7.1).
+		s, path = l.surface, l.path
 	} else if p.ui.surfaces != nil {
 		s, _ = p.ui.surfaces.Get(sw.seq)
 	}
-	path := p.uiPath()
 	lay := p.ui.lay
 	p.mu.Unlock()
 

@@ -1297,10 +1297,13 @@ machine, not from a far side.
   one is open or opening does nothing. The list is placed as any
   surface of the group `sessions` (§11). moseygui keys it by a local
   seq of its own, below the hosts list's (`hosts.Seq` − 1 − n for the
-  n-th host opened), because each connection's seqs start at 1 and the
-  base session's seqs come from the wire [D: Claude, 2026-12-13, Dan's
-  standing call: the far end of the seqs keeps the lists apart, as for
-  the hosts list]. Its frame takes the path of its own connection:
+  n-th list opened, from 0), because each connection's seqs start at 1
+  and the base session's seqs come from the wire [D: Claude, 2026-12-13,
+  Dan's standing call: the far end of the seqs keeps the lists apart, as
+  for the hosts list]. A seq is never given twice, so one moseygui opens
+  at most 64 lists in its life, and logs a click past that [D: Claude,
+  2026-12-13, Dan's standing call: far more hosts than one person clicks
+  in one window]. Its frame takes the path of its own connection:
   this machine, then the host as the user clicked it (§3.7, §13). A
   press on it goes to that connection.
 - The connection stays open. A click on a session attaches through
@@ -2275,7 +2278,9 @@ Each test name says what is true.
   `TestASessionsSessionRefusesTheTerminalAndForwarding` and
   `TestASessionsClientsEndEndsTheSession` on netsim in synctest, and
   `TestASessionsSessionListsTheUsersSessionsInProtosSandbox` with the
-  real binary and proto's sandbox; `client`'s sessions tests on netsim.
+  real binary and proto's sandbox; `client`'s sessions tests on netsim;
+  `e2e`'s `TestASessionsListComesThroughSSHWithTheHostsSessions`
+  through a throwaway sshd, with a row for a session that runs there.
   The tests of the attach through the open connection are written in
   step 23 (j).
 - `gui/frame`: a claim never changes the colour; a root hop always
@@ -2309,6 +2314,12 @@ Each test name says what is true.
   the user closes hides its surface. The window of a surface that its
   owner deletes closes, also on another workspace. A press in the `UIClickDelay` is logged, and the
   harness clicks again: it never waits for a fixed time.
+- The harness, the sessions list: a click on `localhost` in the hosts
+  list logs `hosts press host=localhost` and `sessions open
+  host=localhost id=`. The list shows as a surface of the group
+  `sessions` with the local frame and a row for the window's own
+  session. A press on the row logs `sessions press host= source=
+  action=attach`, and the list stays.
 - `gui/view`: `FuzzBuild`: on every surface that the checks of §5.3
   and §4.4 accept, `Build` stays within `MaxNodes`, gives each node its
   own key, keeps weights in their bounds, shows no `Terminal` or

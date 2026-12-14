@@ -67,6 +67,11 @@ type uiShared struct {
 	// hostsList is the hosts list, a local surface made at start
 	// (loadHosts), or nil. It is placed as any group is (shownSurfaces).
 	hostsList *a2ui.Surface
+	// lists is each sessions list that is open or opening, in the order
+	// that they were opened, and listsOpened how many were ever opened,
+	// which gives each its seq (sessions.go, ui.md §7.1).
+	lists       []*sessionsList
+	listsOpened int
 	// base is the layer of the session that the user started: its
 	// connection is the one whose UI state shows, so its path names the
 	// server in every frame (ui.md §8).
@@ -458,6 +463,17 @@ type uiFrame struct {
 	// hosts is the hosts list (uiShared.hostsList), so that factsOf
 	// knows it by its pointer: a seq can come from the wire.
 	hosts *a2ui.Surface
+	// lists is the path of each sessions list, by its pointer: its frame
+	// takes its own connection's path, not the session's (ui.md §3.7).
+	lists map[*a2ui.Surface]frame.Path
+}
+
+// pathOf is the path of the connection that s came on.
+func (f *uiFrame) pathOf(s *a2ui.Surface) frame.Path {
+	if p, ok := f.lists[s]; ok {
+		return p
+	}
+	return f.path
 }
 
 // uiSnapshot is the layout, where each surface goes, and the client's
@@ -465,7 +481,13 @@ type uiFrame struct {
 func (w *window) uiSnapshot() uiFrame {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	f := uiFrame{lay: w.ui.lay, placement: w.placement(), path: w.uiPath(), th: w.th(), hosts: w.ui.hostsList}
+	f := uiFrame{lay: w.ui.lay, placement: w.placement(), path: w.uiPath(), th: w.th(), hosts: w.ui.hostsList,
+		lists: map[*a2ui.Surface]frame.Path{}}
+	for _, l := range w.ui.lists {
+		if l.surface != nil {
+			f.lists[l.surface] = l.path
+		}
+	}
 	return f
 }
 
@@ -484,9 +506,10 @@ func (w *window) placement() uilayout.Placement {
 func (w *window) shownSurfaces(yield func(*a2ui.Surface) bool) {
 	if s := w.ui.surfaces; s != nil {
 		for x := range s.All() {
-			// proto never gives the hosts list's seq (hosts.Seq), so a
-			// surface with it is not shown: the local one has the key.
-			if x.Seq == hosts.Seq {
+			// proto never gives the hosts list's seq (hosts.Seq) or a
+			// sessions list's, so a surface with one is not shown: the
+			// local one has the key.
+			if x.Seq == hosts.Seq || x.Seq >= sessionsSeqBottom {
 				continue
 			}
 			if !yield(x) {
@@ -495,7 +518,16 @@ func (w *window) shownSurfaces(yield func(*a2ui.Surface) bool) {
 		}
 	}
 	if h := w.ui.hostsList; h != nil {
-		yield(h)
+		if !yield(h) {
+			return
+		}
+	}
+	// Each open sessions list, in the order that they were opened
+	// (ui.md §7.1).
+	for _, l := range w.ui.lists {
+		if l.surface != nil && !yield(l.surface) {
+			return
+		}
 	}
 }
 
@@ -569,7 +601,7 @@ func (w *window) logSurfaces(f uiFrame) {
 			if !ok {
 				keylogf("surface shown id=%d group=%s place=%s mode=%s", s.Seq, s.Group, place, f.lay.Mode)
 			}
-			d.shown[s.Seq] = logFrame(s.Seq, factsOf(f.path, s, s == f.hosts, false), old)
+			d.shown[s.Seq] = logFrame(s.Seq, factsOf(f.pathOf(s), s, s == f.hosts, false), old)
 		}
 	}
 	for seq := range d.shown {
