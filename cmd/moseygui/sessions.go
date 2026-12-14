@@ -167,7 +167,7 @@ func (w *window) openSessions(host string) {
 		// The connection's log goes where moseygui's own lines go.
 		log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 		err := app.Sessions(ctx, w.env.Environ.List(), w.host,
-			app.Options{Version: version, Server: serverBinary(w.host.Executable)}, host, l, os.Stderr, log)
+			app.Options{Version: version, Server: serverBinary(w.host.Executable)}, nil, host, l, os.Stderr, log)
 		uilogf("sessions list of %s closed: %v", host, err)
 		w.mu.Lock()
 		w.ui.lists = slices.DeleteFunc(w.ui.lists, func(o *sessionsList) bool { return o == l })

@@ -20,13 +20,20 @@ import (
 // (ui.md §3.7, §7.1). environ and h are what main read, as for Main, and
 // o is Main's options: o.Server is the mosey that runs a local session's
 // server. The host is reached as a click resolves it: the bare name,
-// with the default ssh config (ui.md §7.1). stderr gets ssh's filtered
-// stderr, as a session's Stderr does.
-func Sessions(ctx context.Context, environ []string, h userenv.Host, o Options, host string, paint client.SurfacePainter, stderr io.Writer, log *slog.Logger) error {
+// with the default ssh config (ui.md §7.1). sshArgs are ssh options
+// before the host, as after -- on mosey's command line: moseygui gives
+// none, and a test gives -F with its throwaway config, so that it reads
+// no /etc/ssh (ssh.md §9). stderr gets ssh's filtered stderr, as a
+// session's Stderr does.
+func Sessions(ctx context.Context, environ []string, h userenv.Host, o Options, sshArgs []string, host string, paint client.SurfacePainter, stderr io.Writer, log *slog.Logger) error {
 	e := userenv.New(environ)
 	self, _ := startup.Detect(runtime.GOOS, h.Executable, h.Dir, nil)
 	ce := parseClientEnv(e)
-	c, err := parseArgs([]string{host}, newOrigin(ce.from, h))
+	args := []string{host}
+	if len(sshArgs) > 0 {
+		args = append(append([]string{"--"}, sshArgs...), host)
+	}
+	c, err := parseArgs(args, newOrigin(ce.from, h))
 	if err != nil {
 		return fmt.Errorf("the host %q: %w", host, err)
 	}

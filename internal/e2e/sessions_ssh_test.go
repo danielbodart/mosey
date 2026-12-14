@@ -61,8 +61,9 @@ func (p *listPainter) shows(group, name string) bool {
 // mosey with !attach=sessions, and the list of group sessions comes on
 // the UI channel with a row for a session that runs there. The far
 // HOME, PATH and runtime directory are the throwaway sshd's; the client's
-// HOME is a throwaway one, whose ssh_config is the sshd's, and it has no
-// agent.
+// HOME is a throwaway one with no agent, and -F gives it the sshd's
+// config, so it reads no /etc/ssh (ssh.md §9): a runner's own system
+// config can hold a directive that mosey's SSH refuses.
 func TestASessionsListComesThroughSSHWithTheHostsSessions(t *testing.T) {
 	skipUntilBuilt(t, allPackages...)
 	bin := t.TempDir()
@@ -83,16 +84,6 @@ func TestASessionsListComesThroughSSHWithTheHostsSessions(t *testing.T) {
 	c.shows("up-42")
 
 	home := t.TempDir()
-	cfg, err := os.ReadFile(s.config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(home, ".ssh"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(home, ".ssh", "config"), cfg, 0o600); err != nil {
-		t.Fatal(err)
-	}
 	me, err := user.Current()
 	if err != nil {
 		t.Skip(err)
@@ -104,7 +95,7 @@ func TestASessionsListComesThroughSSHWithTheHostsSessions(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- app.Sessions(ctx, environ, h, app.Options{Version: "0-e2e-sessions"}, s.host, p, os.Stderr, slog.New(slog.DiscardHandler))
+		done <- app.Sessions(ctx, environ, h, app.Options{Version: "0-e2e-sessions"}, []string{"-F", s.config}, s.host, p, os.Stderr, slog.New(slog.DiscardHandler))
 	}()
 	waitFor(t, "the sessions list with the running session", func() bool {
 		select {

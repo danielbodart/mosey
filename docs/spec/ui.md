@@ -2290,6 +2290,9 @@ Each test name says what is true.
   real binary and proto's sandbox; `client`'s sessions tests on netsim;
   `e2e`'s `TestASessionsListComesThroughSSHWithTheHostsSessions`
   through a throwaway sshd, with a row for a session that runs there.
+  It gives `app.Sessions` the sshd's config as `-F`, so it reads no
+  `/etc/ssh` [D: Claude, 2026-12-14, Dan's standing call: a runner's
+  system config held a directive that mosey's SSH refuses].
   The tests of the attach through the open connection are written in
   step 23 (j).
 - `gui/frame`: a claim never changes the colour; a root hop always
