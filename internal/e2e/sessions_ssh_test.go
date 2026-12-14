@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -95,7 +96,7 @@ func TestASessionsListComesThroughSSHWithTheHostsSessions(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- app.Sessions(ctx, environ, h, app.Options{Version: "0-e2e-sessions"}, []string{"-F", s.config}, s.host, p, os.Stderr, slog.New(slog.DiscardHandler))
+		done <- app.Sessions(ctx, environ, h, app.Options{Version: "0-e2e-sessions"}, []string{"-F", s.config}, s.host, p, os.Stderr, nil, slog.New(slog.DiscardHandler))
 	}()
 	waitFor(t, "the sessions list with the running session", func() bool {
 		select {
@@ -110,5 +111,68 @@ func TestASessionsListComesThroughSSHWithTheHostsSessions(t *testing.T) {
 	c.typeLine("exit")
 	if st := c.exits(); st != 0 {
 		t.Errorf("the session's client exited %d", st)
+	}
+}
+
+// group is the group of the newest sessions list, or "" before one comes.
+func (p *listPainter) shown() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.group
+}
+
+// A sessions list of a host with no mosey copies it there as `mosey
+// host` does, and then shows the list (bootstrap.md §4.7, ui.md §7.1)
+// [D: Dan, 2026-12-14]: the probe finds none on the far PATH, the
+// question is put, a yes copies the client's mosey to ~/.local/bin, and
+// the list comes from the copy. The far HOME is the throwaway sshd's,
+// and the client's HOME a throwaway one with no agent.
+func TestASessionsListCopiesMoseyToAHostWithoutIt(t *testing.T) {
+	skipUntilBuilt(t, allPackages...)
+	s := startSSHDWith(t, sshdOptions{path: tools(t)})
+	noMoseyOnFarPath(t, s)
+	mosey := buildMosey(t, "0-e2e-sessions-upload")
+	t.Cleanup(func() { killExe(s.installed()) })
+
+	home := t.TempDir()
+	me, err := user.Current()
+	if err != nil {
+		t.Skip(err)
+	}
+	environ := []string{"HOME=" + home, "USER=" + me.Username, "SSH_AUTH_SOCK=" + filepath.Join(home, "no-agent.sock"), "XDG_RUNTIME_DIR=" + runtimeDir(t)}
+	h := userenv.Host{Name: "e2e-gui", Dir: home, UID: os.Getuid(), User: me.Username}
+
+	var mu sync.Mutex
+	var asked []string
+	ask := func(question string) (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		asked = append(asked, question)
+		return "y", nil
+	}
+	p := &listPainter{}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- app.Sessions(ctx, environ, h, app.Options{Version: "0-e2e-sessions-upload", Server: mosey},
+			[]string{"-F", s.config}, s.host, p, os.Stderr, ask, slog.New(slog.DiscardHandler))
+	}()
+	waitFor(t, "the sessions list from the copy", func() bool {
+		select {
+		case err := <-done:
+			t.Fatalf("the sessions connection ended: %v", err)
+		default:
+		}
+		return p.shown() == "sessions"
+	})
+	cancel()
+	<-done
+	mu.Lock()
+	defer mu.Unlock()
+	if len(asked) != 1 || !strings.Contains(asked[0], "has no mosey this one can use. Copy this one (linux/") {
+		t.Errorf("asked %q", asked)
+	}
+	if !sameFile(t, s.installed(), mosey) {
+		t.Error("~/.local/bin/mosey is not the client's own file")
 	}
 }

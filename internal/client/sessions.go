@@ -24,11 +24,11 @@ var sessionsOffer = transport.Offer{Channels: []handshake.ChannelType{handshake.
 // !attach=sessions; its launcher starts a sessions session, whose proto
 // sends the list on the UI channel (server.md §2.16). paint shows the
 // list and gives the presses back. The agent is never forwarded: a
-// sessions session has no shell to use it. A host with no mosey is not
-// copied to: a click on a list cannot give D7's consent, so the error
-// says to open a session there first [D: Claude, 2026-12-13, Dan's
-// standing call]. When ctx is done the client ends the connection with
-// END, so the session ends at once (server.md §2.12).
+// sessions session has no shell to use it. A host with no mosey gets
+// D7's copy as `mosey host` does: the same probe, consent and upload,
+// from o's Upload, Ask, Version, Releases, HTTP and Self (bootstrap.md
+// §4.7) [D: Dan, 2026-12-14]. When ctx is done the client ends the
+// connection with END, so the session ends at once (server.md §2.12).
 func DialSessions(ctx context.Context, o Options, paint SurfacePainter) error {
 	if o.Log == nil {
 		o.Log = slog.New(slog.DiscardHandler)
@@ -60,11 +60,7 @@ func DialSessions(ctx context.Context, o Options, paint SurfacePainter) error {
 		log:    o.Log,
 		agent:  o.Agent,
 	}
-	line, cfg, err := b.run(ctx)
-	var ns *bootstrap.NoServerError
-	if errors.As(err, &ns) {
-		return fail(err, "no mosey on %s: open a session there first, which offers to copy it", where(a))
-	}
+	line, cfg, err := b.runOrCopy(ctx, o)
 	if err != nil {
 		return err
 	}

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/danielbodart/mosey/internal/app"
 	"github.com/danielbodart/mosey/internal/bootstrap"
@@ -167,7 +168,7 @@ func (w *window) openSessions(host string) {
 		// The connection's log goes where moseygui's own lines go.
 		log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 		err := app.Sessions(ctx, w.env.Environ.List(), w.host,
-			app.Options{Version: version, Server: serverBinary(w.host.Executable)}, nil, host, l, os.Stderr, log)
+			app.Options{Version: version, Server: serverBinary(w.host.Executable)}, nil, host, l, os.Stderr, askOnStdin, log)
 		uilogf("sessions list of %s closed: %v", host, err)
 		w.mu.Lock()
 		w.ui.lists = slices.DeleteFunc(w.ui.lists, func(o *sessionsList) bool { return o == l })
@@ -176,6 +177,19 @@ func (w *window) openSessions(host string) {
 		keylogf("sessions closed host=%s id=%d", host, l.seq)
 		w.invalidateAll(wins)
 	}()
+}
+
+// askMu lets one sessions list at a time put D7's question.
+var askMu sync.Mutex
+
+// askOnStdin is D7's question for a sessions list, put where `moseygui
+// host` puts it: on stderr, with the answer read from stdin (bootstrap.md
+// §4.7.5) [D: Dan, 2026-12-14]. Lists open at once ask one at a time, so
+// their questions and answers do not mix.
+func askOnStdin(question string) (string, error) {
+	askMu.Lock()
+	defer askMu.Unlock()
+	return client.AskLine(os.Stdin, os.Stderr)(question)
 }
 
 // closeLists ends every sessions list's connection and waits for each

@@ -1282,10 +1282,10 @@ machine, not from a far side.
 - **The client** (`client.DialSessions`) bootstraps the host over SSH
   as for a session, with the probe, and the line `!attach=sessions`. It
   does not forward the agent: a sessions session has no shell to use it.
-  It does not copy mosey to a host that has none: moseygui has no
-  terminal for the consent, so the list fails and the log says why
-  [D: Claude, 2026-12-13, Dan's standing call: the copy needs the
-  user's consent, which a click on a list cannot give]. It dials with a
+  A host with no mosey gets D7's copy as `mosey DEST` does
+  (`bootstrap.md` §4.7.1): the same probe, consent and upload
+  [D: Dan, 2026-12-14]. moseygui asks the question as `moseygui DEST`
+  does: on stderr, with the answer from stdin. It dials with a
   hello of `ui` alone, and runs the UI's SSP endpoint with the painter.
   A press goes out on the UI event stream, under the bound of §6.
   When the connection fails, the list goes, and the log says why. A

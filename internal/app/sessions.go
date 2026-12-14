@@ -24,8 +24,11 @@ import (
 // before the host, as after -- on mosey's command line: moseygui gives
 // none, and a test gives -F with its throwaway config, so that it reads
 // no /etc/ssh (ssh.md §9). stderr gets ssh's filtered stderr, as a
-// session's Stderr does.
-func Sessions(ctx context.Context, environ []string, h userenv.Host, o Options, sshArgs []string, host string, paint client.SurfacePainter, stderr io.Writer, log *slog.Logger) error {
+// session's Stderr does. A host with no mosey gets D7's copy as a plain
+// `mosey host` does, with -upload's default, ask: ask puts the question,
+// as Options.Ask in client.Options does, and o.Server, or this binary,
+// is what is copied (bootstrap.md §4.7) [D: Dan, 2026-12-14].
+func Sessions(ctx context.Context, environ []string, h userenv.Host, o Options, sshArgs []string, host string, paint client.SurfacePainter, stderr io.Writer, ask func(question string) (string, error), log *slog.Logger) error {
 	e := userenv.New(environ)
 	self, _ := startup.Detect(runtime.GOOS, h.Executable, h.Dir, nil)
 	ce := parseClientEnv(e)
@@ -42,11 +45,14 @@ func Sessions(ctx context.Context, environ []string, h userenv.Host, o Options, 
 	// mosey's own SSH is the only SSH (D6 as amended 2026-12-03).
 	c.ssh.Transport = sshclient.OS(sshconfig.OSEnv(sshEnv(ce, h)), ce.agent, ce.environ)
 	return client.DialSessions(ctx, client.Options{
-		SSH:    c.ssh,
-		Stderr: stderr,
-		Log:    log,
-		Agent:  ce.agent,
-		Dirs:   ce.dirs,
-		Host:   hostname.Claim(h.Name),
+		SSH:     c.ssh,
+		Version: o.Version,
+		Stderr:  stderr,
+		Log:     log,
+		Agent:   ce.agent,
+		Dirs:    ce.dirs,
+		Host:    hostname.Claim(h.Name),
+		Upload:  c.upload,
+		Ask:     ask,
 	}, paint)
 }

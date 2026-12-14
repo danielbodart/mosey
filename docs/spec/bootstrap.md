@@ -911,17 +911,20 @@ probes:
 - `mosey DEST`, `mosey -s NAME DEST` and `mosey -new DEST` (the launcher,
   `--serve`, each with its own ClientLine `attach`, §9.2);
 - R3's background reconnect (the launcher again);
+- moseygui's sessions list (the launcher, `attach` `sessions`, `ui.md` §7.1);
 - `mosey -list DEST` (`--serve=list`, §9.4);
 - `mosey -kill NAME DEST` (`--serve=kill`, §9.5).
 
 The probe runs the host's mosey with the flag of that command. Thus all
 of them find a host whose only mosey is the one that D7 put in
 `~/.local/bin/`. **Only the three commands that the user types to get a
-session upload.** When the probe answers `MOSEY-PROBE`:
+session, and moseygui's sessions list, upload.** When the probe answers
+`MOSEY-PROBE`:
 
 | Command | What the client does |
 |---|---|
 | `mosey DEST`, `mosey -s NAME DEST`, `mosey -new DEST` | §4.7.3–§4.7.8: ask, copy, start again |
+| moseygui's sessions list of DEST (`!attach=sessions`, `ui.md` §7.1) | the same as `mosey DEST`: ask, copy, start again [D: Dan, 2026-12-14] |
 | R3's background reconnect (§9.2.2) | it copies nothing and asks nothing (D8 R3). The attempt fails, is logged, and is tried again after the backoff |
 | `mosey -list DEST`, `mosey -kill NAME DEST` | it copies nothing: `mosey: no mosey on DEST, so no sessions: mosey DEST starts one, copying mosey there`, exit 1. To list or end sessions is not a reason to install anything. |
 

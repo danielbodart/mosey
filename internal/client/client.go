@@ -297,22 +297,10 @@ func connect(ctx context.Context, o Options, route *route, colors screen.Colors,
 		log:    o.Log,
 		agent:  o.Agent,
 	}
-	line, cfg, err := b.run(ctx)
-	var ns *bootstrap.NoServerError
-	if errors.As(err, &ns) && o.SSH.Probes() {
-		// D7: no mosey there that this client can use. Copy it over, with
-		// the user's consent, and start once more with the same line,
-		// whose one-shot key no launcher has read (bootstrap.md §4.7.8).
-		// Through a jump host the upload goes on a stream through A too,
-		// so a refused stream is said in A's words (jump.md §9).
-		if err := newCopier(o, o.SSH, b.cfg).copy(ctx, ns.Probe); err != nil {
-			return nil, route.explain(ctx, err)
-		}
-		line, cfg, err = b.run(ctx)
-		if errors.As(err, &ns) {
-			return nil, route.explain(ctx, fail(err, "copied mosey to %s, but it is still not found there", o.SSH.Destination))
-		}
-	}
+	// Through a jump host the upload goes on a stream through A too, so
+	// a refused stream is said in A's words (jump.md §9): route.explain
+	// below.
+	line, cfg, err := b.runOrCopy(ctx, o)
 	var re *bootstrap.RemoteError
 	if o.DirImplicit && errors.As(err, &re) && re.Code == bootstrap.CodeDir {
 		// A directory the client chose is not there (bootstrap.md
@@ -370,6 +358,28 @@ func connect(ctx context.Context, o Options, route *route, colors screen.Colors,
 		CloseIfIdle:  o.CloseIfIdle,
 		Jumped:       route != nil,
 	}, nil
+}
+
+// runOrCopy is b.run with D7's copy (bootstrap.md §4.7): when the probe
+// finds no mosey there that this client can use, it copies one over,
+// with the user's consent as o gives it, and starts once more with the
+// same line, whose one-shot key no launcher has read (§4.7.8). A session
+// and a sessions list both start this way, so a host without mosey gets
+// the same copy from each [D: Dan, 2026-12-14].
+func (b *spawn) runOrCopy(ctx context.Context, o Options) (bootstrap.CredentialLine, sshconfig.Resolved, error) {
+	line, cfg, err := b.run(ctx)
+	var ns *bootstrap.NoServerError
+	if !errors.As(err, &ns) || !b.ssh.Probes() {
+		return line, cfg, err
+	}
+	if err := newCopier(o, b.ssh, b.cfg).copy(ctx, ns.Probe); err != nil {
+		return bootstrap.CredentialLine{}, sshconfig.Resolved{}, err
+	}
+	line, cfg, err = b.run(ctx)
+	if errors.As(err, &ns) {
+		return line, cfg, fail(err, "copied mosey to %s, but it is still not found there", b.ssh.Destination)
+	}
+	return line, cfg, err
 }
 
 // udpTo is where the session's UDP goes, checked as bootstrap.md §7.2
