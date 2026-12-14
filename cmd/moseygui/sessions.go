@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/danielbodart/mosey/internal/app"
@@ -54,6 +55,15 @@ type sessionsList struct {
 	surface *a2ui.Surface
 	remote  uint64
 	presses chan a2ui.ActionEvent
+	// cancel ends the list's connection, with END to the server, so that
+	// its sessions session ends at once and does not wait JumpIdle
+	// (ui.md §3.7). done closes when the connection's goroutine ends.
+	cancel context.CancelFunc
+	done   chan struct{}
+	// names is the key log's line of the list's session names, so that
+	// the harness checks the rows, not only that a row shows. Only
+	// Surfaces uses it.
+	names string
 }
 
 // Surfaces takes the connection's newest UI state (client.SurfacePainter):
@@ -67,12 +77,45 @@ func (l *sessionsList) Surfaces(s *a2ui.Surfaces) {
 		shown = &c
 		break
 	}
+	if names := rowNames(shown); names != l.names {
+		l.names = names
+		keylogf("sessions list host=%s names=%s", l.host, names)
+	}
 	w := l.w
 	w.mu.Lock()
 	l.surface, l.remote = shown, remote
 	wins := w.syncWindows()
 	w.mu.Unlock()
 	w.invalidateAll(wins)
+}
+
+// rowNames is the session names of the list s, each quoted, in the
+// order of its rows: the "name" of each entry of /sessions (ui.md §7.1).
+// It is for the key log only.
+func rowNames(s *a2ui.Surface) string {
+	if s == nil {
+		return ""
+	}
+	var names []string
+	for _, m := range s.Data.O {
+		if m.K != "sessions" || m.V.Kind != a2ui.Array {
+			continue
+		}
+		for _, r := range m.V.A {
+			names = append(names, strconv.Quote(member(r, "name")))
+		}
+	}
+	return strings.Join(names, " ")
+}
+
+// member is the string k of the object v, or "".
+func member(v a2ui.Value, k string) string {
+	for _, m := range v.O {
+		if m.K == k && m.V.Kind == a2ui.String {
+			return m.V.S
+		}
+	}
+	return ""
 }
 
 // Actions is the presses on the list (client.SurfacePainter).
@@ -110,16 +153,20 @@ func (w *window) openSessions(host string) {
 	if strings.EqualFold(host, bootstrap.LocalDestination) {
 		remote = ""
 	}
+	ctx, cancel := context.WithCancel(context.Background())
 	l := &sessionsList{w: w, host: host, seq: sessionsSeqTop - uint64(w.ui.listsOpened),
-		path: frame.Path{Here: w.host.Name, Remote: remote}, presses: make(chan a2ui.ActionEvent, maxPresses)}
+		path: frame.Path{Here: w.host.Name, Remote: remote}, presses: make(chan a2ui.ActionEvent, maxPresses),
+		cancel: cancel, done: make(chan struct{})}
 	w.ui.listsOpened++
 	w.ui.lists = append(w.ui.lists, l)
 	w.mu.Unlock()
 	keylogf("sessions open host=%s id=%d", host, l.seq)
 	go func() {
+		defer close(l.done)
+		defer cancel()
 		// The connection's log goes where moseygui's own lines go.
 		log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
-		err := app.Sessions(context.Background(), w.env.Environ.List(), w.host,
+		err := app.Sessions(ctx, w.env.Environ.List(), w.host,
 			app.Options{Version: version, Server: serverBinary(w.host.Executable)}, host, l, os.Stderr, log)
 		uilogf("sessions list of %s closed: %v", host, err)
 		w.mu.Lock()
@@ -129,6 +176,21 @@ func (w *window) openSessions(host string) {
 		keylogf("sessions closed host=%s id=%d", host, l.seq)
 		w.invalidateAll(wins)
 	}()
+}
+
+// closeLists ends every sessions list's connection and waits for each
+// to end, so that END reaches each server before moseygui exits (ui.md
+// §3.7). The session's window calls it when it ends.
+func (w *window) closeLists() {
+	w.mu.Lock()
+	lists := slices.Clone(w.ui.lists)
+	w.mu.Unlock()
+	for _, l := range lists {
+		l.cancel()
+	}
+	for _, l := range lists {
+		<-l.done
+	}
 }
 
 // pressList sends a press on the list seq to its connection, and says
@@ -147,7 +209,7 @@ func (w *window) pressList(seq uint64, ev a2ui.ActionEvent, source string) bool 
 	ev.Seq = remote
 	select {
 	case l.presses <- ev:
-		keylogf("sessions press host=%s source=%s action=%s", l.host, source, ev.Name)
+		keylogf("sessions press host=%s source=%s action=%s session=%q", l.host, source, ev.Name, member(ev.Context, "session"))
 	default:
 		uilogf("sessions press host=%s action=%s dropped: %d presses wait", l.host, ev.Name, maxPresses)
 	}

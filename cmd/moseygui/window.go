@@ -317,6 +317,9 @@ func (w *window) loop() {
 			if e.Err != nil {
 				log.Print("moseygui: ", e.Err)
 			}
+			// Each sessions list sends END before the process exits,
+			// so its sessions session ends at once (ui.md §3.7).
+			w.closeLists()
 			w.keys.Close()
 			return
 		case gioapp.ConfigEvent:

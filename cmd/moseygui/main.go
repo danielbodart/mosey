@@ -51,7 +51,11 @@ func main() {
 	environ, host := os.Environ(), readHost()
 	w := newWindow(guienv.Parse(userenv.New(environ)), host)
 	go func() {
-		os.Exit(app.Main(os.Args, environ, host, app.Options{Version: version, Frontend: w, Server: serverBinary(host.Executable)}))
+		status := app.Main(os.Args, environ, host, app.Options{Version: version, Frontend: w, Server: serverBinary(host.Executable)})
+		// Each sessions list sends END before the process exits, so its
+		// sessions session ends at once (ui.md §3.7, §7.1).
+		w.closeLists()
+		os.Exit(status)
 	}()
 	// Gio's event loop must own the main goroutine.
 	gioapp.Main()

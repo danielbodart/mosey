@@ -175,16 +175,26 @@ func (sw *surfaceWin) name() string { return fmt.Sprint(sw.seq) }
 // ended is the window's end. When moseygui did not close it, the user
 // did: the surface stays hidden until its owner deletes it or creates it
 // again (ui.md §11). The hosts list has no owner, so it stays hidden for
-// the life of the process.
+// the life of the process. A sessions list's connection ends instead.
 func (sw *surfaceWin) ended() {
 	p := sw.parent
 	p.mu.Lock()
 	user := !sw.closing && p.ui.wins[sw.seq] == sw
+	var list *sessionsList
 	if user {
 		delete(p.ui.wins, sw.seq)
 		p.ui.hidden[sw.seq] = true
+		list = p.listBySeq(sw.seq)
 	}
 	p.mu.Unlock()
+	if list != nil {
+		// A sessions list's window that the user closes ends its
+		// connection: its seq goes when the connection ends, and a new
+		// click on the host opens a new list (ui.md §7.1, §11).
+		keylogf("surface window closed id=%d: the sessions list of %s ends", sw.seq, list.host)
+		list.cancel()
+		return
+	}
 	if user {
 		keylogf("surface window closed id=%d: hidden until its owner deletes it or creates it again", sw.seq)
 	}

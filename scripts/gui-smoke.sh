@@ -133,10 +133,14 @@ rawpointer() { echo "$*" >"$HARNESS_POINTER"; }
 # moseygui starts as a background job, so with SIGINT ignored. The
 # server gives the shell every signal at its default (GO8), so Ctrl+C
 # still stops a command.
+# start runs moseygui in a new session, named guisession when that is
+# set (the sessions list's check finds the window's own row by it).
 start() {
   rm -f "$screen"
+  local sess=(-new)
+  [ -n "${guisession:-}" ] && sess=(-s "$guisession")
   env "$@" MOSEYGUI_KEYLOG=1 MOSEYGUI_SCREEN="$screen" SHELL=/bin/sh \
-    "$bin/moseygui" -predict never -new 2>"$log" &
+    "$bin/moseygui" -predict never "${sess[@]}" 2>"$log" &
   gui=$!
   waitfor "prompt" prompt
   waitfor "keyboard focus" ready
@@ -1676,7 +1680,9 @@ mkdir -p "$XDG_STATE_HOME/mosey"
 printf 'box-%s\n' "$n" >"$XDG_STATE_HOME/mosey/hosts"
 printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"layout","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Row","children":["terminal","side"]},{"id":"terminal","component":"Terminal","weight":3},{"id":"side","component":"Column","children":["surfaces"],"weight":1},{"id":"surfaces","component":"Surfaces","group":""}],"metadata":{"extensions":{"mosey_mode":"combined"}}}}' \
   >"$XDG_CONFIG_HOME/mosey/layout.jsonl"
+guisession="gui-sessions-$n"
 start
+guisession=
 grep -Eq 'keylog: hosts list hosts=[0-9]+$' "$log" || fail "no hosts list in the log"
 waitfor "the hosts list in the default place" grep -q "keylog: surface shown id=$hostsid group=machines place=surfaces mode=combined$" "$log"
 waitfor "the hosts list's frame" grep -Eq "keylog: frame id=$hostsid hops=1 claims=0 kind=local colour=#[0-9a-f]{6} off=false$" "$log"
@@ -1698,18 +1704,29 @@ sessid=18446744073709551614
 waitfor "the sessions connection" grep -q "keylog: sessions open host=localhost id=$sessid$" "$log"
 waitfor "the sessions list in the default place" grep -q "keylog: surface shown id=$sessid group=sessions place=surfaces mode=combined$" "$log"
 waitfor "the sessions list's frame" grep -Eq "keylog: frame id=$sessid hops=[0-9]+ claims=0 kind=local colour=#[0-9a-f]{6} off=false$" "$log"
+ownrow() { grep "keylog: sessions list host=localhost names=" "$log" | tail -1 | grep -qF "\"$guiname\""; }
+guiname="gui-sessions-$n"
+waitfor "the window's own session in the sessions list" ownrow
 sessrow() { grep -q "keylog: surface button id=$sessid source=row rect=" "$log"; }
 waitfor "a row of the sessions list" sessrow
-grim "$out/moseygui-sessions.png"
 id=$sessid
 read -r x0 y0 x1 y1 <<<"$(sed -n "s/.*keylog: surface button id=$sessid source=row rect=\([0-9]*\),\([0-9]*\)-\([0-9]*\),\([0-9]*\)$/\1 \2 \3 \4/p" "$log" | tail -1)"
-clicksurface $((wx + (x0 + x1) / 2)) $((wy + $(barh) + (y0 + y1) / 2)) grep -q "keylog: sessions press host=localhost source=row action=attach$" "$log"
+clicksurface $((wx + (x0 + x1) / 2)) $((wy + $(barh) + (y0 + y1) / 2)) grep -q "keylog: sessions press host=localhost source=row action=attach session=" "$log"
+# The press names a session of the list.
+pressed=$(sed -n 's/.*keylog: sessions press host=localhost source=row action=attach session=\(".*"\)$/\1/p' "$log" | tail -1)
+grep "keylog: sessions list host=localhost names=" "$log" | tail -1 | grep -qF "$pressed" ||
+  fail "the press named $pressed, which the list does not show"
+# The screenshot comes after the press, so the check that the list
+# stays also covers the time that the screenshot takes.
+grim "$out/moseygui-sessions.png"
 grep -q "sessions list of localhost closed" "$log" && fail "the press on the sessions list closed it: $(grep "sessions list of localhost closed" "$log")"
 # The layout file goes only after moseygui ended: moseygui watches it,
 # and without it the built-in layout is separate, which gives the
 # sessions list a window of its own that takes the keyboard focus from
 # the keys of finish.
 finish
+grep -q "sessions list of localhost closed: context canceled" "$log" ||
+  fail "moseygui exited with its sessions list open, but did not end the list's connection"
 rm -f "$XDG_CONFIG_HOME/mosey/layout.jsonl"
 
 # In separate mode the hosts list has a window of its own, one for the
@@ -1732,6 +1749,23 @@ waitfor "the hosts window's frame" grep -Eq "keylog: frame id=$hostsid hops=1 cl
 hoststitle() { hostswin .name | grep -qxF "$(uname -n) · hosts"; }
 waitfor "the hosts window's title from its frame" hoststitle
 grim "$out/moseygui-hosts-separate.png"
+# A sessions list's window that the user closes ends its connection,
+# with END to the server, and a new click on the host opens a new list
+# with the next seq (ui.md §7.1, §11).
+id=$hostsid
+read -r hx hy < <(hostswin '"\(.rect.x) \(.rect.y)"')
+read -r x0 y0 x1 y1 <<<"$(firstrow)"
+# sesskill closes this moseygui's sessions list window.
+sesskill() { swaymsg "[pid=$gui app_id=^mosey\\.sessions$] kill" >/dev/null; }
+for sessid in 18446744073709551614 18446744073709551613; do
+  clicksurface $((hx + (x0 + x1) / 2)) $((hy + (y0 + y1) / 2)) grep -q "keylog: sessions open host=localhost id=$sessid$" "$log"
+  waitfor "the sessions list's own window" grep -q "keylog: surface shown id=$sessid group=sessions place=window mode=separate$" "$log"
+  sessshown() { [ -n "$(swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(.pid? == $pid and .app_id? == "mosey.sessions") | .id')" ]; }
+  waitfor "the sessions window in sway" sessshown
+  sesskill
+  waitfor "the sessions window's close ends its list" grep -q "keylog: surface window closed id=$sessid: the sessions list of localhost ends$" "$log"
+  waitfor "the sessions list's connection closed" grep -q "keylog: sessions closed host=localhost id=$sessid$" "$log"
+done
 # sway may give the session window the focus back with the move, so the
 # count is taken before it.
 focusin=$(grep -c 'keylog: window focused=true$' "$log")

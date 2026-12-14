@@ -1306,6 +1306,14 @@ machine, not from a far side.
   in one window]. Its frame takes the path of its own connection:
   this machine, then the host as the user clicked it (§3.7, §13). A
   press on it goes to that connection.
+- **Closing a list.** When the user closes a list's window (`separate`,
+  §11), moseygui ends its connection with END, so the sessions session
+  ends at once. A new click on the host then opens a new list, with a
+  new seq. When the session's window or the session ends, moseygui ends
+  every list's connection the same way, and waits for each, before it
+  exits [D:
+  Claude, 2026-12-14, Dan's standing call: a list that cannot come back
+  and a session that waits `JumpIdle` are both worse].
 - The connection stays open. A click on a session attaches through
   it. So each host needs one login and one agent approval.
 - **Open, to learn in the build:** how an attach uses a connection that
@@ -1750,7 +1758,8 @@ the `description` of `Button.action` and `List.children` in
   so moseygui keeps the hidden seqs. The hosts list has no owner, so its
   closed window stays closed for the life of the moseygui process. A
   new moseygui shows it again [D: Claude, 2026-12-13, Dan's standing
-  call: a window that comes back after the user closed it is worse]. moseygui sends nothing: A2UI has
+  call: a window that comes back after the user closed it is worse]. A
+  sessions list's closed window ends its connection instead (§7.1). moseygui sends nothing: A2UI has
   no close. The user closes it as any window, with the window manager's
   key or menu: moseygui draws no close button in the frame [D: Claude,
   2026-12-13, Dan's standing call: the frame holds only facts (§13)].
@@ -2318,8 +2327,14 @@ Each test name says what is true.
   list logs `hosts press host=localhost` and `sessions open
   host=localhost id=`. The list shows as a surface of the group
   `sessions` with the local frame and a row for the window's own
-  session. A press on the row logs `sessions press host= source=
-  action=attach`, and the list stays.
+  session: moseygui runs with `-s`, and the key log's `sessions list
+  host=localhost names=` line holds that name. A press on the row logs
+  `sessions press host= source= action=attach session=`, with a name
+  that the list shows, and the list stays. When the session ends,
+  moseygui ends the list's connection before it exits. In `separate`, the harness
+  closes the list's window with sway: the key log says that the list
+  ends and its connection closed. A second click on `localhost` opens
+  a new list with the next seq.
 - `gui/view`: `FuzzBuild`: on every surface that the checks of §5.3
   and §4.4 accept, `Build` stays within `MaxNodes`, gives each node its
   own key, keeps weights in their bounds, shows no `Terminal` or
