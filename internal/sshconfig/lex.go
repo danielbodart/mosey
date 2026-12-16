@@ -187,6 +187,15 @@ var ignored = map[string]string{
 	"addressfamily":           "with the value any only: the system resolver picks",
 	"batchmode":               "mosey's SSH never asks the user, so it is always in batch mode",
 	"pubkeyauthentication":    "with yes or true only: public key is the one method mosey's SSH has",
+	// GSSAPIAuthentication, in all its values [D: Dan, 2026-12-16:
+	// "ignore GSSAPIAuthentication like ssh does"]. Stock Ubuntu's
+	// /etc/ssh/ssh_config sets "GSSAPIAuthentication yes" under Host *.
+	// To refuse it stopped every host there with no -F. The directive
+	// only says whether GSSAPI is allowed [ssh: ssh_config(5)]: with yes,
+	// ssh tries it and goes on to the other methods, as on a machine with
+	// no Kerberos ticket. mosey's SSH has no GSSAPI, so neither value
+	// changes what it does.
+	"gssapiauthentication": "mosey's SSH has no GSSAPI, so it goes on to public key, as ssh with no Kerberos ticket",
 }
 
 // ignoredIf are the ignored directives that are ignored only with one of

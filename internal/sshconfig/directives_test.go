@@ -85,3 +85,13 @@ func TestBatchModeIsIgnoredAndPubkeyAuthenticationMustBeYes(t *testing.T) {
 		t.Errorf("error %q", msg)
 	}
 }
+
+// Stock Ubuntu's /etc/ssh/ssh_config has GSSAPIAuthentication yes under
+// Host * (ssh.md §3.5) [D: Dan, 2026-12-16].
+func TestStockUbuntuGSSAPIAuthenticationResolvesInAllItsValues(t *testing.T) {
+	for _, v := range []string{"yes", "no", "Yes"} {
+		if r := resolve(t, "Host *\n    SendEnv LANG LC_*\n    HashKnownHosts yes\n    GSSAPIAuthentication "+v+"\n", "h"); r.HostName != "h" {
+			t.Errorf("GSSAPIAuthentication %s: host name %q", v, r.HostName)
+		}
+	}
+}

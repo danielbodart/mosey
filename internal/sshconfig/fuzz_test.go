@@ -86,6 +86,7 @@ func FuzzParse(f *testing.F) {
 	f.Add("Host modem\n HostkeyAlgorithms +ssh-rsa\n PubkeyAuthentication no\n IdentityAgent none\nHostKeyAlias A\nBatchMode yes\n", "modem")
 	f.Add("Host 'q' \"r\"\n User a\\ b\nHost nomatch\n Include /x\n ConnectTimeout 1h30m\nPort +22\n", "q")
 	f.Add("ProxyCommand nc %h %p %r\n", "$(id)@h|x")
+	f.Add("Include /x\nHost *\n    SendEnv LANG LC_*\n    HashKnownHosts yes\n    GSSAPIAuthentication yes\n", "h")
 	f.Add("Host h\n KexAlgorithms -sntrup*,,\nCiphers ^chacha20-poly1305@openssh.com,,aes256-gcm@openssh.com\nMACs +hmac-sha2-512-etm@openssh.com\n", "h")
 	f.Add("Host h\n HostKeyAlgorithms ^ssh-mldsa44-*,ssh-ed25519\nPubkeyAcceptedKeyTypes -sk-*\nPubkeyAcceptedAlgorithms ssh-ed25519\n", "h")
 	f.Fuzz(func(t *testing.T, config, dest string) {

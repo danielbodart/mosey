@@ -1711,12 +1711,12 @@ gui=$!
 list=$gui
 waitfor "the hosts list" grep -Eq 'keylog: hosts list hosts=[0-9]+ rows=[0-9]+$' "$log"
 waitfor "the alias's row" grep -qF "keylog: surface row id=$hostsid source=row context={\"host\":\"boxalias-$n\"} rect=" "$log"
-# A system ssh_config with a line that mosey's own SSH refuses, as
-# Ubuntu's GSSAPIAuthentication, fails every name: each then has a row
-# of its own, and the log says why. The hosts tests check the rows with
-# fake configs, so here the check needs a config that resolves.
+# A system ssh_config with a line that mosey's own SSH refuses fails
+# every name: each then has a row of its own, and the log says why.
+# Stock Ubuntu's file resolves, as mosey ignores its
+# GSSAPIAuthentication (ssh.md §3.5) [D: Dan, 2026-12-16].
 if grep -qF "keylog: hosts list: boxalias-$n has a row of its own: " "$log"; then
-  echo "gui-smoke: the rows of one host not checked: $(grep -F "keylog: hosts list: boxalias-$n has a row of its own: " "$log" | sed 's/.*own: //')" >&2
+  fail "the rows of one host: $(grep -F "keylog: hosts list: boxalias-$n has a row of its own: " "$log" | sed 's/.*own: //')"
 elif grep -qF "keylog: surface row id=$hostsid source=row context={\"host\":\"box-$n\"} rect=" "$log"; then
   fail "box-$n has a row of its own beside boxalias-$n"
 fi
@@ -1951,14 +1951,12 @@ list=$gui
 waitfor "the hosts window in sway" hostsshown
 waitfor "the hosts list" grep -Eq 'keylog: hosts list hosts=[0-9]+ rows=[0-9]+$' "$log"
 if grep -qF "keylog: hosts list: nomosey-$n has a row of its own: " "$log"; then
-  echo "gui-smoke: the copy question of a sessions list not checked: $(grep -F "keylog: hosts list: nomosey-$n has a row of its own: " "$log" | sed 's/.*own: //')" >&2
-  answers=""
-else
-  answers="no yes"
+  fail "the copy question of a sessions list: $(grep -F "keylog: hosts list: nomosey-$n has a row of its own: " "$log" | sed 's/.*own: //')"
 fi
+answers="no yes"
 noroute() { grep -F "keylog: surface row id=$hostsid source=row context={\"host\":\"nomosey-$n\"} rect=" "$log" | tail -1 | sed -n 's/.* rect=\([0-9]*\),\([0-9]*\)-\([0-9]*\),\([0-9]*\)$/\1 \2 \3 \4/p'; }
 norow() { [ -n "$(noroute)" ]; }
-[ -z "$answers" ] || waitfor "the row of the host with no mosey" norow
+waitfor "the row of the host with no mosey" norow
 read -r hx hy < <(hostswin '"\(.rect.x) \(.rect.y)"')
 for answer in $answers; do
   if [ "$answer" = no ]; then

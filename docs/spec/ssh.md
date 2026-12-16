@@ -513,8 +513,12 @@ The parser puts each directive in one of three classes:
    `LogLevel`, `Compression`, `AddressFamily any`, `AddKeysToAgent`,
    `UpdateHostKeys`, `BatchMode` (mosey's own SSH never asks the user, so it
    is always in batch mode). `AddressFamily` only with `any`, and
-   `PubkeyAuthentication` only with `yes`. The list is a table in the
-   code, with the reason for each.
+   `PubkeyAuthentication` only with `yes`. `GSSAPIAuthentication` in all
+   its values [D: Dan, 2026-12-16]: stock Ubuntu sets it to `yes` under
+   `Host *`. With `yes`, ssh tries GSSAPI, then the other methods
+   [ssh: `ssh_config(5)`]. mosey's own SSH has no GSSAPI, so it does as
+   ssh does with no Kerberos ticket. The list is a table in the code,
+   with the reason for each.
 3. **Refused**: every other directive. These can change the
    destination, the trust or the authentication: for example
    `KnownHostsCommand`, `CertificateFile`, `CanonicalizeHostname`, `ProxyUseFdpass`,
