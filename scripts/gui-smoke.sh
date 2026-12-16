@@ -1715,14 +1715,13 @@ grim "$out/moseygui-sessions.png"
 # A press on New session opens a new window with a new session on the
 # list's host, as `moseygui HOST` does with -new (ui.md §7.1, option C).
 # The list then shows one more session. sway gives the new window the
-# keys, so exit there ends it, and the first window gets its size back.
+# keys, so exit there ends it, and the first window gets the keys back.
 waitfor "the New session row" grep -q "keylog: surface button id=$sessid source=new rect=" "$log"
 read -r x0 y0 x1 y1 <<<"$(sed -n "s/.*keylog: surface button id=$sessid source=new rect=\([0-9]*\),\([0-9]*\)-\([0-9]*\),\([0-9]*\)$/\1 \2 \3 \4/p" "$log" | tail -1)"
 # ownrect: the key log's newest line for the window's own row, by the
 # session that its press names.
 ownrect() { grep -F "keylog: surface row id=$sessid source=row context={\"session\":\"$guiname\"} rect=" "$log" | tail -1; }
 waitfor "the window's own row" sh -c "grep -qF 'keylog: surface row id=$sessid source=row context={\"session\":\"$guiname\"} rect=' '$log'"
-wrect=$(swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(.pid? == $pid and .app_id? == "moseygui") | "\(.rect.x) \(.rect.y) \(.rect.width) \(.rect.height)"')
 listed=$(grep "keylog: sessions list host=localhost names=" "$log" | tail -1)
 readies=$(grep -c 'keylog: keys ready=true' "$log")
 clicksurface $((wx + (x0 + x1) / 2)) $((wy + $(barh) + (y0 + y1) / 2)) grep -q "keylog: sessions press host=localhost source=new action=new session=\"\"$" "$log"
@@ -1737,12 +1736,6 @@ waitfor "the new session in the sessions list" more
 grim "$out/moseygui-sessions-new.png"
 wtype "exit" -k Return
 waitfor "the New session window's end" gone
-# backsize: sway gives the first window its own place again. The row's
-# rect is read only after that: a rect from before the press can be one
-# of a layout that had not settled yet (CI saw the last row first 53
-# pixels high, then 33), so it is not compared.
-backsize() { [ "$(swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(.pid? == $pid and .app_id? == "moseygui") | "\(.rect.x) \(.rect.y) \(.rect.width) \(.rect.height)"')" = "$wrect" ]; }
-waitfor "the first window's place back" backsize
 # A press on the window's own row opens a new window that attaches to
 # that session by its name, with -s (ui.md §7.1, option C). The new
 # window takes the session over (D26), so the first window ends, and its
@@ -1750,9 +1743,21 @@ waitfor "the first window's place back" backsize
 # one: the marker that the first window's shell set is still there.
 wtype "marker=kept-$n" -k Return
 waitfor "prompt after the marker" prompt
-read -r x0 y0 x1 y1 <<<"$(ownrect | sed -n 's/.* rect=\([0-9]*\),\([0-9]*\)-\([0-9]*\),\([0-9]*\)$/\1 \2 \3 \4/p')"
+# The first window's place after the New session window's end is not
+# known: in CI sway did not give it back its old height. So each click
+# reads the window's place from sway and the row's newest rect from the
+# key log again, as clicksurface does with one place.
+attachpressed() { grep -q "keylog: sessions press host=localhost source=row action=attach session=\"$guiname\"$" "$log"; }
 readies=$(grep -c 'keylog: keys ready=true' "$log")
-clicksurface $((wx + (x0 + x1) / 2)) $((wy + $(barh) + (y0 + y1) / 2)) grep -q "keylog: sessions press host=localhost source=row action=attach session=\"$guiname\"$" "$log"
+until attachpressed; do
+  read -r wx wy < <(swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(.pid? == $pid and .app_id? == "moseygui") | "\(.rect.x) \(.rect.y)"')
+  read -r x0 y0 x1 y1 <<<"$(ownrect | sed -n 's/.* rect=\([0-9]*\),\([0-9]*\)-\([0-9]*\),\([0-9]*\)$/\1 \2 \3 \4/p')"
+  before=$(ignored)
+  rawpointer move $((wx + (x0 + x1) / 2)) $((wy + $(barh) + (y0 + y1) / 2))
+  rawpointer press left
+  rawpointer release left
+  waitfor "the click on the window's own row taken or ignored" clicked "$before" attachpressed
+done
 waitfor "the attach window's start" grep -qF "keylog: new window args=[\"-s\" \"$guiname\" \"localhost\"] from=\"\" dir=\"\"" "$log"
 first=$gui
 # The first window is to end, so the waits watch this script, not it.
