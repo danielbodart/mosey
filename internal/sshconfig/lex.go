@@ -147,6 +147,52 @@ var supported = map[string]bool{
 	"identityagent": true, "hostkeyalias": true,
 	"kexalgorithms": true, "ciphers": true, "macs": true,
 	"hostkeyalgorithms": true, "pubkeyacceptedalgorithms": true,
+	"ignoreunknown": true,
+	// mosey's own keywords (ssh.md §3.11). mosey always reads them,
+	// whatever IgnoreUnknown says [D: Dan, 2026-12-16, step 26 (2)].
+	"moseyforwardui": true,
+}
+
+// openSSH is every keyword that ssh_config(5) of OpenSSH 10.6 lists, in
+// lower case [ssh: ssh_config(5); checked black-box, OpenSSH 10.6p2:
+// each is taken under a Host that does not apply, where an unknown
+// keyword is "Bad configuration option"]. IgnoreUnknown covers only a
+// keyword outside it (ssh.md §3.11): ssh does not ignore a keyword that
+// it knows, so neither does mosey, and IgnoreUnknown * cannot hide a
+// KnownHostsCommand.
+var openSSH = map[string]bool{}
+
+func init() {
+	for _, k := range strings.Fields(`AddKeysToAgent AddressFamily BatchMode
+		BindAddress BindInterface CanonicalDomains CanonicalizeFallbackLocal
+		CanonicalizeHostname CanonicalizeMaxDots CanonicalizePermittedCNAMEs
+		CASignatureAlgorithms CertificateFile ChannelTimeout CheckHostIP
+		Ciphers ClearAllForwardings Compression ConnectionAttempts
+		ConnectTimeout ControlMaster ControlPath ControlPersist DynamicForward
+		EnableEscapeCommandline EnableSSHKeysign EscapeChar
+		ExitOnForwardFailure FingerprintHash ForkAfterAuthentication
+		ForwardAgent ForwardX11 ForwardX11Timeout ForwardX11Trusted
+		GatewayPorts GlobalKnownHostsFile GSSAPIAuthentication
+		GSSAPIDelegateCredentials HashKnownHosts Host
+		HostbasedAcceptedAlgorithms HostbasedAuthentication HostKeyAlgorithms
+		HostKeyAlias HostName IdentitiesOnly IdentityAgent IdentityFile
+		IgnoreUnknown Include IPQoS KbdInteractiveAuthentication
+		KbdInteractiveDevices KexAlgorithms KnownHostsCommand LocalCommand
+		LocalForward LogLevel LogVerbose MACs Match
+		NoHostAuthenticationForLocalhost NumberOfPasswordPrompts
+		ObscureKeystrokeTiming PasswordAuthentication PermitLocalCommand
+		PermitRemoteOpen PKCS11Provider Port PreferredAuthentications
+		ProxyCommand ProxyJump ProxyUseFdpass PubkeyAcceptedAlgorithms
+		PubkeyAcceptedKeyTypes PubkeyAuthentication RefuseConnection
+		RekeyLimit RemoteCommand RemoteForward RequestTTY RequiredRSASize
+		RevokedHostKeys SecurityKeyProvider SendEnv ServerAliveCountMax
+		ServerAliveInterval SessionType SetEnv StdinNull StreamLocalBindMask
+		StreamLocalBindUnlink StrictHostKeyChecking SyslogFacility Tag
+		TCPKeepAlive Tunnel TunnelDevice UpdateHostKeys User
+		UserKnownHostsFile VerifyHostKeyDNS VersionAddendum VisualHostKey
+		WarnWeakCrypto XAuthLocation`) {
+		openSSH[strings.ToLower(k)] = true
+	}
 }
 
 // ignored are the directives that change nothing for the bootstrap: it

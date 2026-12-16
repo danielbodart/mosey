@@ -75,6 +75,7 @@ func TestResolveGivesTheConfigAndItsAlgorithmLists(t *testing.T) {
 		MACs:                     "-hmac-sha2-256*",
 		HostKeyAlgorithms:        policySignatures,
 		PubkeyAcceptedAlgorithms: "-sk-*,*-cert*,rsa-*",
+		ForwardUI:                sshconfig.ForwardUIRefuse,
 	}
 	if !reflect.DeepEqual(c, want) {
 		t.Fatalf("got  %+v\nwant %+v", c, want)

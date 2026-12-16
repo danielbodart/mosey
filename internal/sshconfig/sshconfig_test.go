@@ -140,6 +140,7 @@ func TestTheDefaultsAreThoseOfSSHConfig(t *testing.T) {
 		StrictHostKeyChecking: "ask",
 		UserKnownHosts:        []string{"/home/u/.ssh/known_hosts", "/home/u/.ssh/known_hosts2"},
 		GlobalKnownHosts:      []string{"/etc/ssh/ssh_known_hosts", "/etc/ssh/ssh_known_hosts2"},
+		ForwardUI:             ForwardUIRefuse,
 	}
 	if !reflect.DeepEqual(r, want) {
 		t.Errorf("got %+v\nwant %+v", r, want)
@@ -172,6 +173,7 @@ Host *
 		IdentityFiles: []string{"/home/u/.ssh/id_ed25519_sk.pub"}, IdentitiesOnly: true,
 		ForwardAgent: true, ConnectTimeout: 5 * time.Second, StrictHostKeyChecking: "true",
 		GlobalKnownHosts: []string{"/etc/ssh/ssh_known_hosts"}, ProxyCommand: "wake-proxy dan-desktop.lan 22",
+		ForwardUI: ForwardUIRefuse,
 	}
 	if !reflect.DeepEqual(r, want) {
 		t.Errorf("got %+v\nwant %+v", r, want)

@@ -136,6 +136,8 @@ type Resolved struct {
 	// The §3.9 values as written, with their +, - or ^; "" when not set.
 	KexAlgorithms, Ciphers, MACs                string
 	HostKeyAlgorithms, PubkeyAcceptedAlgorithms string
+	ForwardUI          string   // MoseyForwardUI (§3.11): allow, ask or refuse;
+	                            // refuse when not set
 }
 
 func Resolve(r Request, e Env) (Resolved, error)
@@ -288,6 +290,8 @@ what mosey's own SSH does with it.
 | `KexAlgorithms`, `Ciphers`, `MACs` | a list, with an optional `+`, `-` or `^` (§3.9) | none |
 | `HostKeyAlgorithms`, `PubkeyAcceptedAlgorithms` | the same, and patterns in each form (§3.9). `PubkeyAcceptedKeyTypes` is the old name of `PubkeyAcceptedAlgorithms` [ssh] | none |
 | `Match` | criteria (§3.7) | none |
+| `IgnoreUnknown` | one comma list of patterns (§3.11) | none |
+| `MoseyForwardUI` | `allow`, `ask` or `refuse`, in any case; `refuse` when not set (§3.11) | none |
 
 `Port` and `GlobalKnownHostsFile` are not in the §5 list. NixOS writes
 `GlobalKnownHostsFile` in `/etc/ssh/ssh_config` (checked on dan-desktop,
@@ -863,6 +867,49 @@ contents of the ProxyJump option", but ssh does not do that. `%C` is
 the SHA-1 of `%l%h%p%r%j`, so a `ProxyJump` changes it, as in OpenSSH.
 For `none`, `%j` is empty.
 
+### 3.11 `IgnoreUnknown` and mosey's own keywords
+
+mosey's own keywords start with `Mosey` [D: Dan, 2026-12-16, step 26
+(2)]. OpenSSH does not know them, and refuses a file that holds one. So
+the documented line for OpenSSH is this, at the top of `~/.ssh/config`:
+
+```
+IgnoreUnknown Mosey*
+```
+
+mosey reads `IgnoreUnknown` with OpenSSH's rules [ssh: `ssh_config(5)`
+IgnoreUnknown; checked black-box, OpenSSH 10.6p2]:
+
+- Its value is one comma list of patterns, as for `Match` (§3.3, §3.7).
+  `!` negates a pattern. No value, or two words, is an error.
+- The patterns match the keyword in any case: `mosey*` covers
+  `MoseyForwardUI`.
+- It covers only a keyword that OpenSSH does not know. A keyword in
+  `ssh_config(5)`, such as `KnownHostsCommand`, is not unknown, so
+  `IgnoreUnknown *` does not hide it, and §3.5 still refuses it. The
+  list is a table in the code.
+- It applies to the lines after it, not to the lines before it.
+- The first `IgnoreUnknown` in a block that applies wins, as for every
+  directive. `-o IgnoreUnknown=…` comes before every file (§3.2).
+- A covered keyword is ignored. A keyword that it does not cover is
+  refused where it applies (§3.5).
+
+mosey always reads its own keywords, whatever `IgnoreUnknown` says. A
+`Mosey` keyword that this build does not know is unknown: `IgnoreUnknown
+Mosey*` covers it, so a later keyword does not stop an older mosey.
+
+**`MoseyForwardUI allow | ask | refuse`** says whether moseygui offers
+the UI channel to the host (`ui.md` §3.4) [D: Dan, 2026-12-16, step 26
+(2), (3)]. The values are the family's words, as in frisket, chase and
+quoin. The default is `refuse`, the safe one. `allow` is the lasting
+grant, as `ForwardAgent yes` is. `ask` asks when the host first tries to
+show a window, for that connection only. The value is the first that
+applies, as for every directive, so a `Host` block gives each host its
+own. `-o MoseyForwardUI=…` is refused: a grant for one connection on the
+command line is not decided [D: Dan, 2026-12-16, step 26 (2); D: Claude,
+2026-12-16: -o must not be a flag by the back door]. The terminal client
+draws no surfaces, so it never offers `ui`, whatever the value.
+
 ---
 
 ## 4. The connection
@@ -1330,7 +1377,7 @@ message says that `ProxyCommand` does not work on this platform yet.
 
 | Option | Meaning |
 |---|---|
-| `-o KEYWORD=VALUE` | a line of config, before every file (§3.2). The keyword must be in §3.1, or the ignored class of §3.5 |
+| `-o KEYWORD=VALUE` | a line of config, before every file (§3.2). The keyword must be in §3.1, or the ignored class of §3.5. `MoseyForwardUI` is refused (§3.11) |
 | `-p PORT` | `Port` |
 | `-l USER` | `User` |
 | `-i FILE` | an `IdentityFile`, before those of the files |
@@ -1403,6 +1450,7 @@ commit message has the duration and the exec count):
 | `FuzzExpand` (sshconfig) | a value with tokens | an error, or a result with no `%` sequence left but the `%` of `%%` |
 | `FuzzExpandVars` (sshconfig) | a value with tokens and `${VAR}` | the same errors and result as a second, regexp-based expander |
 | `FuzzProxyJump` (sshconfig) | a `ProxyJump` value | refused, or the hops print in normal form, and the normal form reads back as the same hops and prints the same; each hop is a destination with the same user, host and port; `-J` with the value gives the same text, or an error (§3.10) |
+| `FuzzIgnoreUnknown` (sshconfig) | a config, a keyword and its value, and a destination | under `IgnoreUnknown *`, a line of a keyword that neither OpenSSH nor mosey knows changes neither the result nor the error, after it; with no `IgnoreUnknown`, the same line at the top is refused (§3.11) |
 | `FuzzSplit` (sshconfig) | the arguments of a line | each argument, quoted and split again, gives the same arguments |
 | `FuzzPin` (agent) | a known_hosts file | a key is pinned only when a line that is not `@cert-authority` holds it |
 | `FuzzKexTap` (sshclient) | bytes from a server, read in chunks of any size | no panic; the bytes passed on equal the bytes read; the candidates are exactly those of a reference reader that reads the whole stream at once, so every candidate comes from a packet of type 31 or 33 before the server's message 21; the tap holds at most one packet and 4 candidates |

@@ -103,7 +103,20 @@ type Resolved struct {
 	// the host key and for the user's keys (ssh.md §3.9, §4.3, §5.2).
 	HostKeyAlgorithms        string
 	PubkeyAcceptedAlgorithms string
+	// ForwardUI is MoseyForwardUI (ssh.md §3.11, ui.md §3.4): whether
+	// moseygui offers the host the UI channel, ForwardUIAllow,
+	// ForwardUIAsk or ForwardUIRefuse. Not set is ForwardUIRefuse, the
+	// safe one [D: Dan, 2026-12-16, step 26 (3)].
+	ForwardUI string
 }
+
+// The values of MoseyForwardUI: the family's words, as in frisket, chase
+// and quoin [D: Dan, 2026-12-16, step 26 (3)].
+const (
+	ForwardUIAllow  = "allow"
+	ForwardUIAsk    = "ask"
+	ForwardUIRefuse = "refuse"
+)
 
 // value is the first line of a directive, and where it came from.
 type value struct {
@@ -366,6 +379,15 @@ func (z *resolver) commandLine(args []string) (string, error) {
 			if l.key == "host" || l.key == "match" || l.key == "include" {
 				return "", fmt.Errorf("ssh option -o %s is not supported by mosey's own SSH", l.keyword)
 			}
+			// MoseyForwardUI is a lasting grant in the config (ui.md §3.4).
+			// A grant for one connection on the command line is not
+			// decided, so -o does not give one [D: Dan, 2026-12-16, step
+			// 26 (2): "a command-line flag comes with the policy
+			// question"; D: Claude, 2026-12-16: -o is refused, not taken
+			// as a flag by the back door].
+			if l.key == "moseyforwardui" {
+				return "", fmt.Errorf("ssh option -o %s is not taken: set it in the ssh config", l.keyword)
+			}
 			// ssh checks -o User as it checks -l [ssh: checked black-box].
 			if l.key == "user" && len(l.args) == 1 && !validName(l.args[0], badUser) {
 				return "", fmt.Errorf("ssh option -o %q: the user holds a character that ssh refuses", v)
@@ -581,6 +603,9 @@ func (z *resolver) apply(pos string, l line, active bool) error {
 		if want, only := ignoredIf[l.key]; only {
 			ok = len(l.args) == 1 && slices.ContainsFunc(want, func(w string) bool { return strings.EqualFold(w, l.args[0]) })
 		}
+		if !ok && z.ignoresUnknown(l.key) {
+			return nil
+		}
 		if !ok {
 			return fmt.Errorf("%s: mosey's own SSH does not support %s", pos, l.keyword)
 		}
@@ -605,6 +630,20 @@ func (z *resolver) apply(pos string, l line, active bool) error {
 	}
 	z.set(l.key, v)
 	return nil
+}
+
+// ignoresUnknown says whether IgnoreUnknown covers the keyword key, in
+// lower case (ssh.md §3.11). It covers only a keyword that OpenSSH does
+// not know, as in ssh: a keyword that ssh knows is used there, so mosey
+// refuses it as before (ssh.md §3.5). mosey's own keywords never reach
+// here: they are supported, so always read. The first IgnoreUnknown that
+// applies counts, and only for the lines after it [ssh: ssh_config(5)
+// IgnoreUnknown; checked black-box, OpenSSH 10.6p2: a second line
+// changes nothing, a line before it is an error, and the patterns
+// match the keyword in any case].
+func (z *resolver) ignoresUnknown(key string) bool {
+	v, ok := z.first["ignoreunknown"]
+	return ok && !openSSH[key] && matchList(lowerASCII(v.args[0]), key)
 }
 
 // set keeps the first value of a directive: first match wins [ssh:
@@ -696,8 +735,35 @@ func check(l line) error {
 		}
 	case "proxyjump":
 		return checkProxyJump(l)
+	case "ignoreunknown":
+		// One pattern list, its patterns cut at commas [ssh: checked
+		// black-box, OpenSSH 10.6p2: two words are "extra arguments",
+		// none is "no argument"].
+		if err := one(); err != nil {
+			return err
+		}
+		if l.args[0] == "" {
+			return errors.New("the value is empty")
+		}
+	case "moseyforwardui":
+		if err := one(); err != nil {
+			return err
+		}
+		if _, err := parseForwardUI(l.args[0]); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+// parseForwardUI takes allow, ask and refuse, in any case, as ssh takes
+// its own words such as yes and ask [D: Claude, 2026-12-16].
+func parseForwardUI(s string) (string, error) {
+	switch v := strings.ToLower(s); v {
+	case ForwardUIAllow, ForwardUIAsk, ForwardUIRefuse:
+		return v, nil
+	}
+	return "", fmt.Errorf("%q is not allow, ask or refuse", s)
 }
 
 // parsePort takes a decimal number from 1 to 65535, with an optional +,
@@ -920,6 +986,10 @@ func (z *resolver) finish(agent byte) (Resolved, error) {
 	r.PubkeyAcceptedAlgorithms, _ = arg("pubkeyacceptedalgorithms")
 	if s, ok := arg("stricthostkeychecking"); ok {
 		r.StrictHostKeyChecking, _ = parseStrict(s)
+	}
+	r.ForwardUI = ForwardUIRefuse
+	if s, ok := arg("moseyforwardui"); ok {
+		r.ForwardUI, _ = parseForwardUI(s)
 	}
 	if v, ok := z.first["identityagent"]; ok {
 		// none, SSH_AUTH_SOCK and $VAR are kept as they are: they name

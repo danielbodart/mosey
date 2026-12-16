@@ -89,6 +89,8 @@ func FuzzParse(f *testing.F) {
 	f.Add("Include /x\nHost *\n    SendEnv LANG LC_*\n    HashKnownHosts yes\n    GSSAPIAuthentication yes\n", "h")
 	f.Add("Host h\n KexAlgorithms -sntrup*,,\nCiphers ^chacha20-poly1305@openssh.com,,aes256-gcm@openssh.com\nMACs +hmac-sha2-512-etm@openssh.com\n", "h")
 	f.Add("Host h\n HostKeyAlgorithms ^ssh-mldsa44-*,ssh-ed25519\nPubkeyAcceptedKeyTypes -sk-*\nPubkeyAcceptedAlgorithms ssh-ed25519\n", "h")
+	f.Add("IgnoreUnknown Mosey*,Foo\nHost h\n MoseyForwardUI Ask\n MoseyLater 1\nHost *\n MoseyForwardUI allow\n Foo bar\n", "h")
+	f.Add("IgnoreUnknown !x,*\nMoseyForwardUI refuse\nIgnoreUnknown y\nx 1\n", "h")
 	f.Fuzz(func(t *testing.T, config, dest string) {
 		run := func(c string) (Resolved, error) {
 			env := memEnv(map[string]string{"/cfg": c, "/x": "Port 1\nHost b\nUser x\n"})
@@ -120,6 +122,47 @@ func FuzzParse(f *testing.F) {
 		}
 		if !reflect.DeepEqual(r, rn) {
 			t.Fatalf("the normal form %q gives %+v, the config gives %+v", normal, rn, r)
+		}
+	})
+}
+
+// FuzzIgnoreUnknown: under IgnoreUnknown *, a line of a keyword that
+// neither OpenSSH nor mosey knows changes nothing, wherever it is after
+// that line; and with no IgnoreUnknown, the same line at the top is
+// refused (ssh.md §3.11). mosey's own keywords are known, so a line of
+// one is not such a line.
+func FuzzIgnoreUnknown(f *testing.F) {
+	f.Add("Host h\n Port 2\n", "MoseyLater", "x y", "h")
+	f.Add("Match final\n User u\nHost *\n MoseyForwardUI ask\n", "Bogus", "1", "u@h")
+	f.Add("IgnoreUnknown Foo\nPort 3\n", "Foo2", "", "h")
+	f.Fuzz(func(t *testing.T, config, keyword, value, dest string) {
+		if len(config) > 16<<10 {
+			return
+		}
+		l, err := lex(keyword + " " + value)
+		if err != nil || l.keyword != keyword || supported[l.key] || openSSH[l.key] ||
+			l.key == "host" || l.key == "match" || l.key == "include" {
+			return
+		}
+		if _, ok := ignored[l.key]; ok {
+			return
+		}
+		run := func(c string) (Resolved, error) {
+			env := memEnv(map[string]string{"/cfg": c, "/x": "Port 1\nHost b\nUser x\n"})
+			return Resolve(Request{Destination: dest, Args: []string{"-F", "/cfg"}}, env)
+		}
+		line := keyword + " " + value
+		base := "IgnoreUnknown *\n" + strings.TrimSuffix(config, "\n")
+		r, err := run(base)
+		rw, errw := run(base + "\n" + line + "\n")
+		if !reflect.DeepEqual(r, rw) || (err == nil) != (errw == nil) || (err != nil && err.Error() != errw.Error()) {
+			t.Fatalf("the covered line %q changed %q: %+v %v, then %+v %v", line, base, r, err, rw, errw)
+		}
+		if _, err := DestinationHost(dest); err != nil {
+			return
+		}
+		if _, err := run(line + "\n" + config); err == nil {
+			t.Fatalf("the unknown line %q at the top of %q is taken with no IgnoreUnknown", line, config)
 		}
 	})
 }
