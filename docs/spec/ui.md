@@ -1437,7 +1437,9 @@ variant `primary` uses the button's primary tokens. The map:
   them, if it does so for other windows [D: Dan, 2026-12-16: "Lets
   just leave it to the window manager"]. moseygui does not make its
   windows transparent. Only the surfaces in a combined window have
-  rounded corners from moseygui.
+  rounded corners from moseygui. GNOME's mutter draws no frame for a
+  Wayland window (GTK apps round their own), so on GNOME moseygui
+  windows are square. Dan kept this choice after he knew it.
 - An unknown variant reads as the first one in its row of §7
   (`versioning.md` §8.2 rule 5).
 - **The frame is not in the theme.** Its colours, the trust colours and
