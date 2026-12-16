@@ -16,7 +16,7 @@
 # window's stack through a jump host, with Ctrl+Shift+N through it
 # (jump.md §14.3, §14.4, §7.6), and a test owner's surface in combined
 # and in separate mode (docs/spec/ui.md §11, §12, §16), and the hosts
-# list (ui.md §7.1). It saves the
+# list of moseygui -list (ui.md §7.1). It saves the
 # screenshots
 # as OUT/moseygui.png, OUT/moseygui-kitty.png, OUT/moseygui-mouse.png,
 # OUT/moseygui-select.png, OUT/moseygui-scroll.png,
@@ -26,7 +26,7 @@
 # OUT/moseygui-handup.png, OUT/moseygui-jump.png,
 # OUT/moseygui-surfaces.png, OUT/moseygui-hosts.png, OUT/moseygui-sessions.png,
 # OUT/moseygui-sessions-new.png, OUT/moseygui-sessions-attach.png,
-# OUT/moseygui-hosts-separate.png, OUT/moseygui-separate.png,
+# OUT/moseygui-separate.png,
 # and for the cursor's shapes OUT/moseygui-cursor-underline.png,
 # OUT/moseygui-cursor-bar.png and OUT/moseygui-cursor-block.png.
 #
@@ -1596,8 +1596,8 @@ wtype "($HARNESS_DIR/tools/uiowner \"\$MOSEY_UI\" <$owner.in >$owner.out; touch 
 waitfor "prompt after the owner's start" prompt
 printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"hosts","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Column","children":["title","list","buttons"]},{"id":"title","component":"Text","text":"Machines","variant":"title"},{"id":"list","component":"List","children":{"componentId":"host","path":"/hosts"}},{"id":"host","component":"Text","text":{"@path":"name"}},{"id":"buttons","component":"Row","children":["open","close"]},{"id":"open","component":"Button","child":"openLabel","variant":"primary","action":{"event":{"name":"open","context":{"host":{"@path":"/hosts/1/name"}}}}},{"id":"openLabel","component":"Text","text":"Open"},{"id":"close","component":"Button","child":"closeLabel","action":{"event":{"name":"close"}}},{"id":"closeLabel","component":"Text","text":"Close"}],"dataModel":{"hosts":[{"name":"localhost"},{"name":"far-'"$n"'"}]},"metadata":{"extensions":{"mosey_group":"tasks","mosey_label":"hosts-'"$n"'","mosey_keys":{"Ctrl+R":{"event":{"name":"refresh","context":{"host":{"@path":"/hosts/1/name"}}}},"Ctrl+Tab":{"event":{"name":"steal"}}}}}}}' >&4
 # surfaceid: the id of the surface that the key log shows in the default
-# place. The layout places the hosts list (group machines, ui.md §7.1)
-# above it, so the bottom of the default place is the owner's surface.
+# place. The layout's place for the group machines above it stays
+# empty: only moseygui -list shows the hosts list (ui.md §7.1).
 surfaceid() { sed -n 's/.*keylog: surface shown id=\([0-9]*\) group=tasks place=surfaces mode=combined$/\1/p' "$log" | tail -1; }
 surfaced() { [ -n "$(surfaceid)" ]; }
 waitfor "the surface in the default place" surfaced
@@ -1652,11 +1652,7 @@ rawpointer release left
 waitfor "the terminal's focus" grep -q "keylog: surface focus id=0 window=main$" "$log"
 waitfor "the terminal's frame at full strength" lastbarfocus true
 # Ctrl+Tab, the layout's focusNext, moves the focus in the order that
-# the window draws: into the hosts list above, into the surface, and
-# back to the terminal (§12).
-hostsid=18446744073709551615
-wtype -M ctrl -k Tab -m ctrl
-waitfor "the focus in the hosts list by Ctrl+Tab" grep -q "keylog: surface focus id=$hostsid window=main$" "$log"
+# the window draws: into the surface, and back to the terminal (§12).
 wtype -M ctrl -k Tab -m ctrl
 waitfor "the focus in the surface by Ctrl+Tab" counted "surface focus id=$id window=main$" 2
 wtype -M ctrl -k Tab -m ctrl
@@ -1670,170 +1666,152 @@ waitfor "the surface gone" grep -q "keylog: surface gone id=$id$" "$log"
 rm -f "$XDG_CONFIG_HOME/mosey/layout.jsonl"
 finish
 
-# The hosts list (docs/spec/ui.md §7.1, §11, §16): a local surface of
-# localhost, the ssh config's Host names and the hosts file, from this
-# machine: its one hop is this host, in the local colour. It is placed
-# as any group: with no place for machines, it goes to the default
-# place. In combined mode that is the Surfaces of group "".
-log="$out/moseygui-hosts.log"
+# The hosts list (docs/spec/ui.md §7.1, §11, §16) shows only on request:
+# plain moseygui shows none, and moseygui -list shows it alone, with no
+# session [D: Dan, 2026-12-16]. It is a local surface of localhost, the
+# ssh config's Host names and the hosts file, from this machine: its one
+# hop is this host, in the local colour. With no session window, it and
+# each sessions list get a window of their own, as in separate mode.
+# The harness floats them at fixed places (scripts/gui-harness.sh), so
+# a window that opens or closes does not move them under a click.
 hostsid=18446744073709551615
 mkdir -p "$XDG_STATE_HOME/mosey"
 printf 'box-%s\n' "$n" >"$XDG_STATE_HOME/mosey/hosts"
-printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"layout","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Row","children":["terminal","side"]},{"id":"terminal","component":"Terminal","weight":3},{"id":"side","component":"Column","children":["surfaces"],"weight":1},{"id":"surfaces","component":"Surfaces","group":""}],"metadata":{"extensions":{"mosey_mode":"combined"}}}}' \
-  >"$XDG_CONFIG_HOME/mosey/layout.jsonl"
+# The session window that the sessions list shows, with a marker in its
+# shell for the takeover below.
+log="$out/moseygui-sessions-window.log"
 guisession="gui-sessions-$n"
 start
 guisession=
-grep -Eq 'keylog: hosts list hosts=[0-9]+$' "$log" || fail "no hosts list in the log"
-waitfor "the hosts list in the default place" grep -q "keylog: surface shown id=$hostsid group=machines place=surfaces mode=combined$" "$log"
-waitfor "the hosts list's frame" grep -Eq "keylog: frame id=$hostsid hops=1 claims=0 kind=local colour=#[0-9a-f]{6} off=false$" "$log"
+guiname="gui-sessions-$n"
+wtype "marker=kept-$n" -k Return
+waitfor "prompt after the marker" prompt
+first=$gui
+if grep -q 'keylog: hosts list' "$log"; then
+  fail "plain moseygui showed the hosts list"
+fi
+# A HOST with -list is a usage error: the list is of this computer.
+status=0
+"$bin/moseygui" -list localhost 2>"$out/moseygui-list-host.log" || status=$?
+if [ "$status" -eq 0 ] || ! grep -qF 'moseygui: -list shows the hosts of this computer.' "$out/moseygui-list-host.log"; then
+  fail "moseygui -list localhost ended with status $status: $(cat "$out/moseygui-list-host.log")"
+fi
+log="$out/moseygui-hosts.log"
+env MOSEYGUI_KEYLOG=1 MOSEYGUI_SCREEN="$screen" SHELL=/bin/sh "$bin/moseygui" -list 2>"$log" &
+gui=$!
+list=$gui
+waitfor "the hosts list" grep -Eq 'keylog: hosts list hosts=[0-9]+$' "$log"
+waitfor "the hosts list's own window" grep -q "keylog: surface shown id=$hostsid group=machines place=window mode=separate$" "$log"
+# hostswin FIELDS: the jq fields of the hosts window of -list.
+hostswin() { swaymsg -t get_tree | jq -r --argjson pid "$list" '.. | objects | select(.pid? == $pid and .app_id? == "mosey.machines") | '"$1"; }
+hostsshown() { [ -n "$(hostswin .id)" ]; }
+waitfor "the hosts window in sway" hostsshown
+[ "$(swaymsg -t get_tree | jq --argjson pid "$list" '[.. | objects | select(.pid? == $pid)] | length')" -eq 1 ] ||
+  fail "moseygui -list shows more than the hosts window"
+waitfor "the hosts window's frame" grep -Eq "keylog: frame id=$hostsid hops=1 claims=0 kind=local colour=#[0-9a-f]{6} off=false$" "$log"
 grep -F "keylog: frame id=$hostsid spoken=" "$log" | tail -1 | grep -qF "local: $(uname -n) · hosts" ||
   fail "the hosts list's frame says: $(grep -F "keylog: frame id=$hostsid spoken=" "$log" | tail -1)"
+hoststitle() { hostswin .name | grep -qxF "$(uname -n) · hosts"; }
+waitfor "the hosts window's title from its frame" hoststitle
 grim "$out/moseygui-hosts.png"
 # A click on localhost, the first row, opens its sessions list (ui.md
 # §3.7, §7.1): a connection with no terminal to this machine's server,
 # whose list is a surface of group sessions, with moseygui's seq for the
-# first list (hosts.Seq - 1). The list has a row for this window's own
-# session, and the fixed row New session. A press goes to the server,
-# which only logs it, and moseygui opens the new window itself.
+# first list (hosts.Seq - 1), in a window of its own. The list has a row
+# for the session window's own session, and the fixed row New session.
+# A press goes to the server, which only logs it, and moseygui opens the
+# new window itself.
 id=$hostsid
 firstrow() { sed -n "s/.*keylog: surface button id=$hostsid source=row rect=\([0-9]*\),\([0-9]*\)-\([0-9]*\),\([0-9]*\)$/\1 \2 \3 \4/p" "$log" | head -1; }
+waitfor "the hosts list's first row" sh -c "grep -q 'keylog: surface button id=$hostsid source=row rect=' '$log'"
+read -r hx hy < <(hostswin '"\(.rect.x) \(.rect.y)"')
 read -r x0 y0 x1 y1 <<<"$(firstrow)"
-read -r wx wy < <(swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(.pid? == $pid and (.app_id // "" | startswith("mosey.") | not)) | "\(.rect.x) \(.rect.y)"')
-clicksurface $((wx + (x0 + x1) / 2)) $((wy + $(barh) + (y0 + y1) / 2)) grep -q "keylog: hosts press host=localhost$" "$log"
 sessid=18446744073709551614
-waitfor "the sessions connection" grep -q "keylog: sessions open host=localhost id=$sessid$" "$log"
-waitfor "the sessions list in the default place" grep -q "keylog: surface shown id=$sessid group=sessions place=surfaces mode=combined$" "$log"
+clicksurface $((hx + (x0 + x1) / 2)) $((hy + (y0 + y1) / 2)) grep -q "keylog: sessions open host=localhost id=$sessid$" "$log"
+grep -q "keylog: hosts press host=localhost$" "$log" || fail "no press on localhost in the log"
+waitfor "the sessions list's own window" grep -q "keylog: surface shown id=$sessid group=sessions place=window mode=separate$" "$log"
+# sesswin FIELDS: the jq fields of the sessions window of -list.
+sesswin() { swaymsg -t get_tree | jq -r --argjson pid "$list" '.. | objects | select(.pid? == $pid and .app_id? == "mosey.sessions") | '"$1"; }
+sessshown() { [ -n "$(sesswin .id)" ]; }
+waitfor "the sessions window in sway" sessshown
 waitfor "the sessions list's frame" grep -Eq "keylog: frame id=$sessid hops=[0-9]+ claims=0 kind=local colour=#[0-9a-f]{6} off=false$" "$log"
 ownrow() { grep "keylog: sessions list host=localhost names=" "$log" | tail -1 | grep -qF "\"$guiname\""; }
-guiname="gui-sessions-$n"
-waitfor "the window's own session in the sessions list" ownrow
-sessrow() { grep -q "keylog: surface button id=$sessid source=row rect=" "$log"; }
-waitfor "a row of the sessions list" sessrow
+waitfor "the session window's own session in the sessions list" ownrow
 id=$sessid
+waitfor "the New session row" grep -q "keylog: surface button id=$sessid source=new rect=" "$log"
 grim "$out/moseygui-sessions.png"
 # A press on New session opens a new window with a new session on the
 # list's host, as `moseygui HOST` does with -new (ui.md §7.1, option C).
 # The list then shows one more session. sway gives the new window the
-# keys, so exit there ends it, and the first window gets the keys back.
-waitfor "the New session row" grep -q "keylog: surface button id=$sessid source=new rect=" "$log"
+# keys, so exit there ends it.
+read -r sx sy < <(sesswin '"\(.rect.x) \(.rect.y)"')
 read -r x0 y0 x1 y1 <<<"$(sed -n "s/.*keylog: surface button id=$sessid source=new rect=\([0-9]*\),\([0-9]*\)-\([0-9]*\),\([0-9]*\)$/\1 \2 \3 \4/p" "$log" | tail -1)"
-# ownrect: the key log's newest line for the window's own row, by the
-# session that its press names.
-ownrect() { grep -F "keylog: surface row id=$sessid source=row context={\"session\":\"$guiname\"} rect=" "$log" | tail -1; }
-waitfor "the window's own row" sh -c "grep -qF 'keylog: surface row id=$sessid source=row context={\"session\":\"$guiname\"} rect=' '$log'"
 listed=$(grep "keylog: sessions list host=localhost names=" "$log" | tail -1)
-readies=$(grep -c 'keylog: keys ready=true' "$log")
-clicksurface $((wx + (x0 + x1) / 2)) $((wy + $(barh) + (y0 + y1) / 2)) grep -q "keylog: sessions press host=localhost source=new action=new session=\"\"$" "$log"
+clicksurface $((sx + (x0 + x1) / 2)) $((sy + (y0 + y1) / 2)) grep -q "keylog: sessions press host=localhost source=new action=new session=\"\"$" "$log"
 waitfor "the New session window's start" grep -qF 'keylog: new window args=["-new" "localhost"] from="" dir=""' "$log"
-# other and newwin are the new window's check (Ctrl+Shift+N, above).
-waitfor "the New session window" newwin
-new=$(other)
-waitfor "the New session window's keys" counted 'keys ready=true' $((readies + 1))
+# terminals: the pids of the session windows that are not the first.
+terminals() { swaymsg -t get_tree | jq -r --argjson pid "$first" '.. | objects | select(.app_id? == "moseygui" and .pid? != $pid) | .pid'; }
+moreterminals() { [ -n "$(terminals)" ]; }
+waitfor "the New session window" moreterminals
+new=$(terminals | head -1)
+waitfor "the New session window's keys" counted 'keys ready=true' 1
 # more: the list shows more sessions than before the press.
 more() { [ "$(grep "keylog: sessions list host=localhost names=" "$log" | tail -1 | grep -o '"[^"]*"' | wc -l)" -gt "$(echo "$listed" | grep -o '"[^"]*"' | wc -l)" ]; }
 waitfor "the new session in the sessions list" more
 grim "$out/moseygui-sessions-new.png"
 wtype "exit" -k Return
 waitfor "the New session window's end" gone
-# A press on the window's own row opens a new window that attaches to
-# that session by its name, with -s (ui.md §7.1, option C). The new
-# window takes the session over (D26), so the first window ends, and its
-# list's connection with it. The shell in the new window is the same
-# one: the marker that the first window's shell set is still there.
-wtype "marker=kept-$n" -k Return
-waitfor "prompt after the marker" prompt
-# The first window's place after the New session window's end is not
-# known: in CI sway did not give it back its old height. So each click
-# reads the window's place from sway and the row's newest rect from the
-# key log again, as clicksurface does with one place.
-attachpressed() { grep -q "keylog: sessions press host=localhost source=row action=attach session=\"$guiname\"$" "$log"; }
-readies=$(grep -c 'keylog: keys ready=true' "$log")
-until attachpressed; do
-  read -r wx wy < <(swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(.pid? == $pid and .app_id? == "moseygui") | "\(.rect.x) \(.rect.y)"')
-  read -r x0 y0 x1 y1 <<<"$(ownrect | sed -n 's/.* rect=\([0-9]*\),\([0-9]*\)-\([0-9]*\),\([0-9]*\)$/\1 \2 \3 \4/p')"
-  before=$(ignored)
-  rawpointer move $((wx + (x0 + x1) / 2)) $((wy + $(barh) + (y0 + y1) / 2))
-  rawpointer press left
-  rawpointer release left
-  waitfor "the click on the window's own row taken or ignored" clicked "$before" attachpressed
-done
+nowin() { [ -z "$(terminals)" ]; }
+waitfor "the New session window gone from sway" nowin
+# A press on the session window's own row opens a new window that
+# attaches to that session by its name, with -s (ui.md §7.1, option C).
+# The new window takes the session over (D26), so the first window
+# ends. The shell in the new window is the same one: the marker that the
+# first window's shell set is still there.
+ownrect() { grep -F "keylog: surface row id=$sessid source=row context={\"session\":\"$guiname\"} rect=" "$log" | tail -1 | sed -n 's/.* rect=\([0-9]*\),\([0-9]*\)-\([0-9]*\),\([0-9]*\)$/\1 \2 \3 \4/p'; }
+read -r x0 y0 x1 y1 <<<"$(ownrect)"
+clicksurface $((sx + (x0 + x1) / 2)) $((sy + (y0 + y1) / 2)) grep -q "keylog: sessions press host=localhost source=row action=attach session=\"$guiname\"$" "$log"
 waitfor "the attach window's start" grep -qF "keylog: new window args=[\"-s\" \"$guiname\" \"localhost\"] from=\"\" dir=\"\"" "$log"
-first=$gui
-# The first window is to end, so the waits watch this script, not it.
 # firstgone: the first window has exited (a zombie that the shell has
-# not reaped yet counts), so a takeover that never comes fails at the
-# deadline, and does not block the wait below.
-gui=$$
+# not reaped yet counts).
 firstgone() { ! kill -0 "$first" 2>/dev/null || grep -q '^State:[[:space:]]*Z' "/proc/$first/status" 2>/dev/null; }
 waitfor "the first window's end by the takeover" firstgone
 status=0
 wait "$first" || status=$?
 [ "$status" -ne 0 ] || fail "the first window ended with status 0, not taken over"
-grep -q "sessions list of localhost closed: context canceled" "$log" ||
-  fail "the taken-over moseygui did not end its sessions list's connection"
 attached() { [ -n "$(swaymsg -t get_tree | jq -r '.. | objects | select(.app_id? == "moseygui") | .pid' | head -1)" ]; }
 waitfor "the attach window" attached
 new=$(swaymsg -t get_tree | jq -r '.. | objects | select(.app_id? == "moseygui") | .pid' | head -1)
 [ "$new" != "$first" ] || fail "the first window did not end"
-waitfor "the attach window's keys" counted 'keys ready=true' $((readies + 1))
+waitfor "the attach window's keys" counted 'keys ready=true' 2
 wtype "echo \$marker" -k Return
 waitfor "the session's own shell in the attach window" line "kept-$n"
 grim "$out/moseygui-sessions-attach.png"
 wtype "exit" -k Return
 waitfor "the attach window's end" gone
-# The layout file goes only after moseygui ended: moseygui watches it,
-# and without it the built-in layout is separate, which gives the
-# sessions list a window of its own that takes the keyboard focus from
-# the keys of finish.
-rm -f "$XDG_CONFIG_HOME/mosey/layout.jsonl"
-
-# In separate mode the hosts list has a window of its own, one for the
-# moseygui process, with the app_id mosey.machines, so that a window
-# manager rule places it (ui.md §11). The harness's rule puts it in the
-# scratchpad (scripts/gui-harness.sh). Here sway shows it, so that it
-# draws, and the harness then gives the keys back to the terminal by its
-# app_id.
-log="$out/moseygui-hosts-separate.log"
-start
-waitfor "the hosts list's own window" grep -q "keylog: surface shown id=$hostsid group=machines place=window mode=separate$" "$log"
-# hostswin FIELDS: the jq fields of this moseygui's hosts window.
-hostswin() { swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(.pid? == $pid and .app_id? == "mosey.machines") | '"$1"; }
-hostsshown() { [ -n "$(hostswin .id)" ]; }
-waitfor "the hosts window in sway" hostsshown
-[ "$(hostswin .id | wc -l)" -eq 1 ] || fail "moseygui has $(hostswin .id | wc -l) hosts windows"
-swaymsg "[pid=$gui app_id=^mosey\\.machines$] scratchpad show" >/dev/null
-waitfor "the hosts window's keyboard focus" grep -q "keylog: surface window id=$hostsid focused=true$" "$log"
-waitfor "the hosts window's frame" grep -Eq "keylog: frame id=$hostsid hops=1 claims=0 kind=local colour=#[0-9a-f]{6} off=false$" "$log"
-hoststitle() { hostswin .name | grep -qxF "$(uname -n) · hosts"; }
-waitfor "the hosts window's title from its frame" hoststitle
-grim "$out/moseygui-hosts-separate.png"
 # A sessions list's window that the user closes ends its connection,
 # with END to the server, and a new click on the host opens a new list
 # with the next seq (ui.md §7.1, §11).
+swaymsg "[pid=$list app_id=^mosey\\.sessions$] kill" >/dev/null
+waitfor "the sessions window's close ends its list" grep -q "keylog: surface window closed id=$sessid: the sessions list of localhost ends$" "$log"
+waitfor "the sessions list's connection closed" grep -q "keylog: sessions closed host=localhost id=$sessid$" "$log"
+sessid=18446744073709551613
 id=$hostsid
-read -r hx hy < <(hostswin '"\(.rect.x) \(.rect.y)"')
 read -r x0 y0 x1 y1 <<<"$(firstrow)"
-# sesskill closes this moseygui's sessions list window.
-sesskill() { swaymsg "[pid=$gui app_id=^mosey\\.sessions$] kill" >/dev/null; }
-for sessid in 18446744073709551614 18446744073709551613; do
-  clicksurface $((hx + (x0 + x1) / 2)) $((hy + (y0 + y1) / 2)) grep -q "keylog: sessions open host=localhost id=$sessid$" "$log"
-  waitfor "the sessions list's own window" grep -q "keylog: surface shown id=$sessid group=sessions place=window mode=separate$" "$log"
-  sessshown() { [ -n "$(swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(.pid? == $pid and .app_id? == "mosey.sessions") | .id')" ]; }
-  waitfor "the sessions window in sway" sessshown
-  sesskill
-  waitfor "the sessions window's close ends its list" grep -q "keylog: surface window closed id=$sessid: the sessions list of localhost ends$" "$log"
-  waitfor "the sessions list's connection closed" grep -q "keylog: sessions closed host=localhost id=$sessid$" "$log"
-done
-# sway may give the session window the focus back with the move, so the
-# count is taken before it.
-focusin=$(grep -c 'keylog: window focused=true$' "$log")
-swaymsg "[pid=$gui app_id=^mosey\\.machines$] move to scratchpad" >/dev/null
-swaymsg "[pid=$gui app_id=^moseygui$] focus" >/dev/null
-waitfor "the session window's focus after the hosts window" counted 'window focused=true$' $((focusin + 1))
-waitfor "the session window's keys after the hosts window" ready
+clicksurface $((hx + (x0 + x1) / 2)) $((hy + (y0 + y1) / 2)) grep -q "keylog: sessions open host=localhost id=$sessid$" "$log"
+waitfor "the second sessions list's own window" grep -q "keylog: surface shown id=$sessid group=sessions place=window mode=separate$" "$log"
+# The user closes the hosts window: -list ends, and its sessions list
+# with it, with END to the server.
+swaymsg "[pid=$list app_id=^mosey\\.machines$] kill" >/dev/null
+gui=$$
+status=0
+wait "$list" || status=$?
+[ "$status" -eq 0 ] || fail "moseygui -list ended with status $status"
+grep -q "keylog: surface window closed id=$hostsid: the hosts list ends$" "$log" ||
+  fail "the hosts window's close did not end the hosts list"
+grep -q "sessions list of localhost closed: context canceled" "$log" ||
+  fail "moseygui -list did not end its sessions list's connection"
 rm -f "$XDG_STATE_HOME/mosey/hosts"
-finish
 
 # The UI's surfaces in separate mode (docs/spec/ui.md §11, §12, §13,
 # §16). With no layout file the built-in layout is separate: the window
@@ -1964,4 +1942,4 @@ rm -f "$XDG_CONFIG_HOME/mosey/theme.json"
 waitfor "the built-in theme after the file went" grep -q 'keylog: theme primary=#bd93f9$' "$log"
 finish
 
-echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, focus reports, OSC 52, bell, title bar, window buttons, program status, cursor blink, cursor shapes, new window, hand-up, new window through a jump host, -J, surfaces in combined and separate mode, the hosts list, the layout and theme files' watch); screenshots in $out"
+echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, focus reports, OSC 52, bell, title bar, window buttons, program status, cursor blink, cursor shapes, new window, hand-up, new window through a jump host, -J, surfaces in combined and separate mode, the hosts list of -list, the layout and theme files' watch); screenshots in $out"

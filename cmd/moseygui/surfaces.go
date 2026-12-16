@@ -64,9 +64,13 @@ type uiShared struct {
 	themeErr string
 	// surfaces is the newest UI state that the client gave (Surfaces).
 	surfaces *a2ui.Surfaces
-	// hostsList is the hosts list, a local surface made at start
-	// (loadHosts), or nil. It is placed as any group is (shownSurfaces).
-	hostsList *a2ui.Surface
+	// hostsList is the hosts list, a local surface that -list shows
+	// (window.ShowHosts, loadHosts), or nil. listOnly says that the
+	// process shows it with no session, and hostsClosed closes when the
+	// user closes its window (surfaceWin.ended).
+	hostsList   *a2ui.Surface
+	listOnly    bool
+	hostsClosed chan struct{}
 	// lists is each sessions list that is open or opening, in the order
 	// that they were opened, and listsOpened how many were ever opened,
 	// which gives each its seq (sessions.go, ui.md §7.1).
@@ -494,8 +498,19 @@ func (w *window) uiSnapshot() uiFrame {
 // placement is where each surface of the newest UI state goes. The
 // caller holds w.mu.
 func (w *window) placement() uilayout.Placement {
+	if w.ui.listOnly {
+		// -list has no session window to place a surface in, so each
+		// surface gets a window of its own, as in separate mode [D:
+		// Claude, 2026-12-16, Dan's standing call: the one place that
+		// exists with no session window].
+		return separateLayout.Place(w.shownSurfaces)
+	}
 	return w.ui.lay.Place(w.shownSurfaces)
 }
+
+// separateLayout is the built-in layout of separate mode, which places
+// the surfaces of -list.
+var separateLayout = uilayout.Builtin(uilayout.Separate)
 
 // shownSurfaces gives the surfaces of the newest UI state in the order
 // of seq, then the hosts list (ui.md §7.1). The hosts list is placed as
@@ -533,11 +548,10 @@ func (w *window) shownSurfaces(yield func(*a2ui.Surface) bool) {
 
 // loadHosts is the hosts list (ui.md §7.1): localhost, the literal Host
 // names of ssh_config and the names in the hosts file, from this machine
-// here. It is read once, when the window opens: a host that mosey adds
-// later shows in the next window [D: Claude, 2026-12-13, Dan's standing
-// call: the list changes only when mosey connects somewhere new, and a
-// new window is how that happens from moseygui]. A source that fails is
-// logged, and the list shows what the other gives.
+// here. It is read once, when -list starts: a host that mosey adds later
+// shows in the next list [D: Claude, 2026-12-13, Dan's standing call: the
+// list changes only when mosey connects somewhere new]. A source that
+// fails is logged, and the list shows what the other gives.
 func loadHosts(g guienv.Env, h userenv.Host) *a2ui.Surface {
 	e := sshconfig.OSEnv(sshconfig.Env{Home: g.Dirs.Home, LookupEnv: g.Environ.Lookup})
 	names, errs := hosts.Names(e, g.Dirs.State)

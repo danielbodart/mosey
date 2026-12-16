@@ -1,6 +1,10 @@
 package app
 
 import (
+	"errors"
+	"strings"
+
+	"github.com/danielbodart/mosey/internal/bootstrap"
 	"testing"
 
 	"github.com/danielbodart/mosey/internal/client"
@@ -38,5 +42,44 @@ func TestOnlyAFrontendThatDrawsSurfacesGivesASurfacePainter(t *testing.T) {
 	want := surfaces{}
 	if p := surfacesOf(surfaceFrontend{paint: want}); p != want {
 		t.Errorf("a frontend with surfaces gives %v, want its painter", p)
+	}
+}
+
+// hostsFront shows the hosts list for -list (moseygui).
+type hostsFront struct{ plainFrontend }
+
+func (hostsFront) ShowHosts() error { return nil }
+
+// -list shows the hosts list only in a frontend that has one, and only
+// with no HOST and no ssh options: the list is of this computer (ui.md
+// §7.1).
+func TestListShowsTheHostsListOnlyInAFrontendWithOneAndWithNoHost(t *testing.T) {
+	parse := func(args ...string) cli {
+		t.Helper()
+		c, err := parseArgs(args, origin{})
+		if err != nil {
+			t.Fatalf("%q: %v", args, err)
+		}
+		return c
+	}
+	if hf, err := hostsFrontend(parse("-list"), hostsFront{}); hf == nil || err != nil {
+		t.Errorf("moseygui -list gives %v, %v; want the hosts list", hf, err)
+	}
+	for _, f := range []Frontend{nil, plainFrontend{}} {
+		if hf, err := hostsFrontend(parse("-list"), f); hf != nil || err != nil {
+			t.Errorf("-list in %T gives %v, %v; want the table of sessions", f, hf, err)
+		}
+	}
+	if hf, err := hostsFrontend(parse("-new"), hostsFront{}); hf != nil || err != nil {
+		t.Errorf("moseygui -new gives %v, %v; want a session", hf, err)
+	}
+	for _, args := range [][]string{{"-list", "far"}, {"-list", "localhost"}, {"-list", "--", "-p", "22", "far"}} {
+		var u *bootstrap.UsageError
+		if hf, err := hostsFrontend(parse(args...), hostsFront{}); hf != nil || !errors.As(err, &u) {
+			t.Errorf("moseygui %q gives %v, %v; want a usage error", args, hf, err)
+		}
+	}
+	if usageOf(hostsFront{}) == usage || !strings.Contains(usageOf(hostsFront{}), "moseygui -list") || usageOf(nil) != usage {
+		t.Error("the -h text does not say what -list does in each frontend")
 	}
 }

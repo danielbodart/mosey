@@ -1236,20 +1236,27 @@ machine, not from a far side.
   not by its seq, because a seq comes from the wire. So it has the local colour in a
   remote session too. A press on it goes to no socket. moseygui logs it
   (`hosts press host=`), and opens that host's sessions list.
-- **When it shows.** moseygui reads the two sources once, when a window
-  opens. A host that mosey adds later shows in the next window [D:
-  Claude, 2026-12-13, Dan's standing call: the list changes only when
-  mosey connects to a new host, and from moseygui a new window does
-  that].
-- **Where it shows.** The list is placed as any group is (§11) [D:
-  Dan, 2026-12-13]. A layout with a `Surfaces` of group `machines`
-  puts it there. Without one it goes to the default place. In
-  `combined` that is the `Surfaces` of group `""`. In `separate` it
-  gets a native window of its own, with the app_id `mosey.machines`,
-  and the window manager places it (§11). A moseygui process has one
-  session window, so it has one hosts window. The list is local and
-  belongs to no session, so this window does not wait for the UI
-  state: it opens with the session's window.
+- **When it shows.** The hosts list shows only on request [D: Dan,
+  2026-12-16: "it should be an explicit command like --list at the
+  command line"]. `moseygui` and `moseygui HOST` show no hosts list.
+  `moseygui -list` shows the hosts list alone, with no session and no
+  terminal window (`app.HostsFrontend`). In `mosey`, `-list` still
+  prints the table of sessions (`bootstrap.md` §9.4). The hosts list is
+  of this computer, so `moseygui -list` with a HOST or with ssh options
+  is a usage error [D: Claude, 2026-12-16, Dan's standing call: an
+  option that does nothing is a mistake to show, not to ignore]. When
+  the user closes the hosts window, the process ends, and each sessions
+  list that it opened ends with END. moseygui reads the two sources
+  once, when `-list` starts. A host that mosey adds later shows in the
+  next list [D: Claude, 2026-12-13, Dan's standing call: the list
+  changes only when mosey connects to a new host].
+- **Where it shows.** `moseygui -list` has no session window, so the
+  hosts list and each sessions list get a native window of their own,
+  as in `separate`, whatever the layout file says [D: Claude,
+  2026-12-16, Dan's standing call: the one place that exists with no
+  session window]. The hosts window has the app_id `mosey.machines`,
+  and the window manager places it (§11). The layout's keys still
+  apply.
 
 **The sessions list** belongs to the host's server.
 
@@ -1300,8 +1307,8 @@ machine, not from a far side.
   list that a click opens again loses nothing].
 - **In moseygui.** A click on a host of the hosts list opens that
   host's sessions connection, once for each host: a second click while
-  one is open or opening does nothing. The list is placed as any
-  surface of the group `sessions` (§11). moseygui keys it by a local
+  one is open or opening does nothing. The list gets a window of its own,
+  with the app_id `mosey.sessions` (§11). moseygui keys it by a local
   seq of its own, below the hosts list's (`hosts.Seq` − 1 − n for the
   n-th list opened, from 0), because each connection's seqs start at 1
   and the base session's seqs come from the wire [D: Claude, 2026-12-13,
@@ -1315,9 +1322,8 @@ machine, not from a far side.
 - **Closing a list.** When the user closes a list's window (`separate`,
   §11), moseygui ends its connection with END, so the sessions session
   ends at once. A new click on the host then opens a new list, with a
-  new seq. When the session's window or the session ends, moseygui ends
-  every list's connection the same way, and waits for each, before it
-  exits [D:
+  new seq. When the hosts window closes, moseygui ends every list's
+  connection the same way, and waits for each, before it exits [D:
   Claude, 2026-12-14, Dan's standing call: a list that cannot come back
   and a session that waits `JumpIdle` are both worse].
 - **A press opens a new window** [D: Dan, 2026-12-16, option C]. A
@@ -1785,10 +1791,8 @@ the `description` of `Button.action` and `List.children` in
 - **A closed window.** In `separate`, the user can close a surface's
   window. The surface is then hidden until its owner deletes it or
   creates it again [choice]. A new create gives a new seq (§4.1, §5.2),
-  so moseygui keeps the hidden seqs. The hosts list has no owner, so its
-  closed window stays closed for the life of the moseygui process. A
-  new moseygui shows it again [D: Claude, 2026-12-13, Dan's standing
-  call: a window that comes back after the user closed it is worse]. A
+  so moseygui keeps the hidden seqs. The hosts list has no owner. Its
+  closed window ends `moseygui -list` (§7.1). A
   sessions list's closed window ends its connection instead (§7.1). moseygui sends nothing: A2UI has
   no close. The user closes it as any window, with the window manager's
   key or menu: moseygui draws no close button in the frame [D: Claude,
@@ -2303,9 +2307,11 @@ Each test name says what is true.
   add keeps the file within its bounds. An add leaves a refused file as
   it is. The surface passes the client's checks, its frame is this
   machine in the local colour, and each press asks for its row's host.
-  With no place for `machines`, it shows in the default place in
-  `combined`, and in one window of its own, with the app_id
-  `mosey.machines`, in `separate` (the GUI harness).
+  Plain `moseygui` shows no hosts list. `moseygui -list` shows it in
+  one window of its own, with the app_id `mosey.machines`, and no
+  session window; a HOST with `-list` is a usage error; the close of
+  the hosts window ends the process and its sessions lists (the GUI
+  harness, `app`'s `TestListShowsTheHostsListOnlyInAFrontendWithOneAndWithNoHost`).
 - `gui/layout`: a surface's window has the app_id `mosey.` and its
   clean group, and a group with no safe byte gives `mosey.surface`
   (§11). `FuzzAppID` checks it for any group.

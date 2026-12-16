@@ -174,8 +174,8 @@ func (sw *surfaceWin) name() string { return fmt.Sprint(sw.seq) }
 
 // ended is the window's end. When moseygui did not close it, the user
 // did: the surface stays hidden until its owner deletes it or creates it
-// again (ui.md §11). The hosts list has no owner, so it stays hidden for
-// the life of the process. A sessions list's connection ends instead.
+// again (ui.md §11). The hosts list has no owner, so its close ends the
+// process. A sessions list's connection ends instead.
 func (sw *surfaceWin) ended() {
 	p := sw.parent
 	p.mu.Lock()
@@ -193,6 +193,18 @@ func (sw *surfaceWin) ended() {
 		// click on the host opens a new list (ui.md §7.1, §11).
 		keylogf("surface window closed id=%d: the sessions list of %s ends", sw.seq, list.host)
 		list.cancel()
+		return
+	}
+	if user && sw.seq == hosts.Seq {
+		// The hosts list has no owner. With -list it is the reason that
+		// the process runs, so its close ends the process (ShowHosts).
+		keylogf("surface window closed id=%d: the hosts list ends", sw.seq)
+		p.mu.Lock()
+		if c := p.ui.hostsClosed; c != nil {
+			p.ui.hostsClosed = nil
+			close(c)
+		}
+		p.mu.Unlock()
 		return
 	}
 	if user {
@@ -219,7 +231,7 @@ func (sw *surfaceWin) frame(gtx layout.Context) {
 	} else if p.ui.surfaces != nil {
 		s, _ = p.ui.surfaces.Get(sw.seq)
 	}
-	lay := p.ui.lay
+	lay, local := p.ui.lay, p.ui.hostsList
 	p.mu.Unlock()
 
 	size := gtx.Constraints.Max
@@ -244,7 +256,7 @@ func (sw *surfaceWin) frame(gtx layout.Context) {
 		sw.shaper = text.NewShaper(text.WithCollection(sw.faces))
 	}
 
-	facts := factsOf(path, s, s == p.ui.hostsList, sw.wd.focus.At() == sw.seq)
+	facts := factsOf(path, s, s == local, sw.wd.focus.At() == sw.seq)
 	sw.frameLine = logFrame(sw.seq, facts, sw.frameLine)
 	if t := facts.Line(); t != sw.title {
 		sw.title = t
@@ -252,7 +264,9 @@ func (sw *surfaceWin) frame(gtx layout.Context) {
 	}
 	r := &renderer{
 		wd: &sw.wd, shaper: sw.shaper, mono: font.Font{Typeface: typeface},
-		f: &uiFrame{lay: lay, path: path, th: th}, press: p.pressed, titleBar: true,
+		// hosts names the hosts list, so that the frame it draws is
+		// this machine's, as the one that the key log has (factsOf).
+		f: &uiFrame{lay: lay, path: path, th: th, hosts: local}, press: p.pressed, titleBar: true,
 	}
 	gtx.Constraints.Min = image.Point{}
 	r.surface(gtx, s, "bar")

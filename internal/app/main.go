@@ -30,7 +30,13 @@ import (
 // usage is the -h text, in Simplified Technical English (ASD-STE100):
 // short sentences, one meaning for each word (Dan, 2026-11-18). The
 // detail is in README.md and docs/spec/bootstrap.md §2.
-const usage = `mosey: a remote terminal for bad networks.
+const usage = usageHead + "  mosey -list        Show your sessions.\n" + usageTail
+
+// guiUsage is the -h text of a frontend that shows the hosts list for
+// -list (HostsFrontend): moseygui (ui.md §7.1).
+const guiUsage = usageHead + "  moseygui -list     Show your hosts in a window. Click a host to see its sessions.\n" + usageTail
+
+const usageHead = `mosey: a remote terminal for bad networks.
 
 Usage:
   mosey [OPTIONS] [HOST] [COMMAND]
@@ -40,8 +46,9 @@ Usage:
   mosey HOST CMD     Run CMD on HOST. The session stops when CMD stops.
   mosey -s NAME      Open the session NAME. If it does not exist, make it.
   mosey -new         Make a new session.
-  mosey -list        Show your sessions.
-  mosey -kill NAME   Stop the session NAME.
+`
+
+const usageTail = `  mosey -kill NAME   Stop the session NAME.
 
 To detach, close the terminal. To return, run the same command again.
 To stop a session, type "exit" in its shell.
@@ -94,6 +101,40 @@ type SurfaceFrontend interface {
 	Frontend
 	// SurfacePainter is called once, after Open.
 	SurfacePainter() client.SurfacePainter
+}
+
+// HostsFrontend is a Frontend that shows the hosts list for -list, in
+// place of the table of sessions on stdout: moseygui (ui.md §7.1) [D:
+// Dan, 2026-12-16: the hosts list starts only on request]. A GUI that a
+// desktop starts has no stdout to read the table from.
+type HostsFrontend interface {
+	Frontend
+	// ShowHosts shows the hosts list, with no session, and returns when
+	// the user closes it. Main calls it in place of Open.
+	ShowHosts() error
+}
+
+// hostsFrontend is f as a HostsFrontend when c is -list and f shows the
+// hosts list, or nil. The hosts list is of this machine, so a
+// DESTINATION or an ssh option with it is a usage error, not something
+// to ignore.
+func hostsFrontend(c cli, f Frontend) (HostsFrontend, error) {
+	hf, ok := f.(HostsFrontend)
+	if !ok || !c.list {
+		return nil, nil
+	}
+	if c.typedDestination || slices.Contains(c.uncarried, "--") {
+		return nil, &bootstrap.UsageError{Msg: "moseygui: -list shows the hosts of this computer. Do not give a HOST or ssh options with it."}
+	}
+	return hf, nil
+}
+
+// usageOf is the -h text for the frontend f.
+func usageOf(f Frontend) string {
+	if _, ok := f.(HostsFrontend); ok {
+		return guiUsage
+	}
+	return usage
 }
 
 // surfacesOf is f's painter of surfaces, or nil when f draws none.
@@ -444,12 +485,16 @@ func (a agentLetter) Set(v string) error {
 func runClient(o Options, self startup.Process, args []string, e userenv.Environ, h userenv.Host) int {
 	ce := parseClientEnv(e)
 	c, err := parseArgs(args, newOrigin(ce.from, h))
+	var hosts HostsFrontend
+	if err == nil {
+		hosts, err = hostsFrontend(c, o.Frontend)
+	}
 	if err != nil {
 		var u *bootstrap.UsageError
 		if errors.As(err, &u) {
 			fmt.Fprintln(os.Stderr, u.Msg)
 		}
-		fmt.Fprint(os.Stderr, usage)
+		fmt.Fprint(os.Stderr, usageOf(o.Frontend))
 		return client.StatusUsage
 	}
 	c.ssh.Self = self
@@ -457,7 +502,7 @@ func runClient(o Options, self startup.Process, args []string, e userenv.Environ
 	// mosey's own SSH is the only SSH (D6 as amended 2026-12-03).
 	c.ssh.Transport = sshclient.OS(sshconfig.OSEnv(sshEnv(ce, h)), ce.agent, ce.environ)
 	if c.help {
-		fmt.Print(usage)
+		fmt.Print(usageOf(o.Frontend))
 		return 0
 	}
 	if c.showVersion {
@@ -486,6 +531,18 @@ func runClient(o Options, self startup.Process, args []string, e userenv.Environ
 	log, closeLog := clientLog(ce.dirs)
 	defer closeLog()
 	log.Info("starting", "version", o.Version, "destination", c.ssh.Destination, "attach", c.attach, "name", c.name, "list", c.list, "kill", c.kill, "command", c.command != "")
+
+	if hosts != nil {
+		// The hosts list, with no session (ui.md §7.1). Each sessions
+		// list that it opens makes its own connection.
+		if err := hosts.ShowHosts(); err != nil {
+			log.Info("ended", "err", err)
+			fmt.Fprintln(os.Stderr, "moseygui:", err)
+			return client.StatusFailed
+		}
+		log.Info("ended")
+		return 0
+	}
 
 	// In a session with a session socket, `mosey B` first asks the
 	// attached client to take B through this host (G21, jump.md §12.1).

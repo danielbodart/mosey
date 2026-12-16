@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"image"
 	"log"
 	"runtime/debug"
@@ -190,7 +191,6 @@ func newWindow(g guienv.Env, h userenv.Host) *window {
 	w.ui.theme.Store(th)
 	w.ui.themeErr = themeErr
 	w.ui.wins, w.ui.hidden = map[uint64]*surfaceWin{}, map[uint64]bool{}
-	w.ui.hostsList = loadHosts(g, h)
 	// MOSEYGUI_BUTTONS is a test aid: a button layout in GNOME's form
 	// that wins over the desktop's. The harness's headless sway has no
 	// settings portal, so without it the harness sees only GNOME's
@@ -247,8 +247,9 @@ const fontSize = unit.Sp(theme.FontSize)
 func (w *window) textSize() unit.Sp { return unit.Sp(w.zoom.Size()) }
 
 // Open opens the window and waits for its first frame. app.Main calls it
-// only for a session, after -h, -list and the other commands that print
-// and end, so those never open a window. The painter is the layer of the
+// only for a session, after -h, -version and the other commands that
+// print and end, so those never open a window; -list calls ShowHosts in
+// its place. The painter is the layer of the
 // session that the user started, the bottom of the window's stack
 // (layer.go), and shows from the start.
 func (w *window) Open() (terminal.Terminal, client.Painter, error) {
@@ -273,15 +274,38 @@ func (w *window) Open() (terminal.Terminal, client.Painter, error) {
 	// After faces: a new layout may open surfaces' windows.
 	w.watchFiles()
 	<-w.sized
-	// The hosts list is local, so it does not wait for UI state: in
-	// separate mode its window opens with the session's (ui.md §7.1).
+	return w, base, nil
+}
+
+// ShowHosts shows the hosts list alone, for -list (app.HostsFrontend,
+// ui.md §7.1) [D: Dan, 2026-12-16: the hosts list starts only on
+// request]. There is no session and no session window: the hosts list
+// and each sessions list that it opens get a native window of their own,
+// as in separate mode, whatever the layout says (placement). It returns
+// when the user closes the hosts window; main then ends each sessions
+// list (closeLists).
+func (w *window) ShowHosts() error {
+	faces, err := fonts()
+	if err != nil {
+		return err
+	}
+	s := loadHosts(w.env, w.host)
+	if s == nil {
+		return errors.New("the hosts list cannot show: the log says why")
+	}
+	w.mu.Lock()
+	w.ui.listOnly, w.ui.hostsList, w.ui.faces = true, s, faces
+	w.ui.hostsClosed = make(chan struct{})
+	closed := w.ui.hostsClosed
+	w.mu.Unlock()
+	// The theme file applies to the windows, and the layout's keys too.
+	w.watchFiles()
 	w.mu.Lock()
 	wins := w.syncWindows()
 	w.mu.Unlock()
-	for _, sw := range wins {
-		sw.w.Invalidate()
-	}
-	return w, base, nil
+	w.invalidateAll(wins)
+	<-closed
+	return nil
 }
 
 // The terminal half: what the session reads the keys and the size from.
