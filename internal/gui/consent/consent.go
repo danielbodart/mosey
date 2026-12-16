@@ -21,10 +21,13 @@ const (
 // line is the question's createSurface with no data: the question's
 // text, then No and Yes, in the order of GNOME's dialogs [D: Claude,
 // 2026-12-16, Dan's standing call: the order that the desktop's own
-// dialogs use].
+// dialogs use]. The question defaults to yes [D: Dan, 2026-12-16, step
+// 26 (9)]: Yes is the primary button, Enter answers Yes and Escape
+// answers No, as in the desktop's own dialogs.
 const line = `{"version":"1.0","createSurface":{"surfaceId":"consent",` +
 	`"catalogId":"https://github.com/danielbodart/mosey/catalog/v1",` +
-	`"metadata":{"extensions":{"mosey_group":"consent","mosey_label":"copy"}},` +
+	`"metadata":{"extensions":{"mosey_group":"consent","mosey_label":"copy",` +
+	`"mosey_keys":{"Enter":{"event":{"name":"yes"}},"Escape":{"event":{"name":"no"}}}}},` +
 	`"components":[` +
 	`{"id":"root","component":"Column","children":["question","buttons"]},` +
 	`{"id":"question","component":"Text","text":{"@path":"/question"}},` +
@@ -36,12 +39,12 @@ const line = `{"version":"1.0","createSurface":{"surfaceId":"consent",` +
 	`],"dataModel":{"question":""}}}` + "\n"
 
 // Text is the question as the surface shows it: the terminal's question
-// (client.question) without its "mosey: " and its " [y/N] ", which are
+// (client.question) without its "mosey: " and its " [Y/n] ", which are
 // for a terminal. Each fact of it stays: the host, the build, its size
 // or its download, and where it goes.
 func Text(question string) string {
 	q := strings.TrimSpace(question)
-	q = strings.TrimSpace(strings.TrimSuffix(q, "[y/N]"))
+	q = strings.TrimSpace(strings.TrimSuffix(q, "[Y/n]"))
 	return strings.TrimPrefix(q, "mosey: ")
 }
 

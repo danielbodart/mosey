@@ -123,10 +123,10 @@ func (c *copier) copy(ctx context.Context, p bootstrap.ProbeLine) error {
 // could not use. Every field is the client's own, never the far side's.
 func question(dest, v, platform string, bin []byte, ours bool) string {
 	if ours {
-		return fmt.Sprintf("mosey: %s has no mosey this one can use. Copy this one (%s, %s) to ~/.local/bin/ there? [y/N] ",
+		return fmt.Sprintf("mosey: %s has no mosey this one can use. Copy this one (%s, %s) to ~/.local/bin/ there? [Y/n] ",
 			dest, platform, megabytes(len(bin)))
 	}
-	return fmt.Sprintf("mosey: %s has no mosey this one can use. Download mosey %s for %s from GitHub and copy it to ~/.local/bin/ there? [y/N] ",
+	return fmt.Sprintf("mosey: %s has no mosey this one can use. Download mosey %s for %s from GitHub and copy it to ~/.local/bin/ there? [Y/n] ",
 		dest, v, platform)
 }
 
@@ -160,6 +160,9 @@ func (c *copier) consent(question string) error {
 		return fail(nil, "%s has no mosey this one can use, and there is no terminal to ask on: pass -upload=yes to copy it there", dest)
 	}
 	answer, err := c.ask(question)
+	if errors.Is(err, ErrNoAnswer) {
+		return fail(nil, "not copying mosey to %s", dest)
+	}
 	if err != nil {
 		return fail(err, "asking whether to copy mosey to %s: %v", dest, err)
 	}

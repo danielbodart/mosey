@@ -151,15 +151,26 @@ func remember(path, key string) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-// yes is whether an answer to the question agrees: y or yes, in any case.
+// yes is whether an answer to the question agrees. The question
+// defaults to yes [D: Dan, 2026-12-16, step 26 (9): "if I mosey to a
+// host I want it to work"; the copy is safe, and the question is the
+// explicit opt-out]: an empty line, y or yes, in any case, agree. Any
+// other answer is no [D: Claude, 2026-12-16: an answer that is not yes
+// is the user's opt-out, so it never copies].
 func yes(answer string) bool {
 	a := strings.ToLower(strings.TrimSpace(answer))
-	return a == "y" || a == "yes"
+	return a == "" || a == "y" || a == "yes"
 }
+
+// ErrNoAnswer is AskLine's error when the input ends before the user
+// typed anything: the user gave no answer, so it is no, not the empty
+// line that says yes (yes) [D: Claude, 2026-12-16: Ctrl+D or a closed
+// stdin is not a choice to copy].
+var ErrNoAnswer = errors.New("the input ended with no answer")
 
 // AskLine is Options.Ask for a terminal in cooked mode: it writes the
 // question to w and reads one line from r, at most maxAnswer bytes of it
-// counted. End of input is an empty answer, which is no.
+// counted. An end of input with no text is ErrNoAnswer, which is no.
 func AskLine(r io.Reader, w io.Writer) func(question string) (string, error) {
 	return func(question string) (string, error) {
 		if _, err := io.WriteString(w, question); err != nil {
@@ -179,6 +190,9 @@ func AskLine(r io.Reader, w io.Writer) func(question string) (string, error) {
 			}
 			if errors.Is(err, io.EOF) {
 				io.WriteString(w, "\n")
+				if len(line) == 0 {
+					return "", ErrNoAnswer
+				}
 				return string(line), nil
 			}
 			if err != nil {

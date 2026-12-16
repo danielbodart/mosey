@@ -28,6 +28,7 @@ type uploadHost struct {
 	ssh              *shSSH
 	asked            []string
 	answer           string
+	askErr           error
 }
 
 func newUploadHost(t *testing.T) *uploadHost {
@@ -55,7 +56,7 @@ func (h *uploadHost) copier(mode UploadMode, self string) *copier {
 		Dirs:   userenv.Dirs{State: h.state},
 		Ask: func(q string) (string, error) {
 			h.asked = append(h.asked, q)
-			return h.answer, nil
+			return h.answer, h.askErr
 		},
 		Self: func() ([]byte, error) { return []byte(self), nil },
 		// Nothing may reach the network unless a test says so.
@@ -108,7 +109,7 @@ func TestTheFirstCopyIsAskedForAndRemembered(t *testing.T) {
 	if got, err := h.installed(); err != nil || string(got) != installer {
 		t.Fatalf("installed %q %v", got, err)
 	}
-	if len(h.asked) != 1 || h.asked[0] != "mosey: far has no mosey this one can use. Copy this one (linux/amd64, 0.0 MB) to ~/.local/bin/ there? [y/N] " {
+	if len(h.asked) != 1 || h.asked[0] != "mosey: far has no mosey this one can use. Copy this one (linux/amd64, 0.0 MB) to ~/.local/bin/ there? [Y/n] " {
 		t.Errorf("asked %q", h.asked)
 	}
 	hosts, _ := os.ReadFile(filepath.Join(h.state, "mosey", "upload-hosts"))
@@ -119,6 +120,23 @@ func TestTheFirstCopyIsAskedForAndRemembered(t *testing.T) {
 	h.asked = nil
 	if err := h.copier(UploadAsk, installer).copy(context.Background(), linux); err != nil || len(h.asked) != 0 {
 		t.Errorf("second copy: asked %q, %v", h.asked, err)
+	}
+}
+
+// The question defaults to yes (step 26 (9)): an empty line copies, and
+// remembers the host, as y does.
+func TestAnEmptyLineCopiesAndRemembersTheHost(t *testing.T) {
+	h := newUploadHost(t)
+	h.answer = ""
+	if err := h.copier(UploadAsk, installer).copy(context.Background(), linux); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := h.installed(); err != nil || string(got) != installer {
+		t.Fatalf("installed %q %v", got, err)
+	}
+	hosts, _ := os.ReadFile(filepath.Join(h.state, "mosey", "upload-hosts"))
+	if string(hosts) != "me@far.example:22\n" {
+		t.Errorf("remembered %q", hosts)
 	}
 }
 
@@ -136,13 +154,13 @@ func TestAnInstalledCopyThatCannotServeIsReplacedUnderTheOneQuestion(t *testing.
 	if err := h.copier(UploadAsk, installer).copy(context.Background(), linux); err != nil {
 		t.Fatal(err)
 	}
-	if len(h.asked) != 1 || h.asked[0] != "mosey: far has no mosey this one can use. Copy this one (linux/amd64, 0.0 MB) to ~/.local/bin/ there? [y/N] " {
+	if len(h.asked) != 1 || h.asked[0] != "mosey: far has no mosey this one can use. Copy this one (linux/amd64, 0.0 MB) to ~/.local/bin/ there? [Y/n] " {
 		t.Errorf("asked %q", h.asked)
 	}
 	if got, err := h.installed(); err != nil || string(got) != installer {
 		t.Errorf("installed %q %v", got, err)
 	}
-	if q := question("far", "0.4.2", "linux/arm64", nil, false); q != "mosey: far has no mosey this one can use. Download mosey 0.4.2 for linux/arm64 from GitHub and copy it to ~/.local/bin/ there? [y/N] " {
+	if q := question("far", "0.4.2", "linux/arm64", nil, false); q != "mosey: far has no mosey this one can use. Download mosey 0.4.2 for linux/arm64 from GitHub and copy it to ~/.local/bin/ there? [Y/n] " {
 		t.Errorf("for another platform: %q", q)
 	}
 }
@@ -152,18 +170,19 @@ func TestNoConsentMeansNothingIsCopied(t *testing.T) {
 		name   string
 		mode   UploadMode
 		answer string
+		askErr error
 		noAsk  bool
 		says   string
 	}{
-		{"answered no", UploadAsk, "n", false, "not copying mosey to far"},
-		{"answered nothing", UploadAsk, "", false, "not copying mosey to far"},
-		{"answered rubbish", UploadAsk, "yep", false, "not copying mosey to far"},
-		{"-upload=no", UploadNo, "y", false, "run without -upload=no"},
-		{"nobody to ask", UploadAsk, "y", true, "pass -upload=yes"},
+		{"answered no", UploadAsk, "n", nil, false, "not copying mosey to far"},
+		{"the input ended", UploadAsk, "", ErrNoAnswer, false, "not copying mosey to far"},
+		{"answered rubbish", UploadAsk, "yep", nil, false, "not copying mosey to far"},
+		{"-upload=no", UploadNo, "y", nil, false, "run without -upload=no"},
+		{"nobody to ask", UploadAsk, "y", nil, true, "pass -upload=yes"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			h := newUploadHost(t)
-			h.answer = c.answer
+			h.answer, h.askErr = c.answer, c.askErr
 			cp := h.copier(c.mode, installer)
 			if c.noAsk {
 				cp.ask = nil
@@ -219,7 +238,7 @@ func TestAnAndroidHostIsOfferedTheAndroidBuild(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "not copying mosey to far") {
 		t.Fatalf("got %v", err)
 	}
-	if want := "mosey: far has no mosey this one can use. Download mosey 0.4.2 for android/arm64 from GitHub and copy it to ~/.local/bin/ there? [y/N] "; len(h.asked) != 1 || h.asked[0] != want {
+	if want := "mosey: far has no mosey this one can use. Download mosey 0.4.2 for android/arm64 from GitHub and copy it to ~/.local/bin/ there? [Y/n] "; len(h.asked) != 1 || h.asked[0] != want {
 		t.Errorf("asked %q", h.asked)
 	}
 }
@@ -235,7 +254,7 @@ func TestAMacIsOfferedTheDarwinBuild(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "not copying mosey to far") {
 		t.Fatalf("got %v", err)
 	}
-	if want := "mosey: far has no mosey this one can use. Download mosey 0.4.2 for darwin/arm64 from GitHub and copy it to ~/.local/bin/ there? [y/N] "; len(h.asked) != 1 || h.asked[0] != want {
+	if want := "mosey: far has no mosey this one can use. Download mosey 0.4.2 for darwin/arm64 from GitHub and copy it to ~/.local/bin/ there? [Y/n] "; len(h.asked) != 1 || h.asked[0] != want {
 		t.Errorf("a linux client asked %q", h.asked)
 	}
 
@@ -375,7 +394,7 @@ func TestOfflineTheSamePlatformNeedsNoNetwork(t *testing.T) {
 	}
 }
 
-func TestTheAnswerIsOneLineFromTheTerminal(t *testing.T) {
+func TestTheAnswerIsOneLineAndAnEmptyLineIsYes(t *testing.T) {
 	var out bytes.Buffer
 	ask := AskLine(strings.NewReader("yes\nsomething after\n"), &out)
 	a, err := ask("copy? ")
@@ -387,15 +406,20 @@ func TestTheAnswerIsOneLineFromTheTerminal(t *testing.T) {
 		t.Errorf("an answer of %d bytes was kept", len(a))
 	}
 	a, err = AskLine(strings.NewReader(""), &out)("q")
-	if err != nil || yes(a) {
+	if !errors.Is(err, ErrNoAnswer) {
 		t.Errorf("end of input: %q %v", a, err)
 	}
-	for _, s := range []string{"y", "Y", "yes", "YES", " y "} {
+	// An empty line is an answer: the default, yes (step 26 (9)).
+	a, err = AskLine(strings.NewReader("\n"), &out)("q")
+	if err != nil || a != "" || !yes(a) {
+		t.Errorf("an empty line: %q %v", a, err)
+	}
+	for _, s := range []string{"", " ", "y", "Y", "yes", "YES", " y "} {
 		if !yes(s) {
 			t.Errorf("%q is not yes", s)
 		}
 	}
-	for _, s := range []string{"", "n", "no", "yep", "ja"} {
+	for _, s := range []string{"n", "no", "N", "yep", "ja"} {
 		if yes(s) {
 			t.Errorf("%q is yes", s)
 		}

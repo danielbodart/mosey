@@ -346,7 +346,7 @@ func (sw *surfaceWin) keys(gtx layout.Context, lay *uilayout.Layout) {
 				// A held key sends its action once (keymap.go).
 				if !sw.held[e.Name] {
 					sw.held[e.Name] = true
-					sendKeyAction(sw.parent.uiDraw.presses, focused, a)
+					sw.parent.keyAction(focused, a)
 				}
 				continue
 			}

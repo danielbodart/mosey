@@ -147,7 +147,7 @@ mosey, or `~/.local/bin/mosey` uses a different protocol, it asks one
 time for each host:
 
 ```
-mosey: HOST has no mosey this one can use. Copy this one (linux/amd64, 9.8 MB) to ~/.local/bin/ there? [y/N]
+mosey: HOST has no mosey this one can use. Copy this one (linux/amd64, 9.8 MB) to ~/.local/bin/ there? [Y/n]
 ```
 
 Then it copies its own file through ssh:

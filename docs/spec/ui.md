@@ -1607,22 +1607,25 @@ so a first start on a new host failed.
 - **The facts** are those of the terminal's question, which the client
   makes from its own values, never the far side's: the host, the build
   or the download, its size, and where it goes. The surface shows the
-  question's text without "mosey: " and " [y/N] ", which are for a
+  question's text without "mosey: " and " [Y/n] ", which are for a
   terminal.
 - **The form** is a `Column`: the text, then a `Row` (`end`) with the
   `Button`s No (action `no`) and Yes (action `yes`, variant `primary`)
   [D: Claude, 2026-12-16, Dan's standing call: the order of GNOME's own
-  dialogs]. It has no `mosey_keys` [D: Claude, 2026-12-16, Dan's
-  standing call: a key that the user typed for the terminal must never
-  say yes].
-- **The answer.** Yes gives the line `yes`, and the client takes it as
-  the terminal's yes: it records the host in `upload-hosts` with the
-  same code. No gives `no`: the client does not copy, and that start
-  fails as for a no on the terminal. A close of the question's window
-  is no, as an empty line is. When the window's lists end (the close of
-  the hosts window or the session's window), the question gets no.
-  Nothing else answers: there is no time limit, and nothing says yes
-  but a press on Yes. The first answer counts.
+  dialogs].
+- **The default is yes** [D: Dan, 2026-12-16, step 26 (9)], as on the
+  terminal (`bootstrap.md` §4.7.5). Yes is the default button. The
+  surface's `mosey_keys` bind `Enter` to `yes` and `Escape` to `no`. A
+  key's action goes where a press goes, so moseygui answers it here, as
+  for a press.
+- **The answer.** Yes, or Enter, gives the line `yes`, and the client
+  takes it as the terminal's yes: it records the host in `upload-hosts`
+  with the same code. No, or Escape, gives `no`: the client does not
+  copy, and that start fails as for a no on the terminal. A close of the
+  question's window is no, as an end of input is. When the window's
+  lists end (the close of the hosts window or the session's window), the
+  question gets no. Nothing else answers: there is no time limit. The
+  first answer counts.
 - **Placement.** Its group is `consent` and its label `copy`, so in `separate` its window
   has the app_id `mosey.consent`, for window manager rules, and in
   `combined` it goes where the layout places `consent`, or to the

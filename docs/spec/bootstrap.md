@@ -1129,7 +1129,7 @@ use:
 
 | `-upload` | |
 |---|---|
-| `ask` (default) | if this host is remembered, go on. Else ask. `y` or `yes` (any case) goes on and remembers the host. Anything else, or end of input, is no |
+| `ask` (default) | if this host is remembered, go on. Else ask. An empty line, `y` or `yes` (any case) goes on and remembers the host. Anything else, or an end of input with no text, is no |
 | `yes` | go on and do not ask. Remember nothing |
 | `no` | never copy: `mosey: DEST has no mosey: install it there, or run without -upload=no` |
 
@@ -1137,9 +1137,15 @@ use:
 (§4.3). It comes after the probe's run has ended:
 
 ```
-mosey: DEST has no mosey this one can use. Copy this one (OS/ARCH, N.N MB) to ~/.local/bin/ there? [y/N] 
-mosey: DEST has no mosey this one can use. Download mosey V for OS/ARCH from GitHub and copy it to ~/.local/bin/ there? [y/N] 
+mosey: DEST has no mosey this one can use. Copy this one (OS/ARCH, N.N MB) to ~/.local/bin/ there? [Y/n] 
+mosey: DEST has no mosey this one can use. Download mosey V for OS/ARCH from GitHub and copy it to ~/.local/bin/ there? [Y/n] 
 ```
+
+The question defaults to yes [D: Dan, 2026-12-16, step 26 (9)]: "if I
+mosey to a host I want it to work". The copy is safe, and the question
+is the explicit opt-out. So an empty line is yes. An end of input with no
+text (Ctrl+D, or a closed stdin) is no [D: Claude, 2026-12-16: it is not
+a choice to copy].
 
 The first question is for the client's own platform. The second is for
 another platform, and the client asks it before it downloads anything.
@@ -1152,6 +1158,7 @@ never a remote string.
 
 moseygui with no terminal on stdin shows the same question as a local
 surface with No and Yes (`ui.md` §7.4) [D: Dan, 2026-12-16, option A].
+Yes is the default button: Enter answers Yes, and Escape answers No.
 Yes gives the line `yes`, so the host is remembered as above.
 
 **The first time** is per `user@hostname:port`, as the config resolved them

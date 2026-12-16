@@ -482,40 +482,49 @@ func (w *window) pressed(seq uint64, n *uiview.Node) {
 		w.localAction(n.Action.Name, true)
 		return
 	}
+	w.act(seq, n.Action, n.ID, "press")
+}
+
+// act sends the action ev of the surface seq, from a press on its
+// component source or from a key ("key", source root), to where it
+// goes: a local surface acts on it here, and a remote one's goes to its
+// owner (ui.md §6, §7.1, §7.4, §12). A key's action goes where a press
+// goes, so a local surface's keys answer it as its buttons do.
+func (w *window) act(seq uint64, ev a2ui.ActionEvent, source, how string) {
 	// The renderer sends no action that breaks a bound of ui.md §6, and
 	// says so here, where the press is logged. The hosts list's press is
 	// held to it too: a host that it gives is one that the UI takes.
-	if err := n.Action.Check(); err != nil {
-		uilogf("surface press id=%d source=%s action=%s not sent: %v", seq, n.ID, n.Action.Name, err)
+	if err := ev.Check(); err != nil {
+		uilogf("surface %s id=%d source=%s action=%s not sent: %v", how, seq, source, ev.Name, err)
 		return
 	}
 	if seq == hosts.Seq {
 		// A press on a host of the hosts list stays here: it is a local
 		// surface, with no owner on a socket (ui.md §7.1). It opens that
 		// host's sessions list.
-		h, ok := hosts.Host(n.Action)
-		keylogf("hosts press host=%s", h)
+		h, ok := hosts.Host(ev)
+		keylogf("hosts %s host=%s", how, h)
 		if ok {
 			w.openSessions(h)
 		}
 		return
 	}
-	if w.pressConsent(seq, n.Action) {
+	if w.pressConsent(seq, ev) {
 		// A press on the copy question answers it, here: moseygui made
 		// it, and no owner gets it (ui.md §7.4).
-		keylogf("consent press id=%d source=%s action=%s", seq, n.ID, n.Action.Name)
+		keylogf("consent %s id=%d source=%s action=%s", how, seq, source, ev.Name)
 		return
 	}
-	if w.pressList(seq, n.Action, n.ID) {
+	if w.pressList(seq, ev, source) {
 		// A press on a sessions list goes to that list's connection, not
 		// the session's (ui.md §7.1).
 		return
 	}
 	select {
-	case w.uiDraw.presses <- n.Action:
-		keylogf("surface press id=%d source=%s action=%s", seq, n.ID, n.Action.Name)
+	case w.uiDraw.presses <- ev:
+		keylogf("surface %s id=%d source=%s action=%s", how, seq, source, ev.Name)
 	default:
-		uilogf("surface press id=%d source=%s action=%s dropped: %d presses wait", seq, n.ID, n.Action.Name, maxPresses)
+		uilogf("surface %s id=%d source=%s action=%s dropped: %d presses wait", how, seq, source, ev.Name, maxPresses)
 	}
 }
 

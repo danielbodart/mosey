@@ -13,8 +13,8 @@ import (
 // The two forms of the terminal's question (client.question), as the
 // client puts them.
 const (
-	copyQuestion     = "mosey: blade has no mosey this one can use. Copy this one (linux/amd64, 12.3 MB) to ~/.local/bin/ there? [y/N] "
-	downloadQuestion = "mosey: phone has no mosey this one can use. Download mosey 0.709.1 for linux/arm64 from GitHub and copy it to ~/.local/bin/ there? [y/N] "
+	copyQuestion     = "mosey: blade has no mosey this one can use. Copy this one (linux/amd64, 12.3 MB) to ~/.local/bin/ there? [Y/n] "
+	downloadQuestion = "mosey: phone has no mosey this one can use. Download mosey 0.709.1 for linux/arm64 from GitHub and copy it to ~/.local/bin/ there? [Y/n] "
 )
 
 func TestTheSurfaceShowsTheFactsOfTheTerminalsQuestion(t *testing.T) {
@@ -28,7 +28,7 @@ func TestTheSurfaceShowsTheFactsOfTheTerminalsQuestion(t *testing.T) {
 				t.Errorf("%q drops %q", text, f)
 			}
 		}
-		if strings.Contains(text, "[y/N]") || strings.HasPrefix(text, "mosey: ") {
+		if strings.Contains(text, "[Y/n]") || strings.HasPrefix(text, "mosey: ") {
 			t.Errorf("%q keeps the terminal's words", text)
 		}
 	}
@@ -93,6 +93,23 @@ func TestOnlyYesAgrees(t *testing.T) {
 		if got := Answer(a2ui.ActionEvent{Name: name}); got != want {
 			t.Errorf("a press of %q answers %q; want %q", name, got, want)
 		}
+	}
+}
+
+// Enter answers Yes and Escape answers No: the question defaults to
+// yes (step 26 (9)). They are the surface's own keys, so a key that the
+// layout uses still comes first (ui.md §12).
+func TestEnterAnswersYesAndEscapeNo(t *testing.T) {
+	s, err := Surface(7, copyQuestion, "here")
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := map[string]string{}
+	for _, k := range s.Keys {
+		keys[k.Key] = Answer(a2ui.ActionEvent{Name: k.Action.Name})
+	}
+	if len(keys) != 2 || keys["Enter"] != "yes" || keys["Escape"] != "no" {
+		t.Fatalf("the keys answer %v", keys)
 	}
 }
 

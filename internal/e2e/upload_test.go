@@ -225,7 +225,7 @@ func TestAutoUploadThroughSSH(t *testing.T) {
 
 	t.Run("a host with no mosey asks, copies, and the session hops on from the copy", func(t *testing.T) {
 		c := startUploadClient(t, s, a, state)
-		waitFor(t, "the question", func() bool { return strings.Contains(c.screen.String(), "[y/N]") })
+		waitFor(t, "the question", func() bool { return strings.Contains(c.screen.String(), "[Y/n]") })
 		if !strings.Contains(c.screen.String(), "mosey-e2e has no mosey this one can use. Copy this one (linux/") {
 			t.Errorf("asked %q", c.screen.String())
 		}
@@ -250,7 +250,7 @@ func TestAutoUploadThroughSSH(t *testing.T) {
 	t.Run("a client of another version uses the copy as it is", func(t *testing.T) {
 		c := startUploadClient(t, s, b, state)
 		c.session(t, state)
-		if out := c.screen.String(); strings.Contains(out, "[y/N]") || strings.Contains(out, "copying mosey") {
+		if out := c.screen.String(); strings.Contains(out, "[Y/n]") || strings.Contains(out, "copying mosey") {
 			t.Errorf("copied again: %q", out)
 		}
 		if !sameFile(t, s.installed(), a) {
@@ -280,7 +280,7 @@ func TestAutoUploadThroughSSH(t *testing.T) {
 		if !sameFile(t, s.installed(), b) {
 			t.Error("the copy of another protocol was kept")
 		}
-		if strings.Contains(c.screen.String(), "[y/N]") {
+		if strings.Contains(c.screen.String(), "[Y/n]") {
 			t.Error("asked again for a remembered host")
 		}
 	})
@@ -381,7 +381,7 @@ func TestAnInstalledCopyOnThePathOfAnotherProtocolIsReplaced(t *testing.T) {
 	replaceWith(t, s.installed(), []byte("#!/bin/sh\n[ \"$1\" = --serve=protocol ] && echo 9 9\nexit 1\n"))
 
 	c := startUploadClient(t, s, client, state)
-	waitFor(t, "the question", func() bool { return strings.Contains(c.screen.String(), "[y/N]") })
+	waitFor(t, "the question", func() bool { return strings.Contains(c.screen.String(), "[Y/n]") })
 	if !strings.Contains(c.screen.String(), "Copy this one (linux/") || !strings.Contains(c.screen.String(), "to ~/.local/bin/ there?") {
 		t.Errorf("asked %q", c.screen.String())
 	}
@@ -440,7 +440,7 @@ func TestAMoseyOnThePathIsUsedAsItIs(t *testing.T) {
 			t.Error("the session's spawner is not the mosey on PATH")
 		}
 		c.end(t, state)
-		if out := c.screen.String(); strings.Contains(out, "[y/N]") || strings.Contains(out, "copying mosey") {
+		if out := c.screen.String(); strings.Contains(out, "[Y/n]") || strings.Contains(out, "copying mosey") {
 			t.Errorf("asked or copied: %q", out)
 		}
 		if _, err := os.Lstat(filepath.Join(s.home, ".local", "bin", "mosey")); !errors.Is(err, os.ErrNotExist) {

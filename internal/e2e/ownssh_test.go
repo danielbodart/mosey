@@ -141,7 +141,7 @@ func TestMoseysOwnSSHProbesCopiesAndStartsASessionThroughARealSSHD(t *testing.T)
 
 	t.Run("the probe, the copy and a session", func(t *testing.T) {
 		c := startOwnSSH(t, mosey, state, "--", "-F", config, s.host)
-		waitFor(t, "the question", func() bool { return strings.Contains(c.screen.String(), "[y/N]") })
+		waitFor(t, "the question", func() bool { return strings.Contains(c.screen.String(), "[Y/n]") })
 		c.master.Write([]byte("y\r"))
 		c.up(t)
 		c.end(t, state)
@@ -156,7 +156,7 @@ func TestMoseysOwnSSHProbesCopiesAndStartsASessionThroughARealSSHD(t *testing.T)
 	t.Run("the probe finds the copy", func(t *testing.T) {
 		c := startOwnSSH(t, mosey, state, "--", "-F", config, s.host)
 		c.session(t, state)
-		if strings.Contains(c.screen.String(), "[y/N]") {
+		if strings.Contains(c.screen.String(), "[Y/n]") {
 			t.Errorf("asked again: %q", c.screen.String())
 		}
 	})
@@ -210,7 +210,7 @@ func TestMoseysOwnSSHRefusesAnUnknownHostWithNoPromptAndNoConnection(t *testing.
 			t.Errorf("no %q in %q", want, out)
 		}
 	}
-	for _, prompt := range []string{"yes/no", "[y/N]", "fingerprint"} {
+	for _, prompt := range []string{"yes/no", "[Y/n]", "fingerprint"} {
 		if strings.Contains(out, prompt) {
 			t.Errorf("a prompt (%q): %q", prompt, out)
 		}
