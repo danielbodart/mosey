@@ -2117,7 +2117,7 @@ clearagain() { [ "$(clears)" -gt "$cleared" ]; }
 waitfor "the white bar gone after the theme" clearagain
 grim "$out/moseygui-watch-theme.png"
 rm -f "$XDG_CONFIG_HOME/mosey/theme.json"
-waitfor "the built-in theme after the file went" grep -q 'keylog: theme primary=#bd93f9$' "$log"
+waitfor "the built-in theme after the file went" grep -q 'keylog: theme primary=#5fe3b8$' "$log"
 finish
 
 echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, focus reports, OSC 52, bell, title bar, window buttons, program status, cursor blink, cursor shapes, new window, hand-up, new window through a jump host, -J, surfaces in combined and separate mode, the hosts list of -list, the copy question, the layout and theme files' watch); screenshots in $out"

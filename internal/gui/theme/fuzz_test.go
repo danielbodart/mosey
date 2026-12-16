@@ -20,6 +20,8 @@ func FuzzParse(f *testing.F) {
 	f.Add([]byte(`{"typography":{"title":{"weight":{"$type":"fontWeight","$value":"semi-bold"}}},"$description":"d"}`))
 	f.Add([]byte(`{"dracula":{"purple":{"$type":"color","$value":"#01020304"}},"terminal":{"ansi":{"3":{"$type":"color","$value":"{dracula.purple}"}}}}`))
 	f.Add([]byte(`{"spacing":{"pad":{"x":{"$type":"dimension","$value":"1px"}}}}`))
+	f.Add([]byte(`{"color":{"$type":"color","focus":{"$value":"#ffb95c"},"outline-variant":{"$value":"{color.focus}"}},"shell":{"mint":{"$type":"color","$value":"#000000"}}}`))
+	f.Add([]byte(`{"radius":{"$type":"dimension","window":{"$value":"0px"},"row":{"$value":"{size.row}"}},"border":{"focus":{"$type":"dimension","$value":"0.25rem"}},"size":{"row":{"$type":"dimension","$value":"{spacing.gap}"}}}`))
 	f.Fuzz(func(t *testing.T, file []byte) {
 		in := bytes.Clone(file)
 		th, err := Parse(bytes.NewReader(file))

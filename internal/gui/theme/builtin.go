@@ -8,8 +8,8 @@ import (
 // builtin is the built-in theme (ui.md §7.2): a set of tokens of the same
 // structure as a theme file, which the file overrides token by token. It
 // holds the Dracula colours (MIT licence), from Dracula's terminal
-// specification, Dan's standard (G6), with the look that moseygui drew
-// before the theme (ui.md §7.3).
+// specification, Dan's standard (G6), for the terminal, and the look of
+// direction B, "Shell", for the surfaces (ui.md §7.2, §7.3).
 //
 // Its colour tokens have Material Design 3's names, and its sizes stand on
 // one scale, spacing.1 to spacing.4, as herdr's and GPUI's Tailwind-like
@@ -46,15 +46,36 @@ func builtin() Tokens {
 	// apart from a selection. Its text takes the terminal's background.
 	ref("terminal.match", Color, "dracula.orange")
 
-	// The surfaces, by Material Design 3's names.
-	ref("color.surface", Color, "dracula.background")
-	ref("color.surface-container", Color, "dracula.current-line")
-	ref("color.on-surface", Color, "dracula.foreground")
-	t["color.on-surface-variant"] = Token{Type: Color, Value: color.NRGBA{R: 0xf8, G: 0xf8, B: 0xf2, A: 0x8c}}
-	ref("color.primary", Color, "dracula.purple")
-	ref("color.on-primary", Color, "dracula.foreground")
-	ref("color.secondary-container", Color, "dracula.comment")
-	ref("color.on-secondary-container", Color, "dracula.foreground")
+	// Direction B, "Shell" (Dan, 2026-12-16, step 25 of
+	// docs/plans/gui-and-platforms.md): a dark ink, a dark panel, light
+	// text and a mint focus colour, from the mockup that Dan chose. The
+	// terminal keeps Dracula (G6).
+	c("shell.ink", 0x0d0f14)
+	c("shell.text", 0xe4e6eb)
+	c("shell.dim", 0x9aa0ab)
+	c("shell.mint", 0x5fe3b8)
+
+	// The surfaces, by Material Design 3's names. The focus colour is
+	// never red, blue or purple: those are trust colours of the frame
+	// (ui.md §13). So color.primary is the focus colour, not Dracula's
+	// purple, which marks a remote session [D: Dan, 2026-12-16].
+	ref("color.focus", Color, "shell.mint")
+	ref("color.surface", Color, "shell.ink")
+	// The panel is a little translucent: a window that the compositor
+	// shows with its alpha lets the desktop through (ui.md §7.2).
+	t["color.surface-container"] = Token{Type: Color, Value: color.NRGBA{R: 0x14, G: 0x16, B: 0x1d, A: 0xf0}}
+	// A chip's fill: white at 8% over the panel, as in the mockup.
+	t["color.surface-container-high"] = Token{Type: Color, Value: color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x14}}
+	ref("color.on-surface", Color, "shell.text")
+	ref("color.on-surface-variant", Color, "shell.dim")
+	ref("color.primary", Color, "color.focus")
+	ref("color.on-primary", Color, "shell.ink")
+	t["color.secondary-container"] = Token{Type: Color, Value: color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x0f}}
+	ref("color.on-secondary-container", Color, "shell.text")
+	// The edge of a default button, and the hairline edge of a surface
+	// without the focus: white at 14% and at 7%.
+	t["color.outline"] = Token{Type: Color, Value: color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x24}}
+	t["color.outline-variant"] = Token{Type: Color, Value: color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x12}}
 
 	// The scale, in steps of 4 px, as Tailwind's.
 	px("spacing.1", 4)
@@ -62,7 +83,15 @@ func builtin() Tokens {
 	px("spacing.3", 12)
 	px("spacing.4", 16)
 	ref("spacing.pad", Dimension, "spacing.1")
-	ref("radius.button", Dimension, "spacing.1")
+	ref("spacing.gap", Dimension, "spacing.3")
+	// The sizes of the mockup.
+	px("size.row", 44)
+	px("radius.window", 14)
+	px("radius.row", 10)
+	px("radius.button", 9)
+	px("radius.chip", 6)
+	px("border.focus", 2)
+	px("border.edge", 1)
 
 	// The text: the terminal's size (FontSize) for the body, and the
 	// sizes that moseygui drew before the theme for the others.

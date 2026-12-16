@@ -247,6 +247,9 @@ func (sw *surfaceWin) frame(gtx layout.Context) {
 
 	size := gtx.Constraints.Max
 	th := p.th()
+	// The panel is a little translucent (ui.md §7.2), so it goes over
+	// the theme's surface, not over what Gio clears the window to.
+	paint.FillShape(gtx.Ops, th.Surface, clip.Rect{Max: size}.Op())
 	paint.FillShape(gtx.Ops, th.SurfaceContainer, clip.Rect{Max: size}.Op())
 	// The window takes every key, so that a key that the user meant for
 	// the terminal is dropped and logged here, not lost unseen

@@ -1408,14 +1408,27 @@ variant `primary` uses the button's primary tokens. The map:
 | `Text` `caption` | `typography.caption.size`, `typography.caption.weight` |
 | `Text` `title` | `typography.title.size`, `typography.title.weight` |
 | `Text`, colour | `color.on-surface`; in a `Button`, that button's text colour |
+| `Text` `caption`, colour | `color.on-surface-variant`, which is dimmer; in a `default` or `primary` `Button`, that button's text colour |
 | `Text` and `Button`, space round them | `spacing.pad` |
-| `Button` `default` | fill `color.secondary-container`, text `color.on-secondary-container` |
-| `Button` `primary` | fill `color.primary`, text `color.on-primary` |
-| `Button` `borderless` | no fill, text `color.on-surface` |
-| `Button`, corner of the fill | `radius.button` |
-| a surface's panel | `color.surface-container` |
+| `Button` `default` | fill `color.secondary-container`, edge `color.outline`, text `color.on-secondary-container`, corner `radius.button` |
+| `Button` `primary` | fill `color.primary`, text `color.on-primary`, corner `radius.button` |
+| `Button` `borderless` | a row: no fill, text `color.on-surface`, least height `size.row`, corner `radius.row`; under the pointer, the tint of `color.focus` |
+| a surface's panel | `color.surface-container` over `color.surface` |
+| a surface without the focus | an edge of `border.edge` in `color.outline-variant` |
+| the surface with the focus | a ring of `border.focus` in `color.focus` |
+| the space between the surfaces of one place | `spacing.gap` |
+| a surface's own window | the corner `radius.window` |
 | the terminal | `terminal.foreground`, `terminal.background`, `terminal.cursor`, `terminal.selection`, `terminal.match`, `terminal.ansi.0` to `terminal.ansi.15` |
 
+- **The tint** of a row is `color.focus` at 12% [D: Claude, 2026-12-16:
+  the mockup's tint]. It follows `color.focus`, so a file that changes
+  the focus colour changes the tint too.
+- **The focus colour** is never red, blue or purple, because these are
+  trust colours of the frame (§13). The built-in one is mint. So
+  `color.primary` names `color.focus`, not a purple [D: Dan,
+  2026-12-16].
+- **The panel** is a little translucent: `color.surface-container` has
+  an alpha below 1. moseygui draws it over `color.surface`.
 - An unknown variant reads as the first one in its row of §7
   (`versioning.md` §8.2 rule 5).
 - **The frame is not in the theme.** Its colours, the trust colours and
@@ -1473,10 +1486,16 @@ variant `primary` uses the button's primary tokens. The map:
 - **The built-in theme** is a Go value of the same structure: a set of
   tokens by path, some of them references [D: Claude, 2026-12-13,
   Dan's standing call: a set by path is what a file gives once its
-  groups are walked]. It holds Dracula's palette (`dracula.*`), the
-  terminal palette, the tokens of the map, and the scale `spacing.1` to
-  `spacing.4` (4 px steps). The tokens of the map name the palette and
-  the scale, so a file that changes `dracula.purple` changes
+  groups are walked]. The terminal keeps Dracula (G6): Dracula's
+  palette (`dracula.*`) and the terminal palette. The surfaces have
+  direction B, "Shell", the mockup that Dan chose [D: Dan, 2026-12-16]:
+  the palette `shell.*` (ink `#0d0f14`, text `#e4e6eb`, dim text
+  `#9aa0ab`, mint `#5fe3b8`), a panel `#14161d` at 94%, edges of white
+  at 14% and 7%, the gap 12 px, the row 44 px, the corners 14 px for a
+  window, 10 px for a row, 9 px for a button and 6 px for a chip, the
+  ring 2 px and the edge 1 px. The scale is `spacing.1` to `spacing.4`
+  (4 px steps). The tokens of the map name the palette and the scale,
+  so a file that changes `shell.mint` changes `color.focus` and
   `color.primary` too. The file overrides it token by token (G6).
 - **Why a file in a format of its own.** Gio has no style format:
   `material.Theme` is a Go struct. The Go team's frozen
@@ -1533,9 +1552,9 @@ written again. The rules of the tree:
 - **`Terminal` and `Surfaces`** draw only in the local layout, also if
   a slip lets one into another surface (§7).
 - **The look** comes from the theme (§7.2), in the terminal's font
-  (G6). The built-in theme draws as moseygui drew before it: a
-  `primary` button is purple, a `default` one grey-blue, a `borderless`
-  one has no fill.
+  (G6). The built-in theme is direction B: a `primary` button is mint,
+  a `default` one has a faint fill and an edge, and a `borderless` one
+  is a row with no fill.
 - **A press** whose event breaks a bound of §6 is not sent, and is
   logged where the press is logged. Any other press
   goes to the client on a channel that holds the presses

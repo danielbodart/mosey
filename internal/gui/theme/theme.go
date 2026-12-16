@@ -41,11 +41,18 @@ type Theme struct {
 	// theme does not change.
 	Palette [256]color.NRGBA
 	// The surfaces' colours, by Material Design 3's names (ui.md §7.2).
-	Surface, SurfaceContainer, OnSurface, OnSurfaceVariant       color.NRGBA
-	Primary, OnPrimary, SecondaryContainer, OnSecondaryContainer color.NRGBA
-	// Pad is the space around each Text and Button, and Radius the
-	// corner of a Button's fill, in dp.
-	Pad, Radius float64
+	// Focus is the colour of the focus ring and of a selected row's tint.
+	Surface, SurfaceContainer, SurfaceContainerHigh, OnSurface, OnSurfaceVariant color.NRGBA
+	Primary, OnPrimary, SecondaryContainer, OnSecondaryContainer                 color.NRGBA
+	Focus, Outline, OutlineVariant                                               color.NRGBA
+	// The sizes, in dp: Pad is the space around each Text and Button,
+	// Gap the space between the surfaces of one place, RowHeight a row's
+	// least height, the radii the corners of a window, a row, a button
+	// and a chip, Ring the width of the focus ring and Edge the width of
+	// the hairline edge.
+	Pad, Gap, RowHeight                               float64
+	WindowRadius, RowRadius, ButtonRadius, ChipRadius float64
+	Ring, Edge                                        float64
 	// The text of each variant of Text (ui.md §7).
 	Body, Caption, Title TextStyle
 }
@@ -69,14 +76,25 @@ var known = func() []knownToken {
 		col("terminal.match", func(t *Theme) *color.NRGBA { return &t.Match }),
 		col("color.surface", func(t *Theme) *color.NRGBA { return &t.Surface }),
 		col("color.surface-container", func(t *Theme) *color.NRGBA { return &t.SurfaceContainer }),
+		col("color.surface-container-high", func(t *Theme) *color.NRGBA { return &t.SurfaceContainerHigh }),
 		col("color.on-surface", func(t *Theme) *color.NRGBA { return &t.OnSurface }),
 		col("color.on-surface-variant", func(t *Theme) *color.NRGBA { return &t.OnSurfaceVariant }),
 		col("color.primary", func(t *Theme) *color.NRGBA { return &t.Primary }),
 		col("color.on-primary", func(t *Theme) *color.NRGBA { return &t.OnPrimary }),
 		col("color.secondary-container", func(t *Theme) *color.NRGBA { return &t.SecondaryContainer }),
 		col("color.on-secondary-container", func(t *Theme) *color.NRGBA { return &t.OnSecondaryContainer }),
+		col("color.focus", func(t *Theme) *color.NRGBA { return &t.Focus }),
+		col("color.outline", func(t *Theme) *color.NRGBA { return &t.Outline }),
+		col("color.outline-variant", func(t *Theme) *color.NRGBA { return &t.OutlineVariant }),
 		dim("spacing.pad", func(t *Theme) *float64 { return &t.Pad }),
-		dim("radius.button", func(t *Theme) *float64 { return &t.Radius }),
+		dim("spacing.gap", func(t *Theme) *float64 { return &t.Gap }),
+		dim("size.row", func(t *Theme) *float64 { return &t.RowHeight }),
+		dim("radius.window", func(t *Theme) *float64 { return &t.WindowRadius }),
+		dim("radius.row", func(t *Theme) *float64 { return &t.RowRadius }),
+		dim("radius.button", func(t *Theme) *float64 { return &t.ButtonRadius }),
+		dim("radius.chip", func(t *Theme) *float64 { return &t.ChipRadius }),
+		dim("border.focus", func(t *Theme) *float64 { return &t.Ring }),
+		dim("border.edge", func(t *Theme) *float64 { return &t.Edge }),
 		dim("typography.body.size", func(t *Theme) *float64 { return &t.Body.Size }),
 		wgt("typography.body.weight", func(t *Theme) *int { return &t.Body.Weight }),
 		dim("typography.caption.size", func(t *Theme) *float64 { return &t.Caption.Size }),
@@ -118,7 +136,8 @@ var builtinTheme = func() *Theme {
 	return t
 }()
 
-// Builtin is the built-in theme: Dracula (G6). The caller must not
+// Builtin is the built-in theme: Dracula (G6) for the terminal, and
+// direction B for the surfaces. The caller must not
 // change it.
 func Builtin() *Theme { return builtinTheme }
 

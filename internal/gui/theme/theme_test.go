@@ -37,26 +37,63 @@ func TestTheFirstSixteenColoursAreDraculas(t *testing.T) {
 	}
 }
 
-func TestTheBuiltInThemeDrawsWhatMoseyguiDrewBefore(t *testing.T) {
+func TestTheBuiltInTerminalIsDracula(t *testing.T) {
 	b := Builtin()
 	cases := map[string][2]color.NRGBA{
-		"foreground":     {b.Foreground, rgb(0xf8f8f2)},
-		"background":     {b.Background, rgb(0x282a36)},
-		"cursor":         {b.Cursor, {0xf8, 0xf8, 0xf2, 0xa0}},
-		"selection":      {b.Selection, rgb(0x44475a)},
-		"match":          {b.Match, rgb(0xffb86c)},
-		"panel":          {b.SurfaceContainer, rgb(0x44475a)},
-		"dim text":       {b.OnSurfaceVariant, {0xf8, 0xf8, 0xf2, 0x8c}},
-		"primary button": {b.Button("primary").Fill, rgb(0xbd93f9)},
-		"default button": {b.Button("default").Fill, rgb(0x6272a4)},
+		"foreground": {b.Foreground, rgb(0xf8f8f2)},
+		"background": {b.Background, rgb(0x282a36)},
+		"cursor":     {b.Cursor, {0xf8, 0xf8, 0xf2, 0xa0}},
+		"selection":  {b.Selection, rgb(0x44475a)},
+		"match":      {b.Match, rgb(0xffb86c)},
 	}
 	for name, c := range cases {
 		if c[0] != c[1] {
 			t.Errorf("%s is %v, want %v", name, c[0], c[1])
 		}
 	}
-	if b.Pad != 4 || b.Radius != 4 || b.Body != (TextStyle{14, 400}) || b.Title != (TextStyle{17.5, 700}) {
-		t.Errorf("sizes: pad %v radius %v body %v title %v", b.Pad, b.Radius, b.Body, b.Title)
+	if b.Body != (TextStyle{14, 400}) || b.Title != (TextStyle{17.5, 700}) {
+		t.Errorf("text: body %v title %v", b.Body, b.Title)
+	}
+}
+
+func TestTheBuiltInSurfacesAreDirectionB(t *testing.T) {
+	b := Builtin()
+	mint := rgb(0x5fe3b8)
+	cases := map[string][2]color.NRGBA{
+		"focus":          {b.Focus, mint},
+		"primary button": {b.Button("primary").Fill, mint},
+		"primary text":   {b.Button("primary").Content, rgb(0x0d0f14)},
+		"panel":          {b.SurfaceContainer, {0x14, 0x16, 0x1d, 0xf0}},
+		"text":           {b.OnSurface, rgb(0xe4e6eb)},
+		"dim text":       {b.OnSurfaceVariant, rgb(0x9aa0ab)},
+		"edge":           {b.OutlineVariant, {0xff, 0xff, 0xff, 0x12}},
+	}
+	for name, c := range cases {
+		if c[0] != c[1] {
+			t.Errorf("%s is %v, want %v", name, c[0], c[1])
+		}
+	}
+	sizes := map[string][2]float64{
+		"pad": {b.Pad, 4}, "gap": {b.Gap, 12}, "row": {b.RowHeight, 44},
+		"window radius": {b.WindowRadius, 14}, "row radius": {b.RowRadius, 10},
+		"button radius": {b.ButtonRadius, 9}, "chip radius": {b.ChipRadius, 6},
+		"ring": {b.Ring, 2}, "edge": {b.Edge, 1},
+	}
+	for name, v := range sizes {
+		if v[0] != v[1] {
+			t.Errorf("%s is %v, want %v", name, v[0], v[1])
+		}
+	}
+}
+
+func TestTheFocusColourIsNoTrustColour(t *testing.T) {
+	// The frame's trust colours are red, blue and purple (ui.md §13): a
+	// focus ring must not look like one. The hue of the focus colour is
+	// held away from them.
+	f := Builtin().Focus
+	r, g, bl := float64(f.R), float64(f.G), float64(f.B)
+	if !(g > r && g > bl) {
+		t.Errorf("the focus colour %v is not green first: it can read as a trust colour", f)
 	}
 }
 
@@ -123,9 +160,12 @@ func TestAFileOverridesOnlyTheTokensItNames(t *testing.T) {
 }
 
 func TestAChangedPaletteColourChangesEachTokenThatNamesIt(t *testing.T) {
-	th := mustParse(t, `{"dracula":{"purple":{"$type":"color","$value":"#010203"}}}`)
-	if th.Primary != rgb(0x010203) {
-		t.Errorf("color.primary is %v, want the new purple", th.Primary)
+	th := mustParse(t, `{"shell":{"mint":{"$type":"color","$value":"#010203"}}}`)
+	if th.Primary != rgb(0x010203) || th.Focus != rgb(0x010203) {
+		t.Errorf("color.primary is %v and color.focus %v, want the new mint", th.Primary, th.Focus)
+	}
+	if th.Tint() != (color.NRGBA{1, 2, 3, 0x1f}) {
+		t.Errorf("the tint is %v, want the new mint, light", th.Tint())
 	}
 	if th.Palette[4] != Builtin().Palette[4] {
 		t.Error("ansi 4 changed, but it has its own token")
@@ -150,8 +190,8 @@ func TestTheFormatsColourAndDimensionFormsAreRead(t *testing.T) {
 	if th.OnPrimary != (color.NRGBA{0x11, 0x22, 0x33, 0x44}) {
 		t.Errorf("the hex colour with alpha is %v", th.OnPrimary)
 	}
-	if th.Pad != 8 || th.Radius != 6 {
-		t.Errorf("pad %v (0.5rem), radius %v (spacing.1 = 6px)", th.Pad, th.Radius)
+	if th.Pad != 8 || th.ButtonRadius != 6 {
+		t.Errorf("pad %v (0.5rem), radius %v (spacing.1 = 6px)", th.Pad, th.ButtonRadius)
 	}
 	if th.Title.Weight != 600 || th.Body.Weight != 300 {
 		t.Errorf("weights: title %d, body %d", th.Title.Weight, th.Body.Weight)
@@ -249,14 +289,40 @@ func TestEachVariantMapsToItsTokens(t *testing.T) {
 	if b.Text("caption") != b.Caption || b.Text("title") != b.Title || b.Text("body") != b.Body || b.Text("shout") != b.Body {
 		t.Error("a Text variant maps to the wrong tokens")
 	}
-	if got := b.Button("primary"); got != (ButtonStyle{b.Primary, b.OnPrimary}) {
+	if got := b.Button("primary"); got.Fill != b.Primary || got.Content != b.OnPrimary || got.Radius != b.ButtonRadius || got.Row {
 		t.Errorf("primary is %v", got)
 	}
-	if got := b.Button("borderless"); got.Fill.A != 0 || got.Content != b.OnSurface {
+	if got := b.Button("borderless"); got.Fill.A != 0 || got.Content != b.OnSurface || !got.Row ||
+		got.Height != b.RowHeight || got.Radius != b.RowRadius {
 		t.Errorf("borderless is %v", got)
 	}
-	if got := b.Button("loud"); got != b.Button("default") || got.Fill != b.SecondaryContainer {
+	if got := b.Button("loud"); got != b.Button("default") || got.Fill != b.SecondaryContainer || got.Edge != b.Outline {
 		t.Errorf("an unknown variant is %v, not the default", got)
+	}
+}
+
+func TestACaptionIsDimmerOutsideAFilledButton(t *testing.T) {
+	b := Builtin()
+	row, primary := b.Button("borderless"), b.Button("primary")
+	cases := []struct {
+		variant string
+		in      *ButtonStyle
+		want    color.NRGBA
+	}{
+		{"caption", nil, b.OnSurfaceVariant},
+		{"body", nil, b.OnSurface},
+		{"caption", &row, b.OnSurfaceVariant},
+		{"body", &row, b.OnSurface},
+		{"caption", &primary, b.OnPrimary},
+		{"title", &primary, b.OnPrimary},
+	}
+	for _, c := range cases {
+		if got := b.TextColour(c.variant, c.in); got != c.want {
+			t.Errorf("%s in %v is %v, want %v", c.variant, c.in, got, c.want)
+		}
+	}
+	if b.OnSurfaceVariant == b.OnSurface {
+		t.Error("a caption is as bright as the body")
 	}
 }
 

@@ -21,6 +21,7 @@ import (
 	"github.com/danielbodart/mosey/internal/gui/frame"
 	"github.com/danielbodart/mosey/internal/gui/hosts"
 	uilayout "github.com/danielbodart/mosey/internal/gui/layout"
+	"github.com/danielbodart/mosey/internal/gui/theme"
 	uiview "github.com/danielbodart/mosey/internal/gui/view"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
 )
@@ -53,11 +54,10 @@ type renderer struct {
 	// own top left, and the node that placed it moves them (moved),
 	// because Gio gives a widget no way to learn where it is.
 	placed []placedAt
-	// on is the colour of text in the Button that is being drawn, from
-	// the button's variant (theme.Button); nil outside a Button, where
-	// text takes color.on-surface (ui.md §7.2). A pointer, not a zero
-	// colour, so a button whose text colour is transparent is still one.
-	on *color.NRGBA
+	// on is the look of the Button that is being drawn, from the
+	// button's variant (theme.Button); nil outside a Button. Its text
+	// takes its colours from it (theme.TextColour, ui.md §7.2).
+	on *theme.ButtonStyle
 	// hit says that a Button of the surface that is being drawn took a
 	// press or a click in this frame, so the press does not move the
 	// focus (ui.md §12). Surfaces do not nest, so one flag is enough.
@@ -109,11 +109,7 @@ func (r *renderer) kind(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 	case "Row":
 		return r.flex(gtx, seq, layout.Horizontal, n.Justify, n.Children)
 	case "Text":
-		c := r.f.th.OnSurface
-		if r.on != nil {
-			c = *r.on
-		}
-		return r.text(gtx, n.Text, n.Variant, c)
+		return r.text(gtx, n.Text, n.Variant, r.f.th.TextColour(n.Variant, r.on))
 	case "Button":
 		return r.button(gtx, seq, n)
 	case "List":
@@ -279,14 +275,14 @@ func (r *renderer) button(gtx layout.Context, seq uint64, n *uiview.Node) layout
 		dims := c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			m := op.Record(gtx.Ops)
 			on := r.on
-			r.on = &st.Content
+			r.on = &st
 			dims := r.inset(gtx, func(gtx layout.Context) layout.Dimensions {
 				return r.flex(gtx, seq, layout.Vertical, "start", n.Children)
 			})
 			r.on = on
 			call := m.Stop()
 			if bg.A != 0 {
-				rr := gtx.Dp(unit.Dp(float32(r.f.th.Radius)))
+				rr := gtx.Dp(unit.Dp(float32(st.Radius)))
 				paint.FillShape(gtx.Ops, bg, clip.UniformRRect(image.Rectangle{Max: dims.Size}, rr).Op(gtx.Ops))
 			}
 			call.Add(gtx.Ops)
@@ -442,6 +438,9 @@ func (r *renderer) list(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 // Claude, 2026-12-13, Dan's standing call, ui.md §11].
 func (r *renderer) place(gtx layout.Context, n *uiview.Node) layout.Dimensions {
 	defer clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop()
+	// The panels are a little translucent (ui.md §7.2), so the place is
+	// the theme's surface under them.
+	paint.FillShape(gtx.Ops, r.f.th.Surface, clip.Rect{Max: gtx.Constraints.Max}.Op())
 	width, height := gtx.Constraints.Max.X, gtx.Constraints.Max.Y
 	ss := r.f.placement.Places[n.ID]
 	y := 0

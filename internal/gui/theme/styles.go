@@ -36,20 +36,58 @@ func (s TextStyle) SizeSp(pxPerSp float32) float32 {
 	return float32(s.Size)
 }
 
-// ButtonStyle is the look of a Button: its fill, with A = 0 for none,
-// and the colour of the text in it.
+// ButtonStyle is the look of a Button: its fill and its edge, each
+// with A = 0 for none, the colours of its text and of a caption in it,
+// the corner of its fill, and its least height in dp, 0 for none. Row
+// says that it is a row of a list: it takes a tint of the focus colour
+// under the pointer (Theme.Tint).
 type ButtonStyle struct {
-	Fill, Content color.NRGBA
+	Fill, Edge, Content, Caption color.NRGBA
+	Radius, Height               float64
+	Row                          bool
 }
 
 // Button is the look of the Button variant v: "default", "primary" or
-// "borderless". Any other variant reads as "default".
+// "borderless". Any other variant reads as "default". A borderless
+// Button is a row: the hosts list and the sessions list are made of
+// them (ui.md §7.1).
 func (t *Theme) Button(v string) ButtonStyle {
 	switch v {
 	case "primary":
-		return ButtonStyle{Fill: t.Primary, Content: t.OnPrimary}
+		return ButtonStyle{Fill: t.Primary, Content: t.OnPrimary, Caption: t.OnPrimary, Radius: t.ButtonRadius}
 	case "borderless":
-		return ButtonStyle{Content: t.OnSurface}
+		return ButtonStyle{Content: t.OnSurface, Caption: t.OnSurfaceVariant, Radius: t.RowRadius, Height: t.RowHeight, Row: true}
 	}
-	return ButtonStyle{Fill: t.SecondaryContainer, Content: t.OnSecondaryContainer}
+	return ButtonStyle{Fill: t.SecondaryContainer, Edge: t.Outline, Content: t.OnSecondaryContainer,
+		Caption: t.OnSecondaryContainer, Radius: t.ButtonRadius}
+}
+
+// TextColour is the colour of a Text of variant v: in the Button whose
+// look is in, or outside a Button when in is nil. A caption is dimmer,
+// so that it reads as secondary: color.on-surface-variant outside a
+// Button and in a borderless one (ui.md §7.2).
+func (t *Theme) TextColour(v string, in *ButtonStyle) color.NRGBA {
+	caption := v == "caption"
+	switch {
+	case in == nil && caption:
+		return t.OnSurfaceVariant
+	case in == nil:
+		return t.OnSurface
+	case caption:
+		return in.Caption
+	}
+	return in.Content
+}
+
+// tintAlpha is how strong the focus colour is in a selected row's tint
+// [D: Claude, 2026-12-16: the mockup's 12%].
+const tintAlpha = 0x1f
+
+// Tint is the fill of a selected row: the focus colour, light. It
+// follows color.focus, so a theme that changes the focus colour changes
+// the tint too.
+func (t *Theme) Tint() color.NRGBA {
+	c := t.Focus
+	c.A = uint8(uint32(c.A) * tintAlpha / 0xff)
+	return c
 }
