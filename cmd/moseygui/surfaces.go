@@ -545,6 +545,11 @@ func (w *window) shownSurfaces(yield func(*a2ui.Surface) bool) {
 	}
 }
 
+// maxResolveLogs is how many names that do not resolve the log names
+// at each start of -list [choice: enough to see why, and a config that
+// every name fails on does not fill the log].
+const maxResolveLogs = 8
+
 // loadHosts is the hosts list (ui.md §7.1): localhost, the literal Host
 // names of ssh_config and the names in the hosts file, from this machine
 // here. It is read once, when -list starts: a host that mosey adds later
@@ -561,7 +566,21 @@ func loadHosts(g guienv.Env, h userenv.Host) *a2ui.Surface {
 	for _, err := range errs {
 		uilogf("hosts list: %v", err)
 	}
-	rows := hosts.Rows(names, hosts.Resolver(e))
+	// A name that does not resolve has a row of its own, and the log
+	// says why, for the first few: a start to it fails the same way.
+	resolve, failed := hosts.Resolver(e), 0
+	rows := hosts.Rows(names, func(name string) (hosts.Destination, error) {
+		d, err := resolve(name)
+		if err != nil {
+			if failed++; failed <= maxResolveLogs {
+				uilogf("hosts list: %s has a row of its own: %v", name, err)
+			}
+		}
+		return d, err
+	})
+	if failed > maxResolveLogs {
+		uilogf("hosts list: %d more names have a row of their own", failed-maxResolveLogs)
+	}
 	s, n, err := hosts.Surface(rows, h.Name)
 	if err != nil {
 		uilogf("hosts list: %v", err)

@@ -1228,7 +1228,8 @@ machine, not from a far side.
   press uses only the first name]. So a name with another user, port
   or path is another row. `localhost` is this machine with no ssh, so
   no config applies to it: it is never resolved, and stays a row of its
-  own. A name whose resolution fails is a row of its own too. The row's
+  own. A name whose resolution fails is a row of its own too, and the
+  log says why for the first 8 (a start to it fails the same way). The row's
   first name is its first in the order above. Only the first
   `tlv.MaxItems` names are resolved, and each config file is read once
   for all of them (`hosts.Rows`, `hosts.Resolver`).
