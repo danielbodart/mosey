@@ -1216,16 +1216,35 @@ machine, not from a far side.
   other, and the log says why.
 - **The order** is `localhost`, then the `Host` names, then the names
   of the file, each once.
+- **One row for each host** [D: Dan, 2026-12-16: "collapse host
+  entries so all aliases for the same host are on one line"]. moseygui
+  resolves each name as a press starts it: `sshconfig.Resolve` with
+  the config of a start (`app.SSHEnv`) and no options, not `ssh -G`.
+  Names with the same destination share one row. The destination is
+  the user, the host name and the port, as for the copy consent's
+  remembered host (`bootstrap.md` §4.7.5), and also the `ProxyJump` and
+  `ProxyCommand` [D: Claude, 2026-12-16, Dan's standing call: through
+  another path, the same private address can be another machine, and a
+  press uses only the first name]. So a name with another user, port
+  or path is another row. `localhost` is this machine with no ssh, so
+  no config applies to it: it is never resolved, and stays a row of its
+  own. A name whose resolution fails is a row of its own too. The row's
+  first name is its first in the order above. Only the first
+  `tlv.MaxItems` names are resolved, and each config file is read once
+  for all of them (`hosts.Rows`, `hosts.Resolver`).
 - **The surface** (`internal/gui/hosts`) is a `List` over `/hosts`.
-  Each row is a `Button` (variant `borderless`) with the row's name as
-  its `Text`. Its action is `open`, with the context `{"host": name}`,
+  Each row is a `Button` (variant `borderless`) whose label is a `Row`
+  of two `Text`s: the row's first name, then its other names, after
+  " · " and with ", " between them, in the variant `caption`, which is
+  dimmer. For example: "blade · blade.lan, b". Its action is `open`,
+  with the context `{"host": name}`, where name is the first name,
   bound to the row's value (§10). It has the group `machines` and the
   label `hosts`. Its template is made with the socket's checks
   (`Remote` scope), and the whole surface, with its rows, then passes
   the client's checks (`Surfaces.With`). A press on it passes the
   check of §6 too.
-  The names past `MaxItems`, or past what fits in `MaxSurface`, do not
-  show, and the log says how many show.
+  The rows past `MaxItems`, or past what fits in `MaxSurface`, do not
+  show, and the log says how many hosts show.
 - **What makes it local.** Its seq is the largest `uint64`, which proto
   never gives (§4.1), and moseygui does not show a remote surface with
   that seq [D: Claude, 2026-12-13, Dan's standing call: the far end of
@@ -2306,7 +2325,11 @@ Each test name says what is true.
   through `Format` and `Parse`, a refused file gives no names, and an
   add keeps the file within its bounds. An add leaves a refused file as
   it is. The surface passes the client's checks, its frame is this
-  machine in the local colour, and each press asks for its row's host.
+  machine in the local colour, and each press asks for its row's first
+  name. The names of one destination share a row; another user, port,
+  `ProxyJump` or `ProxyCommand`, `localhost` and a name that does not
+  resolve each give a row of their own; the config is read once
+  (`hosts` tests with fake configs, and the GUI harness).
   Plain `moseygui` shows no hosts list. `moseygui -list` shows it in
   one window of its own, with the app_id `mosey.machines`, and no
   session window; a HOST with `-list` is a usage error; the close of

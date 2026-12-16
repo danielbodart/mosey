@@ -1696,11 +1696,22 @@ status=0
 if [ "$status" -eq 0 ] || ! grep -qF 'moseygui: -list shows the hosts of this computer.' "$out/moseygui-list-host.log"; then
   fail "moseygui -list localhost ended with status $status: $(cat "$out/moseygui-list-host.log")"
 fi
+# The names of one host share a row (ui.md §7.1) [D: Dan, 2026-12-16]:
+# boxalias leads where the hosts file's box leads, so the row shows
+# boxalias, the first name, with box after it, and a press opens
+# boxalias. The config is the harness's own HOME's, never the user's.
+case $HOME in "$HARNESS_DIR"/*) ;; *) fail "HOME is not the harness's: $HOME" ;; esac
+mkdir -p "$HOME/.ssh"
+printf '%s\n' "Host boxalias-$n" "  HostName box-$n" >"$HOME/.ssh/config"
 log="$out/moseygui-hosts.log"
 env MOSEYGUI_KEYLOG=1 MOSEYGUI_SCREEN="$screen" SHELL=/bin/sh "$bin/moseygui" -list 2>"$log" &
 gui=$!
 list=$gui
-waitfor "the hosts list" grep -Eq 'keylog: hosts list hosts=[0-9]+$' "$log"
+waitfor "the hosts list" grep -Eq 'keylog: hosts list hosts=[0-9]+ rows=[0-9]+$' "$log"
+waitfor "the alias's row" grep -qF "keylog: surface row id=$hostsid source=row context={\"host\":\"boxalias-$n\"} rect=" "$log"
+if grep -qF "keylog: surface row id=$hostsid source=row context={\"host\":\"box-$n\"} rect=" "$log"; then
+  fail "box-$n has a row of its own beside boxalias-$n"
+fi
 waitfor "the hosts list's own window" grep -q "keylog: surface shown id=$hostsid group=machines place=window mode=separate$" "$log"
 # hostswin FIELDS: the jq fields of the hosts window of -list.
 hostswin() { swaymsg -t get_tree | jq -r --argjson pid "$list" '.. | objects | select(.pid? == $pid and .app_id? == "mosey.machines") | '"$1"; }
@@ -1811,7 +1822,7 @@ grep -q "keylog: surface window closed id=$hostsid: the hosts list ends$" "$log"
   fail "the hosts window's close did not end the hosts list"
 grep -q "sessions list of localhost closed: context canceled" "$log" ||
   fail "moseygui -list did not end its sessions list's connection"
-rm -f "$XDG_STATE_HOME/mosey/hosts"
+rm -f "$XDG_STATE_HOME/mosey/hosts" "$HOME/.ssh/config"
 
 # The UI's surfaces in separate mode (docs/spec/ui.md §11, §12, §13,
 # §16). With no layout file the built-in layout is separate: the window

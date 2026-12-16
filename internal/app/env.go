@@ -74,3 +74,11 @@ func sshEnv(ce clientEnv, h userenv.Host) sshconfig.Env {
 	}
 	return e
 }
+
+// SSHEnv is the sshconfig.Env with which a start from this machine
+// resolves its destination (runClient). moseygui's hosts list uses it to
+// resolve each name as a press starts it, so that the names of one host
+// share a row (ui.md §7.1).
+func SSHEnv(e userenv.Environ, h userenv.Host) sshconfig.Env {
+	return sshconfig.OSEnv(sshEnv(parseClientEnv(e), h))
+}

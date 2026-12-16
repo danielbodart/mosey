@@ -22,7 +22,6 @@ import (
 	uilayout "github.com/danielbodart/mosey/internal/gui/layout"
 	"github.com/danielbodart/mosey/internal/gui/theme"
 	uiview "github.com/danielbodart/mosey/internal/gui/view"
-	"github.com/danielbodart/mosey/internal/sshconfig"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
 	"github.com/danielbodart/mosey/internal/userenv"
 )
@@ -552,21 +551,30 @@ func (w *window) shownSurfaces(yield func(*a2ui.Surface) bool) {
 // shows in the next list [D: Claude, 2026-12-13, Dan's standing call: the
 // list changes only when mosey connects somewhere new]. A source that
 // fails is logged, and the list shows what the other gives.
+//
+// The names of one host share a row: each name is resolved as a press
+// starts it, with the ssh_config of a start (app.SSHEnv), and the names
+// with one destination are one row [D: Dan, 2026-12-16].
 func loadHosts(g guienv.Env, h userenv.Host) *a2ui.Surface {
-	e := sshconfig.OSEnv(sshconfig.Env{Home: g.Dirs.Home, LookupEnv: g.Environ.Lookup})
+	e := app.SSHEnv(g.Environ, h)
 	names, errs := hosts.Names(e, g.Dirs.State)
 	for _, err := range errs {
 		uilogf("hosts list: %v", err)
 	}
-	s, n, err := hosts.Surface(names, h.Name)
+	rows := hosts.Rows(names, hosts.Resolver(e))
+	s, n, err := hosts.Surface(rows, h.Name)
 	if err != nil {
 		uilogf("hosts list: %v", err)
 		return nil
 	}
-	if n < len(names) {
-		uilogf("hosts list cut at %d of %d hosts", n, len(names))
+	shown := 0
+	for _, r := range rows[:n] {
+		shown += len(r.Names)
 	}
-	keylogf("hosts list hosts=%d", n)
+	if shown < len(names) {
+		uilogf("hosts list cut at %d of %d hosts", shown, len(names))
+	}
+	keylogf("hosts list hosts=%d rows=%d", shown, n)
 	return s
 }
 
