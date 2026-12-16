@@ -1118,7 +1118,7 @@ layouts need. The stage-one surfaces are a **hosts list** and a
 |---|---|---|---|
 | 1 | `Column` | **children**, justify, weight | all |
 | 2 | `Row` | **children**, justify, weight | all |
-| 3 | `Text` | **text**, variant (`body`, `caption`, `title`), weight | the hosts list, the sessions list |
+| 3 | `Text` | **text**, variant (`body`, `caption`, `title`, `chip`), weight | the hosts list, the sessions list |
 | 4 | `Button` | **child**, **action**, variant (`default`, `primary`, `borderless`), weight | a host, a session |
 | 5 | `List` | **children** (ids or a template), weight | the hosts list, the sessions list |
 | 6 | `Terminal` | weight | the local layout only |
@@ -1302,7 +1302,9 @@ machine, not from a far side.
   row in view while the list scrolls]. Each row is a `Button`
   (variant `borderless`) whose label is a `Row` (`spaceBetween`) of the
   session's name as a `Text` and its state as a `Text` of variant
-  `caption`. Its action is `attach`, with the context
+  `chip`, a small label on a fill of its own [D: Claude, 2026-12-16,
+  step 25: the mockup's chip; an older moseygui reads `chip` as `body`,
+  `versioning.md` §8.2 rule 5]. Its action is `attach`, with the context
   `{"session": name}`, bound to the row's value (§10). The rows past
   `tlv.MaxItems`, or past what fits in `MaxSurface`, do not show, and
   proto logs how many show. proto holds the whole surface to the
@@ -1407,6 +1409,7 @@ variant `primary` uses the button's primary tokens. The map:
 | `Text` `body` | `typography.body.size`, `typography.body.weight` |
 | `Text` `caption` | `typography.caption.size`, `typography.caption.weight` |
 | `Text` `title` | `typography.title.size`, `typography.title.weight` |
+| `Text` `chip` | the caption's size and weight, text `color.on-surface-variant`, on a fill `color.surface-container-high` with the corner `radius.chip` |
 | `Text`, colour | `color.on-surface`; in a `Button`, that button's text colour |
 | `Text` `caption`, colour | `color.on-surface-variant`, which is dimmer; in a `default` or `primary` `Button`, that button's text colour |
 | `Text` and `Button`, space round them | `spacing.pad` |
@@ -1555,6 +1558,13 @@ written again. The rules of the tree:
   (G6). The built-in theme is direction B: a `primary` button is mint,
   a `default` one has a faint fill and an edge, and a `borderless` one
   is a row with no fill.
+- **Rows and space.** A `borderless` `Button` is a row: it takes the
+  width, at least `size.row` high, with its label centred in it. A
+  `Row` centres its children across, so a caption sits on the line of
+  the text next to it. A `Column` puts them at its start. In a combined
+  window, the surfaces of one place have `spacing.gap` round each of
+  them and the corner `radius.window` [D: Claude, 2026-12-16, step 25,
+  from the mockup of direction B].
 - **A press** whose event breaks a bound of §6 is not sent, and is
   logged where the press is logged. Any other press
   goes to the client on a channel that holds the presses
@@ -1878,10 +1888,11 @@ the `description` of `Button.action` and `List.children` in
   default place: the `Surfaces` of group `""` in `combined`, or a window
   of its own in `separate`. Surfaces in one place stack in the order
   that they were created (seq) [G20 (8)]. Each of the n surfaces in a
-  place gets at most one n-th of its height, with its frame at the top,
-  and is cut to it. A surface that needs less leaves the rest empty [D:
-  Claude, 2026-12-13, Dan's standing call: the simplest share in which
-  no surface can push another one, or its frame, out of sight (§13)].
+  place gets one n-th of the height that the gaps leave (§7.3), with
+  its frame at the top, and is cut to it [D: Claude, 2026-12-13, Dan's
+  standing call: the simplest share in which no surface can push
+  another one, or its frame, out of sight (§13)]. Its panel fills its
+  share, as a window does [D: Claude, 2026-12-16, step 25].
 - **A closed window.** In `separate`, the user can close a surface's
   window. The surface is then hidden until its owner deletes it or
   creates it again [choice]. A new create gives a new seq (§4.1, §5.2),
@@ -2076,6 +2087,10 @@ the `description` of `Button.action` and `List.children` in
   never hide red: root, measured from the uid of the pty's foreground
   process, stays the only security fact (Dan, 2026-11-16). On Linux,
   slice D adds a measured container fact for the terminal (§14.5).
+- **The status dot** leads the frame's first line: a dot in the trust
+  colour, lighter [D: Claude, 2026-12-16, step 25, from the mockup of
+  direction B]. So the kind shows also where the frame draws dimmed.
+  The frame's colours stay fixed, not the theme's (§7.2).
 - **Shape and place.** A layout can place and shape a frame [G20 (1)].
   `Surfaces.frame` gives the shape of the frames in that place: `bar`,
   two lines as the title bar today, or `line`, one line. In `separate`,

@@ -10,7 +10,6 @@ import (
 	"gioui.org/font"
 	"gioui.org/layout"
 	"gioui.org/op"
-	"gioui.org/unit"
 	"gioui.org/widget"
 
 	"github.com/danielbodart/mosey/internal/app"
@@ -721,5 +720,6 @@ var (
 	framePanel = color.NRGBA{R: 0x44, G: 0x47, B: 0x5a, A: 0xff}
 )
 
-// framePad is the space round a frame's text.
-const framePad = unit.Dp(4)
+// framePad is the space round a frame's text [D: Claude, 2026-12-16,
+// from the mockup of direction B: more at the sides than above].
+var framePad = layout.Inset{Top: 6, Bottom: 6, Left: 12, Right: 12}

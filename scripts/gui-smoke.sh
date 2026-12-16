@@ -1894,7 +1894,9 @@ uploads="$XDG_STATE_HOME/mosey/upload-hosts"
 # conswin FIELDS: the jq fields of the question's window of $gui.
 conswin() { swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(.pid? == $pid and .app_id? == "mosey.consent") | '"$1"; }
 consshown() { [ -n "$(conswin .id)" ]; }
-# ask ANSWER: wait for the question cid of $gui, and press ANSWER on it.
+# ask ANSWER [SHOT]: wait for the question cid of $gui, and press ANSWER
+# on it. With SHOT, save a screenshot of the question as SHOT first:
+# after a no, the start fails and the windows go.
 ask() {
   waitfor "the copy question" grep -q "keylog: consent shown id=$cid$" "$log"
   waitfor "the question's own window" grep -q "keylog: surface shown id=$cid group=consent place=window mode=separate$" "$log"
@@ -1905,6 +1907,7 @@ ask() {
   read -r cx cy < <(conswin '"\(.rect.x) \(.rect.y)"')
   read -r x0 y0 x1 y1 <<<"$(sed -n "s/.*keylog: surface button id=$cid source=$1 rect=\([0-9]*\),\([0-9]*\)-\([0-9]*\),\([0-9]*\)$/\1 \2 \3 \4/p" "$log" | tail -1)"
   id=$cid
+  if [ -n "${2:-}" ]; then grim "$2"; fi
   clicksurface $((cx + (x0 + x1) / 2)) $((cy + (y0 + y1) / 2)) grep -q "keylog: consent answer id=$cid answer=$1$" "$log"
 }
 # nothingcopied: no copy and no record after a no.
@@ -1924,9 +1927,10 @@ for answer in no yes; do
   env MOSEYGUI_KEYLOG=1 MOSEYGUI_SCREEN="$screen" SHELL=/bin/sh \
     "$bin/moseygui" -predict never -new -- -F "$far/nomosey_config" "nomosey-$n" </dev/null 2>"$log" &
   gui=$!
-  ask "$answer"
+  shot=""
+  [ "$answer" = no ] && shot="$out/moseygui-consent.png"
+  ask "$answer" "$shot"
   if [ "$answer" = no ]; then
-    grim "$out/moseygui-consent.png"
     status=0
     wait "$gui" || status=$?
     [ "$status" -ne 0 ] || fail "moseygui -new nomosey ended with status 0 after no"

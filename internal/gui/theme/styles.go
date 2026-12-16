@@ -6,12 +6,13 @@ import "image/color"
 // the theme (ui.md §7.2). A surface names only a variant (§7), so these
 // two functions are all that a surface can choose of its look.
 
-// Text is the size and weight of the Text variant v: "body", "caption"
-// or "title". Any other variant reads as "body", the default (ui.md §7,
-// versioning.md §8.2 rule 5).
+// Text is the size and weight of the Text variant v: "body", "caption",
+// "title" or "chip". A chip has the caption's size, on a fill of its own
+// (color.surface-container-high, radius.chip). Any other variant reads
+// as "body", the default (ui.md §7, versioning.md §8.2 rule 5).
 func (t *Theme) Text(v string) TextStyle {
 	switch v {
-	case "caption":
+	case "caption", "chip":
 		return t.Caption
 	case "title":
 		return t.Title
@@ -65,10 +66,13 @@ func (t *Theme) Button(v string) ButtonStyle {
 // TextColour is the colour of a Text of variant v: in the Button whose
 // look is in, or outside a Button when in is nil. A caption is dimmer,
 // so that it reads as secondary: color.on-surface-variant outside a
-// Button and in a borderless one (ui.md §7.2).
+// Button and in a borderless one (ui.md §7.2). A chip is on its own
+// fill, so it is the same in every Button.
 func (t *Theme) TextColour(v string, in *ButtonStyle) color.NRGBA {
 	caption := v == "caption"
 	switch {
+	case v == "chip":
+		return t.OnSurfaceVariant
 	case in == nil && caption:
 		return t.OnSurfaceVariant
 	case in == nil:

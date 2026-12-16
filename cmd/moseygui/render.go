@@ -122,11 +122,12 @@ func (r *renderer) kind(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 	return layout.Dimensions{}
 }
 
-// flex lays out a Row or a Column as Gio's layout.Flex does with its
-// start alignment: the children with no weight first, each at its own
-// size, then those with a weight share what is left by weight. justify
-// shares the space up to the minimum size, as Flex's Spacing does
-// [S13]. It is written here, not taken from Flex, so that the renderer
+// flex lays out a Row or a Column as Gio's layout.Flex does: the
+// children with no weight first, each at its own size, then those with
+// a weight share what is left by weight. justify shares the space up to
+// the minimum size, as Flex's Spacing does [S13]. A Column puts its
+// children at its start; a Row centres them across, so a caption sits
+// on the line of the text next to it [D: Claude, 2026-12-16]. It is written here, not taken from Flex, so that the renderer
 // knows where each child lands (renderer.placed).
 func (r *renderer) flex(gtx layout.Context, seq uint64, axis layout.Axis, justify string, kids []*uiview.Node) layout.Dimensions {
 	main := func(p image.Point) int { return axis.Convert(p).X }
@@ -189,12 +190,20 @@ func (r *renderer) flex(gtx layout.Context, seq uint64, axis layout.Axis, justif
 			between = space / (len(kids) - 1)
 		}
 	}
-	pos, size := before, 0
+	size := minCross
+	for _, l := range out {
+		size = max(size, cross(l.size))
+	}
+	pos := before
 	for i, l := range out {
 		if i > 0 {
 			pos += between
 		}
-		off := at(pos, 0)
+		across := 0
+		if axis == layout.Horizontal {
+			across = (size - cross(l.size)) / 2
+		}
+		off := at(pos, across)
 		// The children were drawn in order, so their ranges of buttons
 		// do not overlap.
 		for j := l.start; j < l.end; j++ {
@@ -204,18 +213,19 @@ func (r *renderer) flex(gtx layout.Context, seq uint64, axis layout.Axis, justif
 		l.call.Add(gtx.Ops)
 		t.Pop()
 		pos += main(l.size)
-		size = max(size, cross(l.size))
 	}
-	return layout.Dimensions{Size: at(max(pos, minMain), max(size, minCross))}
+	return layout.Dimensions{Size: at(max(pos, minMain), size)}
 }
 
 // text draws s in colour c, in the size and weight of the theme's tokens
-// for the variant (theme.Text, ui.md §7.2), wrapped to the width.
+// for the variant (theme.Text, ui.md §7.2), wrapped to the width. A
+// chip is on a small rounded fill of its own.
 func (r *renderer) text(gtx layout.Context, s, variant string, c color.NRGBA) layout.Dimensions {
-	ts := r.f.th.Text(variant)
+	th := r.f.th
+	ts := th.Text(variant)
 	// Gio's weights are CSS's less 400: font.Normal is 0.
 	size, weight := unit.Sp(ts.SizeSp(gtx.Metric.PxPerSp)), font.Weight(ts.Weight-400)
-	return r.inset(gtx, func(gtx layout.Context) layout.Dimensions {
+	label := func(gtx layout.Context) layout.Dimensions {
 		m := op.Record(gtx.Ops)
 		paint.ColorOp{Color: c}.Add(gtx.Ops)
 		material := m.Stop()
@@ -223,7 +233,53 @@ func (r *renderer) text(gtx layout.Context, s, variant string, c color.NRGBA) la
 		f.Weight = weight
 		gtx.Constraints.Min = image.Point{}
 		return widget.Label{}.Layout(gtx, r.shaper, f, size, s, material)
+	}
+	return r.inset(gtx, func(gtx layout.Context) layout.Dimensions {
+		if variant != "chip" {
+			return label(gtx)
+		}
+		gtx.Constraints.Min = image.Point{}
+		pad := float32(th.Pad)
+		m := op.Record(gtx.Ops)
+		dims := layout.Inset{Top: unit.Dp(pad / 2), Bottom: unit.Dp(pad / 2), Left: unit.Dp(2 * pad), Right: unit.Dp(2 * pad)}.Layout(gtx, label)
+		call := m.Stop()
+		rr := gtx.Dp(unit.Dp(float32(th.ChipRadius)))
+		paint.FillShape(gtx.Ops, r.flat(th.SurfaceContainerHigh), clip.UniformRRect(image.Rectangle{Max: dims.Size}, rr).Op(gtx.Ops))
+		call.Add(gtx.Ops)
+		return dims
 	})
+}
+
+// buttonHover is how much lighter a filled Button gets under the pointer
+// [D: Claude, 2026-12-16: as faint as a window button's circle].
+const buttonHover = 0.10
+
+// edgeLine draws a line of width w just inside the rounded rectangle
+// rect with corner rr: a stroke of twice the width on its outline, cut
+// to the rectangle, so that nothing draws outside it.
+func edgeLine(gtx layout.Context, rect image.Rectangle, rr, w int, c color.NRGBA) {
+	if w <= 0 {
+		return
+	}
+	shape := clip.UniformRRect(rect, rr)
+	defer shape.Push(gtx.Ops).Pop()
+	paint.FillShape(gtx.Ops, c, clip.Stroke{Path: shape.Path(gtx.Ops), Width: float32(2 * w)}.Op())
+}
+
+// panel is the colour of a surface's panel as it shows: the translucent
+// color.surface-container over the opaque color.surface (ui.md §7.2).
+func (r *renderer) panel() color.NRGBA {
+	return over(r.f.th.SurfaceContainer, r.f.th.Surface)
+}
+
+// flat is c over the panel, opaque. Gio blends a translucent colour in
+// linear light, which makes a faint white much brighter than the
+// mockup's (whiteOver), so the renderer mixes in sRGB itself.
+func (r *renderer) flat(c color.NRGBA) color.NRGBA { return over(c, r.panel()) }
+
+// over is c over the opaque b, mixed in sRGB, opaque.
+func over(c, b color.NRGBA) color.NRGBA {
+	return mix(color.NRGBA{R: c.R, G: c.G, B: c.B, A: 0xff}, b, float64(c.A)/0xff)
 }
 
 // inset draws w with the theme's pad (spacing.pad) on each side, and
@@ -264,29 +320,70 @@ func (r *renderer) button(gtx layout.Context, seq uint64, n *uiview.Node) layout
 		r.hit = true
 	}
 	// The variant's tokens (theme.Button, ui.md §7.2): a fill, or none,
-	// and the colour of the text in it.
-	st := r.f.th.Button(n.Variant)
-	bg := st.Fill
-	if c.Hovered() && bg.A != 0 {
-		bg = whiteOver(bg, barHover)
+	// an edge, or none, the colours of the text in it, its corner and
+	// its least height. A row takes the tint of the focus colour under
+	// the pointer and while it is pressed; a filled button gets lighter.
+	th := r.f.th
+	st := th.Button(n.Variant)
+	bg := color.NRGBA{}
+	if st.Fill.A != 0 {
+		bg = r.flat(st.Fill)
+	}
+	if c.Hovered() || c.Pressed() {
+		switch {
+		case st.Row:
+			bg = r.flat(th.Tint())
+		case bg.A != 0:
+			bg = whiteOver(bg, buttonHover)
+		}
+	}
+	pad := float32(th.Pad)
+	// The space round the label [D: Claude, 2026-12-16, from the
+	// mockup: a row 12 px at the sides, a button 16 px at the sides and 8
+	// px above and below; each a step of the theme's scale].
+	side, top := unit.Dp(3*pad), unit.Dp(pad)
+	if !st.Row {
+		side, top = unit.Dp(4*pad), unit.Dp(2*pad)
 	}
 	return r.inset(gtx, func(gtx layout.Context) layout.Dimensions {
+		if st.Row {
+			// A row takes the width, so its tint does and a spaceBetween
+			// in its label spreads.
+			gtx.Constraints.Min.X = gtx.Constraints.Max.X
+		}
 		start := len(r.placed)
 		dims := c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			m := op.Record(gtx.Ops)
 			on := r.on
 			r.on = &st
-			dims := r.inset(gtx, func(gtx layout.Context) layout.Dimensions {
-				return r.flex(gtx, seq, layout.Vertical, "start", n.Children)
-			})
+			minH := min(gtx.Dp(unit.Dp(float32(st.Height))), gtx.Constraints.Max.Y)
+			sx, ty := gtx.Dp(side), gtx.Dp(top)
+			g := gtx
+			g.Constraints.Max = image.Pt(max(gtx.Constraints.Max.X-2*sx, 0), max(gtx.Constraints.Max.Y-2*ty, 0))
+			g.Constraints.Min = image.Pt(max(gtx.Constraints.Min.X-2*sx, 0), 0)
+			from := len(r.placed)
+			inner := op.Record(gtx.Ops)
+			d := r.flex(g, seq, layout.Vertical, "start", n.Children)
+			innerCall := inner.Stop()
+			size := gtx.Constraints.Constrain(image.Pt(d.Size.X+2*sx, max(d.Size.Y+2*ty, minH)))
+			// The label is centred in the least height.
+			off := image.Pt(sx, (size.Y-d.Size.Y)/2)
+			t := op.Offset(off).Push(gtx.Ops)
+			innerCall.Add(gtx.Ops)
+			t.Pop()
+			r.moved(from, off)
 			r.on = on
 			call := m.Stop()
+			rect := image.Rectangle{Max: size}
+			rr := gtx.Dp(unit.Dp(float32(st.Radius)))
 			if bg.A != 0 {
-				rr := gtx.Dp(unit.Dp(float32(st.Radius)))
-				paint.FillShape(gtx.Ops, bg, clip.UniformRRect(image.Rectangle{Max: dims.Size}, rr).Op(gtx.Ops))
+				paint.FillShape(gtx.Ops, bg, clip.UniformRRect(rect, rr).Op(gtx.Ops))
+			}
+			if st.Edge.A != 0 {
+				edgeLine(gtx, rect, rr, gtx.Dp(unit.Dp(float32(th.Edge))), r.flat(st.Edge))
 			}
 			call.Add(gtx.Ops)
-			return dims
+			return layout.Dimensions{Size: size}
 		})
 		// A button inside a button's label is not one the harness
 		// clicks: the outer one takes the press.
@@ -432,32 +529,48 @@ func (r *renderer) list(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 
 // place draws the surfaces that the layout puts in the Surfaces n, each
 // in its frame, stacked in the order that they were created (ui.md
-// §11). It takes all of its space. Each of the n surfaces gets at most
-// one n-th of the height, its frame at the top of it, and is cut to it.
-// So no surface can push another one, or its frame, out of sight [D:
-// Claude, 2026-12-13, Dan's standing call, ui.md §11].
+// §11). It takes all of its space. The surfaces have the theme's gap
+// (spacing.gap) round each of them, and the corner of a window
+// (radius.window), so each reads as a window of its own (ui.md §7.2).
+// Each of the n surfaces gets at most one n-th of the height that the
+// gaps leave, its frame at the top of it, and is cut to it. So no
+// surface can push another one, or its frame, out of sight [D: Claude,
+// 2026-12-13, Dan's standing call, ui.md §11].
 func (r *renderer) place(gtx layout.Context, n *uiview.Node) layout.Dimensions {
 	defer clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop()
+	th := r.f.th
 	// The panels are a little translucent (ui.md §7.2), so the place is
 	// the theme's surface under them.
-	paint.FillShape(gtx.Ops, r.f.th.Surface, clip.Rect{Max: gtx.Constraints.Max}.Op())
-	width, height := gtx.Constraints.Max.X, gtx.Constraints.Max.Y
+	paint.FillShape(gtx.Ops, th.Surface, clip.Rect{Max: gtx.Constraints.Max}.Op())
 	ss := r.f.placement.Places[n.ID]
-	y := 0
+	gap := gtx.Dp(unit.Dp(float32(th.Gap)))
+	// A place too small for its gaps has none.
+	if 2*gap >= gtx.Constraints.Max.X || (len(ss)+1)*gap >= gtx.Constraints.Max.Y {
+		gap = 0
+	}
+	width := gtx.Constraints.Max.X - 2*gap
+	height := gtx.Constraints.Max.Y - (len(ss)+1)*gap
+	rr := gtx.Dp(unit.Dp(float32(th.WindowRadius)))
+	y := gap
 	for i, s := range ss {
 		// Each share ends where the shares so far end, so they add up to
 		// the height, with no pixel lost.
 		share := height*(i+1)/len(ss) - height*i/len(ss)
 		g := gtx
-		g.Constraints = layout.Constraints{Min: image.Pt(width, 0), Max: image.Pt(width, share)}
+		// The surface's panel fills its share, as a window does, so the
+		// corners are those of the share, and a press below what it
+		// holds is its own (ui.md §12).
+		g.Constraints = layout.Constraints{Min: image.Pt(width, share), Max: image.Pt(width, share)}
 		start := len(r.placed)
-		t := op.Offset(image.Pt(0, y)).Push(gtx.Ops)
-		c := clip.Rect{Max: image.Pt(width, share)}.Push(gtx.Ops)
-		d := r.surface(g, s, n.Frame)
-		c.Pop()
+		at := image.Pt(gap, y)
+		t := op.Offset(at).Push(gtx.Ops)
+		shown := image.Rectangle{Max: image.Pt(width, share)}
+		shape := clip.UniformRRect(shown, min(rr, shown.Dy()/2, shown.Dx()/2)).Push(gtx.Ops)
+		r.surface(g, s, n.Frame)
+		shape.Pop()
 		t.Pop()
-		r.moved(start, image.Pt(0, y))
-		y += min(d.Size.Y, share)
+		r.moved(start, at)
+		y += share + gap
 	}
 	return layout.Dimensions{Size: gtx.Constraints.Max}
 }
@@ -528,7 +641,7 @@ func (r *renderer) surface(gtx layout.Context, s *a2ui.Surface, shape string) la
 		y += d.Size.Y
 	}
 	call := m.Stop()
-	size := image.Pt(gtx.Constraints.Max.X, min(y, gtx.Constraints.Max.Y))
+	size := image.Pt(gtx.Constraints.Max.X, max(min(y, gtx.Constraints.Max.Y), gtx.Constraints.Min.Y))
 	paint.FillShape(gtx.Ops, r.f.th.SurfaceContainer, clip.Rect{Max: size}.Op())
 	call.Add(gtx.Ops)
 	// Where it was drawn starts its click delay again when it changes
@@ -549,7 +662,15 @@ func (r *renderer) frame(gtx layout.Context, f frame.Facts, shape string) layout
 	if !f.Focus {
 		bg = mix(bg, framePanel, 0.5)
 	}
-	var top []layout.FlexChild
+	// The status dot leads the line: the trust colour, lighter, so the
+	// kind shows also where the bar is dimmed (ui.md §13) [D: Claude,
+	// 2026-12-16, from the mockup of direction B].
+	dot := mix(f.Colour(), frameText, frameDot)
+	top := []layout.FlexChild{layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		d := gtx.Dp(frameDotSize)
+		paint.FillShape(gtx.Ops, dot, clip.Ellipse{Max: image.Pt(d, d)}.Op(gtx.Ops))
+		return layout.Dimensions{Size: image.Pt(d+gtx.Dp(frameDotGap), d)}
+	})}
 	piece := func(s string, c color.NRGBA) {
 		top = append(top, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return r.frameText(gtx, s, c)
@@ -582,10 +703,10 @@ func (r *renderer) frame(gtx layout.Context, f frame.Facts, shape string) layout
 		piece(frame.LabelSeparator+second, frameDim)
 	}
 	m := op.Record(gtx.Ops)
-	dims := layout.UniformInset(framePad).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	dims := framePad.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
 		lines := []layout.FlexChild{layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Axis: layout.Horizontal}.Layout(gtx, top...)
+			return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx, top...)
 		})}
 		if shape != "line" {
 			lines = append(lines, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -604,6 +725,14 @@ func (r *renderer) frame(gtx layout.Context, f frame.Facts, shape string) layout
 	}
 	return dims
 }
+
+// The frame's status dot: its size, the space after it, and how far its
+// colour goes from the trust colour toward the frame's text.
+const (
+	frameDotSize = unit.Dp(8)
+	frameDotGap  = unit.Dp(8)
+	frameDot     = 0.55
+)
 
 // frameText draws one piece of a frame on one line, cut with an ellipsis
 // if it does not fit. An empty piece still takes its line's height, so a

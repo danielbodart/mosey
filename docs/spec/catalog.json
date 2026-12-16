@@ -213,7 +213,8 @@
           "enum": [
             "body",
             "caption",
-            "title"
+            "title",
+            "chip"
           ],
           "type": "string"
         },

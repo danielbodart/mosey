@@ -140,7 +140,7 @@ var Catalog = []ComponentDef{
 		{Name: "weight", Index: 3, Kind: KNumber, Doc: docWeight}}},
 	{Name: "Text", Code: 3, Doc: "Plain text. No Markdown, no links.", Props: []PropDef{
 		{Name: "text", Index: 1, Kind: KString, Critical: true, Doc: "The text."},
-		{Name: "variant", Index: 2, Kind: KEnum, Enum: []string{"body", "caption", "title"}, Doc: "The style."},
+		{Name: "variant", Index: 2, Kind: KEnum, Enum: []string{"body", "caption", "title", "chip"}, Doc: "The style."},
 		{Name: "weight", Index: 3, Kind: KNumber, Doc: docWeight}}},
 	{Name: "Button", Code: 4, Doc: "A button with one child as its label.", Props: []PropDef{
 		{Name: "child", Index: 1, Kind: KChild, Critical: true, Doc: "The label."},

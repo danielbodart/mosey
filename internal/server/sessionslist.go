@@ -266,7 +266,7 @@ func sessionsMessage() *a2ui.Message {
 			comp("name", "Text", a2ui.Prop{Index: idx("Text", "text"), Dyn: bound("name")}),
 			comp("state", "Text",
 				a2ui.Prop{Index: idx("Text", "text"), Dyn: bound("state")},
-				a2ui.Prop{Index: idx("Text", "variant"), Text: "caption"}),
+				a2ui.Prop{Index: idx("Text", "variant"), Text: "chip"}),
 		},
 	}
 }
