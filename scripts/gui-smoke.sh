@@ -24,7 +24,8 @@
 # OUT/moseygui-links.png, OUT/moseygui-drop.png,
 # OUT/moseygui-styles.png, OUT/moseygui-bar.png,
 # OUT/moseygui-handup.png, OUT/moseygui-jump.png,
-# OUT/moseygui-surfaces.png, OUT/moseygui-hosts.png, OUT/moseygui-sessions.png,
+# OUT/moseygui-surfaces.png, OUT/moseygui-surfaces-focus.png,
+# OUT/moseygui-separate-focus.png, OUT/moseygui-hosts.png, OUT/moseygui-sessions.png,
 # OUT/moseygui-sessions-new.png, OUT/moseygui-sessions-attach.png,
 # OUT/moseygui-consent.png, OUT/moseygui-consent-yes.png,
 # OUT/moseygui-consent-list.png,
@@ -1632,6 +1633,9 @@ waitfor "the terminal's keys after the click" line "after-click-$n"
 hasfocus() { grep -q "keylog: surface focus id=$1 window=$2$" "$log"; }
 read -r wh < <(swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(.pid? == $pid and (.app_id // "" | startswith("mosey.") | not)) | .rect.height')
 clicksurface $((wx + (x0 + x1) / 2)) $((wy + wh - 40)) hasfocus "$id" main
+# The focus ring shows on the surface (ui.md §12).
+waitfor "the focus ring" grep -q "keylog: surface ring id=$id window=main$" "$log"
+grim "$out/moseygui-surfaces-focus.png"
 wtype "q"
 waitfor "the dropped key" grep -q "keylog: surface key id=$id dropped: catalog v1 has no input component$" "$log"
 # The terminal's frame, the title bar, draws dimmed while the surface has
@@ -2038,6 +2042,8 @@ if hasfocus "$id" "$id"; then
   fail "a click on a button gave the surface the focus"
 fi
 clicksurface $((sx + (x0 + x1) / 2)) $((sy + sh - 40)) hasfocus "$id" "$id"
+waitfor "the focus ring on the surface's window" grep -q "keylog: surface ring id=$id window=$id$" "$log"
+grim "$out/moseygui-separate-focus.png"
 wtype "q"
 waitfor "the key dropped with the focus" grep -q "keylog: surface key id=$id dropped: catalog v1 has no input component$" "$log"
 # A click in the session's window gives it the keyboard back, and the

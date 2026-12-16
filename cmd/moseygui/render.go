@@ -250,6 +250,49 @@ func (r *renderer) text(gtx layout.Context, s, variant string, c color.NRGBA) la
 	})
 }
 
+// outline draws the edge of a surface's panel rect, with the corner rr,
+// inside it: the focus ring (border.focus in color.focus) when the
+// surface has the focus, else the hairline edge (border.edge in
+// color.outline-variant) (ui.md §7.2, §12). The frame keeps its trust
+// colour inside the ring.
+func (r *renderer) outline(gtx layout.Context, rect image.Rectangle, rr int, focus bool) {
+	th := r.f.th
+	if focus {
+		edgeLine(gtx, rect, rr, gtx.Dp(unit.Dp(float32(th.Ring))), th.Focus)
+		r.wd.ringNow = r.wd.focus.At()
+		return
+	}
+	edgeLine(gtx, rect, rr, gtx.Dp(unit.Dp(float32(th.Edge))), r.flat(th.OutlineVariant))
+}
+
+// glowSteps is how many rings of fading focus colour make the glow
+// outside the focus ring, and glowAlpha the strength of the first [D:
+// Claude, 2026-12-16: the mockup's soft glow, 18% that fades out].
+const (
+	glowSteps = 6
+	glowAlpha = 0.18
+)
+
+// glow draws a soft glow of the focus colour round rect, out to room
+// pixels from it, over the place's color.surface.
+func (r *renderer) glow(gtx layout.Context, rect image.Rectangle, rr, room int) {
+	th := r.f.th
+	if room <= 0 {
+		return
+	}
+	step := max(room/glowSteps, 1)
+	for i := glowSteps; i >= 1; i-- {
+		out := i * step
+		if out > room {
+			continue
+		}
+		a := glowAlpha * float64(glowSteps-i+1) / glowSteps
+		c := mix(th.Focus, th.Surface, a)
+		shape := clip.UniformRRect(rect.Inset(-out), rr+out)
+		paint.FillShape(gtx.Ops, c, shape.Op(gtx.Ops))
+	}
+}
+
 // buttonHover is how much lighter a filled Button gets under the pointer
 // [D: Claude, 2026-12-16: as faint as a window button's circle].
 const buttonHover = 0.10
@@ -565,9 +608,19 @@ func (r *renderer) place(gtx layout.Context, n *uiview.Node) layout.Dimensions {
 		at := image.Pt(gap, y)
 		t := op.Offset(at).Push(gtx.Ops)
 		shown := image.Rectangle{Max: image.Pt(width, share)}
-		shape := clip.UniformRRect(shown, min(rr, shown.Dy()/2, shown.Dx()/2)).Push(gtx.Ops)
+		corner := min(rr, shown.Dy()/2, shown.Dx()/2)
+		focus := r.wd.focus.At() == s.Seq
+		if focus {
+			// The glow is in the gap, outside the panel.
+			r.glow(gtx, shown, corner, gap)
+			// The panel is translucent: under it is the surface, not
+			// the glow.
+			paint.FillShape(gtx.Ops, r.f.th.Surface, clip.UniformRRect(shown, corner).Op(gtx.Ops))
+		}
+		shape := clip.UniformRRect(shown, corner).Push(gtx.Ops)
 		r.surface(g, s, n.Frame)
 		shape.Pop()
+		r.outline(gtx, shown, corner, focus)
 		t.Pop()
 		r.moved(start, at)
 		y += share + gap

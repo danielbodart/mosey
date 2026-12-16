@@ -284,6 +284,9 @@ func (sw *surfaceWin) frame(gtx layout.Context) {
 	}
 	gtx.Constraints.Min = image.Point{}
 	r.surface(gtx, s, "bar")
+	// The window's edge: the focus ring while the surface has the focus,
+	// else the hairline edge (ui.md §7.2, §12).
+	r.outline(gtx, image.Rectangle{Max: size}, 0, sw.wd.focus.At() == sw.seq)
 	sw.wd.endFrame(gtx, r.placed, sw.name())
 }
 

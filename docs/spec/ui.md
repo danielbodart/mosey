@@ -2036,6 +2036,14 @@ the `description` of `Button.action` and `List.children` in
   session's window has the focus, the terminal gets no keys. The
   layout's keys, such as the zoom, still act: they are checked first.
   `layout.Route` holds this order.
+- **The focus ring** shows which surface has the focus: a ring of
+  `border.focus` in `color.focus` on its edge, with a soft glow in the
+  gap round it in a combined window. The other surfaces have a hairline
+  edge (§7.2). In `separate`, the ring is on the edge of the surface's
+  window. The terminal has no ring: its title bar draws at full
+  strength while it has the focus (§13) [D: Claude, 2026-12-16, step
+  25: the ring follows the focus of this section, so it never says that
+  a surface has keys that it does not have].
 - **Elevated actions go through galley** [G20 (9)]. mosey adds no
   approval of its own. An owner that needs approval for what an action
   does asks galley itself. galley's own surfaces are stage two

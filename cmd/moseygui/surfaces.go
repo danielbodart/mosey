@@ -133,6 +133,10 @@ type uiWidgets struct {
 	// (ui.md §11, §12). logged is the focus that the key log showed last.
 	focus  uilayout.Focus
 	logged uint64
+	// ringNow is the surface that this frame drew the focus ring on, or
+	// 0, and ringLogged the one that the key log showed last, so the
+	// harness takes its screenshot once the ring shows.
+	ringNow, ringLogged uint64
 }
 
 func newUIWidgets() uiWidgets {
@@ -266,6 +270,11 @@ func (d *uiWidgets) endFrame(gtx layout.Context, placed []placedAt, window strin
 		gtx.Execute(op.InvalidateCmd{})
 	}
 	d.logFocus(window)
+	if d.ringNow != d.ringLogged {
+		d.ringLogged = d.ringNow
+		keylogf("surface ring id=%d window=%s", d.ringNow, window)
+	}
+	d.ringNow = 0
 	d.logSurfaceButtons(placed)
 	dropUnused(d.clicks, d.used)
 	dropUnused(d.lists, d.used)
