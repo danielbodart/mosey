@@ -1302,8 +1302,8 @@ machine, not from a far side.
   row in view while the list scrolls]. Each row is a `Button`
   (variant `borderless`) whose label is a `Row` (`spaceBetween`) of the
   session's name as a `Text` and its state as a `Text` of variant
-  `chip`, a small label on a fill of its own [D: Claude, 2026-12-16,
-  step 25: the mockup's chip; an older moseygui reads `chip` as `body`,
+  `chip`, a small label on a fill of its own [D: Dan, 2026-12-16,
+  step 25: the mockup's chip, kept in catalog v1; an older moseygui reads `chip` as `body`,
   `versioning.md` §8.2 rule 5]. Its action is `attach`, with the context
   `{"session": name}`, bound to the row's value (§10). The rows past
   `tlv.MaxItems`, or past what fits in `MaxSurface`, do not show, and
