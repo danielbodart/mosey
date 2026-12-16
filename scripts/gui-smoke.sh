@@ -1722,7 +1722,6 @@ read -r x0 y0 x1 y1 <<<"$(sed -n "s/.*keylog: surface button id=$sessid source=n
 # session that its press names.
 ownrect() { grep -F "keylog: surface row id=$sessid source=row context={\"session\":\"$guiname\"} rect=" "$log" | tail -1; }
 waitfor "the window's own row" sh -c "grep -qF 'keylog: surface row id=$sessid source=row context={\"session\":\"$guiname\"} rect=' '$log'"
-ownat=$(ownrect)
 wrect=$(swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(.pid? == $pid and .app_id? == "moseygui") | "\(.rect.x) \(.rect.y) \(.rect.width) \(.rect.height)"')
 listed=$(grep "keylog: sessions list host=localhost names=" "$log" | tail -1)
 readies=$(grep -c 'keylog: keys ready=true' "$log")
@@ -1738,9 +1737,11 @@ waitfor "the new session in the sessions list" more
 grim "$out/moseygui-sessions-new.png"
 wtype "exit" -k Return
 waitfor "the New session window's end" gone
-# backsize: sway gives the first window its own place again, and the
-# row is back where it was, so the next click is on it.
-backsize() { [ "$(swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(.pid? == $pid and .app_id? == "moseygui") | "\(.rect.x) \(.rect.y) \(.rect.width) \(.rect.height)"')" = "$wrect" ] && [ "$(ownrect)" = "$ownat" ]; }
+# backsize: sway gives the first window its own place again. The row's
+# rect is read only after that: a rect from before the press can be one
+# of a layout that had not settled yet (CI saw the last row first 53
+# pixels high, then 33), so it is not compared.
+backsize() { [ "$(swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(.pid? == $pid and .app_id? == "moseygui") | "\(.rect.x) \(.rect.y) \(.rect.width) \(.rect.height)"')" = "$wrect" ]; }
 waitfor "the first window's place back" backsize
 # A press on the window's own row opens a new window that attaches to
 # that session by its name, with -s (ui.md §7.1, option C). The new
@@ -1749,7 +1750,7 @@ waitfor "the first window's place back" backsize
 # one: the marker that the first window's shell set is still there.
 wtype "marker=kept-$n" -k Return
 waitfor "prompt after the marker" prompt
-read -r x0 y0 x1 y1 <<<"$(echo "$ownat" | sed -n 's/.* rect=\([0-9]*\),\([0-9]*\)-\([0-9]*\),\([0-9]*\)$/\1 \2 \3 \4/p')"
+read -r x0 y0 x1 y1 <<<"$(ownrect | sed -n 's/.* rect=\([0-9]*\),\([0-9]*\)-\([0-9]*\),\([0-9]*\)$/\1 \2 \3 \4/p')"
 readies=$(grep -c 'keylog: keys ready=true' "$log")
 clicksurface $((wx + (x0 + x1) / 2)) $((wy + $(barh) + (y0 + y1) / 2)) grep -q "keylog: sessions press host=localhost source=row action=attach session=\"$guiname\"$" "$log"
 waitfor "the attach window's start" grep -qF "keylog: new window args=[\"-s\" \"$guiname\" \"localhost\"] from=\"\" dir=\"\"" "$log"
