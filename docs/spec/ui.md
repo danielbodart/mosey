@@ -1433,10 +1433,11 @@ variant `primary` uses the button's primary tokens. The map:
 - **The panel** is a little translucent: `color.surface-container` has
   an alpha below 1. moseygui draws it over `color.surface`, because its
   windows are opaque.
-- **A native window has square corners.** Gio clears each window to an
-  opaque colour and marks it opaque, so the window's own corners and a
-  view of the desktop through the panel need a change to the Gio fork
-  (G14). That is open: step 25 (d) of `docs/plans/gui-and-platforms.md`.
+- **A native window has square corners.** The window manager rounds
+  them, if it does so for other windows [D: Dan, 2026-12-16: "Lets
+  just leave it to the window manager"]. moseygui does not make its
+  windows transparent. Only the surfaces in a combined window have
+  rounded corners from moseygui.
 - An unknown variant reads as the first one in its row of §7
   (`versioning.md` §8.2 rule 5).
 - **The frame is not in the theme.** Its colours, the trust colours and
