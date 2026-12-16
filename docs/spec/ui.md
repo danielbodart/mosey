@@ -1094,10 +1094,29 @@ peer that does not read holds only its own slot and its queue.
 A `SecretField` value is never in the data model [G20 (5)]. It goes
 only to the owner of the surface that asked, local or remote, and a
 remote surface never answers a local trust decision (PLAN D16, Dan,
-2026-12-16). The catalog of version 1 has no `SecretField` (§7). Its
-other rules (no copy in the client's sent events, in SSP's old states
-or in a log, and the frame's mark for where the input goes) are written
-when it is specified.
+2026-12-16).
+
+**No surface uses it yet.** The catalog of version 1 has no
+`SecretField` (§7), and it gets none until the galley inbox needs one.
+These rules hold when it comes. A secret is at the level of a password
+typed into the remote terminal [D: Dan, 2026-12-16, step 26 (7)]:
+
+1. **One path.** The value goes only in the press's action event to the
+   owner's own connection. It is never in the data model or in a
+   `sendDataModel`.
+2. **The client keeps no copy.** The client zeroes an event with a
+   secret, and removes it from its sent events, as soon as the server
+   acknowledges it. So no old SSP state holds it after that. The client
+   also zeroes the field when the surface goes and when the user
+   submits it.
+3. **proto keeps no copy.** proto writes the value to the owner's
+   socket and zeroes its buffers. Nothing logs the value or its length.
+4. **The field.** It shows dots. Copy and cut do nothing, and paste
+   works. A local toggle that shows the value is allowed.
+5. **Where the input goes.** While the field has the focus, the frame
+   shows a fixed mark that moseygui draws, for example "input goes to
+   blade", with the container when there is one. No document can set
+   or hide it.
 
 ## 6. The UI event stream and the action event (G20 item 5)
 
