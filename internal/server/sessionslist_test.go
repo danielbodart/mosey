@@ -18,15 +18,13 @@ import (
 	"github.com/danielbodart/mosey/internal/ui/hop"
 )
 
-// rowsOf is each row of the sessions list, as the renderer draws it: its
-// two texts, and the session that its press names.
+// rowsOf is each session's row of the sessions list, as the renderer
+// draws it: its two texts, and the session that its press names. The
+// fixed "New session" row comes first, over the list (newRowOf).
 func rowsOf(t *testing.T, s *a2ui.Surface) (labels [][2]string, sessions []string) {
 	t.Helper()
-	root, full := uiview.Build(s, false)
-	if root == nil || !full {
-		t.Fatal("the sessions list builds no full tree")
-	}
-	for _, b := range root.Children {
+	_, list := partsOf(t, s)
+	for _, b := range list.Children {
 		if b.Type != "Button" || len(b.Children) != 1 || len(b.Children[0].Children) != 2 {
 			t.Fatalf("a row is %s, not a Button with a name and a state", b.Type)
 		}
@@ -39,6 +37,37 @@ func rowsOf(t *testing.T, s *a2ui.Surface) (labels [][2]string, sessions []strin
 		sessions = append(sessions, name)
 	}
 	return labels, sessions
+}
+
+// partsOf is the two parts of the sessions list as the renderer builds
+// it: the fixed "New session" row, and the List of the sessions.
+func partsOf(t *testing.T, s *a2ui.Surface) (newRow, list *uiview.Node) {
+	t.Helper()
+	root, full := uiview.Build(s, false)
+	if root == nil || !full {
+		t.Fatal("the sessions list builds no full tree")
+	}
+	if root.Type != "Column" || len(root.Children) != 2 || root.Children[1].Type != "List" {
+		t.Fatalf("the sessions list is a %s of %d, not a Column of a row and a List", root.Type, len(root.Children))
+	}
+	return root.Children[0], root.Children[1]
+}
+
+// newRowOf checks that s has the fixed "New session" row, a Button whose
+// press is SessionsNew with no context, and gives its press.
+func newRowOf(t *testing.T, s *a2ui.Surface) a2ui.ActionEvent {
+	t.Helper()
+	b, _ := partsOf(t, s)
+	if b.Type != "Button" || len(b.Children) != 1 || b.Children[0].Text != "New session" {
+		t.Fatalf("the first row is %s, not the New session Button", b.Type)
+	}
+	if b.Action.Name != SessionsNew || b.Action.Context.Kind == a2ui.Object && len(b.Action.Context.O) > 0 {
+		t.Fatalf("the New session press is %+v", b.Action)
+	}
+	if _, ok := SessionOf(b.Action); ok {
+		t.Fatal("the New session press names a session")
+	}
+	return b.Action
 }
 
 var someRecords = []ipc.SessionRecord{
@@ -97,6 +126,8 @@ func TestNoSessionsIsAnEmptyListNotNoSurface(t *testing.T) {
 	if labels, _ := rowsOf(t, s); len(labels) != 0 {
 		t.Errorf("rows %q", labels)
 	}
+	// A host with no sessions can start one (ui.md §7.1).
+	newRowOf(t, s)
 }
 
 // A sessions session (server.md §2.16) in this process, and a client on
@@ -197,15 +228,23 @@ func TestASessionsClientGetsTheListAndEachChange(t *testing.T) {
 		defer cancel()
 		ep := uiClient(ctx, c)
 		waitList(t, ep, []string{"work", "build"})
+		st, _ := ep.Remote()
+		s, _ := st.Get(sessionsSeq)
+		newRowOf(t, s)
 		list.Set(append(slices.Clone(someRecords), ipc.SessionRecord{Name: "new", State: ipc.SessionNew, Started: 300}))
 		waitList(t, ep, []string{"work", "build", "new"})
 		list.Set(nil)
 		waitList(t, ep, nil)
+		// With no sessions the client still has the New session row.
+		st, _ = ep.Remote()
+		s, _ = st.Get(sessionsSeq)
+		newRowOf(t, s)
 	})
 }
 
-// A press on a session does nothing yet (step 23 (j)): the connection
-// stays, and the list with it.
+// proto only logs a press: the client opens the new window (ui.md §7.1).
+// A press on a session or on New session keeps the connection, and the
+// list with it.
 func TestAPressOnTheSessionsListKeepsTheConnection(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r, list := newSessionsRig(t)
@@ -222,14 +261,16 @@ func TestAPressOnTheSessionsListKeepsTheConnection(t *testing.T) {
 		waitList(t, ep, []string{"work", "build"})
 		st, _ := ep.Remote()
 		s, _ := st.Get(sessionsSeq)
-		root, _ := uiview.Build(s, false)
+		_, rows := partsOf(t, s)
 		events := a2ui.NewEvents()
-		if err := events.Act(root.Children[0].Action); err != nil {
-			t.Fatal(err)
+		for _, a := range []a2ui.ActionEvent{rows.Children[0].Action, newRowOf(t, s)} {
+			if err := events.Act(a); err != nil {
+				t.Fatal(err)
+			}
 		}
 		ep.Set(events)
 		for {
-			if acked, _ := ep.Acked(); acked.Len() == 1 {
+			if acked, _ := ep.Acked(); acked.Len() == 2 {
 				break
 			}
 			<-ep.AckedChanged()

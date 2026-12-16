@@ -27,9 +27,16 @@ const (
 	SessionsGroup = "sessions"
 	// SessionsAttach is the action of a press on a session. Its context
 	// holds the session's name as "session" (ui.md §10: a row binds its
-	// value, never its position). What it does is step 23 (j): until
-	// then proto logs it and does nothing (ui.md §7.1).
+	// value, never its position). The client acts on it: it opens a new
+	// window that attaches to that session (ui.md §7.1) [D: Dan,
+	// 2026-12-16]. proto only logs it.
 	SessionsAttach = "attach"
+	// SessionsNew is the action of the list's fixed "New session" row,
+	// with no context. The client opens a new window with a new session
+	// on this host (ui.md §7.1) [D: Dan, 2026-12-16]. proto only logs it.
+	SessionsNew = "new"
+	// sessionsNewLabel is the text of the fixed row.
+	sessionsNewLabel = "New session"
 	// sessionsSeq is the list's seq: the first that proto gives (ui.md
 	// §4.1).
 	sessionsSeq = 1
@@ -144,9 +151,9 @@ func (l *SessionsList) serve(ctx context.Context, c *transport.Conn) error {
 }
 
 // readPresses reads the client's UI event stream in order, as a terminal
-// session's proto does (readActions), and logs each press. A press on a
-// session does nothing in this step: the attach through the open
-// connection is step 23 (j) (ui.md §7.1). A stream that forgot events
+// session's proto does (readActions), and logs each press. proto does
+// nothing else with a press: the client opens the new window, with its
+// own login (ui.md §7.1) [D: Dan, 2026-12-16]. A stream that forgot events
 // before proto read them ends the connection, as there.
 func (l *SessionsList) readPresses(ctx context.Context, ep *ssp.Endpoint[*a2ui.Surfaces, *a2ui.Events], cancel context.CancelCauseFunc) {
 	var read uint64
@@ -155,7 +162,7 @@ func (l *SessionsList) readPresses(ctx context.Context, ep *ssp.Endpoint[*a2ui.S
 		var err error
 		read, err = readActions(stream, read, func(a a2ui.ActionEvent) {
 			name, _ := SessionOf(a)
-			l.log().Info("a press on the sessions list does nothing yet", "action", a.Name, "session", name)
+			l.log().Info("a press on the sessions list", "action", a.Name, "session", name)
 		})
 		if err != nil {
 			cancel(err)
@@ -184,9 +191,11 @@ func SessionOf(ev a2ui.ActionEvent) (string, bool) {
 }
 
 // sessionsSurface is the sessions list of records, from host, and how
-// many records it shows: a List over /sessions, each row a Button whose
-// label is the session's name and state, and whose action is
-// SessionsAttach with the row's name (ui.md §7.1, §10). The rows past
+// many records it shows: a Column of the fixed "New session" row, whose
+// action is SessionsNew, over a List over /sessions, each row a Button
+// whose label is the session's name and state, and whose action is
+// SessionsAttach with the row's name (ui.md §7.1, §10). The fixed row
+// shows with no sessions too, so a host with none can start one. The rows past
 // tlv.MaxItems, or past what fits in a2ui.MaxSurface, do not show: a list
 // pages large data (G20 (3)).
 func sessionsSurface(records []ipc.SessionRecord, host string) (*a2ui.Surface, int, error) {
@@ -235,8 +244,17 @@ func sessionsMessage() *a2ui.Message {
 		Label: "sessions",
 		Data:  a2ui.ObjectOf(a2ui.M("sessions", a2ui.ArrayOf())),
 		Components: []a2ui.Component{
-			comp("root", "List",
-				a2ui.Prop{Index: idx("List", "children"), Children: a2ui.Children{Template: &a2ui.Template{Component: "row", Path: "/sessions"}}}),
+			comp("root", "Column",
+				a2ui.Prop{Index: idx("Column", "children"), Children: a2ui.Children{IDs: []string{"new", "list"}}}),
+			comp("new", "Button",
+				a2ui.Prop{Index: idx("Button", "child"), Text: "newLabel"},
+				a2ui.Prop{Index: idx("Button", "action"), Action: a2ui.Action{Name: SessionsNew}},
+				a2ui.Prop{Index: idx("Button", "variant"), Text: "borderless"}),
+			comp("newLabel", "Text", a2ui.Prop{Index: idx("Text", "text"), Dyn: a2ui.Dyn{Lit: a2ui.StringValue(sessionsNewLabel)}}),
+			// The list takes what the fixed row leaves, and scrolls.
+			comp("list", "List",
+				a2ui.Prop{Index: idx("List", "children"), Children: a2ui.Children{Template: &a2ui.Template{Component: "row", Path: "/sessions"}}},
+				a2ui.Prop{Index: idx("List", "weight"), Dyn: a2ui.Dyn{Lit: a2ui.NumberValue(1)}}),
 			comp("row", "Button",
 				a2ui.Prop{Index: idx("Button", "child"), Text: "label"},
 				a2ui.Prop{Index: idx("Button", "action"), Action: a2ui.Action{Name: SessionsAttach,

@@ -221,12 +221,18 @@ func (w *window) pressList(seq uint64, ev a2ui.ActionEvent, source string) bool 
 		return false
 	}
 	ev.Seq = remote
+	session := member(ev.Context, "session")
 	select {
 	case l.presses <- ev:
-		keylogf("sessions press host=%s source=%s action=%s session=%q", l.host, source, ev.Name, member(ev.Context, "session"))
+		keylogf("sessions press host=%s source=%s action=%s session=%q", l.host, source, ev.Name, session)
 	default:
 		uilogf("sessions press host=%s action=%s dropped: %d presses wait", l.host, ev.Name, maxPresses)
 	}
+	// moseygui acts on the press itself: a new window, with its own
+	// login, attaches to the session or starts a new one (ui.md §7.1)
+	// [D: Dan, 2026-12-16]. proto only logs the press, which still goes
+	// to it, so the server's log shows what the user did.
+	w.openSessionsWindow(l.host, ev.Name, session)
 	return true
 }
 

@@ -279,8 +279,9 @@ comes on it (§7.1).
   client confirmed the credential. It is never listed or resumed.
 - A jump connection (`jump.md` §5) also has no terminal. It has no SSP
   and no `ui`. The two kinds are apart: a sessions session never
-  forwards, and a jump session never sends a list. How a click on a
-  session attaches through the open connection is step 23 (j) (§7.1).
+  forwards, and a jump session never sends a list. A click on a
+  session does not use the open connection: it opens a new window,
+  with its own login (§7.1) [D: Dan, 2026-12-16].
 
 ### 3.8 The client
 
@@ -1265,7 +1266,11 @@ machine, not from a far side.
   time, oldest first, at most `MaxSessionRecords` (`server.md` §3.3).
   The spawner reads them as `mosey -list` does (`bootstrap.md` §9.4),
   every `SessionsPoll`, and sends them again when they change.
-- **The surface** is a `List` over `/sessions`. Each row is a `Button`
+- **The surface** is a `Column` of two parts. The first is the fixed
+  row "New session": a `Button` (variant `borderless`) with the action
+  `new` and no context [D: Dan, 2026-12-16]. It shows also when the
+  host has no sessions. The second is a `List` over `/sessions`, with
+  the weight 1. Each row is a `Button`
   (variant `borderless`) whose label is a `Row` (`spaceBetween`) of the
   session's name as a `Text` and its state as a `Text` of variant
   `caption`. Its action is `attach`, with the context
@@ -1273,9 +1278,8 @@ machine, not from a far side.
   `tlv.MaxItems`, or past what fits in `MaxSurface`, do not show, and
   proto logs how many show. proto holds the whole surface to the
   client's checks before it sends it.
-- **A press** on a row reaches proto on the UI event stream (§6). In
-  this step it does nothing: proto logs it, and the connection and the
-  list stay. What it does is step 23 (j).
+- **A press** on a row reaches proto on the UI event stream (§6). proto
+  only logs it. The connection and the list stay.
 - The surface shows its frame. The frame-off rule of §13 stays strict,
   so a remote sessions list cannot switch its frame off. A thin `line`
   frame is good.
@@ -1314,11 +1318,27 @@ machine, not from a far side.
   exits [D:
   Claude, 2026-12-14, Dan's standing call: a list that cannot come back
   and a session that waits `JumpIdle` are both worse].
-- The connection stays open. A click on a session attaches through
-  it. So each host needs one login and one agent approval.
-- **Open, to learn in the build:** how an attach uses a connection that
-  is already open. It relates to G21's jump connection, which also has
-  no terminal (`jump.md` §5).
+- **A press opens a new window** [D: Dan, 2026-12-16]. moseygui acts
+  on the press itself, by its action name, and on no other name. It
+  starts a new moseygui process, as a new window does (§12,
+  `newWindow`), and does not wait for it:
+  - `attach`: `moseygui -s NAME HOST`. The new window attaches to the
+    session NAME, or takes it over (D26).
+  - `new`: `moseygui -new HOST`. The new window starts a new session
+    with a generated name.
+
+  HOST is the host of the list, as the user clicked it in the hosts
+  list. The new process makes its own SSH login and its own agent
+  approval, as any start does. The sessions connection does not
+  change: it has no forwarding and no agent. There is no change to a
+  wire format, a protocol number or the trust model.
+- **The words on the command line.** NAME comes from the wire, so
+  moseygui holds it to the session name grammar
+  (`bootstrap.ValidSessionName`, `bootstrap.md` §6.2) before it uses
+  it. HOST must pass `sshconfig.ValidHost`. Neither can then start
+  with `-`, so mosey cannot read either as an option. moseygui refuses
+  a press that fails a check, opens no window, and logs why
+  (`sessions window refused`) (`internal/gui/newwindow`).
 
 **Placement** uses the groups of G20 (8): the hosts list has the group
 `machines`, and each sessions list has the group `sessions` (§11).
@@ -2293,8 +2313,13 @@ Each test name says what is true.
   It gives `app.Sessions` the sshd's config as `-F`, so it reads no
   `/etc/ssh` [D: Claude, 2026-12-14, Dan's standing call: a runner's
   system config held a directive that mosey's SSH refuses].
-  The tests of the attach through the open connection are written in
-  step 23 (j).
+  `server`'s sessions tests also check the New session row, with no
+  sessions too. `newwindow`'s `TestAPressOnTheSessionsListOpensAWindowOnThatHost`,
+  `TestAHostileNameOrHostOpensNoWindow` and `FuzzForSessionsPress`
+  check the command line of a press. The harness presses New session
+  and sees a new window and one more session in the list. It then
+  presses the window's own row and sees a new window take the session
+  over, with the same shell.
 - `gui/frame`: a claim never changes the colour; a root hop always
   makes the frame red; an unreadable hop chain shows the hops before
   the unknown one, the mark "unknown hop" and the root colour; the

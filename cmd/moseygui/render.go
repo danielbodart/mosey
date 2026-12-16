@@ -70,6 +70,10 @@ type placedAt struct {
 	surface bool
 	key     nodeKey
 	source  string
+	// context is the Button's action context as JSON, when it has one,
+	// so that the harness clicks the row of a given session, not only a
+	// row (scripts/gui-smoke.sh).
+	context string
 	rect    image.Rectangle
 }
 
@@ -292,7 +296,11 @@ func (r *renderer) button(gtx layout.Context, seq uint64, n *uiview.Node) layout
 		// clicks: the outer one takes the press.
 		r.placed = r.placed[:start]
 		if seq != 0 {
-			r.placed = append(r.placed, placedAt{key: k, source: n.ID, rect: image.Rectangle{Max: dims.Size}})
+			p := placedAt{key: k, source: n.ID, rect: image.Rectangle{Max: dims.Size}}
+			if ctx := n.Action.Context; ctx.Kind == a2ui.Object && len(ctx.O) > 0 {
+				p.context = string(a2ui.AppendValueJSON(nil, ctx))
+			}
+			r.placed = append(r.placed, p)
 		}
 		return dims
 	})
@@ -310,9 +318,12 @@ func (d *uiWidgets) logSurfaceButtons(bs []placedAt) {
 		}
 		seen[b.key] = true
 		at := fmt.Sprintf("rect=%d,%d-%d,%d", b.rect.Min.X, b.rect.Min.Y, b.rect.Max.X, b.rect.Max.Y)
-		if d.buttons[b.key] != at {
-			d.buttons[b.key] = at
+		if d.buttons[b.key] != b.context+at {
+			d.buttons[b.key] = b.context + at
 			keylogf("surface button id=%d source=%s %s", b.key.seq, b.source, at)
+			if b.context != "" {
+				keylogf("surface row id=%d source=%s context=%s %s", b.key.seq, b.source, b.context, at)
+			}
 		}
 	}
 	for k := range d.buttons {

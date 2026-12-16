@@ -25,6 +25,7 @@
 # OUT/moseygui-styles.png, OUT/moseygui-bar.png,
 # OUT/moseygui-handup.png, OUT/moseygui-jump.png,
 # OUT/moseygui-surfaces.png, OUT/moseygui-hosts.png, OUT/moseygui-sessions.png,
+# OUT/moseygui-sessions-new.png, OUT/moseygui-sessions-attach.png,
 # OUT/moseygui-hosts-separate.png, OUT/moseygui-separate.png,
 # and for the cursor's shapes OUT/moseygui-cursor-underline.png,
 # OUT/moseygui-cursor-bar.png and OUT/moseygui-cursor-block.png.
@@ -1693,8 +1694,8 @@ grim "$out/moseygui-hosts.png"
 # §3.7, §7.1): a connection with no terminal to this machine's server,
 # whose list is a surface of group sessions, with moseygui's seq for the
 # first list (hosts.Seq - 1). The list has a row for this window's own
-# session. A press on that row goes to the server, which does nothing
-# with it yet (step 23 (j)), and the list stays.
+# session, and the fixed row New session. A press goes to the server,
+# which only logs it, and moseygui opens the new window itself.
 id=$hostsid
 firstrow() { sed -n "s/.*keylog: surface button id=$hostsid source=row rect=\([0-9]*\),\([0-9]*\)-\([0-9]*\),\([0-9]*\)$/\1 \2 \3 \4/p" "$log" | head -1; }
 read -r x0 y0 x1 y1 <<<"$(firstrow)"
@@ -1710,23 +1711,70 @@ waitfor "the window's own session in the sessions list" ownrow
 sessrow() { grep -q "keylog: surface button id=$sessid source=row rect=" "$log"; }
 waitfor "a row of the sessions list" sessrow
 id=$sessid
-read -r x0 y0 x1 y1 <<<"$(sed -n "s/.*keylog: surface button id=$sessid source=row rect=\([0-9]*\),\([0-9]*\)-\([0-9]*\),\([0-9]*\)$/\1 \2 \3 \4/p" "$log" | tail -1)"
-clicksurface $((wx + (x0 + x1) / 2)) $((wy + $(barh) + (y0 + y1) / 2)) grep -q "keylog: sessions press host=localhost source=row action=attach session=" "$log"
-# The press names a session of the list.
-pressed=$(sed -n 's/.*keylog: sessions press host=localhost source=row action=attach session=\(".*"\)$/\1/p' "$log" | tail -1)
-grep "keylog: sessions list host=localhost names=" "$log" | tail -1 | grep -qF "$pressed" ||
-  fail "the press named $pressed, which the list does not show"
-# The screenshot comes after the press, so the check that the list
-# stays also covers the time that the screenshot takes.
 grim "$out/moseygui-sessions.png"
-grep -q "sessions list of localhost closed" "$log" && fail "the press on the sessions list closed it: $(grep "sessions list of localhost closed" "$log")"
+# A press on New session opens a new window with a new session on the
+# list's host, as `moseygui HOST` does with -new (ui.md §7.1, option C).
+# The list then shows one more session. sway gives the new window the
+# keys, so exit there ends it, and the first window gets its size back.
+waitfor "the New session row" grep -q "keylog: surface button id=$sessid source=new rect=" "$log"
+read -r x0 y0 x1 y1 <<<"$(sed -n "s/.*keylog: surface button id=$sessid source=new rect=\([0-9]*\),\([0-9]*\)-\([0-9]*\),\([0-9]*\)$/\1 \2 \3 \4/p" "$log" | tail -1)"
+# ownrect: the key log's newest line for the window's own row, by the
+# session that its press names.
+ownrect() { grep -F "keylog: surface row id=$sessid source=row context={\"session\":\"$guiname\"} rect=" "$log" | tail -1; }
+waitfor "the window's own row" sh -c "grep -qF 'keylog: surface row id=$sessid source=row context={\"session\":\"$guiname\"} rect=' '$log'"
+ownat=$(ownrect)
+wrect=$(swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(.pid? == $pid and .app_id? == "moseygui") | "\(.rect.x) \(.rect.y) \(.rect.width) \(.rect.height)"')
+listed=$(grep "keylog: sessions list host=localhost names=" "$log" | tail -1)
+readies=$(grep -c 'keylog: keys ready=true' "$log")
+clicksurface $((wx + (x0 + x1) / 2)) $((wy + $(barh) + (y0 + y1) / 2)) grep -q "keylog: sessions press host=localhost source=new action=new session=\"\"$" "$log"
+waitfor "the New session window's start" grep -qF 'keylog: new window args=["-new" "localhost"] from="" dir=""' "$log"
+# other and newwin are the new window's check (Ctrl+Shift+N, above).
+waitfor "the New session window" newwin
+new=$(other)
+waitfor "the New session window's keys" counted 'keys ready=true' $((readies + 1))
+# more: the list shows more sessions than before the press.
+more() { [ "$(grep "keylog: sessions list host=localhost names=" "$log" | tail -1 | grep -o '"[^"]*"' | wc -l)" -gt "$(echo "$listed" | grep -o '"[^"]*"' | wc -l)" ]; }
+waitfor "the new session in the sessions list" more
+grim "$out/moseygui-sessions-new.png"
+wtype "exit" -k Return
+waitfor "the New session window's end" gone
+# backsize: sway gives the first window its own place again, and the
+# row is back where it was, so the next click is on it.
+backsize() { [ "$(swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(.pid? == $pid and .app_id? == "moseygui") | "\(.rect.x) \(.rect.y) \(.rect.width) \(.rect.height)"')" = "$wrect" ] && [ "$(ownrect)" = "$ownat" ]; }
+waitfor "the first window's place back" backsize
+# A press on the window's own row opens a new window that attaches to
+# that session by its name, with -s (ui.md §7.1, option C). The new
+# window takes the session over (D26), so the first window ends, and its
+# list's connection with it. The shell in the new window is the same
+# one: the marker that the first window's shell set is still there.
+wtype "marker=kept-$n" -k Return
+waitfor "prompt after the marker" prompt
+read -r x0 y0 x1 y1 <<<"$(echo "$ownat" | sed -n 's/.* rect=\([0-9]*\),\([0-9]*\)-\([0-9]*\),\([0-9]*\)$/\1 \2 \3 \4/p')"
+readies=$(grep -c 'keylog: keys ready=true' "$log")
+clicksurface $((wx + (x0 + x1) / 2)) $((wy + $(barh) + (y0 + y1) / 2)) grep -q "keylog: sessions press host=localhost source=row action=attach session=\"$guiname\"$" "$log"
+waitfor "the attach window's start" grep -qF "keylog: new window args=[\"-s\" \"$guiname\" \"localhost\"] from=\"\" dir=\"\"" "$log"
+first=$gui
+status=0
+wait "$first" || status=$?
+[ "$status" -ne 0 ] || fail "the first window ended with status 0, not taken over"
+grep -q "sessions list of localhost closed: context canceled" "$log" ||
+  fail "the taken-over moseygui did not end its sessions list's connection"
+# The first window is gone, so the waits watch this script, not it.
+gui=$$
+attached() { [ -n "$(swaymsg -t get_tree | jq -r '.. | objects | select(.app_id? == "moseygui") | .pid' | head -1)" ]; }
+waitfor "the attach window" attached
+new=$(swaymsg -t get_tree | jq -r '.. | objects | select(.app_id? == "moseygui") | .pid' | head -1)
+[ "$new" != "$first" ] || fail "the first window did not end"
+waitfor "the attach window's keys" counted 'keys ready=true' $((readies + 1))
+wtype "echo \$marker" -k Return
+waitfor "the session's own shell in the attach window" line "kept-$n"
+grim "$out/moseygui-sessions-attach.png"
+wtype "exit" -k Return
+waitfor "the attach window's end" gone
 # The layout file goes only after moseygui ended: moseygui watches it,
 # and without it the built-in layout is separate, which gives the
 # sessions list a window of its own that takes the keyboard focus from
 # the keys of finish.
-finish
-grep -q "sessions list of localhost closed: context canceled" "$log" ||
-  fail "moseygui exited with its sessions list open, but did not end the list's connection"
 rm -f "$XDG_CONFIG_HOME/mosey/layout.jsonl"
 
 # In separate mode the hosts list has a window of its own, one for the
