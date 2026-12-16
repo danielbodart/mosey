@@ -15,6 +15,7 @@ import (
 
 	"github.com/danielbodart/mosey/internal/app"
 	"github.com/danielbodart/mosey/internal/client"
+	"github.com/danielbodart/mosey/internal/gui/consent"
 	"github.com/danielbodart/mosey/internal/gui/filewatch"
 	"github.com/danielbodart/mosey/internal/gui/frame"
 	"github.com/danielbodart/mosey/internal/gui/guienv"
@@ -70,6 +71,12 @@ type uiShared struct {
 	hostsList   *a2ui.Surface
 	listOnly    bool
 	hostsClosed chan struct{}
+	// consent is the copy question that shows, or nil, questions how
+	// many were asked, which gives each its seq, and asksEnded that no
+	// question shows again (consent.go, ui.md §7.4).
+	consent   *consent.Question
+	questions int
+	asksEnded bool
 	// lists is each sessions list that is open or opening, in the order
 	// that they were opened, and listsOpened how many were ever opened,
 	// which gives each its seq (sessions.go, ui.md §7.1).
@@ -463,12 +470,19 @@ type uiFrame struct {
 	lay       *uilayout.Layout
 	placement uilayout.Placement
 	path      frame.Path
-	// hosts is the hosts list (uiShared.hostsList), so that factsOf
-	// knows it by its pointer: a seq can come from the wire.
-	hosts *a2ui.Surface
+	// hosts is the hosts list (uiShared.hostsList), and consent the copy
+	// question, so that factsOf knows them by their pointers: a seq can
+	// come from the wire.
+	hosts, consent *a2ui.Surface
 	// lists is the path of each sessions list, by its pointer: its frame
 	// takes its own connection's path, not the session's (ui.md §3.7).
 	lists map[*a2ui.Surface]frame.Path
+}
+
+// local says whether s is a surface that moseygui made itself: the
+// hosts list or the copy question. Its frame is this machine's.
+func (f *uiFrame) local(s *a2ui.Surface) bool {
+	return s != nil && (s == f.hosts || s == f.consent)
 }
 
 // pathOf is the path of the connection that s came on.
@@ -485,7 +499,7 @@ func (w *window) uiSnapshot() uiFrame {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	f := uiFrame{lay: w.ui.lay, placement: w.placement(), path: w.uiPath(), th: w.th(), hosts: w.ui.hostsList,
-		lists: map[*a2ui.Surface]frame.Path{}}
+		consent: w.consentSurface(), lists: map[*a2ui.Surface]frame.Path{}}
 	for _, l := range w.ui.lists {
 		if l.surface != nil {
 			f.lists[l.surface] = l.path
@@ -520,10 +534,10 @@ var separateLayout = uilayout.Builtin(uilayout.Separate)
 func (w *window) shownSurfaces(yield func(*a2ui.Surface) bool) {
 	if s := w.ui.surfaces; s != nil {
 		for x := range s.All() {
-			// proto never gives the hosts list's seq (hosts.Seq) or a
-			// sessions list's, so a surface with one is not shown: the
-			// local one has the key.
-			if x.Seq == hosts.Seq || x.Seq >= sessionsSeqBottom {
+			// proto never gives the hosts list's seq (hosts.Seq), a
+			// sessions list's or a copy question's, so a surface with
+			// one is not shown: the local one has the key.
+			if x.Seq >= consentSeqBottom {
 				continue
 			}
 			if !yield(x) {
@@ -533,6 +547,12 @@ func (w *window) shownSurfaces(yield func(*a2ui.Surface) bool) {
 	}
 	if h := w.ui.hostsList; h != nil {
 		if !yield(h) {
+			return
+		}
+	}
+	// The copy question, placed as any group is (ui.md §7.4).
+	if c := w.consentSurface(); c != nil {
+		if !yield(c) {
 			return
 		}
 	}
@@ -642,7 +662,7 @@ func (w *window) logSurfaces(f uiFrame) {
 			if !ok {
 				keylogf("surface shown id=%d group=%s place=%s mode=%s", s.Seq, s.Group, place, f.lay.Mode)
 			}
-			d.shown[s.Seq] = logFrame(s.Seq, factsOf(f.pathOf(s), s, s == f.hosts, false), old)
+			d.shown[s.Seq] = logFrame(s.Seq, factsOf(f.pathOf(s), s, f.local(s), false), old)
 		}
 	}
 	for seq := range d.shown {

@@ -83,3 +83,19 @@ func TestListShowsTheHostsListOnlyInAFrontendWithOneAndWithNoHost(t *testing.T) 
 		t.Error("the -h text does not say what -list does in each frontend")
 	}
 }
+
+// asker puts the copy question itself.
+type asker struct{ plainFrontend }
+
+func (asker) Ask(string) (string, error) { return "from the frontend", nil }
+
+// A frontend that asks gets D7's question; any other gets the line on
+// the terminal (ui.md §7.4).
+func TestAFrontendThatAsksGetsTheCopyQuestion(t *testing.T) {
+	if a, err := askOf(asker{})("q"); a != "from the frontend" || err != nil {
+		t.Errorf("the asker's answer is %q, %v", a, err)
+	}
+	if askOf(nil) == nil || askOf(plainFrontend{}) == nil {
+		t.Error("the terminal gives no way to ask")
+	}
+}

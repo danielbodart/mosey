@@ -16,7 +16,7 @@
 # window's stack through a jump host, with Ctrl+Shift+N through it
 # (jump.md §14.3, §14.4, §7.6), and a test owner's surface in combined
 # and in separate mode (docs/spec/ui.md §11, §12, §16), and the hosts
-# list of moseygui -list (ui.md §7.1). It saves the
+# list of moseygui -list (ui.md §7.1), and the copy question (§7.4). It saves the
 # screenshots
 # as OUT/moseygui.png, OUT/moseygui-kitty.png, OUT/moseygui-mouse.png,
 # OUT/moseygui-select.png, OUT/moseygui-scroll.png,
@@ -26,6 +26,8 @@
 # OUT/moseygui-handup.png, OUT/moseygui-jump.png,
 # OUT/moseygui-surfaces.png, OUT/moseygui-hosts.png, OUT/moseygui-sessions.png,
 # OUT/moseygui-sessions-new.png, OUT/moseygui-sessions-attach.png,
+# OUT/moseygui-consent.png, OUT/moseygui-consent-yes.png,
+# OUT/moseygui-consent-list.png,
 # OUT/moseygui-separate.png,
 # and for the cursor's shapes OUT/moseygui-cursor-underline.png,
 # OUT/moseygui-cursor-bar.png and OUT/moseygui-cursor-block.png.
@@ -1830,6 +1832,165 @@ grep -q "sessions list of localhost closed: context canceled" "$log" ||
   fail "moseygui -list did not end its sessions list's connection"
 rm -f "$XDG_STATE_HOME/mosey/hosts" "$HOME/.ssh/config"
 
+# The copy question (docs/spec/ui.md §7.4) [D: Dan, 2026-12-16, option
+# A]: moseygui with no terminal on stdin shows D7's question as a local
+# surface, with No and Yes. The host is a throwaway sshd on 127.0.0.1
+# whose PATH has no mosey, under the name nomosey. It shares the
+# harness's HOME, so the copy goes to the harness's ~/.local/bin, which
+# no other check uses, and goes at the end of each part. The harness
+# floats the question's window at a fixed place.
+#
+# First moseygui -new nomosey, with -F: No copies nothing and records
+# nothing, and moseygui ends with an error. Yes copies mosey, records
+# the host in upload-hosts, and the session's prompt shows. Then the
+# sessions list of -list: a click on the host asks. No copies nothing,
+# and the list does not open; a second click asks again, with a new
+# seq, and Yes copies mosey and the list shows. A click resolves the
+# host with the default config, so this part needs a system ssh_config
+# that resolves (as the rows of one host above).
+case $HOME in "$HARNESS_DIR"/*) ;; *) fail "HOME is not the harness's: $HOME" ;; esac
+[ ! -e "$HOME/.local/bin/mosey" ] || fail "the harness's ~/.local/bin/mosey is there before the copy"
+# The far PATH is one directory with a link to each program of this
+# PATH but mosey's own: a directory of PATH can hold mosey beside the
+# tools that the probe runs.
+farpath="$far/nomosey-bin"
+mkdir -p "$farpath"
+(
+  IFS=:
+  for d in $PATH; do
+    for f in "$d"/*; do
+      name=${f##*/}
+      case $name in mosey | moseygui) continue ;; esac
+      [ -f "$f" ] && [ -x "$f" ] && [ ! -e "$farpath/$name" ] && ln -s "$f" "$farpath/$name"
+    done
+  done
+) || true
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  port=$((20000 + RANDOM % 40000))
+  printf '%s\n' "Port $port" "ListenAddress 127.0.0.1" "HostKey $far/host" \
+    "PidFile $far/sshd.pid" "AuthorizedKeysFile $far/user.pub" \
+    "PasswordAuthentication no" "KbdInteractiveAuthentication no" \
+    "StrictModes no" "UsePAM no" "AllowAgentForwarding no" \
+    "AllowTcpForwarding no" "X11Forwarding no" \
+    "SetEnv HOME=$HOME XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR XDG_STATE_HOME=$XDG_STATE_HOME __NIXOS_SET_ENVIRONMENT_DONE=1 PATH=$farpath SHELL=$far/plainsh" \
+    >"$far/sshd_config"
+  "$sshd" -t -f "$far/sshd_config" || fail "sshd refuses the throwaway config"
+  "$sshd" -D -f "$far/sshd_config" -E "$far/sshd.log" &
+  sshdpid=$!
+  until listening || ! kill -0 "$sshdpid" 2>/dev/null; do sleep 0.05; done
+  listening && break
+  wait "$sshdpid" 2>/dev/null || true
+  sshdpid=""
+done
+[ -n "$sshdpid" ] || fail "the throwaway sshd did not listen"
+printf '[127.0.0.1]:%s %s\n' "$port" "$(cat "$far/host.pub")" >"$far/known_hosts"
+mkdir -p "$HOME/.ssh"
+printf '%s\n' "Host nomosey-$n" "  HostName 127.0.0.1" "  Port $port" "  User $USER" \
+  "  IdentityFile $far/user" "  IdentitiesOnly yes" "  IdentityAgent none" \
+  "  UserKnownHostsFile $far/known_hosts" "  GlobalKnownHostsFile /dev/null" \
+  "  StrictHostKeyChecking yes" >"$far/nomosey_config"
+cp "$far/nomosey_config" "$HOME/.ssh/config"
+uploads="$XDG_STATE_HOME/mosey/upload-hosts"
+# conswin FIELDS: the jq fields of the question's window of $gui.
+conswin() { swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(.pid? == $pid and .app_id? == "mosey.consent") | '"$1"; }
+consshown() { [ -n "$(conswin .id)" ]; }
+# ask ANSWER: wait for the question cid of $gui, and press ANSWER on it.
+ask() {
+  waitfor "the copy question" grep -q "keylog: consent shown id=$cid$" "$log"
+  waitfor "the question's own window" grep -q "keylog: surface shown id=$cid group=consent place=window mode=separate$" "$log"
+  waitfor "the question's window in sway" consshown
+  waitfor "the question's frame" grep -Eq "keylog: frame id=$cid hops=1 claims=0 kind=local colour=#[0-9a-f]{6} off=false$" "$log"
+  waitfor "the question's $1 button" grep -q "keylog: surface button id=$cid source=$1 rect=" "$log"
+  local cx cy x0 y0 x1 y1
+  read -r cx cy < <(conswin '"\(.rect.x) \(.rect.y)"')
+  read -r x0 y0 x1 y1 <<<"$(sed -n "s/.*keylog: surface button id=$cid source=$1 rect=\([0-9]*\),\([0-9]*\)-\([0-9]*\),\([0-9]*\)$/\1 \2 \3 \4/p" "$log" | tail -1)"
+  id=$cid
+  clicksurface $((cx + (x0 + x1) / 2)) $((cy + (y0 + y1) / 2)) grep -q "keylog: consent answer id=$cid answer=$1$" "$log"
+}
+# nothingcopied: no copy and no record after a no.
+nothingcopied() {
+  [ ! -e "$HOME/.local/bin/mosey" ] || fail "no copied mosey all the same"
+  if grep -qs "@127.0.0.1:$port$" "$uploads"; then fail "no recorded the host"; fi
+}
+# copied: the copy and the record after a yes.
+copied() {
+  [ -x "$HOME/.local/bin/mosey" ] || fail "yes copied no mosey"
+  grep -qx "$USER@127.0.0.1:$port" "$uploads" || fail "yes did not record the host: $(cat "$uploads" 2>/dev/null)"
+}
+log="$out/moseygui-consent-new.log"
+cid=18446744073709551550
+for answer in no yes; do
+  rm -f "$screen"
+  env MOSEYGUI_KEYLOG=1 MOSEYGUI_SCREEN="$screen" SHELL=/bin/sh \
+    "$bin/moseygui" -predict never -new -- -F "$far/nomosey_config" "nomosey-$n" </dev/null 2>"$log" &
+  gui=$!
+  ask "$answer"
+  if [ "$answer" = no ]; then
+    grim "$out/moseygui-consent.png"
+    status=0
+    wait "$gui" || status=$?
+    [ "$status" -ne 0 ] || fail "moseygui -new nomosey ended with status 0 after no"
+    grep -qF "not copying mosey to nomosey-$n" "$log" || fail "moseygui after no did not say why it ended"
+    nothingcopied
+  else
+    waitfor "the prompt of the session after yes" prompt
+    copied
+    grim "$out/moseygui-consent-yes.png"
+    waitfor "the session window's keys after the question" ready
+    wtype "exit" -k Return
+    status=0
+    wait "$gui" || status=$?
+    [ "$status" -eq 0 ] || fail "moseygui -new nomosey ended with status $status after yes"
+  fi
+done
+rm -f "$HOME/.local/bin/mosey" "$uploads"
+log="$out/moseygui-consent.log"
+env MOSEYGUI_KEYLOG=1 MOSEYGUI_SCREEN="$screen" SHELL=/bin/sh "$bin/moseygui" -list </dev/null 2>"$log" &
+gui=$!
+list=$gui
+waitfor "the hosts window in sway" hostsshown
+waitfor "the hosts list" grep -Eq 'keylog: hosts list hosts=[0-9]+ rows=[0-9]+$' "$log"
+if grep -qF "keylog: hosts list: nomosey-$n has a row of its own: " "$log"; then
+  echo "gui-smoke: the copy question of a sessions list not checked: $(grep -F "keylog: hosts list: nomosey-$n has a row of its own: " "$log" | sed 's/.*own: //')" >&2
+  answers=""
+else
+  answers="no yes"
+fi
+noroute() { grep -F "keylog: surface row id=$hostsid source=row context={\"host\":\"nomosey-$n\"} rect=" "$log" | tail -1 | sed -n 's/.* rect=\([0-9]*\),\([0-9]*\)-\([0-9]*\),\([0-9]*\)$/\1 \2 \3 \4/p'; }
+norow() { [ -n "$(noroute)" ]; }
+[ -z "$answers" ] || waitfor "the row of the host with no mosey" norow
+read -r hx hy < <(hostswin '"\(.rect.x) \(.rect.y)"')
+for answer in $answers; do
+  if [ "$answer" = no ]; then
+    sessid=18446744073709551614 cid=18446744073709551550
+  else
+    sessid=18446744073709551613 cid=18446744073709551549
+  fi
+  id=$hostsid
+  read -r x0 y0 x1 y1 <<<"$(noroute)"
+  clicksurface $((hx + (x0 + x1) / 2)) $((hy + (y0 + y1) / 2)) grep -q "keylog: sessions open host=nomosey-$n id=$sessid$" "$log"
+  ask "$answer"
+  if [ "$answer" = no ]; then
+    waitfor "the list's end after no" grep -q "keylog: sessions closed host=nomosey-$n id=$sessid$" "$log"
+    grep -q "sessions list of nomosey-$n closed: .*not copying mosey to nomosey-$n" "$log" ||
+      fail "the list after no ended with: $(grep "sessions list of nomosey-$n closed" "$log")"
+    nothingcopied
+  else
+    waitfor "the sessions list after yes" grep -q "keylog: surface shown id=$sessid group=sessions place=window mode=separate$" "$log"
+    copied
+    waitfor "the sessions window in sway after yes" sessshown
+    waitfor "the New session row after yes" grep -q "keylog: surface button id=$sessid source=new rect=" "$log"
+    grim "$out/moseygui-consent-list.png"
+  fi
+done
+swaymsg "[pid=$list app_id=^mosey\\.machines$] kill" >/dev/null
+gui=$$
+status=0
+wait "$list" || status=$?
+[ "$status" -eq 0 ] || fail "moseygui -list ended with status $status after the copy question"
+stopssh
+rm -f "$HOME/.ssh/config" "$HOME/.local/bin/mosey" "$uploads"
+
 # The UI's surfaces in separate mode (docs/spec/ui.md §11, §12, §13,
 # §16). With no layout file the built-in layout is separate: the window
 # shows only the terminal, and a surface of a group with no place gets a
@@ -1959,4 +2120,4 @@ rm -f "$XDG_CONFIG_HOME/mosey/theme.json"
 waitfor "the built-in theme after the file went" grep -q 'keylog: theme primary=#bd93f9$' "$log"
 finish
 
-echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, focus reports, OSC 52, bell, title bar, window buttons, program status, cursor blink, cursor shapes, new window, hand-up, new window through a jump host, -J, surfaces in combined and separate mode, the hosts list of -list, the layout and theme files' watch); screenshots in $out"
+echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, focus reports, OSC 52, bell, title bar, window buttons, program status, cursor blink, cursor shapes, new window, hand-up, new window through a jump host, -J, surfaces in combined and separate mode, the hosts list of -list, the copy question, the layout and theme files' watch); screenshots in $out"

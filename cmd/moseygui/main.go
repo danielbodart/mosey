@@ -37,6 +37,7 @@ import (
 
 	"github.com/danielbodart/mosey/internal/app"
 	"github.com/danielbodart/mosey/internal/gui/guienv"
+	"github.com/danielbodart/mosey/internal/terminal"
 	"github.com/danielbodart/mosey/internal/userenv"
 )
 
@@ -49,7 +50,7 @@ var version = "dev"
 // app.Main, which parse them.
 func main() {
 	environ, host := os.Environ(), readHost()
-	w := newWindow(guienv.Parse(userenv.New(environ)), host)
+	w := newWindow(guienv.Parse(userenv.New(environ)), host, terminal.IsTerminal(os.Stdin))
 	go func() {
 		status := app.Main(os.Args, environ, host, app.Options{Version: version, Frontend: w, Server: serverBinary(host.Executable)})
 		// Each sessions list sends END before the process exits, so its

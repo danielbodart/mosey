@@ -181,12 +181,20 @@ func (sw *surfaceWin) ended() {
 	p.mu.Lock()
 	user := !sw.closing && p.ui.wins[sw.seq] == sw
 	var list *sessionsList
+	asked := false
 	if user {
 		delete(p.ui.wins, sw.seq)
 		p.ui.hidden[sw.seq] = true
 		list = p.listBySeq(sw.seq)
+		// A closed question is a no, as an empty line on the terminal
+		// is (ui.md §7.4).
+		asked = p.answerConsent(sw.seq, "no")
 	}
 	p.mu.Unlock()
+	if asked {
+		keylogf("surface window closed id=%d: the copy question is answered no", sw.seq)
+		return
+	}
 	if list != nil {
 		// A sessions list's window that the user closes ends its
 		// connection: its seq goes when the connection ends, and a new
@@ -224,6 +232,9 @@ func (sw *surfaceWin) frame(gtx layout.Context) {
 		// The hosts list is local, not in the UI state; shownSurfaces
 		// shows no remote surface with its seq (ui.md §7.1).
 		s = p.ui.hostsList
+	} else if c := p.consentSurface(); c != nil && c.Seq == sw.seq {
+		// The copy question is local too (ui.md §7.4).
+		s = c
 	} else if l := p.listBySeq(sw.seq); l != nil {
 		// A sessions list, on its own connection, with its own path
 		// (ui.md §3.7, §7.1).
@@ -231,7 +242,7 @@ func (sw *surfaceWin) frame(gtx layout.Context) {
 	} else if p.ui.surfaces != nil {
 		s, _ = p.ui.surfaces.Get(sw.seq)
 	}
-	lay, local := p.ui.lay, p.ui.hostsList
+	lay, local, asked := p.ui.lay, p.ui.hostsList, p.consentSurface()
 	p.mu.Unlock()
 
 	size := gtx.Constraints.Max
@@ -256,7 +267,7 @@ func (sw *surfaceWin) frame(gtx layout.Context) {
 		sw.shaper = text.NewShaper(text.WithCollection(sw.faces))
 	}
 
-	facts := factsOf(path, s, s == local, sw.wd.focus.At() == sw.seq)
+	facts := factsOf(path, s, s == local || s == asked, sw.wd.focus.At() == sw.seq)
 	sw.frameLine = logFrame(sw.seq, facts, sw.frameLine)
 	if t := facts.Line(); t != sw.title {
 		sw.title = t
@@ -266,7 +277,7 @@ func (sw *surfaceWin) frame(gtx layout.Context) {
 		wd: &sw.wd, shaper: sw.shaper, mono: font.Font{Typeface: typeface},
 		// hosts names the hosts list, so that the frame it draws is
 		// this machine's, as the one that the key log has (factsOf).
-		f: &uiFrame{lay: lay, path: path, th: th, hosts: local}, press: p.pressed, titleBar: true,
+		f: &uiFrame{lay: lay, path: path, th: th, hosts: local, consent: asked}, press: p.pressed, titleBar: true,
 	}
 	gtx.Constraints.Min = image.Point{}
 	r.surface(gtx, s, "bar")

@@ -134,6 +134,7 @@ gui/filewatch                   (x/sys/unix)    -- "look again" at the layout an
 gui/whitebar                    (screen)        -- moseygui's white bar: R3's notice and a refused file's error (ui.md §11)
 gui/theme                       (screen)        -- the built-in theme, the theme file's parser, the map from component and variant to tokens (ui.md §7.2)
 gui/hosts                       (gui/frame, hostlist, sshconfig, ui/a2ui, ui/hop, ui/tlv) -- the hosts list, a local surface (ui.md §7.1)
+gui/consent                     (gui/frame, ui/a2ui, ui/hop) -- the copy question of D7 as a local surface, when moseygui has no terminal (ui.md §7.4)
 cmd/mosey                       (app)           -- the only reader of os.Args and os.Environ, with cmd/moseygui
 e2e                             (everything; tests only)
 ```

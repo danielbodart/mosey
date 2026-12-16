@@ -56,6 +56,11 @@ type TTY struct {
 	done    chan struct{}
 }
 
+// IsTerminal says whether f is a terminal. A main asks it once, as a
+// fact about its process: moseygui puts the copy question on its stdin
+// only when that is a terminal (docs/spec/ui.md §7.4).
+func IsTerminal(f *os.File) bool { return term.IsTerminal(int(f.Fd())) }
+
 // Open takes in and out, which must both be terminals, and starts watching
 // for size changes. It leaves the mode alone: Raw is a separate step.
 func Open(in, out *os.File) (*TTY, error) {

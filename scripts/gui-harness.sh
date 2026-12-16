@@ -107,15 +107,17 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# The windows of moseygui -list (app_ids mosey.machines and
-# mosey.sessions, docs/spec/ui.md §7.1, §11). A user places them with
+# The windows of moseygui -list and of the copy question (app_ids
+# mosey.machines, mosey.sessions and mosey.consent, docs/spec/ui.md
+# §7.1, §7.4, §11). A user places them with
 # window manager rules on their app_ids, and the harness does too: each
 # floats at a fixed place, so a window that opens or closes does not
 # move it under a click (scripts/gui-smoke.sh).
 printf '%s\n' 'output HEADLESS-1 resolution 1280x800' 'default_border none' \
   'xwayland disable' \
   'for_window [app_id="^mosey\.machines$"] floating enable, move position 0 0' \
-  'for_window [app_id="^mosey\.sessions$"] floating enable, move position 400 0' >"$dir/sway.cfg"
+  'for_window [app_id="^mosey\.sessions$"] floating enable, move position 400 0' \
+  'for_window [app_id="^mosey\.consent$"] floating enable, move position 800 0' >"$dir/sway.cfg"
 "${harness_env[@]}" WLR_BACKENDS=headless WLR_RENDERER=pixman \
   WLR_LIBINPUT_NO_DEVICES=1 sway -c "$dir/sway.cfg" >"$dir/sway.log" 2>&1 &
 swaypid=$!

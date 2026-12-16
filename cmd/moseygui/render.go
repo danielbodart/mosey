@@ -364,6 +364,12 @@ func (w *window) pressed(seq uint64, n *uiview.Node) {
 		}
 		return
 	}
+	if w.pressConsent(seq, n.Action) {
+		// A press on the copy question answers it, here: moseygui made
+		// it, and no owner gets it (ui.md §7.4).
+		keylogf("consent press id=%d source=%s action=%s", seq, n.ID, n.Action.Name)
+		return
+	}
 	if w.pressList(seq, n.Action, n.ID) {
 		// A press on a sessions list goes to that list's connection, not
 		// the session's (ui.md §7.1).
@@ -500,7 +506,7 @@ func (r *renderer) surface(gtx layout.Context, s *a2ui.Surface, shape string) la
 		}
 	}()
 
-	facts := factsOf(r.f.pathOf(s), s, s == r.f.hosts, d.focus.At() == s.Seq)
+	facts := factsOf(r.f.pathOf(s), s, r.f.local(s), d.focus.At() == s.Seq)
 	root := d.tree(s, r.f.lay)
 	var parts []layout.Widget
 	if !facts.Off {

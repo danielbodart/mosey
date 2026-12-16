@@ -129,6 +129,26 @@ func hostsFrontend(c cli, f Frontend) (HostsFrontend, error) {
 	return hf, nil
 }
 
+// Asker is a Frontend that puts D7's copy question itself (bootstrap.md
+// §4.7.5), in place of a line on stderr and stdin: moseygui, which may
+// have no terminal (ui.md §7.4) [D: Dan, 2026-12-16, option A]. Its
+// answer is the line that the user would type, so the client records a
+// yes as it does for the terminal's.
+type Asker interface {
+	Frontend
+	Ask(question string) (string, error)
+}
+
+// askOf is how the client asks D7's question with the frontend f.
+func askOf(f Frontend) func(question string) (string, error) {
+	if a, ok := f.(Asker); ok {
+		return a.Ask
+	}
+	// The terminal is still cooked when D7 asks (bootstrap.md §4.7.5),
+	// and Open has made sure stdin is one.
+	return client.AskLine(os.Stdin, os.Stderr)
+}
+
 // usageOf is the -h text for the frontend f.
 func usageOf(f Frontend) string {
 	if _, ok := f.(HostsFrontend); ok {
@@ -603,9 +623,7 @@ func runClient(o Options, self startup.Process, args []string, e userenv.Environ
 		Upload:       c.upload,
 		Predict:      c.predict,
 		CloseIfIdle:  closeIfIdle,
-		// The terminal is still cooked when D7 asks (bootstrap.md
-		// §4.7.5), and Open has made sure stdin is one.
-		Ask: client.AskLine(os.Stdin, os.Stderr),
+		Ask:          askOf(o.Frontend),
 	})
 	closeTerminal(tty)
 	if err != nil && !errors.Is(err, context.Canceled) {

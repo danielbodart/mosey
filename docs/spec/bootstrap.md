@@ -1150,6 +1150,10 @@ file (§4.7.7). The answer is one line read from the terminal, at most
 destination as typed, its version, the platform mapped through §4.7.3),
 never a remote string.
 
+moseygui with no terminal on stdin shows the same question as a local
+surface with No and Yes (`ui.md` §7.4) [D: Dan, 2026-12-16, option A].
+Yes gives the line `yes`, so the host is remembered as above.
+
 **The first time** is per `user@hostname:port`, as the config resolved them
 (§3; `user`, `hostname` and `port`). Thus an alias and its target are one
 host, and two accounts on one host are two. It is not per version. A

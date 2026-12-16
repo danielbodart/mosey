@@ -1318,7 +1318,7 @@ machine, not from a far side.
   A host with no mosey gets D7's copy as `mosey DEST` does
   (`bootstrap.md` §4.7.1): the same probe, consent and upload
   [D: Dan, 2026-12-14]. moseygui asks the question as `moseygui DEST`
-  does: on stderr, with the answer from stdin. It dials with a
+  does: on the terminal, or with no terminal as a surface (§7.4). It dials with a
   hello of `ui` alone, and runs the UI's SSP endpoint with the painter.
   A press goes out on the UI event stream, under the bound of §6.
   When the connection fails, the list goes, and the log says why. A
@@ -1544,6 +1544,61 @@ written again. The rules of the tree:
   call: the event loop must not stop for the network].
 - **The layout's own `Button`s** get the local actions of §12 in step
   23 (e). Until then a press on one does nothing and is logged.
+
+### 7.4 The copy question
+
+This is Dan's option A of 2026-12-16 [D: Dan, 2026-12-16, option A].
+D7 asks before it copies mosey to a host for the first time
+(`bootstrap.md` §4.7.5). `mosey` asks on the terminal. moseygui that a
+desktop starts has no terminal: an answer from an empty stdin is no,
+so a first start on a new host failed.
+
+- **When.** moseygui asks on its terminal when its stdin is one: on
+  stderr, with the answer from stdin, as `mosey` does. Else it shows
+  the question as a surface. main reads the fact once
+  (`terminal.IsTerminal`). It is the same for `moseygui HOST`,
+  `moseygui -new HOST` and the copy of a sessions list (§7.1). The
+  client takes the question from the frontend (`app.Asker`).
+- **The surface** (`internal/gui/consent`) is local, as the hosts
+  list is (§7.1). moseygui makes it, and knows it by its own pointer,
+  so no remote owner can make it or change it. Its one hop is this
+  machine, so its frame has the local colour. Its template passes the
+  socket's checks, and the whole surface the client's.
+- **The facts** are those of the terminal's question, which the client
+  makes from its own values, never the far side's: the host, the build
+  or the download, its size, and where it goes. The surface shows the
+  question's text without "mosey: " and " [y/N] ", which are for a
+  terminal.
+- **The form** is a `Column`: the text, then a `Row` (`end`) with the
+  `Button`s No (action `no`) and Yes (action `yes`, variant `primary`)
+  [D: Claude, 2026-12-16, Dan's standing call: the order of GNOME's own
+  dialogs]. It has no `mosey_keys` [D: Claude, 2026-12-16, Dan's
+  standing call: a key that the user typed for the terminal must never
+  say yes].
+- **The answer.** Yes gives the line `yes`, and the client takes it as
+  the terminal's yes: it records the host in `upload-hosts` with the
+  same code. No gives `no`: the client does not copy, and that start
+  fails as for a no on the terminal. A close of the question's window
+  is no, as an empty line is. When the window's lists end (the close of
+  the hosts window or the session's window), the question gets no.
+  Nothing else answers: there is no time limit, and nothing says yes
+  but a press on Yes. The first answer counts.
+- **Placement.** Its group is `consent` and its label `copy`, so in `separate` its window
+  has the app_id `mosey.consent`, for window manager rules, and in
+  `combined` it goes where the layout places `consent`, or to the
+  default place (§11). With `-list` it has a window of its own.
+- **Focus and the click delay** are those of any surface (§11, §12).
+  A press in the `UIClickDelay` after it appears or moves does nothing,
+  so a click meant for the window below it cannot say yes.
+- **One at a time.** Lists that open at once ask one after the other
+  (one lock for the terminal and the surface). Each question has a seq
+  of its own, below the sessions lists' (§7.1), so its click delay
+  starts again. One moseygui asks at most 64 times in its life, and
+  then the start fails with an error that says so [D: Claude,
+  2026-12-16, Dan's standing call: far more first copies than one
+  window makes; a seq is never given twice].
+- **No change** to a wire format, a protocol number or the trust model:
+  the answer goes through the client's existing consent code.
 
 ## 8. Provenance: the hop chain (G20 item 4)
 
@@ -2336,6 +2391,14 @@ Each test name says what is true.
   session window; a HOST with `-list` is a usage error; the close of
   the hosts window ends the process and its sessions lists (the GUI
   harness, `app`'s `TestListShowsTheHostsListOnlyInAFrontendWithOneAndWithNoHost`).
+- The copy question (§7.4): `gui/consent`'s tests: the text keeps the
+  facts of both forms of the terminal's question, the surface is local
+  and passes the client's checks, No comes before Yes, only Yes gives
+  `yes`, and the first answer counts; `app`'s
+  `TestAFrontendThatAsksGetsTheCopyQuestion`. The GUI harness: a host
+  of a throwaway sshd with no mosey on its PATH; a press on No copies
+  nothing and the list does not open; a press on Yes copies mosey,
+  records the host, and the list shows.
 - `gui/layout`: a surface's window has the app_id `mosey.` and its
   clean group, and a group with no safe byte gives `mosey.surface`
   (§11). `FuzzAppID` checks it for any group.

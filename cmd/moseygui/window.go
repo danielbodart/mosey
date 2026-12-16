@@ -142,6 +142,9 @@ type window struct {
 	// host is what main read about this machine and this process: the
 	// name that SetRemote makes here, and the file a new window runs.
 	host userenv.Host
+	// stdinTerminal says that stdin is a terminal, so the copy question
+	// is put there (consent.go, ui.md §7.4).
+	stdinTerminal bool
 	// active is the time of the last key, paste, new output or focus:
 	// the cursor's blink starts again from it (internal/gui/blink).
 	active time.Time
@@ -170,19 +173,22 @@ var (
 func (w *window) Colors() screen.Colors { return w.th().Reported() }
 
 // newWindow is the window, with what moseygui took from the environment
-// its main read. The harness settings are package-wide (keylog and
+// its main read, and whether its stdin is a terminal. The harness settings are package-wide (keylog and
 // screenFile), set here once, before anything logs or draws.
-func newWindow(g guienv.Env, h userenv.Host) *window {
+func newWindow(g guienv.Env, h userenv.Host, stdinTerminal bool) *window {
 	keylog, screenFile = g.Keylog, g.Screen
 	w := &window{
-		env:     g,
-		host:    h,
-		keys:    keys.NewQueue(),
-		resized: make(chan struct{}, 1),
-		sized:   make(chan struct{}),
-		bar:     newBarState(),
-		desk:    desktop.Default(),
-		uiDraw:  newUIDraw(),
+		env:  g,
+		host: h,
+		// stdinTerminal is a fact that main read: the copy question
+		// goes to the terminal only when there is one (consent.go).
+		stdinTerminal: stdinTerminal,
+		keys:          keys.NewQueue(),
+		resized:       make(chan struct{}, 1),
+		sized:         make(chan struct{}),
+		bar:           newBarState(),
+		desk:          desktop.Default(),
+		uiDraw:        newUIDraw(),
 	}
 	w.ui.lay, w.ui.layoutErr = loadLayout(g.Dirs.Config, uilayout.Builtin(uilayout.Separate))
 	// Before the client asks for Colors: the colours that it reports are
