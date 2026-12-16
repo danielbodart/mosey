@@ -337,6 +337,10 @@ func connect(ctx context.Context, o Options, route *route, colors screen.Colors,
 		// cooked.
 		fmt.Fprintf(o.Stderr, "mosey: session %s was already running, so the command was not run\n", line.Name)
 	}
+	// The host's MoseyForwardUI says whether the hello offers ui (ui.md
+	// §3.4, ssh.md §3.11) [D: Dan, 2026-12-16, step 26 (3)].
+	host, _ := sshconfig.DestinationHost(o.SSH.Destination)
+	surfaces := surfacesFor(o.Surfaces, cfg, host, o.Log)
 	ok = true
 	return &Session{
 		Conn:         pc,
@@ -345,7 +349,7 @@ func connect(ctx context.Context, o Options, route *route, colors screen.Colors,
 		Key:          key,
 		Terminal:     o.Terminal,
 		Painter:      o.Painter,
-		Surfaces:     o.Surfaces,
+		Surfaces:     surfaces,
 		Log:          o.Log,
 		Capabilities: caps,
 		Agent:        b.forward,

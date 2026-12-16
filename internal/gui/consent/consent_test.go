@@ -126,3 +126,47 @@ func TestTheFirstAnswerCounts(t *testing.T) {
 		t.Fatalf("the answer is %q; want the first, no", a)
 	}
 }
+
+// The UI grant (ui.md §3.4, step 26 (3), (6)): the host as typed, the
+// origin cleaned as a hop name, Refuse then Allow, and Escape refuses.
+func TestTheGrantAsksForTheHostOrItsOriginWithRefuseThenAllow(t *testing.T) {
+	for in, want := range map[[2]string]string{
+		{"blade", ""}:             "blade wants to show a window.",
+		{"blade", "work"}:         "work on blade wants to show a window.",
+		{"blade", "w\u202eork›x"}: "workx on blade wants to show a window.",
+		{"blade", "\u202e"}:       frame.Unnamed + " on blade wants to show a window.",
+	} {
+		if got := GrantText(in[0], in[1]); got != want {
+			t.Errorf("GrantText%q = %q, want %q", in, got, want)
+		}
+	}
+	q, err := NewGrant(9, "blade", "work", "dan-desktop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := q.Surface
+	if s.Group != Group || s.Label != "windows" {
+		t.Fatalf("group %q label %q", s.Group, s.Label)
+	}
+	text, labels, actions := buttons(t, s)
+	if text != "work on blade wants to show a window." {
+		t.Errorf("the text is %q", text)
+	}
+	if strings.Join(labels, ",") != "Refuse,Allow" || strings.Join(actions, ",") != Refuse+","+Allow {
+		t.Errorf("the buttons are %q with %q", labels, actions)
+	}
+	if len(s.Keys) != 1 || s.Keys[0].Key != "Escape" || GrantAnswer(a2ui.ActionEvent{Name: s.Keys[0].Action.Name}) != Refuse {
+		t.Errorf("the keys are %+v", s.Keys)
+	}
+	for name, want := range map[string]string{Allow: Allow, Refuse: Refuse, "": Refuse, "yes": Refuse} {
+		if got := GrantAnswer(a2ui.ActionEvent{Name: name}); got != want {
+			t.Errorf("a press of %q answers %q", name, got)
+		}
+	}
+	// A close refuses, and the first answer counts.
+	q.No()
+	q.Press(a2ui.ActionEvent{Name: Allow})
+	if a := q.Wait(); a != Refuse {
+		t.Fatalf("the answer is %q", a)
+	}
+}

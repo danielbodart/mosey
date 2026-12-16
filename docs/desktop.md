@@ -15,6 +15,34 @@ terminal. This page tells you what each feature needs.
 | Tab mark: container              | A VTE terminal that reads `vte.container.*`          |
 | Sessions in GNOME search         | GNOME Shell and the search provider                  |
 
+## Windows from a host (moseygui)
+
+moseygui can show windows that programs on a host make, for example a
+question or a list. This is off by default. Turn it on for each host in
+`~/.ssh/config`:
+
+```
+IgnoreUnknown Mosey*
+
+Host blade
+  MoseyForwardUI ask
+
+Host dan-desktop dan-laptop
+  MoseyForwardUI allow
+```
+
+- Put `IgnoreUnknown Mosey*` at the top of the file. Without it,
+  OpenSSH stops at the `Mosey` keywords. mosey reads them all the same.
+- `allow`: the host shows its windows. Use it for your own machines.
+- `ask`: moseygui asks you when the host first tries to show a window,
+  for example "blade wants to show a window". Allow or Refuse holds for
+  that connection only.
+- `refuse` (the default): the host shows no windows.
+
+A window from a container on the host names the container, for example
+"work on blade wants to show a window". The grant of the host covers its
+containers.
+
 ## Each window is a session
 
 Set your terminal to run this command in place of your shell:

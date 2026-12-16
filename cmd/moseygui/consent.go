@@ -17,8 +17,14 @@ import (
 // time. With a terminal on stdin, moseygui asks there, as mosey does.
 // With none, as from a desktop, it shows the question as a local
 // surface that it makes itself, in the group consent, with No and Yes.
+// The UI grant of MoseyForwardUI ask (ui.md §3.4) is the same kind of
+// local question, with Refuse and Allow, and shares its seqs and its
+// lock.
 
-var _ app.Asker = (*window)(nil)
+var (
+	_ app.Asker      = (*window)(nil)
+	_ client.UIAsker = (*window)(nil)
+)
 
 const (
 	// maxQuestions is how many copy questions one moseygui shows in its
@@ -49,14 +55,36 @@ func (w *window) Ask(q string) (string, error) {
 	if w.stdinTerminal {
 		return client.AskLine(os.Stdin, os.Stderr)(q)
 	}
-	return w.askOnSurface(q)
+	return w.askOnSurface(func(seq uint64) (*consent.Question, error) { return consent.New(seq, q, w.host.Name) })
 }
 
-// askOnSurface shows the question q as a surface, and waits for its
-// answer: a press on Yes or No, the close of its window (no), or the end
-// of the window's lists (no). There is no time limit, and nothing but a
-// press on Yes says yes.
-func (w *window) askOnSurface(q string) (string, error) {
+// AskUI is the UI grant of MoseyForwardUI ask (client.UIAsker, ui.md
+// §3.4): "HOST wants to show a window", with Refuse and Allow, for this
+// connection only. It is moseygui's own local question, as the copy
+// question is: galley's services API asks it when galley is there,
+// which needs a change in galley first (the plan's step 26) [D: Dan,
+// 2026-12-16, step 26 (4)]. It always shows on a surface: the session's
+// window is open when a host first tries to show one, and the question
+// is about that window [D: Claude, 2026-12-16]. Anything but a press on
+// Allow refuses.
+func (w *window) AskUI(host, origin string) bool {
+	askMu.Lock()
+	defer askMu.Unlock()
+	a, err := w.askOnSurface(func(seq uint64) (*consent.Question, error) {
+		return consent.NewGrant(seq, host, origin, w.host.Name)
+	})
+	if err != nil {
+		uilogf("the UI grant for %s is refused: %v", host, err)
+		return false
+	}
+	return a == consent.Allow
+}
+
+// askOnSurface shows the question that newQuestion gives as a surface, and
+// waits for its answer: a press on one of its buttons or a key of its
+// own, the close of its window (no), or the end of the window's lists
+// (no). There is no time limit.
+func (w *window) askOnSurface(newQuestion func(seq uint64) (*consent.Question, error)) (string, error) {
 	w.mu.Lock()
 	switch {
 	case w.ui.asksEnded:
@@ -71,7 +99,7 @@ func (w *window) askOnSurface(q string) (string, error) {
 		return "", fmt.Errorf("moseygui has asked %d times; start it again to ask again", maxQuestions)
 	}
 	seq := consentSeqTop - uint64(w.ui.questions)
-	c, err := consent.New(seq, q, w.host.Name)
+	c, err := newQuestion(seq)
 	if err != nil {
 		w.mu.Unlock()
 		return "", err
@@ -94,15 +122,19 @@ func (w *window) askOnSurface(q string) (string, error) {
 	return a, nil
 }
 
-// answerConsent gives the answer a to the question with seq, and says
-// whether seq is the question's. A second answer is dropped: the first
-// one counts. The caller holds w.mu.
-func (w *window) answerConsent(seq uint64, a string) bool {
+// answerConsent gives the question with seq the answer of ev, or of a
+// close when ev is nil, and says whether seq is the question's. A second
+// answer is dropped: the first one counts. The caller holds w.mu.
+func (w *window) answerConsent(seq uint64, ev *a2ui.ActionEvent) bool {
 	c := w.ui.consent
 	if c == nil || c.Surface.Seq != seq {
 		return seq >= consentSeqBottom && seq <= consentSeqTop
 	}
-	c.Give(a)
+	if ev == nil {
+		c.No()
+	} else {
+		c.Press(*ev)
+	}
 	return true
 }
 
@@ -111,7 +143,7 @@ func (w *window) answerConsent(seq uint64, a string) bool {
 func (w *window) pressConsent(seq uint64, ev a2ui.ActionEvent) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.answerConsent(seq, consent.Answer(ev))
+	return w.answerConsent(seq, &ev)
 }
 
 // endQuestions answers no to the question that shows, and to each one
@@ -121,7 +153,7 @@ func (w *window) endQuestions() {
 	defer w.mu.Unlock()
 	w.ui.asksEnded = true
 	if c := w.ui.consent; c != nil {
-		c.Give("no")
+		c.No()
 	}
 }
 

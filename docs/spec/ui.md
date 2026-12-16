@@ -223,6 +223,50 @@ stay outside it.
   (`transport.md` §3.6, D15).
 - **A client offers `ui` only if it has a renderer** [G20 (10)].
   moseygui does. The plain `mosey` never does (§9).
+- **UI forwarding is an opt-in for each connection** [D: Dan,
+  2026-12-16, step 26]. moseygui offers `ui` only when the host's
+  `MoseyForwardUI` is `allow` or `ask` (`ssh.md` §3.11). The default is
+  `refuse`: the hello then has no `ui`, and the host shows no window.
+  `allow` is the lasting grant, as `ForwardAgent yes` is, and it is no
+  weaker than ssh with X11 forwarding. A host's grant covers its
+  origins (§14) [D: Dan, 2026-12-16, step 26 (6)]: which container gets
+  a socket stays the host tool's decision (chase, frisket).
+- **`ask`.** moseygui offers `ui`, but it draws no surface of that
+  connection until the user answers a local question. The question
+  comes when the host first tries to show a surface: "blade wants to
+  show a window.", or "work on blade wants to show a window." when the
+  first surface comes from the origin `work` [D: Dan, 2026-12-16, step
+  26 (3), (6)]. The host is the destination as the user typed it. The
+  origin is the first measured container hop of that surface (§14.3),
+  cleaned as the frame cleans a hop name (§13). The answers are Allow
+  and Refuse, for this connection only. There is no "always":
+  `MoseyForwardUI allow` is the lasting grant. After Allow, the newest
+  UI state shows, and every later one. After Refuse, or a close of the
+  question, the connection's surfaces are dropped, and the question does
+  not come again on that connection. The answer holds for R3's new
+  links too: they are one connection to the user [D: Claude,
+  2026-12-16].
+- **Who asks** (PLAN D16, D17) [D: Dan, 2026-12-16, step 26 (4)]. The
+  grant of the UI is a local trust decision, so the local galley asks
+  it, through galley's services API, when galley is there. That path
+  needs a change in galley first (the plan's step 26), so this release
+  has only moseygui's own question. It is a local surface, as the copy
+  question is (§7.4): the group `consent`, the label `windows`, the
+  `Button`s Refuse (action `refuse`) and Allow (action `allow`,
+  variant `primary`), and `mosey_keys` with `Escape` to `refuse`.
+  `Enter` is not bound, so no button is the default: a question that a
+  remote host starts must not take a stray `Enter` that the user typed
+  for the terminal [D: Claude, 2026-12-16]. It always shows on a
+  surface, also when stdin is a terminal: it is about the session's
+  window, which is open [D: Claude, 2026-12-16]. It shares the copy
+  question's lock and seqs (§7.4).
+- **Exceptions.** The sessions list's connection (`!attach=sessions`,
+  §3.7, §7.1) is mosey's own, so it offers `ui` with no grant. A
+  hand-up's pushed session offers no `ui` (`jump.md` §14). A local
+  session (`mosey localhost`, `bootstrap.md` §2.2) reads no ssh config
+  and runs this user's programs on this machine, so it is `allow` [D:
+  Claude, 2026-12-16]. A command-line flag for one connection is not
+  decided; `-o MoseyForwardUI` is refused (`ssh.md` §3.11).
 - The server answers with the intersection, as for every channel type.
   A server hello that names `ui` to a client that did not offer it
   fails Dial (`transport.md` §3.6).
@@ -1720,11 +1764,16 @@ A hop is a record of the create record's `hops` list:
 ## 9. Clients (G20 item 10)
 
 - A client offers the channel type `ui` only if it has a renderer
-  [G20 (10)]. moseygui does. The plain `mosey` never does (§3.4).
+  [G20 (10)], and only to a host whose `MoseyForwardUI` is `allow` or
+  `ask` (§3.4). moseygui has one. The plain `mosey` never offers `ui`.
 - The frontend says so: `app.Frontend` gets an optional
   `client.SurfacePainter` with `Surfaces(*a2ui.Surfaces)` and an
   `Actions() <-chan a2ui.ActionEvent`. The client offers `ui` only when
-  the frontend has one. (`a2ui.Action` is a `Button`'s action as the
+  the frontend has one. For `ask`, the painter must also be a
+  `client.UIAsker`, with `AskUI(host, origin string) bool`: the client
+  puts a grant in front of it (`client.uiGrant`), which shows nothing
+  until AskUI says Allow. A painter that cannot ask gets no `ui` for
+  `ask`. (`a2ui.Action` is a `Button`'s action as the
   owner wrote it; an `ActionEvent` is one press, resolved, §6.)
 - A frontend that has one is an `app.SurfaceFrontend`: a `Frontend`
   with the method `SurfacePainter()`. The terminal mosey was started
@@ -1916,8 +1965,9 @@ the `description` of `Button.action` and `List.children` in
   no close. The user closes it as any window, with the window manager's
   key or menu: moseygui draws no close button in the frame [D: Claude,
   2026-12-13, Dan's standing call: the frame holds only facts (§13)].
-- **Showing a remote surface needs no prompt** [G20 (9)]. A new surface
-  never takes the keyboard focus (§12).
+- **Showing a remote surface needs no prompt** [G20 (9)] beyond the
+  host's grant (§3.4). A new surface never takes the keyboard focus
+  (§12).
 - **No click on a moving target.** Surfaces of different owners stack
   in one place. So an owner can delete or create a surface and move
   another owner's button, for example a session in a sessions list,

@@ -41,12 +41,14 @@ func TestLocalhostRunsTheServerHereWithNoSSH(t *testing.T) {
 // Resolve reads no ssh config locally: the only thing the rest of the
 // bootstrap needs from a config is §7.2's fallback host, which is
 // loopback.
-func TestALocalResolveNeedsNoSSHAndNamesLoopback(t *testing.T) {
+// A local session's programs are this user's on this machine, so it
+// allows the UI (ui.md §3.4).
+func TestALocalResolveNeedsNoSSHAndNamesLoopbackAndAllowsTheUI(t *testing.T) {
 	c, err := SSH{Destination: "LOCALHOST"}.Resolve(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(c, sshconfig.Resolved{HostName: "127.0.0.1"}) {
+	if !reflect.DeepEqual(c, sshconfig.Resolved{HostName: "127.0.0.1", ForwardUI: sshconfig.ForwardUIAllow}) {
 		t.Errorf("%v", c)
 	}
 }

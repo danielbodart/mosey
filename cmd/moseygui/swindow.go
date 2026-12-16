@@ -188,11 +188,11 @@ func (sw *surfaceWin) ended() {
 		list = p.listBySeq(sw.seq)
 		// A closed question is a no, as an empty line on the terminal
 		// is (ui.md §7.4).
-		asked = p.answerConsent(sw.seq, "no")
+		asked = p.answerConsent(sw.seq, nil)
 	}
 	p.mu.Unlock()
 	if asked {
-		keylogf("surface window closed id=%d: the copy question is answered no", sw.seq)
+		keylogf("surface window closed id=%d: the question is answered no", sw.seq)
 		return
 	}
 	if list != nil {
