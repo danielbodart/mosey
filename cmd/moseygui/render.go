@@ -20,7 +20,6 @@ import (
 
 	"github.com/danielbodart/mosey/internal/gui/frame"
 	"github.com/danielbodart/mosey/internal/gui/hosts"
-	uilayout "github.com/danielbodart/mosey/internal/gui/layout"
 	"github.com/danielbodart/mosey/internal/gui/theme"
 	uiview "github.com/danielbodart/mosey/internal/gui/view"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
@@ -339,9 +338,7 @@ func (r *renderer) inset(gtx layout.Context, w layout.Widget) layout.Dimensions 
 // button draws a Button and sends its action when it is clicked. Its
 // Clickable takes no keyboard focus: the terminal asks for the focus in
 // every frame (input.go), so after a press the keys still go where they
-// went before it (ui.md §12). A click whose press came in the surface's
-// UIClickDelay does nothing (ui.md §11): surface judged the press before
-// it drew this button.
+// went before it (ui.md §12).
 func (r *renderer) button(gtx layout.Context, seq uint64, n *uiview.Node) layout.Dimensions {
 	k := nodeKey{seq, n.Key}
 	d := r.wd
@@ -353,10 +350,6 @@ func (r *renderer) button(gtx layout.Context, seq uint64, n *uiview.Node) layout
 	}
 	for c.Clicked(gtx) {
 		r.hit = true
-		if seq != 0 && !d.focus.Clicked(seq) {
-			uilogf("surface click id=%d source=%s ignored: its press came in the click delay", seq, n.ID)
-			continue
-		}
 		r.press(seq, n)
 	}
 	if c.Pressed() {
@@ -642,9 +635,9 @@ func (r *renderer) place(gtx layout.Context, n *uiview.Node) layout.Dimensions {
 // says why (ui.md §4.2).
 func (r *renderer) surface(gtx layout.Context, s *a2ui.Surface, shape string) layout.Dimensions {
 	d := r.wd
-	// The presses on the surface are judged before its buttons draw, so
-	// that a click whose press came in the click delay is known to them,
-	// also when the press and the release come in one frame (ui.md §11).
+	// The presses on the surface are judged before its buttons draw: a
+	// press that counted and was on no Button takes the focus, at the end
+	// (ui.md §12).
 	tag := d.tag(s.Seq)
 	counted := false
 	for {
@@ -657,10 +650,8 @@ func (r *renderer) surface(gtx layout.Context, s *a2ui.Surface, shape string) la
 		if e, ok := ev.(pointer.Event); !ok || e.Kind != pointer.Press {
 			continue
 		}
-		if d.focus.Press(s.Seq, gtx.Now) {
+		if d.focus.Press(s.Seq) {
 			counted = true
-		} else {
-			uilogf("surface press id=%d ignored: in the click delay of %v after it appeared or moved", s.Seq, uilayout.ClickDelay)
 		}
 	}
 	// The surface takes the presses in all of its space. Its buttons'
@@ -706,7 +697,7 @@ func (r *renderer) surface(gtx layout.Context, s *a2ui.Surface, shape string) la
 	size := image.Pt(gtx.Constraints.Max.X, max(min(y, gtx.Constraints.Max.Y), gtx.Constraints.Min.Y))
 	paint.FillShape(gtx.Ops, r.f.th.SurfaceContainer, clip.Rect{Max: size}.Op())
 	call.Add(gtx.Ops)
-	// Where it was drawn starts its click delay again when it changes
+	// The focus learns from it that this frame drew the surface
 	// (uiDraw.endFrame).
 	r.placed = append(r.placed, placedAt{surface: true, key: nodeKey{seq: s.Seq}, rect: image.Rectangle{Max: size}})
 	return layout.Dimensions{Size: size}

@@ -2,11 +2,9 @@ package layout
 
 import (
 	"errors"
-	"image"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
 )
@@ -135,9 +133,9 @@ func TestASurfaceCannotBindAKeyThatTheLayoutUses(t *testing.T) {
 	if len(keep) != 1 || keep[0].Key != "Ctrl+R" {
 		t.Errorf("kept %+v", keep)
 	}
-	// In a surface's own window the local actions do not act, but the
-	// surface still cannot have the key.
-	if d, a := l.Route("Ctrl+Tab", s, false); d != ToNothing {
+	// A surface's own window acts on the layout's keys too (step 26
+	// (5)), so the surface cannot have the key there either.
+	if d, a := l.Route("Ctrl+Tab", s, false); d != ToLocal || a.Name != ActFocusNext {
 		t.Errorf("a layout key in a surface's own window goes to %v %q", d, a.Name)
 	}
 	if d, a := l.Route("Ctrl+R", s, false); d != ToSurface || a.Name != "refresh" {
@@ -193,12 +191,11 @@ func TestABindingOfShiftWithACharacterThatHoldsItIsUnreachableAndTheLayoutRefuse
 
 // ui.md §12: focusNext goes from the terminal through each surface in the
 // order that the last frame drew them, and round to the terminal again;
-// focusPrevious goes the other way. It needs no click delay.
+// focusPrevious goes the other way.
 func TestFocusNextGoesThroughTheTerminalAndEachSurfaceInDrawingOrder(t *testing.T) {
 	var f Focus
-	now := time.Unix(100, 0)
 	for _, seq := range []uint64{5, 2, 8} {
-		f.Show(seq, image.Rect(0, 0, 1, 1), now)
+		f.Show(seq)
 	}
 	f.EndFrame()
 	var got []uint64
@@ -232,11 +229,10 @@ func TestFocusNextWithNoSurfaceLeavesTheFocusWithTheTerminal(t *testing.T) {
 // A surface that went is no stop: the cycle is the last frame's.
 func TestFocusNextSkipsASurfaceThatWent(t *testing.T) {
 	var f Focus
-	now := time.Unix(100, 0)
-	f.Show(1, image.Rect(0, 0, 1, 1), now)
-	f.Show(2, image.Rect(0, 1, 1, 2), now)
+	f.Show(1)
+	f.Show(2)
 	f.EndFrame()
-	f.Show(2, image.Rect(0, 1, 1, 2), now)
+	f.Show(2)
 	f.EndFrame()
 	f.Cycle(false)
 	if f.At() != 2 {

@@ -2,8 +2,8 @@
 // (docs/spec/ui.md §7.1): one Button for each host of hostlist.List, in
 // the group `machines`.
 //
-// It is a surface like any other, so the renderer, the placement, the
-// focus and the click delay treat it as they treat a remote one. Its
+// It is a surface like any other, so the renderer, the placement and
+// the focus treat it as they treat a remote one. Its
 // template is made with the socket's own checks (a2ui.CheckJSONLine,
 // Remote scope), and the whole surface, with its rows, then passes the
 // client's checks (a2ui.Surfaces.With). So it holds nothing that a

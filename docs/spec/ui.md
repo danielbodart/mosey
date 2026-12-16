@@ -1674,13 +1674,10 @@ so a first start on a new host failed.
   has the app_id `mosey.consent`, for window manager rules, and in
   `combined` it goes where the layout places `consent`, or to the
   default place (§11). With `-list` it has a window of its own.
-- **Focus and the click delay** are those of any surface (§11, §12).
-  A press in the `UIClickDelay` after it appears or moves does nothing,
-  so a click meant for the window below it cannot say yes.
+- **Focus** is that of any surface (§12).
 - **One at a time.** Lists that open at once ask one after the other
   (one lock for the terminal and the surface). Each question has a seq
-  of its own, below the sessions lists' (§7.1), so its click delay
-  starts again. One moseygui asks at most 64 times in its life, and
+  of its own, below the sessions lists' (§7.1). One moseygui asks at most 64 times in its life, and
   then the start fails with an error that says so [D: Claude,
   2026-12-16, Dan's standing call: far more first copies than one
   window makes; a seq is never given twice].
@@ -1968,23 +1965,12 @@ the `description` of `Button.action` and `List.children` in
 - **Showing a remote surface needs no prompt** [G20 (9)] beyond the
   host's grant (§3.4). A new surface never takes the keyboard focus
   (§12).
-- **No click on a moving target.** Surfaces of different owners stack
-  in one place. So an owner can delete or create a surface and move
-  another owner's button, for example a session in a sessions list,
-  under the pointer. moseygui ignores a pointer press on a surface, and gives it
-  no focus, for `UIClickDelay` = 500 ms after the surface appears or
-  its position or size changes [choice: as browsers do for permission
-  prompts]. It logs each press that it ignores. A Button's click whose
-  press came in the delay does nothing too. The delay counts from the
-  frame that drew the surface where it is, because the press goes to
-  what that frame showed. In `separate`, the size of the surface's
-  window counts as its size. The delay also starts again when the
-  pointer enters a surface's window. The window manager can uncover a
-  window under the pointer when another owner's window above it goes,
-  and the window's size does not change [D: Claude, 2026-12-13, Dan's
-  standing call: the pointer's entry is the first moment that the user
-  can see the surface there]. `internal/gui/layout`'s `Focus` holds this
-  rule and the focus rule of §12, one for each window.
+- **No click delay.** A press on a surface counts at once, also just
+  after it appears or moves [D: Dan, 2026-12-16, step 26 (5)]. No hover
+  or pointer position reaches an owner, so one owner gains nothing when
+  it moves its own button. In `separate`, mosey is then at the level of
+  `ssh -X`. `internal/gui/layout`'s `Focus` holds the focus rule of §12,
+  one for each window.
 - Tests run both modes on Linux [G20 (8)] (§16).
 
 ## 12. Keys and focus (G20 item 9)
@@ -2040,12 +2026,13 @@ the `description` of `Button.action` and `List.children` in
     standing call: a mistake shows at load, in the white bar, not at the
     first press]. A press on a `Button` of the layout does its local
     action.
-  - **Where they act.** The local actions act only in a session's
-    window, because they act on the terminal and its window. In a
-    surface's own window (`separate`) no local action acts, and a
-    surface there still cannot bind a key that the layout uses [D:
-    Claude, 2026-12-13, Dan's standing call: a surface's own window has
-    no terminal to act on].
+  - **Where they act.** The layout's keys act in every window, also
+    in a surface's own window (`separate`) [D: Dan, 2026-12-16, step 26
+    (5)]. There, `newWindow` opens a new window, and `focusNext` and
+    `focusPrevious` keep the keys in the surface, the window's one stop.
+    The other local actions act on a terminal, so they do nothing in a
+    surface's own window, and moseygui logs them [D: Claude]. A surface
+    cannot bind a key that the layout uses, in any window.
   - **A held key.** `newWindow`, `copy` and `paste` act once for each
     press. The zoom, the paging and the focus repeat, as before.
   - **While the search is open,** it has the keys, except for
@@ -2058,9 +2045,7 @@ the `description` of `Button.action` and `List.children` in
     terminal, then each surface in the order that the last frame drew
     them [D: Claude, 2026-12-13, Dan's standing call: the drawing order
     is the order that the user reads, and the terminal is a stop so
-    that the keys can come back to it]. They have no `UIClickDelay`:
-    the delay guards the pointer against a target that moves under it,
-    and a key has no target.
+    that the keys can come back to it].
 - **In any other surface,** the actions are A2UI actions to the owner
   [G20 (9)] (§6). A key's action goes as a `Button`'s press goes: once
   for each press, its context resolved at the press in the scope of the
@@ -2074,26 +2059,26 @@ the `description` of `Button.action` and `List.children` in
   dropped`). The check is at draw time, because the layout can change.
   An update of the surface's data does not log it again: only a change
   of the layout or of the dropped bindings does.
-- **No surface gets keys without the focus** [G20 (9)]. The focus goes
-  into a surface only by a user's act: a pointer press in it (not in
-  the `UIClickDelay` of §11), or `focusNext` and `focusPrevious`. After
-  a press on a `Button`, the focus goes back to where it was before
-  the press, unless the surface has an input component. Version 1's
-  catalog has none, so a click never keeps the keys from the
-  terminal. In `separate`, a window that the
-  compositor activates when it opens does not give its surface the
-  focus until such an act. Keys that come to it before that are dropped,
-  and logged [choice: a remote program must not catch keys that the user
-  typed for the terminal]. The log does not name the key, because it
-  can be a password.
-- **When a window loses the keyboard focus,** the focus in it goes back
-  to the terminal, or to nothing in a surface's own window. So when the
-  window manager activates the window again, at its open or later, no
-  surface has the keys until a new press [D: Claude, 2026-12-13, Dan's
-  standing call: the window manager's act is not the user's act, and
-  one rule for every window is the simplest]. A press in the terminal
-  gives it the focus back. When the surface with the focus goes, the
-  focus goes back to the terminal.
+- **No surface gets keys without the focus** [G20 (9)]. In a session's
+  window, the focus goes into a surface only by a user's act: a pointer
+  press in it, or `focusNext` and `focusPrevious`. A new surface never
+  takes the focus by itself [D: Dan, 2026-12-16, step 26 (5)]. After a
+  press on a `Button`, the focus goes back to where it was before the
+  press, unless the surface has an input component. Version 1's catalog
+  has none, so a click never keeps the keys from the terminal. A key
+  that a surface cannot take is dropped and logged. The log does not
+  name the key, because it can be a password.
+- **A surface's own window** (`separate`) takes the keys when the
+  window manager gives the window the focus, as any app's window does.
+  When the window loses the focus, the surface loses it too. The window
+  manager's act is the user's act, and the grant (§3.4) is the user's
+  explicit choice, so there is no other guard [D: Dan, 2026-12-16, step
+  26 (5)].
+- **A session's window keeps its focus** when it loses the keyboard
+  focus and gets it back: the keys go where they went before [D: Dan,
+  2026-12-16, step 26 (5)]. A press in the terminal gives it the focus
+  back. When the surface with the focus goes, the focus goes back to
+  the terminal.
 - Keys that no binding takes go to the focused component. Version 1's
   catalog has no input component, so a surface drops them. In a
   `Terminal`, they go to the session, as today. While a surface in a
@@ -2327,7 +2312,6 @@ values that it cites.
 | `MaxOrigins` | 16 in a session | proto, spawner | [choice] |
 | the gate profiles `train-1mbit`, `train-256k` | 1 Mbit/s and 256 kbit/s each way, a constant trace, a drop-tail queue of 32 KiB | netsim | [D: as S14 §4.2] §3.9 |
 | the gate's tolerance | [M]: the largest difference between the two seed sets of run 1 over 20 pairs, at least 1 ms [D]; outage keys (trace gaps too) left out [D]; a result up to 4 times it passes, more fails [D] | e2e | §3.9 |
-| `UIClickDelay` | 500 ms | moseygui | [choice] §11 |
 | `MaxNodes` | 4096 nodes in the tree of one surface | gui/view | [choice: a list of a few hundred rows of a few components each] §7.3 |
 | `MaxThemeFile` | 65,536 B: one theme file (`theme.MaxFile`) | gui/theme | [choice: the built-in theme is about 3 KiB of JSON] §7.2 |
 | `MaxThemeTokens` | 1024 tokens in one theme file | gui/theme | [choice: the built-in theme has about 50] §7.2 |
@@ -2465,10 +2449,10 @@ Each test name says what is true.
 
 - `gui/layout`: placement (a group with no place goes to the default
   place; surfaces stack by seq), key routing (local actions first; a
-  surface cannot bind a layout key; no keys without the focus), clicks
-  (a press in the `UIClickDelay` after a surface appears or moves does
-  nothing and gives no focus; after a `Button` press the focus goes
-  back; `focusNext` goes round the terminal and the surfaces in drawing
+  surface cannot bind a layout key; no keys without the focus; the
+  layout's keys act in a surface's own window), clicks (a press on a
+  new surface counts at once; after a `Button` press the focus goes
+  back; a surface's own window takes the focus with the window; `focusNext` goes round the terminal and the surfaces in drawing
   order; a layout that names an action outside the local set is
   refused), and a fuzz target for `mosey_keys` and the layout file:
   `FuzzParse` (a refused file gives no layout; an accepted one is
@@ -2555,11 +2539,12 @@ Each test name says what is true.
   source `root`, the surface's binding of `Ctrl+Tab`, which the layout
   uses, is dropped and logged, and Ctrl+Tab moves the focus into the
   surface and back to the terminal. The line `bar focus=` says whether the
-  terminal's frame draws at full strength. In `separate`, a key that
-  comes before such a press is dropped and logged, and a window that
-  the user closes hides its surface. The window of a surface that its
-  owner deletes closes, also on another workspace. A press in the `UIClickDelay` is logged, and the
-  harness clicks again: it never waits for a fixed time.
+  terminal's frame draws at full strength. In `separate`, the surface's
+  window takes the focus with the window, a key that the surface does
+  not bind is dropped and logged, Ctrl+Tab acts there as the layout's
+  `focusNext`, and a window that the user closes hides its surface. The
+  window of a surface that its owner deletes closes, also on another
+  workspace.
 - The harness, the sessions list: a click on `localhost` in the hosts
   list logs `hosts press host=localhost` and `sessions open
   host=localhost id=`. The list shows as a surface of the group

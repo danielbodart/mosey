@@ -82,7 +82,7 @@ func (w *window) pointerInput(gtx layout.Context, tag *int) {
 		keylogf("pointer %v mods=%v buttons=%v at %v scroll=%v source=%v steps=%v", e.Kind, e.Modifiers, e.Buttons, e.Position, e.Scroll, e.ScrollSource, e.ScrollSteps)
 		// A press in the terminal gives it the keys back from a surface
 		// (ui.md §12).
-		if e.Kind == pointer.Press && w.uiDraw.focus.Press(uilayout.NoSurface, gtx.Now) {
+		if e.Kind == pointer.Press && w.uiDraw.focus.Press(uilayout.NoSurface) {
 			w.uiDraw.logFocus("main")
 		}
 		w.pointerEvent(m, e)

@@ -106,7 +106,7 @@ type uiWidgets struct {
 	lists  map[nodeKey]*widget.List
 	used   map[nodeKey]bool
 	// tags is each surface's press tag: the surface takes the presses in
-	// all of its area, for the focus and the click delay (render.go).
+	// all of its area, for the focus (render.go).
 	// tagged marks those this frame drew.
 	tags   map[uint64]*int
 	tagged map[uint64]bool
@@ -129,8 +129,7 @@ type uiWidgets struct {
 	// drawnNow marks those this frame drew.
 	drawn    map[uint64]drawnSurface
 	drawnNow map[uint64]bool
-	// focus is the keyboard focus in the window and the click delay
-	// (ui.md §11, §12). logged is the focus that the key log showed last.
+	// focus is the keyboard focus in the window (ui.md §12). logged is the focus that the key log showed last.
 	focus  uilayout.Focus
 	logged uint64
 	// ringNow is the surface that this frame drew the focus ring on, or
@@ -253,15 +252,15 @@ func (d *uiWidgets) tag(seq uint64) *int {
 	return t
 }
 
-// endFrame ends a frame that drew placed: it tells the focus where each
-// surface was drawn, so that the presses of the next frame are judged by
-// what the user saw (uilayout.Focus), logs the focus and the buttons,
+// endFrame ends a frame that drew placed: it tells the focus which
+// surfaces were drawn, so that the presses of the next frame are judged
+// by what the user saw (uilayout.Focus), logs the focus and the buttons,
 // and drops the widget state of what went. window names the window in
 // the key log: "main", or the seq of a surface's own window.
 func (d *uiWidgets) endFrame(gtx layout.Context, placed []placedAt, window string) {
 	for _, p := range placed {
 		if p.surface {
-			d.focus.Show(p.key.seq, p.rect, gtx.Now)
+			d.focus.Show(p.key.seq)
 		}
 	}
 	if d.focus.EndFrame() {

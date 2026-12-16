@@ -29,8 +29,8 @@ var (
 const (
 	// maxQuestions is how many copy questions one moseygui shows in its
 	// life, each with a seq of its own [D: Claude, 2026-12-16, Dan's
-	// standing call: a new question is a new surface, so its click delay
-	// starts again; far more first copies than one window makes].
+	// standing call: a new question is a new surface; far more first
+	// copies than one window makes].
 	maxQuestions = 64
 	// consentSeqTop is the first question's seq; each next one has one
 	// less. They are below the sessions lists' seqs, which proto never

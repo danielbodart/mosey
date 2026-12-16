@@ -357,12 +357,10 @@ func (w *window) loop() {
 				// No release comes for a key that goes up from now on.
 				w.tracker.Reset()
 				clear(w.eaten)
-				// The keys go back to the terminal: when the window
-				// comes back, no surface has them until a new press
-				// (ui.md §12, uilayout.Focus.Blur).
-				if w.uiDraw.focus.Blur() {
-					w.uiDraw.logFocus("main")
-				}
+				// The focus inside the window stays where it is: when
+				// the window manager gives the window back, the keys go
+				// where they went before [D: Dan, 2026-12-16, step 26
+				// (5)].
 			}
 			if e.Config.Focused && !w.focused {
 				w.activity()

@@ -173,17 +173,15 @@ const (
 // says that the window is a session's, with the layout and its Terminal;
 // a surface's own window has neither.
 //
-// The order: the layout's keys first, but only in a session's window,
-// because the local actions act on the terminal and its window [D:
-// Claude, 2026-12-13, Dan's standing call: a surface's own window has no
-// terminal to act on]. Then, while a surface has the focus, its own
-// bindings less the layout's keys (SurfaceKeys), and nothing else: the
-// terminal gets no key while a surface has the focus. No surface gets
-// keys without the focus.
+// The order: the layout's keys first, in every window: a surface's own
+// window acts on them too [D: Dan, 2026-12-16, step 26 (5)]. Then, while
+// a surface has the focus, its own bindings less the layout's keys
+// (SurfaceKeys), and nothing else: the terminal gets no key while a
+// surface has the focus. No surface gets keys without the focus.
 func (l *Layout) Route(k string, focused *a2ui.Surface, terminal bool) (Dest, a2ui.Action) {
 	name, local := l.LocalKey(k)
 	switch {
-	case local && terminal:
+	case local:
 		return ToLocal, a2ui.Action{Name: name}
 	case focused != nil:
 		if b, ok := binding(focused.Keys, k); ok && !local {

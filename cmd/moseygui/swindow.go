@@ -10,7 +10,6 @@ import (
 	"gioui.org/font"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
-	"gioui.org/io/pointer"
 	"gioui.org/io/system"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -253,16 +252,12 @@ func (sw *surfaceWin) frame(gtx layout.Context) {
 	paint.FillShape(gtx.Ops, th.SurfaceContainer, clip.Rect{Max: size}.Op())
 	// The window takes every key, so that a key that the user meant for
 	// the terminal is dropped and logged here, not lost unseen
-	// (ui.md §12). The surface draws inside the window's area, so that
-	// the window sees the pointer enter over the surface too (entered):
-	// Gio gives a pointer event to the area under it and to the areas
-	// that hold that one.
+	// (ui.md §12).
 	area := clip.Rect{Max: size}.Push(gtx.Ops)
 	defer area.Pop()
 	event.Op(gtx.Ops, &sw.tag)
 	gtx.Execute(key.FocusCmd{Tag: &sw.tag})
 	sw.keys(gtx, lay)
-	sw.entered(gtx)
 	if closing || s == nil {
 		return
 	}
@@ -288,34 +283,24 @@ func (sw *surfaceWin) frame(gtx layout.Context) {
 	// else the hairline edge (ui.md §7.2, §12).
 	r.outline(gtx, image.Rectangle{Max: size}, 0, sw.wd.focus.At() == sw.seq)
 	sw.wd.endFrame(gtx, r.placed, sw.name())
-}
-
-// entered starts the surface's click delay again when the pointer comes
-// into the window. The window manager can uncover the window under the
-// pointer, when another owner's window above it goes, and the window's
-// size does not change, so Focus.Show sees no move (ui.md §11). It runs
-// before the surface's presses are judged (renderer.surface), so a press
-// in the frame of the entry is in the delay.
-func (sw *surfaceWin) entered(gtx layout.Context) {
-	for {
-		ev, ok := gtx.Event(pointer.Filter{Target: &sw.tag, Kinds: pointer.Enter})
-		if !ok {
-			return
-		}
-		if e, ok := ev.(pointer.Event); ok && e.Kind == pointer.Enter {
-			sw.wd.focus.Restart(sw.seq, gtx.Now)
-		}
+	// The window takes the keys while the window manager gives it the
+	// focus, as any app's window does [D: Dan, 2026-12-16, step 26 (5)].
+	// It is done after the frame, because Take needs a surface that a
+	// frame drew: the window's first frame comes after its first focus.
+	if sw.focused && sw.wd.focus.Take(sw.seq) {
+		sw.wd.logFocus(sw.name())
+		gtx.Execute(op.InvalidateCmd{})
 	}
 }
 
-// keys takes this frame's keys. While the surface has the focus, a key
-// that it binds in mosey_keys sends its action to the owner, but for a
-// key that the layout uses; the local actions do not act here, because
-// the window has no terminal (uilayout.Route, ui.md §12). Every other key
-// is dropped, and each press is logged: catalog v1 has no input
-// component, so a surface takes no other key, and without the focus it
-// may take none. The key itself is not logged: it may be a password that
-// the user typed for the terminal.
+// keys takes this frame's keys. A key that the layout binds does its
+// local action, as in a session's window (localAction, uilayout.Route,
+// ui.md §12). While the surface has the focus, a key that it binds in
+// mosey_keys sends its action to the owner. Every other key is dropped,
+// and each press is logged: catalog v1 has no input component, so a
+// surface takes no other key, and without the focus it may take none.
+// The key itself is not logged: it may be a password that the user
+// typed for the terminal.
 func (sw *surfaceWin) keys(gtx layout.Context, lay *uilayout.Layout) {
 	all := key.ModCtrl | key.ModAlt | key.ModShift | key.ModSuper | key.ModCommand
 	for {
@@ -342,7 +327,12 @@ func (sw *surfaceWin) keys(gtx layout.Context, lay *uilayout.Layout) {
 			if sw.wd.focus.At() == sw.seq {
 				focused = sw.wd.drawnSurface(sw.seq)
 			}
-			if d, a := lay.Route(wireKey(e), focused, false); d == uilayout.ToSurface {
+			switch d, a := lay.Route(wireKey(e), focused, false); d {
+			case uilayout.ToLocal:
+				sw.localAction(a.Name, !sw.held[e.Name])
+				sw.held[e.Name] = true
+				continue
+			case uilayout.ToSurface:
 				// A held key sends its action once (keymap.go).
 				if !sw.held[e.Name] {
 					sw.held[e.Name] = true
@@ -361,5 +351,30 @@ func (sw *surfaceWin) keys(gtx layout.Context, lay *uilayout.Layout) {
 		} else {
 			uilogf("surface key id=%d dropped: catalog v1 has no input component", sw.seq)
 		}
+	}
+}
+
+// localAction does the local action name in a surface's own window (ui.md
+// §12) [D: Dan, 2026-12-16, step 26 (5): the layout keys act there too].
+// first is false for a held key's repeat. The new window opens as from
+// the session's window, and the focus actions keep the keys in the
+// surface, the window's one stop. The others act on a terminal, which
+// this window does not have, so they do nothing here and are logged
+// [D: Claude].
+func (sw *surfaceWin) localAction(name string, first bool) {
+	switch name {
+	case uilayout.ActNewWindow:
+		keylogf("surface window id=%d local action=%s", sw.seq, name)
+		if first {
+			sw.parent.openWindow()
+		}
+	case uilayout.ActFocusNext, uilayout.ActFocusPrevious:
+		keylogf("surface window id=%d local action=%s", sw.seq, name)
+		if sw.wd.focus.Take(sw.seq) {
+			sw.wd.logFocus(sw.name())
+			sw.w.Invalidate()
+		}
+	default:
+		keylogf("surface window id=%d local action=%s: no terminal here", sw.seq, name)
 	}
 }

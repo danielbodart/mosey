@@ -1,7 +1,7 @@
 // Package layout is moseygui's local layout (docs/spec/ui.md §11): the
 // layout file, the built-in layouts, and the placement of surfaces in the
 // places that a layout gives, and the keyboard focus inside one window
-// with its click delay (Focus, ui.md §11, §12), and the keys: the local
+// (Focus, ui.md §12), and the keys: the local
 // actions, the name of a press in the key grammar (KeyName) and where a
 // press goes (Route, ui.md §12). moseygui maps Gio's key names to the
 // grammar in one table, so the order of the keys has plain tests here.

@@ -1561,29 +1561,16 @@ stopssh
 log="$out/moseygui-surfaces.log"
 # acted TEXT: the owner printed a line with TEXT.
 acted() { [ -f "$owner.out" ] && grep -qF "$1" "$owner.out"; }
-# ignored: how many presses on the surface $id moseygui ignored, because
-# they came in its click delay (ui.md §11).
-ignored() { grep -c "keylog: surface press id=$id ignored" "$log" || true; }
-# clicksurface X Y CHECK...: click at X Y on the output until CHECK
-# holds. A surface ignores a press for UIClickDelay after it appears or
-# moves, and sway can move a window after it opens, so a click that the
-# key log says was ignored is made again. Each click waits for its
-# result, ignored or CHECK, never for a time.
+# clicksurface X Y CHECK...: click at X Y on the output, and wait until
+# CHECK holds. A press on a surface counts at once: there is no click
+# delay [D: Dan, 2026-12-16, step 26 (5)].
 clicksurface() {
-  local x=$1 y=$2 before
+  local x=$1 y=$2
   shift 2
-  until "$@"; do
-    before=$(ignored)
-    rawpointer move "$x" "$y"
-    rawpointer press left
-    rawpointer release left
-    waitfor "the click taken or ignored" clicked "$before" "$@"
-  done
-}
-clicked() {
-  local before=$1
-  shift
-  [ "$(ignored)" -gt "$before" ] || "$@"
+  rawpointer move "$x" "$y"
+  rawpointer press left
+  rawpointer release left
+  waitfor "the click's result" "$@"
 }
 mkdir -p "$XDG_CONFIG_HOME/mosey"
 catalog=https://github.com/danielbodart/mosey/catalog/v1
@@ -2106,24 +2093,27 @@ swinshown() { [ -n "$(swin .id)" ]; }
 waitfor "the surface's window in sway" swinshown
 windows=$(swaymsg -t get_tree | jq '[.. | objects | select(.app_id? == "moseygui" or .app_id? == "mosey.tasks")] | length')
 [ "$windows" -eq 2 ] || fail "separate mode shows $windows windows; want the session's and the surface's"
+# The surface's window takes the keys when the window manager gives it
+# the focus, as any app's window does (ui.md §12) [D: Dan, 2026-12-16,
+# step 26 (5)].
 waitfor "the surface window's keyboard focus" grep -q "keylog: surface window id=$id focused=true$" "$log"
+waitfor "the surface's focus with its window's" hasfocus "$id" "$id"
+waitfor "the focus ring on the surface's window" grep -q "keylog: surface ring id=$id window=$id$" "$log"
 wtype "q"
-waitfor "the key dropped without the focus" grep -q "keylog: surface key id=$id dropped: the surface does not have the focus$" "$log"
+waitfor "the key dropped with the focus" grep -q "keylog: surface key id=$id dropped: catalog v1 has no input component$" "$log"
+# The layout's keys act in a surface's own window too: Ctrl+0,
+# zoomReset, is the layout's, so the surface does not get it, and it
+# acts on a terminal, which this window does not have.
+wtype -M ctrl 0 -m ctrl
+waitfor "the layout's key in the surface's window" grep -q "keylog: surface window id=$id local action=zoomReset: no terminal here$" "$log"
 waitfor "the open button" buttonshown open
 read -r x0 y0 x1 y1 <<<"$(buttonrect open)"
 grim "$out/moseygui-separate.png"
-read -r sx sy sh < <(swin '"\(.rect.x) \(.rect.y) \(.rect.height)"')
+read -r sx sy < <(swin '"\(.rect.x) \(.rect.y)"')
 clicksurface $((sx + (x0 + x1) / 2)) $((sy + (y0 + y1) / 2)) acted '"name":"open"'
 grep -F '"name":"open"' "$owner.out" | grep -qF "\"host\":\"far-$n\"" ||
   fail "the action line is: $(grep -F '"name":"open"' "$owner.out")"
-if hasfocus "$id" "$id"; then
-  fail "a click on a button gave the surface the focus"
-fi
-clicksurface $((sx + (x0 + x1) / 2)) $((sy + sh - 40)) hasfocus "$id" "$id"
-waitfor "the focus ring on the surface's window" grep -q "keylog: surface ring id=$id window=$id$" "$log"
 grim "$out/moseygui-separate-focus.png"
-wtype "q"
-waitfor "the key dropped with the focus" grep -q "keylog: surface key id=$id dropped: catalog v1 has no input component$" "$log"
 # A click in the session's window gives it the keyboard back, and the
 # surface loses the focus with its window's.
 read -r mx my < <(swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(.pid? == $pid and (.app_id // "" | startswith("mosey.") | not)) | "\(.rect.x) \(.rect.y)"' | head -1)
