@@ -1754,13 +1754,18 @@ readies=$(grep -c 'keylog: keys ready=true' "$log")
 clicksurface $((wx + (x0 + x1) / 2)) $((wy + $(barh) + (y0 + y1) / 2)) grep -q "keylog: sessions press host=localhost source=row action=attach session=\"$guiname\"$" "$log"
 waitfor "the attach window's start" grep -qF "keylog: new window args=[\"-s\" \"$guiname\" \"localhost\"] from=\"\" dir=\"\"" "$log"
 first=$gui
+# The first window is to end, so the waits watch this script, not it.
+# firstgone: the first window has exited (a zombie that the shell has
+# not reaped yet counts), so a takeover that never comes fails at the
+# deadline, and does not block the wait below.
+gui=$$
+firstgone() { ! kill -0 "$first" 2>/dev/null || grep -q '^State:[[:space:]]*Z' "/proc/$first/status" 2>/dev/null; }
+waitfor "the first window's end by the takeover" firstgone
 status=0
 wait "$first" || status=$?
 [ "$status" -ne 0 ] || fail "the first window ended with status 0, not taken over"
 grep -q "sessions list of localhost closed: context canceled" "$log" ||
   fail "the taken-over moseygui did not end its sessions list's connection"
-# The first window is gone, so the waits watch this script, not it.
-gui=$$
 attached() { [ -n "$(swaymsg -t get_tree | jq -r '.. | objects | select(.app_id? == "moseygui") | .pid' | head -1)" ]; }
 waitfor "the attach window" attached
 new=$(swaymsg -t get_tree | jq -r '.. | objects | select(.app_id? == "moseygui") | .pid' | head -1)

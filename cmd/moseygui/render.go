@@ -297,7 +297,9 @@ func (r *renderer) button(gtx layout.Context, seq uint64, n *uiview.Node) layout
 		r.placed = r.placed[:start]
 		if seq != 0 {
 			p := placedAt{key: k, source: n.ID, rect: image.Rectangle{Max: dims.Size}}
-			if ctx := n.Action.Context; ctx.Kind == a2ui.Object && len(ctx.O) > 0 {
+			// Only the harness reads it, so it is made only with the
+			// key log on.
+			if ctx := n.Action.Context; keylog && ctx.Kind == a2ui.Object && len(ctx.O) > 0 {
 				p.context = string(a2ui.AppendValueJSON(nil, ctx))
 			}
 			r.placed = append(r.placed, p)

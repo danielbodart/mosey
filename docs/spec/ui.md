@@ -281,7 +281,7 @@ comes on it (§7.1).
   and no `ui`. The two kinds are apart: a sessions session never
   forwards, and a jump session never sends a list. A click on a
   session does not use the open connection: it opens a new window,
-  with its own login (§7.1) [D: Dan, 2026-12-16].
+  with its own login (§7.1) [D: Dan, 2026-12-16, option C].
 
 ### 3.8 The client
 
@@ -1266,11 +1266,13 @@ machine, not from a far side.
   time, oldest first, at most `MaxSessionRecords` (`server.md` §3.3).
   The spawner reads them as `mosey -list` does (`bootstrap.md` §9.4),
   every `SessionsPoll`, and sends them again when they change.
-- **The surface** is a `Column` of two parts. The first is the fixed
-  row "New session": a `Button` (variant `borderless`) with the action
-  `new` and no context [D: Dan, 2026-12-16]. It shows also when the
-  host has no sessions. The second is a `List` over `/sessions`, with
-  the weight 1. Each row is a `Button`
+- **The surface** has a fixed row "New session" [D: Dan, 2026-12-16,
+  option C]. It shows also when the host has no sessions. The surface
+  is a `Column` of two parts. The first is the fixed row: a `Button`
+  (variant `borderless`) with the action `new` and no context. The
+  second is a `List` over `/sessions`, with the weight 1 [D: Claude,
+  2026-12-16, Dan's standing call: the simplest shape that keeps the
+  row in view while the list scrolls]. Each row is a `Button`
   (variant `borderless`) whose label is a `Row` (`spaceBetween`) of the
   session's name as a `Text` and its state as a `Text` of variant
   `caption`. Its action is `attach`, with the context
@@ -1318,27 +1320,35 @@ machine, not from a far side.
   exits [D:
   Claude, 2026-12-14, Dan's standing call: a list that cannot come back
   and a session that waits `JumpIdle` are both worse].
-- **A press opens a new window** [D: Dan, 2026-12-16]. moseygui acts
-  on the press itself, by its action name, and on no other name. It
-  starts a new moseygui process, as a new window does (§12,
-  `newWindow`), and does not wait for it:
+- **A press opens a new window** [D: Dan, 2026-12-16, option C]. A
+  press on a session opens a new window that attaches to it. A press
+  on "New session" opens a new window with a new session. Each new
+  window makes its own SSH login and its own agent approval, as any
+  start does.
+- **How moseygui opens it** [D: Claude, 2026-12-16, Dan's standing
+  call: the existing flags of `mosey`, and one action name for each
+  row]. moseygui acts on the press itself, by its action name, and on
+  no other name. It starts a new moseygui process, as a new window
+  does (§12, `newWindow`), and does not wait for it:
   - `attach`: `moseygui -s NAME HOST`. The new window attaches to the
     session NAME, or takes it over (D26).
   - `new`: `moseygui -new HOST`. The new window starts a new session
-    with a generated name.
+    with a generated name. `-new HOST` is used, not a plain HOST: a
+    plain HOST resumes a detached session (`bootstrap.md` §2).
 
   HOST is the host of the list, as the user clicked it in the hosts
-  list. The new process makes its own SSH login and its own agent
-  approval, as any start does. The sessions connection does not
+  list. The sessions connection does not
   change: it has no forwarding and no agent. There is no change to a
   wire format, a protocol number or the trust model.
 - **The words on the command line.** NAME comes from the wire, so
   moseygui holds it to the session name grammar
   (`bootstrap.ValidSessionName`, `bootstrap.md` §6.2) before it uses
   it. HOST must pass `sshconfig.ValidHost`. Neither can then start
-  with `-`, so mosey cannot read either as an option. moseygui refuses
-  a press that fails a check, opens no window, and logs why
-  (`sessions window refused`) (`internal/gui/newwindow`).
+  with `-`, so mosey cannot read either as an option, and no `--` goes
+  before HOST [D: Claude, 2026-12-16, Dan's standing call: the checks
+  already keep every word from being an option]. moseygui refuses a
+  press that fails a check, opens no window, and logs why (`opening a
+  window from the sessions list of HOST: ...`) (`internal/gui/newwindow`).
 
 **Placement** uses the groups of G20 (8): the hosts list has the group
 `machines`, and each sessions list has the group `sessions` (§11).
