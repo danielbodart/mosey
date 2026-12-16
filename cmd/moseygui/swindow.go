@@ -20,6 +20,7 @@ import (
 
 	"github.com/danielbodart/mosey/internal/gui/hosts"
 	uilayout "github.com/danielbodart/mosey/internal/gui/layout"
+	uiview "github.com/danielbodart/mosey/internal/gui/view"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
 )
 
@@ -327,7 +328,18 @@ func (sw *surfaceWin) keys(gtx layout.Context, lay *uilayout.Layout) {
 			if sw.wd.focus.At() == sw.seq {
 				focused = sw.wd.drawnSurface(sw.seq)
 			}
-			switch d, a := lay.Route(wireKey(e), focused, false); d {
+			k := wireKey(e)
+			var step uiview.Step
+			var parts []uiview.Part
+			if focused != nil {
+				step, parts = sw.wd.selectKey(focused, k)
+			}
+			switch d, a := lay.Route(k, focused, false, step.Taken); d {
+			case uilayout.ToWidget:
+				sw.parent.takeStep(&sw.wd, sw.seq, step, parts, !sw.held[e.Name])
+				sw.held[e.Name] = true
+				sw.w.Invalidate()
+				continue
 			case uilayout.ToLocal:
 				sw.localAction(a.Name, !sw.held[e.Name])
 				sw.held[e.Name] = true

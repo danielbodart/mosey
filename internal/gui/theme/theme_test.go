@@ -167,6 +167,9 @@ func TestAChangedPaletteColourChangesEachTokenThatNamesIt(t *testing.T) {
 	if th.Tint() != (color.NRGBA{1, 2, 3, 0x1f}) {
 		t.Errorf("the tint is %v, want the new mint, light", th.Tint())
 	}
+	if h := th.HoverTint(); h.R != 1 || h.G != 2 || h.B != 3 || h.A == 0 || h.A >= th.Tint().A {
+		t.Errorf("the hover tint is %v, want the new mint, lighter than the selection's", h)
+	}
 	if th.Palette[4] != Builtin().Palette[4] {
 		t.Error("ansi 4 changed, but it has its own token")
 	}

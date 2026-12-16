@@ -1770,11 +1770,18 @@ waitfor "the New session window's keys" counted 'keys ready=true' 1
 # more: the list shows more sessions than before the press.
 more() { [ "$(grep "keylog: sessions list host=localhost names=" "$log" | tail -1 | grep -o '"[^"]*"' | wc -l)" -gt "$(echo "$listed" | grep -o '"[^"]*"' | wc -l)" ]; }
 waitfor "the new session in the sessions list" more
+# newname: the name of the new session, which the list did not have.
+newname=$(grep "keylog: sessions list host=localhost names=" "$log" | tail -1 | grep -o '"[^"]*"' | grep -vxF -f <(echo "$listed" | grep -o '"[^"]*"') | head -1)
+[ -n "$newname" ] || fail "no new name in the sessions list: $(grep "keylog: sessions list host=localhost names=" "$log" | tail -1)"
 grim "$out/moseygui-sessions-new.png"
 wtype "exit" -k Return
 waitfor "the New session window's end" gone
 nowin() { [ -z "$(terminals)" ]; }
 waitfor "the New session window gone from sway" nowin
+# The ended session leaves the list. Until then the rows can move, so
+# a click on a row waits for it: a press counts at once (ui.md §11).
+notlisted() { ! grep "keylog: sessions list host=localhost names=" "$log" | tail -1 | grep -qF "$newname"; }
+waitfor "the ended session gone from the sessions list" notlisted
 # A press on the session window's own row opens a new window that
 # attaches to that session by its name, with -s (ui.md §7.1, option C).
 # The new window takes the session over (D26), so the first window
@@ -1808,10 +1815,51 @@ swaymsg "[pid=$list app_id=^mosey\\.sessions$] kill" >/dev/null
 waitfor "the sessions window's close ends its list" grep -q "keylog: surface window closed id=$sessid: the sessions list of localhost ends$" "$log"
 waitfor "the sessions list's connection closed" grep -q "keylog: sessions closed host=localhost id=$sessid$" "$log"
 sessid=18446744073709551613
-id=$hostsid
-read -r x0 y0 x1 y1 <<<"$(firstrow)"
-clicksurface $((hx + (x0 + x1) / 2)) $((hy + (y0 + y1) / 2)) grep -q "keylog: sessions open host=localhost id=$sessid$" "$log"
+# This time by keyboard only (ui.md §12) [D: Dan, 2026-12-16, step 26
+# (8)]. The hosts window takes the keys with the window's focus, and the
+# selection is on its first row, localhost. End and Home move the
+# selection, and Enter presses the selected row, which opens its
+# sessions list.
+# focusnow WINDOW SEQ: the last focus line of the window says SEQ.
+focusnow() { grep "keylog: surface focus id=[0-9]* window=$1$" "$log" | tail -1 | grep -q "id=$2 "; }
+# selrow SEQ SOURCE ROW: the last selection line of the surface SEQ
+# names SOURCE and ROW, an extended regular expression.
+selrow() { grep "keylog: surface select id=$1 " "$log" | tail -1 | grep -Eq "source=$2 row=$3$"; }
+swaymsg "[pid=$list app_id=^mosey\\.machines$] focus" >/dev/null
+waitfor "the hosts list's focus with its window's" focusnow "$hostsid" "$hostsid"
+waitfor "the selection on the first host" selrow "$hostsid" row 0
+grim "$out/moseygui-hosts-select.png"
+wtype -k End
+waitfor "the selection on the last host" selrow "$hostsid" row '[1-9][0-9]*'
+wtype -k Home
+waitfor "the selection on the first host again" selrow "$hostsid" row 0
+wtype -k Return
+waitfor "the sessions list by Enter" grep -q "keylog: sessions open host=localhost id=$sessid$" "$log"
+grep -q "keylog: hosts key host=localhost$" "$log" || fail "Enter on localhost is not in the log as a key"
 waitfor "the second sessions list's own window" grep -q "keylog: surface shown id=$sessid group=sessions place=window mode=separate$" "$log"
+# The sessions list's window takes the keys too. Tab selects New
+# session, and Space presses it: a new window with a new session opens.
+# Then, in the list, Shift+Tab goes round to the first session's row.
+waitfor "the sessions list's focus with its window's" focusnow "$sessid" "$sessid"
+waitfor "the New session row of the second list" grep -q "keylog: surface button id=$sessid source=new rect=" "$log"
+wtype -k Tab
+waitfor "the selection on New session" selrow "$sessid" new 0
+pressednew=$(grep -c "keylog: sessions press host=localhost source=new action=new session=\"\"$" "$log")
+listed=$(grep "keylog: sessions list host=localhost names=" "$log" | tail -1)
+wtype -k space
+waitfor "New session by Space" counted "sessions press host=localhost source=new action=new session=\"\"$" $((pressednew + 1))
+waitfor "the New session window by Space" moreterminals
+new=$(terminals | head -1)
+waitfor "the new session in the second sessions list" more
+swaymsg "[pid=$list app_id=^mosey\\.sessions$] focus" >/dev/null
+waitfor "the sessions list's focus again" focusnow "$sessid" "$sessid"
+wtype -M shift -k Tab -m shift
+waitfor "the selection on the first session" selrow "$sessid" row 0
+grim "$out/moseygui-sessions-select.png"
+swaymsg "[pid=$new app_id=^moseygui$] focus" >/dev/null
+waitfor "the keyboard's New session window's keys" counted 'keys ready=true' 3
+wtype "exit" -k Return
+waitfor "the keyboard's New session window's end" gone
 # The user closes the hosts window: -list ends, and its sessions list
 # with it, with END to the server.
 swaymsg "[pid=$list app_id=^mosey\\.machines$] kill" >/dev/null
@@ -1833,8 +1881,8 @@ rm -f "$XDG_STATE_HOME/mosey/hosts" "$HOME/.ssh/config"
 # no other check uses, and goes at the end of each part. The harness
 # floats the question's window at a fixed place.
 #
-# First moseygui -new nomosey, with -F: No copies nothing and records
-# nothing, and moseygui ends with an error. Yes copies mosey, records
+# First moseygui -new nomosey, with -F, by keyboard only: No copies
+# nothing and records nothing, and moseygui ends with an error. Yes copies mosey, records
 # the host in upload-hosts, and the session's prompt shows. Then the
 # sessions list of -list: a click on the host asks. No copies nothing,
 # and the list does not open; a second click asks again, with a new
@@ -1903,6 +1951,27 @@ ask() {
   if [ -n "${2:-}" ]; then grim "$2"; fi
   clicksurface $((cx + (x0 + x1) / 2)) $((cy + (y0 + y1) / 2)) grep -q "keylog: consent answer id=$cid answer=$1$" "$log"
 }
+# askkeys ANSWER [SHOT]: as ask, by keyboard only (ui.md §7.4, §12)
+# [D: Dan, 2026-12-16, step 26 (8), (9)]. The question's window takes
+# the keys with the window's focus. It has no List, so nothing is
+# selected, and Enter answers yes, the default. For no, Tab selects No,
+# the first button, and Space presses it.
+askkeys() {
+  waitfor "the copy question" grep -q "keylog: consent shown id=$cid$" "$log"
+  waitfor "the question's window in sway" consshown
+  waitfor "the question's $1 button" grep -q "keylog: surface button id=$cid source=$1 rect=" "$log"
+  waitfor "the question's focus with its window's" grep -q "keylog: surface focus id=$cid window=$cid$" "$log"
+  if [ -n "${2:-}" ]; then grim "$2"; fi
+  if [ "$1" = yes ]; then
+    wtype -k Return
+  else
+    wtype -k Tab
+    waitfor "the selection on No" grep -q "keylog: surface select id=$cid source=no row=0$" "$log"
+    wtype -k space
+  fi
+  waitfor "the answer by key" grep -q "keylog: consent answer id=$cid answer=$1$" "$log"
+  grep -q "keylog: consent key id=$cid source=" "$log" || fail "the answer $1 did not come from a key"
+}
 # nothingcopied: no copy and no record after a no.
 nothingcopied() {
   [ ! -e "$HOME/.local/bin/mosey" ] || fail "no copied mosey all the same"
@@ -1922,7 +1991,7 @@ for answer in no yes; do
   gui=$!
   shot=""
   [ "$answer" = no ] && shot="$out/moseygui-consent.png"
-  ask "$answer" "$shot"
+  askkeys "$answer" "$shot"
   if [ "$answer" = no ]; then
     status=0
     wait "$gui" || status=$?

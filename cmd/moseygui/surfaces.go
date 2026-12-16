@@ -129,9 +129,15 @@ type uiWidgets struct {
 	// drawnNow marks those this frame drew.
 	drawn    map[uint64]drawnSurface
 	drawnNow map[uint64]bool
-	// focus is the keyboard focus in the window (ui.md §12). logged is the focus that the key log showed last.
+	// focus is the keyboard focus in the window (ui.md §12). logged is
+	// the focus that the key log showed last.
 	focus  uilayout.Focus
 	logged uint64
+	// sel is each shown surface's keyboard selection (selection.go), by
+	// seq, and selMoved marks the surfaces whose selection a key moved,
+	// so that their List scrolls to it in the next frame.
+	sel      map[uint64]uiview.Selection
+	selMoved map[uint64]bool
 	// ringNow is the surface that this frame drew the focus ring on, or
 	// 0, and ringLogged the one that the key log showed last, so the
 	// harness takes its screenshot once the ring shows.
@@ -150,6 +156,8 @@ func newUIWidgets() uiWidgets {
 		builtNow: map[*a2ui.Surface]bool{},
 		drawn:    map[uint64]drawnSurface{},
 		drawnNow: map[uint64]bool{},
+		sel:      map[uint64]uiview.Selection{},
+		selMoved: map[uint64]bool{},
 	}
 }
 
@@ -282,6 +290,8 @@ func (d *uiWidgets) endFrame(gtx layout.Context, placed []placedAt, window strin
 	clear(d.tagged)
 	dropUnused(d.trees, d.builtNow)
 	dropUnused(d.drawn, d.drawnNow)
+	dropUnused(d.sel, d.drawnNow)
+	dropUnused(d.selMoved, d.drawnNow)
 	clear(d.drawnNow)
 	clear(d.builtNow)
 }

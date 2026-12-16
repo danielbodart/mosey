@@ -157,6 +157,9 @@ const (
 	ToTerminal Dest = iota
 	// ToLocal: the layout binds the key to a local action.
 	ToLocal
+	// ToWidget: the focused surface's selection takes the key (ui.md
+	// §12): it moves the selection or presses the selected Button.
+	ToWidget
 	// ToSurface: the focused surface binds the key to an A2UI action,
 	// which goes to its owner (ui.md §6).
 	ToSurface
@@ -171,18 +174,22 @@ const (
 // KeyName, or "" for a key outside the grammar, which no binding takes.
 // focused is the surface with the focus in this window, or nil. terminal
 // says that the window is a session's, with the layout and its Terminal;
-// a surface's own window has neither.
+// a surface's own window has neither. widget says that the focused
+// surface's selection takes the key (view.Select).
 //
 // The order: the layout's keys first, in every window: a surface's own
 // window acts on them too [D: Dan, 2026-12-16, step 26 (5)]. Then, while
-// a surface has the focus, its own bindings less the layout's keys
-// (SurfaceKeys), and nothing else: the terminal gets no key while a
+// a surface has the focus, the selection's keys, then its own bindings
+// less the layout's keys (SurfaceKeys) [D: Dan, 2026-12-16, step 26
+// (8)], and nothing else: the terminal gets no key while a
 // surface has the focus. No surface gets keys without the focus.
-func (l *Layout) Route(k string, focused *a2ui.Surface, terminal bool) (Dest, a2ui.Action) {
+func (l *Layout) Route(k string, focused *a2ui.Surface, terminal, widget bool) (Dest, a2ui.Action) {
 	name, local := l.LocalKey(k)
 	switch {
 	case local:
 		return ToLocal, a2ui.Action{Name: name}
+	case focused != nil && widget:
+		return ToWidget, a2ui.Action{}
 	case focused != nil:
 		if b, ok := binding(focused.Keys, k); ok && !local {
 			return ToSurface, b.Action

@@ -87,7 +87,7 @@ func FuzzParse(f *testing.F) {
 			if !Reachable(k.Key) {
 				t.Fatalf("%s is accepted, but no press gives it", k.Key)
 			}
-			if d, a := l.Route(k.Key, remote, true); d != ToLocal || a.Name != k.Action.Name {
+			if d, a := l.Route(k.Key, remote, true, false); d != ToLocal || a.Name != k.Action.Name {
 				t.Fatalf("%s routes to %v %q, not to its local action %q", k.Key, d, a.Name, k.Action.Name)
 			}
 		}
@@ -97,7 +97,7 @@ func FuzzParse(f *testing.F) {
 		}
 		for _, k := range remote.Keys {
 			_, used := l.LocalKey(k.Key)
-			d, a := l.Route(k.Key, remote, false)
+			d, a := l.Route(k.Key, remote, false, false)
 			if used != slices.Contains(dropped, k.Key) || used == (d == ToSurface) || !used && a.Name != k.Action.Name {
 				t.Fatalf("%s: used by the layout %v, dropped %q, routes to %v", k.Key, used, dropped, d)
 			}

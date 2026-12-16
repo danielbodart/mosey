@@ -357,18 +357,26 @@ func (r *renderer) button(gtx layout.Context, seq uint64, n *uiview.Node) layout
 	}
 	// The variant's tokens (theme.Button, ui.md §7.2): a fill, or none,
 	// an edge, or none, the colours of the text in it, its corner and
-	// its least height. A row takes the tint of the focus colour under
-	// the pointer and while it is pressed; a filled button gets lighter.
+	// its least height. A row that the keyboard selects takes the tint of
+	// the focus colour, and a row under the pointer or pressed a lighter
+	// one; a filled button gets lighter under the pointer (ui.md §12)
+	// [D: Dan, 2026-12-16, step 26 (8)]. A selected Button that is not a
+	// row gets the focus ring's line on its edge, because a tint does not
+	// show on a fill [D: Claude].
 	th := r.f.th
 	st := th.Button(n.Variant)
 	bg := color.NRGBA{}
 	if st.Fill.A != 0 {
 		bg = r.flat(st.Fill)
 	}
-	if c.Hovered() || c.Pressed() {
+	selected := seq != 0 && d.selected(seq, n.Key)
+	switch {
+	case selected && st.Row:
+		bg = r.flat(th.Tint())
+	case c.Hovered() || c.Pressed():
 		switch {
 		case st.Row:
-			bg = r.flat(th.Tint())
+			bg = r.flat(th.HoverTint())
 		case bg.A != 0:
 			bg = whiteOver(bg, buttonHover)
 		}
@@ -417,6 +425,9 @@ func (r *renderer) button(gtx layout.Context, seq uint64, n *uiview.Node) layout
 			}
 			if st.Edge.A != 0 {
 				edgeLine(gtx, rect, rr, gtx.Dp(unit.Dp(float32(th.Edge))), r.flat(st.Edge))
+			}
+			if selected && !st.Row {
+				edgeLine(gtx, rect, rr, gtx.Dp(unit.Dp(float32(th.Ring))), th.Focus)
 			}
 			call.Add(gtx.Ops)
 			return layout.Dimensions{Size: size}
@@ -534,6 +545,10 @@ func (r *renderer) list(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 	if !ok {
 		l = &widget.List{List: layout.List{Axis: layout.Vertical}}
 		d.lists[k] = l
+	}
+	if i, ok := d.scrollTo(seq, n, l.List.Position.First, l.List.Position.Offset, l.List.Position.Count); ok {
+		// A key moved the selection out of view (ui.md §12).
+		l.List.Position.First, l.List.Position.Offset = i, 0
 	}
 	start := len(r.placed)
 	// Gio lays out the rows in no fixed order (a scroll back lays out
@@ -673,6 +688,9 @@ func (r *renderer) surface(gtx layout.Context, s *a2ui.Surface, shape string) la
 
 	facts := factsOf(r.f.pathOf(s), s, r.f.local(s), d.focus.At() == s.Seq)
 	root := d.tree(s, r.f.lay)
+	if d.focus.At() == s.Seq {
+		d.keepSelection(s.Seq, root)
+	}
 	var parts []layout.Widget
 	if !facts.Off {
 		parts = append(parts, func(gtx layout.Context) layout.Dimensions { return r.frame(gtx, facts, shape) })

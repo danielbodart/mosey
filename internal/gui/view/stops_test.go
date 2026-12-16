@@ -1,0 +1,170 @@
+package view
+
+import "testing"
+
+// sessionsTree is the shape of a sessions list (ui.md §7.1): a Button
+// "new", then a List of rows, each a Button with a label.
+func sessionsTree(rows int) *Node {
+	list := &Node{Type: "List", ID: "list", Key: 100}
+	for i := range rows {
+		list.Children = append(list.Children, &Node{Type: "Button", ID: "row", Key: uint64(200 + i),
+			Children: []*Node{{Type: "Text", Key: uint64(300 + i)}}})
+	}
+	return &Node{Type: "Column", ID: "root", Key: 1, Children: []*Node{
+		{Type: "Button", ID: "new", Key: 10, Children: []*Node{{Type: "Text", Key: 11}}},
+		list,
+	}}
+}
+
+// questionTree is the shape of the copy question (ui.md §7.4): a Text,
+// then a Row of No and Yes.
+func questionTree() *Node {
+	return &Node{Type: "Column", ID: "root", Key: 1, Children: []*Node{
+		{Type: "Text", Key: 2},
+		{Type: "Row", Key: 3, Children: []*Node{
+			{Type: "Button", ID: "no", Key: 4},
+			{Type: "Button", ID: "yes", Key: 5},
+		}},
+	}}
+}
+
+func sel(k uint64) Selection { return Selection{Key: k, Set: true} }
+
+func TestThePartsAreEachListAndEachButtonOutsideAListInDrawingOrder(t *testing.T) {
+	parts := Parts(sessionsTree(3))
+	if len(parts) != 2 || parts[0].List != nil || parts[0].Rows[0].Button.ID != "new" {
+		t.Fatalf("parts %+v", parts)
+	}
+	if parts[1].List == nil || len(parts[1].Rows) != 3 || parts[1].Rows[2].Child != 2 {
+		t.Fatalf("the list's part %+v", parts[1])
+	}
+	// An empty List is no stop.
+	if parts := Parts(sessionsTree(0)); len(parts) != 1 {
+		t.Fatalf("an empty list is a stop: %+v", parts)
+	}
+	if Parts(nil) != nil {
+		t.Fatal("no tree has parts")
+	}
+}
+
+func TestAButtonInsideAButtonsLabelIsNoStop(t *testing.T) {
+	root := &Node{Type: "Button", Key: 1, Children: []*Node{{Type: "Button", Key: 2}}}
+	if parts := Parts(root); len(parts) != 1 || parts[0].Rows[0].Button.Key != 1 {
+		t.Fatalf("parts %+v", parts)
+	}
+}
+
+// Step 26 (8): a list that gets the focus selects its first row.
+func TestASurfaceWithAListStartsOnTheListsFirstRow(t *testing.T) {
+	if got := Initial(Parts(sessionsTree(3))); got != sel(200) {
+		t.Errorf("the start is %+v; want the first row", got)
+	}
+}
+
+// With no List there is no start, so Enter goes on to mosey_keys: the
+// copy question's Enter answers Yes (step 26 (9)).
+func TestASurfaceWithNoListStartsWithNoSelectionAndLetsEnterThrough(t *testing.T) {
+	parts := Parts(questionTree())
+	if got := Initial(parts); got.Set {
+		t.Fatalf("the start is %+v; want none", got)
+	}
+	if s := Select(parts, Selection{}, "Enter", 1); s.Taken || s.Press != nil {
+		t.Errorf("Enter with no selection is taken: %+v", s)
+	}
+	for _, k := range []string{"ArrowDown", "Home", "End", "PageDown", "Space"} {
+		if s := Select(parts, Selection{}, k, 1); s.Taken {
+			t.Errorf("%s with no selection is taken", k)
+		}
+	}
+}
+
+func TestTheArrowsHomeEndAndThePageKeysMoveInAList(t *testing.T) {
+	parts := Parts(sessionsTree(10))
+	for _, c := range []struct {
+		from uint64
+		k    string
+		want uint64
+	}{
+		{200, "ArrowDown", 201},
+		{201, "ArrowUp", 200},
+		{200, "ArrowUp", 200}, // the top is an end, and the key is still taken
+		{209, "ArrowDown", 209},
+		{204, "Home", 200},
+		{204, "End", 209},
+		{201, "PageDown", 205},
+		{208, "PageDown", 209},
+		{206, "PageUp", 202},
+		{202, "PageUp", 200},
+	} {
+		s := Select(parts, sel(c.from), c.k, 4)
+		if !s.Taken || s.Sel != sel(c.want) || s.Press != nil {
+			t.Errorf("%s from %d gives %+v; want %d", c.k, c.from, s, c.want)
+		}
+	}
+	// A page of less than one row moves one row.
+	if s := Select(parts, sel(200), "PageDown", 0); s.Sel != sel(201) {
+		t.Errorf("PageDown with no page gives %+v", s)
+	}
+}
+
+func TestEnterAndSpacePressTheSelectedButton(t *testing.T) {
+	parts := Parts(sessionsTree(3))
+	for _, k := range []string{"Enter", "Space"} {
+		s := Select(parts, sel(201), k, 1)
+		if !s.Taken || s.Press == nil || s.Press.Key != 201 || s.Sel != sel(201) {
+			t.Errorf("%s gives %+v", k, s)
+		}
+	}
+}
+
+func TestTabAndShiftTabGoRoundThePartsToEachFirstRow(t *testing.T) {
+	parts := Parts(sessionsTree(3))
+	if s := Select(parts, sel(202), "Tab", 1); s.Sel != sel(10) {
+		t.Errorf("Tab from the list gives %+v; want New session, round again", s)
+	}
+	if s := Select(parts, sel(10), "Tab", 1); s.Sel != sel(200) {
+		t.Errorf("Tab to the list gives %+v; want its first row", s)
+	}
+	if s := Select(parts, sel(10), "Shift+Tab", 1); s.Sel != sel(200) {
+		t.Errorf("Shift+Tab from New session gives %+v", s)
+	}
+	q := Parts(questionTree())
+	if s := Select(q, Selection{}, "Tab", 1); s.Sel != sel(4) {
+		t.Errorf("Tab with no selection gives %+v; want the first part", s)
+	}
+	if s := Select(q, Selection{}, "Shift+Tab", 1); s.Sel != sel(5) {
+		t.Errorf("Shift+Tab with no selection gives %+v; want the last part", s)
+	}
+}
+
+func TestTheListKeysAreNotTakenOutsideAList(t *testing.T) {
+	q := Parts(questionTree())
+	for _, k := range []string{"ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"} {
+		if s := Select(q, sel(4), k, 1); s.Taken {
+			t.Errorf("%s on a Button outside a list is taken", k)
+		}
+	}
+}
+
+func TestOtherKeysAreNotTaken(t *testing.T) {
+	parts := Parts(sessionsTree(3))
+	for _, k := range []string{"Escape", "Ctrl+R", "A", "", "Shift+ArrowDown", "Ctrl+Tab"} {
+		if s := Select(parts, sel(200), k, 1); s.Taken || s.Sel != sel(200) {
+			t.Errorf("%q is taken: %+v", k, s)
+		}
+	}
+}
+
+// A selection whose Button went is none: only Tab and Shift+Tab act.
+func TestASelectionWhoseButtonWentIsNone(t *testing.T) {
+	parts := Parts(sessionsTree(3))
+	if _, _, ok := Find(parts, sel(999)); ok {
+		t.Fatal("a Button that is not there was found")
+	}
+	if s := Select(parts, sel(999), "Enter", 1); s.Taken {
+		t.Errorf("Enter on a gone Button is taken: %+v", s)
+	}
+	if s := Select(nil, sel(1), "Tab", 1); s.Taken {
+		t.Errorf("Tab with no parts is taken: %+v", s)
+	}
+}

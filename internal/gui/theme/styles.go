@@ -95,3 +95,18 @@ func (t *Theme) Tint() color.NRGBA {
 	c.A = uint8(uint32(c.A) * tintAlpha / 0xff)
 	return c
 }
+
+// hoverAlpha is how strong the focus colour is in the tint of a row
+// under the pointer: half the selection's, so that the keyboard's
+// selection and the pointer never look the same [D: Dan, 2026-12-16,
+// step 26 (8): hover has a lighter tint of its own; the half is D:
+// Claude].
+const hoverAlpha = tintAlpha / 2
+
+// HoverTint is the fill of a row under the pointer or pressed: the focus
+// colour, lighter than Tint.
+func (t *Theme) HoverTint() color.NRGBA {
+	c := t.Focus
+	c.A = uint8(uint32(c.A) * hoverAlpha / 0xff)
+	return c
+}

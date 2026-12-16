@@ -2093,6 +2093,36 @@ the `description` of `Button.action` and `List.children` in
   strength while it has the focus (§13) [D: Claude, 2026-12-16, step
   25: the ring follows the focus of this section, so it never says that
   a surface has keys that it does not have].
+- **The keyboard selection** [D: Dan, 2026-12-16, step 26 (8): Dan
+  uses no mouse most of the time]. The selection is moseygui's own
+  state: the Button of the focused surface that the keys act on. The
+  catalog and the wire do not change. `internal/gui/view` holds the
+  rules (`Parts`, `Select`):
+  - **The parts** of a surface are each `List` with its Buttons, and
+    each Button outside a `List`, in the order that they draw. A
+    Button in a Button's label is not a part.
+  - **The keys.** ArrowUp and ArrowDown move the selection in a `List`.
+    Home and End go to its ends. PageUp and PageDown move it by the
+    rows that show. Enter or Space presses the selected Button. Tab
+    and Shift+Tab go to the first row of the next or the previous
+    part, and round again [D: Claude]. A key that moves in a `List`
+    and meets its end does nothing. Outside a `List`, the keys that
+    move in a `List` go on to `mosey_keys`.
+  - **The start.** A surface that gets the focus selects the first row
+    of its first `List`. A surface with no `List` starts with no
+    selection, so Enter goes on to its `mosey_keys`: on the copy
+    question Enter answers Yes (§7.4) [D: Claude]. When the selected
+    Button goes, the start rule applies again.
+  - **The order of keys:** the layout's keys first, then the
+    selection's, then the surface's `mosey_keys` (`layout.Route`,
+    `ToWidget`).
+  - **The marks.** While the surface has the focus, a selected row
+    takes the tint of `color.focus`, and a row under the pointer or
+    pressed takes a lighter tint of its own (`theme.HoverTint`). A
+    selected Button that is not a row gets the focus ring's line on its
+    edge, because a tint does not show on a fill [D: Claude]. A key
+    that moves the selection out of view scrolls its `List` to it.
+  - The key log says each change: `surface select id= source= row=`.
 - **Elevated actions go through galley** [G20 (9)]. mosey adds no
   approval of its own. An owner that needs approval for what an action
   does asks galley itself. galley's own surfaces are stage two
@@ -2555,8 +2585,23 @@ Each test name says what is true.
   that the list shows, and the list stays. When the session ends,
   moseygui ends the list's connection before it exits. In `separate`, the harness
   closes the list's window with sway: the key log says that the list
-  ends and its connection closed. A second click on `localhost` opens
-  a new list with the next seq.
+  ends and its connection closed. The second list opens by keyboard
+  only (§12): the hosts window takes the keys with the window's focus,
+  End and Home move the selection, and Enter opens the list (`hosts
+  key host=localhost`), with the next seq. In that list, Tab selects
+  New session, Space presses it, and Shift+Tab goes round to the first
+  row. The copy question of `moseygui -new` is answered by keys too:
+  Enter for Yes, and Tab and Space for No.
+- The harness, the host's grant (§3.4): through a throwaway `sshd`,
+  with `-F` and `IgnoreUnknown Mosey*`. With `MoseyForwardUI refuse`,
+  the client's log says that no `ui` is offered, and a test owner's
+  surface never shows. With `ask`, the grant question shows first;
+  after Refuse no surface shows, and after Allow the owner's surface
+  shows in a window of its own.
+- `gui/view`: the keyboard selection (§12): the parts in drawing order,
+  the start on the first `List`'s first row, no start with no `List`,
+  each key of `Select` with the ends of a `List`, Tab and Shift+Tab
+  round the parts, and the keys that are not taken.
 - `gui/view`: `FuzzBuild`: on every surface that the checks of §5.3
   and §4.4 accept, `Build` stays within `MaxNodes`, gives each node its
   own key, keeps weights in their bounds, shows no `Terminal` or

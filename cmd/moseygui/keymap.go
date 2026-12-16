@@ -75,10 +75,20 @@ func (w *window) routeKey(e key.Event) bool {
 	if seq := w.uiDraw.focus.At(); seq != uilayout.NoSurface {
 		focused = w.uiDraw.drawnSurface(seq)
 	}
-	d, a := lay.Route(wireKey(e), focused, true)
+	k := wireKey(e)
+	var step uiview.Step
+	var parts []uiview.Part
+	if focused != nil {
+		step, parts = w.uiDraw.selectKey(focused, k)
+	}
+	d, a := lay.Route(k, focused, true, step.Taken)
 	switch d {
 	case uilayout.ToLocal:
 		return w.localAction(a.Name, !w.eaten[e.Name])
+	case uilayout.ToWidget:
+		w.takeStep(&w.uiDraw.uiWidgets, focused.Seq, step, parts, !w.eaten[e.Name])
+		w.w.Invalidate()
+		return true
 	case uilayout.ToSurface:
 		if !w.eaten[e.Name] {
 			w.keyAction(focused, a)

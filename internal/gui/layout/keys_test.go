@@ -73,7 +73,7 @@ func TestTheLayoutsKeysAreCheckedFirst(t *testing.T) {
 		"Shift+PageDown": ActPageDown, "Ctrl+Tab": ActFocusNext, "Ctrl+Shift+Tab": ActFocusPrevious,
 	} {
 		for _, focused := range []*a2ui.Surface{nil, s} {
-			d, a := l.Route(k, focused, true)
+			d, a := l.Route(k, focused, true, false)
 			if d != ToLocal || a.Name != want {
 				t.Errorf("%s with focus %v goes to %v %q; want the local action %q", k, focused != nil, d, a.Name, want)
 			}
@@ -87,9 +87,28 @@ func TestTheLayoutsKeysAreCheckedFirst(t *testing.T) {
 func TestAKeyThatNoBindingTakesGoesToTheTerminalWithoutASurfaceFocus(t *testing.T) {
 	l := Builtin(Separate)
 	for _, k := range []string{"A", "Ctrl+C", "Enter", ""} {
-		if d, _ := l.Route(k, nil, true); d != ToTerminal {
+		if d, _ := l.Route(k, nil, true, false); d != ToTerminal {
 			t.Errorf("%q goes to %v", k, d)
 		}
+	}
+}
+
+// Step 26 (8): the order of keys is the layout's, then the focused
+// widget's, then the surface's mosey_keys.
+func TestTheLayoutsKeysComeFirstThenTheSelectionThenTheSurfaces(t *testing.T) {
+	l := Builtin(Combined)
+	s := keyed(t, `{"Enter":{"event":{"name":"yes"}},"Ctrl+Tab":{"event":{"name":"steal"}}}`)
+	if d, _ := l.Route("Enter", s, true, true); d != ToWidget {
+		t.Errorf("Enter that the selection takes goes to %v", d)
+	}
+	if d, a := l.Route("Enter", s, true, false); d != ToSurface || a.Name != "yes" {
+		t.Errorf("Enter that the selection does not take goes to %v %q", d, a.Name)
+	}
+	if d, _ := l.Route("Ctrl+Tab", s, true, true); d != ToLocal {
+		t.Errorf("the layout's key goes to %v", d)
+	}
+	if d, _ := l.Route("Enter", nil, true, true); d != ToTerminal {
+		t.Errorf("with no surface focused, Enter goes to %v", d)
 	}
 }
 
@@ -98,14 +117,14 @@ func TestAKeyThatNoBindingTakesGoesToTheTerminalWithoutASurfaceFocus(t *testing.
 func TestAFocusedSurfaceTakesItsBindingsAndTheTerminalGetsNoKey(t *testing.T) {
 	l := Builtin(Combined)
 	s := keyed(t, `{"Ctrl+R":{"event":{"name":"refresh","context":{"n":1}}}}`)
-	d, a := l.Route("Ctrl+R", s, true)
+	d, a := l.Route("Ctrl+R", s, true, false)
 	if d != ToSurface || a.Name != "refresh" || len(a.Context) != 1 {
 		t.Errorf("Ctrl+R goes to %v %+v", d, a)
 	}
-	if d, _ := l.Route("A", s, true); d != ToNothing {
+	if d, _ := l.Route("A", s, true, false); d != ToNothing {
 		t.Errorf("an unbound key goes to %v", d)
 	}
-	if d, _ := l.Route("", s, true); d != ToNothing {
+	if d, _ := l.Route("", s, true, false); d != ToNothing {
 		t.Errorf("a key outside the grammar goes to %v", d)
 	}
 }
@@ -113,10 +132,10 @@ func TestAFocusedSurfaceTakesItsBindingsAndTheTerminalGetsNoKey(t *testing.T) {
 // ui.md §12: no surface gets keys without the focus.
 func TestNoSurfaceGetsKeysWithoutTheFocus(t *testing.T) {
 	l := Builtin(Combined)
-	if d, _ := l.Route("Ctrl+R", nil, true); d != ToTerminal {
+	if d, _ := l.Route("Ctrl+R", nil, true, false); d != ToTerminal {
 		t.Errorf("in a session's window the key goes to %v", d)
 	}
-	if d, _ := l.Route("Ctrl+R", nil, false); d != ToNothing {
+	if d, _ := l.Route("Ctrl+R", nil, false, false); d != ToNothing {
 		t.Errorf("in a surface's own window with no focus the key goes to %v", d)
 	}
 }
@@ -135,10 +154,10 @@ func TestASurfaceCannotBindAKeyThatTheLayoutUses(t *testing.T) {
 	}
 	// A surface's own window acts on the layout's keys too (step 26
 	// (5)), so the surface cannot have the key there either.
-	if d, a := l.Route("Ctrl+Tab", s, false); d != ToLocal || a.Name != ActFocusNext {
+	if d, a := l.Route("Ctrl+Tab", s, false, false); d != ToLocal || a.Name != ActFocusNext {
 		t.Errorf("a layout key in a surface's own window goes to %v %q", d, a.Name)
 	}
-	if d, a := l.Route("Ctrl+R", s, false); d != ToSurface || a.Name != "refresh" {
+	if d, a := l.Route("Ctrl+R", s, false, false); d != ToSurface || a.Name != "refresh" {
 		t.Errorf("Ctrl+R in a surface's own window goes to %v %q", d, a.Name)
 	}
 }
