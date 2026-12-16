@@ -1047,10 +1047,13 @@ peer that does not read holds only its own slot and its queue.
 
 ### 5.6 A `SecretField` value is never in the data model
 
-A `SecretField` value is never in the data model [G20 (5)]. The catalog
-of version 1 has no `SecretField` (§7). It comes with the galley inbox
-(G19), in stage two at the earliest (`docs/plans/galley-surfaces.md`).
-The rules for it are written when that surface is specified.
+A `SecretField` value is never in the data model [G20 (5)]. It goes
+only to the owner of the surface that asked, local or remote, and a
+remote surface never answers a local trust decision (PLAN D16, Dan,
+2026-12-16). The catalog of version 1 has no `SecretField` (§7). Its
+other rules (no copy in the client's sent events, in SSP's old states
+or in a log, and the frame's mark for where the input goes) are written
+when it is specified.
 
 ## 6. The UI event stream and the action event (G20 item 5)
 

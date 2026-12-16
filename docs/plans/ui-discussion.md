@@ -291,12 +291,14 @@ are also necessary, as components or as layout options. Gio already has
 text editing, lists and scrolling. The estimate is 30 to 100 lines for each component. This
 is not measured.
 
-**Rule: a secret stays local.** The value of a `SecretField` never goes
-into the synced data model, because that model goes back to the far
-side. The value goes only to the local process that asked for it. Only
-the local layout (layer 2) can use `SecretField`. A far-side panel
-(layer 3) cannot use it, so a remote panel cannot pretend to be a
-password prompt.
+**Rule: a secret goes only to the host that asked for it** (PLAN D16,
+Dan, 2026-12-16). The value of a `SecretField` never goes into the
+synced data model. It goes only to the owner of the surface that asked.
+A far-side panel (layer 3) can use `SecretField`: the far side is then
+the asker, and it could read the same secret from its terminal. The
+measured frame shows which host asks, so a remote panel cannot pass as
+a local or galley prompt. A remote surface never answers a local trust
+decision: those go through the forwarded agent and the local galley.
 
 Design the galley components as general components, not as galley's
 own form.
