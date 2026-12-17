@@ -20,6 +20,7 @@ import (
 // Surfaces in a remote surface, gives each action the surface's seq and
 // an object as its context, does the same each time, and never changes
 // the surface. KeyAction does the same for each mosey_keys binding.
+// Parts and Select hold to checkStops.
 func FuzzBuild(f *testing.F) {
 	f.Add([]byte(createLine(hostsList, `{"hosts":[{"name":"localhost"},{"name":"dan-mac"}]}`)))
 	f.Add([]byte(createLine(`{"id":"root","component":"List","children":{"componentId":"inner","path":"/r"}},`+
@@ -75,6 +76,7 @@ func FuzzBuild(f *testing.F) {
 			if n > MaxNodes || !full && n != MaxNodes {
 				t.Fatalf("%d nodes, full=%v", n, full)
 			}
+			checkStops(t, root)
 			for _, k := range s.Keys {
 				a := KeyAction(s, k.Action)
 				if a.Seq != s.Seq || a.Name != k.Action.Name || a.Source != KeySource || a.Context.Kind != a2ui.Object {
@@ -86,6 +88,71 @@ func FuzzBuild(f *testing.F) {
 			}
 		}
 	})
+}
+
+// stopKeys are the keys that Select reads, and some that it does not.
+var stopKeys = []string{"Tab", "Shift+Tab", "Enter", "Space", "ArrowUp", "ArrowDown",
+	"Home", "End", "PageUp", "PageDown", "Escape", "a", ""}
+
+// checkStops holds Parts and Select of ui.md §12 to their invariants on
+// the tree root: Parts gives only Buttons of the tree, each once, with
+// the index of a child of its List; and from any selection, Select never
+// panics, never presses a Button that is not in parts, and never selects
+// one either. A selection that is set is always on a row of parts after
+// a key that Select takes.
+func checkStops(t *testing.T, root *Node) {
+	t.Helper()
+	inTree := map[*Node]bool{}
+	var walk func(*Node)
+	walk = func(x *Node) {
+		inTree[x] = true
+		for _, c := range x.Children {
+			walk(c)
+		}
+	}
+	if root != nil {
+		walk(root)
+	}
+	parts := Parts(root)
+	inParts := map[*Node]bool{}
+	keys := map[uint64]bool{}
+	for _, p := range parts {
+		if len(p.Rows) == 0 || p.List == nil && len(p.Rows) != 1 || p.List != nil && !inTree[p.List] {
+			t.Fatalf("part %+v", p)
+		}
+		for _, r := range p.Rows {
+			if r.Button == nil || r.Button.Type != "Button" || !inTree[r.Button] || inParts[r.Button] {
+				t.Fatalf("row %+v", r)
+			}
+			if p.List != nil && (r.Child < 0 || r.Child >= len(p.List.Children)) {
+				t.Fatalf("row %+v of a List of %d children", r, len(p.List.Children))
+			}
+			inParts[r.Button] = true
+			keys[r.Button.Key] = true
+		}
+	}
+	sels := []Selection{{}, Initial(parts), {Key: 1, Set: true}}
+	for _, p := range parts {
+		sels = append(sels, Selection{Key: p.Rows[len(p.Rows)-1].Button.Key, Set: true})
+	}
+	for _, sel := range sels {
+		for _, page := range []int{-1, 0, 1, 3, 1 << 30} {
+			cur := sel
+			for _, k := range stopKeys {
+				st := Select(parts, cur, k, page)
+				if st.Press != nil && !inParts[st.Press] {
+					t.Fatalf("%q presses a Button that is not in parts", k)
+				}
+				if st.Taken && st.Sel.Set && !keys[st.Sel.Key] {
+					t.Fatalf("%q selects %x, which is not in parts", k, st.Sel.Key)
+				}
+				if !st.Taken && st.Sel != cur {
+					t.Fatalf("%q is not taken but moves the selection", k)
+				}
+				cur = st.Sel
+			}
+		}
+	}
 }
 
 // surfaceFrom is the surface that the lines in make, or nil when the
