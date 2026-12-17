@@ -130,16 +130,40 @@ func FuzzParse(f *testing.F) {
 // neither OpenSSH nor mosey knows changes nothing, wherever it is after
 // that line; and with no IgnoreUnknown, the same line at the top is
 // refused (ssh.md §3.11). mosey's own keywords are known, so a line of
-// one is not such a line.
+// one is not such a line. An old name that ssh still reads (aliases) is
+// not unknown either: the line acts as the line of its main keyword, with
+// or without IgnoreUnknown *.
 func FuzzIgnoreUnknown(f *testing.F) {
 	f.Add("Host h\n Port 2\n", "MoseyLater", "x y", "h")
 	f.Add("Match final\n User u\nHost *\n MoseyForwardUI ask\n", "Bogus", "1", "u@h")
 	f.Add("IgnoreUnknown Foo\nPort 3\n", "Foo2", "", "h")
+	f.Add("Host h\n Port 2\n", "DSAAuthentication", "no", "h")
+	f.Add("User u\n", "ChallengeResponseAuthentication", "yes", "h")
+	f.Add("Port 4\n", "SkeyAuthentication", "no", "h")
+	f.Add("Port 4\n", "TISAuthentication", "no", "h")
+	f.Add("Host *\n Port 4\n", "KeepAlive", "no", "h")
+	f.Add("Port 4\n", "IdentityFile2", "/k", "h")
+	f.Add("Port 4\n", "SmartcardDevice", "/p", "h")
+	f.Add("Port 4\n", "HostbasedKeyTypes", "ssh-ed25519", "h")
 	f.Fuzz(func(t *testing.T, config, keyword, value, dest string) {
 		if len(config) > 16<<10 {
 			return
 		}
 		l, err := lex(keyword + " " + value)
+		if err == nil && l.keyword == keyword && l.key != strings.ToLower(keyword) {
+			main := l.key + " " + value
+			for _, top := range []string{"", "IgnoreUnknown *\n"} {
+				env := func(line string) Env {
+					return memEnv(map[string]string{"/cfg": top + line + "\n" + config})
+				}
+				r, err := Resolve(Request{Destination: dest, Args: []string{"-F", "/cfg"}}, env(keyword+" "+value))
+				rm, errm := Resolve(Request{Destination: dest, Args: []string{"-F", "/cfg"}}, env(main))
+				if !reflect.DeepEqual(r, rm) || (err == nil) != (errm == nil) {
+					t.Fatalf("the alias line %q acts unlike %q under %q in %q: %+v %v, then %+v %v", keyword+" "+value, main, top, config, r, err, rm, errm)
+				}
+			}
+			return
+		}
 		if err != nil || l.keyword != keyword || supported[l.key] || openSSH[l.key] ||
 			l.key == "host" || l.key == "match" || l.key == "include" {
 			return

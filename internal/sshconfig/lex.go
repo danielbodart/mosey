@@ -128,12 +128,24 @@ func split(s string) ([]string, error) {
 func isLetter(c byte) bool { return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' }
 func isSpace(c byte) bool  { return c == ' ' || c == '\t' }
 
-// aliases are the old names that ssh still reads as another directive
-// [ssh: checked black-box: PubkeyAcceptedKeyTypes and
-// PubkeyAcceptedAlgorithms are one option, and the first of the two
-// wins].
+// aliases are the old names that ssh still reads as another directive.
+// mosey reads each as its main keyword, so the classes of §3.5 apply to
+// it, and IgnoreUnknown * cannot hide it (ssh.md §3.11) [ssh:
+// ssh_config(5) names ChallengeResponseAuthentication and
+// HostbasedKeyTypes; checked black-box with ssh -G -F, OpenSSH 10.6p2:
+// each sets its main keyword in the output, the alias and its main
+// keyword are one option where the first of the two wins, and
+// IgnoreUnknown * does not hide the alias].
 var aliases = map[string]string{
-	"pubkeyacceptedkeytypes": "pubkeyacceptedalgorithms",
+	"pubkeyacceptedkeytypes":          "pubkeyacceptedalgorithms",
+	"hostbasedkeytypes":               "hostbasedacceptedalgorithms",
+	"dsaauthentication":               "pubkeyauthentication",
+	"challengeresponseauthentication": "kbdinteractiveauthentication",
+	"skeyauthentication":              "kbdinteractiveauthentication",
+	"tisauthentication":               "kbdinteractiveauthentication",
+	"keepalive":                       "tcpkeepalive",
+	"smartcarddevice":                 "pkcs11provider",
+	"identityfile2":                   "identityfile",
 }
 
 // The classes of ssh.md §3.5. A directive that is in none of the three

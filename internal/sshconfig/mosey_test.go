@@ -152,3 +152,58 @@ func TestIgnoreUnknownAgreesWithSSHG(t *testing.T) {
 		}
 	}
 }
+
+// An old name that ssh still reads is its main keyword, so IgnoreUnknown
+// * does not hide it and §3.5 refuses it where it applies, as for the
+// main keyword (ssh.md §3.11). Before, IgnoreUnknown * hid DSAAuthentication
+// no, which turns public key off in ssh.
+func TestIgnoreUnknownStarDoesNotHideAnAliasOfAKnownKeyword(t *testing.T) {
+	for _, l := range []string{
+		"DSAAuthentication no", "ChallengeResponseAuthentication yes",
+		"SkeyAuthentication yes", "TISAuthentication yes",
+		"SmartcardDevice /p", "HostbasedKeyTypes ssh-ed25519",
+	} {
+		resolveErr(t, map[string]string{"/home/u/.ssh/config": "IgnoreUnknown *\n" + l + "\n"}, "h")
+	}
+}
+
+// Each alias names a keyword that OpenSSH knows, so it lands in a class
+// of §3.5 or is refused, and never counts as unknown.
+func TestEveryAliasNamesAKeywordThatOpenSSHKnows(t *testing.T) {
+	for a, k := range aliases {
+		if !openSSH[k] {
+			t.Errorf("%s names %s, which is not in OpenSSH's list", a, k)
+		}
+	}
+}
+
+// An alias sets what its main keyword sets, with the same value rules.
+func TestAnAliasActsAsItsMainKeyword(t *testing.T) {
+	if r := resolve(t, "IgnoreUnknown *\nDSAAuthentication yes\nIdentityFile2 /k\n", "h"); len(r.IdentityFiles) != 1 || r.IdentityFiles[0] != "/k" {
+		t.Errorf("IdentityFile2 /k gives %q", r.IdentityFiles)
+	}
+	// KeepAlive is TCPKeepAlive, which the bootstrap ignores (§3.5).
+	resolve(t, "IgnoreUnknown *\nKeepAlive no\n", "h")
+}
+
+// ssh and mosey take and refuse the same files that hold an alias under
+// IgnoreUnknown *, where ssh is OpenSSH 10.6 or newer.
+func TestAnAliasUnderIgnoreUnknownAgreesWithSSHG(t *testing.T) {
+	ssh, _ := lookSSH(t)
+	dir := t.TempDir()
+	for _, config := range []string{
+		"IgnoreUnknown *\nDSAAuthentication bogus\n",
+		"IgnoreUnknown *\nChallengeResponseAuthentication bogus\n",
+		"IgnoreUnknown *\nDSAAuthentication yes\n",
+	} {
+		f := filepath.Join(dir, "config")
+		if err := os.WriteFile(f, []byte(config), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		sshOK := exec.Command(ssh, "-G", "-F", f, "h").Run() == nil
+		_, err := Resolve(Request{Destination: "h", Args: []string{"-F", f}}, OSEnv(Env{Home: dir, LocalUser: "u"}))
+		if sshOK != (err == nil) {
+			t.Errorf("%q: ssh takes it: %v; mosey: %v", config, sshOK, err)
+		}
+	}
+}

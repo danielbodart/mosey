@@ -888,6 +888,18 @@ IgnoreUnknown; checked black-box, OpenSSH 10.6p2]:
   `ssh_config(5)`, such as `KnownHostsCommand`, is not unknown, so
   `IgnoreUnknown *` does not hide it, and §3.5 still refuses it. The
   list is a table in the code.
+- An old name that ssh still reads is its main keyword, not an unknown
+  keyword. mosey reads it as the main keyword in every rule
+  [ssh: `ssh_config(5)`; checked black-box with `ssh -G -F`, OpenSSH
+  10.6p2]. The old names are `PubkeyAcceptedKeyTypes`
+  (`PubkeyAcceptedAlgorithms`), `HostbasedKeyTypes`
+  (`HostbasedAcceptedAlgorithms`), `DSAAuthentication`
+  (`PubkeyAuthentication`), `ChallengeResponseAuthentication`,
+  `SkeyAuthentication` and `TISAuthentication`
+  (`KbdInteractiveAuthentication`), `KeepAlive` (`TCPKeepAlive`),
+  `SmartcardDevice` (`PKCS11Provider`) and `IdentityFile2`
+  (`IdentityFile`). So `IgnoreUnknown *` does not hide
+  `DSAAuthentication no`, and §3.5 refuses it.
 - It applies to the lines after it, not to the lines before it.
 - The first `IgnoreUnknown` in a block that applies wins, as for every
   directive. `-o IgnoreUnknown=…` comes before every file (§3.2).
