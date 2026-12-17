@@ -14,6 +14,7 @@ import (
 	"github.com/danielbodart/mosey/internal/gui/frame"
 	"github.com/danielbodart/mosey/internal/gui/hosts"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
+	"github.com/danielbodart/mosey/internal/ui/sessionsui"
 )
 
 // The sessions lists (docs/spec/ui.md §3.7, §7.1): a click on a host of
@@ -64,17 +65,35 @@ type sessionsList struct {
 	// the harness checks the rows, not only that a row shows. Only
 	// Surfaces uses it.
 	names string
+	// dropped says that Surfaces dropped a surface that is not the
+	// sessions list's shape and logged it: the log says it once. Only
+	// Surfaces uses it.
+	dropped bool
 }
 
 // Surfaces takes the connection's newest UI state (client.SurfacePainter):
-// its first surface, the list, with the list's own seq.
+// its first surface, the list, with the list's own seq. moseygui draws it
+// only if it has the sessions list's shape (sessionsui.Check, ui.md
+// §7.1), and with no mosey_keys: the connection gets ui with no grant,
+// also from a host whose MoseyForwardUI is refuse, so a compromised host
+// must not draw a surface of its own choice there (ui.md §3.4) [D:
+// Claude, 2026-12-16, Dan's standing call: refuse means that the host
+// shows no window of its own]. Anything else is dropped, and the first
+// drop of each list is logged.
 func (l *sessionsList) Surfaces(s *a2ui.Surfaces) {
 	var shown *a2ui.Surface
 	var remote uint64
 	for x := range s.All() {
-		c := *x
+		c, err := sessionsui.Check(x)
+		if err != nil {
+			if !l.dropped {
+				l.dropped = true
+				uilogf("sessions list of %s dropped: %v", l.host, err)
+			}
+			break
+		}
 		remote, c.Seq = x.Seq, l.seq
-		shown = &c
+		shown = c
 		break
 	}
 	if names := rowNames(shown); names != l.names {

@@ -261,7 +261,12 @@ stay outside it.
   window, which is open [D: Claude, 2026-12-16]. It shares the copy
   question's lock and seqs (§7.4).
 - **Exceptions.** The sessions list's connection (`!attach=sessions`,
-  §3.7, §7.1) is mosey's own, so it offers `ui` with no grant. A
+  §3.7, §7.1) is mosey's own, so it offers `ui` with no grant. So
+  moseygui draws its surface only if it has the sessions list's shape,
+  with no `mosey_keys` (§7.1). It drops any other surface. On a
+  compromised host proto is the attacker's, and `refuse` means that the
+  host shows no window of its own [D: Claude, 2026-12-16, Dan's standing
+  call]. A
   hand-up's pushed session offers no `ui` (`jump.md` §14). A local
   session (`mosey localhost`, `bootstrap.md` §2.2) reads no ssh config
   and runs this user's programs on this machine, so it is `allow` [D:
@@ -1375,6 +1380,31 @@ machine, not from a far side.
   `tlv.MaxItems`, or past what fits in `MaxSurface`, do not show, and
   proto logs how many show. proto holds the whole surface to the
   client's checks before it sends it.
+- **The shape is a rule for moseygui** [D: Claude, 2026-12-16, Dan's
+  standing call: `refuse` means that the host shows no window of its
+  own]. The connection gets `ui` with no grant, also from a host whose
+  `MoseyForwardUI` is `refuse` (§3.4). On a compromised host proto is
+  the attacker's. So moseygui draws a sessions connection's surface only
+  if it has exactly the shape above (`sessionsui.Check`):
+  - the group `sessions`, the label `sessions`, no `sendDataModel` and
+    no frame-off;
+  - the components of the shape, the same in each property: the
+    `Column`, the New session `Button` (action `new`, no context) with
+    its `Text` "New session", the `List` of weight 1 over `/sessions`,
+    and the row `Button` (action `attach`, context
+    `{"session": name}`) with its `Row` of the name `Text` and the
+    `chip` state `Text`;
+  - the data model `{"sessions": [...]}` alone. Each row is an object
+    of a `name` and a `state` alone. The name passes
+    `bootstrap.ValidSessionName`. The state is `new`, `attached` or
+    `detached`.
+
+  moseygui ignores the surface's `mosey_keys`: a host cannot bind a key
+  on the list. It drops any other surface, and logs the first drop of
+  each list (`sessions list of HOST dropped: ...`). The window then
+  shows nothing from it. proto and moseygui share one definition of the
+  shape (`internal/ui/sessionsui`), and proto holds its list to the same
+  check before it sends it.
 - **A press** on a row reaches proto on the UI event stream (§6). proto
   only logs it. The connection and the list stay.
 - The surface shows its frame. The frame-off rule of §13 stays strict,
@@ -2558,7 +2588,11 @@ Each test name says what is true.
   `server`'s sessions tests also check the New session row, with no
   sessions too. `newwindow`'s `TestAPressOnTheSessionsListOpensAWindowOnThatHost`,
   `TestAHostileNameOrHostOpensNoWindow` and `FuzzForSessionsPress`
-  check the command line of a press. The harness presses New session
+  check the command line of a press. `sessionsui`'s
+  `TestASurfaceThatIsNotTheShapeIsDropped` and `FuzzCheck` hold the
+  shape rule (§7.1): a surface that `Check` takes draws as the sessions
+  list, by a reference that reads the renderer's tree, with no
+  `mosey_keys`. The harness presses New session
   and sees a new window and one more session in the list. It then
   presses the window's own row and sees a new window take the session
   over, with the same shell.
@@ -2625,7 +2659,10 @@ Each test name says what is true.
   and §4.4 accept, `Build` stays within `MaxNodes`, gives each node its
   own key, keeps weights in their bounds, shows no `Terminal` or
   `Surfaces` in a remote surface, gives each action the surface's seq
-  and an object as its context, and never changes the surface.
+  and an object as its context, and never changes the surface. It also
+  holds the keyboard selection (§12): `Parts` gives only Buttons of the
+  tree, and from any selection `Select` never panics, and never presses
+  or selects a Button that is not in the parts.
 - The test owner is `internal/testkit/uiowner`, a small Go program that
   the harness builds. It takes the socket as its argument, which the
   shell gives as `"$MOSEY_UI"`, so it reads no environment. It writes

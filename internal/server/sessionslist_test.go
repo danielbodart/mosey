@@ -16,6 +16,7 @@ import (
 	"github.com/danielbodart/mosey/internal/transport"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
 	"github.com/danielbodart/mosey/internal/ui/hop"
+	"github.com/danielbodart/mosey/internal/ui/sessionsui"
 )
 
 // rowsOf is each session's row of the sessions list, as the renderer
@@ -116,6 +117,9 @@ func TestTheLongestSessionsListIsASurfaceTheClientWouldTake(t *testing.T) {
 	if _, err := a2ui.NewSurfaces().With(s); err != nil {
 		t.Fatalf("the client's checks refuse the list: %v", err)
 	}
+	if _, err := sessionsui.Check(s); err != nil {
+		t.Fatalf("moseygui would drop the list: %v", err)
+	}
 }
 
 func TestNoSessionsIsAnEmptyListNotNoSurface(t *testing.T) {
@@ -196,6 +200,11 @@ func waitList(t *testing.T, ep *ssp.Endpoint[*a2ui.Events, *a2ui.Surfaces], want
 		if st, _ := ep.Remote(); st != nil {
 			if s, ok := st.Get(sessionsSeq); ok {
 				if _, names := rowsOf(t, s); slices.Equal(names, want) {
+					// The list as it came over the wire has the shape that
+					// moseygui draws (ui.md §7.1).
+					if _, err := sessionsui.Check(s); err != nil {
+						t.Fatalf("moseygui would drop the list: %v", err)
+					}
 					return
 				}
 			}

@@ -14,6 +14,7 @@ import (
 	"github.com/danielbodart/mosey/internal/transport"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
 	"github.com/danielbodart/mosey/internal/ui/hop"
+	"github.com/danielbodart/mosey/internal/ui/sessionsui"
 	"github.com/danielbodart/mosey/internal/ui/tlv"
 	"github.com/danielbodart/mosey/internal/userinput"
 )
@@ -24,19 +25,17 @@ import (
 // a sessions session, so it has the first seq, 1, on every connection.
 const (
 	// SessionsGroup is the sessions list's group (ui.md §7.1, §11).
-	SessionsGroup = "sessions"
+	SessionsGroup = sessionsui.Group
 	// SessionsAttach is the action of a press on a session. Its context
 	// holds the session's name as "session" (ui.md §10: a row binds its
 	// value, never its position). The client acts on it: it opens a new
 	// window that attaches to that session (ui.md §7.1) [D: Dan,
 	// 2026-12-16]. proto only logs it.
-	SessionsAttach = "attach"
+	SessionsAttach = sessionsui.Attach
 	// SessionsNew is the action of the list's fixed "New session" row,
 	// with no context. The client opens a new window with a new session
 	// on this host (ui.md §7.1) [D: Dan, 2026-12-16]. proto only logs it.
-	SessionsNew = "new"
-	// sessionsNewLabel is the text of the fixed row.
-	sessionsNewLabel = "New session"
+	SessionsNew = sessionsui.New
 	// sessionsSeq is the list's seq: the first that proto gives (ui.md
 	// §4.1).
 	sessionsSeq = 1
@@ -73,6 +72,12 @@ func (l *SessionsList) Set(records []ipc.SessionRecord) {
 	state, err := a2ui.NewSurfaces().With(s)
 	if err != nil {
 		l.log().Error("the sessions list breaks the client's checks", "err", err)
+		return
+	}
+	// moseygui draws only the shape of ui.md §7.1 (sessionsui.Check), so
+	// a list that it would drop is a bug here too.
+	if _, err := sessionsui.Check(s); err != nil {
+		l.log().Error("the sessions list breaks its shape", "err", err)
 		return
 	}
 	l.mu.Lock()
@@ -191,15 +196,13 @@ func SessionOf(ev a2ui.ActionEvent) (string, bool) {
 }
 
 // sessionsSurface is the sessions list of records, from host, and how
-// many records it shows: a Column of the fixed "New session" row, whose
-// action is SessionsNew, over a List over /sessions, each row a Button
-// whose label is the session's name and state, and whose action is
-// SessionsAttach with the row's name (ui.md §7.1, §10). The fixed row
+// many records it shows: sessionsui.Message with the records as its
+// data, a row for each (ui.md §7.1, §10). The fixed row
 // shows with no sessions too, so a host with none can start one. The rows past
 // tlv.MaxItems, or past what fits in a2ui.MaxSurface, do not show: a list
 // pages large data (G20 (3)).
 func sessionsSurface(records []ipc.SessionRecord, host string) (*a2ui.Surface, int, error) {
-	base, err := a2ui.NewSurface(sessionsSeq, sessionsMessage())
+	base, err := a2ui.NewSurface(sessionsSeq, sessionsui.Message())
 	if err != nil {
 		return nil, 0, err
 	}
@@ -221,52 +224,4 @@ func sessionsSurface(records []ipc.SessionRecord, host string) (*a2ui.Surface, i
 	// The largest count that fits: the size grows with the count.
 	n := sort.Search(most+1, func(n int) bool { return n > 0 && with(n).Size() > a2ui.MaxSurface }) - 1
 	return with(n), n, nil
-}
-
-// sessionsMessage is the sessions list's createSurface with no rows, as
-// a Go value [D: Dan, 2026-12-13: no JSON in proto for its own surface].
-// NewSurface holds it to the catalog's tree rules, and Set holds the
-// whole surface to the client's checks.
-func sessionsMessage() *a2ui.Message {
-	bound := func(path string) a2ui.Dyn { return a2ui.Dyn{Bound: true, Path: path} }
-	comp := func(id, typ string, props ...a2ui.Prop) a2ui.Component {
-		def, _ := a2ui.LookupComponent(typ)
-		return a2ui.Component{ID: id, Type: def.Code, Props: props}
-	}
-	idx := func(typ, prop string) uint8 {
-		def, _ := a2ui.LookupComponent(typ)
-		p, _ := def.Prop(prop)
-		return p.Index
-	}
-	return &a2ui.Message{
-		Kind:  a2ui.CreateSurface,
-		Group: SessionsGroup,
-		Label: "sessions",
-		Data:  a2ui.ObjectOf(a2ui.M("sessions", a2ui.ArrayOf())),
-		Components: []a2ui.Component{
-			comp("root", "Column",
-				a2ui.Prop{Index: idx("Column", "children"), Children: a2ui.Children{IDs: []string{"new", "list"}}}),
-			comp("new", "Button",
-				a2ui.Prop{Index: idx("Button", "child"), Text: "newLabel"},
-				a2ui.Prop{Index: idx("Button", "action"), Action: a2ui.Action{Name: SessionsNew}},
-				a2ui.Prop{Index: idx("Button", "variant"), Text: "borderless"}),
-			comp("newLabel", "Text", a2ui.Prop{Index: idx("Text", "text"), Dyn: a2ui.Dyn{Lit: a2ui.StringValue(sessionsNewLabel)}}),
-			// The list takes what the fixed row leaves, and scrolls.
-			comp("list", "List",
-				a2ui.Prop{Index: idx("List", "children"), Children: a2ui.Children{Template: &a2ui.Template{Component: "row", Path: "/sessions"}}},
-				a2ui.Prop{Index: idx("List", "weight"), Dyn: a2ui.Dyn{Lit: a2ui.NumberValue(1)}}),
-			comp("row", "Button",
-				a2ui.Prop{Index: idx("Button", "child"), Text: "label"},
-				a2ui.Prop{Index: idx("Button", "action"), Action: a2ui.Action{Name: SessionsAttach,
-					Context: []a2ui.ContextEntry{{Key: "session", Value: bound("name")}}}},
-				a2ui.Prop{Index: idx("Button", "variant"), Text: "borderless"}),
-			comp("label", "Row",
-				a2ui.Prop{Index: idx("Row", "children"), Children: a2ui.Children{IDs: []string{"name", "state"}}},
-				a2ui.Prop{Index: idx("Row", "justify"), Text: "spaceBetween"}),
-			comp("name", "Text", a2ui.Prop{Index: idx("Text", "text"), Dyn: bound("name")}),
-			comp("state", "Text",
-				a2ui.Prop{Index: idx("Text", "text"), Dyn: bound("state")},
-				a2ui.Prop{Index: idx("Text", "variant"), Text: "chip"}),
-		},
-	}
 }
