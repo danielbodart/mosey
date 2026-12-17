@@ -113,6 +113,24 @@ func TestEnterAnswersYesAndEscapeNo(t *testing.T) {
 	}
 }
 
+// Enter answers Allow and Escape answers Refuse: the grant defaults to
+// Allow [D: Dan, 2026-12-17]. They are the surface's own keys, so a key
+// that the layout uses, or a button that the user selected, still comes
+// first (ui.md §12).
+func TestEnterAllowsTheGrantAndEscapeRefusesIt(t *testing.T) {
+	q, err := NewGrant(9, "blade", "", "here")
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := map[string]string{}
+	for _, k := range q.Surface.Keys {
+		keys[k.Key] = GrantAnswer(a2ui.ActionEvent{Name: k.Action.Name})
+	}
+	if len(keys) != 2 || keys["Enter"] != Allow || keys["Escape"] != Refuse {
+		t.Fatalf("the keys answer %v", keys)
+	}
+}
+
 // The first answer counts: a press that comes after a close, or after
 // the end, changes nothing.
 func TestTheFirstAnswerCounts(t *testing.T) {
@@ -128,7 +146,7 @@ func TestTheFirstAnswerCounts(t *testing.T) {
 }
 
 // The UI grant (ui.md §3.4, step 26 (3), (6)): the host as typed, the
-// origin cleaned as a hop name, Refuse then Allow, and Escape refuses.
+// origin cleaned as a hop name, and Refuse then Allow.
 func TestTheGrantAsksForTheHostOrItsOriginWithRefuseThenAllow(t *testing.T) {
 	for in, want := range map[[2]string]string{
 		{"blade", ""}:             "blade wants to show a window.",
@@ -154,9 +172,6 @@ func TestTheGrantAsksForTheHostOrItsOriginWithRefuseThenAllow(t *testing.T) {
 	}
 	if strings.Join(labels, ",") != "Refuse,Allow" || strings.Join(actions, ",") != Refuse+","+Allow {
 		t.Errorf("the buttons are %q with %q", labels, actions)
-	}
-	if len(s.Keys) != 1 || s.Keys[0].Key != "Escape" || GrantAnswer(a2ui.ActionEvent{Name: s.Keys[0].Action.Name}) != Refuse {
-		t.Errorf("the keys are %+v", s.Keys)
 	}
 	for name, want := range map[string]string{Allow: Allow, Refuse: Refuse, "": Refuse, "yes": Refuse} {
 		if got := GrantAnswer(a2ui.ActionEvent{Name: name}); got != want {

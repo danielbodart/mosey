@@ -253,10 +253,13 @@ stay outside it.
   has only moseygui's own question. It is a local surface, as the copy
   question is (§7.4): the group `consent`, the label `windows`, the
   `Button`s Refuse (action `refuse`) and Allow (action `allow`,
-  variant `primary`), and `mosey_keys` with `Escape` to `refuse`.
-  `Enter` is not bound, so no button is the default: a question that a
-  remote host starts must not take a stray `Enter` that the user typed
-  for the terminal [D: Claude, 2026-12-16]. It always shows on a
+  variant `primary`), and `mosey_keys` with `Enter` to `allow` and
+  `Escape` to `refuse`. Allow is the default button, and `Enter`
+  answers Allow [D: Dan, 2026-12-17]. The reason is the same as for
+  the copy question: "if I mosey to a host I want it to work". To
+  allow, the user focuses the window and presses `Enter`. These two
+  key presses are sufficient protection. There is no click delay and
+  no key-repeat guard. It always shows on a
   surface, also when stdin is a terminal: it is about the session's
   window, which is open [D: Claude, 2026-12-16]. It shares the copy
   question's lock and seqs (§7.4).

@@ -1954,7 +1954,8 @@ ask() {
 # askkeys ANSWER [SHOT]: as ask, by keyboard only (ui.md §7.4, §12)
 # [D: Dan, 2026-12-16, step 26 (8), (9)]. The question's window takes
 # the keys with the window's focus. It has no List, so nothing is
-# selected, and Enter answers yes, the default. For no, Tab selects No,
+# selected, and Enter answers the default: yes for the copy question,
+# allow for the UI grant [D: Dan, 2026-12-17]. For no, Tab selects No,
 # the first button, and Space presses it.
 askkeys() {
   waitfor "the copy question" grep -q "keylog: consent shown id=$cid$" "$log"
@@ -1962,7 +1963,7 @@ askkeys() {
   waitfor "the question's $1 button" grep -q "keylog: surface button id=$cid source=$1 rect=" "$log"
   waitfor "the question's focus with its window's" grep -q "keylog: surface focus id=$cid window=$cid$" "$log"
   if [ -n "${2:-}" ]; then grim "$2"; fi
-  if [ "$1" = yes ]; then
+  if [ "$1" = yes ] || [ "$1" = allow ]; then
     wtype -k Return
   else
     wtype -k Tab
@@ -2059,7 +2060,8 @@ wait "$list" || status=$?
 # session's shell creates a surface. With refuse, the hello has no ui:
 # the client's log says so, and no surface shows. With ask, the grant's
 # question shows first, as a local surface in the group consent, in a
-# window of its own: after Refuse no surface shows, and after Allow the
+# window of its own: after a click on Refuse no surface shows, and after
+# Enter, which answers Allow, the default [D: Dan, 2026-12-17], the
 # owner's surface shows in a window of its own (separate mode, the
 # default). mosey is in the harness's ~/.local/bin from the copy above,
 # so no copy question comes first, and the grant's seq is the first
@@ -2100,9 +2102,11 @@ for mode in refuse ask-refuse ask-allow; do
     ;;
   ask-*)
     cid=18446744073709551550
-    shot=""
-    [ "$mode" = ask-allow ] && shot="$out/moseygui-ui-ask.png"
-    ask "${mode#ask-}" "$shot"
+    if [ "$mode" = ask-allow ]; then
+      askkeys allow "$out/moseygui-ui-ask.png"
+    else
+      ask refuse ""
+    fi
     ;;
   esac
   if [ "$mode" = ask-allow ]; then

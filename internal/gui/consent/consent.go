@@ -57,15 +57,18 @@ func Surface(seq uint64, question, here string) (*a2ui.Surface, error) {
 
 // grantLine is the UI grant's createSurface with no data (ui.md §3.4)
 // [D: Dan, 2026-12-16, step 26 (3), (4)]: the question, then Refuse and
-// Allow, for this connection only; there is no "always". Escape answers
-// Refuse. Enter is not bound, so no button is the default: a question
-// that a remote host starts must not take a stray Enter that the user
-// typed for the terminal [D: Claude, 2026-12-16]. The keys of the
-// selection (ui.md §12) still press the button that the user picks.
+// Allow, for this connection only; there is no "always". The question
+// defaults to Allow, as the copy question defaults to yes [D: Dan,
+// 2026-12-17]: Allow is the primary button, Enter answers Allow and
+// Escape answers Refuse. Dan: "if I mosey to a host I want it to work".
+// The user focuses the window and presses Enter, two key presses, and
+// that is enough: there is no click delay and no key-repeat guard. The
+// keys of the selection (ui.md §12) still press the button that the
+// user picks.
 const grantLine = `{"version":"1.0","createSurface":{"surfaceId":"grant",` +
 	`"catalogId":"https://github.com/danielbodart/mosey/catalog/v1",` +
 	`"metadata":{"extensions":{"mosey_group":"consent","mosey_label":"windows",` +
-	`"mosey_keys":{"Escape":{"event":{"name":"refuse"}}}}},` +
+	`"mosey_keys":{"Enter":{"event":{"name":"allow"}},"Escape":{"event":{"name":"refuse"}}}}},` +
 	`"components":[` +
 	`{"id":"root","component":"Column","children":["question","buttons"]},` +
 	`{"id":"question","component":"Text","text":{"@path":"/question"}},` +
