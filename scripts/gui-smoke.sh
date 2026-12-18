@@ -59,9 +59,10 @@ fi
 screen="$HARNESS_DIR/screen"
 # shiftpid is the wtype that holds Shift in the mouse check. It sleeps
 # and does not see sway end, so a failed run stops it here. copypid is
-# the wl-copy that holds the clipboard in the paste check, and dragpid
-# the drag source in the file drop check.
-shiftpid="" copypid="" dragpid="" drop=""
+# the wl-copy that holds the clipboard in the paste check, dragpid the
+# drag source in the file drop check, and fakegalley the stand-in for
+# galley in the UI grant check.
+shiftpid="" copypid="" dragpid="" fakegalley="" drop=""
 # sshdpid and agentpid are the throwaway sshd and agent of the jump
 # check.
 sshdpid="" agentpid=""
@@ -78,6 +79,7 @@ fail() {
   [ -z "$shiftpid" ] || kill "$shiftpid" 2>/dev/null || true
   [ -z "$copypid" ] || kill "$copypid" 2>/dev/null || true
   [ -z "$dragpid" ] || kill "$dragpid" 2>/dev/null || true
+  [ -z "$fakegalley" ] || kill "$fakegalley" 2>/dev/null || true
   [ -z "$drop" ] || rm -rf "$drop"
   echo "gui-smoke: $*" >&2
   echo "--- screen:" >&2
@@ -2132,6 +2134,10 @@ for mode in refuse ask-refuse ask-allow galley-allow; do
     waitfor "the host's surface after Allow" hostsurface
     grep -q "keylog: surface shown id=[0-9]* group=tasks place=window mode=separate$" "$log" ||
       fail "the host's surface after Allow is not in a window of its own"
+    # sway gives the surface's new window the focus. Wait for it, so
+    # that the focus does not move while the keys below are typed.
+    sid=$(sed -n 's/.*keylog: surface shown id=\([0-9]*\) group=tasks .*/\1/p' "$log" | tail -1)
+    waitfor "the focus on the host surface's window" grep -q "keylog: surface window id=$sid focused=true$" "$log"
     grim "$out/moseygui-ui-${mode#ask-}.png"
   else
     if [ "$mode" = ask-refuse ]; then
@@ -2144,6 +2150,11 @@ for mode in refuse ask-refuse ask-allow galley-allow; do
     if hostsurface; then fail "a surface showed with $mode"; fi
   fi
   exec 4>&-
+  # The surface goes with its owner, and its window with it: wait for
+  # that before the session's window takes the keys back.
+  case $mode in
+  *-allow) waitfor "the host's surface gone" grep -q "keylog: surface gone id=$sid$" "$log" ;;
+  esac
   focusmain
   wtype "exit" -k Return
   status=0
@@ -2155,6 +2166,7 @@ for mode in refuse ask-refuse ask-allow galley-allow; do
     if grep -q "keylog: consent shown" "$log"; then fail "moseygui asked its own question with galley there"; fi
     kill "$fakegalley"
     wait "$fakegalley" || true
+    fakegalley=""
     rm -rf "$(dirname "$galleysock")"
     ;;
   esac
