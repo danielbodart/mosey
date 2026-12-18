@@ -41,6 +41,7 @@ var allowed = map[string]string{
 	"internal/testkit/sshdtest/sshdtest.go": "a test helper: the throwaway sshd's far side gets the test's own PATH, to find its tools",
 	"internal/testkit/netsim/mahimahi.go":   "test infrastructure no binary contains: the developer says where the Mahimahi traces are cached",
 	"internal/testkit/uiowner/main.go":      "a test owner with its own main, never shipped: the socket the harness names",
+	"internal/testkit/fakegalley/main.go":   "a stand-in for galley with its own main, never shipped: the socket and the answer the harness names",
 	"scripts/dragsrc/main.go":               "a test aid with its own main, never shipped: the harness's Wayland display",
 	"scripts/vpointer/main.go":              "a test aid with its own main, never shipped: the harness's Wayland display",
 }

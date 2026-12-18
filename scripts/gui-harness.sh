@@ -23,6 +23,8 @@
 #     when the pointer presses on it.
 #   - uiowner (internal/testkit/uiowner) on PATH: a test owner on a
 #     session socket (docs/spec/ui.md §16).
+#   - fakegalley (internal/testkit/fakegalley) in HARNESS_DIR/tools: a
+#     stand-in for galley that answers the UI grant (ui.md §3.4).
 #   - Mesa's software drivers from Nix (llvmpipe for EGL, lavapipe for
 #     Vulkan), so it needs no GPU and no graphics libraries on the host.
 #
@@ -77,7 +79,8 @@ gfx_env=(
 # owns surfaces. They are Go with no cgo, built here for this run.
 (cd "$root" && mise exec -- go build -o "$dir/vpointer" ./scripts/vpointer &&
   mise exec -- go build -o "$dir/tools/dragsrc" ./scripts/dragsrc &&
-  mise exec -- go build -o "$dir/tools/uiowner" ./internal/testkit/uiowner)
+  mise exec -- go build -o "$dir/tools/uiowner" ./internal/testkit/uiowner &&
+  mise exec -- go build -o "$dir/tools/fakegalley" ./internal/testkit/fakegalley)
 
 swaypid="" holdpid="" pointerpid=""
 # shellcheck disable=SC2329 # the EXIT trap calls it

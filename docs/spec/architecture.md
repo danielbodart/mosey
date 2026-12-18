@@ -127,7 +127,7 @@ addrwatch                       (x/sys/unix)    -- the kernel's word that an add
 server                          (all of the above but client, terminal, render)
 client                          (all of the above but server, pty, sandbox, spawn, ipc, emu)
 app                             (client, server, install, bootstrap, sshclient, sshconfig, terminal, nocore, predict, render, sandbox, startup, userenv)
-gui/guienv                      (bootstrap, userenv) -- moseygui's part of the environment
+gui/guienv                      (bootstrap, gui/galleyask, userenv) -- moseygui's part of the environment
 gui/frame                       (ui/hop, gui/titlebar) -- the facts of a frame (G20 item 1)
 gui/layout                      (ui/a2ui, uisock) -- the layout file, placement, focus and key routing (G20 items 8, 9)
 gui/view                        (ui/a2ui)       -- one surface as the tree that moseygui draws (ui.md §7.3)
@@ -136,6 +136,7 @@ gui/whitebar                    (screen)        -- moseygui's white bar: R3's no
 gui/theme                       (screen)        -- the built-in theme, the theme file's parser, the map from component and variant to tokens (ui.md §7.2)
 gui/hosts                       (gui/frame, hostlist, sshconfig, ui/a2ui, ui/hop, ui/tlv) -- the hosts list, a local surface (ui.md §7.1)
 gui/consent                     (gui/frame, ui/a2ui, ui/hop) -- the copy question of D7 as a local surface, when moseygui has no terminal (ui.md §7.4)
+gui/galleyask                   (x/sys/unix)    -- the UI grant asked in the user's galley, on its own socket (ui.md §3.4)
 cmd/mosey                       (app)           -- the only reader of os.Args and os.Environ, with cmd/moseygui
 e2e                             (everything; tests only)
 ```

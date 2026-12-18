@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/danielbodart/mosey/internal/bootstrap"
+	"github.com/danielbodart/mosey/internal/gui/galleyask"
 	"github.com/danielbodart/mosey/internal/userenv"
 )
 
@@ -16,6 +17,19 @@ func TestTheHarnessSettingsAreRead(t *testing.T) {
 	g = Parse(userenv.New([]string{"MOSEYGUI_KEYLOG=yes"}))
 	if g.Keylog || g.ButtonsSet {
 		t.Errorf("%+v", g)
+	}
+}
+
+func TestGalleyIsFoundAsGalleysClientFindsIt(t *testing.T) {
+	for env, want := range map[string]string{
+		"GALLEY_SOCKET=/t/s\x00XDG_RUNTIME_DIR=/run/user/1": "/t/s",
+		"XDG_RUNTIME_DIR=/run/user/1":                       "/run/user/1/galley/sock",
+		"XDG_RUNTIME_DIR=run":                               "",
+		"HOME=/h":                                           "",
+	} {
+		if g := Parse(userenv.New(strings.Split(env, "\x00"))); g.Galley != want {
+			t.Errorf("%q: %q, want %q", env, g.Galley, want)
+		}
 	}
 }
 
@@ -46,6 +60,9 @@ func FuzzParse(f *testing.F) {
 		if g.Screen != ref["MOSEYGUI_SCREEN"] || g.Keylog != (ref["MOSEYGUI_KEYLOG"] == "1") ||
 			g.ButtonsSet != buttons || g.Buttons != ref["MOSEYGUI_BUTTONS"] || g.BusAddress != ref["DBUS_SESSION_BUS_ADDRESS"] {
 			t.Fatalf("%q: %+v", list, g)
+		}
+		if g.Galley != galleyask.Socket(ref["GALLEY_SOCKET"], g.Dirs.Runtime) {
+			t.Fatalf("%q: galley at %q", list, g.Galley)
 		}
 		if _, ok := g.Environ.Lookup(bootstrap.FromVar); ok {
 			t.Fatalf("%q: MOSEY_FROM passed on", list)

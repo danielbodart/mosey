@@ -17,7 +17,8 @@
 # (jump.md §14.3, §14.4, §7.6), and a test owner's surface in combined
 # and in separate mode (docs/spec/ui.md §11, §12, §16), and the hosts
 # list of moseygui -list (ui.md §7.1), the copy question (§7.4), and
-# MoseyForwardUI refuse and ask, with Refuse and Allow (§3.4). It saves the
+# MoseyForwardUI refuse and ask, with Refuse and Allow, in moseygui and
+# in a stand-in for galley (§3.4). It saves the
 # screenshots
 # as OUT/moseygui.png, OUT/moseygui-kitty.png, OUT/moseygui-mouse.png,
 # OUT/moseygui-select.png, OUT/moseygui-scroll.png,
@@ -2065,7 +2066,10 @@ wait "$list" || status=$?
 # owner's surface shows in a window of its own (separate mode, the
 # default). mosey is in the harness's ~/.local/bin from the copy above,
 # so no copy question comes first, and the grant's seq is the first
-# question's.
+# question's. Last, ask with galley there: a stand-in for galley on the
+# harness's own galley socket answers Allow, so moseygui shows no
+# question of its own, and the stand-in's line is the grant's question
+# [D: Dan, 2026-12-16, step 26 (4)].
 clientlog="$XDG_STATE_HOME/mosey/client.log"
 # hostsurface: the key log shows the owner's surface.
 hostsurface() { grep -q "keylog: surface shown id=[0-9]* group=tasks " "$log"; }
@@ -2078,12 +2082,24 @@ focusmain() {
   waitfor "the session's window focused" lastfocused
   waitfor "the session's window's keys" ready
 }
-for mode in refuse ask-refuse ask-allow; do
+galleysock="$XDG_RUNTIME_DIR/galley/sock"
+for mode in refuse ask-refuse ask-allow galley-allow; do
   cfg="$far/ui-$mode"
   { echo "IgnoreUnknown Mosey*"; cat "$far/nomosey_config"; } >"$cfg"
   [ "$mode" = refuse ] || echo "  MoseyForwardUI ask" >>"$cfg"
   log="$out/moseygui-ui-$mode.log"
   rm -f "$screen"
+  if [ "$mode" = galley-allow ]; then
+    "$HARNESS_DIR/tools/fakegalley" "$galleysock" ok >"$out/fakegalley.out" 2>&1 &
+    fakegalley=$!
+    # Not waitfor: no moseygui runs yet.
+    deadline=$((SECONDS + 60))
+    until [ -S "$galleysock" ]; do
+      kill -0 "$fakegalley" 2>/dev/null || fail "the stand-in for galley ended: $(cat "$out/fakegalley.out")"
+      [ "$SECONDS" -lt "$deadline" ] || fail "no stand-in for galley after 60 s"
+      sleep 0.05
+    done
+  fi
   env MOSEYGUI_KEYLOG=1 MOSEYGUI_SCREEN="$screen" SHELL=/bin/sh \
     "$bin/moseygui" -predict never -new -- -F "$cfg" "nomosey-$n" </dev/null 2>"$log" &
   gui=$!
@@ -2100,6 +2116,9 @@ for mode in refuse ask-refuse ask-allow; do
     grep "no ui offered: MoseyForwardUI is refuse" "$clientlog" | grep -qF "host=nomosey-$n" ||
       fail "the client's log does not say that refuse offers no ui"
     ;;
+  galley-allow)
+    waitfor "galley's question" grep -qF '"text":"nomosey-'"$n"' wants to show a window."' "$out/fakegalley.out"
+    ;;
   ask-*)
     cid=18446744073709551550
     if [ "$mode" = ask-allow ]; then
@@ -2109,11 +2128,11 @@ for mode in refuse ask-refuse ask-allow; do
     fi
     ;;
   esac
-  if [ "$mode" = ask-allow ]; then
+  if [ "$mode" = ask-allow ] || [ "$mode" = galley-allow ]; then
     waitfor "the host's surface after Allow" hostsurface
     grep -q "keylog: surface shown id=[0-9]* group=tasks place=window mode=separate$" "$log" ||
       fail "the host's surface after Allow is not in a window of its own"
-    grim "$out/moseygui-ui-allow.png"
+    grim "$out/moseygui-ui-${mode#ask-}.png"
   else
     if [ "$mode" = ask-refuse ]; then
       waitfor "the client's log of the refusal" grep -q "the host may not show windows on this connection.*host=nomosey-$n" "$clientlog"
@@ -2130,7 +2149,15 @@ for mode in refuse ask-refuse ask-allow; do
   status=0
   wait "$gui" || status=$?
   [ "$status" -eq 0 ] || fail "moseygui with $mode ended with status $status"
-  if [ "$mode" != ask-allow ] && hostsurface; then fail "a surface showed with $mode"; fi
+  case $mode in
+  refuse | ask-refuse) if hostsurface; then fail "a surface showed with $mode"; fi ;;
+  galley-allow)
+    if grep -q "keylog: consent shown" "$log"; then fail "moseygui asked its own question with galley there"; fi
+    kill "$fakegalley"
+    wait "$fakegalley" || true
+    rm -rf "$(dirname "$galleysock")"
+    ;;
+  esac
 done
 stopssh
 rm -f "$HOME/.ssh/config" "$HOME/.local/bin/mosey" "$uploads"
@@ -2269,4 +2296,4 @@ rm -f "$XDG_CONFIG_HOME/mosey/theme.json"
 waitfor "the built-in theme after the file went" grep -q 'keylog: theme primary=#5fe3b8$' "$log"
 finish
 
-echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, focus reports, OSC 52, bell, title bar, window buttons, program status, cursor blink, cursor shapes, new window, hand-up, new window through a jump host, -J, surfaces in combined and separate mode, the hosts list of -list, the copy question, MoseyForwardUI refuse and ask, the layout and theme files' watch); screenshots in $out"
+echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, focus reports, OSC 52, bell, title bar, window buttons, program status, cursor blink, cursor shapes, new window, hand-up, new window through a jump host, -J, surfaces in combined and separate mode, the hosts list of -list, the copy question, MoseyForwardUI refuse and ask, the grant in galley, the layout and theme files' watch); screenshots in $out"
