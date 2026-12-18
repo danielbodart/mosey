@@ -243,6 +243,14 @@ class SearchProviderTests(unittest.TestCase):
         )
         self.assertEqual(cmd, ["kgx", "--", "mosey", "-close-if-idle"])
 
+    def test_mosey_gui_opens_the_session_in_moseygui_without_a_terminal(self) -> None:
+        env = {"MOSEY_GUI": "/nix/store/x/bin/moseygui", "MOSEY_TERMINAL": "kgx --close-on-exit"}
+        cmd = provider.build_activate_command("quiet-heron", env=env, which=lambda _name: None)
+        self.assertEqual(cmd, ["/nix/store/x/bin/moseygui", "-s", "quiet-heron", "-close-if-idle"])
+
+        cmd = provider.build_activate_command(None, env=env, which=lambda _name: None)
+        self.assertEqual(cmd, ["/nix/store/x/bin/moseygui", "-close-if-idle"])
+
     def test_malformed_lines_are_ignored(self) -> None:
         noisy = "\n".join(
             [

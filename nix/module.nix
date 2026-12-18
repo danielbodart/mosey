@@ -81,15 +81,30 @@ in
         '';
       };
 
+      gui = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = ''
+          Whether a result opens in moseygui (programs.mosey.gui), in its
+          own window, as `moseygui -s NAME -close-if-idle`. The terminal
+          option is then not used. It needs programs.mosey.gui.enable, and
+          the results are listed under moseygui ("Mosey Terminal") by
+          default.
+        '';
+      };
+
       desktopId = lib.mkOption {
         type = lib.types.str;
-        default = "mosey.desktop";
+        default = if provider.gui then "moseygui.desktop" else "mosey.desktop";
+        defaultText = lib.literalMD
+          "`moseygui.desktop` when `gui` is on, else `mosey.desktop`";
         example = "org.gnome.Console.desktop";
         description = ''
           The app the results are listed under in Overview search. The
           default is mosey's own launcher, which is installed with the
-          provider and opens a new session. Name another app (a terminal
-          that always runs mosey, say) and mosey.desktop is not installed.
+          provider and opens a new session, or moseygui's when `gui` is on.
+          Name another app (a terminal that always runs mosey, say) and
+          mosey.desktop is not installed.
           GNOME Shell silently ignores a provider whose app is hidden
           (NoDisplay=true) or not installed.
         '';
@@ -101,6 +116,7 @@ in
         default = pkgs.callPackage ./gnome-search-provider.nix {
           mosey = cfg.package;
           inherit (provider) terminal desktopId;
+          gui = if provider.gui then gui.package else null;
         };
         defaultText = lib.literalMD "built from the options above";
         description = "The search provider as installed.";
@@ -129,6 +145,11 @@ in
       assertions = [{
         assertion = cfg.enable;
         message = "programs.mosey.gnome.searchProvider needs programs.mosey.enable";
+      } {
+        # moseygui.desktop comes with moseygui, and GNOME Shell silently
+        # ignores a provider whose app is not installed.
+        assertion = provider.gui -> gui.enable;
+        message = "programs.mosey.gnome.searchProvider.gui needs programs.mosey.gui.enable";
       }];
       # GNOME Shell finds the .ini and the icons through
       # /run/current-system/sw/share, and D-Bus the service file through

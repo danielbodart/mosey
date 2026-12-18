@@ -218,13 +218,24 @@ def build_activate_command(
     env: Mapping[str, str] | None = None,
     which: Callable[[str], str | None] = shutil.which,
 ) -> list[str]:
-    """Build the terminal command to attach to a session (or open a local one)."""
+    """Build the command to attach to a session (or open a local one).
+
+    MOSEY_GUI names moseygui. When it is set, the session opens in
+    moseygui's own window, with the same flags as mosey, and no terminal is
+    used. Otherwise the session opens in a terminal.
+    """
     env = os.environ if env is None else env
-    mosey_bin = env.get("MOSEY_BIN", "").strip() or "mosey"
     if session_name:
-        mosey_args = [mosey_bin, "-s", session_name, "-close-if-idle"]
+        flags = ["-s", session_name, "-close-if-idle"]
     else:
-        mosey_args = [mosey_bin, "-close-if-idle"]
+        flags = ["-close-if-idle"]
+
+    gui = env.get("MOSEY_GUI", "").strip()
+    if gui:
+        return [gui, *flags]
+
+    mosey_bin = env.get("MOSEY_BIN", "").strip() or "mosey"
+    mosey_args = [mosey_bin, *flags]
 
     custom = env.get("MOSEY_TERMINAL", "").strip()
     if custom:

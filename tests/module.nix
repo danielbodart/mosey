@@ -36,6 +36,12 @@ let
   moseygui = pkgs.writeShellScriptBin "moseygui" "";
   window = machine { enable = true; gui = { enable = true; package = moseygui; }; };
   lonely = machine { gui = { enable = true; package = moseygui; }; };
+  windowed = machine {
+    enable = true;
+    gui = { enable = true; package = moseygui; };
+    gnome.searchProvider = { enable = true; gui = true; };
+  };
+  headless = machine { enable = true; gnome.searchProvider = { enable = true; gui = true; }; };
 
   udp = c: c.networking.firewall.allowedUDPPortRanges;
   has = c: p: builtins.elem p c.environment.systemPackages;
@@ -53,10 +59,14 @@ assert check (failed search == [ ] && failed console == [ ]) "the search provide
 assert check (has window moseygui && failed window == [ ]) "gui on, it installs moseygui";
 assert check (!(has on moseygui)) "moseygui is off by default";
 assert check (failed lonely != [ ]) "moseygui alone is refused";
+assert check (failed windowed == [ ]) "the search provider in moseygui is accepted";
+assert check (failed headless != [ ]) "the search provider in moseygui without moseygui is refused";
 pkgs.runCommand "mosey-module-check"
 {
   default = search.programs.mosey.gnome.searchProvider.package;
   console = console.programs.mosey.gnome.searchProvider.package;
+  windowed = windowed.programs.mosey.gnome.searchProvider.package;
+  moseygui = lib.getExe moseygui;
   mosey = lib.getExe mosey;
 }
   ''
@@ -75,5 +85,10 @@ pkgs.runCommand "mosey-module-check"
     grep -qx "DesktopId=org.gnome.Console.desktop" "$console/$ini" || fail "desktopId"
     test ! -e "$console/share/applications/mosey.desktop" || fail "mosey.desktop beside another app"
     grep -q "MOSEY_TERMINAL.*kgx --close-on-exit" "$console/bin/mosey-search-provider" || fail "terminal"
+    ! grep -q MOSEY_GUI "$console/bin/mosey-search-provider" || fail "no gui, yet MOSEY_GUI"
+
+    grep -qx "DesktopId=moseygui.desktop" "$windowed/$ini" || fail "gui DesktopId"
+    test ! -e "$windowed/share/applications/mosey.desktop" || fail "mosey.desktop beside moseygui"
+    grep -q "MOSEY_GUI.*$moseygui" "$windowed/bin/mosey-search-provider" || fail "MOSEY_GUI"
     touch $out
   ''

@@ -16,6 +16,9 @@
 , terminal ? null
   # The desktop file the results are listed under in Overview search.
 , desktopId ? "mosey.desktop"
+  # moseygui, to open a result in its own window, with no terminal
+  # (MOSEY_GUI). Null opens a result in the terminal above.
+, gui ? null
 }:
 
 stdenvNoCC.mkDerivation {
@@ -33,6 +36,8 @@ stdenvNoCC.mkDerivation {
     gappsWrapperArgs+=(--set MOSEY_BIN ${lib.getExe mosey})
   '' + lib.optionalString (terminal != null) ''
     gappsWrapperArgs+=(--set MOSEY_TERMINAL ${lib.escapeShellArg terminal})
+  '' + lib.optionalString (gui != null) ''
+    gappsWrapperArgs+=(--set MOSEY_GUI ${lib.getExe gui})
   '';
 
   installPhase = ''

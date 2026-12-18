@@ -42,6 +42,15 @@ If `kgx` is not installed, it falls back to `gnome-terminal` and then
 `ptyxis`. Set `MOSEY_TERMINAL` in the D-Bus session environment to use a
 different terminal command (for example, `MOSEY_TERMINAL="ptyxis --new-window"`).
 
+Set `MOSEY_GUI` to the path of `moseygui` to open sessions in the mosey
+window, with no terminal:
+
+```sh
+moseygui -s <name> -close-if-idle
+```
+
+`MOSEY_GUI` takes precedence over `MOSEY_TERMINAL`.
+
 ## Manual install
 
 Requirements: `mosey`, `python3`, and PyGObject (`python3-gi` /
@@ -83,7 +92,7 @@ the search provider:
 (`programs.mosey.openFirewall`, on by default, as for mosh). It changes
 nothing else. The search provider is off until you turn it on.
 
-Two options change how the provider opens and lists sessions:
+Three options change how the provider opens and lists sessions:
 
 - `programs.mosey.gnome.searchProvider.terminal` is the terminal
   command. The default (`null`) uses the order in "Terminal selection".
@@ -91,6 +100,9 @@ Two options change how the provider opens and lists sessions:
   results show under. The default is `mosey.desktop`, which the module
   installs. If you give a different app, the module does not install
   `mosey.desktop`.
+- `programs.mosey.gnome.searchProvider.gui` opens the sessions in
+  moseygui (`MOSEY_GUI`). It needs `programs.mosey.gui.enable`. The
+  results then show under `moseygui.desktop` ("Mosey Terminal").
 
 For example, for a GNOME Console that always runs mosey:
 
@@ -99,6 +111,16 @@ programs.mosey.gnome.searchProvider = {
   enable = true;
   terminal = "kgx";
   desktopId = "org.gnome.Console.desktop";
+};
+```
+
+For moseygui:
+
+```nix
+programs.mosey.gui.enable = true;
+programs.mosey.gnome.searchProvider = {
+  enable = true;
+  gui = true;
 };
 ```
 
