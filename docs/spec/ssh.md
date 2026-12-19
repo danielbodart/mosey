@@ -292,6 +292,8 @@ what mosey's own SSH does with it.
 | `Match` | criteria (§3.7) | none |
 | `IgnoreUnknown` | one comma list of patterns (§3.11) | none |
 | `MoseyForwardUI` | `allow` or `refuse`, in any case; `refuse` when not set (§3.11) | none |
+| `AddKeysToAgent` | `yes`, `no`, `ask`, `confirm`, `confirm TIME` or `TIME`, in any case; `no` when not set (§4.3.3) | none |
+| `BatchMode` | `yes`, `no`, `true`, `false`, in any case; `no` when not set (§4.3.2) | none |
 
 `Port` and `GlobalKnownHostsFile` are not in the §5 list. NixOS writes
 `GlobalKnownHostsFile` in `/etc/ssh/ssh_config` (checked on dan-desktop,
@@ -514,9 +516,8 @@ The parser puts each directive in one of three classes:
    `ForkAfterAuthentication`, `Tunnel`, `TunnelDevice`, `SendEnv`,
    `SetEnv`, `ServerAliveInterval`, `ServerAliveCountMax`,
    `TCPKeepAlive`, `HashKnownHosts`, `CheckHostIP`, `VisualHostKey`,
-   `LogLevel`, `Compression`, `AddressFamily any`, `AddKeysToAgent`,
-   `UpdateHostKeys`, `BatchMode` (mosey's own SSH never asks the user, so it
-   is always in batch mode). `AddressFamily` only with `any`, and
+   `LogLevel`, `Compression`, `AddressFamily any`,
+   `UpdateHostKeys`. `AddressFamily` only with `any`, and
    `PubkeyAuthentication` only with `yes`. `GSSAPIAuthentication` in all
    its values [D: Dan, 2026-12-16]: stock Ubuntu sets it to `yes` under
    `Host *`. With `yes`, ssh tries GSSAPI, then the other methods
@@ -679,7 +680,7 @@ systemd's file that it includes:
 | `HostKeyAlgorithms`, `PubkeyAcceptedAlgorithms` | the system file, from `features/ssh/_policy.nix` | supported (§3.9) |
 | `ForwardX11 no` | NixOS `/etc/ssh/ssh_config` | ignored |
 | `CheckHostIP no` | systemd's file | ignored |
-| `BatchMode yes` | `features/sudo-gate` (`-o BatchMode=yes`) | ignored |
+| `BatchMode yes` | `features/sudo-gate` (`-o BatchMode=yes`) | supported: no passphrase prompt (§4.3.2) |
 | `ProxyUseFdpass yes` | systemd's file (`Host unix/*` and others) | refused; that block applies only to those names |
 | `HostkeyAlgorithms +ssh-rsa` | `hosts/modem` | supported; `ssh-rsa` is dropped (§3.9) |
 | `PubkeyAcceptedAlgorithms +ssh-rsa` | `hosts/modem` | supported; `ssh-rsa` is dropped (§3.9) |
@@ -1002,10 +1003,13 @@ client draws no surfaces, so it never offers `ui`, whatever the value.
 
 ### 4.3 Authentication
 
-Public key only [RFC 4252 §7]. mosey's own SSH never asks for a password
-or a passphrase: there may be no terminal, and on Android there is none. A
-server that wants only `password` or `keyboard-interactive` gives
-`Permission denied`, with status 255.
+Public key only [RFC 4252 §7]. mosey's own SSH never asks for a
+password. A server that wants only `password` or `keyboard-interactive`
+gives `Permission denied`, with status 255. See §10, question 8.
+
+mosey's own SSH asks for the passphrase of an encrypted key file, as ssh
+does (§4.3.1) [D: Dan, 2026-12-19]. It asks only on an interactive
+start, never on a reconnect (§4.3.2).
 
 The keys, in the order ssh uses [ssh: `ssh_config(5)`,
 `IdentitiesOnly`]:
@@ -1015,9 +1019,10 @@ The keys, in the order ssh uses [ssh: `ssh_config(5)`,
    - A public key (one `authorized_keys` line): use it only through the
      agent. Dan's config names `.pub` files in this way.
    - An unencrypted private key: a signer of its own.
-   - An encrypted private key: read `FILE.pub` and use that key only
-     through the agent. With no agent copy, skip it and log why. There is
-     no passphrase prompt.
+   - An encrypted private key: its public key comes from the file, or
+     from `FILE.pub` when the file does not hold it. If the agent has
+     the key, the agent signs. Else the file signs, after a passphrase
+     prompt (§4.3.1). With no prompt (§4.3.2), skip it and log why.
 2. Ask the agent for its keys (`SSH_AGENTC_REQUEST_IDENTITIES`), if
    there is an agent. `IdentityAgent` selects it [ssh: `ssh_config(5)`
    IdentityAgent]: `none` is no agent; no value and `SSH_AUTH_SOCK` are
@@ -1044,6 +1049,132 @@ file signs with no bind.
 RSA keys sign with `rsa-sha2-512` or `rsa-sha2-256`, never `ssh-rsa`
 (SHA-1). The order is the order in `PubkeyAcceptedAlgorithms`. x/crypto
 uses the first one that the server's `server-sig-algs` also lists.
+
+#### 4.3.1 The passphrase prompt
+
+mosey does what ssh does [ssh: checked black-box, OpenSSH 10.6p2, with
+a throwaway `sshd`, agent and askpass script, 2026-12-19]:
+
+- **When.** mosey asks only after the server accepts the key's public
+  key. x/crypto first asks the server if it accepts the key, and only
+  then signs [x/crypto v0.60.0, `client_auth.go`]. So the key file signs
+  through a lazy signer: its `Sign` asks for the passphrase. A key that
+  the server refuses never causes a prompt.
+- **The prompt** is `Enter passphrase for key 'FILE': `, with `FILE` as
+  the config gives it.
+- **Tries.** At most 3 tries. A wrong passphrase asks again.
+  `NumberOfPasswordPrompts` is not read; ssh's default is 3.
+- **Decline.** An empty passphrase declines the key at once.
+- **The next key.** After a decline or 3 wrong passphrases, mosey goes on
+  to the next key, as ssh does. x/crypto stops its `publickey` method
+  when a signer fails. mosey's `ClientConfig.AuthCallback` then gives a
+  new `publickey` method with the keys after the declined key, on the
+  same connection [x/crypto v0.60.0: an error of a method is not fatal,
+  and `AuthCallback` may return a method again]. The host key is
+  already checked, and nothing about it changes. When no key is left,
+  the login fails with `Permission denied`, and a note says why each
+  key gave no signature.
+- **One process, one unlock.** A `KeyStore` keeps each unlocked key in
+  memory for the life of the process. All copies of the `Transport`
+  share it. So reconnects and the three logins of an upload start use
+  the key with no prompt. A declined key is also kept: the process does
+  not ask for it again. Two logins at once ask once: the second waits
+  for the first prompt to end.
+- **No copies.** The passphrase is a `[]byte`, never a `string`. mosey
+  zeroes it on every path, at once after the parse. Before the first
+  prompt, mosey calls `nocore.NotDumpable` again. On Linux the client is
+  already not dumpable (`nocore.Process`), so the call changes nothing
+  there. On darwin it does nothing (threat-model.md §4.9).
+
+#### 4.3.2 Who asks, and when not
+
+- **Only an interactive start asks.** A reconnect (R3,
+  `ExecRequest.Batch`) never asks. It uses a key that an earlier
+  prompt unlocked, or the agent.
+- **`BatchMode yes`** means no prompt, as in ssh. The sudo gate uses
+  `-o BatchMode=yes` (§3.8).
+- **A hand-up login** (jump.md §14.2) signs only through the agent, so it
+  never asks.
+- **mosey** reads the passphrase from `/dev/tty` with echo off, and puts
+  the echo back after. It writes the prompt to `/dev/tty` too. ssh uses
+  the controlling terminal, not stdin [ssh: checked black-box: with stdin
+  from `/dev/null` and a terminal, ssh asks on the terminal].
+- **moseygui** asks on its terminal when its stdin is one, as for the
+  copy question (ui.md §7.4). Else it shows a local surface (ui.md
+  §7.5). With `SSH_ASKPASS_REQUIRE` `prefer` or `force`, it uses the
+  askpass program instead (§4.3.4) [D: Claude, 2026-12-19: PLAN D17,
+  "zenity-compatible prompts"].
+- With no terminal, no surface and no askpass program, there is no
+  prompt. The key gets a note, and mosey goes on to the next key.
+
+#### 4.3.3 `AddKeysToAgent`
+
+mosey takes ssh's grammar and default [ssh: `ssh_config(5)`; checked
+black-box with `ssh -G -F`, OpenSSH 10.6p2]:
+
+| value | means |
+|---|---|
+| `no`, `false`, or not set | add no key |
+| `yes`, `true` | add the key with no lifetime |
+| `ask` | ask first; then as `yes` |
+| `confirm` | add the key; the agent confirms each use |
+| `confirm TIME` | as `confirm`, with a lifetime |
+| `TIME` | add the key with a lifetime |
+
+- `TIME` is ssh's time format, as for `ConnectTimeout` (§3.3), from 0
+  to 2147483647 seconds. `0` is no lifetime: `0` is `yes`, and
+  `confirm 0` is `confirm`. The words are in any case. `yes TIME`,
+  `ask TIME`, `none`, `off` and a third word are errors, as in ssh.
+- **Which keys.** A key from a file that signed in this login, encrypted
+  or not. ssh also adds an unencrypted key [ssh: checked black-box]. A
+  key that the server refused is not added. A key that the agent already
+  has signs through the agent, so it is not added again.
+- **Which agent.** The agent that `IdentityAgent` selects (§4.3, step
+  2). With no agent, mosey adds nothing and says nothing, as ssh does
+  [ssh: checked black-box].
+- **The comment** is the comment of `FILE.pub` when it has one, else
+  the file's path [D: Claude, 2026-12-19: x/crypto does not give the
+  comment inside a private key file; ssh uses that comment].
+- **`ask`** asks `Add key FILE (COMMENT) to agent?`, as ssh's askpass
+  prompt [ssh: checked black-box]. On the terminal and in moseygui it is
+  a yes/no question with no as the default: the terminal shows `[y/N]`,
+  and only `y` or `yes` agrees [D: Dan, 2026-12-19]. The surface's
+  primary button is No, and Enter answers No. Through an askpass
+  program, mosey sets `SSH_ASKPASS_PROMPT=confirm`. An exit status of 0
+  with an empty answer or `yes` (any case) agrees, as with ssh [ssh:
+  checked black-box: `y`, `no` and a non-zero exit do not]. A batch
+  login never asks, so it adds nothing for `ask`. A no is kept for the
+  process: mosey does not ask again for that key.
+- **A failed add** writes one line, `mosey: ssh: adding FILE to the
+  agent: ERROR`, and the login goes on.
+- Each key is added at most once in the life of the process.
+
+#### 4.3.4 `SSH_ASKPASS`
+
+mosey uses ssh's rules [ssh: `ssh(1)`, `ssh-add(1)`; checked
+black-box, OpenSSH 10.6p2]:
+
+- `SSH_ASKPASS` names the program. mosey runs it with the prompt as its
+  only argument, and with no shell. It reads one line of stdout, at most
+  `MaxSecret` bytes (ui.md §15), without the line end. It zeroes the
+  buffer after the parse. A program that exits non-zero gives no
+  passphrase.
+- `SSH_ASKPASS_REQUIRE`:
+  - `force`: use the program, also with a terminal.
+  - `never`: never use the program.
+  - `prefer`: use the program before the terminal, when `DISPLAY` or
+    `WAYLAND_DISPLAY` is set.
+  - not set, or another value: use the program only when there is no
+    terminal and `DISPLAY` or `WAYLAND_DISPLAY` is set.
+- A variable that is set to the empty string counts as not set.
+- With `SSH_ASKPASS` not set, ssh runs a path that its build chose.
+  mosey runs no program then [D: Claude, 2026-12-19: a static binary has
+  no install path, and a search of `PATH` could run a program that the
+  user did not name].
+- The `ask` question of §4.3.3 sets `SSH_ASKPASS_PROMPT=confirm`. The
+  passphrase prompt does not set it.
+- Only `cmd/*/main.go` reads these variables. `app` parses them once
+  into `userenv.Askpass`.
 
 ### 4.4 The session
 
@@ -1607,9 +1738,9 @@ results.
    keep it strict.** Dan: a future startup screen will add machines and
    list their sessions. That screen is the deliberate way to accept a
    new host key (plan §3.7).
-5. **Encrypted key files with no copy in the agent** are skipped, with
-   no passphrase prompt (§4.3). **Answered 2026-12-02: accepted for
-   v1.** When login fails, the client lists each skipped file and why.
+5. **Encrypted key files with no copy in the agent.** **Answered
+   2026-12-19 (Dan): mosey asks for the passphrase, as ssh does**
+   (§4.3.1 to §4.3.4).
 6. **The modem (§3.8).** Its block asks for `ssh-rsa` with SHA-1, and it
    logs in with a password. The Go path has neither, so the block stops
    the modem only. To support it needs a password prompt and SHA-1 host
@@ -1621,3 +1752,7 @@ results.
    now, as asked. **Answered 2026-12-02: keep it refused for now.** Dan
    finds tags a useful way to make configs smaller. `Tag`, `-P` and
    `Match tagged` are in the plan's deferred list (§3.7).
+8. **Password login** stays unsupported [D: Dan, 2026-12-19]. It is a
+   possible later fallback, for a host with no key. PLAN D20 holds with
+   it too: the UDP session key does not depend on the SSH login method,
+   because the bootstrap makes a new X-Wing key for each session.

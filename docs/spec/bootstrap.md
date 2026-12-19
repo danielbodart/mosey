@@ -572,8 +572,9 @@ The choice depends on whether the user named a binary:
 
   ssh's stderr is not inherited. It carries the remote's stderr and the
   server's banner, and D9 says that no remote escape sequence reaches the
-  local terminal. mosey's own SSH shows no prompt (no password, passphrase
-  or host-key question: `ssh.md` §4.3, §5.3).
+  local terminal. mosey's own SSH asks no password or host-key question
+  (`ssh.md` §4.3, §5.3). Its passphrase prompt uses `/dev/tty`, not
+  this pipe (`ssh.md` §4.3.2).
 - **The local terminal stays cooked** until `transport.Dial` succeeds
   (§7.3). Thus §4.7.5's question reads a whole line.
 - **Signals.** Until raw mode, Ctrl-C sends SIGINT. mosey dies with its

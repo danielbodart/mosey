@@ -1037,6 +1037,8 @@ proto sends three kinds of line to an owner [G20 (5)]:
   [A2UI `agent_to_renderer.json`, `sendDataModel`]. The socket has no
   such envelope, and `action.metadata` permits only `extensions`
   [A2UI `renderer_to_agent.json`].
+- **`mosey_secret`**: the action of a `SecretField` also carries its
+  value, in `action.metadata.extensions.mosey_secret` (§5.6).
 
 The exact member names are A2UI v1.0's `renderer_to_agent.json`.
 Step 22 (a) copied A2UI's schemas into `internal/ui/a2ui/testdata/a2ui` (test
@@ -1084,32 +1086,37 @@ peer that does not read holds only its own slot and its queue.
 
 ### 5.6 A `SecretField` value is never in the data model
 
-A `SecretField` value is never in the data model [G20 (5)]. It goes
-only to the owner of the surface that asked, local or remote, and a
-remote surface never answers a local trust decision (PLAN D16, Dan,
-2026-12-16).
+A `SecretField` (§7) takes a secret, such as a password, for the owner of
+its surface. Local and remote programs may use it [D: Dan, 2026-12-19].
+The value goes only to the owner of the surface that asked, and a remote
+surface never answers a local trust decision (PLAN D16, Dan,
+2026-12-16). A secret is at the level of a password typed into the
+remote terminal, and the frame also shows which machine asks
+[D: Dan, 2026-12-16, step 26 (7); 2026-12-19]. The rules:
 
-**No surface uses it yet.** The catalog of version 1 has no
-`SecretField` (§7), and it gets none until the galley inbox needs one.
-These rules hold when it comes. A secret is at the level of a password
-typed into the remote terminal [D: Dan, 2026-12-16, step 26 (7)]:
+1. **One path.** The value goes only in the field's own action event, to
+   the owner's own connection (§6). It is never in the data model or in
+   a `sendDataModel`. The action line carries it as a JSON string in
+   `action.metadata.extensions.mosey_secret` (§5.4) [D: Claude,
+   2026-12-19: A2UI's place for an extension, beside
+   `mosey_dataModel`].
+2. **The client keeps no copy.** The client zeroes the body of an event
+   with a secret as soon as the server acknowledges it. All SSP states
+   share that body, so no old SSP state holds the value after the ack.
+   At the end of a link, the client zeroes all its events with a secret.
+   The renderer zeroes the field when the user submits it, and when the
+   surface goes.
+3. **proto keeps no copy.** proto zeroes the event's body after it reads
+   the event. The out queue zeroes each line after it writes it, and
+   each line that it drops. Nothing logs the value or its length: the
+   value's Go type prints as `[secret]`.
+4. **The field.** It shows one dot for each character. Copy and cut do
+   nothing, and paste works. A local toggle that shows the value is
+   allowed.
 
-1. **One path.** The value goes only in the press's action event to the
-   owner's own connection. It is never in the data model or in a
-   `sendDataModel`.
-2. **The client keeps no copy.** The client zeroes an event with a
-   secret, and removes it from its sent events, as soon as the server
-   acknowledges it. So no old SSP state holds it after that. The client
-   also zeroes the field when the surface goes and when the user
-   submits it.
-3. **proto keeps no copy.** proto writes the value to the owner's
-   socket and zeroes its buffers. Nothing logs the value or its length.
-4. **The field.** It shows dots. Copy and cut do nothing, and paste
-   works. A local toggle that shows the value is allowed.
-5. **Where the input goes.** While the field has the focus, the frame
-   shows a fixed mark that moseygui draws, for example "input goes to
-   blade", with the container when there is one. No document can set
-   or hide it.
+The value is a `[]byte`, never a Go `string`, from the key press to the
+write on the owner's socket. What these rules do not cover is in
+`threat-model.md` §4.17.
 
 ## 6. The UI event stream and the action event (G20 item 5)
 
@@ -1125,7 +1132,7 @@ registry of kinds:
 
 | kind | event | body | Critical | Why |
 |---|---|---|---|---|
-| `0x01` | action | seq uvarint, name str, source component id str, context value (an object, §4.2), then a tail | yes | it instructs: the owner acts on it |
+| `0x01` | action | seq uvarint, name str, source component id str, context value (an object, §4.2), the secret (bytes, only for a `SecretField`, §5.6), then a tail | yes | it instructs: the owner acts on it |
 | `0x00` | | reserved: an error | yes | |
 | `0x02`–`0x7F` | | unknown: an error | yes | |
 | `0x80`–`0xFF` | | unknown: an event that does nothing | no | |
@@ -1149,6 +1156,11 @@ registry of kinds:
   `MaxPendingInput`, as for `userinput.Stream`.
 - The context is resolved at the press, from the client's copy of the
   data model [A2UI].
+- **The secret** is a field after the context: at most `MaxSecret`
+  bytes of valid UTF-8, also when it is empty. Only the action of a
+  `SecretField` has it. An event that ends after the context has no
+  secret. A secret that is not valid UTF-8, or is longer than
+  `MaxSecret`, refuses the diff.
 - **The body is hostile input** to proto. `a2ui.Events`' Apply checks it
   in full before the stream changes: the varints minimal, the name and
   the component id of their grammars and within `MaxID`, the context
@@ -1182,6 +1194,7 @@ layouts need. The stage-one surfaces are a **hosts list** and a
 | 5 | `List` | **children** (ids or a template), weight | the hosts list, the sessions list |
 | 6 | `Terminal` | weight | the local layout only |
 | 7 | `Surfaces` | **group** (`""` is the default place), frame (`bar`, `line`), weight | the local layout only |
+| 8 | `SecretField` | **action**, label, weight | the passphrase question (§7.5); remote programs (§5.6) |
 
 - A critical property is also required: a component without it is
   refused. It carries what the component is for.
@@ -1208,6 +1221,12 @@ layouts need. The stage-one surfaces are a **hosts list** and a
   refuses them from the socket, and the client refuses them in every
   catalog 1 surface from the wire (§4.4). `Terminal` shows the terminal channel
   of the session's connection [G20 (2)] (§3.1).
+- `SecretField` is a one-line field for a secret (§5.6). Enter in the
+  field sends its action, with the value as the event's secret (§6).
+  No Button sends a secret. `label` is the text in the empty field. It
+  was added inside catalog v1 and the current protocol number
+  [D: Dan, 2026-12-19]: a proto that does not know it refuses it from
+  the socket, so no older pair shows one.
 - There are no catalog functions in version 1. A `{"@call"}` binding
   is refused. `formatString` comes when a surface needs it.
 - **No `Tree` component.** The two lists use `List`. If they look ugly,
@@ -1720,6 +1739,40 @@ so a first start on a new host failed.
   window makes; a seq is never given twice].
 - **No change** to a wire format, a protocol number or the trust model:
   the answer goes through the client's existing consent code.
+
+### 7.5 The passphrase question
+
+mosey asks for the passphrase of an encrypted key file (`ssh.md`
+§4.3.1) [D: Dan, 2026-12-19]. moseygui that a desktop starts has no
+terminal, so it asks on a local surface, as for the copy question
+(§7.4).
+
+- **When.** moseygui asks on its terminal when its stdin is one, as
+  `mosey` does (`ssh.md` §4.3.2). With `SSH_ASKPASS_REQUIRE` `prefer`
+  or `force`, it runs the askpass program (`ssh.md` §4.3.4). Else it
+  shows this surface.
+- **The surface** (`internal/gui/passphrase`) is local, as the copy
+  question is. Its one hop is this machine. Its group is `consent` and
+  its label `passphrase`.
+- **The form** is a `Column`: the prompt as text, a `SecretField`, then a
+  `Row` (`end`) with the `Button`s Cancel (action `cancel`), Show or
+  Hide (action `show`) and OK (action `ok`, variant `primary`).
+- **The keys.** Enter in the field, or OK, gives the value. Escape, or
+  Cancel, declines. A close of the window declines. When the window's
+  lists end, the question declines.
+- **The value** goes from the field to the waiting login through a
+  channel in the process. It is never in an action event, a data model
+  or a log. moseygui zeroes the field after it gives the value, and when
+  the surface goes.
+- **Each try is a new surface**, with a seq of its own, below the copy
+  questions' seqs. One moseygui shows at most 192 of them in its life
+  [D: Claude, 2026-12-19: 64 keys with 3 tries each; a seq is never
+  given twice].
+- **The `ask` question** of `AddKeysToAgent` (`ssh.md` §4.3.3) is the
+  copy question's surface with other text: No is the primary button,
+  Enter answers No, and Escape answers No.
+- **One at a time.** The copy question, the `ask` question and the
+  passphrase question share one lock.
 
 ## 8. Provenance: the hop chain (G20 item 4)
 
@@ -2387,6 +2440,7 @@ values that it cites.
 | the presses that wait | 64 | moseygui | [choice: far more than a user clicks while the server acknowledges] §7.3 |
 | `MaxHostsFile` | 65,536 B: one hosts file (`hostlist.MaxFile`) | hostlist | [choice: 1024 names of 63 bytes] §7.1 |
 | `MaxHostsNames` | 1024 names in the hosts file (`hostlist.MaxNames`) | hostlist | [choice: `MaxItems`, the most rows of one list] §7.1 |
+| `MaxSecret` | 1024 B: one `SecretField` value, one passphrase, one askpass line | ui, sshclient, client, gui/secret | [choice: far longer than a passphrase that a person types; with the rest of an action event it stays under `MaxKeyEvent`] §5.6, `ssh.md` §4.3.4 |
 
 proto's memory for the UI is bounded by these [derived]:
 

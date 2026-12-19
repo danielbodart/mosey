@@ -60,6 +60,7 @@ pick one.
 | A8 | **Third parties' bandwidth** | The server must never be a traffic reflector | proto's send path |
 | A9 | **Server and client resources**: memory, CPU | One hostile program or peer must not take a host down | emu, proto, client |
 | A10 | **Metadata**: that a session exists, when the user types, how much the screen changes | Traffic analysis | the wire |
+| A12 | **Unlocked key files and typed secrets**: a key that a passphrase prompt unlocked, the passphrase, and a `SecretField` value (§4.17) | Whoever holds the key can log in as the user wherever it is authorized. A secret for a remote program is what that program asked for | client memory only, for the life of the process (the key); a few moments in client and proto memory (the passphrase, a `SecretField` value). Never disk |
 | A11 | **The forwarded ssh-agent** and the session-bind made for it (D25); the auto-uploaded binary (D7) | Signing authority: whoever can reach the forwarded agent can ask it to sign, as under `ssh -A`. The bind lets a destination-constrained agent judge the hop | the user's agent (client host); the bind in client memory; the agent socket (spawner); the streams (proto) |
 
 ## 2. Adversaries
@@ -720,9 +721,9 @@ for it by construction (`ssh.md` §4.4, `bootstrap.md` §4.1).*
     tab, and DEL, ESC and C1.
   - The same holds for the far side's stderr: the client passes it
     through the same sanitiser.
-  - mosey's own SSH never prompts (`ssh.md` §4.3, §5.3). *Until
-    2026-12-03 the system ssh's prompts went to `/dev/tty`, outside this
-    path.*
+  - mosey's own SSH asks only for a key file's passphrase, on
+    `/dev/tty`, outside this path (`ssh.md` §4.3.2). It never asks
+    about a host key (`ssh.md` §5.3).
 - **The UDP address.** The far host chooses `CredentialLine.Addr` (from
   `SSH_CONNECTION`). So a hostile server (T5) can point the client's msg1
   at a third party. The client retransmits msg1 with backoff, and stops
@@ -1198,6 +1199,40 @@ screen disagrees.
   to 64 bytes each. It never keeps those typed while echo was off, and it
   zeroes each entry as it leaves. The frame that turns echo off zeroes
   all of it, so a password typed before the prompt is not kept either.
+
+### 4.17 Passphrases and `SecretField` values — A12, T5, T6
+
+*Added 2026-12-19 [D: Dan, 2026-12-19]: mosey asks for the passphrase
+of an encrypted key file (`ssh.md` §4.3.1), and remote programs may use
+a `SecretField` (`ui.md` §5.6).*
+
+- **The unlocked key is a client secret.** It stays in the client's
+  memory for the life of the process, as in `ssh-agent`, so a reconnect
+  needs no prompt. It is never written to disk. On Linux the client is
+  not dumpable from its start (`nocore.Process`, §4.10), and mosey calls
+  `nocore.NotDumpable` again before the first prompt. On darwin there is
+  no such call: another process of the same user that can attach a
+  debugger can read the key, as it can read the session keys (§4.10).
+- **The passphrase** is a `[]byte`, zeroed on every path at once after
+  the parse. An askpass program's stdout buffer is zeroed after the
+  parse too. The askpass program is the user's own choice, through
+  `SSH_ASKPASS`; mosey runs no program that the user did not name
+  (`ssh.md` §4.3.4).
+- **A declined key** is not asked for again in that process, so a
+  hostile server cannot make mosey ask again and again. A prompt comes
+  only for a key that the server accepts, and the host key is checked
+  before that.
+- **A remote `SecretField` value** is at the level of a password typed
+  into the remote terminal: it goes only to the owner of the surface
+  that asked (D16). The frame shows which machine asks, which a terminal
+  cannot. A remote surface never answers a local trust decision. The
+  no-copies rules are in `ui.md` §5.6.
+- **What the rules do not cover.** These hold a value for a short time,
+  as they hold a typed password: the plaintext of a datagram while SSP
+  reads it, the kernel's socket buffers, and the strings in which Gio
+  gives a key press or a paste. Go's garbage collector can keep an old
+  copy of such a buffer until the memory is used again. This is the
+  same as for a password typed into the terminal (A2).
 
 ## 5. Accepted residual risks
 
