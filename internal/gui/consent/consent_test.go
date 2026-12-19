@@ -126,3 +126,36 @@ func TestTheFirstAnswerCounts(t *testing.T) {
 		t.Fatalf("the answer is %q; want the first, no", a)
 	}
 }
+
+// ui.md §7.5: AddKeysToAgent's ask question, which ends in [y/N], is the
+// copy question's surface but defaults to no: No is the primary button,
+// and Enter and Escape answer No.
+func TestTheAskQuestionDefaultsToNo(t *testing.T) {
+	const ask = "mosey: Add key /home/dan/.ssh/id_ed25519 (dan@blade) to agent? [y/N] "
+	s, err := Surface(7, ask, "here")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, labels, actions := buttons(t, s)
+	if text != "Add key /home/dan/.ssh/id_ed25519 (dan@blade) to agent?" {
+		t.Errorf("the text is %q", text)
+	}
+	if strings.Join(labels, ",") != "No,Yes" || strings.Join(actions, ",") != No+","+Yes {
+		t.Errorf("the buttons are %q with %q", labels, actions)
+	}
+	root, _ := uiview.Build(s, false)
+	if no, yes := root.Children[1].Children[0], root.Children[1].Children[1]; no.Variant != "primary" || yes.Variant == "primary" {
+		t.Errorf("No is %q and Yes is %q", no.Variant, yes.Variant)
+	}
+	for _, k := range s.Keys {
+		if Answer(a2ui.ActionEvent{Name: k.Action.Name}) != "no" {
+			t.Errorf("%s answers %s", k.Key, k.Action.Name)
+		}
+	}
+	if s.Label != "agent" {
+		t.Errorf("the label is %q", s.Label)
+	}
+	if !DefaultNo(ask) || DefaultNo(copyQuestion) {
+		t.Error("DefaultNo is wrong")
+	}
+}

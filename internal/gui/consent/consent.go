@@ -38,19 +38,38 @@ const line = `{"version":"1.0","createSurface":{"surfaceId":"consent",` +
 	`{"id":"yesLabel","component":"Text","text":"Yes"}` +
 	`],"dataModel":{"question":""}}}` + "\n"
 
+// askLine is the ask question of AddKeysToAgent (ui.md §7.5, ssh.md
+// §4.3.3): the copy question's surface, but it defaults to no, as ssh's
+// own question does [D: Dan, 2026-12-19]. No is the primary button, and
+// Enter and Escape answer No.
+var askLine = strings.NewReplacer(
+	`"mosey_label":"copy"`, `"mosey_label":"agent"`,
+	`"Enter":{"event":{"name":"yes"}}`, `"Enter":{"event":{"name":"no"}}`,
+	`{"id":"no","component":"Button","child":"noLabel",`, `{"id":"no","component":"Button","child":"noLabel","variant":"primary",`,
+	`{"id":"yes","component":"Button","child":"yesLabel","variant":"primary",`, `{"id":"yes","component":"Button","child":"yesLabel",`,
+).Replace(line)
+
+// DefaultNo says whether the terminal's question q defaults to no: it
+// ends in [y/N], as AddKeysToAgent's ask question does (app.addKeyAsk).
+func DefaultNo(q string) bool { return strings.HasSuffix(strings.TrimSpace(q), "[y/N]") }
+
 // Text is the question as the surface shows it: the terminal's question
 // (client.question) without its "mosey: " and its " [Y/n] ", which are
 // for a terminal. Each fact of it stays: the host, the build, its size
 // or its download, and where it goes.
 func Text(question string) string {
 	q := strings.TrimSpace(question)
-	q = strings.TrimSpace(strings.TrimSuffix(q, "[Y/n]"))
+	q = strings.TrimSpace(strings.TrimSuffix(strings.TrimSuffix(q, "[Y/n]"), "[y/N]"))
 	return strings.TrimPrefix(q, "mosey: ")
 }
 
 // Surface is the copy question as a surface with seq, from the machine
-// here (its host name, for the hop chain).
+// here (its host name, for the hop chain). A question that ends in [y/N]
+// is the ask question, which defaults to no (askLine).
 func Surface(seq uint64, question, here string) (*a2ui.Surface, error) {
+	if DefaultNo(question) {
+		return surface(askLine, "the ask question", seq, Text(question), here)
+	}
 	return surface(line, "the copy question", seq, Text(question), here)
 }
 
