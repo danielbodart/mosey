@@ -39,13 +39,23 @@ type echoTracker struct {
 	// ack is what was last published as EchoAck. It stands still while
 	// echo is off (rule 4).
 	ack uint64
-	// applied is the writer's count now: EchoApplied.
+	// applied is EchoApplied: the events the writer has taken from the
+	// stream, the one it is writing now included.
 	applied uint64
+}
+
+// writing notes that the writer is about to hand the pty event n. The
+// program may read it and answer before the write returns, and a screen
+// with that answer must not carry a count below n: EchoApplied is an
+// upper bound (prediction.md §3). So applied moves before the write, and
+// the write log, which times the echo ack, only once it is done.
+func (t *echoTracker) writing(n uint64) {
+	t.applied = max(t.applied, n)
 }
 
 // wrote notes that the pty has now taken n events.
 func (t *echoTracker) wrote(n uint64, now time.Time) {
-	t.applied = n
+	t.applied = max(t.applied, n)
 	t.prune(now)
 	if len(t.log) == echoLogCap {
 		t.log[len(t.log)-1] = echoWrite{n, now}

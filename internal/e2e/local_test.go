@@ -159,6 +159,13 @@ func TestALocalSessionStartsDetachesListsAndReattachesWithNoSSH(t *testing.T) {
 	first.shows("$")
 	first.typeLine("mkdir proj; cd proj; M=kept-$((40+2)); echo set-$((1+1))")
 	first.shows("set-2")
+	// The first line may come before the engine has a base: the
+	// client's first event is its size, and a screen that does not
+	// change carries no new EchoApplied (prediction.md §3.1 rule 5), so
+	// the engine waits for a frame that counts it (§8). The screen that
+	// shows set-2 counts the first line, so this line is predicted.
+	first.typeLine("echo again-$((2+3))")
+	first.shows("again-5")
 	name := first.name()
 	// mosey localhost is this machine: the tab is not marked remote
 	// (screen.md §8.8).

@@ -1216,6 +1216,9 @@ func (s *Session) writePTY(ctx context.Context) error {
 				ev := events[0]
 				if len(ev.Keys) > 0 {
 					s.echoOffChanged(ep)
+					// After the echo-off publish, which must not count
+					// this key (prediction.md §3.1 rule 6).
+					s.writing(ep, applied+1)
 					if _, err := s.Terminal.Write(ev.Keys); err != nil {
 						if ctx.Err() != nil {
 							return nil
@@ -1223,6 +1226,7 @@ func (s *Session) writePTY(ctx context.Context) error {
 						return errShellExited
 					}
 				} else if ev.Resize != (userinput.Size{}) {
+					s.writing(ep, applied+1)
 					s.resize(ev.Resize.Cols, ev.Resize.Rows)
 				}
 				applied++
@@ -1266,6 +1270,17 @@ func (s *Session) writePTY(ctx context.Context) error {
 		case <-s.repliesIn:
 		case <-s.switched:
 		}
+	}
+}
+
+// writing notes that the writer is about to give the pty ep's event n,
+// so that no screen published from now on counts fewer (echoTracker's
+// writing).
+func (s *Session) writing(ep *ssp.Endpoint[*screen.Grid, *userinput.Stream], n uint64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ep == ep {
+		s.echo.writing(n)
 	}
 }
 

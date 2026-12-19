@@ -124,3 +124,23 @@ func TestTheEchoAckPublishIsOwedFiftyMillisecondsAfterEachWrite(t *testing.T) {
 		t.Fatal("still owed once every write is 50 ms old")
 	}
 }
+
+// The program may read an event and answer before the pty write returns.
+// A screen with that answer must count the event, or the client judges
+// its keys against a screen that already shows the next one's response
+// (prediction.md §3: EchoApplied is an upper bound).
+func TestAScreenTakenDuringAWriteCountsTheEventBeingWritten(t *testing.T) {
+	var tr echoTracker
+	last := publishEcho(&tr, nil, false, at(0))
+	tr.writing(1)
+	g := publishEcho(&tr, last, false, at(1))
+	g.SetCell(0, 0, screen.Cell{Text: "a", Width: 1})
+	tr.fields(g, last, at(1))
+	if g.EchoApplied != 1 || g.EchoAck != 0 {
+		t.Fatalf("a screen taken mid-write carries applied %d ack %d, want 1 and 0", g.EchoApplied, g.EchoAck)
+	}
+	tr.wrote(1, at(2))
+	if g := publishEcho(&tr, nil, false, at(52)); g.EchoAck != 1 || g.EchoApplied != 1 {
+		t.Fatalf("after the write: ack %d applied %d, want 1 and 1", g.EchoAck, g.EchoApplied)
+	}
+}

@@ -78,7 +78,9 @@ emu (`screen.md` §7.3):
   [P §3.2].
 - **`EchoApplied`** [D]: how many events the pty had taken when this
   screen was taken, read just after it, so it may count an event written
-  in between: an upper bound, like the program's own echo, which comes
+  in between. The event being written counts from the start of its write,
+  since the program may read it and answer before the write returns. It
+  is an upper bound, like the program's own echo, which comes
   some time after the write anyway. Called *R* below. Too high is the
   safe side: the ack horizon drops what it can't judge, and rebase at
   worst predicts one event too few, in a tentative epoch. It says which keys the screen can
