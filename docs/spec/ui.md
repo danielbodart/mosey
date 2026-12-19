@@ -225,55 +225,30 @@ stay outside it.
   moseygui does. The plain `mosey` never does (§9).
 - **UI forwarding is an opt-in for each connection** [D: Dan,
   2026-12-16, step 26]. moseygui offers `ui` only when the host's
-  `MoseyForwardUI` is `allow` or `ask` (`ssh.md` §3.11). The default is
+  `MoseyForwardUI` is `allow` (`ssh.md` §3.11). The default is
   `refuse`: the hello then has no `ui`, and the host shows no window.
-  `allow` is the lasting grant, as `ForwardAgent yes` is, and it is no
-  weaker than ssh with X11 forwarding. A host's grant covers its
-  origins (§14) [D: Dan, 2026-12-16, step 26 (6)]: which container gets
-  a socket stays the host tool's decision (chase, frisket).
-- **`ask`.** moseygui offers `ui`, but it draws no surface of that
-  connection until the user answers a local question. The question
-  comes when the host first tries to show a surface: "blade wants to
-  show a window.", or "work on blade wants to show a window." when the
-  first surface comes from the origin `work` [D: Dan, 2026-12-16, step
-  26 (3), (6)]. The host is the destination as the user typed it. The
-  origin is the first measured container hop of that surface (§14.3),
-  cleaned as the frame cleans a hop name (§13). The answers are Allow
-  and Refuse, for this connection only. There is no "always":
-  `MoseyForwardUI allow` is the lasting grant. After Allow, the newest
-  UI state shows, and every later one. After Refuse, or a close of the
-  question, the connection's surfaces are dropped, and the question does
-  not come again on that connection. The answer holds for R3's new
-  links too: they are one connection to the user [D: Claude,
-  2026-12-16].
-- **Who asks** [D: Dan, 2026-12-19, step 26 (4)]. moseygui always asks
-  its own question. It is a local surface, as the copy question is
-  (§7.4): the group `consent`, the label `windows`, the `Button`s
-  Refuse (action `refuse`) and Allow (action `allow`, variant
-  `primary`), and `mosey_keys` with `Enter` to `allow` and `Escape` to
-  `refuse`. Allow is the default button, and `Enter` answers Allow [D:
-  Dan, 2026-12-17]. The reason is the same as for the copy question:
-  "if I mosey to a host I want it to work". To allow, the user focuses
-  the window and presses `Enter`. These two key presses are sufficient
-  protection. There is no click delay and no key-repeat guard. It
-  always shows on a surface, also when stdin is a terminal: it is about
-  the session's window, which is open [D: Claude, 2026-12-16]. It
-  shares the copy question's lock and seqs (§7.4).
-  - **Why not galley.** mosey never depends on galley:
-    - The layers are the mosey protocol, then the terminal and GUI
-      clients, then the programs that show surfaces. galley is one such
-      program, and it becomes a mosey UI client (G19 as amended
-      2026-12-09, `docs/plans/galley-surfaces.md`). The dependency goes
-      only from galley to mosey. A call from moseygui to galley goes
-      the wrong way.
-    - PLAN D17: "Depend on standards, not the family tools". galley's
-      wire format is not a standard, so a copy of it in mosey is a
-      hidden dependency.
-    - The window grant is mosey's own capability gate, as the copy
-      question is. It is not a local trust decision of D16. Local trust
-      decisions, for example a hardware-key signature, still go through
-      agent forwarding to quoin and the local galley. That path does
-      not change.
+  `allow` is the grant, as `ForwardAgent yes` is, and it is no weaker
+  than ssh with X11 forwarding. `-o MoseyForwardUI=allow` gives it for
+  one connection, as `-o ForwardX11=yes` does [D: Dan, 2026-12-19]. A
+  host's grant covers its origins (§14) [D: Dan, 2026-12-16, step 26
+  (6)]: which container gets a socket stays the host tool's decision
+  (chase, frisket).
+- **mosey asks nothing** [D: Dan, 2026-12-19]. There is no `ask`, as
+  `ForwardX11` has only yes and no. For a new machine, use `refuse`
+  until you trust it, then `allow`. The grant is mosey's own capability
+  gate. It is not a local trust decision of PLAN D16, and mosey does
+  not ask galley for it. mosey never depends on galley:
+  - The layers are the mosey protocol, then the terminal and GUI
+    clients, then the programs that show surfaces. galley is one such
+    program, and it becomes a mosey UI client (G19 as amended
+    2026-12-09, `docs/plans/galley-surfaces.md`). The dependency goes
+    only from galley to mosey.
+  - PLAN D17: "Depend on standards, not the family tools". galley's
+    wire format is not a standard, so a copy of it in mosey is a hidden
+    dependency.
+  - Local trust decisions, for example a hardware-key signature, still
+    go through agent forwarding to quoin and the local galley. That
+    path does not change.
 - **Exceptions.** The sessions list's connection (`!attach=sessions`,
   §3.7, §7.1) is mosey's own, so it offers `ui` with no grant. So
   moseygui draws its surface only if it has the sessions list's shape,
@@ -284,8 +259,7 @@ stay outside it.
   hand-up's pushed session offers no `ui` (`jump.md` §14). A local
   session (`mosey localhost`, `bootstrap.md` §2.2) reads no ssh config
   and runs this user's programs on this machine, so it is `allow` [D:
-  Claude, 2026-12-16]. A command-line flag for one connection is not
-  decided; `-o MoseyForwardUI` is refused (`ssh.md` §3.11).
+  Claude, 2026-12-16].
 - The server answers with the intersection, as for every channel type.
   A server hello that names `ui` to a client that did not offer it
   fails Dial (`transport.md` §3.6).
@@ -1824,16 +1798,13 @@ A hop is a record of the create record's `hops` list:
 ## 9. Clients (G20 item 10)
 
 - A client offers the channel type `ui` only if it has a renderer
-  [G20 (10)], and only to a host whose `MoseyForwardUI` is `allow` or
-  `ask` (§3.4). moseygui has one. The plain `mosey` never offers `ui`.
+  [G20 (10)], and only to a host whose `MoseyForwardUI` is `allow`
+  (§3.4). moseygui has one. The plain `mosey` never offers `ui`.
 - The frontend says so: `app.Frontend` gets an optional
   `client.SurfacePainter` with `Surfaces(*a2ui.Surfaces)` and an
   `Actions() <-chan a2ui.ActionEvent`. The client offers `ui` only when
-  the frontend has one. For `ask`, the painter must also be a
-  `client.UIAsker`, with `AskUI(host, origin string) bool`: the client
-  puts a grant in front of it (`client.uiGrant`), which shows nothing
-  until AskUI says Allow. A painter that cannot ask gets no `ui` for
-  `ask`. (`a2ui.Action` is a `Button`'s action as the
+  the frontend has one and the host's `MoseyForwardUI` is `allow`.
+  (`a2ui.Action` is a `Button`'s action as the
   owner wrote it; an `ActionEvent` is one press, resolved, §6.)
 - A frontend that has one is an `app.SurfaceFrontend`: a `Frontend`
   with the method `SurfacePainter()`. The terminal mosey was started
@@ -2662,9 +2633,8 @@ Each test name says what is true.
 - The harness, the host's grant (§3.4): through a throwaway `sshd`,
   with `-F` and `IgnoreUnknown Mosey*`. With `MoseyForwardUI refuse`,
   the client's log says that no `ui` is offered, and a test owner's
-  surface never shows. With `ask`, the grant question shows first;
-  after Refuse no surface shows, and after Allow the owner's surface
-  shows in a window of its own.
+  surface never shows. With `MoseyForwardUI allow`, moseygui asks
+  nothing, and the owner's surface shows in a window of its own.
 - `gui/view`: the keyboard selection (§12): the parts in drawing order,
   the start on the first `List`'s first row, no start with no `List`,
   each key of `Select` with the ends of a `List`, Tab and Shift+Tab

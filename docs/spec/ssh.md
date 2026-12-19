@@ -136,7 +136,7 @@ type Resolved struct {
 	// The §3.9 values as written, with their +, - or ^; "" when not set.
 	KexAlgorithms, Ciphers, MACs                string
 	HostKeyAlgorithms, PubkeyAcceptedAlgorithms string
-	ForwardUI          string   // MoseyForwardUI (§3.11): allow, ask or refuse;
+	ForwardUI          string   // MoseyForwardUI (§3.11): allow or refuse;
 	                            // refuse when not set
 }
 
@@ -291,7 +291,7 @@ what mosey's own SSH does with it.
 | `HostKeyAlgorithms`, `PubkeyAcceptedAlgorithms` | the same, and patterns in each form (§3.9). `PubkeyAcceptedKeyTypes` is the old name of `PubkeyAcceptedAlgorithms` [ssh] | none |
 | `Match` | criteria (§3.7) | none |
 | `IgnoreUnknown` | one comma list of patterns (§3.11) | none |
-| `MoseyForwardUI` | `allow`, `ask` or `refuse`, in any case; `refuse` when not set (§3.11) | none |
+| `MoseyForwardUI` | `allow` or `refuse`, in any case; `refuse` when not set (§3.11) | none |
 
 `Port` and `GlobalKnownHostsFile` are not in the §5 list. NixOS writes
 `GlobalKnownHostsFile` in `/etc/ssh/ssh_config` (checked on dan-desktop,
@@ -910,17 +910,18 @@ mosey always reads its own keywords, whatever `IgnoreUnknown` says. A
 `Mosey` keyword that this build does not know is unknown: `IgnoreUnknown
 Mosey*` covers it, so a later keyword does not stop an older mosey.
 
-**`MoseyForwardUI allow | ask | refuse`** says whether moseygui offers
-the UI channel to the host (`ui.md` §3.4) [D: Dan, 2026-12-16, step 26
-(2), (3)]. The values are the family's words, as in frisket, chase and
-quoin. The default is `refuse`, the safe one. `allow` is the lasting
-grant, as `ForwardAgent yes` is. `ask` asks when the host first tries to
-show a window, for that connection only. The value is the first that
-applies, as for every directive, so a `Host` block gives each host its
-own. `-o MoseyForwardUI=…` is refused: a grant for one connection on the
-command line is not decided [D: Dan, 2026-12-16, step 26 (2); D: Claude,
-2026-12-16: -o must not be a flag by the back door]. The terminal client
-draws no surfaces, so it never offers `ui`, whatever the value.
+**`MoseyForwardUI allow | refuse`** says whether moseygui offers the UI
+channel to the host (`ui.md` §3.4) [D: Dan, 2026-12-16, step 26 (2),
+(3)]. The values are the family's words, as in frisket, chase and
+quoin. The default is `refuse`, the safe one. `allow` is the grant, as
+`ForwardAgent yes` and `ForwardX11 yes` are. There is no `ask`, as
+`ForwardX11` has only yes and no: use `refuse` for a new machine until
+you trust it, then `allow` [D: Dan, 2026-12-19]. `ask` is a bad value.
+The value is the first that applies, as for every directive, so a
+`Host` block gives each host its own. `-o MoseyForwardUI=allow` gives
+the grant for one connection, as `-o ForwardX11=yes` does: the command
+line comes first, so its value wins [D: Dan, 2026-12-19]. The terminal
+client draws no surfaces, so it never offers `ui`, whatever the value.
 
 ---
 
@@ -1389,7 +1390,7 @@ message says that `ProxyCommand` does not work on this platform yet.
 
 | Option | Meaning |
 |---|---|
-| `-o KEYWORD=VALUE` | a line of config, before every file (§3.2). The keyword must be in §3.1, or the ignored class of §3.5. `MoseyForwardUI` is refused (§3.11) |
+| `-o KEYWORD=VALUE` | a line of config, before every file (§3.2). The keyword must be in §3.1, or the ignored class of §3.5 |
 | `-p PORT` | `Port` |
 | `-l USER` | `User` |
 | `-i FILE` | an `IdentityFile`, before those of the files |

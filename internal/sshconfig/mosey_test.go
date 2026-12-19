@@ -18,36 +18,42 @@ func TestMoseyForwardUIIsRefuseWhenNotSet(t *testing.T) {
 	}
 }
 
-func TestMoseyForwardUITakesAllowAskAndRefuseInAnyCase(t *testing.T) {
+func TestMoseyForwardUITakesAllowAndRefuseInAnyCase(t *testing.T) {
 	for in, want := range map[string]string{
-		"allow": ForwardUIAllow, "ask": ForwardUIAsk, "refuse": ForwardUIRefuse,
-		"Allow": ForwardUIAllow, "ASK": ForwardUIAsk,
+		"allow": ForwardUIAllow, "refuse": ForwardUIRefuse,
+		"Allow": ForwardUIAllow, "REFUSE": ForwardUIRefuse,
 	} {
 		if r := resolve(t, "MoseyForwardUI "+in+"\n", "h"); r.ForwardUI != want {
 			t.Errorf("MoseyForwardUI %s gives %q, want %q", in, r.ForwardUI, want)
 		}
 	}
-	for _, bad := range []string{"MoseyForwardUI yes\n", "MoseyForwardUI\n", "MoseyForwardUI allow ask\n"} {
+	for _, bad := range []string{"MoseyForwardUI yes\n", "MoseyForwardUI ask\n", "MoseyForwardUI\n", "MoseyForwardUI allow refuse\n"} {
 		resolveErr(t, map[string]string{"/home/u/.ssh/config": bad}, "h")
 	}
 }
 
 func TestTheFirstMoseyForwardUIOfABlockThatAppliesWins(t *testing.T) {
-	config := "Host other\n MoseyForwardUI allow\nHost h\n MoseyForwardUI ask\nHost *\n MoseyForwardUI allow\n"
-	if r := resolve(t, config, "h"); r.ForwardUI != ForwardUIAsk {
-		t.Errorf("gives %q, want ask", r.ForwardUI)
+	config := "Host other\n MoseyForwardUI allow\nHost h\n MoseyForwardUI refuse\nHost *\n MoseyForwardUI allow\n"
+	if r := resolve(t, config, "h"); r.ForwardUI != ForwardUIRefuse {
+		t.Errorf("gives %q, want refuse", r.ForwardUI)
 	}
 	if r := resolve(t, config, "other"); r.ForwardUI != ForwardUIAllow {
 		t.Errorf("other gives %q, want allow", r.ForwardUI)
 	}
 }
 
-// A grant for one connection on the command line is not decided (step
-// 26 (2)), so -o gives none.
-func TestMoseyForwardUIIsNotTakenFromTheCommandLine(t *testing.T) {
-	err := resolveErr(t, map[string]string{}, "h", "-o", "MoseyForwardUI=allow")
-	if !strings.Contains(err, "set it in the ssh config") {
-		t.Errorf("the error is %q", err)
+// -o takes MoseyForwardUI with OpenSSH's -o rules, as -o ForwardX11=yes
+// works [D: Dan, 2026-12-19]: the command line comes first, and its
+// value wins. A bad value is refused.
+func TestMoseyForwardUIIsTakenFromTheCommandLine(t *testing.T) {
+	if r := resolve(t, "", "h", "-o", "MoseyForwardUI=allow"); r.ForwardUI != ForwardUIAllow {
+		t.Errorf("-o allow gives %q", r.ForwardUI)
+	}
+	if r := resolve(t, "Host h\n MoseyForwardUI allow\n", "h", "-o", "MoseyForwardUI refuse"); r.ForwardUI != ForwardUIRefuse {
+		t.Errorf("-o refuse over the config's allow gives %q", r.ForwardUI)
+	}
+	for _, bad := range []string{"MoseyForwardUI=ask", "MoseyForwardUI=yes", "MoseyForwardUI="} {
+		resolveErr(t, map[string]string{}, "h", "-o", bad)
 	}
 }
 

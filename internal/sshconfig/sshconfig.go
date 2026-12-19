@@ -104,17 +104,19 @@ type Resolved struct {
 	HostKeyAlgorithms        string
 	PubkeyAcceptedAlgorithms string
 	// ForwardUI is MoseyForwardUI (ssh.md §3.11, ui.md §3.4): whether
-	// moseygui offers the host the UI channel, ForwardUIAllow,
-	// ForwardUIAsk or ForwardUIRefuse. Not set is ForwardUIRefuse, the
-	// safe one [D: Dan, 2026-12-16, step 26 (3)].
+	// moseygui offers the host the UI channel, ForwardUIAllow or
+	// ForwardUIRefuse, as ssh's ForwardX11 is yes or no. Not set is
+	// ForwardUIRefuse, the safe one [D: Dan, 2026-12-16, step 26 (3);
+	// 2026-12-19: no ask].
 	ForwardUI string
 }
 
 // The values of MoseyForwardUI: the family's words, as in frisket, chase
-// and quoin [D: Dan, 2026-12-16, step 26 (3)].
+// and quoin [D: Dan, 2026-12-16, step 26 (3)]. There is no ask: a new
+// machine is refuse until the user trusts it, then allow [D: Dan,
+// 2026-12-19].
 const (
 	ForwardUIAllow  = "allow"
-	ForwardUIAsk    = "ask"
 	ForwardUIRefuse = "refuse"
 )
 
@@ -378,15 +380,6 @@ func (z *resolver) commandLine(args []string) (string, error) {
 			}
 			if l.key == "host" || l.key == "match" || l.key == "include" {
 				return "", fmt.Errorf("ssh option -o %s is not supported by mosey's own SSH", l.keyword)
-			}
-			// MoseyForwardUI is a lasting grant in the config (ui.md §3.4).
-			// A grant for one connection on the command line is not
-			// decided, so -o does not give one [D: Dan, 2026-12-16, step
-			// 26 (2): "a command-line flag comes with the policy
-			// question"; D: Claude, 2026-12-16: -o is refused, not taken
-			// as a flag by the back door].
-			if l.key == "moseyforwardui" {
-				return "", fmt.Errorf("ssh option -o %s is not taken: set it in the ssh config", l.keyword)
 			}
 			// ssh checks -o User as it checks -l [ssh: checked black-box].
 			if l.key == "user" && len(l.args) == 1 && !validName(l.args[0], badUser) {
@@ -756,14 +749,14 @@ func check(l line) error {
 	return nil
 }
 
-// parseForwardUI takes allow, ask and refuse, in any case, as ssh takes
-// its own words such as yes and ask [D: Claude, 2026-12-16].
+// parseForwardUI takes allow and refuse, in any case, as ssh takes its
+// own words such as yes and no [D: Claude, 2026-12-16].
 func parseForwardUI(s string) (string, error) {
 	switch v := strings.ToLower(s); v {
-	case ForwardUIAllow, ForwardUIAsk, ForwardUIRefuse:
+	case ForwardUIAllow, ForwardUIRefuse:
 		return v, nil
 	}
-	return "", fmt.Errorf("%q is not allow, ask or refuse", s)
+	return "", fmt.Errorf("%q is not allow or refuse", s)
 }
 
 // parsePort takes a decimal number from 1 to 65535, with an optional +,

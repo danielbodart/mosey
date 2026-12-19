@@ -17,14 +17,8 @@ import (
 // time. With a terminal on stdin, moseygui asks there, as mosey does.
 // With none, as from a desktop, it shows the question as a local
 // surface that it makes itself, in the group consent, with No and Yes.
-// The UI grant of MoseyForwardUI ask (ui.md §3.4) is the same kind of
-// local question, with Refuse and Allow, and shares its seqs and its
-// lock.
 
-var (
-	_ app.Asker      = (*window)(nil)
-	_ client.UIAsker = (*window)(nil)
-)
+var _ app.Asker = (*window)(nil)
 
 const (
 	// maxQuestions is how many copy questions one moseygui shows in its
@@ -56,28 +50,6 @@ func (w *window) Ask(q string) (string, error) {
 		return client.AskLine(os.Stdin, os.Stderr)(q)
 	}
 	return w.askOnSurface(func(seq uint64) (*consent.Question, error) { return consent.New(seq, q, w.host.Name) })
-}
-
-// AskUI is the UI grant of MoseyForwardUI ask (client.UIAsker, ui.md
-// §3.4): "HOST wants to show a window", with Refuse and Allow, for this
-// connection only. It is always moseygui's own question, as the copy
-// question is: the grant is mosey's own capability gate, not a local
-// trust decision of D16, and mosey does not depend on galley (D17) [D:
-// Dan, 2026-12-19, step 26 (4)]. It always shows on a surface: the
-// session's window is open when a host first tries to show one, and the
-// question is about that window [D: Claude, 2026-12-16]. Anything but a
-// press on Allow refuses.
-func (w *window) AskUI(host, origin string) bool {
-	askMu.Lock()
-	defer askMu.Unlock()
-	a, err := w.askOnSurface(func(seq uint64) (*consent.Question, error) {
-		return consent.NewGrant(seq, host, origin, w.host.Name)
-	})
-	if err != nil {
-		uilogf("the UI grant for %s is refused: %v", host, err)
-		return false
-	}
-	return a == consent.Allow
 }
 
 // askOnSurface shows the question that newQuestion gives as a surface, and

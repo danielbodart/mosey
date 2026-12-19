@@ -24,24 +24,20 @@ question or a list. This is off by default. Turn it on for each host in
 ```
 IgnoreUnknown Mosey*
 
-Host blade
-  MoseyForwardUI ask
-
 Host dan-desktop dan-laptop
   MoseyForwardUI allow
 ```
 
 - Put `IgnoreUnknown Mosey*` at the top of the file. Without it,
   OpenSSH stops at the `Mosey` keywords. mosey reads them all the same.
-- `allow`: the host shows its windows. Use it for your own machines.
-- `ask`: moseygui asks you when the host first tries to show a window,
-  for example "blade wants to show a window". Allow or Refuse holds for
-  that connection only.
-- `refuse` (the default): the host shows no windows.
+- `allow`: the host shows its windows. Use it for machines that you
+  trust.
+- `refuse` (the default): the host shows no windows. Use it for a new
+  machine until you trust it.
+- To allow one connection only, type
+  `moseygui -- -o MoseyForwardUI=allow HOST`.
 
-A window from a container on the host names the container, for example
-"work on blade wants to show a window". The grant of the host covers its
-containers.
+The grant of a host covers its containers.
 
 ## Each window is a session
 
