@@ -415,9 +415,13 @@ func TestProtoUnderItsProfileDoesItsJobAndNothingElse(t *testing.T) {
 	if err := unix.Sendmsg(int(w.ipc.Fd()), []byte{0}, unix.UnixRights(agent[1]), nil, 0); err != nil {
 		t.Fatal(err)
 	}
-	unix.Close(agent[1])
-
+	// The test keeps its copy until the child has exited, as the spawner
+	// keeps one until proto's Received (internal/server/passed.go). On
+	// darwin, an fd in flight with no other reference can be flushed by
+	// the kernel's collector, which any Unix socket close on the host can
+	// start; the child then reads EOF (CI run 50466054735).
 	w.run("proto", udpFile)
+	unix.Close(agent[1])
 
 	buf := make([]byte, 64)
 	if n, err := unix.Read(agent[0], buf); err != nil || string(buf[:n]) != "b" {
@@ -474,18 +478,20 @@ func TestProtoUnderItsProfileUsesSocketsTheForwardRoleConnected(t *testing.T) {
 	}
 	// Both fds go before the child starts, each in a message of its own,
 	// so the test sends nothing while the child runs but the answers.
-	pass := func(c interface{ File() (*os.File, error) }) {
+	// The test keeps its copies until the child has exited, so darwin's
+	// collector of in-flight fds cannot flush them (as in the test above).
+	pass := func(c interface{ File() (*os.File, error) }) *os.File {
 		f, err := c.File()
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer f.Close()
 		if err := unix.Sendmsg(int(w.ipc.Fd()), []byte{0}, unix.UnixRights(int(f.Fd())), nil, 0); err != nil {
+			f.Close()
 			t.Fatal(err)
 		}
+		return f
 	}
-	pass(client.(*net.TCPConn))
-	pass(uc)
+	held := []*os.File{pass(client.(*net.TCPConn)), pass(uc)}
 	client.Close()
 	uc.Close()
 
@@ -515,6 +521,9 @@ func TestProtoUnderItsProfileUsesSocketsTheForwardRoleConnected(t *testing.T) {
 		done <- err
 	}()
 	w.run("proto-forward", udpFile)
+	for _, f := range held {
+		f.Close()
+	}
 	if err := <-done; err != nil {
 		t.Error(err)
 	}
