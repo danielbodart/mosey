@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -116,6 +117,13 @@ func TestAnEndOfInputGivesAnEmptyPassphrase(t *testing.T) {
 }
 
 func TestAPassphraseOverMaxSecretIsRefused(t *testing.T) {
+	if runtime.GOOS == "darwin" {
+		// macOS holds a canonical line to MAX_CANON, 1024 bytes, and drops
+		// the rest, its newline too, so no line over MaxSecret reaches a
+		// read there [M: macOS CI, 2026-12-19: the read waited for ever].
+		// TestReadLineGivesTheLineWithoutItsEnd holds the bound on any OS.
+		t.Skip("a terminal line on macOS is at most 1024 bytes")
+	}
 	m, open := ttyPair(t)
 	got := make(chan answer, 1)
 	go func() {
