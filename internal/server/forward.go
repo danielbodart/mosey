@@ -76,11 +76,11 @@ func runForward(ctx context.Context, ipcFD *os.File, log *slog.Logger, n forward
 		return 1
 	}
 	ans := forwardOne(ctx, req, n, log)
-	err = conn.SendForwardAnswer(ans)
 	if ans.Conn != nil {
-		ans.Conn.Close()
+		// Closed only after the wait below: see waitForSpawnerClose.
+		defer ans.Conn.Close()
 	}
-	if err != nil {
+	if err := conn.SendForwardAnswer(ans); err != nil {
 		log.Error("answering the spawner", "err", err)
 		return 1
 	}
@@ -89,15 +89,19 @@ func runForward(ctx context.Context, ipcFD *os.File, log *slog.Logger, n forward
 }
 
 // waitForSpawnerClose waits until the spawner closes its end of fd 3, which
-// it does once it has read the answer, or until the read deadline. The
-// role must not close fd 3 while its socket is still in flight: on darwin,
-// the close of a Unix socket while descriptors are in flight can start the
-// kernel's collector of in-flight descriptors. That collector can flush the
-// socket that the spawner is receiving, which then reads 0 bytes forever
-// ([M] 2026-12-10, dan-mac, macOS 15: 13 of 200 runs of
-// TestTheForwardRoleConnectsOnlyToItsDestination, with the role's exit right
-// after the send). The spawner writes nothing more, so any read ends at its
-// close.
+// it does once it has read the answer, or until the read deadline. Until
+// then the role keeps both fd 3 and its own copy of the socket it sent. On
+// darwin, the close of any Unix socket while descriptors are in flight,
+// in this process or another, can start the kernel's collector of
+// in-flight descriptors. A socket whose only references are in flight
+// can then be taken for garbage and flushed, and the spawner's copy
+// reads 0 bytes forever. The role's own exit right after the send did
+// this in 13 of 200 runs ([M] 2026-12-10, dan-mac, macOS 15). With the
+// wait on fd 3 alone and the socket closed before it, 28 of 1200 runs
+// still failed, six test processes at once under CPU load; with the
+// socket held too, none of 3000 did ([M] 2026-12-19, dan-mac, macOS 15,
+// TestTheForwardRoleConnectsOnlyToItsDestination). The spawner writes
+// nothing more, so any read ends at its close.
 func waitForSpawnerClose(f *os.File) {
 	var b [1]byte
 	for {
