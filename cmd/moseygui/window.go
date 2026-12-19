@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"image"
 	"log"
@@ -38,11 +37,6 @@ import (
 // terminal (its keys and size) and its painter (its screens).
 type window struct {
 	w *gioapp.Window
-
-	// asks is the life of the questions that galley asks for the window,
-	// and endAsks ends it (consent.go).
-	asks    context.Context
-	endAsks context.CancelFunc
 
 	keys *keys.Queue
 	// tracker is the key state from one key event to the next. Only the
@@ -196,9 +190,6 @@ func newWindow(g guienv.Env, h userenv.Host, stdinTerminal bool) *window {
 		desk:          desktop.Default(),
 		uiDraw:        newUIDraw(),
 	}
-	// asks ends when the window's lists end (endQuestions): a UI grant
-	// that galley asks is withdrawn then.
-	w.asks, w.endAsks = context.WithCancel(context.Background())
 	w.ui.lay, w.ui.layoutErr = loadLayout(g.Dirs.Config, uilayout.Builtin(uilayout.Separate))
 	// Before the client asks for Colors: the colours that it reports are
 	// those of the theme at start (ui.md §7.2).

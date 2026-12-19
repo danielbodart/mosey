@@ -89,7 +89,7 @@ func FuzzParse(f *testing.F) {
 	f.Add("Include /x\nHost *\n    SendEnv LANG LC_*\n    HashKnownHosts yes\n    GSSAPIAuthentication yes\n", "h")
 	f.Add("Host h\n KexAlgorithms -sntrup*,,\nCiphers ^chacha20-poly1305@openssh.com,,aes256-gcm@openssh.com\nMACs +hmac-sha2-512-etm@openssh.com\n", "h")
 	f.Add("Host h\n HostKeyAlgorithms ^ssh-mldsa44-*,ssh-ed25519\nPubkeyAcceptedKeyTypes -sk-*\nPubkeyAcceptedAlgorithms ssh-ed25519\n", "h")
-	f.Add("IgnoreUnknown Mosey*,Foo\nHost h\n MoseyForwardUI Ask\n MoseyLater 1\nHost *\n MoseyForwardUI allow\n Foo bar\n", "h")
+	f.Add("IgnoreUnknown Mosey*,Foo\nHost h\n MoseyForwardUI Refuse\n MoseyLater 1\nHost *\n MoseyForwardUI allow\n Foo bar\n", "h")
 	f.Add("IgnoreUnknown !x,*\nMoseyForwardUI refuse\nIgnoreUnknown y\nx 1\n", "h")
 	f.Fuzz(func(t *testing.T, config, dest string) {
 		run := func(c string) (Resolved, error) {
@@ -135,7 +135,7 @@ func FuzzParse(f *testing.F) {
 // or without IgnoreUnknown *.
 func FuzzIgnoreUnknown(f *testing.F) {
 	f.Add("Host h\n Port 2\n", "MoseyLater", "x y", "h")
-	f.Add("Match final\n User u\nHost *\n MoseyForwardUI ask\n", "Bogus", "1", "u@h")
+	f.Add("Match final\n User u\nHost *\n MoseyForwardUI allow\n", "Bogus", "1", "u@h")
 	f.Add("IgnoreUnknown Foo\nPort 3\n", "Foo2", "", "h")
 	f.Add("Host h\n Port 2\n", "DSAAuthentication", "no", "h")
 	f.Add("User u\n", "ChallengeResponseAuthentication", "yes", "h")

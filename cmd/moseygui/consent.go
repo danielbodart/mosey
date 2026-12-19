@@ -9,7 +9,6 @@ import (
 	"github.com/danielbodart/mosey/internal/app"
 	"github.com/danielbodart/mosey/internal/client"
 	"github.com/danielbodart/mosey/internal/gui/consent"
-	"github.com/danielbodart/mosey/internal/gui/galleyask"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
 )
 
@@ -18,15 +17,8 @@ import (
 // time. With a terminal on stdin, moseygui asks there, as mosey does.
 // With none, as from a desktop, it shows the question as a local
 // surface that it makes itself, in the group consent, with No and Yes.
-// The UI grant of MoseyForwardUI ask (ui.md §3.4) is the same kind of
-// local question, with Refuse and Allow, and shares its seqs and its
-// lock. When the user's galley is there, galley asks the UI grant in
-// its place (AskUI).
 
-var (
-	_ app.Asker      = (*window)(nil)
-	_ client.UIAsker = (*window)(nil)
-)
+var _ app.Asker = (*window)(nil)
 
 const (
 	// maxQuestions is how many copy questions one moseygui shows in its
@@ -58,44 +50,6 @@ func (w *window) Ask(q string) (string, error) {
 		return client.AskLine(os.Stdin, os.Stderr)(q)
 	}
 	return w.askOnSurface(func(seq uint64) (*consent.Question, error) { return consent.New(seq, q, w.host.Name) })
-}
-
-// AskUI is the UI grant of MoseyForwardUI ask (client.UIAsker, ui.md
-// §3.4): "HOST wants to show a window", with Refuse and Allow, for this
-// connection only. The grant is a local trust decision, so the user's
-// galley asks it when galley is there, and its answer counts
-// (galleyask) [D: Dan, 2026-12-16, step 26 (4)]. When galley is not
-// there, moseygui asks its own local question, as the copy question is.
-// It always shows on a surface: the session's window is open when a host
-// first tries to show one, and the question is about that window [D:
-// Claude, 2026-12-16]. Anything but Allow refuses.
-//
-// A question in galley does not take askMu: it shows in galley, not in
-// moseygui, so it cannot mix with a copy question, and a copy question
-// does not wait for the user to answer galley [D: Claude, 2026-12-18].
-// The end of moseygui's lists withdraws it from galley (endQuestions).
-func (w *window) AskUI(host, origin string) bool {
-	text := consent.GrantText(host, origin)
-	allowed, err := galleyask.Grant(w.asks, w.env.Galley, text)
-	switch {
-	case err == nil:
-		uilogf("galley answered the UI grant for %s: allow=%v", host, allowed)
-		return allowed
-	case !errors.Is(err, galleyask.ErrNotThere):
-		uilogf("the UI grant for %s is refused: %v", host, err)
-		return false
-	}
-	uilogf("moseygui asks the UI grant for %s itself: %v", host, err)
-	askMu.Lock()
-	defer askMu.Unlock()
-	a, err := w.askOnSurface(func(seq uint64) (*consent.Question, error) {
-		return consent.NewGrant(seq, host, origin, w.host.Name)
-	})
-	if err != nil {
-		uilogf("the UI grant for %s is refused: %v", host, err)
-		return false
-	}
-	return a == consent.Allow
 }
 
 // askOnSurface shows the question that newQuestion gives as a surface, and
@@ -165,13 +119,11 @@ func (w *window) pressConsent(seq uint64, ev a2ui.ActionEvent) bool {
 }
 
 // endQuestions answers no to the question that shows, and to each one
-// after it, and withdraws a UI grant from galley: the window's lists are
-// ending (closeLists).
+// after it: the window's lists are ending (closeLists).
 func (w *window) endQuestions() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.ui.asksEnded = true
-	w.endAsks()
 	if c := w.ui.consent; c != nil {
 		c.No()
 	}

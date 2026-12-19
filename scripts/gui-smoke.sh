@@ -17,9 +17,7 @@
 # (jump.md §14.3, §14.4, §7.6), and a test owner's surface in combined
 # and in separate mode (docs/spec/ui.md §11, §12, §16), and the hosts
 # list of moseygui -list (ui.md §7.1), the copy question (§7.4), and
-# MoseyForwardUI refuse and ask, with Refuse and Allow, in moseygui and
-# in a stand-in for galley (§3.4). It saves the
-# screenshots
+# MoseyForwardUI refuse and allow (§3.4). It saves the screenshots
 # as OUT/moseygui.png, OUT/moseygui-kitty.png, OUT/moseygui-mouse.png,
 # OUT/moseygui-select.png, OUT/moseygui-scroll.png,
 # OUT/moseygui-less.png, OUT/moseygui-paste.png,
@@ -30,8 +28,7 @@
 # OUT/moseygui-separate-focus.png, OUT/moseygui-hosts.png, OUT/moseygui-sessions.png,
 # OUT/moseygui-sessions-new.png, OUT/moseygui-sessions-attach.png,
 # OUT/moseygui-consent.png, OUT/moseygui-consent-yes.png,
-# OUT/moseygui-consent-list.png, OUT/moseygui-ui-ask.png,
-# OUT/moseygui-ui-allow.png,
+# OUT/moseygui-consent-list.png, OUT/moseygui-ui-allow.png,
 # OUT/moseygui-separate.png,
 # and for the cursor's shapes OUT/moseygui-cursor-underline.png,
 # OUT/moseygui-cursor-bar.png and OUT/moseygui-cursor-block.png.
@@ -59,10 +56,9 @@ fi
 screen="$HARNESS_DIR/screen"
 # shiftpid is the wtype that holds Shift in the mouse check. It sleeps
 # and does not see sway end, so a failed run stops it here. copypid is
-# the wl-copy that holds the clipboard in the paste check, dragpid the
-# drag source in the file drop check, and fakegalley the stand-in for
-# galley in the UI grant check.
-shiftpid="" copypid="" dragpid="" fakegalley="" drop=""
+# the wl-copy that holds the clipboard in the paste check, and dragpid
+# the drag source in the file drop check.
+shiftpid="" copypid="" dragpid="" drop=""
 # sshdpid and agentpid are the throwaway sshd and agent of the jump
 # check.
 sshdpid="" agentpid=""
@@ -79,7 +75,6 @@ fail() {
   [ -z "$shiftpid" ] || kill "$shiftpid" 2>/dev/null || true
   [ -z "$copypid" ] || kill "$copypid" 2>/dev/null || true
   [ -z "$dragpid" ] || kill "$dragpid" 2>/dev/null || true
-  [ -z "$fakegalley" ] || kill "$fakegalley" 2>/dev/null || true
   [ -z "$drop" ] || rm -rf "$drop"
   echo "gui-smoke: $*" >&2
   echo "--- screen:" >&2
@@ -1957,16 +1952,15 @@ ask() {
 # askkeys ANSWER [SHOT]: as ask, by keyboard only (ui.md §7.4, §12)
 # [D: Dan, 2026-12-16, step 26 (8), (9)]. The question's window takes
 # the keys with the window's focus. It has no List, so nothing is
-# selected, and Enter answers the default: yes for the copy question,
-# allow for the UI grant [D: Dan, 2026-12-17]. For no, Tab selects No,
-# the first button, and Space presses it.
+# selected, and Enter answers the default, yes. For no, Tab selects
+# No, the first button, and Space presses it.
 askkeys() {
   waitfor "the copy question" grep -q "keylog: consent shown id=$cid$" "$log"
   waitfor "the question's window in sway" consshown
   waitfor "the question's $1 button" grep -q "keylog: surface button id=$cid source=$1 rect=" "$log"
   waitfor "the question's focus with its window's" grep -q "keylog: surface focus id=$cid window=$cid$" "$log"
   if [ -n "${2:-}" ]; then grim "$2"; fi
-  if [ "$1" = yes ] || [ "$1" = allow ]; then
+  if [ "$1" = yes ]; then
     wtype -k Return
   else
     wtype -k Tab
@@ -2059,19 +2053,12 @@ wait "$list" || status=$?
 # UI forwarding is an opt-in for each connection (docs/spec/ui.md §3.4,
 # ssh.md §3.11) [D: Dan, 2026-12-16, step 26]. The same host, through
 # the same throwaway sshd, with MoseyForwardUI refuse (the default),
-# then ask with Refuse, then ask with Allow. A test owner in the remote
+# then allow [D: Dan, 2026-12-19: no ask]. A test owner in the remote
 # session's shell creates a surface. With refuse, the hello has no ui:
-# the client's log says so, and no surface shows. With ask, the grant's
-# question shows first, as a local surface in the group consent, in a
-# window of its own: after a click on Refuse no surface shows, and after
-# Enter, which answers Allow, the default [D: Dan, 2026-12-17], the
+# the client's log says so, and no surface shows. With allow, the
 # owner's surface shows in a window of its own (separate mode, the
-# default). mosey is in the harness's ~/.local/bin from the copy above,
-# so no copy question comes first, and the grant's seq is the first
-# question's. Last, ask with galley there: a stand-in for galley on the
-# harness's own galley socket answers Allow, so moseygui shows no
-# question of its own, and the stand-in's line is the grant's question
-# [D: Dan, 2026-12-16, step 26 (4)].
+# default), and moseygui asks nothing. mosey is in the harness's
+# ~/.local/bin from the copy above, so no copy question comes.
 clientlog="$XDG_STATE_HOME/mosey/client.log"
 # hostsurface: the key log shows the owner's surface.
 hostsurface() { grep -q "keylog: surface shown id=[0-9]* group=tasks " "$log"; }
@@ -2084,24 +2071,12 @@ focusmain() {
   waitfor "the session's window focused" lastfocused
   waitfor "the session's window's keys" ready
 }
-galleysock="$XDG_RUNTIME_DIR/galley/sock"
-for mode in refuse ask-refuse ask-allow galley-allow; do
+for mode in refuse allow; do
   cfg="$far/ui-$mode"
   { echo "IgnoreUnknown Mosey*"; cat "$far/nomosey_config"; } >"$cfg"
-  [ "$mode" = refuse ] || echo "  MoseyForwardUI ask" >>"$cfg"
+  [ "$mode" = refuse ] || echo "  MoseyForwardUI allow" >>"$cfg"
   log="$out/moseygui-ui-$mode.log"
   rm -f "$screen"
-  if [ "$mode" = galley-allow ]; then
-    "$HARNESS_DIR/tools/fakegalley" "$galleysock" ok >"$out/fakegalley.out" 2>&1 &
-    fakegalley=$!
-    # Not waitfor: no moseygui runs yet.
-    deadline=$((SECONDS + 60))
-    until [ -S "$galleysock" ]; do
-      kill -0 "$fakegalley" 2>/dev/null || fail "the stand-in for galley ended: $(cat "$out/fakegalley.out")"
-      [ "$SECONDS" -lt "$deadline" ] || fail "no stand-in for galley after 60 s"
-      sleep 0.05
-    done
-  fi
   env MOSEYGUI_KEYLOG=1 MOSEYGUI_SCREEN="$screen" SHELL=/bin/sh \
     "$bin/moseygui" -predict never -new -- -F "$cfg" "nomosey-$n" </dev/null 2>"$log" &
   gui=$!
@@ -2113,36 +2088,19 @@ for mode in refuse ask-refuse ask-allow galley-allow; do
   wtype "($HARNESS_DIR/tools/uiowner \"\$MOSEY_UI\" <$owner.in >$owner.out; touch $owner.done) &" -k Return
   waitfor "prompt after the owner's start" prompt
   printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"far","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Column","children":["t"]},{"id":"t","component":"Text","text":"from the host"}],"metadata":{"extensions":{"mosey_group":"tasks","mosey_label":"ui-'"$mode"'"}}}}' >&4
-  case $mode in
-  refuse)
-    grep "no ui offered: MoseyForwardUI is refuse" "$clientlog" | grep -qF "host=nomosey-$n" ||
-      fail "the client's log does not say that refuse offers no ui"
-    ;;
-  galley-allow)
-    waitfor "galley's question" grep -qF '"text":"nomosey-'"$n"' wants to show a window."' "$out/fakegalley.out"
-    ;;
-  ask-*)
-    cid=18446744073709551550
-    if [ "$mode" = ask-allow ]; then
-      askkeys allow "$out/moseygui-ui-ask.png"
-    else
-      ask refuse ""
-    fi
-    ;;
-  esac
-  if [ "$mode" = ask-allow ] || [ "$mode" = galley-allow ]; then
-    waitfor "the host's surface after Allow" hostsurface
+  if [ "$mode" = allow ]; then
+    waitfor "the host's surface with allow" hostsurface
     grep -q "keylog: surface shown id=[0-9]* group=tasks place=window mode=separate$" "$log" ||
-      fail "the host's surface after Allow is not in a window of its own"
+      fail "the host's surface with allow is not in a window of its own"
+    if grep -q "keylog: consent shown" "$log"; then fail "moseygui asked a question with allow"; fi
     # sway gives the surface's new window the focus. Wait for it, so
     # that the focus does not move while the keys below are typed.
     sid=$(sed -n 's/.*keylog: surface shown id=\([0-9]*\) group=tasks .*/\1/p' "$log" | tail -1)
     waitfor "the focus on the host surface's window" grep -q "keylog: surface window id=$sid focused=true$" "$log"
-    grim "$out/moseygui-ui-${mode#ask-}.png"
+    grim "$out/moseygui-ui-allow.png"
   else
-    if [ "$mode" = ask-refuse ]; then
-      waitfor "the client's log of the refusal" grep -q "the host may not show windows on this connection.*host=nomosey-$n" "$clientlog"
-    fi
+    grep "no ui offered: MoseyForwardUI is refuse" "$clientlog" | grep -qF "host=nomosey-$n" ||
+      fail "the client's log does not say that refuse offers no ui"
     # The terminal still works, and by then no surface showed.
     focusmain
     wtype "echo ui-$mode-$n" -k Return
@@ -2152,24 +2110,15 @@ for mode in refuse ask-refuse ask-allow galley-allow; do
   exec 4>&-
   # The surface goes with its owner, and its window with it: wait for
   # that before the session's window takes the keys back.
-  case $mode in
-  *-allow) waitfor "the host's surface gone" grep -q "keylog: surface gone id=$sid$" "$log" ;;
-  esac
+  if [ "$mode" = allow ]; then
+    waitfor "the host's surface gone" grep -q "keylog: surface gone id=$sid$" "$log"
+  fi
   focusmain
   wtype "exit" -k Return
   status=0
   wait "$gui" || status=$?
   [ "$status" -eq 0 ] || fail "moseygui with $mode ended with status $status"
-  case $mode in
-  refuse | ask-refuse) if hostsurface; then fail "a surface showed with $mode"; fi ;;
-  galley-allow)
-    if grep -q "keylog: consent shown" "$log"; then fail "moseygui asked its own question with galley there"; fi
-    kill "$fakegalley"
-    wait "$fakegalley" || true
-    fakegalley=""
-    rm -rf "$(dirname "$galleysock")"
-    ;;
-  esac
+  if [ "$mode" = refuse ] && hostsurface; then fail "a surface showed with $mode"; fi
 done
 stopssh
 rm -f "$HOME/.ssh/config" "$HOME/.local/bin/mosey" "$uploads"
@@ -2308,4 +2257,4 @@ rm -f "$XDG_CONFIG_HOME/mosey/theme.json"
 waitfor "the built-in theme after the file went" grep -q 'keylog: theme primary=#5fe3b8$' "$log"
 finish
 
-echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, focus reports, OSC 52, bell, title bar, window buttons, program status, cursor blink, cursor shapes, new window, hand-up, new window through a jump host, -J, surfaces in combined and separate mode, the hosts list of -list, the copy question, MoseyForwardUI refuse and ask, the grant in galley, the layout and theme files' watch); screenshots in $out"
+echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, focus reports, OSC 52, bell, title bar, window buttons, program status, cursor blink, cursor shapes, new window, hand-up, new window through a jump host, -J, surfaces in combined and separate mode, the hosts list of -list, the copy question, MoseyForwardUI refuse and allow, the layout and theme files' watch); screenshots in $out"

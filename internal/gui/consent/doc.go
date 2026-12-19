@@ -2,10 +2,7 @@
 // catalog v1 (docs/spec/ui.md §7.4): the facts of the terminal's question
 // (bootstrap.md §4.7.5), with No and Yes, in the group `consent`.
 // moseygui shows it when it has no terminal to ask on, for example when
-// the desktop started it [D: Dan, 2026-12-16, option A]. It makes the UI
-// grant of MoseyForwardUI ask too (ui.md §3.4): "blade wants to show a
-// window", with Refuse and Allow, in the same group, as moseygui's own
-// question when galley is not there [D: Dan, 2026-12-16, step 26 (4)].
+// the desktop started it [D: Dan, 2026-12-16, option A].
 //
 // It is made as the hosts list is (internal/gui/hosts): the template
 // passes the socket's own checks, and the whole surface the client's, so
