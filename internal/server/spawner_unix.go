@@ -122,6 +122,24 @@ type child struct {
 	oom atomic.Bool
 	// cgroup is emu's scope's cgroup directory, if it has one (Linux).
 	cgroup string
+	// link is the spawner's copy of proto's end of an emu's socket, held
+	// until that emu exits (dropLink). Sent with EmuLink, the end is in
+	// flight until proto has received it. On darwin a socket whose only
+	// references are in flight can be taken for garbage and flushed, when
+	// any process closes a Unix socket while descriptors are in flight,
+	// and proto's end then reads EOF at once (as in forward.go's
+	// waitForSpawnerClose). proto does not answer an EmuLink, so the
+	// spawner cannot know when proto has it; the emu's exit is the first
+	// point at which the end is of no more use.
+	link *os.File
+}
+
+// dropLink closes the spawner's copy of an emu's link, if it holds one.
+func (c *child) dropLink() {
+	if c.link != nil {
+		c.link.Close()
+		c.link = nil
+	}
 }
 
 type spawner struct {
@@ -382,7 +400,6 @@ func (s *spawner) bootstrap(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer emuEnd.Close()
 
 	local, remote, err := ipc.Pair()
 	if err != nil {
@@ -710,7 +727,8 @@ func roleEnv(environ userenv.Environ) []string {
 }
 
 // startEmu starts the next emu generation and bounds its memory before
-// anyone can talk to it; it returns proto's end of the new socketpair.
+// anyone can talk to it; it returns proto's end of the new socketpair,
+// which the child holds too until the emu exits (child.link).
 func (s *spawner) startEmu() (*os.File, error) {
 	local, remote, err := ipc.Pair()
 	if err != nil {
@@ -735,6 +753,7 @@ func (s *spawner) startEmu() (*os.File, error) {
 		s.log.Error("cannot limit the emulator's memory", "err", err)
 		return nil, errors.New("cannot limit the emulator's memory")
 	}
+	c.link = local
 	return local, nil
 }
 
@@ -978,6 +997,7 @@ func (s *spawner) supervise(ctx context.Context) error {
 		case st := <-emuDone:
 			c := s.emu
 			s.emu = nil
+			c.dropLink()
 			nextReason, nextStatus = s.classify(c, st)
 			s.log.Info("emu exited", "gen", c.gen, "status", describe(st), "reason", nextReason,
 				"lived", time.Since(c.born).Round(time.Millisecond))
@@ -1000,8 +1020,8 @@ func (s *spawner) supervise(ctx context.Context) error {
 				restart = time.After(wait)
 				continue
 			}
+			// end stays open until this emu exits (child.link).
 			err = s.ctl.Send(ipc.EmuLink{Generation: s.gen, Reason: nextReason, Status: nextStatus, Conn: end})
-			end.Close()
 			if err != nil {
 				s.teardown("proto gone")
 				return nil
@@ -1255,6 +1275,8 @@ func (s *spawner) teardown(why string) {
 		waitOrKill(s.shell, T8)
 	}
 	if s.emu != nil {
+		// proto is gone: emu's EOF on its link is the spawner's close.
+		s.emu.dropLink()
 		waitOrKill(s.emu, T9)
 	}
 	s.log.Info("session ended", "why", why, "teardown", time.Since(start).Round(time.Millisecond))
