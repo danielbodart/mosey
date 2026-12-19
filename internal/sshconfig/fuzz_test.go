@@ -152,6 +152,13 @@ func FuzzIgnoreUnknown(f *testing.F) {
 		l, err := lex(keyword + " " + value)
 		if err == nil && l.keyword == keyword && l.key != strings.ToLower(keyword) {
 			main := l.key + " " + value
+			if len(main) > maxLine {
+				// The main keyword is longer than the alias (tcpkeepalive
+				// for KeepAlive), so its line can pass the line limit
+				// where the alias's does not: the two are not the same
+				// line then.
+				return
+			}
 			for _, top := range []string{"", "IgnoreUnknown *\n"} {
 				env := func(line string) Env {
 					return memEnv(map[string]string{"/cfg": top + line + "\n" + config})
