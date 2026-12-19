@@ -110,6 +110,7 @@ const (
 	typeFirstOutput = 0x35
 	typeDescribe    = 0x36
 	typeForward     = 0x37
+	typeReceived    = 0x39
 	// 0x40 to 0x4F are the attach protocol, open across releases
 	// (server.md §2.8); everything else is private to one build, and
 	// closed.
@@ -408,6 +409,32 @@ type Detached struct{}
 // only proto can tell.
 type FirstOutput struct{}
 
+// Received tells the spawner proto has the fd of a message that carried
+// one to it: an AgentConn, a UIConn or a ForwardConn with status 0. Of is
+// that message's type. Proto sends one for each such message, in the
+// order they came, and the spawner keeps its copy of each fd until its
+// Received comes (server.md §3.3). On darwin a socket whose only
+// references are in flight can be flushed by the kernel's collector of
+// in-flight descriptors, so the sender must not let go of it first.
+type Received struct {
+	Of byte
+}
+
+// ReceivedFor is proto's Received for m, and whether m is a message that
+// proto acknowledges: one of the spawner's that carries an fd proto
+// keeps, past the bootstrap (EmuLink is held until emu exits instead).
+func ReceivedFor(m Message) (Received, bool) {
+	switch m := m.(type) {
+	case AgentConn, UIConn:
+		return Received{Of: m.typ()}, true
+	case ForwardConn:
+		if m.Status == ForwardOK {
+			return Received{Of: typeForwardConn}, true
+		}
+	}
+	return Received{}, false
+}
+
 // Describe tells the spawner what the program at the keyboard says of
 // itself, for the greeting's title and status fields (server.md §3.3,
 // bootstrap.md §9.2.1): the screen's title, and the program status
@@ -478,6 +505,7 @@ func (Attached) typ() byte     { return typeAttached }
 func (Detached) typ() byte     { return typeDetached }
 func (FirstOutput) typ() byte  { return typeFirstOutput }
 func (Describe) typ() byte     { return typeDescribe }
+func (Received) typ() byte     { return typeReceived }
 func (ClientLine) typ() byte   { return typeClientLine }
 func (Ready) typ() byte        { return typeReady }
 func (Failed) typ() byte       { return typeFailed }
@@ -524,6 +552,7 @@ var routes = map[byte]route{
 	typeFirstOutput:  {Proto, Spawner, 0},
 	typeDescribe:     {Proto, Spawner, 0},
 	typeForward:      {Proto, Spawner, 0},
+	typeReceived:     {Proto, Spawner, 0},
 	typeClientLine:   {Launcher, Spawner, 0},
 	typeReady:        {Spawner, Launcher, 0},
 	typeFailed:       {Spawner, Launcher, 0},
@@ -652,6 +681,8 @@ func Marshal(m Message) ([]byte, error) {
 		b = append(b, m.Home...)
 	case UIConn:
 		b = append(b, byte(m.Origin))
+	case Received:
+		b = append(b, m.Of)
 	case Init:
 		b = binary.BigEndian.AppendUint16(b, m.Cols)
 		b = binary.BigEndian.AppendUint16(b, m.Rows)
@@ -1017,6 +1048,15 @@ func Parse(from, to Peer, b []byte) (Message, error) {
 		return FirstOutput{}, fixed(0)
 	case typeDescribe:
 		return parseDescribe(body)
+	case typeReceived:
+		if err := fixed(1); err != nil {
+			return nil, err
+		}
+		switch body[0] {
+		case typeAgentConn, typeUIConn, typeForwardConn:
+			return Received{Of: body[0]}, nil
+		}
+		return nil, malformed("Received of type %#02x, which carries no fd proto keeps", body[0])
 	case typeForward:
 		if len(body) < 4 {
 			return nil, malformed("Forward is short")

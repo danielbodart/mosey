@@ -278,6 +278,7 @@ func readControl(ctl *ipc.Conn, em *ipcEmulator, sess *Session, forwards *protoF
 			cancel(errSpawnerGone)
 			return
 		}
+		acknowledge(ctl, m, log)
 		switch m := m.(type) {
 		case ipc.EmuLink:
 			if m.Generation != gen+1 {
@@ -511,10 +512,26 @@ func readJumpControl(ctl *ipc.Conn, forwards *protoForwards, list *SessionsList,
 			cancel(fmt.Errorf("unexpected %T from the spawner in a jump session", m))
 			return
 		}
+		acknowledge(ctl, fc, log)
 		if err := forwards.deliver(fc); err != nil {
 			log.Error("a forward's answer", "err", err)
 			cancel(err)
 			return
 		}
+	}
+}
+
+// acknowledge tells the spawner proto has the fd m carried, if m is one
+// whose fd the spawner holds until then (ipc.Received, server.md §3.3).
+// Recv has put the fd in proto's table, so the spawner's copy is no
+// longer the only reference outside the message. A failed send means the
+// spawner is gone, which the next Recv sees.
+func acknowledge(ctl *ipc.Conn, m ipc.Message, log *slog.Logger) {
+	r, ok := ipc.ReceivedFor(m)
+	if !ok {
+		return
+	}
+	if err := ctl.Send(r); err != nil {
+		log.Warn("telling the spawner proto has an fd", "type", fmt.Sprintf("%T", m), "err", err)
 	}
 }

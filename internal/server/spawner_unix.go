@@ -205,6 +205,9 @@ type spawner struct {
 	ui      *peerListener
 	uiConns chan uiConn
 	uiDone  chan struct{}
+	// passed is the fds sent to proto in AgentConn, UIConn and
+	// ForwardConn, held until proto's Received for each (passed.go).
+	passed passed
 	// socketsClosed: closeSockets has run, at the shell's exit or the
 	// teardown, whichever came first.
 	socketsClosed bool
@@ -1051,6 +1054,8 @@ func (s *spawner) supervise(ctx context.Context) error {
 				if !ipc.IsEOF(ev.err) {
 					s.violation(ev.err)
 				}
+				// No Received is to come: proto has every fd it will get.
+				s.passed.drop()
 				// proto's exit follows; wait for it.
 				s.ctlMsgs = nil
 				continue
@@ -1103,6 +1108,10 @@ func (s *spawner) supervise(ctx context.Context) error {
 				}
 				if ans != nil {
 					s.answerForward(*ans)
+				}
+			case ipc.Received:
+				if err := s.passed.release(m); err != nil {
+					s.violation(err)
 				}
 			case ipc.Detached:
 				s.setDetached()
@@ -1268,6 +1277,8 @@ func (s *spawner) teardown(why string) {
 		}
 		waitOrKill(s.proto, T7)
 	}
+	// proto is gone, or C is closed: no Received is to come.
+	s.passed.drop()
 	if s.master != nil {
 		s.master.Close()
 	}

@@ -206,16 +206,19 @@ func (s *spawner) forwardEvent(ev forwardEvent) {
 	s.log.Info("the forward role ended", "id", ev.id, "status", describe(ev.ended))
 }
 
-// answerForward sends proto its ForwardConn and closes the spawner's
-// copy of the fd. If proto is gone, its exit follows, and the session
-// ends on that.
+// answerForward sends proto its ForwardConn. The spawner keeps its copy
+// of the fd until proto's Received for it (passed.go). If proto is gone,
+// its exit follows, and the session ends on that.
 func (s *spawner) answerForward(a ipc.ForwardConn) {
-	err := s.ctl.Send(a)
-	if a.Conn != nil {
-		a.Conn.Close()
-	}
-	if err != nil {
+	if err := s.ctl.Send(a); err != nil {
+		if a.Conn != nil {
+			a.Conn.Close()
+		}
 		s.log.Warn("sending proto a forward's answer", "id", a.ID, "err", err)
+		return
+	}
+	if a.Conn != nil {
+		s.passed.hold(a, a.Conn)
 	}
 }
 

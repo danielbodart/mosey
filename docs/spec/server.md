@@ -607,8 +607,8 @@ socket. `agent.md` §4 is its full rule; in short:
 - the shell's `SSH_AUTH_SOCK` (§2.5) is its path;
 - each accepted connection's `SO_PEERCRED` uid must be the spawner's own
   or root's, as sshd's forwarded socket admits root (`agent.md` §4.1);
-  then the spawner sends it to proto as `AgentConn` (§3.3) and closes its
-  own copy;
+  then the spawner sends it to proto as `AgentConn` (§3.3). It closes
+  its own copy when proto's `Received` comes (§3.1, "Fds in flight");
 - removed at teardown (§2.4), before anything else, and just before
   `attach.sock`, so that closing the attach socket can then remove the
   session directory, which must be empty by then.
@@ -812,8 +812,8 @@ the same reason: proto cannot make or accept on a filesystem socket.
 - each accepted connection's `SO_PEERCRED` uid gives its origin: the
   spawner's own uid is `user`, 0 is `root`, and any other is closed with
   no answer (G20 item 6); then the spawner sends it to proto as
-  `UIConn` (§3.3) and closes its own copy. The spawner reads nothing on
-  it;
+  `UIConn` (§3.3). It closes its own copy when proto's `Received`
+  comes (§3.1, "Fds in flight"). The spawner reads nothing on it;
 - removed at teardown (§2.4), with the agent socket, before
   `attach.sock`.
 
@@ -851,7 +851,8 @@ forward role (§1) for each request and passes the socket on:
    its policy has no `getsockopt` (§6.3).
 5. The spawner closes its end of fd 3 and reaps the role. Then it
    sends proto `ForwardConn{id, status, address}` with that fd, or with
-   none, and closes its own copy. If the role does not answer
+   none. It closes its own copy of the fd when proto's `Received` comes
+   (§3.1, "Fds in flight"). If the role does not answer
    in `ForwardTimeout` (20 s), the spawner SIGKILLs it and sends status
    4. **Why the order.** On darwin, the close of a Unix socket while an
    fd is in flight can start the kernel's collector of in-flight fds.
@@ -990,6 +991,31 @@ needs only the UI channel, so there is no `platform` refusal.
   [kernel ABI]; one that may get fds uses `recvmsg` and closes every fd
   of any message it refuses. A message that must carry fds and arrives
   with a different number is refused.
+- **Fds in flight.** On darwin, while a socket is in flight in an
+  `SCM_RIGHTS` message, the message can hold its only reference. When
+  any process closes a Unix socket then, the kernel can start its
+  collector of in-flight fds. The collector can flush that socket, and
+  the receiver gets a dead socket: it reads EOF, or a write gets
+  EPIPE. So the sender of a socket keeps its own copy until the
+  receiver has it:
+  - The forward role keeps its socket until the spawner closes fd 3
+    (§2.14). [M: dan-mac, macOS 15, 2026-12-19: with the socket closed
+    before the wait, 28 of 1200 runs failed under load; with it held,
+    0 of 3000.]
+  - The spawner keeps proto's end of an emu's E until that emu exits
+    (`EmuLink`). [M: dan-mac, macOS 15, 2026-12-19: with the end closed
+    at once, 2 of 4 test processes hung within 60 runs each; with it
+    held, 0 of 400 runs.]
+  - The spawner keeps its copy of the fd of an `AgentConn`, a `UIConn`
+    and a `ForwardConn` until proto's `Received` for it comes (§3.3).
+    proto sends one `Received` for each such message, in the order the
+    messages came, when `recvmsg` has put the fd in its table. When C
+    ends, no `Received` can come, so the spawner closes every copy it
+    still holds then. [M: dan-mac, macOS 15, 2026-12-19, a `UIConn`
+    3000 times while other sockets with fds in flight close: with the
+    copy closed at once, 2115 of 12000 sockets were dead in proto; with
+    it held, 0 of 39000.] This IPC is private to one build (§3.2), so
+    `Received` changes no protocol number.
 - **Who reads with what.** spawner: `recvmsg` on B, C and the attach
   socket (closes any fds: none are allowed in). proto: `recvmsg` on C
   (Start, EmuLink and AgentConn carry fds), `read` on E. emu: `read` on
@@ -1090,6 +1116,7 @@ needs only the UI channel, so there is no `platform` refusal.
 | 0x36 | Describe | proto → spawner | 0 |
 | 0x37 | Forward | proto → spawner | 0 |
 | 0x38 | Origin | proto → spawner | 0 |
+| 0x39 | Received | proto → spawner | 0 |
 | 0x40 | ClientLine | launcher → spawner | 0 |
 | 0x41 | Ready | spawner → launcher | 0 |
 | 0x42 | Failed | spawner → launcher | 0 |
@@ -1153,8 +1180,8 @@ Length 10. fds: exactly 1, proto's end of the new E.
 1, a connected `SOCK_STREAM` unix socket accepted on the agent socket
 (§2.7), in non-blocking mode, so proto wraps it with `os.NewFile` inside
 its sandbox as it does each E (§3.6). Any number, at any time after
-`Start`. Proto serves or refuses it (`agent.md` §4.2, §4.3); it sends no
-IPC answer.
+`Start`. Proto serves or refuses it (`agent.md` §4.2, §4.3). It answers
+with `Received` only (§3.1, "Fds in flight").
 
 **0x05 Resume** (spawner → proto): type, then the resuming client's
 X-Wing public key, exactly 1216 bytes (as in `Start`), then the family
@@ -1220,6 +1247,13 @@ holds the parser to a second reader of this layout.
 **0x38 Origin** (proto → spawner): type, id (1): 1..`MaxOrigins`, kind
 (1): 2 `container`. Length 3. Each id is one more than the
 one before in the session, from 1.
+
+**0x39 Received** (proto → spawner): type, then the type (1) of the
+message whose fd proto has: 0x04 `AgentConn`, 0x09 `UIConn` or 0x0A
+`ForwardConn`. Length 2. proto sends one for each of these messages
+that carries an fd, in the order they came, after `recvmsg` has put the
+fd in its table. The spawner then closes its own copy of that fd (§3.1,
+"Fds in flight").
 
 **0x37 Forward** (proto → spawner): type, id (4), kind (1): 1 `tcp`,
 2 `udp`; port (2): 1..65535; host length n (1): 1..253; host (n), as
@@ -1448,6 +1482,13 @@ one place a compromised proto could reach further. It accepts exactly:
   more than it has (§1.2). A jump session's proto has no pty, but its
   client logged in to this host with SSH, which gives as much. A
   sessions session's proto sends none: one is a violation (§2.16).
+
+- `Received`, one for each `AgentConn`, `UIConn` and `ForwardConn` with
+  an fd that the spawner sent, in the same order, each with that
+  message's type. One with no such message outstanding, or with
+  another type than the oldest outstanding, is a violation and closes
+  nothing. It changes only when the spawner closes its own copy of an
+  fd that proto has already got.
 
 - `Origin`, at most `MaxOrigins`, each id one more than the one before
   (§2.15). The spawner makes one directory and one listener for each.
@@ -2215,7 +2256,8 @@ is its threads of control and the ordering rules the IPC imposes:
 - **network**: the transport listener and SSP endpoint (their specs).
 - **C reader**: `EmuLink`, `EmuPaused`, `AgentConn`, `UIConn`,
   `ForwardConn`, `ShellExit` and `Root` from the spawner; EOF ends the
-  session at once.
+  session at once. It sends `Received` for each fd it gets in an
+  `AgentConn`, a `UIConn` or a `ForwardConn` (§3.1, "Fds in flight").
 
 ---
 

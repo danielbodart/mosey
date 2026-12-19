@@ -10,7 +10,8 @@
 //	spawner -> launcher  Ready, Failed
 //	spawner -> proto     Start (UDP socket, pty master), EmuLink (emu's socket),
 //	                     ShellExit, EmuPaused, Resume, Root, Home
-//	proto -> spawner     Credential, Exit, KillEmu, Attached, Detached
+//	proto -> spawner     Credential, Exit, KillEmu, Attached, Detached,
+//	                     Received (proto has an fd the spawner holds until then)
 //	proto -> emu         Init, Output, Resize, Flush
 //	emu -> proto         Update, Replies
 //

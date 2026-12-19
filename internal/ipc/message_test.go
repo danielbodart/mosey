@@ -70,6 +70,7 @@ func examples() []Message {
 		Attached{Peer: netip.MustParseAddrPort("[2001:db8::7]:65535")},
 		Detached{},
 		FirstOutput{},
+		Received{Of: typeAgentConn}, Received{Of: typeUIConn}, Received{Of: typeForwardConn},
 		Describe{Progress: screen.NoProgress},
 		Describe{Progress: screen.NoProgress, Title: "dan@blade: ~"},
 		Describe{State: screen.StatusIdle, Progress: screen.NoProgress, App: "claude"},
@@ -510,6 +511,26 @@ func TestAReachedWithNoAddressIsRefused(t *testing.T) {
 	for _, b := range [][]byte{{typeReached}, {typeReached, 0}, {typeReached, 0, 1, 2}, {typeReached, 4, 10, 0, 0}} {
 		if m, err := Parse(Launcher, Spawner, b); !errors.Is(err, ErrMalformed) {
 			t.Errorf("Parse(% x) = %v, %v", b, m, err)
+		}
+	}
+}
+
+// Received names only a message that carries an fd proto keeps
+// (server.md §3.3): every other type in it is refused, and ReceivedFor
+// gives one for exactly those messages.
+func TestReceivedNamesOnlyAMessageWhoseFDProtoKeeps(t *testing.T) {
+	for of := range 256 {
+		_, err := Parse(Proto, Spawner, []byte{typeReceived, byte(of)})
+		want := of == typeAgentConn || of == typeUIConn || of == typeForwardConn
+		if (err == nil) != want {
+			t.Errorf("Received of %#02x: %v", of, err)
+		}
+	}
+	for _, m := range examples() {
+		r, ok := ReceivedFor(m)
+		want := fdCount(m) == 1 && m.typ() != typeEmuLink && m.typ() != typeStart
+		if ok != want || ok && r.Of != m.typ() {
+			t.Errorf("ReceivedFor(%T) = %+v, %v", m, r, ok)
 		}
 	}
 }

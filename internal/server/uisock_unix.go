@@ -62,11 +62,14 @@ func (s *spawner) serveUI() {
 }
 
 // passUIConn hands proto a session-socket connection; proto serves it or
-// closes it, and the spawner keeps no copy (server.md §2.13).
+// closes it. The spawner keeps its copy until proto's Received for it
+// (passed.go, server.md §2.13).
 func (s *spawner) passUIConn(c uiConn) {
-	err := s.ctl.Send(ipc.UIConn{Origin: c.origin, Conn: c.f})
-	c.f.Close()
-	if err != nil {
+	m := ipc.UIConn{Origin: c.origin, Conn: c.f}
+	if err := s.ctl.Send(m); err != nil {
+		c.f.Close()
 		s.log.Warn("handing proto a session-socket connection", "err", err)
+		return
 	}
+	s.passed.hold(m, c.f)
 }

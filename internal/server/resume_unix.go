@@ -352,11 +352,14 @@ func (s *spawner) serveAgent() {
 }
 
 // passAgentConn hands proto an agent connection; proto serves it or
-// closes it, and the spawner keeps no copy.
+// closes it. The spawner keeps its copy until proto's Received for it
+// (passed.go).
 func (s *spawner) passAgentConn(f *os.File) {
-	err := s.ctl.Send(ipc.AgentConn{Conn: f})
-	f.Close()
-	if err != nil {
+	m := ipc.AgentConn{Conn: f}
+	if err := s.ctl.Send(m); err != nil {
+		f.Close()
 		s.log.Warn("handing proto an agent connection", "err", err)
+		return
 	}
+	s.passed.hold(m, f)
 }
