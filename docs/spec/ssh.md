@@ -521,13 +521,21 @@ The parser puts each directive in one of three classes:
    its values [D: Dan, 2026-12-16]: stock Ubuntu sets it to `yes` under
    `Host *`. With `yes`, ssh tries GSSAPI, then the other methods
    [ssh: `ssh_config(5)`]. mosey's own SSH has no GSSAPI, so it does as
-   ssh does with no Kerberos ticket. The list is a table in the code,
-   with the reason for each.
+   ssh does with no Kerberos ticket. The "off" values of directives
+   that turn off something mosey's own SSH does not have [D: Dan, 2026-12-19]:
+   `KbdInteractiveAuthentication` and `PasswordAuthentication` only with
+   `no` or `false`, and `PKCS11Provider` only with `none`. These values
+   turn off something that is already off, so they change nothing. Each
+   value can be in any case, as ssh reads it [ssh: checked black-box with
+   `ssh -G -F`, OpenSSH 10.6p2]. The old names of these keywords act the
+   same (§3.11). The list is a table in the code, with the reason for
+   each.
 3. **Refused**: every other directive. These can change the
    destination, the trust or the authentication: for example
    `KnownHostsCommand`, `CertificateFile`, `CanonicalizeHostname`, `ProxyUseFdpass`,
-   `PKCS11Provider`, `PubkeyAuthentication no`. To ignore them could
-   connect to another host, or trust another key. So mosey stops with
+   `PKCS11Provider /usr/lib/p11.so`, `PasswordAuthentication yes`,
+   `KbdInteractiveAuthentication yes`, `PubkeyAuthentication no`. To
+   ignore them could connect to another host, or trust another key. So mosey stops with
    one line: `mosey: FILE:LINE: mosey's own SSH does not support
    DIRECTIVE`.
 
@@ -899,7 +907,9 @@ IgnoreUnknown; checked black-box, OpenSSH 10.6p2]:
   (`KbdInteractiveAuthentication`), `KeepAlive` (`TCPKeepAlive`),
   `SmartcardDevice` (`PKCS11Provider`) and `IdentityFile2`
   (`IdentityFile`). So `IgnoreUnknown *` does not hide
-  `DSAAuthentication no`, and §3.5 refuses it.
+  `DSAAuthentication no`, and §3.5 refuses it. And
+  `ChallengeResponseAuthentication no` and `SmartcardDevice none` are
+  ignored, as their main keywords are (§3.5).
 - It applies to the lines after it, not to the lines before it.
 - The first `IgnoreUnknown` in a block that applies wins, as for every
   directive. `-o IgnoreUnknown=…` comes before every file (§3.2).

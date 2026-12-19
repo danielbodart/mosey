@@ -245,6 +245,16 @@ var ignored = map[string]string{
 	"addressfamily":           "with the value any only: the system resolver picks",
 	"batchmode":               "mosey's SSH never asks the user, so it is always in batch mode",
 	"pubkeyauthentication":    "with yes or true only: public key is the one method mosey's SSH has",
+	// The "off" values of methods that mosey's SSH does not have
+	// [D: Dan, 2026-12-19: "I definitely want to support those"]. They
+	// turn off what is already off, so they change nothing. The "on"
+	// values stay refused: with them, ssh could ask for a password or
+	// use a token, and mosey's SSH cannot. The spellings are what ssh
+	// takes as off, in any case [ssh: checked black-box with ssh -G -F,
+	// OpenSSH 10.6p2: no and false give no, NONE gives no provider].
+	"kbdinteractiveauthentication": "with no or false only: mosey's SSH has no keyboard-interactive authentication",
+	"passwordauthentication":       "with no or false only: mosey's SSH has no password authentication",
+	"pkcs11provider":               "with none only: mosey's SSH uses no PKCS#11 provider",
 	// GSSAPIAuthentication, in all its values [D: Dan, 2026-12-16:
 	// "ignore GSSAPIAuthentication like ssh does"]. Stock Ubuntu's
 	// /etc/ssh/ssh_config sets "GSSAPIAuthentication yes" under Host *.
@@ -259,6 +269,9 @@ var ignored = map[string]string{
 // ignoredIf are the ignored directives that are ignored only with one of
 // these values. With any other value, they are refused where they apply.
 var ignoredIf = map[string][]string{
-	"addressfamily":        {"any"},
-	"pubkeyauthentication": {"yes", "true"},
+	"addressfamily":                {"any"},
+	"pubkeyauthentication":         {"yes", "true"},
+	"kbdinteractiveauthentication": {"no", "false"},
+	"passwordauthentication":       {"no", "false"},
+	"pkcs11provider":               {"none"},
 }

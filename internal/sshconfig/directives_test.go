@@ -1,6 +1,7 @@
 package sshconfig
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -92,6 +93,52 @@ func TestStockUbuntuGSSAPIAuthenticationResolvesInAllItsValues(t *testing.T) {
 	for _, v := range []string{"yes", "no", "Yes"} {
 		if r := resolve(t, "Host *\n    SendEnv LANG LC_*\n    HashKnownHosts yes\n    GSSAPIAuthentication "+v+"\n", "h"); r.HostName != "h" {
 			t.Errorf("GSSAPIAuthentication %s: host name %q", v, r.HostName)
+		}
+	}
+}
+
+// The "off" values of methods that mosey's SSH does not have change
+// nothing; the "on" values are refused where they apply (ssh.md §3.5)
+// [D: Dan, 2026-12-19]. The spellings are those that ssh -G -F takes as
+// off, OpenSSH 10.6p2; the aliases act as their main keyword (§3.11).
+var offDirectives = []struct {
+	keywords []string
+	off, on  []string
+}{
+	{[]string{"KbdInteractiveAuthentication", "ChallengeResponseAuthentication", "SkeyAuthentication", "TISAuthentication"},
+		[]string{"no", "false", "No", "FALSE"}, []string{"yes", "true", "YES"}},
+	{[]string{"PasswordAuthentication"}, []string{"no", "false", "NO", "False"}, []string{"yes", "true", "Yes"}},
+	{[]string{"PKCS11Provider", "SmartcardDevice"}, []string{"none", "NONE", "None", `"none"`}, []string{"/usr/lib/p11.so", "nonesuch"}},
+}
+
+func TestTheOffValueOfAMethodMoseyDoesNotHaveChangesNothing(t *testing.T) {
+	const rest = "Host h\n User bob\n Port 7\n IdentityFile /k\n"
+	want := resolve(t, rest, "h")
+	for _, d := range offDirectives {
+		for _, k := range d.keywords {
+			for _, v := range d.off {
+				if r := resolve(t, k+" "+v+"\n"+rest, "h"); !reflect.DeepEqual(r, want) {
+					t.Errorf("%s %s: %+v, want %+v", k, v, r, want)
+				}
+				if r := resolve(t, rest, "h", "-o", k+"="+v); !reflect.DeepEqual(r, want) {
+					t.Errorf("-o %s=%s: %+v, want %+v", k, v, r, want)
+				}
+			}
+		}
+	}
+}
+
+func TestTheOnValueOfAMethodMoseyDoesNotHaveIsRefusedOnlyWhereItApplies(t *testing.T) {
+	for _, d := range offDirectives {
+		for _, k := range d.keywords {
+			for _, v := range d.on {
+				config := "Host other\n " + k + " " + v + "\nHost h\n " + k + " " + v + "\n"
+				resolve(t, config, "x") // neither block applies; for h, only line 4 is refused
+				msg := resolveErr(t, map[string]string{"/home/u/.ssh/config": config}, "h")
+				if want := "/home/u/.ssh/config:4: mosey's own SSH does not support " + k; msg != want {
+					t.Errorf("error %q, want %q", msg, want)
+				}
+			}
 		}
 	}
 }

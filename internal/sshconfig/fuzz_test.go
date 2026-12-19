@@ -91,6 +91,7 @@ func FuzzParse(f *testing.F) {
 	f.Add("Host h\n HostKeyAlgorithms ^ssh-mldsa44-*,ssh-ed25519\nPubkeyAcceptedKeyTypes -sk-*\nPubkeyAcceptedAlgorithms ssh-ed25519\n", "h")
 	f.Add("IgnoreUnknown Mosey*,Foo\nHost h\n MoseyForwardUI Refuse\n MoseyLater 1\nHost *\n MoseyForwardUI allow\n Foo bar\n", "h")
 	f.Add("IgnoreUnknown !x,*\nMoseyForwardUI refuse\nIgnoreUnknown y\nx 1\n", "h")
+	f.Add("Host *\n PasswordAuthentication no\n KbdInteractiveAuthentication FALSE\n PKCS11Provider none\nHost other\n PasswordAuthentication yes\n SmartcardDevice /p.so\n", "h")
 	f.Fuzz(func(t *testing.T, config, dest string) {
 		run := func(c string) (Resolved, error) {
 			env := memEnv(map[string]string{"/cfg": c, "/x": "Port 1\nHost b\nUser x\n"})
@@ -144,6 +145,8 @@ func FuzzIgnoreUnknown(f *testing.F) {
 	f.Add("Host *\n Port 4\n", "KeepAlive", "no", "h")
 	f.Add("Port 4\n", "IdentityFile2", "/k", "h")
 	f.Add("Port 4\n", "SmartcardDevice", "/p", "h")
+	f.Add("Port 4\n", "SmartcardDevice", "none", "h")
+	f.Add("Port 4\n", "ChallengeResponseAuthentication", "false", "h")
 	f.Add("Port 4\n", "HostbasedKeyTypes", "ssh-ed25519", "h")
 	f.Fuzz(func(t *testing.T, config, keyword, value, dest string) {
 		if len(config) > 16<<10 {
