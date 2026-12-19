@@ -246,53 +246,34 @@ stay outside it.
   not come again on that connection. The answer holds for R3's new
   links too: they are one connection to the user [D: Claude,
   2026-12-16].
-- **Who asks** (PLAN D16, D17) [D: Dan, 2026-12-16, step 26 (4)]. The
-  grant of the UI is a local trust decision, so the local galley asks
-  it when galley is there. moseygui speaks galley's own protocol
-  (version 5) on the user's galley socket: `$GALLEY_SOCKET`, else
-  `$XDG_RUNTIME_DIR/galley/sock`, as galley's own client finds it
-  (`internal/gui/galleyask`). The question is the one that `galley
-  --question --no-markup --ok-label=Allow --cancel-label=Refuse` asks.
-  The title is "Show a window?" [D: Claude, 2026-12-18]. The text is the
-  grant's text above. Allow is the default button. galley keeps no rule
-  and has no "always" for it. The answer goes back only on moseygui's
-  own connection. Allow grants. Refuse, any other answer, and the close
-  of galley with no answer refuse. When moseygui ends, it closes the
-  connection, and galley removes the question.
-  - **Why the user's socket** [D: Claude, 2026-12-18]. This is galley's
-    path for a program of the user's own, as for sudo's askpass and
-    chase's approver. galley's services socket admits only system users,
-    by uid. moseygui runs as the user, so it has no uid of its own that
-    galley can admit, and galley needs no change. moseygui applies the
-    checks of galley's own client: the socket's directory is the user's
-    alone, and the listener runs as the user (`SO_PEERCRED`). A process
-    of the user's can pass these checks. It can also write
-    `MoseyForwardUI allow` into the user's ssh config, so a stronger
-    check protects nothing. The grant protects against the host, which
-    cannot reach the socket.
-  - **galley is not there** when moseygui has no socket path, the socket
-    is absent, nothing listens, a check fails, or galley refuses the
-    question (for example another protocol version), and off Linux.
-    Then moseygui asks its own question. It is a local surface, as the
-    copy question is (§7.4): the group `consent`, the label `windows`,
-    the `Button`s Refuse (action `refuse`) and Allow (action `allow`,
-    variant `primary`), and `mosey_keys` with `Enter` to `allow` and
-    `Escape` to `refuse`. Allow is the default button, and `Enter`
-    answers Allow [D: Dan, 2026-12-17]. The reason is the same as for
-    the copy question: "if I mosey to a host I want it to work". To
-    allow, the user focuses the window and presses `Enter`. These two
-    key presses are sufficient protection. There is no click delay and
-    no key-repeat guard. It always shows on a surface, also when stdin
-    is a terminal: it is about the session's window, which is open [D:
-    Claude, 2026-12-16]. It shares the copy question's lock and seqs
-    (§7.4). A question in galley does not take the lock: it does not
-    show in moseygui, so it cannot mix with a copy question [D: Claude,
-    2026-12-18].
-  - **Two questions at once.** galley shows identical questions that
-    wait at the same time as one row, and one answer answers each of
-    them. This is galley's own rule, and mosey keeps it [D: Claude,
-    2026-12-18]. Each connection still gets its own answer, and galley
-    keeps nothing after it: a later connection asks again.
+- **Who asks** [D: Dan, 2026-12-19, step 26 (4)]. moseygui always asks
+  its own question. It is a local surface, as the copy question is
+  (§7.4): the group `consent`, the label `windows`, the `Button`s
+  Refuse (action `refuse`) and Allow (action `allow`, variant
+  `primary`), and `mosey_keys` with `Enter` to `allow` and `Escape` to
+  `refuse`. Allow is the default button, and `Enter` answers Allow [D:
+  Dan, 2026-12-17]. The reason is the same as for the copy question:
+  "if I mosey to a host I want it to work". To allow, the user focuses
+  the window and presses `Enter`. These two key presses are sufficient
+  protection. There is no click delay and no key-repeat guard. It
+  always shows on a surface, also when stdin is a terminal: it is about
+  the session's window, which is open [D: Claude, 2026-12-16]. It
+  shares the copy question's lock and seqs (§7.4).
+  - **Why not galley.** mosey never depends on galley:
+    - The layers are the mosey protocol, then the terminal and GUI
+      clients, then the programs that show surfaces. galley is one such
+      program, and it becomes a mosey UI client (G19 as amended
+      2026-12-09, `docs/plans/galley-surfaces.md`). The dependency goes
+      only from galley to mosey. A call from moseygui to galley goes
+      the wrong way.
+    - PLAN D17: "Depend on standards, not the family tools". galley's
+      wire format is not a standard, so a copy of it in mosey is a
+      hidden dependency.
+    - The window grant is mosey's own capability gate, as the copy
+      question is. It is not a local trust decision of D16. Local trust
+      decisions, for example a hardware-key signature, still go through
+      agent forwarding to quoin and the local galley. That path does
+      not change.
 - **Exceptions.** The sessions list's connection (`!attach=sessions`,
   §3.7, §7.1) is mosey's own, so it offers `ui` with no grant. So
   moseygui draws its surface only if it has the sessions list's shape,

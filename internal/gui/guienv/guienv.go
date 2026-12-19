@@ -1,7 +1,7 @@
 // Package guienv is what moseygui takes from the environment its main
 // read: the settings the headless harness gives it, how it reaches the
-// desktop's session bus, the home the title bar shows as "~", where the
-// user's galley listens, and the environment of the programs it starts.
+// desktop's session bus, the home the title bar shows as "~", and the
+// environment of the programs it starts.
 //
 // It is in the root module, not in cmd/moseygui, so that mise run check
 // tests and fuzzes its parse: cmd/moseygui is a module of its own that
@@ -10,7 +10,6 @@ package guienv
 
 import (
 	"github.com/danielbodart/mosey/internal/bootstrap"
-	"github.com/danielbodart/mosey/internal/gui/galleyask"
 	"github.com/danielbodart/mosey/internal/userenv"
 )
 
@@ -31,10 +30,6 @@ type Env struct {
 	// BusAddress is $DBUS_SESSION_BUS_ADDRESS, or "": then the bus is the
 	// socket "bus" in Dirs.Runtime, if it is there.
 	BusAddress string
-	// Galley is the socket of the user's galley, which asks the UI grant
-	// when it is there (ui.md §3.4): $GALLEY_SOCKET, else galley/sock in
-	// Dirs.Runtime, as galley's own client finds it, or "" for none.
-	Galley string
 	// Dirs are the user's directories: Home for the bar's "~", Runtime
 	// for the session bus.
 	Dirs userenv.Dirs
@@ -48,15 +43,13 @@ type Env struct {
 // Parse is the Env that e gives.
 func Parse(e userenv.Environ) Env {
 	buttons, set := e.Lookup("MOSEYGUI_BUTTONS")
-	dirs := userenv.ParseDirs(e)
 	return Env{
 		Screen:     e.Get("MOSEYGUI_SCREEN"),
 		Keylog:     e.Get("MOSEYGUI_KEYLOG") == "1",
 		Buttons:    buttons,
 		ButtonsSet: set,
 		BusAddress: e.Get("DBUS_SESSION_BUS_ADDRESS"),
-		Galley:     galleyask.Socket(e.Get("GALLEY_SOCKET"), dirs.Runtime),
-		Dirs:       dirs,
+		Dirs:       userenv.ParseDirs(e),
 		Environ:    e.Without(bootstrap.FromVar),
 	}
 }

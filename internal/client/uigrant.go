@@ -11,8 +11,8 @@ import (
 
 // UIAsker is a SurfacePainter that asks the user whether a host may show
 // windows, for MoseyForwardUI ask (ui.md §3.4, ssh.md §3.11): moseygui,
-// with a local question of its own when galley is not there [D: Dan,
-// 2026-12-16, step 26 (3), (4)]. host is the destination as the user
+// with a local question of its own [D: Dan, 2026-12-16, step 26 (3);
+// 2026-12-19, step 26 (4)]. host is the destination as the user
 // typed it, and origin the name of the container that the first surface
 // comes from, or "" for the host itself (ui.md §14). The answer is for
 // this connection only: true is Allow. There is no "always":
