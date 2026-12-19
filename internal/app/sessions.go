@@ -9,8 +9,6 @@ import (
 
 	"github.com/danielbodart/mosey/internal/client"
 	"github.com/danielbodart/mosey/internal/hostname"
-	"github.com/danielbodart/mosey/internal/sshclient"
-	"github.com/danielbodart/mosey/internal/sshconfig"
 	"github.com/danielbodart/mosey/internal/startup"
 	"github.com/danielbodart/mosey/internal/userenv"
 )
@@ -46,11 +44,7 @@ func Sessions(ctx context.Context, environ []string, h userenv.Host, o Options, 
 	c.ssh.Self = clientSelf(o, self)
 	c.ssh.Environ = ce.environ
 	// mosey's own SSH is the only SSH (D6 as amended 2026-12-03).
-	prompts := sshclient.Prompts{Passphrase: passphrase}
-	if ask != nil && passphrase != nil {
-		prompts.Ask = addKeyAsk(func(_ context.Context, q string) (string, error) { return ask(q) })
-	}
-	c.ssh.Transport = sshclient.OS(sshconfig.OSEnv(sshEnv(ce, h)), ce.agent, ce.environ).WithPrompts(prompts)
+	c.ssh.Transport = ownSSH(ce, h, frontendPrompts(passphrase, ask, ce))
 	return client.DialSessions(ctx, client.Options{
 		SSH:     c.ssh,
 		Version: o.Version,

@@ -134,6 +134,31 @@ func ParseAgent(e Environ) Agent {
 	return Agent{Socket: e.Get("SSH_AUTH_SOCK")}
 }
 
+// Askpass is how ssh chooses an askpass program for a prompt (ssh.md
+// §4.3.4) [ssh: ssh(1), ssh-add(1); checked black-box, OpenSSH 10.6p2].
+type Askpass struct {
+	// Program is $SSH_ASKPASS, or "" when it is not set or empty: then
+	// mosey runs no program.
+	Program string
+	// Require is $SSH_ASKPASS_REQUIRE in lower case when it is force,
+	// prefer or never, else "": ssh reads the word in any case, and any
+	// other value as no value [ssh: checked black-box].
+	Require string
+	// Display says that $DISPLAY or $WAYLAND_DISPLAY is set and not
+	// empty: a desktop that an askpass program can show on.
+	Display bool
+}
+
+// ParseAskpass is the Askpass that e gives.
+func ParseAskpass(e Environ) Askpass {
+	a := Askpass{Program: e.Get("SSH_ASKPASS"), Display: e.Get("DISPLAY") != "" || e.Get("WAYLAND_DISPLAY") != ""}
+	switch r := strings.ToLower(e.Get("SSH_ASKPASS_REQUIRE")); r {
+	case "force", "prefer", "never":
+		a.Require = r
+	}
+	return a
+}
+
 // SearchPath is $PATH split into its directories, in order, as
 // filepath.SplitList splits it: an empty entry stays, and means the
 // working directory to a shell.

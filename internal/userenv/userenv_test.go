@@ -184,3 +184,20 @@ func TestMoseyUIIsTakenOnlyAsAnAbsolutePath(t *testing.T) {
 		}
 	}
 }
+
+func TestParseAskpassReadsSSHsVariables(t *testing.T) {
+	for _, c := range []struct {
+		env  []string
+		want Askpass
+	}{
+		{nil, Askpass{}},
+		{[]string{"SSH_ASKPASS=/bin/ap", "SSH_ASKPASS_REQUIRE=FORCE"}, Askpass{Program: "/bin/ap", Require: "force"}},
+		{[]string{"SSH_ASKPASS=", "SSH_ASKPASS_REQUIRE=bogus", "DISPLAY="}, Askpass{}},
+		{[]string{"SSH_ASKPASS_REQUIRE=Prefer", "WAYLAND_DISPLAY=wayland-0"}, Askpass{Require: "prefer", Display: true}},
+		{[]string{"SSH_ASKPASS_REQUIRE=never", "DISPLAY=:0"}, Askpass{Require: "never", Display: true}},
+	} {
+		if got := ParseAskpass(New(c.env)); got != c.want {
+			t.Errorf("%q: %+v, want %+v", c.env, got, c.want)
+		}
+	}
+}

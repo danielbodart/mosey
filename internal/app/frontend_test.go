@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -12,6 +14,7 @@ import (
 	"github.com/danielbodart/mosey/internal/client"
 	"github.com/danielbodart/mosey/internal/terminal"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // plainFrontend draws the terminal's screens only.
@@ -120,7 +123,7 @@ func (f passFrontend) Ask(q string) (string, error) {
 
 func TestAPassphraserAsksForThePassphraseAndTheAddKeyQuestion(t *testing.T) {
 	var qs []string
-	p := promptsOf(passFrontend{questions: &qs})
+	p := promptsOf(passFrontend{questions: &qs}, clientEnv{})
 	if b, err := p.Passphrase(context.Background(), "p: "); err != nil || string(b) != "from the frontend" {
 		t.Fatalf("passphrase %q, %v", b, err)
 	}
@@ -144,5 +147,51 @@ func TestTheAddKeyQuestionAgreesOnlyToYOrYes(t *testing.T) {
 	ask := addKeyAsk(func(context.Context, string) (string, error) { return "yes", errors.New("closed") })
 	if got, err := ask(context.Background(), "q"); err == nil || got {
 		t.Errorf("an error agreed: %v, %v", got, err)
+	}
+}
+
+// askpassProgram is a throwaway askpass program that answers from-askpass.
+func askpassProgram(t *testing.T) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "askpass")
+	if err := os.WriteFile(p, []byte("#!/bin/sh\necho from-askpass\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// moseygui asks on its own surface unless SSH_ASKPASS_REQUIRE is prefer
+// or force [D: Claude, 2026-12-19] (ssh.md §4.3.2, §4.3.4).
+func TestSSHAskpassRequireSendsAFrontendsPromptsToTheProgram(t *testing.T) {
+	program := askpassProgram(t)
+	for _, c := range []struct {
+		a    userenv.Askpass
+		want string
+	}{
+		{userenv.Askpass{Program: program, Display: true}, "from the frontend"},
+		{userenv.Askpass{Program: program, Require: "prefer", Display: true}, "from-askpass"},
+		{userenv.Askpass{Program: program, Require: "force"}, "from-askpass"},
+		{userenv.Askpass{Program: program, Require: "never", Display: true}, "from the frontend"},
+	} {
+		var qs []string
+		p := promptsOf(passFrontend{questions: &qs}, clientEnv{askpass: c.a})
+		if b, err := p.Passphrase(context.Background(), "p: "); err != nil || string(b) != c.want {
+			t.Errorf("%+v: %q, %v, want %q", c.a, b, err, c.want)
+		}
+	}
+}
+
+// A terminal frontend with prefer and a display, or force, asks through
+// the program (ssh.md §4.3.4).
+func TestSSHAskpassRequireSendsATerminalsPromptsToTheProgram(t *testing.T) {
+	program := askpassProgram(t)
+	for _, a := range []userenv.Askpass{{Program: program, Require: "force"}, {Program: program, Require: "prefer", Display: true}} {
+		p := promptsOf(plainFrontend{}, clientEnv{askpass: a})
+		if b, err := p.Passphrase(context.Background(), "p: "); err != nil || string(b) != "from-askpass" {
+			t.Errorf("%+v: %q, %v", a, b, err)
+		}
+		if ok, err := p.Ask(context.Background(), "Add key k (c) to agent?"); err != nil || ok {
+			t.Errorf("%+v: the answer from-askpass agreed: %v, %v", a, ok, err)
+		}
 	}
 }

@@ -24,6 +24,9 @@ type clientEnv struct {
 	dirs    userenv.Dirs
 	login   userenv.Login
 	agent   userenv.Agent
+	// askpass is how a prompt chooses the askpass program (ssh.md
+	// §4.3.4).
+	askpass userenv.Askpass
 	// ui is the session socket of the session this command runs in, for
 	// hand-up (jump.md §12.1).
 	ui userenv.UI
@@ -47,6 +50,7 @@ func parseClientEnv(e userenv.Environ) clientEnv {
 		dirs:    userenv.ParseDirs(rest),
 		login:   userenv.ParseLogin(rest),
 		agent:   userenv.ParseAgent(rest),
+		askpass: userenv.ParseAskpass(rest),
 		ui:      userenv.ParseUI(rest),
 		caps:    render.ParseCapabilities(rest),
 	}

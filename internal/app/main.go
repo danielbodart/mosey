@@ -158,20 +158,79 @@ type Passphraser interface {
 }
 
 // promptsOf is how mosey's own SSH asks the user with the frontend f
-// (ssh.md §4.3.2): a Passphraser asks itself; any other frontend asks on
-// the controlling terminal. AddKeysToAgent's ask goes the way of D7's
-// question (askOf), but on /dev/tty for a frontend that is no Asker.
-func promptsOf(f Frontend) sshclient.Prompts {
-	pass, ask := client.TTYPassphrase, client.TTYAsk
+// (ssh.md §4.3.2, §4.3.4). A Passphraser asks itself, unless
+// SSH_ASKPASS_REQUIRE sends the prompt to the askpass program [D: Claude,
+// 2026-12-19: PLAN D17, zenity-compatible prompts]. Any other frontend
+// asks on the controlling terminal, or through the askpass program by
+// ssh's rules. AddKeysToAgent's ask goes the same way: through a
+// Passphraser that is an Asker as D7's question goes, else on /dev/tty,
+// never on stdin.
+func promptsOf(f Frontend, ce clientEnv) sshclient.Prompts {
 	if p, ok := f.(Passphraser); ok {
-		pass = p.Passphrase
-		// A Passphraser that is an Asker shows a [y/N] question with No
-		// as its default (ui.md §7.5).
+		var ask func(string) (string, error)
 		if a, ok := f.(Asker); ok {
-			ask = func(_ context.Context, q string) (string, error) { return a.Ask(q) }
+			ask = a.Ask
 		}
+		return frontendPrompts(p.Passphrase, ask, ce)
 	}
-	return sshclient.Prompts{Passphrase: pass, Ask: addKeyAsk(ask)}
+	ap := client.Askpass{Program: ce.askpass.Program, Environ: ce.environ}
+	pass := func(ctx context.Context, prompt string) ([]byte, error) {
+		if client.UseAskpass(ce.askpass, true) {
+			return ap.Passphrase(ctx, prompt)
+		}
+		b, err := client.TTYPassphrase(ctx, prompt)
+		if errors.Is(err, client.ErrNoTerminal) && client.UseAskpass(ce.askpass, false) {
+			return ap.Passphrase(ctx, prompt)
+		}
+		return b, err
+	}
+	onTTY := addKeyAsk(client.TTYAsk)
+	ask := func(ctx context.Context, q string) (bool, error) {
+		if client.UseAskpass(ce.askpass, true) {
+			return ap.Confirm(ctx, q)
+		}
+		ok, err := onTTY(ctx, q)
+		if errors.Is(err, client.ErrNoTerminal) && client.UseAskpass(ce.askpass, false) {
+			return ap.Confirm(ctx, q)
+		}
+		return ok, err
+	}
+	return sshclient.Prompts{Passphrase: pass, Ask: ask}
+}
+
+// keys are the key files that a passphrase unlocked, and the declined
+// ones, for the life of the process (ssh.md §4.3.1): moseygui's sessions
+// lists and its sessions share them.
+var keys = sshclient.NewKeyStore()
+
+// ownSSH is mosey's own SSH, the only SSH (D6 as amended 2026-12-03), with
+// the process's keys and the frontend's prompts.
+func ownSSH(ce clientEnv, h userenv.Host, p sshclient.Prompts) sshclient.Transport {
+	t := sshclient.OS(sshconfig.OSEnv(sshEnv(ce, h)), ce.agent, ce.environ).WithPrompts(p)
+	t.Keys = keys
+	return t
+}
+
+// frontendPrompts are the prompts of a frontend that asks itself, pass
+// for the passphrase and ask for the add-key question, or nil for none
+// (moseygui). With SSH_ASKPASS_REQUIRE force, or prefer with a display,
+// the askpass program asks instead (ssh.md §4.3.4): the frontend counts
+// as a terminal there, as it asks on one or on a surface of its own.
+func frontendPrompts(pass func(ctx context.Context, prompt string) ([]byte, error), ask func(string) (string, error), ce clientEnv) sshclient.Prompts {
+	if pass == nil {
+		return sshclient.Prompts{}
+	}
+	if client.UseAskpass(ce.askpass, true) {
+		ap := client.Askpass{Program: ce.askpass.Program, Environ: ce.environ}
+		return sshclient.Prompts{Passphrase: ap.Passphrase, Ask: ap.Confirm}
+	}
+	p := sshclient.Prompts{Passphrase: pass}
+	if ask != nil {
+		// A frontend that asks itself shows a [y/N] question with No as
+		// its default (ui.md §7.5).
+		p.Ask = addKeyAsk(func(_ context.Context, q string) (string, error) { return ask(q) })
+	}
+	return p
 }
 
 // addKeyAsk is AddKeysToAgent's ask question, put with ask (ssh.md
@@ -560,7 +619,7 @@ func runClient(o Options, self startup.Process, args []string, e userenv.Environ
 	c.ssh.Self = self
 	c.ssh.Environ = ce.environ
 	// mosey's own SSH is the only SSH (D6 as amended 2026-12-03).
-	c.ssh.Transport = sshclient.OS(sshconfig.OSEnv(sshEnv(ce, h)), ce.agent, ce.environ).WithPrompts(promptsOf(o.Frontend))
+	c.ssh.Transport = ownSSH(ce, h, promptsOf(o.Frontend, ce))
 	if c.help {
 		fmt.Print(usageOf(o.Frontend))
 		return 0
