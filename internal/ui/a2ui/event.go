@@ -5,7 +5,9 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
+	"unicode/utf8"
 
 	"github.com/danielbodart/mosey/internal/ui/tlv"
 )
@@ -58,7 +60,25 @@ type ActionEvent struct {
 	// Context is the action's context, resolved at the press from the
 	// client's copy of the data model [A2UI]: always an object.
 	Context Value
+	// Secret is a SecretField's value, only in that field's own action
+	// (ui.md §5.6, §6); nil in any other. It goes only to the owner of
+	// the surface, and it prints as [secret].
+	Secret Secret
 }
+
+// Secret is the value of a SecretField (ui.md §5.6): bytes, never a Go
+// string, so that each holder can zero it. No form of fmt and no log
+// shows it or its length.
+type Secret []byte
+
+func (Secret) String() string                 { return "[secret]" }
+func (Secret) GoString() string               { return "[secret]" }
+func (s Secret) Format(f fmt.State, _ rune)   { f.Write([]byte("[secret]")) }
+func (Secret) LogValue() slog.Value           { return slog.StringValue("[secret]") }
+func (s Secret) MarshalText() ([]byte, error) { return []byte("[secret]"), nil }
+
+// Wipe zeroes the value in place.
+func (s Secret) Wipe() { clear(s) }
 
 // Event is one entry of the UI event stream.
 type Event struct {
@@ -149,8 +169,12 @@ func (e *Events) Act(a ActionEvent) error {
 // Check is the check that Act makes, with no stream: the renderer calls
 // it at the press, so that it logs a press that would not be sent where
 // it logs the press (ui.md §6).
+//
+// The body that it makes is zeroed, as it may hold a SecretField's value
+// (ui.md §5.6).
 func (a ActionEvent) Check() error {
-	_, _, err := a.encode()
+	_, body, err := a.encode()
+	clear(body)
 	return err
 }
 
@@ -162,22 +186,30 @@ func (a ActionEvent) encode() (ActionEvent, []byte, error) {
 	}
 	body := appendActionEvent(nil, a)
 	if len(body) > MaxKeyEvent {
+		clear(body)
 		return ActionEvent{}, nil, fmt.Errorf("a2ui: the action %q of component %q is %d bytes, over %d", a.Name, a.Source, len(body), MaxKeyEvent)
 	}
 	got, err := readActionEvent(body)
 	if err != nil {
+		clear(body)
 		return ActionEvent{}, nil, fmt.Errorf("a2ui: the action %q of component %q: %w", a.Name, a.Source, err)
 	}
 	return got, body, nil
 }
 
 // appendActionEvent appends the body of an action event (ui.md §6): seq,
-// name, source component id, context, and no tail.
+// name, source component id, context, the secret of a SecretField's
+// action, and no tail.
 func appendActionEvent(b []byte, a ActionEvent) []byte {
 	b = tlv.AppendUvarint(b, a.Seq)
 	b = tlv.AppendStr(b, a.Name)
 	b = tlv.AppendStr(b, a.Source)
-	return tlv.AppendValue(b, a.Context)
+	b = tlv.AppendValue(b, a.Context)
+	if a.Secret != nil {
+		b = append(b, 1)
+		b = tlv.AppendBytes(b, a.Secret)
+	}
+	return b
 }
 
 // readActionEvent reads and checks the body of an action event in full (ui.md
@@ -201,6 +233,25 @@ func readActionEvent(body []byte) (ActionEvent, error) {
 	a.Context = r.Value()
 	if r.Err() == nil && a.Context.Kind != Object {
 		r.Fail(fmt.Errorf("%w: an action's context of kind %d, not an object", tlv.ErrMalformed, a.Context.Kind))
+	}
+	if r.Err() == nil && r.Len() > 0 {
+		// The secret field (ui.md §6): 0 for none, so that a later
+		// field can follow, or 1 and a SecretField's value (§5.6). The
+		// value shares the body, so that one wipe of the body zeroes it
+		// (WipeSecrets).
+		switch r.Byte() {
+		case 0:
+		case 1:
+			a.Secret = Secret(r.Bytes(MaxSecret))
+			if r.Err() == nil && !utf8.Valid(a.Secret) {
+				r.Fail(fmt.Errorf("%w: a secret that is not UTF-8", tlv.ErrMalformed))
+			}
+			if a.Secret == nil {
+				a.Secret = Secret{}
+			}
+		default:
+			r.Fail(fmt.Errorf("%w: the secret field is neither 0 nor 1", tlv.ErrMalformed))
+		}
 	}
 	r.Skip()
 	if err := r.Err(); err != nil {
@@ -228,10 +279,33 @@ func (e *Events) append(en eventEntry) {
 	drop := 0
 	for e.kept > RetainBytes && drop < len(e.entries)-1 {
 		e.kept -= e.entries[drop].encodedLen()
+		// A forgotten event is acknowledged (the client appends only
+		// under MaxPendingInput), and no diff reads it again: its secret
+		// goes with it (ui.md §5.6).
+		if e.entries[drop].Action.Secret != nil {
+			clear(e.entries[drop].body)
+		}
 		drop++
 	}
 	e.entries = e.entries[drop:]
 	e.first += uint64(drop)
+}
+
+// WipeSecrets zeroes the body of each kept event before index n that
+// carries a secret (ui.md §5.6 rules 2 and 3): the client calls it with
+// the length that the server acknowledged, and proto with the length that
+// it read. Every clone shares the bodies, so no old SSP state holds the
+// value after it. No diff reads these events again: SSP diffs only from
+// an acknowledged version, and the receiver only appends.
+func (e *Events) WipeSecrets(n uint64) {
+	for i := range e.entries {
+		if e.first+uint64(i) >= n {
+			break
+		}
+		if en := &e.entries[i]; en.Action.Secret != nil {
+			clear(en.body)
+		}
+	}
 }
 
 // Len is the number of events ever appended, so the server can ask for

@@ -168,3 +168,42 @@ func TestASelectionWhoseButtonWentIsNone(t *testing.T) {
 		t.Errorf("Tab with no parts is taken: %+v", s)
 	}
 }
+
+// passphraseTree is the shape of the passphrase question (ui.md §7.5): a
+// Text, a SecretField, then a Row of Cancel, Show and OK.
+func passphraseTree() *Node {
+	return &Node{Type: "Column", ID: "root", Key: 1, Children: []*Node{
+		{Type: "Text", Key: 2},
+		{Type: "SecretField", ID: "field", Key: 3},
+		{Type: "Row", Key: 4, Children: []*Node{
+			{Type: "Button", ID: "cancel", Key: 5},
+			{Type: "Button", ID: "show", Key: 6},
+			{Type: "Button", ID: "ok", Key: 7},
+		}},
+	}}
+}
+
+func TestASurfaceWithASecretFieldStartsInTheField(t *testing.T) {
+	parts := Parts(passphraseTree())
+	if len(parts) != 4 {
+		t.Fatalf("parts %+v", parts)
+	}
+	if got := Initial(parts); got != sel(3) {
+		t.Errorf("the start is %+v; want the field", got)
+	}
+}
+
+// Space in a SecretField is a character, not a press; Enter presses it,
+// which sends the field's action with its value (ui.md §5.6).
+func TestSpaceInASecretFieldIsNotAPressAndEnterIs(t *testing.T) {
+	parts := Parts(passphraseTree())
+	if s := Select(parts, sel(3), "Space", 1); s.Taken || s.Press != nil {
+		t.Errorf("Space in the field: %+v", s)
+	}
+	if s := Select(parts, sel(3), "Enter", 1); !s.Taken || s.Press == nil || s.Press.ID != "field" {
+		t.Errorf("Enter in the field: %+v", s)
+	}
+	if s := Select(parts, sel(3), "Tab", 1); s.Sel != sel(5) {
+		t.Errorf("Tab from the field: %+v", s)
+	}
+}

@@ -8,12 +8,14 @@ import (
 	"io"
 	"os"
 	"time"
+
+	"github.com/danielbodart/mosey/internal/ui/a2ui"
 )
 
 // MaxSecret bounds one passphrase and one askpass line (ui.md §15,
-// ssh.md §4.3.4) [choice: far longer than a passphrase that a person
-// types].
-const MaxSecret = 1024
+// ssh.md §4.3.4): the bound of a SecretField's value, so a passphrase
+// from any prompt fits the same bound.
+const MaxSecret = a2ui.MaxSecret
 
 // ErrNoTerminal is a prompt with no terminal to ask on: this process has
 // no controlling terminal (ssh.md §4.3.2).

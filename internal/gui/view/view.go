@@ -118,6 +118,13 @@ func (b *builder) node(id string, scope a2ui.Pointer, parent uint64) *Node {
 		if p, ok := prop(c, "action"); ok {
 			n.Action = b.action(id, p.Action, scope)
 		}
+	case "SecretField":
+		// The label is the text in the empty field; the value is never
+		// in the tree (ui.md §5.6): moseygui keeps it in a secret.Entry.
+		n.Text = b.text(c, "label", scope)
+		if p, ok := prop(c, "action"); ok {
+			n.Action = b.action(id, p.Action, scope)
+		}
 	case "Surfaces":
 		if p, ok := prop(c, "group"); ok {
 			n.Group = p.Text

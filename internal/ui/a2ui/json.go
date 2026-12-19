@@ -836,7 +836,7 @@ func appendValue(b []byte, v Value) []byte {
 // appendString appends s as a JSON string with only the escapes that RFC
 // 8259 §7 needs: the quote, the backslash and the C0 controls. It does not
 // escape HTML or non-ASCII, which JSON does not need (ui.md §10).
-func appendString(b []byte, s string) []byte {
+func appendString[T string | []byte](b []byte, s T) []byte {
 	const hex = "0123456789abcdef"
 	b = append(b, '"')
 	for i := 0; i < len(s); i++ {

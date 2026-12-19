@@ -7,3 +7,4 @@
 {"version":"1.0","updateDataModel":{"surfaceId":"hosts","value":{"hosts":[]}}}
 {"version":"1.0","deleteSurface":{"surfaceId":"hosts"}}
 {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","metadata":{"extensions":{"mosey_keys":{"Ctrl+Space":{"event":{"name":"complete"}},"Space":{"event":{"name":"toggle"}}}}}}}
+{"version":"1.0","createSurface":{"surfaceId":"login","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","metadata":{"extensions":{"mosey_group":"consent","mosey_label":"passphrase"}},"components":[{"id":"root","component":"Column","children":["prompt","field"]},{"id":"prompt","component":"Text","text":"Password for dan:"},{"id":"field","component":"SecretField","action":{"event":{"name":"ok","context":{"user":"dan"}}},"label":"Password","weight":1}]}}

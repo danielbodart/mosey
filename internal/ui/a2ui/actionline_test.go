@@ -29,6 +29,10 @@ func outLines(t *testing.T) [][]byte {
 		AppendActionLine(nil, "s", ActionEvent{Seq: 1, Name: "ok", Source: "root", Context: ObjectOf()}, at, &data),
 		AppendActionLine(nil, "s_2", ActionEvent{Seq: 9, Name: "pick", Source: "b",
 			Context: ObjectOf(M("q", StringValue(`say "é" \ ok`)), M("deep", ArrayOf(ObjectOf(M("x", BoolValue(true))), NumberValue(0.5))))}, at, &data),
+		// A SecretField's action, with the secret and with it and the data
+		// model (ui.md §5.6).
+		AppendActionLine(nil, "pass", ActionEvent{Seq: 2, Name: "ok", Source: "field", Context: ObjectOf(), Secret: Secret("pw \"é\"\n")}, at, nil),
+		AppendActionLine(nil, "pass", ActionEvent{Seq: 3, Name: "ok", Source: "field", Context: ObjectOf(), Secret: Secret{}}, at, &data),
 	}
 	for _, code := range []uisock.Code{uisock.CodeInvalid, uisock.CodeUnsupported, uisock.CodeTooLarge, uisock.CodeLimit, uisock.CodeNotAllowed} {
 		for _, id := range []string{"", "s"} {

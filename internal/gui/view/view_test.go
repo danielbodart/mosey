@@ -207,3 +207,17 @@ func TestAKeyActionResolvesItsContextAtTheRootAndNamesTheRoot(t *testing.T) {
 		t.Errorf("the action breaks a bound: %v", err)
 	}
 }
+
+// A remote surface may hold a SecretField (ui.md §5.6): its label is the
+// node's text, and its action the one Enter sends.
+func TestASecretFieldBuildsWithItsLabelAndAction(t *testing.T) {
+	s := surfaceOf(t, a2ui.Remote, `{"id":"root","component":"SecretField","label":"Password","weight":2,`+
+		`"action":{"event":{"name":"ok","context":{"user":{"@path":"/user"}}}}}`, `{"user":"dan"}`)
+	root, full := Build(s, false)
+	if !full || root == nil || root.Type != "SecretField" || root.Text != "Password" || root.Weight != 2 {
+		t.Fatalf("Build = %+v, %v", root, full)
+	}
+	if a := root.Action; a.Name != "ok" || a.Source != "root" || string(a2ui.AppendValueJSON(nil, a.Context)) != `{"user":"dan"}` || a.Secret != nil {
+		t.Errorf("the action = %+v", a)
+	}
+}

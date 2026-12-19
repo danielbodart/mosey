@@ -55,15 +55,21 @@ func newUIOut(c io.WriteCloser) *uiOut {
 // MaxOutQueue closes the connection at once, and its owner's surfaces go
 // when its reader stops (ui.md §5.4, §5.5). A connection that takes no
 // more drops the line.
+//
+// send owns line from the call on: it zeroes it once written or dropped
+// (ui.md §5.6 rule 3), so the caller gives a line of its own.
 func (q *uiOut) send(line []byte) error {
 	q.mu.Lock()
 	if q.dead || q.finishing {
 		q.mu.Unlock()
+		clear(line)
 		return errOutClosed
 	}
 	if held := q.held; held+len(line) > MaxOutQueue {
-		q.dead, q.lines = true, nil
+		q.dead = true
+		q.drop()
 		q.mu.Unlock()
+		clear(line)
 		q.c.Close()
 		q.poke()
 		return fmt.Errorf("%w: %d bytes wait, and a line of %d would pass %d", errOutFull, held, len(line), MaxOutQueue)
@@ -83,6 +89,15 @@ func (q *uiOut) finish() {
 	q.finishing = true
 	q.mu.Unlock()
 	q.poke()
+}
+
+// drop zeroes and lets go of the lines that wait, which may hold a
+// SecretField's value (ui.md §5.6 rule 3). q.mu is held.
+func (q *uiOut) drop() {
+	for _, l := range q.lines {
+		clear(l)
+	}
+	q.lines = nil
 }
 
 func (q *uiOut) poke() {
@@ -119,10 +134,14 @@ func (q *uiOut) run() {
 		q.lines = q.lines[1:]
 		q.mu.Unlock()
 		_, err := q.c.Write(line)
+		// A line may hold a SecretField's value (ui.md §5.6 rule 3): it
+		// is zeroed once written, or once it cannot be.
+		clear(line)
 		q.mu.Lock()
 		q.held -= len(line)
 		if err != nil {
-			q.dead, q.lines = true, nil
+			q.dead = true
+			q.drop()
 		}
 		q.mu.Unlock()
 		if err != nil {

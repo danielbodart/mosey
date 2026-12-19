@@ -25,6 +25,9 @@
         },
         {
           "$ref": "#/components/Surfaces"
+        },
+        {
+          "$ref": "#/components/SecretField"
         }
       ]
     },
@@ -149,6 +152,31 @@
       "required": [
         "component",
         "children"
+      ],
+      "type": "object"
+    },
+    "SecretField": {
+      "description": "A one-line field for a secret, such as a password, for this surface's owner. It shows dots; copy and cut do nothing. Enter in the field sends its action, with the value in action.metadata.extensions.mosey_secret, to this surface's owner only. The value is never in the data model, and no Button sends it.",
+      "properties": {
+        "action": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/Action",
+          "description": "What Enter in the field does: an event to the surface's owner, with the value. What a press does: an event to the surface's owner. Bind the subject's id into the context, for example {\"plan\": {\"@path\": \"id\"}}, so that a press on an old view still names the subject that the user saw. In a list, bind the row's value, never its position."
+        },
+        "component": {
+          "const": "SecretField"
+        },
+        "label": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+          "description": "The text in the empty field."
+        },
+        "weight": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicNumber",
+          "description": "Flex weight inside a Row or a Column."
+        }
+      },
+      "required": [
+        "component",
+        "action"
       ],
       "type": "object"
     },

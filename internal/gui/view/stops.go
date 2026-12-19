@@ -35,7 +35,10 @@ func Parts(root *Node) []Part {
 	var walk func(n *Node)
 	walk = func(n *Node) {
 		switch n.Type {
-		case "Button":
+		case "Button", "SecretField":
+			// A SecretField is a stop of its own, as a Button outside a
+			// List: the keys type into it when it is selected (ui.md
+			// §5.6, §12) [D: Claude].
 			parts = append(parts, Part{Rows: []Row{{Button: n}}})
 			return
 		case "List":
@@ -96,12 +99,19 @@ func Find(parts []Part, sel Selection) (part, row int, ok bool) {
 	return 0, 0, false
 }
 
-// Initial is the selection of a surface that gets the focus: the first
-// row of its first List. A surface with no List starts with none, so
-// Enter goes on to its mosey_keys: on the copy question Enter answers
+// Initial is the selection of a surface that gets the focus: its first
+// SecretField, else the first row of its first List. A surface with
+// neither starts with none, so Enter goes on to its mosey_keys: on the copy question Enter answers
 // Yes, its default [D: Claude, from Dan's step 26 (8) "a list that gets
 // the focus selects its first row" and (9) "Enter answers Yes"].
 func Initial(parts []Part) Selection {
+	// A SecretField takes the keys first: the passphrase question opens
+	// ready to type in (ui.md §7.5) [D: Claude].
+	for _, p := range parts {
+		if p.List == nil && p.Rows[0].Button.Type == "SecretField" {
+			return Selection{Key: p.Rows[0].Button.Key, Set: true}
+		}
+	}
 	for _, p := range parts {
 		if p.List != nil {
 			return Selection{Key: p.Rows[0].Button.Key, Set: true}
@@ -163,9 +173,11 @@ func Select(parts []Part, sel Selection, k string, page int) Step {
 	if !ok {
 		return Step{Sel: sel}
 	}
-	switch k {
-	case "Enter", "Space":
-		return Step{Taken: true, Sel: sel, Press: parts[pi].Rows[ri].Button}
+	switch n := parts[pi].Rows[ri].Button; {
+	case k == "Enter", k == "Space" && n.Type != "SecretField":
+		// Space in a SecretField is a character of the secret, which
+		// moseygui types into the field (ui.md §5.6).
+		return Step{Taken: true, Sel: sel, Press: n}
 	}
 	p := parts[pi]
 	if p.List == nil {

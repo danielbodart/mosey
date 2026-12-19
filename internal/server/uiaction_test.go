@@ -294,3 +294,83 @@ func TestAStreamThatForgotUnreadEventsIsAnError(t *testing.T) {
 		t.Errorf("from a kept event: read to %d with %v, an action given: %v", read, err, called)
 	}
 }
+
+// ui.md §5.6 rule 1: a SecretField's value goes to the owner of its
+// surface, in mosey_secret, beside the data model, which does not hold it.
+func TestASecretGoesOnlyToItsOwnerAndNotIntoTheDataModel(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, stop := newUIRig(t)
+		defer stop()
+		o, other := connect(t, r.s, ownListener), connect(t, r.s, ownListener)
+		o.send(`{"version":"1.0","createSurface":{"surfaceId":"pass","catalogId":"` + a2ui.CatalogID + `","sendDataModel":true,` +
+			`"components":[{"id":"root","component":"SecretField","action":{"event":{"name":"ok"}}}],"dataModel":{"n":1}}}`)
+		o.served()
+		other.send(create("one"))
+		other.served()
+		p := attachUI(t, r)
+		if err := p.events.Act(a2ui.ActionEvent{Seq: 1, Name: "ok", Source: "root", Context: a2ui.ObjectOf(), Secret: a2ui.Secret("hunter2")}); err != nil {
+			t.Fatal(err)
+		}
+		p.ep.Set(p.events)
+		got := readAction(t, o.next()).Action
+		if got.Metadata == nil || string(got.Metadata.Extensions[a2ui.ExtSecret]) != `"hunter2"` || string(got.Metadata.Extensions[a2ui.ExtDataModel]) != `{"n":1}` {
+			t.Errorf("the owner got %+v", got.Metadata)
+		}
+		if s, ok := state(r.s).Get(1); !ok || strings.Contains(string(a2ui.AppendValueJSON(nil, s.Data)), "hunter2") {
+			t.Errorf("the data model holds the secret, or the surface has gone: %v", ok)
+		}
+		other.served()
+	})
+}
+
+// ui.md §5.6 rule 3: proto zeroes each event's secret once it has read
+// it, in every state of the stream.
+func TestProtoZeroesASecretOnceItReadsIt(t *testing.T) {
+	stream := a2ui.NewEvents()
+	if err := stream.Act(a2ui.ActionEvent{Seq: 1, Name: "ok", Source: "root", Context: a2ui.ObjectOf(), Secret: a2ui.Secret("hunter2")}); err != nil {
+		t.Fatal(err)
+	}
+	old := stream.Clone()
+	var seen string
+	if _, err := readActions(stream, 0, func(a a2ui.ActionEvent) { seen = string(a.Secret) }); err != nil {
+		t.Fatal(err)
+	}
+	if seen != "hunter2" {
+		t.Errorf("act saw %q", seen)
+	}
+	for _, s := range []*a2ui.Events{stream, old} {
+		if d := s.Diff(a2ui.NewEvents()); strings.Contains(string(d), "hunter2") {
+			t.Errorf("a state keeps the secret: %q", d)
+		}
+	}
+}
+
+// ui.md §5.6 rule 3: the out queue zeroes each line once it writes it,
+// and each line that it drops.
+func TestTheOutQueueZeroesEachLine(t *testing.T) {
+	c := &recorder{}
+	q := newUIOut(c)
+	written := []byte("secret line\n")
+	if err := q.send(written); err != nil {
+		t.Fatal(err)
+	}
+	q.finish()
+	late := []byte("late secret\n")
+	q.send(late)
+	q.run()
+	if c.String() != "secret line\n" {
+		t.Errorf("wrote %q", c.String())
+	}
+	for _, l := range [][]byte{written, late} {
+		if strings.Trim(string(l), "\x00") != "" {
+			t.Errorf("a line keeps %q", l)
+		}
+	}
+	full := newUIOut(&recorder{})
+	waiting := []byte("waiting secret\n")
+	full.send(waiting)
+	full.send(make([]byte, MaxOutQueue))
+	if strings.Trim(string(waiting), "\x00") != "" {
+		t.Errorf("a dropped line keeps %q", waiting)
+	}
+}

@@ -134,6 +134,9 @@ func (u *uiChannel) Run(ctx context.Context) error {
 // order, so a UI state can come first. The endpoint applies it and keeps
 // the newest; the pump shows that one when the screen comes.
 func (u *uiChannel) pump(ctx context.Context) {
+	// The link ends: no state of it is sent again, so no secret stays in
+	// its stream (ui.md §5.6 rule 2).
+	defer func() { u.events.WipeSecrets(u.events.Len()) }()
 	screen := u.screen
 	actions := u.paint.Actions()
 	for {
@@ -154,7 +157,11 @@ func (u *uiChannel) pump(ctx context.Context) {
 				u.show()
 			}
 		case <-u.ep.AckedChanged():
-			// Room may have come: the loop looks again.
+			// Room may have come: the loop looks again. The server has
+			// the events it acknowledged, so their secrets go (ui.md
+			// §5.6 rule 2): no diff reads them again.
+			acked, _ := u.ep.Acked()
+			u.events.WipeSecrets(acked.Len())
 		case a, ok := <-in:
 			if !ok {
 				actions = nil
@@ -166,9 +173,14 @@ func (u *uiChannel) pump(ctx context.Context) {
 				// with it, so the pump says so: the press is lost, as a
 				// key that waits unacknowledged at a reconnect is.
 				u.log.Warn("a press lost: the link ended", "action", a.Name)
+				a.Secret.Wipe()
 				return
 			}
-			if err := u.events.Act(a); err != nil {
+			err := u.events.Act(a)
+			// Act made the stream's own copy: the press's secret goes
+			// (ui.md §5.6 rule 2).
+			a.Secret.Wipe()
+			if err != nil {
 				// The renderer sends no action that breaks a bound of
 				// ui.md §6; it logs it, and the stream is as it was.
 				u.log.Warn("an action not sent", "err", err)

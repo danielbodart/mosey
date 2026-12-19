@@ -265,7 +265,8 @@ func TestATailOnAnActionChangesNothing(t *testing.T) {
 	if err := plain.Apply(eventDiff(0, event(kindAction, actionBody(a)))); err != nil {
 		t.Fatal(err)
 	}
-	if err := tailed.Apply(eventDiff(0, event(kindAction, append(actionBody(a), 0xff, 0x00, 7)))); err != nil {
+	// A later field follows the secret field, 0 for none (ui.md §6).
+	if err := tailed.Apply(eventDiff(0, event(kindAction, append(actionBody(a), 0, 0xff, 0x00, 7)))); err != nil {
 		t.Fatalf("a tail refused the action: %v", err)
 	}
 	if !sameAction(plain.Since(0)[0].Action, tailed.Since(0)[0].Action) {
@@ -388,6 +389,12 @@ func FuzzEventsApply(f *testing.F) {
 	f.Add(append([]byte{0}, eventDiff(0, event(0x93, []byte("later")))...))
 	f.Add(append([]byte{0}, eventDiff(0, event(kindAction, append(actionBody(press(1, "a", "b")), 1, 2, 3)))...))
 	f.Add(append([]byte{0}, eventDiff(0, event(0x02, []byte{0}))...))
+	// SecretField actions (ui.md §5.6, §6): a secret, an empty one, no
+	// secret with a tail, and a secret with a tail.
+	f.Add(seedFrom(1, ActionEvent{Seq: 4, Name: "ok", Source: "field", Context: ObjectOf(), Secret: Secret("pw é")}))
+	f.Add(seedFrom(0, ActionEvent{Name: "ok", Source: "field", Context: ObjectOf(), Secret: Secret{}}))
+	f.Add(append([]byte{0}, eventDiff(0, event(kindAction, append(actionBody(press(1, "a", "b")), 0, 9)))...))
+	f.Add(append([]byte{0}, eventDiff(0, event(kindAction, append(actionBody(press(1, "a", "b")), 1, 2, 'p', 'w', 7)))...))
 	f.Add(append([]byte{1}, eventDiff(1, event(kindAction, actionBody(press(1, "a", "b", M("z", ArrayOf(NumberValue(0.5), StringValue("y")))))))...))
 	f.Fuzz(func(t *testing.T, in []byte) {
 		if len(in) == 0 {

@@ -1,6 +1,7 @@
 package client
 
 import (
+	"bytes"
 	"context"
 	"log/slog"
 	"slices"
@@ -224,4 +225,32 @@ func TestTheTerminalClientNeverOffersUI(t *testing.T) {
 			t.Errorf("with agent %v a client with a SurfacePainter offers %v, want ui", agent, o.Channels)
 		}
 	}
+}
+
+// ui.md §5.6 rule 2: the press's own secret is zeroed once the stream
+// holds it, and the stream's copy once the server acknowledges it, in
+// every SSP state that the endpoint keeps.
+func TestTheClientKeepsNoSecretPastTheAck(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ep := newFakeUI()
+		paint := &fakeSurfaces{actions: make(chan a2ui.ActionEvent, 1)}
+		runUI(t, ep, paint, make(chan struct{}))
+		secret := a2ui.Secret("hunter2")
+		paint.actions <- a2ui.ActionEvent{Seq: 1, Name: "ok", Source: "field", Context: a2ui.ObjectOf(), Secret: secret}
+		synctest.Wait()
+		if !bytes.Equal(secret, make([]byte, 7)) {
+			t.Errorf("the press keeps its secret: %q", []byte(secret))
+		}
+		ep.mu.Lock()
+		set := ep.set
+		ep.mu.Unlock()
+		if !bytes.Contains(set.Diff(a2ui.NewEvents()), []byte("hunter2")) {
+			t.Fatal("the stream does not send the secret")
+		}
+		ep.ackAll()
+		synctest.Wait()
+		if bytes.Contains(set.Diff(a2ui.NewEvents()), []byte("hunter2")) {
+			t.Error("a state keeps the secret after the ack")
+		}
+	})
 }

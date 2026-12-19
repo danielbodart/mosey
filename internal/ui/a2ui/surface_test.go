@@ -595,6 +595,13 @@ func genSurface(r *rand.Rand, seq uint64) *Surface {
 			{Index: 2, Action: Action{Name: "go", Context: []ContextEntry{{Key: "id", Value: Dyn{Bound: true, Path: "id"}}}}}}}
 		s.Components["bl"] = genText(r, "bl")
 	}
+	if r.IntN(3) == 0 {
+		// A SecretField (ui.md §7): its action, and a label.
+		kids = append(kids, "sf")
+		s.Components["sf"] = &Component{ID: "sf", Type: 8, Props: []Prop{
+			{Index: 1, Action: Action{Name: "ok", Context: []ContextEntry{{Key: "user", Value: Dyn{Lit: StringValue("u")}}}}},
+			{Index: 2, Dyn: Dyn{Lit: StringValue("Password")}}}}
+	}
 	s.Components["root"] = &Component{ID: "root", Type: 1, Props: []Prop{{Index: 1, Children: Children{IDs: kids}}}}
 	return s
 }

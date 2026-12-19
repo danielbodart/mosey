@@ -1132,7 +1132,7 @@ registry of kinds:
 
 | kind | event | body | Critical | Why |
 |---|---|---|---|---|
-| `0x01` | action | seq uvarint, name str, source component id str, context value (an object, §4.2), the secret (bytes, only for a `SecretField`, §5.6), then a tail | yes | it instructs: the owner acts on it |
+| `0x01` | action | seq uvarint, name str, source component id str, context value (an object, §4.2), the secret (0, or 1 and bytes: only for a `SecretField`, §5.6), then a tail | yes | it instructs: the owner acts on it |
 | `0x00` | | reserved: an error | yes | |
 | `0x02`–`0x7F` | | unknown: an error | yes | |
 | `0x80`–`0xFF` | | unknown: an event that does nothing | no | |
@@ -1156,11 +1156,12 @@ registry of kinds:
   `MaxPendingInput`, as for `userinput.Stream`.
 - The context is resolved at the press, from the client's copy of the
   data model [A2UI].
-- **The secret** is a field after the context: at most `MaxSecret`
-  bytes of valid UTF-8, also when it is empty. Only the action of a
-  `SecretField` has it. An event that ends after the context has no
-  secret. A secret that is not valid UTF-8, or is longer than
-  `MaxSecret`, refuses the diff.
+- **The secret** is a field after the context: the byte 0 for no
+  secret, or the byte 1 and bytes of at most `MaxSecret`, valid UTF-8,
+  also when it is empty. Only the action of a `SecretField` has a
+  secret. An event that ends after the context has none, and a later
+  field follows a 0. Any other byte, a secret that is not valid UTF-8,
+  or one longer than `MaxSecret` refuses the diff.
 - **The body is hostile input** to proto. `a2ui.Events`' Apply checks it
   in full before the stream changes: the varints minimal, the name and
   the component id of their grammars and within `MaxID`, the context
@@ -1769,8 +1770,10 @@ terminal, so it asks on a local surface, as for the copy question
   [D: Claude, 2026-12-19: 64 keys with 3 tries each; a seq is never
   given twice].
 - **The `ask` question** of `AddKeysToAgent` (`ssh.md` §4.3.3) is the
-  copy question's surface with other text: No is the primary button,
-  Enter answers No, and Escape answers No.
+  copy question's surface with other text and the label `agent`: No is
+  the primary button, Enter answers No, and Escape answers No
+  [D: Claude, 2026-12-19: the label]. moseygui knows it by the `[y/N]`
+  at the end of the question.
 - **One at a time.** The copy question, the `ask` question and the
   passphrase question share one lock.
 
