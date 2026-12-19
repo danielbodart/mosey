@@ -1,7 +1,9 @@
 package app
 
 import (
+	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/danielbodart/mosey/internal/bootstrap"
@@ -97,5 +99,50 @@ func TestAFrontendThatAsksGetsTheCopyQuestion(t *testing.T) {
 	}
 	if askOf(nil) == nil || askOf(plainFrontend{}) == nil {
 		t.Error("the terminal gives no way to ask")
+	}
+}
+
+// passFrontend asks for passphrases and questions itself, as moseygui
+// does (ui.md §7.5).
+type passFrontend struct {
+	plainFrontend
+	questions *[]string
+}
+
+func (f passFrontend) Passphrase(context.Context, string) ([]byte, error) {
+	return []byte("from the frontend"), nil
+}
+
+func (f passFrontend) Ask(q string) (string, error) {
+	*f.questions = append(*f.questions, q)
+	return "Yes", nil
+}
+
+func TestAPassphraserAsksForThePassphraseAndTheAddKeyQuestion(t *testing.T) {
+	var qs []string
+	p := promptsOf(passFrontend{questions: &qs})
+	if b, err := p.Passphrase(context.Background(), "p: "); err != nil || string(b) != "from the frontend" {
+		t.Fatalf("passphrase %q, %v", b, err)
+	}
+	if ok, err := p.Ask(context.Background(), "Add key k (c) to agent?"); err != nil || !ok {
+		t.Fatalf("ask %v, %v", ok, err)
+	}
+	if want := []string{"mosey: Add key k (c) to agent? [y/N] "}; !slices.Equal(qs, want) {
+		t.Errorf("questions %q, want %q", qs, want)
+	}
+}
+
+// AddKeysToAgent's ask defaults to no: only y or yes agrees (ssh.md
+// §4.3.3) [D: Dan, 2026-12-19].
+func TestTheAddKeyQuestionAgreesOnlyToYOrYes(t *testing.T) {
+	for answer, want := range map[string]bool{"y": true, "YES": true, " yes\t": true, "": false, "n": false, "yeah": false, "Y es": false} {
+		ask := addKeyAsk(func(context.Context, string) (string, error) { return answer, nil })
+		if got, err := ask(context.Background(), "q"); err != nil || got != want {
+			t.Errorf("%q: %v, %v, want %v", answer, got, err, want)
+		}
+	}
+	ask := addKeyAsk(func(context.Context, string) (string, error) { return "yes", errors.New("closed") })
+	if got, err := ask(context.Background(), "q"); err == nil || got {
+		t.Errorf("an error agreed: %v, %v", got, err)
 	}
 }

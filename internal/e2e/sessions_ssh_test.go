@@ -96,7 +96,7 @@ func TestASessionsListComesThroughSSHWithTheHostsSessions(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- app.Sessions(ctx, environ, h, app.Options{Version: "0-e2e-sessions"}, []string{"-F", s.config}, s.host, p, os.Stderr, nil, slog.New(slog.DiscardHandler))
+		done <- app.Sessions(ctx, environ, h, app.Options{Version: "0-e2e-sessions"}, []string{"-F", s.config}, s.host, p, os.Stderr, nil, nil, slog.New(slog.DiscardHandler))
 	}()
 	waitFor(t, "the sessions list with the running session", func() bool {
 		select {
@@ -155,7 +155,7 @@ func TestASessionsListCopiesMoseyToAHostWithoutIt(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		done <- app.Sessions(ctx, environ, h, app.Options{Version: "0-e2e-sessions-upload", Server: mosey},
-			[]string{"-F", s.config}, s.host, p, os.Stderr, ask, slog.New(slog.DiscardHandler))
+			[]string{"-F", s.config}, s.host, p, os.Stderr, ask, nil, slog.New(slog.DiscardHandler))
 	}()
 	waitFor(t, "the sessions list from the copy", func() bool {
 		select {

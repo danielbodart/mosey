@@ -149,6 +149,46 @@ func askOf(f Frontend) func(question string) (string, error) {
 	return client.AskLine(os.Stdin, os.Stderr)
 }
 
+// Passphraser is a Frontend that asks for a key file's passphrase itself
+// (ssh.md §4.3.2): moseygui, which may have no terminal (ui.md §7.5). The
+// caller zeroes what it gives back; an empty passphrase declines the key.
+type Passphraser interface {
+	Frontend
+	Passphrase(ctx context.Context, prompt string) ([]byte, error)
+}
+
+// promptsOf is how mosey's own SSH asks the user with the frontend f
+// (ssh.md §4.3.2): a Passphraser asks itself; any other frontend asks on
+// the controlling terminal. AddKeysToAgent's ask goes the way of D7's
+// question (askOf), but on /dev/tty for a frontend that is no Asker.
+func promptsOf(f Frontend) sshclient.Prompts {
+	pass, ask := client.TTYPassphrase, client.TTYAsk
+	if p, ok := f.(Passphraser); ok {
+		pass = p.Passphrase
+		// A Passphraser that is an Asker shows a [y/N] question with No
+		// as its default (ui.md §7.5).
+		if a, ok := f.(Asker); ok {
+			ask = func(_ context.Context, q string) (string, error) { return a.Ask(q) }
+		}
+	}
+	return sshclient.Prompts{Passphrase: pass, Ask: addKeyAsk(ask)}
+}
+
+// addKeyAsk is AddKeysToAgent's ask question, put with ask (ssh.md
+// §4.3.3): a terminal question that defaults to no, so only y or yes, in
+// any case, agrees [D: Dan, 2026-12-19]. moseygui shows a question that
+// ends in [y/N] with No as its primary button (ui.md §7.5).
+func addKeyAsk(ask func(ctx context.Context, q string) (string, error)) func(ctx context.Context, q string) (bool, error) {
+	return func(ctx context.Context, q string) (bool, error) {
+		a, err := ask(ctx, "mosey: "+q+" [y/N] ")
+		if err != nil {
+			return false, err
+		}
+		a = strings.ToLower(strings.TrimSpace(a))
+		return a == "y" || a == "yes", nil
+	}
+}
+
 // usageOf is the -h text for the frontend f.
 func usageOf(f Frontend) string {
 	if _, ok := f.(HostsFrontend); ok {
@@ -520,7 +560,7 @@ func runClient(o Options, self startup.Process, args []string, e userenv.Environ
 	c.ssh.Self = self
 	c.ssh.Environ = ce.environ
 	// mosey's own SSH is the only SSH (D6 as amended 2026-12-03).
-	c.ssh.Transport = sshclient.OS(sshconfig.OSEnv(sshEnv(ce, h)), ce.agent, ce.environ)
+	c.ssh.Transport = sshclient.OS(sshconfig.OSEnv(sshEnv(ce, h)), ce.agent, ce.environ).WithPrompts(promptsOf(o.Frontend))
 	if c.help {
 		fmt.Print(usageOf(o.Frontend))
 		return 0

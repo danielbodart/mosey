@@ -27,8 +27,11 @@ import (
 // session's Stderr does. A host with no mosey gets D7's copy as a plain
 // `mosey host` does, with -upload's default, ask: ask puts the question,
 // as Options.Ask in client.Options does, and o.Server, or this binary,
-// is what is copied (bootstrap.md §4.7) [D: Dan, 2026-12-14].
-func Sessions(ctx context.Context, environ []string, h userenv.Host, o Options, sshArgs []string, host string, paint client.SurfacePainter, stderr io.Writer, ask func(question string) (string, error), log *slog.Logger) error {
+// is what is copied (bootstrap.md §4.7) [D: Dan, 2026-12-14]. passphrase
+// asks for a key file's passphrase, and with it ask also puts
+// AddKeysToAgent's question (ssh.md §4.3.2, §4.3.3); a nil passphrase
+// asks neither.
+func Sessions(ctx context.Context, environ []string, h userenv.Host, o Options, sshArgs []string, host string, paint client.SurfacePainter, stderr io.Writer, ask func(question string) (string, error), passphrase func(ctx context.Context, prompt string) ([]byte, error), log *slog.Logger) error {
 	e := userenv.New(environ)
 	self, _ := startup.Detect(runtime.GOOS, h.Executable, h.Dir, nil)
 	ce := parseClientEnv(e)
@@ -43,7 +46,11 @@ func Sessions(ctx context.Context, environ []string, h userenv.Host, o Options, 
 	c.ssh.Self = clientSelf(o, self)
 	c.ssh.Environ = ce.environ
 	// mosey's own SSH is the only SSH (D6 as amended 2026-12-03).
-	c.ssh.Transport = sshclient.OS(sshconfig.OSEnv(sshEnv(ce, h)), ce.agent, ce.environ)
+	prompts := sshclient.Prompts{Passphrase: passphrase}
+	if ask != nil && passphrase != nil {
+		prompts.Ask = addKeyAsk(func(_ context.Context, q string) (string, error) { return ask(q) })
+	}
+	c.ssh.Transport = sshclient.OS(sshconfig.OSEnv(sshEnv(ce, h)), ce.agent, ce.environ).WithPrompts(prompts)
 	return client.DialSessions(ctx, client.Options{
 		SSH:     c.ssh,
 		Version: o.Version,

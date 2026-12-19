@@ -7,6 +7,7 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"os/user"
@@ -15,6 +16,7 @@ import (
 	"testing"
 
 	"golang.org/x/crypto/ssh"
+	sshagent "golang.org/x/crypto/ssh/agent"
 
 	"github.com/danielbodart/mosey/internal/agent"
 	"github.com/danielbodart/mosey/internal/bootstrap"
@@ -505,5 +507,51 @@ func TestPubkeyAcceptedAlgorithmsLimitsTheOfferedKeys(t *testing.T) {
 				t.Errorf("the Ed25519 key was offered:\n%s", log)
 			}
 		})
+	}
+}
+
+// An encrypted key file logs in to a real sshd after its passphrase
+// prompt, and AddKeysToAgent yes puts it in a throwaway agent, which the
+// next login, with no prompt, signs with (ssh.md §4.3.1, §4.3.3).
+func TestAnEncryptedKeyLogsInToARealSshd(t *testing.T) {
+	s := startRealSSHD(t, false)
+	tr, c := s.resolve(t, "mosey-test "+s.hostEd, "")
+	enc := filepath.Join(t.TempDir(), "enc")
+	data, err := os.ReadFile(s.userKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(enc, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("ssh-keygen", "-q", "-p", "-P", "", "-N", "right", "-f", enc).CombinedOutput(); err != nil {
+		t.Fatalf("ssh-keygen -p: %v %s", err, out)
+	}
+	c.IdentityFiles = []string{enc}
+	c.AddKeysToAgent = sshconfig.AddKeys{Mode: sshconfig.AddKeysYes}
+	kr := sshagent.NewKeyring()
+	tr.DialAgent = func() (net.Conn, error) {
+		a, b := net.Pipe()
+		go func() {
+			sshagent.ServeAgent(kr, b)
+			b.Close()
+		}()
+		return a, nil
+	}
+	a := &asker{answers: []string{"wrong", "right"}}
+	tr.Keys = newKeyStore(nil)
+	tr.Prompts = Prompts{Passphrase: a.passphrase}
+	if r := s.run(t, tr, c, bootstrap.ExecRequest{Remote: "echo in"}, ""); r.status != 0 || r.stdout != "in\n" {
+		t.Fatalf("the login with the passphrase: %+v", r)
+	}
+	if n := a.count(); n != 2 {
+		t.Errorf("%d prompts, want 2", n)
+	}
+	if keys, err := kr.List(); err != nil || len(keys) != 1 {
+		t.Fatalf("the agent holds %v, %v", keys, err)
+	}
+	tr.Keys, tr.Prompts = newKeyStore(nil), Prompts{}
+	if r := s.run(t, tr, c, bootstrap.ExecRequest{Remote: "echo again"}, ""); r.status != 0 || r.stdout != "again\n" {
+		t.Fatalf("the login through the agent: %+v", r)
 	}
 }
