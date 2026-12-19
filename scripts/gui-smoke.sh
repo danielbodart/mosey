@@ -17,7 +17,8 @@
 # (jump.md §14.3, §14.4, §7.6), and a test owner's surface in combined
 # and in separate mode (docs/spec/ui.md §11, §12, §16), and the hosts
 # list of moseygui -list (ui.md §7.1), the copy question (§7.4), and
-# MoseyForwardUI refuse and allow (§3.4). It saves the screenshots
+# the passphrase question (§7.5), and MoseyForwardUI refuse and allow
+# (§3.4). It saves the screenshots
 # as OUT/moseygui.png, OUT/moseygui-kitty.png, OUT/moseygui-mouse.png,
 # OUT/moseygui-select.png, OUT/moseygui-scroll.png,
 # OUT/moseygui-less.png, OUT/moseygui-paste.png,
@@ -28,7 +29,8 @@
 # OUT/moseygui-separate-focus.png, OUT/moseygui-hosts.png, OUT/moseygui-sessions.png,
 # OUT/moseygui-sessions-new.png, OUT/moseygui-sessions-attach.png,
 # OUT/moseygui-consent.png, OUT/moseygui-consent-yes.png,
-# OUT/moseygui-consent-list.png, OUT/moseygui-ui-allow.png,
+# OUT/moseygui-consent-list.png, OUT/moseygui-passphrase.png,
+# OUT/moseygui-ui-allow.png,
 # OUT/moseygui-separate.png,
 # and for the cursor's shapes OUT/moseygui-cursor-underline.png,
 # OUT/moseygui-cursor-bar.png and OUT/moseygui-cursor-block.png.
@@ -1624,7 +1626,7 @@ clicksurface $((wx + (x0 + x1) / 2)) $((wy + wh - 40)) hasfocus "$id" main
 waitfor "the focus ring" grep -q "keylog: surface ring id=$id window=main$" "$log"
 grim "$out/moseygui-surfaces-focus.png"
 wtype "q"
-waitfor "the dropped key" grep -q "keylog: surface key id=$id dropped: catalog v1 has no input component$" "$log"
+waitfor "the dropped key" grep -q "keylog: surface key id=$id dropped: no field takes it$" "$log"
 # The terminal's frame, the title bar, draws dimmed while the surface has
 # the focus (§13 "Focus").
 lastbarfocus() { grep "keylog: bar focus=" "$log" | tail -1 | grep -q "focus=$1$"; }
@@ -2050,6 +2052,53 @@ gui=$$
 status=0
 wait "$list" || status=$?
 [ "$status" -eq 0 ] || fail "moseygui -list ended with status $status after the copy question"
+# The passphrase question (docs/spec/ui.md §7.5, ssh.md §4.3.1) [D: Dan,
+# 2026-12-19]: moseygui with no terminal on stdin asks for the
+# passphrase of an encrypted key file on a local surface, with a
+# SecretField. The host is the same throwaway sshd, and the key is the
+# user key, encrypted in a copy. mosey is in the harness's ~/.local/bin
+# from the copy above, so no copy question comes. By keyboard only: the
+# question starts in its field; a wrong passphrase and Enter ask again,
+# with a new seq; the right one and Enter log in. Neither passphrase is
+# in the key log.
+pass="right-$n"
+cp "$far/user" "$far/enc"
+ssh-keygen -q -p -P "" -N "$pass" -f "$far/enc" || fail "ssh-keygen could not encrypt the key"
+sed "s|IdentityFile $far/user|IdentityFile $far/enc|" "$far/nomosey_config" >"$far/pass_config"
+grep -q "IdentityFile $far/enc" "$far/pass_config" || fail "the passphrase config has no encrypted key"
+log="$out/moseygui-passphrase.log"
+rm -f "$screen"
+env MOSEYGUI_KEYLOG=1 MOSEYGUI_SCREEN="$screen" SHELL=/bin/sh \
+  "$bin/moseygui" -predict never -new -- -F "$far/pass_config" "nomosey-$n" </dev/null 2>"$log" &
+gui=$!
+# Each try has its own seq, one less each time. The seqs are past
+# bash's arithmetic, so they are written out.
+for try in wrong right; do
+  pid=18446744073709551486
+  [ "$try" = wrong ] || pid=18446744073709551485
+  waitfor "the passphrase question" grep -q "keylog: passphrase shown id=$pid$" "$log"
+  waitfor "the question's own window" grep -q "keylog: surface shown id=$pid group=consent place=window mode=separate$" "$log"
+  waitfor "the question's focus with its window's" grep -q "keylog: surface focus id=$pid window=$pid$" "$log"
+  waitfor "the selection in the field" grep -q "keylog: surface select id=$pid source=field row=0$" "$log"
+  if [ "$try" = wrong ]; then
+    wtype "wrong-$n"
+  else
+    wtype "$pass"
+    # The dots show after the frame that the text brought.
+    waitfor "the field's frame" grep -q "keylog: surface button id=$pid source=ok rect=" "$log"
+    grim "$out/moseygui-passphrase.png"
+  fi
+  wtype -k Return
+  waitfor "the $try passphrase's answer" grep -q "keylog: passphrase answer id=$pid given=true$" "$log"
+  grep -q "keylog: passphrase key id=$pid source=field action=ok$" "$log" || fail "the $try passphrase did not come from Enter in the field"
+done
+waitfor "the prompt of the session after the passphrase" prompt
+if grep -qF -e "$pass" -e "wrong-$n" "$log"; then fail "the key log holds a passphrase"; fi
+waitfor "the session window's keys after the question" ready
+wtype "exit" -k Return
+status=0
+wait "$gui" || status=$?
+[ "$status" -eq 0 ] || fail "moseygui -new with an encrypted key ended with status $status"
 # UI forwarding is an opt-in for each connection (docs/spec/ui.md §3.4,
 # ssh.md §3.11) [D: Dan, 2026-12-16, step 26]. The same host, through
 # the same throwaway sshd, with MoseyForwardUI refuse (the default),
@@ -2161,7 +2210,7 @@ waitfor "the surface window's keyboard focus" grep -q "keylog: surface window id
 waitfor "the surface's focus with its window's" hasfocus "$id" "$id"
 waitfor "the focus ring on the surface's window" grep -q "keylog: surface ring id=$id window=$id$" "$log"
 wtype "q"
-waitfor "the key dropped with the focus" grep -q "keylog: surface key id=$id dropped: catalog v1 has no input component$" "$log"
+waitfor "the key dropped with the focus" grep -q "keylog: surface key id=$id dropped: no field takes it$" "$log"
 # The layout's keys act in a surface's own window too: Ctrl+0,
 # zoomReset, is the layout's, so the surface does not get it, and it
 # acts on a terminal, which this window does not have.
@@ -2257,4 +2306,4 @@ rm -f "$XDG_CONFIG_HOME/mosey/theme.json"
 waitfor "the built-in theme after the file went" grep -q 'keylog: theme primary=#5fe3b8$' "$log"
 finish
 
-echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, focus reports, OSC 52, bell, title bar, window buttons, program status, cursor blink, cursor shapes, new window, hand-up, new window through a jump host, -J, surfaces in combined and separate mode, the hosts list of -list, the copy question, MoseyForwardUI refuse and allow, the layout and theme files' watch); screenshots in $out"
+echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, focus reports, OSC 52, bell, title bar, window buttons, program status, cursor blink, cursor shapes, new window, hand-up, new window through a jump host, -J, surfaces in combined and separate mode, the hosts list of -list, the copy question, the passphrase question, MoseyForwardUI refuse and allow, the layout and theme files' watch); screenshots in $out"

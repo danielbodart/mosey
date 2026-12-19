@@ -82,6 +82,20 @@ func (w *window) routeKey(e key.Event) bool {
 		step, parts = w.uiDraw.selectKey(focused, k)
 	}
 	d, a := lay.Route(k, focused, true, step.Taken)
+	switch {
+	case d == uilayout.ToLocal && a.Name == uilayout.ActPaste && w.uiDraw.selectedField(focused) != nil:
+		// A paste goes into the SecretField that the keys type into
+		// (ui.md §5.6 rule 4): clipboardWork reads the clipboard.
+		if !w.eaten[e.Name] {
+			w.pasting.readClipboard, w.pasting.toField = true, true
+		}
+		return true
+	case d != uilayout.ToLocal && d != uilayout.ToWidget && w.fieldKey(&w.uiDraw.uiWidgets, focused, k):
+		// The field's own keys come before the surface's mosey_keys
+		// (ui.md §12).
+		w.w.Invalidate()
+		return true
+	}
 	switch d {
 	case uilayout.ToLocal:
 		return w.localAction(a.Name, !w.eaten[e.Name])

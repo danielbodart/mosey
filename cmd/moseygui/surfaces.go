@@ -20,6 +20,8 @@ import (
 	"github.com/danielbodart/mosey/internal/gui/guienv"
 	"github.com/danielbodart/mosey/internal/gui/hosts"
 	uilayout "github.com/danielbodart/mosey/internal/gui/layout"
+	"github.com/danielbodart/mosey/internal/gui/passphrase"
+	"github.com/danielbodart/mosey/internal/gui/secret"
 	"github.com/danielbodart/mosey/internal/gui/theme"
 	uiview "github.com/danielbodart/mosey/internal/gui/view"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
@@ -76,6 +78,11 @@ type uiShared struct {
 	consent   *consent.Question
 	questions int
 	asksEnded bool
+	// pass is the passphrase question that shows, or nil, and passes how
+	// many were asked, which gives each its seq (passphrase.go, ui.md
+	// §7.5). It shares askMu with consent, so one of them shows at most.
+	pass   *passphrase.Question
+	passes int
 	// lists is each sessions list that is open or opening, in the order
 	// that they were opened, and listsOpened how many were ever opened,
 	// which gives each its seq (sessions.go, ui.md §7.1).
@@ -105,6 +112,10 @@ type uiWidgets struct {
 	clicks map[nodeKey]*widget.Clickable
 	lists  map[nodeKey]*widget.List
 	used   map[nodeKey]bool
+	// secrets is the value of each SecretField of a remote surface, by
+	// surface and node key, while it shows (passphrase.go, ui.md §5.6).
+	// The passphrase question keeps its own.
+	secrets map[nodeKey]*secret.Entry
 	// tags is each surface's press tag: the surface takes the presses in
 	// all of its area, for the focus (render.go).
 	// tagged marks those this frame drew.
@@ -148,6 +159,7 @@ func newUIWidgets() uiWidgets {
 	return uiWidgets{
 		clicks:   map[nodeKey]*widget.Clickable{},
 		lists:    map[nodeKey]*widget.List{},
+		secrets:  map[nodeKey]*secret.Entry{},
 		used:     map[nodeKey]bool{},
 		tags:     map[uint64]*int{},
 		tagged:   map[uint64]bool{},
@@ -285,6 +297,7 @@ func (d *uiWidgets) endFrame(gtx layout.Context, placed []placedAt, window strin
 	d.logSurfaceButtons(placed)
 	dropUnused(d.clicks, d.used)
 	dropUnused(d.lists, d.used)
+	d.wipeFields()
 	clear(d.used)
 	dropUnused(d.tags, d.tagged)
 	clear(d.tagged)
@@ -552,9 +565,10 @@ func (w *window) shownSurfaces(yield func(*a2ui.Surface) bool) {
 	if s := w.ui.surfaces; s != nil {
 		for x := range s.All() {
 			// proto never gives the hosts list's seq (hosts.Seq), a
-			// sessions list's or a copy question's, so a surface with
-			// one is not shown: the local one has the key.
-			if x.Seq >= consentSeqBottom {
+			// sessions list's, a copy question's or a passphrase
+			// question's, so a surface with one is not shown: the local
+			// one has the key.
+			if x.Seq >= passSeqBottom {
 				continue
 			}
 			if !yield(x) {
@@ -654,7 +668,8 @@ func (w *window) drawLayout(gtx layout.Context, terminal layout.Widget) {
 	f := w.uiSnapshot()
 	w.logSurfaces(f)
 	root, _ := uiview.Build(f.lay.Surface, true)
-	r := &renderer{wd: &w.uiDraw.uiWidgets, shaper: w.shaper, mono: w.mono, f: &f, terminal: terminal, press: w.pressed}
+	r := &renderer{wd: &w.uiDraw.uiWidgets, shaper: w.shaper, mono: w.mono, f: &f, terminal: terminal, press: w.pressed,
+		entry: func(seq, key uint64, f func(*secret.Entry)) { w.withEntry(&w.uiDraw.uiWidgets, seq, key, f) }}
 	if root == nil {
 		// Each checked layout has a root with the Terminal under it
 		// (layout.newLayout); this is only a guard.

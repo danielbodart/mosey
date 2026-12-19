@@ -98,6 +98,11 @@ func (w *window) askOnSurface(newQuestion func(seq uint64) (*consent.Question, e
 // close when ev is nil, and says whether seq is the question's. A second
 // answer is dropped: the first one counts. The caller holds w.mu.
 func (w *window) answerConsent(seq uint64, ev *a2ui.ActionEvent) bool {
+	if q := w.ui.pass; q != nil && ev == nil && q.Seq() == seq {
+		// A closed passphrase question declines the key (ui.md §7.5).
+		q.Decline()
+		return true
+	}
 	c := w.ui.consent
 	if c == nil || c.Surface.Seq != seq {
 		return seq >= consentSeqBottom && seq <= consentSeqTop
@@ -127,11 +132,17 @@ func (w *window) endQuestions() {
 	if c := w.ui.consent; c != nil {
 		c.No()
 	}
+	if q := w.ui.pass; q != nil {
+		q.Decline()
+	}
 }
 
-// consentSurface is the copy question's surface, or nil. The caller
-// holds w.mu.
+// consentSurface is the surface of the question that shows, the copy
+// question's or the passphrase question's, or nil. The caller holds w.mu.
 func (w *window) consentSurface() *a2ui.Surface {
+	if q := w.ui.pass; q != nil {
+		return q.Surface()
+	}
 	if c := w.ui.consent; c != nil {
 		return c.Surface
 	}

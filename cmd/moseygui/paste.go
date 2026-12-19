@@ -23,6 +23,9 @@ type pasteState struct {
 	// (keymap.go) sets readClipboard.
 	readClipboard bool
 	readPrimary   bool
+	// toField says that the clipboard's text goes into the SecretField
+	// that the keys type into, not to the program (ui.md §5.6 rule 4).
+	toField bool
 }
 
 // clipboardWork runs the clipboard commands that this frame's events
@@ -66,6 +69,13 @@ func (w *window) clipboardWork(gtx layout.Context, tag *int) {
 		}
 		switch e.Type {
 		case textType:
+			if p.toField {
+				p.toField = false
+				if w.fieldPaste(&w.uiDraw.uiWidgets, b) {
+					w.w.Invalidate()
+					continue
+				}
+			}
 			w.paste(string(b))
 		case uriListType:
 			// The path is quoted for the shell (§3.6).

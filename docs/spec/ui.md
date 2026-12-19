@@ -2169,8 +2169,9 @@ the `description` of `Button.action` and `List.children` in
   2026-12-16, step 26 (5)]. A press in the terminal gives it the focus
   back. When the surface with the focus goes, the focus goes back to
   the terminal.
-- Keys that no binding takes go to the focused component. Version 1's
-  catalog has no input component, so a surface drops them. In a
+- Keys that no binding takes go to the focused component. A
+  `SecretField` that the selection is on takes text, Backspace and a
+  paste (§5.6); a surface drops the other keys. In a
   `Terminal`, they go to the session, as today. While a surface in a
   session's window has the focus, the terminal gets no keys. The
   layout's keys, such as the zoom, still act: they are checked first.

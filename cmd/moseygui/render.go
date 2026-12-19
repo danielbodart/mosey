@@ -20,6 +20,7 @@ import (
 
 	"github.com/danielbodart/mosey/internal/gui/frame"
 	"github.com/danielbodart/mosey/internal/gui/hosts"
+	"github.com/danielbodart/mosey/internal/gui/secret"
 	"github.com/danielbodart/mosey/internal/gui/theme"
 	uiview "github.com/danielbodart/mosey/internal/gui/view"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
@@ -44,6 +45,8 @@ type renderer struct {
 	terminal layout.Widget
 	// press sends a press of a Button (window.pressed).
 	press func(seq uint64, n *uiview.Node)
+	// entry runs f with the value of a SecretField (window.withEntry).
+	entry func(seq, key uint64, f func(e *secret.Entry))
 	// titleBar says that a surface's frame is its window's title bar
 	// (ui.md §13, separate): a drag on it moves the window.
 	titleBar bool
@@ -111,6 +114,8 @@ func (r *renderer) kind(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 		return r.text(gtx, n.Text, n.Variant, r.f.th.TextColour(n.Variant, r.on))
 	case "Button":
 		return r.button(gtx, seq, n)
+	case "SecretField":
+		return r.secretField(gtx, seq, n)
 	case "List":
 		return r.list(gtx, seq, n)
 	case "Terminal":
@@ -489,12 +494,81 @@ func (w *window) pressed(seq uint64, n *uiview.Node) {
 	w.act(seq, n.Action, n.ID, "press")
 }
 
+// secretField draws a SecretField: a box the width of its place, with a
+// dot for each character, the value while Show shows it, or the label
+// in the empty field (ui.md §5.6 rule 4, §7). A click selects it, so that
+// the keys type into it; the click also gives its surface the focus.
+func (r *renderer) secretField(gtx layout.Context, seq uint64, n *uiview.Node) layout.Dimensions {
+	k := nodeKey{seq, n.Key}
+	d := r.wd
+	d.used[k] = true
+	c, ok := d.clicks[k]
+	if !ok {
+		c = new(widget.Clickable)
+		d.clicks[k] = c
+	}
+	for c.Clicked(gtx) {
+		d.setSelection(seq, d.parts(seq), uiview.Selection{Key: n.Key, Set: true})
+	}
+	var shown string
+	empty := true
+	if r.entry != nil {
+		r.entry(seq, n.Key, func(e *secret.Entry) { shown, empty = e.Visible(), e.Len() == 0 })
+	}
+	th := r.f.th
+	colour := th.TextColour("body", nil)
+	if empty {
+		shown, colour = n.Text, th.TextColour("caption", nil)
+	}
+	selected := seq != 0 && d.selected(seq, n.Key)
+	pad := float32(th.Pad)
+	side, top := unit.Dp(3*pad), unit.Dp(2*pad)
+	return r.inset(gtx, func(gtx layout.Context) layout.Dimensions {
+		// The field takes the width of its place, as a row does.
+		gtx.Constraints.Min.X = gtx.Constraints.Max.X
+		return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			sx, ty := gtx.Dp(side), gtx.Dp(top)
+			g := gtx
+			g.Constraints.Max = image.Pt(max(gtx.Constraints.Max.X-2*sx, 0), max(gtx.Constraints.Max.Y-2*ty, 0))
+			g.Constraints.Min = image.Point{}
+			ts := th.Text("body")
+			m := op.Record(gtx.Ops)
+			cm := op.Record(gtx.Ops)
+			paint.ColorOp{Color: colour}.Add(gtx.Ops)
+			material := cm.Stop()
+			f := r.mono
+			f.Weight = font.Weight(ts.Weight - 400)
+			dims := widget.Label{MaxLines: 1}.Layout(g, r.shaper, f, unit.Sp(ts.SizeSp(gtx.Metric.PxPerSp)), shown, material)
+			label := m.Stop()
+			size := gtx.Constraints.Constrain(image.Pt(gtx.Constraints.Max.X, dims.Size.Y+2*ty))
+			rect := image.Rectangle{Max: size}
+			rr := gtx.Dp(unit.Dp(float32(th.ButtonRadius)))
+			edgeLine(gtx, rect, rr, gtx.Dp(unit.Dp(float32(th.Edge))), r.flat(th.Outline))
+			if selected {
+				edgeLine(gtx, rect, rr, gtx.Dp(unit.Dp(float32(th.Ring))), th.Focus)
+			}
+			t := op.Offset(image.Pt(sx, ty)).Push(gtx.Ops)
+			label.Add(gtx.Ops)
+			t.Pop()
+			return layout.Dimensions{Size: size}
+		})
+	})
+}
+
 // act sends the action ev of the surface seq, from a press on its
 // component source or from a key ("key", source root), to where it
 // goes: a local surface acts on it here, and a remote one's goes to its
 // owner (ui.md §6, §7.1, §7.4, §12). A key's action goes where a press
 // goes, so a local surface's keys answer it as its buttons do.
 func (w *window) act(seq uint64, ev a2ui.ActionEvent, source, how string) {
+	// A SecretField's value goes only to the client's channel, whose pump
+	// zeroes it; on every other way it is zeroed here (ui.md §5.6).
+	sent := false
+	defer func() {
+		if !sent {
+			ev.Secret.Wipe()
+		}
+	}()
 	// The renderer sends no action that breaks a bound of ui.md §6, and
 	// says so here, where the press is logged. The hosts list's press is
 	// held to it too: a host that it gives is one that the UI takes.
@@ -513,6 +587,12 @@ func (w *window) act(seq uint64, ev a2ui.ActionEvent, source, how string) {
 		}
 		return
 	}
+	if w.pressPassphrase(seq, ev) {
+		// A press on the passphrase question acts on it, here: moseygui
+		// made it, and no owner gets it (ui.md §7.5).
+		keylogf("passphrase %s id=%d source=%s action=%s", how, seq, source, ev.Name)
+		return
+	}
 	if w.pressConsent(seq, ev) {
 		// A press on the copy question answers it, here: moseygui made
 		// it, and no owner gets it (ui.md §7.4).
@@ -526,6 +606,7 @@ func (w *window) act(seq uint64, ev a2ui.ActionEvent, source, how string) {
 	}
 	select {
 	case w.uiDraw.presses <- ev:
+		sent = true
 		keylogf("surface %s id=%d source=%s action=%s", how, seq, source, ev.Name)
 	default:
 		uilogf("surface %s id=%d source=%s action=%s dropped: %d presses wait", how, seq, source, ev.Name, maxPresses)

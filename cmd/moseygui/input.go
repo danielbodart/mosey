@@ -86,11 +86,22 @@ func (w *window) input(gtx layout.Context, tag *int) {
 		if !ok {
 			return
 		}
-		keylogf("%T %+v", ev, ev)
+		if _, text := ev.(key.EditEvent); text && w.uiDraw.focus.At() != uilayout.NoSurface {
+			// Text for a surface may be for a SecretField: its type
+			// only (ui.md §5.6).
+			keylogf("%T", ev)
+		} else {
+			keylogf("%T %+v", ev, ev)
+		}
 		switch e := ev.(type) {
 		case key.EditEvent:
 			// Any key starts the cursor's blink again (§3.6).
 			w.activity()
+			// A SecretField that the keys type into takes the text
+			// (ui.md §5.6); it is not logged.
+			if w.fieldText(&w.uiDraw.uiWidgets, e.Text) {
+				continue
+			}
 			if w.surfaceKey() {
 				continue
 			}
@@ -145,22 +156,24 @@ func (w *window) surfaceKeyEvent(e key.Event) bool {
 	if w.uiDraw.focus.At() == uilayout.NoSurface {
 		return false
 	}
-	if e.State == key.Press {
+	if e.State == key.Press && w.uiDraw.selectedField(w.focusedSurface(&w.uiDraw.uiWidgets)) == nil {
+		// A key of a SecretField's text comes again as text
+		// (fieldText); only a key that no field takes is logged.
 		w.surfaceKey()
 	}
 	return true
 }
 
 // surfaceKey drops a key when a surface has the focus, logs it, and says
-// so. Catalog v1 has no input component, so the surface takes no key,
-// and the terminal gets none without the focus (ui.md §12). The key
-// itself is not logged: it may be a password.
+// so. Only a SecretField takes text (fieldText), so the surface takes no
+// other key, and the terminal gets none without the focus (ui.md §12).
+// The key itself is not logged: it may be a password.
 func (w *window) surfaceKey() bool {
 	seq := w.uiDraw.focus.At()
 	if seq == uilayout.NoSurface {
 		return false
 	}
-	uilogf("surface key id=%d dropped: catalog v1 has no input component", seq)
+	uilogf("surface key id=%d dropped: no field takes it", seq)
 	return true
 }
 

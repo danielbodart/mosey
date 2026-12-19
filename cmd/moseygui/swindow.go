@@ -3,14 +3,17 @@ package main
 import (
 	"fmt"
 	"image"
+	"io"
 	"log"
 	"strings"
 
 	gioapp "gioui.org/app"
 	"gioui.org/font"
+	"gioui.org/io/clipboard"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/io/system"
+	"gioui.org/io/transfer"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -20,6 +23,7 @@ import (
 
 	"github.com/danielbodart/mosey/internal/gui/hosts"
 	uilayout "github.com/danielbodart/mosey/internal/gui/layout"
+	"github.com/danielbodart/mosey/internal/gui/secret"
 	uiview "github.com/danielbodart/mosey/internal/gui/view"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
 )
@@ -65,6 +69,9 @@ type surfaceWin struct {
 	// repeats send none.
 	tag  int
 	held map[key.Name]bool
+	// paste asks for the clipboard's text, for the SecretField that the
+	// keys type into (ui.md §5.6 rule 4).
+	paste bool
 	// title and frameLine are what the window's title and the key log
 	// showed last.
 	title, frameLine string
@@ -259,6 +266,7 @@ func (sw *surfaceWin) frame(gtx layout.Context) {
 	event.Op(gtx.Ops, &sw.tag)
 	gtx.Execute(key.FocusCmd{Tag: &sw.tag})
 	sw.keys(gtx, lay)
+	sw.pasteWork(gtx)
 	if closing || s == nil {
 		return
 	}
@@ -277,6 +285,7 @@ func (sw *surfaceWin) frame(gtx layout.Context) {
 		// hosts names the hosts list, so that the frame it draws is
 		// this machine's, as the one that the key log has (factsOf).
 		f: &uiFrame{lay: lay, path: path, th: th, hosts: local, consent: asked}, press: p.pressed, titleBar: true,
+		entry: func(seq, key uint64, f func(*secret.Entry)) { p.withEntry(&sw.wd, seq, key, f) },
 	}
 	gtx.Constraints.Min = image.Point{}
 	r.surface(gtx, s, "bar")
@@ -298,7 +307,7 @@ func (sw *surfaceWin) frame(gtx layout.Context) {
 // local action, as in a session's window (localAction, uilayout.Route,
 // ui.md §12). While the surface has the focus, a key that it binds in
 // mosey_keys sends its action to the owner. Every other key is dropped,
-// and each press is logged: catalog v1 has no input component, so a
+// and each press is logged: only a SecretField takes text, so a
 // surface takes no other key, and without the focus it may take none.
 // The key itself is not logged: it may be a password that the user
 // typed for the terminal.
@@ -334,7 +343,21 @@ func (sw *surfaceWin) keys(gtx layout.Context, lay *uilayout.Layout) {
 			if focused != nil {
 				step, parts = sw.wd.selectKey(focused, k)
 			}
-			switch d, a := lay.Route(k, focused, false, step.Taken); d {
+			d, a := lay.Route(k, focused, false, step.Taken)
+			switch {
+			case d == uilayout.ToLocal && a.Name == uilayout.ActPaste && sw.wd.selectedField(focused) != nil:
+				// A paste goes into the SecretField (ui.md §5.6 rule 4).
+				if !sw.held[e.Name] {
+					sw.paste = true
+				}
+				sw.held[e.Name] = true
+				sw.w.Invalidate()
+				continue
+			case d != uilayout.ToLocal && d != uilayout.ToWidget && sw.parent.fieldKey(&sw.wd, focused, k):
+				sw.w.Invalidate()
+				continue
+			}
+			switch d {
 			case uilayout.ToWidget:
 				sw.parent.takeStep(&sw.wd, sw.seq, step, parts, !sw.held[e.Name])
 				sw.held[e.Name] = true
@@ -353,15 +376,26 @@ func (sw *surfaceWin) keys(gtx layout.Context, lay *uilayout.Layout) {
 				continue
 			}
 		case key.EditEvent:
+			// A SecretField that the keys type into takes the text
+			// (ui.md §5.6); it is not logged.
+			if sw.wd.focus.At() == sw.seq && sw.parent.fieldText(&sw.wd, e.Text) {
+				sw.w.Invalidate()
+				continue
+			}
 			pressed = true
 		}
 		if !pressed {
 			continue
 		}
+		if sw.wd.focus.At() == sw.seq && sw.wd.selectedField(sw.wd.drawnSurface(sw.seq)) != nil {
+			// The key's text comes again as text, for the field
+			// (fieldText).
+			continue
+		}
 		if sw.wd.focus.At() != sw.seq {
 			uilogf("surface key id=%d dropped: the surface does not have the focus", sw.seq)
 		} else {
-			uilogf("surface key id=%d dropped: catalog v1 has no input component", sw.seq)
+			uilogf("surface key id=%d dropped: no field takes it", sw.seq)
 		}
 	}
 }
@@ -388,5 +422,32 @@ func (sw *surfaceWin) localAction(name string, first bool) {
 		}
 	default:
 		keylogf("surface window id=%d local action=%s: no terminal here", sw.seq, name)
+	}
+}
+
+// pasteWork reads the clipboard when a paste asked for it, and puts its
+// text in the SecretField that the keys type into (ui.md §5.6 rule 4).
+func (sw *surfaceWin) pasteWork(gtx layout.Context) {
+	if sw.paste {
+		sw.paste = false
+		gtx.Execute(clipboard.ReadCmd{Tag: &sw.tag})
+	}
+	for {
+		ev, ok := gtx.Event(transfer.TargetFilter{Target: &sw.tag, Type: textType})
+		if !ok {
+			return
+		}
+		e, ok := ev.(transfer.DataEvent)
+		if !ok {
+			continue
+		}
+		r := e.Open()
+		b, err := io.ReadAll(io.LimitReader(r, secret.MaxSecret+1))
+		r.Close()
+		if err == nil && sw.wd.focus.At() == sw.seq {
+			sw.parent.fieldPaste(&sw.wd, b)
+			sw.w.Invalidate()
+		}
+		clear(b)
 	}
 }

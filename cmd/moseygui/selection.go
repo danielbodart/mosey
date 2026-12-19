@@ -76,7 +76,13 @@ func (d *uiWidgets) selectKey(s *a2ui.Surface, k string) (uiview.Step, []uiview.
 // key's binding acts once (keymap.go).
 func (w *window) takeStep(d *uiWidgets, seq uint64, st uiview.Step, parts []uiview.Part, first bool) {
 	d.setSelection(seq, parts, st.Sel)
-	if st.Press != nil && first {
+	switch {
+	case st.Press == nil || !first:
+	case st.Press.Type == "SecretField":
+		// Enter in a SecretField sends its action with its value
+		// (ui.md §5.6).
+		w.pressField(d, seq, st.Press, "key")
+	default:
 		w.act(seq, st.Press.Action, st.Press.ID, "key")
 	}
 }
