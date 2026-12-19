@@ -8,10 +8,13 @@ import (
 	"fmt"
 	"io"
 	"sync"
+	"time"
 
 	"golang.org/x/crypto/ssh"
+	sshagent "golang.org/x/crypto/ssh/agent"
 
 	"github.com/danielbodart/mosey/internal/nocore"
+	"github.com/danielbodart/mosey/internal/sshconfig"
 )
 
 // Prompts are how a login asks the user (ssh.md §4.3.1 to §4.3.4). The
@@ -21,12 +24,10 @@ type Prompts struct {
 	// Passphrase asks for a key file's passphrase with prompt. The caller
 	// zeroes what it gives back. An empty passphrase declines the key.
 	Passphrase func(ctx context.Context, prompt string) ([]byte, error)
+	// Ask puts AddKeysToAgent's ask question, a yes or no with no as
+	// the default, and says whether the user agreed (ssh.md §4.3.3).
+	Ask func(ctx context.Context, question string) (bool, error)
 }
-
-// MaxSecret bounds one passphrase, one askpass line and one SecretField
-// value (ui.md §15) [choice: far longer than a passphrase that a person
-// types].
-const MaxSecret = 1024
 
 // maxTries is how many passphrases a key gets before mosey goes on to the
 // next key [ssh: NumberOfPasswordPrompts' default, 3; checked black-box,
@@ -68,6 +69,8 @@ type KeyStore struct {
 	mu       sync.Mutex
 	held     map[string]*unlocked
 	declined map[string]error
+	// added are the keys that AddKeysToAgent took, or asked about, once.
+	added map[string]bool
 	// denyDump keeps the process out of core dumps and debuggers before
 	// the first prompt (threat-model.md §4.17); done says it ran.
 	denyDump func() error
@@ -93,6 +96,7 @@ func newKeyStore(denyDump func() error) *KeyStore {
 		sem:      make(chan struct{}, 1),
 		held:     map[string]*unlocked{},
 		declined: map[string]error{},
+		added:    map[string]bool{},
 		denyDump: denyDump,
 	}
 }
@@ -208,6 +212,19 @@ func newUnlocked(raw any, pub ssh.PublicKey) (*unlocked, error) {
 	return &unlocked{signer: as, raw: raw}, nil
 }
 
+// claimAdd says whether AddKeysToAgent may add id now: each key is added,
+// or asked about, at most once in the life of the process (ssh.md
+// §4.3.3).
+func (k *KeyStore) claimAdd(id identity) bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.added[keyName(id)] {
+		return false
+	}
+	k.added[keyName(id)] = true
+	return true
+}
+
 // login is one connection's use of the key files (ssh.md §4.3): which
 // keys may ask, which signed, and the notes for a failed login.
 type login struct {
@@ -216,6 +233,11 @@ type login struct {
 	// prompts are the user's, or nil functions on a batch login: a
 	// reconnect, or BatchMode yes (ssh.md §4.3.2).
 	prompts Prompts
+	addKeys sshconfig.AddKeys
+	// agent is the agent that keys are added to: IdentityAgent's, or
+	// nil for none.
+	agent  sshagent.Agent
+	stderr io.Writer
 
 	mu    sync.Mutex
 	notes []string
@@ -247,8 +269,12 @@ func (l *login) fromFile(id identity) (ssh.Signer, string) {
 	case !id.encrypted && id.signer == nil:
 		// A public key file: only the agent could sign.
 		return nil, fmt.Sprintf("%s: the agent does not have this key", id.file)
-	case !id.encrypted:
+	case !id.encrypted && l.addKeys.Mode == sshconfig.AddKeysNo:
 		return id.signer, ""
+	case !id.encrypted:
+		// ssh adds an unencrypted key too [ssh: checked black-box]
+		// (ssh.md §4.3.3).
+		return &fileSigner{l: l, id: id}, ""
 	}
 	held, declined := l.store.state(id)
 	switch {
@@ -283,7 +309,8 @@ func (l *login) after(offered []ssh.Signer) []ssh.Signer {
 }
 
 // fileSigner signs with a key file: it unlocks an encrypted key when the
-// server has accepted it (ssh.md §4.3.1). It is an
+// server has accepted it, and after a signature adds the key to the
+// agent as AddKeysToAgent says (ssh.md §4.3.1, §4.3.3). It is an
 // AlgorithmSigner, so that an RSA key still chooses its algorithm
 // (withAlgorithms).
 type fileSigner struct {
@@ -313,5 +340,53 @@ func (s *fileSigner) SignWithAlgorithm(rand io.Reader, data []byte, algorithm st
 	if err != nil {
 		return nil, err
 	}
+	s.l.addToAgent(s.id, u)
 	return sig, nil
+}
+
+// addToAgent adds a key that signed to the agent, as AddKeysToAgent says
+// (ssh.md §4.3.3). With no agent it adds nothing and says nothing, as ssh
+// does. ask asks first, and a batch login never asks, so it adds nothing
+// then. A failed add writes one line and never fails the login.
+func (l *login) addToAgent(id identity, u *unlocked) {
+	a := l.addKeys
+	if a.Mode == sshconfig.AddKeysNo || l.agent == nil {
+		return
+	}
+	if a.Mode == sshconfig.AddKeysAsk && l.prompts.Ask == nil {
+		return
+	}
+	if !l.store.claimAdd(id) {
+		return
+	}
+	comment := pubComment(id.file)
+	if a.Mode == sshconfig.AddKeysAsk {
+		ok, err := l.prompts.Ask(l.ctx, fmt.Sprintf("Add key %s (%s) to agent?", id.file, comment))
+		if err != nil || !ok {
+			return
+		}
+	}
+	err := l.agent.Add(sshagent.AddedKey{
+		PrivateKey:       u.raw,
+		Comment:          comment,
+		LifetimeSecs:     uint32(a.Lifetime / time.Second),
+		ConfirmBeforeUse: a.Mode == sshconfig.AddKeysConfirm,
+	})
+	if err != nil {
+		fmt.Fprintf(l.stderr, "mosey: ssh: adding %s to the agent: %v\n", id.file, err)
+	}
+}
+
+// pubComment is the comment of FILE.pub, or the file's own path when
+// there is none [D: Claude, 2026-12-19: x/crypto does not give the
+// comment inside a private key file, which ssh uses] (ssh.md §4.3.3).
+func pubComment(file string) string {
+	data, err := readBounded(file+".pub", maxIdentityFile)
+	if err != nil {
+		return file
+	}
+	if _, comment, _, _, err := ssh.ParseAuthorizedKey(data); err == nil && comment != "" {
+		return comment
+	}
+	return file
 }

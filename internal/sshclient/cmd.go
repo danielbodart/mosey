@@ -351,7 +351,7 @@ func (c *Cmd) run(ctx context.Context) error {
 			return agent.BindContents(key.Marshal(), sid, sig, false), nil
 		}, strict: forwarded}
 	}
-	l := c.login(ctx, s)
+	l := c.login(ctx, s, ag)
 	var notes []string
 	var offered []ssh.Signer
 	auth := ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
@@ -402,12 +402,13 @@ func (c *Cmd) run(ctx context.Context) error {
 // for a passphrase only on an interactive start with BatchMode no and a
 // prompt to ask with (§4.3.2); a batch run uses only keys that an earlier
 // prompt unlocked.
-func (c *Cmd) login(ctx context.Context, s sshconfig.Resolved) *login {
+// AddKeysToAgent adds to ag, the agent that IdentityAgent selects (§4.3.3).
+func (c *Cmd) login(ctx context.Context, s sshconfig.Resolved, ag sshagent.Agent) *login {
 	keys := c.t.Keys
 	if keys == nil {
 		keys = NewKeyStore()
 	}
-	l := &login{ctx: ctx, store: keys}
+	l := &login{ctx: ctx, store: keys, addKeys: s.AddKeysToAgent, agent: ag, stderr: &c.stderr}
 	if !c.req.Batch && !s.BatchMode {
 		l.prompts = c.t.Prompts
 	}
