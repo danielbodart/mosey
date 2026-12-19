@@ -51,11 +51,17 @@ func (t Transport) agentConn(identityAgent string) (net.Conn, error) {
 const maxIdentityFile = 64 << 10
 
 // identity is one IdentityFile: its public key, and a signer of its own
-// when the file is an unencrypted private key.
+// when the file is an unencrypted private key. An encrypted key keeps the
+// file's bytes, which a passphrase unlocks (ssh.md §4.3.1).
 type identity struct {
 	file   string
 	pub    ssh.PublicKey
-	signer ssh.Signer // nil: usable only through the agent
+	signer ssh.AlgorithmSigner // nil: through the agent, or unlocked
+	raw    any                 // the private key of signer
+	// encrypted is a private key file that needs its passphrase; data
+	// is the file.
+	encrypted bool
+	data      []byte
 }
 
 // readIdentity reads one IdentityFile (ssh.md §4.3). ok is false for a
@@ -74,14 +80,22 @@ func readIdentity(path string) (id identity, ok bool, note string) {
 	if pub, _, _, rest, err := ssh.ParseAuthorizedKey(data); err == nil && len(bytes.TrimSpace(rest)) == 0 {
 		return identity{file: path, pub: pub}, true, ""
 	}
-	signer, err := ssh.ParsePrivateKey(data)
+	raw, err := ssh.ParseRawPrivateKey(data)
 	var pm *ssh.PassphraseMissingError
 	switch {
 	case err == nil:
-		return identity{file: path, pub: signer.PublicKey(), signer: signer}, true, ""
+		s, err := ssh.NewSignerFromKey(raw)
+		if err != nil {
+			return identity{}, false, fmt.Sprintf("%s is not a key: %v", path, err)
+		}
+		as, ok := s.(ssh.AlgorithmSigner)
+		if !ok {
+			return identity{}, false, fmt.Sprintf("%s: the key cannot choose its signature algorithm", path)
+		}
+		return identity{file: path, pub: s.PublicKey(), signer: as, raw: raw}, true, ""
 	case errors.As(err, &pm):
-		// An encrypted key: there is no passphrase prompt on the Go
-		// path, so it is usable only through the agent (ssh.md §4.3).
+		// An encrypted key: the agent signs if it has the key, else the
+		// file does after a passphrase prompt (ssh.md §4.3, §4.3.1).
 		pub := pm.PublicKey
 		if pub == nil {
 			data, err := readBounded(path+".pub", maxIdentityFile)
@@ -92,7 +106,7 @@ func readIdentity(path string) (id identity, ok bool, note string) {
 				return identity{}, false, fmt.Sprintf("%s is encrypted, and %s.pub is not a public key: %v", path, path, err)
 			}
 		}
-		return identity{file: path, pub: pub}, true, ""
+		return identity{file: path, pub: pub, encrypted: true, data: data}, true, ""
 	}
 	return identity{}, false, fmt.Sprintf("%s is not a key: %v", path, err)
 }
@@ -124,8 +138,10 @@ func readBounded(name string, max int64) ([]byte, error) {
 // a key gave no signer; they are shown only when authentication fails.
 // agentOnly is a forwarded login's (jump.md §14.2): a key that the agent
 // does not have gives no signer, since a program on the jump host could
-// not use the client's key files.
-func signers(files []string, identitiesOnly bool, ag sshagent.Agent, accepted []string, agentOnly bool) (out []ssh.Signer, notes []string) {
+// not use the client's key files. fromFile, when set, gives the signer of
+// a key file that the agent does not have, or a note (login.fromFile);
+// with none, an unencrypted file signs and an encrypted one gives a note.
+func signers(files []string, identitiesOnly bool, ag sshagent.Agent, accepted []string, agentOnly bool, fromFile func(identity) (ssh.Signer, string)) (out []ssh.Signer, notes []string) {
 	var fromAgent []ssh.Signer
 	if ag != nil {
 		var err error
@@ -170,6 +186,14 @@ func signers(files []string, identitiesOnly bool, ag sshagent.Agent, accepted []
 			add(s)
 		case agentOnly:
 			notes = append(notes, fmt.Sprintf("%s: a login through a jump host signs only with the agent, and the agent does not have this key", id.file))
+		case fromFile != nil:
+			s, note := fromFile(id)
+			if note != "" {
+				notes = append(notes, note)
+			}
+			if s != nil {
+				add(s)
+			}
 		case id.signer != nil:
 			add(id.signer)
 		default:

@@ -120,7 +120,7 @@ sandbox                         (userenv)       -- the soak build's action only
 nocore, spawn                   ()
 ipc                             (hostname, screen) -- screen.ValidHome only
 install                         (bootstrap)     -- the size bound and InstallPath only
-sshclient                       (sshconfig, bootstrap, agent, userenv; x/crypto/ssh) -- S10: mosey's own SSH
+sshclient                       (sshconfig, bootstrap, agent, nocore, userenv; x/crypto/ssh) -- S10: mosey's own SSH
 terminal                        (screen)        -- screen.Colors only (G7)
 termkeys                        (gui/keys)      -- the user's own keys; never remote output (D9)
 addrwatch                       (x/sys/unix)    -- the kernel's word that an address changed (D21)

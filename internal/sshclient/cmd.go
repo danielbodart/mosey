@@ -351,18 +351,31 @@ func (c *Cmd) run(ctx context.Context) error {
 			return agent.BindContents(key.Marshal(), sid, sig, false), nil
 		}, strict: forwarded}
 	}
+	l := c.login(ctx, s)
 	var notes []string
+	var offered []ssh.Signer
 	auth := ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
 		conn.SetDeadline(time.Time{})
-		var keys []ssh.Signer
-		keys, notes = signers(s.IdentityFiles, s.IdentitiesOnly, ag, algos.pubkey, forwarded)
-		return keys, nil
+		offered, notes = signers(s.IdentityFiles, s.IdentitiesOnly, ag, algos.pubkey, forwarded, l.fromFile)
+		return offered, nil
 	})
 	cfg := &ssh.ClientConfig{
 		User:              s.User,
 		Auth:              []ssh.AuthMethod{auth},
 		HostKeyCallback:   hk.callback,
 		HostKeyAlgorithms: hk.algos,
+		// After a declined key, or a key whose passphrase was wrong three
+		// times, ssh goes on to the next key (ssh.md §4.3.1). x/crypto
+		// ends its publickey method when a signer fails, but an error of
+		// a method is not fatal, and AuthCallback may give a method
+		// again: a new publickey method with the keys after that one, on
+		// this same connection, whose host key is already checked.
+		AuthCallback: func(*ssh.ClientAuthContext) (ssh.AuthMethod, error) {
+			if rest := l.after(offered); len(rest) > 0 {
+				return ssh.PublicKeys(rest...), nil
+			}
+			return nil, nil
+		},
 	}
 	cfg.KeyExchanges = algos.kex
 	cfg.Ciphers = algos.ciphers
@@ -372,7 +385,7 @@ func (c *Cmd) run(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return c.fail(handshakeError(err, s, notes))
+		return c.fail(handshakeError(err, s, append(notes, l.allNotes()...)))
 	}
 	conn.SetDeadline(time.Time{})
 	var bind agent.Bind
@@ -383,6 +396,22 @@ func (c *Cmd) run(ctx context.Context) error {
 	client := ssh.NewClient(sc, chans, reqs)
 	defer client.Close()
 	return c.session(ctx, client, bind, bindErr)
+}
+
+// login is this run's use of the key files (ssh.md §4.3). It may ask
+// for a passphrase only on an interactive start with BatchMode no and a
+// prompt to ask with (§4.3.2); a batch run uses only keys that an earlier
+// prompt unlocked.
+func (c *Cmd) login(ctx context.Context, s sshconfig.Resolved) *login {
+	keys := c.t.Keys
+	if keys == nil {
+		keys = NewKeyStore()
+	}
+	l := &login{ctx: ctx, store: keys}
+	if !c.req.Batch && !s.BatchMode {
+		l.prompts = c.t.Prompts
+	}
+	return l
 }
 
 // loginAgent is the agent connection that the login signs on. For a
@@ -445,7 +474,9 @@ func handshakeError(err error, s sshconfig.Resolved, notes []string) error {
 		return hk
 	case errors.Is(err, os.ErrDeadlineExceeded):
 		return fmt.Errorf("connection to host %s port %d timed out during the key exchange", s.Host, s.Port)
-	case strings.Contains(err.Error(), "unable to authenticate"):
+	case errors.As(err, new(*PassphraseError)) || strings.Contains(err.Error(), "unable to authenticate"):
+		// The last key was declined, or its prompt failed: no key is
+		// left, so the login fails as with no key (ssh.md §4.3.1).
 		msg := fmt.Sprintf("%s@%s: Permission denied (publickey)", s.User, s.Host)
 		if len(notes) > 0 {
 			msg += "; " + strings.Join(notes, "; ")

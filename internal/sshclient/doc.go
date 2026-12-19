@@ -7,6 +7,14 @@
 // internal/sshconfig), pinned host keys, and no prompt to accept a new
 // key. An unknown host is a hard failure (ssh.md §5.3).
 //
+// An encrypted key file signs after a passphrase prompt, as with ssh
+// (ssh.md §4.3.1): only once the server accepts the key, through a lazy
+// signer, since x/crypto asks the server before it signs. After a decline,
+// ClientConfig.AuthCallback goes on with the next key on the same
+// connection. A KeyStore that every copy of the Transport shares keeps the
+// unlocked keys for the process, so a reconnect, which never asks, uses
+// them (keys.go).
+//
 // Its shape follows the seam in internal/bootstrap (ssh.md §2.3).
 // Transport.Resolve gives the typed sshconfig.Resolved, and
 // Transport.Exec takes it as it is, so it is the one source of the

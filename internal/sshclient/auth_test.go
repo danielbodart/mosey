@@ -44,9 +44,9 @@ func TestIdentitiesOnlyDecidesWhetherTheAgentsOtherKeysAreOffered(t *testing.T) 
 	}
 }
 
-// An encrypted key is used only through the agent: there is no
-// passphrase prompt (ssh.md §4.3, §10 question 5).
-func TestAnEncryptedKeyIsUsedOnlyThroughTheAgent(t *testing.T) {
+// With no prompt, an encrypted key is used only through the agent (ssh.md
+// §4.3, §4.3.2).
+func TestWithNoPromptAnEncryptedKeyIsUsedOnlyThroughTheAgent(t *testing.T) {
 	f := newFixture(t)
 	f.config.IdentityFiles = []string{privateKeyFile(t, f.dir, "enc", f.userKey, "secret")}
 	tr := f.server.transport(t)

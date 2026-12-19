@@ -137,6 +137,9 @@ type testServer struct {
 	// kex, when set, are the server's key exchange methods in place of
 	// the x/crypto defaults.
 	kex []string
+	// onKey, when set, sees each key the client offers, as the server
+	// is asked about it.
+	onKey func(ssh.PublicKey)
 }
 
 func echoHandler(status int) serverHandler {
@@ -158,6 +161,9 @@ func (s *testServer) serve(conn net.Conn) {
 	defer conn.Close()
 	cfg := &ssh.ServerConfig{
 		PublicKeyCallback: func(_ ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+			if s.onKey != nil {
+				s.onKey(key)
+			}
 			for _, a := range s.authorized {
 				if bytes.Equal(a.Marshal(), key.Marshal()) {
 					return nil, nil

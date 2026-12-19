@@ -41,6 +41,14 @@ type Transport struct {
 	// forwarded agent, as `ssh B` typed on A after `ssh -A A` (jump.md
 	// §14.2): the hand-up's login to B.
 	Forwarded ForwardedAgent
+	// Prompts ask the user for a key file's passphrase (ssh.md §4.3.1).
+	// The zero Prompts asks nothing. Only an interactive start asks: a
+	// batch run and BatchMode yes never do (§4.3.2).
+	Prompts Prompts
+	// Keys keeps the keys that a passphrase unlocked, and the declined
+	// ones, for every copy of the Transport (§4.3.1). Nil is a store of
+	// each run's own.
+	Keys *KeyStore
 
 	// dial replaces the TCP dial in tests. Nil is net.Dialer.
 	dial func(ctx context.Context, addr string, timeout time.Duration) (net.Conn, error)
@@ -53,7 +61,14 @@ var _ bootstrap.Transport = Transport{}
 // authentication as ssh's agent does, and environ for a ProxyCommand.
 // app parses each of them once, from what main read.
 func OS(env sshconfig.Env, agent userenv.Agent, environ userenv.Environ) Transport {
-	return Transport{Env: env, DialAgent: dialAuthSock(agent), Environ: environ}
+	return Transport{Env: env, DialAgent: dialAuthSock(agent), Environ: environ, Keys: NewKeyStore()}
+}
+
+// WithPrompts is t with p as the way that its logins ask the user
+// (ssh.md §4.3.2).
+func (t Transport) WithPrompts(p Prompts) Transport {
+	t.Prompts = p
+	return t
 }
 
 func dialAuthSock(agent userenv.Agent) func() (net.Conn, error) {
