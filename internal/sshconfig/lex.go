@@ -163,6 +163,9 @@ var supported = map[string]bool{
 	// mosey's own keywords (ssh.md §3.11). mosey always reads them,
 	// whatever IgnoreUnknown says [D: Dan, 2026-12-16, step 26 (2)].
 	"moseyforwardui": true,
+	// ssh.md §4.3.2, §4.3.3 [D: Dan, 2026-12-19]: mosey asks for a key
+	// file's passphrase, so both now change what it does.
+	"addkeystoagent": true, "batchmode": true,
 }
 
 // openSSH is every keyword that ssh_config(5) of OpenSSH 10.6 lists, in
@@ -240,10 +243,8 @@ var ignored = map[string]string{
 	"visualhostkey":           "there is no prompt to show a key in",
 	"loglevel":                "mosey's SSH writes its own messages",
 	"compression":             "the bootstrap sends little data",
-	"addkeystoagent":          "mosey's SSH adds no key to the agent",
 	"updatehostkeys":          "mosey never writes known_hosts",
 	"addressfamily":           "with the value any only: the system resolver picks",
-	"batchmode":               "mosey's SSH never asks the user, so it is always in batch mode",
 	"pubkeyauthentication":    "with yes or true only: public key is the one method mosey's SSH has",
 	// The "off" values of methods that mosey's SSH does not have
 	// [D: Dan, 2026-12-19: "I definitely want to support those"]. They

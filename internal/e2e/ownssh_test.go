@@ -16,7 +16,7 @@ import (
 
 // ownSSHConfig is a client config for host at 127.0.0.1:port: the
 // harness's config less IdentityAgent, so that the client decides about
-// the agent of SSH_AUTH_SOCK. BatchMode is ignored (ssh.md §3.5). The
+// the agent of SSH_AUTH_SOCK. BatchMode yes: nothing asks (ssh.md §4.3.2). The
 // user key is under dir, and known is the known_hosts file. ForwardAgent
 // yes makes the client ask for the agent (ssh.md §6.4).
 func ownSSHConfig(t *testing.T, host string, port int, dir, known string) string {

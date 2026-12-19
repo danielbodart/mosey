@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // quote puts s in double quotes, with \ and " escaped, so split reads it
@@ -438,6 +439,30 @@ func FuzzExpandVars(f *testing.F) {
 		}
 		if (err == nil) != ok || got != want {
 			t.Fatalf("expand(%q) = %q, %v; the reference gives %q, %v", s, got, err, want, ok)
+		}
+	})
+}
+
+// FuzzParseAddKeys: an AddKeysToAgent value that parses prints, as ssh
+// -G prints it, a value that parses to the same (ssh.md §4.3.3).
+func FuzzParseAddKeys(f *testing.F) {
+	for _, s := range []string{"yes", "no", "ask", "confirm", "confirm 1h", "1h30m", "00", "confirm 0", "TRUE", "2147483647", "yes 1h", "none", "confirm none", "1s1s"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		a, err := parseAddKeys(strings.Fields(s))
+		if err != nil {
+			return
+		}
+		if a.Mode > AddKeysConfirm || a.Lifetime < 0 || a.Lifetime > maxTimeout*time.Second {
+			t.Fatalf("%q: %+v out of range", s, a)
+		}
+		if (a.Mode == AddKeysNo || a.Mode == AddKeysAsk) && a.Lifetime != 0 {
+			t.Fatalf("%q: %+v has a lifetime", s, a)
+		}
+		b, err := parseAddKeys(strings.Fields(a.String()))
+		if err != nil || b != a {
+			t.Fatalf("%q: %+v prints %q, which reads as %+v, %v", s, a, a.String(), b, err)
 		}
 	})
 }

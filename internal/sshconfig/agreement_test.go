@@ -156,6 +156,15 @@ func TestResolveAgreesWithSSHG(t *testing.T) {
 		{"identity agent none and batch mode", "IdentityAgent none\nBatchMode yes\nPubkeyAuthentication yes\n", "h", nil},
 		{"identity agent from a variable", "IdentityAgent $SOME_AGENT\nHostKeyAlias NONE\n", "h", nil},
 		{"identity agent from SSH_AUTH_SOCK", "IdentityAgent SSH_AUTH_SOCK\n", "h", nil},
+		{"add keys yes and batch mode no", "AddKeysToAgent yes\nBatchMode no\n", "h", nil},
+		{"add keys ask", "AddKeysToAgent ASK\nBatchMode TRUE\n", "h", nil},
+		{"add keys confirm", "AddKeysToAgent confirm\n", "h", nil},
+		{"add keys confirm with a time", "AddKeysToAgent confirm 1h1m\n", "h", nil},
+		{"add keys confirm 0", "AddKeysToAgent confirm 0\n", "h", nil},
+		{"add keys a time", "AddKeysToAgent 1w\n", "h", nil},
+		{"add keys 0", "AddKeysToAgent 00\n", "h", nil},
+		{"add keys the largest time", "AddKeysToAgent 2147483647\n", "h", nil},
+		{"add keys false", "AddKeysToAgent false\n", "h", nil},
 		{"an identity file once", "IdentityFile D/k1\nIdentityFile D/k1\nIdentityFile D/k/%h\nIdentityFile D/k/h\n", "h", nil},
 	}
 	for _, c := range cases {
@@ -226,6 +235,8 @@ func TestResolveAgreesWithSSHG(t *testing.T) {
 				{"proxycommand", proxy, r.ProxyCommand},
 				{"identityagent", one("identityagent"), r.IdentityAgent},
 				{"hostkeyalias", one("hostkeyalias"), r.HostKeyAlias},
+				{"addkeystoagent", one("addkeystoagent"), r.AddKeysToAgent.String()},
+				{"batchmode", one("batchmode"), yesNo(r.BatchMode)},
 			} {
 				if k.ssh != k.ours {
 					t.Errorf("%s: ssh -G says %q, mosey says %q", k.key, k.ssh, k.ours)

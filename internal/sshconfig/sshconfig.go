@@ -109,6 +109,54 @@ type Resolved struct {
 	// ForwardUIRefuse, the safe one [D: Dan, 2026-12-16, step 26 (3);
 	// 2026-12-19: no ask].
 	ForwardUI string
+	// AddKeysToAgent is whether a key from a file that signs is added to
+	// the agent, and how (ssh.md §4.3.3). Not set is AddKeysNo, ssh's
+	// default.
+	AddKeysToAgent AddKeys
+	// BatchMode yes means that nothing asks the user: no passphrase
+	// prompt (ssh.md §4.3.2) [ssh: ssh_config(5)].
+	BatchMode bool
+}
+
+// AddKeysMode is the first word of AddKeysToAgent (ssh.md §4.3.3).
+type AddKeysMode uint8
+
+const (
+	// AddKeysNo adds no key: no, false, or not set.
+	AddKeysNo AddKeysMode = iota
+	// AddKeysYes adds the key: yes, true, or a time alone.
+	AddKeysYes
+	// AddKeysAsk asks the user first.
+	AddKeysAsk
+	// AddKeysConfirm adds the key, and the agent confirms each use.
+	AddKeysConfirm
+)
+
+// AddKeys is AddKeysToAgent's value (ssh.md §4.3.3) [ssh:
+// ssh_config(5)]. Lifetime is the time the agent keeps the key, 0 for no
+// limit; only AddKeysYes and AddKeysConfirm have one.
+type AddKeys struct {
+	Mode     AddKeysMode
+	Lifetime time.Duration
+}
+
+// String is the value as ssh -G prints it [ssh: checked black-box,
+// OpenSSH 10.6p2: false, true, ask, confirm, "confirm 3600", 3600].
+func (a AddKeys) String() string {
+	secs := strconv.FormatInt(int64(a.Lifetime/time.Second), 10)
+	switch {
+	case a.Mode == AddKeysAsk:
+		return "ask"
+	case a.Mode == AddKeysConfirm && a.Lifetime > 0:
+		return "confirm " + secs
+	case a.Mode == AddKeysConfirm:
+		return "confirm"
+	case a.Mode == AddKeysYes && a.Lifetime > 0:
+		return secs
+	case a.Mode == AddKeysYes:
+		return "true"
+	}
+	return "false"
 }
 
 // The values of MoseyForwardUI: the family's words, as in frisket, chase
@@ -745,6 +793,17 @@ func check(l line) error {
 		if _, err := parseForwardUI(l.args[0]); err != nil {
 			return err
 		}
+	case "addkeystoagent":
+		if _, err := parseAddKeys(l.args); err != nil {
+			return err
+		}
+	case "batchmode":
+		if err := one(); err != nil {
+			return err
+		}
+		if _, err := parseBool(l.args[0]); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -793,6 +852,54 @@ func parseBool(s string) (bool, error) {
 		return false, nil
 	}
 	return false, fmt.Errorf("%q is not yes or no", s)
+}
+
+// parseAddKeys reads AddKeysToAgent's words (ssh.md §4.3.3) [ssh:
+// ssh_config(5); checked black-box with ssh -G -F, OpenSSH 10.6p2]: no,
+// yes, ask or confirm in any case, false and true, confirm and a time,
+// or a time alone. A time is ssh's time format, at most maxTimeout
+// seconds; 0 is no lifetime, so "0" is yes and "confirm 0" is confirm.
+// "yes 1h", "ask 1h", none, off and a third word are refused, as ssh
+// refuses them.
+func parseAddKeys(args []string) (AddKeys, error) {
+	if len(args) == 0 || len(args) > 2 {
+		return AddKeys{}, errors.New("needs one value, or confirm and a time")
+	}
+	word := strings.ToLower(args[0])
+	if len(args) == 2 {
+		if word != "confirm" {
+			return AddKeys{}, fmt.Errorf("%q %q: only confirm takes a time", args[0], args[1])
+		}
+		d, err := parseLifetime(args[1])
+		if err != nil {
+			return AddKeys{}, err
+		}
+		return AddKeys{Mode: AddKeysConfirm, Lifetime: d}, nil
+	}
+	switch word {
+	case "no", "false":
+		return AddKeys{}, nil
+	case "yes", "true":
+		return AddKeys{Mode: AddKeysYes}, nil
+	case "ask":
+		return AddKeys{Mode: AddKeysAsk}, nil
+	case "confirm":
+		return AddKeys{Mode: AddKeysConfirm}, nil
+	}
+	d, err := parseLifetime(args[0])
+	if err != nil {
+		return AddKeys{}, fmt.Errorf("%q is not no, yes, ask, confirm or a time", args[0])
+	}
+	return AddKeys{Mode: AddKeysYes, Lifetime: d}, nil
+}
+
+// parseLifetime is a time of AddKeysToAgent: ssh's time format, with no
+// none [ssh: checked black-box: "confirm none" is an invalid time].
+func parseLifetime(s string) (time.Duration, error) {
+	if strings.EqualFold(s, "none") {
+		return 0, fmt.Errorf("%q is not a time", s)
+	}
+	return parseTimeout(s)
 }
 
 // maxTimeout is the largest ConnectTimeout ssh takes, in seconds [ssh:
@@ -979,6 +1086,12 @@ func (z *resolver) finish(agent byte) (Resolved, error) {
 	r.PubkeyAcceptedAlgorithms, _ = arg("pubkeyacceptedalgorithms")
 	if s, ok := arg("stricthostkeychecking"); ok {
 		r.StrictHostKeyChecking, _ = parseStrict(s)
+	}
+	if v, ok := z.first["addkeystoagent"]; ok {
+		r.AddKeysToAgent, _ = parseAddKeys(v.args)
+	}
+	if s, ok := arg("batchmode"); ok {
+		r.BatchMode, _ = parseBool(s)
 	}
 	r.ForwardUI = ForwardUIRefuse
 	if s, ok := arg("moseyforwardui"); ok {

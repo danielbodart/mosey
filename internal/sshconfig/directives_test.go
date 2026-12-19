@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The directives that Dan's nix-config uses beyond the first subset
@@ -78,9 +79,22 @@ func TestAnIdentityFileIsAddedOnce(t *testing.T) {
 	}
 }
 
-func TestBatchModeIsIgnoredAndPubkeyAuthenticationMustBeYes(t *testing.T) {
-	resolve(t, "BatchMode yes\nPubkeyAuthentication yes\n", "h")
-	resolve(t, "BatchMode no\nPubkeyAuthentication TRUE\n", "h")
+func TestBatchModeIsReadAndPubkeyAuthenticationMustBeYes(t *testing.T) {
+	if r := resolve(t, "BatchMode yes\nPubkeyAuthentication yes\n", "h"); !r.BatchMode {
+		t.Error("BatchMode yes is not read")
+	}
+	if r := resolve(t, "BatchMode no\nPubkeyAuthentication TRUE\n", "h"); r.BatchMode {
+		t.Error("BatchMode no reads as yes")
+	}
+	if r := resolve(t, "", "h", "-o", "BatchMode=TRUE"); !r.BatchMode {
+		t.Error("-o BatchMode=TRUE is not read")
+	}
+	if r := resolve(t, "", "h"); r.BatchMode {
+		t.Error("BatchMode is yes when not set")
+	}
+	for _, v := range []string{"off", "ask", "maybe"} {
+		resolveErr(t, map[string]string{"/home/u/.ssh/config": "BatchMode " + v + "\n"}, "h")
+	}
 	msg := resolveErr(t, map[string]string{"/home/u/.ssh/config": "PubkeyAuthentication no\n"}, "h")
 	if !strings.Contains(msg, "does not support PubkeyAuthentication") {
 		t.Errorf("error %q", msg)
@@ -141,4 +155,46 @@ func TestTheOnValueOfAMethodMoseyDoesNotHaveIsRefusedOnlyWhereItApplies(t *testi
 			}
 		}
 	}
+}
+
+// AddKeysToAgent takes ssh's words and times (ssh.md §4.3.3) [ssh:
+// checked black-box with ssh -G -F, OpenSSH 10.6p2]; the agreement test
+// holds the same values against a real ssh -G.
+func TestAddKeysToAgentTakesTheValuesSSHTakes(t *testing.T) {
+	for _, c := range []struct {
+		value string
+		want  AddKeys
+	}{
+		{"no", AddKeys{}},
+		{"FALSE", AddKeys{}},
+		{"yes", AddKeys{Mode: AddKeysYes}},
+		{"True", AddKeys{Mode: AddKeysYes}},
+		{"ASK", AddKeys{Mode: AddKeysAsk}},
+		{"confirm", AddKeys{Mode: AddKeysConfirm}},
+		{"confirm 1h", AddKeys{Mode: AddKeysConfirm, Lifetime: time.Hour}},
+		{"Confirm 0", AddKeys{Mode: AddKeysConfirm}},
+		{"1h30m", AddKeys{Mode: AddKeysYes, Lifetime: 90 * time.Minute}},
+		{"00", AddKeys{Mode: AddKeysYes}},
+		{"2147483647", AddKeys{Mode: AddKeysYes, Lifetime: (1<<31 - 1) * time.Second}},
+	} {
+		if r := resolve(t, "AddKeysToAgent "+c.value+"\n", "h"); r.AddKeysToAgent != c.want {
+			t.Errorf("AddKeysToAgent %s: %+v, want %+v", c.value, r.AddKeysToAgent, c.want)
+		}
+	}
+	if r := resolve(t, "", "h"); r.AddKeysToAgent != (AddKeys{}) {
+		t.Errorf("not set: %+v, want no", r.AddKeysToAgent)
+	}
+	if r := resolve(t, "AddKeysToAgent no\n", "h", "-o", "AddKeysToAgent=confirm 30"); r.AddKeysToAgent != (AddKeys{Mode: AddKeysConfirm, Lifetime: 30 * time.Second}) {
+		t.Errorf("-o: %+v", r.AddKeysToAgent)
+	}
+}
+
+func TestAddKeysToAgentRefusesWhatSSHRefuses(t *testing.T) {
+	for _, v := range []string{"yes 1h", "ask 1h", "none", "off", "on", "infinity", "confirm none", "confirm yes",
+		"confirm 1h 2", "-1", "2147483648", "confirm 2147483648", "confirm,1h", "1m 1s"} {
+		resolveErr(t, map[string]string{"/home/u/.ssh/config": "AddKeysToAgent " + v + "\n"}, "h")
+	}
+	// As ssh, a bad value of a supported directive stops every host, in
+	// a block that does not apply too (ssh.md §3.7).
+	resolveErr(t, map[string]string{"/home/u/.ssh/config": "Host other\n AddKeysToAgent maybe\n"}, "h")
 }
