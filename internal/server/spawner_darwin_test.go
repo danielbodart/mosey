@@ -109,12 +109,20 @@ func TestAnEmuOverItsJetsamLimitIsToldApartFromAKill(t *testing.T) {
 }
 
 // TestTheSessionsDirectoryOnMacOSIsAlwaysUnderTmp: neither
-// XDG_RUNTIME_DIR nor TMPDIR moves it (server.md §10).
+// XDG_RUNTIME_DIR nor TMPDIR moves it (server.md §10). Only a soak build
+// follows XDG_RUNTIME_DIR, so a test's server keeps out of the user's
+// sessions (server.md §9).
 func TestTheSessionsDirectoryOnMacOSIsAlwaysUnderTmp(t *testing.T) {
 	d := userenv.Dirs{Runtime: "/run/user/501", Temp: "/var/folders/ab/cdefgh/T/"}
-	const want = "/tmp/mosey-501"
+	want := "/tmp/mosey-501"
+	if soakBuild {
+		want = "/run/user/501/mosey"
+	}
 	if got := sessionsDir(d, 501); got != want {
 		t.Errorf("sessionsDir is %s, not %s", got, want)
+	}
+	if got := sessionsDir(userenv.Dirs{Temp: d.Temp}, 501); got != "/tmp/mosey-501" {
+		t.Errorf("with no XDG_RUNTIME_DIR, sessionsDir is %s, not /tmp/mosey-501", got)
 	}
 }
 

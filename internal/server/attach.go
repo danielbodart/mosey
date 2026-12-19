@@ -45,8 +45,14 @@ const (
 // tmp_cleaner deletes regular files and empty directories in /tmp that
 // are older than 3 days, so the directory holds only sockets and
 // directories (lock.go).
+//
+// A soak build on macOS follows $XDG_RUNTIME_DIR when it is set, as Linux
+// does, so the tests that run the real binary (a soak build) keep their
+// sessions in a directory of their own. Under /tmp/mosey-UID, test
+// processes that run at once listed each other's sessions, and the
+// user's own sessions too (server.md §9).
 func sessionsDir(d userenv.Dirs, uid int) string {
-	if runtime.GOOS == "darwin" {
+	if runtime.GOOS == "darwin" && (!soakBuild || d.Runtime == "") {
 		return filepath.Join("/tmp", "mosey-"+strconv.Itoa(uid))
 	}
 	if d.Runtime != "" {
