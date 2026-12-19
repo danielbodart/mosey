@@ -99,6 +99,10 @@ func (c *realClient) exits() int {
 			return false
 		}
 	})
+	// What the client wrote last may still be in the pty when it exits:
+	// the screen is whole only once its reads end (EIO on Linux, EOF
+	// elsewhere).
+	waitFor(c.t, c.label+"'s screen to be read to its end", c.screen.drained)
 	return bootstrap.ExitStatus(err)
 }
 

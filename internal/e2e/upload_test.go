@@ -74,6 +74,8 @@ func (c *clientRun) wait(t *testing.T) int {
 			return false
 		}
 	})
+	// As realClient.exits: the screen is whole once its reads end.
+	waitFor(t, "mosey's screen to be read to its end", c.screen.drained)
 	return bootstrap.ExitStatus(err)
 }
 

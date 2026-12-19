@@ -185,6 +185,8 @@ type screenLog struct {
 	buf    bytes.Buffer
 	colors string
 	asked  int
+	// ended is set once a read failed: the pty's last byte is in buf.
+	ended bool
 }
 
 // da1Query is the end of the client's colour query.
@@ -206,9 +208,22 @@ func (s *screenLog) collect(r *os.File) {
 			r.Write([]byte(answer))
 		}
 		if err != nil {
+			s.mu.Lock()
+			s.ended = true
+			s.mu.Unlock()
 			return
 		}
 	}
+}
+
+// drained says whether collect has read all the pty had: its reads end
+// only once nothing holds the pty's other side open, so after the
+// process on it has exited this is the point where everything it wrote
+// is in the log.
+func (s *screenLog) drained() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.ended
 }
 
 func (s *screenLog) String() string {
