@@ -60,7 +60,7 @@ pick one.
 | A8 | **Third parties' bandwidth** | The server must never be a traffic reflector | proto's send path |
 | A9 | **Server and client resources**: memory, CPU | One hostile program or peer must not take a host down | emu, proto, client |
 | A10 | **Metadata**: that a session exists, when the user types, how much the screen changes | Traffic analysis | the wire |
-| A12 | **Unlocked key files and typed secrets**: a key that a passphrase prompt unlocked, the passphrase, and a `SecretField` value (§4.17) | Whoever holds the key can log in as the user wherever it is authorized. A secret for a remote program is what that program asked for | client memory only, for the life of the process (the key); a few moments in client and proto memory (the passphrase, a `SecretField` value). Never disk |
+| A12 | **Unlocked key files and typed secrets**: a key that a passphrase prompt unlocked, the passphrase, and the value of an obscured `TextField` (§4.17) | Whoever holds the key can log in as the user wherever it is authorized. A secret for a remote program is what that program asked for | client memory only, for the life of the process (the key); a few moments in client and proto memory (the passphrase, the value of an obscured `TextField`). Never disk |
 | A11 | **The forwarded ssh-agent** and the session-bind made for it (D25); the auto-uploaded binary (D7) | Signing authority: whoever can reach the forwarded agent can ask it to sign, as under `ssh -A`. The bind lets a destination-constrained agent judge the hop | the user's agent (client host); the bind in client memory; the agent socket (spawner); the streams (proto) |
 
 ## 2. Adversaries
@@ -1200,11 +1200,13 @@ screen disagrees.
   zeroes each entry as it leaves. The frame that turns echo off zeroes
   all of it, so a password typed before the prompt is not kept either.
 
-### 4.17 Passphrases and `SecretField` values — A12, T5, T6
+### 4.17 Passphrases and obscured `TextField` values — A12, T5, T6
 
 *Added 2026-12-19 [D: Dan, 2026-12-19]: mosey asks for the passphrase
 of an encrypted key file (`ssh.md` §4.3.1), and remote programs may use
-a `SecretField` (`ui.md` §5.6).*
+an obscured field (`ui.md` §5.6). Changed 2026-12-20 [D: Dan,
+2026-12-20]: the field is A2UI's `TextField` with the variant
+`obscured`, and its value is in the data model, as A2UI says.*
 
 - **The unlocked key is a client secret.** It stays in the client's
   memory for the life of the process, as in `ssh-agent`, so a reconnect
@@ -1222,17 +1224,41 @@ a `SecretField` (`ui.md` §5.6).*
   hostile server cannot make mosey ask again and again. A prompt comes
   only for a key that the server accepts, and the host key is checked
   before that.
-- **A remote `SecretField` value** is at the level of a password typed
-  into the remote terminal: it goes only to the owner of the surface
-  that asked (D16). The frame shows which machine asks, which a terminal
-  cannot. A remote surface never answers a local trust decision. The
-  no-copies rules are in `ui.md` §5.6.
+- **A remote obscured `TextField` value** is at the level of a password
+  typed into the remote terminal: it goes only to the owner of the
+  surface that asked (D16). The frame shows which machine asks, which a
+  terminal cannot. A remote surface never answers a local trust
+  decision.
+- **The value is in the data model.** A2UI's obscured `TextField`
+  writes the value to the renderer's copy of the data model, and a
+  press sends it in the action's context, and with `sendDataModel` in
+  the data model, to the surface's owner. mosey follows that. The
+  protections are memory hygiene, not access control (`ui.md` §5.6):
+  - the renderer keeps the text as bytes, its copy of the data model
+    shares them, and it zeroes them when the surface goes;
+  - each action event of a surface with an obscured field is marked;
+    the renderer detaches a marked press into an array of its own, the
+    client zeroes that array when the event is in the stream and the
+    event's body after the server's ack and at the end of a link, and
+    proto zeroes the body after it reads it;
+  - proto reads the strings of an event from its body with no copy, and
+    writes the action line into room that it makes first; the out queue
+    zeroes each line that it writes or drops;
+  - no log shows the context or the edits of a marked event, or the
+    length of the value;
+  - the field shows dots, copy and cut do nothing, and its eye is the
+    renderer's own, so the owner cannot press, hide or fake it.
+- **The owner sees the value as typed.** The owner chose the binding,
+  so a `Text` that binds the same path shows the value as the user
+  types, as A2UI's reactivity says. This is the owner's own surface and
+  its own value: it is no leak to another party.
 - **What the rules do not cover.** These hold a value for a short time,
   as they hold a typed password: the plaintext of a datagram while SSP
-  reads it, the kernel's socket buffers, and the strings in which Gio
-  gives a key press or a paste. Go's garbage collector can keep an old
-  copy of such a buffer until the memory is used again. This is the
-  same as for a password typed into the terminal (A2).
+  reads it, the kernel's socket buffers, the strings in which Gio gives
+  a key press or a paste, and the text that Gio shapes while the eye
+  shows the value. Go's garbage collector can keep an old copy of such a
+  buffer until the memory is used again. This is the same as for a
+  password typed into the terminal (A2).
 
 ## 5. Accepted residual risks
 

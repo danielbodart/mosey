@@ -1031,14 +1031,17 @@ proto sends three kinds of line to an owner [G20 (5)]:
 - **`error`**: §5.3.
 - **`sendDataModel`**: when the surface was created with
   `sendDataModel` true, each `action` line also carries the surface's
-  data model, as proto holds it, in
-  `action.metadata.extensions.mosey_dataModel`. A2UI v1.0 puts the data
-  model in the metadata of the A2A message that carries the action
-  [A2UI `agent_to_renderer.json`, `sendDataModel`]. The socket has no
-  such envelope, and `action.metadata` permits only `extensions`
+  data model in `action.metadata.extensions.mosey_dataModel`. It is the
+  data model as the renderer holds it: proto's copy, with the edits of
+  the event written in order (§6) [A2UI: the renderer sends its own data
+  model]. proto skips an edit that its data model cannot take, such as a
+  path through a string. If the result breaks the value rules of §4.2,
+  the line carries proto's copy as it is [D: Claude, 2026-12-20]. proto's
+  own copy does not change: the edits are the renderer's. A2UI v1.0 puts
+  the data model in the metadata of the A2A message that carries the
+  action [A2UI `agent_to_renderer.json`, `sendDataModel`]. The socket
+  has no such envelope, and `action.metadata` permits only `extensions`
   [A2UI `renderer_to_agent.json`].
-- **`mosey_secret`**: the action of a `SecretField` also carries its
-  value, in `action.metadata.extensions.mosey_secret` (§5.6).
 
 The exact member names are A2UI v1.0's `renderer_to_agent.json`.
 Step 22 (a) copied A2UI's schemas into `internal/ui/a2ui/testdata/a2ui` (test
@@ -1084,38 +1087,58 @@ peer that does not read holds only its own slot and its queue.
   without `ui` is attached [G20 (10)]. A `ui` client that attaches gets
   them all in its first diff.
 
-### 5.6 A `SecretField` value is never in the data model
+### 5.6 The value of an obscured `TextField`
 
-A `SecretField` (§7) takes a secret, such as a password, for the owner of
-its surface. Local and remote programs may use it [D: Dan, 2026-12-19].
-The value goes only to the owner of the surface that asked, and a remote
-surface never answers a local trust decision (PLAN D16, Dan,
-2026-12-16). A secret is at the level of a password typed into the
-remote terminal, and the frame also shows which machine asks
-[D: Dan, 2026-12-16, step 26 (7); 2026-12-19]. The rules:
+A `TextField` with the variant `obscured` (§7) takes a secret, such as a
+password, for the owner of its surface. Local and remote programs may
+use it [D: Dan, 2026-12-19]. It follows A2UI [D: Dan, 2026-12-20]: A2UI's
+obscured `TextField` puts the value in the data model, and mosey does
+the same. The renderer writes the value to its copy of the data model.
+A press sends it in the action's context, and with `sendDataModel` in
+the data model, as any other value. mosey adds only the protections
+below: zeroing, logging and the behaviour of the field. They are memory
+hygiene, not access control.
 
-1. **One path.** The value goes only in the field's own action event, to
-   the owner's own connection (§6). It is never in the data model or in
-   a `sendDataModel`. The action line carries it as a JSON string in
-   `action.metadata.extensions.mosey_secret` (§5.4) [D: Claude,
-   2026-12-19: A2UI's place for an extension, beside
-   `mosey_dataModel`].
-2. **The client keeps no copy.** The client zeroes the body of an event
-   with a secret as soon as the server acknowledges it. All SSP states
-   share that body, so no old SSP state holds the value after the ack.
-   At the end of a link, the client zeroes all its events with a secret.
-   The renderer zeroes the field when the user submits it, and when the
-   surface goes.
-3. **proto keeps no copy.** proto zeroes the event's body after it reads
-   the event. The out queue zeroes each line after it writes it, and
-   each line that it drops. Nothing logs the value or its length: the
-   value's Go type prints as `[secret]`.
-4. **The field.** It shows one dot for each character. Copy and cut do
-   nothing, and paste works. A local toggle that shows the value is
-   allowed.
+The value goes only to the owner of the surface (§5.5), as every action
+does. A remote surface never answers a local trust decision (PLAN D16,
+Dan, 2026-12-16). A secret is at the level of a password typed into the
+remote terminal, and the frame shows which machine asks [D: Dan,
+2026-12-16, step 26 (7); 2026-12-19].
 
-The value is a `[]byte`, never a Go `string`, from the key press to the
-write on the owner's socket. What these rules do not cover is in
+**The mark.** The renderer marks each action event of a surface that
+has an obscured `TextField`, because its context or its edits can hold
+the value (§6) [D: Claude, 2026-12-20: one mark for the event, not one
+for each value, because each holder zeroes the whole body]. The rules
+for a marked event:
+
+1. **The renderer** keeps the text of each field as bytes. Its copy of
+   the data model shares those bytes, so it holds no other copy. At a
+   press, it copies the event into one array of its own, which it makes
+   at its full size first. It zeroes the text when the surface goes: by
+   `deleteSurface`, by the end of the owner, or by the close of the
+   window.
+2. **The client** zeroes the array of the press when the event is in
+   the stream. It zeroes the body of a marked event as soon as the
+   server acknowledges it. All SSP states share that body, so no old SSP
+   state holds the value after the ack. At the end of a link, the client
+   zeroes all its marked events.
+3. **proto** reads the strings of an event from its body, with no copy.
+   It zeroes the body of a marked event after it reads it. It writes the
+   action line into room for the longest line, which it makes first, so
+   that no growth leaves a copy. The out queue zeroes each line after it
+   writes it, and each line that it drops.
+4. **Logs.** No log shows the context or the edits of a marked event,
+   or the length of the value. They show `[secret]`.
+5. **The field.** It shows one dot for each character. Copy and cut do
+   nothing, and paste works. An eye at the end of the field shows the
+   text, and hides it again. The renderer draws the eye. It is not a
+   component of the surface, and no action goes to the owner for it. So
+   the owner cannot press it, hide it or draw a false one.
+
+The text is a `[]byte`, not a Go `string`, from the key press to the
+write on the owner's socket. Where a value of the data model holds it,
+the value's string shares those bytes (`a2ui.SharedString`), so a wipe
+of the bytes zeroes it too. What these rules do not cover is in
 `threat-model.md` §4.17.
 
 ## 6. The UI event stream and the action event (G20 item 5)
@@ -1132,7 +1155,7 @@ registry of kinds:
 
 | kind | event | body | Critical | Why |
 |---|---|---|---|---|
-| `0x01` | action | seq uvarint, name str, source component id str, context value (an object, §4.2), the secret (0, or 1 and bytes: only for a `SecretField`, §5.6), then a tail | yes | it instructs: the owner acts on it |
+| `0x01` | action | seq uvarint, name str, source component id str, context value (an object, §4.2), the mark (a byte, §5.6), the edits, then a tail | yes | it instructs: the owner acts on it |
 | `0x00` | | reserved: an error | yes | |
 | `0x02`–`0x7F` | | unknown: an error | yes | |
 | `0x80`–`0xFF` | | unknown: an event that does nothing | no | |
@@ -1156,18 +1179,25 @@ registry of kinds:
   `MaxPendingInput`, as for `userinput.Stream`.
 - The context is resolved at the press, from the client's copy of the
   data model [A2UI].
-- **The secret** is a field after the context: the byte 0 for no
-  secret, or the byte 1 and bytes of at most `MaxSecret`, valid UTF-8,
-  also when it is empty. Only the action of a `SecretField` has a
-  secret. An event that ends after the context has none, and a later
-  field follows a 0. Any other byte, a secret that is not valid UTF-8,
-  or one longer than `MaxSecret` refuses the diff.
+- **The mark** is a byte after the context: 0, or 1 for an event of a
+  surface with an obscured `TextField` (§5.6). Any other byte refuses
+  the diff. An event that ends after the context has no mark and no
+  edits. So an event with neither has the same body as before the mark.
+- **The edits** follow the mark: a count, then a path str and a value
+  for each edit. An edit is a write of the user to the renderer's copy
+  of the data model: A2UI's two-way binding (§7). The renderer sends
+  them only for a surface with `sendDataModel`, so that proto can write
+  the data model as the renderer holds it (§5.4). A path is an absolute
+  RFC 6901 pointer to a member, within `MaxPath`. The empty path, `/`,
+  a path that is not a pointer, or a value outside the rules of §4.2
+  refuses the diff.
 - **The body is hostile input** to proto. `a2ui.Events`' Apply checks it
   in full before the stream changes: the varints minimal, the name and
   the component id of their grammars and within `MaxID`, the context
-  value by §4.2's value rules (the closed tags, the C0 rule, sorted
-  unique keys) and within `MaxString`, `MaxItems` and `MaxDepth`. A
-  refused event refuses the diff.
+  value and each edit's value by §4.2's value rules (the closed tags,
+  the C0 rule, sorted unique keys) and within `MaxString`, `MaxItems`
+  and `MaxDepth`, the mark, and each edit's path. A refused event
+  refuses the diff.
 - proto finds the surface by seq. It writes the owner's `surfaceId`
   into the action line (§5.4).
 - proto reads the events in stream order. It sends each action to the
@@ -1195,7 +1225,7 @@ layouts need. The stage-one surfaces are a **hosts list** and a
 | 5 | `List` | **children** (ids or a template), weight | the hosts list, the sessions list |
 | 6 | `Terminal` | weight | the local layout only |
 | 7 | `Surfaces` | **group** (`""` is the default place), frame (`bar`, `line`), weight | the local layout only |
-| 8 | `SecretField` | **action**, label, weight | the passphrase question (§7.5); remote programs (§5.6) |
+| 8 | `TextField` | **label**, **value**, variant (`shortText`, `obscured`), weight | the passphrase question (§7.5); remote programs (§5.6) |
 
 - A critical property is also required: a component without it is
   refused. It carries what the component is for.
@@ -1222,12 +1252,33 @@ layouts need. The stage-one surfaces are a **hosts list** and a
   refuses them from the socket, and the client refuses them in every
   catalog 1 surface from the wire (§4.4). `Terminal` shows the terminal channel
   of the session's connection [G20 (2)] (§3.1).
-- `SecretField` is a one-line field for a secret (§5.6). Enter in the
-  field sends its action, with the value as the event's secret (§6).
-  No Button sends a secret. `label` is the text in the empty field. It
-  was added inside catalog v1 and the current protocol number
-  [D: Dan, 2026-12-19]: a proto that does not know it refuses it from
-  the socket, so no older pair shows one.
+- `TextField` is A2UI's basic catalog's `TextField`, in catalog v1 and
+  the current protocol number [D: Dan, 2026-12-20]. A2UI makes `label`
+  and `value` required, so they are critical here. `label` is the text
+  in the empty field. `value` binds the path where the renderer writes
+  what the user types: A2UI's two-way binding. The renderer writes only
+  to its own copy of the data model. A press resolves its context from
+  that copy, so a `Button`'s context, or a key's in `mosey_keys`, carries
+  the text when it binds the path [A2UI]. A literal `value`, or one that
+  binds `/`, shows its text, and the user cannot edit it.
+- The variants are `shortText`, one line, and `obscured`, one line for a
+  secret (§5.6). A2UI's `longText` and `number` are refused until a
+  surface needs them [D: Claude, 2026-12-20]. A2UI's `placeholder` and
+  `@checks` are not in catalog v1.
+- **The owner's update of an edited path.** A2UI says that
+  `updateDataModel` replaces the value at its path, also one that the
+  user edited, and the field shows the new value [A2UI]. The renderer
+  gets states, not messages (§4.4). So it sees an update as a change of
+  the owner's value at the path. When the value at an edited path is not
+  the value that was there at the first edit, the renderer zeroes and
+  drops the user's text there. An update that writes the same value
+  again does not reach the field. To clear a field, an owner writes a
+  value that differs, such as null, or deletes and creates the surface
+  [D: Claude, 2026-12-20: the closest to A2UI that the state model
+  permits; an open point for Dan].
+- **Enter** in a `TextField` does nothing by itself [D: Dan,
+  2026-12-20]. A surface that wants Enter to submit binds Enter in
+  `mosey_keys` (§12).
 - There are no catalog functions in version 1. A `{"@call"}` binding
   is refused. `formatString` comes when a surface needs it.
 - **No `Tree` component.** The two lists use `List`. If they look ugly,
@@ -1672,8 +1723,11 @@ written again. The rules of the tree:
   is a row with no fill.
 - **Rows and space.** A `borderless` `Button` is a row: it takes the
   width, at least `size.row` high, with its label centred in it. A
-  `Row` centres its children across, so a caption sits on the line of
-  the text next to it. A `Column` puts them at its start. In a combined
+  `Row` that is not in a `Row` fills the width that it has, as A2UI's
+  basic catalog says of a `Row`, so its `justify` has space to share. A
+  `Row` in a `Row` takes its own size, so that it leaves room for the
+  next ones [D: Claude, 2026-12-20]. A `Row` centres its children
+  across, so a caption sits on the line of the text next to it. A `Column` puts them at its start. In a combined
   window, the surfaces of one place have `spacing.gap` round each of
   them and the corner `radius.window` [D: Claude, 2026-12-16, step 25,
   from the mockup of direction B].
@@ -1683,6 +1737,13 @@ written again. The rules of the tree:
   that wait. The window never waits on the client: a press past the
   bound is dropped and logged [D: Claude, 2026-12-13, Dan's standing
   call: the event loop must not stop for the network].
+- **A `TextField`** is a box the width of its place, with its text, or
+  its label in the caption colour while the text is empty. An obscured
+  one has the eye of §5.6 at its end: an open eye while the text is
+  hidden, and the eye struck through while the text shows [D: Claude,
+  2026-12-20: the icon of the desktops' own password fields]. Each
+  window keeps its own copy of the data model, because each window is a
+  renderer with its own event loop.
 - **The layout's own `Button`s** get the local actions of §12 in step
   23 (e). Until then a press on one does nothing and is logged.
 
@@ -1755,16 +1816,20 @@ terminal, so it asks on a local surface, as for the copy question
 - **The surface** (`internal/gui/passphrase`) is local, as the copy
   question is. Its one hop is this machine. Its group is `consent` and
   its label `passphrase`.
-- **The form** is a `Column`: the prompt as text, a `SecretField`, then a
-  `Row` (`end`) with the `Button`s Cancel (action `cancel`), Show or
-  Hide (action `show`) and OK (action `ok`, variant `primary`).
-- **The keys.** Enter in the field, or OK, gives the value. Escape, or
-  Cancel, declines. A close of the window declines. When the window's
-  lists end, the question declines.
-- **The value** goes from the field to the waiting login through a
-  channel in the process. It is never in an action event, a data model
-  or a log. moseygui zeroes the field after it gives the value, and when
-  the surface goes.
+- **The form** is a `Column`: the prompt as text, an obscured
+  `TextField` whose value binds `/passphrase`, then a `Row` (`end`) with
+  the `Button`s Cancel (action `cancel`) and OK (action `ok`, variant
+  `primary`). OK's context binds `/passphrase`. The eye in the field
+  shows the value (§5.6).
+- **The keys.** The surface's `mosey_keys` bind `Enter` to `ok`, with
+  the same context, and `Escape` to `cancel`. The question starts in
+  its field (§12). So Enter in the field, or a click on OK, gives the
+  value. Escape, or Cancel, declines. A close of the window declines.
+  When the window's lists end, the question declines.
+- **The value** comes in OK's action event, from the renderer's copy of
+  the data model, and moseygui acts on it in the process. It gives a
+  copy of the value to the waiting login through a channel, and zeroes
+  the event (§5.6). The value is never in a log.
 - **Each try is a new surface**, with a seq of its own, below the copy
   questions' seqs. One moseygui shows at most 192 of them in its life
   [D: Claude, 2026-12-19: 64 keys with 3 tries each; a seq is never
@@ -2154,8 +2219,9 @@ the `description` of `Button.action` and `List.children` in
   press in it, or `focusNext` and `focusPrevious`. A new surface never
   takes the focus by itself [D: Dan, 2026-12-16, step 26 (5)]. After a
   press on a `Button`, the focus goes back to where it was before the
-  press, unless the surface has an input component. Version 1's catalog
-  has none, so a click never keeps the keys from the terminal. A key
+  press. A press on a `TextField` is not a press on a `Button`: it gives
+  its surface the focus, and selects the field, so that the keys type
+  into it. A key
   that a surface cannot take is dropped and logged. The log does not
   name the key, because it can be a password.
 - **A surface's own window** (`separate`) takes the keys when the
@@ -2170,8 +2236,12 @@ the `description` of `Button.action` and `List.children` in
   back. When the surface with the focus goes, the focus goes back to
   the terminal.
 - Keys that no binding takes go to the focused component. A
-  `SecretField` that the selection is on takes text, Backspace and a
-  paste (§5.6); a surface drops the other keys. In a
+  `TextField` that the selection is on takes text, Space, Backspace and
+  a paste (§5.6). Enter is not the field's: a one-line field does not
+  take it, so it goes on to the surface's `mosey_keys`, and a binding
+  there acts while the focus is in the field [D: Claude, 2026-12-20,
+  from "keys that act inside a widget are the widget's"]. A surface
+  drops the other keys. In a
   `Terminal`, they go to the session, as today. While a surface in a
   session's window has the focus, the terminal gets no keys. The
   layout's keys, such as the zoom, still act: they are checked first.
@@ -2186,22 +2256,25 @@ the `description` of `Button.action` and `List.children` in
   a surface has keys that it does not have].
 - **The keyboard selection** [D: Dan, 2026-12-16, step 26 (8): Dan
   uses no mouse most of the time]. The selection is moseygui's own
-  state: the Button of the focused surface that the keys act on. The
-  catalog and the wire do not change. `internal/gui/view` holds the
+  state: the Button or the `TextField` of the focused surface that the
+  keys act on. The catalog and the wire do not change. `internal/gui/view` holds the
   rules (`Parts`, `Select`):
-  - **The parts** of a surface are each `List` with its Buttons, and
-    each Button outside a `List`, in the order that they draw. A
-    Button in a Button's label is not a part.
+  - **The parts** of a surface are each `List` with its Buttons, each
+    Button outside a `List`, and each `TextField`, in the order that
+    they draw [D: Claude]. A Button in a Button's label is not a part.
   - **The keys.** ArrowUp and ArrowDown move the selection in a `List`.
     Home and End go to its ends. PageUp and PageDown move it by the
-    rows that show. Enter or Space presses the selected Button. Tab
-    and Shift+Tab go to the first row of the next or the previous
-    part, and round again [D: Claude]. A key that moves in a `List`
+    rows that show. Enter or Space presses the selected Button. In a
+    `TextField`, Space is a character, and Enter goes on to
+    `mosey_keys`. Tab and Shift+Tab go to the first row of the next or
+    the previous part, and round again [D: Claude]. A click on a
+    `TextField` selects it. A key that moves in a `List`
     and meets its end does nothing. Outside a `List`, the keys that
     move in a `List` go on to `mosey_keys`.
-  - **The start.** A surface that gets the focus selects the first row
-    of its first `List`. A surface with no `List` starts with no
-    selection, so Enter goes on to its `mosey_keys`: on the copy
+  - **The start.** A surface that gets the focus selects its first
+    `TextField`, else the first row of its first `List`: the
+    passphrase question opens ready to type in (§7.5) [D: Claude]. A
+    surface with neither starts with no selection, so Enter goes on to its `mosey_keys`: on the copy
     question Enter answers Yes (§7.4) [D: Claude]. When the selected
     Button goes, the start rule applies again.
   - **The order of keys:** the layout's keys first, then the
@@ -2444,7 +2517,7 @@ values that it cites.
 | the presses that wait | 64 | moseygui | [choice: far more than a user clicks while the server acknowledges] §7.3 |
 | `MaxHostsFile` | 65,536 B: one hosts file (`hostlist.MaxFile`) | hostlist | [choice: 1024 names of 63 bytes] §7.1 |
 | `MaxHostsNames` | 1024 names in the hosts file (`hostlist.MaxNames`) | hostlist | [choice: `MaxItems`, the most rows of one list] §7.1 |
-| `MaxSecret` | 1024 B: one `SecretField` value, one passphrase, one askpass line | ui, sshclient, client, gui/secret | [choice: far longer than a passphrase that a person types; with the rest of an action event it stays under `MaxKeyEvent`] §5.6, `ssh.md` §4.3.4 |
+| `MaxFieldText` | 1024 B: the text of one `TextField`, one passphrase, one askpass line (`client.MaxSecret`) | a2ui, client, gui/secret | [choice: far longer than a passphrase that a person types; a press carries it in its context and in its edits, and two of it with the rest of an action event stay under `MaxKeyEvent`] §7, `ssh.md` §4.3.4 |
 
 proto's memory for the UI is bounded by these [derived]:
 

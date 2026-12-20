@@ -57,9 +57,9 @@ Two rules of stage one protect an approval:
 - **Elevated actions go through galley** (G20 (9)). mosey adds no
   approval of its own. An owner that needs approval for what an action
   does asks galley itself.
-- **`SecretField`** comes with the galley inbox (G19), and its value is
-  never in the data model (G20 (5), `ui.md` §5.6). Its rules are
-  written when that surface is specified.
+- **An obscured `TextField`** (`ui.md` §5.6, §7) is in catalog v1. If
+  the galley inbox (G19) needs a secret, it uses that field, with its
+  rules.
 - **The connection limits.** Each galley question is a connection of
   its own. `MaxUIConns` = 32 (`ui.md` §5.1) is a bound open to
   discussion. If galley needs more, stop and tell Dan.

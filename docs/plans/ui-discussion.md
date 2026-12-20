@@ -204,8 +204,8 @@ RPC is in the draft `protocol-robustness.md` §5.3 (not on trunk).
 7. **Where the agent that changes the layout runs.** If it runs on the
    far side, its changes are proposals (G18). The format of a proposal
    in galley is not designed.
-8. **Galley's components** (§8.2): at least nine to write, and the
-   rule that a `SecretField` value stays local.
+8. **Galley's components** (§8.2): at least eight to write, and the
+   rule for the value of an obscured `TextField` (`ui.md` §5.6).
 9. **A desktop of Dan's own** (§8.3): parked.
 
 ## 7. quoin
@@ -280,22 +280,24 @@ for that job. The GTK widgets that galley uses now [repo, 2026-12-06]:
 | ColumnView, ListBox | new `Table`; `List` from the basic catalog, with templates |
 | ColorChooserWidget | new `ColorPicker` |
 | FileDialog | not a component: a local function that opens the native file chooser |
-| PasswordEntry | new `SecretField`, local only (see the rule below) |
+| PasswordEntry | basic catalog: `TextField` with the variant `obscured` (see the rule below) |
 | HeaderBar, NavigationPage, StatusPage, Stack | frame and layout, not catalog |
 
-S13's catalog has none of the input components. At least nine are still
+S13's catalog has none of the input components. At least eight are still
 to be written. Six follow A2UI's basic catalog: `TextField`, `CheckBox`,
-`ChoicePicker`, `DateTimeInput`, `List` and `Image`. Three are mosey's
-own: `Table`, `ColorPicker` and `SecretField`. A grid and a scroll area
+`ChoicePicker`, `DateTimeInput`, `List` and `Image`. Two are mosey's
+own: `Table` and `ColorPicker`. Catalog v1 now has `TextField` with
+`shortText` and `obscured` (`ui.md` §7). A grid and a scroll area
 are also necessary, as components or as layout options. Gio already has
 text editing, lists and scrolling. The estimate is 30 to 100 lines for each component. This
 is not measured.
 
 **Rule: a secret goes only to the host that asked for it** (PLAN D16,
-Dan, 2026-12-16). The value of a `SecretField` never goes into the
-synced data model. It goes only to the owner of the surface that asked.
-A far-side panel (layer 3) can use `SecretField`: the far side is then
-the asker, and it could read the same secret from its terminal. The
+Dan, 2026-12-16). The value of an obscured `TextField` goes only to the
+owner of the surface that asked. It is in the renderer's data model, as
+A2UI says, and mosey zeroes it after use (`ui.md` §5.6) [D: Dan,
+2026-12-20]. A far-side panel (layer 3) can use the field: the far side
+is then the asker, and it could read the same secret from its terminal. The
 measured frame shows which host asks, so a remote panel cannot pass as
 a local or galley prompt. A remote surface never answers a local trust
 decision: those go through the forwarded agent and the local galley.
