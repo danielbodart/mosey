@@ -57,7 +57,7 @@ func newUIOut(c io.WriteCloser) *uiOut {
 // more drops the line.
 //
 // send owns line from the call on: it zeroes it once written or dropped
-// (ui.md §5.6 rule 3), so the caller gives a line of its own.
+// (ui.md §5.6), so the caller gives a line of its own.
 func (q *uiOut) send(line []byte) error {
 	q.mu.Lock()
 	if q.dead || q.finishing {
@@ -91,8 +91,8 @@ func (q *uiOut) finish() {
 	q.poke()
 }
 
-// drop zeroes and lets go of the lines that wait, which may hold a
-// SecretField's value (ui.md §5.6 rule 3). q.mu is held.
+// drop zeroes and lets go of the lines that wait, which may hold an
+// obscured TextField's value (ui.md §5.6). q.mu is held.
 func (q *uiOut) drop() {
 	for _, l := range q.lines {
 		clear(l)
@@ -134,8 +134,8 @@ func (q *uiOut) run() {
 		q.lines = q.lines[1:]
 		q.mu.Unlock()
 		_, err := q.c.Write(line)
-		// A line may hold a SecretField's value (ui.md §5.6 rule 3): it
-		// is zeroed once written, or once it cannot be.
+		// A line may hold an obscured TextField's value (ui.md §5.6):
+		// it is zeroed once written, or once it cannot be.
 		clear(line)
 		q.mu.Lock()
 		q.held -= len(line)

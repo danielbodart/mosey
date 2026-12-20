@@ -447,9 +447,11 @@ func FuzzCheckJSONLine(f *testing.F) {
 	f.Add(lf([]byte(`{"version":"1.0","updateComponents":{"surfaceId":"s","components":[` + column("x", "root") + `]}}`)))
 	// A local layout's line, with mosey_mode (ui.md §11).
 	f.Add(lf([]byte(`{"version":"1.0","createSurface":{"surfaceId":"layout",` + catalog + `,"components":[{"id":"root","component":"Row","children":["t","s"]},{"id":"t","component":"Terminal"},{"id":"s","component":"Surfaces","group":""}],"metadata":{"extensions":{"mosey_mode":"combined"}}}}`)))
-	// SecretFields (ui.md §7): with a bound label, and in a remote line.
-	f.Add(lf([]byte(create(column("root", "f"), `{"id":"f","component":"SecretField","label":{"@path":"/l"},"weight":1,"action":{"event":{"name":"ok","context":{"u":{"@path":"/u"}}}}}`))))
-	f.Add(lf([]byte(`{"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"f","component":"SecretField","action":{"event":{"name":"ok"}}}]}}`)))
+	// TextFields (ui.md §7): obscured with a bound label, shortText, and
+	// one with longText, which catalog v1 refuses.
+	f.Add(lf([]byte(create(column("root", "f"), `{"id":"f","component":"TextField","label":{"@path":"/l"},"value":{"@path":"/p"},"variant":"obscured","weight":1}`))))
+	f.Add(lf([]byte(`{"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"f","component":"TextField","label":"Name","value":{"@path":"/n"}}]}}`)))
+	f.Add(lf([]byte(`{"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"f","component":"TextField","label":"Name","value":"","variant":"longText"}]}}`)))
 	base := fuzzBase(f)
 	before := surfaceJSON(base)
 	f.Fuzz(func(t *testing.T, line []byte) {

@@ -35,10 +35,10 @@ func Parts(root *Node) []Part {
 	var walk func(n *Node)
 	walk = func(n *Node) {
 		switch n.Type {
-		case "Button", "SecretField":
-			// A SecretField is a stop of its own, as a Button outside a
+		case "Button", "TextField":
+			// A TextField is a stop of its own, as a Button outside a
 			// List: the keys type into it when it is selected (ui.md
-			// §5.6, §12) [D: Claude].
+			// §12) [D: Claude].
 			parts = append(parts, Part{Rows: []Row{{Button: n}}})
 			return
 		case "List":
@@ -100,15 +100,16 @@ func Find(parts []Part, sel Selection) (part, row int, ok bool) {
 }
 
 // Initial is the selection of a surface that gets the focus: its first
-// SecretField, else the first row of its first List. A surface with
-// neither starts with none, so Enter goes on to its mosey_keys: on the copy question Enter answers
-// Yes, its default [D: Claude, from Dan's step 26 (8) "a list that gets
-// the focus selects its first row" and (9) "Enter answers Yes"].
+// TextField, else the first row of its first List. A surface with
+// neither starts with none, so Enter goes on to its mosey_keys: on the
+// copy question Enter answers Yes, its default [D: Claude, from Dan's
+// step 26 (8) "a list that gets the focus selects its first row" and (9)
+// "Enter answers Yes"].
 func Initial(parts []Part) Selection {
-	// A SecretField takes the keys first: the passphrase question opens
+	// A TextField takes the keys first: the passphrase question opens
 	// ready to type in (ui.md §7.5) [D: Claude].
 	for _, p := range parts {
-		if p.List == nil && p.Rows[0].Button.Type == "SecretField" {
+		if p.List == nil && p.Rows[0].Button.Type == "TextField" {
 			return Selection{Key: p.Rows[0].Button.Key, Set: true}
 		}
 	}
@@ -139,7 +140,11 @@ type Step struct {
 //
 //   - ArrowUp and ArrowDown move the selection in a List; Home and End
 //     go to its ends; PageUp and PageDown move it by a page.
-//   - Enter and Space press the selected Button.
+//   - Enter and Space press the selected Button. In a TextField they
+//     are not taken: Space is a character of its text, and Enter goes on
+//     to the surface's mosey_keys, so a surface that binds Enter submits
+//     from the field [D: Dan, 2026-12-20: Enter in a text field does
+//     nothing by itself].
 //   - Tab and Shift+Tab move to the first row of the next or the
 //     previous part, and round again [D: Claude: round, as Tab goes
 //     round a dialog].
@@ -173,10 +178,7 @@ func Select(parts []Part, sel Selection, k string, page int) Step {
 	if !ok {
 		return Step{Sel: sel}
 	}
-	switch n := parts[pi].Rows[ri].Button; {
-	case k == "Enter", k == "Space" && n.Type != "SecretField":
-		// Space in a SecretField is a character of the secret, which
-		// moseygui types into the field (ui.md §5.6).
+	if n := parts[pi].Rows[ri].Button; n.Type == "Button" && (k == "Enter" || k == "Space") {
 		return Step{Taken: true, Sel: sel, Press: n}
 	}
 	p := parts[pi]

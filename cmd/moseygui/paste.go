@@ -23,7 +23,7 @@ type pasteState struct {
 	// (keymap.go) sets readClipboard.
 	readClipboard bool
 	readPrimary   bool
-	// toField says that the clipboard's text goes into the SecretField
+	// toField says that the clipboard's text goes into the TextField
 	// that the keys type into, not to the program (ui.md §5.6 rule 4).
 	toField bool
 }

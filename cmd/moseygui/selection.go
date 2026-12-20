@@ -12,11 +12,7 @@ import (
 
 // parts are the stops of the surface seq as the last frame drew it.
 func (d *uiWidgets) parts(seq uint64) []uiview.Part {
-	s := d.drawn[seq].s
-	if s == nil {
-		return nil
-	}
-	return uiview.Parts(d.trees[s])
+	return uiview.Parts(d.drawn[seq].root)
 }
 
 // keepSelection gives the focused surface seq, whose tree this frame
@@ -76,14 +72,8 @@ func (d *uiWidgets) selectKey(s *a2ui.Surface, k string) (uiview.Step, []uiview.
 // key's binding acts once (keymap.go).
 func (w *window) takeStep(d *uiWidgets, seq uint64, st uiview.Step, parts []uiview.Part, first bool) {
 	d.setSelection(seq, parts, st.Sel)
-	switch {
-	case st.Press == nil || !first:
-	case st.Press.Type == "SecretField":
-		// Enter in a SecretField sends its action with its value
-		// (ui.md §5.6).
-		w.pressField(d, seq, st.Press, "key")
-	default:
-		w.act(seq, st.Press.Action, st.Press.ID, "key")
+	if st.Press != nil && first {
+		w.act(d, seq, st.Press.Action, st.Press.ID, "key")
 	}
 }
 

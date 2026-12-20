@@ -20,6 +20,8 @@ import (
 // the data model, and an error line of each code with a surface and
 // without (ui.md §5.3). testdata/schema/out.jsonl holds them, then a
 // negative control, so check.py can record A2UI's verdicts on them.
+func ptr[T any](v T) *T { return &v }
+
 func outLines(t *testing.T) [][]byte {
 	t.Helper()
 	at := time.Date(2026, 12, 12, 10, 20, 30, 456_789_000, time.FixedZone("x", 3600))
@@ -29,10 +31,11 @@ func outLines(t *testing.T) [][]byte {
 		AppendActionLine(nil, "s", ActionEvent{Seq: 1, Name: "ok", Source: "root", Context: ObjectOf()}, at, &data),
 		AppendActionLine(nil, "s_2", ActionEvent{Seq: 9, Name: "pick", Source: "b",
 			Context: ObjectOf(M("q", StringValue(`say "é" \ ok`)), M("deep", ArrayOf(ObjectOf(M("x", BoolValue(true))), NumberValue(0.5))))}, at, &data),
-		// A SecretField's action, with the secret and with it and the data
-		// model (ui.md §5.6).
-		AppendActionLine(nil, "pass", ActionEvent{Seq: 2, Name: "ok", Source: "field", Context: ObjectOf(), Secret: Secret("pw \"é\"\n")}, at, nil),
-		AppendActionLine(nil, "pass", ActionEvent{Seq: 3, Name: "ok", Source: "field", Context: ObjectOf(), Secret: Secret{}}, at, &data),
+		// The OK of an obscured TextField, marked, with the value in its
+		// context, and with its edit in the data model (ui.md §5.6).
+		AppendActionLine(nil, "pass", ActionEvent{Seq: 2, Name: "ok", Source: "ok", Secret: true, Context: ObjectOf(M("pass", StringValue("pw \"é\"\n")))}, at, nil),
+		AppendActionLine(nil, "pass", ActionEvent{Seq: 3, Name: "ok", Source: "ok", Secret: true, Context: ObjectOf(M("pass", StringValue("")))}, at,
+			ptr(ActionEvent{Edits: []Edit{{Path: "/sel", Value: StringValue("pw")}}}.DataModel(data))),
 	}
 	for _, code := range []uisock.Code{uisock.CodeInvalid, uisock.CodeUnsupported, uisock.CodeTooLarge, uisock.CodeLimit, uisock.CodeNotAllowed} {
 		for _, id := range []string{"", "s"} {

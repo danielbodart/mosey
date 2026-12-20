@@ -21,7 +21,6 @@ import (
 	"github.com/danielbodart/mosey/internal/gui/hosts"
 	uilayout "github.com/danielbodart/mosey/internal/gui/layout"
 	"github.com/danielbodart/mosey/internal/gui/passphrase"
-	"github.com/danielbodart/mosey/internal/gui/secret"
 	"github.com/danielbodart/mosey/internal/gui/theme"
 	uiview "github.com/danielbodart/mosey/internal/gui/view"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
@@ -112,10 +111,13 @@ type uiWidgets struct {
 	clicks map[nodeKey]*widget.Clickable
 	lists  map[nodeKey]*widget.List
 	used   map[nodeKey]bool
-	// secrets is the value of each SecretField of a remote surface, by
-	// surface and node key, while it shows (passphrase.go, ui.md §5.6).
-	// The passphrase question keeps its own.
-	secrets map[nodeKey]*secret.Entry
+	// edits is this window's copy of the data model of each surface in
+	// which the user typed, by seq, while it shows (fields.go, ui.md
+	// §7). revealed marks each obscured TextField whose eye shows its
+	// text, and eyes is each eye's widget state (render.go, ui.md §5.6).
+	edits    map[uint64]*surfaceEdits
+	revealed map[nodeKey]bool
+	eyes     map[nodeKey]*widget.Clickable
 	// tags is each surface's press tag: the surface takes the presses in
 	// all of its area, for the focus (render.go).
 	// tagged marks those this frame drew.
@@ -124,11 +126,12 @@ type uiWidgets struct {
 	// buttons is where the key log said each Button is, so it logs each
 	// move once.
 	buttons map[nodeKey]string
-	// trees is each shown surface's tree (tree). A surface is never
-	// changed in place (client.SurfacePainter), so its tree is built once,
-	// not in every frame: a surface near view.MaxNodes takes milliseconds
-	// to build. builtNow marks those this frame drew; the others go at
-	// the end of the frame.
+	// trees is each shown surface's tree (tree), by the window's copy of
+	// the surface (localOf). A surface is never changed in place
+	// (client.SurfacePainter), so its tree is built once, and again only
+	// after the user types, not in every frame: a surface near
+	// view.MaxNodes takes milliseconds to build. builtNow marks those
+	// this frame drew; the others go at the end of the frame.
 	trees    map[*a2ui.Surface]*uiview.Node
 	builtNow map[*a2ui.Surface]bool
 	// drawn is each shown surface as the last frame drew it, by seq, and
@@ -159,7 +162,9 @@ func newUIWidgets() uiWidgets {
 	return uiWidgets{
 		clicks:   map[nodeKey]*widget.Clickable{},
 		lists:    map[nodeKey]*widget.List{},
-		secrets:  map[nodeKey]*secret.Entry{},
+		edits:    map[uint64]*surfaceEdits{},
+		revealed: map[nodeKey]bool{},
+		eyes:     map[nodeKey]*widget.Clickable{},
 		used:     map[nodeKey]bool{},
 		tags:     map[uint64]*int{},
 		tagged:   map[uint64]bool{},
@@ -175,16 +180,27 @@ func newUIWidgets() uiWidgets {
 
 // drawnSurface is one surface as the last frame drew it (uiWidgets.drawn).
 type drawnSurface struct {
-	s *a2ui.Surface
+	// s is the owner's surface, and root the tree that the frame drew
+	// from the window's copy of it (localOf). obscured says that the tree
+	// has an obscured TextField, so each press of it is marked (pressOf).
+	s        *a2ui.Surface
+	root     *uiview.Node
+	obscured bool
 	// lay is the layout that the bindings of s were checked against
 	// last, and keyLog is what that check logged.
 	lay    *uilayout.Layout
 	keyLog []string
 }
 
-// drawnSurface is the surface seq as the last frame drew it, or nil.
+// drawnSurface is the surface seq that the last frame drew, as the
+// window's copy holds it now, with what the user typed since (localOf),
+// or nil. A key resolves its action from it, so from what the user sees.
 func (d *uiWidgets) drawnSurface(seq uint64) *a2ui.Surface {
-	return d.drawn[seq].s
+	s := d.drawn[seq].s
+	if s == nil {
+		return nil
+	}
+	return d.localOf(s)
 }
 
 // uiDraw is the UI's part of the session's window that only its event
@@ -219,7 +235,6 @@ func newUIDraw() uiDraw {
 // (ui.md §12). It logs once for each surface and layout: again when the
 // layout or the logged bindings change, not at each update of the data.
 func (d *uiWidgets) tree(s *a2ui.Surface, lay *uilayout.Layout) *uiview.Node {
-	d.builtNow[s] = true
 	d.drawnNow[s.Seq] = true
 	prev := d.drawn[s.Seq]
 	cur := drawnSurface{s: s, lay: lay, keyLog: prev.keyLog}
@@ -231,16 +246,21 @@ func (d *uiWidgets) tree(s *a2ui.Surface, lay *uilayout.Layout) *uiview.Node {
 			}
 		}
 	}
-	d.drawn[s.Seq] = cur
-	root, ok := d.trees[s]
+	// The tree is built from the window's copy of the data model, with
+	// what the user typed (fields.go): a new copy after each edit.
+	local := d.localOf(s)
+	d.builtNow[local] = true
+	root, ok := d.trees[local]
 	if !ok {
 		var full bool
-		root, full = uiview.Build(s, false)
+		root, full = uiview.Build(local, false)
 		if !full {
 			uilogf("surface id=%d cut at %d nodes", s.Seq, uiview.MaxNodes)
 		}
-		d.trees[s] = root
+		d.trees[local] = root
 	}
+	cur.root, cur.obscured = root, obscured(root)
+	d.drawn[s.Seq] = cur
 	return root
 }
 
@@ -297,7 +317,9 @@ func (d *uiWidgets) endFrame(gtx layout.Context, placed []placedAt, window strin
 	d.logSurfaceButtons(placed)
 	dropUnused(d.clicks, d.used)
 	dropUnused(d.lists, d.used)
-	d.wipeFields()
+	dropUnused(d.eyes, d.used)
+	dropUnused(d.revealed, d.used)
+	d.wipeEdits(false)
 	clear(d.used)
 	dropUnused(d.tags, d.tagged)
 	clear(d.tagged)
@@ -668,8 +690,7 @@ func (w *window) drawLayout(gtx layout.Context, terminal layout.Widget) {
 	f := w.uiSnapshot()
 	w.logSurfaces(f)
 	root, _ := uiview.Build(f.lay.Surface, true)
-	r := &renderer{wd: &w.uiDraw.uiWidgets, shaper: w.shaper, mono: w.mono, f: &f, terminal: terminal, press: w.pressed,
-		entry: func(seq, key uint64, f func(*secret.Entry)) { w.withEntry(&w.uiDraw.uiWidgets, seq, key, f) }}
+	r := &renderer{wd: &w.uiDraw.uiWidgets, shaper: w.shaper, mono: w.mono, f: &f, terminal: terminal, press: w.pressed}
 	if root == nil {
 		// Each checked layout has a root with the Terminal under it
 		// (layout.newLayout); this is only a guard.

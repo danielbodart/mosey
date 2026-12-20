@@ -170,22 +170,21 @@ func TestASelectionWhoseButtonWentIsNone(t *testing.T) {
 }
 
 // passphraseTree is the shape of the passphrase question (ui.md §7.5): a
-// Text, a SecretField, then a Row of Cancel, Show and OK.
+// Text, a TextField, then a Row of Cancel and OK.
 func passphraseTree() *Node {
 	return &Node{Type: "Column", ID: "root", Key: 1, Children: []*Node{
 		{Type: "Text", Key: 2},
-		{Type: "SecretField", ID: "field", Key: 3},
+		{Type: "TextField", ID: "field", Key: 3},
 		{Type: "Row", Key: 4, Children: []*Node{
 			{Type: "Button", ID: "cancel", Key: 5},
-			{Type: "Button", ID: "show", Key: 6},
 			{Type: "Button", ID: "ok", Key: 7},
 		}},
 	}}
 }
 
-func TestASurfaceWithASecretFieldStartsInTheField(t *testing.T) {
+func TestASurfaceWithATextFieldStartsInTheField(t *testing.T) {
 	parts := Parts(passphraseTree())
-	if len(parts) != 4 {
+	if len(parts) != 3 {
 		t.Fatalf("parts %+v", parts)
 	}
 	if got := Initial(parts); got != sel(3) {
@@ -193,17 +192,26 @@ func TestASurfaceWithASecretFieldStartsInTheField(t *testing.T) {
 	}
 }
 
-// Space in a SecretField is a character, not a press; Enter presses it,
-// which sends the field's action with its value (ui.md §5.6).
-func TestSpaceInASecretFieldIsNotAPressAndEnterIs(t *testing.T) {
+// Space in a TextField is a character, and Enter does nothing by itself:
+// neither is taken, so Enter goes on to the surface's mosey_keys (ui.md
+// §12) [D: Dan, 2026-12-20]. Tab goes on to the Buttons, and Enter and
+// Space press a Button.
+func TestEnterAndSpaceInATextFieldGoOnAndPressAButton(t *testing.T) {
 	parts := Parts(passphraseTree())
-	if s := Select(parts, sel(3), "Space", 1); s.Taken || s.Press != nil {
-		t.Errorf("Space in the field: %+v", s)
-	}
-	if s := Select(parts, sel(3), "Enter", 1); !s.Taken || s.Press == nil || s.Press.ID != "field" {
-		t.Errorf("Enter in the field: %+v", s)
+	for _, k := range []string{"Space", "Enter"} {
+		if s := Select(parts, sel(3), k, 1); s.Taken || s.Press != nil || s.Sel != sel(3) {
+			t.Errorf("%s in the field: %+v", k, s)
+		}
 	}
 	if s := Select(parts, sel(3), "Tab", 1); s.Sel != sel(5) {
 		t.Errorf("Tab from the field: %+v", s)
+	}
+	if s := Select(parts, sel(7), "Shift+Tab", 1); s.Sel != sel(5) {
+		t.Errorf("Shift+Tab from OK: %+v", s)
+	}
+	for _, k := range []string{"Space", "Enter"} {
+		if s := Select(parts, sel(7), k, 1); !s.Taken || s.Press == nil || s.Press.ID != "ok" {
+			t.Errorf("%s on OK: %+v", k, s)
+		}
 	}
 }

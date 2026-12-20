@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
-	"unicode/utf8"
+	"unsafe"
 
 	"github.com/danielbodart/mosey/internal/ui/tlv"
 )
@@ -58,27 +58,150 @@ type ActionEvent struct {
 	// Source is the id of the component that was pressed.
 	Source string
 	// Context is the action's context, resolved at the press from the
-	// client's copy of the data model [A2UI]: always an object.
+	// renderer's copy of the data model [A2UI]: always an object.
 	Context Value
-	// Secret is a SecretField's value, only in that field's own action
-	// (ui.md §5.6, §6); nil in any other. It goes only to the owner of
-	// the surface, and it prints as [secret].
-	Secret Secret
+	// Edits are what the user wrote to the renderer's copy of the data
+	// model, in order: A2UI's two-way binding of a TextField. The
+	// renderer sends them only for a surface with sendDataModel, so that
+	// proto can write the data model as the renderer holds it (ui.md
+	// §5.4, §6).
+	Edits []Edit
+	// Secret marks an event of a surface with an obscured TextField: its
+	// context or its edits may hold that field's value. Each holder
+	// zeroes such an event once it is done with it, and no log shows its
+	// context or its edits (ui.md §5.6) [D: Claude, 2026-12-20: one mark
+	// for the event, not one for each value: a body is zeroed whole].
+	Secret bool
+	// held is the array that the strings of Context and Edits share,
+	// when Detach made them: Wipe zeroes it.
+	held []byte
 }
 
-// Secret is the value of a SecretField (ui.md §5.6): bytes, never a Go
-// string, so that each holder can zero it. No form of fmt and no log
-// shows it or its length.
-type Secret []byte
+// Edit is one write of the user to the renderer's copy of a surface's
+// data model (ui.md §6): the value at Path, an absolute RFC 6901 pointer
+// that names a member, not the whole data model.
+type Edit struct {
+	Path  string
+	Value Value
+}
 
-func (Secret) String() string                 { return "[secret]" }
-func (Secret) GoString() string               { return "[secret]" }
-func (s Secret) Format(f fmt.State, _ rune)   { f.Write([]byte("[secret]")) }
-func (Secret) LogValue() slog.Value           { return slog.StringValue("[secret]") }
-func (s Secret) MarshalText() ([]byte, error) { return []byte("[secret]"), nil }
+// SharedString is a string value whose bytes are b, not a copy of them:
+// whoever zeroes b zeroes the value. The renderer writes the text of an
+// obscured TextField to its copy of the data model so, and zeroes the
+// text when the surface goes (ui.md §5.6). The caller does not change b
+// while the value is in use, except to zero it.
+func SharedString(b []byte) Value {
+	if len(b) == 0 {
+		return StringValue("")
+	}
+	return StringValue(unsafe.String(&b[0], len(b)))
+}
 
-// Wipe zeroes the value in place.
-func (s Secret) Wipe() { clear(s) }
+// Detach is a copy of a whose strings, in its context and its edits, are
+// in one new array of its own, which Wipe zeroes. The renderer detaches
+// a press of a surface with an obscured TextField from the field's own
+// bytes, which the user goes on editing, before the press leaves the
+// window's event loop (ui.md §5.6). The array is made at its full size
+// first, so no growth leaves a copy behind.
+func (a ActionEvent) Detach() ActionEvent {
+	n := stringBytes(a.Context)
+	for _, e := range a.Edits {
+		n += len(e.Path) + stringBytes(e.Value)
+	}
+	held := make([]byte, 0, n)
+	a.Context = detachValue(a.Context, &held)
+	if a.Edits != nil {
+		edits := make([]Edit, len(a.Edits))
+		for i, e := range a.Edits {
+			edits[i] = Edit{Path: detachString(e.Path, &held), Value: detachValue(e.Value, &held)}
+		}
+		a.Edits = edits
+	}
+	a.held = held
+	return a
+}
+
+// Wipe zeroes the array that Detach made, and so the strings of a's
+// context and edits. It does nothing to an event that Detach did not
+// make.
+func (a ActionEvent) Wipe() { clear(a.held) }
+
+// stringBytes is the bytes of every string and key in v.
+func stringBytes(v Value) int {
+	switch v.Kind {
+	case String:
+		return len(v.S)
+	case Array:
+		n := 0
+		for _, e := range v.A {
+			n += stringBytes(e)
+		}
+		return n
+	case Object:
+		n := 0
+		for _, m := range v.O {
+			n += len(m.K) + stringBytes(m.V)
+		}
+		return n
+	}
+	return 0
+}
+
+// detachString copies s to the end of held, whose room was made first,
+// and gives the copy.
+func detachString(s string, held *[]byte) string {
+	if s == "" {
+		return ""
+	}
+	start := len(*held)
+	*held = append(*held, s...)
+	return unsafe.String(&(*held)[start], len(s))
+}
+
+func detachValue(v Value, held *[]byte) Value {
+	switch v.Kind {
+	case String:
+		v.S = detachString(v.S, held)
+	case Array:
+		a := make([]Value, len(v.A))
+		for i, e := range v.A {
+			a[i] = detachValue(e, held)
+		}
+		v.A = a
+	case Object:
+		o := make([]Member, len(v.O))
+		for i, m := range v.O {
+			o[i] = Member{K: detachString(m.K, held), V: detachValue(m.V, held)}
+		}
+		v.O = o
+	}
+	return v
+}
+
+// Format prints a as a struct, with its context and its edits as
+// [secret] when it is marked: no form of fmt shows an obscured
+// TextField's value (ui.md §5.6).
+func (a ActionEvent) Format(f fmt.State, _ rune) {
+	ctx, edits := "[secret]", "[secret]"
+	if !a.Secret {
+		ctx = string(AppendValueJSON(nil, a.Context))
+		var b []byte
+		for i, e := range a.Edits {
+			if i > 0 {
+				b = append(b, ' ')
+			}
+			b = append(b, e.Path...)
+			b = append(b, '=')
+			b = AppendValueJSON(b, e.Value)
+		}
+		edits = "[" + string(b) + "]"
+	}
+	fmt.Fprintf(f, "{Seq:%d Name:%s Source:%s Context:%s Edits:%s Secret:%t}", a.Seq, a.Name, a.Source, ctx, edits, a.Secret)
+}
+
+// LogValue is a for slog: its context and its edits are [secret] when it
+// is marked (ui.md §5.6).
+func (a ActionEvent) LogValue() slog.Value { return slog.StringValue(fmt.Sprint(a)) }
 
 // Event is one entry of the UI event stream.
 type Event struct {
@@ -170,8 +293,8 @@ func (e *Events) Act(a ActionEvent) error {
 // it at the press, so that it logs a press that would not be sent where
 // it logs the press (ui.md §6).
 //
-// The body that it makes is zeroed, as it may hold a SecretField's value
-// (ui.md §5.6).
+// The body that it makes is zeroed, as it may hold an obscured
+// TextField's value (ui.md §5.6).
 func (a ActionEvent) Check() error {
 	_, body, err := a.encode()
 	clear(body)
@@ -198,16 +321,28 @@ func (a ActionEvent) encode() (ActionEvent, []byte, error) {
 }
 
 // appendActionEvent appends the body of an action event (ui.md §6): seq,
-// name, source component id, context, the secret of a SecretField's
-// action, and no tail.
+// name, source component id, context, then, for an event with a mark or
+// edits, the mark and the edits, and no tail. An event with neither ends
+// after its context, as one from before the mark did.
 func appendActionEvent(b []byte, a ActionEvent) []byte {
 	b = tlv.AppendUvarint(b, a.Seq)
 	b = tlv.AppendStr(b, a.Name)
 	b = tlv.AppendStr(b, a.Source)
 	b = tlv.AppendValue(b, a.Context)
-	if a.Secret != nil {
-		b = append(b, 1)
-		b = tlv.AppendBytes(b, a.Secret)
+	if !a.Secret && len(a.Edits) == 0 {
+		return b
+	}
+	mark := byte(0)
+	if a.Secret {
+		mark = 1
+	}
+	b = append(b, mark)
+	if len(a.Edits) > 0 {
+		b = tlv.AppendUvarint(b, uint64(len(a.Edits)))
+		for _, e := range a.Edits {
+			b = tlv.AppendStr(b, e.Path)
+			b = tlv.AppendValue(b, e.Value)
+		}
 	}
 	return b
 }
@@ -216,10 +351,16 @@ func appendActionEvent(b []byte, a ActionEvent) []byte {
 // §6): minimal varints, the name and the component id of the grammar of
 // an id and within MaxID, and the context an object by the value rules
 // of ui.md §4.2 within MaxString, MaxItems and MaxDepth, the object's
-// own level counted. What follows the context is a later release's tail,
-// skipped (versioning.md §8.2 rule 4).
+// own level counted. Then the mark, 0 or 1, and the edits: each a path
+// that is an absolute pointer to a member, within MaxPath, and a value by
+// the same rules. What follows is a later release's tail, skipped
+// (versioning.md §8.2 rule 4).
+//
+// Each string shares body (tlv.NewAliasReader), so that a wipe of the
+// body zeroes the value of an obscured TextField in the event too
+// (WipeSecrets).
 func readActionEvent(body []byte) (ActionEvent, error) {
-	r := tlv.NewReader(body)
+	r := tlv.NewAliasReader(body)
 	var a ActionEvent
 	a.Seq = r.Uvarint(math.MaxUint64)
 	a.Name = r.Str(MaxID)
@@ -235,22 +376,28 @@ func readActionEvent(body []byte) (ActionEvent, error) {
 		r.Fail(fmt.Errorf("%w: an action's context of kind %d, not an object", tlv.ErrMalformed, a.Context.Kind))
 	}
 	if r.Err() == nil && r.Len() > 0 {
-		// The secret field (ui.md §6): 0 for none, so that a later
-		// field can follow, or 1 and a SecretField's value (§5.6). The
-		// value shares the body, so that one wipe of the body zeroes it
-		// (WipeSecrets).
 		switch r.Byte() {
 		case 0:
 		case 1:
-			a.Secret = Secret(r.Bytes(MaxSecret))
-			if r.Err() == nil && !utf8.Valid(a.Secret) {
-				r.Fail(fmt.Errorf("%w: a secret that is not UTF-8", tlv.ErrMalformed))
-			}
-			if a.Secret == nil {
-				a.Secret = Secret{}
-			}
+			a.Secret = true
 		default:
-			r.Fail(fmt.Errorf("%w: the secret field is neither 0 nor 1", tlv.ErrMalformed))
+			r.Fail(fmt.Errorf("%w: the mark is neither 0 nor 1", tlv.ErrMalformed))
+		}
+	}
+	if r.Err() == nil && r.Len() > 0 {
+		n := r.Count(tlv.MaxItems)
+		for range n {
+			e := Edit{Path: r.Str(MaxPath)}
+			if r.Err() == nil {
+				if p, err := ParsePointer(e.Path); err != nil || len(p) == 0 || e.Path[0] != '/' {
+					r.Fail(fmt.Errorf("%w: an edit's path %q is not a pointer to a member", tlv.ErrMalformed, e.Path))
+				}
+			}
+			e.Value = r.Value()
+			if r.Err() != nil {
+				break
+			}
+			a.Edits = append(a.Edits, e)
 		}
 	}
 	r.Skip()
@@ -280,9 +427,9 @@ func (e *Events) append(en eventEntry) {
 	for e.kept > RetainBytes && drop < len(e.entries)-1 {
 		e.kept -= e.entries[drop].encodedLen()
 		// A forgotten event is acknowledged (the client appends only
-		// under MaxPendingInput), and no diff reads it again: its secret
-		// goes with it (ui.md §5.6).
-		if e.entries[drop].Action.Secret != nil {
+		// under MaxPendingInput), and no diff reads it again: a marked
+		// one is zeroed as it goes (ui.md §5.6).
+		if e.entries[drop].Action.Secret {
 			clear(e.entries[drop].body)
 		}
 		drop++
@@ -292,7 +439,7 @@ func (e *Events) append(en eventEntry) {
 }
 
 // WipeSecrets zeroes the body of each kept event before index n that
-// carries a secret (ui.md §5.6 rules 2 and 3): the client calls it with
+// is marked Secret (ui.md §5.6): the client calls it with
 // the length that the server acknowledged, and proto with the length that
 // it read. Every clone shares the bodies, so no old SSP state holds the
 // value after it. No diff reads these events again: SSP diffs only from
@@ -302,7 +449,7 @@ func (e *Events) WipeSecrets(n uint64) {
 		if e.first+uint64(i) >= n {
 			break
 		}
-		if en := &e.entries[i]; en.Action.Secret != nil {
+		if en := &e.entries[i]; en.Action.Secret {
 			clear(en.body)
 		}
 	}

@@ -2054,13 +2054,15 @@ wait "$list" || status=$?
 [ "$status" -eq 0 ] || fail "moseygui -list ended with status $status after the copy question"
 # The passphrase question (docs/spec/ui.md §7.5, ssh.md §4.3.1) [D: Dan,
 # 2026-12-19]: moseygui with no terminal on stdin asks for the
-# passphrase of an encrypted key file on a local surface, with a
-# SecretField. The host is the same throwaway sshd, and the key is the
-# user key, encrypted in a copy. mosey is in the harness's ~/.local/bin
-# from the copy above, so no copy question comes. By keyboard only: the
-# question starts in its field; a wrong passphrase and Enter ask again,
-# with a new seq; the right one and Enter log in. Neither passphrase is
-# in the key log.
+# passphrase of an encrypted key file on a local surface, with an
+# obscured TextField [D: Dan, 2026-12-20]. The host is the same throwaway
+# sshd, and the key is the user key, encrypted in a copy. mosey is in the
+# harness's ~/.local/bin from the copy above, so no copy question comes.
+# The question starts in its field. A wrong passphrase and Enter, which
+# the surface binds to OK, ask again with a new seq. The right one goes
+# by the pointer: the eye shows the text and hides it again, and a click
+# on OK logs in. The buttons sit at the end of their Row (justify end).
+# Neither passphrase is in the key log.
 pass="right-$n"
 cp "$far/user" "$far/enc"
 ssh-keygen -q -p -P "" -N "$pass" -f "$far/enc" || fail "ssh-keygen could not encrypt the key"
@@ -2071,6 +2073,18 @@ rm -f "$screen"
 env MOSEYGUI_KEYLOG=1 MOSEYGUI_SCREEN="$screen" SHELL=/bin/sh \
   "$bin/moseygui" -predict never -new -- -F "$far/pass_config" "nomosey-$n" </dev/null 2>"$log" &
 gui=$!
+# passrect SOURCE: the newest rectangle of that button of the question
+# pid, from its window's top left, as "X0 Y0 X1 Y1".
+passrect() { sed -n "s/.*keylog: surface button id=$pid source=$1 rect=\([0-9]*\),\([0-9]*\)-\([0-9]*\),\([0-9]*\)$/\1 \2 \3 \4/p" "$log" | tail -1; }
+# passclick SOURCE CHECK...: click the middle of that button, and wait
+# until CHECK holds.
+passclick() {
+  local cx cy x0 y0 x1 y1 src=$1
+  shift
+  read -r cx cy < <(conswin '"\(.rect.x) \(.rect.y)"')
+  read -r x0 y0 x1 y1 <<<"$(passrect "$src")"
+  clicksurface $((cx + (x0 + x1) / 2)) $((cy + (y0 + y1) / 2)) "$@"
+}
 # Each try has its own seq, one less each time. The seqs are past
 # bash's arithmetic, so they are written out.
 for try in wrong right; do
@@ -2078,19 +2092,30 @@ for try in wrong right; do
   [ "$try" = wrong ] || pid=18446744073709551485
   waitfor "the passphrase question" grep -q "keylog: passphrase shown id=$pid$" "$log"
   waitfor "the question's own window" grep -q "keylog: surface shown id=$pid group=consent place=window mode=separate$" "$log"
+  waitfor "the question's window in sway" consshown
   waitfor "the question's focus with its window's" grep -q "keylog: surface focus id=$pid window=$pid$" "$log"
   waitfor "the selection in the field" grep -q "keylog: surface select id=$pid source=field row=0$" "$log"
   if [ "$try" = wrong ]; then
-    wtype "wrong-$n"
-  else
-    wtype "$pass"
-    # The dots show after the frame that the text brought.
-    waitfor "the field's frame" grep -q "keylog: surface button id=$pid source=ok rect=" "$log"
-    grim "$out/moseygui-passphrase.png"
+    wtype "wrong-$n" -k Return
+    waitfor "the $try passphrase's answer" grep -q "keylog: passphrase answer id=$pid given=true$" "$log"
+    grep -q "keylog: passphrase key id=$pid source=root action=ok$" "$log" || fail "the $try passphrase did not come from Enter"
+    continue
   fi
-  wtype -k Return
-  waitfor "the $try passphrase's answer" grep -q "keylog: passphrase answer id=$pid given=true$" "$log"
-  grep -q "keylog: passphrase key id=$pid source=field action=ok$" "$log" || fail "the $try passphrase did not come from Enter in the field"
+  wtype "$pass"
+  # The text shows as dots after the frame that it brought; the eye and
+  # OK are where that frame drew them.
+  waitfor "the field's eye" grep -q "keylog: surface button id=$pid source=field.eye rect=" "$log"
+  waitfor "the question's OK button" grep -q "keylog: surface button id=$pid source=ok rect=" "$log"
+  grim "$out/moseygui-passphrase.png"
+  read -r _ _ okx1 _ <<<"$(passrect ok)"
+  read -r cancelx0 _ _ _ <<<"$(passrect cancel)"
+  width=$(conswin .rect.width)
+  [ "$cancelx0" -gt $((width / 2)) ] && [ "$okx1" -gt $((width - 64)) ] ||
+    fail "the buttons are not at the end of their row: cancel from $cancelx0, OK to $okx1, in $width"
+  passclick field.eye grep -q "keylog: surface field id=$pid source=field shown=true$" "$log"
+  passclick field.eye grep -q "keylog: surface field id=$pid source=field shown=false$" "$log"
+  passclick ok grep -q "keylog: passphrase answer id=$pid given=true$" "$log"
+  grep -q "keylog: passphrase press id=$pid source=ok action=ok$" "$log" || fail "the $try passphrase did not come from a click on OK"
 done
 waitfor "the prompt of the session after the passphrase" prompt
 if grep -qF -e "$pass" -e "wrong-$n" "$log"; then fail "the key log holds a passphrase"; fi

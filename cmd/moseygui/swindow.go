@@ -69,7 +69,7 @@ type surfaceWin struct {
 	// repeats send none.
 	tag  int
 	held map[key.Name]bool
-	// paste asks for the clipboard's text, for the SecretField that the
+	// paste asks for the clipboard's text, for the TextField that the
 	// keys type into (ui.md §5.6 rule 4).
 	paste bool
 	// title and frameLine are what the window's title and the key log
@@ -140,6 +140,9 @@ func (sw *surfaceWin) loop() {
 			if e.Err != nil {
 				log.Printf("moseygui: the window of surface %d: %v", sw.seq, e.Err)
 			}
+			// The window's copy of the data model goes with it: its
+			// fields' text is zeroed (ui.md §5.6).
+			sw.wd.wipeEdits(true)
 			sw.ended()
 			return
 		case gioapp.ConfigEvent:
@@ -285,7 +288,6 @@ func (sw *surfaceWin) frame(gtx layout.Context) {
 		// hosts names the hosts list, so that the frame it draws is
 		// this machine's, as the one that the key log has (factsOf).
 		f: &uiFrame{lay: lay, path: path, th: th, hosts: local, consent: asked}, press: p.pressed, titleBar: true,
-		entry: func(seq, key uint64, f func(*secret.Entry)) { p.withEntry(&sw.wd, seq, key, f) },
 	}
 	gtx.Constraints.Min = image.Point{}
 	r.surface(gtx, s, "bar")
@@ -307,7 +309,7 @@ func (sw *surfaceWin) frame(gtx layout.Context) {
 // local action, as in a session's window (localAction, uilayout.Route,
 // ui.md §12). While the surface has the focus, a key that it binds in
 // mosey_keys sends its action to the owner. Every other key is dropped,
-// and each press is logged: only a SecretField takes text, so a
+// and each press is logged: only a TextField takes text, so a
 // surface takes no other key, and without the focus it may take none.
 // The key itself is not logged: it may be a password that the user
 // typed for the terminal.
@@ -346,7 +348,7 @@ func (sw *surfaceWin) keys(gtx layout.Context, lay *uilayout.Layout) {
 			d, a := lay.Route(k, focused, false, step.Taken)
 			switch {
 			case d == uilayout.ToLocal && a.Name == uilayout.ActPaste && sw.wd.selectedField(focused) != nil:
-				// A paste goes into the SecretField (ui.md §5.6 rule 4).
+				// A paste goes into the TextField (ui.md §5.6).
 				if !sw.held[e.Name] {
 					sw.paste = true
 				}
@@ -371,12 +373,12 @@ func (sw *surfaceWin) keys(gtx layout.Context, lay *uilayout.Layout) {
 				// A held key sends its action once (keymap.go).
 				if !sw.held[e.Name] {
 					sw.held[e.Name] = true
-					sw.parent.keyAction(focused, a)
+					sw.parent.keyAction(&sw.wd, focused, a)
 				}
 				continue
 			}
 		case key.EditEvent:
-			// A SecretField that the keys type into takes the text
+			// A TextField that the keys type into takes the text
 			// (ui.md §5.6); it is not logged.
 			if sw.wd.focus.At() == sw.seq && sw.parent.fieldText(&sw.wd, e.Text) {
 				sw.w.Invalidate()
@@ -426,7 +428,7 @@ func (sw *surfaceWin) localAction(name string, first bool) {
 }
 
 // pasteWork reads the clipboard when a paste asked for it, and puts its
-// text in the SecretField that the keys type into (ui.md §5.6 rule 4).
+// text in the TextField that the keys type into (ui.md §5.6).
 func (sw *surfaceWin) pasteWork(gtx layout.Context) {
 	if sw.paste {
 		sw.paste = false
@@ -442,7 +444,7 @@ func (sw *surfaceWin) pasteWork(gtx layout.Context) {
 			continue
 		}
 		r := e.Open()
-		b, err := io.ReadAll(io.LimitReader(r, secret.MaxSecret+1))
+		b, err := io.ReadAll(io.LimitReader(r, secret.MaxFieldText+1))
 		r.Close()
 		if err == nil && sw.wd.focus.At() == sw.seq {
 			sw.parent.fieldPaste(&sw.wd, b)

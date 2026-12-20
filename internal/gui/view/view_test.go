@@ -208,16 +208,27 @@ func TestAKeyActionResolvesItsContextAtTheRootAndNamesTheRoot(t *testing.T) {
 	}
 }
 
-// A remote surface may hold a SecretField (ui.md §5.6): its label is the
-// node's text, and its action the one Enter sends.
-func TestASecretFieldBuildsWithItsLabelAndAction(t *testing.T) {
-	s := surfaceOf(t, a2ui.Remote, `{"id":"root","component":"SecretField","label":"Password","weight":2,`+
-		`"action":{"event":{"name":"ok","context":{"user":{"@path":"/user"}}}}}`, `{"user":"dan"}`)
+// A TextField's node has its label, its value from the data model, its
+// variant and the path that it writes (ui.md §7); a literal value, or one
+// that binds the whole data model, has no path, so the user cannot edit
+// it.
+func TestATextFieldBuildsWithItsLabelValueVariantAndPath(t *testing.T) {
+	s := surfaceOf(t, a2ui.Remote, `{"id":"root","component":"Column","children":["a","b","c"]},`+
+		`{"id":"a","component":"TextField","label":{"@path":"/l"},"value":{"@path":"/pass"},"variant":"obscured","weight":2},`+
+		`{"id":"b","component":"TextField","label":"Name","value":"fixed"},`+
+		`{"id":"c","component":"TextField","label":"All","value":{"@path":"/"}}`, `{"l":"Password","pass":"pw"}`)
 	root, full := Build(s, false)
-	if !full || root == nil || root.Type != "SecretField" || root.Text != "Password" || root.Weight != 2 {
+	if !full || root == nil || len(root.Children) != 3 {
 		t.Fatalf("Build = %+v, %v", root, full)
 	}
-	if a := root.Action; a.Name != "ok" || a.Source != "root" || string(a2ui.AppendValueJSON(nil, a.Context)) != `{"user":"dan"}` || a.Secret != nil {
-		t.Errorf("the action = %+v", a)
+	a, b, c := root.Children[0], root.Children[1], root.Children[2]
+	if a.Type != "TextField" || a.Text != "Password" || a.Value != "pw" || a.Variant != "obscured" || a.Weight != 2 || a.Path.String() != "/pass" {
+		t.Errorf("the obscured field: %+v", a)
+	}
+	if b.Variant != "shortText" || b.Value != "fixed" || b.Path != nil {
+		t.Errorf("the literal field: %+v", b)
+	}
+	if c.Path != nil {
+		t.Errorf("a field over the whole data model has the path %v", c.Path)
 	}
 }

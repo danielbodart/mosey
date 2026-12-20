@@ -28,4 +28,5 @@
 {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","metadata":{"extensions":{"my-ext":1}}}}
 {"version":"1.0","callRendererFunction":{"functionCallId":"c1","callFunction":{"@call":"@index","catalogId":"https://github.com/danielbodart/mosey/catalog/v1"}}}
 {"version":"1.0","callAgentFunction":{"functionCallId":"c1","callFunction":{"@call":"x"}}}
-{"version":"1.0","createSurface":{"surfaceId":"login","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","components":[{"id":"root","component":"SecretField","label":"Password"}]}}
+{"version":"1.0","createSurface":{"surfaceId":"login","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","components":[{"id":"root","component":"TextField","label":"Password"}]}}
+{"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","components":[{"id":"root","component":"TextField","label":"Notes","value":{"@path":"/n"},"variant":"longText"}]}}

@@ -310,7 +310,9 @@ func (st *uiStore) release(u *uiOwner) {
 // owner of its surface, as an action line in the owner's out queue (ui.md
 // §5.4, §6). proto finds the surface by seq and writes the owner's own
 // surfaceId into the line. When the surface was created with
-// sendDataModel true, the line carries its data model as proto holds it.
+// sendDataModel true, the line carries its data model as proto holds it,
+// with the event's edits written: the data model as the renderer holds
+// it [A2UI].
 // at is when proto read the event. It says why the action was dropped,
 // or nil: a surface that has gone, or an owner that has gone or whose
 // queue is full (ui.md §5.5).
@@ -337,7 +339,8 @@ func (st *uiStore) action(a a2ui.ActionEvent, at time.Time) error {
 		// A surface does not change once it is in a state (copy on
 		// write, ui.md §4.4), so its data model may be read after the
 		// lock.
-		data = &x.Data
+		m := a.DataModel(x.Data)
+		data = &m
 	}
 	st.mu.Unlock()
 	if err := u.out.send(a2ui.AppendActionLine(nil, id, a, at, data)); err != nil {

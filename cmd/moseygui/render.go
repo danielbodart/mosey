@@ -5,7 +5,10 @@ import (
 	"image"
 	"image/color"
 	"slices"
+	"strings"
+	"unicode/utf8"
 
+	"gioui.org/f32"
 	"gioui.org/font"
 	"gioui.org/io/event"
 	"gioui.org/io/pointer"
@@ -44,9 +47,7 @@ type renderer struct {
 	// window, whose tree has no Terminal.
 	terminal layout.Widget
 	// press sends a press of a Button (window.pressed).
-	press func(seq uint64, n *uiview.Node)
-	// entry runs f with the value of a SecretField (window.withEntry).
-	entry func(seq, key uint64, f func(e *secret.Entry))
+	press func(d *uiWidgets, seq uint64, n *uiview.Node)
 	// titleBar says that a surface's frame is its window's title bar
 	// (ui.md §13, separate): a drag on it moves the window.
 	titleBar bool
@@ -64,6 +65,9 @@ type renderer struct {
 	// press or a click in this frame, so the press does not move the
 	// focus (ui.md §12). Surfaces do not nest, so one flag is enough.
 	hit bool
+	// inRow says that the node being drawn is a child of a Row, on its
+	// main axis (flex).
+	inRow bool
 }
 
 // placedAt is one Button or surface that a frame drew, and where.
@@ -114,8 +118,8 @@ func (r *renderer) kind(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 		return r.text(gtx, n.Text, n.Variant, r.f.th.TextColour(n.Variant, r.on))
 	case "Button":
 		return r.button(gtx, seq, n)
-	case "SecretField":
-		return r.secretField(gtx, seq, n)
+	case "TextField":
+		return r.textField(gtx, seq, n)
 	case "List":
 		return r.list(gtx, seq, n)
 	case "Terminal":
@@ -129,16 +133,27 @@ func (r *renderer) kind(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 // flex lays out a Row or a Column as Gio's layout.Flex does: the
 // children with no weight first, each at its own size, then those with
 // a weight share what is left by weight. justify shares the space up to
-// the minimum size, as Flex's Spacing does [S13]. A Column puts its
-// children at its start; a Row centres them across, so a caption sits
-// on the line of the text next to it [D: Claude, 2026-12-16]. It is written here, not taken from Flex, so that the renderer
-// knows where each child lands (renderer.placed).
+// the minimum size, as Flex's Spacing does [S13]. A Row that is not
+// itself in a Row fills the width that it has, as A2UI's basic catalog
+// says of a Row, so its justify has space to share; a Row in a Row takes
+// its own size, so that it leaves room for the ones after it [D: Claude,
+// 2026-12-20]. A Column puts its children at its start; a Row centres
+// them across, so a caption sits on the line of the text next to it [D:
+// Claude, 2026-12-16]. It is written here, not taken from Flex, so that
+// the renderer knows where each child lands (renderer.placed).
 func (r *renderer) flex(gtx layout.Context, seq uint64, axis layout.Axis, justify string, kids []*uiview.Node) layout.Dimensions {
 	main := func(p image.Point) int { return axis.Convert(p).X }
 	cross := func(p image.Point) int { return axis.Convert(p).Y }
 	at := func(m, c int) image.Point { return axis.Convert(image.Pt(m, c)) }
 	maxMain, maxCross := main(gtx.Constraints.Max), cross(gtx.Constraints.Max)
 	minMain, minCross := main(gtx.Constraints.Min), cross(gtx.Constraints.Min)
+	if axis == layout.Horizontal && !r.inRow {
+		// A2UI: "Ensure it fills the available width" (Row).
+		minMain = maxMain
+	}
+	inRow := r.inRow
+	r.inRow = axis == layout.Horizontal
+	defer func() { r.inRow = inRow }()
 
 	type laid struct {
 		call       op.CallOp
@@ -355,7 +370,7 @@ func (r *renderer) button(gtx layout.Context, seq uint64, n *uiview.Node) layout
 	}
 	for c.Clicked(gtx) {
 		r.hit = true
-		r.press(seq, n)
+		r.press(r.wd, seq, n)
 	}
 	if c.Pressed() {
 		r.hit = true
@@ -443,8 +458,9 @@ func (r *renderer) button(gtx layout.Context, seq uint64, n *uiview.Node) layout
 		if seq != 0 {
 			p := placedAt{key: k, source: n.ID, rect: image.Rectangle{Max: dims.Size}}
 			// Only the harness reads it, so it is made only with the
-			// key log on.
-			if ctx := n.Action.Context; keylog && ctx.Kind == a2ui.Object && len(ctx.O) > 0 {
+			// key log on. A surface with an obscured TextField logs no
+			// context: it can hold the field's text (ui.md §5.6).
+			if ctx := n.Action.Context; keylog && !d.drawn[seq].obscured && ctx.Kind == a2ui.Object && len(ctx.O) > 0 {
 				p.context = string(a2ui.AppendValueJSON(nil, ctx))
 			}
 			r.placed = append(r.placed, p)
@@ -484,21 +500,26 @@ func (d *uiWidgets) logSurfaceButtons(bs []placedAt) {
 // why not. A press on a Button of the local layout, seq 0, does its
 // local action instead (ui.md §12); only the session's window draws the
 // layout, so only its event loop gets here with seq 0. The surfaces' own
-// windows call it too: for them it uses only the channel and the log.
-func (w *window) pressed(seq uint64, n *uiview.Node) {
+// windows call it too, with their own widget state d: for them it uses
+// only the channel and the log.
+func (w *window) pressed(d *uiWidgets, seq uint64, n *uiview.Node) {
 	if seq == 0 {
 		keylogf("layout press id=%s", n.ID)
 		w.localAction(n.Action.Name, true)
 		return
 	}
-	w.act(seq, n.Action, n.ID, "press")
+	w.act(d, seq, n.Action, n.ID, "press")
 }
 
-// secretField draws a SecretField: a box the width of its place, with a
-// dot for each character, the value while Show shows it, or the label
-// in the empty field (ui.md §5.6 rule 4, §7). A click selects it, so that
-// the keys type into it; the click also gives its surface the focus.
-func (r *renderer) secretField(gtx layout.Context, seq uint64, n *uiview.Node) layout.Dimensions {
+// textField draws a TextField: a box the width of its place with its
+// text, or its label while it is empty (ui.md §7). An obscured one shows
+// a dot for each character, and an eye at its end that shows the text or
+// hides it again (ui.md §5.6). The eye is the renderer's own: it is no
+// node of the surface, no action goes to the owner for it, and the
+// owner can neither press it nor hide it. A click on the field selects
+// it, so that the keys type into it; the click also gives its surface the
+// focus.
+func (r *renderer) textField(gtx layout.Context, seq uint64, n *uiview.Node) layout.Dimensions {
 	k := nodeKey{seq, n.Key}
 	d := r.wd
 	d.used[k] = true
@@ -510,15 +531,28 @@ func (r *renderer) secretField(gtx layout.Context, seq uint64, n *uiview.Node) l
 	for c.Clicked(gtx) {
 		d.setSelection(seq, d.parts(seq), uiview.Selection{Key: n.Key, Set: true})
 	}
-	var shown string
-	empty := true
-	if r.entry != nil {
-		r.entry(seq, n.Key, func(e *secret.Entry) { shown, empty = e.Visible(), e.Len() == 0 })
+	obscure := n.Variant == "obscured"
+	var eye *widget.Clickable
+	if obscure {
+		if eye, ok = d.eyes[k]; !ok {
+			eye = new(widget.Clickable)
+			d.eyes[k] = eye
+		}
+		for eye.Clicked(gtx) {
+			// A press on the eye is no press on a Button of the
+			// surface, but it keeps the focus where it is.
+			r.hit = true
+			d.revealed[k] = !d.revealed[k]
+			keylogf("surface field id=%d source=%s shown=%t", seq, n.ID, d.revealed[k])
+		}
 	}
 	th := r.f.th
-	colour := th.TextColour("body", nil)
-	if empty {
+	shown, colour := n.Value, th.TextColour("body", nil)
+	switch {
+	case n.Value == "":
 		shown, colour = n.Text, th.TextColour("caption", nil)
+	case obscure && !d.revealed[k]:
+		shown = strings.Repeat(secret.Dot, utf8.RuneCountInString(n.Value))
 	}
 	selected := seq != 0 && d.selected(seq, n.Key)
 	pad := float32(th.Pad)
@@ -526,33 +560,82 @@ func (r *renderer) secretField(gtx layout.Context, seq uint64, n *uiview.Node) l
 	return r.inset(gtx, func(gtx layout.Context) layout.Dimensions {
 		// The field takes the width of its place, as a row does.
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
-		return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			sx, ty := gtx.Dp(side), gtx.Dp(top)
+		sx, ty := gtx.Dp(side), gtx.Dp(top)
+		ts := th.Text("body")
+		f := r.mono
+		f.Weight = font.Weight(ts.Weight - 400)
+		size := unit.Sp(ts.SizeSp(gtx.Metric.PxPerSp))
+		// The eye is a square of the line's height at the field's end.
+		line := gtx.Sp(size) * 3 / 2
+		eyeW := 0
+		if obscure {
+			eyeW = line + sx
+		}
+		dims := c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			g := gtx
-			g.Constraints.Max = image.Pt(max(gtx.Constraints.Max.X-2*sx, 0), max(gtx.Constraints.Max.Y-2*ty, 0))
+			g.Constraints.Max = image.Pt(max(gtx.Constraints.Max.X-2*sx-eyeW, 0), max(gtx.Constraints.Max.Y-2*ty, 0))
 			g.Constraints.Min = image.Point{}
-			ts := th.Text("body")
 			m := op.Record(gtx.Ops)
 			cm := op.Record(gtx.Ops)
 			paint.ColorOp{Color: colour}.Add(gtx.Ops)
 			material := cm.Stop()
-			f := r.mono
-			f.Weight = font.Weight(ts.Weight - 400)
-			dims := widget.Label{MaxLines: 1}.Layout(g, r.shaper, f, unit.Sp(ts.SizeSp(gtx.Metric.PxPerSp)), shown, material)
+			ld := widget.Label{MaxLines: 1}.Layout(g, r.shaper, f, size, shown, material)
 			label := m.Stop()
-			size := gtx.Constraints.Constrain(image.Pt(gtx.Constraints.Max.X, dims.Size.Y+2*ty))
-			rect := image.Rectangle{Max: size}
+			sz := gtx.Constraints.Constrain(image.Pt(gtx.Constraints.Max.X, max(ld.Size.Y, line)+2*ty))
+			rect := image.Rectangle{Max: sz}
 			rr := gtx.Dp(unit.Dp(float32(th.ButtonRadius)))
 			edgeLine(gtx, rect, rr, gtx.Dp(unit.Dp(float32(th.Edge))), r.flat(th.Outline))
 			if selected {
 				edgeLine(gtx, rect, rr, gtx.Dp(unit.Dp(float32(th.Ring))), th.Focus)
 			}
-			t := op.Offset(image.Pt(sx, ty)).Push(gtx.Ops)
+			t := op.Offset(image.Pt(sx, (sz.Y-ld.Size.Y)/2)).Push(gtx.Ops)
 			label.Add(gtx.Ops)
 			t.Pop()
-			return layout.Dimensions{Size: size}
+			return layout.Dimensions{Size: sz}
 		})
+		if obscure {
+			at := image.Pt(max(dims.Size.X-sx-line, 0), (dims.Size.Y-line)/2)
+			t := op.Offset(at).Push(gtx.Ops)
+			g := gtx
+			g.Constraints = layout.Exact(image.Pt(line, line))
+			eye.Layout(g, func(gtx layout.Context) layout.Dimensions {
+				drawEye(gtx, line, d.revealed[k], th.TextColour("caption", nil))
+				return layout.Dimensions{Size: image.Pt(line, line)}
+			})
+			t.Pop()
+			p := placedAt{key: nodeKey{seq, n.Key}, source: n.ID + ".eye", rect: image.Rectangle{Min: at, Max: at.Add(image.Pt(line, line))}}
+			if seq != 0 {
+				r.placed = append(r.placed, p)
+			}
+		}
+		return dims
 	})
+}
+
+// drawEye draws the eye of an obscured TextField in a square of side
+// size: an open eye while the text is hidden, the press that shows it,
+// and the eye struck through while the text shows [D: Claude,
+// 2026-12-20: the icon of the desktops' own password fields].
+func drawEye(gtx layout.Context, size int, struck bool, c color.NRGBA) {
+	s := float32(size)
+	w := max(s/12, 1)
+	var p clip.Path
+	p.Begin(gtx.Ops)
+	p.MoveTo(f32.Pt(s*0.1, s*0.5))
+	p.QuadTo(f32.Pt(s*0.5, s*0.1), f32.Pt(s*0.9, s*0.5))
+	p.QuadTo(f32.Pt(s*0.5, s*0.9), f32.Pt(s*0.1, s*0.5))
+	p.Close()
+	paint.FillShape(gtx.Ops, c, clip.Stroke{Path: p.End(), Width: w}.Op())
+	r := int(s * 0.12)
+	mid := size / 2
+	paint.FillShape(gtx.Ops, c, clip.Ellipse{Min: image.Pt(mid-r, mid-r), Max: image.Pt(mid+r, mid+r)}.Op(gtx.Ops))
+	if struck {
+		var l clip.Path
+		l.Begin(gtx.Ops)
+		l.MoveTo(f32.Pt(s*0.15, s*0.85))
+		l.LineTo(f32.Pt(s*0.85, s*0.15))
+		paint.FillShape(gtx.Ops, c, clip.Stroke{Path: l.End(), Width: w}.Op())
+	}
 }
 
 // act sends the action ev of the surface seq, from a press on its
@@ -560,13 +643,19 @@ func (r *renderer) secretField(gtx layout.Context, seq uint64, n *uiview.Node) l
 // goes: a local surface acts on it here, and a remote one's goes to its
 // owner (ui.md §6, §7.1, §7.4, §12). A key's action goes where a press
 // goes, so a local surface's keys answer it as its buttons do.
-func (w *window) act(seq uint64, ev a2ui.ActionEvent, source, how string) {
-	// A SecretField's value goes only to the client's channel, whose pump
-	// zeroes it; on every other way it is zeroed here (ui.md §5.6).
+//
+// d is the widget state of the window of the press: its copy of the data
+// model gives the press its mark and its edits (pressOf).
+func (w *window) act(d *uiWidgets, seq uint64, ev a2ui.ActionEvent, source, how string) {
+	ev = d.pressOf(seq, ev)
+	// A press of a surface with an obscured TextField goes only to the
+	// client's channel, whose pump zeroes it; on every other way it is
+	// zeroed here, after a local surface took what it needs (ui.md
+	// §5.6).
 	sent := false
 	defer func() {
 		if !sent {
-			ev.Secret.Wipe()
+			ev.Wipe()
 		}
 	}()
 	// The renderer sends no action that breaks a bound of ui.md §6, and

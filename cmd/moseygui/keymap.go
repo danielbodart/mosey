@@ -84,8 +84,8 @@ func (w *window) routeKey(e key.Event) bool {
 	d, a := lay.Route(k, focused, true, step.Taken)
 	switch {
 	case d == uilayout.ToLocal && a.Name == uilayout.ActPaste && w.uiDraw.selectedField(focused) != nil:
-		// A paste goes into the SecretField that the keys type into
-		// (ui.md §5.6 rule 4): clipboardWork reads the clipboard.
+		// A paste goes into the TextField that the keys type into
+		// (ui.md §5.6): clipboardWork reads the clipboard.
 		if !w.eaten[e.Name] {
 			w.pasting.readClipboard, w.pasting.toField = true, true
 		}
@@ -105,7 +105,7 @@ func (w *window) routeKey(e key.Event) bool {
 		return true
 	case uilayout.ToSurface:
 		if !w.eaten[e.Name] {
-			w.keyAction(focused, a)
+			w.keyAction(&w.uiDraw.uiWidgets, focused, a)
 		}
 		return true
 	}
@@ -114,11 +114,12 @@ func (w *window) routeKey(e key.Event) bool {
 
 // keyAction sends the action a that a key of the surface s gives, as a
 // Button's press goes (window.act): once for each press, not for each
-// repeat, and never one that breaks a bound of ui.md §6. A local
-// surface, such as the copy question, acts on it here. The key itself is
-// not logged.
-func (w *window) keyAction(s *a2ui.Surface, a a2ui.Action) {
-	w.act(s.Seq, uiview.KeyAction(s, a), uiview.KeySource, "key")
+// repeat, and never one that breaks a bound of ui.md §6. s is the window
+// d's copy (drawnSurface), so the context carries what the user typed. A
+// local surface, such as the copy question, acts on it here. The key
+// itself is not logged.
+func (w *window) keyAction(d *uiWidgets, s *a2ui.Surface, a a2ui.Action) {
+	w.act(d, s.Seq, uiview.KeyAction(s, a), uiview.KeySource, "key")
 }
 
 // localAction does the local action name (ui.md §12), from a key of the

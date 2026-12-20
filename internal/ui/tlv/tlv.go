@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"unicode/utf8"
+	"unsafe"
 )
 
 // The bounds of a value (ui.md §15). Each is a [choice] from spike S13,
@@ -101,10 +102,20 @@ func AppendCritical(b, critical []byte) []byte { return AppendBytes(b, critical)
 type Reader struct {
 	b   []byte
 	err error
+	// alias says that each string read shares b (NewAliasReader).
+	alias bool
 }
 
 // NewReader reads b. It keeps b and does not copy it.
 func NewReader(b []byte) *Reader { return &Reader{b: b} }
+
+// NewAliasReader reads b as NewReader does, but each string that it reads
+// shares b and is not a copy. So a caller that zeroes b zeroes those
+// strings too: the UI event stream reads an action event so, because
+// its body may hold the value of an obscured TextField (ui.md §5.6). The
+// caller does not change b while it uses a string that it read, except
+// to zero b when no one reads them again.
+func NewAliasReader(b []byte) *Reader { return &Reader{b: b, alias: true} }
 
 // Err is the first error, or nil.
 func (r *Reader) Err() error { return r.err }
@@ -235,6 +246,9 @@ func (r *Reader) Str(max int) string {
 		r.malformed("a string that is not UTF-8")
 		return ""
 	}
+	if r.alias && len(p) > 0 {
+		return unsafe.String(&p[0], len(p))
+	}
 	return string(p)
 }
 
@@ -270,7 +284,7 @@ func (r *Reader) Record() *Reader {
 	if r.err != nil {
 		return &Reader{err: r.err}
 	}
-	return &Reader{b: r.take(n)}
+	return &Reader{b: r.take(n), alias: r.alias}
 }
 
 // KindRecord reads one record of a UI diff: a kind byte, then a record

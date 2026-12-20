@@ -84,7 +84,7 @@ func newUIOwner(c io.ReadWriteCloser, l uiListener, host string) *uiOwner {
 
 // Write queues one whole line for the connection's writer (ui.md §5.4).
 // It queues a copy: an io.Writer keeps no part of b and does not change
-// it, and the queue zeroes each line it writes (§5.6 rule 3).
+// it, and the queue zeroes each line it writes (§5.6).
 func (u *uiOwner) Write(b []byte) (int, error) {
 	if err := u.out.send(bytes.Clone(b)); err != nil {
 		return 0, err
@@ -254,9 +254,10 @@ func readActions(stream *a2ui.Events, read uint64, act func(a2ui.ActionEvent)) (
 		}
 		act(ev.Action)
 	}
-	// proto consumed them: each secret is in its owner's out queue, and
-	// no SSP state keeps one (ui.md §5.6 rule 3). Every clone of the
-	// stream shares the bodies.
+	// proto consumed them: each marked event is in its owner's out
+	// queue, and no SSP state keeps its body (ui.md §5.6). Every clone of
+	// the stream shares the bodies, and the strings of each event share
+	// its body, so this zeroes them too.
 	stream.WipeSecrets(stream.Len())
 	return stream.Len(), nil
 }

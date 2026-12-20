@@ -87,8 +87,8 @@ func (w *window) input(gtx layout.Context, tag *int) {
 			return
 		}
 		if _, text := ev.(key.EditEvent); text && w.uiDraw.focus.At() != uilayout.NoSurface {
-			// Text for a surface may be for a SecretField: its type
-			// only (ui.md §5.6).
+			// Text for a surface may be for an obscured TextField: its
+			// type only (ui.md §5.6).
 			keylogf("%T", ev)
 		} else {
 			keylogf("%T %+v", ev, ev)
@@ -97,8 +97,8 @@ func (w *window) input(gtx layout.Context, tag *int) {
 		case key.EditEvent:
 			// Any key starts the cursor's blink again (§3.6).
 			w.activity()
-			// A SecretField that the keys type into takes the text
-			// (ui.md §5.6); it is not logged.
+			// A TextField that the keys type into takes the text
+			// (ui.md §12); it is not logged.
 			if w.fieldText(&w.uiDraw.uiWidgets, e.Text) {
 				continue
 			}
@@ -157,7 +157,7 @@ func (w *window) surfaceKeyEvent(e key.Event) bool {
 		return false
 	}
 	if e.State == key.Press && w.uiDraw.selectedField(w.focusedSurface(&w.uiDraw.uiWidgets)) == nil {
-		// A key of a SecretField's text comes again as text
+		// A key of a TextField's text comes again as text
 		// (fieldText); only a key that no field takes is logged.
 		w.surfaceKey()
 	}
@@ -165,7 +165,7 @@ func (w *window) surfaceKeyEvent(e key.Event) bool {
 }
 
 // surfaceKey drops a key when a surface has the focus, logs it, and says
-// so. Only a SecretField takes text (fieldText), so the surface takes no
+// so. Only a TextField takes text (fieldText), so the surface takes no
 // other key, and the terminal gets none without the focus (ui.md §12).
 // The key itself is not logged: it may be a password.
 func (w *window) surfaceKey() bool {

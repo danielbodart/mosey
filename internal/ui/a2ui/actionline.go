@@ -21,11 +21,6 @@ const TypeAction = "action"
 // prefix (ui.md §5.2).
 const ExtDataModel = "mosey_dataModel"
 
-// ExtSecret is the member of action.metadata.extensions that carries a
-// SecretField's value, as a JSON string (ui.md §5.4, §5.6) [D: Claude,
-// 2026-12-19: A2UI's place for an extension, beside mosey_dataModel].
-const ExtSecret = "mosey_secret"
-
 // timestampLayout is RFC 3339 with milliseconds (ui.md §5.4) [RFC 3339].
 // A2UI asks for a date-time [A2UI renderer_to_agent.json].
 const timestampLayout = "2006-01-02T15:04:05.000Z07:00"
@@ -38,18 +33,26 @@ const timestampLayout = "2006-01-02T15:04:05.000Z07:00"
 //
 // surfaceID is the owner's own id for the surface, which proto found by
 // the event's seq (ui.md §6). at is when proto read the event, written in
-// UTC. data is the surface's data model as proto holds it, or nil when
-// the surface was not created with sendDataModel true. A SecretField's
-// action also carries its secret, in mosey_secret. With neither, the line
-// has no metadata.
+// UTC. data is the data model to send, a.DataModel of the surface's, or
+// nil when the surface was not created with sendDataModel true; with
+// none, the line has no metadata.
 //
 // The line is bounded [derived]: the data model is part of a surface of
-// at most MaxSurface bytes of TLV, and the context is part of an event of
-// at most MaxKeyEvent bytes, its secret included. Compact JSON is at most about 6 bytes for one
-// TLV byte (ui.md §15, MaxUILine), so the line is at most about 6 ×
-// (MaxSurface + MaxKeyEvent) = 122,880 bytes plus the envelope, under
-// half of the server's MaxOutQueue (ui.md §5.4).
+// at most MaxSurface bytes of TLV, with the event's edits, and the
+// context is part of an event of at most MaxKeyEvent bytes. Compact JSON
+// is at most about 6 bytes for one TLV byte (ui.md §15, MaxUILine), so
+// the line is at most about 6 × (MaxSurface + MaxKeyEvent) = 122,880
+// bytes plus the envelope, under half of the server's MaxOutQueue (ui.md
+// §5.4).
+//
+// For a marked event (ActionEvent.Secret) the room for the longest line
+// comes first, so no growth leaves part of an obscured TextField's value
+// in an old array that nobody zeroes; the caller zeroes the line once it
+// is written (ui.md §5.6).
 func AppendActionLine(b []byte, surfaceID string, a ActionEvent, at time.Time, data *Value) []byte {
+	if a.Secret {
+		b = slices.Grow(b, maxActionLine)
+	}
 	b = append(b, `{"version":"`+uisock.Version+`","`+TypeAction+`":{"name":`...)
 	b = appendString(b, a.Name)
 	b = append(b, `,"surfaceId":`...)
@@ -66,26 +69,40 @@ func AppendActionLine(b []byte, surfaceID string, a ActionEvent, at time.Time, d
 		ctx = emptyObject()
 	}
 	b = appendValue(b, ctx)
-	if data != nil || a.Secret != nil {
-		b = append(b, `,"metadata":{"extensions":{`...)
-		if data != nil {
-			b = append(b, `"`+ExtDataModel+`":`...)
-			b = appendValue(b, *data)
-		}
-		if a.Secret != nil {
-			if data != nil {
-				b = append(b, ',')
-			}
-			// Escaped from the bytes, never through a Go string (ui.md
-			// §5.6); the caller zeroes the line once it is written. The
-			// room for the worst case (6 bytes for each, \u00XX) comes
-			// first, so no growth leaves part of the secret in an old
-			// array that nobody zeroes.
-			b = slices.Grow(b, len(`"`+ExtSecret+`":""}}}}`)+6*len(a.Secret)+1)
-			b = append(b, `"`+ExtSecret+`":`...)
-			b = appendString(b, []byte(a.Secret))
-		}
+	if data != nil {
+		b = append(b, `,"metadata":{"extensions":{"`+ExtDataModel+`":`...)
+		b = appendValue(b, *data)
 		b = append(b, "}}"...)
 	}
 	return append(b, "}}\n"...)
+}
+
+// maxActionLine is room for the longest action line [derived]: 8 bytes
+// of JSON for each byte of the TLV of a surface and an event, which is
+// more than the 6 of ui.md §15, and 1 KiB for the envelope, whose ids
+// are each at most MaxID bytes and 6 bytes of JSON for each.
+const maxActionLine = 8*(MaxSurface+MaxKeyEvent) + 1024
+
+// DataModel is the data model that the action line carries for a
+// surface with sendDataModel (ui.md §5.4): data, the surface's data model
+// as proto holds it, with a's edits written in order, as the renderer
+// holds it [A2UI: the renderer sends its own data model]. An edit that
+// Set refuses, such as a path through a string, is skipped. If the result
+// breaks the value rules of ui.md §4.2, the line carries data as it is
+// [D: Claude, 2026-12-20: proto never sends what its own checks refuse].
+func (a ActionEvent) DataModel(data Value) Value {
+	d := data
+	for _, e := range a.Edits {
+		p, err := ParsePointer(e.Path)
+		if err != nil || len(p) == 0 {
+			continue
+		}
+		if nd, err := Set(d, p, e.Value); err == nil && nd.Kind == Object {
+			d = nd
+		}
+	}
+	if len(a.Edits) == 0 || d.Check() != nil {
+		return data
+	}
+	return d
 }

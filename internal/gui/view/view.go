@@ -33,11 +33,19 @@ type Node struct {
 	// it. A template makes one node for each row from one component, so
 	// the key holds the row's index on each level, not only the id.
 	Key uint64
-	// Text is a Text's text, resolved.
+	// Text is a Text's text, or a TextField's label, resolved.
 	Text string
-	// Variant is a Text's or a Button's variant; Justify is a Row's or a
-	// Column's; Frame is a Surfaces's. Each is the catalog's default when
-	// the component has none.
+	// Value is a TextField's value, resolved from the data model that
+	// this tree was built from: the renderer's copy, with what the user
+	// typed (A2UI's two-way binding, ui.md §7).
+	Value string
+	// Path is where a TextField writes what the user types: the absolute
+	// pointer that its value binds, or nil when the value is a literal or
+	// binds the whole data model, which the user cannot edit.
+	Path a2ui.Pointer
+	// Variant is a Text's, a Button's or a TextField's variant; Justify is
+	// a Row's or a Column's; Frame is a Surfaces's. Each is the catalog's
+	// default when the component has none.
 	Variant, Justify, Frame string
 	// Group is a Surfaces's group: "" is the default place.
 	Group string
@@ -118,12 +126,14 @@ func (b *builder) node(id string, scope a2ui.Pointer, parent uint64) *Node {
 		if p, ok := prop(c, "action"); ok {
 			n.Action = b.action(id, p.Action, scope)
 		}
-	case "SecretField":
-		// The label is the text in the empty field; the value is never
-		// in the tree (ui.md §5.6): moseygui keeps it in a secret.Entry.
+	case "TextField":
 		n.Text = b.text(c, "label", scope)
-		if p, ok := prop(c, "action"); ok {
-			n.Action = b.action(id, p.Action, scope)
+		n.Value = b.text(c, "value", scope)
+		n.Variant = b.enum(c, "variant")
+		if p, ok := prop(c, "value"); ok && p.Dyn.Bound {
+			if path, err := a2ui.ResolvePath(scope, p.Dyn.Path); err == nil && len(path) > 0 {
+				n.Path = path
+			}
 		}
 	case "Surfaces":
 		if p, ok := prop(c, "group"); ok {

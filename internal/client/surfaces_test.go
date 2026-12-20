@@ -227,30 +227,35 @@ func TestTheTerminalClientNeverOffersUI(t *testing.T) {
 	}
 }
 
-// ui.md §5.6 rule 2: the press's own secret is zeroed once the stream
-// holds it, and the stream's copy once the server acknowledges it, in
+// ui.md §5.6: a marked press's own array is zeroed once the stream holds
+// the event, and the stream's body once the server acknowledges it, in
 // every SSP state that the endpoint keeps.
-func TestTheClientKeepsNoSecretPastTheAck(t *testing.T) {
+func TestTheClientKeepsNoMarkedEventPastTheAck(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ep := newFakeUI()
 		paint := &fakeSurfaces{actions: make(chan a2ui.ActionEvent, 1)}
 		runUI(t, ep, paint, make(chan struct{}))
-		secret := a2ui.Secret("hunter2")
-		paint.actions <- a2ui.ActionEvent{Seq: 1, Name: "ok", Source: "field", Context: a2ui.ObjectOf(), Secret: secret}
+		field := []byte("hunter2")
+		press := a2ui.ActionEvent{Seq: 1, Name: "ok", Source: "ok", Secret: true,
+			Context: a2ui.ObjectOf(a2ui.M("pass", a2ui.SharedString(field)))}.Detach()
+		paint.actions <- press
 		synctest.Wait()
-		if !bytes.Equal(secret, make([]byte, 7)) {
-			t.Errorf("the press keeps its secret: %q", []byte(secret))
+		if v := press.Context.O[0].V.S; v != string(make([]byte, 7)) {
+			t.Errorf("the press keeps its value: %q", v)
+		}
+		if string(field) != "hunter2" {
+			t.Error("the pump zeroed the renderer's field, not the press's own copy")
 		}
 		ep.mu.Lock()
 		set := ep.set
 		ep.mu.Unlock()
 		if !bytes.Contains(set.Diff(a2ui.NewEvents()), []byte("hunter2")) {
-			t.Fatal("the stream does not send the secret")
+			t.Fatal("the stream does not send the value")
 		}
 		ep.ackAll()
 		synctest.Wait()
 		if bytes.Contains(set.Diff(a2ui.NewEvents()), []byte("hunter2")) {
-			t.Error("a state keeps the secret after the ack")
+			t.Error("a state keeps the value after the ack")
 		}
 	})
 }

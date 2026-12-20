@@ -32,11 +32,12 @@ const (
 	MaxKeys = 16
 	// MaxSurfaces bounds the surfaces of one session [choice: S13].
 	MaxSurfaces = 64
-	// MaxSecret bounds one SecretField value, which the action event
-	// carries (ui.md §5.6, §15) [choice: far longer than a passphrase
-	// that a person types; with the rest of an action event it stays
-	// under MaxKeyEvent].
-	MaxSecret = 1024
+	// MaxFieldText bounds the text that the renderer lets the user type
+	// into one TextField (ui.md §7) [choice: far longer than a passphrase
+	// that a person types]. A press carries the value in its context and,
+	// with sendDataModel, in its edits too, so two of them and the rest
+	// of an action event stay under MaxKeyEvent.
+	MaxFieldText = 1024
 	// MaxSurface bounds one surface's create record body, so that one
 	// surface fits in one SSP burst [G20 (3)] (ui.md §4.3): a surface of
 	// this size went in 14 fragments of 16 [M]. Surface.Size gives the
@@ -133,8 +134,8 @@ const (
 // needs a component (G20, reason). Column, Row, Text and Button follow
 // A2UI's basic catalog; List takes the hosts and the sessions lists of
 // stage one (ui.md §7.1); Terminal and Surfaces are for the local layout
-// only. SecretField takes a secret for the owner, local or remote, by the
-// rules of ui.md §5.6; it joined inside catalog v1 [D: Dan, 2026-12-19].
+// only. TextField is A2UI's basic catalog's TextField, with the variants
+// shortText and obscured, inside catalog v1 [D: Dan, 2026-12-20].
 var Catalog = []ComponentDef{
 	{Name: "Column", Code: 1, Doc: "Children from top to bottom.", Props: []PropDef{
 		{Name: "children", Index: 1, Kind: KChildren, Critical: true, Doc: docChildren},
@@ -164,13 +165,16 @@ var Catalog = []ComponentDef{
 		{Name: "group", Index: 1, Kind: KGroup, Critical: true, Doc: "The group that this place shows; \"\" is the default place."},
 		{Name: "frame", Index: 2, Kind: KEnum, Enum: []string{"bar", "line"}, Doc: "The shape of the frames: two lines, or one."},
 		{Name: "weight", Index: 3, Kind: KNumber, Doc: docWeight}}},
-	{Name: "SecretField", Code: 8, Doc: "A one-line field for a secret, such as a password, for this surface's owner. " +
-		"It shows dots; copy and cut do nothing. Enter in the field sends its action, " +
-		"with the value in action.metadata.extensions.mosey_secret, to this surface's owner only. " +
-		"The value is never in the data model, and no Button sends it.", Props: []PropDef{
-		{Name: "action", Index: 1, Kind: KAction, Critical: true, Doc: "What Enter in the field does: an event to the surface's owner, with the value. " + docAction},
-		{Name: "label", Index: 2, Kind: KString, Doc: "The text in the empty field."},
-		{Name: "weight", Index: 3, Kind: KNumber, Doc: docWeight}}},
+	{Name: "TextField", Code: 8, Doc: "A one-line field for text input. As the user types, the renderer writes the text " +
+		"to its own copy of the data model at the path that value binds (A2UI's two-way binding). " +
+		"A Button's action context binds that path to send the text; with sendDataModel, the data model carries it too. " +
+		"Enter in the field does nothing by itself: bind Enter in mosey_keys to submit.", Props: []PropDef{
+		{Name: "label", Index: 1, Kind: KString, Critical: true, Doc: "The text label for the input field."},
+		{Name: "value", Index: 2, Kind: KString, Critical: true, Doc: "The value of the text field: bind it to a path, such as {\"@path\": \"/name\"}."},
+		{Name: "variant", Index: 3, Kind: KEnum, Enum: []string{"shortText", "obscured"},
+			Doc: "shortText: one line. obscured: one line that shows a dot for each character, for a password; copy and cut do nothing. " +
+				"longText and number are not in catalog v1."},
+		{Name: "weight", Index: 4, Kind: KNumber, Doc: docWeight}}},
 }
 
 var justify = []string{"start", "center", "end", "spaceBetween"}
