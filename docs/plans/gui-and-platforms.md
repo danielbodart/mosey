@@ -144,8 +144,8 @@ on the same host.
   edge, centred on the bar's height. The window reads GNOME's
   `button-layout` from the XDG settings portal, and follows its
   changes. Without a portal it uses GNOME's default, `appmenu:close`:
-  only a close button, on the right. `MOSEYGUI_BUTTONS` sets the layout
-  for the harness. The harness checks the default, and clicks each of
+  only a close button, on the right. The driver's `buttons` command sets
+  the layout for the harness (docs/spec/driver.md). The harness checks the default, and clicks each of
   the three buttons where the key log puts them.
 - **Program status (OSC 7501), 2026-12-05.** Dan: "do moseygui". The
   aim is herdr's: "never hunt for the stuck one". The user can see from
@@ -479,6 +479,19 @@ on the same host.
   Wayland app ID to `moseygui`, so GNOME matches the window to the file.
   The Nix package installs both, and `programs.mosey.gui.enable` puts the
   package on a NixOS machine.
+- **The driver, 2026-12-23** [D: Dan, 2026-12-20]. Dan: "instead of
+  thinking about this as a test feature … think about this as a driver
+  feature … I could actually imagine using it with an agent to drive
+  this interface". `MOSEYGUI_DRIVER=1` opens a Unix socket of the user's
+  uid. A program reads the view tree, the terminal's rows, the event
+  log and a screenshot, and types, presses keys, presses components,
+  clicks and scrolls. `moseygui -driver` is its shell client. It is in
+  the release binary and off by default. When it is on, any process of
+  the user's uid has the user's authority in moseygui
+  (`threat-model.md` §4.18). The spec is `docs/spec/driver.md`. The
+  harness reads each window through it in place of the earlier test
+  variables, and keeps `wtype`, `wl-copy` and `HARNESS_POINTER` for
+  Wayland's own focus, clipboard and pointer.
 
 ### 3.7 Deferred
 
@@ -493,6 +506,7 @@ on the same host.
 | galley's questions as approval surfaces: stage two of G20 (`galley-surfaces.md`), with one agent that has access to both mosey and galley. | after stage one of G20 |
 | A glide stops when the fingers rest on the touchpad, as in GTK's hold gesture (Dan, 2026-12-02). It needs the pointer-gestures protocol's hold events in the Gio fork. Until then a glide stops on a new scroll, a key, a press or a move of the pointer (§3.2). | later |
 | A `linux/arm` (32-bit ARM) server, for example on an OpenWrt router. Dan's gateway is the test device: OpenWrt 25.12.6, kernel 6.12, ARMv7 (GOARM=7), 494 MB, seccomp but no Landlock (measured 2026-12-02). `mosey` already builds for `linux/arm`. The work: an amendment to D10, a seccomp policy for arm (`gensysnum.go`, the audit architecture, the 32-bit syscall names such as `mmap2` and `fcntl64`), lengths from the wire bounded for a 32-bit `int`, and a test on the device, because CI has no 32-bit ARM runner. Without Landlock the server continues with seccomp alone (`server.md` §6.1). Dan, 2026-12-03: small use for him (a hop when the desktop and the server do not respond), but other people may value it. | when a user asks |
+| AT-SPI accessibility: moseygui gives screen readers its windows over D-Bus. The driver's tree (`driver.md` §5) already holds the roles, names, states and extents, from A2UI's `accessibility` attributes. It needs a D-Bus library: ask Dan before it lands. | later, a separate item |
 | Font and colour choice, and a configuration file | later |
 | Link schemes other than http and https | later, as other terminals allow them (G15) |
 | Images (sixel, kitty graphics) | later |

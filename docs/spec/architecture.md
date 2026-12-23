@@ -138,6 +138,7 @@ gui/hosts                       (gui/frame, hostlist, sshconfig, ui/a2ui, ui/hop
 gui/consent                     (gui/frame, ui/a2ui, ui/hop) -- the copy question of D7 as a local surface, when moseygui has no terminal (ui.md §7.4)
 gui/secret                      ()              -- the text of a TextField: bounded, valid UTF-8, a []byte that it zeroes (ui.md §5.6)
 gui/passphrase                  (gui/frame, ui/a2ui, ui/hop) -- the passphrase question as a local surface with an obscured TextField, when moseygui has no terminal (ui.md §7.5)
+gui/driver                      (ipc, ui/a2ui, userenv) -- moseygui's driver: the request grammar, the event log, the socket, the tree's types and the client `moseygui -driver` (driver.md)
 cmd/mosey                       (app)           -- the only reader of os.Args and os.Environ, with cmd/moseygui
 e2e                             (everything; tests only)
 ```

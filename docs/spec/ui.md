@@ -53,6 +53,8 @@ Other documents give the adjacent parts:
   are written again here and in clean code.
 - `docs/spikes/s14-key-echo/FINDINGS.md`: spike S14, which measured
   key-echo latency with a GUI surface (§3.9).
+- `driver.md`: moseygui's driver, a socket through which a program of
+  the user reads the windows and acts on them as the user does.
 - `docs/plans/galley-surfaces.md`: stage two, in which galley shows its
   questions as surfaces. Stage one (this document) has no galley change.
 

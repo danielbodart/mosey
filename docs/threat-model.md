@@ -1260,6 +1260,39 @@ an obscured field (`ui.md` §5.6). Changed 2026-12-20 [D: Dan,
   buffer until the memory is used again. This is the same as for a
   password typed into the terminal (A2).
 
+### 4.18 The moseygui driver — T12, T13
+
+*Added 2026-12-23 [D: Dan, 2026-12-20, option (a)]: the driver
+(`docs/spec/driver.md`) lets a program read and drive moseygui.*
+
+- **Turning the driver on gives any process of the user's uid full
+  authority in moseygui.** Such a process can read every window, type
+  into the terminal and every field, and press every button. That
+  includes Yes on the copy question (D7) and OK on the passphrase
+  question. T12 is out of scope, but the rule "mosey must not make it
+  worse" (§2) does not hold while the driver is on: a same-uid process
+  that cannot reach the terminal otherwise can then type into it. This
+  is the purpose of the driver, and the user chooses it.
+- **Off by default.** `MOSEYGUI_DRIVER=1` turns it on for one moseygui.
+  With the driver off, moseygui makes no socket and keeps no event.
+- **Only the same uid.** The socket is in the runtime directory, in a
+  directory of mode 0700, with mode 0600. moseygui refuses a directory
+  that another uid owns or that has a group or other bit. It reads the
+  peer's uid from the kernel, and refuses a connection when it cannot.
+  T13 cannot connect.
+- **No more than the user.** Each act calls the handler that a real key
+  or click reaches. The driver adds no action that the user does not
+  have.
+- **An obscured value stays hidden from the driver.** The tree shows
+  dots, also when the eye is open. A screenshot is refused while an
+  eye is open. The event log never holds the value. A driver can still
+  type a value of its own and send it.
+- **Hostile input.** The request parser checks each line in full before
+  it acts, with bounds on every length and number. `FuzzRequest`
+  checks that a refused line acts on nothing. The text that `type`
+  sends passes as Go strings, as Gio gives a typed key (§4.17, "What the
+  rules do not cover").
+
 ## 5. Accepted residual risks
 
 Each risk is a deliberate trade, with the reason and the evidence. Revisit
@@ -1285,6 +1318,7 @@ one only with Dan.
 | **R16** | **Fuzzing so far is minutes, not hours** (S1: 38.5 min across targets; S2: 15–20 min per target) | all | Spikes, not production | Every parser that an attacker can reach has a target. Each runs for minutes locally before it lands, and 10 s in CI. Continuous fuzzing before 1.0 (PLAN §6.5) |
 | **R17** | **A proto that dies ends the session**: resume brings back a client that went away, not a proto that crashed, so the shell is hung up | T7, bugs | To start proto again on the same pty is a later slice (`server.md` §5.4) | When proto exits, the spawner hangs up the pty, so no shell is left running that nobody can reach |
 | **R19** | **The far host can use the forwarded agent** while a client with the agent is attached. Any program that runs as the user there (or root) can ask for signatures, and can learn the public keys | T5, A1's holder | That is what agent forwarding is, under `ssh -A` too. D25 forwards only when the user's ssh config or `-A` says so | Off by default, as in ssh. Agents that judge requests do so as under `ssh -A`: confirmation (`ssh-add -c`), destination constraints (`ssh-add -h`, which the replayed bind makes work [S3 E8]), any question that the agent asks the user. A detach ends every agent channel. A session started without the agent has no socket. The lengths of agent requests are padded as SSP's are (R1's rule), not hidden |
+| **R20** | **The moseygui driver, when on, gives any same-uid process the user's authority in moseygui** (§4.18) | T12 | Dan wants an agent to drive moseygui (2026-12-20, option (a)). A driver that cannot answer the questions cannot drive a login | Off by default; one moseygui at a time; same-uid peer check; no obscured value in the tree, the log or a screenshot |
 | **R18** | **Without a systemd user manager, emu's memory bound is `RLIMIT_DATA` alone**: 1 GiB per session, not 512 MiB, counted in address space, not charged memory, with swap not excluded | T4, T6 | Many hosts have no user manager (distributions without systemd, containers, sshd without PAM [S4 §3.10]). To refuse to run there would rule them out for no security gain, because `RLIMIT_DATA` is still a hard bound | The spawner sets `RLIMIT_DATA` on emu with `prlimit` before it gives proto its end of emu's socket, so no input reaches emu without the limit (§4.8). emu cannot raise it (no `setrlimit`/`prlimit64` in its policy). The spawner logs once that the cgroup is missing. If neither limit can be set, emu does not start (§4.8). It is **not yet tested** if 1 GiB stops S2's link flood: `TestEmuMemoryLimitRestartsEmu` (`server.md` §6.3, §12) is still to be written. What is tested: the spawner recognises the out-of-memory death (`TestOutOfMemoryIsRecognisedOnAnyLineNotJustTheLast`) and rebuilds a killed emu (`TestTheSpawnerRunsASessionAndRebuildsEmu`) |
 
 ## 6. Who can do what (slice 1)
