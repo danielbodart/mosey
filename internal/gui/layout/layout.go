@@ -181,6 +181,10 @@ func Parse(r io.Reader) (*Layout, error) {
 	if s == nil {
 		return nil, fmt.Errorf("%w: no createSurface", errLayout)
 	}
+	// The write counts carry an owner's writes past the user's edits
+	// (ui.md §7). A layout file has no owner and no field, so its lines
+	// are one surface, as its JSON writes it again.
+	s.Writes = nil
 	return newLayout(id, mode, s)
 }
 

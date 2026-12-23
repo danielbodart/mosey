@@ -221,6 +221,9 @@ type Surface struct {
 	Components map[string]*Component
 	// Data is the data model: always an object.
 	Data Value
+	// Writes are the counts of the owner's updateDataModel at each path,
+	// which proto keeps (ui.md §4.1, §7).
+	Writes Writes
 }
 
 // Equal is deep equality of two surfaces.
@@ -231,7 +234,7 @@ func (s *Surface) Equal(o *Surface) bool {
 		s.Label == o.Label && s.FrameOff == o.FrameOff &&
 		slices.EqualFunc(s.Keys, o.Keys, func(a, b KeyBinding) bool { return a.Key == b.Key && a.Action.equal(b.Action) }) &&
 		maps.EqualFunc(s.Components, o.Components, (*Component).Equal) &&
-		s.Data.Equal(o.Data)
+		s.Data.Equal(o.Data) && s.Writes.Equal(o.Writes)
 }
 
 // errModel is every refusal of a message that is valid alone but not
@@ -277,7 +280,8 @@ func NewSurface(seq uint64, m *Message) (*Surface, error) {
 // and nothing (ui.md §5.3: a refused message changes nothing). A
 // component with an id that exists replaces it, as A2UI says [A2UI]; a
 // data change follows Set, and the data model that results is held to
-// the value rules. createSurface and deleteSurface are proto's, against
+// the value rules. Each updateDataModel counts as a write at its path
+// (Writes.With), also when it changes no value (ui.md §7). createSurface and deleteSurface are proto's, against
 // its store (ui.md §5.2).
 func (s *Surface) Apply(m *Message) (*Surface, error) {
 	n := *s
@@ -302,6 +306,7 @@ func (s *Surface) Apply(m *Message) (*Surface, error) {
 			return nil, fmt.Errorf("%w: the data model: %w", errModel, err)
 		}
 		n.Data = d
+		n.Writes = s.Writes.With(m.Path)
 	default:
 		return nil, fmt.Errorf("%w: Apply takes updateComponents and updateDataModel", errModel)
 	}

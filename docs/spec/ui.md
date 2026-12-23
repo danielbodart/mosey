@@ -604,11 +604,42 @@ A surface has:
 | components | a map of component id to component, with one `root` [A2UI] | the owner |
 | data model | one JSON object [A2UI], in a canonical form: object members sorted and unique (S13 `a2ui/value.go`) | the owner |
 | hops | the hop chain (§8) | proto, never the owner |
+| writes | the write counts: for each path, the number of the owner's last `updateDataModel` there (below) | proto, never the owner |
 | seq | the order of creation in the session: a counter that only goes up. It is the surface's key in the UI state, the TLV and the action event | proto |
 
 The owner and the `surfaceId` are not in the UI state. Only proto
 knows them (§5.5). So the ids of two owners never collide, and an origin
 cannot take an id that the session's own tools use.
+
+**The write counts** [D: Dan, 2026-12-23]. A2UI's `updateDataModel`
+replaces the value at its path, also where the user typed [A2UI]. The
+client gets states, not messages (§4.4). A write of the value that is
+there already changes no data, so the state alone does not show it. The
+write counts show each write, so that the renderer can follow A2UI (§7):
+
+- proto numbers the `updateDataModel` messages of each surface from 1.
+  The path of each write keeps the number of its last write. So the
+  number at a path goes up with each write there.
+- The counts are per surface [D: Claude, 2026-12-23: a path names a
+  place in one surface's data model]. A new surface has none.
+- A write at a path replaces the counts at that path and below it [D:
+  Claude, 2026-12-23]. The new number is larger, so it covers them.
+- A delete (a null at the path) is a write. Its count stays after the
+  path is gone [D: Claude, 2026-12-23: an edit at the path must still
+  drop].
+- A surface has at most `MaxWrites` counts (§15). Past it, the oldest
+  count other than the count at `/` goes, and the count at `/` takes its
+  number if that is larger [D: Claude, 2026-12-23]. The renderer can then
+  drop an edit that no write replaced, but it never keeps one that a
+  write replaced.
+- A path longer than `MaxPath` counts at its deepest parent that fits.
+  No message has one: a message's path is within `MaxPath`.
+- The counts are the last field of the create record. `MaxSurface`
+  does not bound them, and `MaxWrites` does [D: Claude, 2026-12-23]. The
+  counts are proto's, so the room of an owner does not change with its
+  writes. A surface of `MaxSurface` with its counts still goes in one
+  burst (§4.3).
+- The local layout file has no owner, so its surface has no counts.
 
 ### 4.2 The TLV (G20 item 7)
 
@@ -621,10 +652,10 @@ record  = kind u8, len uvarint, body
 ```
 
 Bit 7 of the kind marks a record that a receiver may ignore.
-`MaxUIRecords` = 18 × `MaxSurfaces` = 1,152 [derived: each surface in
-`to` gives one create, or one update and at most 16 data records
-(§4.4); each surface in `from` that went gives one delete; so at most
-17 × 64 + 64 records].
+`MaxUIRecords` = 19 × `MaxSurfaces` = 1,216 [derived: each surface in
+`to` gives one create, or one update, at most 16 data records and one
+writes record (§4.4); each surface in `from` that went gives one
+delete; so at most 18 × 64 + 64 records].
 
 | kind | record | body | Critical |
 |---|---|---|---|
@@ -632,7 +663,8 @@ Bit 7 of the kind marks a record that a receiver may ignore.
 | `0x02` | update | seq, components (records), then a tail | yes |
 | `0x03` | data | seq, path, value, then a tail | yes |
 | `0x04` | delete | seq, then a tail | yes |
-| `0x05`–`0x7F` | unknown: an error | | yes |
+| `0x05` | writes | seq, writes (below), then a tail. It replaces all the write counts of the surface | yes |
+| `0x06`–`0x7F` | unknown: an error | | yes |
 | `0x80`–`0xFF` | unknown: skipped | | no |
 
 Each is critical: it changes what the surface shows or what its actions
@@ -656,6 +688,7 @@ replaces that surface):
 | keys | records: key str, action (as a Button's `action`) | no: without them, the surface's buttons still work |
 | data model | value (an object) | yes |
 | components | records (below) | yes |
+| writes | records: path str, number uvarint, then a tail (§4.1) | yes: without them, an owner's write of the same value does not reach the field (§7) |
 | tail | | |
 
 `str` is a uvarint length, then that many bytes of valid UTF-8. Each
@@ -737,7 +770,10 @@ the prop's `len` exactly:
   context. An update has at least one component. The path of a data
   record is in the form that the encoder writes: the whole data model is
   `/`, never the empty string. A data record at `/` holds an object, or
-  a null for the empty object. Anything else is malformed.
+  a null for the empty object. The writes of a create or a writes
+  record are at most `MaxWrites`. Each path has the form of a data
+  record's path, and the paths are strictly increasing as bytes. Each
+  number is at least 1. Anything else is malformed.
 
 **Values** keep S13's tags: 0 null, 1 false, 2 true, 3 zigzag int,
 4 f64 little-endian, 5 str, 6 array (count, then values), 7 object
@@ -778,15 +814,16 @@ need.
 ### 4.3 The size of one surface (G20 item 3)
 
 `MaxSurface` = 16,384 bytes: the most that one surface's create record
-body may be [G20 (3)]. The whole create record, with its kind and
-length, is then at most 16,388 bytes. Proto refuses a message that would make a
-surface's create record longer (§5.3).
+body may be, without its write counts (§4.1) [G20 (3)]. Proto refuses a
+message that would make a surface's create record longer (§5.3). The
+write counts add at most 1,621 bytes (§15). The whole create record,
+with its kind and length, is then at most 18,009 bytes [derived].
 
 - **Why this value.** One surface fits in one SSP burst. One burst
   holds `Burst` × `Chunk` − `InstructionHeaderMax` = 18,235 bytes with
   `jumped` [derived: `ssp.md` §11, 16 × 1,141 − 21]. A UI diff that
-  creates one surface at the limit is 16,389 bytes: the count, then the
-  create record [derived]. DEFLATE never makes an instruction body
+  creates one surface at the limit is at most 18,010 bytes: the count,
+  then the create record with its write counts [derived]. DEFLATE never makes an instruction body
   longer than its diff (`ssp.md` §4.1). So a change to one surface goes
   in one frame interval (§3.5).
 - **The measure.** `TestASurfaceAtTheLimitGoesInOneBurst` in
@@ -794,7 +831,9 @@ surface's create record longer (§5.3).
   and `netsim`), on every netsim profile in `synctest`. A server UI
   endpoint holds a surface of exactly `MaxSurface` bytes of data that
   DEFLATE compresses as little as a value allows: random float64s, then
-  a string of random printable ASCII. No value is data that DEFLATE
+  a string of random printable ASCII. Since 2026-12-23 it also holds
+  `MaxWrites` write counts in their longest form: paths of random text
+  and the largest numbers. No value is data that DEFLATE
   cannot compress at all: each float has a tag byte, and a string is
   text. The test checks that the instruction has at most `Burst` fragments with
   the `jumped` chunk, and that the client holds the surface one frame
@@ -807,6 +846,8 @@ TestASurfaceAtTheLimitGoesInOneBurst -v ./internal/ui/a2ui`]:
 
 - A surface of `MaxSurface` went in 14 fragments on every profile of
   `netsim.Profiles()`. DEFLATE saved about 5% of the random floats.
+- With the longest write counts it went in 16 fragments, one burst, on
+  every profile [M: 2026-12-23, the same test].
 - On `LAN` the client held it 8.25 ms after the change: the server's
   collection of 8 ms and the path delay of 0.25 ms (`ssp.md` §11).
   That is within one frame interval (20 ms) and one path delay.
@@ -816,7 +857,8 @@ TestASurfaceAtTheLimitGoesInOneBurst -v ./internal/ui/a2ui`]:
   [derived: one burst of 18,235 bytes (above), less 5 bytes of count,
   kind and length]. The header is `InstructionHeaderMax`, since the
   versions grow in a session. So `MaxSurface` leaves at least 1,846
-  bytes free [derived].
+  bytes free [derived]. The longest write counts, 1,621 bytes, take
+  them (§15).
 
 A program pages large data, as a native list view does [G20 (3)]. It
 sends the rows that show, and it changes them when the user scrolls.
@@ -827,8 +869,9 @@ The catalog's documentation says so (§10).
 - **Diff** from `from` to `to`: in the order of seq, for each surface
   that changed. A new surface gives create. A surface that went gives
   delete. A surface whose components went gives create. Another changed
-  surface gives update for changed or new components, and data at the
-  deepest changed path (null deletes). It gives at most 16 data records
+  surface gives update for changed or new components, data at the
+  deepest changed path (null deletes), and writes when the write counts
+  changed. It gives at most 16 data records
   for one surface. When it needs more, it sends one data record with
   the whole data model at path `/` in their place [S13
   `a2ui/surface.go`]. If the records of one surface together would be
@@ -853,8 +896,8 @@ The catalog's documentation says so (§10).
 - **Apply on the client** is hostile input. It checks every record in
   full on copies, then commits all of them, or none (S13 §6):
   - each record against the bounds of §15 and the catalog of §7;
-  - an update, a data record or a delete for a seq that the state does
-    not hold refuses the diff;
+  - an update, a data record, a writes record or a delete for a seq
+    that the state does not hold refuses the diff;
   - the component tree of each surface that results is a strict tree
     (§5.3 step 3), and its data model is an object within the bounds;
   - the component codes 6 (`Terminal`) and 7 (`Surfaces`) are refused
@@ -1118,7 +1161,7 @@ for a marked event:
    press, it copies the event into one array of its own, which it makes
    at its full size first. It zeroes the text when the surface goes: by
    `deleteSurface`, by the end of the owner, or by the close of the
-   window.
+   window. It also zeroes the text when an owner write replaces it (§7).
 2. **The client** zeroes the array of the press when the event is in
    the stream. It zeroes the body of a marked event as soon as the
    server acknowledges it. All SSP states share that body, so no old SSP
@@ -1269,15 +1312,14 @@ layouts need. The stage-one surfaces are a **hosts list** and a
   `@checks` are not in catalog v1.
 - **The owner's update of an edited path.** A2UI says that
   `updateDataModel` replaces the value at its path, also one that the
-  user edited, and the field shows the new value [A2UI]. The renderer
-  gets states, not messages (§4.4). So it sees an update as a change of
-  the owner's value at the path. When the value at an edited path is not
-  the value that was there at the first edit, the renderer zeroes and
-  drops the user's text there. An update that writes the same value
-  again does not reach the field. To clear a field, an owner writes a
-  value that differs, such as null, or deletes and creates the surface
-  [D: Claude, 2026-12-20: the closest to A2UI that the state model
-  permits; an open point for Dan].
+  user edited, and the field shows the new value [A2UI]. mosey follows
+  it with the write counts (§4.1) [D: Dan, 2026-12-23]. At the first
+  edit of a path, the renderer keeps the number of the surface's last
+  write. When a later state has a larger number at that path or at a
+  parent of it, the renderer zeroes and drops the user's text there, and
+  the field shows the owner's value. This also holds for a write of the
+  same value and for a delete. So every owner write wins. To clear a
+  field after a wrong password, the owner writes `""` again.
 - **Enter** in a `TextField` does nothing by itself [D: Dan,
   2026-12-20]. A surface that wants Enter to submit binds Enter in
   `mosey_keys` (§12).
@@ -2483,13 +2525,14 @@ values that it cites.
 | frame kind `UI` | `0x0C` | transport | [G20 (2)], `transport.md` §4.2 |
 | UI event `action` | `0x01` | ui | [G20 (5)] §6 |
 | one SSP burst | 18,747 B; 18,235 B with `jumped` | ssp | [derived] `ssp.md` §11: `Burst` × `Chunk` − `InstructionHeaderMax` |
-| `MaxSurface` | 16,384 B: one create record body | ui, proto | [G20 (3)]: one surface in one burst, §4.3; [M]: it goes in 14 fragments of 16, and the largest that fits is 19,159 B (18,230 B [derived] for data that does not compress), §4.3 |
+| `MaxSurface` | 16,384 B: one create record body without its write counts | ui, proto | [G20 (3)]: one surface in one burst, §4.3; [M]: it goes in 14 fragments of 16 (16 of 16 with the longest write counts, §4.1), and the largest that fits is 19,159 B (18,230 B [derived] for data that does not compress), §4.3 |
 | `MaxSurfaces` | 64 in a session | proto, client | [choice: S13 `a2ui/catalog.go`] |
 | `MaxConnSurfaces` | 16 for one connection | proto | [choice] |
 | `MaxOriginConns` | 4 for one origin; all origins together at most 16 | proto | [choice] §5.1 |
 | `MaxOriginSurfaces` | 16 for one origin; all origins together at most 32 | proto | [choice] §5.1 |
-| `MaxUIRecords` | 1,152 in one UI diff | ui, client | [derived] §4.2: 18 × `MaxSurfaces` |
-| `MaxUIDiff` | 1,056,768 B | client | [derived: at most 64 surfaces in `to`, each at most one create record of 16,388 B (kind 1, len 3, body `MaxSurface`), since a surface change is never longer (§4.4): 1,048,832 B; at most 64 deletes of at most 12 B (kind 1, len 1, seq at most 10): 768 B; the count, 2 B. The sum is 1,049,602 B, rounded up to 1 MiB + 8 KiB] |
+| `MaxUIRecords` | 1,216 in one UI diff | ui, client | [derived] §4.2: 19 × `MaxSurfaces` |
+| `MaxWrites` | 6 write counts in a surface | proto, ui, client | [derived: the most whose longest form fits in the 1,846 B that `MaxSurface` leaves free in one burst (§4.3). The longest form of 6 is 1,621 B: a count of 1 B, then 6 records of 2 B of record length, 2 B of path length, 256 B of path and 10 B of number. 7 take 1,891 B] §4.1 |
+| `MaxUIDiff` | 1,155,072 B | client | [derived: at most 64 surfaces in `to`, each at most one create record of 18,009 B (kind 1, len 3, body `MaxSurface` and 1,621 B of write counts), since a surface change is never longer (§4.4): 1,152,576 B; at most 64 deletes of at most 12 B (kind 1, len 1, seq at most 10): 768 B; the count, 2 B. The sum is 1,153,346 B, rounded up to 1 MiB + 104 KiB] |
 | `MaxID` | 64 B: a surface or component id | ui | [choice: S13] |
 | `MaxString` | 4096 B | ui | [choice: S13] |
 | `MaxPath` | 256 B | ui | [choice: S13] |
@@ -2528,7 +2571,12 @@ proto's memory for the UI is bounded by these [derived]:
 - The surfaces. SSP keeps at most 17 versions (`ssp.md` §11), and proto
   keeps its own store. With copy on write they usually share their
   surfaces. In the worst case each of the 18 holds other surfaces, each
-  at most `MaxUIDiff` in TLV form: 18 MiB.
+  at most `MaxUIDiff` in TLV form. Without the write counts that is
+  18 MiB.
+- The write counts add at most 64 × 1,621 B to each version: 1.8 MiB
+  over the 18 [derived]. Their Go form is at most about 17 times larger
+  [derived: a path of 256 empty tokens is 256 string headers of
+  16 B, with the path's 256 B]: about 30 MiB.
 - The decoded Go model is larger than its TLV form, by a factor F.
   F is at most 80.1 [M: step 22 (d), 2026-12-12,
   `MOSEY_MEASURE_UI=1 go test -run TestMeasureTheModelFactor -v
@@ -2548,8 +2596,8 @@ proto's memory for the UI is bounded by these [derived]:
   The worst case is a value of one byte on the wire, a null, that is a
   `tlv.Value` of 80 bytes in memory.
 
-The total is at most 12 MiB + 18 MiB × F: about 1.4 GiB with F = 80.1
-[derived]. The client holds the same surfaces, and the same bound holds
+The total is at most 12 MiB + 18 MiB × F + 30 MiB: about 1.4 GiB with
+F = 80.1 [derived]. The client holds the same surfaces, and the same bound holds
 for it. This keeps `server.md` §6.3's rule that proto holds no
 unbounded structure that an attacker controls. The bound is large, and
 it is accepted [D: Dan, 2026-12-12]: it is the worst case of a hostile

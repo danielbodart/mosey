@@ -19,13 +19,14 @@ const (
 	recUpdate = 0x02
 	recData   = 0x03
 	recDelete = 0x04
+	recWrites = 0x05
 )
 
-// MaxUIRecords bounds the records of one UI diff: 1,152 [derived in
-// ui.md §4.2: each surface in to gives one create, or one update and at
-// most maxDataRecords data records; each surface that went gives one
-// delete; so at most 17 × MaxSurfaces + MaxSurfaces].
-const MaxUIRecords = (1+maxDataRecords)*MaxSurfaces + MaxSurfaces
+// MaxUIRecords bounds the records of one UI diff: 1,216 [derived in
+// ui.md §4.2: each surface in to gives one create, or one update, at
+// most maxDataRecords data records and one writes record; each surface
+// that went gives one delete; so at most 18 × MaxSurfaces + MaxSurfaces].
+const MaxUIRecords = (2+maxDataRecords)*MaxSurfaces + MaxSurfaces
 
 // maxDataRecords is the most data records that a diff sends for one
 // surface; past it, one record carries the whole data model at "/"
@@ -78,6 +79,12 @@ func unknown(format string, a ...any) error {
 // surface has one encoding. s must be readable and its hop chain must
 // pass hop.Chain.Check.
 func (s *Surface) AppendCreate(b []byte) []byte {
+	return appendWriteList(s.appendOwned(b), s.Writes)
+}
+
+// appendOwned appends the create record body up to the write counts:
+// what MaxSurface bounds (Size).
+func (s *Surface) appendOwned(b []byte) []byte {
 	b = tlv.AppendUvarint(b, s.Seq)
 	b = tlv.AppendUvarint(b, CatalogV1)
 	b = hop.Append(b, s.Hops)
@@ -108,9 +115,28 @@ func (s *Surface) AppendCreate(b []byte) []byte {
 	return b
 }
 
-// Size is the length of s's create record body: what MaxSurface bounds
-// (ui.md §4.3, §5.3 step 5).
-func (s *Surface) Size() int { return len(s.AppendCreate(nil)) }
+// appendWriteList appends the write counts (ui.md §4.2): a count, then a
+// record for each, with its path and its number.
+func appendWriteList(b []byte, w Writes) []byte {
+	b = tlv.AppendUvarint(b, uint64(len(w)))
+	var rec []byte
+	for _, x := range w {
+		rec = tlv.AppendStr(rec[:0], x.Path.String())
+		rec = tlv.AppendUvarint(rec, x.N)
+		b = tlv.AppendRecord(b, rec)
+	}
+	return b
+}
+
+func appendWrites(b []byte, seq uint64, w Writes) []byte {
+	return appendWriteList(tlv.AppendUvarint(b, seq), w)
+}
+
+// Size is the length of s's create record body without its write
+// counts: what MaxSurface bounds (ui.md §4.3, §5.3 step 5). The counts
+// are proto's, so the owner's room does not change with them; MaxWrites
+// bounds them apart.
+func (s *Surface) Size() int { return len(s.appendOwned(nil)) }
 
 func appendUpdate(b []byte, seq uint64, cs []*Component) []byte {
 	b = tlv.AppendUvarint(b, seq)
@@ -213,6 +239,8 @@ type record struct {
 	// data
 	path  Pointer
 	value Value
+	// writes
+	writes Writes
 }
 
 // decoder reads one UI diff. lossy says that the diff held a part that
@@ -298,6 +326,13 @@ func (d *decoder) readRecord(kind byte, body *tlv.Reader) (*record, error) {
 		rec.path = p
 	case recDelete:
 		rec.seq = body.Uvarint(math.MaxUint64)
+	case recWrites:
+		rec.seq = body.Uvarint(math.MaxUint64)
+		w, err := d.readWrites(body)
+		if err != nil {
+			return nil, err
+		}
+		rec.writes = w
 	default:
 		if kind&tlv.Ignorable != 0 {
 			d.lossy = true
@@ -384,6 +419,9 @@ func (d *decoder) readCreate(body *tlv.Reader) (*Surface, error) {
 	if err != nil {
 		return nil, err
 	}
+	if s.Writes, err = d.readWrites(body); err != nil {
+		return nil, err
+	}
 	if body.Skip() > 0 {
 		d.lossy = true
 	}
@@ -399,6 +437,45 @@ func (d *decoder) readCreate(body *tlv.Reader) (*Surface, error) {
 		return nil, fmt.Errorf("%w: %w", tlv.ErrMalformed, err)
 	}
 	return s, nil
+}
+
+// readWrites reads the write counts (ui.md §4.2): at most MaxWrites, each
+// path an absolute pointer in its one form, within MaxPath, the paths
+// strictly increasing, and each number at least 1. A record has a tail.
+func (d *decoder) readWrites(body *tlv.Reader) (Writes, error) {
+	n := body.Count(MaxWrites)
+	if err := body.Err(); err != nil {
+		return nil, err
+	}
+	var w Writes
+	prev := ""
+	for i := range n {
+		wr := body.Record()
+		if err := body.Err(); err != nil {
+			return nil, err
+		}
+		path := wr.Str(MaxPath)
+		c := wr.Uvarint(math.MaxUint64)
+		if err := wr.Err(); err != nil {
+			return nil, err
+		}
+		p, err := ParsePointer(path)
+		if err != nil || p.String() != path {
+			return nil, malformed("the write path %.64q is not an RFC 6901 pointer in its one form", path)
+		}
+		if i > 0 && path <= prev {
+			return nil, malformed("the write path %.64q is not after %.64q", path, prev)
+		}
+		if c == 0 {
+			return nil, malformed("the write count of %.64q is 0", path)
+		}
+		prev = path
+		if wr.Skip() > 0 {
+			d.lossy = true
+		}
+		w = append(w, Write{Path: p, N: c})
+	}
+	return w, nil
 }
 
 // readKeys reads mosey_keys (ui.md §4.2, §12): the field is optional, so

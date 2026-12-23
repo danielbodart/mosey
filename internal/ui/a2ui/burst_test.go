@@ -7,6 +7,8 @@ import (
 	"math"
 	"math/rand/v2"
 	"net/netip"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -228,14 +230,38 @@ func surfaceOfSize(t *testing.T, size int) *a2ui.Surface {
 	return nil
 }
 
+// longestWrites is MaxWrites write counts in their longest form (ui.md
+// §4.1, §15): each path MaxPath bytes of random text, each number the
+// largest.
+func longestWrites() a2ui.Writes {
+	r := rand.New(rand.NewPCG(8, 9))
+	var w a2ui.Writes
+	for range a2ui.MaxWrites {
+		b := make([]byte, a2ui.MaxPath-1)
+		for i := range b {
+			// Printable ASCII but "/" and "~", so that the path is one
+			// token with no escape.
+			for b[i] = byte(0x21 + r.IntN(0x7e-0x21)); b[i] == '/'; {
+				b[i] = byte(0x21 + r.IntN(0x7e-0x21))
+			}
+		}
+		w = append(w, a2ui.Write{Path: a2ui.Pointer{string(b)}, N: math.MaxUint64})
+	}
+	slices.SortFunc(w, func(a, b a2ui.Write) int { return strings.Compare(a.Path.String(), b.Path.String()) })
+	return w
+}
+
 // TestASurfaceAtTheLimitGoesInOneBurst measures G20 (3) (ui.md §4.3): one
-// surface of MaxSurface bytes goes in one SSP burst, Burst fragments of
+// surface of MaxSurface bytes, with MaxWrites write counts in their
+// longest form, goes in one SSP burst, Burst fragments of
 // the jumped chunk, on every profile; on the LAN the client holds it one
 // frame interval plus one path delay after the change. It then finds, on
 // the LAN, the largest surface that still goes in one burst, by halving,
 // and logs it: ui.md §4.3 records it as [M].
 func TestASurfaceAtTheLimitGoesInOneBurst(t *testing.T) {
-	state, err := a2ui.NewSurfaces().With(surfaceOfSize(t, a2ui.MaxSurface))
+	s := surfaceOfSize(t, a2ui.MaxSurface)
+	s.Writes = longestWrites()
+	state, err := a2ui.NewSurfaces().With(s)
 	if err != nil {
 		t.Fatal(err)
 	}
