@@ -145,8 +145,8 @@ func (l *layer) Show() {
 // shownChanged tells the harness and the compositor what the window shows
 // now: the screen g and the program's title, after a Render or a Show.
 func (w *window) shownChanged(g *screen.Grid, title string) {
-	if g != nil {
-		writeScreen(g)
+	if g != nil && drv.On() {
+		drv.Screen(screenRows(g))
 	}
 	w.mu.Lock()
 	named := title == w.named

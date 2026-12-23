@@ -73,20 +73,25 @@ func (w *window) pointerInput(gtx layout.Context, tag *int) {
 		if !ok {
 			return
 		}
-		e, ok := ev.(pointer.Event)
-		if !ok {
-			continue
+		if e, ok := ev.(pointer.Event); ok {
+			w.terminalPointer(m, e)
 		}
-		// The harness reads these lines: a move's modifiers say that
-		// Shift reached the window (scripts/gui-smoke.sh).
-		keylogf("pointer %v mods=%v buttons=%v at %v scroll=%v source=%v steps=%v", e.Kind, e.Modifiers, e.Buttons, e.Position, e.Scroll, e.ScrollSource, e.ScrollSteps)
-		// A press in the terminal gives it the keys back from a surface
-		// (ui.md §12).
-		if e.Kind == pointer.Press && w.uiDraw.focus.Press(uilayout.NoSurface) {
-			w.uiDraw.logFocus("main")
-		}
-		w.pointerEvent(m, e)
 	}
+}
+
+// terminalPointer takes one pointer event on the terminal: from Gio, or
+// from the driver, which comes here as a real click does (driver.go).
+// Its position is from the cells' top left.
+func (w *window) terminalPointer(m screen.Modes, e pointer.Event) {
+	// The harness reads these lines: a move's modifiers say that
+	// Shift reached the window (scripts/gui-smoke.sh).
+	keylogf("pointer %v mods=%v buttons=%v at %v scroll=%v source=%v steps=%v", e.Kind, e.Modifiers, e.Buttons, e.Position, e.Scroll, e.ScrollSource, e.ScrollSteps)
+	// A press in the terminal gives it the keys back from a surface
+	// (ui.md §12).
+	if e.Kind == pointer.Press && w.uiDraw.focus.Press(uilayout.NoSurface) {
+		w.uiDraw.logFocus("main")
+	}
+	w.pointerEvent(m, e)
 }
 
 // modes is the newest screen's modes.

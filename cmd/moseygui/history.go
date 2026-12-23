@@ -375,7 +375,7 @@ func (w *window) showMatch(rows int, found bool) {
 	if ok {
 		w.history.Reveal(m.Row, rows)
 	}
-	if keylog {
+	if drv.On() {
 		text := ""
 		if r, ok := w.history.Line(w.grid, m.Row); ok {
 			text = rowText(r)
@@ -452,7 +452,7 @@ func markerCells(missed uint64) []screen.Cell {
 // logView logs the view's offset and top row when they change, for the
 // harness (scripts/gui-smoke.sh).
 func (w *window) logView(v view) {
-	if !keylog || len(v.rows) == 0 {
+	if !drv.On() || len(v.rows) == 0 {
 		return
 	}
 	s := fmt.Sprintf("offset=%d sub=%d top=%q", v.offset, v.sub, rowText(v.rows[0]))

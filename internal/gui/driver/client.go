@@ -1,0 +1,425 @@
+package driver
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/danielbodart/mosey/internal/userenv"
+)
+
+// The client: moseygui -driver (docs/spec/driver.md §3). It is the
+// smallest form that a person or an agent can use from a shell [D:
+// Claude, 2026-12-23: a command of moseygui itself, so it needs no tool
+// that a desktop may not have, such as socat, and it knows where the
+// socket is]. With no command it passes JSON lines from stdin to the
+// socket and the replies to stdout, for a program that speaks the
+// protocol itself.
+
+// Usage is the client's help, in Simplified Technical English.
+const Usage = `usage: moseygui -driver [-pid PID | -socket PATH] [COMMAND [ARG...]]
+
+Read and drive a moseygui that runs with MOSEYGUI_DRIVER=1.
+Without -pid or -socket, use the one such moseygui of this user.
+Without a command, send JSON lines from stdin and print the replies.
+
+Commands:
+  tree [-window W]                  print the view tree as JSON
+  screen                            print the terminal's text rows
+  events [-from N] [-screen FILE]   print the event log as it grows
+  wait [-from N] [-timeout D] RE    wait for an event line that RE finds
+  focus [-window W] [-surface S] [-id ID | -node N]
+                                    give the keys to a surface or a field
+  type [-window W] TEXT             type TEXT
+  key [-window W] KEY...            press each KEY, for example Ctrl+Shift+N
+  press [-window W] [-surface S] (-id ID | -node N)
+                                    press a component
+  click [-window W] [-button B] X Y click at pixel X, Y
+  scroll [-window W] X Y STEPS      turn the wheel STEPS notches at X, Y
+  buttons LAYOUT                    set the window buttons, as GNOME does
+  screenshot [-window W] FILE       write a PNG of the window to FILE
+`
+
+// dialWait bounds the wait for a moseygui's socket, and dialRetry is how
+// often the client tries again in that time [D: Claude, 2026-12-23: a
+// moseygui makes its socket before its window opens].
+const (
+	dialWait  = 60 * time.Second
+	dialRetry = 20 * time.Millisecond
+)
+
+// Main is moseygui -driver with args, the arguments after -driver. dirs
+// says where the sockets are. It gives the exit status.
+func Main(args []string, dirs userenv.Dirs, stdin io.Reader, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("moseygui -driver", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	pid := fs.Int("pid", 0, "")
+	socket := fs.String("socket", "", "")
+	if err := fs.Parse(args); err != nil {
+		fmt.Fprintf(stderr, "moseygui -driver: %v\n%s", err, Usage)
+		return 2
+	}
+	rest := fs.Args()
+	if len(rest) > 0 && (rest[0] == "-h" || rest[0] == "help") {
+		fmt.Fprint(stdout, Usage)
+		return 0
+	}
+	var cmd *command
+	if len(rest) > 0 {
+		var err error
+		if cmd, err = parseCommand(rest); err != nil {
+			fmt.Fprintf(stderr, "moseygui -driver: %v\n%s", err, Usage)
+			return 2
+		}
+	}
+	conn, err := dial(dirs, *pid, *socket)
+	if err != nil {
+		fmt.Fprintf(stderr, "moseygui -driver: %v\n", err)
+		return 1
+	}
+	defer conn.Close()
+	if cmd == nil {
+		return raw(conn, stdin, stdout, stderr)
+	}
+	if err := cmd.run(conn, stdout, stderr); err != nil {
+		fmt.Fprintf(stderr, "moseygui -driver: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+// dial connects to the socket named, or that of the moseygui pid, or to
+// the one live socket in the directory. For a pid it waits until the
+// socket accepts, while the process runs.
+func dial(dirs userenv.Dirs, pid int, socket string) (net.Conn, error) {
+	switch {
+	case socket != "":
+		return net.Dial("unix", socket)
+	case pid > 0:
+		path := SocketPath(dirs, pid)
+		deadline := time.Now().Add(dialWait)
+		for {
+			c, err := net.Dial("unix", path)
+			if err == nil {
+				return c, nil
+			}
+			if !alive(pid) {
+				return nil, fmt.Errorf("moseygui %d ended with no driver socket", pid)
+			}
+			if time.Now().After(deadline) {
+				return nil, fmt.Errorf("moseygui %d has no driver socket after %v: %w", pid, dialWait, err)
+			}
+			time.Sleep(dialRetry)
+		}
+	}
+	paths, _ := filepath.Glob(filepath.Join(SocketDir(dirs), "*.sock"))
+	var live []net.Conn
+	var pids []string
+	for _, p := range paths {
+		if c, err := net.Dial("unix", p); err == nil {
+			live = append(live, c)
+			pids = append(pids, strings.TrimSuffix(filepath.Base(p), ".sock"))
+		}
+	}
+	switch len(live) {
+	case 0:
+		return nil, errors.New("no moseygui of this user runs with MOSEYGUI_DRIVER=1")
+	case 1:
+		return live[0], nil
+	}
+	for _, c := range live {
+		c.Close()
+	}
+	return nil, fmt.Errorf("more than one moseygui has a driver (pids %s): give -pid", strings.Join(pids, ", "))
+}
+
+// alive says whether the process pid runs.
+func alive(pid int) bool {
+	p, err := os.FindProcess(pid)
+	return err == nil && p.Signal(syscall.Signal(0)) == nil
+}
+
+// raw copies stdin's lines to c and c's lines to stdout, until c closes.
+func raw(c net.Conn, stdin io.Reader, stdout, stderr io.Writer) int {
+	go func() {
+		io.Copy(c, stdin)
+		if uc, ok := c.(*net.UnixConn); ok {
+			uc.CloseWrite()
+		}
+	}()
+	if _, err := io.Copy(stdout, c); err != nil {
+		fmt.Fprintf(stderr, "moseygui -driver: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+// command is one parsed command: its request, and what it does with the
+// reply.
+type command struct {
+	req map[string]any
+	// screenFile is where events keeps the newest screen; out is where
+	// screenshot writes its PNG.
+	screenFile, out string
+}
+
+// parseCommand is the request of one command line.
+func parseCommand(args []string) (*command, error) {
+	name, args := args[0], args[1:]
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	window := fs.String("window", "", "")
+	surface := fs.String("surface", "", "")
+	id := fs.String("id", "", "")
+	node := fs.String("node", "", "")
+	from := fs.Uint64("from", 0, "")
+	timeout := fs.Duration("timeout", 0, "")
+	button := fs.String("button", "", "")
+	screenFile := fs.String("screen", "", "")
+	if err := fs.Parse(args); err != nil {
+		return nil, err
+	}
+	pos := fs.Args()
+	c := &command{req: map[string]any{"op": name}}
+	set := func(k string, v any) { c.req[k] = v }
+	if *window != "" {
+		set("window", *window)
+	}
+	if *surface != "" {
+		set("surface", json.Number(*surface))
+	}
+	if *id != "" {
+		set("id", *id)
+	}
+	if *node != "" {
+		set("node", json.Number(*node))
+	}
+	if *from > 0 {
+		set("from", *from)
+	}
+	if *timeout > 0 {
+		set("timeout_ms", timeout.Milliseconds())
+	}
+	if *button != "" {
+		set("button", *button)
+	}
+	args1 := func(what string) (string, error) {
+		if len(pos) != 1 {
+			return "", fmt.Errorf("%s takes %s", name, what)
+		}
+		return pos[0], nil
+	}
+	number := func(s string) (json.Number, error) {
+		if _, err := strconv.ParseFloat(s, 64); err != nil {
+			return "", fmt.Errorf("%s: %q is not a number", name, s)
+		}
+		return json.Number(s), nil
+	}
+	switch Op(name) {
+	case OpTree, OpScreen, OpFocus, OpPress:
+		if len(pos) != 0 {
+			return nil, fmt.Errorf("%s takes no arguments", name)
+		}
+	case OpEvents:
+		c.screenFile = *screenFile
+		if c.screenFile != "" {
+			set("screens", true)
+		}
+	case OpWait:
+		re, err := args1("one pattern")
+		if err != nil {
+			return nil, err
+		}
+		set("match", re)
+	case OpType:
+		text, err := args1("one text")
+		if err != nil {
+			return nil, err
+		}
+		set("text", text)
+	case OpKey:
+		if len(pos) == 0 {
+			return nil, errors.New("key takes one key or more")
+		}
+		set("key", pos)
+	case OpClick, OpScroll:
+		want := 2
+		if name == string(OpScroll) {
+			want = 3
+		}
+		if len(pos) != want {
+			return nil, fmt.Errorf("%s takes %d numbers", name, want)
+		}
+		for i, k := range []string{"x", "y", "steps"}[:want] {
+			n, err := number(pos[i])
+			if err != nil {
+				return nil, err
+			}
+			set(k, n)
+		}
+	case OpButtons:
+		l, err := args1("one layout")
+		if err != nil {
+			return nil, err
+		}
+		set("layout", l)
+	case OpScreenshot:
+		out, err := args1("one file")
+		if err != nil {
+			return nil, err
+		}
+		c.out = out
+	default:
+		return nil, fmt.Errorf("no command %q", name)
+	}
+	return c, nil
+}
+
+// send writes one request line.
+func send(c net.Conn, req map[string]any) error {
+	b, err := json.Marshal(req)
+	if err != nil {
+		return err
+	}
+	_, err = c.Write(append(b, '\n'))
+	return err
+}
+
+// answer is a reply's members that the client reads.
+type answer struct {
+	OK     bool            `json:"ok"`
+	Error  string          `json:"error"`
+	Seq    uint64          `json:"seq"`
+	Line   *string         `json:"line"`
+	Lost   uint64          `json:"lost"`
+	Screen []string        `json:"screen"`
+	Rows   []string        `json:"rows"`
+	PNG    string          `json:"png"`
+	Tree   json.RawMessage `json:"tree"`
+}
+
+func (c *command) run(conn net.Conn, stdout, stderr io.Writer) error {
+	r := bufio.NewReaderSize(conn, 1<<20)
+	if keys, ok := c.req["key"].([]string); ok {
+		// One request for each key, in order.
+		for _, k := range keys {
+			c.req["key"] = k
+			if err := send(conn, c.req); err != nil {
+				return err
+			}
+			if err := expect(r); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := send(conn, c.req); err != nil {
+		return err
+	}
+	if c.req["op"] == string(OpEvents) {
+		return c.events(r, stdout, stderr)
+	}
+	var a answer
+	if err := ReadReply(r, &a); err != nil {
+		return err
+	}
+	if !a.OK {
+		return errors.New(a.Error)
+	}
+	switch Op(c.req["op"].(string)) {
+	case OpTree:
+		// Indent the reply's own bytes: a node's key is a 64-bit
+		// integer, which a float would round.
+		var b bytes.Buffer
+		if err := json.Indent(&b, a.Tree, "", "  "); err != nil {
+			return err
+		}
+		fmt.Fprintf(stdout, "%s\n", b.Bytes())
+	case OpScreen:
+		for _, row := range a.Rows {
+			fmt.Fprintln(stdout, row)
+		}
+	case OpWait:
+		if a.Line != nil {
+			fmt.Fprintln(stdout, *a.Line)
+		}
+	case OpScreenshot:
+		b, err := base64.StdEncoding.DecodeString(a.PNG)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(c.out, b, 0o600)
+	}
+	return nil
+}
+
+// expect reads one reply and gives its error.
+func expect(r *bufio.Reader) error {
+	var a answer
+	if err := ReadReply(r, &a); err != nil {
+		return err
+	}
+	if !a.OK {
+		return errors.New(a.Error)
+	}
+	return nil
+}
+
+// events prints each line of the log as it comes, until moseygui ends,
+// and keeps the newest screen in c.screenFile.
+func (c *command) events(r *bufio.Reader, stdout, stderr io.Writer) error {
+	out := bufio.NewWriter(stdout)
+	defer out.Flush()
+	for {
+		var a answer
+		if err := ReadReply(r, &a); err != nil {
+			// The end of the log is moseygui's end.
+			return nil
+		}
+		switch {
+		case a.Error != "":
+			return errors.New(a.Error)
+		case a.Lost > 0:
+			fmt.Fprintf(stderr, "moseygui -driver: %d lines lost: the reader fell behind\n", a.Lost)
+		case a.Line != nil:
+			fmt.Fprintln(out, *a.Line)
+			// A reader of the output, such as the harness, sees each line
+			// as it comes.
+			if r.Buffered() == 0 {
+				out.Flush()
+			}
+		case a.Screen != nil && c.screenFile != "":
+			out.Flush()
+			if err := writeScreen(c.screenFile, a.Screen); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+// writeScreen writes rows to path through a temporary file, so a reader
+// never sees half a screen.
+func writeScreen(path string, rows []string) error {
+	var b strings.Builder
+	for _, row := range rows {
+		b.WriteString(row)
+		b.WriteByte('\n')
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, []byte(b.String()), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}

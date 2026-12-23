@@ -27,7 +27,8 @@
 #     Vulkan), so it needs no GPU and no graphics libraries on the host.
 #
 # To type, send all keys of one step in one wtype call, then wait until
-# the screen shows the result (MOSEYGUI_SCREEN in cmd/moseygui/main.go).
+# the screen shows the result. moseygui's driver gives the screen
+# (MOSEYGUI_DRIVER=1, docs/spec/driver.md).
 # scripts/gui-smoke.sh is the example.
 #
 # At the end, the harness stops every mosey session in its directories

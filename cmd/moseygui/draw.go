@@ -290,7 +290,7 @@ func (w *window) drawCursor(gtx layout.Context, v view) {
 // rect=24,47-33,48"). The harness checks the underline and the bar by
 // it, and their pixels in a screenshot (scripts/gui-smoke.sh).
 func (w *window) logShape(s screen.CursorShape, r image.Rectangle) {
-	if !keylog {
+	if !drv.On() {
 		return
 	}
 	l := fmt.Sprintf("cursor shape=%d rect=%d,%d-%d,%d", s, r.Min.X, r.Min.Y, r.Max.X, r.Max.Y)

@@ -97,7 +97,7 @@ func (w *window) openMenu(link bool, url string) {
 	at := w.pointer.pos
 	ls.menu = menu.Open(at.X, at.Y, link, w.cellW, float32(w.cellH), float32(w.winSize.X), float32(w.winSize.Y))
 	ls.open, ls.url = true, url
-	if keylog {
+	if drv.On() {
 		names := make([]string, len(ls.menu.Items))
 		for i, it := range ls.menu.Items {
 			names[i] = it.String()

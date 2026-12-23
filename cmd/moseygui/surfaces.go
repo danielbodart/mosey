@@ -156,6 +156,11 @@ type uiWidgets struct {
 	// 0, and ringLogged the one that the key log showed last, so the
 	// harness takes its screenshot once the ring shows.
 	ringNow, ringLogged uint64
+	// lastPlaced is what the last frame placed (endFrame), and
+	// layoutRoot the local layout's tree that it drew: the driver's
+	// presses and tree read them (driver.go).
+	lastPlaced []placedAt
+	layoutRoot *uiview.Node
 }
 
 func newUIWidgets() uiWidgets {
@@ -299,10 +304,13 @@ func (d *uiWidgets) tag(seq uint64) *int {
 // the key log: "main", or the seq of a surface's own window.
 func (d *uiWidgets) endFrame(gtx layout.Context, placed []placedAt, window string) {
 	for _, p := range placed {
-		if p.surface {
+		if p.kind == placedSurface {
 			d.focus.Show(p.key.seq)
 		}
 	}
+	// The driver finds what a click hits by where this frame drew it,
+	// as Gio routes a press by the frame that the user saw (driver.go).
+	d.lastPlaced = placed
 	if d.focus.EndFrame() {
 		// The surface with the focus went: the next frame draws the
 		// terminal's frame at full strength again (drawBar).
@@ -351,14 +359,12 @@ func (d *uiWidgets) logFocus(window string) {
 }
 
 // uilogf logs what ui.md says is logged: a refused or ignored press, a
-// cut surface, an ignored frame off, a dropped key. With the key log on,
-// it is a key log line, which the harness reads.
+// cut surface, an ignored frame off, a dropped key. It is a key log line
+// too, which the harness reads.
 func uilogf(format string, args ...any) {
-	if keylog {
-		keylogf(format, args...)
-		return
-	}
-	log.Printf("moseygui: "+format, args...)
+	line := fmt.Sprintf(format, args...)
+	keylogf("%s", line)
+	log.Printf("moseygui: %s", line)
 }
 
 // loadLayout is the local layout from the layout file under configDir,
@@ -690,6 +696,7 @@ func (w *window) drawLayout(gtx layout.Context, terminal layout.Widget) {
 	f := w.uiSnapshot()
 	w.logSurfaces(f)
 	root, _ := uiview.Build(f.lay.Surface, true)
+	w.uiDraw.layoutRoot = root
 	r := &renderer{wd: &w.uiDraw.uiWidgets, shaper: w.shaper, mono: w.mono, f: &f, terminal: terminal, press: w.pressed}
 	if root == nil {
 		// Each checked layout has a root with the Terminal under it

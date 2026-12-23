@@ -1,0 +1,188 @@
+package driver
+
+// The view tree (docs/spec/driver.md §5): what each moseygui window
+// shows, as the last frame drew it. It holds what a user sees and no
+// more: an obscured TextField's value is its dots. The same data is
+// what an AT-SPI bridge needs later (each component's kind is its role,
+// and Accessibility holds A2UI's accessibility attributes), so the tree
+// is built once, for both.
+
+// Tree is every window of the process.
+type Tree struct {
+	Windows []Window `json:"windows"`
+}
+
+// Window is one native window.
+type Window struct {
+	// Name is MainWindow, or the seq of the surface that has the window.
+	Name string `json:"name"`
+	// Kind is "session" for the session's window, "surface" for a
+	// surface's own window.
+	Kind string `json:"kind"`
+	// Title is the title that the window gives the compositor.
+	Title string `json:"title,omitempty"`
+	// Focused is the compositor's keyboard focus.
+	Focused bool `json:"focused"`
+	// Focus is the seq of the surface that has the keys inside the
+	// window, or 0: the terminal in a session's window.
+	Focus uint64 `json:"focus"`
+	Size  Size   `json:"size"`
+	// Stale says that the window drew no frame when asked, for example
+	// while it is minimised: the rest is its last frame.
+	Stale bool `json:"stale,omitempty"`
+	// Bar is the title bar that moseygui draws: the terminal's frame.
+	Bar *Bar `json:"bar,omitempty"`
+	// Terminal is the session's terminal, in a session's window.
+	Terminal *Terminal `json:"terminal,omitempty"`
+	// Layout is the components of the local layout, surface 0.
+	Layout []Component `json:"layout,omitempty"`
+	// Surfaces are the surfaces that the window shows, in the order
+	// that it drew them.
+	Surfaces []Surface `json:"surfaces,omitempty"`
+}
+
+// Size is a size in pixels.
+type Size struct {
+	W int `json:"w"`
+	H int `json:"h"`
+}
+
+// Rect is a rectangle in the window's pixels, from its top left.
+type Rect struct {
+	X int `json:"x"`
+	Y int `json:"y"`
+	W int `json:"w"`
+	H int `json:"h"`
+}
+
+// Contains says whether the point (x, y) is in r.
+func (r Rect) Contains(x, y float64) bool {
+	return x >= float64(r.X) && y >= float64(r.Y) && x < float64(r.X+r.W) && y < float64(r.Y+r.H)
+}
+
+// Bar is the title bar: the terminal's trusted frame (ui.md §13).
+type Bar struct {
+	Title    string `json:"title"`
+	Subtitle string `json:"subtitle"`
+	// Kind and Colour are the trust colour's kind and colour.
+	Kind   string `json:"kind"`
+	Colour string `json:"colour"`
+	// Jump is the measured chain of jump hosts (jump.md §7.6), if any.
+	Jump string `json:"jump,omitempty"`
+	// Mark is the program status mark, if the bar shows one.
+	Mark string `json:"mark,omitempty"`
+	// Focus says that the terminal has the keys: the bar draws at full
+	// strength.
+	Focus  bool `json:"focus"`
+	Height int  `json:"height"`
+	// Buttons are the window buttons: minimize, maximize and close, as
+	// the desktop's layout places them.
+	Buttons []Component `json:"buttons,omitempty"`
+}
+
+// Terminal is the session's terminal in a window.
+type Terminal struct {
+	Rect Rect `json:"rect"`
+	Cols int  `json:"cols"`
+	Rows int  `json:"rows"`
+	// Cell is one cell's size: its width is a fraction of a pixel.
+	Cell struct {
+		W float32 `json:"w"`
+		H int     `json:"h"`
+	} `json:"cell"`
+	// Side is the margin left and right of the cells, in pixels.
+	Side int `json:"side"`
+	// Scrolled is how many rows the view is above the bottom.
+	Scrolled int `json:"scrolled,omitempty"`
+}
+
+// Surface is one surface that a window shows.
+type Surface struct {
+	// ID is the surface's seq: the number that names it to the driver.
+	ID    uint64 `json:"id"`
+	Group string `json:"group,omitempty"`
+	// Place is the layout's place, or "window" for a window of its own.
+	Place string `json:"place"`
+	Rect  *Rect  `json:"rect,omitempty"`
+	// Focus says that the surface has the keys.
+	Focus bool  `json:"focus"`
+	Frame Frame `json:"frame"`
+	// Root is the surface's tree from its root, or nil when it has none
+	// or is unreadable.
+	Root *Component `json:"root,omitempty"`
+}
+
+// Frame is a surface's frame: the trust facts that moseygui draws round
+// it (ui.md §8, §13). The owner cannot change them.
+type Frame struct {
+	Hops []Hop `json:"hops"`
+	// Unknown says that the chain stopped at a hop that this build
+	// cannot read.
+	Unknown    bool   `json:"unknown,omitempty"`
+	Label      string `json:"label,omitempty"`
+	Kind       string `json:"kind"`
+	Colour     string `json:"colour"`
+	Off        bool   `json:"off,omitempty"`
+	Unreadable bool   `json:"unreadable,omitempty"`
+	// Spoken is what a screen reader says for the frame.
+	Spoken string `json:"spoken"`
+}
+
+// Hop is one hop of a frame's chain.
+type Hop struct {
+	Name string `json:"name"`
+	// Claim says that the hop is the surface's claim, not a hop that the
+	// client measured: it draws dimmed.
+	Claim bool `json:"claim,omitempty"`
+}
+
+// Component is one node of a surface's tree, or a window button.
+type Component struct {
+	// ID is the component's id in its surface. A template gives each
+	// row's node the same id; Node tells them apart.
+	ID string `json:"id"`
+	// Node is the node's key: it stays while the node keeps its place.
+	Node uint64 `json:"node"`
+	// Kind is the component's type in catalog v1 (Text, Button,
+	// TextField, Row, Column, List), or WindowButton.
+	Kind    string `json:"kind"`
+	Variant string `json:"variant,omitempty"`
+	// Text is a Text's text, a TextField's label, or a Button's label:
+	// the text of its children.
+	Text string `json:"text,omitempty"`
+	// Value is a TextField's value as the window shows it: an obscured
+	// one's is a dot for each character, also while its eye shows the
+	// text (docs/spec/driver.md §6).
+	Value string `json:"value,omitempty"`
+	// Obscured says that the TextField hides its text, and Revealed that
+	// its eye shows it now.
+	Obscured bool `json:"obscured,omitempty"`
+	Revealed bool `json:"revealed,omitempty"`
+	// Selected says that the keyboard selection is on it (ui.md §12).
+	Selected bool `json:"selected,omitempty"`
+	// Enabled says that the component takes input. Catalog v1 has no
+	// disabled state, so every component is enabled now. The member is
+	// here for AT-SPI's "enabled" state, and for a later catalog.
+	Enabled bool `json:"enabled"`
+	// Action is a Button's action name.
+	Action string `json:"action,omitempty"`
+	// Rect is where the last frame drew a component that takes presses:
+	// a Button, a TextField, its eye, a List. It is nil for the others,
+	// and for one that did not show, for example a row out of its
+	// List's view.
+	Rect          *Rect          `json:"rect,omitempty"`
+	Accessibility *Accessibility `json:"accessibility,omitempty"`
+	Children      []Component    `json:"children,omitempty"`
+}
+
+// Accessibility is A2UI's accessibility attributes of a component, for
+// a screen reader. Catalog v1 has none from the owner yet, so moseygui
+// fills Label from what the component shows.
+type Accessibility struct {
+	Label       string `json:"label,omitempty"`
+	Description string `json:"description,omitempty"`
+	// Live is how a screen reader reads a change: "", "polite" or
+	// "assertive".
+	Live   string `json:"live,omitempty"`
+	Hidden bool   `json:"hidden,omitempty"`
+}

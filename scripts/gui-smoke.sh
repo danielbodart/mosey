@@ -81,11 +81,38 @@ fail() {
   echo "gui-smoke: $*" >&2
   echo "--- screen:" >&2
   cat "$screen" >&2 2>/dev/null || true
-  echo "--- moseygui log:" >&2
+  echo "--- moseygui's driver log:" >&2
   cat "$log" >&2 || true
+  echo "--- moseygui's stderr:" >&2
+  cat "$log.stderr" >&2 || true
   grim "$out/moseygui.png" 2>/dev/null || true
   exit 1
 }
+
+# The driver (docs/spec/driver.md): each moseygui runs with
+# MOSEYGUI_DRIVER=1, and the checks read it through its socket. record
+# starts a reader of the moseygui $gui: it writes the driver's event log,
+# the key log, to $log, and the newest screen to $screen. The log holds
+# every line from the moseygui's start, also when the reader connects
+# late. moseygui's own stderr is $log.stderr. follow PID adds the log and
+# the screen of another moseygui, such as a new window, to the same
+# files. waitgui waits until moseygui $gui ends and its reader has the
+# whole log.
+recpid=""
+record() {
+  : >"$log"
+  "$bin/moseygui" -driver -pid "$gui" events -screen "$screen" >>"$log" 2>&1 &
+  recpid=$!
+}
+follow() { "$bin/moseygui" -driver -pid "$1" events -screen "$screen" >>"$log" 2>&1 & }
+waitgui() {
+  local status=0
+  wait "$gui" || status=$?
+  [ -z "$recpid" ] || wait "$recpid" || true
+  return "$status"
+}
+# drv COMMAND...: a driver command to moseygui $gui (moseygui -driver).
+drv() { "$bin/moseygui" -driver -pid "$gui" "$@"; }
 
 # waitfor DESCRIPTION COMMAND...: run COMMAND until it succeeds.
 waitfor() {
@@ -111,10 +138,10 @@ primary() { [ "$(wl-paste -p -n 2>/dev/null)" = "$1" ]; }
 
 # barh: the title bar's height in pixels, from the key log. moseygui
 # draws its own bar above the cells (cmd/moseygui/bar.go).
-barh() { sed -n 's/.*keylog: bar height=\([0-9]*\)$/\1/p' "$log" | tail -1; }
+barh() { sed -n 's/.*bar height=\([0-9]*\)$/\1/p' "$log" | tail -1; }
 # side: the margin left and right of the cells in pixels, from the key
 # log (cmd/moseygui/window.go).
-side() { sed -n 's/.*keylog: side margin=\([0-9]*\)$/\1/p' "$log" | tail -1; }
+side() { sed -n 's/.*side margin=\([0-9]*\)$/\1/p' "$log" | tail -1; }
 # pointer COMMAND: a command for vpointer. The checks give each position
 # from the top left of the cells, so a move goes right by the side
 # margin and down by the bar's height. rawpointer gives the position on
@@ -145,12 +172,14 @@ start() {
   rm -f "$screen"
   local sess=(-new)
   [ -n "${guisession:-}" ] && sess=(-s "$guisession")
-  env "$@" MOSEYGUI_KEYLOG=1 MOSEYGUI_SCREEN="$screen" SHELL=/bin/sh \
-    "$bin/moseygui" -predict never "${sess[@]}" 2>"$log" &
+  env "$@" MOSEYGUI_DRIVER=1 SHELL=/bin/sh \
+    "$bin/moseygui" -predict never "${sess[@]}" 2>"$log.stderr" &
   gui=$!
+record
   waitfor "prompt" prompt
   waitfor "keyboard focus" ready
-  waitfor "the title bar" grep -q 'keylog: bar height=' "$log"
+  # The driver's wait blocks until the line comes: no poll.
+  drv wait 'bar height=' >/dev/null || fail "no title bar"
 }
 
 # ready: moseygui's key log says that a frame has run with the keyboard
@@ -158,7 +187,7 @@ start() {
 # not have focused the window yet, and the keys typed then go nowhere.
 # (Gio also dropped keys that came with the first focus; the Gio fork
 # fixes that, GO7.)
-ready() { grep 'keylog: keys ready=' "$log" | tail -1 | grep -q 'ready=true'; }
+ready() { grep 'keys ready=' "$log" | tail -1 | grep -q 'ready=true'; }
 
 # finish: end the session and wait until moseygui ends with it, so that
 # no test session stays. (The harness also stops any that does.) The
@@ -167,9 +196,9 @@ ready() { grep 'keylog: keys ready=' "$log" | tail -1 | grep -q 'ready=true'; }
 finish() {
   wtype "exit" -k Return
   local status=0
-  wait "$gui" || status=$?
+  waitgui || status=$?
   [ "$status" -eq 0 ] || fail "moseygui ended with status $status"
-  if awk '/keylog: key\.Event/ { typed = 1 } typed && /window focused=false/ { lost = 1 } END { exit !lost }' "$log"; then
+  if awk '/key\.Event/ { typed = 1 } typed && /window focused=false/ { lost = 1 } END { exit !lost }' "$log"; then
     fail "the window lost the keyboard focus while keys came"
   fi
 }
@@ -214,17 +243,34 @@ wtype "echo size-1-\$(stty size | tr ' ' x)" -k Return
 waitfor "the size before the zoom" sized 1
 first=$(size 1)
 wtype -M ctrl -k equal -k equal -m ctrl
-waitfor "the zoom of 1.2" grep -q 'keylog: zoom scale=1.2$' "$log"
+waitfor "the zoom of 1.2" grep -q 'zoom scale=1.2$' "$log"
 wtype "echo size-2-\$(stty size | tr ' ' x)" -k Return
 waitfor "the size after the zoom" sized 2
 [ "$(size 2 | cut -dx -f2)" -lt "${first#*x}" ] ||
   fail "the zoom left $(size 2), not fewer columns than $first"
 grim "$out/moseygui-zoom.png"
 wtype -M ctrl 0 -m ctrl
-waitfor "the zoom back to 1" grep -q 'keylog: zoom scale=1$' "$log"
+waitfor "the zoom back to 1" grep -q 'zoom scale=1$' "$log"
 wtype "echo size-3-\$(stty size | tr ' ' x)" -k Return
 waitfor "the size after Ctrl+0" sized 3
 [ "$(size 3)" = "$first" ] || fail "Ctrl+0 gave $(size 3), not $first"
+
+# The driver (docs/spec/driver.md). It types and presses keys through
+# the window's own key handler, and its screen and tree say what the
+# window shows. Its screenshot is drawn in the process, from the frame's
+# own ops. The tree is OUT/moseygui-tree.json.
+drv type "echo driver-$n" || fail "the driver did not type"
+drv key Enter || fail "the driver did not press Enter"
+waitfor "the driver's command's output" line "driver-$n"
+drv screen | grep -qxF "driver-$n" || fail "the driver's screen does not show driver-$n"
+drv tree >"$out/moseygui-tree.json" || fail "the driver gave no tree"
+[ "$(jq -r '.windows[0].name' "$out/moseygui-tree.json")" = main ] &&
+  [ "$(jq -r '.windows[0].terminal.cols' "$out/moseygui-tree.json")" -gt 0 ] &&
+  [ "$(jq -r '.windows[0].bar.height' "$out/moseygui-tree.json")" -eq "$(barh)" ] ||
+  fail "the driver's tree is not the window's: $(cat "$out/moseygui-tree.json")"
+drv screenshot "$out/moseygui-driver.png" || fail "the driver gave no screenshot"
+[ "$(head -c 8 "$out/moseygui-driver.png" | od -An -tx1 | tr -d ' \n')" = 89504e470d0a1a0a ] ||
+  fail "the driver's screenshot is not a PNG"
 
 grim "$out/moseygui.png"
 finish
@@ -282,9 +328,9 @@ finish
 log="$out/moseygui-mouse.log"
 start
 # pointed TEXT N: the key log has at least N pointer events with TEXT.
-pointed() { [ "$(grep -cF "keylog: pointer $1" "$log")" -ge "$2" ]; }
+pointed() { [ "$(grep -cF "pointer $1" "$log")" -ge "$2" ]; }
 # The cell's size from the key log, to find the cell under a pixel.
-size=$(sed -n 's/.*keylog: cell \([0-9.]*\)x\([0-9]*\)$/\1 \2/p' "$log" | head -1)
+size=$(sed -n 's/.*cell \([0-9.]*\)x\([0-9]*\)$/\1 \2/p' "$log" | head -1)
 [ -n "$size" ] || fail "no cell size in the key log"
 # cell X Y: the 1-based column and row of pixel (X, Y), as SGR writes
 # them.
@@ -305,7 +351,7 @@ x=40
 mods() {
   x=$((81 - x))
   pointer move "$x" 60
-  grep -F 'keylog: pointer ' "$log" | tail -1 | grep -qF "mods=$1 "
+  grep -F 'pointer ' "$log" | tail -1 | grep -qF "mods=$1 "
 }
 waitfor "Shift down" mods Shift
 # The drag is on the row of the line mouse-N, so it selects text.
@@ -318,7 +364,7 @@ pointer release left
 # vpointer's events and wtype's keys come on two connections, so wait
 # until the window has the release before Shift comes up.
 waitfor "the Shift+drag" pointed 'Release mods=Shift ' 1
-waitfor "the Shift+drag's primary selection" grep -q 'keylog: primary bytes=[1-9]' "$log"
+waitfor "the Shift+drag's primary selection" grep -q 'primary bytes=[1-9]' "$log"
 # The kill leaves Shift down on that keyboard. A second wtype sets and
 # clears it.
 kill "$shiftpid"
@@ -365,7 +411,7 @@ finish
 # Ctrl+Shift+C copies, and then it holds exactly the selected text.
 log="$out/moseygui-select.log"
 start
-size=$(sed -n 's/.*keylog: cell \([0-9.]*\)x\([0-9]*\)$/\1 \2/p' "$log" | head -1)
+size=$(sed -n 's/.*cell \([0-9.]*\)x\([0-9]*\)$/\1 \2/p' "$log" | head -1)
 [ -n "$size" ] || fail "no cell size in the key log"
 # at COL ROW: move the pointer to the middle of that 0-based cell.
 at() {
@@ -384,7 +430,7 @@ click() {
 # row TEXT: the 0-based row of the screen line that is TEXT.
 row() { grep -nxF "$1" "$screen" | head -1 | cut -d: -f1 | awk '{ print $1 - 1 }'; }
 # counted RE N: the key log has at least N lines that match RE.
-counted() { [ "$(grep -c "keylog: $1" "$log")" -ge "$2" ]; }
+counted() { [ "$(grep -c "$1" "$log")" -ge "$2" ]; }
 # typed TEXT: the last line that is not blank ends in TEXT.
 typed() { grep -v '^$' "$screen" | tail -1 | grep -q -- "$1\$"; }
 # pastes NAME TEXT N: type "echo NAME-", middle-click, and press Enter.
@@ -455,16 +501,16 @@ finish
 #   - A key for the program puts the view back at the bottom.
 log="$out/moseygui-scroll.log"
 start
-size=$(sed -n 's/.*keylog: cell \([0-9.]*\)x\([0-9]*\)$/\1 \2/p' "$log" | head -1)
+size=$(sed -n 's/.*cell \([0-9.]*\)x\([0-9]*\)$/\1 \2/p' "$log" | head -1)
 [ -n "$size" ] || fail "no cell size in the key log"
 # viewed RE: the key log's last view line matches RE.
-viewed() { grep 'keylog: view ' "$log" | tail -1 | grep -q -- "$1"; }
+viewed() { grep 'view ' "$log" | tail -1 | grep -q -- "$1"; }
 # found TEXT ROW: the key log's last search line says that the search for
 # TEXT shows a match on the row ROW.
-found() { grep 'keylog: find ' "$log" | tail -1 | grep -qF "find text=\"$1\" found=true match=true row=\"$2\" "; }
+found() { grep 'find ' "$log" | tail -1 | grep -qF "find text=\"$1\" found=true match=true row=\"$2\" "; }
 # foundat ROW N WRAPPED: the key log's last search line shows the match on
 # ROW, as number N of 3, and says whether the step wrapped round.
-foundat() { grep 'keylog: find ' "$log" | tail -1 | grep -qF "row=\"$1\" at=$2/3 wrapped=$3"; }
+foundat() { grep 'find ' "$log" | tail -1 | grep -qF "row=\"$1\" at=$2/3 wrapped=$3"; }
 wtype "i=1; while [ \$i -le 300 ]; do echo row-\$i; [ \$((i % 100)) = 50 ] && echo nee''dle-\$i; i=\$((i + 1)); done" -k Return
 waitfor "output row-300" line "row-300"
 waitfor "prompt after row-300" prompt
@@ -500,22 +546,22 @@ waitfor "GNOME's notch down" viewed 'offset=0 sub=0 '
 # so it rests 1750 pixels up. The key log says where it ended, and in
 # how many frames: a glide that jumped in one frame would not be one.
 # glided N: the key log has N glide ends.
-glided() { [ "$(grep -c 'keylog: glide end ' "$log")" -ge "$1" ]; }
+glided() { [ "$(grep -c 'glide end ' "$log")" -ge "$1" ]; }
 # rested: the view's place in pixels at the last glide's end, and the
 # frames it took.
 rested() {
-  grep 'keylog: glide end ' "$log" | tail -1 | awk -v s="$size" '{
+  grep 'glide end ' "$log" | tail -1 | awk -v s="$size" '{
     split(s, c, " "); for (i = 1; i <= NF; i++) { split($i, kv, "="); v[kv[1]] = kv[2] }
     printf "%d %d", v["offset"] * c[2] + v["sub"], v["frames"] }'
 }
 pointer swipe -200 100
 waitfor "the swipe's glide" glided 1
-grep 'keylog: glide start ' "$log" | tail -1 | grep -q 'speed=5000.000$' ||
-  fail "the glide did not start at 5000 pixels a second: $(grep 'keylog: glide start ' "$log" | tail -1)"
+grep 'glide start ' "$log" | tail -1 | grep -q 'speed=5000.000$' ||
+  fail "the glide did not start at 5000 pixels a second: $(grep 'glide start ' "$log" | tail -1)"
 read -r px frames <<<"$(rested)"
 [ "$px" -eq 1750 ] || fail "the glide rested $px pixels up, want 1750"
 [ "$frames" -gt 1 ] || fail "the glide took $frames frames"
-echo "gui-smoke: the glide took $frames frames; $(grep 'keylog: glide end ' "$log" | tail -1 | sed 's/.*frames=[0-9]* //')"
+echo "gui-smoke: the glide took $frames frames; $(grep 'glide end ' "$log" | tail -1 | sed 's/.*frames=[0-9]* //')"
 # A fast swipe down glides back, and stops at the screen.
 pointer swipe 2000 100
 waitfor "the glide back down" glided 2
@@ -524,7 +570,7 @@ viewed 'offset=0 sub=0 ' || fail "the glide down did not stop at the screen"
 # Two pages up, the top row is far back in the history.
 wtype -M shift -k Prior -k Prior -m shift
 waitfor "two pages up" viewed "offset=$((2 * rows)) "
-top=$(grep 'keylog: view ' "$log" | tail -1 | sed -n 's/.* top="\([a-z]*-[0-9]*\)"$/\1/p')
+top=$(grep 'view ' "$log" | tail -1 | sed -n 's/.* top="\([a-z]*-[0-9]*\)"$/\1/p')
 [ -n "$top" ] || fail "the top row of the view is not one of the loop's rows"
 at 2 0
 click 2
@@ -590,7 +636,7 @@ finish
 #     Ctrl+Shift+V pastes that text.
 log="$out/moseygui-paste.log"
 start
-size=$(sed -n 's/.*keylog: cell \([0-9.]*\)x\([0-9]*\)$/\1 \2/p' "$log" | head -1)
+size=$(sed -n 's/.*cell \([0-9.]*\)x\([0-9]*\)$/\1 \2/p' "$log" | head -1)
 [ -n "$size" ] || fail "no cell size in the key log"
 word="clip-$n"
 wtype "echo $word" -k Return
@@ -681,7 +727,7 @@ printf '%s\n' \
   "printf '\\033]8;;mailto:m-$n@b.example\\033\\\\mail-text-$n\\033]8;;\\033\\\\\\n'" \
   >"$HARNESS_DIR/links.sh"
 start PATH="$HARNESS_DIR/bin:$PATH"
-size=$(sed -n 's/.*keylog: cell \([0-9.]*\)x\([0-9]*\)$/\1 \2/p' "$log" | head -1)
+size=$(sed -n 's/.*cell \([0-9.]*\)x\([0-9]*\)$/\1 \2/p' "$log" | head -1)
 [ -n "$size" ] || fail "no cell size in the key log"
 wtype "sh $HARNESS_DIR/links.sh" -k Return
 waitfor "output mail-text-$n" line "mail-text-$n"
@@ -689,7 +735,7 @@ waitfor "prompt after mail-text-$n" prompt
 plain=$(row "see https://plain.example/a-$n).") osc8=$(row "osc8-text-$n") mail=$(row "mail-text-$n")
 [ -n "$plain" ] && [ -n "$osc8" ] && [ -n "$mail" ] || fail "the three link lines are not on the screen"
 # hovered URL: the key log's last link line is URL.
-hovered() { grep 'keylog: link hover ' "$log" | tail -1 | sed 's/.*keylog: link hover //' | grep -qxF "url=\"$1\""; }
+hovered() { grep 'link hover ' "$log" | tail -1 | sed 's/.*link hover //' | grep -qxF "url=\"$1\""; }
 # opens N: the stand-in xdg-open has run N times.
 opens() { [ -f "$opened" ] && [ "$(wc -l <"$opened")" -ge "$1" ]; }
 
@@ -726,7 +772,7 @@ want=$(printf '1 https://plain.example/a-%s\n1 https://osc8.example/b-%s' "$n" "
 # pixels high (internal/gui/menu).
 menuat() {
   local m
-  m=$(grep 'keylog: menu open ' "$log" | tail -1 | sed -n 's/.* at \([0-9.]*\),\([0-9.]*\) size \([0-9.]*\)x[0-9.]* pad \([0-9.]*\) row \([0-9.]*\)$/\1 \2 \3 \4 \5/p')
+  m=$(grep 'menu open ' "$log" | tail -1 | sed -n 's/.* at \([0-9.]*\),\([0-9.]*\) size \([0-9.]*\)x[0-9.]* pad \([0-9.]*\) row \([0-9.]*\)$/\1 \2 \3 \4 \5/p')
   [ -n "$m" ] || fail "no menu position in the key log"
   # shellcheck disable=SC2046 # two numbers, x and y
   pointer move $(awk -v r="$1" -v m="$m" 'BEGIN { split(m, a, " "); printf "%d %d", a[1] + a[3] / 2, a[2] + a[4] + (r + 0.5) * a[5] }')
@@ -855,7 +901,7 @@ rm -rf "$drop"
 drop=""
 wtype "exit" -k Return
 status=0
-wait "$gui" || status=$?
+waitgui || status=$?
 [ "$status" -eq 0 ] || fail "moseygui ended with status $status"
 
 # What a program asks of the terminal (§3.6), in its own session: the
@@ -901,7 +947,7 @@ waitfor "the prompt after the styled line" prompt
 grim "$out/moseygui-styles.png"
 wtype "exit" -k Return
 status=0
-wait "$gui" || status=$?
+waitgui || status=$?
 [ "$status" -eq 0 ] || fail "moseygui ended with status $status"
 
 # The title bar (§3.1), in an eighth session. moseygui draws it itself
@@ -937,7 +983,7 @@ wait "$gui" || status=$?
 # button-layout setting, which the window reads from the settings
 # portal. Headless sway has no portal, so the window shows GNOME's
 # default, a close button only; the last session checks that. This
-# session sets the layout with MOSEYGUI_BUTTONS, a test aid, to get all
+# session sets the layout through the driver, as the portal would, to get all
 # three buttons. Maximise and minimise ask for their actions:
 # the key log shows them, and sway does neither to this window. A drag
 # on the bar moves the window. The close button closes the window, and
@@ -947,7 +993,8 @@ wait "$gui" || status=$?
 # window floats from its start, so it is in the middle of the output.
 swaymsg 'for_window [all] floating enable' >/dev/null
 log="$out/moseygui-bar.log"
-start MOSEYGUI_BUTTONS=appmenu:minimize,maximize,close
+start
+drv buttons appmenu:minimize,maximize,close || fail "the driver did not set the buttons"
 # rect: the window's x, y and width on the output, from sway.
 rect() { swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(.pid? == $pid and (.app_id // "" | startswith("mosey.") | not)) | "\(.rect.x) \(.rect.y) \(.rect.width)"'; }
 # csd: the bar has a height, so sway lets the window draw it.
@@ -960,17 +1007,17 @@ appid=$(swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(
 [ "$appid" = moseygui ] || fail "the window's app ID is $appid, not moseygui"
 # bar KIND TITLE SUBTITLE: the key log's last header is this.
 bar() {
-  grep 'keylog: bar title=' "$log" | tail -1 |
+  grep 'bar title=' "$log" | tail -1 |
     grep -qF "bar title=\"$2\" subtitle=\"$3\" kind=$1 "
 }
 # kind KIND: the key log's last header has the colour of KIND.
-kind() { grep 'keylog: bar title=' "$log" | tail -1 | grep -q " kind=$1 "; }
+kind() { grep 'bar title=' "$log" | tail -1 | grep -q " kind=$1 "; }
 # shown KIND: grim's pixel 2 pixels in from the window's top left, on the
 # bar and left of its text, is the colour that the key log gives for
 # KIND.
 shown() {
   local want seen x y
-  want=$(grep "keylog: bar title=.* kind=$1 " "$log" | tail -1 | sed -n 's/.* colour=\([0-9a-f]*\)$/\1/p')
+  want=$(grep "bar title=.* kind=$1 " "$log" | tail -1 | sed -n 's/.* colour=\([0-9a-f]*\)$/\1/p')
   read -r x y _ < <(rect)
   seen=$(grim -g "$((x + 2)),$((y + 2)) 1x1" -t ppm - | tail -c 3 | od -An -tx1 | tr -d ' \n')
   [ -n "$want" ] && [ "$seen" = "$want" ]
@@ -980,7 +1027,7 @@ shown() {
 me=$(uname -n)
 waitfor "the local bar" kind local
 waitfor "the local bar's colour" shown local
-grep 'keylog: bar title=' "$log" | tail -1 | grep -q 'colour=2e2e32$' || fail "the local bar is not Adwaita's dark grey"
+grep 'bar title=' "$log" | tail -1 | grep -q 'colour=2e2e32$' || fail "the local bar is not Adwaita's dark grey"
 title="printf '\\033]0;bar-title-$n\\007\\033]7;file://far-$n%s/bar-$n\\033\\\\' \"\$HOME\""
 # A container writes its own host name in OSC 7, as chase does.
 printf '%s\n' \
@@ -1013,7 +1060,7 @@ wtype "sh $HARNESS_DIR/long.sh" -k Return
 # is box-N · …/ then the end of the path: the name and the last part
 # stay, and the start of the path is gone.
 cut() {
-  grep 'keylog: bar title=' "$log" | tail -1 |
+  grep 'bar title=' "$log" | tail -1 |
     grep -qE "bar title=\"bar-title-$n\" subtitle=\"$me › box-$n · …/[a-j/]*last-$n\" kind=container "
 }
 waitfor "the long path cut at its start" cut
@@ -1039,7 +1086,7 @@ drag() {
   local x y cancels
   read -r x y _ < <(rect)
   rawpointer move $((x + 10)) $((y + h / 2))
-  cancels=$(grep -c 'keylog: pointer Cancel' "$log" || true)
+  cancels=$(grep -c 'pointer Cancel' "$log" || true)
   rawpointer press left
   rawpointer move $((x + 30)) $((y + h / 2))
   waitfor "sway's move grab" counted 'pointer Cancel' $((cancels + 2))
@@ -1059,7 +1106,7 @@ waitfor "the window moved by its bar" moved "$before"
 # first counts the window maximised, and then sway's answer makes it
 # windowed again. So the restore button cannot be checked here.
 # buttons: the key log's last list of buttons.
-buttons() { grep 'keylog: bar buttons=' "$log" | tail -1 | sed 's/.*bar buttons=//'; }
+buttons() { grep 'bar buttons=' "$log" | tail -1 | sed 's/.*bar buttons=//'; }
 # button NAME: a click on the centre of the button NAME.
 button() {
   local x y at
@@ -1074,9 +1121,9 @@ button() {
 three() { [ "$(buttons | sed 's/@[0-9:]*//g')" = minimize,maximize,close ]; }
 waitfor "three buttons" three
 # mode MODE: the key log's last window mode is MODE.
-mode() { grep 'keylog: window mode=' "$log" | tail -1 | grep -q "mode=$1 "; }
+mode() { grep 'window mode=' "$log" | tail -1 | grep -q "mode=$1 "; }
 # tiled T: the key log's last window state has tiled=T.
-tiled() { grep 'keylog: window mode=' "$log" | tail -1 | grep -q "tiled=$1$"; }
+tiled() { grep 'window mode=' "$log" | tail -1 | grep -q "tiled=$1$"; }
 nobar() { [ "$(barh)" -eq 0 ]; }
 button maximize
 waitfor "the maximise button" counted 'bar action=ActionMaximize$' 1
@@ -1111,7 +1158,7 @@ waitfor "the window shown again" mode windowed
 button close
 waitfor "the close button" counted 'bar action=ActionClose$' 1
 status=0
-wait "$gui" || status=$?
+waitgui || status=$?
 [ "$status" -eq 0 ] || fail "moseygui ended with status $status after the close button"
 
 # What sway does by itself reaches a new window too (G14 (8)): a full
@@ -1121,7 +1168,7 @@ wait "$gui" || status=$?
 log="$out/moseygui-states.log"
 start
 waitfor "the client-side bar" csd
-# With no MOSEYGUI_BUTTONS and no settings portal, the bar shows GNOME's
+# With no layout from the driver and no settings portal, the bar shows GNOME's
 # default layout, appmenu:close: only a close button, on the right.
 closeonly() { buttons | grep -qx 'close@[0-9]*:[0-9]*'; }
 waitfor "only a close button" closeonly
@@ -1149,20 +1196,20 @@ read -r _ _ wd < <(rect)
 # checks the pixels: the line is the cursor's colour, and the pixel just
 # past it is the background, as the cell after the prompt is blank. Both
 # shapes are steady here, so the cursor is on.
-offs() { grep -c 'keylog: cursor on=false' "$log" || true; }
-blinkstate() { grep 'keylog: cursor on=' "$log" | tail -1 | grep -q "$1$"; }
+offs() { grep -c 'cursor on=false' "$log" || true; }
+blinkstate() { grep 'cursor on=' "$log" | tail -1 | grep -q "$1$"; }
 # steadyafter N WHAT: a key and its output do not start the blink again.
 steadyafter() {
   local seen
-  seen=$(grep -c 'keylog: cursor on=' "$log")
+  seen=$(grep -c 'cursor on=' "$log")
   wtype "echo still-$1" -k Return
   waitfor "the line after the $2" line "still-$1"
   waitfor "prompt after the $2" prompt
-  if grep 'keylog: cursor on=' "$log" | tail -n +$((seen + 1)) | grep -q 'blinking=true'; then
+  if grep 'cursor on=' "$log" | tail -n +$((seen + 1)) | grep -q 'blinking=true'; then
     fail "the $2 blinked after a key"
   fi
 }
-size=$(sed -n 's/.*keylog: cell \([0-9.]*\)x\([0-9]*\)$/\1 \2/p' "$log" | head -1)
+size=$(sed -n 's/.*cell \([0-9.]*\)x\([0-9]*\)$/\1 \2/p' "$log" | head -1)
 [ -n "$size" ] || fail "no cell size in the key log"
 read -r cw ch <<<"$size"
 thick=$(((ch * 4 + 50) / 100))
@@ -1170,7 +1217,7 @@ thick=$(((ch * 4 + 50) / 100))
 # shaped N: the key log's last cursor shape is N. It sets x0 y0 x1 y1.
 shaped() {
   local r
-  r=$(grep 'keylog: cursor shape=' "$log" | tail -1 |
+  r=$(grep 'cursor shape=' "$log" | tail -1 |
     sed -n "s/.*cursor shape=$1 rect=\([0-9]*\),\([0-9]*\)-\([0-9]*\),\([0-9]*\)$/\1 \2 \3 \4/p")
   [ -n "$r" ] && read -r x0 y0 x1 y1 <<<"$r"
 }
@@ -1253,16 +1300,16 @@ log="$out/moseygui-status.log"
 start
 waitfor "the client-side bar" csd
 # markis STATE: the key log's last mark is STATE ("" for none).
-markis() { grep 'keylog: bar mark=' "$log" | tail -1 | grep -q "bar mark=$1 "; }
+markis() { grep 'bar mark=' "$log" | tail -1 | grep -q "bar mark=$1 "; }
 # topis TEXT: the key log's last top line is TEXT.
-topis() { grep 'keylog: bar title=' "$log" | tail -1 | grep -qF "bar title=\"$1\" "; }
+topis() { grep 'bar title=' "$log" | tail -1 | grep -qF "bar title=\"$1\" "; }
 # topstarts TEXT: the key log's last top line starts with TEXT.
-topstarts() { grep 'keylog: bar title=' "$log" | tail -1 | grep -qF "bar title=\"$1"; }
+topstarts() { grep 'bar title=' "$log" | tail -1 | grep -qF "bar title=\"$1"; }
 # markpixel DX: grim's pixel DX pixels right of the mark's centre.
 markpixel() {
   local x y at
   read -r x y _ < <(rect)
-  at=$(grep 'keylog: bar mark=' "$log" | tail -1 | sed -n 's/.* at=\([0-9]*:[0-9]*\) .*/\1/p')
+  at=$(grep 'bar mark=' "$log" | tail -1 | sed -n 's/.* at=\([0-9]*:[0-9]*\) .*/\1/p')
   grim -g "$((x + ${at%:*} + $1)),$((y + ${at#*:})) 1x1" -t ppm - | tail -c 3 | od -An -tx1 | tr -d ' \n'
 }
 # markcolour DX RRGGBB: that pixel is RRGGBB.
@@ -1279,19 +1326,19 @@ printf '%s\n' "printf '\\033]0;agent-$n\\007'" "$(osc state=working:app=cargo)" 
   "$(osc state=blocked:kind=permission:app=claude)" "head -n 1 >/dev/null" >"$HARNESS_DIR/status.sh"
 wtype "sh $HARNESS_DIR/status.sh" -k Return
 waitfor "the spinner" markis working
-grep 'keylog: bar mark=' "$log" | tail -1 | grep -q 'progress=none app="cargo" label="Working"' ||
-  fail "the spinner's mark: $(grep 'keylog: bar mark=' "$log" | tail -1)"
+grep 'bar mark=' "$log" | tail -1 | grep -q 'progress=none app="cargo" label="Working"' ||
+  fail "the spinner's mark: $(grep 'bar mark=' "$log" | tail -1)"
 waitfor "the app before the title" topis "cargo · agent-$n"
 shot working
 wtype -k Return
-waitfor "the progress ring" grep -q 'keylog: bar mark=working kind= progress=40 app="cargo"' "$log"
+waitfor "the progress ring" grep -q 'bar mark=working kind= progress=40 app="cargo"' "$log"
 shot progress
 wtype -k Return
 waitfor "the blocked mark" markis blocked
-grep 'keylog: bar mark=' "$log" | tail -1 | grep -q 'kind=permission progress=none app="claude" label="Waiting for permission"' ||
-  fail "the blocked mark: $(grep 'keylog: bar mark=' "$log" | tail -1)"
+grep 'bar mark=' "$log" | tail -1 | grep -q 'kind=permission progress=none app="claude" label="Waiting for permission"' ||
+  fail "the blocked mark: $(grep 'bar mark=' "$log" | tail -1)"
 # Left of the "!", inside the circle: Adwaita's accent red.
-r=$(grep 'keylog: bar mark=' "$log" | tail -1 | sed -n 's/.* r=\([0-9]*\)$/\1/p')
+r=$(grep 'bar mark=' "$log" | tail -1 | sed -n 's/.* r=\([0-9]*\)$/\1/p')
 waitfor "the blocked mark's red" markcolour "-$((r / 2))" e62d42
 waitfor "the blocked app before the title" topis "claude · agent-$n"
 shot blocked
@@ -1307,10 +1354,10 @@ wtype "sh $HARNESS_DIR/away.sh" -k Return
 waitfor "the away script's start" typed "away.sh"
 dragsrc "$HARNESS_DIR/away.sh" >"$HARNESS_DIR/away.log" 2>&1 &
 dragpid=$!
-unfocused() { grep 'keylog: window focused=' "$log" | tail -1 | grep -q 'focused=false'; }
+unfocused() { grep 'window focused=' "$log" | tail -1 | grep -q 'focused=false'; }
 waitfor "the other window's focus" unfocused
 touch "$HARNESS_DIR/go-blocked"
-waitfor "the blocked mark away" grep -q 'keylog: bar mark=blocked kind=question' "$log"
+waitfor "the blocked mark away" grep -q 'bar mark=blocked kind=question' "$log"
 touch "$HARNESS_DIR/go-done"
 waitfor "the done mark" markis "done"
 waitfor "the done mark's green" markcolour 0 33d17a
@@ -1332,7 +1379,7 @@ printf '%s\n' "printf '\\033]0;agent-$n\\007'" "$(osc state=idle:app=codex)" "he
   "$(osc state=clear)" "head -n 1 >/dev/null" >"$HARNESS_DIR/idle.sh"
 wtype "sh $HARNESS_DIR/idle.sh" -k Return
 waitfor "the idle app before the title" topis "codex · agent-$n"
-waitfor "no idle mark" grep -q 'keylog: bar mark= kind= progress=none app="codex" label=""' "$log"
+waitfor "no idle mark" grep -q 'bar mark= kind= progress=none app="codex" label=""' "$log"
 shot idle
 wtype -k Return
 waitfor "the title alone after a clear" topis "agent-$n"
@@ -1340,7 +1387,7 @@ wtype -k Return
 waitfor "prompt after the idle script" prompt
 wtype "exit" -k Return
 status=0
-wait "$gui" || status=$?
+waitgui || status=$?
 [ "$status" -eq 0 ] || fail "moseygui ended with status $status after the status checks"
 
 # Ctrl+Shift+N opens a new window where the shell is, as in GNOME Console
@@ -1368,14 +1415,15 @@ waitfor "the bar with this machine's name" grep -qF "subtitle=\"$(uname -n) · $
 waitfor "prompt after the directory script" prompt
 wtype -M ctrl -M shift n -m shift -m ctrl
 waitfor "the new window's start" counted 'new window ' 1
-grep 'keylog: new window ' "$log" | tail -1 |
+grep 'new window ' "$log" | tail -1 |
   grep -qF "args=[\"-new\" \"-close-if-idle\"] from=\"\" dir=\"$nw\"" ||
-  fail "the new window started as: $(grep 'keylog: new window ' "$log" | tail -1)"
+  fail "the new window started as: $(grep 'new window ' "$log" | tail -1)"
 # other: the pid of a moseygui window that is not the first.
 other() { swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(.app_id? == "moseygui" and .pid? != $pid) | .pid' | head -1; }
 newwin() { [ -n "$(other)" ]; }
 waitfor "the new window" newwin
 new=$(other)
+follow "$new"
 [ "$(ps -o sid= -p "$new" | tr -d ' ')" = "$new" ] || fail "the new window does not lead its session"
 waitfor "the new window's keys" counted 'keys ready=true' 2
 waitfor "the new window's prompt" prompt
@@ -1386,7 +1434,7 @@ gone() { ! kill -0 "$new" 2>/dev/null; }
 waitfor "the new window's end" gone
 swaymsg "[pid=$gui app_id=^moseygui$] kill" >/dev/null
 status=0
-wait "$gui" || status=$?
+waitgui || status=$?
 [ "$status" -eq 0 ] || fail "moseygui ended with status $status after the new window"
 
 # The window's stack (jump.md §14.3): in a window on a, `mosey b` hands
@@ -1454,16 +1502,17 @@ printf '%s\n' "Host a b" "  HostName 127.0.0.1" "  Port $port" "  User $USER" \
   "  GlobalKnownHostsFile /dev/null" "  StrictHostKeyChecking yes" >"$far/ssh_config"
 here=$(uname -n)
 # subtitle TEXT: the bar's newest second line starts with TEXT.
-subtitle() { grep 'keylog: bar title=' "$log" | tail -1 | grep -qF "subtitle=\"$1"; }
+subtitle() { grep 'bar title=' "$log" | tail -1 | grep -qF "subtitle=\"$1"; }
 # ontop N: the window showed layer N last: 1 is the session that the
 # window started, 2 the first hand-up's (cmd/moseygui/layer.go).
-ontop() { [ "$(grep 'keylog: session shown ' "$log" | tail -1 | sed 's/.*keylog: //')" = "session shown layer=$1" ]; }
+ontop() { [ "$(grep '^session shown ' "$log" | tail -1)" = "session shown layer=$1" ]; }
 
 log="$out/moseygui-handup.log"
 rm -f "$screen"
-env SSH_AUTH_SOCK="$agent" MOSEYGUI_KEYLOG=1 MOSEYGUI_SCREEN="$screen" SHELL=/bin/sh \
-  "$bin/moseygui" -predict never -remote "$bin/mosey" -new -- -F "$far/ssh_config" a 2>"$log" &
+env SSH_AUTH_SOCK="$agent" MOSEYGUI_DRIVER=1 SHELL=/bin/sh \
+  "$bin/moseygui" -predict never -remote "$bin/mosey" -new -- -F "$far/ssh_config" a 2>"$log.stderr" &
 gui=$!
+record
 waitfor "a's prompt" prompt
 waitfor "keyboard focus on a" ready
 waitfor "a's bar" subtitle "$here"
@@ -1488,15 +1537,16 @@ grim "$out/moseygui-handup.png"
 # ends it. The counts before it keep its lines apart from the first
 # window's.
 # grep -c exits 1 for no line, and still prints 0.
-readies=$(grep -c 'keylog: keys ready=true' "$log" || true)
-shown=$(grep -c 'keylog: session shown layer=1$' "$log" || true)
+readies=$(grep -c 'keys ready=true' "$log" || true)
+shown=$(grep -c 'session shown layer=1$' "$log" || true)
 wtype -M ctrl -M shift n -m shift -m ctrl
 waitfor "the new window's start on b" counted 'new window args=' 1
-grep 'keylog: new window ' "$log" | tail -1 |
+grep 'new window ' "$log" | tail -1 |
   grep -qF "args=[\"-J\" \"$USER@a:$port\" \"-new\" \"--\" \"-F\" \"$far/ssh_config\" \"b\"] from=\"\" dir=\"\"" ||
-  fail "the new window on b started as: $(grep 'keylog: new window ' "$log" | tail -1)"
+  fail "the new window on b started as: $(grep 'new window ' "$log" | tail -1)"
 waitfor "the new window on b" newwin
 new=$(other)
+follow "$new"
 waitfor "the new window's keys on b" counted 'keys ready=true' $((readies + 1))
 # Its bar shows A as its -J names it, in the hop's normal form (§7.6).
 waitfor "the chain in the new window's bar" counted "bar title=.* subtitle=\"$USER@a:$port › $here" 1
@@ -1515,7 +1565,7 @@ waitfor "a's prompt after b" prompt
 if line "only-on-b"; then fail "a's screen shows b's output"; fi
 # nomatch: the last search line is the search for only-on-b, and it
 # found no match in a's screen and scrollback.
-nomatch() { grep 'keylog: find ' "$log" | tail -1 | grep -F 'find text="only-on-b" ' | grep -qF ' match=false '; }
+nomatch() { grep 'find ' "$log" | tail -1 | grep -F 'find text="only-on-b" ' | grep -qF ' match=false '; }
 wtype -M ctrl -M shift f -m shift -m ctrl
 waitfor "the search open on a" counted 'find open$' 1
 wtype "only-on-b"
@@ -1526,21 +1576,22 @@ wtype "echo b-said-\$?" -k Return
 waitfor "b's status on a" line "b-said-0"
 wtype "exit" -k Return
 status=0
-wait "$gui" || status=$?
+waitgui || status=$?
 [ "$status" -eq 0 ] || fail "moseygui ended with status $status after the hand-up"
 
 log="$out/moseygui-jump.log"
 rm -f "$screen"
-env SSH_AUTH_SOCK="$agent" MOSEYGUI_KEYLOG=1 MOSEYGUI_SCREEN="$screen" SHELL=/bin/sh \
-  "$bin/moseygui" -predict never -remote "$bin/mosey" -new -J a -- -F "$far/ssh_config" b 2>"$log" &
+env SSH_AUTH_SOCK="$agent" MOSEYGUI_DRIVER=1 SHELL=/bin/sh \
+  "$bin/moseygui" -predict never -remote "$bin/mosey" -new -J a -- -F "$far/ssh_config" b 2>"$log.stderr" &
 gui=$!
+record
 waitfor "b's prompt through a" prompt
 waitfor "keyboard focus on b" ready
 waitfor "the chain in the bar of -J a b" subtitle "a › $here"
 grim "$out/moseygui-jump.png"
 wtype "exit" -k Return
 status=0
-wait "$gui" || status=$?
+waitgui || status=$?
 [ "$status" -eq 0 ] || fail "moseygui ended with status $status after -J a b"
 stopssh
 
@@ -1577,7 +1628,7 @@ catalog=https://github.com/danielbodart/mosey/catalog/v1
 printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"layout","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Row","children":["terminal","side"]},{"id":"terminal","component":"Terminal","weight":3},{"id":"side","component":"Column","children":["machines","surfaces"],"weight":1},{"id":"machines","component":"Surfaces","group":"machines","weight":1},{"id":"surfaces","component":"Surfaces","group":"","weight":2}],"metadata":{"extensions":{"mosey_mode":"combined","mosey_keys":{"Ctrl+Tab":{"event":{"name":"focusNext"}}}}}}}' \
   >"$XDG_CONFIG_HOME/mosey/layout.jsonl"
 start
-grep -q 'keylog: layout mode=combined$' "$log" || fail "the layout file did not give combined mode"
+grep -q 'layout mode=combined$' "$log" || fail "the layout file did not give combined mode"
 owner="$HARNESS_DIR/owner"
 mkfifo "$owner.in"
 # The harness holds the FIFO open for reading and writing, so that it
@@ -1590,18 +1641,18 @@ printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"hosts","catalogId"
 # surfaceid: the id of the surface that the key log shows in the default
 # place. The layout's place for the group machines above it stays
 # empty: only moseygui -list shows the hosts list (ui.md §7.1).
-surfaceid() { sed -n 's/.*keylog: surface shown id=\([0-9]*\) group=tasks place=surfaces mode=combined$/\1/p' "$log" | tail -1; }
+surfaceid() { sed -n 's/.*surface shown id=\([0-9]*\) group=tasks place=surfaces mode=combined$/\1/p' "$log" | tail -1; }
 surfaced() { [ -n "$(surfaceid)" ]; }
 waitfor "the surface in the default place" surfaced
 id=$(surfaceid)
-waitfor "the surface's frame" grep -Eq "keylog: frame id=$id hops=1 claims=0 kind=local colour=#[0-9a-f]{6} off=false$" "$log"
-grep -F "keylog: frame id=$id spoken=" "$log" | tail -1 | grep -qF "local: $(uname -n) · hosts-$n" ||
-  fail "the frame says: $(grep -F "keylog: frame id=$id spoken=" "$log" | tail -1)"
+waitfor "the surface's frame" grep -Eq "frame id=$id hops=1 claims=0 kind=local colour=#[0-9a-f]{6} off=false$" "$log"
+grep -F "frame id=$id spoken=" "$log" | tail -1 | grep -qF "local: $(uname -n) · hosts-$n" ||
+  fail "the frame says: $(grep -F "frame id=$id spoken=" "$log" | tail -1)"
 windows=$(swaymsg -t get_tree | jq '[.. | objects | select(.app_id? == "moseygui")] | length')
 [ "$windows" -eq 1 ] || fail "combined mode shows $windows windows"
 # buttonrect SOURCE: the newest rectangle of that button, from the top
 # left of the area below the bar, as "X0 Y0 X1 Y1".
-buttonrect() { sed -n "s/.*keylog: surface button id=$id source=$1 rect=\([0-9]*\),\([0-9]*\)-\([0-9]*\),\([0-9]*\)$/\1 \2 \3 \4/p" "$log" | tail -1; }
+buttonrect() { sed -n "s/.*surface button id=$id source=$1 rect=\([0-9]*\),\([0-9]*\)-\([0-9]*\),\([0-9]*\)$/\1 \2 \3 \4/p" "$log" | tail -1; }
 buttonshown() { [ -n "$(buttonrect "$1")" ]; }
 waitfor "the open button" buttonshown open
 read -r x0 y0 x1 y1 <<<"$(buttonrect open)"
@@ -1619,17 +1670,17 @@ waitfor "the terminal's keys after the click" line "after-click-$n"
 # bottom of its place is its own, below its content. A key then goes to
 # no component, and is dropped and logged. A press on the terminal
 # gives the keys back to it.
-hasfocus() { grep -q "keylog: surface focus id=$1 window=$2$" "$log"; }
+hasfocus() { grep -q "surface focus id=$1 window=$2$" "$log"; }
 read -r wh < <(swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(.pid? == $pid and (.app_id // "" | startswith("mosey.") | not)) | .rect.height')
 clicksurface $((wx + (x0 + x1) / 2)) $((wy + wh - 40)) hasfocus "$id" main
 # The focus ring shows on the surface (ui.md §12).
-waitfor "the focus ring" grep -q "keylog: surface ring id=$id window=main$" "$log"
+waitfor "the focus ring" grep -q "surface ring id=$id window=main$" "$log"
 grim "$out/moseygui-surfaces-focus.png"
 wtype "q"
-waitfor "the dropped key" grep -q "keylog: surface key id=$id dropped: no field takes it$" "$log"
+waitfor "the dropped key" grep -q "surface key id=$id dropped: no field takes it$" "$log"
 # The terminal's frame, the title bar, draws dimmed while the surface has
 # the focus (§13 "Focus").
-lastbarfocus() { grep "keylog: bar focus=" "$log" | tail -1 | grep -q "focus=$1$"; }
+lastbarfocus() { grep "bar focus=" "$log" | tail -1 | grep -q "focus=$1$"; }
 waitfor "the terminal's frame dimmed" lastbarfocus false
 # A key that the surface binds in mosey_keys sends its action to the
 # owner while the surface has the focus. The surface cannot bind
@@ -1639,12 +1690,12 @@ wtype -M ctrl r -m ctrl
 waitfor "the key's action" acted '"name":"refresh"'
 grep -F '"name":"refresh"' "$owner.out" | grep -qF '"sourceComponentId":"root"' ||
   fail "the key's action line is: $(grep -F '"name":"refresh"' "$owner.out")"
-grep -q "keylog: surface key binding id=$id key=Ctrl+Tab dropped: the layout uses it$" "$log" ||
+grep -q "surface key binding id=$id key=Ctrl+Tab dropped: the layout uses it$" "$log" ||
   fail "the surface's binding of a layout key was not dropped"
 rawpointer move $((wx + 40)) $((wy + $(barh) + 40))
 rawpointer press left
 rawpointer release left
-waitfor "the terminal's focus" grep -q "keylog: surface focus id=0 window=main$" "$log"
+waitfor "the terminal's focus" grep -q "surface focus id=0 window=main$" "$log"
 waitfor "the terminal's frame at full strength" lastbarfocus true
 # Ctrl+Tab, the layout's focusNext, moves the focus in the order that
 # the window draws: into the surface, and back to the terminal (§12).
@@ -1657,7 +1708,7 @@ wtype "echo after-focus-$n" -k Return
 waitfor "the terminal's keys after the focus" line "after-focus-$n"
 exec 4>&-
 waitfor "the owner's end" test -f "$owner.done"
-waitfor "the surface gone" grep -q "keylog: surface gone id=$id$" "$log"
+waitfor "the surface gone" grep -q "surface gone id=$id$" "$log"
 rm -f "$XDG_CONFIG_HOME/mosey/layout.jsonl"
 finish
 
@@ -1682,7 +1733,7 @@ guiname="gui-sessions-$n"
 wtype "marker=kept-$n" -k Return
 waitfor "prompt after the marker" prompt
 first=$gui
-if grep -q 'keylog: hosts list' "$log"; then
+if grep -q 'hosts list' "$log"; then
   fail "plain moseygui showed the hosts list"
 fi
 # A HOST with -list is a usage error: the list is of this computer.
@@ -1699,30 +1750,31 @@ case $HOME in "$HARNESS_DIR"/*) ;; *) fail "HOME is not the harness's: $HOME" ;;
 mkdir -p "$HOME/.ssh"
 printf '%s\n' "Host boxalias-$n" "  HostName box-$n" >"$HOME/.ssh/config"
 log="$out/moseygui-hosts.log"
-env MOSEYGUI_KEYLOG=1 MOSEYGUI_SCREEN="$screen" SHELL=/bin/sh "$bin/moseygui" -list 2>"$log" &
+env MOSEYGUI_DRIVER=1 SHELL=/bin/sh "$bin/moseygui" -list 2>"$log.stderr" &
 gui=$!
+record
 list=$gui
-waitfor "the hosts list" grep -Eq 'keylog: hosts list hosts=[0-9]+ rows=[0-9]+$' "$log"
-waitfor "the alias's row" grep -qF "keylog: surface row id=$hostsid source=row context={\"host\":\"boxalias-$n\"} rect=" "$log"
+waitfor "the hosts list" grep -Eq 'hosts list hosts=[0-9]+ rows=[0-9]+$' "$log"
+waitfor "the alias's row" grep -qF "surface row id=$hostsid source=row context={\"host\":\"boxalias-$n\"} rect=" "$log"
 # A system ssh_config with a line that mosey's own SSH refuses fails
 # every name: each then has a row of its own, and the log says why.
 # Stock Ubuntu's file resolves, as mosey ignores its
 # GSSAPIAuthentication (ssh.md §3.5) [D: Dan, 2026-12-16].
-if grep -qF "keylog: hosts list: boxalias-$n has a row of its own: " "$log"; then
-  fail "the rows of one host: $(grep -F "keylog: hosts list: boxalias-$n has a row of its own: " "$log" | sed 's/.*own: //')"
-elif grep -qF "keylog: surface row id=$hostsid source=row context={\"host\":\"box-$n\"} rect=" "$log"; then
+if grep -qF "hosts list: boxalias-$n has a row of its own: " "$log"; then
+  fail "the rows of one host: $(grep -F "hosts list: boxalias-$n has a row of its own: " "$log" | sed 's/.*own: //')"
+elif grep -qF "surface row id=$hostsid source=row context={\"host\":\"box-$n\"} rect=" "$log"; then
   fail "box-$n has a row of its own beside boxalias-$n"
 fi
-waitfor "the hosts list's own window" grep -q "keylog: surface shown id=$hostsid group=machines place=window mode=separate$" "$log"
+waitfor "the hosts list's own window" grep -q "surface shown id=$hostsid group=machines place=window mode=separate$" "$log"
 # hostswin FIELDS: the jq fields of the hosts window of -list.
 hostswin() { swaymsg -t get_tree | jq -r --argjson pid "$list" '.. | objects | select(.pid? == $pid and .app_id? == "mosey.machines") | '"$1"; }
 hostsshown() { [ -n "$(hostswin .id)" ]; }
 waitfor "the hosts window in sway" hostsshown
 [ "$(swaymsg -t get_tree | jq --argjson pid "$list" '[.. | objects | select(.pid? == $pid)] | length')" -eq 1 ] ||
   fail "moseygui -list shows more than the hosts window"
-waitfor "the hosts window's frame" grep -Eq "keylog: frame id=$hostsid hops=1 claims=0 kind=local colour=#[0-9a-f]{6} off=false$" "$log"
-grep -F "keylog: frame id=$hostsid spoken=" "$log" | tail -1 | grep -qF "local: $(uname -n) · hosts" ||
-  fail "the hosts list's frame says: $(grep -F "keylog: frame id=$hostsid spoken=" "$log" | tail -1)"
+waitfor "the hosts window's frame" grep -Eq "frame id=$hostsid hops=1 claims=0 kind=local colour=#[0-9a-f]{6} off=false$" "$log"
+grep -F "frame id=$hostsid spoken=" "$log" | tail -1 | grep -qF "local: $(uname -n) · hosts" ||
+  fail "the hosts list's frame says: $(grep -F "frame id=$hostsid spoken=" "$log" | tail -1)"
 hoststitle() { hostswin .name | grep -qxF "$(uname -n) · hosts"; }
 waitfor "the hosts window's title from its frame" hoststitle
 grim "$out/moseygui-hosts.png"
@@ -1734,45 +1786,46 @@ grim "$out/moseygui-hosts.png"
 # A press goes to the server, which only logs it, and moseygui opens the
 # new window itself.
 id=$hostsid
-firstrow() { sed -n "s/.*keylog: surface button id=$hostsid source=row rect=\([0-9]*\),\([0-9]*\)-\([0-9]*\),\([0-9]*\)$/\1 \2 \3 \4/p" "$log" | head -1; }
-waitfor "the hosts list's first row" sh -c "grep -q 'keylog: surface button id=$hostsid source=row rect=' '$log'"
+firstrow() { sed -n "s/.*surface button id=$hostsid source=row rect=\([0-9]*\),\([0-9]*\)-\([0-9]*\),\([0-9]*\)$/\1 \2 \3 \4/p" "$log" | head -1; }
+waitfor "the hosts list's first row" sh -c "grep -q 'surface button id=$hostsid source=row rect=' '$log'"
 read -r hx hy < <(hostswin '"\(.rect.x) \(.rect.y)"')
 read -r x0 y0 x1 y1 <<<"$(firstrow)"
 sessid=18446744073709551614
-clicksurface $((hx + (x0 + x1) / 2)) $((hy + (y0 + y1) / 2)) grep -q "keylog: sessions open host=localhost id=$sessid$" "$log"
-grep -q "keylog: hosts press host=localhost$" "$log" || fail "no press on localhost in the log"
-waitfor "the sessions list's own window" grep -q "keylog: surface shown id=$sessid group=sessions place=window mode=separate$" "$log"
+clicksurface $((hx + (x0 + x1) / 2)) $((hy + (y0 + y1) / 2)) grep -q "sessions open host=localhost id=$sessid$" "$log"
+grep -q "hosts press host=localhost$" "$log" || fail "no press on localhost in the log"
+waitfor "the sessions list's own window" grep -q "surface shown id=$sessid group=sessions place=window mode=separate$" "$log"
 # sesswin FIELDS: the jq fields of the sessions window of -list.
 sesswin() { swaymsg -t get_tree | jq -r --argjson pid "$list" '.. | objects | select(.pid? == $pid and .app_id? == "mosey.sessions") | '"$1"; }
 sessshown() { [ -n "$(sesswin .id)" ]; }
 waitfor "the sessions window in sway" sessshown
-waitfor "the sessions list's frame" grep -Eq "keylog: frame id=$sessid hops=[0-9]+ claims=0 kind=local colour=#[0-9a-f]{6} off=false$" "$log"
-ownrow() { grep "keylog: sessions list host=localhost names=" "$log" | tail -1 | grep -qF "\"$guiname\""; }
+waitfor "the sessions list's frame" grep -Eq "frame id=$sessid hops=[0-9]+ claims=0 kind=local colour=#[0-9a-f]{6} off=false$" "$log"
+ownrow() { grep "sessions list host=localhost names=" "$log" | tail -1 | grep -qF "\"$guiname\""; }
 waitfor "the session window's own session in the sessions list" ownrow
 id=$sessid
-waitfor "the New session row" grep -q "keylog: surface button id=$sessid source=new rect=" "$log"
+waitfor "the New session row" grep -q "surface button id=$sessid source=new rect=" "$log"
 grim "$out/moseygui-sessions.png"
 # A press on New session opens a new window with a new session on the
 # list's host, as `moseygui HOST` does with -new (ui.md §7.1, option C).
 # The list then shows one more session. sway gives the new window the
 # keys, so exit there ends it.
 read -r sx sy < <(sesswin '"\(.rect.x) \(.rect.y)"')
-read -r x0 y0 x1 y1 <<<"$(sed -n "s/.*keylog: surface button id=$sessid source=new rect=\([0-9]*\),\([0-9]*\)-\([0-9]*\),\([0-9]*\)$/\1 \2 \3 \4/p" "$log" | tail -1)"
-listed=$(grep "keylog: sessions list host=localhost names=" "$log" | tail -1)
-clicksurface $((sx + (x0 + x1) / 2)) $((sy + (y0 + y1) / 2)) grep -q "keylog: sessions press host=localhost source=new action=new session=\"\"$" "$log"
-waitfor "the New session window's start" grep -qF 'keylog: new window args=["-new" "localhost"] from="" dir=""' "$log"
+read -r x0 y0 x1 y1 <<<"$(sed -n "s/.*surface button id=$sessid source=new rect=\([0-9]*\),\([0-9]*\)-\([0-9]*\),\([0-9]*\)$/\1 \2 \3 \4/p" "$log" | tail -1)"
+listed=$(grep "sessions list host=localhost names=" "$log" | tail -1)
+clicksurface $((sx + (x0 + x1) / 2)) $((sy + (y0 + y1) / 2)) grep -q "sessions press host=localhost source=new action=new session=\"\"$" "$log"
+waitfor "the New session window's start" grep -qF 'new window args=["-new" "localhost"] from="" dir=""' "$log"
 # terminals: the pids of the session windows that are not the first.
 terminals() { swaymsg -t get_tree | jq -r --argjson pid "$first" '.. | objects | select(.app_id? == "moseygui" and .pid? != $pid) | .pid'; }
 moreterminals() { [ -n "$(terminals)" ]; }
 waitfor "the New session window" moreterminals
 new=$(terminals | head -1)
+follow "$new"
 waitfor "the New session window's keys" counted 'keys ready=true' 1
 # more: the list shows more sessions than before the press.
-more() { [ "$(grep "keylog: sessions list host=localhost names=" "$log" | tail -1 | grep -o '"[^"]*"' | wc -l)" -gt "$(echo "$listed" | grep -o '"[^"]*"' | wc -l)" ]; }
+more() { [ "$(grep "sessions list host=localhost names=" "$log" | tail -1 | grep -o '"[^"]*"' | wc -l)" -gt "$(echo "$listed" | grep -o '"[^"]*"' | wc -l)" ]; }
 waitfor "the new session in the sessions list" more
 # newname: the name of the new session, which the list did not have.
-newname=$(grep "keylog: sessions list host=localhost names=" "$log" | tail -1 | grep -o '"[^"]*"' | grep -vxF -f <(echo "$listed" | grep -o '"[^"]*"') | head -1)
-[ -n "$newname" ] || fail "no new name in the sessions list: $(grep "keylog: sessions list host=localhost names=" "$log" | tail -1)"
+newname=$(grep "sessions list host=localhost names=" "$log" | tail -1 | grep -o '"[^"]*"' | grep -vxF -f <(echo "$listed" | grep -o '"[^"]*"') | head -1)
+[ -n "$newname" ] || fail "no new name in the sessions list: $(grep "sessions list host=localhost names=" "$log" | tail -1)"
 grim "$out/moseygui-sessions-new.png"
 wtype "exit" -k Return
 waitfor "the New session window's end" gone
@@ -1780,17 +1833,17 @@ nowin() { [ -z "$(terminals)" ]; }
 waitfor "the New session window gone from sway" nowin
 # The ended session leaves the list. Until then the rows can move, so
 # a click on a row waits for it: a press counts at once (ui.md §11).
-notlisted() { ! grep "keylog: sessions list host=localhost names=" "$log" | tail -1 | grep -qF "$newname"; }
+notlisted() { ! grep "sessions list host=localhost names=" "$log" | tail -1 | grep -qF "$newname"; }
 waitfor "the ended session gone from the sessions list" notlisted
 # A press on the session window's own row opens a new window that
 # attaches to that session by its name, with -s (ui.md §7.1, option C).
 # The new window takes the session over (D26), so the first window
 # ends. The shell in the new window is the same one: the marker that the
 # first window's shell set is still there.
-ownrect() { grep -F "keylog: surface row id=$sessid source=row context={\"session\":\"$guiname\"} rect=" "$log" | tail -1 | sed -n 's/.* rect=\([0-9]*\),\([0-9]*\)-\([0-9]*\),\([0-9]*\)$/\1 \2 \3 \4/p'; }
+ownrect() { grep -F "surface row id=$sessid source=row context={\"session\":\"$guiname\"} rect=" "$log" | tail -1 | sed -n 's/.* rect=\([0-9]*\),\([0-9]*\)-\([0-9]*\),\([0-9]*\)$/\1 \2 \3 \4/p'; }
 read -r x0 y0 x1 y1 <<<"$(ownrect)"
-clicksurface $((sx + (x0 + x1) / 2)) $((sy + (y0 + y1) / 2)) grep -q "keylog: sessions press host=localhost source=row action=attach session=\"$guiname\"$" "$log"
-waitfor "the attach window's start" grep -qF "keylog: new window args=[\"-s\" \"$guiname\" \"localhost\"] from=\"\" dir=\"\"" "$log"
+clicksurface $((sx + (x0 + x1) / 2)) $((sy + (y0 + y1) / 2)) grep -q "sessions press host=localhost source=row action=attach session=\"$guiname\"$" "$log"
+waitfor "the attach window's start" grep -qF "new window args=[\"-s\" \"$guiname\" \"localhost\"] from=\"\" dir=\"\"" "$log"
 # firstgone: the first window has exited (a zombie that the shell has
 # not reaped yet counts).
 firstgone() { ! kill -0 "$first" 2>/dev/null || grep -q '^State:[[:space:]]*Z' "/proc/$first/status" 2>/dev/null; }
@@ -1801,6 +1854,7 @@ wait "$first" || status=$?
 attached() { [ -n "$(swaymsg -t get_tree | jq -r '.. | objects | select(.app_id? == "moseygui") | .pid' | head -1)" ]; }
 waitfor "the attach window" attached
 new=$(swaymsg -t get_tree | jq -r '.. | objects | select(.app_id? == "moseygui") | .pid' | head -1)
+follow "$new"
 [ "$new" != "$first" ] || fail "the first window did not end"
 waitfor "the attach window's keys" counted 'keys ready=true' 2
 wtype "echo \$marker" -k Return
@@ -1812,8 +1866,8 @@ waitfor "the attach window's end" gone
 # with END to the server, and a new click on the host opens a new list
 # with the next seq (ui.md §7.1, §11).
 swaymsg "[pid=$list app_id=^mosey\\.sessions$] kill" >/dev/null
-waitfor "the sessions window's close ends its list" grep -q "keylog: surface window closed id=$sessid: the sessions list of localhost ends$" "$log"
-waitfor "the sessions list's connection closed" grep -q "keylog: sessions closed host=localhost id=$sessid$" "$log"
+waitfor "the sessions window's close ends its list" grep -q "surface window closed id=$sessid: the sessions list of localhost ends$" "$log"
+waitfor "the sessions list's connection closed" grep -q "sessions closed host=localhost id=$sessid$" "$log"
 sessid=18446744073709551613
 # This time by keyboard only (ui.md §12) [D: Dan, 2026-12-16, step 26
 # (8)]. The hosts window takes the keys with the window's focus, and the
@@ -1821,10 +1875,10 @@ sessid=18446744073709551613
 # selection, and Enter presses the selected row, which opens its
 # sessions list.
 # focusnow WINDOW SEQ: the last focus line of the window says SEQ.
-focusnow() { grep "keylog: surface focus id=[0-9]* window=$1$" "$log" | tail -1 | grep -q "id=$2 "; }
+focusnow() { grep "surface focus id=[0-9]* window=$1$" "$log" | tail -1 | grep -q "id=$2 "; }
 # selrow SEQ SOURCE ROW: the last selection line of the surface SEQ
 # names SOURCE and ROW, an extended regular expression.
-selrow() { grep "keylog: surface select id=$1 " "$log" | tail -1 | grep -Eq "source=$2 row=$3$"; }
+selrow() { grep "surface select id=$1 " "$log" | tail -1 | grep -Eq "source=$2 row=$3$"; }
 swaymsg "[pid=$list app_id=^mosey\\.machines$] focus" >/dev/null
 waitfor "the hosts list's focus with its window's" focusnow "$hostsid" "$hostsid"
 waitfor "the selection on the first host" selrow "$hostsid" row 0
@@ -1834,22 +1888,23 @@ waitfor "the selection on the last host" selrow "$hostsid" row '[1-9][0-9]*'
 wtype -k Home
 waitfor "the selection on the first host again" selrow "$hostsid" row 0
 wtype -k Return
-waitfor "the sessions list by Enter" grep -q "keylog: sessions open host=localhost id=$sessid$" "$log"
-grep -q "keylog: hosts key host=localhost$" "$log" || fail "Enter on localhost is not in the log as a key"
-waitfor "the second sessions list's own window" grep -q "keylog: surface shown id=$sessid group=sessions place=window mode=separate$" "$log"
+waitfor "the sessions list by Enter" grep -q "sessions open host=localhost id=$sessid$" "$log"
+grep -q "hosts key host=localhost$" "$log" || fail "Enter on localhost is not in the log as a key"
+waitfor "the second sessions list's own window" grep -q "surface shown id=$sessid group=sessions place=window mode=separate$" "$log"
 # The sessions list's window takes the keys too. Tab selects New
 # session, and Space presses it: a new window with a new session opens.
 # Then, in the list, Shift+Tab goes round to the first session's row.
 waitfor "the sessions list's focus with its window's" focusnow "$sessid" "$sessid"
-waitfor "the New session row of the second list" grep -q "keylog: surface button id=$sessid source=new rect=" "$log"
+waitfor "the New session row of the second list" grep -q "surface button id=$sessid source=new rect=" "$log"
 wtype -k Tab
 waitfor "the selection on New session" selrow "$sessid" new 0
-pressednew=$(grep -c "keylog: sessions press host=localhost source=new action=new session=\"\"$" "$log")
-listed=$(grep "keylog: sessions list host=localhost names=" "$log" | tail -1)
+pressednew=$(grep -c "sessions press host=localhost source=new action=new session=\"\"$" "$log")
+listed=$(grep "sessions list host=localhost names=" "$log" | tail -1)
 wtype -k space
 waitfor "New session by Space" counted "sessions press host=localhost source=new action=new session=\"\"$" $((pressednew + 1))
 waitfor "the New session window by Space" moreterminals
 new=$(terminals | head -1)
+follow "$new"
 waitfor "the new session in the second sessions list" more
 swaymsg "[pid=$list app_id=^mosey\\.sessions$] focus" >/dev/null
 waitfor "the sessions list's focus again" focusnow "$sessid" "$sessid"
@@ -1866,8 +1921,9 @@ swaymsg "[pid=$list app_id=^mosey\\.machines$] kill" >/dev/null
 gui=$$
 status=0
 wait "$list" || status=$?
+wait "$recpid" || true
 [ "$status" -eq 0 ] || fail "moseygui -list ended with status $status"
-grep -q "keylog: surface window closed id=$hostsid: the hosts list ends$" "$log" ||
+grep -q "surface window closed id=$hostsid: the hosts list ends$" "$log" ||
   fail "the hosts window's close did not end the hosts list"
 grep -q "sessions list of localhost closed: context canceled" "$log" ||
   fail "moseygui -list did not end its sessions list's connection"
@@ -1939,17 +1995,17 @@ consshown() { [ -n "$(conswin .id)" ]; }
 # on it. With SHOT, save a screenshot of the question as SHOT first:
 # after a no, the start fails and the windows go.
 ask() {
-  waitfor "the copy question" grep -q "keylog: consent shown id=$cid$" "$log"
-  waitfor "the question's own window" grep -q "keylog: surface shown id=$cid group=consent place=window mode=separate$" "$log"
+  waitfor "the copy question" grep -q "consent shown id=$cid$" "$log"
+  waitfor "the question's own window" grep -q "surface shown id=$cid group=consent place=window mode=separate$" "$log"
   waitfor "the question's window in sway" consshown
-  waitfor "the question's frame" grep -Eq "keylog: frame id=$cid hops=1 claims=0 kind=local colour=#[0-9a-f]{6} off=false$" "$log"
-  waitfor "the question's $1 button" grep -q "keylog: surface button id=$cid source=$1 rect=" "$log"
+  waitfor "the question's frame" grep -Eq "frame id=$cid hops=1 claims=0 kind=local colour=#[0-9a-f]{6} off=false$" "$log"
+  waitfor "the question's $1 button" grep -q "surface button id=$cid source=$1 rect=" "$log"
   local cx cy x0 y0 x1 y1
   read -r cx cy < <(conswin '"\(.rect.x) \(.rect.y)"')
-  read -r x0 y0 x1 y1 <<<"$(sed -n "s/.*keylog: surface button id=$cid source=$1 rect=\([0-9]*\),\([0-9]*\)-\([0-9]*\),\([0-9]*\)$/\1 \2 \3 \4/p" "$log" | tail -1)"
+  read -r x0 y0 x1 y1 <<<"$(sed -n "s/.*surface button id=$cid source=$1 rect=\([0-9]*\),\([0-9]*\)-\([0-9]*\),\([0-9]*\)$/\1 \2 \3 \4/p" "$log" | tail -1)"
   id=$cid
   if [ -n "${2:-}" ]; then grim "$2"; fi
-  clicksurface $((cx + (x0 + x1) / 2)) $((cy + (y0 + y1) / 2)) grep -q "keylog: consent answer id=$cid answer=$1$" "$log"
+  clicksurface $((cx + (x0 + x1) / 2)) $((cy + (y0 + y1) / 2)) grep -q "consent answer id=$cid answer=$1$" "$log"
 }
 # askkeys ANSWER [SHOT]: as ask, by keyboard only (ui.md §7.4, §12)
 # [D: Dan, 2026-12-16, step 26 (8), (9)]. The question's window takes
@@ -1957,20 +2013,20 @@ ask() {
 # selected, and Enter answers the default, yes. For no, Tab selects
 # No, the first button, and Space presses it.
 askkeys() {
-  waitfor "the copy question" grep -q "keylog: consent shown id=$cid$" "$log"
+  waitfor "the copy question" grep -q "consent shown id=$cid$" "$log"
   waitfor "the question's window in sway" consshown
-  waitfor "the question's $1 button" grep -q "keylog: surface button id=$cid source=$1 rect=" "$log"
-  waitfor "the question's focus with its window's" grep -q "keylog: surface focus id=$cid window=$cid$" "$log"
+  waitfor "the question's $1 button" grep -q "surface button id=$cid source=$1 rect=" "$log"
+  waitfor "the question's focus with its window's" grep -q "surface focus id=$cid window=$cid$" "$log"
   if [ -n "${2:-}" ]; then grim "$2"; fi
   if [ "$1" = yes ]; then
     wtype -k Return
   else
     wtype -k Tab
-    waitfor "the selection on No" grep -q "keylog: surface select id=$cid source=no row=0$" "$log"
+    waitfor "the selection on No" grep -q "surface select id=$cid source=no row=0$" "$log"
     wtype -k space
   fi
-  waitfor "the answer by key" grep -q "keylog: consent answer id=$cid answer=$1$" "$log"
-  grep -q "keylog: consent key id=$cid source=" "$log" || fail "the answer $1 did not come from a key"
+  waitfor "the answer by key" grep -q "consent answer id=$cid answer=$1$" "$log"
+  grep -q "consent key id=$cid source=" "$log" || fail "the answer $1 did not come from a key"
 }
 # nothingcopied: no copy and no record after a no.
 nothingcopied() {
@@ -1986,17 +2042,18 @@ log="$out/moseygui-consent-new.log"
 cid=18446744073709551550
 for answer in no yes; do
   rm -f "$screen"
-  env MOSEYGUI_KEYLOG=1 MOSEYGUI_SCREEN="$screen" SHELL=/bin/sh \
-    "$bin/moseygui" -predict never -new -- -F "$far/nomosey_config" "nomosey-$n" </dev/null 2>"$log" &
+  env MOSEYGUI_DRIVER=1 SHELL=/bin/sh \
+    "$bin/moseygui" -predict never -new -- -F "$far/nomosey_config" "nomosey-$n" </dev/null 2>"$log.stderr" &
   gui=$!
+record
   shot=""
   [ "$answer" = no ] && shot="$out/moseygui-consent.png"
   askkeys "$answer" "$shot"
   if [ "$answer" = no ]; then
     status=0
-    wait "$gui" || status=$?
+    waitgui || status=$?
     [ "$status" -ne 0 ] || fail "moseygui -new nomosey ended with status 0 after no"
-    grep -qF "not copying mosey to nomosey-$n" "$log" || fail "moseygui after no did not say why it ended"
+    grep -qF "not copying mosey to nomosey-$n" "$log.stderr" || fail "moseygui after no did not say why it ended"
     nothingcopied
   else
     waitfor "the prompt of the session after yes" prompt
@@ -2005,22 +2062,23 @@ for answer in no yes; do
     waitfor "the session window's keys after the question" ready
     wtype "exit" -k Return
     status=0
-    wait "$gui" || status=$?
+    waitgui || status=$?
     [ "$status" -eq 0 ] || fail "moseygui -new nomosey ended with status $status after yes"
   fi
 done
 rm -f "$HOME/.local/bin/mosey" "$uploads"
 log="$out/moseygui-consent.log"
-env MOSEYGUI_KEYLOG=1 MOSEYGUI_SCREEN="$screen" SHELL=/bin/sh "$bin/moseygui" -list </dev/null 2>"$log" &
+env MOSEYGUI_DRIVER=1 SHELL=/bin/sh "$bin/moseygui" -list </dev/null 2>"$log.stderr" &
 gui=$!
+record
 list=$gui
 waitfor "the hosts window in sway" hostsshown
-waitfor "the hosts list" grep -Eq 'keylog: hosts list hosts=[0-9]+ rows=[0-9]+$' "$log"
-if grep -qF "keylog: hosts list: nomosey-$n has a row of its own: " "$log"; then
-  fail "the copy question of a sessions list: $(grep -F "keylog: hosts list: nomosey-$n has a row of its own: " "$log" | sed 's/.*own: //')"
+waitfor "the hosts list" grep -Eq 'hosts list hosts=[0-9]+ rows=[0-9]+$' "$log"
+if grep -qF "hosts list: nomosey-$n has a row of its own: " "$log"; then
+  fail "the copy question of a sessions list: $(grep -F "hosts list: nomosey-$n has a row of its own: " "$log" | sed 's/.*own: //')"
 fi
 answers="no yes"
-noroute() { grep -F "keylog: surface row id=$hostsid source=row context={\"host\":\"nomosey-$n\"} rect=" "$log" | tail -1 | sed -n 's/.* rect=\([0-9]*\),\([0-9]*\)-\([0-9]*\),\([0-9]*\)$/\1 \2 \3 \4/p'; }
+noroute() { grep -F "surface row id=$hostsid source=row context={\"host\":\"nomosey-$n\"} rect=" "$log" | tail -1 | sed -n 's/.* rect=\([0-9]*\),\([0-9]*\)-\([0-9]*\),\([0-9]*\)$/\1 \2 \3 \4/p'; }
 norow() { [ -n "$(noroute)" ]; }
 waitfor "the row of the host with no mosey" norow
 read -r hx hy < <(hostswin '"\(.rect.x) \(.rect.y)"')
@@ -2032,18 +2090,18 @@ for answer in $answers; do
   fi
   id=$hostsid
   read -r x0 y0 x1 y1 <<<"$(noroute)"
-  clicksurface $((hx + (x0 + x1) / 2)) $((hy + (y0 + y1) / 2)) grep -q "keylog: sessions open host=nomosey-$n id=$sessid$" "$log"
+  clicksurface $((hx + (x0 + x1) / 2)) $((hy + (y0 + y1) / 2)) grep -q "sessions open host=nomosey-$n id=$sessid$" "$log"
   ask "$answer"
   if [ "$answer" = no ]; then
-    waitfor "the list's end after no" grep -q "keylog: sessions closed host=nomosey-$n id=$sessid$" "$log"
+    waitfor "the list's end after no" grep -q "sessions closed host=nomosey-$n id=$sessid$" "$log"
     grep -q "sessions list of nomosey-$n closed: .*not copying mosey to nomosey-$n" "$log" ||
       fail "the list after no ended with: $(grep "sessions list of nomosey-$n closed" "$log")"
     nothingcopied
   else
-    waitfor "the sessions list after yes" grep -q "keylog: surface shown id=$sessid group=sessions place=window mode=separate$" "$log"
+    waitfor "the sessions list after yes" grep -q "surface shown id=$sessid group=sessions place=window mode=separate$" "$log"
     copied
     waitfor "the sessions window in sway after yes" sessshown
-    waitfor "the New session row after yes" grep -q "keylog: surface button id=$sessid source=new rect=" "$log"
+    waitfor "the New session row after yes" grep -q "surface button id=$sessid source=new rect=" "$log"
     grim "$out/moseygui-consent-list.png"
   fi
 done
@@ -2051,6 +2109,7 @@ swaymsg "[pid=$list app_id=^mosey\\.machines$] kill" >/dev/null
 gui=$$
 status=0
 wait "$list" || status=$?
+wait "$recpid" || true
 [ "$status" -eq 0 ] || fail "moseygui -list ended with status $status after the copy question"
 # The passphrase question (docs/spec/ui.md §7.5, ssh.md §4.3.1) [D: Dan,
 # 2026-12-19]: moseygui with no terminal on stdin asks for the
@@ -2070,12 +2129,13 @@ sed "s|IdentityFile $far/user|IdentityFile $far/enc|" "$far/nomosey_config" >"$f
 grep -q "IdentityFile $far/enc" "$far/pass_config" || fail "the passphrase config has no encrypted key"
 log="$out/moseygui-passphrase.log"
 rm -f "$screen"
-env MOSEYGUI_KEYLOG=1 MOSEYGUI_SCREEN="$screen" SHELL=/bin/sh \
-  "$bin/moseygui" -predict never -new -- -F "$far/pass_config" "nomosey-$n" </dev/null 2>"$log" &
+env MOSEYGUI_DRIVER=1 SHELL=/bin/sh \
+  "$bin/moseygui" -predict never -new -- -F "$far/pass_config" "nomosey-$n" </dev/null 2>"$log.stderr" &
 gui=$!
+record
 # passrect SOURCE: the newest rectangle of that button of the question
 # pid, from its window's top left, as "X0 Y0 X1 Y1".
-passrect() { sed -n "s/.*keylog: surface button id=$pid source=$1 rect=\([0-9]*\),\([0-9]*\)-\([0-9]*\),\([0-9]*\)$/\1 \2 \3 \4/p" "$log" | tail -1; }
+passrect() { sed -n "s/.*surface button id=$pid source=$1 rect=\([0-9]*\),\([0-9]*\)-\([0-9]*\),\([0-9]*\)$/\1 \2 \3 \4/p" "$log" | tail -1; }
 # passclick SOURCE CHECK...: click the middle of that button, and wait
 # until CHECK holds.
 passclick() {
@@ -2090,39 +2150,67 @@ passclick() {
 for try in wrong right; do
   pid=18446744073709551486
   [ "$try" = wrong ] || pid=18446744073709551485
-  waitfor "the passphrase question" grep -q "keylog: passphrase shown id=$pid$" "$log"
-  waitfor "the question's own window" grep -q "keylog: surface shown id=$pid group=consent place=window mode=separate$" "$log"
+  waitfor "the passphrase question" grep -q "passphrase shown id=$pid$" "$log"
+  waitfor "the question's own window" grep -q "surface shown id=$pid group=consent place=window mode=separate$" "$log"
   waitfor "the question's window in sway" consshown
-  waitfor "the question's focus with its window's" grep -q "keylog: surface focus id=$pid window=$pid$" "$log"
-  waitfor "the selection in the field" grep -q "keylog: surface select id=$pid source=field row=0$" "$log"
+  waitfor "the question's focus with its window's" grep -q "surface focus id=$pid window=$pid$" "$log"
+  waitfor "the selection in the field" grep -q "surface select id=$pid source=field row=0$" "$log"
   if [ "$try" = wrong ]; then
-    wtype "wrong-$n" -k Return
-    waitfor "the $try passphrase's answer" grep -q "keylog: passphrase answer id=$pid given=true$" "$log"
-    grep -q "keylog: passphrase key id=$pid source=root action=ok$" "$log" || fail "the $try passphrase did not come from Enter"
+    # The driver types the wrong one and presses Enter, through the
+    # handlers that the keyboard reaches. Its tree shows the field's
+    # dots, never the text (docs/spec/driver.md §6). The right one comes
+    # from the keyboard, through Wayland, below.
+    drv type -window "$pid" "wrong-$n" || fail "the driver did not type into the field"
+    wrong="wrong-$n"
+    dots=$(printf '•%.0s' $(seq ${#wrong}))
+    # The act ran before the frame that the tree is read from. The tree
+    # is OUT/moseygui-tree-passphrase.json.
+    tree="$out/moseygui-tree-passphrase.json"
+    drv tree -window "$pid" >"$tree" || fail "the driver gave no tree of the question"
+    field=$(jq -r '.. | objects | select(.kind? == "TextField") | .value' "$tree")
+    [ "$field" = "$dots" ] || fail "the driver's tree shows the field as $field, not $dots"
+    # The eye shows the text to the user, but not to the driver: the
+    # tree keeps the dots, and a screenshot is refused. A press by id
+    # shows it, and a click on the eye's place hides it again.
+    drv press -window "$pid" -surface "$pid" -id field.eye || fail "the driver did not press the eye"
+    waitfor "the eye's press by the driver" grep -q "surface field id=$pid source=field shown=true$" "$log"
+    drv tree -window "$pid" >"$tree.shown"
+    [ "$(jq -r '.. | objects | select(.kind? == "TextField") | "\(.value) \(.revealed)"' "$tree.shown")" = "$dots true" ] ||
+      fail "the driver's tree with the eye open: $(cat "$tree.shown")"
+    if drv screenshot -window "$pid" "$out/moseygui-shown.png" 2>/dev/null; then
+      fail "the driver took a screenshot of a passphrase that shows"
+    fi
+    read -r ex ey < <(jq -r '.. | objects | select(.kind? == "Eye") | .rect | "\(.x + (.w / 2 | floor)) \(.y + (.h / 2 | floor))"' "$tree.shown")
+    drv click -window "$pid" "$ex" "$ey" || fail "the driver did not click the eye"
+    waitfor "the eye's click by the driver" grep -q "surface field id=$pid source=field shown=false$" "$log"
+    if grep -qF "wrong-$n" "$tree" "$tree.shown"; then fail "the driver's tree holds the passphrase"; fi
+    drv key -window "$pid" Enter || fail "the driver did not press Enter"
+    waitfor "the $try passphrase's answer" grep -q "passphrase answer id=$pid given=true$" "$log"
+    grep -q "passphrase key id=$pid source=root action=ok$" "$log" || fail "the $try passphrase did not come from Enter"
     continue
   fi
   wtype "$pass"
   # The text shows as dots after the frame that it brought; the eye and
   # OK are where that frame drew them.
-  waitfor "the field's eye" grep -q "keylog: surface button id=$pid source=field.eye rect=" "$log"
-  waitfor "the question's OK button" grep -q "keylog: surface button id=$pid source=ok rect=" "$log"
+  waitfor "the field's eye" grep -q "surface button id=$pid source=field.eye rect=" "$log"
+  waitfor "the question's OK button" grep -q "surface button id=$pid source=ok rect=" "$log"
   grim "$out/moseygui-passphrase.png"
   read -r _ _ okx1 _ <<<"$(passrect ok)"
   read -r cancelx0 _ _ _ <<<"$(passrect cancel)"
   width=$(conswin .rect.width)
   [ "$cancelx0" -gt $((width / 2)) ] && [ "$okx1" -gt $((width - 64)) ] ||
     fail "the buttons are not at the end of their row: cancel from $cancelx0, OK to $okx1, in $width"
-  passclick field.eye grep -q "keylog: surface field id=$pid source=field shown=true$" "$log"
-  passclick field.eye grep -q "keylog: surface field id=$pid source=field shown=false$" "$log"
-  passclick ok grep -q "keylog: passphrase answer id=$pid given=true$" "$log"
-  grep -q "keylog: passphrase press id=$pid source=ok action=ok$" "$log" || fail "the $try passphrase did not come from a click on OK"
+  passclick field.eye grep -q "surface field id=$pid source=field shown=true$" "$log"
+  passclick field.eye grep -q "surface field id=$pid source=field shown=false$" "$log"
+  passclick ok grep -q "passphrase answer id=$pid given=true$" "$log"
+  grep -q "passphrase press id=$pid source=ok action=ok$" "$log" || fail "the $try passphrase did not come from a click on OK"
 done
 waitfor "the prompt of the session after the passphrase" prompt
-if grep -qF -e "$pass" -e "wrong-$n" "$log"; then fail "the key log holds a passphrase"; fi
+if grep -qF -e "$pass" -e "wrong-$n" "$log" "$log.stderr"; then fail "the key log holds a passphrase"; fi
 waitfor "the session window's keys after the question" ready
 wtype "exit" -k Return
 status=0
-wait "$gui" || status=$?
+waitgui || status=$?
 [ "$status" -eq 0 ] || fail "moseygui -new with an encrypted key ended with status $status"
 # UI forwarding is an opt-in for each connection (docs/spec/ui.md §3.4,
 # ssh.md §3.11) [D: Dan, 2026-12-16, step 26]. The same host, through
@@ -2135,11 +2223,11 @@ wait "$gui" || status=$?
 # ~/.local/bin from the copy above, so no copy question comes.
 clientlog="$XDG_STATE_HOME/mosey/client.log"
 # hostsurface: the key log shows the owner's surface.
-hostsurface() { grep -q "keylog: surface shown id=[0-9]* group=tasks " "$log"; }
+hostsurface() { grep -q "surface shown id=[0-9]* group=tasks " "$log"; }
 # focusmain: give the session's window the keyboard focus back, and wait
 # until it has the keys. lastfocused: the key log's last word on the
 # window's focus is true.
-lastfocused() { grep "keylog: window focused=" "$log" | tail -1 | grep -q "focused=true$"; }
+lastfocused() { grep "window focused=" "$log" | tail -1 | grep -q "focused=true$"; }
 focusmain() {
   swaymsg "[pid=$gui app_id=^moseygui\$] focus" >/dev/null
   waitfor "the session's window focused" lastfocused
@@ -2151,9 +2239,10 @@ for mode in refuse allow; do
   [ "$mode" = refuse ] || echo "  MoseyForwardUI allow" >>"$cfg"
   log="$out/moseygui-ui-$mode.log"
   rm -f "$screen"
-  env MOSEYGUI_KEYLOG=1 MOSEYGUI_SCREEN="$screen" SHELL=/bin/sh \
-    "$bin/moseygui" -predict never -new -- -F "$cfg" "nomosey-$n" </dev/null 2>"$log" &
+  env MOSEYGUI_DRIVER=1 SHELL=/bin/sh \
+    "$bin/moseygui" -predict never -new -- -F "$cfg" "nomosey-$n" </dev/null 2>"$log.stderr" &
   gui=$!
+record
   waitfor "the prompt of the $mode session" prompt
   waitfor "the $mode window's keys" ready
   owner="$HARNESS_DIR/owner-$mode"
@@ -2164,13 +2253,13 @@ for mode in refuse allow; do
   printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"far","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Column","children":["t"]},{"id":"t","component":"Text","text":"from the host"}],"metadata":{"extensions":{"mosey_group":"tasks","mosey_label":"ui-'"$mode"'"}}}}' >&4
   if [ "$mode" = allow ]; then
     waitfor "the host's surface with allow" hostsurface
-    grep -q "keylog: surface shown id=[0-9]* group=tasks place=window mode=separate$" "$log" ||
+    grep -q "surface shown id=[0-9]* group=tasks place=window mode=separate$" "$log" ||
       fail "the host's surface with allow is not in a window of its own"
-    if grep -q "keylog: consent shown" "$log"; then fail "moseygui asked a question with allow"; fi
+    if grep -q "consent shown" "$log"; then fail "moseygui asked a question with allow"; fi
     # sway gives the surface's new window the focus. Wait for it, so
     # that the focus does not move while the keys below are typed.
-    sid=$(sed -n 's/.*keylog: surface shown id=\([0-9]*\) group=tasks .*/\1/p' "$log" | tail -1)
-    waitfor "the focus on the host surface's window" grep -q "keylog: surface window id=$sid focused=true$" "$log"
+    sid=$(sed -n 's/.*surface shown id=\([0-9]*\) group=tasks .*/\1/p' "$log" | tail -1)
+    waitfor "the focus on the host surface's window" grep -q "surface window id=$sid focused=true$" "$log"
     grim "$out/moseygui-ui-allow.png"
   else
     grep "no ui offered: MoseyForwardUI is refuse" "$clientlog" | grep -qF "host=nomosey-$n" ||
@@ -2185,12 +2274,12 @@ for mode in refuse allow; do
   # The surface goes with its owner, and its window with it: wait for
   # that before the session's window takes the keys back.
   if [ "$mode" = allow ]; then
-    waitfor "the host's surface gone" grep -q "keylog: surface gone id=$sid$" "$log"
+    waitfor "the host's surface gone" grep -q "surface gone id=$sid$" "$log"
   fi
   focusmain
   wtype "exit" -k Return
   status=0
-  wait "$gui" || status=$?
+  waitgui || status=$?
   [ "$status" -eq 0 ] || fail "moseygui with $mode ended with status $status"
   if [ "$mode" = refuse ] && hostsurface; then fail "a surface showed with $mode"; fi
 done
@@ -2209,7 +2298,7 @@ rm -f "$HOME/.ssh/config" "$HOME/.local/bin/mosey" "$uploads"
 # and it goes when the owner ends.
 log="$out/moseygui-separate.log"
 start
-grep -q 'keylog: layout mode=separate$' "$log" || fail "with no layout file the mode is not separate"
+grep -q 'layout mode=separate$' "$log" || fail "with no layout file the mode is not separate"
 owner="$HARNESS_DIR/owner-separate"
 mkfifo "$owner.in"
 exec 5<>"$owner.in"
@@ -2217,10 +2306,10 @@ wtype "($HARNESS_DIR/tools/uiowner \"\$MOSEY_UI\" <$owner.in >$owner.out; touch 
 waitfor "prompt after the owner's start" prompt
 label="separate-$n"
 printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"hosts","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Column","children":["title","list","buttons"]},{"id":"title","component":"Text","text":"Machines","variant":"title"},{"id":"list","component":"List","children":{"componentId":"host","path":"/hosts"}},{"id":"host","component":"Text","text":{"@path":"name"}},{"id":"buttons","component":"Row","children":["open","close"]},{"id":"open","component":"Button","child":"openLabel","variant":"primary","action":{"event":{"name":"open","context":{"host":{"@path":"/hosts/1/name"}}}}},{"id":"openLabel","component":"Text","text":"Open"},{"id":"close","component":"Button","child":"closeLabel","action":{"event":{"name":"close"}}},{"id":"closeLabel","component":"Text","text":"Close"}],"dataModel":{"hosts":[{"name":"localhost"},{"name":"far-'"$n"'"}]},"metadata":{"extensions":{"mosey_group":"tasks","mosey_label":"'"$label"'"}}}}' >&5
-surfaceid() { sed -n 's/.*keylog: surface shown id=\([0-9]*\) group=tasks place=window mode=separate$/\1/p' "$log" | tail -1; }
+surfaceid() { sed -n 's/.*surface shown id=\([0-9]*\) group=tasks place=window mode=separate$/\1/p' "$log" | tail -1; }
 waitfor "the surface's own window" surfaced
 id=$(surfaceid)
-waitfor "the surface's frame" grep -Eq "keylog: frame id=$id hops=1 claims=0 kind=local colour=#[0-9a-f]{6} off=false$" "$log"
+waitfor "the surface's frame" grep -Eq "frame id=$id hops=1 claims=0 kind=local colour=#[0-9a-f]{6} off=false$" "$log"
 # swin FIELDS: the jq fields of the surface's window, or nothing. Its
 # app_id is mosey. and its group (ui.md §11).
 swin() { swaymsg -t get_tree | jq -r --arg l "$label" '.. | objects | select(.app_id? == "mosey.tasks" and ((.name // "") | endswith($l))) | '"$1" | head -1; }
@@ -2231,16 +2320,16 @@ windows=$(swaymsg -t get_tree | jq '[.. | objects | select(.app_id? == "moseygui
 # The surface's window takes the keys when the window manager gives it
 # the focus, as any app's window does (ui.md §12) [D: Dan, 2026-12-16,
 # step 26 (5)].
-waitfor "the surface window's keyboard focus" grep -q "keylog: surface window id=$id focused=true$" "$log"
+waitfor "the surface window's keyboard focus" grep -q "surface window id=$id focused=true$" "$log"
 waitfor "the surface's focus with its window's" hasfocus "$id" "$id"
-waitfor "the focus ring on the surface's window" grep -q "keylog: surface ring id=$id window=$id$" "$log"
+waitfor "the focus ring on the surface's window" grep -q "surface ring id=$id window=$id$" "$log"
 wtype "q"
-waitfor "the key dropped with the focus" grep -q "keylog: surface key id=$id dropped: no field takes it$" "$log"
+waitfor "the key dropped with the focus" grep -q "surface key id=$id dropped: no field takes it$" "$log"
 # The layout's keys act in a surface's own window too: Ctrl+0,
 # zoomReset, is the layout's, so the surface does not get it, and it
 # acts on a terminal, which this window does not have.
 wtype -M ctrl 0 -m ctrl
-waitfor "the layout's key in the surface's window" grep -q "keylog: surface window id=$id local action=zoomReset: no terminal here$" "$log"
+waitfor "the layout's key in the surface's window" grep -q "surface window id=$id local action=zoomReset: no terminal here$" "$log"
 waitfor "the open button" buttonshown open
 read -r x0 y0 x1 y1 <<<"$(buttonrect open)"
 grim "$out/moseygui-separate.png"
@@ -2255,13 +2344,13 @@ read -r mx my < <(swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects
 rawpointer move $((mx + 40)) $((my + $(barh) + 40))
 rawpointer press left
 rawpointer release left
-waitfor "the surface's focus gone with its window's" grep -q "keylog: surface focus id=0 window=$id$" "$log"
+waitfor "the surface's focus gone with its window's" grep -q "surface focus id=0 window=$id$" "$log"
 waitfor "the session window's keys" ready
 wtype "echo after-separate-$n" -k Return
 waitfor "the terminal's keys in separate mode" line "after-separate-$n"
 # The user closes the surface's window: it stays hidden, with no window.
 swaymsg "[con_id=$(swin .id)] kill" >/dev/null
-waitfor "the hidden surface" grep -q "keylog: surface window closed id=$id: hidden" "$log"
+waitfor "the hidden surface" grep -q "surface window closed id=$id: hidden" "$log"
 swingone() { [ -z "$(swin .id)" ]; }
 waitfor "the surface's window gone" swingone
 # The owner deletes the hidden surface, then creates it again: a new
@@ -2269,7 +2358,7 @@ waitfor "the surface's window gone" swingone
 # frames, and the owner deletes it there: moseygui closes the window all
 # the same (ui.md §11).
 printf '%s\n' '{"version":"1.0","deleteSurface":{"surfaceId":"hosts"}}' >&5
-waitfor "the hidden surface gone" grep -q "keylog: surface gone id=$id$" "$log"
+waitfor "the hidden surface gone" grep -q "surface gone id=$id$" "$log"
 printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"hosts","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Text","text":"again"}],"metadata":{"extensions":{"mosey_group":"tasks","mosey_label":"'"$label"'"}}}}' >&5
 again() { local i; i=$(surfaceid); [ -n "$i" ] && [ "$i" != "$id" ]; }
 waitfor "the surface's new window" again
@@ -2277,7 +2366,7 @@ id=$(surfaceid)
 waitfor "the new window in sway" swinshown
 swaymsg "[con_id=$(swin .id)] move to workspace hidden-$n" >/dev/null
 printf '%s\n' '{"version":"1.0","deleteSurface":{"surfaceId":"hosts"}}' >&5
-waitfor "the deleted surface gone" grep -q "keylog: surface gone id=$id$" "$log"
+waitfor "the deleted surface gone" grep -q "surface gone id=$id$" "$log"
 waitfor "the window of the deleted surface closed on another workspace" swingone
 exec 5>&-
 waitfor "the owner's end" test -f "$owner.done"
@@ -2286,7 +2375,7 @@ waitfor "the session window's keys after the surface windows" ready
 # so finish's check of the focus does not apply.
 wtype "exit" -k Return
 status=0
-wait "$gui" || status=$?
+waitgui || status=$?
 [ "$status" -eq 0 ] || fail "moseygui ended with status $status in separate mode"
 
 # The watch of the layout file (docs/spec/ui.md §11): a change applies at
@@ -2296,17 +2385,17 @@ wait "$gui" || status=$?
 # log line of the file event's result, never for a time.
 log="$out/moseygui-watch.log"
 start
-waitfor "the watch of the layout file" grep -q 'keylog: layout watched$' "$log"
-separates() { grep -c 'keylog: layout mode=separate$' "$log" || true; }
+waitfor "the watch of the layout file" grep -q 'layout watched$' "$log"
+separates() { grep -c 'layout mode=separate$' "$log" || true; }
 before=$(separates)
 printf '%s\n' 'not a layout' >"$XDG_CONFIG_HOME/mosey/layout.jsonl"
-waitfor "the refused layout file" grep -q 'keylog: layout refused: ' "$log"
-waitfor "the error in the white bar" grep -q 'keylog: white bar text="reading the layout file ' "$log"
+waitfor "the refused layout file" grep -q 'layout refused: ' "$log"
+waitfor "the error in the white bar" grep -q 'white bar text="reading the layout file ' "$log"
 grim "$out/moseygui-watch-refused.png"
 printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"layout","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Row","children":["terminal","side"]},{"id":"terminal","component":"Terminal","weight":3},{"id":"side","component":"Column","children":["surfaces"],"weight":1},{"id":"surfaces","component":"Surfaces","group":""}],"metadata":{"extensions":{"mosey_mode":"combined"}}}}' \
   >"$XDG_CONFIG_HOME/mosey/layout.jsonl"
-waitfor "the changed layout file" grep -q 'keylog: layout mode=combined$' "$log"
-waitfor "the white bar gone" grep -q 'keylog: white bar text=""$' "$log"
+waitfor "the changed layout file" grep -q 'layout mode=combined$' "$log"
+waitfor "the white bar gone" grep -q 'white bar text=""$' "$log"
 rm -f "$XDG_CONFIG_HOME/mosey/layout.jsonl"
 sepagain() { [ "$(separates)" -gt "$before" ]; }
 waitfor "the built-in layout after the file went" sepagain
@@ -2315,20 +2404,20 @@ waitfor "the built-in layout after the file went" sepagain
 # a refused file keeps the theme and puts the error in the white bar; a
 # good one applies at once; with the file gone, the built-in theme is
 # back.
-clears() { grep -c 'keylog: white bar text=""$' "$log" || true; }
+clears() { grep -c 'white bar text=""$' "$log" || true; }
 cleared=$(clears)
 printf '%s\n' '{"color":' >"$XDG_CONFIG_HOME/mosey/theme.json"
-waitfor "the refused theme file" grep -q 'keylog: theme refused: ' "$log"
-waitfor "the theme error in the white bar" grep -q 'keylog: white bar text="reading the theme file ' "$log"
+waitfor "the refused theme file" grep -q 'theme refused: ' "$log"
+waitfor "the theme error in the white bar" grep -q 'white bar text="reading the theme file ' "$log"
 # The $ names are the format's, not the shell's.
 # shellcheck disable=SC2016
 printf '%s\n' '{"color":{"$type":"color","primary":{"$value":"#ff0000"}}}' >"$XDG_CONFIG_HOME/mosey/theme.json"
-waitfor "the changed theme file" grep -q 'keylog: theme primary=#ff0000$' "$log"
+waitfor "the changed theme file" grep -q 'theme primary=#ff0000$' "$log"
 clearagain() { [ "$(clears)" -gt "$cleared" ]; }
 waitfor "the white bar gone after the theme" clearagain
 grim "$out/moseygui-watch-theme.png"
 rm -f "$XDG_CONFIG_HOME/mosey/theme.json"
-waitfor "the built-in theme after the file went" grep -q 'keylog: theme primary=#5fe3b8$' "$log"
+waitfor "the built-in theme after the file went" grep -q 'theme primary=#5fe3b8$' "$log"
 finish
 
 echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, focus reports, OSC 52, bell, title bar, window buttons, program status, cursor blink, cursor shapes, new window, hand-up, new window through a jump host, -J, surfaces in combined and separate mode, the hosts list of -list, the copy question, the passphrase question, MoseyForwardUI refuse and allow, the layout and theme files' watch); screenshots in $out"

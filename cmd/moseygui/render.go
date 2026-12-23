@@ -21,6 +21,7 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget"
 
+	"github.com/danielbodart/mosey/internal/gui/driver"
 	"github.com/danielbodart/mosey/internal/gui/frame"
 	"github.com/danielbodart/mosey/internal/gui/hosts"
 	"github.com/danielbodart/mosey/internal/gui/secret"
@@ -70,18 +71,32 @@ type renderer struct {
 	inRow bool
 }
 
-// placedAt is one Button or surface that a frame drew, and where.
+// placedAt is one thing that takes presses that a frame drew, and where:
+// a Button, a TextField, its eye, a List, a surface or the terminal. The
+// focus, the key log and the driver find them by it.
 type placedAt struct {
-	// surface says that it is a surface, key.seq; else it is a Button.
-	surface bool
-	key     nodeKey
-	source  string
+	kind placedKind
+	// key is the node; a surface's is its seq and 0.
+	key    nodeKey
+	source string
 	// context is the Button's action context as JSON, when it has one,
 	// so that the harness clicks the row of a given session, not only a
 	// row (scripts/gui-smoke.sh).
 	context string
 	rect    image.Rectangle
 }
+
+// placedKind is what a placedAt is.
+type placedKind uint8
+
+const (
+	placedButton placedKind = iota
+	placedEye
+	placedField
+	placedList
+	placedSurface
+	placedTerminal
+)
 
 // moved moves the placed rectangles from index start by off: the node
 // that drew them is at off in its parent.
@@ -123,7 +138,9 @@ func (r *renderer) kind(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 	case "List":
 		return r.list(gtx, seq, n)
 	case "Terminal":
-		return r.terminal(gtx)
+		d := r.terminal(gtx)
+		r.placed = append(r.placed, placedAt{kind: placedTerminal, rect: image.Rectangle{Max: d.Size}})
+		return d
 	case "Surfaces":
 		return r.place(gtx, n)
 	}
@@ -455,16 +472,14 @@ func (r *renderer) button(gtx layout.Context, seq uint64, n *uiview.Node) layout
 		// A button inside a button's label is not one the harness
 		// clicks: the outer one takes the press.
 		r.placed = r.placed[:start]
-		if seq != 0 {
-			p := placedAt{key: k, source: n.ID, rect: image.Rectangle{Max: dims.Size}}
-			// Only the harness reads it, so it is made only with the
-			// key log on. A surface with an obscured TextField logs no
-			// context: it can hold the field's text (ui.md §5.6).
-			if ctx := n.Action.Context; keylog && !d.drawn[seq].obscured && ctx.Kind == a2ui.Object && len(ctx.O) > 0 {
-				p.context = string(a2ui.AppendValueJSON(nil, ctx))
-			}
-			r.placed = append(r.placed, p)
+		p := placedAt{kind: placedButton, key: k, source: n.ID, rect: image.Rectangle{Max: dims.Size}}
+		// Only the harness reads it, so it is made only with the
+		// driver on. A surface with an obscured TextField logs no
+		// context: it can hold the field's text (ui.md §5.6).
+		if ctx := n.Action.Context; seq != 0 && drv.On() && !d.drawn[seq].obscured && ctx.Kind == a2ui.Object && len(ctx.O) > 0 {
+			p.context = string(a2ui.AppendValueJSON(nil, ctx))
 		}
+		r.placed = append(r.placed, p)
 		return dims
 	})
 }
@@ -476,7 +491,9 @@ func (r *renderer) button(gtx layout.Context, seq uint64, n *uiview.Node) layout
 func (d *uiWidgets) logSurfaceButtons(bs []placedAt) {
 	seen := map[nodeKey]bool{}
 	for _, b := range bs {
-		if b.surface {
+		// The layout's own Buttons, seq 0, are not surfaces' (ui.md
+		// §12): only the driver finds them.
+		if b.kind != placedButton && b.kind != placedEye || b.key.seq == 0 {
 			continue
 		}
 		seen[b.key] = true
@@ -529,7 +546,7 @@ func (r *renderer) textField(gtx layout.Context, seq uint64, n *uiview.Node) lay
 		d.clicks[k] = c
 	}
 	for c.Clicked(gtx) {
-		d.setSelection(seq, d.parts(seq), uiview.Selection{Key: n.Key, Set: true})
+		d.selectField(seq, n)
 	}
 	obscure := n.Variant == "obscured"
 	var eye *widget.Clickable
@@ -542,8 +559,7 @@ func (r *renderer) textField(gtx layout.Context, seq uint64, n *uiview.Node) lay
 			// A press on the eye is no press on a Button of the
 			// surface, but it keeps the focus where it is.
 			r.hit = true
-			d.revealed[k] = !d.revealed[k]
-			keylogf("surface field id=%d source=%s shown=%t", seq, n.ID, d.revealed[k])
+			d.toggleEye(seq, n)
 		}
 	}
 	th := r.f.th
@@ -593,6 +609,9 @@ func (r *renderer) textField(gtx layout.Context, seq uint64, n *uiview.Node) lay
 			t.Pop()
 			return layout.Dimensions{Size: sz}
 		})
+		if seq != 0 {
+			r.placed = append(r.placed, placedAt{kind: placedField, key: k, source: n.ID, rect: image.Rectangle{Max: dims.Size}})
+		}
 		if obscure {
 			at := image.Pt(max(dims.Size.X-sx-line, 0), (dims.Size.Y-line)/2)
 			t := op.Offset(at).Push(gtx.Ops)
@@ -603,13 +622,27 @@ func (r *renderer) textField(gtx layout.Context, seq uint64, n *uiview.Node) lay
 				return layout.Dimensions{Size: image.Pt(line, line)}
 			})
 			t.Pop()
-			p := placedAt{key: nodeKey{seq, n.Key}, source: n.ID + ".eye", rect: image.Rectangle{Min: at, Max: at.Add(image.Pt(line, line))}}
+			p := placedAt{kind: placedEye, key: nodeKey{seq, n.Key}, source: n.ID + driver.EyeSuffix, rect: image.Rectangle{Min: at, Max: at.Add(image.Pt(line, line))}}
 			if seq != 0 {
 				r.placed = append(r.placed, p)
 			}
 		}
 		return dims
 	})
+}
+
+// toggleEye shows the text of the obscured TextField n of the surface
+// seq, or hides it again: a press on its eye.
+func (d *uiWidgets) toggleEye(seq uint64, n *uiview.Node) {
+	k := nodeKey{seq, n.Key}
+	d.revealed[k] = !d.revealed[k]
+	keylogf("surface field id=%d source=%s shown=%t", seq, n.ID, d.revealed[k])
+}
+
+// selectField puts the selection on the TextField n of the surface seq,
+// so that the keys type into it: a press on it.
+func (d *uiWidgets) selectField(seq uint64, n *uiview.Node) {
+	d.setSelection(seq, d.parts(seq), uiview.Selection{Key: n.Key, Set: true})
 }
 
 // drawEye draws the eye of an obscured TextField in a square of side
@@ -754,6 +787,7 @@ func (r *renderer) list(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 		}
 		y += rw.size
 	}
+	r.placed = append(r.placed, placedAt{kind: placedList, key: k, source: n.ID, rect: area})
 	return dims
 }
 
@@ -887,7 +921,7 @@ func (r *renderer) surface(gtx layout.Context, s *a2ui.Surface, shape string) la
 	call.Add(gtx.Ops)
 	// The focus learns from it that this frame drew the surface
 	// (uiDraw.endFrame).
-	r.placed = append(r.placed, placedAt{surface: true, key: nodeKey{seq: s.Seq}, rect: image.Rectangle{Max: size}})
+	r.placed = append(r.placed, placedAt{kind: placedSurface, key: nodeKey{seq: s.Seq}, rect: image.Rectangle{Max: size}})
 	return layout.Dimensions{Size: size}
 }
 

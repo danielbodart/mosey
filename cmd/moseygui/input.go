@@ -1,22 +1,31 @@
 package main
 
 import (
-	"log"
+	"fmt"
 	"unicode/utf8"
 
+	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/layout"
 
+	"github.com/danielbodart/mosey/internal/gui/driver"
 	"github.com/danielbodart/mosey/internal/gui/keys"
 	uilayout "github.com/danielbodart/mosey/internal/gui/layout"
 )
 
-// keylog is MOSEYGUI_KEYLOG=1 (main.go), set once by newWindow.
-var keylog bool
+// drv is the driver (internal/gui/driver), which main gives newWindow:
+// driver.Off, which keeps nothing, unless MOSEYGUI_DRIVER=1. newWindow
+// sets it once, before anything logs or draws.
+var drv driver.Sink = driver.Off{}
 
+// keylogf adds a line to the key log: the driver's event log, which the
+// harness and an agent read (docs/spec/driver.md §7). It has every focus
+// change, key event and pointer event, and what each part of the window
+// shows, to find where keys stop if the input freeze of 2026-11-30 comes
+// back (GO3). With the driver off it makes nothing.
 func keylogf(format string, args ...any) {
-	if keylog {
-		log.Printf("keylog: "+format, args...)
+	if drv.On() {
+		drv.Event(fmt.Sprintf(format, args...))
 	}
 }
 
@@ -61,20 +70,7 @@ var keypad = map[key.Name]keys.Key{
 // to the key tracker, which encodes them for the program's modes (§3.5).
 func (w *window) input(gtx layout.Context, tag *int) {
 	gtx.Execute(key.FocusCmd{Tag: tag})
-	w.mu.Lock()
-	var modes keys.Modes
-	if w.grid != nil {
-		modes.AppCursor = w.grid.Modes.AppCursorKeys
-		modes.Kitty = keys.KittyFlags(w.grid.Modes.KittyKeyboard)
-	}
-	w.mu.Unlock()
-	// The window takes Super keys only while the program asks for kitty
-	// codes: only that encoding carries Super. Otherwise they stay with
-	// Gio and the desktop, as before.
-	optional := key.ModCtrl | key.ModAlt | key.ModShift
-	if modes.Kitty != 0 {
-		optional |= key.ModSuper | key.ModCommand
-	}
+	modes, optional := w.keyModes()
 	for {
 		ev, ok := gtx.Event(
 			key.FocusFilter{Target: tag},
@@ -86,66 +82,91 @@ func (w *window) input(gtx layout.Context, tag *int) {
 		if !ok {
 			return
 		}
-		if _, text := ev.(key.EditEvent); text && w.uiDraw.focus.At() != uilayout.NoSurface {
-			// Text for a surface may be for an obscured TextField: its
-			// type only (ui.md §5.6).
-			keylogf("%T", ev)
-		} else {
-			keylogf("%T %+v", ev, ev)
+		w.keyEvent(ev, modes)
+	}
+}
+
+// keyModes is the program's key modes for the encoder, and the modifiers
+// that the window takes with a key. It takes Super keys only while the
+// program asks for kitty codes: only that encoding carries Super.
+// Otherwise they stay with Gio and the desktop, as before.
+func (w *window) keyModes() (keys.Modes, key.Modifiers) {
+	w.mu.Lock()
+	var modes keys.Modes
+	if w.grid != nil {
+		modes.AppCursor = w.grid.Modes.AppCursorKeys
+		modes.Kitty = keys.KittyFlags(w.grid.Modes.KittyKeyboard)
+	}
+	w.mu.Unlock()
+	optional := key.ModCtrl | key.ModAlt | key.ModShift
+	if modes.Kitty != 0 {
+		optional |= key.ModSuper | key.ModCommand
+	}
+	return modes, optional
+}
+
+// keyEvent takes one key event or text event: from Gio, or from the
+// driver, which comes here as a real key does (driver.go).
+func (w *window) keyEvent(ev event.Event, modes keys.Modes) {
+	if _, text := ev.(key.EditEvent); text && w.uiDraw.focus.At() != uilayout.NoSurface {
+		// Text for a surface may be for an obscured TextField: its
+		// type only (ui.md §5.6).
+		keylogf("%T", ev)
+	} else {
+		keylogf("%T %+v", ev, ev)
+	}
+	switch e := ev.(type) {
+	case key.EditEvent:
+		// Any key starts the cursor's blink again (§3.6).
+		w.activity()
+		// A TextField that the keys type into takes the text
+		// (ui.md §12); it is not logged.
+		if w.fieldText(&w.uiDraw.uiWidgets, e.Text) {
+			return
 		}
-		switch e := ev.(type) {
-		case key.EditEvent:
-			// Any key starts the cursor's blink again (§3.6).
+		if w.surfaceKey() {
+			return
+		}
+		// Text from the input method: a printable key with no Ctrl
+		// or Alt, or composed text. The IME's edit model comes later
+		// (§3.5). While the search is open, the text is for it.
+		if w.findOpen() {
+			w.findText(e.Text)
+			return
+		}
+		w.toProgram(w.tracker.Text(e.Text, modes))
+	case key.Event:
+		if e.State == key.Press {
 			w.activity()
-			// A TextField that the keys type into takes the text
-			// (ui.md §12); it is not logged.
-			if w.fieldText(&w.uiDraw.uiWidgets, e.Text) {
-				continue
-			}
-			if w.surfaceKey() {
-				continue
-			}
-			// Text from the input method: a printable key with no Ctrl
-			// or Alt, or composed text. The IME's edit model comes later
-			// (§3.5). While the search is open, the text is for it.
-			if w.findOpen() {
-				w.findText(e.Text)
-				continue
-			}
-			w.toProgram(w.tracker.Text(e.Text, modes))
-		case key.Event:
-			if e.State == key.Press {
-				w.activity()
-			}
-			if w.eatRelease(e) {
-				continue
-			}
-			if w.menuKey(e) {
-				w.eat(e)
-				continue
-			}
-			// The layout's keys first, then the keys of the surface with
-			// the focus (ui.md §12, keymap.go).
-			if e.State == key.Press && w.routeKey(e) {
-				w.eat(e)
-				continue
-			}
-			if (e.State == key.Press || e.State == key.Release) && w.surfaceKeyEvent(e) {
-				continue
-			}
-			if e.State == key.Press && w.findKey(e) {
-				w.eat(e)
-				continue
-			}
-			b := w.keyBytes(e, modes)
-			if modifierKey(e.Name) {
-				// Shift must not put the view at the bottom before
-				// Shift+Page Up comes.
-				w.keys.Push(b)
-				continue
-			}
-			w.toProgram(b)
 		}
+		if w.eatRelease(e) {
+			return
+		}
+		if w.menuKey(e) {
+			w.eat(e)
+			return
+		}
+		// The layout's keys first, then the keys of the surface with
+		// the focus (ui.md §12, keymap.go).
+		if e.State == key.Press && w.routeKey(e) {
+			w.eat(e)
+			return
+		}
+		if (e.State == key.Press || e.State == key.Release) && w.surfaceKeyEvent(e) {
+			return
+		}
+		if e.State == key.Press && w.findKey(e) {
+			w.eat(e)
+			return
+		}
+		b := w.keyBytes(e, modes)
+		if modifierKey(e.Name) {
+			// Shift must not put the view at the bottom before
+			// Shift+Page Up comes.
+			w.keys.Push(b)
+			return
+		}
+		w.toProgram(b)
 	}
 }
 

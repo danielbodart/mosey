@@ -21,6 +21,7 @@ import (
 	"gioui.org/text"
 	"gioui.org/unit"
 
+	"github.com/danielbodart/mosey/internal/gui/frame"
 	"github.com/danielbodart/mosey/internal/gui/hosts"
 	uilayout "github.com/danielbodart/mosey/internal/gui/layout"
 	"github.com/danielbodart/mosey/internal/gui/secret"
@@ -75,6 +76,10 @@ type surfaceWin struct {
 	// title and frameLine are what the window's title and the key log
 	// showed last.
 	title, frameLine string
+	// jobs is the driver's work for the event loop, and facts the frame
+	// that the last frame drew, for the driver's tree (driver.go).
+	jobs  jobs
+	facts frame.Facts
 }
 
 // syncWindows opens a window for each surface that the layout gives no
@@ -159,8 +164,12 @@ func (sw *surfaceWin) loop() {
 			sw.w.Invalidate()
 		case gioapp.FrameEvent:
 			gtx := gioapp.NewContext(&ops, e)
+			// The driver's acts go through the same handlers as Gio's
+			// events, and its reads see what the frame drew (driver.go).
+			frameJobs := sw.jobs.start(gtx)
 			sw.frame(gtx)
 			e.Frame(gtx.Ops)
+			frameJobs.end(frameEnd{gtx: gtx, ops: &ops, size: e.Size})
 		}
 		// Every event checks for the close, not only a frame: a hidden
 		// window, minimised or on another workspace, gets no frames, but
@@ -278,6 +287,7 @@ func (sw *surfaceWin) frame(gtx layout.Context) {
 	}
 
 	facts := factsOf(path, s, s == local || s == asked, sw.wd.focus.At() == sw.seq)
+	sw.facts = facts
 	sw.frameLine = logFrame(sw.seq, facts, sw.frameLine)
 	if t := facts.Line(); t != sw.title {
 		sw.title = t
@@ -325,80 +335,86 @@ func (sw *surfaceWin) keys(gtx layout.Context, lay *uilayout.Layout) {
 		if !ok {
 			return
 		}
-		pressed := false
-		switch e := ev.(type) {
-		case key.Event:
-			pressed = e.State == key.Press
-			if !pressed {
-				delete(sw.held, e.Name)
-				continue
-			}
-			// The surface that the last frame drew, so that the action
-			// resolves from the data that the user sees (routeKey).
-			var focused *a2ui.Surface
-			if sw.wd.focus.At() == sw.seq {
-				focused = sw.wd.drawnSurface(sw.seq)
-			}
-			k := wireKey(e)
-			var step uiview.Step
-			var parts []uiview.Part
-			if focused != nil {
-				step, parts = sw.wd.selectKey(focused, k)
-			}
-			d, a := lay.Route(k, focused, false, step.Taken)
-			switch {
-			case d == uilayout.ToLocal && a.Name == uilayout.ActPaste && sw.wd.selectedField(focused) != nil:
-				// A paste goes into the TextField (ui.md §5.6).
-				if !sw.held[e.Name] {
-					sw.paste = true
-				}
-				sw.held[e.Name] = true
-				sw.w.Invalidate()
-				continue
-			case d != uilayout.ToLocal && d != uilayout.ToWidget && sw.parent.fieldKey(&sw.wd, focused, k):
-				sw.w.Invalidate()
-				continue
-			}
-			switch d {
-			case uilayout.ToWidget:
-				sw.parent.takeStep(&sw.wd, sw.seq, step, parts, !sw.held[e.Name])
-				sw.held[e.Name] = true
-				sw.w.Invalidate()
-				continue
-			case uilayout.ToLocal:
-				sw.localAction(a.Name, !sw.held[e.Name])
-				sw.held[e.Name] = true
-				continue
-			case uilayout.ToSurface:
-				// A held key sends its action once (keymap.go).
-				if !sw.held[e.Name] {
-					sw.held[e.Name] = true
-					sw.parent.keyAction(&sw.wd, focused, a)
-				}
-				continue
-			}
-		case key.EditEvent:
-			// A TextField that the keys type into takes the text
-			// (ui.md §5.6); it is not logged.
-			if sw.wd.focus.At() == sw.seq && sw.parent.fieldText(&sw.wd, e.Text) {
-				sw.w.Invalidate()
-				continue
-			}
-			pressed = true
-		}
+		sw.keyEvent(ev, lay)
+	}
+}
+
+// keyEvent takes one key event or text event: from Gio, or from the
+// driver, which comes here as a real key does (driver.go).
+func (sw *surfaceWin) keyEvent(ev event.Event, lay *uilayout.Layout) {
+	pressed := false
+	switch e := ev.(type) {
+	case key.Event:
+		pressed = e.State == key.Press
 		if !pressed {
-			continue
+			delete(sw.held, e.Name)
+			return
 		}
-		if sw.wd.focus.At() == sw.seq && sw.wd.selectedField(sw.wd.drawnSurface(sw.seq)) != nil {
-			// The key's text comes again as text, for the field
-			// (fieldText).
-			continue
+		// The surface that the last frame drew, so that the action
+		// resolves from the data that the user sees (routeKey).
+		var focused *a2ui.Surface
+		if sw.wd.focus.At() == sw.seq {
+			focused = sw.wd.drawnSurface(sw.seq)
 		}
-		if sw.wd.focus.At() != sw.seq {
-			uilogf("surface key id=%d dropped: the surface does not have the focus", sw.seq)
-		} else {
-			uilogf("surface key id=%d dropped: no field takes it", sw.seq)
+		k := wireKey(e)
+		var step uiview.Step
+		var parts []uiview.Part
+		if focused != nil {
+			step, parts = sw.wd.selectKey(focused, k)
 		}
+		d, a := lay.Route(k, focused, false, step.Taken)
+		switch {
+		case d == uilayout.ToLocal && a.Name == uilayout.ActPaste && sw.wd.selectedField(focused) != nil:
+			// A paste goes into the TextField (ui.md §5.6).
+			if !sw.held[e.Name] {
+				sw.paste = true
+			}
+			sw.held[e.Name] = true
+			sw.w.Invalidate()
+			return
+		case d != uilayout.ToLocal && d != uilayout.ToWidget && sw.parent.fieldKey(&sw.wd, focused, k):
+			sw.w.Invalidate()
+			return
+		}
+		switch d {
+		case uilayout.ToWidget:
+			sw.parent.takeStep(&sw.wd, sw.seq, step, parts, !sw.held[e.Name])
+			sw.held[e.Name] = true
+			sw.w.Invalidate()
+			return
+		case uilayout.ToLocal:
+			sw.localAction(a.Name, !sw.held[e.Name])
+			sw.held[e.Name] = true
+			return
+		case uilayout.ToSurface:
+			// A held key sends its action once (keymap.go).
+			if !sw.held[e.Name] {
+				sw.held[e.Name] = true
+				sw.parent.keyAction(&sw.wd, focused, a)
+			}
+			return
+		}
+	case key.EditEvent:
+		// A TextField that the keys type into takes the text
+		// (ui.md §5.6); it is not logged.
+		if sw.wd.focus.At() == sw.seq && sw.parent.fieldText(&sw.wd, e.Text) {
+			sw.w.Invalidate()
+			return
+		}
+		pressed = true
+	}
+	if !pressed {
+		return
+	}
+	if sw.wd.focus.At() == sw.seq && sw.wd.selectedField(sw.wd.drawnSurface(sw.seq)) != nil {
+		// The key's text comes again as text, for the field
+		// (fieldText).
+		return
+	}
+	if sw.wd.focus.At() != sw.seq {
+		uilogf("surface key id=%d dropped: the surface does not have the focus", sw.seq)
+	} else {
+		uilogf("surface key id=%d dropped: no field takes it", sw.seq)
 	}
 }
 

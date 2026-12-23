@@ -23,6 +23,7 @@ import (
 	"github.com/danielbodart/mosey/internal/client"
 	"github.com/danielbodart/mosey/internal/gui/bell"
 	"github.com/danielbodart/mosey/internal/gui/desktop"
+	"github.com/danielbodart/mosey/internal/gui/driver"
 	"github.com/danielbodart/mosey/internal/gui/guienv"
 	"github.com/danielbodart/mosey/internal/gui/keys"
 	uilayout "github.com/danielbodart/mosey/internal/gui/layout"
@@ -128,12 +129,15 @@ type window struct {
 	named    string
 	// layers is the number of the newest layer (layer.go).
 	layers int
+	// loopOn says that Open made the window and started its event loop,
+	// so the driver can give it jobs (driver.go).
+	loopOn bool
 	// followed is the shownSeq that the event loop has followed. Only
 	// the event loop's goroutine uses it.
 	followed uint64
 	// desk is the desktop's settings (desktop.Default until the settings
-	// portal gives them, settings_linux.go). buttonsForced says that
-	// MOSEYGUI_BUTTONS set the buttons, so the portal's layout does not
+	// portal gives them, settings_linux.go). buttonsForced says that the
+	// driver set the buttons (driver.go), so the portal's layout does not
 	// change them.
 	desk          desktop.Settings
 	buttonsForced bool
@@ -159,6 +163,8 @@ type window struct {
 	// uiDraw is the surfaces' widget state (surfaces.go). Only the event
 	// loop's goroutine uses it, but for its channel of presses.
 	uiDraw uiDraw
+	// jobs is the driver's work for the event loop (driver.go).
+	jobs jobs
 }
 
 var (
@@ -173,10 +179,11 @@ var (
 func (w *window) Colors() screen.Colors { return w.th().Reported() }
 
 // newWindow is the window, with what moseygui took from the environment
-// its main read, and whether its stdin is a terminal. The harness settings are package-wide (keylog and
-// screenFile), set here once, before anything logs or draws.
-func newWindow(g guienv.Env, h userenv.Host, stdinTerminal bool) *window {
-	keylog, screenFile = g.Keylog, g.Screen
+// its main read, whether its stdin is a terminal, and the driver: main
+// gives driver.Off unless the user turned the driver on. The driver is
+// package-wide (drv), set here once, before anything logs or draws.
+func newWindow(g guienv.Env, h userenv.Host, stdinTerminal bool, d driver.Sink) *window {
+	drv = d
 	w := &window{
 		env:  g,
 		host: h,
@@ -197,14 +204,6 @@ func newWindow(g guienv.Env, h userenv.Host, stdinTerminal bool) *window {
 	w.ui.theme.Store(th)
 	w.ui.themeErr = themeErr
 	w.ui.wins, w.ui.hidden = map[uint64]*surfaceWin{}, map[uint64]bool{}
-	// MOSEYGUI_BUTTONS is a test aid: a button layout in GNOME's form
-	// that wins over the desktop's. The harness's headless sway has no
-	// settings portal, so without it the harness sees only GNOME's
-	// default, a close button (scripts/gui-smoke.sh).
-	if g.ButtonsSet {
-		w.desk.Set(desktopWM, buttonLayout, g.Buttons)
-		w.buttonsForced = true
-	}
 	return w
 }
 
@@ -276,6 +275,7 @@ func (w *window) Open() (terminal.Terminal, client.Painter, error) {
 	base := &layer{w: w, n: 1}
 	w.mu.Lock()
 	w.shown, w.layers, w.ui.base, w.ui.faces = base, 1, base, faces
+	w.loopOn = true
 	w.mu.Unlock()
 	// After faces: a new layout may open surfaces' windows.
 	w.watchFiles()
@@ -382,6 +382,9 @@ func (w *window) loop() {
 			gtx := gioapp.NewContext(&ops, e)
 			w.scale = gtx.Metric.PxPerDp
 			w.followShown()
+			// The driver's acts come after Gio's events of the frame
+			// before, and go through the same handlers (driver.go).
+			frameJobs := w.jobs.start(gtx)
 			w.input(gtx, &tag)
 			w.pointerInput(gtx, &tag)
 			w.clipboardWork(gtx, &tag)
@@ -406,6 +409,8 @@ func (w *window) loop() {
 			laid := time.Since(start)
 			e.Frame(gtx.Ops)
 			w.countGlideFrame(laid, time.Since(start))
+			// The driver's reads see what this frame drew.
+			frameJobs.end(frameEnd{gtx: gtx, ops: &ops, size: e.Size})
 		}
 	}
 }
