@@ -35,7 +35,9 @@ var fuzzListeners = [8]uiListener{
 // connection owns more than MaxConnSurfaces, no origin more than
 // MaxOriginSurfaces, all origins no more than half of MaxSurfaces, the
 // session no more than MaxSurfaces; and no surface is over MaxSurface.
-// When the owners close, every surface goes (ui.md §5.5). A line whose
+// Each line counts at most one write, and a line that changed a data
+// model counted one (ui.md §4.1). When the owners close, every surface
+// goes (ui.md §5.5). A line whose
 // first byte has bit 7 set is instead an action from the client for the
 // surface whose seq is its second byte: it goes only to that surface's
 // owner, or nowhere (ui.md §5.4, §6).
@@ -119,6 +121,7 @@ func FuzzUIStoreLines(f *testing.F) {
 				}
 			}
 			checkStoreBooks(t, s, owners)
+			checkWrites(t, before, s.ui.state, line)
 			s.ui.mu.Unlock()
 			if !more {
 				s.ui.drop(u)
@@ -199,6 +202,30 @@ func fuzzAction(t *testing.T, s *Session, owners []*uiOwner, seq uint64) {
 		}
 		if len(lines) != 1 || json.Unmarshal(lines[0], &got) != nil || got.Action.SurfaceID != id {
 			t.Fatalf("the owner of seq %d (%q) got %q", seq, id, lines)
+		}
+	}
+}
+
+// checkWrites holds proto's write counts to the rule of ui.md §4.1: one
+// line counts at most one write, and a line that changed a surface's
+// data model counted it. So the client sees every write (ui.md §7).
+func checkWrites(t *testing.T, before, after *a2ui.Surfaces, line []byte) {
+	t.Helper()
+	for x := range after.All() {
+		y, ok := before.Get(x.Seq)
+		if !ok {
+			if len(x.Writes) != 0 {
+				t.Fatalf("a new surface %d has write counts %v", x.Seq, x.Writes)
+			}
+			continue
+		}
+		if len(x.Writes) > a2ui.MaxWrites {
+			t.Fatalf("surface %d has %d write counts", x.Seq, len(x.Writes))
+		}
+		d := x.Writes.Last() - y.Writes.Last()
+		if x.Writes.Last() < y.Writes.Last() || d > 1 || !x.Data.Equal(y.Data) && d != 1 {
+			t.Fatalf("surface %d: the last write went from %d to %d, the data changed %v: %q",
+				x.Seq, y.Writes.Last(), x.Writes.Last(), !x.Data.Equal(y.Data), line)
 		}
 	}
 }

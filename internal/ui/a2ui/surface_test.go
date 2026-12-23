@@ -623,9 +623,11 @@ func mutate(r *rand.Rand, s *Surface) *Surface {
 		}
 		if d, err := Set(s.Data, p, genValue(r, 2)); err == nil && d.Kind == Object {
 			n.Data = d
+			n.Writes = s.Writes.With(p)
 		}
 	case 2:
 		n.Data = genObject(r, 0)
+		n.Writes = s.Writes.With(Pointer{})
 	case 3:
 		n.Components = maps.Clone(s.Components)
 		for id, c := range n.Components {
@@ -730,7 +732,7 @@ func fuzzSeeds(f *testing.F) {
 
 // FuzzSurfacesApply holds the client's apply of a hostile diff (ui.md
 // §4.4) to two rules: a refused diff changes no state, and an accepted one
-// leaves a state within the bounds, which the sender could make again,
+// leaves a state within the bounds (MaxWrites write counts too), which the sender could make again,
 // so that its own diff from the old state applies to give it.
 func FuzzSurfacesApply(f *testing.F) {
 	fuzzSeeds(f)
@@ -760,6 +762,9 @@ func FuzzSurfacesApply(f *testing.F) {
 			}
 			if err := s.Hops.Check(); err != nil {
 				t.Fatalf("surface %d's hops: %v", s.Seq, err)
+			}
+			if len(s.Writes) > MaxWrites {
+				t.Fatalf("surface %d has %d write counts", s.Seq, len(s.Writes))
 			}
 			if s.Size() > MaxSurface && wasChanged(before, s) {
 				t.Fatalf("surface %d is %d bytes", s.Seq, s.Size())
@@ -792,6 +797,8 @@ func reencode(recs []record) []byte {
 			out = append(out, tlv.AppendKindRecord(nil, recData, appendData(nil, r.seq, r.path, r.value)))
 		case r.kind == recDelete:
 			out = append(out, tlv.AppendKindRecord(nil, recDelete, tlv.AppendUvarint(nil, r.seq)))
+		case r.kind == recWrites:
+			out = append(out, tlv.AppendKindRecord(nil, recWrites, appendWrites(nil, r.seq, r.writes)))
 		}
 	}
 	return encodeRecords(out...)
@@ -803,7 +810,7 @@ func recordsEqual(a, b []record) bool {
 		return x.kind == y.kind && x.seq == y.seq &&
 			(x.surface == nil) == (y.surface == nil) && (x.surface == nil || x.surface.Equal(y.surface)) &&
 			slices.EqualFunc(x.components, y.components, (*Component).Equal) &&
-			slices.Equal(x.path, y.path) && x.value.Equal(y.value)
+			slices.Equal(x.path, y.path) && x.value.Equal(y.value) && x.writes.Equal(y.writes)
 	})
 }
 
@@ -863,7 +870,9 @@ func agreeWithJSON(t *testing.T, s *Surface) {
 	if err != nil {
 		t.Fatalf("NewSurface refuses a surface that the wire takes: %v\n%s", err, line)
 	}
-	n.Hops = s.Hops
+	// The hops and the write counts are proto's, never the owner's (ui.md
+	// §4.1).
+	n.Hops, n.Writes = s.Hops, s.Writes
 	if !n.Equal(s) {
 		t.Fatalf("the JSON of a surface from the wire reads as another\n%s", line)
 	}

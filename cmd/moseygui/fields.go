@@ -3,6 +3,7 @@ package main
 import (
 	"slices"
 
+	"github.com/danielbodart/mosey/internal/gui/fieldedit"
 	uilayout "github.com/danielbodart/mosey/internal/gui/layout"
 	"github.com/danielbodart/mosey/internal/gui/secret"
 	uiview "github.com/danielbodart/mosey/internal/gui/view"
@@ -24,69 +25,19 @@ import (
 // (pressOf), so the client and proto zero it in turn.
 
 // surfaceEdits is a window's copy of one surface's data model: the
-// owner's, with what the user typed.
-type surfaceEdits struct {
-	// owner is the owner's surface that local was made from.
-	owner *a2ui.Surface
-	// local is owner with each field's text written, or nil when an edit
-	// or a new owner's surface means that it is made again.
-	local *a2ui.Surface
-	// fields are the paths that the user wrote, in the order of their
-	// first edit.
-	fields []*fieldEdit
-}
-
-// fieldEdit is the text that the user typed for one path.
-type fieldEdit struct {
-	path a2ui.Pointer
-	text *secret.Entry
-	// base is the owner's value at path when the user first wrote it, and
-	// had says that there was one: a change of it is the owner's update,
-	// which wins (localOf).
-	base a2ui.Value
-	had  bool
-}
+// owner's, with what the user typed (fieldedit, which drops an edit
+// when the owner writes at its path after it [D: Dan, 2026-12-23]).
+type surfaceEdits = fieldedit.Copy
 
 // localOf is the surface s as this window's copy holds it: s itself
 // while the user has typed nothing in it, else s with the text of each
-// field written to its path.
-//
-// An owner's updateDataModel replaces the value at its path, also one
-// that the user edited, and the field shows the new value [A2UI v1.0
-// §"Two-way binding", Read]. The renderer gets states, not messages
-// (ui.md §4.4), so it sees an update as a change of the owner's value at
-// a path: when the value at an edited path is not what it was at the
-// first edit, the user's text there is zeroed and dropped.
+// field written to its path (fieldedit.Copy.Of).
 func (d *uiWidgets) localOf(s *a2ui.Surface) *a2ui.Surface {
 	st, ok := d.edits[s.Seq]
 	if !ok {
 		return s
 	}
-	if st.owner != s {
-		st.fields = slices.DeleteFunc(st.fields, func(f *fieldEdit) bool {
-			v, had := a2ui.Lookup(s.Data, f.path)
-			if had == f.had && (!had || v.Equal(f.base)) {
-				return false
-			}
-			f.text.Wipe()
-			return true
-		})
-		st.owner, st.local = s, nil
-	}
-	if st.local == nil {
-		data := s.Data
-		for _, f := range st.fields {
-			// A path that the data model cannot take, such as one
-			// through a string, keeps the owner's value.
-			if nd, err := a2ui.Set(data, f.path, a2ui.SharedString(f.text.Bytes())); err == nil && nd.Kind == a2ui.Object {
-				data = nd
-			}
-		}
-		local := *s
-		local.Data = data
-		st.local = &local
-	}
-	return st.local
+	return st.Of(s)
 }
 
 // edit runs f with the text of the field n of the surface seq, which the
@@ -101,25 +52,10 @@ func (d *uiWidgets) edit(seq uint64, n *uiview.Node, f func(e *secret.Entry)) bo
 	}
 	st, ok := d.edits[seq]
 	if !ok {
-		st = &surfaceEdits{owner: owner}
+		st = fieldedit.New(owner)
 		d.edits[seq] = st
 	}
-	var fe *fieldEdit
-	for _, x := range st.fields {
-		if slices.Equal(x.path, n.Path) {
-			fe = x
-		}
-	}
-	if fe == nil {
-		fe = &fieldEdit{path: n.Path, text: secret.New()}
-		fe.base, fe.had = a2ui.Lookup(st.owner.Data, n.Path)
-		if fe.had && fe.base.Kind == a2ui.String {
-			fe.text.Insert(fe.base.S)
-		}
-		st.fields = append(st.fields, fe)
-	}
-	f(fe.text)
-	st.local = nil
+	st.Edit(n.Path, f)
 	return true
 }
 
@@ -137,9 +73,7 @@ func (d *uiWidgets) pressOf(seq uint64, ev a2ui.ActionEvent) a2ui.ActionEvent {
 	}
 	ev.Secret = ds.obscured
 	if st, ok := d.edits[seq]; ok && ds.s.SendDataModel {
-		for _, f := range st.fields {
-			ev.Edits = append(ev.Edits, a2ui.Edit{Path: f.path.String(), Value: a2ui.SharedString(f.text.Bytes())})
-		}
+		ev.Edits = st.Edits()
 	}
 	if ev.Secret || len(ev.Edits) > 0 {
 		ev = ev.Detach()
@@ -164,9 +98,7 @@ func obscured(root *uiview.Node) bool {
 func (d *uiWidgets) wipeEdits(all bool) {
 	for seq, st := range d.edits {
 		if all || !d.drawnNow[seq] {
-			for _, f := range st.fields {
-				f.text.Wipe()
-			}
+			st.Wipe()
 			delete(d.edits, seq)
 		}
 	}

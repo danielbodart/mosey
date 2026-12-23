@@ -13,9 +13,10 @@ import (
 
 // MaxUIDiff is the largest UI diff the client takes from the server: the
 // client's Config.MaxRemoteBytes on the UI channel (ui.md §3.6, §15)
-// [derived in ui.md §15: 64 surfaces of one create record each, 64
-// deletes and the count, rounded up to 1 MiB + 8 KiB].
-const MaxUIDiff = 1_056_768
+// [derived in ui.md §15: 64 surfaces of one create record each, with
+// their write counts, 64 deletes and the count, rounded up to 1 MiB +
+// 104 KiB].
+const MaxUIDiff = 1_155_072
 
 // Surfaces is the UI state, all the surfaces of a session, which the
 // server sends on the UI channel (ui.md §3.1, §4). It satisfies ssp.State:
@@ -93,8 +94,8 @@ func (s *Surfaces) With(x *Surface) (*Surfaces, error) {
 	if d.lossy || !got.Equal(x) {
 		return nil, fmt.Errorf("%w: surface %d does not read back as itself", errState, x.Seq)
 	}
-	if len(body) > MaxSurface {
-		return nil, fmt.Errorf("%w: surface %d is %d bytes, over %d", errState, x.Seq, len(body), MaxSurface)
+	if n := x.Size(); n > MaxSurface {
+		return nil, fmt.Errorf("%w: surface %d is %d bytes, over %d", errState, x.Seq, n, MaxSurface)
 	}
 	if _, ok := s.m[x.Seq]; !ok && len(s.m) >= MaxSurfaces {
 		return nil, fmt.Errorf("%w: more than %d surfaces", errState, MaxSurfaces)
@@ -158,8 +159,9 @@ func (s *Surfaces) Diff(from *Surfaces) []byte {
 // appendChange appends the records that turn y (nil when new) into x, and
 // gives their count (ui.md §4.4). A new surface, a change to its fields
 // other than the components and the data model, or a component that went
-// gives create. Else an update with the changed and new components, and
-// data records at the deepest changed paths, unless those together are
+// gives create. Else an update with the changed and new components, data
+// records at the deepest changed paths, and a writes record when the
+// write counts changed, unless those together are
 // longer than the create record: so a surface change is never longer than
 // its create record, and a diff stays within MaxUIDiff.
 func appendChange(b []byte, x, y *Surface) ([]byte, uint64) {
@@ -195,6 +197,10 @@ func appendChange(b []byte, x, y *Surface) ([]byte, uint64) {
 	}
 	for _, d := range data {
 		recs = tlv.AppendKindRecord(recs, recData, appendData(nil, x.Seq, d.path, d.value))
+		n++
+	}
+	if !x.Writes.Equal(y.Writes) {
+		recs = tlv.AppendKindRecord(recs, recWrites, appendWrites(nil, x.Seq, x.Writes))
 		n++
 	}
 	if len(recs) > len(create) {
@@ -412,6 +418,10 @@ func applyRecord(work map[uint64]*Surface, r *record) error {
 		}
 		n := *x
 		n.Data = v
+		work[r.seq] = &n
+	case recWrites:
+		n := *x
+		n.Writes = r.writes
 		work[r.seq] = &n
 	}
 	return nil
