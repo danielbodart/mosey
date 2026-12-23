@@ -1283,10 +1283,13 @@ an obscured field (`ui.md` §5.6). Changed 2026-12-20 [D: Dan,
 - **No more than the user.** Each act calls the handler that a real key
   or click reaches. The driver adds no action that the user does not
   have.
-- **An obscured value stays hidden from the driver.** The tree shows
-  dots, also when the eye is open. A screenshot is refused while an
-  eye is open. The event log never holds the value. A driver can still
-  type a value of its own and send it.
+- **An obscured value stays out of the tree and the log.** The tree
+  shows dots, also when the eye is open. The event log never holds the
+  value. A screenshot shows what the user sees: with the eye open, that
+  is the text. The driver can open the eye, as the user can. A guard
+  would not help, because any program of the user's can read the screen
+  without the driver [D: Dan, 2026-12-23]. A driver can type a value of
+  its own and send it.
 - **Hostile input.** The request parser checks each line in full before
   it acts, with bounds on every length and number. `FuzzRequest`
   checks that a refused line acts on nothing. The text that `type`

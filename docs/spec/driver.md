@@ -245,7 +245,10 @@ The driver never gives the text of an obscured TextField:
 
 - The tree shows one dot for each character, also when the eye shows
   the text to the user. `revealed` says that the eye is open.
-- `screenshot` refuses while any eye in the window shows its text.
+- `screenshot` gives the window as the user sees it, also while an eye
+  shows the text. A guard there would stop only an accident, not an
+  attack: any program of the user's can read the screen without the
+  driver, for example with `grim` [D: Dan, 2026-12-23].
 - The event log does not hold the text. moseygui never logs it.
 
 The driver can type into the field, press its eye and press OK (§1).

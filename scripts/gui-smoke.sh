@@ -2163,23 +2163,25 @@ for try in wrong right; do
     drv type -window "$pid" "wrong-$n" || fail "the driver did not type into the field"
     wrong="wrong-$n"
     dots=$(printf '•%.0s' $(seq ${#wrong}))
-    # The act ran before the frame that the tree is read from. The tree
-    # is OUT/moseygui-tree-passphrase.json.
+    # The act ran before the frame that the tree is read from. A window
+    # that draws no frame in 5 s gives its last tree, marked stale
+    # (docs/spec/driver.md §5), so the step reads it again until a frame
+    # came. The tree is OUT/moseygui-tree-passphrase.json.
     tree="$out/moseygui-tree-passphrase.json"
-    drv tree -window "$pid" >"$tree" || fail "the driver gave no tree of the question"
+    freshtree() { drv tree -window "$pid" >"$tree" && [ "$(jq -r '.windows[0].stale // false' "$tree")" = false ]; }
+    waitfor "a tree of the question from a new frame" freshtree
     field=$(jq -r '.. | objects | select(.kind? == "TextField") | .value' "$tree")
     [ "$field" = "$dots" ] || fail "the driver's tree shows the field as $field, not $dots"
     # The eye shows the text to the user, but not to the driver: the
-    # tree keeps the dots, and a screenshot is refused. A press by id
-    # shows it, and a click on the eye's place hides it again.
+    # tree keeps the dots. A screenshot works, as for the user. A press
+    # by id shows it, and a click on the eye's place hides it again.
     drv press -window "$pid" -surface "$pid" -id field.eye || fail "the driver did not press the eye"
     waitfor "the eye's press by the driver" grep -q "surface field id=$pid source=field shown=true$" "$log"
     drv tree -window "$pid" >"$tree.shown"
     [ "$(jq -r '.. | objects | select(.kind? == "TextField") | "\(.value) \(.revealed)"' "$tree.shown")" = "$dots true" ] ||
       fail "the driver's tree with the eye open: $(cat "$tree.shown")"
-    if drv screenshot -window "$pid" "$out/moseygui-shown.png" 2>/dev/null; then
-      fail "the driver took a screenshot of a passphrase that shows"
-    fi
+    drv screenshot -window "$pid" "$out/moseygui-shown.png" ||
+      fail "the driver gave no screenshot with the eye open"
     read -r ex ey < <(jq -r '.. | objects | select(.kind? == "Eye") | .rect | "\(.x + (.w / 2 | floor)) \(.y + (.h / 2 | floor))"' "$tree.shown")
     drv click -window "$pid" "$ex" "$ey" || fail "the driver did not click the eye"
     waitfor "the eye's click by the driver" grep -q "surface field id=$pid source=field shown=false$" "$log"
