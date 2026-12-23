@@ -10,9 +10,9 @@ import (
 // the 1,846 B that MaxSurface leaves free in one burst (ui.md §4.3)].
 const MaxWrites = 6
 
-// Write is the number of the owner's last updateDataModel at Path (ui.md
-// §4.1, §7). proto numbers the writes of each surface from 1, so a later
-// write always has a larger N.
+// Write is the number of the owner's last counted write at Path (ui.md
+// §4.1, §7). proto numbers the counted writes of each surface from 1, so
+// a later write always has a larger N.
 type Write struct {
 	Path Pointer
 	N    uint64
@@ -25,9 +25,9 @@ type Write struct {
 // path, also one that the user edited [A2UI v1.0 §"Two-way binding"].
 // The renderer gets states, not messages (ui.md §4.4), so a write of the
 // value that is there already changes no data. The counts carry each
-// write to the renderer: it drops the user's edit at a path when a write
-// at that path or at a parent of it comes after the edit (Since)
-// [D: Dan, 2026-12-23].
+// write that reaches a TextField (Surface.Covers) to the renderer: it
+// drops the user's edit at a path when a write at that path or at a
+// parent of it comes after the edit (Since) [D: Dan, 2026-12-23].
 type Writes []Write
 
 // Last is the number of the surface's last write, or 0 when there was
@@ -108,3 +108,150 @@ func (w Writes) With(p Pointer) Writes {
 
 // under says whether p is q or a path below q.
 func under(p, q Pointer) bool { return len(p) >= len(q) && slices.Equal(p[:len(q)], q) }
+
+// fieldStep is one step of a fieldPath: a key or an index, or any row of
+// a template's list.
+type fieldStep struct {
+	tok string
+	row bool
+}
+
+// fieldPath is where a TextField of a surface writes what the user types
+// (ui.md §7): the absolute path that its value binds. In a template, a
+// row step stands for each row of the list, so one fieldPath names the
+// field of every row, also of a row that comes later [D: Claude,
+// 2026-12-23: it follows the components only, not the data].
+type fieldPath []fieldStep
+
+// fixed is the part of f before its first row step: a template's list,
+// or the whole path when f is in no template.
+func (f fieldPath) fixed() Pointer {
+	var p Pointer
+	for _, s := range f {
+		if s.row {
+			break
+		}
+		p = append(p, s.tok)
+	}
+	return p
+}
+
+// covers says whether a write at p reaches the field f: p is f's path, or
+// a parent of it, for some row.
+func (f fieldPath) covers(p Pointer) bool {
+	if len(p) > len(f) {
+		return false
+	}
+	for i, t := range p {
+		if !f[i].row && f[i].tok != t {
+			return false
+		}
+	}
+	return true
+}
+
+// fieldPaths are the fieldPaths of the TextFields that the component tree
+// of s shows from its root, as the renderer resolves them (gui/view): a
+// value that is a literal, or that binds the whole data model, is not one,
+// as the user cannot edit it.
+func (s *Surface) fieldPaths() []fieldPath {
+	var (
+		out  []fieldPath
+		seen = map[string]bool{}
+		walk func(id string, scope fieldPath)
+	)
+	walk = func(id string, scope fieldPath) {
+		c, ok := s.Components[id]
+		// A strict tree names each id once; seen keeps a walk of a
+		// surface that is not one finite.
+		if !ok || seen[id] || c.Def() == nil {
+			return
+		}
+		seen[id] = true
+		def := c.Def()
+		for _, p := range c.Props {
+			pd, _ := def.PropByIndex(p.Index)
+			switch {
+			case pd == nil:
+			case pd.Kind == KChild:
+				walk(p.Text, scope)
+			case pd.Kind == KChildren && p.Children.Template != nil:
+				if base, ok := resolveField(scope, p.Children.Template.Path); ok {
+					walk(p.Children.Template.Component, append(base, fieldStep{row: true}))
+				}
+			case pd.Kind == KChildren:
+				for _, k := range p.Children.IDs {
+					walk(k, scope)
+				}
+			case def.Name == "TextField" && pd.Name == "value" && p.Dyn.Bound:
+				if f, ok := resolveField(scope, p.Dyn.Path); ok && len(f) > 0 {
+					out = append(out, f)
+				}
+			}
+		}
+	}
+	walk("root", nil)
+	return out
+}
+
+// resolveField is a binding's path in the scope of a template's row, as
+// ResolvePath reads it: an absolute path as it is, a relative one under
+// scope.
+func resolveField(scope fieldPath, p string) (fieldPath, bool) {
+	q, err := ResolvePath(nil, p)
+	if err != nil {
+		return nil, false
+	}
+	var f fieldPath
+	if p != "" && p[0] != '/' {
+		f = slices.Clone(scope)
+	}
+	for _, t := range q {
+		f = append(f, fieldStep{tok: t})
+	}
+	return f, true
+}
+
+// Covers says whether a write at p reaches the value path of a TextField
+// of s: proto counts only such a write (ui.md §4.1) [D: Dan, 2026-12-23:
+// every owner write at an edited path wins; D: Claude, 2026-12-23: a
+// write that reaches no field cannot replace an edit, so it takes none of
+// the MaxWrites counts].
+func (s *Surface) Covers(p Pointer) bool {
+	for _, f := range s.fieldPaths() {
+		if f.covers(p) {
+			return true
+		}
+	}
+	return false
+}
+
+// fieldsGone is the one path that proto counts a write at when the
+// components of old become those of s, or false when no fieldPath of old
+// went (ui.md §4.1). An edit stays only while a field shows it: a write
+// at the path of a field that went is not counted, so the edit must drop
+// when the field goes [D: Claude, 2026-12-23]. The path is the longest
+// common parent of the fixed parts of the fieldPaths that went.
+func (s *Surface) fieldsGone(old *Surface) (Pointer, bool) {
+	now := s.fieldPaths()
+	var (
+		p    Pointer
+		gone bool
+	)
+	for _, f := range old.fieldPaths() {
+		if slices.ContainsFunc(now, func(g fieldPath) bool { return slices.Equal(f, g) }) {
+			continue
+		}
+		q := f.fixed()
+		if !gone {
+			p, gone = q, true
+			continue
+		}
+		i := 0
+		for i < len(p) && i < len(q) && p[i] == q[i] {
+			i++
+		}
+		p = p[:i]
+	}
+	return p, gone
+}

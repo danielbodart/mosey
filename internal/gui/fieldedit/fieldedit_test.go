@@ -1,6 +1,7 @@
 package fieldedit
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -148,5 +149,116 @@ func TestWipeZeroesTheText(t *testing.T) {
 	}
 	if got := at(t, c.Of(owner), password); got != "" {
 		t.Fatalf("after Wipe the field holds %q", got)
+	}
+}
+
+// A busy surface: a status area beside the login field writes 20
+// different paths, over and over, while the user has typed in the field.
+// Those writes reach no TextField, so proto counts none of them (ui.md
+// §4.1), and the field keeps what the user typed.
+func TestABusySurfaceKeepsWhatTheUserTyped(t *testing.T) {
+	owner := login(t)
+	c, _ := typed(t, owner, "typing")
+	counts := owner.Writes
+	for round := range 5 {
+		for i := range 20 {
+			owner = write(t, owner, fmt.Sprintf("/status%d", i), a2ui.NumberValue(float64(round)))
+			if got := at(t, c.Of(owner), password); got != "typing" {
+				t.Fatalf("after the write of /status%d in round %d, the field holds %q", i, round, got)
+			}
+		}
+	}
+	if !owner.Writes.Equal(counts) {
+		t.Fatalf("the counts changed from %v to %v", counts, owner.Writes)
+	}
+}
+
+// rows is an owner's surface with a List over /users, whose template
+// row has a TextField that binds its row's "name".
+func rows(t *testing.T) *a2ui.Surface {
+	t.Helper()
+	m, err := a2ui.CheckJSONLine([]byte(`{"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://github.com/danielbodart/mosey/catalog/v1",`+
+		`"components":[{"id":"root","component":"List","children":{"componentId":"row","path":"/users"}},`+
+		`{"id":"row","component":"TextField","label":"Name","value":{"@path":"name"}}],`+
+		`"dataModel":{"users":[{"name":"a","age":1},{"name":"b","age":2}],"status":0}}}`+"\n"), a2ui.Remote)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := a2ui.NewSurface(1, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// A TextField in a template (ui.md §4.1): a write at a row's field, at
+// the row, or at the list drops the edit of that row; a write at another
+// row's field, at a row's other member, or elsewhere keeps it.
+func TestAWriteAtATemplateRowsFieldDropsItsEdit(t *testing.T) {
+	name := a2ui.Pointer{"users", "1", "name"}
+	for _, c := range []struct {
+		path string
+		v    a2ui.Value
+		drop bool
+	}{
+		{"/users/1/name", a2ui.StringValue("b"), true},
+		{"/users/1", a2ui.ObjectOf(a2ui.M("name", a2ui.StringValue("b"))), true},
+		{"/users", a2ui.ArrayOf(a2ui.ObjectOf(), a2ui.ObjectOf(a2ui.M("name", a2ui.StringValue("b")))), true},
+		{"/users/0/name", a2ui.StringValue("a"), false},
+		{"/users/1/age", a2ui.NumberValue(3), false},
+		{"/status", a2ui.NumberValue(1), false},
+	} {
+		t.Run(c.path, func(t *testing.T) {
+			owner := rows(t)
+			cp := New(owner)
+			cp.Edit(name, func(e *secret.Entry) { e.Insert("x") })
+			want := "bx"
+			if c.drop {
+				want = "b"
+			}
+			if got := at(t, cp.Of(write(t, owner, c.path, c.v)), name); got != want {
+				t.Fatalf("the field holds %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// components is s after the owner's updateComponents, as proto applies
+// it.
+func components(t *testing.T, s *a2ui.Surface, comps string) *a2ui.Surface {
+	t.Helper()
+	m, err := a2ui.CheckJSONLine([]byte(`{"version":"1.0","updateComponents":{"surfaceId":"s","components":[`+comps+`]}}`+"\n"), a2ui.Remote)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := s.Apply(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// The field goes, the owner writes its path while no field shows it, and
+// the field comes back (ui.md §4.1) [D: Claude, 2026-12-23]: the write
+// took no count, so the edit dropped when the field went, and the field
+// shows the owner's value.
+func TestAnEditDoesNotOutliveItsField(t *testing.T) {
+	owner := login(t)
+	c, old := typed(t, owner, "wrong")
+	field := `{"id":"root","component":"TextField","label":"Password","value":{"@path":"/password"},"variant":"obscured"}`
+	gone := components(t, owner, `{"id":"root","component":"Text","text":"wait"}`)
+	c.Of(gone)
+	if old.S != strings.Repeat("\x00", len("wrong")) {
+		t.Fatalf("after the field went, the old text is %q", old.S)
+	}
+	written := write(t, gone, "/password", a2ui.StringValue("new"))
+	back := components(t, written, field)
+	if got := at(t, c.Of(back), password); got != "new" {
+		t.Fatalf("the field holds %q, want the owner's value", got)
+	}
+	// Also when the renderer sees only the last state.
+	c2, _ := typed(t, owner, "wrong")
+	if got := at(t, c2.Of(back), password); got != "new" {
+		t.Fatalf("from the last state alone, the field holds %q", got)
 	}
 }

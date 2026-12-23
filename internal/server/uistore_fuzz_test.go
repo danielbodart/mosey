@@ -35,8 +35,9 @@ var fuzzListeners = [8]uiListener{
 // connection owns more than MaxConnSurfaces, no origin more than
 // MaxOriginSurfaces, all origins no more than half of MaxSurfaces, the
 // session no more than MaxSurfaces; and no surface is over MaxSurface.
-// Each line counts at most one write, and a line that changed a data
-// model counted one (ui.md §4.1). When the owners close, every surface
+// Each line counts at most one write, and an updateDataModel that proto
+// takes counts one exactly when it reaches a TextField's path (ui.md
+// §4.1). When the owners close, every surface
 // goes (ui.md §5.5). A line whose
 // first byte has bit 7 set is instead an action from the client for the
 // surface whose seq is its second byte: it goes only to that surface's
@@ -48,6 +49,19 @@ func FuzzUIStoreLines(f *testing.F) {
 		"\x00" + `{"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/n","value":2}}` + "\n" +
 		"\x00" + `{"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Text","text":"bye"}]}}` + "\n" +
 		"\x00" + `{"version":"1.0","deleteSurface":{"surfaceId":"s"}}` + "\n"))
+	// A login field beside a status area, in a template too: writes that
+	// reach a field count, and the status writes do not (ui.md §4.1).
+	f.Add([]byte("\x00" + `{"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"` + a2ui.CatalogID + `",` +
+		`"components":[{"id":"root","component":"Column","children":["p","l"]},` +
+		`{"id":"p","component":"TextField","label":"Password","value":{"@path":"/password"},"variant":"obscured"},` +
+		`{"id":"l","component":"List","children":{"componentId":"r","path":"/rows"}},` +
+		`{"id":"r","component":"TextField","label":"Name","value":{"@path":"name"}}],` +
+		`"dataModel":{"password":"","rows":[{"name":"a"}],"status":0}}}` + "\n" +
+		"\x00" + `{"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/status","value":2}}` + "\n" +
+		"\x00" + `{"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/password","value":""}}` + "\n" +
+		"\x00" + `{"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/rows/0/name","value":"b"}}` + "\n" +
+		"\x00" + `{"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Text","text":"bye"}]}}` + "\n" +
+		"\x00" + `{"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/password","value":"x"}}` + "\n"))
 	f.Add([]byte("\x00" + create("s") + "\n\x03" + create("s") + "\n\x03" + create("s") + "\n" +
 		"\x03" + `{"version":"1.0","deleteSurface":{"surfaceId":"s"}}` + "\n"))
 	f.Add([]byte("\x05" + create("s") + "\n" +
@@ -111,7 +125,8 @@ func FuzzUIStoreLines(f *testing.F) {
 			more := s.uiLine(u, line, &handups)
 
 			s.ui.mu.Lock()
-			if answered(u) > 0 {
+			refused := answered(u) > 0
+			if refused {
 				changed := s.ui.state != before || s.ui.seq != seq || !maps.Equal(origin, s.ui.originSurfaces)
 				for i, o := range owners {
 					changed = changed || !maps.Equal(ids[i], o.ids)
@@ -121,7 +136,7 @@ func FuzzUIStoreLines(f *testing.F) {
 				}
 			}
 			checkStoreBooks(t, s, owners)
-			checkWrites(t, before, s.ui.state, line)
+			checkWrites(t, before, s.ui.state, line, refused, u.ids)
 			s.ui.mu.Unlock()
 			if !more {
 				s.ui.drop(u)
@@ -207,9 +222,12 @@ func fuzzAction(t *testing.T, s *Session, owners []*uiOwner, seq uint64) {
 }
 
 // checkWrites holds proto's write counts to the rule of ui.md §4.1: one
-// line counts at most one write, and a line that changed a surface's
-// data model counted it. So the client sees every write (ui.md §7).
-func checkWrites(t *testing.T, before, after *a2ui.Surfaces, line []byte) {
+// line counts at most one write, and an updateDataModel that proto took
+// counted one exactly when it reached a TextField's path (Covers). So the
+// client sees every write that can replace an edit (ui.md §7), and a
+// write that reaches no field takes none of the MaxWrites counts. ids are
+// the sender's surface ids after the line.
+func checkWrites(t *testing.T, before, after *a2ui.Surfaces, line []byte, refused bool, ids map[string]uint64) {
 	t.Helper()
 	for x := range after.All() {
 		y, ok := before.Get(x.Seq)
@@ -222,11 +240,26 @@ func checkWrites(t *testing.T, before, after *a2ui.Surfaces, line []byte) {
 		if len(x.Writes) > a2ui.MaxWrites {
 			t.Fatalf("surface %d has %d write counts", x.Seq, len(x.Writes))
 		}
-		d := x.Writes.Last() - y.Writes.Last()
-		if x.Writes.Last() < y.Writes.Last() || d > 1 || !x.Data.Equal(y.Data) && d != 1 {
-			t.Fatalf("surface %d: the last write went from %d to %d, the data changed %v: %q",
-				x.Seq, y.Writes.Last(), x.Writes.Last(), !x.Data.Equal(y.Data), line)
+		if d := x.Writes.Last() - y.Writes.Last(); x.Writes.Last() < y.Writes.Last() || d > 1 {
+			t.Fatalf("surface %d: the last write went from %d to %d: %q", x.Seq, y.Writes.Last(), x.Writes.Last(), line)
 		}
+	}
+	m, err := a2ui.CheckJSONLine(line, a2ui.Remote)
+	if refused || err != nil || m.Kind != a2ui.UpdateDataModel {
+		return
+	}
+	seq, ok := ids[m.SurfaceID]
+	if !ok {
+		return
+	}
+	x, _ := after.Get(seq)
+	y, _ := before.Get(seq)
+	if x == nil || y == nil {
+		return
+	}
+	if want, got := y.Covers(m.Path), x.Writes.Last() == y.Writes.Last()+1; got != want {
+		t.Fatalf("surface %d: a write at %s that reaches a field %v counted %v: %v to %v: %q",
+			seq, m.Path, want, got, y.Writes, x.Writes, line)
 	}
 }
 

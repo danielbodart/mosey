@@ -60,11 +60,11 @@ const (
 )
 
 // progressValue is the progress surface's text after n changes. Its
-// data record is 33 bytes of UI diff, S14's progress change [S14 §4.4,
-// S13 FINDINGS §5.1]: S13's record had a 12-byte surface id, and a diff
-// here names the surface by its seq, so the text is longer. The write
-// count of /p adds a writes record of 9 bytes (ui.md §4.2), so the diff
-// is 42 bytes [M: TestTheGateOwnersSurfacesHaveS14sSizes].
+// change is a UI diff of 33 bytes, S14's progress change [S14 §4.4, S13
+// FINDINGS §5.1]: S13's record had a 12-byte surface id, and a diff here
+// names the surface by its seq, so the text is longer. The surface has no
+// TextField, so proto counts no write and the diff has no writes record
+// (ui.md §4.1) [M: TestTheGateOwnersSurfacesHaveS14sSizes].
 func progressValue(n int) string {
 	return fmt.Sprintf(`"%3d%% of the task is done"`, n%101)
 }
@@ -297,11 +297,11 @@ func ownerSurfaceSize(components, data string) int {
 // The test owner's surfaces have S14's sizes [S14 §4.4]: the large and
 // hostile ones exactly MaxSurface bytes, "16,384 B (MaxSurface, all of
 // it)", the list's 40 rows about 4,096 bytes, and a progress change a
-// diff of 33 bytes, with the 9 bytes of its write count (ui.md §4.2).
+// diff of 33 bytes.
 func TestTheGateOwnersSurfacesHaveS14sSizes(t *testing.T) {
 	for _, n := range []int{1, 57, 100} {
-		if got := progressDiffSize(t, n); got != 33+9 {
-			t.Errorf("progress change %d is a diff of %d bytes; want 42", n, got)
+		if got := progressDiffSize(t, n); got != 33 {
+			t.Errorf("progress change %d is a diff of %d bytes; want 33", n, got)
 		}
 	}
 	o := &gateOwner{r: rand.New(rand.NewPCG(1, 2))}

@@ -623,11 +623,11 @@ func mutate(r *rand.Rand, s *Surface) *Surface {
 		}
 		if d, err := Set(s.Data, p, genValue(r, 2)); err == nil && d.Kind == Object {
 			n.Data = d
-			n.Writes = s.Writes.With(p)
+			n.Writes = countWrite(s, p)
 		}
 	case 2:
 		n.Data = genObject(r, 0)
-		n.Writes = s.Writes.With(Pointer{})
+		n.Writes = countWrite(s, Pointer{})
 	case 3:
 		n.Components = maps.Clone(s.Components)
 		for id, c := range n.Components {
@@ -651,7 +651,19 @@ func mutate(r *rand.Rand, s *Surface) *Surface {
 	default:
 		return s
 	}
+	if p, gone := n.fieldsGone(s); gone {
+		n.Writes = s.Writes.With(p)
+	}
 	return &n
+}
+
+// countWrite is the write counts of s after a write at p, as proto counts
+// them (ui.md §4.1): one more when p reaches a TextField's path.
+func countWrite(s *Surface, p Pointer) Writes {
+	if s.Covers(p) {
+		return s.Writes.With(p)
+	}
+	return s.Writes
 }
 
 // genStep is a random next version of st.

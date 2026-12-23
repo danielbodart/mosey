@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/danielbodart/mosey/internal/ui/tlv"
@@ -29,10 +30,15 @@ func writeAt(t testing.TB, s *Surface, p string, v Value) *Surface {
 	return n
 }
 
+// field is a TextField that binds path.
+func field(id, path string) string {
+	return `{"id":"` + id + `","component":"TextField","label":"x","value":{"@path":"` + path + `"}}`
+}
+
 // ui.md §7: a write of the value that is there already changes no data,
 // and the count still goes up, so the diff carries it.
 func TestAWriteOfTheSameValueGoesInTheDiff(t *testing.T) {
-	s := surfaceOf(t, 1, dataLine(`{"password":""}`, text("root")))
+	s := surfaceOf(t, 1, dataLine(`{"password":""}`, field("root", "/password")))
 	s1 := writeAt(t, s, "/password", StringValue(""))
 	s2 := writeAt(t, s1, "/password", StringValue(""))
 	if !s2.Data.Equal(s.Data) {
@@ -51,7 +57,7 @@ func TestAWriteOfTheSameValueGoesInTheDiff(t *testing.T) {
 // ui.md §7: Since sees a write at the path and at each parent of it, the
 // whole data model too, and not one at a child, a sibling or before.
 func TestSinceSeesAWriteAtThePathOrAParentAfterTheEdit(t *testing.T) {
-	s := surfaceOf(t, 1, dataLine(`{"a":{"b":{"x":1},"c":"y"}}`, text("root")))
+	s := surfaceOf(t, 1, dataLine(`{"a":{"b":{"x":1},"c":"y"}}`, field("root", "/a/b")))
 	s = writeAt(t, s, "/a/b", ObjectOf(M("x", NumberValue(1))))
 	edit := s.Writes.Last()
 	for _, c := range []struct {
@@ -74,7 +80,7 @@ func TestSinceSeesAWriteAtThePathOrAParentAfterTheEdit(t *testing.T) {
 // ui.md §4.1: a delete is a write, and its count stays while the path is
 // gone [D: Claude, 2026-12-23].
 func TestADeleteCountsAsAWriteAndItsCountStays(t *testing.T) {
-	s := surfaceOf(t, 1, dataLine(`{"password":"x"}`, text("root")))
+	s := surfaceOf(t, 1, dataLine(`{"password":"x"}`, field("root", "/password")))
 	edit := s.Writes.Last()
 	n := writeAt(t, s, "/password", NullValue())
 	if _, had := Lookup(n.Data, pointer(t, "/password")); had {
@@ -85,11 +91,18 @@ func TestADeleteCountsAsAWriteAndItsCountStays(t *testing.T) {
 	}
 }
 
-// ui.md §4.1, §15: the counts stay within MaxWrites, the last write's
-// count is never lost, and a write that the bound folds into the whole
-// data model's count is still seen after the edit.
+// ui.md §4.1, §15: with a field at each path, the counts stay within
+// MaxWrites, the last write's count is never lost, and a write that the
+// bound folds into the whole data model's count is still seen after the
+// edit.
 func TestTheCountsStayWithinTheBoundAndNoWriteIsLost(t *testing.T) {
-	s := surfaceOf(t, 1, dataLine(`{"password":""}`, text("root")))
+	ids := []string{"p"}
+	comps := []string{field("p", "/password")}
+	for i := range 3 * MaxWrites {
+		ids = append(ids, fmt.Sprint("f", i))
+		comps = append(comps, field(fmt.Sprint("f", i), fmt.Sprintf("/k%d", i)))
+	}
+	s := surfaceOf(t, 1, dataLine(`{"password":""}`, append(comps, column("root", ids...))...))
 	s = writeAt(t, s, "/password", StringValue(""))
 	edit := s.Writes.Last()
 	s = writeAt(t, s, "/password", StringValue(""))
@@ -164,5 +177,111 @@ func TestTheLongestWriteCountsAre1621Bytes(t *testing.T) {
 	}
 	if MaxSurface+1621 > 18230 {
 		t.Fatal("a surface of MaxSurface with its write counts does not fit one burst")
+	}
+}
+
+// ui.md §4.1: a write that reaches no TextField's path takes no count. A
+// busy status area of 20 paths beside a login field, written over and
+// over, leaves the counts as they were.
+func TestAWriteThatReachesNoFieldTakesNoCount(t *testing.T) {
+	s := surfaceOf(t, 1, dataLine(`{"password":""}`, column("root", "p", "t"), field("p", "/password"), text("t")))
+	s = writeAt(t, s, "/password", StringValue(""))
+	counts := s.Writes
+	for round := range 5 {
+		for i := range 20 {
+			s = writeAt(t, s, fmt.Sprintf("/status/%d", i), NumberValue(float64(round)))
+		}
+		s = writeAt(t, s, "/status", ObjectOf())
+	}
+	if !s.Writes.Equal(counts) {
+		t.Fatalf("the counts went from %v to %v", counts, s.Writes)
+	}
+}
+
+// templates is a surface with a List over /users, whose row is a Column
+// with a TextField that binds the row's "name", a TextField that binds
+// the absolute /search, and a List over the row's "tags" whose row is a
+// TextField that binds the tag's "label".
+func templates(t *testing.T) *Surface {
+	t.Helper()
+	return surfaceOf(t, 1, dataLine(`{"users":[{"name":"a","age":1,"tags":[{"label":"x"}]}],"search":"","status":0}`,
+		`{"id":"root","component":"List","children":{"componentId":"row","path":"/users"}}`,
+		column("row", "name", "search", "tags"),
+		field("name", "name"), field("search", "/search"),
+		`{"id":"tags","component":"List","children":{"componentId":"tag","path":"tags"}}`,
+		field("tag", "label")))
+}
+
+// ui.md §4.1 [D: Claude, 2026-12-23]: a TextField in a template reaches
+// its path in every row, also in a row that is not there yet. So a write
+// counts at a row's field, at the row, at the list and at each parent,
+// and not at a row's other member or elsewhere. An absolute path in a
+// template is the path itself, and a template in a template's row binds
+// the row's list.
+func TestAWriteCountsAtAFieldOfAnyTemplateRow(t *testing.T) {
+	s := templates(t)
+	for p, want := range map[string]bool{
+		"/": true, "/users": true, "/users/0": true, "/users/0/name": true, "/users/7/name": true,
+		"/users/0/tags": true, "/users/0/tags/3": true, "/users/0/tags/3/label": true, "/search": true,
+		"/users/0/age": false, "/users/0/search": false, "/users/0/name/x": false, "/status": false,
+		"/users/0/tags/3/x": false, "/name": false, "/label": false,
+	} {
+		if got := s.Covers(pointer(t, p)); got != want {
+			t.Errorf("Covers(%s) is %v, want %v", p, got, want)
+		}
+	}
+}
+
+// updateComponents is s after the owner's updateComponents of the given
+// components.
+func updateComponents(t *testing.T, s *Surface, components ...string) *Surface {
+	t.Helper()
+	m, err := CheckJSONLine(lf([]byte(`{"version":"1.0","updateComponents":{"surfaceId":"s","components":[`+
+		strings.Join(components, ",")+`]}}`)), Remote)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := s.Apply(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// ui.md §4.1 [D: Claude, 2026-12-23]: a write at the path of a field
+// that went takes no count, so the edit drops when the field goes. The
+// components that take a field's path away count one write at that path:
+// a field that goes, a field that binds another path now, and a template
+// field that goes, whose count is at its list. Components that keep each
+// field's path count none.
+func TestComponentsThatTakeAFieldsPathAwayCountAWriteThere(t *testing.T) {
+	login := surfaceOf(t, 1, dataLine(`{"password":""}`, column("root", "p"), field("p", "/password")))
+	edit := login.Writes.Last()
+	for name, c := range map[string]struct {
+		s     *Surface
+		comps []string
+		path  string
+		want  bool
+	}{
+		"the field goes":            {login, []string{`{"id":"root","component":"Column","children":[]}`}, "/password", true},
+		"the field binds elsewhere": {login, []string{field("p", "/other")}, "/password", true},
+		"a field takes its place":   {login, []string{field("p", "/password")}, "/password", false},
+		"a text comes":              {login, []string{column("root", "p", "t"), text("t")}, "/password", false},
+		"a template field goes":     {templates(t), []string{column("row", "search", "tags")}, "/users/0/name", true},
+		"a template keeps it":       {templates(t), []string{column("row", "name", "search", "tags")}, "/users/0/name", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			n := updateComponents(t, c.s, c.comps...)
+			if got := n.Writes.Since(pointer(t, c.path), edit); got != c.want {
+				t.Fatalf("Since(%s) is %v, want %v: %v", c.path, got, c.want, n.Writes)
+			}
+			if d := n.Writes.Last() - c.s.Writes.Last(); d > 1 {
+				t.Fatalf("one message counted %d writes", d)
+			}
+		})
+	}
+	n := updateComponents(t, templates(t), column("row", "search"))
+	if !slices.EqualFunc(n.Writes, Writes{{Path: pointer(t, "/users"), N: 1}}, func(a, b Write) bool { return a.N == b.N && slices.Equal(a.Path, b.Path) }) {
+		t.Fatalf("two template fields that go count %v, want one write at their list", n.Writes)
 	}
 }

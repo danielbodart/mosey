@@ -221,8 +221,8 @@ type Surface struct {
 	Components map[string]*Component
 	// Data is the data model: always an object.
 	Data Value
-	// Writes are the counts of the owner's updateDataModel at each path,
-	// which proto keeps (ui.md §4.1, §7).
+	// Writes are the counts of the owner's writes that reach a
+	// TextField's path, which proto keeps (ui.md §4.1, §7).
 	Writes Writes
 }
 
@@ -280,9 +280,12 @@ func NewSurface(seq uint64, m *Message) (*Surface, error) {
 // and nothing (ui.md §5.3: a refused message changes nothing). A
 // component with an id that exists replaces it, as A2UI says [A2UI]; a
 // data change follows Set, and the data model that results is held to
-// the value rules. Each updateDataModel counts as a write at its path
-// (Writes.With), also when it changes no value (ui.md §7). createSurface and deleteSurface are proto's, against
-// its store (ui.md §5.2).
+// the value rules. An updateDataModel that reaches the value path of a
+// TextField counts as a write at its path (Covers, Writes.With), also
+// when it changes no value. An updateComponents that takes a TextField's
+// path away counts as a write there (fieldsGone) (ui.md §4.1, §7).
+// createSurface and deleteSurface are proto's, against its store (ui.md
+// §5.2).
 func (s *Surface) Apply(m *Message) (*Surface, error) {
 	n := *s
 	switch m.Kind {
@@ -293,6 +296,9 @@ func (s *Surface) Apply(m *Message) (*Surface, error) {
 		}
 		if err := n.checkTree(); err != nil {
 			return nil, err
+		}
+		if p, gone := n.fieldsGone(s); gone {
+			n.Writes = s.Writes.With(p)
 		}
 	case UpdateDataModel:
 		d, err := Set(s.Data, m.Path, m.Value)
@@ -306,7 +312,9 @@ func (s *Surface) Apply(m *Message) (*Surface, error) {
 			return nil, fmt.Errorf("%w: the data model: %w", errModel, err)
 		}
 		n.Data = d
-		n.Writes = s.Writes.With(m.Path)
+		if s.Covers(m.Path) {
+			n.Writes = s.Writes.With(m.Path)
+		}
 	default:
 		return nil, fmt.Errorf("%w: Apply takes updateComponents and updateDataModel", errModel)
 	}
