@@ -284,16 +284,9 @@ func (w *window) Screenshot(name string) ([]byte, error) {
 	done := make(chan struct{})
 	jb := &job{end: func(f frameEnd) {
 		defer close(done)
-		d := &w.uiDraw.uiWidgets
-		if l.sw != nil {
-			d = &l.sw.wd
-		}
-		for _, shown := range d.revealed {
-			if shown {
-				got <- result{err: errors.New("an obscured field shows its text: hide it first")}
-				return
-			}
-		}
+		// No guard for an open eye [D: Dan, 2026-12-23]: the driver can
+		// do what the user can, and any program of the user's can read
+		// the screen without the driver (driver.md §6).
 		b, err := screenshot(f)
 		got <- result{b, err}
 	}}
