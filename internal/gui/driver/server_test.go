@@ -46,7 +46,7 @@ func (r *lockedRecorder) seen() []string {
 // serve starts a driver in a temporary runtime directory.
 func serve(t *testing.T) (*Server, userenv.Dirs, *lockedRecorder) {
 	t.Helper()
-	dirs := userenv.Dirs{Runtime: t.TempDir()}
+	dirs := userenv.Dirs{Runtime: shortDir(t)}
 	s, err := Listen(dirs, 4242)
 	if err != nil {
 		t.Fatal(err)
@@ -78,7 +78,7 @@ func TestTheSocketIsTheUsersAlone(t *testing.T) {
 }
 
 func TestADirectoryThatOthersCanReachIsRefused(t *testing.T) {
-	dirs := userenv.Dirs{Runtime: t.TempDir()}
+	dirs := userenv.Dirs{Runtime: shortDir(t)}
 	if err := os.Mkdir(SocketDir(dirs), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +256,7 @@ func TestALineOverTheBoundEndsTheConnection(t *testing.T) {
 }
 
 func TestWithNoDriverTheClientSaysSo(t *testing.T) {
-	dirs := userenv.Dirs{Runtime: t.TempDir()}
+	dirs := userenv.Dirs{Runtime: shortDir(t)}
 	status, _, errOut := client(dirs, "", "tree")
 	if status != 1 || !strings.Contains(errOut, "MOSEYGUI_DRIVER=1") {
 		t.Fatalf("%d %q", status, errOut)
@@ -271,4 +271,17 @@ func TestOffKeepsNothing(t *testing.T) {
 	s.Event("x")
 	s.Screen(nil)
 	s.Close()
+}
+
+// shortDir is a private directory under /tmp, not $TMPDIR: on macOS
+// $TMPDIR is long enough that the socket's path would not fit in
+// sun_path (server.md §10 [M]).
+func shortDir(t *testing.T) string {
+	t.Helper()
+	d, err := os.MkdirTemp("/tmp", "drv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(d) })
+	return d
 }
