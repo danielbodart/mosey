@@ -604,7 +604,7 @@ A surface has:
 | components | a map of component id to component, with one `root` [A2UI] | the owner |
 | data model | one JSON object [A2UI], in a canonical form: object members sorted and unique (S13 `a2ui/value.go`) | the owner |
 | hops | the hop chain (§8) | proto, never the owner |
-| writes | the write counts: for each path, the number of the owner's last `updateDataModel` there (below) | proto, never the owner |
+| writes | the write counts: for each path, the number of the owner's last counted write there (below) | proto, never the owner |
 | seq | the order of creation in the session: a counter that only goes up. It is the surface's key in the UI state, the TLV and the action event | proto |
 
 The owner and the `surfaceId` are not in the UI state. Only proto
@@ -615,18 +615,35 @@ cannot take an id that the session's own tools use.
 replaces the value at its path, also where the user typed [A2UI]. The
 client gets states, not messages (§4.4). A write of the value that is
 there already changes no data, so the state alone does not show it. The
-write counts show each write, so that the renderer can follow A2UI (§7):
+write counts show each write that can replace the user's text, so that
+the renderer can follow A2UI (§7):
 
-- proto numbers the `updateDataModel` messages of each surface from 1.
-  The path of each write keeps the number of its last write. So the
-  number at a path goes up with each write there.
+- A **field path** is the path that a `TextField`'s `value` binds, as
+  the renderer resolves it from the root (§7). In a template, a relative
+  path is under the row, and the field path holds the field of each row
+  of the list, also of a row that comes later. A literal `value`, and
+  one that binds `/`, give no field path.
+- proto counts an `updateDataModel` only when its path is a field path,
+  or a parent of one, for some row [D: Claude, 2026-12-23: a write that
+  reaches no field cannot replace the user's text]. So a status area
+  that the owner writes often takes no count.
+- proto counts one write when an `updateComponents` takes a field path
+  away: the field goes, or its `value` binds another path. The write is
+  at the longest common parent of the paths that went. For a template
+  field, that is the path up to its list [D: Claude, 2026-12-23]. A
+  write at a path with no field is not counted, so the user's text
+  must drop when its field goes. If the field comes back, it shows the
+  owner's value.
+- proto numbers the counted writes of each surface from 1. The path of
+  each counted write keeps its number. So the number at a path goes up
+  with each counted write there.
 - The counts are per surface [D: Claude, 2026-12-23: a path names a
   place in one surface's data model]. A new surface has none.
 - A write at a path replaces the counts at that path and below it [D:
   Claude, 2026-12-23]. The new number is larger, so it covers them.
-- A delete (a null at the path) is a write. Its count stays after the
-  path is gone [D: Claude, 2026-12-23: an edit at the path must still
-  drop].
+- A delete (a null at the path) is a write like any other. Its count
+  stays after the path is gone [D: Claude, 2026-12-23: an edit at the
+  path must still drop].
 - A surface has at most `MaxWrites` counts (§15). Past it, the oldest
   count other than the count at `/` goes, and the count at `/` takes its
   number if that is larger [D: Claude, 2026-12-23]. The renderer can then
@@ -1318,8 +1335,9 @@ layouts need. The stage-one surfaces are a **hosts list** and a
   write. When a later state has a larger number at that path or at a
   parent of it, the renderer zeroes and drops the user's text there, and
   the field shows the owner's value. This also holds for a write of the
-  same value and for a delete. So every owner write wins. To clear a
-  field after a wrong password, the owner writes `""` again.
+  same value and for a delete. So every owner write at a field's path
+  wins. To clear a field after a wrong password, the owner writes `""`
+  again. The user's text also drops when its field goes (§4.1).
 - **Enter** in a `TextField` does nothing by itself [D: Dan,
   2026-12-20]. A surface that wants Enter to submit binds Enter in
   `mosey_keys` (§12).
