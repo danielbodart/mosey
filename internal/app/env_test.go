@@ -1,9 +1,11 @@
 package app
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/danielbodart/mosey/internal/bootstrap"
+	"github.com/danielbodart/mosey/internal/sshconfig"
 	"github.com/danielbodart/mosey/internal/userenv"
 )
 
@@ -66,6 +68,21 @@ func TestTheSSHEnvTakesTheSystemDirectoryFromTheDirs(t *testing.T) {
 	}
 	if e := sshEnv(parseClientEnv(userenv.NewFor([]string{"HOME=/h"}, "linux")), userenv.Host{}); e.SystemDir != "/etc/ssh" {
 		t.Errorf("%+v", e)
+	}
+}
+
+// The OS of the environment gives the Windows path rules, as it gives
+// the system directory: ~\ is the home there, and only there.
+func TestTheSSHEnvTakesTheWindowsRulesFromTheEnvironsOS(t *testing.T) {
+	req := sshconfig.Request{Destination: "h", Args: []string{"-i", `~\.ssh\k`}}
+	e := SSHEnv(userenv.NewFor([]string{`USERPROFILE=C:\Users\dan`, `ProgramData=C:\ProgramData`}, "windows"), userenv.Host{User: "dan"})
+	r, err := sshconfig.Resolve(req, e)
+	if err != nil || r.IdentityFiles[0] != `C:\Users\dan\.ssh\k` {
+		t.Errorf("%q %v", r.IdentityFiles, err)
+	}
+	e = SSHEnv(userenv.NewFor([]string{"HOME=" + t.TempDir()}, "linux"), userenv.Host{User: "dan"})
+	if _, err := sshconfig.Resolve(req, e); err == nil || !strings.Contains(err.Error(), "expands only") {
+		t.Error("~\\ is the home on linux")
 	}
 }
 

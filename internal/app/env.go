@@ -71,7 +71,8 @@ func parseClientEnv(e userenv.Environ) clientEnv {
 // takes the home from the password database, but mosey takes $HOME,
 // because Android has no password database for the app [choice].
 func sshEnv(ce clientEnv, h userenv.Host) sshconfig.Env {
-	e := sshconfig.Env{Home: ce.sshHome, LocalUser: h.User, LocalHost: h.Name, LookupEnv: ce.environ.Lookup, SystemDir: ce.dirs.SSHSystem}
+	e := sshconfig.Env{Home: ce.sshHome, LocalUser: h.User, LocalHost: h.Name, LookupEnv: ce.environ.Lookup, SystemDir: ce.dirs.SSHSystem,
+		Windows: ce.environ.OS() == "windows"}
 	if e.LocalUser == "" {
 		e.LocalUser = ce.login.User
 	}

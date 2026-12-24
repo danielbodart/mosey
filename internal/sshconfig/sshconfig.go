@@ -10,7 +10,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -49,7 +48,8 @@ type Env struct {
 	// /etc/ssh/ssh_known_hosts and /etc/ssh/ssh_known_hosts2.
 	GlobalKnownHosts []string
 	// Windows says that the Windows path rules apply: ~\ is the home
-	// as ~/ is.
+	// as ~/ is. app sets it from the OS of the environment, which also
+	// gives SystemDir, so one source sets both.
 	Windows bool
 }
 
@@ -70,7 +70,6 @@ func OSEnv(e Env) Env {
 	if dir != "/etc/ssh" {
 		e.GlobalKnownHosts = []string{filepath.Join(dir, "ssh_known_hosts"), filepath.Join(dir, "ssh_known_hosts2")}
 	}
-	e.Windows = runtime.GOOS == "windows"
 	return e
 }
 
