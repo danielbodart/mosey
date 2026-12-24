@@ -1,7 +1,7 @@
 package userenv
 
 import (
-	"path/filepath"
+	"path"
 	"slices"
 	"strings"
 	"testing"
@@ -44,40 +44,45 @@ func TestWithoutDropsEveryEntryOfTheNames(t *testing.T) {
 	}
 }
 
+// unix is the Environ of list with the Unix rules, whatever OS runs the
+// test: the tests of those rules then pass on Windows too. The Windows
+// rules have tests of their own, with NewFor(list, "windows").
+func unix(list []string) Environ { return NewFor(list, "linux") }
+
 func TestDirsTakeOnlyAbsolutePaths(t *testing.T) {
-	d := ParseDirs(New([]string{"HOME=home", "XDG_STATE_HOME=state", "XDG_CONFIG_HOME=config", "XDG_RUNTIME_DIR=run", "TMPDIR=tmp"}))
+	d := ParseDirs(unix([]string{"HOME=home", "XDG_STATE_HOME=state", "XDG_CONFIG_HOME=config", "XDG_RUNTIME_DIR=run", "TMPDIR=tmp"}))
 	if d != (Dirs{Temp: "/tmp", SSHSystem: "/etc/ssh"}) {
 		t.Errorf("got %+v", d)
 	}
 }
 
 func TestStateFallsBackToHome(t *testing.T) {
-	d := ParseDirs(New([]string{"HOME=/home/u"}))
+	d := ParseDirs(unix([]string{"HOME=/home/u"}))
 	if d.State != "/home/u/.local/state" || d.Home != "/home/u" {
 		t.Errorf("got %+v", d)
 	}
-	d = ParseDirs(New([]string{"HOME=/home/u", "XDG_STATE_HOME=/s"}))
+	d = ParseDirs(unix([]string{"HOME=/home/u", "XDG_STATE_HOME=/s"}))
 	if d.State != "/s" {
 		t.Errorf("got %+v", d)
 	}
 }
 
 func TestConfigFallsBackToHome(t *testing.T) {
-	d := ParseDirs(New([]string{"HOME=/home/u"}))
+	d := ParseDirs(unix([]string{"HOME=/home/u"}))
 	if d.Config != "/home/u/.config" {
 		t.Errorf("got %+v", d)
 	}
-	d = ParseDirs(New([]string{"HOME=/home/u", "XDG_CONFIG_HOME=/c"}))
+	d = ParseDirs(unix([]string{"HOME=/home/u", "XDG_CONFIG_HOME=/c"}))
 	if d.Config != "/c" {
 		t.Errorf("got %+v", d)
 	}
-	if d = ParseDirs(New([]string{"XDG_CONFIG_HOME=/c"})); d.Config != "/c" {
+	if d = ParseDirs(unix([]string{"XDG_CONFIG_HOME=/c"})); d.Config != "/c" {
 		t.Errorf("got %+v", d)
 	}
 }
 
 func TestDirsAreAsSet(t *testing.T) {
-	d := ParseDirs(New([]string{"HOME=/h", "XDG_RUNTIME_DIR=/run/user/1", "TMPDIR=/var/tmp"}))
+	d := ParseDirs(unix([]string{"HOME=/h", "XDG_RUNTIME_DIR=/run/user/1", "TMPDIR=/var/tmp"}))
 	want := Dirs{Home: "/h", State: "/h/.local/state", Config: "/h/.config", Runtime: "/run/user/1", Temp: "/var/tmp", SSHSystem: "/etc/ssh"}
 	if d != want {
 		t.Errorf("got %+v, want %+v", d, want)
@@ -85,28 +90,28 @@ func TestDirsAreAsSet(t *testing.T) {
 }
 
 func TestLoginShellMustBeAbsolute(t *testing.T) {
-	if l := ParseLogin(New([]string{"USER=u", "SHELL=bash"})); l != (Login{User: "u"}) {
+	if l := ParseLogin(unix([]string{"USER=u", "SHELL=bash"})); l != (Login{User: "u"}) {
 		t.Errorf("got %+v", l)
 	}
-	if l := ParseLogin(New([]string{"SHELL=/bin/zsh"})); l.Shell != "/bin/zsh" {
+	if l := ParseLogin(unix([]string{"SHELL=/bin/zsh"})); l.Shell != "/bin/zsh" {
 		t.Errorf("got %+v", l)
 	}
 }
 
 func TestAgentIsSSHAuthSock(t *testing.T) {
-	if a := ParseAgent(New([]string{"SSH_AUTH_SOCK=/run/a.sock"})); a.Socket != "/run/a.sock" {
+	if a := ParseAgent(unix([]string{"SSH_AUTH_SOCK=/run/a.sock"})); a.Socket != "/run/a.sock" {
 		t.Errorf("got %+v", a)
 	}
-	if a := ParseAgent(New(nil)); a.Socket != "" {
+	if a := ParseAgent(unix(nil)); a.Socket != "" {
 		t.Errorf("got %+v", a)
 	}
 }
 
 func TestSearchPathSplitsAsAShellDoes(t *testing.T) {
-	if p := ParseSearchPath(New([]string{"PATH=/a::/b"})); !slices.Equal(p, SearchPath{"/a", "", "/b"}) {
+	if p := ParseSearchPath(unix([]string{"PATH=/a::/b"})); !slices.Equal(p, SearchPath{"/a", "", "/b"}) {
 		t.Errorf("got %q", p)
 	}
-	if p := ParseSearchPath(New(nil)); p != nil {
+	if p := ParseSearchPath(unix(nil)); p != nil {
 		t.Errorf("got %q", p)
 	}
 }
@@ -147,20 +152,20 @@ func fuzzParse(t *testing.T, list []string) {
 		}
 		d := ParseDirs(e)
 		for _, p := range []string{d.Home, d.State, d.Config, d.Runtime} {
-			if p != "" && !filepath.IsAbs(p) {
+			if p != "" && !path.IsAbs(p) {
 				t.Fatalf("%q is not absolute: %+v", p, d)
 			}
 		}
-		if !filepath.IsAbs(d.Temp) {
+		if !path.IsAbs(d.Temp) {
 			t.Fatalf("Temp %q", d.Temp)
 		}
 		if d.Home != "" && d.Home != ref["HOME"] {
 			t.Fatalf("Home %q, HOME %q", d.Home, ref["HOME"])
 		}
-		if d.State == "" && (filepath.IsAbs(ref["XDG_STATE_HOME"]) || filepath.IsAbs(ref["HOME"])) {
+		if d.State == "" && (path.IsAbs(ref["XDG_STATE_HOME"]) || path.IsAbs(ref["HOME"])) {
 			t.Fatalf("no State from %q", list)
 		}
-		if d.Config == "" && (filepath.IsAbs(ref["XDG_CONFIG_HOME"]) || filepath.IsAbs(ref["HOME"])) {
+		if d.Config == "" && (path.IsAbs(ref["XDG_CONFIG_HOME"]) || path.IsAbs(ref["HOME"])) {
 			t.Fatalf("no Config from %q", list)
 		}
 		l := ParseLogin(e)
@@ -235,11 +240,11 @@ func fuzzParseWindows(t *testing.T, list []string) {
 
 // jump.md §12.1: hand-up is tried only when MOSEY_UI is an absolute path.
 func TestMoseyUIIsTakenOnlyAsAnAbsolutePath(t *testing.T) {
-	if u := ParseUI(New([]string{"MOSEY_UI=/run/user/1/mosey/ab/ui.sock"})); u.Socket != "/run/user/1/mosey/ab/ui.sock" {
+	if u := ParseUI(unix([]string{"MOSEY_UI=/run/user/1/mosey/ab/ui.sock"})); u.Socket != "/run/user/1/mosey/ab/ui.sock" {
 		t.Errorf("got %+v", u)
 	}
 	for _, v := range []string{"MOSEY_UI=ui.sock", "MOSEY_UI=", "OTHER=/x"} {
-		if u := ParseUI(New([]string{v})); u != (UI{}) {
+		if u := ParseUI(unix([]string{v})); u != (UI{}) {
 			t.Errorf("%s gives %+v", v, u)
 		}
 	}

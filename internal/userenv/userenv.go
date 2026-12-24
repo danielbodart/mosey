@@ -1,6 +1,7 @@
 package userenv
 
 import (
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -140,11 +141,13 @@ func ParseDirs(e Environ) Dirs {
 		Temp:      e.absolute(e.Get("TMPDIR")),
 		SSHSystem: "/etc/ssh",
 	}
+	// Slash paths (package path) whatever OS runs this, as windowsJoin
+	// is for Windows: a test of the Unix rules passes on Windows too.
 	if d.State == "" && d.Home != "" {
-		d.State = filepath.Join(d.Home, ".local", "state")
+		d.State = path.Join(d.Home, ".local", "state")
 	}
 	if d.Config == "" && d.Home != "" {
-		d.Config = filepath.Join(d.Home, ".config")
+		d.Config = path.Join(d.Home, ".config")
 	}
 	if d.Temp == "" {
 		d.Temp = "/tmp"
@@ -321,7 +324,10 @@ func ParseAskpass(e Environ) Askpass {
 
 // SearchPath is $PATH split into its directories, in order, as
 // filepath.SplitList splits it: an empty entry stays, and means the
-// working directory to a shell.
+// working directory to a shell. The Unix rules split at ':' on any OS,
+// so a test of them passes on Windows too. The Windows rules are this
+// build's filepath.SplitList (';', and quotes), since only the Windows
+// client takes them outside a test.
 type SearchPath []string
 
 // ParseSearchPath is the SearchPath that e gives; nil if PATH is unset
@@ -331,7 +337,10 @@ func ParseSearchPath(e Environ) SearchPath {
 	if p == "" {
 		return nil
 	}
-	return SearchPath(filepath.SplitList(p))
+	if e.windows() {
+		return SearchPath(filepath.SplitList(p))
+	}
+	return SearchPath(strings.Split(p, ":"))
 }
 
 // UIVar names the session socket in a session's shell (server.md §2.5,
