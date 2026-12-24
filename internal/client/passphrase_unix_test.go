@@ -62,7 +62,7 @@ func TestThePassphrasePromptTurnsOffTheEchoAndPutsItBack(t *testing.T) {
 	m, open := ttyPair(t)
 	got := make(chan answer, 1)
 	go func() {
-		p, err := ttyPassphrase(context.Background(), open, "Enter passphrase for key 'k': ")
+		p, err := ttyPassphrase(context.Background(), fileOpener(open), "Enter passphrase for key 'k': ")
 		got <- answer{p, err}
 	}()
 	readUntil(t, m, "Enter passphrase for key 'k': ")
@@ -87,7 +87,7 @@ func TestTheTTYPromptStopsWhenTheContextEndsAndPutsTheEchoBack(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	got := make(chan answer, 1)
 	go func() {
-		p, err := ttyPassphrase(ctx, open, "p: ")
+		p, err := ttyPassphrase(ctx, fileOpener(open), "p: ")
 		got <- answer{p, err}
 	}()
 	readUntil(t, m, "p: ")
@@ -106,7 +106,7 @@ func TestAnEndOfInputGivesAnEmptyPassphrase(t *testing.T) {
 	m, open := ttyPair(t)
 	got := make(chan answer, 1)
 	go func() {
-		p, err := ttyPassphrase(context.Background(), open, "p: ")
+		p, err := ttyPassphrase(context.Background(), fileOpener(open), "p: ")
 		got <- answer{p, err}
 	}()
 	readUntil(t, m, "p: ")
@@ -127,7 +127,7 @@ func TestAPassphraseOverMaxSecretIsRefused(t *testing.T) {
 	m, open := ttyPair(t)
 	got := make(chan answer, 1)
 	go func() {
-		p, err := ttyPassphrase(context.Background(), open, "p: ")
+		p, err := ttyPassphrase(context.Background(), fileOpener(open), "p: ")
 		got <- answer{p, err}
 	}()
 	readUntil(t, m, "p: ")
@@ -139,7 +139,7 @@ func TestAPassphraseOverMaxSecretIsRefused(t *testing.T) {
 }
 
 func TestWithNoTerminalThePromptSaysSo(t *testing.T) {
-	_, err := ttyPassphrase(context.Background(), func() (*os.File, error) {
+	_, err := ttyPassphrase(context.Background(), func() (promptTTY, error) {
 		return nil, ErrNoTerminal
 	}, "p: ")
 	if !errors.Is(err, ErrNoTerminal) {

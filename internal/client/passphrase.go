@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"time"
 
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
 )
@@ -26,28 +24,44 @@ var ErrNoTerminal = errors.New("there is no terminal to ask on")
 var errTooLong = fmt.Errorf("the line is over %d bytes", MaxSecret)
 
 // TTYPassphrase asks for a key file's passphrase on the controlling
-// terminal, as ssh does (ssh.md §4.3.2): it writes prompt to /dev/tty,
-// turns echo off, reads one line, and puts the echo back. ssh asks there
-// and not on stdin [ssh: checked black-box, OpenSSH 10.6p2: with stdin
-// from /dev/null, ssh still asks on the terminal]. The read buffer is
+// terminal, as ssh does (ssh.md §4.3.2): it writes prompt to /dev/tty
+// (the console, CONIN$ and CONOUT$, on Windows), turns echo off, reads
+// one line, and puts the echo back. ssh asks there and not on stdin
+// [ssh: checked black-box, OpenSSH 10.6p2: with stdin from /dev/null,
+// ssh still asks on the terminal]. The read buffer is
 // zeroed before it returns; the caller zeroes the passphrase. An end of
 // input gives an empty passphrase, which declines the key. When ctx ends,
 // the read stops.
 func TTYPassphrase(ctx context.Context, prompt string) ([]byte, error) {
-	return ttyPassphrase(ctx, openTTY, prompt)
+	return ttyPassphrase(ctx, openPrompt, prompt)
+}
+
+// promptTTY is the terminal a prompt asks on: /dev/tty on Unix
+// (prompt_file.go), the console on Windows (prompt_windows.go). Read
+// gives whole lines, each ended by '\n', as a cooked terminal does.
+type promptTTY interface {
+	io.ReadWriteCloser
+	// NoEcho turns off the echo of what is typed, and drops what was
+	// typed before it, so text typed ahead never becomes the
+	// passphrase. restore puts the echo back.
+	NoEcho() (restore func(), err error)
+	// Interrupt makes a pending or later Read stop with an error when
+	// ctx ends. The terminal stays open, so the echo can still be put
+	// back.
+	Interrupt(ctx context.Context) (stop func() bool)
 }
 
 // TTYAsk puts a question on the controlling terminal and reads one line
 // with echo, at most maxAnswer bytes of it counted: AddKeysToAgent's ask
-// (ssh.md §4.3.3). It reads /dev/tty, not stdin, so it never takes the
-// data that a pipe gives a remote command.
+// (ssh.md §4.3.3). It reads /dev/tty (the console on Windows), not
+// stdin, so it never takes the data that a pipe gives a remote command.
 func TTYAsk(ctx context.Context, question string) (string, error) {
-	f, err := openTTY()
+	f, err := openPrompt()
 	if err != nil {
 		return "", err
 	}
 	defer f.Close()
-	stop := interrupt(ctx, f)
+	stop := f.Interrupt(ctx)
 	defer stop()
 	if _, err := io.WriteString(f, question); err != nil {
 		return "", err
@@ -63,28 +77,20 @@ func TTYAsk(ctx context.Context, question string) (string, error) {
 	return string(line), nil
 }
 
-func openTTY() (*os.File, error) {
-	f, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrNoTerminal, err)
-	}
-	return f, nil
-}
-
-func ttyPassphrase(ctx context.Context, open func() (*os.File, error), prompt string) ([]byte, error) {
+func ttyPassphrase(ctx context.Context, open func() (promptTTY, error), prompt string) ([]byte, error) {
 	f, err := open()
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	restore, err := echoOff(f)
+	restore, err := f.NoEcho()
 	if err != nil {
 		return nil, fmt.Errorf("turning off the echo of the terminal: %w", err)
 	}
 	// After the read stops, and before the close: the user's terminal
 	// gets its echo back on every path.
 	defer restore()
-	stop := interrupt(ctx, f)
+	stop := f.Interrupt(ctx)
 	defer stop()
 	if _, err := io.WriteString(f, prompt); err != nil {
 		return nil, err
@@ -101,13 +107,6 @@ func ttyPassphrase(ctx context.Context, open func() (*os.File, error), prompt st
 		return nil, ctxErr(ctx, err)
 	}
 	return line, nil
-}
-
-// interrupt makes a read of f stop when ctx ends: a deadline in the past,
-// which a terminal on the poller takes. The file stays open, so the echo
-// can still be put back.
-func interrupt(ctx context.Context, f *os.File) (stop func() bool) {
-	return context.AfterFunc(ctx, func() { f.SetReadDeadline(time.Unix(1, 0)) })
 }
 
 func ctxErr(ctx context.Context, err error) error {
