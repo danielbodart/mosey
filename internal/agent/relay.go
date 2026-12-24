@@ -36,11 +36,10 @@ type Forwarder struct {
 	Log     *slog.Logger
 }
 
-// DialUnix is a Forwarder.Dial for the agent socket at path.
-func DialUnix(path string) func(ctx context.Context) (net.Conn, error) {
+// Dial is a Forwarder.Dial for the agent at path (DialPath).
+func Dial(path string) func(ctx context.Context) (net.Conn, error) {
 	return func(ctx context.Context) (net.Conn, error) {
-		var d net.Dialer
-		return d.DialContext(ctx, "unix", path)
+		return DialPath(ctx, path)
 	}
 }
 

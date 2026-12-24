@@ -160,7 +160,7 @@ func (b *spawn) run(ctx context.Context) (bootstrap.CredentialLine, sshconfig.Re
 	go func() { reap(cmd, b.log); close(exited) }()
 	b.log.Info("credential line read", "addr", cred.Addr, "port", cred.Port)
 	if b.localAgent != "" {
-		b.forward = &agent.Forwarder{Dial: agent.DialUnix(b.localAgent), Unbound: true, Log: b.log}
+		b.forward = &agent.Forwarder{Dial: agent.Dial(b.localAgent), Unbound: true, Log: b.log}
 	}
 	return cred, cfg, nil
 }
@@ -270,7 +270,7 @@ func (b *spawn) pinAndForward(bind agent.Bind, cfg sshconfig.Resolved, sock stri
 		return
 	}
 	b.log.Info("agent forwarding on", "socket", sock, "host key", ssh.FingerprintSHA256(bind.HostKey))
-	b.forward = &agent.Forwarder{Dial: agent.DialUnix(sock), Bind: bind, Log: b.log}
+	b.forward = &agent.Forwarder{Dial: agent.Dial(sock), Bind: bind, Log: b.log}
 }
 
 // agentOff says once, before the screen is up, why the agent is not

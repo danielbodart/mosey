@@ -27,7 +27,8 @@ type Transport struct {
 	// agent when IdentityAgent is not set or is SSH_AUTH_SOCK.
 	DialAgent func() (net.Conn, error)
 	// DialSocket connects to the agent socket that IdentityAgent names
-	// (ssh.md §6.1). Nil is a Unix-domain socket dial.
+	// (ssh.md §6.1). Nil is agent.DialPath: a Unix-domain socket, or a
+	// Windows named pipe.
 	DialSocket func(path string) (net.Conn, error)
 	// Environ is the environment of a ProxyCommand: the client's, as main
 	// read it. The zero Environ is an empty one, never this process's.
@@ -71,13 +72,23 @@ func (t Transport) WithPrompts(p Prompts) Transport {
 	return t
 }
 
-func dialAuthSock(agent userenv.Agent) func() (net.Conn, error) {
+// dialAuthSock connects to the agent at SSH_AUTH_SOCK, or on Windows
+// at the ssh-agent service's pipe when it is not set (userenv.Agent).
+func dialAuthSock(a userenv.Agent) func() (net.Conn, error) {
 	return func() (net.Conn, error) {
-		if agent.Socket == "" {
+		if a.Socket == "" {
 			return nil, errors.New("SSH_AUTH_SOCK is not set")
 		}
-		return net.Dial("unix", agent.Socket)
+		return dialAgentPath(a.Socket)
 	}
+}
+
+// dialAgentPath connects to the agent at path, within agent.DialTimeout:
+// a pipe whose every instance is busy is tried again until then.
+func dialAgentPath(path string) (net.Conn, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), agent.DialTimeout)
+	defer cancel()
+	return agent.DialPath(ctx, path)
 }
 
 // Resolve reads the user's config for dest, as `ssh -G` does (ssh.md

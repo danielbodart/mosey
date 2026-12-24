@@ -43,7 +43,7 @@ func (t Transport) agentConn(identityAgent string) (net.Conn, error) {
 	if t.DialSocket != nil {
 		return t.DialSocket(path)
 	}
-	return net.Dial("unix", path)
+	return dialAgentPath(path)
 }
 
 // maxIdentityFile bounds an IdentityFile (ssh.md §4.3) [choice]: an
