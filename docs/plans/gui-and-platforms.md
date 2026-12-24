@@ -212,7 +212,8 @@ on the same host.
     serial from user input makes GNOME mark the window as one that
     wants attention. This needs a fork patch (G14 (13), proposed, for
     Dan to decide). GNOME also shows its own "is ready" message for
-    such a window.
+    such a window. On Windows it is done: the taskbar button flashes
+    (`FlashWindowEx`), because Gio gives the HWND (§6.1).
   - **Code.** The rules are in `internal/gui/statusmark`, pure Go with
     tests and a fuzz target: the mark, seen, the app cut and the app
     that stays. The joined line and its cut are in
@@ -723,12 +724,24 @@ The client comes in two stages (G13):
   - With no HOST, it shows the hosts list, as `-list` does [D: Dan,
     2026-12-24]. On Linux and macOS a bare moseygui still opens a
     session on this machine.
-  - There is no driver on Windows (`driver.md` §3). Thus the
-    headless harness does not run there.
-  - Not done: the link opener (`links.Command` has no Windows
-    opener), the watch of the layout and theme files, and the desktop
-    settings (dark mode, fonts). Each one returns `ErrUnsupported`, or
-    does nothing, on Windows.
+  - The driver is a named pipe on Windows, for the user's SID only
+    (`driver.md` §3). `moseygui -driver` from an SSH session drives a
+    moseygui on the desktop [M: Windows 11 build 26300, 2026-12-24].
+    The `windows` CI job runs the driver's tests, but starts no
+    moseygui: `gui-smoke.sh` needs sway, and the Windows client has
+    no local session to drive.
+  - Links open through `ShellExecuteW` (§3.6). The layout and theme
+    files are watched with `ReadDirectoryChangesW` (`ui.md` §11).
+  - Desktop settings: the window buttons are Windows's
+    (`:minimize,maximize,close`), and the cursor blink follows
+    `CursorBlinkRate` and `CaretTimeout` in the registry (§3.6). The
+    settings model has no dark mode and no font on any platform. The
+    window is always dark, and the font is built in (G6). Thus
+    nothing reads `AppsUseLightTheme`.
+  - A program that waits for the user (a blocked mark, §3.1) in a
+    window without the focus flashes its taskbar button
+    (`FlashWindowEx`) [D: Claude, 2026-12-24]. Gio gives the HWND, so
+    this needs no fork patch (GO10).
   - Each release has `moseygui-<V>-windows-amd64.exe` and
     `moseygui-<V>-windows-arm64.exe` (D10 as amended 2026-12-24).
     `scripts/build.sh` builds them, and `release-assets.sh` checks that
@@ -806,4 +819,4 @@ Each step says who does it:
 | GO7 | Gio drops the keys that come with a window's first keyboard focus (S8 FINDINGS §5.1, cause 2): in the first frame Gio's router drops the handler's focus. A user who types at that moment loses keys. | **Decided on 2026-12-01: patch the Gio fork (G14).** The router keeps a focus request that comes before the first frame, and gives keys with no focused handler to the next handler that gets focus. A fork test shows the drop first. Until then the harness waits for `keys ready`. **Fixed in the fork on 2026-12-01 (adc3c566), in a different place.** The router was not at fault. Gio makes the EGL context in the first frame. While it does, Wayland can deliver a new frame event, and that event reset the ops of the first frame. So the router saw an empty frame and removed the focus, and the GPU drew nothing. The fix keeps the frame until it is done. A fork test (`app/window_test.go`) shows the drop first. The router change is not made: with the fix, no key reaches the router before a handler has the focus. In the harness, with the wait removed, moseygui got every key that sway sent. A user no longer needs the wait. The harness keeps it: keys typed before sway focuses the window go nowhere (3 of 15 runs without the wait). |
 | GO8 | On Linux a local session's shell keeps a SIGINT that was ignored when mosey started (for example a background job of bash). Then Ctrl+C does nothing in it. macOS's `internal/spawn` already resets every signal. | **Decided on 2026-12-01: reset on Linux too.** Before the shell starts, `internal/server` sets every signal to its default action and clears the signal mask, as on macOS. A signal's default action is fixed by POSIX, so this is the same everywhere. A test starts the server with SIGINT ignored and checks that Ctrl+C stops a `cat`. The smoke test then drops `env --default-signal=INT`. **Fixed on Linux on 2026-12-01** (commit 464a1b2). The spawner starts the shell through `mosey --serve=shell`. That role sets every signal to its default, clears the mask, and execs the shell. os/exec cannot do it: Go's fork gives the child the mask that the runtime started with. Two tests check it, and the smoke test no longer uses `env`. **Open on macOS:** the shell starts there with os/exec too. `internal/spawn` starts only emu. |
 | GO9 | `flake.lock` is also the pin of moseygui's C libraries and zig (`nix/gui-build.nix`). A `flake.lock` update changes moseygui's binary, but `release-due.sh` makes no release for it, and its test asserts that. | **Decided on 2026-12-01: keep it as it is.** This is on purpose: it reduces releases across Dan's tools. The next real release ships a `flake.lock` change to moseygui. |
-| GO10 | Can moseygui ask the desktop for attention (the urgency hint) when a program waits for the user (§3.1, program status)? | **Not in the Gio fork (2026-12-05).** Gio has no attention API on any platform. Proposed fork patch G14 (13): a window action that asks for attention. On Wayland it sends `xdg_activation_v1.activate` with a token made with no serial, which GNOME takes as "wants attention". On macOS it calls `requestUserAttention`, and on Windows `FlashWindowEx`. For Dan to decide. |
+| GO10 | Can moseygui ask the desktop for attention (the urgency hint) when a program waits for the user (§3.1, program status)? | **Not in the Gio fork (2026-12-05).** Gio has no attention API on any platform. Proposed fork patch G14 (13): a window action that asks for attention. On Wayland it sends `xdg_activation_v1.activate` with a token made with no serial, which GNOME takes as "wants attention". On macOS it calls `requestUserAttention`, and on Windows `FlashWindowEx`. For Dan to decide. **Windows done, 2026-12-24:** Gio's `Win32ViewEvent` gives the HWND, so moseygui calls `FlashWindowEx` with no fork patch (§6.1). Wayland and macOS still need the patch. |
