@@ -393,7 +393,10 @@ on the same host.
   hyperlinks also work. The URL shows when the pointer is on the link. The
   window does this since 2026-12-01, and the harness checks it. It runs
   xdg-open (open on macOS) with the URL as its one argument, with no
-  shell. While the program has the mouse, Ctrl+Shift+click opens a link.
+  shell. On Windows it calls `ShellExecuteW` with the URL as the file
+  and no parameters (`links.Open`). There a URL with `"` is refused:
+  the shell puts the URL in the browser's command line, often in
+  quotes (`links.ShellOpenable`). While the program has the mouse, Ctrl+Shift+click opens a link.
 - **New window (Dan, 2026-12-02):** Ctrl+Shift+N opens a new moseygui
   where the shell is, as GNOME Console with mosey's patch does. For a
   shell on this machine, the new window starts in its directory. For a

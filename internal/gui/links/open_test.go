@@ -29,6 +29,22 @@ func TestCommandRefusesWhatOpenableRefuses(t *testing.T) {
 	}
 }
 
+// Windows puts the URL into the browser's command line, often in
+// quotes, so a quote would start an argument of its own.
+func TestTheShellIsGivenNoURLWithAQuote(t *testing.T) {
+	if !ShellOpenable("https://example.com/a?b=c#d") {
+		t.Error("a plain URL was refused")
+	}
+	for _, uri := range []string{
+		`https://example.com/a" -new-instance "x`, `https://example.com/"`,
+		"file:///C:/Windows/System32/calc.exe", "https://a@b.example/",
+	} {
+		if ShellOpenable(uri) {
+			t.Errorf("ShellOpenable(%q) = true", uri)
+		}
+	}
+}
+
 func TestCommandKnowsNoOpenerOnOtherPlatforms(t *testing.T) {
 	if got, ok := Command("windows", "https://example.com/"); ok {
 		t.Errorf("Command(windows) = %q; want no command", got)

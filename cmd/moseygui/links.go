@@ -155,8 +155,22 @@ func (w *window) menuKey(e key.Event) bool {
 // opener only for a URL that links.Openable accepts (G15), and the
 // opener runs with no shell, so the URL is one argument and nothing else
 // (§3.6). It runs with environ, the environment main read less
-// MOSEY_FROM. The window does not wait for the opener.
+// MOSEY_FROM. The window does not wait for the opener. On Windows the
+// shell opens it (links.Open), with no program of moseygui's own.
 func openLink(uri string, environ userenv.Environ) {
+	if runtime.GOOS == "windows" {
+		if !links.ShellOpenable(uri) {
+			keylogf("link refused")
+			return
+		}
+		keylogf("link open url=%q", uri)
+		go func() {
+			if err := links.Open(uri); err != nil {
+				log.Printf("moseygui: opening the link %q: %v", uri, err)
+			}
+		}()
+		return
+	}
 	argv, ok := links.Command(runtime.GOOS, uri)
 	if !ok {
 		keylogf("link refused")
