@@ -359,3 +359,29 @@ func TestReadableTimesOutWithNoBytes(t *testing.T) {
 		}
 	})
 }
+
+// After a read, the stage's array holds no byte that the read took:
+// keys can be a password. A put up to the limit keeps the same array,
+// so no old copy of the keys is left for the collector.
+func TestTheStageKeepsNoCopyOfTheBytesThatAReadTook(t *testing.T) {
+	s := newStage(16)
+	array := &s.buf[:1][0]
+	s.waitRoom(10, nil)
+	s.put([]byte("hunter2abc"))
+	p := make([]byte, 7)
+	if n, err := s.read(p); n != 7 || err != nil || string(p) != "hunter2" {
+		t.Fatalf("%q %d %v", p, n, err)
+	}
+	if string(s.buf) != "abc" {
+		t.Fatalf("left %q", s.buf)
+	}
+	for i, b := range s.buf[len(s.buf):cap(s.buf)] {
+		if b != 0 {
+			t.Fatalf("byte %d after the staged ones is %q", i, b)
+		}
+	}
+	s.put([]byte("0123456789abc"))
+	if &s.buf[0] != array || len(s.buf) != 16 {
+		t.Fatal("a put within the limit moved the stage to a new array")
+	}
+}

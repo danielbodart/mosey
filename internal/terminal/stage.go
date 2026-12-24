@@ -30,8 +30,11 @@ type stage struct {
 	wake   chan struct{}
 }
 
+// newStage makes the buffer at its full size once: put never needs more
+// (waitRoom), so append never moves the keys to a new array and leaves
+// a copy of them in the old one.
 func newStage(limit int) *stage {
-	return &stage{limit: limit, wake: make(chan struct{})}
+	return &stage{buf: make([]byte, 0, limit), limit: limit, wake: make(chan struct{})}
 }
 
 // changedLocked wakes every waiter. s.mu is held.
@@ -105,6 +108,9 @@ func (s *stage) read(p []byte) (int, error) {
 		if len(s.buf) > 0 {
 			n := copy(p, s.buf)
 			s.buf = s.buf[:copy(s.buf, s.buf[n:])]
+			// Keys can be a password typed to the remote: clear the
+			// bytes that the move left behind, as the pump clears its own.
+			clear(s.buf[len(s.buf):cap(s.buf)])
 			s.changedLocked() // room for the pump
 			s.mu.Unlock()
 			return n, nil
@@ -143,11 +149,4 @@ func (s *stage) readable(d time.Duration) bool {
 			return false
 		}
 	}
-}
-
-// buffered is how many bytes wait.
-func (s *stage) buffered() int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return len(s.buf)
 }
