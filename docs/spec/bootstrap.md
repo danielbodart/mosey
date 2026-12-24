@@ -761,11 +761,14 @@ job makes exactly this [choice]:
   `--serve` role. Thus D7 never sends it to a host.
 - **The GUI** (`docs/plans/gui-and-platforms.md`, G1 and G3). One asset
   per platform that `scripts/build-gui.sh` builds for, named
-  `moseygui-<V>-<os>-<arch>`: today only `linux-amd64`. It is built with
+  `moseygui-<V>-<os>-<arch>`: `linux-amd64`. The Linux one is built with
   cgo, so it is not static: it needs `libc.so.6` (glibc 2.39 or newer) and
-  `libEGL.so.1`. D7 never sends it: an upload sends the static `mosey`
-  (G4). The release job does not run it, so it checks that it contains
-  `V`'s bytes. One more asset, `JetBrainsMono-OFL.txt`, is the licence of
+  `libEGL.so.1`. Two more come from `scripts/build.sh`:
+  `moseygui-<V>-windows-amd64.exe` and `moseygui-<V>-windows-arm64.exe`
+  (G1 as amended 2026-12-24). They are static, with cgo off, and
+  GUI-subsystem programs. D7 never sends a moseygui: an upload sends the
+  static `mosey` (G4). The release job does not run it, so it checks that
+  it contains `V`'s bytes, and that a Windows one is a GUI program. One more asset, `JetBrainsMono-OFL.txt`, is the licence of
   the font inside it.
 - **The checksums.** One asset named `SHA256SUMS`, in `sha256sum(1)`'s
   text format. Per binary, it has 64 lower-case hex digits, two spaces,

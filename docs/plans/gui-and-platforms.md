@@ -26,7 +26,7 @@ With software rendering, a key reached the frame in a median of 2.3 ms.
 
 | # | Decision | Why |
 |---|---|---|
-| G1 | **Binary shape.** Linux: `mosey` stays static (client and server). `moseygui`, one word, is a separate binary that holds the window. Both can be installed side by side. Windows and macOS: one binary. On macOS this depends on GO2. Android and iOS: one app, with the client in the app's process. | On Linux, the static `mosey` is the fallback if the GUI build has a problem. On the other platforms, no binary is static anyway. |
+| G1 | **Binary shape.** Linux: `mosey` stays static (client and server). `moseygui`, one word, is a separate binary that holds the window. Both can be installed side by side. Windows and macOS: one binary. On macOS this depends on GO2. Android and iOS: one app, with the client in the app's process. **Amended 2026-12-24 (Dan): on Windows `mosey.exe` and `moseygui.exe` stay separate; moseygui is a GUI-subsystem program, so it never shows a console.** The one binary of G9 flashes a console at each start from Explorer, and Dan does not want that. | On Linux, the static `mosey` is the fallback if the GUI build has a problem. On the other platforms, no binary is static anyway. |
 | G2 | **D1 amended: cgo is allowed in `cmd/moseygui` only.** `cmd/moseygui` is a Go module of its own, with a `replace` to the root module. It is built with `zig cc` (zig 0.16). The root module stays `CGO_ENABLED=0`, and CI makes sure of it. The one exception is `internal/testkit/guiload`, which only darwin tests import (GO2). Gio goes into `DEPENDENCIES.md`. | Gio needs C on Linux (Wayland, xkbcommon, EGL) and on macOS (AppKit, Metal). With its own module, Gio is not in the root `go.sum`, and the root checks (`go vet` for linux, darwin and android with cgo off) do not change. Go's `internal` rule uses the import path, so the module can still import `internal/app`. |
 | G3 | **Linux target.** glibc 2.39 or newer. Wayland only. OpenGL and Vulkan. wayland-client, wayland-cursor, xkbcommon and libffi are static archives inside the binary. The binary needs only `libc.so.6` and `libEGL.so.1` from the system. It must run in a VM with software rendering. | Every newest LTS desktop is Wayland with glibc 2.39 or newer. Gio skips Mesa's software Vulkan (lavapipe) when it draws to a window, so VMs need the OpenGL path (llvmpipe). The fork removes the skip (G14), which gives VMs lavapipe as a second path (S8 §3). OpenGL stays: with software rendering it was faster, a median of 2.3 ms against 5.2 ms on lavapipe (Dan, 2026-11-30). |
 | G4 | **moseygui runs no server roles itself on Linux.** For a local session, it runs the static `mosey` next to it as the server. For an upload (D7), it sends the static `mosey` of the same version, never itself. | Go's `syscall.AllThreadsSyscall` returns ENOTSUP when cgo is on. The Linux sandbox needs it, and it fails closed. macOS does not use it (GO2). |
@@ -34,7 +34,7 @@ With software rendering, a key reached the frame in a median of 2.3 ms.
 | G6 | **JetBrains Mono and Dracula, built in.** No font or colour choice in v1. A release includes the font's `OFL.txt`. | Dan's standard. Choice comes later (§3.7). |
 | G7 | **The client's colours go to the server.** A session has one client at a time: a new attach takes over, and the old client is disconnected. Each attach sends the client's foreground, background and 16 colours, and the emu takes them. emu uses them to answer OSC 10, 11 and 4. The terminal client gets the colours from its own terminal with OSC 10, 11 and 4. This is an addition in the current protocol number. | vim and other programs ask the terminal for its colours to choose a light or dark scheme. `ipc.Init` and `emu.Options` already carry the colours, but nothing fills them, and the emu cannot change them after it starts. |
 | G8 | **Closing a window detaches the session.** With `-close-if-idle`, it ends an idle session, as `mosey` does today. When the shell exits, the window closes. | The same as GNOME Terminal with `mosey -new -close-if-idle` today. |
-| G9 | **The command line is the same as `mosey`.** `moseygui [HOST] [COMMAND]`, with `-s`, `-new`, `-list` and the other flags. On Linux, the desktop entry runs `moseygui` directly, so v1 needs no detection. On Windows and macOS, the one binary opens a window only on a specific launch signal: on Windows, it owns its console (`GetConsoleProcessList` returns 1); on macOS, LaunchServices started it from the app bundle. "stdin is not a tty" alone is never the signal. | One tool to learn. A script, cron, a pipe, `mosey HOST CMD < file` and `ssh HOST mosey --serve` all run with no terminal, and none of them must open a window. |
+| G9 | **The command line is the same as `mosey`.** `moseygui [HOST] [COMMAND]`, with `-s`, `-new`, `-list` and the other flags. On Linux, the desktop entry runs `moseygui` directly, so v1 needs no detection. On Windows and macOS, the one binary opens a window only on a specific launch signal: on Windows, it owns its console (`GetConsoleProcessList` returns 1); on macOS, LaunchServices started it from the app bundle. "stdin is not a tty" alone is never the signal. Windows has two binaries since G1's amendment of 2026-12-24, so the Windows signal is not used. | One tool to learn. A script, cron, a pipe, `mosey HOST CMD < file` and `ssh HOST mosey --serve` all run with no terminal, and none of them must open a window. |
 | G10 | **Side by side first.** moseygui gets its own shortcut. Super+T, the search provider and the kgx patches stay until Dan chooses to switch. Then the kgx patches go. | moseygui must prove itself in daily use first. |
 | G11 | **No built-in tabs (Dan, 2026-12-06; modes 2026-12-09, G20).** Tabs, a session list and a sidebar are components in a layout document (G18), not code in moseygui. On the desktop the default layout is one session in each native window: the OS window manager (for Dan, PaperWM) does the layout. On a phone the default layout is a session list and one terminal. Every platform has two modes. `separate` gives each surface its own native window, and it is the desktop default. `combined` puts all surfaces in one window, and it is the phone default. A laptop without a window manager can use `combined`. | Dan does not want mosey to build a window manager inside its window, as herdr and tuios do. A layout that is a document lets an agent change the UI on request ("AI-native"), and a user who wants tabs gets them from the same components. |
 | G12 | **Gio is the GUI toolkit (locked by Dan, 2026-11-30).** | A terminal needs only a window, keys with IME, the clipboard and fast text. Gio is pure Go on Windows, native on Wayland, and gives the IME edit model that Android swipe needs (§4). Fyne, Ebitengine, GTK4 with VTE, a web view, and Rust were each worse on one of these. The risk is one main maintainer: mosey uses only a thin part of Gio, behind the `Frontend` and `Painter` seam, so the layer can be replaced or forked. |
@@ -684,25 +684,32 @@ The client comes in two stages (G13):
   - It is the Windows client in a window. It links no server role, as
     the Windows mosey does (`TestTheWindowsMoseyguiLinksNoServerRole`).
     `moseygui -list` shows the hosts list. Each other command names a
-    HOST.
+    HOST, except the hosts list.
   - `mise run lint` vets and builds it (`scripts/vet-windows.sh`). The
     `windows` CI job runs the tests of each package that it links.
-  - It is a console program, so `-version` and the usage reach a
-    shell. If it owns its console, it frees the console, so no empty
-    console window stays beside the GUI (G9). The full G9 rule, one
-    binary that opens a window only on that signal, is not done.
+  - It is a GUI-subsystem program (`-H windowsgui`), so it never shows
+    a console (G1 as amended 2026-12-24). G9's console signal is not
+    needed. If stdout or stderr is not a pipe or a file, moseygui
+    attaches the parent's console. Thus `-version`, `-h` and an error
+    before the window opens reach the shell. It frees the console when
+    its first window opens. Else it ends when the user closes that
+    console.
+  - With no HOST, it shows the hosts list, as `-list` does [D: Dan,
+    2026-12-24]. On Linux and macOS a bare moseygui still opens a
+    session on this machine.
   - There is no driver on Windows (`driver.md` §3). Thus the
     headless harness does not run there.
   - Not done: the link opener (`links.Command` has no Windows
     opener), the watch of the layout and theme files, and the desktop
     settings (dark mode, fonts). Each one returns `ErrUnsupported`, or
     does nothing, on Windows.
-  - No release asset yet.
-- **Console or window (G9).** The binary is a console program. If it
-  owns its console (`GetConsoleProcessList` returns 1), Explorer started
-  it, so it closes the console and opens the window. A script or a pipe
-  from a shell shares the shell's console, so it never opens a window.
-  Check if a Windows 11 manifest setting can stop the console flash.
+  - Each release has `moseygui-<V>-windows-amd64.exe` and
+    `moseygui-<V>-windows-arm64.exe` (D10 as amended 2026-12-24).
+    `scripts/build.sh` builds them, and `release-assets.sh` checks that
+    each is a GUI program.
+- **Console or window (G9).** Replaced by G1 as amended 2026-12-24:
+  `mosey.exe` is the console program, and `moseygui.exe` is a separate
+  GUI program, so neither has to choose.
 
 ### 6.2 The server: spike S12, last
 

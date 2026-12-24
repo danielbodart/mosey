@@ -18,6 +18,9 @@ is `v<version>`. Each release has:
   `darwin-amd64`, `darwin-arm64` and `android-arm64`,
 - the Windows client, `mosey-<version>-windows-amd64.exe` and
   `mosey-<version>-windows-arm64.exe`,
+- moseygui, mosey in its own window: `moseygui-<version>-linux-amd64`,
+  `moseygui-<version>-windows-amd64.exe` and
+  `moseygui-<version>-windows-arm64.exe`,
 - `SHA256SUMS`, the checksums of the binaries,
 - a GitHub build attestation for each binary. CI attests each binary
   through GitHub and Sigstore. There is no signing key that can leak.
@@ -110,22 +113,31 @@ its `openssh` package. The phone is a client only.
 mosey on Windows is a client only. It connects to a host that runs
 Linux or macOS. It does not open a session on the Windows computer.
 
-This PowerShell script downloads the latest release, checks it and
-installs it in `%LOCALAPPDATA%\Programs\mosey`. Set `$P` to your
-platform first:
+There are two programs:
+
+- `mosey.exe` is the terminal client. Use it in Windows Terminal.
+- `moseygui.exe` is the client in its own window. It shows no console.
+  With no HOST, it shows your hosts.
+
+This PowerShell script downloads the latest release of both, checks
+them and installs them in `%LOCALAPPDATA%\Programs\mosey`. Set `$P` to
+your platform first:
 
 ```powershell
 $P = "windows-amd64"   # Or windows-arm64.
 $V = (Invoke-RestMethod https://api.github.com/repos/danielbodart/mosey/releases/latest).tag_name.TrimStart("v")
-$F = "mosey-$V-$P.exe"
 $D = "$env:LOCALAPPDATA\Programs\mosey"
 New-Item -ItemType Directory -Force $D | Out-Null
-Invoke-WebRequest "https://github.com/danielbodart/mosey/releases/download/v$V/$F" -OutFile "$D\$F"
 Invoke-WebRequest "https://github.com/danielbodart/mosey/releases/download/v$V/SHA256SUMS" -OutFile "$D\SHA256SUMS"
-$Want = ((Get-Content "$D\SHA256SUMS") | Where-Object { $_.EndsWith("  $F") }).Split(" ")[0]
-if ((Get-FileHash "$D\$F" -Algorithm SHA256).Hash -ne $Want) { throw "$F is not the file in SHA256SUMS" }
-Move-Item -Force "$D\$F" "$D\mosey.exe"
-gh attestation verify "$D\mosey.exe" --repo danielbodart/mosey   # Optional: needs the GitHub CLI.
+foreach ($N in "mosey", "moseygui") {
+  $F = "$N-$V-$P.exe"
+  Invoke-WebRequest "https://github.com/danielbodart/mosey/releases/download/v$V/$F" -OutFile "$D\$F"
+  $Want = ((Get-Content "$D\SHA256SUMS") | Where-Object { $_.EndsWith("  $F") }).Split(" ")[0]
+  if ((Get-FileHash "$D\$F" -Algorithm SHA256).Hash -ne $Want) { throw "$F is not the file in SHA256SUMS" }
+  Move-Item -Force "$D\$F" "$D\$N.exe"
+  # Optional: this step runs only if the GitHub CLI is installed.
+  if (Get-Command gh -ErrorAction SilentlyContinue) { gh attestation verify "$D\$N.exe" --repo danielbodart/mosey }
+}
 ```
 
 To run `mosey` from any terminal, add the directory to your `Path` one
