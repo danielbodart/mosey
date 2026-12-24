@@ -9,7 +9,8 @@ import (
 )
 
 func TestTheDriverIsOnOnlyForOne(t *testing.T) {
-	g := Parse(userenv.New([]string{"MOSEYGUI_DRIVER=1", "HOME=/h"}))
+	// HOME is the home directory by the Unix rules, so the OS is pinned.
+	g := Parse(userenv.NewFor([]string{"MOSEYGUI_DRIVER=1", "HOME=/h"}, "linux"))
 	if !g.Driver || g.Dirs.Home != "/h" {
 		t.Errorf("%+v", g)
 	}
