@@ -8,6 +8,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -77,8 +78,18 @@ func openSSHVersion(ssh string) ([2]int, bool) {
 }
 
 // lookSSH finds the ssh to compare with. It skips the test unless that
-// ssh is OpenSSH specOpenSSH or newer.
+// ssh is OpenSSH specOpenSSH or newer, on a Unix host.
+//
+// On Windows it always skips. The tests give mosey the Unix rules (a
+// slash home, a bare user name), and ssh.md documents the Unix OpenSSH.
+// An ssh on a Windows PATH is a port with other rules: CI's runner has
+// Git for Windows' OpenSSH 10, which gives Windows paths, while
+// user.Current gives DOMAIN\user there. A difference says nothing about
+// the rules these tests check.
 func lookSSH(t *testing.T) (string, string) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the ssh of a Windows host is a port whose rules differ from the Unix rules these tests pin")
+	}
 	ssh, err := exec.LookPath("ssh")
 	if err != nil {
 		t.Skip("no ssh on PATH")
