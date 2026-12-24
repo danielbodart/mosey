@@ -1,6 +1,7 @@
 // Package driver is moseygui's driver (docs/spec/driver.md): a Unix
-// socket that lets a program of the same user read what a moseygui
-// window shows and act on it as the user does. An agent can drive the
+// socket, or on Windows a named pipe, that lets a program of the same
+// user read what a moseygui window shows and act on it as the user
+// does. An agent can drive the
 // GUI with it, a person can watch what the agent sees, and the headless
 // harness (scripts/gui-smoke.sh) reads the window through it [D: Dan,
 // 2026-12-20: a product feature, in the release binary, off by default].

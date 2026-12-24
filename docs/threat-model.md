@@ -1279,7 +1279,12 @@ an obscured field (`ui.md` §5.6). Changed 2026-12-20 [D: Dan,
   directory of mode 0700, with mode 0600. moseygui refuses a directory
   that another uid owns or that has a group or other bit. It reads the
   peer's uid from the kernel, and refuses a connection when it cannot.
-  T13 cannot connect.
+  T13 cannot connect. On Windows the driver is a named pipe whose DACL
+  lets only the user's SID open it, and that the user's SID owns.
+  moseygui reads the client's user from its token, by impersonation at
+  the identification level, and refuses a connection when it cannot.
+  The client refuses a pipe that another user owns, because a pipe name
+  is global and another user can make it first (`driver.md` §3).
 - **No more than the user.** Each act calls the handler that a real key
   or click reaches. The driver adds no action that the user does not
   have.

@@ -11,9 +11,9 @@ import (
 	"io"
 	"net"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/danielbodart/mosey/internal/userenv"
@@ -105,12 +105,12 @@ func Main(args []string, dirs userenv.Dirs, stdin io.Reader, stdout, stderr io.W
 func dial(dirs userenv.Dirs, pid int, socket string) (net.Conn, error) {
 	switch {
 	case socket != "":
-		return net.Dial("unix", socket)
+		return dialPath(socket)
 	case pid > 0:
 		path := SocketPath(dirs, pid)
 		deadline := time.Now().Add(dialWait)
 		for {
-			c, err := net.Dial("unix", path)
+			c, err := dialPath(path)
 			if err == nil {
 				return c, nil
 			}
@@ -123,13 +123,13 @@ func dial(dirs userenv.Dirs, pid int, socket string) (net.Conn, error) {
 			time.Sleep(dialRetry)
 		}
 	}
-	paths, _ := filepath.Glob(filepath.Join(SocketDir(dirs), "*.sock"))
+	paths, all := sockets(dirs)
 	var live []net.Conn
 	var pids []string
-	for _, p := range paths {
-		if c, err := net.Dial("unix", p); err == nil {
+	for i, p := range paths {
+		if c, err := dialPath(p); err == nil {
 			live = append(live, c)
-			pids = append(pids, strings.TrimSuffix(filepath.Base(p), ".sock"))
+			pids = append(pids, all[i])
 		}
 	}
 	switch len(live) {
@@ -145,18 +145,91 @@ func dial(dirs userenv.Dirs, pid int, socket string) (net.Conn, error) {
 }
 
 // raw copies stdin's lines to c and c's lines to stdout, until c closes.
+// At the end of stdin it closes its side of a socket, so moseygui
+// answers what it has and closes. A Windows named pipe has no half
+// close, so there raw counts: it ends once each request line has its
+// reply (rawCount).
 func raw(c net.Conn, stdin io.Reader, stdout, stderr io.Writer) int {
-	go func() {
-		io.Copy(c, stdin)
-		if uc, ok := c.(*net.UnixConn); ok {
-			uc.CloseWrite()
+	if hc, ok := c.(interface{ CloseWrite() error }); ok {
+		go func() {
+			io.Copy(c, stdin)
+			hc.CloseWrite()
+		}()
+		if _, err := io.Copy(stdout, c); err != nil {
+			fmt.Fprintf(stderr, "moseygui -driver: %v\n", err)
+			return 1
 		}
-	}()
-	if _, err := io.Copy(stdout, c); err != nil {
-		fmt.Fprintf(stderr, "moseygui -driver: %v\n", err)
-		return 1
+		return 0
 	}
-	return 0
+	return rawCount(c, stdin, stdout, stderr)
+}
+
+// rawCount is raw for a connection with no half close. Each request
+// line has one reply line, but an events request streams until moseygui
+// ends (§4), so after one the count never ends, as with a socket.
+func rawCount(c net.Conn, stdin io.Reader, stdout, stderr io.Writer) int {
+	var mu sync.Mutex
+	sent, got, done, stream := 0, 0, false, false
+	// finish ends the copy of the replies once nothing more is due. The
+	// caller holds mu.
+	finish := func() {
+		if done && !stream && got >= sent {
+			c.Close()
+		}
+	}
+	go func() {
+		r := bufio.NewReaderSize(stdin, MaxLine)
+		for {
+			line, err := r.ReadBytes('\n')
+			if len(bytes.TrimSpace(line)) > 0 {
+				if line[len(line)-1] != '\n' {
+					// moseygui reads a line at its newline, and this
+					// connection has no end of input to stand for one.
+					line = append(line, '\n')
+				}
+				var q struct{ Op string }
+				json.Unmarshal(line, &q)
+				mu.Lock()
+				sent++
+				stream = stream || q.Op == "events"
+				mu.Unlock()
+				if _, werr := c.Write(line); werr != nil {
+					return
+				}
+			}
+			if err != nil {
+				break
+			}
+		}
+		mu.Lock()
+		done = true
+		finish()
+		mu.Unlock()
+	}()
+	r := bufio.NewReader(c)
+	for {
+		line, err := r.ReadBytes('\n')
+		if len(line) > 0 {
+			if _, werr := stdout.Write(line); werr != nil {
+				fmt.Fprintf(stderr, "moseygui -driver: %v\n", werr)
+				return 1
+			}
+			mu.Lock()
+			got++
+			finish()
+			mu.Unlock()
+		}
+		if err != nil {
+			mu.Lock()
+			ended := done && !stream && got >= sent
+			mu.Unlock()
+			if ended || errors.Is(err, io.EOF) {
+				return 0
+			}
+			fmt.Fprintf(stderr, "moseygui -driver: %v\n", err)
+			return 1
+		}
+	}
 }
 
 // command is one parsed command: its request, and what it does with the

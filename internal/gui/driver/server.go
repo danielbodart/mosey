@@ -10,13 +10,8 @@ import (
 	"io"
 	"log"
 	"net"
-	"os"
-	"path/filepath"
-	"strconv"
 	"sync"
 	"time"
-
-	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // Sink is what moseygui tells the driver: each line of its event log and
@@ -69,8 +64,11 @@ const (
 // Server is the driver's socket and its event log. It is the Sink of a
 // moseygui whose driver is on.
 type Server struct {
-	ln   *net.UnixListener
-	path string
+	// ln is the socket, or on Windows the named pipe (listen_windows.go).
+	// path is its name; remove, if not nil, removes it at Close.
+	ln     net.Listener
+	path   string
+	remove func()
 
 	mu sync.Mutex
 	// lines holds the event log: seq n is at lines[n%MaxEvents], for the
@@ -92,22 +90,6 @@ var _ Sink = (*Server)(nil)
 
 func newServer() *Server {
 	return &Server{lines: make([]string, MaxEvents), next: 1, wake: make(chan struct{})}
-}
-
-// SocketDir is where the driver's sockets are: a directory of the user's
-// own in the runtime directory, or in the temporary one where there is
-// no runtime directory (macOS). userenv.Dirs's Temp is never "".
-func SocketDir(d userenv.Dirs) string {
-	base := d.Runtime
-	if base == "" {
-		base = d.Temp
-	}
-	return filepath.Join(base, "moseygui-driver")
-}
-
-// SocketPath is the socket of the moseygui with process id pid.
-func SocketPath(d userenv.Dirs, pid int) string {
-	return filepath.Join(SocketDir(d), strconv.Itoa(pid)+".sock")
 }
 
 // Path is the socket's path.
@@ -164,8 +146,8 @@ func (s *Server) Close() {
 	case <-done:
 	case <-time.After(flushWait):
 	}
-	if s.path != "" {
-		os.Remove(s.path)
+	if s.remove != nil {
+		s.remove()
 	}
 }
 
@@ -215,7 +197,7 @@ func (s *Server) newestScreen() ([]string, uint64) {
 // unanswered.
 func (s *Server) Serve(t Target) {
 	for {
-		c, err := s.ln.AcceptUnix()
+		c, err := s.ln.Accept()
 		if err != nil {
 			s.mu.Lock()
 			closed := s.closed

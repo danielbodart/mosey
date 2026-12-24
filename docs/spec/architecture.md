@@ -142,7 +142,7 @@ gui/consent                     (gui/frame, ui/a2ui, ui/hop) -- the copy questio
 gui/secret                      ()              -- the text of a TextField: bounded, valid UTF-8, a []byte that it zeroes (ui.md §5.6)
 gui/fieldedit                   (gui/secret, ui/a2ui) -- a window's copy of a surface's data model with what the user typed; an owner write after an edit drops it (ui.md §4.1, §7)
 gui/passphrase                  (gui/frame, ui/a2ui, ui/hop) -- the passphrase question as a local surface with an obscured TextField, when moseygui has no terminal (ui.md §7.5)
-gui/driver                      (ipc, ui/a2ui, userenv) -- moseygui's driver: the request grammar, the event log, the socket, the tree's types and the client `moseygui -driver` (driver.md); the socket is on Unix only (`listen_unix.go`)
+gui/driver                      (ipc, ui/a2ui, userenv) -- moseygui's driver: the request grammar, the event log, the socket, the tree's types and the client `moseygui -driver` (driver.md); a Unix socket (`listen_unix.go`), or on Windows a named pipe of the user's SID only (`listen_windows.go`, x/sys/windows)
 cmd/mosey                       (app)           -- the only reader of os.Args and os.Environ, with cmd/moseygui
 e2e                             (everything; tests only)
 ```

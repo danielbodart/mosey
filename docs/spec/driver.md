@@ -67,11 +67,36 @@ in `TMPDIR`, else in `/tmp` (macOS has no `XDG_RUNTIME_DIR`).
   on macOS) through `internal/ipc`. It refuses the connection when it
   cannot read the uid.
 - moseygui removes the socket when it ends.
-- Off Unix there is no driver. Windows gives a Unix socket no peer
-  uid, so `MOSEYGUI_DRIVER=1` is an error there, and `moseygui -driver`
-  finds no moseygui [D: Claude, 2026-12-24]. A named pipe with a
-  security descriptor for this user only is the Windows form, if the
-  driver is needed there.
+
+On Windows the driver is a named pipe, `\\.\pipe\moseygui-driver-PID`
+[D: Claude, 2026-12-24]. Windows gives a Unix socket no peer uid, so a
+socket there would let any local process in.
+
+- The pipe's security descriptor is `O:SIDD:P(A;;GA;;;SID)`, where SID
+  is the user's SID. The DACL is protected and has one entry: only this
+  user can open the pipe. An object with no integrity label is medium,
+  so a low-integrity process of the user cannot write to it.
+- moseygui makes the first instance with `FILE_FLAG_FIRST_PIPE_INSTANCE`.
+  Pipe names are global, so if another process made the name first,
+  `MOSEYGUI_DRIVER=1` is an error.
+- The pipe refuses remote clients (`PIPE_REJECT_REMOTE_CLIENTS`).
+- moseygui accepts a connection only from its own user. It impersonates
+  the client at the identification level and reads the user SID of
+  that token. It refuses the connection when it cannot read the SID.
+  It does not open the client's process: a process of an SSH session
+  (Bitvise) lets only its own logon session open it [M: Windows 11
+  build 26300, Bitvise SSH Server 9.69, 2026-12-24].
+- The client opens the pipe with `SECURITY_IDENTIFICATION`, so moseygui
+  can identify the client but cannot act as it. The client refuses a
+  pipe whose owner is not the user's SID.
+- Without `-pid` or `-socket`, the client lists the pipes in
+  `\\.\pipe\` and tries each one of the driver's name.
+- A pipe has no half close. Without a command, the client ends when
+  each request line has its reply. After an `events` request it ends
+  only when moseygui closes the pipe.
+- The pipe goes when moseygui ends.
+
+Elsewhere (neither Unix nor Windows) there is no driver.
 
 The client is `moseygui -driver` [D: Claude, 2026-12-23: a command of
 moseygui itself, so it needs no other tool, such as socat, and it

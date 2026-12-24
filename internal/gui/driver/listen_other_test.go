@@ -1,4 +1,4 @@
-//go:build !unix
+//go:build !unix && !windows
 
 package driver
 
@@ -10,7 +10,7 @@ import (
 	"github.com/danielbodart/mosey/internal/userenv"
 )
 
-func TestOffUnixTheDriverDoesNotStart(t *testing.T) {
+func TestWithNoPeerCheckTheDriverDoesNotStart(t *testing.T) {
 	dirs := userenv.Dirs{Runtime: t.TempDir()}
 	if s, err := Listen(dirs, 1); !errors.Is(err, errors.ErrUnsupported) {
 		if s != nil {
@@ -20,7 +20,7 @@ func TestOffUnixTheDriverDoesNotStart(t *testing.T) {
 	}
 }
 
-func TestOffUnixTheClientFindsNoDriver(t *testing.T) {
+func TestWithNoPeerCheckTheClientFindsNoDriver(t *testing.T) {
 	dirs := userenv.Dirs{Runtime: t.TempDir()}
 	status, _, errOut := client(dirs, "", "tree")
 	if status != 1 || !strings.Contains(errOut, "MOSEYGUI_DRIVER=1") {
