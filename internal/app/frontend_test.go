@@ -3,8 +3,6 @@ package app
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -13,6 +11,7 @@ import (
 
 	"github.com/danielbodart/mosey/internal/client"
 	"github.com/danielbodart/mosey/internal/terminal"
+	"github.com/danielbodart/mosey/internal/testkit/askpasstest"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
 	"github.com/danielbodart/mosey/internal/userenv"
 )
@@ -150,14 +149,12 @@ func TestTheAddKeyQuestionAgreesOnlyToYOrYes(t *testing.T) {
 	}
 }
 
-// askpassProgram is a throwaway askpass program that answers from-askpass.
+// askpassProgram is a throwaway askpass program that answers
+// from-askpass. It is this test binary (askpasstest), so the tests run
+// on Windows too.
 func askpassProgram(t *testing.T) string {
 	t.Helper()
-	p := filepath.Join(t.TempDir(), "askpass")
-	if err := os.WriteFile(p, []byte("#!/bin/sh\necho from-askpass\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	return p
+	return askpasstest.Program(t, askpasstest.Script{Out: "from-askpass\n"})
 }
 
 // moseygui asks on its own surface unless SSH_ASKPASS_REQUIRE is prefer

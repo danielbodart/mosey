@@ -51,11 +51,12 @@ var readers = map[string][]string{
 // allowed are the files outside cmd/*/main.go that may read the
 // environment or a host fact, each with the reason.
 var allowed = map[string]string{
-	"internal/testkit/sshdtest/sshdtest.go": "a test helper: the throwaway sshd's far side gets the test's own PATH, to find its tools",
-	"internal/testkit/netsim/mahimahi.go":   "test infrastructure no binary contains: the developer says where the Mahimahi traces are cached",
-	"internal/testkit/uiowner/main.go":      "a test owner with its own main, never shipped: the socket the harness names",
-	"scripts/dragsrc/main.go":               "a test aid with its own main, never shipped: the harness's Wayland display",
-	"scripts/vpointer/main.go":              "a test aid with its own main, never shipped: the harness's Wayland display",
+	"internal/testkit/sshdtest/sshdtest.go":       "a test helper: the throwaway sshd's far side gets the test's own PATH, to find its tools",
+	"internal/testkit/netsim/mahimahi.go":         "test infrastructure no binary contains: the developer says where the Mahimahi traces are cached",
+	"internal/testkit/uiowner/main.go":            "a test owner with its own main, never shipped: the socket the harness names",
+	"internal/testkit/askpasstest/askpasstest.go": "a test's askpass program, never shipped: the test binary finds its script beside its own file and acts on its arguments",
+	"scripts/dragsrc/main.go":                     "a test aid with its own main, never shipped: the harness's Wayland display",
+	"scripts/vpointer/main.go":                    "a test aid with its own main, never shipped: the harness's Wayland display",
 }
 
 // TestOnlyMainReadsTheEnvironmentOrAHostFact parses every Go file of the

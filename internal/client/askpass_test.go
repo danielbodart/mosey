@@ -7,22 +7,18 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/danielbodart/mosey/internal/testkit/askpasstest"
 	"github.com/danielbodart/mosey/internal/userenv"
 )
 
-// script writes a throwaway askpass program under t.TempDir(): it keeps
-// its arguments and SSH_ASKPASS_PROMPT in a file beside it, then runs
-// body.
-func script(t *testing.T, body string) (program, record string) {
+// script is a throwaway askpass program under t.TempDir() that does s
+// and keeps its arguments and SSH_ASKPASS_PROMPT in a file beside it,
+// record. It is this test binary (askpasstest), so the tests run on
+// Windows too.
+func script(t *testing.T, s askpasstest.Script) (program, record string) {
 	t.Helper()
-	dir := t.TempDir()
-	record = filepath.Join(dir, "record")
-	program = filepath.Join(dir, "askpass")
-	text := "#!/bin/sh\nprintf '%s|%s|%s\\n' \"$#\" \"$1\" \"$SSH_ASKPASS_PROMPT\" >> " + record + "\n" + body + "\n"
-	if err := os.WriteFile(program, []byte(text), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	return program, record
+	s.Record = filepath.Join(t.TempDir(), "record")
+	return askpasstest.Program(t, s), s.Record
 }
 
 func readRecord(t *testing.T, record string) string {
@@ -35,7 +31,7 @@ func readRecord(t *testing.T, record string) string {
 }
 
 func TestTheAskpassProgramGetsThePromptAsItsOnlyArgument(t *testing.T) {
-	program, record := script(t, "printf 'pw 1\\nsecond line\\n'")
+	program, record := script(t, askpasstest.Script{Out: "pw 1\nsecond line\n"})
 	a := Askpass{Program: program, Environ: userenv.New([]string{"SSH_ASKPASS_PROMPT=left over"})}
 	got, err := a.Passphrase(context.Background(), "Enter passphrase for key 'k': ")
 	if err != nil || string(got) != "pw 1" {
@@ -49,11 +45,11 @@ func TestTheAskpassProgramGetsThePromptAsItsOnlyArgument(t *testing.T) {
 // ssh takes a last line with no newline, and a program that fails gives
 // no passphrase [ssh: checked black-box] (ssh.md §4.3.4).
 func TestAnAskpassLineWithNoNewlineCountsAndAFailedProgramDeclines(t *testing.T) {
-	program, _ := script(t, "printf 'pw'")
+	program, _ := script(t, askpasstest.Script{Out: "pw"})
 	if got, err := (Askpass{Program: program}).Passphrase(context.Background(), "p"); err != nil || string(got) != "pw" {
 		t.Fatalf("no newline: %q, %v", got, err)
 	}
-	program, _ = script(t, "echo pw; exit 1")
+	program, _ = script(t, askpasstest.Script{Out: "pw\n", Exit: 1})
 	if got, err := (Askpass{Program: program}).Passphrase(context.Background(), "p"); err != nil || got == nil || len(got) != 0 {
 		t.Fatalf("exit 1: %q, %v", got, err)
 	}
@@ -63,8 +59,7 @@ func TestAnAskpassLineWithNoNewlineCountsAndAFailedProgramDeclines(t *testing.T)
 }
 
 func TestAnAskpassLineOverMaxSecretIsRefused(t *testing.T) {
-	// Shell built-ins only: the program gets no PATH here.
-	program, _ := script(t, "i=0; while [ $i -lt 2000 ]; do printf x; i=$((i+1)); done; echo")
+	program, _ := script(t, askpasstest.Script{Out: strings.Repeat("x", 2000) + "\n"})
 	if got, err := (Askpass{Program: program}).Passphrase(context.Background(), "p"); err == nil || got != nil {
 		t.Fatalf("got %d bytes, %v", len(got), err)
 	}
@@ -73,17 +68,23 @@ func TestAnAskpassLineOverMaxSecretIsRefused(t *testing.T) {
 // The ask question sets SSH_ASKPASS_PROMPT=confirm, and agrees as ssh
 // does: exit 0 with an empty answer or yes [ssh: checked black-box].
 func TestTheAskpassConfirmAgreesAsSSHDoes(t *testing.T) {
-	for body, want := range map[string]bool{
-		"echo yes": true, "echo YES": true, "echo": true, "true": true,
-		"echo y": false, "echo no": false, "echo yes; exit 1": false,
+	for _, c := range []struct {
+		body askpasstest.Script
+		want bool
+	}{
+		{askpasstest.Script{Out: "yes\n"}, true}, {askpasstest.Script{Out: "YES\n"}, true},
+		{askpasstest.Script{Out: "\n"}, true}, {askpasstest.Script{}, true},
+		{askpasstest.Script{Out: "y\n"}, false}, {askpasstest.Script{Out: "no\n"}, false},
+		{askpasstest.Script{Out: "yes\n", Exit: 1}, false},
 	} {
+		body, want := c.body, c.want
 		program, record := script(t, body)
 		got, err := (Askpass{Program: program}).Confirm(context.Background(), "Add key k (c) to agent?")
 		if err != nil || got != want {
-			t.Errorf("%q: %v, %v, want %v", body, got, err, want)
+			t.Errorf("%+v: %v, %v, want %v", body, got, err, want)
 		}
 		if r := readRecord(t, record); r != "1|Add key k (c) to agent?|confirm\n" {
-			t.Errorf("%q: the program saw %q", body, r)
+			t.Errorf("%+v: the program saw %q", body, r)
 		}
 	}
 }
@@ -114,7 +115,7 @@ func TestTheAskpassProgramAsksByTheRulesOfSSH(t *testing.T) {
 }
 
 func TestTheAskpassProgramStopsWithTheContext(t *testing.T) {
-	program, _ := script(t, "exec sleep 600")
+	program, _ := script(t, askpasstest.Script{Hang: true})
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if _, err := (Askpass{Program: program}).Passphrase(ctx, "p"); err == nil || !strings.Contains(err.Error(), "context canceled") {
