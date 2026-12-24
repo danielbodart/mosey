@@ -37,6 +37,13 @@ mosey must contain nothing derived from Mosh (GPLv3).
   `_linux.go` files behind a portable function, with a `_other.go` that
   returns `errors.ErrUnsupported`. Both binaries build for darwin too;
   nothing may rule macOS out (D22).
+- `mosey` builds for windows/amd64 and windows/arm64 too, as a client
+  only (D10 as amended 2026-12-24). The server roles and local sessions
+  are in `_unix.go` files, with a `_other.go` that refuses them. The
+  Windows binary must not link `internal/server`, `ipc`, `pty`,
+  `sandbox`, `install`, `spawn`, `emu` or `golang.org/x/sys/unix`
+  (`internal/app/windows_imports_test.go`). `scripts/vet-windows.sh`
+  vets what it links.
 - `CGO_ENABLED=0` always: static binaries (D1). The one exception is
   `cmd/moseygui`, the GUI, built with `zig cc` (D1 as amended
   2026-11-30, `docs/plans/gui-and-platforms.md`).
@@ -46,7 +53,7 @@ mosey must contain nothing derived from Mosh (GPLv3).
 Use mise, which pins Go (1.27.3) and shellcheck:
 
 ```sh
-mise run check        # gofmt, vet for linux+darwin x amd64+arm64, tests, shellcheck
+mise run check        # gofmt, vet for linux+darwin x amd64+arm64 and the windows client, tests, shellcheck
 mise run test         # go test ./...
 mise run fuzz-smoke   # every fuzz target for FUZZTIME (default 10s)
 mise run build        # static binaries for all four platforms into dist/

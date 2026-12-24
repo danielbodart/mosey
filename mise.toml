@@ -21,13 +21,16 @@ depends = ["lint", "test", "secret", "shellcheck", "actionlint", "actions-pinned
 # outside a _linux.go file fails here and not in the build job. The spikes
 # are records with their own modules, and are neither formatted nor vetted.
 [tasks.lint]
-description = "gofmt, go vet for linux and darwin on amd64 and arm64 and for android/arm64, and no cgo outside cmd/moseygui"
+description = "gofmt, go vet for linux and darwin on amd64 and arm64, for android/arm64 and for the windows client on amd64 and arm64, and no cgo outside cmd/moseygui"
 sources = ["cmd/**/*.go", "internal/**/*.go", "go.mod", "go.sum"]
 outputs = { auto = true }
 run = [
   'test -z "$(gofmt -l cmd internal)" || { gofmt -l cmd internal >&2; echo "not gofmt-ed" >&2; exit 1; }',
   'for os in linux darwin; do for arch in amd64 arm64; do GOOS=$os GOARCH=$arch go vet ./... || exit 1; done; done',
   'GOOS=android GOARCH=arm64 go vet ./...',
+  # The windows client: only what cmd/mosey links (D10 as amended
+  # 2026-12-24).
+  'scripts/vet-windows.sh',
   # cgo only in cmd/moseygui (G2).
   'scripts/cgo-only-gui.sh',
 ]

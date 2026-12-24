@@ -753,6 +753,12 @@ job makes exactly this [choice]:
   and `runtime.GOARCH`. Each is the bare static executable that
   `scripts/build.sh` made (CGO off, `-trimpath`, linux with
   `GOEXPERIMENT=runtimesecret`, D1, D20), not an archive.
+- **The Windows client** (D10 as amended 2026-12-24). Two more assets:
+  `mosey-<V>-windows-amd64.exe` and `mosey-<V>-windows-arm64.exe`.
+  Windows finds the type of a file from the text after its last dot. `V`
+  has dots, so the name must end in `.exe`. `bootstrap.AssetName` adds
+  `.exe` for `windows`. The Windows binary is a client only: it runs no
+  `--serve` role. Thus D7 never sends it to a host.
 - **The GUI** (`docs/plans/gui-and-platforms.md`, G1 and G3). One asset
   per platform that `scripts/build-gui.sh` builds for, named
   `moseygui-<V>-<os>-<arch>`: today only `linux-amd64`. It is built with

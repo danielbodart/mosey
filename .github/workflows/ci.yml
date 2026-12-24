@@ -320,10 +320,11 @@ jobs:
 
   # Static binaries for every platform a release ships for (D1, D10), kept
   # as the run's artifacts whether or not the commit is released: one job
-  # cross-compiles all five (each took longer to start than to build), and
+  # cross-compiles all seven (each took longer to start than to build), and
   # uploads each as the artifact it was when each had a job of its own,
   # mosey-<os>-<arch> holding <os>-<arch>/mosey, which is what the release
-  # job and scripts/release-assets.sh look for.
+  # job and scripts/release-assets.sh look for. The windows ones hold
+  # windows-<arch>/mosey.exe: the client only (D10 as amended 2026-12-24).
   build:
     runs-on: ubuntu-latest
     steps:
@@ -350,10 +351,10 @@ jobs:
           restore-keys: |
             go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-build-
             go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-
-      - name: Build all five
+      - name: Build all seven
         run: |
           mise exec -- scripts/build.sh
-          for p in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64 android-arm64; do
+          for p in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64 android-arm64 windows-amd64 windows-arm64; do
             mkdir -p "upload/mosey-$p"
             mv "dist/$p" "upload/mosey-$p/"
           done
@@ -381,6 +382,16 @@ jobs:
         with:
           name: mosey-android-arm64
           path: upload/mosey-android-arm64/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mosey-windows-amd64
+          path: upload/mosey-windows-amd64/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mosey-windows-arm64
+          path: upload/mosey-windows-arm64/
           if-no-files-found: error
 
   # moseygui for linux/amd64, as a release will ship it (G3 in
@@ -550,7 +561,8 @@ jobs:
   #            on a commit of its own (below)
   #   binary   mosey-<V>-<os>-<arch>, os in linux/darwin, arch in amd64/arm64,
   #            and android-arm64 (Go's names), the bare static executable
-  #            the build job made
+  #            the build job made; and mosey-<V>-windows-<arch>.exe, arch
+  #            in amd64/arm64, the client only (D10 as amended 2026-12-24)
   #   sums     SHA256SUMS, sha256sum(1) format, one line per binary
   #
   # i.e. https://github.com/danielbodart/mosey/releases/download/v<V>/mosey-<V>-<os>-<arch>.
@@ -644,7 +656,7 @@ jobs:
       - uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
         if: ${{ !failure() }}
 
-      # The build job's five binaries, one directory per artifact.
+      # The build job's seven binaries, one directory per artifact.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: ${{ !failure() }}
         with:
@@ -725,6 +737,16 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: release/mosey-${{ steps.due.outputs.version }}-android-arm64
+      - name: Attest windows/amd64
+        if: ${{ !failure() && steps.due.outputs.version != '' }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release/mosey-${{ steps.due.outputs.version }}-windows-amd64.exe
+      - name: Attest windows/arm64
+        if: ${{ !failure() && steps.due.outputs.version != '' }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release/mosey-${{ steps.due.outputs.version }}-windows-arm64.exe
       - name: Attest moseygui linux/amd64
         if: ${{ !failure() && steps.due.outputs.version != '' }}
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -748,6 +770,7 @@ jobs:
           {
             echo
             echo "Static binaries for linux and darwin on amd64 and arm64, and android/arm64, each with a GitHub build attestation."
+            echo "The client for windows on amd64 and arm64, as mosey-$V-windows-ARCH.exe, with a GitHub build attestation. It connects to a host that runs Linux or macOS; it runs no session of its own."
             echo "moseygui, mosey in its own window, for linux/amd64 (Wayland, glibc 2.39 or newer), with a GitHub build attestation. Put it next to the static mosey of the same version, which runs its sessions. Its font's licence is JetBrainsMono-OFL.txt."
             echo "To check what you downloaded: sha256sum --ignore-missing -c SHA256SUMS, and gh attestation verify FILE --repo danielbodart/mosey"
             echo "With Nix: nix run github:danielbodart/mosey/v$V -- HOST"

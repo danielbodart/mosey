@@ -111,6 +111,11 @@ func TestOnlyACIVersionIsARelease(t *testing.T) {
 	if got := AssetName("0.1.2", "linux", "arm64"); got != "mosey-0.1.2-linux-arm64" {
 		t.Errorf("asset %q", got)
 	}
+	// A Windows asset ends in .exe, so that Windows runs it (D10 as
+	// amended 2026-12-24).
+	if got := AssetName("0.1.2", "windows", "amd64"); got != "mosey-0.1.2-windows-amd64.exe" {
+		t.Errorf("asset %q", got)
+	}
 }
 
 // The one installed file is a path -remote could name too, and the probe's

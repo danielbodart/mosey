@@ -2,14 +2,16 @@
 # The files a release carries, named as docs/spec/bootstrap.md §4.6 fixes
 # them, so the auto-upload slice (D7) can fetch "the mosey binary for
 # os/arch at version V" without asking anything: one bare static binary per
-# platform, mosey-<V>-<os>-<arch>; moseygui, the GUI, as
+# platform, mosey-<V>-<os>-<arch>, with .exe for windows (the client only,
+# D10 as amended 2026-12-24); moseygui, the GUI, as
 # moseygui-<V>-<os>-<arch> for each platform it is built for, with its
 # font's licence as JetBrainsMono-OFL.txt (G6 in
 # docs/plans/gui-and-platforms.md); and SHA256SUMS over the binaries.
 #
 # usage: scripts/release-assets.sh VERSION OUT [DIR ...]     (default DIR: dist)
 #
-# Each DIR is searched for <os>-<arch>/mosey and <os>-<arch>/moseygui, as
+# Each DIR is searched for <os>-<arch>/mosey (windows-<arch>/mosey.exe)
+# and <os>-<arch>/moseygui, as
 # scripts/build.sh and scripts/build-gui.sh lay dist/
 # out, or as actions/download-artifact unpacks the build job's artifacts
 # (one directory per artifact, each holding its dist/). Every platform must
@@ -38,7 +40,7 @@ if ! [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
 fi
 
 # The platforms every release ships for (D10), in Go's GOOS-GOARCH names.
-platforms=(android-arm64 darwin-amd64 darwin-arm64 linux-amd64 linux-arm64)
+platforms=(android-arm64 darwin-amd64 darwin-arm64 linux-amd64 linux-arm64 windows-amd64 windows-arm64)
 # The platforms moseygui is built for (scripts/build-gui.sh).
 gui_platforms=(linux-amd64)
 
@@ -57,15 +59,29 @@ host="$host_os-$host_arch"
 
 mkdir -p "$out"
 checked=false
+# asset_of is the asset name of the platform $1: .exe for windows, as
+# bootstrap.AssetName gives it.
+asset_of() {
+    case $1 in
+    windows-*) echo "mosey-$version-$1.exe" ;;
+    *) echo "mosey-$version-$1" ;;
+    esac
+}
+
+assets=()
 for platform in "${platforms[@]}"; do
+    exe=mosey
+    case $platform in windows-*) exe=mosey.exe ;; esac
     found=()
     while IFS= read -r -d '' f; do found+=("$f"); done \
-        < <(find "${dirs[@]}" -type f -path "*/$platform/mosey" -print0)
+        < <(find "${dirs[@]}" -type f -path "*/$platform/$exe" -print0)
     if [ ${#found[@]} -ne 1 ]; then
-        echo "release-assets: want exactly one $platform/mosey under ${dirs[*]}, found ${#found[@]}" >&2
+        echo "release-assets: want exactly one $platform/$exe under ${dirs[*]}, found ${#found[@]}" >&2
         exit 1
     fi
-    asset="$out/mosey-$version-$platform"
+    name=$(asset_of "$platform")
+    assets+=("$name")
+    asset="$out/$name"
     # 0755 because actions/upload-artifact does not keep the mode.
     install -m 0755 "${found[0]}" "$asset"
     if [ "$platform" = "$host" ]; then
@@ -111,5 +127,5 @@ install -m 0644 "$(git rev-parse --show-toplevel)/cmd/moseygui/fonts/OFL.txt" "$
 # the same. The binaries only: not the licence.
 sum=(sha256sum)
 command -v sha256sum >/dev/null || sum=(shasum -a 256)
-(cd "$out" && "${sum[@]}" "${platforms[@]/#/mosey-$version-}" "${gui_platforms[@]/#/moseygui-$version-}" | LC_ALL=C sort -k2 >SHA256SUMS)
+(cd "$out" && "${sum[@]}" "${assets[@]}" "${gui_platforms[@]/#/moseygui-$version-}" | LC_ALL=C sort -k2 >SHA256SUMS)
 ls -l "$out"

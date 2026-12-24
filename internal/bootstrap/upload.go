@@ -102,8 +102,14 @@ func IsRelease(v string) bool {
 }
 
 // AssetName is the release asset for goos/goarch at version v (§4.6).
+// A Windows asset ends in .exe: Windows runs a file by the text after
+// its last dot, and a version has dots (D10 as amended 2026-12-24).
 func AssetName(v, goos, goarch string) string {
-	return "mosey-" + v + "-" + goos + "-" + goarch
+	name := "mosey-" + v + "-" + goos + "-" + goarch
+	if goos == "windows" {
+		name += ".exe"
+	}
+	return name
 }
 
 // ParseSums finds name's SHA-256 in a SHA256SUMS file (§4.6, §4.7.4),

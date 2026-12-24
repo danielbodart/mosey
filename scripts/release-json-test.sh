@@ -108,6 +108,17 @@ if "$script" 0.206.174 "$work/android2" >/dev/null 2>&1; then
     fail "a SHA256SUMS with android-arm64 twice: accepted"
 fi
 
+# The windows lines (D10 as amended 2026-12-24) serve no Nix system, so
+# release.json is the same with them as without them.
+cp "$work/SHA256SUMS" "$work/windows"
+echo 'afa1950c2ca4bded7e47756db065b349497d66976b06ebf3bb4f207a2e3215d5  mosey-0.206.174-windows-amd64.exe' >>"$work/windows"
+echo '96e97a7ee7a86e7523cd9e462a00626d5c5a46ff557ccc76a1caafabd683a580  mosey-0.206.174-windows-arm64.exe' >>"$work/windows"
+if ! "$script" 0.206.174 "$work/windows" >"$work/got-windows.json"; then
+    fail "a SHA256SUMS with windows lines: refused"
+elif ! diff -u "$work/want.json" "$work/got-windows.json"; then
+    fail "a SHA256SUMS with windows lines: the release.json changed"
+fi
+
 if [ $failures -gt 0 ]; then
     exit 1
 fi

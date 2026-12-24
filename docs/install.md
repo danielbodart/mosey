@@ -16,6 +16,8 @@ is `v<version>`. Each release has:
 
 - one static binary for each platform: `linux-amd64`, `linux-arm64`,
   `darwin-amd64`, `darwin-arm64` and `android-arm64`,
+- the Windows client, `mosey-<version>-windows-amd64.exe` and
+  `mosey-<version>-windows-arm64.exe`,
 - `SHA256SUMS`, the checksums of the binaries,
 - a GitHub build attestation for each binary. CI attests each binary
   through GitHub and Sigstore. There is no signing key that can leak.
@@ -102,6 +104,45 @@ install -Dm0755 "mosey-$V-$P" ~/.local/bin/mosey
 
 On a phone, use `android-arm64` in a terminal app such as Termux, with
 its `openssh` package. The phone is a client only.
+
+## Windows
+
+mosey on Windows is a client only. It connects to a host that runs
+Linux or macOS. It does not open a session on the Windows computer.
+
+This PowerShell script downloads the latest release, checks it and
+installs it in `%LOCALAPPDATA%\Programs\mosey`. Set `$P` to your
+platform first:
+
+```powershell
+$P = "windows-amd64"   # Or windows-arm64.
+$V = (Invoke-RestMethod https://api.github.com/repos/danielbodart/mosey/releases/latest).tag_name.TrimStart("v")
+$F = "mosey-$V-$P.exe"
+$D = "$env:LOCALAPPDATA\Programs\mosey"
+New-Item -ItemType Directory -Force $D | Out-Null
+Invoke-WebRequest "https://github.com/danielbodart/mosey/releases/download/v$V/$F" -OutFile "$D\$F"
+Invoke-WebRequest "https://github.com/danielbodart/mosey/releases/download/v$V/SHA256SUMS" -OutFile "$D\SHA256SUMS"
+$Want = ((Get-Content "$D\SHA256SUMS") | Where-Object { $_.EndsWith("  $F") }).Split(" ")[0]
+if ((Get-FileHash "$D\$F" -Algorithm SHA256).Hash -ne $Want) { throw "$F is not the file in SHA256SUMS" }
+Move-Item -Force "$D\$F" "$D\mosey.exe"
+gh attestation verify "$D\mosey.exe" --repo danielbodart/mosey   # Optional: needs the GitHub CLI.
+```
+
+To run `mosey` from any terminal, add the directory to your `Path` one
+time. Then open a new terminal:
+
+```powershell
+[Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";$env:LOCALAPPDATA\Programs\mosey", "User")
+```
+
+- The client keeps its log, its hosts list and its upload consent in
+  `%LOCALAPPDATA%\mosey`. If `XDG_STATE_HOME` is set, it uses that
+  directory.
+- It reads `%USERPROFILE%\.ssh` and `%ProgramData%\ssh`, as the ssh of
+  Windows does.
+- With no `SSH_AUTH_SOCK`, it uses the agent of the Windows `ssh-agent`
+  service.
+- Use Windows Terminal: it shows links (OSC 8) and colour.
 
 ## Tab completion
 

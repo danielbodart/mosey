@@ -117,6 +117,10 @@ gh attestation verify "mosey-$V-$P" --repo danielbodart/mosey   # Optional: need
 install -Dm0755 "mosey-$V-$P" ~/.local/bin/mosey
 ```
 
+On Windows, mosey is a client only: it connects to a Linux or macOS
+host. For the PowerShell install, refer to
+[docs/install.md](docs/install.md#windows).
+
 You do not have to install mosey on the hosts. The first time,
 `mosey HOST` asks, then copies itself there. Also add tab completion,
 which completes hosts as `ssh` does. For these and the other options,
