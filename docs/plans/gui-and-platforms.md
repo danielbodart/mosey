@@ -669,8 +669,10 @@ The client comes in two stages (G13):
   as SIGTERM, and Ctrl-Break as `os.Interrupt`. Both end the session.
 - **SSH.** Use Go SSH (S10), not `ssh.exe`. The Windows OpenSSH client is
   an optional feature, and its agent service is off by default.
-- **CI.** CI has no Windows runner today. First add `GOOS=windows` to
-  `mise run lint`, so that a Unix-only call fails in the check.
+- **CI.** `mise run lint` vets for `GOOS=windows`, so a Unix-only call
+  fails in the check. The `windows` job runs the client's tests on a
+  `windows-latest` runner (`scripts/test-windows.sh`). The release
+  needs it.
 - **The GUI.** Gio is pure Go on Windows, so the GUI has none of the
   console problems. On Windows, moseygui may be the easier client.
 - **Console or window (G9).** The binary is a console program. If it
