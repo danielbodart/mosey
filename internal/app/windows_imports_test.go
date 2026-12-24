@@ -36,15 +36,22 @@ var windowsAllowed = []string{"github.com/danielbodart/mosey/internal/gui/keys"}
 // build for that OS.
 func deps(t *testing.T, goos, goarch string) []string {
 	t.Helper()
+	return depsIn(t, ".", "../../cmd/mosey", goos, goarch)
+}
+
+// depsIn is `go list -deps pkg`, run in dir, for goos and goarch.
+func depsIn(t *testing.T, dir, pkg, goos, goarch string) []string {
+	t.Helper()
 	gobin, err := exec.LookPath("go")
 	if err != nil {
 		t.Skip("no go command to list dependencies with")
 	}
-	cmd := exec.Command(gobin, "list", "-deps", "../../cmd/mosey")
+	cmd := exec.Command(gobin, "list", "-deps", pkg)
+	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED=0")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("go list for %s/%s: %v\n%s", goos, goarch, err, out)
+		t.Fatalf("go list %s for %s/%s: %v\n%s", pkg, goos, goarch, err, out)
 	}
 	return strings.Fields(string(out))
 }
@@ -81,5 +88,38 @@ func TestTheLinuxMoseyLinksTheServer(t *testing.T) {
 	list := deps(t, "linux", "amd64")
 	if !slices.Contains(list, "github.com/danielbodart/mosey/internal/server") || !slices.Contains(forbiddenDeps(list), "golang.org/x/sys/unix") {
 		t.Errorf("linux/amd64: cmd/mosey does not link the server: %q", forbiddenDeps(list))
+	}
+}
+
+// windowsGUIForbidden are the packages that the Windows moseygui must not
+// link. It is the Windows client in a window, so it draws with the
+// emulator and internal/gui, but it runs no server role, as the Windows
+// mosey does not (D10 as amended 2026-12-24).
+var windowsGUIForbidden = []string{
+	"github.com/danielbodart/mosey/internal/server",
+	"github.com/danielbodart/mosey/internal/ipc",
+	"github.com/danielbodart/mosey/internal/pty",
+	"github.com/danielbodart/mosey/internal/sandbox",
+	"github.com/danielbodart/mosey/internal/install",
+	"github.com/danielbodart/mosey/internal/spawn",
+	"golang.org/x/sys/unix",
+}
+
+// cmd/moseygui is a module of its own (G2), so go list runs in its
+// directory. It needs Gio's module; with no network and no copy, the go
+// list fails and so does the test, as the vet in mise run lint would.
+func TestTheWindowsMoseyguiLinksNoServerRole(t *testing.T) {
+	for _, arch := range []string{"amd64", "arm64"} {
+		var bad []string
+		for _, dep := range depsIn(t, "../../cmd/moseygui", ".", "windows", arch) {
+			for _, f := range windowsGUIForbidden {
+				if dep == f || strings.HasPrefix(dep, f+"/") {
+					bad = append(bad, dep)
+				}
+			}
+		}
+		if len(bad) > 0 {
+			t.Errorf("windows/%s: cmd/moseygui depends on %q", arch, bad)
+		}
 	}
 }
