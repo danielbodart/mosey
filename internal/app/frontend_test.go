@@ -66,20 +66,20 @@ func TestListShowsTheHostsListOnlyInAFrontendWithOneAndWithNoHost(t *testing.T) 
 		}
 		return c
 	}
-	if hf, err := hostsFrontend(parse("-list"), hostsFront{}); hf == nil || err != nil {
+	if hf, err := hostsFrontend(parse("-list"), hostsFront{}, true); hf == nil || err != nil {
 		t.Errorf("moseygui -list gives %v, %v; want the hosts list", hf, err)
 	}
 	for _, f := range []Frontend{nil, plainFrontend{}} {
-		if hf, err := hostsFrontend(parse("-list"), f); hf != nil || err != nil {
+		if hf, err := hostsFrontend(parse("-list"), f, true); hf != nil || err != nil {
 			t.Errorf("-list in %T gives %v, %v; want the table of sessions", f, hf, err)
 		}
 	}
-	if hf, err := hostsFrontend(parse("-new"), hostsFront{}); hf != nil || err != nil {
+	if hf, err := hostsFrontend(parse("-new"), hostsFront{}, true); hf != nil || err != nil {
 		t.Errorf("moseygui -new gives %v, %v; want a session", hf, err)
 	}
 	for _, args := range [][]string{{"-list", "far"}, {"-list", "localhost"}, {"-list", "--", "-p", "22", "far"}} {
 		var u *bootstrap.UsageError
-		if hf, err := hostsFrontend(parse(args...), hostsFront{}); hf != nil || !errors.As(err, &u) {
+		if hf, err := hostsFrontend(parse(args...), hostsFront{}, true); hf != nil || !errors.As(err, &u) {
 			t.Errorf("moseygui %q gives %v, %v; want a usage error", args, hf, err)
 		}
 	}
@@ -189,6 +189,37 @@ func TestSSHAskpassRequireSendsATerminalsPromptsToTheProgram(t *testing.T) {
 		}
 		if ok, err := p.Ask(context.Background(), "Add key k (c) to agent?"); err != nil || ok {
 			t.Errorf("%+v: the answer from-askpass agreed: %v, %v", a, ok, err)
+		}
+	}
+}
+
+// Where the OS runs no server (Windows), a moseygui with no HOST shows
+// the hosts list, as -list does; any other command for this machine
+// stays a usage error (refuseLocal). With local sessions, a bare
+// moseygui opens a session [D: Dan, 2026-12-24].
+func TestWithoutLocalSessionsABareMoseyguiShowsTheHostsList(t *testing.T) {
+	parse := func(args ...string) cli {
+		t.Helper()
+		c, err := parseArgs(args, origin{})
+		if err != nil {
+			t.Fatalf("%q: %v", args, err)
+		}
+		return c
+	}
+	for _, args := range [][]string{{}, {"-a"}, {"-predict", "never"}} {
+		if hf, err := hostsFrontend(parse(args...), hostsFront{}, false); hf == nil || err != nil {
+			t.Errorf("moseygui %q without local sessions gives %v, %v; want the hosts list", args, hf, err)
+		}
+		if hf, err := hostsFrontend(parse(args...), hostsFront{}, true); hf != nil || err != nil {
+			t.Errorf("moseygui %q with local sessions gives %v, %v; want a session", args, hf, err)
+		}
+		if hf, err := hostsFrontend(parse(args...), nil, false); hf != nil || err != nil {
+			t.Errorf("mosey %q gives %v, %v; mosey has no hosts list", args, hf, err)
+		}
+	}
+	for _, args := range [][]string{{"blade"}, {"localhost"}, {"-new"}, {"-s", "work"}, {"-kill", "work"}, {"-dir", "/x"}, {"-type", "ls"}} {
+		if hf, err := hostsFrontend(parse(args...), hostsFront{}, false); hf != nil || err != nil {
+			t.Errorf("moseygui %q without local sessions gives %v, %v; want no hosts list", args, hf, err)
 		}
 	}
 }

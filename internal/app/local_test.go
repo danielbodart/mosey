@@ -153,7 +153,7 @@ func TestTheGUIUsageWithoutLocalSessionsOffersTheHostsListOnly(t *testing.T) {
 			t.Errorf("the usage offers %q:\n%s", local, u)
 		}
 	}
-	if !strings.Contains(u, "moseygui -list ") || !strings.Contains(u, "mosey HOST ") || !strings.Contains(u, "client only") {
+	if !strings.Contains(u, "moseygui -list ") || !strings.Contains(u, "  moseygui           Show your hosts") || !strings.Contains(u, "mosey HOST ") || !strings.Contains(u, "client only") {
 		t.Errorf("the usage lacks the hosts list or a HOST:\n%s", u)
 	}
 	if g := guiUsageText(true); !strings.Contains(g, "on this computer") || !strings.Contains(g, "moseygui -list ") {

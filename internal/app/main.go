@@ -35,15 +35,19 @@ var usage = usageText(localSessions)
 var guiUsage = guiUsageText(localSessions)
 
 // guiUsageText is moseygui's -h text. Without local sessions (Windows)
-// every command but -list names a HOST, as for mosey (usageText): the
-// hosts list is of this machine, and needs no server on it.
+// every command but the hosts list names a HOST, as for mosey
+// (usageText): the hosts list is of this machine, and needs no server
+// on it.
 func guiUsageText(local bool) string {
 	if !local {
-		return usageHead + usageClient + guiList + usageTail + usageOptions +
+		return usageHead + usageClient + guiBare + guiList + usageTail + usageOptions +
 			"\nThis moseygui is a client only. Give a HOST that runs Linux or macOS.\n"
 	}
 	return usageHead + usageLocal + guiList + usageKill + usageTail + usageLocalOption + usageOptions
 }
+
+// guiBare is the Windows moseygui with no HOST (hostsFrontend).
+const guiBare = "  moseygui           Show your hosts in a window, as -list does.\n"
 
 const guiList = "  moseygui -list     Show your hosts in a window. Click a host to see its sessions.\n"
 
@@ -157,15 +161,29 @@ type HostsFrontend interface {
 // hosts list, or nil. The hosts list is of this machine, so a
 // DESTINATION or an ssh option with it is a usage error, not something
 // to ignore.
-func hostsFrontend(c cli, f Frontend) (HostsFrontend, error) {
+//
+// Where the OS runs no server (local is false: Windows), a bare command
+// with no HOST shows the hosts list too, as -list does [D: Dan,
+// 2026-12-24]: there is no session on this machine to open, and a start
+// from the Start menu gives no arguments. With local sessions, a bare
+// moseygui opens a session on this machine, as before.
+func hostsFrontend(c cli, f Frontend, local bool) (HostsFrontend, error) {
 	hf, ok := f.(HostsFrontend)
-	if !ok || !c.list {
+	if !ok || !(c.list || !local && bareLocal(c)) {
 		return nil, nil
 	}
 	if c.typedDestination || slices.Contains(c.uncarried, "--") {
 		return nil, &bootstrap.UsageError{Msg: "moseygui: -list shows the hosts of this computer. Do not give a HOST or ssh options with it."}
 	}
 	return hf, nil
+}
+
+// bareLocal says c is a plain command for this machine: no HOST, no
+// session named or made, no -kill, no command, and no -dir or -type.
+func bareLocal(c cli) bool {
+	return c.ssh.Local() && !c.typedDestination && c.attach == bootstrap.AttachAuto &&
+		c.name == "" && c.kill == "" && c.command == "" &&
+		(c.dir == "" || c.dirImplicit) && c.typ == "" && !slices.Contains(c.uncarried, "--")
 }
 
 // Asker is a Frontend that puts D7's copy question itself (bootstrap.md
@@ -645,7 +663,7 @@ func runClient(o Options, self startup.Process, args []string, e userenv.Environ
 	c, err := parseArgs(args, newOrigin(ce.from, h))
 	var hosts HostsFrontend
 	if err == nil {
-		hosts, err = hostsFrontend(c, o.Frontend)
+		hosts, err = hostsFrontend(c, o.Frontend, localSessions)
 	}
 	if err != nil {
 		var u *bootstrap.UsageError
