@@ -49,7 +49,7 @@ func OpenLog(path string) (*LogFile, error) {
 }
 
 func (l *LogFile) open() error {
-	f, err := os.OpenFile(l.path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+	f, err := openLogFile(l.path)
 	if err != nil {
 		return fmt.Errorf("opening the log: %w", err)
 	}
@@ -77,7 +77,7 @@ func (l *LogFile) Write(p []byte) (int, error) {
 		// leaves the log where it was: reopen it and carry on appending,
 		// rather than lose every later record. The size check then fails
 		// again on the next write, and rotation is retried.
-		renameErr := os.Rename(l.path, l.path+".1")
+		renameErr := rotateLogFile(l.path)
 		if err := l.open(); err != nil {
 			return 0, err
 		}

@@ -61,6 +61,36 @@ func TestTheLogIsPrivateAndRotates(t *testing.T) {
 	}
 }
 
+// Two moseys append to one client.log. Each rotates it while the other
+// holds it open, so neither file grows past MaxLogFile. On Windows that
+// needs the share-delete open (logfile_windows.go).
+func TestTheLogRotatesWhileAnotherMoseyHoldsItOpen(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "client.log")
+	a, err := OpenLog(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	b, err := OpenLog(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	record := bytes.Repeat([]byte("z"), 1000)
+	for range 3 * (MaxLogFile/len(record) + 10) {
+		for _, l := range []*LogFile{a, b} {
+			if _, err := l.Write(record); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, p := range []string{path, path + ".1"} {
+		if st, err := os.Stat(p); err != nil || st.Size() > 2*MaxLogFile {
+			t.Errorf("%s: %v %v", p, st, err)
+		}
+	}
+}
+
 func TestALogThatCannotRotateKeepsLogging(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "client.log")
 	// A non-empty directory where the old log goes: the rename fails.
