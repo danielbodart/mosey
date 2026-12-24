@@ -12,7 +12,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/danielbodart/mosey/internal/bootstrap"
 	"github.com/danielbodart/mosey/internal/client"
@@ -641,10 +640,12 @@ func runClient(o Options, self startup.Process, args []string, e userenv.Environ
 		return client.StatusFailed
 	}
 
-	// SIGTERM and SIGHUP end the session cleanly, restoring the terminal.
-	// Before raw mode Ctrl-C's SIGINT is left to kill mosey and ssh alike:
+	// endSignals end the session cleanly, restoring the terminal:
+	// SIGTERM and SIGHUP on Unix, and on Windows SIGTERM (the console
+	// window closes) and os.Interrupt (signals_*.go). On Unix, before
+	// raw mode, Ctrl-C's SIGINT is left to kill mosey and ssh alike:
 	// nothing local needs restoring yet (bootstrap.md §4.3).
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGHUP)
+	ctx, stop := signal.NotifyContext(context.Background(), endSignals...)
 	defer stop()
 
 	log, closeLog := clientLog(ce.dirs)
