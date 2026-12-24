@@ -70,3 +70,43 @@ func TestAValueOfTheWrongTypeOrAnotherKeyChangesNothing(t *testing.T) {
 		t.Errorf("settings changed to %+v", s)
 	}
 }
+
+// Windows's caret settings become GNOME's: a cycle is two changes of the
+// caret, and a timeout in milliseconds rounds up to whole seconds.
+func TestWindowsCaretSettingsBecomeTheBlinkSettings(t *testing.T) {
+	s := Default()
+	for _, v := range FromWindows("530", 5000, true) {
+		if !s.Set(v.Namespace, v.Name, v.V) {
+			t.Errorf("Set refused %+v", v)
+		}
+	}
+	if !s.Blink.Blink || s.Blink.Cycle != 1060*time.Millisecond || s.Blink.Timeout != 5*time.Second {
+		t.Errorf("blink = %+v", s.Blink)
+	}
+	for _, v := range FromWindows("-1", 1500, true) {
+		s.Set(v.Namespace, v.Name, v.V)
+	}
+	if s.Blink.Blink || s.Blink.Timeout != 2*time.Second {
+		t.Errorf("blink after -1 = %+v", s.Blink)
+	}
+}
+
+// Any program of the user can write the registry, so a value that does
+// not parse, or is out of range, changes nothing.
+func TestAWindowsBlinkRateThatDoesNotParseChangesNothing(t *testing.T) {
+	for _, rate := range []string{"", "fast", "99999999999", "0", "-2"} {
+		if got := FromWindows(rate, 0, false); len(got) != 0 {
+			t.Errorf("FromWindows(%q) = %+v", rate, got)
+		}
+	}
+}
+
+func TestTheWindowsButtonsAreMinimiseMaximiseAndClose(t *testing.T) {
+	s := Default()
+	if !s.Set(ButtonsKey.Namespace, ButtonsKey.Name, WindowsButtons) {
+		t.Fatal("Set refused the Windows buttons")
+	}
+	if got := s.Buttons.String(); got != WindowsButtons {
+		t.Errorf("buttons = %q, want %q", got, WindowsButtons)
+	}
+}

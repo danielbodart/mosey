@@ -144,7 +144,9 @@ on the same host.
   edge, centred on the bar's height. The window reads GNOME's
   `button-layout` from the XDG settings portal, and follows its
   changes. Without a portal it uses GNOME's default, `appmenu:close`:
-  only a close button, on the right. The driver's `buttons` command sets
+  only a close button, on the right. On Windows the layout is
+  `:minimize,maximize,close`, as on every Windows window, which has no
+  setting for it (`desktop.WindowsButtons`). The driver's `buttons` command sets
   the layout for the harness (docs/spec/driver.md). The harness checks the default, and clicks each of
   the three buttons where the key log puts them.
 - **Program status (OSC 7501), 2026-12-05.** Dan: "do moseygui". The
@@ -432,7 +434,10 @@ on the same host.
   focus, the cursor blinks as in GNOME Console. Done in 04a9ef0
   (`internal/gui/blink`). The window reads GNOME's `cursor-blink`,
   `cursor-blink-time` and `cursor-blink-timeout` from the settings
-  portal (defaults: true, 1200 ms, 10 s). A key, a paste, new output or
+  portal (defaults: true, 1200 ms, 10 s). On Windows it reads
+  `CursorBlinkRate` and `CaretTimeout` from `HKCU\Control Panel\Desktop`,
+  and follows their changes with `RegNotifyChangeKeyValue`. The rate is
+  half of a cycle, and -1 is no blink (`desktop.FromWindows`). A key, a paste, new output or
   the focus starts the cycle again with the cursor on. After the
   timeout the cursor stays on, and the window draws no more frames for
   it. A steady DECSCUSR shape does not blink. The harness checks the
