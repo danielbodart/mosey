@@ -109,9 +109,22 @@ Landlock, seccomp, `PR_SET_DUMPABLE`, SCM_RIGHTS and the pty ioctls (D22).
 Landlock is used through it directly, about 150 lines, with no go-landlock
 dependency (S4).
 
+The Windows client uses `golang.org/x/sys/windows` (D10 as amended
+2026-12-24) for these:
+
+- Console modes and code pages: raw mode, VT processing and UTF-8.
+- Console input records: the count, the flush, and `ReadConsoleInputW`
+  from the system `kernel32.dll`.
+- Events and waits: the stop event of the console input.
+- `CreateFile`: the console handles, the agent's named pipe, and the
+  client log with `FILE_SHARE_DELETE`.
+
 ### `golang.org/x/term` v0.48.0
 
 Raw mode and window size for the client's own terminal, on Linux and macOS.
+The Windows terminal does not use it: `term.MakeRaw` turns off window
+input, which the client needs for size changes. It uses
+`golang.org/x/sys/windows`.
 
 ### `golang.org/x/text` v0.44.0
 
