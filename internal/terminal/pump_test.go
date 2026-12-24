@@ -128,11 +128,10 @@ type rig struct {
 func newRig(limit int) *rig {
 	r := &rig{con: newFakeConsole(), stage: newStage(limit), resized: make(chan struct{}, 1), cols: 80, rows: 24}
 	r.pump = &pump{
-		src:     r.con,
-		stopSrc: r.con.Stop,
-		hangup:  func(err error) bool { return errors.Is(err, errHungUp) },
-		stage:   r.stage,
-		dec:     &winconsole.Decoder{},
+		src:    r.con,
+		hangup: func(err error) bool { return errors.Is(err, errHungUp) },
+		stage:  r.stage,
+		dec:    &winconsole.Decoder{},
 		sizes: &sizeWatch{
 			size: func() (int, int, error) {
 				r.mu.Lock()

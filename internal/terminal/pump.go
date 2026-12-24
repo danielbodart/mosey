@@ -39,10 +39,10 @@ func (w *sizeWatch) check() {
 // read that a stop cannot end, and only when the stage has room for
 // what they decode to.
 type pump struct {
-	src     winconsole.RecordSource
-	stopSrc func() error // makes src.Wait return ErrStopped
+	src winconsole.RecordSource
 	// hangup says whether an error from src is the console going away,
-	// which Read gives as io.EOF, as a hung-up tty gives on Unix.
+	// which Read gives as io.EOF, as a hung-up tty gives on Unix. It is
+	// a field so that the tests, which have no console, give their own.
 	hangup func(error) bool
 	stage  *stage
 	dec    *winconsole.Decoder
@@ -52,8 +52,7 @@ type pump struct {
 	done chan struct{}
 }
 
-// start runs the pump. The size is checked once first, so a change made
-// while the terminal was not raw is not lost.
+// start runs the pump on a new goroutine.
 func (p *pump) start() {
 	p.stop = make(chan struct{})
 	p.done = make(chan struct{})
@@ -62,6 +61,8 @@ func (p *pump) start() {
 
 func (p *pump) run() {
 	defer close(p.done)
+	// The size is checked once first, so a change made while the
+	// terminal was not raw is not lost.
 	p.sizes.check()
 	recs := make([]winconsole.Record, maxRecords)
 	var out []byte
@@ -109,7 +110,7 @@ func (p *pump) ended(err error) error {
 // there, so Read still gives them, in order, after Restore.
 func (p *pump) halt() error {
 	close(p.stop)
-	err := p.stopSrc()
+	err := p.src.Stop()
 	<-p.done
 	return err
 }

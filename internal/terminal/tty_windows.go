@@ -102,12 +102,11 @@ func (t *TTY) Raw() error {
 		return err
 	}
 	t.pump = &pump{
-		src:     t.input,
-		stopSrc: t.input.Stop,
-		hangup:  isHangup,
-		stage:   t.stage,
-		dec:     &t.dec,
-		sizes:   &t.sizes,
+		src:    t.input,
+		hangup: isHangup,
+		stage:  t.stage,
+		dec:    &t.dec,
+		sizes:  &t.sizes,
 	}
 	t.pump.start()
 	return nil

@@ -77,6 +77,9 @@ type RecordSource interface {
 	// Read reads at most len(recs) records, and at least one if Wait
 	// returned nil just before.
 	Read(recs []Record) (int, error)
+	// Stop makes a pending Wait, and every later one, return ErrStopped.
+	// It can be called from another goroutine than Wait's.
+	Stop() error
 }
 
 // Decoder turns key records into UTF-8 bytes. It keeps the first half of
