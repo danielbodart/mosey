@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 )
 
@@ -123,19 +122,5 @@ func TestLoadWithNoStateDirectoryOrNoFileGivesNoNames(t *testing.T) {
 		if got, err := Load(dir); err != nil || got != nil {
 			t.Errorf("Load(%q) = %q, %v", dir, got, err)
 		}
-	}
-}
-
-func TestLoadRefusesAFIFOWithNoWait(t *testing.T) {
-	dir := t.TempDir()
-	p := Path(dir)
-	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := syscall.Mkfifo(p, 0o600); err != nil {
-		t.Skip("no FIFO here:", err)
-	}
-	if _, err := Load(dir); err == nil {
-		t.Fatal("Load read a FIFO")
 	}
 }

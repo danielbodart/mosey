@@ -1,3 +1,5 @@
+//go:build unix
+
 package app
 
 // `mosey --serve` is the server, started over SSH by the client: with no
@@ -29,7 +31,6 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 
 	"github.com/danielbodart/mosey/internal/bootstrap"
@@ -43,21 +44,6 @@ import (
 
 // ipcFD is the fd a role's IPC socket arrives on: the first of exec.Cmd.ExtraFiles.
 const ipcFD = 3
-
-// serveFlag selects server mode; serveFlag+"=ROLE" one of its roles.
-const serveFlag = "--serve"
-
-// serveRole reports whether arg selects server mode, and which role: ""
-// for the launcher.
-func serveRole(arg string) (role string, ok bool) {
-	if arg == serveFlag {
-		return "", true
-	}
-	if r, found := strings.CutPrefix(arg, serveFlag+"="); found {
-		return r, true
-	}
-	return "", false
-}
 
 // runServer runs `mosey --serve[=role]`: args are the arguments, the
 // --serve flag first, and e the environment main read, which each role

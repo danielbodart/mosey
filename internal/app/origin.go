@@ -1,10 +1,7 @@
 package app
 
 import (
-	"os"
-	"path/filepath"
-
-	"golang.org/x/sys/unix"
+	"path"
 
 	"github.com/danielbodart/mosey/internal/bootstrap"
 	"github.com/danielbodart/mosey/internal/userenv"
@@ -30,17 +27,15 @@ type origin struct {
 // newOrigin is this process's origin, with from, MOSEY_FROM as main read
 // it, and h the host facts that main read. main's os.Getwd gives $PWD
 // when it names the same directory, so a path through a symlink stays as
-// the shell showed it.
+// the shell showed it. The directory goes to a server only as a POSIX
+// absolute path: a server runs on Linux or macOS, so a Windows directory
+// such as C:\Users\u names nothing there [D: Dan, 2026-12-24].
 func newOrigin(from string, h userenv.Host) origin {
 	o := origin{from: from, hostname: h.Name}
-	if filepath.IsAbs(h.Dir) && bootstrap.ValidDir(h.Dir) {
+	if path.IsAbs(h.Dir) && bootstrap.ValidDir(h.Dir) {
 		o.wd = h.Dir
 	}
-	// Whether this process leads its session is process identity, not a
-	// host fact, so it is asked here.
-	if sid, err := unix.Getsid(0); err == nil && sid == os.Getpid() {
-		o.leader = true
-	}
+	o.leader = leadsSession()
 	return o
 }
 

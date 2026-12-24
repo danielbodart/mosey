@@ -18,7 +18,6 @@ import (
 	"github.com/danielbodart/mosey/internal/hostname"
 	"github.com/danielbodart/mosey/internal/nocore"
 	"github.com/danielbodart/mosey/internal/predict"
-	"github.com/danielbodart/mosey/internal/server"
 	"github.com/danielbodart/mosey/internal/sshclient"
 	"github.com/danielbodart/mosey/internal/sshconfig"
 	"github.com/danielbodart/mosey/internal/startup"
@@ -29,19 +28,33 @@ import (
 // usage is the -h text, in Simplified Technical English (ASD-STE100):
 // short sentences, one meaning for each word (Dan, 2026-11-18). The
 // detail is in README.md and docs/spec/bootstrap.md §2.
-const usage = usageHead + "  mosey -list        Show your sessions.\n" + usageTail
+var usage = usageText(localSessions)
 
 // guiUsage is the -h text of a frontend that shows the hosts list for
 // -list (HostsFrontend): moseygui (ui.md §7.1).
-const guiUsage = usageHead + "  moseygui -list     Show your hosts in a window. Click a host to see its sessions.\n" + usageTail
+const guiUsage = usageHead + usageLocal + usageHosts + "  moseygui -list     Show your hosts in a window. Click a host to see its sessions.\n" + usageTail + usageLocalOption + usageOptions
+
+// usageText is mosey's -h text. Without local sessions (Windows) it
+// offers none: a HOST is then necessary [D: Dan, 2026-12-24].
+func usageText(local bool) string {
+	if !local {
+		return usageHead + usageHosts + "  mosey -list HOST   Show your sessions on HOST.\n" + usageTail + usageOptions +
+			"\nThis mosey is a client only. Give a HOST that runs Linux or macOS.\n"
+	}
+	return usageHead + usageLocal + usageHosts + "  mosey -list        Show your sessions.\n" + usageTail + usageLocalOption + usageOptions
+}
 
 const usageHead = `mosey: a remote terminal for bad networks.
 
 Usage:
   mosey [OPTIONS] [HOST] [COMMAND]
 
-  mosey              Open a session on this computer.
-  mosey HOST         Open a session on HOST. mosey connects with its own SSH.
+`
+
+const usageLocal = `  mosey              Open a session on this computer.
+`
+
+const usageHosts = `  mosey HOST         Open a session on HOST. mosey connects with its own SSH.
   mosey HOST CMD     Run CMD on HOST. The session stops when CMD stops.
   mosey -s NAME      Open the session NAME. If it does not exist, make it.
   mosey -new         Make a new session.
@@ -56,11 +69,15 @@ A detached session stops after 7 days.
 Options:
   -dir DIR        Start a new session in DIR.
   -type TEXT      Type TEXT into a new session, then Enter.
-  -close-if-idle  End a local session when the terminal closes, if its shell is idle.
-  -a / -A         Do not send / send your ssh agent.
+`
+
+const usageOptions = `  -a / -A         Do not send / send your ssh agent.
   -J HOST         Connect through the jump host HOST, as ssh -J.
   -predict M      Show your typing before the host echoes it: adaptive, always or never.
   -- OPTIONS      Use ssh options -o -p -l -i -F -J. Put them before HOST.
+`
+
+const usageLocalOption = `  -close-if-idle  End a local session when the terminal closes, if its shell is idle.
 `
 
 // Options are what a binary that runs mosey gives Main.
@@ -631,6 +648,11 @@ func runClient(o Options, self startup.Process, args []string, e userenv.Environ
 		fmt.Print(completionScript(c.completion))
 		return 0
 	}
+	if err := refuseLocal(c, localSessions); err != nil {
+		fmt.Fprintln(os.Stderr, err.Msg)
+		fmt.Fprint(os.Stderr, usageOf(o.Frontend))
+		return client.StatusUsage
+	}
 	// Before the one-shot key exists, and for the whole session after it:
 	// no core dump and no reading by the user's other processes, since the
 	// client holds the PSK, the transport keys and the roots
@@ -693,7 +715,7 @@ func runClient(o Options, self startup.Process, args []string, e userenv.Environ
 	var closeIfIdle func([16]byte, [8]byte)
 	if c.closeIfIdle {
 		closeIfIdle = func(sid [16]byte, cred [8]byte) {
-			if err := server.CloseIfIdle(ce.dirs, h.UID, sid, cred); err != nil {
+			if err := closeLocalIfIdle(ce.dirs, h.UID, sid, cred); err != nil {
 				log.Warn("close-if-idle", "err", err)
 			}
 		}
@@ -735,6 +757,17 @@ func runClient(o Options, self startup.Process, args []string, e userenv.Environ
 	}
 	log.Info("ended")
 	return 0
+}
+
+// refuseLocal is the usage error for a session on this machine where
+// the OS runs no server (local is false: Windows), else nil. With no
+// HOST, mosey is localhost, so a Windows user who gives no HOST reads
+// what to give [D: Dan, 2026-12-24].
+func refuseLocal(c cli, local bool) *bootstrap.UsageError {
+	if local || !c.ssh.Local() {
+		return nil
+	}
+	return &bootstrap.UsageError{Msg: "mosey: this computer runs no mosey server, so there is no session on it. Give a HOST: mosey HOST"}
 }
 
 // openFrontend opens f, or the terminal mosey was started in if f is nil;
