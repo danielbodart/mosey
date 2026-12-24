@@ -371,7 +371,10 @@ jobs:
   # uploads each as the artifact it was when each had a job of its own,
   # mosey-<os>-<arch> holding <os>-<arch>/mosey, which is what the release
   # job and scripts/release-assets.sh look for. The windows ones hold
-  # windows-<arch>/mosey.exe: the client only (D10 as amended 2026-12-24).
+  # windows-<arch>/mosey.exe, the client only (D10 as amended 2026-12-24),
+  # and windows-<arch>/moseygui.exe, the GUI with cgo off and no console
+  # (G1 as amended 2026-12-24). moseygui is a module of its own, so its
+  # go.sum is in the cache key.
   build:
     runs-on: ubuntu-latest
     steps:
@@ -394,7 +397,7 @@ jobs:
           path: |
             ${{ steps.go.outputs.build }}
             ${{ steps.go.outputs.mod }}
-          key: go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-build-${{ hashFiles('go.sum') }}
+          key: go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-build-${{ hashFiles('go.sum', 'cmd/moseygui/go.sum') }}
           restore-keys: |
             go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-build-
             go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-
@@ -610,6 +613,8 @@ jobs:
   #            and android-arm64 (Go's names), the bare static executable
   #            the build job made; and mosey-<V>-windows-<arch>.exe, arch
   #            in amd64/arm64, the client only (D10 as amended 2026-12-24)
+  #   gui      moseygui-<V>-linux-amd64, and moseygui-<V>-windows-<arch>.exe,
+  #            arch in amd64/arm64 (G1 as amended 2026-12-24)
   #   sums     SHA256SUMS, sha256sum(1) format, one line per binary
   #
   # i.e. https://github.com/danielbodart/mosey/releases/download/v<V>/mosey-<V>-<os>-<arch>.
@@ -799,6 +804,16 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: release/moseygui-${{ steps.due.outputs.version }}-linux-amd64
+      - name: Attest moseygui windows/amd64
+        if: ${{ !failure() && steps.due.outputs.version != '' }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release/moseygui-${{ steps.due.outputs.version }}-windows-amd64.exe
+      - name: Attest moseygui windows/arm64
+        if: ${{ !failure() && steps.due.outputs.version != '' }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release/moseygui-${{ steps.due.outputs.version }}-windows-arm64.exe
 
       # Notes from the COMMITS since the last release, written before this
       # release's tag exists, so the last release is the one before it.
@@ -819,6 +834,7 @@ jobs:
             echo "Static binaries for linux and darwin on amd64 and arm64, and android/arm64, each with a GitHub build attestation."
             echo "The client for windows on amd64 and arm64, as mosey-$V-windows-ARCH.exe, with a GitHub build attestation. It connects to a host that runs Linux or macOS; it runs no session of its own."
             echo "moseygui, mosey in its own window, for linux/amd64 (Wayland, glibc 2.39 or newer), with a GitHub build attestation. Put it next to the static mosey of the same version, which runs its sessions. Its font's licence is JetBrainsMono-OFL.txt."
+            echo "moseygui for windows on amd64 and arm64, as moseygui-$V-windows-ARCH.exe, with a GitHub build attestation. It is the Windows client in its own window. With no HOST it shows your hosts."
             echo "To check what you downloaded: sha256sum --ignore-missing -c SHA256SUMS, and gh attestation verify FILE --repo danielbodart/mosey"
             echo "With Nix: nix run github:danielbodart/mosey/v$V -- HOST"
           } >> notes.md

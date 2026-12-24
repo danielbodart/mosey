@@ -111,8 +111,14 @@ fi
 # The windows lines (D10 as amended 2026-12-24) serve no Nix system, so
 # release.json is the same with them as without them.
 cp "$work/SHA256SUMS" "$work/windows"
-echo 'afa1950c2ca4bded7e47756db065b349497d66976b06ebf3bb4f207a2e3215d5  mosey-0.206.174-windows-amd64.exe' >>"$work/windows"
-echo '96e97a7ee7a86e7523cd9e462a00626d5c5a46ff557ccc76a1caafabd683a580  mosey-0.206.174-windows-arm64.exe' >>"$work/windows"
+# The Windows moseygui (G1 as amended 2026-12-24) serves no Nix system
+# either, so it adds no "gui" key.
+{
+    echo 'afa1950c2ca4bded7e47756db065b349497d66976b06ebf3bb4f207a2e3215d5  mosey-0.206.174-windows-amd64.exe'
+    echo '96e97a7ee7a86e7523cd9e462a00626d5c5a46ff557ccc76a1caafabd683a580  mosey-0.206.174-windows-arm64.exe'
+    echo '0f4c3a1e8b7d6c5b4a39281706f5e4d3c2b1a0918273645546372819a0b1c2d3  moseygui-0.206.174-windows-amd64.exe'
+    echo '1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f00f  moseygui-0.206.174-windows-arm64.exe'
+} >>"$work/windows"
 if ! "$script" 0.206.174 "$work/windows" >"$work/got-windows.json"; then
     fail "a SHA256SUMS with windows lines: refused"
 elif ! diff -u "$work/want.json" "$work/got-windows.json"; then

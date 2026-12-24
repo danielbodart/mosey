@@ -14,7 +14,12 @@
 # And for windows/amd64 and windows/arm64 (D10 as amended 2026-12-24):
 # the client only, as dist/windows-<arch>/mosey.exe. Windows reads the
 # text after the last dot of a name as its type, so the file needs .exe
-# to run.
+# to run. For windows it also builds moseygui, the GUI, as
+# dist/windows-<arch>/moseygui.exe: it needs no cgo there, because Gio
+# calls the Windows DLLs from Go, so it is static too. It is a
+# GUI-subsystem program (-H windowsgui), so it never shows a console
+# (G1 as amended 2026-12-24). cmd/moseygui is a module of its own (G2),
+# so it is built in its directory.
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
@@ -41,5 +46,10 @@ for target in "${targets[@]}"; do
     CGO_ENABLED=0 GOEXPERIMENT=$experiment GOOS=$os GOARCH=$arch go build -trimpath \
         -ldflags "-s -w -X main.version=$version" \
         -o "$out/$exe" ./cmd/mosey
+    if [ "$os" = windows ]; then
+        (cd cmd/moseygui && CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
+            -ldflags "-s -w -H=windowsgui -X main.version=$version" \
+            -o "../../$out/moseygui.exe" .)
+    fi
     echo "$out: $version"
 done

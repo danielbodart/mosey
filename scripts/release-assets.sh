@@ -4,14 +4,15 @@
 # os/arch at version V" without asking anything: one bare static binary per
 # platform, mosey-<V>-<os>-<arch>, with .exe for windows (the client only,
 # D10 as amended 2026-12-24); moseygui, the GUI, as
-# moseygui-<V>-<os>-<arch> for each platform it is built for, with its
+# moseygui-<V>-<os>-<arch> for each platform it is built for (with .exe
+# for windows, a GUI-subsystem program, G1 as amended 2026-12-24), with its
 # font's licence as JetBrainsMono-OFL.txt (G6 in
 # docs/plans/gui-and-platforms.md); and SHA256SUMS over the binaries.
 #
 # usage: scripts/release-assets.sh VERSION OUT [DIR ...]     (default DIR: dist)
 #
 # Each DIR is searched for <os>-<arch>/mosey (windows-<arch>/mosey.exe)
-# and <os>-<arch>/moseygui, as
+# and <os>-<arch>/moseygui (windows-<arch>/moseygui.exe), as
 # scripts/build.sh and scripts/build-gui.sh lay dist/
 # out, or as actions/download-artifact unpacks the build job's artifacts
 # (one directory per artifact, each holding its dist/). Every platform must
@@ -41,8 +42,9 @@ fi
 
 # The platforms every release ships for (D10), in Go's GOOS-GOARCH names.
 platforms=(android-arm64 darwin-amd64 darwin-arm64 linux-amd64 linux-arm64 windows-amd64 windows-arm64)
-# The platforms moseygui is built for (scripts/build-gui.sh).
-gui_platforms=(linux-amd64)
+# The platforms moseygui is built for: linux by scripts/build-gui.sh,
+# windows by scripts/build.sh.
+gui_platforms=(linux-amd64 windows-amd64 windows-arm64)
 
 # This machine's platform, mapped from uname as §4.6 maps a remote's.
 host_os=$(uname -s)
@@ -101,23 +103,46 @@ if ! $checked; then
     exit 1
 fi
 
+# pe_subsystem is the Subsystem field of the PE file $1: 2 is a GUI
+# program, 3 a console program (the PE format: the PE header's offset is
+# at 0x3c, and the field is 68 bytes into the optional header, which
+# starts 24 bytes after the "PE\0\0" signature).
+pe_subsystem() {
+    local pe
+    pe=$(od -An -t u4 -j 60 -N 4 "$1" | tr -d ' ')
+    od -An -t u2 -j $((pe + 24 + 68)) -N 2 "$1" | tr -d ' '
+}
+
 # moseygui is never run here: it needs a display's libraries, and a
 # window must never open in a release job. So it must contain VERSION's
-# bytes, as a binary for another platform must.
+# bytes, as a binary for another platform must. A windows one must be a
+# GUI-subsystem program, so it shows no console.
+gui_assets=()
 for platform in "${gui_platforms[@]}"; do
+    exe=moseygui name="moseygui-$version-$platform"
+    case $platform in windows-*) exe=moseygui.exe name="$name.exe" ;; esac
     found=()
     while IFS= read -r -d '' f; do found+=("$f"); done \
-        < <(find "${dirs[@]}" -type f -path "*/$platform/moseygui" -print0)
+        < <(find "${dirs[@]}" -type f -path "*/$platform/$exe" -print0)
     if [ ${#found[@]} -ne 1 ]; then
-        echo "release-assets: want exactly one $platform/moseygui under ${dirs[*]}, found ${#found[@]}" >&2
+        echo "release-assets: want exactly one $platform/$exe under ${dirs[*]}, found ${#found[@]}" >&2
         exit 1
     fi
-    asset="$out/moseygui-$version-$platform"
+    gui_assets+=("$name")
+    asset="$out/$name"
     install -m 0755 "${found[0]}" "$asset"
     if ! grep -qaF -- "$version" "$asset"; then
         echo "release-assets: $platform's moseygui does not contain $version, so it was not stamped with it" >&2
         exit 1
     fi
+    case $platform in
+    windows-*)
+        if [ "$(pe_subsystem "$asset")" != 2 ]; then
+            echo "release-assets: $platform's moseygui is not a GUI-subsystem program (-H windowsgui)" >&2
+            exit 1
+        fi
+        ;;
+    esac
 done
 # The licence of the font inside moseygui, which the OFL asks a release
 # of the font to carry.
@@ -127,5 +152,5 @@ install -m 0644 "$(git rev-parse --show-toplevel)/cmd/moseygui/fonts/OFL.txt" "$
 # the same. The binaries only: not the licence.
 sum=(sha256sum)
 command -v sha256sum >/dev/null || sum=(shasum -a 256)
-(cd "$out" && "${sum[@]}" "${assets[@]}" "${gui_platforms[@]/#/moseygui-$version-}" | LC_ALL=C sort -k2 >SHA256SUMS)
+(cd "$out" && "${sum[@]}" "${assets[@]}" "${gui_assets[@]}" | LC_ALL=C sort -k2 >SHA256SUMS)
 ls -l "$out"
