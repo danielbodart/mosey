@@ -24,13 +24,23 @@ func key(down bool, char uint16, repeat uint16, vk uint16, ctrl uint32) Record {
 
 func down(char uint16) Record { return key(true, char, 1, 0, 0) }
 
+// ukNulKey is VkKeyScanW(0)'s key on a UK layout, VK_OEM_3.
+const ukNulKey = 0xc0
+
 // encode is the records a console gives when s is typed: a key-down and
-// a key-up for each UTF-16 unit, and Ctrl+Space for NUL.
+// a key-up for each UTF-16 unit, and for NUL Ctrl+Space and Ctrl+Shift
+// with ukNulKey, in turn, as a console with a UK layout gives them.
 func encode(s string) []Record {
 	var recs []Record
+	nuls := 0
 	for _, u := range utf16.Encode([]rune(s)) {
 		if u == 0 {
-			recs = append(recs, key(true, 0, 1, vkSpace, 0x0008), key(false, 0, 1, vkSpace, 0x0008))
+			vk, ctl := uint16(vkSpace), uint32(0x0008)
+			if nuls%2 == 1 {
+				vk, ctl = ukNulKey, 0x0008|0x0010
+			}
+			nuls++
+			recs = append(recs, key(true, 0, 1, vk, ctl), key(false, 0, 1, vk, ctl))
 			continue
 		}
 		recs = append(recs, down(u), key(false, u, 1, 0, 0))
@@ -39,7 +49,7 @@ func encode(s string) []Record {
 }
 
 func decode(recs ...Record) (string, bool) {
-	var d Decoder
+	d := Decoder{NulKey: ukNulKey}
 	out, resized := d.Append(nil, recs)
 	return string(out), resized
 }
@@ -133,6 +143,33 @@ func TestCtrlSpaceGivesNUL(t *testing.T) {
 	}
 }
 
+// Windows Terminal sends Ctrl+Space, and Ctrl+2, as NUL, and the console
+// makes a record with VkKeyScanW(0)'s key: 0x3c0 on a UK layout, which
+// is VK_OEM_3 with Ctrl and Shift [M: Windows Terminal 1.25, SendInput,
+// 2026-12-24].
+func TestTheConsolesKeyForNULGivesNUL(t *testing.T) {
+	d := Decoder{NulKey: NulKeyForLayout(0x3c0)}
+	uk := key(true, 0, 1, 0xc0, 0x0008|0x0010)
+	if out, _ := d.Append(nil, []Record{uk}); string(out) != "\x00" {
+		t.Errorf("UK layout: %q", out)
+	}
+	var none Decoder
+	if out, _ := none.Append(nil, []Record{uk}); len(out) != 0 {
+		t.Errorf("with no NulKey: %q", out)
+	}
+	if out, _ := d.Append(nil, []Record{key(true, 0, 1, 0xc0, 0x0010)}); len(out) != 0 {
+		t.Errorf("the key with Shift and no Ctrl: %q", out)
+	}
+}
+
+func TestOnlyALayoutKeyWithCtrlIsTheNULKey(t *testing.T) {
+	for scan, want := range map[uint16]uint16{0x3c0: 0xc0, 0x332: 0x32, 0x220: 0x20, 0x1c0: 0, 0xffff: 0} {
+		if got := NulKeyForLayout(scan); got != want {
+			t.Errorf("%#x: %#x, want %#x", scan, got, want)
+		}
+	}
+}
+
 // The answers of the terminal to the colour probe come as key records
 // under VT input [M: Windows Terminal 1.25, 2026-12-24], and must come
 // out as the same bytes, in order.
@@ -169,7 +206,7 @@ func FuzzDecodeRecords(f *testing.F) {
 	f.Add(seed([]Record{down(0xd800), {Type: WindowSizeEvent}, down(0xdc00), key(true, 'x', 999, 0, 0)}), 1)
 	f.Fuzz(func(t *testing.T, b []byte, cut int) {
 		recs := records(b)
-		var whole Decoder
+		whole := Decoder{NulKey: ukNulKey}
 		one, resized := whole.Append(nil, recs)
 		if !utf8.Valid(one) {
 			t.Fatalf("not UTF-8: %q", one)
@@ -181,7 +218,7 @@ func FuzzDecodeRecords(f *testing.F) {
 			return
 		}
 		cut = int(uint(cut) % uint(len(recs)+1))
-		var split Decoder
+		split := Decoder{NulKey: ukNulKey}
 		two, r1 := split.Append(nil, recs[:cut])
 		two, r2 := split.Append(two, recs[cut:])
 		if !bytes.Equal(one, two) || resized != (r1 || r2) || whole != split {
@@ -192,7 +229,7 @@ func FuzzDecodeRecords(f *testing.F) {
 
 func FuzzKeysRoundTrip(f *testing.F) {
 	f.Add("hello")
-	f.Add("\x00\x1b[A😀é\r")
+	f.Add("\x00\x1b[A😀é\r\x00")
 	f.Fuzz(func(t *testing.T, s string) {
 		if !utf8.ValidString(s) {
 			s = string([]rune(s)) // what UTF-16 can carry

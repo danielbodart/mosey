@@ -86,6 +86,15 @@ type RecordSource interface {
 // a surrogate pair from one call to the next, since a pair can be split
 // between two reads.
 type Decoder struct {
+	// NulKey is the virtual key that, with Ctrl, the console gives for a
+	// NUL from the terminal, as well as Space. Under VT input, Windows
+	// Terminal sends Ctrl+Space as the NUL byte, and the console makes a
+	// key record of it with VkKeyScanW(0)'s key, which the keyboard
+	// layout decides: VK_OEM_3 with Ctrl+Shift on a UK layout [M:
+	// Windows Terminal 1.25, build 26300, SendInput Ctrl+Space and
+	// Ctrl+2, 2026-12-24]. NulKeyForLayout gives it. 0 means Space only.
+	NulKey uint16
+
 	high uint16 // a high surrogate that waits for its low one, or 0
 }
 
@@ -94,8 +103,8 @@ type Decoder struct {
 //
 //   - A key-down record with a character adds it, repeated as
 //     wRepeatCount says, clamped to 1..MaxRepeat.
-//   - Ctrl+Space comes with no character, and adds NUL, as a Unix
-//     terminal sends for it.
+//   - Ctrl with Space or NulKey comes with no character, and adds NUL,
+//     as a Unix terminal sends for Ctrl+Space.
 //   - A surrogate pair adds its one character, even when its halves come
 //     in two calls. A lone half adds U+FFFD.
 //   - Key-up records, keys with no character (Shift alone, for example),
@@ -126,7 +135,8 @@ func (d *Decoder) key(dst []byte, r *Record) []byte {
 	case c == 0:
 		vk := binary.LittleEndian.Uint16(r.Data[offVirtualKey:])
 		ctrl := binary.LittleEndian.Uint32(r.Data[offControlKeys:])&ctrlPressed != 0
-		if vk != vkSpace || !ctrl {
+		nul := vk == vkSpace || d.NulKey != 0 && vk == d.NulKey
+		if !nul || !ctrl {
 			return dst // a key with no character: a modifier, or F1
 		}
 		dst = d.flush(dst)
@@ -150,6 +160,19 @@ func (d *Decoder) key(dst []byte, r *Record) []byte {
 		}
 	}
 	return dst
+}
+
+// NulKeyForLayout reads VkKeyScanW's answer for NUL: the virtual key in
+// the low byte, the shift state in the high byte, or 0xffff if no key
+// types it (learn.microsoft.com, "VkKeyScanW function"). It gives the
+// key if the shift state has Ctrl, and 0 if not: a NUL with no Ctrl is
+// not a key that a user types for it.
+func NulKeyForLayout(scan uint16) uint16 {
+	const ctrlState = 0x02 // the high byte's Ctrl bit
+	if scan == 0xffff || scan>>8&ctrlState == 0 {
+		return 0
+	}
+	return scan & 0xff
 }
 
 // flush writes a held high surrogate, which no low one followed, as

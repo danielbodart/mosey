@@ -11,8 +11,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// ReadConsoleInputW, AttachConsole and FreeConsole are not in
-// golang.org/x/sys/windows v0.50.0, so they are loaded here.
+// ReadConsoleInputW, AttachConsole, FreeConsole and VkKeyScanW are not
+// in golang.org/x/sys/windows v0.50.0, so they are loaded here.
 // NewLazySystemDLL loads only from the system directory, so no DLL in
 // the working directory can stand in for kernel32.
 var (
@@ -20,7 +20,21 @@ var (
 	procReadConsoleInputW = kernel32.NewProc("ReadConsoleInputW")
 	procAttachConsole     = kernel32.NewProc("AttachConsole")
 	procFreeConsole       = kernel32.NewProc("FreeConsole")
+	user32                = windows.NewLazySystemDLL("user32.dll")
+	procVkKeyScanW        = user32.NewProc("VkKeyScanW")
 )
+
+// NulKey is the virtual key that the console gives, with Ctrl, for a
+// NUL from the terminal, on this thread's keyboard layout: the
+// Decoder's NulKey. It is 0 if the layout has no such key, or if
+// user32.dll cannot be loaded.
+func NulKey() uint16 {
+	if procVkKeyScanW.Find() != nil {
+		return 0
+	}
+	r, _, _ := procVkKeyScanW.Call(0)
+	return NulKeyForLayout(uint16(r))
+}
 
 // emptyWait is how long Wait sleeps when the console handle was
 // signalled but the queue is empty. The handle can stay signalled with

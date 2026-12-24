@@ -16,6 +16,7 @@
 // GUI-subsystem program with no console, write its version and usage to
 // the console of the shell that started it.
 //
-// golang.org/x/sys/windows has no ReadConsoleInputW, AttachConsole or
-// FreeConsole, so the package loads them from kernel32.dll itself.
+// golang.org/x/sys/windows has no ReadConsoleInputW, AttachConsole,
+// FreeConsole or VkKeyScanW, so the package loads them from kernel32.dll
+// and user32.dll itself.
 package winconsole

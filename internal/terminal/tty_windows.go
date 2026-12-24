@@ -96,6 +96,9 @@ func (t *TTY) Raw() error {
 		t.restoreModes()
 		return err
 	}
+	// The layout can change between two sessions; the pump is not
+	// running, so the Decoder is not in use.
+	t.dec.NulKey = winconsole.NulKey()
 	t.pump = &pump{
 		src:    t.input,
 		hangup: isHangup,
