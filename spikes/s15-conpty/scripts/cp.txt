@@ -1,0 +1,11 @@
+sleep 1500
+send "echo A-é漢😀\r"
+sleep 500
+send "type C:\\Users\\dan\\AppData\\Local\\mosey-test\\s15\\utf8.txt\r"
+sleep 500
+send "chcp 65001\r"
+sleep 500
+send "type C:\\Users\\dan\\AppData\\Local\\mosey-test\\s15\\utf8.txt\r"
+sleep 500
+send "exit 0\r"
+exit 3000

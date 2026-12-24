@@ -1,0 +1,329 @@
+[?9001h[?1004h[?2004h[?25l[2J[m[H]0;C:\Users\dan\scoop\apps\git\current\bin\bash.exe[?25h[32m
+dan@dan-desktop:[33m~/AppData/Local/mosey-test/s15[m$ ]0;Bashecho T=$TERM C=$COLORTERM S=$MSYSTEM M=$MSYS; tty; [ -t 0 ] && echo IS-A-TTY; stty size; locale; echo MK1-$((40+2))[?2004l
+T=xterm-256color C= S=MINGW64 M=
+/dev/cons0
+IS-A-TTY
+25 80
+[?2004h[?25lLANG=en_GB.UTF-8
+LC_CTYPE="en_GB.UTF-8"
+LC_NUMERIC="en_GB.UTF-8"
+LC_TIME="en_GB.UTF-8"
+LC_COLLATE="en_GB.UTF-8"
+LC_MONETARY="en_GB.UTF-8"
+LC_MESSAGES="en_GB.UTF-8"
+LC_ALL=
+MK1-42[32m[19;1Hdan@dan-desktop:[33m~/AppData/Local/mosey-test/s15[m$ [?25hstty -a | head -3; uname -a; pwd; echo MK2-$((40+2))[?2004l
+speed 38400 baud; rows 25; columns 80; line = 0;
+intr = ^C; quit = ^\; erase = ^?; kill = ^U; eof = ^D; eol = <undef>;
+eol2 = <undef>; swtch = ^Z; start = ^Q; stop = ^S; susp = ^Z; rprnt = ^R;
+MINGW64_NT-10.0-26300 dan-desktop 3.4.9-be826601.x86_64 2023-09-07 12:36 UTC x86_64 Msys
+/c/Users/dan/AppData/Local/mosey-test/s15
+MK2-42[?2004h
+
+[32mdan@dan-desktop:[33m~/AppData/Local/mosey-test/s15[m$[K[1C'C:\Users\dan\AppData\Local\mose
+[24;80Hey-test\s15\probe.exe' env 'C:\Users\dan\AppData\Local\mosey-test\s15\env-bin.rep
+[24;80Hp'[?2004l
+ENV-DONE
+[?2004h
+[32mdan@dan-desktop:[33m~/AppData/Local/mosey-test/s15[m$ sleep 30[K[?2004l
+
+[?2004h
+[32mdan@dan-desktop:[33m~/AppData/Local/mosey-test/s15[m$[K[1Cecho MK3-after-sleep-$?[?2004l
+MK3-after-sleep-130[?2004h
+
+[32mdan@dan-desktop:[33m~/AppData/Local/mosey-test/s15[m$[K[1Cping -t 127.0.0.1[?2004l
+
+Pinging 127.0.0.1 with 32 bytes of data:
+Reply from 127.0.0.1: bytes=32 time<1ms TTL=128
+Reply from 127.0.0.1: bytes=32 time<1ms TTL=128
+
+Ping statistics for 127.0.0.1:
+    Packets: Sent = 2, Received = 2, Lost = 0 (0% loss),
+Approximate round trip times in milli-seconds:
+    Minimum = 0ms, Maximum = 0ms, Average = 0ms
+Control-C
+[?2004h
+
+[32mdan@dan-desktop:[33m~/AppData/Local/mosey-test/s15[m$[K[1Cecho MK4-after-ping-$?[?2004l
+MK4-after-ping-130[?2004h
+
+[32mdan@dan-desktop:[33m~/AppData/Local/mosey-test/s15[m$[K[1C'C:\Users\dan\AppData\Local\mose
+[24;80Hey-test\s15\probe.exe' ctrlc 'C:\Users\dan\AppData\Local\mosey-test\s15\ctrlc-bin
+[24;80Hn.rep' 3[?2004l
+CTRLC-READY
+typed
+[?2004h
+[32mdan@dan-desktop:[33m~/AppData/Local/mosey-test/s15[m$[K[1Cecho MK5-exit-$?[?2004l
+MK5-exit-7[?2004h
+
+[32mdan@dan-desktop:[33m~/AppData/Local/mosey-test/s15[m$[K[1Cecho hist-one[?2004l
+hist-one[?2004h
+
+[32mdan@dan-desktop:[33m~/AppData/Local/mosey-test/s15[m$[K[1Cecho hist-one[?2004l
+hist-one[?2004h
+
+[32mdan@dan-desktop:[33m~/AppData/Local/mosey-test/s15[m$[K[1Cprintf '\e[?2004h'; read -r L; p
+[24;80Hprintf '\e[?2004l'; echo "GOT=[$L]" | od -c | head -3; echo MK6-$((1+1))[?2004l[?2004h
+[200~[201~pasted-text[?2004l
+0000000   G   O   T   =   [ 033   [   2   0   0   ~   p   a   s   t   e
+0000020   d   -   t   e   x   t 033   [   2   0   1   ~   ]  \n
+0000036
+MK6-2[?2004h
+
+[32mdan@dan-desktop:[33m~/AppData/Local/mosey-test/s15[m$[K[1Crm -f /tmp/.s15-vim.txt.swp; vim
+[24;80Hm -u NONE -N /tmp/s15-vim.txt[?2004l
+[?1049h[?25l[H[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K[?25h[22;0;0t[?1h=[?2004h[?1004h[?12h[?12l[22;2t[22;1t[2J[?25l[H[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K[80C[0%m[2;1H  
+[11X[25;1H"/tmp/s15-vim.txt" [New][94m[2;1H~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               [11;160H[?4m[m[94m
+~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               ~                                                                               [H[?25h[m[?25lhello vim[1m[25;1H-- INSERT --[22m[K[1;10H[?25h[?25l[25;1H[?25h[?25l[K[1;9H[?25h[?25l[?25h[?25l[8;30;100t[Hhello vim[K[94m
+~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   [m
+[K
+[K
+[K
+[K
+[K
+[K[1;9H[?25h[?25l[H[?25h[2J[?25lhello vim[K[94m
+~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   ~                                                                                                   [m
+[K[1;9H[?25h[?25l[30;1H  columns=100[K[87C
+  lines=30[90C
+[32mPress ENTER or type command to continue[?25h[?25l[m[1;9H[?25h[?2004l[23;2t[23;1t[?25l[30;1H"/tmp/s15-vim.txt" [New][unix] 1L, 10B written[K[54C[?2004l[?1l>
+[100C[?1049l[23;0;0t[Hy-test\s15\probe.exe' ctrlc 'C:\Users\dan\AppData\Local\mosey-test\s15\ctrlc-bin.rep' 3[K
+CTRLC-READY[K
+typed[K
+[K[32m
+dan@dan-desktop:[33m~/AppData/Local/mosey-test/s15[m$ echo MK5-exit-$?[K
+MK5-exit-7[K
+[K[32m
+dan@dan-desktop:[33m~/AppData/Local/mosey-test/s15[m$ echo hist-one[K
+hist-one[K
+[K[32m
+dan@dan-desktop:[33m~/AppData/Local/mosey-test/s15[m$ echo hist-one[K
+hist-one[K
+[K[32m
+dan@dan-desktop:[33m~/AppData/Local/mosey-test/s15[m$ printf '\e[?2004h'; read -r L; printf '\e[?2004l'; echo "GOT=[$L]" | od -c | head -3; echo MK6-$((1+1))[K
+pasted-text[K
+0000000   G   O   T   =   [ 033   [   2   0   0   ~   p   a   s   t   e[K
+0000020   d   -   t   e   x   t 033   [   2   0   1   ~   ]  \n[K
+0000036[K
+MK6-2[K
+[K[32m
+dan@dan-desktop:[33m~/AppData/Local/mosey-test/s15[m$ rm -f /tmp/.s15-vim.txt.swp; vim -u NONE -N /tmp/s15-vim.txt[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K[25;1H[?25h[?2004h[32m
+dan@dan-desktop:[33m~/AppData/Local/mosey-test/s15[m$ cat /tmp/s15-vim.txt; rm -f /tmp/s15-vim.txt; echo MK7-$((3+4))[?2004l
+hello vim
+MK7-7
+[?2004h
+[32mdan@dan-desktop:[33m~/AppData/Local/mosey-test/s15[m$[K[1Cseq 1 200 | less[?2004l
+[?1049h[?25l[H[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K[?25h[22;0;0t[?1h=1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29
+:30[K
+31
+32
+33
+34
+35
+36
+37
+38
+39
+40
+41
+42
+43
+44
+45
+46
+47
+48
+49
+50
+51
+52
+53
+54
+55
+56
+57
+58
+:[?1l>[K[?1049l[23;0;0t[?2004h[?25l[Htyped[K
+[K[32m
+dan@dan-desktop:[33m~/AppData/Local/mosey-test/s15[m$ echo MK5-exit-$?[K
+MK5-exit-7[K
+[K[32m
+dan@dan-desktop:[33m~/AppData/Local/mosey-test/s15[m$ echo hist-one[K
+hist-one[K
+[K[32m
+dan@dan-desktop:[33m~/AppData/Local/mosey-test/s15[m$ echo hist-one[K
+hist-one[K
+[K[32m
+dan@dan-desktop:[33m~/AppData/Local/mosey-test/s15[m$ printf '\e[?2004h'; read -r L; printf '\e[?2004l'; echo "GOT=[$L]" | od -c | head -3; echo MK6-$((1+1))[K
+pasted-text[K
+0000000   G   O   T   =   [ 033   [   2   0   0   ~   p   a   s   t   e[K
+0000020   d   -   t   e   x   t 033   [   2   0   1   ~   ]  \n[K
+0000036[K
+MK6-2[K
+[K[32m
+dan@dan-desktop:[33m~/AppData/Local/mosey-test/s15[m$ rm -f /tmp/.s15-vim.txt.swp; vim -u NONE -N /tmp/s15-vim.txt[K
+[K
+[K[32m
+dan@dan-desktop:[33m~/AppData/Local/mosey-test/s15[m$ cat /tmp/s15-vim.txt; rm -f /tmp/s15-vim.txt; echo MK7-$((3+4))[K
+hello vim[K
+MK7-7[K
+[K[32m
+dan@dan-desktop:[33m~/AppData/Local/mosey-test/s15[m$ seq 1 200 | less[K
+[K[?25h
+[32mdan@dan-desktop:[33m~/AppData/Local/mosey-test/s15[m$[K[1Cecho MK8-$((4+4))[?2004l
+MK8-8[?2004h
+
+[32mdan@dan-desktop:[33m~/AppData/Local/mosey-test/s15[m$[K[1Cssh -V; ssh -F /dev/null -o UserKnownHostsFile=/dev/
+[29;100H/null -o StrictHostKeyChecking=no -o PubkeyAuthentication=no -o PreferredAuthentications=keyboard-int
+[29;100Hteractive,password nosuchuser@127.0.0.1[?2004l
+OpenSSH_9.5p1, OpenSSL 3.1.4 24 Oct 2023
+Warning: Permanently added '127.0.0.1' (RSA) to the list of known hosts.
+nosuchuser@127.0.0.1's password: 
+[?2004h
+
+[32mdan@dan-desktop:[33m~/AppData/Local/mosey-test/s15[m$[K[1Cecho MK9-$((4+5))[?2004l
+MK9-9[?2004h
+
+[32mdan@dan-desktop:[33m~/AppData/Local/mosey-test/s15[m$[K[1Cexit 42[?2004l
+logout
+[?25l[H[?25h[2J[3J[?25l[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K[H[?25h[?9001l[?1004l

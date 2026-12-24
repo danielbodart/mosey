@@ -1,0 +1,56 @@
+    0.0ms off=0 created 80x25 flags=0x0
+    3.5ms off=0 started pid=16972 "C:\\Users\\dan\\scoop\\apps\\git\\current\\usr\\bin\\bash.exe --login -i"
+ 3004.0ms off=175 send "echo T=$TERM C=$COLORTERM S=$MSYSTEM M=$MSYS; tty; [ -t 0 ] && echo IS-A-TTY; stty size; locale; echo MK1-$((40+2))\r"
+ 3128.3ms off=634 saw "MK1-42"
+ 3128.3ms off=634 send "stty -a | head -3; uname -a; pwd; echo MK2-$((40+2))\r"
+ 3234.3ms off=1038 saw "MK2-42"
+ 3234.3ms off=1038 send "'C:\\Users\\dan\\AppData\\Local\\mosey-test\\s15\\probe.exe' env 'C:\\Users\\dan\\AppData\\Local\\mosey-test\\s15\\env-usr.rep'\r"
+ 3444.3ms off=1269 saw "ENV-DONE"
+ 3444.3ms off=1269 send "sleep 30\r"
+ 4244.5ms off=1352 send "\x03"
+ 4745.3ms off=1429 send "echo MK3-after-sleep-$?\r"
+ 4765.6ms off=1491 saw "MK3-after-sleep-130"
+ 4765.6ms off=1491 send "ping -t 127.0.0.1\r"
+ 4812.3ms off=1677 saw "Reply from"
+ 6012.9ms off=1727 send "\x03"
+ 7013.7ms off=2003 send "echo MK4-after-ping-$?\r"
+ 7033.9ms off=2131 saw "MK4-after-ping"
+ 7033.9ms off=2131 send "'C:\\Users\\dan\\AppData\\Local\\mosey-test\\s15\\probe.exe' ctrlc 'C:\\Users\\dan\\AppData\\Local\\mosey-test\\s15\\ctrlc-usr.rep' 3\r"
+ 7098.8ms off=2295 saw "CTRLC-READY"
+ 7098.8ms off=2295 send "\x03"
+ 7599.0ms off=2295 send "typed\r"
+11099.3ms off=2378 send "echo MK5-exit-$?\r"
+11119.6ms off=2424 saw "MK5-exit"
+11119.6ms off=2424 send "echo hist-one\r"
+11420.1ms off=2601 send "\x1b[A\r"
+11924.7ms off=2710 send "printf '\\e[?2004h'; read -r L; printf '\\e[?2004l'; echo \"GOT=[$L]\" | od -c | head -3; echo MK6-$((1+1))\r"
+12425.3ms off=2842 send "\x1b[200~pasted-text\x1b[201~\r"
+12509.4ms off=3105 saw "MK6-2"
+12509.4ms off=3105 send "rm -f /tmp/.s15-vim.txt.swp; vim -u NONE -N /tmp/s15-vim.txt\r"
+15009.8ms off=5302 MARK vim-open
+15009.8ms off=5302 send "ihello vim"
+15310.0ms off=5361 send "\x1b"
+16810.3ms off=5413 MARK vim-after-esc
+16810.3ms off=5413 resize 100x30 err=<nil>
+17610.6ms off=10661 MARK vim-resized
+17610.6ms off=10661 send ":set columns? lines?\r"
+18410.9ms off=10764 MARK vim-size
+18410.9ms off=10764 send ":wq\r"
+19411.4ms off=11933 send "cat /tmp/s15-vim.txt; rm -f /tmp/s15-vim.txt; echo MK7-$((3+4))\r"
+19496.6ms off=12032 saw "MK7-7"
+19496.6ms off=12032 send "seq 1 200 | less\r"
+20997.4ms off=12421 MARK less-open
+20997.4ms off=12421 send " "
+21497.7ms off=12542 MARK less-page2
+21497.7ms off=12542 send "q"
+21997.9ms off=13707 send "echo MK8-$((4+4))\r"
+22018.3ms off=13749 saw "MK8-8"
+22018.3ms off=13749 send "ssh -V; ssh -F /dev/null -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no -o PubkeyAuthentication=no -o PreferredAuthentications=keyboard-interactive,password nosuchuser@127.0.0.1\r"
+26019.0ms off=14190 MARK ssh-prompt
+26019.0ms off=14190 send "\x03"
+26819.3ms off=14269 send "echo MK9-$((4+5))\r"
+26840.1ms off=14311 saw "MK9-9"
+26840.1ms off=14311 send "exit 42\r"
+26920.7ms off=14590 shell exited code=42 (0x2a)
+26920.7ms off=14590 exit-check exited=true code=42
+26922.0ms off=14606 output read ended: EOF

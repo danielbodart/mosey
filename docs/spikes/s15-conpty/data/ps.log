@@ -1,0 +1,27 @@
+    0.0ms off=0 created 80x25 flags=0x0
+    9.1ms off=0 started pid=10652 "powershell.exe -NoLogo"
+ 3011.1ms off=161 send "$PSVersionTable.PSVersion.ToString(); [Console]::OutputEncoding.WebName; \"T=$env:TERM C=$env:COLORTERM\"; 'MK1'+'-DONE'\r"
+ 3052.1ms off=488 saw "MK1-DONE"
+ 3052.1ms off=488 send "C:\\Users\\dan\\AppData\\Local\\mosey-test\\s15\\probe.exe env env-ps.rep\r"
+ 3217.0ms off=579 saw "ENV-DONE"
+ 3217.0ms off=579 send "ping -t 127.0.0.1\r"
+ 3257.6ms off=802 saw "Reply from"
+ 4457.8ms off=851 send "\x03"
+ 5458.4ms off=1097 send "'MK2'+'-after-ping'+$LASTEXITCODE\r"
+ 5479.0ms off=1255 saw "MK2-after-ping"
+ 5479.0ms off=1255 send "Start-Sleep 30\r"
+ 6479.6ms off=1281 send "\x03"
+ 7279.9ms off=1330 send "'MK3'+'-after-sleep'\r"
+ 7300.2ms off=1408 saw "MK3-after-sleep"
+ 7300.2ms off=1408 send "echo hist-one\r"
+ 7800.5ms off=1585 send "\x1b[A"
+ 8300.7ms off=1620 send "\r"
+ 8800.9ms off=1684 send "Write-Host -ForegroundColor Red RED; Write-Host \"`e[38;2;1;2;3mTRUE`e[0m\"; 'MK4'+'-col'\r"
+ 8843.0ms off=2013 saw "MK4-col"
+ 8843.0ms off=2013 resize 100x30 err=<nil>
+ 9143.3ms off=3242 send "$Host.UI.RawUI.WindowSize.Width; 'MK5'+'-w'\r"
+ 9163.8ms off=3435 saw "MK5-w"
+ 9163.8ms off=3435 send "exit 42\r"
+ 9192.3ms off=3454 exit-check exited=true code=42
+ 9192.3ms off=3454 shell exited code=42 (0x2a)
+ 9193.0ms off=3473 output read ended: EOF

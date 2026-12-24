@@ -1,0 +1,8 @@
+    0.0ms off=0 created 80x25 flags=0x0
+    6.5ms off=0 started pid=13124 "C:\\Users\\dan\\scoop\\apps\\git\\current\\usr\\bin\\bash.exe --login -i"
+ 3007.2ms off=175 send "echo S=$MSYSTEM; type -p git; cat /c/Users/dan/AppData/Local/mosey-test/s15/utf8.txt; echo é漢😀; echo MK-$((2+2))\r"
+ 3094.1ms off=453 saw "MK-4"
+ 3094.1ms off=453 send "exit 3\r"
+ 3155.2ms off=638 exit-check exited=true code=3
+ 3155.8ms off=638 shell exited code=3 (0x3)
+ 3156.3ms off=654 output read ended: EOF

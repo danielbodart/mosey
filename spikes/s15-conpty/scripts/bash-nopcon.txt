@@ -1,0 +1,74 @@
+sleep 3000
+send "echo T=$TERM C=$COLORTERM S=$MSYSTEM M=$MSYS; tty; [ -t 0 ] && echo IS-A-TTY; stty size; locale; echo MK1-$((40+2))\r"
+wait "MK1-42" 15000
+send "stty -a | head -3; uname -a; pwd; echo MK2-$((40+2))\r"
+wait "MK2-42"
+send "'C:\\Users\\dan\\AppData\\Local\\mosey-test\\s15\\probe.exe' env 'C:\\Users\\dan\\AppData\\Local\\mosey-test\\s15\\env-nopcon.rep'\r"
+wait "ENV-DONE"
+send "sleep 30\r"
+sleep 800
+send "\x03"
+sleep 500
+send "echo MK3-after-sleep-$?\r"
+wait "MK3-after-sleep-130"
+send "ping -t 127.0.0.1\r"
+wait "Reply from"
+sleep 1200
+send "\x03"
+sleep 1000
+send "echo MK4-after-ping-$?\r"
+wait "MK4-after-ping"
+send "'C:\\Users\\dan\\AppData\\Local\\mosey-test\\s15\\probe.exe' ctrlc 'C:\\Users\\dan\\AppData\\Local\\mosey-test\\s15\\ctrlc-nopcon.rep' 3\r"
+wait "CTRLC-READY"
+send "\x03"
+sleep 500
+send "typed\r"
+sleep 3500
+send "echo MK5-exit-$?\r"
+wait "MK5-exit"
+send "echo hist-one\r"
+sleep 300
+send "\x1b[A\r"
+sleep 500
+send "printf '\\e[?2004h'; read -r L; printf '\\e[?2004l'; echo \"GOT=[$L]\" | od -c | head -3; echo MK6-$((1+1))\r"
+sleep 500
+send "\x1b[200~pasted-text\x1b[201~\r"
+wait "MK6-2"
+send "rm -f /tmp/.s15-vim.txt.swp; vim -u NONE -N /tmp/s15-vim.txt\r"
+sleep 2500
+mark vim-open
+send "ihello vim"
+sleep 300
+send "\x1b"
+sleep 1500
+mark vim-after-esc
+resize 100 30
+sleep 800
+mark vim-resized
+send ":set columns? lines?\r"
+sleep 800
+mark vim-size
+send ":wq\r"
+sleep 1000
+send "cat /tmp/s15-vim.txt; rm -f /tmp/s15-vim.txt; echo MK7-$((3+4))\r"
+wait "MK7-7"
+send "seq 1 200 | less\r"
+sleep 1500
+mark less-open
+send " "
+sleep 500
+mark less-page2
+send "q"
+sleep 500
+send "echo MK8-$((4+4))\r"
+wait "MK8-8"
+send "ssh -V; ssh -F /dev/null -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no -o PubkeyAuthentication=no -o PreferredAuthentications=keyboard-interactive,password nosuchuser@127.0.0.1\r"
+sleep 4000
+mark ssh-prompt
+send "\x03"
+sleep 800
+send "echo MK9-$((4+5))\r"
+wait "MK9-9"
+send "exit 42\r"
+exit 5000
+

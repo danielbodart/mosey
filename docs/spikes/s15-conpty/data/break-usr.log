@@ -1,0 +1,10 @@
+    0.0ms off=0 created 80x25 flags=0x0
+    5.9ms off=0 started pid=21864 "C:\\Users\\dan\\scoop\\apps\\git\\current\\usr\\bin\\bash.exe --login -i"
+ 3007.1ms off=175 send "sleep 30\r"
+ 3807.3ms off=193 MARK break-to-sleep
+ 3807.3ms off=193 send "\x1b[3;70;0;1;8;1_"
+ 5307.5ms off=266 send "echo MK1-after-break-$?\r"
+ 9811.3ms off=405 exit-check exited=false code=0
+ 9811.3ms off=405 shell still running at script end: terminating it
+ 9813.8ms off=405 shell exited code=9 (0x9)
+ 9815.2ms off=421 output read ended: EOF

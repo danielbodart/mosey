@@ -1,0 +1,10 @@
+    0.0ms off=0 created 80x25 flags=0x0
+    7.2ms off=0 started pid=9888 "cmd.exe"
+ 1507.5ms off=270 send "echo A-é漢😀\r"
+ 2008.1ms off=359 send "type C:\\Users\\dan\\AppData\\Local\\mosey-test\\s15\\utf8.txt\r"
+ 2508.4ms off=509 send "chcp 65001\r"
+ 3009.1ms off=713 send "type C:\\Users\\dan\\AppData\\Local\\mosey-test\\s15\\utf8.txt\r"
+ 3509.2ms off=849 send "exit 0\r"
+ 3511.4ms off=857 exit-check exited=true code=0
+ 3511.4ms off=857 shell exited code=0 (0x0)
+ 3512.8ms off=905 output read ended: EOF

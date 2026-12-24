@@ -1,0 +1,9 @@
+    0.0ms off=0 created 80x25 flags=0x0
+    7.3ms off=0 started pid=6064 "C:\\Users\\dan\\scoop\\apps\\git\\current\\bin\\bash.exe --login -i"
+ 3008.3ms off=171 send "sleep 30\r"
+ 3808.7ms off=189 MARK break-to-sleep
+ 3808.7ms off=189 send "\x1b[3;70;0;1;8;1_"
+ 3810.6ms off=191 shell exited code=3221225786 (0xc000013a)
+ 5309.6ms off=262 send "echo MK1-after-break-$?\r"
+ 6810.1ms off=401 exit-check exited=true code=3221225786
+ 6812.3ms off=417 output read ended: EOF

@@ -1,0 +1,12 @@
+   28.0ms holder: SHELL 23356
+   33.0ms holder: HANDLES 440 444
+   62.7ms I/O through duplicated handles works: true
+   66.5ms holder: RESIZED <nil>
+  871.5ms after the holder's resize, mode con says 101 columns: true
+  878.0ms holder: HOLDER-EXITING
+  882.3ms output read ended: EOF
+ 1882.6ms holder exited; shell alive: false
+ 6988.5ms I/O after the holder exited works: false
+ 8993.4ms 10s check start; shell alive: false
+16998.8ms shell alive 10s after holder exit: false
+18004.2ms after exit 5: shell alive false

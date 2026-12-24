@@ -1,0 +1,16 @@
+    0.6ms modes: input mode 0xe7 (err <nil>), output mode 0x7 (err <nil>)
+    5.3ms console CP 850, output CP 850, ACP 1252
+    7.4ms screen buffer {Size:{X:80 Y:25} CursorPosition:{X:0 Y:24} Attributes:7 Window:{Left:0 Top:0 Right:79 Bottom:24} MaximumWindowSize:{X:80 Y:25}} err <nil>
+    9.5ms GetConsoleWindow 0x1a00040
+   11.1ms cwd C:\Users\dan\AppData\Local\mosey-test\s15
+   17.6ms ppid 8884
+   47.1ms env HOME=C:\Users\dan
+   58.6ms env LANG=en_GB.UTF-8
+   66.8ms env MSYS=disable_pcon
+   68.3ms env MSYSTEM=MSYS
+  106.9ms env PROMPT=$P$G
+  115.0ms env PWD=C:/Users/dan/AppData/Local/mosey-test/s15
+  122.9ms env SHELL=C:\Users\dan\scoop\apps\git\2.43.0\usr\bin\bash.exe
+  125.2ms env SHLVL=1
+  149.9ms env TERM=xterm-256color
+(other variables left out: they are the user's machine, not ConPTY)

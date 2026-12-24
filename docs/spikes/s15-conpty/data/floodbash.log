@@ -1,0 +1,8 @@
+    0.0ms off=0 created 80x25 flags=0x0
+    6.8ms off=0 started pid=13760 "C:\\Users\\dan\\scoop\\apps\\git\\current\\usr\\bin\\bash.exe --login -i"
+ 3008.7ms off=175 send "seq -f 'line %g' 1 200000; echo DONE-$((1+1))\r"
+14563.5ms off=2489209 saw "DONE-2"
+14563.5ms off=2489209 send "exit 0\r"
+14631.8ms off=2489394 exit-check exited=true code=0
+14632.6ms off=2489394 shell exited code=0 (0x0)
+14633.1ms off=2489410 output read ended: EOF

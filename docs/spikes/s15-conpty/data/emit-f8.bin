@@ -1,0 +1,65 @@
+[?9001h[?1004h[?25l[2J[m[H<<S1-colour16>>[31mred [92mbrgreen [39m[44mbluebg
+]0;C:\Users\dan\AppData\Local\mosey-test\s15\probe.exe[?25h[m<<S1-colour256>>[38;5;196mc196 [38;5;123mc123 [39m[48;5;22mbg22
+[m<<S1-truecolor>>[38;2;10;20;30mrgb10-20-30 [39m[48;2;200;100;50mbg200-100-50[m [38;2;255;128;1mfg255-128-1
+[m<<S1-attrs>>[1mbold[22m [2mdim[22m [3mitalic[23m [4munder[24m [4:3mcurly[24m [21mdblund[24m [4mulcolour[24m [5mblink[25m [7minverse[27m [8mhidden[28m [9mstrike[29m [53moverline
+[55m[5 q[?25l<<S2-cursor>> back  hidden[12;30HAT12-30[7;1H[?25h<<S3-title>>
+]0;title-two<<S4-osc8>>]8;id=u-x1%1702087803650976532;https://example.com/a\link-text]8;;\ after
+]52;c;aGVsbG8=<<S5-osc52>>
+]7;file://host/C:/Users/dan\<<S6-osc7>>
+<<S6-osc133>>]133;Aprompt> ]133;Bcmd]133;C
+out]133;D;0
+]9;9;C:\Users\dan\<<S6-osc9-9>>
+]9;4;1;50\<<S6-osc9-4>>
+[?2026h[?2026l<<S7-sync>>inside-sync
+[?2004h[?1000h[?1002h[?1006h[?1004h[>1u[>4;2m[?1h<<S8-modes>> modes-on
+<<S9-wide>>漢字|😀|👍🏽|é|🇬🇧|end
+<<S10-long>>012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789|LONGEND
+<<S11-alt>>
+[?1049h[2J[?25l[HALT-SCREEN-CONTENT[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K[1;19H[?25h[?1049l[?25l[H<<S1-colour16>>[31mred [92mbrgreen [39m[44mbluebg[m[K
+<<S1-colour256>>[38;5;196mc196 [38;5;123mc123 [39m[48;5;22mbg22[m[K
+<<S1-truecolor>>[38;2;10;20;30mrgb10-20-30 [39m[48;2;200;100;50mbg200-100-50[m [38;2;255;128;1mfg255-128-1[K[m
+<<S1-attrs>>[1mbold[22m [2mdim[22m [3mitalic[23m [4munder[24m [4:3mcurly[24m [21mdblund[24m [4mulcolour[24m [5mblink[25m [7minverse[27m [8mhidden[28m [9mstrike[29m [53moverline[55m[K
+<<S2-cursor>> back  hidden[K
+<<S3-title>>[K
+<<S4-osc8>>]8;id=u-x1%1702087803650976532;https://example.com/a\link-text]8;;\ after[K
+<<S5-osc52>>[K
+<<S6-osc7>>[K
+<<S6-osc133>>prompt> cmd[K
+out                          AT12-30[K
+<<S6-osc9-9>>[K
+<<S6-osc9-4>>[K
+<<S7-sync>>inside-sync[K
+<<S8-modes>> modes-on[K
+<<S9-wide>>漢字|😀|👍🏽|é|🇬🇧|end[K
+<<S10-long>>012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789|LONGEND
+<<S11-alt>>[K
+[K
+[K
+[K[23;1H[?25h<<S11-after-alt>>back-on-main
+<<S12-queries>>
+[>0q[?u[14t<<END>>
+[?9001l[?1004l

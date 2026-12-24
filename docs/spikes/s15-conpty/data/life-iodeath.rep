@@ -1,0 +1,3 @@
+   27.5ms holder: SHELL 27200
+   32.3ms holder: HANDLES 404 392
+   37.3ms I/O process read 16 bytes; now it exits without closing anything

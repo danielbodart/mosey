@@ -1,0 +1,19 @@
+    0.0ms off=0 created 80x25 flags=0x8
+    5.4ms off=0 started pid=27104 "C:\\Users\\dan\\AppData\\Local\\mosey-test\\s15\\probe.exe emit emit-f8.rep 6"
+ 8582.2ms off=2896 query-from-conpty "\x1b[?u"
+ 9288.8ms off=2901 query-from-conpty "\x1b[14t"
+11421.3ms off=2910 saw "<<END>>"
+11421.3ms off=2910 MARK input
+11421.3ms off=2910 send "abc"
+11621.9ms off=2910 send "\x1b[A\x1b[B\x1b[1;5C"
+11822.7ms off=2910 send "\x1b[200~pasted\r\ntext\x1b[201~"
+12023.6ms off=2910 send "\x03"
+12226.2ms off=2910 send "\x1b[<0;10;5M\x1b[<0;10;5m"
+12428.1ms off=2910 send "\x1b[I\x1b[O"
+12629.1ms off=2910 send "\x1b[3;1;3;1;8;1_"
+12636.1ms off=2910 shell exited code=3221225786 (0xc000013a)
+12830.7ms off=2910 send "\x1b[65;30;97;1;0;1_\x1b[65;30;97;0;0;1_"
+13034.9ms off=2910 send "\x1b[97;1u"
+13235.5ms off=2910 send "é漢😀"
+16235.7ms off=2910 exit-check exited=true code=3221225786
+16238.0ms off=2926 output read ended: EOF

@@ -1,0 +1,9 @@
+sleep 3000
+send "sleep 30\r"
+sleep 800
+mark break-to-sleep
+send "\x1b[3;70;0;1;8;1_"
+sleep 1500
+send "echo MK1-after-break-$?\r"
+sleep 1500
+exit 3000

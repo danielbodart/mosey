@@ -1,0 +1,32 @@
+sleep 3000
+send "$PSVersionTable.PSVersion.ToString(); [Console]::OutputEncoding.WebName; \"T=$env:TERM C=$env:COLORTERM\"; 'MK1'+'-DONE'\r"
+wait "MK1-DONE" 15000
+send "C:\\Users\\dan\\AppData\\Local\\mosey-test\\s15\\probe.exe env env-ps.rep\r"
+wait "ENV-DONE"
+send "ping -t 127.0.0.1\r"
+wait "Reply from"
+sleep 1200
+send "\x03"
+sleep 1000
+send "'MK2'+'-after-ping'+$LASTEXITCODE\r"
+wait "MK2-after-ping"
+send "Start-Sleep 30\r"
+sleep 1000
+send "\x03"
+sleep 800
+send "'MK3'+'-after-sleep'\r"
+wait "MK3-after-sleep"
+send "echo hist-one\r"
+sleep 500
+send "\x1b[A"
+sleep 500
+send "\r"
+sleep 500
+send "Write-Host -ForegroundColor Red RED; Write-Host \"`e[38;2;1;2;3mTRUE`e[0m\"; 'MK4'+'-col'\r"
+wait "MK4-col"
+resize 100 30
+sleep 300
+send "$Host.UI.RawUI.WindowSize.Width; 'MK5'+'-w'\r"
+wait "MK5-w"
+send "exit 42\r"
+exit 5000

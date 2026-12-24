@@ -1,0 +1,35 @@
+sleep 1500
+send "echo MK1-%COMSPEC%\r"
+wait "MK1-C:"
+send "chcp & set TERM & set COLORTERM & cd & echo MK2-DONE\r"
+wait "MK2-DONE"
+wait "MK2-DONE"
+send "C:\\Users\\dan\\AppData\\Local\\mosey-test\\s15\\probe.exe env C:\\Users\\dan\\AppData\\Local\\mosey-test\\s15\\env-cmd.rep\r"
+wait "ENV-DONE"
+send "ping -t 127.0.0.1\r"
+wait "Reply from"
+sleep 1200
+mark ctrl-c to ping
+send "\x03"
+sleep 1000
+send "echo MK3-after-ping-%errorlevel%\r"
+wait "MK3-after-ping-"
+wait "MK3-after-ping-"
+send "C:\\Users\\dan\\AppData\\Local\\mosey-test\\s15\\probe.exe ctrlc C:\\Users\\dan\\AppData\\Local\\mosey-test\\s15\\ctrlc-cmd.rep 3\r"
+wait "CTRLC-READY"
+send "\x03"
+sleep 500
+send "typed\r"
+sleep 500
+send "\x1b[3;70;0;1;8;1_"
+sleep 3500
+send "echo MK4-exit-%errorlevel%\r"
+wait "MK4-exit-"
+wait "MK4-exit-"
+resize 120 40
+sleep 500
+send "mode con\r"
+wait "Columns"
+sleep 500
+send "exit 42\r"
+exit 5000

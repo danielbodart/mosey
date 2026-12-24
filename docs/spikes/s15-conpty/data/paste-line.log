@@ -1,0 +1,7 @@
+    0.0ms off=0 created 80x25 flags=0x0
+    4.6ms off=0 started pid=11520 "C:\\Users\\dan\\AppData\\Local\\mosey-test\\s15\\probe.exe ctrlc C:\\Users\\dan\\AppData\\Local\\mosey-test\\s15\\paste-line.rep 2"
+   45.8ms off=107 saw "CTRLC-READY"
+   45.8ms off=107 send "\x1b[200~pasted-text\x1b[201~\r"
+ 2036.4ms off=120 exit-check exited=true code=7
+ 2036.4ms off=120 shell exited code=7 (0x7)
+ 2037.3ms off=136 output read ended: EOF

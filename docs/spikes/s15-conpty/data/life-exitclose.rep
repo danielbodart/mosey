@@ -1,0 +1,4 @@
+   28.4ms holder: SHELL 9852
+ 1527.6ms holder: HOLDER-CLOSED
+ 1532.4ms shell 9852 is gone 0ms after the holder's message
+ 4532.5ms holder exited: exit status 0; shell alive now: false

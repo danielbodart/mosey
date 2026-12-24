@@ -1,0 +1,3 @@
+   34.5ms holder: SHELL 10132
+10046.1ms holder: SHELL-BLOCKED 10s without a reader
+11721.9ms holder: SHELL-EXITED-AFTER-READ true

@@ -1,0 +1,5 @@
+sleep 3000
+send "echo S=$MSYSTEM; type -p git; cat /c/Users/dan/AppData/Local/mosey-test/s15/utf8.txt; echo é漢😀; echo MK-$((2+2))\r"
+wait "MK-4"
+send "exit 3\r"
+exit 3000

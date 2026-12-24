@@ -1,0 +1,24 @@
+    0.0ms off=0 created 80x25 flags=0x1
+    4.7ms off=0 started pid=11572 "C:\\Users\\dan\\AppData\\Local\\mosey-test\\s15\\probe.exe emit emit-ans.rep 2"
+   11.7ms off=4 query-from-conpty "\x1b[6n"
+   11.7ms off=4 answered "\x1b[1;1R"
+ 5759.7ms off=2883 query-from-conpty "\x1b[>0q"
+ 8579.8ms off=2887 query-from-conpty "\x1b[?u"
+ 8579.8ms off=2887 answered "\x1b[?0u"
+ 9284.7ms off=2892 query-from-conpty "\x1b[14t"
+ 9284.7ms off=2892 answered "\x1b[4;500;800t"
+11402.9ms off=2901 saw "<<END>>"
+11402.9ms off=2901 MARK input
+11402.9ms off=2901 send "abc"
+11603.3ms off=2901 send "\x1b[A\x1b[B\x1b[1;5C"
+11803.7ms off=2901 send "\x1b[200~pasted\r\ntext\x1b[201~"
+12004.2ms off=2901 send "\x03"
+12204.5ms off=2901 send "\x1b[<0;10;5M\x1b[<0;10;5m"
+12405.6ms off=2901 send "\x1b[I\x1b[O"
+12606.3ms off=2901 send "\x1b[65;30;97;1;0;1_\x1b[65;30;97;0;0;1_"
+12806.6ms off=2901 send "\x1b[97;1u"
+13007.1ms off=2901 send "é漢😀"
+13308.2ms off=2901 send "\x1b[3;70;0;1;8;1_"
+13311.8ms off=2901 shell exited code=3221225786 (0xc000013a)
+15308.4ms off=2901 exit-check exited=true code=3221225786
+15310.6ms off=2917 output read ended: EOF

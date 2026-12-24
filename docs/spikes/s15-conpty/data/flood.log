@@ -1,0 +1,8 @@
+    0.0ms off=0 created 80x25 flags=0x0
+    7.6ms off=0 started pid=26920 "cmd.exe"
+ 1507.9ms off=270 send "for /L %i in (1,1,20000) do @echo line %i\r"
+ 6081.8ms off=1541190 saw "line 20000"
+ 6582.1ms off=1541233 send "exit 0\r"
+ 6584.3ms off=1541241 exit-check exited=true code=0
+ 6584.3ms off=1541241 shell exited code=0 (0x0)
+ 6586.5ms off=1541289 output read ended: EOF

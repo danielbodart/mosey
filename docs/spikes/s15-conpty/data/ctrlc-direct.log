@@ -1,0 +1,11 @@
+    0.0ms off=0 created 80x25 flags=0x0
+    4.7ms off=0 started pid=9004 "C:\\Users\\dan\\AppData\\Local\\mosey-test\\s15\\probe.exe ctrlc ctrlc-direct.rep 5"
+   45.5ms off=107 saw "CTRLC-READY"
+   45.5ms off=107 send "\x03"
+  545.9ms off=107 send "hello\r"
+ 1046.5ms off=107 send "\x1b[3;70;0;1;8;1_"
+ 1546.8ms off=107 ClosePseudoConsole begin
+ 1546.8ms off=107 ClosePseudoConsole returned
+ 1753.4ms off=123 shell exited code=3221225786 (0xc000013a)
+ 1753.9ms off=123 output read ended: EOF
+ 3047.4ms off=123 exit-check exited=true code=3221225786

@@ -1,0 +1,4 @@
+wait "CTRLC-READY"
+send "\x1b[200~pasted-text\x1b[201~\r"
+sleep 800
+exit 3000

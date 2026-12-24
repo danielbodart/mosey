@@ -1,0 +1,6 @@
+sleep 1500
+send "for /L %i in (1,1,20000) do @echo line %i\r"
+wait "line 20000" 60000
+sleep 500
+send "exit 0\r"
+exit 3000

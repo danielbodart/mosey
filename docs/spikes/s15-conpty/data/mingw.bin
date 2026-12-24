@@ -1,0 +1,33 @@
+[?9001h[?1004h[?2004h[?25l[2J[m[H]0;C:\Users\dan\scoop\apps\git\current\usr\bin\bash.exe[?25h[32m
+dan@dan-desktop:[33m~/AppData/Local/mosey-test/s15[m$ ]0;Bashecho S=$MSYSTEM; type -p git; cat /c/Users/dan/AppData/Local/mosey-test/s15/utf8.txt; echo é漢�; echo MK-$((2+2))[?2004l
+S=MINGW64
+/mingw64/bin/git
+héllo 漢字 😀
+[?2004h[?25lé漢�
+MK-4[32m[11;1Hdan@dan-desktop:[33m~/AppData/Local/mosey-test/s15[m$ [?25h[?2004lexit 3
+logout
+[?25l[H[?25h[2J[3J[?25l[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K[H[?25h[?9001l[?1004l

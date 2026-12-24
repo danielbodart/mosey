@@ -1,0 +1,65 @@
+[?9001h[?1004h[?25l[2J[m[H]0;Administrator: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe[?25hPS C:\Users\dan\AppData\Local\mosey-test\s15> [?25l[1;45H> [92m$PSVersionTable[37m.[97mPSVersion[37m.[97mToString[37m(); [Console]::[97mOutputEncoding[37m.[97mWebName[37m; [36m"T=[92m$env:TERM [36mC=[92m$env:COLORTERM[36m"[37m; [36m'MK1'[90m+[36m'-DONE'
+[?25h[m5.1.26100.10248
+ibm850
+T= C=
+MK1-DONE
+PS C:\Users\dan\AppData\Local\mosey-test\s15> [93mC:\Users\dan\AppData\Local\mosey-test\s15\probe.exe [37menv env-ps.rep
+[mENV-DONE
+PS C:\Users\dan\AppData\Local\mosey-test\s15> [93mping [90m-t [97m1[?25l[m[93m[11;47Hping [90m-t [37m127.0.0.1
+[?25h[m
+Pinging 127.0.0.1 with 32 bytes of data:
+Reply from 127.0.0.1: bytes=32 time<1ms TTL=128
+Reply from 127.0.0.1: bytes=32 time<1ms TTL=128
+
+Ping statistics for 127.0.0.1:
+    Packets: Sent = 2, Received = 2, Lost = 0 (0% loss),
+Approximate round trip times in milli-seconds:
+    Minimum = 0ms, Maximum = 0ms, Average = 0ms
+Control-C
+PS C:\Users\dan\AppData\Local\mosey-test\s15> [?25l[22;45H> [36m'MK2'[90m+[36m'-after-ping'[90m+[92m$LASTEXITCODE[m
+MK2-after-ping-1073741510
+PS C:\Users\dan\AppData\Local\mosey-test\s15> [?25h[93mStart-Sleep [97m30
+[mPS C:\Users\dan\AppData\Local\mosey-test\s15> [?25l[25;45H> [36m'MK3'[90m+[36m'-after-sleep'[?25h[m
+MK3-after-sleep
+PS C:\Users\dan\AppData\Local\mosey-test\s15> [93mecho [37mhi[K[?25l[m[93m[25;47Hecho [37mhist-one[?25h[m
+hist-one
+PS C:\Users\dan\AppData\Local\mosey-test\s15>[1C[?25l[93mecho [37mhist-one[?25h[m
+hist-one
+PS C:\Users\dan\AppData\Local\mosey-test\s15>[1C[?25l[91m[25;45H> [93mWrite-Host [90m-ForegroundColor [37mRed RE[m
+[24;45H> [93mWrite-Host [90m-ForegroundColor [37mRed RED; [93mWrite-Host [36m"`e[38;2;1;2;3mTRUE`e[0m"[37m; [36m'MK4'[90m+[36m'-col'[K[?25h[m
+[38;5;9mRED[m
+e[38;2;1;2;3mTRUEe[0m
+MK4-col
+PS C:\Users\dan\AppData\Local\mosey-test\s15>[1C[?25l[8;30;100t[H[K
+Pinging 127.0.0.1 with 32 bytes of data:[K
+Reply from 127.0.0.1: bytes=32 time<1ms TTL=128[K
+Reply from 127.0.0.1: bytes=32 time<1ms TTL=128[K
+[K
+Ping statistics for 127.0.0.1:[K
+    Packets: Sent = 2, Received = 2, Lost = 0 (0% loss),[K
+Approximate round trip times in milli-seconds:[K
+    Minimum = 0ms, Maximum = 0ms, Average = 0ms[K
+Control-C[K
+PS C:\Users\dan\AppData\Local\mosey-test\s15> [36m'MK2'[90m+[36m'-after-ping'[90m+[92m$LASTEXITCODE[K[m
+MK2-after-ping-1073741510[K
+PS C:\Users\dan\AppData\Local\mosey-test\s15> [93mStart-Sleep [97m30[K[m
+PS C:\Users\dan\AppData\Local\mosey-test\s15> [36m'MK3'[90m+[36m'-after-sleep'[K[m
+MK3-after-sleep[K
+PS C:\Users\dan\AppData\Local\mosey-test\s15> [93mecho [37mhist-one[K[m
+hist-one[K
+PS C:\Users\dan\AppData\Local\mosey-test\s15> [93mecho [37mhist-one[K[m
+hist-one[K
+PS C:\Users\dan\AppData\Local\mosey-test\s15> [93mWrite-Host [90m-ForegroundColor [37mRed RED; [93mWrite-Host [36m"`e[38;2;1;2;3mTRUE`e[0m"[37m; [36m'MK4'[90m+[36m'-col'[K[38;5;9m
+RED[K[m
+e[38;2;1;2;3mTRUEe[0m[K
+MK4-col[K
+PS C:\Users\dan\AppData\Local\mosey-test\s15>[K
+[K
+[K
+[K
+[K
+[K[25;47H[?25h[?25l[25;45H> [92m$Host[37m.[97mUI[37m.[97mRawUI[37m.[97mWindowSize[37m.[97mWidth[37m; [36m'MK5'[90m+[36m'-w'[m
+100
+MK5-w
+PS C:\Users\dan\AppData\Local\mosey-test\s15> [?25h[92mexit [97m42
+[?9001l[?1004l[m

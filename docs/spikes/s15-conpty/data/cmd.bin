@@ -1,0 +1,81 @@
+[?9001h[?1004h[?25l[2J[m[HMicrosoft Windows [Version 10.0.26300.10251]]0;C:\WINDOWS\SYSTEM32\cmd.exe[?25h[?25l
+(c) Microsoft Corporation. All rights reserved.[4;1HC:\Users\dan>]0;Administrator: C:\WINDOWS\SYSTEM32\cmd.exe[?25hecho MK1-%COMSPEC%
+[?25lMK1-C:\WINDOWS\system32\cmd.exe[7;1HC:\Users\dan>[?25hchcp & set TERM & set COLORTERM & cd & echo MK2-DONE
+]0;Administrator: C:\WINDOWS\SYSTEM32\cmd.exe - chcp  [?25lActive code page: 850
+Environment variable TERM  not defined
+Environment variable COLORTERM  not defined
+C:\Users\dan
+MK2-DONE[14;1HC:\Users\dan>]0;Administrator: C:\WINDOWS\SYSTEM32\cmd.exe[?25hC:\Users\dan\AppData\Local\mosey-test\s15\probe.exe env C:\Users\dan\AppData\Local\mosey-test\s15\env-cmd.rep
+]0;Administrator: C:\WINDOWS\SYSTEM32\cmd.exe - C:\Users\dan\AppData\Local\mosey-test\s15\probe.exe  env C:\Users\dan\AppData\Local\mosey-test\s15\env-cmd.repENV-DONE
+
+C:\Users\dan>ping -t 127.0.0.1
+]0;Administrator: C:\WINDOWS\SYSTEM32\cmd.exe - ping  -t 127.0.0.1
+Pinging 127.0.0.1 with 32 bytes of data:
+Reply from 127.0.0.1: bytes=32 time<1ms TTL=128
+Reply from 127.0.0.1: bytes=32 time<1ms TTL=128
+
+Ping statistics for 127.0.0.1:
+    Packets: Sent = 2, Received = 2, Lost = 0 (0% loss),
+Approximate round trip times in milli-seconds:
+    Minimum = 0ms, Maximum = 0ms, Average = 0ms
+Control-C
+^C]0;Administrator: C:\WINDOWS\SYSTEM32\cmd.exe
+C:\Users\dan>echo MK3-after-ping-%errorlevel%
+MK3-after-ping--1073741510]0;Administrator: C:\WINDOWS\SYSTEM32\cmd.exe - echo  MK3-after-ping--1073741510
+]0;Administrator: C:\WINDOWS\SYSTEM32\cmd.exe
+C:\Users\dan>C:\Users\dan\AppData\Local\mosey-test\s15\probe.exe ctrlc C:\Users\
+[24;80H\dan\AppData\Local\mosey-test\s15\ctrlc-cmd.rep 3
+]0;Administrator: C:\WINDOWS\SYSTEM32\cmd.exe - C:\Users\dan\AppData\Local\mosey-test\s15\probe.exe  ctrlc C:\Users\dan\AppData\Local\mosey-test\s15\ctrlc-cmd.rep 3CTRLC-READY
+typed
+]0;Administrator: C:\WINDOWS\SYSTEM32\cmd.exe
+C:\Users\dan>echo MK4-exit-%errorlevel%
+MK4-exit-7]0;Administrator: C:\WINDOWS\SYSTEM32\cmd.exe - echo  MK4-exit-7
+]0;Administrator: C:\WINDOWS\SYSTEM32\cmd.exe
+C:\Users\dan>[?25l[8;40;120t[H[K
+C:\Users\dan>ping -t 127.0.0.1[K
+[K
+Pinging 127.0.0.1 with 32 bytes of data:[K
+Reply from 127.0.0.1: bytes=32 time<1ms TTL=128[K
+Reply from 127.0.0.1: bytes=32 time<1ms TTL=128[K
+[K
+Ping statistics for 127.0.0.1:[K
+    Packets: Sent = 2, Received = 2, Lost = 0 (0% loss),[K
+Approximate round trip times in milli-seconds:[K
+    Minimum = 0ms, Maximum = 0ms, Average = 0ms[K
+Control-C[K
+^C[K
+C:\Users\dan>echo MK3-after-ping-%errorlevel%[K
+MK3-after-ping--1073741510[K
+[K
+C:\Users\dan>C:\Users\dan\AppData\Local\mosey-test\s15\probe.exe ctrlc C:\Users\dan\AppData\Local\mosey-test\s15\ctrlc-cmd.rep 3[K
+CTRLC-READY[K
+typed[K
+[K
+C:\Users\dan>echo MK4-exit-%errorlevel%[K
+MK4-exit-7[K
+[K
+C:\Users\dan>[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K[25;14H[?25hmode con
+[?25l
+Status for device CON:
+----------------------
+    Lines:          40
+    Columns:        120
+    Keyboard rate:  31
+    Keyboard delay: 1
+    Code page:      850[36;1HC:\Users\dan>[?25hexit 42
+[?9001l[?1004l]0;C:\WINDOWS\SYSTEM32\cmd.exe

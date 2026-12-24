@@ -1,0 +1,4 @@
+    0.0ms default modes: input mode 0x1f7 (err <nil>), output mode 0x7 (err <nil>)
+    5.3ms SetConsoleCtrlHandler -> 1 The operation completed successfully.
+   26.7ms ctrlc: read "pasted-text\r\n"
+ 2010.3ms ctrlc exits with 7

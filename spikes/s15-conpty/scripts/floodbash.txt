@@ -1,0 +1,5 @@
+sleep 3000
+send "seq -f 'line %g' 1 200000; echo DONE-$((1+1))\r"
+wait "DONE-2" 60000
+send "exit 0\r"
+exit 3000

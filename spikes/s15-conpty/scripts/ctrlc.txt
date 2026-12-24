@@ -1,0 +1,10 @@
+wait "CTRLC-READY"
+send "\x03"
+sleep 500
+send "hello\r"
+sleep 500
+send "\x1b[3;70;0;1;8;1_"
+sleep 500
+close
+sleep 1500
+exit 3000

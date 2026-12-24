@@ -1,0 +1,6 @@
+[?9001h[?1004h[?2004h[?25l[2J[m[H]0;C:\Users\dan\scoop\apps\git\current\usr\bin\bash.exe[?25h[32m
+dan@dan-desktop:[33m~/AppData/Local/mosey-test/s15[m$ ]0;Bashsleep 30[?2004l
+
+[?2004h[32m
+dan@dan-desktop:[33m~/AppData/Local/mosey-test/s15[m$ echo MK1-after-break-$?[?2004l[?2004h[?25l
+MK1-after-break-130[32m[8;1Hdan@dan-desktop:[33m~/AppData/Local/mosey-test/s15[m$ [?25h[?9001l[?1004l

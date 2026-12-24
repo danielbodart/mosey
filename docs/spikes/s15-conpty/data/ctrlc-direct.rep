@@ -1,0 +1,6 @@
+    0.0ms default modes: input mode 0x1f7 (err <nil>), output mode 0x7 (err <nil>)
+    5.6ms SetConsoleCtrlHandler -> 1 The operation completed successfully.
+   26.3ms ctrlc: stdin read error EOF
+   30.1ms console ctrl handler: CTRL_C_EVENT (0)
+ 1027.6ms console ctrl handler: CTRL_BREAK_EVENT (1)
+ 1527.6ms console ctrl handler: CTRL_CLOSE_EVENT (2)

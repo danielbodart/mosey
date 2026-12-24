@@ -1,0 +1,31 @@
+    0.0ms off=0 created 80x25 flags=0x0
+    8.6ms off=0 started pid=26452 "cmd.exe"
+ 1509.6ms off=241 send "echo MK1-%COMSPEC%\r"
+ 1530.4ms off=323 saw "MK1-C:"
+ 1530.4ms off=323 send "chcp & set TERM & set COLORTERM & cd & echo MK2-DONE\r"
+ 1550.6ms off=433 saw "MK2-DONE"
+ 1571.2ms off=642 saw "MK2-DONE"
+ 1571.2ms off=642 send "C:\\Users\\dan\\AppData\\Local\\mosey-test\\s15\\probe.exe env C:\\Users\\dan\\AppData\\Local\\mosey-test\\s15\\env-cmd.rep\r"
+ 1736.2ms off=923 saw "ENV-DONE"
+ 1736.2ms off=923 send "ping -t 127.0.0.1\r"
+ 1777.3ms off=1118 saw "Reply from"
+ 2977.9ms off=1167 MARK ctrl-c to ping
+ 2977.9ms off=1167 send "\x03"
+ 3978.3ms off=1431 send "echo MK3-after-ping-%errorlevel%\r"
+ 3998.6ms off=1636 saw "MK3-after-ping-"
+ 3998.6ms off=1636 saw "MK3-after-ping-"
+ 3998.6ms off=1636 send "C:\\Users\\dan\\AppData\\Local\\mosey-test\\s15\\probe.exe ctrlc C:\\Users\\dan\\AppData\\Local\\mosey-test\\s15\\ctrlc-cmd.rep 3\r"
+ 4040.9ms off=1943 saw "CTRLC-READY"
+ 4040.9ms off=1943 send "\x03"
+ 4541.4ms off=1943 send "typed\r"
+ 5041.8ms off=1950 send "\x1b[3;70;0;1;8;1_"
+ 8542.3ms off=2011 send "echo MK4-exit-%errorlevel%\r"
+ 8563.0ms off=2178 saw "MK4-exit-"
+ 8563.0ms off=2178 saw "MK4-exit-"
+ 8563.0ms off=2178 resize 120x40 err=<nil>
+ 9063.3ms off=3036 send "mode con\r"
+ 9104.3ms off=3247 saw "Columns"
+ 9604.6ms off=3247 send "exit 42\r"
+ 9605.8ms off=3256 exit-check exited=true code=42
+ 9607.4ms off=3256 shell exited code=42 (0x2a)
+ 9609.3ms off=3304 output read ended: EOF

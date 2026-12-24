@@ -1,0 +1,9 @@
+    0.7ms modes: input mode 0x1f7 (err <nil>), output mode 0x7 (err <nil>)
+    6.2ms console CP 850, output CP 850, ACP 1252
+   11.8ms screen buffer {Size:{X:80 Y:25} CursorPosition:{X:0 Y:9} Attributes:7 Window:{Left:0 Top:0 Right:79 Bottom:24} MaximumWindowSize:{X:80 Y:25}} err <nil>
+   13.9ms GetConsoleWindow 0x16c0040
+   15.5ms cwd C:\Users\dan\AppData\Local\mosey-test\s15
+   21.9ms ppid 10652
+   49.6ms env HOME=C:\Users\dan
+   88.8ms env PROMPT=$P$G
+(other variables left out: they are the user's machine, not ConPTY)
