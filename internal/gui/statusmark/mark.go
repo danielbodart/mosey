@@ -35,6 +35,14 @@ func (m Mark) Shows() bool { return m.State != 0 }
 // not say how far it is.
 func (m Mark) Spins() bool { return m.State == screen.StatusWorking && m.Progress > 100 }
 
+// WantsAttention says whether the window asks the desktop for attention
+// as the mark changes from before to m: the program now waits for the
+// user, and the user does not look at the window (§3.1, GO10). A mark
+// that stays blocked asks once, not at each screen.
+func (m Mark) WantsAttention(before Mark, focused bool) bool {
+	return m.State == screen.StatusBlocked && before.State != screen.StatusBlocked && !focused
+}
+
 // HasProgress says whether the mark is a progress ring: a working record
 // that says how far it is. A blocked record shows its "!" with or
 // without a progress.

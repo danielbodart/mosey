@@ -6,6 +6,7 @@ import (
 	"log"
 	"runtime/debug"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	gioapp "gioui.org/app"
@@ -109,6 +110,10 @@ type window struct {
 	// under mu.
 	flick     scrollback.Flick
 	glideCost glideCost
+	// view is the native window's handle, for the request for attention
+	// (attention_windows.go): an HWND on Windows, 0 elsewhere and while
+	// there is no native window.
+	view atomic.Uintptr
 
 	mu sync.Mutex
 	// sessionView is the view of the session that shows: the top of the
@@ -355,6 +360,8 @@ func (w *window) loop() {
 			w.closeLists()
 			w.keys.Close()
 			return
+		case gioapp.ViewEvent:
+			w.view.Store(viewHandle(e))
 		case gioapp.ConfigEvent:
 			if w.focused && !e.Config.Focused {
 				// No release comes for a key that goes up from now on.

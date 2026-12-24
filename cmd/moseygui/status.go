@@ -42,9 +42,16 @@ type statusState struct {
 // on each change of the focus.
 func (w *window) statusUpdate() {
 	w.mu.Lock()
+	before := w.status.mark
 	changed := w.updateStatus(w.status.focus)
+	ask := w.status.mark.WantsAttention(before, w.status.focus)
 	w.mu.Unlock()
 
+	if ask {
+		// The harness waits for it.
+		keylogf("attention")
+		askAttention(w.view.Load())
+	}
 	if changed {
 		w.w.Invalidate()
 	}
