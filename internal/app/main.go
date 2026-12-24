@@ -32,7 +32,20 @@ var usage = usageText(localSessions)
 
 // guiUsage is the -h text of a frontend that shows the hosts list for
 // -list (HostsFrontend): moseygui (ui.md §7.1).
-const guiUsage = usageHead + usageLocal + "  moseygui -list     Show your hosts in a window. Click a host to see its sessions.\n" + usageKill + usageTail + usageLocalOption + usageOptions
+var guiUsage = guiUsageText(localSessions)
+
+// guiUsageText is moseygui's -h text. Without local sessions (Windows)
+// every command but -list names a HOST, as for mosey (usageText): the
+// hosts list is of this machine, and needs no server on it.
+func guiUsageText(local bool) string {
+	if !local {
+		return usageHead + usageClient + guiList + usageTail + usageOptions +
+			"\nThis moseygui is a client only. Give a HOST that runs Linux or macOS.\n"
+	}
+	return usageHead + usageLocal + guiList + usageKill + usageTail + usageLocalOption + usageOptions
+}
+
+const guiList = "  moseygui -list     Show your hosts in a window. Click a host to see its sessions.\n"
 
 // usageText is mosey's -h text. Without local sessions (Windows) every
 // command names a HOST, as refuseLocal makes it [D: Dan, 2026-12-24].
@@ -658,7 +671,7 @@ func runClient(o Options, self startup.Process, args []string, e userenv.Environ
 		fmt.Print(completionScript(c.completion))
 		return 0
 	}
-	if err := refuseLocal(c, localSessions); err != nil {
+	if err := refuseLocal(c, localSessions, hosts != nil); err != nil {
 		fmt.Fprintln(os.Stderr, err.Msg)
 		fmt.Fprint(os.Stderr, usageOf(o.Frontend))
 		return client.StatusUsage
@@ -770,9 +783,11 @@ func runClient(o Options, self startup.Process, args []string, e userenv.Environ
 // refuseLocal is the usage error for a session on this machine where
 // the OS runs no server (local is false: Windows), else nil. With no
 // HOST, mosey is localhost, so a Windows user who gives no HOST reads
-// what to give [D: Dan, 2026-12-24].
-func refuseLocal(c cli, local bool) *bootstrap.UsageError {
-	if local || !c.ssh.Local() {
+// what to give [D: Dan, 2026-12-24]. moseygui's hosts list (hostsList)
+// is not refused: it reads this machine's files and runs no server, and
+// each sessions list that it opens names its host (ui.md §7.1).
+func refuseLocal(c cli, local, hostsList bool) *bootstrap.UsageError {
+	if local || hostsList || !c.ssh.Local() {
 		return nil
 	}
 	return &bootstrap.UsageError{Msg: "mosey: this computer runs no mosey server, so there is no session on it. Give a HOST: mosey HOST"}

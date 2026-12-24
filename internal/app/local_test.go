@@ -18,11 +18,11 @@ func TestWithoutLocalSessionsEveryCommandForThisMachineIsRefused(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%q: %v", args, err)
 		}
-		u := refuseLocal(c, false)
+		u := refuseLocal(c, false, false)
 		if u == nil || !strings.Contains(u.Msg, "Give a HOST") {
 			t.Errorf("%q: %v", args, u)
 		}
-		if u := refuseLocal(c, true); u != nil {
+		if u := refuseLocal(c, true, false); u != nil {
 			t.Errorf("%q with local sessions: %v", args, u)
 		}
 	}
@@ -31,7 +31,7 @@ func TestWithoutLocalSessionsEveryCommandForThisMachineIsRefused(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%q: %v", args, err)
 		}
-		if u := refuseLocal(c, false); u != nil {
+		if u := refuseLocal(c, false, false); u != nil {
 			t.Errorf("%q: %v", args, u)
 		}
 	}
@@ -78,7 +78,7 @@ func TestEveryCommandInTheUsageWithoutLocalSessionsIsAccepted(t *testing.T) {
 			t.Errorf("%q: %v", line, err)
 			continue
 		}
-		if u := refuseLocal(c, false); u != nil {
+		if u := refuseLocal(c, false, false); u != nil {
 			t.Errorf("%q is refused: %v", line, u)
 		}
 		n++
@@ -129,5 +129,34 @@ func TestAWindowsDirectoryIsNotTheOriginsDirectory(t *testing.T) {
 		if o := newOrigin("", userenv.Host{Dir: dir}); o.wd != "" {
 			t.Errorf("%q gives wd %q", dir, o.wd)
 		}
+	}
+}
+
+// moseygui's hosts list is of this machine's files and runs no server, so
+// a Windows moseygui shows it: -list with no HOST is not refused there.
+func TestWithoutLocalSessionsTheHostsListIsNotRefused(t *testing.T) {
+	c, err := parseArgs([]string{"-list"}, origin{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u := refuseLocal(c, false, true); u != nil {
+		t.Errorf("the hosts list is refused: %v", u)
+	}
+}
+
+// The Windows moseygui's usage offers the hosts list and no local
+// session, and it is a client only, as the Windows mosey's is.
+func TestTheGUIUsageWithoutLocalSessionsOffersTheHostsListOnly(t *testing.T) {
+	u := guiUsageText(false)
+	for _, local := range []string{"on this computer", "-close-if-idle"} {
+		if strings.Contains(u, local) {
+			t.Errorf("the usage offers %q:\n%s", local, u)
+		}
+	}
+	if !strings.Contains(u, "moseygui -list ") || !strings.Contains(u, "mosey HOST ") || !strings.Contains(u, "client only") {
+		t.Errorf("the usage lacks the hosts list or a HOST:\n%s", u)
+	}
+	if g := guiUsageText(true); !strings.Contains(g, "on this computer") || !strings.Contains(g, "moseygui -list ") {
+		t.Error("the usage with local sessions lost them")
 	}
 }
