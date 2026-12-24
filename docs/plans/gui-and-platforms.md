@@ -675,6 +675,29 @@ The client comes in two stages (G13):
   needs it.
 - **The GUI.** Gio is pure Go on Windows, so the GUI has none of the
   console problems. On Windows, moseygui may be the easier client.
+- **moseygui on Windows (stage 2).** State on 2026-12-24:
+  - It builds with `CGO_ENABLED=0` for windows/amd64 and
+    windows/arm64 [D: Claude, 2026-12-24]. Gio calls `user32.dll` and
+    `d3d11.dll` from Go, so it needs no C. Thus the Windows moseygui
+    is static, as D1 wants, and needs no zig. G2's cgo applies only to
+    Linux and macOS.
+  - It is the Windows client in a window. It links no server role, as
+    the Windows mosey does (`TestTheWindowsMoseyguiLinksNoServerRole`).
+    `moseygui -list` shows the hosts list. Each other command names a
+    HOST.
+  - `mise run lint` vets and builds it (`scripts/vet-windows.sh`). The
+    `windows` CI job runs the tests of each package that it links.
+  - It is a console program, so `-version` and the usage reach a
+    shell. If it owns its console, it frees the console, so no empty
+    console window stays beside the GUI (G9). The full G9 rule, one
+    binary that opens a window only on that signal, is not done.
+  - There is no driver on Windows (`driver.md` §3). Thus the
+    headless harness does not run there.
+  - Not done: the link opener (`links.Command` has no Windows
+    opener), the watch of the layout and theme files, and the desktop
+    settings (dark mode, fonts). Each one returns `ErrUnsupported`, or
+    does nothing, on Windows.
+  - No release asset yet.
 - **Console or window (G9).** The binary is a console program. If it
   owns its console (`GetConsoleProcessList` returns 1), Explorer started
   it, so it closes the console and opens the window. A script or a pipe
@@ -719,7 +742,7 @@ Each step says who does it:
 | 9 | **Workflow B, S10 SSH in Go:** the `ssh_config` parser, the host-key check, the client and agent forwarding, an end-to-end test on a throwaway `sshd`. Done on 2026-12-02: the spec (3247b77), the parser (421d808), the client (272c2fd), the seam with `app.Options.OwnSSH` and end-to-end tests (probe, upload, session, `-list`, unknown host) (9202dd5), and agent forwarding with the bind read from the key exchange (db7dd28; `ssh.md` §6.3, option (a), Dan's choice; D25 as amended). Then the rule that a refusal stops only the connections its block may apply to, with `Match`, `IdentityAgent`, `HostKeyAlias` and `BatchMode` (`ssh.md` §3.7, §3.8). | Workflow, during step 8's daily use | Attacker input. No device needed. It blocks Android and Windows. |
 | 10 | moseygui on macOS: one binary (G1), on dan-mac. | Main | Needs dan-mac. |
 | 11 | S9, Android. | Main | Needs the phone. |
-| 12 | The Windows client: first the terminal client, then moseygui (§6.1). | Agent, then Main | Stage 1 builds by cross-compile. Stage 2 needs a Windows machine. |
+| 12 | The Windows client: first the terminal client, then moseygui (§6.1). Stage 1 done 2026-12-24. Stage 2: moseygui builds, tests and runs on Windows (2026-12-24); the open parts are in §6.1. | Agent, then Main | Stage 1 builds by cross-compile. Stage 2 needs a Windows machine. |
 | 13 | S12, the Windows server. | Main | Research spike. |
 | 14 | galley as a Gio app, and iOS when there is a device. | Main | — |
 | 15 | **Spike S13, A2UI on Gio (G18).** Draw one A2UI panel in moseygui from a mosey catalog that has a `Terminal` component and a tab strip. Find out if A2UI can describe a whole layout, or only panels. Compare CBOR (RFC 8949, integer keys) with mosey's own TLV on the wire: bytes for each update, binary size, and a fuzz run of each decoder. Send panel state as synced state, not as RPC calls. | Agent | **Done 2026-12-06** (602a209, `docs/spikes/s13-a2ui/FINDINGS.md`). Dan accepted its recommendation (G18). |

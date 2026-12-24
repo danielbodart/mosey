@@ -67,6 +67,11 @@ in `TMPDIR`, else in `/tmp` (macOS has no `XDG_RUNTIME_DIR`).
   on macOS) through `internal/ipc`. It refuses the connection when it
   cannot read the uid.
 - moseygui removes the socket when it ends.
+- Off Unix there is no driver. Windows gives a Unix socket no peer
+  uid, so `MOSEYGUI_DRIVER=1` is an error there, and `moseygui -driver`
+  finds no moseygui [D: Claude, 2026-12-24]. A named pipe with a
+  security descriptor for this user only is the Windows form, if the
+  driver is needed there.
 
 The client is `moseygui -driver` [D: Claude, 2026-12-23: a command of
 moseygui itself, so it needs no other tool, such as socat, and it

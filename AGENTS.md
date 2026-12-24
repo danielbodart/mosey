@@ -46,7 +46,8 @@ mosey must contain nothing derived from Mosh (GPLv3).
   vets what it links.
 - `CGO_ENABLED=0` always: static binaries (D1). The one exception is
   `cmd/moseygui`, the GUI, built with `zig cc` (D1 as amended
-  2026-11-30, `docs/plans/gui-and-platforms.md`).
+  2026-11-30, `docs/plans/gui-and-platforms.md`). On Windows it needs
+  no cgo, and `scripts/vet-windows.sh` vets it with cgo off.
 
 ## Running things
 
