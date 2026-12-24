@@ -1,0 +1,111 @@
+package winconsole
+
+import (
+	"fmt"
+	"syscall"
+	"time"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+)
+
+// readConsoleInputW is not in golang.org/x/sys/windows v0.50.0, so it is
+// loaded here. NewLazySystemDLL loads only from the system directory, so
+// no DLL in the working directory can stand in for kernel32.
+var (
+	kernel32              = windows.NewLazySystemDLL("kernel32.dll")
+	procReadConsoleInputW = kernel32.NewProc("ReadConsoleInputW")
+)
+
+// emptyWait is how long Wait sleeps when the console handle was
+// signalled but the queue is empty. The handle can stay signalled with
+// no record in it, and a loop that waits again at once would spin
+// [choice: 10 ms is shorter than a key repeat].
+const emptyWait = 10 * time.Millisecond
+
+// Input is a console input handle with a stop event: Wait returns when
+// there are records, or when Stop is called, so the reader of records
+// can be stopped without a record to wake it.
+type Input struct {
+	h    windows.Handle
+	stop windows.Handle
+}
+
+// NewInput takes a console input handle, which it does not close, and
+// makes its stop event.
+func NewInput(h windows.Handle) (*Input, error) {
+	// Manual reset: a Stop stays in effect for every later Wait, until
+	// Resume.
+	stop, err := windows.CreateEvent(nil, 1, 0, nil)
+	if err != nil {
+		return nil, fmt.Errorf("making the console input's stop event: %w", err)
+	}
+	return &Input{h: h, stop: stop}, nil
+}
+
+// Wait blocks until the console has at least one record, or Stop is
+// called.
+func (in *Input) Wait() error {
+	// The stop event is first: WaitForMultipleObjects gives the lowest
+	// index that is signalled, so a stop wins over keys that keep coming.
+	handles := []windows.Handle{in.stop, in.h}
+	for {
+		ev, err := windows.WaitForMultipleObjects(handles, false, windows.INFINITE)
+		switch ev {
+		case windows.WAIT_OBJECT_0:
+			return ErrStopped
+		case windows.WAIT_OBJECT_0 + 1:
+			var n uint32
+			if err := windows.GetNumberOfConsoleInputEvents(in.h, &n); err != nil {
+				return fmt.Errorf("counting the console's input records: %w", err)
+			}
+			if n > 0 {
+				return nil
+			}
+			time.Sleep(emptyWait)
+		default:
+			if err == nil {
+				err = fmt.Errorf("wait result %#x", ev)
+			}
+			return fmt.Errorf("waiting for console input: %w", err)
+		}
+	}
+}
+
+// Read reads at most len(recs) records. After a Wait that returned nil
+// it does not block.
+func (in *Input) Read(recs []Record) (int, error) {
+	if len(recs) == 0 {
+		return 0, nil
+	}
+	var n uint32
+	r, _, err := syscall.SyscallN(procReadConsoleInputW.Addr(),
+		uintptr(in.h), uintptr(unsafe.Pointer(&recs[0])), uintptr(len(recs)), uintptr(unsafe.Pointer(&n)))
+	if r == 0 {
+		return 0, fmt.Errorf("reading console input records: %w", err)
+	}
+	return int(min(n, uint32(len(recs)))), nil
+}
+
+// Stop makes a pending Wait, and every later one, return ErrStopped.
+func (in *Input) Stop() error {
+	if err := windows.SetEvent(in.stop); err != nil {
+		return fmt.Errorf("stopping the console input: %w", err)
+	}
+	return nil
+}
+
+// Resume undoes Stop, for the next reader.
+func (in *Input) Resume() error {
+	if err := windows.ResetEvent(in.stop); err != nil {
+		return fmt.Errorf("resuming the console input: %w", err)
+	}
+	return nil
+}
+
+// Close closes the stop event. It leaves the console handle open.
+func (in *Input) Close() error {
+	return windows.CloseHandle(in.stop)
+}
+
+var _ RecordSource = (*Input)(nil)
