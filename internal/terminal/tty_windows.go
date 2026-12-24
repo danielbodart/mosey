@@ -65,12 +65,6 @@ func (t *TTY) Raw() error {
 	if t.pump != nil {
 		return nil
 	}
-	if err := windows.GetConsoleMode(t.hin, &t.inMode); err != nil {
-		return fmt.Errorf("reading the console's input mode: %w", err)
-	}
-	if err := windows.GetConsoleMode(t.hout, &t.outMode); err != nil {
-		return fmt.Errorf("reading the console's output mode: %w", err)
-	}
 	var err error
 	if t.inCP, err = windows.GetConsoleCP(); err != nil {
 		return fmt.Errorf("reading the console's input code page: %w", err)
@@ -78,18 +72,19 @@ func (t *TTY) Raw() error {
 	if t.outCP, err = windows.GetConsoleOutputCP(); err != nil {
 		return fmt.Errorf("reading the console's output code page: %w", err)
 	}
-	in := t.inMode&^(windows.ENABLE_ECHO_INPUT|windows.ENABLE_LINE_INPUT|windows.ENABLE_PROCESSED_INPUT) |
-		windows.ENABLE_VIRTUAL_TERMINAL_INPUT | windows.ENABLE_WINDOW_INPUT
-	if err := windows.SetConsoleMode(t.hin, in); err != nil {
-		return fmt.Errorf("setting the console's input mode: %w", err)
+	t.inMode, err = winconsole.SetMode(t.hin, "input",
+		windows.ENABLE_ECHO_INPUT|windows.ENABLE_LINE_INPUT|windows.ENABLE_PROCESSED_INPUT,
+		windows.ENABLE_VIRTUAL_TERMINAL_INPUT|windows.ENABLE_WINDOW_INPUT)
+	if err != nil {
+		return err
 	}
-	out := t.outMode | windows.ENABLE_PROCESSED_OUTPUT | windows.ENABLE_VIRTUAL_TERMINAL_PROCESSING
+	out := uint32(windows.ENABLE_PROCESSED_OUTPUT | windows.ENABLE_VIRTUAL_TERMINAL_PROCESSING)
 	// An older console refuses DISABLE_NEWLINE_AUTO_RETURN; it can do
 	// without, but not without VT processing (learn.microsoft.com,
 	// "SetConsoleMode function").
-	if err := windows.SetConsoleMode(t.hout, out|windows.DISABLE_NEWLINE_AUTO_RETURN); err != nil {
-		if err := windows.SetConsoleMode(t.hout, out); err != nil {
-			windows.SetConsoleMode(t.hin, t.inMode)
+	if t.outMode, err = winconsole.SetMode(t.hout, "output", 0, out|windows.DISABLE_NEWLINE_AUTO_RETURN); err != nil {
+		if t.outMode, err = winconsole.SetMode(t.hout, "output", 0, out); err != nil {
+			winconsole.RestoreMode(t.hin, "input", t.inMode)
 			return fmt.Errorf("turning on the console's VT processing: %w", err)
 		}
 	}
@@ -131,17 +126,10 @@ func setCodePages(in, out, nowIn, nowOut uint32) error {
 // restoreModes puts back the modes and code pages that Raw found.
 func (t *TTY) restoreModes() error {
 	return errors.Join(
-		wrap("restoring the console's input mode", windows.SetConsoleMode(t.hin, t.inMode)),
-		wrap("restoring the console's output mode", windows.SetConsoleMode(t.hout, t.outMode)),
+		winconsole.RestoreMode(t.hin, "input", t.inMode),
+		winconsole.RestoreMode(t.hout, "output", t.outMode),
 		setCodePages(t.inCP, t.outCP, utf8CodePage, utf8CodePage),
 	)
-}
-
-func wrap(what string, err error) error {
-	if err == nil {
-		return nil
-	}
-	return fmt.Errorf("%s: %w", what, err)
 }
 
 // Restore stops the pump, then puts the console back as Raw found it.

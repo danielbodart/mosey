@@ -140,3 +140,26 @@ func (in *Input) Close() error {
 }
 
 var _ RecordSource = (*Input)(nil)
+
+// SetMode sets the console mode of h to what it is, less the bits in
+// clear, with the bits in set, and gives the mode it found, which
+// RestoreMode puts back. what names the handle in the errors: "input"
+// or "output". The terminal's Raw and the prompt's NoEcho both use it.
+func SetMode(h windows.Handle, what string, clear, set uint32) (old uint32, err error) {
+	if err := windows.GetConsoleMode(h, &old); err != nil {
+		return 0, fmt.Errorf("reading the console's %s mode: %w", what, err)
+	}
+	if err := windows.SetConsoleMode(h, old&^clear|set); err != nil {
+		return 0, fmt.Errorf("setting the console's %s mode: %w", what, err)
+	}
+	return old, nil
+}
+
+// RestoreMode sets the console mode of h back to mode, which SetMode
+// gave.
+func RestoreMode(h windows.Handle, what string, mode uint32) error {
+	if err := windows.SetConsoleMode(h, mode); err != nil {
+		return fmt.Errorf("restoring the console's %s mode: %w", what, err)
+	}
+	return nil
+}

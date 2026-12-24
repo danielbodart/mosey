@@ -26,7 +26,9 @@ type conTTY struct {
 	input *winconsole.Input
 	dec   winconsole.Decoder
 	ed    *lineEditor
-	echo  bool
+	// echo is false between NoEcho and its restore. Only the goroutine
+	// that prompts writes and reads it: Interrupt's callback does not.
+	echo bool
 
 	recs    []winconsole.Record
 	typed   []byte // decoded bytes; rest is the part not fed to ed yet
@@ -129,21 +131,18 @@ func (c *conTTY) Write(p []byte) (int, error) { return c.out.Write(p) }
 // so Ctrl-C is still a signal, and drops what was typed before, as the
 // flush form of the termios set does on Unix.
 func (c *conTTY) NoEcho() (restore func(), err error) {
-	var old uint32
-	if err := windows.GetConsoleMode(c.in, &old); err != nil {
-		return nil, fmt.Errorf("reading the console's input mode: %w", err)
-	}
-	if err := windows.SetConsoleMode(c.in, windows.ENABLE_PROCESSED_INPUT); err != nil {
-		return nil, fmt.Errorf("setting the console's input mode: %w", err)
+	old, err := winconsole.SetMode(c.in, "input", ^uint32(0), windows.ENABLE_PROCESSED_INPUT)
+	if err != nil {
+		return nil, err
 	}
 	if err := windows.FlushConsoleInputBuffer(c.in); err != nil {
-		windows.SetConsoleMode(c.in, old)
+		winconsole.RestoreMode(c.in, "input", old)
 		return nil, fmt.Errorf("dropping what was typed before the prompt: %w", err)
 	}
 	c.echo = false
 	return func() {
 		c.echo = true
-		windows.SetConsoleMode(c.in, old)
+		winconsole.RestoreMode(c.in, "input", old)
 	}, nil
 }
 
