@@ -1,0 +1,591 @@
+23:26:39.990 pid=14268 info ppid=4304 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x4e00ac sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:26:40.013 pid=11608 pipe: made \\.\pipe\mosey-s17-S-1-5-21-823642941-4078434171-2624206614-1001-11608, message mode, DACL D:P(A;;GA;;;S-1-5-21-823642941-4078434171-2624206614-1001), REJECT_REMOTE, FIRST_PIPE_INSTANCE
+23:26:40.014 pid=11608 pipe: a second FIRST_PIPE_INSTANCE of the same name: Access is denied.
+23:26:40.014 pid=11608 pipe: a second plain instance of the same name, made by the owner: ok
+23:26:40.016 pid=11608 pipe: restricted token (user SID deny-only), user-only DACL, GENERIC_READ|WRITE: Access is denied. (5)
+23:26:40.016 pid=11608 pipe: restricted token (user SID deny-only), user-only DACL, GENERIC_READ: Access is denied. (5)
+23:26:40.017 pid=11608 pipe: restricted token, DEFAULT DACL, GENERIC_READ|WRITE: ok
+23:26:40.017 pid=11608 pipe: restricted token, DEFAULT DACL, GENERIC_READ: All pipe instances are busy. (231)
+23:26:40.017 pid=11608 pipe: the default DACL a pipe gets here: O:BAD:(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;BA)(A;;FR;;;WD)(A;;FR;;;AN)
+23:26:40.031 pid=11608 pipe: peer pid from GetNamedPipeClientProcessId=5316 (exec says 5316), its token user=S-1-5-21-823642941-4078434171-2624206614-1001 err=<nil>, same user=true
+23:26:40.032 pid=11608 pipe: ImpersonateNamedPipeClient before the first read: ok: thread token user=S-1-5-21-823642941-4078434171-2624206614-1001 impersonation level=1 (1=Identification, 2=Impersonation)
+23:26:40.032 pid=11608 pipe: first message "hello" err=<nil>
+23:26:40.032 pid=11608 pipe: ImpersonateNamedPipeClient after it (client asked for SECURITY_IDENTIFICATION): ok: thread token user=S-1-5-21-823642941-4078434171-2624206614-1001 impersonation level=1 (1=Identification, 2=Impersonation)
+23:26:40.032 pid=11608 pipe: three writes of 1, 2 and 3 bytes, read with a 65537-byte buffer, came as reads of [1 2 3]
+23:26:40.033 pid=11608 pipe: a 100-byte message read with a 10-byte buffer: n=10 err=More data is available. (ERROR_MORE_DATA=true)
+23:26:40.034 pid=11608 pipe: the next read gives the rest of it: n=90 err=<nil>
+23:26:40.034 pid=11608 pipe: a 65536-byte message (pipe buffer 65536) read whole: n=65536 err=<nil>
+23:26:40.035 pid=11608 pipe: a 1048576-byte message (pipe buffer 65536) read whole: n=1048576 err=<nil>
+23:26:40.035 pid=11608 pipe: a zero-length write arrives as a read of n=0 err=<nil>
+23:26:40.037 pid=11608 pipe: file handle pushed into the client as 0x170, our copy closed; the client read "passed by DuplicateHandle"
+23:26:40.046 pid=11608 pipe: UDP socket 127.0.0.1:59080 passed by WSA, our copy closed, a datagram sent to it: the client says "recvfrom n=16 from=127.0.0.1:59081 data=\"datagram via WSA\" err=<nil>; net.FilePacketConn: file file+net udp: The parameter is incorrect."
+23:26:40.048 pid=11608 pipe: UDP socket 127.0.0.1:59082 passed by DUP, our copy closed, a datagram sent to it: the client says "recvfrom n=16 from=127.0.0.1:59083 data=\"datagram via DUP\" err=<nil>; net.FilePacketConn: file file+net udp: The parameter is incorrect."
+23:26:40.057 pid=11608 pipe: client's check of the server: GetNamedPipeServerProcessId=11608 (parent 11608) err=<nil>; server token user=S-1-5-21-823642941-4078434171-2624206614-1001 err=<nil>; same as mine=true
+23:26:40.073 pid=13772 afunix: socket(AF_UNIX, SOCK_STREAM): ok
+23:26:40.074 pid=13772 afunix: socket(AF_UNIX, SOCK_DGRAM): An address incompatible with the requested protocol was used. (10047)
+23:26:40.074 pid=13772 afunix: socket(AF_UNIX, SOCK_SEQPACKET): The support for the specified socket type does not exist in this address family. (10044)
+23:26:40.075 pid=13772 afunix: net.ListenUnixgram: listen unixgram C:\Users\dan\AppData\Local\mosey-test\s17\g.sock: socket: An address incompatible with the requested protocol was used. (10047)
+23:26:40.078 pid=13772 afunix: the socket file: mode=Srw-rw-rw- size=0
+23:26:40.080 pid=13772 afunix: its security descriptor (inherited from the directory): O:BAG:S-1-5-21-823642941-4078434171-2624206614-513D:(A;ID;FA;;;SY)(A;ID;FA;;;BA)(A;ID;FA;;;S-1-5-21-823642941-4078434171-2624206614-1001)
+23:26:40.100 pid=13772 afunix: SIO_AF_UNIX_GETPEERPID=1932 err=ok (the dialer is pid 1932); its token user=S-1-5-21-823642941-4078434171-2624206614-1001 err=<nil> same=true
+23:26:40.100 pid=13772 afunix: stream exchange: got "hello"
+23:26:40.120 pid=18444 listpipes: 242 pipes in \\.\pipe\; with prefix "mosey-": []; system pipes seen: [lsass ntsvcs srvsvc]; names holding a SID: 1, e.g. [nvidia-nvapp-mcp-server-S-1-5-21-823642941-4078434171-2624206614-1001-3]
+23:27:04.556 pid=21192 pipe: made \\.\pipe\mosey-s17-S-1-5-21-823642941-4078434171-2624206614-1001-21192, message mode, DACL D:P(A;;GA;;;S-1-5-21-823642941-4078434171-2624206614-1001), REJECT_REMOTE, FIRST_PIPE_INSTANCE
+23:27:04.558 pid=21192 pipe: a second FIRST_PIPE_INSTANCE of the same name: Access is denied.
+23:27:04.558 pid=21192 pipe: a second plain instance of the same name, made by the owner: ok
+23:27:04.559 pid=21192 pipe: restricted token (user SID deny-only), user-only DACL, GENERIC_READ|WRITE: Access is denied. (5)
+23:27:04.559 pid=21192 pipe: restricted token (user SID deny-only), user-only DACL, GENERIC_READ: Access is denied. (5)
+23:27:04.560 pid=21192 pipe: restricted token, DEFAULT DACL, GENERIC_READ|WRITE: ok
+23:27:04.560 pid=21192 pipe: the default security descriptor a pipe gets here: O:BAD:(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;BA)(A;;FR;;;WD)(A;;FR;;;AN)
+23:27:04.561 pid=21192 pipe: restricted token, DEFAULT DACL, GENERIC_READ: ok
+23:27:04.561 pid=21192 pipe: this process's token is elevated=true
+23:27:04.578 pid=21192 pipe: peer pid from GetNamedPipeClientProcessId=7144 (exec says 7144), its token user=S-1-5-21-823642941-4078434171-2624206614-1001 err=<nil>, same user=true
+23:27:04.579 pid=21192 pipe: ImpersonateNamedPipeClient before the first read: ok: thread token user=S-1-5-21-823642941-4078434171-2624206614-1001 impersonation level=1 (1=Identification, 2=Impersonation)
+23:27:04.579 pid=21192 pipe: first message "hello" err=<nil>
+23:27:04.579 pid=21192 pipe: ImpersonateNamedPipeClient after it (client asked for SECURITY_IDENTIFICATION): ok: thread token user=S-1-5-21-823642941-4078434171-2624206614-1001 impersonation level=1 (1=Identification, 2=Impersonation)
+23:27:04.580 pid=21192 pipe: three writes of 1, 2 and 3 bytes, read with a 65537-byte buffer, came as reads of [1 2 3]
+23:27:04.580 pid=21192 pipe: a 100-byte message read with a 10-byte buffer: n=10 err=More data is available. (ERROR_MORE_DATA=true)
+23:27:04.580 pid=21192 pipe: the next read gives the rest of it: n=90 err=<nil>
+23:27:04.581 pid=21192 pipe: a 65536-byte message (pipe buffer 65536) read whole: n=65536 err=<nil>
+23:27:04.582 pid=21192 pipe: a 1048576-byte message (pipe buffer 65536) read whole: n=1048576 err=<nil>
+23:27:04.582 pid=21192 pipe: a zero-length write arrives as a read of n=0 err=<nil>
+23:27:04.583 pid=21192 pipe: file handle pushed into the client as 0x184, our copy closed; the client read "passed by DuplicateHandle"
+23:27:04.593 pid=21192 pipe: UDP socket 127.0.0.1:55667 passed by WSA, our copy closed, a datagram sent to it: the client says "recvfrom n=16 from=127.0.0.1:55668 data=\"datagram via WSA\" err=<nil>; net.FilePacketConn: file file+net udp: The parameter is incorrect."
+23:27:04.595 pid=21192 pipe: UDP socket 127.0.0.1:55669 passed by DUP, our copy closed, a datagram sent to it: the client says "recvfrom n=16 from=127.0.0.1:55670 data=\"datagram via DUP\" err=<nil>; net.FilePacketConn: file file+net udp: The parameter is incorrect."
+23:27:04.604 pid=21192 pipe: client's check of the server: GetNamedPipeServerProcessId=21192 (parent 21192) err=<nil>; server token user=S-1-5-21-823642941-4078434171-2624206614-1001 err=<nil>; same as mine=true
+23:27:04.626 pid=9564 launcher mode=handlelist: read "CLIENTLINE mode=handlelist"; ppid=19140 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x55005c sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:27:04.630 pid=9564 launcher mode=handlelist: spawner pid=1544
+23:27:04.639 pid=1544 spawner spawner-handlelist: B's server is pid 9564; ppid=9564 session=0 injob=false(<nil>) joblimits=- consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:27:04.639 pid=1544 spawner spawner-handlelist: stdout handle=0x0 type=0 (1 disk/char 2, pipe 3, unknown 0)
+23:27:04.639 pid=9564 launcher mode=handlelist: relayed "CREDENTIAL from spawner pid=1544", exits
+23:27:04.641 pid=19140 localclient mode=handlelist: launcher exit=0 after 26ms; stdout EOF after 26ms; line "23:27:04.626 pid=9564 launcher mode=handlelist: read \"CLIENTLINE mode=handlelist\"; ppid=19140 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x55005c sid=S-1-5-21-823642941-4078434171-2624206614-1001\n23:27:04.630 pid=9564 launcher mode=handlelist: spawner pid=1544\nCREDENTIAL from spawner pid=1544\n23:27:04.639 pid=9564 launcher mode=handlelist: relayed \"CREDENTIAL from spawner pid=1544\", exits"
+23:27:04.644 pid=1544 child tag=spawner-handlelist start ppid=9564 session=0 injob=false(<nil>) joblimits=- consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:27:04.675 pid=23928 launcher mode=goexec: read "CLIENTLINE mode=goexec"; ppid=26840 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x55005c sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:27:04.681 pid=23928 launcher mode=goexec: spawner pid=9936
+23:27:04.696 pid=9936 spawner spawner-goexec: B's server is pid 23928; ppid=23928 session=0 injob=false(<nil>) joblimits=- consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:27:04.698 pid=9936 spawner spawner-goexec: stdout handle=0x1e0 type=2 (1 disk/char 2, pipe 3, unknown 0)
+23:27:04.698 pid=23928 launcher mode=goexec: relayed "CREDENTIAL from spawner pid=9936", exits
+23:27:04.701 pid=26840 localclient mode=goexec: launcher exit=0 after 48ms; stdout EOF after 48ms; line "23:27:04.675 pid=23928 launcher mode=goexec: read \"CLIENTLINE mode=goexec\"; ppid=26840 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x55005c sid=S-1-5-21-823642941-4078434171-2624206614-1001\n23:27:04.681 pid=23928 launcher mode=goexec: spawner pid=9936\nCREDENTIAL from spawner pid=9936\n23:27:04.698 pid=23928 launcher mode=goexec: relayed \"CREDENTIAL from spawner pid=9936\", exits"
+23:27:04.705 pid=9936 child tag=spawner-goexec start ppid=23928 session=0 injob=false(<nil>) joblimits=- consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:27:04.738 pid=13400 launcher mode=inheritall: read "CLIENTLINE mode=inheritall"; ppid=13220 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x55005c sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:27:04.744 pid=13400 launcher mode=inheritall: spawner pid=18624
+23:27:04.759 pid=18624 spawner spawner-inheritall: B's server is pid 13400; ppid=13400 session=0 injob=false(<nil>) joblimits=- consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:27:04.762 pid=18624 spawner spawner-inheritall: stdout handle=0x0 type=0 (1 disk/char 2, pipe 3, unknown 0)
+23:27:04.763 pid=13400 launcher mode=inheritall: relayed "CREDENTIAL from spawner pid=18624", exits
+23:27:04.770 pid=18624 child tag=spawner-inheritall start ppid=13400 session=0 injob=false(<nil>) joblimits=- consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:27:14.776 pid=18624 child tag=spawner-inheritall ends after 10s
+23:27:14.777 pid=13220 localclient mode=inheritall: launcher exit=0 after 10.059s; stdout EOF after 10.059s; line "23:27:04.738 pid=13400 launcher mode=inheritall: read \"CLIENTLINE mode=inheritall\"; ppid=13220 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x55005c sid=S-1-5-21-823642941-4078434171-2624206614-1001\n23:27:04.744 pid=13400 launcher mode=inheritall: spawner pid=18624\nCREDENTIAL from spawner pid=18624\n23:27:04.763 pid=13400 launcher mode=inheritall: relayed \"CREDENTIAL from spawner pid=18624\", exits"
+23:27:21.086 pid=16056 alive tag=spawner-goexec pid=9936 heartbeat_age=1s running=true
+23:27:21.088 pid=16056 alive tag=spawner-handlelist pid=1544 heartbeat_age=1s running=true
+23:27:21.088 pid=16056 alive tag=spawner-inheritall pid=18624 heartbeat_age=8s running=false
+23:27:24.676 pid=1544 child tag=spawner-handlelist ends after 20s
+23:27:24.717 pid=9936 child tag=spawner-goexec ends after 20s
+23:27:30.308 pid=18408 launch tag=ssh-none flags=none job=none ppid=23588 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x79008e sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:27:30.315 pid=18408 launch tag=ssh-none started child pid=4924
+23:27:30.315 pid=18408 launch tag=ssh-none exits
+23:27:30.330 pid=4924 child tag=ssh-none start ppid=18408 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x79008e sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:27:30.339 pid=21208 launch tag=ssh-detached flags=detached job=none ppid=23588 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x79008e sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:27:30.346 pid=21208 launch tag=ssh-detached started child pid=11212
+23:27:30.346 pid=21208 launch tag=ssh-detached exits
+23:27:30.362 pid=11212 child tag=ssh-detached start ppid=21208 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:27:30.370 pid=21832 launch tag=ssh-newgroup flags=newgroup job=none ppid=23588 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x79008e sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:27:30.376 pid=21832 launch tag=ssh-newgroup started child pid=16576
+23:27:30.377 pid=21832 launch tag=ssh-newgroup exits
+23:27:30.393 pid=16576 child tag=ssh-newgroup start ppid=21832 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x79008e sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:27:30.398 pid=15056 launch tag=ssh-nowindow flags=nowindow job=none ppid=23588 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x79008e sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:27:30.404 pid=15056 launch tag=ssh-nowindow started child pid=15368
+23:27:30.404 pid=15056 launch tag=ssh-nowindow exits
+23:27:30.427 pid=9024 launch tag=ssh-detached flags=detached job=none ppid=23588 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x79008e sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:27:30.435 pid=9024 launch tag=ssh-detached started child pid=17320
+23:27:30.435 pid=9024 launch tag=ssh-detached exits
+23:27:30.436 pid=15368 child tag=ssh-nowindow start ppid=15056 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:27:30.451 pid=17320 child tag=ssh-detached start ppid=9024 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:27:30.457 pid=26560 launch tag=ssh-newgroup flags=newgroup job=none ppid=23588 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x79008e sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:27:30.462 pid=26560 launch tag=ssh-newgroup started child pid=18588
+23:27:30.462 pid=26560 launch tag=ssh-newgroup exits
+23:27:30.470 pid=18588 child tag=ssh-newgroup start ppid=26560 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x79008e sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:27:30.476 pid=2636 launch tag=ssh-breakaway flags=breakaway job=none ppid=23588 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x79008e sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:27:30.483 pid=2636 launch tag=ssh-breakaway started child pid=23880
+23:27:30.484 pid=2636 launch tag=ssh-breakaway exits
+23:27:30.503 pid=23880 child tag=ssh-breakaway start ppid=2636 session=0 injob=false(<nil>) joblimits=- consolewindow=0x79008e sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:27:30.503 pid=21256 launch tag=ssh-detached flags=detached job=none ppid=23588 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x79008e sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:27:30.510 pid=21256 launch tag=ssh-detached started child pid=9852
+23:27:30.510 pid=21256 launch tag=ssh-detached exits
+23:27:30.525 pid=9852 child tag=ssh-detached start ppid=21256 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:27:30.532 pid=13144 launch tag=ssh-breakaway flags=breakaway job=none ppid=23588 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x79008e sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:27:30.538 pid=13144 launch tag=ssh-breakaway started child pid=23156
+23:27:30.538 pid=13144 launch tag=ssh-breakaway exits
+23:27:30.555 pid=23156 child tag=ssh-breakaway start ppid=13144 session=0 injob=false(<nil>) joblimits=- consolewindow=0x79008e sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:27:30.559 pid=4948 launch tag=ssh-nowindow flags=nowindow job=none ppid=23588 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x79008e sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:27:30.564 pid=4948 launch tag=ssh-nowindow started child pid=14784
+23:27:30.565 pid=4948 launch tag=ssh-nowindow exits
+23:27:30.586 pid=7308 launch tag=ssh-breakaway flags=breakaway job=none ppid=23588 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x79008e sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:27:30.593 pid=7308 launch tag=ssh-breakaway started child pid=24232
+23:27:30.593 pid=7308 launch tag=ssh-breakaway exits
+23:27:30.593 pid=14784 child tag=ssh-nowindow start ppid=4948 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:27:30.610 pid=24232 child tag=ssh-breakaway start ppid=7308 session=0 injob=false(<nil>) joblimits=- consolewindow=0x79008e sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:27:30.615 pid=4780 launch tag=ssh-detached flags=detached job=none ppid=23588 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x79008e sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:27:30.621 pid=4780 launch tag=ssh-detached started child pid=18704
+23:27:30.622 pid=4780 launch tag=ssh-detached exits
+23:27:30.636 pid=18704 child tag=ssh-detached start ppid=4780 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:27:30.644 pid=27024 launch tag=ssh-newgroup flags=newgroup job=none ppid=23588 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x79008e sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:27:30.651 pid=27024 launch tag=ssh-newgroup started child pid=3604
+23:27:30.651 pid=27024 launch tag=ssh-newgroup exits
+23:27:30.666 pid=3604 child tag=ssh-newgroup start ppid=27024 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x79008e sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:27:30.673 pid=26712 launch tag=ssh-breakaway flags=breakaway job=none ppid=23588 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x79008e sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:27:30.680 pid=26712 launch tag=ssh-breakaway started child pid=26432
+23:27:30.680 pid=26712 launch tag=ssh-breakaway exits
+23:27:30.694 pid=26432 child tag=ssh-breakaway start ppid=26712 session=0 injob=false(<nil>) joblimits=- consolewindow=0x79008e sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:29:36.387 pid=9296 alive tag=ssh-breakaway pid=26432 heartbeat_age=1s running=true
+23:29:36.391 pid=9296 alive tag=ssh-detached pid=18704 heartbeat_age=1s running=true
+23:29:36.391 pid=9296 alive tag=ssh-newgroup pid=3604 heartbeat_age=1s running=true
+23:29:36.392 pid=9296 alive tag=ssh-none pid=4924 heartbeat_age=1s running=true
+23:29:36.392 pid=9296 alive tag=ssh-nowindow pid=14784 heartbeat_age=1s running=true
+23:29:47.871 pid=14820 kill tag=ssh-breakaway pid=26432 image=C:\Users\dan\AppData\Local\mosey-test\s17\s17.exe
+23:29:47.874 pid=14820 kill tag=ssh-detached pid=18704 image=C:\Users\dan\AppData\Local\mosey-test\s17\s17.exe
+23:29:47.876 pid=14820 kill tag=ssh-newgroup pid=3604 image=C:\Users\dan\AppData\Local\mosey-test\s17\s17.exe
+23:29:47.876 pid=14820 kill tag=ssh-none pid=4924 image=C:\Users\dan\AppData\Local\mosey-test\s17\s17.exe
+23:29:47.877 pid=14820 kill tag=ssh-nowindow pid=14784 image=C:\Users\dan\AppData\Local\mosey-test\s17\s17.exe
+23:30:06.503 pid=23708 kill tag=ssh-breakaway pid=24232 image=C:\Users\dan\AppData\Local\mosey-test\s17\s17.exe
+23:30:06.505 pid=23708 kill tag=ssh-detached pid=11212 image=C:\Users\dan\AppData\Local\mosey-test\s17\s17.exe
+23:30:06.505 pid=23708 kill tag=ssh-newgroup pid=18588 image=C:\Users\dan\AppData\Local\mosey-test\s17\s17.exe
+23:30:06.506 pid=23708 kill tag=ssh-nowindow pid=15368 image=C:\Users\dan\AppData\Local\mosey-test\s17\s17.exe
+23:30:35.377 pid=21872 launch tag=ssh-jobkill-detached flags=detached job=kill ppid=27156 session=0 injob=true(<nil>) joblimits=0x2000[KILL_ON_JOB_CLOSE,] consolewindow=0x5e005c sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:30:35.381 pid=21872 launch tag=ssh-jobkill-detached started child pid=27608
+23:30:35.381 pid=21872 launch tag=ssh-jobkill-detached exits
+23:30:35.403 pid=19184 launch tag=ssh-jobkill-detached flags=detached job=kill ppid=27156 session=0 injob=true(<nil>) joblimits=0x2000[KILL_ON_JOB_CLOSE,] consolewindow=0x5e005c sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:30:35.409 pid=19184 launch tag=ssh-jobkill-detached started child pid=20012
+23:30:35.409 pid=19184 launch tag=ssh-jobkill-detached exits
+23:30:35.430 pid=15200 launch tag=ssh-jobkill-breakaway flags=breakaway job=kill ppid=27156 session=0 injob=true(<nil>) joblimits=0x2000[KILL_ON_JOB_CLOSE,] consolewindow=0x5e005c sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:30:35.432 pid=15200 launch tag=ssh-jobkill-breakaway CreateProcess failed: Access is denied.
+23:30:35.457 pid=26160 launch tag=ssh-jobkillbreakawayok-detached flags=detached job=killbreakawayok ppid=27156 session=0 injob=true(<nil>) joblimits=0x2800[BREAKAWAY_OK,KILL_ON_JOB_CLOSE,] consolewindow=0x5e005c sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:30:35.464 pid=26160 launch tag=ssh-jobkillbreakawayok-detached started child pid=27152
+23:30:35.464 pid=26160 launch tag=ssh-jobkillbreakawayok-detached exits
+23:30:35.486 pid=2820 launch tag=ssh-jobkillbreakawayok-detached flags=detached job=killbreakawayok ppid=27156 session=0 injob=true(<nil>) joblimits=0x2800[BREAKAWAY_OK,KILL_ON_JOB_CLOSE,] consolewindow=0x5e005c sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:30:35.491 pid=2820 launch tag=ssh-jobkillbreakawayok-detached started child pid=18484
+23:30:35.491 pid=2820 launch tag=ssh-jobkillbreakawayok-detached exits
+23:30:35.513 pid=5136 launch tag=ssh-jobkillbreakawayok-breakaway flags=breakaway job=killbreakawayok ppid=27156 session=0 injob=true(<nil>) joblimits=0x2800[BREAKAWAY_OK,KILL_ON_JOB_CLOSE,] consolewindow=0x5e005c sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:30:35.521 pid=5136 launch tag=ssh-jobkillbreakawayok-breakaway started child pid=13784
+23:30:35.521 pid=5136 launch tag=ssh-jobkillbreakawayok-breakaway exits
+23:30:35.537 pid=13784 child tag=ssh-jobkillbreakawayok-breakaway start ppid=5136 session=0 injob=false(<nil>) joblimits=- consolewindow=0x5e005c sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:31:17.897 pid=27448 alive tag=ssh-breakaway pid=23156 heartbeat_age=44s running=false
+23:31:17.899 pid=27448 alive tag=ssh-detached pid=9852 heartbeat_age=44s running=false
+23:31:17.899 pid=27448 alive tag=ssh-jobkillbreakawayok-breakaway pid=13784 heartbeat_age=6s running=false
+23:31:17.899 pid=27448 alive tag=ssh-newgroup pid=16576 heartbeat_age=44s running=false
+23:31:51.767 pid=23928 launch tag=ssh2-none flags=none job=none ppid=10780 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x1790040 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:31:51.773 pid=23928 launch tag=ssh2-none started child pid=8488
+23:31:51.774 pid=23928 launch tag=ssh2-none exits
+23:31:51.789 pid=8488 child tag=ssh2-none start ppid=23928 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x1790040 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:32:06.855 pid=22724 launch tag=ssh2-detached flags=detached job=none ppid=17256 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x4400c0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:32:06.862 pid=22724 launch tag=ssh2-detached started child pid=16708
+23:32:06.863 pid=22724 launch tag=ssh2-detached exits
+23:32:06.878 pid=16708 child tag=ssh2-detached start ppid=22724 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:32:06.996 pid=27124 launch tag=ssh2-newgroup flags=newgroup job=none ppid=18448 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x4500c0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:32:07.002 pid=27124 launch tag=ssh2-newgroup started child pid=15016
+23:32:07.003 pid=27124 launch tag=ssh2-newgroup exits
+23:32:07.017 pid=15016 child tag=ssh2-newgroup start ppid=27124 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x4500c0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:32:22.021 pid=25572 launch tag=ssh2-nowindow flags=nowindow job=none ppid=19360 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x17a0040 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:32:22.024 pid=25572 launch tag=ssh2-nowindow started child pid=1776
+23:32:22.025 pid=25572 launch tag=ssh2-nowindow exits
+23:32:22.055 pid=1776 child tag=ssh2-nowindow start ppid=25572 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:32:22.142 pid=26516 launch: error: unknown flag "detached+newgroup"
+23:32:22.270 pid=8992 launch tag=ssh2-breakaway flags=breakaway job=none ppid=3912 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x17c0040 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:32:22.273 pid=8992 launch tag=ssh2-breakaway started child pid=25296
+23:32:22.273 pid=8992 launch tag=ssh2-breakaway exits
+23:32:22.287 pid=25296 child tag=ssh2-breakaway start ppid=8992 session=0 injob=false(<nil>) joblimits=- consolewindow=0x17c0040 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:32:37.301 pid=17924 launch: error: unknown flag "detached+breakaway"
+23:32:37.432 pid=25708 launch: error: unknown flag "nowindow+breakaway"
+23:32:37.547 pid=23560 launch: error: unknown flag "detached+newgroup+breakaway"
+23:32:45.682 pid=23124 alive tag=ssh-breakaway pid=23156 heartbeat_age=2m12s running=false
+23:32:45.683 pid=23124 alive tag=ssh-detached pid=9852 heartbeat_age=2m12s running=false
+23:32:45.683 pid=23124 alive tag=ssh-jobkillbreakawayok-breakaway pid=13784 heartbeat_age=1m34s running=false
+23:32:45.684 pid=23124 alive tag=ssh-newgroup pid=16576 heartbeat_age=2m12s running=false
+23:32:45.685 pid=23124 alive tag=ssh2-breakaway pid=25296 heartbeat_age=1s running=true
+23:32:45.685 pid=23124 alive tag=ssh2-detached pid=16708 heartbeat_age=36s running=false
+23:32:45.685 pid=23124 alive tag=ssh2-newgroup pid=15016 heartbeat_age=20s running=false
+23:32:45.686 pid=23124 alive tag=ssh2-none pid=8488 heartbeat_age=36s running=false
+23:32:45.686 pid=23124 alive tag=ssh2-nowindow pid=1776 heartbeat_age=20s running=false
+23:32:54.679 pid=27088 kill tag=ssh2-breakaway pid=25296 image=C:\Users\dan\AppData\Local\mosey-test\s17\s17.exe
+23:32:56.199 pid=24320 launch tag=ssh3-detached+newgroup flags=detached+newgroup job=none ppid=8156 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x63005c sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:32:56.205 pid=24320 launch tag=ssh3-detached+newgroup started child pid=19116
+23:32:56.206 pid=24320 launch tag=ssh3-detached+newgroup exits
+23:32:56.221 pid=19116 child tag=ssh3-detached+newgroup start ppid=24320 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:32:56.361 pid=15380 launch tag=ssh3-detached+breakaway flags=detached+breakaway job=none ppid=3748 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x64005c sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:32:56.369 pid=15380 launch tag=ssh3-detached+breakaway started child pid=13792
+23:32:56.369 pid=15380 launch tag=ssh3-detached+breakaway exits
+23:32:56.384 pid=13792 child tag=ssh3-detached+breakaway start ppid=15380 session=0 injob=false(<nil>) joblimits=- consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:32:56.534 pid=27060 launch tag=ssh3-nowindow+breakaway flags=nowindow+breakaway job=none ppid=2556 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x65005c sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:32:56.542 pid=27060 launch tag=ssh3-nowindow+breakaway started child pid=26788
+23:32:56.542 pid=27060 launch tag=ssh3-nowindow+breakaway exits
+23:32:56.573 pid=26788 child tag=ssh3-nowindow+breakaway start ppid=27060 session=0 injob=false(<nil>) joblimits=- consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:32:56.695 pid=24384 launch tag=ssh3-detached+newgroup+breakaway flags=detached+newgroup+breakaway job=none ppid=23352 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x66005c sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:32:56.701 pid=24384 launch tag=ssh3-detached+newgroup+breakaway started child pid=14980
+23:32:56.702 pid=24384 launch tag=ssh3-detached+newgroup+breakaway exits
+23:32:56.717 pid=14980 child tag=ssh3-detached+newgroup+breakaway start ppid=24384 session=0 injob=false(<nil>) joblimits=- consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:32:56.856 pid=4120 launch tag=ssh3-newconsole+breakaway flags=newconsole+breakaway job=none ppid=22648 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x67005c sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:32:56.863 pid=4120 launch tag=ssh3-newconsole+breakaway started child pid=25884
+23:32:56.863 pid=4120 launch tag=ssh3-newconsole+breakaway exits
+23:32:56.903 pid=25884 child tag=ssh3-newconsole+breakaway start ppid=4120 session=0 injob=false(<nil>) joblimits=- consolewindow=0x68005c sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:33:05.010 pid=4624 alive tag=ssh3-detached+breakaway pid=13792 heartbeat_age=1s running=true
+23:33:05.012 pid=4624 alive tag=ssh3-detached+newgroup+breakaway pid=14980 heartbeat_age=1s running=true
+23:33:05.012 pid=4624 alive tag=ssh3-detached+newgroup pid=19116 heartbeat_age=5s running=false
+23:33:05.013 pid=4624 alive tag=ssh3-newconsole+breakaway pid=25884 heartbeat_age=1s running=true
+23:33:05.013 pid=4624 alive tag=ssh3-nowindow+breakaway pid=26788 heartbeat_age=1s running=true
+23:33:10.487 pid=2744 launch tag=conn-detached+breakaway flags=detached+breakaway job=none ppid=7616 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x1860040 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:33:10.494 pid=2744 launch tag=conn-detached+breakaway started child pid=27040
+23:33:10.495 pid=2744 launch tag=conn-detached+breakaway exits
+23:33:10.510 pid=27040 child tag=conn-detached+breakaway start ppid=2744 session=0 injob=false(<nil>) joblimits=- consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:33:10.517 pid=18776 launch tag=conn-detached flags=detached job=none ppid=7616 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x1860040 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:33:10.524 pid=18776 launch tag=conn-detached started child pid=10060
+23:33:10.524 pid=18776 launch tag=conn-detached exits
+23:33:10.540 pid=10060 child tag=conn-detached start ppid=18776 session=0 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:33:18.978 pid=5704 alive tag=conn-detached+breakaway pid=27040 heartbeat_age=1s running=true
+23:33:18.981 pid=5704 alive tag=conn-detached pid=10060 heartbeat_age=5s running=false
+23:33:18.981 pid=5704 alive tag=ssh3-detached+breakaway pid=13792 heartbeat_age=1s running=true
+23:33:18.981 pid=5704 alive tag=ssh3-detached+newgroup+breakaway pid=14980 heartbeat_age=1s running=true
+23:33:18.981 pid=5704 alive tag=ssh3-detached+newgroup pid=19116 heartbeat_age=19s running=false
+23:33:18.982 pid=5704 alive tag=ssh3-newconsole+breakaway pid=25884 heartbeat_age=1s running=true
+23:33:18.983 pid=5704 alive tag=ssh3-nowindow+breakaway pid=26788 heartbeat_age=1s running=true
+23:34:17.260 pid=18532 kill tag=conn-detached+breakaway pid=27040 image=C:\Users\dan\AppData\Local\mosey-test\s17\s17.exe
+23:34:17.263 pid=18532 kill tag=ssh3-detached+breakaway pid=13792 image=C:\Users\dan\AppData\Local\mosey-test\s17\s17.exe
+23:34:17.264 pid=18532 kill tag=ssh3-detached+newgroup+breakaway pid=14980 image=C:\Users\dan\AppData\Local\mosey-test\s17\s17.exe
+23:34:17.264 pid=18532 kill tag=ssh3-newconsole+breakaway pid=25884 image=C:\Users\dan\AppData\Local\mosey-test\s17\s17.exe
+23:34:17.266 pid=18532 kill tag=ssh3-nowindow+breakaway pid=26788 image=C:\Users\dan\AppData\Local\mosey-test\s17\s17.exe
+23:34:17.267 pid=18532 kill tag=ssh3-nowindow+breakaway pid=26788 image=C:\Users\dan\AppData\Local\mosey-test\s17\s17.exe
+23:34:19.559 pid=13756 info ppid=22712 session=3 injob=true(<nil>) joblimits=0x0[] consolewindow=0x230666 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:34:19.719 pid=26488 info ppid=27544 session=3 injob=false(<nil>) joblimits=- consolewindow=0x2c0678 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:34:19.734 pid=25728 launch tag=wt-none flags=none job=none ppid=27544 session=3 injob=false(<nil>) joblimits=- consolewindow=0x2c0678 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:34:19.737 pid=25728 launch tag=wt-none started child pid=26904
+23:34:19.737 pid=25728 launch tag=wt-none exits
+23:34:19.747 pid=26904 child tag=wt-none start ppid=25728 session=3 injob=false(<nil>) joblimits=- consolewindow=0x2c0678 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:34:19.751 pid=11844 launch tag=wt-detached flags=detached job=none ppid=27544 session=3 injob=false(<nil>) joblimits=- consolewindow=0x2c0678 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:34:19.757 pid=11844 launch tag=wt-detached started child pid=628
+23:34:19.757 pid=11844 launch tag=wt-detached exits
+23:34:19.765 pid=628 child tag=wt-detached start ppid=11844 session=3 injob=false(<nil>) joblimits=- consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:34:19.770 pid=12728 launch tag=wt-newgroup flags=newgroup job=none ppid=27544 session=3 injob=false(<nil>) joblimits=- consolewindow=0x2c0678 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:34:19.775 pid=12728 launch tag=wt-newgroup started child pid=15108
+23:34:19.775 pid=12728 launch tag=wt-newgroup exits
+23:34:19.784 pid=15108 child tag=wt-newgroup start ppid=12728 session=3 injob=false(<nil>) joblimits=- consolewindow=0x2c0678 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:34:19.788 pid=19832 launch tag=wt-nowindow flags=nowindow job=none ppid=27544 session=3 injob=false(<nil>) joblimits=- consolewindow=0x2c0678 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:34:19.792 pid=19832 launch tag=wt-nowindow started child pid=23780
+23:34:19.793 pid=19832 launch tag=wt-nowindow exits
+23:34:19.806 pid=2068 launch tag=wt-detached+newgroup flags=detached+newgroup job=none ppid=27544 session=3 injob=false(<nil>) joblimits=- consolewindow=0x2c0678 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:34:19.810 pid=2068 launch tag=wt-detached+newgroup started child pid=22548
+23:34:19.810 pid=2068 launch tag=wt-detached+newgroup exits
+23:34:19.811 pid=23780 child tag=wt-nowindow start ppid=19832 session=3 injob=false(<nil>) joblimits=- consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:34:19.819 pid=22548 child tag=wt-detached+newgroup start ppid=2068 session=3 injob=false(<nil>) joblimits=- consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:34:19.824 pid=26132 launch tag=wt-breakaway flags=breakaway job=none ppid=27544 session=3 injob=false(<nil>) joblimits=- consolewindow=0x2c0678 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:34:19.828 pid=26132 launch tag=wt-breakaway started child pid=25892
+23:34:19.828 pid=26132 launch tag=wt-breakaway exits
+23:34:19.838 pid=25892 child tag=wt-breakaway start ppid=26132 session=3 injob=false(<nil>) joblimits=- consolewindow=0x2c0678 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:34:19.842 pid=20136 launch tag=wt-detached+breakaway flags=detached+breakaway job=none ppid=27544 session=3 injob=false(<nil>) joblimits=- consolewindow=0x2c0678 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:34:19.846 pid=20136 launch tag=wt-detached+breakaway started child pid=15704
+23:34:19.846 pid=20136 launch tag=wt-detached+breakaway exits
+23:34:19.855 pid=15704 child tag=wt-detached+breakaway start ppid=20136 session=3 injob=false(<nil>) joblimits=- consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:34:19.859 pid=15260 launch tag=wt-nowindow+breakaway flags=nowindow+breakaway job=none ppid=27544 session=3 injob=false(<nil>) joblimits=- consolewindow=0x2c0678 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:34:19.862 pid=15260 launch tag=wt-nowindow+breakaway started child pid=14656
+23:34:19.863 pid=15260 launch tag=wt-nowindow+breakaway exits
+23:34:19.884 pid=14656 child tag=wt-nowindow+breakaway start ppid=15260 session=3 injob=false(<nil>) joblimits=- consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:34:19.885 pid=11272 launcher mode=handlelist: read "CLIENTLINE mode=handlelist"; ppid=21732 session=3 injob=false(<nil>) joblimits=- consolewindow=0x2c0678 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:34:19.890 pid=11272 launcher mode=handlelist: spawner pid=14468
+23:34:19.899 pid=14468 spawner spawner-handlelist: B's server is pid 11272; ppid=11272 session=3 injob=false(<nil>) joblimits=- consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:34:19.900 pid=14468 spawner spawner-handlelist: stdout handle=0x0 type=0 (1 disk/char 2, pipe 3, unknown 0)
+23:34:19.900 pid=11272 launcher mode=handlelist: relayed "CREDENTIAL from spawner pid=14468", exits
+23:34:19.901 pid=21732 localclient mode=handlelist: launcher exit=0 after 31ms; stdout EOF after 30ms; line "23:34:19.885 pid=11272 launcher mode=handlelist: read \"CLIENTLINE mode=handlelist\"; ppid=21732 session=3 injob=false(<nil>) joblimits=- consolewindow=0x2c0678 sid=S-1-5-21-823642941-4078434171-2624206614-1001\n23:34:19.890 pid=11272 launcher mode=handlelist: spawner pid=14468\nCREDENTIAL from spawner pid=14468\n23:34:19.900 pid=11272 launcher mode=handlelist: relayed \"CREDENTIAL from spawner pid=14468\", exits"
+23:34:19.905 pid=14468 child tag=spawner-handlelist start ppid=11272 session=3 injob=false(<nil>) joblimits=- consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:34:19.912 pid=21076 pipe: made \\.\pipe\mosey-s17-S-1-5-21-823642941-4078434171-2624206614-1001-21076, message mode, DACL D:P(A;;GA;;;S-1-5-21-823642941-4078434171-2624206614-1001), REJECT_REMOTE, FIRST_PIPE_INSTANCE
+23:34:19.913 pid=21076 pipe: a second FIRST_PIPE_INSTANCE of the same name: Access is denied.
+23:34:19.913 pid=21076 pipe: a second plain instance of the same name, made by the owner: ok
+23:34:19.913 pid=21076 pipe: restricted token (user SID deny-only), user-only DACL, GENERIC_READ|WRITE: Access is denied. (5)
+23:34:19.913 pid=21076 pipe: restricted token (user SID deny-only), user-only DACL, GENERIC_READ: Access is denied. (5)
+23:34:19.914 pid=21076 pipe: restricted token, DEFAULT DACL, GENERIC_READ|WRITE: Access is denied. (5)
+23:34:19.914 pid=21076 pipe: the default security descriptor a pipe gets here: O:S-1-5-21-823642941-4078434171-2624206614-1001D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;S-1-5-21-823642941-4078434171-2624206614-1001)(A;;FR;;;WD)(A;;FR;;;AN)
+23:34:19.914 pid=21076 pipe: restricted token, DEFAULT DACL, GENERIC_READ: ok
+23:34:19.914 pid=21076 pipe: this process's token is elevated=false
+23:34:19.922 pid=21076 pipe: peer pid from GetNamedPipeClientProcessId=11960 (exec says 11960), its token user=S-1-5-21-823642941-4078434171-2624206614-1001 err=<nil>, same user=true
+23:34:19.922 pid=21076 pipe: ImpersonateNamedPipeClient before the first read: ok: thread token user=S-1-5-21-823642941-4078434171-2624206614-1001 impersonation level=1 (1=Identification, 2=Impersonation)
+23:34:19.922 pid=21076 pipe: first message "hello" err=<nil>
+23:34:19.922 pid=21076 pipe: ImpersonateNamedPipeClient after it (client asked for SECURITY_IDENTIFICATION): ok: thread token user=S-1-5-21-823642941-4078434171-2624206614-1001 impersonation level=1 (1=Identification, 2=Impersonation)
+23:34:19.922 pid=21076 pipe: three writes of 1, 2 and 3 bytes, read with a 65537-byte buffer, came as reads of [1 2 3]
+23:34:19.923 pid=21076 pipe: a 100-byte message read with a 10-byte buffer: n=10 err=More data is available. (ERROR_MORE_DATA=true)
+23:34:19.923 pid=21076 pipe: the next read gives the rest of it: n=90 err=<nil>
+23:34:19.923 pid=21076 pipe: a 65536-byte message (pipe buffer 65536) read whole: n=65536 err=<nil>
+23:34:19.923 pid=21076 pipe: a 1048576-byte message (pipe buffer 65536) read whole: n=1048576 err=<nil>
+23:34:19.923 pid=21076 pipe: a zero-length write arrives as a read of n=0 err=<nil>
+23:34:19.924 pid=21076 pipe: file handle pushed into the client as 0x184, our copy closed; the client read "passed by DuplicateHandle"
+23:34:19.927 pid=21076 pipe: UDP socket 127.0.0.1:60925 passed by WSA, our copy closed, a datagram sent to it: the client says "recvfrom n=16 from=127.0.0.1:60926 data=\"datagram via WSA\" err=<nil>; net.FilePacketConn: file file+net udp: The parameter is incorrect."
+23:34:19.928 pid=21076 pipe: UDP socket 127.0.0.1:60927 passed by DUP, our copy closed, a datagram sent to it: the client says "recvfrom n=16 from=127.0.0.1:60928 data=\"datagram via DUP\" err=<nil>; net.FilePacketConn: file file+net udp: The parameter is incorrect."
+23:34:19.934 pid=21076 pipe: client's check of the server: GetNamedPipeServerProcessId=21076 (parent 21076) err=<nil>; server token user=S-1-5-21-823642941-4078434171-2624206614-1001 err=<nil>; same as mine=true
+23:35:11.897 pid=8388 windows: WM_CLOSE to hwnd=0x100686 title="s17tab" class="CASCADIA_HOSTING_WINDOW_CLASS" pid=7244: 1 The operation completed successfully.
+23:35:11.931 pid=25892 child tag=wt-breakaway got signal terminated
+23:35:16.934 pid=15108 child tag=wt-newgroup got signal terminated
+23:35:19.896 pid=10980 alive tag=spawner-handlelist pid=14468 heartbeat_age=2s running=true
+23:35:19.897 pid=10980 alive tag=wt-breakaway pid=25892 heartbeat_age=4s running=false
+23:35:19.897 pid=10980 alive tag=wt-detached+breakaway pid=15704 heartbeat_age=2s running=true
+23:35:19.898 pid=10980 alive tag=wt-detached+newgroup pid=22548 heartbeat_age=1s running=true
+23:35:19.898 pid=10980 alive tag=wt-detached pid=628 heartbeat_age=1s running=true
+23:35:19.898 pid=10980 alive tag=wt-newgroup pid=15108 heartbeat_age=1s running=true
+23:35:19.898 pid=10980 alive tag=wt-none pid=26904 heartbeat_age=1s running=true
+23:35:19.898 pid=10980 alive tag=wt-nowindow+breakaway pid=14656 heartbeat_age=2s running=true
+23:35:19.899 pid=10980 alive tag=wt-nowindow pid=23780 heartbeat_age=1s running=true
+23:35:21.943 pid=26904 child tag=wt-none got signal terminated
+23:35:34.744 pid=19104 alive tag=spawner-handlelist pid=14468 heartbeat_age=2s running=true
+23:35:34.745 pid=19104 alive tag=wt-breakaway pid=25892 heartbeat_age=19s running=false
+23:35:34.746 pid=19104 alive tag=wt-detached+breakaway pid=15704 heartbeat_age=2s running=true
+23:35:34.746 pid=19104 alive tag=wt-detached+newgroup pid=22548 heartbeat_age=2s running=true
+23:35:34.746 pid=19104 alive tag=wt-detached pid=628 heartbeat_age=2s running=true
+23:35:34.746 pid=19104 alive tag=wt-newgroup pid=15108 heartbeat_age=14s running=false
+23:35:34.747 pid=19104 alive tag=wt-none pid=26904 heartbeat_age=9s running=false
+23:35:34.747 pid=19104 alive tag=wt-nowindow+breakaway pid=14656 heartbeat_age=2s running=true
+23:35:34.748 pid=19104 alive tag=wt-nowindow pid=23780 heartbeat_age=2s running=true
+23:35:40.263 pid=11728 info ppid=9040 session=3 injob=true(<nil>) joblimits=0x0[] consolewindow=0x1306a2 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:35:40.584 pid=22520 info ppid=19800 session=3 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:35:40.592 pid=22520 launch tag=gui-none flags=none job=none ppid=19800 session=3 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:35:40.602 pid=22520 launch tag=gui-none started child pid=26920
+23:35:40.602 pid=22520 launch tag=gui-none exits
+23:35:40.609 pid=22520 launch tag=gui-detached flags=detached job=none ppid=19800 session=3 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:35:40.617 pid=22520 launch tag=gui-detached started child pid=25212
+23:35:40.618 pid=22520 launch tag=gui-detached exits
+23:35:40.625 pid=22520 launch tag=gui-nowindow flags=nowindow job=none ppid=19800 session=3 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:35:40.627 pid=26920 child tag=gui-none start ppid=22520 session=3 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:35:40.633 pid=22520 launch tag=gui-nowindow started child pid=9756
+23:35:40.634 pid=22520 launch tag=gui-nowindow exits
+23:35:40.640 pid=25212 child tag=gui-detached start ppid=22520 session=3 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:35:40.641 pid=22520 launch tag=gui-detached+breakaway flags=detached+breakaway job=none ppid=19800 session=3 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:35:40.650 pid=22520 launch tag=gui-detached+breakaway started child pid=3940
+23:35:40.651 pid=22520 launch tag=gui-detached+breakaway exits
+23:35:40.656 pid=9756 child tag=gui-nowindow start ppid=22520 session=3 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:35:40.657 pid=22520 launch tag=gui-nowindow+breakaway flags=nowindow+breakaway job=none ppid=19800 session=3 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:35:40.666 pid=22520 launch tag=gui-nowindow+breakaway started child pid=18148
+23:35:40.666 pid=22520 launch tag=gui-nowindow+breakaway exits
+23:35:40.676 pid=3940 child tag=gui-detached+breakaway start ppid=22520 session=3 injob=false(<nil>) joblimits=- consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:35:40.687 pid=18148 child tag=gui-nowindow+breakaway start ppid=22520 session=3 injob=false(<nil>) joblimits=- consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:35:40.698 pid=25876 launcher mode=goexec: read "CLIENTLINE mode=goexec"; ppid=22520 session=3 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:35:40.712 pid=25876 launcher mode=goexec: spawner pid=344
+23:35:40.722 pid=344 spawner spawner-goexec: B's server is pid 25876; ppid=25876 session=3 injob=false(<nil>) joblimits=- consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:35:40.723 pid=344 spawner spawner-goexec: stdout handle=0x1e8 type=2 (1 disk/char 2, pipe 3, unknown 0)
+23:35:40.723 pid=25876 launcher mode=goexec: relayed "CREDENTIAL from spawner pid=344", exits
+23:35:40.725 pid=22520 localclient mode=goexec: launcher exit=0 after 58ms; stdout EOF after 57ms; line "23:35:40.698 pid=25876 launcher mode=goexec: read \"CLIENTLINE mode=goexec\"; ppid=22520 session=3 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001\n23:35:40.712 pid=25876 launcher mode=goexec: spawner pid=344\nCREDENTIAL from spawner pid=344\n23:35:40.723 pid=25876 launcher mode=goexec: relayed \"CREDENTIAL from spawner pid=344\", exits"
+23:35:40.730 pid=344 child tag=spawner-goexec start ppid=25876 session=3 injob=false(<nil>) joblimits=- consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:36:14.585 pid=25856 windows: hwnd=0x1206a0 title="C:\\WINDOWS\\SYSTEM32\\cmd.exe" class="CASCADIA_HOSTING_WINDOW_CLASS" pid=7244
+23:36:14.586 pid=25856 windows: hwnd=0x509e2 title="Command Prompt" class="CASCADIA_HOSTING_WINDOW_CLASS" pid=7244
+23:36:17.893 pid=20208 alive tag=gui-detached+breakaway pid=3940 heartbeat_age=1s running=true
+23:36:17.895 pid=20208 alive tag=gui-detached pid=25212 heartbeat_age=1s running=true
+23:36:17.895 pid=20208 alive tag=gui-none pid=26920 heartbeat_age=1s running=true
+23:36:17.895 pid=20208 alive tag=gui-nowindow+breakaway pid=18148 heartbeat_age=1s running=true
+23:36:17.896 pid=20208 alive tag=gui-nowindow pid=9756 heartbeat_age=1s running=true
+23:36:17.896 pid=20208 alive tag=spawner-goexec pid=344 heartbeat_age=1s running=true
+23:36:17.896 pid=20208 alive tag=spawner-handlelist pid=14468 heartbeat_age=2s running=true
+23:36:17.897 pid=20208 alive tag=wt-breakaway pid=25892 heartbeat_age=1m2s running=false
+23:36:17.897 pid=20208 alive tag=wt-detached+breakaway pid=15704 heartbeat_age=2s running=true
+23:36:17.897 pid=20208 alive tag=wt-detached+newgroup pid=22548 heartbeat_age=1s running=true
+23:36:17.897 pid=20208 alive tag=wt-detached pid=628 heartbeat_age=1s running=true
+23:36:17.898 pid=20208 alive tag=wt-newgroup pid=15108 heartbeat_age=57s running=false
+23:36:17.898 pid=20208 alive tag=wt-none pid=26904 heartbeat_age=52s running=false
+23:36:17.898 pid=20208 alive tag=wt-nowindow+breakaway pid=14656 heartbeat_age=2s running=true
+23:36:17.899 pid=20208 alive tag=wt-nowindow pid=23780 heartbeat_age=1s running=true
+23:36:30.078 pid=5932 kill tag=gui-detached+breakaway pid=3940 image=C:\Users\dan\AppData\Local\mosey-test\s17\s17gui.exe
+23:36:30.079 pid=5932 kill tag=gui-detached pid=25212 image=C:\Users\dan\AppData\Local\mosey-test\s17\s17gui.exe
+23:36:30.080 pid=5932 kill tag=gui-none pid=26920 image=C:\Users\dan\AppData\Local\mosey-test\s17\s17gui.exe
+23:36:30.081 pid=5932 kill tag=gui-nowindow+breakaway pid=18148 image=C:\Users\dan\AppData\Local\mosey-test\s17\s17gui.exe
+23:36:30.082 pid=5932 kill tag=gui-nowindow pid=9756 image=C:\Users\dan\AppData\Local\mosey-test\s17\s17gui.exe
+23:36:30.082 pid=5932 kill tag=spawner-goexec pid=344 image=C:\Users\dan\AppData\Local\mosey-test\s17\s17gui.exe
+23:36:30.083 pid=5932 kill tag=spawner-handlelist pid=14468 image=C:\Users\dan\AppData\Local\mosey-test\s17\s17.exe
+23:36:30.084 pid=5932 kill tag=wt-detached+breakaway pid=15704 image=C:\Users\dan\AppData\Local\mosey-test\s17\s17.exe
+23:36:30.085 pid=5932 kill tag=wt-detached+newgroup pid=22548 image=C:\Users\dan\AppData\Local\mosey-test\s17\s17.exe
+23:36:30.086 pid=5932 kill tag=wt-detached pid=628 image=C:\Users\dan\AppData\Local\mosey-test\s17\s17.exe
+23:36:30.087 pid=5932 kill tag=wt-nowindow+breakaway pid=14656 image=C:\Users\dan\AppData\Local\mosey-test\s17\s17.exe
+23:36:30.088 pid=5932 kill tag=wt-nowindow pid=23780 image=C:\Users\dan\AppData\Local\mosey-test\s17\s17.exe
+23:36:30.088 pid=5932 kill tag=spawner-handlelist pid=1544 SKIPPED: image C:\Windows\System32\smartscreen.exe is not ours
+23:36:39.039 pid=6396 info ppid=19920 session=3 injob=true(<nil>) joblimits=0x0[] consolewindow=0x6069e sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:36:39.417 pid=13628 info ppid=19848 session=3 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:36:39.425 pid=13628 launch tag=gui-none flags=none job=none ppid=19848 session=3 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:36:39.432 pid=13628 launch tag=gui-none started child pid=12972
+23:36:39.432 pid=13628 launch tag=gui-none exits
+23:36:39.439 pid=13628 launch tag=gui-detached flags=detached job=none ppid=19848 session=3 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:36:39.445 pid=13628 launch tag=gui-detached started child pid=15544
+23:36:39.445 pid=13628 launch tag=gui-detached exits
+23:36:39.453 pid=13628 launch tag=gui-nowindow flags=nowindow job=none ppid=19848 session=3 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:36:39.456 pid=13628 launch tag=gui-nowindow started child pid=6708
+23:36:39.457 pid=13628 launch tag=gui-nowindow exits
+23:36:39.462 pid=15544 child tag=gui-detached start ppid=13628 session=3 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:36:39.465 pid=13628 launch tag=gui-detached+breakaway flags=detached+breakaway job=none ppid=19848 session=3 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:36:39.470 pid=13628 launch tag=gui-detached+breakaway started child pid=11808
+23:36:39.470 pid=13628 launch tag=gui-detached+breakaway exits
+23:36:39.480 pid=13628 launch tag=gui-nowindow+breakaway flags=nowindow+breakaway job=none ppid=19848 session=3 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:36:39.487 pid=13628 launch tag=gui-nowindow+breakaway started child pid=25472
+23:36:39.487 pid=13628 launch tag=gui-nowindow+breakaway exits
+23:36:39.487 pid=11808 child tag=gui-detached+breakaway start ppid=13628 session=3 injob=false(<nil>) joblimits=- consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:36:39.500 pid=6708 child tag=gui-nowindow start ppid=13628 session=3 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:36:39.522 pid=25472 child tag=gui-nowindow+breakaway start ppid=13628 session=3 injob=false(<nil>) joblimits=- consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:36:39.570 pid=12972 child tag=gui-none start ppid=13628 session=3 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x7069e sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:36:39.627 pid=1828 launcher mode=goexec: read "CLIENTLINE mode=goexec"; ppid=13628 session=3 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x5012a sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:36:39.635 pid=1828 launcher mode=goexec: spawner pid=15108
+23:36:39.654 pid=15108 spawner spawner-goexec: B's server is pid 1828; ppid=1828 session=3 injob=false(<nil>) joblimits=- consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:36:39.655 pid=15108 spawner spawner-goexec: stdout handle=0x1d0 type=2 (1 disk/char 2, pipe 3, unknown 0)
+23:36:39.656 pid=1828 launcher mode=goexec: relayed "CREDENTIAL from spawner pid=15108", exits
+23:36:39.659 pid=13628 localclient mode=goexec: launcher exit=0 after 171ms; stdout EOF after 170ms; line "23:36:39.627 pid=1828 launcher mode=goexec: read \"CLIENTLINE mode=goexec\"; ppid=13628 session=3 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x5012a sid=S-1-5-21-823642941-4078434171-2624206614-1001\n23:36:39.635 pid=1828 launcher mode=goexec: spawner pid=15108\nCREDENTIAL from spawner pid=15108\n23:36:39.656 pid=1828 launcher mode=goexec: relayed \"CREDENTIAL from spawner pid=15108\", exits"
+23:36:39.664 pid=15108 child tag=spawner-goexec start ppid=1828 session=3 injob=false(<nil>) joblimits=- consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:36:46.852 pid=17400 windows: hwnd=0x290666 title="C:\\WINDOWS\\SYSTEM32\\cmd.exe" class="CASCADIA_HOSTING_WINDOW_CLASS" pid=7244
+23:36:46.853 pid=17400 windows: hwnd=0x190696 title="C:\\Users\\dan\\AppData\\Local\\mosey-test\\s17\\s17.exe" class="CASCADIA_HOSTING_WINDOW_CLASS" pid=7244
+23:36:46.853 pid=17400 windows: hwnd=0x509e2 title="Command Prompt" class="CASCADIA_HOSTING_WINDOW_CLASS" pid=7244
+23:37:01.538 pid=10944 alive tag=gui-detached+breakaway pid=11808 heartbeat_age=1s running=true
+23:37:01.540 pid=10944 alive tag=gui-detached pid=15544 heartbeat_age=1s running=true
+23:37:01.540 pid=10944 alive tag=gui-none pid=12972 heartbeat_age=2s running=true
+23:37:01.541 pid=10944 alive tag=gui-nowindow+breakaway pid=25472 heartbeat_age=2s running=true
+23:37:01.542 pid=10944 alive tag=gui-nowindow pid=6708 heartbeat_age=1s running=true
+23:37:01.542 pid=10944 alive tag=spawner-goexec pid=15108 heartbeat_age=2s running=true
+23:37:15.215 pid=26488 kill tag=gui-detached+breakaway pid=11808 image=C:\Users\dan\AppData\Local\mosey-test\s17\s17.exe
+23:37:15.217 pid=26488 kill tag=gui-detached pid=15544 image=C:\Users\dan\AppData\Local\mosey-test\s17\s17.exe
+23:37:15.218 pid=26488 kill tag=gui-none pid=12972 image=C:\Users\dan\AppData\Local\mosey-test\s17\s17.exe
+23:37:15.218 pid=26488 kill tag=gui-nowindow+breakaway pid=25472 image=C:\Users\dan\AppData\Local\mosey-test\s17\s17.exe
+23:37:15.219 pid=26488 kill tag=gui-nowindow pid=6708 image=C:\Users\dan\AppData\Local\mosey-test\s17\s17.exe
+23:37:15.220 pid=26488 kill tag=spawner-goexec pid=15108 image=C:\Users\dan\AppData\Local\mosey-test\s17\s17.exe
+23:37:15.221 pid=26488 kill tag=spawner-handlelist pid=1544 SKIPPED: image C:\Windows\System32\smartscreen.exe is not ours
+23:37:15.222 pid=26488 kill tag=wt-newgroup pid=15108 SKIPPED: image  is not ours
+23:37:15.222 pid=26488 kill tag=gui-none pid=12972 SKIPPED: image  is not ours
+23:37:15.573 pid=23560 udpbind 127.0.0.1:60017 as s17-fw-lo.exe: bound 127.0.0.1:60017; ppid=13460 session=3 injob=true(<nil>) joblimits=0x0[] consolewindow=0x8069e sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:37:15.574 pid=23560 udpbind 127.0.0.1:60017: loopback datagram n=4 from=127.0.0.1:62646 err=<nil>
+23:37:21.107 pid=10600 windows: hwnd=0x1a0696 title="C:\\WINDOWS\\SYSTEM32\\cmd.exe" class="CASCADIA_HOSTING_WINDOW_CLASS" pid=7244
+23:37:21.107 pid=10600 windows: hwnd=0x1806a8 title="C:\\WINDOWS\\SYSTEM32\\cmd.exe" class="CASCADIA_HOSTING_WINDOW_CLASS" pid=7244
+23:37:21.107 pid=10600 windows: hwnd=0x509e2 title="Command Prompt" class="CASCADIA_HOSTING_WINDOW_CLASS" pid=7244
+23:37:21.283 pid=19208 udpbind 0.0.0.0:60018 as s17-fw-any.exe: bound [::]:60018; ppid=13460 session=3 injob=true(<nil>) joblimits=0x0[] consolewindow=0x8069e sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:37:21.284 pid=19208 udpbind 0.0.0.0:60018: loopback datagram n=4 from=127.0.0.1:61849 err=<nil>
+23:37:26.831 pid=27140 windows: hwnd=0x1a0696 title="C:\\WINDOWS\\SYSTEM32\\cmd.exe" class="CASCADIA_HOSTING_WINDOW_CLASS" pid=7244
+23:37:26.831 pid=27140 windows: hwnd=0x1806a8 title="C:\\WINDOWS\\SYSTEM32\\cmd.exe" class="CASCADIA_HOSTING_WINDOW_CLASS" pid=7244
+23:37:26.831 pid=27140 windows: hwnd=0x509e2 title="Command Prompt" class="CASCADIA_HOSTING_WINDOW_CLASS" pid=7244
+23:37:26.832 pid=27140 windows: hwnd=0x909b4 title="Windows Security" class="Shell_SystemDialogProxy" pid=9000
+23:37:35.575 pid=23560 udpbind 127.0.0.1:60017: released
+23:37:41.284 pid=19208 udpbind 0.0.0.0:60018: released
+23:38:07.656 pid=15160 windows: WM_CLOSE to hwnd=0x909b4 title="Windows Security" class="Shell_SystemDialogProxy" pid=9000: 1 The operation completed successfully.
+23:40:30.775 pid=17444 kill tag=spawner-handlelist pid=1544 SKIPPED: image C:\Windows\System32\smartscreen.exe is not ours
+23:41:11.433 pid=11724 fakeagent: named pipe \\.\pipe\mosey-s17-agent (byte mode)
+23:41:11.435 pid=11724 fakeagent: AF_UNIX C:\Users\dan\AppData\Local\mosey-test\s17\agent.sock
+23:41:11.437 pid=11724 fakeagent: Cygwin socket file C:\Users\dan\AppData\Local\mosey-test\s17\agent.cyg: "!<socket >62503 s 4FF99346-2EA47E75-94477F89-AC4EAD8C"
+23:41:13.466 pid=11724 fakeagent pipe(peer pid 7440): request type 11 (1 bytes)
+23:41:13.466 pid=11724 fakeagent pipe(peer pid 7440): closed: EOF
+23:41:13.493 pid=11724 fakeagent pipe(peer pid 3276): closed: EOF
+23:41:13.793 pid=11724 fakeagent pipe(peer pid 14896): request type 11 (1 bytes)
+23:41:13.793 pid=11724 fakeagent pipe(peer pid 14896): closed: EOF
+23:41:56.432 pid=11724 fakeagent: done
+23:42:40.348 pid=21380 fakeagent: Cygwin socket file C:\Users\dan\AppData\Local\mosey-test\s17\agent.cyg: "!<socket >52467 s 788C2963-5E979C12-C99D1E71-AC2C8CE3"
+23:42:43.052 pid=21380 fakeagent cyg: secret ok; peer pid=1853 uid=197609 gid=197121
+23:42:43.052 pid=21380 fakeagent cygwin: request type 11 (1 bytes)
+23:42:43.053 pid=21380 fakeagent cygwin: closed: EOF
+23:43:00.345 pid=21380 fakeagent: done
+23:43:08.416 pid=8564 fakeagent: named pipe \\.\pipe\mosey-s17-agent (byte mode)
+23:43:08.419 pid=8564 fakeagent: AF_UNIX C:\Users\dan\AppData\Local\mosey-test\s17\agent.sock
+23:43:08.420 pid=8564 fakeagent: Cygwin socket file C:\Users\dan\AppData\Local\mosey-test\s17\agent.cyg: "!<socket >52470 s 852F6113-A68E1C42-4721ADA3-5EE3AB2A"
+23:43:10.451 pid=8564 fakeagent pipe(peer pid 27420): request type 11 (1 bytes)
+23:43:10.452 pid=8564 fakeagent pipe(peer pid 27420): closed: EOF
+23:43:10.481 pid=8564 fakeagent pipe(peer pid 3420): closed: EOF
+23:43:10.750 pid=8564 fakeagent pipe(peer pid 3772): request type 11 (1 bytes)
+23:43:10.750 pid=8564 fakeagent pipe(peer pid 3772): closed: EOF
+23:43:53.415 pid=8564 fakeagent: done
+23:44:03.833 pid=27408 fakeagent: Cygwin socket file C:\Users\dan\AppData\Local\mosey-test\s17\agent.cyg: "!<socket >50233 s E245837C-AB41BFE6-B13D7EFE-42E24B17"
+23:44:05.865 pid=27408 fakeagent cyg: secret ok; peer pid=1870 uid=197609 gid=197121
+23:44:05.865 pid=27408 fakeagent cygwin: request type 11 (1 bytes)
+23:44:05.865 pid=27408 fakeagent cygwin: closed: EOF
+23:44:05.881 pid=27408 fakeagent cyg: secret ok; peer pid=977 uid=197609 gid=197121
+23:44:05.881 pid=27408 fakeagent cygwin: request type 11 (1 bytes)
+23:44:05.882 pid=27408 fakeagent cygwin: closed: EOF
+23:44:23.830 pid=27408 fakeagent: done
+23:44:37.299 pid=18900 fakeagent: Cygwin socket file C:\Users\dan\AppData\Local\mosey-test\s17\agent.cyg: "!<socket >50246 s A621EF73-5A8634D5-A8A10E4E-32939B16"
+23:44:52.297 pid=18900 fakeagent: done
+23:45:29.410 pid=19624 pipe: made \\.\pipe\mosey-s17-S-1-5-21-823642941-4078434171-2624206614-1001-19624, message mode, DACL D:P(A;;GA;;;S-1-5-21-823642941-4078434171-2624206614-1001), REJECT_REMOTE, FIRST_PIPE_INSTANCE
+23:45:29.412 pid=19624 pipe: a second FIRST_PIPE_INSTANCE of the same name: Access is denied.
+23:45:29.413 pid=19624 pipe: a second plain instance of the same name, made by the owner: ok
+23:45:29.413 pid=19624 pipe: restricted token (user SID deny-only), user-only DACL, GENERIC_READ|WRITE: Access is denied. (5)
+23:45:29.413 pid=19624 pipe: restricted token (user SID deny-only), user-only DACL, GENERIC_READ: Access is denied. (5)
+23:45:29.414 pid=19624 pipe: restricted token, DEFAULT DACL, GENERIC_READ|WRITE: ok
+23:45:29.414 pid=19624 pipe: the default security descriptor a pipe gets here: O:BAD:(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;BA)(A;;FR;;;WD)(A;;FR;;;AN)
+23:45:29.415 pid=19624 pipe: restricted token, DEFAULT DACL, GENERIC_READ: ok
+23:45:29.415 pid=19624 pipe: this process's token is elevated=true
+23:45:29.428 pid=19624 pipe: peer pid from GetNamedPipeClientProcessId=23336 (exec says 23336), its token user=S-1-5-21-823642941-4078434171-2624206614-1001 err=<nil>, same user=true
+23:45:29.428 pid=19624 pipe: ImpersonateNamedPipeClient before the first read: ok: thread token user=S-1-5-21-823642941-4078434171-2624206614-1001 impersonation level=1 (1=Identification, 2=Impersonation)
+23:45:29.429 pid=19624 pipe: first message "hello" err=<nil>
+23:45:29.429 pid=19624 pipe: ImpersonateNamedPipeClient after it (client asked for SECURITY_IDENTIFICATION): ok: thread token user=S-1-5-21-823642941-4078434171-2624206614-1001 impersonation level=1 (1=Identification, 2=Impersonation)
+23:45:29.429 pid=19624 pipe: three writes of 1, 2 and 3 bytes, read with a 65537-byte buffer, came as reads of [1 2 3]
+23:45:29.429 pid=19624 pipe: a 100-byte message read with a 10-byte buffer: n=10 err=More data is available. (ERROR_MORE_DATA=true)
+23:45:29.431 pid=19624 pipe: the next read gives the rest of it: n=90 err=<nil>
+23:45:29.431 pid=19624 pipe: a 65536-byte message (pipe buffer 65536) read whole: n=65536 err=<nil>
+23:45:29.432 pid=19624 pipe: a 1048576-byte message (pipe buffer 65536) read whole: n=1048576 err=<nil>
+23:45:29.432 pid=19624 pipe: a zero-length write arrives as a read of n=0 err=<nil>
+23:45:29.433 pid=19624 pipe: file handle pushed into the client as 0x188, our copy closed; the client read "passed by DuplicateHandle"
+23:45:29.445 pid=19624 pipe: UDP socket 127.0.0.1:57567 passed by WSA, our copy closed, a datagram sent to it: the client says "recvfrom n=16 from=127.0.0.1:57568 data=\"datagram via WSA\" err=<nil>; net.FilePacketConn: file file+net udp: The parameter is incorrect."
+23:45:29.447 pid=19624 pipe: UDP socket 127.0.0.1:57569 passed by DUP, our copy closed, a datagram sent to it: the client says "recvfrom n=16 from=127.0.0.1:57570 data=\"datagram via DUP\" err=<nil>; net.FilePacketConn: file file+net udp: The parameter is incorrect."
+23:45:29.456 pid=19624 pipe: client's check of the server: GetNamedPipeServerProcessId=19624 (parent 19624) err=<nil>; server token user=S-1-5-21-823642941-4078434171-2624206614-1001 err=<nil>; same as mine=true; the pipe's owner SID=S-1-5-32-544
+23:45:29.635 pid=10180 info ppid=18260 session=3 injob=true(<nil>) joblimits=0x0[] consolewindow=0x1f0676 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:45:29.942 pid=3912 info ppid=4776 session=3 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:45:29.956 pid=3912 launch tag=gui-none flags=none job=none ppid=4776 session=3 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:45:29.967 pid=3912 launch tag=gui-none started child pid=19748
+23:45:29.967 pid=3912 launch tag=gui-none exits
+23:45:29.972 pid=3912 launch tag=gui-detached flags=detached job=none ppid=4776 session=3 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:45:29.981 pid=3912 launch tag=gui-detached started child pid=18148
+23:45:29.982 pid=3912 launch tag=gui-detached exits
+23:45:29.990 pid=3912 launch tag=gui-nowindow flags=nowindow job=none ppid=4776 session=3 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:45:29.998 pid=3912 launch tag=gui-nowindow started child pid=15672
+23:45:29.999 pid=3912 launch tag=gui-nowindow exits
+23:45:30.005 pid=18148 child tag=gui-detached start ppid=3912 session=3 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:45:30.008 pid=3912 launch tag=gui-detached+breakaway flags=detached+breakaway job=none ppid=4776 session=3 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:45:30.016 pid=3912 launch tag=gui-detached+breakaway started child pid=26324
+23:45:30.016 pid=3912 launch tag=gui-detached+breakaway exits
+23:45:30.025 pid=3912 launch tag=gui-nowindow+breakaway flags=nowindow+breakaway job=none ppid=4776 session=3 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:45:30.033 pid=3912 launch tag=gui-nowindow+breakaway started child pid=16892
+23:45:30.033 pid=3912 launch tag=gui-nowindow+breakaway exits
+23:45:30.041 pid=26324 child tag=gui-detached+breakaway start ppid=3912 session=3 injob=false(<nil>) joblimits=- consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:45:30.046 pid=15672 child tag=gui-nowindow start ppid=3912 session=3 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:45:30.074 pid=16892 child tag=gui-nowindow+breakaway start ppid=3912 session=3 injob=false(<nil>) joblimits=- consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:45:30.109 pid=19748 child tag=gui-none start ppid=3912 session=3 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x200676 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:45:30.172 pid=20496 launcher mode=goexec: read "CLIENTLINE mode=goexec"; ppid=3912 session=3 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x30aae sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:45:30.183 pid=20496 launcher mode=goexec: spawner pid=22496
+23:45:30.205 pid=22496 spawner spawner-goexec: B's server is pid 20496; ppid=20496 session=3 injob=false(<nil>) joblimits=- consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:45:30.207 pid=22496 spawner spawner-goexec: stdout handle=0x1f4 type=2 (1 disk/char 2, pipe 3, unknown 0)
+23:45:30.209 pid=20496 launcher mode=goexec: relayed "CREDENTIAL from spawner pid=22496", exits
+23:45:30.212 pid=3912 localclient mode=goexec nowindow=false: launcher exit=0 after 178ms; stdout EOF after 178ms; line "23:45:30.172 pid=20496 launcher mode=goexec: read \"CLIENTLINE mode=goexec\"; ppid=3912 session=3 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x30aae sid=S-1-5-21-823642941-4078434171-2624206614-1001\n23:45:30.183 pid=20496 launcher mode=goexec: spawner pid=22496\nCREDENTIAL from spawner pid=22496\n23:45:30.209 pid=20496 launcher mode=goexec: relayed \"CREDENTIAL from spawner pid=22496\", exits"
+23:45:30.213 pid=22496 child tag=spawner-goexec start ppid=20496 session=3 injob=false(<nil>) joblimits=- consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:45:30.258 pid=21220 launcher mode=handlelist: read "CLIENTLINE mode=handlelist"; ppid=3912 session=3 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:45:30.267 pid=21220 launcher mode=handlelist: spawner pid=27496
+23:45:30.281 pid=27496 spawner spawner-handlelist: B's server is pid 21220; ppid=21220 session=3 injob=false(<nil>) joblimits=- consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:45:30.282 pid=27496 spawner spawner-handlelist: stdout handle=0x0 type=0 (1 disk/char 2, pipe 3, unknown 0)
+23:45:30.283 pid=21220 launcher mode=handlelist: relayed "CREDENTIAL from spawner pid=27496", exits
+23:45:30.285 pid=3912 localclient mode=handlelist nowindow=true: launcher exit=0 after 73ms; stdout EOF after 72ms; line "23:45:30.258 pid=21220 launcher mode=handlelist: read \"CLIENTLINE mode=handlelist\"; ppid=3912 session=3 injob=true(<nil>) joblimits=0x800[BREAKAWAY_OK,] consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001\n23:45:30.267 pid=21220 launcher mode=handlelist: spawner pid=27496\nCREDENTIAL from spawner pid=27496\n23:45:30.283 pid=21220 launcher mode=handlelist: relayed \"CREDENTIAL from spawner pid=27496\", exits"
+23:45:30.290 pid=27496 child tag=spawner-handlelist start ppid=21220 session=3 injob=false(<nil>) joblimits=- consolewindow=0x0 sid=S-1-5-21-823642941-4078434171-2624206614-1001
+23:45:50.591 pid=23784 kill tag=gui-detached+breakaway pid=26324 image=C:\Users\dan\AppData\Local\mosey-test\s17\s17.exe
+23:45:50.593 pid=23784 kill tag=gui-detached pid=18148 image=C:\Users\dan\AppData\Local\mosey-test\s17\s17.exe
+23:45:50.594 pid=23784 kill tag=gui-none pid=19748 image=C:\Users\dan\AppData\Local\mosey-test\s17\s17.exe
+23:45:50.595 pid=23784 kill tag=gui-nowindow+breakaway pid=16892 image=C:\Users\dan\AppData\Local\mosey-test\s17\s17.exe
+23:45:50.596 pid=23784 kill tag=gui-nowindow pid=15672 image=C:\Users\dan\AppData\Local\mosey-test\s17\s17.exe
+23:45:50.596 pid=23784 kill tag=spawner-goexec pid=22496 image=C:\Users\dan\AppData\Local\mosey-test\s17\s17.exe
+23:45:50.597 pid=23784 kill tag=spawner-handlelist pid=27496 image=C:\Users\dan\AppData\Local\mosey-test\s17\s17.exe
+23:45:50.598 pid=23784 kill tag=wt-detached+breakaway pid=15704 SKIPPED: image C:\Program Files\Bitvise SSH Server\execs.exe is not ours
+23:45:50.599 pid=23784 kill tag=gui-none pid=19748 SKIPPED: image  is not ours
+23:47:23.264 pid=10320 filesock: bind s1: ok
+23:47:23.270 pid=10320 filesock WSASocket(OVERLAPPED): net.FilePacketConn ok, local 127.0.0.1:63679, ReadFrom n=2 from=127.0.0.1:63680 err=<nil>
+23:47:23.271 pid=10320 filesock: bind s2: ok
+23:47:23.271 pid=10320 filesock WSASocket(no OVERLAPPED): net.FilePacketConn: file file+net WSASocket(no OVERLAPPED): The parameter is incorrect. (&net.OpError{Op:"file", Net:"file+net", Source:net.Addr(nil), Addr:"WSASocket(no OVERLAPPED)", Err:0x57})
+23:47:23.272 pid=10320 filesock WSADuplicateSocket+WSASocket: net.FilePacketConn: file file+net WSADuplicateSocket+WSASocket: The parameter is incorrect. (&net.OpError{Op:"file", Net:"file+net", Source:net.Addr(nil), Addr:"WSADuplicateSocket+WSASocket", Err:0x57})
+23:47:46.609 pid=14552 pipe: made \\.\pipe\mosey-s17-S-1-5-21-823642941-4078434171-2624206614-1001-14552, message mode, DACL D:P(A;;GA;;;S-1-5-21-823642941-4078434171-2624206614-1001), REJECT_REMOTE, FIRST_PIPE_INSTANCE
+23:47:46.611 pid=14552 pipe: a second FIRST_PIPE_INSTANCE of the same name: Access is denied.
+23:47:46.611 pid=14552 pipe: a second plain instance of the same name, made by the owner: ok
+23:47:46.612 pid=14552 pipe: restricted token (user SID deny-only), user-only DACL, GENERIC_READ|WRITE: Access is denied. (5)
+23:47:46.612 pid=14552 pipe: restricted token (user SID deny-only), user-only DACL, GENERIC_READ: Access is denied. (5)
+23:47:46.613 pid=14552 pipe: restricted token, DEFAULT DACL, GENERIC_READ|WRITE: ok
+23:47:46.614 pid=14552 pipe: the default security descriptor a pipe gets here: O:BAD:(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;BA)(A;;FR;;;WD)(A;;FR;;;AN)
+23:47:46.615 pid=14552 pipe: restricted token, DEFAULT DACL, GENERIC_READ: ok
+23:47:46.615 pid=14552 pipe: this process's token is elevated=true
+23:47:46.630 pid=14552 pipe: peer pid from GetNamedPipeClientProcessId=20208 (exec says 20208), its token user=S-1-5-21-823642941-4078434171-2624206614-1001 err=<nil>, same user=true
+23:47:46.630 pid=14552 pipe: ImpersonateNamedPipeClient before the first read: ok: thread token user=S-1-5-21-823642941-4078434171-2624206614-1001 impersonation level=1 (1=Identification, 2=Impersonation)
+23:47:46.630 pid=14552 pipe: first message "hello" err=<nil>
+23:47:46.631 pid=14552 pipe: ImpersonateNamedPipeClient after it (client asked for SECURITY_IDENTIFICATION): ok: thread token user=S-1-5-21-823642941-4078434171-2624206614-1001 impersonation level=1 (1=Identification, 2=Impersonation)
+23:47:46.631 pid=14552 pipe: three writes of 1, 2 and 3 bytes, read with a 65537-byte buffer, came as reads of [1 2 3]
+23:47:46.632 pid=14552 pipe: a 100-byte message read with a 10-byte buffer: n=10 err=More data is available. (ERROR_MORE_DATA=true)
+23:47:46.632 pid=14552 pipe: the next read gives the rest of it: n=90 err=<nil>
+23:47:46.633 pid=14552 pipe: a 65536-byte message (pipe buffer 65536) read whole: n=65536 err=<nil>
+23:47:46.634 pid=14552 pipe: a 1048576-byte message (pipe buffer 65536) read whole: n=1048576 err=<nil>
+23:47:46.634 pid=14552 pipe: a zero-length write arrives as a read of n=0 err=<nil>
+23:47:46.635 pid=14552 pipe: file handle pushed into the client as 0x184, our copy closed; the client read "passed by DuplicateHandle"
+23:47:46.646 pid=14552 pipe: UDP socket 127.0.0.1:49948 passed by WSA, our copy closed, a datagram sent to it: the client says "recvfrom n=16 from=127.0.0.1:49949 data=\"datagram via WSA\" err=<nil>; net.FilePacketConn: file file+net udp: The parameter is incorrect."
+23:47:46.647 pid=14552 pipe: UDP socket 127.0.0.1:49950 passed by DUP, our copy closed, a datagram sent to it: the client says "recvfrom n=16 from=127.0.0.1:49951 data=\"datagram via DUP\" err=<nil>; net.FilePacketConn: file file+net udp: The parameter is incorrect."
+23:47:46.648 pid=14552 pipe: UDP socket 127.0.0.1:49952 passed by RAWWSA, our copy closed, a datagram sent to it: the client says "net.FilePacketConn ok; ReadFrom n=19 from=127.0.0.1:49953 data=\"datagram via RAWWSA\" err=<nil>"
+23:47:46.656 pid=14552 pipe: client's check of the server: GetNamedPipeServerProcessId=14552 (parent 14552) err=<nil>; server token user=S-1-5-21-823642941-4078434171-2624206614-1001 err=<nil>; same as mine=true; the pipe's owner SID=S-1-5-32-544
