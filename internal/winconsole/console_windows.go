@@ -2,6 +2,8 @@ package winconsole
 
 import (
 	"fmt"
+	"os"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -26,9 +28,17 @@ const emptyWait = 10 * time.Millisecond
 // Input is a console input handle with a stop event: Wait returns when
 // there are records, or when Stop is called, so the reader of records
 // can be stopped without a record to wake it.
+//
+// Stop can come from another goroutine (a context.AfterFunc) at any
+// time, also while Close runs. mu and closed make Close wait for a Stop
+// that has started, and make a later Stop do nothing, so no SetEvent
+// reaches a closed handle, or a new handle that has the same value.
 type Input struct {
 	h    windows.Handle
 	stop windows.Handle
+
+	mu     sync.Mutex
+	closed bool
 }
 
 // NewInput takes a console input handle, which it does not close, and
@@ -88,7 +98,13 @@ func (in *Input) Read(recs []Record) (int, error) {
 }
 
 // Stop makes a pending Wait, and every later one, return ErrStopped.
+// After Close it does nothing and gives os.ErrClosed.
 func (in *Input) Stop() error {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	if in.closed {
+		return fmt.Errorf("stopping the console input: %w", os.ErrClosed)
+	}
 	if err := windows.SetEvent(in.stop); err != nil {
 		return fmt.Errorf("stopping the console input: %w", err)
 	}
@@ -97,15 +113,30 @@ func (in *Input) Stop() error {
 
 // Resume undoes Stop, for the next reader.
 func (in *Input) Resume() error {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	if in.closed {
+		return fmt.Errorf("resuming the console input: %w", os.ErrClosed)
+	}
 	if err := windows.ResetEvent(in.stop); err != nil {
 		return fmt.Errorf("resuming the console input: %w", err)
 	}
 	return nil
 }
 
-// Close closes the stop event. It leaves the console handle open.
+// Close closes the stop event. It leaves the console handle open. A
+// second Close does nothing.
 func (in *Input) Close() error {
-	return windows.CloseHandle(in.stop)
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	if in.closed {
+		return nil
+	}
+	in.closed = true
+	if err := windows.CloseHandle(in.stop); err != nil {
+		return fmt.Errorf("closing the console input's stop event: %w", err)
+	}
+	return nil
 }
 
 var _ RecordSource = (*Input)(nil)

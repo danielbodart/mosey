@@ -148,7 +148,10 @@ func (c *conTTY) NoEcho() (restore func(), err error) {
 }
 
 // Interrupt sets the input's stop event when ctx ends: Wait then returns
-// winconsole.ErrStopped, and the caller gives ctx's error.
+// winconsole.ErrStopped, and the caller gives ctx's error. The stop
+// func does not wait for a callback that has started, so the callback
+// can run while Close runs: Input.Stop and Input.Close exclude each
+// other, and a Stop after Close does nothing.
 func (c *conTTY) Interrupt(ctx context.Context) (stop func() bool) {
 	return context.AfterFunc(ctx, func() { c.input.Stop() })
 }
