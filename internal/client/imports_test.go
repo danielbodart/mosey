@@ -25,6 +25,10 @@ var clientPath = []string{
 	// The keys from the local terminal: the user's own input, not remote
 	// output (G17, screen.md §8.5).
 	"termkeys", "gui/keys",
+	// The Windows console's input records, which terminal's record pump
+	// decodes: the user's own keys and the window size, not remote
+	// output.
+	"winconsole",
 	// The user's own ssh config, which the client takes typed from
 	// Resolve (ssh.md §2.4): a local file, not remote output.
 	"sshconfig",
