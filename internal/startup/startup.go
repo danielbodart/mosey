@@ -2,7 +2,7 @@ package startup
 
 import (
 	"os/exec"
-	"path/filepath"
+	"path"
 	"slices"
 	"strings"
 )
@@ -57,22 +57,25 @@ func Detect(goos, exe, dir string, argv []string) (Process, []string) {
 	return p, argv
 }
 
-// absolute is path made absolute against dir, and cleaned as
-// filepath.Abs cleans it. It is "" if path is relative and dir is not
-// absolute.
-func absolute(dir, path string) string {
-	if filepath.IsAbs(path) {
-		return filepath.Clean(path)
+// absolute is file made absolute against dir, and cleaned as
+// filepath.Abs cleans it. It is "" if file is relative and dir is not
+// absolute. Only Android's paths come here, so they are slash paths
+// (package path), whatever OS the code is built for: a test of the
+// Android rules then passes on Windows too.
+func absolute(dir, file string) string {
+	if path.IsAbs(file) {
+		return path.Clean(file)
 	}
-	if !filepath.IsAbs(dir) {
+	if !path.IsAbs(dir) {
 		return ""
 	}
-	return filepath.Join(dir, path)
+	return path.Join(dir, file)
 }
 
 // isLinker says whether file is Android's dynamic linker, by its name.
+// Only the Android rules ask, so file is a slash path.
 func isLinker(file string) bool {
-	switch filepath.Base(file) {
+	switch path.Base(file) {
 	case "linker64", "linker":
 		return true
 	}
