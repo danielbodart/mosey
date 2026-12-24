@@ -45,7 +45,7 @@ var version = "dev"
 // a main does (AGENTS.md, Style), and gives them to the window and to
 // app.Main, which parse them.
 func main() {
-	releaseConsole()
+	attachConsole()
 	environ, host := os.Environ(), readHost()
 	g := guienv.Parse(userenv.New(environ))
 	if len(os.Args) > 1 && os.Args[1] == "-driver" {

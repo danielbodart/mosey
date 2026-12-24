@@ -11,15 +11,15 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// ReadConsoleInputW, GetConsoleProcessList and FreeConsole are not in
+// ReadConsoleInputW, AttachConsole and FreeConsole are not in
 // golang.org/x/sys/windows v0.50.0, so they are loaded here.
 // NewLazySystemDLL loads only from the system directory, so no DLL in
 // the working directory can stand in for kernel32.
 var (
-	kernel32                  = windows.NewLazySystemDLL("kernel32.dll")
-	procReadConsoleInputW     = kernel32.NewProc("ReadConsoleInputW")
-	procGetConsoleProcessList = kernel32.NewProc("GetConsoleProcessList")
-	procFreeConsole           = kernel32.NewProc("FreeConsole")
+	kernel32              = windows.NewLazySystemDLL("kernel32.dll")
+	procReadConsoleInputW = kernel32.NewProc("ReadConsoleInputW")
+	procAttachConsole     = kernel32.NewProc("AttachConsole")
+	procFreeConsole       = kernel32.NewProc("FreeConsole")
 )
 
 // emptyWait is how long Wait sleeps when the console handle was
@@ -167,24 +167,28 @@ func RestoreMode(h windows.Handle, what string, mode uint32) error {
 	return nil
 }
 
-// ReleaseOwnConsole lets go of the console when this process is the only
-// one attached to it, and says if it did. Windows gives a console
-// program a new console when Explorer or the Start menu starts it, and
-// that console is then this process's alone; a shell, a script or a
-// pipe shares the caller's console, which stays. A window program calls
-// it first, so the empty console window closes (G9 in
-// docs/plans/gui-and-platforms.md). With no console, it does nothing.
-func ReleaseOwnConsole() (bool, error) {
-	// Two slots: a list with more than one process is shared, so the
-	// count is enough and the ids do not matter.
-	var pids [2]uint32
-	n, _, _ := procGetConsoleProcessList.Call(uintptr(unsafe.Pointer(&pids[0])), uintptr(len(pids)))
-	if n != 1 {
-		// 0 is no console; more than one is a console that others share.
-		return false, nil
+// attachParentProcess is AttachConsole's ATTACH_PARENT_PROCESS,
+// (DWORD)-1 (wincon.h).
+const attachParentProcess = ^uint32(0)
+
+// AttachParent attaches this process to its parent's console. A
+// GUI-subsystem program has no console, so a shell shows nothing that it
+// writes; attached, it can write the parent's console through CONOUT$.
+// It fails if the parent has no console (Explorer, the Start menu) or
+// this process has one already.
+func AttachParent() error {
+	if r, _, err := procAttachConsole.Call(uintptr(attachParentProcess)); r == 0 {
+		return fmt.Errorf("attaching to the parent's console: %w", err)
 	}
+	return nil
+}
+
+// Free detaches this process from its console. A process that stays
+// attached gets the console's close event, and Go ends it, when the
+// user closes the console.
+func Free() error {
 	if r, _, err := procFreeConsole.Call(); r == 0 {
-		return false, fmt.Errorf("freeing the console: %w", err)
+		return fmt.Errorf("freeing the console: %w", err)
 	}
-	return true, nil
+	return nil
 }

@@ -264,6 +264,8 @@ func (w *window) Open() (terminal.Terminal, client.Painter, error) {
 	}
 	w.shaper = text.NewShaper(text.WithCollection(faces))
 	w.mono = font.Font{Typeface: typeface}
+	// From here the window shows what goes wrong (console_windows.go).
+	releaseConsole()
 	w.w = new(gioapp.Window)
 	// Decorated(false): moseygui draws its own title bar (§3.1), and the
 	// Gio fork asks the compositor for client-side decorations (G14).
@@ -291,6 +293,7 @@ func (w *window) Open() (terminal.Terminal, client.Painter, error) {
 // when the user closes the hosts window; main then ends each sessions
 // list (closeLists).
 func (w *window) ShowHosts() error {
+	releaseConsole()
 	faces, err := fonts()
 	if err != nil {
 		return err

@@ -34,11 +34,11 @@ func TestAStopAfterCloseDoesNotTouchTheClosedEvent(t *testing.T) {
 	}
 }
 
-// go test runs the test binary on the go command's console, or on none
-// in CI. Either way the console is not the test's alone, so it stays.
-func TestAConsoleThatOthersShareIsKept(t *testing.T) {
-	released, err := ReleaseOwnConsole()
-	if err != nil || released {
-		t.Fatalf("ReleaseOwnConsole gave %v, %v on a shared console", released, err)
+// A test binary is a console program, and Windows allows one console for
+// each process, so it cannot attach its parent's too. (In CI it may have
+// no console, and then its parent has none to attach either.)
+func TestAProcessWithAConsoleAttachesNoOther(t *testing.T) {
+	if err := AttachParent(); err == nil {
+		t.Fatal("AttachParent attached a second console")
 	}
 }
