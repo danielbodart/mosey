@@ -651,6 +651,22 @@ The client comes in two stages (G13):
 - **Resize** is the main design point. Windows has no SIGWINCH. Resize
   events come only through `ReadConsoleInput`, mixed with the keys. The
   client must read console records, or poll the size.
+  Decided: the client reads console records, with no poll
+  [D: Dan, 2026-12-24]. `internal/winconsole` decodes the records. In
+  `internal/terminal`, a pump runs while the terminal is raw. It reads
+  records only when the stage has room, so flow control holds
+  (`ssp.md` §10.1). A size record signals `Resized` only if the size
+  changed. Raw does not call `term.MakeRaw`, because it turns window
+  input off.
+- **Colour probe.** It needs no Windows case. Windows Terminal answers
+  every query in order, with DA1 last. A bare ConPTY answers only DA1,
+  so the probe ends at once [M: Windows 11 build 26300, Windows
+  Terminal 1.25.3521, 2026-12-24].
+- **Prompts.** The passphrase prompt reads CONIN$ as key records and
+  edits the line itself. A stop event ends its wait when the context
+  ends.
+- **Signals.** Windows has no SIGHUP. Go gives a closed console window
+  as SIGTERM, and Ctrl-Break as `os.Interrupt`. Both end the session.
 - **SSH.** Use Go SSH (S10), not `ssh.exe`. The Windows OpenSSH client is
   an optional feature, and its agent service is off by default.
 - **CI.** CI has no Windows runner today. First add `GOOS=windows` to

@@ -66,7 +66,8 @@ decision wins.
 | `internal/hostlist` | G20 (`ui.md` §7.1): the hosts file `$XDG_STATE_HOME/mosey/hosts`, which the client adds each host to, and the order of the hosts list | client, moseygui | **ui** | `doc.go`, `hostlist.go` |
 | `internal/sshclient` | S10, `ssh.md` §2–§7: mosey's own SSH client behind `bootstrap.Transport`: dial, `ProxyCommand`, host keys, auth (with the passphrase prompt of an encrypted key file and `AddKeysToAgent`, `ssh.md` §4.3), and agent forwarding with a session-bind read from its own key exchange and verified (D25, `ssh.md` §6.3). It is the only SSH (D6 as amended 2026-12-03): `app.Main` always sets `bootstrap.SSH.Transport` to it (`ssh.md` §2.3) | client | **bootstrap-client** | `doc.go`, `transport.go`, `cmd.go`, `dial.go`, `proxy_unix.go`, `proxy_other.go`, `jump.go`, `hostkey.go`, `auth.go`, `keys.go`, `kextap.go`, `forward.go` |
 | `internal/install` | `mosey --serve=install`: puts an uploaded copy at `~/.local/bin/mosey` safely (D7, `bootstrap.md` §4.7.7) | server host (one-shot) | **bootstrap-client** | `doc.go`, `install.go`, `install_unix.go` |
-| `internal/terminal` | The client's own tty: raw mode, size, SIGWINCH, and one query at start for its colours (G7) and kitty keys (G17) | client | **bootstrap-client** | `terminal.go`, `colors.go` |
+| `internal/terminal` | The client's own tty: raw mode, size, SIGWINCH, and one query at start for its colours (G7) and kitty keys (G17). On Windows it reads console records: a pump moves the keys to a bounded stage, and a size record signals `Resized` (`gui-and-platforms.md` §6.1) | client | **bootstrap-client** | `terminal.go`, `colors.go`, `tty_unix.go`, `tty_windows.go`, `pump.go`, `stage.go` |
+| `internal/winconsole` | The Windows console's input records: the `Record` layout and a `Decoder` from key records to UTF-8 (no build tag, fuzzed), and `Input`, which waits on the console handle and a stop event and reads with `ReadConsoleInputW` | client | **bootstrap-client** | `doc.go`, `record.go`, `console_windows.go` |
 | `internal/termkeys` | The keys from the local terminal for a program that asks for kitty codes (G17): the translation of legacy bytes, and the legacy view of kitty codes for prediction | client | **bootstrap-client** | `doc.go`, `translate.go`, `legacy.go` |
 | `internal/addrwatch` | Reports that a local address or a default route changed, so the client sends at once (D21, `transport.md` §7.4): a netlink route socket on Linux, `errors.ErrUnsupported` elsewhere | client | **bootstrap-client** | `doc.go`, `addrwatch.go`, `message.go`, `addrwatch_linux.go`, `addrwatch_other.go` |
 | `internal/client` | `mosey host`, or `mosey localhost` for this machine with no ssh (`bootstrap.md` §2.2): bootstrap (copying mosey over first if need be, D7), then `Session` (SSP + render + input), the UI channel's client side with `SurfacePainter` (`ui.md` §3.8, §9), and `DialSessions`, a host's sessions list on a connection with no terminal (`ui.md` §3.7, §7.1) | client | **bootstrap-client** | `client.go`, `upload.go`, `stack.go`, `ui.go` |
@@ -121,7 +122,8 @@ nocore, spawn                   ()
 ipc                             (hostname, screen) -- screen.ValidHome only
 install                         (bootstrap)     -- the size bound and InstallPath only
 sshclient                       (sshconfig, bootstrap, agent, nocore, userenv; x/crypto/ssh) -- S10: mosey's own SSH
-terminal                        (screen)        -- screen.Colors only (G7)
+winconsole                      ()              -- the Windows console's records; the user's own keys, never remote output (D9)
+terminal                        (screen, winconsole) -- screen.Colors only (G7)
 termkeys                        (gui/keys)      -- the user's own keys; never remote output (D9)
 addrwatch                       (x/sys/unix)    -- the kernel's word that an address changed (D21)
 server                          (all of the above but client, terminal, render)
