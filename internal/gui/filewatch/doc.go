@@ -3,9 +3,9 @@
 // (g), the theme file (ui.md §7.2). moseygui then reads the file again and
 // applies it at once, or shows why it refused it.
 //
-// The kernel's own watch does the work: inotify on Linux and kqueue on
-// macOS, through golang.org/x/sys, so there is no new dependency and no
-// poll. Watch sits behind one portable function; on another platform it
+// The kernel's own watch does the work: inotify on Linux, kqueue on
+// macOS and ReadDirectoryChangesW on Windows, through golang.org/x/sys,
+// so there is no new dependency and no poll. Watch sits behind one portable function; on another platform it
 // returns errors.ErrUnsupported (AGENTS.md), and moseygui reads the files
 // only at start.
 //

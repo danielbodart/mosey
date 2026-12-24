@@ -2072,8 +2072,9 @@ the `description` of `Button.action` and `List.children` in
     layout may send it. From the socket it is an unknown `mosey_`
     member, and it is refused (§5.2).
 - **The watch.** moseygui watches the layout file and the theme file
-  (§7.2), with inotify on Linux and kqueue on macOS, through
-  `golang.org/x/sys` (no new dependency). It applies a change at once.
+  (§7.2), with inotify on Linux, kqueue on macOS and
+  `ReadDirectoryChangesW` on Windows, through `golang.org/x/sys` (no
+  new dependency). It applies a change at once.
   A refused file keeps the layout that moseygui shows (at start, the
   built-in one). moseygui shows the error in the white bar and logs
   it. The watch sits behind a portable function. On another platform
@@ -2093,6 +2094,17 @@ the `description` of `Button.action` and `List.children` in
     so the bar would show an error for a moment]. kqueue tells no
     names, so on macOS each event in the two directories or on the file
     is a change. A read too many changes nothing.
+  - On Windows, a change is a record about a watched name: made,
+    removed, renamed or written. Windows has no "closed after a write",
+    so a write counts at once, as on macOS. Names are compared without
+    case, as NTFS does. The watch opens each directory with
+    `FILE_SHARE_DELETE`, so the user can still remove or rename it.
+  - On Windows, a rename cannot replace a directory or a link to one.
+    A tool removes the link and makes it again. Each change closes the
+    directory's handle, and the watch opens the path again. A new
+    entry can be busy for a moment (a sharing violation, from
+    `os.Symlink` [M: Windows 11 build 26300, 2026-12-24]). Then the
+    watch opens it again after 100 ms, and looks again.
   - On Linux, a watched directory that moves, or whose name in the
     parent changes (a link to it replaced), loses its watch. The watch
     is then added again at the path. inotify's watch follows a moved

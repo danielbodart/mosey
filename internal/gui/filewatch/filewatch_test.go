@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -159,7 +160,30 @@ func TestADirectoryLinkReplacedIsWatchedAtItsNewTarget(t *testing.T) {
 	mkdir(t, b)
 	link := filepath.Join(dir, "mosey")
 	if err := os.Symlink(a, link); err != nil {
+		if runtime.GOOS == "windows" {
+			// A link needs Developer Mode or the right to make links.
+			t.Skipf("no symbolic link on this Windows: %v", err)
+		}
 		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" {
+		// A rename cannot replace a directory or a link to one on
+		// Windows (MoveFileEx), so a tool there removes the link and
+		// makes it again. Each change has its own signal, as the new
+		// link is made only after the removal's signal, so the write
+		// in b comes after the watch has opened b.
+		w, _ := watchIn(t, dir)
+		if err := os.Remove(link); err != nil {
+			t.Fatal(err)
+		}
+		expect(t, w, "the removed link")
+		if err := os.Symlink(b, link); err != nil {
+			t.Fatal(err)
+		}
+		expect(t, w, "the new link")
+		write(t, filepath.Join(b, "layout.jsonl"), "one")
+		expect(t, w, "a file in the link's new target")
+		return
 	}
 	// The new link is made before the watch starts, so that the rename
 	// is the only change the watch sees. Made after, its own event could
