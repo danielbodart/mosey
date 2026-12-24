@@ -54,10 +54,13 @@ func parseClientEnv(e userenv.Environ) clientEnv {
 		ui:      userenv.ParseUI(rest),
 		caps:    render.ParseCapabilities(rest),
 	}
+	c.lineEnv, c.dropped = bootstrap.ClientEnv(rest)
 	// A Windows console sets no TERM; the server's shell gets the one it
-	// has (userenv.TerminalDefaults). MOSEY_FROM's rest stays as main
-	// read it for the programs that the client starts.
-	c.lineEnv, c.dropped = bootstrap.ClientEnv(userenv.TerminalDefaults(rest))
+	// has (render.ConsoleTERM). It goes on the line only: MOSEY_FROM's
+	// rest stays as main read it for the programs that the client starts.
+	if rest.OS() == "windows" && rest.Get("TERM") == "" {
+		c.lineEnv["TERM"] = render.ConsoleTERM
+	}
 	c.sshHome = c.dirs.Home
 	if c.sshHome == "" && runtime.GOOS == "android" {
 		c.sshHome = "/sdcard"

@@ -92,15 +92,6 @@ func (e Environ) Without(names ...string) Environ {
 	return Environ{list: out, goos: e.goos}
 }
 
-// withDefault is e with name=value added at the end if name is not set
-// or is empty.
-func (e Environ) withDefault(name, value string) Environ {
-	if e.Get(name) != "" {
-		return e
-	}
-	return Environ{list: append(e.Without(name).list, name+"="+value), goos: e.goos}
-}
-
 // Dirs are the user's directories, with their fallbacks applied once.
 // Each is an absolute path or "": a relative value in the environment
 // names no directory that every process of this user agrees on, since
@@ -360,19 +351,4 @@ type UI struct {
 // ParseUI is the UI that e gives.
 func ParseUI(e Environ) UI {
 	return UI{Socket: e.absolute(e.Get(UIVar))}
-}
-
-// TerminalDefaults is e with the terminal variables that a Windows
-// console does not set but has: TERM=xterm-256color and
-// COLORTERM=truecolor, each when it is not set or empty. Off Windows it
-// is e. The Windows console takes 256 and 24-bit colour in its virtual
-// terminal mode [Microsoft: "Console Virtual Terminal Sequences",
-// Extended Colors], and the client turns that mode on. The server's
-// shell gets the TERM, so that its programs draw in colour
-// [D: Dan, 2026-12-24].
-func TerminalDefaults(e Environ) Environ {
-	if !e.windows() {
-		return e
-	}
-	return e.withDefault("TERM", "xterm-256color").withDefault("COLORTERM", "truecolor")
 }

@@ -116,55 +116,74 @@ func TestStyledUnderlinesOnlyForTerminalsKnownToTakeThem(t *testing.T) {
 	}
 }
 
-// FuzzParseCapabilities agrees with a reference reading of the five
-// variables, written from the doc comment rather than the code.
+// FuzzParseCapabilities agrees with a reference reading of the
+// variables, written from the doc comment rather than the code, by the
+// unix rules and by the Windows rules.
 func FuzzParseCapabilities(f *testing.F) {
-	f.Add("xterm-256color", "truecolor", "", "", "", "", "en_US.UTF-8")
-	f.Add("xterm-kitty", "24BIT", "vscode", "1", "C", "", "")
-	f.Add("vt100", "", "", "", "", "de_DE.utf8@euro", "C")
-	f.Fuzz(func(t *testing.T, term, colorterm, program, vte, lcAll, lcCtype, lang string) {
-		env := map[string]string{"TERM": term, "COLORTERM": colorterm, "TERM_PROGRAM": program, "VTE_VERSION": vte, "LC_ALL": lcAll, "LC_CTYPE": lcCtype, "LANG": lang}
+	f.Add("xterm-256color", "truecolor", "", "", "", "", "en_US.UTF-8", "")
+	f.Add("xterm-kitty", "24BIT", "vscode", "1", "C", "", "", "")
+	f.Add("vt100", "", "", "", "", "de_DE.utf8@euro", "C", "0b1e")
+	f.Add("", "", "WezTerm", "", "", "", "", "")
+	f.Fuzz(func(t *testing.T, term, colorterm, program, vte, lcAll, lcCtype, lang, wt string) {
+		env := map[string]string{"TERM": term, "COLORTERM": colorterm, "TERM_PROGRAM": program, "VTE_VERSION": vte, "LC_ALL": lcAll, "LC_CTYPE": lcCtype, "LANG": lang, "WT_SESSION": wt}
 		for _, v := range env {
 			// A value with a NUL is not one main could read.
 			if strings.ContainsRune(v, 0) {
 				t.Skip()
 			}
 		}
-		got := render.ParseCapabilities(environ(env))
-
-		tc := strings.EqualFold(colorterm, "truecolor") || strings.EqualFold(colorterm, "24bit")
-		want := render.Capabilities{
-			TrueColor:   tc,
-			Colors256:   tc || strings.Contains(term, "256color") || strings.Contains(term, "direct"),
-			Clipboard:   true,
-			SyncUpdates: true,
-			Hyperlinks: vte != "" || program == "iTerm.app" || program == "WezTerm" || program == "vscode" || program == "ghostty" ||
-				strings.Contains(term, "kitty") || strings.Contains(term, "ghostty") || strings.Contains(term, "foot") ||
-				strings.Contains(term, "wezterm") || strings.Contains(term, "alacritty") || strings.Contains(term, "contour"),
-			StyledUnderlines: strings.Contains(term, "kitty") || strings.Contains(term, "ghostty") || strings.Contains(term, "foot") ||
-				strings.Contains(term, "wezterm") || strings.Contains(term, "alacritty"),
+		if got, want := render.ParseCapabilities(environ(env)), refCapabilities(env, false); got != want {
+			t.Fatalf("unix: got %+v, want %+v", got, want)
 		}
-		multiplexer := strings.HasPrefix(term, "screen") || strings.HasPrefix(term, "tmux")
-		if v, err := strconv.Atoi(vte); !multiplexer && (program == "WezTerm" || program == "ghostty" || err == nil && v >= 5200) {
-			want.StyledUnderlines = true
-		}
-		locale := lang
-		if lcAll != "" {
-			locale = lcAll
-		} else if lcCtype != "" {
-			locale = lcCtype
-		}
-		if i := strings.IndexByte(locale, '.'); i >= 0 {
-			cs := locale[i+1:]
-			if j := strings.IndexByte(cs, '@'); j >= 0 {
-				cs = cs[:j]
-			}
-			want.UTF8 = strings.EqualFold(cs, "utf-8") || strings.EqualFold(cs, "utf8")
-		}
-		if got != want {
-			t.Fatalf("got %+v, want %+v", got, want)
+		if got, want := render.ParseCapabilities(environFor(env, "windows")), refCapabilities(env, true); got != want {
+			t.Fatalf("windows: got %+v, want %+v", got, want)
 		}
 	})
+}
+
+// refCapabilities is FuzzParseCapabilities's reference. On a Windows
+// console an empty TERM is render.ConsoleTERM, colour is 24-bit, UTF-8
+// is on, and WT_SESSION adds hyperlinks.
+func refCapabilities(env map[string]string, console bool) render.Capabilities {
+	term, colorterm, program, vte := env["TERM"], env["COLORTERM"], env["TERM_PROGRAM"], env["VTE_VERSION"]
+	if console && term == "" {
+		term = render.ConsoleTERM
+	}
+	tc := console || strings.EqualFold(colorterm, "truecolor") || strings.EqualFold(colorterm, "24bit")
+	want := render.Capabilities{
+		TrueColor:   tc,
+		Colors256:   tc || strings.Contains(term, "256color") || strings.Contains(term, "direct"),
+		Clipboard:   true,
+		SyncUpdates: true,
+		Hyperlinks: vte != "" || program == "iTerm.app" || program == "WezTerm" || program == "vscode" || program == "ghostty" ||
+			strings.Contains(term, "kitty") || strings.Contains(term, "ghostty") || strings.Contains(term, "foot") ||
+			strings.Contains(term, "wezterm") || strings.Contains(term, "alacritty") || strings.Contains(term, "contour") ||
+			console && env["WT_SESSION"] != "",
+		StyledUnderlines: strings.Contains(term, "kitty") || strings.Contains(term, "ghostty") || strings.Contains(term, "foot") ||
+			strings.Contains(term, "wezterm") || strings.Contains(term, "alacritty"),
+	}
+	multiplexer := strings.HasPrefix(term, "screen") || strings.HasPrefix(term, "tmux")
+	if v, err := strconv.Atoi(vte); !multiplexer && (program == "WezTerm" || program == "ghostty" || err == nil && v >= 5200) {
+		want.StyledUnderlines = true
+	}
+	if console {
+		want.UTF8 = true
+		return want
+	}
+	locale := env["LANG"]
+	if env["LC_ALL"] != "" {
+		locale = env["LC_ALL"]
+	} else if env["LC_CTYPE"] != "" {
+		locale = env["LC_CTYPE"]
+	}
+	if i := strings.IndexByte(locale, '.'); i >= 0 {
+		cs := locale[i+1:]
+		if j := strings.IndexByte(cs, '@'); j >= 0 {
+			cs = cs[:j]
+		}
+		want.UTF8 = strings.EqualFold(cs, "utf-8") || strings.EqualFold(cs, "utf8")
+	}
+	return want
 }
 
 // The session's shell always has COLORTERM=truecolor (server.md §2.5), so

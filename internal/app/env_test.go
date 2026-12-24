@@ -87,7 +87,8 @@ func TestTheSSHEnvTakesTheWindowsRulesFromTheEnvironsOS(t *testing.T) {
 }
 
 // The server's shell gets a TERM from a Windows console, which sets
-// none (userenv.TerminalDefaults).
+// none (render.ConsoleTERM). The line gets no COLORTERM and no LANG,
+// and a TERM that is set stays as it is.
 func TestAWindowsClientSendsTheConsolesTERM(t *testing.T) {
 	c := parseClientEnv(userenv.NewFor([]string{`USERPROFILE=C:\Users\dan`}, "windows"))
 	if c.lineEnv["TERM"] != "xterm-256color" || !c.caps.TrueColor || !c.caps.UTF8 {
@@ -95,5 +96,15 @@ func TestAWindowsClientSendsTheConsolesTERM(t *testing.T) {
 	}
 	if _, ok := c.environ.Lookup("TERM"); ok {
 		t.Error("the TERM default went into the environment of local programs")
+	}
+	if len(c.lineEnv) != 1 {
+		t.Errorf("line env %v has more than TERM", c.lineEnv)
+	}
+	c = parseClientEnv(userenv.NewFor([]string{`USERPROFILE=C:\Users\dan`, "TERM=vt100"}, "windows"))
+	if c.lineEnv["TERM"] != "vt100" {
+		t.Errorf("line env %v", c.lineEnv)
+	}
+	if c := parseClientEnv(userenv.NewFor([]string{"HOME=/h"}, "linux")); len(c.lineEnv) != 0 {
+		t.Errorf("linux line env %v", c.lineEnv)
 	}
 }

@@ -393,16 +393,3 @@ func TestWindowsAgentDefaultsToTheServicePipe(t *testing.T) {
 		t.Errorf("got %+v", a)
 	}
 }
-
-func TestTerminalDefaultsAddTERMAndCOLORTERMOnlyOnWindows(t *testing.T) {
-	e := TerminalDefaults(NewFor([]string{"COLORTERM=", "A=1"}, "windows"))
-	if e.Get("TERM") != "xterm-256color" || e.Get("COLORTERM") != "truecolor" || e.Get("A") != "1" {
-		t.Errorf("got %q", e.List())
-	}
-	if e := TerminalDefaults(NewFor([]string{"term=vt100"}, "windows")); e.Get("TERM") != "vt100" {
-		t.Errorf("a set TERM changed: %q", e.List())
-	}
-	if e := TerminalDefaults(NewFor(nil, "linux")); len(e.List()) != 0 {
-		t.Errorf("linux got %q", e.List())
-	}
-}

@@ -28,6 +28,14 @@ func UTF8Locale(e userenv.Environ) bool {
 	return false
 }
 
+// ConsoleTERM is the TERM of a Windows console, which sets none. The
+// console takes 256 and 24-bit colour in its virtual terminal mode
+// [Microsoft: "Console Virtual Terminal Sequences", Extended Colors],
+// and the client turns that mode on. app sends it on the line when TERM
+// is not set, so that the server's shell draws in colour
+// [D: Dan, 2026-12-24].
+const ConsoleTERM = "xterm-256color"
+
 // ParseCapabilities is a terminal's capabilities as far as its
 // environment tells: TERM and COLORTERM for colours, the locale for UTF-8,
 // and short lists of terminals known to take OSC 8 and styled underlines
@@ -36,24 +44,29 @@ func UTF8Locale(e userenv.Environ) bool {
 // it ignores any OSC or private mode it does not know. app parses them
 // once, from the environment main read, and the client takes the result.
 //
-// On Windows (e.OS()), the console's own defaults apply first
-// (userenv.TerminalDefaults). UTF-8 is on, because the client sets the
-// console's code page to 65001 (UTF-8) for the session, and a Windows
-// locale has no codeset in LANG to read. Windows Terminal sets
+// A Windows console (e.OS()) sets no TERM, COLORTERM or locale, so its
+// facts are here, not read: TERM is ConsoleTERM when not set, and it has
+// 24-bit colour. UTF-8 is on, because the client sets the console's code
+// page to 65001 (UTF-8) for the session. Windows Terminal sets
 // WT_SESSION and draws OSC 8 hyperlinks [Microsoft: Windows Terminal
 // 1.4 release notes]; the older console host does not, so it gets none
-// [D: Dan, 2026-12-24].
+// [D: Dan, 2026-12-24]. No variable is added to e, so no COLORTERM
+// goes on the line and no LANG goes to the server.
 func ParseCapabilities(e userenv.Environ) Capabilities {
-	e = userenv.TerminalDefaults(e)
+	console := e.OS() == "windows"
 	term := e.Get("TERM")
+	if console && term == "" {
+		term = ConsoleTERM
+	}
 	colorterm := strings.ToLower(e.Get("COLORTERM"))
-	truecolor := colorterm == "truecolor" || colorterm == "24bit"
+	truecolor := console || colorterm == "truecolor" || colorterm == "24bit"
 	caps := Capabilities{
 		TrueColor:   truecolor,
 		Colors256:   truecolor || strings.Contains(term, "256color") || strings.Contains(term, "direct"),
 		Clipboard:   true,
 		SyncUpdates: true,
-		UTF8:        UTF8Locale(e),
+		UTF8:        console || UTF8Locale(e),
+		Hyperlinks:  console && e.Get("WT_SESSION") != "",
 	}
 	for _, known := range []string{"kitty", "ghostty", "foot", "wezterm", "alacritty", "contour"} {
 		if strings.Contains(term, known) {
@@ -66,12 +79,6 @@ func ParseCapabilities(e userenv.Environ) Capabilities {
 	}
 	if e.Get("VTE_VERSION") != "" {
 		caps.Hyperlinks = true
-	}
-	if e.OS() == "windows" {
-		caps.UTF8 = true
-		if e.Get("WT_SESSION") != "" {
-			caps.Hyperlinks = true
-		}
 	}
 	caps.StyledUnderlines = styledUnderlines(e, term)
 	return caps
