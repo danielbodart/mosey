@@ -32,16 +32,17 @@ var usage = usageText(localSessions)
 
 // guiUsage is the -h text of a frontend that shows the hosts list for
 // -list (HostsFrontend): moseygui (ui.md §7.1).
-const guiUsage = usageHead + usageLocal + usageHosts + "  moseygui -list     Show your hosts in a window. Click a host to see its sessions.\n" + usageTail + usageLocalOption + usageOptions
+const guiUsage = usageHead + usageLocal + "  moseygui -list     Show your hosts in a window. Click a host to see its sessions.\n" + usageKill + usageTail + usageLocalOption + usageOptions
 
-// usageText is mosey's -h text. Without local sessions (Windows) it
-// offers none: a HOST is then necessary [D: Dan, 2026-12-24].
+// usageText is mosey's -h text. Without local sessions (Windows) every
+// command names a HOST, as refuseLocal makes it [D: Dan, 2026-12-24].
+// parseArgs takes the options before HOST, so the HOST is last.
 func usageText(local bool) string {
 	if !local {
-		return usageHead + usageHosts + "  mosey -list HOST   Show your sessions on HOST.\n" + usageTail + usageOptions +
+		return usageHead + usageClient + usageTail + usageOptions +
 			"\nThis mosey is a client only. Give a HOST that runs Linux or macOS.\n"
 	}
-	return usageHead + usageLocal + usageHosts + "  mosey -list        Show your sessions.\n" + usageTail + usageLocalOption + usageOptions
+	return usageHead + usageLocal + "  mosey -list        Show your sessions.\n" + usageKill + usageTail + usageLocalOption + usageOptions
 }
 
 const usageHead = `mosey: a remote terminal for bad networks.
@@ -52,16 +53,25 @@ Usage:
 `
 
 const usageLocal = `  mosey              Open a session on this computer.
-`
-
-const usageHosts = `  mosey HOST         Open a session on HOST. mosey connects with its own SSH.
+  mosey HOST         Open a session on HOST. mosey connects with its own SSH.
   mosey HOST CMD     Run CMD on HOST. The session stops when CMD stops.
   mosey -s NAME      Open the session NAME. If it does not exist, make it.
   mosey -new         Make a new session.
 `
 
-const usageTail = `  mosey -kill NAME   Stop the session NAME.
+const usageKill = `  mosey -kill NAME   Stop the session NAME.
+`
 
+// usageClient is the commands of a mosey with no local sessions.
+const usageClient = `  mosey HOST              Open a session on HOST. mosey connects with its own SSH.
+  mosey HOST CMD          Run CMD on HOST. The session stops when CMD stops.
+  mosey -s NAME HOST      Open the session NAME on HOST. If it does not exist, make it.
+  mosey -new HOST         Make a new session on HOST.
+  mosey -list HOST        Show your sessions on HOST.
+  mosey -kill NAME HOST   Stop the session NAME on HOST.
+`
+
+const usageTail = `
 To detach, close the terminal. To return, run the same command again.
 To stop a session, type "exit" in its shell.
 A detached session stops after 7 days.

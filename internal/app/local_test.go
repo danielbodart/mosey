@@ -52,6 +52,77 @@ func TestTheUsageWithoutLocalSessionsOffersNone(t *testing.T) {
 	}
 }
 
+// Every command that the usage without local sessions shows names a
+// HOST, so refuseLocal accepts each one as it is written there.
+func TestEveryCommandInTheUsageWithoutLocalSessionsIsAccepted(t *testing.T) {
+	n := 0
+	for line := range strings.Lines(usageText(false)) {
+		f := strings.Fields(line)
+		if len(f) < 2 || f[0] != "mosey" || strings.HasPrefix(f[1], "[") {
+			continue
+		}
+		var args []string
+		for _, w := range f[1:] {
+			if w == "HOST" {
+				args = append(args, "blade")
+				break
+			}
+			args = append(args, strings.NewReplacer("NAME", "work", "CMD", "top").Replace(w))
+		}
+		if args[len(args)-1] != "blade" {
+			t.Errorf("%q names no HOST", line)
+			continue
+		}
+		c, err := parseArgs(args, origin{})
+		if err != nil {
+			t.Errorf("%q: %v", line, err)
+			continue
+		}
+		if u := refuseLocal(c, false); u != nil {
+			t.Errorf("%q is refused: %v", line, u)
+		}
+		n++
+	}
+	if n != 6 {
+		t.Errorf("%d commands, want 6", n)
+	}
+}
+
+// The usage with local sessions (Linux, macOS) is the one that mosey
+// had before the Windows client, byte for byte.
+func TestTheUsageWithLocalSessionsIsUnchanged(t *testing.T) {
+	if got := usageText(true); got != unixUsage {
+		t.Errorf("got\n%s\nwant\n%s", got, unixUsage)
+	}
+}
+
+const unixUsage = `mosey: a remote terminal for bad networks.
+
+Usage:
+  mosey [OPTIONS] [HOST] [COMMAND]
+
+  mosey              Open a session on this computer.
+  mosey HOST         Open a session on HOST. mosey connects with its own SSH.
+  mosey HOST CMD     Run CMD on HOST. The session stops when CMD stops.
+  mosey -s NAME      Open the session NAME. If it does not exist, make it.
+  mosey -new         Make a new session.
+  mosey -list        Show your sessions.
+  mosey -kill NAME   Stop the session NAME.
+
+To detach, close the terminal. To return, run the same command again.
+To stop a session, type "exit" in its shell.
+A detached session stops after 7 days.
+
+Options:
+  -dir DIR        Start a new session in DIR.
+  -type TEXT      Type TEXT into a new session, then Enter.
+  -close-if-idle  End a local session when the terminal closes, if its shell is idle.
+  -a / -A         Do not send / send your ssh agent.
+  -J HOST         Connect through the jump host HOST, as ssh -J.
+  -predict M      Show your typing before the host echoes it: adaptive, always or never.
+  -- OPTIONS      Use ssh options -o -p -l -i -F -J. Put them before HOST.
+`
+
 // The working directory goes to a server only as a POSIX absolute path.
 func TestAWindowsDirectoryIsNotTheOriginsDirectory(t *testing.T) {
 	for _, dir := range []string{`C:\Users\dan`, `\\srv\share`, `C:/x`} {
