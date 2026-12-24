@@ -1,3 +1,5 @@
+//go:build unix
+
 package driver
 
 import (
@@ -55,14 +57,6 @@ func serve(t *testing.T) (*Server, userenv.Dirs, *lockedRecorder) {
 	go s.Serve(rec)
 	t.Cleanup(s.Close)
 	return s, dirs, rec
-}
-
-// client runs moseygui -driver with args and gives its exit status,
-// stdout and stderr.
-func client(dirs userenv.Dirs, stdin string, args ...string) (int, string, string) {
-	var out, errOut bytes.Buffer
-	status := Main(args, dirs, strings.NewReader(stdin), &out, &errOut)
-	return status, out.String(), errOut.String()
 }
 
 func TestTheSocketIsTheUsersAlone(t *testing.T) {
@@ -261,16 +255,6 @@ func TestWithNoDriverTheClientSaysSo(t *testing.T) {
 	if status != 1 || !strings.Contains(errOut, "MOSEYGUI_DRIVER=1") {
 		t.Fatalf("%d %q", status, errOut)
 	}
-}
-
-func TestOffKeepsNothing(t *testing.T) {
-	var s Sink = Off{}
-	if s.On() {
-		t.Fatal("Off is on")
-	}
-	s.Event("x")
-	s.Screen(nil)
-	s.Close()
 }
 
 // shortDir is a private directory under /tmp, not $TMPDIR: on macOS

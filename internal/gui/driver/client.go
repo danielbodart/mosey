@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/danielbodart/mosey/internal/userenv"
@@ -143,12 +142,6 @@ func dial(dirs userenv.Dirs, pid int, socket string) (net.Conn, error) {
 		c.Close()
 	}
 	return nil, fmt.Errorf("more than one moseygui has a driver (pids %s): give -pid", strings.Join(pids, ", "))
-}
-
-// alive says whether the process pid runs.
-func alive(pid int) bool {
-	p, err := os.FindProcess(pid)
-	return err == nil && p.Signal(syscall.Signal(0)) == nil
 }
 
 // raw copies stdin's lines to c and c's lines to stdout, until c closes.
