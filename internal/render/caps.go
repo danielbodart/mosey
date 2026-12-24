@@ -35,7 +35,16 @@ func UTF8Locale(e userenv.Environ) bool {
 // synchronised updates are on: a terminal that lacks them ignores them, as
 // it ignores any OSC or private mode it does not know. app parses them
 // once, from the environment main read, and the client takes the result.
+//
+// On Windows (e.OS()), the console's own defaults apply first
+// (userenv.TerminalDefaults). UTF-8 is on, because the client sets the
+// console's code page to 65001 (UTF-8) for the session, and a Windows
+// locale has no codeset in LANG to read. Windows Terminal sets
+// WT_SESSION and draws OSC 8 hyperlinks [Microsoft: Windows Terminal
+// 1.4 release notes]; the older console host does not, so it gets none
+// [D: Dan, 2026-12-24].
 func ParseCapabilities(e userenv.Environ) Capabilities {
+	e = userenv.TerminalDefaults(e)
 	term := e.Get("TERM")
 	colorterm := strings.ToLower(e.Get("COLORTERM"))
 	truecolor := colorterm == "truecolor" || colorterm == "24bit"
@@ -57,6 +66,12 @@ func ParseCapabilities(e userenv.Environ) Capabilities {
 	}
 	if e.Get("VTE_VERSION") != "" {
 		caps.Hyperlinks = true
+	}
+	if e.OS() == "windows" {
+		caps.UTF8 = true
+		if e.Get("WT_SESSION") != "" {
+			caps.Hyperlinks = true
+		}
 	}
 	caps.StyledUnderlines = styledUnderlines(e, term)
 	return caps

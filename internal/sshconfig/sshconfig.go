@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -40,13 +41,36 @@ type Env struct {
 	// (ssh.md §3.3). "" is unknown: the token is then an error.
 	UID       string
 	LocalHost string
+	// SystemDir is the directory of the system ssh_config and
+	// ssh_known_hosts, userenv.Dirs.SSHSystem. OSEnv reads it. "" is
+	// /etc/ssh.
+	SystemDir string
+	// GlobalKnownHosts is GlobalKnownHostsFile's default. nil is
+	// /etc/ssh/ssh_known_hosts and /etc/ssh/ssh_known_hosts2.
+	GlobalKnownHosts []string
+	// Windows says that the Windows path rules apply: ~\ is the home
+	// as ~/ is.
+	Windows bool
 }
 
-// OSEnv is e with this machine's files: the files on disk and
-// /etc/ssh/ssh_config. app sets the other fields once, from the
-// environment and the host facts that main read.
+// OSEnv is e with this machine's files: the files on disk, and
+// ssh_config in e.SystemDir, /etc/ssh by default. app sets the other
+// fields once, from the environment and the host facts that main read.
+// On Windows the system directory is %ProgramData%\ssh: there ssh -G
+// gives globalknownhostsfile __PROGRAMDATA__\ssh/ssh_known_hosts
+// [M: OpenSSH_for_Windows_9.5p2, 2026-12-24]. The directory need not
+// exist: a missing file is no config, as on Linux.
 func OSEnv(e Env) Env {
-	e.ReadFile, e.Glob, e.System = readBounded, filepath.Glob, "/etc/ssh/ssh_config"
+	e.ReadFile, e.Glob = readBounded, filepath.Glob
+	dir := e.SystemDir
+	if dir == "" {
+		dir = "/etc/ssh"
+	}
+	e.System = filepath.Join(dir, "ssh_config")
+	if dir != "/etc/ssh" {
+		e.GlobalKnownHosts = []string{filepath.Join(dir, "ssh_known_hosts"), filepath.Join(dir, "ssh_known_hosts2")}
+	}
+	e.Windows = runtime.GOOS == "windows"
 	return e
 }
 
@@ -1060,7 +1084,11 @@ func (z *resolver) finish(agent byte) (Resolved, error) {
 	// GlobalKnownHostsFile is taken as written: no ~, no token and no
 	// variable [ssh: checked black-box: ssh -G prints /x/%h and ~/g as they
 	// are; ssh_config(5) TOKENS does not list it].
-	if r.GlobalKnownHosts, err = z.paths("globalknownhostsfile", defaultGlobal, nil); err != nil {
+	global := defaultGlobal
+	if z.env.GlobalKnownHosts != nil {
+		global = z.env.GlobalKnownHosts
+	}
+	if r.GlobalKnownHosts, err = z.paths("globalknownhostsfile", global, nil); err != nil {
 		return Resolved{}, err
 	}
 	if s, ok := arg("identitiesonly"); ok {
@@ -1221,12 +1249,16 @@ func (z *resolver) path(s string, t tokens) (string, error) {
 }
 
 // tilde expands ~ and ~/ to Env.Home. ~user is refused: mosey reads no
-// password database (ssh.md §3.2).
+// password database (ssh.md §3.2). With Env.Windows, ~\ is the home too:
+// \ is a path separator on Windows. Home + s[1:] keeps the separator
+// as written, as Win32-OpenSSH does: ssh -G gives
+// C:\Users\dan/.ssh/known_hosts [M: OpenSSH_for_Windows_9.5p2,
+// 2026-12-24].
 func (z *resolver) tilde(s string) (string, error) {
 	if !strings.HasPrefix(s, "~") {
 		return s, nil
 	}
-	if s != "~" && !strings.HasPrefix(s, "~/") {
+	if s != "~" && !strings.HasPrefix(s, "~/") && !(z.env.Windows && strings.HasPrefix(s, `~\`)) {
 		return "", fmt.Errorf("%q: mosey expands only ~ and ~/", s)
 	}
 	if z.env.Home == "" {

@@ -56,3 +56,27 @@ func TestTheOriginIsTheHostFactsMainRead(t *testing.T) {
 		}
 	}
 }
+
+// On Windows the system ssh files are in %ProgramData%\ssh
+// [M: OpenSSH_for_Windows_9.5p2, 2026-12-24].
+func TestTheSSHEnvTakesTheSystemDirectoryFromTheDirs(t *testing.T) {
+	ce := parseClientEnv(userenv.NewFor([]string{`USERPROFILE=C:\Users\dan`, `ProgramData=C:\ProgramData`}, "windows"))
+	if e := sshEnv(ce, userenv.Host{}); e.SystemDir != `C:\ProgramData\ssh` || e.Home != `C:\Users\dan` {
+		t.Errorf("%+v", e)
+	}
+	if e := sshEnv(parseClientEnv(userenv.NewFor([]string{"HOME=/h"}, "linux")), userenv.Host{}); e.SystemDir != "/etc/ssh" {
+		t.Errorf("%+v", e)
+	}
+}
+
+// The server's shell gets a TERM from a Windows console, which sets
+// none (userenv.TerminalDefaults).
+func TestAWindowsClientSendsTheConsolesTERM(t *testing.T) {
+	c := parseClientEnv(userenv.NewFor([]string{`USERPROFILE=C:\Users\dan`}, "windows"))
+	if c.lineEnv["TERM"] != "xterm-256color" || !c.caps.TrueColor || !c.caps.UTF8 {
+		t.Errorf("line env %v, capabilities %+v", c.lineEnv, c.caps)
+	}
+	if _, ok := c.environ.Lookup("TERM"); ok {
+		t.Error("the TERM default went into the environment of local programs")
+	}
+}

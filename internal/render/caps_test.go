@@ -12,13 +12,35 @@ import (
 	"github.com/danielbodart/mosey/internal/userenv"
 )
 
-// environ is the Environ of the map, as main would read it.
+// environ is the Environ of the map, as main would read it on Linux. The
+// tests give the OS, so that they say the same on every OS.
 func environ(m map[string]string) userenv.Environ {
+	return environFor(m, "linux")
+}
+
+func environFor(m map[string]string, goos string) userenv.Environ {
 	var list []string
 	for k, v := range m {
 		list = append(list, k+"="+v)
 	}
-	return userenv.New(list)
+	return userenv.NewFor(list, goos)
+}
+
+// A Windows console sets no TERM, no COLORTERM and no UTF-8 locale, but
+// takes all three in its virtual terminal mode. Only Windows Terminal,
+// which sets WT_SESSION, takes OSC 8 [D: Dan, 2026-12-24].
+func TestAWindowsConsoleHasColourAndUTF8AndWindowsTerminalHasLinks(t *testing.T) {
+	caps := render.ParseCapabilities(environFor(nil, "windows"))
+	if !caps.TrueColor || !caps.Colors256 || !caps.UTF8 || caps.Hyperlinks {
+		t.Errorf("console host: %+v", caps)
+	}
+	caps = render.ParseCapabilities(environFor(map[string]string{"WT_SESSION": "0b1e"}, "windows"))
+	if !caps.TrueColor || !caps.UTF8 || !caps.Hyperlinks {
+		t.Errorf("Windows Terminal: %+v", caps)
+	}
+	if caps := render.ParseCapabilities(environFor(map[string]string{"WT_SESSION": "0b1e"}, "linux")); caps.UTF8 || caps.Colors256 || caps.Hyperlinks {
+		t.Errorf("linux with WT_SESSION: %+v", caps)
+	}
 }
 
 func TestLocaleParsing(t *testing.T) {

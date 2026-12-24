@@ -54,7 +54,10 @@ func parseClientEnv(e userenv.Environ) clientEnv {
 		ui:      userenv.ParseUI(rest),
 		caps:    render.ParseCapabilities(rest),
 	}
-	c.lineEnv, c.dropped = bootstrap.ClientEnv(rest)
+	// A Windows console sets no TERM; the server's shell gets the one it
+	// has (userenv.TerminalDefaults). MOSEY_FROM's rest stays as main
+	// read it for the programs that the client starts.
+	c.lineEnv, c.dropped = bootstrap.ClientEnv(userenv.TerminalDefaults(rest))
 	c.sshHome = c.dirs.Home
 	if c.sshHome == "" && runtime.GOOS == "android" {
 		c.sshHome = "/sdcard"
@@ -68,7 +71,7 @@ func parseClientEnv(e userenv.Environ) clientEnv {
 // takes the home from the password database, but mosey takes $HOME,
 // because Android has no password database for the app [choice].
 func sshEnv(ce clientEnv, h userenv.Host) sshconfig.Env {
-	e := sshconfig.Env{Home: ce.sshHome, LocalUser: h.User, LocalHost: h.Name, LookupEnv: ce.environ.Lookup}
+	e := sshconfig.Env{Home: ce.sshHome, LocalUser: h.User, LocalHost: h.Name, LookupEnv: ce.environ.Lookup, SystemDir: ce.dirs.SSHSystem}
 	if e.LocalUser == "" {
 		e.LocalUser = ce.login.User
 	}
