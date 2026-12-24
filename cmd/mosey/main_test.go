@@ -3,6 +3,7 @@ package main
 import (
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -15,6 +16,11 @@ func TestTheVersionSetAtBuildTimeIsTheOneMoseyPrints(t *testing.T) {
 		t.Skip("builds mosey")
 	}
 	bin := filepath.Join(t.TempDir(), "mosey")
+	if runtime.GOOS == "windows" {
+		// go build -o writes the name as given, and Windows runs a
+		// file only by its extension.
+		bin += ".exe"
+	}
 	build := exec.Command("go", "build", "-o", bin, "-ldflags", "-X main.version=1.2.3-test", ".")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("building mosey: %v\n%s", err, out)
