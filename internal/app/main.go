@@ -672,11 +672,9 @@ func runClient(o Options, self startup.Process, args []string, e userenv.Environ
 		return client.StatusFailed
 	}
 
-	// endSignals end the session cleanly, restoring the terminal:
-	// SIGTERM and SIGHUP on Unix, and on Windows SIGTERM (the console
-	// window closes) and os.Interrupt (signals_*.go). On Unix, before
-	// raw mode, Ctrl-C's SIGINT is left to kill mosey and ssh alike:
-	// nothing local needs restoring yet (bootstrap.md §4.3).
+	// On Unix, before raw mode, Ctrl-C's SIGINT is left to kill mosey
+	// and ssh alike: nothing local needs restoring yet (bootstrap.md
+	// §4.3).
 	ctx, stop := signal.NotifyContext(context.Background(), endSignals...)
 	defer stop()
 
