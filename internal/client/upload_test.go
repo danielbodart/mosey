@@ -446,7 +446,7 @@ func TestAHostIsRememberedByUserHostAndPort(t *testing.T) {
 	}
 	st, _ := os.Stat(path)
 	dir, _ := os.Stat(filepath.Dir(path))
-	if st.Mode().Perm() != 0o600 || dir.Mode().Perm() != 0o700 {
+	if unixModes && (st.Mode().Perm() != 0o600 || dir.Mode().Perm() != 0o700) {
 		t.Errorf("modes %v %v", st.Mode(), dir.Mode())
 	}
 	if ok, err := remembered(path, "a@x:22"); !ok || err != nil {

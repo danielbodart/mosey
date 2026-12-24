@@ -3,6 +3,7 @@ package hostlist
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -80,8 +81,13 @@ func TestAddWritesTheHostOnceAndLoadReadsItBack(t *testing.T) {
 		t.Fatalf("Load = %q, %v", got, err)
 	}
 	fi, err := os.Stat(Path(dir))
-	if err != nil || fi.Mode().Perm() != 0o600 {
-		t.Fatalf("the hosts file's mode is %v, %v; want 0600", fi.Mode(), err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Windows has no Unix modes: Go reports 0666 for any file that is
+	// not read-only, whatever mode made it.
+	if runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
+		t.Fatalf("the hosts file's mode is %v; want 0600", fi.Mode())
 	}
 	left, _ := filepath.Glob(filepath.Join(dir, "mosey", ".hosts-*"))
 	if len(left) != 0 {

@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/danielbodart/mosey/internal/bootstrap"
@@ -18,16 +19,23 @@ func testEnviron(extra ...string) userenv.Environ {
 	return userenv.New(append([]string{"PATH=" + os.Getenv("PATH")}, extra...))
 }
 
+// unixModes says whether this OS keeps Unix modes. Windows does not: Go
+// reports 0666 for a file and 0777 for a directory that is not
+// read-only, whatever mode made it.
+const unixModes = runtime.GOOS != "windows"
+
 // The state directory's fallbacks are userenv.ParseDirs's.
 func TestTheLogLivesInTheStateDirectory(t *testing.T) {
+	// The Dirs are this machine's paths, so the path is joined as this
+	// OS joins one.
 	got, err := LogPath(userenv.Dirs{State: "/s", Home: "/h"})
-	if err != nil || got != "/s/mosey/client.log" {
+	if err != nil || got != filepath.Join("/s", "mosey", "client.log") {
 		t.Errorf("%q %v", got, err)
 	}
 	if _, err := LogPath(userenv.Dirs{}); err == nil {
 		t.Error("a path with no state directory")
 	}
-	if got, err := HostsPath(userenv.Dirs{State: "/s"}); err != nil || got != "/s/mosey/upload-hosts" {
+	if got, err := HostsPath(userenv.Dirs{State: "/s"}); err != nil || got != filepath.Join("/s", "mosey", "upload-hosts") {
 		t.Errorf("%q %v", got, err)
 	}
 }
@@ -41,7 +49,7 @@ func TestTheLogIsPrivateAndRotates(t *testing.T) {
 	defer l.Close()
 	dir, _ := os.Stat(filepath.Dir(path))
 	file, _ := os.Stat(path)
-	if dir.Mode().Perm() != 0o700 || file.Mode().Perm() != 0o600 {
+	if unixModes && (dir.Mode().Perm() != 0o700 || file.Mode().Perm() != 0o600) {
 		t.Errorf("modes %v %v", dir.Mode(), file.Mode())
 	}
 	record := bytes.Repeat([]byte("x"), 1000)

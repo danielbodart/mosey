@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net"
 	"net/netip"
-	"syscall"
 	"testing"
 )
 
@@ -46,7 +45,7 @@ func TestTheKernelRefusesALocalDirectedBroadcast(t *testing.T) {
 	defer pc.Close()
 	// Port 9 is discard, should the kernel ever let it through.
 	_, err = pc.WriteToUDPAddrPort([]byte("x"), netip.AddrPortFrom(bcast, 9))
-	if !errors.Is(err, syscall.EACCES) {
-		t.Fatalf("sending to %s: %v, want EACCES", bcast, err)
+	if !errors.Is(err, errBroadcastRefused) {
+		t.Fatalf("sending to %s: %v, want %v", bcast, err, errBroadcastRefused)
 	}
 }

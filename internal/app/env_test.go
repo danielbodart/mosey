@@ -13,7 +13,8 @@ import (
 // session's shell, no ssh and no later mosey gets it (bootstrap.md
 // §9.2.4).
 func TestTheClientKeepsMoseyFromToItself(t *testing.T) {
-	c := parseClientEnv(userenv.New([]string{"HOME=/h", bootstrap.FromVar + "=file://blade/x", "TERM=xterm-256color"}))
+	// The Unix rules, whatever OS runs the test: HOME is the home there.
+	c := parseClientEnv(userenv.NewFor([]string{"HOME=/h", bootstrap.FromVar + "=file://blade/x", "TERM=xterm-256color"}, "linux"))
 	if c.from != "file://blade/x" {
 		t.Errorf("from %q", c.from)
 	}
@@ -32,7 +33,7 @@ func TestTheClientKeepsMoseyFromToItself(t *testing.T) {
 // $USER only when the database has none (ssh.md §3.2). %i, %l and %L
 // come from the uid and the name main read.
 func TestTheSSHEnvTakesTheHostFactsMainRead(t *testing.T) {
-	ce := parseClientEnv(userenv.New([]string{"HOME=/h", "USER=envname"}))
+	ce := parseClientEnv(userenv.NewFor([]string{"HOME=/h", "USER=envname"}, "linux"))
 	e := sshEnv(ce, userenv.Host{Name: "desk.example", UID: 1000, User: "dbname"})
 	if e.Home != "/h" || e.LocalUser != "dbname" || e.UID != "1000" || e.LocalHost != "desk.example" {
 		t.Errorf("%+v", e)

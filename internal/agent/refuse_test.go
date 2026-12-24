@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -104,6 +105,12 @@ func TestARefusedConnectionEndsWithItsContext(t *testing.T) {
 func TestOpenSSHSaysTheRefusedAgentHasNoIdentities(t *testing.T) {
 	if _, err := exec.LookPath("ssh-add"); err != nil {
 		t.Skip("no ssh-add")
+	}
+	// Win32-OpenSSH's ssh-add reaches an agent through a named pipe:
+	// given this socket, it printed nothing [M: Windows 11 26300,
+	// 2026-12-24]. Linux and macOS test this.
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows' ssh-add does not use a unix socket agent")
 	}
 	// Not t.TempDir(): on macOS $TMPDIR is long enough that the socket
 	// path would not fit in sun_path (104 bytes), and bind fails with

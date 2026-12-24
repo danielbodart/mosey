@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -184,7 +185,7 @@ func TestAKeyTheServerRefusedIsNotAdded(t *testing.T) {
 	if r := run(t, tr, f.config, bootstrap.ExecRequest{Remote: "true"}, ""); r.status != 0 {
 		t.Fatalf("got %+v", r)
 	}
-	if adds := ag.added(); len(adds) != 1 || !strings.HasSuffix(adds[0].Comment, "/plain") {
+	if adds := ag.added(); len(adds) != 1 || adds[0].Comment != filepath.Join(f.dir, "plain") {
 		t.Fatalf("adds %+v", adds)
 	}
 }

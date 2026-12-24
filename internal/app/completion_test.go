@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -190,6 +191,13 @@ func (c *completer) ran() string {
 }
 
 func TestBashCompletesHostsFlagsSessionsAndCommands(t *testing.T) {
+	// The completion is a bash script for a Unix shell, and its
+	// stand-ins for mosey and ssh are sh scripts. On Windows, bash on
+	// PATH is WSL's launcher or Git Bash, neither of which runs them as
+	// a Unix shell does. Linux and macOS test the script.
+	if runtime.GOOS == "windows" {
+		t.Skip("the bash completion is for a Unix shell")
+	}
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skip("no bash")
