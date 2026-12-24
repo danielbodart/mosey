@@ -666,7 +666,25 @@ The client comes in two stages (G13):
   edits the line itself. A stop event ends its wait when the context
   ends.
 - **Signals.** Windows has no SIGHUP. Go gives a closed console window
-  as SIGTERM, and Ctrl-Break as `os.Interrupt`. Both end the session.
+  as SIGTERM, and Ctrl-Break as `os.Interrupt`. Both end the client and
+  detach the session, as SIGHUP does on Unix. The client ends in less
+  than 0.25 s and puts back the console modes and code pages [M:
+  Windows Terminal 1.25, 2026-12-24].
+- **Ctrl+Space.** Windows Terminal sends it, and Ctrl+2, as NUL. The
+  console makes a key record with no character from it: the key that
+  `VkKeyScanW(0)` gives, with Ctrl. On a UK layout that is VK_OEM_3
+  with Ctrl+Shift, not VK_SPACE. So the decoder takes NUL from Ctrl+Space
+  and from that key [M: SendInput, Windows Terminal 1.25, 2026-12-24].
+- **Live checks** [M: Windows 11 build 26300, Windows Terminal 1.25,
+  keys and paste sent with SendInput, 2026-12-24]:
+  - A paste of 28000 bytes (more than the 16 KiB stage) arrives
+    whole and in order. Windows Terminal asks first if a paste is
+    larger than 5 KiB.
+  - A remote program that turns on mouse reports (`?1000;1006h`) gets
+    SGR reports for a click.
+  - Windows Terminal shows an OSC 8 link with a dotted underline.
+  - The passphrase prompt of an encrypted key shows on the console,
+    does not echo, and the session connects.
 - **SSH.** Use Go SSH (S10), not `ssh.exe`. The Windows OpenSSH client is
   an optional feature, and its agent service is off by default.
 - **CI.** `mise run lint` vets for `GOOS=windows`, so a Unix-only call
