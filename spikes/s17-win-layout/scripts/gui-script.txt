@@ -1,0 +1,8 @@
+info
+launch -tag gui-none -flags none -for 15m
+launch -tag gui-detached -flags detached -for 15m
+launch -tag gui-nowindow -flags nowindow -for 15m
+launch -tag gui-detached+breakaway -flags detached+breakaway -for 15m
+launch -tag gui-nowindow+breakaway -flags nowindow+breakaway -for 15m
+localclient -mode goexec -for 15m
+localclient -mode handlelist -for 15m -nowindow
