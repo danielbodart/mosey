@@ -11,7 +11,7 @@ import (
 )
 
 // Listen has no driver to give off Unix yet. The driver's trust rule is
-// the kernel's peer uid on a Unix socket (driver.md §2). Windows gives
+// the kernel's peer uid on a Unix socket (driver.md §3). Windows gives
 // a Unix socket no peer credentials, so a socket there would let any
 // local process in [D: Claude, 2026-12-24: a named pipe with a
 // security descriptor of this user's alone is the Windows form, when

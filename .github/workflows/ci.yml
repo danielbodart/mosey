@@ -318,10 +318,11 @@ jobs:
           mise exec -- go test -count=1 -v -run 'UnderItsProfile' ./internal/sandbox
           mise exec -- env CGO_ENABLED=1 go test -count=1 -v ./internal/testkit/guiload ./internal/sandbox ./internal/server ./internal/spawn ./internal/pty ./internal/ipc
 
-  # The tests of each package that the Windows mosey links, on Windows
-  # (D10 as amended 2026-12-24): the console, the named-pipe agent, the
-  # Windows path and environment rules, which vet for windows in check
-  # compiles but never runs. The server's packages do not build for
+  # The tests of each package that the Windows mosey or moseygui links,
+  # on Windows (D10 as amended 2026-12-24): the console, the named-pipe
+  # agent, the Windows path and environment rules, and the GUI's logic,
+  # which vet for windows in check compiles but never runs. moseygui's
+  # list needs its module's Gio, so its go.sum is in the cache key. The server's packages do not build for
   # Windows, so scripts/test-windows.sh lists the packages as
   # scripts/vet-windows.sh does. Static, as a release builds it (D1).
   # The release needs it, as it needs every job above, macos too: a
@@ -351,7 +352,7 @@ jobs:
           path: |
             ${{ steps.go.outputs.build }}
             ${{ steps.go.outputs.mod }}
-          key: go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-test-windows-${{ hashFiles('go.sum') }}
+          key: go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-test-windows-${{ hashFiles('go.sum', 'cmd/moseygui/go.sum') }}
           restore-keys: |
             go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-test-windows-
             go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-
