@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
+	"runtime"
 	"sync"
 	"time"
 
@@ -38,7 +39,9 @@ func readHost() userenv.Host {
 		h.Executable = exe
 	}
 	if u, err := user.Current(); err == nil {
-		h.User = u.Username
+		// On Windows os/user gives DOMAIN\name; ssh's default User is
+		// the name alone.
+		h.User = userenv.LoginName(runtime.GOOS, u.Username)
 	}
 	h.UTF8Locale = sync.OnceValue(probeUTF8Locale)
 	return h

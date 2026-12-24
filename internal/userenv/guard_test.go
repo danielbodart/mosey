@@ -30,9 +30,22 @@ var readers = map[string][]string{
 		// The host facts.
 		"Hostname", "Getwd", "Executable",
 	},
-	"os/user":               {"Current", "Lookup", "LookupId", "LookupGroup", "LookupGroupId"},
-	"syscall":               {"Environ", "Getenv", "Setenv", "Unsetenv", "Clearenv", "Getwd"},
+	"os/user": {"Current", "Lookup", "LookupId", "LookupGroup", "LookupGroupId"},
+	"syscall": {
+		"Environ", "Getenv", "Setenv", "Unsetenv", "Clearenv", "Getwd",
+		// The same reads in syscall on Windows.
+		"GetEnvironmentVariable", "SetEnvironmentVariable", "GetCommandLine",
+		"GetComputerName", "GetCurrentDirectory", "GetModuleFileName",
+	},
 	"golang.org/x/sys/unix": {"Getwd"},
+	// The Windows calls that read the environment, the command line or
+	// a host fact [D: Dan, 2026-12-24: the Windows client].
+	"golang.org/x/sys/windows": {
+		"Getenv", "Setenv", "Unsetenv", "Clearenv", "Environ", "Getwd",
+		"GetEnvironmentVariable", "SetEnvironmentVariable", "ExpandEnvironmentStrings",
+		"GetCommandLine", "GetComputerName", "GetComputerNameEx", "GetCurrentDirectory",
+		"GetModuleFileName", "GetUserNameEx", "GetUserProfileDirectory", "KnownFolderPath",
+	},
 }
 
 // allowed are the files outside cmd/*/main.go that may read the
@@ -174,6 +187,7 @@ import (
 	"syscall"
 
 	"golang.org/x/sys/unix"
+	"golang.org/x/sys/windows"
 )
 
 // os.Getenv in a comment is not a read.
@@ -193,6 +207,7 @@ func f(c *exec.Cmd) {
 }
 
 var exe = osx.Executable
+var wenv = windows.Getenv
 `
 	path := filepath.Join(t.TempDir(), "p.go")
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
@@ -200,8 +215,9 @@ var exe = osx.Executable
 	}
 	got := envReads(t, path)
 	want := []string{
-		"15: os.Getenv", "16: os.Args", "19: os.LookupEnv", "20: syscall.Environ", "21: c.Environ",
-		"22: os.Hostname", "23: os/user.Current", "24: os/user.LookupId", "25: golang.org/x/sys/unix.Getwd", "29: os.Executable",
+		"16: os.Getenv", "17: os.Args", "20: os.LookupEnv", "21: syscall.Environ", "22: c.Environ",
+		"23: os.Hostname", "24: os/user.Current", "25: os/user.LookupId", "26: golang.org/x/sys/unix.Getwd", "30: os.Executable",
+		"31: golang.org/x/sys/windows.Getenv",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
