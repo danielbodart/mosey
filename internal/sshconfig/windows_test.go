@@ -10,13 +10,20 @@ import (
 // The Windows client reads the system files from %ProgramData%\ssh
 // [M: OpenSSH_for_Windows_9.5p2, 2026-12-24; D: Dan, 2026-12-24].
 func TestOSEnvTakesTheSystemFilesFromSystemDir(t *testing.T) {
-	e := OSEnv(Env{SystemDir: "/pd/ssh"})
-	if e.System != filepath.Join("/pd/ssh", "ssh_config") {
+	// The Windows rules join as this build's filepath does.
+	dir := `C:\ProgramData\ssh`
+	e := OSEnv(Env{SystemDir: dir, Windows: true})
+	if e.System != filepath.Join(dir, "ssh_config") {
 		t.Errorf("System = %q", e.System)
 	}
-	want := []string{filepath.Join("/pd/ssh", "ssh_known_hosts"), filepath.Join("/pd/ssh", "ssh_known_hosts2")}
+	want := []string{filepath.Join(dir, "ssh_known_hosts"), filepath.Join(dir, "ssh_known_hosts2")}
 	if !slices.Equal(e.GlobalKnownHosts, want) {
 		t.Errorf("GlobalKnownHosts = %q", e.GlobalKnownHosts)
+	}
+	// The Unix rules join with /, on any OS.
+	if e := OSEnv(Env{SystemDir: "/pd/ssh"}); e.System != "/pd/ssh/ssh_config" ||
+		!slices.Equal(e.GlobalKnownHosts, []string{"/pd/ssh/ssh_known_hosts", "/pd/ssh/ssh_known_hosts2"}) {
+		t.Errorf("unix: %q, %q", e.System, e.GlobalKnownHosts)
 	}
 	// The unix default is as before.
 	if e := OSEnv(Env{}); e.System != "/etc/ssh/ssh_config" || e.GlobalKnownHosts != nil {

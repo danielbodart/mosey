@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"net"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -66,11 +67,43 @@ func OSEnv(e Env) Env {
 	if dir == "" {
 		dir = "/etc/ssh"
 	}
-	e.System = filepath.Join(dir, "ssh_config")
+	e.System = e.join(dir, "ssh_config")
 	if dir != "/etc/ssh" {
-		e.GlobalKnownHosts = []string{filepath.Join(dir, "ssh_known_hosts"), filepath.Join(dir, "ssh_known_hosts2")}
+		e.GlobalKnownHosts = []string{e.join(dir, "ssh_known_hosts"), e.join(dir, "ssh_known_hosts2")}
 	}
 	return e
+}
+
+// join, isAbs, clean and dir follow e's path rules: with e.Windows, this
+// build's (package filepath), since only the Windows client sets it
+// outside a test; else slash paths (package path), on any OS. So a test
+// of the Unix rules, with Unix paths in memory, passes on Windows too.
+func (e Env) join(elem ...string) string {
+	if e.Windows {
+		return filepath.Join(elem...)
+	}
+	return path.Join(elem...)
+}
+
+func (e Env) isAbs(p string) bool {
+	if e.Windows {
+		return filepath.IsAbs(p)
+	}
+	return path.IsAbs(p)
+}
+
+func (e Env) clean(p string) string {
+	if e.Windows {
+		return filepath.Clean(p)
+	}
+	return path.Clean(p)
+}
+
+func (e Env) dir(p string) string {
+	if e.Windows {
+		return filepath.Dir(p)
+	}
+	return path.Dir(p)
 }
 
 // readBounded reads at most MaxFile+1 bytes, so a huge file costs no
@@ -328,7 +361,7 @@ func (z *resolver) readFiles(file string) error {
 		return z.read(file, 0, true, true, true)
 	}
 	if z.env.Home != "" {
-		if err := z.read(filepath.Join(z.env.Home, ".ssh", "config"), 0, true, false, true); err != nil {
+		if err := z.read(z.env.join(z.env.Home, ".ssh", "config"), 0, true, false, true); err != nil {
 			return err
 		}
 	}
@@ -538,7 +571,7 @@ func (z *resolver) read(name string, depth int, user, must, applies bool) error 
 	if depth > maxDepth {
 		return fmt.Errorf("%s: Include is nested more than %d deep", name, maxDepth)
 	}
-	clean := filepath.Clean(name)
+	clean := z.env.clean(name)
 	if slices.Contains(z.stack, clean) {
 		return fmt.Errorf("%s: the file includes itself", name)
 	}
@@ -631,11 +664,11 @@ func (z *resolver) include(pos string, l line, depth int, user, active bool) err
 		} else if err != nil {
 			return fmt.Errorf("%s: Include: %w", pos, err)
 		}
-		if !filepath.IsAbs(p) {
+		if !z.env.isAbs(p) {
 			if user {
-				p = filepath.Join(z.env.Home, ".ssh", p)
+				p = z.env.join(z.env.Home, ".ssh", p)
 			} else {
-				p = filepath.Join(filepath.Dir(z.env.System), p)
+				p = z.env.join(z.env.dir(z.env.System), p)
 			}
 		}
 		names := []string{p}
