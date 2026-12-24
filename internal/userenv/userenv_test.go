@@ -214,14 +214,14 @@ func fuzzParseWindows(t *testing.T, list []string) {
 	}
 	d := ParseDirs(e)
 	for _, p := range []string{d.Home, d.State, d.Config, d.Runtime} {
-		if p != "" && !IsAbs("windows", p) {
+		if p != "" && !isAbs("windows", p) {
 			t.Fatalf("%q is not absolute: %+v", p, d)
 		}
 	}
-	if !IsAbs("windows", d.Temp) || !IsAbs("windows", d.SSHSystem) {
+	if !isAbs("windows", d.Temp) || !isAbs("windows", d.SSHSystem) {
 		t.Fatalf("Temp %q, SSHSystem %q", d.Temp, d.SSHSystem)
 	}
-	if d.State == "" && (IsAbs("windows", get("XDG_STATE_HOME")) || IsAbs("windows", get("LOCALAPPDATA")) || d.Home != "") {
+	if d.State == "" && (isAbs("windows", get("XDG_STATE_HOME")) || isAbs("windows", get("LOCALAPPDATA")) || d.Home != "") {
 		t.Fatalf("no State from %q", list)
 	}
 	sock, set := ref("SSH_AUTH_SOCK")
@@ -351,8 +351,8 @@ func TestIsAbsKnowsEachOSsRules(t *testing.T) {
 		{"windows", `\\\x`, false},
 		{"windows", `1:\x`, false},
 	} {
-		if got := IsAbs(c.goos, c.p); got != c.want {
-			t.Errorf("IsAbs(%q, %q) = %v", c.goos, c.p, got)
+		if got := isAbs(c.goos, c.p); got != c.want {
+			t.Errorf("isAbs(%q, %q) = %v", c.goos, c.p, got)
 		}
 	}
 }

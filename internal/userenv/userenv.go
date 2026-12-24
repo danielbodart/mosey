@@ -207,13 +207,13 @@ func parseWindowsDirs(e Environ) Dirs {
 
 // absolute is p if it is an absolute path by e's OS rules, else "".
 func (e Environ) absolute(p string) string {
-	if IsAbs(e.OS(), p) {
+	if isAbs(e.OS(), p) {
 		return p
 	}
 	return ""
 }
 
-// IsAbs says whether p is an absolute path on goos. It does not depend
+// isAbs says whether p is an absolute path on goos. It does not depend
 // on the OS that runs it, so a test on Linux checks the Windows rules.
 // On Windows a path is absolute with a drive letter and a separator
 // (C:\x or C:/x), or as a UNC or device path (\\server\share,
@@ -221,7 +221,7 @@ func (e Environ) absolute(p string) string {
 // Windows systems"]. C:x and \x are relative to a current drive or
 // directory, so they are not absolute. On every other OS, a path is
 // absolute when it starts with /.
-func IsAbs(goos, p string) bool {
+func isAbs(goos, p string) bool {
 	if goos != "windows" {
 		return strings.HasPrefix(p, "/")
 	}

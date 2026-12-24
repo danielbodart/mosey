@@ -32,11 +32,11 @@ const (
 // (learn.microsoft.com, "KEY_EVENT_RECORD structure"): BOOL bKeyDown,
 // WORD wRepeatCount, WORD wVirtualKeyCode, WORD wVirtualScanCode, WCHAR
 // UnicodeChar, DWORD dwControlKeyState [derived: natural alignment].
+// The Decoder does not read the scan code, at 8.
 const (
 	offKeyDown     = 0
 	offRepeat      = 4
 	offVirtualKey  = 6
-	offScanCode    = 8
 	offChar        = 10
 	offControlKeys = 12
 )
