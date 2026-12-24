@@ -12,6 +12,9 @@
 // Input, in console_windows.go, is the one part that calls Win32: it
 // waits for records, or for a stop event, and reads them.
 //
-// golang.org/x/sys/windows has no ReadConsoleInputW, so Input loads it
-// from kernel32.dll itself.
+// ReleaseOwnConsole, also in console_windows.go, lets a window program
+// close the console that Windows made for it alone (moseygui, G9).
+//
+// golang.org/x/sys/windows has no ReadConsoleInputW, GetConsoleProcessList
+// or FreeConsole, so the package loads them from kernel32.dll itself.
 package winconsole

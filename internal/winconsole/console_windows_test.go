@@ -33,3 +33,12 @@ func TestAStopAfterCloseDoesNotTouchTheClosedEvent(t *testing.T) {
 		}
 	}
 }
+
+// go test runs the test binary on the go command's console, or on none
+// in CI. Either way the console is not the test's alone, so it stays.
+func TestAConsoleThatOthersShareIsKept(t *testing.T) {
+	released, err := ReleaseOwnConsole()
+	if err != nil || released {
+		t.Fatalf("ReleaseOwnConsole gave %v, %v on a shared console", released, err)
+	}
+}

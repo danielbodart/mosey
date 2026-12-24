@@ -26,6 +26,7 @@ import (
 	"fmt"
 	"os"
 	"os/user"
+	"runtime"
 
 	gioapp "gioui.org/app"
 
@@ -44,6 +45,7 @@ var version = "dev"
 // a main does (AGENTS.md, Style), and gives them to the window and to
 // app.Main, which parse them.
 func main() {
+	releaseConsole()
 	environ, host := os.Environ(), readHost()
 	g := guienv.Parse(userenv.New(environ))
 	if len(os.Args) > 1 && os.Args[1] == "-driver" {
@@ -94,7 +96,9 @@ func readHost() userenv.Host {
 		h.Executable = exe
 	}
 	if u, err := user.Current(); err == nil {
-		h.User = u.Username
+		// On Windows os/user gives DOMAIN\name; ssh's default User is
+		// the name alone, as for cmd/mosey.
+		h.User = userenv.LoginName(runtime.GOOS, u.Username)
 	}
 	return h
 }
