@@ -1,0 +1,15 @@
+{"where":"desktop","cfg":"supervise","test":"sup-0:sup-send","ok":true,"detail":"sup-0"}
+{"where":"desktop","cfg":"supervise","test":"sup-0:exit","ok":true,"detail":"exit 0x3; create 4.469ms; resume to first result 8.946ms"}
+{"where":"desktop","cfg":"supervise","test":"sup-0:respawn-latency","ok":true,"detail":"21.94ms"}
+{"where":"desktop","cfg":"supervise","test":"sup-1:sup-send","ok":true,"detail":"sup-1"}
+{"where":"desktop","cfg":"supervise","test":"sup-1:exit","ok":true,"detail":"exit 0x3; create 2.707ms; resume to first result 8.616ms"}
+{"where":"desktop","cfg":"supervise","test":"sup-1:respawn-latency","ok":true,"detail":"19.835ms"}
+{"where":"desktop","cfg":"supervise","test":"sup-2:sup-send","ok":true,"detail":"sup-2"}
+{"where":"desktop","cfg":"supervise","test":"sup-2:exit","ok":true,"detail":"exit 0x3; create 3.049ms; resume to first result 11.018ms"}
+{"where":"desktop","cfg":"supervise","test":"sup-2:respawn-latency","ok":true,"detail":"22.277ms"}
+{"where":"desktop","cfg":"supervise","test":"sup-3:sup-send","ok":true,"detail":"sup-3"}
+{"where":"desktop","cfg":"supervise","test":"sup-3:exit","ok":true,"detail":"exit 0x3; create 2.137ms; resume to first result 9.313ms"}
+{"where":"desktop","cfg":"supervise","test":"sup-3:respawn-latency","ok":true,"detail":"18.834ms"}
+{"where":"desktop","cfg":"supervise","test":"sup-4:sup-send","ok":true,"detail":"sup-4"}
+{"where":"desktop","cfg":"supervise","test":"sup-4:exit","ok":true,"detail":"exit 0x3; create 3.445ms; resume to first result 9.538ms"}
+{"where":"desktop","cfg":"supervise","test":"sup-4:respawn-latency","ok":true,"detail":"21.339ms"}

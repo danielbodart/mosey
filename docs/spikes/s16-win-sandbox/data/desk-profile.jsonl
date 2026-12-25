@@ -1,0 +1,9 @@
+{"where":"desktop","cfg":"profile","test":"create","ok":true,"detail":"S-1-15-2-819837686-3467096903-1888398146-1864360278-2816689336-3522432649-1207951562 in 24.538ms"}
+{"where":"desktop","cfg":"profile","test":"create-again","ok":true,"detail":"HRESULT 0x800700b7 (0x800700B7 is already exists: the profile persists)"}
+{"where":"desktop","cfg":"profile","test":"derive-matches","ok":true,"detail":"S-1-15-2-819837686-3467096903-1888398146-1864360278-2816689336-3522432649-1207951562"}
+{"where":"desktop","cfg":"profile","test":"folder","ok":true,"detail":"C:\\Users\\dan\\AppData\\Local\\Packages\\mosey.s16.probe\\AC"}
+{"where":"desktop","cfg":"profile","test":"registry-mapping","ok":true,"detail":"HKCU\\Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppContainer\\Mappings\\S-1-15-2-819837686-3467096903-1888398146-1864360278-2816689336-3522432649-1207951562 DisplayName=mosey.s16.probe"}
+{"where":"desktop","cfg":"profile","test":"delete","ok":true,"detail":"\u003cnil\u003e in 2.598ms"}
+{"where":"desktop","cfg":"profile","test":"folder-gone","ok":true,"detail":"GetFileAttributesEx C:\\Users\\dan\\AppData\\Local\\Packages\\mosey.s16.probe\\AC: The system cannot find the path specified."}
+{"where":"desktop","cfg":"profile","test":"registry-gone","ok":true,"detail":"The system cannot find the file specified."}
+{"where":"desktop","cfg":"profile","test":"noprofile-folder","ok":false,"detail":" GetAppContainerFolderPath: HRESULT 0x80070002"}

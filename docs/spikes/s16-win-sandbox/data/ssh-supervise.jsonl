@@ -1,0 +1,15 @@
+{"where":"ssh","cfg":"supervise","test":"sup-0:sup-send","ok":true,"detail":"sup-0"}
+{"where":"ssh","cfg":"supervise","test":"sup-0:exit","ok":true,"detail":"exit 0x3; create 5.274ms; resume to first result 7.644ms"}
+{"where":"ssh","cfg":"supervise","test":"sup-0:respawn-latency","ok":true,"detail":"21.837ms"}
+{"where":"ssh","cfg":"supervise","test":"sup-1:sup-send","ok":true,"detail":"sup-1"}
+{"where":"ssh","cfg":"supervise","test":"sup-1:exit","ok":true,"detail":"exit 0x3; create 3.808ms; resume to first result 8.038ms"}
+{"where":"ssh","cfg":"supervise","test":"sup-1:respawn-latency","ok":true,"detail":"18.442ms"}
+{"where":"ssh","cfg":"supervise","test":"sup-2:sup-send","ok":true,"detail":"sup-2"}
+{"where":"ssh","cfg":"supervise","test":"sup-2:exit","ok":true,"detail":"exit 0x3; create 2.616ms; resume to first result 8.472ms"}
+{"where":"ssh","cfg":"supervise","test":"sup-2:respawn-latency","ok":true,"detail":"17.114ms"}
+{"where":"ssh","cfg":"supervise","test":"sup-3:sup-send","ok":true,"detail":"sup-3"}
+{"where":"ssh","cfg":"supervise","test":"sup-3:exit","ok":true,"detail":"exit 0x3; create 3.85ms; resume to first result 7.042ms"}
+{"where":"ssh","cfg":"supervise","test":"sup-3:respawn-latency","ok":true,"detail":"18.107ms"}
+{"where":"ssh","cfg":"supervise","test":"sup-4:sup-send","ok":true,"detail":"sup-4"}
+{"where":"ssh","cfg":"supervise","test":"sup-4:exit","ok":true,"detail":"exit 0x3; create 3.553ms; resume to first result 8.541ms"}
+{"where":"ssh","cfg":"supervise","test":"sup-4:respawn-latency","ok":true,"detail":"18.953ms"}

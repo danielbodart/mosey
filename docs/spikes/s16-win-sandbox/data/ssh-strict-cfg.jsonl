@@ -1,0 +1,4 @@
+{"where":"ssh","cfg":"lpac+reg+all","test":"env-minimal","ok":false,"detail":"The system could not find the environment option that was entered."}
+{"where":"ssh","cfg":"lpac+reg+all","test":"launch","ok":false,"detail":"CreateProcess: The specified image file was blocked from loading because it does not enable a feature required by the process: Control Flow Guard."}
+{"where":"ssh","cfg":"ac+all","test":"env-minimal","ok":false,"detail":"The system could not find the environment option that was entered."}
+{"where":"ssh","cfg":"ac+all","test":"launch","ok":false,"detail":"CreateProcess: The specified image file was blocked from loading because it does not enable a feature required by the process: Control Flow Guard."}
