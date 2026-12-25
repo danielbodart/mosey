@@ -1,0 +1,33 @@
+{
+  "version": "0.828.487",
+  "assets": {
+    "x86_64-linux": {
+      "url": "https://github.com/danielbodart/mosey/releases/download/v0.828.487/mosey-0.828.487-linux-amd64",
+      "hash": "sha256-LT8PweSutr0UJUckeYmgcLwOIYG46i/lNcJ4BfBP7d8="
+    },
+    "aarch64-linux": {
+      "url": "https://github.com/danielbodart/mosey/releases/download/v0.828.487/mosey-0.828.487-linux-arm64",
+      "hash": "sha256-8RWGspgTCI0AQsqy3TgzcrANdBws4+psoYzNosQuYVw="
+    },
+    "x86_64-darwin": {
+      "url": "https://github.com/danielbodart/mosey/releases/download/v0.828.487/mosey-0.828.487-darwin-amd64",
+      "hash": "sha256-2RxYC/AI6AQ8LEtpADobyi2lfynSQGZD7OQigv6UH/k="
+    },
+    "aarch64-darwin": {
+      "url": "https://github.com/danielbodart/mosey/releases/download/v0.828.487/mosey-0.828.487-darwin-arm64",
+      "hash": "sha256-95xEebTFQafRe+OVVjhshjFRQfwHHBEjCmSfgmFxiNQ="
+    }
+  },
+  "gui": {
+    "x86_64-linux": {
+      "url": "https://github.com/danielbodart/mosey/releases/download/v0.828.487/moseygui-0.828.487-linux-amd64",
+      "hash": "sha256-BBFBuoUK5rVnCY7IzHKW7UJ9j+VUYZNF/Wu94ctcmz8="
+    }
+  },
+  "android": {
+    "aarch64": {
+      "url": "https://github.com/danielbodart/mosey/releases/download/v0.828.487/mosey-0.828.487-android-arm64",
+      "hash": "sha256-6a2OLTBIsTMdeRK0G3QmCjIGJ4w2wfF7fDzoFgbo9m8="
+    }
+  }
+}
