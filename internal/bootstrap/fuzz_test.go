@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io/fs"
 	"net/netip"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -296,31 +297,46 @@ func FuzzReadCredential(f *testing.F) {
 		if r.n > MaxPreamble+MaxCredentialLine {
 			t.Fatalf("read %d bytes", r.n)
 		}
-		// Whatever line was returned is in what was read, at a line start,
-		// and it is the end of what was read.
+		// Whatever was returned comes from the last line read, which ends
+		// what was read. The check parses that line again rather than
+		// comparing bytes with the marshalled value, because a line may
+		// carry an optional field this build does not know, which the
+		// value drops (§6.4: a refusal from a later server still reads).
 		read := data[:r.n]
-		lastLine := func(got []byte) {
-			if !bytes.HasSuffix(read, got) || len(read) > len(got) && read[len(read)-len(got)-1] != '\n' {
-				t.Fatalf("returned a line that is not the last line read")
-			}
-		}
 		if err != nil {
 			var re *RemoteError
 			var nl *NoLineError
 			var ns *NoServerError
 			switch {
 			case errors.As(err, &ns):
-				lastLine(MarshalProbeLine(ns.Probe))
+				lastLineParsesTo(t, read, ParseProbeLine, ns.Probe)
 			case errors.As(err, &re):
-				lastLine(MarshalErrorLine(re.ErrorLine))
+				lastLineParsesTo(t, read, ParseErrorLine, re.ErrorLine)
 			case errors.Is(err, ErrBadLine), errors.As(err, &nl):
 			default:
 				t.Fatalf("unexpected error %v", err)
 			}
 			return
 		}
-		lastLine(MarshalCredentialLine(c))
+		lastLineParsesTo(t, read, ParseCredentialLine, c)
 	})
+}
+
+// lastLineParsesTo fails t unless read ends a line and that last line
+// parses to want.
+func lastLineParsesTo[T any](t *testing.T, read []byte, parse func([]byte) (T, error), want T) {
+	t.Helper()
+	if len(read) == 0 || read[len(read)-1] != '\n' {
+		t.Fatalf("returned a line, but what was read does not end a line: %q", read)
+	}
+	line := read[bytes.LastIndexByte(read[:len(read)-1], '\n')+1:]
+	got, err := parse(line)
+	if err != nil {
+		t.Fatalf("the last line read does not parse: %v: %q", err, line)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("returned %+v, but the last line read is %+v", want, got)
+	}
 }
 
 func FuzzParseProbeLine(f *testing.F) {

@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("MOSEY-ERROR 0 a0=0 !code=a\n")
