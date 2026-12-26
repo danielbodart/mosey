@@ -150,13 +150,29 @@ func (f fieldPath) covers(p Pointer) bool {
 	return true
 }
 
+// shownField is a TextField that the component tree of a surface shows: its
+// fieldPath, and whether its variant is obscured (ui.md §5.6).
+type shownField struct {
+	path     fieldPath
+	obscured bool
+}
+
 // fieldPaths are the fieldPaths of the TextFields that the component tree
 // of s shows from its root, as the renderer resolves them (gui/view): a
 // value that is a literal, or that binds the whole data model, is not one,
 // as the user cannot edit it.
 func (s *Surface) fieldPaths() []fieldPath {
+	var out []fieldPath
+	for _, f := range s.fields() {
+		out = append(out, f.path)
+	}
+	return out
+}
+
+// fields are the TextFields of s at fieldPaths, in the same order.
+func (s *Surface) fields() []shownField {
 	var (
-		out  []fieldPath
+		out  []shownField
 		seen = map[string]bool{}
 		walk func(id string, scope fieldPath)
 	)
@@ -185,13 +201,30 @@ func (s *Surface) fieldPaths() []fieldPath {
 				}
 			case def.Name == "TextField" && pd.Name == "value" && p.Dyn.Bound:
 				if f, ok := resolveField(scope, p.Dyn.Path); ok && len(f) > 0 {
-					out = append(out, f)
+					out = append(out, shownField{path: f, obscured: obscuredField(c)})
 				}
 			}
 		}
 	}
 	walk("root", nil)
 	return out
+}
+
+// allObscured says whether each field of fs at path is obscured.
+func allObscured(fs []shownField, path fieldPath) bool {
+	return !slices.ContainsFunc(fs, func(g shownField) bool { return slices.Equal(g.path, path) && !g.obscured })
+}
+
+// obscuredField says whether the TextField c has the variant obscured.
+// A variant that is not set is the first, shortText, as the renderer
+// reads it.
+func obscuredField(c *Component) bool {
+	pd, ok := c.Def().Prop("variant")
+	if !ok {
+		return false
+	}
+	p, ok := c.Prop(pd.Index)
+	return ok && p.Text == "obscured"
 }
 
 // resolveField is a binding's path in the scope of a template's row, as
@@ -232,17 +265,23 @@ func (s *Surface) Covers(p Pointer) bool {
 // at the path of a field that went is not counted, so the edit must drop
 // when the field goes [D: Claude, 2026-12-23]. The path is the longest
 // common parent of the fixed parts of the fieldPaths that went.
+//
+// A path whose fields were all obscured, and that now has a field of
+// another variant, went too: else the text that the user typed as a
+// secret would show in clear, and would no longer be marked and zeroed
+// (ui.md §5.6) [D: Claude, 2026-12-26].
 func (s *Surface) fieldsGone(old *Surface) (Pointer, bool) {
-	now := s.fieldPaths()
+	was, now := old.fields(), s.fields()
 	var (
 		p    Pointer
 		gone bool
 	)
-	for _, f := range old.fieldPaths() {
-		if slices.ContainsFunc(now, func(g fieldPath) bool { return slices.Equal(f, g) }) {
+	for _, f := range was {
+		if slices.ContainsFunc(now, func(g shownField) bool { return slices.Equal(f.path, g.path) }) &&
+			!(f.obscured && allObscured(was, f.path) && !allObscured(now, f.path)) {
 			continue
 		}
-		q := f.fixed()
+		q := f.path.fixed()
 		if !gone {
 			p, gone = q, true
 			continue

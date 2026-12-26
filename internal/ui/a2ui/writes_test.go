@@ -285,3 +285,57 @@ func TestComponentsThatTakeAFieldsPathAwayCountAWriteThere(t *testing.T) {
 		t.Fatalf("two template fields that go count %v, want one write at their list", n.Writes)
 	}
 }
+
+// variantField is a TextField that binds path, with that variant.
+func variantField(id, path, variant string) string {
+	return `{"id":"` + id + `","component":"TextField","label":"x","value":{"@path":"` + path + `"},"variant":"` + variant + `"}`
+}
+
+// ui.md §5.6 [D: Claude, 2026-12-26]: an obscured field that becomes a
+// field of another variant at the same path counts as a field that
+// went, so the user's secret drops and is zeroed, and never shows in
+// clear. A field that becomes obscured, or stays so, keeps the edit.
+func TestAnObscuredFieldThatIsNoLongerObscuredCountsAsGone(t *testing.T) {
+	obscured := surfaceOf(t, 1, dataLine(`{"password":""}`, column("root", "p"), variantField("p", "/password", "obscured")))
+	plain := surfaceOf(t, 1, dataLine(`{"password":""}`, column("root", "p"), variantField("p", "/password", "shortText")))
+	for name, c := range map[string]struct {
+		s    *Surface
+		comp string
+		want bool
+	}{
+		"obscured to shortText":     {obscured, variantField("p", "/password", "shortText"), true},
+		"obscured to no variant":    {obscured, field("p", "/password"), true},
+		"obscured stays obscured":   {obscured, variantField("p", "/password", "obscured"), false},
+		"shortText to obscured":     {plain, variantField("p", "/password", "obscured"), false},
+		"shortText stays shortText": {plain, field("p", "/password"), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			edit := c.s.Writes.Last()
+			n := updateComponents(t, c.s, c.comp)
+			if got := n.Writes.Since(pointer(t, "/password"), edit); got != c.want {
+				t.Fatalf("Since(/password) is %v, want %v: %v", got, c.want, n.Writes)
+			}
+		})
+	}
+	// A second obscured field at the path keeps the edit obscured.
+	two := surfaceOf(t, 1, dataLine(`{"password":""}`, column("root", "p", "q"),
+		variantField("p", "/password", "obscured"), variantField("q", "/password", "obscured")))
+	edit := two.Writes.Last()
+	n := updateComponents(t, two, variantField("p", "/password", "shortText"))
+	if !n.Writes.Since(pointer(t, "/password"), edit) {
+		t.Fatalf("the field that is no longer obscured kept the edit: %v", n.Writes)
+	}
+}
+
+// A path that showed the text in clear already, beside an obscured
+// field, keeps the edit when the components change around it: the owner
+// chose that before the user typed.
+func TestAPathThatWasNotAllObscuredKeepsItsEdit(t *testing.T) {
+	mixed := surfaceOf(t, 1, dataLine(`{"password":""}`, column("root", "p", "q"),
+		variantField("p", "/password", "obscured"), field("q", "/password")))
+	edit := mixed.Writes.Last()
+	n := updateComponents(t, mixed, column("root", "p", "q", "t"), text("t"))
+	if n.Writes.Since(pointer(t, "/password"), edit) {
+		t.Fatalf("a new text dropped the edit: %v", n.Writes)
+	}
+}

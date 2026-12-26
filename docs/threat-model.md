@@ -1239,7 +1239,8 @@ an obscured field (`ui.md` §5.6). Changed 2026-12-20 [D: Dan,
   the data model, to the surface's owner. mosey follows that. The
   protections are memory hygiene, not access control (`ui.md` §5.6):
   - the renderer keeps the text as bytes, its copy of the data model
-    shares them, and it zeroes them when the surface goes;
+    shares them, and it zeroes them when the surface goes, and when an
+    owner makes the field another variant (`ui.md` §4.1);
   - each action event of a surface with an obscured field is marked;
     the renderer detaches a marked press into an array of its own, the
     client zeroes that array when the event is in the stream and the

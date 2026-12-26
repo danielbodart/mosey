@@ -634,6 +634,11 @@ the renderer can follow A2UI (§7):
   write at a path with no field is not counted, so the user's text
   must drop when its field goes. If the field comes back, it shows the
   owner's value.
+- A field path whose fields were all `obscured` also goes when a field
+  of another variant shows it now. Else the text that the user typed as
+  a secret would show in clear, and its events would not be marked
+  (§5.6). So the text drops, and the renderer zeroes it [D: Claude,
+  2026-12-26].
 - proto numbers the counted writes of each surface from 1. The path of
   each counted write keeps its number. So the number at a path goes up
   with each counted write there.
@@ -1178,7 +1183,8 @@ for a marked event:
    press, it copies the event into one array of its own, which it makes
    at its full size first. It zeroes the text when the surface goes: by
    `deleteSurface`, by the end of the owner, or by the close of the
-   window. It also zeroes the text when an owner write replaces it (§7).
+   window. It also zeroes the text when an owner write replaces it (§7),
+   and when the field is no longer obscured (§4.1).
 2. **The client** zeroes the array of the press when the event is in
    the stream. It zeroes the body of a marked event as soon as the
    server acknowledges it. All SSP states share that body, so no old SSP
