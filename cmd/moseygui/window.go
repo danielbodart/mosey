@@ -85,7 +85,9 @@ type window struct {
 	sizedOnce sync.Once
 
 	shaper *text.Shaper
-	mono   font.Font
+	// cellFont and barFont are the fonts that the cell's and the bar's
+	// sizes were measured in (metrics).
+	cellFont, barFont font.Font
 	// cellW is one cell's width, the font's advance, which is a fraction
 	// of a pixel: a run of text is drawn at that advance, so every cell
 	// is placed at it too, or runs drift apart. cellH is whole pixels.
@@ -271,7 +273,6 @@ func (w *window) Open() (terminal.Terminal, client.Painter, error) {
 		return nil, nil, err
 	}
 	w.shaper = text.NewShaper(text.WithCollection(faces))
-	w.mono = font.Font{Typeface: typeface}
 	// From here the window shows what goes wrong (console_windows.go).
 	releaseConsole()
 	w.w = new(gioapp.Window)

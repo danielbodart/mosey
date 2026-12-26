@@ -595,7 +595,10 @@ func unitNames(units []unit) string {
 // more. "system-ui" is CSS's name for the OS's UI font, and needs no
 // rule here. A name is printable ASCII with no space at either end [D:
 // Claude, 2026-12-26: every family that moseygui ships or that the OS
-// names for its UI has an ASCII name; the white bar can show it].
+// names for its UI has an ASCII name; the white bar can show it]. It has
+// no ',', no quote and no backslash: Gio reads a typeface as a list split at
+// commas, with quotes and escapes, so one of them would make one name a
+// list (gioui.org/font.Typeface).
 func readFamily(n jnode) (string, error) {
 	s, ok := n.scalar.(string)
 	if !ok || n.isObj || n.isArr {
@@ -610,6 +613,9 @@ func readFamily(n jnode) (string, error) {
 	for i := 0; i < len(s); i++ {
 		if s[i] < 0x20 || s[i] >= 0x7f {
 			return "", refuse("the font family %q has a byte that is not printable ASCII", s)
+		}
+		if strings.IndexByte(`,"'\`, s[i]) >= 0 {
+			return "", refuse("the font family %q has a %q, which would make it a list", s, s[i])
 		}
 	}
 	return s, nil

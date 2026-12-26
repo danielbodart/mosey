@@ -51,6 +51,9 @@ func (b tokens) shape(path string, v string) { b.t[path] = Token{Type: Shape, Va
 // ms is a duration.
 func (b tokens) ms(path string, v time.Duration) { b.t[path] = Token{Type: Duration, Value: v} }
 
+// fam is a font family.
+func (b tokens) fam(path string, v string) { b.t[path] = Token{Type: FontFamily, Value: v} }
+
 // wt is a font weight.
 func (b tokens) wt(path string, v int) { b.t[path] = Token{Type: FontWeight, Value: v} }
 

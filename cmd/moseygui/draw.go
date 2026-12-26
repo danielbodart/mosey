@@ -23,31 +23,34 @@ import (
 	"github.com/danielbodart/mosey/internal/screen"
 )
 
-// metrics measures one cell of the font: the advance of "M", exactly,
-// and the line height, rounded up to whole pixels. It measures again
-// only when the size in pixels changes: a zoom, or a new display scale.
-// The title bar's line height is measured at the normal size.
+// metrics measures one cell of the terminal's font: the advance of "M",
+// exactly, and the line height, rounded up to whole pixels. It measures
+// again only when the size in pixels or the font changes: a zoom, a new
+// display scale or a new theme. The title bar's line height is measured
+// in the UI's font, at the normal size.
 func (w *window) metrics(gtx layout.Context) {
-	if px := gtx.Sp(barSize(gtx, w.th())); px != w.barPx {
-		w.barPx = px
-		_, w.barCellH, _ = w.measure(px)
+	th := w.th()
+	if px, f := gtx.Sp(barSize(gtx, th)), face(th, roleUI); px != w.barPx || f != w.barFont {
+		w.barPx, w.barFont = px, f
+		_, w.barCellH, _ = w.measure(f, px)
 	}
-	px := gtx.Sp(w.textSize())
-	if px == w.cellPx {
+	px, f := gtx.Sp(w.textSize()), face(th, roleTerminal)
+	if px == w.cellPx && f == w.cellFont {
 		return
 	}
-	w.cellPx = px
-	w.cellW, w.cellH, w.ascent = w.measure(px)
+	w.cellPx, w.cellFont = px, f
+	w.cellW, w.cellH, w.ascent = w.measure(f, px)
 	// The harness reads the cell's size to find the cell under a pixel
 	// (scripts/gui-smoke.sh).
 	keylogf("cell %vx%v", w.cellW, w.cellH)
 }
 
-// measure is one cell's width and height at px pixels per em, and the
-// font's ascent: the baseline's distance from the cell's top.
-func (w *window) measure(px int) (cw float32, ch, ascent int) {
+// measure is one cell's width and height in the font f at px pixels per
+// em, and the font's ascent: the baseline's distance from the cell's
+// top.
+func (w *window) measure(f font.Font, px int) (cw float32, ch, ascent int) {
 	w.shaper.LayoutString(text.Parameters{
-		Font:     w.mono,
+		Font:     f,
 		PxPerEm:  fixed.I(px),
 		MaxLines: 1,
 		MaxWidth: 1 << 20,
@@ -231,7 +234,8 @@ func (w *window) drawTextAt(gtx layout.Context, r run, at f32.Point) {
 	m := op.Record(gtx.Ops)
 	paint.ColorOp{Color: r.style.Fg}.Add(gtx.Ops)
 	material := m.Stop()
-	f := w.mono
+	// The terminal's font, which metrics measured the cells in.
+	f := w.cellFont
 	if r.style.Bold {
 		f.Weight = font.Bold
 	}

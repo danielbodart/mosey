@@ -33,6 +33,9 @@ func palettes(b tokens) {
 	// The background of a search match (§3.2): orange, so that it shows
 	// apart from a selection. Its text takes the terminal's background.
 	b.ref("terminal.match", Color, "dracula.orange")
+	// JetBrains Mono, the font inside moseygui (G6): the family name
+	// inside cmd/moseygui/fonts.
+	b.fam("font.terminal.family", "JetBrains Mono")
 	// The margin left and right of the cells. GNOME Console puts 6px
 	// each side of its terminal and none above or below (src/style.css,
 	// `.terminal-window vte-terminal`, at cc9628b), and mosey matches the

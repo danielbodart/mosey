@@ -573,3 +573,16 @@ func TestAFileCanGiveEachTrustKindTheSameColour(t *testing.T) {
 		t.Errorf("the trust colours are %+v", th.Trust)
 	}
 }
+
+// Both fonts are JetBrains Mono, the font inside moseygui, so the UI
+// looks as it did before it had a font of its own (B14).
+func TestBothFontsAreJetBrainsMono(t *testing.T) {
+	b := Builtin()
+	if b.UIFamily != "JetBrains Mono" || b.TerminalFamily != "JetBrains Mono" {
+		t.Errorf("the UI's font is %q and the terminal's %q", b.UIFamily, b.TerminalFamily)
+	}
+	th := mustParse(t, `{"font":{"ui":{"family":{"$type":"fontFamily","$value":"system-ui"}}}}`)
+	if th.UIFamily != "system-ui" || th.TerminalFamily != "JetBrains Mono" {
+		t.Errorf("the UI's font is %q and the terminal's %q", th.UIFamily, th.TerminalFamily)
+	}
+}

@@ -1634,6 +1634,7 @@ variant `primary` uses the button's primary tokens. The map:
 
 | component, variant | tokens |
 |---|---|
+| the text of the surfaces, the frames and the title bar | the font `font.ui.family` |
 | `Text` `body` | `typography.body.size`, `typography.body.weight` |
 | `Text` `caption` | `typography.caption.size`, `typography.caption.weight` |
 | `Text` `title` | `typography.title.size`, `typography.title.weight` |
@@ -1651,7 +1652,7 @@ variant `primary` uses the button's primary tokens. The map:
 | the surface with the focus | a ring of `border.focus` in `color.focus`, and a glow of `effect.glow.steps` rings of `color.focus` in the gap, the first at `effect.glow.alpha` |
 | the space between the surfaces of one place | `spacing.gap` |
 | a surface in a combined window | the corner `radius.window` |
-| the terminal | `terminal.foreground`, `terminal.background`, `terminal.cursor`, `terminal.selection`, `terminal.match`, `terminal.ansi.0` to `terminal.ansi.15` |
+| the terminal | the font `font.terminal.family`; `terminal.foreground`, `terminal.background`, `terminal.cursor`, `terminal.selection`, `terminal.match`, `terminal.ansi.0` to `terminal.ansi.15` |
 | the title bar's text | the top line `bar.text` at `bar.title-weight`, the second line `bar.text-dim` at `bar.subtitle-weight`, both `bar.text-size`; `bar.padding` above and below them |
 | a bell | the bar goes `bar.bell-flash` toward `bar.text` for `bar.bell-time` |
 | the terminal's margins and lines | `terminal.side-pad` left and right of the cells; an underline, a strike and a line cursor `terminal.line-ratio` of the cell's height; a curly underline `terminal.curl-height` of the cell's height above and below its middle |
@@ -1694,6 +1695,10 @@ variant `primary` uses the button's primary tokens. The map:
   windows are square. Dan kept this choice after he knew it.
 - An unknown variant reads as the first one in its row of §7
   (`versioning.md` §8.2 rule 5).
+- **The fonts.** `font.ui.family` and `font.terminal.family` are both
+  JetBrains Mono, the font inside moseygui, so nothing looks different
+  (B14). moseygui does not read the UI font of the OS yet: for
+  `system-ui` it asks Gio for its generic `sans-serif`.
 - **The frame, the title bar and the status mark** are in the theme
   (B15). The only `bar.button.shape` is `circle`, the shape that
   moseygui draws. A native look adds its shapes with their drawing. The
@@ -1748,7 +1753,8 @@ variant `primary` uses the button's primary tokens. The map:
   - A `fontFamily` is one name as a string. A list of names is refused,
     because moseygui has its own fallback. The name `system-ui` is the
     UI font of the OS. A name is printable ASCII, with no space at
-    either end, and at most `MaxThemeFamily` long.
+    either end, and at most `MaxThemeFamily` long. It has no `,`, no
+    quote and no backslash, because Gio reads those as a list of names.
   - A `shape` is moseygui's own type. It is not in the format: it is a
     subset extension, as the `"#rrggbb"` strings are [D: Dan,
     2026-12-26, B15: every drawing value is a token, and a native look

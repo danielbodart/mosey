@@ -56,6 +56,9 @@ func shell(b tokens) {
 	b.wt("typography.caption.weight", 400)
 	b.px("typography.title.size", FontSize*1.25)
 	b.wt("typography.title.weight", 700)
+	// The UI's font is the terminal's in v1, so that nothing looks
+	// different (B14); a native look can name "system-ui".
+	b.ref("font.ui.family", FontFamily, "font.terminal.family")
 	// A line is half again as high as its text.
 	b.num("typography.line-height", 1.5)
 

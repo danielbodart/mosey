@@ -58,6 +58,9 @@ type Theme struct {
 	Ring, Edge                                        float64
 	// The text of each variant of Text (ui.md §7).
 	Body, Caption, Title TextStyle
+	// The font families: the UI's (surfaces, frames and the title bar)
+	// and the terminal's, each one name or "system-ui" (Font).
+	UIFamily, TerminalFamily string
 	// LineHeight is a line's height as a multiple of the text's size:
 	// the side of a TextField's eye.
 	LineHeight float64
@@ -229,6 +232,8 @@ var known = func() []knownToken {
 		dim("typography.title.size", func(t *Theme) *float64 { return &t.Title.Size }),
 		wgt("typography.title.weight", func(t *Theme) *int { return &t.Title.Weight }),
 		num("typography.line-height", 1, 4, func(t *Theme) *float64 { return &t.LineHeight }),
+		family("font.ui.family", func(t *Theme) *string { return &t.UIFamily }),
+		family("font.terminal.family", func(t *Theme) *string { return &t.TerminalFamily }),
 		whole("effect.glow.steps", 1, 32, func(t *Theme) *float64 { return &t.GlowSteps }),
 		num("effect.glow.alpha", 0, 1, func(t *Theme) *float64 { return &t.GlowAlpha }),
 		num("state.button.hover", 0, 1, func(t *Theme) *float64 { return &t.ButtonHover }),

@@ -697,7 +697,7 @@ func (w *window) drawLayout(gtx layout.Context, terminal layout.Widget) {
 	w.logSurfaces(f)
 	root, _ := uiview.Build(f.lay.Surface, true)
 	w.uiDraw.layoutRoot = root
-	r := &renderer{wd: &w.uiDraw.uiWidgets, shaper: w.shaper, mono: w.mono, f: &f, terminal: terminal, press: w.pressed}
+	r := &renderer{wd: &w.uiDraw.uiWidgets, shaper: w.shaper, f: &f, terminal: terminal, press: w.pressed}
 	if root == nil {
 		// Each checked layout has a root with the Terminal under it
 		// (layout.newLayout); this is only a guard.

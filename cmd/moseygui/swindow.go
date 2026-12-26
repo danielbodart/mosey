@@ -298,7 +298,7 @@ func (sw *surfaceWin) frame(gtx layout.Context) {
 		sw.w.Option(gioapp.Title(t))
 	}
 	r := &renderer{
-		wd: &sw.wd, shaper: sw.shaper, mono: font.Font{Typeface: typeface},
+		wd: &sw.wd, shaper: sw.shaper,
 		// hosts names the hosts list, so that the frame it draws is
 		// this machine's, as the one that the key log has (factsOf).
 		f: &uiFrame{lay: lay, path: path, th: th, hosts: local, consent: asked}, press: p.pressed, titleBar: true,

@@ -42,7 +42,6 @@ type renderer struct {
 	// for one goroutine.
 	wd     *uiWidgets
 	shaper *text.Shaper
-	mono   font.Font
 	f      *uiFrame
 	// terminal draws the session's terminal; nil in a surface's own
 	// window, whose tree has no Terminal.
@@ -70,6 +69,9 @@ type renderer struct {
 	// main axis (flex).
 	inRow bool
 }
+
+// face is the font of role in the frame's theme.
+func (r *renderer) face(role fontRole) font.Font { return face(r.f.th, role) }
 
 // placedAt is one thing that takes presses that a frame drew, and where:
 // a Button, a TextField, its eye, a List, a surface or the terminal. The
@@ -265,7 +267,7 @@ func (r *renderer) text(gtx layout.Context, s, variant string, c color.NRGBA) la
 		m := op.Record(gtx.Ops)
 		paint.ColorOp{Color: c}.Add(gtx.Ops)
 		material := m.Stop()
-		f := r.mono
+		f := r.face(roleUI)
 		f.Weight = weight
 		gtx.Constraints.Min = image.Point{}
 		return widget.Label{}.Layout(gtx, r.shaper, f, size, s, material)
@@ -571,7 +573,7 @@ func (r *renderer) textField(gtx layout.Context, seq uint64, n *uiview.Node) lay
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
 		sx, ty := gtx.Dp(side), gtx.Dp(top)
 		ts := th.Text("body")
-		f := r.mono
+		f := r.face(roleUI)
 		f.Weight = font.Weight(ts.Weight - 400)
 		size := unit.Sp(ts.SizeSp(gtx.Metric.PxPerSp))
 		// The eye is a square of the line's height at the field's end.
@@ -1012,7 +1014,7 @@ func (r *renderer) frameText(gtx layout.Context, s string, c color.NRGBA) layout
 	material := m.Stop()
 	gtx.Constraints.Min = image.Point{}
 	size := unit.Sp(theme.TextStyle{Size: r.f.th.Frame.TextSize}.SizeSp(gtx.Metric.PxPerSp))
-	return widget.Label{MaxLines: 1}.Layout(gtx, r.shaper, r.mono, size, s, material)
+	return widget.Label{MaxLines: 1}.Layout(gtx, r.shaper, r.face(roleUI), size, s, material)
 }
 
 // mix is a at strength t over b, in sRGB, opaque.

@@ -70,8 +70,11 @@ type barState struct {
 	fitted struct {
 		h           titlebar.Header
 		width, mark int
-		sub, top    string
-		topWidth    int
+		// font and px are the bar's font and size that it measured in.
+		font     font.Font
+		px       int
+		sub, top string
+		topWidth int
 	}
 }
 
@@ -316,7 +319,7 @@ func (w *window) barText(gtx layout.Context, s string, weight font.Weight, c col
 	m := op.Record(gtx.Ops)
 	paint.ColorOp{Color: c}.Add(gtx.Ops)
 	material := m.Stop()
-	f := w.mono
+	f := w.barFont
 	f.Weight = weight
 	lc := gtx
 	lc.Constraints = layout.Exact(image.Pt(width, w.barCellH))
@@ -331,8 +334,8 @@ func (w *window) barText(gtx layout.Context, s string, weight font.Weight, c col
 // line's width in pixels, to centre it with the mark.
 func (w *window) fitLines(hd titlebar.Header, width, mark int) (sub, top string, topWidth int) {
 	f := &w.bar.fitted
-	if f.h != hd || f.width != width || f.mark != mark {
-		f.h, f.width, f.mark = hd, width, mark
+	if f.h != hd || f.width != width || f.mark != mark || f.font != w.barFont || f.px != w.barPx {
+		f.h, f.width, f.mark, f.font, f.px = hd, width, mark, w.barFont, w.barPx
 		f.sub = hd.Fit(width, w.barTextWidth)
 		bold := func(s string) int { return w.barTextWidthOf(s, weight(w.th().Bar.TitleWeight)) }
 		f.top = hd.FitTitle(width-mark, bold)
@@ -350,7 +353,7 @@ func (w *window) barTextWidth(s string) int {
 // barTextWidthOf is the width in pixels of s in the bar's font with
 // weight: the sum of the advances of its glyphs.
 func (w *window) barTextWidthOf(s string, weight font.Weight) int {
-	f := w.mono
+	f := w.barFont
 	f.Weight = weight
 	w.shaper.LayoutString(text.Parameters{
 		Font:     f,
