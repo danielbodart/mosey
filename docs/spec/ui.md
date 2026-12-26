@@ -1896,7 +1896,9 @@ terminal, so it asks on a local surface, as for the copy question
 - **The value** comes in OK's action event, from the renderer's copy of
   the data model, and moseygui acts on it in the process. It gives a
   copy of the value to the waiting login through a channel, and zeroes
-  the event (§5.6). The value is never in a log.
+  the event (§5.6). The value is never in a log. When the login no
+  longer waits, because it has an answer or its context ended, a later
+  OK zeroes its copy at once [D: Claude, 2026-12-26].
 - **Each try is a new surface**, with a seq of its own, below the copy
   questions' seqs. One moseygui shows at most 192 of them in its life
   [D: Claude, 2026-12-19: 64 keys with 3 tries each; a seq is never

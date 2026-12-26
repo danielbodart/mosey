@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/danielbodart/mosey/internal/gui/frame"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
@@ -65,6 +66,10 @@ func Text(prompt string) string {
 type Question struct {
 	surface *a2ui.Surface
 	answer  chan []byte
+	// mu guards ended: Wait has ended, so an answer now has no reader,
+	// and give zeroes it at once (ui.md §5.6).
+	mu    sync.Mutex
+	ended bool
 }
 
 // New is the question for prompt as a local surface with seq, from the
@@ -126,13 +131,33 @@ func (q *Question) Press(ev a2ui.ActionEvent) {
 // which declines the key (ssh.md §4.3.1).
 func (q *Question) Decline() { q.give([]byte{}) }
 
-// give gives v, if the question has no answer yet. A second answer is
-// zeroed and dropped.
+// give gives v, if the question has no answer yet and Wait has not
+// ended. Any other answer is zeroed and dropped.
 func (q *Question) give(v []byte) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.ended {
+		clear(v)
+		return
+	}
 	select {
 	case q.answer <- v:
 	default:
 		clear(v)
+	}
+}
+
+// end marks the end of Wait, and gives the answer that came, or nil.
+// Each answer after it is zeroed at once (give).
+func (q *Question) end() []byte {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.ended = true
+	select {
+	case v := <-q.answer:
+		return v
+	default:
+		return nil
 	}
 }
 
@@ -142,10 +167,12 @@ func (q *Question) give(v []byte) {
 func (q *Question) Wait(ctx context.Context) ([]byte, error) {
 	select {
 	case v := <-q.answer:
+		// A press that came after the answer and before end is
+		// dropped too.
+		clear(q.end())
 		return v, nil
 	case <-ctx.Done():
-		q.Decline()
-		clear(<-q.answer)
+		clear(q.end())
 		return nil, ctx.Err()
 	}
 }

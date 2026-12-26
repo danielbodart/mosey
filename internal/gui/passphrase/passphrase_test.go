@@ -127,3 +127,31 @@ func TestWaitEndsWithItsContext(t *testing.T) {
 		t.Errorf("Wait = %q, %v", v, err)
 	}
 }
+
+// An OK after Wait has ended, by its context or by an answer, keeps no
+// copy of the value: nobody would read it, so nobody would zero it
+// (ui.md §5.6).
+func TestALateOKKeepsNoCopyOfTheValue(t *testing.T) {
+	for name, end := range map[string]func(q *Question){
+		"by its context": func(q *Question) {
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			q.Wait(ctx)
+		},
+		"by an answer": func(q *Question) {
+			q.Decline()
+			q.Wait(context.Background())
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			q, _ := New(9, prompt, "h")
+			end(q)
+			q.Press(press(OK, a2ui.ObjectOf(a2ui.M(Member, a2ui.StringValue("late-s3cret")))))
+			select {
+			case v := <-q.answer:
+				t.Errorf("the question keeps %q", v)
+			default:
+			}
+		})
+	}
+}
