@@ -482,6 +482,8 @@ func (s *Session) newLink(ctx context.Context, conn *transport.Conn, fwd *agent.
 			Local:          local,
 			Grid:           grid,
 			Channel:        ssp.UI,
+			// The events can hold an obscured value (ui.md §5.6).
+			Secret: true,
 		}, events.Clone(), a2ui.NewSurfaces())
 		first := newFirstScreen()
 		drew = first.drew

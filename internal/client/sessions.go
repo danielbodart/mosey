@@ -98,6 +98,8 @@ func runSessions(ctx context.Context, conn *transport.Conn, paint SurfacePainter
 		Local:          local,
 		Grid:           grid,
 		Channel:        ssp.UI,
+		// The events can hold an obscured value (ui.md §5.6).
+		Secret: true,
 	}, events.Clone(), a2ui.NewSurfaces())
 	shown := make(chan struct{})
 	close(shown)

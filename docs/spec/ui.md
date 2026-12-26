@@ -1182,8 +1182,13 @@ for a marked event:
 2. **The client** zeroes the array of the press when the event is in
    the stream. It zeroes the body of a marked event as soon as the
    server acknowledges it. All SSP states share that body, so no old SSP
-   state holds the value after the ack. At the end of a link, the client
-   zeroes all its marked events.
+   state holds the value after the ack. The UI channel's SSP endpoint
+   zeroes its own copies: the diff and the compressed body when it makes
+   the instruction, and the instruction after the ack. Its compressor is
+   not pooled, so no window keeps the value (`ssp.md` §4.1) [D: Claude,
+   2026-12-26]. The body of an event and each diff are made at their
+   full size first, so that no growth leaves a copy. At the end of a
+   link, the client zeroes all its marked events.
 3. **proto** reads the strings of an event from its body, with no copy.
    It zeroes the body of a marked event after it reads it. It writes the
    action line into room for the longest line, which it makes first, so

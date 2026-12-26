@@ -65,7 +65,7 @@ func newClient(d Datagrams) *clientEnd {
 
 func TestABrokenPeerEndsRunWithAProtocolError(t *testing.T) {
 	full := make([]byte, prodLimits.chunk)
-	bomb := appendInstruction(nil, instruction{from: 0, to: 1, encoding: encodingDeflate, body: compress(make([]byte, boardLimit+1))})
+	bomb := appendInstruction(nil, instruction{from: 0, to: 1, encoding: encodingDeflate, body: compress(make([]byte, boardLimit+1), false)})
 	for name, c := range map[string]struct {
 		payloads [][]byte
 		// want is part of the error, so each case is refused for its own
@@ -87,8 +87,8 @@ func TestABrokenPeerEndsRunWithAProtocolError(t *testing.T) {
 		"wider than the window":   {[][]byte{instr(0, 0, Window+1, encodingStored, nil)}, "window"},
 		"reserved codec":          {[][]byte{instr(0, 0, 1, 0x02, nil)}, "encoding 0x02"},
 		"decompression bomb":      {fragmentDatagrams(1, bomb), "inflates past"},
-		"bytes after the stream":  {[][]byte{instr(0, 0, 1, encodingDeflate, append(compress([]byte("hello")), 0))}, "after the compressed diff"},
-		"stream cut short":        {[][]byte{instr(0, 0, 1, encodingDeflate, compress([]byte("hello hello hello"))[:4])}, "cut short"},
+		"bytes after the stream":  {[][]byte{instr(0, 0, 1, encodingDeflate, append(compress([]byte("hello"), false), 0))}, "after the compressed diff"},
+		"stream cut short":        {[][]byte{instr(0, 0, 1, encodingDeflate, compress([]byte("hello hello hello"), false)[:4])}, "cut short"},
 		"diff the object refuses": {[][]byte{instr(0, 0, 1, encodingStored, []byte{0xff})}, "does not apply"},
 	} {
 		synctest.Test(t, func(t *testing.T) {
@@ -207,7 +207,7 @@ func FuzzDatagram(f *testing.F) {
 	f.Add(appendDatagram(nil, datagram{ts: 1, ack: 3}))
 	f.Add(appendDatagram(nil, datagram{ts: 1, echo: 5, hasEcho: true, ack: 1, padded: true, pad: 3}))
 	f.Add(instr(1, 3, 4, encodingStored, []byte("four")))
-	f.Add(instr(1, 2, 5, encodingDeflate, compress([]byte("five five five five"))))
+	f.Add(instr(1, 2, 5, encodingDeflate, compress([]byte("five five five five"), false)))
 	f.Add(appendDatagram(nil, datagram{frag: &fragment{count: 2, chunk: make([]byte, prodLimits.chunk)}}))
 	// As senders make them (§9.2): an echo padded to the server's floor, and
 	// a full fragment at MaxPayload.
@@ -244,7 +244,7 @@ func FuzzDatagram(f *testing.F) {
 // newest.
 func FuzzInstruction(f *testing.F) {
 	f.Add(appendInstruction(nil, instruction{from: 3, to: 4, encoding: encodingStored, body: []byte("four")}))
-	f.Add(appendInstruction(nil, instruction{from: 2, to: 18, encoding: encodingDeflate, body: compress([]byte("eighteen"))}))
+	f.Add(appendInstruction(nil, instruction{from: 2, to: 18, encoding: encodingDeflate, body: compress([]byte("eighteen"), false)}))
 	f.Add(appendInstruction(nil, instruction{from: 1, to: 2, encoding: encodingStored}))
 	f.Add(appendInstruction(nil, instruction{from: 3, to: 4, encoding: encodingStored, body: []byte{0xff}}))
 	f.Fuzz(func(t *testing.T, b []byte) {

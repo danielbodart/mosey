@@ -89,6 +89,15 @@ type Config struct {
 	// terminal goes first, then the UI (ssp.md §9.1.1). The zero value is
 	// Terminal.
 	Channel Channel
+	// Secret says that the local object can hold a secret: the client's
+	// UI event stream, whose events can carry an obscured TextField's
+	// value (ui.md §5.6). The endpoint then compresses each instruction
+	// with a compressor of its own that it lets go of, not a pooled one
+	// whose window keeps the last input, and it zeroes the diff, the
+	// compressed body and the instruction once it is done with each: the
+	// instruction when the peer acknowledges it. Diff must then give a
+	// new array that nothing else holds [D: Claude, 2026-12-26].
+	Secret bool
 }
 
 // ErrProtocol is what Run's error wraps when the peer broke a rule of the

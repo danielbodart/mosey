@@ -443,6 +443,12 @@ func (e *Endpoint[L, R]) receive(p []byte, now time.Time) error {
 			e.tx.active = false
 			e.lastData = now
 		}
+		if e.cfg.Secret && e.instr != nil && e.instr.to <= e.acked {
+			// No retransmission sends it again: zero the secret that
+			// it can hold (ui.md §5.6 rule 2).
+			clear(e.instr.bytes)
+			e.instr = nil
+		}
 	}
 	if d.frag == nil {
 		return nil
@@ -597,8 +603,13 @@ func (e *Endpoint[L, R]) retransmitAt() time.Time {
 func (e *Endpoint[L, R]) make() error {
 	from, to := e.acked, e.latest
 	diff := e.sent[to].Diff(e.sent[from])
-	encoding, body := encodeBody(diff)
+	encoding, body := encodeBody(diff, e.cfg.Secret)
 	b := appendInstruction(make([]byte, 0, InstructionHeaderMax+len(body)), instruction{from: from, to: to, encoding: encoding, body: body})
+	if e.cfg.Secret {
+		// b holds the only copy that the endpoint keeps (Config.Secret).
+		clear(diff)
+		clear(body)
+	}
 	count := (len(b) + e.lim.chunk - 1) / e.lim.chunk
 	if count > 1<<16-1 {
 		return fmt.Errorf("ssp: the diff to version %d is %d bytes, too big to send", to, len(diff))

@@ -267,6 +267,13 @@ mosh-compression.md §2].
   instruction never stops the next from decoding [D]. A retransmission
   reuses the bytes already made (§5), so compression runs once per
   instruction, not once per send.
+- **A secret object.** The client's UI event stream can hold the value
+  of an obscured `TextField` (`ui.md` §5.6). Its endpoint compresses
+  each instruction with a new compressor, not a pooled one, because a
+  pooled compressor keeps its last input in its window. It zeroes the
+  diff and the compressed body when the instruction is made, and the
+  instruction when the peer acknowledges it. The terminal's endpoints
+  keep the pool [D: Claude, 2026-12-26].
 - **Stored when it does not help.** If the DEFLATE output is not shorter
   than the diff, the sender sends the diff itself with encoding `0x00`;
   an empty diff is always sent stored. Compression is still always

@@ -20,7 +20,7 @@ import (
 // hundreds of kilobytes, and a keystroke is an instruction. Reset gives a
 // compressor no memory of what it compressed before, so each instruction
 // still stands alone.
-var writers = sync.Pool{
+var writers = &sync.Pool{
 	New: func() any {
 		w, err := flate.NewWriter(nil, flate.DefaultCompression)
 		if err != nil {
@@ -34,19 +34,42 @@ var writers = sync.Pool{
 // that is shorter, otherwise stored. An empty diff is always stored. The
 // body is therefore never longer than the diff, which is what lets a
 // receiver bound an instruction by the size it decodes to.
-func encodeBody(diff []byte) (byte, []byte) {
+//
+// With secret, the diff can hold a secret (Config.Secret): the
+// compressor is a new one, not a pooled one, because Reset keeps the
+// window, and so the last input, in the pool. The output is made at its
+// full size first, so that no growth leaves a copy of it.
+func encodeBody(diff []byte, secret bool) (byte, []byte) {
 	if len(diff) == 0 {
 		return encodingStored, diff
 	}
-	if z := compress(diff); len(z) < len(diff) {
+	z := compress(diff, secret)
+	if len(z) < len(diff) {
 		return encodingDeflate, z
+	}
+	if secret {
+		clear(z)
 	}
 	return encodingStored, diff
 }
 
 // compress deflates src as raw DEFLATE (RFC 1951), with no zlib or gzip
 // wrapper.
-func compress(src []byte) []byte {
+func compress(src []byte, secret bool) []byte {
+	if secret {
+		w, err := flate.NewWriter(nil, flate.DefaultCompression)
+		if err != nil {
+			panic(err) // only for an invalid level
+		}
+		// DEFLATE at worst stores src in blocks of at most 65535
+		// bytes, with 5 bytes for each, and ends with an empty block
+		// (RFC 1951 §3.2.4).
+		buf := bytes.NewBuffer(make([]byte, 0, len(src)+5*(len(src)/65535+2)+8))
+		w.Reset(buf)
+		_, _ = w.Write(src)
+		_ = w.Close()
+		return buf.Bytes()
+	}
 	var buf bytes.Buffer
 	w := writers.Get().(*flate.Writer)
 	w.Reset(&buf)
