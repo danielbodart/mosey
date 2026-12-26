@@ -1099,6 +1099,14 @@ a throwaway `sshd`, agent and askpass script, 2026-12-19]:
   the echo back after. It writes the prompt to `/dev/tty` too. ssh uses
   the controlling terminal, not stdin [ssh: checked black-box: with stdin
   from `/dev/null` and a terminal, ssh asks on the terminal].
+- **A signal at the prompt** puts the echo back first, as
+  readpassphrase(3) does for OpenSSH. On Unix, mosey catches SIGHUP,
+  SIGINT, SIGQUIT and SIGTERM while the prompt is open, puts the echo
+  back, and sends the signal again. So Ctrl+C ends mosey with the echo
+  on. A stop signal (SIGTSTP, SIGTTIN, SIGTTOU) puts the echo back and
+  stops mosey. When mosey continues, the echo goes off and the prompt
+  comes again. mosey stops with SIGSTOP, because Go's own handler of a
+  stop signal does not stop the process [D: Claude, 2026-12-26].
 - **moseygui** asks on its terminal when its stdin is one, as for the
   copy question (ui.md §7.4). Else it shows a local surface (ui.md
   §7.5). With `SSH_ASKPASS_REQUIRE` `prefer` or `force`, it uses the

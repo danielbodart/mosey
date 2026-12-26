@@ -1215,6 +1215,10 @@ an obscured field (`ui.md` §5.6). Changed 2026-12-20 [D: Dan,
   `nocore.NotDumpable` again before the first prompt. On darwin there is
   no such call: another process of the same user that can attach a
   debugger can read the key, as it can read the session keys (§4.10).
+- **The echo of the terminal** comes back on every path of the tty
+  prompt, also on a signal: mosey catches the signals that
+  readpassphrase(3) catches, puts the echo back, then lets the signal
+  act (`ssh.md` §4.3.2) [D: Claude, 2026-12-26].
 - **The passphrase** is a `[]byte`, zeroed on every path at once after
   the parse. An askpass program's stdout buffer is zeroed after the
   parse too. The askpass program is the user's own choice, through
@@ -1241,6 +1245,10 @@ an obscured field (`ui.md` §5.6). Changed 2026-12-20 [D: Dan,
     client zeroes that array when the event is in the stream and the
     event's body after the server's ack and at the end of a link, and
     proto zeroes the body after it reads it;
+  - the client makes each event's body and each diff at its full size
+    first, so no growth leaves a copy; the UI channel's SSP endpoint
+    compresses with a compressor that is not pooled, and zeroes the diff,
+    the compressed body and, after the ack, the instruction;
   - proto reads the strings of an event from its body with no copy, and
     writes the action line into room that it makes first; the out queue
     zeroes each line that it writes or drops;

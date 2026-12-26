@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sync"
 
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
 )
@@ -83,15 +84,24 @@ func ttyPassphrase(ctx context.Context, open func() (promptTTY, error), prompt s
 		return nil, err
 	}
 	defer f.Close()
-	restore, err := f.NoEcho()
-	if err != nil {
+	g := &echoGuard{f: f}
+	if err := g.off(); err != nil {
 		return nil, fmt.Errorf("turning off the echo of the terminal: %w", err)
 	}
 	// After the read stops, and before the close: the user's terminal
 	// gets its echo back on every path.
-	defer restore()
+	defer g.on()
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
 	stop := f.Interrupt(ctx)
 	defer stop()
+	// A signal puts the echo back before it acts, as readpassphrase(3)
+	// does (guardSignals). It runs before g.on above, so no turn of the
+	// echo comes after the last restore.
+	defer guardSignals(g, func() error {
+		_, err := io.WriteString(f, prompt)
+		return err
+	}, cancel)()
 	if _, err := io.WriteString(f, prompt); err != nil {
 		return nil, err
 	}
@@ -109,9 +119,42 @@ func ttyPassphrase(ctx context.Context, open func() (promptTTY, error), prompt s
 	return line, nil
 }
 
+// echoGuard turns the echo of a prompt's terminal off and on, from the
+// goroutine that prompts and from guardSignals'.
+type echoGuard struct {
+	f       promptTTY
+	mu      sync.Mutex
+	restore func()
+}
+
+// off turns the echo off, unless it is off.
+func (g *echoGuard) off() error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.restore != nil {
+		return nil
+	}
+	restore, err := g.f.NoEcho()
+	if err != nil {
+		return err
+	}
+	g.restore = restore
+	return nil
+}
+
+// on puts the echo back, unless it is on.
+func (g *echoGuard) on() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.restore != nil {
+		g.restore()
+		g.restore = nil
+	}
+}
+
 func ctxErr(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return context.Cause(ctx)
 	}
 	return err
 }

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"runtime"
 	"strings"
 	"syscall"
@@ -144,5 +145,107 @@ func TestWithNoTerminalThePromptSaysSo(t *testing.T) {
 	}, "p: ")
 	if !errors.Is(err, ErrNoTerminal) {
 		t.Fatal(err)
+	}
+}
+
+// promptChildArg makes the test binary promptChild: a process whose
+// prompt a test can signal, which it cannot do to itself, because the
+// signal comes again with its own action (guardSignals).
+const promptChildArg = "--prompt-child"
+
+// promptChild asks on the terminal on fd 3, and prints the answer.
+func promptChild() int {
+	open := func() (*os.File, error) { return os.OpenFile("/dev/fd/3", os.O_RDWR|syscall.O_NOCTTY, 0) }
+	p, err := ttyPassphrase(context.Background(), fileOpener(open), "child: ")
+	if err != nil {
+		fmt.Println("error:", err)
+		return 1
+	}
+	fmt.Printf("answer: %s\n", p)
+	return 0
+}
+
+// startPromptChild starts promptChild on a new pty, and waits until its
+// prompt is open.
+func startPromptChild(t *testing.T) (master *os.File, cmd *exec.Cmd, out *bytes.Buffer) {
+	t.Helper()
+	m, s, err := pty.Open(pty.Size{Cols: 80, Rows: 24})
+	if err != nil {
+		t.Skip("no pty:", err)
+	}
+	t.Cleanup(func() { m.Close(); s.Close() })
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out = &bytes.Buffer{}
+	cmd = exec.Command(self, promptChildArg)
+	cmd.ExtraFiles = []*os.File{s}
+	cmd.Stdout = out
+	cmd.Stderr = os.Stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+	readUntil(t, m, "child: ")
+	if on, err := pty.Echoes(m); err != nil || on {
+		t.Fatalf("the echo is on while the prompt reads: %v %v", on, err)
+	}
+	return m, cmd, out
+}
+
+// Ctrl+C at the prompt puts the echo back, then ends mosey as SIGINT
+// does without the prompt, as readpassphrase(3) does.
+func TestASignalAtThePromptPutsTheEchoBackAndThenActs(t *testing.T) {
+	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP} {
+		t.Run(sig.String(), func(t *testing.T) {
+			m, cmd, out := startPromptChild(t)
+			if err := cmd.Process.Signal(sig); err != nil {
+				t.Fatal(err)
+			}
+			err := cmd.Wait()
+			ws, ok := cmd.ProcessState.Sys().(syscall.WaitStatus)
+			if !ok || !ws.Signaled() || ws.Signal() != sig {
+				t.Errorf("the child ended with %v, not by %v; it printed %q", err, sig, out)
+			}
+			if on, err := pty.Echoes(m); err != nil || !on {
+				t.Errorf("the echo is not back: %v %v", on, err)
+			}
+		})
+	}
+}
+
+// Ctrl+Z at the prompt puts the echo back and stops mosey. When it
+// continues, the echo goes off again, the prompt comes again, and the
+// passphrase typed then is the answer.
+func TestAStopAtThePromptPutsTheEchoBackUntilTheProcessContinues(t *testing.T) {
+	m, cmd, out := startPromptChild(t)
+	pid := cmd.Process.Pid
+	if err := syscall.Kill(pid, syscall.SIGTSTP); err != nil {
+		t.Fatal(err)
+	}
+	var ws syscall.WaitStatus
+	if _, err := syscall.Wait4(pid, &ws, syscall.WUNTRACED, nil); err != nil || !ws.Stopped() {
+		t.Fatalf("the child did not stop: %v %v", ws, err)
+	}
+	if on, err := pty.Echoes(m); err != nil || !on {
+		t.Fatalf("the echo is off while the child is stopped: %v %v", on, err)
+	}
+	if err := syscall.Kill(pid, syscall.SIGCONT); err != nil {
+		t.Fatal(err)
+	}
+	readUntil(t, m, "child: ")
+	if on, err := pty.Echoes(m); err != nil || on {
+		t.Fatalf("the echo is on after the prompt came again: %v %v", on, err)
+	}
+	m.Write([]byte("s3cret\n"))
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("the child: %v, %q", err, out)
+	}
+	if got := out.String(); got != "answer: s3cret\n" {
+		t.Errorf("the child printed %q", got)
+	}
+	if on, err := pty.Echoes(m); err != nil || !on {
+		t.Errorf("the echo is not back: %v %v", on, err)
 	}
 }
