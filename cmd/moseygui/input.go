@@ -108,11 +108,20 @@ func (w *window) keyModes() (keys.Modes, key.Modifiers) {
 // keyEvent takes one key event or text event: from Gio, or from the
 // driver, which comes here as a real key does (driver.go).
 func (w *window) keyEvent(ev event.Event, modes keys.Modes) {
-	if _, text := ev.(key.EditEvent); text && w.uiDraw.focus.At() != uilayout.NoSurface {
-		// Text for a surface may be for an obscured TextField: its
-		// type only (ui.md §5.6).
-		keylogf("%T", ev)
-	} else {
+	// A key or text may be a character of a password: for an obscured
+	// TextField (ui.md §5.6), or for a program with echo off. The log
+	// gets no character of it (keys.KeyLine).
+	switch e := ev.(type) {
+	case key.EditEvent:
+		keylogf("%s", keys.TextLine())
+	case key.Event:
+		_, isNamed := named[e.Name]
+		keylogf("%s", keys.KeyLine(keys.Logged{
+			Name: string(e.Name), Named: isNamed,
+			Modifiers: e.Modifiers.String(), State: e.State.String(),
+			Surface: w.uiDraw.focus.At() != uilayout.NoSurface,
+		}))
+	default:
 		keylogf("%T %+v", ev, ev)
 	}
 	switch e := ev.(type) {

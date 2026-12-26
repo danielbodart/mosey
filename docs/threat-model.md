@@ -1290,7 +1290,9 @@ an obscured field (`ui.md` §5.6). Changed 2026-12-20 [D: Dan,
   have.
 - **An obscured value stays out of the tree and the log.** The tree
   shows dots, also when the eye is open. The event log never holds the
-  value. A screenshot shows what the user sees: with the eye open, that
+  value, and no typed character: a key line names a character key as
+  `[char]` for the terminal, and has only its type for a surface
+  (`driver.md` §7) [D: Claude, 2026-12-26]. A screenshot shows what the user sees: with the eye open, that
   is the text. The driver can open the eye, as the user can. A guard
   would not help, because any program of the user's can read the screen
   without the driver [D: Dan, 2026-12-23]. A driver can type a value of

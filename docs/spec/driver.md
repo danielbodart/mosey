@@ -280,6 +280,9 @@ The driver never gives the text of an obscured TextField:
   attack: any program of the user's can read the screen without the
   driver, for example with `grim` [D: Dan, 2026-12-23].
 - The event log does not hold the text. moseygui never logs it.
+  While a surface has the focus, a key's line is only its type,
+  `key.Event`. Text from the input method is only `key.EditEvent`
+  [D: Claude, 2026-12-26].
 
 The driver can type into the field, press its eye and press OK (§1).
 
@@ -302,6 +305,13 @@ cannot keep up loses the oldest lines, and gets `lost`.
 
 The lines are for people and tests. Their text can change in any
 release.
+
+No line holds a character that the user typed. A typed key can be part
+of a password: in an obscured TextField (§6), or in the terminal while a
+program has echo off. So a key line for the terminal names a character
+key as `[char]`, and it names other keys, such as Return, Escape or an
+arrow. A line for text from the input method is only `key.EditEvent`
+[D: Claude, 2026-12-26].
 
 ## 8. How an act is done
 

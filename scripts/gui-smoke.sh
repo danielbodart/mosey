@@ -189,6 +189,13 @@ record
 # fixes that, GO7.)
 ready() { grep 'keys ready=' "$log" | tail -1 | grep -q 'ready=true'; }
 
+# nochars: the key log $log names no character key and holds no typed
+# text: a key may be a character of a password (ui.md §5.6), also in the
+# terminal while a program has echo off.
+nochars() {
+  if grep -E 'key\.Event \{Name:[!-~] |key\.EditEvent .' "$log"; then fail "the key log names a typed character"; fi
+}
+
 # finish: end the session and wait until moseygui ends with it, so that
 # no test session stays. (The harness also stops any that does.) The
 # window must keep the keyboard focus from its first key to its end: a
@@ -198,6 +205,7 @@ finish() {
   local status=0
   waitgui || status=$?
   [ "$status" -eq 0 ] || fail "moseygui ended with status $status"
+  nochars
   if awk '/key\.Event/ { typed = 1 } typed && /window focused=false/ { lost = 1 } END { exit !lost }' "$log"; then
     fail "the window lost the keyboard focus while keys came"
   fi
@@ -1706,9 +1714,32 @@ waitfor "the focus back in the terminal by Ctrl+Tab" counted "surface focus id=0
 grep -qF '"name":"steal"' "$owner.out" && fail "the surface got Ctrl+Tab, which the layout uses"
 wtype "echo after-focus-$n" -k Return
 waitfor "the terminal's keys after the focus" line "after-focus-$n"
+# An obscured TextField in combined mode takes its keys through the main
+# window's key handler, which logs each key. The key log holds no
+# character of the secret (ui.md §5.6), and the owner gets it with Enter.
+# Ctrl+Tab moves the focus into the only surface, and its field takes the
+# keys first.
+printf '%s\n' '{"version":"1.0","deleteSurface":{"surfaceId":"hosts"}}' >&4
+waitfor "the hosts surface gone" grep -q "surface gone id=$id$" "$log"
+printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"secret","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Column","children":["pw"]},{"id":"pw","component":"TextField","label":"Secret","value":{"@path":"/pw"},"variant":"obscured"}],"dataModel":{"pw":""},"metadata":{"extensions":{"mosey_group":"tasks","mosey_label":"secret-'"$n"'","mosey_keys":{"Enter":{"event":{"name":"secret","context":{"pw":{"@path":"/pw"}}}}}}}}}' >&4
+newsurface() { [ -n "$(surfaceid)" ] && [ "$(surfaceid)" != "$id" ]; }
+waitfor "the secret surface" newsurface
+sid=$(surfaceid)
+wtype -M ctrl -k Tab -m ctrl
+waitfor "the focus in the secret surface" grep -q "surface focus id=$sid window=main$" "$log"
+waitfor "the selection in the secret field" grep -q "surface select id=$sid source=pw row=0$" "$log"
+secret="s3cret-$n"
+wtype "$secret" -k Return
+waitfor "the secret's action" acted '"name":"secret"'
+grep -F '"name":"secret"' "$owner.out" | grep -qF "\"pw\":\"$secret\"" ||
+  fail "the owner did not get the secret: $(grep -F '"name":"secret"' "$owner.out")"
+if grep -qF "$secret" "$log" "$log.stderr"; then fail "the key log holds the secret"; fi
+nochars
+wtype -M ctrl -k Tab -m ctrl
+waitfor "the focus back in the terminal after the secret" counted "surface focus id=0 window=main$" 3
 exec 4>&-
 waitfor "the owner's end" test -f "$owner.done"
-waitfor "the surface gone" grep -q "surface gone id=$id$" "$log"
+waitfor "the surface gone" grep -q "surface gone id=$sid$" "$log"
 rm -f "$XDG_CONFIG_HOME/mosey/layout.jsonl"
 finish
 
@@ -2209,6 +2240,7 @@ for try in wrong right; do
 done
 waitfor "the prompt of the session after the passphrase" prompt
 if grep -qF -e "$pass" -e "wrong-$n" "$log" "$log.stderr"; then fail "the key log holds a passphrase"; fi
+nochars
 waitfor "the session window's keys after the question" ready
 wtype "exit" -k Return
 status=0
