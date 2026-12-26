@@ -27,6 +27,7 @@ func FuzzParse(f *testing.F) {
 	f.Add([]byte(`{"x":{"$type":"number","$value":0.18},"y":{"$type":"duration","$value":{"value":150,"unit":"ms"}},"z":{"$type":"duration","$value":"0.5s"}}`))
 	f.Add([]byte(`{"font":{"$type":"fontFamily","ui":{"$value":"system-ui"},"terminal":{"$value":"JetBrains Mono"}},"bar":{"button":{"shape":{"$type":"shape","$value":"circle"}}}}`))
 	f.Add([]byte(`{"a":{"$type":"number","$value":-1e308},"b":{"$type":"number","$value":"{a}"},"c":{"$type":"duration","$value":"10s"},"d":{"$type":"shape","$value":"{bar.button.shape}"}}`))
+	f.Add([]byte(`{"effect":{"glow":{"$type":"number","steps":{"$value":3},"alpha":{"$value":"{state.selected.alpha}"}}},"chip":{"padding":{"x":{"$type":"number","$value":0}}}}`))
 	f.Fuzz(func(t *testing.T, file []byte) {
 		in := bytes.Clone(file)
 		th, err := Parse(bytes.NewReader(file))

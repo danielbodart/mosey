@@ -41,6 +41,9 @@ func (b tokens) ref(path string, typ Type, to string) { b.t[path] = Token{Type: 
 // px is a dimension in px.
 func (b tokens) px(path string, v float64) { b.t[path] = Token{Type: Dimension, Value: v} }
 
+// num is a number.
+func (b tokens) num(path string, v float64) { b.t[path] = Token{Type: Number, Value: v} }
+
 // wt is a font weight.
 func (b tokens) wt(path string, v int) { b.t[path] = Token{Type: FontWeight, Value: v} }
 

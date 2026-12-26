@@ -1,6 +1,9 @@
 package theme
 
-import "image/color"
+import (
+	"image/color"
+	"math"
+)
 
 // The map from each component and variant of catalog v1 to the tokens of
 // the theme (ui.md §7.2). A surface names only a variant (§7), so these
@@ -83,30 +86,17 @@ func (t *Theme) TextColour(v string, in *ButtonStyle) color.NRGBA {
 	return in.Content
 }
 
-// tintAlpha is how strong the focus colour is in a selected row's tint
-// [D: Claude, 2026-12-16: the mockup's 12%].
-const tintAlpha = 0x1f
-
-// Tint is the fill of a selected row: the focus colour, light. It
-// follows color.focus, so a theme that changes the focus colour changes
-// the tint too.
-func (t *Theme) Tint() color.NRGBA {
-	c := t.Focus
-	c.A = uint8(uint32(c.A) * tintAlpha / 0xff)
-	return c
-}
-
-// hoverAlpha is how strong the focus colour is in the tint of a row
-// under the pointer: half the selection's, so that the keyboard's
-// selection and the pointer never look the same [D: Dan, 2026-12-16,
-// step 26 (8): hover has a lighter tint of its own; the half is D:
-// Claude].
-const hoverAlpha = tintAlpha / 2
+// Tint is the fill of a selected row: the focus colour, light
+// (state.selected.alpha). It follows color.focus, so a theme that
+// changes the focus colour changes the tint too.
+func (t *Theme) Tint() color.NRGBA { return alpha(t.Focus, t.SelectedAlpha) }
 
 // HoverTint is the fill of a row under the pointer or pressed: the focus
-// colour, lighter than Tint.
-func (t *Theme) HoverTint() color.NRGBA {
-	c := t.Focus
-	c.A = uint8(uint32(c.A) * hoverAlpha / 0xff)
+// colour, lighter than Tint (state.hover.alpha).
+func (t *Theme) HoverTint() color.NRGBA { return alpha(t.Focus, t.HoverAlpha) }
+
+// alpha is c with its alpha at the share a of its own.
+func alpha(c color.NRGBA, a float64) color.NRGBA {
+	c.A = uint8(math.Round(float64(c.A) * a))
 	return c
 }

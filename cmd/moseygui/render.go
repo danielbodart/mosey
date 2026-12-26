@@ -275,9 +275,9 @@ func (r *renderer) text(gtx layout.Context, s, variant string, c color.NRGBA) la
 			return label(gtx)
 		}
 		gtx.Constraints.Min = image.Point{}
-		pad := float32(th.Pad)
+		x, y := padding(th.Pad, th.ChipPad)
 		m := op.Record(gtx.Ops)
-		dims := layout.Inset{Top: unit.Dp(pad / 2), Bottom: unit.Dp(pad / 2), Left: unit.Dp(2 * pad), Right: unit.Dp(2 * pad)}.Layout(gtx, label)
+		dims := layout.Inset{Top: y, Bottom: y, Left: x, Right: x}.Layout(gtx, label)
 		call := m.Stop()
 		rr := gtx.Dp(unit.Dp(float32(th.ChipRadius)))
 		paint.FillShape(gtx.Ops, r.flat(th.SurfaceContainerHigh), clip.UniformRRect(image.Rectangle{Max: dims.Size}, rr).Op(gtx.Ops))
@@ -301,37 +301,33 @@ func (r *renderer) outline(gtx layout.Context, rect image.Rectangle, rr int, foc
 	edgeLine(gtx, rect, rr, gtx.Dp(unit.Dp(float32(th.Edge))), r.flat(th.OutlineVariant))
 }
 
-// glowSteps is how many rings of fading focus colour make the glow
-// outside the focus ring, and glowAlpha the strength of the first [D:
-// Claude, 2026-12-16: the mockup's soft glow, 18% that fades out].
-const (
-	glowSteps = 6
-	glowAlpha = 0.18
-)
+// padding is the space p, multiples of pad, in dp: at each side, and
+// above and below.
+func padding(pad float64, p theme.Padding) (x, y unit.Dp) {
+	return unit.Dp(float32(p.X) * float32(pad)), unit.Dp(float32(p.Y) * float32(pad))
+}
 
 // glow draws a soft glow of the focus colour round rect, out to room
-// pixels from it, over the place's color.surface.
+// pixels from it, over the place's color.surface: effect.glow.steps
+// rings, the first at effect.glow.alpha, that fade out.
 func (r *renderer) glow(gtx layout.Context, rect image.Rectangle, rr, room int) {
 	th := r.f.th
 	if room <= 0 {
 		return
 	}
-	step := max(room/glowSteps, 1)
-	for i := glowSteps; i >= 1; i-- {
+	steps := int(th.GlowSteps)
+	step := max(room/steps, 1)
+	for i := steps; i >= 1; i-- {
 		out := i * step
 		if out > room {
 			continue
 		}
-		a := glowAlpha * float64(glowSteps-i+1) / glowSteps
+		a := th.GlowAlpha * float64(steps-i+1) / float64(steps)
 		c := mix(th.Focus, th.Surface, a)
 		shape := clip.UniformRRect(rect.Inset(-out), rr+out)
 		paint.FillShape(gtx.Ops, c, shape.Op(gtx.Ops))
 	}
 }
-
-// buttonHover is how much lighter a filled Button gets under the pointer
-// [D: Claude, 2026-12-16: as faint as a window button's circle].
-const buttonHover = 0.10
 
 // edgeLine draws a line of width w just inside the rounded rectangle
 // rect with corner rr: a stroke of twice the width on its outline, cut
@@ -415,16 +411,14 @@ func (r *renderer) button(gtx layout.Context, seq uint64, n *uiview.Node) layout
 		case st.Row:
 			bg = r.flat(th.HoverTint())
 		case bg.A != 0:
-			bg = whiteOver(bg, buttonHover)
+			bg = whiteOver(bg, th.ButtonHover)
 		}
 	}
-	pad := float32(th.Pad)
-	// The space round the label [D: Claude, 2026-12-16, from the
-	// mockup: a row 12 px at the sides, a button 16 px at the sides and 8
-	// px above and below; each a step of the theme's scale].
-	side, top := unit.Dp(3*pad), unit.Dp(pad)
+	// The space round the label: a row's or a button's
+	// (control.padding.*).
+	side, top := padding(th.Pad, th.RowPad)
 	if !st.Row {
-		side, top = unit.Dp(4*pad), unit.Dp(2*pad)
+		side, top = padding(th.Pad, th.ButtonPad)
 	}
 	return r.inset(gtx, func(gtx layout.Context) layout.Dimensions {
 		if st.Row {
@@ -571,8 +565,7 @@ func (r *renderer) textField(gtx layout.Context, seq uint64, n *uiview.Node) lay
 		shown = strings.Repeat(secret.Dot, utf8.RuneCountInString(n.Value))
 	}
 	selected := seq != 0 && d.selected(seq, n.Key)
-	pad := float32(th.Pad)
-	side, top := unit.Dp(3*pad), unit.Dp(2*pad)
+	side, top := padding(th.Pad, th.FieldPad)
 	return r.inset(gtx, func(gtx layout.Context) layout.Dimensions {
 		// The field takes the width of its place, as a row does.
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
@@ -582,7 +575,7 @@ func (r *renderer) textField(gtx layout.Context, seq uint64, n *uiview.Node) lay
 		f.Weight = font.Weight(ts.Weight - 400)
 		size := unit.Sp(ts.SizeSp(gtx.Metric.PxPerSp))
 		// The eye is a square of the line's height at the field's end.
-		line := gtx.Sp(size) * 3 / 2
+		line := int(float64(gtx.Sp(size)) * th.LineHeight)
 		eyeW := 0
 		if obscure {
 			eyeW = line + sx

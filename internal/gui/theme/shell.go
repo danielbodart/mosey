@@ -51,4 +51,36 @@ func shell(b tokens) {
 	b.wt("typography.caption.weight", 400)
 	b.px("typography.title.size", FontSize*1.25)
 	b.wt("typography.title.weight", 700)
+	// A line is half again as high as its text.
+	b.num("typography.line-height", 1.5)
+
+	// The glow round the surface with the focus: 6 rings, the first at
+	// 18%, that fade out [D: Claude, 2026-12-16: the mockup's soft
+	// glow].
+	b.num("effect.glow.steps", 6)
+	b.num("effect.glow.alpha", 0.18)
+	// A filled Button under the pointer goes 10% toward white [D:
+	// Claude, 2026-12-16: as faint as a window button's circle].
+	b.num("state.button.hover", 0.10)
+	// A selected row's tint is the focus colour at 12% [D: Claude,
+	// 2026-12-16: the mockup's 12%]. A row under the pointer has half
+	// of it, so that the keyboard's selection and the pointer never look
+	// the same [D: Dan, 2026-12-16, step 26 (8): hover has a lighter
+	// tint of its own; the half is D: Claude].
+	b.num("state.selected.alpha", 0.12)
+	b.num("state.hover.alpha", 0.06)
+
+	// The space round a label, as multiples of spacing.pad [D: Claude,
+	// 2026-12-16, from the mockup: a row 12 px at the sides, a button
+	// 16 px at the sides and 8 px above and below; each a step of the
+	// scale]. A chip is 8 px at the sides and 2 px above and below, and
+	// a TextField 12 px and 8 px.
+	b.num("chip.padding.x", 2)
+	b.num("chip.padding.y", 0.5)
+	b.num("control.padding.row.x", 3)
+	b.num("control.padding.row.y", 1)
+	b.num("control.padding.button.x", 4)
+	b.num("control.padding.button.y", 2)
+	b.num("control.padding.field.x", 3)
+	b.num("control.padding.field.y", 2)
 }

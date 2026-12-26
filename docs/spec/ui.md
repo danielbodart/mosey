@@ -1637,16 +1637,18 @@ variant `primary` uses the button's primary tokens. The map:
 | `Text` `body` | `typography.body.size`, `typography.body.weight` |
 | `Text` `caption` | `typography.caption.size`, `typography.caption.weight` |
 | `Text` `title` | `typography.title.size`, `typography.title.weight` |
-| `Text` `chip` | the caption's size and weight, text `color.on-surface-variant`, on a fill `color.surface-container-high` with the corner `radius.chip` |
+| `Text` `chip` | the caption's size and weight, text `color.on-surface-variant`, on a fill `color.surface-container-high` with the corner `radius.chip`; the space round its text `chip.padding.x` and `.y` |
 | `Text`, colour | `color.on-surface`; in a `Button`, that button's text colour |
 | `Text` `caption`, colour | `color.on-surface-variant`, which is dimmer; in a `default` or `primary` `Button`, that button's text colour |
 | `Text` and `Button`, space round them | `spacing.pad` |
 | `Button` `default` | fill `color.secondary-container`, edge `color.outline`, text `color.on-secondary-container`, corner `radius.button` |
 | `Button` `primary` | fill `color.primary`, text `color.on-primary`, corner `radius.button` |
-| `Button` `borderless` | a row: no fill, text `color.on-surface`, least height `size.row`, corner `radius.row`; under the pointer, the tint of `color.focus` |
+| `Button` `default` and `primary` | the space round the label `control.padding.button.x` and `.y`; under the pointer, the fill goes `state.button.hover` toward white |
+| `Button` `borderless` | a row: no fill, text `color.on-surface`, least height `size.row`, corner `radius.row`, the space round the label `control.padding.row.x` and `.y`; selected, `color.focus` at `state.selected.alpha`; under the pointer, at `state.hover.alpha` |
+| `TextField` | edge `color.outline`, corner `radius.button`, the space round the text `control.padding.field.x` and `.y`; the eye is a square of `typography.line-height` times the text size |
 | a surface's panel | `color.surface-container` over `color.surface` |
 | a surface without the focus | an edge of `border.edge` in `color.outline-variant` |
-| the surface with the focus | a ring of `border.focus` in `color.focus` |
+| the surface with the focus | a ring of `border.focus` in `color.focus`, and a glow of `effect.glow.steps` rings of `color.focus` in the gap, the first at `effect.glow.alpha` |
 | the space between the surfaces of one place | `spacing.gap` |
 | a surface in a combined window | the corner `radius.window` |
 | the terminal | `terminal.foreground`, `terminal.background`, `terminal.cursor`, `terminal.selection`, `terminal.match`, `terminal.ansi.0` to `terminal.ansi.15` |
@@ -1654,6 +1656,11 @@ variant `primary` uses the button's primary tokens. The map:
 - **The tint** of a row is `color.focus` at 12% [D: Claude, 2026-12-16:
   the mockup's tint]. It follows `color.focus`, so a file that changes
   the focus colour changes the tint too.
+- **A padding** is a `number`: a multiple of `spacing.pad`. So a file
+  that changes `spacing.pad` changes each padding too.
+- **The ranges of the numbers:** an alpha or a share is 0 to 1;
+  `effect.glow.steps` is a whole number from 1 to 32; a padding is 0
+  to 16; `typography.line-height` is 1 to 4 [choice].
 - **The focus colour** is never red, blue or purple, because these are
   trust colours of the frame (§13). The built-in one is mint. So
   `color.primary` names `color.focus`, not a purple [D: Dan,

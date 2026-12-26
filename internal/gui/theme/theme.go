@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image/color"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -56,7 +57,28 @@ type Theme struct {
 	Ring, Edge                                        float64
 	// The text of each variant of Text (ui.md §7).
 	Body, Caption, Title TextStyle
+	// LineHeight is a line's height as a multiple of the text's size:
+	// the side of a TextField's eye.
+	LineHeight float64
+
+	// The effects and the states (B15). GlowSteps rings of the focus
+	// colour, the first at GlowAlpha, fade out round the surface with
+	// the focus. ButtonHover is how far a filled Button goes toward
+	// white under the pointer. SelectedAlpha and HoverAlpha are the
+	// strength of the focus colour in the tint of a selected row and of
+	// a row under the pointer (Tint, HoverTint).
+	GlowSteps, GlowAlpha      float64
+	ButtonHover               float64
+	SelectedAlpha, HoverAlpha float64
+	// The space round the label of a chip, a row, a Button and a
+	// TextField, as multiples of Pad, so that a file that changes
+	// spacing.pad changes them all.
+	ChipPad, RowPad, ButtonPad, FieldPad Padding
 }
+
+// Padding is the space at each side (X) and above and below (Y), as a
+// multiple of Theme.Pad.
+type Padding struct{ X, Y float64 }
 
 // TextStyle is the size, in sp, and the weight, from 1 to 1000 as in
 // CSS, of a variant of text.
@@ -104,7 +126,17 @@ var known = func() []knownToken {
 		wgt("typography.caption.weight", func(t *Theme) *int { return &t.Caption.Weight }),
 		dim("typography.title.size", func(t *Theme) *float64 { return &t.Title.Size }),
 		wgt("typography.title.weight", func(t *Theme) *int { return &t.Title.Weight }),
+		num("typography.line-height", 1, 4, func(t *Theme) *float64 { return &t.LineHeight }),
+		whole("effect.glow.steps", 1, 32, func(t *Theme) *float64 { return &t.GlowSteps }),
+		num("effect.glow.alpha", 0, 1, func(t *Theme) *float64 { return &t.GlowAlpha }),
+		num("state.button.hover", 0, 1, func(t *Theme) *float64 { return &t.ButtonHover }),
+		num("state.selected.alpha", 0, 1, func(t *Theme) *float64 { return &t.SelectedAlpha }),
+		num("state.hover.alpha", 0, 1, func(t *Theme) *float64 { return &t.HoverAlpha }),
 	}
+	k = append(k, padding("chip.padding", func(t *Theme) *Padding { return &t.ChipPad })...)
+	k = append(k, padding("control.padding.row", func(t *Theme) *Padding { return &t.RowPad })...)
+	k = append(k, padding("control.padding.button", func(t *Theme) *Padding { return &t.ButtonPad })...)
+	k = append(k, padding("control.padding.field", func(t *Theme) *Padding { return &t.FieldPad })...)
 	for i := range 16 {
 		k = append(k, col(ansiPath(i), func(t *Theme) *color.NRGBA { return &t.Palette[i] }))
 	}
@@ -116,8 +148,10 @@ type knownToken struct {
 	typ  Type
 	set  func(*Theme, any)
 	get  func(*Theme) any
-	// lo and hi are a Number's range; shapes are a Shape's names.
+	// lo and hi are a Number's range, and whole says that it is a whole
+	// number, such as a count; shapes are a Shape's names.
 	lo, hi float64
+	whole  bool
 	shapes []string
 }
 
@@ -129,6 +163,8 @@ func (k knownToken) admit(v any) error {
 	case Number:
 		if f := v.(float64); f < k.lo || f > k.hi {
 			return refuse("%s is %g, not a number from %g to %g", k.path, f, k.lo, k.hi)
+		} else if k.whole && f != math.Trunc(f) {
+			return refuse("%s is %g, not a whole number", k.path, f)
 		}
 	case Shape:
 		if s := v.(string); !slices.Contains(k.shapes, s) {
@@ -154,6 +190,24 @@ func wgt(p string, f func(*Theme) *int) knownToken {
 func num(p string, lo, hi float64, f func(*Theme) *float64) knownToken {
 	return knownToken{path: p, typ: Number, lo: lo, hi: hi,
 		set: func(t *Theme, v any) { *f(t) = v.(float64) }, get: func(t *Theme) any { return *f(t) }}
+}
+
+// whole is a Number token that is a whole number in [lo, hi]. It stays
+// a float64 in the Theme, so that a file's value draws as itself (the
+// fuzz target's invariant); the drawing turns it into an int.
+func whole(p string, lo, hi float64, f func(*Theme) *float64) knownToken {
+	k := num(p, lo, hi, f)
+	k.whole = true
+	return k
+}
+
+// padding is the two Number tokens p.x and p.y of a Padding, each a
+// multiple of spacing.pad from 0 to 16.
+func padding(p string, f func(*Theme) *Padding) []knownToken {
+	return []knownToken{
+		num(p+".x", 0, 16, func(t *Theme) *float64 { return &f(t).X }),
+		num(p+".y", 0, 16, func(t *Theme) *float64 { return &f(t).Y }),
+	}
 }
 
 func dur(p string, f func(*Theme) *time.Duration) knownToken {

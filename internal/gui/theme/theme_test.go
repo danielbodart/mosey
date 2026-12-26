@@ -418,3 +418,58 @@ func TestTheBuiltInThemeIsUnderHalfOfEachBound(t *testing.T) {
 		t.Errorf("the built-in theme's JSON is %d bytes, over %d", n, MaxFile/2)
 	}
 }
+
+// The effects, the states and the paddings were constants in moseygui
+// before they were tokens (B15): the built-in theme gives the values
+// that it drew with, so the look does not change.
+func TestTheEffectsAndStatesAreWhatMoseyguiDrewBefore(t *testing.T) {
+	b := Builtin()
+	nums := map[string][2]float64{
+		"glow steps": {b.GlowSteps, 6}, "glow alpha": {b.GlowAlpha, 0.18},
+		"button hover": {b.ButtonHover, 0.10}, "line height": {b.LineHeight, 1.5},
+	}
+	for name, c := range nums {
+		if c[0] != c[1] {
+			t.Errorf("%s is %v, want %v", name, c[0], c[1])
+		}
+	}
+	// The tints were the focus colour at 0x1f and at half of it, 0x0f,
+	// of 0xff.
+	if got := b.Tint(); got != (color.NRGBA{0x5f, 0xe3, 0xb8, 0x1f}) {
+		t.Errorf("the tint is %v", got)
+	}
+	if got := b.HoverTint(); got != (color.NRGBA{0x5f, 0xe3, 0xb8, 0x0f}) {
+		t.Errorf("the hover tint is %v", got)
+	}
+	// In px with the pad of 4: a chip 8 by 2, a row 12 by 4, a button
+	// 16 by 8 and a field 12 by 8.
+	pads := map[string][2]Padding{
+		"chip": {b.ChipPad, {2, 0.5}}, "row": {b.RowPad, {3, 1}},
+		"button": {b.ButtonPad, {4, 2}}, "field": {b.FieldPad, {3, 2}},
+	}
+	for name, c := range pads {
+		if c[0] != c[1] {
+			t.Errorf("the %s's padding is %v, want %v", name, c[0], c[1])
+		}
+	}
+}
+
+func TestANumberTokenOutsideItsRangeIsRefused(t *testing.T) {
+	cases := map[string]string{
+		"an alpha over 1":         `{"state":{"selected":{"alpha":{"$type":"number","$value":1.5}}}}`,
+		"a negative padding":      `{"chip":{"padding":{"x":{"$type":"number","$value":-1}}}}`,
+		"steps that are not one":  `{"effect":{"glow":{"steps":{"$type":"number","$value":2.5}}}}`,
+		"no steps":                `{"effect":{"glow":{"steps":{"$type":"number","$value":0}}}}`,
+		"a reference too large":   `{"x":{"$type":"number","$value":9},"effect":{"glow":{"alpha":{"$value":"{x}"}}}}`,
+		"a number as a dimension": `{"typography":{"line-height":{"$type":"dimension","$value":"2px"}}}`,
+	}
+	for name, s := range cases {
+		if _, err := parse(t, s); err == nil {
+			t.Errorf("%s: accepted\n%s", name, s)
+		}
+	}
+	th := mustParse(t, `{"x":{"$type":"number","$value":0.5},"effect":{"glow":{"alpha":{"$value":"{x}"},"steps":{"$type":"number","$value":32}}}}`)
+	if th.GlowAlpha != 0.5 || th.GlowSteps != 32 {
+		t.Errorf("glow alpha %v, steps %v, want 0.5 and 32", th.GlowAlpha, th.GlowSteps)
+	}
+}
