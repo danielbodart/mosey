@@ -1,6 +1,12 @@
 package theme
 
-import "image/color"
+import (
+	"image/color"
+	"time"
+
+	"github.com/danielbodart/mosey/internal/gui/cursor"
+	"github.com/danielbodart/mosey/internal/gui/decor"
+)
 
 // palettes adds the built-in palettes, and the terminal's tokens, which
 // are Dracula's (G6, G7).
@@ -27,6 +33,20 @@ func palettes(b tokens) {
 	// The background of a search match (§3.2): orange, so that it shows
 	// apart from a selection. Its text takes the terminal's background.
 	b.ref("terminal.match", Color, "dracula.orange")
+	// The margin left and right of the cells. GNOME Console puts 6px
+	// each side of its terminal and none above or below (src/style.css,
+	// `.terminal-window vte-terminal`, at cc9628b), and mosey matches the
+	// terminals people use beside it.
+	b.px("terminal.side-pad", 6)
+	// An underline, a strike and a line cursor: GTK's default
+	// gtk-cursor-aspect-ratio, which VTE uses (internal/gui/cursor).
+	b.num("terminal.line-ratio", cursor.AspectRatio)
+	// A curly underline's height (internal/gui/decor).
+	b.num("terminal.curl-height", decor.CurlHeight)
+	// The search bar shows "wrapped" after a step that went round an
+	// end long enough to read one word, short enough that it is gone by
+	// the next step or so [D]. The next step or key clears it too.
+	b.ms("history.wrap-show", 2*time.Second)
 
 	// Direction B, "Shell" (Dan, 2026-12-16, step 25 of
 	// docs/plans/gui-and-platforms.md): a dark ink, a dark panel, light

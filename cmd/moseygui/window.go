@@ -463,17 +463,12 @@ func (w *window) drawTerminal(gtx layout.Context, tag *int) layout.Dimensions {
 	return layout.Dimensions{Size: full}
 }
 
-// sidePad is the margin left and right of the cells. GNOME Console
-// puts 6px each side of its terminal and none above or below
-// (src/style.css, `.terminal-window vte-terminal`, at cc9628b), and
-// mosey matches the terminals people use beside it.
-const sidePad = unit.Dp(6)
-
-// side is the side margin in pixels. It writes it to the key log when
+// side is the side margin in pixels: the theme's terminal.side-pad, the
+// margin left and right of the cells. It writes it to the key log when
 // it changes: the harness adds it to find a cell under a pixel
 // (scripts/gui-smoke.sh).
 func (w *window) side(gtx layout.Context) int {
-	px := gtx.Dp(sidePad)
+	px := gtx.Dp(unit.Dp(float32(w.th().SidePad)))
 	if px != w.sidePx {
 		w.sidePx = px
 		keylogf("side margin=%d", px)

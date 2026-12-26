@@ -4,24 +4,32 @@ import (
 	"math"
 	"slices"
 	"testing"
+
+	"github.com/danielbodart/mosey/internal/gui/theme"
 )
 
+// shell is the built-in theme's menu shape.
+var shell = func() Shape {
+	m := theme.Builtin().Menu
+	return Shape{Pad: float32(m.Pad), Row: float32(m.Row), Gap: int(m.Gap)}
+}()
+
 func TestTheMenuHasCopyAndPaste(t *testing.T) {
-	m := Open(100, 100, false, 10, 20, 800, 600)
+	m := Open(100, 100, false, 10, 20, 800, 600, shell)
 	if !slices.Equal(m.Items, []Item{Copy, Paste}) {
 		t.Errorf("Items = %v", m.Items)
 	}
 }
 
 func TestTheMenuHasOpenLinkOnALink(t *testing.T) {
-	m := Open(100, 100, true, 10, 20, 800, 600)
+	m := Open(100, 100, true, 10, 20, 800, 600, shell)
 	if !slices.Equal(m.Items, []Item{Copy, Paste, OpenLink}) {
 		t.Errorf("Items = %v", m.Items)
 	}
 }
 
 func TestTheMenuStartsAtThePointer(t *testing.T) {
-	m := Open(100, 50, true, 10, 20, 800, 600)
+	m := Open(100, 50, true, 10, 20, 800, 600, shell)
 	// "Open link" is 9 cells and "Ctrl+Shift+C" 12, with 3 between them
 	// and one at each end: 26 cells. The margin is 0.4 of a cell's
 	// height on each side, and a row is 1.75 cell heights.
@@ -31,7 +39,7 @@ func TestTheMenuStartsAtThePointer(t *testing.T) {
 }
 
 func TestTheShortcutEndsOneCellFromTheRowsEnd(t *testing.T) {
-	m := Open(100, 50, true, 10, 20, 800, 600)
+	m := Open(100, 50, true, 10, 20, 800, 600, shell)
 	if x := m.LabelX(); x != 118 {
 		t.Errorf("LabelX = %v, want 118", x)
 	}
@@ -40,21 +48,21 @@ func TestTheShortcutEndsOneCellFromTheRowsEnd(t *testing.T) {
 		if end := m.ShortcutX(it) + float32(len(it.Shortcut()))*m.Cell; end != x1-m.Cell {
 			t.Errorf("%v's shortcut ends at %v, want %v", it, end, x1-m.Cell)
 		}
-		if m.ShortcutX(it) < m.LabelX()+float32(len(it.String())+gapCells)*m.Cell {
+		if m.ShortcutX(it) < m.LabelX()+float32(len(it.String())+shell.Gap)*m.Cell {
 			t.Errorf("%v's shortcut is too close to its label", it)
 		}
 	}
 }
 
 func TestTheMenuMovesToStayInTheWindow(t *testing.T) {
-	m := Open(790, 590, false, 10, 20, 800, 600)
+	m := Open(790, 590, false, 10, 20, 800, 600, shell)
 	if m.X+m.W != 800 || m.Y+m.H != 600 {
 		t.Errorf("Menu = %+v, past the window's edge", m)
 	}
 }
 
 func TestATooSmallWindowGetsTheMenuAtItsTopLeft(t *testing.T) {
-	m := Open(5, 5, true, 10, 20, 30, 30)
+	m := Open(5, 5, true, 10, 20, 30, 30, shell)
 	if m.X != 0 || m.Y != 0 {
 		t.Errorf("Menu = %+v", m)
 	}
@@ -62,14 +70,14 @@ func TestATooSmallWindowGetsTheMenuAtItsTopLeft(t *testing.T) {
 
 func TestAPointerThatIsNotANumberGetsTheMenuAtTheTopLeft(t *testing.T) {
 	nan := float32(math.NaN())
-	m := Open(nan, float32(math.Inf(1)), false, 10, 20, 800, 600)
+	m := Open(nan, float32(math.Inf(1)), false, 10, 20, 800, 600, shell)
 	if m.X != 0 || m.Y != 0 {
 		t.Errorf("Menu = %+v", m)
 	}
 }
 
 func TestAtIsTheItemOnThatRow(t *testing.T) {
-	m := Open(100, 100, true, 10, 20, 800, 600)
+	m := Open(100, 100, true, 10, 20, 800, 600, shell)
 	// The rows start at the margin, 108, and are 35 high.
 	for _, c := range []struct {
 		y    float32
@@ -84,7 +92,7 @@ func TestAtIsTheItemOnThatRow(t *testing.T) {
 }
 
 func TestAPointOnTheMarginOrOutsideTheMenuHitsNoItem(t *testing.T) {
-	m := Open(100, 100, true, 10, 20, 800, 600)
+	m := Open(100, 100, true, 10, 20, 800, 600, shell)
 	nan := float32(math.NaN())
 	for _, p := range [][2]float32{
 		{99, 120}, {377, 120}, {150, 99}, {150, 222},

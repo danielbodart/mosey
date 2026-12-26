@@ -55,8 +55,8 @@ func TestALineNeverLeavesTheCell(t *testing.T) {
 // of the second.
 func TestTheWavesOfNeighbouringRunsJoin(t *testing.T) {
 	const cellW = 9.25
-	a := decor.Wave(image.Rect(0, 0, 28, 20), 0, cellW, 1)
-	b := decor.Wave(image.Rect(28, 0, 46, 20), 0, cellW, 1)
+	a := decor.Wave(image.Rect(0, 0, 28, 20), 0, cellW, 1, decor.CurlHeight)
+	b := decor.Wave(image.Rect(28, 0, 46, 20), 0, cellW, 1, decor.CurlHeight)
 	last, first := a[len(a)-1], b[0]
 	if last != first {
 		t.Fatalf("the first run ends at %v, the second starts at %v", last, first)
@@ -67,7 +67,7 @@ func TestTheWavesOfNeighbouringRunsJoin(t *testing.T) {
 // enough to be seen as a wave: 3 px from crest to trough in a 20 px cell.
 func TestTheWaveSwingsInTheBottomOfTheCell(t *testing.T) {
 	cell := image.Rect(0, 0, 90, 20)
-	pts := decor.Wave(cell, 0, 9, 1)
+	pts := decor.Wave(cell, 0, 9, 1, decor.CurlHeight)
 	lo, hi := float32(math.Inf(1)), float32(math.Inf(-1))
 	for _, p := range pts {
 		lo, hi = min(lo, p.Y), max(hi, p.Y)
@@ -87,7 +87,7 @@ func TestTheWaveSwingsInTheBottomOfTheCell(t *testing.T) {
 }
 
 func TestAnEmptyRunHasNoWave(t *testing.T) {
-	if got := decor.Wave(image.Rect(5, 0, 5, 20), 0, 9, 1); got != nil {
+	if got := decor.Wave(image.Rect(5, 0, 5, 20), 0, 9, 1, decor.CurlHeight); got != nil {
 		t.Fatalf("got %v", got)
 	}
 }
@@ -119,7 +119,7 @@ func TestAStrikethroughNeverLeavesTheCell(t *testing.T) {
 // A row of curly text is a few points per cell, whatever the line's
 // thickness: eight to a period, and the two edges.
 func TestAWaveHasEightPointsToACell(t *testing.T) {
-	pts := decor.Wave(image.Rect(0, 0, 900, 40), 0, 9, 1)
+	pts := decor.Wave(image.Rect(0, 0, 900, 40), 0, 9, 1, decor.CurlHeight)
 	if want := 100*8 + 1; len(pts) != want {
 		t.Fatalf("%d points for 100 cells, want %d", len(pts), want)
 	}
@@ -134,6 +134,6 @@ func TestAWaveHasEightPointsToACell(t *testing.T) {
 func BenchmarkWaveRow(b *testing.B) {
 	cell := image.Rect(0, 0, 1682, 19)
 	for b.Loop() {
-		decor.Wave(cell, 0, 8.40625, 1)
+		decor.Wave(cell, 0, 8.40625, 1, decor.CurlHeight)
 	}
 }

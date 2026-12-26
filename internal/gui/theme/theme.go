@@ -79,6 +79,29 @@ type Theme struct {
 	// (B15).
 	Bar    BarStyle
 	Status StatusStyle
+	// The terminal's right-click menu.
+	Menu MenuStyle
+	// SidePad is the margin left and right of the terminal's cells, in
+	// dp. LineRatio is an underline's, a strike's and a line cursor's
+	// thickness as a share of the cell's height, and CurlHeight a curly
+	// underline's height above and below its middle, as a share of the
+	// cell's height too. WrapShow is how long the search bar shows
+	// "wrapped".
+	SidePad, LineRatio, CurlHeight float64
+	WrapShow                       time.Duration
+}
+
+// MenuStyle is the look of the terminal's right-click menu (menu.*): the
+// colours of its edge, its shadow and a row under the pointer, the
+// strength of a shortcut's colour against a label's, the edge's width in
+// dp and the shadow's drop in edge widths, and its shape in cells: the
+// margin round the rows and a row's height, as shares of a cell's
+// height, and the least gap between a label and its shortcut, in cells.
+type MenuStyle struct {
+	Edge, Shadow, Hover     color.NRGBA
+	ShortcutAlpha           float64
+	EdgeWidth, ShadowOffset float64
+	Pad, Row, Gap           float64
 }
 
 // BarStyle is the look of the title bar (bar.*): the colours of its two
@@ -203,6 +226,21 @@ var known = func() []knownToken {
 		col("status.glyph", func(t *Theme) *color.NRGBA { return &t.Status.Glyph }),
 		num("status.spinner-fade", 0, 1, func(t *Theme) *float64 { return &t.Status.SpinnerFade }),
 		num("status.track", 0, 1, func(t *Theme) *float64 { return &t.Status.Track }),
+	)
+	k = append(k,
+		col("menu.edge", func(t *Theme) *color.NRGBA { return &t.Menu.Edge }),
+		col("menu.shadow", func(t *Theme) *color.NRGBA { return &t.Menu.Shadow }),
+		col("menu.hover", func(t *Theme) *color.NRGBA { return &t.Menu.Hover }),
+		num("menu.shortcut-alpha", 0, 1, func(t *Theme) *float64 { return &t.Menu.ShortcutAlpha }),
+		dim("menu.edge-width", func(t *Theme) *float64 { return &t.Menu.EdgeWidth }),
+		num("menu.shadow-offset", 0, 16, func(t *Theme) *float64 { return &t.Menu.ShadowOffset }),
+		num("menu.padding", 0, 4, func(t *Theme) *float64 { return &t.Menu.Pad }),
+		num("menu.row-height", 1, 4, func(t *Theme) *float64 { return &t.Menu.Row }),
+		whole("menu.gap", 0, 16, func(t *Theme) *float64 { return &t.Menu.Gap }),
+		dim("terminal.side-pad", func(t *Theme) *float64 { return &t.SidePad }),
+		num("terminal.line-ratio", 0, 0.5, func(t *Theme) *float64 { return &t.LineRatio }),
+		num("terminal.curl-height", 0, 0.5, func(t *Theme) *float64 { return &t.CurlHeight }),
+		dur("history.wrap-show", func(t *Theme) *time.Duration { return &t.WrapShow }),
 	)
 	k = append(k, padding("chip.padding", func(t *Theme) *Padding { return &t.ChipPad })...)
 	k = append(k, padding("control.padding.row", func(t *Theme) *Padding { return &t.RowPad })...)

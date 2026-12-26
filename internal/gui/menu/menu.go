@@ -55,17 +55,14 @@ type Menu struct {
 	Cell float32
 }
 
-// The menu's shape, in cells, close to a libadwaita popover menu: a
-// margin round the rows, rows taller than a line of text, and a gap
-// between a label and its shortcut [D: Dan, 2026-12-02, "some padding"].
-const (
-	// padLines is the margin, as a part of a cell's height.
-	padLines = 0.4
-	// rowLines is a row's height, in cell heights.
-	rowLines = 1.75
-	// gapCells is the least space between a label and its shortcut.
-	gapCells = 3
-)
+// Shape is the menu's shape, from the theme's menu.* tokens: the
+// margin round the rows and a row's height, each as a share of a cell's
+// height, and the least space between a label and its shortcut, in
+// cells.
+type Shape struct {
+	Pad, Row float32
+	Gap      int
+}
 
 // Open is the menu for a right-click at the pixel (x, y). link says that
 // the pointer is on a link, which adds Open link (§3.3). The menu is as
@@ -73,8 +70,8 @@ const (
 // cell at each end of a row. The menu starts at the pointer, as menus of
 // desktop toolkits do. When it does not fit there, it moves left and up,
 // so that it stays in the window of winW by winH pixels. A window that is
-// too small for it gets it at its top left.
-func Open(x, y float32, link bool, cellW, cellH, winW, winH float32) Menu {
+// too small for it gets it at its top left. sh is its shape.
+func Open(x, y float32, link bool, cellW, cellH, winW, winH float32, sh Shape) Menu {
 	items := []Item{Copy, Paste}
 	if link {
 		items = append(items, OpenLink)
@@ -84,8 +81,8 @@ func Open(x, y float32, link bool, cellW, cellH, winW, winH float32) Menu {
 		label = max(label, len(it.String()))
 		key = max(key, len(it.Shortcut()))
 	}
-	m := Menu{Items: items, Pad: padLines * cellH, Row: rowLines * cellH, Cell: cellW}
-	m.W = 2*m.Pad + float32(1+label+gapCells+key+1)*cellW
+	m := Menu{Items: items, Pad: sh.Pad * cellH, Row: sh.Row * cellH, Cell: cellW}
+	m.W = 2*m.Pad + float32(1+label+sh.Gap+key+1)*cellW
 	m.H = 2*m.Pad + float32(len(items))*m.Row
 	m.X = place(x, m.W, winW)
 	m.Y = place(y, m.H, winH)

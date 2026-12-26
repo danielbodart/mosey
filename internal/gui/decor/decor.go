@@ -33,9 +33,10 @@ func Lines(cell image.Rectangle, u Underline, t int) []image.Rectangle {
 	return nil
 }
 
-// curlAmp is a curly underline's height above and below its middle, as
-// a fraction of the cell's height (Wave).
-const curlAmp = 0.075
+// CurlHeight is a curly underline's height above and below its middle,
+// as a fraction of the cell's height (Wave). It is the built-in theme's
+// terminal.curl-height; the theme gives the height that draws (B15).
+const CurlHeight = 0.075
 
 // Point is a point of a wave, in pixels.
 type Point struct{ X, Y float32 }
@@ -43,19 +44,19 @@ type Point struct{ X, Y float32 }
 // Wave is the centre line of a curly underline under cell, for a stroke
 // t pixels thick: a sine wave with one period in each cellW pixels from
 // the pixel x0, the left edge of column 0, so the waves of neighbouring
-// runs join. Its peaks are t, or 0.075 of the cell's height if that is
-// more, above and below its middle, and the stroke touches the cell's
+// runs join. Its peaks are t, or curl of the cell's height if that is
+// more (CurlHeight: 0.075), above and below its middle, and the stroke touches the cell's
 // bottom: with a 1 px line in a 20 px cell, a wave 3 px from crest to
 // trough, which shows as a wave and not as a rough line [D]. It has
 // a point at each eighth of a period, and one on each edge of the cell:
 // a screen of curly text is then a few points per cell, not one per
 // pixel, and the eighths need no math.Sin [D].
-func Wave(cell image.Rectangle, x0, cellW float32, t int) []Point {
+func Wave(cell image.Rectangle, x0, cellW float32, t int, curl float64) []Point {
 	t = max(t, 1)
 	if cell.Dx() <= 0 || cellW <= 0 {
 		return nil
 	}
-	amp := float32(max(float64(t), curlAmp*float64(cell.Dy())))
+	amp := float32(max(float64(t), curl*float64(cell.Dy())))
 	mid := float32(cell.Max.Y) - amp - float32(t)/2
 	at := func(x float32) Point {
 		phase := 2 * math.Pi * float64((x-x0)/cellW)

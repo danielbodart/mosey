@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"errors"
 	"image/color"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/danielbodart/mosey/internal/screen"
 )
@@ -502,5 +504,26 @@ func TestABarButtonShapeOutsideItsSetIsRefused(t *testing.T) {
 	}
 	if th := mustParse(t, `{"bar":{"button":{"shape":{"$type":"shape","$value":"circle"}}}}`); th.Bar.Button.Shape != "circle" {
 		t.Errorf("the shape is %q", th.Bar.Button.Shape)
+	}
+}
+
+// The menu and the terminal's margins and lines were constants in
+// moseygui, menu, cursor and decor before they were tokens (B15): the
+// built-in theme gives the values that they drew with.
+func TestTheMenuAndTheTerminalAreWhatMoseyguiDrewBefore(t *testing.T) {
+	b := Builtin()
+	m := MenuStyle{
+		Edge: color.NRGBA{0xff, 0xff, 0xff, 0x1c}, Shadow: color.NRGBA{A: 0x60}, Hover: color.NRGBA{0xff, 0xff, 0xff, 0x1c},
+		ShortcutAlpha: 0.55, EdgeWidth: 1, ShadowOffset: 2, Pad: 0.4, Row: 1.75, Gap: 3,
+	}
+	if b.Menu != m {
+		t.Errorf("the menu is %+v, want %+v", b.Menu, m)
+	}
+	// A shortcut was the text at 0x8c.
+	if a := math.Round(0xff * b.Menu.ShortcutAlpha); a != 0x8c {
+		t.Errorf("a shortcut's alpha is %v, want 0x8c", a)
+	}
+	if b.SidePad != 6 || b.LineRatio != 0.04 || b.CurlHeight != 0.075 || b.WrapShow != 2*time.Second {
+		t.Errorf("side %v, line %v, curl %v, wrapped %v", b.SidePad, b.LineRatio, b.CurlHeight, b.WrapShow)
 	}
 }

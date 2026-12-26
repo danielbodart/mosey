@@ -4,6 +4,7 @@ import (
 	"image"
 	"image/color"
 	"log"
+	"math"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
+	"gioui.org/unit"
 
 	"github.com/danielbodart/mosey/internal/gui/cursor"
 	"github.com/danielbodart/mosey/internal/gui/decor"
@@ -95,7 +97,9 @@ func (w *window) linkPress(e mouse.Event) bool {
 func (w *window) openMenu(link bool, url string) {
 	ls := &w.linking
 	at := w.pointer.pos
-	ls.menu = menu.Open(at.X, at.Y, link, w.cellW, float32(w.cellH), float32(w.winSize.X), float32(w.winSize.Y))
+	mt := w.th().Menu
+	sh := menu.Shape{Pad: float32(mt.Pad), Row: float32(mt.Row), Gap: int(mt.Gap)}
+	ls.menu = menu.Open(at.X, at.Y, link, w.cellW, float32(w.cellH), float32(w.winSize.X), float32(w.winSize.Y), sh)
 	ls.open, ls.url = true, url
 	if drv.On() {
 		names := make([]string, len(ls.menu.Items))
@@ -228,7 +232,7 @@ func (w *window) drawLinkLine(gtx layout.Context, v view) {
 		return
 	}
 	cell := w.cells(v.link.Start, v.linkRow, v.link.End-v.link.Start)
-	t := cursor.Thickness(w.cellH, gtx.Metric.PxPerDp)
+	t := cursor.Thickness(w.cellH, gtx.Metric.PxPerDp, v.th.LineRatio)
 	for _, rect := range decor.Lines(cell, decor.Single, t) {
 		paint.FillShape(gtx.Ops, v.th.Foreground, clip.Rect(rect).Op())
 	}
@@ -254,47 +258,44 @@ func (w *window) drawLinkBar(gtx layout.Context, v view) {
 	w.drawText(gtx, run{x: 0, w: n, style: st, text: []byte(text[:n])}, y)
 }
 
-// The menu's colours, over the theme's Selection colour: a thin light
-// edge, a soft shadow, a light hover on a row, and the shortcuts dimmer
-// than the labels, as libadwaita's "dim-label" (55%).
-var (
-	menuEdge   = color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x1c}
-	menuShadow = color.NRGBA{A: 0x60}
-	menuHover  = color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x1c}
-)
+// menuDim is the shortcuts' colour: fg at menu.shortcut-alpha.
+func menuDim(fg color.NRGBA, a float64) color.NRGBA {
+	fg.A = uint8(math.Round(float64(fg.A) * a))
+	return fg
+}
 
-// menuDim is the shortcuts' colour: fg at 55%.
-func menuDim(fg color.NRGBA) color.NRGBA { fg.A = 0x8c; return fg }
-
-// drawMenu draws the open menu over everything else: a rounded box with
-// a margin round its rows, each label at the left and its shortcut at
-// the right. The row under the pointer is lighter, so the user sees what
-// a click runs.
+// drawMenu draws the open menu over everything else, in the theme's
+// menu.* colours over terminal.selection: a rounded box with a margin
+// round its rows, each label at the left and its shortcut at the right.
+// The row under the pointer is lighter, so the user sees what a click
+// runs.
 func (w *window) drawMenu(gtx layout.Context) {
 	ls := &w.linking
 	if !ls.open {
 		return
 	}
+	th := w.th()
+	mt := th.Menu
 	m := ls.menu
 	r := int(m.Pad)
 	box := image.Rect(int(m.X), int(m.Y), int(m.X+m.W), int(m.Y+m.H))
-	edge := gtx.Dp(1)
-	paint.FillShape(gtx.Ops, menuShadow, clip.UniformRRect(box.Add(image.Pt(0, 2*edge)), r).Op(gtx.Ops))
-	paint.FillShape(gtx.Ops, menuEdge, clip.UniformRRect(box, r).Op(gtx.Ops))
-	th := w.th()
+	edge := gtx.Dp(unit.Dp(float32(mt.EdgeWidth)))
+	drop := int(mt.ShadowOffset * float64(edge))
+	paint.FillShape(gtx.Ops, mt.Shadow, clip.UniformRRect(box.Add(image.Pt(0, drop)), r).Op(gtx.Ops))
+	paint.FillShape(gtx.Ops, mt.Edge, clip.UniformRRect(box, r).Op(gtx.Ops))
 	paint.FillShape(gtx.Ops, th.Selection, clip.UniformRRect(box.Inset(edge), max(r-edge, 0)).Op(gtx.Ops))
 	_, hover, hit := m.At(w.pointer.pos.X, w.pointer.pos.Y)
 	for i, it := range m.Items {
 		x0, y0, x1, y1 := m.RowRect(i)
 		if hit && i == hover {
 			row := image.Rect(int(x0), int(y0), int(x1), int(y1))
-			paint.FillShape(gtx.Ops, menuHover, clip.UniformRRect(row, r/2).Op(gtx.Ops))
+			paint.FillShape(gtx.Ops, mt.Hover, clip.UniformRRect(row, r/2).Op(gtx.Ops))
 		}
 		// The text is one cell high, in the middle of its row.
 		y := y0 + (m.Row-float32(w.cellH))/2
 		label, key := it.String(), it.Shortcut()
 		w.drawTextAt(gtx, run{w: len(label), style: cellStyle{Fg: th.Foreground}, text: []byte(label)}, f32.Pt(m.LabelX(), y))
-		w.drawTextAt(gtx, run{w: len(key), style: cellStyle{Fg: menuDim(th.Foreground)}, text: []byte(key)}, f32.Pt(m.ShortcutX(it), y))
+		w.drawTextAt(gtx, run{w: len(key), style: cellStyle{Fg: menuDim(th.Foreground, mt.ShortcutAlpha)}, text: []byte(key)}, f32.Pt(m.ShortcutX(it), y))
 	}
 }
 

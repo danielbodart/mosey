@@ -3,6 +3,7 @@ package theme
 import (
 	"image/color"
 	"strconv"
+	"time"
 )
 
 // builtin is the built-in theme (ui.md §7.2): a set of tokens of the same
@@ -46,6 +47,9 @@ func (b tokens) num(path string, v float64) { b.t[path] = Token{Type: Number, Va
 
 // shape is a shape.
 func (b tokens) shape(path string, v string) { b.t[path] = Token{Type: Shape, Value: v} }
+
+// ms is a duration.
+func (b tokens) ms(path string, v time.Duration) { b.t[path] = Token{Type: Duration, Value: v} }
 
 // wt is a font weight.
 func (b tokens) wt(path string, v int) { b.t[path] = Token{Type: FontWeight, Value: v} }

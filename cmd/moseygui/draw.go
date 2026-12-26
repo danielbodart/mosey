@@ -153,7 +153,7 @@ func (w *window) drawCells(gtx layout.Context, v view) {
 			if r.style.Bg != v.th.Background {
 				paint.FillShape(gtx.Ops, r.style.Bg, clip.Rect(w.cells(r.x, y, r.w)).Op())
 			}
-			w.drawUnderline(gtx, r, y)
+			w.drawUnderline(gtx, v.th, r, y)
 		}
 		for _, r := range runs {
 			if !blank(r.text) {
@@ -162,7 +162,7 @@ func (w *window) drawCells(gtx layout.Context, v view) {
 			// Over the text, as a line through it is. A space gets it
 			// too, so a struck-through phrase has one unbroken line [D].
 			if r.style.Strike {
-				t := cursor.Thickness(w.cellH, gtx.Metric.PxPerDp)
+				t := cursor.Thickness(w.cellH, gtx.Metric.PxPerDp, v.th.LineRatio)
 				paint.FillShape(gtx.Ops, r.style.Fg, clip.Rect(decor.Strike(w.cells(r.x, y, r.w), w.ascent, t)).Op())
 			}
 		}
@@ -172,13 +172,13 @@ func (w *window) drawCells(gtx layout.Context, v view) {
 // drawUnderline draws the underline of r in its style and colour
 // (internal/gui/decor): one or two lines, or a wave stroked as thick as
 // a line.
-func (w *window) drawUnderline(gtx layout.Context, r run, y int) {
+func (w *window) drawUnderline(gtx layout.Context, th *theme.Theme, r run, y int) {
 	u := r.style.Underline
 	if u == decor.NoUnderline {
 		return
 	}
 	cell := w.cells(r.x, y, r.w)
-	t := cursor.Thickness(w.cellH, gtx.Metric.PxPerDp)
+	t := cursor.Thickness(w.cellH, gtx.Metric.PxPerDp, th.LineRatio)
 	col := r.style.UnderlineColor
 	if u != decor.Curly {
 		for _, rect := range decor.Lines(cell, u, t) {
@@ -186,7 +186,7 @@ func (w *window) drawUnderline(gtx layout.Context, r run, y int) {
 		}
 		return
 	}
-	pts := decor.Wave(cell, 0, w.cellW, t)
+	pts := decor.Wave(cell, 0, w.cellW, t, th.CurlHeight)
 	if len(pts) == 0 {
 		return
 	}
@@ -273,7 +273,7 @@ func (w *window) drawCursor(gtx layout.Context, v view) {
 		gtx.Execute(op.InvalidateCmd{At: next})
 	}
 	w.logBlink(on, !on || !next.IsZero())
-	r := cursor.Rect(w.cells(g.Cursor.X, y, 1), g.Cursor.Shape, gtx.Metric.PxPerDp)
+	r := cursor.Rect(w.cells(g.Cursor.X, y, 1), g.Cursor.Shape, gtx.Metric.PxPerDp, v.th.LineRatio)
 	w.logShape(g.Cursor.Shape, r)
 	if !on {
 		return

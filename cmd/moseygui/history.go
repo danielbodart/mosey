@@ -26,12 +26,6 @@ import (
 // internal/gui/scrollback (§3.8). This file connects it to the window's
 // events and drawing.
 
-// wrapShow is how long the search bar shows "wrapped" after a step that
-// went round an end [D]: long enough to read one word, short enough that
-// it is gone by the next step or so. The next step or key clears it
-// too.
-const wrapShow = 2 * time.Second
-
 // view is what one frame draws: the screen, and the rows of the history
 // and the screen that the view shows, with the selection and the search
 // match on them.
@@ -310,7 +304,9 @@ func (w *window) findKey(e key.Event) bool {
 	}
 	w.wrapUntil = time.Time{}
 	if w.find.Wrapped() {
-		w.wrapUntil = time.Now().Add(wrapShow)
+		// The theme's history.wrap-show: the next step or key clears it
+		// sooner.
+		w.wrapUntil = time.Now().Add(w.th().WrapShow)
 	}
 	// The search bar covers the bottom row, so a match must show above
 	// it.

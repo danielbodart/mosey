@@ -135,4 +135,21 @@ func shell(b tokens) {
 	b.ref("status.glyph", Color, "bar.text")
 	b.num("status.spinner-fade", 0.85)
 	b.num("status.track", 0.25)
+
+	// The terminal's right-click menu, over terminal.selection: a thin
+	// light edge, a soft shadow two edges down, a light hover on a row,
+	// and the shortcuts dimmer than the labels, as libadwaita's
+	// "dim-label" (55%). Its shape is close to a libadwaita popover
+	// menu: a margin round the rows, rows taller than a line of text,
+	// and a gap between a label and its shortcut [D: Dan, 2026-12-02,
+	// "some padding"].
+	b.rgba("menu.edge", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x1c})
+	b.rgba("menu.shadow", color.NRGBA{A: 0x60})
+	b.rgba("menu.hover", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x1c})
+	b.num("menu.shortcut-alpha", 0.55)
+	b.px("menu.edge-width", 1)
+	b.num("menu.shadow-offset", 2)
+	b.num("menu.padding", 0.4)
+	b.num("menu.row-height", 1.75)
+	b.num("menu.gap", 3)
 }
