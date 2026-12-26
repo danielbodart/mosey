@@ -4,6 +4,7 @@ import (
 	"image/color"
 	"strings"
 
+	"github.com/danielbodart/mosey/internal/gui/theme"
 	"github.com/danielbodart/mosey/internal/gui/titlebar"
 	"github.com/danielbodart/mosey/internal/ui/hop"
 )
@@ -212,8 +213,9 @@ func local(p Path, s Surface, f Facts) bool {
 	return !h.Claim && (h.Role == hop.Host || h.Role == hop.Root)
 }
 
-// Colour is the frame's trust colour (titlebar.Kind.Colour).
-func (f Facts) Colour() color.NRGBA { return f.Kind.Colour() }
+// Colour is the frame's trust colour in the theme th
+// (titlebar.Kind.Colour).
+func (f Facts) Colour(th *theme.Theme) color.NRGBA { return f.Kind.Colour(th) }
 
 // Claims is the number of claims in the chain.
 func (f Facts) Claims() int {

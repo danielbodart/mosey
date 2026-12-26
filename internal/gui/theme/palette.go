@@ -57,10 +57,14 @@ func palettes(b tokens) {
 	b.c("shell.dim", 0x9aa0ab)
 	b.c("shell.mint", 0x5fe3b8)
 
-	// libadwaita's colours, by its names: the accent red that Console
-	// uses (--accent-red), and green 3 of its palette (libadwaita
-	// documentation, "CSS Variables" and "Named Colors").
+	// libadwaita's colours, by its names: the accent colours that
+	// Console uses, --accent-red, --accent-blue and --accent-purple, and
+	// in dark mode --headerbar-bg-color; and green 3 of its palette
+	// (libadwaita documentation, "CSS Variables" and "Named Colors").
 	b.c("adwaita.red", 0xe62d42)
+	b.c("adwaita.blue", 0x3584e4)
+	b.c("adwaita.purple", 0x9141ac)
+	b.c("adwaita.headerbar-dark", 0x2e2e32)
 	b.c("adwaita.green-3", 0x33d17a)
 }
 

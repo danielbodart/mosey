@@ -127,7 +127,7 @@ func (w *window) header() (titlebar.Header, statusmark.Mark) {
 	defer w.mu.Unlock()
 	s := w.barFacts()
 	s.App = w.status.mark.App
-	return titlebar.Bar(s), w.status.mark
+	return titlebar.Bar(s, w.th()), w.status.mark
 }
 
 // barHeight is the bar's height in pixels: two lines and their padding,
@@ -227,7 +227,7 @@ func (w *window) drawBar(gtx layout.Context, h int) {
 	bg := hd.Colour
 	dimmed := w.uiDraw.focus.At() != uilayout.NoSurface
 	if dimmed {
-		bg = mix(bg, framePanel, 0.5)
+		bg = mix(bg, th.Frame.Panel, th.Frame.DimMix)
 	}
 	// A bell flashes the bar, lighter for a short time
 	// (internal/gui/bell): no sound, and no desktop notification.

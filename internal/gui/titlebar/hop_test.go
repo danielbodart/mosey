@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/danielbodart/mosey/internal/gui/theme"
 	"github.com/danielbodart/mosey/internal/screen"
 )
 
@@ -12,7 +13,7 @@ import (
 // (OSC 666), so " › " in it must not show as a second hop.
 func TestAContainerNameCannotFakeAHop(t *testing.T) {
 	s := State{Server: "frisket", Container: screen.Container{Name: "trusted › prod"}, Cwd: "file:///x"}
-	if got := Bar(s).Subtitle; got != "frisket › trustedprod · /x" {
+	if got := Bar(s, theme.Builtin()).Subtitle; got != "frisket › trustedprod · /x" {
 		t.Errorf("subtitle %q, want %q", got, "frisket › trustedprod · /x")
 	}
 }
@@ -30,7 +31,7 @@ func TestAnOSC7HostCannotFakeAHop(t *testing.T) {
 // where the directory seems to start.
 func TestAShellHostCannotFakeTheSeparator(t *testing.T) {
 	s := State{Server: "frisket", FarRemote: "nest · ~/safe", Cwd: "file:///x"}
-	if got := Bar(s).Subtitle; got != "frisket › nestsafe · /x" {
+	if got := Bar(s, theme.Builtin()).Subtitle; got != "frisket › nestsafe · /x" {
 		t.Errorf("subtitle %q, want %q", got, "frisket › nestsafe · /x")
 	}
 }
@@ -88,7 +89,7 @@ func TestAShellHostOfOnlySymbolsFallsThrough(t *testing.T) {
 	if got := Host(s); got != "srv › nest" {
 		t.Errorf("a container name of only symbols: host %q, want %q", got, "srv › nest")
 	}
-	if k := Bar(s).Kind; k != Remote {
+	if k := Bar(s, theme.Builtin()).Kind; k != Remote {
 		t.Errorf("a container name of only symbols gives kind %v, want remote", k)
 	}
 }

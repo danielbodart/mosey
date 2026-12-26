@@ -546,3 +546,30 @@ func TestADurationTokenOutsideItsRangeIsRefused(t *testing.T) {
 		t.Errorf("bell %v, turn %v", th.Bar.BellTime, th.Status.SpinnerTurn)
 	}
 }
+
+// The trust colours and the frame were constants in titlebar and in
+// moseygui before they were tokens (B15, B16): the built-in theme gives
+// the values that they drew with.
+func TestTheTrustColoursAndTheFrameAreWhatMoseyguiDrewBefore(t *testing.T) {
+	b := Builtin()
+	trust := TrustStyle{Root: rgb(0xe62d42), Container: rgb(0x3584e4), Remote: rgb(0x9141ac),
+		Local: rgb(0x2e2e32), Lightness: 0.32, Chroma: 0.32}
+	if b.Trust != trust {
+		t.Errorf("the trust colours are %+v, want %+v", b.Trust, trust)
+	}
+	fr := FrameStyle{Text: rgb(0xf8f8f2), Dim: color.NRGBA{0xf8, 0xf8, 0xf2, 0x8c}, Panel: rgb(0x44475a),
+		DimMix: 0.5, TextSize: FontSize, PadX: 12, PadY: 6, DotSize: 8, DotGap: 8, DotMix: 0.55}
+	if b.Frame != fr {
+		t.Errorf("the frame is %+v, want %+v", b.Frame, fr)
+	}
+}
+
+// The parser has no check that the trust colours stay different (B16):
+// the file is the user's own, on the client, and no surface sends a
+// colour.
+func TestAFileCanGiveEachTrustKindTheSameColour(t *testing.T) {
+	th := mustParse(t, `{"trust":{"$type":"color","root":{"$value":"#808080"},"container":{"$value":"{trust.root}"},"remote":{"$value":"{trust.root}"},"local":{"$value":"{trust.root}"}}}`)
+	if g := rgb(0x808080); th.Trust.Root != g || th.Trust.Container != g || th.Trust.Remote != g || th.Trust.Local != g {
+		t.Errorf("the trust colours are %+v", th.Trust)
+	}
+}

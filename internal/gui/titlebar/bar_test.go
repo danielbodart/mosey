@@ -6,6 +6,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/danielbodart/mosey/internal/gui/theme"
 	"github.com/danielbodart/mosey/internal/screen"
 )
 
@@ -25,11 +26,11 @@ func TestTheColourFollowsRootThenContainerThenRemoteThenLocal(t *testing.T) {
 		{State{Container: screen.Container{Runtime: "podman"}}, Local},
 	}
 	for _, c := range cases {
-		h := Bar(c.s)
+		h := Bar(c.s, theme.Builtin())
 		if h.Kind != c.want {
 			t.Errorf("%+v: kind %v, want %v", c.s, h.Kind, c.want)
 		}
-		if h.Colour != c.want.Colour() {
+		if h.Colour != c.want.Colour(theme.Builtin()) {
 			t.Errorf("%+v: colour %v, want the %v colour", c.s, h.Colour, c.want)
 		}
 	}
@@ -37,24 +38,24 @@ func TestTheColourFollowsRootThenContainerThenRemoteThenLocal(t *testing.T) {
 
 func TestAForgedMarkNeverHidesRoot(t *testing.T) {
 	s := State{Root: true, Container: screen.Container{Name: "x"}, FarRemote: "y", Remote: "z"}
-	if k := Bar(s).Kind; k != Root {
+	if k := Bar(s, theme.Builtin()).Kind; k != Root {
 		t.Errorf("root with forged marks shows %v", k)
 	}
 }
 
 func TestLocalIsAdwaitasDarkHeaderBarGrey(t *testing.T) {
-	if got := Local.Colour(); got != rgb(0x2e2e32) {
+	if got := Local.Colour(theme.Builtin()); hex(got) != "#2e2e32" {
 		t.Errorf("local is %v, want #2e2e32", got)
 	}
 }
 
 func TestEachMarkColourHasConsolesLightnessAndChroma(t *testing.T) {
 	for k, accent := range map[Kind]OKLCH{
-		Root:      FromSRGB(AccentRed),
-		Container: FromSRGB(AccentBlue),
-		Remote:    FromSRGB(AccentPurple),
+		Root:      FromSRGB(theme.Builtin().Trust.Root),
+		Container: FromSRGB(theme.Builtin().Trust.Container),
+		Remote:    FromSRGB(theme.Builtin().Trust.Remote),
 	} {
-		got := FromSRGB(k.Colour())
+		got := FromSRGB(k.Colour(theme.Builtin()))
 		// An 8-bit colour is within about 0.005 of the exact one.
 		if math.Abs(got.L-0.32) > 0.005 {
 			t.Errorf("%v lightness %.4f, want 0.32", k, got.L)
@@ -72,7 +73,7 @@ func TestEachMarkColourHasConsolesLightnessAndChroma(t *testing.T) {
 // so that a change to the conversion shows here.
 func TestTheMarkColoursDoNotChange(t *testing.T) {
 	for k, want := range map[Kind]string{Root: "#512323", Container: "#20344d", Remote: "#3e2946"} {
-		if got := hex(k.Colour()); got != want {
+		if got := hex(k.Colour(theme.Builtin())); got != want {
 			t.Errorf("%v is %s, want %s", k, got, want)
 		}
 	}
@@ -80,14 +81,14 @@ func TestTheMarkColoursDoNotChange(t *testing.T) {
 
 func TestTheSecondLineIsTheHostAndTheDirectory(t *testing.T) {
 	homes := map[string]string{"blade": "/home/dan"}
-	h := Bar(State{Title: "vim", Cwd: "file://blade/home/dan/src", Homes: homes, Here: "blade"})
+	h := Bar(State{Title: "vim", Cwd: "file://blade/home/dan/src", Homes: homes, Here: "blade"}, theme.Builtin())
 	if h.Title != "vim" || h.Subtitle != "blade · ~/src" {
 		t.Errorf("got %q / %q, want vim / blade · ~/src", h.Title, h.Subtitle)
 	}
 }
 
 func TestWithNoDirectoryTheSecondLineIsTheHostAlone(t *testing.T) {
-	if got := Bar(State{Here: "blade"}).Subtitle; got != "blade" {
+	if got := Bar(State{Here: "blade"}, theme.Builtin()).Subtitle; got != "blade" {
 		t.Errorf("subtitle %q, want blade", got)
 	}
 }
@@ -162,10 +163,10 @@ func TestTheJumpHostLeadsTheMeasuredChain(t *testing.T) {
 // A session through a jump host is remote, whatever B's own marks say
 // below root and container.
 func TestASessionThroughAJumpHostIsRemote(t *testing.T) {
-	if k := Bar(State{Jump: "a", Server: "b"}).Kind; k != Remote {
+	if k := Bar(State{Jump: "a", Server: "b"}, theme.Builtin()).Kind; k != Remote {
 		t.Errorf("kind %v, want remote", k)
 	}
-	if h := Bar(State{Jump: "a", Server: "b", Cwd: "file://b/home/dan/src", Homes: map[string]string{"b": "/home/dan"}}); h.Subtitle != "a › b · ~/src" {
+	if h := Bar(State{Jump: "a", Server: "b", Cwd: "file://b/home/dan/src", Homes: map[string]string{"b": "/home/dan"}}, theme.Builtin()); h.Subtitle != "a › b · ~/src" {
 		t.Errorf("subtitle %q, want %q", h.Subtitle, "a › b · ~/src")
 	}
 }
@@ -176,11 +177,11 @@ func TestAContainerShowsItsHost(t *testing.T) {
 		Container: screen.Container{Name: "fedora", Runtime: "podman"},
 		Homes:     map[string]string{"toolbx": "/home/dan"},
 	}
-	if got := Bar(s).Subtitle; got != "toolbx · ~" {
+	if got := Bar(s, theme.Builtin()).Subtitle; got != "toolbx · ~" {
 		t.Errorf("subtitle %q, want %q", got, "toolbx · ~")
 	}
 	s.Cwd = ""
-	if got := Bar(s).Subtitle; got != "fedora" {
+	if got := Bar(s, theme.Builtin()).Subtitle; got != "fedora" {
 		t.Errorf("with no directory, subtitle %q, want fedora", got)
 	}
 }
@@ -202,7 +203,7 @@ func TestStateOfTakesTheGridsFacts(t *testing.T) {
 // container.
 func TestAContainerNameThatDrawsNothingIsNotAContainer(t *testing.T) {
 	for _, name := range []string{" ", "​", "­", "‍", "‍‍"} {
-		h := Bar(State{Container: screen.Container{Name: name}, Cwd: "file:///x"})
+		h := Bar(State{Container: screen.Container{Name: name}, Cwd: "file:///x"}, theme.Builtin())
 		if h.Kind != Local || h.Subtitle != "/x" {
 			t.Errorf("name %q gives kind %v and subtitle %q, want local and %q", name, h.Kind, h.Subtitle, "/x")
 		}
@@ -236,7 +237,7 @@ func TestASubtitleTooWideLosesTheStartOfThePathNotTheName(t *testing.T) {
 		Container: screen.Container{Name: "trusted"},
 		Home:      "/home/far",
 	}
-	h := Bar(s)
+	h := Bar(s, theme.Builtin())
 	if h.Subtitle != "frisket › trusted · ~/src/mosey/cmd" {
 		t.Fatalf("subtitle %q", h.Subtitle)
 	}
@@ -262,7 +263,7 @@ func TestASubtitleTooWideLosesTheStartOfThePathNotTheName(t *testing.T) {
 	}
 	// With no host, only the path is cut; a path that tail already cut
 	// is not cut with a second "…".
-	h = Bar(State{Cwd: "file:///" + strings.Repeat("ab/", 100) + "end"})
+	h = Bar(State{Cwd: "file:///" + strings.Repeat("ab/", 100) + "end"}, theme.Builtin())
 	if got := h.Fit(10, runes); got != "…/ab/end" {
 		t.Errorf("a long path: %q", got)
 	}
@@ -278,7 +279,7 @@ func TestASubtitleTooWideLosesTheStartOfThePathNotTheName(t *testing.T) {
 		}
 		return n
 	}
-	h = Bar(State{Cwd: "file:///漢字漢字/目录"})
+	h = Bar(State{Cwd: "file:///漢字漢字/目录"}, theme.Builtin())
 	if got := h.Fit(7, wide); got != "…/目录" || wide(got) > 7 {
 		t.Errorf("wide runes: %q", got)
 	}
@@ -297,7 +298,7 @@ func TestTheTopLineJoinsTheAppAndTheTitle(t *testing.T) {
 		{"claude", " \x1b ", "claude"},
 		{"claude", "a‮b", "claude · ab"},
 	} {
-		if got := Bar(State{App: c.app, Title: c.title}).Title; got != c.want {
+		if got := Bar(State{App: c.app, Title: c.title}, theme.Builtin()).Title; got != c.want {
 			t.Errorf("app %q title %q: %q, want %q", c.app, c.title, got, c.want)
 		}
 	}
@@ -307,7 +308,7 @@ func TestTheTopLineJoinsTheAppAndTheTitle(t *testing.T) {
 // separator in it, does not show.
 func TestAnAppOutsideItsGrammarDoesNotShow(t *testing.T) {
 	for _, app := range []string{"a · b", "claude\x1b", strings.Repeat("x", 17), "x…"} {
-		if got := Bar(State{App: app, Title: "t"}).Title; got != "t" {
+		if got := Bar(State{App: app, Title: "t"}, theme.Builtin()).Title; got != "t" {
 			t.Errorf("app %q: %q", app, got)
 		}
 	}
@@ -316,7 +317,7 @@ func TestAnAppOutsideItsGrammarDoesNotShow(t *testing.T) {
 // A top line too wide for the bar loses the end of the title, never
 // the app (§3.1).
 func TestATopLineTooWideLosesTheEndOfTheTitleNotTheApp(t *testing.T) {
-	h := Bar(State{App: "claude", Title: "Fix the bar now"})
+	h := Bar(State{App: "claude", Title: "Fix the bar now"}, theme.Builtin())
 	cases := map[int]string{
 		100: "claude · Fix the bar now",
 		24:  "claude · Fix the bar now",
@@ -339,7 +340,7 @@ func TestATopLineTooWideLosesTheEndOfTheTitleNotTheApp(t *testing.T) {
 	}
 	// A line of one part is whole: the drawing cuts its end.
 	for _, s := range []State{{Title: "Fix the bar now"}, {App: "claude"}} {
-		h := Bar(s)
+		h := Bar(s, theme.Builtin())
 		if got := h.FitTitle(3, runes); got != h.Title {
 			t.Errorf("%+v: %q", s, got)
 		}

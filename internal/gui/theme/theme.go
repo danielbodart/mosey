@@ -82,6 +82,9 @@ type Theme struct {
 	Status StatusStyle
 	// The terminal's right-click menu.
 	Menu MenuStyle
+	// The trust colours (B16) and the frame of a surface (ui.md §13).
+	Trust TrustStyle
+	Frame FrameStyle
 	// SidePad is the margin left and right of the terminal's cells, in
 	// dp. LineRatio is an underline's, a strike's and a line cursor's
 	// thickness as a share of the cell's height, and CurlHeight a curly
@@ -90,6 +93,32 @@ type Theme struct {
 	// "wrapped".
 	SidePad, LineRatio, CurlHeight float64
 	WrapShow                       time.Duration
+}
+
+// TrustStyle is the trust colours (trust.*, B16, ui.md §13): what the
+// title bar and a surface's frame show for each kind of what has the
+// keys (titlebar.Kind). Root, Container and Remote are accents: the bar
+// colour is the accent at the OKLCH lightness Lightness and at Chroma of
+// its chroma, as Console's dark mode makes it. Local is the bar colour
+// as it is. The parser does not check that the four stay apart (B16):
+// the theme is the user's own file, on the client.
+type TrustStyle struct {
+	Root, Container, Remote, Local color.NRGBA
+	Lightness, Chroma              float64
+}
+
+// FrameStyle is the look of a surface's frame (frame.*, ui.md §13): the
+// colours of its text, of a dimmed piece and of the panel that a frame
+// without the focus mixes with, and how far it mixes; its text size in
+// sp; the space round its text in dp; and its status dot: its diameter
+// and the space after it in dp, and how far its colour goes from the
+// trust colour toward Text.
+type FrameStyle struct {
+	Text, Dim, Panel color.NRGBA
+	DimMix, TextSize float64
+	PadX, PadY       float64
+	DotSize, DotGap  float64
+	DotMix           float64
 }
 
 // MenuStyle is the look of the terminal's right-click menu (menu.*): the
@@ -250,6 +279,24 @@ var known = func() []knownToken {
 		num("terminal.line-ratio", 0, 0.5, func(t *Theme) *float64 { return &t.LineRatio }),
 		num("terminal.curl-height", 0, 0.5, func(t *Theme) *float64 { return &t.CurlHeight }),
 		dur("history.wrap-show", func(t *Theme) *time.Duration { return &t.WrapShow }),
+	)
+	k = append(k,
+		col("trust.root", func(t *Theme) *color.NRGBA { return &t.Trust.Root }),
+		col("trust.container", func(t *Theme) *color.NRGBA { return &t.Trust.Container }),
+		col("trust.remote", func(t *Theme) *color.NRGBA { return &t.Trust.Remote }),
+		col("trust.local", func(t *Theme) *color.NRGBA { return &t.Trust.Local }),
+		num("trust.lightness", 0, 1, func(t *Theme) *float64 { return &t.Trust.Lightness }),
+		num("trust.chroma", 0, 1, func(t *Theme) *float64 { return &t.Trust.Chroma }),
+		col("frame.text", func(t *Theme) *color.NRGBA { return &t.Frame.Text }),
+		col("frame.text-dim", func(t *Theme) *color.NRGBA { return &t.Frame.Dim }),
+		col("frame.panel", func(t *Theme) *color.NRGBA { return &t.Frame.Panel }),
+		num("frame.dim", 0, 1, func(t *Theme) *float64 { return &t.Frame.DimMix }),
+		dim("frame.text-size", func(t *Theme) *float64 { return &t.Frame.TextSize }),
+		dim("frame.padding.x", func(t *Theme) *float64 { return &t.Frame.PadX }),
+		dim("frame.padding.y", func(t *Theme) *float64 { return &t.Frame.PadY }),
+		dim("frame.dot.size", func(t *Theme) *float64 { return &t.Frame.DotSize }),
+		dim("frame.dot.gap", func(t *Theme) *float64 { return &t.Frame.DotGap }),
+		num("frame.dot.mix", 0, 1, func(t *Theme) *float64 { return &t.Frame.DotMix }),
 	)
 	k = append(k, padding("chip.padding", func(t *Theme) *Padding { return &t.ChipPad })...)
 	k = append(k, padding("control.padding.row", func(t *Theme) *Padding { return &t.RowPad })...)

@@ -3,6 +3,7 @@ package frame
 import (
 	"testing"
 
+	"github.com/danielbodart/mosey/internal/gui/theme"
 	"github.com/danielbodart/mosey/internal/gui/titlebar"
 	"github.com/danielbodart/mosey/internal/ui/hop"
 )
@@ -50,8 +51,8 @@ func TestARootHopAlwaysMakesTheFrameRed(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := FactsOf(c.p, Surface{Hops: c.hops})
-			if f.Kind != titlebar.Root || f.Colour() != titlebar.Root.Colour() {
-				t.Fatalf("kind %v, colour %v, want root", f.Kind, f.Colour())
+			if f.Kind != titlebar.Root || f.Colour(theme.Builtin()) != titlebar.Root.Colour(theme.Builtin()) {
+				t.Fatalf("kind %v, colour %v, want root", f.Kind, f.Colour(theme.Builtin()))
 			}
 		})
 	}

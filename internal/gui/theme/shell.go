@@ -144,6 +144,36 @@ func shell(b tokens) {
 	b.num("status.spinner-steps", statusmark.SpinSteps)
 	b.ms("status.spinner-turn", statusmark.SpinTurn)
 
+	// The trust colours (B16, ui.md §13): root is red, container is blue
+	// and remote is purple, as accents that Console's dark-mode rule
+	// makes a bar colour of (§3.1 of docs/plans/gui-and-platforms.md):
+	// the OKLCH lightness becomes 0.32 and the chroma 32% of the
+	// accent's. Local is Adwaita's dark header bar grey as it is.
+	b.ref("trust.root", Color, "adwaita.red")
+	b.ref("trust.container", Color, "adwaita.blue")
+	b.ref("trust.remote", Color, "adwaita.purple")
+	b.ref("trust.local", Color, "adwaita.headerbar-dark")
+	b.num("trust.lightness", 0.32)
+	b.num("trust.chroma", 0.32)
+
+	// A surface's frame (ui.md §13): Dracula's foreground for its text,
+	// at 55% for a dimmed piece, and a frame without the focus half
+	// way to Dracula's current line. Its text is the title bar's size.
+	// More space at the sides than above [D: Claude, 2026-12-16, from
+	// the mockup of direction B]. The status dot leads the line: the
+	// trust colour 55% of the way to the frame's text, so the kind shows
+	// also where the frame is dimmed [D: Claude, 2026-12-16].
+	b.ref("frame.text", Color, "dracula.foreground")
+	b.rgba("frame.text-dim", color.NRGBA{R: 0xf8, G: 0xf8, B: 0xf2, A: 0x8c})
+	b.ref("frame.panel", Color, "dracula.current-line")
+	b.num("frame.dim", 0.5)
+	b.ref("frame.text-size", Dimension, "bar.text-size")
+	b.px("frame.padding.x", 12)
+	b.px("frame.padding.y", 6)
+	b.px("frame.dot.size", 8)
+	b.px("frame.dot.gap", 8)
+	b.num("frame.dot.mix", 0.55)
+
 	// The terminal's right-click menu, over terminal.selection: a thin
 	// light edge, a soft shadow two edges down, a light hover on a row,
 	// and the shortcuts dimmer than the labels, as libadwaita's

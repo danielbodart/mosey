@@ -722,7 +722,7 @@ func (w *window) logSurfaces(f uiFrame) {
 			if !ok {
 				keylogf("surface shown id=%d group=%s place=%s mode=%s", s.Seq, s.Group, place, f.lay.Mode)
 			}
-			d.shown[s.Seq] = logFrame(s.Seq, factsOf(f.pathOf(s), s, f.local(s), false), old)
+			d.shown[s.Seq] = logFrame(f.th, s.Seq, factsOf(f.pathOf(s), s, f.local(s), false), old)
 		}
 	}
 	for seq := range d.shown {
@@ -733,12 +733,13 @@ func (w *window) logSurfaces(f uiFrame) {
 	}
 }
 
-// logFrame writes the frame of the surface seq to the key log when it is
-// not old, the line that the key log showed last, and gives the line.
+// logFrame writes the frame of the surface seq, in the theme th, to the
+// key log when it is not old, the line that the key log showed last, and
+// gives the line.
 // The focus is not in it: logFocus logs that.
-func logFrame(seq uint64, facts frame.Facts, old string) string {
+func logFrame(th *theme.Theme, seq uint64, facts frame.Facts, old string) string {
 	line := fmt.Sprintf("frame id=%d hops=%d claims=%d kind=%s colour=%s off=%v",
-		seq, len(facts.Hops), facts.Claims(), facts.Kind, hex(facts.Colour()), facts.Off)
+		seq, len(facts.Hops), facts.Claims(), facts.Kind, hex(facts.Colour(th)), facts.Off)
 	if line != old {
 		keylogf("%s", line)
 		keylogf("frame id=%d spoken=%q", seq, facts.Spoken())
@@ -769,18 +770,3 @@ func factsOf(p frame.Path, s *a2ui.Surface, local, focus bool) frame.Facts {
 }
 
 func hex(c color.NRGBA) string { return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B) }
-
-// The colours of a frame (ui.md §13): fixed, not the theme's. A frame
-// shows trust facts, and no document can change the trust colours
-// [G20 (1)]; so neither the theme nor a surface can make a dimmed root
-// frame look like another one [D: Claude, 2026-12-13, Dan's standing
-// call, ui.md §7.2].
-var (
-	frameText  = color.NRGBA{R: 0xf8, G: 0xf8, B: 0xf2, A: 0xff}
-	frameDim   = color.NRGBA{R: 0xf8, G: 0xf8, B: 0xf2, A: 0x8c}
-	framePanel = color.NRGBA{R: 0x44, G: 0x47, B: 0x5a, A: 0xff}
-)
-
-// framePad is the space round a frame's text [D: Claude, 2026-12-16,
-// from the mockup of direction B: more at the sides than above].
-var framePad = layout.Inset{Top: 6, Bottom: 6, Left: 12, Right: 12}

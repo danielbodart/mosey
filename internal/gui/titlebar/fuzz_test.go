@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/danielbodart/mosey/internal/gui/statusmark"
+	"github.com/danielbodart/mosey/internal/gui/theme"
 	"github.com/danielbodart/mosey/internal/screen"
 )
 
@@ -37,7 +38,7 @@ func FuzzBarShowsOnlyPrintableBoundedText(f *testing.F) {
 			Title: title, Cwd: cwd, Container: screen.Container{Name: name},
 			Root: root, FarRemote: far, Home: home, Homes: homes, Server: server,
 		}
-		h := Bar(s)
+		h := Bar(s, theme.Builtin())
 		check := func(what, line string, max int) {
 			if len(line) > max {
 				t.Fatalf("%s is %d bytes, more than %d: %q", what, len(line), max, line)
@@ -150,7 +151,7 @@ func FuzzTheTopLineLeadsWithTheAppWhole(f *testing.F) {
 	f.Add(strings.Repeat("y", 15)+"…", "t‍‍x a", 20)
 	f.Add("", "claude · Working", 9)
 	f.Fuzz(func(t *testing.T, app, title string, max int) {
-		h := Bar(State{App: app, Title: title})
+		h := Bar(State{App: app, Title: title}, theme.Builtin())
 		shown := ""
 		if statusmark.IsApp(app) {
 			shown = app

@@ -26,6 +26,7 @@ import (
 	"github.com/danielbodart/mosey/internal/gui/frame"
 	uilayout "github.com/danielbodart/mosey/internal/gui/layout"
 	"github.com/danielbodart/mosey/internal/gui/secret"
+	"github.com/danielbodart/mosey/internal/gui/theme"
 	uiview "github.com/danielbodart/mosey/internal/gui/view"
 )
 
@@ -872,7 +873,7 @@ func (w *window) treeOf(f frameEnd) driver.Window {
 			}
 			r := rectOf(at.rect.Add(image.Pt(0, p.top)))
 			facts := factsOf(uf.pathOf(s), s, uf.local(s), d.focus.At() == seq)
-			t.Surfaces = append(t.Surfaces, p.surfaceOf(seq, s.Group, place, &r, facts))
+			t.Surfaces = append(t.Surfaces, p.surfaceOf(seq, s.Group, place, &r, facts, uf.th))
 		}
 	}
 	if p.layoutRoot != nil {
@@ -892,17 +893,18 @@ func (sw *surfaceWin) treeOf(f frameEnd) driver.Window {
 	}
 	if s := sw.wd.drawn[sw.seq].s; s != nil {
 		r := driver.Rect{W: f.size.X, H: f.size.Y}
-		t.Surfaces = []driver.Surface{p.surfaceOf(sw.seq, s.Group, "window", &r, sw.facts)}
+		t.Surfaces = []driver.Surface{p.surfaceOf(sw.seq, s.Group, "window", &r, sw.facts, sw.th)}
 	}
 	return t
 }
 
-// surfaceOf is the surface seq as the last frame of p drew it.
-func (p pane) surfaceOf(seq uint64, group, place string, r *driver.Rect, facts frame.Facts) driver.Surface {
+// surfaceOf is the surface seq as the last frame of p drew it, with the
+// theme th.
+func (p pane) surfaceOf(seq uint64, group, place string, r *driver.Rect, facts frame.Facts, th *theme.Theme) driver.Surface {
 	s := driver.Surface{
 		ID: seq, Group: group, Place: place, Rect: r, Focus: p.d.focus.At() == seq,
 		Frame: driver.Frame{
-			Unknown: facts.Unknown, Label: facts.Label, Kind: facts.Kind.String(), Colour: hex(facts.Colour()),
+			Unknown: facts.Unknown, Label: facts.Label, Kind: facts.Kind.String(), Colour: hex(facts.Colour(th)),
 			Off: facts.Off, Unreadable: facts.Unreadable, Spoken: facts.Spoken(),
 		},
 	}

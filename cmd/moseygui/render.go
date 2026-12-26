@@ -922,22 +922,25 @@ func (r *renderer) surface(gtx layout.Context, s *a2ui.Surface, shape string) la
 // frame.Separator, a claim dimmed, the mark "unknown hop", then the
 // label, on the trust colour; `bar` puts the label, or NeedsNewer, on a
 // second line. The frame of the surface with the focus draws at full
-// strength; the others draw dimmed, the trust colour at half strength
-// over the panel. Its colours are fixed, not the theme's (framePanel). As
-// a window's title bar (titleBar), a drag on it moves the window.
+// strength; the others draw dimmed, the trust colour mixed with the
+// frame's panel. Its colours and sizes are the theme's frame.* and
+// trust.* tokens (B15, B16). As a window's title bar (titleBar), a drag
+// on it moves the window.
 func (r *renderer) frame(gtx layout.Context, f frame.Facts, shape string) layout.Dimensions {
-	bg := f.Colour()
+	st := r.f.th.Frame
+	trust := f.Colour(r.f.th)
+	bg := trust
 	if !f.Focus {
-		bg = mix(bg, framePanel, 0.5)
+		bg = mix(bg, st.Panel, st.DimMix)
 	}
 	// The status dot leads the line: the trust colour, lighter, so the
 	// kind shows also where the bar is dimmed (ui.md §13) [D: Claude,
 	// 2026-12-16, from the mockup of direction B].
-	dot := mix(f.Colour(), frameText, frameDot)
+	dot := mix(trust, st.Text, st.DotMix)
 	top := []layout.FlexChild{layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-		d := gtx.Dp(frameDotSize)
+		d := gtx.Dp(unit.Dp(float32(st.DotSize)))
 		paint.FillShape(gtx.Ops, dot, clip.Ellipse{Max: image.Pt(d, d)}.Op(gtx.Ops))
-		return layout.Dimensions{Size: image.Pt(d+gtx.Dp(frameDotGap), d)}
+		return layout.Dimensions{Size: image.Pt(d+gtx.Dp(unit.Dp(float32(st.DotGap))), d)}
 	})}
 	piece := func(s string, c color.NRGBA) {
 		top = append(top, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -946,19 +949,19 @@ func (r *renderer) frame(gtx layout.Context, f frame.Facts, shape string) layout
 	}
 	for i, h := range f.Hops {
 		if i > 0 {
-			piece(frame.Separator, frameDim)
+			piece(frame.Separator, st.Dim)
 		}
-		c := frameText
+		c := st.Text
 		if h.Claim {
-			c = frameDim
+			c = st.Dim
 		}
 		piece(h.Name, c)
 	}
 	if f.Unknown {
 		if len(f.Hops) > 0 {
-			piece(frame.Separator, frameDim)
+			piece(frame.Separator, st.Dim)
 		}
-		piece(frame.UnknownMark, frameText)
+		piece(frame.UnknownMark, st.Text)
 	}
 	second := f.Label
 	if f.Unreadable {
@@ -968,17 +971,19 @@ func (r *renderer) frame(gtx layout.Context, f frame.Facts, shape string) layout
 		}
 	}
 	if shape == "line" && second != "" {
-		piece(frame.LabelSeparator+second, frameDim)
+		piece(frame.LabelSeparator+second, st.Dim)
 	}
 	m := op.Record(gtx.Ops)
-	dims := framePad.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	px, py := unit.Dp(float32(st.PadX)), unit.Dp(float32(st.PadY))
+	pad := layout.Inset{Top: py, Bottom: py, Left: px, Right: px}
+	dims := pad.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
 		lines := []layout.FlexChild{layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx, top...)
 		})}
 		if shape != "line" {
 			lines = append(lines, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return r.frameText(gtx, second, frameDim)
+				return r.frameText(gtx, second, st.Dim)
 			}))
 		}
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, lines...)
@@ -994,14 +999,6 @@ func (r *renderer) frame(gtx layout.Context, f frame.Facts, shape string) layout
 	return dims
 }
 
-// The frame's status dot: its size, the space after it, and how far its
-// colour goes from the trust colour toward the frame's text.
-const (
-	frameDotSize = unit.Dp(8)
-	frameDotGap  = unit.Dp(8)
-	frameDot     = 0.55
-)
-
 // frameText draws one piece of a frame on one line, cut with an ellipsis
 // if it does not fit. An empty piece still takes its line's height, so a
 // `bar` frame is always two lines: it is drawn as a space, which has the
@@ -1014,7 +1011,8 @@ func (r *renderer) frameText(gtx layout.Context, s string, c color.NRGBA) layout
 	paint.ColorOp{Color: c}.Add(gtx.Ops)
 	material := m.Stop()
 	gtx.Constraints.Min = image.Point{}
-	return widget.Label{MaxLines: 1}.Layout(gtx, r.shaper, r.mono, barSize(gtx, r.f.th), s, material)
+	size := unit.Sp(theme.TextStyle{Size: r.f.th.Frame.TextSize}.SizeSp(gtx.Metric.PxPerSp))
+	return widget.Label{MaxLines: 1}.Layout(gtx, r.shaper, r.mono, size, s, material)
 }
 
 // mix is a at strength t over b, in sRGB, opaque.

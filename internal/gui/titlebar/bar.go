@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/danielbodart/mosey/internal/gui/statusmark"
+	"github.com/danielbodart/mosey/internal/gui/theme"
 	"github.com/danielbodart/mosey/internal/screen"
 )
 
@@ -30,41 +31,27 @@ func (k Kind) String() string {
 	return "local"
 }
 
-// The Adwaita accent colours that Console uses, and the dark header bar
-// colour. The values are libadwaita's CSS variables --accent-red,
-// --accent-blue, --accent-purple and, in dark mode, --headerbar-bg-color
-// (libadwaita documentation, "CSS Variables").
-var (
-	AccentRed    = rgb(0xe62d42)
-	AccentBlue   = rgb(0x3584e4)
-	AccentPurple = rgb(0x9141ac)
-	DarkGrey     = rgb(0x2e2e32)
-)
-
-// Console's dark-mode rule for a bar colour from an accent colour (§3.1):
-// the OKLCH lightness becomes 0.32 and the chroma 32% of the accent's.
-const (
-	darkLightness = 0.32
-	darkChroma    = 0.32
-)
-
-// Colour is the bar colour for k, in dark mode. Local is Adwaita's dark
-// grey as it is. The others are Console's rule applied to an accent:
-// root is red, container is blue and remote is purple (§3.1).
-func (k Kind) Colour() color.NRGBA {
+// Colour is the bar colour for k in the theme th's trust colours
+// (trust.*, B16), in dark mode. Local is trust.local as it is. The
+// others are Console's rule applied to an accent: the OKLCH lightness
+// becomes trust.lightness and the chroma trust.chroma of the accent's
+// (§3.1). Root is trust.root, container trust.container and remote
+// trust.remote.
+func (k Kind) Colour(th *theme.Theme) color.NRGBA {
+	tr := th.Trust
 	var accent color.NRGBA
 	switch k {
 	case Root:
-		accent = AccentRed
+		accent = tr.Root
 	case Container:
-		accent = AccentBlue
+		accent = tr.Container
 	case Remote:
-		accent = AccentPurple
+		accent = tr.Remote
 	default:
-		return DarkGrey
+		return tr.Local
 	}
 	o := FromSRGB(accent)
-	return SRGB(OKLCH{L: darkLightness, C: o.C * darkChroma, H: o.H})
+	return SRGB(OKLCH{L: tr.Lightness, C: o.C * tr.Chroma, H: o.H})
 }
 
 // State is the screen state that the bar shows. Most of it comes from the
@@ -148,15 +135,16 @@ type Header struct {
 // agent's name and its title.
 const separator = " · "
 
-// Bar is the header for s. The client's remote fact is s.Remote: the
-// client knows it itself, from DESTINATION (docs/spec/screen.md §8.8).
-func Bar(s State) Header {
+// Bar is the header for s, in the theme th's trust colours. The
+// client's remote fact is s.Remote: the client knows it itself, from
+// DESTINATION (docs/spec/screen.md §8.8).
+func Bar(s State, th *theme.Theme) Header {
 	h := Header{Kind: kind(s), title: Text(s.Title)}
 	if statusmark.IsApp(s.App) {
 		h.app = s.App
 	}
 	h.Title, h.app, h.title = top(h.app, h.title)
-	h.Colour = h.Kind.Colour()
+	h.Colour = h.Kind.Colour(th)
 	dir := Directory(s.Cwd, s.Home, s.Homes)
 	h.name, h.dir = Host(s), dir
 	switch host := h.name; {
@@ -258,8 +246,4 @@ func kind(s State) Kind {
 		return Remote
 	}
 	return Local
-}
-
-func rgb(v uint32) color.NRGBA {
-	return color.NRGBA{R: uint8(v >> 16), G: uint8(v >> 8), B: uint8(v), A: 0xff}
 }

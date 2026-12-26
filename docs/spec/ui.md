@@ -1658,6 +1658,8 @@ variant `primary` uses the button's primary tokens. The map:
 | the search bar | "wrapped" shows for `history.wrap-show` |
 | the right-click menu | on `terminal.selection`: an edge of `menu.edge-width` in `menu.edge`, a shadow `menu.shadow-offset` edges down in `menu.shadow`, a row under the pointer `menu.hover`, a shortcut the text at `menu.shortcut-alpha`; a margin of `menu.padding` and rows of `menu.row-height` cell heights, and a gap of `menu.gap` cells before a shortcut |
 | the window buttons | a square of `bar.button.box`, `bar.button.gap` apart, `bar.button.inset` from the window's edge; in it a `bar.button.shape` of `bar.button.circle`, white at `bar.button.fill`, at `bar.button.hover` under the pointer and at `bar.button.press` while pressed; the icon's line `bar.button.stroke` in `bar.text` |
+| a trust colour (§13) | root `trust.root`, container `trust.container` and remote `trust.remote` are accents: the colour is the accent at the OKLCH lightness `trust.lightness` and at `trust.chroma` of its chroma; local is `trust.local` as it is |
+| a surface's frame (§13) | on its trust colour: text `frame.text`, a dimmed piece `frame.text-dim`, both `frame.text-size`, with `frame.padding.x` and `.y` round it; the status dot `frame.dot.size`, `frame.dot.gap` before the text, the trust colour `frame.dot.mix` of the way to `frame.text`; without the focus, the trust colour `frame.dim` of the way to `frame.panel`; the title bar without the focus too |
 | the program status mark | a circle of `status.size`, `status.gap` before the text, lines of `status.stroke`; done `status.ok`; an error or a block `status.error` with a "×" or a "!" in `status.glyph`; a spinner of `status.spinner-steps` spokes that turns once in each `status.spinner-turn` and fades by `status.spinner-fade`; a progress ring on a track of white at `status.track` |
 
 - **The tint** of a row is `color.focus` at 12% [D: Claude, 2026-12-16:
@@ -1692,15 +1694,19 @@ variant `primary` uses the button's primary tokens. The map:
   windows are square. Dan kept this choice after he knew it.
 - An unknown variant reads as the first one in its row of §7
   (`versioning.md` §8.2 rule 5).
-- **The frame is not in the theme.** Its colours, the trust colours and
-  the panel under a dimmed frame, are fixed in moseygui [D: Claude,
-  2026-12-13, Dan's standing call: a frame shows trust facts, and no
-  document can change the trust colours (§13), so no file can make a
-  dimmed root frame look like another one].
-- **The title bar and the status mark** are in the theme (B15). The
-  only `bar.button.shape` is `circle`, the shape that moseygui draws. A
-  native look adds its shapes with their drawing. The white bar has no
-  tokens of its own: it is the terminal's colours, reversed.
+- **The frame, the title bar and the status mark** are in the theme
+  (B15). The only `bar.button.shape` is `circle`, the shape that
+  moseygui draws. A native look adds its shapes with their drawing. The
+  white bar has no tokens of its own: it is the terminal's colours,
+  reversed.
+- **The trust colours** are the `trust.*` group of the same file (B16).
+  There is no second file. The parser does not check that the trust
+  colours stay different. The boundary is elsewhere: the catalog, the
+  theme and the functions are defined on the client. A remote owner
+  sends only data, never a colour. A surface still names only a
+  variant. So a user's own file can change the trust colours, and no
+  surface can [D: Dan, 2026-12-26, B16: a second file in the same
+  directory with the same owner is theatre].
 - `internal/gui/theme` holds the built-in theme, the parser and the
   map. A `theme.Theme` holds each token of the map, resolved. It never
   changes in place: a changed file gives a new one.
@@ -2428,7 +2434,9 @@ the `description` of `Button.action` and `List.children` in
   colour, and whether it has the keyboard focus [G20 (1)].
   `internal/gui/frame` computes them as one value, `frame.Facts`, from
   the client's own path and the surface's hops. No document can give
-  these facts, hide a frame or change the trust colours [G20 (1)].
+  these facts, hide a frame or change the trust colours [G20 (1)]. The
+  trust colours are tokens of the user's own theme file, on the client
+  (§7.2, B16). No surface and no remote owner can send one.
 - **The colour** follows today's order (`titlebar.Kind`): root, then
   container, then remote, then local. For a surface it comes from its
   measured hops only: role `root` gives root; role `container` gives
@@ -2468,7 +2476,8 @@ the `description` of `Button.action` and `List.children` in
 - **The status dot** leads the frame's first line: a dot in the trust
   colour, lighter [D: Claude, 2026-12-16, step 25, from the mockup of
   direction B]. So the kind shows also where the frame draws dimmed.
-  The frame's colours stay fixed, not the theme's (§7.2).
+  The frame's colours and sizes are the theme's `frame.*` and
+  `trust.*` tokens (§7.2).
 - **Shape and place.** A layout can place and shape a frame [G20 (1)].
   `Surfaces.frame` gives the shape of the frames in that place: `bar`,
   two lines as the title bar today, or `line`, one line. In `separate`,

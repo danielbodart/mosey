@@ -25,6 +25,7 @@ import (
 	"github.com/danielbodart/mosey/internal/gui/hosts"
 	uilayout "github.com/danielbodart/mosey/internal/gui/layout"
 	"github.com/danielbodart/mosey/internal/gui/secret"
+	"github.com/danielbodart/mosey/internal/gui/theme"
 	uiview "github.com/danielbodart/mosey/internal/gui/view"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
 )
@@ -80,6 +81,8 @@ type surfaceWin struct {
 	// that the last frame drew, for the driver's tree (driver.go).
 	jobs  jobs
 	facts frame.Facts
+	// th is the theme that the frame drew facts with.
+	th *theme.Theme
 }
 
 // syncWindows opens a window for each surface that the layout gives no
@@ -288,8 +291,8 @@ func (sw *surfaceWin) frame(gtx layout.Context) {
 	}
 
 	facts := factsOf(path, s, s == local || s == asked, sw.wd.focus.At() == sw.seq)
-	sw.facts = facts
-	sw.frameLine = logFrame(sw.seq, facts, sw.frameLine)
+	sw.facts, sw.th = facts, th
+	sw.frameLine = logFrame(th, sw.seq, facts, sw.frameLine)
 	if t := facts.Line(); t != sw.title {
 		sw.title = t
 		sw.w.Option(gioapp.Title(t))
