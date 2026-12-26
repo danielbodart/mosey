@@ -225,8 +225,10 @@ func TestAStopAtThePromptPutsTheEchoBackUntilTheProcessContinues(t *testing.T) {
 		t.Fatal(err)
 	}
 	var ws syscall.WaitStatus
-	if _, err := syscall.Wait4(pid, &ws, syscall.WUNTRACED, nil); err != nil || !ws.Stopped() {
-		t.Fatalf("the child did not stop: %v %v", ws, err)
+	// WaitStatus.Stopped is false on macOS for a stop by SIGSTOP, so the
+	// test reads the status's low byte, 0x7f for any stop (wait(2)).
+	if _, err := syscall.Wait4(pid, &ws, syscall.WUNTRACED, nil); err != nil || ws&0xff != 0x7f {
+		t.Fatalf("the child did not stop: %#x %v", uint32(ws), err)
 	}
 	if on, err := pty.Echoes(m); err != nil || !on {
 		t.Fatalf("the echo is off while the child is stopped: %v %v", on, err)
