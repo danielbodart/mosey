@@ -1,0 +1,554 @@
+# The base catalog, galley coverage and theme tokens: plan
+
+<!-- This file is in Simplified Technical English (ASD-STE100): short
+sentences, active voice, one meaning for each word. -->
+
+Written on 2026-12-26, from a design session with Dan. §2 lists what Dan
+decided. Do not reopen it without asking Dan. Decisions marked "open"
+are the first choice, not a lock.
+
+---
+
+## 1. Goal
+
+Dan, 2026-12-23: "add all of the rest of the A2UI components ... that's
+kind of like the base set, and then I also want to make sure that we
+support all of galley's/zenity components as well ... this should give
+us a kind of good base foundation".
+
+On themes: "make sure that what we've been building with the theme side
+of things could actually be used to ... support the native look and
+feel ... I am actually totally fine for this first version ... to still
+just be one look and feel everywhere ... I just wanna make sure that we
+don't do anything that precludes us".
+
+The work has three parts:
+
+1. **The catalog** becomes the A2UI v1.0 basic catalog, plus the mosey
+   components that galley needs (§3).
+2. **The theme** holds every drawing value as a token, so a later native
+   look is a theme and not a rewrite (§4).
+3. **Notifications** from the terminal and from the UI become OS
+   notifications on the client (§5).
+
+## 2. Decisions
+
+| # | Decision | Why |
+|---|---|---|
+| B1 | **The catalog is the full A2UI v1.0 basic catalog** (Dan, 2026-12-26). This amends the G20 and `ui.md` §7 rule "the catalog grows only when a real surface needs a component". `Video` and `AudioPlayer` wait. | A full base set lets an owner build any surface without a catalog change each time. That is the "AI-native" aim of G20. |
+| B2 | **`Image` takes a `data:` URL only**, PNG or JPEG, with bounds on the bytes and the pixels (§3.5). moseygui fetches nothing. **Open:** URLs can come later, with `Video` and `AudioPlayer`. | A fetch lets a remote program make the local machine connect to any host. An owner that wants a web image fetches it and sends the bytes. |
+| B3 | **mosey's own named components:** `ColorPicker`, `ProgressBar`, `FileChooser` and `Notification` (Dan: "make all of them named components in the catalogue"). The renderer builds each one from existing parts. | galley's colour selection, progress, file selection and notification have no A2UI component. One named component carries one checked value. |
+| B4 | **`FileChooser` shows remote files only.** The owner fills the list for each directory. moseygui never reads a local file for it. | A remote program must never see local files (D16). |
+| B5 | **galley translates; mosey covers.** galley keeps its zenity support. The galley rewrite replaces its GJS renderer with mosey's UI components, and galley turns its own wire kinds into A2UI. mosey parses no zenity arguments. mosey's catalog must cover every galley kind (§6). mosey never depends on galley (`ui.md` §3.4). | Dan, 2026-12-26: galley "already supports zenity ... its rendering engine is going to change from using the JS engine to something that's more portable". |
+| B6 | **A `Modal` draws inside its own surface's panel**, within its frame. **Open:** a child surface with its own frame can come later. | A modal over the whole window could cover or fake another surface's frame (§13). |
+| B7 | **`Tabs` is a normal content component.** The G11 rule "No built-in tabs" goes. The desktop default stays one session in each native window. | Dan: the rule was "my personal preference around using window managers" (PaperWM). It must not stop a client of the library. |
+| B8 | **Function calls by name to a fixed local set are allowed.** Code never crosses the wire. `@checks` and `@call` name a function from the set beside the catalog. | Dan: "I don't want function calls going across the wire ... if we've got a fixed set of functions ... next to the catalogue then that's totally fine". |
+| B9 | **The function set is the full A2UI basic set:** `required`, `regex`, `length`, `numeric`, `email`, `and`, `or`, `not`, `formatString`, `formatNumber`, `formatCurrency`, `formatDate`, `pluralize` and `openUrl`. `TextField.validationRegexp` too. | It matches B1. galley's calendar needs a date format. `openUrl` follows the link policy that exists. |
+| B10 | **The format functions use `golang.org/x/text`.** Measure the growth of `moseygui` first. Tell Dan the number before it lands. `formatDate` is our own code, with English month names in v1. | AGENTS.md prefers `golang.org/x/*`. Plural rules and currencies are hard to get right by hand. |
+| B11 | **`Icon`: Material Symbols as the built-in set**, as embedded path data, with the Apache 2.0 licence file in a release. `svgPath` is supported. | No font and no new Go dependency. A native look can swap the set later. |
+| B12 | **`Text` takes a fixed Markdown subset:** bold, italic, inline code and links, with our own parser. A link follows the link policy (`internal/gui/links`). | It covers galley and most owners with no new dependency. `Text` variants give headings, and `List` gives lists. |
+| B13 | **`MaxKeyEvent` becomes 16 KiB.** A `longText` field has its own bound of 8 KiB. A one-line field keeps 1024 B. `MaxPendingInput` is derived again. | An editable `text-info` and a multi-line form field do not fit in 4 KiB. |
+| B14 | **v1 keeps one look everywhere**, direction B ("Shell"). G6 stays. Nothing may block a later native look: GNOME, Windows 11, macOS 26 or Material 3 (§4.4). | Dan: "fine for this first version ... to still just be one look and feel everywhere". |
+| B15 | **Every drawing constant becomes a theme token**, now. This includes the title bar, the white bar, the status marks and the frame. `ui.md` §7.2 is amended. | A native look needs these values most, the title bar first of all. |
+| B16 | **The trust colours go in a `trust.*` group of the same `theme.json`.** There is no second file. The parser has no check that the trust colours stay different. | A second file in the same directory with the same owner is theatre. The real boundary: the catalog, the theme and the functions are defined on the client, and a remote owner sends only data, never a colour. |
+| B17 | **Notifications: OSC 9 and OSC 777, plus the A2UI `Notification` component.** The title and body of OSC 99 show too, because tuios gives them to the same callback. OSC 99 buttons, replies and OSC 9;4 are not supported. | Dan: "whatever is supported by most other terminals we should support as well". |
+| B18 | **The same level as other terminals, with no extra rules.** There is no host prefix, no rate limit and no rule for the focus. The text is pure data: it never goes into a shell, a helper command line or markup. A click raises the window that owns the notification. A notification never takes the focus by itself. | Dan: "no extra rules ... if you click the notification ... the Galley window pops up. We need that same behaviour". The pure-data rule removes the cause of kitty's CVE-2022-41322. |
+| B19 | **Terminal notifications travel as a numbered log in the screen state**, as history does (`screen.md` §2.5). After an outage, each one arrives once, in order. `MaxNotifications` = 100, `MaxNotifyText` = 2048 B. | State sync must not lose an event that other terminals show. |
+| B20 | **A new client shows no old notifications.** It shows only the ones that come after it attaches. A resumed client shows each missed one. | 100 old notifications on each attach are noise. A notification seen on another machine must not show twice. |
+| B21 | **Any owner can ask moseygui to show a surface and give it the focus** (`moseyPresent`). A local owner with a valid activation token raises the surface. A remote owner gets "is ready" or the urgency mark. | Dan: "is ready is perfect". galley's Super+Enter needs the request. |
+| B22 | **Gio fork patch G14(13): `xdg_activation_v1`**, in one patch with two parts: activate a window with a token, and ask for attention with no token. Upstream Gio may refuse it because an agent wrote it. The fork carries it either way. | The click on a notification, Super+Enter and "is ready" all need it. |
+
+The earlier rule "moseygui never sends desktop notifications"
+(`gui-and-platforms.md` §3.1, 2026-12-05) goes. B17 to B20 replace it.
+
+## 3. The catalog
+
+### 3.1 The components
+
+The codes 1 to 8 stay. The new codes follow. "Critical" means the
+property that says what the component is for (`catalog.go`).
+
+| Code | Component | Critical | Optional |
+|---|---|---|---|
+| 9 | `Image` | `url` | `description`, `fit`, `variant` |
+| 10 | `Icon` | `name` (a name, an `svgPath` or a binding) | |
+| 11 | `Card` | `child` | |
+| 12 | `Tabs` | `tabs` | |
+| 13 | `Modal` | `trigger`, `content` | |
+| 14 | `Divider` | | `axis` |
+| 15 | `CheckBox` | `label`, `value` | `checks` |
+| 16 | `ChoicePicker` | `options`, `value` | `label`, `variant`, `displayStyle`, `filterable`, `checks` |
+| 17 | `Slider` | `value`, `max` | `min`, `steps`, `label`, `checks` |
+| 18 | `DateTimeInput` | `value` | `label`, `enableDate`, `enableTime`, `min`, `max`, `checks` |
+| 19 | `ColorPicker` | `value` (`#rrggbb`) | `label` |
+| 20 | `ProgressBar` | | `value` (0 to 1), `variant` (`determinate`, `indeterminate`) |
+| 21 | `FileChooser` | `directory`, `entries`, `action` | `value`, `mode`, `multiple` |
+| 22 | `Notification` | `title` | `body`, `action` |
+
+- Codes 23 and 24 stay free for `Video` and `AudioPlayer`.
+- `LocalOnly` stays on `Terminal` and `Surfaces` only.
+- The existing components get the A2UI properties that they lack:
+  - `Text`: the variants `h1` to `h5`. `title` and `chip` stay.
+  - `Row` and `Column`: the `justify` values `spaceAround`, `spaceEvenly`
+    and `stretch`, and `align`.
+  - `List`: `direction` and `listStyle`.
+  - `TextField`: the variants `longText` and `number`, and
+    `validationRegexp`.
+  - `Button`: `checks`.
+- An enum value is carried by its index, so a new value is only
+  appended. Where the A2UI default is not first, a new enum starts with
+  the A2UI default. An unknown value reads as the first one
+  (`versioning.md` §8.2 rule 5).
+
+### 3.2 The property kinds
+
+Literal numbers and booleans work today. These kinds are new. Each one
+has a case in `catalog.go`, `json.go`, `wire.go` and `model.go`. The code
+checks each count before it allocates memory.
+
+| Kind | Holds | Used by |
+|---|---|---|
+| `KLitNumber`, `KLitBool` | a literal, no binding | `Slider` `min`/`steps`, `DateTimeInput` `enableDate`, `ChoicePicker` `filterable` |
+| `KStringList` | a list of strings, at most `MaxItems` | `ChoicePicker.value` |
+| `KOptions` | `{label, value}` pairs, at most `MaxOptions` | `ChoicePicker.options`, `FileChooser.entries` |
+| `KTabs` | `{title, child}` pairs, 1 to `MaxTabs` | `Tabs` |
+| `KIcon` | a name index, an `svgPath` or a binding | `Icon` |
+| `KImage` | `{mime, bytes}`, decoded from a literal `data:` URL | `Image.url` |
+| `KChecks` | `{condition, message}` pairs, at most `MaxChecks` | `checks` |
+
+`childIDs` also returns the children of `Tabs`.
+
+### 3.3 Typed edits
+
+- The write counts track paths only, so `writes.go` does not change.
+  The rule "the owner's write at the path or a parent with a larger
+  number wins" applies to every type.
+- `fieldedit` learns four value types: bool, a finite number, a string
+  list that is a subset of the option values, and a colour string.
+  A text field keeps `secret.Entry`, so the wipe rule of §5.6 stays.
+- The renderer writes only values that its control can make, for
+  example a `Slider` value clamped to `min` and `max`.
+- `MaxWrites` stays at 6. It counts the paths that the owner writes,
+  not the inputs. A form that the owner writes at one path uses one
+  count.
+
+### 3.4 Functions and checks
+
+- **The table.** A Go table `Functions` sits beside `Catalog`. Each entry
+  has a name, a code, typed parameters and a return type.
+  `CatalogJSON` writes it as the `functions` map of `catalog.json`. The
+  sentence "There are no functions" in the catalog text goes.
+- **The wire.** A function travels by its code. A dynamic value gets
+  form 2, a call. An unknown form gives `ErrUnknown`, not "malformed",
+  so a later build fails soft. An `Action` can be a call to `openUrl`
+  only.
+- **The checks.** One function, `checkCall`, runs for JSON and for the
+  wire. It refuses:
+  - a name or a code that is not in the table;
+  - arguments that are not the declared set, or have the wrong type;
+  - a call deeper than `MaxCallDepth`, or with more than `MaxCallArgs`
+    arguments;
+  - more than `MaxChecks` checks on one component, or more than
+    `MaxCalls` calls in one surface;
+  - a regex pattern longer than `MaxPattern`, or one that
+    `regexp/syntax` refuses. Go's RE2 runs in linear time.
+- **The evaluation** is on the client only, in a new package
+  `internal/gui/checks`. It is pure, with no I/O. The server never
+  evaluates, so `mosey` gets no locale code. A failed check disables
+  its `Button` and shows the check's message, as A2UI says.
+- **The locale** is a host fact. `cmd/moseygui/main.go` reads it once,
+  into a typed, bounded BCP 47 tag. It goes to `view.Build` and to
+  `checks` as a parameter. `userenv` and its test list it.
+- **`openUrl`** runs only on a press, never on a change of data. It
+  goes through `internal/gui/links`.
+
+### 3.5 Images
+
+- moseygui decodes a literal `data:` URL when it checks the line. It
+  reads the dimensions from the header with `image.DecodeConfig`
+  before it decodes any pixel.
+- A binding or a call is refused for `url`, because `MaxString` is
+  4096 B.
+- `Size()` does not count image bytes, so `MaxSurface` stays 16 KiB for
+  the rest. `ImageSize()` has its own bound.
+- A surface with images can take more than one burst of the UI channel.
+  The UI channel is separate from the terminal (G20 (i)), so it does not
+  stop the terminal. The diff still applies whole, so "never half a
+  surface" (§3.5) stays true. Only the "one burst" aim is relaxed, and
+  only for surfaces with images. At 256 kbit/s, 64 KiB takes about 2 s.
+
+### 3.6 The present request
+
+- A new socket line `moseyPresent {surfaceId, token}`. `token` is
+  optional.
+- The surface gets `Present`, a count that only goes up, and a
+  `PresentToken` of printable ASCII.
+- On the wire it is a new ignorable record kind, 0x86. It is outside the
+  create record, so the create record stays canonical, and an old build
+  skips it.
+- The client acts when the count goes up. It gives the token to the
+  compositor (B21, B22).
+
+## 4. The drawing and the theme
+
+### 4.1 The components
+
+| Component | How it draws | Input |
+|---|---|---|
+| `Divider` | a line of `divider.thickness`, across the parent's axis | none |
+| `Card` | a fill with `radius.card`; `card.shape` is `filled` or `outlined`; no shadow in v1 | none |
+| `Text` | `h1` to `h5` from `typography.h1`–`h5`; `title` becomes a reference to `h4`, so it does not change; the Markdown subset as one label for each run | a link opens on a press |
+| `Row`, `Column` | `flex` gets `align` and the new `justify` values; the defaults stay | none |
+| `List` | the axis from `direction`; `list.row.shape` | a horizontal list uses Left and Right |
+| `Icon` | a path in a 24×24 box, with `clip.Path`; a cache by name and size; the eye of the obscured field becomes `visibility` | none |
+| `Image` | a cache of `op.ImageOp`, at most 16 images and 16 Mpx; the fit modes compute the rectangle | none |
+| `CheckBox` | `control.checkbox.shape`: `box` or `switch` | Space, Enter, a click |
+| `ChoicePicker` | radio or check marks; `choice.shape` selects chips; a filter field above the rows, in renderer state | as a `List`; Space toggles |
+| `Slider` | a track and a thumb | a drag; Left and Right; Shift for ×10; Home and End |
+| `DateTimeInput` | a strict typed field (`YYYY-MM-DD`, `HH:MM`), and a day grid inside the surface, not a popover | Up and Down change the part under the cursor |
+| `Tabs` | `tabs.shape`: `underline`, `pill` or `segmented`; the active tab in renderer state, by `Node.Key` | Left, Right, Home and End |
+| `Modal` | a scrim clipped to the surface's panel; the frame stays readable outside it | Esc or a click on the scrim closes it; Tab stays inside it |
+| `TextField` `number` | the one-line field; only number characters | an invalid value gets an error edge and no write |
+| `TextField` `longText` | its own multi-line buffer beside `fieldedit`; it wraps with the shaper | Enter adds a line; Ctrl+Enter goes to `mosey_keys`; Tab moves between stops |
+| `ProgressBar` | a track and a fill; the indeterminate form slides; it asks for frames only while it shows, and it stops under the driver | none |
+| `ColorPicker` | a swatch, three `Slider`s (OKLCH L, C, h) and a hex field; `titlebar/oklch.go` moves to `internal/gui/oklch` | its parts |
+| `FileChooser` | `view.Build` expands it into a path `Text`, a `List` of row buttons and a name field | a directory row sends `navigate` with its path |
+| `Notification` | draws nothing; it goes to `internal/gui/notify` (§5) | a click sends its action and raises the surface |
+
+The multi-line buffer is our own, not Gio's `widget.Editor`, because the
+driver's key injection, the key log and the wipe all use our path. v1 has
+no IME composition in a `longText` field.
+
+### 4.2 Focus and keys
+
+- The stops are `Button`, `TextField`, `CheckBox`, `Slider`,
+  `DateTimeInput`, the `Tabs` strip, `ChoicePicker`, the parts of
+  `ColorPicker`, and a `List` of buttons. The other components are not
+  stops.
+- `view` gets one key table for each kind. The driver and the real keys
+  use the same path.
+- `Row.Button` becomes `Row.Node`. `Parts` takes a `UIState`, so the
+  content of an inactive tab and of a closed modal gives no stops.
+- A value key works only while its stop has the focus (§12). A key that
+  the stop does not take goes on to the layout keys, then `mosey_keys`.
+- A press or a drag counts only if the stop's rectangle at pointer-up
+  is the same as at pointer-down (§11). Check this against the text of
+  §11 before the `Slider` commit.
+
+### 4.3 The theme
+
+- **New token types:** `number` (each token has its own range),
+  `duration` (`ms` or `s`, at most 10 s), `fontFamily` (one name, or
+  `system-ui`), and a closed enum for shapes. The enum is not in the
+  W3C Design Tokens format. `ui.md` §7.2 documents it as a subset
+  extension, as it documents the `#rrggbb` strings.
+- **The style layer.** `internal/gui/theme/styles.go` gives one resolved
+  struct for each component: colours, dimensions, numbers and enums
+  only. `render.go` reads no literal value.
+- **The constants** move into these groups:
+
+| Group | From |
+|---|---|
+| `bar.*` (text, dim text, bell flash, button circle, hover, press, padding, button box/circle/gap/inset/shape, dark lightness and chroma) | `bar.go:100-129`, `titlebar/buttons.go:126`, `titlebar/bar.go:47-48` |
+| `trust.*` (root, remote, container, local) | `titlebar/bar.go:38-41` |
+| `status.*` (size, gap, ok, error, spinner fade) | `status.go:76-82`, `status.go:172` |
+| `frame.*` (text, dim text, panel, padding, dot size/gap/alpha) | `surfaces.go:779-786`, `render.go:1007-1009` |
+| `effect.glow.*`, `state.*` (hover, selected and hover alphas) | `render.go:307-334`, `styles.go:88,104` |
+| `control.padding.*`, `chip.padding.*`, `typography.line-height` | `render.go:280`, `render.go:425-427`, `render.go:575-585` |
+| `menu.*` (edge, shadow, hover) | `links.go:247-249` |
+| `terminal.side-pad`, `history.wrap-show` | `window.go:457`, `history.go:33` |
+| `font.terminal.family`, `font.ui.family` | `font.go:22` |
+
+- Each line number is from the survey of 2026-12-26. Check each one
+  before its commit.
+- The `trust.*` mapping must match the kinds in `internal/gui/frame`.
+- **The UI face.** `r.mono` becomes `r.face(role)`, with the roles `ui`
+  and `terminal`. Both are JetBrains Mono in v1, so the look does not
+  change.
+- **The bounds.** `MaxThemeTokens` (1024) and `MaxThemeFile` (64 KiB)
+  stay. The built-in theme is about 450 tokens, which is an estimate. A
+  test keeps the built-in theme under half of each bound.
+
+### 4.4 Nothing blocks a native look
+
+| Native need | How the design covers it |
+|---|---|
+| The side and order of the title bar buttons | `titlebar.Buttons` already lays them out from the desktop setting. macOS (left) and Windows (right) are defaults, not code. |
+| The shape of the title bar buttons | `bar.button.shape` and its metrics: circles (GNOME), traffic lights (macOS), 46×32 rectangles (Windows). |
+| Pill or rounded controls | `radius.*` tokens, with a full radius. |
+| Switch or checkbox, chips or list | the `control.*.shape` enums. |
+| The OS UI font at run time | `font.ui.family = system-ui`. SF Pro and Segoe UI Variable are not bundled, because their licences forbid it. |
+| The icon set | `icon.set`, with a registry in `internal/gui/icons`. SF Symbols come from the OS on macOS only. |
+| The accent colour from the OS | `color.primary` takes a base value at load time (later), from the portal, the registry or `NSColor`. |
+| No platform branches | a component reads the `Theme`, never `GOOS`. |
+
+These needs are **not** covered, and they need a decision from Dan when a
+native look starts:
+
+- **Materials** (Mica, Liquid Glass, blur) need a transparent window and
+  an OS backdrop. `ui.md` §7.2 says that moseygui does not make its
+  windows transparent.
+- **Light and dark from the OS** need paired token sets and the
+  `color-scheme` portal key.
+- **Shadows and motion** are tokens only after this work. Their drawing
+  code comes with the first native look.
+
+The design values of each native look are in §9. Most of them are not
+confirmed yet.
+
+## 5. Notifications
+
+### 5.1 The terminal path
+
+- **The emulator.** tuios already parses OSC 9 and OSC 777 and calls
+  `Callbacks.Notify(title, body)`. `internal/emu/tuios.go` adds the
+  callback beside `ClipboardSet`. The callback:
+  - drops a body that starts with `<digits>;` (a ConEmu form);
+  - removes C0, C1 and DEL;
+  - cuts the title and the body together to `MaxNotifyText` at a UTF-8
+    boundary, the title first;
+  - drops a notification with no title and no body;
+  - appends to `Notifications {Next, Items}`, and keeps the newest
+    `MaxNotifications`;
+  - counts a drop in `Stats`, as `ClipboardDropped` does.
+- **The wire.** A new optional property `NOTIFY` (0xEC), in the same form
+  as history: `varint first`, `varint n`, then `n` items of `str title`,
+  `str body`, then a tail.
+  - The diff carries the items from the acknowledged `Next` on.
+  - A `first` below the receiver's `Next` is an error.
+  - The decode checks every count and string before it changes state.
+  - An older client skips 0xEC and counts it against `MaxUnknownProps`.
+  - It is an addition to the current protocol number.
+- **proto** keeps its own numbering, as for `Bell` (§7.2). A `Next` that
+  goes back inside one generation is a violation.
+- `screen.md` §4.5 lists OSC 9 and OSC 777 as "never passed through".
+  That line goes.
+
+### 5.2 The client
+
+- A new package `internal/gui/notify`:
+  - `notify.go`: the portable types, and the number of the last
+    notification shown, as `printed` is for history (§8.7).
+  - `notify_linux.go`: `org.freedesktop.portal.Notification` through
+    the existing `godbus` code. `sessionBus` moves from
+    `cmd/moseygui/settings_linux.go` into `internal/gui/desktop`, so both
+    use it.
+  - `notify_darwin.go`: `UNUserNotificationCenter`. It needs a signed
+    app bundle.
+  - `notify_other.go`: `errors.ErrUnsupported`. Windows uses it until
+    the Windows GUI starts.
+- The text goes only as API strings. The portal's `body` is plain text,
+  and `body-markup` is not used.
+- A failure is logged. The bell flash still shows.
+- **The click.** The portal's `ActionInvoked` carries an activation token
+  in `platform-data`. moseygui keeps a map from the notification to its
+  window, and it activates that window with the token (B22).
+- **The A2UI `Notification`.** The renderer sends it when the surface
+  first shows, and again when its title or body changes, with the same
+  ID. A click sends the component's action to the owner and raises the
+  surface. When the owner deletes the surface, the notification goes. The
+  renderer gets states, not messages, so it keeps a set of what it sent.
+
+## 6. galley coverage
+
+Each galley wire kind (`galley/wire/wire.go`) and the components that
+carry it. The galley rewrite does the translation (B5).
+
+| galley kind | Components |
+|---|---|
+| question, info, warning, error | `Column`, `Icon`, `Text`, `Button` |
+| entry (with a combo) | `TextField`, `ChoicePicker` |
+| password (with `--username`) | `TextField`, `TextField` `obscured` |
+| list, checklist, radiolist, multiple | `List`, `ChoicePicker`, `CheckBox` |
+| list `--imagelist` | `List`, `Image` |
+| list `--editable` | `List`, `TextField` |
+| forms | `TextField` (all variants), `DateTimeInput`, `ChoicePicker`, `List` |
+| calendar | `DateTimeInput` (`formatDate` for `--date-format`) |
+| scale (`--print-partial`) | `Slider` (the owner reads the value from the data model) |
+| color-selection | `ColorPicker` |
+| file-selection | `FileChooser` (the files of the host that asked) |
+| progress (stdin lines) | `ProgressBar`, `Text` (the owner sends `updateDataModel`) |
+| text-info (`--editable`, `--checkbox`) | `Text` or `TextField` `longText`, `CheckBox` |
+| notification | `Notification` |
+| about | `Column`, `Image`, `Text`, `Button` |
+| approval (diff, table, level, always) | `Column`, `Text` (inline code for the diff), `List`, `Card`, `Button` |
+
+- galley's markup (Pango) maps to the Markdown subset of B12. galley
+  does that mapping.
+- Super+Enter uses the present request (§3.6). Today's galley gets an
+  activation token for its own GTK window. How it gets the token is not
+  confirmed. Check it before the present commit.
+
+## 7. The bounds
+
+New and changed bounds. Each one goes into `ui.md` §15 or `screen.md` §3
+with its source.
+
+| Bound | Value | Source |
+|---|---|---|
+| `MaxNotifications` | 100 | [D: Dan, 2026-12-26] |
+| `MaxNotifyText` | 2048 B, title and body together | [kitty OSC 99 specification] |
+| `MaxKeyEvent` | 16 KiB (was 4096 B) | [D: Dan, 2026-12-26, B13] |
+| `MaxLongText` | 8 KiB | [D: Dan, 2026-12-26, B13] |
+| `MaxPendingInput` | derived again from `MaxKeyEvent` | [derived] |
+| `MaxUILine` | 262,144 B (was 131,072 B) | [derived: 64 KiB of image as base64, plus the worst case of the rest] |
+| `MaxImageBytes` | 49,152 B decoded, for each image | [choice] |
+| `MaxSurfaceImageBytes` | 65,536 B for each surface | [choice] |
+| `MaxImages` | 4 for each surface | [choice] |
+| `MaxImagePixels` | 1,048,576 | [choice] |
+| `MaxOptions` | 256 | [choice: under `MaxItems`] |
+| `MaxTabs` | 32 | [choice] |
+| `MaxSVGPath` | 2048 B, 512 segments | [choice] |
+| `MaxCallDepth` | 4 | [choice] |
+| `MaxCallArgs` | 8 | [choice] |
+| `MaxChecks` | 8 for each component | [choice] |
+| `MaxCalls` | 128 for each surface | [choice] |
+| `MaxPattern` | 256 B | [choice] |
+| `MaxLocale` | 35 B | [BCP 47] |
+| `MaxProperty` | grows to hold the largest `NOTIFY` | [derived] |
+| `MaxUIDiff` and the §15 memory total | derived again | [derived, then measured] |
+
+After the components land, measure again with
+`MOSEY_MEASURE_UI=1 go test -run TestMeasureTheModelFactor -v ./internal/ui/a2ui`.
+Add rows for 512 `CheckBox`es, a `ChoicePicker` with 256 options, 32
+tabs, a deep call tree and a surface with images. Restate F and the
+totals of §15.
+
+## 8. The work
+
+Spec first. Each commit is small and passes `mise run check`. Each one
+changes its own section of the spec. Each new parser has a fuzz target,
+run for a few minutes before it lands, with the time and the exec count
+in the commit message.
+
+### 8.1 Stage 0: the specs
+
+1. This plan.
+2. `ui.md` §7 and G20: the catalog-growth rule. G11: the tabs rule goes.
+   `gui-and-platforms.md` §3.1: the notification rule goes.
+
+### 8.2 Stage 1: the theme (no change to the look)
+
+These commits do not depend on the catalog work.
+
+1. `theme`: the types `number`, `duration`, `fontFamily` and the shape
+   enum, with round-trip tests and fuzz seeds.
+2. `theme`: split `builtin.go` into palette and Shell files. A test
+   holds the token count and the file size.
+3. `theme`, `moseygui`: effects and states into tokens. A test shows
+   that the resolved values do not change.
+4. `theme`, `titlebar`, `moseygui`: the bar, the window buttons and the
+   status marks.
+5. `theme`, `moseygui`: the menu and the terminal.
+6. `theme`, `moseygui`: the frame and `trust.*`, with `ui.md` §7.2 and
+   §13.
+7. `moseygui`: `r.face(role)` and `font.ui.family`.
+8. `view`: `Row.Node`, `UIState` and the key table. A refactor with no
+   change of behaviour.
+
+### 8.3 Stage 2: the catalog plumbing
+
+1. The new property kinds and `childIDs`, with tests and fuzz seeds.
+2. Typed edits in `fieldedit`. `MaxKeyEvent`, `MaxLongText` and
+   `MaxPendingInput`, with `ssp.md` §10.1.
+3. The function table, the call form, `checkCall` and `FuzzCheckCall`.
+   The `functions` map in `catalog.json`.
+
+### 8.4 Stage 3: the components
+
+One commit for each line. Each commit holds the catalog entry, the
+`view` node, the drawing, the keys, the fields in `driver/tree.go` and
+the tests.
+
+1. `Divider` and `Card`.
+2. `Text` `h1`–`h5`, then the Markdown subset with its parser and fuzz
+   target.
+3. `Row` and `Column` `align` and `justify`; `List` `direction` and
+   `listStyle`.
+4. `internal/gui/icons` with Material Symbols and the `svgPath` parser,
+   then `Icon` and the eye.
+5. `Image`, the image bounds, `MaxUILine` and the bursts.
+6. `CheckBox`.
+7. `Slider`.
+8. `ChoicePicker`.
+9. `Tabs`.
+10. `Modal`.
+11. `TextField` `number`, then `longText`.
+12. `DateTimeInput`.
+13. `ProgressBar`.
+14. `internal/gui/oklch`, then `ColorPicker`.
+15. `FileChooser`.
+16. `checks` on the components, `internal/gui/checks` and the locale.
+17. The format functions with `x/text`. Measure the binary first and
+    tell Dan the number (B10).
+18. `openUrl` as an action.
+19. A gui-smoke fixture with every component. The driver tree JSON is
+    the golden file, not pixels.
+
+### 8.5 Stage 4: notifications and present
+
+1. `internal/screen`: `Notifications`, `NOTIFY` and its fuzz target.
+2. `internal/emu`: the `Notify` callback, with its fuzz target.
+3. proto: the numbering, the violations, and netsim tests:
+   - `TestNotificationsDuringAnOutageArriveOnceInOrder`
+   - `TestAFloodWithNobodyListeningKeepsTheNewest100`
+   - `TestANewClientShowsNoOldNotifications`
+   - `TestAnOldClientSkipsTheNotifyProperty`
+4. `internal/gui/notify`: the portable core and a fake notifier.
+5. `notify_linux.go` with the portal. A test with a fake bus shows that
+   text with `'`, `\n`, `\x1b`, `<b>` and `%s` stays plain data.
+6. The Gio fork: G14(13) (B22).
+7. The click: the token and the window map.
+8. `moseyPresent`, record 0x86 and the client's activation.
+9. The `Notification` component.
+10. `notify_darwin.go`, on dan-mac.
+
+### 8.6 Stage 5: measure
+
+1. `TestMeasureTheModelFactor`, the burst test and the §15 totals.
+
+## 9. The native looks: research
+
+From the research of 2026-12-26. Values marked [V] come from a source
+that we read. The other values come from the knowledge of the research
+agent. They are not confirmed. Check each one before a native look uses
+it.
+
+| | Material 3 (dark) | GNOME (libadwaita) | Windows 11 (Fluent 2) | macOS 26 |
+|---|---|---|---|---|
+| Window background | `#141218` | `#222226` [V] | `#202020` | about `#1E1E1E` |
+| Header or bar | top app bar, 64 high | `#2e2e32` [V] | caption 32 high | traffic lights on the left |
+| Control radius | full (pill) for buttons | 6 | 4 [V] | capsule at large sizes |
+| Overlay radius | 28 (dialog) | 12 | 8 [V] | about 10–12 |
+| Control height | 40 | 34 | 32 | 22 (regular) |
+| UI font | Roboto (Apache 2.0) | Adwaita Sans (OFL) [V] | Segoe UI Variable (not bundled) | SF Pro (not bundled) [V] |
+| Icons | Material Symbols (Apache 2.0) | Adwaita symbolic | Fluent System Icons (MIT) | SF Symbols (Apple only) |
+| Accent from the OS | none | portal `accent-color` | `UISettings` | `controlAccentColor` |
+| Material | none | none: plain shadows [V] | Mica, Acrylic [V] | Liquid Glass, vibrancy |
+
+- GNOME is the easiest look: the title bar already follows it.
+  Windows 11 is next. macOS is last, because Liquid Glass needs blur.
+- Sources:
+  - https://raw.githubusercontent.com/GNOME/libadwaita/main/src/stylesheet/_colors.scss
+  - https://learn.microsoft.com/en-us/windows/apps/design/style/rounded-corner
+  - https://learn.microsoft.com/en-us/windows/apps/design/signature-experiences/materials
+  - https://developer.apple.com/fonts/
+
+## 10. Risks and unknowns
+
+- **Images and bursts.** A surface with images no longer goes in one
+  burst. The §15 memory total grows by about 72 MiB.
+- **Old builds.** Dyn form 2 and the `@call` action make an old build
+  refuse the surface. This is accepted: there are no users, and
+  additions go into the current protocol number.
+- **`x/text`** may be large. Measure first (B10).
+- **The Gio patch** may not go upstream (B22).
+- **The activation token** of a galley that runs on another host than
+  moseygui has no use. Such a galley gets "is ready" (B21).
+- **macOS notifications** need a signed app bundle. What bundle dan-mac
+  uses is not confirmed.
+- **The token count** of the built-in theme (about 450) is an estimate.
+  Stage 1 commit 2 tests it.
+- **A notification from state.** The renderer gets states, so it needs
+  a set of the notifications that it sent.
+- **A user's theme** can now change the trust colours. B16 accepts this.
