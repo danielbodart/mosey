@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/danielbodart/mosey/internal/screen"
 )
@@ -66,7 +67,9 @@ type TextStyle struct {
 
 // known is each token that moseygui draws with, its type, and where it
 // goes in a Theme. A file can hold other tokens, for its references, but
-// it cannot give one of these another type.
+// it cannot give one of these another type. A Number token has its own
+// range, and a Shape token its own closed set of names, which build
+// holds the resolved value to (knownToken.admit).
 var known = func() []knownToken {
 	k := []knownToken{
 		col("terminal.foreground", func(t *Theme) *color.NRGBA { return &t.Foreground }),
@@ -113,18 +116,58 @@ type knownToken struct {
 	typ  Type
 	set  func(*Theme, any)
 	get  func(*Theme) any
+	// lo and hi are a Number's range; shapes are a Shape's names.
+	lo, hi float64
+	shapes []string
+}
+
+// admit refuses a value of the right type that is outside the token's
+// range or set. The parser cannot hold a value to them, since it reads
+// a file's tokens before it knows which token names which.
+func (k knownToken) admit(v any) error {
+	switch k.typ {
+	case Number:
+		if f := v.(float64); f < k.lo || f > k.hi {
+			return refuse("%s is %g, not a number from %g to %g", k.path, f, k.lo, k.hi)
+		}
+	case Shape:
+		if s := v.(string); !slices.Contains(k.shapes, s) {
+			return refuse("%s is %q, not one of %s", k.path, s, strings.Join(k.shapes, ", "))
+		}
+	}
+	return nil
 }
 
 func col(p string, f func(*Theme) *color.NRGBA) knownToken {
-	return knownToken{p, Color, func(t *Theme, v any) { *f(t) = v.(color.NRGBA) }, func(t *Theme) any { return *f(t) }}
+	return knownToken{path: p, typ: Color, set: func(t *Theme, v any) { *f(t) = v.(color.NRGBA) }, get: func(t *Theme) any { return *f(t) }}
 }
 
 func dim(p string, f func(*Theme) *float64) knownToken {
-	return knownToken{p, Dimension, func(t *Theme, v any) { *f(t) = v.(float64) }, func(t *Theme) any { return *f(t) }}
+	return knownToken{path: p, typ: Dimension, set: func(t *Theme, v any) { *f(t) = v.(float64) }, get: func(t *Theme) any { return *f(t) }}
 }
 
 func wgt(p string, f func(*Theme) *int) knownToken {
-	return knownToken{p, FontWeight, func(t *Theme, v any) { *f(t) = v.(int) }, func(t *Theme) any { return *f(t) }}
+	return knownToken{path: p, typ: FontWeight, set: func(t *Theme, v any) { *f(t) = v.(int) }, get: func(t *Theme) any { return *f(t) }}
+}
+
+// num is a Number token in [lo, hi].
+func num(p string, lo, hi float64, f func(*Theme) *float64) knownToken {
+	return knownToken{path: p, typ: Number, lo: lo, hi: hi,
+		set: func(t *Theme, v any) { *f(t) = v.(float64) }, get: func(t *Theme) any { return *f(t) }}
+}
+
+func dur(p string, f func(*Theme) *time.Duration) knownToken {
+	return knownToken{path: p, typ: Duration, set: func(t *Theme, v any) { *f(t) = v.(time.Duration) }, get: func(t *Theme) any { return *f(t) }}
+}
+
+func family(p string, f func(*Theme) *string) knownToken {
+	return knownToken{path: p, typ: FontFamily, set: func(t *Theme, v any) { *f(t) = v.(string) }, get: func(t *Theme) any { return *f(t) }}
+}
+
+// shape is a Shape token that takes one of names.
+func shape(p string, names []string, f func(*Theme) *string) knownToken {
+	return knownToken{path: p, typ: Shape, shapes: names,
+		set: func(t *Theme, v any) { *f(t) = v.(string) }, get: func(t *Theme) any { return *f(t) }}
 }
 
 // builtinTheme is the built-in theme, resolved once.
@@ -226,6 +269,9 @@ func build(all Tokens) (*Theme, error) {
 		if v.Type != k.typ {
 			return nil, refuse("%s is a %v, not a %v", k.path, v.Type, k.typ)
 		}
+		if err := k.admit(v.Value); err != nil {
+			return nil, err
+		}
 		k.set(t, v.Value)
 	}
 	cube(&t.Palette)
@@ -306,22 +352,32 @@ func (t *Theme) AppendJSON(b []byte) []byte {
 			}
 			g = next
 		}
-		var v any
-		switch x := k.get(t).(type) {
-		case color.NRGBA:
-			v = fmt.Sprintf("#%02x%02x%02x%02x", x.R, x.G, x.B, x.A)
-		case float64:
-			v = map[string]any{"value": x, "unit": "px"}
-		case int:
-			v = x
-		}
-		g[names[len(names)-1]] = map[string]any{"$type": k.typ.String(), "$value": v}
+		g[names[len(names)-1]] = map[string]any{"$type": k.typ.String(), "$value": jsonValue(k.typ, k.get(t))}
 	}
 	out, err := json.MarshalIndent(root, "", "  ")
 	if err != nil {
 		panic("encoding a theme: " + err.Error())
 	}
 	return append(append(b, out...), '\n')
+}
+
+// jsonValue is v, a value of type typ, as AppendJSON writes it: a form
+// that readValue reads back to v.
+func jsonValue(typ Type, v any) any {
+	switch typ {
+	case Color:
+		x := v.(color.NRGBA)
+		return fmt.Sprintf("#%02x%02x%02x%02x", x.R, x.G, x.B, x.A)
+	case Dimension:
+		return map[string]any{"value": v.(float64), "unit": "px"}
+	case Duration:
+		// In ms: a duration is at most MaxDuration, so the float holds
+		// it to well under a nanosecond, and readDuration rounds back
+		// to the same one.
+		return map[string]any{"value": float64(v.(time.Duration)) / float64(time.Millisecond), "unit": "ms"}
+	}
+	// A weight, a number, a family and a shape are JSON scalars.
+	return v
 }
 
 // Resolve is the colour a pixel gets for c, with def for DefaultColor.

@@ -1695,9 +1695,10 @@ variant `primary` uses the button's primary tokens. The map:
   - A group or a token has only `$type` and `$description`, and a token
     its `$value`. `$ref`, `$extends`, `$extensions`, `$deprecated` and
     every other `$` member are another part, and are refused.
-  - The types are `color`, `dimension` and `fontWeight`: the types of
-    the built-in tokens. Another type is refused [D: Claude,
-    2026-12-13, Dan's standing call: moseygui draws only with these].
+  - The types are `color`, `dimension`, `fontWeight`, `number`,
+    `duration`, `fontFamily` and `shape`. Another type is refused [D:
+    Claude, 2026-12-13, Dan's standing call: moseygui draws only with
+    these].
   - A colour is sRGB only: the object `{colorSpace: "srgb",
     components, alpha, hex}` of the format, or the string `"#rrggbb"`
     or `"#rrggbbaa"` of its earlier drafts. A dimension is `{value,
@@ -1709,6 +1710,20 @@ variant `primary` uses the button's primary tokens. The map:
     display scale: a larger font size draws at that size [D: Claude,
     2026-12-13, Dan's standing call: Gio's shaper panics at 1024 px,
     and the scale is not known when the file is read].
+  - A `number` is a JSON number. Each token of the map that is a
+    `number` has its own range. A value outside it is refused.
+  - A `duration` is `{value, unit}` with the unit `ms` or `s`, or the
+    string `"150ms"` or `"0.15s"`. It is from 0 to `MaxThemeDuration`.
+  - A `fontFamily` is one name as a string. A list of names is refused,
+    because moseygui has its own fallback. The name `system-ui` is the
+    UI font of the OS. A name is printable ASCII, with no space at
+    either end, and at most `MaxThemeFamily` long.
+  - A `shape` is moseygui's own type. It is not in the format: it is a
+    subset extension, as the `"#rrggbb"` strings are [D: Dan,
+    2026-12-26, B15: every drawing value is a token, and a native look
+    changes the shape of a control]. Its value is one name of `a`–`z`,
+    `0`–`9` and `-`. Each token of the map that is a `shape` has its
+    own closed set of names. A name outside the set is refused.
   - A reference is the whole `$value`, `"{group.token}"`. A token that
     names another token takes its type. If the token has a type too,
     the two types must be the same.
@@ -2600,6 +2615,8 @@ values that it cites.
 | `MaxThemeDepth` | 16 nested groups, so a token's path and a reference have at most 17 names | gui/theme | [choice: the deepest built-in token is in 2 groups] §7.2 |
 | `MaxThemeName` | 64 B: a token or group name | gui/theme | [choice] §7.2 |
 | `MaxDimension` | 1024 px | gui/theme | [choice: larger than any font size or pad that fits a window] §7.2 |
+| `MaxThemeDuration` | 10 s: the longest `duration` (`theme.MaxDuration`) | gui/theme | [choice: a theme's durations are flashes, fades and messages that a person waits for] §7.2 |
+| `MaxThemeFamily` | 64 B: a `fontFamily` name (`theme.MaxFamily`) | gui/theme | [choice: the longest name of a common font family is under 40 B] §7.2 |
 | `MaxTextPx` | 1000 px: the largest text that moseygui draws | gui/theme | [M: Gio's shaper keeps a glyph's size in 16 bits of 26.6 fixed point and panics at 1024 px] §7.2 |
 | `MaxWeight` | 1000 | gui/view | [choice: a weight is a share, so a larger one only crowds out the others] §7.3 |
 | the presses that wait | 64 | moseygui | [choice: far more than a user clicks while the server acknowledges] §7.3 |

@@ -10,6 +10,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // The bounds of a theme file (ui.md §7.2, §15). The file is the user's
@@ -33,6 +34,13 @@ const (
 	// MaxDimension is the largest dimension, in px [choice: larger than
 	// any font size or pad that fits a window].
 	MaxDimension = 1024
+	// MaxDuration is the longest duration [choice: a theme's durations
+	// are flashes, fades and messages that a person waits for; 10 s is
+	// longer than any of them].
+	MaxDuration = 10 * time.Second
+	// MaxFamily is the longest font family name, in bytes [choice: the
+	// longest name of a common font family is under 40 bytes].
+	MaxFamily = 64
 	// remPx is the size of 1rem in px: the CSS default, which the
 	// Design Tokens format takes [DTCG 2025.10, dimension].
 	remPx = 16
@@ -40,8 +48,12 @@ const (
 
 // Type is the type of a token: the subset of the Design Tokens types
 // that moseygui draws with [D: Claude, 2026-12-13, Dan's standing call:
-// only the types that a built-in token has; another type is another part
-// of the format, which ui.md §7.2 refuses].
+// only the types that moseygui draws with; another type is another part
+// of the format, which ui.md §7.2 refuses]. Shape is not a type of the
+// format: it is moseygui's own, a subset extension as the "#rrggbb"
+// strings are (ui.md §7.2), because every drawing value is a token
+// (B15), and a native look changes the shape of a control, not only its
+// sizes (plans/base-catalog-and-themes.md §4.4).
 type Type uint8
 
 const (
@@ -53,9 +65,23 @@ const (
 	Dimension
 	// FontWeight is a weight from 1 to 1000, as CSS has it.
 	FontWeight
+	// Number is a plain number, such as an alpha or a factor. Each token
+	// that moseygui draws with declares its own range (knownToken).
+	Number
+	// Duration is a time from 0 to MaxDuration.
+	Duration
+	// FontFamily is one family name, or "system-ui" for the OS's UI
+	// font.
+	FontFamily
+	// Shape is one name from a closed set: each token that moseygui
+	// draws with lists its own (knownToken).
+	Shape
 )
 
-var typeNames = map[string]Type{"color": Color, "dimension": Dimension, "fontWeight": FontWeight}
+var typeNames = map[string]Type{
+	"color": Color, "dimension": Dimension, "fontWeight": FontWeight,
+	"number": Number, "duration": Duration, "fontFamily": FontFamily, "shape": Shape,
+}
 
 func (t Type) String() string {
 	for n, v := range typeNames {
@@ -74,7 +100,9 @@ type Token struct {
 	Type Type
 	// Ref is the path that the token names, or "" for a value.
 	Ref string
-	// Value is a color.NRGBA, a float64 (px) or an int (weight), by Type.
+	// Value is, by Type, a color.NRGBA, a float64 (px for a Dimension),
+	// an int (a FontWeight), a time.Duration, or a string (a FontFamily
+	// or a Shape).
 	Value any
 }
 
@@ -364,6 +392,14 @@ func readValue(n jnode, t Type) (any, error) {
 		return readDimension(n)
 	case FontWeight:
 		return readWeight(n)
+	case Number:
+		return number(n, -math.MaxFloat64, math.MaxFloat64)
+	case Duration:
+		return readDuration(n)
+	case FontFamily:
+		return readFamily(n)
+	case Shape:
+		return readShape(n)
 	}
 	return nil, refuse("no type")
 }
@@ -443,32 +479,73 @@ func parseHex(s string) (color.NRGBA, error) {
 	return color.NRGBA{R: uint8(v >> 24), G: uint8(v >> 16), B: uint8(v >> 8), A: uint8(v)}, nil
 }
 
+// unit is one unit of a measure (readMeasure): its name and how many
+// of the measure's base unit it is.
+type unit struct {
+	name  string
+	scale float64
+}
+
+// The units of a dimension (base px) and of a duration (base ms). A
+// string is read by its suffix in this order, so "ms" comes before "s".
+var (
+	dimensionUnits = []unit{{"px", 1}, {"rem", remPx}}
+	durationUnits  = []unit{{"ms", 1}, {"s", 1000}}
+)
+
 // readDimension reads a dimension in px: the object form, {value, unit}
 // with the unit "px" or "rem" [DTCG 2025.10, dimension], or the earlier
 // drafts' string, "14px" or "0.875rem" [D: as readColor].
 func readDimension(n jnode) (float64, error) {
+	return readMeasure(n, dimensionUnits, MaxDimension, "dimension")
+}
+
+// readDuration reads a duration: the object form, {value, unit} with
+// the unit "ms" or "s" [DTCG 2025.10, duration], or the string "150ms"
+// or "0.15s" of the earlier drafts [D: as readColor]. It is at most
+// MaxDuration.
+func readDuration(n jnode) (time.Duration, error) {
+	ms, err := readMeasure(n, durationUnits, float64(MaxDuration/time.Millisecond), "duration")
+	if err != nil {
+		return 0, err
+	}
+	// ms is at most 10,000, so the product fits an int64 with room.
+	return time.Duration(math.Round(ms * float64(time.Millisecond))), nil
+}
+
+// readMeasure reads a number with a unit from units, as a number of the
+// base unit from 0 to most: the object {value, unit}, or a string of a
+// JSON number and the unit. The value is held to most before it is
+// scaled, and the result after.
+func readMeasure(n jnode, units []unit, most float64, what string) (float64, error) {
 	var (
-		v    float64
-		unit string
-		err  error
+		v     float64
+		scale float64
+		err   error
 	)
+	unitOf := func(s string) (float64, bool) {
+		for _, u := range units {
+			if u.name == s {
+				return u.scale, true
+			}
+		}
+		return 0, false
+	}
 	if s, ok := n.scalar.(string); ok {
-		num, u, found := strings.Cut(s, "px")
-		unit = "px"
-		if !found || u != "" {
-			num, u, found = strings.Cut(s, "rem")
-			unit = "rem"
-			if !found || u != "" {
-				return 0, refuse("%q is not a number of px or rem", s)
+		num := ""
+		for _, u := range units {
+			if strings.HasSuffix(s, u.name) {
+				num, scale = strings.TrimSuffix(s, u.name), u.scale
+				break
 			}
 		}
 		// Only a JSON number before the unit: strconv alone would also
 		// take "Inf", "+1" and hex.
 		var f float64
-		if err := json.Unmarshal([]byte(num), &f); err != nil {
-			return 0, refuse("%q is not a number of px or rem", s)
+		if scale == 0 || json.Unmarshal([]byte(num), &f) != nil {
+			return 0, refuse("%q is not a %s with a unit", s, what)
 		}
-		if v, err = number(jnode{scalar: json.Number(num)}, 0, MaxDimension); err != nil {
+		if v, err = number(jnode{scalar: json.Number(num)}, 0, most); err != nil {
 			return 0, err
 		}
 	} else if n.isObj {
@@ -476,33 +553,85 @@ func readDimension(n jnode) (float64, error) {
 		for _, m := range n.obj {
 			switch m.name {
 			case "value":
-				if v, err = number(m.val, 0, MaxDimension); err != nil {
+				if v, err = number(m.val, 0, most); err != nil {
 					return 0, err
 				}
 				hasV = true
 			case "unit":
-				s, ok := m.val.scalar.(string)
-				if !ok || (s != "px" && s != "rem") {
-					return 0, refuse("a unit that is not \"px\" or \"rem\"")
+				s, _ := m.val.scalar.(string)
+				sc, ok := unitOf(s)
+				if !ok || m.val.isObj || m.val.isArr {
+					return 0, refuse("a %s unit that is not one of %s", what, unitNames(units))
 				}
-				unit = s
+				scale = sc
 			default:
-				return 0, refuse("a dimension has the member %q", m.name)
+				return 0, refuse("a %s has the member %q", what, m.name)
 			}
 		}
-		if !hasV || unit == "" {
-			return 0, refuse("a dimension object needs value and unit")
+		if !hasV || scale == 0 {
+			return 0, refuse("a %s object needs value and unit", what)
 		}
 	} else {
-		return 0, refuse("a dimension is not a string or an object")
+		return 0, refuse("a %s is not a string or an object", what)
 	}
-	if unit == "rem" {
-		v *= remPx
-	}
-	if v > MaxDimension {
-		return 0, refuse("%g px is over %d", v, MaxDimension)
+	v *= scale
+	if v > most {
+		return 0, refuse("the %s %g is over %g", what, v, most)
 	}
 	return v, nil
+}
+
+func unitNames(units []unit) string {
+	s := make([]string, len(units))
+	for i, u := range units {
+		s[i] = strconv.Quote(u.name)
+	}
+	return strings.Join(s, ", ")
+}
+
+// readFamily reads a font family: one name, as a string. The format
+// also takes a list of names, a fallback stack, which the subset
+// refuses: moseygui has its own fallback (Gio's), so a list says nothing
+// more. "system-ui" is CSS's name for the OS's UI font, and needs no
+// rule here. A name is printable ASCII with no space at either end [D:
+// Claude, 2026-12-26: every family that moseygui ships or that the OS
+// names for its UI has an ASCII name; the white bar can show it].
+func readFamily(n jnode) (string, error) {
+	s, ok := n.scalar.(string)
+	if !ok || n.isObj || n.isArr {
+		return "", refuse("a font family is not one name as a string")
+	}
+	if s == "" || len(s) > MaxFamily {
+		return "", refuse("a font family of %d bytes, not 1 to %d", len(s), MaxFamily)
+	}
+	if s[0] == ' ' || s[len(s)-1] == ' ' {
+		return "", refuse("the font family %q has a space at an end", s)
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x20 || s[i] >= 0x7f {
+			return "", refuse("the font family %q has a byte that is not printable ASCII", s)
+		}
+	}
+	return s, nil
+}
+
+// readShape reads a shape: one name, as a string, of lower-case ASCII
+// letters, digits and '-', as CSS keywords are. Which names a token
+// takes is the token's own closed set, which build holds it to.
+func readShape(n jnode) (string, error) {
+	s, ok := n.scalar.(string)
+	if !ok || n.isObj || n.isArr {
+		return "", refuse("a shape is not a name as a string")
+	}
+	if s == "" || len(s) > MaxName {
+		return "", refuse("a shape of %d bytes, not 1 to %d", len(s), MaxName)
+	}
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+			return "", refuse("the shape %q has a byte that is not a-z, 0-9 or '-'", s)
+		}
+	}
+	return s, nil
 }
 
 // weightNames are the format's names of weights [DTCG 2025.10,

@@ -2,6 +2,7 @@ package theme
 
 import (
 	"bytes"
+	"encoding/json"
 	"testing"
 )
 
@@ -9,9 +10,10 @@ import (
 // invariants. Parse does not change its input. A refused file gives no
 // theme; Parse keeps no state, so nothing else can change. An accepted
 // file gives a theme whose JSON reads back to the same theme, and to the
-// same bytes on a second round. Each token that moseygui draws with and
-// that the file gives as a value draws as that value: no reference or
-// built-in token wins over it.
+// same bytes on a second round. Each token of the file with a value, of
+// any type, is written in a form that reads back as that value. Each
+// token that moseygui draws with and that the file gives as a value
+// draws as that value: no reference or built-in token wins over it.
 func FuzzParse(f *testing.F) {
 	f.Add(Builtin().AppendJSON(nil))
 	f.Add([]byte(`{"color":{"$type":"color","primary":{"$value":"{color.a}"},"a":{"$value":"{color.primary}"}}}`))
@@ -22,6 +24,9 @@ func FuzzParse(f *testing.F) {
 	f.Add([]byte(`{"spacing":{"pad":{"x":{"$type":"dimension","$value":"1px"}}}}`))
 	f.Add([]byte(`{"color":{"$type":"color","focus":{"$value":"#ffb95c"},"outline-variant":{"$value":"{color.focus}"}},"shell":{"mint":{"$type":"color","$value":"#000000"}}}`))
 	f.Add([]byte(`{"radius":{"$type":"dimension","window":{"$value":"0px"},"row":{"$value":"{size.row}"}},"border":{"focus":{"$type":"dimension","$value":"0.25rem"}},"size":{"row":{"$type":"dimension","$value":"{spacing.gap}"}}}`))
+	f.Add([]byte(`{"x":{"$type":"number","$value":0.18},"y":{"$type":"duration","$value":{"value":150,"unit":"ms"}},"z":{"$type":"duration","$value":"0.5s"}}`))
+	f.Add([]byte(`{"font":{"$type":"fontFamily","ui":{"$value":"system-ui"},"terminal":{"$value":"JetBrains Mono"}},"bar":{"button":{"shape":{"$type":"shape","$value":"circle"}}}}`))
+	f.Add([]byte(`{"a":{"$type":"number","$value":-1e308},"b":{"$type":"number","$value":"{a}"},"c":{"$type":"duration","$value":"10s"},"d":{"$type":"shape","$value":"{bar.button.shape}"}}`))
 	f.Fuzz(func(t *testing.T, file []byte) {
 		in := bytes.Clone(file)
 		th, err := Parse(bytes.NewReader(file))
@@ -48,6 +53,19 @@ func FuzzParse(f *testing.F) {
 		toks, err := ParseTokens(bytes.NewReader(file))
 		if err != nil {
 			t.Fatalf("Parse accepts a file whose tokens are refused: %v", err)
+		}
+		for p, tok := range toks {
+			if tok.Ref != "" {
+				continue
+			}
+			v, err := json.Marshal(jsonValue(tok.Type, tok.Value))
+			if err != nil {
+				t.Fatalf("%s: writing %v: %v", p, tok.Value, err)
+			}
+			back, err := ParseTokens(bytes.NewReader([]byte(`{"x":{"$type":"` + tok.Type.String() + `","$value":` + string(v) + `}}`)))
+			if err != nil || back["x"].Value != tok.Value {
+				t.Fatalf("%s is %v, written as %s, and reads back as %v (%v)", p, tok.Value, v, back["x"].Value, err)
+			}
 		}
 		for _, k := range known {
 			if tok, ok := toks[k.path]; ok && tok.Ref == "" && k.get(th) != tok.Value {

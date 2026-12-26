@@ -218,7 +218,7 @@ func TestEachBadFileIsRefused(t *testing.T) {
 		"a known token of another type":     `{"color":{"primary":{"$type":"dimension","$value":"4px"}}}`,
 		"a typed reference to another type": `{"color":{"primary":{"$type":"color","$value":"{spacing.1}"}}}`,
 		"a value with no type":              `{"color":{"primary":{"$value":"#ffffff"}}}`,
-		"another type":                      `{"x":{"$type":"duration","$value":"1s"}}`,
+		"another type":                      `{"x":{"$type":"cubicBezier","$value":[0,0,1,1]}}`,
 		"a composite type":                  `{"x":{"$type":"shadow","$value":{}}}`,
 		"an expression":                     `{"x":{"$type":"dimension","$value":"{spacing.1} * 2"}}`,
 		"a $ref":                            `{"x":{"$ref":"#/spacing/1"}}`,
