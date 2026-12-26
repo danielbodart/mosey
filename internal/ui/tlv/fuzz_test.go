@@ -34,6 +34,9 @@ func FuzzDecode(f *testing.F) {
 		if !bytes.Equal(again, b) {
 			t.Fatalf("not canonical:\n in %x\nout %x", b, again)
 		}
+		if n := ValueLen(v); n != len(again) {
+			t.Fatalf("ValueLen is %d, the encoding %d bytes", n, len(again))
+		}
 		r = NewReader(again)
 		if w := r.Value(); r.Err() != nil || !w.Equal(v) {
 			t.Fatalf("the re-encoding does not parse back the same: %v", r.Err())

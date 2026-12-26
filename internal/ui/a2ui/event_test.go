@@ -421,8 +421,12 @@ func FuzzEventsApply(f *testing.F) {
 			if en.kind != kindAction {
 				continue
 			}
-			if b := appendActionEvent(nil, en.Action); !bytes.HasPrefix(en.body, b) {
+			b := appendActionEvent(nil, en.Action)
+			if !bytes.HasPrefix(en.body, b) {
 				t.Fatalf("an action re-encodes to %x, not a prefix of its body %x", b, en.body)
+			}
+			if n := actionEventLen(en.Action); n != len(b) {
+				t.Fatalf("actionEventLen is %d, the body %d bytes", n, len(b))
 			}
 		}
 		again := before.Clone()
@@ -441,4 +445,47 @@ func streamOf(n int) *Events {
 		}
 	}
 	return e
+}
+
+// A marked event's body, and a diff that holds it, are each one array
+// made at its full size: no growth leaves a copy of the obscured value
+// in an old array (ui.md §5.6).
+func TestAMarkedEventIsEncodedWithNoGrowth(t *testing.T) {
+	secret := StringValue(strings.Repeat("s3cret", 40))
+	a := ActionEvent{Seq: 7, Name: "ok", Source: "ok", Secret: true,
+		Context: ObjectOf(M("passphrase", secret), M("n", NumberValue(1.5))),
+		Edits:   []Edit{{Path: "/passphrase", Value: secret}}}
+	var body []byte
+	if allocs := testing.AllocsPerRun(20, func() {
+		_, body, _ = a.encode()
+	}); allocs > 1+readAllocs(t, a) {
+		t.Errorf("encoding a marked event allocates %v times", allocs)
+	}
+	if len(body) != cap(body) {
+		t.Errorf("the body is %d bytes in an array of %d", len(body), cap(body))
+	}
+	e := NewEvents()
+	from := e.Clone()
+	if err := e.Act(a); err != nil {
+		t.Fatal(err)
+	}
+	var diff []byte
+	if allocs := testing.AllocsPerRun(20, func() { diff = e.Diff(from) }); allocs != 1 {
+		t.Errorf("a diff of a marked event allocates %v times", allocs)
+	}
+	if len(diff) != cap(diff) {
+		t.Errorf("the diff is %d bytes in an array of %d", len(diff), cap(diff))
+	}
+}
+
+// readAllocs is how many allocations encode's read back of a makes, which
+// are not of the body.
+func readAllocs(t *testing.T, a ActionEvent) float64 {
+	t.Helper()
+	body := appendActionEvent(make([]byte, 0, actionEventLen(a)), a)
+	return testing.AllocsPerRun(20, func() {
+		if _, err := readActionEvent(body); err != nil {
+			t.Fatal(err)
+		}
+	})
 }

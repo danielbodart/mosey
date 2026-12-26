@@ -307,7 +307,10 @@ func (a ActionEvent) encode() (ActionEvent, []byte, error) {
 	if err := a.Context.Check(); err != nil {
 		return ActionEvent{}, nil, fmt.Errorf("a2ui: the action %q of component %q: %w", a.Name, a.Source, err)
 	}
-	body := appendActionEvent(nil, a)
+	// The body is made at its full size first, as Detach makes its
+	// array, so that no growth leaves a copy of an obscured value in an
+	// old array (ui.md §5.6).
+	body := appendActionEvent(make([]byte, 0, actionEventLen(a)), a)
 	if len(body) > MaxKeyEvent {
 		clear(body)
 		return ActionEvent{}, nil, fmt.Errorf("a2ui: the action %q of component %q is %d bytes, over %d", a.Name, a.Source, len(body), MaxKeyEvent)
@@ -345,6 +348,28 @@ func appendActionEvent(b []byte, a ActionEvent) []byte {
 		}
 	}
 	return b
+}
+
+// actionEventLen is the length that appendActionEvent appends for a.
+func actionEventLen(a ActionEvent) int {
+	n := uvarintLen(a.Seq) + tlv.StrLen(a.Name) + tlv.StrLen(a.Source) + tlv.ValueLen(a.Context)
+	if !a.Secret && len(a.Edits) == 0 {
+		return n
+	}
+	n++
+	if len(a.Edits) > 0 {
+		n += uvarintLen(uint64(len(a.Edits)))
+		for _, e := range a.Edits {
+			n += tlv.StrLen(e.Path) + tlv.ValueLen(e.Value)
+		}
+	}
+	return n
+}
+
+// uvarintLen is the length of n as a uvarint.
+func uvarintLen(n uint64) int {
+	var buf [binary.MaxVarintLen64]byte
+	return binary.PutUvarint(buf[:], n)
 }
 
 // readActionEvent reads and checks the body of an action event in full (ui.md
@@ -516,7 +541,13 @@ func (e *Events) Diff(from *Events) []byte {
 		panic(fmt.Sprintf("a2ui: a UI event diff from event %d, which the stream has forgotten (it keeps from %d)", start, e.first))
 	}
 	entries := e.entries[start-e.first:]
-	b := tlv.AppendUvarint(nil, start)
+	// The diff is made at its full size first: a body can hold an
+	// obscured value, and a growth would leave a copy of it (ui.md §5.6).
+	n := uvarintLen(start) + uvarintLen(uint64(len(entries)))
+	for i := range entries {
+		n += entries[i].encodedLen()
+	}
+	b := tlv.AppendUvarint(make([]byte, 0, n), start)
 	b = tlv.AppendUvarint(b, uint64(len(entries)))
 	for i := range entries {
 		b = tlv.AppendKindRecord(b, entries[i].kind, entries[i].body)

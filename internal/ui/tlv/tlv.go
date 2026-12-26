@@ -455,6 +455,41 @@ func AppendValue(b []byte, v Value) []byte {
 	}
 }
 
+// StrLen is the length that AppendStr appends for s.
+func StrLen(s string) int { return uvarintLen(uint64(len(s))) + len(s) }
+
+// ValueLen is the length that AppendValue appends for v. A writer that
+// holds a secret makes its array at this size first, so that no growth
+// leaves a copy of the secret in an old array (ui.md §5.6).
+func ValueLen(v Value) int {
+	switch v.Kind {
+	case Bool:
+		return 1
+	case Number:
+		if isSafeInt(v.N) {
+			var buf [binary.MaxVarintLen64]byte
+			return 1 + binary.PutVarint(buf[:], int64(v.N))
+		}
+		return 9
+	case String:
+		return 1 + StrLen(v.S)
+	case Array:
+		n := 1 + uvarintLen(uint64(len(v.A)))
+		for _, e := range v.A {
+			n += ValueLen(e)
+		}
+		return n
+	case Object:
+		n := 1 + uvarintLen(uint64(len(v.O)))
+		for _, m := range v.O {
+			n += StrLen(m.K) + ValueLen(m.V)
+		}
+		return n
+	default:
+		return 1
+	}
+}
+
 // startCap is the most elements that the reader reserves for an array
 // or object before it reads them. The bytes left bound a count, but all
 // the nested levels share those bytes. So a reservation of the whole
