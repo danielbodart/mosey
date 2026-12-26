@@ -3,6 +3,8 @@ package titlebar
 import (
 	"image"
 	"strings"
+
+	"github.com/danielbodart/mosey/internal/gui/theme"
 )
 
 // Button is one window button.
@@ -102,15 +104,10 @@ func (b Buttons) String() string {
 	return join(b.Left) + ":" + join(b.Right)
 }
 
-// Metrics is the size of the window buttons in pixels. libadwaita draws
-// each button in a header bar as a round image of 24 px, a 16 px icon with
-// 4 px of padding, in a button with 5 px of padding; the buttons are 3 px
-// apart, and the header bar's box has 7 px of padding at each end
-// (libadwaita's src/stylesheet/widgets/_header-bar.scss: windowcontrols
-// border-spacing 3px, button min-width 24px and padding 5px, image
-// padding 4px; headerbar box padding 6px 7px 7px 7px). So a button is 34 px
-// square, a circle of 24 px in its middle, and the circles are 13 px
-// apart.
+// Metrics is the size of the window buttons in pixels, from the
+// theme's bar.button.* tokens (MetricsOf). The built-in ones are
+// libadwaita's (internal/gui/theme, shell.go): a button is 34 px square,
+// a circle of 24 px in its middle, and the circles are 13 px apart.
 type Metrics struct {
 	// Box is the side of one button's square, which takes its clicks;
 	// Circle is the diameter of the circle drawn in its middle.
@@ -120,10 +117,10 @@ type Metrics struct {
 	Gap, Inset int
 }
 
-// AdwaitaMetrics is libadwaita's metrics in pixels: dp turns a size in
+// MetricsOf is the theme's button sizes b in pixels: dp turns a size in
 // device-independent pixels into pixels at the display's scale.
-func AdwaitaMetrics(dp func(float32) int) Metrics {
-	return Metrics{Box: dp(34), Circle: dp(24), Gap: dp(3), Inset: dp(7)}
+func MetricsOf(b theme.BarButtonStyle, dp func(float64) int) Metrics {
+	return Metrics{Box: dp(b.Box), Circle: dp(b.Circle), Gap: dp(b.Gap), Inset: dp(b.Inset)}
 }
 
 // Placed is one button and the square that takes its clicks, in the bar's

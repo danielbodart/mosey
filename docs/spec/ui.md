@@ -1652,6 +1652,10 @@ variant `primary` uses the button's primary tokens. The map:
 | the space between the surfaces of one place | `spacing.gap` |
 | a surface in a combined window | the corner `radius.window` |
 | the terminal | `terminal.foreground`, `terminal.background`, `terminal.cursor`, `terminal.selection`, `terminal.match`, `terminal.ansi.0` to `terminal.ansi.15` |
+| the title bar's text | the top line `bar.text` at `bar.title-weight`, the second line `bar.text-dim` at `bar.subtitle-weight`, both `bar.text-size`; `bar.padding` above and below them |
+| a bell | the bar goes `bar.bell-flash` toward `bar.text` for a short time |
+| the window buttons | a square of `bar.button.box`, `bar.button.gap` apart, `bar.button.inset` from the window's edge; in it a `bar.button.shape` of `bar.button.circle`, white at `bar.button.fill`, at `bar.button.hover` under the pointer and at `bar.button.press` while pressed; the icon's line `bar.button.stroke` in `bar.text` |
+| the program status mark | a circle of `status.size`, `status.gap` before the text, lines of `status.stroke`; done `status.ok`; an error or a block `status.error` with a "×" or a "!" in `status.glyph`; a spinner that fades by `status.spinner-fade`; a progress ring on a track of white at `status.track` |
 
 - **The tint** of a row is `color.focus` at 12% [D: Claude, 2026-12-16:
   the mockup's tint]. It follows `color.focus`, so a file that changes
@@ -1681,8 +1685,11 @@ variant `primary` uses the button's primary tokens. The map:
   the panel under a dimmed frame, are fixed in moseygui [D: Claude,
   2026-12-13, Dan's standing call: a frame shows trust facts, and no
   document can change the trust colours (§13), so no file can make a
-  dimmed root frame look like another one]. The title bar, the white
-  bar and the status marks are not in the theme either.
+  dimmed root frame look like another one].
+- **The title bar and the status mark** are in the theme (B15). The
+  only `bar.button.shape` is `circle`, the shape that moseygui draws. A
+  native look adds its shapes with their drawing. The white bar has no
+  tokens of its own: it is the terminal's colours, reversed.
 - `internal/gui/theme` holds the built-in theme, the parser and the
   map. A `theme.Theme` holds each token of the map, resolved. It never
   changes in place: a changed file gives a new one.

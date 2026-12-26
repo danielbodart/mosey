@@ -28,7 +28,7 @@ import (
 // only when the size in pixels changes: a zoom, or a new display scale.
 // The title bar's line height is measured at the normal size.
 func (w *window) metrics(gtx layout.Context) {
-	if px := gtx.Sp(fontSize); px != w.barPx {
+	if px := gtx.Sp(barSize(gtx, w.th())); px != w.barPx {
 		w.barPx = px
 		_, w.barCellH, _ = w.measure(px)
 	}

@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/danielbodart/mosey/internal/gui/theme"
 )
 
 func TestButtonLayoutsReadAsGNOMEWritesThem(t *testing.T) {
@@ -46,10 +48,13 @@ func TestTheDefaultLayoutIsOnlyCloseOnTheRight(t *testing.T) {
 }
 
 // px1 is a display scale of one pixel per dp.
-func px1(v float32) int { return int(v) }
+func px1(v float64) int { return int(v) }
+
+// adwaita is the built-in theme's metrics, libadwaita's, at px1.
+func adwaita() Metrics { return MetricsOf(theme.Builtin().Bar.Button, px1) }
 
 func TestButtonsAreLibadwaitasSizeCentredOnTheBar(t *testing.T) {
-	m := AdwaitaMetrics(px1)
+	m := adwaita()
 	b := ParseButtons("close:minimize,maximize,close")
 	placed, left, right := b.Place(800, 46, m)
 	want := []Placed{
@@ -71,7 +76,7 @@ func TestButtonsAreLibadwaitasSizeCentredOnTheBar(t *testing.T) {
 }
 
 func TestNoButtonsTakeNoSide(t *testing.T) {
-	placed, left, right := Buttons{}.Place(800, 46, AdwaitaMetrics(px1))
+	placed, left, right := Buttons{}.Place(800, 46, adwaita())
 	if len(placed) != 0 || left != 0 || right != 0 {
 		t.Errorf("placed %v, sides %d and %d", placed, left, right)
 	}

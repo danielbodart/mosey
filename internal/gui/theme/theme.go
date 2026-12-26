@@ -74,7 +74,52 @@ type Theme struct {
 	// TextField, as multiples of Pad, so that a file that changes
 	// spacing.pad changes them all.
 	ChipPad, RowPad, ButtonPad, FieldPad Padding
+
+	// The title bar that moseygui draws itself, and its status mark
+	// (B15).
+	Bar    BarStyle
+	Status StatusStyle
 }
+
+// BarStyle is the look of the title bar (bar.*): the colours of its two
+// lines, their size in sp and their weights, the space above and below
+// them in dp, how far a bell's flash takes the bar toward Text, and the
+// window buttons.
+type BarStyle struct {
+	Text, Dim                   color.NRGBA
+	TextSize                    float64
+	TitleWeight, SubtitleWeight int
+	Pad, BellFlash              float64
+	Button                      BarButtonStyle
+}
+
+// BarButtonStyle is the look of the window buttons (bar.button.*): the
+// side of a button's square, which takes its clicks, the diameter of the
+// circle in it, the space between two squares and between the window's
+// edge and the outer one, and the width of an icon's line, in dp; the
+// strength of white over the bar's colour in the circle at rest, under
+// the pointer and pressed; and the shape.
+type BarButtonStyle struct {
+	Box, Circle, Gap, Inset, Stroke float64
+	Fill, Hover, Press              float64
+	Shape                           string
+}
+
+// StatusStyle is the look of the program status mark (status.*): its
+// diameter and the space after it, and its line width, in dp; the
+// colours of done and of an error or a block, and of the "!" and the
+// "×" on them; how far a spinner's oldest spoke fades; and the strength
+// of white in a progress ring's track.
+type StatusStyle struct {
+	Size, Gap, Stroke  float64
+	OK, Error, Glyph   color.NRGBA
+	SpinnerFade, Track float64
+}
+
+// barButtonShapes are the shapes of bar.button.shape: only the circle,
+// libadwaita's, which is the one that moseygui draws. A native look adds
+// its own with its drawing (plans/base-catalog-and-themes.md §4.4).
+var barButtonShapes = []string{"circle"}
 
 // Padding is the space at each side (X) and above and below (Y), as a
 // multiple of Theme.Pad.
@@ -133,6 +178,32 @@ var known = func() []knownToken {
 		num("state.selected.alpha", 0, 1, func(t *Theme) *float64 { return &t.SelectedAlpha }),
 		num("state.hover.alpha", 0, 1, func(t *Theme) *float64 { return &t.HoverAlpha }),
 	}
+	k = append(k,
+		col("bar.text", func(t *Theme) *color.NRGBA { return &t.Bar.Text }),
+		col("bar.text-dim", func(t *Theme) *color.NRGBA { return &t.Bar.Dim }),
+		dim("bar.text-size", func(t *Theme) *float64 { return &t.Bar.TextSize }),
+		wgt("bar.title-weight", func(t *Theme) *int { return &t.Bar.TitleWeight }),
+		wgt("bar.subtitle-weight", func(t *Theme) *int { return &t.Bar.SubtitleWeight }),
+		dim("bar.padding", func(t *Theme) *float64 { return &t.Bar.Pad }),
+		num("bar.bell-flash", 0, 1, func(t *Theme) *float64 { return &t.Bar.BellFlash }),
+		dim("bar.button.box", func(t *Theme) *float64 { return &t.Bar.Button.Box }),
+		dim("bar.button.circle", func(t *Theme) *float64 { return &t.Bar.Button.Circle }),
+		dim("bar.button.gap", func(t *Theme) *float64 { return &t.Bar.Button.Gap }),
+		dim("bar.button.inset", func(t *Theme) *float64 { return &t.Bar.Button.Inset }),
+		dim("bar.button.stroke", func(t *Theme) *float64 { return &t.Bar.Button.Stroke }),
+		num("bar.button.fill", 0, 1, func(t *Theme) *float64 { return &t.Bar.Button.Fill }),
+		num("bar.button.hover", 0, 1, func(t *Theme) *float64 { return &t.Bar.Button.Hover }),
+		num("bar.button.press", 0, 1, func(t *Theme) *float64 { return &t.Bar.Button.Press }),
+		shape("bar.button.shape", barButtonShapes, func(t *Theme) *string { return &t.Bar.Button.Shape }),
+		dim("status.size", func(t *Theme) *float64 { return &t.Status.Size }),
+		dim("status.gap", func(t *Theme) *float64 { return &t.Status.Gap }),
+		dim("status.stroke", func(t *Theme) *float64 { return &t.Status.Stroke }),
+		col("status.ok", func(t *Theme) *color.NRGBA { return &t.Status.OK }),
+		col("status.error", func(t *Theme) *color.NRGBA { return &t.Status.Error }),
+		col("status.glyph", func(t *Theme) *color.NRGBA { return &t.Status.Glyph }),
+		num("status.spinner-fade", 0, 1, func(t *Theme) *float64 { return &t.Status.SpinnerFade }),
+		num("status.track", 0, 1, func(t *Theme) *float64 { return &t.Status.Track }),
+	)
 	k = append(k, padding("chip.padding", func(t *Theme) *Padding { return &t.ChipPad })...)
 	k = append(k, padding("control.padding.row", func(t *Theme) *Padding { return &t.RowPad })...)
 	k = append(k, padding("control.padding.button", func(t *Theme) *Padding { return &t.ButtonPad })...)

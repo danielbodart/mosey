@@ -44,6 +44,9 @@ func (b tokens) px(path string, v float64) { b.t[path] = Token{Type: Dimension, 
 // num is a number.
 func (b tokens) num(path string, v float64) { b.t[path] = Token{Type: Number, Value: v} }
 
+// shape is a shape.
+func (b tokens) shape(path string, v string) { b.t[path] = Token{Type: Shape, Value: v} }
+
 // wt is a font weight.
 func (b tokens) wt(path string, v int) { b.t[path] = Token{Type: FontWeight, Value: v} }
 

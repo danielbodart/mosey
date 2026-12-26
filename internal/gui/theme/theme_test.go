@@ -473,3 +473,34 @@ func TestANumberTokenOutsideItsRangeIsRefused(t *testing.T) {
 		t.Errorf("glow alpha %v, steps %v, want 0.5 and 32", th.GlowAlpha, th.GlowSteps)
 	}
 }
+
+// The title bar, its window buttons and the status mark were constants
+// in moseygui and in titlebar before they were tokens (B15): the
+// built-in theme gives the values that they drew with.
+func TestTheBarAndTheStatusMarkAreWhatMoseyguiDrewBefore(t *testing.T) {
+	b := Builtin()
+	white := rgb(0xffffff)
+	bar := BarStyle{
+		Text: white, Dim: color.NRGBA{0xff, 0xff, 0xff, 0x8c}, TextSize: FontSize,
+		TitleWeight: 700, SubtitleWeight: 400, Pad: 4, BellFlash: 0.35,
+		Button: BarButtonStyle{Box: 34, Circle: 24, Gap: 3, Inset: 7, Stroke: 1.5,
+			Fill: 0.10, Hover: 0.15, Press: 0.30, Shape: "circle"},
+	}
+	if b.Bar != bar {
+		t.Errorf("the bar is %+v, want %+v", b.Bar, bar)
+	}
+	status := StatusStyle{Size: 16, Gap: 7, Stroke: 2, OK: rgb(0x33d17a), Error: rgb(0xe62d42),
+		Glyph: white, SpinnerFade: 0.85, Track: 0.25}
+	if b.Status != status {
+		t.Errorf("the status mark is %+v, want %+v", b.Status, status)
+	}
+}
+
+func TestABarButtonShapeOutsideItsSetIsRefused(t *testing.T) {
+	if _, err := parse(t, `{"bar":{"button":{"shape":{"$type":"shape","$value":"square"}}}}`); err == nil {
+		t.Error("a shape that moseygui does not draw is accepted")
+	}
+	if th := mustParse(t, `{"bar":{"button":{"shape":{"$type":"shape","$value":"circle"}}}}`); th.Bar.Button.Shape != "circle" {
+		t.Errorf("the shape is %q", th.Bar.Button.Shape)
+	}
+}

@@ -249,9 +249,12 @@ func (w *window) activity() {
 	w.mu.Unlock()
 }
 
-// fontSize is the title bar's text size, which does not zoom. The
-// terminal's text is textSize.
-const fontSize = unit.Sp(theme.FontSize)
+// barSize is the title bar's text size (bar.text-size), which does not
+// zoom, held under Gio's limit (theme.MaxTextPx). The terminal's text is
+// textSize.
+func barSize(gtx layout.Context, th *theme.Theme) unit.Sp {
+	return unit.Sp(theme.TextStyle{Size: th.Bar.TextSize}.SizeSp(gtx.Metric.PxPerSp))
+}
 
 // textSize is the terminal's text size at the current zoom (§3.6).
 func (w *window) textSize() unit.Sp { return unit.Sp(w.zoom.Size()) }

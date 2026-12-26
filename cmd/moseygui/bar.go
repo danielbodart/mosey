@@ -22,6 +22,7 @@ import (
 
 	uilayout "github.com/danielbodart/mosey/internal/gui/layout"
 	"github.com/danielbodart/mosey/internal/gui/statusmark"
+	"github.com/danielbodart/mosey/internal/gui/theme"
 	"github.com/danielbodart/mosey/internal/gui/titlebar"
 )
 
@@ -93,27 +94,8 @@ func newBarState() barState {
 // button is the state of one window button.
 func (b *barState) button(t titlebar.Button) *barButton { return &b.buttons[t-1] }
 
-// The bar's text and icons. Console's header bar in dark mode draws
-// white text, and the subtitle dimmer (libadwaita's "dim-label" class,
-// 55% opacity).
-var (
-	barText = color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}
-	barDim  = color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x8c}
-)
-
-// bellFlash is how far a bell's flash takes the bar's colour toward
-// barText: plain to see, and the white text still reads on it [D].
-const bellFlash = 0.35
-
-// libadwaita draws each window button's circle at all times, a little
-// stronger under the pointer and stronger again while pressed. The three
-// strengths, as white over the bar's colour, are ours [D], for Dan to
-// compare with Console by eye.
-const (
-	barCircle  = 0.10
-	barHover   = 0.15
-	barPressed = 0.30
-)
+// The bar's colours, sizes and strengths are the theme's bar.* tokens
+// (theme.BarStyle, B15), so a later native look can change them.
 
 // whiteOver is white at strength a over bg, mixed in sRGB as GTK mixes
 // it. Gio blends a translucent colour in linear light, which makes a
@@ -124,9 +106,6 @@ func whiteOver(bg color.NRGBA, a float64) color.NRGBA {
 	mix := func(c uint8) uint8 { return uint8(float64(c) + (255-float64(c))*a + 0.5) }
 	return color.NRGBA{R: mix(bg.R), G: mix(bg.G), B: mix(bg.B), A: 0xff}
 }
-
-// barPad is the space above and below the two lines.
-const barPad = unit.Dp(4)
 
 // barFacts is the bar's facts for the newest screen. The caller holds
 // w.mu.
@@ -158,7 +137,7 @@ func (w *window) barHeight(gtx layout.Context) int {
 	if w.bar.decorated || w.bar.mode == gioapp.Fullscreen {
 		return 0
 	}
-	return 2*w.barCellH + 2*gtx.Dp(barPad)
+	return 2*w.barCellH + 2*gtx.Dp(unit.Dp(float32(w.th().Bar.Pad)))
 }
 
 // barActions takes the clicks on the window buttons and the double-clicks
@@ -217,12 +196,15 @@ func (w *window) barConfig(c gioapp.Config) {
 // moves the window, and a double-click maximises or restores it.
 func (w *window) drawBar(gtx layout.Context, h int) {
 	hd, mark := w.header()
+	th := w.th()
+	st := th.Bar
 	width := gtx.Constraints.Max.X
-	// The buttons are libadwaita's size, centred on the bar's height, in
-	// the desktop's layout (titlebar.Metrics). The lines are centred in
-	// the space that the wider side leaves on both sides, so that they
-	// stay in the middle of the window, as in Console.
-	m := titlebar.AdwaitaMetrics(func(v float32) int { return gtx.Dp(unit.Dp(v)) })
+	// The buttons are the theme's size (bar.button.*), centred on the
+	// bar's height, in the desktop's layout (titlebar.Metrics). The
+	// lines are centred in the space that the wider side leaves on both
+	// sides, so that they stay in the middle of the window, as in
+	// Console.
+	m := barMetrics(gtx, st.Button)
 	placed, left, right := w.desktop().Buttons.Place(width, h, m)
 	side := max(left, right)
 	lines := max(width-2*side, 0)
@@ -253,7 +235,7 @@ func (w *window) drawBar(gtx layout.Context, h int) {
 	flashing, next := w.flash.At(gtx.Now)
 	w.mu.Unlock()
 	if flashing {
-		bg = mix(bg, barText, bellFlash)
+		bg = mix(bg, st.Text, st.BellFlash)
 		gtx.Execute(op.InvalidateCmd{At: next})
 	}
 	if dimmed != w.bar.dimmed || !w.bar.dimLogged {
@@ -271,12 +253,12 @@ func (w *window) drawBar(gtx layout.Context, h int) {
 	w.bar.drag.Add(gtx.Ops)
 	area.Pop()
 
-	pad := gtx.Dp(barPad)
+	pad := gtx.Dp(unit.Dp(float32(st.Pad)))
 	textW := min(topW, lines-markW)
 	x := side + (lines-markW-textW)/2
-	w.drawMark(gtx, mark, x, pad, bg)
-	w.barText(gtx, top, font.Bold, barText, image.Pt(x+markW, pad), lines-markW-(x-side), text.Start)
-	w.barLine(gtx, hd.Subtitle, font.Normal, barDim, image.Pt(side, pad+w.barCellH), lines)
+	w.drawMark(gtx, th.Status, mark, x, pad, bg)
+	w.barText(gtx, top, weight(st.TitleWeight), st.Text, image.Pt(x+markW, pad), lines-markW-(x-side), text.Start)
+	w.barLine(gtx, hd.Subtitle, weight(st.SubtitleWeight), st.Dim, image.Pt(side, pad+w.barCellH), lines)
 
 	for i := range w.bar.buttons {
 		w.bar.buttons[i].shown = false
@@ -284,10 +266,20 @@ func (w *window) drawBar(gtx layout.Context, h int) {
 	for _, p := range placed {
 		b := w.bar.button(p.Button)
 		b.shown = true
-		w.barButton(gtx, b, p.Rect, m.Circle, bg)
+		w.barButton(gtx, st.Button, b, p.Rect, m.Circle, bg)
 	}
 	w.logButtons(placed)
 }
+
+// barMetrics is the window buttons' metrics in pixels, from the theme's
+// sizes in dp.
+func barMetrics(gtx layout.Context, b theme.BarButtonStyle) titlebar.Metrics {
+	return titlebar.MetricsOf(b, func(v float64) int { return gtx.Dp(unit.Dp(float32(v))) })
+}
+
+// weight is the CSS weight w as Gio's, which is CSS's less 400:
+// font.Normal is 0.
+func weight(w int) font.Weight { return font.Weight(w - 400) }
 
 // logButtons writes the buttons and the centre of each, in the window's
 // pixels, to the key log when they change. The harness clicks them there
@@ -328,7 +320,7 @@ func (w *window) barText(gtx layout.Context, s string, weight font.Weight, c col
 	f.Weight = weight
 	lc := gtx
 	lc.Constraints = layout.Exact(image.Pt(width, w.barCellH))
-	widget.Label{MaxLines: 1, Alignment: align}.Layout(lc, w.shaper, f, fontSize, s, material)
+	widget.Label{MaxLines: 1, Alignment: align}.Layout(lc, w.shaper, f, barSize(gtx, w.th()), s, material)
 }
 
 // fitLines is hd's two lines cut to fit width pixels. The subtitle loses
@@ -342,7 +334,7 @@ func (w *window) fitLines(hd titlebar.Header, width, mark int) (sub, top string,
 	if f.h != hd || f.width != width || f.mark != mark {
 		f.h, f.width, f.mark = hd, width, mark
 		f.sub = hd.Fit(width, w.barTextWidth)
-		bold := func(s string) int { return w.barTextWidthOf(s, font.Bold) }
+		bold := func(s string) int { return w.barTextWidthOf(s, weight(w.th().Bar.TitleWeight)) }
 		f.top = hd.FitTitle(width-mark, bold)
 		f.topWidth = bold(f.top)
 	}
@@ -351,7 +343,9 @@ func (w *window) fitLines(hd titlebar.Header, width, mark int) (sub, top string,
 
 // barTextWidth is the width in pixels of s in the subtitle's font: the
 // sum of the advances of its glyphs.
-func (w *window) barTextWidth(s string) int { return w.barTextWidthOf(s, font.Normal) }
+func (w *window) barTextWidth(s string) int {
+	return w.barTextWidthOf(s, weight(w.th().Bar.SubtitleWeight))
+}
 
 // barTextWidthOf is the width in pixels of s in the bar's font with
 // weight: the sum of the advances of its glyphs.
@@ -373,7 +367,9 @@ func (w *window) barTextWidthOf(s string, weight font.Weight) int {
 
 // barButton draws one window button in r, a circle of circle pixels in
 // its middle, on the bar's colour bg, and takes its clicks in all of r.
-func (w *window) barButton(gtx layout.Context, b *barButton, r image.Rectangle, circle int, bg color.NRGBA) {
+// st.Shape is always "circle", the one shape that the theme takes for
+// now (theme.BarButtonStyle).
+func (w *window) barButton(gtx layout.Context, st theme.BarButtonStyle, b *barButton, r image.Rectangle, circle int, bg color.NRGBA) {
 	defer op.Offset(r.Min).Push(gtx.Ops).Pop()
 	size := r.Size()
 	area := clip.Rect{Max: size}.Push(gtx.Ops)
@@ -387,12 +383,12 @@ func (w *window) barButton(gtx layout.Context, b *barButton, r image.Rectangle, 
 	r2 := circle / 2
 	mid := size.Div(2)
 	round := clip.Ellipse{Min: mid.Sub(image.Pt(r2, r2)), Max: mid.Add(image.Pt(r2, r2))}
-	fill := barCircle
+	fill := st.Fill
 	switch {
 	case b.click.Pressed():
-		fill = barPressed
+		fill = st.Press
 	case b.click.Hovered():
-		fill = barHover
+		fill = st.Hover
 	}
 	paint.FillShape(gtx.Ops, whiteOver(bg, fill), round.Op(gtx.Ops))
 	c := f32.Pt(float32(size.X)/2, float32(size.Y)/2)
@@ -401,7 +397,7 @@ func (w *window) barButton(gtx layout.Context, b *barButton, r image.Rectangle, 
 	// took libadwaita's size: half its side is 10/21 of the circle's
 	// radius.
 	s := float32(circle) * 5 / 21
-	stroke := float32(gtx.Dp(1.5))
+	stroke := float32(gtx.Dp(unit.Dp(float32(st.Stroke))))
 	var p clip.Path
 	p.Begin(gtx.Ops)
 	switch b.action {
@@ -424,7 +420,7 @@ func (w *window) barButton(gtx layout.Context, b *barButton, r image.Rectangle, 
 		p.MoveTo(c.Add(f32.Pt(s, -s)))
 		p.LineTo(c.Add(f32.Pt(-s, s)))
 	}
-	paint.FillShape(gtx.Ops, barText, clip.Stroke{Path: p.End(), Width: stroke}.Op())
+	paint.FillShape(gtx.Ops, w.th().Bar.Text, clip.Stroke{Path: p.End(), Width: stroke}.Op())
 }
 
 // logBar writes the header and the bar's height to the key log when they

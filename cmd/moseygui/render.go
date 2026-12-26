@@ -1014,7 +1014,7 @@ func (r *renderer) frameText(gtx layout.Context, s string, c color.NRGBA) layout
 	paint.ColorOp{Color: c}.Add(gtx.Ops)
 	material := m.Stop()
 	gtx.Constraints.Min = image.Point{}
-	return widget.Label{MaxLines: 1}.Layout(gtx, r.shaper, r.mono, fontSize, s, material)
+	return widget.Label{MaxLines: 1}.Layout(gtx, r.shaper, r.mono, barSize(gtx, r.f.th), s, material)
 }
 
 // mix is a at strength t over b, in sRGB, opaque.

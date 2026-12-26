@@ -16,7 +16,7 @@ import (
 	"gioui.org/unit"
 
 	"github.com/danielbodart/mosey/internal/gui/statusmark"
-	"github.com/danielbodart/mosey/internal/gui/titlebar"
+	"github.com/danielbodart/mosey/internal/gui/theme"
 	"github.com/danielbodart/mosey/internal/screen"
 )
 
@@ -73,21 +73,8 @@ func (v *sessionView) updateStatus(focus bool) bool {
 	return changed
 }
 
-// The mark's size and colours. The mark is a circle of markDp, as tall
-// as a line of the bar's text, with markGap between it and the text [D].
-// Red is
-// Adwaita's accent red at full strength, not the bar's dark form: the
-// mark must stand out on every bar colour, the red root bar too. Green is
-// Adwaita's green 3 (the libadwaita palette).
-const (
-	markDp  = unit.Dp(16)
-	markGap = unit.Dp(7)
-)
-
-var (
-	markRed   = titlebar.AccentRed
-	markGreen = color.NRGBA{R: 0x33, G: 0xd1, B: 0x7a, A: 0xff}
-)
+// The mark's sizes and colours are the theme's status.* tokens
+// (theme.StatusStyle, B15).
 
 // markWidth is the width in pixels that the mark takes before the top
 // line's text, the gap after it included, or 0 for no mark. The app is
@@ -96,20 +83,21 @@ func (w *window) markWidth(gtx layout.Context, m statusmark.Mark) int {
 	if !m.Shows() {
 		return 0
 	}
-	return gtx.Dp(markDp) + gtx.Dp(markGap)
+	st := w.th().Status
+	return gtx.Dp(unit.Dp(float32(st.Size))) + gtx.Dp(unit.Dp(float32(st.Gap)))
 }
 
 // drawMark draws mark m in the bar from x, in the middle of the top
-// line, whose top is at y. bg is the bar's colour. A spinner asks Gio
+// line, whose top is at y, in the look st. bg is the bar's colour. A spinner asks Gio
 // for a frame at its next step, and only while the window is not
 // minimised; Gio draws only on the compositor's frame callback, so a
 // hidden window draws nothing.
-func (w *window) drawMark(gtx layout.Context, m statusmark.Mark, x, y int, bg color.NRGBA) {
+func (w *window) drawMark(gtx layout.Context, st theme.StatusStyle, m statusmark.Mark, x, y int, bg color.NRGBA) {
 	if !m.Shows() {
 		w.logMark(m, image.Point{}, 0)
 		return
 	}
-	size := gtx.Dp(markDp)
+	size := gtx.Dp(unit.Dp(float32(st.Size)))
 	c := image.Pt(x+size/2, y+w.barCellH/2)
 	r := float32(size) / 2
 	w.logMark(m, c, size/2)
@@ -120,24 +108,24 @@ func (w *window) drawMark(gtx layout.Context, m statusmark.Mark, x, y int, bg co
 	area.Pop()
 
 	cf := f32.Pt(float32(c.X), float32(c.Y))
-	stroke := float32(gtx.Dp(2))
+	stroke := float32(gtx.Dp(unit.Dp(float32(st.Stroke))))
 	switch {
 	case m.Spins():
 		step, next := statusmark.Spin(gtx.Now)
-		spinner(gtx, cf, r, step, stroke, bg)
+		spinner(gtx, cf, r, step, stroke, bg, st.SpinnerFade)
 		if w.bar.mode != gioapp.Minimized {
 			gtx.Execute(op.InvalidateCmd{At: next})
 		}
 	case m.HasProgress():
-		ring(gtx, cf, r-stroke/2, float32(m.Progress)/100, stroke, bg)
+		ring(gtx, cf, r-stroke/2, float32(m.Progress)/100, stroke, bg, st)
 	case m.State == screen.StatusBlocked:
-		disc(gtx, cf, r, markRed)
-		bang(gtx, cf, r, stroke)
+		disc(gtx, cf, r, st.Error)
+		bang(gtx, cf, r, stroke, st.Glyph)
 	case m.State == screen.StatusError:
-		disc(gtx, cf, r, markRed)
-		cross(gtx, cf, r*0.4, stroke)
+		disc(gtx, cf, r, st.Error)
+		cross(gtx, cf, r*0.4, stroke, st.Glyph)
 	case m.State == screen.StatusDone:
-		disc(gtx, cf, r*0.5, markGreen)
+		disc(gtx, cf, r*0.5, st.OK)
 	}
 }
 
@@ -148,35 +136,36 @@ func disc(gtx layout.Context, c f32.Point, r float32, col color.NRGBA) {
 	paint.FillShape(gtx.Ops, col, clip.Ellipse{Min: ci.Sub(image.Pt(ri, ri)), Max: ci.Add(image.Pt(ri, ri))}.Op(gtx.Ops))
 }
 
-// bang draws a white "!" in a circle of radius r at c: a bar and a dot.
-func bang(gtx layout.Context, c f32.Point, r, stroke float32) {
+// bang draws a "!" in col in a circle of radius r at c: a bar and a
+// dot.
+func bang(gtx layout.Context, c f32.Point, r, stroke float32, col color.NRGBA) {
 	var p clip.Path
 	p.Begin(gtx.Ops)
 	p.MoveTo(c.Add(f32.Pt(0, -r*0.55)))
 	p.LineTo(c.Add(f32.Pt(0, r*0.12)))
-	paint.FillShape(gtx.Ops, barText, clip.Stroke{Path: p.End(), Width: stroke}.Op())
-	disc(gtx, c.Add(f32.Pt(0, r*0.45)), stroke*0.7, barText)
+	paint.FillShape(gtx.Ops, col, clip.Stroke{Path: p.End(), Width: stroke}.Op())
+	disc(gtx, c.Add(f32.Pt(0, r*0.45)), stroke*0.7, col)
 }
 
-// cross draws a white "×" of half side s at c.
-func cross(gtx layout.Context, c f32.Point, s, stroke float32) {
+// cross draws a "×" in col of half side s at c.
+func cross(gtx layout.Context, c f32.Point, s, stroke float32, col color.NRGBA) {
 	var p clip.Path
 	p.Begin(gtx.Ops)
 	p.MoveTo(c.Add(f32.Pt(-s, -s)))
 	p.LineTo(c.Add(f32.Pt(s, s)))
 	p.MoveTo(c.Add(f32.Pt(s, -s)))
 	p.LineTo(c.Add(f32.Pt(-s, s)))
-	paint.FillShape(gtx.Ops, barText, clip.Stroke{Path: p.End(), Width: stroke}.Op())
+	paint.FillShape(gtx.Ops, col, clip.Stroke{Path: p.End(), Width: stroke}.Op())
 }
 
 // spinner draws the twelve spokes of a spinner at c, the spoke of step
-// the strongest and each one before it fainter, as GNOME's spinner was
-// before it turned into an arc [D]. The colours are mixed with the bar's
-// in sRGB, as whiteOver says why.
-func spinner(gtx layout.Context, c f32.Point, r float32, step int, stroke float32, bg color.NRGBA) {
+// the strongest and each one before it fainter, the oldest by fade, as
+// GNOME's spinner was before it turned into an arc [D]. The colours are
+// mixed with the bar's in sRGB, as whiteOver says why.
+func spinner(gtx layout.Context, c f32.Point, r float32, step int, stroke float32, bg color.NRGBA, fade float64) {
 	for i := range statusmark.SpinSteps {
 		age := (step - i + statusmark.SpinSteps) % statusmark.SpinSteps
-		strength := 1 - float64(age)/statusmark.SpinSteps*0.85
+		strength := 1 - float64(age)/statusmark.SpinSteps*fade
 		a := float64(i) * 2 * math.Pi / statusmark.SpinSteps
 		dx, dy := float32(math.Sin(a)), -float32(math.Cos(a))
 		var p clip.Path
@@ -187,14 +176,14 @@ func spinner(gtx layout.Context, c f32.Point, r float32, step int, stroke float3
 	}
 }
 
-// ring draws a progress ring of radius r at c: a faint circle, and over
-// it the part done, from the top and clockwise.
-func ring(gtx layout.Context, c f32.Point, r, done, stroke float32, bg color.NRGBA) {
+// ring draws a progress ring of radius r at c: a faint circle, its
+// track, and over it the part done, from the top and clockwise.
+func ring(gtx layout.Context, c f32.Point, r, done, stroke float32, bg color.NRGBA, st theme.StatusStyle) {
 	var p clip.Path
 	p.Begin(gtx.Ops)
 	p.MoveTo(c.Add(f32.Pt(0, -r)))
 	p.ArcTo(c, c, 2*math.Pi)
-	paint.FillShape(gtx.Ops, whiteOver(bg, 0.25), clip.Stroke{Path: p.End(), Width: stroke}.Op())
+	paint.FillShape(gtx.Ops, whiteOver(bg, st.Track), clip.Stroke{Path: p.End(), Width: stroke}.Op())
 	if done <= 0 {
 		return
 	}
@@ -203,7 +192,7 @@ func ring(gtx layout.Context, c f32.Point, r, done, stroke float32, bg color.NRG
 	// Gio's y axis points down, so a positive angle turns clockwise on
 	// the screen.
 	p.ArcTo(c, c, 2*math.Pi*min(done, 1))
-	paint.FillShape(gtx.Ops, barText, clip.Stroke{Path: p.End(), Width: stroke}.Op())
+	paint.FillShape(gtx.Ops, st.Glyph, clip.Stroke{Path: p.End(), Width: stroke}.Op())
 }
 
 // logMark writes the mark to the key log when it changes: its state,

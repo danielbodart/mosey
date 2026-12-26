@@ -36,6 +36,12 @@ func palettes(b tokens) {
 	b.c("shell.text", 0xe4e6eb)
 	b.c("shell.dim", 0x9aa0ab)
 	b.c("shell.mint", 0x5fe3b8)
+
+	// libadwaita's colours, by its names: the accent red that Console
+	// uses (--accent-red), and green 3 of its palette (libadwaita
+	// documentation, "CSS Variables" and "Named Colors").
+	b.c("adwaita.red", 0xe62d42)
+	b.c("adwaita.green-3", 0x33d17a)
 }
 
 // ansi is Dracula's 16 ANSI colours: black, red, green, yellow, blue,

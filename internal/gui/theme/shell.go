@@ -83,4 +83,56 @@ func shell(b tokens) {
 	b.num("control.padding.button.y", 2)
 	b.num("control.padding.field.x", 3)
 	b.num("control.padding.field.y", 2)
+
+	// The title bar (§3.1 of docs/plans/gui-and-platforms.md), as
+	// Console's header bar in dark mode draws it: white text, and the
+	// subtitle dimmer (libadwaita's "dim-label" class, 55% opacity), at
+	// the terminal's normal size, which does not zoom; the top line bold.
+	b.rgba("bar.text", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff})
+	b.rgba("bar.text-dim", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x8c})
+	b.px("bar.text-size", FontSize)
+	b.wt("bar.title-weight", 700)
+	b.wt("bar.subtitle-weight", 400)
+	// The space above and below the two lines.
+	b.px("bar.padding", 4)
+	// A bell's flash takes the bar this far toward bar.text: plain to
+	// see, and the white text still reads on it [D].
+	b.num("bar.bell-flash", 0.35)
+	// The window buttons are libadwaita's: each a round image of 24 px,
+	// a 16 px icon with 4 px of padding, in a button with 5 px of
+	// padding; the buttons are 3 px apart, and the header bar's box has
+	// 7 px of padding at each end (libadwaita's
+	// src/stylesheet/widgets/_header-bar.scss: windowcontrols
+	// border-spacing 3px, button min-width 24px and padding 5px, image
+	// padding 4px; headerbar box padding 6px 7px 7px 7px). So a button is
+	// 34 px square with a circle of 24 px in its middle.
+	b.px("bar.button.box", 34)
+	b.px("bar.button.circle", 24)
+	b.px("bar.button.gap", 3)
+	b.px("bar.button.inset", 7)
+	b.px("bar.button.stroke", 1.5)
+	// libadwaita draws each circle at all times, a little stronger under
+	// the pointer and stronger again while pressed. The three strengths,
+	// as white over the bar's colour, are ours [D], for Dan to compare
+	// with Console by eye.
+	b.num("bar.button.fill", 0.10)
+	b.num("bar.button.hover", 0.15)
+	b.num("bar.button.press", 0.30)
+	b.shape("bar.button.shape", "circle")
+
+	// The program status mark: a circle as tall as a line of the bar's
+	// text, with 7 px between it and the text [D]. An error or a block
+	// is Adwaita's accent red at full strength, not the bar's dark form:
+	// the mark must stand out on every bar colour, the red root bar too.
+	// Done is Adwaita's green 3. The "!" and the "×" are the bar's text
+	// colour. A spinner's oldest spoke is 85% fainter than its newest,
+	// and a progress ring's track is white at 25% [D].
+	b.px("status.size", 16)
+	b.px("status.gap", 7)
+	b.px("status.stroke", 2)
+	b.ref("status.ok", Color, "adwaita.green-3")
+	b.ref("status.error", Color, "adwaita.red")
+	b.ref("status.glyph", Color, "bar.text")
+	b.num("status.spinner-fade", 0.85)
+	b.num("status.track", 0.25)
 }
