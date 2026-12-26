@@ -18,15 +18,16 @@ import (
 // each bound keeps the work of a read small whatever the file holds.
 const (
 	// MaxFile is the largest theme file [choice: the built-in theme is
-	// about 3 KiB of JSON; 64 KiB leaves room for a large palette with
+	// about 11 KiB of JSON (AppendJSON), and a test holds it under half
+	// of this; 64 KiB leaves room for a large palette with
 	// descriptions].
 	MaxFile = 64 << 10
 	// MaxTokens is the most tokens in one file [choice: the built-in
-	// theme has about 50].
+	// theme has 139, and a test holds it under half of this].
 	MaxTokens = 1024
 	// MaxDepth is the most nested groups, so a token's path has at most
-	// MaxDepth+1 names [choice: the deepest built-in token,
-	// terminal.ansi.0, is in 2 groups].
+	// MaxDepth+1 names [choice: the deepest built-in tokens, such as
+	// control.padding.row.x, are in 3 groups].
 	MaxDepth = 16
 	// MaxName is the longest name of a token or a group, in bytes
 	// [choice].

@@ -1788,6 +1788,11 @@ variant `primary` uses the button's primary tokens. The map:
   (4 px steps). The tokens of the map name the palette and the scale,
   so a file that changes `shell.mint` changes `color.focus` and
   `color.primary` too. The file overrides it token by token (G6).
+  The palettes (`palette.go`) are raw values by their sources' names:
+  `dracula.*`, `shell.*` and `adwaita.*`, libadwaita's accents, its
+  dark header bar grey and its green 3. The look (`shell.go`) names
+  them. A later native look is another look over the same palettes or
+  its own (B14).
 - **Why a file in a format of its own.** Gio has no style format:
   `material.Theme` is a Go struct. The Go team's frozen
   `golang.org/x/exp/shiny/widget/theme` is also only a Go struct.
@@ -2657,9 +2662,9 @@ values that it cites.
 | the gate profiles `train-1mbit`, `train-256k` | 1 Mbit/s and 256 kbit/s each way, a constant trace, a drop-tail queue of 32 KiB | netsim | [D: as S14 §4.2] §3.9 |
 | the gate's tolerance | [M]: the largest difference between the two seed sets of run 1 over 20 pairs, at least 1 ms [D]; outage keys (trace gaps too) left out [D]; a result up to 4 times it passes, more fails [D] | e2e | §3.9 |
 | `MaxNodes` | 4096 nodes in the tree of one surface | gui/view | [choice: a list of a few hundred rows of a few components each] §7.3 |
-| `MaxThemeFile` | 65,536 B: one theme file (`theme.MaxFile`) | gui/theme | [choice: the built-in theme is about 3 KiB of JSON] §7.2 |
-| `MaxThemeTokens` | 1024 tokens in one theme file | gui/theme | [choice: the built-in theme has about 50] §7.2 |
-| `MaxThemeDepth` | 16 nested groups, so a token's path and a reference have at most 17 names | gui/theme | [choice: the deepest built-in token is in 2 groups] §7.2 |
+| `MaxThemeFile` | 65,536 B: one theme file (`theme.MaxFile`) | gui/theme | [choice: the built-in theme is 11,415 B of JSON (2026-12-26); a test holds it under half of the bound] §7.2 |
+| `MaxThemeTokens` | 1024 tokens in one theme file | gui/theme | [choice: the built-in theme has 139 tokens (2026-12-26); a test holds it under half of the bound] §7.2 |
+| `MaxThemeDepth` | 16 nested groups, so a token's path and a reference have at most 17 names | gui/theme | [choice: the deepest built-in tokens are in 3 groups] §7.2 |
 | `MaxThemeName` | 64 B: a token or group name | gui/theme | [choice] §7.2 |
 | `MaxDimension` | 1024 px | gui/theme | [choice: larger than any font size or pad that fits a window] §7.2 |
 | `MaxThemeDuration` | 10 s: the longest `duration` (`theme.MaxDuration`) | gui/theme | [choice: a theme's durations are flashes, fades and messages that a person waits for] §7.2 |
