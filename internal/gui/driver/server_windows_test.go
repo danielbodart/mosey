@@ -45,8 +45,14 @@ func TestThePipeIsTheUsersAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := sd.String()
-	if want := "O:" + me.String() + "D:P(A;;FA;;;" + me.String() + ")"; got != want {
+	// Both sides go through the same SDDL writer, because it writes some
+	// SIDs as aliases: the built-in Administrator (RID 500), the user on
+	// CI's runner, comes out as LA, not as its S-1-5-21-... form.
+	want, err := windows.SecurityDescriptorFromString("O:" + me.String() + "D:P(A;;FA;;;" + me.String() + ")")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := sd.String(); got != want.String() {
 		t.Errorf("the pipe's descriptor is %s, want %s", got, want)
 	}
 }
