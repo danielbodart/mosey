@@ -113,7 +113,7 @@ func checkStops(t *testing.T, root *Node) {
 	if root != nil {
 		walk(root)
 	}
-	parts := Parts(root)
+	parts := Parts(root, AllShown{})
 	inParts := map[*Node]bool{}
 	keys := map[uint64]bool{}
 	for _, p := range parts {
@@ -121,19 +121,19 @@ func checkStops(t *testing.T, root *Node) {
 			t.Fatalf("part %+v", p)
 		}
 		for _, r := range p.Rows {
-			if r.Button == nil || r.Button.Type != "Button" || !inTree[r.Button] || inParts[r.Button] {
+			if r.Node == nil || r.Node.Type != "Button" || !inTree[r.Node] || inParts[r.Node] {
 				t.Fatalf("row %+v", r)
 			}
 			if p.List != nil && (r.Child < 0 || r.Child >= len(p.List.Children)) {
 				t.Fatalf("row %+v of a List of %d children", r, len(p.List.Children))
 			}
-			inParts[r.Button] = true
-			keys[r.Button.Key] = true
+			inParts[r.Node] = true
+			keys[r.Node.Key] = true
 		}
 	}
 	sels := []Selection{{}, Initial(parts), {Key: 1, Set: true}}
 	for _, p := range parts {
-		sels = append(sels, Selection{Key: p.Rows[len(p.Rows)-1].Button.Key, Set: true})
+		sels = append(sels, Selection{Key: p.Rows[len(p.Rows)-1].Node.Key, Set: true})
 	}
 	for _, sel := range sels {
 		for _, page := range []int{-1, 0, 1, 3, 1 << 30} {

@@ -115,7 +115,7 @@ func (d *uiWidgets) selectedField(s *a2ui.Surface) *uiview.Node {
 	if !ok {
 		return nil
 	}
-	if n := parts[pi].Rows[ri].Button; n.Type == "TextField" {
+	if n := parts[pi].Rows[ri].Node; n.Type == "TextField" {
 		return n
 	}
 	return nil

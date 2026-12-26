@@ -31,32 +31,32 @@ func questionTree() *Node {
 func sel(k uint64) Selection { return Selection{Key: k, Set: true} }
 
 func TestThePartsAreEachListAndEachButtonOutsideAListInDrawingOrder(t *testing.T) {
-	parts := Parts(sessionsTree(3))
-	if len(parts) != 2 || parts[0].List != nil || parts[0].Rows[0].Button.ID != "new" {
+	parts := Parts(sessionsTree(3), AllShown{})
+	if len(parts) != 2 || parts[0].List != nil || parts[0].Rows[0].Node.ID != "new" {
 		t.Fatalf("parts %+v", parts)
 	}
 	if parts[1].List == nil || len(parts[1].Rows) != 3 || parts[1].Rows[2].Child != 2 {
 		t.Fatalf("the list's part %+v", parts[1])
 	}
 	// An empty List is no stop.
-	if parts := Parts(sessionsTree(0)); len(parts) != 1 {
+	if parts := Parts(sessionsTree(0), AllShown{}); len(parts) != 1 {
 		t.Fatalf("an empty list is a stop: %+v", parts)
 	}
-	if Parts(nil) != nil {
+	if Parts(nil, AllShown{}) != nil {
 		t.Fatal("no tree has parts")
 	}
 }
 
 func TestAButtonInsideAButtonsLabelIsNoStop(t *testing.T) {
 	root := &Node{Type: "Button", Key: 1, Children: []*Node{{Type: "Button", Key: 2}}}
-	if parts := Parts(root); len(parts) != 1 || parts[0].Rows[0].Button.Key != 1 {
+	if parts := Parts(root, AllShown{}); len(parts) != 1 || parts[0].Rows[0].Node.Key != 1 {
 		t.Fatalf("parts %+v", parts)
 	}
 }
 
 // Step 26 (8): a list that gets the focus selects its first row.
 func TestASurfaceWithAListStartsOnTheListsFirstRow(t *testing.T) {
-	if got := Initial(Parts(sessionsTree(3))); got != sel(200) {
+	if got := Initial(Parts(sessionsTree(3), AllShown{})); got != sel(200) {
 		t.Errorf("the start is %+v; want the first row", got)
 	}
 }
@@ -64,7 +64,7 @@ func TestASurfaceWithAListStartsOnTheListsFirstRow(t *testing.T) {
 // With no List there is no start, so Enter goes on to mosey_keys: the
 // copy question's Enter answers Yes (step 26 (9)).
 func TestASurfaceWithNoListStartsWithNoSelectionAndLetsEnterThrough(t *testing.T) {
-	parts := Parts(questionTree())
+	parts := Parts(questionTree(), AllShown{})
 	if got := Initial(parts); got.Set {
 		t.Fatalf("the start is %+v; want none", got)
 	}
@@ -79,7 +79,7 @@ func TestASurfaceWithNoListStartsWithNoSelectionAndLetsEnterThrough(t *testing.T
 }
 
 func TestTheArrowsHomeEndAndThePageKeysMoveInAList(t *testing.T) {
-	parts := Parts(sessionsTree(10))
+	parts := Parts(sessionsTree(10), AllShown{})
 	for _, c := range []struct {
 		from uint64
 		k    string
@@ -108,7 +108,7 @@ func TestTheArrowsHomeEndAndThePageKeysMoveInAList(t *testing.T) {
 }
 
 func TestEnterAndSpacePressTheSelectedButton(t *testing.T) {
-	parts := Parts(sessionsTree(3))
+	parts := Parts(sessionsTree(3), AllShown{})
 	for _, k := range []string{"Enter", "Space"} {
 		s := Select(parts, sel(201), k, 1)
 		if !s.Taken || s.Press == nil || s.Press.Key != 201 || s.Sel != sel(201) {
@@ -118,7 +118,7 @@ func TestEnterAndSpacePressTheSelectedButton(t *testing.T) {
 }
 
 func TestTabAndShiftTabGoRoundThePartsToEachFirstRow(t *testing.T) {
-	parts := Parts(sessionsTree(3))
+	parts := Parts(sessionsTree(3), AllShown{})
 	if s := Select(parts, sel(202), "Tab", 1); s.Sel != sel(10) {
 		t.Errorf("Tab from the list gives %+v; want New session, round again", s)
 	}
@@ -128,7 +128,7 @@ func TestTabAndShiftTabGoRoundThePartsToEachFirstRow(t *testing.T) {
 	if s := Select(parts, sel(10), "Shift+Tab", 1); s.Sel != sel(200) {
 		t.Errorf("Shift+Tab from New session gives %+v", s)
 	}
-	q := Parts(questionTree())
+	q := Parts(questionTree(), AllShown{})
 	if s := Select(q, Selection{}, "Tab", 1); s.Sel != sel(4) {
 		t.Errorf("Tab with no selection gives %+v; want the first part", s)
 	}
@@ -138,7 +138,7 @@ func TestTabAndShiftTabGoRoundThePartsToEachFirstRow(t *testing.T) {
 }
 
 func TestTheListKeysAreNotTakenOutsideAList(t *testing.T) {
-	q := Parts(questionTree())
+	q := Parts(questionTree(), AllShown{})
 	for _, k := range []string{"ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"} {
 		if s := Select(q, sel(4), k, 1); s.Taken {
 			t.Errorf("%s on a Button outside a list is taken", k)
@@ -147,7 +147,7 @@ func TestTheListKeysAreNotTakenOutsideAList(t *testing.T) {
 }
 
 func TestOtherKeysAreNotTaken(t *testing.T) {
-	parts := Parts(sessionsTree(3))
+	parts := Parts(sessionsTree(3), AllShown{})
 	for _, k := range []string{"Escape", "Ctrl+R", "A", "", "Shift+ArrowDown", "Ctrl+Tab"} {
 		if s := Select(parts, sel(200), k, 1); s.Taken || s.Sel != sel(200) {
 			t.Errorf("%q is taken: %+v", k, s)
@@ -157,7 +157,7 @@ func TestOtherKeysAreNotTaken(t *testing.T) {
 
 // A selection whose Button went is none: only Tab and Shift+Tab act.
 func TestASelectionWhoseButtonWentIsNone(t *testing.T) {
-	parts := Parts(sessionsTree(3))
+	parts := Parts(sessionsTree(3), AllShown{})
 	if _, _, ok := Find(parts, sel(999)); ok {
 		t.Fatal("a Button that is not there was found")
 	}
@@ -183,7 +183,7 @@ func passphraseTree() *Node {
 }
 
 func TestASurfaceWithATextFieldStartsInTheField(t *testing.T) {
-	parts := Parts(passphraseTree())
+	parts := Parts(passphraseTree(), AllShown{})
 	if len(parts) != 3 {
 		t.Fatalf("parts %+v", parts)
 	}
@@ -197,7 +197,7 @@ func TestASurfaceWithATextFieldStartsInTheField(t *testing.T) {
 // §12) [D: Dan, 2026-12-20]. Tab goes on to the Buttons, and Enter and
 // Space press a Button.
 func TestEnterAndSpaceInATextFieldGoOnAndPressAButton(t *testing.T) {
-	parts := Parts(passphraseTree())
+	parts := Parts(passphraseTree(), AllShown{})
 	for _, k := range []string{"Space", "Enter"} {
 		if s := Select(parts, sel(3), k, 1); s.Taken || s.Press != nil || s.Sel != sel(3) {
 			t.Errorf("%s in the field: %+v", k, s)
@@ -213,5 +213,55 @@ func TestEnterAndSpaceInATextFieldGoOnAndPressAButton(t *testing.T) {
 		if s := Select(parts, sel(7), k, 1); !s.Taken || s.Press == nil || s.Press.ID != "ok" {
 			t.Errorf("%s on OK: %+v", k, s)
 		}
+	}
+}
+
+// hide is a UIState that hides the children of one node.
+type hide struct{ key uint64 }
+
+func (h hide) Shows(n *Node, _ int) bool { return n.Key != h.key }
+
+// A node that the renderer's state hides, such as an inactive tab's,
+// gives no stop, so no key reaches it (plans/base-catalog-and-themes.md
+// §4.2).
+func TestAHiddenNodeGivesNoStop(t *testing.T) {
+	if parts := Parts(sessionsTree(3), hide{key: 100}); len(parts) != 1 || parts[0].Rows[0].Node.ID != "new" {
+		t.Errorf("the hidden List's rows are stops: %+v", parts)
+	}
+	if parts := Parts(sessionsTree(3), hide{key: 1}); parts != nil {
+		t.Errorf("a hidden root gives stops: %+v", parts)
+	}
+	// A row of a List that is hidden inside the row.
+	tree := sessionsTree(2)
+	tree.Children[1].Children[1] = &Node{Type: "Row", Key: 400, Children: []*Node{{Type: "Button", Key: 401}}}
+	if parts := Parts(tree, hide{key: 400}); len(parts) != 2 || len(parts[1].Rows) != 1 {
+		t.Errorf("a Button in a hidden part of a row is a stop: %+v", parts)
+	}
+}
+
+// Each kind of stop has its own key table, and a List's keys come after
+// the row's: Enter presses a Button in a List, and ArrowDown moves past
+// it.
+func TestEachKindOfStopHasItsOwnKeys(t *testing.T) {
+	for kind, want := range map[string][]string{
+		"Button":    {"Enter", "Space"},
+		"TextField": nil,
+		"List":      {"ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"},
+	} {
+		if len(keyTable[kind]) != len(want) {
+			t.Errorf("%s has %d keys, want %v", kind, len(keyTable[kind]), want)
+		}
+		for _, k := range want {
+			if keyTable[kind][k] == nil {
+				t.Errorf("%s has no %s", kind, k)
+			}
+		}
+	}
+	parts := Parts(sessionsTree(3), AllShown{})
+	if st := Select(parts, sel(200), "Enter", 1); st.Press == nil || st.Press.Key != 200 {
+		t.Errorf("Enter on a row is %+v", st)
+	}
+	if st := Select(parts, sel(200), "ArrowDown", 1); st.Sel != sel(201) || st.Press != nil {
+		t.Errorf("ArrowDown on a row is %+v", st)
 	}
 }

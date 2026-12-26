@@ -60,7 +60,7 @@ func TestTheQuestionIsALocalSurfaceWithAnObscuredFieldAndTwoButtons(t *testing.T
 	if root.Children[2].Children[1].Variant != "primary" || root.Children[2].Justify != "end" {
 		t.Error("OK is not the primary button at the end")
 	}
-	if got := uiview.Initial(uiview.Parts(root)); got.Key != root.Children[1].Key {
+	if got := uiview.Initial(uiview.Parts(root, uiview.AllShown{})); got.Key != root.Children[1].Key {
 		t.Error("the question does not start in the field")
 	}
 }

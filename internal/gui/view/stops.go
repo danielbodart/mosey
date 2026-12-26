@@ -8,29 +8,48 @@ package view
 // selection of each surface and draws it.
 
 // Part is one stop of Tab and Shift+Tab in a surface: a List with its
-// Buttons, or one Button outside a List.
+// Buttons, or one Button or TextField outside a List.
 type Part struct {
-	// List is the List node, or nil for a Button outside a List.
+	// List is the List node, or nil for a stop outside a List.
 	List *Node
-	// Rows are the Buttons of the part in the order that they draw: one
-	// for a Button outside a List. Each row also says which child of the
+	// Rows are the nodes of the part in the order that they draw: one
+	// for a stop outside a List. Each row also says which child of the
 	// List holds it, for the scroll (Row.Child).
 	Rows []Row
 }
 
-// Row is one Button that the selection can be on.
+// Row is one node that the selection can be on: a Button or a
+// TextField. The coming components add their own kinds of stop
+// (plans/base-catalog-and-themes.md §4.2), so a row holds a node, not
+// only a Button.
 type Row struct {
-	Button *Node
-	// Child is the index of the List's child that holds the Button, or 0
-	// for a Button outside a List.
+	Node *Node
+	// Child is the index of the List's child that holds the node, or 0
+	// for a stop outside a List.
 	Child int
 }
 
+// UIState is the renderer's own state of a surface that changes which of
+// its nodes show, such as the active tab of a Tabs or whether a Modal is
+// open (plans/base-catalog-and-themes.md §4.2). Parts gives no stop in a
+// node that does not show, so the keys never reach a hidden one.
+type UIState interface {
+	// Shows says whether the child i of n shows.
+	Shows(n *Node, i int) bool
+}
+
+// AllShown is the UIState of a surface whose nodes all show: catalog v1
+// has no component that hides a child.
+type AllShown struct{}
+
+// Shows is always true.
+func (AllShown) Shows(*Node, int) bool { return true }
+
 // Parts are the stops of the tree from root, in the order that they draw
-// (depth first, as the renderer draws). A List with no Button is no
-// stop. A Button inside a Button's label is no stop: the outer Button
-// takes the press, as it takes the pointer's.
-func Parts(root *Node) []Part {
+// (depth first, as the renderer draws), in the renderer's state ui. A
+// List with no Button is no stop. A Button inside a Button's label is no
+// stop: the outer Button takes the press, as it takes the pointer's.
+func Parts(root *Node, ui UIState) []Part {
 	var parts []Part
 	var walk func(n *Node)
 	walk = func(n *Node) {
@@ -39,20 +58,24 @@ func Parts(root *Node) []Part {
 			// A TextField is a stop of its own, as a Button outside a
 			// List: the keys type into it when it is selected (ui.md
 			// §12) [D: Claude].
-			parts = append(parts, Part{Rows: []Row{{Button: n}}})
+			parts = append(parts, Part{Rows: []Row{{Node: n}}})
 			return
 		case "List":
 			p := Part{List: n}
 			for i, c := range n.Children {
-				buttons(c, func(b *Node) { p.Rows = append(p.Rows, Row{Button: b, Child: i}) })
+				if ui.Shows(n, i) {
+					buttons(c, ui, func(b *Node) { p.Rows = append(p.Rows, Row{Node: b, Child: i}) })
+				}
 			}
 			if len(p.Rows) > 0 {
 				parts = append(parts, p)
 			}
 			return
 		}
-		for _, c := range n.Children {
-			walk(c)
+		for i, c := range n.Children {
+			if ui.Shows(n, i) {
+				walk(c)
+			}
 		}
 	}
 	if root != nil {
@@ -61,17 +84,19 @@ func Parts(root *Node) []Part {
 	return parts
 }
 
-// buttons calls f for each Button under n, outer ones only, in drawing
-// order. A List inside a List's row adds its Buttons to the outer List's
-// part [D: Claude: one list to move in is simpler than a list in a
-// row].
-func buttons(n *Node, f func(*Node)) {
+// buttons calls f for each Button under n that shows in ui, outer ones
+// only, in drawing order. A List inside a List's row adds its Buttons to
+// the outer List's part [D: Claude: one list to move in is simpler than
+// a list in a row].
+func buttons(n *Node, ui UIState, f func(*Node)) {
 	if n.Type == "Button" {
 		f(n)
 		return
 	}
-	for _, c := range n.Children {
-		buttons(c, f)
+	for i, c := range n.Children {
+		if ui.Shows(n, i) {
+			buttons(c, ui, f)
+		}
 	}
 }
 
@@ -84,14 +109,14 @@ type Selection struct {
 }
 
 // Find is where the selection sel is in parts: the part and the row, or
-// false when sel is not set or its Button is not there any more.
+// false when sel is not set or its node is not there any more.
 func Find(parts []Part, sel Selection) (part, row int, ok bool) {
 	if !sel.Set {
 		return 0, 0, false
 	}
 	for i, p := range parts {
 		for j, r := range p.Rows {
-			if r.Button.Key == sel.Key {
+			if r.Node.Key == sel.Key {
 				return i, j, true
 			}
 		}
@@ -109,13 +134,13 @@ func Initial(parts []Part) Selection {
 	// A TextField takes the keys first: the passphrase question opens
 	// ready to type in (ui.md §7.5) [D: Claude].
 	for _, p := range parts {
-		if p.List == nil && p.Rows[0].Button.Type == "TextField" {
-			return Selection{Key: p.Rows[0].Button.Key, Set: true}
+		if p.List == nil && p.Rows[0].Node.Type == "TextField" {
+			return Selection{Key: p.Rows[0].Node.Key, Set: true}
 		}
 	}
 	for _, p := range parts {
 		if p.List != nil {
-			return Selection{Key: p.Rows[0].Button.Key, Set: true}
+			return Selection{Key: p.Rows[0].Node.Key, Set: true}
 		}
 	}
 	return Selection{}
@@ -154,51 +179,85 @@ type Step struct {
 // meets the List's end is still taken, so that it does nothing, not
 // something else [D: Claude]. In a part outside a List, the keys that
 // move in a List are not taken.
+//
+// After Tab and Shift+Tab, the key goes to the table of the selected
+// node's kind, then to the List's table when the node is in a List
+// (keyTable). A key that neither table has is not taken: it goes on to the
+// layout's keys, then to mosey_keys (ui.md §12).
 func Select(parts []Part, sel Selection, k string, page int) Step {
 	if len(parts) == 0 {
 		return Step{Sel: sel}
 	}
-	page = max(page, 1)
-	pi, ri, ok := Find(parts, sel)
-	at := func(p, r int) Step {
-		return Step{Taken: true, Sel: Selection{Key: parts[p].Rows[r].Button.Key, Set: true}}
-	}
+	at := stopAt{parts: parts, page: max(page, 1)}
+	var ok bool
+	at.part, at.row, ok = Find(parts, sel)
 	switch k {
 	case "Tab":
 		if !ok {
-			return at(0, 0)
+			return at.move(0, 0)
 		}
-		return at((pi+1)%len(parts), 0)
+		return at.move((at.part+1)%len(parts), 0)
 	case "Shift+Tab":
 		if !ok {
-			return at(len(parts)-1, 0)
+			return at.move(len(parts)-1, 0)
 		}
-		return at((pi+len(parts)-1)%len(parts), 0)
+		return at.move((at.part+len(parts)-1)%len(parts), 0)
 	}
 	if !ok {
 		return Step{Sel: sel}
 	}
-	if n := parts[pi].Rows[ri].Button; n.Type == "Button" && (k == "Enter" || k == "Space") {
-		return Step{Taken: true, Sel: sel, Press: n}
+	if f, ok := keyTable[parts[at.part].Rows[at.row].Node.Type][k]; ok {
+		return f(at)
 	}
-	p := parts[pi]
-	if p.List == nil {
-		return Step{Sel: sel}
-	}
-	last := len(p.Rows) - 1
-	switch k {
-	case "ArrowUp":
-		return at(pi, max(ri-1, 0))
-	case "ArrowDown":
-		return at(pi, min(ri+1, last))
-	case "Home":
-		return at(pi, 0)
-	case "End":
-		return at(pi, last)
-	case "PageUp":
-		return at(pi, max(ri-page, 0))
-	case "PageDown":
-		return at(pi, min(ri+page, last))
+	if parts[at.part].List != nil {
+		if f, ok := keyTable["List"][k]; ok {
+			return f(at)
+		}
 	}
 	return Step{Sel: sel}
+}
+
+// stopAt is the selected row, row of the part part of parts, with the
+// page of Select, for a key of the key table.
+type stopAt struct {
+	parts     []Part
+	part, row int
+	page      int
+}
+
+// move is the step that selects row r of part p.
+func (s stopAt) move(p, r int) Step {
+	return Step{Taken: true, Sel: Selection{Key: s.parts[p].Rows[r].Node.Key, Set: true}}
+}
+
+// in moves the selection in its List to row r, held to the List's rows.
+func (s stopAt) in(r int) Step {
+	return s.move(s.part, min(max(r, 0), len(s.parts[s.part].Rows)-1))
+}
+
+// press is the step that presses the selected node, and keeps the
+// selection.
+func (s stopAt) press() Step {
+	n := s.parts[s.part].Rows[s.row].Node
+	return Step{Taken: true, Sel: Selection{Key: n.Key, Set: true}, Press: n}
+}
+
+// keyTable is what each key does at a stop of each kind, by the kind's
+// component type, and at a row of a List, under "List". The real keys
+// and the driver's keys take the same path, through Select. A
+// TextField's table is empty: its keys type into it (ui.md §12).
+var keyTable = map[string]map[string]func(stopAt) Step{
+	"Button": {
+		"Enter": stopAt.press,
+		"Space": stopAt.press,
+	},
+	"TextField": {},
+	"List": {
+		"ArrowUp":   func(s stopAt) Step { return s.in(s.row - 1) },
+		"ArrowDown": func(s stopAt) Step { return s.in(s.row + 1) },
+		"Home":      func(s stopAt) Step { return s.in(0) },
+		"End":       func(s stopAt) Step { return s.in(len(s.parts[s.part].Rows) - 1) },
+		"PageUp":    func(s stopAt) Step { return s.in(s.row - s.page) },
+		"PageDown":  func(s stopAt) Step { return s.in(s.row + s.page) },
+	},
 }

@@ -2419,6 +2419,13 @@ the `description` of `Button.action` and `List.children` in
   - **The order of keys:** the layout's keys first, then the
     selection's, then the surface's `mosey_keys` (`layout.Route`,
     `ToWidget`).
+  - **The key tables.** `view.Select` keeps one key table for each
+    kind of stop: `Button`, `TextField` and the rows of a `List`. A key
+    goes to the table of the selected node first, then to the `List`'s.
+    The real keys and the driver's keys take the same path. `view.Parts`
+    takes the renderer's own state of a surface (`view.UIState`), so a
+    node that does not show gives no stop. In catalog v1 every node
+    shows (`view.AllShown`).
   - **The marks.** While the surface has the focus, a selected row
     takes the tint of `color.focus`, and a row under the pointer or
     pressed takes a lighter tint of its own (`theme.HoverTint`). A
