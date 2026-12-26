@@ -484,7 +484,7 @@ func TestTheBarAndTheStatusMarkAreWhatMoseyguiDrewBefore(t *testing.T) {
 	white := rgb(0xffffff)
 	bar := BarStyle{
 		Text: white, Dim: color.NRGBA{0xff, 0xff, 0xff, 0x8c}, TextSize: FontSize,
-		TitleWeight: 700, SubtitleWeight: 400, Pad: 4, BellFlash: 0.35,
+		TitleWeight: 700, SubtitleWeight: 400, Pad: 4, BellFlash: 0.35, BellTime: 150 * time.Millisecond,
 		Button: BarButtonStyle{Box: 34, Circle: 24, Gap: 3, Inset: 7, Stroke: 1.5,
 			Fill: 0.10, Hover: 0.15, Press: 0.30, Shape: "circle"},
 	}
@@ -492,7 +492,7 @@ func TestTheBarAndTheStatusMarkAreWhatMoseyguiDrewBefore(t *testing.T) {
 		t.Errorf("the bar is %+v, want %+v", b.Bar, bar)
 	}
 	status := StatusStyle{Size: 16, Gap: 7, Stroke: 2, OK: rgb(0x33d17a), Error: rgb(0xe62d42),
-		Glyph: white, SpinnerFade: 0.85, Track: 0.25}
+		Glyph: white, SpinnerFade: 0.85, Track: 0.25, SpinnerSteps: 12, SpinnerTurn: time.Second}
 	if b.Status != status {
 		t.Errorf("the status mark is %+v, want %+v", b.Status, status)
 	}
@@ -525,5 +525,24 @@ func TestTheMenuAndTheTerminalAreWhatMoseyguiDrewBefore(t *testing.T) {
 	}
 	if b.SidePad != 6 || b.LineRatio != 0.04 || b.CurlHeight != 0.075 || b.WrapShow != 2*time.Second {
 		t.Errorf("side %v, line %v, curl %v, wrapped %v", b.SidePad, b.LineRatio, b.CurlHeight, b.WrapShow)
+	}
+}
+
+// A bell's flash ends before the next may start, and a spinner turns at
+// least each 100 ms, so neither draws without end.
+func TestADurationTokenOutsideItsRangeIsRefused(t *testing.T) {
+	cases := map[string]string{
+		"a flash as long as the gap": `{"bar":{"bell-time":{"$type":"duration","$value":"500ms"}}}`,
+		"a turn of no time":          `{"status":{"spinner-turn":{"$type":"duration","$value":"0ms"}}}`,
+		"one spoke":                  `{"status":{"spinner-steps":{"$type":"number","$value":1}}}`,
+	}
+	for name, s := range cases {
+		if _, err := parse(t, s); err == nil {
+			t.Errorf("%s: accepted\n%s", name, s)
+		}
+	}
+	th := mustParse(t, `{"bar":{"bell-time":{"$type":"duration","$value":"0.499s"}},"status":{"spinner-turn":{"$type":"duration","$value":"10s"}}}`)
+	if th.Bar.BellTime != 499*time.Millisecond || th.Status.SpinnerTurn != 10*time.Second {
+		t.Errorf("bell %v, turn %v", th.Bar.BellTime, th.Status.SpinnerTurn)
 	}
 }

@@ -224,18 +224,18 @@ func TestIsAppTakesOnlyWhatAppGives(t *testing.T) {
 
 func TestTheSpinnerStepsTwelveTimesASecond(t *testing.T) {
 	base := time.Unix(1_000_000, 0)
-	s0, next := Spin(base)
+	s0, next := Spin(base, SpinSteps, SpinTurn)
 	if d := next.Sub(base); s0 != 0 || d < SpinTurn/SpinSteps || d > SpinTurn/SpinSteps+time.Nanosecond {
 		t.Fatalf("step %d next %v", s0, next.Sub(base))
 	}
-	s, n2 := Spin(next)
+	s, n2 := Spin(next, SpinSteps, SpinTurn)
 	if s != 1 || !n2.After(next) {
 		t.Errorf("step %d", s)
 	}
-	if s, _ := Spin(base.Add(SpinTurn - time.Nanosecond)); s != SpinSteps-1 {
+	if s, _ := Spin(base.Add(SpinTurn-time.Nanosecond), SpinSteps, SpinTurn); s != SpinSteps-1 {
 		t.Errorf("last step %d", s)
 	}
-	if s, _ := Spin(base.Add(SpinTurn)); s != 0 {
+	if s, _ := Spin(base.Add(SpinTurn), SpinSteps, SpinTurn); s != 0 {
 		t.Errorf("a turn later %d", s)
 	}
 }

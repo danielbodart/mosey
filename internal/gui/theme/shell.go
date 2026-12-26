@@ -1,6 +1,11 @@
 package theme
 
-import "image/color"
+import (
+	"image/color"
+
+	"github.com/danielbodart/mosey/internal/gui/bell"
+	"github.com/danielbodart/mosey/internal/gui/statusmark"
+)
 
 // shell adds the look of direction B, "Shell" (ui.md §7.2, §7.3): the
 // tokens that moseygui draws the surfaces with, over the palettes.
@@ -98,6 +103,7 @@ func shell(b tokens) {
 	// A bell's flash takes the bar this far toward bar.text: plain to
 	// see, and the white text still reads on it [D].
 	b.num("bar.bell-flash", 0.35)
+	b.ms("bar.bell-time", bell.FlashTime)
 	// The window buttons are libadwaita's: each a round image of 24 px,
 	// a 16 px icon with 4 px of padding, in a button with 5 px of
 	// padding; the buttons are 3 px apart, and the header bar's box has
@@ -135,6 +141,8 @@ func shell(b tokens) {
 	b.ref("status.glyph", Color, "bar.text")
 	b.num("status.spinner-fade", 0.85)
 	b.num("status.track", 0.25)
+	b.num("status.spinner-steps", statusmark.SpinSteps)
+	b.ms("status.spinner-turn", statusmark.SpinTurn)
 
 	// The terminal's right-click menu, over terminal.selection: a thin
 	// light edge, a soft shadow two edges down, a light hover on a row,

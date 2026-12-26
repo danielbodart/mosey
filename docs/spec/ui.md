@@ -1653,12 +1653,12 @@ variant `primary` uses the button's primary tokens. The map:
 | a surface in a combined window | the corner `radius.window` |
 | the terminal | `terminal.foreground`, `terminal.background`, `terminal.cursor`, `terminal.selection`, `terminal.match`, `terminal.ansi.0` to `terminal.ansi.15` |
 | the title bar's text | the top line `bar.text` at `bar.title-weight`, the second line `bar.text-dim` at `bar.subtitle-weight`, both `bar.text-size`; `bar.padding` above and below them |
-| a bell | the bar goes `bar.bell-flash` toward `bar.text` for a short time |
+| a bell | the bar goes `bar.bell-flash` toward `bar.text` for `bar.bell-time` |
 | the terminal's margins and lines | `terminal.side-pad` left and right of the cells; an underline, a strike and a line cursor `terminal.line-ratio` of the cell's height; a curly underline `terminal.curl-height` of the cell's height above and below its middle |
 | the search bar | "wrapped" shows for `history.wrap-show` |
 | the right-click menu | on `terminal.selection`: an edge of `menu.edge-width` in `menu.edge`, a shadow `menu.shadow-offset` edges down in `menu.shadow`, a row under the pointer `menu.hover`, a shortcut the text at `menu.shortcut-alpha`; a margin of `menu.padding` and rows of `menu.row-height` cell heights, and a gap of `menu.gap` cells before a shortcut |
 | the window buttons | a square of `bar.button.box`, `bar.button.gap` apart, `bar.button.inset` from the window's edge; in it a `bar.button.shape` of `bar.button.circle`, white at `bar.button.fill`, at `bar.button.hover` under the pointer and at `bar.button.press` while pressed; the icon's line `bar.button.stroke` in `bar.text` |
-| the program status mark | a circle of `status.size`, `status.gap` before the text, lines of `status.stroke`; done `status.ok`; an error or a block `status.error` with a "×" or a "!" in `status.glyph`; a spinner that fades by `status.spinner-fade`; a progress ring on a track of white at `status.track` |
+| the program status mark | a circle of `status.size`, `status.gap` before the text, lines of `status.stroke`; done `status.ok`; an error or a block `status.error` with a "×" or a "!" in `status.glyph`; a spinner of `status.spinner-steps` spokes that turns once in each `status.spinner-turn` and fades by `status.spinner-fade`; a progress ring on a track of white at `status.track` |
 
 - **The tint** of a row is `color.focus` at 12% [D: Claude, 2026-12-16:
   the mockup's tint]. It follows `color.focus`, so a file that changes
@@ -1670,7 +1670,12 @@ variant `primary` uses the button's primary tokens. The map:
   to 16; `typography.line-height` and `menu.row-height` are 1 to 4;
   `menu.padding` is 0 to 4; `menu.gap` is a whole number from 0 to 16;
   `menu.shadow-offset` is 0 to 16; `terminal.line-ratio` and
-  `terminal.curl-height` are 0 to 0.5 [choice].
+  `terminal.curl-height` are 0 to 0.5; `status.spinner-steps` is a
+  whole number from 2 to 60 [choice].
+- **The ranges of the durations:** `bar.bell-time` is less than the
+  least gap between two flashes, 500 ms, so that a flash ends before
+  the next one starts [derived: `bell.MinGap`];
+  `status.spinner-turn` is 100 ms to 10 s [choice].
 - **The focus colour** is never red, blue or purple, because these are
   trust colours of the frame (§13). The built-in one is mint. So
   `color.primary` names `color.focus`, not a purple [D: Dan,
@@ -2637,7 +2642,7 @@ values that it cites.
 | `MaxDimension` | 1024 px | gui/theme | [choice: larger than any font size or pad that fits a window] §7.2 |
 | `MaxThemeDuration` | 10 s: the longest `duration` (`theme.MaxDuration`) | gui/theme | [choice: a theme's durations are flashes, fades and messages that a person waits for] §7.2 |
 | `MaxThemeFamily` | 64 B: a `fontFamily` name (`theme.MaxFamily`) | gui/theme | [choice: the longest name of a common font family is under 40 B] §7.2 |
-| the ranges of the theme's numbers | an alpha or a strength 0 to 1; `effect.glow.steps` 1 to 32, whole; a padding 0 to 16; `typography.line-height` and `menu.row-height` 1 to 4; `menu.padding` 0 to 4; `menu.gap` 0 to 16, whole; `menu.shadow-offset` 0 to 16; `terminal.line-ratio` and `terminal.curl-height` 0 to 0.5 | gui/theme | [choice: each holds a value that draws sensibly; a value outside it draws nothing useful] §7.2 |
+| the ranges of the theme's numbers | an alpha or a strength 0 to 1; `effect.glow.steps` 1 to 32, whole; a padding 0 to 16; `typography.line-height` and `menu.row-height` 1 to 4; `menu.padding` 0 to 4; `menu.gap` 0 to 16, whole; `menu.shadow-offset` 0 to 16; `terminal.line-ratio` and `terminal.curl-height` 0 to 0.5; `status.spinner-steps` 2 to 60, whole; `bar.bell-time` 0 to 499 ms; `status.spinner-turn` 100 ms to 10 s | gui/theme | [choice: each holds a value that draws sensibly; a value outside it draws nothing useful] §7.2 |
 | `MaxTextPx` | 1000 px: the largest text that moseygui draws | gui/theme | [M: Gio's shaper keeps a glyph's size in 16 bits of 26.6 fixed point and panics at 1024 px] §7.2 |
 | `MaxWeight` | 1000 | gui/view | [choice: a weight is a share, so a larger one only crowds out the others] §7.3 |
 | the presses that wait | 64 | moseygui | [choice: far more than a user clicks while the server acknowledges] §7.3 |

@@ -19,7 +19,9 @@ func (c *Counter) Rang(n uint64, shown bool) bool {
 }
 
 // FlashTime is how long a flash lasts: long enough to see, short enough
-// not to hide the title for long [D].
+// not to hide the title for long [D]. It is the built-in theme's
+// bar.bell-time; the theme gives the time that draws (B15), which is
+// less than MinGap.
 const FlashTime = 150 * time.Millisecond
 
 // MinGap is the least time from one flash's start to the next one's: at
@@ -42,13 +44,14 @@ func (f *Flash) Ring(now time.Time) bool {
 	return true
 }
 
-// At says whether the bar flashes at now, and when that changes next:
-// the flash's end, or the zero time when nothing changes.
-func (f *Flash) At(now time.Time) (on bool, next time.Time) {
+// At says whether the bar flashes at now, for a flash that lasts
+// length, and when that changes next: the flash's end, or the zero time
+// when nothing changes.
+func (f *Flash) At(now time.Time, length time.Duration) (on bool, next time.Time) {
 	if !f.rung {
 		return false, time.Time{}
 	}
-	end := f.start.Add(FlashTime)
+	end := f.start.Add(length)
 	if now.Before(end) && !now.Before(f.start) {
 		return true, end
 	}

@@ -63,17 +63,17 @@ func TestABellFromASessionThatDoesNotShowIsDropped(t *testing.T) {
 func TestAFlashLastsFlashTime(t *testing.T) {
 	t0 := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
 	var f bell.Flash
-	if on, next := f.At(t0); on || !next.IsZero() {
+	if on, next := f.At(t0, bell.FlashTime); on || !next.IsZero() {
 		t.Fatalf("before a bell: on=%v next=%v", on, next)
 	}
 	if !f.Ring(t0) {
 		t.Fatal("the first bell did not flash")
 	}
-	on, next := f.At(t0)
+	on, next := f.At(t0, bell.FlashTime)
 	if !on || !next.Equal(t0.Add(bell.FlashTime)) {
 		t.Fatalf("at the bell: on=%v next=%v, want on until %v", on, next, t0.Add(bell.FlashTime))
 	}
-	if on, next := f.At(t0.Add(bell.FlashTime)); on || !next.IsZero() {
+	if on, next := f.At(t0.Add(bell.FlashTime), bell.FlashTime); on || !next.IsZero() {
 		t.Fatalf("at the end: on=%v next=%v", on, next)
 	}
 }

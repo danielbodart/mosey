@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/danielbodart/mosey/internal/gui/bell"
 	"github.com/danielbodart/mosey/internal/screen"
 )
 
@@ -106,13 +107,14 @@ type MenuStyle struct {
 
 // BarStyle is the look of the title bar (bar.*): the colours of its two
 // lines, their size in sp and their weights, the space above and below
-// them in dp, how far a bell's flash takes the bar toward Text, and the
-// window buttons.
+// them in dp, how far a bell's flash takes the bar toward Text and for
+// how long, and the window buttons.
 type BarStyle struct {
 	Text, Dim                   color.NRGBA
 	TextSize                    float64
 	TitleWeight, SubtitleWeight int
 	Pad, BellFlash              float64
+	BellTime                    time.Duration
 	Button                      BarButtonStyle
 }
 
@@ -131,12 +133,15 @@ type BarButtonStyle struct {
 // StatusStyle is the look of the program status mark (status.*): its
 // diameter and the space after it, and its line width, in dp; the
 // colours of done and of an error or a block, and of the "!" and the
-// "×" on them; how far a spinner's oldest spoke fades; and the strength
-// of white in a progress ring's track.
+// "×" on them; how far a spinner's oldest spoke fades; the strength of
+// white in a progress ring's track; and the spinner's spokes, which are
+// also its steps, and the time of one turn.
 type StatusStyle struct {
 	Size, Gap, Stroke  float64
 	OK, Error, Glyph   color.NRGBA
 	SpinnerFade, Track float64
+	SpinnerSteps       float64
+	SpinnerTurn        time.Duration
 }
 
 // barButtonShapes are the shapes of bar.button.shape: only the circle,
@@ -209,6 +214,8 @@ var known = func() []knownToken {
 		wgt("bar.subtitle-weight", func(t *Theme) *int { return &t.Bar.SubtitleWeight }),
 		dim("bar.padding", func(t *Theme) *float64 { return &t.Bar.Pad }),
 		num("bar.bell-flash", 0, 1, func(t *Theme) *float64 { return &t.Bar.BellFlash }),
+		// A flash ends before the next one may start (bell.MinGap).
+		durIn("bar.bell-time", 0, bell.MinGap-time.Millisecond, func(t *Theme) *time.Duration { return &t.Bar.BellTime }),
 		dim("bar.button.box", func(t *Theme) *float64 { return &t.Bar.Button.Box }),
 		dim("bar.button.circle", func(t *Theme) *float64 { return &t.Bar.Button.Circle }),
 		dim("bar.button.gap", func(t *Theme) *float64 { return &t.Bar.Button.Gap }),
@@ -226,6 +233,8 @@ var known = func() []knownToken {
 		col("status.glyph", func(t *Theme) *color.NRGBA { return &t.Status.Glyph }),
 		num("status.spinner-fade", 0, 1, func(t *Theme) *float64 { return &t.Status.SpinnerFade }),
 		num("status.track", 0, 1, func(t *Theme) *float64 { return &t.Status.Track }),
+		whole("status.spinner-steps", 2, 60, func(t *Theme) *float64 { return &t.Status.SpinnerSteps }),
+		durIn("status.spinner-turn", 100*time.Millisecond, MaxDuration, func(t *Theme) *time.Duration { return &t.Status.SpinnerTurn }),
 	)
 	k = append(k,
 		col("menu.edge", func(t *Theme) *color.NRGBA { return &t.Menu.Edge }),
@@ -258,10 +267,12 @@ type knownToken struct {
 	set  func(*Theme, any)
 	get  func(*Theme) any
 	// lo and hi are a Number's range, and whole says that it is a whole
-	// number, such as a count; shapes are a Shape's names.
-	lo, hi float64
-	whole  bool
-	shapes []string
+	// number, such as a count; dlo and dhi are a Duration's, when dhi is
+	// not 0; shapes are a Shape's names.
+	lo, hi   float64
+	dlo, dhi time.Duration
+	whole    bool
+	shapes   []string
 }
 
 // admit refuses a value of the right type that is outside the token's
@@ -274,6 +285,10 @@ func (k knownToken) admit(v any) error {
 			return refuse("%s is %g, not a number from %g to %g", k.path, f, k.lo, k.hi)
 		} else if k.whole && f != math.Trunc(f) {
 			return refuse("%s is %g, not a whole number", k.path, f)
+		}
+	case Duration:
+		if d := v.(time.Duration); k.dhi != 0 && (d < k.dlo || d > k.dhi) {
+			return refuse("%s is %v, not a duration from %v to %v", k.path, d, k.dlo, k.dhi)
 		}
 	case Shape:
 		if s := v.(string); !slices.Contains(k.shapes, s) {
@@ -321,6 +336,13 @@ func padding(p string, f func(*Theme) *Padding) []knownToken {
 
 func dur(p string, f func(*Theme) *time.Duration) knownToken {
 	return knownToken{path: p, typ: Duration, set: func(t *Theme, v any) { *f(t) = v.(time.Duration) }, get: func(t *Theme) any { return *f(t) }}
+}
+
+// durIn is a Duration token in [lo, hi].
+func durIn(p string, lo, hi time.Duration, f func(*Theme) *time.Duration) knownToken {
+	k := dur(p, f)
+	k.dlo, k.dhi = lo, hi
+	return k
 }
 
 func family(p string, f func(*Theme) *string) knownToken {

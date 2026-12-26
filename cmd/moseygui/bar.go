@@ -232,7 +232,7 @@ func (w *window) drawBar(gtx layout.Context, h int) {
 	// A bell flashes the bar, lighter for a short time
 	// (internal/gui/bell): no sound, and no desktop notification.
 	w.mu.Lock()
-	flashing, next := w.flash.At(gtx.Now)
+	flashing, next := w.flash.At(gtx.Now, st.BellTime)
 	w.mu.Unlock()
 	if flashing {
 		bg = mix(bg, st.Text, st.BellFlash)

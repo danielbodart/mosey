@@ -111,8 +111,9 @@ func (w *window) drawMark(gtx layout.Context, st theme.StatusStyle, m statusmark
 	stroke := float32(gtx.Dp(unit.Dp(float32(st.Stroke))))
 	switch {
 	case m.Spins():
-		step, next := statusmark.Spin(gtx.Now)
-		spinner(gtx, cf, r, step, stroke, bg, st.SpinnerFade)
+		steps := int(st.SpinnerSteps)
+		step, next := statusmark.Spin(gtx.Now, steps, st.SpinnerTurn)
+		spinner(gtx, cf, r, step, steps, stroke, bg, st.SpinnerFade)
 		if w.bar.mode != gioapp.Minimized {
 			gtx.Execute(op.InvalidateCmd{At: next})
 		}
@@ -158,15 +159,15 @@ func cross(gtx layout.Context, c f32.Point, s, stroke float32, col color.NRGBA) 
 	paint.FillShape(gtx.Ops, col, clip.Stroke{Path: p.End(), Width: stroke}.Op())
 }
 
-// spinner draws the twelve spokes of a spinner at c, the spoke of step
+// spinner draws the steps spokes of a spinner at c, the spoke of step
 // the strongest and each one before it fainter, the oldest by fade, as
 // GNOME's spinner was before it turned into an arc [D]. The colours are
 // mixed with the bar's in sRGB, as whiteOver says why.
-func spinner(gtx layout.Context, c f32.Point, r float32, step int, stroke float32, bg color.NRGBA, fade float64) {
-	for i := range statusmark.SpinSteps {
-		age := (step - i + statusmark.SpinSteps) % statusmark.SpinSteps
-		strength := 1 - float64(age)/statusmark.SpinSteps*fade
-		a := float64(i) * 2 * math.Pi / statusmark.SpinSteps
+func spinner(gtx layout.Context, c f32.Point, r float32, step, steps int, stroke float32, bg color.NRGBA, fade float64) {
+	for i := range steps {
+		age := (step - i + steps) % steps
+		strength := 1 - float64(age)/float64(steps)*fade
+		a := float64(i) * 2 * math.Pi / float64(steps)
 		dx, dy := float32(math.Sin(a)), -float32(math.Cos(a))
 		var p clip.Path
 		p.Begin(gtx.Ops)
