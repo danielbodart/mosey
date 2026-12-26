@@ -406,3 +406,15 @@ func TestATokenInTheDeepestGroupCanBeReferenced(t *testing.T) {
 		t.Errorf("color.primary = %v, want the deepest token's #123456", got)
 	}
 }
+
+// The built-in theme stays under half of each bound of a file (ui.md
+// §15), so a user's file can hold all of it and as much again
+// (plans/base-catalog-and-themes.md §4.3).
+func TestTheBuiltInThemeIsUnderHalfOfEachBound(t *testing.T) {
+	if n := len(builtin()); n > MaxTokens/2 {
+		t.Errorf("the built-in theme has %d tokens, over %d", n, MaxTokens/2)
+	}
+	if n := len(Builtin().AppendJSON(nil)); n > MaxFile/2 {
+		t.Errorf("the built-in theme's JSON is %d bytes, over %d", n, MaxFile/2)
+	}
+}
