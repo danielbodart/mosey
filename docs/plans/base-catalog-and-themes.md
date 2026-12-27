@@ -46,7 +46,7 @@ The work has three parts:
 | B9 | **The function set is the full A2UI basic set:** `required`, `regex`, `length`, `numeric`, `email`, `and`, `or`, `not`, `formatString`, `formatNumber`, `formatCurrency`, `formatDate`, `pluralize` and `openUrl`. `TextField.validationRegexp` too. | It matches B1. galley's calendar needs a date format. `openUrl` follows the link policy that exists. |
 | B10 | **The format functions use `golang.org/x/text`.** Measure the growth of `moseygui` first. Tell Dan the number before it lands. `formatDate` is our own code, with English month names in v1. | AGENTS.md prefers `golang.org/x/*`. Plural rules and currencies are hard to get right by hand. |
 | B11 | **`Icon`: Material Symbols as the built-in set**, as embedded path data, with the Apache 2.0 licence file in a release. `svgPath` is supported. | No font and no new Go dependency. A native look can swap the set later. |
-| B12 | **`Text` takes a fixed Markdown subset:** bold, italic, inline code and links, with our own parser. A link follows the link policy (`internal/gui/links`). | It covers galley and most owners with no new dependency. `Text` variants give headings, and `List` gives lists. |
+| B12 | **`Text` takes a fixed Markdown subset:** bold, italic and inline code, with our own parser. Link syntax shows as plain text, exactly as written, so no URL hides behind a label. A link is a `Button` with `openUrl`. (Amended 2026-12-27: A2UI v1.0 Text Markdown has "no HTML, images, or links".) | It covers galley and most owners with no new dependency. mosey's `title` gives a heading, and `List` gives lists. |
 | B13 | **`MaxKeyEvent` becomes 16 KiB.** A `longText` field has its own bound of 8 KiB. A one-line field keeps 1024 B. `MaxPendingInput` is derived again. | An editable `text-info` and a multi-line form field do not fit in 4 KiB. |
 | B14 | **v1 keeps one look everywhere**, direction B ("Shell"). G6 stays. Nothing may block a later native look: GNOME, Windows 11, macOS 26 or Material 3 (§4.4). | Dan: "fine for this first version ... to still just be one look and feel everywhere". |
 | B15 | **Every drawing constant becomes a theme token**, now. This includes the title bar, the white bar, the status marks and the frame. `ui.md` §7.2 is amended. | A native look needs these values most, the title bar first of all. |
@@ -64,6 +64,7 @@ The work has three parts:
 | B27 | **`@index` comes with the `List` template evaluator.** It is a core A2UI v1.0 system function, not a basic-catalog function. | Valid A2UI must work. |
 | B28 | **A context value can reference an edit of the same event.** When a context binding resolves to bytes equal to an edit at the same path, the client sends a reference (the path) in place of the value. proto expands it into the owner's JSON line, so the owner sees no change. Each edit is referenced at most once per event. A reference to a path that is not in the edits refuses the whole event. It is an addition in the current protocol number. | One press must not carry a value twice. A form of many fields roughly halves in size, and a full 8 KiB longText value fits in `MaxKeyEvent` (16 KiB). The two rules stop amplification and keep the owner's view exact. Dan, 2026-12-27. |
 | B29 | **The UI socket sends a capabilities line first**, when an owner connects: `{"version":"1.0","rendererCapabilities":{"supportedCatalogIds":[mosey's id, the basic id]}}`, in the A2UI schema (`renderer_capabilities.json`). The list comes from the server's catalog table. It is an addition in the current protocol number. Check first that every owner of today accepts or skips the line. | A general A2UI library can choose a catalog itself, as A2UI intends. The list is honest: it leaves out what mosey does not support. Dan, 2026-12-27. |
+| B30 | **`Text` gets no `h1` to `h5`.** A heading uses mosey's `title`. | A2UI v1.0 has only `caption` and `body`; `h1` to `h5` are v0.9 only. Dan, 2026-12-27. |
 
 The earlier rule "moseygui never sends desktop notifications"
 (`gui-and-platforms.md` §3.1, 2026-12-05) goes. B17 to B20 replace it.
@@ -95,10 +96,10 @@ property that says what the component is for (`catalog.go`).
 - Codes 23 and 24 stay free for `Video` and `AudioPlayer`.
 - `LocalOnly` stays on `Terminal` and `Surfaces` only.
 - The existing components get the A2UI properties that they lack:
-  - `Text`: the variants `h1` to `h5`. `title` and `chip` stay.
+  - `Text`: no new variants. A2UI v1.0 has only `caption` and `body`; `h1` to `h5` are v0.9 only (B30). `title` and `chip` stay.
   - `Row` and `Column`: the `justify` values `spaceAround`, `spaceEvenly`
     and `stretch`, and `align`.
-  - `List`: `direction` and `listStyle`.
+  - `List`: `direction` and `align`. `listStyle` is v0.9 only.
   - `TextField`: the variants `longText` and `number`, and
     `validationRegexp`.
   - `Button`: `checks`.
@@ -228,7 +229,7 @@ protocol number changes.
 |---|---|---|
 | `Divider` | a line of `divider.thickness`, across the parent's axis | none |
 | `Card` | a fill with `radius.card`; `card.shape` is `filled` or `outlined`; no shadow in v1 | none |
-| `Text` | `h1` to `h5` from `typography.h1`–`h5`; `title` becomes a reference to `h4`, so it does not change; the Markdown subset as one label for each run | a link opens on a press |
+| `Text` | `title`, `chip`, `caption` and `body` as today; the Markdown subset as one label for each run | — |
 | `Row`, `Column` | `flex` gets `align` and the new `justify` values; the defaults stay | none |
 | `List` | the axis from `direction`; `list.row.shape` | a horizontal list uses Left and Right |
 | `Icon` | a path in a 24×24 box, with `clip.Path`; a cache by name and size; the eye of the obscured field becomes `visibility` | none |
@@ -494,10 +495,10 @@ the tests.
 0. The catalogs (§3.7, B25 and B26): the basic id, `@catalogId` on a
    component, `catalogId` on a call, and `supportedCatalogIds`.
 1. `Divider` and `Card`.
-2. `Text` `h1`–`h5`, then the Markdown subset with its parser and fuzz
+2. The Markdown subset of `Text` (B12), with its parser and fuzz
    target.
 3. `Row` and `Column` `align` and `justify`; `List` `direction` and
-   `listStyle`.
+   `align`.
 4. `internal/gui/icons` with Material Symbols and the `svgPath` parser,
    then `Icon` and the eye.
 5. `Image`, the image bounds, `MaxUILine` and the bursts.
