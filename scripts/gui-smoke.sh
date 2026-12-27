@@ -630,6 +630,18 @@ viewed 'offset=0 ' || fail "the wheel on the alternate screen moved the view"
 grim "$out/moseygui-less.png"
 wtype q
 waitfor "prompt after less" prompt
+# Mode 1007 reset (Dan, 2026-12-27): a notch on the alternate screen
+# sends no key. The key log says so for the notch, the count of wheel
+# keys stays, and less stays on line-1. printf sets 1007 again after.
+keys=$(grep -c 'wheel keys steps=' "$log")
+wtype "printf '\\033[?1007l'; less $HARNESS_DIR/lines; printf '\\033[?1007h'" -k Return
+waitfor "less on line-1 with 1007 reset" top line-1
+pointer wheel 1
+waitfor "a notch that does nothing" counted 'wheel on the alternate screen: nothing$' 1
+[ "$(grep -c 'wheel keys steps=' "$log")" = "$keys" ] || fail "the wheel sent keys with 1007 reset"
+top line-1 || fail "less moved with 1007 reset"
+wtype q
+waitfor "prompt after less with 1007 reset" prompt
 finish
 
 # The paste (§3.3), in a sixth session. A double-click selects a word,
@@ -1300,7 +1312,8 @@ finish
 # the app start the top line: "● app · title".
 #   - working spins, and working with a progress shows a ring;
 #   - blocked shows a red mark;
-#   - while another window has the focus, done shows a green dot;
+#   - while another window has the focus, blocked makes sway mark the
+#     window urgent, and done shows a green dot;
 #   - when the window has the focus again, the done mark goes, and the
 #     app stays;
 #   - idle shows the app and no mark, and a clear leaves the title alone.
@@ -1354,18 +1367,30 @@ wtype -k Return
 waitfor "prompt after the status script" prompt
 
 # Another window takes the focus, and then the program asks and ends.
-printf '%s\n' "while [ ! -e $HARNESS_DIR/go-blocked ]; do sleep 0.05; done" \
+# It works first: only a change to blocked asks for attention, and the
+# status script left a blocked mark.
+printf '%s\n' "$(osc state=working:app=claude)" \
+  "while [ ! -e $HARNESS_DIR/go-blocked ]; do sleep 0.05; done" \
   "$(osc state=blocked:kind=question:app=claude)" \
   "while [ ! -e $HARNESS_DIR/go-done ]; do sleep 0.05; done" \
   "$(osc state=done:app=claude)" "head -n 1 >/dev/null" >"$HARNESS_DIR/away.sh"
 wtype "sh $HARNESS_DIR/away.sh" -k Return
 waitfor "the away script's start" typed "away.sh"
+waitfor "the away script's working mark" markis working
 dragsrc "$HARNESS_DIR/away.sh" >"$HARNESS_DIR/away.log" 2>&1 &
 dragpid=$!
 unfocused() { grep 'window focused=' "$log" | tail -1 | grep -q 'focused=false'; }
 waitfor "the other window's focus" unfocused
 touch "$HARNESS_DIR/go-blocked"
 waitfor "the blocked mark away" grep -q 'bar mark=blocked kind=question' "$log"
+# The blocked mark asks the desktop for attention (GO10, G14 (14)): the
+# window asks for its own activation with a token that has no serial,
+# and sway marks it urgent, because it does not have the focus.
+urgent() {
+  [ "$(swaymsg -t get_tree | jq --argjson pid "$gui" '.. | objects | select(.pid? == $pid and (.app_id // "" | startswith("mosey.") | not)) | .urgent')" = "$1" ]
+}
+waitfor "the request for attention" grep -q 'attention$' "$log"
+waitfor "the urgent window" urgent true
 touch "$HARNESS_DIR/go-done"
 waitfor "the done mark" markis "done"
 waitfor "the done mark's green" markcolour 0 33d17a
@@ -1374,6 +1399,7 @@ kill "$dragpid" 2>/dev/null || true
 wait "$dragpid" 2>/dev/null || true
 dragpid=""
 waitfor "the focus back on moseygui" focused
+waitfor "the urgency gone with the focus" urgent false
 # Seen: the done mark goes, and the app stays.
 waitfor "the done mark seen" markis ""
 # The shell's prompt may set a title of its own, so only the app counts.
@@ -2454,4 +2480,4 @@ rm -f "$XDG_CONFIG_HOME/mosey/theme.json"
 waitfor "the built-in theme after the file went" grep -q 'theme primary=#5fe3b8$' "$log"
 finish
 
-echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, focus reports, OSC 52, bell, title bar, window buttons, program status, cursor blink, cursor shapes, new window, hand-up, new window through a jump host, -J, surfaces in combined and separate mode, the hosts list of -list, the copy question, the passphrase question, MoseyForwardUI refuse and allow, the layout and theme files' watch); screenshots in $out"
+echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, focus reports, OSC 52, bell, title bar, window buttons, program status, the urgency hint, cursor blink, cursor shapes, new window, hand-up, new window through a jump host, -J, surfaces in combined and separate mode, the hosts list of -list, the copy question, the passphrase question, MoseyForwardUI refuse and allow, the layout and theme files' watch); screenshots in $out"

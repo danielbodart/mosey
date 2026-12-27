@@ -116,6 +116,9 @@ type window struct {
 	// (attention_windows.go): an HWND on Windows, 0 elsewhere and while
 	// there is no native window.
 	view atomic.Uintptr
+	// attention is set when the status asks for attention (status.go),
+	// until the event loop asks the desktop.
+	attention atomic.Bool
 
 	mu sync.Mutex
 	// sessionView is the view of the session that shows: the top of the
@@ -172,6 +175,8 @@ type window struct {
 	uiDraw uiDraw
 	// jobs is the driver's work for the event loop (driver.go).
 	jobs jobs
+	// a11y gives the accessibility bridge each window's tree (a11y.go).
+	a11y a11yFeed
 }
 
 var (
@@ -280,6 +285,7 @@ func (w *window) Open() (terminal.Terminal, client.Painter, error) {
 	// Gio fork asks the compositor for client-side decorations (G14).
 	w.w.Option(gioapp.Title("Mosey Terminal"), gioapp.Size(unit.Dp(800), unit.Dp(480)), gioapp.Decorated(false))
 	go w.loop()
+	w.startA11y()
 	if err := watchDesktop(w.env, w.setDesktop); err != nil {
 		keylogf("desktop settings: %v", err)
 	}
@@ -318,6 +324,7 @@ func (w *window) ShowHosts() error {
 	w.mu.Unlock()
 	// The theme file applies to the windows, and the layout's keys too.
 	w.watchFiles()
+	w.startA11y()
 	w.mu.Lock()
 	wins := w.syncWindows()
 	w.mu.Unlock()
@@ -423,8 +430,16 @@ func (w *window) loop() {
 			laid := time.Since(start)
 			e.Frame(gtx.Ops)
 			w.countGlideFrame(laid, time.Since(start))
-			// The driver's reads see what this frame drew.
-			frameJobs.end(frameEnd{gtx: gtx, ops: &ops, size: e.Size})
+			// The driver's reads see what this frame drew, and so does
+			// the accessibility bridge.
+			fe := frameEnd{gtx: gtx, ops: &ops, size: e.Size}
+			frameJobs.end(fe)
+			w.a11y.frame(driver.MainWindow, func() driver.Window { return w.treeOf(fe) }, w.w.Invalidate)
+		}
+		// Gio takes a window's actions only on the goroutine of its
+		// events, and statusUpdate also runs on the session's.
+		if w.attention.Swap(false) {
+			w.askAttention()
 		}
 	}
 }

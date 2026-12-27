@@ -673,7 +673,15 @@ func (e *encoder) state() {
 				m0 |= 1 << i
 			}
 		}
-		e.prop(opModes, m0, byte(m.Mouse), byte(m.MouseEncoding), m.KittyKeyboard)
+		body := []byte{m0, byte(m.Mouse), byte(m.MouseEncoding), m.KittyKeyboard}
+		// m4 is optional, after the critical fields: a decoder that
+		// does not know it skips it as a tail (§5.6). It is written only
+		// when it is not 0, which is what its absence reads as, so a
+		// program that never resets 1007 costs no byte more.
+		if m.AltScrollOff {
+			body = append(body, 0x01)
+		}
+		e.prop(opModes, body...)
 	}
 	if to.EchoOff != from.EchoOff || to.EchoAck != from.EchoAck || to.EchoApplied != from.EchoApplied {
 		var f byte

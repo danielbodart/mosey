@@ -33,6 +33,7 @@ func TestNewWindowsDoNotInheritMoseyFrom(t *testing.T) {
 func FuzzParse(f *testing.F) {
 	f.Add("MOSEYGUI_DRIVER=1\x00MOSEY_FROM=file://h/x")
 	f.Add("MOSEYGUI_DRIVER=1 \x00DBUS_SESSION_BUS_ADDRESS=unix:path=/run/bus\x00MOSEYGUI_DRIVER=0")
+	f.Add("AT_SPI_BUS_ADDRESS=unix:path=/run/user/1000/at-spi/bus_0\x00AT_SPI_BUS_ADDRESS=x")
 	f.Fuzz(func(t *testing.T, joined string) {
 		list := strings.Split(joined, "\x00")
 		ref := map[string]string{}
@@ -44,7 +45,8 @@ func FuzzParse(f *testing.F) {
 			}
 		}
 		g := Parse(userenv.New(list))
-		if g.Driver != (ref["MOSEYGUI_DRIVER"] == "1") || g.BusAddress != ref["DBUS_SESSION_BUS_ADDRESS"] {
+		if g.Driver != (ref["MOSEYGUI_DRIVER"] == "1") || g.BusAddress != ref["DBUS_SESSION_BUS_ADDRESS"] ||
+			g.ATSPIBus != ref["AT_SPI_BUS_ADDRESS"] {
 			t.Fatalf("%q: %+v", list, g)
 		}
 		if _, ok := g.Environ.Lookup(bootstrap.FromVar); ok {

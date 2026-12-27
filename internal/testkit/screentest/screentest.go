@@ -240,7 +240,7 @@ func (s *Source) State(g *screen.Grid) {
 			AppCursorKeys: s.Bool(), AppKeypad: s.Bool(), BracketedPaste: s.Bool(),
 			FocusEvents: s.Bool(), AltScreen: s.Bool(),
 			Mouse: screen.MouseMode(s.N(4)), MouseEncoding: screen.MouseEncoding(s.N(2)),
-			KittyKeyboard: uint8(s.N(32)),
+			KittyKeyboard: uint8(s.N(32)), AltScrollOff: s.Bool(),
 		}
 	}
 	if s.N(4) == 0 {

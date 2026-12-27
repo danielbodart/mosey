@@ -266,8 +266,8 @@ An obscured TextField has one child, its eye, with the id `FIELD.eye`.
 
 The tree has the data that AT-SPI needs: roles from `kind`, names
 from `accessibility`, states from `focus`, `selected`, `enabled` and
-`revealed`, and extents from `rect`. moseygui does not give AT-SPI
-now. That is a separate item (`docs/plans/gui-and-platforms.md`).
+`revealed`, and extents from `rect`. The AT-SPI bridge builds its
+objects from this tree (`accessibility.md`).
 
 ## 6. Obscured values
 

@@ -56,4 +56,12 @@ in
   # destination are a throwaway sshd on 127.0.0.1, with a throwaway agent
   # (jump.md §18). A test tool only.
   inherit (pkgs) openssh;
+  # The AT-SPI check (scripts/gui-a11y.sh, docs/spec/accessibility.md
+  # §7): a private accessibility bus (dbus-daemon), the registry
+  # (at-spi2-core's at-spi2-registryd), and a screen reader's library,
+  # libatspi, through pyatspi, as Orca uses it. Test tools only: they do
+  # not go into moseygui or the release. gobject-introspection gives the
+  # typelibs that pyatspi loads.
+  inherit (pkgs) dbus at-spi2-core gobject-introspection;
+  a11y-python = pkgs.python3.withPackages (ps: [ ps.pyatspi ps.pygobject3 ]);
 }

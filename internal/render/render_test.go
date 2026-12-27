@@ -478,7 +478,7 @@ func TestModesAreMirroredAndLeaveRestoresEverything(t *testing.T) {
 	g := screen.NewGrid(10, 2)
 	g.Modes = screen.Modes{
 		AppCursorKeys: true, AppKeypad: true, BracketedPaste: true, FocusEvents: true,
-		Mouse: screen.MouseDrag, MouseEncoding: screen.MouseSGR,
+		Mouse: screen.MouseDrag, MouseEncoding: screen.MouseSGR, AltScrollOff: true,
 	}
 	g.Cursor = screen.Cursor{Visible: true, Shape: 5}
 	g.Title = "remote"
@@ -524,6 +524,46 @@ func TestEnterAndLeaveWriteTheSpecsSequences(t *testing.T) {
 	want := "\x1b[0m\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b>\x1b[?1l\x1b[0 q\x1b[?25h\x1b[?7h\x1b[3;1H\n\x1b[23;2t"
 	if out.String() != want {
 		t.Fatalf("Leave wrote %q, want %q", out.String(), want)
+	}
+}
+
+// Mode 1007 (Dan, 2026-12-27) is written only when the program changes
+// it: CSI ? 1007 l when it resets it, h when it sets it again. Leave
+// sets it again only if the program had it reset, since the terminal's
+// own setting before cannot be read (§8.5, §8.6).
+func TestAlternateScrollIsMirroredOnlyWhenTheProgramResetsIt(t *testing.T) {
+	var out bytes.Buffer
+	r := render.New(&out, allCaps)
+	r.Resize(10, 2)
+	_ = r.Enter()
+	g := screen.NewGrid(10, 2)
+	_ = r.Render(g)
+	if strings.Contains(out.String(), "1007") {
+		t.Fatalf("1007 written while the program left it set: %q", out.String())
+	}
+	off := g.Clone()
+	off.Modes.AltScrollOff = true
+	out.Reset()
+	_ = r.Render(off)
+	if !strings.Contains(out.String(), "\x1b[?1007l") {
+		t.Fatalf("reset not mirrored: %q", out.String())
+	}
+	out.Reset()
+	_ = r.Render(g)
+	if !strings.Contains(out.String(), "\x1b[?1007h") {
+		t.Fatalf("set again not mirrored: %q", out.String())
+	}
+	out.Reset()
+	_ = r.Leave()
+	if strings.Contains(out.String(), "1007") {
+		t.Fatalf("Leave wrote 1007 for a program that had it set: %q", out.String())
+	}
+	_ = r.Enter()
+	_ = r.Render(off)
+	out.Reset()
+	_ = r.Leave()
+	if !strings.Contains(out.String(), "\x1b[?2004l\x1b[?1007h\x1b>") {
+		t.Fatalf("Leave did not set 1007 again: %q", out.String())
 	}
 }
 

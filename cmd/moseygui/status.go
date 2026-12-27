@@ -50,9 +50,10 @@ func (w *window) statusUpdate() {
 	if ask {
 		// The harness waits for it.
 		keylogf("attention")
-		askAttention(w.view.Load())
+		w.attention.Store(true)
 	}
-	if changed {
+	if changed || ask {
+		// The event loop asks for the attention after any event.
 		w.w.Invalidate()
 	}
 }

@@ -17,6 +17,9 @@ func TestTheWheelSendsKeysOnlyOnTheAlternateScreenWithTheMouseOff(t *testing.T) 
 		{screen.Modes{AltScreen: true, Mouse: screen.MouseClicks}, false},
 		{screen.Modes{AltScreen: true, Mouse: screen.MouseAll}, false},
 		{screen.Modes{Mouse: screen.MouseClicks}, false},
+		// A program that resets mode 1007 turns the keys off.
+		{screen.Modes{AltScreen: true, AltScrollOff: true}, false},
+		{screen.Modes{AltScrollOff: true}, false},
 	} {
 		if got := AltScroll(c.m); got != c.want {
 			t.Errorf("AltScroll(%+v) = %v, want %v", c.m, got, c.want)

@@ -56,7 +56,7 @@ The work has three parts:
 | B19 | **Terminal notifications travel as a numbered log in the screen state**, as history does (`screen.md` §2.5). After an outage, each one arrives once, in order. `MaxNotifications` = 100, `MaxNotifyText` = 2048 B. | State sync must not lose an event that other terminals show. |
 | B20 | **A new client shows no old notifications.** It shows only the ones that come after it attaches. A resumed client shows each missed one. | 100 old notifications on each attach are noise. A notification seen on another machine must not show twice. |
 | B21 | **Any owner can ask moseygui to show a surface and give it the focus** (`moseyPresent`). A local owner with a valid activation token raises the surface. A remote owner gets "is ready" or the urgency mark. | Dan: "is ready is perfect". galley's Super+Enter needs the request. |
-| B22 | **Gio fork patch G14(13): `xdg_activation_v1`**, in one patch with two parts: activate a window with a token, and ask for attention with no token. Upstream Gio may refuse it because an agent wrote it. The fork carries it either way. | The click on a notification, Super+Enter and "is ready" all need it. |
+| B22 | **Gio fork patch: `xdg_activation_v1`**, with two parts: activate a window with a token, and ask for attention with no token. The attention part is done: G14 (14), `system.ActionRequestAttention` (`gui-and-platforms.md` §3.1). The activation with a token is still to do, on the same binding. Upstream Gio may refuse it because an agent wrote it. The fork carries it either way. | The click on a notification, Super+Enter and "is ready" all need it. |
 | B23 | **A literal argument of a call is a string, a number or a boolean.** A binding or a nested call can still give an array or an object. Revisit this rule when a real use case needs a literal array or object. | None of the 14 functions needs one. The rule keeps a call within the depth bound of a line. Dan, 2026-12-27. |
 | B24 | **An action context can hold a call**, as A2UI v1.0 allows (`DynamicValue`). moseygui runs it at the press and sends the result as a plain value. It comes with the evaluator, with the same bounds as other calls and strings. | Valid A2UI must work. No code crosses the wire. Dan, 2026-12-27. |
 | B25 | **moseygui supports two catalogs:** the A2UI v1.0 basic catalog (`https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json`) and mosey's catalog (`https://github.com/danielbodart/mosey/catalog/v1`). mosey's catalog restates the basic components and functions, plus mosey's own (`Terminal`, `Surfaces`, `ColorPicker`, `ProgressBar`, `FileChooser`, `Notification`). §3.7 gives the rules. | Dan: "if the catalogue ID points to ... an official catalogue Id and we've implemented that then it should be accepted". A2UI v1.0 lets one surface mix catalogs, and a custom catalog restates the basic one. |
@@ -530,7 +530,8 @@ the tests.
 4. `internal/gui/notify`: the portable core and a fake notifier.
 5. `notify_linux.go` with the portal. A test with a fake bus shows that
    text with `'`, `\n`, `\x1b`, `<b>` and `%s` stays plain data.
-6. The Gio fork: G14(13) (B22).
+6. The Gio fork: activation with a token (B22). The attention part is
+   G14 (14).
 7. The click: the token and the window map.
 8. `moseyPresent`, record 0x86 and the client's activation.
 9. The `Notification` component.

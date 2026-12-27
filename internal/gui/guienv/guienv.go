@@ -1,6 +1,6 @@
 // Package guienv is what moseygui takes from the environment its main
 // read: whether its driver is on, how it reaches the desktop's session
-// bus, the home the title bar shows as "~", and the
+// bus and the accessibility bus, the home the title bar shows as "~", and the
 // environment of the programs it starts.
 //
 // It is in the root module, not in cmd/moseygui, so that mise run check
@@ -27,6 +27,10 @@ type Env struct {
 	// BusAddress is $DBUS_SESSION_BUS_ADDRESS, or "": then the bus is the
 	// socket "bus" in Dirs.Runtime, if it is there.
 	BusAddress string
+	// ATSPIBus is $AT_SPI_BUS_ADDRESS: the accessibility bus's address,
+	// which turns the AT-SPI bridge on (docs/spec/accessibility.md), or
+	// "": then the session bus's org.a11y.Bus gives it.
+	ATSPIBus string
 	// Dirs are the user's directories: Home for the bar's "~", Runtime
 	// for the session bus.
 	Dirs userenv.Dirs
@@ -42,6 +46,7 @@ func Parse(e userenv.Environ) Env {
 	return Env{
 		Driver:     e.Get(DriverVar) == "1",
 		BusAddress: e.Get("DBUS_SESSION_BUS_ADDRESS"),
+		ATSPIBus:   e.Get("AT_SPI_BUS_ADDRESS"),
 		Dirs:       userenv.ParseDirs(e),
 		Environ:    e.Without(bootstrap.FromVar),
 	}
