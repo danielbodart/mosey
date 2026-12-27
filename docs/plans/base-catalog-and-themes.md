@@ -57,6 +57,11 @@ The work has three parts:
 | B20 | **A new client shows no old notifications.** It shows only the ones that come after it attaches. A resumed client shows each missed one. | 100 old notifications on each attach are noise. A notification seen on another machine must not show twice. |
 | B21 | **Any owner can ask moseygui to show a surface and give it the focus** (`moseyPresent`). A local owner with a valid activation token raises the surface. A remote owner gets "is ready" or the urgency mark. | Dan: "is ready is perfect". galley's Super+Enter needs the request. |
 | B22 | **Gio fork patch: `xdg_activation_v1`**, with two parts: activate a window with a token, and ask for attention with no token. The attention part is done: G14 (14), `system.ActionRequestAttention` (`gui-and-platforms.md` §3.1). The activation with a token is still to do, on the same binding. Upstream Gio may refuse it because an agent wrote it. The fork carries it either way. | The click on a notification, Super+Enter and "is ready" all need it. |
+| B23 | **A literal argument of a call is a string, a number or a boolean.** A binding or a nested call can still give an array or an object. Revisit this rule when a real use case needs a literal array or object. | None of the 14 functions needs one. The rule keeps a call within the depth bound of a line. Dan, 2026-12-27. |
+| B24 | **An action context can hold a call**, as A2UI v1.0 allows (`DynamicValue`). moseygui runs it at the press and sends the result as a plain value. It comes with the evaluator, with the same bounds as other calls and strings. | Valid A2UI must work. No code crosses the wire. Dan, 2026-12-27. |
+| B25 | **moseygui supports two catalogs:** the A2UI v1.0 basic catalog (`https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json`) and mosey's catalog (`https://github.com/danielbodart/mosey/catalog/v1`). mosey's catalog restates the basic components and functions, plus mosey's own (`Terminal`, `Surfaces`, `ColorPicker`, `ProgressBar`, `FileChooser`, `Notification`). §3.7 gives the rules. | Dan: "if the catalogue ID points to ... an official catalogue Id and we've implemented that then it should be accepted". A2UI v1.0 lets one surface mix catalogs, and a custom catalog restates the basic one. |
+| B26 | **moseygui advertises the basic id now**, with `Video` and `AudioPlayer` still held back (B1). Each of the two is refused with a clear error until we revisit it. | A document that uses no video or audio works today. Dan, 2026-12-27. |
+| B27 | **`@index` comes with the `List` template evaluator.** It is a core A2UI v1.0 system function, not a basic-catalog function. | Valid A2UI must work. |
 
 The earlier rule "moseygui never sends desktop notifications"
 (`gui-and-platforms.md` §3.1, 2026-12-05) goes. B17 to B20 replace it.
@@ -161,6 +166,30 @@ checks each count before it allocates memory.
   `checks` as a parameter. `userenv` and its test list it.
 - **`openUrl`** runs only on a press, never on a change of data. It
   goes through `internal/gui/links`.
+- **A call in an action context** (B24) runs at the press. Its result
+  has the same bound as any other context string.
+
+### 3.7 The catalogs
+
+The rules come from A2UI v1.0 (`a2ui_protocol.md`, `common_types.json`,
+`renderer_capabilities.json`):
+
+1. A surface names either catalog id as its default, or no default.
+2. A component can carry `@catalogId`. A call can carry `catalogId`.
+   Each takes either id.
+3. An item resolves to its own id first, then to the surface default.
+   An item with neither id is refused. There is no fallback.
+4. A mosey-only component under the basic id is refused.
+5. Any other catalog id is refused. A call is refused with
+   `INVALID_FUNCTION_CALL`.
+6. moseygui advertises both ids in `supportedCatalogIds`, mosey's id
+   first.
+7. `Video` and `AudioPlayer` are refused under either id (B26).
+
+The JSON check resolves each catalog id. The wire carries the component
+codes only, because one implementation serves both catalogs and the
+codes are unique across them. So the wire does not change, and no
+protocol number changes.
 
 ### 3.5 Images
 
@@ -460,6 +489,8 @@ One commit for each line. Each commit holds the catalog entry, the
 `view` node, the drawing, the keys, the fields in `driver/tree.go` and
 the tests.
 
+0. The catalogs (§3.7, B25 and B26): the basic id, `@catalogId` on a
+   component, `catalogId` on a call, and `supportedCatalogIds`.
 1. `Divider` and `Card`.
 2. `Text` `h1`–`h5`, then the Markdown subset with its parser and fuzz
    target.
@@ -479,6 +510,8 @@ the tests.
 14. `internal/gui/oklch`, then `ColorPicker`.
 15. `FileChooser`.
 16. `checks` on the components, `internal/gui/checks` and the locale.
+    The evaluator also gives calls in an action context (B24) and
+    `@index` in a `List` template (B27).
 17. The format functions with `x/text`. Measure the binary first and
     tell Dan the number (B10).
 18. `openUrl` as an action.
