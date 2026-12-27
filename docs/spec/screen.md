@@ -1326,7 +1326,8 @@ Sets `Title`.
 - `m4` is absent when the body ends after `m3`. Absent reads as 0:
   mode 1007 set, as from a sender of an older release. The encoder
   writes `m4` only when it is not 0, so a program that never resets
-  1007 costs no byte. A present `m4` of 0 reads as absent.
+  1007 costs no byte. A present `m4` of 0 reads as absent. This is
+  `versioning.md` §8.2 rule 9's rule for trailing fields of 0.
 - Replaces `Modes` whole.
 
 **ECHO `flags ack ahead`** (all critical).
