@@ -2806,12 +2806,15 @@ proto's memory for the UI is bounded by these [derived]:
   `MOSEY_MEASURE_UI=1 go test -run TestMeasureTheModelFactor -v
   ./internal/ui/a2ui`, the heap after the client's Apply of 200 copies
   of each surface; the rows of components measured again on 2026-12-27,
-  after the property kinds and the calls of `docs/plans/base-catalog-and-themes.md` §3.2 and §3.4]:
+  after the property kinds and the calls of `docs/plans/base-catalog-and-themes.md` §3.2 and §3.4;
+  all rows measured again on 2026-12-27 after `MaxLongText`, with no
+  change, and the row of two `longText` values added]:
 
   | surface (a create record body of at most `MaxSurface`) | F |
   |---|---|
   | five long strings | 1.1 |
   | 512 `Text` components | 19.8 |
+  | two `longText` fields, one value of `MaxLongText` and one of the rest | 1.2 |
   | objects of one null member, in arrays | 35.5 |
   | small ints in arrays | 40.1 |
   | nulls in arrays | 80.1 |

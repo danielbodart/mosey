@@ -31,6 +31,7 @@ func TestMeasureTheModelFactor(t *testing.T) {
 		{"nulls in arrays", func(n int) *Surface { return padTo(t, n, NullValue()) }},
 		{"objects of one null member", func(n int) *Surface { return padTo(t, n, ObjectOf(M("k", NullValue()))) }},
 		{"512 Text components", func(n int) *Surface { return texts(t) }},
+		{"two longText values", func(n int) *Surface { return longTexts(t, n) }},
 		// Normal surfaces: the hosts list of the schema test data as it is,
 		// and with 40 rows, the size of S14's list (S14 §4.4).
 		{"hosts list, 2 rows", func(n int) *Surface { return hostsList(t, 2) }},
@@ -141,4 +142,23 @@ func texts(t *testing.T) *Surface {
 		t.Fatal(err)
 	}
 	return s
+}
+
+// longTexts is a surface of two longText fields, at /a and /b, whose
+// values fill a create record body of n bytes: /a holds MaxLongText
+// bytes, and /b the rest (ui.md §7, §15).
+func longTexts(t *testing.T, n int) *Surface {
+	t.Helper()
+	line := dataLine(`{}`, column("root", "a", "b"), longField("a", "/a"), longField("b", "/b"))
+	s := surfaceOf(t, 1, line)
+	a := StringValue(strings.Repeat("x", tlv.MaxLongText))
+	for k := tlv.MaxLongText; k >= 0; k-- {
+		x := *s
+		x.Data = ObjectOf(M("a", a), M("b", StringValue(strings.Repeat("y", k))))
+		if x.Size() <= n {
+			return &x
+		}
+	}
+	t.Fatal("no room for /b")
+	return nil
 }
