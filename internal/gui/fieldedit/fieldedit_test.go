@@ -1,7 +1,9 @@
 package fieldedit
 
 import (
+	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 
@@ -260,5 +262,105 @@ func TestAnEditDoesNotOutliveItsField(t *testing.T) {
 	c2, _ := typed(t, owner, "wrong")
 	if got := at(t, c2.Of(back), password); got != "new" {
 		t.Fatalf("from the last state alone, the field holds %q", got)
+	}
+}
+
+var (
+	agree  = a2ui.Pointer{"agree"}
+	volume = a2ui.Pointer{"volume"}
+	picked = a2ui.Pointer{"picked"}
+	colour = a2ui.Pointer{"colour"}
+)
+
+// Each typed value goes to its path in the copy and in the edits, as a
+// text does (docs/plans/base-catalog-and-themes.md §3.3).
+func TestATypedValueGoesToItsPathAndToTheEdits(t *testing.T) {
+	owner := login(t)
+	c := New(owner)
+	c.SetBool(agree, true)
+	if err := c.SetNumber(volume, -0.0); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SetChoices(picked, []string{"b", "a"}, []string{"a", "b", "c"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SetColour(colour, "#5FE3b8"); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]a2ui.Value{
+		"/agree":  a2ui.BoolValue(true),
+		"/volume": a2ui.NumberValue(0),
+		"/picked": a2ui.ArrayOf(a2ui.StringValue("b"), a2ui.StringValue("a")),
+		"/colour": a2ui.StringValue("#5fe3b8"),
+	}
+	local := c.Of(owner)
+	for _, e := range c.Edits() {
+		w, ok := want[e.Path]
+		if !ok || !e.Value.Equal(w) {
+			t.Errorf("the edit at %s is %v, want %v", e.Path, e.Value, w)
+		}
+		p, _ := a2ui.ParsePointer(e.Path)
+		if v, _ := a2ui.Lookup(local.Data, p); !v.Equal(w) {
+			t.Errorf("the copy holds %v at %s, want %v", v, e.Path, w)
+		}
+		delete(want, e.Path)
+	}
+	if len(want) != 0 {
+		t.Errorf("no edits at %v", want)
+	}
+}
+
+// A value that its control cannot make is refused, and changes nothing.
+func TestAValueThatNoControlCanMakeIsRefusedAndChangesNothing(t *testing.T) {
+	owner := login(t)
+	c := New(owner)
+	for name, err := range map[string]error{
+		"NaN":               c.SetNumber(volume, math.NaN()),
+		"infinity":          c.SetNumber(volume, math.Inf(-1)),
+		"a choice not here": c.SetChoices(picked, []string{"z"}, []string{"a"}),
+		"a choice twice":    c.SetChoices(picked, []string{"a", "a"}, []string{"a", "b"}),
+		"more choices":      c.SetChoices(picked, []string{"a", "a"}, []string{"a"}),
+		"a short colour":    c.SetColour(colour, "#fff"),
+		"a named colour":    c.SetColour(colour, "red"),
+		"a colour's alpha":  c.SetColour(colour, "#ffffff80"),
+		"a colour not hex":  c.SetColour(colour, "#gggggg"),
+	} {
+		if !errors.Is(err, ErrValue) {
+			t.Errorf("%s: %v, want ErrValue", name, err)
+		}
+	}
+	if len(c.Edits()) != 0 || c.Of(owner) != owner {
+		t.Fatal("a refused value changed the copy")
+	}
+}
+
+// The owner's write at a typed path wins, as it does at a text's
+// (ui.md §7). The write counts track paths only, so the rule is the same
+// for every type. Catalog v1 counts the writes at a TextField's path, so
+// the test writes a typed value there.
+func TestAnOwnerWriteAtATypedPathWins(t *testing.T) {
+	owner := login(t)
+	c := New(owner)
+	c.SetBool(password, true)
+	again := write(t, owner, "/password", a2ui.BoolValue(false))
+	if v, _ := a2ui.Lookup(c.Of(again).Data, password); !v.Equal(a2ui.BoolValue(false)) {
+		t.Fatalf("the copy holds %v at /password, want the owner's false", v)
+	}
+	if len(c.Edits()) != 0 {
+		t.Fatal("the edit stayed")
+	}
+}
+
+// A typed value in place of a text zeroes the text first, so no old
+// copy of it stays (ui.md §5.6).
+func TestATypedValueInPlaceOfATextZeroesTheText(t *testing.T) {
+	owner := login(t)
+	c, old := typed(t, owner, "secret")
+	c.SetBool(password, true)
+	if old.S != strings.Repeat("\x00", len("secret")) {
+		t.Fatalf("the old text is %q, want it zeroed", old.S)
+	}
+	if v, _ := a2ui.Lookup(c.Of(owner).Data, password); !v.Equal(a2ui.BoolValue(true)) {
+		t.Fatalf("the copy holds %v", v)
 	}
 }

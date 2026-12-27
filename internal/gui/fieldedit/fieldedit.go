@@ -1,6 +1,9 @@
 package fieldedit
 
 import (
+	"errors"
+	"fmt"
+	"math"
 	"slices"
 
 	"github.com/danielbodart/mosey/internal/gui/secret"
@@ -20,10 +23,16 @@ type Copy struct {
 	fields []*field
 }
 
-// field is the text that the user typed for one path.
+// field is what the user wrote at one path: the text of a TextField, or
+// a typed value of another control (SetBool and its kin). A text field
+// keeps its bytes in a secret.Entry, so that the wipe rule of ui.md §5.6
+// holds for it (docs/plans/base-catalog-and-themes.md §3.3).
 type field struct {
 	path a2ui.Pointer
+	// text is the field's text, or nil for a typed value.
 	text *secret.Entry
+	// value is the typed value, when text is nil.
+	value a2ui.Value
 	// since is the number of the owner's last write to the surface when
 	// the user first wrote here (a2ui.Writes.Last). A later write at path
 	// or at a parent of it is the owner's update, which wins (Of).
@@ -47,7 +56,7 @@ func (c *Copy) Of(s *a2ui.Surface) *a2ui.Surface {
 			if !s.Writes.Since(f.path, f.since) {
 				return false
 			}
-			f.text.Wipe()
+			f.wipe()
 			return true
 		})
 		c.owner, c.local = s, nil
@@ -60,7 +69,7 @@ func (c *Copy) Of(s *a2ui.Surface) *a2ui.Surface {
 		for _, f := range c.fields {
 			// A path that the data model cannot take, such as one
 			// through a string, keeps the owner's value.
-			if nd, err := a2ui.Set(data, f.path, a2ui.SharedString(f.text.Bytes())); err == nil && nd.Kind == a2ui.Object {
+			if nd, err := a2ui.Set(data, f.path, f.current()); err == nil && nd.Kind == a2ui.Object {
 				data = nd
 			}
 		}
@@ -71,43 +80,138 @@ func (c *Copy) Of(s *a2ui.Surface) *a2ui.Surface {
 	return c.local
 }
 
-// Edit runs f with the text of the field at path, and makes the copy
-// again. The text starts as the owner's value at path, when that is a
-// string.
-func (c *Copy) Edit(path a2ui.Pointer, f func(e *secret.Entry)) {
-	var fe *field
+// current is the value that the field writes to its path.
+func (f *field) current() a2ui.Value {
+	if f.text != nil {
+		return a2ui.SharedString(f.text.Bytes())
+	}
+	return f.value
+}
+
+// wipe zeroes the field's text, if it has one (ui.md §5.6).
+func (f *field) wipe() {
+	if f.text != nil {
+		f.text.Wipe()
+	}
+}
+
+// at is the field at path, made when the user first writes there.
+func (c *Copy) at(path a2ui.Pointer) *field {
 	for _, x := range c.fields {
 		if slices.Equal(x.path, path) {
-			fe = x
+			return x
 		}
 	}
-	if fe == nil {
-		fe = &field{path: slices.Clone(path), text: secret.New(), since: c.owner.Writes.Last()}
+	fe := &field{path: slices.Clone(path), since: c.owner.Writes.Last()}
+	c.fields = append(c.fields, fe)
+	return fe
+}
+
+// Edit runs f with the text of the field at path, and makes the copy
+// again. The text starts as the owner's value at path, when that is a
+// string. A typed value at path becomes text.
+func (c *Copy) Edit(path a2ui.Pointer, f func(e *secret.Entry)) {
+	fe := c.at(path)
+	if fe.text == nil {
+		fe.text = secret.New()
 		if v, had := a2ui.Lookup(c.owner.Data, path); had && v.Kind == a2ui.String {
 			fe.text.Insert(v.S)
 		}
-		c.fields = append(c.fields, fe)
+		fe.value = a2ui.Value{}
 	}
 	f(fe.text)
 	c.local = nil
 }
 
+// ErrValue is a typed value that its control cannot make: SetNumber,
+// SetChoices and SetColour refuse it, and the copy does not change.
+var ErrValue = errors.New("fieldedit: a value that the control cannot make")
+
+// set writes the typed value v at path, in place of what the user wrote
+// there before, and makes the copy again. A text there is zeroed first.
+func (c *Copy) set(path a2ui.Pointer, v a2ui.Value) {
+	fe := c.at(path)
+	fe.wipe()
+	fe.text, fe.value = nil, v
+	c.local = nil
+}
+
+// SetBool writes a CheckBox's state at path.
+func (c *Copy) SetBool(path a2ui.Pointer, b bool) { c.set(path, a2ui.BoolValue(b)) }
+
+// SetNumber writes a number at path, such as a Slider's value. It
+// refuses NaN and the infinities, which the data model cannot hold
+// (ui.md §4.2); -0 is written as 0, the number that it encodes as. The
+// caller clamps the value to its control's range first.
+func (c *Copy) SetNumber(path a2ui.Pointer, n float64) error {
+	if math.IsNaN(n) || math.IsInf(n, 0) {
+		return fmt.Errorf("%w: the number %v", ErrValue, n)
+	}
+	if n == 0 {
+		n = 0
+	}
+	c.set(path, a2ui.NumberValue(n))
+	return nil
+}
+
+// SetChoices writes a ChoicePicker's chosen values at path, as a list
+// of strings in the order of chosen. Each one must be one of options,
+// the values of the picker's options, and none may come twice: the
+// renderer writes only values that its control can make
+// (docs/plans/base-catalog-and-themes.md §3.3).
+func (c *Copy) SetChoices(path a2ui.Pointer, chosen, options []string) error {
+	if len(chosen) > len(options) {
+		return fmt.Errorf("%w: %d choices of %d options", ErrValue, len(chosen), len(options))
+	}
+	vs := make([]a2ui.Value, 0, len(chosen))
+	for i, x := range chosen {
+		if !slices.Contains(options, x) || slices.Contains(chosen[:i], x) {
+			return fmt.Errorf("%w: the choice %.64q is not an option, or comes twice", ErrValue, x)
+		}
+		vs = append(vs, a2ui.StringValue(x))
+	}
+	c.set(path, a2ui.ArrayOf(vs...))
+	return nil
+}
+
+// SetColour writes a ColorPicker's colour at path, as "#rrggbb" in lower
+// case (docs/plans/base-catalog-and-themes.md §3.1). It refuses any other
+// form.
+func (c *Copy) SetColour(path a2ui.Pointer, colour string) error {
+	if len(colour) != 7 || colour[0] != '#' {
+		return fmt.Errorf("%w: the colour %.16q is not #rrggbb", ErrValue, colour)
+	}
+	b := []byte(colour)
+	for i := 1; i < len(b); i++ {
+		switch x := b[i]; {
+		case x >= '0' && x <= '9', x >= 'a' && x <= 'f':
+		case x >= 'A' && x <= 'F':
+			b[i] = x - 'A' + 'a'
+		default:
+			return fmt.Errorf("%w: the colour %.16q is not #rrggbb", ErrValue, colour)
+		}
+	}
+	c.set(path, a2ui.StringValue(string(b)))
+	return nil
+}
+
 // Edits are the user's edits, in the order of their first edit, as an
-// action event carries them (ui.md §6). Their values share the fields'
-// bytes: the caller detaches them before the user edits again.
+// action event carries them (ui.md §6). The values of text fields share
+// the fields' bytes: the caller detaches them before the user edits
+// again.
 func (c *Copy) Edits() []a2ui.Edit {
 	var es []a2ui.Edit
 	for _, f := range c.fields {
-		es = append(es, a2ui.Edit{Path: f.path.String(), Value: a2ui.SharedString(f.text.Bytes())})
+		es = append(es, a2ui.Edit{Path: f.path.String(), Value: f.current()})
 	}
 	return es
 }
 
-// Wipe zeroes the text of every field and drops it: the surface went
-// (ui.md §5.6).
+// Wipe zeroes the text of every field and drops every edit: the surface
+// went (ui.md §5.6).
 func (c *Copy) Wipe() {
 	for _, f := range c.fields {
-		f.text.Wipe()
+		f.wipe()
 	}
 	c.fields, c.local = nil, nil
 }
