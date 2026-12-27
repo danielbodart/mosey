@@ -107,20 +107,44 @@ func (c *Copy) at(path a2ui.Pointer) *field {
 	return fe
 }
 
-// Edit runs f with the text of the field at path, and makes the copy
-// again. The text starts as the owner's value at path, when that is a
-// string. A typed value at path becomes text.
-func (c *Copy) Edit(path a2ui.Pointer, f func(e *secret.Entry)) {
+// Edit runs f with the text of the field at path, a field of one line,
+// and makes the copy again. The text starts as the owner's value at path,
+// when that is a string that the field takes. A typed value at path
+// becomes text.
+func (c *Copy) Edit(path a2ui.Pointer, f func(e *secret.Entry)) { c.edit(path, false, f) }
+
+// EditLong is Edit for a longText field (ui.md §7): its text takes up to
+// secret.MaxLongText bytes, and lines. When a field of one line had the
+// path before, its text moves to the longer buffer, and the old one is
+// zeroed.
+func (c *Copy) EditLong(path a2ui.Pointer, f func(e *secret.Entry)) { c.edit(path, true, f) }
+
+func (c *Copy) edit(path a2ui.Pointer, long bool, f func(e *secret.Entry)) {
 	fe := c.at(path)
-	if fe.text == nil {
-		fe.text = secret.New()
+	switch {
+	case fe.text == nil:
+		fe.text = newEntry(long)
 		if v, had := a2ui.Lookup(c.owner.Data, path); had && v.Kind == a2ui.String {
 			fe.text.Insert(v.S)
 		}
 		fe.value = a2ui.Value{}
+	case long && !fe.text.Long():
+		t := secret.NewLong()
+		t.InsertBytes(fe.text.Bytes())
+		fe.text.Wipe()
+		fe.text = t
 	}
 	f(fe.text)
 	c.local = nil
+}
+
+// newEntry is an empty text of a longText field, or of a field of one
+// line.
+func newEntry(long bool) *secret.Entry {
+	if long {
+		return secret.NewLong()
+	}
+	return secret.New()
 }
 
 // ErrValue is a typed value that its control cannot make: SetNumber,

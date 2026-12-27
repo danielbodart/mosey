@@ -1409,9 +1409,12 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
   a message or a diff makes. So an owner sends the field before a long
   value at its path, and removes the long value before the field. A
   path that had a `longText` field and now has none counts as a field
-  that went (§4.1): the user's text there drops. moseygui draws a
-  `longText` field as one line until its multi-line field comes (step 11
-  of §8.4 in `docs/plans/base-catalog-and-themes.md`).
+  that went (§4.1): the user's text there drops.
+- The user types up to `MaxLongText` bytes into a `longText` field, and
+  LF and TAB are text in it. A field of one line takes `MaxFieldText`
+  bytes and no control character. moseygui draws a `longText` field as
+  one line until its multi-line field comes (step 11 of §8.4 in
+  `docs/plans/base-catalog-and-themes.md`).
 - **The owner's update of an edited path.** A2UI says that
   `updateDataModel` replaces the value at its path, also one that the
   user edited, and the field shows the new value [A2UI]. mosey follows
@@ -2783,7 +2786,7 @@ values that it cites.
 | the presses that wait | 64 | moseygui | [choice: far more than a user clicks while the server acknowledges] §7.3 |
 | `MaxHostsFile` | 65,536 B: one hosts file (`hostlist.MaxFile`) | hostlist | [choice: 1024 names of 63 bytes] §7.1 |
 | `MaxHostsNames` | 1024 names in the hosts file (`hostlist.MaxNames`) | hostlist | [choice: `MaxItems`, the most rows of one list] §7.1 |
-| `MaxFieldText` | 1024 B: the text of one `TextField`, one passphrase, one askpass line (`client.MaxSecret`) | a2ui, client, gui/secret | [choice: far longer than a passphrase that a person types; a press carries it in its context and in its edits, and two of it with the rest of an action event stay under `MaxKeyEvent`] §7, `ssh.md` §4.3.4 |
+| `MaxFieldText` | 1024 B: the text of one `TextField` of one line, one passphrase, one askpass line (`client.MaxSecret`). A `longText` field takes `MaxLongText` (§7) | a2ui, client, gui/secret | [choice: far longer than a passphrase that a person types; a press carries it in its context and in its edits, and two of it with the rest of an action event stay under `MaxKeyEvent`] §7, `ssh.md` §4.3.4 |
 
 proto's memory for the UI is bounded by these [derived]:
 

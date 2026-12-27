@@ -464,7 +464,9 @@ func (sw *surfaceWin) pasteWork(gtx layout.Context) {
 			continue
 		}
 		r := e.Open()
-		b, err := io.ReadAll(io.LimitReader(r, secret.MaxFieldText+1))
+		// The longest text that a field takes, a longText field's; the
+		// field refuses a paste that is too long for it.
+		b, err := io.ReadAll(io.LimitReader(r, secret.MaxLongText+1))
 		r.Close()
 		if err == nil && sw.wd.focus.At() == sw.seq {
 			sw.parent.fieldPaste(&sw.wd, b)

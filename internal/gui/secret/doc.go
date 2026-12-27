@@ -1,7 +1,7 @@
 // Package secret is the text of one TextField in moseygui (ui.md §5.6,
 // §7): the bytes that the user types, edited in place in one buffer of
-// MaxFieldText bytes that never grows, so that no edit leaves a copy in
-// an old array. The renderer writes the text to its copy of the data
+// MaxFieldText bytes, or MaxLongText for a longText field, that never
+// grows, so that no edit leaves a copy in an old array. The renderer writes the text to its copy of the data
 // model as a string that shares these bytes (a2ui.SharedString), so
 // Wipe zeroes it there too.
 //

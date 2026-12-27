@@ -55,7 +55,12 @@ func (d *uiWidgets) edit(seq uint64, n *uiview.Node, f func(e *secret.Entry)) bo
 		st = fieldedit.New(owner)
 		d.edits[seq] = st
 	}
-	st.Edit(n.Path, f)
+	// A longText field takes up to secret.MaxLongText bytes (ui.md §7).
+	if n.Variant == "longText" {
+		st.EditLong(n.Path, f)
+	} else {
+		st.Edit(n.Path, f)
+	}
 	return true
 }
 

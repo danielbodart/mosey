@@ -9,21 +9,38 @@ import (
 // stays a leaf.
 const MaxFieldText = 1024
 
+// MaxLongText bounds the text of a longText field: tlv.MaxLongText
+// (ui.md §7, §15). A test keeps the two equal.
+const MaxLongText = 8192
+
 // Dot is what an obscured field shows for each character (ui.md §5.6).
 const Dot = "•"
 
-// Entry is the text of one field. The zero Entry is not ready: use New.
+// Entry is the text of one field. The zero Entry is not ready: use New
+// or NewLong.
 type Entry struct {
 	b []byte
+	// long marks the text of a longText field (NewLong).
+	long bool
 }
 
-// New is an empty field.
+// New is an empty field of one line.
 func New() *Entry { return &Entry{b: make([]byte, 0, MaxFieldText)} }
+
+// NewLong is an empty longText field (ui.md §7): up to MaxLongText
+// bytes, and LF and TAB are text in it, as a data model's string may
+// hold them (ui.md §4.2).
+func NewLong() *Entry { return &Entry{b: make([]byte, 0, MaxLongText), long: true} }
+
+// Long says whether e is the text of a longText field (NewLong).
+func (e *Entry) Long() bool { return e.long }
 
 // Insert adds s at the end, as typed or pasted, and says whether it did.
 // It refuses all of s when s is not valid UTF-8, holds a control
-// character, or would take the text past MaxFieldText: the field is one
-// line of text, as a passphrase on a terminal is [D: Claude, 2026-12-19].
+// character, or would take the text past the field's bound: a field of
+// one line takes MaxFieldText bytes and no control character, as a
+// passphrase on a terminal is [D: Claude, 2026-12-19]; a longText field
+// takes MaxLongText bytes, and LF and TAB.
 func (e *Entry) Insert(s string) bool { return insert(e, s) }
 
 // InsertBytes is Insert of a paste, which comes as bytes: no Go string
@@ -31,7 +48,7 @@ func (e *Entry) Insert(s string) bool { return insert(e, s) }
 func (e *Entry) InsertBytes(b []byte) bool { return insert(e, b) }
 
 func insert[T string | []byte](e *Entry, s T) bool {
-	if len(s) == 0 || len(e.b)+len(s) > MaxFieldText {
+	if len(s) == 0 || len(e.b)+len(s) > cap(e.b) {
 		return false
 	}
 	for i := 0; i < len(s); {
@@ -43,12 +60,12 @@ func insert[T string | []byte](e *Entry, s T) bool {
 		case []byte:
 			r, n = utf8.DecodeRune(v[i:])
 		}
-		if r == utf8.RuneError && n <= 1 || control(r) {
+		if r == utf8.RuneError && n <= 1 || control(r) && !(e.long && (r == '\n' || r == '\t')) {
 			return false
 		}
 		i += n
 	}
-	// The capacity is MaxFieldText, so append never grows the array.
+	// The capacity is the bound, so append never grows the array.
 	e.b = append(e.b, s...)
 	return true
 }

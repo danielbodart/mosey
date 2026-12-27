@@ -364,3 +364,62 @@ func TestATypedValueInPlaceOfATextZeroesTheText(t *testing.T) {
 		t.Fatalf("the copy holds %v", v)
 	}
 }
+
+// notesOwner is an owner's surface with a longText field at /notes,
+// whose value is long.
+func notesOwner(t *testing.T, long string) *a2ui.Surface {
+	t.Helper()
+	m, err := a2ui.CheckJSONLine([]byte(`{"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://github.com/danielbodart/mosey/catalog/v1",`+
+		`"components":[{"id":"root","component":"TextField","label":"Notes","value":{"@path":"/notes"},"variant":"longText"}],`+
+		`"dataModel":{"notes":"`+long+`"}}}`+"\n"), a2ui.Remote)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := a2ui.NewSurface(1, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// ui.md §7: a longText field's text starts as the owner's value, of up to
+// MaxLongText bytes, and takes lines; a field of one line does not take
+// such a value.
+func TestALongTextFieldStartsAsTheOwnersLongValue(t *testing.T) {
+	long := strings.Repeat("x", secret.MaxLongText-1)
+	owner := notesOwner(t, long)
+	notes := a2ui.Pointer{"notes"}
+	c := New(owner)
+	c.EditLong(notes, func(e *secret.Entry) {
+		if !e.Insert("\n") {
+			t.Error("a longText field refuses a line")
+		}
+	})
+	if v, _ := a2ui.Lookup(c.Of(owner).Data, notes); v.S != long+"\n" {
+		t.Errorf("the copy holds %d bytes, want %d", len(v.S), len(long)+1)
+	}
+	short := New(owner)
+	short.Edit(notes, func(e *secret.Entry) {})
+	if v, _ := a2ui.Lookup(short.Of(owner).Data, notes); v.S != "" {
+		t.Errorf("a field of one line starts with %d bytes of a long value", len(v.S))
+	}
+}
+
+// ui.md §5.6, §7: when a field of one line becomes a longText field, its
+// text moves to the longer buffer, and the old bytes are zeroed.
+func TestAFieldThatBecomesLongTextKeepsItsTextAndZeroesTheOldBytes(t *testing.T) {
+	owner := login(t)
+	c, old := typed(t, owner, "abc")
+	c.EditLong(password, func(e *secret.Entry) {
+		if !e.Long() {
+			t.Error("the text is not a longText field's")
+		}
+		e.Insert("\ndef")
+	})
+	if old.S != "\x00\x00\x00" {
+		t.Errorf("the old text is %q, want it zeroed", old.S)
+	}
+	if v, _ := a2ui.Lookup(c.Of(owner).Data, password); v.S != "abc\ndef" {
+		t.Errorf("the copy holds %q", v.S)
+	}
+}

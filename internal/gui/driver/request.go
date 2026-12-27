@@ -23,8 +23,9 @@ const (
 	// MaxLine bounds one request line, its LF included.
 	MaxLine = 16384
 	// MaxText bounds the text of one type request, in bytes: a
-	// TextField takes at most secret.MaxFieldText, and a long command
-	// goes in more than one request.
+	// TextField takes at most secret.MaxFieldText, and a longText field
+	// secret.MaxLongText, so a long text or a long command goes in
+	// more than one request.
 	MaxText = 4096
 	// MaxMatch bounds a wait's pattern, in bytes.
 	MaxMatch = 1024
