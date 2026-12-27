@@ -503,14 +503,17 @@ func (r *reader) component(v Value) Component {
 func (r *reader) prop(pd *PropDef, where string, v Value) Prop {
 	p := Prop{Index: pd.Index}
 	switch pd.Kind {
-	case KString, KNumber, KBool:
-		p.Dyn = r.dyn(where, v)
-		if !p.Dyn.Bound {
-			ok := map[PropKind]Kind{KString: String, KNumber: Number, KBool: Bool}[pd.Kind] == v.Kind
-			if !ok {
-				r.fail("%s is a literal of the wrong type", where)
-			}
+	case KString, KNumber, KBool, KStringList:
+		p.Dyn = r.typedDyn(pd.Kind, where, v)
+	case KLitNumber, KLitBool:
+		if v.Kind != literalKind[pd.Kind] {
+			r.fail("%s is not a literal of its type", where)
 		}
+		p.Dyn = Dyn{Lit: v}
+	case KOptions:
+		p.Pairs = r.pairs(where, v, 0, MaxOptions, "label", "value", r.str)
+	case KTabs:
+		p.Pairs = r.pairs(where, v, 1, MaxTabs, "title", "child", r.id)
 	case KEnum:
 		p.Text = r.str(where, v)
 		if !slices.Contains(pd.Enum, p.Text) && r.err == nil {
@@ -528,6 +531,53 @@ func (r *reader) prop(pd *PropDef, where string, v Value) Prop {
 		p.Action = r.action(v)
 	}
 	return p
+}
+
+// literalKind is the type of a literal of each kind that holds one
+// (ui.md §4.2, "The value of a prop").
+var literalKind = map[PropKind]Kind{KString: String, KNumber: Number, KBool: Bool,
+	KStringList: Array, KLitNumber: Number, KLitBool: Bool}
+
+// typedDyn reads a dynamic property of the kind k, whose literal must be
+// of its type. A KStringList's literal is a list of strings; ui/tlv
+// already bounds it to MaxItems.
+func (r *reader) typedDyn(k PropKind, where string, v Value) Dyn {
+	d := r.dyn(where, v)
+	if d.Bound || r.err != nil {
+		return d
+	}
+	if v.Kind != literalKind[k] || k == KStringList && !stringList(v) {
+		r.fail("%s is a literal of the wrong type", where)
+	}
+	return d
+}
+
+// stringList says whether v is a list of strings.
+func stringList(v Value) bool {
+	for _, e := range v.A {
+		if e.Kind != String {
+			return false
+		}
+	}
+	return v.Kind == Array
+}
+
+// pairs reads a list of lo to hi objects, each with exactly the members a,
+// a DynamicString, and b, which text reads: the options of a KOptions or
+// the tabs of a KTabs.
+func (r *reader) pairs(where string, v Value, lo, hi int, a, b string, text func(string, Value) string) []Pair {
+	if v.Kind != Array || len(v.A) < lo || len(v.A) > hi {
+		r.fail("%s is not a list of %d to %d", where, lo, hi)
+		return nil
+	}
+	ps := make([]Pair, 0, len(v.A))
+	for _, x := range v.A {
+		if !r.members(where, x, []string{a, b}) {
+			return nil
+		}
+		ps = append(ps, Pair{Label: r.typedDyn(KString, where+"."+a, member(x, a)), Text: text(where+"."+b, member(x, b))})
+	}
+	return ps
 }
 
 // dyn reads a dynamic property: a binding {"@path": p}, or a literal that
@@ -741,6 +791,10 @@ func appendProp(b []byte, pd *PropDef, p Prop) []byte {
 	switch pd.Kind {
 	case KEnum, KChild, KGroup:
 		return appendString(b, p.Text)
+	case KOptions:
+		return appendPairs(b, p.Pairs, "label", "value")
+	case KTabs:
+		return appendPairs(b, p.Pairs, "title", "child")
 	case KChildren:
 		if t := p.Children.Template; t != nil {
 			b = append(b, `{"componentId":`...)
@@ -761,6 +815,23 @@ func appendProp(b []byte, pd *PropDef, p Prop) []byte {
 		return appendAction(b, p.Action)
 	}
 	return appendDyn(b, p.Dyn)
+}
+
+// appendPairs appends a list of pairs as objects of the members a, the
+// label, and b, the text.
+func appendPairs(b []byte, ps []Pair, a, t string) []byte {
+	b = append(b, '[')
+	for i, p := range ps {
+		if i > 0 {
+			b = append(b, ',')
+		}
+		b = append(b, `{"`+a+`":`...)
+		b = appendDyn(b, p.Label)
+		b = append(b, `,"`+t+`":`...)
+		b = appendString(b, p.Text)
+		b = append(b, '}')
+	}
+	return append(b, ']')
 }
 
 func appendDyn(b []byte, d Dyn) []byte {

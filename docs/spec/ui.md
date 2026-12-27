@@ -772,7 +772,15 @@ the prop's `len` exactly:
 | children (`children`) | u8 form, then: 0 ids, a count of at most `MaxComponents`, then each id as a str; 1 a template, its component id as a str, then its path as a str |
 | an action (`action`, and each of `keys`) | the name as a str, then the context: a count of at most `MaxItems`, then for each entry its key as a str and a value in the form of a string's prop above |
 | a group (`group`) | str: a group, or 0 bytes for the default place |
+| a literal number or boolean (`KLitNumber`, `KLitBool`) | a value of the property's type, with no form byte: it takes no binding |
+| a string list (`KStringList`) | as a string's prop above. The literal is an array of strings, at most `MaxItems` |
+| options (`KOptions`) | a count of at most `MaxOptions`, then a record for each option: its label in the form of a string's prop above, its value as a str, then a tail |
+| tabs (`KTabs`) | a count of 1 to `MaxTabs`, then a record for each tab: its title in the form of a string's prop above, its child's component id as a str, then a tail |
 
+- No component of catalog v1 has the last four kinds yet. The
+  components of `docs/plans/base-catalog-and-themes.md` §3.1 take them.
+  The child of each tab is a child of its component in the strict tree
+  (§5.3 step 3).
 - **The forms are closed.** A form that is not in this table is
   malformed. A later form, for example a function call, comes as a new
   property, and the critical length (above) carries it.
@@ -2652,6 +2660,8 @@ values that it cites.
 | `MaxDepth` | 16 | ui | [choice: S13] |
 | `MaxComponents` | 512 in a surface | ui | [choice: S13] |
 | `MaxGroup` | 32 B | ui | [choice] |
+| `MaxOptions` | 256 options in one property | ui | [choice: under `MaxItems`] |
+| `MaxTabs` | 32 tabs in one property | ui | [choice] |
 | `MaxKeys` | 16 in `mosey_keys` | ui | [choice] |
 | `MaxHops` | 8 | ui | [choice: G21 allows one jump host; 8 leaves room for claims] |
 | `MaxHopName` | 255 B | ui | [derived: the largest host name that `server.md` §2.11 allows] §8 |
@@ -2696,17 +2706,18 @@ proto's memory for the UI is bounded by these [derived]:
   F is at most 80.1 [M: step 22 (d), 2026-12-12,
   `MOSEY_MEASURE_UI=1 go test -run TestMeasureTheModelFactor -v
   ./internal/ui/a2ui`, the heap after the client's Apply of 200 copies
-  of each surface]:
+  of each surface; the rows of components measured again on 2026-12-27,
+  after the property kinds of `docs/plans/base-catalog-and-themes.md` §3.2]:
 
   | surface (a create record body of at most `MaxSurface`) | F |
   |---|---|
   | five long strings | 1.1 |
-  | 512 `Text` components | 18.1 |
+  | 512 `Text` components | 19.0 |
   | objects of one null member, in arrays | 35.5 |
   | small ints in arrays | 40.1 |
   | nulls in arrays | 80.1 |
-| the hosts list of `testdata/schema/accept.jsonl`, 2 rows (282 B) | 14.8: 4.2 KiB |
-| the same, 40 rows (1,080 B), the size of S14's list | 12.6: 13.6 KiB |
+| the hosts list of `testdata/schema/accept.jsonl`, 2 rows (282 B) | 15.8: 4.4 KiB |
+| the same, 40 rows (1,080 B), the size of S14's list | 12.9: 13.6 KiB |
 
   The worst case is a value of one byte on the wire, a null, that is a
   `tlv.Value` of 80 bytes in memory.

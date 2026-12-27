@@ -71,19 +71,35 @@ func (a Action) equal(o Action) bool {
 	})
 }
 
+// Pair is one entry of a list property: an option {label, value} of a
+// KOptions, or a tab {title, child} of a KTabs. Label is the dynamic
+// half, and Text the literal one: an option's value, or a tab's child
+// id. One type for both keeps a Prop small, which the model's memory
+// factor counts (ui.md §15).
+type Pair struct {
+	Label Dyn
+	Text  string
+}
+
+func (p Pair) equal(o Pair) bool { return p.Label.equal(o.Label) && p.Text == o.Text }
+
 // Prop is one property of a component. Which field holds the value
 // follows the kind of the catalog's PropDef with this Index.
 type Prop struct {
-	Index    uint8
-	Dyn      Dyn      // KString, KNumber, KBool
+	Index uint8
+	// Dyn holds a KString, KNumber, KBool or KStringList, and a
+	// KLitNumber or KLitBool as a literal.
+	Dyn      Dyn
 	Text     string   // KEnum, KChild, KGroup
 	Children Children // KChildren
 	Action   Action   // KAction
+	Pairs    []Pair   // KOptions, KTabs
 }
 
 func (p Prop) equal(o Prop) bool {
 	return p.Index == o.Index && p.Dyn.equal(o.Dyn) && p.Text == o.Text &&
-		p.Children.equal(o.Children) && p.Action.equal(o.Action)
+		p.Children.equal(o.Children) && p.Action.equal(o.Action) &&
+		slices.EqualFunc(p.Pairs, o.Pairs, Pair.equal)
 }
 
 // Component is one entry of A2UI's flat list of components [A2UI].
@@ -117,8 +133,11 @@ func (c *Component) Prop(index uint8) (*Prop, bool) {
 	return nil, false
 }
 
-// childIDs are the ids that c names as its children: a Button's child,
-// the ids of a ChildList, or a template's component.
+// childIDs are the ids that c names as its children, in the order of
+// its properties: a Button's child, the ids of a ChildList, a
+// template's component, and the child of each tab of a KTabs. Every
+// kind that names a component is here, so the strict tree of checkTree
+// holds for each.
 func (c *Component) childIDs() []string {
 	var ids []string
 	for _, p := range c.Props {
@@ -131,6 +150,10 @@ func (c *Component) childIDs() []string {
 				ids = append(ids, p.Children.Template.Component)
 			} else {
 				ids = append(ids, p.Children.IDs...)
+			}
+		case KTabs:
+			for _, t := range p.Pairs {
+				ids = append(ids, t.Text)
 			}
 		}
 	}

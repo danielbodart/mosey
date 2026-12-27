@@ -180,8 +180,12 @@ func appendComponent(b []byte, c *Component) []byte {
 func wireProp(b []byte, pd *PropDef, p Prop) []byte {
 	var v []byte
 	switch pd.Kind {
-	case KString, KNumber, KBool:
+	case KString, KNumber, KBool, KStringList:
 		v = wireDyn(v, p.Dyn)
+	case KLitNumber, KLitBool:
+		v = tlv.AppendValue(v, p.Dyn.Lit)
+	case KOptions, KTabs:
+		v = wirePairs(v, p.Pairs)
 	case KEnum:
 		v = tlv.AppendUvarint(v, uint64(slices.Index(pd.Enum, p.Text)))
 	case KChild, KGroup:
@@ -203,6 +207,21 @@ func wireProp(b []byte, pd *PropDef, p Prop) []byte {
 	}
 	b = tlv.AppendUvarint(b, uint64(p.Index))
 	return tlv.AppendBytes(b, v)
+}
+
+// wirePairs appends a list of pairs (ui.md §4.2): a count, then a record
+// for each, with its label as a dynamic value and its text as a str,
+// then a tail, so that a later release can add a member to an option or
+// a tab.
+func wirePairs(b []byte, ps []Pair) []byte {
+	b = tlv.AppendUvarint(b, uint64(len(ps)))
+	var rec []byte
+	for _, p := range ps {
+		rec = wireDyn(rec[:0], p.Label)
+		rec = tlv.AppendStr(rec, p.Text)
+		b = tlv.AppendRecord(b, rec)
+	}
+	return b
 }
 
 func wireDyn(b []byte, d Dyn) []byte {
@@ -670,11 +689,26 @@ func (d *decoder) readProp(vr *tlv.Reader, pd *PropDef, parent *tlv.Reader) (p P
 	}
 	p = Prop{Index: pd.Index}
 	switch pd.Kind {
-	case KString, KNumber, KBool:
-		p.Dyn, err = readDyn(vr)
-		if err == nil && !p.Dyn.Bound && p.Dyn.Lit.Kind != map[PropKind]Kind{KString: String, KNumber: Number, KBool: Bool}[pd.Kind] {
-			err = malformed("a literal of the wrong type")
+	case KString, KNumber, KBool, KStringList:
+		p.Dyn, err = readTypedDyn(vr, pd.Kind)
+	case KLitNumber, KLitBool:
+		v := vr.Value()
+		if vr.Err() == nil && v.Kind != literalKind[pd.Kind] {
+			err = malformed("not a literal of its type")
 		}
+		p.Dyn = Dyn{Lit: v}
+	case KOptions:
+		p.Pairs, err = d.readPairs(vr, 0, MaxOptions, func(r *tlv.Reader) (string, error) {
+			return r.Text(tlv.MaxString), r.Err()
+		})
+	case KTabs:
+		p.Pairs, err = d.readPairs(vr, 1, MaxTabs, func(r *tlv.Reader) (string, error) {
+			id := r.Str(MaxID)
+			if r.Err() == nil && !validID(id) {
+				return "", malformed("a tab's child id outside the grammar")
+			}
+			return id, r.Err()
+		})
 	case KEnum:
 		i := vr.Uvarint(math.MaxUint64)
 		if vr.Err() == nil && i >= uint64(len(pd.Enum)) {
@@ -706,6 +740,52 @@ func (d *decoder) readProp(vr *tlv.Reader, pd *PropDef, parent *tlv.Reader) (p P
 		return Prop{}, false, err
 	}
 	return p, true, nil
+}
+
+// readTypedDyn reads a dynamic value of the kind k, whose literal must
+// be of its type, as the JSON checks hold it (typedDyn).
+func readTypedDyn(vr *tlv.Reader, k PropKind) (Dyn, error) {
+	d, err := readDyn(vr)
+	if err == nil && !d.Bound && (d.Lit.Kind != literalKind[k] || k == KStringList && !stringList(d.Lit)) {
+		err = malformed("a literal of the wrong type")
+	}
+	return d, err
+}
+
+// readPairs reads a list of lo to hi pairs (wirePairs): each record a
+// label, a string or a binding, then the text that text reads, then a
+// tail.
+func (d *decoder) readPairs(vr *tlv.Reader, lo, hi int, text func(*tlv.Reader) (string, error)) ([]Pair, error) {
+	n := vr.Count(hi)
+	if err := vr.Err(); err != nil {
+		return nil, err
+	}
+	if n < lo {
+		return nil, malformed("a list of %d, under %d", n, lo)
+	}
+	ps := make([]Pair, 0, n)
+	for range n {
+		pr := vr.Record()
+		if err := vr.Err(); err != nil {
+			return nil, err
+		}
+		label, err := readTypedDyn(pr, KString)
+		if err != nil {
+			return nil, err
+		}
+		t, err := text(pr)
+		if err != nil {
+			return nil, err
+		}
+		if pr.Skip() > 0 {
+			d.lossy = true // a later release's members (versioning.md §8.2 rule 4)
+		}
+		if err := pr.Err(); err != nil {
+			return nil, err
+		}
+		ps = append(ps, Pair{Label: label, Text: t})
+	}
+	return ps, nil
 }
 
 func readChildren(vr *tlv.Reader) (Children, error) {

@@ -38,6 +38,13 @@ const (
 	// with sendDataModel, in its edits too, so two of them and the rest
 	// of an action event stay under MaxKeyEvent.
 	MaxFieldText = 1024
+	// MaxOptions bounds the options of one KOptions property: a
+	// ChoicePicker's options or a FileChooser's entries [choice: under
+	// tlv.MaxItems] (docs/plans/base-catalog-and-themes.md §7).
+	MaxOptions = 256
+	// MaxTabs bounds the tabs of one KTabs property [choice] (§7 of the
+	// same plan).
+	MaxTabs = 32
 	// MaxSurface bounds one surface's create record body, so that one
 	// surface fits in one SSP burst [G20 (3)] (ui.md §4.3): a surface of
 	// this size went in 14 fragments of 16 [M]. Surface.Size gives the
@@ -77,6 +84,22 @@ const (
 	// KGroup is a literal group name, or "" for the default place (ui.md
 	// §11).
 	KGroup
+	// KLitNumber is a literal number, with no binding: a value that the
+	// renderer needs to lay a component out, such as a Slider's min
+	// (docs/plans/base-catalog-and-themes.md §3.2).
+	KLitNumber
+	// KLitBool is a literal boolean, with no binding, such as a
+	// ChoicePicker's filterable.
+	KLitBool
+	// KStringList is A2UI's DynamicStringList: a literal list of strings,
+	// at most tlv.MaxItems, or a binding.
+	KStringList
+	// KOptions is a list of at most MaxOptions options, each a label (a
+	// DynamicString) and a literal value [A2UI ChoicePicker.options].
+	KOptions
+	// KTabs is a list of 1 to MaxTabs tabs, each a title (a
+	// DynamicString) and a child id [A2UI Tabs.tabs].
+	KTabs
 )
 
 // PropDef is one property of a component.
@@ -130,8 +153,9 @@ const (
 	docJustify  = "Main-axis arrangement."
 )
 
-// Catalog is catalog v1 (ui.md §7). It grows only when a real surface
-// needs a component (G20, reason). Column, Row, Text and Button follow
+// Catalog is catalog v1 (ui.md §7). It becomes the full A2UI v1.0
+// basic catalog, with mosey's own components, in the stages of
+// docs/plans/base-catalog-and-themes.md (B1). Column, Row, Text and Button follow
 // A2UI's basic catalog; List takes the hosts and the sessions lists of
 // stage one (ui.md §7.1); Terminal and Surfaces are for the local layout
 // only. TextField is A2UI's basic catalog's TextField, with the variants
@@ -224,6 +248,58 @@ func (c *ComponentDef) PropByIndex(index uint8) (*PropDef, bool) {
 	return nil, false
 }
 
+// commonTypes is where A2UI's common types are, which a schema refers to.
+const commonTypes = "https://a2ui.org/specification/v1_0/common_types.json#/$defs/"
+
+// propSchema is the JSON Schema of a property of p's kind, without its
+// description.
+func propSchema(p PropDef) map[string]any {
+	ref := func(name string) map[string]any { return map[string]any{"$ref": commonTypes + name} }
+	// pairs is a list of objects with exactly the members a, a
+	// DynamicString, and b.
+	pairs := func(lo, hi int, a, b string, bs map[string]any) map[string]any {
+		s := map[string]any{"type": "array", "maxItems": hi, "items": map[string]any{
+			"type":                 "object",
+			"properties":           map[string]any{a: ref("DynamicString"), b: bs},
+			"required":             []string{a, b},
+			"additionalProperties": false,
+		}}
+		if lo > 0 {
+			s["minItems"] = lo
+		}
+		return s
+	}
+	switch p.Kind {
+	case KString:
+		return ref("DynamicString")
+	case KNumber:
+		return ref("DynamicNumber")
+	case KBool:
+		return ref("DynamicBoolean")
+	case KEnum:
+		return map[string]any{"type": "string", "enum": p.Enum}
+	case KChild:
+		return ref("Child")
+	case KChildren:
+		return ref("ChildList")
+	case KAction:
+		return ref("Action")
+	case KGroup:
+		return map[string]any{"type": "string", "pattern": fmt.Sprintf("^[a-z0-9-]{0,%d}$", MaxGroup)}
+	case KLitNumber:
+		return map[string]any{"type": "number"}
+	case KLitBool:
+		return map[string]any{"type": "boolean"}
+	case KStringList:
+		return ref("DynamicStringList")
+	case KOptions:
+		return pairs(0, MaxOptions, "label", "value", map[string]any{"type": "string"})
+	case KTabs:
+		return pairs(1, MaxTabs, "title", "child", ref("Child"))
+	}
+	panic(fmt.Sprintf("a2ui: no schema for the property kind %d", p.Kind)) // a kind without a case is a bug of this file
+}
+
 // CatalogJSON is catalog v1 as an A2UI catalog document [A2UI
 // catalog_definition.json]: a JSON Schema for each component, with the
 // kinds of its properties as references to A2UI's common_types.json. An
@@ -236,24 +312,13 @@ func (c *ComponentDef) PropByIndex(index uint8) (*PropDef, bool) {
 // binding's path, which CheckJSONLine holds to RFC 6901. The checker
 // refuses more than the schema; it never takes what the schema refuses.
 func CatalogJSON() []byte {
-	const common = "https://a2ui.org/specification/v1_0/common_types.json#/$defs/"
-	ref := map[PropKind]string{KString: "DynamicString", KNumber: "DynamicNumber", KBool: "DynamicBoolean",
-		KChild: "Child", KChildren: "ChildList", KAction: "Action"}
 	comps := map[string]any{}
 	var anyOf []any
 	for _, c := range Catalog {
 		props := map[string]any{"component": map[string]any{"const": c.Name}}
 		required := []string{"component"}
 		for _, p := range c.Props {
-			var s map[string]any
-			switch p.Kind {
-			case KEnum:
-				s = map[string]any{"type": "string", "enum": p.Enum}
-			case KGroup:
-				s = map[string]any{"type": "string", "pattern": fmt.Sprintf("^[a-z0-9-]{0,%d}$", MaxGroup)}
-			default:
-				s = map[string]any{"$ref": common + ref[p.Kind]}
-			}
+			s := propSchema(p)
 			s["description"] = p.Doc
 			props[p.Name] = s
 			if p.Critical {
