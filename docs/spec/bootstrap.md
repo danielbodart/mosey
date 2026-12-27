@@ -2562,8 +2562,8 @@ background, and never asks the user anything:
   and an explicit act wins over an automatic one. A laptop that wakes
   after a `-s` takeover elsewhere exits as taken over. A try names
   its session by SID, not by name. Thus it never attaches a newer session
-  that reused the name after the old one ended. Dan must also confirm
-  that this meets R3's "by name".
+  that reused the name after the old one ended. Dan confirmed on
+  2026-12-27 that the SID meets R3's "by name".
 
 #### 9.2.3 How a new session starts: `-dir`, `-type` and a command
 
