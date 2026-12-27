@@ -187,6 +187,28 @@ blink settings from the XDG settings portal on the session bus, and
 watches them for changes (§3.1 and §3.6 of
 `docs/plans/gui-and-platforms.md`, `cmd/moseygui/settings_linux.go`).
 
+It is also the AT-SPI bridge's D-Bus library [D: Dan, 2026-12-27,
+option a]: moseygui gives its windows to screen readers on the
+accessibility bus (`docs/spec/accessibility.md`,
+`cmd/moseygui/internal/atspibus`). The bridge exports objects, so it
+uses godbus's server side too: a `Handler` of its own, and an
+`ArgumentDecoder` that checks each call's signature before godbus stores
+an argument.
+
+- **Size:** the bridge, with its model, added 186 KiB to the linux/amd64
+  release binary of moseygui (22,650,264 to 22,841,216 bytes, `scripts/build-gui.sh`,
+  2026-12-27). godbus was in the binary before.
+- **Not in mosey:** the bridge is in moseygui's module. The root module
+  and the static `mosey` do not have godbus (`go list -deps ./cmd/mosey`).
+  The model, `internal/gui/atspi`, has no D-Bus in it.
+- **gokit's dbusx:** its patterns are followed (signals in order, a
+  signal's body checked before it is read, a fake bus for the tests), not
+  imported. Its helpers are a few lines, and its module would move
+  godbus to a version that Gio does not pin. Its `dbustest` answers calls
+  but does not route them between clients, and the bridge's tests need a
+  registry and a reader beside the bridge. So the tests have a fake bus
+  of their own, in the shape of `dbustest`.
+
 - **Why it:** Gio already needs it on Linux, at the same version, so
   using it directly adds nothing to the binary or to `go.sum`. Only the
   `// indirect` mark goes. A D-Bus client of our own would be a protocol

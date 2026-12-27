@@ -49,9 +49,15 @@ for arch in amd64 arm64; do GOOS=linux GOARCH=$arch go vet ./... || exit 1; done
 go test ./internal/handshake ./internal/transport ./internal/client ./internal/server
 '''
 
+# moseygui is a module of its own that needs cgo (G2), so ./... does not
+# reach it. Its packages under internal/ have no cgo, so they are vetted
+# and tested here too: the AT-SPI bridge's tests run on a fake bus.
 [tasks.test]
-description = "go test, every package"
-run = "go test ./..."
+description = "go test, every package, and moseygui's packages that need no cgo"
+run = [
+  "go test ./...",
+  "cd cmd/moseygui && go vet ./internal/... && go test ./internal/...",
+]
 
 # The race detector's runtime is C, so this is the one task that turns cgo
 # on, for itself, and needs a C compiler (CI's race job has gcc; locally,
