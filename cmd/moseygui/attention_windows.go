@@ -39,9 +39,10 @@ func viewHandle(e gioapp.ViewEvent) uintptr {
 	return 0
 }
 
-// askAttention flashes the taskbar button of the window hwnd until the
-// user brings it to the front. It does nothing with no window.
-func askAttention(hwnd uintptr) {
+// askAttention flashes the taskbar button of the window until the user
+// brings it to the front. It does nothing with no native window.
+func (w *window) askAttention() {
+	hwnd := w.view.Load()
 	if hwnd == 0 {
 		return
 	}
