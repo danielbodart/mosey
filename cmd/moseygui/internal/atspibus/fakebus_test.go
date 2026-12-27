@@ -6,7 +6,9 @@ import (
 	"encoding/binary"
 	"io"
 	"net"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -41,9 +43,27 @@ type fakeClient struct {
 
 const busName = "org.freedesktop.DBus"
 
+// shortDir is a throwaway directory for the bus's socket. A unix
+// socket's path must fit in 108 bytes (104 on macOS), and t.TempDir's
+// holds the test's name. On macOS it is under /tmp, because $TMPDIR there
+// is long too, as in internal/server's tests (server.md §10).
+func shortDir(t *testing.T) string {
+	t.Helper()
+	parent := ""
+	if runtime.GOOS == "darwin" {
+		parent = "/tmp"
+	}
+	d, err := os.MkdirTemp(parent, "atspi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(d) })
+	return d
+}
+
 func newFakeBus(t *testing.T) *fakeBus {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "bus")
+	path := filepath.Join(shortDir(t), "bus")
 	ln, err := net.Listen("unix", path)
 	if err != nil {
 		t.Fatal(err)
