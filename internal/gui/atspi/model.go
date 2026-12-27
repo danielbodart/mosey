@@ -1,0 +1,731 @@
+package atspi
+
+import (
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"unicode/utf8"
+
+	"github.com/danielbodart/mosey/internal/gui/driver"
+	"github.com/danielbodart/mosey/internal/gui/secret"
+)
+
+// Ref names an object on the bus: the bus name of its application and
+// its path. It goes on the wire as (so).
+type Ref struct {
+	Name string
+	Path string
+}
+
+// Event is one event for the bus: a signal of Interface and Member from
+// the object at Path, with the body (Detail, Detail1, Detail2, Data,
+// {}). Data is a string, an int32 or a Ref.
+type Event struct {
+	Path      string
+	Interface string
+	Member    string
+	Detail    string
+	Detail1   int32
+	Detail2   int32
+	Data      any
+}
+
+// action is what an object's one action does: a driver request, which
+// goes through the handler that a click reaches.
+type action struct {
+	name, desc string
+	req        driver.Request
+}
+
+// node is one object.
+type node struct {
+	path string
+	// parent is the parent's path, or "" for the application, whose
+	// parent is the registry's root.
+	parent   string
+	children []string
+	index    int32
+	role     Role
+	name     string
+	desc     string
+	states   States
+	// rect is the extents in the window's pixels, and hasRect says that
+	// the tree gave them. An object with none takes its children's, or
+	// else its parent's (extents).
+	rect    driver.Rect
+	hasRect bool
+	layer   uint32
+	// text is the Text interface's text, when hasText.
+	text    string
+	hasText bool
+	act     *action
+	// focus is GrabFocus's request, or nil when the object takes no
+	// focus that way.
+	focus *driver.Request
+	attrs map[string]string
+}
+
+// interfaces are the interfaces that n has, in the order GetInterfaces
+// gives them.
+func (n *node) interfaces() []string {
+	list := []string{IfaceAccessible}
+	if n.path == RootPath {
+		return append(list, IfaceApplication)
+	}
+	list = append(list, IfaceComponent)
+	if n.act != nil {
+		list = append(list, IfaceAction)
+	}
+	if n.hasText {
+		list = append(list, IfaceText)
+	}
+	return list
+}
+
+func (n *node) has(iface string) bool {
+	return iface == IfaceProperties || slices.Contains(n.interfaces(), iface)
+}
+
+// Model is the objects of one moseygui. Its methods may be called from
+// any goroutine.
+type Model struct {
+	mu      sync.Mutex
+	name    string
+	version string
+	// bus is the application's unique name on the bus, and parent the
+	// registry's root that embeds it.
+	bus    string
+	parent Ref
+	appID  int32
+	// windows are the windows' trees, by name.
+	windows map[string]driver.Window
+	// ids is each object's number, by what it is (builder.key). A
+	// number is never used again, so a reader's old path never names
+	// another object.
+	ids   map[string]uint64
+	next  uint64
+	nodes map[string]*node
+}
+
+// New is the model of an application with no window. name is its name,
+// and version its version, as the bus shows them.
+func New(name, version string) *Model {
+	m := &Model{
+		name: clean(name), version: clean(version), parent: Ref{Path: NullPath},
+		windows: map[string]driver.Window{}, ids: map[string]uint64{},
+	}
+	m.nodes = m.build()
+	return m
+}
+
+// SetBus sets the application's unique name on the bus, which each Ref
+// holds.
+func (m *Model) SetBus(name string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.bus = name
+}
+
+// SetParent sets the object that embeds the application: the registry's
+// root, as Socket.Embed gives it.
+func (m *Model) SetParent(r Ref) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.parent = r
+}
+
+// SetWindow sets the tree of one window, and gives the events of the
+// change.
+func (m *Model) SetWindow(w driver.Window) []Event {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.windows[w.Name] = w
+	return m.rebuild()
+}
+
+// RemoveWindow takes a window away, and gives the events of the change.
+func (m *Model) RemoveWindow(name string) []Event {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.windows[name]; !ok {
+		return nil
+	}
+	delete(m.windows, name)
+	return m.rebuild()
+}
+
+// Has says whether path names an object now.
+func (m *Model) Has(path string) bool {
+	if path == CachePath {
+		return true
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	_, ok := m.nodes[path]
+	return ok
+}
+
+// HasInterface says whether the object at path has iface.
+func (m *Model) HasInterface(path, iface string) bool {
+	if path == CachePath {
+		return iface == IfaceCache
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n, ok := m.nodes[path]
+	return ok && n.has(iface)
+}
+
+func (m *Model) rebuild() []Event {
+	old := m.nodes
+	m.nodes = m.build()
+	return m.diff(old, m.nodes)
+}
+
+// ref is the Ref of path.
+func (m *Model) ref(path string) Ref { return Ref{Name: m.bus, Path: path} }
+
+// The build: from the windows' trees to the objects.
+
+// builder makes the objects of one build.
+type builder struct {
+	m     *Model
+	nodes map[string]*node
+	used  map[string]bool
+	// focused says that an object of this build has the focus: only
+	// the first that claims it gets it, as a screen reader follows one.
+	focused bool
+}
+
+// focus gives st the focused state, if no object has it yet.
+func (b *builder) focus(st States) States {
+	if b.focused {
+		return st
+	}
+	b.focused = true
+	return st.With(StateFocused)
+}
+
+// scope is where a component is: its window and its surface.
+type scope struct {
+	window string
+	// key prefixes the keys of what is in it.
+	key        string
+	surface    uint64
+	hasSurface bool
+	// focused says that the keys go here: the window has the
+	// compositor's focus, and the surface has the window's.
+	focused bool
+	showing bool
+	// win is the window's tree, for the terminal.
+	win *driver.Window
+	// facts is the title bar's facts in words, which the terminal gives
+	// as its description.
+	facts string
+}
+
+func (m *Model) build() map[string]*node {
+	b := &builder{m: m, nodes: map[string]*node{}, used: map[string]bool{}}
+	root := &node{
+		path: RootPath, role: RoleApplication, name: m.name, layer: LayerWindow,
+		states: States(0).With(StateEnabled, StateSensitive, StateVisible, StateShowing),
+	}
+	b.nodes[RootPath] = root
+	names := make([]string, 0, len(m.windows))
+	for name := range m.windows {
+		names = append(names, name)
+	}
+	slices.SortFunc(names, windowOrder)
+	for _, name := range names {
+		w := m.windows[name]
+		b.window(root, &w)
+	}
+	for k := range m.ids {
+		if !b.used[k] {
+			delete(m.ids, k)
+		}
+	}
+	b.extents(root, nil)
+	return b.nodes
+}
+
+// windowOrder puts the main window first, then the surfaces' windows in
+// the order of their seqs.
+func windowOrder(a, b string) int {
+	if a == b {
+		return 0
+	}
+	if a == driver.MainWindow {
+		return -1
+	}
+	if b == driver.MainWindow {
+		return 1
+	}
+	x, errA := strconv.ParseUint(a, 10, 64)
+	y, errB := strconv.ParseUint(b, 10, 64)
+	switch {
+	case errA == nil && errB == nil && x != y:
+		if x < y {
+			return -1
+		}
+		return 1
+	case errA != nil && errB == nil:
+		return 1
+	case errA == nil && errB != nil:
+		return -1
+	}
+	return strings.Compare(a, b)
+}
+
+// add gives n the path of key, a key that says what n is, and puts it
+// under parent. Two objects of one key (a tree that gives two nodes one
+// key) get keys of their own.
+func (b *builder) add(parent *node, key string, n *node) *node {
+	for i := 2; b.used[key]; i++ {
+		key = strings.TrimSuffix(key, "#"+strconv.Itoa(i-1)) + "#" + strconv.Itoa(i)
+	}
+	b.used[key] = true
+	id, ok := b.m.ids[key]
+	if !ok {
+		b.m.next++
+		id = b.m.next
+		b.m.ids[key] = id
+	}
+	n.path = PathPrefix + strconv.FormatUint(id, 10)
+	n.parent = parent.path
+	n.index = int32(len(parent.children))
+	parent.children = append(parent.children, n.path)
+	b.nodes[n.path] = n
+	return n
+}
+
+func (b *builder) window(root *node, w *driver.Window) {
+	key := "w/" + w.Name
+	st := States(0).With(StateEnabled, StateSensitive, StateVisible, StateShowing, StateResizable)
+	if w.Focused {
+		st = st.With(StateActive)
+	}
+	title := clean(w.Title)
+	if title == "" {
+		title = b.m.name
+	}
+	win := b.add(root, key, &node{
+		role: RoleFrame, name: title, states: st, layer: LayerWindow,
+		rect: driver.Rect{W: w.Size.W, H: w.Size.H}, hasRect: true,
+	})
+	sc := scope{window: w.Name, key: key, showing: true, win: w}
+	if w.Bar != nil {
+		sc.facts = barFacts(w.Bar)
+		b.bar(win, sc, w)
+	}
+	terminal := false
+	lay := sc
+	lay.key, lay.hasSurface = key+"/l", true
+	lay.focused = w.Focused && w.Focus == 0
+	for _, c := range w.Layout {
+		terminal = b.component(win, lay, c) || terminal
+	}
+	if !terminal && w.Terminal != nil {
+		b.component(win, lay, driver.Component{ID: "terminal", Kind: "Terminal", Enabled: true})
+	}
+	for _, s := range w.Surfaces {
+		b.surface(win, sc, w, s)
+	}
+}
+
+// barFacts is the title bar's facts in words: its trust kind, the title
+// and the place, the jump hosts and the program's mark (ui.md §13).
+func barFacts(bar *driver.Bar) string {
+	s := clean(bar.Kind) + ": " + clean(bar.Title)
+	if bar.Subtitle != "" {
+		s += ", " + clean(bar.Subtitle)
+	}
+	if bar.Jump != "" {
+		s += ", through " + clean(bar.Jump)
+	}
+	if bar.Mark != "" {
+		s += ", " + clean(bar.Mark)
+	}
+	return s
+}
+
+func (b *builder) bar(win *node, sc scope, w *driver.Window) {
+	key := sc.key + "/bar"
+	panel := b.add(win, key, &node{
+		role: RolePanel, name: sc.facts, layer: LayerWidget,
+		states: States(0).With(StateEnabled, StateSensitive, StateVisible, StateShowing),
+		rect:   driver.Rect{W: w.Size.W, H: w.Bar.Height}, hasRect: true,
+	})
+	b.add(panel, key+"/facts", &node{
+		role: RoleLabel, name: sc.facts, text: sc.facts, hasText: true, layer: LayerWidget,
+		states: States(0).With(StateEnabled, StateSensitive, StateVisible, StateShowing),
+	})
+	bs := sc
+	bs.key = key + "/b"
+	for _, c := range w.Bar.Buttons {
+		b.component(panel, bs, c)
+	}
+}
+
+func (b *builder) surface(win *node, sc scope, w *driver.Window, s driver.Surface) {
+	key := sc.key + "/s/" + strconv.FormatUint(s.ID, 10)
+	spoken := clean(s.Frame.Spoken)
+	st := States(0).With(StateEnabled, StateSensitive, StateVisible, StateFocusable)
+	n := &node{
+		role: RolePanel, name: spoken, layer: LayerWidget,
+		focus: &driver.Request{Op: driver.OpFocus, Window: sc.window, Surface: s.ID, HasSurface: true},
+	}
+	if s.Rect != nil {
+		n.rect, n.hasRect = *s.Rect, true
+		st = st.With(StateShowing)
+	}
+	in := sc
+	in.key, in.surface, in.hasSurface = key, s.ID, true
+	in.focused = w.Focused && s.Focus
+	in.showing = s.Rect != nil
+	if in.focused && (s.Root == nil || !hasSelected(*s.Root)) {
+		st = b.focus(st)
+	}
+	n.states = st
+	panel := b.add(win, key, n)
+	b.add(panel, key+"/frame", &node{
+		role: RoleLabel, name: spoken, text: spoken, hasText: true, layer: LayerWidget,
+		states: States(0).With(StateEnabled, StateSensitive, StateVisible).With(showing(in.showing)...),
+	})
+	if s.Root != nil {
+		b.component(panel, in, *s.Root)
+	}
+}
+
+// hasSelected says whether the keyboard selection is on c or below it.
+func hasSelected(c driver.Component) bool {
+	if c.Selected {
+		return true
+	}
+	for _, ch := range c.Children {
+		if hasSelected(ch) {
+			return true
+		}
+	}
+	return false
+}
+
+func showing(on bool) []State {
+	if on {
+		return []State{StateShowing}
+	}
+	return nil
+}
+
+// roles is the role of each kind of component that has one of its own.
+// A kind that is not here is a panel: a screen reader goes into it and
+// reads what is in it.
+var roles = map[string]Role{
+	"Text":          RoleLabel,
+	"Button":        RoleButton,
+	"WindowButton":  RoleButton,
+	"List":          RoleList,
+	"Terminal":      RoleTerminal,
+	"Eye":           RoleToggleButton,
+	"CheckBox":      RoleCheckBox,
+	"Divider":       RoleSeparator,
+	"Image":         RoleImage,
+	"Icon":          RoleIcon,
+	"Tabs":          RolePageTabList,
+	"Modal":         RoleDialog,
+	"Slider":        RoleSlider,
+	"ChoicePicker":  RoleListBox,
+	"DateTimeInput": RoleDateEditor,
+	"AudioPlayer":   RoleAudio,
+	"Video":         RoleVideo,
+}
+
+// takesRect says whether the tree gives the kind a rect when it shows
+// (driver.Component's Rect).
+func takesRect(kind string) bool {
+	switch kind {
+	case "Button", "TextField", "Eye", "List", "WindowButton":
+		return true
+	}
+	return false
+}
+
+// component adds c and what is in it under parent. It says whether c or
+// a component in it is the terminal.
+func (b *builder) component(parent *node, sc scope, c driver.Component) bool {
+	if c.Accessibility != nil && c.Accessibility.Hidden {
+		return false
+	}
+	var key string
+	switch {
+	case c.Kind == "WindowButton":
+		key = sc.key + "/" + c.ID
+	case c.Kind == "Eye":
+		key = sc.key + "/n/" + strconv.FormatUint(c.Node, 10) + "/eye"
+	default:
+		key = sc.key + "/n/" + strconv.FormatUint(c.Node, 10)
+	}
+	role, ok := roles[c.Kind]
+	if !ok {
+		role = RolePanel
+	}
+	n := &node{role: role, name: clean(c.Text), layer: LayerWidget}
+	if c.Accessibility != nil {
+		if c.Accessibility.Label != "" {
+			n.name = clean(c.Accessibility.Label)
+		}
+		n.desc = clean(c.Accessibility.Description)
+		if live := c.Accessibility.Live; live == "polite" || live == "assertive" {
+			n.attrs = map[string]string{"live": live, "container-live": live}
+		}
+	}
+	st := States(0).With(StateVisible)
+	if c.Enabled {
+		st = st.With(StateEnabled, StateSensitive)
+	}
+	show := sc.showing
+	if takesRect(c.Kind) {
+		show = show && c.Rect != nil
+	}
+	if c.Rect != nil {
+		n.rect, n.hasRect = *c.Rect, true
+	}
+	if show {
+		st = st.With(StateShowing)
+	}
+	if sc.focused && c.Selected {
+		st = b.focus(st)
+	}
+	press := driver.Request{Op: driver.OpPress, Window: sc.window, Surface: sc.surface, HasSurface: sc.hasSurface, Node: c.Node, HasNode: true}
+	terminal := false
+	children := true
+	switch c.Kind {
+	case "Button":
+		st = st.With(StateFocusable)
+		n.act = &action{name: "click", desc: "Press the button", req: press}
+		// The button's label is its name: a screen reader does not read
+		// the label's texts again.
+		children = false
+	case "WindowButton":
+		n.act = &action{name: "click", desc: "Press the button", req: driver.Request{Op: driver.OpPress, Window: sc.window, ID: c.ID}}
+	case "Eye":
+		st = st.With(StateCheckable)
+		if c.Revealed {
+			st = st.With(StateChecked)
+		}
+		press.ID = c.ID
+		n.act = &action{name: "click", desc: "Show or hide the field's text", req: press}
+	case "TextField":
+		st = st.With(StateFocusable, StateEditable)
+		n.role = RoleEntry
+		if c.Variant == "longText" {
+			st = st.With(StateMultiLine)
+		} else {
+			st = st.With(StateSingleLine)
+		}
+		n.text, n.hasText = clean(c.Value), true
+		if c.Obscured || c.Variant == "obscured" {
+			// The dots again, from the value's length, whatever the
+			// tree gave: the secret never reaches the bus.
+			n.role = RolePasswordText
+			n.text = strings.Repeat(secret.Dot, utf8.RuneCountInString(c.Value))
+		}
+		n.focus = &driver.Request{Op: driver.OpFocus, Window: sc.window, Surface: sc.surface, HasSurface: sc.hasSurface, Node: c.Node, HasNode: true}
+	case "Text":
+		n.text, n.hasText = n.name, true
+		if c.Text != "" {
+			n.text = clean(c.Text)
+		}
+	case "Terminal":
+		terminal = true
+		st = st.With(StateFocusable)
+		if sc.win != nil && sc.win.Terminal != nil {
+			n.rect, n.hasRect = sc.win.Terminal.Rect, true
+		}
+		if sc.focused {
+			st = b.focus(st)
+		}
+		if n.name == "" {
+			n.name = "terminal"
+		}
+		if n.desc == "" {
+			n.desc = sc.facts
+		}
+		n.focus = &driver.Request{Op: driver.OpFocus, Window: sc.window}
+	}
+	n.states = st
+	self := b.add(parent, key, n)
+	if !children {
+		return false
+	}
+	for _, ch := range c.Children {
+		terminal = b.component(self, sc, ch) || terminal
+	}
+	return terminal
+}
+
+// extents fills the extents of each object that the tree gave none: the
+// union of its children's, or else its parent's. A screen reader skips
+// an object of no size.
+func (b *builder) extents(n *node, parent *node) {
+	if !n.hasRect && parent != nil {
+		n.rect = parent.rect
+	}
+	var union driver.Rect
+	have := false
+	for _, p := range n.children {
+		c := b.nodes[p]
+		b.extents(c, n)
+		if c.hasRect {
+			union, have = unite(union, c.rect, have), true
+		}
+	}
+	if !n.hasRect && have {
+		n.rect, n.hasRect = union, true
+	}
+}
+
+func unite(a, r driver.Rect, have bool) driver.Rect {
+	if !have {
+		return r
+	}
+	x0, y0 := min(a.X, r.X), min(a.Y, r.Y)
+	x1, y1 := max(a.X+a.W, r.X+r.W), max(a.Y+a.H, r.Y+r.H)
+	return driver.Rect{X: x0, Y: y0, W: x1 - x0, H: y1 - y0}
+}
+
+// clean makes s fit a D-Bus string: valid UTF-8 with no NUL. A bus
+// drops a connection that sends anything else.
+func clean(s string) string {
+	s = strings.ToValidUTF8(s, "\uFFFD")
+	return strings.ReplaceAll(s, "\x00", "\uFFFD")
+}
+
+// The events of a change.
+
+// diff is the events that take a reader from the objects old to the
+// objects now: children removed, children added, names and
+// descriptions, text, then each state that a window or an object lost,
+// and last each state that it gained, so that a reader hears the focus
+// leave before it hears where it went.
+func (m *Model) diff(old, now map[string]*node) []Event {
+	var removed, added, props, text, lost, gained []Event
+	for _, p := range sortedPaths(old) {
+		o := old[p]
+		if _, ok := now[p]; ok {
+			continue
+		}
+		if _, ok := now[o.parent]; ok && o.parent != "" {
+			removed = append(removed, Event{Path: o.parent, Interface: EventObject, Member: "ChildrenChanged", Detail: "remove", Detail1: o.index, Data: m.ref(p)})
+		}
+	}
+	for _, p := range sortedPaths(now) {
+		n := now[p]
+		o, ok := old[p]
+		if !ok {
+			if _, had := old[n.parent]; had && n.parent != "" {
+				added = append(added, Event{Path: n.parent, Interface: EventObject, Member: "ChildrenChanged", Detail: "add", Detail1: n.index, Data: m.ref(p)})
+			}
+			if n.states.Has(StateFocused) {
+				gained = append(gained, stateEvent(p, StateFocused, true))
+			}
+			continue
+		}
+		if o.name != n.name {
+			props = append(props, Event{Path: p, Interface: EventObject, Member: "PropertyChange", Detail: "accessible-name", Data: n.name})
+		}
+		if o.desc != n.desc {
+			props = append(props, Event{Path: p, Interface: EventObject, Member: "PropertyChange", Detail: "accessible-description", Data: n.desc})
+		}
+		if o.hasText && n.hasText && o.text != n.text {
+			text = append(text, textEvents(p, o.text, n.text)...)
+		}
+		for st := range stateNames {
+			was, is := o.states.Has(st), n.states.Has(st)
+			switch {
+			case was && !is:
+				lost = append(lost, stateEvent(p, st, false))
+			case !was && is:
+				gained = append(gained, stateEvent(p, st, true))
+			}
+		}
+		if n.role == RoleFrame && o.states.Has(StateActive) != n.states.Has(StateActive) {
+			e := Event{Path: p, Interface: EventWindow, Member: "Deactivate", Data: n.name}
+			if n.states.Has(StateActive) {
+				e.Member = "Activate"
+				gained = append([]Event{e}, gained...)
+			} else {
+				lost = append(lost, e)
+			}
+		}
+	}
+	sortStates(lost)
+	sortStates(gained)
+	out := slices.Concat(removed, added, props, text, lost, gained)
+	return out
+}
+
+// sortStates orders state events by path and then by state, so that the
+// events of one change come in one order. A window's activation stays
+// first.
+func sortStates(es []Event) {
+	slices.SortStableFunc(es, func(a, b Event) int {
+		if (a.Interface == EventWindow) != (b.Interface == EventWindow) {
+			if a.Interface == EventWindow {
+				return -1
+			}
+			return 1
+		}
+		if c := strings.Compare(a.Path, b.Path); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Detail, b.Detail)
+	})
+}
+
+func stateEvent(path string, st State, on bool) Event {
+	var v int32
+	if on {
+		v = 1
+	}
+	return Event{Path: path, Interface: EventObject, Member: "StateChanged", Detail: stateNames[st], Detail1: v, Data: int32(0)}
+}
+
+// textEvents is the TextChanged events from the text old to now: what
+// went between their common start and end, then what came, at offsets in
+// characters.
+func textEvents(path, old, now string) []Event {
+	a, b := []rune(old), []rune(now)
+	pre := 0
+	for pre < len(a) && pre < len(b) && a[pre] == b[pre] {
+		pre++
+	}
+	suf := 0
+	for suf < len(a)-pre && suf < len(b)-pre && a[len(a)-1-suf] == b[len(b)-1-suf] {
+		suf++
+	}
+	var out []Event
+	if gone := a[pre : len(a)-suf]; len(gone) > 0 {
+		out = append(out, Event{Path: path, Interface: EventObject, Member: "TextChanged", Detail: "delete", Detail1: int32(pre), Detail2: int32(len(gone)), Data: string(gone)})
+	}
+	if came := b[pre : len(b)-suf]; len(came) > 0 {
+		out = append(out, Event{Path: path, Interface: EventObject, Member: "TextChanged", Detail: "insert", Detail1: int32(pre), Detail2: int32(len(came)), Data: string(came)})
+	}
+	return out
+}
+
+// sortedPaths is the paths of nodes in order: the root, then by number.
+func sortedPaths(nodes map[string]*node) []string {
+	paths := make([]string, 0, len(nodes))
+	for p := range nodes {
+		paths = append(paths, p)
+	}
+	slices.SortFunc(paths, func(a, b string) int {
+		if len(a) != len(b) {
+			return len(a) - len(b)
+		}
+		return strings.Compare(a, b)
+	})
+	return paths
+}

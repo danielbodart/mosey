@@ -1,0 +1,521 @@
+package atspi
+
+import (
+	"errors"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"unicode/utf8"
+
+	"github.com/danielbodart/mosey/internal/gui/driver"
+)
+
+// secretText is a value that must never reach the bus. The tree that
+// cmd/moseygui builds gives an obscured field's dots, so a tree with the
+// value in it is a mistake that the model must still catch.
+const secretText = "hunter2"
+
+func rect(x, y, w, h int) *driver.Rect { return &driver.Rect{X: x, Y: y, W: w, H: h} }
+
+// sample is a session's window with the title bar, the terminal and one
+// surface: a question with a label, an obscured field and its eye, and
+// an OK button.
+func sample() driver.Window {
+	return driver.Window{
+		Name: driver.MainWindow, Kind: "session", Title: "dan@blade: ~", Focused: true, Focus: 7,
+		Size: driver.Size{W: 800, H: 600},
+		Bar: &driver.Bar{
+			Title: "dan@blade: ~", Subtitle: "blade", Kind: "remote", Jump: "gw › blade", Height: 30,
+			Buttons: []driver.Component{{ID: "close", Kind: "WindowButton", Enabled: true, Rect: rect(770, 0, 30, 30)}},
+		},
+		Terminal: &driver.Terminal{Rect: driver.Rect{X: 0, Y: 30, W: 800, H: 400}},
+		Layout:   []driver.Component{{ID: "root", Node: 1, Kind: "Terminal", Enabled: true}},
+		Surfaces: []driver.Surface{{
+			ID: 7, Place: "bottom", Rect: rect(0, 430, 800, 170), Focus: true,
+			Frame: driver.Frame{Hops: []driver.Hop{{Name: "blade"}}, Kind: "remote", Spoken: "remote: blade · passphrase"},
+			Root: &driver.Component{ID: "col", Node: 10, Kind: "Column", Enabled: true, Children: []driver.Component{
+				{ID: "msg", Node: 11, Kind: "Text", Text: "Unlock the key", Enabled: true},
+				{ID: "pass", Node: 12, Kind: "TextField", Variant: "obscured", Text: "Passphrase", Value: secretText,
+					Obscured: true, Selected: true, Enabled: true, Rect: rect(10, 470, 300, 30),
+					Children: []driver.Component{{ID: "pass.eye", Node: 12, Kind: "Eye", Enabled: true, Rect: rect(310, 470, 30, 30),
+						Accessibility: &driver.Accessibility{Label: "show the text"}}}},
+				{ID: "ok", Node: 13, Kind: "Button", Text: "OK", Action: "ok", Enabled: true, Rect: rect(10, 510, 60, 30),
+					Children: []driver.Component{{ID: "okl", Node: 14, Kind: "Text", Text: "OK", Enabled: true}}},
+			}},
+		}},
+	}
+}
+
+// find is the path of the first object, in tree order, with the role and
+// name.
+func find(t *testing.T, m *Model, role Role, name string) string {
+	t.Helper()
+	var walk func(p string) string
+	walk = func(p string) string {
+		n := m.nodes[p]
+		if n.role == role && n.name == name {
+			return p
+		}
+		for _, c := range n.children {
+			if f := walk(c); f != "" {
+				return f
+			}
+		}
+		return ""
+	}
+	if p := walk(RootPath); p != "" {
+		return p
+	}
+	t.Fatalf("no %s %q", role, name)
+	return ""
+}
+
+func call(t *testing.T, m *Model, path, iface, member string, args ...any) Reply {
+	t.Helper()
+	sig := ""
+	for _, a := range args {
+		switch a.(type) {
+		case int32:
+			sig += "i"
+		case uint32:
+			sig += "u"
+		case string:
+			sig += "s"
+		default:
+			sig += "v"
+		}
+	}
+	r, err := m.Call(path, iface, member, sig, args)
+	if err != nil {
+		t.Fatalf("%s.%s%v on %s: %v", iface, member, args, path, err)
+	}
+	return r
+}
+
+func get(t *testing.T, m *Model, path, iface, prop string) any {
+	t.Helper()
+	return call(t, m, path, IfaceProperties, "Get", iface, prop).Body[0].(Variant).Value
+}
+
+func TestTheTreeBecomesObjectsWithRolesNamesAndStates(t *testing.T) {
+	m := New("moseygui", "1.2.3")
+	m.SetBus(":1.5")
+	m.SetWindow(sample())
+
+	if got := call(t, m, RootPath, IfaceAccessible, "GetRole").Body[0]; got != uint32(RoleApplication) {
+		t.Errorf("root role %v", got)
+	}
+	frames := call(t, m, RootPath, IfaceAccessible, "GetChildren").Body[0].([]Ref)
+	if len(frames) != 1 || frames[0].Name != ":1.5" {
+		t.Fatalf("windows %v", frames)
+	}
+	win := frames[0].Path
+	if get(t, m, win, IfaceAccessible, "Name") != "dan@blade: ~" {
+		t.Errorf("window name %v", get(t, m, win, IfaceAccessible, "Name"))
+	}
+	st := States(call(t, m, win, IfaceAccessible, "GetState").Body[0].([]uint32)[0])
+	if !st.Has(StateActive) {
+		t.Error("the focused window is not active")
+	}
+
+	field := find(t, m, RolePasswordText, "Passphrase")
+	fst := States(call(t, m, field, IfaceAccessible, "GetState").Body[0].([]uint32)[0])
+	for _, want := range []State{StateFocused, StateEditable, StateSingleLine, StateShowing, StateEnabled} {
+		if !fst.Has(want) {
+			t.Errorf("the field lacks %s", stateNames[want])
+		}
+	}
+	ifaces := call(t, m, field, IfaceAccessible, "GetInterfaces").Body[0].([]string)
+	if !slices.Equal(ifaces, []string{IfaceAccessible, IfaceComponent, IfaceText}) {
+		t.Errorf("field interfaces %v", ifaces)
+	}
+	ok := find(t, m, RoleButton, "OK")
+	if n := get(t, m, ok, IfaceAccessible, "ChildCount"); n != int32(0) {
+		t.Errorf("the button's label is read twice: %v children", n)
+	}
+	if e := call(t, m, ok, IfaceComponent, "GetExtents", CoordWindow).Body[0]; e != (Extents{10, 510, 60, 30}) {
+		t.Errorf("button extents %v", e)
+	}
+	// A Text has no rect of its own: it takes its parent's.
+	msg := find(t, m, RoleLabel, "Unlock the key")
+	if e := call(t, m, msg, IfaceComponent, "GetExtents", CoordWindow).Body[0]; e.(Extents).W == 0 {
+		t.Errorf("the text has no size: %v", e)
+	}
+	term := find(t, m, RoleTerminal, "terminal")
+	if d := get(t, m, term, IfaceAccessible, "Description"); d != "remote: dan@blade: ~, blade, through gw › blade" {
+		t.Errorf("the terminal's description %q", d)
+	}
+	if p := get(t, m, RootPath, IfaceAccessible, "Parent").(Ref); p.Path != NullPath {
+		t.Errorf("the application's parent before the embed %v", p)
+	}
+	m.SetParent(Ref{Name: ":1.0", Path: RootPath})
+	if p := get(t, m, RootPath, IfaceAccessible, "Parent").(Ref); p != (Ref{":1.0", RootPath}) {
+		t.Errorf("the application's parent %v", p)
+	}
+}
+
+func TestTheFramesFactsAreReadableText(t *testing.T) {
+	m := New("moseygui", "1")
+	m.SetWindow(sample())
+	// The surface's panel is named with its frame, so a screen reader
+	// says the trust facts as the focus goes into it.
+	panel := find(t, m, RolePanel, "remote: blade · passphrase")
+	label := m.nodes[panel].children[0]
+	if got := call(t, m, label, IfaceText, "GetText", int32(0), int32(-1)).Body[0]; got != "remote: blade · passphrase" {
+		t.Errorf("the frame's text %q", got)
+	}
+	bar := find(t, m, RolePanel, "remote: dan@blade: ~, blade, through gw › blade")
+	facts := m.nodes[bar].children[0]
+	if got := call(t, m, facts, IfaceText, "GetText", int32(0), int32(-1)).Body[0]; !strings.Contains(got.(string), "through gw › blade") {
+		t.Errorf("the title bar's text %q", got)
+	}
+}
+
+func TestAnObscuredFieldGivesOnlyDotsAlsoWhenTheTreeHasItsText(t *testing.T) {
+	m := New("moseygui", "1")
+	m.SetWindow(sample())
+	field := find(t, m, RolePasswordText, "Passphrase")
+	if got := call(t, m, field, IfaceText, "GetText", int32(0), int32(-1)).Body[0]; got != "•••••••" {
+		t.Errorf("text %q", got)
+	}
+	if got := call(t, m, field, IfaceText, "GetCharacterAtOffset", int32(0)).Body[0]; got != int32('•') {
+		t.Errorf("char %v", got)
+	}
+	w := sample()
+	w.Surfaces[0].Root.Children[1].Value = secretText + "x"
+	events := m.SetWindow(w)
+	if strings.Contains(fmtAny(events), "hunter") {
+		t.Errorf("events %+v", events)
+	}
+	if len(events) != 1 || events[0].Detail != "insert" || events[0].Data != "•" || events[0].Detail1 != 7 {
+		t.Errorf("events %+v", events)
+	}
+	assertNoSecret(t, m)
+}
+
+// assertNoSecret checks every reply that a reader can get from m.
+func assertNoSecret(t *testing.T, m *Model) {
+	t.Helper()
+	for p, n := range m.nodes {
+		for _, iface := range n.interfaces() {
+			r := call(t, m, p, IfaceProperties, "GetAll", iface)
+			if strings.Contains(fmtAny(r.Body), "hunter") {
+				t.Fatalf("%s %s gives the secret", p, iface)
+			}
+		}
+		if n.hasText {
+			r := call(t, m, p, IfaceText, "GetText", int32(0), int32(-1))
+			if strings.Contains(fmtAny(r.Body), "hunter") {
+				t.Fatalf("%s gives the secret", p)
+			}
+		}
+	}
+}
+
+func validDBus(s string) bool { return utf8.ValidString(s) && !strings.Contains(s, "\x00") }
+
+func fmtAny(v any) string { return strings.Join(strs(reflect.ValueOf(v)), "\x00") }
+
+// strs is every string in v.
+func strs(v reflect.Value) []string {
+	switch v.Kind() {
+	case reflect.String:
+		return []string{v.String()}
+	case reflect.Interface, reflect.Pointer:
+		if v.IsNil() {
+			return nil
+		}
+		return strs(v.Elem())
+	case reflect.Slice, reflect.Array:
+		var out []string
+		for i := range v.Len() {
+			out = append(out, strs(v.Index(i))...)
+		}
+		return out
+	case reflect.Map:
+		var out []string
+		for _, k := range v.MapKeys() {
+			out = append(out, strs(k)...)
+			out = append(out, strs(v.MapIndex(k))...)
+		}
+		return out
+	case reflect.Struct:
+		var out []string
+		for i := range v.NumField() {
+			out = append(out, strs(v.Field(i))...)
+		}
+		return out
+	}
+	return nil
+}
+
+func TestDoActionGivesTheSamePressAsAClick(t *testing.T) {
+	m := New("moseygui", "1")
+	m.SetWindow(sample())
+	ok := find(t, m, RoleButton, "OK")
+	r := call(t, m, ok, IfaceAction, "DoAction", int32(0))
+	want := driver.Request{Op: driver.OpPress, Window: driver.MainWindow, Surface: 7, HasSurface: true, Node: 13, HasNode: true}
+	if r.Act == nil || *r.Act != want {
+		t.Errorf("act %+v", r.Act)
+	}
+	if got := call(t, m, ok, IfaceAction, "GetName", int32(0)).Body[0]; got != "click" {
+		t.Errorf("name %v", got)
+	}
+	eye := find(t, m, RoleToggleButton, "show the text")
+	r = call(t, m, eye, IfaceAction, "DoAction", int32(0))
+	if r.Act == nil || r.Act.ID != "pass.eye" || r.Act.Node != 12 || r.Act.Op != driver.OpPress {
+		t.Errorf("eye act %+v", r.Act)
+	}
+	closer := find(t, m, RoleButton, "")
+	r = call(t, m, closer, IfaceAction, "DoAction", int32(0))
+	if r.Act == nil || r.Act.ID != "close" || r.Act.HasSurface {
+		t.Errorf("window button act %+v", r.Act)
+	}
+}
+
+func TestGrabFocusGivesTheFocusAsTheDriverDoes(t *testing.T) {
+	m := New("moseygui", "1")
+	m.SetWindow(sample())
+	field := find(t, m, RolePasswordText, "Passphrase")
+	r := call(t, m, field, IfaceComponent, "GrabFocus")
+	want := driver.Request{Op: driver.OpFocus, Window: driver.MainWindow, Surface: 7, HasSurface: true, Node: 12, HasNode: true}
+	if r.Act == nil || *r.Act != want {
+		t.Errorf("field %+v", r.Act)
+	}
+	term := find(t, m, RoleTerminal, "terminal")
+	r = call(t, m, term, IfaceComponent, "GrabFocus")
+	if r.Act == nil || *r.Act != (driver.Request{Op: driver.OpFocus, Window: driver.MainWindow}) {
+		t.Errorf("terminal %+v", r.Act)
+	}
+	// A label takes no focus: no act, and false.
+	msg := find(t, m, RoleLabel, "Unlock the key")
+	r = call(t, m, msg, IfaceComponent, "GrabFocus")
+	if r.Act != nil || r.Body[0] != false {
+		t.Errorf("label %+v", r)
+	}
+}
+
+func TestARefusedCallChangesNothingAndDoesNoAct(t *testing.T) {
+	m := New("moseygui", "1")
+	m.SetWindow(sample())
+	ok := find(t, m, RoleButton, "OK")
+	msg := find(t, m, RoleLabel, "Unlock the key")
+	cases := []struct {
+		name                     string
+		path, iface, member, sig string
+		args                     []any
+		err                      string
+	}{
+		{"no object", PathPrefix + "999", IfaceAccessible, "GetRole", "", nil, ErrUnknownObject},
+		{"no interface", ok, "org.example.X", "Do", "", nil, ErrUnknownInterface},
+		{"no member", ok, IfaceAction, "Explode", "", nil, ErrUnknownMethod},
+		{"a wrong signature", ok, IfaceAction, "DoAction", "u", []any{uint32(0)}, ErrInvalidArgs},
+		{"a signature that lies", ok, IfaceAction, "DoAction", "i", []any{"0"}, ErrInvalidArgs},
+		{"too many arguments", ok, IfaceAction, "DoAction", "i", []any{int32(0), int32(1)}, ErrInvalidArgs},
+		{"no such action", ok, IfaceAction, "DoAction", "i", []any{int32(1)}, ErrInvalidArgs},
+		{"a negative action", ok, IfaceAction, "DoAction", "i", []any{int32(-1)}, ErrInvalidArgs},
+		{"an action of a label", msg, IfaceAction, "DoAction", "i", []any{int32(0)}, ErrUnknownInterface},
+		{"a read-only property", ok, IfaceProperties, "Set", "ssv", []any{IfaceAccessible, "Name", "x"}, ErrPropertyReadOnly},
+		{"an id that is no int32", RootPath, IfaceProperties, "Set", "ssv", []any{IfaceApplication, "Id", "7"}, ErrInvalidArgs},
+		{"a coordinate type", ok, IfaceComponent, "GetExtents", "u", []any{uint32(3)}, ErrInvalidArgs},
+		{"a boundary", msg, IfaceText, "GetTextAtOffset", "iu", []any{int32(0), uint32(7)}, ErrInvalidArgs},
+		{"a child index", ok, IfaceAccessible, "GetChildAtIndex", "i", []any{int32(0)}, ErrInvalidArgs},
+	}
+	for _, c := range cases {
+		r, err := m.Call(c.path, c.iface, c.member, c.sig, c.args)
+		var e *Error
+		if !errors.As(err, &e) || e.Name != c.err {
+			t.Errorf("%s: %v, want %s", c.name, err, c.err)
+		}
+		if r.Act != nil || r.Body != nil {
+			t.Errorf("%s: %+v", c.name, r)
+		}
+	}
+	if m.appID != 0 {
+		t.Errorf("id %d", m.appID)
+	}
+}
+
+func TestTheRegistrySetsTheApplicationsId(t *testing.T) {
+	m := New("moseygui", "1")
+	if _, err := m.Call(RootPath, IfaceProperties, "Set", "ssv", []any{IfaceApplication, "Id", int32(42)}); err != nil {
+		t.Fatal(err)
+	}
+	if got := get(t, m, RootPath, IfaceApplication, "Id"); got != int32(42) {
+		t.Errorf("id %v", got)
+	}
+}
+
+func TestTheFocusLeavesBeforeItArrives(t *testing.T) {
+	m := New("moseygui", "1")
+	m.SetWindow(sample())
+	field := find(t, m, RolePasswordText, "Passphrase")
+	ok := find(t, m, RoleButton, "OK")
+	w := sample()
+	w.Surfaces[0].Root.Children[1].Selected = false
+	w.Surfaces[0].Root.Children[2].Selected = true
+	events := m.SetWindow(w)
+	want := []Event{
+		{Path: field, Interface: EventObject, Member: "StateChanged", Detail: "focused", Detail1: 0, Data: int32(0)},
+		{Path: ok, Interface: EventObject, Member: "StateChanged", Detail: "focused", Detail1: 1, Data: int32(0)},
+	}
+	if !reflect.DeepEqual(events, want) {
+		t.Errorf("events %+v", events)
+	}
+
+	// The window loses the compositor's focus: it deactivates, and the
+	// button is no longer focused.
+	w.Focused = false
+	events = m.SetWindow(w)
+	var got []string
+	for _, e := range events {
+		got = append(got, e.Member+":"+e.Detail)
+	}
+	if !slices.Equal(got, []string{"Deactivate:", "StateChanged:active", "StateChanged:focused"}) {
+		t.Errorf("events %v", got)
+	}
+}
+
+func TestChildrenChangedWhenASurfaceComesAndGoes(t *testing.T) {
+	m := New("moseygui", "1")
+	m.SetBus(":1.5")
+	w := sample()
+	surface := w.Surfaces
+	w.Surfaces = nil
+	w.Focus = 0
+	m.SetWindow(w)
+	win := m.nodes[RootPath].children[0]
+	term := find(t, m, RoleTerminal, "terminal")
+
+	w.Surfaces, w.Focus = surface, 7
+	events := m.SetWindow(w)
+	if len(events) < 3 || events[0].Member != "ChildrenChanged" || events[0].Detail != "add" || events[0].Path != win {
+		t.Fatalf("events %+v", events)
+	}
+	added := events[0].Data.(Ref).Path
+	if !m.Has(added) || events[0].Detail1 != 2 {
+		t.Errorf("added %v at %d", added, events[0].Detail1)
+	}
+	var focus []string
+	for _, e := range events {
+		if e.Detail == "focused" {
+			focus = append(focus, e.Path+":"+string(rune('0'+e.Detail1)))
+		}
+	}
+	field := find(t, m, RolePasswordText, "Passphrase")
+	if !slices.Equal(focus, []string{term + ":0", field + ":1"}) {
+		t.Errorf("focus %v", focus)
+	}
+
+	w.Surfaces, w.Focus = nil, 0
+	events = m.SetWindow(w)
+	if events[0].Member != "ChildrenChanged" || events[0].Detail != "remove" || events[0].Data.(Ref).Path != added {
+		t.Errorf("events %+v", events)
+	}
+	if m.Has(added) || m.Has(field) {
+		t.Error("the surface's objects stay")
+	}
+	// The paths of what went are not used again.
+	w.Surfaces = surface
+	m.SetWindow(w)
+	if m.Has(added) {
+		t.Errorf("%s is used again", added)
+	}
+}
+
+func TestAWindowThatCloses(t *testing.T) {
+	m := New("moseygui", "1")
+	m.SetWindow(sample())
+	own := driver.Window{Name: "9", Kind: "surface", Title: "hosts", Size: driver.Size{W: 360, H: 240},
+		Surfaces: []driver.Surface{{ID: 9, Place: "window", Rect: rect(0, 0, 360, 240), Frame: driver.Frame{Spoken: "local: hosts"}}}}
+	events := m.SetWindow(own)
+	if len(events) != 1 || events[0].Path != RootPath || events[0].Detail1 != 1 {
+		t.Fatalf("events %+v", events)
+	}
+	events = m.RemoveWindow("9")
+	if len(events) != 1 || events[0].Detail != "remove" {
+		t.Errorf("events %+v", events)
+	}
+	if m.RemoveWindow("9") != nil {
+		t.Error("a second remove")
+	}
+}
+
+func TestNamesAndTextChangesAreEvents(t *testing.T) {
+	m := New("moseygui", "1")
+	w := sample()
+	w.Surfaces[0].Root.Children[1].Variant = "shortText"
+	w.Surfaces[0].Root.Children[1].Obscured = false
+	w.Surfaces[0].Root.Children[1].Children = nil
+	w.Surfaces[0].Root.Children[1].Value = "hello world"
+	m.SetWindow(w)
+	field := find(t, m, RoleEntry, "Passphrase")
+	w.Surfaces[0].Root.Children[1].Value = "hello there world"
+	w.Surfaces[0].Root.Children[1].Text = "Name"
+	events := m.SetWindow(w)
+	want := []Event{
+		{Path: field, Interface: EventObject, Member: "PropertyChange", Detail: "accessible-name", Data: "Name"},
+		{Path: field, Interface: EventObject, Member: "TextChanged", Detail: "insert", Detail1: 6, Detail2: 6, Data: "there "},
+	}
+	if !reflect.DeepEqual(events, want) {
+		t.Errorf("events %+v", events)
+	}
+}
+
+func TestHiddenComponentsAreLeftOut(t *testing.T) {
+	m := New("moseygui", "1")
+	w := sample()
+	w.Surfaces[0].Root.Children[0].Accessibility = &driver.Accessibility{Hidden: true}
+	w.Surfaces[0].Root.Children[2].Accessibility = &driver.Accessibility{Label: "Unlock", Description: "Unlocks the key", Live: "polite"}
+	m.SetWindow(w)
+	for _, n := range m.nodes {
+		if n.name == "Unlock the key" {
+			t.Error("a hidden text is there")
+		}
+	}
+	ok := find(t, m, RoleButton, "Unlock")
+	if d := get(t, m, ok, IfaceAccessible, "Description"); d != "Unlocks the key" {
+		t.Errorf("description %v", d)
+	}
+	if a := call(t, m, ok, IfaceAccessible, "GetAttributes").Body[0].(map[string]string); a["live"] != "polite" {
+		t.Errorf("attributes %v", a)
+	}
+}
+
+func TestEveryStringIsValidUTF8WithNoNUL(t *testing.T) {
+	m := New("mosey\x00gui", "1\xff")
+	w := sample()
+	w.Title = "bad\xff\x00title"
+	w.Surfaces[0].Root.Children[0].Text = "a\x00b"
+	m.SetWindow(w)
+	for p, n := range m.nodes {
+		for _, iface := range n.interfaces() {
+			r := call(t, m, p, IfaceProperties, "GetAll", iface)
+			for _, s := range strs(reflect.ValueOf(r.Body)) {
+				if !validDBus(s) {
+					t.Errorf("%s %s: %q", p, iface, s)
+				}
+			}
+		}
+	}
+}
+
+func TestAPointFindsTheDeepestObjectThatShows(t *testing.T) {
+	m := New("moseygui", "1")
+	m.SetBus(":1.5")
+	m.SetWindow(sample())
+	win := m.nodes[RootPath].children[0]
+	ok := find(t, m, RoleButton, "OK")
+	r := call(t, m, win, IfaceComponent, "GetAccessibleAtPoint", int32(20), int32(520), CoordWindow)
+	if r.Body[0].(Ref).Path != ok {
+		t.Errorf("at the button: %v", r.Body[0])
+	}
+	r = call(t, m, ok, IfaceComponent, "GetAccessibleAtPoint", int32(1), int32(1), CoordWindow)
+	if r.Body[0].(Ref).Path != NullPath {
+		t.Errorf("outside: %v", r.Body[0])
+	}
+	if !call(t, m, ok, IfaceComponent, "Contains", int32(0), int32(40), CoordParent).Body[0].(bool) {
+		t.Error("the button is not at its place in its parent")
+	}
+}
