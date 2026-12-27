@@ -77,7 +77,7 @@ func TestEachComponentsCriticalPropertiesComeFirstInIndexOrder(t *testing.T) {
 // Every property kind has a JSON Schema, so catalog.json can describe a
 // component that uses it (ui.md §7).
 func TestEveryPropertyKindHasASchema(t *testing.T) {
-	for k := KString; k <= KTabs; k++ {
+	for k := KString; k <= KChecks; k++ {
 		if s := propSchema(PropDef{Kind: k, Enum: []string{"a"}}); len(s) == 0 {
 			t.Errorf("kind %d: an empty schema", k)
 		}

@@ -11,19 +11,24 @@ import (
 	"github.com/danielbodart/mosey/internal/uisock"
 )
 
-// Dyn is a dynamic property: a literal, or a binding {"@path": p} to the
-// data model [A2UI common_types.json, DynamicString and its kin]. Catalog
-// v1 has no functions, so there is no {"@call"} form (ui.md §7).
+// Dyn is a dynamic property: a literal, a binding {"@path": p} to the
+// data model, or a call {"@call": name, "args": {...}} to a function of
+// the set beside the catalog [A2UI common_types.json, DynamicString and
+// its kin] (functions.go, B8 of docs/plans/base-catalog-and-themes.md).
+// An action's context takes no call (ui.md §7).
 type Dyn struct {
 	// Bound says that Path, not Lit, is the value.
 	Bound bool
 	// Path is absolute, or relative to a template's row [A2UI].
 	Path string
 	Lit  Value
+	// Call, when it is not nil, is the value: Bound is false and Lit is
+	// the zero Value.
+	Call *Call
 }
 
 func (d Dyn) equal(o Dyn) bool {
-	return d.Bound == o.Bound && d.Path == o.Path && d.Lit.Equal(o.Lit)
+	return d.Bound == o.Bound && d.Path == o.Path && d.Lit.Equal(o.Lit) && d.Call.equal(o.Call)
 }
 
 // Template is the template form of a ChildList: one component for each
@@ -58,8 +63,8 @@ type ContextEntry struct {
 }
 
 // Action is A2UI's Action in its event form: a name for the owner, and a
-// context sorted by key [A2UI]. Catalog v1 has no functions, so there is
-// no functionCall form (ui.md §7).
+// context sorted by key [A2UI]. The functionCall form comes with openUrl
+// (§8.4 of docs/plans/base-catalog-and-themes.md).
 type Action struct {
 	Name    string
 	Context []ContextEntry
@@ -72,10 +77,11 @@ func (a Action) equal(o Action) bool {
 }
 
 // Pair is one entry of a list property: an option {label, value} of a
-// KOptions, or a tab {title, child} of a KTabs. Label is the dynamic
-// half, and Text the literal one: an option's value, or a tab's child
-// id. One type for both keeps a Prop small, which the model's memory
-// factor counts (ui.md §15).
+// KOptions, a tab {title, child} of a KTabs, or a check {condition,
+// message} of a KChecks. Label is the dynamic half, and Text the literal
+// one: an option's value, a tab's child id or a check's message. One
+// type for all three keeps a Prop small, which the model's memory factor
+// counts (ui.md §15).
 type Pair struct {
 	Label Dyn
 	Text  string
@@ -93,7 +99,7 @@ type Prop struct {
 	Text     string   // KEnum, KChild, KGroup
 	Children Children // KChildren
 	Action   Action   // KAction
-	Pairs    []Pair   // KOptions, KTabs
+	Pairs    []Pair   // KOptions, KTabs, KChecks
 }
 
 func (p Prop) equal(o Prop) bool {
@@ -131,6 +137,19 @@ func (c *Component) Prop(index uint8) (*Prop, bool) {
 		}
 	}
 	return nil, false
+}
+
+// calls is the number of calls in c's properties, nested calls
+// included, which MaxCalls bounds for a whole surface.
+func (c *Component) calls() int {
+	n := 0
+	for _, p := range c.Props {
+		n += p.Dyn.calls()
+		for _, x := range p.Pairs {
+			n += x.Label.calls()
+		}
+	}
+	return n
 }
 
 // childIDs are the ids that c names as its children, in the order of
@@ -350,9 +369,9 @@ func (s *Surface) Apply(m *Message) (*Surface, error) {
 // child id is present; the components form a strict tree, so each id is
 // named as a child at most once in all the children lists and child
 // properties, and has at most one parent, and root has none; there is no
-// cycle; and no
-// chain from a component to a child is longer than tlv.MaxDepth levels.
-// A surface with no component is valid: A2UI lets an owner send them
+// cycle; no chain from a component to a child is longer than
+// tlv.MaxDepth levels; and the components hold at most MaxCalls calls
+// (§3.4 of docs/plans/base-catalog-and-themes.md). A surface with no component is valid: A2UI lets an owner send them
 // later [A2UI], and it draws nothing until then.
 //
 // The strict tree is Dan's decision of 2026-12-12 (ui.md §5.3 step 3):
@@ -423,6 +442,15 @@ func (s *Surface) checkTree() error {
 		if _, err := walk(id); err != nil {
 			return err
 		}
+	}
+	// The calls come last, so that a surface that is no strict tree is
+	// refused as one (errNotTree), whatever its calls.
+	calls := 0
+	for _, c := range s.Components {
+		calls += c.calls()
+	}
+	if calls > MaxCalls {
+		return fmt.Errorf("%w: %d calls, over %d", errModel, calls, MaxCalls)
 	}
 	return nil
 }

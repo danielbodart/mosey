@@ -25,6 +25,8 @@ var probe = ComponentDef{Name: "Probe", Code: 200, Props: []PropDef{
 	{Name: "on", Index: 3, Kind: KLitBool},
 	{Name: "chosen", Index: 4, Kind: KStringList},
 	{Name: "options", Index: 5, Kind: KOptions},
+	{Name: "label", Index: 6, Kind: KString},
+	{Name: "@checks", Index: 7, Kind: KChecks},
 }}
 
 func init() {

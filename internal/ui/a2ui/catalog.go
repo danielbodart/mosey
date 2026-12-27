@@ -78,8 +78,8 @@ const (
 	// KChildren is A2UI's ChildList: ids, or a template over a list in the
 	// data model.
 	KChildren
-	// KAction is A2UI's Action, in its event form only: catalog v1 has no
-	// functions (ui.md §7).
+	// KAction is A2UI's Action, in its event form only: the functionCall
+	// form comes with openUrl (§8.4 of docs/plans/base-catalog-and-themes.md).
 	KAction
 	// KGroup is a literal group name, or "" for the default place (ui.md
 	// §11).
@@ -100,6 +100,10 @@ const (
 	// KTabs is a list of 1 to MaxTabs tabs, each a title (a
 	// DynamicString) and a child id [A2UI Tabs.tabs].
 	KTabs
+	// KChecks is A2UI's @checks: at most MaxChecks checks, each a
+	// condition, a binding or a call that gives a boolean, and an
+	// optional message [A2UI common_types.json, CheckRule].
+	KChecks
 )
 
 // PropDef is one property of a component.
@@ -296,6 +300,8 @@ func propSchema(p PropDef) map[string]any {
 		return pairs(0, MaxOptions, "label", "value", map[string]any{"type": "string"})
 	case KTabs:
 		return pairs(1, MaxTabs, "title", "child", ref("Child"))
+	case KChecks:
+		return map[string]any{"type": "array", "maxItems": MaxChecks, "items": ref("CheckRule")}
 	}
 	panic(fmt.Sprintf("a2ui: no schema for the property kind %d", p.Kind)) // a kind without a case is a bug of this file
 }
@@ -328,6 +334,7 @@ func CatalogJSON() []byte {
 		comps[c.Name] = map[string]any{"type": "object", "description": c.Doc, "properties": props, "required": required}
 		anyOf = append(anyOf, map[string]any{"$ref": "#/components/" + c.Name})
 	}
+	fns, anyFn := functionSchemas()
 	doc := map[string]any{
 		"$schema":         "https://json-schema.org/draft/2020-12/schema",
 		"$id":             CatalogID + "/catalog.json",
@@ -339,17 +346,18 @@ func CatalogJSON() []byte {
 			"createSurface.metadata.extensions may hold mosey_group, mosey_label, mosey_keys and mosey_frame; " +
 			"mosey owns the prefix mosey_. " +
 			"The local layout (layout.jsonl) may also hold mosey_mode, \"separate\" (the default) or \"combined\", " +
-			"and root must reach exactly one Terminal. There are no functions: an action is an event to the surface's owner. " +
+			"and root must reach exactly one Terminal. " +
+			"A dynamic value may call a function of this catalog's functions, which the renderer evaluates; code never crosses the wire. " +
+			"An action is an event to the surface's owner. " +
 			"Bind the subject's id into an action's context, and in a list bind a row's value, never its position. " +
 			"Page large data: send the rows that show. One surface is at most 16 KiB in mosey's binary form. " +
 			"Write compact JSON, with no white space between tokens and no escape that JSON does not need: " +
 			"a line over 128 KiB closes the connection, even when its surface would fit.",
 		"components": comps,
-		"functions":  map[string]any{},
+		"functions":  fns,
 		"$defs": map[string]any{
 			"anyComponent": map[string]any{"oneOf": anyOf, "discriminator": map[string]any{"propertyName": "component"}},
-			// No function: a schema that takes nothing.
-			"anyFunction": false,
+			"anyFunction":  map[string]any{"oneOf": anyFn},
 		},
 	}
 	b, err := json.MarshalIndent(doc, "", "  ")

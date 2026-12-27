@@ -766,7 +766,7 @@ the prop's `len` exactly:
 
 | kind | value |
 |---|---|
-| a string, a number, a boolean (`text`, `weight`) | u8 form, then: 0 a literal, a value of the property's type; 1 a binding, a path str of at most `MaxPath` bytes, an RFC 6901 pointer, absolute or relative to a template's row |
+| a string, a number, a boolean (`text`, `weight`) | u8 form, then: 0 a literal, a value of the property's type; 1 a binding, a path str of at most `MaxPath` bytes, an RFC 6901 pointer, absolute or relative to a template's row; 2 a call (below) |
 | an enum (`justify`, `variant`, `frame`) | uvarint: the place of the value in the catalog's list, from 0 |
 | a child (`child`) | str: a component id |
 | children (`children`) | u8 form, then: 0 ids, a count of at most `MaxComponents`, then each id as a str; 1 a template, its component id as a str, then its path as a str |
@@ -776,14 +776,26 @@ the prop's `len` exactly:
 | a string list (`KStringList`) | as a string's prop above. The literal is an array of strings, at most `MaxItems` |
 | options (`KOptions`) | a count of at most `MaxOptions`, then a record for each option: its label in the form of a string's prop above, its value as a str, then a tail |
 | tabs (`KTabs`) | a count of 1 to `MaxTabs`, then a record for each tab: its title in the form of a string's prop above, its child's component id as a str, then a tail |
+| checks (`KChecks`, A2UI's `@checks`) | a count of at most `MaxChecks`, then a record for each check: its condition in the form of a string's prop above, a binding or a call only, its message as a str (0 bytes for none), then a tail |
 
-- No component of catalog v1 has the last four kinds yet. The
+- No component of catalog v1 has the last five kinds yet. The
   components of `docs/plans/base-catalog-and-themes.md` §3.1 take them.
   The child of each tab is a child of its component in the strict tree
   (§5.3 step 3).
-- **The forms are closed.** A form that is not in this table is
-  malformed. A later form, for example a function call, comes as a new
-  property, and the critical length (above) carries it.
+- **A call** is the function's code as a uvarint, a count of at most
+  `MaxCallArgs`, then each argument: its parameter's index as a
+  uvarint, then its value in the form of a string's prop above, or for
+  a list (`and`, `or`) a count of at most `MaxCallArgs` and the values.
+  The arguments are strictly increasing by index. The function table
+  is beside the catalog (§7).
+- **The forms.** The forms of children and of a context entry are
+  closed: a form that is not in this table is malformed. The form of a
+  property's dynamic value is open. A form, a function code or a
+  parameter index that the receiver does not know refuses the
+  component, so the surface is unreadable (below), and a later release
+  fails soft [D: B8 and §3.4 in `docs/plans/base-catalog-and-themes.md`].
+  A call that breaks the rules of a call (§7) is malformed. A context
+  entry takes no call.
 - An enum is optional in catalog v1. A place that the receiver does not
   know reads as the default, so the receiver drops the prop
   (`versioning.md` §8.2 rule 5).
@@ -1362,8 +1374,33 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
 - **Enter** in a `TextField` does nothing by itself [D: Dan,
   2026-12-20]. A surface that wants Enter to submit binds Enter in
   `mosey_keys` (§12).
-- There are no catalog functions in version 1. A `{"@call"}` binding
-  is refused. `formatString` comes when a surface needs it.
+- **Functions.** A dynamic value can call a function by name, A2UI's
+  `{"@call": name, "args": {...}}`. The function set is fixed and is
+  beside the catalog. Code never crosses the wire [D: Dan, 2026-12-26,
+  B8 in `docs/plans/base-catalog-and-themes.md`]. The set is A2UI's
+  basic set: `required`, `regex`, `length`, `numeric`, `email`, `and`,
+  `or`, `not`, `formatString`, `formatNumber`, `formatCurrency`,
+  `formatDate`, `pluralize` and `openUrl` (B9). Their codes are 1 to 14
+  in that order, and their parameters' indexes go up from 1 in the order
+  of `catalog.json`'s `functions` map. The client evaluates them. The
+  server only checks them.
+- The checks of a call are the same for a socket line and for the wire
+  (`checkCall`). They refuse a name or a code that is not in the table;
+  an argument that is not a parameter, or is not of its type; a missing
+  required argument, and `length` or `numeric` with no `min` and no
+  `max`; a call whose return type does not fit its place, for example
+  `openUrl`, which gives nothing, in a `Text`; calls nested more than
+  `MaxCallDepth` deep, or more than `MaxCallArgs` arguments; more than
+  `MaxChecks` checks on one component, or more than `MaxCalls` calls in
+  one surface; and a `regex` pattern over `MaxPattern` bytes, or one that
+  Go's `regexp/syntax` refuses in its Perl mode. Go's RE2 runs in linear
+  time. A literal argument is a string, a number or a boolean. A2UI's
+  `catalogId` member of a call and its `@index` function are refused.
+- A validation result fits where a boolean goes, and a boolean fits
+  where a validation result goes, as A2UI coerces one to the other.
+- A check (`@checks`) is a condition, a binding or a call that gives a
+  boolean, and an optional message [A2UI `CheckRule`]. No component of
+  catalog v1 takes checks yet.
 - **No `Tree` component.** The two lists use `List`. If they look ugly,
   Dan reviews a `Tree` (Dan, 2026-12-11).
 - The catalog id is `"https://github.com/danielbodart/mosey/catalog/v1"`
@@ -2663,6 +2700,11 @@ values that it cites.
 | `MaxOptions` | 256 options in one property | ui | [choice: under `MaxItems`] |
 | `MaxTabs` | 32 tabs in one property | ui | [choice] |
 | `MaxKeys` | 16 in `mosey_keys` | ui | [choice] |
+| `MaxCallDepth` | 4 levels of calls inside calls | ui | [choice] §7 |
+| `MaxCallArgs` | 8 arguments in one call, and 8 items in a list argument | ui | [choice: `pluralize` has 7 parameters] §7 |
+| `MaxChecks` | 8 checks on one component | ui | [choice] §7 |
+| `MaxCalls` | 128 calls in one surface, nested calls included | ui | [choice] §7 |
+| `MaxPattern` | 256 B: one `regex` pattern | ui | [choice] §7 |
 | `MaxHops` | 8 | ui | [choice: G21 allows one jump host; 8 leaves room for claims] |
 | `MaxHopName` | 255 B | ui | [derived: the largest host name that `server.md` §2.11 allows] §8 |
 | `MaxUIConns` | 32 | proto | [choice] §5.1. A bound open to discussion, not a hard limit; origins have at most half |
@@ -2708,17 +2750,17 @@ proto's memory for the UI is bounded by these [derived]:
   `MOSEY_MEASURE_UI=1 go test -run TestMeasureTheModelFactor -v
   ./internal/ui/a2ui`, the heap after the client's Apply of 200 copies
   of each surface; the rows of components measured again on 2026-12-27,
-  after the property kinds of `docs/plans/base-catalog-and-themes.md` §3.2]:
+  after the property kinds and the calls of `docs/plans/base-catalog-and-themes.md` §3.2 and §3.4]:
 
   | surface (a create record body of at most `MaxSurface`) | F |
   |---|---|
   | five long strings | 1.1 |
-  | 512 `Text` components | 19.0 |
+  | 512 `Text` components | 19.8 |
   | objects of one null member, in arrays | 35.5 |
   | small ints in arrays | 40.1 |
   | nulls in arrays | 80.1 |
-| the hosts list of `testdata/schema/accept.jsonl`, 2 rows (282 B) | 15.8: 4.4 KiB |
-| the same, 40 rows (1,080 B), the size of S14's list | 12.9: 13.6 KiB |
+| the hosts list of `testdata/schema/accept.jsonl`, 2 rows (282 B) | 16.1: 4.4 KiB |
+| the same, 40 rows (1,080 B), the size of S14's list | 13.0: 13.7 KiB |
 
   The worst case is a value of one byte on the wire, a null, that is a
   `tlv.Value` of 80 bytes in memory.
@@ -2730,7 +2772,7 @@ unbounded structure that an attacker controls. The bound is large, and
 it is accepted [D: Dan, 2026-12-12]: it is the worst case of a hostile
 sender, whose every version holds other surfaces made only of tiny
 values. A normal surface is small: the hosts list with 40 rows holds
-13.6 KiB in memory (the table above), and versions share their
+13.7 KiB in memory (the table above), and versions share their
 unchanged surfaces.
 
 ## 16. Tests (all slices)
@@ -2788,6 +2830,9 @@ Each test name says what is true.
   `TestTheCheckerAgreesWithA2UIsSchemas`. The schemas' verdicts are
   recorded once, by `internal/ui/a2ui/testdata/schema/check.py`, because
   a JSON Schema validator in Go is not in the standard library.
+- `ui/a2ui`: `FuzzCheckCall`: a call that the wire takes has a JSON form
+  that the JSON checks read back to the same call and take, and the
+  reverse; `checkCall` agrees with a reference written apart from it.
 - `uisock`: `FuzzLineReader` keeps the reader's bound and framing.
 - `ui/a2ui`: `TestASurfaceAtTheLimitGoesInOneBurst` (§4.3).
 - `server`: `TestASurfaceGoesWhenItsOwnerCloses`,

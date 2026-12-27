@@ -204,8 +204,13 @@ func (b *builder) action(source string, a a2ui.Action, scope a2ui.Pointer) a2ui.
 	return a2ui.ActionEvent{Seq: b.s.Seq, Name: a.Name, Source: source, Context: a2ui.ObjectOf(ms...)}
 }
 
-// dyn is a dynamic value: its literal, or what its binding finds.
+// dyn is a dynamic value: its literal, or what its binding finds. A call
+// gives nothing until the client evaluates the functions (§8.4 of
+// docs/plans/base-catalog-and-themes.md, internal/gui/checks).
 func (b *builder) dyn(d a2ui.Dyn, scope a2ui.Pointer) (a2ui.Value, bool) {
+	if d.Call != nil {
+		return a2ui.Value{}, false
+	}
 	if !d.Bound {
 		return d.Lit, true
 	}
