@@ -510,8 +510,16 @@ Not in the list, and not changed:
    later must read all zeros as "absent", because a frame from an older
    sender has zeros where the field goes.
 9. **Canonical.** An encoder writes every field that protocol 1
-   defines, and no tail. A receiver checks that what it read re-encodes
-   to the known part of what it got (§7 item 4).
+   defines, and no tail. There is one exception: an optional field at
+   the end of an element is left out when it is 0, and so is each
+   optional field before it that is also 0. A field that is 0 is written
+   when a later field that is not 0 follows it. Thus each value has one
+   encoding, the shortest one, as DER does for a field at its default
+   (Dan, 2026-12-27). A receiver accepts a trailing field of 0 too, and
+   reads it as absent (rule 8). A receiver checks that what it read
+   re-encodes to the known part of what it got (§7 item 4); a trailing
+   field of 0 is not part of that check. Each format's spec says which
+   of its fields are left out this way, and tests both forms.
 
 The cost is nothing for an element whose fields are already
 self-delimiting. Where a field took the rest of the body before and its
