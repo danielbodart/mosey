@@ -1312,6 +1312,45 @@ an obscured field (`ui.md` §5.6). Changed 2026-12-20 [D: Dan,
   sends passes as Go strings, as Gio gives a typed key (§4.17, "What the
   rules do not cover").
 
+### 4.19 AT-SPI, the screen reader's bus — T12, T13
+
+*Added 2026-12-27 [D: Dan, 2026-12-27, option a]: moseygui gives its
+windows to screen readers on the accessibility bus
+(`docs/spec/accessibility.md`).*
+
+- **Who can call.** Any process on the user's accessibility bus can
+  call each of moseygui's objects. The bus is the user's own:
+  `dbus-daemon` takes only the user's uid (EXTERNAL authentication), so
+  T13 cannot connect. moseygui does no check of its own. A sandboxed app
+  (Flatpak) reaches the bus only through its sandbox's filter; mosey
+  does not depend on that filter.
+- **What it can read.** Each window's tree, as the driver gives it
+  (`driver.md` §5): titles, texts, labels, the frame's and the title
+  bar's trust facts, and the values of fields that are not obscured.
+  The terminal's text is not on the bus yet.
+- **What it can do.** Press each button, window button and eye
+  (`Action.DoAction`), and give the focus to a field, a surface or the
+  terminal (`Component.GrabFocus`). That includes Yes on the copy
+  question and OK on the passphrase question: a screen reader user must
+  press them. Each act goes through the handler that a click reaches,
+  so it adds nothing that the user cannot do. There is no
+  `EditableText`: nothing types from the bus [D: Claude, 2026-12-27].
+  At most 4 acts wait at a time.
+- **On only when asked.** The bridge is on with `AT_SPI_BUS_ADDRESS`,
+  or while the session bus's `org.a11y.Status` says `IsEnabled` or
+  `ScreenReaderEnabled`, as in Qt. A same-uid process can set those, as
+  for every Qt and GTK program. That is T12, out of scope (R21).
+- **Obscured values.** An obscured field's text on the bus is one dot
+  for each character, also with the eye open. The model makes the dots
+  from the length, whatever the tree gives. The events give dots.
+- **Hostile calls.** Each call is checked in full before it reads or
+  does anything: the object, the interface, the member, the signature,
+  each argument's type, and each index and enum. Each offset is held in
+  the text. A refused call changes nothing and does no act. Each string
+  that moseygui sends is valid UTF-8 with no NUL, so a hostile name
+  cannot make the bus drop the connection. `FuzzCall` and `FuzzTree`
+  check these rules.
+
 ## 5. Accepted residual risks
 
 Each risk is a deliberate trade, with the reason and the evidence. Revisit
@@ -1338,6 +1377,7 @@ one only with Dan.
 | **R17** | **A proto that dies ends the session**: resume brings back a client that went away, not a proto that crashed, so the shell is hung up | T7, bugs | To start proto again on the same pty is a later slice (`server.md` §5.4) | When proto exits, the spawner hangs up the pty, so no shell is left running that nobody can reach |
 | **R19** | **The far host can use the forwarded agent** while a client with the agent is attached. Any program that runs as the user there (or root) can ask for signatures, and can learn the public keys | T5, A1's holder | That is what agent forwarding is, under `ssh -A` too. D25 forwards only when the user's ssh config or `-A` says so | Off by default, as in ssh. Agents that judge requests do so as under `ssh -A`: confirmation (`ssh-add -c`), destination constraints (`ssh-add -h`, which the replayed bind makes work [S3 E8]), any question that the agent asks the user. A detach ends every agent channel. A session started without the agent has no socket. The lengths of agent requests are padded as SSP's are (R1's rule), not hidden |
 | **R20** | **The moseygui driver, when on, gives any same-uid process the user's authority in moseygui** (§4.18) | T12 | Dan wants an agent to drive moseygui (2026-12-20, option (a)). A driver that cannot answer the questions cannot drive a login | Off by default; one moseygui at a time; same-uid peer check; no obscured value in the tree, the log or a screenshot |
+| **R21** | **On the accessibility bus, any same-uid process can read moseygui's windows and press its buttons** (§4.19), also Yes on the copy question and OK on the passphrase question. A same-uid process can also turn the bridge on, through `org.a11y.Status` | T12 | A screen reader must read and press everything that the user can (Dan, 2026-12-27, option a), as in every GTK and Qt program. An AT-SPI client runs as the user, as the driver does (R20) | On only when the desktop asks; the bus is the user's own; no typing from the bus; no obscured value; each call checked and fuzzed |
 | **R18** | **Without a systemd user manager, emu's memory bound is `RLIMIT_DATA` alone**: 1 GiB per session, not 512 MiB, counted in address space, not charged memory, with swap not excluded | T4, T6 | Many hosts have no user manager (distributions without systemd, containers, sshd without PAM [S4 §3.10]). To refuse to run there would rule them out for no security gain, because `RLIMIT_DATA` is still a hard bound | The spawner sets `RLIMIT_DATA` on emu with `prlimit` before it gives proto its end of emu's socket, so no input reaches emu without the limit (§4.8). emu cannot raise it (no `setrlimit`/`prlimit64` in its policy). The spawner logs once that the cgroup is missing. If neither limit can be set, emu does not start (§4.8). It is **not yet tested** if 1 GiB stops S2's link flood: `TestEmuMemoryLimitRestartsEmu` (`server.md` §6.3, §12) is still to be written. What is tested: the spawner recognises the out-of-memory death (`TestOutOfMemoryIsRecognisedOnAnyLineNotJustTheLast`) and rebuilds a killed emu (`TestTheSpawnerRunsASessionAndRebuildsEmu`) |
 
 ## 6. Who can do what (slice 1)
@@ -1445,6 +1485,7 @@ fuzz target (architecture §6).
 | Agent streams stay within their bounds | `channel` | `FuzzParseFrame`, `FuzzMux`; streams under seeded loss, duplication and reordering in virtual time; windows and limits |
 | Prediction draws nothing unconfirmed, nothing under echo-off, and stays bounded against any server | `predict` | `FuzzEngine`; `TestEchoOffStopsPredictionEvenWhenTheScreenMatches`; `TestBackspaceNeverConfirmsAnEpoch`; the replay of S6's traces shows 0 password keys drawn |
 | No echo-ack-only frame while echo is off | `server` | `TestNoEchoAckFramesWhileEchoIsOff`: keys at an echo-off pty change neither `EchoAck` nor `EchoApplied` |
+| No call on the accessibility bus reads a secret, or acts when it is refused | `gui/atspi`, `moseygui/internal/atspibus` | `FuzzCall`, `FuzzTree`; `TestAnObscuredFieldGivesOnlyDotsAlsoWhenTheTreeHasItsText`; `TestARefusedCallChangesNothingAndDoesNoAct`; `TestMalformedCallsAreRefusedAndDoNothing` on a fake bus; `TestActsPastTheBoundAreRefused` |
 
 ## 9. Later slices
 
