@@ -2557,12 +2557,10 @@ background, and never asks the user anything:
   again after the backoff. These failures include ssh that exits 255, a
   timeout, no mosey of this version, `internal`, and a handshake that
   does not complete.
-- **Open (PLAN O15), a placeholder until Dan decides.** Until he decides,
-  a try never takes a session that another client holds. D26 says only an
-  explicit `-s` takes over, and a stolen laptop that wakes must not take
-  its session back. The other answer is a try that takes over as `-s`
-  does. That is one switch in the launcher (`reconnectTakesBack` in
-  `internal/server/choose.go`), and both settings are tested. A try names
+- **A try never takes a session that another client holds** (PLAN O15,
+  closed by Dan, 2026-12-27). D26 says only an explicit `-s` takes over,
+  and an explicit act wins over an automatic one. A laptop that wakes
+  after a `-s` takeover elsewhere exits as taken over. A try names
   its session by SID, not by name. Thus it never attaches a newer session
   that reused the name after the old one ended. Dan must also confirm
   that this meets R3's "by name".
@@ -3705,8 +3703,8 @@ E. **Old versions of the installed copy.** *Closed by D7 as amended
    pile up.
 
 F. **A background reconnect that finds its session held by another
-   client** (PLAN O15, §9.2.2). For Dan: today it exits as taken over. The
-   other option: it takes the session back, as `-s` does.
+   client** (PLAN O15, §9.2.2). *Closed by Dan, 2026-12-27.* It exits as
+   taken over. Only an explicit `-s` takes a session over.
 
 G. **Hopping through a login profile that sets `PATH`** (§4.7.9).
    *Closed by Dan, 2026-11-16.* mosey installs to `~/.local/bin/mosey`.
