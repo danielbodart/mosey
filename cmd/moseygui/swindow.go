@@ -21,6 +21,7 @@ import (
 	"gioui.org/text"
 	"gioui.org/unit"
 
+	"github.com/danielbodart/mosey/internal/gui/driver"
 	"github.com/danielbodart/mosey/internal/gui/frame"
 	"github.com/danielbodart/mosey/internal/gui/hosts"
 	uilayout "github.com/danielbodart/mosey/internal/gui/layout"
@@ -152,6 +153,7 @@ func (sw *surfaceWin) loop() {
 			// The window's copy of the data model goes with it: its
 			// fields' text is zeroed (ui.md §5.6).
 			sw.wd.wipeEdits(true)
+			sw.parent.a11y.closed(sw.name())
 			sw.ended()
 			return
 		case gioapp.ConfigEvent:
@@ -173,7 +175,9 @@ func (sw *surfaceWin) loop() {
 			frameJobs := sw.jobs.start(gtx)
 			sw.frame(gtx)
 			e.Frame(gtx.Ops)
-			frameJobs.end(frameEnd{gtx: gtx, ops: &ops, size: e.Size})
+			fe := frameEnd{gtx: gtx, ops: &ops, size: e.Size}
+			frameJobs.end(fe)
+			sw.parent.a11y.frame(sw.name(), func() driver.Window { return sw.treeOf(fe) }, sw.w.Invalidate)
 		}
 		// Every event checks for the close, not only a frame: a hidden
 		// window, minimised or on another workspace, gets no frames, but
