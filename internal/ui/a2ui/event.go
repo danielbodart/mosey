@@ -18,18 +18,22 @@ import (
 // the two sets equal.
 const (
 	// MaxKeyEvent is the most bytes in one event's body (ssp.md §10.1,
-	// ui.md §6). Act refuses an action whose body would be longer.
-	MaxKeyEvent = 4096
+	// ui.md §6). Act refuses an action whose body would be longer. It is
+	// 16 KiB so that an editable text-info and a multi-line form field
+	// fit in one action [D: Dan, 2026-12-26, B13 of
+	// docs/plans/base-catalog-and-themes.md].
+	MaxKeyEvent = 16 << 10
 	// MaxPendingInput is how many encoded bytes of events not yet
 	// consumed by the server the client lets wait before it adds no more
 	// (ssp.md §10.1, ui.md §6). proto consumes an action as soon as it
 	// reads it, so for this stream what is acked is what is consumed.
-	MaxPendingInput = 64 << 10
+	// It is 4 × MaxKeyEvent [derived, ssp.md §10.1].
+	MaxPendingInput = 4 * MaxKeyEvent
 	// MaxDiffBytes is the most one diff may be, the server's
 	// ssp.Config.MaxRemoteBytes for the UI channel (ui.md §3.6). A client
 	// adds an event only while less than MaxPendingInput waits, and one
-	// event is at most 1 + 2 + MaxKeyEvent bytes, so with the header (two
-	// uvarints, at most 20 bytes) a diff is under 69 KiB [derived]. The
+	// event is at most 1 + 3 + MaxKeyEvent bytes, so with the header (two
+	// uvarints, at most 20 bytes) a diff is under 81 KiB [derived]. The
 	// bound is the input stream's (ssp.md §10.1), which leaves room.
 	MaxDiffBytes = 128 << 10
 	// MaxDiffEvents caps the events in one diff, as for the input stream

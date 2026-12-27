@@ -1140,7 +1140,7 @@ hand-up's answers. An owner that does not read fills it. proto then closes the c
 and its surfaces go [choice: proto must not hold unbounded memory,
 `server.md` §6.3]. The value of `MaxOutQueue` is a bound open to
 discussion, not a hard limit (§15). An action line is at most about
-6 × (`MaxSurface` + `MaxKeyEvent`) = 122,880 bytes with its data model
+6 × (`MaxSurface` + `MaxKeyEvent`) = 196,608 bytes with its data model
 [derived: §15, `MaxUILine`], so one line always fits an empty queue.
 When proto stops reading a connection, the writer first writes the
 lines that wait, then closes it. A write that fails also closes it.
@@ -1250,7 +1250,7 @@ registry of kinds:
   An action can name a view that changed after the user saw it. The
   stale-action rule covers that: an action binds the subject's id, not
   a position (§10) [G20 (11)].
-- The body is at most `MaxKeyEvent` = 4096 bytes, as every event of
+- The body is at most `MaxKeyEvent` = 16 KiB, as every event of
   `ssp.md` §10.1. The renderer does not send an action whose event
   would break a bound of this section: its length, or its depth after
   the context object adds one level. It logs it [D: Dan, 2026-12-12].
@@ -2668,8 +2668,9 @@ values that it cites.
 | `MaxUIConns` | 32 | proto | [choice] §5.1. A bound open to discussion, not a hard limit; origins have at most half |
 | `MaxUILine` | 131,072 B | uisock | [choice: compact JSON with no needless escape takes at most about 6 bytes for one TLV byte (`false,` in an array), so a `MaxSurface` surface is at most about 98,304 B of JSON, plus the envelope; then rounded up to a power of two. JSON with white space or needless escapes can be longer, and is then a framing error (§5.3)]. It follows `MaxSurface`: if the size of a surface changes, it changes too. A bound open to discussion, not a hard limit |
 | `MaxHandupLine` | 8192 B | handup | [derived] `jump.md` §11.2 |
-| `MaxOutQueue` | 262,144 B for one connection | proto | [choice: it holds at least two of the largest action lines with `sendDataModel`, about 6 × `MaxSurface` each]. A bound open to discussion, not a hard limit |
-| action event | at most `MaxKeyEvent` = 4096 B | ui | `ssp.md` §10.1, §6 |
+| `MaxOutQueue` | 262,144 B for one connection | proto | [choice: it holds the largest action line with `sendDataModel`, about 6 × (`MaxSurface` + `MaxKeyEvent`) = 196,608 B (§5.4)]. A bound open to discussion, not a hard limit |
+| action event | at most `MaxKeyEvent` = 16,384 B | ui | [D: Dan, 2026-12-26, B13 in `docs/plans/base-catalog-and-themes.md`] `ssp.md` §10.1, §6 |
+| the events that wait | at most `MaxPendingInput` = 4 × `MaxKeyEvent` = 65,536 B | ui, client | [derived] `ssp.md` §10.1, §6 |
 | `MaxOrigins` | 16 in a session | proto, spawner | [choice] |
 | the gate profiles `train-1mbit`, `train-256k` | 1 Mbit/s and 256 kbit/s each way, a constant trace, a drop-tail queue of 32 KiB | netsim | [D: as S14 §4.2] §3.9 |
 | the gate's tolerance | [M]: the largest difference between the two seed sets of run 1 over 20 pairs, at least 1 ms [D]; outage keys (trace gaps too) left out [D]; a result up to 4 times it passes, more fails [D] | e2e | §3.9 |

@@ -271,9 +271,10 @@ func TestAnIgnorableEventDoesNothing(t *testing.T) {
 // reads none of it, and the error ends the attachment.
 func TestAStreamThatForgotUnreadEventsIsAnError(t *testing.T) {
 	stream := a2ui.NewEvents()
-	// Three diffs of about 100 KiB each: more than RetainBytes keeps.
+	// Three diffs of 6 events of MaxKeyEvent, about 96 KiB each, so each
+	// is within MaxDiffBytes: more than RetainBytes keeps.
 	for range 3 {
-		if err := stream.Apply(ignorableDiff(stream, 25, a2ui.MaxKeyEvent)); err != nil {
+		if err := stream.Apply(ignorableDiff(stream, 6, a2ui.MaxKeyEvent)); err != nil {
 			t.Fatal(err)
 		}
 	}

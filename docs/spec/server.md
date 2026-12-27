@@ -1742,7 +1742,7 @@ program that never reads its input. So:
   the events of `Since(applied)` one at a time, writes a key event's
   bytes to the pty (or applies a resize event, §7), and only when the
   write has returned in full does `Session` advance `applied`. So at
-  most one event, at most `MaxKeyEvent` = 4096 bytes, is ever between
+  most one event, at most `MaxKeyEvent` = 16 KiB, is ever between
   the stream and the pty. A program that never reads its input fills
   the kernel's line-discipline buffer (about 4 KiB), the writer's
   `write` then blocks (parked on the poller; closing the master at the

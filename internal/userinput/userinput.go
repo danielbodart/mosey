@@ -10,11 +10,14 @@ import (
 // The stream's bounds (docs/spec/ssp.md §10.1).
 const (
 	// MaxKeyEvent is the most bytes one key event holds: Type splits
-	// longer input, so no single event is unbounded.
-	MaxKeyEvent = 4096
+	// longer input, so no single event is unbounded. The UI event stream
+	// has the same bound, and needs 16 KiB for a multi-line field [D:
+	// Dan, 2026-12-26, B13 of docs/plans/base-catalog-and-themes.md].
+	MaxKeyEvent = 16 << 10
 	// MaxPendingInput is how much input not yet consumed by the server the
-	// client lets build up before it stops reading its terminal.
-	MaxPendingInput = 64 << 10
+	// client lets build up before it stops reading its terminal: 4 ×
+	// MaxKeyEvent [derived, docs/spec/ssp.md §10.1].
+	MaxPendingInput = 4 * MaxKeyEvent
 	// MaxRead is the most the client reads from its terminal at once. Type
 	// encodes one read into at most 2*MaxRead bytes of events, which is
 	// what makes MaxDiffBytes derivable.
