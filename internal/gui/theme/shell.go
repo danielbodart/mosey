@@ -92,6 +92,17 @@ func shell(b tokens) {
 	b.num("control.padding.field.x", 3)
 	b.num("control.padding.field.y", 2)
 
+	// A Card is a fill of the chip's colour with a row's corner, 12 px
+	// round its child; a Divider is a hairline, as wide as an edge (§4.1
+	// of docs/plans/base-catalog-and-themes.md) [D: Claude, 2026-12-27:
+	// the values that the panel already uses, so a card reads as a part
+	// of its surface].
+	b.ref("radius.card", Dimension, "radius.row")
+	b.shape("card.shape", "filled")
+	b.num("card.padding.x", 3)
+	b.num("card.padding.y", 3)
+	b.ref("divider.thickness", Dimension, "border.edge")
+
 	// The title bar (§3.1 of docs/plans/gui-and-platforms.md), as
 	// Console's header bar in dark mode draws it: white text, and the
 	// subtitle dimmer (libadwaita's "dim-label" class, 55% opacity), at

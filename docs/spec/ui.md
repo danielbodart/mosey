@@ -1364,12 +1364,18 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
 | 6 | `Terminal` | weight | the local layout only |
 | 7 | `Surfaces` | **group** (`""` is the default place), frame (`bar`, `line`), weight | the local layout only |
 | 8 | `TextField` | **label**, **value**, variant (`shortText`, `obscured`), weight | the passphrase question (§7.5); remote programs (§5.6) |
+| 11 | `Card` | **child**, weight | remote programs |
+| 14 | `Divider` | axis (`horizontal`, `vertical`), weight | remote programs |
 
 - A critical property is also required: a component without it is
   refused. It carries what the component is for.
 - The TLV index of a property is its place in its row of the table,
   from 1. The critical properties come first, so the indexes go up in
   each section (§4.2).
+- A `Card` draws its one child on a fill with round corners, or inside
+  an edge (`card.shape`, §7.2). A `Divider` draws a line across its
+  place: a `horizontal` one is as wide as its place, a `vertical` one as
+  high. It takes no input. Neither is a stop (§12).
 - `justify` is one of `start`, `center`, `end` and `spaceBetween`
   [S13]. `weight` is a number or a binding.
 - `children` is a list of ids, or a template `{componentId, path}` over
@@ -1792,6 +1798,8 @@ variant `primary` uses the button's primary tokens. The map:
 | `Button` `default` and `primary` | the space round the label `control.padding.button.x` and `.y`; under the pointer, the fill goes `state.button.hover` toward white |
 | `Button` `borderless` | a row: no fill, text `color.on-surface`, least height `size.row`, corner `radius.row`, the space round the label `control.padding.row.x` and `.y`; selected, `color.focus` at `state.selected.alpha`; under the pointer, at `state.hover.alpha` |
 | `TextField` | edge `color.outline`, corner `radius.button`, the space round the text `control.padding.field.x` and `.y`; the eye is a square of `typography.line-height` times the text size |
+| `Card` | `card.shape` `filled`: a fill of `color.surface-container-high`; `outlined`: an edge of `border.edge` in `color.outline-variant` and no fill; the corner `radius.card`; the space round its child `card.padding.x` and `.y`. A fill goes over what is under the card, so a card in a card stays distinct. No shadow in v1 |
+| `Divider` | a line of `divider.thickness` in `color.outline-variant`, as long as its place; `spacing.pad` round it |
 | a surface's panel | `color.surface-container` over `color.surface` |
 | a surface without the focus | an edge of `border.edge` in `color.outline-variant` |
 | the surface with the focus | a ring of `border.focus` in `color.focus`, and a glow of `effect.glow.steps` rings of `color.focus` in the gap, the first at `effect.glow.alpha` |
@@ -1846,7 +1854,8 @@ variant `primary` uses the button's primary tokens. The map:
   `system-ui` it asks Gio for its generic `sans-serif`.
 - **The frame, the title bar and the status mark** are in the theme
   (B15). The only `bar.button.shape` is `circle`, the shape that
-  moseygui draws. A native look adds its shapes with their drawing. The
+  moseygui draws. A native look adds its shapes with their drawing.
+  `card.shape` is `filled` or `outlined`. The
   white bar has no tokens of its own: it is the terminal's colours,
   reversed.
 - **The trust colours** are the `trust.*` group of the same file (B16).

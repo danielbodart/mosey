@@ -586,3 +586,24 @@ func TestBothFontsAreJetBrainsMono(t *testing.T) {
 		t.Errorf("the UI's font is %q and the terminal's %q", th.UIFamily, th.TerminalFamily)
 	}
 }
+
+// A Card is a fill by default and an edge with no fill when card.shape
+// says "outlined"; another shape is refused. A Divider is a hairline of
+// the edge's width (§4.1 of docs/plans/base-catalog-and-themes.md).
+func TestACardIsAFillOrAnEdgeAndADividerIsAHairline(t *testing.T) {
+	b := Builtin()
+	c := b.Card()
+	if c.Fill != b.SurfaceContainerHigh || c.Edge.A != 0 || c.Radius != b.RowRadius || c.Pad != (Padding{3, 3}) {
+		t.Errorf("the built-in card = %+v", c)
+	}
+	if b.DividerThickness != b.Edge || b.DividerColour() != b.OutlineVariant {
+		t.Errorf("the divider is %v in %v", b.DividerThickness, b.DividerColour())
+	}
+	th := mustParse(t, `{"card":{"shape":{"$type":"shape","$value":"outlined"}}}`)
+	if c := th.Card(); c.Fill.A != 0 || c.Edge != th.OutlineVariant || c.Width != th.Edge {
+		t.Errorf("an outlined card = %+v", c)
+	}
+	if _, err := parse(t, `{"card":{"shape":{"$type":"shape","$value":"shadow"}}}`); err == nil {
+		t.Error("a card shape that moseygui does not draw is accepted")
+	}
+}

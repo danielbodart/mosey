@@ -28,6 +28,12 @@
         },
         {
           "$ref": "#/components/TextField"
+        },
+        {
+          "$ref": "#/components/Card"
+        },
+        {
+          "$ref": "#/components/Divider"
         }
       ]
     },
@@ -117,6 +123,27 @@
       ],
       "type": "object"
     },
+    "Card": {
+      "description": "A container for one child, on a fill of its own.",
+      "properties": {
+        "child": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/Child",
+          "description": "The content: one component. To show more, put them in a Row or a Column and name that."
+        },
+        "component": {
+          "const": "Card"
+        },
+        "weight": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicNumber",
+          "description": "Flex weight inside a Row or a Column."
+        }
+      },
+      "required": [
+        "component",
+        "child"
+      ],
+      "type": "object"
+    },
     "Column": {
       "description": "Children from top to bottom.",
       "properties": {
@@ -145,6 +172,30 @@
       "required": [
         "component",
         "children"
+      ],
+      "type": "object"
+    },
+    "Divider": {
+      "description": "A line that divides components.",
+      "properties": {
+        "axis": {
+          "description": "The direction of the line.",
+          "enum": [
+            "horizontal",
+            "vertical"
+          ],
+          "type": "string"
+        },
+        "component": {
+          "const": "Divider"
+        },
+        "weight": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicNumber",
+          "description": "Flex weight inside a Row or a Column."
+        }
+      },
+      "required": [
+        "component"
       ],
       "type": "object"
     },

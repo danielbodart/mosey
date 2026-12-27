@@ -232,3 +232,22 @@ func TestATextFieldBuildsWithItsLabelValueVariantAndPath(t *testing.T) {
 		t.Errorf("a field over the whole data model has the path %v", c.Path)
 	}
 }
+
+// A Card holds its one child, and a Divider its axis: horizontal unless
+// it says vertical (A2UI's default).
+func TestACardHoldsItsChildAndADividerItsAxis(t *testing.T) {
+	s := surfaceOf(t, a2ui.Remote, `{"id":"root","component":"Card","child":"c"},`+
+		`{"id":"c","component":"Column","children":["t","d","v"]},{"id":"t","component":"Text","text":"Plan"},`+
+		`{"id":"d","component":"Divider"},{"id":"v","component":"Divider","axis":"vertical"}`, "")
+	root, _ := Build(s, false)
+	if root.Type != "Card" || len(root.Children) != 1 || root.Children[0].ID != "c" {
+		t.Fatalf("root = %+v", root)
+	}
+	kids := root.Children[0].Children
+	if len(kids) != 3 || kids[1].Axis != "horizontal" || kids[2].Axis != "vertical" {
+		t.Errorf("the column's children = %+v", kids)
+	}
+	if parts := Parts(root, AllShown{}); len(parts) != 0 {
+		t.Errorf("a Card and a Divider gave stops: %+v", parts)
+	}
+}

@@ -252,7 +252,7 @@ A surface's `frame` holds the trusted frame's facts (ui.md §13):
 A component has:
 
 - `id`, `node` (the node's key), `kind` (the catalog's component, or
-  `Eye`, `WindowButton`, `Terminal`), `variant`.
+  `Eye`, `WindowButton`, `Terminal`), `variant`, `axis` (a Divider's).
 - `text`: a Text's or a Button's text, or a field's label.
 - `value`: a field's value. Dots for an obscured field (§6).
 - `obscured`, `revealed` (its eye shows the text), `selected` (the

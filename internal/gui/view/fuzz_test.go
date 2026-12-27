@@ -31,6 +31,9 @@ func FuzzBuild(f *testing.F) {
 	f.Add([]byte(createLine(`{"id":"root","component":"Row","children":["t"]},{"id":"t","component":"Terminal"}`, "")))
 	f.Add([]byte(strings.Replace(createLine(hostsList, `{"sel":{"a":[1]}}`), `"components"`,
 		`"metadata":{"extensions":{"mosey_keys":{"Ctrl+R":{"event":{"name":"refresh","context":{"s":{"@path":"/sel"}}}}}}},"components"`, 1)))
+	// A Card round a Column with Dividers on both axes (stage 3 step 1).
+	f.Add([]byte(createLine(`{"id":"root","component":"Card","child":"c"},{"id":"c","component":"Column","children":["d","r"]},`+
+		`{"id":"d","component":"Divider"},{"id":"r","component":"Row","children":["v"]},{"id":"v","component":"Divider","axis":"vertical"}`, "")))
 	f.Fuzz(func(t *testing.T, in []byte) {
 		for _, scope := range []a2ui.Scope{a2ui.Remote, a2ui.Local} {
 			s := surfaceFrom(in, scope)

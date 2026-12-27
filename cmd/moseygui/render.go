@@ -68,6 +68,12 @@ type renderer struct {
 	// inRow says that the node being drawn is a child of a Row, on its
 	// main axis (flex).
 	inRow bool
+	// ground is the opaque colour under the node being drawn: a Card's
+	// fill inside a Card, or A = 0 for the surface's panel (flat). So a
+	// Card in a Card, and a chip or a Button on a Card, stays distinct
+	// from what it is on, as A2UI's guide asks [A2UI
+	// basic_catalog_implementation_guide.md, "Nesting Containers"].
+	ground color.NRGBA
 }
 
 // face is the font of role in the frame's theme.
@@ -139,6 +145,10 @@ func (r *renderer) kind(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 		return r.textField(gtx, seq, n)
 	case "List":
 		return r.list(gtx, seq, n)
+	case "Card":
+		return r.card(gtx, seq, n)
+	case "Divider":
+		return r.divider(gtx, n.Axis)
 	case "Terminal":
 		d := r.terminal(gtx)
 		r.placed = append(r.placed, placedAt{kind: placedTerminal, rect: image.Rectangle{Max: d.Size}})
@@ -188,11 +198,25 @@ func (r *renderer) flex(gtx layout.Context, seq uint64, axis layout.Axis, justif
 		d := r.node(g, seq, kids[i])
 		out[i] = laid{call: m.Stop(), size: d.Size, start: start, end: len(r.placed)}
 	}
+	// A Divider whose line runs across the flex, a vertical one in a
+	// Row or a horizontal one in a Column, is as long as the flex is
+	// across. That length is known only once the others are drawn, so it
+	// is drawn last (spans).
+	spans := func(k *uiview.Node) bool {
+		return k.Type == "Divider" && k.Weight <= 0 && (k.Axis == "vertical") == (axis == layout.Horizontal)
+	}
 	used := 0
 	var weights float32
 	for i, k := range kids {
 		if k.Weight > 0 {
 			weights += k.Weight
+			continue
+		}
+		if spans(k) {
+			// Its thickness, which does not depend on its length; the
+			// length that this draw gives is not used.
+			draw(i, layout.Constraints{Max: at(max(maxMain-used, 0), maxCross)})
+			used += main(out[i].size)
 			continue
 		}
 		draw(i, layout.Constraints{Min: at(0, minCross), Max: at(max(maxMain-used, 0), maxCross)})
@@ -229,8 +253,18 @@ func (r *renderer) flex(gtx layout.Context, seq uint64, axis layout.Axis, justif
 		}
 	}
 	size := minCross
-	for _, l := range out {
-		size = max(size, cross(l.size))
+	for i, l := range out {
+		if !spans(kids[i]) {
+			size = max(size, cross(l.size))
+		}
+	}
+	for i, k := range kids {
+		if spans(k) {
+			// A Divider places nothing, so this draw adds no placed
+			// rectangle after the others'.
+			m := main(out[i].size)
+			draw(i, layout.Constraints{Min: at(m, size), Max: at(m, size)})
+		}
 	}
 	pos := before
 	for i, l := range out {
@@ -287,6 +321,79 @@ func (r *renderer) text(gtx layout.Context, s, variant string, c color.NRGBA) la
 		return dims
 	})
 }
+
+// card draws a Card: its one child with card.padding round it, on a fill
+// or inside an edge, as card.shape says, with the corner radius.card
+// (theme.Card, ui.md §7, §7.2). No shadow in v1 (§4.1 of
+// docs/plans/base-catalog-and-themes.md).
+func (r *renderer) card(gtx layout.Context, seq uint64, n *uiview.Node) layout.Dimensions {
+	th := r.f.th
+	st := th.Card()
+	side, top := padding(th.Pad, st.Pad)
+	return r.inset(gtx, func(gtx layout.Context) layout.Dimensions {
+		sx, ty := gtx.Dp(side), gtx.Dp(top)
+		g := gtx
+		g.Constraints.Max = image.Pt(max(gtx.Constraints.Max.X-2*sx, 0), max(gtx.Constraints.Max.Y-2*ty, 0))
+		g.Constraints.Min = image.Pt(max(gtx.Constraints.Min.X-2*sx, 0), max(gtx.Constraints.Min.Y-2*ty, 0))
+		fill := color.NRGBA{}
+		if st.Fill.A != 0 {
+			fill = r.flat(st.Fill)
+		}
+		ground := r.ground
+		if fill.A != 0 {
+			r.ground = fill
+		}
+		from := len(r.placed)
+		m := op.Record(gtx.Ops)
+		d := r.flex(g, seq, layout.Vertical, "start", n.Children)
+		call := m.Stop()
+		r.ground = ground
+		r.moved(from, image.Pt(sx, ty))
+		size := gtx.Constraints.Constrain(image.Pt(d.Size.X+2*sx, d.Size.Y+2*ty))
+		rect := image.Rectangle{Max: size}
+		rr := gtx.Dp(unit.Dp(float32(st.Radius)))
+		if fill.A != 0 {
+			paint.FillShape(gtx.Ops, fill, clip.UniformRRect(rect, rr).Op(gtx.Ops))
+		}
+		if st.Edge.A != 0 {
+			edgeLine(gtx, rect, rr, gtx.Dp(unit.Dp(float32(st.Width))), r.flat(st.Edge))
+		}
+		t := op.Offset(image.Pt(sx, ty)).Push(gtx.Ops)
+		call.Add(gtx.Ops)
+		t.Pop()
+		return layout.Dimensions{Size: size}
+	})
+}
+
+// divider draws a Divider: a line of divider.thickness in the colour of
+// a hairline edge, across its place on its axis, with spacing.pad round
+// it (ui.md §7, §7.2). It is as long as its place lets it be: the
+// constraint's maximum, or its minimum where the maximum is unbounded,
+// as in a List's main axis. A flex gives a Divider that runs across it
+// the flex's own size (flex).
+func (r *renderer) divider(gtx layout.Context, axis string) layout.Dimensions {
+	th := r.f.th
+	return r.inset(gtx, func(gtx layout.Context) layout.Dimensions {
+		w := max(gtx.Dp(unit.Dp(float32(th.DividerThickness))), 1)
+		long := func(lo, hi int) int {
+			if hi >= unbounded {
+				return lo
+			}
+			return hi
+		}
+		size := image.Pt(long(gtx.Constraints.Min.X, gtx.Constraints.Max.X), w)
+		if axis == "vertical" {
+			size = image.Pt(w, long(gtx.Constraints.Min.Y, gtx.Constraints.Max.Y))
+		}
+		size = gtx.Constraints.Constrain(size)
+		paint.FillShape(gtx.Ops, r.flat(th.DividerColour()), clip.Rect{Max: size}.Op())
+		return layout.Dimensions{Size: size}
+	})
+}
+
+// unbounded is the size from which a constraint has no bound: Gio's
+// List gives its children an infinite main axis as a very large int.
+const unbounded = 1 << 24
 
 // outline draws the edge of a surface's panel rect, with the corner rr,
 // inside it: the focus ring (border.focus in color.focus) when the
@@ -352,7 +459,12 @@ func (r *renderer) panel() color.NRGBA {
 // flat is c over the panel, opaque. Gio blends a translucent colour in
 // linear light, which makes a faint white much brighter than the
 // mockup's (whiteOver), so the renderer mixes in sRGB itself.
-func (r *renderer) flat(c color.NRGBA) color.NRGBA { return over(c, r.panel()) }
+func (r *renderer) flat(c color.NRGBA) color.NRGBA {
+	if r.ground.A != 0 {
+		return over(c, r.ground)
+	}
+	return over(c, r.panel())
+}
 
 // over is c over the opaque b, mixed in sRGB, opaque.
 func over(c, b color.NRGBA) color.NRGBA {

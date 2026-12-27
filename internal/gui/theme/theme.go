@@ -78,6 +78,12 @@ type Theme struct {
 	// TextField, as multiples of Pad, so that a file that changes
 	// spacing.pad changes them all.
 	ChipPad, RowPad, ButtonPad, FieldPad Padding
+	// A Card's corner and shape, and the space round its child, as a
+	// multiple of Pad; a Divider's line width (Card, Divider).
+	CardRadius       float64
+	CardShape        string
+	CardPad          Padding
+	DividerThickness float64
 
 	// The title bar that moseygui draws itself, and its status mark
 	// (B15).
@@ -181,6 +187,10 @@ type StatusStyle struct {
 // its own with its drawing (plans/base-catalog-and-themes.md §4.4).
 var barButtonShapes = []string{"circle"}
 
+// cardShapes are the shapes of card.shape: a fill, or an edge with no
+// fill (§4.1 of plans/base-catalog-and-themes.md).
+var cardShapes = []string{"filled", "outlined"}
+
 // Padding is the space at each side (X) and above and below (Y), as a
 // multiple of Theme.Pad.
 type Padding struct{ X, Y float64 }
@@ -239,6 +249,9 @@ var known = func() []knownToken {
 		num("state.button.hover", 0, 1, func(t *Theme) *float64 { return &t.ButtonHover }),
 		num("state.selected.alpha", 0, 1, func(t *Theme) *float64 { return &t.SelectedAlpha }),
 		num("state.hover.alpha", 0, 1, func(t *Theme) *float64 { return &t.HoverAlpha }),
+		dim("radius.card", func(t *Theme) *float64 { return &t.CardRadius }),
+		shape("card.shape", cardShapes, func(t *Theme) *string { return &t.CardShape }),
+		dim("divider.thickness", func(t *Theme) *float64 { return &t.DividerThickness }),
 	}
 	k = append(k,
 		col("bar.text", func(t *Theme) *color.NRGBA { return &t.Bar.Text }),
@@ -307,6 +320,7 @@ var known = func() []knownToken {
 	k = append(k, padding("control.padding.row", func(t *Theme) *Padding { return &t.RowPad })...)
 	k = append(k, padding("control.padding.button", func(t *Theme) *Padding { return &t.ButtonPad })...)
 	k = append(k, padding("control.padding.field", func(t *Theme) *Padding { return &t.FieldPad })...)
+	k = append(k, padding("card.padding", func(t *Theme) *Padding { return &t.CardPad })...)
 	for i := range 16 {
 		k = append(k, col(ansiPath(i), func(t *Theme) *color.NRGBA { return &t.Palette[i] }))
 	}

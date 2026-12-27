@@ -268,6 +268,16 @@ var Catalog = []ComponentDef{
 				"send the field before a long value at its path, and take the long value away before the field. " +
 				"number is not in catalog v1."},
 		{Name: "weight", Index: 4, Kind: KNumber, Doc: docWeight}}},
+	// Card and Divider are A2UI's basic catalog's [A2UI
+	// catalogs/basic/v1/catalog.json], with the codes of §3.1 of
+	// docs/plans/base-catalog-and-themes.md.
+	{Name: "Card", Code: 11, Doc: "A container for one child, on a fill of its own.", Props: []PropDef{
+		{Name: "child", Index: 1, Kind: KChild, Critical: true,
+			Doc: "The content: one component. To show more, put them in a Row or a Column and name that."},
+		{Name: "weight", Index: 2, Kind: KNumber, Doc: docWeight}}},
+	{Name: "Divider", Code: 14, Doc: "A line that divides components.", Props: []PropDef{
+		{Name: "axis", Index: 1, Kind: KEnum, Enum: []string{"horizontal", "vertical"}, Doc: "The direction of the line."},
+		{Name: "weight", Index: 2, Kind: KNumber, Doc: docWeight}}},
 }
 
 var justify = []string{"start", "center", "end", "spaceBetween"}

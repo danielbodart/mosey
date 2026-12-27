@@ -31,7 +31,8 @@ func TestTheCatalogDocumentIsTheGoTable(t *testing.T) {
 
 // The codes of ui.md §7, which the TLV carries: they never change.
 func TestTheCatalogHasTheCodesOfTheSpec(t *testing.T) {
-	want := map[string]uint8{"Column": 1, "Row": 2, "Text": 3, "Button": 4, "List": 5, "Terminal": 6, "Surfaces": 7, "TextField": 8}
+	want := map[string]uint8{"Column": 1, "Row": 2, "Text": 3, "Button": 4, "List": 5, "Terminal": 6, "Surfaces": 7, "TextField": 8,
+		"Card": 11, "Divider": 14}
 	if len(Catalog) != len(want) {
 		t.Fatalf("the catalog has %d components, ui.md §7 has %d", len(Catalog), len(want))
 	}

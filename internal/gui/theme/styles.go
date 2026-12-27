@@ -100,3 +100,32 @@ func alpha(c color.NRGBA, a float64) color.NRGBA {
 	c.A = uint8(math.Round(float64(c.A) * a))
 	return c
 }
+
+// CardStyle is the look of a Card: its fill and its edge, each with A = 0
+// for none, the edge's width and the corner in dp, and the space round
+// its child.
+type CardStyle struct {
+	Fill, Edge    color.NRGBA
+	Radius, Width float64
+	Pad           Padding
+}
+
+// Card is the look of a Card, from card.shape: "filled" is a fill of
+// color.surface-container-high, and "outlined" an edge of border.edge in
+// color.outline-variant with no fill (§4.1 of
+// plans/base-catalog-and-themes.md). A surface cannot choose it: it is
+// the theme's.
+func (t *Theme) Card() CardStyle {
+	s := CardStyle{Radius: t.CardRadius, Pad: t.CardPad}
+	if t.CardShape == "outlined" {
+		s.Edge, s.Width = t.OutlineVariant, t.Edge
+	} else {
+		s.Fill = t.SurfaceContainerHigh
+	}
+	return s
+}
+
+// DividerColour is a Divider's colour: color.outline-variant, the
+// hairline of a surface without the focus. Its width is
+// divider.thickness.
+func (t *Theme) DividerColour() color.NRGBA { return t.OutlineVariant }

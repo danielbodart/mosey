@@ -144,9 +144,11 @@ type Component struct {
 	// Node is the node's key: it stays while the node keeps its place.
 	Node uint64 `json:"node"`
 	// Kind is the component's type in catalog v1 (Text, Button,
-	// TextField, Row, Column, List), or WindowButton.
+	// TextField, Row, Column, List, Card, Divider), or WindowButton.
 	Kind    string `json:"kind"`
 	Variant string `json:"variant,omitempty"`
+	// Axis is a Divider's axis: "horizontal" or "vertical".
+	Axis string `json:"axis,omitempty"`
 	// Text is a Text's text, a TextField's label, or a Button's label:
 	// the text of its children.
 	Text string `json:"text,omitempty"`

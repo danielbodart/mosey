@@ -44,16 +44,16 @@ type Node struct {
 	// binds the whole data model, which the user cannot edit.
 	Path a2ui.Pointer
 	// Variant is a Text's, a Button's or a TextField's variant; Justify is
-	// a Row's or a Column's; Frame is a Surfaces's. Each is the catalog's
-	// default when the component has none.
-	Variant, Justify, Frame string
+	// a Row's or a Column's; Frame is a Surfaces's; Axis is a Divider's.
+	// Each is the catalog's default when the component has none.
+	Variant, Justify, Frame, Axis string
 	// Group is a Surfaces's group: "" is the default place.
 	Group string
 	// Weight is the flex weight inside a Row or a Column, in (0,
 	// MaxWeight]; 0 is no weight, so the node takes its own size.
 	Weight float32
-	// Children are a Row's, a Column's or a List's children in order, and
-	// a Button's one label.
+	// Children are a Row's, a Column's or a List's children in order, a
+	// Button's one label, and a Card's one child.
 	Children []*Node
 	// Action is a Button's press, resolved against the data model that
 	// this tree was built from: the data that the user sees (ui.md §6).
@@ -118,14 +118,12 @@ func (b *builder) node(id string, scope a2ui.Pointer, parent uint64) *Node {
 		n.Variant = b.enum(c, "variant")
 	case "Button":
 		n.Variant = b.enum(c, "variant")
-		if p, ok := prop(c, "child"); ok {
-			if label := b.node(p.Text, scope, n.Key); label != nil {
-				n.Children = []*Node{label}
-			}
-		}
+		n.Children = b.child(c, scope, n.Key)
 		if p, ok := prop(c, "action"); ok {
 			n.Action = b.action(id, p.Action, scope)
 		}
+	case "Card":
+		n.Children = b.child(c, scope, n.Key)
 	case "TextField":
 		n.Text = b.text(c, "label", scope)
 		n.Value = b.text(c, "value", scope)
@@ -135,6 +133,8 @@ func (b *builder) node(id string, scope a2ui.Pointer, parent uint64) *Node {
 				n.Path = path
 			}
 		}
+	case "Divider":
+		n.Axis = b.enum(c, "axis")
 	case "Surfaces":
 		if p, ok := prop(c, "group"); ok {
 			n.Group = p.Text
@@ -176,6 +176,16 @@ func (b *builder) children(c *a2ui.Component, scope a2ui.Pointer, parent uint64)
 		}
 	}
 	return out
+}
+
+// child is the node of a Button's or a Card's one child, or nil.
+func (b *builder) child(c *a2ui.Component, scope a2ui.Pointer, parent uint64) []*Node {
+	if p, ok := prop(c, "child"); ok {
+		if n := b.node(p.Text, scope, parent); n != nil {
+			return []*Node{n}
+		}
+	}
+	return nil
 }
 
 // KeySource is the source component of an action that a key gives
