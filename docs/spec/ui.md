@@ -1141,7 +1141,8 @@ proto sends three kinds of line to an owner [G20 (5)]:
   the event written in order (§6) [A2UI: the renderer sends its own data
   model]. proto skips an edit that its data model cannot take, such as a
   path through a string. If the result breaks the value rules of §4.2,
-  the line carries proto's copy as it is [D: Claude, 2026-12-20]. proto's
+  or holds a string over `MaxString` where no `longText` field binds
+  (§7), the line carries proto's copy as it is [D: Claude, 2026-12-20]. proto's
   own copy does not change: the edits are the renderer's. A2UI v1.0 puts
   the data model in the metadata of the A2A message that carries the
   action [A2UI `agent_to_renderer.json`, `sendDataModel`]. The socket
@@ -1288,6 +1289,14 @@ registry of kinds:
   can know these in advance. The checker allows a context literal of
   at most `MaxDepth` − 1 levels, so that a literal alone always fits. The events that wait are bounded by
   `MaxPendingInput`, as for `userinput.Stream`.
+- **A `longText` value** (§7) of up to `MaxLongText` bytes goes in the
+  context or in an edit. One event holds it once at full length. A press
+  that carries it in the context and in the edits (with `sendDataModel`)
+  fits only when the value is at most about 8,170 bytes: 8,175 bytes with
+  ids of 4 bytes and a path of 6 bytes
+  (`TestALongTextValueOfFullLengthDoesNotFitTwiceInAnAction`). A longer
+  one is not sent, and the renderer logs it [derived: `MaxKeyEvent` is
+  2 × `MaxLongText`, with no room for the rest of the event].
 - The context is resolved at the press, from the client's copy of the
   data model [A2UI].
 - **The mark** is a byte after the context: 0, or 1 for an event of a
@@ -1306,9 +1315,22 @@ registry of kinds:
   in full before the stream changes: the varints minimal, the name and
   the component id of their grammars and within `MaxID`, the context
   value and each edit's value by §4.2's value rules (the closed tags,
-  the C0 rule, sorted unique keys) and within `MaxString`, `MaxItems`
-  and `MaxDepth`, the mark, and each edit's path. A refused event
-  refuses the diff.
+  the C0 rule, sorted unique keys) and within `MaxItems` and
+  `MaxDepth`, the mark, and each edit's path. A string of the context
+  or of an edit's value is at most `MaxLongText` bytes, and a key at
+  most `MaxString`. A refused event refuses the diff.
+- **proto holds a long string to the surface.** The stream does not know
+  the surface, so proto checks a string over `MaxString` when it finds
+  the surface. In an edit, the string must be at the path of a
+  `longText` field of the surface (§7). In the context, the surface must
+  have a `longText` field. proto cannot tell which binding gave a value
+  of the context: a key's action names `root`, and the event does not
+  name a template's row. The renderer resolves the context from its copy
+  of the data model, which holds a long string only at a `longText`
+  field. proto drops an action that breaks this rule and logs it at
+  debug level, as for a surface that went (§5.5). The surface can change
+  after the press, so the rule does not end the attachment. The log
+  names no path and no length (§5.6).
 - proto finds the surface by seq. It writes the owner's `surfaceId`
   into the action line (§5.4).
 - proto reads the events in stream order. It sends each action to the

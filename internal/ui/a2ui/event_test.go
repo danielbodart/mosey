@@ -164,7 +164,8 @@ func TestAnActionThatBreaksARuleIsNotSent(t *testing.T) {
 		"a null context":                {Name: "a", Source: "b"},
 		"a control character":           press(0, "a", "b", M("k", StringValue("\x1b[2J"))),
 		"keys out of order":             {Name: "a", Source: "b", Context: Value{Kind: Object, O: []Member{M("b", NullValue()), M("a", NullValue())}}},
-		"a string over MaxString":       press(0, "a", "b", M("k", StringValue(strings.Repeat("x", tlv.MaxString+1)))),
+		"a string over MaxLongText":     press(0, "a", "b", M("k", StringValue(strings.Repeat("x", tlv.MaxLongText+1)))),
+		"a key over MaxString":          press(0, "a", "b", M(strings.Repeat("k", tlv.MaxString+1), NullValue())),
 		"an array over MaxItems":        press(0, "a", "b", M("k", ArrayOf(make([]Value, tlv.MaxItems+1)...))),
 		"a number that is not finite":   press(0, "a", "b", M("k", NumberValue(posInf()))),
 		"an unknown kind inside a list": press(0, "a", "b", M("k", ArrayOf(Value{Kind: 9}))),
@@ -404,6 +405,13 @@ func FuzzEventsApply(f *testing.F) {
 	f.Add(append([]byte{0}, eventDiff(0, event(kindAction, append(actionBody(press(1, "a", "b")), 0, 9)))...))
 	f.Add(append([]byte{0}, eventDiff(0, event(kindAction, append(actionBody(press(1, "a", "b")), 1, 1, 2, '/', 'p', 0x03, 1, 'x', 7)))...))
 	f.Add(append([]byte{1}, eventDiff(1, event(kindAction, actionBody(press(1, "a", "b", M("z", ArrayOf(NumberValue(0.5), StringValue("y")))))))...))
+	// A longText field's value (ui.md §6, §15): at MaxLongText in the
+	// context and in an edit, and one byte over it in each.
+	for _, n := range []int{tlv.MaxLongText, tlv.MaxLongText + 1} {
+		long := StringValue(strings.Repeat("x", n))
+		f.Add(append([]byte{0}, eventDiff(0, event(kindAction, actionBody(press(1, "a", "b", M("notes", long)))))...))
+		f.Add(append([]byte{0}, eventDiff(0, event(kindAction, append(actionBody(press(1, "a", "b")), editField("/notes", tlv.AppendValue(nil, long))...)))...))
+	}
 	f.Fuzz(func(t *testing.T, in []byte) {
 		if len(in) == 0 {
 			return

@@ -334,15 +334,17 @@ func (st *uiStore) action(a a2ui.ActionEvent, at time.Time) error {
 			break
 		}
 	}
+	st.mu.Unlock()
+	// A surface does not change once it is in a state (copy on write,
+	// ui.md §4.4), so it may be read after the lock.
+	if err := x.CheckAction(a); err != nil {
+		return fmt.Errorf("the action on surface %q: %w", id, err)
+	}
 	var data *a2ui.Value
 	if x.SendDataModel {
-		// A surface does not change once it is in a state (copy on
-		// write, ui.md §4.4), so its data model may be read after the
-		// lock.
-		m := a.DataModel(x.Data)
+		m := a.DataModel(x)
 		data = &m
 	}
-	st.mu.Unlock()
 	if err := u.out.send(a2ui.AppendActionLine(nil, id, a, at, data)); err != nil {
 		return fmt.Errorf("the owner of surface %q: %w", id, err)
 	}

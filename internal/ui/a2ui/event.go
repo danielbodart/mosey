@@ -308,7 +308,7 @@ func (a ActionEvent) Check() error {
 // encode is a's body, and a as the server reads it back, or why a breaks
 // a bound of ui.md §6.
 func (a ActionEvent) encode() (ActionEvent, []byte, error) {
-	if err := a.Context.Check(); err != nil {
+	if err := a.Context.CheckLong(); err != nil {
 		return ActionEvent{}, nil, fmt.Errorf("a2ui: the action %q of component %q: %w", a.Name, a.Source, err)
 	}
 	// The body is made at its full size first, as Detach makes its
@@ -379,11 +379,14 @@ func uvarintLen(n uint64) int {
 // readActionEvent reads and checks the body of an action event in full (ui.md
 // §6): minimal varints, the name and the component id of the grammar of
 // an id and within MaxID, and the context an object by the value rules
-// of ui.md §4.2 within MaxString, MaxItems and MaxDepth, the object's
-// own level counted. Then the mark, 0 or 1, and the edits: each a path
-// that is an absolute pointer to a member, within MaxPath, and a value by
-// the same rules. What follows is a later release's tail, skipped
-// (versioning.md §8.2 rule 4).
+// of ui.md §4.2 within MaxItems and MaxDepth, the object's own level
+// counted, with strings of up to tlv.MaxLongText bytes, as a longText
+// field's value may be, and keys within tlv.MaxString. Then the mark, 0
+// or 1, and the edits: each a path that is an absolute pointer to a
+// member, within MaxPath, and a value by the same rules. What follows is
+// a later release's tail, skipped (versioning.md §8.2 rule 4). Only proto
+// knows the surface, so it holds a long string to a longText field
+// (Surface.CheckAction).
 //
 // Each string shares body (tlv.NewAliasReader), so that a wipe of the
 // body zeroes the value of an obscured TextField in the event too
@@ -400,7 +403,7 @@ func readActionEvent(body []byte) (ActionEvent, error) {
 	if r.Err() == nil && !validID(a.Source) {
 		r.Fail(fmt.Errorf("%w: the source component id %q is not an id", tlv.ErrMalformed, a.Source))
 	}
-	a.Context = r.Value()
+	a.Context = r.LongValue()
 	if r.Err() == nil && a.Context.Kind != Object {
 		r.Fail(fmt.Errorf("%w: an action's context of kind %d, not an object", tlv.ErrMalformed, a.Context.Kind))
 	}
@@ -422,7 +425,7 @@ func readActionEvent(body []byte) (ActionEvent, error) {
 					r.Fail(fmt.Errorf("%w: an edit's path %q is not a pointer to a member", tlv.ErrMalformed, e.Path))
 				}
 			}
-			e.Value = r.Value()
+			e.Value = r.LongValue()
 			if r.Err() != nil {
 				break
 			}

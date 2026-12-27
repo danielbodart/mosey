@@ -83,13 +83,15 @@ func AppendActionLine(b []byte, surfaceID string, a ActionEvent, at time.Time, d
 const maxActionLine = 8*(MaxSurface+MaxKeyEvent) + 1024
 
 // DataModel is the data model that the action line carries for a
-// surface with sendDataModel (ui.md §5.4): data, the surface's data model
-// as proto holds it, with a's edits written in order, as the renderer
-// holds it [A2UI: the renderer sends its own data model]. An edit that
-// Set refuses, such as a path through a string, is skipped. If the result
-// breaks the value rules of ui.md §4.2, the line carries data as it is
-// [D: Claude, 2026-12-20: proto never sends what its own checks refuse].
-func (a ActionEvent) DataModel(data Value) Value {
+// surface with sendDataModel (ui.md §5.4): s's data model as proto holds
+// it, with a's edits written in order, as the renderer holds it [A2UI:
+// the renderer sends its own data model]. An edit that Set refuses, such
+// as a path through a string, is skipped. If the result breaks the value
+// rules of ui.md §4.2, a long string only at a longText field of s
+// included (checkData), the line carries s's data model as it is [D:
+// Claude, 2026-12-20: proto never sends what its own checks refuse].
+func (a ActionEvent) DataModel(s *Surface) Value {
+	data := s.Data
 	d := data
 	for _, e := range a.Edits {
 		p, err := ParsePointer(e.Path)
@@ -100,7 +102,12 @@ func (a ActionEvent) DataModel(data Value) Value {
 			d = nd
 		}
 	}
-	if len(a.Edits) == 0 || d.Check() != nil {
+	if len(a.Edits) == 0 {
+		return data
+	}
+	n := *s
+	n.Data = d
+	if n.checkData() != nil {
 		return data
 	}
 	return d

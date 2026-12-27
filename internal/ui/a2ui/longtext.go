@@ -44,6 +44,41 @@ func (s *Surface) checkData() error {
 	return nil
 }
 
+// CheckAction holds a, an action event on s, to the rule of a long
+// string (ui.md §6, §7): a string over tlv.MaxString in an edit only at
+// the path of a longText field of s, and in the context only when s has
+// a longText field. The stream has checked a's bounds already. proto
+// cannot tell which binding gave a context value (a key's action names
+// root, and a template's row is not in the event), so the context's rule
+// is the surface's: the renderer resolves a context from its copy of the
+// data model, which holds a long string only at a longText field. proto
+// drops an action that breaks the rule, as it drops one for a surface
+// that went: the surface may have changed since the press.
+func (s *Surface) CheckAction(a ActionEvent) error {
+	if a.Context.Check() != nil && !s.HasLongText() {
+		return fmt.Errorf("%w: an action's context with a string over %d bytes, on a surface with no longText field", errValue, tlv.MaxString)
+	}
+	var long []fieldPath
+	for _, e := range a.Edits {
+		if e.Value.Check() == nil {
+			continue
+		}
+		p, err := ParsePointer(e.Path)
+		if err != nil {
+			return fmt.Errorf("%w: an edit's path is not a pointer", errValue)
+		}
+		if long == nil {
+			long = s.longPaths()
+		}
+		// The error names no path and no length: the event may be
+		// marked, and no log shows the length of its value (ui.md §5.6).
+		if checkLongIn(p, e.Value, long) != nil {
+			return fmt.Errorf("%w: an edit with a string over %d bytes at a path that no longText field binds", errValue, tlv.MaxString)
+		}
+	}
+	return nil
+}
+
 // longPaths are the fieldPaths of the longText fields of s.
 func (s *Surface) longPaths() []fieldPath {
 	var out []fieldPath

@@ -187,7 +187,7 @@ func TestTheLineCarriesTheDataModelWithTheEdits(t *testing.T) {
 	data := ObjectOf(M("user", StringValue("dan")), M("pass", StringValue("")))
 	a := markedPress("a \"b\"\n")
 	a.Edits = append(a.Edits, Edit{Path: "/new/x", Value: StringValue("y")}, Edit{Path: "/user/0", Value: StringValue("bad")})
-	m := a.DataModel(data)
+	m := a.DataModel(&Surface{Data: data})
 	line := AppendActionLine(nil, "pass", a, time.Unix(0, 0), &m)
 	var got struct {
 		Action struct {
@@ -209,7 +209,7 @@ func TestTheLineCarriesTheDataModelWithTheEdits(t *testing.T) {
 	if !data.Equal(ObjectOf(M("user", StringValue("dan")), M("pass", StringValue("")))) {
 		t.Error("DataModel changed proto's data model")
 	}
-	if m := (ActionEvent{}).DataModel(data); !m.Equal(data) {
+	if m := (ActionEvent{}).DataModel(&Surface{Data: data}); !m.Equal(data) {
 		t.Error("no edits changed the data model")
 	}
 }
@@ -229,7 +229,7 @@ func TestAMarkedLineNeverGrowsItsArray(t *testing.T) {
 	if err := a.Check(); err != nil {
 		t.Fatal(err)
 	}
-	m := a.DataModel(data)
+	m := a.DataModel(&Surface{Data: data})
 	b := make([]byte, 0, maxActionLine)
 	line := AppendActionLine(b, strings.Repeat("i", MaxID), a, time.Unix(0, 0), &m)
 	if &line[0] != &b[:1][0] {

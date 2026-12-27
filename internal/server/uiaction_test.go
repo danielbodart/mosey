@@ -328,6 +328,44 @@ func TestTheTypedValueGoesToItsOwnerInTheContextAndTheDataModel(t *testing.T) {
 	})
 }
 
+// ui.md §6, §7: a longText field's value of MaxLongText bytes goes to the
+// owner in the context and in the data model; proto drops an action
+// whose long string is at a path that no longText field binds.
+func TestALongTextValueGoesToItsOwnerAndALongStringElsewhereIsDropped(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, stop := newUIRig(t)
+		defer stop()
+		o := connect(t, r.s, ownListener)
+		o.send(`{"version":"1.0","createSurface":{"surfaceId":"notes","catalogId":"` + a2ui.CatalogID + `","sendDataModel":true,` +
+			`"components":[{"id":"root","component":"Column","children":["notes","name"]},` +
+			`{"id":"notes","component":"TextField","label":"Notes","value":{"@path":"/notes"},"variant":"longText"},` +
+			`{"id":"name","component":"TextField","label":"Name","value":{"@path":"/name"}}],"dataModel":{}}}`)
+		o.served()
+		p := attachUI(t, r)
+		long := strings.Repeat("x", tlv.MaxLongText)
+		for _, a := range []a2ui.ActionEvent{
+			{Seq: 1, Name: "wrong", Source: "root", Context: a2ui.ObjectOf(),
+				Edits: []a2ui.Edit{{Path: "/name", Value: a2ui.StringValue(long)}}},
+			{Seq: 1, Name: "save", Source: "root", Context: a2ui.ObjectOf(a2ui.M("notes", a2ui.StringValue(long)))},
+			{Seq: 1, Name: "edit", Source: "root", Context: a2ui.ObjectOf(),
+				Edits: []a2ui.Edit{{Path: "/notes", Value: a2ui.StringValue(long)}}},
+		} {
+			if err := p.events.Act(a); err != nil {
+				t.Fatal(err)
+			}
+		}
+		p.ep.Set(p.events)
+		got := readAction(t, o.next()).Action
+		if got.Name != "save" || string(got.Context) != `{"notes":"`+long+`"}` {
+			t.Errorf("the owner's first action is %q, with a context of %d bytes", got.Name, len(got.Context))
+		}
+		got = readAction(t, o.next()).Action
+		if got.Name != "edit" || got.Metadata == nil || string(got.Metadata.Extensions[a2ui.ExtDataModel]) != `{"notes":"`+long+`"}` {
+			t.Errorf("the owner's second action is %q, with %+v", got.Name, got.Metadata)
+		}
+	})
+}
+
 // ui.md §5.6: proto zeroes each marked event once it has read it, in
 // every state of the stream, and with it the strings of the event that
 // act saw; an event with no mark stays.

@@ -179,3 +179,91 @@ func TestAFieldThatIsNoLongerLongTextCountsAsGone(t *testing.T) {
 		t.Error("a longText field that became a one-line field counts no write at its path")
 	}
 }
+
+// save is a press of a Save button on the notes surface: its context
+// carries notes, and with edits the user's text goes in them too.
+func save(notes string, edits bool) ActionEvent {
+	a := ActionEvent{Seq: 1, Name: "save", Source: "save", Context: ObjectOf(M("notes", StringValue(notes)))}
+	if edits {
+		a.Edits = []Edit{{Path: "/notes", Value: StringValue(notes)}}
+	}
+	return a
+}
+
+// ui.md §6: a longText field's value of MaxLongText bytes goes in an
+// action, in its context or in an edit, and the server reads it as it
+// was. A value one byte longer is not sent.
+func TestALongTextValueGoesInAnAction(t *testing.T) {
+	long := strings.Repeat("x", tlv.MaxLongText)
+	for _, a := range []ActionEvent{save(long, false), {Seq: 1, Name: "save", Source: "save", Context: ObjectOf(),
+		Edits: []Edit{{Path: "/notes", Value: StringValue(long)}}}} {
+		client, server := NewEvents(), NewEvents()
+		if err := client.Act(a); err != nil {
+			t.Fatal(err)
+		}
+		if err := server.Apply(client.Diff(NewEvents())); err != nil {
+			t.Fatal(err)
+		}
+		got := server.Since(0)[0].Action
+		if !got.Context.Equal(a.Context) || len(got.Edits) != len(a.Edits) {
+			t.Errorf("the server read another action")
+		}
+	}
+	if err := NewEvents().Act(save(long+"x", false)); err == nil {
+		t.Error("a value of MaxLongText+1 bytes was sent")
+	}
+}
+
+// ui.md §6, §15: one action event is at most MaxKeyEvent, two values of
+// MaxLongText. So a press that carries a value of MaxLongText bytes in its
+// context and in its edits does not fit, and is not sent. The test logs
+// the longest value that fits twice with these short ids.
+func TestALongTextValueOfFullLengthDoesNotFitTwiceInAnAction(t *testing.T) {
+	if err := NewEvents().Act(save(strings.Repeat("x", tlv.MaxLongText), true)); err == nil {
+		t.Fatal("a press with a value of MaxLongText in its context and its edits was sent")
+	}
+	n := tlv.MaxLongText
+	for n > 0 && NewEvents().Act(save(strings.Repeat("x", n), true)) != nil {
+		n--
+	}
+	if n < tlv.MaxLongText-64 {
+		t.Errorf("only %d bytes fit twice", n)
+	}
+	t.Logf("the longest value that fits in the context and in the edits: %d bytes", n)
+}
+
+// ui.md §6: proto holds a long string of an action to the surface that
+// it has: in an edit only at a longText field's path, and in the context
+// only on a surface with a longText field.
+func TestProtoTakesALongStringOfAnActionOnlyForALongTextField(t *testing.T) {
+	long := strings.Repeat("x", tlv.MaxString+1)
+	withField := surfaceOf(t, 1, notes(`{}`))
+	without := surfaceOf(t, 1, dataLine(`{}`, column("root", "name"), shortField("name", "/name")))
+	if err := withField.CheckAction(save(long, true)); err != nil {
+		t.Errorf("a long value of the longText field: %v", err)
+	}
+	if err := without.CheckAction(save(long, false)); err == nil {
+		t.Error("a long context on a surface with no longText field is taken")
+	}
+	atName := ActionEvent{Seq: 1, Name: "save", Source: "save", Context: ObjectOf(), Edits: []Edit{{Path: "/name", Value: StringValue(long)}}}
+	if err := withField.CheckAction(atName); err == nil {
+		t.Error("a long edit at the one-line field is taken")
+	}
+	if err := without.CheckAction(save("short", true)); err != nil {
+		t.Errorf("an action with no long string: %v", err)
+	}
+}
+
+// ui.md §5.4: the action line's data model takes a long edit at a
+// longText field's path, and keeps proto's copy for one elsewhere.
+func TestTheActionLinesDataModelTakesALongEditOnlyAtALongTextField(t *testing.T) {
+	s := surfaceOf(t, 1, notes(`{"name":"n","notes":"a"}`))
+	long := StringValue(strings.Repeat("x", tlv.MaxLongText))
+	if m := save(long.S, true).DataModel(s); !m.Equal(ObjectOf(M("name", StringValue("n")), M("notes", long))) {
+		t.Error("a long edit at the longText field is not in the data model")
+	}
+	atName := ActionEvent{Edits: []Edit{{Path: "/name", Value: long}}}
+	if m := atName.DataModel(s); !m.Equal(s.Data) {
+		t.Error("a long edit at the one-line field is in the data model")
+	}
+}
