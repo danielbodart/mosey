@@ -310,10 +310,14 @@ on the same host.
   1007 off, the wheel does nothing.
   Done on 2026-12-01 (`mouse.AltScroll` and `mouse.AltScrollBytes`):
   the keys are CSI A and B, or SS3 A and B while DECCKM is set. The
-  screen state's `Modes` has no field for mode 1007, so the window
-  treats it as always on. A program cannot turn it off until a new
-  field carries it, which needs Dan's approval. The harness checks it
-  with `less`: one notch moves the file by three lines.
+  harness checks it with `less`: one notch moves the file by three
+  lines.
+  Mode 1007 done on 2026-12-27 (Dan, 2026-12-27): `Modes.AltScrollOff`
+  carries it, in an optional byte of MODES (`screen.md` §5.6). 1007 is
+  set until a program resets it, as in GNOME Console and kitty. The
+  harness resets it with `printf '\e[?1007l'`, then checks that a notch
+  in `less` sends no key. The terminal client mirrors 1007 to the
+  local terminal (`screen.md` §8.5).
 - **A fresh terminal client prints the whole window** (up to
   `HistoryLines`, 1000), not one screenful (Dan, 2026-12-01, 3103319).
   moseygui takes the whole window too.

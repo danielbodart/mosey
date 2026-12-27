@@ -183,7 +183,7 @@ func (w *window) mouseEvent(m screen.Modes, e mouse.Event) {
 // wheel takes a scroll (§3.2). While the program has the mouse, each
 // step is a press of a wheel button at the pointer's cell, as in xterm.
 // Otherwise the wheel scrolls the history, or on the alternate screen
-// sends cursor keys. A wheel gives a step a notch; a touchpad gives a
+// sends cursor keys, or nothing if the program reset mode 1007. A wheel gives a step a notch; a touchpad gives a
 // step a row of the distance that it would scroll the history.
 func (w *window) wheel(m screen.Modes, e pointer.Event, mod mouse.Mod, col, row int) {
 	p := &w.pointer
@@ -215,6 +215,13 @@ func (w *window) wheel(m screen.Modes, e pointer.Event, mod mouse.Mod, col, row 
 				keylogf("wheel keys steps=%d", n)
 				w.keys.Push(mouse.AltScrollBytes(m, n))
 			}
+			return
+		}
+		if m.AltScreen {
+			// The alternate screen has no history, and the program
+			// reset mode 1007 or has the mouse (§3.2): the wheel does
+			// nothing. The log line is the harness's sign of it.
+			keylogf("wheel on the alternate screen: nothing")
 			return
 		}
 		w.scrollHistory(e.Time, notched, notches, dist)
