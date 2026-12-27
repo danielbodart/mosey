@@ -116,6 +116,9 @@ type window struct {
 	// (attention_windows.go): an HWND on Windows, 0 elsewhere and while
 	// there is no native window.
 	view atomic.Uintptr
+	// attention is set when the status asks for attention (status.go),
+	// until the event loop asks the desktop.
+	attention atomic.Bool
 
 	mu sync.Mutex
 	// sessionView is the view of the session that shows: the top of the
@@ -432,6 +435,11 @@ func (w *window) loop() {
 			fe := frameEnd{gtx: gtx, ops: &ops, size: e.Size}
 			frameJobs.end(fe)
 			w.a11y.frame(driver.MainWindow, func() driver.Window { return w.treeOf(fe) }, w.w.Invalidate)
+		}
+		// Gio takes a window's actions only on the goroutine of its
+		// events, and statusUpdate also runs on the session's.
+		if w.attention.Swap(false) {
+			w.askAttention()
 		}
 	}
 }

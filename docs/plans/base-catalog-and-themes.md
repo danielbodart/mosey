@@ -56,7 +56,7 @@ The work has three parts:
 | B19 | **Terminal notifications travel as a numbered log in the screen state**, as history does (`screen.md` §2.5). After an outage, each one arrives once, in order. `MaxNotifications` = 100, `MaxNotifyText` = 2048 B. | State sync must not lose an event that other terminals show. |
 | B20 | **A new client shows no old notifications.** It shows only the ones that come after it attaches. A resumed client shows each missed one. | 100 old notifications on each attach are noise. A notification seen on another machine must not show twice. |
 | B21 | **Any owner can ask moseygui to show a surface and give it the focus** (`moseyPresent`). A local owner with a valid activation token raises the surface. A remote owner gets "is ready" or the urgency mark. | Dan: "is ready is perfect". galley's Super+Enter needs the request. |
-| B22 | **Gio fork patch G14(13): `xdg_activation_v1`**, in one patch with two parts: activate a window with a token, and ask for attention with no token. Upstream Gio may refuse it because an agent wrote it. The fork carries it either way. | The click on a notification, Super+Enter and "is ready" all need it. |
+| B22 | **Gio fork patch: `xdg_activation_v1`**, with two parts: activate a window with a token, and ask for attention with no token. The attention part is done: G14 (14), `system.ActionRequestAttention` (`gui-and-platforms.md` §3.1). The activation with a token is still to do, on the same binding. Upstream Gio may refuse it because an agent wrote it. The fork carries it either way. | The click on a notification, Super+Enter and "is ready" all need it. |
 
 The earlier rule "moseygui never sends desktop notifications"
 (`gui-and-platforms.md` §3.1, 2026-12-05) goes. B17 to B20 replace it.
@@ -497,7 +497,8 @@ the tests.
 4. `internal/gui/notify`: the portable core and a fake notifier.
 5. `notify_linux.go` with the portal. A test with a fake bus shows that
    text with `'`, `\n`, `\x1b`, `<b>` and `%s` stays plain data.
-6. The Gio fork: G14(13) (B22).
+6. The Gio fork: activation with a token (B22). The attention part is
+   G14 (14).
 7. The click: the token and the window map.
 8. `moseyPresent`, record 0x86 and the client's activation.
 9. The `Notification` component.
