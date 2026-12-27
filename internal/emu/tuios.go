@@ -49,6 +49,7 @@ func New(cols, rows int, opts Options) (Emulator, error) {
 	e.t.SetSixelAdvertised(nil)
 	e.setColors(opts.Colors)
 	e.watchDECSCUSR()
+	e.watchAltScroll()
 	e.t.SetCallbacks(vt.Callbacks{
 		Bell: func() { e.bell++ },
 		ClipboardSet: func(_, data string) {
@@ -131,6 +132,11 @@ type tuios struct {
 	// decscusr is the last DECSCUSR's shape, 0 to 6, or -1 before the
 	// first or after one out of range (watchDECSCUSR).
 	decscusr int
+	// altScrollOff is mode 1007 reset, and altScrollAsked the answers
+	// owed to the program's DECRQM for 1007, oldest first
+	// (watchAltScroll).
+	altScrollOff   bool
+	altScrollAsked []bool
 	// hist is the history window, the lines tuios scrolled into its ring,
 	// numbered from 0 in this emulator (docs/spec/screen.md §6.3).
 	hist screen.History
@@ -220,7 +226,9 @@ func (e *tuios) syncCheck() {
 // queue keeps replies up to ReplyQueue bytes. A batch that does not fit is
 // dropped whole rather than cut, so what is kept is whole answers.
 func (e *tuios) queue(r []byte) {
-	r = honestModes(dropAPC(r))
+	// The answers to DECRQM 1007 are taken first, so that a batch dropped
+	// below does not leave its answers owed to a later one.
+	r = honestModes(dropAPC(e.answerAltScroll(r)))
 	if len(r) == 0 {
 		return
 	}
@@ -477,6 +485,82 @@ func (e *tuios) watchDECSCUSR() {
 // ctlseqs, CSI Ps SP q].
 const maxDECSCUSR = 6
 
+// modeAltScroll is xterm's alternateScroll, DEC private mode 1007 [xterm
+// ctlseqs]: on the alternate screen, the wheel sends cursor keys.
+const modeAltScroll = 1007
+
+// watchAltScroll keeps mode 1007 for screen.Modes.AltScrollOff
+// [D: Dan, 2026-12-27]. tuios does not know 1007: it stores nothing for
+// it, and answers DECRQM with "not recognised". So emu keeps the mode
+// itself: set at the start and after RIS, as in GNOME Console and kitty
+// (screen.md §6.2), and changed by DECSET and DECRST. Each handler runs
+// before tuios' own and returns false, so tuios still handles the
+// sequence, as watchDECSCUSR does. Each DECRQM for 1007 records the
+// answer of that moment, and answerAltScroll puts it into tuios' "not
+// recognised" reply, in order. Another backend keeps 1007 set.
+func (e *tuios) watchAltScroll() {
+	r, ok := e.t.(interface {
+		RegisterCsiHandler(cmd int, h vt.CsiHandler)
+		RegisterEscHandler(cmd int, h vt.EscHandler)
+	})
+	if !ok {
+		return
+	}
+	mode := func(off bool) vt.CsiHandler {
+		return func(params ansi.Params) bool {
+			for _, p := range params {
+				if p.Param(-1) == modeAltScroll {
+					e.altScrollOff = off
+				}
+			}
+			return false
+		}
+	}
+	r.RegisterCsiHandler(ansi.Command('?', 0, 'h'), mode(false))
+	r.RegisterCsiHandler(ansi.Command('?', 0, 'l'), mode(true))
+	r.RegisterCsiHandler(ansi.Command('?', '$', 'p'), func(params ansi.Params) bool {
+		if n, _, ok := params.Param(0, 0); ok && n == modeAltScroll {
+			e.altScrollAsked = append(e.altScrollAsked, e.altScrollOff)
+		}
+		return false
+	})
+	r.RegisterEscHandler('c', func() bool {
+		e.altScrollOff = false
+		return false
+	})
+}
+
+// altScrollUnknown is tuios' DECRQM answer for 1007.
+var altScrollUnknown = []byte("\x1b[?1007;0$y")
+
+// answerAltScroll puts the answers watchAltScroll recorded into tuios'
+// replies to DECRQM 1007, in order: 1 set, 2 reset [xterm ctlseqs,
+// DECRPM].
+func (e *tuios) answerAltScroll(r []byte) []byte {
+	if len(e.altScrollAsked) == 0 {
+		return r
+	}
+	var out []byte
+	for len(e.altScrollAsked) > 0 {
+		i := bytes.Index(r, altScrollUnknown)
+		if i < 0 {
+			break
+		}
+		v := byte('1')
+		if e.altScrollAsked[0] {
+			v = '2'
+		}
+		e.altScrollAsked = e.altScrollAsked[1:]
+		out = append(out, r[:i+len(altScrollUnknown)-3]...)
+		out = append(out, v, '$', 'y')
+		r = r[i+len(altScrollUnknown):]
+	}
+	// tuios answers each DECRQM in the Write that holds it, so nothing is
+	// owed past this batch.
+	e.altScrollAsked = nil
+	return append(out, r...)
+}
+
 // cursorShape is the DECSCUSR number the program asked for last. Before
 // the first DECSCUSR, or after one out of range, it maps tuios' shape onto
 // DECSCUSR's numbers, with tuios' starting steady block as 0, the user's
@@ -527,6 +611,7 @@ func (e *tuios) modes() screen.Modes {
 	// The kitty spec has five flags; any other bit a program sets is not
 	// one the client can honour, and Grid.Valid refuses it.
 	out.KittyKeyboard = uint8(e.t.KittyKeyboardFlags() & 0x1f)
+	out.AltScrollOff = e.altScrollOff
 	return out
 }
 

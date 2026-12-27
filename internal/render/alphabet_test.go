@@ -67,7 +67,7 @@ var csiForms = []*regexp.Regexp{
 	regexp.MustCompile(`^\x1b\[[1-9][0-9]*;[1-9][0-9]*H`), // CUP
 	regexp.MustCompile(`^\x1b\[0(;[0-9]+)*m`),             // SGR, always from a reset
 	regexp.MustCompile(`^\x1b\[(K|J|[1-9][0-9]*X)`),       // EL, ED 0 (Leave only), ECH
-	regexp.MustCompile(`^\x1b\[\?(25|2026|1049|7|1|2004|1004|1000|1002|1003|1006)[hl]`),
+	regexp.MustCompile(`^\x1b\[\?(25|2026|1049|7|1|2004|1004|1007|1000|1002|1003|1006)[hl]`),
 	regexp.MustCompile(`^\x1b\[[0-6] q`),  // DECSCUSR
 	regexp.MustCompile(`^\x1b\[2[23];2t`), // title push and pop
 	regexp.MustCompile(`^\x1b[=>]`),       // DECKPAM, DECKPNM

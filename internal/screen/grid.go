@@ -511,6 +511,13 @@ type Modes struct {
 	MouseEncoding  MouseEncoding
 	// KittyKeyboard is the kitty keyboard protocol's current flags.
 	KittyKeyboard uint8
+	// AltScrollOff is mode 1007 reset (xterm's alternateScroll): on the
+	// alternate screen, the wheel does not send cursor keys. The zero
+	// value is 1007 set, the default of GNOME Console and kitty, so a
+	// program that never touches 1007 keeps the wheel's keys, and a
+	// sender that does not know the field says nothing new
+	// [D: Dan, 2026-12-27; default D: Claude].
+	AltScrollOff bool
 }
 
 // maxKittyFlags is the five progressive-enhancement flags.

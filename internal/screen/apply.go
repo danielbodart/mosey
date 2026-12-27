@@ -1141,6 +1141,13 @@ func (d *decoder) modes() error {
 		MouseEncoding:  MouseEncoding(m[2]),
 		KittyKeyboard:  m[3],
 	}
+	// m4 is optional, and absent from a sender of an older release: then
+	// 1007 is set, as before it was carried. Its bits 1-7 are for a later
+	// release and read as 0 (versioning.md §8.2, rule 5).
+	if d.pos < len(d.b) {
+		d.out.Modes.AltScrollOff = d.b[d.pos]&0x01 != 0
+		d.pos++
+	}
 	return nil
 }
 
