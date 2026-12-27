@@ -43,12 +43,15 @@ const (
 )
 
 // The forms of a dynamic property and of a ChildList on the wire (ui.md
-// §4.2, "Properties"). Each set is closed: a later form, such as a
-// function call, comes as a new property index, which the component's
-// critical length can carry (versioning.md §8.1).
+// §4.2, "Properties"). The set of a ChildList is closed. The set of a
+// property's dynamic value is open: a form that this build does not know
+// is a later release's (ErrUnknown), so that only its surface is
+// unreadable (B8 of docs/plans/base-catalog-and-themes.md, §3.4). An
+// action's context takes only a literal or a binding, and is closed.
 const (
 	dynLiteral       = 0
 	dynBinding       = 1
+	dynCall          = 2
 	childrenIDs      = 0
 	childrenTemplate = 1
 )
@@ -180,8 +183,12 @@ func appendComponent(b []byte, c *Component) []byte {
 func wireProp(b []byte, pd *PropDef, p Prop) []byte {
 	var v []byte
 	switch pd.Kind {
-	case KString, KNumber, KBool:
+	case KString, KNumber, KBool, KStringList:
 		v = wireDyn(v, p.Dyn)
+	case KLitNumber, KLitBool:
+		v = tlv.AppendValue(v, p.Dyn.Lit)
+	case KOptions, KTabs, KChecks:
+		v = wirePairs(v, p.Pairs)
 	case KEnum:
 		v = tlv.AppendUvarint(v, uint64(slices.Index(pd.Enum, p.Text)))
 	case KChild, KGroup:
@@ -205,11 +212,51 @@ func wireProp(b []byte, pd *PropDef, p Prop) []byte {
 	return tlv.AppendBytes(b, v)
 }
 
+// wirePairs appends a list of pairs (ui.md §4.2): a count, then a record
+// for each, with its label as a dynamic value and its text as a str,
+// then a tail, so that a later release can add a member to an option or
+// a tab.
+func wirePairs(b []byte, ps []Pair) []byte {
+	b = tlv.AppendUvarint(b, uint64(len(ps)))
+	var rec []byte
+	for _, p := range ps {
+		rec = wireDyn(rec[:0], p.Label)
+		rec = tlv.AppendStr(rec, p.Text)
+		b = tlv.AppendRecord(b, rec)
+	}
+	return b
+}
+
 func wireDyn(b []byte, d Dyn) []byte {
+	if d.Call != nil {
+		return wireCall(append(b, dynCall), d.Call)
+	}
 	if d.Bound {
 		return tlv.AppendStr(append(b, dynBinding), d.Path)
 	}
 	return tlv.AppendValue(append(b, dynLiteral), d.Lit)
+}
+
+// wireCall appends a call (ui.md §4.2): the function's code, a count,
+// then for each argument its parameter's index and its value, a dynamic
+// value, or for a list a count and the dynamic values. c passed
+// checkCall, so its function and parameters are in the table.
+func wireCall(b []byte, c *Call) []byte {
+	def, _ := LookupFunctionCode(c.Fn)
+	b = tlv.AppendUvarint(b, uint64(c.Fn))
+	b = tlv.AppendUvarint(b, uint64(len(c.Args)))
+	for _, a := range c.Args {
+		b = tlv.AppendUvarint(b, uint64(a.Index))
+		if pd, _ := def.ParamByIndex(a.Index); pd.Type != ArgBools {
+			b = wireDyn(b, a.Value)
+			continue
+		}
+		b = tlv.AppendUvarint(b, uint64(len(a.List)))
+		for _, d := range a.List {
+			b = wireDyn(b, d)
+		}
+	}
+	return b
 }
 
 func wireAction(b []byte, a Action) []byte {
@@ -670,11 +717,28 @@ func (d *decoder) readProp(vr *tlv.Reader, pd *PropDef, parent *tlv.Reader) (p P
 	}
 	p = Prop{Index: pd.Index}
 	switch pd.Kind {
-	case KString, KNumber, KBool:
-		p.Dyn, err = readDyn(vr)
-		if err == nil && !p.Dyn.Bound && p.Dyn.Lit.Kind != map[PropKind]Kind{KString: String, KNumber: Number, KBool: Bool}[pd.Kind] {
-			err = malformed("a literal of the wrong type")
+	case KString, KNumber, KBool, KStringList:
+		p.Dyn, err = readTypedDyn(vr, pd.Kind)
+	case KLitNumber, KLitBool:
+		v := vr.Value()
+		if vr.Err() == nil && v.Kind != literalKind[pd.Kind] {
+			err = malformed("not a literal of its type")
 		}
+		p.Dyn = Dyn{Lit: v}
+	case KOptions:
+		p.Pairs, err = d.readPairs(vr, 0, MaxOptions, func(r *tlv.Reader) (string, error) {
+			return r.Text(tlv.MaxString), r.Err()
+		})
+	case KChecks:
+		p.Pairs, err = d.readChecks(vr)
+	case KTabs:
+		p.Pairs, err = d.readPairs(vr, 1, MaxTabs, func(r *tlv.Reader) (string, error) {
+			id := r.Str(MaxID)
+			if r.Err() == nil && !validID(id) {
+				return "", malformed("a tab's child id outside the grammar")
+			}
+			return id, r.Err()
+		})
 	case KEnum:
 		i := vr.Uvarint(math.MaxUint64)
 		if vr.Err() == nil && i >= uint64(len(pd.Enum)) {
@@ -706,6 +770,171 @@ func (d *decoder) readProp(vr *tlv.Reader, pd *PropDef, parent *tlv.Reader) (p P
 		return Prop{}, false, err
 	}
 	return p, true, nil
+}
+
+// readTypedDyn reads a dynamic value of the kind k, whose literal must
+// be of its type, as the JSON checks hold it (typedDyn). A call is held
+// to checkCall.
+func readTypedDyn(vr *tlv.Reader, k PropKind) (Dyn, error) {
+	d, err := readPropDyn(vr, 0)
+	switch {
+	case err != nil:
+	case d.Call != nil:
+		if cerr := checkCall(d.Call, literalKind[k], 1); cerr != nil {
+			err = malformed("a call: %v", cerr)
+		}
+	case !d.Bound && (d.Lit.Kind != literalKind[k] || k == KStringList && !stringList(d.Lit)):
+		err = malformed("a literal of the wrong type")
+	}
+	return d, err
+}
+
+// readPropDyn reads a property's dynamic value, inside calls depth deep:
+// a literal, a binding or a call. A form that this build does not know
+// is a later release's: ErrUnknown, not malformed, so a later build
+// fails soft (§3.4 of docs/plans/base-catalog-and-themes.md). A call
+// deeper than MaxCallDepth is refused before it is read, which bounds
+// the reader's recursion.
+func readPropDyn(vr *tlv.Reader, depth int) (Dyn, error) {
+	switch form := vr.Byte(); form {
+	case dynLiteral, dynBinding:
+		return readDynForm(vr, form)
+	case dynCall:
+		if depth >= MaxCallDepth {
+			return Dyn{}, malformed("calls nested more than %d deep", MaxCallDepth)
+		}
+		c, err := readCall(vr, depth+1)
+		return Dyn{Call: c}, err
+	default:
+		if err := vr.Err(); err != nil {
+			return Dyn{}, err
+		}
+		return Dyn{}, unknown("the dynamic form %d", form)
+	}
+}
+
+// readCall reads a call at the level depth (wireCall) into the model.
+// A function or a parameter that this build does not know is a later
+// release's (ErrUnknown). The caller holds the call to checkCall, as the
+// JSON checks do.
+func readCall(vr *tlv.Reader, depth int) (*Call, error) {
+	code := vr.Uvarint(math.MaxUint64)
+	n := vr.Count(MaxCallArgs)
+	if err := vr.Err(); err != nil {
+		return nil, err
+	}
+	def, ok := LookupFunctionCode(uint8(code))
+	if code > math.MaxUint8 || !ok {
+		return nil, unknown("the function %d", code)
+	}
+	c := &Call{Fn: def.Code, Args: make([]Arg, 0, n)}
+	for range n {
+		idx := vr.Uvarint(math.MaxUint64)
+		if err := vr.Err(); err != nil {
+			return nil, err
+		}
+		pd, ok := def.ParamByIndex(uint8(idx))
+		if idx > math.MaxUint8 || !ok {
+			return nil, unknown("%s: the parameter %d", def.Name, idx)
+		}
+		a := Arg{Index: pd.Index}
+		if pd.Type == ArgBools {
+			m := vr.Count(MaxCallArgs)
+			if err := vr.Err(); err != nil {
+				return nil, err
+			}
+			a.List = make([]Dyn, 0, m)
+			for range m {
+				x, err := readPropDyn(vr, depth)
+				if err != nil {
+					return nil, err
+				}
+				a.List = append(a.List, x)
+			}
+		} else {
+			x, err := readPropDyn(vr, depth)
+			if err != nil {
+				return nil, err
+			}
+			a.Value = x
+		}
+		c.Args = append(c.Args, a)
+	}
+	return c, nil
+}
+
+// readChecks reads a KChecks (wirePairs): at most MaxChecks records,
+// each a condition, a binding or a call that gives a boolean, then a
+// message str, then a tail.
+func (d *decoder) readChecks(vr *tlv.Reader) ([]Pair, error) {
+	n := vr.Count(MaxChecks)
+	if err := vr.Err(); err != nil {
+		return nil, err
+	}
+	ps := make([]Pair, 0, n)
+	for range n {
+		pr := vr.Record()
+		if err := vr.Err(); err != nil {
+			return nil, err
+		}
+		cond, err := readPropDyn(pr, 0)
+		if err != nil {
+			return nil, err
+		}
+		switch {
+		case cond.Call != nil:
+			if err := checkCall(cond.Call, Bool, 1); err != nil {
+				return nil, malformed("a check's call: %v", err)
+			}
+		case !cond.Bound:
+			return nil, malformed("a check's condition is not a binding or a call")
+		}
+		msg := pr.Text(tlv.MaxString)
+		if pr.Skip() > 0 {
+			d.lossy = true
+		}
+		if err := pr.Err(); err != nil {
+			return nil, err
+		}
+		ps = append(ps, Pair{Label: cond, Text: msg})
+	}
+	return ps, nil
+}
+
+// readPairs reads a list of lo to hi pairs (wirePairs): each record a
+// label, a string or a binding, then the text that text reads, then a
+// tail.
+func (d *decoder) readPairs(vr *tlv.Reader, lo, hi int, text func(*tlv.Reader) (string, error)) ([]Pair, error) {
+	n := vr.Count(hi)
+	if err := vr.Err(); err != nil {
+		return nil, err
+	}
+	if n < lo {
+		return nil, malformed("a list of %d, under %d", n, lo)
+	}
+	ps := make([]Pair, 0, n)
+	for range n {
+		pr := vr.Record()
+		if err := vr.Err(); err != nil {
+			return nil, err
+		}
+		label, err := readTypedDyn(pr, KString)
+		if err != nil {
+			return nil, err
+		}
+		t, err := text(pr)
+		if err != nil {
+			return nil, err
+		}
+		if pr.Skip() > 0 {
+			d.lossy = true // a later release's members (versioning.md §8.2 rule 4)
+		}
+		if err := pr.Err(); err != nil {
+			return nil, err
+		}
+		ps = append(ps, Pair{Label: label, Text: t})
+	}
+	return ps, nil
 }
 
 func readChildren(vr *tlv.Reader) (Children, error) {
@@ -744,10 +973,17 @@ func readChildren(vr *tlv.Reader) (Children, error) {
 	}
 }
 
-// readDyn reads a dynamic value: a literal, or a binding to a path that
-// is an RFC 6901 pointer (ui.md §7).
+// readDyn reads a dynamic value of an action's context: a literal, or a
+// binding to a path that is an RFC 6901 pointer (ui.md §7). Its forms
+// are closed: a call there is malformed.
 func readDyn(vr *tlv.Reader) (Dyn, error) {
-	switch form := vr.Byte(); form {
+	return readDynForm(vr, vr.Byte())
+}
+
+// readDynForm reads the rest of a dynamic value of the form form, a
+// literal or a binding.
+func readDynForm(vr *tlv.Reader, form byte) (Dyn, error) {
+	switch form {
 	case dynLiteral:
 		v := vr.Value()
 		return Dyn{Lit: v}, vr.Err()

@@ -4,6 +4,12 @@
 // own copy at the path that the field's value binds, and a press
 // resolves its context from that copy.
 //
+// The other input controls write typed values in the same way: a
+// boolean, a finite number, a list of chosen option values and a colour
+// "#rrggbb" (docs/plans/base-catalog-and-themes.md §3.3). Each setter
+// takes only a value that its control can make. A text keeps its bytes
+// in a secret.Entry, so that the wipe rule of ui.md §5.6 holds.
+//
 // An owner's updateDataModel replaces the value at its path, also one
 // that the user edited [A2UI v1.0 §"Two-way binding"]. The renderer gets
 // states, not messages (ui.md §4.4), so it reads each write from the

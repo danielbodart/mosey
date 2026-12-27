@@ -41,9 +41,8 @@ const timestampLayout = "2006-01-02T15:04:05.000Z07:00"
 // at most MaxSurface bytes of TLV, with the event's edits, and the
 // context is part of an event of at most MaxKeyEvent bytes. Compact JSON
 // is at most about 6 bytes for one TLV byte (ui.md §15, MaxUILine), so
-// the line is at most about 6 × (MaxSurface + MaxKeyEvent) = 122,880
-// bytes plus the envelope, under half of the server's MaxOutQueue (ui.md
-// §5.4).
+// the line is at most about 6 × (MaxSurface + MaxKeyEvent) = 196,608
+// bytes plus the envelope, under the server's MaxOutQueue (ui.md §5.4).
 //
 // For a marked event (ActionEvent.Secret) the room for the longest line
 // comes first, so no growth leaves part of an obscured TextField's value

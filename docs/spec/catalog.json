@@ -31,7 +31,52 @@
         }
       ]
     },
-    "anyFunction": false
+    "anyFunction": {
+      "oneOf": [
+        {
+          "$ref": "#/functions/required"
+        },
+        {
+          "$ref": "#/functions/regex"
+        },
+        {
+          "$ref": "#/functions/length"
+        },
+        {
+          "$ref": "#/functions/numeric"
+        },
+        {
+          "$ref": "#/functions/email"
+        },
+        {
+          "$ref": "#/functions/and"
+        },
+        {
+          "$ref": "#/functions/or"
+        },
+        {
+          "$ref": "#/functions/not"
+        },
+        {
+          "$ref": "#/functions/formatString"
+        },
+        {
+          "$ref": "#/functions/formatNumber"
+        },
+        {
+          "$ref": "#/functions/formatCurrency"
+        },
+        {
+          "$ref": "#/functions/formatDate"
+        },
+        {
+          "$ref": "#/functions/pluralize"
+        },
+        {
+          "$ref": "#/functions/openUrl"
+        }
+      ]
+    }
   },
   "$id": "https://github.com/danielbodart/mosey/catalog/v1/catalog.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -267,8 +312,497 @@
       "type": "object"
     }
   },
-  "functions": {},
-  "instructions": "Surfaces for mosey (docs/spec/ui.md). Terminal and Surfaces are for the local layout only: mosey refuses them from a program. createSurface.metadata.extensions may hold mosey_group, mosey_label, mosey_keys and mosey_frame; mosey owns the prefix mosey_. The local layout (layout.jsonl) may also hold mosey_mode, \"separate\" (the default) or \"combined\", and root must reach exactly one Terminal. There are no functions: an action is an event to the surface's owner. Bind the subject's id into an action's context, and in a list bind a row's value, never its position. Page large data: send the rows that show. One surface is at most 16 KiB in mosey's binary form. Write compact JSON, with no white space between tokens and no escape that JSON does not need: a line over 128 KiB closes the connection, even when its surface would fit.",
+  "functions": {
+    "and": {
+      "description": "The logical AND of a list of booleans.",
+      "properties": {
+        "@call": {
+          "const": "and"
+        },
+        "args": {
+          "properties": {
+            "values": {
+              "description": "The booleans, 2 to 8.",
+              "items": {
+                "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicBoolean"
+              },
+              "maxItems": 8,
+              "minItems": 2,
+              "type": "array"
+            }
+          },
+          "required": [
+            "values"
+          ],
+          "type": "object",
+          "unevaluatedProperties": false
+        }
+      },
+      "required": [
+        "@call",
+        "args"
+      ],
+      "returnType": "boolean",
+      "type": "object"
+    },
+    "email": {
+      "description": "Checks that the value is an email address.",
+      "properties": {
+        "@call": {
+          "const": "email"
+        },
+        "args": {
+          "properties": {
+            "value": {
+              "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+              "description": "The string to check."
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "type": "object",
+          "unevaluatedProperties": false
+        }
+      },
+      "required": [
+        "@call",
+        "args"
+      ],
+      "returnType": "validationResult",
+      "type": "object"
+    },
+    "formatCurrency": {
+      "description": "Formats a number as an amount of a currency.",
+      "properties": {
+        "@call": {
+          "const": "formatCurrency"
+        },
+        "args": {
+          "properties": {
+            "currency": {
+              "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+              "description": "The ISO 4217 currency code, such as 'EUR'."
+            },
+            "decimals": {
+              "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicNumber",
+              "description": "The number of decimal places to show."
+            },
+            "grouping": {
+              "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicBoolean",
+              "description": "If true, uses grouping separators (e.g. '1,000'). Defaults to true."
+            },
+            "value": {
+              "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicNumber",
+              "description": "The amount."
+            }
+          },
+          "required": [
+            "value",
+            "currency"
+          ],
+          "type": "object",
+          "unevaluatedProperties": false
+        }
+      },
+      "required": [
+        "@call",
+        "args"
+      ],
+      "returnType": "string",
+      "type": "object"
+    },
+    "formatDate": {
+      "description": "Formats a timestamp with a Unicode TR35 date pattern, such as 'MMM dd, yyyy' or 'HH:mm'.",
+      "properties": {
+        "@call": {
+          "const": "formatDate"
+        },
+        "args": {
+          "properties": {
+            "format": {
+              "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+              "description": "The TR35 pattern."
+            },
+            "value": {
+              "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicValue",
+              "description": "The date to format."
+            }
+          },
+          "required": [
+            "value",
+            "format"
+          ],
+          "type": "object",
+          "unevaluatedProperties": false
+        }
+      },
+      "required": [
+        "@call",
+        "args"
+      ],
+      "returnType": "string",
+      "type": "object"
+    },
+    "formatNumber": {
+      "description": "Formats a number with grouping and a number of decimal places.",
+      "properties": {
+        "@call": {
+          "const": "formatNumber"
+        },
+        "args": {
+          "properties": {
+            "decimals": {
+              "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicNumber",
+              "description": "The number of decimal places to show."
+            },
+            "grouping": {
+              "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicBoolean",
+              "description": "If true, uses grouping separators (e.g. '1,000'). Defaults to true."
+            },
+            "value": {
+              "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicNumber",
+              "description": "The number to format."
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "type": "object",
+          "unevaluatedProperties": false
+        }
+      },
+      "required": [
+        "@call",
+        "args"
+      ],
+      "returnType": "string",
+      "type": "object"
+    },
+    "formatString": {
+      "description": "Interpolates data model values into a string: ${/absolute/path} or ${relative/path}. Escape a literal ${ as \\${.",
+      "properties": {
+        "@call": {
+          "const": "formatString"
+        },
+        "args": {
+          "properties": {
+            "value": {
+              "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+              "description": "The template."
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "type": "object",
+          "unevaluatedProperties": false
+        }
+      },
+      "required": [
+        "@call",
+        "args"
+      ],
+      "returnType": "string",
+      "type": "object"
+    },
+    "length": {
+      "description": "Checks the length of a string.",
+      "properties": {
+        "@call": {
+          "const": "length"
+        },
+        "args": {
+          "anyOf": [
+            {
+              "required": [
+                "min"
+              ]
+            },
+            {
+              "required": [
+                "max"
+              ]
+            }
+          ],
+          "properties": {
+            "max": {
+              "description": "The maximum allowed length.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "min": {
+              "description": "The minimum allowed length.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "value": {
+              "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+              "description": "The string to check."
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "type": "object",
+          "unevaluatedProperties": false
+        }
+      },
+      "required": [
+        "@call",
+        "args"
+      ],
+      "returnType": "validationResult",
+      "type": "object"
+    },
+    "not": {
+      "description": "The logical NOT of a boolean.",
+      "properties": {
+        "@call": {
+          "const": "not"
+        },
+        "args": {
+          "properties": {
+            "value": {
+              "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicBoolean",
+              "description": "The boolean to negate."
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "type": "object",
+          "unevaluatedProperties": false
+        }
+      },
+      "required": [
+        "@call",
+        "args"
+      ],
+      "returnType": "boolean",
+      "type": "object"
+    },
+    "numeric": {
+      "description": "Checks the range of a number.",
+      "properties": {
+        "@call": {
+          "const": "numeric"
+        },
+        "args": {
+          "anyOf": [
+            {
+              "required": [
+                "min"
+              ]
+            },
+            {
+              "required": [
+                "max"
+              ]
+            }
+          ],
+          "properties": {
+            "max": {
+              "description": "The maximum allowed value.",
+              "type": "number"
+            },
+            "min": {
+              "description": "The minimum allowed value.",
+              "type": "number"
+            },
+            "value": {
+              "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicNumber",
+              "description": "The number to check."
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "type": "object",
+          "unevaluatedProperties": false
+        }
+      },
+      "required": [
+        "@call",
+        "args"
+      ],
+      "returnType": "validationResult",
+      "type": "object"
+    },
+    "openUrl": {
+      "description": "Opens a URL by the link policy of moseygui, only on a press.",
+      "properties": {
+        "@call": {
+          "const": "openUrl"
+        },
+        "args": {
+          "properties": {
+            "url": {
+              "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+              "description": "The URL to open."
+            }
+          },
+          "required": [
+            "url"
+          ],
+          "type": "object",
+          "unevaluatedProperties": false
+        }
+      },
+      "required": [
+        "@call",
+        "args"
+      ],
+      "requiresUserActivation": true,
+      "returnType": "void",
+      "type": "object"
+    },
+    "or": {
+      "description": "The logical OR of a list of booleans.",
+      "properties": {
+        "@call": {
+          "const": "or"
+        },
+        "args": {
+          "properties": {
+            "values": {
+              "description": "The booleans, 2 to 8.",
+              "items": {
+                "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicBoolean"
+              },
+              "maxItems": 8,
+              "minItems": 2,
+              "type": "array"
+            }
+          },
+          "required": [
+            "values"
+          ],
+          "type": "object",
+          "unevaluatedProperties": false
+        }
+      },
+      "required": [
+        "@call",
+        "args"
+      ],
+      "returnType": "boolean",
+      "type": "object"
+    },
+    "pluralize": {
+      "description": "The string for the CLDR plural category of a count. For English, give one and other.",
+      "properties": {
+        "@call": {
+          "const": "pluralize"
+        },
+        "args": {
+          "properties": {
+            "few": {
+              "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+              "description": "The string for the category few."
+            },
+            "many": {
+              "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+              "description": "The string for the category many."
+            },
+            "one": {
+              "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+              "description": "The string for the category one."
+            },
+            "other": {
+              "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+              "description": "The string for every other count."
+            },
+            "two": {
+              "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+              "description": "The string for the category two."
+            },
+            "value": {
+              "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicNumber",
+              "description": "The count."
+            },
+            "zero": {
+              "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+              "description": "The string for the category zero."
+            }
+          },
+          "required": [
+            "value",
+            "other"
+          ],
+          "type": "object",
+          "unevaluatedProperties": false
+        }
+      },
+      "required": [
+        "@call",
+        "args"
+      ],
+      "returnType": "string",
+      "type": "object"
+    },
+    "regex": {
+      "description": "Checks that the value matches a regular expression.",
+      "properties": {
+        "@call": {
+          "const": "regex"
+        },
+        "args": {
+          "properties": {
+            "pattern": {
+              "description": "The regular expression, at most 256 bytes. mosey takes Go's RE2 syntax (Perl flags), which runs in linear time.",
+              "maxLength": 256,
+              "type": "string"
+            },
+            "value": {
+              "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+              "description": "The string to check."
+            }
+          },
+          "required": [
+            "value",
+            "pattern"
+          ],
+          "type": "object",
+          "unevaluatedProperties": false
+        }
+      },
+      "required": [
+        "@call",
+        "args"
+      ],
+      "returnType": "validationResult",
+      "type": "object"
+    },
+    "required": {
+      "description": "Checks that the value is not null, absent, or empty.",
+      "properties": {
+        "@call": {
+          "const": "required"
+        },
+        "args": {
+          "properties": {
+            "value": {
+              "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicValue",
+              "description": "The value to check."
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "type": "object",
+          "unevaluatedProperties": false
+        }
+      },
+      "required": [
+        "@call",
+        "args"
+      ],
+      "returnType": "validationResult",
+      "type": "object"
+    }
+  },
+  "instructions": "Surfaces for mosey (docs/spec/ui.md). Terminal and Surfaces are for the local layout only: mosey refuses them from a program. createSurface.metadata.extensions may hold mosey_group, mosey_label, mosey_keys and mosey_frame; mosey owns the prefix mosey_. The local layout (layout.jsonl) may also hold mosey_mode, \"separate\" (the default) or \"combined\", and root must reach exactly one Terminal. A dynamic value may call a function of this catalog's functions, which the renderer evaluates; code never crosses the wire. An action is an event to the surface's owner. Bind the subject's id into an action's context, and in a list bind a row's value, never its position. Page large data: send the rows that show. One surface is at most 16 KiB in mosey's binary form. Write compact JSON, with no white space between tokens and no escape that JSON does not need: a line over 128 KiB closes the connection, even when its surface would fit.",
   "protocolVersion": "1.0",
   "title": "mosey catalog v1"
 }

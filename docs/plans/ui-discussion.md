@@ -3,7 +3,7 @@
 <!-- Simplified Technical English (ASD-STE100). -->
 
 > **The decisions are not in this file.** They are in
-> `docs/plans/gui-and-platforms.md`: G11 (no built-in tabs), G18 (UI
+> `docs/plans/gui-and-platforms.md`: G11 (the layout is a document), G18 (UI
 > extension: chrome outside, terminal inside, all of it data) and G19
 > (galley becomes the inbox). This file keeps the research, the
 > measurements and the points that are still open.
@@ -54,7 +54,7 @@ guaranteed that we're actually gonna do this."
 
 | Topic | What Dan said |
 |---|---|
-| Desktop notifications | No. Removed (f46ae8e). "Do not add them again." |
+| Desktop notifications | Yes, as other terminals do: OSC 9, OSC 777 and the A2UI `Notification` component (B17 to B20 in `base-catalog-and-themes.md`, 2026-12-26). |
 | Status prefix on the OS window title | No. Removed (b798c40). |
 | A tray indicator (StatusNotifierItem) | Parked. |
 | Check prior art first | Look at herdr's UI before you copy a feature. |

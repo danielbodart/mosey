@@ -3,6 +3,7 @@ package a2ui
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -80,19 +81,29 @@ func TestAnActionEventRoundTrips(t *testing.T) {
 	}
 }
 
+// pressOf is a press of the action name from source, whose body is n
+// bytes. MaxKeyEvent is more than one string can hold (tlv.MaxString), so
+// its context holds as many strings of at most MaxString as it needs:
+// these tests are about the body's bound, not the value's.
+func pressOf(t testing.TB, seq uint64, name, source string, n int) ActionEvent {
+	t.Helper()
+	var ms []Member
+	for i := 0; len(ms) == 0 || len(actionBody(press(seq, name, source, ms...))) < n; i++ {
+		ms = append(ms, M(fmt.Sprintf("k%d", i), StringValue(strings.Repeat("x", tlv.MaxString))))
+	}
+	last := &ms[len(ms)-1]
+	for l := tlv.MaxString; l >= 0; l-- {
+		last.V = StringValue(strings.Repeat("x", l))
+		if a := press(seq, name, source, ms...); len(actionBody(a)) == n {
+			return a
+		}
+	}
+	t.Fatalf("no press of %d bytes", n)
+	return ActionEvent{}
+}
+
 func TestAnActionAtMaxKeyEventIsSentAndOneByteMoreIsNot(t *testing.T) {
-	// seq 1, name 2, source 2, then the object: tag, count, key 2, string
-	// tag and a length of 2 bytes, so 12 bytes before the string's own.
-	at := press(0, "a", "b", M("k", StringValue(strings.Repeat("x", MaxKeyEvent-12))))
-	over := press(0, "a", "b", M("k", StringValue(strings.Repeat("x", MaxKeyEvent-11))))
-	if n := len(actionBody(at)); n != MaxKeyEvent {
-		t.Fatalf("the test's body is %d bytes, want %d", n, MaxKeyEvent)
-	}
-	// A string over MaxString would trip the value's bound first; this
-	// test is about the body's.
-	if MaxKeyEvent-11 > tlv.MaxString {
-		t.Fatal("the test's string is over MaxString")
-	}
+	at, over := pressOf(t, 0, "a", "b", MaxKeyEvent), pressOf(t, 0, "a", "b", MaxKeyEvent+1)
 	e := NewEvents()
 	if err := e.Act(at); err != nil {
 		t.Fatalf("an action of %d bytes was not sent: %v", MaxKeyEvent, err)
@@ -107,8 +118,7 @@ func TestAnActionAtMaxKeyEventIsSentAndOneByteMoreIsNot(t *testing.T) {
 }
 
 func TestCheckRefusesWhatActRefuses(t *testing.T) {
-	at := press(0, "a", "b", M("k", StringValue(strings.Repeat("x", MaxKeyEvent-12))))
-	over := press(0, "a", "b", M("k", StringValue(strings.Repeat("x", MaxKeyEvent-11))))
+	at, over := pressOf(t, 0, "a", "b", MaxKeyEvent), pressOf(t, 0, "a", "b", MaxKeyEvent+1)
 	if err := at.Check(); err != nil {
 		t.Fatalf("Check refused an action of %d bytes: %v", MaxKeyEvent, err)
 	}
@@ -118,10 +128,10 @@ func TestCheckRefusesWhatActRefuses(t *testing.T) {
 }
 
 func TestAnEventBodyOverMaxKeyEventRefusesTheDiff(t *testing.T) {
-	body := actionBody(press(0, "a", "b", M("k", StringValue(strings.Repeat("x", MaxKeyEvent-11)))))
+	body := actionBody(pressOf(t, 0, "a", "b", MaxKeyEvent+1))
 	e := NewEvents()
 	if err := e.Apply(eventDiff(0, event(kindAction, body))); err == nil {
-		t.Fatal("the server took an event body of 4097 bytes")
+		t.Fatalf("the server took an event body of %d bytes", MaxKeyEvent+1)
 	}
 	if e.Len() != 0 {
 		t.Fatal("a refused diff changed the stream")
@@ -298,11 +308,7 @@ func TestADiffOverMaxDiffBytesIsRefused(t *testing.T) {
 func TestPendingInputWithinMaxPendingInputKeepsEveryDiffWithinMaxDiffBytes(t *testing.T) {
 	client, server := NewEvents(), NewEvents()
 	acked := client.Clone()
-	largest := press(1<<63, strings.Repeat("n", MaxID), strings.Repeat("s", MaxID),
-		M("k", StringValue(strings.Repeat("x", MaxKeyEvent-2*MaxID-20))))
-	if n := len(actionBody(largest)); n > MaxKeyEvent || n < MaxKeyEvent-8 {
-		t.Fatalf("the test's action is %d bytes; want just under %d", n, MaxKeyEvent)
-	}
+	largest := pressOf(t, 1<<63, strings.Repeat("n", MaxID), strings.Repeat("s", MaxID), MaxKeyEvent)
 	for round := range 3 {
 		added := 0
 		for client.EncodedSince(acked.Len()) < MaxPendingInput {

@@ -740,6 +740,10 @@ func fuzzSeeds(f *testing.F) {
 	}
 	f.Add([]byte{})
 	f.Add([]byte{0})
+	// The kinds that only the tests' Probe has yet (export_test.go).
+	for _, members := range probeSeeds {
+		f.Add(surfacesOf(f, surfaceOf(f, 1, probeLine(members))).Diff(NewSurfaces()))
+	}
 }
 
 // FuzzSurfacesApply holds the client's apply of a hostile diff (ui.md

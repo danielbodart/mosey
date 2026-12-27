@@ -452,6 +452,10 @@ func FuzzCheckJSONLine(f *testing.F) {
 	f.Add(lf([]byte(create(column("root", "f"), `{"id":"f","component":"TextField","label":{"@path":"/l"},"value":{"@path":"/p"},"variant":"obscured","weight":1}`))))
 	f.Add(lf([]byte(`{"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"f","component":"TextField","label":"Name","value":{"@path":"/n"}}]}}`)))
 	f.Add(lf([]byte(`{"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"f","component":"TextField","label":"Name","value":"","variant":"longText"}]}}`)))
+	// The kinds that only the tests' Probe has yet (export_test.go).
+	for _, members := range probeSeeds {
+		f.Add(lf([]byte(probeLine(members))))
+	}
 	base := fuzzBase(f)
 	before := surfaceJSON(base)
 	f.Fuzz(func(t *testing.T, line []byte) {
@@ -605,8 +609,14 @@ func secondParent(components map[string]*Component) (parent, child string) {
 			if p.Children.Template != nil {
 				ids = []string{p.Children.Template.Component}
 			}
-			if pd, _ := c.Def().PropByIndex(p.Index); pd.Kind == KChild {
+			switch pd, _ := c.Def().PropByIndex(p.Index); pd.Kind {
+			case KChild:
 				ids = []string{p.Text}
+			case KTabs:
+				ids = nil
+				for _, t := range p.Pairs {
+					ids = append(ids, t.Text)
+				}
 			}
 			for _, x := range ids {
 				if named[x]++; named[x] > 1 {

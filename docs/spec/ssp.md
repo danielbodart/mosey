@@ -1340,8 +1340,8 @@ length hold the same events, because events are only ever appended.
 
 | Constant | Value | Why |
 |---|---|---|
-| `MaxKeyEvent` | 4096 | `Type` splits longer input into events of at most this, so no single event is unbounded [D]. |
-| `MaxPendingInput` | 64 KiB | The client stops reading its terminal while its input not yet **consumed** by the server is this many encoded bytes or more, and resumes below it (flow control, below). A huge paste therefore crosses in pieces at the speed the path and the program allow, and a diff never grows without bound [D]. Window size changes that arrive while reading is stopped are coalesced to the newest and appended when it resumes. |
+| `MaxKeyEvent` | 16 KiB | `Type` splits longer input into events of at most this, so no single event is unbounded [D]. The UI event stream has the same bound (`ui.md` §6). An editable text-info and a multi-line form field do not fit in 4 KiB, its value until 2026-12-26 [D: Dan, 2026-12-26, B13 in `docs/plans/base-catalog-and-themes.md`]. |
+| `MaxPendingInput` | 64 KiB | The client stops reading its terminal while its input not yet **consumed** by the server is this many encoded bytes or more, and resumes below it (flow control, below). A huge paste therefore crosses in pieces at the speed the path and the program allow, and a diff never grows without bound [D]. It is 4 × `MaxKeyEvent`, so at least four of the largest events can wait, and a diff from the acknowledged version stays within `MaxDiffBytes` (below) [derived]. Window size changes that arrive while reading is stopped are coalesced to the newest and appended when it resumes. |
 | `MaxRead` | 16 KiB | The client reads its terminal with a buffer of at most this, and `Type` encodes one read (keys translated for the screen's modes, bracketed-paste markers included) into at most `2 × MaxRead` encoded bytes of events [D]. This is what makes `MaxDiffBytes` derivable. A read whose kitty translation grows it (`screen.md` §8.5) goes in parts of at most `MaxRead` bytes each, and the check below comes before each part, as before each read [D, G17]. |
 | `MaxDiffBytes` | 128 KiB | The most one diff may be. The client checks the condition before each read, so pending input is below `MaxPendingInput` when a read starts, and one read adds at most `2 × MaxRead` = 32 KiB plus at most one coalesced resize (8 bytes) and the diff header (20 bytes): under 96 KiB, so 128 KiB leaves a quarter spare [derived]. The server's `Config.MaxRemoteBytes` is this. |
 | `ConsumedStep` | 16 KiB | How far the server's consumed index must move before the server publishes it (below) [D]. |
@@ -1489,7 +1489,7 @@ What SSP needs from it:
 | Partials / bytes in reassembly | 4 / `MaxPartialBytes = 2 × MaxFragments × Chunk` | [D], [derived], §5 |
 | `MaxInstruction` | `MaxRemoteBytes + 21` | [derived] |
 | Echo ack delay | 50 ms | [P §3.2] |
-| Input: `MaxKeyEvent`, `MaxPendingInput`, `MaxRead`, `MaxDiffBytes`, `MaxDiffEvents`, `RetainBytes`, `ConsumedStep` | 4096, 64 KiB, 16 KiB, 128 KiB, 65536, 256 KiB, 16 KiB | [D], [derived], §10.1 |
+| Input: `MaxKeyEvent`, `MaxPendingInput`, `MaxRead`, `MaxDiffBytes`, `MaxDiffEvents`, `RetainBytes`, `ConsumedStep` | 16 KiB, 64 KiB, 16 KiB, 128 KiB, 65536, 256 KiB, 16 KiB | [D], [derived], §10.1 |
 
 ## 12. What the tests must show
 

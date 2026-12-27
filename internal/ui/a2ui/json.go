@@ -503,14 +503,19 @@ func (r *reader) component(v Value) Component {
 func (r *reader) prop(pd *PropDef, where string, v Value) Prop {
 	p := Prop{Index: pd.Index}
 	switch pd.Kind {
-	case KString, KNumber, KBool:
-		p.Dyn = r.dyn(where, v)
-		if !p.Dyn.Bound {
-			ok := map[PropKind]Kind{KString: String, KNumber: Number, KBool: Bool}[pd.Kind] == v.Kind
-			if !ok {
-				r.fail("%s is a literal of the wrong type", where)
-			}
+	case KString, KNumber, KBool, KStringList:
+		p.Dyn = r.typedDyn(pd.Kind, where, v)
+	case KLitNumber, KLitBool:
+		if v.Kind != literalKind[pd.Kind] {
+			r.fail("%s is not a literal of its type", where)
 		}
+		p.Dyn = Dyn{Lit: v}
+	case KOptions:
+		p.Pairs = r.pairs(where, v, 0, MaxOptions, "label", "value", r.str)
+	case KTabs:
+		p.Pairs = r.pairs(where, v, 1, MaxTabs, "title", "child", r.id)
+	case KChecks:
+		p.Pairs = r.checks(where, v)
 	case KEnum:
 		p.Text = r.str(where, v)
 		if !slices.Contains(pd.Enum, p.Text) && r.err == nil {
@@ -530,9 +535,165 @@ func (r *reader) prop(pd *PropDef, where string, v Value) Prop {
 	return p
 }
 
-// dyn reads a dynamic property: a binding {"@path": p}, or a literal that
-// is not an object. Catalog v1 has no functions, so {"@call"} is refused
-// (ui.md §7), and so is any other object.
+// literalKind is the type of a literal of each kind that holds one
+// (ui.md §4.2, "The value of a prop").
+var literalKind = map[PropKind]Kind{KString: String, KNumber: Number, KBool: Bool,
+	KStringList: Array, KLitNumber: Number, KLitBool: Bool}
+
+// typedDyn reads a dynamic property of the kind k, whose literal must be
+// of its type. A KStringList's literal is a list of strings; ui/tlv
+// already bounds it to MaxItems.
+func (r *reader) typedDyn(k PropKind, where string, v Value) Dyn {
+	d := r.propDyn(where, v)
+	if r.err != nil {
+		return d
+	}
+	if d.Call != nil {
+		if err := checkCall(d.Call, literalKind[k], 1); err != nil {
+			r.fail("%s: %v", where, err)
+		}
+		return d
+	}
+	if d.Bound {
+		return d
+	}
+	if v.Kind != literalKind[k] || k == KStringList && !stringList(v) {
+		r.fail("%s is a literal of the wrong type", where)
+	}
+	return d
+}
+
+// stringList says whether v is a list of strings.
+func stringList(v Value) bool {
+	for _, e := range v.A {
+		if e.Kind != String {
+			return false
+		}
+	}
+	return v.Kind == Array
+}
+
+// pairs reads a list of lo to hi objects, each with exactly the members a,
+// a DynamicString, and b, which text reads: the options of a KOptions or
+// the tabs of a KTabs.
+func (r *reader) pairs(where string, v Value, lo, hi int, a, b string, text func(string, Value) string) []Pair {
+	if v.Kind != Array || len(v.A) < lo || len(v.A) > hi {
+		r.fail("%s is not a list of %d to %d", where, lo, hi)
+		return nil
+	}
+	ps := make([]Pair, 0, len(v.A))
+	for _, x := range v.A {
+		if !r.members(where, x, []string{a, b}) {
+			return nil
+		}
+		ps = append(ps, Pair{Label: r.typedDyn(KString, where+"."+a, member(x, a)), Text: text(where+"."+b, member(x, b))})
+	}
+	return ps
+}
+
+// checks reads A2UI's @checks [A2UI common_types.json, CheckRule]: at
+// most MaxChecks checks, each a condition, a binding or a call that
+// gives a boolean, and an optional message.
+func (r *reader) checks(where string, v Value) []Pair {
+	if v.Kind != Array || len(v.A) > MaxChecks {
+		r.fail("%s is not a list of at most %d checks", where, MaxChecks)
+		return nil
+	}
+	ps := make([]Pair, 0, len(v.A))
+	for _, x := range v.A {
+		if !r.members(where, x, []string{"condition"}, "message") {
+			return nil
+		}
+		cond := member(x, "condition")
+		if cond.Kind != Object {
+			r.fail("%s: a condition is not a binding or a call", where)
+			return nil
+		}
+		d := r.propDyn(where, cond)
+		if d.Call != nil && r.err == nil {
+			if err := checkCall(d.Call, Bool, 1); err != nil {
+				r.fail("%s: %v", where, err)
+			}
+		}
+		p := Pair{Label: d}
+		if m, ok := get(x, "message"); ok {
+			p.Text = r.str(where+".message", m)
+		}
+		ps = append(ps, p)
+	}
+	return ps
+}
+
+// propDyn reads a dynamic property: a call, a binding, or a literal that
+// is not an object. The caller holds a call to checkCall.
+func (r *reader) propDyn(where string, v Value) Dyn {
+	if _, ok := get(v, "@call"); ok && v.Kind == Object {
+		return Dyn{Call: r.call(where, v)}
+	}
+	return r.dyn(where, v)
+}
+
+// call reads A2UI's FunctionCall, {"@call": name, "args": {...}} [A2UI
+// common_types.json], into the model: a function of the table, and its
+// arguments by their parameters' names. checkCall then holds it to the
+// rules, as it holds a call from the wire. A2UI's catalogId member is
+// refused: catalog v1 is the only catalog, and so is the system function
+// @index, which is not in the set (B9).
+func (r *reader) call(where string, v Value) *Call {
+	if !r.members(where, v, []string{"@call", "args"}) {
+		return nil
+	}
+	name := r.str(where, member(v, "@call"))
+	def, ok := LookupFunction(name)
+	if r.err != nil {
+		return nil
+	}
+	if !ok {
+		r.fail("%s calls %.64q, which is not a function of the catalog", where, name)
+		return nil
+	}
+	args := member(v, "args")
+	if args.Kind != Object {
+		r.fail("%s: the args of %s are not an object", where, name)
+		return nil
+	}
+	c := &Call{Fn: def.Code, Args: make([]Arg, 0, min(len(args.O), MaxCallArgs))}
+	for _, m := range args.O {
+		pd, ok := def.Param(m.K)
+		if !ok {
+			r.fail("%s: %s has no parameter %.64q", where, name, m.K)
+			return nil
+		}
+		a := Arg{Index: pd.Index}
+		if pd.Type == ArgBools {
+			if m.V.Kind != Array {
+				r.fail("%s: %s.%s is not a list", where, name, m.K)
+				return nil
+			}
+			a.List = make([]Dyn, 0, min(len(m.V.A), MaxCallArgs))
+			for _, x := range m.V.A {
+				a.List = append(a.List, r.argDyn(where, x))
+			}
+		} else {
+			a.Value = r.argDyn(where, m.V)
+		}
+		c.Args = append(c.Args, a)
+	}
+	slices.SortFunc(c.Args, func(a, b Arg) int { return int(a.Index) - int(b.Index) })
+	return c
+}
+
+// argDyn reads one argument of a call: a call, a binding, or a literal.
+func (r *reader) argDyn(where string, v Value) Dyn {
+	if v.Kind == Object {
+		return r.propDyn(where, v)
+	}
+	return Dyn{Lit: v}
+}
+
+// dyn reads a binding {"@path": p}, or a literal that is not an object,
+// which is all that an action's context takes (ui.md §7): any other
+// object is refused, a call too.
 func (r *reader) dyn(where string, v Value) Dyn {
 	if v.Kind != Object {
 		return Dyn{Lit: v}
@@ -574,8 +735,9 @@ func (r *reader) children(where string, v Value) Children {
 // id grammar, and a context whose values are literals or bindings [A2UI
 // DynamicValue]. A literal is not null, and a literal object has no
 // member whose name starts with one "@", as A2UI's schema says, so that a
-// binding is never read as a literal. The functionCall form is refused:
-// catalog v1 has no functions.
+// binding is never read as a literal. A context value takes no call.
+// The functionCall form is refused until openUrl comes as an action
+// (§8.4 of docs/plans/base-catalog-and-themes.md).
 func (r *reader) action(v Value) Action {
 	if !r.members("an action", v, []string{"event"}) {
 		return Action{}
@@ -741,6 +903,25 @@ func appendProp(b []byte, pd *PropDef, p Prop) []byte {
 	switch pd.Kind {
 	case KEnum, KChild, KGroup:
 		return appendString(b, p.Text)
+	case KOptions:
+		return appendPairs(b, p.Pairs, "label", "value")
+	case KTabs:
+		return appendPairs(b, p.Pairs, "title", "child")
+	case KChecks:
+		b = append(b, '[')
+		for i, c := range p.Pairs {
+			if i > 0 {
+				b = append(b, ',')
+			}
+			b = append(b, `{"condition":`...)
+			b = appendDyn(b, c.Label)
+			if c.Text != "" {
+				b = append(b, `,"message":`...)
+				b = appendString(b, c.Text)
+			}
+			b = append(b, '}')
+		}
+		return append(b, ']')
 	case KChildren:
 		if t := p.Children.Template; t != nil {
 			b = append(b, `{"componentId":`...)
@@ -763,13 +944,64 @@ func appendProp(b []byte, pd *PropDef, p Prop) []byte {
 	return appendDyn(b, p.Dyn)
 }
 
+// appendPairs appends a list of pairs as objects of the members a, the
+// label, and b, the text.
+func appendPairs(b []byte, ps []Pair, a, t string) []byte {
+	b = append(b, '[')
+	for i, p := range ps {
+		if i > 0 {
+			b = append(b, ',')
+		}
+		b = append(b, `{"`+a+`":`...)
+		b = appendDyn(b, p.Label)
+		b = append(b, `,"`+t+`":`...)
+		b = appendString(b, p.Text)
+		b = append(b, '}')
+	}
+	return append(b, ']')
+}
+
 func appendDyn(b []byte, d Dyn) []byte {
+	if d.Call != nil {
+		return appendCall(b, d.Call)
+	}
 	if d.Bound {
 		b = append(b, `{"@path":`...)
 		b = appendString(b, d.Path)
 		return append(b, '}')
 	}
 	return appendValue(b, d.Lit)
+}
+
+// appendCall appends a call as A2UI's FunctionCall, its arguments in
+// the order of their parameters. c passed checkCall, so its function and
+// parameters are in the table.
+func appendCall(b []byte, c *Call) []byte {
+	def, _ := LookupFunctionCode(c.Fn)
+	b = append(b, `{"@call":`...)
+	b = appendString(b, def.Name)
+	b = append(b, `,"args":{`...)
+	for i, a := range c.Args {
+		if i > 0 {
+			b = append(b, ',')
+		}
+		pd, _ := def.ParamByIndex(a.Index)
+		b = appendString(b, pd.Name)
+		b = append(b, ':')
+		if pd.Type != ArgBools {
+			b = appendDyn(b, a.Value)
+			continue
+		}
+		b = append(b, '[')
+		for j, d := range a.List {
+			if j > 0 {
+				b = append(b, ',')
+			}
+			b = appendDyn(b, d)
+		}
+		b = append(b, ']')
+	}
+	return append(b, "}}"...)
 }
 
 func appendAction(b []byte, a Action) []byte {
