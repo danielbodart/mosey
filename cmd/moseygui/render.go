@@ -240,17 +240,28 @@ func (r *renderer) flex(gtx layout.Context, seq uint64, axis layout.Axis, justif
 			used += main(out[i].size)
 		}
 	}
+	// justify follows CSS's justify-content, which A2UI's guide maps it
+	// to [A2UI basic_catalog_implementation_guide.md, Row]: stretch is
+	// start in a flex box, as CSS says, since a child grows by its weight.
 	space := max(minMain-used, 0)
 	before, between := 0, 0
-	switch justify {
+	switch n := len(kids); justify {
 	case "end":
 		before = space
 	case "center":
 		before = space / 2
 	case "spaceBetween":
-		if len(kids) > 1 {
-			between = space / (len(kids) - 1)
+		if n > 1 {
+			between = space / (n - 1)
 		}
+	case "spaceAround":
+		if n > 0 {
+			between = space / n
+			before = between / 2
+		}
+	case "spaceEvenly":
+		between = space / (n + 1)
+		before = between
 	}
 	size := minCross
 	for i, l := range out {
@@ -842,20 +853,28 @@ func (w *window) act(d *uiWidgets, seq uint64, ev a2ui.ActionEvent, source, how 
 	}
 }
 
-// list draws a List: its children from the top, scrolled. Its rows'
-// Buttons are placed where this frame drew them, from the list's scroll
-// position, so the focus and the key log know them as any other Button
+// list draws a List: its children from the top, or from the left when
+// its direction is horizontal, scrolled. Its rows' Buttons are placed
+// where this frame drew them, from the list's scroll position, so the
+// focus and the key log know them as any other Button
 // (logSurfaceButtons logs one again when the scroll moves it). A row
-// that the list did not show this frame places nothing.
+// that the list did not show this frame places nothing. A row of a
+// horizontal list is at most as wide as the list, as A2UI's guide asks
+// [A2UI basic_catalog_implementation_guide.md, List].
 func (r *renderer) list(gtx layout.Context, seq uint64, n *uiview.Node) layout.Dimensions {
 	k := nodeKey{seq, n.Key}
 	d := r.wd
 	d.used[k] = true
+	axis := layout.Vertical
+	if n.Axis == "horizontal" {
+		axis = layout.Horizontal
+	}
 	l, ok := d.lists[k]
-	if !ok {
-		l = &widget.List{List: layout.List{Axis: layout.Vertical}}
+	if !ok || l.List.Axis != axis {
+		l = &widget.List{List: layout.List{Axis: axis}}
 		d.lists[k] = l
 	}
+	width := gtx.Constraints.Max.X
 	if i, ok := d.scrollTo(seq, n, l.List.Position.First, l.List.Position.Offset, l.List.Position.Count); ok {
 		// A key moved the selection out of view (ui.md §12).
 		l.List.Position.First, l.List.Position.Offset = i, 0
@@ -872,27 +891,30 @@ func (r *renderer) list(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 	rows := map[int]row{}
 	dims := l.List.Layout(gtx, len(n.Children), func(gtx layout.Context, i int) layout.Dimensions {
 		from := len(r.placed)
+		if axis == layout.Horizontal {
+			gtx.Constraints.Max.X = width
+		}
 		d := r.node(gtx, seq, n.Children[i])
-		rows[i] = row{placed: slices.Clone(r.placed[from:]), size: d.Size.Y}
+		rows[i] = row{placed: slices.Clone(r.placed[from:]), size: axis.Convert(d.Size).X}
 		r.placed = r.placed[:from]
 		return d
 	})
 	r.placed = r.placed[:start]
 	pos := l.List.Position
 	area := image.Rectangle{Max: dims.Size}
-	y := -pos.Offset
+	at := -pos.Offset
 	for i := pos.First; i < pos.First+pos.Count; i++ {
 		rw, ok := rows[i]
 		if !ok {
 			break
 		}
 		for _, p := range rw.placed {
-			p.rect = p.rect.Add(image.Pt(0, y)).Intersect(area)
+			p.rect = p.rect.Add(axis.Convert(image.Pt(at, 0))).Intersect(area)
 			if !p.rect.Empty() {
 				r.placed = append(r.placed, p)
 			}
 		}
-		y += rw.size
+		at += rw.size
 	}
 	r.placed = append(r.placed, placedAt{kind: placedList, key: k, source: n.ID, rect: area})
 	return dims

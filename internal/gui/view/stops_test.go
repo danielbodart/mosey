@@ -244,9 +244,10 @@ func TestAHiddenNodeGivesNoStop(t *testing.T) {
 // it.
 func TestEachKindOfStopHasItsOwnKeys(t *testing.T) {
 	for kind, want := range map[string][]string{
-		"Button":    {"Enter", "Space"},
-		"TextField": nil,
-		"List":      {"ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"},
+		"Button":          {"Enter", "Space"},
+		"TextField":       nil,
+		"List":            {"ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"},
+		"List.horizontal": {"ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"},
 	} {
 		if len(keyTable[kind]) != len(want) {
 			t.Errorf("%s has %d keys, want %v", kind, len(keyTable[kind]), want)
@@ -263,5 +264,28 @@ func TestEachKindOfStopHasItsOwnKeys(t *testing.T) {
 	}
 	if st := Select(parts, sel(200), "ArrowDown", 1); st.Sel != sel(201) || st.Press != nil {
 		t.Errorf("ArrowDown on a row is %+v", st)
+	}
+}
+
+// A horizontal List moves with Left and Right, not Up and Down (§4.1 of
+// docs/plans/base-catalog-and-themes.md).
+func TestAHorizontalListMovesWithLeftAndRight(t *testing.T) {
+	root := sessionsTree(3)
+	root.Children[1].Axis = "horizontal"
+	parts := Parts(root, AllShown{})
+	for _, c := range []struct {
+		k     string
+		taken bool
+		want  uint64
+	}{
+		{"ArrowRight", true, 202},
+		{"ArrowLeft", true, 200},
+		{"ArrowDown", false, 201},
+		{"ArrowUp", false, 201},
+	} {
+		s := Select(parts, sel(201), c.k, 1)
+		if s.Taken != c.taken || s.Sel != sel(c.want) {
+			t.Errorf("%s gives %+v", c.k, s)
+		}
 	}
 }

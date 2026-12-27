@@ -160,7 +160,10 @@
             "start",
             "center",
             "end",
-            "spaceBetween"
+            "spaceBetween",
+            "spaceAround",
+            "spaceEvenly",
+            "stretch"
           ],
           "type": "string"
         },
@@ -200,7 +203,7 @@
       "type": "object"
     },
     "List": {
-      "description": "A vertical list that scrolls.",
+      "description": "A list that scrolls.",
       "properties": {
         "children": {
           "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ChildList",
@@ -208,6 +211,14 @@
         },
         "component": {
           "const": "List"
+        },
+        "direction": {
+          "description": "The direction in which the rows go and the list scrolls.",
+          "enum": [
+            "vertical",
+            "horizontal"
+          ],
+          "type": "string"
         },
         "weight": {
           "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicNumber",
@@ -236,7 +247,10 @@
             "start",
             "center",
             "end",
-            "spaceBetween"
+            "spaceBetween",
+            "spaceAround",
+            "spaceEvenly",
+            "stretch"
           ],
           "type": "string"
         },

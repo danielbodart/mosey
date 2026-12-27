@@ -1360,7 +1360,7 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
 | 2 | `Row` | **children**, justify, weight | all |
 | 3 | `Text` | **text**, variant (`body`, `caption`, `title`, `chip`), weight | the hosts list, the sessions list |
 | 4 | `Button` | **child**, **action**, variant (`default`, `primary`, `borderless`), weight | a host, a session |
-| 5 | `List` | **children** (ids or a template), weight | the hosts list, the sessions list |
+| 5 | `List` | **children** (ids or a template), weight, direction (`vertical`, `horizontal`) | the hosts list, the sessions list |
 | 6 | `Terminal` | weight | the local layout only |
 | 7 | `Surfaces` | **group** (`""` is the default place), frame (`bar`, `line`), weight | the local layout only |
 | 8 | `TextField` | **label**, **value**, variant (`shortText`, `obscured`), weight | the passphrase question (§7.5); remote programs (§5.6) |
@@ -1376,8 +1376,15 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
   an edge (`card.shape`, §7.2). A `Divider` draws a line across its
   place: a `horizontal` one is as wide as its place, a `vertical` one as
   high. It takes no input. Neither is a stop (§12).
-- `justify` is one of `start`, `center`, `end` and `spaceBetween`
-  [S13]. `weight` is a number or a binding.
+- `justify` is one of `start`, `center`, `end`, `spaceBetween`,
+  `spaceAround`, `spaceEvenly` and `stretch` [S13, A2UI]. It follows
+  CSS's `justify-content`, as A2UI's guide says [A2UI
+  `basic_catalog_implementation_guide.md`]: `stretch` is `start` in a
+  flex box, because a child grows by its `weight`. `weight` is a number
+  or a binding.
+- A `List` goes from the top and scrolls up and down, or with
+  `direction` `horizontal` goes from the left and scrolls left and
+  right. A row of a horizontal `List` is at most as wide as the list.
 - `children` is a list of ids, or a template `{componentId, path}` over
   a list in the data model [A2UI]. A template binds each row's value,
   never its position (§10).
@@ -2561,6 +2568,7 @@ the `description` of `Button.action` and `List.children` in
     Button outside a `List`, and each `TextField`, in the order that
     they draw [D: Claude]. A Button in a Button's label is not a part.
   - **The keys.** ArrowUp and ArrowDown move the selection in a `List`.
+    In a horizontal `List`, ArrowLeft and ArrowRight move it.
     Home and End go to its ends. PageUp and PageDown move it by the
     rows that show. Enter or Space presses the selected Button. In a
     `TextField`, Space is a character, and Enter goes on to

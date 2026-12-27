@@ -251,3 +251,14 @@ func TestACardHoldsItsChildAndADividerItsAxis(t *testing.T) {
 		t.Errorf("a Card and a Divider gave stops: %+v", parts)
 	}
 }
+
+// A List's direction is vertical unless it says horizontal (A2UI's
+// default).
+func TestAListsDirectionIsItsAxis(t *testing.T) {
+	for dir, want := range map[string]string{"": "vertical", `,"direction":"horizontal"`: "horizontal", `,"direction":"vertical"`: "vertical"} {
+		s := surfaceOf(t, a2ui.Remote, `{"id":"root","component":"List","children":["t"]`+dir+`},{"id":"t","component":"Text","text":"a"}`, "")
+		if root, _ := Build(s, false); root.Axis != want {
+			t.Errorf("%q: the axis is %q", dir, root.Axis)
+		}
+	}
+}

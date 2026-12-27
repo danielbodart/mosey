@@ -34,6 +34,12 @@ func FuzzBuild(f *testing.F) {
 	// A Card round a Column with Dividers on both axes (stage 3 step 1).
 	f.Add([]byte(createLine(`{"id":"root","component":"Card","child":"c"},{"id":"c","component":"Column","children":["d","r"]},`+
 		`{"id":"d","component":"Divider"},{"id":"r","component":"Row","children":["v"]},{"id":"v","component":"Divider","axis":"vertical"}`, "")))
+	// A horizontal List and the later justify values (stage 3 step 3).
+	f.Add([]byte(createLine(`{"id":"root","component":"Column","children":["r","l"],"justify":"spaceEvenly"},`+
+		`{"id":"r","component":"Row","children":["a"],"justify":"stretch"},{"id":"a","component":"Button","child":"t","action":{"event":{"name":"go"}}},`+
+		`{"id":"t","component":"Text","text":"go"},{"id":"l","component":"List","children":{"componentId":"b","path":"/r"},"direction":"horizontal"},`+
+		`{"id":"b","component":"Button","child":"x","action":{"event":{"name":"pick","context":{"v":{"@path":"v"}}}}},{"id":"x","component":"Text","text":{"@path":"v"}}`,
+		`{"r":[{"v":1},{"v":2}]}`)))
 	f.Fuzz(func(t *testing.T, in []byte) {
 		for _, scope := range []a2ui.Scope{a2ui.Remote, a2ui.Local} {
 			s := surfaceFrom(in, scope)

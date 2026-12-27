@@ -245,9 +245,11 @@ var Catalog = []ComponentDef{
 		{Name: "action", Index: 2, Kind: KAction, Critical: true, Doc: docAction},
 		{Name: "variant", Index: 3, Kind: KEnum, Enum: []string{"default", "primary", "borderless"}, Doc: "The style."},
 		{Name: "weight", Index: 4, Kind: KNumber, Doc: docWeight}}},
-	{Name: "List", Code: 5, Doc: "A vertical list that scrolls.", Props: []PropDef{
+	{Name: "List", Code: 5, Doc: "A list that scrolls.", Props: []PropDef{
 		{Name: "children", Index: 1, Kind: KChildren, Critical: true, Doc: docListChildren},
-		{Name: "weight", Index: 2, Kind: KNumber, Doc: docWeight}}},
+		{Name: "weight", Index: 2, Kind: KNumber, Doc: docWeight},
+		{Name: "direction", Index: 3, Kind: KEnum, Enum: []string{"vertical", "horizontal"},
+			Doc: "The direction in which the rows go and the list scrolls."}}},
 	{Name: "Terminal", Code: 6, LocalOnly: true, Mosey: true, Doc: "The local layout only: the terminal of the session's connection. " +
 		"Its cells, keys, selection and size are moseygui's, never a document's.", Props: []PropDef{
 		{Name: "weight", Index: 1, Kind: KNumber, Doc: docWeight}}},
@@ -280,7 +282,11 @@ var Catalog = []ComponentDef{
 		{Name: "weight", Index: 2, Kind: KNumber, Doc: docWeight}}},
 }
 
-var justify = []string{"start", "center", "end", "spaceBetween"}
+// justify is A2UI's main-axis arrangement of a Row and a Column [A2UI
+// catalogs/basic/v1/catalog.json]. An enum value travels by its index,
+// so the values that came later are appended (§3.1 of
+// docs/plans/base-catalog-and-themes.md).
+var justify = []string{"start", "center", "end", "spaceBetween", "spaceAround", "spaceEvenly", "stretch"}
 
 var (
 	byName = map[string]*ComponentDef{}

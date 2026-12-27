@@ -209,8 +209,12 @@ func Select(parts []Part, sel Selection, k string, page int) Step {
 	if f, ok := keyTable[parts[at.part].Rows[at.row].Node.Type][k]; ok {
 		return f(at)
 	}
-	if parts[at.part].List != nil {
-		if f, ok := keyTable["List"][k]; ok {
+	if l := parts[at.part].List; l != nil {
+		table := keyTable["List"]
+		if l.Axis == "horizontal" {
+			table = keyTable["List.horizontal"]
+		}
+		if f, ok := table[k]; ok {
 			return f(at)
 		}
 	}
@@ -259,5 +263,15 @@ var keyTable = map[string]map[string]func(stopAt) Step{
 		"End":       func(s stopAt) Step { return s.in(len(s.parts[s.part].Rows) - 1) },
 		"PageUp":    func(s stopAt) Step { return s.in(s.row - s.page) },
 		"PageDown":  func(s stopAt) Step { return s.in(s.row + s.page) },
+	},
+	// A List whose direction is horizontal moves with Left and Right in
+	// place of Up and Down (§4.1 of plans/base-catalog-and-themes.md).
+	"List.horizontal": {
+		"ArrowLeft":  func(s stopAt) Step { return s.in(s.row - 1) },
+		"ArrowRight": func(s stopAt) Step { return s.in(s.row + 1) },
+		"Home":       func(s stopAt) Step { return s.in(0) },
+		"End":        func(s stopAt) Step { return s.in(len(s.parts[s.part].Rows) - 1) },
+		"PageUp":     func(s stopAt) Step { return s.in(s.row - s.page) },
+		"PageDown":   func(s stopAt) Step { return s.in(s.row + s.page) },
 	},
 }

@@ -147,7 +147,8 @@ type Component struct {
 	// TextField, Row, Column, List, Card, Divider), or WindowButton.
 	Kind    string `json:"kind"`
 	Variant string `json:"variant,omitempty"`
-	// Axis is a Divider's axis: "horizontal" or "vertical".
+	// Axis is a Divider's axis or a List's direction: "horizontal" or
+	// "vertical".
 	Axis string `json:"axis,omitempty"`
 	// Text is a Text's text, a TextField's label, or a Button's label:
 	// the text of its children.
