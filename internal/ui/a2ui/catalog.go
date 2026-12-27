@@ -163,7 +163,9 @@ const (
 // A2UI's basic catalog; List takes the hosts and the sessions lists of
 // stage one (ui.md §7.1); Terminal and Surfaces are for the local layout
 // only. TextField is A2UI's basic catalog's TextField, with the variants
-// shortText and obscured, inside catalog v1 [D: Dan, 2026-12-20].
+// shortText and obscured, inside catalog v1 [D: Dan, 2026-12-20], and
+// longText, whose value has its own bound, tlv.MaxLongText [D: Dan,
+// 2026-12-27] (longtext.go).
 var Catalog = []ComponentDef{
 	{Name: "Column", Code: 1, Doc: "Children from top to bottom.", Props: []PropDef{
 		{Name: "children", Index: 1, Kind: KChildren, Critical: true, Doc: docChildren},
@@ -193,15 +195,17 @@ var Catalog = []ComponentDef{
 		{Name: "group", Index: 1, Kind: KGroup, Critical: true, Doc: "The group that this place shows; \"\" is the default place."},
 		{Name: "frame", Index: 2, Kind: KEnum, Enum: []string{"bar", "line"}, Doc: "The shape of the frames: two lines, or one."},
 		{Name: "weight", Index: 3, Kind: KNumber, Doc: docWeight}}},
-	{Name: "TextField", Code: 8, Doc: "A one-line field for text input. As the user types, the renderer writes the text " +
+	{Name: "TextField", Code: 8, Doc: "A field for text input. As the user types, the renderer writes the text " +
 		"to its own copy of the data model at the path that value binds (A2UI's two-way binding). " +
 		"A Button's action context binds that path to send the text; with sendDataModel, the data model carries it too. " +
 		"Enter in the field does nothing by itself: bind Enter in mosey_keys to submit.", Props: []PropDef{
 		{Name: "label", Index: 1, Kind: KString, Critical: true, Doc: "The text label for the input field."},
 		{Name: "value", Index: 2, Kind: KString, Critical: true, Doc: "The value of the text field: bind it to a path, such as {\"@path\": \"/name\"}."},
-		{Name: "variant", Index: 3, Kind: KEnum, Enum: []string{"shortText", "obscured"},
+		{Name: "variant", Index: 3, Kind: KEnum, Enum: []string{"shortText", "obscured", "longText"},
 			Doc: "shortText: one line. obscured: one line that shows a dot for each character, for a password; copy and cut do nothing. " +
-				"longText and number are not in catalog v1."},
+				"longText: text of up to 8192 bytes, where every other string is at most 4096; " +
+				"send the field before a long value at its path, and take the long value away before the field. " +
+				"number is not in catalog v1."},
 		{Name: "weight", Index: 4, Kind: KNumber, Doc: docWeight}}},
 }
 

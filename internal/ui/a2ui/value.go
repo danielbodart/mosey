@@ -75,9 +75,14 @@ var errValue = errors.New("a value outside ui.md §4.2")
 // most MaxString bytes of UTF-8 with no C0 control other than TAB and LF
 // [choice: they draw nothing, and the rule bounds the JSON form, ui.md
 // §15: no character then needs a six-byte \u escape].
-func checkString(s string) error {
-	if len(s) > tlv.MaxString || !tlv.ValidText(s) {
-		return fmt.Errorf("%w: a string of %d bytes, over %d, not UTF-8 or with a control character", errValue, len(s), tlv.MaxString)
+func checkString(s string) error { return checkText(s, tlv.MaxString) }
+
+// checkText is checkString with a bound of max bytes: tlv.MaxLongText
+// for a string of a data model, which may be a longText field's value
+// (ui.md §7, §15).
+func checkText(s string, max int) error {
+	if len(s) > max || !tlv.ValidText(s) {
+		return fmt.Errorf("%w: a string of %d bytes, over %d, not UTF-8 or with a control character", errValue, len(s), max)
 	}
 	return nil
 }

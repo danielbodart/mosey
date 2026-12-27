@@ -352,7 +352,7 @@ func FuzzCheckCall(f *testing.F) {
 		callJSON("openUrl", `"url":"https://example.com"`),
 		callJSON("length", `"value":"x"`),
 	} {
-		v, err := parseValue([]byte(c), true)
+		v, err := parseValue([]byte(c), true, "")
 		if err != nil {
 			f.Fatal(err)
 		}
@@ -381,7 +381,7 @@ func FuzzCheckCall(f *testing.F) {
 			}
 			if err == nil {
 				j := appendDyn(nil, d)
-				v, perr := parseValue(j, true)
+				v, perr := parseValue(j, true, "")
 				r := &reader{}
 				jd := r.propDyn("fuzz", v)
 				if perr != nil || r.err != nil || jd.Call == nil || !jd.equal(d) {
@@ -396,7 +396,7 @@ func FuzzCheckCall(f *testing.F) {
 		if !json.Valid(b) {
 			return
 		}
-		v, err := parseValue(b, true)
+		v, err := parseValue(b, true, "")
 		if err != nil || v.Kind != Object {
 			return
 		}

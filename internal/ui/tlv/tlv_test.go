@@ -162,6 +162,48 @@ func TestAStringOverMaxStringIsRefusedBeforeItIsRead(t *testing.T) {
 	refused(t, AppendUvarint([]byte{tagString}, MaxString+1), ErrMalformed)
 }
 
+func TestALongValueTakesAStringOfMaxLongTextAndNoMore(t *testing.T) {
+	at := AppendValue(nil, arr(str(strings.Repeat("x", MaxLongText))))
+	r := NewReader(at)
+	v := r.LongValue()
+	r.End()
+	if err := r.Err(); err != nil || len(v.A[0].S) != MaxLongText {
+		t.Fatalf("a string of MaxLongText bytes: %v", err)
+	}
+	if err := v.CheckLong(); err != nil {
+		t.Fatalf("CheckLong refuses a string of MaxLongText bytes: %v", err)
+	}
+	if err := v.Check(); err == nil {
+		t.Fatal("Check takes a string over MaxString")
+	}
+	// The length alone, with no bytes after it: the bound refuses it
+	// before it reads.
+	r = NewReader(AppendUvarint([]byte{tagString}, MaxLongText+1))
+	r.LongValue()
+	if err := r.Err(); !errors.Is(err, ErrMalformed) {
+		t.Fatalf("a string of MaxLongText+1 bytes: got %v, want ErrMalformed", err)
+	}
+	if err := str(strings.Repeat("x", MaxLongText+1)).CheckLong(); err == nil {
+		t.Fatal("CheckLong takes a string over MaxLongText")
+	}
+}
+
+func TestALongValueKeepsItsKeysWithinMaxString(t *testing.T) {
+	long := obj(Member{strings.Repeat("k", MaxString+1), Value{}})
+	if err := long.CheckLong(); err == nil {
+		t.Fatal("CheckLong takes a key over MaxString")
+	}
+	r := NewReader(AppendValue(nil, long))
+	r.LongValue()
+	if err := r.Err(); !errors.Is(err, ErrMalformed) {
+		t.Fatalf("a key over MaxString: got %v, want ErrMalformed", err)
+	}
+}
+
+func TestAValueStillRefusesAStringOverMaxString(t *testing.T) {
+	refused(t, AppendValue(nil, str(strings.Repeat("x", MaxString+1))), ErrMalformed)
+}
+
 func TestAValueDeeperThanMaxDepthIsRefused(t *testing.T) {
 	// MaxDepth arrays around a scalar, and MaxDepth arrays with an
 	// empty one innermost, are the most that nest.

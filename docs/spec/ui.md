@@ -639,6 +639,9 @@ the renderer can follow A2UI (§7):
   a secret would show in clear, and its events would not be marked
   (§5.6). So the text drops, and the renderer zeroes it [D: Claude,
   2026-12-26].
+- A field path that had a `longText` field also goes when it has none
+  now. The user's text there can be longer than `MaxString`, and only a
+  `longText` field takes that (§7) [D: Claude, 2026-12-27].
 - proto numbers the counted writes of each surface from 1. The path of
   each counted write keeps its number. So the number at a path goes up
   with each counted write there.
@@ -827,8 +830,17 @@ form, §15]. The value tags are closed: an unknown tag is malformed.
 At most `MaxDepth` arrays and objects nest one inside another in a
 value. A scalar adds no level. This is S13's count. The JSON checks of
 §5.3 count the same way. The bounds of a value
-(`MaxString`, `MaxItems`, `MaxDepth`) are constants of `ui/tlv`,
+(`MaxString`, `MaxLongText`, `MaxItems`, `MaxDepth`) are constants of `ui/tlv`,
 because it reads the values from the wire and imports nothing.
+
+**Long values.** A string is at most `MaxString` bytes, but the value
+of a `longText` field (§7) is at most `MaxLongText` bytes [D: Dan,
+2026-12-27]. A value does not say where it is bound. So the reader
+takes a string of up to `MaxLongText` bytes in a data model (in a create
+record and in a data record), and nowhere else. A key stays within
+`MaxString`. Then the surface holds each string that is longer than
+`MaxString` to the path of a `longText` field (§7). A string that breaks
+this rule is malformed: it refuses the diff.
 
 **Two kinds of refusal** (`versioning.md` §8.2 rules 5 and 6). `ui/tlv`
 gives each error one of two marks. *Malformed* is input that no release
@@ -941,7 +953,9 @@ The catalog's documentation says so (§10).
   - an update, a data record, a writes record or a delete for a seq
     that the state does not hold refuses the diff;
   - the component tree of each surface that results is a strict tree
-    (§5.3 step 3), and its data model is an object within the bounds;
+    (§5.3 step 3), and its data model is an object within the bounds,
+    with a string over `MaxString` only at a `longText` field's path
+    (§7);
   - the component codes 6 (`Terminal`) and 7 (`Surfaces`) are refused
     in every catalog 1 surface from the wire. They are only for the
     local layout (§7). A diff that holds one is refused, and the session
@@ -1058,6 +1072,10 @@ proto checks each line in full before it changes anything:
    template multiplies rows: the renderer bounds that in slice C.
    The depth counts the levels of the component tree, `root` included.
    `root` is the top of the tree: no component names it as a child.
+   A string of the data model over `MaxString` bytes is only at the
+   path of a `longText` field (§7). Step 2 takes a string of up to
+   `MaxLongText` bytes only in `createSurface.dataModel` and in
+   `updateDataModel.value`.
    A surface with no components is valid, because A2UI lets an owner
    send them later [A2UI]. It draws nothing until then. A surface with
    any component has a `root`. The tree checks apply to the surface
@@ -1356,10 +1374,22 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
   that copy, so a `Button`'s context, or a key's in `mosey_keys`, carries
   the text when it binds the path [A2UI]. A literal `value`, or one that
   binds `/`, shows its text, and the user cannot edit it.
-- The variants are `shortText`, one line, and `obscured`, one line for a
-  secret (§5.6). A2UI's `longText` and `number` are refused until a
-  surface needs them [D: Claude, 2026-12-20]. A2UI's `placeholder` and
-  `@checks` are not in catalog v1.
+- The variants are `shortText`, one line, `obscured`, one line for a
+  secret (§5.6), and `longText`, text of several lines. A2UI's `number`
+  is refused until a surface needs it [D: Claude, 2026-12-20]. A2UI's
+  `placeholder` and `@checks` are not in catalog v1.
+- **The value of a `longText` field** is at most `MaxLongText` bytes.
+  Every other string of a surface is at most `MaxString` bytes [D: Dan,
+  2026-12-27]. A string of the data model can be longer than
+  `MaxString` only at the path that the `value` of a `longText` field
+  binds. In a template the field binds that path in each row. The field
+  must be in the tree from `root`. The rule applies to each surface that
+  a message or a diff makes. So an owner sends the field before a long
+  value at its path, and removes the long value before the field. A
+  path that had a `longText` field and now has none counts as a field
+  that went (§4.1): the user's text there drops. moseygui draws a
+  `longText` field as one line until its multi-line field comes (step 11
+  of §8.4 in `docs/plans/base-catalog-and-themes.md`).
 - **The owner's update of an edited path.** A2UI says that
   `updateDataModel` replaces the value at its path, also one that the
   user edited, and the field shows the new value [A2UI]. mosey follows
@@ -2692,6 +2722,7 @@ values that it cites.
 | `MaxUIDiff` | 1,155,072 B | client | [derived: at most 64 surfaces in `to`, each at most one create record of 18,009 B (kind 1, len 3, body `MaxSurface` and 1,621 B of write counts), since a surface change is never longer (§4.4): 1,152,576 B; at most 64 deletes of at most 12 B (kind 1, len 1, seq at most 10): 768 B; the count, 2 B. The sum is 1,153,346 B, rounded up to 1 MiB + 104 KiB] |
 | `MaxID` | 64 B: a surface or component id | ui | [choice: S13] |
 | `MaxString` | 4096 B | ui | [choice: S13] |
+| `MaxLongText` | 8192 B: the value of a `longText` field, in a data model, an action's context and an edit | ui | [D: Dan, 2026-12-27, B13 in `docs/plans/base-catalog-and-themes.md`] §4.2, §6, §7 |
 | `MaxPath` | 256 B | ui | [choice: S13] |
 | `MaxItems` | 1024 in an array or object | ui | [choice: S13] |
 | `MaxDepth` | 16 | ui | [choice: S13] |

@@ -151,10 +151,12 @@ func (f fieldPath) covers(p Pointer) bool {
 }
 
 // shownField is a TextField that the component tree of a surface shows: its
-// fieldPath, and whether its variant is obscured (ui.md §5.6).
+// fieldPath, and whether its variant is obscured (ui.md §5.6) or
+// longText (ui.md §7).
 type shownField struct {
 	path     fieldPath
 	obscured bool
+	long     bool
 }
 
 // fieldPaths are the fieldPaths of the TextFields that the component tree
@@ -201,7 +203,8 @@ func (s *Surface) fields() []shownField {
 				}
 			case def.Name == "TextField" && pd.Name == "value" && p.Dyn.Bound:
 				if f, ok := resolveField(scope, p.Dyn.Path); ok && len(f) > 0 {
-					out = append(out, shownField{path: f, obscured: obscuredField(c)})
+					v := fieldVariant(c)
+					out = append(out, shownField{path: f, obscured: v == variantObscured, long: v == variantLongText})
 				}
 			}
 		}
@@ -215,16 +218,29 @@ func allObscured(fs []shownField, path fieldPath) bool {
 	return !slices.ContainsFunc(fs, func(g shownField) bool { return slices.Equal(g.path, path) && !g.obscured })
 }
 
-// obscuredField says whether the TextField c has the variant obscured.
-// A variant that is not set is the first, shortText, as the renderer
-// reads it.
-func obscuredField(c *Component) bool {
+// anyLong says whether a field of fs at path is a longText field.
+func anyLong(fs []shownField, path fieldPath) bool {
+	return slices.ContainsFunc(fs, func(g shownField) bool { return slices.Equal(g.path, path) && g.long })
+}
+
+// The variants of a TextField that the checks of this package read
+// (catalog.go).
+const (
+	variantObscured = "obscured"
+	variantLongText = "longText"
+)
+
+// fieldVariant is the variant of the TextField c. A variant that is not
+// set is the first, shortText, as the renderer reads it.
+func fieldVariant(c *Component) string {
 	pd, ok := c.Def().Prop("variant")
 	if !ok {
-		return false
+		return ""
 	}
-	p, ok := c.Prop(pd.Index)
-	return ok && p.Text == "obscured"
+	if p, ok := c.Prop(pd.Index); ok {
+		return p.Text
+	}
+	return pd.Enum[0]
 }
 
 // resolveField is a binding's path in the scope of a template's row, as
@@ -269,7 +285,9 @@ func (s *Surface) Covers(p Pointer) bool {
 // A path whose fields were all obscured, and that now has a field of
 // another variant, went too: else the text that the user typed as a
 // secret would show in clear, and would no longer be marked and zeroed
-// (ui.md §5.6) [D: Claude, 2026-12-26].
+// (ui.md §5.6) [D: Claude, 2026-12-26]. So did a path that had a
+// longText field and now has none: the user's text there may be longer
+// than tlv.MaxString, which only a longText field takes (ui.md §7).
 func (s *Surface) fieldsGone(old *Surface) (Pointer, bool) {
 	was, now := old.fields(), s.fields()
 	var (
@@ -278,7 +296,8 @@ func (s *Surface) fieldsGone(old *Surface) (Pointer, bool) {
 	)
 	for _, f := range was {
 		if slices.ContainsFunc(now, func(g shownField) bool { return slices.Equal(f.path, g.path) }) &&
-			!(f.obscured && allObscured(was, f.path) && !allObscured(now, f.path)) {
+			!(f.obscured && allObscured(was, f.path) && !allObscured(now, f.path)) &&
+			!(f.long && !anyLong(now, f.path)) {
 			continue
 		}
 		q := f.path.fixed()

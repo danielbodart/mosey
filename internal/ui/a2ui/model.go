@@ -314,6 +314,9 @@ func NewSurface(seq uint64, m *Message) (*Surface, error) {
 	if err := s.checkTree(); err != nil {
 		return nil, err
 	}
+	if err := s.checkData(); err != nil {
+		return nil, err
+	}
 	return s, nil
 }
 
@@ -339,6 +342,11 @@ func (s *Surface) Apply(m *Message) (*Surface, error) {
 		if err := n.checkTree(); err != nil {
 			return nil, err
 		}
+		// A longText field that goes takes the right to a long string
+		// at its path with it (checkData).
+		if err := n.checkData(); err != nil {
+			return nil, err
+		}
 		if p, gone := n.fieldsGone(s); gone {
 			n.Writes = s.Writes.With(p)
 		}
@@ -347,13 +355,10 @@ func (s *Surface) Apply(m *Message) (*Surface, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%w: %w", errModel, err)
 		}
-		if d.Kind != Object {
-			return nil, fmt.Errorf("%w: the data model is not an object", errModel)
-		}
-		if err := d.Check(); err != nil {
-			return nil, fmt.Errorf("%w: the data model: %w", errModel, err)
-		}
 		n.Data = d
+		if err := n.checkData(); err != nil {
+			return nil, err
+		}
 		if s.Covers(m.Path) {
 			n.Writes = s.Writes.With(m.Path)
 		}

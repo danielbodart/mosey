@@ -87,11 +87,11 @@ func CheckJSONLine(line []byte, scope Scope) (*Message, error) {
 	default:
 		return nil, &LineError{Err: fmt.Errorf("%w: %.64q", uisock.ErrUnsupported, env.Type)}
 	}
-	body, err := parseValue(env.Body, true)
+	body, err := parseValue(env.Body, true, longMember[env.Type])
 	if err != nil {
 		// The error line still names the surface (ui.md §5.3): a second
 		// read, with only the framing rules, finds the id.
-		framed, _ := parseValue(env.Body, false)
+		framed, _ := parseValue(env.Body, false, "")
 		return nil, &LineError{SurfaceID: surfaceIDOf(framed), Err: fmt.Errorf("%w: %w", uisock.ErrInvalid, err)}
 	}
 	m, err := readMessage(env.Type, body, scope)
@@ -114,20 +114,31 @@ func surfaceIDOf(body Value) string {
 	return ""
 }
 
+// longMember is the member of each message's body that holds a data
+// model: the only place where a string may be longer than tlv.MaxString,
+// as the value of a longText field (ui.md §7, §15). The surface holds
+// such a string to the path of a longText field (Surface.checkData).
+var longMember = map[string]string{typeCreateSurface: "dataModel", typeUpdateDataModel: "value"}
+
 // parseValue reads b, the body of an envelope that uisock.ParseEnvelope
 // took, as one Value: no duplicate member at any depth (ui.md §5.3 step
 // 1) and at most lineDepth levels of the whole line.
 // With rules, it also holds the value rules of step 2: every string and
 // key to checkString, every number to readNumber, and at most MaxItems
-// members in an array or object. Without them, a number it cannot read
-// is a null; that read is only for the surface id of the error line.
-func parseValue(b []byte, rules bool) (Value, error) {
+// members in an array or object. The strings inside the body's member
+// long, if it is not "", may have up to tlv.MaxLongText bytes; its keys
+// may not. Without rules, a number it cannot read is a null; that read
+// is only for the surface id of the error line.
+func parseValue(b []byte, rules bool, long string) (Value, error) {
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.UseNumber()
-	return readValue(d, 1, rules)
+	return readValue(d, 1, rules, long, tlv.MaxString)
 }
 
-func readValue(d *json.Decoder, depth int, rules bool) (Value, error) {
+// readValue reads one value at depth, with strings of at most maxStr
+// bytes. long is the member of the body, at depth 1, whose strings may
+// have up to tlv.MaxLongText bytes.
+func readValue(d *json.Decoder, depth int, rules bool, long string, maxStr int) (Value, error) {
 	t, err := d.Token()
 	if err != nil {
 		return Value{}, err
@@ -141,7 +152,7 @@ func readValue(d *json.Decoder, depth int, rules bool) (Value, error) {
 		if !rules {
 			return StringValue(t), nil
 		}
-		return StringValue(t), checkString(t)
+		return StringValue(t), checkText(t, maxStr)
 	case json.Number:
 		v, err := readNumber(string(t))
 		if err != nil && !rules {
@@ -158,7 +169,7 @@ func readValue(d *json.Decoder, depth int, rules bool) (Value, error) {
 				if rules && len(a) == tlv.MaxItems {
 					return Value{}, fmt.Errorf("an array of more than %d items", tlv.MaxItems)
 				}
-				v, err := readValue(d, depth+1, rules)
+				v, err := readValue(d, depth+1, rules, long, maxStr)
 				if err != nil {
 					return Value{}, err
 				}
@@ -182,7 +193,11 @@ func readValue(d *json.Decoder, depth int, rules bool) (Value, error) {
 					return Value{}, err
 				}
 			}
-			v, err := readValue(d, depth+1, rules)
+			inner := maxStr
+			if depth == 1 && long != "" && key == long {
+				inner = tlv.MaxLongText
+			}
+			v, err := readValue(d, depth+1, rules, long, inner)
 			if err != nil {
 				return Value{}, err
 			}
@@ -297,7 +312,7 @@ func readMessage(typ string, body Value, scope Scope) (*Message, error) {
 		if v, ok := get(body, "dataModel"); ok {
 			if v.Kind != Object {
 				r.fail("dataModel is not an object")
-			} else if err := v.Check(); err != nil {
+			} else if err := v.CheckLong(); err != nil {
 				r.fail("dataModel: %v", err)
 			}
 			m.Data = v
@@ -328,7 +343,7 @@ func readMessage(typ string, body Value, scope Scope) (*Message, error) {
 			m.Path = p
 		}
 		m.Value = member(body, "value")
-		if err := m.Value.Check(); err != nil {
+		if err := m.Value.CheckLong(); err != nil {
 			r.fail("value: %v", err)
 		}
 		if len(m.Path) == 0 && m.Value.Kind != Object && m.Value.Kind != Null {

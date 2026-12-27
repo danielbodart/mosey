@@ -17,6 +17,14 @@ const (
 	// MaxString is the most bytes in one string of a value, an object
 	// key included.
 	MaxString = 4096
+	// MaxLongText is the most bytes in one string that is the value of
+	// a TextField with the variant longText (ui.md §7, §15) [D: Dan,
+	// 2026-12-27]. Every other string, and every key, stays within
+	// MaxString. A value does not say where it is bound, so LongValue
+	// and CheckLong take any string up to MaxLongText, and ui/a2ui,
+	// which knows the surface, holds a longer string than MaxString to
+	// the path of a longText field.
+	MaxLongText = 8192
 	// MaxItems is the most elements in one array or members in one
 	// object.
 	MaxItems = 1024
@@ -373,11 +381,16 @@ func (v Value) Equal(o Value) bool {
 // §15): the bounds, finite numbers, the text rule for strings and keys,
 // and object keys sorted and unique. An encoder checks a value it did
 // not read from the wire with it, so that what it writes decodes.
-func (v Value) Check() error { return v.check(0) }
+func (v Value) Check() error { return v.check(0, MaxString) }
 
-// check holds v to the rules. depth is the number of arrays and objects
-// around v.
-func (v Value) check(depth int) error {
+// CheckLong is Check with strings of up to MaxLongText bytes: the rule
+// for a data model, an action's context and an edit, which may hold the
+// value of a longText field. Keys stay within MaxString.
+func (v Value) CheckLong() error { return v.check(0, MaxLongText) }
+
+// check holds v to the rules, with strings of at most maxStr bytes.
+// depth is the number of arrays and objects around v.
+func (v Value) check(depth, maxStr int) error {
 	if (v.Kind == Array || v.Kind == Object) && depth >= MaxDepth {
 		return fmt.Errorf("checking a value: more than %d arrays or objects nested", MaxDepth)
 	}
@@ -388,15 +401,15 @@ func (v Value) check(depth int) error {
 			return fmt.Errorf("checking a value: the number %v is not finite", v.N)
 		}
 	case String:
-		if len(v.S) > MaxString || !ValidText(v.S) {
-			return fmt.Errorf("checking a value: a string of %d bytes over %d, not UTF-8 or with a control character", len(v.S), MaxString)
+		if len(v.S) > maxStr || !ValidText(v.S) {
+			return fmt.Errorf("checking a value: a string of %d bytes over %d, not UTF-8 or with a control character", len(v.S), maxStr)
 		}
 	case Array:
 		if len(v.A) > MaxItems {
 			return fmt.Errorf("checking a value: an array of %d elements, over %d", len(v.A), MaxItems)
 		}
 		for _, e := range v.A {
-			if err := e.check(depth + 1); err != nil {
+			if err := e.check(depth+1, maxStr); err != nil {
 				return err
 			}
 		}
@@ -411,7 +424,7 @@ func (v Value) check(depth int) error {
 			if i > 0 && v.O[i-1].K >= m.K {
 				return fmt.Errorf("checking a value: the key %q is not after %q", m.K, v.O[i-1].K)
 			}
-			if err := m.V.check(depth + 1); err != nil {
+			if err := m.V.check(depth+1, maxStr); err != nil {
 				return err
 			}
 		}
@@ -504,11 +517,17 @@ func isSafeInt(n float64) bool { return n == math.Trunc(n) && math.Abs(n) <= max
 // every count and length against its bound and the bytes left, the
 // depth before each level so that no input can recurse further, and the
 // canonical form, so that what is accepted re-encodes to the same bytes.
-func (r *Reader) Value() Value { return r.value(0) }
+func (r *Reader) Value() Value { return r.value(0, MaxString) }
 
-// value reads one value. depth is the number of arrays and objects
-// around it.
-func (r *Reader) value(depth int) Value {
+// LongValue reads one value as Value does, with strings of up to
+// MaxLongText bytes: a data model, an action's context or an edit, which
+// may hold the value of a longText field (ui.md §4.2, §15). Keys stay
+// within MaxString. Each length is still checked before it is read.
+func (r *Reader) LongValue() Value { return r.value(0, MaxLongText) }
+
+// value reads one value, with strings of at most maxStr bytes. depth is
+// the number of arrays and objects around it.
+func (r *Reader) value(depth, maxStr int) Value {
 	switch tag := r.Byte(); tag {
 	case tagNull:
 		return Value{}
@@ -535,7 +554,7 @@ func (r *Reader) value(depth int) Value {
 		}
 		return Value{Kind: Number, N: f}
 	case tagString:
-		s := r.Text(MaxString)
+		s := r.Text(maxStr)
 		if r.err != nil {
 			return Value{}
 		}
@@ -548,7 +567,7 @@ func (r *Reader) value(depth int) Value {
 		n := r.Count(MaxItems)
 		a := make([]Value, 0, min(n, startCap))
 		for range n {
-			e := r.value(depth + 1)
+			e := r.value(depth+1, maxStr)
 			if r.err != nil {
 				return Value{}
 			}
@@ -567,7 +586,7 @@ func (r *Reader) value(depth int) Value {
 			if r.err == nil && i > 0 && o[i-1].K >= k {
 				r.malformed("an object key that is not after the one before it")
 			}
-			v := r.value(depth + 1)
+			v := r.value(depth+1, maxStr)
 			if r.err != nil {
 				return Value{}
 			}

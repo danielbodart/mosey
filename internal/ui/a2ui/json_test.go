@@ -456,8 +456,20 @@ func FuzzCheckJSONLine(f *testing.F) {
 	for _, members := range probeSeeds {
 		f.Add(lf([]byte(probeLine(members))))
 	}
+	// A longText field's value at MaxLongText and one byte over it, and a
+	// one-line field's at MaxString+1 (ui.md §7, §15): in a createSurface,
+	// and as an updateDataModel, which notesBase takes at /notes.
+	for _, v := range []struct {
+		path string
+		n    int
+	}{{"notes", tlv.MaxLongText}, {"notes", tlv.MaxLongText + 1}, {"name", tlv.MaxString + 1}} {
+		f.Add(lf([]byte(notes(`{"` + v.path + `":` + longText(v.n) + `}`))))
+		f.Add(lf([]byte(`{"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/` + v.path + `","value":` + longText(v.n) + `}}`)))
+	}
 	base := fuzzBase(f)
 	before := surfaceJSON(base)
+	notesBase := surfaceOf(f, 1, notes(`{}`))
+	notesBefore := surfaceJSON(notesBase)
 	f.Fuzz(func(t *testing.T, line []byte) {
 		in := bytes.Clone(line)
 		for _, scope := range []Scope{Remote, Local} {
@@ -502,8 +514,15 @@ func FuzzCheckJSONLine(f *testing.F) {
 				cand = overlay(base.Components, m.Components)
 			case UpdateDataModel:
 				got, err = base.Apply(m)
+				// The surface with a longText field takes a long value
+				// at its path, and keeps the same rules.
+				if n, nerr := notesBase.Apply(m); nerr == nil {
+					if err := n.checkData(); err != nil {
+						t.Fatalf("an applied message left a data model outside the rules: %v", err)
+					}
+				}
 			}
-			if !bytes.Equal(surfaceJSON(base), before) {
+			if !bytes.Equal(surfaceJSON(base), before) || !bytes.Equal(surfaceJSON(notesBase), notesBefore) {
 				t.Fatal("applying a message changed the surface")
 			}
 			// checkTree counts the components and looks for root before
@@ -515,11 +534,11 @@ func FuzzCheckJSONLine(f *testing.F) {
 				}
 			}
 			if err == nil && got != nil {
-				if err := got.Data.Check(); err != nil || got.Data.Kind != Object {
+				if err := got.checkData(); err != nil {
 					t.Fatalf("an applied message left a data model outside the rules: %v", err)
 				}
 				r := tlv.NewReader(tlv.AppendValue(nil, got.Data))
-				if v := r.Value(); r.Err() != nil || r.Len() != 0 || !v.Equal(got.Data) {
+				if v := r.LongValue(); r.Err() != nil || r.Len() != 0 || !v.Equal(got.Data) {
 					t.Fatalf("the data model does not cross the wire: %v", r.Err())
 				}
 				if scope == Remote {

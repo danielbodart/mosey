@@ -130,7 +130,7 @@ func TestAnActionLineCarriesTheResolvedEvent(t *testing.T) {
 		if line.Version != "1.0" || a.Name != "go" || a.SurfaceID != "mine" || a.Source != "btn" || a.Timestamp != "2026-01-02T03:04:05.006Z" {
 			t.Errorf("%s: the members are wrong", b)
 		}
-		if got, err := parseValue(a.Context, true); err != nil || !got.Equal(ctx) {
+		if got, err := parseValue(a.Context, true, ""); err != nil || !got.Equal(ctx) {
 			t.Errorf("%s: the context reads back as %v, %v", b, got, err)
 		}
 		switch {
@@ -139,7 +139,7 @@ func TestAnActionLineCarriesTheResolvedEvent(t *testing.T) {
 		case d != nil && (a.Metadata == nil || len(a.Metadata.Extensions) != 1):
 			t.Errorf("%s: no data model with sendDataModel", b)
 		case d != nil:
-			if got, err := parseValue(a.Metadata.Extensions[ExtDataModel], true); err != nil || !got.Equal(data) {
+			if got, err := parseValue(a.Metadata.Extensions[ExtDataModel], true, ""); err != nil || !got.Equal(data) {
 				t.Errorf("%s: the data model reads back as %v, %v", b, got, err)
 			}
 		}

@@ -278,7 +278,7 @@
       "type": "object"
     },
     "TextField": {
-      "description": "A one-line field for text input. As the user types, the renderer writes the text to its own copy of the data model at the path that value binds (A2UI's two-way binding). A Button's action context binds that path to send the text; with sendDataModel, the data model carries it too. Enter in the field does nothing by itself: bind Enter in mosey_keys to submit.",
+      "description": "A field for text input. As the user types, the renderer writes the text to its own copy of the data model at the path that value binds (A2UI's two-way binding). A Button's action context binds that path to send the text; with sendDataModel, the data model carries it too. Enter in the field does nothing by itself: bind Enter in mosey_keys to submit.",
       "properties": {
         "component": {
           "const": "TextField"
@@ -292,10 +292,11 @@
           "description": "The value of the text field: bind it to a path, such as {\"@path\": \"/name\"}."
         },
         "variant": {
-          "description": "shortText: one line. obscured: one line that shows a dot for each character, for a password; copy and cut do nothing. longText and number are not in catalog v1.",
+          "description": "shortText: one line. obscured: one line that shows a dot for each character, for a password; copy and cut do nothing. longText: text of up to 8192 bytes, where every other string is at most 4096; send the field before a long value at its path, and take the long value away before the field. number is not in catalog v1.",
           "enum": [
             "shortText",
-            "obscured"
+            "obscured",
+            "longText"
           ],
           "type": "string"
         },

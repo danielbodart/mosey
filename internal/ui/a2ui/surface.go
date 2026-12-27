@@ -82,7 +82,7 @@ func (s *Surfaces) With(x *Surface) (*Surfaces, error) {
 	if err := x.Hops.Check(); err != nil {
 		return nil, fmt.Errorf("%w: surface %d: %w", errState, x.Seq, err)
 	}
-	if err := x.Data.Check(); err != nil || x.Data.Kind != Object {
+	if err := x.checkData(); err != nil {
 		return nil, fmt.Errorf("%w: surface %d: a data model that is not an object within the bounds: %v", errState, x.Seq, err)
 	}
 	body := x.AppendCreate(nil)
@@ -355,7 +355,7 @@ func (s *Surfaces) Apply(diff []byte) error {
 	}
 	for seq := range changed {
 		if x, ok := work[seq]; ok && !x.Unreadable {
-			if err := x.Data.Check(); err != nil {
+			if err := x.checkData(); err != nil {
 				return fmt.Errorf("a2ui: %w", malformed("a UI diff that leaves surface %d's data model outside the bounds: %v", seq, err))
 			}
 			if n := x.Size(); n > MaxSurface {

@@ -3,6 +3,7 @@ package tlv
 import (
 	"bytes"
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -10,17 +11,45 @@ import (
 // versioning.md §7): a value has no unknown part, so what is accepted
 // passes Check and re-encodes to exactly the same bytes, and those parse
 // back to the same value. Every refusal is ErrMalformed, because the
-// value tags are closed.
+// value tags are closed. LongValue holds the same invariants with
+// CheckLong, and it takes every value that Value takes: it differs only
+// in the bound of a string, so Value takes what LongValue takes exactly
+// when that passes Check.
 func FuzzDecode(f *testing.F) {
 	for _, v := range sampleValues() {
 		f.Add(AppendValue(nil, v))
 	}
 	f.Add([]byte{tagFloat, 0, 0, 0, 0, 0, 0, 0xf8, 0x7f})
 	f.Add([]byte{tagObject, 2, 1, 'b', tagNull, 1, 'a', tagNull})
+	// A string at MaxLongText, and one byte over it.
+	f.Add(AppendValue(nil, str(strings.Repeat("x", MaxLongText))))
+	f.Add(AppendValue(nil, str(strings.Repeat("x", MaxLongText+1))))
+	f.Add(AppendValue(nil, arr(str(strings.Repeat("y", MaxLongText)), num(1))))
 	f.Fuzz(func(t *testing.T, b []byte) {
+		lr := NewReader(b)
+		lv := lr.LongValue()
+		lr.End()
 		r := NewReader(b)
 		v := r.Value()
 		r.End()
+		if lr.Err() != nil {
+			if err := lr.Err(); !errors.Is(err, ErrMalformed) || errors.Is(err, ErrUnknown) {
+				t.Fatalf("a long value refused with %v, not ErrMalformed alone", err)
+			}
+			if r.Err() == nil {
+				t.Fatalf("Value takes what LongValue refuses: %v", lr.Err())
+			}
+		} else {
+			if err := lv.CheckLong(); err != nil {
+				t.Fatalf("an accepted long value fails CheckLong: %v", err)
+			}
+			if again := AppendValue(nil, lv); !bytes.Equal(again, b) {
+				t.Fatalf("a long value is not canonical:\n in %x\nout %x", b, again)
+			}
+			if (r.Err() == nil) != (lv.Check() == nil) {
+				t.Fatalf("Value's verdict %v is not Check's of the long value %v", r.Err(), lv.Check())
+			}
+		}
 		if err := r.Err(); err != nil {
 			if !errors.Is(err, ErrMalformed) || errors.Is(err, ErrUnknown) {
 				t.Fatalf("a value refused with %v, not ErrMalformed alone", err)

@@ -723,7 +723,39 @@ func fuzzState(t testing.TB) *Surfaces {
 	for range 3 {
 		st = genStep(t, r, st, &next)
 	}
+	// A surface with a longText field, so that a data record of the
+	// fuzzer can set a long value where one may stand (ui.md §7).
+	st, err := st.With(surfaceOf(t, notesSeq, notes(`{}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
 	return st
+}
+
+// notesSeq is the seq of fuzzState's surface with a longText field.
+const notesSeq = 900
+
+// longSeeds are diffs at the edges of tlv.MaxLongText and tlv.MaxString
+// on fuzzState's surface with a longText field (ui.md §7, §15): a data
+// record of MaxLongText and of MaxLongText+1 bytes at the field, one of
+// MaxString+1 at the one-line field, and a create record of each.
+func longSeeds(t testing.TB) [][]byte {
+	data := func(path string, n int) []byte {
+		p, err := ParsePointer(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return encodeRecords(tlv.AppendKindRecord(nil, recData, appendData(nil, notesSeq, p, StringValue(strings.Repeat("x", n)))))
+	}
+	create := func(path string, n int) []byte {
+		s := surfaceOf(t, notesSeq, notes(`{}`))
+		s.Data = ObjectOf(M(path, StringValue(strings.Repeat("x", n))))
+		return encodeRecords(createRecord(s))
+	}
+	return [][]byte{
+		data("/notes", tlv.MaxLongText), data("/notes", tlv.MaxLongText+1), data("/name", tlv.MaxString+1),
+		create("notes", tlv.MaxLongText), create("notes", tlv.MaxLongText+1), create("name", tlv.MaxString+1),
+	}
 }
 
 // fuzzSeeds are diffs that the generator makes, as the fuzzer's start.
@@ -743,6 +775,9 @@ func fuzzSeeds(f *testing.F) {
 	// The kinds that only the tests' Probe has yet (export_test.go).
 	for _, members := range probeSeeds {
 		f.Add(surfacesOf(f, surfaceOf(f, 1, probeLine(members))).Diff(NewSurfaces()))
+	}
+	for _, d := range longSeeds(f) {
+		f.Add(d)
 	}
 }
 
@@ -773,7 +808,7 @@ func FuzzSurfacesApply(f *testing.F) {
 			if err := s.checkTree(); err != nil {
 				t.Fatalf("surface %d: %v", s.Seq, err)
 			}
-			if err := s.Data.Check(); err != nil || s.Data.Kind != Object {
+			if err := s.checkData(); err != nil {
 				t.Fatalf("surface %d's data model: %v", s.Seq, err)
 			}
 			if err := s.Hops.Check(); err != nil {
@@ -835,8 +870,10 @@ func recordsEqual(a, b []record) bool {
 // unknown parts, to bytes that parse back to the same records, and to the
 // same bytes when it has no unknown part. Each readable surface that it
 // accepts within MaxSurface agrees with the JSON checks: as a
-// createSurface line, CheckJSONLine and NewSurface give the same surface,
-// so the wire takes nothing that the socket could not give.
+// createSurface line, CheckJSONLine and NewSurface give the same surface
+// when its data model keeps the rule of a long string (checkData), and
+// refuse it when it does not, so the wire takes nothing that the socket
+// could not give.
 func FuzzDecode(f *testing.F) {
 	fuzzSeeds(f)
 	f.Fuzz(func(t *testing.T, diff []byte) {
@@ -862,22 +899,44 @@ func FuzzDecode(f *testing.F) {
 		}
 		for _, r := range recs {
 			if r.kind == recCreate && !r.unreadable && r.surface.Size() <= MaxSurface {
-				agreeWithJSON(t, r.surface)
+				if r.surface.checkData() == nil {
+					agreeWithJSON(t, r.surface)
+				} else {
+					refusedAsJSON(t, r.surface)
+				}
 			}
 		}
 	})
+}
+
+// createLine is s as a createSurface line.
+func createLine(s *Surface) []byte {
+	m := &Message{Kind: CreateSurface, SurfaceID: "s", SendDataModel: s.SendDataModel, Group: s.Group,
+		Label: s.Label, Keys: s.Keys, FrameOff: s.FrameOff, Data: s.Data}
+	for _, id := range slices.Sorted(maps.Keys(s.Components)) {
+		m.Components = append(m.Components, *s.Components[id])
+	}
+	return m.AppendJSON(nil)
+}
+
+// refusedAsJSON holds s, read from the wire with a data model that
+// breaks the rule of a long string, to a refusal of the JSON checks
+// (ui.md §5.3, §7).
+func refusedAsJSON(t *testing.T, s *Surface) {
+	t.Helper()
+	line := createLine(s)
+	if m, err := CheckJSONLine(line, Remote); err == nil {
+		if _, err := NewSurface(s.Seq, m); err == nil {
+			t.Fatalf("the JSON checks take a long string that the wire's surface may not hold\n%s", line)
+		}
+	}
 }
 
 // agreeWithJSON holds s, read from the wire, to the JSON checks of a
 // socket line (ui.md §5.3).
 func agreeWithJSON(t *testing.T, s *Surface) {
 	t.Helper()
-	m := &Message{Kind: CreateSurface, SurfaceID: "s", SendDataModel: s.SendDataModel, Group: s.Group,
-		Label: s.Label, Keys: s.Keys, FrameOff: s.FrameOff, Data: s.Data}
-	for _, id := range slices.Sorted(maps.Keys(s.Components)) {
-		m.Components = append(m.Components, *s.Components[id])
-	}
-	line := m.AppendJSON(nil)
+	line := createLine(s)
 	got, err := CheckJSONLine(line, Remote)
 	if err != nil {
 		t.Fatalf("the JSON checks refuse a surface that the wire takes: %v\n%s", err, line)

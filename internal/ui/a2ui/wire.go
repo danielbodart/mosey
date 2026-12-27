@@ -357,7 +357,7 @@ func (d *decoder) readRecord(kind byte, body *tlv.Reader) (*record, error) {
 	case recData:
 		rec.seq = body.Uvarint(math.MaxUint64)
 		path := body.Str(MaxPath)
-		rec.value = body.Value()
+		rec.value = body.LongValue()
 		if err := body.Err(); err != nil {
 			return nil, err
 		}
@@ -439,7 +439,7 @@ func (d *decoder) readCreate(body *tlv.Reader) (*Surface, error) {
 		return nil, err
 	}
 	s.Keys = keys
-	s.Data = body.Value()
+	s.Data = body.LongValue()
 	if err := body.Err(); err != nil {
 		return nil, err
 	}
