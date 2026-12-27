@@ -184,6 +184,12 @@ func (r *Renderer) Leave() error {
 	for _, m := range []string{"?1000l", "?1002l", "?1003l", "?1006l", "?1004l", "?2004l"} {
 		r.csi(m)
 	}
+	// Mode 1007 goes back to set only if the program reset it: what the
+	// terminal had before cannot be read, and set is the default of
+	// GNOME Console and kitty (screen.md §8.6).
+	if r.modes.AltScrollOff {
+		r.csi("?1007h")
+	}
 	r.buf = append(r.buf, "\x1b>"...)
 	r.csi("?1l")
 	if r.kittyPushed {
@@ -812,6 +818,10 @@ func (r *Renderer) mirror(m screen.Modes) {
 	flag(old.AppKeypad, m.AppKeypad, "\x1b=", "\x1b>")
 	flag(old.BracketedPaste, m.BracketedPaste, "\x1b[?2004h", "\x1b[?2004l")
 	flag(old.FocusEvents, m.FocusEvents, "\x1b[?1004h", "\x1b[?1004l")
+	// Mode 1007 is set until the program resets it, as in GNOME Console
+	// and kitty (screen.md §8.5), so the terminal is left at its own
+	// setting until then.
+	flag(old.AltScrollOff, m.AltScrollOff, "\x1b[?1007l", "\x1b[?1007h")
 	if old.Mouse != m.Mouse {
 		if code := mouseCode(old.Mouse); code != "" {
 			r.csi("?" + code + "l")

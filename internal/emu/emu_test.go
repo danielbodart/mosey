@@ -630,3 +630,42 @@ func TestResizeStormsStayValid(t *testing.T) {
 		}
 	}
 }
+
+// Mode 1007, xterm's alternateScroll (Dan, 2026-12-27): set at the start
+// and after RIS, as in GNOME Console and kitty; DECSET and DECRST change
+// it, alone or among other modes; and DECRQM answers what it was at the
+// moment of each query, in order, also inside one write.
+func TestAlternateScrollIsKeptAndReported(t *testing.T) {
+	e := newEmu(t, 80, 24)
+	snap := func() *screen.Grid {
+		g := screen.NewGrid(0, 0)
+		e.Snapshot(g)
+		return g
+	}
+	off := func() bool { return snap().Modes.AltScrollOff }
+	ask := func(w, want string) {
+		t.Helper()
+		e.Write([]byte(w))
+		if r := string(e.TakeReplies()); r != want {
+			t.Fatalf("after %q: reply %q, want %q", w, r, want)
+		}
+	}
+	if off() {
+		t.Fatal("1007 is reset at the start")
+	}
+	ask("\x1b[?1007$p", "\x1b[?1007;1$y")
+	ask("\x1b[?1007l", "")
+	if !off() {
+		t.Fatal("DECRST 1007 did not reset it")
+	}
+	ask("\x1b[?1007$p", "\x1b[?1007;2$y")
+	ask("\x1b[?1007$p\x1b[?2004;1007h\x1b[?1007$p\x1b[?1007l\x1b[?1007$p",
+		"\x1b[?1007;2$y\x1b[?1007;1$y\x1b[?1007;2$y")
+	if g := snap(); !g.Modes.AltScrollOff || !g.Modes.BracketedPaste {
+		t.Fatalf("modes %+v", g.Modes)
+	}
+	ask("\x1bc", "")
+	if off() {
+		t.Fatal("RIS did not set 1007 again")
+	}
+}

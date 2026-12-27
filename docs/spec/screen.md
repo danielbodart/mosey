@@ -1058,7 +1058,7 @@ Two kinds of op (`versioning.md` §2):
 
 | opcode | name | fields, in order | body now (was) | Critical op | Why critical or not |
 |---|---|---|---|---|---|
-| `0xC0` | MODES | `byte m0`, `byte m1`, `byte m2`, `byte m3`, all critical | the same | yes | it changes the meaning of what the client sends: how keys are encoded (DECCKM, the keypad, kitty's keyboard), and bracketed paste, without which a pasted newline would run as a typed one. No critical length: a new mode is a spare bit of `m0` or a new value of `m1`–`m3`, which a decoder refuses |
+| `0xC0` | MODES | `byte m0`, `byte m1`, `byte m2`, `byte m3`, all critical; then `byte m4`, optional, only when it is not 0 | the same; 1 B more while a program has mode 1007 reset | yes | it changes the meaning of what the client sends: how keys are encoded (DECCKM, the keypad, kitty's keyboard), and bracketed paste, without which a pasted newline would run as a typed one. No critical length: a new critical mode is a spare bit of `m0` or a new value of `m1`–`m3`, which a decoder refuses. `m4` is optional: a client that ignores mode 1007 sends the wheel's keys on the alternate screen, which costs the program a few cursor keys, not a changed meaning |
 | `0xC1` | ECHO | `byte flags`, `varint ack`, `varint ahead`, all critical | the same | yes | it restricts prediction: `EchoOff` stops the client showing what is typed, at a password prompt above all (D12). No critical length: bits 1–7 of `flags` are spare, and a decoder refuses them |
 | `0xC2` | CONSUMED | `varint index`, critical | the same | yes | it is input flow control (`ssp.md` §10.1): a client that ignored it would stall or misjudge what it may send. No critical length: a new kind of flow control is a new critical op |
 | `0xE0` | CURSTYLE | `byte style` | the same | no | display: the cursor's shape and whether it shows |
@@ -1084,7 +1084,8 @@ is now a string, so that a tail can follow it.
 **Open sets.** These optional fields have values that a later release
 may add to. A value that the decoder does not know reads as §5.6 says,
 and never makes the diff an error: CURSTYLE's shape and its bits 3–6,
-REBUILT's reason, and a STATUS record's kind and progress. A STATUS
+MODES's bits 1–7 of `m4`, REBUILT's reason, and a STATUS record's kind
+and progress. A STATUS
 record's state is an open set too, but critical to its record: a state
 that the decoder does not know drops the record (§4.11). Every other
 field is closed: a value outside its range is an error. In MODES and
@@ -1311,7 +1312,7 @@ fields, then a tail that is skipped. A string below is §5.2's: a varint length,
 **TITLE `s`** (optional). `s` is a string. Requires `ValidTitle(s)`.
 Sets `Title`.
 
-**MODES `m0 m1 m2 m3`** (all critical).
+**MODES `m0 m1 m2 m3 [m4]`** (`m0`–`m3` critical, `m4` optional).
 
 - `m0` bits are DECCKM (0), DECKPAM (1), bracketed paste 2004 (2), focus
   events 1004 (3) and alternate screen 1049 (4). Bits 5–7 must be 0.
@@ -1319,6 +1320,13 @@ Sets `Title`.
 - `m2` = `MouseEncoding` (0–1).
 - `m3` = `KittyKeyboard` (0–31).
 - A value outside these is an error: the fields are critical.
+- `m4` bit 0 is `AltScrollOff`: the program reset mode 1007, xterm's
+  alternateScroll [D: Dan, 2026-12-27]. Bits 1–7 are for a later
+  release, and read as 0.
+- `m4` is absent when the body ends after `m3`. Absent reads as 0:
+  mode 1007 set, as from a sender of an older release. The encoder
+  writes `m4` only when it is not 0, so a program that never resets
+  1007 costs no byte. A present `m4` of 0 reads as absent.
 - Replaces `Modes` whole.
 
 **ECHO `flags ack ahead`** (all critical).
@@ -1726,7 +1734,8 @@ All examples are at 80 × 24 unless a size is given. Bytes are in hex.
     | bytes | result |
     |---|---|
     | `E2 03 07 AA BB` | BELL 7. `AA BB` is the tail, a field of a later release, and is skipped |
-    | `C0 05 00 00 00 00 09` | MODES, all off. `09` is the tail, and is skipped |
+    | `C0 06 00 00 00 00 00 09` | MODES, all off. `09` is the tail, and is skipped |
+    | `C0 05 00 00 00 00 FF` | MODES with `AltScrollOff`: bits 1–7 of `m4` are for a later release, and read as 0 |
     | `C0 04 20 00 00 00` | an error: bit 5 of `m0` is a mode of a later release, and MODES is critical |
     | `E0 01 87` | CURSTYLE visible, shape 0: shape 7 is not known, and reads as the default |
 
@@ -1767,6 +1776,11 @@ All examples are at 80 × 24 unless a size is given. Bytes are in hex.
     | `EB 0E 01 0C 00 00 00 2A 05` `cargo` `00 00` | an error: state 0 is never assigned |
 
     A client from before STATUS skips all of them, as in example 11.
+
+17. **Mode 1007 reset, then set again** (Dan, 2026-12-27).
+    `C0 05 00 00 00 00 01` sets `AltScrollOff`. `C0 04 00 00 00 00`
+    clears it: the body ends after `m3`, so `m4` is absent. A client from
+    before `m4` skips `01` as a tail, and keeps 1007 set.
 
 ### 5.12 Size: what it costs, the bound, the gate
 
@@ -2007,6 +2021,11 @@ creates it at the clamped size and sets it up as follows. Each item is
 - **Status.** emu's own list of records, kept as §4.11 says.
 - **Modes.**
   - DECCKM, DECKPAM, 2004, 1004 and 1049 map directly.
+  - 1007: tuios does not keep it, so emu keeps it (`watchAltScroll`).
+    It is set at the start and after RIS, as in GNOME Console and kitty
+    [D: Claude]. DECRST 1007 gives `AltScrollOff`, and DECSET 1007 clears
+    it. DECRQM 1007 answers set (1) or reset (2), as the mode was at the
+    query.
   - Mouse: 1003 gives `MouseAll`, else 1002 gives `MouseDrag`, else 1000
     gives `MouseClicks`. 9 (X10 press-only) is treated as `MouseClicks`.
   - Encoding: 1006 gives `MouseSGR`. 1005 and 1015 have no
@@ -2216,7 +2235,7 @@ own (§8.5).
 | directory | `OSC 7 ; <uri> ST` |
 | program status | `OSC 7501 ; state=<s>[:id=<id>][:kind=<k>][:progress=<n>][:app=<a>][:title=<base64>][:msg=<base64>] ST`, and `OSC 7501 ; state=clear[:id=<id>] ST`, only if `Capabilities.ProgramStatus` (§8.4 item 7a) |
 | bell | `BEL` (0x07) |
-| modes | `CSI ? 1 h/l`, `ESC =` / `ESC >`, `CSI ? 2004 h/l`, `CSI ? 1004 h/l`, `CSI ? 1000 h/l`, `CSI ? 1002 h/l`, `CSI ? 1003 h/l`, `CSI ? 1006 h/l`, and `CSI = n ; 1 u` (kitty flags, only once a later slice enables them) |
+| modes | `CSI ? 1 h/l`, `ESC =` / `ESC >`, `CSI ? 2004 h/l`, `CSI ? 1004 h/l`, `CSI ? 1007 h/l`, `CSI ? 1000 h/l`, `CSI ? 1002 h/l`, `CSI ? 1003 h/l`, `CSI ? 1006 h/l`, and `CSI = n ; 1 u` (kitty flags, only once a later slice enables them) |
 | text | cell `Text` (a blank is one space, 0x20); without `Capabilities.UTF8`, `?` for any non-ASCII text (§8.3) |
 
 There is no CR, BS, HT or any other C0 apart from ESC, BEL and LF, and LF
@@ -2431,6 +2450,7 @@ bytes for each part of a read, and flow control asks before each part
 | `AppKeypad` | `ESC =` / `ESC >` |
 | `BracketedPaste` | `CSI ? 2004 h` / `l` |
 | `FocusEvents` | `CSI ? 1004 h` / `l` |
+| `AltScrollOff` | `CSI ? 1007 l` when the program resets 1007, `CSI ? 1007 h` when it sets it again. Until the program resets it, the client writes nothing, and the terminal keeps its own setting |
 | `Mouse` | reset the old mode (`CSI ? 1000/1002/1003 l`), then set the new one (`h`) unless it is `MouseOff` |
 | `MouseEncoding` | `CSI ? 1006 h` / `l` |
 | `KittyKeyboard` | only to a terminal with kitty support: `CSI = flags u`, in the level that `Enter` pushed (§8.6) |
@@ -2456,7 +2476,10 @@ bytes for each part of a read, and flow control asks before each part
   3. every mirrored mode back to off: mouse 1000/1002/1003/1006 `l`,
      1004 `l`, 2004 `l`, `ESC >`, `CSI ? 1 l`, and `CSI < u` if `Enter`
      pushed a level of kitty flags. The pop gives the terminal back its
-     own flags, whatever they were;
+     own flags, whatever they were. `CSI ? 1007 h` comes after 2004 `l`,
+     only if the program had 1007 reset. The client cannot read the
+     terminal's setting from before, and set is the default of GNOME
+     Console and kitty;
   4. `CSI 0 SP q`;
   5. `CSI ? 25 h`;
   6. `CSI ? 7 h`;
@@ -3060,6 +3083,11 @@ agreed first).
     designed so. The encoder and decoder of the property ops change,
     and so do `FuzzApply`, `FuzzRoundTrip` and `FuzzStatus`. Owners:
     screen and all users of the diff.
+25. **`Modes.AltScrollOff`** and MODES's optional `m4` (§5.6, §6.2,
+    §8.5; Dan, 2026-12-27): mode 1007, xterm's alternateScroll. A
+    program that resets it stops the wheel's cursor keys on the
+    alternate screen. It is optional, in the tail of a critical op, so
+    the protocol number stays. Owners: screen, emu, render and moseygui.
 
 ## Review notes
 

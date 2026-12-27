@@ -13,11 +13,12 @@ const AltScrollKeys = 3
 // GNOME Console, kitty, and xterm with mode 1007 (alternateScroll) do
 // the same, so less, man and vim scroll with the wheel.
 //
-// xterm's mode 1007 lets a program turn this off. screen.Modes has no
-// field for 1007, so it is on for every program. To carry it needs a
-// new field in the screen state, which needs Dan's approval.
+// A program that resets mode 1007 (screen.Modes.AltScrollOff) turns this
+// off [D: Dan, 2026-12-27]. Then the wheel does nothing on the alternate
+// screen, which has no history. 1007 is set until a program resets it,
+// as in GNOME Console and kitty.
 func AltScroll(m screen.Modes) bool {
-	return m.AltScreen && m.Mouse == screen.MouseOff
+	return m.AltScreen && m.Mouse == screen.MouseOff && !m.AltScrollOff
 }
 
 // AltScrollBytes is the keys for n wheel steps on the alternate screen,

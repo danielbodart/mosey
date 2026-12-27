@@ -630,6 +630,18 @@ viewed 'offset=0 ' || fail "the wheel on the alternate screen moved the view"
 grim "$out/moseygui-less.png"
 wtype q
 waitfor "prompt after less" prompt
+# Mode 1007 reset (Dan, 2026-12-27): a notch on the alternate screen
+# sends no key. The key log says so for the notch, the count of wheel
+# keys stays, and less stays on line-1. printf sets 1007 again after.
+keys=$(grep -c 'wheel keys steps=' "$log")
+wtype "printf '\\033[?1007l'; less $HARNESS_DIR/lines; printf '\\033[?1007h'" -k Return
+waitfor "less on line-1 with 1007 reset" top line-1
+pointer wheel 1
+waitfor "a notch that does nothing" counted 'wheel on the alternate screen: nothing$' 1
+[ "$(grep -c 'wheel keys steps=' "$log")" = "$keys" ] || fail "the wheel sent keys with 1007 reset"
+top line-1 || fail "less moved with 1007 reset"
+wtype q
+waitfor "prompt after less with 1007 reset" prompt
 finish
 
 # The paste (§3.3), in a sixth session. A double-click selects a word,

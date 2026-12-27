@@ -462,7 +462,7 @@ func TestStateOpsRoundTrip(t *testing.T) {
 	from := base80x24()
 	to := from.Clone()
 	to.Title = "漢字 — vim"
-	to.Modes = screen.Modes{AppCursorKeys: true, AppKeypad: true, BracketedPaste: true, FocusEvents: true, AltScreen: true, Mouse: screen.MouseAll, MouseEncoding: screen.MouseSGR, KittyKeyboard: 31}
+	to.Modes = screen.Modes{AppCursorKeys: true, AppKeypad: true, BracketedPaste: true, FocusEvents: true, AltScreen: true, Mouse: screen.MouseAll, MouseEncoding: screen.MouseSGR, KittyKeyboard: 31, AltScrollOff: true}
 	to.EchoOff, to.EchoAck, to.EchoApplied, to.InputConsumed = true, 1<<40, 1<<40+3, 1<<50
 	to.Bell = 7
 	to.Clipboard = screen.Clipboard{Seq: 3, Data: []byte("\x1b]52;c;?\x07")}
@@ -545,7 +545,8 @@ func TestAFieldOrAValueFromALaterReleaseIsSkippedNotRefused(t *testing.T) {
 		want func(*screen.Grid)
 	}{
 		"BELL with a tail":          {unhex(t, "E2 03 07 AA BB"), func(g *screen.Grid) { g.Bell = 7 }},
-		"MODES with a tail":         {unhex(t, "C0 05 04 00 00 00 09"), func(g *screen.Grid) { g.Modes.BracketedPaste = true }},
+		"MODES with a tail":         {unhex(t, "C0 06 04 00 00 00 00 09"), func(g *screen.Grid) { g.Modes.BracketedPaste = true }},
+		"MODES m4 later bits":       {unhex(t, "C0 05 00 00 00 00 FF"), func(g *screen.Grid) { g.Modes.AltScrollOff = true }},
 		"ECHO with a tail":          {unhex(t, "C1 04 01 05 00 FF"), func(g *screen.Grid) { g.EchoOff, g.EchoAck, g.EchoApplied = true, 5, 5 }},
 		"CONSUMED with a tail":      {unhex(t, "C2 02 09 00"), func(g *screen.Grid) { g.InputConsumed = 9 }},
 		"TITLE with a tail":         {cat([]byte{0xe1, 4, 2}, []byte("hi"), []byte{1}), func(g *screen.Grid) { g.Title = "hi" }},
@@ -562,6 +563,29 @@ func TestAFieldOrAValueFromALaterReleaseIsSkippedNotRefused(t *testing.T) {
 	}
 	refused(t, "MODES bit 5 of m0", unhex(t, "C0 04 20 00 00 00"))
 	refused(t, "ECHO flags bit 1", unhex(t, "C1 03 02 00 00"))
+}
+
+// §5.11 example 17 (mode 1007, Dan, 2026-12-27): MODES ends with m4,
+// an optional byte whose bit 0 is 1007 reset. The encoder writes it only
+// when it is not 0. A MODES of four bytes, from this encoder or a sender
+// of an older release, has no m4, and 1007 is set: the window keeps the
+// wheel's keys as before. A present m4 of 0 reads the same.
+func TestAlternateScrollIsAnOptionalFifthByteOfModes(t *testing.T) {
+	from := base80x24()
+	off := from.Clone()
+	off.Modes.AltScrollOff = true
+	if d := off.Diff(from); !bytes.Equal(d, unhex(t, "C0 05 00 00 00 00 01")) {
+		t.Fatalf("1007 reset is % x", d)
+	}
+	on := off.Clone()
+	on.Modes = screen.Modes{BracketedPaste: true}
+	if d := on.Diff(off); !bytes.Equal(d, unhex(t, "C0 04 04 00 00 00")) {
+		t.Fatalf("1007 set again is % x", d)
+	}
+	g := off.Clone()
+	if err := g.Apply(unhex(t, "C0 05 04 00 00 00 00")); err != nil || !g.Equal(on) {
+		t.Fatalf("a MODES with an m4 of 0: %v, %+v", err, g.Modes)
+	}
 }
 
 // §5.11 example 13: FARREMOTE is the host as a string, and the clear is

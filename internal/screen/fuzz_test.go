@@ -57,7 +57,8 @@ func FuzzApply(f *testing.F) {
 		{0xe7, 0x01, 0x01}, {0xe7, 0x01, 0x00, 0xe6, 0x01, 0x00}, {0xe7, 0x01, 0x02}, {0xe7, 0x01, 0x01, 0xe7, 0x01, 0x00},
 		// Fields and values of a later release (versioning.md §8): tails,
 		// an unknown shape, an unknown reason, a spare mode bit.
-		{0xe7, 0x02, 0x01, 0x00}, {0xe2, 0x03, 0x07, 0xaa, 0xbb}, {0xc0, 0x05, 0x04, 0, 0, 0, 9},
+		{0xe7, 0x02, 0x01, 0x00}, {0xe2, 0x03, 0x07, 0xaa, 0xbb}, {0xc0, 0x06, 0x04, 0, 0, 0, 0, 9},
+		{0xc0, 0x05, 0, 0, 0, 0, 0xff}, {0xc0, 0x04, 0x04, 0, 0, 0},
 		{0xe0, 0x01, 0x87}, {0xe4, 0x02, 0x01, 0x04}, {0xc0, 0x04, 0x20, 0, 0, 0},
 		// FARREMOTE (§4.6): set, cleared, a C1 smuggled in, and twice.
 		cat([]byte{0xe8, 0x0c, 0x0b}, []byte("dan-desktop")), {0xe8, 0x01, 0x00, 0xe7, 0x01, 0x01},
@@ -163,7 +164,14 @@ func mustIgnore(t *testing.T, base *screen.Grid, d []byte, want *screen.Grid) {
 		}
 		tails++
 		body := d[p+1+n : p+1+n+int(l)]
-		with := cat(d[:p], []byte{d[p]}, uv(l+1), body, []byte{0xa5}, d[p+1+n+int(l):])
+		tail := []byte{0xa5}
+		if d[p] == 0xc0 && l == 4 {
+			// A MODES of four bytes has no m4, its optional fifth
+			// byte (screen.md §5.6), so the tail starts after an m4
+			// of 0, which is what its absence reads as.
+			tail = []byte{0x00, 0xa5}
+		}
+		with := cat(d[:p], []byte{d[p]}, uv(l+uint64(len(tail))), body, tail, d[p+1+n+int(l):])
 		g := base.Clone()
 		if err := g.Apply(with); err != nil || !g.Equal(want) {
 			t.Fatalf("a tail on the property op at %d of % x changed the result: %v", p, d, err)
