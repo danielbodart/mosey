@@ -70,11 +70,15 @@ type barState struct {
 	fitted struct {
 		h           titlebar.Header
 		width, mark int
-		// font and px are the bar's font and size that it measured in.
-		font     font.Font
-		px       int
-		sub, top string
-		topWidth int
+		// font and px are the bar's font and size that it measured in,
+		// and title and subtitle the weights of its two lines: a theme
+		// that changes only bar.title-weight or bar.subtitle-weight
+		// changes the widths too.
+		font            font.Font
+		px              int
+		title, subtitle int
+		sub, top        string
+		topWidth        int
 	}
 }
 
@@ -233,7 +237,7 @@ func (w *window) drawBar(gtx layout.Context, h int) {
 		bg = mix(bg, th.Frame.Panel, th.Frame.DimMix)
 	}
 	// A bell flashes the bar, lighter for a short time
-	// (internal/gui/bell): no sound, and no desktop notification.
+	// (internal/gui/bell), with no sound.
 	w.mu.Lock()
 	flashing, next := w.flash.At(gtx.Now, st.BellTime)
 	w.mu.Unlock()
@@ -334,20 +338,17 @@ func (w *window) barText(gtx layout.Context, s string, weight font.Weight, c col
 // line's width in pixels, to centre it with the mark.
 func (w *window) fitLines(hd titlebar.Header, width, mark int) (sub, top string, topWidth int) {
 	f := &w.bar.fitted
-	if f.h != hd || f.width != width || f.mark != mark || f.font != w.barFont || f.px != w.barPx {
+	st := w.th().Bar
+	if f.h != hd || f.width != width || f.mark != mark || f.font != w.barFont || f.px != w.barPx ||
+		f.title != st.TitleWeight || f.subtitle != st.SubtitleWeight {
 		f.h, f.width, f.mark, f.font, f.px = hd, width, mark, w.barFont, w.barPx
-		f.sub = hd.Fit(width, w.barTextWidth)
-		bold := func(s string) int { return w.barTextWidthOf(s, weight(w.th().Bar.TitleWeight)) }
+		f.title, f.subtitle = st.TitleWeight, st.SubtitleWeight
+		f.sub = hd.Fit(width, func(s string) int { return w.barTextWidthOf(s, weight(st.SubtitleWeight)) })
+		bold := func(s string) int { return w.barTextWidthOf(s, weight(st.TitleWeight)) }
 		f.top = hd.FitTitle(width-mark, bold)
 		f.topWidth = bold(f.top)
 	}
 	return f.sub, f.top, f.topWidth
-}
-
-// barTextWidth is the width in pixels of s in the subtitle's font: the
-// sum of the advances of its glyphs.
-func (w *window) barTextWidth(s string) int {
-	return w.barTextWidthOf(s, weight(w.th().Bar.SubtitleWeight))
 }
 
 // barTextWidthOf is the width in pixels of s in the bar's font with
