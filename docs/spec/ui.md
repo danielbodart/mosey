@@ -1283,9 +1283,11 @@ registry of kinds:
 
 ## 7. The catalog, version 1
 
-The catalog grows only when a real surface needs a component (G20,
-reason). Version 1 has what the stage-one surfaces and the local
-layouts need. The stage-one surfaces are a **hosts list** and a
+Catalog v1 is the full A2UI v1.0 basic catalog, with mosey's own
+components [D: Dan, 2026-12-26, B1 in
+`docs/plans/base-catalog-and-themes.md`]. `Video` and `AudioPlayer`
+wait. The components come in the stages of that plan. The table shows
+the components that are in the catalog now. The stage-one surfaces are a **hosts list** and a
 **sessions list** (§7.1). galley's approval surface is stage two
 (`docs/plans/galley-surfaces.md`). It uses the same components.
 
