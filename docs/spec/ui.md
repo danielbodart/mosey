@@ -1174,8 +1174,11 @@ hand-up's answers. An owner that does not read fills it. proto then closes the c
 and its surfaces go [choice: proto must not hold unbounded memory,
 `server.md` §6.3]. The value of `MaxOutQueue` is a bound open to
 discussion, not a hard limit (§15). An action line is at most about
-6 × (`MaxSurface` + `MaxKeyEvent`) = 196,608 bytes with its data model
-[derived: §15, `MaxUILine`], so one line always fits an empty queue.
+6 × (`MaxSurface` + `MaxKeyEvent`) + 2 × `MaxKeyEvent` = 229,376 bytes
+with its data model [derived: §15, `MaxUILine`; the second term is the
+strings that the context references, each edit at most once, at most
+2 bytes of JSON for each byte (§6)], so one line always fits an empty
+queue.
 When proto stops reading a connection, the writer first writes the
 lines that wait, then closes it. A write that fails also closes it.
 The connection counts against `MaxUIConns` until its writer stops. So a
@@ -1270,7 +1273,7 @@ registry of kinds:
 
 | kind | event | body | Critical | Why |
 |---|---|---|---|---|
-| `0x01` | action | seq uvarint, name str, source component id str, context value (an object, §4.2), the mark (a byte, §5.6), the edits, then a tail | yes | it instructs: the owner acts on it |
+| `0x01` | action | seq uvarint, name str, source component id str, the context (an object, §4.2, whose members can reference an edit, below), the mark (a byte, §5.6), the edits, then a tail | yes | it instructs: the owner acts on it |
 | `0x00` | | reserved: an error | yes | |
 | `0x02`–`0x7F` | | unknown: an error | yes | |
 | `0x80`–`0xFF` | | unknown: an event that does nothing | no | |
@@ -1293,15 +1296,46 @@ registry of kinds:
   at most `MaxDepth` − 1 levels, so that a literal alone always fits. The events that wait are bounded by
   `MaxPendingInput`, as for `userinput.Stream`.
 - **A `longText` value** (§7) of up to `MaxLongText` bytes goes in the
-  context or in an edit. One event holds it once at full length. A press
-  that carries it in the context and in the edits (with `sendDataModel`)
-  fits only when the value is at most about 8,170 bytes: 8,175 bytes with
-  ids of 4 bytes and a path of 6 bytes
-  (`TestALongTextValueOfFullLengthDoesNotFitTwiceInAnAction`). A longer
-  one is not sent, and the renderer logs it [derived: `MaxKeyEvent` is
-  2 × `MaxLongText`, with no room for the rest of the event].
+  context or in an edit. A press that carries it in the context and in
+  the edits (with `sendDataModel`) sends it once: the context references
+  the edit (below). So a value of `MaxLongText` fits in one press. With
+  ids of 4 bytes and a path of 6 bytes, the body is 8,231 bytes
+  (`TestALongTextValueOfFullLengthFitsInTheContextAndTheEditsOfAPress`)
+  [derived: 8,192 bytes of value and its header, the reference of 8
+  bytes, the ids, the mark and the edit's path, under `MaxKeyEvent`].
+  The same press with the value twice is 16,418 bytes, over
+  `MaxKeyEvent`, and the renderer does not send that form.
 - The context is resolved at the press, from the client's copy of the
   data model [A2UI].
+- **A reference to an edit** [D: Dan, 2026-12-27, B28 in
+  `docs/plans/base-catalog-and-themes.md`]. The value of a member of the
+  context's top level can be a reference in place of a value: the byte
+  8, then the path of an edit of the same event as a str of 1 to
+  `MaxPath` bytes. Byte 8 is not a value tag (§4.2). It is valid only at
+  this place. A reader that does not know it reads an unknown value tag,
+  so it refuses the diff as malformed. The protocol numbers do not
+  change: it is an addition to the current one.
+  - The renderer sends a reference only for a member that a binding
+    gave. The binding resolves to exactly the path of the edit. The
+    member is a string, byte for byte equal to the edit's value. Only
+    one edit has that path, and no other member references that edit.
+    In all other cases the member goes as a value. So the reference is
+    only a shorter form of the same event.
+  - proto refuses the event, and so the diff, when a reference names a
+    path that no edit of the event has, or that more than one edit has,
+    or an edit whose value is not a string, or an edit that another
+    member references. So each edit is referenced at most once. The
+    error names no path and no length (§5.6).
+  - proto puts the edit's value in place of each reference when it
+    reads the event. The owner's action line is then the same as for
+    the event with the value in full (§5.4). The value shares the
+    edit's bytes in the body, so a wipe of a marked event zeroes both
+    (§5.6).
+  - Why a string only: a reference adds its edit's string once more to
+    the owner's line, at most 2 bytes of JSON for each byte. A value of
+    small elements takes up to 6. The rule keeps the longest line in
+    `MaxOutQueue` (§5.4) [D: Claude, 2026-12-27, a rule beyond B28 for
+    Dan to confirm].
 - **The mark** is a byte after the context: 0, or 1 for an event of a
   surface with an obscured `TextField` (§5.6). Any other byte refuses
   the diff. An event that ends after the context has no mark and no
@@ -1319,7 +1353,8 @@ registry of kinds:
   the component id of their grammars and within `MaxID`, the context
   value and each edit's value by §4.2's value rules (the closed tags,
   the C0 rule, sorted unique keys) and within `MaxItems` and
-  `MaxDepth`, the mark, and each edit's path. A string of the context
+  `MaxDepth`, the mark, each edit's path, and each reference of the
+  context (above). A string of the context
   or of an edit's value is at most `MaxLongText` bytes, and a key at
   most `MaxString`. A refused event refuses the diff.
 - **proto holds a long string to the surface.** The stream does not know
@@ -2826,7 +2861,7 @@ values that it cites.
 | `MaxUIConns` | 32 | proto | [choice] §5.1. A bound open to discussion, not a hard limit; origins have at most half |
 | `MaxUILine` | 131,072 B | uisock | [choice: compact JSON with no needless escape takes at most about 6 bytes for one TLV byte (`false,` in an array), so a `MaxSurface` surface is at most about 98,304 B of JSON, plus the envelope; then rounded up to a power of two. JSON with white space or needless escapes can be longer, and is then a framing error (§5.3)]. It follows `MaxSurface`: if the size of a surface changes, it changes too. A bound open to discussion, not a hard limit |
 | `MaxHandupLine` | 8192 B | handup | [derived] `jump.md` §11.2 |
-| `MaxOutQueue` | 262,144 B for one connection | proto | [choice: it holds the largest action line with `sendDataModel`, about 6 × (`MaxSurface` + `MaxKeyEvent`) = 196,608 B (§5.4)]. A bound open to discussion, not a hard limit |
+| `MaxOutQueue` | 262,144 B for one connection | proto | [choice: it holds the largest action line with `sendDataModel`, about 6 × (`MaxSurface` + `MaxKeyEvent`) + 2 × `MaxKeyEvent` = 229,376 B (§5.4)]. A bound open to discussion, not a hard limit |
 | action event | at most `MaxKeyEvent` = 16,384 B | ui | [D: Dan, 2026-12-26, B13 in `docs/plans/base-catalog-and-themes.md`] `ssp.md` §10.1, §6 |
 | the events that wait | at most `MaxPendingInput` = 4 × `MaxKeyEvent` = 65,536 B | ui, client | [derived] `ssp.md` §10.1, §6 |
 | `MaxOrigins` | 16 in a session | proto, spawner | [choice] |

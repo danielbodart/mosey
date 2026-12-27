@@ -188,3 +188,61 @@ func FuzzElement(f *testing.F) {
 		}
 	})
 }
+
+// FuzzContext holds LongContext, the reader of an action event's context
+// (ui.md §6, B28), to its invariants: what is accepted re-encodes with
+// AppendContext to the same bytes; every refusal is ErrMalformed; a
+// context with no reference is read as LongValue reads the object; and a
+// context with a reference is malformed to LongValue, the reader that
+// knows no reference.
+func FuzzContext(f *testing.F) {
+	f.Add(AppendValue(nil, obj(Member{"a", str("x")}, Member{"b", num(1)})))
+	f.Add(AppendContext(nil, obj(Member{"a", Value{}}, Member{"b", str("y")}), []string{"/a", ""}))
+	f.Add(AppendContext(nil, obj(Member{"a", Value{}}), []string{strings.Repeat("p", 300)}))
+	f.Add([]byte{tagObject, 1, 1, 'a', tagArray, 1, TagEditRef, 2, '/', 'a'})
+	f.Add([]byte{tagArray, 0})
+	f.Fuzz(func(t *testing.T, b []byte) {
+		r := NewReader(b)
+		v, refs := r.LongContext(256)
+		r.End()
+		lr := NewReader(b)
+		lv := lr.LongValue()
+		lr.End()
+		if err := r.Err(); err != nil {
+			if !errors.Is(err, ErrMalformed) || errors.Is(err, ErrUnknown) {
+				t.Fatalf("a context refused with %v, not ErrMalformed alone", err)
+			}
+			if lr.Err() == nil && lv.Kind == Object {
+				t.Fatalf("LongContext refuses an object that LongValue takes: %v", err)
+			}
+			return
+		}
+		if len(refs) == 0 {
+			if lr.Err() != nil || !lv.Equal(v) {
+				t.Fatalf("a context with no reference is not LongValue's object: %v", lr.Err())
+			}
+		} else if !errors.Is(lr.Err(), ErrMalformed) {
+			t.Fatalf("LongValue takes a context with a reference: %v", lr.Err())
+		}
+		var paths []string
+		if len(refs) > 0 {
+			paths = make([]string, len(v.O))
+			for i, ref := range refs {
+				if i > 0 && refs[i-1].Member >= ref.Member {
+					t.Fatalf("the refs are not in the order of their members: %v", refs)
+				}
+				if v.O[ref.Member].V.Kind != Null || ref.Path == "" {
+					t.Fatalf("the member of a reference holds %v, its path %q", v.O[ref.Member].V, ref.Path)
+				}
+				paths[ref.Member] = ref.Path
+			}
+		}
+		again := AppendContext(nil, v, paths)
+		if !bytes.Equal(again, b) {
+			t.Fatalf("a context is not canonical:\n in %x\nout %x", b, again)
+		}
+		if n := ContextLen(v, paths); n != len(again) {
+			t.Fatalf("ContextLen is %d, the encoding %d bytes", n, len(again))
+		}
+	})
+}

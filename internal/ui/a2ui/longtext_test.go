@@ -214,24 +214,6 @@ func TestALongTextValueGoesInAnAction(t *testing.T) {
 	}
 }
 
-// ui.md §6, §15: one action event is at most MaxKeyEvent, two values of
-// MaxLongText. So a press that carries a value of MaxLongText bytes in its
-// context and in its edits does not fit, and is not sent. The test logs
-// the longest value that fits twice with these short ids.
-func TestALongTextValueOfFullLengthDoesNotFitTwiceInAnAction(t *testing.T) {
-	if err := NewEvents().Act(save(strings.Repeat("x", tlv.MaxLongText), true)); err == nil {
-		t.Fatal("a press with a value of MaxLongText in its context and its edits was sent")
-	}
-	n := tlv.MaxLongText
-	for n > 0 && NewEvents().Act(save(strings.Repeat("x", n), true)) != nil {
-		n--
-	}
-	if n < tlv.MaxLongText-64 {
-		t.Errorf("only %d bytes fit twice", n)
-	}
-	t.Logf("the longest value that fits in the context and in the edits: %d bytes", n)
-}
-
 // ui.md §6: proto holds a long string of an action to the surface that
 // it has: in an edit only at a longText field's path, and in the context
 // only on a surface with a longText field.

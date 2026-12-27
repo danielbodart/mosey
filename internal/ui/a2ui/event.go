@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"slices"
 	"unsafe"
 
 	"github.com/danielbodart/mosey/internal/ui/tlv"
@@ -70,6 +71,16 @@ type ActionEvent struct {
 	// proto can write the data model as the renderer holds it (ui.md
 	// §5.4, §6).
 	Edits []Edit
+	// Bindings name the members of Context that a binding gave, and the
+	// path that each binding resolved to (ui.md §6). The renderer sets
+	// them at the press. The encoder sends a member as a reference to
+	// the edit at its path, not as a value, when the member is a string
+	// equal to that edit's value, the path is that of one edit only, and
+	// no other member references that edit [D: Dan, 2026-12-27, B28 in
+	// docs/plans/base-catalog-and-themes.md: one press carries a value
+	// once]. An event read from the wire names in them the members that
+	// came as references, so it encodes again to the bytes it took.
+	Bindings []Binding
 	// Secret marks an event of a surface with an obscured TextField: its
 	// context or its edits may hold that field's value. Each holder
 	// zeroes such an event once it is done with it, and no log shows its
@@ -87,6 +98,14 @@ type ActionEvent struct {
 type Edit struct {
 	Path  string
 	Value Value
+}
+
+// Binding is a member of an action's context that a binding gave: its
+// key, and the path that the binding resolved to, in the form of an
+// edit's path (Pointer.String).
+type Binding struct {
+	Key  string
+	Path string
 }
 
 // SharedString is a string value whose bytes are b, not a copy of them:
@@ -335,7 +354,7 @@ func appendActionEvent(b []byte, a ActionEvent) []byte {
 	b = tlv.AppendUvarint(b, a.Seq)
 	b = tlv.AppendStr(b, a.Name)
 	b = tlv.AppendStr(b, a.Source)
-	b = tlv.AppendValue(b, a.Context)
+	b = tlv.AppendContext(b, a.Context, a.refs())
 	if !a.Secret && len(a.Edits) == 0 {
 		return b
 	}
@@ -356,7 +375,7 @@ func appendActionEvent(b []byte, a ActionEvent) []byte {
 
 // actionEventLen is the length that appendActionEvent appends for a.
 func actionEventLen(a ActionEvent) int {
-	n := uvarintLen(a.Seq) + tlv.StrLen(a.Name) + tlv.StrLen(a.Source) + tlv.ValueLen(a.Context)
+	n := uvarintLen(a.Seq) + tlv.StrLen(a.Name) + tlv.StrLen(a.Source) + tlv.ContextLen(a.Context, a.refs())
 	if !a.Secret && len(a.Edits) == 0 {
 		return n
 	}
@@ -370,6 +389,57 @@ func actionEventLen(a ActionEvent) int {
 	return n
 }
 
+// refs is, for each member of a's context, the path of the edit that it
+// goes as a reference to, or "" for a member that goes as a value; nil
+// when none is a reference (ui.md §6, B28). A member is a reference only
+// when a binding gave it (Bindings), it is a string, the edit at the
+// binding's path is the only edit at that path, its value is the same
+// string, and no other member references that edit yet. So the reader
+// takes each reference, and the owner sees the same context.
+func (a ActionEvent) refs() []string {
+	if len(a.Bindings) == 0 || len(a.Edits) == 0 || a.Context.Kind != Object {
+		return nil
+	}
+	edits := editsByPath(a.Edits)
+	used := make([]bool, len(a.Edits))
+	var refs []string
+	for _, bd := range a.Bindings {
+		i, ok := slices.BinarySearchFunc(a.Context.O, bd.Key, memberCmp)
+		j, one := edits[bd.Path]
+		if !ok || !one || j < 0 || used[j] {
+			continue
+		}
+		m := a.Context.O[i]
+		if m.V.Kind != String || !m.V.Equal(a.Edits[j].Value) {
+			continue
+		}
+		if refs == nil {
+			refs = make([]string, len(a.Context.O))
+		}
+		if refs[i] != "" {
+			continue
+		}
+		used[j] = true
+		refs[i] = bd.Path
+	}
+	return refs
+}
+
+// editsByPath maps the path of each edit to its index, or to -1 for a
+// path that more than one edit has: a reference to it is not one edit
+// (ui.md §6).
+func editsByPath(edits []Edit) map[string]int {
+	m := make(map[string]int, len(edits))
+	for i, e := range edits {
+		if _, ok := m[e.Path]; ok {
+			m[e.Path] = -1
+		} else {
+			m[e.Path] = i
+		}
+	}
+	return m
+}
+
 // uvarintLen is the length of n as a uvarint.
 func uvarintLen(n uint64) int {
 	var buf [binary.MaxVarintLen64]byte
@@ -381,7 +451,9 @@ func uvarintLen(n uint64) int {
 // an id and within MaxID, and the context an object by the value rules
 // of ui.md §4.2 within MaxItems and MaxDepth, the object's own level
 // counted, with strings of up to tlv.MaxLongText bytes, as a longText
-// field's value may be, and keys within tlv.MaxString. Then the mark, 0
+// field's value may be, and keys within tlv.MaxString. A member of the
+// context's top level may be a reference to an edit (tlv.LongContext),
+// which expand checks and fills once the edits are read. Then the mark, 0
 // or 1, and the edits: each a path that is an absolute pointer to a
 // member, within MaxPath, and a value by the same rules. What follows is
 // a later release's tail, skipped (versioning.md §8.2 rule 4). Only proto
@@ -403,10 +475,8 @@ func readActionEvent(body []byte) (ActionEvent, error) {
 	if r.Err() == nil && !validID(a.Source) {
 		r.Fail(fmt.Errorf("%w: the source component id %q is not an id", tlv.ErrMalformed, a.Source))
 	}
-	a.Context = r.LongValue()
-	if r.Err() == nil && a.Context.Kind != Object {
-		r.Fail(fmt.Errorf("%w: an action's context of kind %d, not an object", tlv.ErrMalformed, a.Context.Kind))
-	}
+	var refs []tlv.Ref
+	a.Context, refs = r.LongContext(MaxPath)
 	if r.Err() == nil && r.Len() > 0 {
 		switch r.Byte() {
 		case 0:
@@ -436,7 +506,44 @@ func readActionEvent(body []byte) (ActionEvent, error) {
 	if err := r.Err(); err != nil {
 		return ActionEvent{}, fmt.Errorf("reading an action event: %w", err)
 	}
+	if err := a.expand(refs); err != nil {
+		return ActionEvent{}, fmt.Errorf("reading an action event: %w", err)
+	}
 	return a, nil
+}
+
+// expand puts into a's context the value of the edit that each reference
+// names (ui.md §6, B28), so the owner sees the context as if each value
+// came in full. It refuses the event when a reference names a path that
+// no edit has, or that more than one edit has, or an edit whose value is
+// not a string, or an edit that another reference names. The error names
+// no path and no length: the event may be marked (ui.md §5.6). The value
+// shares the edit's bytes, so a wipe of the body zeroes both.
+func (a *ActionEvent) expand(refs []tlv.Ref) error {
+	if len(refs) == 0 {
+		return nil
+	}
+	edits := editsByPath(a.Edits)
+	used := make([]bool, len(a.Edits))
+	a.Bindings = make([]Binding, 0, len(refs))
+	for _, ref := range refs {
+		j, ok := edits[ref.Path]
+		switch {
+		case !ok:
+			return fmt.Errorf("%w: a context value references an edit that the event does not have", tlv.ErrMalformed)
+		case j < 0:
+			return fmt.Errorf("%w: a context value references a path that more than one edit has", tlv.ErrMalformed)
+		case used[j]:
+			return fmt.Errorf("%w: a context value references an edit that another one references", tlv.ErrMalformed)
+		case a.Edits[j].Value.Kind != String:
+			return fmt.Errorf("%w: a context value references an edit whose value is not a string", tlv.ErrMalformed)
+		}
+		used[j] = true
+		m := &a.Context.O[ref.Member]
+		m.V = a.Edits[j].Value
+		a.Bindings = append(a.Bindings, Binding{Key: m.K, Path: ref.Path})
+	}
+	return nil
 }
 
 func (e *Events) append(en eventEntry) {

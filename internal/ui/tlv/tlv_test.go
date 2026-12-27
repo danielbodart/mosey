@@ -316,3 +316,21 @@ func TestEndRefusesBytesLeft(t *testing.T) {
 		t.Fatalf("a byte after the value: %v", r.Err())
 	}
 }
+
+// ui.md §6, B28: a context with a reference reads with LongContext, and
+// a reader that knows no reference refuses it as malformed: the tag is
+// not a value tag.
+func TestAReferenceIsMalformedToAReaderThatKnowsOnlyValues(t *testing.T) {
+	b := AppendContext(nil, obj(Member{"a", Value{}}, Member{"b", str("y")}), []string{"/a", ""})
+	r := NewReader(b)
+	v, refs := r.LongContext(256)
+	r.End()
+	if r.Err() != nil || len(refs) != 1 || refs[0] != (Ref{Member: 0, Path: "/a"}) || !v.O[1].V.Equal(str("y")) {
+		t.Fatalf("LongContext = %v, %v, %v", v, refs, r.Err())
+	}
+	old := NewReader(b)
+	old.LongValue()
+	if !errors.Is(old.Err(), ErrMalformed) {
+		t.Errorf("LongValue: %v, want ErrMalformed", old.Err())
+	}
+}
