@@ -209,11 +209,20 @@ func KeyAction(s *a2ui.Surface, a a2ui.Action) a2ui.ActionEvent {
 // (ui.md §6). A binding that finds nothing gives null.
 func (b *builder) action(source string, a a2ui.Action, scope a2ui.Pointer) a2ui.ActionEvent {
 	ms := make([]a2ui.Member, 0, len(a.Context))
+	var bound []a2ui.Binding
 	for _, e := range a.Context {
 		v, _ := b.dyn(e.Value, scope)
 		ms = append(ms, a2ui.M(e.Key, v))
+		// The path of a binding goes with the press, so that the event
+		// can send a value equal to an edit at that path as a reference
+		// to the edit (ui.md §6, B28).
+		if e.Value.Bound && e.Value.Call == nil {
+			if p, err := a2ui.ResolvePath(scope, e.Value.Path); err == nil {
+				bound = append(bound, a2ui.Binding{Key: e.Key, Path: p.String()})
+			}
+		}
 	}
-	return a2ui.ActionEvent{Seq: b.s.Seq, Name: a.Name, Source: source, Context: a2ui.ObjectOf(ms...)}
+	return a2ui.ActionEvent{Seq: b.s.Seq, Name: a.Name, Source: source, Context: a2ui.ObjectOf(ms...), Bindings: bound}
 }
 
 // dyn is a dynamic value: its literal, or what its binding finds. A call

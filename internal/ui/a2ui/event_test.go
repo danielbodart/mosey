@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/danielbodart/mosey/internal/ui/tlv"
 )
@@ -412,6 +413,26 @@ func FuzzEventsApply(f *testing.F) {
 		f.Add(append([]byte{0}, eventDiff(0, event(kindAction, actionBody(press(1, "a", "b", M("notes", long)))))...))
 		f.Add(append([]byte{0}, eventDiff(0, event(kindAction, append(actionBody(press(1, "a", "b")), editField("/notes", tlv.AppendValue(nil, long))...)))...))
 	}
+	// References to edits (ui.md §6, B28): good ones, a marked one, a
+	// full longText value, and each kind of bad one.
+	f.Add(seedFrom(0, form("dan", "notes")))
+	marked := form("dan", "pw")
+	marked.Secret = true
+	f.Add(seedFrom(1, marked))
+	longForm := save(strings.Repeat("x", tlv.MaxLongText), true)
+	longForm.Bindings = []Binding{{Key: "notes", Path: "/notes"}}
+	f.Add(seedFrom(0, longForm))
+	one := ObjectOf(M("a", NullValue()))
+	atA := Edit{Path: "/a", Value: StringValue("x")}
+	for _, body := range [][]byte{
+		contextBody(one, []string{"/b"}, atA),
+		contextBody(ObjectOf(M("a", NullValue()), M("b", NullValue())), []string{"/a", "/a"}, atA),
+		contextBody(one, []string{"/a"}),
+		contextBody(one, []string{"/a"}, atA, atA),
+		contextBody(one, []string{"/a"}, Edit{Path: "/a", Value: NumberValue(1)}),
+	} {
+		f.Add(append([]byte{0}, eventDiff(0, event(kindAction, body))...))
+	}
 	f.Fuzz(func(t *testing.T, in []byte) {
 		if len(in) == 0 {
 			return
@@ -441,6 +462,18 @@ func FuzzEventsApply(f *testing.F) {
 			}
 			if n := actionEventLen(en.Action); n != len(b) {
 				t.Fatalf("actionEventLen is %d, the body %d bytes", n, len(b))
+			}
+			// The same event with each reference as its value reads the
+			// same, so the owner's line is the same (ui.md §6, B28).
+			literal := en.Action
+			literal.Bindings = nil
+			got, err := readActionEvent(appendActionEvent(nil, literal))
+			if err != nil {
+				t.Fatalf("the event with values in place of its references is refused: %v", err)
+			}
+			at := time.Unix(0, 0)
+			if a, b := AppendActionLine(nil, "s", en.Action, at, nil), AppendActionLine(nil, "s", got, at, nil); !bytes.Equal(a, b) {
+				t.Fatalf("the owner's line with references:\n%s\nwith values:\n%s", a, b)
 			}
 		}
 		again := before.Clone()

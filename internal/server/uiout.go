@@ -8,9 +8,10 @@ import (
 )
 
 // MaxOutQueue is the most bytes of lines that wait to go out on one
-// session-socket connection [choice, ui.md §5.4, §15: it holds at least
-// two of the largest action lines with sendDataModel, about 6 ×
-// MaxSurface each]. An owner that does not read fills it, and proto then
+// session-socket connection [choice, ui.md §5.4, §15: it holds the
+// largest action line with sendDataModel, about 6 × (MaxSurface +
+// MaxKeyEvent) + 2 × MaxKeyEvent = 229,376 B with the strings that a
+// context references (ui.md §6)]. An owner that does not read fills it, and proto then
 // closes the connection, so proto holds no unbounded memory for it
 // (server.md §6.3). A bound open to discussion, not a hard limit (ui.md
 // §15): an agent that hits it stops and tells Dan.

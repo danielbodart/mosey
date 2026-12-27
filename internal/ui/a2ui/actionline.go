@@ -40,9 +40,13 @@ const timestampLayout = "2006-01-02T15:04:05.000Z07:00"
 // The line is bounded [derived]: the data model is part of a surface of
 // at most MaxSurface bytes of TLV, with the event's edits, and the
 // context is part of an event of at most MaxKeyEvent bytes. Compact JSON
-// is at most about 6 bytes for one TLV byte (ui.md §15, MaxUILine), so
-// the line is at most about 6 × (MaxSurface + MaxKeyEvent) = 196,608
-// bytes plus the envelope, under the server's MaxOutQueue (ui.md §5.4).
+// is at most about 6 bytes for one TLV byte (ui.md §15, MaxUILine). A
+// reference in the context (ui.md §6, B28) adds the string of its edit
+// once more: each edit is referenced at most once, and only a string, so
+// at most MaxKeyEvent bytes of strings, at most 2 bytes of JSON for each
+// byte. So the line is at most about 6 × (MaxSurface + MaxKeyEvent) + 2
+// × MaxKeyEvent = 229,376 bytes plus the envelope, under the server's
+// MaxOutQueue (ui.md §5.4).
 //
 // For a marked event (ActionEvent.Secret) the room for the longest line
 // comes first, so no growth leaves part of an obscured TextField's value
@@ -78,8 +82,9 @@ func AppendActionLine(b []byte, surfaceID string, a ActionEvent, at time.Time, d
 
 // maxActionLine is room for the longest action line [derived]: 8 bytes
 // of JSON for each byte of the TLV of a surface and an event, which is
-// more than the 6 of ui.md §15, and 1 KiB for the envelope, whose ids
-// are each at most MaxID bytes and 6 bytes of JSON for each.
+// more than the 6 of ui.md §15 with the 2 × MaxKeyEvent of the
+// referenced strings (above), and 1 KiB for the envelope, whose ids are
+// each at most MaxID bytes and 6 bytes of JSON for each.
 const maxActionLine = 8*(MaxSurface+MaxKeyEvent) + 1024
 
 // DataModel is the data model that the action line carries for a

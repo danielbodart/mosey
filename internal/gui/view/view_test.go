@@ -71,6 +71,20 @@ func TestATemplateMakesOneNodeForEachRowWithItsOwnBindings(t *testing.T) {
 	}
 }
 
+// ui.md §6, B28: a press names the path that each binding of its
+// context resolved to, in a template's row too, so that the event can
+// send a value equal to an edit as a reference. A literal names none.
+func TestAPressNamesTheResolvedPathOfEachBindingOfItsContext(t *testing.T) {
+	s := surfaceOf(t, a2ui.Remote, hostsList, `{"hosts":[{"name":"localhost"},{"name":"dan-mac"}]}`)
+	root, _ := Build(s, false)
+	for i, row := range root.Children[1].Children {
+		want := []a2ui.Binding{{Key: "host", Path: fmt.Sprintf("/hosts/%d/name", i)}}
+		if got := row.Action.Bindings; len(got) != 1 || got[0] != want[0] {
+			t.Errorf("row %d's bindings = %+v, want %+v", i, got, want)
+		}
+	}
+}
+
 func TestAKeyStaysTheSameFromOneBuildToTheNext(t *testing.T) {
 	s := surfaceOf(t, a2ui.Remote, hostsList, `{"hosts":[{"name":"a"},{"name":"b"}]}`)
 	r1, _ := Build(s, false)

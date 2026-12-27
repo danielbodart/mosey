@@ -609,3 +609,98 @@ func uvarintLen(n uint64) int {
 	}
 	return w
 }
+
+// TagEditRef is the tag of a reference to an edit of the same action
+// event, in place of a value (ui.md §6) [D: Dan, 2026-12-27, B28 in
+// docs/plans/base-catalog-and-themes.md]. It is not a value tag: only
+// the value of a member of the top level of an action event's context
+// takes it. Everywhere else it is an unknown value tag, so a reader
+// that does not know it refuses the event as malformed.
+const TagEditRef = 8
+
+// Ref is a member of an action event's context that came as a
+// reference (TagEditRef): the place of the member in the context's
+// object, and the path of the edit whose value it takes.
+type Ref struct {
+	Member int
+	Path   string
+}
+
+// LongContext reads an action event's context (ui.md §6): an object, as
+// LongValue reads it, whose members of the top level may each be a
+// reference in place of a value: TagEditRef, then a path str of 1 to
+// maxPath bytes. The member of a reference holds a null; the caller
+// finds the edit and checks it. The refs are in the order of their
+// members.
+func (r *Reader) LongContext(maxPath int) (Value, []Ref) {
+	if tag := r.Byte(); r.err == nil && tag != tagObject {
+		r.malformed("an action's context with the tag %d, not an object", tag)
+	}
+	n := r.Count(MaxItems)
+	o := make([]Member, 0, min(n, startCap))
+	var refs []Ref
+	for i := range n {
+		k := r.Text(MaxString)
+		if r.err == nil && i > 0 && o[i-1].K >= k {
+			r.malformed("an object key that is not after the one before it")
+		}
+		var v Value
+		if r.err == nil && len(r.b) > 0 && r.b[0] == TagEditRef {
+			r.b = r.b[1:]
+			// No edit has the empty path, and AppendContext writes a
+			// member with an empty path as a value.
+			if p := r.Str(maxPath); r.err == nil && p == "" {
+				r.malformed("a reference with an empty path")
+			} else if r.err == nil {
+				refs = append(refs, Ref{Member: i, Path: p})
+			}
+		} else {
+			v = r.value(1, MaxLongText)
+		}
+		if r.err != nil {
+			return Value{}, nil
+		}
+		o = append(o, Member{K: k, V: v})
+	}
+	if r.err != nil {
+		return Value{}, nil
+	}
+	return Value{Kind: Object, O: o}, refs
+}
+
+// AppendContext appends v, an object, as an action event's context
+// (ui.md §6): as AppendValue does, except that each member i whose
+// refs[i] is not empty goes as a reference to the edit at that path.
+// refs is nil or has one entry for each member of v.
+func AppendContext(b []byte, v Value, refs []string) []byte {
+	if refs == nil || v.Kind != Object {
+		return AppendValue(b, v)
+	}
+	b = binary.AppendUvarint(append(b, tagObject), uint64(len(v.O)))
+	for i, m := range v.O {
+		b = AppendStr(b, m.K)
+		if refs[i] != "" {
+			b = AppendStr(append(b, TagEditRef), refs[i])
+		} else {
+			b = AppendValue(b, m.V)
+		}
+	}
+	return b
+}
+
+// ContextLen is the length that AppendContext appends.
+func ContextLen(v Value, refs []string) int {
+	if refs == nil || v.Kind != Object {
+		return ValueLen(v)
+	}
+	n := 1 + uvarintLen(uint64(len(v.O)))
+	for i, m := range v.O {
+		n += StrLen(m.K)
+		if refs[i] != "" {
+			n += 1 + StrLen(refs[i])
+		} else {
+			n += ValueLen(m.V)
+		}
+	}
+	return n
+}
