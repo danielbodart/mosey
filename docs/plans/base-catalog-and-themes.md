@@ -63,6 +63,7 @@ The work has three parts:
 | B26 | **moseygui advertises the basic id now**, with `Video` and `AudioPlayer` still held back (B1). Each of the two is refused with a clear error until we revisit it. | A document that uses no video or audio works today. Dan, 2026-12-27. |
 | B27 | **`@index` comes with the `List` template evaluator.** It is a core A2UI v1.0 system function, not a basic-catalog function. | Valid A2UI must work. |
 | B28 | **A context value can reference an edit of the same event.** When a context binding resolves to bytes equal to an edit at the same path, the client sends a reference (the path) in place of the value. proto expands it into the owner's JSON line, so the owner sees no change. Each edit is referenced at most once per event. A reference to a path that is not in the edits refuses the whole event. It is an addition in the current protocol number. | One press must not carry a value twice. A form of many fields roughly halves in size, and a full 8 KiB longText value fits in `MaxKeyEvent` (16 KiB). The two rules stop amplification and keep the owner's view exact. Dan, 2026-12-27. |
+| B29 | **The UI socket sends a capabilities line first**, when an owner connects: `{"version":"1.0","rendererCapabilities":{"supportedCatalogIds":[mosey's id, the basic id]}}`, in the A2UI schema (`renderer_capabilities.json`). The list comes from the server's catalog table. It is an addition in the current protocol number. Check first that every owner of today accepts or skips the line. | A general A2UI library can choose a catalog itself, as A2UI intends. The list is honest: it leaves out what mosey does not support. Dan, 2026-12-27. |
 
 The earlier rule "moseygui never sends desktop notifications"
 (`gui-and-platforms.md` §3.1, 2026-12-05) goes. B17 to B20 replace it.
@@ -184,7 +185,7 @@ The rules come from A2UI v1.0 (`a2ui_protocol.md`, `common_types.json`,
 5. Any other catalog id is refused. A call is refused with
    `INVALID_FUNCTION_CALL`.
 6. moseygui advertises both ids in `supportedCatalogIds`, mosey's id
-   first.
+   first, in the capabilities line of the UI socket (B29).
 7. `Video` and `AudioPlayer` are refused under either id (B26).
 
 The JSON check resolves each catalog id. The wire carries the component
