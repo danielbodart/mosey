@@ -107,6 +107,7 @@ func TestTheErrorLineIsTheSpecsLine(t *testing.T) {
 		ErrTooLong:          `{"version":"1.0","error":{"code":"too-large","surfaceId":"","message":"message too long"}}` + "\n",
 		ErrInvalid:          `{"version":"1.0","error":{"code":"invalid","surfaceId":"","message":"invalid message"}}` + "\n",
 		io.ErrUnexpectedEOF: `{"version":"1.0","error":{"code":"invalid","surfaceId":"","message":"invalid message"}}` + "\n",
+		ErrInvalidCall:      `{"version":"1.0","error":{"code":"INVALID_FUNCTION_CALL","surfaceId":"","message":"invalid function call"}}` + "\n",
 	} {
 		code, text := ErrorFor(err)
 		if b, merr := MarshalError(code, "", text); merr != nil || string(b) != want {
@@ -114,7 +115,7 @@ func TestTheErrorLineIsTheSpecsLine(t *testing.T) {
 		}
 	}
 	// Each error that ErrorFor maps is one that proto answers.
-	for _, err := range []error{ErrUnsupported, ErrTooLong, ErrInvalid, io.ErrUnexpectedEOF} {
+	for _, err := range []error{ErrUnsupported, ErrTooLong, ErrInvalid, ErrInvalidCall, io.ErrUnexpectedEOF} {
 		if !Refused(fmt.Errorf("reading: %w", err)) {
 			t.Errorf("%v is not Refused", err)
 		}
@@ -148,7 +149,7 @@ func TestTheErrorLineIsTheSpecsLine(t *testing.T) {
 // exactly one of surfaceId and functionCallId. Each code's line holds
 // that. The schema check itself comes with the checker of step 22 (b).
 func TestEveryErrorLineHasTheShapeOfA2UIsGenericError(t *testing.T) {
-	for _, code := range []Code{CodeInvalid, CodeUnsupported, CodeTooLarge, CodeLimit, CodeNotAllowed} {
+	for _, code := range []Code{CodeInvalid, CodeUnsupported, CodeTooLarge, CodeLimit, CodeNotAllowed, CodeInvalidCall} {
 		b, err := MarshalError(code, "", "x")
 		if err != nil {
 			t.Fatal(err)

@@ -595,7 +595,7 @@ A surface has:
 | part | what | who writes it |
 |---|---|---|
 | id | the A2UI `surfaceId`: 1..`MaxID` bytes of ASCII letters, digits and `_`, not first a digit [S13: a subset of UAX #31]. It is unique only in its owner's connection, and only proto holds it (§5.5) | the owner |
-| catalog | the catalog id; version 1 knows only mosey's (§7) | the owner |
+| catalog | the default catalog id: mosey's, the basic catalog's, or none (§7). Only proto and the local layout hold it. The wire does not carry it | the owner |
 | group | `mosey_group`, or none (§11) | the owner |
 | label | `mosey_label`, or none (§8) | the owner |
 | keys | `mosey_keys`, or none (§12) | the owner |
@@ -1045,9 +1045,10 @@ whose name is the type.
   `MaxString` bytes. `mosey_frame` takes only `"off"`. `mosey_mode` is
   for the local layout only (§11), so the socket refuses it as any
   other unknown `mosey_` member.
-- `createSurface` names catalog v1 in `catalogId` (§7). A2UI lets a
-  surface leave `catalogId` out, but then the renderer chooses the
-  catalog. Version 1 knows only one, so the member is required.
+- `createSurface` can name a default catalog in `catalogId`: mosey's
+  catalog or A2UI's basic catalog (§7.0). A2UI lets a surface leave
+  `catalogId` out. Then each component and each call names its own
+  catalog.
 - A2UI v1.0 has no message that removes a component. An owner that
   wants to remove a component deletes and creates its surface, as
   A2UI says [A2UI].
@@ -1103,12 +1104,14 @@ endpoint.
 | `"too-large"` | a line over its bound, or a surface over `MaxSurface` |
 | `"limit"` | a limit of §15 on the connection, the origin or the session |
 | `"not-allowed"` | a message that this listener may not send (§5.2, §14.1) |
+| `"INVALID_FUNCTION_CALL"` | a call names a catalog id that mosey does not have (§7.0) [A2UI `a2ui_protocol.md`] |
 
 `surfaceId` is the id that the message named, or `""` when it named
 none [A2UI `renderer_to_agent.json`: a generic error has a `code` and a
 `message`, and exactly one of `surfaceId` and `functionCallId`; no
 surface id is empty, so `""` names none]. None of the codes is one of
-A2UI's validation codes, so each line is a generic error. `message` is
+A2UI's validation codes, so each line is a generic error. The code
+`INVALID_FUNCTION_CALL` is A2UI's own name. The other codes are mosey's. `message` is
 for a person; nothing reads it as a code. A refused message changes
 nothing. The connection stays open [choice: a long-lived owner must not
 lose its other surfaces for one bad message].
@@ -1378,9 +1381,9 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
   object has no member whose name is `@` or starts with one `@`, as
   A2UI's `DynamicValue` says. The `functionCall` form and the event's
   `userMessage` are refused.
-- A component has only `id`, `component` and its properties. A2UI's
-  `@catalogId`, `@accessibility` and `@metadata` are refused: catalog v1
-  has none of them.
+- A component has only `id`, `component`, `@catalogId` and its
+  properties (§7.0). A2UI's `@accessibility` and `@metadata` are
+  refused: catalog v1 has neither.
 - An optional property with an enum value reads an unknown value as
   its default (`versioning.md` §8.2 rule 5).
 - `Terminal` and `Surfaces` are only for the local layout. proto
@@ -1449,8 +1452,9 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
   `MaxChecks` checks on one component, or more than `MaxCalls` calls in
   one surface; and a `regex` pattern over `MaxPattern` bytes, or one that
   Go's `regexp/syntax` refuses in its Perl mode. Go's RE2 runs in linear
-  time. A literal argument is a string, a number or a boolean. A2UI's
-  `catalogId` member of a call and its `@index` function are refused.
+  time. A literal argument is a string, a number or a boolean. A call's
+  `catalogId` names one of the two catalogs (§7.0). A2UI's `@index`
+  function is refused until the `List` template evaluator comes (B27).
 - A validation result fits where a boolean goes, and a boolean fits
   where a validation result goes, as A2UI coerces one to the other.
 - A check (`@checks`) is a condition, a binding or a call that gives a
@@ -1461,6 +1465,45 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
 - The catalog id is `"https://github.com/danielbodart/mosey/catalog/v1"`
   in JSON, and 1 in the TLV. `docs/spec/catalog.json`, made from the
   Go table by a test, is its A2UI JSON Schema form [S13 §3.2].
+
+### 7.0 The two catalogs
+
+moseygui takes two catalogs [D: Dan, 2026-12-27, B25 and B26 in
+`docs/plans/base-catalog-and-themes.md`]:
+
+- mosey's catalog, `"https://github.com/danielbodart/mosey/catalog/v1"`.
+- A2UI's basic catalog,
+  `"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"`
+  [A2UI `catalogs/basic/v1/catalog.json`].
+
+mosey's catalog restates the basic components and functions. It adds
+mosey's own components: now `Terminal` and `Surfaces`. One surface can
+mix the two catalogs, as A2UI permits [A2UI `a2ui_protocol.md`].
+
+1. A surface names either id as its default in `catalogId`, or no
+   default.
+2. A component can name a catalog in `@catalogId`. A call can name one
+   in `catalogId`. Each takes either id.
+3. An item takes its own id first, then the default of its surface. An
+   item with neither is refused. There is no fallback. The items of an
+   `updateComponents` take the default of the surface that it changes.
+4. A component of mosey's own is refused under the basic id.
+5. Any other id is refused. A call with another id is refused with the
+   code `INVALID_FUNCTION_CALL` (§5.3).
+6. `Video` and `AudioPlayer` are refused under either id, with the
+   message "is not supported yet" (B26).
+
+The JSON check resolves each id. The wire carries the component and
+function codes only. The codes are unique across the two catalogs, and
+one implementation serves both. So the TLV does not change, and no
+protocol number changes. Only proto and the local layout keep the
+default of each surface, for the `updateComponents` that follow.
+
+A2UI lets a renderer list its catalogs in `supportedCatalogIds`
+[A2UI `renderer_capabilities.json`]. A2UI sends that list in the
+metadata of an A2A message. The session socket has no such message, so
+mosey sends no list. `catalog.json` names both ids in its
+`instructions`.
 
 ### 7.1 The stage-one surfaces: hosts and sessions
 

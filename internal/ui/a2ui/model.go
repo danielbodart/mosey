@@ -207,6 +207,34 @@ const (
 	DeleteSurface
 )
 
+// CatalogNeeds is what the components and calls of one message need of
+// their surface's default catalog: the items that name no catalog id of
+// their own take the default (§3.7 rule 3 of
+// docs/plans/base-catalog-and-themes.md). An item that names its own id
+// needs nothing, as the checker resolved it already.
+type CatalogNeeds uint8
+
+const (
+	// NeedsDefault is an item with no id: the surface must have a
+	// default. There is no fallback.
+	NeedsDefault CatalogNeeds = 1 << iota
+	// NeedsMosey is a component of mosey's own with no id: the default
+	// must be mosey's catalog, as the basic one does not have it.
+	NeedsMosey
+)
+
+// resolve holds what m's items need to def, the default catalog of their
+// surface (§3.7 rules 3 and 4).
+func (m *Message) resolve(def CatalogRef) error {
+	switch {
+	case m.Needs&NeedsDefault != 0 && def == NoCatalog:
+		return fmt.Errorf("%w: a component or a call names no catalog, and its surface has no default", errModel)
+	case m.Needs&NeedsMosey != 0 && def == BasicCatalog:
+		return fmt.Errorf("%w: a component of mosey's own under the basic catalog", errModel)
+	}
+	return nil
+}
+
 // Message is one checked A2UI message from an owner (ui.md §5.2). Which
 // fields are set follows Kind.
 type Message struct {
@@ -214,9 +242,13 @@ type Message struct {
 	// SurfaceID is the owner's own name for the surface. Only proto holds
 	// it; the UI state does not (ui.md §4.1, §5.5).
 	SurfaceID string
+	// Needs is what the message's items need of the surface's default
+	// catalog (CreateSurface and UpdateComponents).
+	Needs CatalogNeeds
 
-	// CreateSurface. The catalog is always catalog v1, the only one that
-	// this version knows (ui.md §4.1).
+	// CreateSurface. Catalog is the surface's default catalog, or
+	// NoCatalog (§3.7 of docs/plans/base-catalog-and-themes.md).
+	Catalog       CatalogRef
 	SendDataModel bool
 	Group         string       // mosey_group, or ""
 	Label         string       // mosey_label, or ""
@@ -252,7 +284,13 @@ type Surface struct {
 	// hop of a role that this build does not know: Hops holds the hops
 	// before it. Its frame then shows the mark "unknown hop" and the root
 	// colour (ui.md §8, §13, gui/frame). Only the client holds one.
-	UnknownHop    bool
+	UnknownHop bool
+	// Catalog is the surface's default catalog, for the components and
+	// calls of a later updateComponents that name none (§3.7 of
+	// docs/plans/base-catalog-and-themes.md). Only proto and the local
+	// layout hold it: the wire carries the codes only, so a client's
+	// surface has NoCatalog, and Equal leaves it out.
+	Catalog       CatalogRef
 	SendDataModel bool
 	Group         string
 	Label         string
@@ -268,7 +306,8 @@ type Surface struct {
 	Writes Writes
 }
 
-// Equal is deep equality of two surfaces.
+// Equal is deep equality of two surfaces, as the wire carries them: it
+// leaves Catalog out.
 func (s *Surface) Equal(o *Surface) bool {
 	return s.Seq == o.Seq && s.Hops.Equal(o.Hops) && s.Unreadable == o.Unreadable &&
 		s.UnknownHop == o.UnknownHop &&
@@ -300,6 +339,7 @@ func NewSurface(seq uint64, m *Message) (*Surface, error) {
 	}
 	s := &Surface{
 		Seq:           seq,
+		Catalog:       m.Catalog,
 		SendDataModel: m.SendDataModel,
 		Group:         m.Group,
 		Label:         m.Label,
@@ -335,6 +375,9 @@ func (s *Surface) Apply(m *Message) (*Surface, error) {
 	n := *s
 	switch m.Kind {
 	case UpdateComponents:
+		if err := m.resolve(s.Catalog); err != nil {
+			return nil, err
+		}
 		n.Components = maps.Clone(s.Components)
 		for i := range m.Components {
 			n.Components[m.Components[i].ID] = &m.Components[i]

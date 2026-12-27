@@ -37,7 +37,7 @@ func outLines(t *testing.T) [][]byte {
 		AppendActionLine(nil, "pass", ActionEvent{Seq: 3, Name: "ok", Source: "ok", Secret: true, Context: ObjectOf(M("pass", StringValue("")))}, at,
 			ptr(ActionEvent{Edits: []Edit{{Path: "/sel", Value: StringValue("pw")}}}.DataModel(&Surface{Data: data}))),
 	}
-	for _, code := range []uisock.Code{uisock.CodeInvalid, uisock.CodeUnsupported, uisock.CodeTooLarge, uisock.CodeLimit, uisock.CodeNotAllowed} {
+	for _, code := range []uisock.Code{uisock.CodeInvalid, uisock.CodeUnsupported, uisock.CodeTooLarge, uisock.CodeLimit, uisock.CodeNotAllowed, uisock.CodeInvalidCall} {
 		for _, id := range []string{"", "s"} {
 			b, err := uisock.MarshalError(code, id, "a message")
 			if err != nil {

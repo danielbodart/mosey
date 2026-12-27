@@ -56,6 +56,63 @@ const (
 // under a name that the author owns (agent_to_renderer.json, catalogId).
 const CatalogID = "https://github.com/danielbodart/mosey/catalog/v1"
 
+// BasicCatalogID names A2UI v1.0's basic catalog [A2UI
+// catalogs/basic/v1/catalog.json, catalogId]. mosey's catalog restates
+// the basic components and functions, so one implementation serves both
+// ids (B25 of docs/plans/base-catalog-and-themes.md, ui.md §7).
+const BasicCatalogID = "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"
+
+// SupportedCatalogIDs are the catalog ids that moseygui takes, mosey's
+// first (§3.7 rule 6 of the same plan). catalog.json names them.
+var SupportedCatalogIDs = []string{CatalogID, BasicCatalogID}
+
+// CatalogRef is the catalog that a surface, a component or a call names
+// in A2UI JSON (§3.7 of the same plan). It is not on the wire: the codes
+// of the components and the functions are unique across both catalogs,
+// so the TLV carries the codes only, and no protocol number changes.
+type CatalogRef uint8
+
+const (
+	// NoCatalog is no catalog id: a surface with no default, or an item
+	// that takes the surface's default.
+	NoCatalog CatalogRef = iota
+	// MoseyCatalog is CatalogID.
+	MoseyCatalog
+	// BasicCatalog is BasicCatalogID.
+	BasicCatalog
+)
+
+// lookupCatalog is the catalog that id names. Any other id is refused
+// (§3.7 rule 5): there is no fallback [A2UI a2ui_protocol.md, catalog
+// resolution].
+func lookupCatalog(id string) (CatalogRef, bool) {
+	switch id {
+	case CatalogID:
+		return MoseyCatalog, true
+	case BasicCatalogID:
+		return BasicCatalog, true
+	}
+	return NoCatalog, false
+}
+
+func (c CatalogRef) id() string {
+	switch c {
+	case MoseyCatalog:
+		return CatalogID
+	case BasicCatalog:
+		return BasicCatalogID
+	}
+	return ""
+}
+
+// heldBack are the components of A2UI's basic catalog that mosey does not
+// have yet (B1, B26). Each is refused under either id with this reason,
+// so an owner learns why, not only that the name is unknown.
+var heldBack = map[string]string{
+	"Video":       "Video is not supported yet",
+	"AudioPlayer": "AudioPlayer is not supported yet",
+}
+
 // CatalogV1 is catalog v1's number in the TLV (ui.md §4.2, §7).
 const CatalogV1 = 1
 
@@ -137,8 +194,12 @@ type ComponentDef struct {
 	// shape, hide or hold a frame, or show the terminal [G20 (1)] (ui.md
 	// §4.4, §7).
 	LocalOnly bool
-	Props     []PropDef
-	Doc       string
+	// Mosey marks a component of mosey's catalog that is not in A2UI's
+	// basic catalog. It is refused under the basic id (§3.7 rule 4 of
+	// docs/plans/base-catalog-and-themes.md).
+	Mosey bool
+	Props []PropDef
+	Doc   string
 }
 
 // The texts that catalog.json gives agents about stale actions and size
@@ -187,10 +248,10 @@ var Catalog = []ComponentDef{
 	{Name: "List", Code: 5, Doc: "A vertical list that scrolls.", Props: []PropDef{
 		{Name: "children", Index: 1, Kind: KChildren, Critical: true, Doc: docListChildren},
 		{Name: "weight", Index: 2, Kind: KNumber, Doc: docWeight}}},
-	{Name: "Terminal", Code: 6, LocalOnly: true, Doc: "The local layout only: the terminal of the session's connection. " +
+	{Name: "Terminal", Code: 6, LocalOnly: true, Mosey: true, Doc: "The local layout only: the terminal of the session's connection. " +
 		"Its cells, keys, selection and size are moseygui's, never a document's.", Props: []PropDef{
 		{Name: "weight", Index: 1, Kind: KNumber, Doc: docWeight}}},
-	{Name: "Surfaces", Code: 7, LocalOnly: true, Doc: "The local layout only: a place that shows the surfaces of one group, " +
+	{Name: "Surfaces", Code: 7, LocalOnly: true, Mosey: true, Doc: "The local layout only: a place that shows the surfaces of one group, " +
 		"each in its frame, in the order that they were created.", Props: []PropDef{
 		{Name: "group", Index: 1, Kind: KGroup, Critical: true, Doc: "The group that this place shows; \"\" is the default place."},
 		{Name: "frame", Index: 2, Kind: KEnum, Enum: []string{"bar", "line"}, Doc: "The shape of the frames: two lines, or one."},
@@ -351,6 +412,11 @@ func CatalogJSON() []byte {
 			"mosey owns the prefix mosey_. " +
 			"The local layout (layout.jsonl) may also hold mosey_mode, \"separate\" (the default) or \"combined\", " +
 			"and root must reach exactly one Terminal. " +
+			"mosey also takes A2UI's basic catalog, " + BasicCatalogID + ": this catalog restates its components and functions, " +
+			"with Terminal and Surfaces as mosey's own, which the basic catalog id does not take. " +
+			"A surface's catalogId, a component's @catalogId and a call's catalogId each name one of the two; " +
+			"an item with no id takes the surface's, and an item with neither is refused. " +
+			"Video and AudioPlayer are not supported yet. " +
 			"A dynamic value may call a function of this catalog's functions, which the renderer evaluates; code never crosses the wire. " +
 			"An action is an event to the surface's owner. " +
 			"Bind the subject's id into an action's context, and in a list bind a row's value, never its position. " +

@@ -62,6 +62,14 @@ func FuzzUIStoreLines(f *testing.F) {
 		"\x00" + `{"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/rows/0/name","value":"b"}}` + "\n" +
 		"\x00" + `{"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Text","text":"bye"}]}}` + "\n" +
 		"\x00" + `{"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/password","value":"x"}}` + "\n"))
+	// A surface under the basic catalog, one with no default, and the
+	// updates whose items take that default (§3.7 of
+	// docs/plans/base-catalog-and-themes.md).
+	f.Add([]byte("\x00" + `{"version":"1.0","createSurface":{"surfaceId":"b","catalogId":"` + a2ui.BasicCatalogID + `"}}` + "\n" +
+		"\x00" + `{"version":"1.0","updateComponents":{"surfaceId":"b","components":[{"id":"root","component":"Text","text":{"@call":"formatString","args":{"value":"${/n}"}}}]}}` + "\n" +
+		"\x00" + `{"version":"1.0","createSurface":{"surfaceId":"n"}}` + "\n" +
+		"\x00" + `{"version":"1.0","updateComponents":{"surfaceId":"n","components":[{"id":"root","component":"Text","text":"x"}]}}` + "\n" +
+		"\x00" + `{"version":"1.0","updateComponents":{"surfaceId":"n","components":[{"id":"root","@catalogId":"` + a2ui.BasicCatalogID + `","component":"Text","text":"x"}]}}` + "\n"))
 	f.Add([]byte("\x00" + create("s") + "\n\x03" + create("s") + "\n\x03" + create("s") + "\n" +
 		"\x03" + `{"version":"1.0","deleteSurface":{"surfaceId":"s"}}` + "\n"))
 	f.Add([]byte("\x05" + create("s") + "\n" +

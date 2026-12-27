@@ -238,12 +238,37 @@ func readNumber(s string) (Value, error) {
 type reader struct {
 	scope Scope
 	err   error
+	// needs is what the items read so far need of the surface's default
+	// catalog (§3.7 of docs/plans/base-catalog-and-themes.md).
+	needs CatalogNeeds
 }
 
 func (r *reader) fail(format string, a ...any) {
 	if r.err == nil {
 		r.err = fmt.Errorf("%w: "+format, append([]any{uisock.ErrInvalid}, a...)...)
 	}
+}
+
+// catalog reads the catalog id that v's member key names, or NoCatalog
+// when v has none (§3.7 of docs/plans/base-catalog-and-themes.md). Any
+// id other than mosey's and the basic catalog's is refused; a call's
+// with uisock.ErrInvalidCall, which A2UI names INVALID_FUNCTION_CALL
+// (rule 5).
+func (r *reader) catalog(where string, v Value, key string, call bool) CatalogRef {
+	x, ok := get(v, key)
+	if !ok {
+		return NoCatalog
+	}
+	id := r.str(where+"."+key, x)
+	ref, ok := lookupCatalog(id)
+	if !ok && r.err == nil {
+		if call {
+			r.err = fmt.Errorf("%w: %s names the catalog %.64q", uisock.ErrInvalidCall, where, id)
+		} else {
+			r.fail("%s names the catalog %.64q, which mosey does not have", where, id)
+		}
+	}
+	return ref
 }
 
 // members holds an object to the member names that it may have, and to
@@ -289,16 +314,14 @@ func readMessage(typ string, body Value, scope Scope) (*Message, error) {
 	switch typ {
 	case typeCreateSurface:
 		m.Kind = CreateSurface
-		if !r.members(typ, body, []string{"surfaceId", "catalogId"}, "sendDataModel", "components", "dataModel", "metadata") {
+		if !r.members(typ, body, []string{"surfaceId"}, "catalogId", "sendDataModel", "components", "dataModel", "metadata") {
 			break
 		}
 		m.SurfaceID = r.id("surfaceId", member(body, "surfaceId"))
-		// Catalog v1 is the only catalog that this version knows (ui.md
-		// §4.1); A2UI lets a surface leave catalogId out, but then the
-		// catalog is the renderer's choice, and mosey says which.
-		if r.str("catalogId", member(body, "catalogId")) != CatalogID {
-			r.fail("catalogId is not %s", CatalogID)
-		}
+		// The surface's default catalog: mosey's, the basic one, or none,
+		// as A2UI lets a surface leave it out (§3.7 rule 1 of
+		// docs/plans/base-catalog-and-themes.md).
+		m.Catalog = r.catalog("createSurface", body, "catalogId", false)
 		if v, ok := get(body, "sendDataModel"); ok {
 			if v.Kind != Bool {
 				r.fail("sendDataModel is not a boolean")
@@ -357,6 +380,15 @@ func readMessage(typ string, body Value, scope Scope) (*Message, error) {
 	}
 	if r.err != nil {
 		return nil, r.err
+	}
+	m.Needs = r.needs
+	// A createSurface names its own default, so its items resolve here.
+	// An updateComponents's items resolve against its surface's default,
+	// in Surface.Apply (§3.7 rule 3).
+	if m.Kind == CreateSurface {
+		if err := m.resolve(m.Catalog); err != nil {
+			return nil, err
+		}
 	}
 	return m, nil
 }
@@ -467,22 +499,41 @@ func (r *reader) components(v Value) []Component {
 // component reads one component against the catalog (ui.md §5.3 step 3,
 // §7): a known type, each property known and of its kind, every critical
 // property present, and Terminal and Surfaces only in the local layout.
-// Each member besides id and component is a property, so A2UI's own
-// @catalogId, @accessibility and @metadata are refused: catalog v1 has
-// none of them.
+// Each member besides id, component and @catalogId is a property, so
+// A2UI's own @accessibility and @metadata are refused: catalog v1 has
+// neither. @catalogId names mosey's catalog or the basic one; a
+// component of mosey's own under the basic id is refused, and Video and
+// AudioPlayer are refused under either id (§3.7 of
+// docs/plans/base-catalog-and-themes.md, B26).
 func (r *reader) component(v Value) Component {
 	if v.Kind != Object {
 		r.fail("a component is not an object")
 		return Component{}
 	}
 	c := Component{ID: r.id("a component id", member(v, "id"))}
-	def, ok := LookupComponent(r.str("component", member(v, "component")))
+	name := r.str("component", member(v, "component"))
+	ref := r.catalog(c.ID, v, "@catalogId", false)
+	def, ok := LookupComponent(name)
 	if r.err != nil {
 		return Component{}
 	}
 	if !ok {
-		r.fail("%s: an unknown component", c.ID)
+		if why, held := heldBack[name]; held {
+			r.fail("%s: %s", c.ID, why)
+		} else {
+			r.fail("%s: an unknown component", c.ID)
+		}
 		return Component{}
+	}
+	if def.Mosey && ref == BasicCatalog {
+		r.fail("%s: %s is mosey's own, not a component of the basic catalog", c.ID, def.Name)
+		return Component{}
+	}
+	if ref == NoCatalog {
+		r.needs |= NeedsDefault
+		if def.Mosey {
+			r.needs |= NeedsMosey
+		}
 	}
 	if def.LocalOnly && r.scope != Local {
 		r.fail("%s: %s is only for the local layout", c.ID, def.Name)
@@ -490,7 +541,7 @@ func (r *reader) component(v Value) Component {
 	}
 	c.Type = def.Code
 	for _, m := range v.O {
-		if m.K == "id" || m.K == "component" {
+		if m.K == "id" || m.K == "component" || m.K == "@catalogId" {
 			continue
 		}
 		if _, ok := def.Prop(m.K); !ok {
@@ -651,17 +702,22 @@ func (r *reader) propDyn(where string, v Value) Dyn {
 // call reads A2UI's FunctionCall, {"@call": name, "args": {...}} [A2UI
 // common_types.json], into the model: a function of the table, and its
 // arguments by their parameters' names. checkCall then holds it to the
-// rules, as it holds a call from the wire. A2UI's catalogId member is
-// refused: catalog v1 is the only catalog, and so is the system function
-// @index, which is not in the set (B9).
+// rules, as it holds a call from the wire. A2UI's catalogId names
+// mosey's catalog or the basic one, which have the same functions (§3.7
+// of docs/plans/base-catalog-and-themes.md). The system function @index
+// is refused until the List template evaluator comes (B27).
 func (r *reader) call(where string, v Value) *Call {
-	if !r.members(where, v, []string{"@call", "args"}) {
+	if !r.members(where, v, []string{"@call", "args"}, "catalogId") {
 		return nil
 	}
 	name := r.str(where, member(v, "@call"))
+	ref := r.catalog(where, v, "catalogId", true)
 	def, ok := LookupFunction(name)
 	if r.err != nil {
 		return nil
+	}
+	if ref == NoCatalog {
+		r.needs |= NeedsDefault
 	}
 	if !ok {
 		r.fail("%s calls %.64q, which is not a function of the catalog", where, name)
@@ -819,14 +875,16 @@ func (m *Message) AppendJSON(b []byte) []byte {
 	case CreateSurface:
 		b = append(b, typeCreateSurface+`":{"surfaceId":`...)
 		b = appendString(b, m.SurfaceID)
-		b = append(b, `,"catalogId":`...)
-		b = appendString(b, CatalogID)
+		if m.Catalog != NoCatalog {
+			b = append(b, `,"catalogId":`...)
+			b = appendString(b, m.Catalog.id())
+		}
 		if m.SendDataModel {
 			b = append(b, `,"sendDataModel":true`...)
 		}
 		if len(m.Components) > 0 {
 			b = append(b, `,"components":`...)
-			b = appendComponents(b, m.Components)
+			b = appendComponents(b, m.Components, m.Needs)
 		}
 		b = append(b, `,"dataModel":`...)
 		b = appendValue(b, m.Data)
@@ -857,7 +915,7 @@ func (m *Message) AppendJSON(b []byte) []byte {
 					}
 					b = appendString(b, k.Key)
 					b = append(b, ':')
-					b = appendAction(b, k.Action)
+					b = appendAction(b, k.Action, false)
 				}
 				b = append(b, '}')
 			}
@@ -875,7 +933,7 @@ func (m *Message) AppendJSON(b []byte) []byte {
 		b = append(b, typeUpdateComponents+`":{"surfaceId":`...)
 		b = appendString(b, m.SurfaceID)
 		b = append(b, `,"components":`...)
-		b = appendComponents(b, m.Components)
+		b = appendComponents(b, m.Components, m.Needs)
 	case UpdateDataModel:
 		b = append(b, typeUpdateDataModel+`":{"surfaceId":`...)
 		b = appendString(b, m.SurfaceID)
@@ -890,7 +948,12 @@ func (m *Message) AppendJSON(b []byte) []byte {
 	return append(b, "}}\n"...)
 }
 
-func appendComponents(b []byte, cs []Component) []byte {
+// appendComponents appends cs. The model keeps only what the items need
+// of the surface's default catalog (Message.Needs), not each item's own
+// id, so the JSON gives each item mosey's id where needs allows it: it
+// then reads back with the same needs, and so as the same message.
+func appendComponents(b []byte, cs []Component, needs CatalogNeeds) []byte {
+	tagCalls := needs&NeedsDefault == 0
 	b = append(b, '[')
 	for i := range cs {
 		if i > 0 {
@@ -902,26 +965,31 @@ func appendComponents(b []byte, cs []Component) []byte {
 		b = appendString(b, c.ID)
 		b = append(b, `,"component":`...)
 		b = appendString(b, def.Name)
+		if tagCalls || def.Mosey && needs&NeedsMosey == 0 {
+			b = append(b, `,"@catalogId":`...)
+			b = appendString(b, CatalogID)
+		}
 		for _, p := range c.Props {
 			pd, _ := def.PropByIndex(p.Index)
 			b = append(b, ',')
 			b = appendString(b, pd.Name)
 			b = append(b, ':')
-			b = appendProp(b, pd, p)
+			b = appendProp(b, pd, p, tagCalls)
 		}
 		b = append(b, '}')
 	}
 	return append(b, ']')
 }
 
-func appendProp(b []byte, pd *PropDef, p Prop) []byte {
+// appendProp appends p; with tag, each call names mosey's catalog.
+func appendProp(b []byte, pd *PropDef, p Prop, tag bool) []byte {
 	switch pd.Kind {
 	case KEnum, KChild, KGroup:
 		return appendString(b, p.Text)
 	case KOptions:
-		return appendPairs(b, p.Pairs, "label", "value")
+		return appendPairs(b, p.Pairs, "label", "value", tag)
 	case KTabs:
-		return appendPairs(b, p.Pairs, "title", "child")
+		return appendPairs(b, p.Pairs, "title", "child", tag)
 	case KChecks:
 		b = append(b, '[')
 		for i, c := range p.Pairs {
@@ -929,7 +997,7 @@ func appendProp(b []byte, pd *PropDef, p Prop) []byte {
 				b = append(b, ',')
 			}
 			b = append(b, `{"condition":`...)
-			b = appendDyn(b, c.Label)
+			b = appendDyn(b, c.Label, tag)
 			if c.Text != "" {
 				b = append(b, `,"message":`...)
 				b = appendString(b, c.Text)
@@ -954,21 +1022,21 @@ func appendProp(b []byte, pd *PropDef, p Prop) []byte {
 		}
 		return append(b, ']')
 	case KAction:
-		return appendAction(b, p.Action)
+		return appendAction(b, p.Action, tag)
 	}
-	return appendDyn(b, p.Dyn)
+	return appendDyn(b, p.Dyn, tag)
 }
 
 // appendPairs appends a list of pairs as objects of the members a, the
 // label, and b, the text.
-func appendPairs(b []byte, ps []Pair, a, t string) []byte {
+func appendPairs(b []byte, ps []Pair, a, t string, tag bool) []byte {
 	b = append(b, '[')
 	for i, p := range ps {
 		if i > 0 {
 			b = append(b, ',')
 		}
 		b = append(b, `{"`+a+`":`...)
-		b = appendDyn(b, p.Label)
+		b = appendDyn(b, p.Label, tag)
 		b = append(b, `,"`+t+`":`...)
 		b = appendString(b, p.Text)
 		b = append(b, '}')
@@ -976,9 +1044,9 @@ func appendPairs(b []byte, ps []Pair, a, t string) []byte {
 	return append(b, ']')
 }
 
-func appendDyn(b []byte, d Dyn) []byte {
+func appendDyn(b []byte, d Dyn, tag bool) []byte {
 	if d.Call != nil {
-		return appendCall(b, d.Call)
+		return appendCall(b, d.Call, tag)
 	}
 	if d.Bound {
 		b = append(b, `{"@path":`...)
@@ -990,11 +1058,16 @@ func appendDyn(b []byte, d Dyn) []byte {
 
 // appendCall appends a call as A2UI's FunctionCall, its arguments in
 // the order of their parameters. c passed checkCall, so its function and
-// parameters are in the table.
-func appendCall(b []byte, c *Call) []byte {
+// parameters are in the table. With tag, it and each call in its
+// arguments name mosey's catalog.
+func appendCall(b []byte, c *Call, tag bool) []byte {
 	def, _ := LookupFunctionCode(c.Fn)
 	b = append(b, `{"@call":`...)
 	b = appendString(b, def.Name)
+	if tag {
+		b = append(b, `,"catalogId":`...)
+		b = appendString(b, CatalogID)
+	}
 	b = append(b, `,"args":{`...)
 	for i, a := range c.Args {
 		if i > 0 {
@@ -1004,7 +1077,7 @@ func appendCall(b []byte, c *Call) []byte {
 		b = appendString(b, pd.Name)
 		b = append(b, ':')
 		if pd.Type != ArgBools {
-			b = appendDyn(b, a.Value)
+			b = appendDyn(b, a.Value, tag)
 			continue
 		}
 		b = append(b, '[')
@@ -1012,14 +1085,14 @@ func appendCall(b []byte, c *Call) []byte {
 			if j > 0 {
 				b = append(b, ',')
 			}
-			b = appendDyn(b, d)
+			b = appendDyn(b, d, tag)
 		}
 		b = append(b, ']')
 	}
 	return append(b, "}}"...)
 }
 
-func appendAction(b []byte, a Action) []byte {
+func appendAction(b []byte, a Action, tag bool) []byte {
 	b = append(b, `{"event":{"name":`...)
 	b = appendString(b, a.Name)
 	if len(a.Context) > 0 {
@@ -1030,7 +1103,7 @@ func appendAction(b []byte, a Action) []byte {
 			}
 			b = appendString(b, e.Key)
 			b = append(b, ':')
-			b = appendDyn(b, e.Value)
+			b = appendDyn(b, e.Value, tag)
 		}
 		b = append(b, '}')
 	}
@@ -1105,7 +1178,8 @@ func appendString[T string | []byte](b []byte, s T) []byte {
 
 // Equal is deep equality of two messages.
 func (m *Message) Equal(o *Message) bool {
-	return m.Kind == o.Kind && m.SurfaceID == o.SurfaceID && m.SendDataModel == o.SendDataModel &&
+	return m.Kind == o.Kind && m.SurfaceID == o.SurfaceID && m.Catalog == o.Catalog && m.Needs == o.Needs &&
+		m.SendDataModel == o.SendDataModel &&
 		m.Group == o.Group && m.Label == o.Label && m.FrameOff == o.FrameOff && m.Mode == o.Mode &&
 		slices.EqualFunc(m.Keys, o.Keys, func(a, b KeyBinding) bool { return a.Key == b.Key && a.Action.equal(b.Action) }) &&
 		m.Data.Equal(o.Data) &&

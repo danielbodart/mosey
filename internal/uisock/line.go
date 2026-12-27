@@ -38,6 +38,12 @@ var (
 	// (ui.md §5.3). It wraps ErrInvalid, so its error line has the code
 	// "invalid".
 	ErrNotJSON = fmt.Errorf("%w: not one line of JSON in UTF-8", ErrInvalid)
+	// ErrInvalidCall is the part of ErrInvalid that is a function call
+	// that names a catalog id that mosey does not have. A2UI answers it
+	// with the code INVALID_FUNCTION_CALL [A2UI a2ui_protocol.md,
+	// callRendererFunction] (§3.7 rule 5 of
+	// docs/plans/base-catalog-and-themes.md). It wraps ErrInvalid.
+	ErrInvalidCall = fmt.Errorf("%w: a call to a catalog that mosey does not have", ErrInvalid)
 	// ErrUnsupported is a valid line of a message type that its reader
 	// does not take.
 	ErrUnsupported = errors.New("uisock: unsupported message")
@@ -254,12 +260,17 @@ const (
 	CodeLimit Code = "limit"
 	// CodeNotAllowed is a message that this listener may not send.
 	CodeNotAllowed Code = "not-allowed"
+	// CodeInvalidCall is a function call that names a catalog id that
+	// mosey does not have. The name is A2UI's own [A2UI
+	// a2ui_protocol.md], and it is not one of A2UI's validation codes, so
+	// the line is still A2UI's generic error.
+	CodeInvalidCall Code = "INVALID_FUNCTION_CALL"
 )
 
 // known says whether c is one of ui.md §5.3's codes.
 func (c Code) known() bool {
 	switch c {
-	case CodeInvalid, CodeUnsupported, CodeTooLarge, CodeLimit, CodeNotAllowed:
+	case CodeInvalid, CodeUnsupported, CodeTooLarge, CodeLimit, CodeNotAllowed, CodeInvalidCall:
 		return true
 	}
 	return false
@@ -272,6 +283,7 @@ const (
 	MessageInvalid     = "invalid message"
 	MessageUnsupported = "unsupported message"
 	MessageTooLong     = "message too long"
+	MessageInvalidCall = "invalid function call"
 )
 
 // ErrorFor is the code and text of the error line that answers err, a
@@ -284,6 +296,8 @@ func ErrorFor(err error) (Code, string) {
 		return CodeUnsupported, MessageUnsupported
 	case errors.Is(err, ErrTooLong):
 		return CodeTooLarge, MessageTooLong
+	case errors.Is(err, ErrInvalidCall):
+		return CodeInvalidCall, MessageInvalidCall
 	}
 	return CodeInvalid, MessageInvalid
 }

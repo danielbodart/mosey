@@ -380,7 +380,7 @@ func FuzzCheckCall(f *testing.F) {
 				t.Fatalf("checkCall says %v, the reference %v, for %x", err, ref, b)
 			}
 			if err == nil {
-				j := appendDyn(nil, d)
+				j := appendDyn(nil, d, false)
 				v, perr := parseValue(j, true, "")
 				r := &reader{}
 				jd := r.propDyn("fuzz", v)
