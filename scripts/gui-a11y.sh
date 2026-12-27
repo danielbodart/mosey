@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# The AT-SPI check of moseygui (docs/spec/accessibility.md §7), in the
+# headless harness. It starts a private accessibility bus and the
+# registry, starts moseygui -list with AT_SPI_BUS_ADDRESS, and reads the
+# hosts list through libatspi, the library of Orca (pyatspi,
+# scripts/a11y-client.py). It checks the tree, the frame's facts as
+# text, and a press of the localhost row through Action.DoAction, which
+# opens the sessions list as a click does. It saves the tree as
+# OUT/a11y-tree.txt.
+#
+# usage: scripts/gui-a11y.sh [BIN [OUT]]
+#   BIN: the directory with moseygui and the static mosey. Default:
+#        dist/linux-amd64.
+#   OUT: where the results go. Default: dist/gui-a11y.
+#
+# The harness has no session bus, so moseygui finds the bus through
+# AT_SPI_BUS_ADDRESS, as Qt does too. The status on the session bus is
+# checked by the tests of cmd/moseygui/internal/atspibus.
+set -euo pipefail
+
+root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
+bin=$(realpath "${1:-$root/dist/linux-amd64}")
+out=${2:-$root/dist/gui-a11y}
+mkdir -p "$out"
+out=$(realpath "$out")
+
+# Outside the harness, start it and run this script again inside it.
+if [ -z "${HARNESS_DIR:-}" ]; then
+  HARNESS_MOSEY="$bin/mosey" exec "$root/scripts/gui-harness.sh" "$0" "$bin" "$out"
+fi
+
+nixout() { nix-build --no-out-link "$root/nix/gui-build.nix" -A "$1" 2>/dev/null; }
+dbus=$(nixout dbus) atspi=$(nixout at-spi2-core) gi=$(nixout gobject-introspection) py=$(nixout a11y-python)
+
+log="$out/moseygui.log"
+busdir="$HARNESS_DIR/a11y"
+mkdir -p "$busdir"
+buspid="" regpid="" gui="" recpid=""
+stop() {
+  for p in "$gui" "$recpid" "$regpid" "$buspid"; do
+    [ -z "$p" ] || kill "$p" 2>/dev/null || true
+  done
+}
+fail() {
+  echo "gui-a11y: $*" >&2
+  echo "--- moseygui's driver log:" >&2
+  cat "$log" >&2 || true
+  echo "--- moseygui's stderr:" >&2
+  cat "$log.stderr" >&2 || true
+  echo "--- the bus and the registry:" >&2
+  cat "$busdir/bus.log" "$busdir/registry.log" >&2 || true
+  stop
+  exit 1
+}
+trap stop EXIT
+
+# waitfor DESCRIPTION COMMAND...: run COMMAND until it succeeds. The
+# limit only ends a failed run.
+waitfor() {
+  local what=$1 deadline=$((SECONDS + 60))
+  shift
+  until "$@"; do
+    [ "$SECONDS" -lt "$deadline" ] || fail "no $what after 60 s"
+    sleep 0.05
+  done
+}
+
+# The accessibility bus, as at-spi-bus-launcher makes it: only this uid
+# connects (EXTERNAL), and anything may be sent, received and owned. Its socket is
+# in /tmp, as the launcher's: the harness's directory can make a socket
+# path that is too long. The launcher itself is not used, because it
+# runs the dbus-daemon of a NixOS system path.
+cat >"$busdir/bus.conf" <<EOF
+<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>accessibility</type>
+  <listen>unix:dir=/tmp</listen>
+  <auth>EXTERNAL</auth>
+  <policy context="default">
+    <allow send_destination="*"/>
+    <allow receive_type="method_call"/>
+    <allow receive_type="method_return"/>
+    <allow receive_type="error"/>
+    <allow receive_type="signal"/>
+    <allow own="*"/>
+  </policy>
+</busconfig>
+EOF
+"$dbus/bin/dbus-daemon" --config-file="$busdir/bus.conf" --nofork --print-address=1 \
+  >"$busdir/address" 2>"$busdir/bus.log" &
+buspid=$!
+waitfor "the accessibility bus" test -s "$busdir/address"
+address=$(head -1 "$busdir/address")
+
+# The registry, started here and not by the bus: it reads the bus's
+# address from AT_SPI_BUS_ADDRESS, which an activation by the bus does
+# not give it.
+env AT_SPI_BUS_ADDRESS="$address" "$atspi/libexec/at-spi2-registryd" >"$busdir/registry.log" 2>&1 &
+regpid=$!
+registered() {
+  "$dbus/bin/dbus-send" --bus="$address" --print-reply --dest=org.freedesktop.DBus / \
+    org.freedesktop.DBus.NameHasOwner string:org.a11y.atspi.Registry 2>/dev/null | grep -q 'boolean true'
+}
+waitfor "the registry" registered
+
+# client ARGS...: scripts/a11y-client.py on the bus.
+client() {
+  env AT_SPI_BUS_ADDRESS="$address" GI_TYPELIB_PATH="$atspi/lib/girepository-1.0:$gi/lib/girepository-1.0" \
+    "$py/bin/python3" -I "$root/scripts/a11y-client.py" "$@"
+}
+
+# moseygui -list: the hosts list, a surface with a row for each host.
+env MOSEYGUI_DRIVER=1 SHELL=/bin/sh AT_SPI_BUS_ADDRESS="$address" "$bin/moseygui" -list 2>"$log.stderr" &
+gui=$!
+: >"$log"
+"$bin/moseygui" -driver -pid "$gui" events >>"$log" 2>&1 &
+recpid=$!
+waitfor "the bridge" grep -q 'accessibility bridge on=true$' "$log"
+waitfor "the hosts list" grep -Eq 'hosts list hosts=[0-9]+ rows=[0-9]+$' "$log"
+
+# The tree: the hosts window, its frame's facts as text, and a
+# button for the localhost row.
+host=$(uname -n)
+tree() { client tree >"$out/a11y-tree.txt" 2>"$out/a11y-client.log"; }
+hasrow() { tree && grep -q "^ *button 'localhost" "$out/a11y-tree.txt"; }
+waitfor "the localhost row in the tree" hasrow
+grep -q "^application 'moseygui'" "$out/a11y-tree.txt" || fail "no application: $(cat "$out/a11y-tree.txt")"
+grep -q "^  frame '" "$out/a11y-tree.txt" || fail "no frame: $(cat "$out/a11y-tree.txt")"
+grep -qF "label 'local: $host · hosts' [enabled sensitive showing visible] text='local: $host · hosts'" "$out/a11y-tree.txt" ||
+  fail "the frame's facts are not text: $(cat "$out/a11y-tree.txt")"
+
+# A press through AT-SPI goes where a click goes: the sessions list of
+# localhost opens.
+[ "$(client press button localhost)" = True ] || fail "DoAction did not press the row"
+waitfor "the sessions list" grep -q 'sessions open host=localhost id=' "$log"
+# frames: the tree shows a second window, the sessions list's.
+frames() { tree && [ "$(grep -c "^  frame '" "$out/a11y-tree.txt")" -ge 2 ]; }
+waitfor "the sessions list's window in the tree" frames
+echo "gui-a11y: the tree is in $out/a11y-tree.txt"

@@ -492,11 +492,19 @@ jobs:
           mise exec -- scripts/build.sh linux/amd64
           cp upload/moseygui-linux-amd64/linux-amd64/moseygui dist/linux-amd64/
           scripts/gui-smoke.sh dist/linux-amd64 dist/gui-smoke
+      # AT-SPI in the harness (docs/spec/accessibility.md §7): a private
+      # accessibility bus and registry, and libatspi, Orca's library,
+      # reads the hosts list of moseygui -list and presses a row.
+      - name: Accessibility check of the window
+        run: |
+          scripts/gui-a11y.sh dist/linux-amd64 dist/gui-a11y
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: gui-smoke
-          path: dist/gui-smoke/
+          path: |
+            dist/gui-smoke/
+            dist/gui-a11y/
           if-no-files-found: warn
 
   # What needs Nix to check, split across runners as in chase and quoin.
