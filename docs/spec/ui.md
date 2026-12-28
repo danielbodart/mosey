@@ -2760,9 +2760,9 @@ the `description` of `Button.action` and `List.children` in
   2. the facts that the server measures: a measured root makes the
      server's hop root;
   3. the claims: a nested client's remote mark, then the host of the
-     OSC 7 URI, then the container name. **Open item:** the bar draws
-     its second line in one dim colour, so a claim does not yet draw
-     dimmer than a measured hop there. The driver's tree and the spoken
+     OSC 7 URI, then the container name. **Parked** [D: Dan, 2026-12-28]:
+     the bar draws its second line in one dim colour, so a claim does
+     not draw dimmer than a measured hop there. The driver's tree and the spoken
      text mark each claim. A claim that names
      the hop before it does not show again. A nested client's root mark
      makes the last claim root.
