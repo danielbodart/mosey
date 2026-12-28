@@ -167,6 +167,11 @@ const (
 	// svgPath; Prop.Text is "svgPath" for the object form, the member
 	// that the object has, and "" for the others.
 	KIcon
+	// KImage is an Image's url: a literal data: URL of a PNG or a JPEG
+	// picture only, and no binding or call (B2 and §3.5 of
+	// docs/plans/base-catalog-and-themes.md). Prop.Image holds the
+	// picture.
+	KImage
 )
 
 // PropDef is one property of a component.
@@ -282,6 +287,22 @@ var Catalog = []ComponentDef{
 				"send the field before a long value at its path, and take the long value away before the field. " +
 				"number is not in catalog v1."},
 		{Name: "weight", Index: 4, Kind: KNumber, Doc: docWeight}}},
+	// Image is A2UI's basic catalog's, with the code of §3.1 of
+	// docs/plans/base-catalog-and-themes.md. Its url is a data: URL only
+	// (B2). fit and variant start with A2UI's defaults, fill and
+	// mediumFeature, because an absent value reads as the first one
+	// (§3.1 of the same plan).
+	{Name: "Image", Code: 9, Doc: "A picture.", Props: []PropDef{
+		{Name: "url", Index: 1, Kind: KImage, Critical: true,
+			Doc: "The picture, as a literal data: URL of a PNG or a JPEG in base64, such as \"data:image/png;base64,...\". " +
+				"No other URL, binding or call is taken: mosey fetches nothing. A picture is at most 49152 bytes and 1048576 pixels, " +
+				"and a surface has at most 4 pictures of 65536 bytes together."},
+		{Name: "description", Index: 2, Kind: KString, Doc: "Accessibility text for the image."},
+		{Name: "fit", Index: 3, Kind: KEnum, Enum: []string{"fill", "contain", "cover", "none", "scaleDown"},
+			Doc: "How the picture fits its box, as CSS's object-fit."},
+		{Name: "variant", Index: 4, Kind: KEnum, Enum: []string{"mediumFeature", "icon", "avatar", "smallFeature", "largeFeature", "header"},
+			Doc: "The size and the style of the box."},
+		{Name: "weight", Index: 5, Kind: KNumber, Doc: docWeight}}},
 	// Icon is A2UI's basic catalog's, with the code of §3.1 of
 	// docs/plans/base-catalog-and-themes.md. internal/gui/icons draws each
 	// name (B11).
@@ -431,6 +452,9 @@ func propSchema(p PropDef) map[string]any {
 		return pairs(1, MaxTabs, "title", "child", ref("Child"))
 	case KChecks:
 		return map[string]any{"type": "array", "maxItems": MaxChecks, "items": ref("CheckRule")}
+	case KImage:
+		return map[string]any{"type": "string", "pattern": "^data:image/(png|jpeg);base64,[A-Za-z0-9+/]*={0,2}$",
+			"maxLength": MaxDataURL}
 	case KIcon:
 		return map[string]any{"oneOf": []any{
 			map[string]any{"type": "string", "enum": p.Enum},
@@ -493,7 +517,7 @@ func CatalogJSON() []byte {
 			"Bind the subject's id into an action's context, and in a list bind a row's value, never its position. " +
 			"Page large data: send the rows that show. One surface is at most 16 KiB in mosey's binary form. " +
 			"Write compact JSON, with no white space between tokens and no escape that JSON does not need: " +
-			"a line over 128 KiB closes the connection, even when its surface would fit.",
+			"a line over 256 KiB closes the connection, even when its surface would fit.",
 		"components": comps,
 		"functions":  fns,
 		"$defs": map[string]any{

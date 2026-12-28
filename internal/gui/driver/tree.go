@@ -144,7 +144,7 @@ type Component struct {
 	// Node is the node's key: it stays while the node keeps its place.
 	Node uint64 `json:"node"`
 	// Kind is the component's type in catalog v1 (Text, Button,
-	// TextField, Row, Column, List, Icon, Card, Divider), or
+	// TextField, Row, Column, List, Image, Icon, Card, Divider), or
 	// WindowButton.
 	Kind    string `json:"kind"`
 	Variant string `json:"variant,omitempty"`
@@ -155,6 +155,11 @@ type Component struct {
 	// or "svgPath" for an Icon that draws its own path. An Icon whose
 	// bound value is neither has none, and draws nothing.
 	Icon string `json:"icon,omitempty"`
+	// Image is an Image's picture: its type and its size in pixels from
+	// its header. Fit is how it fits its box. Its Text is its
+	// description.
+	Image *Picture `json:"image,omitempty"`
+	Fit   string   `json:"fit,omitempty"`
 	// Align is a Row's, a Column's or a List's alignment across (B32):
 	// "stretch", "start", "center" or "end".
 	Align string `json:"align,omitempty"`
@@ -189,6 +194,14 @@ type Component struct {
 	Rect          *Rect          `json:"rect,omitempty"`
 	Accessibility *Accessibility `json:"accessibility,omitempty"`
 	Children      []Component    `json:"children,omitempty"`
+}
+
+// Picture is an Image's picture as the driver shows it: not its bytes,
+// which the surface's owner sent.
+type Picture struct {
+	Type   string `json:"type"`
+	Width  int    `json:"width"`
+	Height int    `json:"height"`
 }
 
 // Accessibility is A2UI's accessibility attributes of a component, for

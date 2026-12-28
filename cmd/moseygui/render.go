@@ -155,6 +155,8 @@ func (r *renderer) kind(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 		return r.divider(gtx, n.Axis)
 	case "Icon":
 		return r.icon(gtx, n)
+	case "Image":
+		return r.picture(gtx, n)
 	case "Terminal":
 		d := r.terminal(gtx)
 		r.placed = append(r.placed, placedAt{kind: placedTerminal, rect: image.Rectangle{Max: d.Size}})

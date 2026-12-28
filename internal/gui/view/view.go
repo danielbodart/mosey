@@ -65,6 +65,11 @@ type Node struct {
 	// draws nothing.
 	Icon  string
 	Shape svgpath.Path
+	// Image is an Image's picture, checked to its header (a2ui.Image):
+	// the renderer decodes its pixels. Fit is how it fits its box. An
+	// Image's Text is its description, and its Variant its variant.
+	Image *a2ui.Image
+	Fit   string
 	// Weight is the flex weight inside a Row or a Column, in (0,
 	// MaxWeight]; 0 is no weight, so the node takes its own size.
 	Weight float32
@@ -157,6 +162,18 @@ func (b *builder) node(id string, scope a2ui.Pointer, parent uint64) *Node {
 		n.Axis = b.enum(c, "axis")
 	case "Icon":
 		n.Icon, n.Shape = b.icon(c, scope)
+	case "Image":
+		if p, ok := prop(c, "url"); ok {
+			n.Image = p.Image
+		}
+		n.Text = b.text(c, "description", scope)
+		n.Variant = b.enum(c, "variant")
+		n.Fit = b.enum(c, "fit")
+		// A2UI's guide draws a header to cover its box. A fit that the
+		// owner gives still holds.
+		if _, ok := prop(c, "fit"); !ok && n.Variant == "header" {
+			n.Fit = "cover"
+		}
 	case "Surfaces":
 		if p, ok := prop(c, "group"); ok {
 			n.Group = p.Text

@@ -728,7 +728,8 @@ adds the A2UI messages on the same socket and lines.
 
 **From G20 slice B, `ui.md` §5 grows this section, and wins where they
 differ.** A connection stays open for many lines. `MaxUIConns` becomes
-32. `MaxUILine` becomes 131,072 bytes. A `mosey_handup` line keeps the
+32. `MaxUILine` becomes 131,072 bytes, and 262,144 bytes with the
+pictures of `ui.md` §7. A `mosey_handup` line keeps the
 bound of 8192 bytes, as `MaxHandupLine`. A well-formed line that is
 refused gets `error` and the connection stays open; a framing error
 still closes it. Each `error` line carries `code` and `surfaceId`
@@ -1235,7 +1236,7 @@ path: the line for `gone` (§12.1), and the lines of §9 for `-J`.
 | `MaxForwards` | 4 per session | [choice] |
 | `MaxFlows` | 4 per connection | [choice] |
 | `MaxUIConns` | 4; 32 from G20 slice B (`ui.md` §5.1) | [choice] |
-| `MaxUILine` | 8192 B; 131,072 B from G20 slice B, in `uisock` (`ui.md` §15) | [derived] §11.2; then [choice] `ui.md` §15 |
+| `MaxUILine` | 8192 B; 131,072 B from G20 slice B, in `uisock`; 262,144 B with the pictures (`ui.md` §15) | [derived] §11.2; then [derived] `ui.md` §15 |
 | `MaxHandupLine` | 8192 B: a `mosey_handup` line, from G20 slice B, in `handup` | [derived] §11.2 |
 | `MaxHandups` | 4 per session; also the ended hand-ups that a client keeps for REJOIN (§12.3) | [choice] |
 | `MaxQuietAnswers` | 3 per `QuietWindow` per carrier | [choice] §14.1 |

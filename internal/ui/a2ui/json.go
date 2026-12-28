@@ -128,18 +128,24 @@ var longMember = map[string]string{typeCreateSurface: "dataModel", typeUpdateDat
 // key to checkString, every number to readNumber, and at most MaxItems
 // members in an array or object. The strings inside the body's member
 // long, if it is not "", may have up to tlv.MaxLongText bytes; its keys
-// may not. Without rules, a number it cannot read is a null; that read
-// is only for the surface id of the error line.
+// may not. The url of a component, in the body's components, may have
+// up to MaxDataURL bytes: an Image's data: URL (B2). Only Image has a
+// url in catalog v1, and readDataURL holds it to its type and its
+// bounds; on any other component the member is refused. Without rules,
+// a number it cannot read is a null; that read is only for the surface
+// id of the error line.
 func parseValue(b []byte, rules bool, long string) (Value, error) {
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.UseNumber()
-	return readValue(d, 1, rules, long, tlv.MaxString)
+	return readValue(d, 1, rules, long, tlv.MaxString, false)
 }
 
 // readValue reads one value at depth, with strings of at most maxStr
 // bytes. long is the member of the body, at depth 1, whose strings may
-// have up to tlv.MaxLongText bytes.
-func readValue(d *json.Decoder, depth int, rules bool, long string, maxStr int) (Value, error) {
+// have up to tlv.MaxLongText bytes. inComponents says that the value is
+// the body's components or one of its items, whose url may have up to
+// MaxDataURL bytes.
+func readValue(d *json.Decoder, depth int, rules bool, long string, maxStr int, inComponents bool) (Value, error) {
 	t, err := d.Token()
 	if err != nil {
 		return Value{}, err
@@ -170,7 +176,7 @@ func readValue(d *json.Decoder, depth int, rules bool, long string, maxStr int) 
 				if rules && len(a) == tlv.MaxItems {
 					return Value{}, fmt.Errorf("an array of more than %d items", tlv.MaxItems)
 				}
-				v, err := readValue(d, depth+1, rules, long, maxStr)
+				v, err := readValue(d, depth+1, rules, long, maxStr, inComponents && depth == 2)
 				if err != nil {
 					return Value{}, err
 				}
@@ -198,7 +204,10 @@ func readValue(d *json.Decoder, depth int, rules bool, long string, maxStr int) 
 			if depth == 1 && long != "" && key == long {
 				inner = tlv.MaxLongText
 			}
-			v, err := readValue(d, depth+1, rules, long, inner)
+			if inComponents && depth == 3 && key == "url" {
+				inner = MaxDataURL
+			}
+			v, err := readValue(d, depth+1, rules, long, inner, depth == 1 && key == "components")
 			if err != nil {
 				return Value{}, err
 			}
@@ -585,6 +594,19 @@ func (r *reader) prop(pd *PropDef, where string, v Value) Prop {
 		p.Pairs = r.checks(where, v)
 	case KIcon:
 		p.Dyn, p.Text = r.icon(pd, where, v)
+	case KImage:
+		// A binding or a call cannot give a picture: a string of the data
+		// model is at most tlv.MaxString (§3.5 of
+		// docs/plans/base-catalog-and-themes.md).
+		if v.Kind != String {
+			r.fail("%s is not a literal data: URL", where)
+			break
+		}
+		img, err := readDataURL(v.S)
+		if err != nil {
+			r.fail("%s: %v", where, err)
+		}
+		p.Image = img
 	case KEnum:
 		p.Text = r.str(where, v)
 		if !slices.Contains(pd.Enum, p.Text) && r.err == nil {
@@ -1032,6 +1054,8 @@ func appendProp(b []byte, pd *PropDef, p Prop, tag bool) []byte {
 		return appendPairs(b, p.Pairs, "label", "value", tag)
 	case KTabs:
 		return appendPairs(b, p.Pairs, "title", "child", tag)
+	case KImage:
+		return appendString(b, p.Image.DataURL())
 	case KIcon:
 		if p.Text != IconSVGPath {
 			return appendDyn(b, p.Dyn, tag)

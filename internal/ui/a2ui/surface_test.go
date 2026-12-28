@@ -199,7 +199,13 @@ func TestASurfaceChangeIsNeverLongerThanItsCreateRecord(t *testing.T) {
 // a Text and a data model of five strings, with the given seq.
 func maxSurface(t testing.TB, seq uint64, size int, fill byte) *Surface {
 	t.Helper()
-	s := surfaceOf(t, seq, dataLine(`{}`, text("root")))
+	return filled(t, surfaceOf(t, seq, dataLine(`{}`, text("root"))), size, fill)
+}
+
+// filled is s with a data model of five strings that makes its Size
+// exactly size.
+func filled(t testing.TB, s *Surface, size int, fill byte) *Surface {
+	t.Helper()
 	lens := []int{200, 200, 200, 200, 200}
 	set := func() {
 		var ms []Member
@@ -257,6 +263,33 @@ func TestADiffWithEverySurfaceAtItsRecordMaximumApplies(t *testing.T) {
 	if n := len(recordKinds(t, d)); n > MaxUIRecords {
 		t.Fatalf("%d records, over MaxUIRecords", n)
 	}
+}
+
+// The bound of ui.md §15 holds with pictures too: 64 surfaces of
+// MaxSurface each, each with MaxImages pictures of MaxSurfaceImageBytes
+// together, go, and 64 others like them come. The diff is within
+// MaxUIDiff (roundTrip), and the client applies it.
+func TestADiffWithEverySurfaceAtItsPictureMaximumApplies(t *testing.T) {
+	each := MaxSurfaceImageBytes / MaxImages
+	var ids, comps []string
+	for i := range MaxImages {
+		id := string(rune('a' + i))
+		ids = append(ids, id)
+		b := picture(t, "image/png", 1, 1, each)
+		b[len(b)-1] = byte(i) // four pictures, not one four times
+		comps = append(comps, imageOf(id, dataURL("image/png", b)))
+	}
+	line := dataLine(`{}`, append([]string{column("root", ids...)}, comps...)...)
+	var olds, news []*Surface
+	for i := range uint64(MaxSurfaces) {
+		olds = append(olds, filled(t, surfaceOf(t, 1<<63+i, line), MaxSurface, 'o'))
+		news = append(news, filled(t, surfaceOf(t, 1<<63+MaxSurfaces+i, line), MaxSurface, 'n'))
+	}
+	if s := news[0]; s.Size() != MaxSurface || s.ImageSize() != MaxSurfaceImageBytes {
+		t.Fatalf("a surface of Size %d and ImageSize %d", s.Size(), s.ImageSize())
+	}
+	d := roundTrip(t, surfacesOf(t, olds...), surfacesOf(t, news...))
+	t.Logf("the worst diff with pictures is %d bytes of MaxUIDiff = %d", len(d), MaxUIDiff)
 }
 
 // encodeRecords is a diff of the given record bodies, each with its kind.
@@ -783,6 +816,10 @@ func fuzzSeeds(f *testing.F) {
 	f.Add(surfacesOf(f, surfaceOf(f, 1, dataLine(`{"i":"star","p":"M0 0h24v24z"}`, column("root", "a", "b", "c", "d"),
 		icon("a", `"warning"`), icon("b", `{"@path":"/i"}`), icon("c", `{"svgPath":"M12 2a10 10 0 1 0 .001 0z"}`),
 		icon("d", `{"svgPath":{"@path":"/p"}}`)))).Diff(NewSurfaces()))
+	// A PNG and a JPEG (stage 3 step 5).
+	f.Add(surfacesOf(f, surfaceOf(f, 1, create(column("root", "a", "b"),
+		imageOf("a", dataURL("image/png", picture(f, "image/png", 2, 1, 0))),
+		imageOf("b", dataURL("image/jpeg", picture(f, "image/jpeg", 1, 2, 0)))))).Diff(NewSurfaces()))
 }
 
 // FuzzSurfacesApply holds the client's apply of a hostile diff (ui.md

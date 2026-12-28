@@ -255,6 +255,10 @@ A component has:
   `Eye`, `WindowButton`, `Terminal`), `variant`, `axis` (a Divider's
   axis or a List's direction), `align` (a Row's, a Column's or a List's
   alignment across: `stretch`, `start`, `center` or `end`).
+- `image`: an `Image`'s picture: its `type` (`image/png` or
+  `image/jpeg`), and its `width` and `height` in pixels from its header.
+  Not its bytes. `fit` is how it fits its box. Its `text` is its
+  description.
 - `icon`: the icon that an `Icon` or an `Eye` draws: its name, or
   `svgPath` for an `Icon` that draws its own path. An `Icon` whose
   bound value is neither a name nor a path has none.
