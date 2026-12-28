@@ -106,6 +106,7 @@ jump                            (channel, agent, transport, handshake, wire) -- 
 uisock                          ()              -- the session socket's lines (G20)
 ui/tlv                          ()              -- the primitives of the binary form
 ui/hop                          (ui/tlv)
+ui/svgpath                      ()              -- SVG path data: an Icon's svgPath, and the icon sets' data (ui.md §7)
 ui/a2ui                         (ui/hop, ui/tlv, uisock) -- never screen, userinput or ssp (G20 item 2); satisfies ssp.State structurally
 userinput                       ()              -- satisfies ssp.State structurally
 screen                          ()              -- satisfies ssp.State structurally
@@ -134,6 +135,8 @@ gui/guienv                      (bootstrap, userenv) -- moseygui's part of the e
 gui/frame                       (ui/hop, gui/titlebar) -- the facts of a frame (G20 item 1)
 gui/layout                      (ui/a2ui, uisock) -- the layout file, placement, focus and key routing (G20 items 8, 9)
 gui/view                        (ui/a2ui)       -- one surface as the tree that moseygui draws (ui.md §7.3)
+gui/icons                       (ui/svgpath)    -- the built-in icon set and the registry that icon.set names a set from (ui.md §7.2)
+gui/images                      (stdlib image/png, image/jpeg) -- the full decode of an Image's picture and the cache of decoded pictures of a window (ui.md §7)
 gui/filewatch                   (x/sys/unix, x/sys/windows) -- "look again" at the layout and theme files: inotify, kqueue, ReadDirectoryChangesW (ui.md §11)
 gui/whitebar                    (screen)        -- moseygui's white bar: R3's notice and a refused file's error (ui.md §11)
 gui/theme                       (screen)        -- the built-in theme, the theme file's parser, the map from component and variant to tokens (ui.md §7.2)

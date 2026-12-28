@@ -12,6 +12,7 @@ import (
 
 	"github.com/danielbodart/mosey/internal/ipc"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
+	"github.com/danielbodart/mosey/internal/uisock"
 )
 
 // owner is a program on the session socket: it writes lines and reads
@@ -229,7 +230,7 @@ func TestAFramingErrorClosesTheConnectionAndItsSurfacesGo(t *testing.T) {
 	for name, line := range map[string]string{
 		"not JSON":   "not json",
 		"not UTF-8":  "{\"version\":\"1.0\",\"deleteSurface\":{\"surfaceId\":\"\xff\"}}",
-		"too long":   strings.Repeat(" ", 200_000),
+		"too long":   strings.Repeat(" ", uisock.MaxUILine),
 		"two values": `{"version":"1.0"}{}`,
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -48,6 +48,15 @@ func FuzzBuild(f *testing.F) {
 	// A Text with marks, and one that binds its Markdown (stage 3 step 2).
 	f.Add([]byte(createLine(`{"id":"root","component":"Row","children":["a","b"]},{"id":"a","component":"Text","text":"**b** *i* `+"`c`"+`"},`+
 		`{"id":"b","component":"Text","text":{"@path":"/m"},"variant":"chip"}`, `{"m":"[l](u) _x_"}`)))
+	// Each form of an Icon's name, with bound values that are and are not
+	// a name or a path (stage 3 step 4).
+	f.Add([]byte(createLine(`{"id":"root","component":"Row","children":["a","b","c","d"]},{"id":"a","component":"Icon","name":"star"},`+
+		`{"id":"b","component":"Icon","name":{"@path":"/i"}},{"id":"c","component":"Icon","name":{"svgPath":"M0 0h24v24z"}},`+
+		`{"id":"d","component":"Icon","name":{"svgPath":{"@path":"/p"}}}`, `{"i":"rocket","p":"M0 0a1 1 0 1 1 2 0"}`)))
+	// An Image of each variant that changes its fit.
+	f.Add([]byte(createLine(`{"id":"root","component":"Row","children":["a","b"]},`+
+		`{"id":"a","component":"Image","url":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAAAAABX3VL4AAAAE0lEQVR4nAAGAPn/AgAAAgAAAwAAGAAF6MrxMQAAAABJRU5ErkJggg==","variant":"header"},`+
+		`{"id":"b","component":"Image","url":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAAAAABX3VL4AAAAE0lEQVR4nAAGAPn/AgAAAgAAAwAAGAAF6MrxMQAAAABJRU5ErkJggg==","fit":"none","description":{"@path":"/d"}}`, `{"d":"a square"}`)))
 	f.Fuzz(func(t *testing.T, in []byte) {
 		for _, scope := range []a2ui.Scope{a2ui.Remote, a2ui.Local} {
 			s := surfaceFrom(in, scope)
@@ -82,6 +91,13 @@ func FuzzBuild(f *testing.F) {
 				}
 				if (x.Type == "Column" || x.Type == "Row" || x.Type == "List") && !slices.Contains([]string{"stretch", "start", "center", "end"}, x.Align) {
 					t.Fatalf("a %s aligns %q", x.Type, x.Align)
+				}
+				if x.Type == "Image" && (x.Image == nil || x.Image.Width*x.Image.Height > a2ui.MaxImagePixels ||
+					!slices.Contains([]string{"fill", "contain", "cover", "none", "scaleDown"}, x.Fit)) {
+					t.Fatalf("an Image of %+v that fits %q", x.Image, x.Fit)
+				}
+				if x.Icon != "" && (x.Shape != nil || !slices.Contains(a2ui.IconNames, x.Icon)) {
+					t.Fatalf("an Icon %q with the shape %v", x.Icon, x.Shape)
 				}
 				if x.Type == "Text" && x.Text != markdown.Plain(x.Runs) {
 					t.Fatalf("a Text's plain text %q is not its runs' %q", x.Text, x.Runs)

@@ -91,6 +91,18 @@ type Theme struct {
 	CodeFill     color.NRGBA
 	CodeRadius   float64
 	CodePad      Padding
+	// The icons: the set that draws an Icon's name, from the registry of
+	// internal/gui/icons, and the side of an Icon's square (B11, §4.4 of
+	// plans/base-catalog-and-themes.md).
+	IconSet  string
+	IconSize float64
+	// The box of an Image of each variant (B2, ui.md §7.2), as A2UI's
+	// guide suggests: the side of the square of icon, avatar,
+	// smallFeature and mediumFeature, the most height of largeFeature,
+	// and the height of header. largeFeature and header take the width
+	// of their place.
+	ImageIcon, ImageAvatar, ImageSmall, ImageMedium float64
+	ImageLarge, ImageHeader                         float64
 
 	// The title bar that moseygui draws itself, and its status mark
 	// (B15).
@@ -198,6 +210,11 @@ var barButtonShapes = []string{"circle"}
 // fill (§4.1 of plans/base-catalog-and-themes.md).
 var cardShapes = []string{"filled", "outlined"}
 
+// iconSets are the names that icon.set takes: the sets of the registry
+// in internal/gui/icons, which a test holds this list to. v1 has one
+// (B11); a native look adds its set to both.
+var iconSets = []string{"material-symbols"}
+
 // Padding is the space at each side (X) and above and below (Y), as a
 // multiple of Theme.Pad.
 type Padding struct{ X, Y float64 }
@@ -262,6 +279,14 @@ var known = func() []knownToken {
 		wgt("typography.strong.weight", func(t *Theme) *int { return &t.StrongWeight }),
 		col("code.fill", func(t *Theme) *color.NRGBA { return &t.CodeFill }),
 		dim("radius.code", func(t *Theme) *float64 { return &t.CodeRadius }),
+		shape("icon.set", iconSets, func(t *Theme) *string { return &t.IconSet }),
+		dim("icon.size", func(t *Theme) *float64 { return &t.IconSize }),
+		dim("image.icon.size", func(t *Theme) *float64 { return &t.ImageIcon }),
+		dim("image.avatar.size", func(t *Theme) *float64 { return &t.ImageAvatar }),
+		dim("image.small.size", func(t *Theme) *float64 { return &t.ImageSmall }),
+		dim("image.medium.size", func(t *Theme) *float64 { return &t.ImageMedium }),
+		dim("image.large.height", func(t *Theme) *float64 { return &t.ImageLarge }),
+		dim("image.header.height", func(t *Theme) *float64 { return &t.ImageHeader }),
 	}
 	k = append(k,
 		col("bar.text", func(t *Theme) *color.NRGBA { return &t.Bar.Text }),

@@ -161,6 +161,17 @@ const (
 	// condition, a binding or a call that gives a boolean, and an
 	// optional message [A2UI common_types.json, CheckRule].
 	KChecks
+	// KIcon is A2UI's Icon.name: a name of the PropDef's Enum, an object
+	// {svgPath} whose value is a DynamicString, or a binding to a name
+	// [A2UI Icon.name]. Prop.Dyn holds the name, the binding or the
+	// svgPath; Prop.Text is "svgPath" for the object form, the member
+	// that the object has, and "" for the others.
+	KIcon
+	// KImage is an Image's url: a literal data: URL of a PNG or a JPEG
+	// picture only, and no binding or call (B2 and §3.5 of
+	// docs/plans/base-catalog-and-themes.md). Prop.Image holds the
+	// picture.
+	KImage
 )
 
 // PropDef is one property of a component.
@@ -276,6 +287,30 @@ var Catalog = []ComponentDef{
 				"send the field before a long value at its path, and take the long value away before the field. " +
 				"number is not in catalog v1."},
 		{Name: "weight", Index: 4, Kind: KNumber, Doc: docWeight}}},
+	// Image is A2UI's basic catalog's, with the code of §3.1 of
+	// docs/plans/base-catalog-and-themes.md. Its url is a data: URL only
+	// (B2). fit and variant start with A2UI's defaults, fill and
+	// mediumFeature, because an absent value reads as the first one
+	// (§3.1 of the same plan).
+	{Name: "Image", Code: 9, Doc: "A picture.", Props: []PropDef{
+		{Name: "url", Index: 1, Kind: KImage, Critical: true,
+			Doc: "The picture, as a literal data: URL of a PNG or a JPEG in base64, such as \"data:image/png;base64,...\". " +
+				"No other URL, binding or call is taken: mosey fetches nothing. A picture is at most 49152 bytes and 1048576 pixels, " +
+				"and a surface has at most 4 pictures of 65536 bytes together."},
+		{Name: "description", Index: 2, Kind: KString, Doc: "Accessibility text for the image."},
+		{Name: "fit", Index: 3, Kind: KEnum, Enum: []string{"fill", "contain", "cover", "none", "scaleDown"},
+			Doc: "How the picture fits its box, as CSS's object-fit."},
+		{Name: "variant", Index: 4, Kind: KEnum, Enum: []string{"mediumFeature", "icon", "avatar", "smallFeature", "largeFeature", "header"},
+			Doc: "The size and the style of the box."},
+		{Name: "weight", Index: 5, Kind: KNumber, Doc: docWeight}}},
+	// Icon is A2UI's basic catalog's, with the code of §3.1 of
+	// docs/plans/base-catalog-and-themes.md. internal/gui/icons draws each
+	// name (B11).
+	{Name: "Icon", Code: 10, Doc: "An icon, in the colour of the text round it.", Props: []PropDef{
+		{Name: "name", Index: 1, Kind: KIcon, Critical: true, Enum: IconNames,
+			Doc: "The icon: one of the names; {\"svgPath\": path} with SVG path data in a 24 by 24 box, " +
+				"at most 2048 bytes and 512 segments; or a binding to a name. A bound value that is not a name or a path draws nothing."},
+		{Name: "weight", Index: 2, Kind: KNumber, Doc: docWeight}}},
 	// Card and Divider are A2UI's basic catalog's [A2UI
 	// catalogs/basic/v1/catalog.json], with the codes of §3.1 of
 	// docs/plans/base-catalog-and-themes.md.
@@ -292,6 +327,27 @@ var Catalog = []ComponentDef{
 // catalogs/basic/v1/catalog.json]. An enum value travels by its index,
 // so the values that came later are appended (§3.1 of
 // docs/plans/base-catalog-and-themes.md).
+// IconNames are the names of an Icon, in A2UI's order [A2UI
+// catalogs/basic/v1/catalog.json, Icon.name]. A name travels by its
+// place in the list, so a name that comes later is appended
+// (versioning.md §8.2 rule 5).
+var IconNames = []string{
+	"accountCircle", "add", "arrowBack", "arrowForward", "attachFile",
+	"calendarToday", "call", "camera", "check", "close", "delete",
+	"download", "edit", "event", "error", "fastForward", "favorite",
+	"favoriteOff", "folder", "help", "home", "info", "locationOn", "lock",
+	"lockOpen", "mail", "menu", "moreVert", "moreHoriz", "notificationsOff",
+	"notifications", "pause", "payment", "person", "phone", "photo", "play",
+	"print", "refresh", "rewind", "search", "send", "settings", "share",
+	"shoppingCart", "skipNext", "skipPrevious", "star", "starHalf",
+	"starOff", "stop", "upload", "visibility", "visibilityOff",
+	"volumeDown", "volumeMute", "volumeOff", "volumeUp", "warning",
+}
+
+// IconSVGPath is the member of an Icon name's object form, which
+// Prop.Text holds for it (KIcon).
+const IconSVGPath = "svgPath"
+
 var justify = []string{"start", "center", "end", "spaceBetween", "spaceAround", "spaceEvenly", "stretch"}
 
 // align is A2UI's cross-axis alignment of a Row, a Column and a List,
@@ -396,6 +452,16 @@ func propSchema(p PropDef) map[string]any {
 		return pairs(1, MaxTabs, "title", "child", ref("Child"))
 	case KChecks:
 		return map[string]any{"type": "array", "maxItems": MaxChecks, "items": ref("CheckRule")}
+	case KImage:
+		return map[string]any{"type": "string", "pattern": "^data:image/(png|jpeg);base64,[A-Za-z0-9+/]*={0,2}$",
+			"maxLength": MaxDataURL}
+	case KIcon:
+		return map[string]any{"oneOf": []any{
+			map[string]any{"type": "string", "enum": p.Enum},
+			map[string]any{"type": "object", "properties": map[string]any{IconSVGPath: ref("DynamicString")},
+				"required": []string{IconSVGPath}, "additionalProperties": false},
+			ref("DataBinding"),
+		}}
 	}
 	panic(fmt.Sprintf("a2ui: no schema for the property kind %d", p.Kind)) // a kind without a case is a bug of this file
 }
@@ -451,7 +517,7 @@ func CatalogJSON() []byte {
 			"Bind the subject's id into an action's context, and in a list bind a row's value, never its position. " +
 			"Page large data: send the rows that show. One surface is at most 16 KiB in mosey's binary form. " +
 			"Write compact JSON, with no white space between tokens and no escape that JSON does not need: " +
-			"a line over 128 KiB closes the connection, even when its surface would fit.",
+			"a line over 256 KiB closes the connection, even when its surface would fit.",
 		"components": comps,
 		"functions":  fns,
 		"$defs": map[string]any{

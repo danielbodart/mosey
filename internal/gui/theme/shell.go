@@ -114,6 +114,23 @@ func shell(b tokens) {
 	b.num("code.padding.x", 1)
 	b.num("code.padding.y", 0)
 
+	// The icons: Material Symbols (B11), in a square of 24 px, the size
+	// that A2UI's guide suggests [A2UI basic_catalog_implementation_guide.md,
+	// Icon: "24dp size and inherit the current text color"].
+	b.shape("icon.set", "material-symbols")
+	b.px("icon.size", 24)
+
+	// The boxes of an Image's variants, as A2UI's guide suggests [A2UI
+	// basic_catalog_implementation_guide.md, Image: icon 24x24dp, avatar
+	// 40x40dp, smallFeature 100x100dp, mediumFeature 200x200dp,
+	// largeFeature a max height of 400dp, header a height of 200dp].
+	b.ref("image.icon.size", Dimension, "icon.size")
+	b.px("image.avatar.size", 40)
+	b.px("image.small.size", 100)
+	b.px("image.medium.size", 200)
+	b.px("image.large.height", 400)
+	b.px("image.header.height", 200)
+
 	// The title bar (§3.1 of docs/plans/gui-and-platforms.md), as
 	// Console's header bar in dark mode draws it: white text, and the
 	// subtitle dimmer (libadwaita's "dim-label" class, 55% opacity), at

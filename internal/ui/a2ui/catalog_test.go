@@ -32,7 +32,7 @@ func TestTheCatalogDocumentIsTheGoTable(t *testing.T) {
 // The codes of ui.md §7, which the TLV carries: they never change.
 func TestTheCatalogHasTheCodesOfTheSpec(t *testing.T) {
 	want := map[string]uint8{"Column": 1, "Row": 2, "Text": 3, "Button": 4, "List": 5, "Terminal": 6, "Surfaces": 7, "TextField": 8,
-		"Card": 11, "Divider": 14}
+		"Image": 9, "Icon": 10, "Card": 11, "Divider": 14}
 	if len(Catalog) != len(want) {
 		t.Fatalf("the catalog has %d components, ui.md §7 has %d", len(Catalog), len(want))
 	}
@@ -65,7 +65,7 @@ func TestEachComponentsCriticalPropertiesComeFirstInIndexOrder(t *testing.T) {
 				t.Errorf("%s.%s: a critical property after an optional one", c.Name, p.Name)
 			}
 			optional = optional || !p.Critical
-			if (p.Kind == KEnum) != (len(p.Enum) > 0) {
+			if (p.Kind == KEnum || p.Kind == KIcon) != (len(p.Enum) > 0) {
 				t.Errorf("%s.%s: an enum list on a property of kind %d", c.Name, p.Name, p.Kind)
 			}
 			if got, _ := c.PropByIndex(p.Index); got.Name != p.Name {
@@ -78,7 +78,7 @@ func TestEachComponentsCriticalPropertiesComeFirstInIndexOrder(t *testing.T) {
 // Every property kind has a JSON Schema, so catalog.json can describe a
 // component that uses it (ui.md §7).
 func TestEveryPropertyKindHasASchema(t *testing.T) {
-	for k := KString; k <= KChecks; k++ {
+	for k := KString; k <= KImage; k++ {
 		if s := propSchema(PropDef{Kind: k, Enum: []string{"a"}}); len(s) == 0 {
 			t.Errorf("kind %d: an empty schema", k)
 		}

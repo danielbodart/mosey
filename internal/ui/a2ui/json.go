@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/danielbodart/mosey/internal/ui/svgpath"
 	"github.com/danielbodart/mosey/internal/ui/tlv"
 	"github.com/danielbodart/mosey/internal/uisock"
 )
@@ -127,18 +128,24 @@ var longMember = map[string]string{typeCreateSurface: "dataModel", typeUpdateDat
 // key to checkString, every number to readNumber, and at most MaxItems
 // members in an array or object. The strings inside the body's member
 // long, if it is not "", may have up to tlv.MaxLongText bytes; its keys
-// may not. Without rules, a number it cannot read is a null; that read
-// is only for the surface id of the error line.
+// may not. The url of a component, in the body's components, may have
+// up to MaxDataURL bytes: an Image's data: URL (B2). Only Image has a
+// url in catalog v1, and readDataURL holds it to its type and its
+// bounds; on any other component the member is refused. Without rules,
+// a number it cannot read is a null; that read is only for the surface
+// id of the error line.
 func parseValue(b []byte, rules bool, long string) (Value, error) {
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.UseNumber()
-	return readValue(d, 1, rules, long, tlv.MaxString)
+	return readValue(d, 1, rules, long, tlv.MaxString, false)
 }
 
 // readValue reads one value at depth, with strings of at most maxStr
 // bytes. long is the member of the body, at depth 1, whose strings may
-// have up to tlv.MaxLongText bytes.
-func readValue(d *json.Decoder, depth int, rules bool, long string, maxStr int) (Value, error) {
+// have up to tlv.MaxLongText bytes. inComponents says that the value is
+// the body's components or one of its items, whose url may have up to
+// MaxDataURL bytes.
+func readValue(d *json.Decoder, depth int, rules bool, long string, maxStr int, inComponents bool) (Value, error) {
 	t, err := d.Token()
 	if err != nil {
 		return Value{}, err
@@ -169,7 +176,7 @@ func readValue(d *json.Decoder, depth int, rules bool, long string, maxStr int) 
 				if rules && len(a) == tlv.MaxItems {
 					return Value{}, fmt.Errorf("an array of more than %d items", tlv.MaxItems)
 				}
-				v, err := readValue(d, depth+1, rules, long, maxStr)
+				v, err := readValue(d, depth+1, rules, long, maxStr, inComponents && depth == 2)
 				if err != nil {
 					return Value{}, err
 				}
@@ -197,7 +204,10 @@ func readValue(d *json.Decoder, depth int, rules bool, long string, maxStr int) 
 			if depth == 1 && long != "" && key == long {
 				inner = tlv.MaxLongText
 			}
-			v, err := readValue(d, depth+1, rules, long, inner)
+			if inComponents && depth == 3 && key == "url" {
+				inner = MaxDataURL
+			}
+			v, err := readValue(d, depth+1, rules, long, inner, depth == 1 && key == "components")
 			if err != nil {
 				return Value{}, err
 			}
@@ -582,6 +592,21 @@ func (r *reader) prop(pd *PropDef, where string, v Value) Prop {
 		p.Pairs = r.pairs(where, v, 1, MaxTabs, "title", "child", r.id)
 	case KChecks:
 		p.Pairs = r.checks(where, v)
+	case KIcon:
+		p.Dyn, p.Text = r.icon(pd, where, v)
+	case KImage:
+		// A binding or a call cannot give a picture: a string of the data
+		// model is at most tlv.MaxString (§3.5 of
+		// docs/plans/base-catalog-and-themes.md).
+		if v.Kind != String {
+			r.fail("%s is not a literal data: URL", where)
+			break
+		}
+		img, err := readDataURL(v.S)
+		if err != nil {
+			r.fail("%s: %v", where, err)
+		}
+		p.Image = img
 	case KEnum:
 		p.Text = r.str(where, v)
 		if !slices.Contains(pd.Enum, p.Text) && r.err == nil {
@@ -688,6 +713,45 @@ func (r *reader) checks(where string, v Value) []Pair {
 		ps = append(ps, p)
 	}
 	return ps
+}
+
+// icon reads an Icon's name [A2UI Icon.name]: a name of pd's list, an
+// object {svgPath} whose value is a DynamicString, or a binding to a
+// name. A literal svgPath must parse within svgpath's bounds, so that
+// the owner learns at once why a path does not draw. A bound name or path
+// is checked where it is drawn: a value there that is not a name, or not
+// a path, draws nothing (internal/gui/view).
+func (r *reader) icon(pd *PropDef, where string, v Value) (Dyn, string) {
+	switch {
+	case v.Kind == String:
+		if !slices.Contains(pd.Enum, v.S) {
+			r.fail("%s is not an icon name", where)
+		}
+		return Dyn{Lit: v}, ""
+	case v.Kind == Object:
+		if _, ok := get(v, IconSVGPath); !ok {
+			return r.dyn(where, v), "" // a binding, and nothing else
+		}
+		if !r.members(where, v, []string{IconSVGPath}) {
+			return Dyn{}, ""
+		}
+		d := r.typedDyn(KString, where+"."+IconSVGPath, member(v, IconSVGPath))
+		if r.err == nil && !d.Bound && d.Call == nil {
+			if err := checkSVGPath(d.Lit.S); err != nil {
+				r.fail("%s.%s: %v", where, IconSVGPath, err)
+			}
+		}
+		return d, IconSVGPath
+	}
+	r.fail("%s is not an icon name, an svgPath or a binding", where)
+	return Dyn{}, ""
+}
+
+// checkSVGPath holds a literal svgPath to SVG's path grammar and to
+// svgpath's bounds (MaxSVGPath, ui.md §15).
+func checkSVGPath(s string) error {
+	_, err := svgpath.Parse(s)
+	return err
 }
 
 // propDyn reads a dynamic property: a call, a binding, or a literal that
@@ -990,6 +1054,15 @@ func appendProp(b []byte, pd *PropDef, p Prop, tag bool) []byte {
 		return appendPairs(b, p.Pairs, "label", "value", tag)
 	case KTabs:
 		return appendPairs(b, p.Pairs, "title", "child", tag)
+	case KImage:
+		return appendString(b, p.Image.DataURL())
+	case KIcon:
+		if p.Text != IconSVGPath {
+			return appendDyn(b, p.Dyn, tag)
+		}
+		b = append(b, `{"`+IconSVGPath+`":`...)
+		b = appendDyn(b, p.Dyn, tag)
+		return append(b, '}')
 	case KChecks:
 		b = append(b, '[')
 		for i, c := range p.Pairs {

@@ -1,9 +1,13 @@
 package a2ui_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/binary"
 	"errors"
+	"image"
+	"image/png"
 	"math"
 	"math/rand/v2"
 	"net/netip"
@@ -301,4 +305,84 @@ func TestASurfaceAtTheLimitGoesInOneBurst(t *testing.T) {
 		}
 		t.Logf("the largest surface that goes in one burst with the jumped chunk: a create record body of %d bytes", lo)
 	})
+}
+
+// pictureSurface is one surface with n PNG pictures of
+// MaxSurfaceImageBytes/MaxImages bytes each. Each picture is a 1 by 1 PNG with
+// random bytes after its end, which DEFLATE cannot make smaller, as a
+// real picture's compressed pixels.
+func pictureSurface(t *testing.T, n int) *a2ui.Surface {
+	t.Helper()
+	r := rand.New(rand.NewPCG(3, 4))
+	var head bytes.Buffer
+	if err := png.Encode(&head, image.NewGray(image.Rect(0, 0, 1, 1))); err != nil {
+		t.Fatal(err)
+	}
+	var ids, comps []string
+	for i := range n {
+		b := append([]byte(nil), head.Bytes()...)
+		for len(b) < a2ui.MaxSurfaceImageBytes/a2ui.MaxImages {
+			b = append(b, byte(r.Uint32()))
+		}
+		id := string(rune('a' + i))
+		ids = append(ids, `"`+id+`"`)
+		comps = append(comps, `{"id":"`+id+`","component":"Image","url":"data:image/png;base64,`+base64.StdEncoding.EncodeToString(b)+`"}`)
+	}
+	line := `{"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","components":[{"id":"root","component":"Column","children":[` +
+		strings.Join(ids, ",") + `]},` + strings.Join(comps, ",") + `]}}` + "\n"
+	m, err := a2ui.CheckJSONLine([]byte(line), a2ui.Remote)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := a2ui.NewSurface(1, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Hops = hop.Chain{{Role: hop.Host, Name: "a"}}
+	if s.ImageSize() != n*(a2ui.MaxSurfaceImageBytes/a2ui.MaxImages) {
+		t.Fatalf("pictures of %d bytes", s.ImageSize())
+	}
+	return s
+}
+
+// TestASurfaceWithPicturesArrivesWhole measures §3.5 of
+// docs/plans/base-catalog-and-themes.md: a surface with
+// MaxSurfaceImageBytes of pictures may take more than one burst, but the
+// client still takes it whole, on every profile and on the gate
+// profiles of 1 Mbit/s and 256 kbit/s. It logs the fragments and the time: ui.md §4.3 records
+// them as [M].
+func TestASurfaceWithPicturesArrivesWhole(t *testing.T) {
+	s := pictureSurface(t, a2ui.MaxImages)
+	state, err := a2ui.NewSurfaces().With(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	profiles := append(netsim.Profiles(), netsim.GateProfiles()...)
+	for _, profile := range profiles {
+		t.Run(profile.Name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				fragments, took := sendOne(t, profile, state)
+				t.Logf("%d fragments; the client held it %v after the change", fragments, took)
+			})
+		})
+	}
+	// On the slowest gate profile, the time for each count of pictures:
+	// an instruction over its drop-tail queue loses fragments at each
+	// send.
+	slow := netsim.GateProfiles()
+	for _, p := range slow {
+		if p.Name != "train-256k" {
+			continue
+		}
+		for n := 1; n <= a2ui.MaxImages; n++ {
+			synctest.Test(t, func(t *testing.T) {
+				state, err := a2ui.NewSurfaces().With(pictureSurface(t, n))
+				if err != nil {
+					t.Fatal(err)
+				}
+				fragments, took := sendOne(t, p, state)
+				t.Logf("%s, %d of %d pictures: %d fragments; the client held it %v after the change", p.Name, n, a2ui.MaxImages, fragments, took)
+			})
+		}
+	}
 }

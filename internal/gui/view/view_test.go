@@ -312,3 +312,67 @@ func TestAlignIsStretchUnlessItSaysOtherwise(t *testing.T) {
 		}
 	}
 }
+
+// An Icon's node holds its name, or its svgPath parsed; a bound value
+// that is not a name of A2UI's list, or not a path that parses, gives
+// neither, so the Icon draws nothing (ui.md §7).
+// An Image's node holds its picture, checked to its header, its
+// description, its variant and its fit; a header with no fit covers its
+// box, as A2UI's guide draws it (ui.md §7).
+func TestAnImagesNodeHoldsItsPictureAndHowItFits(t *testing.T) {
+	const url = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAAAAABX3VL4AAAAE0lEQVR4nAAGAPn/AgAAAgAAAwAAGAAF6MrxMQAAAABJRU5ErkJggg=="
+	s := surfaceOf(t, a2ui.Remote, `{"id":"root","component":"Row","children":["a","b","c"]},`+
+		`{"id":"a","component":"Image","url":"`+url+`"},`+
+		`{"id":"b","component":"Image","url":"`+url+`","variant":"header"},`+
+		`{"id":"c","component":"Image","url":"`+url+`","variant":"header","fit":"contain","description":{"@path":"/d"}}`,
+		`{"d":"a grey square"}`)
+	root, _ := Build(s, false)
+	got := root.Children
+	if len(got) != 3 {
+		t.Fatalf("%d images", len(got))
+	}
+	for i, want := range []struct{ variant, fit, text string }{
+		{"mediumFeature", "fill", ""}, {"header", "cover", ""}, {"header", "contain", "a grey square"},
+	} {
+		n := got[i]
+		if n.Variant != want.variant || n.Fit != want.fit || n.Text != want.text {
+			t.Errorf("image %d: %q %q %q, want %+v", i, n.Variant, n.Fit, n.Text, want)
+		}
+		if n.Image == nil || n.Image.Type != "image/png" || n.Image.Width != 2 || n.Image.Height != 2 {
+			t.Errorf("image %d holds %+v", i, n.Image)
+		}
+	}
+	if parts := Parts(root, AllShown{}); len(parts) != 0 {
+		t.Errorf("an Image is a stop: %v", parts)
+	}
+}
+
+func TestAnIconsNodeHoldsItsNameOrItsPath(t *testing.T) {
+	s := surfaceOf(t, a2ui.Remote, `{"id":"root","component":"Row","children":["a","b","c","d","e","f","g"]},`+
+		`{"id":"a","component":"Icon","name":"star"},{"id":"b","component":"Icon","name":{"@path":"/i"}},`+
+		`{"id":"c","component":"Icon","name":{"@path":"/bad"}},{"id":"d","component":"Icon","name":{"svgPath":"M0 0h24v24z"}},`+
+		`{"id":"e","component":"Icon","name":{"svgPath":{"@path":"/p"}}},{"id":"f","component":"Icon","name":{"svgPath":{"@path":"/bad"}}},`+
+		`{"id":"g","component":"Icon","name":{"@path":"/n"}}`,
+		`{"i":"visibility","bad":"rocket","p":"M1 1L2 2","n":7}`)
+	root, _ := Build(s, false)
+	got := root.Children
+	if len(got) != 7 {
+		t.Fatalf("%d icons", len(got))
+	}
+	for i, want := range []string{"star", "visibility", "", "", "", "", ""} {
+		if got[i].Type != "Icon" || got[i].Icon != want {
+			t.Errorf("icon %d = %q, want %q", i, got[i].Icon, want)
+		}
+	}
+	if len(got[3].Shape) != 4 || len(got[4].Shape) != 2 {
+		t.Errorf("the paths are %v and %v", got[3].Shape, got[4].Shape)
+	}
+	for _, i := range []int{0, 1, 2, 5, 6} {
+		if got[i].Shape != nil {
+			t.Errorf("icon %d has the shape %v", i, got[i].Shape)
+		}
+	}
+	if parts := Parts(root, AllShown{}); len(parts) != 0 {
+		t.Errorf("an Icon is a stop: %v", parts)
+	}
+}

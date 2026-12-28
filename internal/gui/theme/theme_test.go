@@ -7,11 +7,13 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/danielbodart/mosey/internal/gui/icons"
 	"github.com/danielbodart/mosey/internal/screen"
 )
 
@@ -623,5 +625,19 @@ func TestTheMarksOfATextAreTokens(t *testing.T) {
 	th := mustParse(t, `{"typography":{"strong":{"weight":{"$type":"fontWeight","$value":600}}},"code":{"fill":{"$type":"color","$value":"#102030"}}}`)
 	if th.Strong(400) != 600 || th.Code().Fill != (color.NRGBA{R: 0x10, G: 0x20, B: 0x30, A: 0xff}) {
 		t.Errorf("a file's marks: %d, %+v", th.Strong(400), th.Code())
+	}
+}
+
+// icon.set takes the name of each set of the registry and nothing else,
+// and the built-in theme names Material Symbols at A2UI's 24 px (B11).
+func TestIconSetNamesASetOfTheRegistry(t *testing.T) {
+	if !slices.Equal(iconSets, icons.Names()) {
+		t.Errorf("icon.set takes %v; the registry has %v", iconSets, icons.Names())
+	}
+	if b := Builtin(); b.IconSet != icons.MaterialSymbols || b.IconSize != 24 {
+		t.Errorf("the built-in icons are %q at %v", b.IconSet, b.IconSize)
+	}
+	if _, err := parse(t, `{"icon":{"set":{"$type":"shape","$value":"sf-symbols"}}}`); err == nil {
+		t.Error("a set that the registry does not have is accepted")
 	}
 }

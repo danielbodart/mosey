@@ -1,6 +1,7 @@
 package a2ui
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"maps"
@@ -54,6 +55,18 @@ const (
 	dynCall          = 2
 	childrenIDs      = 0
 	childrenTemplate = 1
+)
+
+// The forms of an Icon's name on the wire (ui.md §4.2). The set is open:
+// a form that this build does not know is a later release's (ErrUnknown),
+// as for a dynamic value.
+const (
+	// iconName is a name: its place in the catalog's list, a uvarint.
+	iconName = 0
+	// iconBinding is a binding to a name: its path, a str.
+	iconBinding = 1
+	// iconPath is an svgPath: a string's dynamic value.
+	iconPath = 2
 )
 
 // errLocalOnly is a Terminal or a Surfaces component in a catalog 1
@@ -136,10 +149,14 @@ func appendWrites(b []byte, seq uint64, w Writes) []byte {
 }
 
 // Size is the length of s's create record body without its write
-// counts: what MaxSurface bounds (ui.md §4.3, §5.3 step 5). The counts
-// are proto's, so the owner's room does not change with them; MaxWrites
-// bounds them apart.
-func (s *Surface) Size() int { return len(s.appendOwned(nil)) }
+// counts and without the bytes of its pictures: what MaxSurface bounds
+// (ui.md §4.3, §5.3 step 5). The counts are proto's, so the owner's room
+// does not change with them; MaxWrites bounds them apart. The pictures
+// have their own bounds (MaxSurfaceImageBytes), so a surface with
+// pictures can take more than one SSP burst (§3.5 of
+// docs/plans/base-catalog-and-themes.md). A picture's type and length
+// still count.
+func (s *Surface) Size() int { return len(s.appendOwned(nil)) - s.ImageSize() }
 
 func appendUpdate(b []byte, seq uint64, cs []*Component) []byte {
 	b = tlv.AppendUvarint(b, seq)
@@ -189,6 +206,18 @@ func wireProp(b []byte, pd *PropDef, p Prop) []byte {
 		v = tlv.AppendValue(v, p.Dyn.Lit)
 	case KOptions, KTabs, KChecks:
 		v = wirePairs(v, p.Pairs)
+	case KImage:
+		v = append(v, byte(slices.Index(imageTypes, p.Image.Type)))
+		v = tlv.AppendBytes(v, p.Image.Data)
+	case KIcon:
+		switch {
+		case p.Text == IconSVGPath:
+			v = wireDyn(append(v, iconPath), p.Dyn)
+		case p.Dyn.Bound:
+			v = tlv.AppendStr(append(v, iconBinding), p.Dyn.Path)
+		default:
+			v = tlv.AppendUvarint(append(v, iconName), uint64(slices.Index(pd.Enum, p.Dyn.Lit.S)))
+		}
 	case KEnum:
 		v = tlv.AppendUvarint(v, uint64(slices.Index(pd.Enum, p.Text)))
 	case KChild, KGroup:
@@ -731,6 +760,10 @@ func (d *decoder) readProp(vr *tlv.Reader, pd *PropDef, parent *tlv.Reader) (p P
 		})
 	case KChecks:
 		p.Pairs, err = d.readChecks(vr)
+	case KIcon:
+		p.Dyn, p.Text, err = readIcon(vr, pd)
+	case KImage:
+		p.Image, err = readImage(vr)
 	case KTabs:
 		p.Pairs, err = d.readPairs(vr, 1, MaxTabs, func(r *tlv.Reader) (string, error) {
 			id := r.Str(MaxID)
@@ -770,6 +803,62 @@ func (d *decoder) readProp(vr *tlv.Reader, pd *PropDef, parent *tlv.Reader) (p P
 		return Prop{}, false, err
 	}
 	return p, true, nil
+}
+
+// readIcon reads an Icon's name in one of its forms, with the rules that
+// the JSON checks hold it to (reader.icon). A name's place past the
+// catalog's list, or a form that this build does not know, is a later
+// release's (ErrUnknown): the name is critical, so the component is
+// refused.
+func readIcon(vr *tlv.Reader, pd *PropDef) (Dyn, string, error) {
+	switch form := vr.Byte(); form {
+	case iconName:
+		i := vr.Uvarint(math.MaxUint64)
+		if err := vr.Err(); err != nil {
+			return Dyn{}, "", err
+		}
+		if i >= uint64(len(pd.Enum)) {
+			return Dyn{}, "", unknown("the icon %d", i)
+		}
+		return Dyn{Lit: StringValue(pd.Enum[i])}, "", nil
+	case iconBinding:
+		d, err := readDynForm(vr, dynBinding)
+		return d, "", err
+	case iconPath:
+		d, err := readTypedDyn(vr, KString)
+		if err == nil && !d.Bound && d.Call == nil {
+			if perr := checkSVGPath(d.Lit.S); perr != nil {
+				err = malformed("an svgPath: %v", perr)
+			}
+		}
+		return d, IconSVGPath, err
+	default:
+		if err := vr.Err(); err != nil {
+			return Dyn{}, "", err
+		}
+		return Dyn{}, "", unknown("the icon form %d", form)
+	}
+}
+
+// readImage reads an Image's picture: its type's place in imageTypes, a
+// u8, then its bytes, at most MaxImageBytes, held to their type's header
+// (checkImage), as the JSON checks hold them. A type that this build does
+// not know is a later release's (ErrUnknown): url is critical, so the
+// component is refused.
+func readImage(vr *tlv.Reader) (*Image, error) {
+	t := vr.Byte()
+	b := vr.Bytes(MaxImageBytes)
+	if err := vr.Err(); err != nil {
+		return nil, err
+	}
+	if int(t) >= len(imageTypes) {
+		return nil, unknown("the picture type %d", t)
+	}
+	img, err := checkImage(imageTypes[t], bytes.Clone(b))
+	if err != nil {
+		return nil, malformed("%v", err)
+	}
+	return img, nil
 }
 
 // readTypedDyn reads a dynamic value of the kind k, whose literal must

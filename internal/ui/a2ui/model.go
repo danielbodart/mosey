@@ -93,19 +93,22 @@ func (p Pair) equal(o Pair) bool { return p.Label.equal(o.Label) && p.Text == o.
 // follows the kind of the catalog's PropDef with this Index.
 type Prop struct {
 	Index uint8
-	// Dyn holds a KString, KNumber, KBool or KStringList, and a
-	// KLitNumber or KLitBool as a literal.
+	// Dyn holds a KString, KNumber, KBool or KStringList, a KLitNumber
+	// or KLitBool as a literal, and a KIcon's name, binding or svgPath.
+	// Image is a KImage's picture; a pointer, so that a Prop of another
+	// kind stays small (ui.md §15).
 	Dyn      Dyn
-	Text     string   // KEnum, KChild, KGroup
+	Text     string   // KEnum, KChild, KGroup; a KIcon's form (KIcon)
 	Children Children // KChildren
 	Action   Action   // KAction
 	Pairs    []Pair   // KOptions, KTabs, KChecks
+	Image    *Image   // KImage
 }
 
 func (p Prop) equal(o Prop) bool {
 	return p.Index == o.Index && p.Dyn.equal(o.Dyn) && p.Text == o.Text &&
 		p.Children.equal(o.Children) && p.Action.equal(o.Action) &&
-		slices.EqualFunc(p.Pairs, o.Pairs, Pair.equal)
+		slices.EqualFunc(p.Pairs, o.Pairs, Pair.equal) && p.Image.equal(o.Image)
 }
 
 // Component is one entry of A2UI's flat list of components [A2UI].
@@ -418,8 +421,9 @@ func (s *Surface) Apply(m *Message) (*Surface, error) {
 // named as a child at most once in all the children lists and child
 // properties, and has at most one parent, and root has none; there is no
 // cycle; no chain from a component to a child is longer than
-// tlv.MaxDepth levels; and the components hold at most MaxCalls calls
-// (§3.4 of docs/plans/base-catalog-and-themes.md). A surface with no component is valid: A2UI lets an owner send them
+// tlv.MaxDepth levels; the components hold at most MaxCalls calls
+// (§3.4 of docs/plans/base-catalog-and-themes.md); and at most MaxImages
+// pictures of MaxSurfaceImageBytes together (§3.5 of the same plan). A surface with no component is valid: A2UI lets an owner send them
 // later [A2UI], and it draws nothing until then.
 //
 // The strict tree is Dan's decision of 2026-12-12 (ui.md §5.3 step 3):
@@ -430,6 +434,9 @@ func (s *Surface) Apply(m *Message) (*Surface, error) {
 func (s *Surface) checkTree() error {
 	if len(s.Components) > MaxComponents {
 		return fmt.Errorf("%w: %d components", errModel, len(s.Components))
+	}
+	if err := s.checkImages(); err != nil {
+		return err
 	}
 	if len(s.Components) == 0 {
 		return nil
