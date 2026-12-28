@@ -87,6 +87,12 @@ func New(cols, rows int, opts Options) (Emulator, error) {
 				return
 			}
 			if m, ok := applyTermprops(e.marks, data); ok {
+				if m.remote != e.marks.remote {
+					// A nested client came or went, so the directory
+					// that the shell before it wrote names another
+					// host: it goes (§4.7) [D: Dan, 2026-12-28].
+					e.cwd = ""
+				}
 				e.marks = m
 			}
 		},
@@ -400,7 +406,7 @@ func (e *tuios) fill(g *screen.Grid) {
 		Shape:   e.cursorShape(shape, steady),
 	}
 	g.Title = screen.SanitizeTitle(e.t.Titles().Title)
-	g.Container, g.FarRemote, g.Cwd = e.marks.container, e.marks.remote, e.cwd
+	g.Container, g.FarRemote, g.FarRoot, g.Cwd = e.marks.container, e.marks.remote, e.marks.root, e.cwd
 	g.Status = e.status
 	g.Modes = e.modes()
 	g.Bell = e.bell

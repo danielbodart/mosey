@@ -539,7 +539,8 @@ width, `Style`), `Cursor`, `Title`, `Container` and `Cwd` (OSC 666's
 container mark and OSC 7's directory, `screen.md` §4.6, §4.7), `Root`
 (the far keyboard runs as root, measured by the spawner and never from
 output, `screen.md` §4.8), `FarRemote` (a nested mosey client's remote
-mark, `screen.md` §4.6, §8.8), `Home` (the far keyboard's home, measured
+mark, `screen.md` §4.6, §8.8), `FarRoot` (a nested mosey client's root
+mark, a claim that can only add red, `screen.md` §4.6, §8.8), `Home` (the far keyboard's home, measured
 by the spawner, `screen.md` §4.9), `Host` (the server's host name,
 measured by proto and mandatory in a client's first screen, `screen.md`
 §4.10), `Status` (program status records from OSC 7501, `screen.md`

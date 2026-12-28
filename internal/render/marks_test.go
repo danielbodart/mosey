@@ -229,3 +229,85 @@ func TestAFarRemoteMarkNeverHidesRoot(t *testing.T) {
 		t.Fatalf("an invalid far mark wrote %q", s)
 	}
 }
+
+// A nested client's root claim marks the tab root, as the measured Root
+// does: a claim can only add red (screen.md §8.8) [D: Dan, 2026-12-28].
+// A measured Root stays when the claim goes.
+func TestANestedRootClaimMarksTheTabRootAndNeverClearsMeasuredRoot(t *testing.T) {
+	var out bytes.Buffer
+	r := render.New(&out, allCaps)
+	r.Resize(10, 3)
+	_ = r.Enter()
+	g := screen.NewGrid(10, 3)
+	_ = r.Render(g)
+	written(&out)
+	claim := g.Clone()
+	claim.FarRoot = true
+	_ = r.Render(claim)
+	if s := written(&out); s != rootSet {
+		t.Fatalf("the claim: %q, want %q", s, rootSet)
+	}
+	both := claim.Clone()
+	both.Root = true
+	_ = r.Render(both)
+	measured := both.Clone()
+	measured.FarRoot = false
+	_ = r.Render(measured)
+	if s := written(&out); s != "" {
+		t.Fatalf("the claim went under a measured root: %q", s)
+	}
+	_ = r.Render(g)
+	if s := written(&out); s != rootUnset {
+		t.Fatalf("both gone: %q, want %q", s, rootUnset)
+	}
+}
+
+// The first frame writes the title even when it is empty, so a far
+// empty title replaces the one the terminal had: in a nested client, the
+// outer session's title is the local shell's until then
+// (screen.md §8.4 item 4) [D: Dan, 2026-12-28].
+func TestTheFirstFrameWritesAnEmptyTitle(t *testing.T) {
+	var out bytes.Buffer
+	r := render.New(&out, allCaps)
+	r.Resize(10, 3)
+	_ = r.Enter()
+	g := screen.NewGrid(10, 3)
+	_ = r.Render(g)
+	if !bytes.Contains(out.Bytes(), []byte("\x1b]2;\x1b\\")) {
+		t.Fatalf("the first frame wrote no empty title: %q", out.String())
+	}
+	out.Reset()
+	next := g.Clone()
+	next.Cursor.X = 1
+	_ = r.Render(next)
+	if bytes.Contains(out.Bytes(), []byte("\x1b]2;")) {
+		t.Fatalf("a second frame wrote the title again: %q", out.String())
+	}
+	_ = r.Leave()
+	_ = r.Enter()
+	out.Reset()
+	_ = r.Render(g)
+	if !bytes.Contains(out.Bytes(), []byte("\x1b]2;\x1b\\")) {
+		t.Fatalf("after a reattach the title was not written: %q", out.String())
+	}
+}
+
+// When the remote mark changes, the directory is written again after it:
+// the emulator of an outer mosey session drops its directory on that
+// change (screen.md §4.6, §4.7).
+func TestTheDirectoryIsWrittenAgainAfterTheRemoteMarkChanges(t *testing.T) {
+	var out bytes.Buffer
+	r := render.New(&out, allCaps)
+	r.Resize(10, 3)
+	_ = r.Enter()
+	g := screen.NewGrid(10, 3)
+	g.Cwd = "file://server/srv"
+	_ = r.Render(g)
+	written(&out)
+	far := g.Clone()
+	far.FarRemote = "inner"
+	_ = r.Render(far)
+	if s, want := written(&out), "\x1b]666;vte.ext.mosey.remote=inner\x1b\\\x1b]7;file://server/srv\x1b\\"; s != want {
+		t.Fatalf("after the change: %q, want %q", s, want)
+	}
+}

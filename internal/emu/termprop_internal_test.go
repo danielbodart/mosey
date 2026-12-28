@@ -21,10 +21,11 @@ func FuzzTermprops(f *testing.F) {
 		"666;vte.ext.mosey.remote=dan-desktop", "666;vte.ext.mosey.", "666;vte.ext.mosey.remote",
 		"666;vte.ext.mosey.root=1;vte.ext.mosey.remote=a\\sb", "666;vte.ext.mosey.remote=a\\nb",
 		"666;vte.ext.mosey.remote=\u202e", "666;vte.ext.mosey.;vte.container.name=box",
+		"666;vte.ext.mosey.root=TRUE", "666;vte.ext.mosey.root=0;vte.ext.mosey.remote=x", "666;vte.ext.mosey.root=yes",
 	} {
 		f.Add([]byte(s))
 	}
-	start := []termprops{{}, {container: screen.Container{Name: "box", Runtime: "flong", UID: "1000"}, remote: "blade"}}
+	start := []termprops{{}, {container: screen.Container{Name: "box", Runtime: "flong", UID: "1000"}, remote: "blade", root: true}}
 	f.Fuzz(func(t *testing.T, body []byte) {
 		for _, cur := range start {
 			c, ok := applyTermprops(cur, body)
@@ -33,6 +34,9 @@ func FuzzTermprops(f *testing.F) {
 			}
 			if !screen.ValidContainer(c.container) || !screen.ValidContainerValue(c.remote) {
 				t.Fatalf("an invalid mark: %+v", c)
+			}
+			if c.root && !cur.root && !strings.Contains(strings.ToLower(string(body)), "vte.ext.mosey.root=") {
+				t.Fatalf("a root claim with no root item in the body %q", body)
 			}
 			old := []string{cur.container.Name, cur.container.Runtime, cur.container.UID, cur.remote}
 			for _, v := range []string{c.container.Name, c.container.Runtime, c.container.UID, c.remote} {

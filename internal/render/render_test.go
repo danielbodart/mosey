@@ -110,9 +110,11 @@ func shown(g *screen.Grid) *screen.Grid {
 	}
 	w.Modes.KittyKeyboard = 0
 	w.EchoOff, w.EchoAck, w.EchoApplied, w.InputConsumed, w.Rebuilt = false, 0, 0, 0, screen.Rebuilt{}
-	// Root is a mark on the tab (§8.8), which a terminal's grid has no
-	// field for. Home and Host are not written to the terminal at all
-	// (screen.md §4.9, §4.10).
+	// Root is a mark on the tab (§8.8): an emulator under the renderer
+	// reads it back as a claim, FarRoot, with the nested root claim.
+	// Home and Host are not written to the terminal at all (screen.md
+	// §4.9, §4.10).
+	w.FarRoot = w.Root || w.FarRoot
 	w.Root, w.Home, w.Host = false, "", ""
 	return w
 }

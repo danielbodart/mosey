@@ -53,9 +53,9 @@ func startMarkedSession(t *testing.T, remote string) (*simSession, *server.Sessi
 
 // The tab's marks end to end over a lossy network (screen.md §8.8): the
 // remote mark is the client's own, set on the first frame; root follows
-// the server's measurement; a far-side program printing mosey's
-// termprops, or a container mark, neither sets nor hides root; and the
-// client's exit unsets both.
+// the server's measurement or a printed claim; a far-side program
+// printing mosey's termprops, or a container mark, never hides a
+// measured root; and the client's exit unsets both.
 func TestTheTabIsMarkedRemoteAndRootOnlyFromWhatMoseyKnows(t *testing.T) {
 	skipUntilBuilt(t, allPackages...)
 	synctest.Test(t, func(t *testing.T) {
@@ -69,12 +69,14 @@ func TestTheTabIsMarkedRemoteAndRootOnlyFromWhatMoseyKnows(t *testing.T) {
 			s.prog.print(b)
 			s.prog.mu.Unlock()
 		}
-		// A program printing the root mark does not make the tab red.
+		// A program printing the root mark is a claim: it can only add
+		// red, and its own clear takes the red away again
+		// [D: Dan, 2026-12-28].
 		say("\x1b]666;vte.ext.mosey.root=1\x1b\\forged$ ")
-		s.wait("the forged prompt", func() bool { return bytes.Contains(s.user.bytes(), []byte("forged$")) })
-		if bytes.Contains(s.user.bytes(), []byte(markRoot)) {
-			t.Fatal("a printed root mark reached the user's terminal")
-		}
+		s.wait("the claimed root mark", func() bool { return bytes.Contains(s.user.bytes(), []byte(markRoot)) })
+		claimed := len(s.user.bytes())
+		say("\x1b]666;vte.ext.mosey.root\x1b\\cleared$ ")
+		s.wait("the claim cleared", func() bool { return bytes.Contains(s.user.bytes()[claimed:], []byte(unmarkRoot)) })
 		// sudo: the spawner measures root, and the tab goes red.
 		sess.SetRoot(true)
 		s.wait("the root mark", func() bool { return bytes.Contains(s.user.bytes(), []byte(markRoot)) })
@@ -106,8 +108,9 @@ func TestTheTabIsMarkedRemoteAndRootOnlyFromWhatMoseyKnows(t *testing.T) {
 // In a local session, a mosey client nested in it writes its remote mark,
 // and the far side carries it to the tab (screen.md §4.6, §8.8): the tab
 // turns remote with the nested client's host, back to local when the
-// nested client writes its clear, and a root mark printed beside it still
-// changes nothing.
+// nested client writes its clear. A root mark printed beside it is a
+// claim, so it reaches the tab too, and the clear unsets it
+// [D: Dan, 2026-12-28].
 func TestANestedMoseysRemoteMarkReachesTheTabOverALossyNetwork(t *testing.T) {
 	skipUntilBuilt(t, allPackages...)
 	synctest.Test(t, func(t *testing.T) {
@@ -120,14 +123,16 @@ func TestANestedMoseysRemoteMarkReachesTheTabOverALossyNetwork(t *testing.T) {
 		}
 		nested := "\x1b]666;vte.ext.mosey.remote=dan-desktop\x1b\\"
 		say(nested + "\x1b]666;vte.ext.mosey.root=1\x1b\\inner$ ")
-		s.wait("the nested client's mark", func() bool { return bytes.Contains(s.user.bytes(), []byte(nested)) })
-		if bytes.Contains(s.user.bytes(), []byte(markRoot)) {
-			t.Fatal("a printed root mark reached the user's terminal")
-		}
+		s.wait("the nested client's marks", func() bool {
+			return bytes.Contains(s.user.bytes(), []byte(nested)) && bytes.Contains(s.user.bytes(), []byte(markRoot))
+		})
 		in := len(s.user.bytes())
 		say(unmarkMosey + "outer$ ")
 		unset := []byte("\x1b]666;vte.ext.mosey.remote\x1b\\")
-		s.wait("the mark unset", func() bool { return bytes.Contains(s.user.bytes()[in:], unset) })
+		unsetRoot := []byte("\x1b]666;vte.ext.mosey.root\x1b\\")
+		s.wait("the marks unset", func() bool {
+			return bytes.Contains(s.user.bytes()[in:], unset) && bytes.Contains(s.user.bytes()[in:], unsetRoot)
+		})
 		s.exit()
 		if after := s.user.bytes()[in:]; bytes.Contains(after, []byte(unmarkMosey)) {
 			t.Fatalf("the client cleared a mark it no longer showed: %q", after)

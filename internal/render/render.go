@@ -59,6 +59,11 @@ type Renderer struct {
 	pen   string // the SGR parameters in force, "" for unknown
 	link  string // the OSC 8 link open, if any
 	title string
+	// titled says that title is on the terminal: the first frame after
+	// Enter writes the title even when it is empty, so a far empty title
+	// replaces the title that the terminal had (§8.4 item 4)
+	// [D: Dan, 2026-12-28].
+	titled bool
 	// mark is the container mark last written to the terminal, the far
 	// side's: the client never writes a container mark of its own
 	// (docs/spec/screen.md §8.4). cwd is the directory last written.
@@ -227,6 +232,9 @@ func (r *Renderer) Leave() error {
 		r.bottom(rows)
 	}
 	r.csi("23;2t")
+	// The pop gave the terminal its own title back, so a later Enter
+	// writes the title again.
+	r.titled = false
 	// A detach or exit must not leave the terminal labelled as the remote
 	// container. What mark it had before cannot be read, so none is
 	// restored. No OSC 7 is written: there is no form that unsets the
@@ -644,8 +652,8 @@ func (r *Renderer) color(b []byte, c screen.Color, bg bool) []byte {
 
 // state writes the title, clipboard, bell and modes (§8.4 items 4 to 7).
 func (r *Renderer) state(g *screen.Grid) {
-	if g.Title != r.title {
-		r.title = g.Title
+	if g.Title != r.title || !r.titled {
+		r.title, r.titled = g.Title, true
 		if screen.ValidTitle(g.Title) {
 			r.buf = append(r.buf, "\x1b]2;"...)
 			for _, ch := range g.Title {
@@ -659,7 +667,9 @@ func (r *Renderer) state(g *screen.Grid) {
 		}
 	}
 	r.container(g.Container)
-	r.marks(g.Root, g.FarRemote)
+	// A nested client's root mark is a claim, so it can only add red
+	// (§8.8) [D: Dan, 2026-12-28].
+	r.marks(g.Root || g.FarRoot, g.FarRemote)
 	if g.Cwd != r.cwd {
 		r.cwd = g.Cwd
 		if g.Cwd != "" && screen.ValidCwd(g.Cwd) {
@@ -754,7 +764,8 @@ const (
 // marks writes mosey's own marks that changed (§8.4 item 6): remote, from
 // SetRemote, or else from far, the remote mark a mosey client nested in
 // the session set; and root, from the grid's Root, which only the
-// server's measurement sets (§4.8). They are facts; the terminal shows one
+// server's measurement sets (§4.8), or from FarRoot, a nested client's
+// root claim, which can only add red. They are facts; the terminal shows one
 // state from them and its own, root first (§8.8). A forged far mark can
 // make a local tab purple and no more: it cannot unset root.
 func (r *Renderer) marks(root bool, far string) {
@@ -770,6 +781,10 @@ func (r *Renderer) marks(root bool, far string) {
 		}
 		r.buf = append(r.buf, "\x1b\\"...)
 		r.shownRemote = remote
+		// An emulator under this one, as mosey's own (§4.6), drops its
+		// directory when the remote mark changes, so the directory is
+		// written again after it.
+		r.cwd = ""
 	}
 	if root != r.shownRoot {
 		if root {

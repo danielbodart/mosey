@@ -62,6 +62,7 @@ const (
 	opHome      = 0xe9
 	opHost      = 0xea
 	opStatus    = 0xeb
+	opFarRoot   = 0xec
 	// The history ops of phase 3 (§2.5, §5.6).
 	opHist  = 0x60
 	opHLine = 0x61
@@ -124,6 +125,7 @@ const (
 	onceHome
 	onceHost
 	onceStatus
+	onceFarRoot
 )
 
 // Apply turns g into the grid a Diff was made towards. The diff is hostile:
@@ -171,7 +173,7 @@ type decoder struct {
 	hasLast   bool
 	links     []string
 	linkBytes int
-	once      uint16
+	once      uint32
 	written   int
 	budget    int
 	// skipped counts the property ops this decoder did not know and
@@ -378,7 +380,7 @@ func (d *decoder) property(code byte) error {
 // the most its body can be, tail included, and the reader of its fields.
 type propertyOp struct {
 	name string
-	once uint16
+	once uint32
 	max  int
 	read func(*decoder) error
 }
@@ -399,6 +401,7 @@ var properties = map[byte]propertyOp{
 	opHome:      {"HOME", onceHome, MaxProperty, (*decoder).home},
 	opHost:      {"HOST", onceHost, MaxProperty, (*decoder).host},
 	opStatus:    {"STATUS", onceStatus, MaxStatus, (*decoder).status},
+	opFarRoot:   {"FARROOT", onceFarRoot, MaxProperty, (*decoder).farRoot},
 }
 
 func (d *decoder) bell() error {
@@ -473,6 +476,20 @@ func (d *decoder) farRemote() error {
 		return d.fail("FARREMOTE outside the allow-list")
 	}
 	d.out.FarRemote = s
+	return nil
+}
+
+// farRoot is FARROOT: the far side's root mark, one byte, 0 or 1, and
+// nothing else (§4.6, §5.6).
+func (d *decoder) farRoot() error {
+	b, err := d.byte1("FARROOT")
+	if err != nil {
+		return err
+	}
+	if b > 1 {
+		return d.fail("FARROOT %#02x, not 0 or 1", b)
+	}
+	d.out.FarRoot = b == 1
 	return nil
 }
 
@@ -664,7 +681,7 @@ func (d *decoder) str(what string, min, max int) (string, error) {
 	return s, nil
 }
 
-func (d *decoder) onceOnly(bit uint16, what string) error {
+func (d *decoder) onceOnly(bit uint32, what string) error {
 	if d.once&bit != 0 {
 		return d.fail("a second %s", what)
 	}

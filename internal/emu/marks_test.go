@@ -7,32 +7,81 @@ import (
 	"github.com/danielbodart/mosey/internal/screen"
 )
 
-// A far-side program that prints mosey's root mark, to colour the tab or
-// to hide root, changes nothing the client would act on: the grid's Root
-// stays false, no mark appears, and what the screen shows is untouched
-// (screen.md §4.6, §8.8). Root is only ever measured (§4.8).
-func TestAPrintedRootMarkStillChangesNothing(t *testing.T) {
-	for _, w := range []string{
-		"\x1b]666;vte.ext.mosey.root=1\x1b\\",
-		"\x1b]666;vte.ext.mosey.root=true\a",
-		"\x1b]666;vte.ext.mosey.root\x1b\\",
-		"\x1b]666;vte.ext.mosey.\x1b\\",
+// A far-side program that prints mosey's root mark sets only the claim
+// FarRoot: the grid's measured Root stays false, and what the screen
+// shows is untouched. A claim can only add red, so a printed clear
+// cannot hide a measured root (screen.md §4.6, §8.8)
+// [D: Dan, 2026-12-28].
+func TestAPrintedRootMarkIsOnlyAClaim(t *testing.T) {
+	for w, claim := range map[string]bool{
+		"\x1b]666;vte.ext.mosey.root=1\x1b\\":    true,
+		"\x1b]666;vte.ext.mosey.root=TRUE\x1b\\": true,
+		"\x1b]666;vte.ext.mosey.root=0\x1b\\":    false,
+		"\x1b]666;vte.ext.mosey.root\x1b\\":      false,
+		"\x1b]666;vte.ext.mosey.\x1b\\":          false,
 	} {
 		e := newEmu(t, 80, 24)
 		before := snapshot(t, e)
 		e.Write([]byte(w))
 		g := snapshot(t, e)
-		if g.Root || g.Container.Set() || g.FarRemote != "" || !g.Equal(before) {
-			t.Errorf("%q: Root %v, container %+v, far remote %q, grid changed %v", w, g.Root, g.Container, g.FarRemote, !g.Equal(before))
+		if g.Root || g.FarRoot != claim || g.Container.Set() || g.FarRemote != "" {
+			t.Errorf("%q: Root %v, FarRoot %v, container %+v, far remote %q", w, g.Root, g.FarRoot, g.Container, g.FarRemote)
+		}
+		g.FarRoot = false
+		if !g.Equal(before) {
+			t.Errorf("%q: the screen changed", w)
 		}
 	}
-	// Beside a container mark and a remote mark, both are carried and
-	// root is not.
+	// Beside a container mark and a remote mark, all three are carried,
+	// and Root is still not set.
 	e := newEmu(t, 80, 24)
 	e.Write([]byte("\x1b]666;vte.ext.mosey.root=1;vte.container.name=box;vte.ext.mosey.remote=blade\x1b\\"))
 	g := snapshot(t, e)
-	if g.Root || g.Container != (screen.Container{Name: "box"}) || g.FarRemote != "blade" {
-		t.Fatalf("beside other marks: Root %v, container %+v, far remote %q", g.Root, g.Container, g.FarRemote)
+	if g.Root || !g.FarRoot || g.Container != (screen.Container{Name: "box"}) || g.FarRemote != "blade" {
+		t.Fatalf("beside other marks: Root %v, FarRoot %v, container %+v, far remote %q", g.Root, g.FarRoot, g.Container, g.FarRemote)
+	}
+	// A value that is not a VTE bool refuses the whole sequence.
+	e.Write([]byte("\x1b]666;vte.ext.mosey.remote=other;vte.ext.mosey.root=yes\x1b\\"))
+	if g := snapshot(t, e); !g.FarRoot || g.FarRemote != "blade" {
+		t.Fatalf("a bad bool changed the marks: FarRoot %v, far remote %q", g.FarRoot, g.FarRemote)
+	}
+	// The nested client's Leave clears the claim.
+	e.Write([]byte("\x1b]666;vte.ext.mosey.\x1b\\"))
+	if g := snapshot(t, e); g.FarRoot || g.FarRemote != "" {
+		t.Fatalf("after Leave: FarRoot %v, far remote %q", g.FarRoot, g.FarRemote)
+	}
+}
+
+// The directory that the local shell wrote names this machine. When a
+// nested client marks the session remote, that directory goes, so no
+// window shows this machine's directory for the other host; the same
+// when the nested client leaves (screen.md §4.7) [D: Dan, 2026-12-28].
+func TestARemoteMarkChangeClearsTheDirectory(t *testing.T) {
+	e := newEmu(t, 80, 24)
+	e.Write([]byte("\x1b]7;file://dan-desktop/home/dan\x1b\\"))
+	if g := snapshot(t, e); g.Cwd != "file://dan-desktop/home/dan" {
+		t.Fatalf("the shell's directory: %q", g.Cwd)
+	}
+	e.Write([]byte("\x1b]666;vte.ext.mosey.remote=server\x1b\\"))
+	if g := snapshot(t, e); g.Cwd != "" || g.FarRemote != "server" {
+		t.Fatalf("after the nested mark: cwd %q, far remote %q", g.Cwd, g.FarRemote)
+	}
+	// The nested client writes the far directory after its mark.
+	e.Write([]byte("\x1b]7;file://server/srv\x1b\\"))
+	// The same mark again is no change, and keeps the far directory.
+	e.Write([]byte("\x1b]666;vte.ext.mosey.remote=server\x1b\\"))
+	if g := snapshot(t, e); g.Cwd != "file://server/srv" {
+		t.Fatalf("the far directory: %q", g.Cwd)
+	}
+	e.Write([]byte("\x1b]666;vte.ext.mosey.\x1b\\"))
+	if g := snapshot(t, e); g.Cwd != "" || g.FarRemote != "" {
+		t.Fatalf("after Leave: cwd %q, far remote %q", g.Cwd, g.FarRemote)
+	}
+	// A container mark alone does not change the remote mark, and keeps
+	// the directory.
+	e.Write([]byte("\x1b]7;file://dan-desktop/home/dan\x1b\\" + flongMark))
+	if g := snapshot(t, e); g.Cwd != "file://dan-desktop/home/dan" {
+		t.Fatalf("beside a container mark: %q", g.Cwd)
 	}
 }
 
