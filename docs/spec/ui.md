@@ -2933,6 +2933,8 @@ values that it cites.
 | `MaxPattern` | 256 B: one `regex` pattern | ui | [choice] §7 |
 | `markdown.MaxInput` | 8192 B: the longest `Text` whose marks the client reads | client | [derived: `MaxLongText`, the longest string of a surface] §7 |
 | `markdown.MaxRuns` | 256 runs in one `Text` | client | [choice: each run is a label in each frame] §7 |
+| `MaxSVGPath` | 2048 B and 512 segments: one `svgPath` (`svgpath.MaxBytes`, `svgpath.MaxSegments`); an arc counts as the curves that it becomes, at most 4 | ui, client | [choice: B11 and §7 of `docs/plans/base-catalog-and-themes.md`; the longest built-in icon is 474 B] §7 |
+| `svgpath.MaxCoord` | 65,536: the largest absolute value of a number and of a point of an `svgPath` | ui, client | [choice: far beyond the 24 by 24 box of an `svgPath` and the 960 by 960 box of the built-in icons, and well inside a float32] §7 |
 | `MaxHops` | 8 | ui | [choice: G21 allows one jump host; 8 leaves room for claims] |
 | `MaxHopName` | 255 B | ui | [derived: the largest host name that `server.md` §2.11 allows] §8 |
 | `MaxUIConns` | 32 | proto | [choice] §5.1. A bound open to discussion, not a hard limit; origins have at most half |
