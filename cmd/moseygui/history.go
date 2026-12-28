@@ -11,6 +11,7 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 
+	"github.com/danielbodart/mosey/internal/gui/driver"
 	"github.com/danielbodart/mosey/internal/gui/links"
 	"github.com/danielbodart/mosey/internal/gui/scrollback"
 	"github.com/danielbodart/mosey/internal/gui/selection"
@@ -112,6 +113,23 @@ func (w *window) snapshot() view {
 	}
 	w.hoverLink(&v)
 	return v
+}
+
+// terminalScreen is the rows that v drew, for the accessibility bridge:
+// the text of the terminal (accessibility.md §4). A marker row has the
+// words that the frame draws for it.
+func (v view) terminalScreen() *driver.TerminalScreen {
+	s := &driver.TerminalScreen{Rows: make([][]screen.Cell, len(v.rows)), Top: v.top, CursorY: -1}
+	for y, r := range v.rows {
+		s.Rows[y] = r.Cells
+		if r.Missed > 0 {
+			s.Rows[y] = markerCells(r.Missed)
+		}
+	}
+	if v.g != nil {
+		s.CursorX, s.CursorY = v.g.Cursor.X, v.g.Cursor.Y+v.offset
+	}
+	return s
 }
 
 // source is the history and the newest screen, for the selection. The

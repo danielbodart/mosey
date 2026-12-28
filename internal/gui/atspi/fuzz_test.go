@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/danielbodart/mosey/internal/gui/driver"
+	"github.com/danielbodart/mosey/internal/screen"
 )
 
 var fuzzIfaces = []string{IfaceAccessible, IfaceApplication, IfaceComponent, IfaceAction, IfaceText, IfaceProperties, IfaceCache}
@@ -215,4 +216,108 @@ func check(t *testing.T, m *Model, events []Event) {
 			t.Fatalf("event %+v", e)
 		}
 	}
+}
+
+// fuzzScreen is a screen made from data: each byte adds a cell of some
+// kind to the row, or starts the next row. A small alphabet makes two
+// screens share their starts and ends often.
+func fuzzScreen(data []byte, cx, cy uint8, top uint64) *driver.TerminalScreen {
+	s := &driver.TerminalScreen{CursorX: int(cx % (termCols + 2)), CursorY: int(cy%8) - 1, Top: top}
+	row := []screen.Cell{}
+	flush := func() {
+		for len(row) < termCols {
+			row = append(row, screen.Cell{Width: 1})
+		}
+		s.Rows = append(s.Rows, row)
+		row = []screen.Cell{}
+	}
+	for i, b := range data {
+		if i > 256 || len(s.Rows) >= 8 {
+			break
+		}
+		var c []screen.Cell
+		switch b % 8 {
+		case 0:
+			flush()
+			continue
+		case 1:
+			c = []screen.Cell{{Width: 1}}
+		case 2:
+			c = []screen.Cell{{Text: string(rune('a' + b>>3%3)), Width: 1}}
+		case 3:
+			c = []screen.Cell{{Text: "漢", Width: 2}, {}}
+		case 4:
+			c = []screen.Cell{{Text: " ", Width: 1}}
+		case 5:
+			c = []screen.Cell{{Text: "e\u0301", Width: 1}}
+		case 6:
+			// No screen holds a control; the text must hold its lines
+			// even so.
+			c = []screen.Cell{{Text: "\n\x00\xff", Width: 1}}
+		default:
+			c = []screen.Cell{{Text: "x", Width: 1}}
+		}
+		if len(row)+len(c) > termCols {
+			flush()
+		}
+		row = append(row, c...)
+	}
+	if len(row) > 0 || len(s.Rows) == 0 {
+		flush()
+	}
+	return s
+}
+
+// FuzzTerminalText shows the terminal any screen, then any other. The
+// events of the change are at most one delete and then one insert, and a
+// reader that does them on the first text has exactly the second; the
+// caret moves with an event only when it changes. A Text call with any
+// offset or point gives a place in the text, or none.
+func FuzzTerminalText(f *testing.F) {
+	f.Add([]byte{2, 2, 0, 7, 4}, []byte{2, 2, 0, 7, 4, 2}, uint8(2), uint8(2), uint8(0), uint8(1), int32(3), int32(40))
+	f.Add([]byte{2, 0, 10, 0, 18, 0, 7}, []byte{18, 0, 7, 0, 3, 5}, uint8(1), uint8(4), uint8(2), uint8(4), int32(-1), int32(1<<30))
+	f.Add([]byte{3, 3, 6, 0, 0, 1, 1}, []byte{}, uint8(9), uint8(0), uint8(200), uint8(7), int32(5), int32(31))
+	f.Fuzz(func(t *testing.T, a, b []byte, cx, cy, shift, cy2 uint8, off, y int32) {
+		m := New("moseygui", "1")
+		m.SetWindow(termWindow(fuzzScreen(a, cx, cy, 100)))
+		p := find(t, m, RoleTerminal, "Terminal on blade")
+		before := []rune(textOf(t, m, p))
+		caret := get(t, m, p, IfaceText, "CaretOffset").(int32)
+		es := textEventsOf(m.SetWindow(termWindow(fuzzScreen(b, cy2, cy2, 100+uint64(shift)))), p)
+		now := textOf(t, m, p)
+		if got := replay(t, before, es); got != now {
+			t.Fatalf("the events %+v take %q to %q, not %q", es, string(before), got, now)
+		}
+		count := get(t, m, p, IfaceText, "CharacterCount").(int32)
+		newCaret := get(t, m, p, IfaceText, "CaretOffset").(int32)
+		if newCaret < 0 || newCaret > count {
+			t.Fatalf("caret %d of %d", newCaret, count)
+		}
+		var moved []Event
+		for i, e := range es {
+			if e.Member == "TextCaretMoved" {
+				if i != len(es)-1 {
+					t.Fatalf("the caret moved before the text changed: %+v", es)
+				}
+				moved = append(moved, e)
+			}
+		}
+		if (newCaret != caret) != (len(moved) == 1) || (len(moved) == 1 && moved[0].Detail1 != newCaret) {
+			t.Fatalf("caret %d to %d with %+v", caret, newCaret, moved)
+		}
+		for _, x := range []int32{off, y, 0, 10, 13} {
+			r := call(t, m, p, IfaceText, "GetOffsetAtPoint", x, y, CoordWindow).Body[0].(int32)
+			if r < -1 || r > count {
+				t.Fatalf("(%d, %d) is offset %d of %d", x, y, r, count)
+			}
+		}
+		call(t, m, p, IfaceText, "GetCharacterExtents", off, CoordParent)
+		call(t, m, p, IfaceText, "GetRangeExtents", off, y, CoordScreen)
+		for _, bt := range []uint32{BoundaryChar, BoundaryWordStart, BoundaryLineStart} {
+			b := call(t, m, p, IfaceText, "GetTextAtOffset", off, bt).Body
+			if s, e := b[1].(int32), b[2].(int32); s < 0 || e < s || e > count {
+				t.Fatalf("piece %v of %d", b, count)
+			}
+		}
+	})
 }

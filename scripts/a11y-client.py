@@ -8,6 +8,10 @@ usage: python3 -I a11y-client.py tree
        python3 -I a11y-client.py press ROLE NAME-PREFIX
        python3 -I a11y-client.py text ROLE NAME-PREFIX
        python3 -I a11y-client.py describe ROLE NAME-PREFIX
+       python3 -I a11y-client.py caret ROLE NAME-PREFIX
+       python3 -I a11y-client.py before-caret ROLE NAME-PREFIX
+       python3 -I a11y-client.py focused
+       python3 -I a11y-client.py listen FILE
 
   tree   prints each object of each application moseygui, one a line:
          the depth as spaces, the role, the name in quotes, the states,
@@ -17,6 +21,15 @@ usage: python3 -I a11y-client.py tree
   text   prints the text of that object.
   describe
          prints the description of that object.
+  caret  prints the caret offset of that object's text.
+  before-caret
+         prints the text of that object's caret line, up to the caret.
+  focused
+         prints the role and the name of the object with the focused
+         state, as Orca's locus of focus.
+  listen writes each text-changed and text-caret-moved event of
+         moseygui to FILE, one a line, until it is stopped: the type,
+         the two numbers and the data. It writes "listening" first.
 
 It ends with 1 when moseygui or the object is not there.
 """
@@ -77,6 +90,31 @@ def find(role, prefix):
     sys.exit("a11y-client: no %s named %r..." % (role, prefix))
 
 
+def focused():
+    for obj, _ in walk_all():
+        if obj.getState().contains(pyatspi.STATE_FOCUSED):
+            return "%s %r" % (obj.getRoleName(), obj.name)
+    sys.exit("a11y-client: no object has the focus")
+
+
+def listen(path):
+    out = open(path, "w", buffering=1)
+
+    def on_event(e):
+        try:
+            app = e.source.getApplication()
+        except Exception:
+            return
+        if app is None or app.name != "moseygui":
+            return
+        out.write("%s %d %d %r\n" % (e.type, e.detail1, e.detail2, e.any_data))
+
+    pyatspi.Registry.registerEventListener(
+        on_event, "object:text-changed", "object:text-caret-moved")
+    out.write("listening\n")
+    pyatspi.Registry.start()
+
+
 def main(args):
     if args[:1] == ["tree"]:
         for obj, depth in walk_all():
@@ -87,6 +125,17 @@ def main(args):
         print(text_of(find(args[1], args[2])))
     elif len(args) == 3 and args[0] == "describe":
         print(find(args[1], args[2]).description)
+    elif len(args) == 3 and args[0] == "caret":
+        print(find(args[1], args[2]).queryText().caretOffset)
+    elif len(args) == 3 and args[0] == "before-caret":
+        t = find(args[1], args[2]).queryText()
+        off = t.caretOffset
+        text = t.getText(0, -1)
+        print(text[text.rfind("\n", 0, off) + 1:off])
+    elif args == ["focused"]:
+        print(focused())
+    elif len(args) == 2 and args[0] == "listen":
+        listen(args[1])
     else:
         sys.exit(__doc__)
 

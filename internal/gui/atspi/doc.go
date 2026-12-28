@@ -21,6 +21,11 @@
 // window: it goes through the same handler as a click, as the driver's
 // does.
 //
+// The terminal's text is the rows that the window draws, as VTE gives
+// it, local-echo predictions included [D: Dan, 2026-12-28]; under echo
+// off nothing is predicted, so a typed password never reaches it
+// (terminal.go).
+//
 // An obscured TextField's text is one dot for each character. The model
 // makes the dots itself from the tree's value, which is dots already, so
 // no change elsewhere can put a secret on the bus.

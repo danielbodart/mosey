@@ -5,8 +5,9 @@
 # hosts list through libatspi, the library of Orca (pyatspi,
 # scripts/a11y-client.py). It checks the tree, the frame's facts as
 # text, and a press of the localhost row through Action.DoAction, which
-# opens the sessions list as a click does. It saves the tree as
-# OUT/a11y-tree.txt.
+# opens the sessions list as a click does. In a local session it checks
+# the terminal's name, its text, its text and caret events, and that it
+# has the focus. It saves the tree as OUT/a11y-tree.txt.
 #
 # usage: scripts/gui-a11y.sh [BIN [OUT]]
 #   BIN: the directory with moseygui and the static mosey. Default:
@@ -35,9 +36,9 @@ dbus=$(nixout dbus) atspi=$(nixout at-spi2-core) gi=$(nixout gobject-introspecti
 log="$out/moseygui.log"
 busdir="$HARNESS_DIR/a11y"
 mkdir -p "$busdir"
-buspid="" regpid="" gui="" recpid="" listgui="" listrec=""
+buspid="" regpid="" gui="" recpid="" listgui="" listrec="" listener=""
 stop() {
-  for p in "$gui" "$recpid" "$listgui" "$listrec" "$regpid" "$buspid"; do
+  for p in "$gui" "$recpid" "$listgui" "$listrec" "$listener" "$regpid" "$buspid"; do
     [ -z "$p" ] || kill "$p" 2>/dev/null || true
   done
 }
@@ -162,6 +163,27 @@ typeline() {
   [ -z "$1" ] || "$bin/moseygui" -driver -pid "$gui" type "$1" || fail "the driver did not type"
   "$bin/moseygui" -driver -pid "$gui" key Enter || fail "the driver did not press Enter"
 }
+# The terminal's text (accessibility.md §4): a reader hears the typed
+# command and its output as text-changed events, reads the text, and
+# finds the caret at the prompt. The terminal is the focused object, as
+# Orca's terminal script needs.
+events="$out/a11y-events.txt"
+# A file of an earlier run must not pass for this listener's.
+rm -f "$events"
+client listen "$events" 2>"$out/a11y-listen.log" &
+listener=$!
+waitfor "the event listener" grep -qsx listening "$events"
+typeline "echo hello"
+inserted() { grep -q "^object:text-changed:insert .*hello" "$events"; }
+waitfor "a text-changed insert of hello" inserted
+output() { client text terminal "Terminal on" >"$out/a11y-text.txt" && grep -qx hello "$out/a11y-text.txt"; }
+waitfor "the output line in the terminal's text" output
+grep -q '^object:text-caret-moved ' "$events" || fail "no caret event: $(cat "$events")"
+prompt() { [[ "$(client before-caret terminal "Terminal on")" == *'$ ' ]]; }
+waitfor "the caret after the new prompt" prompt
+[ "$(client focused)" = "terminal 'Terminal on $host'" ] || fail "the focused object: $(client focused)"
+kill "$listener" 2>/dev/null || true
+listener=""
 typeline "printf '\\033]666;vte.ext.mosey.remote=far-host\\033\\\\\\033]2;far-title\\033\\\\'; read -r x"
 waitfor "the nested terminal's name" named "Terminal on far-host"
 [ "$(client describe terminal "Terminal on far-host")" = far-title ] ||

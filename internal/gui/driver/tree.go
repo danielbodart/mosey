@@ -1,5 +1,7 @@
 package driver
 
+import "github.com/danielbodart/mosey/internal/screen"
+
 // The view tree (docs/spec/driver.md §5): what each moseygui window
 // shows, as the last frame drew it. It holds what a user sees and no
 // more: an obscured TextField's value is its dots. The same data is
@@ -109,6 +111,27 @@ type Terminal struct {
 	Side int `json:"side"`
 	// Scrolled is how many rows the view is above the bottom.
 	Scrolled int `json:"scrolled,omitempty"`
+	// Screen is the rows that the frame drew, for the AT-SPI bridge's
+	// Text interface (accessibility.md §4). It is not in the tree's
+	// JSON: the driver's screen op gives the terminal's text.
+	Screen *TerminalScreen `json:"-"`
+}
+
+// TerminalScreen is the terminal's rows as a frame drew them: the
+// history's rows when the view is scrolled back, the screen's rows,
+// local-echo predictions included [D: Dan, 2026-12-28], and the white
+// bar over the top row when it shows.
+type TerminalScreen struct {
+	// Rows are the cells of each row, top first. They are shared with
+	// the screen state and the history, which never write them again.
+	Rows [][]screen.Cell
+	// CursorX and CursorY are the cursor's cell in Rows. A CursorY
+	// outside Rows says that the cursor is not in the view.
+	CursorX, CursorY int
+	// Top is the number of Rows[0] in the scrollback. It grows by one
+	// for each line that scrolls off the top, so a reader of two
+	// screens knows how far the text moved up.
+	Top uint64
 }
 
 // Surface is one surface that a window shows.

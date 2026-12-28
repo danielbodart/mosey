@@ -870,6 +870,7 @@ func (w *window) treeOf(f frameEnd) driver.Window {
 		case placedTerminal:
 			term := &driver.Terminal{Rect: rectOf(at.rect.Add(image.Pt(0, p.top))), Cols: cols, Rows: rows, Side: w.sidePx, Scrolled: scrolled}
 			term.Cell.W, term.Cell.H = w.cellW, w.cellH
+			term.Screen = w.drawn.terminalScreen()
 			t.Terminal = term
 		case placedSurface:
 			seq := at.key.seq

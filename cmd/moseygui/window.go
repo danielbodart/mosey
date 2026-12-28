@@ -67,6 +67,10 @@ type window struct {
 	// loop's goroutine uses them.
 	eaten    map[key.Name]bool
 	lastView string
+	// drawn is the view that the last frame drew, for the accessibility
+	// bridge's text of the terminal (treeOf). Only the event loop's
+	// goroutine uses it.
+	drawn view
 	// bar is the title bar (bar.go). Only the event loop's goroutine
 	// uses it.
 	bar barState
@@ -518,6 +522,7 @@ func (w *window) layout(gtx layout.Context) view {
 	})
 	w.tickGlide(gtx)
 	v := w.snapshot()
+	w.drawn = v
 	w.logView(v)
 	w.logLink(v)
 	w.draw(gtx, v)

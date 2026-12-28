@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/danielbodart/mosey/internal/gui/driver"
+	"github.com/danielbodart/mosey/internal/screen"
 )
 
 // secretText is a value that must never reach the bus. The tree that
@@ -22,6 +23,10 @@ func rect(x, y, w, h int) *driver.Rect { return &driver.Rect{X: x, Y: y, W: w, H
 // surface: a question with a label, an obscured field and its eye, and
 // an OK button.
 func sample() driver.Window {
+	term := &driver.Terminal{Rect: driver.Rect{X: 0, Y: 30, W: 800, H: 400}, Cols: 98, Rows: 2, Side: 6, Screen: &driver.TerminalScreen{
+		Rows: [][]screen.Cell{cellsOf("$ cat a"), cellsOf("one 漢 two")}, CursorX: 3, CursorY: 1,
+	}}
+	term.Cell.W, term.Cell.H = 8.1, 19
 	return driver.Window{
 		Name: driver.MainWindow, Kind: "session", Title: "dan@blade: ~", Focused: true, Focus: 7,
 		Size: driver.Size{W: 800, H: 600},
@@ -30,7 +35,7 @@ func sample() driver.Window {
 			App: "claude", Title: "dan@blade: ~", Dir: "~", Line: "claude · dan@blade: ~", Subtitle: "gw › blade · ~", Height: 30,
 			Buttons: []driver.Component{{ID: "close", Kind: "WindowButton", Enabled: true, Rect: rect(770, 0, 30, 30)}},
 		},
-		Terminal: &driver.Terminal{Rect: driver.Rect{X: 0, Y: 30, W: 800, H: 400}},
+		Terminal: term,
 		Layout:   []driver.Component{{ID: "root", Node: 1, Kind: "Terminal", Enabled: true}},
 		Surfaces: []driver.Surface{{
 			ID: 7, Place: "bottom", Rect: rect(0, 430, 800, 170), Focus: true,

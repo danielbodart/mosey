@@ -59,7 +59,10 @@ type node struct {
 	// text is the Text interface's text, when hasText.
 	text    string
 	hasText bool
-	act     *action
+	// term is the terminal's text's places and caret, for the terminal
+	// only.
+	term *termText
+	act  *action
 	// focus is GrabFocus's request, or nil when the object takes no
 	// focus that way.
 	focus *driver.Request
@@ -587,9 +590,15 @@ func (b *builder) component(parent *node, sc scope, c driver.Component) bool {
 		}
 	case "Terminal":
 		terminal = true
-		st = st.With(StateFocusable)
+		st = st.With(StateFocusable, StateMultiLine)
 		if sc.win != nil && sc.win.Terminal != nil {
 			n.rect, n.hasRect = sc.win.Terminal.Rect, true
+			if s := sc.win.Terminal.Screen; s != nil {
+				// The rows that the frame drew: the Text interface
+				// (terminal.go).
+				n.text, n.term = buildTerminal(s, *sc.win.Terminal)
+				n.hasText = true
+			}
 		}
 		if sc.focused {
 			st = b.focus(st)
@@ -691,7 +700,10 @@ func (m *Model) diff(old, now map[string]*node) []Event {
 		if o.desc != n.desc {
 			props = append(props, Event{Path: p, Interface: EventObject, Member: "PropertyChange", Detail: "accessible-description", Data: n.desc})
 		}
-		if o.hasText && n.hasText && o.text != n.text {
+		switch {
+		case n.term != nil:
+			text = append(text, termEvents(p, o, n)...)
+		case o.hasText && n.hasText && o.text != n.text:
 			text = append(text, textEvents(p, o.text, n.text)...)
 		}
 		for st := range stateNames {
@@ -749,21 +761,40 @@ func stateEvent(path string, st State, on bool) Event {
 // went between their common start and end, then what came, at offsets in
 // characters.
 func textEvents(path, old, now string) []Event {
-	a, b := []rune(old), []rune(now)
-	pre := 0
-	for pre < len(a) && pre < len(b) && a[pre] == b[pre] {
-		pre++
-	}
-	suf := 0
-	for suf < len(a)-pre && suf < len(b)-pre && a[len(a)-1-suf] == b[len(b)-1-suf] {
-		suf++
+	return editEvents(path, diffEdits([]rune(old), []rune(now)))
+}
+
+// termEvents is the events of a change of the terminal o to n: its
+// TextChanged events (termEdits), then TextCaretMoved if the caret moved.
+// A terminal that had no text had the empty text, with no caret.
+func termEvents(path string, o, n *node) []Event {
+	old, shift, caret := "", 0, -1
+	if o.term != nil {
+		old, caret = o.text, o.term.caret
+		if n.term.top > o.term.top {
+			shift = int(min(n.term.top-o.term.top, uint64(len(n.term.rowStart))))
+		}
 	}
 	var out []Event
-	if gone := a[pre : len(a)-suf]; len(gone) > 0 {
-		out = append(out, Event{Path: path, Interface: EventObject, Member: "TextChanged", Detail: "delete", Detail1: int32(pre), Detail2: int32(len(gone)), Data: string(gone)})
+	if old != n.text {
+		out = editEvents(path, termEdits([]rune(old), []rune(n.text), shift))
 	}
-	if came := b[pre : len(b)-suf]; len(came) > 0 {
-		out = append(out, Event{Path: path, Interface: EventObject, Member: "TextChanged", Detail: "insert", Detail1: int32(pre), Detail2: int32(len(came)), Data: string(came)})
+	if n.term.caret != caret {
+		out = append(out, Event{Path: path, Interface: EventObject, Member: "TextCaretMoved", Detail1: int32(n.term.caret), Data: int32(0)})
+	}
+	return out
+}
+
+// editEvents is the TextChanged event of each edit: the offset and the
+// length in characters, and the text that went or came.
+func editEvents(path string, es []edit) []Event {
+	out := make([]Event, 0, len(es))
+	for _, e := range es {
+		detail := "delete"
+		if e.insert {
+			detail = "insert"
+		}
+		out = append(out, Event{Path: path, Interface: EventObject, Member: "TextChanged", Detail: detail, Detail1: int32(e.off), Detail2: int32(len(e.text)), Data: string(e.text)})
 	}
 	return out
 }

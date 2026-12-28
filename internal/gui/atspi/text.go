@@ -45,21 +45,68 @@ func (m *Model) textCall(n *node, member string, args []any) (Reply, error) {
 		return body(""), nil
 	case "GetDefaultAttributes", "GetDefaultAttributeSet":
 		return body(map[string]string{}), nil
-	case "GetCharacterExtents", "GetRangeExtents":
-		// moseygui does not give each character's place: the extents of
-		// the whole object, in the coordinates asked.
+	case "GetCharacterExtents", "GetRangeExtents", "GetOffsetAtPoint":
 		coord := args[len(args)-1].(uint32)
+		if coord > CoordParent {
+			return Reply{}, refuse(ErrInvalidArgs, "no such coordinate type")
+		}
+		if n.term != nil && n.term.cells() {
+			return m.termPlace(n, member, len(t), args)
+		}
+		if member == "GetOffsetAtPoint" {
+			// No character's place is known.
+			return body(int32(-1)), nil
+		}
+		// A label or a field does not give each character's place: the
+		// extents of the whole object, in the coordinates asked.
 		e, err := m.extentsIn(n, coord)
 		if err != nil {
 			return Reply{}, err
 		}
 		return body(e.X, e.Y, e.W, e.H), nil
 	}
-	// GetOffsetAtPoint: no character's place is known.
-	if args[2].(uint32) > CoordParent {
-		return Reply{}, refuse(ErrInvalidArgs, "no such coordinate type")
+	return Reply{}, refuse(ErrUnknownMethod, "no such method")
+}
+
+// termPlace answers GetCharacterExtents, GetRangeExtents and
+// GetOffsetAtPoint for the terminal, from each character's cells. Its
+// text has n characters, and coord, the last argument, is valid.
+func (m *Model) termPlace(nd *node, member string, n int, args []any) (Reply, error) {
+	tt := nd.term
+	coord := args[len(args)-1].(uint32)
+	switch member {
+	case "GetOffsetAtPoint":
+		x, y, err := m.at(nd, args[0].(int32), args[1].(int32), coord)
+		if err != nil {
+			return Reply{}, err
+		}
+		return body(int32(tt.offsetAt(x, y, n))), nil
+	case "GetCharacterExtents":
+		off := args[0].(int32)
+		if off < 0 || int(off) > n {
+			return body(int32(0), int32(0), int32(0), int32(0)), nil
+		}
+		e, err := m.rectIn(nd, tt.charRect(int(off), n), coord)
+		if err != nil {
+			return Reply{}, err
+		}
+		return body(e.X, e.Y, e.W, e.H), nil
 	}
-	return body(int32(-1)), nil
+	start, end := clampRange(n, args[0].(int32), args[1].(int32))
+	if start == end {
+		return body(int32(0), int32(0), int32(0), int32(0)), nil
+	}
+	// The union of each character's place: a range over more than one
+	// row covers the rows' width.
+	r := tt.charRect(start, n)
+	for off := start + 1; off < end; off++ {
+		r = unite(r, tt.charRect(off, n), true)
+	}
+	e, err := m.rectIn(nd, r, coord)
+	if err != nil {
+		return Reply{}, err
+	}
+	return body(e.X, e.Y, e.W, e.H), nil
 }
 
 // clamp is off held to 0 up to n.

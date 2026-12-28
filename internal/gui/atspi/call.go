@@ -211,7 +211,11 @@ func (m *Model) parentRef(n *node) Ref {
 // its windows' pixels: Wayland does not tell a window where it is on the
 // screen, so the screen's coordinates are the window's.
 func (m *Model) extentsIn(n *node, coord uint32) (Extents, error) {
-	r := n.rect
+	return m.rectIn(n, n.rect, coord)
+}
+
+// rectIn is r, in the window's pixels, in the coordinates coord of n's.
+func (m *Model) rectIn(n *node, r driver.Rect, coord uint32) (Extents, error) {
 	switch coord {
 	case CoordScreen, CoordWindow:
 	case CoordParent:
@@ -392,6 +396,9 @@ func (m *Model) props(n *node, iface string) map[string]any {
 // not hold the caret of a field, and a field's text takes each key at
 // its end (secret.Entry's Insert and Backspace).
 func caret(n *node, count int32) int32 {
+	if n.term != nil {
+		return int32(n.term.caret)
+	}
 	if n.states.Has(StateEditable) {
 		return count
 	}
