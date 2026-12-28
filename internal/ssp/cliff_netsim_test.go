@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -153,7 +154,10 @@ func runCliff(t *testing.T, seed uint64, path cliffPath, size int, limit time.Du
 		// WriteToAddrPort), so the Tap pairs the two.
 		var verdict netsim.Verdict
 		n.Trace = func(ev netsim.TraceEvent) { verdict = ev.Verdict }
+		// mu guards the trace state: the Tap runs on the endpoints'
+		// goroutines, and the test goroutine starts and reads the trace.
 		var (
+			mu      sync.Mutex
 			tracing bool
 			have    = map[uint16]bool{}
 			rounds  []cliffRound
@@ -161,6 +165,8 @@ func runCliff(t *testing.T, seed uint64, path cliffPath, size int, limit time.Du
 			count   int
 		)
 		n.Tap = func(p *netsim.TapPacket) []netsim.Injection {
+			mu.Lock()
+			defer mu.Unlock()
 			if !tracing {
 				return nil
 			}
@@ -221,7 +227,9 @@ func runCliff(t *testing.T, seed uint64, path cliffPath, size int, limit time.Du
 
 		time.Sleep(5 * time.Second)
 		want := randomText(seed, size)
+		mu.Lock()
 		tracing = true
+		mu.Unlock()
 		start := time.Now()
 		server.Set(newBoard(want))
 		deadline := time.After(limit)
@@ -238,7 +246,9 @@ func runCliff(t *testing.T, seed uint64, path cliffPath, size int, limit time.Du
 			}
 		}
 		run.took = time.Since(start)
-		run.rounds, run.ups, run.count = rounds, ups, count
+		mu.Lock()
+		run.rounds, run.ups, run.count = slices.Clone(rounds), ups, count
+		mu.Unlock()
 	})
 	return run
 }
