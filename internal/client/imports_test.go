@@ -41,6 +41,9 @@ var clientPath = []string{
 	"ui/a2ui", "ui/tlv",
 	// The hop chain of each surface (ui.md §8): checked binary records.
 	"ui/hop",
+	// The SVG path data of an Icon's svgPath (ui.md §7), which ui/a2ui
+	// checks: numbers and command letters, no escape sequences.
+	"ui/svgpath",
 }
 
 // The client never parses a remote escape sequence (D9), so nothing on its

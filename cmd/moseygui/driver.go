@@ -29,6 +29,7 @@ import (
 	"github.com/danielbodart/mosey/internal/gui/secret"
 	"github.com/danielbodart/mosey/internal/gui/theme"
 	uiview "github.com/danielbodart/mosey/internal/gui/view"
+	"github.com/danielbodart/mosey/internal/ui/a2ui"
 )
 
 // The driver's side in the window (docs/spec/driver.md,
@@ -938,6 +939,11 @@ func (p pane) component(seq uint64, n *uiview.Node) driver.Component {
 	case "Button":
 		c.Text = labelText(n)
 		c.Action, label = n.Action.Name, c.Text
+	case "Icon":
+		c.Icon = n.Icon
+		if n.Shape != nil {
+			c.Icon = a2ui.IconSVGPath
+		}
 	case "TextField":
 		c.Text, label = n.Text, n.Text
 		c.Value = n.Value
@@ -956,10 +962,10 @@ func (p pane) component(seq uint64, n *uiview.Node) driver.Component {
 	if c.Obscured {
 		eye := driver.Component{
 			ID: n.ID + driver.EyeSuffix, Node: n.Key, Kind: "Eye", Enabled: true, Revealed: c.Revealed,
-			Rect: p.rectOf(k, placedEye), Accessibility: &driver.Accessibility{Label: "show the text"},
+			Icon: eyeIcon(false), Rect: p.rectOf(k, placedEye), Accessibility: &driver.Accessibility{Label: "show the text"},
 		}
 		if c.Revealed {
-			eye.Accessibility.Label = "hide the text"
+			eye.Icon, eye.Accessibility.Label = eyeIcon(true), "hide the text"
 		}
 		c.Children = append(c.Children, eye)
 	}

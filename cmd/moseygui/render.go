@@ -25,11 +25,13 @@ import (
 	"github.com/danielbodart/mosey/internal/gui/driver"
 	"github.com/danielbodart/mosey/internal/gui/frame"
 	"github.com/danielbodart/mosey/internal/gui/hosts"
+	"github.com/danielbodart/mosey/internal/gui/icons"
 	"github.com/danielbodart/mosey/internal/gui/markdown"
 	"github.com/danielbodart/mosey/internal/gui/secret"
 	"github.com/danielbodart/mosey/internal/gui/theme"
 	uiview "github.com/danielbodart/mosey/internal/gui/view"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
+	"github.com/danielbodart/mosey/internal/ui/svgpath"
 )
 
 // The renderer of catalog v1 (docs/spec/ui.md §7): it walks the tree
@@ -151,6 +153,8 @@ func (r *renderer) kind(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 		return r.card(gtx, seq, n)
 	case "Divider":
 		return r.divider(gtx, n.Axis)
+	case "Icon":
+		return r.icon(gtx, n)
 	case "Terminal":
 		d := r.terminal(gtx)
 		r.placed = append(r.placed, placedAt{kind: placedTerminal, rect: image.Rectangle{Max: d.Size}})
@@ -970,7 +974,9 @@ func (r *renderer) textField(gtx layout.Context, seq uint64, n *uiview.Node) lay
 			g := gtx
 			g.Constraints = layout.Exact(image.Pt(line, line))
 			eye.Layout(g, func(gtx layout.Context) layout.Dimensions {
-				drawEye(gtx, line, d.revealed[k], th.TextColour("caption", nil))
+				if path, box, ok := r.iconPath(eyeIcon(d.revealed[k]), nil); ok {
+					drawIcon(gtx, path, box, line, th.TextColour("caption", nil))
+				}
 				return layout.Dimensions{Size: image.Pt(line, line)}
 			})
 			t.Pop()
@@ -997,30 +1003,82 @@ func (d *uiWidgets) selectField(seq uint64, n *uiview.Node) {
 	d.setSelection(seq, d.parts(seq), uiview.Selection{Key: n.Key, Set: true})
 }
 
-// drawEye draws the eye of an obscured TextField in a square of side
-// size: an open eye while the text is hidden, the press that shows it,
-// and the eye struck through while the text shows [D: Claude,
-// 2026-12-20: the icon of the desktops' own password fields].
-func drawEye(gtx layout.Context, size int, struck bool, c color.NRGBA) {
-	s := float32(size)
-	w := max(s/12, 1)
+// eyeIcon is the icon of an obscured TextField's eye: visibility, the
+// press that shows the text, while the text is hidden, and
+// visibilityOff, the press that hides it, while it shows (§4.1 of
+// docs/plans/base-catalog-and-themes.md) [D: Claude, 2026-12-20: the icon
+// of the desktops' own password fields].
+func eyeIcon(revealed bool) string {
+	if revealed {
+		return "visibilityOff"
+	}
+	return "visibility"
+}
+
+// icon draws an Icon: its path in a square of icon.size, in the colour
+// of the text round it, as A2UI's guide asks [A2UI
+// basic_catalog_implementation_guide.md, Icon and "Text and Icon
+// Contrast"]. A name comes from the theme's icon.set (internal/gui/icons),
+// an svgPath from the surface, in its 24 by 24 box. An Icon whose bound
+// value is neither a name nor a path keeps its square and draws nothing
+// (internal/gui/view). It takes no input and is no stop (ui.md §12).
+func (r *renderer) icon(gtx layout.Context, n *uiview.Node) layout.Dimensions {
+	th := r.f.th
+	return r.inset(gtx, func(gtx layout.Context) layout.Dimensions {
+		size := gtx.Dp(unit.Dp(float32(th.IconSize)))
+		sq := gtx.Constraints.Constrain(image.Pt(size, size))
+		side := min(sq.X, sq.Y)
+		if path, box, ok := r.iconPath(n.Icon, n.Shape); ok {
+			drawIcon(gtx, path, box, side, th.TextColour("body", r.on))
+		}
+		return layout.Dimensions{Size: sq}
+	})
+}
+
+// iconPath is the path that draws the name, from the theme's set, or
+// the surface's own shape, with its box.
+func (r *renderer) iconPath(name string, shape svgpath.Path) (svgpath.Path, icons.Box, bool) {
+	if shape != nil {
+		return shape, icons.SVGPathBox, true
+	}
+	set, ok := icons.Lookup(r.f.th.IconSet)
+	if !ok || name == "" {
+		return nil, icons.Box{}, false
+	}
+	p, ok := set.Icon(name)
+	return p, set.Box, ok
+}
+
+// drawIcon fills path, whose coordinates are in box, scaled to a square
+// of side size from the top left, with c, by the non-zero rule, as SVG
+// fills a path [SVG 1.1 §11.3]. It draws only inside the square, so a
+// surface's path never draws over what is round it.
+func drawIcon(gtx layout.Context, path svgpath.Path, box icons.Box, size int, c color.NRGBA) {
+	if size <= 0 || box.W <= 0 || box.H <= 0 {
+		return
+	}
+	defer clip.Rect{Max: image.Pt(size, size)}.Push(gtx.Ops).Pop()
+	sx, sy := float64(size)/box.W, float64(size)/box.H
+	at := func(p svgpath.Point) f32.Point {
+		return f32.Pt(float32((p.X-box.X)*sx), float32((p.Y-box.Y)*sy))
+	}
 	var p clip.Path
 	p.Begin(gtx.Ops)
-	p.MoveTo(f32.Pt(s*0.1, s*0.5))
-	p.QuadTo(f32.Pt(s*0.5, s*0.1), f32.Pt(s*0.9, s*0.5))
-	p.QuadTo(f32.Pt(s*0.5, s*0.9), f32.Pt(s*0.1, s*0.5))
-	p.Close()
-	paint.FillShape(gtx.Ops, c, clip.Stroke{Path: p.End(), Width: w}.Op())
-	r := int(s * 0.12)
-	mid := size / 2
-	paint.FillShape(gtx.Ops, c, clip.Ellipse{Min: image.Pt(mid-r, mid-r), Max: image.Pt(mid+r, mid+r)}.Op(gtx.Ops))
-	if struck {
-		var l clip.Path
-		l.Begin(gtx.Ops)
-		l.MoveTo(f32.Pt(s*0.15, s*0.85))
-		l.LineTo(f32.Pt(s*0.85, s*0.15))
-		paint.FillShape(gtx.Ops, c, clip.Stroke{Path: l.End(), Width: w}.Op())
+	for _, s := range path {
+		switch s.Op {
+		case svgpath.MoveTo:
+			p.MoveTo(at(s.P[0]))
+		case svgpath.LineTo:
+			p.LineTo(at(s.P[0]))
+		case svgpath.QuadTo:
+			p.QuadTo(at(s.P[0]), at(s.P[1]))
+		case svgpath.CubeTo:
+			p.CubeTo(at(s.P[0]), at(s.P[1]), at(s.P[2]))
+		case svgpath.Close:
+			p.Close()
+		}
 	}
+	paint.FillShape(gtx.Ops, c, clip.Outline{Path: p.End()}.Op())
 }
 
 // act sends the action ev of the surface seq, from a press on its

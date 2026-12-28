@@ -3,6 +3,7 @@ package icons
 import (
 	"testing"
 
+	"github.com/danielbodart/mosey/internal/ui/a2ui"
 	"github.com/danielbodart/mosey/internal/ui/svgpath"
 )
 
@@ -57,5 +58,20 @@ func TestTheRegistryHasOneSet(t *testing.T) {
 	}
 	if _, ok := Lookup("sf-symbols"); ok {
 		t.Error("a set that v1 does not have")
+	}
+}
+
+// The built-in set draws exactly the names of A2UI's list, which the
+// catalog takes (a2ui.IconNames), so each name that a surface can send
+// has an icon, and the set has none that no surface can name.
+func TestTheBuiltInSetHasEachNameOfTheCatalog(t *testing.T) {
+	s, _ := Lookup(MaterialSymbols)
+	for _, n := range a2ui.IconNames {
+		if _, ok := s.Icon(n); !ok {
+			t.Errorf("no icon for %s", n)
+		}
+	}
+	if len(materialData) != len(a2ui.IconNames) {
+		t.Errorf("%d icons for %d names", len(materialData), len(a2ui.IconNames))
 	}
 }

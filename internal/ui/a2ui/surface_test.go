@@ -779,6 +779,10 @@ func fuzzSeeds(f *testing.F) {
 	for _, d := range longSeeds(f) {
 		f.Add(d)
 	}
+	// Each form of an Icon's name (stage 3 step 4).
+	f.Add(surfacesOf(f, surfaceOf(f, 1, dataLine(`{"i":"star","p":"M0 0h24v24z"}`, column("root", "a", "b", "c", "d"),
+		icon("a", `"warning"`), icon("b", `{"@path":"/i"}`), icon("c", `{"svgPath":"M12 2a10 10 0 1 0 .001 0z"}`),
+		icon("d", `{"svgPath":{"@path":"/p"}}`)))).Diff(NewSurfaces()))
 }
 
 // FuzzSurfacesApply holds the client's apply of a hostile diff (ui.md

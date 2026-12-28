@@ -93,10 +93,10 @@ func (p Pair) equal(o Pair) bool { return p.Label.equal(o.Label) && p.Text == o.
 // follows the kind of the catalog's PropDef with this Index.
 type Prop struct {
 	Index uint8
-	// Dyn holds a KString, KNumber, KBool or KStringList, and a
-	// KLitNumber or KLitBool as a literal.
+	// Dyn holds a KString, KNumber, KBool or KStringList, a KLitNumber
+	// or KLitBool as a literal, and a KIcon's name, binding or svgPath.
 	Dyn      Dyn
-	Text     string   // KEnum, KChild, KGroup
+	Text     string   // KEnum, KChild, KGroup; a KIcon's form (KIcon)
 	Children Children // KChildren
 	Action   Action   // KAction
 	Pairs    []Pair   // KOptions, KTabs, KChecks
