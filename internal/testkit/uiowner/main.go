@@ -1,8 +1,10 @@
 // Command uiowner is a test owner on the session socket (docs/spec/ui.md
 // §5, §16): it connects to the socket that its one argument names, the
 // shell's $MOSEY_UI, writes each line of its stdin to it, and prints
-// each line that it reads from it. When stdin ends it closes the
-// connection and exits, so the surfaces that it made go (ui.md §5.5).
+// each line that it reads from it: first proto's capabilities line
+// (ui.md §5.4), then the answers and the actions. The harness looks for
+// its lines by name, so the first line is no problem. When stdin ends it
+// closes the connection and exits, so the surfaces that it made go (ui.md §5.5).
 //
 // The harness (scripts/gui-smoke.sh) builds it and types it into a
 // session's shell, with a FIFO as stdin: it writes the A2UI lines into

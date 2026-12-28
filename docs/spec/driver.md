@@ -252,8 +252,14 @@ A surface's `frame` holds the trusted frame's facts (ui.md §13):
 A component has:
 
 - `id`, `node` (the node's key), `kind` (the catalog's component, or
-  `Eye`, `WindowButton`, `Terminal`), `variant`, `axis` (a Divider's axis or a List's direction).
-- `text`: a Text's or a Button's text, or a field's label.
+  `Eye`, `WindowButton`, `Terminal`), `variant`, `axis` (a Divider's
+  axis or a List's direction), `align` (a Row's, a Column's or a List's
+  alignment across: `stretch`, `start`, `center` or `end`).
+- `text`: a Text's or a Button's text, or a field's label. A Text's is
+  its plain text, without the marks of its Markdown (ui.md §7).
+- `runs`: a Text's text in runs of one style, when it has a mark (B12).
+  Each run has `text`, and `bold`, `italic` and `code` when they are
+  true. A Text with no mark has no `runs`.
 - `value`: a field's value. Dots for an obscured field (§6).
 - `obscured`, `revealed` (its eye shows the text), `selected` (the
   keyboard selection is on it), `enabled`, `action` (a Button's).

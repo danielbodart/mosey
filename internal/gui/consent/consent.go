@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/danielbodart/mosey/internal/gui/frame"
+	"github.com/danielbodart/mosey/internal/gui/markdown"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
 	"github.com/danielbodart/mosey/internal/ui/hop"
 )
@@ -24,14 +25,16 @@ const (
 // dialogs use]. The question defaults to yes [D: Dan, 2026-12-16, step
 // 26 (9)]: Yes is the primary button, Enter answers Yes and Escape
 // answers No, as in the desktop's own dialogs.
+// The default of align is stretch (B32), so the Column sets start and
+// the Row center: the alignments of before B32, which keep the look.
 const line = `{"version":"1.0","createSurface":{"surfaceId":"consent",` +
 	`"catalogId":"https://github.com/danielbodart/mosey/catalog/v1",` +
 	`"metadata":{"extensions":{"mosey_group":"consent","mosey_label":"copy",` +
 	`"mosey_keys":{"Enter":{"event":{"name":"yes"}},"Escape":{"event":{"name":"no"}}}}},` +
 	`"components":[` +
-	`{"id":"root","component":"Column","children":["question","buttons"]},` +
+	`{"id":"root","component":"Column","children":["question","buttons"],"align":"start"},` +
 	`{"id":"question","component":"Text","text":{"@path":"/question"}},` +
-	`{"id":"buttons","component":"Row","children":["no","yes"],"justify":"end"},` +
+	`{"id":"buttons","component":"Row","children":["no","yes"],"justify":"end","align":"center"},` +
 	`{"id":"no","component":"Button","child":"noLabel","action":{"event":{"name":"no"}}},` +
 	`{"id":"noLabel","component":"Text","text":"No"},` +
 	`{"id":"yes","component":"Button","child":"yesLabel","variant":"primary","action":{"event":{"name":"yes"}}},` +
@@ -92,7 +95,9 @@ func surface(tmpl, what string, seq uint64, q, here string) (*a2ui.Surface, erro
 	if err := s.Hops.Check(); err != nil {
 		return nil, fmt.Errorf("%s's hop: %w", what, err)
 	}
-	s.Data = a2ui.ObjectOf(a2ui.M("question", a2ui.StringValue(q)))
+	// A Text reads Markdown (B12). The question is a fact, so it is
+	// escaped: it shows exactly, marks and all.
+	s.Data = a2ui.ObjectOf(a2ui.M("question", a2ui.StringValue(markdown.Escape(q))))
 	// The text is added after the JSON check, so the whole surface goes
 	// through the client's checks too.
 	if _, err := a2ui.NewSurfaces().With(s); err != nil {

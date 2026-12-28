@@ -55,7 +55,8 @@ func TestMoseyUIIsInTheShellsEnvironment(t *testing.T) {
 		if _, err := c.Write([]byte(line)); err != nil {
 			t.Fatal(err)
 		}
-		got, err := bufio.NewReader(c).ReadString('\n')
+		past := false
+		got, err := readAnswer(t, bufio.NewReader(c), &past)
 		c.Close()
 		if err != nil || got != want {
 			t.Errorf("%.80q: proto answered %q, %v; want %q\nlog:\n%s", line, got, err, want, sessionLog(s.state))

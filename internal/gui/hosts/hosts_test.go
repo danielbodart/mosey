@@ -246,3 +246,21 @@ func TestARowWithNoNameGivesNoSurface(t *testing.T) {
 		t.Fatal("Surface took a row with no name")
 	}
 }
+
+// A Text reads Markdown (B12), but a host's names are facts: each shows
+// exactly, marks and all, and a press asks for the name as it is.
+func TestAHostNameWithMarksShowsExactly(t *testing.T) {
+	s, _, err := Surface([]Row{{Names: []string{"_build_", "a*b*c"}}}, "here")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, _ := uiview.Build(s, false)
+	label := root.Children[0].Children[0]
+	name, others := label.Children[0], label.Children[1]
+	if name.Text != "_build_" || len(name.Runs) != 1 || name.Runs[0].Style != 0 || !strings.Contains(others.Text, "a*b*c") || len(others.Runs) != 1 {
+		t.Errorf("the row shows %q %q, %q %q", name.Text, name.Runs, others.Text, others.Runs)
+	}
+	if h, ok := Host(root.Children[0].Action); !ok || h != "_build_" {
+		t.Errorf("the press asks for %q", h)
+	}
+}

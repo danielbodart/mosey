@@ -607,3 +607,21 @@ func TestACardIsAFillOrAnEdgeAndADividerIsAHairline(t *testing.T) {
 		t.Error("a card shape that moseygui does not draw is accepted")
 	}
 }
+
+// B12: a bold run is the heavier of its Text's weight and
+// typography.strong.weight, and inline code is on the chip's fill with
+// the chip's corner, with no space above and below, so a line with code
+// is no higher than one without.
+func TestTheMarksOfATextAreTokens(t *testing.T) {
+	b := Builtin()
+	if b.Strong(b.Body.Weight) != 700 || b.Strong(900) != 900 {
+		t.Errorf("bold is %d in the body, %d at 900", b.Strong(b.Body.Weight), b.Strong(900))
+	}
+	if c := b.Code(); c.Fill != b.SurfaceContainerHigh || c.Radius != b.ChipRadius || c.Pad != (Padding{1, 0}) {
+		t.Errorf("the built-in code = %+v", c)
+	}
+	th := mustParse(t, `{"typography":{"strong":{"weight":{"$type":"fontWeight","$value":600}}},"code":{"fill":{"$type":"color","$value":"#102030"}}}`)
+	if th.Strong(400) != 600 || th.Code().Fill != (color.NRGBA{R: 0x10, G: 0x20, B: 0x30, A: 0xff}) {
+		t.Errorf("a file's marks: %d, %+v", th.Strong(400), th.Code())
+	}
+}

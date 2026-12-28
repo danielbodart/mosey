@@ -155,3 +155,16 @@ func TestALateOKKeepsNoCopyOfTheValue(t *testing.T) {
 		})
 	}
 }
+
+// A Text reads Markdown (B12), but the prompt is a fact: it shows
+// exactly, marks and all.
+func TestAPromptWithMarksShowsExactly(t *testing.T) {
+	q, err := New(9, "Enter passphrase for key '/home/u/.ssh/_old_/id_*': ", "h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, _ := uiview.Build(q.Surface(), false)
+	if got := root.Children[0].Text; got != "Enter passphrase for key '/home/u/.ssh/_old_/id_*'" {
+		t.Errorf("the prompt shows %q", got)
+	}
+}

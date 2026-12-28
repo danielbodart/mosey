@@ -291,3 +291,32 @@ func FuzzParseEnvelope(f *testing.F) {
 		}
 	})
 }
+
+// ui.md §5.4: the capabilities line is the spec's line, with the ids in
+// the order of the table, and an owner can tell it from every other line.
+func TestTheCapabilitiesLineIsTheSpecsLine(t *testing.T) {
+	b, err := MarshalCapabilities([]string{"https://a/m", "https://b/basic"})
+	want := `{"a2uiRendererCapabilities":{"1.0":{"supportedCatalogIds":["https://a/m","https://b/basic"]}}}` + "\n"
+	if err != nil || string(b) != want {
+		t.Fatalf("got %s, %v", b, err)
+	}
+	if !IsCapabilities(b) {
+		t.Errorf("IsCapabilities does not know the line")
+	}
+	e, _ := MarshalError(CodeInvalid, "", "x")
+	for _, other := range [][]byte{e, []byte(`{"version":"1.0","action":{}}` + "\n"), []byte("{\n"),
+		[]byte(`{"version":"1.0","rendererCapabilities":{"supportedCatalogIds":[]}}` + "\n"),
+		[]byte(`{"a2uiRendererCapabilities":"1.0"}` + "\n"),
+		[]byte(`{"a2uiRendererCapabilities":{},"version":"1.0"}` + "\n"),
+		[]byte(`{"a2uiRendererCapabilities":{},"a2uiRendererCapabilities":{}}` + "\n"),
+		[]byte(`{"a2uiRendererCapabilities":{}}`)} {
+		if IsCapabilities(other) {
+			t.Errorf("IsCapabilities takes %s", other)
+		}
+	}
+	for _, bad := range [][]string{nil, {""}, {"x", "\xff"}} {
+		if _, err := MarshalCapabilities(bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}

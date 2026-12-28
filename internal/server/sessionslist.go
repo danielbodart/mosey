@@ -214,7 +214,7 @@ func sessionsSurface(records []ipc.SessionRecord, host string) (*a2ui.Surface, i
 	with := func(n int) *a2ui.Surface {
 		rows := make([]a2ui.Value, n)
 		for i, r := range records[:n] {
-			rows[i] = a2ui.ObjectOf(a2ui.M("name", a2ui.StringValue(r.Name)), a2ui.M("state", a2ui.StringValue(r.State.String())))
+			rows[i] = sessionsui.Row(r.Name, r.State.String())
 		}
 		s := *base
 		s.Data = a2ui.ObjectOf(a2ui.M("sessions", a2ui.ArrayOf(rows...)))

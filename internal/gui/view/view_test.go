@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/danielbodart/mosey/internal/gui/markdown"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
 )
 
@@ -273,6 +274,41 @@ func TestAListsDirectionIsItsAxis(t *testing.T) {
 		s := surfaceOf(t, a2ui.Remote, `{"id":"root","component":"List","children":["t"]`+dir+`},{"id":"t","component":"Text","text":"a"}`, "")
 		if root, _ := Build(s, false); root.Axis != want {
 			t.Errorf("%q: the axis is %q", dir, root.Axis)
+		}
+	}
+}
+
+// B12: a Text's text is its Markdown, as runs, and its plain text is
+// what a reader sees. A bound text reads its marks too. Link syntax stays
+// as it is written.
+func TestATextGivesItsRunsAndItsPlainText(t *testing.T) {
+	s := surfaceOf(t, a2ui.Remote, `{"id":"root","component":"Column","children":["a","b","c"]},`+
+		`{"id":"a","component":"Text","text":"run **make** with `+"`-j4`"+`"},`+
+		`{"id":"b","component":"Text","text":{"@path":"/t"}},`+
+		`{"id":"c","component":"Text","text":"[docs](https://e.com/_x_)"}`, `{"t":"_dim_"}`)
+	root, _ := Build(s, false)
+	k := root.Children
+	want := []markdown.Run{{Text: "run "}, {Text: "make", Style: markdown.Bold}, {Text: " with "}, {Text: "-j4", Style: markdown.Code}}
+	if fmt.Sprint(k[0].Runs) != fmt.Sprint(want) || k[0].Text != "run make with -j4" {
+		t.Errorf("a: %q, %q", k[0].Runs, k[0].Text)
+	}
+	if fmt.Sprint(k[1].Runs) != fmt.Sprint([]markdown.Run{{Text: "dim", Style: markdown.Italic}}) || k[1].Text != "dim" {
+		t.Errorf("b: %q, %q", k[1].Runs, k[1].Text)
+	}
+	if len(k[2].Runs) != 1 || k[2].Runs[0].Style != 0 || k[2].Text != "[docs](https://e.com/_x_)" {
+		t.Errorf("c: %q, %q", k[2].Runs, k[2].Text)
+	}
+}
+
+// B32: align is stretch unless it says otherwise, as in A2UI, on a Row,
+// a Column and a List.
+func TestAlignIsStretchUnlessItSaysOtherwise(t *testing.T) {
+	for _, typ := range []string{"Column", "Row", "List"} {
+		for al, want := range map[string]string{"": "stretch", `,"align":"start"`: "start", `,"align":"center"`: "center", `,"align":"end"`: "end", `,"align":"stretch"`: "stretch"} {
+			s := surfaceOf(t, a2ui.Remote, `{"id":"root","component":"`+typ+`","children":["t"]`+al+`},{"id":"t","component":"Text","text":"a"}`, "")
+			if root, _ := Build(s, false); root.Align != want {
+				t.Errorf("%s %q: the alignment is %q", typ, al, root.Align)
+			}
 		}
 	}
 }

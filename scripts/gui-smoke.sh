@@ -17,8 +17,9 @@
 # (jump.md §14.3, §14.4, §7.6), and a test owner's surface in combined
 # and in separate mode (docs/spec/ui.md §11, §12, §16), and the hosts
 # list of moseygui -list (ui.md §7.1), the copy question (§7.4), and
-# the passphrase question (§7.5), and MoseyForwardUI refuse and allow
-# (§3.4). It saves the screenshots
+# the passphrase question (§7.5), with the align of these own surfaces
+# (B32), and MoseyForwardUI refuse and allow (§3.4). It saves the
+# screenshots
 # as OUT/moseygui.png, OUT/moseygui-kitty.png, OUT/moseygui-mouse.png,
 # OUT/moseygui-select.png, OUT/moseygui-scroll.png,
 # OUT/moseygui-less.png, OUT/moseygui-paste.png,
@@ -113,6 +114,21 @@ waitgui() {
 }
 # drv COMMAND...: a driver command to moseygui $gui (moseygui -driver).
 drv() { "$bin/moseygui" -driver -pid "$gui" "$@"; }
+# ownalign ID NAME: fail unless each Row of mosey's own surface ID in
+# $gui centres its children across and each Column and List puts them at
+# its start. The default of align is stretch (B32), so mosey's own
+# surfaces set these values, which keep the look of before B32. The tree
+# is OUT/moseygui-align-NAME.json; the screenshot of each surface shows
+# the look.
+ownalign() {
+  drv tree -window "$1" >"$out/moseygui-align-$2.json" || fail "the driver gave no tree of the $2 surface"
+  local seen
+  seen=$(jq -r '[.. | objects | select(.kind? == "Row" or .kind? == "Column" or .kind? == "List") | "\(.kind)=\(.align)"] | unique | join(" ")' "$out/moseygui-align-$2.json")
+  case " $seen " in *" Row=center "* | *" Column=start "* | *" List=start "*) ;; *) fail "the $2 surface has no Row, Column or List: $seen" ;; esac
+  for a in $seen; do
+    case $a in Row=center | Column=start | List=start) ;; *) fail "the $2 surface aligns $a, not as before B32: $seen" ;; esac
+  done
+}
 
 # waitfor DESCRIPTION COMMAND...: run COMMAND until it succeeds.
 waitfor() {
@@ -1835,6 +1851,7 @@ grep -F "frame id=$hostsid spoken=" "$log" | tail -1 | grep -qF "local: $(uname 
 hoststitle() { hostswin .name | grep -qxF "$(uname -n) · hosts"; }
 waitfor "the hosts window's title from its frame" hoststitle
 grim "$out/moseygui-hosts.png"
+ownalign "$hostsid" hosts
 # A click on localhost, the first row, opens its sessions list (ui.md
 # §3.7, §7.1): a connection with no terminal to this machine's server,
 # whose list is a surface of group sessions, with moseygui's seq for the
@@ -1861,6 +1878,7 @@ waitfor "the session window's own session in the sessions list" ownrow
 id=$sessid
 waitfor "the New session row" grep -q "surface button id=$sessid source=new rect=" "$log"
 grim "$out/moseygui-sessions.png"
+ownalign "$sessid" sessions
 # A press on New session opens a new window with a new session on the
 # list's host, as `moseygui HOST` does with -new (ui.md §7.1, option C).
 # The list then shows one more session. sway gives the new window the
@@ -2105,6 +2123,10 @@ for answer in no yes; do
 record
   shot=""
   [ "$answer" = no ] && shot="$out/moseygui-consent.png"
+  if [ "$answer" = no ]; then
+    waitfor "the copy question" grep -q "surface button id=$cid source=no rect=" "$log"
+    ownalign "$cid" consent
+  fi
   askkeys "$answer" "$shot"
   if [ "$answer" = no ]; then
     status=0
@@ -2254,6 +2276,7 @@ for try in wrong right; do
   waitfor "the field's eye" grep -q "surface button id=$pid source=field.eye rect=" "$log"
   waitfor "the question's OK button" grep -q "surface button id=$pid source=ok rect=" "$log"
   grim "$out/moseygui-passphrase.png"
+  ownalign "$pid" passphrase
   read -r _ _ okx1 _ <<<"$(passrect ok)"
   read -r cancelx0 _ _ _ <<<"$(passrect cancel)"
   width=$(conswin .rect.width)
@@ -2480,4 +2503,4 @@ rm -f "$XDG_CONFIG_HOME/mosey/theme.json"
 waitfor "the built-in theme after the file went" grep -q 'theme primary=#5fe3b8$' "$log"
 finish
 
-echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, focus reports, OSC 52, bell, title bar, window buttons, program status, the urgency hint, cursor blink, cursor shapes, new window, hand-up, new window through a jump host, -J, surfaces in combined and separate mode, the hosts list of -list, the copy question, the passphrase question, MoseyForwardUI refuse and allow, the layout and theme files' watch); screenshots in $out"
+echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, focus reports, OSC 52, bell, title bar, window buttons, program status, the urgency hint, cursor blink, cursor shapes, new window, hand-up, new window through a jump host, -J, surfaces in combined and separate mode, the hosts list of -list, the copy question, the passphrase question, the align of own surfaces, MoseyForwardUI refuse and allow, the layout and theme files' watch); screenshots in $out"

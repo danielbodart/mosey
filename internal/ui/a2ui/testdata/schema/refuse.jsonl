@@ -34,3 +34,4 @@
 {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","components":[{"id":"root","component":"Divider","axis":"diagonal"}]}}
 {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","components":[{"id":"root","component":"Card"}]}}
 {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","components":[{"id":"root","component":"List","children":[],"direction":"diagonal"}]}}
+{"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","components":[{"id":"root","component":"Row","children":[],"align":"baseline"}]}}

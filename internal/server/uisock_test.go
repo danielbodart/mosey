@@ -10,6 +10,7 @@ import (
 
 	"github.com/danielbodart/mosey/internal/handup"
 	"github.com/danielbodart/mosey/internal/ipc"
+	"github.com/danielbodart/mosey/internal/ui/a2ui"
 	"github.com/danielbodart/mosey/internal/uisock"
 )
 
@@ -56,6 +57,48 @@ func TestTheShellGetsOnlyItsOwnSessionsMoseyUI(t *testing.T) {
 	}
 }
 
+// capabilities is the line that proto writes first on each connection
+// (ui.md §5.4): mosey's catalog id, then the basic one.
+const capabilities = `{"a2uiRendererCapabilities":{"1.0":{"supportedCatalogIds":["https://github.com/danielbodart/mosey/catalog/v1","https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"]}}}` + "\n"
+
+// readAnswer reads r's next line. The first line of a connection is the
+// capabilities line (ui.md §5.4): readAnswer checks it and reads past
+// it, so a test sees only the answers. past says that it came. An end
+// before the first line is a connection closed unanswered, and comes
+// back as it is.
+func readAnswer(t testing.TB, r *bufio.Reader, past *bool) (string, error) {
+	t.Helper()
+	l, err := r.ReadString('\n')
+	if err != nil || *past {
+		return l, err
+	}
+	*past = true
+	if l != capabilities {
+		t.Fatalf("proto's first line is %q, not the capabilities line", l)
+	}
+	return r.ReadString('\n')
+}
+
+// ui.md §5.4, B29: proto writes the capabilities line first on each
+// connection, before it reads a line. The ids come from the catalog
+// table, mosey's first.
+func TestEachConnectionGetsTheCapabilitiesLineFirst(t *testing.T) {
+	if want, err := uisock.MarshalCapabilities(a2ui.SupportedCatalogIDs); err != nil || string(want) != capabilities {
+		t.Fatalf("the table's line is %s, %v", want, err)
+	}
+	for _, origin := range []ipc.Origin{ipc.OriginUser, ipc.OriginRoot} {
+		ours, theirs := net.Pipe()
+		s := &Session{}
+		s.UIConn(theirs, origin)
+		ours.SetDeadline(time.Now().Add(10 * time.Second))
+		got, err := bufio.NewReader(ours).ReadString('\n')
+		ours.Close()
+		if err != nil || got != capabilities {
+			t.Errorf("origin %v: the first line is %q, %v", origin, got, err)
+		}
+	}
+}
+
 // ask sends line on a new session-socket connection and returns proto's
 // first line in answer.
 func ask(t *testing.T, s *Session, line string) string {
@@ -65,7 +108,8 @@ func ask(t *testing.T, s *Session, line string) string {
 	s.UIConn(theirs, ipc.OriginUser)
 	ours.SetDeadline(time.Now().Add(10 * time.Second))
 	go ours.Write([]byte(line))
-	b, err := bufio.NewReader(ours).ReadString('\n')
+	past := false
+	b, err := readAnswer(t, bufio.NewReader(ours), &past)
 	if err != nil {
 		t.Fatalf("%q: %q, %v", line, b, err)
 	}
@@ -119,7 +163,7 @@ func TestAPartialLineAtEOFIsAnsweredWithAnErrorLine(t *testing.T) {
 	s := &Session{Log: discardLog()}
 	s.init()
 	s.serveUI(c, uiListener{kind: ipc.OriginUser})
-	if got, want := c.out.String(), `{"version":"1.0","error":{"code":"invalid","surfaceId":"","message":"invalid message"}}`+"\n"; got != want {
+	if got, want := c.out.String(), capabilities+`{"version":"1.0","error":{"code":"invalid","surfaceId":"","message":"invalid message"}}`+"\n"; got != want {
 		t.Errorf("the answer is %q", got)
 	}
 }
@@ -145,7 +189,8 @@ func TestProtoClosesASessionSocketConnectionPastMaxUIConns(t *testing.T) {
 	// The ones being served are still open: a request on one is answered.
 	held[0].SetDeadline(time.Now().Add(10 * time.Second))
 	go held[0].Write([]byte(`{"version":"1.0","mosey_handup":{"destination":"B"}}` + "\n"))
-	if b, err := bufio.NewReader(held[0]).ReadString('\n'); err != nil || !strings.Contains(b, "no-client") {
+	past := false
+	if b, err := readAnswer(t, bufio.NewReader(held[0]), &past); err != nil || !strings.Contains(b, "no-client") {
 		t.Errorf("a served connection: %q, %v", b, err)
 	}
 }

@@ -3,9 +3,11 @@ package view
 import (
 	"bytes"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/danielbodart/mosey/internal/gui/markdown"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
 )
 
@@ -40,6 +42,12 @@ func FuzzBuild(f *testing.F) {
 		`{"id":"t","component":"Text","text":"go"},{"id":"l","component":"List","children":{"componentId":"b","path":"/r"},"direction":"horizontal"},`+
 		`{"id":"b","component":"Button","child":"x","action":{"event":{"name":"pick","context":{"v":{"@path":"v"}}}}},{"id":"x","component":"Text","text":{"@path":"v"}}`,
 		`{"r":[{"v":1},{"v":2}]}`)))
+	// Each align on a Row, a Column and a List (stage 3 step 3).
+	f.Add([]byte(createLine(`{"id":"root","component":"Column","children":["r","l"],"align":"center"},{"id":"r","component":"Row","children":["a"],"align":"end"},`+
+		`{"id":"a","component":"Text","text":"a"},{"id":"l","component":"List","children":["b"],"align":"start"},{"id":"b","component":"Text","text":"b"}`, "")))
+	// A Text with marks, and one that binds its Markdown (stage 3 step 2).
+	f.Add([]byte(createLine(`{"id":"root","component":"Row","children":["a","b"]},{"id":"a","component":"Text","text":"**b** *i* `+"`c`"+`"},`+
+		`{"id":"b","component":"Text","text":{"@path":"/m"},"variant":"chip"}`, `{"m":"[l](u) _x_"}`)))
 	f.Fuzz(func(t *testing.T, in []byte) {
 		for _, scope := range []a2ui.Scope{a2ui.Remote, a2ui.Local} {
 			s := surfaceFrom(in, scope)
@@ -71,6 +79,12 @@ func FuzzBuild(f *testing.F) {
 				}
 				if !local && (x.Type == "Terminal" || x.Type == "Surfaces") {
 					t.Fatalf("a remote surface shows a %s", x.Type)
+				}
+				if (x.Type == "Column" || x.Type == "Row" || x.Type == "List") && !slices.Contains([]string{"stretch", "start", "center", "end"}, x.Align) {
+					t.Fatalf("a %s aligns %q", x.Type, x.Align)
+				}
+				if x.Type == "Text" && x.Text != markdown.Plain(x.Runs) {
+					t.Fatalf("a Text's plain text %q is not its runs' %q", x.Text, x.Runs)
 				}
 				if x.Type == "Button" && (x.Action.Seq != s.Seq || x.Action.Context.Kind != a2ui.Object) {
 					t.Fatalf("action %+v", x.Action)

@@ -6,6 +6,7 @@ import (
 	"math"
 	"strconv"
 
+	"github.com/danielbodart/mosey/internal/gui/markdown"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
 )
 
@@ -33,8 +34,12 @@ type Node struct {
 	// it. A template makes one node for each row from one component, so
 	// the key holds the row's index on each level, not only the id.
 	Key uint64
-	// Text is a Text's text, or a TextField's label, resolved.
+	// Text is a Text's text, or a TextField's label, resolved. A Text's
+	// is its plain text: what a reader sees, without its marks.
 	Text string
+	// Runs is a Text's text with its marks (B12, internal/gui/markdown):
+	// one run for each style. A text with no marks is one plain run.
+	Runs []markdown.Run
 	// Value is a TextField's value, resolved from the data model that
 	// this tree was built from: the renderer's copy, with what the user
 	// typed (A2UI's two-way binding, ui.md §7).
@@ -44,10 +49,11 @@ type Node struct {
 	// binds the whole data model, which the user cannot edit.
 	Path a2ui.Pointer
 	// Variant is a Text's, a Button's or a TextField's variant; Justify is
-	// a Row's or a Column's; Frame is a Surfaces's; Axis is a Divider's
-	// axis or a List's direction. Each is the catalog's default when the
-	// component has none.
-	Variant, Justify, Frame, Axis string
+	// a Row's or a Column's; Align is a Row's, a Column's or a List's
+	// (B32); Frame is a Surfaces's; Axis is a Divider's axis or a List's
+	// direction. Each is the catalog's default when the component has
+	// none.
+	Variant, Justify, Align, Frame, Axis string
 	// Group is a Surfaces's group: "" is the default place.
 	Group string
 	// Weight is the flex weight inside a Row or a Column, in (0,
@@ -111,12 +117,15 @@ func (b *builder) node(id string, scope a2ui.Pointer, parent uint64) *Node {
 	switch def.Name {
 	case "Column", "Row":
 		n.Justify = b.enum(c, "justify")
+		n.Align = b.enum(c, "align")
 		n.Children = b.children(c, scope, n.Key)
 	case "List":
 		n.Axis = b.enum(c, "direction")
+		n.Align = b.enum(c, "align")
 		n.Children = b.children(c, scope, n.Key)
 	case "Text":
-		n.Text = b.text(c, "text", scope)
+		n.Runs = markdown.Parse(b.text(c, "text", scope))
+		n.Text = markdown.Plain(n.Runs)
 		n.Variant = b.enum(c, "variant")
 	case "Button":
 		n.Variant = b.enum(c, "variant")

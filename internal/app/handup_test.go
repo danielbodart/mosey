@@ -16,11 +16,17 @@ import (
 )
 
 // sessionSocket is a fake proto on a session socket: it reads one request
-// and writes answers in order, then closes. The requests it read come on
-// the channel. The directory is short, as a unix socket's path must be.
+// and writes the capabilities line and the answers in order, then
+// closes, as proto's first line is the capabilities line (ui.md §5.4).
+// The requests it read come on the channel. The directory is short, as a
+// unix socket's path must be.
 func sessionSocket(t *testing.T, answers ...handup.Answer) (userenv.UI, <-chan handup.Request) {
 	t.Helper()
-	var lines [][]byte
+	caps, err := uisock.MarshalCapabilities([]string{"https://example.com/catalog"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := [][]byte{caps}
 	for _, a := range answers {
 		b, err := handup.MarshalAnswer(a)
 		if err != nil {
