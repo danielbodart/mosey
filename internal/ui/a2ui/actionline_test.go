@@ -149,12 +149,11 @@ func TestAnActionLineCarriesTheResolvedEvent(t *testing.T) {
 // capsControl is the last line of caps.jsonl: a capabilities line whose
 // ids are a string, not an array. Its verdict "invalid" shows that
 // check.py ran the schema.
-const capsControl = `{"version":"1.0","rendererCapabilities":{"supportedCatalogIds":"x"}}`
+const capsControl = `{"a2uiRendererCapabilities":{"1.0":{"supportedCatalogIds":"x"}}}`
 
 // ui.md §5.4: the capabilities line, made from the catalog table, is the
 // line of caps.jsonl. check.py recorded that renderer_capabilities.json
-// takes its version and body as {"1.0": body}, and refuses the negative
-// control. A line that changed without a new verdict fails here.
+// takes the line's one object, and refuses the negative control. A line that changed without a new verdict fails here.
 func TestTheCapabilitiesLineIsValidA2UI(t *testing.T) {
 	verdicts := map[string]string{}
 	f, err := os.Open("testdata/schema/verdicts.txt")

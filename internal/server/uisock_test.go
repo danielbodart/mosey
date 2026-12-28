@@ -59,7 +59,7 @@ func TestTheShellGetsOnlyItsOwnSessionsMoseyUI(t *testing.T) {
 
 // capabilities is the line that proto writes first on each connection
 // (ui.md §5.4): mosey's catalog id, then the basic one.
-const capabilities = `{"version":"1.0","rendererCapabilities":{"supportedCatalogIds":["https://github.com/danielbodart/mosey/catalog/v1","https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"]}}` + "\n"
+const capabilities = `{"a2uiRendererCapabilities":{"1.0":{"supportedCatalogIds":["https://github.com/danielbodart/mosey/catalog/v1","https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"]}}}` + "\n"
 
 // readAnswer reads r's next line. The first line of a connection is the
 // capabilities line (ui.md §5.4): readAnswer checks it and reads past

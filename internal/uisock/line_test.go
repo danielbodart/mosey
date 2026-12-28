@@ -296,7 +296,7 @@ func FuzzParseEnvelope(f *testing.F) {
 // the order of the table, and an owner can tell it from every other line.
 func TestTheCapabilitiesLineIsTheSpecsLine(t *testing.T) {
 	b, err := MarshalCapabilities([]string{"https://a/m", "https://b/basic"})
-	want := `{"version":"1.0","rendererCapabilities":{"supportedCatalogIds":["https://a/m","https://b/basic"]}}` + "\n"
+	want := `{"a2uiRendererCapabilities":{"1.0":{"supportedCatalogIds":["https://a/m","https://b/basic"]}}}` + "\n"
 	if err != nil || string(b) != want {
 		t.Fatalf("got %s, %v", b, err)
 	}
@@ -304,7 +304,12 @@ func TestTheCapabilitiesLineIsTheSpecsLine(t *testing.T) {
 		t.Errorf("IsCapabilities does not know the line")
 	}
 	e, _ := MarshalError(CodeInvalid, "", "x")
-	for _, other := range [][]byte{e, []byte(`{"version":"1.0","action":{}}` + "\n"), []byte("{\n"), []byte(`{"version":"0.9","rendererCapabilities":{}}` + "\n")} {
+	for _, other := range [][]byte{e, []byte(`{"version":"1.0","action":{}}` + "\n"), []byte("{\n"),
+		[]byte(`{"version":"1.0","rendererCapabilities":{"supportedCatalogIds":[]}}` + "\n"),
+		[]byte(`{"a2uiRendererCapabilities":"1.0"}` + "\n"),
+		[]byte(`{"a2uiRendererCapabilities":{},"version":"1.0"}` + "\n"),
+		[]byte(`{"a2uiRendererCapabilities":{},"a2uiRendererCapabilities":{}}` + "\n"),
+		[]byte(`{"a2uiRendererCapabilities":{}}`)} {
 		if IsCapabilities(other) {
 			t.Errorf("IsCapabilities takes %s", other)
 		}

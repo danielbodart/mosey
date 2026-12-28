@@ -54,13 +54,13 @@ for i, line in enumerate(open(os.path.join(here, "out.jsonl")), 1):
     verdict = "valid" if events.is_valid(json.loads(line)) else "invalid"
     print(f"out.jsonl:{i} {digest} {verdict}")
 
-# The capabilities line (ui.md §5.4) carries the "1.0" structure of
-# renderer_capabilities.json, with the version in the envelope. So the
-# object that the schema checks is {version: body}.
+# The capabilities line (ui.md §5.4) is one member,
+# a2uiRendererCapabilities, whose value is the object that
+# renderer_capabilities.json describes. The schema checks that object.
 caps = Draft202012Validator(json.load(open(os.path.join(spec, "renderer_capabilities.json"))), registry=reg)
 for i, line in enumerate(open(os.path.join(here, "caps.jsonl")), 1):
     line = line.rstrip("\n")
     digest = hashlib.sha256(line.encode()).hexdigest()[:16]
     obj = json.loads(line)
-    verdict = "valid" if set(obj) == {"version", "rendererCapabilities"} and caps.is_valid({obj["version"]: obj["rendererCapabilities"]}) else "invalid"
+    verdict = "valid" if set(obj) == {"a2uiRendererCapabilities"} and caps.is_valid(obj["a2uiRendererCapabilities"]) else "invalid"
     print(f"caps.jsonl:{i} {digest} {verdict}")

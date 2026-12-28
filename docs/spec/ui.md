@@ -1129,19 +1129,21 @@ documentation says so (§10).
 
 proto sends four kinds of line to an owner [G20 (5)]:
 
-- **`rendererCapabilities`**: the first line on each connection. proto
-  writes it before it reads a line [D: Dan, 2026-12-27, B29 in
+- **`a2uiRendererCapabilities`**: the first line on each connection.
+  proto writes it before it reads a line [D: Dan, 2026-12-27, B29 in
   `docs/plans/base-catalog-and-themes.md`].
   ```
-  {"version":"1.0","rendererCapabilities":{"supportedCatalogIds":[…]}}
+  {"a2uiRendererCapabilities":{"1.0":{"supportedCatalogIds":[…]}}}
   ```
   `supportedCatalogIds` lists mosey's catalog id first, then the basic
   id (§7.0). The list comes from the catalog table
   (`a2ui.SupportedCatalogIDs`), so it never names a catalog that mosey
-  does not take. The body is the `1.0` structure of A2UI's
-  `renderer_capabilities.json`. The line's `version` takes the place of
-  that schema's version key [A2UI `renderer_capabilities.json`]. A2UI
-  sends this object in the metadata of an A2A message. The socket has
+  does not take. The value of the line's one member is the object of
+  A2UI's `renderer_capabilities.json`, with its version key, under a
+  name of its own [D: Dan, 2026-12-28; A2UI
+  `renderer_capabilities.json`]. So the line has no `version` member,
+  unlike the other lines. A2UI sends this object in the metadata of an
+  A2A message. The socket has
   no such envelope, so it is a line of its own. An A2UI library on the
   socket chooses a catalog from it. An owner that draws nothing can skip
   it: hand-up skips it (`jump.md` §11). It is an addition in the
@@ -1178,8 +1180,8 @@ that commit. Step 22 (a) also added a line for the schemas to
 `DEPENDENCIES.md`. mosey is Apache-2.0 too (PLAN D2), so it needs no
 second licence text. A test checks each A2UI message line that proto writes,
 `action` and `error`, against them. A second test checks the
-capabilities line: its `version` and body, as one object
-`{"1.0": body}`, against `renderer_capabilities.json`. That line is in
+capabilities line: the value of its one member,
+`a2uiRendererCapabilities`, against `renderer_capabilities.json`. That line is in
 `testdata/schema/caps.jsonl`, with a negative control. The lines are in
 `testdata/schema/out.jsonl`, with a negative control.
 `check.py` records the verdicts of `renderer_to_agent.json` on them,
