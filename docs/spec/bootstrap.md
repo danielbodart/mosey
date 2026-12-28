@@ -768,12 +768,13 @@ job makes exactly this [choice]:
   (G1 as amended 2026-12-24). They are static, with cgo off, and
   GUI-subsystem programs. D7 never sends a moseygui: an upload sends the
   static `mosey` (G4). The release job does not run it, so it checks that
-  it contains `V`'s bytes, and that a Windows one is a GUI program. One more asset, `JetBrainsMono-OFL.txt`, is the licence of
-  the font inside it.
+  it contains `V`'s bytes, and that a Windows one is a GUI program. Two more assets are the licences of what is inside it:
+  `JetBrainsMono-OFL.txt`, of the font, and
+  `MaterialSymbols-LICENSE.txt`, of the icons.
 - **The checksums.** One asset named `SHA256SUMS`, in `sha256sum(1)`'s
   text format. Per binary, it has 64 lower-case hex digits, two spaces,
   the asset's name and a newline. The lines are sorted by name. It lists
-  the binaries only, `moseygui` included, and not the licence. A client
+  the binaries only, `moseygui` included, and not the licences. A client
   finds its line by name, so the `moseygui` line changes nothing for D7.
 - **The build attestations** (S1, D7 as amended 2026-11-15, and again the
   same day: client-side checking removed). These are not release assets.

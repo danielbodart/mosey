@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/danielbodart/mosey/internal/ui/svgpath"
 	"github.com/danielbodart/mosey/internal/ui/tlv"
 	"github.com/danielbodart/mosey/internal/uisock"
 )
@@ -582,6 +583,8 @@ func (r *reader) prop(pd *PropDef, where string, v Value) Prop {
 		p.Pairs = r.pairs(where, v, 1, MaxTabs, "title", "child", r.id)
 	case KChecks:
 		p.Pairs = r.checks(where, v)
+	case KIcon:
+		p.Dyn, p.Text = r.icon(pd, where, v)
 	case KEnum:
 		p.Text = r.str(where, v)
 		if !slices.Contains(pd.Enum, p.Text) && r.err == nil {
@@ -688,6 +691,45 @@ func (r *reader) checks(where string, v Value) []Pair {
 		ps = append(ps, p)
 	}
 	return ps
+}
+
+// icon reads an Icon's name [A2UI Icon.name]: a name of pd's list, an
+// object {svgPath} whose value is a DynamicString, or a binding to a
+// name. A literal svgPath must parse within svgpath's bounds, so that
+// the owner learns at once why a path does not draw. A bound name or path
+// is checked where it is drawn: a value there that is not a name, or not
+// a path, draws nothing (internal/gui/view).
+func (r *reader) icon(pd *PropDef, where string, v Value) (Dyn, string) {
+	switch {
+	case v.Kind == String:
+		if !slices.Contains(pd.Enum, v.S) {
+			r.fail("%s is not an icon name", where)
+		}
+		return Dyn{Lit: v}, ""
+	case v.Kind == Object:
+		if _, ok := get(v, IconSVGPath); !ok {
+			return r.dyn(where, v), "" // a binding, and nothing else
+		}
+		if !r.members(where, v, []string{IconSVGPath}) {
+			return Dyn{}, ""
+		}
+		d := r.typedDyn(KString, where+"."+IconSVGPath, member(v, IconSVGPath))
+		if r.err == nil && !d.Bound && d.Call == nil {
+			if err := checkSVGPath(d.Lit.S); err != nil {
+				r.fail("%s.%s: %v", where, IconSVGPath, err)
+			}
+		}
+		return d, IconSVGPath
+	}
+	r.fail("%s is not an icon name, an svgPath or a binding", where)
+	return Dyn{}, ""
+}
+
+// checkSVGPath holds a literal svgPath to SVG's path grammar and to
+// svgpath's bounds (MaxSVGPath, ui.md §15).
+func checkSVGPath(s string) error {
+	_, err := svgpath.Parse(s)
+	return err
 }
 
 // propDyn reads a dynamic property: a call, a binding, or a literal that
@@ -990,6 +1032,13 @@ func appendProp(b []byte, pd *PropDef, p Prop, tag bool) []byte {
 		return appendPairs(b, p.Pairs, "label", "value", tag)
 	case KTabs:
 		return appendPairs(b, p.Pairs, "title", "child", tag)
+	case KIcon:
+		if p.Text != IconSVGPath {
+			return appendDyn(b, p.Dyn, tag)
+		}
+		b = append(b, `{"`+IconSVGPath+`":`...)
+		b = appendDyn(b, p.Dyn, tag)
+		return append(b, '}')
 	case KChecks:
 		b = append(b, '[')
 		for i, c := range p.Pairs {

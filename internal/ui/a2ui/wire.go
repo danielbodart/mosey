@@ -56,6 +56,18 @@ const (
 	childrenTemplate = 1
 )
 
+// The forms of an Icon's name on the wire (ui.md §4.2). The set is open:
+// a form that this build does not know is a later release's (ErrUnknown),
+// as for a dynamic value.
+const (
+	// iconName is a name: its place in the catalog's list, a uvarint.
+	iconName = 0
+	// iconBinding is a binding to a name: its path, a str.
+	iconBinding = 1
+	// iconPath is an svgPath: a string's dynamic value.
+	iconPath = 2
+)
+
 // errLocalOnly is a Terminal or a Surfaces component in a catalog 1
 // surface in a diff from the wire. Only the local layout may hold them, so no document from the far
 // side can shape, hide or hold a frame, or show the terminal [G20 (1)]
@@ -189,6 +201,15 @@ func wireProp(b []byte, pd *PropDef, p Prop) []byte {
 		v = tlv.AppendValue(v, p.Dyn.Lit)
 	case KOptions, KTabs, KChecks:
 		v = wirePairs(v, p.Pairs)
+	case KIcon:
+		switch {
+		case p.Text == IconSVGPath:
+			v = wireDyn(append(v, iconPath), p.Dyn)
+		case p.Dyn.Bound:
+			v = tlv.AppendStr(append(v, iconBinding), p.Dyn.Path)
+		default:
+			v = tlv.AppendUvarint(append(v, iconName), uint64(slices.Index(pd.Enum, p.Dyn.Lit.S)))
+		}
 	case KEnum:
 		v = tlv.AppendUvarint(v, uint64(slices.Index(pd.Enum, p.Text)))
 	case KChild, KGroup:
@@ -731,6 +752,8 @@ func (d *decoder) readProp(vr *tlv.Reader, pd *PropDef, parent *tlv.Reader) (p P
 		})
 	case KChecks:
 		p.Pairs, err = d.readChecks(vr)
+	case KIcon:
+		p.Dyn, p.Text, err = readIcon(vr, pd)
 	case KTabs:
 		p.Pairs, err = d.readPairs(vr, 1, MaxTabs, func(r *tlv.Reader) (string, error) {
 			id := r.Str(MaxID)
@@ -770,6 +793,41 @@ func (d *decoder) readProp(vr *tlv.Reader, pd *PropDef, parent *tlv.Reader) (p P
 		return Prop{}, false, err
 	}
 	return p, true, nil
+}
+
+// readIcon reads an Icon's name in one of its forms, with the rules that
+// the JSON checks hold it to (reader.icon). A name's place past the
+// catalog's list, or a form that this build does not know, is a later
+// release's (ErrUnknown): the name is critical, so the component is
+// refused.
+func readIcon(vr *tlv.Reader, pd *PropDef) (Dyn, string, error) {
+	switch form := vr.Byte(); form {
+	case iconName:
+		i := vr.Uvarint(math.MaxUint64)
+		if err := vr.Err(); err != nil {
+			return Dyn{}, "", err
+		}
+		if i >= uint64(len(pd.Enum)) {
+			return Dyn{}, "", unknown("the icon %d", i)
+		}
+		return Dyn{Lit: StringValue(pd.Enum[i])}, "", nil
+	case iconBinding:
+		d, err := readDynForm(vr, dynBinding)
+		return d, "", err
+	case iconPath:
+		d, err := readTypedDyn(vr, KString)
+		if err == nil && !d.Bound && d.Call == nil {
+			if perr := checkSVGPath(d.Lit.S); perr != nil {
+				err = malformed("an svgPath: %v", perr)
+			}
+		}
+		return d, IconSVGPath, err
+	default:
+		if err := vr.Err(); err != nil {
+			return Dyn{}, "", err
+		}
+		return Dyn{}, "", unknown("the icon form %d", form)
+	}
 }
 
 // readTypedDyn reads a dynamic value of the kind k, whose literal must

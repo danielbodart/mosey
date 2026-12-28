@@ -4,10 +4,12 @@ import (
 	"encoding/binary"
 	"hash/fnv"
 	"math"
+	"slices"
 	"strconv"
 
 	"github.com/danielbodart/mosey/internal/gui/markdown"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
+	"github.com/danielbodart/mosey/internal/ui/svgpath"
 )
 
 // MaxNodes is the most nodes that Build makes for one surface [choice: a
@@ -56,6 +58,13 @@ type Node struct {
 	Variant, Justify, Align, Frame, Axis string
 	// Group is a Surfaces's group: "" is the default place.
 	Group string
+	// Icon is an Icon's name, resolved, when it is one of
+	// a2ui.IconNames; Shape is its svgPath, parsed, in a 24 by 24 box
+	// (icons.SVGPathBox). An Icon has at most one of them: a bound value
+	// that is neither a name nor a path that parses has neither, and
+	// draws nothing.
+	Icon  string
+	Shape svgpath.Path
 	// Weight is the flex weight inside a Row or a Column, in (0,
 	// MaxWeight]; 0 is no weight, so the node takes its own size.
 	Weight float32
@@ -146,6 +155,8 @@ func (b *builder) node(id string, scope a2ui.Pointer, parent uint64) *Node {
 		}
 	case "Divider":
 		n.Axis = b.enum(c, "axis")
+	case "Icon":
+		n.Icon, n.Shape = b.icon(c, scope)
 	case "Surfaces":
 		if p, ok := prop(c, "group"); ok {
 			n.Group = p.Text
@@ -197,6 +208,33 @@ func (b *builder) child(c *a2ui.Component, scope a2ui.Pointer, parent uint64) []
 		}
 	}
 	return nil
+}
+
+// icon is an Icon's name, resolved: the name when it is one of
+// a2ui.IconNames, or the svgPath, parsed, when it parses within
+// svgpath's bounds (ui.md §7). a2ui checks a literal one already; a
+// bound one is the data model's, so it is checked here. A value that is
+// neither gives nothing, so the Icon draws nothing [A2UI basic catalog
+// guide: a medium that a renderer does not take renders nothing].
+func (b *builder) icon(c *a2ui.Component, scope a2ui.Pointer) (string, svgpath.Path) {
+	p, ok := prop(c, "name")
+	if !ok {
+		return "", nil
+	}
+	v, ok := b.dyn(p.Dyn, scope)
+	if !ok || v.Kind != a2ui.String {
+		return "", nil
+	}
+	if p.Text == a2ui.IconSVGPath {
+		if path, err := svgpath.Parse(v.S); err == nil {
+			return "", path
+		}
+		return "", nil
+	}
+	if slices.Contains(a2ui.IconNames, v.S) {
+		return v.S, nil
+	}
+	return "", nil
 }
 
 // KeySource is the source component of an action that a key gives

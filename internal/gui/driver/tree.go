@@ -161,12 +161,17 @@ type Component struct {
 	// Node is the node's key: it stays while the node keeps its place.
 	Node uint64 `json:"node"`
 	// Kind is the component's type in catalog v1 (Text, Button,
-	// TextField, Row, Column, List, Card, Divider), or WindowButton.
+	// TextField, Row, Column, List, Icon, Card, Divider), or
+	// WindowButton.
 	Kind    string `json:"kind"`
 	Variant string `json:"variant,omitempty"`
 	// Axis is a Divider's axis or a List's direction: "horizontal" or
 	// "vertical".
 	Axis string `json:"axis,omitempty"`
+	// Icon is the icon that an Icon or a TextField's eye draws: its name,
+	// or "svgPath" for an Icon that draws its own path. An Icon whose
+	// bound value is neither has none, and draws nothing.
+	Icon string `json:"icon,omitempty"`
 	// Align is a Row's, a Column's or a List's alignment across (B32):
 	// "stretch", "start", "center" or "end".
 	Align string `json:"align,omitempty"`

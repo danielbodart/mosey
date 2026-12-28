@@ -222,6 +222,29 @@ Not a Go module: the font, inside the binary (G6), from nixpkgs'
 `jetbrains-mono`. Its four static styles and `OFL.txt` are in
 `cmd/moseygui/fonts/`. A release carries `OFL.txt`.
 
+### Material Symbols (Apache License 2.0)
+
+Not a Go module: the built-in icon set, inside `moseygui` as path data
+(B11 in `docs/plans/base-catalog-and-themes.md`).
+
+- **Source:** <https://github.com/google/material-design-icons>, commit
+  `10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7` (2026-10-23). The files
+  are `symbols/web/<name>/materialsymbolsoutlined/<name>_fill1_24px.svg`
+  (and `<name>_24px.svg` for the two outlines).
+- **What:** one icon for each of the 59 names of A2UI v1.0's `Icon`,
+  11,519 bytes of path data in `internal/gui/icons/material.go`.
+- **Licence:** Apache License 2.0, as mosey's own (D2). The
+  repository's `LICENSE` is in `internal/gui/icons/LICENSE`. A release
+  carries it as `MaterialSymbols-LICENSE.txt`. The repository has no
+  `NOTICE` file.
+- **Regenerate:** `scripts/material-symbols.sh`. It fetches the files
+  over HTTPS into a new, empty directory. `scripts/material-symbols.py`
+  reads them with `python3 -I`, and refuses a file that is not in the
+  form of Google's files. To move to a new commit, change the commit in
+  the script and here.
+- **Why it:** no font and no Go module. A native look can choose
+  another set with the theme's `icon.set`.
+
 ## In the standard library, with a known gap
 
 ### `crypto/hpke`: X-Wing (ML-KEM-768 + X25519)
