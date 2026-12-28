@@ -27,7 +27,7 @@ func (s *Scrollback) Line(g *screen.Grid, n uint64) (Row, bool) {
 		return Row{}, false
 	}
 	if _, rows := g.Size(); i < uint64(rows) {
-		return Row{Cells: g.Row(int(i))}, true
+		return Row{Cells: g.Row(int(i)), Wrap: g.Wrap(int(i))}, true
 	}
 	return Row{}, false
 }

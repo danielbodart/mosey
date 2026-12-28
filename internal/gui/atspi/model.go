@@ -821,16 +821,18 @@ func textEvents(path, old, now string) []Event {
 // TextChanged events (termEdits), then TextCaretMoved if the caret moved.
 // A terminal that had no text had the empty text, with no caret.
 func termEvents(path string, o, n *node) []Event {
-	old, shift, caret := "", 0, -1
+	old, cut, caret := "", 0, -1
 	if o.term != nil {
 		old, caret = o.text, o.term.caret
-		if n.term.top > o.term.top {
-			shift = int(min(n.term.top-o.term.top, uint64(len(n.term.rowStart))))
+		// The first row that stayed, when rows scrolled off the top and
+		// some stayed.
+		if n.term.top > o.term.top && n.term.top-o.term.top < uint64(len(o.term.rowStart)) {
+			cut = o.term.rowStart[n.term.top-o.term.top]
 		}
 	}
 	var out []Event
 	if old != n.text {
-		out = editEvents(path, termEdits([]rune(old), []rune(n.text), shift))
+		out = editEvents(path, termEdits([]rune(old), []rune(n.text), cut))
 	}
 	if n.term.caret != caret {
 		out = append(out, Event{Path: path, Interface: EventObject, Member: "TextCaretMoved", Detail1: int32(n.term.caret), Data: int32(0)})

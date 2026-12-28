@@ -224,9 +224,17 @@ func check(t *testing.T, m *Model, events []Event) {
 func fuzzScreen(data []byte, cx, cy uint8, top uint64) *driver.TerminalScreen {
 	s := &driver.TerminalScreen{CursorX: int(cx % (termCols + 2)), CursorY: int(cy%8) - 1, Top: top}
 	row := []screen.Cell{}
-	flush := func() {
+	// flush ends the row as w says: hard, soft-wrapped, padded, or the
+	// padded bit alone, which no screen sends.
+	flush := func(w screen.Wrap) {
 		for len(row) < termCols {
 			row = append(row, screen.Cell{Width: 1})
+		}
+		if w != 0 {
+			for len(s.Wraps) < len(s.Rows) {
+				s.Wraps = append(s.Wraps, 0)
+			}
+			s.Wraps = append(s.Wraps, w)
 		}
 		s.Rows = append(s.Rows, row)
 		row = []screen.Cell{}
@@ -238,7 +246,7 @@ func fuzzScreen(data []byte, cx, cy uint8, top uint64) *driver.TerminalScreen {
 		var c []screen.Cell
 		switch b % 8 {
 		case 0:
-			flush()
+			flush(screen.Wrap(b >> 3 % 4))
 			continue
 		case 1:
 			c = []screen.Cell{{Width: 1}}
@@ -258,17 +266,24 @@ func fuzzScreen(data []byte, cx, cy uint8, top uint64) *driver.TerminalScreen {
 			c = []screen.Cell{{Text: "x", Width: 1}}
 		}
 		if len(row)+len(c) > termCols {
-			flush()
+			// A row that the text filled wraps, padded when a wide
+			// character did not fit.
+			w := screen.WrapSoft
+			if len(row) < termCols {
+				w |= screen.WrapPadded
+			}
+			flush(w)
 		}
 		row = append(row, c...)
 	}
 	if len(row) > 0 || len(s.Rows) == 0 {
-		flush()
+		flush(0)
 	}
 	return s
 }
 
-// FuzzTerminalText shows the terminal any screen, then any other. The
+// FuzzTerminalText shows the terminal any screen, then any other, with
+// rows that end hard, soft-wrapped or padded. The
 // events of the change are at most one delete and then one insert, and a
 // reader that does them on the first text has exactly the second; the
 // caret moves with an event only when it changes. A Text call with any

@@ -5,20 +5,27 @@ import (
 	"unicode/utf8"
 
 	"github.com/danielbodart/mosey/internal/gui/driver"
+	"github.com/danielbodart/mosey/internal/screen"
 )
 
 // The terminal's Text interface (accessibility.md §4). It follows VTE,
 // the terminal that Orca's terminal script is made for: the text is the
-// rows that the window draws, a line feed after each row but the last,
-// and the caret is the cursor. Its offsets count characters (Unicode
-// code points): a wide character is one, and the cell that it covers on
-// its right adds nothing.
+// rows that the window draws, a line feed after each row that ends hard,
+// and none after a row that the program's text soft-wrapped into the
+// next [D: Dan, 2026-12-28]. A line is still one drawn row, as VTE's is:
+// rowStart is the table of where each row starts. The caret is the
+// cursor. Offsets count characters (Unicode code points): a wide
+// character is one, and the cell that it covers on its right adds
+// nothing.
 
 // termText is what the model keeps of the terminal's text, besides the
 // text itself: where each character is, for the extents, and the caret.
 type termText struct {
 	// rowStart is the offset of each row's first character.
 	rowStart []int
+	// soft is set for each row that carries on in the next with no line
+	// feed between them.
+	soft []bool
 	// col and width are the cell column of each character and the cells
 	// that it covers. A line feed is at the column after its row's text,
 	// and covers no cell.
@@ -34,17 +41,27 @@ type termText struct {
 }
 
 // buildTerminal is the text of the screen s, and where each of its
-// characters is. Each row loses its trailing blanks, but the cursor's
-// row keeps the blanks before the cursor, so that the caret is in the
-// text [D: Claude, as VTE]. With the cursor out of the view, the caret
-// is the text's end [D: Claude].
+// characters is. A row that ends hard loses its trailing blanks, and a
+// line feed follows it. A soft-wrapped row keeps every cell, as the
+// program wrote up to its last column, but for a padded row's last cell:
+// the padding that a wide character left when it did not fit
+// [D: Dan, 2026-12-28, as VTE]. The cursor's row keeps the blanks before
+// the cursor, so that the caret is in the text [D: Claude, as VTE].
+// With the cursor out of the view, the caret is the text's end
+// [D: Claude].
 func buildTerminal(s *driver.TerminalScreen, geom driver.Terminal) (string, *termText) {
 	geom.Screen = nil
 	tt := &termText{top: s.Top, geom: geom}
 	var text []rune
 	tt.caret = -1
+	wrap := func(y int) screen.Wrap {
+		if y < len(s.Wraps) {
+			return s.Wraps[y]
+		}
+		return 0
+	}
 	for y, cells := range s.Rows {
-		if y > 0 {
+		if y > 0 && !tt.soft[y-1] {
 			end := 0
 			if n := len(tt.col); n > 0 && tt.rowStart[y-1] < n {
 				end = tt.col[n-1] + tt.width[n-1]
@@ -54,6 +71,12 @@ func buildTerminal(s *driver.TerminalScreen, geom driver.Terminal) (string, *ter
 		}
 		start := len(text)
 		tt.rowStart = append(tt.rowStart, start)
+		w := wrap(y)
+		soft := w&screen.WrapSoft != 0 && y+1 < len(s.Rows)
+		tt.soft = append(tt.soft, soft)
+		if n := len(cells); w&screen.WrapPadded != 0 && n > 0 && cells[n-1].Width == 1 && cells[n-1].Text == "" {
+			cells = cells[:n-1]
+		}
 		// keep is how many characters the row keeps at least: on the
 		// cursor's row, each one before the cursor's cell.
 		keep := 0
@@ -82,8 +105,10 @@ func buildTerminal(s *driver.TerminalScreen, geom driver.Terminal) (string, *ter
 			}
 		}
 		end := len(text)
-		for end > start+keep && text[end-1] == ' ' {
-			end--
+		if !soft {
+			for end > start+keep && text[end-1] == ' ' {
+				end--
+			}
 		}
 		text, tt.col, tt.width = text[:end], tt.col[:end], tt.width[:end]
 		if y == s.CursorY {
@@ -94,9 +119,42 @@ func buildTerminal(s *driver.TerminalScreen, geom driver.Terminal) (string, *ter
 		tt.caret = len(text)
 	}
 	if len(tt.rowStart) == 0 {
-		tt.rowStart = []int{0}
+		tt.rowStart, tt.soft = []int{0}, []bool{false}
 	}
 	return string(text), tt
+}
+
+// rowEnd is the offset just after the characters of row r, before its
+// line feed, in a text of n characters.
+func (tt *termText) rowEnd(r, n int) int {
+	if r+1 >= len(tt.rowStart) {
+		return n
+	}
+	if tt.soft[r] {
+		return tt.rowStart[r+1]
+	}
+	return tt.rowStart[r+1] - 1
+}
+
+// lines is the terminal's text cut into its rows, end to end: each row
+// with its line feed, if it has one. A row with no character and no line
+// feed is no piece. This is VTE's line: one drawn row, whether or not the
+// program's line goes on in the next.
+func (tt *termText) lines(n int) []span {
+	var out []span
+	for r, start := range tt.rowStart {
+		end := n
+		if r+1 < len(tt.rowStart) {
+			end = tt.rowStart[r+1]
+		}
+		if end > start {
+			out = append(out, span{start, end})
+		}
+	}
+	if len(out) == 0 {
+		out = append(out, span{0, n})
+	}
+	return out
 }
 
 // row is the row that holds the character at off, which is 0 up to the
@@ -156,15 +214,17 @@ func (tt *termText) offsetAt(x, y, n int) int {
 		return -1
 	}
 	row := min((y-g.Rect.Y)/g.Cell.H, len(tt.rowStart)-1)
-	end := n
-	if row+1 < len(tt.rowStart) {
-		end = tt.rowStart[row+1] - 1 // the line feed
-	}
+	end := tt.rowEnd(row, n)
 	col := int(math.Floor(float64(x-g.Rect.X-g.Side) / float64(g.Cell.W)))
 	for off := tt.rowStart[row]; off < end; off++ {
 		if col < tt.col[off]+tt.width[off] {
 			return off
 		}
+	}
+	if row+1 < len(tt.rowStart) && tt.soft[row] && end > tt.rowStart[row] {
+		// Past a soft-wrapped row's text: its last character. The
+		// offset after it is the next row's first [D: Claude].
+		return end - 1
 	}
 	return end
 }
@@ -178,8 +238,9 @@ type edit struct {
 }
 
 // termEdits is the edits that take the terminal's text from old to now:
-// at most one delete, then at most one insert, as VTE sends them. shift
-// is how many rows scrolled off the top between them.
+// at most one delete, then at most one insert, as VTE sends them. cut is
+// the offset in old of the first row that did not scroll off the top
+// between them, or 0 when none scrolled or every row did.
 //
 // Two ways are tried, and the one that moves fewer characters wins
 // [D: Claude, as Ghostty chooses]: what went between the common start
@@ -187,23 +248,9 @@ type edit struct {
 // rows deleted from the top and what came inserted, which is the new
 // output only. Without the scroll a screen reader would hear the whole
 // screen again for each line that scrolls.
-func termEdits(old, now []rune, shift int) []edit {
+func termEdits(old, now []rune, cut int) []edit {
 	best := diffEdits(old, now)
-	if shift <= 0 {
-		return best
-	}
-	cut := 0
-	for i, r := range old {
-		if r == '\n' {
-			shift--
-			if shift == 0 {
-				cut = i + 1
-				break
-			}
-		}
-	}
-	if cut == 0 {
-		// Every row scrolled off: nothing of old stays.
+	if cut <= 0 || cut > len(old) {
 		return best
 	}
 	rest := diffEdits(old[cut:], now)

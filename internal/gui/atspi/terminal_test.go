@@ -76,7 +76,7 @@ func textOf(t *testing.T, m *Model, p string) string {
 	return call(t, m, p, IfaceText, "GetText", int32(0), int32(-1)).Body[0].(string)
 }
 
-func TestTheTerminalsTextIsItsRowsWithALineFeedBetween(t *testing.T) {
+func TestTheTerminalsTextIsItsRowsWithALineFeedAfterEachThatEndsHard(t *testing.T) {
 	m, p := termModel(t, termScreen([]string{"$ ls", "a  b", "", ""}, 0, 3, 0))
 	if got := textOf(t, m, p); got != "$ ls\na  b\n\n" {
 		t.Errorf("text %q", got)

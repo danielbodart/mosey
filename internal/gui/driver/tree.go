@@ -132,6 +132,11 @@ type TerminalScreen struct {
 	// for each line that scrolls off the top, so a reader of two
 	// screens knows how far the text moved up.
 	Top uint64
+	// Wraps is how each row ends: row y's is Wraps[y], and a hard end
+	// past the slice's end. A soft-wrapped row carries on in the next
+	// one, so the text has no line feed between them
+	// (accessibility.md §4.1).
+	Wraps []screen.Wrap
 }
 
 // Surface is one surface that a window shows.

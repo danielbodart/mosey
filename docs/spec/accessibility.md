@@ -144,12 +144,27 @@ same facts. So:
 The terminal's Text interface follows VTE, the terminal that Orca's
 terminal script reads [D: Dan, 2026-12-28]:
 
-- The text is the rows that the window draws, top first, with a line
-  feed after each row but the last. Each row is in the text, an empty
-  row too. When the view is scrolled back, the rows are the history's
-  rows that show.
-- Each row loses its trailing blanks. The cursor's row keeps the blanks
+- The text is the rows that the window draws, top first. Each row is in
+  the text, an empty row too. When the view is scrolled back, the rows
+  are the history's rows that show.
+- **A line feed comes only where the line ended** [D: Dan, 2026-12-28].
+  A row that the program's text soft-wrapped into the next row joins
+  it with no line feed. VTE, Windows Terminal, iTerm2 and Konsole do
+  this. The screen state says how each row ends (`screen.md` §2.1,
+  WRAP). The last row has no line feed after it, soft-wrapped or not. A
+  first row that carries on a line from above the view is not special.
+  A row before a marker of lines not shown ends with a line feed.
+- A row that ends hard loses its trailing blanks. A soft-wrapped row
+  keeps all its cells, as the program wrote them, but the last cell of
+  a padded row: the padding that a wide character left when it did not
+  fit [D: Dan, 2026-12-28, as VTE]. The cursor's row keeps the blanks
   before the cursor, so the caret is in the text.
+- **A line is one drawn row** [D: Dan, 2026-12-28], as in VTE, Windows
+  Terminal and iTerm2. `GetStringAtOffset` and `GetTextAtOffset` at
+  `LINE` give the row that holds the offset. The model keeps where
+  each row starts, as VTE keeps its line breaks, because a soft wrap
+  has no line feed to find. A sentence and a paragraph are a line here
+  too.
 - An offset counts characters (Unicode code points). A wide character
   is one character. The cell that it covers on its right adds nothing.
 - **Local echo's predictions are in the text**, as the window draws them
@@ -163,7 +178,9 @@ terminal script reads [D: Dan, 2026-12-28]:
   pixels. Each row has one y. `GetRangeExtents` gives the union of the
   range's characters. `GetOffsetAtPoint` gives the character at the
   point, else the end of the row at that y, else -1 outside the
-  terminal. The rows do not follow the sub-row offset of a scroll
+  terminal. Past the end of a soft-wrapped row it gives the row's last
+  character, because the offset after it is on the next row
+  [D: Claude]. The rows do not follow the sub-row offset of a scroll
   [D: Claude].
 - The alternate screen is not a special case. There is no
   `EditableText` (§6).
@@ -200,7 +217,8 @@ way that moves fewer characters [D: Claude, as Ghostty does]:
 - the text between the common start and the common end of the old and
   the new text: what went, then what came;
 - when rows scrolled off the top (the view's top row number grew), a
-  delete of those rows from the top, and an insert of what came. This
+  delete of those rows from the top, by the row table, so a
+  soft-wrapped row goes whole, and an insert of what came. This
   is only the new output, so a screen reader does not say the whole
   screen again for each line that scrolls. The model uses this way
   only when the rows that stayed did not change.
@@ -257,16 +275,20 @@ A refused call changes nothing and does no act. The only state that a
 call changes is the application's `Id`.
 
 `FuzzCall` sends any call; `FuzzTree` builds the objects from any tree;
-`FuzzTerminalText` shows the terminal any two screens, replays the
-events on the first text, gets the second, and sends the Text calls
-with any offset and point (`internal/gui/atspi`).
+`FuzzTerminalText` shows the terminal any two screens, with rows that
+end hard, soft-wrapped or padded, replays the events on the first text,
+gets the second, and sends the Text calls with any offset and point
+(`internal/gui/atspi`).
 
 ## 9. Tests
 
 - `internal/gui/atspi`: the objects, the trust facts as text, the dots,
   the acts, the refused calls, the events, and the text boundaries.
-  For the terminal: the rows and the line feeds, the trailing blanks and
-  the cursor's row, wide characters, the extents and the points, the
+  For the terminal: the rows and the line feeds, the soft wraps with
+  no line feed, a line as one drawn row across a wrap, the points on
+  both rows of a wrapped line, a padded row, a wrap at the last row, a
+  first row that carries on, the trailing blanks and the cursor's row,
+  wide characters, the extents and the points, the
   caret event only on a change, the scroll and the common start and
   end, and a password typed under echo off, which never gets into the
   text.

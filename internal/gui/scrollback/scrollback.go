@@ -36,6 +36,10 @@ type Row struct {
 	// the terminal client prints "… N lines not shown"
 	// (docs/spec/screen.md §8.7).
 	Missed uint64
+	// Wrap is how the line ends: soft-wrapped into the next row or not
+	// (screen.Wrap). Only the screen reader's text reads it
+	// (accessibility.md §4.1).
+	Wrap screen.Wrap
 }
 
 // Scrollback is the history and the view of it. The zero value is empty
@@ -113,14 +117,15 @@ func (s *Scrollback) Add(h screen.History) int {
 		return 0
 	}
 	var lines [][]screen.Cell
+	var wraps []screen.Wrap
 	var missed uint64
 	switch first := h.First(); {
 	case !s.started:
-		lines = h.Lines
+		lines, wraps = h.Lines, h.Wraps
 	case first > s.next:
-		missed, lines = first-s.next, h.Lines
+		missed, lines, wraps = first-s.next, h.Lines, h.Wraps
 	default:
-		lines = h.Since(s.next)
+		lines, wraps = h.Since(s.next), h.SinceWraps(s.next)
 	}
 	s.started, s.next = true, h.Next
 	added := len(lines)
@@ -129,8 +134,12 @@ func (s *Scrollback) Add(h screen.History) int {
 		added++
 	}
 	up := s.offset > 0 || s.frac > 0
-	for _, l := range lines {
-		s.push(Row{Cells: l})
+	for i, l := range lines {
+		r := Row{Cells: l}
+		if i < len(wraps) {
+			r.Wrap = wraps[i]
+		}
+		s.push(r)
 	}
 	if up && added > 0 {
 		s.offset += added

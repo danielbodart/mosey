@@ -25,7 +25,7 @@ func (m *Model) textCall(n *node, member string, args []any) (Reply, error) {
 		if g > GranularityParagraph {
 			return Reply{}, refuse(ErrInvalidArgs, "no such granularity")
 		}
-		s, start, end := stringAt(t, clamp(len(t), args[0].(int32)), g)
+		s, start, end := stringAt(t, clamp(len(t), args[0].(int32)), g, n.term)
 		return body(s, start, end), nil
 	case "GetTextAtOffset", "GetTextBeforeOffset", "GetTextAfterOffset":
 		bt := args[1].(uint32)
@@ -33,7 +33,7 @@ func (m *Model) textCall(n *node, member string, args []any) (Reply, error) {
 			return Reply{}, refuse(ErrInvalidArgs, "no such boundary type")
 		}
 		step := map[string]int{"GetTextBeforeOffset": -1, "GetTextAtOffset": 0, "GetTextAfterOffset": 1}[member]
-		s, start, end := textAt(t, clamp(len(t), args[0].(int32)), bt, step)
+		s, start, end := textAt(t, clamp(len(t), args[0].(int32)), bt, step, n.term)
 		return body(s, start, end), nil
 	case "GetNSelections":
 		return body(int32(0)), nil
@@ -131,8 +131,9 @@ func clampRange(n int, start, end int32) (int, int) {
 // spans cuts t into its pieces of the boundary bt, which run end to end
 // over the whole text: characters, words with the spaces after them, or
 // lines with their line feed. A sentence is a line: moseygui's texts are
-// labels and fields, not prose.
-func spans(t []rune, bt uint32) []span {
+// labels and fields, not prose. The terminal's lines are its drawn rows
+// (tt.lines), as VTE's are.
+func spans(t []rune, bt uint32, tt *termText) []span {
 	var out []span
 	switch bt {
 	case BoundaryChar:
@@ -148,6 +149,9 @@ func spans(t []rune, bt uint32) []span {
 			}
 		}
 	default:
+		if tt != nil {
+			return tt.lines(len(t))
+		}
 		start := 0
 		for i := 0; i < len(t); i++ {
 			if t[i] == '\n' {
@@ -169,8 +173,8 @@ func isSpace(r rune) bool {
 // textAt is the piece of t of the boundary bt that holds off (step 0),
 // or the one before it (-1) or after it (1), with its start and end. It
 // is empty, at off, when there is no such piece.
-func textAt(t []rune, off int, bt uint32, step int) (string, int32, int32) {
-	list := spans(t, bt)
+func textAt(t []rune, off int, bt uint32, step int, tt *termText) (string, int32, int32) {
+	list := spans(t, bt, tt)
 	at := -1
 	for i, s := range list {
 		if off >= s.start && off < s.end {
@@ -196,7 +200,7 @@ func textAt(t []rune, off int, bt uint32, step int) (string, int32, int32) {
 
 // stringAt is the piece of t of the granularity g that holds off: a
 // character, a word without its spaces, or a line without its line feed.
-func stringAt(t []rune, off int, g uint32) (string, int32, int32) {
+func stringAt(t []rune, off int, g uint32, tt *termText) (string, int32, int32) {
 	bt := BoundaryLineStart
 	switch g {
 	case GranularityChar:
@@ -204,7 +208,7 @@ func stringAt(t []rune, off int, g uint32) (string, int32, int32) {
 	case GranularityWord:
 		bt = BoundaryWordStart
 	}
-	s, start, end := textAt(t, off, bt, 0)
+	s, start, end := textAt(t, off, bt, 0, tt)
 	if g == GranularityChar {
 		return s, start, end
 	}

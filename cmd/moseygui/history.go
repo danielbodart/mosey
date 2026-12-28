@@ -117,13 +117,22 @@ func (w *window) snapshot() view {
 
 // terminalScreen is the rows that v drew, for the accessibility bridge:
 // the text of the terminal (accessibility.md §4). A marker row has the
-// words that the frame draws for it.
+// words that the frame draws for it. A row carries on in the next only
+// when the next is the rest of its line: not a marker, which stands for
+// lines not shown.
 func (v view) terminalScreen() *driver.TerminalScreen {
 	s := &driver.TerminalScreen{Rows: make([][]screen.Cell, len(v.rows)), Top: v.top, CursorY: -1}
 	for y, r := range v.rows {
 		s.Rows[y] = r.Cells
 		if r.Missed > 0 {
 			s.Rows[y] = markerCells(r.Missed)
+			continue
+		}
+		if r.Wrap != 0 && (y+1 == len(v.rows) || v.rows[y+1].Missed == 0) {
+			if s.Wraps == nil {
+				s.Wraps = make([]screen.Wrap, len(v.rows))
+			}
+			s.Wraps[y] = r.Wrap
 		}
 	}
 	if v.g != nil {
