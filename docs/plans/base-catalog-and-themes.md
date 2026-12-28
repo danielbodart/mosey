@@ -346,13 +346,13 @@ confirmed yet.
   - appends to `Notifications {Next, Items}`, and keeps the newest
     `MaxNotifications`;
   - counts a drop in `Stats`, as `ClipboardDropped` does.
-- **The wire.** A new optional property `NOTIFY` (0xEC), in the same form
+- **The wire.** A new optional property `NOTIFY` (0xEE; 0xEC is FARROOT and 0xED is WRAP), in the same form
   as history: `varint first`, `varint n`, then `n` items of `str title`,
   `str body`, then a tail.
   - The diff carries the items from the acknowledged `Next` on.
   - A `first` below the receiver's `Next` is an error.
   - The decode checks every count and string before it changes state.
-  - An older client skips 0xEC and counts it against `MaxUnknownProps`.
+  - An older client skips 0xEE and counts it against `MaxUnknownProps`.
   - It is an addition to the current protocol number.
 - **proto** keeps its own numbering, as for `Bell` (§7.2). A `Next` that
   goes back inside one generation is a violation.
