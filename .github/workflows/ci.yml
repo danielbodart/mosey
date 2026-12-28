@@ -841,7 +841,7 @@ jobs:
             echo
             echo "Static binaries for linux and darwin on amd64 and arm64, and android/arm64, each with a GitHub build attestation."
             echo "The client for windows on amd64 and arm64, as mosey-$V-windows-ARCH.exe, with a GitHub build attestation. It connects to a host that runs Linux or macOS; it runs no session of its own."
-            echo "moseygui, mosey in its own window, for linux/amd64 (Wayland, glibc 2.39 or newer), with a GitHub build attestation. Put it next to the static mosey of the same version, which runs its sessions. Its font's licence is JetBrainsMono-OFL.txt."
+            echo "moseygui, mosey in its own window, for linux/amd64 (Wayland, glibc 2.39 or newer), with a GitHub build attestation. Put it next to the static mosey of the same version, which runs its sessions. Its font's licence is JetBrainsMono-OFL.txt, and its icons' is MaterialSymbols-LICENSE.txt."
             echo "moseygui for windows on amd64 and arm64, as moseygui-$V-windows-ARCH.exe, with a GitHub build attestation. It is the Windows client in its own window. With no HOST it shows your hosts."
             echo "To check what you downloaded: sha256sum --ignore-missing -c SHA256SUMS, and gh attestation verify FILE --repo danielbodart/mosey"
             echo "With Nix: nix run github:danielbodart/mosey/v$V -- HOST"

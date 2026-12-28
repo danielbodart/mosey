@@ -780,8 +780,9 @@ the prop's `len` exactly:
 | options (`KOptions`) | a count of at most `MaxOptions`, then a record for each option: its label in the form of a string's prop above, its value as a str, then a tail |
 | tabs (`KTabs`) | a count of 1 to `MaxTabs`, then a record for each tab: its title in the form of a string's prop above, its child's component id as a str, then a tail |
 | checks (`KChecks`, A2UI's `@checks`) | a count of at most `MaxChecks`, then a record for each check: its condition in the form of a string's prop above, a binding or a call only, its message as a str (0 bytes for none), then a tail |
+| an icon (`KIcon`, an `Icon`'s `name`) | u8 form, then: 0 a name, its place in `a2ui.IconNames` from 0 as a uvarint; 1 a binding to a name, a path str as for a string's prop; 2 an `svgPath`, in the form of a string's prop above. A literal `svgPath` holds the rules of §7 |
 
-- No component of catalog v1 has the last five kinds yet. The
+- No component of catalog v1 has the kinds from `KLitNumber` to `KChecks` yet. The
   components of `docs/plans/base-catalog-and-themes.md` §3.1 take them.
   The child of each tab is a child of its component in the strict tree
   (§5.3 step 3).
@@ -799,6 +800,10 @@ the prop's `len` exactly:
   fails soft [D: B8 and §3.4 in `docs/plans/base-catalog-and-themes.md`].
   A call that breaks the rules of a call (§7) is malformed. A context
   entry takes no call.
+- The form of an icon is open too. A form, or a name's place past the
+  list, that the receiver does not know refuses the component: `name` is
+  critical. A literal `svgPath` that is not path data within its bounds
+  is malformed.
 - An enum is optional in catalog v1. A place that the receiver does not
   know reads as the default, so the receiver drops the prop
   (`versioning.md` §8.2 rule 5).
@@ -1420,6 +1425,7 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
 | 6 | `Terminal` | weight | the local layout only |
 | 7 | `Surfaces` | **group** (`""` is the default place), frame (`bar`, `line`), weight | the local layout only |
 | 8 | `TextField` | **label**, **value**, variant (`shortText`, `obscured`), weight | the passphrase question (§7.5); remote programs (§5.6) |
+| 10 | `Icon` | **name** (a name, `{"svgPath": ...}` or a binding), weight | remote programs |
 | 11 | `Card` | **child**, weight | remote programs |
 | 14 | `Divider` | axis (`horizontal`, `vertical`), weight | remote programs |
 
@@ -1428,6 +1434,25 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
 - The TLV index of a property is its place in its row of the table,
   from 1. The critical properties come first, so the indexes go up in
   each section (§4.2).
+- **An `Icon`** draws one icon in the colour of the text round it [A2UI
+  basic catalog, `Icon`; D: Dan, 2026-12-26, B11 in
+  `docs/plans/base-catalog-and-themes.md`]. Its `name` is one of A2UI
+  v1.0's 59 names, `{"svgPath": p}` with SVG path data in a 24 by 24
+  box, or a binding to a name. `svgPath` is a string, a binding or a
+  call. A name goes on the wire by its place in A2UI's list
+  (`a2ui.IconNames`). A2UI's `name` takes no call.
+  - The checks refuse a name that is not in the list. A literal
+    `svgPath` must be SVG path data [SVG 1.1 §8.3] within
+    `MaxSVGPath` (§15), with every number and point within
+    `svgpath.MaxCoord`. `internal/ui/svgpath` reads it, on the server
+    and on the client. It refuses the whole path at its first error,
+    and the empty path; SVG draws a path up to its first error.
+  - A bound name that is not in the list, or a bound `svgPath` that is
+    not such path data, draws nothing: the `Icon` keeps its square.
+  - moseygui draws a name from the icon set of the theme's `icon.set`
+    (§7.2): in v1, Material Symbols (`internal/gui/icons`, B11). It
+    fills a path by the non-zero rule, as SVG does, and only inside the
+    icon's square. An `Icon` takes no input. It is not a stop (§12).
 - A `Card` draws its one child on a fill with round corners, or inside
   an edge (`card.shape`, §7.2). A `Divider` draws a line across its
   place: a `horizontal` one is as wide as its place, a `vertical` one as
@@ -1913,7 +1938,8 @@ variant `primary` uses the button's primary tokens. The map:
 | `Button` `primary` | fill `color.primary`, text `color.on-primary`, corner `radius.button` |
 | `Button` `default` and `primary` | the space round the label `control.padding.button.x` and `.y`; under the pointer, the fill goes `state.button.hover` toward white |
 | `Button` `borderless` | a row: no fill, text `color.on-surface`, least height `size.row`, corner `radius.row`, the space round the label `control.padding.row.x` and `.y`; selected, `color.focus` at `state.selected.alpha`; under the pointer, at `state.hover.alpha` |
-| `TextField` | edge `color.outline`, corner `radius.button`, the space round the text `control.padding.field.x` and `.y`; the eye is a square of `typography.line-height` times the text size |
+| `TextField` | edge `color.outline`, corner `radius.button`, the space round the text `control.padding.field.x` and `.y`; the eye is a square of `typography.line-height` times the text size, with the icon `visibility` while the text is hidden and `visibilityOff` while it shows, in the caption's colour |
+| `Icon` | a square of `icon.size`; a name from the set `icon.set`; the colour of a `Text` `body` there, so in a `Button` that button's text colour; `spacing.pad` round it |
 | `Card` | `card.shape` `filled`: a fill of `color.surface-container-high`; `outlined`: an edge of `border.edge` in `color.outline-variant` and no fill; the corner `radius.card`; the space round its child `card.padding.x` and `.y`. A fill goes over what is under the card, so a card in a card stays distinct. No shadow in v1 |
 | `Divider` | a line of `divider.thickness` in `color.outline-variant`, as long as its place; `spacing.pad` round it |
 | a surface's panel | `color.surface-container` over `color.surface` |
@@ -1972,6 +1998,9 @@ variant `primary` uses the button's primary tokens. The map:
   (B15). The only `bar.button.shape` is `circle`, the shape that
   moseygui draws. A native look adds its shapes with their drawing.
   `card.shape` is `filled` or `outlined`. The
+  closed-enum type also names the icon set: `icon.set` is the name of
+  a set in the registry of `internal/gui/icons`, and v1 has only
+  `material-symbols`. A native look adds its set to both. The
   white bar has no tokens of its own: it is the terminal's colours,
   reversed.
 - **The trust colours** are the `trust.*` group of the same file (B16).
@@ -2957,6 +2986,8 @@ values that it cites.
 | `MaxPattern` | 256 B: one `regex` pattern | ui | [choice] §7 |
 | `markdown.MaxInput` | 8192 B: the longest `Text` whose marks the client reads | client | [derived: `MaxLongText`, the longest string of a surface] §7 |
 | `markdown.MaxRuns` | 256 runs in one `Text` | client | [choice: each run is a label in each frame] §7 |
+| `MaxSVGPath` | 2048 B and 512 segments: one `svgPath` (`svgpath.MaxBytes`, `svgpath.MaxSegments`); an arc counts as the curves that it becomes, at most 4 | ui, client | [choice: B11 and §7 of `docs/plans/base-catalog-and-themes.md`; the longest built-in icon is 474 B] §7 |
+| `svgpath.MaxCoord` | 65,536: the largest absolute value of a number and of a point of an `svgPath` | ui, client | [choice: far beyond the 24 by 24 box of an `svgPath` and the 960 by 960 box of the built-in icons, and well inside a float32] §7 |
 | `MaxHops` | 8 | ui | [choice: G21 allows one jump host; 8 leaves room for claims] |
 | `MaxHopName` | 255 B | ui | [derived: the largest host name that `server.md` §2.11 allows] §8 |
 | `MaxUIConns` | 32 | proto | [choice] §5.1. A bound open to discussion, not a hard limit; origins have at most half |

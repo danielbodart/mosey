@@ -7,7 +7,9 @@
 # moseygui-<V>-<os>-<arch> for each platform it is built for (with .exe
 # for windows, a GUI-subsystem program, G1 as amended 2026-12-24), with its
 # font's licence as JetBrainsMono-OFL.txt (G6 in
-# docs/plans/gui-and-platforms.md); and SHA256SUMS over the binaries.
+# docs/plans/gui-and-platforms.md) and its icons' as
+# MaterialSymbols-LICENSE.txt (B11 in
+# docs/plans/base-catalog-and-themes.md); and SHA256SUMS over the binaries.
 #
 # usage: scripts/release-assets.sh VERSION OUT [DIR ...]     (default DIR: dist)
 #
@@ -147,9 +149,12 @@ done
 # The licence of the font inside moseygui, which the OFL asks a release
 # of the font to carry.
 install -m 0644 "$(git rev-parse --show-toplevel)/cmd/moseygui/fonts/OFL.txt" "$out/JetBrainsMono-OFL.txt"
+# The licence of the icons inside moseygui: Apache 2.0 asks that a
+# release of them carry it.
+install -m 0644 "$(git rev-parse --show-toplevel)/internal/gui/icons/LICENSE" "$out/MaterialSymbols-LICENSE.txt"
 
 # sha256sum's own format, sorted by name (§4.6); shasum on a Mac writes
-# the same. The binaries only: not the licence.
+# the same. The binaries only: not the licences.
 sum=(sha256sum)
 command -v sha256sum >/dev/null || sum=(shasum -a 256)
 (cd "$out" && "${sum[@]}" "${assets[@]}" "${gui_assets[@]}" | LC_ALL=C sort -k2 >SHA256SUMS)

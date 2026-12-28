@@ -161,6 +161,12 @@ const (
 	// condition, a binding or a call that gives a boolean, and an
 	// optional message [A2UI common_types.json, CheckRule].
 	KChecks
+	// KIcon is A2UI's Icon.name: a name of the PropDef's Enum, an object
+	// {svgPath} whose value is a DynamicString, or a binding to a name
+	// [A2UI Icon.name]. Prop.Dyn holds the name, the binding or the
+	// svgPath; Prop.Text is "svgPath" for the object form, the member
+	// that the object has, and "" for the others.
+	KIcon
 )
 
 // PropDef is one property of a component.
@@ -276,6 +282,14 @@ var Catalog = []ComponentDef{
 				"send the field before a long value at its path, and take the long value away before the field. " +
 				"number is not in catalog v1."},
 		{Name: "weight", Index: 4, Kind: KNumber, Doc: docWeight}}},
+	// Icon is A2UI's basic catalog's, with the code of §3.1 of
+	// docs/plans/base-catalog-and-themes.md. internal/gui/icons draws each
+	// name (B11).
+	{Name: "Icon", Code: 10, Doc: "An icon, in the colour of the text round it.", Props: []PropDef{
+		{Name: "name", Index: 1, Kind: KIcon, Critical: true, Enum: IconNames,
+			Doc: "The icon: one of the names; {\"svgPath\": path} with SVG path data in a 24 by 24 box, " +
+				"at most 2048 bytes and 512 segments; or a binding to a name. A bound value that is not a name or a path draws nothing."},
+		{Name: "weight", Index: 2, Kind: KNumber, Doc: docWeight}}},
 	// Card and Divider are A2UI's basic catalog's [A2UI
 	// catalogs/basic/v1/catalog.json], with the codes of §3.1 of
 	// docs/plans/base-catalog-and-themes.md.
@@ -292,6 +306,27 @@ var Catalog = []ComponentDef{
 // catalogs/basic/v1/catalog.json]. An enum value travels by its index,
 // so the values that came later are appended (§3.1 of
 // docs/plans/base-catalog-and-themes.md).
+// IconNames are the names of an Icon, in A2UI's order [A2UI
+// catalogs/basic/v1/catalog.json, Icon.name]. A name travels by its
+// place in the list, so a name that comes later is appended
+// (versioning.md §8.2 rule 5).
+var IconNames = []string{
+	"accountCircle", "add", "arrowBack", "arrowForward", "attachFile",
+	"calendarToday", "call", "camera", "check", "close", "delete",
+	"download", "edit", "event", "error", "fastForward", "favorite",
+	"favoriteOff", "folder", "help", "home", "info", "locationOn", "lock",
+	"lockOpen", "mail", "menu", "moreVert", "moreHoriz", "notificationsOff",
+	"notifications", "pause", "payment", "person", "phone", "photo", "play",
+	"print", "refresh", "rewind", "search", "send", "settings", "share",
+	"shoppingCart", "skipNext", "skipPrevious", "star", "starHalf",
+	"starOff", "stop", "upload", "visibility", "visibilityOff",
+	"volumeDown", "volumeMute", "volumeOff", "volumeUp", "warning",
+}
+
+// IconSVGPath is the member of an Icon name's object form, which
+// Prop.Text holds for it (KIcon).
+const IconSVGPath = "svgPath"
+
 var justify = []string{"start", "center", "end", "spaceBetween", "spaceAround", "spaceEvenly", "stretch"}
 
 // align is A2UI's cross-axis alignment of a Row, a Column and a List,
@@ -396,6 +431,13 @@ func propSchema(p PropDef) map[string]any {
 		return pairs(1, MaxTabs, "title", "child", ref("Child"))
 	case KChecks:
 		return map[string]any{"type": "array", "maxItems": MaxChecks, "items": ref("CheckRule")}
+	case KIcon:
+		return map[string]any{"oneOf": []any{
+			map[string]any{"type": "string", "enum": p.Enum},
+			map[string]any{"type": "object", "properties": map[string]any{IconSVGPath: ref("DynamicString")},
+				"required": []string{IconSVGPath}, "additionalProperties": false},
+			ref("DataBinding"),
+		}}
 	}
 	panic(fmt.Sprintf("a2ui: no schema for the property kind %d", p.Kind)) // a kind without a case is a bug of this file
 }
