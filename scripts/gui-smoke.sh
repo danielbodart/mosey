@@ -1816,7 +1816,7 @@ waitfor "the secret surface" newsurface
 sid=$(surfaceid)
 wtype -M ctrl -k Tab -m ctrl
 waitfor "the focus in the secret surface" grep -q "surface focus id=$sid window=main$" "$log"
-waitfor "the selection in the secret field" grep -q "surface select id=$sid source=pw row=0$" "$log"
+waitfor "the selection in the secret field" grep -q "surface select id=$sid source=pw row=0 item=0$" "$log"
 secret="s3cret-$n"
 wtype "$secret" -k Return
 waitfor "the secret's action" acted '"name":"secret"'
@@ -2000,7 +2000,7 @@ sessid=18446744073709551613
 focusnow() { grep "surface focus id=[0-9]* window=$1$" "$log" | tail -1 | grep -q "id=$2 "; }
 # selrow SEQ SOURCE ROW: the last selection line of the surface SEQ
 # names SOURCE and ROW, an extended regular expression.
-selrow() { grep "surface select id=$1 " "$log" | tail -1 | grep -Eq "source=$2 row=$3$"; }
+selrow() { grep "surface select id=$1 " "$log" | tail -1 | grep -Eq "source=$2 row=$3 item=[0-9]+$"; }
 swaymsg "[pid=$list app_id=^mosey\\.machines$] focus" >/dev/null
 waitfor "the hosts list's focus with its window's" focusnow "$hostsid" "$hostsid"
 waitfor "the selection on the first host" selrow "$hostsid" row 0
@@ -2144,7 +2144,7 @@ askkeys() {
     wtype -k Return
   else
     wtype -k Tab
-    waitfor "the selection on No" grep -q "surface select id=$cid source=no row=0$" "$log"
+    waitfor "the selection on No" grep -q "surface select id=$cid source=no row=0 item=0$" "$log"
     wtype -k space
   fi
   waitfor "the answer by key" grep -q "consent answer id=$cid answer=$1$" "$log"
@@ -2280,7 +2280,7 @@ for try in wrong right; do
   waitfor "the question's own window" grep -q "surface shown id=$pid group=consent place=window mode=separate$" "$log"
   waitfor "the question's window in sway" consshown
   waitfor "the question's focus with its window's" grep -q "surface focus id=$pid window=$pid$" "$log"
-  waitfor "the selection in the field" grep -q "surface select id=$pid source=field row=0$" "$log"
+  waitfor "the selection in the field" grep -q "surface select id=$pid source=field row=0 item=0$" "$log"
   if [ "$try" = wrong ]; then
     # The driver types the wrong one and presses Enter, through the
     # handlers that the keyboard reaches. Its tree shows the field's
