@@ -198,6 +198,7 @@ What each act does:
 - `press`: presses a component, as a click or Space does. With no
   `surface` in the main window, `id` can name a window button:
   `minimize`, `maximize` or `close`. `FIELD.eye` names a field's eye.
+  A press on a `CheckBox` toggles it.
 - `click`: a press and a release at X, Y, on what the last frame drew
   there. In the terminal it is also a move first, as a pointer gives.
 - `scroll`: in a list, it scrolls one row for each notch. In the
@@ -277,7 +278,10 @@ A component has:
 - `icon`: the icon that an `Icon` or an `Eye` draws: its name, or
   `svgPath` for an `Icon` that draws its own path. An `Icon` whose
   bound value is neither a name nor a path has none.
-- `text`: a Text's or a Button's text, or a field's label. A Text's is
+- `checked`: a `CheckBox`'s state, `true` or `false`. Other kinds have
+  none.
+- `text`: a Text's or a Button's text, or a field's or a `CheckBox`'s
+  label. A Text's is
   its plain text, without the marks of its Markdown (ui.md §7).
 - `runs`: a Text's text in runs of one style, when it has a mark (B12).
   Each run has `text`, and `bold`, `italic` and `code` when they are
@@ -293,8 +297,8 @@ A component has:
 An obscured TextField has one child, its eye, with the id `FIELD.eye`.
 
 The tree has the data that AT-SPI needs: roles from `kind`, names
-from `accessibility`, states from `focus`, `selected`, `enabled` and
-`revealed`, and extents from `rect`. The AT-SPI bridge builds its
+from `accessibility`, states from `focus`, `selected`, `enabled`,
+`revealed` and `checked`, and extents from `rect`. The AT-SPI bridge builds its
 objects from this tree (`accessibility.md`).
 
 ## 6. Obscured values

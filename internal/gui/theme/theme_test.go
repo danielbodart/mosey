@@ -641,3 +641,29 @@ func TestIconSetNamesASetOfTheRegistry(t *testing.T) {
 		t.Error("a set that the registry does not have is accepted")
 	}
 }
+
+// A CheckBox is a box by default and a switch when
+// control.checkbox.shape says so; another shape is refused (§4.1 and
+// §4.4 of docs/plans/base-catalog-and-themes.md). A checked one takes the
+// primary colour, so it follows color.primary.
+func TestACheckBoxIsABoxOrASwitchFromTheTheme(t *testing.T) {
+	b := Builtin()
+	on, off := b.CheckBox(true), b.CheckBox(false)
+	if on.Shape != "box" || on.W != 18 || on.H != 18 || on.Fill != b.Primary || on.Mark != b.OnPrimary || on.Edge.A != 0 {
+		t.Errorf("a checked box = %+v", on)
+	}
+	if off.Fill.A != 0 || off.Edge != b.OnSurfaceVariant || off.Width != b.Ring || off.Gap != 8 {
+		t.Errorf("a clear box = %+v", off)
+	}
+	th := mustParse(t, `{"control":{"checkbox":{"shape":{"$type":"shape","$value":"switch"}}}}`)
+	on, off = th.CheckBox(true), th.CheckBox(false)
+	if on.Shape != "switch" || on.W != 36 || on.H != 20 || on.Radius != 10 || on.Inset != 3 || on.Fill != th.Primary {
+		t.Errorf("a checked switch = %+v", on)
+	}
+	if off.Fill != th.SecondaryContainer || off.Edge != th.Outline || off.Mark != th.OnSurfaceVariant {
+		t.Errorf("a clear switch = %+v", off)
+	}
+	if _, err := parse(t, `{"control":{"checkbox":{"shape":{"$type":"shape","$value":"toggle"}}}}`); err == nil {
+		t.Error("a CheckBox shape that moseygui does not draw is accepted")
+	}
+}

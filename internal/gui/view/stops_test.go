@@ -289,3 +289,34 @@ func TestAHorizontalListMovesWithLeftAndRight(t *testing.T) {
 		}
 	}
 }
+
+// A CheckBox is a stop of its own outside a List, and a row of a List in
+// it, as a checklist moves (§4.2 of plans/base-catalog-and-themes.md).
+// Enter and Space toggle it; the arrows move in its List, and are not
+// taken outside one.
+func TestACheckBoxIsAStopThatEnterAndSpaceToggle(t *testing.T) {
+	list := &Node{Type: "List", Key: 100, Children: []*Node{
+		{Type: "CheckBox", ID: "a", Key: 101}, {Type: "Row", Key: 102, Children: []*Node{{Type: "CheckBox", ID: "b", Key: 103}}}}}
+	root := &Node{Type: "Column", Key: 1, Children: []*Node{{Type: "CheckBox", ID: "agree", Key: 2}, list}}
+	parts := Parts(root, AllShown{})
+	if len(parts) != 2 || parts[0].List != nil || parts[0].Rows[0].Node.Key != 2 || len(parts[1].Rows) != 2 || parts[1].Rows[1].Child != 1 {
+		t.Fatalf("parts %+v", parts)
+	}
+	for _, k := range []string{"Enter", "Space"} {
+		if st := Select(parts, sel(2), k, 1); !st.Taken || st.Press == nil || st.Press.Key != 2 || st.Sel != sel(2) {
+			t.Errorf("%s on a CheckBox: %+v", k, st)
+		}
+		if st := Select(parts, sel(103), k, 1); !st.Taken || st.Press == nil || st.Press.Key != 103 {
+			t.Errorf("%s on a CheckBox in a List: %+v", k, st)
+		}
+	}
+	if st := Select(parts, sel(101), "ArrowDown", 1); !st.Taken || st.Sel != sel(103) || st.Press != nil {
+		t.Errorf("ArrowDown in a list of CheckBoxes: %+v", st)
+	}
+	if st := Select(parts, sel(2), "ArrowDown", 1); st.Taken {
+		t.Errorf("ArrowDown on a CheckBox outside a List is taken: %+v", st)
+	}
+	if got := Initial(parts); got != sel(101) {
+		t.Errorf("the start is %+v; want the List's first row", got)
+	}
+}

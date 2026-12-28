@@ -150,16 +150,16 @@ func (f fieldPath) covers(p Pointer) bool {
 	return true
 }
 
-// shownField is a TextField that the component tree of a surface shows: its
-// fieldPath, and whether its variant is obscured (ui.md §5.6) or
-// longText (ui.md §7).
+// shownField is an input that the component tree of a surface shows: its
+// fieldPath, and whether it is a TextField whose variant is obscured
+// (ui.md §5.6) or longText (ui.md §7).
 type shownField struct {
 	path     fieldPath
 	obscured bool
 	long     bool
 }
 
-// fieldPaths are the fieldPaths of the TextFields that the component tree
+// fieldPaths are the fieldPaths of the inputs that the component tree
 // of s shows from its root, as the renderer resolves them (gui/view): a
 // value that is a literal, or that binds the whole data model, is not one,
 // as the user cannot edit it.
@@ -171,7 +171,15 @@ func (s *Surface) fieldPaths() []fieldPath {
 	return out
 }
 
-// fields are the TextFields of s at fieldPaths, in the same order.
+// inputs are the components whose value the user edits, so that the
+// renderer writes it to its copy of the data model: a TextField's text
+// and a CheckBox's state (§3.3 of docs/plans/base-catalog-and-themes.md).
+// Each binds the path in its property value. A write of the owner's that
+// reaches one counts (Covers), so the owner's write wins over the user's
+// edit for each of them alike (ui.md §4.1, §7).
+var inputs = map[string]bool{"TextField": true, "CheckBox": true}
+
+// fields are the inputs of s at fieldPaths, in the same order.
 func (s *Surface) fields() []shownField {
 	var (
 		out  []shownField
@@ -201,7 +209,7 @@ func (s *Surface) fields() []shownField {
 				for _, k := range p.Children.IDs {
 					walk(k, scope)
 				}
-			case def.Name == "TextField" && pd.Name == "value" && p.Dyn.Bound:
+			case inputs[def.Name] && pd.Name == "value" && p.Dyn.Bound:
 				if f, ok := resolveField(scope, p.Dyn.Path); ok && len(f) > 0 {
 					v := fieldVariant(c)
 					out = append(out, shownField{path: f, obscured: v == variantObscured, long: v == variantLongText})
@@ -261,8 +269,8 @@ func resolveField(scope fieldPath, p string) (fieldPath, bool) {
 	return f, true
 }
 
-// Covers says whether a write at p reaches the value path of a TextField
-// of s: proto counts only such a write (ui.md §4.1) [D: Dan, 2026-12-23:
+// Covers says whether a write at p reaches the value path of an input of
+// s (inputs): proto counts only such a write (ui.md §4.1) [D: Dan, 2026-12-23:
 // every owner write at an edited path wins; D: Claude, 2026-12-23: a
 // write that reaches no field cannot replace an edit, so it takes none of
 // the MaxWrites counts].

@@ -557,3 +557,29 @@ func TestAPointFindsTheDeepestObjectThatShows(t *testing.T) {
 		t.Error("the button is not at its place in its parent")
 	}
 }
+
+// A CheckBox is a check box that says its state, and its one action is
+// the driver's press on its node, as a click on it (§4.1 of
+// docs/plans/base-catalog-and-themes.md).
+func TestACheckBoxSaysItsStateAndItsActionPressesIt(t *testing.T) {
+	w := sample()
+	on := true
+	w.Surfaces[0].Root.Children = append(w.Surfaces[0].Root.Children,
+		driver.Component{ID: "agree", Node: 15, Kind: "CheckBox", Text: "I agree", Checked: &on, Enabled: true, Rect: rect(10, 550, 120, 24)},
+		driver.Component{ID: "news", Node: 16, Kind: "CheckBox", Text: "News", Checked: new(bool), Enabled: true, Rect: rect(140, 550, 120, 24)})
+	m := New("moseygui", "1")
+	m.SetWindow(w)
+	for name, checked := range map[string]bool{"I agree": true, "News": false} {
+		p := find(t, m, RoleCheckBox, name)
+		w := call(t, m, p, IfaceAccessible, "GetState").Body[0].([]uint32)
+		st := States(uint64(w[0]) | uint64(w[1])<<32)
+		if !st.Has(StateCheckable) || st.Has(StateChecked) != checked || !st.Has(StateShowing) {
+			t.Errorf("%s: the states %v", name, st)
+		}
+	}
+	r := call(t, m, find(t, m, RoleCheckBox, "News"), IfaceAction, "DoAction", int32(0))
+	want := driver.Request{Op: driver.OpPress, Window: driver.MainWindow, Surface: 7, HasSurface: true, Node: 16, HasNode: true}
+	if r.Act == nil || *r.Act != want {
+		t.Errorf("act %+v", r.Act)
+	}
+}

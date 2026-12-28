@@ -105,6 +105,7 @@ const (
 	placedButton placedKind = iota
 	placedEye
 	placedField
+	placedCheck
 	placedList
 	placedSurface
 	placedTerminal
@@ -147,6 +148,8 @@ func (r *renderer) kind(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 		return r.button(gtx, seq, n)
 	case "TextField":
 		return r.textField(gtx, seq, n)
+	case "CheckBox":
+		return r.checkBox(gtx, seq, n)
 	case "List":
 		return r.list(gtx, seq, n)
 	case "Card":
@@ -852,7 +855,7 @@ func (d *uiWidgets) logSurfaceButtons(bs []placedAt) {
 	for _, b := range bs {
 		// The layout's own Buttons, seq 0, are not surfaces' (ui.md
 		// §12): only the driver finds them.
-		if b.kind != placedButton && b.kind != placedEye || b.key.seq == 0 {
+		if b.kind != placedButton && b.kind != placedEye && b.kind != placedCheck || b.key.seq == 0 {
 			continue
 		}
 		seen[b.key] = true

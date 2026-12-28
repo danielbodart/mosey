@@ -31,6 +31,7 @@ func TestMeasureTheModelFactor(t *testing.T) {
 		{"nulls in arrays", func(n int) *Surface { return padTo(t, n, NullValue()) }},
 		{"objects of one null member", func(n int) *Surface { return padTo(t, n, ObjectOf(M("k", NullValue()))) }},
 		{"512 Text components", func(n int) *Surface { return texts(t) }},
+		{"512 CheckBoxes", func(n int) *Surface { return checkBoxes(t) }},
 		{"two longText values", func(n int) *Surface { return longTexts(t, n) }},
 		{"four pictures and five strings", func(n int) *Surface { return pictures(t, n) }},
 		// Normal surfaces: the hosts list of the schema test data as it is,
@@ -180,4 +181,25 @@ func longTexts(t *testing.T, n int) *Surface {
 	}
 	t.Fatal("no room for /b")
 	return nil
+}
+
+// checkBoxes is a surface of MaxComponents components: a Column root and
+// CheckBoxes with short ids and labels, each bound to a path of its own
+// (§7 of docs/plans/base-catalog-and-themes.md).
+func checkBoxes(t *testing.T) *Surface {
+	t.Helper()
+	s := &Surface{Seq: 1, Hops: testHops, Components: map[string]*Component{}, Data: ObjectOf()}
+	var kids []string
+	for i := range MaxComponents - 1 {
+		id := fmt.Sprintf("c%d", i)
+		kids = append(kids, id)
+		s.Components[id] = &Component{ID: id, Type: 15, Props: []Prop{
+			{Index: 1, Dyn: Dyn{Lit: StringValue("x")}},
+			{Index: 2, Dyn: Dyn{Bound: true, Path: "/" + id}}}}
+	}
+	s.Components["root"] = &Component{ID: "root", Type: 1, Props: []Prop{{Index: 1, Children: Children{IDs: kids}}}}
+	if err := s.checkTree(); err != nil {
+		t.Fatal(err)
+	}
+	return s
 }

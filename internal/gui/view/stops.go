@@ -8,7 +8,8 @@ package view
 // selection of each surface and draws it.
 
 // Part is one stop of Tab and Shift+Tab in a surface: a List with its
-// Buttons, or one Button or TextField outside a List.
+// Buttons and CheckBoxes, or one Button, TextField or CheckBox outside a
+// List.
 type Part struct {
 	// List is the List node, or nil for a stop outside a List.
 	List *Node
@@ -18,8 +19,8 @@ type Part struct {
 	Rows []Row
 }
 
-// Row is one node that the selection can be on: a Button or a
-// TextField. The coming components add their own kinds of stop
+// Row is one node that the selection can be on: a Button, a TextField
+// or a CheckBox. The coming components add their own kinds of stop
 // (plans/base-catalog-and-themes.md §4.2), so a row holds a node, not
 // only a Button.
 type Row struct {
@@ -54,10 +55,11 @@ func Parts(root *Node, ui UIState) []Part {
 	var walk func(n *Node)
 	walk = func(n *Node) {
 		switch n.Type {
-		case "Button", "TextField":
+		case "Button", "TextField", "CheckBox":
 			// A TextField is a stop of its own, as a Button outside a
 			// List: the keys type into it when it is selected (ui.md
-			// §12) [D: Claude].
+			// §12) [D: Claude]. A CheckBox is a stop (§4.2 of
+			// plans/base-catalog-and-themes.md).
 			parts = append(parts, Part{Rows: []Row{{Node: n}}})
 			return
 		case "List":
@@ -84,12 +86,14 @@ func Parts(root *Node, ui UIState) []Part {
 	return parts
 }
 
-// buttons calls f for each Button under n that shows in ui, outer ones
-// only, in drawing order. A List inside a List's row adds its Buttons to
-// the outer List's part [D: Claude: one list to move in is simpler than
-// a list in a row].
+// buttons calls f for each Button and CheckBox under n that shows in
+// ui, outer ones only, in drawing order. A List inside a List's row adds
+// its rows to the outer List's part [D: Claude: one list to move in is
+// simpler than a list in a row]. A CheckBox in a List is a row of it, so
+// that a list of CheckBoxes moves with ArrowUp and ArrowDown, as a
+// checklist does [D: Claude, 2026-12-28].
 func buttons(n *Node, ui UIState, f func(*Node)) {
-	if n.Type == "Button" {
+	if n.Type == "Button" || n.Type == "CheckBox" {
 		f(n)
 		return
 	}
@@ -154,7 +158,8 @@ type Step struct {
 	Taken bool
 	// Sel is the selection after the key.
 	Sel Selection
-	// Press is the Button that the key presses, or nil.
+	// Press is the Button that the key presses, or the CheckBox that it
+	// toggles, or nil.
 	Press *Node
 }
 
@@ -165,7 +170,8 @@ type Step struct {
 //
 //   - ArrowUp and ArrowDown move the selection in a List; Home and End
 //     go to its ends; PageUp and PageDown move it by a page.
-//   - Enter and Space press the selected Button. In a TextField they
+//   - Enter and Space press the selected Button, and toggle the
+//     selected CheckBox. In a TextField they
 //     are not taken: Space is a character of its text, and Enter goes on
 //     to the surface's mosey_keys, so a surface that binds Enter submits
 //     from the field [D: Dan, 2026-12-20: Enter in a text field does
@@ -256,6 +262,12 @@ var keyTable = map[string]map[string]func(stopAt) Step{
 		"Space": stopAt.press,
 	},
 	"TextField": {},
+	// A CheckBox toggles with Space, as a desktop's check box does, and
+	// with Enter (§4.1 of plans/base-catalog-and-themes.md).
+	"CheckBox": {
+		"Enter": stopAt.press,
+		"Space": stopAt.press,
+	},
 	"List": {
 		"ArrowUp":   func(s stopAt) Step { return s.in(s.row - 1) },
 		"ArrowDown": func(s stopAt) Step { return s.in(s.row + 1) },

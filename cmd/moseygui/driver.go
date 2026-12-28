@@ -621,7 +621,7 @@ type hits struct {
 // window.
 func (p pane) hitAt(x, y float64) hits {
 	var h hits
-	rank := map[placedKind]int{placedEye: 3, placedButton: 2, placedField: 1}
+	rank := map[placedKind]int{placedEye: 3, placedButton: 2, placedCheck: 2, placedField: 1}
 	for i := range p.d.lastPlaced {
 		at := &p.d.lastPlaced[i]
 		r := rectOf(at.rect.Add(image.Pt(0, p.top)))
@@ -646,8 +646,9 @@ func (p pane) hitAt(x, y float64) hits {
 
 // click is a click at (x, y) on what p's last frame placed: on a surface
 // it goes where a press there goes (renderer.surface): an eye shows or
-// hides its field's text, a Button presses, a TextField takes the
-// selection, and a press on no Button gives the surface the focus. Only
+// hides its field's text, a Button presses, a CheckBox toggles, a
+// TextField takes the selection, and a press on no Button or CheckBox
+// gives the surface the focus. Only
 // the left button presses a component, as Gio's Clickable takes only
 // it. It says whether a surface or the layout took the click, else gives
 // the terminal under the point, if any.
@@ -675,6 +676,9 @@ func (p pane) click(x, y float64, button string) (bool, *placedAt, error) {
 				hit = true
 			case placedButton:
 				p.pressed(p.d, seq, n)
+				hit = true
+			case placedCheck:
+				p.d.toggle(seq, n)
 				hit = true
 			case placedField:
 				p.d.selectField(seq, n)
@@ -749,6 +753,8 @@ func (p pane) press(r driver.Request) error {
 		kind = placedEye
 	case n.Type == "TextField":
 		kind = placedField
+	case n.Type == "CheckBox":
+		kind = placedCheck
 	case n.Type != "Button":
 		return fmt.Errorf("%s is a %s, which takes no press", n.ID, n.Type)
 	}
@@ -764,6 +770,8 @@ func (p pane) press(r driver.Request) error {
 		p.d.focus.Press(seq)
 		p.d.selectField(seq, n)
 		p.take(seq)
+	case placedCheck:
+		p.d.toggle(seq, n)
 	default:
 		p.pressed(p.d, seq, n)
 	}
@@ -969,6 +977,9 @@ func (p pane) component(seq uint64, n *uiview.Node) driver.Component {
 		if m := n.Image; m != nil {
 			c.Image = &driver.Picture{Type: m.Type, Width: m.Width, Height: m.Height}
 		}
+	case "CheckBox":
+		c.Text, label = n.Text, n.Text
+		c.Checked = &n.Checked
 	case "TextField":
 		c.Text, label = n.Text, n.Text
 		c.Value = n.Value
@@ -1005,6 +1016,8 @@ func placedKindOf(n *uiview.Node) placedKind {
 		return placedButton
 	case "TextField":
 		return placedField
+	case "CheckBox":
+		return placedCheck
 	case "List":
 		return placedList
 	case "Terminal":

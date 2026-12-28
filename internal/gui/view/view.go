@@ -46,10 +46,14 @@ type Node struct {
 	// this tree was built from: the renderer's copy, with what the user
 	// typed (A2UI's two-way binding, ui.md §7).
 	Value string
-	// Path is where a TextField writes what the user types: the absolute
-	// pointer that its value binds, or nil when the value is a literal or
-	// binds the whole data model, which the user cannot edit.
+	// Path is where an input writes what the user enters: a TextField's
+	// text or a CheckBox's state. It is the absolute pointer that its
+	// value binds, or nil when the value is a literal, a call or binds the
+	// whole data model, which the user cannot edit.
 	Path a2ui.Pointer
+	// Checked is a CheckBox's state, resolved as Value is: true only for
+	// the boolean true [A2UI CheckBox.value, a DynamicBoolean].
+	Checked bool
 	// Variant is a Text's, a Button's or a TextField's variant; Justify is
 	// a Row's or a Column's; Align is a Row's, a Column's or a List's
 	// (B32); Frame is a Surfaces's; Axis is a Divider's axis or a List's
@@ -153,11 +157,14 @@ func (b *builder) node(id string, scope a2ui.Pointer, parent uint64) *Node {
 		n.Text = b.text(c, "label", scope)
 		n.Value = b.text(c, "value", scope)
 		n.Variant = b.enum(c, "variant")
-		if p, ok := prop(c, "value"); ok && p.Dyn.Bound {
-			if path, err := a2ui.ResolvePath(scope, p.Dyn.Path); err == nil && len(path) > 0 {
-				n.Path = path
-			}
+		n.Path = b.path(c, scope)
+	case "CheckBox":
+		n.Text = b.text(c, "label", scope)
+		if p, ok := prop(c, "value"); ok {
+			v, ok := b.dyn(p.Dyn, scope)
+			n.Checked = ok && v.Kind == a2ui.Bool && v.B
 		}
+		n.Path = b.path(c, scope)
 	case "Divider":
 		n.Axis = b.enum(c, "axis")
 	case "Icon":
@@ -215,6 +222,20 @@ func (b *builder) children(c *a2ui.Component, scope a2ui.Pointer, parent uint64)
 		}
 	}
 	return out
+}
+
+// path is where an input writes: the absolute pointer that its value
+// binds, or nil for a literal, a call, or a binding of the whole data
+// model, which the user cannot edit (a2ui's fieldPaths).
+func (b *builder) path(c *a2ui.Component, scope a2ui.Pointer) a2ui.Pointer {
+	p, ok := prop(c, "value")
+	if !ok || !p.Dyn.Bound {
+		return nil
+	}
+	if path, err := a2ui.ResolvePath(scope, p.Dyn.Path); err == nil && len(path) > 0 {
+		return path
+	}
+	return nil
 }
 
 // child is the node of a Button's or a Card's one child, or nil.

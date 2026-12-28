@@ -618,8 +618,9 @@ there already changes no data, so the state alone does not show it. The
 write counts show each write that can replace the user's text, so that
 the renderer can follow A2UI (§7):
 
-- A **field path** is the path that a `TextField`'s `value` binds, as
-  the renderer resolves it from the root (§7). In a template, a relative
+- A **field path** is the path that the `value` of an input binds, as
+  the renderer resolves it from the root (§7). The inputs are `TextField`
+  and `CheckBox` (§3.3 of `docs/plans/base-catalog-and-themes.md`). In a template, a relative
   path is under the row, and the field path holds the field of each row
   of the list, also of a row that comes later. A literal `value`, and
   one that binds `/`, give no field path.
@@ -783,8 +784,9 @@ the prop's `len` exactly:
 | a picture (`KImage`, an `Image`'s `url`) | u8 type, its place from 0 in (`image/png`, `image/jpeg`), then the bytes, at most `MaxImageBytes`. They hold the rules of §7: a type that the receiver does not know refuses the component; bytes whose header is not of their type, or over a bound, are malformed |
 | an icon (`KIcon`, an `Icon`'s `name`) | u8 form, then: 0 a name, its place in `a2ui.IconNames` from 0 as a uvarint; 1 a binding to a name, a path str as for a string's prop; 2 an `svgPath`, in the form of a string's prop above. A literal `svgPath` holds the rules of §7 |
 
-- No component of catalog v1 has the kinds from `KLitNumber` to `KChecks` yet. The
-  components of `docs/plans/base-catalog-and-themes.md` §3.1 take them.
+- `CheckBox` takes checks (`KChecks`). The other kinds from
+  `KLitNumber` to `KTabs` come with their components in
+  `docs/plans/base-catalog-and-themes.md` §3.1.
   The child of each tab is a child of its component in the strict tree
   (§5.3 step 3).
 - **A call** is the function's code as a uvarint, a count of at most
@@ -1487,6 +1489,7 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
 | 10 | `Icon` | **name** (a name, `{"svgPath": ...}` or a binding), weight | remote programs |
 | 11 | `Card` | **child**, weight | remote programs |
 | 14 | `Divider` | axis (`horizontal`, `vertical`), weight | remote programs |
+| 15 | `CheckBox` | **label**, **value**, `@checks`, weight | remote programs |
 
 - A critical property is also required: a component without it is
   refused. It carries what the component is for.
@@ -1552,6 +1555,25 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
   an edge (`card.shape`, §7.2). A `Divider` draws a line across its
   place: a `horizontal` one is as wide as its place, a `vertical` one as
   high. It takes no input. Neither is a stop (§12).
+- **A `CheckBox`** is a box that the user checks or clears, with its
+  label [A2UI basic catalog, `CheckBox`]. A2UI makes `label` and `value`
+  required, so they are critical here. `value` is a boolean, a binding or
+  a call that gives a boolean (A2UI's `DynamicBoolean`).
+  - It is an input, as a `TextField` is. When the user changes it, the
+    renderer writes `true` or `false` to its own copy of the data model,
+    at the path that `value` binds (A2UI's two-way binding). A press
+    carries the state as it carries a field's text. A literal `value`, a
+    call, or a binding of `/` shows its state, and the user cannot
+    change it. Only the boolean `true` shows as checked.
+  - The owner's write at its path wins over the user's change, by the
+    write counts (§4.1), as for a `TextField`.
+  - A click, Space and Enter toggle it (§12). A click is a press for the
+    focus: the focus stays where it was, as after a press on a `Button`.
+  - It draws as a box with a check mark, or as a switch, by the theme's
+    `control.checkbox.shape` (§7.2). A surface cannot choose the shape.
+  - `@checks` is read and checked as the plan says (§3.4 of
+    `docs/plans/base-catalog-and-themes.md`). The client evaluates it in
+    a later step (step 16 of §8.4): until then a check changes nothing.
 - **The text of a `Text` is Markdown**, a fixed subset: bold, italic
   and inline code, and nothing else [D: Dan, 2026-12-27, B12 in
   `docs/plans/base-catalog-and-themes.md`; A2UI's `Text` has "no HTML,
@@ -1695,8 +1717,9 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
 - A validation result fits where a boolean goes, and a boolean fits
   where a validation result goes, as A2UI coerces one to the other.
 - A check (`@checks`) is a condition, a binding or a call that gives a
-  boolean, and an optional message [A2UI `CheckRule`]. No component of
-  catalog v1 takes checks yet.
+  boolean, and an optional message [A2UI `CheckRule`]. `CheckBox` takes
+  checks. The client does not evaluate them yet (step 16 of §8.4 in
+  `docs/plans/base-catalog-and-themes.md`).
 - **No `Tree` component.** The two lists use `List`. If they look ugly,
   Dan reviews a `Tree` (Dan, 2026-12-11).
 - The catalog id is `"https://github.com/danielbodart/mosey/catalog/v1"`
@@ -2038,6 +2061,7 @@ variant `primary` uses the button's primary tokens. The map:
 | `Icon` | a square of `icon.size`; a name from the set `icon.set`; the colour of a `Text` `body` there, so in a `Button` that button's text colour; `spacing.pad` round it |
 | `Card` | `card.shape` `filled`: a fill of `color.surface-container-high`; `outlined`: an edge of `border.edge` in `color.outline-variant` and no fill; the corner `radius.card`; the space round its child `card.padding.x` and `.y`. A fill goes over what is under the card, so a card in a card stays distinct. No shadow in v1 |
 | `Divider` | a line of `divider.thickness` in `color.outline-variant`, as long as its place; `spacing.pad` round it |
+| `CheckBox` | `control.checkbox.shape` `box`: a square of `control.checkbox.size` with the corner `radius.checkbox`; checked, a fill of `color.primary` with the icon `check` of `icon.set` in `color.on-primary`; clear, an edge of `control.checkbox.edge` in `color.on-surface-variant` and no fill. `switch`: a track of `control.switch.width` by `control.switch.height` with round ends and a round thumb `control.switch.inset` inside it; checked, `color.primary` with the thumb `color.on-primary` at the end; clear, `color.secondary-container` in an edge of `border.edge` in `color.outline`, with the thumb `color.on-surface-variant` at the start. The label is a `Text` `body`, `control.checkbox.gap` after the control. Selected, a ring of `border.focus` in `color.focus` round the control. `spacing.pad` round it |
 | a surface's panel | `color.surface-container` over `color.surface` |
 | a surface without the focus | an edge of `border.edge` in `color.outline-variant` |
 | the surface with the focus | a ring of `border.focus` in `color.focus`, and a glow of `effect.glow.steps` rings of `color.focus` in the gap, the first at `effect.glow.alpha` |
@@ -2093,7 +2117,8 @@ variant `primary` uses the button's primary tokens. The map:
 - **The frame, the title bar and the status mark** are in the theme
   (B15). The only `bar.button.shape` is `circle`, the shape that
   moseygui draws. A native look adds its shapes with their drawing.
-  `card.shape` is `filled` or `outlined`. The
+  `card.shape` is `filled` or `outlined`. `control.checkbox.shape` is
+  `box` or `switch`, and the built-in theme draws a `box`. The
   closed-enum type also names the icon set: `icon.set` is the name of
   a set in the registry of `internal/gui/icons`, and v1 has only
   `material-symbols`. A native look adds its set to both. The
@@ -2799,13 +2824,17 @@ the `description` of `Button.action` and `List.children` in
   state: the Button or the `TextField` of the focused surface that the
   keys act on. The catalog and the wire do not change. `internal/gui/view` holds the
   rules (`Parts`, `Select`):
-  - **The parts** of a surface are each `List` with its Buttons, each
-    Button outside a `List`, and each `TextField`, in the order that
-    they draw [D: Claude]. A Button in a Button's label is not a part.
+  - **The parts** of a surface are each `List` with its Buttons and
+    `CheckBox`es, each Button and `CheckBox` outside a `List`, and each
+    `TextField`, in the order that they draw [D: Claude]. A Button in a
+    Button's label is not a part. A `CheckBox` in a `List` is a row of
+    it, so that a list of check boxes moves with the arrows [D: Claude,
+    2026-12-28].
   - **The keys.** ArrowUp and ArrowDown move the selection in a `List`.
     In a horizontal `List`, ArrowLeft and ArrowRight move it.
     Home and End go to its ends. PageUp and PageDown move it by the
-    rows that show. Enter or Space presses the selected Button. In a
+    rows that show. Enter or Space presses the selected Button, and
+    toggles the selected `CheckBox`. In a
     `TextField`, Space is a character, and Enter goes on to
     `mosey_keys`. Tab and Shift+Tab go to the first row of the next or
     the previous part, and round again [D: Claude]. A click on a
@@ -2822,7 +2851,8 @@ the `description` of `Button.action` and `List.children` in
     selection's, then the surface's `mosey_keys` (`layout.Route`,
     `ToWidget`).
   - **The key tables.** `view.Select` keeps one key table for each
-    kind of stop: `Button`, `TextField` and the rows of a `List`. A key
+    kind of stop: `Button`, `TextField`, `CheckBox` and the rows of a
+    `List`. A key
     goes to the table of the selected node first, then to the `List`'s.
     The real keys and the driver's keys take the same path. `view.Parts`
     takes the renderer's own state of a surface (`view.UIState`), so a
@@ -3142,12 +3172,14 @@ proto's memory for the UI is bounded by these [derived]:
   all rows measured again on 2026-12-27 after `MaxLongText`, with no
   change, and the row of two `longText` values added; all rows measured
   again on 2026-12-28 after the pictures, with no change, and the row
-  of pictures added]:
+  of pictures added; all rows measured again on 2026-12-28 after
+  `CheckBox`, with no change, and the row of `CheckBox`es added]:
 
   | surface (a create record body of at most `MaxSurface`) | F |
   |---|---|
   | five long strings | 1.1 |
   | 512 `Text` components | 19.8 |
+  | 512 `CheckBox`es, each bound to a path of its own (14,011 B) [M: 2026-12-28] | 22.6 |
   | two `longText` fields, one value of `MaxLongText` and one of the rest | 1.2 |
   | `MaxImages` pictures of `MaxSurfaceImageBytes`, and five strings (a body of 81,920 B with the pictures) [M: 2026-12-28] | 1.0 |
   | objects of one null member, in arrays | 35.5 |

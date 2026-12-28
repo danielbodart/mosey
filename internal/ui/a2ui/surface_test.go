@@ -812,6 +812,12 @@ func fuzzSeeds(f *testing.F) {
 	for _, d := range longSeeds(f) {
 		f.Add(d)
 	}
+	// CheckBoxes with a bound value, a literal one, a call and checks
+	// (stage 3 step 6).
+	f.Add(surfacesOf(f, surfaceOf(f, 1, dataLine(`{"a":true,"rows":[{"on":false}]}`, column("root", "a", "b", "l"),
+		checkBox("a", `"I agree"`, `{"@path":"/a"}`),
+		`{"id":"b","component":"CheckBox","label":{"@path":"/a"},"value":false,"@checks":[{"condition":{"@path":"/a"}}]}`,
+		`{"id":"l","component":"List","children":{"componentId":"r","path":"/rows"}}`, checkBox("r", `"row"`, `{"@path":"on"}`)))).Diff(NewSurfaces()))
 	// Each form of an Icon's name (stage 3 step 4).
 	f.Add(surfacesOf(f, surfaceOf(f, 1, dataLine(`{"i":"star","p":"M0 0h24v24z"}`, column("root", "a", "b", "c", "d"),
 		icon("a", `"warning"`), icon("b", `{"@path":"/i"}`), icon("c", `{"svgPath":"M12 2a10 10 0 1 0 .001 0z"}`),

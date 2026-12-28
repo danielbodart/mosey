@@ -46,14 +46,9 @@ func (d *uiWidgets) localOf(s *a2ui.Surface) *a2ui.Surface {
 // that the field takes. A field with no path, one whose value is a
 // literal, takes nothing.
 func (d *uiWidgets) edit(seq uint64, n *uiview.Node, f func(e *secret.Entry)) bool {
-	owner := d.drawn[seq].s
-	if owner == nil || n.Path == nil {
+	st, ok := d.copyOf(seq)
+	if !ok || n.Path == nil {
 		return false
-	}
-	st, ok := d.edits[seq]
-	if !ok {
-		st = fieldedit.New(owner)
-		d.edits[seq] = st
 	}
 	// A longText field takes up to secret.MaxLongText bytes (ui.md §7).
 	if n.Variant == "longText" {
@@ -62,6 +57,22 @@ func (d *uiWidgets) edit(seq uint64, n *uiview.Node, f func(e *secret.Entry)) bo
 		st.Edit(n.Path, f)
 	}
 	return true
+}
+
+// copyOf is the window's copy of the data model of the surface seq,
+// which the last frame drew, made at its first edit; false when the last
+// frame did not draw the surface.
+func (d *uiWidgets) copyOf(seq uint64) (*surfaceEdits, bool) {
+	owner := d.drawn[seq].s
+	if owner == nil {
+		return nil, false
+	}
+	st, ok := d.edits[seq]
+	if !ok {
+		st = fieldedit.New(owner)
+		d.edits[seq] = st
+	}
+	return st, true
 }
 
 // pressOf is the press ev of the surface seq as it leaves the window

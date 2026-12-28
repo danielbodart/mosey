@@ -376,3 +376,33 @@ func TestAnIconsNodeHoldsItsNameOrItsPath(t *testing.T) {
 		t.Errorf("an Icon is a stop: %v", parts)
 	}
 }
+
+// A CheckBox holds its label, its state and the path that it writes. A
+// value that is not the boolean true is clear, as is a call until the
+// client evaluates the functions; a literal or a call has no path, so
+// the user cannot change it [A2UI CheckBox].
+func TestACheckBoxBuildsWithItsLabelStateAndPath(t *testing.T) {
+	s := surfaceOf(t, a2ui.Remote, `{"id":"root","component":"Column","children":["a","b","c","d","l"]},`+
+		`{"id":"a","component":"CheckBox","label":"I agree","value":{"@path":"/agree"}},`+
+		`{"id":"b","component":"CheckBox","label":{"@path":"/name"},"value":{"@path":"/name"}},`+
+		`{"id":"c","component":"CheckBox","label":"fixed","value":true},`+
+		`{"id":"d","component":"CheckBox","label":"call","value":{"@call":"not","args":{"value":false}}},`+
+		`{"id":"l","component":"List","children":{"componentId":"r","path":"/rows"}},`+
+		`{"id":"r","component":"CheckBox","label":"row","value":{"@path":"on"}}`,
+		`{"agree":true,"name":"News","rows":[{"on":false},{"on":true}]}`)
+	root, _ := Build(s, false)
+	k := root.Children
+	if k[0].Text != "I agree" || !k[0].Checked || k[0].Path.String() != "/agree" {
+		t.Errorf("a = %+v", k[0])
+	}
+	if k[1].Text != "News" || k[1].Checked || k[1].Path.String() != "/name" {
+		t.Errorf("a CheckBox bound to a string = %+v", k[1])
+	}
+	if !k[2].Checked || k[2].Path != nil || k[3].Checked || k[3].Path != nil {
+		t.Errorf("a literal = %+v, a call = %+v", k[2], k[3])
+	}
+	rows := k[4].Children
+	if len(rows) != 2 || rows[0].Checked || !rows[1].Checked || rows[1].Path.String() != "/rows/1/on" {
+		t.Errorf("the rows = %+v", rows)
+	}
+}

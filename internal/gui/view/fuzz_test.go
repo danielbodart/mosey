@@ -57,6 +57,13 @@ func FuzzBuild(f *testing.F) {
 	f.Add([]byte(createLine(`{"id":"root","component":"Row","children":["a","b"]},`+
 		`{"id":"a","component":"Image","url":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAAAAABX3VL4AAAAE0lEQVR4nAAGAPn/AgAAAgAAAwAAGAAF6MrxMQAAAABJRU5ErkJggg==","variant":"header"},`+
 		`{"id":"b","component":"Image","url":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAAAAABX3VL4AAAAE0lEQVR4nAAGAPn/AgAAAgAAAwAAGAAF6MrxMQAAAABJRU5ErkJggg==","fit":"none","description":{"@path":"/d"}}`, `{"d":"a square"}`)))
+	// CheckBoxes: bound, in a List's rows, literal, and a bound value
+	// that is no boolean (stage 3 step 6).
+	f.Add([]byte(createLine(`{"id":"root","component":"Column","children":["a","l","c"]},`+
+		`{"id":"a","component":"CheckBox","label":"I agree","value":{"@path":"/a"}},`+
+		`{"id":"l","component":"List","children":{"componentId":"r","path":"/rows"}},`+
+		`{"id":"r","component":"CheckBox","label":{"@path":"name"},"value":{"@path":"on"}},`+
+		`{"id":"c","component":"CheckBox","label":"x","value":true}`, `{"a":"yes","rows":[{"name":"n","on":true},{"on":1}]}`)))
 	f.Fuzz(func(t *testing.T, in []byte) {
 		for _, scope := range []a2ui.Scope{a2ui.Remote, a2ui.Local} {
 			s := surfaceFrom(in, scope)
@@ -99,6 +106,9 @@ func FuzzBuild(f *testing.F) {
 				if x.Icon != "" && (x.Shape != nil || !slices.Contains(a2ui.IconNames, x.Icon)) {
 					t.Fatalf("an Icon %q with the shape %v", x.Icon, x.Shape)
 				}
+				if x.Path != nil && (len(x.Path) == 0 || x.Type != "TextField" && x.Type != "CheckBox") || x.Checked && x.Type != "CheckBox" {
+					t.Fatalf("a %s with the path %v, checked %v", x.Type, x.Path, x.Checked)
+				}
 				if x.Type == "Text" && x.Text != markdown.Plain(x.Runs) {
 					t.Fatalf("a Text's plain text %q is not its runs' %q", x.Text, x.Runs)
 				}
@@ -133,8 +143,11 @@ func FuzzBuild(f *testing.F) {
 var stopKeys = []string{"Tab", "Shift+Tab", "Enter", "Space", "ArrowUp", "ArrowDown",
 	"Home", "End", "PageUp", "PageDown", "Escape", "a", ""}
 
+// stopKinds are the kinds of node that a stop is on (ui.md §12).
+var stopKinds = map[string]bool{"Button": true, "TextField": true, "CheckBox": true}
+
 // checkStops holds Parts and Select of ui.md §12 to their invariants on
-// the tree root: Parts gives only Buttons of the tree, each once, with
+// the tree root: Parts gives only stops of the tree, each once, with
 // the index of a child of its List; and from any selection, Select never
 // panics, never presses a Button that is not in parts, and never selects
 // one either. A selection that is set is always on a row of parts after
@@ -160,7 +173,7 @@ func checkStops(t *testing.T, root *Node) {
 			t.Fatalf("part %+v", p)
 		}
 		for _, r := range p.Rows {
-			if r.Node == nil || r.Node.Type != "Button" || !inTree[r.Node] || inParts[r.Node] {
+			if r.Node == nil || !stopKinds[r.Node.Type] || p.List != nil && r.Node.Type == "TextField" || !inTree[r.Node] || inParts[r.Node] {
 				t.Fatalf("row %+v", r)
 			}
 			if p.List != nil && (r.Child < 0 || r.Child >= len(p.List.Children)) {
@@ -179,8 +192,8 @@ func checkStops(t *testing.T, root *Node) {
 			cur := sel
 			for _, k := range stopKeys {
 				st := Select(parts, cur, k, page)
-				if st.Press != nil && !inParts[st.Press] {
-					t.Fatalf("%q presses a Button that is not in parts", k)
+				if st.Press != nil && (!inParts[st.Press] || st.Press.Type != "Button" && st.Press.Type != "CheckBox") {
+					t.Fatalf("%q presses a %s that is not in parts", k, st.Press.Type)
 				}
 				if st.Taken && st.Sel.Set && !keys[st.Sel.Key] {
 					t.Fatalf("%q selects %x, which is not in parts", k, st.Sel.Key)

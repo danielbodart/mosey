@@ -321,7 +321,24 @@ var Catalog = []ComponentDef{
 	{Name: "Divider", Code: 14, Doc: "A line that divides components.", Props: []PropDef{
 		{Name: "axis", Index: 1, Kind: KEnum, Enum: []string{"horizontal", "vertical"}, Doc: "The direction of the line."},
 		{Name: "weight", Index: 2, Kind: KNumber, Doc: docWeight}}},
+	// CheckBox is A2UI's basic catalog's [A2UI
+	// catalogs/basic/v1/catalog.json], with the code of §3.1 of
+	// docs/plans/base-catalog-and-themes.md. A2UI makes label and value
+	// required, so they are critical here. @checks is A2UI's Checkable;
+	// the client evaluates it with step 16 of §8.4 of the same plan.
+	{Name: "CheckBox", Code: 15, Doc: "A box that the user checks or clears, with a label. " +
+		"As the user changes it, the renderer writes true or false to its own copy of the data model " +
+		"at the path that value binds (A2UI's two-way binding), as a TextField writes its text.", Props: []PropDef{
+		{Name: "label", Index: 1, Kind: KString, Critical: true, Doc: "The text to display next to the checkbox."},
+		{Name: "value", Index: 2, Kind: KBool, Critical: true,
+			Doc: "The state: true for checked. Bind it to a path, such as {\"@path\": \"/agree\"}, so that the user can change it."},
+		{Name: "@checks", Index: 3, Kind: KChecks, Doc: docChecks},
+		{Name: "weight", Index: 4, Kind: KNumber, Doc: docWeight}}},
 }
+
+// docChecks is the description of an input's @checks [A2UI
+// common_types.json, Checkable].
+const docChecks = "Validation checks on the input: each a condition, a binding or a call that gives a boolean, and an optional message."
 
 // justify is A2UI's main-axis arrangement of a Row and a Column [A2UI
 // catalogs/basic/v1/catalog.json]. An enum value travels by its index,

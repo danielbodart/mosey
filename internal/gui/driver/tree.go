@@ -184,8 +184,8 @@ type Component struct {
 	// Node is the node's key: it stays while the node keeps its place.
 	Node uint64 `json:"node"`
 	// Kind is the component's type in catalog v1 (Text, Button,
-	// TextField, Row, Column, List, Image, Icon, Card, Divider), or
-	// WindowButton.
+	// TextField, Row, Column, List, Image, Icon, Card, Divider,
+	// CheckBox), or WindowButton.
 	Kind    string `json:"kind"`
 	Variant string `json:"variant,omitempty"`
 	// Axis is a Divider's axis or a List's direction: "horizontal" or
@@ -203,9 +203,9 @@ type Component struct {
 	// Align is a Row's, a Column's or a List's alignment across (B32):
 	// "stretch", "start", "center" or "end".
 	Align string `json:"align,omitempty"`
-	// Text is a Text's text, a TextField's label, or a Button's label:
-	// the text of its children. A Text's is its plain text, without the
-	// marks of its Markdown.
+	// Text is a Text's text, a TextField's or a CheckBox's label, or a
+	// Button's label: the text of its children. A Text's is its plain
+	// text, without the marks of its Markdown.
 	Text string `json:"text,omitempty"`
 	// Runs is a Text's text in runs of one style each, when it has a
 	// mark (B12): bold, italic or code. A Text with no mark has none, so
@@ -215,6 +215,8 @@ type Component struct {
 	// one's is a dot for each character, also while its eye shows the
 	// text (docs/spec/driver.md §6).
 	Value string `json:"value,omitempty"`
+	// Checked is a CheckBox's state, and absent for every other kind.
+	Checked *bool `json:"checked,omitempty"`
 	// Obscured says that the TextField hides its text, and Revealed that
 	// its eye shows it now.
 	Obscured bool `json:"obscured,omitempty"`
@@ -228,9 +230,9 @@ type Component struct {
 	// Action is a Button's action name.
 	Action string `json:"action,omitempty"`
 	// Rect is where the last frame drew a component that takes presses:
-	// a Button, a TextField, its eye, a List. It is nil for the others,
-	// and for one that did not show, for example a row out of its
-	// List's view.
+	// a Button, a TextField, its eye, a CheckBox, a List. It is nil for
+	// the others, and for one that did not show, for example a row out of
+	// its List's view.
 	Rect          *Rect          `json:"rect,omitempty"`
 	Accessibility *Accessibility `json:"accessibility,omitempty"`
 	Children      []Component    `json:"children,omitempty"`

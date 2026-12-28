@@ -40,6 +40,9 @@
         },
         {
           "$ref": "#/components/Divider"
+        },
+        {
+          "$ref": "#/components/CheckBox"
         }
       ]
     },
@@ -147,6 +150,40 @@
       "required": [
         "component",
         "child"
+      ],
+      "type": "object"
+    },
+    "CheckBox": {
+      "description": "A box that the user checks or clears, with a label. As the user changes it, the renderer writes true or false to its own copy of the data model at the path that value binds (A2UI's two-way binding), as a TextField writes its text.",
+      "properties": {
+        "@checks": {
+          "description": "Validation checks on the input: each a condition, a binding or a call that gives a boolean, and an optional message.",
+          "items": {
+            "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/CheckRule"
+          },
+          "maxItems": 8,
+          "type": "array"
+        },
+        "component": {
+          "const": "CheckBox"
+        },
+        "label": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+          "description": "The text to display next to the checkbox."
+        },
+        "value": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicBoolean",
+          "description": "The state: true for checked. Bind it to a path, such as {\"@path\": \"/agree\"}, so that the user can change it."
+        },
+        "weight": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicNumber",
+          "description": "Flex weight inside a Row or a Column."
+        }
+      },
+      "required": [
+        "component",
+        "label",
+        "value"
       ],
       "type": "object"
     },

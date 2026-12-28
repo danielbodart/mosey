@@ -150,3 +150,45 @@ func (t *Theme) Code() CodeStyle {
 // of w and typography.strong.weight, so that bold in a title is never
 // lighter than the title.
 func (t *Theme) Strong(w int) int { return max(w, t.StrongWeight) }
+
+// CheckBoxStyle is the look of a CheckBox in one state: its shape, "box"
+// or "switch" (control.checkbox.shape); the size of the box or the
+// switch's track and its corner, in dp; the fill and the edge of the box
+// or the track, each with A = 0 for none, and the edge's width; the
+// colour of the check mark or of the switch's thumb, and the space
+// between the track and the thumb; and the gap to the label.
+type CheckBoxStyle struct {
+	Shape               string
+	W, H, Radius, Width float64
+	Fill, Edge, Mark    color.NRGBA
+	Inset, Gap          float64
+}
+
+// CheckBox is the look of a CheckBox, checked or not (§4.1 of
+// plans/base-catalog-and-themes.md). A checked box is a fill of
+// color.primary with a check mark of color.on-primary; a clear one is an
+// edge of color.on-surface-variant, the dim text, with no fill. A switch
+// is a track with a round end: color.primary with a thumb of
+// color.on-primary at its end when checked, and
+// color.secondary-container inside an edge of color.outline with a
+// thumb of color.on-surface-variant at its start when clear. A surface
+// cannot choose the shape: it is the theme's.
+func (t *Theme) CheckBox(checked bool) CheckBoxStyle {
+	s := CheckBoxStyle{Shape: t.CheckBoxShape, Gap: t.CheckBoxGap}
+	if t.CheckBoxShape == "switch" {
+		s.W, s.H, s.Radius, s.Inset = t.SwitchWidth, t.SwitchHeight, t.SwitchHeight/2, t.SwitchInset
+		if checked {
+			s.Fill, s.Mark = t.Primary, t.OnPrimary
+		} else {
+			s.Fill, s.Edge, s.Width, s.Mark = t.SecondaryContainer, t.Outline, t.Edge, t.OnSurfaceVariant
+		}
+		return s
+	}
+	s.W, s.H, s.Radius = t.CheckBoxSize, t.CheckBoxSize, t.CheckBoxRadius
+	if checked {
+		s.Fill, s.Mark = t.Primary, t.OnPrimary
+	} else {
+		s.Edge, s.Width = t.OnSurfaceVariant, t.CheckBoxEdge
+	}
+	return s
+}

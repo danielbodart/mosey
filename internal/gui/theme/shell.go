@@ -131,6 +131,22 @@ func shell(b tokens) {
 	b.px("image.large.height", 400)
 	b.px("image.header.height", 200)
 
+	// A CheckBox is a box of 18 px with a corner of 4 px and an edge of
+	// 2 px, as Material 3's checkbox (an 18 dp box, a 2 dp corner and a
+	// 2 dp edge), with the corner one step rounder to match the Shell's
+	// rounder buttons; 8 px from its label. A theme that says "switch"
+	// gets a track of 36 by 20 px with its thumb 3 px inside it [D:
+	// Claude, 2026-12-28: close to libadwaita's switch, 46 by 26, at the
+	// Shell's smaller row].
+	b.shape("control.checkbox.shape", "box")
+	b.px("control.checkbox.size", 18)
+	b.px("radius.checkbox", 4)
+	b.ref("control.checkbox.edge", Dimension, "border.focus")
+	b.px("control.switch.width", 36)
+	b.px("control.switch.height", 20)
+	b.px("control.switch.inset", 3)
+	b.ref("control.checkbox.gap", Dimension, "spacing.2")
+
 	// The title bar (§3.1 of docs/plans/gui-and-platforms.md), as
 	// Console's header bar in dark mode draws it: white text, and the
 	// subtitle dimmer (libadwaita's "dim-label" class, 55% opacity), at

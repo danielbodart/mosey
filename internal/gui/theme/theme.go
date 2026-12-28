@@ -103,6 +103,15 @@ type Theme struct {
 	// of their place.
 	ImageIcon, ImageAvatar, ImageSmall, ImageMedium float64
 	ImageLarge, ImageHeader                         float64
+	// A CheckBox (CheckBox): its shape, a box or a switch
+	// (control.checkbox.shape, §4.4 of plans/base-catalog-and-themes.md);
+	// the box's side, corner and edge width; the switch's track and the
+	// space between the track and its thumb; and the gap between the
+	// control and its label, all in dp.
+	CheckBoxShape                              string
+	CheckBoxSize, CheckBoxRadius, CheckBoxEdge float64
+	SwitchWidth, SwitchHeight, SwitchInset     float64
+	CheckBoxGap                                float64
 
 	// The title bar that moseygui draws itself, and its status mark
 	// (B15).
@@ -210,6 +219,12 @@ var barButtonShapes = []string{"circle"}
 // fill (§4.1 of plans/base-catalog-and-themes.md).
 var cardShapes = []string{"filled", "outlined"}
 
+// checkBoxShapes are the shapes of control.checkbox.shape: a box with a
+// check mark, or a switch with a track and a thumb (§4.1 and §4.4 of
+// plans/base-catalog-and-themes.md). A native look picks one; the
+// built-in theme draws a box.
+var checkBoxShapes = []string{"box", "switch"}
+
 // iconSets are the names that icon.set takes: the sets of the registry
 // in internal/gui/icons, which a test holds this list to. v1 has one
 // (B11); a native look adds its set to both.
@@ -287,6 +302,14 @@ var known = func() []knownToken {
 		dim("image.medium.size", func(t *Theme) *float64 { return &t.ImageMedium }),
 		dim("image.large.height", func(t *Theme) *float64 { return &t.ImageLarge }),
 		dim("image.header.height", func(t *Theme) *float64 { return &t.ImageHeader }),
+		shape("control.checkbox.shape", checkBoxShapes, func(t *Theme) *string { return &t.CheckBoxShape }),
+		dim("control.checkbox.size", func(t *Theme) *float64 { return &t.CheckBoxSize }),
+		dim("radius.checkbox", func(t *Theme) *float64 { return &t.CheckBoxRadius }),
+		dim("control.checkbox.edge", func(t *Theme) *float64 { return &t.CheckBoxEdge }),
+		dim("control.switch.width", func(t *Theme) *float64 { return &t.SwitchWidth }),
+		dim("control.switch.height", func(t *Theme) *float64 { return &t.SwitchHeight }),
+		dim("control.switch.inset", func(t *Theme) *float64 { return &t.SwitchInset }),
+		dim("control.checkbox.gap", func(t *Theme) *float64 { return &t.CheckBoxGap }),
 	}
 	k = append(k,
 		col("bar.text", func(t *Theme) *color.NRGBA { return &t.Bar.Text }),

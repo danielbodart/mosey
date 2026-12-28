@@ -496,7 +496,7 @@ var roles = map[string]Role{
 // (driver.Component's Rect).
 func takesRect(kind string) bool {
 	switch kind {
-	case "Button", "TextField", "Eye", "List", "WindowButton":
+	case "Button", "TextField", "Eye", "List", "WindowButton", "CheckBox":
 		return true
 	}
 	return false
@@ -567,6 +567,12 @@ func (b *builder) component(parent *node, sc scope, c driver.Component) bool {
 		}
 		press.ID = c.ID
 		n.act = &action{name: "click", desc: "Show or hide the field's text", req: press}
+	case "CheckBox":
+		st = st.With(StateFocusable, StateCheckable)
+		if c.Checked != nil && *c.Checked {
+			st = st.With(StateChecked)
+		}
+		n.act = &action{name: "click", desc: "Check or clear the box", req: press}
 	case "TextField":
 		st = st.With(StateFocusable, StateEditable)
 		n.role = RoleEntry
