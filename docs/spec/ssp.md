@@ -305,24 +305,34 @@ over one datagram are rare except full-screen redraws [S5 §7], and Mosh
 mosh-compression.md §2.1].
 
 **Pacing.** One transmission of an instruction sends its fragments in
-index order, in bursts of at most **16** datagrams, one burst per frame
-interval (§6.2) [D, provisional]. The first burst goes at once, so an
+index order from its start (order, below), in bursts of at most **16**
+datagrams, one burst per frame interval (§6.2) [D, provisional]. The first
+burst goes at once, so an
 instruction of up to 16 fragments (about 18 kB, which covers every
 120x40 redraw S5 saw) goes back to back as before. A larger one, such as a
 redraw at the D23 size clamp (screen.md's `MaxDiff` is 48 MiB before
 compression), goes at most 16 datagrams per 20 ms, about 7.7 Mbit/s at
 the 50 Hz cap and correspondingly less as the frame interval grows with
-the RTT, instead of thousands of datagrams at once into a queue that would
-drop most of them. 16 is a guess with no measurement behind it; the netsim
-test in §12 is what holds it, and a delivery-rate estimate can replace it
-later without a format change. While a transmission is being paced out,
+the RTT, instead of thousands of datagrams at once. This does not keep a
+slow link's queue from dropping most of them: at the 250 ms cap, 16
+datagrams each frame interval is still about 600 kbit/s [derived:
+16 × 1,170 B each 250 ms]. On a 256 kbit/s link behind a 32 KiB
+drop-tail queue, the queue drops about half of each transmission
+[M, `docs/spikes/s14-picture-cliff/FINDINGS.md` §4.1]. 16 is a guess with
+no measurement behind it; the netsim tests in §12 are what hold it, and a
+delivery-rate estimate can replace it later without a format change.
+While a transmission is being paced out,
 the sender sends no other data datagram (acks still ride on its
 fragments), and `lastData` is set when its last fragment goes (§6.3).
 Together with §6.3's rule that an unacknowledged multi-fragment
-instruction is retransmitted under its own id rather than superseded, this
-keeps a large instruction from livelocking: every retransmission fills
-holes in the same partial (below), so it completes even while the screen
-keeps changing.
+instruction is retransmitted under its own id rather than superseded,
+each retransmission can fill holes in the same partial (below), so the
+instruction completes even while the screen keeps changing. That is true
+only if a retransmission brings fragments that the receiver does not
+have. Over a drop-tail queue that the bursts overfill, a retransmission
+in the same order as the one before brings none, and the instruction
+never completes on a lossless link [M, FINDINGS §4.2]. The order of each
+transmission (below) is what prevents that livelock.
 
 **Order of a transmission** [D: Dan, 2026-12-28, "do the reorder fix";
 S14 picture cliff]. Transmission number `r` of an instruction (0 for the
@@ -459,7 +469,14 @@ never has to evict one (§7.3).
 `silence` is the time since the last authentic datagram from the peer
 (`Stats.LastHeard`), or since the endpoint was made if nothing has arrived.
 While `silence ≥ 300 ms` the outage probe interval **replaces** the
-retransmit interval. Why: in S5's outage sweep the variant
+retransmit interval. This is also the case during the transfer of a large
+instruction on a healthy path, not only in an outage. The receiver owes
+no ack for a fragment of a partial instruction (§6.4), so it sends only
+its 3 s heartbeat until the instruction completes. Thus after 300 ms the
+probe rule, not the RTO, times each retransmission of the instruction:
+every 250 to 370 ms, at most about 650 ms, on `train-256k`
+[M, `docs/spikes/s14-picture-cliff/FINDINGS.md` §4.1 step 3]. The
+moving start of each transmission (§5) does not depend on this timing. Why: in S5's outage sweep the variant
 `o7-resend-prop` gave median stalls of 210, 337 and 320 ms after outages
 of 2, 5 and 8 s against 338, 404 and 332 ms for `rfc6298-ackdelay`
 (plain doubling backoff), at 19–53 datagrams per outage against 9–37,
@@ -668,6 +685,12 @@ Any datagram that goes out before `ackDue` carries the ack instead
 [P §2.3]. Because `ackDue` is only ever brought forward to 100 ms ahead, a
 stream of duplicates, or every fragment of a large retransmission, draws
 at most one ack per 100 ms [derived].
+
+No ack is owed for a fragment that leaves an instruction partial. So
+while a large instruction is being sent, the receiver sends only its
+heartbeat, and the sender sees silence. §6.2 says what that does to the
+timing of the retransmissions [M, `docs/spikes/s14-picture-cliff/FINDINGS.md`
+§4.1 step 2].
 
 An ack datagram is never answered with an ack, so two idle endpoints
 exchange only heartbeats.
@@ -1593,8 +1616,21 @@ in the commit message):
   seconds over a 256 kbit/s link with no loss behind a 32 KiB drop-tail
   queue (`TestAnInstructionLargerThanTheQueueArrivesOnALosslessLink`);
 - a full redraw at the D23 clamp, under continuous output, completes on
-  the `lte` and `train` profiles, and no transmission sends more than 16
-  fragments in one frame interval;
+  `lte-driving` and `train` (`TestAFullRedrawCompletesOnLTEAndTrainUnderContinuousOutput`),
+  and no transmission sends more than 16 fragments in one frame interval
+  (`TestALargeRedrawIsPacedAndCompletesUnderContinuousOutput`). Neither of
+  these profiles has a queue that the redraw overfills for long, so this
+  test does not see the livelock of §5 [M, FINDINGS §7];
+- on the gate profiles `train-1mbit` and `train-256k`, whose drop-tail
+  queue of 32 KiB a large instruction overfills, under continuous
+  output, a redraw of a 300 × 90 terminal (74,141 bytes after DEFLATE)
+  completes within 1 min of the last change, and the D23 clamp's
+  stand-in of 1 MiB within 6 min, on 3 seeds
+  (`TestALargeRedrawCompletesOnTheGateProfilesUnderContinuousOutput`).
+  With every transmission from fragment 0, the first took 3 min 52 s to
+  8 min 4 s on `train-256k`, and the second did not complete in 10 min.
+  Now the first takes 7.2 to 11.2 s and the second 2 min 38 s to
+  3 min 6 s [M]. The bounds are not targets;
 - **input flow control**: paste 1 MB into a server program that does not
   read its pty; the client stops reading with at most `MaxPendingInput`
   plus one read pending, the server's stream never runs more than
@@ -1683,6 +1719,10 @@ How this revision answers the review of the first draft. Items 1 and 6,
    transmission is paced at 16 fragments per frame interval (§5). The 16
    is a provisional guess, held by the new §12 test at the D23 clamp on
    `lte` and `train`; it should be measured in netsim before 1.0.
+   2026-12-28: this was not enough. Over a drop-tail queue that the
+   bursts overfill, each transmission from fragment 0 filled no holes,
+   and the instruction never completed on a lossless link (S14 picture
+   cliff). The moving start of each transmission (§5) fixes that case.
 9. Same as 3.
 10. **The client could not compute the throttle.** Fixed in §10.1: the
     interfaces need `Endpoint.Acked() (L, uint64)` and

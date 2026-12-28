@@ -935,7 +935,8 @@ TestASurfaceAtTheLimitGoesInOneBurst -v ./internal/ui/a2ui`]:
   them (§15).
 
 A surface with pictures [M: 2026-12-28, `go test -run
-TestASurfaceWithPicturesArrivesWhole -v ./internal/ui/a2ui`]: four
+TestASurfaceWithPicturesArrivesWhole -v ./internal/ui/a2ui`, with the
+moving start of each SSP transmission, `ssp.md` §5]: four
 pictures of 16,384 bytes of random data each, which DEFLATE cannot make
 smaller, and a `Column`:
 
@@ -946,18 +947,32 @@ smaller, and a `Column`:
 | `train` | 58 | 1.43 s |
 | `hsr` | 58 | 410 ms |
 | `lte-driving` | 58 | 101 ms |
-| `train-1mbit` | 58 | 2.28 s |
-| `train-256k` | 58 | 116 s |
+| `train-1mbit` | 58 | 2.03 s |
+| `train-256k` | 58 | 6.12 s |
 
 On `train-256k`, by the count of pictures: one, 15 fragments, 0.57 s;
-two, 29 fragments, 1.49 s; three, 44 fragments, 51.8 s; four, 116 s.
+two, 29 fragments, 1.49 s; three, 44 fragments, 5.10 s; four, 6.12 s.
+Over 10 seeds, four pictures took 6.06 s to 7.75 s, median 6.11 s
+[M, `docs/spikes/s14-picture-cliff/FINDINGS.md` §12].
 `docs/plans/base-catalog-and-themes.md` §3.5 expected about 2 s for
-64 KiB at 256 kbit/s. Over about 32 KiB, the instruction is larger than
-the profile's drop-tail queue of 32 KiB (§3.9). SSP sends all its
-fragments at once, the queue drops some at each send, and SSP sends the
-whole instruction again. The result is recorded, not changed: SSP has
-no pacer until there is real train data (S14). The same queue carries
-the terminal's datagrams.
+64 KiB at 256 kbit/s.
+
+Why it is slower than the link's rate. SSP sends 16 fragments each frame
+interval, 2.3 to 29 times the rate of `train-256k` [derived, FINDINGS
+§4.1]. The profile's drop-tail queue of 32 KiB (§3.9) keeps the head of
+each burst and drops the tail. The receiver keeps the partial
+instruction, and each retransmission sends all of it again. The boundary
+is 29 fragments, not 3 pictures: up to 29 fragments fit the queue in one
+transmission, so two pictures go in one [M, FINDINGS §5]. Before
+2026-12-28, each retransmission started at fragment 0, so it put the
+same fragments at the head of each burst, and the queue dropped the same
+missing ones again. Three and four pictures then took 6.6 s to 3 min
+35 s and 31 s to 4 min 44 s over 10 seeds, and never arrived on a
+lossless link (FINDINGS §4). Now each transmission starts at a new
+fragment (`ssp.md` §5). SSP still has no pacer until there is real train
+data (S14). The same queue carries the terminal's datagrams, so the
+terminal's key echo is about 1 s later while the pictures cross
+(FINDINGS §3, §12).
 
 A program pages large data, as a native list view does [G20 (3)]. It
 sends the rows that show, and it changes them when the user scrolls.

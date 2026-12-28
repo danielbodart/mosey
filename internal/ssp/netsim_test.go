@@ -3,6 +3,7 @@ package ssp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/netip"
 	"strings"
 	"sync"
@@ -178,5 +179,52 @@ func TestAFullRedrawCompletesOnLTEAndTrainUnderContinuousOutput(t *testing.T) {
 				})
 			})
 		})
+	}
+}
+
+// TestALargeRedrawCompletesOnTheGateProfilesUnderContinuousOutput is the
+// redraw above on the gate's slow profiles, whose drop-tail queue of
+// 32 KiB a large instruction overfills (ssp.md §12). The size is a full
+// redraw of a 300 × 90 terminal after DEFLATE, 74,141 bytes [M:
+// docs/spikes/s14-picture-cliff/FINDINGS.md §7], which livelocked on
+// train-256k for 54 s to 4 min while every transmission started at
+// fragment 0, and the D23 clamp's stand-in of a megabyte, as above, which
+// never arrived there in 10 min [M: this test before roundStart]. Each
+// bound is not a target (the gate observes): it is far over what the test
+// measures, and far under what the livelock did.
+func TestALargeRedrawCompletesOnTheGateProfilesUnderContinuousOutput(t *testing.T) {
+	needNetsim(t)
+	for _, profile := range netsim.GateProfiles() {
+		for _, c := range []struct {
+			size  int
+			bound time.Duration
+		}{
+			// On train-256k, 7.2 to 11.2 s; 3 min 52 s to 8 min 4 s
+			// before. On train-1mbit, 2.2 to 3.6 s; 2.3 to 5.2 s before.
+			{74_141, time.Minute},
+			// On train-256k, 2 min 38 s to 3 min 6 s; never in 10 min
+			// before. On train-1mbit, 27 to 50 s; 40 to 50 s before.
+			{1 << 20, 6 * time.Minute},
+		} {
+			size := c.size
+			for seed := uint64(1); seed <= 3; seed++ {
+				t.Run(fmt.Sprintf("%s/%d/seed-%d", profile.Name, size, seed), func(t *testing.T) {
+					synctest.Test(t, func(t *testing.T) {
+						overProfile(t, seed, profile, 2*size, func(p *pair) {
+							big := randomText(11, size)
+							p.server.Set(newBoard(big))
+							var last string
+							for i := range 200 {
+								time.Sleep(50 * time.Millisecond)
+								last = big[:size-i-1]
+								p.server.Set(newBoard(last))
+							}
+							took := sleepUntil(t, c.bound, "the last redraw", func() bool { return p.screen() == last })
+							t.Logf("the last redraw arrived %v after the last change", took)
+						})
+					})
+				})
+			}
+		}
 	}
 }
