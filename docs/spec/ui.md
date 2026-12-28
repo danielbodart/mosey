@@ -1458,9 +1458,10 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
   renderer draws one label for each run on each line (§7.2). The driver
   and a screen reader get the plain text: the text without its marks.
 - mosey's own surfaces show facts with escapes, so that each fact shows
-  exactly: the hosts list's names, the copy question and the passphrase
-  prompt (§7.1, §7.4, §7.5). A host row binds its label to `label`, the
-  name escaped, and its action to `name`, the name as it is.
+  exactly: the hosts list's names, the sessions list's names, the copy
+  question and the passphrase prompt (§7.1, §7.4, §7.5). A host row and
+  a session row bind the label's `Text` to `label`, the name escaped,
+  and the action to `name`, the name as it is.
 - `justify` is one of `start`, `center`, `end`, `spaceBetween`,
   `spaceAround`, `spaceEvenly` and `stretch` [S13, A2UI]. It follows
   CSS's `justify-content`, as A2UI's guide says [A2UI
@@ -1765,7 +1766,7 @@ machine, not from a far side.
   row in view while the list scrolls]. Each row is a `Button`
   (variant `borderless`) whose label is a `Row` (`spaceBetween`, align
   `center`) of the
-  session's name as a `Text` and its state as a `Text` of variant
+  session's name, escaped (§7), as a `Text` and its state as a `Text` of variant
   `chip`, a small label on a fill of its own [D: Dan, 2026-12-16,
   step 25: the mockup's chip, kept in catalog v1; an older moseygui reads `chip` as `body`,
   `versioning.md` §8.2 rule 5]. Its action is `attach`, with the context
@@ -1788,9 +1789,9 @@ machine, not from a far side.
     `{"session": name}`) with its `Row` of the name `Text` and the
     `chip` state `Text`;
   - the data model `{"sessions": [...]}` alone. Each row is an object
-    of a `name` and a `state` alone. The name passes
-    `bootstrap.ValidSessionName`. The state is `new`, `attached` or
-    `detached`.
+    of a `name`, a `label` and a `state` alone. The name passes
+    `bootstrap.ValidSessionName`. The label is the name escaped
+    (`sessionsui.Row`). The state is `new`, `attached` or `detached`.
 
   moseygui ignores the surface's `mosey_keys`: a host cannot bind a key
   on the list. It drops any other surface, and logs the first drop of

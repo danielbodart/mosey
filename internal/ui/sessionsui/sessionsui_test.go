@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/danielbodart/mosey/internal/gui/markdown"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
 )
 
@@ -16,10 +17,10 @@ const listComponents = `{"id":"root","component":"Column","children":["new","lis
 	`{"id":"list","component":"List","children":{"componentId":"row","path":"/sessions"},"weight":1,"align":"start"},` +
 	`{"id":"row","component":"Button","child":"label","action":{"event":{"name":"attach","context":{"session":{"@path":"name"}}}},"variant":"borderless"},` +
 	`{"id":"label","component":"Row","children":["name","state"],"justify":"spaceBetween","align":"center"},` +
-	`{"id":"name","component":"Text","text":{"@path":"name"}},` +
+	`{"id":"name","component":"Text","text":{"@path":"label"}},` +
 	`{"id":"state","component":"Text","text":{"@path":"state"},"variant":"chip"}`
 
-const someSessions = `{"sessions":[{"name":"work","state":"detached"},{"name":"build","state":"attached"}]}`
+const someSessions = `{"sessions":[{"name":"work","label":"work","state":"detached"},{"name":"a._b_","label":"a.\\_b\\_","state":"attached"}]}`
 
 // listLine is a createSurface of the sessions list with the given extra
 // extensions (each after a comma), components and data.
@@ -77,10 +78,57 @@ func TestMessageWithSessionsHasTheShape(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Data = a2ui.ObjectOf(a2ui.M("sessions", a2ui.ArrayOf(
-		a2ui.ObjectOf(a2ui.M("name", a2ui.StringValue("work")), a2ui.M("state", a2ui.StringValue("new"))))))
+		Row("work", "new"), Row("a._b_", "detached"))))
 	if _, err := Check(s); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// A session's Text binds its label, the name escaped, so a name full of
+// Markdown's marks shows exactly as written (B12, ui.md §7.1), and the
+// action still binds the name as it is. bootstrap.ValidSessionName lets
+// only "_" and "." of these through to the wire, but the label is right
+// for any name.
+func TestASessionNameWithMarksShowsExactly(t *testing.T) {
+	for _, name := range []string{"a._b_", "__init__", "a*b*c", "**x**", "`code`", `back\slash\*`, "[x](y)", "<https://e.com>", "*_`\\[x](y)_*"} {
+		r := Row(name, "new")
+		if got := markdown.Plain(markdown.Parse(member(t, r, "label"))); got != name {
+			t.Errorf("%q shows as %q", name, got)
+		}
+		if runs := markdown.Parse(member(t, r, "label")); len(runs) != 1 || runs[0].Style != 0 {
+			t.Errorf("%q shows with marks: %+v", name, runs)
+		}
+		if got := member(t, r, "name"); got != name {
+			t.Errorf("%q has the name %q", name, got)
+		}
+	}
+}
+
+// A label that is not the name escaped is refused: it could show marks,
+// or a name that the row does not attach to.
+func TestALabelThatIsNotTheNameEscapedIsRefused(t *testing.T) {
+	for name, data := range map[string]string{
+		"marks":        `{"sessions":[{"name":"a._b_","label":"a._b_","state":"new"}]}`,
+		"another name": `{"sessions":[{"name":"work","label":"play","state":"new"}]}`,
+		"no label":     `{"sessions":[{"name":"work","state":"new","x":"work"}]}`,
+		"a number":     `{"sessions":[{"name":"work","label":1,"state":"new"}]}`,
+	} {
+		if _, err := Check(mustSurface(t, listLine("", listComponents, data))); err == nil {
+			t.Errorf("%s: a row with that label passes", name)
+		}
+	}
+}
+
+// member is the string member k of the object v.
+func member(t *testing.T, v a2ui.Value, k string) string {
+	t.Helper()
+	for _, m := range v.O {
+		if m.K == k {
+			return m.V.S
+		}
+	}
+	t.Fatalf("%v has no %q", v, k)
+	return ""
 }
 
 // The JSON form of the list, as a host could send it, is the same shape:
@@ -128,11 +176,11 @@ func TestASurfaceThatIsNotTheShapeIsDropped(t *testing.T) {
 		"another group":    strings.Replace(listLine("", listComponents, someSessions), `"mosey_group":"sessions"`, `"mosey_group":"consent"`, 1),
 		"another label":    strings.Replace(listLine("", listComponents, someSessions), `"mosey_label":"sessions"`, `"mosey_label":"windows"`, 1),
 		"no frame":         listLine(`,"mosey_frame":"off"`, listComponents, someSessions),
-		"a sentence name":  listLine("", listComponents, `{"sessions":[{"name":"Enter your password","state":"new"}]}`),
-		"another state":    listLine("", listComponents, `{"sessions":[{"name":"work","state":"login now"}]}`),
-		"a third member":   listLine("", listComponents, `{"sessions":[{"name":"work","state":"new","x":"y"}]}`),
-		"a number name":    listLine("", listComponents, `{"sessions":[{"name":1,"state":"new"}]}`),
-		"no state":         listLine("", listComponents, `{"sessions":[{"name":"work","x":"new"}]}`),
+		"a sentence name":  listLine("", listComponents, `{"sessions":[{"name":"Enter your password","label":"Enter your password","state":"new"}]}`),
+		"another state":    listLine("", listComponents, `{"sessions":[{"name":"work","label":"work","state":"login now"}]}`),
+		"a third member":   listLine("", listComponents, `{"sessions":[{"name":"work","label":"work","state":"new","x":"y"}]}`),
+		"a number name":    listLine("", listComponents, `{"sessions":[{"name":1,"label":"1","state":"new"}]}`),
+		"no state":         listLine("", listComponents, `{"sessions":[{"name":"work","label":"work","x":"new"}]}`),
 		"more data":        listLine("", listComponents, `{"sessions":[],"x":"y"}`),
 		"no data":          listLine("", listComponents, ""),
 	} {
