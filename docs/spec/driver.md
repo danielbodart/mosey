@@ -189,7 +189,7 @@ What each act does:
 
 - `focus`: with no `surface`, it gives the keys to the terminal. With
   a `surface`, it gives the keys to that surface, and with an `id` or
-  `node`, to that field or list.
+  `node`, to that field or `ChoicePicker`.
 - `type`: the text goes where a typed key goes now, as one edit.
 - `key`: a press, the text that the key types (when no Ctrl, Alt or
   Super is held), and a release, as Wayland gives them. A key with
@@ -198,10 +198,12 @@ What each act does:
 - `press`: presses a component, as a click or Space does. With no
   `surface` in the main window, `id` can name a window button:
   `minimize`, `maximize` or `close`. `FIELD.eye` names a field's eye.
-  A press on a `CheckBox` toggles it. A `Slider` takes no press: a
-  click or the keys move it.
+  A press on a `CheckBox` toggles it. A `Slider` and a `ChoicePicker`
+  take no press: a click or the keys move or choose them.
 - `click`: a press and a release at X, Y, on what the last frame drew
-  there. On a `Slider`'s track it moves the thumb to X. In the terminal it is also a move first, as a pointer gives.
+  there. On a `Slider`'s track it moves the thumb to X. On an option of
+  a `ChoicePicker` it chooses the option. On a picker's filter field it
+  selects the picker. In the terminal it is also a move first, as a pointer gives.
 - `scroll`: in a list, it scrolls one row for each notch. In the
   terminal, it is a wheel event of STEPS notches.
 - `buttons`: sets the window buttons, as the settings portal does.
@@ -284,8 +286,12 @@ A component has:
 - `slider`: a `Slider`'s `value`, held to its range, and its `min`,
   `max` and `steps` as the surface says them. `steps` is absent when it
   has none.
-- `text`: a Text's or a Button's text, or a field's, a `CheckBox`'s or
-  a `Slider`'s label. A Text's is
+- `choices`: a `ChoicePicker`'s options, each with `label`, `value`,
+  `chosen` and its `rect` when it showed: an option that the filter
+  hides has none. `filter` is the text of its filter, `variant` its
+  variant and `style` its `displayStyle`.
+- `text`: a Text's or a Button's text, or a field's, a `CheckBox`'s, a
+  `Slider`'s or a `ChoicePicker`'s label. A Text's is
   its plain text, without the marks of its Markdown (ui.md §7).
 - `runs`: a Text's text in runs of one style, when it has a mark (B12).
   Each run has `text`, and `bold`, `italic` and `code` when they are
@@ -302,8 +308,10 @@ An obscured TextField has one child, its eye, with the id `FIELD.eye`.
 
 The tree has the data that AT-SPI needs: roles from `kind`, names
 from `accessibility`, states from `focus`, `selected`, `enabled`,
-`revealed` and `checked`, and extents from `rect`. The AT-SPI bridge builds its
-objects from this tree (`accessibility.md`).
+`revealed` and `checked`, and extents from `rect`. A `ChoicePicker` is a
+list box, and each of its `choices` is a radio button, or a check box
+when the user can choose many, whose action is a click at its centre.
+The AT-SPI bridge builds its objects from this tree (`accessibility.md`).
 
 ## 6. Obscured values
 

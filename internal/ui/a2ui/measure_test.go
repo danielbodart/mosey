@@ -32,6 +32,7 @@ func TestMeasureTheModelFactor(t *testing.T) {
 		{"objects of one null member", func(n int) *Surface { return padTo(t, n, ObjectOf(M("k", NullValue()))) }},
 		{"512 Text components", func(n int) *Surface { return texts(t) }},
 		{"512 CheckBoxes", func(n int) *Surface { return checkBoxes(t) }},
+		{"a ChoicePicker, 256 options", func(n int) *Surface { return choices(t) }},
 		{"two longText values", func(n int) *Surface { return longTexts(t, n) }},
 		{"four pictures and five strings", func(n int) *Surface { return pictures(t, n) }},
 		// Normal surfaces: the hosts list of the schema test data as it is,
@@ -181,6 +182,30 @@ func longTexts(t *testing.T, n int) *Surface {
 	}
 	t.Fatal("no room for /b")
 	return nil
+}
+
+// choices is a surface with one ChoicePicker of MaxOptions options, each
+// with a short label and value, all chosen in a list in the data model
+// (§7 of docs/plans/base-catalog-and-themes.md).
+func choices(t *testing.T) *Surface {
+	t.Helper()
+	var opts []Pair
+	var chosen []Value
+	for i := range MaxOptions {
+		v := fmt.Sprintf("%d", i)
+		opts = append(opts, Pair{Label: Dyn{Lit: StringValue("o" + v)}, Text: v})
+		chosen = append(chosen, StringValue(v))
+	}
+	s := &Surface{Seq: 1, Hops: testHops, Data: ObjectOf(M("c", ArrayOf(chosen...))), Components: map[string]*Component{
+		"root": {ID: "root", Type: 16, Props: []Prop{
+			{Index: 1, Pairs: opts},
+			{Index: 2, Dyn: Dyn{Bound: true, Path: "/c"}},
+			{Index: 4, Text: "multipleSelection"}}},
+	}}
+	if err := s.checkTree(); err != nil {
+		t.Fatal(err)
+	}
+	return s
 }
 
 // checkBoxes is a surface of MaxComponents components: a Column root and

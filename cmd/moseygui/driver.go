@@ -621,7 +621,7 @@ type hits struct {
 // window.
 func (p pane) hitAt(x, y float64) hits {
 	var h hits
-	rank := map[placedKind]int{placedEye: 3, placedButton: 2, placedCheck: 2, placedSlider: 2, placedField: 1}
+	rank := map[placedKind]int{placedEye: 3, placedButton: 2, placedCheck: 2, placedSlider: 2, placedChoice: 2, placedField: 1}
 	for i := range p.d.lastPlaced {
 		at := &p.d.lastPlaced[i]
 		r := rectOf(at.rect.Add(image.Pt(0, p.top)))
@@ -647,8 +647,9 @@ func (p pane) hitAt(x, y float64) hits {
 // click is a click at (x, y) on what p's last frame placed: on a surface
 // it goes where a press there goes (renderer.surface): an eye shows or
 // hides its field's text, a Button presses, a CheckBox toggles, a
-// Slider takes the value at the point, a TextField takes the selection,
-// and a press on no Button, CheckBox or Slider
+// Slider takes the value at the point, an option of a ChoicePicker is
+// chosen, a TextField or a picker's filter takes the selection, and a
+// press on no Button, CheckBox, Slider or option
 // gives the surface the focus. Only
 // the left button presses a component, as Gio's Clickable takes only
 // it. It says whether a surface or the layout took the click, else gives
@@ -686,6 +687,9 @@ func (p pane) click(x, y float64, button string) (bool, *placedAt, error) {
 				// counts at once (ui.md §7).
 				at := h.top.rect.Add(image.Pt(0, p.top))
 				p.d.setNumber(seq, n, uiview.SliderAt(n, slideFrac(float32(x)-float32(at.Min.X), at.Dx(), h.top.ends)))
+				hit = true
+			case placedChoice:
+				p.d.choose(seq, n, h.top.item)
 				hit = true
 			case placedField:
 				p.d.selectField(seq, n)
@@ -728,8 +732,8 @@ func (p pane) focus(r driver.Request) error {
 		if err != nil {
 			return err
 		}
-		if n.Type != "TextField" || strings.HasSuffix(r.ID, driver.EyeSuffix) {
-			return fmt.Errorf("%s is a %s: only a TextField takes the keys", n.ID, n.Type)
+		if n.Type != "TextField" && n.Type != "ChoicePicker" || strings.HasSuffix(r.ID, driver.EyeSuffix) {
+			return fmt.Errorf("%s is a %s: only a TextField or a ChoicePicker takes the keys", n.ID, n.Type)
 		}
 		p.d.selectField(seq, n)
 	}
@@ -990,6 +994,12 @@ func (p pane) component(seq uint64, n *uiview.Node) driver.Component {
 	case "Slider":
 		c.Text, label = n.Text, n.Text
 		c.Slider = &driver.Range{Value: n.Number, Min: n.Min, Max: n.Max, Steps: n.Steps}
+	case "ChoicePicker":
+		c.Text, label = n.Text, n.Text
+		c.Variant, c.Style, c.Filter = n.Variant, n.Style, p.d.filters[k]
+		for i, o := range n.Options {
+			c.Choices = append(c.Choices, driver.Choice{Label: o.Label, Value: o.Value, Chosen: o.Chosen, Rect: p.choiceRect(k, i)})
+		}
 	case "TextField":
 		c.Text, label = n.Text, n.Text
 		c.Value = n.Value
@@ -1030,6 +1040,8 @@ func placedKindOf(n *uiview.Node) placedKind {
 		return placedCheck
 	case "Slider":
 		return placedSlider
+	case "ChoicePicker":
+		return placedPicker
 	case "List":
 		return placedList
 	case "Terminal":
@@ -1040,6 +1052,18 @@ func placedKindOf(n *uiview.Node) placedKind {
 
 // rectOf is where the last frame of p placed the node k as kind, in the
 // window's pixels, or nil.
+// choiceRect is where the last frame drew the option i of the
+// ChoicePicker k, or nil.
+func (p pane) choiceRect(k nodeKey, i int) *driver.Rect {
+	for _, at := range p.d.lastPlaced {
+		if at.kind == placedChoice && at.key == k && at.item == i {
+			r := rectOf(at.rect.Add(image.Pt(0, p.top)))
+			return &r
+		}
+	}
+	return nil
+}
+
 func (p pane) rectOf(k nodeKey, kind placedKind) *driver.Rect {
 	if kind == placedSurface || kind == placedTerminal {
 		return nil

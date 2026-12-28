@@ -8,8 +8,8 @@ package view
 // selection of each surface and draws it.
 
 // Part is one stop of Tab and Shift+Tab in a surface: a List with its
-// Buttons, CheckBoxes and Sliders, or one Button, TextField, CheckBox or
-// Slider outside a List.
+// Buttons, CheckBoxes, Sliders and ChoicePickers, or one Button,
+// TextField, CheckBox, Slider or ChoicePicker outside a List.
 type Part struct {
 	// List is the List node, or nil for a stop outside a List.
 	List *Node
@@ -28,6 +28,9 @@ type Row struct {
 	// Child is the index of the List's child that holds the node, or 0
 	// for a stop outside a List.
 	Child int
+	// Items are, for a ChoicePicker, the indexes of its options that
+	// show (UIState.Shows: its filter), in order.
+	Items []int
 }
 
 // UIState is the renderer's own state of a surface that changes which of
@@ -35,7 +38,8 @@ type Row struct {
 // open (plans/base-catalog-and-themes.md §4.2). Parts gives no stop in a
 // node that does not show, so the keys never reach a hidden one.
 type UIState interface {
-	// Shows says whether the child i of n shows.
+	// Shows says whether the child i of n shows, or for a ChoicePicker
+	// whether its option i shows (FilterShows with its filter).
 	Shows(n *Node, i int) bool
 }
 
@@ -55,18 +59,19 @@ func Parts(root *Node, ui UIState) []Part {
 	var walk func(n *Node)
 	walk = func(n *Node) {
 		switch n.Type {
-		case "Button", "TextField", "CheckBox", "Slider":
+		case "Button", "TextField", "CheckBox", "Slider", "ChoicePicker":
 			// A TextField is a stop of its own, as a Button outside a
 			// List: the keys type into it when it is selected (ui.md
-			// §12) [D: Claude]. A CheckBox and a Slider are stops (§4.2
-			// of plans/base-catalog-and-themes.md).
-			parts = append(parts, Part{Rows: []Row{{Node: n}}})
+			// §12) [D: Claude]. A CheckBox, a Slider and a
+			// ChoicePicker are stops (§4.2 of
+			// plans/base-catalog-and-themes.md).
+			parts = append(parts, Part{Rows: []Row{row(n, 0, ui)}})
 			return
 		case "List":
 			p := Part{List: n}
 			for i, c := range n.Children {
 				if ui.Shows(n, i) {
-					buttons(c, ui, func(b *Node) { p.Rows = append(p.Rows, Row{Node: b, Child: i}) })
+					buttons(c, ui, func(b *Node) { p.Rows = append(p.Rows, row(b, i, ui)) })
 				}
 			}
 			if len(p.Rows) > 0 {
@@ -86,14 +91,28 @@ func Parts(root *Node, ui UIState) []Part {
 	return parts
 }
 
-// buttons calls f for each Button, CheckBox and Slider under n that
-// shows in ui, outer ones only, in drawing order. A List inside a List's row adds
+// row is the row of the stop n, in the List's child i, with the options
+// that show in ui when n is a ChoicePicker.
+func row(n *Node, i int, ui UIState) Row {
+	r := Row{Node: n, Child: i}
+	if n.Type == "ChoicePicker" {
+		for j := range n.Options {
+			if ui.Shows(n, j) {
+				r.Items = append(r.Items, j)
+			}
+		}
+	}
+	return r
+}
+
+// buttons calls f for each Button, CheckBox, Slider and ChoicePicker
+// under n that shows in ui, outer ones only, in drawing order. A List inside a List's row adds
 // its rows to the outer List's part [D: Claude: one list to move in is
-// simpler than a list in a row]. A CheckBox or a Slider in a List is a
-// row of it, so that a list of them moves with ArrowUp and ArrowDown, as
-// a checklist does [D: Claude, 2026-12-28].
+// simpler than a list in a row]. A CheckBox, a Slider or a ChoicePicker
+// in a List is a row of it, so that a list of them moves with ArrowUp
+// and ArrowDown, as a checklist does [D: Claude, 2026-12-28].
 func buttons(n *Node, ui UIState, f func(*Node)) {
-	if n.Type == "Button" || n.Type == "CheckBox" || n.Type == "Slider" {
+	if n.Type == "Button" || n.Type == "CheckBox" || n.Type == "Slider" || n.Type == "ChoicePicker" {
 		f(n)
 		return
 	}
@@ -106,10 +125,12 @@ func buttons(n *Node, ui UIState, f func(*Node)) {
 
 // Selection is the Button that the keys act on: its node key, which stays
 // the same from one Build to the next (Node.Key). Set is false when no
-// Button is selected.
+// Button is selected. Item is, in a ChoicePicker, the index of the option
+// that the keys act on (Row.Items); 0 elsewhere.
 type Selection struct {
-	Key uint64
-	Set bool
+	Key  uint64
+	Set  bool
+	Item int
 }
 
 // Find is where the selection sel is in parts: the part and the row, or
@@ -165,6 +186,9 @@ type Step struct {
 	// always in the Slider's range (SliderStep).
 	Set *Node
 	To  float64
+	// Choose is the ChoicePicker whose option Sel.Item the key chooses
+	// (view.Choose), or nil.
+	Choose *Node
 }
 
 // Select is what the key k, a wire name of the key grammar, does to the
@@ -199,7 +223,7 @@ func Select(parts []Part, sel Selection, k string, page int) Step {
 	if len(parts) == 0 {
 		return Step{Sel: sel}
 	}
-	at := stopAt{parts: parts, page: max(page, 1)}
+	at := stopAt{parts: parts, page: max(page, 1), sel: sel}
 	var ok bool
 	at.part, at.row, ok = Find(parts, sel)
 	switch k {
@@ -218,7 +242,11 @@ func Select(parts []Part, sel Selection, k string, page int) Step {
 		return Step{Sel: sel}
 	}
 	if f, ok := keyTable[parts[at.part].Rows[at.row].Node.Type][k]; ok {
-		return f(at)
+		// A ChoicePicker in a List does not take a key that meets the
+		// end of its options: the List's table moves to the next row.
+		if st := f(at); st.Taken || parts[at.part].List == nil {
+			return st
+		}
 	}
 	if l := parts[at.part].List; l != nil {
 		table := keyTable["List"]
@@ -238,6 +266,7 @@ type stopAt struct {
 	parts     []Part
 	part, row int
 	page      int
+	sel       Selection
 }
 
 // move is the step that selects row r of part p.
@@ -269,6 +298,42 @@ func (s stopAt) slideTo(f float64) Step {
 	return Step{Taken: true, Sel: Selection{Key: n.Key, Set: true}, Set: n, To: SliderAt(n, f)}
 }
 
+// item is the place in the selected ChoicePicker's shown options
+// (Row.Items) of the selection's option, or 0 when it does not show.
+func (s stopAt) item() int {
+	r := s.parts[s.part].Rows[s.row]
+	for i, x := range r.Items {
+		if x == s.sel.Item {
+			return i
+		}
+	}
+	return 0
+}
+
+// pick moves the selection in the ChoicePicker's shown options to place
+// i. A place before the first or after the last is not taken in a List,
+// so the List moves to its next row, and does nothing outside one.
+func (s stopAt) pick(i int) Step {
+	r := s.parts[s.part].Rows[s.row]
+	keep := Step{Taken: s.parts[s.part].List == nil, Sel: s.sel}
+	if i < 0 || i >= len(r.Items) {
+		return keep
+	}
+	return Step{Taken: true, Sel: Selection{Key: r.Node.Key, Set: true, Item: r.Items[i]}}
+}
+
+// choose is the step that chooses the selected option of the
+// ChoicePicker: the first shown one when the selection's does not show.
+// With no option shown, the key does nothing.
+func (s stopAt) choose() Step {
+	r := s.parts[s.part].Rows[s.row]
+	if len(r.Items) == 0 {
+		return Step{Taken: true, Sel: s.sel}
+	}
+	sel := Selection{Key: r.Node.Key, Set: true, Item: r.Items[s.item()]}
+	return Step{Taken: true, Sel: sel, Choose: r.Node}
+}
+
 // keyTable is what each key does at a stop of each kind, by the kind's
 // component type, and at a row of a List, under "List". The real keys
 // and the driver's keys take the same path, through Select. A
@@ -296,6 +361,20 @@ var keyTable = map[string]map[string]func(stopAt) Step{
 		"Shift+ArrowRight": func(s stopAt) Step { return s.slide(ShiftSteps) },
 		"Home":             func(s stopAt) Step { return s.slideTo(0) },
 		"End":              func(s stopAt) Step { return s.slideTo(1) },
+	},
+	// A ChoicePicker moves through its shown options as a List does,
+	// with the arrows of both axes, as its chips wrap, and Space
+	// chooses one (§4.1 of plans/base-catalog-and-themes.md). Enter is
+	// not its key: it goes on to the surface's mosey_keys, so a form
+	// submits from it, as from a TextField [D: Claude, 2026-12-28].
+	"ChoicePicker": {
+		"ArrowUp":    func(s stopAt) Step { return s.pick(s.item() - 1) },
+		"ArrowLeft":  func(s stopAt) Step { return s.pick(s.item() - 1) },
+		"ArrowDown":  func(s stopAt) Step { return s.pick(s.item() + 1) },
+		"ArrowRight": func(s stopAt) Step { return s.pick(s.item() + 1) },
+		"Home":       func(s stopAt) Step { return s.pick(0) },
+		"End":        func(s stopAt) Step { return s.pick(len(s.parts[s.part].Rows[s.row].Items) - 1) },
+		"Space":      stopAt.choose,
 	},
 	"List": {
 		"ArrowUp":   func(s stopAt) Step { return s.in(s.row - 1) },

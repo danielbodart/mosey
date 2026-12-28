@@ -59,6 +59,12 @@ type Node struct {
 	// and Max are its min, 0 when absent, and its max; Steps its steps,
 	// or 0 when it has none [A2UI Slider].
 	Number, Min, Max, Steps float64
+	// Options are a ChoicePicker's options, with their labels resolved,
+	// in the surface's order. Style is its displayStyle and Filterable
+	// its filterable; its Variant is its variant [A2UI ChoicePicker].
+	Options    []Option
+	Style      string
+	Filterable bool
 	// Variant is a Text's, a Button's or a TextField's variant; Justify is
 	// a Row's or a Column's; Align is a Row's, a Column's or a List's
 	// (B32); Frame is a Surfaces's; Axis is a Divider's axis or a List's
@@ -182,6 +188,15 @@ func (b *builder) node(id string, scope a2ui.Pointer, parent uint64) *Node {
 		}
 		n.Number = min(max(v, lo), hi)
 		n.Path = b.path(c, scope)
+	case "ChoicePicker":
+		n.Text = b.text(c, "label", scope)
+		n.Variant = b.enum(c, "variant")
+		n.Style = b.enum(c, "displayStyle")
+		if p, ok := prop(c, "filterable"); ok {
+			n.Filterable = p.Dyn.Lit.Kind == a2ui.Bool && p.Dyn.Lit.B
+		}
+		n.Options = b.options(c, scope)
+		n.Path = b.path(c, scope)
 	case "Divider":
 		n.Axis = b.enum(c, "axis")
 	case "Icon":
@@ -205,6 +220,39 @@ func (b *builder) node(id string, scope a2ui.Pointer, parent uint64) *Node {
 		n.Frame = b.enum(c, "frame")
 	}
 	return n
+}
+
+// Option is one option of a ChoicePicker: its label, resolved, its
+// value, and whether the picker's value holds the value (Chosen).
+type Option struct {
+	Label, Value string
+	Chosen       bool
+}
+
+// options are the options of the ChoicePicker c. An option is chosen
+// when the picker's value, resolved, is a list that holds its value: a
+// value that is not a list of strings chooses none [A2UI
+// ChoicePicker.value, a DynamicStringList].
+func (b *builder) options(c *a2ui.Component, scope a2ui.Pointer) []Option {
+	p, ok := prop(c, "options")
+	if !ok {
+		return nil
+	}
+	chosen := map[string]bool{}
+	if vp, ok := prop(c, "value"); ok {
+		if v, ok := b.dyn(vp.Dyn, scope); ok && v.Kind == a2ui.Array {
+			for _, e := range v.A {
+				if e.Kind == a2ui.String {
+					chosen[e.S] = true
+				}
+			}
+		}
+	}
+	out := make([]Option, len(p.Pairs))
+	for i, o := range p.Pairs {
+		out[i] = Option{Label: b.dynText(o.Label, scope), Value: o.Text, Chosen: chosen[o.Text]}
+	}
+	return out
 }
 
 // children are a container's children: the ids in order, or one node for
@@ -356,7 +404,12 @@ func (b *builder) text(c *a2ui.Component, name string, scope a2ui.Pointer) strin
 	if !ok {
 		return ""
 	}
-	v, ok := b.dyn(p.Dyn, scope)
+	return b.dynText(p.Dyn, scope)
+}
+
+// dynText is the text of a dynamic string, as text gives a property's.
+func (b *builder) dynText(d a2ui.Dyn, scope a2ui.Pointer) string {
+	v, ok := b.dyn(d, scope)
 	if !ok {
 		return ""
 	}

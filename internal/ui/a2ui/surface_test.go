@@ -823,6 +823,12 @@ func fuzzSeeds(f *testing.F) {
 	f.Add(surfacesOf(f, surfaceOf(f, 1, dataLine(`{"v":3}`, column("root", "a", "b"),
 		slider("a", `"label":"Volume","value":{"@path":"/v"},"min":-1.5,"max":10,"steps":4,"@checks":[{"condition":{"@path":"/ok"}}]`),
 		slider("b", `"value":20,"max":1e300`)))).Diff(NewSurfaces()))
+	// ChoicePickers: bound and literal values, a bound label, each enum
+	// and filterable (stage 3 step 8).
+	f.Add(surfacesOf(f, surfaceOf(f, 1, dataLine(`{"c":["r"],"l":"Green"}`, column("root", "a", "b"),
+		picker("a", `"label":"Colour","options":[{"label":"Red","value":"r"},{"label":{"@path":"/l"},"value":"g"}],`+
+			`"value":{"@path":"/c"},"variant":"multipleSelection","displayStyle":"chips","filterable":true,"@checks":[{"condition":{"@path":"/ok"}}]`),
+		picker("b", `"options":[{"label":"x","value":"x"}],"value":["x"]`)))).Diff(NewSurfaces()))
 	// Each form of an Icon's name (stage 3 step 4).
 	f.Add(surfacesOf(f, surfaceOf(f, 1, dataLine(`{"i":"star","p":"M0 0h24v24z"}`, column("root", "a", "b", "c", "d"),
 		icon("a", `"warning"`), icon("b", `{"@path":"/i"}`), icon("c", `{"svgPath":"M12 2a10 10 0 1 0 .001 0z"}`),

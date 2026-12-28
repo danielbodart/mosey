@@ -12,7 +12,7 @@ import (
 
 // parts are the stops of the surface seq as the last frame drew it.
 func (d *uiWidgets) parts(seq uint64) []uiview.Part {
-	return uiview.Parts(d.drawn[seq].root, uiview.AllShown{})
+	return uiview.Parts(d.drawn[seq].root, shownIn{d, seq})
 }
 
 // keepSelection gives the focused surface seq, whose tree this frame
@@ -20,7 +20,7 @@ func (d *uiWidgets) parts(seq uint64) []uiview.Part {
 // the first row of its first List (view.Initial). A surface without the
 // focus keeps the selection that it had, for when the focus comes back.
 func (d *uiWidgets) keepSelection(seq uint64, root *uiview.Node) {
-	parts := uiview.Parts(root, uiview.AllShown{})
+	parts := uiview.Parts(root, shownIn{d, seq})
 	if _, _, ok := uiview.Find(parts, d.sel[seq]); ok {
 		return
 	}
@@ -37,7 +37,7 @@ func (d *uiWidgets) setSelection(seq uint64, parts []uiview.Part, sel uiview.Sel
 	d.sel[seq] = sel
 	d.selMoved[seq] = true
 	if pi, ri, ok := uiview.Find(parts, sel); ok {
-		keylogf("surface select id=%d source=%s row=%d", seq, parts[pi].Rows[ri].Node.ID, ri)
+		keylogf("surface select id=%d source=%s row=%d item=%d", seq, parts[pi].Rows[ri].Node.ID, ri, sel.Item)
 		return
 	}
 	keylogf("surface select id=%d none", seq)
@@ -76,6 +76,9 @@ func (w *window) takeStep(d *uiWidgets, seq uint64, st uiview.Step, parts []uivi
 	d.setSelection(seq, parts, st.Sel)
 	if st.Set != nil {
 		d.setNumber(seq, st.Set, st.To)
+	}
+	if st.Choose != nil && first {
+		d.choose(seq, st.Choose, st.Sel.Item)
 	}
 	if st.Press == nil || !first {
 		return

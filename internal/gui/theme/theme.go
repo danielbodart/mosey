@@ -116,6 +116,15 @@ type Theme struct {
 	// thumb, and the least gap between its label and the value that it
 	// shows at the end of the label's line, all in dp.
 	SliderTrack, SliderThumb, SliderGap float64
+	// A ChoicePicker (ChoicePicker): the look of each of A2UI's display
+	// styles, as a closed enum (choice.list.shape, choice.chips.shape);
+	// the side of a radio button's dot; the gap between two options; a
+	// chip's height, the space at its sides and its corner, all in dp.
+	// The surface chooses the style with displayStyle, as A2UI says; the
+	// theme only styles it (§4.1 of plans/base-catalog-and-themes.md).
+	ChoiceListShape, ChoiceChipsShape                 string
+	RadioDot, ChoiceGap                               float64
+	ChoiceChipHeight, ChoiceChipPad, ChoiceChipRadius float64
 
 	// The title bar that moseygui draws itself, and its status mark
 	// (B15).
@@ -229,6 +238,18 @@ var cardShapes = []string{"filled", "outlined"}
 // built-in theme draws a box.
 var checkBoxShapes = []string{"box", "switch"}
 
+// choiceListShapes are the looks of a ChoicePicker whose displayStyle is
+// checkbox (choice.list.shape): marks, a check box or a radio button
+// beside each label, as A2UI's guide says. choiceChipsShapes are the
+// looks of one whose displayStyle is chips (choice.chips.shape):
+// outlined chips, filled when chosen. Each has one value in v1, so that
+// a native look can add its own later without a new token (Dan: "one
+// look in v1, never preclude native looks").
+var (
+	choiceListShapes  = []string{"marks"}
+	choiceChipsShapes = []string{"outlined"}
+)
+
 // iconSets are the names that icon.set takes: the sets of the registry
 // in internal/gui/icons, which a test holds this list to. v1 has one
 // (B11); a native look adds its set to both.
@@ -317,6 +338,13 @@ var known = func() []knownToken {
 		dim("control.slider.track", func(t *Theme) *float64 { return &t.SliderTrack }),
 		dim("control.slider.thumb", func(t *Theme) *float64 { return &t.SliderThumb }),
 		dim("control.slider.gap", func(t *Theme) *float64 { return &t.SliderGap }),
+		shape("choice.list.shape", choiceListShapes, func(t *Theme) *string { return &t.ChoiceListShape }),
+		shape("choice.chips.shape", choiceChipsShapes, func(t *Theme) *string { return &t.ChoiceChipsShape }),
+		dim("choice.radio.dot", func(t *Theme) *float64 { return &t.RadioDot }),
+		dim("choice.gap", func(t *Theme) *float64 { return &t.ChoiceGap }),
+		dim("choice.chip.height", func(t *Theme) *float64 { return &t.ChoiceChipHeight }),
+		dim("choice.chip.padding", func(t *Theme) *float64 { return &t.ChoiceChipPad }),
+		dim("radius.choice-chip", func(t *Theme) *float64 { return &t.ChoiceChipRadius }),
 	}
 	k = append(k,
 		col("bar.text", func(t *Theme) *color.NRGBA { return &t.Bar.Text }),

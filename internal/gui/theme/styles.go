@@ -170,6 +170,71 @@ func (t *Theme) Slider() SliderStyle {
 		Rest: t.SecondaryContainer, Handle: t.Primary, Gap: t.SliderGap}
 }
 
+// ChoiceMarkStyle is the mark beside an option of a ChoicePicker whose
+// displayStyle is checkbox: a box (Round false) or a radio button's
+// circle, its side, corner and edge width in dp, its fill and edge (A = 0
+// for none), the colour of its check mark or its dot, and the dot's side.
+type ChoiceMarkStyle struct {
+	Round               bool
+	Size, Radius, Width float64
+	Fill, Edge, Mark    color.NRGBA
+	Dot, Gap, Between   float64
+}
+
+// ChoiceMark is the mark of an option, chosen or not, in a picker of one
+// (radio) or many (check box) choices [A2UI's guide: "checkboxes (for
+// multipleSelection) or radio buttons (for mutuallyExclusive)"]. A check
+// box is the CheckBox's box, whatever control.checkbox.shape is: A2UI
+// asks for check boxes here. A radio button is a circle of the same side:
+// an edge of color.primary with a dot of color.primary when chosen, and
+// an edge of color.on-surface-variant when not. Gap is the space to the
+// label, and Between the space between two options.
+func (t *Theme) ChoiceMark(many, chosen bool) ChoiceMarkStyle {
+	s := ChoiceMarkStyle{Size: t.CheckBoxSize, Width: t.CheckBoxEdge, Gap: t.CheckBoxGap, Between: t.ChoiceGap}
+	if many {
+		s.Radius = t.CheckBoxRadius
+		if chosen {
+			s.Fill, s.Mark = t.Primary, t.OnPrimary
+		} else {
+			s.Edge = t.OnSurfaceVariant
+		}
+		return s
+	}
+	s.Round, s.Radius, s.Dot = true, t.CheckBoxSize/2, t.RadioDot
+	if chosen {
+		s.Edge, s.Mark = t.Primary, t.Primary
+	} else {
+		s.Edge = t.OnSurfaceVariant
+	}
+	return s
+}
+
+// ChipStyle is the look of an option of a ChoicePicker whose
+// displayStyle is chips: its height, the space at its sides, its corner
+// and its edge's width in dp, its fill and edge (A = 0 for none), the
+// colour of its text and of its check icon, the icon's side, and the
+// gap between two chips.
+type ChipStyle struct {
+	H, Pad, Radius, Width float64
+	Fill, Edge, Text      color.NRGBA
+	Icon, Gap             float64
+}
+
+// Chip is the look of a chip, chosen or not: an edge of color.outline
+// with text of color.on-surface-variant, or when chosen a fill of
+// color.secondary-container with text and a check icon of
+// color.on-secondary-container, as Material 3's filter chip.
+func (t *Theme) Chip(chosen bool) ChipStyle {
+	s := ChipStyle{H: t.ChoiceChipHeight, Pad: t.ChoiceChipPad, Radius: t.ChoiceChipRadius,
+		Icon: t.CheckBoxSize, Gap: t.ChoiceGap}
+	if chosen {
+		s.Fill, s.Text = t.SecondaryContainer, t.OnSecondaryContainer
+	} else {
+		s.Edge, s.Width, s.Text = t.Outline, t.Edge, t.OnSurfaceVariant
+	}
+	return s
+}
+
 // CheckBoxStyle is the look of a CheckBox in one state: its shape, "box"
 // or "switch" (control.checkbox.shape); the size of the box or the
 // switch's track and its corner, in dp; the fill and the edge of the box

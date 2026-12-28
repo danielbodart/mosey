@@ -46,6 +46,9 @@
         },
         {
           "$ref": "#/components/Slider"
+        },
+        {
+          "$ref": "#/components/ChoicePicker"
         }
       ]
     },
@@ -186,6 +189,81 @@
       "required": [
         "component",
         "label",
+        "value"
+      ],
+      "type": "object"
+    },
+    "ChoicePicker": {
+      "description": "A component for choosing one or more options from a list. As the user chooses, the renderer writes the values of the chosen options to its own copy of the data model at the path that value binds (A2UI's two-way binding), as a TextField writes its text. It writes only values of its options, each once.",
+      "properties": {
+        "@checks": {
+          "description": "Validation checks on the input: each a condition, a binding or a call that gives a boolean, and an optional message.",
+          "items": {
+            "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/CheckRule"
+          },
+          "maxItems": 8,
+          "type": "array"
+        },
+        "component": {
+          "const": "ChoicePicker"
+        },
+        "displayStyle": {
+          "description": "checkbox: a list of check boxes, or of radio buttons when the choice is mutually exclusive. chips: a row of chips that wraps.",
+          "enum": [
+            "checkbox",
+            "chips"
+          ],
+          "type": "string"
+        },
+        "filterable": {
+          "description": "If true, a filter field shows above the options; it shows only the options whose label holds its text.",
+          "type": "boolean"
+        },
+        "label": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+          "description": "The label for the group of options."
+        },
+        "options": {
+          "description": "The options: each a label to show and the value that the renderer writes when the user chooses it.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "label",
+              "value"
+            ],
+            "type": "object"
+          },
+          "maxItems": 256,
+          "type": "array"
+        },
+        "value": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicStringList",
+          "description": "The values of the chosen options. Bind it to a path, such as {\"@path\": \"/colours\"}, so that the user can change it."
+        },
+        "variant": {
+          "description": "mutuallyExclusive: the user chooses one option. multipleSelection: the user chooses any number.",
+          "enum": [
+            "mutuallyExclusive",
+            "multipleSelection"
+          ],
+          "type": "string"
+        },
+        "weight": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicNumber",
+          "description": "Flex weight inside a Row or a Column."
+        }
+      },
+      "required": [
+        "component",
+        "options",
         "value"
       ],
       "type": "object"

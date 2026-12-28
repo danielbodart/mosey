@@ -4,6 +4,8 @@ import (
 	"image"
 	"image/color"
 	"strconv"
+	"unicode"
+	"unicode/utf8"
 
 	"gioui.org/font"
 	"gioui.org/gesture"
@@ -331,4 +333,363 @@ func (d *uiWidgets) setNumber(seq uint64, n *uiview.Node, v float64) {
 		return
 	}
 	keylogf("surface slider id=%d source=%s value=%s", seq, n.ID, strconv.FormatFloat(v, 'g', -1, 64))
+}
+
+// MaxFilter bounds the text of a ChoicePicker's filter, in bytes: more
+// is no use to match a label, and the filter is the renderer's own state
+// that the user types [choice].
+const MaxFilter = 256
+
+// choiceKey is one option of a ChoicePicker: the picker's node and the
+// option's index.
+type choiceKey struct {
+	node nodeKey
+	item int
+}
+
+// choiceClick is the Clickable of the option k, made at its first frame.
+func (d *uiWidgets) choiceClick(k choiceKey) *widget.Clickable {
+	d.used[k.node] = true
+	c, ok := d.choiceClicks[k]
+	if !ok {
+		c = new(widget.Clickable)
+		d.choiceClicks[k] = c
+	}
+	return c
+}
+
+// shownIn is the renderer's own state of the surface seq for view.Parts:
+// each ChoicePicker shows the options that its filter keeps.
+type shownIn struct {
+	d   *uiWidgets
+	seq uint64
+}
+
+// Shows says whether the option i of a ChoicePicker shows; every child
+// of any other node shows.
+func (s shownIn) Shows(n *uiview.Node, i int) bool {
+	if n.Type != "ChoicePicker" {
+		return true
+	}
+	return uiview.FilterShows(n, i, s.d.filters[nodeKey{s.seq, n.Key}])
+}
+
+// choicePicker draws a ChoicePicker: its label, its filter field when it
+// is filterable, then the options that the filter keeps, as marks beside
+// their labels or as chips, by its displayStyle [A2UI's guide]. A click
+// on an option chooses it (choose) and keeps the focus where it was, as a
+// press on a Button does. A click on the filter field selects the
+// picker, so that the keys type into the filter. The selection draws the
+// focus ring round the option that the keys act on.
+func (r *renderer) choicePicker(gtx layout.Context, seq uint64, n *uiview.Node) layout.Dimensions {
+	k := nodeKey{seq, n.Key}
+	d := r.wd
+	d.used[k] = true
+	filter := d.filters[k]
+	selected := seq != 0 && d.selected(seq, n.Key)
+	cursor := -1
+	if selected {
+		cursor = uiview.ChoiceCursor(n, d.sel[seq].Item, filter)
+	}
+	th := r.f.th
+	return r.inset(gtx, func(gtx layout.Context) layout.Dimensions {
+		gtx.Constraints.Min.X = gtx.Constraints.Max.X
+		width := gtx.Constraints.Max.X
+		g := gtx
+		g.Constraints.Min = image.Point{}
+		y := 0
+		gap := gtx.Dp(unit.Dp(float32(th.ChoiceGap)))
+		if n.Text != "" {
+			y = r.plainLabel(g, n.Text, "body", th.TextColour("body", r.on)).Size.Y + gap
+		}
+		if n.Filterable {
+			fs := len(r.placed)
+			t := op.Offset(image.Pt(0, y)).Push(gtx.Ops)
+			fd := r.filterField(gtx, seq, n, filter, selected)
+			t.Pop()
+			r.moved(fs, image.Pt(0, y))
+			y += fd.Size.Y + gap
+		}
+		start := len(r.placed)
+		t := op.Offset(image.Pt(0, y)).Push(gtx.Ops)
+		var od layout.Dimensions
+		if n.Style == "chips" {
+			od = r.choiceChips(gtx, seq, n, filter, cursor)
+		} else {
+			od = r.choiceRows(gtx, seq, n, filter, cursor)
+		}
+		t.Pop()
+		r.moved(start, image.Pt(0, y))
+		size := gtx.Constraints.Constrain(image.Pt(width, y+od.Size.Y))
+		if seq != 0 {
+			r.placed = append(r.placed, placedAt{kind: placedPicker, key: k, source: n.ID, rect: image.Rectangle{Max: size}})
+		}
+		return layout.Dimensions{Size: size}
+	})
+}
+
+// filterField draws a ChoicePicker's filter: a box as a TextField's,
+// with the theme's search icon and the text that the user typed. It
+// shows the picker's label nowhere: the label is above it.
+func (r *renderer) filterField(gtx layout.Context, seq uint64, n *uiview.Node, filter string, selected bool) layout.Dimensions {
+	k := nodeKey{seq, n.Key}
+	d := r.wd
+	c := d.clickable(k)
+	for c.Clicked(gtx) {
+		d.selectField(seq, n)
+	}
+	th := r.f.th
+	side, top := padding(th.Pad, th.FieldPad)
+	sx, ty := gtx.Dp(side), gtx.Dp(top)
+	dims := c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		ts := th.Text("body")
+		line := int(float64(gtx.Sp(unit.Sp(ts.SizeSp(gtx.Metric.PxPerSp)))) * th.LineHeight)
+		g := gtx
+		g.Constraints.Min = image.Point{}
+		g.Constraints.Max.X = max(gtx.Constraints.Max.X-3*sx-line, 0)
+		m := op.Record(gtx.Ops)
+		ld := r.plainLabel(g, filter, "body", th.TextColour("body", nil))
+		label := m.Stop()
+		sz := image.Pt(gtx.Constraints.Max.X, max(ld.Size.Y, line)+2*ty)
+		rect := image.Rectangle{Max: sz}
+		rr := gtx.Dp(unit.Dp(float32(th.ButtonRadius)))
+		edgeLine(gtx, rect, rr, gtx.Dp(unit.Dp(float32(th.Edge))), r.flat(th.Outline))
+		if selected {
+			edgeLine(gtx, rect, rr, gtx.Dp(unit.Dp(float32(th.Ring))), th.Focus)
+		}
+		if path, box, ok := r.iconPath("search", nil); ok {
+			t := op.Offset(image.Pt(sx, (sz.Y-line)/2)).Push(gtx.Ops)
+			drawIcon(gtx, path, box, line, th.TextColour("caption", nil))
+			t.Pop()
+		}
+		t := op.Offset(image.Pt(2*sx+line, (sz.Y-ld.Size.Y)/2)).Push(gtx.Ops)
+		label.Add(gtx.Ops)
+		t.Pop()
+		return layout.Dimensions{Size: sz}
+	})
+	if seq != 0 {
+		r.placed = append(r.placed, placedAt{kind: placedField, key: k, source: n.ID, rect: image.Rectangle{Max: dims.Size}})
+	}
+	return dims
+}
+
+// choiceRows draws the options that the filter keeps as rows, each a
+// check box or a radio button beside its label (choice.list.shape
+// "marks").
+func (r *renderer) choiceRows(gtx layout.Context, seq uint64, n *uiview.Node, filter string, cursor int) layout.Dimensions {
+	th := r.f.th
+	many := n.Variant == "multipleSelection"
+	y := 0
+	for i, o := range n.Options {
+		if !uiview.FilterShows(n, i, filter) {
+			continue
+		}
+		st := th.ChoiceMark(many, o.Chosen)
+		if y > 0 {
+			y += gtx.Dp(unit.Dp(float32(st.Between)))
+		}
+		ck := choiceKey{nodeKey{seq, n.Key}, i}
+		c := r.choiceClicked(gtx, seq, n, ck)
+		t := op.Offset(image.Pt(0, y)).Push(gtx.Ops)
+		var mark image.Rectangle
+		dims := c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			side := gtx.Dp(unit.Dp(float32(st.Size)))
+			gap := gtx.Dp(unit.Dp(float32(st.Gap)))
+			g := gtx
+			g.Constraints.Min = image.Point{}
+			g.Constraints.Max.X = max(gtx.Constraints.Max.X-side-gap, 0)
+			m := op.Record(gtx.Ops)
+			ld := r.plainLabel(g, o.Label, "body", th.TextColour("body", r.on))
+			label := m.Stop()
+			high := max(side, ld.Size.Y)
+			mark = image.Rect(0, (high-side)/2, side, (high-side)/2+side)
+			r.drawChoiceMark(gtx, st, mark, o.Chosen)
+			lt := op.Offset(image.Pt(side+gap, (high-ld.Size.Y)/2)).Push(gtx.Ops)
+			label.Add(gtx.Ops)
+			lt.Pop()
+			return layout.Dimensions{Size: image.Pt(side+gap+ld.Size.X, high)}
+		})
+		// The ring draws after the Clickable, which clips what it draws
+		// to its own area.
+		if i == cursor {
+			r.selectionRing(gtx, mark, st.Radius)
+		}
+		t.Pop()
+		if seq != 0 {
+			r.placed = append(r.placed, placedAt{kind: placedChoice, key: ck.node, source: n.ID, item: i,
+				rect: image.Rectangle{Min: image.Pt(0, y), Max: image.Pt(dims.Size.X, y+dims.Size.Y)}})
+		}
+		y += dims.Size.Y
+	}
+	return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, y)}
+}
+
+// drawChoiceMark draws an option's mark in rect: a box with the theme's
+// check icon, or a circle with a dot, when chosen.
+func (r *renderer) drawChoiceMark(gtx layout.Context, st theme.ChoiceMarkStyle, rect image.Rectangle, chosen bool) {
+	rr := min(gtx.Dp(unit.Dp(float32(st.Radius))), rect.Dy()/2)
+	if st.Fill.A != 0 {
+		paint.FillShape(gtx.Ops, r.flat(st.Fill), clip.UniformRRect(rect, rr).Op(gtx.Ops))
+	}
+	if st.Edge.A != 0 {
+		edgeLine(gtx, rect, rr, gtx.Dp(unit.Dp(float32(st.Width))), r.flat(st.Edge))
+	}
+	if !chosen {
+		return
+	}
+	if st.Round {
+		dot := gtx.Dp(unit.Dp(float32(st.Dot)))
+		c := rect.Min.Add(rect.Size().Div(2))
+		in := image.Rect(c.X-dot/2, c.Y-dot/2, c.X-dot/2+dot, c.Y-dot/2+dot)
+		paint.FillShape(gtx.Ops, r.flat(st.Mark), clip.Ellipse(in).Op(gtx.Ops))
+		return
+	}
+	if path, box, ok := r.iconPath("check", nil); ok {
+		t := op.Offset(rect.Min).Push(gtx.Ops)
+		drawIcon(gtx, path, box, rect.Dx(), st.Mark)
+		t.Pop()
+	}
+}
+
+// choiceChips draws the options that the filter keeps as chips in rows
+// that wrap at the width (choice.chips.shape "outlined") [A2UI's guide:
+// "a horizontal wrapping row of chips"]. A chosen chip has the theme's
+// check icon before its label.
+func (r *renderer) choiceChips(gtx layout.Context, seq uint64, n *uiview.Node, filter string, cursor int) layout.Dimensions {
+	th := r.f.th
+	width := gtx.Constraints.Max.X
+	x, y, rowH := 0, 0, 0
+	for i, o := range n.Options {
+		if !uiview.FilterShows(n, i, filter) {
+			continue
+		}
+		st := th.Chip(o.Chosen)
+		gap := gtx.Dp(unit.Dp(float32(st.Gap)))
+		pad := gtx.Dp(unit.Dp(float32(st.Pad)))
+		h := gtx.Dp(unit.Dp(float32(st.H)))
+		icon := 0
+		if o.Chosen {
+			icon = gtx.Dp(unit.Dp(float32(st.Icon)))
+		}
+		g := gtx
+		g.Constraints.Min = image.Point{}
+		g.Constraints.Max.X = max(width-2*pad-icon, 0)
+		m := op.Record(gtx.Ops)
+		ld := r.plainLabel(g, o.Label, "body", st.Text)
+		label := m.Stop()
+		inner := icon + ld.Size.X
+		if icon > 0 && ld.Size.X > 0 {
+			inner += pad / 2
+		}
+		w := min(2*pad+inner, width)
+		ch := max(h, ld.Size.Y)
+		if x > 0 && x+w > width {
+			x, y, rowH = 0, y+rowH+gap, 0
+		}
+		ck := choiceKey{nodeKey{seq, n.Key}, i}
+		c := r.choiceClicked(gtx, seq, n, ck)
+		t := op.Offset(image.Pt(x, y)).Push(gtx.Ops)
+		c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			rect := image.Rectangle{Max: image.Pt(w, ch)}
+			rr := min(gtx.Dp(unit.Dp(float32(st.Radius))), ch/2)
+			if st.Fill.A != 0 {
+				paint.FillShape(gtx.Ops, r.flat(st.Fill), clip.UniformRRect(rect, rr).Op(gtx.Ops))
+			}
+			if st.Edge.A != 0 {
+				edgeLine(gtx, rect, rr, gtx.Dp(unit.Dp(float32(st.Width))), r.flat(st.Edge))
+			}
+			if icon > 0 {
+				if path, box, ok := r.iconPath("check", nil); ok {
+					it := op.Offset(image.Pt(pad, (ch-icon)/2)).Push(gtx.Ops)
+					drawIcon(gtx, path, box, icon, st.Text)
+					it.Pop()
+				}
+			}
+			lt := op.Offset(image.Pt(pad+inner-ld.Size.X, (ch-ld.Size.Y)/2)).Push(gtx.Ops)
+			label.Add(gtx.Ops)
+			lt.Pop()
+			return layout.Dimensions{Size: rect.Max}
+		})
+		if i == cursor {
+			r.selectionRing(gtx, image.Rectangle{Max: image.Pt(w, ch)}, st.Radius)
+		}
+		t.Pop()
+		if seq != 0 {
+			r.placed = append(r.placed, placedAt{kind: placedChoice, key: ck.node, source: n.ID, item: i,
+				rect: image.Rect(x, y, x+w, y+ch)})
+		}
+		x += w + gap
+		rowH = max(rowH, ch)
+	}
+	return layout.Dimensions{Size: image.Pt(width, y+rowH)}
+}
+
+// choiceClicked is the Clickable of the option k of the picker n, after
+// it chose the option for each click.
+func (r *renderer) choiceClicked(gtx layout.Context, seq uint64, n *uiview.Node, k choiceKey) *widget.Clickable {
+	c := r.wd.choiceClick(k)
+	for c.Clicked(gtx) {
+		r.hit = true
+		r.wd.choose(seq, n, k.item)
+	}
+	if c.Pressed() {
+		r.hit = true
+	}
+	return c
+}
+
+// choose chooses the option i of the ChoicePicker n of the surface seq,
+// from the values that the window's copy holds now (view.Choose), so
+// that two presses in one frame give two changes. A picker with no path,
+// whose value is a literal or a call, does not change: the user cannot
+// edit it (ui.md §7).
+func (d *uiWidgets) choose(seq uint64, n *uiview.Node, i int) {
+	st, ok := d.copyOf(seq)
+	if !ok || n.Path == nil {
+		uilogf("surface choice id=%d source=%s: no path to write", seq, n.ID)
+		return
+	}
+	var now []string
+	if v, ok := a2ui.Lookup(d.drawnSurface(seq).Data, n.Path); ok && v.Kind == a2ui.Array {
+		for _, e := range v.A {
+			if e.Kind == a2ui.String {
+				now = append(now, e.S)
+			}
+		}
+	}
+	chosen := uiview.Choose(n, now, i)
+	if err := st.SetChoices(n.Path, chosen, uiview.OptionValues(n)); err != nil {
+		uilogf("surface choice id=%d source=%s: %v", seq, n.ID, err)
+		return
+	}
+	keylogf("surface choice id=%d source=%s item=%d chosen=%d", seq, n.ID, i, len(chosen))
+}
+
+// filterText adds text to the filter of the selected ChoicePicker n of
+// the surface seq. The text of the Space key, a lone space, is dropped:
+// Space chooses an option (view.Select), so it is not also a character
+// of the filter [D: Claude, 2026-12-28]. A paste keeps its spaces. Text
+// past MaxFilter, and control characters, are dropped.
+func (d *uiWidgets) filterText(seq uint64, n *uiview.Node, text string) {
+	if text == " " {
+		return
+	}
+	k := nodeKey{seq, n.Key}
+	f := d.filters[k]
+	for _, c := range text {
+		if unicode.IsControl(c) || len(f)+utf8.RuneLen(c) > MaxFilter {
+			continue
+		}
+		f += string(c)
+	}
+	d.filters[k] = f
+}
+
+// filterBackspace takes the last character out of the filter of the
+// ChoicePicker n of the surface seq.
+func (d *uiWidgets) filterBackspace(seq uint64, n *uiview.Node) {
+	k := nodeKey{seq, n.Key}
+	f := d.filters[k]
+	_, size := utf8.DecodeLastRuneInString(f)
+	d.filters[k] = f[:len(f)-size]
 }

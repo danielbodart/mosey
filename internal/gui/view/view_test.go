@@ -2,6 +2,7 @@ package view
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -423,5 +424,27 @@ func TestASliderBuildsWithItsValueHeldToItsRange(t *testing.T) {
 	}
 	if k[1].Number != 2 || k[1].Steps != 0 || k[2].Number != -1 || k[2].Path != nil {
 		t.Errorf("b = %+v, c = %+v", k[1], k[2])
+	}
+}
+
+// A ChoicePicker holds its label, enums, filterable, path and options,
+// each with its label resolved and chosen when the value holds its
+// value. A value that is no list of strings chooses none [A2UI
+// ChoicePicker].
+func TestAChoicePickerBuildsWithItsOptionsAndWhatIsChosen(t *testing.T) {
+	s := surfaceOf(t, a2ui.Remote, `{"id":"root","component":"Column","children":["a","b"]},`+
+		`{"id":"a","component":"ChoicePicker","label":"Colour","options":[{"label":"Red","value":"r"},{"label":{"@path":"/g"},"value":"g"}],`+
+		`"value":{"@path":"/c"},"variant":"multipleSelection","displayStyle":"chips","filterable":true},`+
+		`{"id":"b","component":"ChoicePicker","options":[{"label":"x","value":"x"}],"value":{"@path":"/g"}}`,
+		`{"c":["g","z"],"g":"Green"}`)
+	root, _ := Build(s, false)
+	a, b := root.Children[0], root.Children[1]
+	want := []Option{{Label: "Red", Value: "r"}, {Label: "Green", Value: "g", Chosen: true}}
+	if a.Text != "Colour" || a.Variant != "multipleSelection" || a.Style != "chips" || !a.Filterable ||
+		a.Path.String() != "/c" || !slices.Equal(a.Options, want) {
+		t.Errorf("a = %+v", a)
+	}
+	if b.Variant != "mutuallyExclusive" || b.Style != "checkbox" || b.Filterable || b.Options[0].Chosen {
+		t.Errorf("b = %+v", b)
 	}
 }

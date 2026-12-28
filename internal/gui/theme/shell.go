@@ -155,6 +155,18 @@ func shell(b tokens) {
 	b.px("control.slider.thumb", 20)
 	b.ref("control.slider.gap", Dimension, "spacing.2")
 
+	// A ChoicePicker's options are 8 px apart. A radio button is the
+	// CheckBox's box as a circle, with a dot of 8 px when chosen. A chip
+	// is 32 px high with 12 px at its sides and a corner of 8 px, as
+	// Material 3's filter chip [D: Claude, 2026-12-28].
+	b.shape("choice.list.shape", "marks")
+	b.shape("choice.chips.shape", "outlined")
+	b.px("choice.radio.dot", 8)
+	b.ref("choice.gap", Dimension, "spacing.2")
+	b.px("choice.chip.height", 32)
+	b.px("choice.chip.padding", 12)
+	b.px("radius.choice-chip", 8)
+
 	// The title bar (§3.1 of docs/plans/gui-and-platforms.md), as
 	// Console's header bar in dark mode draws it: white text, and the
 	// subtitle dimmer (libadwaita's "dim-label" class, 55% opacity), at

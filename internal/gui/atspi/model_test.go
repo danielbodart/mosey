@@ -597,3 +597,43 @@ func TestASliderIsAFocusableSlider(t *testing.T) {
 		t.Errorf("the states %v", st)
 	}
 }
+
+// A ChoicePicker is a list box whose options are radio buttons, or check
+// boxes when the user can choose many. Each says whether it is chosen,
+// and its action clicks at its centre.
+func TestAChoicePickersOptionsAreRadioButtonsOrCheckBoxes(t *testing.T) {
+	w := sample()
+	w.Surfaces[0].Root.Children = append(w.Surfaces[0].Root.Children,
+		driver.Component{ID: "size", Node: 16, Kind: "ChoicePicker", Text: "Size", Variant: "mutuallyExclusive", Enabled: true,
+			Rect: rect(10, 550, 200, 60), Choices: []driver.Choice{
+				{Label: "Small", Value: "s", Chosen: true, Rect: rect(10, 550, 100, 20)},
+				{Label: "Large", Value: "l", Rect: rect(10, 580, 100, 20)},
+				{Label: "Hidden", Value: "h"}}},
+		driver.Component{ID: "tops", Node: 17, Kind: "ChoicePicker", Text: "Toppings", Variant: "multipleSelection", Enabled: true,
+			Rect: rect(10, 620, 200, 30), Choices: []driver.Choice{{Label: "Ham", Value: "ham", Rect: rect(10, 620, 50, 20)}}})
+	m := New("moseygui", "1")
+	m.SetWindow(w)
+	states := func(p string) States {
+		ws := call(t, m, p, IfaceAccessible, "GetState").Body[0].([]uint32)
+		return States(uint64(ws[0]) | uint64(ws[1])<<32)
+	}
+	if st := states(find(t, m, RoleListBox, "Toppings")); !st.Has(StateMultiSelectable) || !st.Has(StateFocusable) {
+		t.Errorf("Toppings: %v", st)
+	}
+	if st := states(find(t, m, RoleListBox, "Size")); st.Has(StateMultiSelectable) {
+		t.Errorf("Size: %v", st)
+	}
+	small := find(t, m, RoleRadioButton, "Small")
+	if st := states(small); !st.Has(StateChecked) || !st.Has(StateCheckable) || !st.Has(StateShowing) {
+		t.Errorf("Small: %v", st)
+	}
+	if st := states(find(t, m, RoleRadioButton, "Hidden")); st.Has(StateShowing) {
+		t.Errorf("a hidden option shows: %v", st)
+	}
+	find(t, m, RoleCheckBox, "Ham")
+	r := call(t, m, find(t, m, RoleRadioButton, "Large"), IfaceAction, "DoAction", int32(0))
+	want := driver.Request{Op: driver.OpClick, Window: driver.MainWindow, X: 60, Y: 590, Button: driver.Left}
+	if r.Act == nil || *r.Act != want {
+		t.Errorf("act %+v", r.Act)
+	}
+}

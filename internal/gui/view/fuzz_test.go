@@ -72,6 +72,14 @@ func FuzzBuild(f *testing.F) {
 		`{"id":"b","component":"Slider","value":99,"max":1,"min":-1},`+
 		`{"id":"c","component":"Slider","value":{"@path":"/v"},"max":-5,"min":5},`+
 		`{"id":"d","component":"Slider","value":{"@path":"/w"},"max":1e308,"min":-1e308,"steps":3}`, `{"v":3.3,"w":1e308}`)))
+	// ChoicePickers: radio rows, filterable chips, a bound value that
+	// holds a value of no option, and one in a List (stage 3 step 8).
+	f.Add([]byte(createLine(`{"id":"root","component":"Column","children":["a","b","l"]},`+
+		`{"id":"a","component":"ChoicePicker","label":"Size","options":[{"label":"Small","value":"s"},{"label":"Medium","value":"m"}],"value":{"@path":"/s"}},`+
+		`{"id":"b","component":"ChoicePicker","options":[{"label":"Red","value":"r"},{"label":{"@path":"/g"},"value":"g"},{"label":"Blue","value":"r"}],`+
+		`"value":["r","z"],"variant":"multipleSelection","displayStyle":"chips","filterable":true},`+
+		`{"id":"l","component":"List","children":["c","x"]},{"id":"c","component":"ChoicePicker","options":[{"label":"One","value":"1"}],"value":["1"]},{"id":"x","component":"Button","child":"t","action":{"event":{"name":"go"}}},{"id":"t","component":"Text","text":"Go"}`,
+		`{"s":["m","q"],"g":"Green"}`)))
 	f.Fuzz(func(t *testing.T, in []byte) {
 		for _, scope := range []a2ui.Scope{a2ui.Remote, a2ui.Local} {
 			s := surfaceFrom(in, scope)
@@ -117,6 +125,12 @@ func FuzzBuild(f *testing.F) {
 				if x.Path != nil && (len(x.Path) == 0 || !inputKinds[x.Type]) || x.Checked && x.Type != "CheckBox" {
 					t.Fatalf("a %s with the path %v, checked %v", x.Type, x.Path, x.Checked)
 				}
+				if len(x.Options) > 0 && x.Type != "ChoicePicker" || len(x.Options) > a2ui.MaxOptions {
+					t.Fatalf("a %s with %d options", x.Type, len(x.Options))
+				}
+				if x.Type == "ChoicePicker" {
+					checkChoices(t, x)
+				}
 				if lo, hi := SliderRange(x); x.Type == "Slider" && !(x.Number >= lo && x.Number <= hi) {
 					t.Fatalf("a Slider's value %v outside [%v, %v]", x.Number, lo, hi)
 				}
@@ -136,7 +150,8 @@ func FuzzBuild(f *testing.F) {
 			if n > MaxNodes || !full && n != MaxNodes {
 				t.Fatalf("%d nodes, full=%v", n, full)
 			}
-			checkStops(t, root)
+			checkStops(t, root, AllShown{})
+			checkStops(t, root, filtered("e"))
 			for _, k := range s.Keys {
 				a := KeyAction(s, k.Action)
 				if a.Seq != s.Seq || a.Name != k.Action.Name || a.Source != KeySource || a.Context.Kind != a2ui.Object {
@@ -150,16 +165,42 @@ func FuzzBuild(f *testing.F) {
 	})
 }
 
+// checkChoices holds Choose to its invariant on the ChoicePicker x: from
+// any list, choosing any option gives only values of x's options, each
+// once, and one value at most when x is mutually exclusive, so that
+// fieldedit.SetChoices always takes it.
+func checkChoices(t *testing.T, x *Node) {
+	t.Helper()
+	values := OptionValues(x)
+	nows := [][]string{nil, values, {"", "x", "x"}}
+	if len(values) > 0 {
+		nows = append(nows, []string{values[0], values[0], values[len(values)-1]})
+	}
+	for _, now := range nows {
+		for i := -1; i <= len(x.Options); i++ {
+			got := Choose(x, now, i)
+			if x.Variant != "multipleSelection" && len(got) > 1 {
+				t.Fatalf("a %s picker holds %v", x.Variant, got)
+			}
+			for j, v := range got {
+				if !slices.Contains(values, v) || slices.Contains(got[:j], v) {
+					t.Fatalf("choosing %d from %v gives %v, not of %v", i, now, got, values)
+				}
+			}
+		}
+	}
+}
+
 // stopKeys are the keys that Select reads, and some that it does not.
 var stopKeys = []string{"Tab", "Shift+Tab", "Enter", "Space", "ArrowUp", "ArrowDown",
 	"ArrowLeft", "ArrowRight", "Shift+ArrowLeft", "Shift+ArrowRight",
 	"Home", "End", "PageUp", "PageDown", "Escape", "a", ""}
 
 // inputKinds are the kinds of node that write to a path.
-var inputKinds = map[string]bool{"TextField": true, "CheckBox": true, "Slider": true}
+var inputKinds = map[string]bool{"TextField": true, "CheckBox": true, "Slider": true, "ChoicePicker": true}
 
 // stopKinds are the kinds of node that a stop is on (ui.md §12).
-var stopKinds = map[string]bool{"Button": true, "TextField": true, "CheckBox": true, "Slider": true}
+var stopKinds = map[string]bool{"Button": true, "TextField": true, "CheckBox": true, "Slider": true, "ChoicePicker": true}
 
 // checkStops holds Parts and Select of ui.md §12 to their invariants on
 // the tree root: Parts gives only stops of the tree, each once, with
@@ -167,7 +208,7 @@ var stopKinds = map[string]bool{"Button": true, "TextField": true, "CheckBox": t
 // panics, never presses a Button that is not in parts, and never selects
 // one either. A selection that is set is always on a row of parts after
 // a key that Select takes.
-func checkStops(t *testing.T, root *Node) {
+func checkStops(t *testing.T, root *Node, ui UIState) {
 	t.Helper()
 	inTree := map[*Node]bool{}
 	var walk func(*Node)
@@ -180,7 +221,7 @@ func checkStops(t *testing.T, root *Node) {
 	if root != nil {
 		walk(root)
 	}
-	parts := Parts(root, AllShown{})
+	parts := Parts(root, ui)
 	inParts := map[*Node]bool{}
 	keys := map[uint64]bool{}
 	for _, p := range parts {
@@ -193,6 +234,14 @@ func checkStops(t *testing.T, root *Node) {
 			}
 			if p.List != nil && (r.Child < 0 || r.Child >= len(p.List.Children)) {
 				t.Fatalf("row %+v of a List of %d children", r, len(p.List.Children))
+			}
+			if len(r.Items) > 0 && r.Node.Type != "ChoicePicker" {
+				t.Fatalf("a %s row with items %v", r.Node.Type, r.Items)
+			}
+			for j, i := range r.Items {
+				if i < 0 || i >= len(r.Node.Options) || j > 0 && i <= r.Items[j-1] || !ui.Shows(r.Node, i) {
+					t.Fatalf("items %v of %d options", r.Items, len(r.Node.Options))
+				}
 			}
 			inParts[r.Node] = true
 			keys[r.Node.Key] = true
@@ -214,6 +263,13 @@ func checkStops(t *testing.T, root *Node) {
 					lo, hi := SliderRange(st.Set)
 					if !inParts[st.Set] || st.Set.Type != "Slider" || !(st.To >= lo && st.To <= hi) {
 						t.Fatalf("%q sets a %s to %v of [%v, %v]", k, st.Set.Type, st.To, lo, hi)
+					}
+				}
+				if st.Choose != nil {
+					pi, ri, _ := Find(parts, st.Sel)
+					if !inParts[st.Choose] || st.Choose.Type != "ChoicePicker" || st.Sel.Key != st.Choose.Key ||
+						!slices.Contains(parts[pi].Rows[ri].Items, st.Sel.Item) {
+						t.Fatalf("%q chooses the option %d of a %s", k, st.Sel.Item, st.Choose.Type)
 					}
 				}
 				if st.Taken && st.Sel.Set && !keys[st.Sel.Key] {

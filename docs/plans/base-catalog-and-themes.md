@@ -237,7 +237,7 @@ protocol number changes.
 | `Icon` | a path in a 24×24 box, with `clip.Path`; a cache by name and size; the eye of the obscured field becomes `visibility` | none |
 | `Image` | a cache of `op.ImageOp`, at most 16 images and 16 Mpx; the fit modes compute the rectangle | none |
 | `CheckBox` | `control.checkbox.shape`: `box` or `switch` | Space, Enter, a click |
-| `ChoicePicker` | radio or check marks; `choice.shape` selects chips; a filter field above the rows, in renderer state | as a `List`; Space toggles |
+| `ChoicePicker` | `displayStyle` selects the look, as A2UI says: `checkbox` (the default) gives check boxes, or radio buttons when `mutuallyExclusive`; `chips` gives chips. The theme styles each look with a closed enum, `choice.list.shape` and `choice.chips.shape`, with one built-in value each. The theme never selects chips or a list. A filter field above the options, in renderer state | as a `List`; Space toggles |
 | `Slider` | a track and a thumb | a drag; Left and Right; Shift for ×10; Home and End |
 | `DateTimeInput` | a strict typed field (`YYYY-MM-DD`, `HH:MM`), and a day grid inside the surface, not a popover | Up and Down change the part under the cursor |
 | `Tabs` | `tabs.shape`: `underline`, `pill` or `segmented`; the active tab in renderer state, by `Node.Key` | Left, Right, Home and End |
@@ -310,7 +310,8 @@ no IME composition in a `longText` field.
 | The side and order of the title bar buttons | `titlebar.Buttons` already lays them out from the desktop setting. macOS (left) and Windows (right) are defaults, not code. |
 | The shape of the title bar buttons | `bar.button.shape` and its metrics: circles (GNOME), traffic lights (macOS), 46×32 rectangles (Windows). |
 | Pill or rounded controls | `radius.*` tokens, with a full radius. |
-| Switch or checkbox, chips or list | the `control.*.shape` enums. |
+| Switch or checkbox | the `control.checkbox.shape` enum. |
+| The look of chips and of a list of options | the `choice.chips.shape` and `choice.list.shape` enums. The surface selects chips or a list with `displayStyle`, as A2UI says, not the theme. |
 | The OS UI font at run time | `font.ui.family = system-ui`. SF Pro and Segoe UI Variable are not bundled, because their licences forbid it. |
 | The icon set | `icon.set`, with a registry in `internal/gui/icons`. SF Symbols come from the OS on macOS only. |
 | The accent colour from the OS | `color.primary` takes a base value at load time (later), from the portal, the registry or `NSColor`. |

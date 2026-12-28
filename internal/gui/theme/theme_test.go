@@ -658,6 +658,38 @@ func TestASlidersLookComesFromTheTheme(t *testing.T) {
 	}
 }
 
+// A ChoicePicker's marks and chips come from the theme, and each
+// display style's look is a closed enum with one value in v1.
+func TestAChoicePickersLookComesFromTheTheme(t *testing.T) {
+	b := Builtin()
+	if b.ChoiceListShape != "marks" || b.ChoiceChipsShape != "outlined" {
+		t.Errorf("the shapes %q, %q", b.ChoiceListShape, b.ChoiceChipsShape)
+	}
+	if m := b.ChoiceMark(true, true); m.Round || m.Fill != b.Primary || m.Mark != b.OnPrimary || m.Size != 18 {
+		t.Errorf("a chosen check box %+v", m)
+	}
+	if m := b.ChoiceMark(false, true); !m.Round || m.Radius != 9 || m.Dot != 8 || m.Edge != b.Primary || m.Mark != b.Primary {
+		t.Errorf("a chosen radio button %+v", m)
+	}
+	if m := b.ChoiceMark(false, false); m.Edge != b.OnSurfaceVariant || m.Mark.A != 0 {
+		t.Errorf("a clear radio button %+v", m)
+	}
+	if c := b.Chip(true); c.H != 32 || c.Pad != 12 || c.Radius != 8 || c.Fill != b.SecondaryContainer || c.Text != b.OnSecondaryContainer {
+		t.Errorf("a chosen chip %+v", c)
+	}
+	if c := b.Chip(false); c.Fill.A != 0 || c.Edge != b.Outline {
+		t.Errorf("a clear chip %+v", c)
+	}
+	for _, bad := range []string{
+		`{"choice":{"list":{"shape":{"$type":"shape","$value":"chips"}}}}`,
+		`{"choice":{"chips":{"shape":{"$type":"shape","$value":"marks"}}}}`,
+	} {
+		if _, err := parse(t, bad); err == nil {
+			t.Errorf("%s is accepted", bad)
+		}
+	}
+}
+
 func TestACheckBoxIsABoxOrASwitchFromTheTheme(t *testing.T) {
 	b := Builtin()
 	on, off := b.CheckBox(true), b.CheckBox(false)

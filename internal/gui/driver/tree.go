@@ -185,7 +185,7 @@ type Component struct {
 	Node uint64 `json:"node"`
 	// Kind is the component's type in catalog v1 (Text, Button,
 	// TextField, Row, Column, List, Image, Icon, Card, Divider,
-	// CheckBox), or WindowButton.
+	// CheckBox, Slider, ChoicePicker), or WindowButton.
 	Kind    string `json:"kind"`
 	Variant string `json:"variant,omitempty"`
 	// Axis is a Divider's axis or a List's direction: "horizontal" or
@@ -220,6 +220,12 @@ type Component struct {
 	// Slider is a Slider's value and range, and absent for every other
 	// kind.
 	Slider *Range `json:"slider,omitempty"`
+	// Choices are a ChoicePicker's options, each with its rect when it
+	// showed, and Filter the text of its filter. Its Variant is its
+	// variant and Style its displayStyle. Other kinds have none.
+	Choices []Choice `json:"choices,omitempty"`
+	Filter  string   `json:"filter,omitempty"`
+	Style   string   `json:"style,omitempty"`
 	// Obscured says that the TextField hides its text, and Revealed that
 	// its eye shows it now.
 	Obscured bool `json:"obscured,omitempty"`
@@ -277,4 +283,14 @@ type Range struct {
 	Min   float64 `json:"min"`
 	Max   float64 `json:"max"`
 	Steps float64 `json:"steps,omitempty"`
+}
+
+// Choice is one option of a ChoicePicker: its label and value, whether
+// it is chosen, and where the last frame drew it: nil when its filter
+// hides it.
+type Choice struct {
+	Label  string `json:"label"`
+	Value  string `json:"value"`
+	Chosen bool   `json:"chosen"`
+	Rect   *Rect  `json:"rect,omitempty"`
 }

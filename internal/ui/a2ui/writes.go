@@ -173,12 +173,13 @@ func (s *Surface) fieldPaths() []fieldPath {
 
 // inputs are the components whose value the user edits, so that the
 // renderer writes it to its copy of the data model: a TextField's text,
-// a CheckBox's state and a Slider's number (§3.3 of
+// a CheckBox's state, a Slider's number and a ChoicePicker's chosen
+// values (§3.3 of
 // docs/plans/base-catalog-and-themes.md).
 // Each binds the path in its property value. A write of the owner's that
 // reaches one counts (Covers), so the owner's write wins over the user's
 // edit for each of them alike (ui.md §4.1, §7).
-var inputs = map[string]bool{"TextField": true, "CheckBox": true, "Slider": true}
+var inputs = map[string]bool{"TextField": true, "CheckBox": true, "Slider": true, "ChoicePicker": true}
 
 // fields are the inputs of s at fieldPaths, in the same order.
 func (s *Surface) fields() []shownField {

@@ -119,38 +119,42 @@ type State uint
 
 // The states that moseygui uses.
 const (
-	StateActive     State = 1
-	StateChecked    State = 4
-	StateEditable   State = 7
-	StateEnabled    State = 8
-	StateFocusable  State = 11
-	StateFocused    State = 12
-	StateMultiLine  State = 17
-	StateResizable  State = 21
-	StateSelected   State = 23
-	StateSensitive  State = 24
-	StateShowing    State = 25
-	StateSingleLine State = 26
-	StateVisible    State = 30
-	StateCheckable  State = 41
+	StateActive    State = 1
+	StateChecked   State = 4
+	StateEditable  State = 7
+	StateEnabled   State = 8
+	StateFocusable State = 11
+	StateFocused   State = 12
+	StateMultiLine State = 17
+	// StateMultiSelectable: a list box in which the user can choose
+	// more than one option, a ChoicePicker of multipleSelection.
+	StateMultiSelectable State = 18
+	StateResizable       State = 21
+	StateSelected        State = 23
+	StateSensitive       State = 24
+	StateShowing         State = 25
+	StateSingleLine      State = 26
+	StateVisible         State = 30
+	StateCheckable       State = 41
 )
 
 // stateNames are the states' names in a StateChanged event's detail.
 var stateNames = map[State]string{
-	StateActive:     "active",
-	StateChecked:    "checked",
-	StateEditable:   "editable",
-	StateEnabled:    "enabled",
-	StateFocusable:  "focusable",
-	StateFocused:    "focused",
-	StateMultiLine:  "multi-line",
-	StateResizable:  "resizable",
-	StateSelected:   "selected",
-	StateSensitive:  "sensitive",
-	StateShowing:    "showing",
-	StateSingleLine: "single-line",
-	StateVisible:    "visible",
-	StateCheckable:  "checkable",
+	StateActive:          "active",
+	StateChecked:         "checked",
+	StateEditable:        "editable",
+	StateEnabled:         "enabled",
+	StateFocusable:       "focusable",
+	StateFocused:         "focused",
+	StateMultiSelectable: "multiselectable",
+	StateMultiLine:       "multi-line",
+	StateResizable:       "resizable",
+	StateSelected:        "selected",
+	StateSensitive:       "sensitive",
+	StateShowing:         "showing",
+	StateSingleLine:      "single-line",
+	StateVisible:         "visible",
+	StateCheckable:       "checkable",
 }
 
 // States is a set of states.

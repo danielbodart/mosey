@@ -120,8 +120,9 @@ func (d *uiWidgets) wipeEdits(all bool) {
 	}
 }
 
-// selectedField is the TextField that the keys type into in the focused
-// surface s of the window d, or nil: the selection is on it (ui.md §12).
+// selectedField is the TextField, or the filterable ChoicePicker's
+// filter, that the keys type into in the focused surface s of the window
+// d, or nil: the selection is on it (ui.md §12).
 func (d *uiWidgets) selectedField(s *a2ui.Surface) *uiview.Node {
 	if s == nil {
 		return nil
@@ -131,7 +132,7 @@ func (d *uiWidgets) selectedField(s *a2ui.Surface) *uiview.Node {
 	if !ok {
 		return nil
 	}
-	if n := parts[pi].Rows[ri].Node; n.Type == "TextField" {
+	if n := parts[pi].Rows[ri].Node; n.Type == "TextField" || n.Type == "ChoicePicker" && n.Filterable {
 		return n
 	}
 	return nil
@@ -146,6 +147,10 @@ func (w *window) fieldText(d *uiWidgets, text string) bool {
 	n := d.selectedField(s)
 	if n == nil {
 		return false
+	}
+	if n.Type == "ChoicePicker" {
+		d.filterText(s.Seq, n, text)
+		return true
 	}
 	if !d.edit(s.Seq, n, func(e *secret.Entry) {
 		if !e.Insert(text) {
@@ -166,6 +171,11 @@ func (w *window) fieldPaste(d *uiWidgets, b []byte) bool {
 	if n == nil {
 		return false
 	}
+	if n.Type == "ChoicePicker" {
+		d.filterText(s.Seq, n, string(b))
+		keylogf("surface filter id=%d paste", s.Seq)
+		return true
+	}
 	d.edit(s.Seq, n, func(e *secret.Entry) {
 		if !e.InsertBytes(b) {
 			uilogf("surface field id=%d: paste refused", s.Seq)
@@ -184,6 +194,10 @@ func (w *window) fieldKey(d *uiWidgets, s *a2ui.Surface, k string) bool {
 	n := d.selectedField(s)
 	if n == nil || k != "Backspace" {
 		return false
+	}
+	if n.Type == "ChoicePicker" {
+		d.filterBackspace(s.Seq, n)
+		return true
 	}
 	d.edit(s.Seq, n, func(e *secret.Entry) { e.Backspace() })
 	return true

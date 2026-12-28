@@ -356,6 +356,30 @@ var Catalog = []ComponentDef{
 			Doc: "The number of discrete divisions in the slider range. If specified, the slider will snap to discrete values."},
 		{Name: "@checks", Index: 6, Kind: KChecks, Doc: docChecks},
 		{Name: "weight", Index: 7, Kind: KNumber, Doc: docWeight}}},
+	// ChoicePicker is A2UI's basic catalog's, with the code of §3.1 of
+	// docs/plans/base-catalog-and-themes.md. A2UI makes options and
+	// value required, so they are critical here. Each enum starts with
+	// A2UI's default, as a value that a receiver does not know reads as
+	// the first (versioning.md §8.2 rule 5): mutuallyExclusive and
+	// checkbox. displayStyle chooses the look, as A2UI says; the theme
+	// only styles each look (§4.1 of the plan).
+	{Name: "ChoicePicker", Code: 16, Doc: "A component for choosing one or more options from a list. " +
+		"As the user chooses, the renderer writes the values of the chosen options to its own copy of the data model " +
+		"at the path that value binds (A2UI's two-way binding), as a TextField writes its text. " +
+		"It writes only values of its options, each once.", Props: []PropDef{
+		{Name: "options", Index: 1, Kind: KOptions, Critical: true,
+			Doc: "The options: each a label to show and the value that the renderer writes when the user chooses it."},
+		{Name: "value", Index: 2, Kind: KStringList, Critical: true,
+			Doc: "The values of the chosen options. Bind it to a path, such as {\"@path\": \"/colours\"}, so that the user can change it."},
+		{Name: "label", Index: 3, Kind: KString, Doc: "The label for the group of options."},
+		{Name: "variant", Index: 4, Kind: KEnum, Enum: []string{"mutuallyExclusive", "multipleSelection"},
+			Doc: "mutuallyExclusive: the user chooses one option. multipleSelection: the user chooses any number."},
+		{Name: "displayStyle", Index: 5, Kind: KEnum, Enum: []string{"checkbox", "chips"},
+			Doc: "checkbox: a list of check boxes, or of radio buttons when the choice is mutually exclusive. chips: a row of chips that wraps."},
+		{Name: "filterable", Index: 6, Kind: KLitBool,
+			Doc: "If true, a filter field shows above the options; it shows only the options whose label holds its text."},
+		{Name: "@checks", Index: 7, Kind: KChecks, Doc: docChecks},
+		{Name: "weight", Index: 8, Kind: KNumber, Doc: docWeight}}},
 }
 
 // docChecks is the description of an input's @checks [A2UI

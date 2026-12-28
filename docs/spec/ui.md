@@ -620,7 +620,7 @@ the renderer can follow A2UI (§7):
 
 - A **field path** is the path that the `value` of an input binds, as
   the renderer resolves it from the root (§7). The inputs are `TextField`,
-  `CheckBox` and `Slider` (§3.3 of `docs/plans/base-catalog-and-themes.md`). In a template, a relative
+  `CheckBox`, `Slider` and `ChoicePicker` (§3.3 of `docs/plans/base-catalog-and-themes.md`). In a template, a relative
   path is under the row, and the field path holds the field of each row
   of the list, also of a row that comes later. A literal `value`, and
   one that binds `/`, give no field path.
@@ -784,9 +784,10 @@ the prop's `len` exactly:
 | a picture (`KImage`, an `Image`'s `url`) | u8 type, its place from 0 in (`image/png`, `image/jpeg`), then the bytes, at most `MaxImageBytes`. They hold the rules of §7: a type that the receiver does not know refuses the component; bytes whose header is not of their type, or over a bound, are malformed |
 | an icon (`KIcon`, an `Icon`'s `name`) | u8 form, then: 0 a name, its place in `a2ui.IconNames` from 0 as a uvarint; 1 a binding to a name, a path str as for a string's prop; 2 an `svgPath`, in the form of a string's prop above. A literal `svgPath` holds the rules of §7 |
 
-- `CheckBox` and `Slider` take checks (`KChecks`). `Slider` takes
-  literal numbers (`KLitNumber`). The other kinds from `KLitBool` to
-  `KTabs` come with their components in
+- `CheckBox`, `Slider` and `ChoicePicker` take checks (`KChecks`).
+  `Slider` takes literal numbers (`KLitNumber`). `ChoicePicker` takes a
+  literal boolean (`KLitBool`), a string list (`KStringList`) and
+  options (`KOptions`). `KTabs` comes with its component in
   `docs/plans/base-catalog-and-themes.md` §3.1.
 - A literal number that the catalog marks whole (`Slider`'s `steps`) is
   a whole number of at least 1 [A2UI: `"type": "integer", "minimum":
@@ -1494,6 +1495,7 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
 | 11 | `Card` | **child**, weight | remote programs |
 | 14 | `Divider` | axis (`horizontal`, `vertical`), weight | remote programs |
 | 15 | `CheckBox` | **label**, **value**, `@checks`, weight | remote programs |
+| 16 | `ChoicePicker` | **options** (each a label and a string value, at most `MaxOptions`), **value** (a list of strings), label, variant (`mutuallyExclusive`, `multipleSelection`), displayStyle (`checkbox`, `chips`), filterable (a literal boolean), `@checks`, weight | remote programs |
 | 17 | `Slider` | **value**, **max** (a literal number), label, min (a literal number, 0 when absent), steps (a literal whole number of at least 1), `@checks`, weight | remote programs |
 
 - A critical property is also required: a component without it is
@@ -1608,6 +1610,36 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
   - The value shows at the end of the label's line, with at most six
     significant digits [A2UI's guide: "Optionally display the current
     numeric value next to the slider track"].
+- **A `ChoicePicker`** is a group of options, of which the user chooses
+  one or more [A2UI basic catalog, `ChoicePicker`]. A2UI makes `options`
+  and `value` required, so they are critical here. `value` is a list of
+  strings, a binding or a call that gives one (A2UI's
+  `DynamicStringList`). An option is chosen when `value` holds its
+  value. A `value` that is not a list of strings chooses none.
+  - It is an input, as a `TextField` is. The renderer writes the list of
+    chosen values to its own copy of the data model, at the path that
+    `value` binds. The write counts cover the path (§4.1). A literal
+    `value`, a call or a binding of `/` shows, and the user cannot
+    change it.
+  - `mutuallyExclusive` (the default): a choice writes the option's
+    value alone. A choice of the chosen option keeps it, as a radio
+    button does. `multipleSelection`: a choice adds the value at the end
+    of the list, or takes it out. A write holds only values of the
+    options, each once, and keeps their order [D: Claude, 2026-12-28:
+    A2UI does not say what happens to other values].
+  - `displayStyle` selects the look, as A2UI says: `checkbox` (the
+    default) draws a check box beside each label, or a radio button when
+    the choice is `mutuallyExclusive`; `chips` draws chips in rows that
+    wrap. The theme styles each look (`choice.list.shape`,
+    `choice.chips.shape`, §7.2), and never selects one [D: Dan,
+    2026-12-28].
+  - `filterable` adds a filter field above the options. It shows only
+    the options whose label holds its text, with case ignored [A2UI's
+    guide]. The filter is the renderer's own state: it goes to no one,
+    and it holds at most 256 bytes [choice].
+  - A click on an option chooses it, and keeps the focus where it was,
+    as on a `Button`. A click on the filter field selects the picker.
+    The keys are in §12.
 - **The text of a `Text` is Markdown**, a fixed subset: bold, italic
   and inline code, and nothing else [D: Dan, 2026-12-27, B12 in
   `docs/plans/base-catalog-and-themes.md`; A2UI's `Text` has "no HTML,
@@ -1751,8 +1783,8 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
 - A validation result fits where a boolean goes, and a boolean fits
   where a validation result goes, as A2UI coerces one to the other.
 - A check (`@checks`) is a condition, a binding or a call that gives a
-  boolean, and an optional message [A2UI `CheckRule`]. `CheckBox` and
-  `Slider` take checks. The client does not evaluate them yet (step 16 of §8.4 in
+  boolean, and an optional message [A2UI `CheckRule`]. `CheckBox`,
+  `Slider` and `ChoicePicker` take checks. The client does not evaluate them yet (step 16 of §8.4 in
   `docs/plans/base-catalog-and-themes.md`).
 - **No `Tree` component.** The two lists use `List`. If they look ugly,
   Dan reviews a `Tree` (Dan, 2026-12-11).
@@ -2096,6 +2128,7 @@ variant `primary` uses the button's primary tokens. The map:
 | `Card` | `card.shape` `filled`: a fill of `color.surface-container-high`; `outlined`: an edge of `border.edge` in `color.outline-variant` and no fill; the corner `radius.card`; the space round its child `card.padding.x` and `.y`. A fill goes over what is under the card, so a card in a card stays distinct. No shadow in v1 |
 | `Divider` | a line of `divider.thickness` in `color.outline-variant`, as long as its place; `spacing.pad` round it |
 | `CheckBox` | `control.checkbox.shape` `box`: a square of `control.checkbox.size` with the corner `radius.checkbox`; checked, a fill of `color.primary` with the icon `check` of `icon.set` in `color.on-primary`; clear, an edge of `control.checkbox.edge` in `color.on-surface-variant` and no fill. `switch`: a track of `control.switch.width` by `control.switch.height` with round ends and a round thumb `control.switch.inset` inside it; checked, `color.primary` with the thumb `color.on-primary` at the end; clear, `color.secondary-container` in an edge of `border.edge` in `color.outline`, with the thumb `color.on-surface-variant` at the start. The label is a `Text` `body`, `control.checkbox.gap` after the control. Selected, a ring of `border.focus` in `color.focus` round the control. `spacing.pad` round it |
+| `ChoicePicker` | the width of its place; the label a `Text` `body`; `choice.gap` between its parts and between its options. The filter field as a `TextField`, with the icon `search`. `choice.list.shape` `marks`: each option a mark and its label as a `CheckBox`'s; for `multipleSelection` the `CheckBox`'s box, whatever `control.checkbox.shape` is; for `mutuallyExclusive` a circle of `control.checkbox.size` with an edge of `control.checkbox.edge`, in `color.primary` with a dot of `choice.radio.dot` in `color.primary` when chosen, in `color.on-surface-variant` when not. `choice.chips.shape` `outlined`: each option a chip of `choice.chip.height` with `choice.chip.padding` at its sides and the corner `radius.choice-chip`; chosen, a fill of `color.secondary-container` with the icon `check` and the text in `color.on-secondary-container`; not chosen, an edge of `border.edge` in `color.outline` and the text in `color.on-surface-variant`. Selected, a ring of `border.focus` in `color.focus` round the option that the keys act on, and round the filter field. `spacing.pad` round it |
 | `Slider` | the width of its place; the label a `Text` `body`, with the value as a `Text` `caption` at the end of its line, at least `control.slider.gap` after the label; under it a track of `control.slider.track` with round ends, `color.primary` up to the thumb and `color.secondary-container` after it; a round thumb of `control.slider.thumb` in `color.primary`, whose centre stays half its width inside the ends. Selected, a ring of `border.focus` in `color.focus` round the thumb. `spacing.pad` round it |
 | a surface's panel | `color.surface-container` over `color.surface` |
 | a surface without the focus | an edge of `border.edge` in `color.outline-variant` |
@@ -2860,17 +2893,25 @@ the `description` of `Button.action` and `List.children` in
   keys act on. The catalog and the wire do not change. `internal/gui/view` holds the
   rules (`Parts`, `Select`):
   - **The parts** of a surface are each `List` with its Buttons,
-    `CheckBox`es and `Slider`s, each Button, `CheckBox` and `Slider`
-    outside a `List`, and each `TextField`, in the order that they draw
-    [D: Claude]. A Button in a Button's label is not a part. A
-    `CheckBox` or a `Slider` in a `List` is a row of it, so that a list
-    of them moves with the arrows [D: Claude, 2026-12-28].
+    `CheckBox`es, `Slider`s and `ChoicePicker`s, each Button,
+    `CheckBox`, `Slider` and `ChoicePicker` outside a `List`, and each
+    `TextField`, in the order that they draw [D: Claude]. A Button in a
+    Button's label is not a part. A `CheckBox`, a `Slider` or a
+    `ChoicePicker` in a `List` is a row of it, so that a list of them
+    moves with the arrows [D: Claude, 2026-12-28].
   - **The keys.** ArrowUp and ArrowDown move the selection in a `List`.
     In a horizontal `List`, ArrowLeft and ArrowRight move it.
     Home and End go to its ends. PageUp and PageDown move it by the
     rows that show. Enter or Space presses the selected Button, and
     toggles the selected `CheckBox`. ArrowLeft, ArrowRight, Shift with
-    them, Home and End move the selected `Slider`, also in a `List`. In a
+    them, Home and End move the selected `Slider`, also in a `List`.
+    In the selected `ChoicePicker`, the arrows of both axes, Home and
+    End move through the options that its filter shows, and Space
+    chooses one. At the first or the last option, an arrow in a `List`
+    goes on to the `List`'s rows. Enter goes on to `mosey_keys`, as in a
+    `TextField`. In a filterable picker the typed text and Backspace
+    edit the filter; the text of Space does not, as Space chooses [D:
+    Claude, 2026-12-28]. In a
     `TextField`, Space is a character, and Enter goes on to
     `mosey_keys`. Tab and Shift+Tab go to the first row of the next or
     the previous part, and round again [D: Claude]. A click on a
@@ -2887,8 +2928,9 @@ the `description` of `Button.action` and `List.children` in
     selection's, then the surface's `mosey_keys` (`layout.Route`,
     `ToWidget`).
   - **The key tables.** `view.Select` keeps one key table for each
-    kind of stop: `Button`, `TextField`, `CheckBox`, `Slider` and the
-    rows of a `List`. A key
+    kind of stop: `Button`, `TextField`, `CheckBox`, `Slider`,
+    `ChoicePicker` and the rows of a `List`. A `ChoicePicker`'s filter
+    is the renderer's state that `view.Parts` reads. A key
     goes to the table of the selected node first, then to the `List`'s.
     The real keys and the driver's keys take the same path. `view.Parts`
     takes the renderer's own state of a surface (`view.UIState`), so a
@@ -3209,13 +3251,16 @@ proto's memory for the UI is bounded by these [derived]:
   change, and the row of two `longText` values added; all rows measured
   again on 2026-12-28 after the pictures, with no change, and the row
   of pictures added; all rows measured again on 2026-12-28 after
-  `CheckBox`, with no change, and the row of `CheckBox`es added]:
+  `CheckBox`, with no change, and the row of `CheckBox`es added; all
+  rows measured again on 2026-12-28 after `ChoicePicker`, with no
+  change, and its row added]:
 
   | surface (a create record body of at most `MaxSurface`) | F |
   |---|---|
   | five long strings | 1.1 |
   | 512 `Text` components | 19.8 |
   | 512 `CheckBox`es, each bound to a path of its own (14,011 B) [M: 2026-12-28] | 22.6 |
+  | a `ChoicePicker` of `MaxOptions` options, all chosen in a list in the data model (4,067 B) [M: 2026-12-28] | 14.5 |
   | two `longText` fields, one value of `MaxLongText` and one of the rest | 1.2 |
   | `MaxImages` pictures of `MaxSurfaceImageBytes`, and five strings (a body of 81,920 B with the pictures) [M: 2026-12-28] | 1.0 |
   | objects of one null member, in arrays | 35.5 |

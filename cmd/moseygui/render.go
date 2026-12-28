@@ -99,6 +99,8 @@ type placedAt struct {
 	// ends is, for a Slider, how far in from each side of rect its
 	// thumb's centre stops: the driver's click finds the value there.
 	ends int
+	// item is, for an option of a ChoicePicker (placedChoice), its index.
+	item int
 }
 
 // placedKind is what a placedAt is.
@@ -110,6 +112,8 @@ const (
 	placedField
 	placedCheck
 	placedSlider
+	placedChoice
+	placedPicker
 	placedList
 	placedSurface
 	placedTerminal
@@ -156,6 +160,8 @@ func (r *renderer) kind(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 		return r.checkBox(gtx, seq, n)
 	case "Slider":
 		return r.slider(gtx, seq, n)
+	case "ChoicePicker":
+		return r.choicePicker(gtx, seq, n)
 	case "List":
 		return r.list(gtx, seq, n)
 	case "Card":
