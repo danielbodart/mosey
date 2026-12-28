@@ -10,6 +10,7 @@ usage: python3 -I a11y-client.py tree
        python3 -I a11y-client.py describe ROLE NAME-PREFIX
        python3 -I a11y-client.py caret ROLE NAME-PREFIX
        python3 -I a11y-client.py before-caret ROLE NAME-PREFIX
+       python3 -I a11y-client.py rows ROLE NAME-PREFIX NEEDLE
        python3 -I a11y-client.py focused
        python3 -I a11y-client.py listen FILE
 
@@ -24,6 +25,9 @@ usage: python3 -I a11y-client.py tree
   caret  prints the caret offset of that object's text.
   before-caret
          prints the text of that object's caret line, up to the caret.
+  rows   prints the line (LINE granularity) at the first offset of
+         NEEDLE in that object's text, then the line that starts where
+         it ends, each as "START END TEXT" with the text in repr form.
   focused
          prints the role and the name of the object with the focused
          state, as Orca's locus of focus.
@@ -37,6 +41,7 @@ It ends with 1 when moseygui or the object is not there.
 import sys
 
 import pyatspi
+from gi.repository import Atspi
 
 
 def apps():
@@ -132,6 +137,15 @@ def main(args):
         off = t.caretOffset
         text = t.getText(0, -1)
         print(text[text.rfind("\n", 0, off) + 1:off])
+    elif len(args) == 4 and args[0] == "rows":
+        obj = find(args[1], args[2])
+        off = text_of(obj).find(args[3])
+        if off < 0:
+            sys.exit("a11y-client: no %r in the text" % args[3])
+        for _ in range(2):
+            r = Atspi.Text.get_string_at_offset(obj, off, Atspi.TextGranularity.LINE)
+            print("%d %d %r" % (r.start_offset, r.end_offset, r.content))
+            off = r.end_offset
     elif args == ["focused"]:
         print(focused())
     elif len(args) == 2 and args[0] == "listen":

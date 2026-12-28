@@ -197,7 +197,15 @@ func (e *tuios) drain() {
 	}
 	from := max(0, n-screen.HistoryLines)
 	lines := make([][]screen.Cell, 0, n-from)
-	e.t.ScrollbackRows(from, n, func(_ int, l uv.Line) bool {
+	var wraps []screen.Wrap
+	e.t.ScrollbackRows(from, n, func(i int, l uv.Line) bool {
+		if w := softWrap(e.t.ScrollbackSoftWrapped(i)); w != 0 {
+			if e.t.ScrollbackPadded(i) {
+				w |= screen.WrapPadded
+			}
+			wraps = append(wraps, make([]screen.Wrap, len(lines)-len(wraps))...)
+			wraps = append(wraps, w)
+		}
 		w := min(len(l), screen.MaxCols)
 		if w == 0 {
 			w = 1
@@ -213,7 +221,37 @@ func (e *tuios) drain() {
 		return true
 	})
 	e.t.ClearScrollback()
-	e.hist = e.hist.Add(e.hist.Next+uint64(n), lines)
+	e.hist = e.hist.AddWrapped(e.hist.Next+uint64(n), lines, wraps)
+}
+
+// softWrap is a soft wrap if tuios knows that the row carries on, and a
+// hard end otherwise, as tuios says a caller must read one it does not
+// know (screen.Wrap).
+func softWrap(wrapped, known bool) screen.Wrap {
+	if wrapped && known {
+		return screen.WrapSoft
+	}
+	return 0
+}
+
+// wraps is how each row of the screen ends, as tuios has it, or nil when
+// every row ends hard (docs/spec/screen.md §6.2).
+func (e *tuios) wraps(rows int) []screen.Wrap {
+	var ws []screen.Wrap
+	for y := range min(rows, e.t.Height()) {
+		w := softWrap(e.t.RowSoftWrapped(y))
+		if w == 0 {
+			continue
+		}
+		if e.t.RowPadded(y) {
+			w |= screen.WrapPadded
+		}
+		if ws == nil {
+			ws = make([]screen.Wrap, rows)
+		}
+		ws[y] = w
+	}
+	return ws
 }
 
 // syncCheck starts a hold if the output just written opened a new
@@ -408,6 +446,7 @@ func (e *tuios) fill(g *screen.Grid) {
 	g.Title = screen.SanitizeTitle(e.t.Titles().Title)
 	g.Container, g.FarRemote, g.FarRoot, g.Cwd = e.marks.container, e.marks.remote, e.marks.root, e.cwd
 	g.Status = e.status
+	g.Wraps = e.wraps(e.rows)
 	g.Modes = e.modes()
 	g.Bell = e.bell
 	g.Clipboard = screen.Clipboard{Seq: e.clip.Seq, Data: e.clip.Data}
