@@ -102,6 +102,11 @@ type Grid struct {
 	// screen, a bounded numbered window the client prints into its own
 	// terminal's scrollback (docs/spec/screen.md §2.5).
 	History History
+	// Wraps is how each row ends: row y's is Wraps[y], and a hard end
+	// past the slice's end (Wrap). The slice is never written once a
+	// grid holds it: a change makes a new one, so clones may share it.
+	// Only the screen reader's text reads it (docs/spec/screen.md §2.1).
+	Wraps []Wrap
 }
 
 // line is one row of cells. Once a second grid refers to it, it is never
@@ -174,6 +179,9 @@ func (g *Grid) Resize(cols, rows int) {
 		}
 	}
 	g.cols, g.rows, g.lines = cols, rows, lines
+	if len(g.Wraps) > rows {
+		g.Wraps = g.Wraps[:rows:rows]
+	}
 	g.Cursor.X = min(g.Cursor.X, cols-1)
 	g.Cursor.Y = min(g.Cursor.Y, rows-1)
 }
@@ -253,7 +261,8 @@ func (g *Grid) Equal(other *Grid) bool {
 		g.EchoOff != other.EchoOff || g.EchoAck != other.EchoAck || g.EchoApplied != other.EchoApplied ||
 		g.InputConsumed != other.InputConsumed || g.Bell != other.Bell ||
 		g.Rebuilt != other.Rebuilt || g.Clipboard.Seq != other.Clipboard.Seq ||
-		!bytes.Equal(g.Clipboard.Data, other.Clipboard.Data) || !g.History.Equal(other.History) {
+		!bytes.Equal(g.Clipboard.Data, other.Clipboard.Data) || !g.History.Equal(other.History) ||
+		!sameWraps(g.Wraps, other.Wraps) {
 		return false
 	}
 	for y := range g.lines {
@@ -332,6 +341,9 @@ func (g *Grid) Valid() error {
 	}
 	if g.Rebuilt.Reason > RebuiltOther {
 		return fmt.Errorf("G8: rebuilt reason %d", g.Rebuilt.Reason)
+	}
+	if !validWraps(g.Wraps, g.rows) {
+		return fmt.Errorf("G8: wraps %v for %d rows", g.Wraps, g.rows)
 	}
 	return g.History.valid()
 }

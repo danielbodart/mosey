@@ -118,7 +118,8 @@ fuzzed decoder protects both boundaries.
 | `Bell` | count of bells | BELL |
 | `Rebuilt` (§11 item 1) | `{Seq, Reason}`: the emulator was rebuilt [D23] | REBUILT |
 | `InputConsumed` (§11 item 15) | the index in the client's input stream up to which the server has written events to the pty: input flow control [`ssp.md` §10.1] | CONSUMED |
-| `History` (§2.5) | `{Next, Lines}`: the newest lines to scroll off the top of the primary screen, a bounded window numbered by `Next` | HIST, HLINE, HROW |
+| `History` (§2.5) | `{Next, Lines, Wraps}`: the newest lines to scroll off the top of the primary screen, a bounded window numbered by `Next`, and how each line ends | HIST, HLINE, HROW, WRAP |
+| `Wraps` | how each row ends: a hard end (0), soft-wrapped (`WrapSoft`: autowrap carried the text on into the next row), or soft-wrapped and padded (`WrapPadded` too: a wide character did not fit in the last column, so that cell is padding). Only a screen reader's text reads it (`accessibility.md` §4.1) [D: Dan, 2026-12-28] | WRAP |
 
 `Style` is `{Fg, Bg, Underline Color; Attrs; Link string}`. `Color` is
 `DefaultColor` (0), `Palette(i)` (`1<<24 | i`) or `RGB(r,g,b)`
@@ -171,12 +172,15 @@ item 4).
   - `Rebuilt.Reason` is in 0..3.
   - `EchoAck ≤ EchoApplied` (the ECHO op can't encode anything else,
     §5.6).
+  - No row past the last is soft-wrapped. Each wrap is 0, `WrapSoft`,
+    or `WrapSoft | WrapPadded`: a row is padded only if it wraps.
 - **G9, history.**
   - `len(Lines) ≤ HistoryLines`, the widths of the lines sum to at most
     `HistoryCells`, and `len(Lines) ≤ Next`.
   - Each line is 1 to `MaxCols` cells wide and keeps G2, G3, G4 and G6
     as a row does.
   - No history cell has a link (§2.5).
+  - Each line's wrap keeps G8's rule for a row's wrap.
 
 ### 2.3 Version 0
 
@@ -201,7 +205,9 @@ the change.
     and `EchoApplied`;
   - `Clipboard.Seq` together with `Clipboard.Data` (byte-equal);
   - `Bell`, `Rebuilt` and `InputConsumed`;
-  - `History.Next` and every line of the window, cell by cell.
+  - `History.Next` and every line of the window, cell by cell, with
+    how it ends;
+  - how each row ends (`Wraps`).
 
   Equal grids draw the same and drive input the same. `Diff(g, g)` is
   always empty, and an empty diff is valid and changes nothing.
@@ -1094,7 +1100,8 @@ Two kinds of op (`versioning.md` §2):
 | `0xEB` | STATUS | `varint n` (0..`MaxStatusRecords`), then `n` records (§5.6); the body is 0..`MaxStatus` bytes | 1–2 B more a record | no | display (§4.11): a client that ignores it shows no program status, and the program still runs. The protocol itself lets a terminal ignore every report [7501 Feature detection] |
 | `0xC3`–`0xDF` | | | | yes | unknown: an error |
 | `0xEC` | FARROOT | `byte farRoot` (0 or 1) | 1 B; new | no | a mark on the tab (§4.6, §8.8): a client that ignores it shows a nested root shell as remote, not root [D: Dan, 2026-12-28] |
-| `0xED`–`0xFF` | | | | no | unknown: skipped |
+| `0xED` | WRAP | list rows, list lines (§5.6) | 2 B and 1 B a wrapped row or line; new | no | text for a screen reader (`accessibility.md` §4.1): a client that ignores it reads each row as a line of its own [D: Dan, 2026-12-28] |
+| `0xEE`–`0xFF` | | | | no | unknown: skipped |
 
 "Body now (was)" is the size of the body, without the opcode and `L`
 [derived: a string's length is a varint of one byte below 128 bytes,
@@ -1402,6 +1409,41 @@ is an error, because a boolean is closed. Sets `FarRoot` to `b == 1`
 that does not know it shows a nested root shell as remote, and draws
 everything else as before [D: Dan, 2026-12-28].
 
+**WRAP `rows lines`** (optional) [D: Dan, 2026-12-28; the layout
+D: Claude]. Says how the rows and the history lines end (§2.1). Both
+fields are lists, and both are optional:
+
+```
+list = varint n, then n varints v   ; n wrapped rows, first row first
+v    = skipped × 2 + padded         ; skipped: the rows since the last
+                                    ; wrapped one, or since row 0
+```
+
+- `rows` lists the soft-wrapped rows of the screen. It sets `Wraps`
+  whole: every row that it does not name ends hard. `n ≤ R`, each `v ≤
+  2R`, and each row `< R`, checked in that order before use (§5.2).
+- `lines` lists the soft-wrapped history lines that this diff writes
+  with HLINE, counted over HLINE's lines only, in order. A line that
+  HROW copies ends as its base row did. `n ≤ HistoryLines` and each `v
+  ≤ 2 × HistoryLines` when read; at the end of the diff each line must
+  be one that HLINE wrote, or the diff is an error. Without HIST, a
+  `lines` with `n > 0` is an error.
+- An absent field, and a field with `n = 0`, are all hard ends. The
+  encoder leaves out a field of `n = 0` at the end of the body
+  (`versioning.md` §8.2 rule 9).
+- **A wrap moves with its row.** When phase 1 ends with a row move
+  (§5.6, ROWS and SCROLL), target row `dst + i` ends as base row `src +
+  i` did, and a row that no move names ends hard. A SIZE keeps the
+  wraps of the rows that stay. WRAP, wherever it stands before HIST,
+  replaces the result. So a scroll costs no WRAP, and a wrapped line
+  that scrolls off as HROW costs none either.
+- A list costs a byte for each wrapped row, where a bitmap of two bits
+  a row would cost 10 bytes on a 40-row screen [derived]. A shell's
+  screen has few wrapped rows.
+
+It may be ignored (§5.4): a client that does not know it reads each row
+as a line of its own, as before, and draws everything the same.
+
 **HOME `s`** (optional). `s` is a string. Requires `ValidHome(s)`
 (§4.9). Sets `Home`. An empty string clears it. It may be ignored
 (§5.4): a client that does not know it shows the directory in full, and
@@ -1485,6 +1527,7 @@ diff states the number of the first one, and the lines follow in order.
     scrolled, in 4 bytes, rather than its text a second time.
   - It leaves no current line: a line op after HROW, before an HLINE, is
     an error.
+  - The line ends as base row `src` ended (WRAP).
   - Requires that the base row has no links (G9). A base row with a link
     is sent with HLINE and its text, the link dropped.
 - **At the end of the diff** (§5.8), with `n` lines in it: each HLINE
@@ -1608,7 +1651,7 @@ Normative requirements on `g.Diff(from)`:
   is at least `from`'s, and the lines both windows number are the same).
   The diff carries exactly the lines of `g`'s window numbered from
   `from.History.Next` on, each as HROW when a base row of `from` equals
-  it and as HLINE and its cells otherwise.
+  it and ends the same way, and as HLINE and its cells otherwise.
 
 The reference algorithm below is recommended, not normative. Tests check
 E1–E6, not the exact bytes.
@@ -1654,12 +1697,15 @@ E1–E6, not the exact bytes.
 5. **State.** Emit CURSTYLE, TITLE, MODES, ECHO, BELL, CLIP, REBUILT,
    CONSUMED, CONTAINER, CWD, ROOT, FARREMOTE, HOME, HOST, STATUS and
    FARROOT for each field that differs from `from`. From version 0, a target with a
-   `Host` has ROOT even when it is 0 (§5.8).
+   `Host` has ROOT even when it is 0 (§5.8). Emit WRAP when the rows'
+   wraps differ from those the decoder has after step 2 (moved with
+   their rows), or when a line that step 6 sends with HLINE is
+   soft-wrapped.
 6. **History.** If `g.History` differs from `from.History`, emit HIST
    with `max(from.History.Next, first)`, where `first` is the number of
    `g`'s oldest held line, then each line from there: HROW for a line
-   equal to a base row, else HLINE and the line written as a row is in
-   step 3, from blank.
+   equal to a base row that ends the same way, else HLINE and the line
+   written as a row is in step 3, from blank.
 
 Snapshotting and diffing read every cell. tuios has no damage tracking
 [measured S2: about 50 ns per cell]. That is about 0.1 ms at 80 × 24, and
@@ -2865,6 +2911,14 @@ commit message, and for 10 s each in CI (`mise run fuzz-smoke`)
   bytes, or twice, is refused and changes nothing. It sets `FarRoot`
   and never `Root`. The same op under an unknown opcode is skipped
   [D: Dan, 2026-12-28].
+- **Wrap.** WRAP with a row past the screen, more rows than the
+  screen, a truncated list, a varint that is not minimal, a history
+  line that HLINE did not write, history lines with no HIST, after
+  HIST, or twice, is refused and changes nothing. A scroll moves the
+  wraps with no WRAP, and a wrapped line that scrolls off goes as
+  HROW. The same op under an unknown opcode is skipped. `FuzzApply` has
+  seeds of it, `FuzzRoundTrip`'s generator sets `Wraps` and history
+  wraps, and the must-ignore check puts a tail after each field.
 - **Home.** HOME that fails `ValidHome` (relative, a C1, a bidi
   control, not UTF-8), is over `MaxCwd`, or comes twice, is refused and
   changes nothing. `FuzzApply` has seeds of it, `FuzzRoundTrip`'s
@@ -3155,6 +3209,13 @@ agreed first).
     fills it from `vte.ext.mosey.root`; `render` writes the root mark
     from `Root || FarRoot`; moseygui shows red from either. Owners:
     screen, emu, render and moseygui.
+27. **`Grid.Wraps`, `History.Wraps`** and WRAP (`0xED`, §2.1, §5.6;
+    [D: Dan, 2026-12-28]): how each row and history line ends, for the
+    screen reader's text (`accessibility.md` §4.1). The op may be
+    ignored, so the protocol number stays. proto carries the history's
+    wraps with its lines when it renumbers them (§7.2). moseygui's
+    scrollback keeps each line's wrap. `render` does not use it.
+    Owners: screen, emu, server and moseygui.
 
 ## Review notes
 

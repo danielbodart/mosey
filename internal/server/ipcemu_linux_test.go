@@ -379,6 +379,31 @@ func TestProtoNumbersTheHistoryAcrossARebuild(t *testing.T) {
 	h.wantNoKill()
 }
 
+// How emu's rows and history lines end reaches proto's screen with them,
+// renumbered with the lines, for the client's screen reader
+// (screen.md §5.6, accessibility.md §4.1).
+func TestTheWrapsOfEmusRowsAndLinesReachProto(t *testing.T) {
+	h := newEmuHarness(t, 20, 5)
+	h.link(ipc.EmuFirst, func(f *fakeEmu, req ipc.Message) []ipc.Message {
+		f.mu.Lock()
+		l := screen.NewGrid(10, 1)
+		l.SetCell(0, 0, screen.Cell{Text: "a", Width: 1})
+		f.screen.History = f.screen.History.AddWrapped(f.screen.History.Next+2, [][]screen.Cell{l.Row(0), l.Row(0)}, []screen.Wrap{0, screen.WrapSoft})
+		f.screen.Wraps = []screen.Wrap{0, screen.WrapSoft | screen.WrapPadded}
+		f.mu.Unlock()
+		return honest("")(f, req)
+	})
+	h.e.Write([]byte("x"))
+	g := h.snapshot()
+	if g.History.Wrap(0) != 0 || g.History.Wrap(1) != screen.WrapSoft {
+		t.Errorf("the history's wraps are %v", g.History.Wraps)
+	}
+	if g.Wrap(1) != screen.WrapSoft|screen.WrapPadded {
+		t.Errorf("the screen's wraps are %v", g.Wraps)
+	}
+	h.wantNoKill()
+}
+
 // A rise in emu's history that would wrap proto's numbering is a
 // violation, and changes nothing.
 func TestAHistoryThatWouldWrapTheNumberingIsAViolation(t *testing.T) {

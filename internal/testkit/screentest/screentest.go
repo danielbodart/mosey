@@ -184,7 +184,7 @@ func (s *Source) Grid(maxCols, maxRows int) *screen.Grid {
 		for range s.N(8) {
 			lines = append(lines, s.Line(maxCols))
 		}
-		g.History = g.History.Add(uint64(len(lines)+s.N(50)), lines)
+		g.History = g.History.AddWrapped(uint64(len(lines)+s.N(50)), lines, s.Wraps(len(lines)))
 	}
 	return g
 }
@@ -224,7 +224,11 @@ func ScrollIntoHistory(g *screen.Grid, k int) {
 	for y := range k {
 		lines[y] = Unlinked(g.Row(y))
 	}
-	g.History = g.History.Add(g.History.Next+uint64(k), lines)
+	var wraps []screen.Wrap
+	for y := range k {
+		wraps = append(wraps, g.Wrap(y))
+	}
+	g.History = g.History.AddWrapped(g.History.Next+uint64(k), lines, wraps)
 	Scroll(g, k)
 }
 
@@ -285,6 +289,20 @@ func (s *Source) State(g *screen.Grid) {
 	if s.N(4) == 0 {
 		g.FarRoot = s.Bool()
 	}
+	if s.N(3) == 0 {
+		g.Wraps = s.Wraps(rows)
+	}
+}
+
+// Wraps is how each of n rows ends, at random: hard, soft-wrapped, or
+// soft-wrapped and padded (screen.md §5.6), and sometimes fewer than n,
+// so that the rest end hard.
+func (s *Source) Wraps(n int) []screen.Wrap {
+	ws := make([]screen.Wrap, s.N(n+1))
+	for i := range ws {
+		ws[i] = []screen.Wrap{0, 0, screen.WrapSoft, screen.WrapSoft | screen.WrapPadded}[s.N(4)]
+	}
+	return ws
 }
 
 // Status is a valid set of program status records (screen.md §4.11):
@@ -352,7 +370,7 @@ func (s *Source) Next(g *screen.Grid, maxCols, maxRows int) *screen.Grid {
 			for range 1 + s.N(4) {
 				lines = append(lines, s.Line(maxCols))
 			}
-			n.History = n.History.Add(n.History.Next+uint64(len(lines)), lines)
+			n.History = n.History.AddWrapped(n.History.Next+uint64(len(lines)), lines, s.Wraps(len(lines)))
 		case 8:
 			// More lines than were sent: a client that fell behind.
 			gap := uint64(1 + s.N(screen.HistoryLines*2))
@@ -376,5 +394,13 @@ func Scroll(g *screen.Grid, k int) {
 			}
 			g.SetCell(x, y, c)
 		}
+	}
+	// Each row's wrap goes up with it.
+	if len(g.Wraps) > 0 {
+		ws := make([]screen.Wrap, rows)
+		for y := range rows {
+			ws[y] = g.Wrap(y + k)
+		}
+		g.Wraps = ws
 	}
 }

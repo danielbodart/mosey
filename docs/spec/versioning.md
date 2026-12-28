@@ -194,6 +194,8 @@ understands first, and the sender sends only what was advertised:
   feature: a property op that may be ignored (`screen.md` §4.11).
   The screen's FARROOT (2026-12-28) is added in the same way, with no
   feature: a property op that may be ignored (`screen.md` §4.6).
+  The screen's WRAP (2026-12-28) is added in the same way, with no
+  feature: a property op that may be ignored (`screen.md` §5.6).
   The ClientLine's `colors` (2026-11-30, G7) is added in the same way,
   with no feature: a field that may be ignored (`bootstrap.md` §6.2).
 

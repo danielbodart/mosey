@@ -128,6 +128,9 @@ func sameScreen(got, want *screen.Grid) error {
 	got.Bell, want.Bell = 0, 0
 	got.Clipboard, want.Clipboard = screen.Clipboard{}, screen.Clipboard{}
 	got.History, want.History = screen.History{}, screen.History{}
+	// How a row ends is for a screen reader's text (screen.md §2.1): the
+	// renderer places each row, and does not write it.
+	got.Wraps, want.Wraps = nil, nil
 	// A directory that becomes empty is not written: OSC 7 cannot unset
 	// one, so the terminal keeps the last (§8.4).
 	if want.Cwd == "" {

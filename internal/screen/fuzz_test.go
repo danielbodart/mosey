@@ -55,6 +55,12 @@ func FuzzApply(f *testing.F) {
 		{0xd0, 0x00, 0x80, 'x'},
 		// ROOT (§4.8): set, cleared, a byte out of range, and twice.
 		{0xe7, 0x01, 0x01}, {0xe7, 0x01, 0x00, 0xe6, 0x01, 0x00}, {0xe7, 0x01, 0x02}, {0xe7, 0x01, 0x01, 0xe7, 0x01, 0x00},
+		// WRAP (§5.6): rows, cleared, a row past the screen, with a
+		// scroll, and with history lines by HLINE and by HROW.
+		{0xed, 0x03, 0x02, 0x02, 0x01}, {0xed, 0x00}, {0xed, 0x02, 0x01, 0x30},
+		{0x43, 0x01, 0xed, 0x02, 0x01, 0x05},
+		{0xed, 0x04, 0x01, 0x00, 0x01, 0x01, 0x60, 0x00, 0x61, 0x02, 0x01, 'h', 'i'},
+		{0xed, 0x02, 0x01, 0x00, 0x43, 0x01, 0x60, 0x00, 0x62, 0x00},
 		// Fields and values of a later release (versioning.md §8): tails,
 		// an unknown shape, an unknown reason, a spare mode bit.
 		{0xe7, 0x02, 0x01, 0x00}, {0xe2, 0x03, 0x07, 0xaa, 0xbb}, {0xc0, 0x06, 0x04, 0, 0, 0, 0, 9},
@@ -171,6 +177,11 @@ func mustIgnore(t *testing.T, base *screen.Grid, d []byte, want *screen.Grid) {
 			// of 0, which is what its absence reads as.
 			tail = []byte{0x00, 0xa5}
 		}
+		if d[p] == 0xed {
+			// WRAP's two fields are optional: the tail starts after a
+			// count of 0 for each that is absent (screen.md §5.6).
+			tail = append(make([]byte, 2-wrapFields(body)), 0xa5)
+		}
 		with := cat(d[:p], []byte{d[p]}, uv(l+uint64(len(tail))), body, tail, d[p+1+n+int(l):])
 		g := base.Clone()
 		if err := g.Apply(with); err != nil || !g.Equal(want) {
@@ -190,6 +201,22 @@ func mustIgnore(t *testing.T, base *screen.Grid, d []byte, want *screen.Grid) {
 			t.Fatalf("an unknown critical property op at %d of % x was not refused cleanly: %v", p, d, err)
 		}
 	}
+}
+
+// wrapFields is how many of WRAP's two fields the body b holds: each is a
+// count, then a varint for each row.
+func wrapFields(b []byte) int {
+	n := 0
+	for len(b) > 0 && n < 2 {
+		count, k := binary.Uvarint(b)
+		b = b[k:]
+		for range count {
+			_, k = binary.Uvarint(b)
+			b = b[k:]
+		}
+		n++
+	}
+	return n
 }
 
 // FuzzRoundTrip builds two valid grids from the fuzz bytes, the second a

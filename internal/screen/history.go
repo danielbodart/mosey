@@ -38,9 +38,30 @@ func WindowLines(cols int) int {
 // newest of them, oldest first, the line numbered Next−len(Lines)+i at
 // index i. A line is never written once it is in a History, so clones
 // share them: build a new line, never change one.
+//
+// Wraps is how each line ends, as Grid.Wraps is for rows: line i's is
+// Wraps[i], and a hard end past the slice's end. It is never written
+// once it is in a History either.
 type History struct {
 	Next  uint64
 	Lines [][]Cell
+	Wraps []Wrap
+}
+
+// Wrap is how the line at index i ends.
+func (h History) Wrap(i int) Wrap { return wrapAt(h.Wraps, i) }
+
+// SinceWraps is how each line of Since(n) ends: the same lines, and a
+// hard end past the slice's end.
+func (h History) SinceWraps(n uint64) []Wrap {
+	first := h.First()
+	if n <= first {
+		return h.Wraps
+	}
+	if n >= h.Next || n-first >= uint64(len(h.Wraps)) {
+		return nil
+	}
+	return h.Wraps[n-first:]
 }
 
 // First is the number of the oldest line held.
@@ -64,26 +85,48 @@ func (h History) Since(n uint64) [][]Cell {
 // hole. Lines numbered before h.Next are not added again, and a next
 // below h.Next changes nothing.
 func (h History) Add(next uint64, lines [][]Cell) History {
+	return h.AddWrapped(next, lines, nil)
+}
+
+// AddWrapped is Add, with wraps how each of lines ends: lines[i] ends as
+// wraps[i], and with a hard end past the end of wraps.
+func (h History) AddWrapped(next uint64, lines [][]Cell, wraps []Wrap) History {
 	if next < h.Next || (next == h.Next && len(lines) == 0) {
 		return h
 	}
 	if n := next - h.Next; uint64(len(lines)) > n {
-		lines = lines[uint64(len(lines))-n:]
+		cut := uint64(len(lines)) - n
+		lines = lines[cut:]
+		wraps = wraps[min(cut, uint64(len(wraps))):]
 	}
 	start := next - uint64(len(lines))
 	var out [][]Cell
+	var ws []Wrap
 	if start == h.Next {
 		// A new slice every time, so a clone sharing h's never sees
 		// another's appends.
 		out = make([][]Cell, 0, len(h.Lines)+len(lines))
 		out = append(out, h.Lines...)
+		ws = usedWraps(h.Wraps)
+	}
+	if wraps = usedWraps(wraps[:min(len(wraps), len(lines))]); len(wraps) > 0 {
+		// The old lines' wraps, as long as the old lines, then the new.
+		all := make([]Wrap, len(out), len(out)+len(wraps))
+		copy(all, ws)
+		ws = append(all, wraps...)
 	}
 	out = append(out, lines...)
-	return History{Next: next, Lines: trimHistory(out)}
+	keep := trimHistory(out)
+	ws = ws[min(keep, len(ws)):]
+	if len(ws) == 0 {
+		ws = nil
+	}
+	return History{Next: next, Lines: out[keep:], Wraps: ws}
 }
 
-// trimHistory drops the oldest lines until the window's bounds hold.
-func trimHistory(lines [][]Cell) [][]Cell {
+// trimHistory is how many of the oldest lines to drop so that the
+// window's bounds hold.
+func trimHistory(lines [][]Cell) int {
 	cells := 0
 	keep := len(lines)
 	for i := len(lines) - 1; i >= 0; i-- {
@@ -93,12 +136,12 @@ func trimHistory(lines [][]Cell) [][]Cell {
 		cells += len(lines[i])
 		keep = i
 	}
-	return lines[keep:]
+	return keep
 }
 
 // Equal says whether two histories number and hold the same lines.
 func (h History) Equal(o History) bool {
-	if h.Next != o.Next || len(h.Lines) != len(o.Lines) {
+	if h.Next != o.Next || len(h.Lines) != len(o.Lines) || !sameWraps(h.Wraps, o.Wraps) {
 		return false
 	}
 	for i, l := range h.Lines {
@@ -119,13 +162,16 @@ func sameCells(a, b []Cell) bool {
 
 // clone copies the slice of lines, not the lines, which are never written.
 func (h History) clone() History {
-	return History{Next: h.Next, Lines: slices.Clone(h.Lines)}
+	return History{Next: h.Next, Lines: slices.Clone(h.Lines), Wraps: h.Wraps}
 }
 
 // valid is G9.
 func (h History) valid() error {
 	if len(h.Lines) > HistoryLines || uint64(len(h.Lines)) > h.Next {
 		return fmt.Errorf("G9: %d history lines, next %d", len(h.Lines), h.Next)
+	}
+	if !validWraps(h.Wraps, len(h.Lines)) {
+		return fmt.Errorf("G9: wraps %v for %d history lines", h.Wraps, len(h.Lines))
 	}
 	cells := 0
 	for i, l := range h.Lines {

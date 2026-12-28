@@ -25,6 +25,7 @@ func (g *Grid) Diff(from *Grid) []byte {
 	e.needHere = e.cursorSet || g.Cursor.X != from.Cursor.X || g.Cursor.Y != from.Cursor.Y
 	e.cells()
 	e.cursor()
+	e.planHistory()
 	e.state()
 	e.history()
 	return e.out
@@ -54,6 +55,14 @@ type encoder struct {
 	// TEXT+HERE) states it for a byte.
 	needHere bool
 	hereAt   Cursor
+	// startWraps is how each target row ends as the decoder will have it
+	// when phase 1 ends: the base's, moved with its row (§5.6, WRAP).
+	startWraps []Wrap
+	// hstart is the number of the first history line the diff sends,
+	// and hsrc, for each line it sends, the base row that HROW copies, or
+	// −1 for HLINE (planHistory).
+	hstart uint64
+	hsrc   []int
 }
 
 func newEncoder(from, to *Grid) *encoder {
@@ -96,6 +105,7 @@ func (e *encoder) size() {
 	for y := range e.start {
 		e.start[y] = base.lines[y].cells
 	}
+	e.startWraps = e.from.Wraps[:min(len(e.from.Wraps), e.r)]
 }
 
 // rows chooses between leaving every row where it is and moving rows of
@@ -212,9 +222,11 @@ func (e *encoder) rows() {
 		return
 	}
 	e.out = append(e.out, ops...)
+	e.startWraps = make([]Wrap, e.r)
 	for y := range e.r {
 		if src[y] >= 0 {
 			e.start[y] = fitted[src[y]]
+			e.startWraps[y] = e.from.Wrap(src[y])
 		} else {
 			e.start[y] = blankCells(e.c)
 		}
@@ -752,28 +764,59 @@ func (e *encoder) state() {
 	if !slices.Equal(to.Status, from.Status) {
 		e.prop(opStatus, appendStatus(nil, to.Status)...)
 	}
+	e.wrap()
 }
 
-// history writes the lines of the target's history that the receiver does
-// not have (§5.10 step 6, E7): from the base's next line on, or from the
-// oldest the target still holds if that is later, each as HROW when a
-// base row is the same line, else HLINE and its cells written as a row is,
-// from blank. The target must be a later version of the base, as SSP's
+// wrap emits WRAP when the screen's wraps differ from those the
+// decoder has when phase 1 ends, which moved with their rows, or when a
+// history line that HLINE sends is soft-wrapped (§5.6). The screen's
+// field is the whole state, so it goes in full even when only the
+// history's needs WRAP. Each field that is all hard ends at the end of
+// the body is left out (versioning.md §8.2 rule 9).
+func (e *encoder) wrap() {
+	to := e.to
+	var hist []Wrap
+	n := 0
+	for i, src := range e.hsrc {
+		if src >= 0 {
+			continue
+		}
+		if w := to.History.Wrap(int(e.hstart-to.History.First()) + i); w != 0 {
+			hist = append(hist, make([]Wrap, n-len(hist))...)
+			hist = append(hist, w)
+		}
+		n++
+	}
+	if sameWraps(e.startWraps, to.Wraps) && len(hist) == 0 {
+		return
+	}
+	var body []byte
+	if screen := usedWraps(to.Wraps); len(screen) > 0 || len(hist) > 0 {
+		body = appendWraps(body, screen)
+	}
+	if len(hist) > 0 {
+		body = appendWraps(body, hist)
+	}
+	e.prop(opWrap, body...)
+}
+
+// planHistory chooses how to send each line of the target's history that
+// the receiver does not have (§5.10 step 6, E7): from the base's next
+// line on, or from the oldest the target still holds if that is later,
+// each as HROW when a base row is the same line and ends the same way,
+// else HLINE. The target must be a later version of the base, as SSP's
 // always is; a history that does not extend the base's sends nothing.
-func (e *encoder) history() {
+func (e *encoder) planHistory() {
 	from, to := e.from.History, e.to.History
 	if to.Next <= from.Next {
 		return
 	}
-	start := max(from.Next, to.First())
-	e.flush()
-	e.out = append(e.out, opHist)
-	e.out = binary.AppendUvarint(e.out, start)
-	// HIST starts the line ops afresh (§5.6), and the cursor is stated.
-	e.pen, e.w, e.needHere = Style{}, 1, false
+	e.hstart = max(from.Next, to.First())
+	first := int(e.hstart - to.First())
 	var byHash map[uint64][]int
 	seed := maphash.MakeSeed()
-	for _, l := range to.Since(start) {
+	e.hsrc = make([]int, 0, len(to.Since(e.hstart)))
+	for i, l := range to.Since(e.hstart) {
 		if byHash == nil {
 			byHash = map[uint64][]int{}
 			for j, bl := range e.from.lines {
@@ -783,7 +826,24 @@ func (e *encoder) history() {
 				}
 			}
 		}
-		if j := matchRow(byHash[hashRow(seed, l)], e.from.lines, l); j >= 0 {
+		e.hsrc = append(e.hsrc, matchRow(byHash[hashRow(seed, l)], e.from, l, to.Wrap(first+i)))
+	}
+}
+
+// history writes the lines planHistory chose: HIST, then HROW for a
+// base row, else HLINE and its cells written as a row is, from blank.
+func (e *encoder) history() {
+	to := e.to.History
+	if to.Next <= e.from.History.Next {
+		return
+	}
+	e.flush()
+	e.out = append(e.out, opHist)
+	e.out = binary.AppendUvarint(e.out, e.hstart)
+	// HIST starts the line ops afresh (§5.6), and the cursor is stated.
+	e.pen, e.w, e.needHere = Style{}, 1, false
+	for i, l := range to.Since(e.hstart) {
+		if j := e.hsrc[i]; j >= 0 {
 			e.op(opHRow, uint64(j))
 			continue
 		}
@@ -794,17 +854,16 @@ func (e *encoder) history() {
 	e.flush()
 }
 
-// matchRow is the first of the candidate base rows that is exactly l, or
-// −1.
-func matchRow(candidates []int, rows []*line, l []Cell) int {
+// matchRow is the first of the candidate base rows that is exactly l and
+// ends as w, or −1.
+func matchRow(candidates []int, base *Grid, l []Cell, w Wrap) int {
 	for _, j := range candidates {
-		if slices.Equal(rows[j].cells, l) {
+		if slices.Equal(base.lines[j].cells, l) && base.Wrap(j) == w {
 			return j
 		}
 	}
 	return -1
 }
-
 func uvarintLen(v uint64) int {
 	n := 1
 	for v >= 0x80 {

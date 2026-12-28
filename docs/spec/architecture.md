@@ -550,8 +550,9 @@ measured by proto and mandatory in a client's first screen, `screen.md`
 §4.11), `Modes`, and prediction's `EchoOff`
 (D12), `EchoAck` and `EchoApplied` (`prediction.md` §3), `Clipboard` (OSC 52 write, D27) and `Bell`,
 plus `InputConsumed` (the client's input flow control, `ssp.md` §10.1),
-`Rebuilt` (D23's rebuild notice) and `History` (the scrollback window,
-`screen.md` §2.5). `allow.go` is the allow-list and the
+`Rebuilt` (D23's rebuild notice), `History` (the scrollback window,
+`screen.md` §2.5) and `Wraps` (how each row ends, for a screen
+reader's text, `screen.md` §2.1). `allow.go` is the allow-list and the
 bounds. `render.Renderer` (`Render`, `Invalidate`, `Enter`, `Leave`,
 `Resize` for the local size it clips to, `SetRemote` for the client's
 own remote mark, the host as typed, `screen.md` §8.8) draws a Grid, with

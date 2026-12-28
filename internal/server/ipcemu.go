@@ -505,7 +505,7 @@ func (e *ipcEmulator) followHistory(before, after screen.History) error {
 	if d > ^uint64(0)-e.history.Next {
 		return violated("history numbered past 2^64")
 	}
-	e.history = e.history.Add(e.history.Next+d, after.Since(before.Next))
+	e.history = e.history.AddWrapped(e.history.Next+d, after.Since(before.Next), after.SinceWraps(before.Next))
 	return nil
 }
 

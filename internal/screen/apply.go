@@ -63,6 +63,7 @@ const (
 	opHost      = 0xea
 	opStatus    = 0xeb
 	opFarRoot   = 0xec
+	opWrap      = 0xed
 	// The history ops of phase 3 (§2.5, §5.6).
 	opHist  = 0x60
 	opHLine = 0x61
@@ -126,6 +127,7 @@ const (
 	onceHost
 	onceStatus
 	onceFarRoot
+	onceWrap
 )
 
 // Apply turns g into the grid a Diff was made towards. The diff is hostile:
@@ -190,6 +192,12 @@ type decoder struct {
 	// write position stop meaning once they serve the line.
 	hseq   uint64
 	hlines [][]Cell
+	// hwraps is how each of hlines ends, from WRAP, which comes before
+	// HIST.
+	hwraps []Wrap
+	// hrows is the base row of each history line that HROW copied, in
+	// order: the line ends as that row did.
+	hrows  []int
 	hwrote []bool // whether each of hlines was written by line ops
 	hcells int
 	cur    []Cell
@@ -402,6 +410,7 @@ var properties = map[byte]propertyOp{
 	opHost:      {"HOST", onceHost, MaxProperty, (*decoder).host},
 	opStatus:    {"STATUS", onceStatus, MaxStatus, (*decoder).status},
 	opFarRoot:   {"FARROOT", onceFarRoot, MaxProperty, (*decoder).farRoot},
+	opWrap:      {"WRAP", onceWrap, MaxProperty, (*decoder).wrap},
 }
 
 func (d *decoder) bell() error {
@@ -491,6 +500,51 @@ func (d *decoder) farRoot() error {
 	}
 	d.out.FarRoot = b == 1
 	return nil
+}
+
+// wrap is WRAP: how each row of the screen ends, then how each history
+// line that this diff writes with HLINE ends (§5.6). Both fields are
+// optional: an absent one is all hard ends.
+func (d *decoder) wrap() error {
+	var err error
+	d.out.Wraps, err = d.wraps("WRAP rows", d.r)
+	if err != nil {
+		return err
+	}
+	d.hwraps, err = d.wraps("WRAP history lines", HistoryLines)
+	return err
+}
+
+// wraps is one of WRAP's fields, for rows numbered below max: a count,
+// then for each soft-wrapped row the rows skipped since the one before,
+// times two, plus 1 for a padded row. Each row is checked against max
+// before it is used. An absent field, or a count of 0, is nil.
+func (d *decoder) wraps(what string, max int) ([]Wrap, error) {
+	if d.pos == len(d.b) {
+		return nil, nil
+	}
+	n, err := d.varint(what, uint64(max))
+	if err != nil || n == 0 {
+		return nil, err
+	}
+	var ws []Wrap
+	for range n {
+		v, err := d.varint(what, 2*uint64(max))
+		if err != nil {
+			return nil, err
+		}
+		y := uint64(len(ws)) + v>>1
+		if y >= uint64(max) {
+			return nil, d.fail("%s: row %d of %d", what, y, max)
+		}
+		ws = append(ws, make([]Wrap, y-uint64(len(ws)))...)
+		w := WrapSoft
+		if v&1 != 0 {
+			w |= WrapPadded
+		}
+		ws = append(ws, w)
+	}
+	return ws, nil
 }
 
 // home is HOME: the far keyboard's home, a string, through
@@ -590,6 +644,7 @@ func (d *decoder) historyStep(code byte) error {
 		}
 		d.hlines = append(d.hlines, slices.Clone(row))
 		d.hwrote = append(d.hwrote, false)
+		d.hrows = append(d.hrows, int(src))
 		d.hcells += len(row)
 		d.cur, d.c, d.x = nil, 0, 0
 		return nil
@@ -775,6 +830,22 @@ func (d *decoder) endRowMoves() {
 			d.out.lines[m.dst+i] = fitLine(d.base.lines[m.src+i], d.c, nil)
 		}
 	}
+	if d.once&onceWrap != 0 {
+		return // WRAP said how each row ends, whatever moved
+	}
+	// Each row's wrap moves with it, and a blank row ends hard.
+	var ws []Wrap
+	for _, m := range d.moves {
+		for i := range m.n {
+			if w := d.base.Wrap(m.src + i); w != 0 {
+				if ws == nil {
+					ws = make([]Wrap, d.r)
+				}
+				ws[m.dst+i] = w
+			}
+		}
+	}
+	d.out.Wraps = ws
 }
 
 // room checks that k cells fit both the row and the budget, as the wire
@@ -1254,7 +1325,13 @@ func (d *decoder) finish() error {
 				return d.fail("history line %d: %v", i, err)
 			}
 		}
-		d.out.History = d.base.History.Add(d.hseq+uint64(len(d.hlines)), d.hlines)
+		ws, err := d.historyWraps()
+		if err != nil {
+			return err
+		}
+		d.out.History = d.base.History.AddWrapped(d.hseq+uint64(len(d.hlines)), d.hlines, ws)
+	} else if len(d.hwraps) > 0 {
+		return d.fail("WRAP for %d history lines, but no HIST", len(d.hwraps))
 	}
 	cur := d.out.Cursor
 	if c == 0 {
@@ -1268,6 +1345,32 @@ func (d *decoder) finish() error {
 	// is no longer the grid's; the next write to them copies them, so the
 	// base and any clones of it stay as they were.
 	return d.mandatory()
+}
+
+// historyWraps is how each of this diff's history lines ends: a line
+// that HROW copied as its base row did, and one that HLINE wrote as
+// WRAP's second field says, which counts HLINE's lines only (§5.6).
+func (d *decoder) historyWraps() ([]Wrap, error) {
+	var ws []Wrap
+	hline, hrow := 0, 0
+	for i := range d.hlines {
+		var w Wrap
+		if d.hwrote[i] {
+			w = wrapAt(d.hwraps, hline)
+			hline++
+		} else {
+			w = d.base.Wrap(d.hrows[hrow])
+			hrow++
+		}
+		if w != 0 {
+			ws = append(ws, make([]Wrap, i-len(ws))...)
+			ws = append(ws, w)
+		}
+	}
+	if len(d.hwraps) > hline {
+		return nil, d.fail("WRAP for history line %d, but HIST has %d by HLINE", len(d.hwraps)-1, hline)
+	}
+	return ws, nil
 }
 
 // mandatory checks that the first diff a client receives carries the
