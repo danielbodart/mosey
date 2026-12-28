@@ -963,6 +963,12 @@ func (p pane) component(seq uint64, n *uiview.Node) driver.Component {
 		if n.Shape != nil {
 			c.Icon = a2ui.IconSVGPath
 		}
+	case "Image":
+		c.Text, label = n.Text, n.Text
+		c.Fit = n.Fit
+		if m := n.Image; m != nil {
+			c.Image = &driver.Picture{Type: m.Type, Width: m.Width, Height: m.Height}
+		}
 	case "TextField":
 		c.Text, label = n.Text, n.Text
 		c.Value = n.Value

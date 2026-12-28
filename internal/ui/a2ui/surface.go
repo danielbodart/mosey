@@ -14,9 +14,9 @@ import (
 // MaxUIDiff is the largest UI diff the client takes from the server: the
 // client's Config.MaxRemoteBytes on the UI channel (ui.md §3.6, §15)
 // [derived in ui.md §15: 64 surfaces of one create record each, with
-// their write counts, 64 deletes and the count, rounded up to 1 MiB +
-// 104 KiB].
-const MaxUIDiff = 1_155_072
+// their write counts and MaxSurfaceImageBytes of pictures, 64 deletes
+// and the count, rounded up to 5 MiB + 104 KiB].
+const MaxUIDiff = 5_349_376
 
 // Surfaces is the UI state, all the surfaces of a session, which the
 // server sends on the UI channel (ui.md §3.1, §4). It satisfies ssp.State:

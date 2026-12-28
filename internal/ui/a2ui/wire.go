@@ -1,6 +1,7 @@
 package a2ui
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"maps"
@@ -148,10 +149,14 @@ func appendWrites(b []byte, seq uint64, w Writes) []byte {
 }
 
 // Size is the length of s's create record body without its write
-// counts: what MaxSurface bounds (ui.md §4.3, §5.3 step 5). The counts
-// are proto's, so the owner's room does not change with them; MaxWrites
-// bounds them apart.
-func (s *Surface) Size() int { return len(s.appendOwned(nil)) }
+// counts and without the bytes of its pictures: what MaxSurface bounds
+// (ui.md §4.3, §5.3 step 5). The counts are proto's, so the owner's room
+// does not change with them; MaxWrites bounds them apart. The pictures
+// have their own bounds (MaxSurfaceImageBytes), so a surface with
+// pictures can take more than one SSP burst (§3.5 of
+// docs/plans/base-catalog-and-themes.md). A picture's type and length
+// still count.
+func (s *Surface) Size() int { return len(s.appendOwned(nil)) - s.ImageSize() }
 
 func appendUpdate(b []byte, seq uint64, cs []*Component) []byte {
 	b = tlv.AppendUvarint(b, seq)
@@ -201,6 +206,9 @@ func wireProp(b []byte, pd *PropDef, p Prop) []byte {
 		v = tlv.AppendValue(v, p.Dyn.Lit)
 	case KOptions, KTabs, KChecks:
 		v = wirePairs(v, p.Pairs)
+	case KImage:
+		v = append(v, byte(slices.Index(imageTypes, p.Image.Type)))
+		v = tlv.AppendBytes(v, p.Image.Data)
 	case KIcon:
 		switch {
 		case p.Text == IconSVGPath:
@@ -754,6 +762,8 @@ func (d *decoder) readProp(vr *tlv.Reader, pd *PropDef, parent *tlv.Reader) (p P
 		p.Pairs, err = d.readChecks(vr)
 	case KIcon:
 		p.Dyn, p.Text, err = readIcon(vr, pd)
+	case KImage:
+		p.Image, err = readImage(vr)
 	case KTabs:
 		p.Pairs, err = d.readPairs(vr, 1, MaxTabs, func(r *tlv.Reader) (string, error) {
 			id := r.Str(MaxID)
@@ -828,6 +838,27 @@ func readIcon(vr *tlv.Reader, pd *PropDef) (Dyn, string, error) {
 		}
 		return Dyn{}, "", unknown("the icon form %d", form)
 	}
+}
+
+// readImage reads an Image's picture: its type's place in imageTypes, a
+// u8, then its bytes, at most MaxImageBytes, held to their type's header
+// (checkImage), as the JSON checks hold them. A type that this build does
+// not know is a later release's (ErrUnknown): url is critical, so the
+// component is refused.
+func readImage(vr *tlv.Reader) (*Image, error) {
+	t := vr.Byte()
+	b := vr.Bytes(MaxImageBytes)
+	if err := vr.Err(); err != nil {
+		return nil, err
+	}
+	if int(t) >= len(imageTypes) {
+		return nil, unknown("the picture type %d", t)
+	}
+	img, err := checkImage(imageTypes[t], bytes.Clone(b))
+	if err != nil {
+		return nil, malformed("%v", err)
+	}
+	return img, nil
 }
 
 // readTypedDyn reads a dynamic value of the kind k, whose literal must

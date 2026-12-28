@@ -32,13 +32,15 @@ func TestMeasureTheModelFactor(t *testing.T) {
 		{"objects of one null member", func(n int) *Surface { return padTo(t, n, ObjectOf(M("k", NullValue()))) }},
 		{"512 Text components", func(n int) *Surface { return texts(t) }},
 		{"two longText values", func(n int) *Surface { return longTexts(t, n) }},
+		{"four pictures and five strings", func(n int) *Surface { return pictures(t, n) }},
 		// Normal surfaces: the hosts list of the schema test data as it is,
 		// and with 40 rows, the size of S14's list (S14 §4.4).
 		{"hosts list, 2 rows", func(n int) *Surface { return hostsList(t, 2) }},
 		{"hosts list, 40 rows", func(n int) *Surface { return hostsList(t, 40) }},
 	} {
 		s := c.make(MaxSurface)
-		size := s.Size()
+		// The TLV form: Size, and the pictures, which Size leaves out.
+		size := s.Size() + s.ImageSize()
 		diff := encodeRecords(createRecord(s))
 		const copies = 200
 		kept := make([]*Surfaces, copies)
@@ -54,7 +56,7 @@ func TestMeasureTheModelFactor(t *testing.T) {
 		runtime.GC()
 		runtime.ReadMemStats(&after)
 		f := float64(after.HeapAlloc-before.HeapAlloc) / float64(copies*size)
-		t.Logf("%-28s a create record body of %5d bytes; the model is %.1f times as large", c.name, size, f)
+		t.Logf("%-30s a create record body of %5d bytes; the model is %.1f times as large", c.name, size, f)
 		runtime.KeepAlive(kept)
 	}
 }
@@ -141,6 +143,23 @@ func texts(t *testing.T) *Surface {
 	if err := s.checkTree(); err != nil {
 		t.Fatal(err)
 	}
+	return s
+}
+
+// pictures is a surface of MaxImages pictures of MaxSurfaceImageBytes
+// together, with a data model of five strings that makes its Size n.
+func pictures(t *testing.T, n int) *Surface {
+	t.Helper()
+	var ids, comps []string
+	for i := range MaxImages {
+		id := string(rune('a' + i))
+		ids = append(ids, id)
+		b := picture(t, "image/png", 1, 1, MaxSurfaceImageBytes/MaxImages)
+		b[len(b)-1] = byte(i)
+		comps = append(comps, imageOf(id, dataURL("image/png", b)))
+	}
+	s := filled(t, surfaceOf(t, 1, dataLine(`{}`, append([]string{column("root", ids...)}, comps...)...)), n, 'p')
+	s.Hops = testHops
 	return s
 }
 

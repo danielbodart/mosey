@@ -12,13 +12,15 @@ import (
 
 // The session socket's lines (ui.md §5.2, §15).
 const (
-	// MaxUILine bounds one line, its LF included [choice, ui.md §15:
+	// MaxUILine bounds one line, its LF included [derived, ui.md §15:
 	// compact JSON with no needless escape takes at most about 6 bytes
 	// for one TLV byte, so a surface of MaxSurface is at most about
-	// 98,304 bytes of JSON, plus the envelope, rounded up to a power of
-	// two]. It follows MaxSurface. A bound open to discussion, not a
-	// hard limit (ui.md §15).
-	MaxUILine = 131072
+	// 98,304 bytes of JSON; its pictures, MaxSurfaceImageBytes as
+	// base64 in data: URLs, add 87,384 bytes and 23 for each prefix;
+	// with the envelope, that is rounded up to a power of two]. It
+	// follows MaxSurface and the bounds of the pictures. A bound open to
+	// discussion, not a hard limit (ui.md §15).
+	MaxUILine = 262144
 	// Version is A2UI's version, which every line carries (S13,
 	// jump.md §11.2).
 	Version = "1.0"

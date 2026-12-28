@@ -32,7 +32,7 @@ func TestTheCatalogDocumentIsTheGoTable(t *testing.T) {
 // The codes of ui.md §7, which the TLV carries: they never change.
 func TestTheCatalogHasTheCodesOfTheSpec(t *testing.T) {
 	want := map[string]uint8{"Column": 1, "Row": 2, "Text": 3, "Button": 4, "List": 5, "Terminal": 6, "Surfaces": 7, "TextField": 8,
-		"Icon": 10, "Card": 11, "Divider": 14}
+		"Image": 9, "Icon": 10, "Card": 11, "Divider": 14}
 	if len(Catalog) != len(want) {
 		t.Fatalf("the catalog has %d components, ui.md §7 has %d", len(Catalog), len(want))
 	}
@@ -78,7 +78,7 @@ func TestEachComponentsCriticalPropertiesComeFirstInIndexOrder(t *testing.T) {
 // Every property kind has a JSON Schema, so catalog.json can describe a
 // component that uses it (ui.md §7).
 func TestEveryPropertyKindHasASchema(t *testing.T) {
-	for k := KString; k <= KIcon; k++ {
+	for k := KString; k <= KImage; k++ {
 		if s := propSchema(PropDef{Kind: k, Enum: []string{"a"}}); len(s) == 0 {
 			t.Errorf("kind %d: an empty schema", k)
 		}

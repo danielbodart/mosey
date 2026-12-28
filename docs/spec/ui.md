@@ -780,6 +780,7 @@ the prop's `len` exactly:
 | options (`KOptions`) | a count of at most `MaxOptions`, then a record for each option: its label in the form of a string's prop above, its value as a str, then a tail |
 | tabs (`KTabs`) | a count of 1 to `MaxTabs`, then a record for each tab: its title in the form of a string's prop above, its child's component id as a str, then a tail |
 | checks (`KChecks`, A2UI's `@checks`) | a count of at most `MaxChecks`, then a record for each check: its condition in the form of a string's prop above, a binding or a call only, its message as a str (0 bytes for none), then a tail |
+| a picture (`KImage`, an `Image`'s `url`) | u8 type, its place from 0 in (`image/png`, `image/jpeg`), then the bytes, at most `MaxImageBytes`. They hold the rules of §7: a type that the receiver does not know refuses the component; bytes whose header is not of their type, or over a bound, are malformed |
 | an icon (`KIcon`, an `Icon`'s `name`) | u8 form, then: 0 a name, its place in `a2ui.IconNames` from 0 as a uvarint; 1 a binding to a name, a path str as for a string's prop; 2 an `svgPath`, in the form of a string's prop above. A literal `svgPath` holds the rules of §7 |
 
 - No component of catalog v1 has the kinds from `KLitNumber` to `KChecks` yet. The
@@ -873,10 +874,24 @@ need.
 ### 4.3 The size of one surface (G20 item 3)
 
 `MaxSurface` = 16,384 bytes: the most that one surface's create record
-body may be, without its write counts (§4.1) [G20 (3)]. Proto refuses a
+body may be, without its write counts (§4.1) and without the bytes of
+its pictures [G20 (3)]. Proto refuses a
 message that would make a surface's create record longer (§5.3). The
-write counts add at most 1,621 bytes (§15). The whole create record,
-with its kind and length, is then at most 18,009 bytes [derived].
+write counts add at most 1,621 bytes (§15). The pictures of its
+`Image`s add at most `MaxSurfaceImageBytes` = 65,536 bytes (§7, §15).
+The whole create record,
+with its kind and length, is then at most 18,009 bytes without
+pictures, and 83,545 bytes with them [derived].
+
+- **Pictures.** `Size()` leaves out the bytes of each picture, and only
+  them: the type and the lengths in front still count. `ImageSize()`
+  is the bytes of the pictures, and `MaxSurfaceImageBytes` bounds it
+  [D: Dan, 2026-12-26, B2 and §3.5 of
+  `docs/plans/base-catalog-and-themes.md`]. So a surface with pictures
+  can take more than one burst. The UI channel is not the terminal's
+  channel (G20 (i)), and the diff still applies whole, so the client
+  never shows half a surface. Only the aim of one burst is relaxed, and
+  only for a surface with pictures.
 
 - **Why this value.** One surface fits in one SSP burst. One burst
   holds `Burst` × `Chunk` − `InstructionHeaderMax` = 18,235 bytes with
@@ -918,6 +933,31 @@ TestASurfaceAtTheLimitGoesInOneBurst -v ./internal/ui/a2ui`]:
   versions grow in a session. So `MaxSurface` leaves at least 1,846
   bytes free [derived]. The longest write counts, 1,621 bytes, take
   them (§15).
+
+A surface with pictures [M: 2026-12-28, `go test -run
+TestASurfaceWithPicturesArrivesWhole -v ./internal/ui/a2ui`]: four
+pictures of 16,384 bytes of random data each, which DEFLATE cannot make
+smaller, and a `Column`:
+
+| profile | fragments | the client held it after the change |
+|---|---|---|
+| `lan` | 58 | 68 ms |
+| `hotel-wifi` | 58 | 603 ms |
+| `train` | 58 | 1.43 s |
+| `hsr` | 58 | 410 ms |
+| `lte-driving` | 58 | 101 ms |
+| `train-1mbit` | 58 | 2.28 s |
+| `train-256k` | 58 | 116 s |
+
+On `train-256k`, by the count of pictures: one, 15 fragments, 0.57 s;
+two, 29 fragments, 1.49 s; three, 44 fragments, 51.8 s; four, 116 s.
+`docs/plans/base-catalog-and-themes.md` §3.5 expected about 2 s for
+64 KiB at 256 kbit/s. Over about 32 KiB, the instruction is larger than
+the profile's drop-tail queue of 32 KiB (§3.9). SSP sends all its
+fragments at once, the queue drops some at each send, and SSP sends the
+whole instruction again. The result is recorded, not changed: SSP has
+no pacer until there is real train data (S14). The same queue carries
+the terminal's datagrams.
 
 A program pages large data, as a native list view does [G20 (3)]. It
 sends the rows that show, and it changes them when the user scrolls.
@@ -1013,9 +1053,9 @@ it. From slice B, where the two differ, this section wins.
 ### 5.2 The lines in
 
 Each line is one JSON object, then LF [RFC 8259]. A line is at most
-`MaxUILine` = 131,072 bytes (§15). The value follows from the size of a
-surface (`MaxSurface`, §4.3). If that size changes, `MaxUILine`
-changes with it. It is a bound open to discussion, not a
+`MaxUILine` = 262,144 bytes (§15). The value follows from the size of a
+surface (`MaxSurface`, §4.3) and the bounds of its pictures (§7). If
+they change, `MaxUILine` changes with them. It is a bound open to discussion, not a
 hard limit (§15). The envelope is the one of
 `jump.md` §11.2: `version` is `"1.0"`, and exactly one other member,
 whose name is the type.
@@ -1081,15 +1121,18 @@ proto checks each line in full before it changes anything:
    A string of the data model over `MaxString` bytes is only at the
    path of a `longText` field (§7). Step 2 takes a string of up to
    `MaxLongText` bytes only in `createSurface.dataModel` and in
-   `updateDataModel.value`.
+   `updateDataModel.value`. It takes a string of up to `MaxDataURL`
+   bytes only as the `url` of a component in `components`: only an
+   `Image` has one, and step 3 holds it to the rules of a picture (§7).
    A surface with no components is valid, because A2UI lets an owner
    send them later [A2UI]. It draws nothing until then. A surface with
    any component has a `root`. The tree checks apply to the surface
    that results from the message, so each message leaves a whole tree.
 4. The limits of §15 on the connection and the session.
 5. The result: proto applies the message to a copy of the surface and
-   encodes its create record. If the record is longer than
-   `MaxSurface`, the message is refused.
+   encodes its create record. If the record, without its pictures, is
+   longer than `MaxSurface`, the message is refused. The pictures are
+   held to `MaxImages` and `MaxSurfaceImageBytes` (§15).
 
 Then proto commits the change and calls `Set` on the server's UI
 endpoint.
@@ -1425,6 +1468,7 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
 | 6 | `Terminal` | weight | the local layout only |
 | 7 | `Surfaces` | **group** (`""` is the default place), frame (`bar`, `line`), weight | the local layout only |
 | 8 | `TextField` | **label**, **value**, variant (`shortText`, `obscured`), weight | the passphrase question (§7.5); remote programs (§5.6) |
+| 9 | `Image` | **url** (a `data:` URL only), description, fit (`fill`, `contain`, `cover`, `none`, `scaleDown`), variant (`mediumFeature`, `icon`, `avatar`, `smallFeature`, `largeFeature`, `header`), weight | remote programs |
 | 10 | `Icon` | **name** (a name, `{"svgPath": ...}` or a binding), weight | remote programs |
 | 11 | `Card` | **child**, weight | remote programs |
 | 14 | `Divider` | axis (`horizontal`, `vertical`), weight | remote programs |
@@ -1434,6 +1478,42 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
 - The TLV index of a property is its place in its row of the table,
   from 1. The critical properties come first, so the indexes go up in
   each section (§4.2).
+- **An `Image`** draws one picture [A2UI basic catalog, `Image`; D: Dan,
+  2026-12-26, B2 in `docs/plans/base-catalog-and-themes.md`]. Its `url`
+  is a literal `data:` URL of a PNG or a JPEG picture [RFC 2397]:
+  exactly `data:image/png;base64,` or `data:image/jpeg;base64,`, then
+  the bytes in base64 with its standard alphabet and padding, and no
+  white space [RFC 4648 §4]. moseygui fetches nothing: a fetch would let
+  a remote program make the local machine connect to any host. An owner
+  that wants a picture from the web fetches it and sends the bytes.
+  - The checks refuse a binding, a call, and every other URL, with an
+    error for the owner. A binding cannot hold a picture: a string of
+    the data model is at most `MaxString`. A2UI's guide draws nothing
+    for a URL that it does not allow; mosey refuses it, so that the
+    owner learns of it.
+  - A picture is at most `MaxImageBytes`, and its header must be the
+    header of its type: only that type's decoder reads it. The checks
+    read its width and height from the header (Go's
+    `image.DecodeConfig`), and hold them to `MaxImagePixels`. They
+    decode no pixel. A surface holds at most `MaxImages` pictures, of
+    at most `MaxSurfaceImageBytes` together (§15). One picture in two
+    `Image`s counts twice.
+  - On the wire the picture goes as its type's place in a list (0 PNG,
+    1 JPEG) and its bytes (§4.2). A type that the receiver does not
+    know refuses the component: `url` is critical.
+  - The pixels are decoded only where they are drawn, in moseygui
+    (`internal/gui/images`), with the header read first again. A
+    picture whose pixels do not decode draws nothing, and its box
+    stays. moseygui keeps at most 16 decoded pictures of 16 Mpx in all
+    for each window, the most recently drawn (§15).
+  - `fit` is CSS's `object-fit` [A2UI]. `fill` stretches the picture to
+    its box, `contain` fits it inside, `cover` covers the box, `none`
+    draws one pixel for each dp, and `scaleDown` is the smaller of
+    `none` and `contain`. All but `fill` keep the aspect and centre the
+    picture. A `header` with no `fit` covers its box, as A2UI's guide
+    draws a header. Nothing draws outside the box.
+  - `description` is the text that a screen reader says. An `Image`
+    takes no input. It is not a stop (§12).
 - **An `Icon`** draws one icon in the colour of the text round it [A2UI
   basic catalog, `Icon`; D: Dan, 2026-12-26, B11 in
   `docs/plans/base-catalog-and-themes.md`]. Its `name` is one of A2UI
@@ -1939,6 +2019,7 @@ variant `primary` uses the button's primary tokens. The map:
 | `Button` `default` and `primary` | the space round the label `control.padding.button.x` and `.y`; under the pointer, the fill goes `state.button.hover` toward white |
 | `Button` `borderless` | a row: no fill, text `color.on-surface`, least height `size.row`, corner `radius.row`, the space round the label `control.padding.row.x` and `.y`; selected, `color.focus` at `state.selected.alpha`; under the pointer, at `state.hover.alpha` |
 | `TextField` | edge `color.outline`, corner `radius.button`, the space round the text `control.padding.field.x` and `.y`; the eye is a square of `typography.line-height` times the text size, with the icon `visibility` while the text is hidden and `visibilityOff` while it shows, in the caption's colour |
+| `Image` | a box of the variant: a square of `image.icon.size`, `image.avatar.size` (a circle), `image.small.size` or `image.medium.size` (`mediumFeature`); `largeFeature` the width of its place at the picture's aspect, at most `image.large.height` tall; `header` the width of its place and `image.header.height`. In a place with no bound on its width, as a horizontal `List`, the last two take the picture's width at their height. In a larger place the box stays, at the top left. `spacing.pad` round it |
 | `Icon` | a square of `icon.size`; a name from the set `icon.set`; the colour of a `Text` `body` there, so in a `Button` that button's text colour; `spacing.pad` round it |
 | `Card` | `card.shape` `filled`: a fill of `color.surface-container-high`; `outlined`: an edge of `border.edge` in `color.outline-variant` and no fill; the corner `radius.card`; the space round its child `card.padding.x` and `.y`. A fill goes over what is under the card, so a card in a card stays distinct. No shadow in v1 |
 | `Divider` | a line of `divider.thickness` in `color.outline-variant`, as long as its place; `spacing.pad` round it |
@@ -2967,7 +3048,7 @@ values that it cites.
 | `MaxOriginSurfaces` | 16 for one origin; all origins together at most 32 | proto | [choice] §5.1 |
 | `MaxUIRecords` | 1,216 in one UI diff | ui, client | [derived] §4.2: 19 × `MaxSurfaces` |
 | `MaxWrites` | 6 write counts in a surface | proto, ui, client | [derived: the most whose longest form fits in the 1,846 B that `MaxSurface` leaves free in one burst (§4.3). The longest form of 6 is 1,621 B: a count of 1 B, then 6 records of 2 B of record length, 2 B of path length, 256 B of path and 10 B of number. 7 take 1,891 B] §4.1 |
-| `MaxUIDiff` | 1,155,072 B | client | [derived: at most 64 surfaces in `to`, each at most one create record of 18,009 B (kind 1, len 3, body `MaxSurface` and 1,621 B of write counts), since a surface change is never longer (§4.4): 1,152,576 B; at most 64 deletes of at most 12 B (kind 1, len 1, seq at most 10): 768 B; the count, 2 B. The sum is 1,153,346 B, rounded up to 1 MiB + 104 KiB] |
+| `MaxUIDiff` | 5,349,376 B (1,155,072 B before the pictures) | client | [derived: at most 64 surfaces in `to`, each at most one create record of 83,545 B (kind 1, len 3, body `MaxSurface`, 1,621 B of write counts and `MaxSurfaceImageBytes` of pictures), since a surface change is never longer (§4.4): 5,346,880 B; at most 64 deletes of at most 12 B (kind 1, len 1, seq at most 10): 768 B; the count, 2 B. The sum is 5,347,650 B, rounded up to 5 MiB + 104 KiB. `TestADiffWithEverySurfaceAtItsPictureMaximumApplies` makes a diff of 5,243,970 B] |
 | `MaxID` | 64 B: a surface or component id | ui | [choice: S13] |
 | `MaxString` | 4096 B | ui | [choice: S13] |
 | `MaxLongText` | 8192 B: the value of a `longText` field, in a data model, an action's context and an edit | ui | [D: Dan, 2026-12-27, B13 in `docs/plans/base-catalog-and-themes.md`] §4.2, §6, §7 |
@@ -2991,7 +3072,13 @@ values that it cites.
 | `MaxHops` | 8 | ui | [choice: G21 allows one jump host; 8 leaves room for claims] |
 | `MaxHopName` | 255 B | ui | [derived: the largest host name that `server.md` §2.11 allows] §8 |
 | `MaxUIConns` | 32 | proto | [choice] §5.1. A bound open to discussion, not a hard limit; origins have at most half |
-| `MaxUILine` | 131,072 B | uisock | [choice: compact JSON with no needless escape takes at most about 6 bytes for one TLV byte (`false,` in an array), so a `MaxSurface` surface is at most about 98,304 B of JSON, plus the envelope; then rounded up to a power of two. JSON with white space or needless escapes can be longer, and is then a framing error (§5.3)]. It follows `MaxSurface`: if the size of a surface changes, it changes too. A bound open to discussion, not a hard limit |
+| `MaxUILine` | 262,144 B (131,072 B before the pictures) | uisock | [derived: compact JSON with no needless escape takes at most about 6 bytes for one TLV byte (`false,` in an array), so a `MaxSurface` surface is at most about 98,304 B of JSON; its pictures, `MaxSurfaceImageBytes` as base64, add 87,384 B, and 23 B for the prefix of each of `MaxImages` URLs; with the envelope, 185,780 B and more, rounded up to a power of two. JSON with white space or needless escapes can be longer, and is then a framing error (§5.3)]. It follows `MaxSurface` and the bounds of the pictures: if they change, it changes too. A bound open to discussion, not a hard limit |
+| `MaxImageBytes` | 49,152 B: one picture, decoded from its base64 | ui | [choice: B2 and §7 of `docs/plans/base-catalog-and-themes.md`] §7 |
+| `MaxSurfaceImageBytes` | 65,536 B: the pictures of one surface together (`ImageSize`), which `Size` leaves out | ui | [choice: as `MaxImageBytes`] §4.3, §7 |
+| `MaxImages` | 4 pictures in one surface | ui | [choice: as `MaxImageBytes`] §7 |
+| `MaxImagePixels` | 1,048,576: the width times the height of one picture, from its header | ui, client | [choice: as `MaxImageBytes`; 4 MiB as RGBA] §7 |
+| `MaxDataURL` | 65,559 B: the longest `url` of a component in a line | ui | [derived: the prefix `data:image/jpeg;base64,`, 23 B, and the base64 of `MaxImageBytes`, 65,536 B] §5.3, §7 |
+| the decoded pictures of a window | at most 16 pictures and 16 Mpx in all (`images.MaxCached`, `images.MaxCachedPixels`): 64 MiB as RGBA | moseygui | [choice: §4.1 of `docs/plans/base-catalog-and-themes.md`] §7 |
 | `MaxHandupLine` | 8192 B | handup | [derived] `jump.md` §11.2 |
 | `MaxOutQueue` | 262,144 B for one connection | proto | [choice: it holds the largest action line with `sendDataModel`, about 6 × (`MaxSurface` + `MaxKeyEvent`) + 2 × `MaxKeyEvent` = 229,376 B (§5.4)]. A bound open to discussion, not a hard limit |
 | action event | at most `MaxKeyEvent` = 16,384 B | ui | [D: Dan, 2026-12-26, B13 in `docs/plans/base-catalog-and-themes.md`] `ssp.md` §10.1, §6 |
@@ -3018,12 +3105,15 @@ values that it cites.
 proto's memory for the UI is bounded by these [derived]:
 
 - 32 connections with a line buffer of `MaxUILine` and a queue of
-  `MaxOutQueue` each: 12 MiB.
+  `MaxOutQueue` each: 16 MiB.
 - The surfaces. SSP keeps at most 17 versions (`ssp.md` §11), and proto
   keeps its own store. With copy on write they usually share their
   surfaces. In the worst case each of the 18 holds other surfaces, each
-  at most `MaxUIDiff` in TLV form. Without the write counts that is
-  18 MiB.
+  at most `MaxUIDiff` in TLV form. Without the write counts and the
+  pictures that is 18 MiB.
+- The pictures add at most 64 × `MaxSurfaceImageBytes` to each
+  version: 72 MiB over the 18. Their Go form is their bytes, so F is
+  1.0 for them (the table below).
 - The write counts add at most 64 × 1,621 B to each version: 1.8 MiB
   over the 18 [derived]. Their Go form is at most about 17 times larger
   [derived: a path of 256 empty tokens is 256 string headers of
@@ -3035,13 +3125,16 @@ proto's memory for the UI is bounded by these [derived]:
   of each surface; the rows of components measured again on 2026-12-27,
   after the property kinds and the calls of `docs/plans/base-catalog-and-themes.md` §3.2 and §3.4;
   all rows measured again on 2026-12-27 after `MaxLongText`, with no
-  change, and the row of two `longText` values added]:
+  change, and the row of two `longText` values added; all rows measured
+  again on 2026-12-28 after the pictures, with no change, and the row
+  of pictures added]:
 
   | surface (a create record body of at most `MaxSurface`) | F |
   |---|---|
   | five long strings | 1.1 |
   | 512 `Text` components | 19.8 |
   | two `longText` fields, one value of `MaxLongText` and one of the rest | 1.2 |
+  | `MaxImages` pictures of `MaxSurfaceImageBytes`, and five strings (a body of 81,920 B with the pictures) [M: 2026-12-28] | 1.0 |
   | objects of one null member, in arrays | 35.5 |
   | small ints in arrays | 40.1 |
   | nulls in arrays | 80.1 |
@@ -3051,8 +3144,9 @@ proto's memory for the UI is bounded by these [derived]:
   The worst case is a value of one byte on the wire, a null, that is a
   `tlv.Value` of 80 bytes in memory.
 
-The total is at most 12 MiB + 18 MiB × F + 30 MiB: about 1.4 GiB with
-F = 80.1 [derived]. The client holds the same surfaces, and the same bound holds
+The total is at most 16 MiB + 18 MiB × F + 30 MiB + 72 MiB: about
+1.5 GiB with F = 80.1 [derived; 1.4 GiB before the pictures]. moseygui
+also keeps the decoded pictures of each window: at most 64 MiB. The client holds the same surfaces, and the same bound holds
 for it. This keeps `server.md` §6.3's rule that proto holds no
 unbounded structure that an attacker controls. The bound is large, and
 it is accepted [D: Dan, 2026-12-12]: it is the worst case of a hostile

@@ -10,6 +10,7 @@ import (
 	"gioui.org/font"
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/op/paint"
 	"gioui.org/widget"
 
 	"github.com/danielbodart/mosey/internal/app"
@@ -19,6 +20,7 @@ import (
 	"github.com/danielbodart/mosey/internal/gui/frame"
 	"github.com/danielbodart/mosey/internal/gui/guienv"
 	"github.com/danielbodart/mosey/internal/gui/hosts"
+	"github.com/danielbodart/mosey/internal/gui/images"
 	uilayout "github.com/danielbodart/mosey/internal/gui/layout"
 	"github.com/danielbodart/mosey/internal/gui/passphrase"
 	"github.com/danielbodart/mosey/internal/gui/theme"
@@ -134,6 +136,9 @@ type uiWidgets struct {
 	// this frame drew; the others go at the end of the frame.
 	trees    map[*a2ui.Surface]*uiview.Node
 	builtNow map[*a2ui.Surface]bool
+	// pictures is each Image's picture as Gio draws it, decoded once
+	// (picture.go). Its own bounds hold it, so it needs no sweep.
+	pictures images.Cache[paint.ImageOp]
 	// drawn is each shown surface as the last frame drew it, by seq, and
 	// what tree logged of its bindings. A key resolves its action from
 	// it, so from the data that the user sees (routeKey). It is keyed by
