@@ -272,6 +272,11 @@ func checkStops(t *testing.T, root *Node, ui UIState) {
 						t.Fatalf("%q chooses the option %d of a %s", k, st.Sel.Item, st.Choose.Type)
 					}
 				}
+				if st.Sel.Item == FilterItem && st.Sel != cur {
+					if pi, ri, ok := Find(parts, st.Sel); !ok || !parts[pi].Rows[ri].Node.Filterable {
+						t.Fatalf("%q puts the selection in the filter of a node that has none", k)
+					}
+				}
 				if st.Taken && st.Sel.Set && !keys[st.Sel.Key] {
 					t.Fatalf("%q selects %x, which is not in parts", k, st.Sel.Key)
 				}

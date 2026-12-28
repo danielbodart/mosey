@@ -703,9 +703,18 @@ func (p pane) click(x, y float64, button string) (bool, *placedAt, error) {
 }
 
 // scroll turns the wheel steps notches at (x, y): a List of a surface
-// scrolls a row for each notch [D: Claude]. It gives the terminal under
+// scrolls a row for each notch [D: Claude], and the options of a
+// ChoicePicker an option for each notch. It gives the terminal under
 // the point when no surface is there.
 func (p pane) scroll(x, y float64, steps int) *placedAt {
+	// A ChoicePicker's options scroll an option for each notch, before
+	// the List that holds the picker, as the wheel scrolls the innermost
+	// place that scrolls.
+	for _, at := range p.d.lastPlaced {
+		if at.kind == placedPicker && rectOf(at.rect.Add(image.Pt(0, p.top))).Contains(x, y) && p.d.scrollChoices(at.key, steps) {
+			return nil
+		}
+	}
 	h := p.hitAt(x, y)
 	if h.list != nil {
 		if l, ok := p.d.lists[h.list.key]; ok {

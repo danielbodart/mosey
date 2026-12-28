@@ -128,8 +128,11 @@ type uiWidgets struct {
 	// no one (§4.1 of docs/plans/base-catalog-and-themes.md).
 	filters      map[nodeKey]string
 	choiceClicks map[choiceKey]*widget.Clickable
-	revealed     map[nodeKey]bool
-	eyes         map[nodeKey]*widget.Clickable
+	// choiceScrolls is the scroll of each ChoicePicker's options
+	// (controls.go).
+	choiceScrolls map[nodeKey]*choiceScroll
+	revealed      map[nodeKey]bool
+	eyes          map[nodeKey]*widget.Clickable
 	// tags is each surface's press tag: the surface takes the presses in
 	// all of its area, for the focus (render.go).
 	// tagged marks those this frame drew.
@@ -180,25 +183,26 @@ type uiWidgets struct {
 
 func newUIWidgets() uiWidgets {
 	return uiWidgets{
-		clicks:       map[nodeKey]*widget.Clickable{},
-		slides:       map[nodeKey]*slideState{},
-		filters:      map[nodeKey]string{},
-		choiceClicks: map[choiceKey]*widget.Clickable{},
-		trackWidth:   map[nodeKey]int{},
-		lists:        map[nodeKey]*widget.List{},
-		edits:        map[uint64]*surfaceEdits{},
-		revealed:     map[nodeKey]bool{},
-		eyes:         map[nodeKey]*widget.Clickable{},
-		used:         map[nodeKey]bool{},
-		tags:         map[uint64]*int{},
-		tagged:       map[uint64]bool{},
-		buttons:      map[nodeKey]string{},
-		trees:        map[*a2ui.Surface]*uiview.Node{},
-		builtNow:     map[*a2ui.Surface]bool{},
-		drawn:        map[uint64]drawnSurface{},
-		drawnNow:     map[uint64]bool{},
-		sel:          map[uint64]uiview.Selection{},
-		selMoved:     map[uint64]bool{},
+		clicks:        map[nodeKey]*widget.Clickable{},
+		slides:        map[nodeKey]*slideState{},
+		filters:       map[nodeKey]string{},
+		choiceClicks:  map[choiceKey]*widget.Clickable{},
+		choiceScrolls: map[nodeKey]*choiceScroll{},
+		trackWidth:    map[nodeKey]int{},
+		lists:         map[nodeKey]*widget.List{},
+		edits:         map[uint64]*surfaceEdits{},
+		revealed:      map[nodeKey]bool{},
+		eyes:          map[nodeKey]*widget.Clickable{},
+		used:          map[nodeKey]bool{},
+		tags:          map[uint64]*int{},
+		tagged:        map[uint64]bool{},
+		buttons:       map[nodeKey]string{},
+		trees:         map[*a2ui.Surface]*uiview.Node{},
+		builtNow:      map[*a2ui.Surface]bool{},
+		drawn:         map[uint64]drawnSurface{},
+		drawnNow:      map[uint64]bool{},
+		sel:           map[uint64]uiview.Selection{},
+		selMoved:      map[uint64]bool{},
 	}
 }
 
@@ -346,6 +350,7 @@ func (d *uiWidgets) endFrame(gtx layout.Context, placed []placedAt, window strin
 	dropUnused(d.slides, d.used)
 	dropUnused(d.trackWidth, d.used)
 	dropUnused(d.filters, d.used)
+	dropUnused(d.choiceScrolls, d.used)
 	for k := range d.choiceClicks {
 		if !d.used[k.node] {
 			delete(d.choiceClicks, k)

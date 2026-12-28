@@ -203,8 +203,10 @@ What each act does:
 - `click`: a press and a release at X, Y, on what the last frame drew
   there. On a `Slider`'s track it moves the thumb to X. On an option of
   a `ChoicePicker` it chooses the option. On a picker's filter field it
-  selects the picker. In the terminal it is also a move first, as a pointer gives.
-- `scroll`: in a list, it scrolls one row for each notch. In the
+  puts the selection in the filter. In the terminal it is also a move first, as a pointer gives.
+- `scroll`: in a list, it scrolls one row for each notch. On a
+  `ChoicePicker` whose options scroll, it scrolls them one option for
+  each notch. In the
   terminal, it is a wheel event of STEPS notches.
 - `buttons`: sets the window buttons, as the settings portal does.
 
@@ -288,7 +290,7 @@ A component has:
   has none.
 - `choices`: a `ChoicePicker`'s options, each with `label`, `value`,
   `chosen` and its `rect` when it showed: an option that the filter
-  hides has none. `filter` is the text of its filter, `variant` its
+  hides, or that its picker scrolled out of view, has none. `filter` is the text of its filter, `variant` its
   variant and `style` its `displayStyle`.
 - `text`: a Text's or a Button's text, or a field's, a `CheckBox`'s, a
   `Slider`'s or a `ChoicePicker`'s label. A Text's is

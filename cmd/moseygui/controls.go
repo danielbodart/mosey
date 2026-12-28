@@ -387,8 +387,11 @@ func (r *renderer) choicePicker(gtx layout.Context, seq uint64, n *uiview.Node) 
 	d.used[k] = true
 	filter := d.filters[k]
 	selected := seq != 0 && d.selected(seq, n.Key)
+	// The ring is round the filter while the keys type into it, else
+	// round the option that they act on.
+	inFilter := selected && n.Filterable && d.sel[seq].Item == uiview.FilterItem
 	cursor := -1
-	if selected {
+	if selected && !inFilter {
 		cursor = uiview.ChoiceCursor(n, d.sel[seq].Item, filter)
 	}
 	th := r.f.th
@@ -405,27 +408,143 @@ func (r *renderer) choicePicker(gtx layout.Context, seq uint64, n *uiview.Node) 
 		if n.Filterable {
 			fs := len(r.placed)
 			t := op.Offset(image.Pt(0, y)).Push(gtx.Ops)
-			fd := r.filterField(gtx, seq, n, filter, selected)
+			fd := r.filterField(gtx, seq, n, filter, inFilter)
 			t.Pop()
 			r.moved(fs, image.Pt(0, y))
 			y += fd.Size.Y + gap
 		}
-		start := len(r.placed)
-		t := op.Offset(image.Pt(0, y)).Push(gtx.Ops)
-		var od layout.Dimensions
-		if n.Style == "chips" {
-			od = r.choiceChips(gtx, seq, n, filter, cursor)
-		} else {
-			od = r.choiceRows(gtx, seq, n, filter, cursor)
-		}
-		t.Pop()
-		r.moved(start, image.Pt(0, y))
-		size := gtx.Constraints.Constrain(image.Pt(width, y+od.Size.Y))
+		view := r.choiceOptions(gtx, seq, n, filter, cursor, y)
+		size := gtx.Constraints.Constrain(image.Pt(width, y+view))
 		if seq != 0 {
 			r.placed = append(r.placed, placedAt{kind: placedPicker, key: k, source: n.ID, rect: image.Rectangle{Max: size}})
 		}
 		return layout.Dimensions{Size: size}
 	})
+}
+
+// choiceScroll is the scroll of a ChoicePicker's options, when they are
+// taller than the room that its place gives: off is how far down the
+// options show, in pixels. cursor and filter are the option that the
+// keys acted on and the filter in the last frame, so that the options
+// scroll to the option only when it changes, as a List scrolls to its
+// selection only when a key moved it (selection.go). step is the height
+// of an option, the driver's wheel notch.
+type choiceScroll struct {
+	scroll gesture.Scroll
+	off    int
+	cursor int
+	filter string
+	step   int
+}
+
+// choiceScrollOf is the scroll of the ChoicePicker k, made at its first
+// frame.
+func (d *uiWidgets) choiceScrollOf(k nodeKey) *choiceScroll {
+	d.used[k] = true
+	sc, ok := d.choiceScrolls[k]
+	if !ok {
+		sc = &choiceScroll{cursor: -1}
+		d.choiceScrolls[k] = sc
+	}
+	return sc
+}
+
+// choiceOptions draws the options of the ChoicePicker n at y in its
+// place, as rows or as chips, and says how high they show. When they are
+// taller than the room below y, they show in that room and scroll: with
+// the wheel, and to the option that the keys act on (cursor) when it
+// changes, so that the focused option stays in view. A picker can hold
+// MaxOptions options, far more than a window shows (§7 of
+// docs/plans/base-catalog-and-themes.md). An option that is out of view
+// places nothing, so neither a click nor the driver reaches it, as a row
+// that a List scrolled away.
+func (r *renderer) choiceOptions(gtx layout.Context, seq uint64, n *uiview.Node, filter string, cursor, y int) int {
+	k := nodeKey{seq, n.Key}
+	sc := r.wd.choiceScrollOf(k)
+	width := gtx.Constraints.Max.X
+	room := max(gtx.Constraints.Max.Y-y, 0)
+	og := gtx
+	og.Constraints.Max.Y = unbounded
+	start := len(r.placed)
+	m := op.Record(gtx.Ops)
+	var od layout.Dimensions
+	if n.Style == "chips" {
+		od = r.choiceChips(og, seq, n, filter, cursor)
+	} else {
+		od = r.choiceRows(og, seq, n, filter, cursor)
+	}
+	call := m.Stop()
+	total := od.Size.Y
+	moved := cursor != sc.cursor || filter != sc.filter
+	sc.cursor, sc.filter = cursor, filter
+	sc.step = 0
+	for _, at := range r.placed[start:] {
+		if at.kind == placedChoice {
+			sc.step = at.rect.Dy()
+			break
+		}
+	}
+	if total <= room {
+		sc.off = 0
+		t := op.Offset(image.Pt(0, y)).Push(gtx.Ops)
+		call.Add(gtx.Ops)
+		t.Pop()
+		r.moved(start, image.Pt(0, y))
+		return total
+	}
+	// The focus ring draws outside its option (selectionRing), so the
+	// options that scroll have room for it above the first and below
+	// the last, and the scroll to an option keeps its ring in view.
+	pad := 3 * gtx.Dp(unit.Dp(float32(r.f.th.Ring)))
+	total += 2 * pad
+	r.moved(start, image.Pt(0, pad))
+	sc.off += sc.scroll.Update(gtx.Metric, gtx.Source, gtx.Now, gesture.Vertical,
+		pointer.ScrollRange{}, pointer.ScrollRange{Min: -sc.off, Max: max(total-room-sc.off, 0)})
+	if moved && cursor >= 0 {
+		for _, at := range r.placed[start:] {
+			if at.kind != placedChoice || at.item != cursor {
+				continue
+			}
+			if at.rect.Min.Y-pad < sc.off {
+				sc.off = at.rect.Min.Y - pad
+			} else if at.rect.Max.Y+pad > sc.off+room {
+				sc.off = at.rect.Max.Y + pad - room
+			}
+			break
+		}
+	}
+	sc.off = min(max(sc.off, 0), total-room)
+	t := op.Offset(image.Pt(0, y)).Push(gtx.Ops)
+	area := clip.Rect{Max: image.Pt(width, room)}.Push(gtx.Ops)
+	sc.scroll.Add(gtx.Ops)
+	o := op.Offset(image.Pt(0, pad-sc.off)).Push(gtx.Ops)
+	call.Add(gtx.Ops)
+	o.Pop()
+	area.Pop()
+	t.Pop()
+	shown := image.Rect(0, y, width, y+room)
+	kept := r.placed[:start]
+	for _, at := range r.placed[start:] {
+		at.rect = at.rect.Add(image.Pt(0, y-sc.off)).Intersect(shown)
+		if !at.rect.Empty() {
+			kept = append(kept, at)
+		}
+	}
+	r.placed = kept
+	return room
+}
+
+// scrollChoices turns the wheel steps notches on the options of the
+// ChoicePicker k, an option for each notch: the driver's scroll. It says
+// whether the picker's options scroll at all.
+func (d *uiWidgets) scrollChoices(k nodeKey, steps int) bool {
+	sc, ok := d.choiceScrolls[k]
+	if !ok || sc.step <= 0 {
+		return false
+	}
+	// The next frame holds off to the options' height.
+	sc.off = max(sc.off+steps*sc.step, 0)
+	return true
 }
 
 // filterField draws a ChoicePicker's filter: a box as a TextField's,
@@ -666,14 +785,20 @@ func (d *uiWidgets) choose(seq uint64, n *uiview.Node, i int) {
 }
 
 // filterText adds text to the filter of the selected ChoicePicker n of
-// the surface seq. The text of the Space key, a lone space, is dropped:
-// Space chooses an option (view.Select), so it is not also a character
-// of the filter [D: Claude, 2026-12-28]. A paste keeps its spaces. Text
-// past MaxFilter, and control characters, are dropped.
-func (d *uiWidgets) filterText(seq uint64, n *uiview.Node, text string) {
-	if text == " " {
+// the surface seq, and puts the selection in the filter, as the APG
+// combobox's list gives the focus back to its text box when the user
+// types [WAI-ARIA APG, Combobox pattern: "returns the focus to the
+// combobox ... and types the character"]. key says that the text comes
+// from a key: then a lone space, the text of the Space key, is dropped
+// while the selection is on an option, because Space chose the option
+// there (view.Select); in the filter it is a character. A paste keeps
+// its spaces. Text past MaxFilter, and control characters, are
+// dropped.
+func (d *uiWidgets) filterText(seq uint64, n *uiview.Node, text string, key bool) {
+	if key && text == " " && d.sel[seq].Item != uiview.FilterItem {
 		return
 	}
+	d.toFilter(seq, n)
 	k := nodeKey{seq, n.Key}
 	f := d.filters[k]
 	for _, c := range text {
@@ -686,10 +811,19 @@ func (d *uiWidgets) filterText(seq uint64, n *uiview.Node, text string) {
 }
 
 // filterBackspace takes the last character out of the filter of the
-// ChoicePicker n of the surface seq.
+// ChoicePicker n of the surface seq, and puts the selection in the
+// filter [WAI-ARIA APG, Combobox pattern: Backspace "returns focus to
+// the combobox and deletes the character"].
 func (d *uiWidgets) filterBackspace(seq uint64, n *uiview.Node) {
+	d.toFilter(seq, n)
 	k := nodeKey{seq, n.Key}
 	f := d.filters[k]
 	_, size := utf8.DecodeLastRuneInString(f)
 	d.filters[k] = f[:len(f)-size]
+}
+
+// toFilter puts the selection of the surface seq in the filter of the
+// ChoicePicker n (view.FilterItem).
+func (d *uiWidgets) toFilter(seq uint64, n *uiview.Node) {
+	d.setSelection(seq, d.parts(seq), uiview.On(n))
 }

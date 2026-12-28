@@ -126,11 +126,32 @@ func buttons(n *Node, ui UIState, f func(*Node)) {
 // Selection is the Button that the keys act on: its node key, which stays
 // the same from one Build to the next (Node.Key). Set is false when no
 // Button is selected. Item is, in a ChoicePicker, the index of the option
-// that the keys act on (Row.Items); 0 elsewhere.
+// that the keys act on (Row.Items), or FilterItem when the keys type into
+// its filter; 0 elsewhere.
 type Selection struct {
 	Key  uint64
 	Set  bool
 	Item int
+}
+
+// FilterItem is the Item of a Selection whose keys type into the filter
+// of a filterable ChoicePicker, not on one of its options. There, Space
+// is a character of the filter and Enter goes on to mosey_keys, as in a
+// TextField; on an option, Space and Enter choose it. This is the
+// editable combobox of WAI-ARIA APG: the keys type into its text box,
+// and Down Arrow moves into its list of options [WAI-ARIA APG, Combobox
+// pattern, keyboard interaction].
+const FilterItem = -1
+
+// On is the selection of the stop n when the keys come to it: in its
+// filter for a filterable ChoicePicker, as the APG combobox's text box
+// takes the focus first; else on n.
+func On(n *Node) Selection {
+	sel := Selection{Key: n.Key, Set: true}
+	if n.Type == "ChoicePicker" && n.Filterable {
+		sel.Item = FilterItem
+	}
+	return sel
 }
 
 // Find is where the selection sel is in parts: the part and the row, or
@@ -160,12 +181,12 @@ func Initial(parts []Part) Selection {
 	// ready to type in (ui.md §7.5) [D: Claude].
 	for _, p := range parts {
 		if p.List == nil && p.Rows[0].Node.Type == "TextField" {
-			return Selection{Key: p.Rows[0].Node.Key, Set: true}
+			return On(p.Rows[0].Node)
 		}
 	}
 	for _, p := range parts {
 		if p.List != nil {
-			return Selection{Key: p.Rows[0].Node.Key, Set: true}
+			return On(p.Rows[0].Node)
 		}
 	}
 	return Selection{}
@@ -269,9 +290,9 @@ type stopAt struct {
 	sel       Selection
 }
 
-// move is the step that selects row r of part p.
+// move is the step that selects row r of part p (On).
 func (s stopAt) move(p, r int) Step {
-	return Step{Taken: true, Sel: Selection{Key: s.parts[p].Rows[r].Node.Key, Set: true}}
+	return Step{Taken: true, Sel: On(s.parts[p].Rows[r].Node)}
 }
 
 // in moves the selection in its List to row r, held to the List's rows.
@@ -299,9 +320,13 @@ func (s stopAt) slideTo(f float64) Step {
 }
 
 // item is the place in the selected ChoicePicker's shown options
-// (Row.Items) of the selection's option, or 0 when it does not show.
+// (Row.Items) of the selection's option, -1 in its filter, or 0 when its
+// option does not show.
 func (s stopAt) item() int {
 	r := s.parts[s.part].Rows[s.row]
+	if s.sel.Item == FilterItem && r.Node.Filterable {
+		return -1
+	}
 	for i, x := range r.Items {
 		if x == s.sel.Item {
 			return i
@@ -311,11 +336,17 @@ func (s stopAt) item() int {
 }
 
 // pick moves the selection in the ChoicePicker's shown options to place
-// i. A place before the first or after the last is not taken in a List,
-// so the List moves to its next row, and does nothing outside one.
+// i. Place -1 is the filter of a filterable picker: Up Arrow at the first
+// option goes back to it, and Down Arrow in it goes to the first option
+// [WAI-ARIA APG, Combobox pattern]. A place before the first or after the
+// last is not taken in a List, so the List moves to its next row, and
+// does nothing outside one.
 func (s stopAt) pick(i int) Step {
 	r := s.parts[s.part].Rows[s.row]
 	keep := Step{Taken: s.parts[s.part].List == nil, Sel: s.sel}
+	if i == -1 && r.Node.Filterable {
+		return Step{Taken: true, Sel: On(r.Node)}
+	}
 	if i < 0 || i >= len(r.Items) {
 		return keep
 	}
@@ -324,9 +355,14 @@ func (s stopAt) pick(i int) Step {
 
 // choose is the step that chooses the selected option of the
 // ChoicePicker: the first shown one when the selection's does not show.
-// With no option shown, the key does nothing.
+// With no option shown, the key does nothing. In the filter, the key is
+// not taken: Space is a character of the filter, and Enter goes on to
+// the surface's mosey_keys, as in a TextField.
 func (s stopAt) choose() Step {
 	r := s.parts[s.part].Rows[s.row]
+	if s.item() < 0 {
+		return Step{Sel: s.sel}
+	}
 	if len(r.Items) == 0 {
 		return Step{Taken: true, Sel: s.sel}
 	}
@@ -364,9 +400,11 @@ var keyTable = map[string]map[string]func(stopAt) Step{
 	},
 	// A ChoicePicker moves through its shown options as a List does,
 	// with the arrows of both axes, as its chips wrap, and Space
-	// chooses one (§4.1 of plans/base-catalog-and-themes.md). Enter is
-	// not its key: it goes on to the surface's mosey_keys, so a form
-	// submits from it, as from a TextField [D: Claude, 2026-12-28].
+	// chooses one (§4.1 of plans/base-catalog-and-themes.md). Enter
+	// chooses too, as a CheckBox toggles with Space and Enter, and as
+	// GTK's check buttons and list rows activate with both. In the
+	// filter, neither is taken (choose, FilterItem) [D: Claude,
+	// 2026-12-28].
 	"ChoicePicker": {
 		"ArrowUp":    func(s stopAt) Step { return s.pick(s.item() - 1) },
 		"ArrowLeft":  func(s stopAt) Step { return s.pick(s.item() - 1) },
@@ -375,6 +413,7 @@ var keyTable = map[string]map[string]func(stopAt) Step{
 		"Home":       func(s stopAt) Step { return s.pick(0) },
 		"End":        func(s stopAt) Step { return s.pick(len(s.parts[s.part].Rows[s.row].Items) - 1) },
 		"Space":      stopAt.choose,
+		"Enter":      stopAt.choose,
 	},
 	"List": {
 		"ArrowUp":   func(s stopAt) Step { return s.in(s.row - 1) },

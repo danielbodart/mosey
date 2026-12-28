@@ -75,10 +75,10 @@ func (f filtered) Shows(n *Node, i int) bool {
 }
 
 // A ChoicePicker is a stop: the arrows move through the options that
-// show, Space chooses one, and Enter is not its key. In a List, a key
-// that meets the end of its options moves the List instead.
+// show, and Space and Enter choose one. In a List, a key that meets the
+// end of its options moves the List instead.
 func TestAChoicePickersKeysMoveThroughItsShownOptions(t *testing.T) {
-	n := picker("multipleSelection", true, "Red", "Green", "Blue")
+	n := picker("multipleSelection", false, "Red", "Green", "Blue")
 	parts := Parts(&Node{Type: "Column", Key: 1, Children: []*Node{n}}, filtered("e"))
 	if !slices.Equal(parts[0].Rows[0].Items, []int{0, 1, 2}) {
 		t.Fatalf("items %v", parts[0].Rows[0].Items)
@@ -91,15 +91,10 @@ func TestAChoicePickersKeysMoveThroughItsShownOptions(t *testing.T) {
 	if st := Select(parts, at, "ArrowUp", 1); !st.Taken || st.Sel != at {
 		t.Errorf("ArrowUp at the first option outside a List: %+v", st)
 	}
-	if st := Select(parts, Selection{Key: 2, Set: true, Item: 2}, "Space", 1); st.Choose != n || st.Sel.Item != 2 {
-		t.Errorf("Space: %+v", st)
-	}
-	if st := Select(parts, at, "Enter", 1); st.Taken {
-		t.Errorf("Enter is taken: %+v", st)
-	}
-	parts = Parts(&Node{Type: "Column", Key: 1, Children: []*Node{n}}, filtered("bl"))
-	if st := Select(parts, at, "Space", 1); st.Choose != n || st.Sel.Item != 2 {
-		t.Errorf("Space with the first option filtered out: %+v", st)
+	for _, k := range []string{"Space", "Enter"} {
+		if st := Select(parts, Selection{Key: 2, Set: true, Item: 2}, k, 1); st.Choose != n || st.Sel.Item != 2 {
+			t.Errorf("%s: %+v", k, st)
+		}
 	}
 	if st := Select(parts, at, "End", 1); st.Sel.Item != 2 {
 		t.Errorf("End: %+v", st)
@@ -110,5 +105,42 @@ func TestAChoicePickersKeysMoveThroughItsShownOptions(t *testing.T) {
 	parts = Parts(&Node{Type: "Column", Key: 1, Children: []*Node{l}}, AllShown{})
 	if st := Select(parts, Selection{Key: 2, Set: true, Item: 2}, "ArrowDown", 1); !st.Taken || st.Sel.Key != 3 {
 		t.Errorf("ArrowDown at the last option in a List: %+v", st)
+	}
+}
+
+// The keys come to a filterable ChoicePicker in its filter, as to the
+// text box of an editable combobox [WAI-ARIA APG]. There Space and Enter
+// are not taken, so Space types a space into the filter and Enter goes
+// on to mosey_keys. Down Arrow goes to the first shown option, where
+// Space and Enter choose, and Up Arrow at that option goes back.
+func TestAFilterablePickerTakesSpaceAsTextOnlyInItsFilter(t *testing.T) {
+	n := picker("multipleSelection", true, "Red", "Green", "Blue")
+	parts := Parts(&Node{Type: "Column", Key: 1, Children: []*Node{n}}, filtered("bl"))
+	in := Select(parts, Selection{}, "Tab", 1)
+	if !in.Taken || in.Sel != (Selection{Key: 2, Set: true, Item: FilterItem}) {
+		t.Fatalf("Tab: %+v", in)
+	}
+	for _, k := range []string{"Space", "Enter"} {
+		if st := Select(parts, in.Sel, k, 1); st.Taken || st.Choose != nil || st.Sel != in.Sel {
+			t.Errorf("%s in the filter: %+v", k, st)
+		}
+	}
+	down := Select(parts, in.Sel, "ArrowDown", 1)
+	if !down.Taken || down.Sel.Item != 2 {
+		t.Fatalf("ArrowDown in the filter: %+v", down)
+	}
+	for _, k := range []string{"Space", "Enter"} {
+		if st := Select(parts, down.Sel, k, 1); st.Choose != n || st.Sel.Item != 2 {
+			t.Errorf("%s on the option: %+v", k, st)
+		}
+	}
+	if st := Select(parts, down.Sel, "ArrowUp", 1); !st.Taken || st.Sel != in.Sel {
+		t.Errorf("ArrowUp at the first option: %+v", st)
+	}
+	if st := Select(parts, in.Sel, "ArrowUp", 1); !st.Taken || st.Sel != in.Sel {
+		t.Errorf("ArrowUp in the filter outside a List: %+v", st)
+	}
+	if st := Select(parts, in.Sel, "End", 1); st.Sel.Item != 2 {
+		t.Errorf("End in the filter: %+v", st)
 	}
 }

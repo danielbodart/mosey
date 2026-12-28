@@ -1017,7 +1017,7 @@ func (d *uiWidgets) toggleEye(seq uint64, n *uiview.Node) {
 // selectField puts the selection on the TextField n of the surface seq,
 // so that the keys type into it: a press on it.
 func (d *uiWidgets) selectField(seq uint64, n *uiview.Node) {
-	d.setSelection(seq, d.parts(seq), uiview.Selection{Key: n.Key, Set: true})
+	d.setSelection(seq, d.parts(seq), uiview.On(n))
 }
 
 // eyeIcon is the icon of an obscured TextField's eye: visibility, the

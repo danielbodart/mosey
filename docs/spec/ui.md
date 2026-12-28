@@ -1638,8 +1638,13 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
     guide]. The filter is the renderer's own state: it goes to no one,
     and it holds at most 256 bytes [choice].
   - A click on an option chooses it, and keeps the focus where it was,
-    as on a `Button`. A click on the filter field selects the picker.
-    The keys are in §12.
+    as on a `Button`. A click on the filter field puts the selection in
+    the filter. The keys are in §12.
+  - When the options are higher than the room that the picker's place
+    gives, they show in that room and scroll: with the wheel, and to
+    the option that the keys act on when that option changes. An option
+    out of view takes no click [D: Claude, 2026-12-28: a picker holds
+    up to `MaxOptions` options].
 - **The text of a `Text` is Markdown**, a fixed subset: bold, italic
   and inline code, and nothing else [D: Dan, 2026-12-27, B12 in
   `docs/plans/base-catalog-and-themes.md`; A2UI's `Text` has "no HTML,
@@ -2128,7 +2133,7 @@ variant `primary` uses the button's primary tokens. The map:
 | `Card` | `card.shape` `filled`: a fill of `color.surface-container-high`; `outlined`: an edge of `border.edge` in `color.outline-variant` and no fill; the corner `radius.card`; the space round its child `card.padding.x` and `.y`. A fill goes over what is under the card, so a card in a card stays distinct. No shadow in v1 |
 | `Divider` | a line of `divider.thickness` in `color.outline-variant`, as long as its place; `spacing.pad` round it |
 | `CheckBox` | `control.checkbox.shape` `box`: a square of `control.checkbox.size` with the corner `radius.checkbox`; checked, a fill of `color.primary` with the icon `check` of `icon.set` in `color.on-primary`; clear, an edge of `control.checkbox.edge` in `color.on-surface-variant` and no fill. `switch`: a track of `control.switch.width` by `control.switch.height` with round ends and a round thumb `control.switch.inset` inside it; checked, `color.primary` with the thumb `color.on-primary` at the end; clear, `color.secondary-container` in an edge of `border.edge` in `color.outline`, with the thumb `color.on-surface-variant` at the start. The label is a `Text` `body`, `control.checkbox.gap` after the control. Selected, a ring of `border.focus` in `color.focus` round the control. `spacing.pad` round it |
-| `ChoicePicker` | the width of its place; the label a `Text` `body`; `choice.gap` between its parts and between its options. The filter field as a `TextField`, with the icon `search`. `choice.list.shape` `marks`: each option a mark and its label as a `CheckBox`'s; for `multipleSelection` the `CheckBox`'s box, whatever `control.checkbox.shape` is; for `mutuallyExclusive` a circle of `control.checkbox.size` with an edge of `control.checkbox.edge`, in `color.primary` with a dot of `choice.radio.dot` in `color.primary` when chosen, in `color.on-surface-variant` when not. `choice.chips.shape` `outlined`: each option a chip of `choice.chip.height` with `choice.chip.padding` at its sides and the corner `radius.choice-chip`; chosen, a fill of `color.secondary-container` with the icon `check` and the text in `color.on-secondary-container`; not chosen, an edge of `border.edge` in `color.outline` and the text in `color.on-surface-variant`. Selected, a ring of `border.focus` in `color.focus` round the option that the keys act on, and round the filter field. `spacing.pad` round it |
+| `ChoicePicker` | the width of its place; the label a `Text` `body`; `choice.gap` between its parts and between its options. The filter field as a `TextField`, with the icon `search`. `choice.list.shape` `marks`: each option a mark and its label as a `CheckBox`'s; for `multipleSelection` the `CheckBox`'s box, whatever `control.checkbox.shape` is; for `mutuallyExclusive` a circle of `control.checkbox.size` with an edge of `control.checkbox.edge`, in `color.primary` with a dot of `choice.radio.dot` in `color.primary` when chosen, in `color.on-surface-variant` when not. `choice.chips.shape` `outlined`: each option a chip of `choice.chip.height` with `choice.chip.padding` at its sides and the corner `radius.choice-chip`; chosen, a fill of `color.secondary-container` with the icon `check` and the text in `color.on-secondary-container`; not chosen, an edge of `border.edge` in `color.outline` and the text in `color.on-surface-variant`. Selected, a ring of `border.focus` in `color.focus` round the option that the keys act on, or round the filter field while the keys type into it. `spacing.pad` round it |
 | `Slider` | the width of its place; the label a `Text` `body`, with the value as a `Text` `caption` at the end of its line, at least `control.slider.gap` after the label; under it a track of `control.slider.track` with round ends, `color.primary` up to the thumb and `color.secondary-container` after it; a round thumb of `control.slider.thumb` in `color.primary`, whose centre stays half its width inside the ends. Selected, a ring of `border.focus` in `color.focus` round the thumb. `spacing.pad` round it |
 | a surface's panel | `color.surface-container` over `color.surface` |
 | a surface without the focus | an edge of `border.edge` in `color.outline-variant` |
@@ -2906,12 +2911,18 @@ the `description` of `Button.action` and `List.children` in
     toggles the selected `CheckBox`. ArrowLeft, ArrowRight, Shift with
     them, Home and End move the selected `Slider`, also in a `List`.
     In the selected `ChoicePicker`, the arrows of both axes, Home and
-    End move through the options that its filter shows, and Space
-    chooses one. At the first or the last option, an arrow in a `List`
-    goes on to the `List`'s rows. Enter goes on to `mosey_keys`, as in a
-    `TextField`. In a filterable picker the typed text and Backspace
-    edit the filter; the text of Space does not, as Space chooses [D:
-    Claude, 2026-12-28]. In a
+    End move through the options that its filter shows, and Space or
+    Enter chooses one, as a `CheckBox` toggles [D: Claude, 2026-12-28].
+    At the first or the last option, an arrow in a `List` goes on to
+    the `List`'s rows. A filterable picker is an editable combobox
+    [WAI-ARIA APG, Combobox pattern]: the selection comes to it in its
+    filter (`view.FilterItem`). There the typed text, Space too, and
+    Backspace edit the filter, and Enter goes on to `mosey_keys`, as in
+    a `TextField`. ArrowDown goes from the filter to the first option
+    that shows, and ArrowUp at the first option goes back. Text or
+    Backspace typed on an option puts the selection back in the filter
+    and edits it [APG: "returns the focus to the combobox ... and types
+    the character"]. In a
     `TextField`, Space is a character, and Enter goes on to
     `mosey_keys`. Tab and Shift+Tab go to the first row of the next or
     the previous part, and round again [D: Claude]. A click on a
@@ -2942,7 +2953,9 @@ the `description` of `Button.action` and `List.children` in
     selected Button that is not a row gets the focus ring's line on its
     edge, because a tint does not show on a fill [D: Claude]. A key
     that moves the selection out of view scrolls its `List` to it.
-  - The key log says each change: `surface select id= source= row=`.
+  - The key log says each change: `surface select id= source= row=
+    item=`. `item` is the option of a `ChoicePicker`, -1 in its filter,
+    and 0 for every other stop.
 - **Elevated actions go through galley** [G20 (9)]. mosey adds no
   approval of its own. An owner that needs approval for what an action
   does asks galley itself. galley's own surfaces are stage two
