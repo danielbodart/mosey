@@ -154,12 +154,11 @@ func runCliff(t *testing.T, seed uint64, path cliffPath, size int, limit time.Du
 		var verdict netsim.Verdict
 		n.Trace = func(ev netsim.TraceEvent) { verdict = ev.Verdict }
 		var (
-			tracing  bool
-			have     = map[uint16]bool{}
-			rounds   []cliffRound
-			ups      int
-			count    int
-			lastSeen = -1
+			tracing bool
+			have    = map[uint16]bool{}
+			rounds  []cliffRound
+			ups     int
+			count   int
 		)
 		n.Tap = func(p *netsim.TapPacket) []netsim.Injection {
 			if !tracing {
@@ -175,7 +174,10 @@ func runCliff(t *testing.T, seed uint64, path cliffPath, size int, limit time.Du
 			}
 			f := d.frag
 			count = int(f.count)
-			if f.index == 0 || int(f.index) <= lastSeen {
+			// A transmission always sends all count fragments, but not
+			// always from fragment 0 (roundStart), so a round is each
+			// count fragments in turn.
+			if len(rounds) == 0 || rounds[len(rounds)-1].sent == count {
 				r := cliffRound{start: p.At}
 				locked(server, func() {
 					r.srtt, r.rto, r.frame, r.backoff = server.rtt.srtt, server.rtt.rto(), server.rtt.frameInterval(), server.backoff
@@ -183,7 +185,6 @@ func runCliff(t *testing.T, seed uint64, path cliffPath, size int, limit time.Du
 				})
 				rounds = append(rounds, r)
 			}
-			lastSeen = int(f.index)
 			r := &rounds[len(rounds)-1]
 			r.end = p.At
 			r.sent++

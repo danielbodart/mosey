@@ -1,6 +1,9 @@
 package ssp
 
-import "time"
+import (
+	"math/bits"
+	"time"
+)
 
 // SSP's timing (D11 as amended; docs/spec/ssp.md §6.2, §7.1). Each value
 // cites where it comes from: [P §x] is the Mosh paper (Winstein &
@@ -78,6 +81,33 @@ const Window = 16
 // Burst is the most fragments one transmission sends per frame interval
 // (§5) [D, provisional: a guess for netsim to measure].
 const Burst = 16
+
+// roundStart is the fragment that transmission number round (0 for the
+// first) of an instruction of count fragments starts at (§5). The round
+// sends its fragments in index order from there, around to the one
+// before it.
+//
+// Why: a drop-tail queue that is full when a burst arrives takes the
+// first few datagrams of the burst and drops the rest. If every round
+// starts at fragment 0, every round puts the same fragments at the head
+// of each burst. The receiver has those already, and the queue drops the
+// missing ones again, for ever on a lossless link
+// (docs/spikes/s14-picture-cliff/FINDINGS.md §4.2) [M]. The start moves
+// each fragment to a new place in its burst. It goes through the Burst
+// places of a burst in bit-reversed order (0, 8, 4, 12, 2, ...): if the
+// queue takes the first k of each burst, every fragment has been among
+// the first k of its burst within Burst/m rounds, with m the largest
+// power of two at most k (so fewer than 2×Burst/k), whatever k is. The
+// sender does not know k [D, derived]. The first
+// round starts at 0, so an instruction that the path does not drop goes
+// as before.
+func roundStart(round, count int) int {
+	return int(bits.Reverse8(uint8(round%Burst))>>(8-burstBits)) % count
+}
+
+// burstBits is log2(Burst): roundStart reverses this many bits, so Burst
+// must be a power of two of at most 8 bits.
+const burstBits = 4
 
 // rtt is the RFC 6298 §2 estimator, with α = 1/8, β = 1/4 and K = 4
 // [P §2.2].

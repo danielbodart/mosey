@@ -98,15 +98,20 @@ type made struct {
 	id       uint32
 	bytes    []byte
 	count    int
+	// sends is how many transmissions of it have started. It picks where
+	// the next one starts (roundStart, §5).
+	sends int
 }
 
 // transmission is the newest instruction being paced out, Burst fragments
 // per frame interval (§5).
 type transmission struct {
 	active bool
-	// next is the first fragment not yet sent, at when the next burst goes.
-	next int
-	at   time.Time
+	// next is how many fragments of it have gone, at when the next burst
+	// goes. start is the index of the fragment it sent first: it sends
+	// start, start+1, ..., count-1, 0, ..., start-1.
+	next, start int
+	at          time.Time
 }
 
 // NewEndpoint starts with local and remote as version 0, the empty object
@@ -619,17 +624,21 @@ func (e *Endpoint[L, R]) make() error {
 	return nil
 }
 
-// transmit starts sending the newest instruction, from its first fragment.
+// transmit starts sending the newest instruction, at the fragment that
+// roundStart gives for this transmission.
 func (e *Endpoint[L, R]) transmit(now time.Time) {
-	e.tx = transmission{active: true}
+	e.tx = transmission{active: true, start: roundStart(e.instr.sends, e.instr.count)}
+	e.instr.sends++
 	e.burst(now)
 }
 
-// burst sends the transmission's next Burst fragments.
+// burst sends the transmission's next Burst fragments, in index order
+// from its start, around to the fragment before it.
 func (e *Endpoint[L, R]) burst(now time.Time) {
 	in := e.instr
 	end := min(e.tx.next+Burst, in.count)
-	for i := e.tx.next; i < end; i++ {
+	for p := e.tx.next; p < end; p++ {
+		i := (e.tx.start + p) % in.count
 		chunk := in.bytes[i*e.lim.chunk : min((i+1)*e.lim.chunk, len(in.bytes))]
 		e.emit(now, &fragment{id: in.id, index: uint16(i), count: uint16(in.count), chunk: chunk})
 	}

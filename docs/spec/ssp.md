@@ -324,6 +324,37 @@ keeps a large instruction from livelocking: every retransmission fills
 holes in the same partial (below), so it completes even while the screen
 keeps changing.
 
+**Order of a transmission** [D: Dan, 2026-12-28, "do the reorder fix";
+S14 picture cliff]. Transmission number `r` of an instruction (0 for the
+first) starts at fragment `start(r) = bitreverse₄(r mod 16) mod count`. It
+sends the fragments in index order from there, around to the fragment
+before it. So the starts go 0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11,
+7, 15, then again. Each transmission still sends every fragment once,
+with the same id and the same bytes. Only the sender changes. The
+receiver already takes fragments in any order (reassembly, below). So an
+older receiver works with this sender, and the wire does not change.
+
+Why. A drop-tail queue that is full when a burst arrives keeps the first
+few datagrams of the burst and drops the rest. If every transmission
+starts at fragment 0, every transmission puts the same fragments at the
+head of each burst. The receiver has those already, and the queue drops
+the missing ones again. On a link with no random loss, an instruction
+larger than the queue then never completes: 44 and 58 fragments at
+256 kbit/s behind a 32 KiB queue did not arrive in 10 min
+[M, `docs/spikes/s14-picture-cliff/FINDINGS.md` §4.2]. The moving start
+puts each fragment in a new place of its burst. The bit-reversed order
+goes through the 16 places of a burst evenly: if the queue keeps the
+first `k` datagrams of each burst, every fragment has been among the
+first `k` of its burst within `16 / m` transmissions, with `m` the
+largest power of two at most `k` [derived]. This is exact when `count`
+is a multiple of 16; for other counts the wrap moves some places by
+`count mod 16`. The sender does not know `k`,
+so the order must work for every `k`. The first transmission starts at
+fragment 0, so an instruction that the path does not drop goes as before.
+The fixed bound is why this order and not a random order for each
+transmission. With 58 fragments on that link, the moving start completes
+in 6.05 s, and a random order in 16.6 s [M, FINDINGS §12].
+
 **Ids.** Each sender numbers the instructions it makes with a `u32` id,
 starting at 0 and adding 1 for each new instruction. A retransmission of
 the same `(from, to)` reuses the id and the exact bytes, so a receiver
@@ -585,7 +616,8 @@ if newDue, or (rexDue and changed and mayMint):
     make the instruction (acked -> latest) with a new id; send it   [data]
     if rexDue: backoff += 1
 else if rexDue:
-    if instr is (acked -> latest): send instr again, same id and bytes
+    if instr is (acked -> latest): send instr again, same id and bytes,
+                                   from its next start (§5, order)
     else: make (acked -> latest) with a new id; send it              [data]
     backoff += 1
 else if (ackDue is not zero and now >= ackDue) or now >= lastAny + 3 s:
@@ -1486,6 +1518,7 @@ What SSP needs from it:
 | `Window` (versions outstanding) | 16 | [D], §6.1 |
 | Versions kept, sender / receiver | at most 17 / at most 17, neither evicts | [derived], §6.1, §7.3 |
 | Fragment burst | 16 datagrams per frame interval | [D, provisional], §5 |
+| Start of transmission `r` | fragment `bitreverse₄(r mod 16) mod count` | [D: Dan, 2026-12-28], [derived], [M S14 picture cliff], §5 |
 | Partials / bytes in reassembly | 4 / `MaxPartialBytes = 2 × MaxFragments × Chunk` | [D], [derived], §5 |
 | `MaxInstruction` | `MaxRemoteBytes + 21` | [derived] |
 | Echo ack delay | 50 ms | [P §3.2] |
@@ -1550,6 +1583,15 @@ in the commit message):
   order, exactly once, on every `netsim.Profiles()` profile;
 - a fragmented instruction completes from the fragments of two
   transmissions;
+- each transmission of an instruction sends every fragment once, with the
+  same id and bytes, in index order from its start (§5), and the first
+  starts at fragment 0
+  (`TestEachRetransmissionSendsEveryFragmentOnceFromItsStart`); for every
+  `k`, every fragment is among the first `k` of its burst within
+  `16 / m` transmissions;
+- an instruction of 58 fragments, larger than the queue, arrives in
+  seconds over a 256 kbit/s link with no loss behind a 32 KiB drop-tail
+  queue (`TestAnInstructionLargerThanTheQueueArrivesOnALosslessLink`);
 - a full redraw at the D23 clamp, under continuous output, completes on
   the `lte` and `train` profiles, and no transmission sends more than 16
   fragments in one frame interval;
