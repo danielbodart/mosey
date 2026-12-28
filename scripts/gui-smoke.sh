@@ -74,11 +74,9 @@ stopssh() {
 }
 
 fail() {
-  stopssh
-  [ -z "$shiftpid" ] || kill "$shiftpid" 2>/dev/null || true
-  [ -z "$copypid" ] || kill "$copypid" 2>/dev/null || true
-  [ -z "$dragpid" ] || kill "$dragpid" 2>/dev/null || true
-  [ -z "$drop" ] || rm -rf "$drop"
+  # The logs and the screenshot first. A stop below can move the focus,
+  # and moseygui logs that too: after it, the log no longer shows the
+  # state at the fail.
   echo "gui-smoke: $*" >&2
   echo "--- screen:" >&2
   cat "$screen" >&2 2>/dev/null || true
@@ -87,6 +85,11 @@ fail() {
   echo "--- moseygui's stderr:" >&2
   cat "$log.stderr" >&2 || true
   grim "$out/moseygui.png" 2>/dev/null || true
+  stopssh
+  [ -z "$shiftpid" ] || kill "$shiftpid" 2>/dev/null || true
+  [ -z "$copypid" ] || kill "$copypid" 2>/dev/null || true
+  [ -z "$dragpid" ] || kill "$dragpid" 2>/dev/null || true
+  [ -z "$drop" ] || rm -rf "$drop"
   exit 1
 }
 
@@ -1412,9 +1415,19 @@ urgent() {
 }
 waitfor "the request for attention" grep -q 'attention$' "$log"
 waitfor "the urgent window" urgent true
+# The request asks only for attention, and never takes the focus (Dan,
+# 2026-12-28): sway keeps the focus on dragsrc, and moseygui's last
+# focus line says that it has none. This checks the fact once, with no
+# wait: a wait would pass if the focus left and came back.
+awayfocus() {
+  unfocused &&
+    [ "$(swaymsg -t get_tree | jq '.. | objects | select(.focused? == true) | .pid')" = "$dragpid" ]
+}
+awayfocus || fail "the request for attention took the focus"
 touch "$HARNESS_DIR/go-done"
 waitfor "the done mark" markis "done"
 waitfor "the done mark's green" markcolour 0 33d17a
+awayfocus || fail "the focus left dragsrc before it ended"
 shot "done"
 kill "$dragpid" 2>/dev/null || true
 wait "$dragpid" 2>/dev/null || true
