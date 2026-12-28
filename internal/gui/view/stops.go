@@ -8,8 +8,8 @@ package view
 // selection of each surface and draws it.
 
 // Part is one stop of Tab and Shift+Tab in a surface: a List with its
-// Buttons and CheckBoxes, or one Button, TextField or CheckBox outside a
-// List.
+// Buttons, CheckBoxes and Sliders, or one Button, TextField, CheckBox or
+// Slider outside a List.
 type Part struct {
 	// List is the List node, or nil for a stop outside a List.
 	List *Node
@@ -19,8 +19,8 @@ type Part struct {
 	Rows []Row
 }
 
-// Row is one node that the selection can be on: a Button, a TextField
-// or a CheckBox. The coming components add their own kinds of stop
+// Row is one node that the selection can be on: a Button, a TextField,
+// a CheckBox or a Slider. The coming components add their own kinds of stop
 // (plans/base-catalog-and-themes.md §4.2), so a row holds a node, not
 // only a Button.
 type Row struct {
@@ -55,11 +55,11 @@ func Parts(root *Node, ui UIState) []Part {
 	var walk func(n *Node)
 	walk = func(n *Node) {
 		switch n.Type {
-		case "Button", "TextField", "CheckBox":
+		case "Button", "TextField", "CheckBox", "Slider":
 			// A TextField is a stop of its own, as a Button outside a
 			// List: the keys type into it when it is selected (ui.md
-			// §12) [D: Claude]. A CheckBox is a stop (§4.2 of
-			// plans/base-catalog-and-themes.md).
+			// §12) [D: Claude]. A CheckBox and a Slider are stops (§4.2
+			// of plans/base-catalog-and-themes.md).
 			parts = append(parts, Part{Rows: []Row{{Node: n}}})
 			return
 		case "List":
@@ -86,14 +86,14 @@ func Parts(root *Node, ui UIState) []Part {
 	return parts
 }
 
-// buttons calls f for each Button and CheckBox under n that shows in
-// ui, outer ones only, in drawing order. A List inside a List's row adds
+// buttons calls f for each Button, CheckBox and Slider under n that
+// shows in ui, outer ones only, in drawing order. A List inside a List's row adds
 // its rows to the outer List's part [D: Claude: one list to move in is
-// simpler than a list in a row]. A CheckBox in a List is a row of it, so
-// that a list of CheckBoxes moves with ArrowUp and ArrowDown, as a
-// checklist does [D: Claude, 2026-12-28].
+// simpler than a list in a row]. A CheckBox or a Slider in a List is a
+// row of it, so that a list of them moves with ArrowUp and ArrowDown, as
+// a checklist does [D: Claude, 2026-12-28].
 func buttons(n *Node, ui UIState, f func(*Node)) {
-	if n.Type == "Button" || n.Type == "CheckBox" {
+	if n.Type == "Button" || n.Type == "CheckBox" || n.Type == "Slider" {
 		f(n)
 		return
 	}
@@ -161,6 +161,10 @@ type Step struct {
 	// Press is the Button that the key presses, or the CheckBox that it
 	// toggles, or nil.
 	Press *Node
+	// Set is the Slider that the key moves to the value To, or nil. To is
+	// always in the Slider's range (SliderStep).
+	Set *Node
+	To  float64
 }
 
 // Select is what the key k, a wire name of the key grammar, does to the
@@ -171,7 +175,8 @@ type Step struct {
 //   - ArrowUp and ArrowDown move the selection in a List; Home and End
 //     go to its ends; PageUp and PageDown move it by a page.
 //   - Enter and Space press the selected Button, and toggle the
-//     selected CheckBox. In a TextField they
+//     selected CheckBox. ArrowLeft, ArrowRight, Shift with them, Home
+//     and End move the selected Slider. In a TextField they
 //     are not taken: Space is a character of its text, and Enter goes on
 //     to the surface's mosey_keys, so a surface that binds Enter submits
 //     from the field [D: Dan, 2026-12-20: Enter in a text field does
@@ -252,6 +257,18 @@ func (s stopAt) press() Step {
 	return Step{Taken: true, Sel: Selection{Key: n.Key, Set: true}, Press: n}
 }
 
+// slide is the step that moves the selected Slider k key steps.
+func (s stopAt) slide(k int) Step {
+	n := s.parts[s.part].Rows[s.row].Node
+	return Step{Taken: true, Sel: Selection{Key: n.Key, Set: true}, Set: n, To: SliderStep(n, k)}
+}
+
+// slideTo is the step that moves the selected Slider to f of its range.
+func (s stopAt) slideTo(f float64) Step {
+	n := s.parts[s.part].Rows[s.row].Node
+	return Step{Taken: true, Sel: Selection{Key: n.Key, Set: true}, Set: n, To: SliderAt(n, f)}
+}
+
 // keyTable is what each key does at a stop of each kind, by the kind's
 // component type, and at a row of a List, under "List". The real keys
 // and the driver's keys take the same path, through Select. A
@@ -267,6 +284,18 @@ var keyTable = map[string]map[string]func(stopAt) Step{
 	"CheckBox": {
 		"Enter": stopAt.press,
 		"Space": stopAt.press,
+	},
+	// A Slider moves a step with ArrowLeft and ArrowRight, ShiftSteps
+	// steps with Shift, and to its ends with Home and End (§4.1 of
+	// plans/base-catalog-and-themes.md). In a List, ArrowUp and ArrowDown
+	// still move the selection.
+	"Slider": {
+		"ArrowLeft":        func(s stopAt) Step { return s.slide(-1) },
+		"ArrowRight":       func(s stopAt) Step { return s.slide(1) },
+		"Shift+ArrowLeft":  func(s stopAt) Step { return s.slide(-ShiftSteps) },
+		"Shift+ArrowRight": func(s stopAt) Step { return s.slide(ShiftSteps) },
+		"Home":             func(s stopAt) Step { return s.slideTo(0) },
+		"End":              func(s stopAt) Step { return s.slideTo(1) },
 	},
 	"List": {
 		"ArrowUp":   func(s stopAt) Step { return s.in(s.row - 1) },

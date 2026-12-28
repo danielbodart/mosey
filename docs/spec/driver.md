@@ -198,9 +198,10 @@ What each act does:
 - `press`: presses a component, as a click or Space does. With no
   `surface` in the main window, `id` can name a window button:
   `minimize`, `maximize` or `close`. `FIELD.eye` names a field's eye.
-  A press on a `CheckBox` toggles it.
+  A press on a `CheckBox` toggles it. A `Slider` takes no press: a
+  click or the keys move it.
 - `click`: a press and a release at X, Y, on what the last frame drew
-  there. In the terminal it is also a move first, as a pointer gives.
+  there. On a `Slider`'s track it moves the thumb to X. In the terminal it is also a move first, as a pointer gives.
 - `scroll`: in a list, it scrolls one row for each notch. In the
   terminal, it is a wheel event of STEPS notches.
 - `buttons`: sets the window buttons, as the settings portal does.
@@ -280,8 +281,11 @@ A component has:
   bound value is neither a name nor a path has none.
 - `checked`: a `CheckBox`'s state, `true` or `false`. Other kinds have
   none.
-- `text`: a Text's or a Button's text, or a field's or a `CheckBox`'s
-  label. A Text's is
+- `slider`: a `Slider`'s `value`, held to its range, and its `min`,
+  `max` and `steps` as the surface says them. `steps` is absent when it
+  has none.
+- `text`: a Text's or a Button's text, or a field's, a `CheckBox`'s or
+  a `Slider`'s label. A Text's is
   its plain text, without the marks of its Markdown (ui.md §7).
 - `runs`: a Text's text in runs of one style, when it has a mark (B12).
   Each run has `text`, and `bold`, `italic` and `code` when they are

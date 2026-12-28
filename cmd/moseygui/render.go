@@ -96,6 +96,9 @@ type placedAt struct {
 	// row (scripts/gui-smoke.sh).
 	context string
 	rect    image.Rectangle
+	// ends is, for a Slider, how far in from each side of rect its
+	// thumb's centre stops: the driver's click finds the value there.
+	ends int
 }
 
 // placedKind is what a placedAt is.
@@ -106,6 +109,7 @@ const (
 	placedEye
 	placedField
 	placedCheck
+	placedSlider
 	placedList
 	placedSurface
 	placedTerminal
@@ -150,6 +154,8 @@ func (r *renderer) kind(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 		return r.textField(gtx, seq, n)
 	case "CheckBox":
 		return r.checkBox(gtx, seq, n)
+	case "Slider":
+		return r.slider(gtx, seq, n)
 	case "List":
 		return r.list(gtx, seq, n)
 	case "Card":
@@ -855,7 +861,7 @@ func (d *uiWidgets) logSurfaceButtons(bs []placedAt) {
 	for _, b := range bs {
 		// The layout's own Buttons, seq 0, are not surfaces' (ui.md
 		// §12): only the driver finds them.
-		if b.kind != placedButton && b.kind != placedEye && b.kind != placedCheck || b.key.seq == 0 {
+		if b.kind != placedButton && b.kind != placedEye && b.kind != placedCheck && b.kind != placedSlider || b.key.seq == 0 {
 			continue
 		}
 		seen[b.key] = true

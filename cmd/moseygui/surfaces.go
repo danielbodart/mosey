@@ -117,9 +117,13 @@ type uiWidgets struct {
 	// which the user typed, by seq, while it shows (fields.go, ui.md
 	// §7). revealed marks each obscured TextField whose eye shows its
 	// text, and eyes is each eye's widget state (render.go, ui.md §5.6).
-	edits    map[uint64]*surfaceEdits
-	revealed map[nodeKey]bool
-	eyes     map[nodeKey]*widget.Clickable
+	edits map[uint64]*surfaceEdits
+	// slides is each Slider's drag (controls.go), and trackWidth the
+	// width of its track in the last frame, in pixels.
+	slides     map[nodeKey]*slideState
+	trackWidth map[nodeKey]int
+	revealed   map[nodeKey]bool
+	eyes       map[nodeKey]*widget.Clickable
 	// tags is each surface's press tag: the surface takes the presses in
 	// all of its area, for the focus (render.go).
 	// tagged marks those this frame drew.
@@ -170,21 +174,23 @@ type uiWidgets struct {
 
 func newUIWidgets() uiWidgets {
 	return uiWidgets{
-		clicks:   map[nodeKey]*widget.Clickable{},
-		lists:    map[nodeKey]*widget.List{},
-		edits:    map[uint64]*surfaceEdits{},
-		revealed: map[nodeKey]bool{},
-		eyes:     map[nodeKey]*widget.Clickable{},
-		used:     map[nodeKey]bool{},
-		tags:     map[uint64]*int{},
-		tagged:   map[uint64]bool{},
-		buttons:  map[nodeKey]string{},
-		trees:    map[*a2ui.Surface]*uiview.Node{},
-		builtNow: map[*a2ui.Surface]bool{},
-		drawn:    map[uint64]drawnSurface{},
-		drawnNow: map[uint64]bool{},
-		sel:      map[uint64]uiview.Selection{},
-		selMoved: map[uint64]bool{},
+		clicks:     map[nodeKey]*widget.Clickable{},
+		slides:     map[nodeKey]*slideState{},
+		trackWidth: map[nodeKey]int{},
+		lists:      map[nodeKey]*widget.List{},
+		edits:      map[uint64]*surfaceEdits{},
+		revealed:   map[nodeKey]bool{},
+		eyes:       map[nodeKey]*widget.Clickable{},
+		used:       map[nodeKey]bool{},
+		tags:       map[uint64]*int{},
+		tagged:     map[uint64]bool{},
+		buttons:    map[nodeKey]string{},
+		trees:      map[*a2ui.Surface]*uiview.Node{},
+		builtNow:   map[*a2ui.Surface]bool{},
+		drawn:      map[uint64]drawnSurface{},
+		drawnNow:   map[uint64]bool{},
+		sel:        map[uint64]uiview.Selection{},
+		selMoved:   map[uint64]bool{},
 	}
 }
 
@@ -329,6 +335,8 @@ func (d *uiWidgets) endFrame(gtx layout.Context, placed []placedAt, window strin
 	d.ringNow = 0
 	d.logSurfaceButtons(placed)
 	dropUnused(d.clicks, d.used)
+	dropUnused(d.slides, d.used)
+	dropUnused(d.trackWidth, d.used)
 	dropUnused(d.lists, d.used)
 	dropUnused(d.eyes, d.used)
 	dropUnused(d.revealed, d.used)

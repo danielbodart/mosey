@@ -112,6 +112,10 @@ type Theme struct {
 	CheckBoxSize, CheckBoxRadius, CheckBoxEdge float64
 	SwitchWidth, SwitchHeight, SwitchInset     float64
 	CheckBoxGap                                float64
+	// A Slider (Slider): the height of its track, the side of its round
+	// thumb, and the least gap between its label and the value that it
+	// shows at the end of the label's line, all in dp.
+	SliderTrack, SliderThumb, SliderGap float64
 
 	// The title bar that moseygui draws itself, and its status mark
 	// (B15).
@@ -310,6 +314,9 @@ var known = func() []knownToken {
 		dim("control.switch.height", func(t *Theme) *float64 { return &t.SwitchHeight }),
 		dim("control.switch.inset", func(t *Theme) *float64 { return &t.SwitchInset }),
 		dim("control.checkbox.gap", func(t *Theme) *float64 { return &t.CheckBoxGap }),
+		dim("control.slider.track", func(t *Theme) *float64 { return &t.SliderTrack }),
+		dim("control.slider.thumb", func(t *Theme) *float64 { return &t.SliderThumb }),
+		dim("control.slider.gap", func(t *Theme) *float64 { return &t.SliderGap }),
 	}
 	k = append(k,
 		col("bar.text", func(t *Theme) *color.NRGBA { return &t.Bar.Text }),

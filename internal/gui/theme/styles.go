@@ -151,6 +151,25 @@ func (t *Theme) Code() CodeStyle {
 // lighter than the title.
 func (t *Theme) Strong(w int) int { return max(w, t.StrongWeight) }
 
+// SliderStyle is the look of a Slider: the height of its track and the
+// side of its thumb, in dp; the colour of the track from its start to the
+// thumb, of the rest of the track and of the thumb; and the least gap
+// between its label and the value at the end of the label's line.
+type SliderStyle struct {
+	Track, Thumb       float64
+	Done, Rest, Handle color.NRGBA
+	Gap                float64
+}
+
+// Slider is the look of a Slider (§4.1 of
+// plans/base-catalog-and-themes.md): a track of color.primary up to the
+// thumb and color.secondary-container after it, with a thumb of
+// color.primary, as Material 3's slider.
+func (t *Theme) Slider() SliderStyle {
+	return SliderStyle{Track: t.SliderTrack, Thumb: t.SliderThumb, Done: t.Primary,
+		Rest: t.SecondaryContainer, Handle: t.Primary, Gap: t.SliderGap}
+}
+
 // CheckBoxStyle is the look of a CheckBox in one state: its shape, "box"
 // or "switch" (control.checkbox.shape); the size of the box or the
 // switch's track and its corner, in dp; the fill and the edge of the box

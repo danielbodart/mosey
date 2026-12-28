@@ -619,8 +619,8 @@ write counts show each write that can replace the user's text, so that
 the renderer can follow A2UI (§7):
 
 - A **field path** is the path that the `value` of an input binds, as
-  the renderer resolves it from the root (§7). The inputs are `TextField`
-  and `CheckBox` (§3.3 of `docs/plans/base-catalog-and-themes.md`). In a template, a relative
+  the renderer resolves it from the root (§7). The inputs are `TextField`,
+  `CheckBox` and `Slider` (§3.3 of `docs/plans/base-catalog-and-themes.md`). In a template, a relative
   path is under the row, and the field path holds the field of each row
   of the list, also of a row that comes later. A literal `value`, and
   one that binds `/`, give no field path.
@@ -784,9 +784,13 @@ the prop's `len` exactly:
 | a picture (`KImage`, an `Image`'s `url`) | u8 type, its place from 0 in (`image/png`, `image/jpeg`), then the bytes, at most `MaxImageBytes`. They hold the rules of §7: a type that the receiver does not know refuses the component; bytes whose header is not of their type, or over a bound, are malformed |
 | an icon (`KIcon`, an `Icon`'s `name`) | u8 form, then: 0 a name, its place in `a2ui.IconNames` from 0 as a uvarint; 1 a binding to a name, a path str as for a string's prop; 2 an `svgPath`, in the form of a string's prop above. A literal `svgPath` holds the rules of §7 |
 
-- `CheckBox` takes checks (`KChecks`). The other kinds from
-  `KLitNumber` to `KTabs` come with their components in
+- `CheckBox` and `Slider` take checks (`KChecks`). `Slider` takes
+  literal numbers (`KLitNumber`). The other kinds from `KLitBool` to
+  `KTabs` come with their components in
   `docs/plans/base-catalog-and-themes.md` §3.1.
+- A literal number that the catalog marks whole (`Slider`'s `steps`) is
+  a whole number of at least 1 [A2UI: `"type": "integer", "minimum":
+  1`]. On the wire, another number is malformed.
   The child of each tab is a child of its component in the strict tree
   (§5.3 step 3).
 - **A call** is the function's code as a uvarint, a count of at most
@@ -1490,6 +1494,7 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
 | 11 | `Card` | **child**, weight | remote programs |
 | 14 | `Divider` | axis (`horizontal`, `vertical`), weight | remote programs |
 | 15 | `CheckBox` | **label**, **value**, `@checks`, weight | remote programs |
+| 17 | `Slider` | **value**, **max** (a literal number), label, min (a literal number, 0 when absent), steps (a literal whole number of at least 1), `@checks`, weight | remote programs |
 
 - A critical property is also required: a component without it is
   refused. It carries what the component is for.
@@ -1574,6 +1579,35 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
   - `@checks` is read and checked as the plan says (§3.4 of
     `docs/plans/base-catalog-and-themes.md`). The client evaluates it in
     a later step (step 16 of §8.4): until then a check changes nothing.
+- **A `Slider`** is a control for a number in a range [A2UI basic
+  catalog, `Slider`]. A2UI makes `value` and `max` required, so they are
+  critical here. `value` is a number, a binding or a call that gives a
+  number (A2UI's `DynamicNumber`). `min`, `max` and `steps` are literals,
+  as A2UI's schema says.
+  - It is an input, as a `TextField` is. The renderer writes the number
+    to its own copy of the data model, at the path that `value` binds.
+    The write counts cover the path (§4.1). A literal `value`, a call or
+    a binding of `/` shows, and the user cannot change it.
+  - The range is `min` to `max`. A `max` below `min` gives the range of
+    `min` alone [D: Claude, 2026-12-28: A2UI does not say what it
+    does]. The renderer shows a value outside the range at the nearest
+    end, and a value that is not a number at `min`. It writes only a
+    value in the range: with `steps`, only `min` plus a whole number of
+    steps, where a step is (`max` − `min`) / `steps` [A2UI: "the slider
+    will snap to discrete values"].
+  - A drag or a click on the track moves the thumb. The value goes to
+    the copy at the release, and only when the `Slider` is in the place
+    where it was at the press [§4.2 of
+    `docs/plans/base-catalog-and-themes.md`; D: Claude, 2026-12-28: §11
+    has no such rule, so it applies to the `Slider`'s drag only]. A
+    press keeps the focus where it was, as on a `Button`.
+  - ArrowLeft and ArrowRight move it one step, and with Shift ten steps.
+    Home and End move it to `min` and `max` (§12). With no `steps`, a
+    step is a hundredth of the range [D: Claude, 2026-12-28]. A held
+    key moves it at each repeat.
+  - The value shows at the end of the label's line, with at most six
+    significant digits [A2UI's guide: "Optionally display the current
+    numeric value next to the slider track"].
 - **The text of a `Text` is Markdown**, a fixed subset: bold, italic
   and inline code, and nothing else [D: Dan, 2026-12-27, B12 in
   `docs/plans/base-catalog-and-themes.md`; A2UI's `Text` has "no HTML,
@@ -1717,8 +1751,8 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
 - A validation result fits where a boolean goes, and a boolean fits
   where a validation result goes, as A2UI coerces one to the other.
 - A check (`@checks`) is a condition, a binding or a call that gives a
-  boolean, and an optional message [A2UI `CheckRule`]. `CheckBox` takes
-  checks. The client does not evaluate them yet (step 16 of §8.4 in
+  boolean, and an optional message [A2UI `CheckRule`]. `CheckBox` and
+  `Slider` take checks. The client does not evaluate them yet (step 16 of §8.4 in
   `docs/plans/base-catalog-and-themes.md`).
 - **No `Tree` component.** The two lists use `List`. If they look ugly,
   Dan reviews a `Tree` (Dan, 2026-12-11).
@@ -2062,6 +2096,7 @@ variant `primary` uses the button's primary tokens. The map:
 | `Card` | `card.shape` `filled`: a fill of `color.surface-container-high`; `outlined`: an edge of `border.edge` in `color.outline-variant` and no fill; the corner `radius.card`; the space round its child `card.padding.x` and `.y`. A fill goes over what is under the card, so a card in a card stays distinct. No shadow in v1 |
 | `Divider` | a line of `divider.thickness` in `color.outline-variant`, as long as its place; `spacing.pad` round it |
 | `CheckBox` | `control.checkbox.shape` `box`: a square of `control.checkbox.size` with the corner `radius.checkbox`; checked, a fill of `color.primary` with the icon `check` of `icon.set` in `color.on-primary`; clear, an edge of `control.checkbox.edge` in `color.on-surface-variant` and no fill. `switch`: a track of `control.switch.width` by `control.switch.height` with round ends and a round thumb `control.switch.inset` inside it; checked, `color.primary` with the thumb `color.on-primary` at the end; clear, `color.secondary-container` in an edge of `border.edge` in `color.outline`, with the thumb `color.on-surface-variant` at the start. The label is a `Text` `body`, `control.checkbox.gap` after the control. Selected, a ring of `border.focus` in `color.focus` round the control. `spacing.pad` round it |
+| `Slider` | the width of its place; the label a `Text` `body`, with the value as a `Text` `caption` at the end of its line, at least `control.slider.gap` after the label; under it a track of `control.slider.track` with round ends, `color.primary` up to the thumb and `color.secondary-container` after it; a round thumb of `control.slider.thumb` in `color.primary`, whose centre stays half its width inside the ends. Selected, a ring of `border.focus` in `color.focus` round the thumb. `spacing.pad` round it |
 | a surface's panel | `color.surface-container` over `color.surface` |
 | a surface without the focus | an edge of `border.edge` in `color.outline-variant` |
 | the surface with the focus | a ring of `border.focus` in `color.focus`, and a glow of `effect.glow.steps` rings of `color.focus` in the gap, the first at `effect.glow.alpha` |
@@ -2824,17 +2859,18 @@ the `description` of `Button.action` and `List.children` in
   state: the Button or the `TextField` of the focused surface that the
   keys act on. The catalog and the wire do not change. `internal/gui/view` holds the
   rules (`Parts`, `Select`):
-  - **The parts** of a surface are each `List` with its Buttons and
-    `CheckBox`es, each Button and `CheckBox` outside a `List`, and each
-    `TextField`, in the order that they draw [D: Claude]. A Button in a
-    Button's label is not a part. A `CheckBox` in a `List` is a row of
-    it, so that a list of check boxes moves with the arrows [D: Claude,
-    2026-12-28].
+  - **The parts** of a surface are each `List` with its Buttons,
+    `CheckBox`es and `Slider`s, each Button, `CheckBox` and `Slider`
+    outside a `List`, and each `TextField`, in the order that they draw
+    [D: Claude]. A Button in a Button's label is not a part. A
+    `CheckBox` or a `Slider` in a `List` is a row of it, so that a list
+    of them moves with the arrows [D: Claude, 2026-12-28].
   - **The keys.** ArrowUp and ArrowDown move the selection in a `List`.
     In a horizontal `List`, ArrowLeft and ArrowRight move it.
     Home and End go to its ends. PageUp and PageDown move it by the
     rows that show. Enter or Space presses the selected Button, and
-    toggles the selected `CheckBox`. In a
+    toggles the selected `CheckBox`. ArrowLeft, ArrowRight, Shift with
+    them, Home and End move the selected `Slider`, also in a `List`. In a
     `TextField`, Space is a character, and Enter goes on to
     `mosey_keys`. Tab and Shift+Tab go to the first row of the next or
     the previous part, and round again [D: Claude]. A click on a
@@ -2851,8 +2887,8 @@ the `description` of `Button.action` and `List.children` in
     selection's, then the surface's `mosey_keys` (`layout.Route`,
     `ToWidget`).
   - **The key tables.** `view.Select` keeps one key table for each
-    kind of stop: `Button`, `TextField`, `CheckBox` and the rows of a
-    `List`. A key
+    kind of stop: `Button`, `TextField`, `CheckBox`, `Slider` and the
+    rows of a `List`. A key
     goes to the table of the selected node first, then to the `List`'s.
     The real keys and the driver's keys take the same path. `view.Parts`
     takes the renderer's own state of a surface (`view.UIState`), so a

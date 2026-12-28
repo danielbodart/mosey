@@ -646,6 +646,18 @@ func TestIconSetNamesASetOfTheRegistry(t *testing.T) {
 // control.checkbox.shape says so; another shape is refused (§4.1 and
 // §4.4 of docs/plans/base-catalog-and-themes.md). A checked one takes the
 // primary colour, so it follows color.primary.
+// A Slider's track, thumb and colours come from the theme.
+func TestASlidersLookComesFromTheTheme(t *testing.T) {
+	b := Builtin()
+	if s := b.Slider(); s.Track != 4 || s.Thumb != 20 || s.Gap != 8 || s.Done != b.Primary || s.Rest != b.SecondaryContainer || s.Handle != b.Primary {
+		t.Errorf("the built-in Slider = %+v", s)
+	}
+	th := mustParse(t, `{"control":{"slider":{"thumb":{"$type":"dimension","$value":{"value":28,"unit":"px"}}}}}`)
+	if s := th.Slider(); s.Thumb != 28 || s.Track != 4 {
+		t.Errorf("a theme's Slider = %+v", s)
+	}
+}
+
 func TestACheckBoxIsABoxOrASwitchFromTheTheme(t *testing.T) {
 	b := Builtin()
 	on, off := b.CheckBox(true), b.CheckBox(false)

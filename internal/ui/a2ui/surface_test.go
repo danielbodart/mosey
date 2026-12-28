@@ -818,6 +818,11 @@ func fuzzSeeds(f *testing.F) {
 		checkBox("a", `"I agree"`, `{"@path":"/a"}`),
 		`{"id":"b","component":"CheckBox","label":{"@path":"/a"},"value":false,"@checks":[{"condition":{"@path":"/a"}}]}`,
 		`{"id":"l","component":"List","children":{"componentId":"r","path":"/rows"}}`, checkBox("r", `"row"`, `{"@path":"on"}`)))).Diff(NewSurfaces()))
+	// Sliders with a bound value, steps, a negative min, a literal value
+	// outside the range and checks (stage 3 step 7).
+	f.Add(surfacesOf(f, surfaceOf(f, 1, dataLine(`{"v":3}`, column("root", "a", "b"),
+		slider("a", `"label":"Volume","value":{"@path":"/v"},"min":-1.5,"max":10,"steps":4,"@checks":[{"condition":{"@path":"/ok"}}]`),
+		slider("b", `"value":20,"max":1e300`)))).Diff(NewSurfaces()))
 	// Each form of an Icon's name (stage 3 step 4).
 	f.Add(surfacesOf(f, surfaceOf(f, 1, dataLine(`{"i":"star","p":"M0 0h24v24z"}`, column("root", "a", "b", "c", "d"),
 		icon("a", `"warning"`), icon("b", `{"@path":"/i"}`), icon("c", `{"svgPath":"M12 2a10 10 0 1 0 .001 0z"}`),

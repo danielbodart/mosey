@@ -750,8 +750,12 @@ func (d *decoder) readProp(vr *tlv.Reader, pd *PropDef, parent *tlv.Reader) (p P
 		p.Dyn, err = readTypedDyn(vr, pd.Kind)
 	case KLitNumber, KLitBool:
 		v := vr.Value()
-		if vr.Err() == nil && v.Kind != literalKind[pd.Kind] {
+		switch {
+		case vr.Err() != nil:
+		case v.Kind != literalKind[pd.Kind]:
 			err = malformed("not a literal of its type")
+		case pd.Whole && !wholeCount(v.N):
+			err = malformed("not a whole number of at least 1")
 		}
 		p.Dyn = Dyn{Lit: v}
 	case KOptions:

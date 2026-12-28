@@ -406,3 +406,22 @@ func TestACheckBoxBuildsWithItsLabelStateAndPath(t *testing.T) {
 		t.Errorf("the rows = %+v", rows)
 	}
 }
+
+// A Slider holds its label, range, steps and path, and its value held to
+// its range: a value that is no number is its min, and min is 0 when it
+// is absent [A2UI Slider].
+func TestASliderBuildsWithItsValueHeldToItsRange(t *testing.T) {
+	s := surfaceOf(t, a2ui.Remote, `{"id":"root","component":"Column","children":["a","b","c"]},`+
+		`{"id":"a","component":"Slider","label":"Volume","value":{"@path":"/v"},"max":10,"steps":5},`+
+		`{"id":"b","component":"Slider","value":{"@path":"/name"},"min":2,"max":4},`+
+		`{"id":"c","component":"Slider","value":-9,"max":1,"min":-1}`,
+		`{"v":30,"name":"x"}`)
+	root, _ := Build(s, false)
+	k := root.Children
+	if k[0].Text != "Volume" || k[0].Min != 0 || k[0].Max != 10 || k[0].Steps != 5 || k[0].Number != 10 || k[0].Path.String() != "/v" {
+		t.Errorf("a = %+v", k[0])
+	}
+	if k[1].Number != 2 || k[1].Steps != 0 || k[2].Number != -1 || k[2].Path != nil {
+		t.Errorf("b = %+v, c = %+v", k[1], k[2])
+	}
+}

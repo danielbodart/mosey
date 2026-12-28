@@ -217,6 +217,9 @@ type Component struct {
 	Value string `json:"value,omitempty"`
 	// Checked is a CheckBox's state, and absent for every other kind.
 	Checked *bool `json:"checked,omitempty"`
+	// Slider is a Slider's value and range, and absent for every other
+	// kind.
+	Slider *Range `json:"slider,omitempty"`
 	// Obscured says that the TextField hides its text, and Revealed that
 	// its eye shows it now.
 	Obscured bool `json:"obscured,omitempty"`
@@ -264,4 +267,14 @@ type Run struct {
 	Bold   bool   `json:"bold,omitempty"`
 	Italic bool   `json:"italic,omitempty"`
 	Code   bool   `json:"code,omitempty"`
+}
+
+// Range is a Slider's value, held to its range, and its min, max and
+// steps as the surface says them: steps is 0 when it has none [A2UI
+// Slider].
+type Range struct {
+	Value float64 `json:"value"`
+	Min   float64 `json:"min"`
+	Max   float64 `json:"max"`
+	Steps float64 `json:"steps,omitempty"`
 }

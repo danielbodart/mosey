@@ -64,6 +64,14 @@ func FuzzBuild(f *testing.F) {
 		`{"id":"l","component":"List","children":{"componentId":"r","path":"/rows"}},`+
 		`{"id":"r","component":"CheckBox","label":{"@path":"name"},"value":{"@path":"on"}},`+
 		`{"id":"c","component":"CheckBox","label":"x","value":true}`, `{"a":"yes","rows":[{"name":"n","on":true},{"on":1}]}`)))
+	// Sliders: bound, with steps, a literal value outside its range, a
+	// max below its min, and a range wider than a float64 holds (stage 3
+	// step 7).
+	f.Add([]byte(createLine(`{"id":"root","component":"Column","children":["a","b","c","d"]},`+
+		`{"id":"a","component":"Slider","label":"Volume","value":{"@path":"/v"},"max":10,"steps":5},`+
+		`{"id":"b","component":"Slider","value":99,"max":1,"min":-1},`+
+		`{"id":"c","component":"Slider","value":{"@path":"/v"},"max":-5,"min":5},`+
+		`{"id":"d","component":"Slider","value":{"@path":"/w"},"max":1e308,"min":-1e308,"steps":3}`, `{"v":3.3,"w":1e308}`)))
 	f.Fuzz(func(t *testing.T, in []byte) {
 		for _, scope := range []a2ui.Scope{a2ui.Remote, a2ui.Local} {
 			s := surfaceFrom(in, scope)
@@ -106,8 +114,11 @@ func FuzzBuild(f *testing.F) {
 				if x.Icon != "" && (x.Shape != nil || !slices.Contains(a2ui.IconNames, x.Icon)) {
 					t.Fatalf("an Icon %q with the shape %v", x.Icon, x.Shape)
 				}
-				if x.Path != nil && (len(x.Path) == 0 || x.Type != "TextField" && x.Type != "CheckBox") || x.Checked && x.Type != "CheckBox" {
+				if x.Path != nil && (len(x.Path) == 0 || !inputKinds[x.Type]) || x.Checked && x.Type != "CheckBox" {
 					t.Fatalf("a %s with the path %v, checked %v", x.Type, x.Path, x.Checked)
+				}
+				if lo, hi := SliderRange(x); x.Type == "Slider" && !(x.Number >= lo && x.Number <= hi) {
+					t.Fatalf("a Slider's value %v outside [%v, %v]", x.Number, lo, hi)
 				}
 				if x.Type == "Text" && x.Text != markdown.Plain(x.Runs) {
 					t.Fatalf("a Text's plain text %q is not its runs' %q", x.Text, x.Runs)
@@ -141,10 +152,14 @@ func FuzzBuild(f *testing.F) {
 
 // stopKeys are the keys that Select reads, and some that it does not.
 var stopKeys = []string{"Tab", "Shift+Tab", "Enter", "Space", "ArrowUp", "ArrowDown",
+	"ArrowLeft", "ArrowRight", "Shift+ArrowLeft", "Shift+ArrowRight",
 	"Home", "End", "PageUp", "PageDown", "Escape", "a", ""}
 
+// inputKinds are the kinds of node that write to a path.
+var inputKinds = map[string]bool{"TextField": true, "CheckBox": true, "Slider": true}
+
 // stopKinds are the kinds of node that a stop is on (ui.md §12).
-var stopKinds = map[string]bool{"Button": true, "TextField": true, "CheckBox": true}
+var stopKinds = map[string]bool{"Button": true, "TextField": true, "CheckBox": true, "Slider": true}
 
 // checkStops holds Parts and Select of ui.md §12 to their invariants on
 // the tree root: Parts gives only stops of the tree, each once, with
@@ -194,6 +209,12 @@ func checkStops(t *testing.T, root *Node) {
 				st := Select(parts, cur, k, page)
 				if st.Press != nil && (!inParts[st.Press] || st.Press.Type != "Button" && st.Press.Type != "CheckBox") {
 					t.Fatalf("%q presses a %s that is not in parts", k, st.Press.Type)
+				}
+				if st.Set != nil {
+					lo, hi := SliderRange(st.Set)
+					if !inParts[st.Set] || st.Set.Type != "Slider" || !(st.To >= lo && st.To <= hi) {
+						t.Fatalf("%q sets a %s to %v of [%v, %v]", k, st.Set.Type, st.To, lo, hi)
+					}
 				}
 				if st.Taken && st.Sel.Set && !keys[st.Sel.Key] {
 					t.Fatalf("%q selects %x, which is not in parts", k, st.Sel.Key)

@@ -43,6 +43,9 @@
         },
         {
           "$ref": "#/components/CheckBox"
+        },
+        {
+          "$ref": "#/components/Slider"
         }
       ]
     },
@@ -486,6 +489,53 @@
       "required": [
         "component",
         "children"
+      ],
+      "type": "object"
+    },
+    "Slider": {
+      "description": "A control for a number within a range. As the user moves it, the renderer writes the number to its own copy of the data model at the path that value binds (A2UI's two-way binding), as a TextField writes its text. It writes only a number from min to max, on a step when steps is set.",
+      "properties": {
+        "@checks": {
+          "description": "Validation checks on the input: each a condition, a binding or a call that gives a boolean, and an optional message.",
+          "items": {
+            "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/CheckRule"
+          },
+          "maxItems": 8,
+          "type": "array"
+        },
+        "component": {
+          "const": "Slider"
+        },
+        "label": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+          "description": "The label for the slider."
+        },
+        "max": {
+          "description": "The maximum value of the slider.",
+          "type": "number"
+        },
+        "min": {
+          "description": "The minimum value of the slider: 0 when it is absent.",
+          "type": "number"
+        },
+        "steps": {
+          "description": "The number of discrete divisions in the slider range. If specified, the slider will snap to discrete values.",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "value": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicNumber",
+          "description": "The current value. Bind it to a path, such as {\"@path\": \"/volume\"}, so that the user can change it."
+        },
+        "weight": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicNumber",
+          "description": "Flex weight inside a Row or a Column."
+        }
+      },
+      "required": [
+        "component",
+        "value",
+        "max"
       ],
       "type": "object"
     },

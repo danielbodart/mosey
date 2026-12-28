@@ -147,6 +147,14 @@ func shell(b tokens) {
 	b.px("control.switch.inset", 3)
 	b.ref("control.checkbox.gap", Dimension, "spacing.2")
 
+	// A Slider is a track of 4 px with a round thumb of 20 px, as
+	// Material 3's slider before its 2024 change (a 4 dp track, a 20 dp
+	// handle), and its value at least 8 px after its label [D: Claude,
+	// 2026-12-28].
+	b.px("control.slider.track", 4)
+	b.px("control.slider.thumb", 20)
+	b.ref("control.slider.gap", Dimension, "spacing.2")
+
 	// The title bar (§3.1 of docs/plans/gui-and-platforms.md), as
 	// Console's header bar in dark mode draws it: white text, and the
 	// subtitle dimmer (libadwaita's "dim-label" class, 55% opacity), at

@@ -70,8 +70,13 @@ func (d *uiWidgets) selectKey(s *a2ui.Surface, k string) (uiview.Step, []uiview.
 // selection, and presses the selected Button, or toggles the selected
 // CheckBox, once for each press, not for each repeat (first is false for
 // a held key's repeat), as a held key's binding acts once (keymap.go).
+// It moves the selected Slider at each repeat too, as a held arrow moves
+// a slider in other toolkits [D: Claude, 2026-12-28].
 func (w *window) takeStep(d *uiWidgets, seq uint64, st uiview.Step, parts []uiview.Part, first bool) {
 	d.setSelection(seq, parts, st.Sel)
+	if st.Set != nil {
+		d.setNumber(seq, st.Set, st.To)
+	}
 	if st.Press == nil || !first {
 		return
 	}

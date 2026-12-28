@@ -584,6 +584,8 @@ func (r *reader) prop(pd *PropDef, where string, v Value) Prop {
 	case KLitNumber, KLitBool:
 		if v.Kind != literalKind[pd.Kind] {
 			r.fail("%s is not a literal of its type", where)
+		} else if pd.Whole && !wholeCount(v.N) {
+			r.fail("%s is not a whole number of at least 1", where)
 		}
 		p.Dyn = Dyn{Lit: v}
 	case KOptions:
@@ -625,6 +627,10 @@ func (r *reader) prop(pd *PropDef, where string, v Value) Prop {
 	}
 	return p
 }
+
+// wholeCount says whether n is a whole number of at least 1: a
+// PropDef.Whole's value, such as a Slider's steps [A2UI Slider.steps].
+func wholeCount(n float64) bool { return n >= 1 && n == math.Trunc(n) && !math.IsInf(n, 0) }
 
 // literalKind is the type of a literal of each kind that holds one
 // (ui.md §4.2, "The value of a prop").

@@ -496,7 +496,7 @@ var roles = map[string]Role{
 // (driver.Component's Rect).
 func takesRect(kind string) bool {
 	switch kind {
-	case "Button", "TextField", "Eye", "List", "WindowButton", "CheckBox":
+	case "Button", "TextField", "Eye", "List", "WindowButton", "CheckBox", "Slider":
 		return true
 	}
 	return false
@@ -573,6 +573,11 @@ func (b *builder) component(parent *node, sc scope, c driver.Component) bool {
 			st = st.With(StateChecked)
 		}
 		n.act = &action{name: "click", desc: "Check or clear the box", req: press}
+	case "Slider":
+		// A Slider is a stop. Its value goes to a screen reader with
+		// AT-SPI's Value interface, which this bridge does not have yet
+		// (stage 3 step 7 of docs/plans/base-catalog-and-themes.md).
+		st = st.With(StateFocusable)
 	case "TextField":
 		st = st.With(StateFocusable, StateEditable)
 		n.role = RoleEntry

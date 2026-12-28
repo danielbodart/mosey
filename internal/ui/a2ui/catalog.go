@@ -191,7 +191,10 @@ type PropDef struct {
 	// Enum is the list of a KEnum; the first value is the default, which
 	// an unknown value from the wire reads as (versioning.md §8.2 rule 5).
 	Enum []string
-	Doc  string
+	// Whole marks a KLitNumber that is a whole number of at least 1, as
+	// A2UI's Slider.steps is ("type": "integer", "minimum": 1).
+	Whole bool
+	Doc   string
 }
 
 // ComponentDef is one component of the catalog.
@@ -334,6 +337,25 @@ var Catalog = []ComponentDef{
 			Doc: "The state: true for checked. Bind it to a path, such as {\"@path\": \"/agree\"}, so that the user can change it."},
 		{Name: "@checks", Index: 3, Kind: KChecks, Doc: docChecks},
 		{Name: "weight", Index: 4, Kind: KNumber, Doc: docWeight}}},
+	// Slider is A2UI's basic catalog's, with the code of §3.1 of
+	// docs/plans/base-catalog-and-themes.md. A2UI makes value and max
+	// required, so they are critical here; min and max are literal
+	// numbers and steps a literal whole number of at least 1, as A2UI's
+	// schema says, so the renderer lays the track out from the surface
+	// alone.
+	{Name: "Slider", Code: 17, Doc: "A control for a number within a range. " +
+		"As the user moves it, the renderer writes the number to its own copy of the data model " +
+		"at the path that value binds (A2UI's two-way binding), as a TextField writes its text. " +
+		"It writes only a number from min to max, on a step when steps is set.", Props: []PropDef{
+		{Name: "value", Index: 1, Kind: KNumber, Critical: true,
+			Doc: "The current value. Bind it to a path, such as {\"@path\": \"/volume\"}, so that the user can change it."},
+		{Name: "max", Index: 2, Kind: KLitNumber, Critical: true, Doc: "The maximum value of the slider."},
+		{Name: "label", Index: 3, Kind: KString, Doc: "The label for the slider."},
+		{Name: "min", Index: 4, Kind: KLitNumber, Doc: "The minimum value of the slider: 0 when it is absent."},
+		{Name: "steps", Index: 5, Kind: KLitNumber, Whole: true,
+			Doc: "The number of discrete divisions in the slider range. If specified, the slider will snap to discrete values."},
+		{Name: "@checks", Index: 6, Kind: KChecks, Doc: docChecks},
+		{Name: "weight", Index: 7, Kind: KNumber, Doc: docWeight}}},
 }
 
 // docChecks is the description of an input's @checks [A2UI
@@ -458,6 +480,9 @@ func propSchema(p PropDef) map[string]any {
 	case KGroup:
 		return map[string]any{"type": "string", "pattern": fmt.Sprintf("^[a-z0-9-]{0,%d}$", MaxGroup)}
 	case KLitNumber:
+		if p.Whole {
+			return map[string]any{"type": "integer", "minimum": 1}
+		}
 		return map[string]any{"type": "number"}
 	case KLitBool:
 		return map[string]any{"type": "boolean"}

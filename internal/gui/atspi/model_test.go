@@ -583,3 +583,17 @@ func TestACheckBoxSaysItsStateAndItsActionPressesIt(t *testing.T) {
 		t.Errorf("act %+v", r.Act)
 	}
 }
+
+// A Slider is a focusable slider that shows only with a rect.
+func TestASliderIsAFocusableSlider(t *testing.T) {
+	w := sample()
+	w.Surfaces[0].Root.Children = append(w.Surfaces[0].Root.Children,
+		driver.Component{ID: "vol", Node: 17, Kind: "Slider", Text: "Volume", Slider: &driver.Range{Value: 3, Max: 10}, Enabled: true, Rect: rect(10, 550, 200, 24)})
+	m := New("moseygui", "1")
+	m.SetWindow(w)
+	p := find(t, m, RoleSlider, "Volume")
+	ws := call(t, m, p, IfaceAccessible, "GetState").Body[0].([]uint32)
+	if st := States(uint64(ws[0]) | uint64(ws[1])<<32); !st.Has(StateFocusable) || !st.Has(StateShowing) {
+		t.Errorf("the states %v", st)
+	}
+}

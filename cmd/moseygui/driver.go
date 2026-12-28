@@ -621,7 +621,7 @@ type hits struct {
 // window.
 func (p pane) hitAt(x, y float64) hits {
 	var h hits
-	rank := map[placedKind]int{placedEye: 3, placedButton: 2, placedCheck: 2, placedField: 1}
+	rank := map[placedKind]int{placedEye: 3, placedButton: 2, placedCheck: 2, placedSlider: 2, placedField: 1}
 	for i := range p.d.lastPlaced {
 		at := &p.d.lastPlaced[i]
 		r := rectOf(at.rect.Add(image.Pt(0, p.top)))
@@ -647,7 +647,8 @@ func (p pane) hitAt(x, y float64) hits {
 // click is a click at (x, y) on what p's last frame placed: on a surface
 // it goes where a press there goes (renderer.surface): an eye shows or
 // hides its field's text, a Button presses, a CheckBox toggles, a
-// TextField takes the selection, and a press on no Button or CheckBox
+// Slider takes the value at the point, a TextField takes the selection,
+// and a press on no Button, CheckBox or Slider
 // gives the surface the focus. Only
 // the left button presses a component, as Gio's Clickable takes only
 // it. It says whether a surface or the layout took the click, else gives
@@ -679,6 +680,12 @@ func (p pane) click(x, y float64, button string) (bool, *placedAt, error) {
 				hit = true
 			case placedCheck:
 				p.d.toggle(seq, n)
+				hit = true
+			case placedSlider:
+				// A click is a press and a release in one place, so it
+				// counts at once (ui.md §7).
+				at := h.top.rect.Add(image.Pt(0, p.top))
+				p.d.setNumber(seq, n, uiview.SliderAt(n, slideFrac(float32(x)-float32(at.Min.X), at.Dx(), h.top.ends)))
 				hit = true
 			case placedField:
 				p.d.selectField(seq, n)
@@ -980,6 +987,9 @@ func (p pane) component(seq uint64, n *uiview.Node) driver.Component {
 	case "CheckBox":
 		c.Text, label = n.Text, n.Text
 		c.Checked = &n.Checked
+	case "Slider":
+		c.Text, label = n.Text, n.Text
+		c.Slider = &driver.Range{Value: n.Number, Min: n.Min, Max: n.Max, Steps: n.Steps}
 	case "TextField":
 		c.Text, label = n.Text, n.Text
 		c.Value = n.Value
@@ -1018,6 +1028,8 @@ func placedKindOf(n *uiview.Node) placedKind {
 		return placedField
 	case "CheckBox":
 		return placedCheck
+	case "Slider":
+		return placedSlider
 	case "List":
 		return placedList
 	case "Terminal":

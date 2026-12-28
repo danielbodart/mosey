@@ -47,13 +47,18 @@ type Node struct {
 	// typed (A2UI's two-way binding, ui.md §7).
 	Value string
 	// Path is where an input writes what the user enters: a TextField's
-	// text or a CheckBox's state. It is the absolute pointer that its
+	// text, a CheckBox's state or a Slider's number. It is the absolute pointer that its
 	// value binds, or nil when the value is a literal, a call or binds the
 	// whole data model, which the user cannot edit.
 	Path a2ui.Pointer
 	// Checked is a CheckBox's state, resolved as Value is: true only for
 	// the boolean true [A2UI CheckBox.value, a DynamicBoolean].
 	Checked bool
+	// Number is a Slider's value, resolved and held to its range
+	// (SliderRange): a value that is not a finite number is its min. Min
+	// and Max are its min, 0 when absent, and its max; Steps its steps,
+	// or 0 when it has none [A2UI Slider].
+	Number, Min, Max, Steps float64
 	// Variant is a Text's, a Button's or a TextField's variant; Justify is
 	// a Row's or a Column's; Align is a Row's, a Column's or a List's
 	// (B32); Frame is a Surfaces's; Axis is a Divider's axis or a List's
@@ -164,6 +169,18 @@ func (b *builder) node(id string, scope a2ui.Pointer, parent uint64) *Node {
 			v, ok := b.dyn(p.Dyn, scope)
 			n.Checked = ok && v.Kind == a2ui.Bool && v.B
 		}
+		n.Path = b.path(c, scope)
+	case "Slider":
+		n.Text = b.text(c, "label", scope)
+		n.Min, _ = b.number(c, "min", scope)
+		n.Max, _ = b.number(c, "max", scope)
+		n.Steps, _ = b.number(c, "steps", scope)
+		v, ok := b.number(c, "value", scope)
+		lo, hi := SliderRange(n)
+		if !ok {
+			v = lo
+		}
+		n.Number = min(max(v, lo), hi)
 		n.Path = b.path(c, scope)
 	case "Divider":
 		n.Axis = b.enum(c, "axis")
