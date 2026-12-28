@@ -1334,8 +1334,7 @@ registry of kinds:
   - Why a string only: a reference adds its edit's string once more to
     the owner's line, at most 2 bytes of JSON for each byte. A value of
     small elements takes up to 6. The rule keeps the longest line in
-    `MaxOutQueue` (§5.4) [D: Claude, 2026-12-27, a rule beyond B28 for
-    Dan to confirm].
+    `MaxOutQueue` (§5.4) [D: Dan, 2026-12-28, B31].
 - **The mark** is a byte after the context: 0, or 1 for an event of a
   surface with an obscured `TextField` (§5.6). Any other byte refuses
   the diff. An event that ends after the context has no mark and no
