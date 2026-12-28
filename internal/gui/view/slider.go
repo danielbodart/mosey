@@ -54,8 +54,11 @@ func SliderAt(n *Node, f float64) float64 {
 	lo, hi := SliderRange(n)
 	// lo + f×(hi−lo), from halves, so that a range wider than a float64
 	// holds gives no infinity; the result is held to the range, as the
-	// rounding of the halves can step past an end.
-	v := 2 * (lo/2 + f*(hi/2-lo/2))
+	// rounding of the halves can step past an end. The explicit
+	// float64 rounds the product, so that no platform fuses it into the
+	// sum (FMA on arm64, as the Go spec allows): each inlined copy then
+	// gives the same value, on every platform (CI run 52329978213).
+	v := 2 * (lo/2 + float64(f*(hi/2-lo/2)))
 	return min(max(v, lo), hi)
 }
 
