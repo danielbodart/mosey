@@ -203,6 +203,9 @@ type handupWorld struct {
 type handupOptions struct {
 	// noAgent is a session to A that forwards no agent.
 	noAgent bool
+	// local is a session on this machine (bootstrap.md §2.2): its agent
+	// is the local one, with no bind.
+	local bool
 	// agent is the user's agent, if the test has one.
 	agent *fakeAgent
 	// user is the key the agent holds and B takes; nil makes one.
@@ -294,10 +297,17 @@ func newHandupWorld(t *testing.T, o handupOptions) *handupWorld {
 			dial = o.agent.dial
 		}
 		w.session.Agent = &agent.Forwarder{Dial: dial, Bind: w.aBind, Log: log}
+		if o.local {
+			w.session.Agent = &agent.Forwarder{Dial: dial, Unbound: true, Log: log}
+		}
+	}
+	dest := "a"
+	if o.local {
+		dest = bootstrap.LocalDestination
 	}
 	opts := Options{
 		SSH: bootstrap.SSH{
-			Destination: "a",
+			Destination: dest,
 			Server:      "/opt/mosey",
 			Protocol:    probeProtocol,
 			Transport:   sshclient.Transport{Env: w.env()},
@@ -939,6 +949,43 @@ func TestAHandupWithoutAgentForwardingNests(t *testing.T) {
 		if got := w.forwardedTo(); len(got) != 0 {
 			t.Errorf("A forwarded to %q", got)
 		}
+	})
+}
+
+// A session on this machine skips the agent check (jump.md §14.1 step
+// 4) and connects to B as `mosey B` typed here would: B's own config
+// applies, with no -J to A [D: Dan, 2026-12-28]. With an agent and
+// without one, the check passes, and only the connect can fail.
+func TestALocalSessionHandsUpWithoutAForwardedAgent(t *testing.T) {
+	for _, noAgent := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			var got []Options
+			connect := func(_ context.Context, _ *handupLink, b Options) (stackSession, error) {
+				got = append(got, b)
+				return nil, errors.New("no B in this test")
+			}
+			w := newHandupWorld(t, handupOptions{local: true, noAgent: noAgent, connect: connect})
+			w.ask("b").nests(t, handup.ReasonConnectFailedCode)
+			if len(got) != 1 {
+				t.Fatalf("noAgent %v: the connect ran %d times", noAgent, len(got))
+			}
+			if b := got[0].SSH; b.Destination != "b" || b.Options.Jump || b.Local() {
+				t.Errorf("noAgent %v: B is %q, jump %v, local %v", noAgent, b.Destination, b.Options.Jump, b.Local())
+			}
+			if f := w.forwardedTo(); len(f) != 0 {
+				t.Errorf("A forwarded to %q", f)
+			}
+		})
+	}
+}
+
+// From a session on this machine, an unknown host key still nests at
+// once: the nested mosey asks in the terminal, as it does today
+// (jump.md §14.1 step 6).
+func TestALocalSessionStillNestsForAnUnknownHostKey(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newHandupWorld(t, handupOptions{local: true})
+		w.ask("unknown").nests(t, handup.ReasonUnknownHostKeyCode)
 	})
 }
 

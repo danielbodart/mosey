@@ -1022,16 +1022,32 @@ When a REQUEST arrives, the client:
    agent to A, as with `ssh -A`. So hand-up gives A no power that A does
    not have already [G21 (5) as amended]. Without the agent, `mosey B` on
    A nests and uses A's own keys, as `ssh B` on A would.
+   **A session on this machine** (`mosey localhost`, `bootstrap.md`
+   §2.2) skips this step. Its shell already holds the user's own agent
+   and keys, so a hand-up from it adds no power. Thus `mosey B` in a
+   local shell gives the same window as the start screen
+   [D: Dan, 2026-12-28]. The origin is still the user or root (§13): any
+   other kind nests, `unsupported`.
 5. **Config.** It resolves `destination` with its own config
    (`ssh.md` §2.1), as for `mosey -J A destination`. A is a `-J` on the
    command line, so a `ProxyJump` or `ProxyCommand` in B's config does
    not apply (`ssh.md` §3.10). If the config refuses B: `nest`, reason
-   `connect-failed`.
+   `connect-failed`. From a session on this machine, the client resolves
+   `destination` as for `mosey destination` typed here. B's own config
+   applies in full, a `ProxyJump` included (§3), and `localhost` is
+   this machine.
 6. **Host key.** It loads `known_hosts` for B. If B's host key is not
    known: `nest`, reason `unknown-host-key` [G21 (7)].
 7. **Connect.** It connects to B through the connection to A that
    exists (§7), with the flags of the request, and logs in through the
-   agent as §14.2 says. On failure, a refusal by the agent included:
+   agent as §14.2 says. From a session on this machine, it connects to
+   B directly, not through A, with its own agent and keys, as
+   `mosey B` would. A is this machine, so a route through A adds a hop
+   and no fact. B then goes on the stack with no jump host: the bar
+   shows B, as for the start screen [D: Dan, 2026-12-28]. No wire format
+   changes: a stack session offers `handup`, `direct-tcp` and
+   `direct-udp` already (§13), and the direct connect uses none of the
+   last two. On failure, a refusal by the agent included:
    `nest`, reason `connect-failed`. The client's log has the error.
 8. **Push.** It answers `started`, and puts B on top of the stack.
 
@@ -1049,7 +1065,9 @@ already try logins to those names itself.
 
 The client logs in to B with its local agent, as for `mosey -J A B`
 (§7.1). For a hand-up, the agent must also see that A asked for the
-login. So, before the first sign of the login, the client opens a new
+login. A hand-up from a session on this machine is not a forwarded
+sign: the client logs in to B as `mosey B` would, and sends no bind for
+A (§14.1 step 7). So, before the first sign of the login, the client opens a new
 connection to its local agent and sends, in this order:
 
 1. The pinned bind of its session to A (`bootstrap.md` §8): A's host
@@ -1176,7 +1194,7 @@ debug level, for debugging (Dan, 2026-12-10):
 | `no-client` | no client is attached to this session |
 | `old-client` | the attached client cannot hand up |
 | `busy` | too many hand-ups were asked for |
-| `no-agent` | the client's session to A does not forward the agent |
+| `no-agent` | the client's session to A does not forward the agent; a session on this machine never gives it (§14.1 step 4) |
 | `unknown-host-key` | the client does not know B's host key |
 | `chain` | this session is reached through a jump host already |
 | `not-top` | this session is not in front |
@@ -1206,7 +1224,9 @@ path: the line for `gone` (§12.1), and the lines of §9 for `-J`.
    a possible later named feature, if chains are ever needed.
 2. **Consent (§14).** mosey asks no question of its own. Hand-up
    happens only when the session to A forwards the agent, and the agent
-   sees a bind for A, then one for B (§14.2). The agent, such as
+   sees a bind for A, then one for B (§14.2). A session on this machine
+   is the one exception: it hands up with no forwarded agent (§14.1
+   step 4) [D: Dan, 2026-12-28]. The agent, such as
    quoin-signer, decides with its own rules. So there is no galley
    dependency, no admission in galley's settings and no grant in mosey.
 3. **No lines for the choice of path (§15).** Hand-up and nesting are
