@@ -12,10 +12,12 @@
 // the rules that check the host and the directory stay in one place:
 // bootstrap.ParseFrom and the client's §9.2.4 rule.
 //
-// When the shell names no host in OSC 7, the window uses what it knows
-// itself, in the order of titlebar.Host: a nested client's host, then
-// the client's own remote host. So the bar and the new window always
-// agree on the host.
+// A nested client's remote mark ranks above the OSC 7 host, as in the
+// bar (frame.TerminalFacts): the new window goes to the mark's host, in
+// the OSC 7 directory only when the URI names that host or no host
+// [D: Dan, 2026-12-28]. Otherwise, when the shell names no host in
+// OSC 7, the window uses the client's own remote host. So the bar and
+// the new window always agree on the host.
 //
 // A window whose top session is through a jump host, after a hand-up or
 // -J, opens the new window through the same chain, with no MOSEY_FROM

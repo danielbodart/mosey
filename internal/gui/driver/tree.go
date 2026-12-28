@@ -60,15 +60,30 @@ func (r Rect) Contains(x, y float64) bool {
 	return x >= float64(r.X) && y >= float64(r.Y) && x < float64(r.X+r.W) && y < float64(r.Y+r.H)
 }
 
-// Bar is the title bar: the terminal's trusted frame (ui.md §13).
+// Bar is the title bar: the terminal's trusted frame (ui.md §13). Its
+// facts are typed, from the same function as a surface's frame
+// (frame.TerminalFacts), so a reader such as AT-SPI never parses the
+// drawn text [D: Dan, 2026-12-28].
 type Bar struct {
-	Title    string `json:"title"`
-	Subtitle string `json:"subtitle"`
+	// Hops is the chain: the hops that the client measured, then the
+	// claims, each with its name, role and claim flag.
+	Hops []Hop `json:"hops"`
+	// RootClaim says that a nested client claims root and the chain has
+	// no claim to put the role on.
+	RootClaim bool `json:"rootClaim,omitempty"`
 	// Kind and Colour are the trust colour's kind and colour.
 	Kind   string `json:"kind"`
 	Colour string `json:"colour"`
-	// Jump is the measured chain of jump hosts (jump.md §7.6), if any.
-	Jump string `json:"jump,omitempty"`
+	// App is the program status app, cleaned as the bar shows it, or "".
+	App string `json:"app,omitempty"`
+	// Title is the program's title (OSC 2), cleaned as the bar shows it.
+	Title string `json:"title"`
+	// Dir is the directory that the bar shows, or "".
+	Dir string `json:"dir,omitempty"`
+	// Line and Subtitle are the two lines as the bar draws them, before
+	// they are cut to fit.
+	Line     string `json:"line"`
+	Subtitle string `json:"subtitle"`
 	// Mark is the program status mark, if the bar shows one.
 	Mark string `json:"mark,omitempty"`
 	// Focus says that the terminal has the keys: the bar draws at full
@@ -131,8 +146,10 @@ type Frame struct {
 // Hop is one hop of a frame's chain.
 type Hop struct {
 	Name string `json:"name"`
-	// Claim says that the hop is the surface's claim, not a hop that the
-	// client measured: it draws dimmed.
+	// Role is the hop's role: "host", "root" or "container".
+	Role string `json:"role,omitempty"`
+	// Claim says that the hop is a claim, not a hop that the client or
+	// the server measured: it draws dimmed.
 	Claim bool `json:"claim,omitempty"`
 }
 

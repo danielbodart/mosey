@@ -35,9 +35,9 @@ dbus=$(nixout dbus) atspi=$(nixout at-spi2-core) gi=$(nixout gobject-introspecti
 log="$out/moseygui.log"
 busdir="$HARNESS_DIR/a11y"
 mkdir -p "$busdir"
-buspid="" regpid="" gui="" recpid=""
+buspid="" regpid="" gui="" recpid="" listgui="" listrec=""
 stop() {
-  for p in "$gui" "$recpid" "$regpid" "$buspid"; do
+  for p in "$gui" "$recpid" "$listgui" "$listrec" "$regpid" "$buspid"; do
     [ -z "$p" ] || kill "$p" 2>/dev/null || true
   done
 }
@@ -137,4 +137,42 @@ waitfor "the sessions list" grep -q 'sessions open host=localhost id=' "$log"
 # frames: the tree shows a second window, the sessions list's.
 frames() { tree && [ "$(grep -c "^  frame '" "$out/a11y-tree.txt")" -ge 2 ]; }
 waitfor "the sessions list's window in the tree" frames
+
+# The terminal's name and the bar's facts (accessibility.md §3): a
+# session on this machine is "Terminal on HOST". A nested client's
+# remote mark, printed here as the nested client writes it, makes the
+# keys' host the claim, so the name says that host once. read holds the
+# shell, so that its prompt does not set the title again; a nested root
+# mark adds "as root" [D: Dan, 2026-12-28]. Path A and path B with a
+# real sshd are checked through the driver's typed bar in gui-smoke.sh;
+# the name is built from those fields (internal/gui/atspi).
+# The hosts list stays open: stop ends it at the exit.
+listgui=$gui listrec=$recpid
+log="$out/moseygui-term.log"
+env MOSEYGUI_DRIVER=1 SHELL=/bin/sh AT_SPI_BUS_ADDRESS="$address" "$bin/moseygui" -predict never -new localhost 2>"$log.stderr" &
+gui=$!
+: >"$log"
+"$bin/moseygui" -driver -pid "$gui" events >>"$log" 2>&1 &
+recpid=$!
+waitfor "the bridge of the session" grep -q 'accessibility bridge on=true$' "$log"
+named() { tree && grep -qF "terminal '$1' " "$out/a11y-tree.txt"; }
+waitfor "the local terminal's name" named "Terminal on $host"
+# typeline TEXT: the driver types TEXT and Enter in the session.
+typeline() {
+  [ -z "$1" ] || "$bin/moseygui" -driver -pid "$gui" type "$1" || fail "the driver did not type"
+  "$bin/moseygui" -driver -pid "$gui" key Enter || fail "the driver did not press Enter"
+}
+typeline "printf '\\033]666;vte.ext.mosey.remote=far-host\\033\\\\\\033]2;far-title\\033\\\\'; read -r x"
+waitfor "the nested terminal's name" named "Terminal on far-host"
+[ "$(client describe terminal "Terminal on far-host")" = far-title ] ||
+  fail "the terminal's description: $(client describe terminal "Terminal on far-host")"
+facts=$(grep -F "panel 'remote: " "$out/a11y-tree.txt" | head -1)
+[ "$(grep -o "far-host" <<<"$facts" | wc -l)" -eq 1 ] && [ "$(grep -oF "$host" <<<"$facts" | wc -l)" -eq 1 ] ||
+  fail "the bar's facts do not name each host once: $facts"
+typeline "" # ends the read
+typeline "printf '\\033]666;vte.ext.mosey.root=1\\033\\\\'"
+waitfor "the root claim in the name" named "Terminal on far-host as root"
+typeline exit
+wait "$gui" || fail "the session's moseygui ended with an error"
+gui=""
 echo "gui-a11y: the tree is in $out/a11y-tree.txt"

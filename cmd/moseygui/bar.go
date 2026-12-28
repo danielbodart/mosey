@@ -20,6 +20,7 @@ import (
 	"gioui.org/widget"
 	"golang.org/x/image/math/fixed"
 
+	"github.com/danielbodart/mosey/internal/gui/frame"
 	uilayout "github.com/danielbodart/mosey/internal/gui/layout"
 	"github.com/danielbodart/mosey/internal/gui/statusmark"
 	"github.com/danielbodart/mosey/internal/gui/theme"
@@ -114,27 +115,32 @@ func whiteOver(bg color.NRGBA, a float64) color.NRGBA {
 	return color.NRGBA{R: mix(bg.R), G: mix(bg.G), B: mix(bg.B), A: 0xff}
 }
 
-// barFacts is the bar's facts for the newest screen. The caller holds
-// w.mu.
-func (w *window) barFacts() titlebar.State {
-	s := titlebar.State{Remote: w.remote, Here: w.here}
-	if w.grid != nil {
-		s = titlebar.StateOf(w.grid, w.homes, w.remote, w.here)
+// barFacts is the terminal frame's facts for the newest screen, in the
+// order of a surface's frame (frame.TerminalFacts): the hops the client
+// measured, the server's facts, then the claims. The caller holds w.mu.
+func (w *window) barFacts() frame.Facts {
+	p := frame.Path{Here: w.here, Remote: w.remote, Jump: w.jump.Mark}
+	var t frame.Terminal
+	if g := w.grid; g != nil {
+		p.Server = g.Host
+		t = frame.Terminal{Root: g.Root, FarRemote: g.FarRemote, FarRoot: g.FarRoot, Cwd: g.Cwd,
+			Container: g.Container.Name, Home: g.Home, Homes: w.homes}
 	}
-	// The measured chain leads (jump.md §7.6, §14.3).
-	s.Jump = w.jump.Mark
-	return s
+	return frame.TerminalFacts(p, t)
 }
 
-// header is what the bar shows for the newest screen, and the program
-// status mark. The mark's app starts the top line (status.go). Both come
-// under one lock, so the app and the mark agree.
-func (w *window) header() (titlebar.Header, statusmark.Mark) {
+// header is what the bar shows for the newest screen, its facts, and the
+// program status mark. The mark's app starts the top line (status.go).
+// All come under one lock, so they agree.
+func (w *window) header() (titlebar.Header, frame.Facts, statusmark.Mark) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	s := w.barFacts()
-	s.App = w.status.mark.App
-	return titlebar.Bar(s, w.th()), w.status.mark
+	f := w.barFacts()
+	title := ""
+	if w.grid != nil {
+		title = w.grid.Title
+	}
+	return titlebar.Bar(title, w.status.mark.App, f.Kind, f.Chain(), f.Dir, w.th()), f, w.status.mark
 }
 
 // barHeight is the bar's height in pixels: two lines and their padding,
@@ -202,7 +208,7 @@ func (w *window) barConfig(c gioapp.Config) {
 // and the window buttons (§3.1). A drag on the bar outside the buttons
 // moves the window, and a double-click maximises or restores it.
 func (w *window) drawBar(gtx layout.Context, h int) {
-	hd, mark := w.header()
+	hd, _, mark := w.header()
 	th := w.th()
 	st := th.Bar
 	width := gtx.Constraints.Max.X

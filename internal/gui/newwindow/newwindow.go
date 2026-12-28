@@ -84,6 +84,20 @@ func For(f Facts) Launch {
 	if !ok {
 		host, dir = "", ""
 	}
+	if hostname.Valid(f.FarRemote) {
+		// A nested client's remote mark ranks above the OSC 7 host, as in
+		// the bar (frame.TerminalFacts): the keys go to its host. Its
+		// directory is used only when the OSC 7 host is that host, or no
+		// host or localhost, which name the shell's own machine (the
+		// emulator drops the directory when the mark changes, screen.md
+		// §4.7); any other is this machine's, or stale
+		// [D: Dan, 2026-12-28].
+		own := host == "" || strings.EqualFold(host, bootstrap.LocalDestination)
+		if !ok || f.Container != "" || !(own || strings.EqualFold(host, f.FarRemote)) {
+			dir = ""
+		}
+		return remote(f.FarRemote, dir)
+	}
 	if f.Remote != "" && f.Server != "" && strings.EqualFold(host, f.Server) {
 		// The shell is on the server's machine, which the user reached by
 		// the name they typed. The machine's own name may not resolve

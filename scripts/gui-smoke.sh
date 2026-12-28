@@ -1058,9 +1058,12 @@ printf '%s\n' \
   "printf '\\033]666;vte.ext.mosey.remote=far-$n\\033\\\\'" \
   "$title" "head -n 1 >/dev/null" >"$HARNESS_DIR/remote.sh"
 # long: 24 parts of 10 letters, wider than the bar at any window size
-# that the output allows, then last-N.
+# that the output allows, then last-N. It unsets remote.sh's mark
+# first: while a remote mark is set, an OSC 7 host that is not its host
+# shows no directory (ui.md §13) [D: Dan, 2026-12-28].
 long=$(printf 'abcdefghij/%.0s' $(seq 24))last-$n
 printf '%s\n' \
+  "printf '\\033]666;vte.ext.mosey.remote\\033\\\\'" \
   "printf '\\033]666;vte.container.name=box-$n\\033\\\\'" \
   "printf '\\033]0;bar-title-$n\\007\\033]7;file://box-$n%s/$long\\033\\\\' \"\$HOME\"" \
   "head -n 1 >/dev/null" >"$HARNESS_DIR/long.sh"
@@ -1088,7 +1091,9 @@ wtype -k Return
 waitfor "prompt after the long script" prompt
 printf '%s\n' "printf '\\033]666;vte.container.\\033\\\\'" "$title" "printf '\\033]7;file://other-$n/tmp\\033\\\\'" "head -n 1 >/dev/null" >"$HARNESS_DIR/other.sh"
 wtype "sh $HARNESS_DIR/other.sh" -k Return
-waitfor "the bar with the shell's host" bar remote "bar-title-$n" "$me › other-$n · /tmp"
+# The shell names its host, with no remote mark: the host shows as a
+# claim, and the colour stays local (screen.md §8.8).
+waitfor "the bar with the shell's host" bar local "bar-title-$n" "$me › other-$n · /tmp"
 wtype -k Return
 waitfor "prompt after the host script" prompt
 
@@ -1554,6 +1559,14 @@ if subtitle "a › "; then fail "a's bar shows a jump host"; fi
 wtype "printf '\\033]0;title-a\\007'" -k Return
 waitfor "a's title" topis "title-a"
 waitfor "a's prompt after its title" prompt
+# Path A (jump.md §14.1): the window's own session on a. The driver's
+# bar has typed facts (driver.md §5): one measured hop, the server's
+# host, and the program's title [D: Dan, 2026-12-28].
+# barhas JQ: the driver's tree of moseygui $gui passes the jq test JQ on
+# its bar.
+barhas() { drv tree | jq -e ".windows[0].bar | $1" >/dev/null; }
+waitfor "path A's typed bar" barhas \
+  "(.hops | map([.name, .role, (.claim // false)])) == [[\"$here\", \"host\", false]] and .kind == \"remote\" and .title == \"title-a\""
 wtype "mosey -new b" -k Return
 waitfor "b shown on top of a" ontop 2
 waitfor "the chain in b's bar" subtitle "a › $here"
@@ -1627,6 +1640,40 @@ wtype "exit" -k Return
 status=0
 waitgui || status=$?
 [ "$status" -eq 0 ] || fail "moseygui ended with status $status after -J a b"
+
+# Path B (jump.md §14.1): `mosey a` typed in a local session hands up.
+# The session is on this machine, so the client skips the agent check
+# and connects to a directly, with its own config, which is in the
+# harness's throwaway home [D: Dan, 2026-12-28]. The bar then has the
+# same typed facts as path A: one measured hop, no claim, remote. A
+# nested client would add a as a claim after this machine.
+log="$out/moseygui-local-handup.log"
+rm -f "$screen"
+mkdir -p "$HOME/.ssh"
+cp "$far/ssh_config" "$HOME/.ssh/config"
+env SSH_AUTH_SOCK="$agent" MOSEYGUI_DRIVER=1 SHELL=/bin/sh \
+  "$bin/moseygui" -predict never -remote "$bin/mosey" -new localhost 2>"$log.stderr" &
+gui=$!
+record
+waitfor "the local prompt" prompt
+waitfor "keyboard focus on the local session" ready
+waitfor "the local session's typed bar" barhas \
+  "(.hops | map([.name, (.claim // false)])) == [[\"$here\", false]] and .kind == \"local\""
+wtype "$bin/mosey -new a" -k Return
+waitfor "a shown on top of the local session" ontop 2
+waitfor "a's prompt from the local session" prompt
+wtype "printf '\\033]0;title-b\\007'" -k Return
+waitfor "path B's typed bar" barhas \
+  "(.hops | map([.name, .role, (.claim // false)])) == [[\"$here\", \"host\", false]] and .kind == \"remote\" and .title == \"title-b\""
+drv tree >"$out/moseygui-local-handup-tree.json"
+wtype "exit" -k Return
+waitfor "the local session shown again" ontop 1
+waitfor "the local prompt after a" prompt
+wtype "exit" -k Return
+status=0
+waitgui || status=$?
+rm -f "$HOME/.ssh/config"
+[ "$status" -eq 0 ] || fail "moseygui ended with status $status after the local hand-up"
 stopssh
 
 # The UI's surfaces in combined mode (docs/spec/ui.md §11, §13, §16). A
@@ -2480,4 +2527,4 @@ rm -f "$XDG_CONFIG_HOME/mosey/theme.json"
 waitfor "the built-in theme after the file went" grep -q 'theme primary=#5fe3b8$' "$log"
 finish
 
-echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, focus reports, OSC 52, bell, title bar, window buttons, program status, the urgency hint, cursor blink, cursor shapes, new window, hand-up, new window through a jump host, -J, surfaces in combined and separate mode, the hosts list of -list, the copy question, the passphrase question, MoseyForwardUI refuse and allow, the layout and theme files' watch); screenshots in $out"
+echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, focus reports, OSC 52, bell, title bar, window buttons, program status, the urgency hint, cursor blink, cursor shapes, new window, hand-up, the typed bar of path A and B, new window through a jump host, -J, surfaces in combined and separate mode, the hosts list of -list, the copy question, the passphrase question, MoseyForwardUI refuse and allow, the layout and theme files' watch); screenshots in $out"

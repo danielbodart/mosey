@@ -17,8 +17,11 @@
 // (4)), and a hop chain that this build cannot read gives root, the most
 // alarming colour (ui.md §8).
 //
-// The terminal's frame is the title bar (internal/gui/titlebar), with no
-// change in slice C (ui.md §13). This package is for surfaces.
+// The terminal's frame, the title bar, has its facts from here too
+// (TerminalFacts), in the same order: the hops the client measured, the
+// server's facts, then the claims that output writes. Its colour is
+// screen.md §8.8's, where a claim can add a colour, and a root claim red
+// [D: Dan, 2026-12-28]. titlebar only draws the text it is given.
 //
 // It is pure Go, with no Gio and no cgo, so the root module's tests and
 // fuzz target cover it. moseygui draws what it gives.

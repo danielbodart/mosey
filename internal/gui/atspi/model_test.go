@@ -26,7 +26,8 @@ func sample() driver.Window {
 		Name: driver.MainWindow, Kind: "session", Title: "dan@blade: ~", Focused: true, Focus: 7,
 		Size: driver.Size{W: 800, H: 600},
 		Bar: &driver.Bar{
-			Title: "dan@blade: ~", Subtitle: "blade", Kind: "remote", Jump: "gw › blade", Height: 30,
+			Hops: []driver.Hop{{Name: "gw", Role: "host"}, {Name: "blade", Role: "host"}}, Kind: "remote",
+			App: "claude", Title: "dan@blade: ~", Dir: "~", Line: "claude · dan@blade: ~", Subtitle: "gw › blade · ~", Height: 30,
 			Buttons: []driver.Component{{ID: "close", Kind: "WindowButton", Enabled: true, Rect: rect(770, 0, 30, 30)}},
 		},
 		Terminal: &driver.Terminal{Rect: driver.Rect{X: 0, Y: 30, W: 800, H: 400}},
@@ -142,8 +143,11 @@ func TestTheTreeBecomesObjectsWithRolesNamesAndStates(t *testing.T) {
 	if e := call(t, m, msg, IfaceComponent, "GetExtents", CoordWindow).Body[0]; e.(Extents).W == 0 {
 		t.Errorf("the text has no size: %v", e)
 	}
-	term := find(t, m, RoleTerminal, "terminal")
-	if d := get(t, m, term, IfaceAccessible, "Description"); d != "remote: dan@blade: ~, blade, through gw › blade" {
+	// The terminal is named with the program and the host the keys go
+	// to, once; its description is the program's title
+	// [D: Dan, 2026-12-28].
+	term := find(t, m, RoleTerminal, "claude on blade")
+	if d := get(t, m, term, IfaceAccessible, "Description"); d != "dan@blade: ~" {
 		t.Errorf("the terminal's description %q", d)
 	}
 	if p := get(t, m, RootPath, IfaceAccessible, "Parent").(Ref); p.Path != NullPath {
@@ -165,10 +169,39 @@ func TestTheFramesFactsAreReadableText(t *testing.T) {
 	if got := call(t, m, label, IfaceText, "GetText", int32(0), int32(-1)).Body[0]; got != "remote: blade · passphrase" {
 		t.Errorf("the frame's text %q", got)
 	}
-	bar := find(t, m, RolePanel, "remote: dan@blade: ~, blade, through gw › blade")
+	// The bar's panel has every fact, each host once, from the typed
+	// fields.
+	want := "remote: gw › blade · ~, claude, dan@blade: ~"
+	bar := find(t, m, RolePanel, want)
 	facts := m.nodes[bar].children[0]
-	if got := call(t, m, facts, IfaceText, "GetText", int32(0), int32(-1)).Body[0]; !strings.Contains(got.(string), "through gw › blade") {
+	if got := call(t, m, facts, IfaceText, "GetText", int32(0), int32(-1)).Body[0]; got != want {
 		t.Errorf("the title bar's text %q", got)
+	}
+	if n := strings.Count(want, "blade"); n != 2 {
+		t.Errorf("%q names blade %d times: once as a hop, once in the title", want, n)
+	}
+}
+
+// The terminal's name is "<app> on <last hop>": a claim counts, since the
+// keys go there; with no program status it is Terminal; and red, from
+// measured root or a root claim, adds "as root" [D: Dan, 2026-12-28].
+func TestTheTerminalIsNamedWithTheAppAndTheLastHop(t *testing.T) {
+	cases := []struct {
+		name string
+		bar  driver.Bar
+		want string
+	}{
+		{"path A", driver.Bar{Hops: []driver.Hop{{Name: "server", Role: "host"}}, Kind: "remote", App: "claude"}, "claude on server"},
+		{"no program status", driver.Bar{Hops: []driver.Hop{{Name: "dan-desktop", Role: "host"}}, Kind: "local"}, "Terminal on dan-desktop"},
+		{"nested", driver.Bar{Hops: []driver.Hop{{Name: "dan-desktop", Role: "host"}, {Name: "server", Role: "host", Claim: true}}, Kind: "remote", App: "claude"}, "claude on server"},
+		{"measured root", driver.Bar{Hops: []driver.Hop{{Name: "server", Role: "root"}}, Kind: "root"}, "Terminal on server as root"},
+		{"a root claim", driver.Bar{Hops: []driver.Hop{{Name: "dan-desktop", Role: "host"}, {Name: "server", Role: "root", Claim: true}}, Kind: "root", App: "claude"}, "claude on server as root"},
+		{"a jump host", driver.Bar{Hops: []driver.Hop{{Name: "gw", Role: "host"}, {Name: "b", Role: "host"}}, Kind: "remote"}, "Terminal on b"},
+	}
+	for _, c := range cases {
+		if got := terminalName(&c.bar); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
 	}
 }
 
@@ -283,7 +316,7 @@ func TestGrabFocusGivesTheFocusAsTheDriverDoes(t *testing.T) {
 	if r.Act == nil || *r.Act != want {
 		t.Errorf("field %+v", r.Act)
 	}
-	term := find(t, m, RoleTerminal, "terminal")
+	term := find(t, m, RoleTerminal, "claude on blade")
 	r = call(t, m, term, IfaceComponent, "GrabFocus")
 	if r.Act == nil || *r.Act != (driver.Request{Op: driver.OpFocus, Window: driver.MainWindow}) {
 		t.Errorf("terminal %+v", r.Act)
@@ -386,7 +419,7 @@ func TestChildrenChangedWhenASurfaceComesAndGoes(t *testing.T) {
 	w.Focus = 0
 	m.SetWindow(w)
 	win := m.nodes[RootPath].children[0]
-	term := find(t, m, RoleTerminal, "terminal")
+	term := find(t, m, RoleTerminal, "claude on blade")
 
 	w.Surfaces, w.Focus = surface, 7
 	events := m.SetWindow(w)

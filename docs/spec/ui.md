@@ -2223,7 +2223,7 @@ A hop is a record of the create record's `hops` list:
     (§14).
 - **The client's hops.** The client knows its own path: this machine,
   a jump host (G21), the server. It draws them in front of the
-  surface's hops, as `titlebar.Host` does today. It writes nothing into
+  surface's hops, as the title bar does (`frame.TerminalFacts`). It writes nothing into
   the surface. The surface's first hop is the server's own hop, and the
   client's path already ends at that server. So the client does not
   draw the first hop's name. It takes only its role: a `root` first hop
@@ -2675,18 +2675,42 @@ the `description` of `Button.action` and `List.children` in
   make one [D: Claude, 2026-12-13, Dan's standing call: the screen
   reader must get the same trust facts as the eye, and words are the
   simplest way].
-- **The terminal's frame** is today's title bar, with no change in this
-  slice to its facts. Only the focus changes it: while a surface in the
-  window has the focus, the title bar draws dimmed, as "Focus" below
-  says [D: Claude, 2026-12-13, Dan's standing call: "Focus" names the
-  terminal, and only one frame may say that it has the keys]. When
-  the compositor draws the decorations, moseygui cannot dim them. A program writes the OSC 666 container and far-remote marks
-  (`screen.md` §4.6), so mosey does not measure them. They are
-  information, as in other tools, and they keep their colours as today
-  (Dan, 2026-12-11). A forged mark can only add a lower colour. It can
-  never hide red: root, measured from the uid of the pty's foreground
-  process, stays the only security fact (Dan, 2026-11-16). On Linux,
-  slice D adds a measured container fact for the terminal (§14.5).
+- **The terminal's frame** is the title bar. Its facts are a
+  `frame.Facts` too, from `frame.TerminalFacts`, in the same order as a
+  surface's [D: Dan, 2026-12-28]:
+  1. the hops that the client measured: the jump host, then the server
+     (the server's measured host, else the host as typed, else this
+     machine);
+  2. the facts that the server measures: a measured root makes the
+     server's hop root;
+  3. the claims: a nested client's remote mark, then the host of the
+     OSC 7 URI, then the container name. **Open item:** the bar draws
+     its second line in one dim colour, so a claim does not yet draw
+     dimmer than a measured hop there. The driver's tree and the spoken
+     text mark each claim. A claim that names
+     the hop before it does not show again. A nested client's root mark
+     makes the last claim root.
+
+  The remote mark ranks above the OSC 7 host. With a remote mark, an
+  OSC 7 host that is not the mark's host does not show, and neither
+  does its directory. No host and `localhost` name the shell's own
+  machine. Losing a hop is acceptable; a wrong host is never
+  [D: Dan, 2026-12-28]. There is no second host rule in
+  `titlebar`: the bar draws `Facts.Chain` and `Facts.Dir`. The top line
+  is the program status app, then the grid's title.
+- **The terminal's colour** follows `screen.md` §8.8: root, then a
+  container mark, then remote, then local. The marks are information,
+  as in other tools, and keep their colours (Dan, 2026-12-11). A
+  program writes the container, far-remote and far-root marks
+  (`screen.md` §4.6), so they are claims. A claim can add a colour, and
+  the root claim can add red, but no claim can hide the measured red
+  [D: Dan, 2026-12-28]. On Linux, slice D adds a measured container
+  fact for the terminal (§14.5).
+- **Focus and the terminal.** While a surface in the window has the
+  focus, the title bar draws dimmed, as "Focus" below says
+  [D: Claude, 2026-12-13, Dan's standing call: "Focus" names the
+  terminal, and only one frame may say that it has the keys]. When the
+  compositor draws the decorations, moseygui cannot dim them.
 - **The status dot** leads the frame's first line: a dot in the trust
   colour, lighter [D: Claude, 2026-12-16, step 25, from the mockup of
   direction B]. So the kind shows also where the frame draws dimmed.
