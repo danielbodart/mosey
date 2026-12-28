@@ -52,6 +52,8 @@ type command struct {
 	t *testing.T
 	c net.Conn
 	r *bufio.Reader
+	// past says that the capabilities line came (ui.md §5.4).
+	past bool
 }
 
 // run sends line on a new session-socket connection, as the command does.
@@ -67,7 +69,7 @@ func run(t *testing.T, s *Session, line string) *command {
 // next is proto's next line to the command, or "EOF" once it closed.
 func (c *command) next() string {
 	c.t.Helper()
-	l, err := c.r.ReadString('\n')
+	l, err := readAnswer(c.t, c.r, &c.past)
 	if errors.Is(err, io.EOF) && l == "" {
 		return "EOF"
 	}

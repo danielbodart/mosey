@@ -216,6 +216,8 @@ const (
 	docChildren = "Ids, or a template {componentId, path} over a list in the data model."
 	docWeight   = "Flex weight inside a Row or a Column."
 	docJustify  = "Main-axis arrangement."
+	docAlign    = "Cross-axis alignment of the children. stretch, the default, makes each child as wide " +
+		"across as the container; start, center and end keep each child's own size."
 )
 
 // Catalog is catalog v1 (ui.md §7). It becomes the full A2UI v1.0
@@ -231,13 +233,16 @@ var Catalog = []ComponentDef{
 	{Name: "Column", Code: 1, Doc: "Children from top to bottom.", Props: []PropDef{
 		{Name: "children", Index: 1, Kind: KChildren, Critical: true, Doc: docChildren},
 		{Name: "justify", Index: 2, Kind: KEnum, Enum: justify, Doc: docJustify},
-		{Name: "weight", Index: 3, Kind: KNumber, Doc: docWeight}}},
+		{Name: "weight", Index: 3, Kind: KNumber, Doc: docWeight},
+		{Name: "align", Index: 4, Kind: KEnum, Enum: align, Doc: docAlign}}},
 	{Name: "Row", Code: 2, Doc: "Children from left to right.", Props: []PropDef{
 		{Name: "children", Index: 1, Kind: KChildren, Critical: true, Doc: docChildren},
 		{Name: "justify", Index: 2, Kind: KEnum, Enum: justify, Doc: docJustify},
-		{Name: "weight", Index: 3, Kind: KNumber, Doc: docWeight}}},
-	{Name: "Text", Code: 3, Doc: "Plain text. No Markdown, no links.", Props: []PropDef{
-		{Name: "text", Index: 1, Kind: KString, Critical: true, Doc: "The text."},
+		{Name: "weight", Index: 3, Kind: KNumber, Doc: docWeight},
+		{Name: "align", Index: 4, Kind: KEnum, Enum: align, Doc: docAlign}}},
+	{Name: "Text", Code: 3, Doc: "Text, with a fixed Markdown subset: **bold**, *italic* and `inline code`. " +
+		"There are no links, images, HTML, headings or lists: their syntax shows as it is written. Use a Button for a link.", Props: []PropDef{
+		{Name: "text", Index: 1, Kind: KString, Critical: true, Doc: "The text, in the Markdown subset. A backslash before a mark shows the mark."},
 		{Name: "variant", Index: 2, Kind: KEnum, Enum: []string{"body", "caption", "title", "chip"}, Doc: "The style."},
 		{Name: "weight", Index: 3, Kind: KNumber, Doc: docWeight}}},
 	{Name: "Button", Code: 4, Doc: "A button with one child as its label.", Props: []PropDef{
@@ -249,7 +254,8 @@ var Catalog = []ComponentDef{
 		{Name: "children", Index: 1, Kind: KChildren, Critical: true, Doc: docListChildren},
 		{Name: "weight", Index: 2, Kind: KNumber, Doc: docWeight},
 		{Name: "direction", Index: 3, Kind: KEnum, Enum: []string{"vertical", "horizontal"},
-			Doc: "The direction in which the rows go and the list scrolls."}}},
+			Doc: "The direction in which the rows go and the list scrolls."},
+		{Name: "align", Index: 4, Kind: KEnum, Enum: align, Doc: docAlign}}},
 	{Name: "Terminal", Code: 6, LocalOnly: true, Mosey: true, Doc: "The local layout only: the terminal of the session's connection. " +
 		"Its cells, keys, selection and size are moseygui's, never a document's.", Props: []PropDef{
 		{Name: "weight", Index: 1, Kind: KNumber, Doc: docWeight}}},
@@ -287,6 +293,13 @@ var Catalog = []ComponentDef{
 // so the values that came later are appended (§3.1 of
 // docs/plans/base-catalog-and-themes.md).
 var justify = []string{"start", "center", "end", "spaceBetween", "spaceAround", "spaceEvenly", "stretch"}
+
+// align is A2UI's cross-axis alignment of a Row, a Column and a List,
+// whose default is stretch [A2UI catalogs/basic/v1/catalog.json] (B32 of
+// docs/plans/base-catalog-and-themes.md). A new enum starts with A2UI's
+// default, because an absent or unknown value reads as the first one
+// (§3.1 of the same plan, versioning.md §8.2 rule 5).
+var align = []string{"stretch", "start", "center", "end"}
 
 var (
 	byName = map[string]*ComponentDef{}

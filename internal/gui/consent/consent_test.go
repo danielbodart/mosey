@@ -159,3 +159,16 @@ func TestTheAskQuestionDefaultsToNo(t *testing.T) {
 		t.Error("DefaultNo is wrong")
 	}
 }
+
+// A Text reads Markdown (B12), but the question is a fact: it shows
+// exactly, marks and all.
+func TestAQuestionWithMarksShowsExactly(t *testing.T) {
+	q := "mosey: _build_ has no mosey this one can use. Copy this one (linux/amd64, 1 MB) to ~/*bin*/ there? [Y/n] "
+	s, err := Surface(7, q, "here")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text, _, _ := buttons(t, s); text != Text(q) {
+		t.Errorf("the question shows %q, not %q", text, Text(q))
+	}
+}

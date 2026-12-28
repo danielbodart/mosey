@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/danielbodart/mosey/internal/gui/frame"
+	"github.com/danielbodart/mosey/internal/gui/markdown"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
 	"github.com/danielbodart/mosey/internal/ui/hop"
 )
@@ -34,16 +35,18 @@ const (
 // the copy question's buttons are (internal/gui/consent). OK and Enter
 // bind the field's path in their context, so they give the value; Escape
 // declines, as in the desktop's own dialogs.
+// The default of align is stretch (B32), so the Column sets start and
+// the Row center: the alignments of before B32, which keep the look.
 const line = `{"version":"1.0","createSurface":{"surfaceId":"passphrase",` +
 	`"catalogId":"https://github.com/danielbodart/mosey/catalog/v1",` +
 	`"metadata":{"extensions":{"mosey_group":"consent","mosey_label":"passphrase",` +
 	`"mosey_keys":{"Enter":{"event":{"name":"ok","context":{"passphrase":{"@path":"/passphrase"}}}},` +
 	`"Escape":{"event":{"name":"cancel"}}}}},` +
 	`"components":[` +
-	`{"id":"root","component":"Column","children":["prompt","field","buttons"]},` +
+	`{"id":"root","component":"Column","children":["prompt","field","buttons"],"align":"start"},` +
 	`{"id":"prompt","component":"Text","text":{"@path":"/prompt"}},` +
 	`{"id":"field","component":"TextField","label":"Passphrase","value":{"@path":"/passphrase"},"variant":"obscured"},` +
-	`{"id":"buttons","component":"Row","children":["cancel","ok"],"justify":"end"},` +
+	`{"id":"buttons","component":"Row","children":["cancel","ok"],"justify":"end","align":"center"},` +
 	`{"id":"cancel","component":"Button","child":"cancelLabel","action":{"event":{"name":"cancel"}}},` +
 	`{"id":"cancelLabel","component":"Text","text":"Cancel"},` +
 	`{"id":"ok","component":"Button","child":"okLabel","variant":"primary",` +
@@ -91,7 +94,7 @@ func New(seq uint64, prompt, here string) (*Question, error) {
 	if err := s.Hops.Check(); err != nil {
 		return nil, fmt.Errorf("the passphrase question's hop: %w", err)
 	}
-	s.Data = a2ui.ObjectOf(a2ui.M(Member, a2ui.StringValue("")), a2ui.M("prompt", a2ui.StringValue(Text(prompt))))
+	s.Data = a2ui.ObjectOf(a2ui.M(Member, a2ui.StringValue("")), a2ui.M("prompt", a2ui.StringValue(markdown.Escape(Text(prompt)))))
 	// The text is added after the JSON check, so the whole surface goes
 	// through the client's checks too.
 	if _, err := a2ui.NewSurfaces().With(s); err != nil {

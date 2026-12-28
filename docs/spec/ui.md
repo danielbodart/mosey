@@ -1127,8 +1127,27 @@ documentation says so (§10).
 
 ### 5.4 The lines out
 
-proto sends three kinds of line to an owner [G20 (5)]:
+proto sends four kinds of line to an owner [G20 (5)]:
 
+- **`a2uiRendererCapabilities`**: the first line on each connection.
+  proto writes it before it reads a line [D: Dan, 2026-12-27, B29 in
+  `docs/plans/base-catalog-and-themes.md`].
+  ```
+  {"a2uiRendererCapabilities":{"1.0":{"supportedCatalogIds":[…]}}}
+  ```
+  `supportedCatalogIds` lists mosey's catalog id first, then the basic
+  id (§7.0). The list comes from the catalog table
+  (`a2ui.SupportedCatalogIDs`), so it never names a catalog that mosey
+  does not take. The value of the line's one member is the object of
+  A2UI's `renderer_capabilities.json`, with its version key, under a
+  name of its own [D: Dan, 2026-12-28; A2UI
+  `renderer_capabilities.json`]. So the line has no `version` member,
+  unlike the other lines. A2UI sends this object in the metadata of an
+  A2A message. The socket has
+  no such envelope, so it is a line of its own. An A2UI library on the
+  socket chooses a catalog from it. An owner that draws nothing can skip
+  it: hand-up skips it (`jump.md` §11). It is an addition in the
+  current protocol number. No number changes.
 - **`action`**: a user's action on one of its surfaces (§6).
   ```
   {"version":"1.0","action":{"name":N,"surfaceId":S,"sourceComponentId":C,"timestamp":T,"context":{…}}}
@@ -1160,7 +1179,10 @@ line: "Copyright Google LLC", Apache-2.0. A2UI has no `NOTICE` file at
 that commit. Step 22 (a) also added a line for the schemas to
 `DEPENDENCIES.md`. mosey is Apache-2.0 too (PLAN D2), so it needs no
 second licence text. A test checks each A2UI message line that proto writes,
-`action` and `error`, against them. The lines are in
+`action` and `error`, against them. A second test checks the
+capabilities line: the value of its one member,
+`a2uiRendererCapabilities`, against `renderer_capabilities.json`. That line is in
+`testdata/schema/caps.jsonl`, with a negative control. The lines are in
 `testdata/schema/out.jsonl`, with a negative control.
 `check.py` records the verdicts of `renderer_to_agent.json` on them,
 with the format check of `timestamp` (step 22 (g)).
@@ -1169,8 +1191,8 @@ The `mosey_handup` and
 their own tests check them.
 
 Each connection has an out queue of at most `MaxOutQueue` bytes (§15).
-All lines out go through it: the actions, the `error` lines and
-hand-up's answers. An owner that does not read fills it. proto then closes the connection,
+All lines out go through it: the capabilities line, the actions, the
+`error` lines and hand-up's answers. An owner that does not read fills it. proto then closes the connection,
 and its surfaces go [choice: proto must not hold unbounded memory,
 `server.md` §6.3]. The value of `MaxOutQueue` is a bound open to
 discussion, not a hard limit (§15). An action line is at most about
@@ -1390,11 +1412,11 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
 
 | code | component | properties (critical in bold) | used by |
 |---|---|---|---|
-| 1 | `Column` | **children**, justify, weight | all |
-| 2 | `Row` | **children**, justify, weight | all |
+| 1 | `Column` | **children**, justify, weight, align (`stretch`, `start`, `center`, `end`) | all |
+| 2 | `Row` | **children**, justify, weight, align (`stretch`, `start`, `center`, `end`) | all |
 | 3 | `Text` | **text**, variant (`body`, `caption`, `title`, `chip`), weight | the hosts list, the sessions list |
 | 4 | `Button` | **child**, **action**, variant (`default`, `primary`, `borderless`), weight | a host, a session |
-| 5 | `List` | **children** (ids or a template), weight, direction (`vertical`, `horizontal`) | the hosts list, the sessions list |
+| 5 | `List` | **children** (ids or a template), weight, direction (`vertical`, `horizontal`), align (`stretch`, `start`, `center`, `end`) | the hosts list, the sessions list |
 | 6 | `Terminal` | weight | the local layout only |
 | 7 | `Surfaces` | **group** (`""` is the default place), frame (`bar`, `line`), weight | the local layout only |
 | 8 | `TextField` | **label**, **value**, variant (`shortText`, `obscured`), weight | the passphrase question (§7.5); remote programs (§5.6) |
@@ -1410,12 +1432,60 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
   an edge (`card.shape`, §7.2). A `Divider` draws a line across its
   place: a `horizontal` one is as wide as its place, a `vertical` one as
   high. It takes no input. Neither is a stop (§12).
+- **The text of a `Text` is Markdown**, a fixed subset: bold, italic
+  and inline code, and nothing else [D: Dan, 2026-12-27, B12 in
+  `docs/plans/base-catalog-and-themes.md`; A2UI's `Text` has "no HTML,
+  images, or links"]. `internal/gui/markdown` reads it on the client.
+  The rules, in the order in which a character is tried from the left:
+  1. A backslash before an ASCII punctuation character gives that
+     character as text. Any other backslash is text.
+  2. A run of n backticks opens inline code. The next run of exactly n
+     backticks closes it. No mark counts inside. One space goes at each
+     end when the code starts and ends with a space and is not only
+     spaces. A run with no closer is text.
+  3. Link and image syntax, `[label](destination)` with no bracket in
+     the label, is text exactly as written. So is `<...>` with no
+     space, tab, line end or `<` inside: an autolink or an HTML tag. No
+     mark and no backslash counts inside them. So no URL hides behind a
+     label (B12). A link is a `Button` with `openUrl`.
+  4. `*` and `_` make emphasis by CommonMark's rules for delimiter runs
+     [CommonMark 0.31.2 §6.2]: one pair is italic, two pairs are bold.
+     `_` makes no emphasis inside a word. A mark with no partner is
+     text.
+  There are no headings, lists or HTML: `#`, `-` and `<b>` are text. A
+  heading is the variant `title` (B30). A text over `markdown.MaxInput`
+  (8192 B, the longest string of a surface [derived: `MaxLongText`]),
+  or with more than `markdown.MaxRuns` = 256 runs [choice: each run is a label
+  in each frame], shows as one plain run, exactly as written. The
+  renderer draws one label for each run on each line (§7.2). The driver
+  and a screen reader get the plain text: the text without its marks.
+- mosey's own surfaces show facts with escapes, so that each fact shows
+  exactly: the hosts list's names, the sessions list's names, the copy
+  question and the passphrase prompt (§7.1, §7.4, §7.5). A host row and
+  a session row bind the label's `Text` to `label`, the name escaped,
+  and the action to `name`, the name as it is.
 - `justify` is one of `start`, `center`, `end`, `spaceBetween`,
   `spaceAround`, `spaceEvenly` and `stretch` [S13, A2UI]. It follows
   CSS's `justify-content`, as A2UI's guide says [A2UI
   `basic_catalog_implementation_guide.md`]: `stretch` is `start` in a
   flex box, because a child grows by its `weight`. `weight` is a number
   or a binding.
+- `align` places the children of a `Row`, a `Column` or a `List`
+  across. It follows CSS's `align-items`, as A2UI's guide says. The
+  default is `stretch`, as in A2UI v1.0 [D: Dan, 2026-12-28, B32 in
+  `docs/plans/base-catalog-and-themes.md`]. It is first in the list, so
+  an absent or unknown value reads as `stretch` (plan §3.1,
+  `versioning.md` §8.2 rule 5).
+  - `stretch` makes each child as wide across as its container: the
+    container's least size across, or its widest child, if that is
+    more. A `List` measures its widest shown row for this.
+    A `Text` keeps its own size, at the start.
+  - `start`, `center` and `end` keep each child's own size, at the
+    start, the centre or the end across.
+  mosey's own surfaces set `align`, so that their look does not change
+  (B32): each `Column` and `List` sets `start`, and each `Row` sets
+  `center`. The GUI harness checks these values on each of them and
+  saves a screenshot of each (`scripts/gui-smoke.sh`).
 - A `List` goes from the top and scrolls up and down, or with
   `direction` `horizontal` goes from the left and scrolls left and
   right. A row of a horizontal `List` is at most as wide as the list.
@@ -1547,10 +1617,9 @@ protocol number changes. Only proto and the local layout keep the
 default of each surface, for the `updateComponents` that follow.
 
 A2UI lets a renderer list its catalogs in `supportedCatalogIds`
-[A2UI `renderer_capabilities.json`]. A2UI sends that list in the
-metadata of an A2A message. The session socket has no such message, so
-mosey sends no list. `catalog.json` names both ids in its
-`instructions`.
+[A2UI `renderer_capabilities.json`]. proto sends the list, mosey's id
+first, in the capabilities line, the first line on each connection
+(§5.4, B29). `catalog.json` names both ids in its `instructions`.
 
 ### 7.1 The stage-one surfaces: hosts and sessions
 
@@ -1628,9 +1697,10 @@ machine, not from a far side.
   first name is its first in the order above. Only the first
   `tlv.MaxItems` names are resolved, and each config file is read once
   for all of them (`hosts.Rows`, `hosts.Resolver`).
-- **The surface** (`internal/gui/hosts`) is a `List` over `/hosts`.
-  Each row is a `Button` (variant `borderless`) whose label is a `Row`
-  of two `Text`s: the row's first name, then its other names, after
+- **The surface** (`internal/gui/hosts`) is a `List` (align `start`)
+  over `/hosts`. Each row is a `Button` (variant `borderless`) whose
+  label is a `Row` (align `center`) of two `Text`s: the row's first name, then its other names, each
+  escaped (§7, B12), after
   " · " and with ", " between them, in the variant `caption`, which is
   dimmer. For example: "blade · blade.lan, b". Its action is `open`,
   with the context `{"host": name}`, where name is the first name,
@@ -1690,13 +1760,15 @@ machine, not from a far side.
   every `SessionsPoll`, and sends them again when they change.
 - **The surface** has a fixed row "New session" [D: Dan, 2026-12-16,
   option C]. It shows also when the host has no sessions. The surface
-  is a `Column` of two parts. The first is the fixed row: a `Button`
+  is a `Column` (align `start`) of two parts. The first is the fixed row: a `Button`
   (variant `borderless`) with the action `new` and no context. The
-  second is a `List` over `/sessions`, with the weight 1 [D: Claude,
+  second is a `List` over `/sessions`, with the weight 1 and align
+  `start` [D: Claude,
   2026-12-16, Dan's standing call: the simplest shape that keeps the
   row in view while the list scrolls]. Each row is a `Button`
-  (variant `borderless`) whose label is a `Row` (`spaceBetween`) of the
-  session's name as a `Text` and its state as a `Text` of variant
+  (variant `borderless`) whose label is a `Row` (`spaceBetween`, align
+  `center`) of the
+  session's name, escaped (§7), as a `Text` and its state as a `Text` of variant
   `chip`, a small label on a fill of its own [D: Dan, 2026-12-16,
   step 25: the mockup's chip, kept in catalog v1; an older moseygui reads `chip` as `body`,
   `versioning.md` §8.2 rule 5]. Its action is `attach`, with the context
@@ -1712,16 +1784,16 @@ machine, not from a far side.
   if it has exactly the shape above (`sessionsui.Check`):
   - the group `sessions`, the label `sessions`, no `sendDataModel` and
     no frame-off;
-  - the components of the shape, the same in each property: the
-    `Column`, the New session `Button` (action `new`, no context) with
+  - the components of the shape, the same in each property, `align`
+    too (B32): the `Column`, the New session `Button` (action `new`, no context) with
     its `Text` "New session", the `List` of weight 1 over `/sessions`,
     and the row `Button` (action `attach`, context
     `{"session": name}`) with its `Row` of the name `Text` and the
     `chip` state `Text`;
   - the data model `{"sessions": [...]}` alone. Each row is an object
-    of a `name` and a `state` alone. The name passes
-    `bootstrap.ValidSessionName`. The state is `new`, `attached` or
-    `detached`.
+    of a `name`, a `label` and a `state` alone. The name passes
+    `bootstrap.ValidSessionName`. The label is the name escaped
+    (`sessionsui.Row`). The state is `new`, `attached` or `detached`.
 
   moseygui ignores the surface's `mosey_keys`: a host cannot bind a key
   on the list. It drops any other surface, and logs the first drop of
@@ -1834,6 +1906,9 @@ variant `primary` uses the button's primary tokens. The map:
 | `Text`, colour | `color.on-surface`; in a `Button`, that button's text colour |
 | `Text` `caption`, colour | `color.on-surface-variant`, which is dimmer; in a `default` or `primary` `Button`, that button's text colour |
 | `Text` and `Button`, space round them | `spacing.pad` |
+| `Text` bold run | the heavier of the variant's weight and `typography.strong.weight` |
+| `Text` italic run | the italic style of the variant's font |
+| `Text` code run | `font.terminal.family`, in the colour of the `Text`, on a fill `code.fill` with the corner `radius.code`; the space at its sides `code.padding.x` and above and below `code.padding.y` |
 | `Button` `default` | fill `color.secondary-container`, edge `color.outline`, text `color.on-secondary-container`, corner `radius.button` |
 | `Button` `primary` | fill `color.primary`, text `color.on-primary`, corner `radius.button` |
 | `Button` `default` and `primary` | the space round the label `control.padding.button.x` and `.y`; under the pointer, the fill goes `state.button.hover` toward white |
@@ -2036,7 +2111,7 @@ written again. The rules of the tree:
   text [D: Claude, 2026-12-13, Dan's standing call: a list or an object
   has no one text, and the owner binds the member it means].
 - **An enum property that is absent** reads as its first value in the
-  catalog: `start`, `body`, `default` or `bar` (`versioning.md` §8.2
+  catalog: `start`, `stretch`, `body`, `default` or `bar` (`versioning.md` §8.2
   rule 5).
 - **A weight** that is not a number above 0 gives no weight: the node
   takes its own size. A weight above `MaxWeight` reads as `MaxWeight`.
@@ -2051,8 +2126,9 @@ written again. The rules of the tree:
   `Row` that is not in a `Row` fills the width that it has, as A2UI's
   basic catalog says of a `Row`, so its `justify` has space to share. A
   `Row` in a `Row` takes its own size, so that it leaves room for the
-  next ones [D: Claude, 2026-12-20]. A `Row` centres its children
-  across, so a caption sits on the line of the text next to it. A `Column` puts them at its start. In a combined
+  next ones [D: Claude, 2026-12-20]. mosey's own `Row`s set `align`
+  `center`, so a caption sits on the line of the text next to it, and
+  their `Column`s set `start` (B32). In a combined
   window, the surfaces of one place have `spacing.gap` round each of
   them and the corner `radius.window` [D: Claude, 2026-12-16, step 25,
   from the mockup of direction B].
@@ -2855,6 +2931,8 @@ values that it cites.
 | `MaxChecks` | 8 checks on one component | ui | [choice] §7 |
 | `MaxCalls` | 128 calls in one surface, nested calls included | ui | [choice] §7 |
 | `MaxPattern` | 256 B: one `regex` pattern | ui | [choice] §7 |
+| `markdown.MaxInput` | 8192 B: the longest `Text` whose marks the client reads | client | [derived: `MaxLongText`, the longest string of a surface] §7 |
+| `markdown.MaxRuns` | 256 runs in one `Text` | client | [choice: each run is a label in each frame] §7 |
 | `MaxHops` | 8 | ui | [choice: G21 allows one jump host; 8 leaves room for claims] |
 | `MaxHopName` | 255 B | ui | [derived: the largest host name that `server.md` §2.11 allows] §8 |
 | `MaxUIConns` | 32 | proto | [choice] §5.1. A bound open to discussion, not a hard limit; origins have at most half |

@@ -18,6 +18,7 @@ import (
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
 	"github.com/danielbodart/mosey/internal/ui/hop"
 	"github.com/danielbodart/mosey/internal/ui/tlv"
+	"github.com/danielbodart/mosey/internal/uisock"
 )
 
 // The latency gate's test owner (ui.md §3.9, runs 3 and 4): a program on
@@ -87,9 +88,9 @@ type gateOwner struct {
 
 // startGateOwner connects a test owner to srv's session socket and starts
 // work. stop ends it: it closes the connection, and proto deletes its
-// surfaces (ui.md §5.5). Any line proto writes back is an error line, a
-// refused message, and fails the test: the owner's every message must
-// count.
+// surfaces (ui.md §5.5). proto's first line is the capabilities line
+// (ui.md §5.4). Any line after it is an error line, a refused message,
+// and fails the test: the owner's every message must count.
 func startGateOwner(t *testing.T, srv *server.Session, work gateWork, seed uint64) (stop func()) {
 	if work == workNone {
 		return func() {}
@@ -102,7 +103,10 @@ func startGateOwner(t *testing.T, srv *server.Session, work gateWork, seed uint6
 		defer o.done.Done()
 		lines := bufio.NewScanner(mine)
 		lines.Buffer(nil, 1<<20)
-		for lines.Scan() {
+		for first := true; lines.Scan(); first = false {
+			if first && uisock.IsCapabilities([]byte(lines.Text()+"\n")) {
+				continue
+			}
 			t.Errorf("proto refused a line of the test owner: %s", lines.Text())
 		}
 	}()

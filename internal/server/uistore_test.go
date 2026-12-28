@@ -20,6 +20,8 @@ type owner struct {
 	t *testing.T
 	c net.Conn
 	r *bufio.Reader
+	// past says that the capabilities line came (ui.md §5.4).
+	past bool
 }
 
 // connect opens a session-socket connection on the listener l.
@@ -47,7 +49,7 @@ func (o *owner) send(line string) {
 // next is proto's next line, or "EOF" once it closed the connection.
 func (o *owner) next() string {
 	o.t.Helper()
-	l, err := o.r.ReadString('\n')
+	l, err := readAnswer(o.t, o.r, &o.past)
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrClosedPipe) {
 		if l == "" {
 			return "EOF"

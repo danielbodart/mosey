@@ -129,3 +129,24 @@ func (t *Theme) Card() CardStyle {
 // hairline of a surface without the focus. Its width is
 // divider.thickness.
 func (t *Theme) DividerColour() color.NRGBA { return t.OutlineVariant }
+
+// CodeStyle is the look of an inline code run of a Text (B12): its fill
+// and corner, and the space at its sides and above and below it, as a
+// multiple of Pad. Its text is in the terminal's font
+// (font.terminal.family), in the colour of the Text round it.
+type CodeStyle struct {
+	Fill   color.NRGBA
+	Radius float64
+	Pad    Padding
+}
+
+// Code is the look of an inline code run: code.fill, radius.code and
+// code.padding.
+func (t *Theme) Code() CodeStyle {
+	return CodeStyle{Fill: t.CodeFill, Radius: t.CodeRadius, Pad: t.CodePad}
+}
+
+// Strong is the weight of a bold run in a Text of weight w: the heavier
+// of w and typography.strong.weight, so that bold in a title is never
+// lighter than the title.
+func (t *Theme) Strong(w int) int { return max(w, t.StrongWeight) }

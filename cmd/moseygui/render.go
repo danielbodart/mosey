@@ -11,6 +11,7 @@ import (
 	"gioui.org/f32"
 	"gioui.org/font"
 	"gioui.org/io/event"
+	"gioui.org/io/input"
 	"gioui.org/io/pointer"
 	"gioui.org/io/system"
 	"gioui.org/layout"
@@ -24,6 +25,7 @@ import (
 	"github.com/danielbodart/mosey/internal/gui/driver"
 	"github.com/danielbodart/mosey/internal/gui/frame"
 	"github.com/danielbodart/mosey/internal/gui/hosts"
+	"github.com/danielbodart/mosey/internal/gui/markdown"
 	"github.com/danielbodart/mosey/internal/gui/secret"
 	"github.com/danielbodart/mosey/internal/gui/theme"
 	uiview "github.com/danielbodart/mosey/internal/gui/view"
@@ -134,11 +136,11 @@ func (r *renderer) node(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 func (r *renderer) kind(gtx layout.Context, seq uint64, n *uiview.Node) layout.Dimensions {
 	switch n.Type {
 	case "Column":
-		return r.flex(gtx, seq, layout.Vertical, n.Justify, n.Children)
+		return r.flex(gtx, seq, layout.Vertical, n.Justify, n.Align, n.Children)
 	case "Row":
-		return r.flex(gtx, seq, layout.Horizontal, n.Justify, n.Children)
+		return r.flex(gtx, seq, layout.Horizontal, n.Justify, n.Align, n.Children)
 	case "Text":
-		return r.text(gtx, n.Text, n.Variant, r.f.th.TextColour(n.Variant, r.on))
+		return r.text(gtx, n.Runs, n.Variant, r.f.th.TextColour(n.Variant, r.on))
 	case "Button":
 		return r.button(gtx, seq, n)
 	case "TextField":
@@ -166,11 +168,15 @@ func (r *renderer) kind(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 // itself in a Row fills the width that it has, as A2UI's basic catalog
 // says of a Row, so its justify has space to share; a Row in a Row takes
 // its own size, so that it leaves room for the ones after it [D: Claude,
-// 2026-12-20]. A Column puts its children at its start; a Row centres
-// them across, so a caption sits on the line of the text next to it [D:
-// Claude, 2026-12-16]. It is written here, not taken from Flex, so that
-// the renderer knows where each child lands (renderer.placed).
-func (r *renderer) flex(gtx layout.Context, seq uint64, axis layout.Axis, justify string, kids []*uiview.Node) layout.Dimensions {
+// 2026-12-20]. align places the children across, as CSS's align-items,
+// which A2UI's guide maps it to (B32): stretch makes each child as wide
+// across as the flex, which is its least size across or its widest
+// child, whichever is more; start, center and end keep each child's own
+// size. A Button's label and a Card's child are one child in a stretch
+// flex, which gives it the least size of its place, as before B32. It is
+// written here, not taken from Flex, so that the renderer knows where
+// each child lands (renderer.placed).
+func (r *renderer) flex(gtx layout.Context, seq uint64, axis layout.Axis, justify, align string, kids []*uiview.Node) layout.Dimensions {
 	main := func(p image.Point) int { return axis.Convert(p).X }
 	cross := func(p image.Point) int { return axis.Convert(p).Y }
 	at := func(m, c int) image.Point { return axis.Convert(image.Pt(m, c)) }
@@ -184,19 +190,23 @@ func (r *renderer) flex(gtx layout.Context, seq uint64, axis layout.Axis, justif
 	r.inRow = axis == layout.Horizontal
 	defer func() { r.inRow = inRow }()
 
+	// Each child's placed rectangles are kept with it, from its own top
+	// left, and added in the children's order once each child's place is
+	// known: a child can be drawn more than once (stretch, spans).
 	type laid struct {
-		call       op.CallOp
-		size       image.Point
-		start, end int
+		call   op.CallOp
+		size   image.Point
+		placed []placedAt
 	}
 	out := make([]laid, len(kids))
 	draw := func(i int, cs layout.Constraints) {
 		g := gtx
 		g.Constraints = cs
-		start := len(r.placed)
+		from := len(r.placed)
 		m := op.Record(gtx.Ops)
 		d := r.node(g, seq, kids[i])
-		out[i] = laid{call: m.Stop(), size: d.Size, start: start, end: len(r.placed)}
+		out[i] = laid{call: m.Stop(), size: d.Size, placed: slices.Clone(r.placed[from:])}
+		r.placed = r.placed[:from]
 	}
 	// A Divider whose line runs across the flex, a vertical one in a
 	// Row or a horizontal one in a Column, is as long as the flex is
@@ -204,6 +214,13 @@ func (r *renderer) flex(gtx layout.Context, seq uint64, axis layout.Axis, justif
 	// is drawn last (spans).
 	spans := func(k *uiview.Node) bool {
 		return k.Type == "Divider" && k.Weight <= 0 && (k.Axis == "vertical") == (axis == layout.Horizontal)
+	}
+	// leastCross is a child's least size across on its first draw: the
+	// flex's own least size when it stretches, so that a child that is
+	// alone needs no second draw, and none for the others.
+	leastCross := 0
+	if align == "stretch" {
+		leastCross = minCross
 	}
 	used := 0
 	var weights float32
@@ -219,7 +236,7 @@ func (r *renderer) flex(gtx layout.Context, seq uint64, axis layout.Axis, justif
 			used += main(out[i].size)
 			continue
 		}
-		draw(i, layout.Constraints{Min: at(0, minCross), Max: at(max(maxMain-used, 0), maxCross)})
+		draw(i, layout.Constraints{Min: at(0, leastCross), Max: at(max(maxMain-used, 0), maxCross)})
 		used += main(out[i].size)
 	}
 	if weights > 0 {
@@ -236,7 +253,7 @@ func (r *renderer) flex(gtx layout.Context, seq uint64, axis layout.Axis, justif
 			end := int(float32(left) * seen / weights)
 			size := max(end-given, 0)
 			given = end
-			draw(i, layout.Constraints{Min: at(size, minCross), Max: at(size, maxCross)})
+			draw(i, layout.Constraints{Min: at(size, leastCross), Max: at(size, maxCross)})
 			used += main(out[i].size)
 		}
 	}
@@ -270,9 +287,13 @@ func (r *renderer) flex(gtx layout.Context, seq uint64, axis layout.Axis, justif
 		}
 	}
 	for i, k := range kids {
-		if spans(k) {
-			// A Divider places nothing, so this draw adds no placed
-			// rectangle after the others'.
+		// A spanning Divider, and with stretch a child that is narrower
+		// across than the flex, is drawn again at the flex's size across,
+		// with its size along kept. A child that already had the flex's
+		// size as its least size and is narrower, such as a Text, which
+		// takes its own size, would come out the same: it is not drawn
+		// again.
+		if spans(k) || align == "stretch" && cross(out[i].size) < size && leastCross < size {
 			m := main(out[i].size)
 			draw(i, layout.Constraints{Min: at(m, size), Max: at(m, size)})
 		}
@@ -283,14 +304,16 @@ func (r *renderer) flex(gtx layout.Context, seq uint64, axis layout.Axis, justif
 			pos += between
 		}
 		across := 0
-		if axis == layout.Horizontal {
+		switch align {
+		case "center":
 			across = (size - cross(l.size)) / 2
+		case "end":
+			across = size - cross(l.size)
 		}
 		off := at(pos, across)
-		// The children were drawn in order, so their ranges of buttons
-		// do not overlap.
-		for j := l.start; j < l.end; j++ {
-			r.placed[j].rect = r.placed[j].rect.Add(off)
+		for _, p := range l.placed {
+			p.rect = p.rect.Add(off)
+			r.placed = append(r.placed, p)
 		}
 		t := op.Offset(off).Push(gtx.Ops)
 		l.call.Add(gtx.Ops)
@@ -300,22 +323,25 @@ func (r *renderer) flex(gtx layout.Context, seq uint64, axis layout.Axis, justif
 	return layout.Dimensions{Size: at(max(pos, minMain), size)}
 }
 
-// text draws s in colour c, in the size and weight of the theme's tokens
-// for the variant (theme.Text, ui.md §7.2), wrapped to the width. A
-// chip is on a small rounded fill of its own.
-func (r *renderer) text(gtx layout.Context, s, variant string, c color.NRGBA) layout.Dimensions {
+// text draws the runs of a Text in colour c, in the size and weight of
+// the theme's tokens for the variant (theme.Text, ui.md §7.2), wrapped to
+// the width. A text with no marks is one label, as before B12; one with
+// marks is one label for each run on each line (marked). A chip is on a
+// small rounded fill of its own.
+func (r *renderer) text(gtx layout.Context, runs []markdown.Run, variant string, c color.NRGBA) layout.Dimensions {
 	th := r.f.th
 	ts := th.Text(variant)
-	// Gio's weights are CSS's less 400: font.Normal is 0.
-	size, weight := unit.Sp(ts.SizeSp(gtx.Metric.PxPerSp)), font.Weight(ts.Weight-400)
+	size := unit.Sp(ts.SizeSp(gtx.Metric.PxPerSp))
 	label := func(gtx layout.Context) layout.Dimensions {
 		m := op.Record(gtx.Ops)
 		paint.ColorOp{Color: c}.Add(gtx.Ops)
 		material := m.Stop()
-		f := r.face(roleUI)
-		f.Weight = weight
 		gtx.Constraints.Min = image.Point{}
-		return widget.Label{}.Layout(gtx, r.shaper, f, size, s, material)
+		if len(runs) > 1 || len(runs) == 1 && runs[0].Style != 0 {
+			return r.marked(gtx, runs, ts, size, material)
+		}
+		s := markdown.Plain(runs)
+		return widget.Label{}.Layout(gtx, r.shaper, r.runFace(ts, 0), size, s, material)
 	}
 	return r.inset(gtx, func(gtx layout.Context) layout.Dimensions {
 		if variant != "chip" {
@@ -331,6 +357,214 @@ func (r *renderer) text(gtx layout.Context, s, variant string, c color.NRGBA) la
 		call.Add(gtx.Ops)
 		return dims
 	})
+}
+
+// runFace is the face of a run of style st in a Text of the style ts,
+// from the theme (B12): the UI's font, or the terminal's for code; the
+// Text's weight, or typography.strong.weight for bold (theme.Strong);
+// and the italic style for italic. Gio's weights are CSS's less 400:
+// font.Normal is 0.
+func (r *renderer) runFace(ts theme.TextStyle, st markdown.Style) font.Font {
+	role, w := roleUI, ts.Weight
+	if st&markdown.Code != 0 {
+		role = roleTerminal
+	}
+	if st&markdown.Bold != 0 {
+		w = r.f.th.Strong(w)
+	}
+	f := r.face(role)
+	f.Weight = font.Weight(w - 400)
+	if st&markdown.Italic != 0 {
+		f.Style = font.Italic
+	}
+	return f
+}
+
+// marked draws the runs of a Text with marks, one label for each run on
+// each line (B12, §4.1 of docs/plans/base-catalog-and-themes.md). The
+// runs flow as words do: a line breaks after a space, at a line feed,
+// or inside a word that is wider than the line, where the label wraps
+// it. The labels of a line sit on one baseline. A code run is on
+// code.fill with the corner radius.code and code.padding at its sides
+// (theme.Code).
+func (r *renderer) marked(gtx layout.Context, runs []markdown.Run, ts theme.TextStyle, size unit.Sp, material op.CallOp) layout.Dimensions {
+	maxW := gtx.Constraints.Max.X
+	code := r.f.th.Code()
+	padX, padY := padding(r.f.th.Pad, code.Pad)
+	px, py := gtx.Dp(padX), gtx.Dp(padY)
+	// lay is a label of s in face f no wider than w, recorded: its size
+	// and its ops, which draw it where they are added. Its height is not
+	// bounded, so a measure near the end of the place is still true; the
+	// node's constraints cut the whole text (renderer.node).
+	lay := func(f font.Font, s string, w int) (layout.Dimensions, op.CallOp) {
+		g := gtx
+		g.Constraints = layout.Constraints{Max: image.Pt(max(w, 0), unbounded)}
+		m := op.Record(gtx.Ops)
+		d := widget.Label{}.Layout(g, r.shaper, f, size, s, material)
+		return d, m.Stop()
+	}
+	type seg struct {
+		run  int
+		text strings.Builder
+		x    int
+	}
+	var lines [][]*seg
+	line, x := []*seg{}, 0
+	newLine := func() {
+		lines = append(lines, line)
+		line, x = []*seg{}, 0
+	}
+	// The pieces of all runs, in order, each measured once: its advance,
+	// and its width without the spaces after it, which may hang past the
+	// line's end. A line breaks only before a piece that follows a space
+	// or a line feed, so a word whose runs differ, such as "**a**b",
+	// stays whole.
+	type piece struct {
+		run       int
+		text      string
+		adv, fit  int
+		newLine   bool
+		breakable bool
+	}
+	var pieces []piece
+	after := true
+	for i, run := range runs {
+		f := r.runFace(ts, run.Style)
+		for _, w := range words(run.Text) {
+			if w == "\n" {
+				pieces = append(pieces, piece{run: i, newLine: true})
+				after = true
+				continue
+			}
+			fit, _ := lay(f, strings.TrimRight(w, " "), unbounded)
+			adv, _ := lay(f, w, unbounded)
+			pieces = append(pieces, piece{run: i, text: w, adv: adv.Size.X, fit: fit.Size.X, breakable: after})
+			after = strings.HasSuffix(w, " ")
+		}
+	}
+	// side is the space that a piece of run i adds when it starts a
+	// label on its line: the sides of a code run's fill.
+	side := func(i int) int {
+		if runs[i].Style&markdown.Code != 0 {
+			return 2 * px
+		}
+		return 0
+	}
+	for k := 0; k < len(pieces); {
+		if pieces[k].newLine {
+			newLine()
+			k++
+			continue
+		}
+		// The word: this piece and the ones that follow it with no space
+		// between. It goes on a new line when it does not fit on this one.
+		end, width, prev := k+1, 0, -1
+		if len(line) > 0 {
+			prev = line[len(line)-1].run
+		}
+		for end < len(pieces) && !pieces[end].newLine && !pieces[end].breakable {
+			end++
+		}
+		for j := k; j < end; j++ {
+			if pieces[j].run != prev {
+				width += side(pieces[j].run)
+			}
+			prev = pieces[j].run
+			if j == end-1 {
+				width += pieces[j].fit
+			} else {
+				width += pieces[j].adv
+			}
+		}
+		if x > 0 && x+width > maxW {
+			newLine()
+		}
+		for j := k; j < end; j++ {
+			p := pieces[j]
+			if len(line) == 0 || line[len(line)-1].run != p.run {
+				x += side(p.run)
+				line = append(line, &seg{run: p.run, x: x - side(p.run)})
+			}
+			line[len(line)-1].text.WriteString(p.text)
+			x += p.adv
+		}
+		k = end
+	}
+	lines = append(lines, line)
+	// An empty line is as high as a space of the Text.
+	// A line after another is as far below it as the lines of one
+	// label are (pitch), so a text with marks has the line spacing of
+	// one without; a line that is higher, such as a long word that
+	// wraps, adds what it has over one line.
+	blank, _ := lay(r.runFace(ts, 0), "x", unbounded)
+	two, _ := lay(r.runFace(ts, 0), "x\nx", unbounded)
+	pitch := two.Size.Y - blank.Size.Y
+	y, width := 0, 0
+	for li, l := range lines {
+		type drawn struct {
+			d    layout.Dimensions
+			call op.CallOp
+			s    *seg
+		}
+		var ds []drawn
+		ascent, descent := 0, 0
+		if len(l) == 0 {
+			ascent, descent = blank.Size.Y-blank.Baseline, blank.Baseline
+		}
+		for _, s := range l {
+			st := runs[s.run].Style
+			left := 0
+			if st&markdown.Code != 0 {
+				left = px
+			}
+			d, call := lay(r.runFace(ts, st), s.text.String(), maxW-s.x-2*left)
+			ds = append(ds, drawn{d, call, s})
+			ascent, descent = max(ascent, d.Size.Y-d.Baseline+py), max(descent, d.Baseline+py)
+		}
+		for _, dr := range ds {
+			top := y + ascent - (dr.d.Size.Y - dr.d.Baseline)
+			left := 0
+			if runs[dr.s.run].Style&markdown.Code != 0 {
+				left = px
+				rect := image.Rect(dr.s.x, top-py, dr.s.x+dr.d.Size.X+2*px, top+dr.d.Size.Y+py)
+				rr := gtx.Dp(unit.Dp(float32(code.Radius)))
+				paint.FillShape(gtx.Ops, r.flat(code.Fill), clip.UniformRRect(rect, rr).Op(gtx.Ops))
+			}
+			t := op.Offset(image.Pt(dr.s.x+left, top)).Push(gtx.Ops)
+			dr.call.Add(gtx.Ops)
+			t.Pop()
+			width = max(width, dr.s.x+dr.d.Size.X+2*left)
+		}
+		if li == len(lines)-1 {
+			y += ascent + descent
+		} else {
+			y += ascent + descent - blank.Size.Y + pitch
+		}
+	}
+	return layout.Dimensions{Size: image.Pt(min(width, maxW), y)}
+}
+
+// words cuts s into the pieces that a line can break after: each word
+// with the spaces after it, and "\n" alone for each line feed.
+func words(s string) []string {
+	var out []string
+	for s != "" {
+		if s[0] == '\n' {
+			out = append(out, "\n")
+			s = s[1:]
+			continue
+		}
+		end := strings.IndexAny(s, " \n")
+		if end < 0 {
+			end = len(s)
+		}
+		for end < len(s) && s[end] == ' ' {
+			end++
+		}
+		out = append(out, s[:end])
+		s = s[end:]
+	}
+	return out
 }
 
 // card draws a Card: its one child with card.padding round it, on a fill
@@ -356,7 +590,7 @@ func (r *renderer) card(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 		}
 		from := len(r.placed)
 		m := op.Record(gtx.Ops)
-		d := r.flex(g, seq, layout.Vertical, "start", n.Children)
+		d := r.flex(g, seq, layout.Vertical, "start", "stretch", n.Children)
 		call := m.Stop()
 		r.ground = ground
 		r.moved(from, image.Pt(sx, ty))
@@ -563,7 +797,7 @@ func (r *renderer) button(gtx layout.Context, seq uint64, n *uiview.Node) layout
 			g.Constraints.Min = image.Pt(max(gtx.Constraints.Min.X-2*sx, 0), 0)
 			from := len(r.placed)
 			inner := op.Record(gtx.Ops)
-			d := r.flex(g, seq, layout.Vertical, "start", n.Children)
+			d := r.flex(g, seq, layout.Vertical, "start", "stretch", n.Children)
 			innerCall := inner.Stop()
 			size := gtx.Constraints.Constrain(image.Pt(d.Size.X+2*sx, max(d.Size.Y+2*ty, minH)))
 			// The label is centred in the least height.
@@ -874,6 +1108,21 @@ func (r *renderer) list(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 		l = &widget.List{List: layout.List{Axis: axis}}
 		d.lists[k] = l
 	}
+	// align places the rows across, as in a flex (B32). stretch makes
+	// each row as wide across as the list: its least size across, or its
+	// widest shown row, if that is more, which a first layout with no
+	// input measures; start, center and end keep each row's own size.
+	l.List.Alignment = layout.Start
+	switch n.Align {
+	case "center":
+		l.List.Alignment = layout.Middle
+	case "end":
+		l.List.Alignment = layout.End
+	}
+	stretch := 0
+	if n.Align == "stretch" {
+		stretch = r.widestRow(gtx, seq, n, l)
+	}
 	width := gtx.Constraints.Max.X
 	if i, ok := d.scrollTo(seq, n, l.List.Position.First, l.List.Position.Offset, l.List.Position.Count); ok {
 		// A key moved the selection out of view (ui.md §12).
@@ -893,6 +1142,18 @@ func (r *renderer) list(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 		from := len(r.placed)
 		if axis == layout.Horizontal {
 			gtx.Constraints.Max.X = width
+		}
+		// A stretched row's size across is fixed, least and most, as in
+		// a flex: Gio's Inset keeps the least size, so a least size alone
+		// would make a padded row grow by its pad.
+		if stretch > 0 {
+			if axis == layout.Vertical {
+				c := min(max(stretch, gtx.Constraints.Min.X), gtx.Constraints.Max.X)
+				gtx.Constraints.Min.X, gtx.Constraints.Max.X = c, c
+			} else {
+				c := min(max(stretch, gtx.Constraints.Min.Y), gtx.Constraints.Max.Y)
+				gtx.Constraints.Min.Y, gtx.Constraints.Max.Y = c, c
+			}
 		}
 		d := r.node(gtx, seq, n.Children[i])
 		rows[i] = row{placed: slices.Clone(r.placed[from:]), size: axis.Convert(d.Size).X}
@@ -918,6 +1179,32 @@ func (r *renderer) list(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 	}
 	r.placed = append(r.placed, placedAt{kind: placedList, key: k, source: n.ID, rect: area})
 	return dims
+}
+
+// widestRow is the size across of the widest row that the List n shows
+// now, from a layout of l whose ops and placed rectangles are dropped,
+// with no input, so that it takes no scroll and leaves l's place as it
+// was.
+func (r *renderer) widestRow(gtx layout.Context, seq uint64, n *uiview.Node, l *widget.List) int {
+	pos := l.List.Position
+	g := gtx
+	g.Source = input.Source{}
+	from := len(r.placed)
+	m := op.Record(gtx.Ops)
+	widest := 0
+	width := gtx.Constraints.Max.X
+	l.List.Layout(g, len(n.Children), func(g layout.Context, i int) layout.Dimensions {
+		if l.List.Axis == layout.Horizontal {
+			g.Constraints.Max.X = width
+		}
+		d := r.node(g, seq, n.Children[i])
+		widest = max(widest, l.List.Axis.Convert(d.Size).Y)
+		return d
+	})
+	m.Stop()
+	r.placed = r.placed[:from]
+	l.List.Position = pos
+	return widest
 }
 
 // place draws the surfaces that the layout puts in the Surfaces n, each
