@@ -103,6 +103,17 @@ func shell(b tokens) {
 	b.num("card.padding.y", 3)
 	b.ref("divider.thickness", Dimension, "border.edge")
 
+	// The marks of a Text's Markdown (B12): a bold run is as heavy as a
+	// title; inline code is on the chip's fill with the chip's corner,
+	// 4 px at its sides and none above and below, so that a line with
+	// code is no higher than one without [D: Claude, 2026-12-28: the
+	// values that a chip already uses].
+	b.wt("typography.strong.weight", 700)
+	b.ref("code.fill", Color, "color.surface-container-high")
+	b.ref("radius.code", Dimension, "radius.chip")
+	b.num("code.padding.x", 1)
+	b.num("code.padding.y", 0)
+
 	// The title bar (§3.1 of docs/plans/gui-and-platforms.md), as
 	// Console's header bar in dark mode draws it: white text, and the
 	// subtitle dimmer (libadwaita's "dim-label" class, 55% opacity), at

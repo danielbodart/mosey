@@ -25,6 +25,7 @@ import (
 	"github.com/danielbodart/mosey/internal/gui/driver"
 	"github.com/danielbodart/mosey/internal/gui/frame"
 	uilayout "github.com/danielbodart/mosey/internal/gui/layout"
+	"github.com/danielbodart/mosey/internal/gui/markdown"
 	"github.com/danielbodart/mosey/internal/gui/secret"
 	"github.com/danielbodart/mosey/internal/gui/theme"
 	uiview "github.com/danielbodart/mosey/internal/gui/view"
@@ -933,6 +934,7 @@ func (p pane) component(seq uint64, n *uiview.Node) driver.Component {
 	switch n.Type {
 	case "Text":
 		c.Text, label = n.Text, n.Text
+		c.Runs = driverRuns(n.Runs)
 	case "Button":
 		c.Text = labelText(n)
 		c.Action, label = n.Action.Name, c.Text
@@ -1008,4 +1010,17 @@ func labelText(n *uiview.Node) string {
 
 func rectOf(r image.Rectangle) driver.Rect {
 	return driver.Rect{X: r.Min.X, Y: r.Min.Y, W: r.Dx(), H: r.Dy()}
+}
+
+// driverRuns is a Text's runs as the driver shows them, or nil when no
+// run has a mark: then the Text's text says all (driver.md §5).
+func driverRuns(runs []markdown.Run) []driver.Run {
+	if !slices.ContainsFunc(runs, func(r markdown.Run) bool { return r.Style != 0 }) {
+		return nil
+	}
+	out := make([]driver.Run, len(runs))
+	for i, r := range runs {
+		out[i] = driver.Run{Text: r.Text, Bold: r.Style&markdown.Bold != 0, Italic: r.Style&markdown.Italic != 0, Code: r.Style&markdown.Code != 0}
+	}
+	return out
 }

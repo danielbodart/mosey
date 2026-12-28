@@ -1430,6 +1430,37 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
   an edge (`card.shape`, §7.2). A `Divider` draws a line across its
   place: a `horizontal` one is as wide as its place, a `vertical` one as
   high. It takes no input. Neither is a stop (§12).
+- **The text of a `Text` is Markdown**, a fixed subset: bold, italic
+  and inline code, and nothing else [D: Dan, 2026-12-27, B12 in
+  `docs/plans/base-catalog-and-themes.md`; A2UI's `Text` has "no HTML,
+  images, or links"]. `internal/gui/markdown` reads it on the client.
+  The rules, in the order in which a character is tried from the left:
+  1. A backslash before an ASCII punctuation character gives that
+     character as text. Any other backslash is text.
+  2. A run of n backticks opens inline code. The next run of exactly n
+     backticks closes it. No mark counts inside. One space goes at each
+     end when the code starts and ends with a space and is not only
+     spaces. A run with no closer is text.
+  3. Link and image syntax, `[label](destination)` with no bracket in
+     the label, is text exactly as written. So is `<...>` with no
+     space, tab, line end or `<` inside: an autolink or an HTML tag. No
+     mark and no backslash counts inside them. So no URL hides behind a
+     label (B12). A link is a `Button` with `openUrl`.
+  4. `*` and `_` make emphasis by CommonMark's rules for delimiter runs
+     [CommonMark 0.31.2 §6.2]: one pair is italic, two pairs are bold.
+     `_` makes no emphasis inside a word. A mark with no partner is
+     text.
+  There are no headings, lists or HTML: `#`, `-` and `<b>` are text. A
+  heading is the variant `title` (B30). A text over `markdown.MaxInput`
+  (8192 B, the longest string of a surface [derived: `MaxLongText`]),
+  or with more than `markdown.MaxRuns` = 256 runs [choice: each run is a label
+  in each frame], shows as one plain run, exactly as written. The
+  renderer draws one label for each run on each line (§7.2). The driver
+  and a screen reader get the plain text: the text without its marks.
+- mosey's own surfaces show facts with escapes, so that each fact shows
+  exactly: the hosts list's names, the copy question and the passphrase
+  prompt (§7.1, §7.4, §7.5). A host row binds its label to `label`, the
+  name escaped, and its action to `name`, the name as it is.
 - `justify` is one of `start`, `center`, `end`, `spaceBetween`,
   `spaceAround`, `spaceEvenly` and `stretch` [S13, A2UI]. It follows
   CSS's `justify-content`, as A2UI's guide says [A2UI
@@ -1649,7 +1680,8 @@ machine, not from a far side.
   for all of them (`hosts.Rows`, `hosts.Resolver`).
 - **The surface** (`internal/gui/hosts`) is a `List` over `/hosts`.
   Each row is a `Button` (variant `borderless`) whose label is a `Row`
-  of two `Text`s: the row's first name, then its other names, after
+  of two `Text`s: the row's first name, then its other names, each
+  escaped (§7, B12), after
   " · " and with ", " between them, in the variant `caption`, which is
   dimmer. For example: "blade · blade.lan, b". Its action is `open`,
   with the context `{"host": name}`, where name is the first name,
@@ -1853,6 +1885,9 @@ variant `primary` uses the button's primary tokens. The map:
 | `Text`, colour | `color.on-surface`; in a `Button`, that button's text colour |
 | `Text` `caption`, colour | `color.on-surface-variant`, which is dimmer; in a `default` or `primary` `Button`, that button's text colour |
 | `Text` and `Button`, space round them | `spacing.pad` |
+| `Text` bold run | the heavier of the variant's weight and `typography.strong.weight` |
+| `Text` italic run | the italic style of the variant's font |
+| `Text` code run | `font.terminal.family`, in the colour of the `Text`, on a fill `code.fill` with the corner `radius.code`; the space at its sides `code.padding.x` and above and below `code.padding.y` |
 | `Button` `default` | fill `color.secondary-container`, edge `color.outline`, text `color.on-secondary-container`, corner `radius.button` |
 | `Button` `primary` | fill `color.primary`, text `color.on-primary`, corner `radius.button` |
 | `Button` `default` and `primary` | the space round the label `control.padding.button.x` and `.y`; under the pointer, the fill goes `state.button.hover` toward white |
@@ -2874,6 +2909,8 @@ values that it cites.
 | `MaxChecks` | 8 checks on one component | ui | [choice] §7 |
 | `MaxCalls` | 128 calls in one surface, nested calls included | ui | [choice] §7 |
 | `MaxPattern` | 256 B: one `regex` pattern | ui | [choice] §7 |
+| `markdown.MaxInput` | 8192 B: the longest `Text` whose marks the client reads | client | [derived: `MaxLongText`, the longest string of a surface] §7 |
+| `markdown.MaxRuns` | 256 runs in one `Text` | client | [choice: each run is a label in each frame] §7 |
 | `MaxHops` | 8 | ui | [choice: G21 allows one jump host; 8 leaves room for claims] |
 | `MaxHopName` | 255 B | ui | [derived: the largest host name that `server.md` §2.11 allows] §8 |
 | `MaxUIConns` | 32 | proto | [choice] §5.1. A bound open to discussion, not a hard limit; origins have at most half |

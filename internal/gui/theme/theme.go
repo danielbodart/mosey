@@ -84,6 +84,13 @@ type Theme struct {
 	CardShape        string
 	CardPad          Padding
 	DividerThickness float64
+	// The marks of a Text's Markdown (B12): the weight of a bold run,
+	// and an inline code run's fill, its corner and the space at its
+	// sides, as a multiple of Pad (Code).
+	StrongWeight int
+	CodeFill     color.NRGBA
+	CodeRadius   float64
+	CodePad      Padding
 
 	// The title bar that moseygui draws itself, and its status mark
 	// (B15).
@@ -252,6 +259,9 @@ var known = func() []knownToken {
 		dim("radius.card", func(t *Theme) *float64 { return &t.CardRadius }),
 		shape("card.shape", cardShapes, func(t *Theme) *string { return &t.CardShape }),
 		dim("divider.thickness", func(t *Theme) *float64 { return &t.DividerThickness }),
+		wgt("typography.strong.weight", func(t *Theme) *int { return &t.StrongWeight }),
+		col("code.fill", func(t *Theme) *color.NRGBA { return &t.CodeFill }),
+		dim("radius.code", func(t *Theme) *float64 { return &t.CodeRadius }),
 	}
 	k = append(k,
 		col("bar.text", func(t *Theme) *color.NRGBA { return &t.Bar.Text }),
@@ -321,6 +331,7 @@ var known = func() []knownToken {
 	k = append(k, padding("control.padding.button", func(t *Theme) *Padding { return &t.ButtonPad })...)
 	k = append(k, padding("control.padding.field", func(t *Theme) *Padding { return &t.FieldPad })...)
 	k = append(k, padding("card.padding", func(t *Theme) *Padding { return &t.CardPad })...)
+	k = append(k, padding("code.padding", func(t *Theme) *Padding { return &t.CodePad })...)
 	for i := range 16 {
 		k = append(k, col(ansiPath(i), func(t *Theme) *color.NRGBA { return &t.Palette[i] }))
 	}

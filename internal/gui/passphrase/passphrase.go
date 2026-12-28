@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/danielbodart/mosey/internal/gui/frame"
+	"github.com/danielbodart/mosey/internal/gui/markdown"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
 	"github.com/danielbodart/mosey/internal/ui/hop"
 )
@@ -91,7 +92,7 @@ func New(seq uint64, prompt, here string) (*Question, error) {
 	if err := s.Hops.Check(); err != nil {
 		return nil, fmt.Errorf("the passphrase question's hop: %w", err)
 	}
-	s.Data = a2ui.ObjectOf(a2ui.M(Member, a2ui.StringValue("")), a2ui.M("prompt", a2ui.StringValue(Text(prompt))))
+	s.Data = a2ui.ObjectOf(a2ui.M(Member, a2ui.StringValue("")), a2ui.M("prompt", a2ui.StringValue(markdown.Escape(Text(prompt)))))
 	// The text is added after the JSON check, so the whole surface goes
 	// through the client's checks too.
 	if _, err := a2ui.NewSurfaces().With(s); err != nil {

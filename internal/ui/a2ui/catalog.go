@@ -236,8 +236,9 @@ var Catalog = []ComponentDef{
 		{Name: "children", Index: 1, Kind: KChildren, Critical: true, Doc: docChildren},
 		{Name: "justify", Index: 2, Kind: KEnum, Enum: justify, Doc: docJustify},
 		{Name: "weight", Index: 3, Kind: KNumber, Doc: docWeight}}},
-	{Name: "Text", Code: 3, Doc: "Plain text. No Markdown, no links.", Props: []PropDef{
-		{Name: "text", Index: 1, Kind: KString, Critical: true, Doc: "The text."},
+	{Name: "Text", Code: 3, Doc: "Text, with a fixed Markdown subset: **bold**, *italic* and `inline code`. " +
+		"There are no links, images, HTML, headings or lists: their syntax shows as it is written. Use a Button for a link.", Props: []PropDef{
+		{Name: "text", Index: 1, Kind: KString, Critical: true, Doc: "The text, in the Markdown subset. A backslash before a mark shows the mark."},
 		{Name: "variant", Index: 2, Kind: KEnum, Enum: []string{"body", "caption", "title", "chip"}, Doc: "The style."},
 		{Name: "weight", Index: 3, Kind: KNumber, Doc: docWeight}}},
 	{Name: "Button", Code: 4, Doc: "A button with one child as its label.", Props: []PropDef{

@@ -312,14 +312,14 @@
       "type": "object"
     },
     "Text": {
-      "description": "Plain text. No Markdown, no links.",
+      "description": "Text, with a fixed Markdown subset: **bold**, *italic* and `inline code`. There are no links, images, HTML, headings or lists: their syntax shows as it is written. Use a Button for a link.",
       "properties": {
         "component": {
           "const": "Text"
         },
         "text": {
           "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
-          "description": "The text."
+          "description": "The text, in the Markdown subset. A backslash before a mark shows the mark."
         },
         "variant": {
           "description": "The style.",

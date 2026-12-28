@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/danielbodart/mosey/internal/gui/frame"
+	"github.com/danielbodart/mosey/internal/gui/markdown"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
 	"github.com/danielbodart/mosey/internal/ui/hop"
 )
@@ -92,7 +93,9 @@ func surface(tmpl, what string, seq uint64, q, here string) (*a2ui.Surface, erro
 	if err := s.Hops.Check(); err != nil {
 		return nil, fmt.Errorf("%s's hop: %w", what, err)
 	}
-	s.Data = a2ui.ObjectOf(a2ui.M("question", a2ui.StringValue(q)))
+	// A Text reads Markdown (B12). The question is a fact, so it is
+	// escaped: it shows exactly, marks and all.
+	s.Data = a2ui.ObjectOf(a2ui.M("question", a2ui.StringValue(markdown.Escape(q))))
 	// The text is added after the JSON check, so the whole surface goes
 	// through the client's checks too.
 	if _, err := a2ui.NewSurfaces().With(s); err != nil {

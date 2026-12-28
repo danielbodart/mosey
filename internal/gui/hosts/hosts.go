@@ -6,6 +6,7 @@ import (
 	"sort"
 
 	"github.com/danielbodart/mosey/internal/gui/frame"
+	"github.com/danielbodart/mosey/internal/gui/markdown"
 	"github.com/danielbodart/mosey/internal/hostlist"
 	"github.com/danielbodart/mosey/internal/sshconfig"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
@@ -30,7 +31,9 @@ const (
 // line is the hosts list's createSurface with no data: a List over
 // /hosts, each row a Button whose action context is the row's first
 // name (ui.md §10: a row binds its value, never its position). Its label
-// is a Row of that name and, dimmer, the row's other names.
+// is a Row of that name and, dimmer, the row's other names. A Text reads
+// Markdown (B12), so the label binds "label", the name escaped, and the
+// action binds "name", the name as it is: each name shows exactly.
 const line = `{"version":"1.0","createSurface":{"surfaceId":"hosts",` +
 	`"catalogId":"https://github.com/danielbodart/mosey/catalog/v1",` +
 	`"metadata":{"extensions":{"mosey_group":"machines","mosey_label":"hosts"}},` +
@@ -39,7 +42,7 @@ const line = `{"version":"1.0","createSurface":{"surfaceId":"hosts",` +
 	`{"id":"row","component":"Button","child":"label","variant":"borderless",` +
 	`"action":{"event":{"name":"open","context":{"host":{"@path":"name"}}}}},` +
 	`{"id":"label","component":"Row","children":["name","others"]},` +
-	`{"id":"name","component":"Text","text":{"@path":"name"}},` +
+	`{"id":"name","component":"Text","text":{"@path":"label"}},` +
 	`{"id":"others","component":"Text","text":{"@path":"others"},"variant":"caption"}` +
 	`],"dataModel":{"hosts":[]}}}` + "\n"
 
@@ -94,7 +97,9 @@ func Surface(rows []Row, here string) (*a2ui.Surface, int, error) {
 	with := func(n int) *a2ui.Surface {
 		data := make([]a2ui.Value, n)
 		for i, r := range rows[:n] {
-			data[i] = a2ui.ObjectOf(a2ui.M("name", a2ui.StringValue(r.Names[0])), a2ui.M("others", a2ui.StringValue(r.others())))
+			data[i] = a2ui.ObjectOf(a2ui.M("name", a2ui.StringValue(r.Names[0])),
+				a2ui.M("label", a2ui.StringValue(markdown.Escape(r.Names[0]))),
+				a2ui.M("others", a2ui.StringValue(markdown.Escape(r.others()))))
 		}
 		s := *base
 		s.Data = a2ui.ObjectOf(a2ui.M("hosts", a2ui.ArrayOf(data...)))
