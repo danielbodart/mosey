@@ -10,8 +10,8 @@ import (
 )
 
 // Path is the client's own path to the server of a connection, as the
-// client knows it itself (ui.md §8, "The client's hops"). It holds the
-// same facts as titlebar.State does, so a surface's frame and the
+// client knows it itself (ui.md §8, "The client's hops"). FactsOf and
+// TerminalFacts both start from it, so a surface's frame and the
 // terminal's title bar name the server in the same way.
 type Path struct {
 	// Here is this machine's host name.
@@ -88,6 +88,12 @@ type Facts struct {
 	// Unreadable is true when the surface came from a later release:
 	// the frame shows NeedsNewer (ui.md §4.2).
 	Unreadable bool
+	// RootClaim is true for a terminal whose nested client claims root
+	// when the chain has no claim to put the role on (TerminalFacts).
+	RootClaim bool
+	// Dir is the terminal's directory, as titlebar.Directory gives it,
+	// or "" when it does not show (TerminalFacts). A surface has none.
+	Dir string
 }
 
 // The text the frame draws besides the names.
@@ -122,7 +128,7 @@ const (
 // (ui.md §8, §13).
 //
 // The chain starts with the client's own hops: the jump host, if any,
-// then the server, named as titlebar.Host names it (the server's
+// then the server, named as TerminalFacts names it (the server's
 // measured host, else the host the user typed, else this machine). The
 // surface's first hop is that same server, so its name does not show
 // again: only its role does, on the client's last hop, so a root first
@@ -273,12 +279,18 @@ func (f Facts) Spoken() string {
 		}
 		words = append(words, w)
 	}
+	if f.RootClaim {
+		words[len(words)-1] += RootWord + ClaimWord
+	}
 	if f.Unknown {
 		words = append(words, UnknownMark)
 	}
 	s := f.Kind.String() + ": " + strings.Join(words, Separator)
 	if f.Label != "" {
 		s += LabelSeparator + f.Label
+	}
+	if f.Dir != "" {
+		s += LabelSeparator + f.Dir
 	}
 	if f.Unreadable {
 		s += ". " + NeedsNewer

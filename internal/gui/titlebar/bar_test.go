@@ -7,41 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/danielbodart/mosey/internal/gui/theme"
-	"github.com/danielbodart/mosey/internal/screen"
 )
-
-func TestTheColourFollowsRootThenContainerThenRemoteThenLocal(t *testing.T) {
-	box := screen.Container{Name: "dev"}
-	cases := []struct {
-		s    State
-		want Kind
-	}{
-		{State{}, Local},
-		{State{Remote: "blade"}, Remote},
-		{State{FarRemote: "blade"}, Remote},
-		{State{Container: box, Remote: "blade"}, Container},
-		{State{Root: true, Container: box, Remote: "blade"}, Root},
-		{State{Root: true}, Root},
-		// Only the name makes a container, as in Console (screen.md §8.8).
-		{State{Container: screen.Container{Runtime: "podman"}}, Local},
-	}
-	for _, c := range cases {
-		h := Bar(c.s, theme.Builtin())
-		if h.Kind != c.want {
-			t.Errorf("%+v: kind %v, want %v", c.s, h.Kind, c.want)
-		}
-		if h.Colour != c.want.Colour(theme.Builtin()) {
-			t.Errorf("%+v: colour %v, want the %v colour", c.s, h.Colour, c.want)
-		}
-	}
-}
-
-func TestAForgedMarkNeverHidesRoot(t *testing.T) {
-	s := State{Root: true, Container: screen.Container{Name: "x"}, FarRemote: "y", Remote: "z"}
-	if k := Bar(s, theme.Builtin()).Kind; k != Root {
-		t.Errorf("root with forged marks shows %v", k)
-	}
-}
 
 func TestLocalIsAdwaitasDarkHeaderBarGrey(t *testing.T) {
 	if got := Local.Colour(theme.Builtin()); hex(got) != "#2e2e32" {
@@ -79,133 +45,28 @@ func TestTheMarkColoursDoNotChange(t *testing.T) {
 	}
 }
 
+// The second line is the host and the directory, joined by the
+// separator, or the one that is there. The frame gives both
+// (frame.TerminalFacts); Bar does not choose a host.
 func TestTheSecondLineIsTheHostAndTheDirectory(t *testing.T) {
-	homes := map[string]string{"blade": "/home/dan"}
-	h := Bar(State{Title: "vim", Cwd: "file://blade/home/dan/src", Homes: homes, Here: "blade"}, theme.Builtin())
-	if h.Title != "vim" || h.Subtitle != "blade · ~/src" {
-		t.Errorf("got %q / %q, want vim / blade · ~/src", h.Title, h.Subtitle)
-	}
-}
-
-func TestWithNoDirectoryTheSecondLineIsTheHostAlone(t *testing.T) {
-	if got := Bar(State{Here: "blade"}, theme.Builtin()).Subtitle; got != "blade" {
-		t.Errorf("subtitle %q, want blade", got)
-	}
-}
-
-// TestTheHostIsTheServerThenWhereTheShellIs checks Host: the server's
-// measured host first, or before the first screen the client's remote
-// host or this machine's name. When the shell is on another host, that
-// host follows: from the OSC 7 URI, the container name, or the nested
-// client's host.
-func TestTheHostIsTheServerThenWhereTheShellIs(t *testing.T) {
-	box := screen.Container{Name: "trusted"}
-	cases := []struct {
-		s    State
-		want string
-	}{
-		{State{Here: "blade"}, "blade"},
-		{State{Remote: "far", Here: "blade"}, "far"},
-		{State{Server: "frisket", Remote: "far", Here: "blade"}, "frisket"},
-		{State{Server: "frisket", Cwd: "file:///x"}, "frisket"},
-		{State{Server: "frisket", Cwd: "file://localhost/x"}, "frisket"},
-		{State{Server: "frisket", Cwd: "file://FRISKET/x"}, "frisket"},
-		// A plain ssh to a host whose shell writes OSC 7.
-		{State{Server: "frisket", Cwd: "file://other/x"}, "frisket › other"},
-		// A chase container writes its own host name.
-		{State{Server: "frisket", Cwd: "file://chase-trusted/x", Container: box}, "frisket › chase-trusted"},
-		// "localhost" in a container is the container.
-		{State{Server: "frisket", Cwd: "file://LOCALHOST/x", Container: box}, "frisket › trusted"},
-		{State{Server: "frisket", FarRemote: "nest"}, "frisket › nest"},
-		// Before the first screen.
-		{State{Cwd: "file://desk/x", Remote: "far", Here: "blade"}, "far › desk"},
-		{State{Cwd: "file://desk/x"}, "desk"},
-		// Names that draw nothing, and a control, are cleaned.
-		{State{Server: "frisket", Cwd: "file://%E2%80%8B/x"}, "frisket"},
-		{State{Server: "frisket", Cwd: "file://a%1Bb/x"}, "frisket › ab"},
-		{State{Server: "a%1Bb"}, "a%1Bb"},
-		{State{}, ""},
-	}
-	for _, c := range cases {
-		if got := Host(c.s); got != c.want {
-			t.Errorf("%+v: host %q, want %q", c.s, got, c.want)
+	for _, c := range []struct{ host, dir, want string }{
+		{"blade", "~/src", "blade · ~/src"},
+		{"blade", "", "blade"},
+		{"", "/x", "/x"},
+		{"a › b", "~", "a › b · ~"},
+	} {
+		h := Bar("vim", "", Local, c.host, c.dir, theme.Builtin())
+		if h.Title != "vim" || h.Subtitle != c.want {
+			t.Errorf("%q, %q: got %q / %q, want vim / %q", c.host, c.dir, h.Title, h.Subtitle, c.want)
 		}
 	}
 }
 
-// Through a jump host the bar shows the measured chain "A › B" (jump.md
-// §7.6, §14.3): the jump host leads, then the server, then the shell's
-// host from output, which cannot take the place of either.
-func TestTheJumpHostLeadsTheMeasuredChain(t *testing.T) {
-	cases := []struct {
-		s    State
-		want string
-	}{
-		// Before B's first screen: A and B as the user typed them.
-		{State{Jump: "a", Remote: "b", Here: "blade"}, "a › b"},
-		// B's server measures its own host.
-		{State{Jump: "a", Server: "frisket", Remote: "b"}, "a › frisket"},
-		{State{Jump: "a", Server: "frisket", Remote: "b", Cwd: "file://chase-trusted/x"}, "a › frisket › chase-trusted"},
-		// Output cannot fake the jump host: its name is cleaned.
-		{State{Jump: "a", Server: "frisket", Remote: "b", Cwd: "file://a%20%E2%80%BA%20b/x"}, "a › frisket › ab"},
-		// A control in the client's own text is cleaned as the server's is.
-		{State{Jump: "a\x1b", Server: "frisket"}, "a › frisket"},
-		// No jump host: as before.
-		{State{Server: "frisket", Remote: "b"}, "frisket"},
-	}
-	for _, c := range cases {
-		if got := Host(c.s); got != c.want {
-			t.Errorf("%+v: host %q, want %q", c.s, got, c.want)
-		}
-	}
-}
-
-// A session through a jump host is remote, whatever B's own marks say
-// below root and container.
-func TestASessionThroughAJumpHostIsRemote(t *testing.T) {
-	if k := Bar(State{Jump: "a", Server: "b"}, theme.Builtin()).Kind; k != Remote {
-		t.Errorf("kind %v, want remote", k)
-	}
-	if h := Bar(State{Jump: "a", Server: "b", Cwd: "file://b/home/dan/src", Homes: map[string]string{"b": "/home/dan"}}, theme.Builtin()); h.Subtitle != "a › b · ~/src" {
-		t.Errorf("subtitle %q, want %q", h.Subtitle, "a › b · ~/src")
-	}
-}
-
-func TestAContainerShowsItsHost(t *testing.T) {
-	s := State{
-		Cwd:       "file://toolbx/home/dan",
-		Container: screen.Container{Name: "fedora", Runtime: "podman"},
-		Homes:     map[string]string{"toolbx": "/home/dan"},
-	}
-	if got := Bar(s, theme.Builtin()).Subtitle; got != "toolbx · ~" {
-		t.Errorf("subtitle %q, want %q", got, "toolbx · ~")
-	}
-	s.Cwd = ""
-	if got := Bar(s, theme.Builtin()).Subtitle; got != "fedora" {
-		t.Errorf("with no directory, subtitle %q, want fedora", got)
-	}
-}
-
-func TestStateOfTakesTheGridsFacts(t *testing.T) {
-	g := screen.NewGrid(1, 1)
-	g.Title, g.Cwd, g.Root, g.FarRemote, g.Host = "t", "file:///", true, "h", "srv"
-	g.Container = screen.Container{Name: "c"}
-	homes := map[string]string{"": "/root"}
-	s := StateOf(g, homes, "far", "here")
-	if s.Title != "t" || s.Cwd != "file:///" || !s.Root || s.FarRemote != "h" || s.Container.Name != "c" || s.Homes[""] != "/root" || s.Remote != "far" || s.Here != "here" || s.Server != "srv" {
-		t.Errorf("StateOf gave %+v", s)
-	}
-}
-
-// TestAContainerNameThatDrawsNothingIsNotAContainer: the server lets
-// through names that Text cleans to "" (a space, U+200B, U+00AD, a lone
-// ZWJ). Blue must show where the shell is, so such a name counts as no
-// container.
-func TestAContainerNameThatDrawsNothingIsNotAContainer(t *testing.T) {
-	for _, name := range []string{" ", "​", "­", "‍", "‍‍"} {
-		h := Bar(State{Container: screen.Container{Name: name}, Cwd: "file:///x"}, theme.Builtin())
-		if h.Kind != Local || h.Subtitle != "/x" {
-			t.Errorf("name %q gives kind %v and subtitle %q, want local and %q", name, h.Kind, h.Subtitle, "/x")
+// The colour is the kind's (Kind.Colour).
+func TestTheColourIsTheKinds(t *testing.T) {
+	for _, k := range []Kind{Local, Remote, Container, Root} {
+		if h := Bar("", "", k, "", "", theme.Builtin()); h.Kind != k || h.Colour != k.Colour(theme.Builtin()) {
+			t.Errorf("%v: kind %v colour %v", k, h.Kind, h.Colour)
 		}
 	}
 }
@@ -229,15 +90,7 @@ func runes(s string) int { return utf8.RuneCountInString(s) }
 // the path, and "…" takes the place of the path's start (§3.1). The cut
 // falls before a "/" when a whole last part fits.
 func TestASubtitleTooWideLosesTheStartOfThePathNotTheName(t *testing.T) {
-	s := State{
-		// localhost names no host, so the container name is the shell's
-		// host.
-		Server:    "frisket",
-		Cwd:       "file://localhost/home/far/src/mosey/cmd",
-		Container: screen.Container{Name: "trusted"},
-		Home:      "/home/far",
-	}
-	h := Bar(s, theme.Builtin())
+	h := Bar("", "", Container, "frisket › trusted", Directory("file://localhost/home/far/src/mosey/cmd", "/home/far", nil), theme.Builtin())
 	if h.Subtitle != "frisket › trusted · ~/src/mosey/cmd" {
 		t.Fatalf("subtitle %q", h.Subtitle)
 	}
@@ -263,7 +116,7 @@ func TestASubtitleTooWideLosesTheStartOfThePathNotTheName(t *testing.T) {
 	}
 	// With no host, only the path is cut; a path that tail already cut
 	// is not cut with a second "…".
-	h = Bar(State{Cwd: "file:///" + strings.Repeat("ab/", 100) + "end"}, theme.Builtin())
+	h = Bar("", "", Local, "", Directory("file:///"+strings.Repeat("ab/", 100)+"end", "", nil), theme.Builtin())
 	if got := h.Fit(10, runes); got != "…/ab/end" {
 		t.Errorf("a long path: %q", got)
 	}
@@ -279,7 +132,7 @@ func TestASubtitleTooWideLosesTheStartOfThePathNotTheName(t *testing.T) {
 		}
 		return n
 	}
-	h = Bar(State{Cwd: "file:///漢字漢字/目录"}, theme.Builtin())
+	h = Bar("", "", Local, "", Directory("file:///漢字漢字/目录", "", nil), theme.Builtin())
 	if got := h.Fit(7, wide); got != "…/目录" || wide(got) > 7 {
 		t.Errorf("wide runes: %q", got)
 	}
@@ -298,7 +151,7 @@ func TestTheTopLineJoinsTheAppAndTheTitle(t *testing.T) {
 		{"claude", " \x1b ", "claude"},
 		{"claude", "a‮b", "claude · ab"},
 	} {
-		if got := Bar(State{App: c.app, Title: c.title}, theme.Builtin()).Title; got != c.want {
+		if got := Bar(c.title, c.app, Local, "", "", theme.Builtin()).Title; got != c.want {
 			t.Errorf("app %q title %q: %q, want %q", c.app, c.title, got, c.want)
 		}
 	}
@@ -308,7 +161,7 @@ func TestTheTopLineJoinsTheAppAndTheTitle(t *testing.T) {
 // separator in it, does not show.
 func TestAnAppOutsideItsGrammarDoesNotShow(t *testing.T) {
 	for _, app := range []string{"a · b", "claude\x1b", strings.Repeat("x", 17), "x…"} {
-		if got := Bar(State{App: app, Title: "t"}, theme.Builtin()).Title; got != "t" {
+		if got := Bar("t", app, Local, "", "", theme.Builtin()).Title; got != "t" {
 			t.Errorf("app %q: %q", app, got)
 		}
 	}
@@ -317,7 +170,7 @@ func TestAnAppOutsideItsGrammarDoesNotShow(t *testing.T) {
 // A top line too wide for the bar loses the end of the title, never
 // the app (§3.1).
 func TestATopLineTooWideLosesTheEndOfTheTitleNotTheApp(t *testing.T) {
-	h := Bar(State{App: "claude", Title: "Fix the bar now"}, theme.Builtin())
+	h := Bar("Fix the bar now", "claude", Local, "", "", theme.Builtin())
 	cases := map[int]string{
 		100: "claude · Fix the bar now",
 		24:  "claude · Fix the bar now",
@@ -339,10 +192,10 @@ func TestATopLineTooWideLosesTheEndOfTheTitleNotTheApp(t *testing.T) {
 		}
 	}
 	// A line of one part is whole: the drawing cuts its end.
-	for _, s := range []State{{Title: "Fix the bar now"}, {App: "claude"}} {
-		h := Bar(s, theme.Builtin())
+	for _, s := range [][2]string{{"Fix the bar now", ""}, {"", "claude"}} {
+		h := Bar(s[0], s[1], Local, "", "", theme.Builtin())
 		if got := h.FitTitle(3, runes); got != h.Title {
-			t.Errorf("%+v: %q", s, got)
+			t.Errorf("%q: %q", s, got)
 		}
 	}
 }

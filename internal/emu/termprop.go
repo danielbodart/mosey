@@ -17,10 +17,10 @@ const termpropOSC = 666
 // body is ignored whole.
 const maxTermpropBody = 8 << 10
 
-// The termprops carried: the container mark's three, mosey's remote mark
-// (§8.8), and the prefixes that unset each family. mosey's root mark is
-// not carried: root is only ever measured (§4.8), so vte.ext.mosey.root is
-// skipped like any other termprop.
+// The termprops carried: the container mark's three, mosey's remote and
+// root marks (§8.8), and the prefixes that unset each family. A printed
+// root mark is carried as a claim, FarRoot, never as the measured Root
+// (§4.8): it can only add red [D: Dan, 2026-12-28].
 const (
 	containerPrefix  = "vte.container."
 	containerName    = containerPrefix + "name"
@@ -28,6 +28,7 @@ const (
 	containerUID     = containerPrefix + "uid"
 	moseyPrefix      = "vte.ext.mosey."
 	moseyRemote      = moseyPrefix + "remote"
+	moseyRoot        = moseyPrefix + "root"
 )
 
 // termprops are the marks emu keeps from OSC 666: the container mark, and
@@ -36,6 +37,8 @@ const (
 type termprops struct {
 	container screen.Container
 	remote    string
+	// root is a nested client's root mark: a claim (screen.Grid.FarRoot).
+	root bool
 }
 
 // applyTermprops is the marks after the OSC 666 body data, as tuios hands
@@ -67,11 +70,27 @@ func applyTermprops(cur termprops, data []byte) (termprops, bool) {
 			continue
 		case moseyPrefix:
 			// The prefix unsets all of mosey's marks, as a nested client's
-			// Leave writes it; root is not carried, so only remote goes.
-			c.remote = ""
+			// Leave writes it.
+			c.remote, c.root = "", false
 			continue
 		}
 		key, value, set := strings.Cut(item, "=")
+		if key == moseyRoot {
+			// A VTE bool (§8.8): 1, true or TRUE set it, 0 or false
+			// unset it, and so does the bare name. Any other value
+			// refuses the whole sequence, as a bad string does
+			// [D: Claude: VTE ignores the one item; mosey refuses all, its
+			// rule for every carried value].
+			switch {
+			case !set || value == "0" || strings.EqualFold(value, "false"):
+				c.root = false
+			case value == "1" || strings.EqualFold(value, "true"):
+				c.root = true
+			default:
+				return cur, false
+			}
+			continue
+		}
 		var field *string
 		valid := screen.ValidContainerValue
 		switch key {

@@ -68,9 +68,9 @@ user typed it, and that the program at the far keyboard runs as root.
 Neither is a remote-chosen byte. The host comes from the user's own
 command line, and root from the server's measurement of the pty (§4.8),
 which reaches the client as a bit that no output can set. A program
-that prints mosey's termprops is consumed by the server's emulator like
-any other termprop (§4.5), so `cat evil.txt` can neither colour the
-tab nor hide that it is root (Dan, 2026-11-16).
+that prints mosey's marks gives only claims (§4.6): a remote mark, and a
+root mark that can only add red. So `cat evil.txt` cannot hide that the
+session is root (Dan, 2026-11-16; [D: Dan, 2026-12-28]).
 
 Kinds 5 and 6 were added to the list after slice 1 (Dan, 2026-11-16),
 and kind 7 after them (Dan, 2026-12-05). D9
@@ -111,6 +111,7 @@ fuzzed decoder protects both boundaries.
 | `Cwd` | the program's current directory as a `file:` URI from OSC 7 (§4.7); empty is none | CWD |
 | `Root` | the pty's foreground process runs as uid 0, as the spawner measured it (§4.8); never from output | ROOT |
 | `FarRemote` | the remote mark a far-side program set with OSC 666 `vte.ext.mosey.remote` (§4.6): the host of a mosey client nested in this session; empty is none | FARREMOTE |
+| `FarRoot` | the root mark a far-side program set with OSC 666 `vte.ext.mosey.root` (§4.6): a mosey client nested in this session says its keyboard runs as root; a claim that can only add red, never sets or clears `Root` [D: Dan, 2026-12-28] | FARROOT |
 | `Home` | the home directory of the pty's foreground process, from its environment, as the spawner measured it (§4.9); never from output; empty is not known | HOME |
 | `Host` | the name of the machine the server runs on, as proto measured it (§4.10); never from output; mandatory in a client's first screen (§5.8) | HOST |
 | `Status` | the program status records that programs set with OSC 7501, in the order of their last update, oldest first (§4.11); empty is none | STATUS |
@@ -544,12 +545,16 @@ What VTE does with the sequence is taken from flong's `DESIGN.md` ("OSC
   ST.
 
 **The fields.** `Container{Name, Runtime, UID}`, three strings. All three
-empty is no mark. The emulator also carries one of mosey's own
-termprops, `vte.ext.mosey.remote`, as `FarRemote`, one string. A mosey
-client nested in the session writes it (§8.8). Empty is no mark. The
+empty is no mark. The emulator also carries two of mosey's own
+termprops: `vte.ext.mosey.remote` as `FarRemote`, one string, and
+`vte.ext.mosey.root` as `FarRoot`, one bool. A mosey client nested in
+the session writes them (§8.8). Empty and false are no mark. The
 server's emulator consumes every other termprop and every other
-`vte.container.*` property (§4.5). That includes `vte.ext.mosey.root`:
-a far-side program cannot print the root mark (§4.8).
+`vte.container.*` property (§4.5).
+
+`FarRoot` is a claim, as `FarRemote` is: a program can forge it. It
+never sets or clears the measured `Root` (§4.8). The client shows root
+when either is set, so a claim can only add red [D: Dan, 2026-12-28].
 
 Why the remote mark goes through (Dan, 2026-11-27): a local session in
 every terminal window is now the usual case. A `mosey dan-desktop` typed
@@ -586,19 +591,26 @@ sequence of its own, only the body's item list. For OSC 666 it:
 2. splits what follows `666;` at every `;`, and takes the items in order,
    on a copy of the current marks:
    - `vte.container.` empties the three container fields;
-   - `vte.ext.mosey.` empties `FarRemote`, as VTE unsets all of mosey's
-     termprops for it;
+   - `vte.ext.mosey.` empties `FarRemote` and clears `FarRoot`, as VTE
+     unsets all of mosey's termprops for it;
    - `vte.container.name`, `vte.container.runtime`, `vte.container.uid`
      or `vte.ext.mosey.remote` with no `=` empties that field [derived:
      the bare name unsets one property as the prefix unsets all];
    - one of the four followed by `=` and a value sets that field to the
      value unescaped (`\\`, `\s`, `\n`); an empty value empties it;
+   - `vte.ext.mosey.root` with no `=`, or with `=0` or `=false` (ASCII
+     case-insensitive), clears `FarRoot`; with `=1` or `=true` (ASCII
+     case-insensitive) it sets `FarRoot`; any other value (such as
+     `yes`) makes the whole sequence change nothing [D: Claude: VTE
+     ignores the one item; mosey refuses all, its rule for every carried
+     value];
    - anything else is not carried and is skipped;
 3. if any of the four's values has another escape, a `\` at its end, or
    fails its `Valid` test once unescaped (a `\n` makes a newline, a C0
    control, so it always fails), the whole sequence changes nothing:
    rejected input changes no state;
-4. otherwise the copy becomes the marks.
+4. otherwise the copy becomes the marks. If `FarRemote` changed, the
+   emulator also empties `Cwd` (§4.7).
 
 The terminator does not matter to the emulator: tuios hands over the body
 of a BEL-terminated sequence too, and it is the client that writes ST.
@@ -635,9 +647,14 @@ only, so a valid `Cwd` is already in the form the client writes.
 **The emulator** takes the directory from tuios' `WorkingDirectory`
 callback (tuios passes the URI only when the body has exactly one `;`).
 A URI `SanitizeCwd` refuses changes nothing; the last good one stays.
+The emulator empties `Cwd` when the remote mark (`FarRemote`, §4.6)
+changes value. A nested client came or went, so the directory that the
+shell before it wrote names another host [D: Dan, 2026-12-28].
 
 **The client** writes `OSC 7 ; <Cwd> ST` when `Cwd` changes to a
-non-empty value (§8.4), and nothing on `Leave` (§8.6).
+non-empty value (§8.4), and nothing on `Leave` (§8.6). It writes it
+again after it writes a changed remote mark (§8.8). An outer mosey
+emulator drops its directory then, and must get it back.
 
 ### 4.8 Root (measured, never from output)
 
@@ -651,7 +668,9 @@ It is not terminal state and not the emulator's: the spawner measures it
 (`server.md` §2.9) and proto sets it on each screen it publishes, as it
 sets `EchoOff` (§7.2). An emulator's grid that sets it is a violation
 (§7.3), and no escape sequence touches it, so printed output cannot set
-or clear it.
+or clear it. A printed root mark is the claim `FarRoot` (§4.6), a
+separate field: it can add red, but it never sets or clears `Root`
+[D: Dan, 2026-12-28].
 
 **What is measured.** The pty's foreground process group, read with
 `TIOCGPGRP` on the master, and the **effective** uid of that group's
@@ -1074,7 +1093,8 @@ Two kinds of op (`versioning.md` §2):
 | `0xEA` | HOST | string host (1..`MaxHost`) | 1 B more | no | it describes; it is not an instruction (§4.10). It is mandatory in a client's first screen (§5.8), which is another rule |
 | `0xEB` | STATUS | `varint n` (0..`MaxStatusRecords`), then `n` records (§5.6); the body is 0..`MaxStatus` bytes | 1–2 B more a record | no | display (§4.11): a client that ignores it shows no program status, and the program still runs. The protocol itself lets a terminal ignore every report [7501 Feature detection] |
 | `0xC3`–`0xDF` | | | | yes | unknown: an error |
-| `0xEC`–`0xFF` | | | | no | unknown: skipped |
+| `0xEC` | FARROOT | `byte farRoot` (0 or 1) | 1 B; new | no | a mark on the tab (§4.6, §8.8): a client that ignores it shows a nested root shell as remote, not root [D: Dan, 2026-12-28] |
+| `0xED`–`0xFF` | | | | no | unknown: skipped |
 
 "Body now (was)" is the size of the body, without the opcode and `L`
 [derived: a string's length is a varint of one byte below 128 bytes,
@@ -1376,6 +1396,12 @@ a client that dropped it would refuse that screen (`versioning.md`
 clears it. It may be ignored (§5.4): a client that does not know it
 shows no far-side remote mark, and draws everything else as before.
 
+**FARROOT `b`** (optional). Requires `b` to be 0 or 1; any other byte
+is an error, because a boolean is closed. Sets `FarRoot` to `b == 1`
+(§4.6). It never touches `Root`. It may be ignored (§5.4): a client
+that does not know it shows a nested root shell as remote, and draws
+everything else as before [D: Dan, 2026-12-28].
+
 **HOME `s`** (optional). `s` is a string. Requires `ValidHome(s)`
 (§4.9). Sets `Home`. An empty string clears it. It may be ignored
 (§5.4): a client that does not know it shows the directory in full, and
@@ -1485,7 +1511,8 @@ op2      = text | pos | col | next | skip | erase | erased | repeat | copy
 prop     = ( 0xC0 .. 0xFF ) varint body ;   (* body = fields tail,
              §5.4; modes, echo, consumed,
              curstyle, title, bell, clip, rebuilt, container, cwd, root,
-             farremote, home, host, status, and unknown ones *)
+             farremote, home, host, status, farroot, and unknown
+             ones *)
 history  = 0x60 varint { hline { lineop } | hrow } ;
 hline    = 0x61 varint ;
 hrow     = 0x62 varint ;
@@ -1625,8 +1652,8 @@ E1–E6, not the exact bytes.
    - Otherwise, if it is where the write position stands, use HERE.
    - Otherwise use CURSOR.
 5. **State.** Emit CURSTYLE, TITLE, MODES, ECHO, BELL, CLIP, REBUILT,
-   CONSUMED, CONTAINER, CWD, ROOT, FARREMOTE, HOME, HOST and STATUS for each
-   field that differs from `from`. From version 0, a target with a
+   CONSUMED, CONTAINER, CWD, ROOT, FARREMOTE, HOME, HOST, STATUS and
+   FARROOT for each field that differs from `from`. From version 0, a target with a
    `Host` has ROOT even when it is 0 (§5.8).
 6. **History.** If `g.History` differs from `from.History`, emit HIST
    with `max(from.History.Next, first)`, where `first` is the number of
@@ -1743,6 +1770,9 @@ All examples are at 80 × 24 unless a size is given. Bytes are in hex.
 13. **A nested mosey's host, then none.** `E8 0C 0B` `dan-desktop` sets
     `FarRemote` to `dan-desktop`: a 12-byte body. `E8 01 00` clears it.
     A client from before FARREMOTE skips both, as in example 11.
+    `EC 01 01` sets `FarRoot`; `EC 01 00` clears it. `EC 01 02` is an
+    error: a boolean is closed. A client from before FARROOT skips all
+    three [D: Dan, 2026-12-28].
 
 14. **The far home, then not known.** `E9 0A 09` `/home/dan` sets
     `Home` to `/home/dan`: a 10-byte body. `E9 01 00` clears it.
@@ -2329,7 +2359,11 @@ this (§10).
    - Every link in the frame is closed before the frame's cursor
      placement.
    - Without the capability, link text is drawn plain.
-4. **Title.** If `Title` changed, write `OSC 2 ; title ST`. Without
+4. **Title.** If `Title` changed, write `OSC 2 ; title ST`. The first
+   frame after `Enter` writes it even when it is empty (`ESC ] 2 ; ESC
+   \`), so a far empty title replaces a stale local one. `Leave` pops
+   the title (§8.6), so the renderer forgets the title it wrote, and the
+   next `Enter` writes it again [D: Dan, 2026-12-28]. Without
    `Capabilities.UTF8`, each non-ASCII rune of the title is written as
    `?` (§8.3).
 5. **Container mark.** The client carries the far side's mark
@@ -2354,15 +2388,17 @@ this (§10).
    frame writes the grid's current one.
 6. **mosey's marks** (§8.8). The remote host is the client's own
    (`SetRemote`) if it has one. Else it is `FarRemote`, if that passes
-   `ValidContainerValue`. If the remote host or `Root` differs from
-   what the renderer last wrote, write the changed one: `OSC 666 ;
+   `ValidContainerValue`. Root is `Root || FarRoot` (§8.8). If the
+   remote host or root differs from what the renderer last wrote, write the changed one: `OSC 666 ;
    vte.ext.mosey.remote=<host> ST` or, for none, `OSC 666 ;
    vte.ext.mosey.remote ST`; `OSC 666 ; vte.ext.mosey.root=1 ST` or
    `OSC 666 ; vte.ext.mosey.root ST`. The host is escaped as a
    container value is (item 5) and written only if it passes
    `ValidContainerValue`.
 7. **Directory.** If `Cwd` changed and is not empty, write `OSC 7 ; Cwd
-   ST` after checking it again with `ValidCwd`. A `Cwd` that becomes
+   ST` after checking it again with `ValidCwd`. After a changed remote
+   mark (item 6), write it again even when it did not change. An outer
+   mosey emulator empties its `Cwd` when the remote mark changes (§4.7). A `Cwd` that becomes
    empty writes nothing: OSC 7 has no form that unsets the directory.
 7a. **Program status** (§4.11). Only if `Capabilities.ProgramStatus`,
    which says that the local terminal answered the probe
@@ -2575,8 +2611,10 @@ terminal itself" (commit 1aaa774): GNOME Console colours a tab red for
 root, purple for remote and blue for a container, and learned the first
 two from the **local** process tree, which for a mosey tab is the
 client. So `sudo` inside a session never went red. The client now marks
-the local terminal itself, from what it knows or the server measures,
-never from what a far-side program prints.
+the local terminal itself, from what it knows or the server measures.
+What a far-side program prints is only a claim, as a nested mosey
+client's marks are, and a claim can only add a colour, never take
+red away [D: Dan, 2026-12-28].
 
 **The termprops.** VTE takes an application's own termprops only under
 `vte.ext.` (`VTE_TERMPROP_NAME_PREFIX`), with at least four
@@ -2589,7 +2627,7 @@ through its C API installs `vte.ext.mosey.remote` and
 | termprop | VTE type | set | unset | meaning |
 |---|---|---|---|---|
 | `vte.ext.mosey.remote` | `VTE_PROPERTY_STRING` | `vte.ext.mosey.remote=<host>` | `vte.ext.mosey.remote` | the session is on another machine; the value is DESTINATION as the user typed it (`dan@blade`, `blade`, `ssh://blade:2222`), the client's own or a nested client's (**When**) |
-| `vte.ext.mosey.root` | `VTE_PROPERTY_BOOL` | `vte.ext.mosey.root=1` | `vte.ext.mosey.root` | the process at the far keyboard runs as root (§4.8) |
+| `vte.ext.mosey.root` | `VTE_PROPERTY_BOOL` | `vte.ext.mosey.root=1` | `vte.ext.mosey.root` | the process at the far keyboard runs as root: measured (§4.8) or a nested client's claim (**When**) |
 | `vte.container.name`, `.runtime`, `.uid` | VTE's own | §8.4 item 5 | `vte.container.` | the far side's container mark, carried as today (§4.6); forgeable by design |
 
 Each is written as `ESC ] 666 ; <item> ESC \`, never BEL-terminated
@@ -2622,7 +2660,10 @@ one is skipped and the known one still set.]
   no clear, so the mark stays until a program sets or clears it. The
   client's own mark always wins: a remote session does not change its
   host for a nested one.
-- **root** follows the grid's `Root`, written when it changes.
+- **root** follows the grid's `Root || FarRoot`, written when it
+  changes. `FarRoot` is the root mark of a mosey client nested in the
+  session (§4.6). It is a claim, so it can only add red. When the claim
+  goes, a measured `Root` keeps the mark set [D: Dan, 2026-12-28].
 - Both are written by `Render` (§8.4 item 6) and unset by `Leave` (§8.6
   item 11). A fresh renderer has written neither, so a resume writes
   them again.
@@ -2666,14 +2707,17 @@ win. For that patch:
    termprop says it, and says nothing for `mosey localhost`.
 
 **Why a printed mark cannot hide root.** Root reaches the terminal only
-as `vte.ext.mosey.root`. The client writes it only from `Root`. Only the
-spawner's measurement sets `Root` (§4.8). emu consumes every
-`vte.ext.*` item a program prints, except `vte.ext.mosey.remote`
-(§4.6). proto refuses an emu grid with `Root` set (§7.3). A printed
-container mark adds only `vte.container.*`, and a printed remote mark
-adds only `vte.ext.mosey.remote`. Both are below root in the table. So a
-hostile far side can make a tab blue or purple, which is accepted, and
-it can never take away the tab's red.
+as `vte.ext.mosey.root`. The client writes it from `Root || FarRoot`.
+Only the spawner's measurement sets `Root` (§4.8). emu consumes every
+`vte.ext.*` item a program prints, except `vte.ext.mosey.remote` and
+`vte.ext.mosey.root` (§4.6). A printed root mark sets or clears only
+`FarRoot`. proto refuses an emu grid with `Root` set (§7.3). So a
+printed root mark can only add red, and nothing printed clears the red
+that `Root` sets. A printed container mark adds only `vte.container.*`,
+and a printed remote mark adds only `vte.ext.mosey.remote`. Both are
+below root in the table. So a hostile far side can make a tab red, blue
+or purple, which is accepted, and it can never take away a measured red
+[D: Dan, 2026-12-28].
 
 **Nested hops.** In a remote session, the tab already says remote. The
 client asserts it for the whole session. If the far foreground program
@@ -2682,9 +2726,9 @@ the tab still says remote. A container mark above it hides the colour,
 not the fact, which the terminal still holds.
 
 In a local session, a nested mosey client marks the tab remote through
-`FarRemote` (**When**). A nested client's root mark does not go
-through: root is only measured (§4.8). So a root shell two hops away
-shows as remote, not root.
+`FarRemote` (**When**). In any session, a nested client's root mark goes
+through as the claim `FarRoot`. So a root shell two hops away shows as
+root [D: Dan, 2026-12-28].
 
 Out of scope (Dan, 2026-11-27): plain `ssh` inside a local session. ssh
 writes no mark, so the tab stays local.
@@ -2817,6 +2861,10 @@ commit message, and for 10 s each in CI (`mise run fuzz-smoke`)
   `MaxContainerValue`, or comes twice, is refused and changes nothing.
   `FuzzApply` has seeds of it, and `FuzzRoundTrip`'s generator sets
   `FarRemote`.
+- **Far root.** FARROOT with a byte other than 0 or 1, with too few
+  bytes, or twice, is refused and changes nothing. It sets `FarRoot`
+  and never `Root`. The same op under an unknown opcode is skipped
+  [D: Dan, 2026-12-28].
 - **Home.** HOME that fails `ValidHome` (relative, a C1, a bidi
   control, not UTF-8), is over `MaxCwd`, or comes twice, is refused and
   changes nothing. `FuzzApply` has seeds of it, `FuzzRoundTrip`'s
@@ -2859,15 +2907,19 @@ commit message, and for 10 s each in CI (`mise run fuzz-smoke`)
 - **`FuzzTermprops`.** Any OSC 666 body: the marks it leaves are valid,
   and a value that changed is one the body's own items explain; a body
   with a bad carried value changes nothing. It covers the container
-  mark and `FarRemote`.
+  mark, `FarRemote` and `FarRoot`.
 - **Container and directory through the emulator**: OSC 666 set, clear
   by prefix and by name, escapes round-tripping through the client's
   writer, and every refusal; OSC 7 accepted, percent-encoded, and
-  refused. A program printing `vte.ext.mosey.root=1` changes nothing in
-  the grid: `Root` stays false (§8.8). A program printing
-  `vte.ext.mosey.remote=<host>` sets `FarRemote`, and
+  refused. A program printing `vte.ext.mosey.root=1` sets only the
+  claim `FarRoot`: `Root` stays false (§8.8). A value that is not a VTE
+  bool changes nothing, and `vte.ext.mosey.` clears the claim. A
+  program printing `vte.ext.mosey.remote=<host>` sets `FarRemote`, and
   `vte.ext.mosey.` or the bare name clears it. A bad value changes
   nothing.
+- **Remote mark and directory.** A change of `FarRemote` empties `Cwd`.
+  The same mark again, or a container mark alone, keeps it
+  [D: Dan, 2026-12-28].
 
 **`internal/render`**
 
@@ -2877,7 +2929,13 @@ commit message, and for 10 s each in CI (`mise run fuzz-smoke`)
   was shown; a printed container mark never touches either. In a
   local session, the grid's `FarRemote` is written when it appears and
   unset when it goes; the client's own host wins over it; it never
-  touches root; and an invalid one is never written.
+  touches root; and an invalid one is never written. A nested client's
+  `FarRoot` writes the root mark; when it goes, a measured `Root` keeps
+  the mark.
+- **Title** (§8.4 item 4): the first frame writes the title even when
+  it is empty.
+- **Directory after the remote mark** (§8.4 item 7): after a changed
+  remote mark, `Cwd` is written again.
 - **Program status** (§8.4 item 7a): nothing is written without the
   capability; with it, the first frame writes every record, a change
   writes only that record, a removed record is cleared and the records
@@ -3089,6 +3147,14 @@ agreed first).
     program that resets it stops the wheel's cursor keys on the
     alternate screen. It is optional, in the tail of a critical op, so
     the protocol number stays. Owners: screen, emu, render and moseygui.
+26. **`Grid.FarRoot`** and FARROOT (`0xEC`, §4.6, §4.8, §5.6, §8.8;
+    [D: Dan, 2026-12-28]): a nested client's root mark is carried as a
+    claim, so it can only add red. The measured `Root` still wins when
+    it is present. The op may be ignored, so the protocol number stays:
+    a client from before it shows a nested root shell as remote. emu
+    fills it from `vte.ext.mosey.root`; `render` writes the root mark
+    from `Root || FarRoot`; moseygui shows red from either. Owners:
+    screen, emu, render and moseygui.
 
 ## Review notes
 

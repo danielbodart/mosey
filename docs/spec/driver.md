@@ -217,8 +217,11 @@ main window with a local session:
   "name": "main", "kind": "session",
   "title": "dan@server: /home/dan", "focused": true, "focus": 0,
   "size": {"w": 1280, "h": 800},
-  "bar": {"title": "dan@server: /home/dan", "subtitle": "server",
-          "kind": "local", "colour": "#2e2e32", "focus": true, "height": 0},
+  "bar": {"hops": [{"name": "server", "role": "host"}],
+          "kind": "local", "colour": "#2e2e32",
+          "title": "dan@server: /home/dan", "dir": "~",
+          "line": "dan@server: /home/dan", "subtitle": "server · ~",
+          "focus": true, "height": 0},
   "terminal": {"rect": {"x": 0, "y": 0, "w": 1280, "h": 800},
                "cols": 150, "rows": 42, "cell": {"w": 8.40625, "h": 19},
                "side": 6},
@@ -235,9 +238,21 @@ A window has:
   surface that takes the keys; 0 is the terminal), `size`.
 - `stale`: true when the window drew no frame in 5 s. The tree is then
   the last that it drew.
-- `bar` (main window): the trusted bar (ui.md §13): `title`,
-  `subtitle`, `kind`, `colour`, `jump`, `mark`, `focus`, `height`, and
-  `buttons`, the window buttons with their rects.
+- `bar` (main window): the trusted bar (ui.md §13), as typed facts
+  [D: Dan, 2026-12-28]. A reader uses these and never parses the drawn
+  text:
+  - `hops`: the chain, each `name`, `role` (`host`, `root` or
+    `container`) and `claim`. The hops that the client measured come
+    first, then the claims (`frame.TerminalFacts`);
+  - `rootClaim`: a nested client claims root, and no claim hop holds it;
+  - `kind` and `colour`: the trust colour;
+  - `app`: the program status app, or none;
+  - `title`: the program's title (OSC 2);
+  - `dir`: the directory that the bar shows, or none;
+  - `line` and `subtitle`: the two lines as the bar draws them, before
+    the cut to fit;
+  - `mark`, `focus`, `height`, and `buttons`, the window buttons with
+    their rects.
 - `terminal` (main window): its `rect`, `cols`, `rows`, `cell` size,
   `side` margin and `scrolled` lines.
 - `layout`: the local layout (ui.md §11) as components.
@@ -245,7 +260,7 @@ A window has:
   `place`, `rect`, `focus`, `frame` and `root`.
 
 A surface's `frame` holds the trusted frame's facts (ui.md §13):
-`hops` (each `name`, and `claim` when the hop only claims it),
+`hops` (each `name`, `role`, and `claim` when the hop only claims it),
 `unknown`, `label`, `kind`, `colour`, `off`, `unreadable`, and
 `spoken`, the text that a screen reader says for the frame.
 

@@ -736,6 +736,13 @@ func (e *encoder) state() {
 	if to.FarRemote != from.FarRemote {
 		e.prop(opFarRemote, appendString(nil, to.FarRemote)...)
 	}
+	if to.FarRoot != from.FarRoot {
+		b := byte(0)
+		if to.FarRoot {
+			b = 1
+		}
+		e.prop(opFarRoot, b)
+	}
 	if to.Home != from.Home {
 		e.prop(opHome, appendString(nil, to.Home)...)
 	}

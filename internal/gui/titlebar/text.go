@@ -126,6 +126,25 @@ func Directory(uri, home string, homes map[string]string) string {
 	return tail(tilde(path, home))
 }
 
+// CwdHost is the host that an OSC 7 URI names, cleaned with HopName, or
+// "" when it names none: no host, "localhost", a URI that Directory
+// cannot read, or a name that cleans to nothing. The shell writes it, so
+// it is a claim (frame.TerminalFacts).
+func CwdHost(uri string) string {
+	h, ok := uriHost(uri)
+	if !ok || strings.EqualFold(h, "localhost") {
+		return ""
+	}
+	return HopName(h)
+}
+
+// CwdOwnHost says whether an OSC 7 URI that Directory can read names no
+// host or "localhost": the shell's own machine.
+func CwdOwnHost(uri string) bool {
+	h, ok := uriHost(uri)
+	return ok && (h == "" || strings.EqualFold(h, "localhost"))
+}
+
 // uriHost is the host of an OSC 7 URI (file://host/path), percent-decoded
 // and not yet cleaned. ok is false for a URI that Directory cannot read.
 func uriHost(uri string) (string, bool) {

@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/danielbodart/mosey/internal/gui/titlebar"
+	"github.com/danielbodart/mosey/internal/sshconfig"
 	"github.com/danielbodart/mosey/internal/ui/hop"
 )
 
@@ -203,4 +204,55 @@ func b2i(b bool) int {
 		return 1
 	}
 	return 0
+}
+
+// FuzzTerminalFactsPutClaimsAfterMeasuredHops gives TerminalFacts the
+// facts that a far program writes, which are hostile (screen.md §4.6,
+// §4.7), on any of the client's paths. Whatever they are:
+//
+//   - the client's measured hops come first, none a claim, and every hop
+//     after them is a claim;
+//   - each claim's name is HopName's text, so it has no space and no
+//     separator: the chain has one Separator between each two hops;
+//   - root, measured or claimed, always gives the root colour, and no
+//     claim gives it without a root mark;
+//   - with a nested client's mark, a directory shows only when the OSC 7
+//     URI names no host or a host that the mark names: never another
+//     machine's [D: Dan, 2026-12-28].
+func FuzzTerminalFactsPutClaimsAfterMeasuredHops(f *testing.F) {
+	f.Add("dan-desktop", "", "", "dan-desktop", "file://dan-desktop/home/dan", "server", "", false, false)
+	f.Add("blade", "srv", "gw", "srv.example", "file://chase-trusted/x", "", "trusted", true, false)
+	f.Add("blade", "", "", "blade", "file://a%20%E2%80%BA%20b/x", "n · x", "› ✓", false, true)
+	f.Fuzz(func(t *testing.T, here, remote, jump, server, cwd, far, cont string, root, farRoot bool) {
+		p := Path{Here: here, Remote: remote, Jump: jump, Server: server}
+		fs := TerminalFacts(p, Terminal{Root: root, FarRemote: far, FarRoot: farRoot, Cwd: cwd, Container: cont})
+		m := 1
+		if titlebar.Text(jump) != "" {
+			m = 2
+		}
+		if len(fs.Hops) < m {
+			t.Fatalf("%d hops, fewer than the %d measured", len(fs.Hops), m)
+		}
+		for i, h := range fs.Hops {
+			if h.Claim != (i >= m) {
+				t.Fatalf("hop %d %+v: claim %v with %d measured", i, h, h.Claim, m)
+			}
+			if h.Claim && (h.Name == "" || strings.ContainsAny(h.Name, " ›·")) {
+				t.Fatalf("claim %q is not HopName's text", h.Name)
+			}
+		}
+		if (root || farRoot) != (fs.Kind == titlebar.Root) {
+			t.Fatalf("root %v, far root %v: kind %v", root, farRoot, fs.Kind)
+		}
+		if n := strings.Count(fs.Chain(), Separator); n < len(fs.Hops)-1 {
+			t.Fatalf("chain %q has %d separators for %d hops", fs.Chain(), n, len(fs.Hops))
+		}
+		if titlebar.HopName(far) != "" && fs.Dir != "" && !titlebar.CwdOwnHost(cwd) {
+			h := titlebar.CwdHost(cwd)
+			d, _ := sshconfig.DestinationHost(far)
+			if h == "" || (!strings.EqualFold(h, titlebar.HopName(far)) && !strings.EqualFold(h, titlebar.HopName(d))) {
+				t.Fatalf("directory %q of %q shows under the mark %q", fs.Dir, cwd, far)
+			}
+		}
+	})
 }

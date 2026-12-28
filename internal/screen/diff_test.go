@@ -619,6 +619,35 @@ func TestTheFarSidesRemoteMarkIsTheSpecsBytesAndMayBeIgnored(t *testing.T) {
 	}
 }
 
+// FARROOT is one byte, 0 or 1, under an opcode a receiver may ignore:
+// a client from before it shows a nested root shell as remote, which is
+// how it showed before (docs/spec/screen.md §5.6).
+func TestTheFarSidesRootClaimIsOneByteAndMayBeIgnored(t *testing.T) {
+	from := base80x24()
+	to := from.Clone()
+	to.FarRoot = true
+	want := []byte{0xec, 0x01, 0x01}
+	if d := to.Diff(from); !bytes.Equal(d, want) {
+		t.Fatalf("setting FarRoot is % x", d)
+	}
+	if d := from.Diff(to); !bytes.Equal(d, []byte{0xec, 0x01, 0x00}) {
+		t.Fatalf("clearing FarRoot is % x", d)
+	}
+	g := from.Clone()
+	if err := g.Apply(want); err != nil || !g.Equal(to) || g.Root {
+		t.Fatalf("Apply: %v, FarRoot %v, Root %v", err, g.FarRoot, g.Root)
+	}
+	g = from.Clone()
+	if err := g.Apply([]byte{0xec, 0x01, 0x02}); err == nil || !g.Equal(from) {
+		t.Fatalf("FARROOT 2 was taken: %v", err)
+	}
+	unknown := cat([]byte{0xf8}, want[1:])
+	g = from.Clone()
+	if err := g.Apply(unknown); err != nil || !g.Equal(from) {
+		t.Fatalf("an older client's view: %v", err)
+	}
+}
+
 // §5.11 example 14: HOME is the home as a string, the clear is an empty
 // string, and a relative home is refused. Its opcode is in the range
 // a receiver may ignore, so a client from before it draws the same screen

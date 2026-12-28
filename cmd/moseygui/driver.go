@@ -27,7 +27,9 @@ import (
 	uilayout "github.com/danielbodart/mosey/internal/gui/layout"
 	"github.com/danielbodart/mosey/internal/gui/markdown"
 	"github.com/danielbodart/mosey/internal/gui/secret"
+	"github.com/danielbodart/mosey/internal/gui/statusmark"
 	"github.com/danielbodart/mosey/internal/gui/theme"
+	"github.com/danielbodart/mosey/internal/gui/titlebar"
 	uiview "github.com/danielbodart/mosey/internal/gui/view"
 )
 
@@ -824,9 +826,13 @@ func nodeByKey(root *uiview.Node, k uint64) *uiview.Node {
 func (w *window) treeOf(f frameEnd) driver.Window {
 	d := &w.uiDraw.uiWidgets
 	p := w.pane()
-	hd, mark := w.header()
+	hd, facts, mark := w.header()
 	w.mu.Lock()
-	title, cols, rows, scrolled, jump := w.named, w.cols, w.rows, w.history.Offset(), w.jump.Mark
+	title, cols, rows, scrolled := w.named, w.cols, w.rows, w.history.Offset()
+	app, program := w.status.mark.App, ""
+	if w.grid != nil {
+		program = w.grid.Title
+	}
 	w.mu.Unlock()
 	if title == "" {
 		title = "mosey"
@@ -836,8 +842,15 @@ func (w *window) treeOf(f frameEnd) driver.Window {
 		Focus: d.focus.At(), Size: driver.Size{W: f.size.X, H: f.size.Y},
 	}
 	bar := &driver.Bar{
-		Title: hd.Title, Subtitle: hd.Subtitle, Kind: hd.Kind.String(), Colour: hex(hd.Colour), Jump: jump,
+		Hops: []driver.Hop{}, RootClaim: facts.RootClaim, Kind: hd.Kind.String(), Colour: hex(hd.Colour),
+		Title: titlebar.Text(program), Dir: facts.Dir, Line: hd.Title, Subtitle: hd.Subtitle,
 		Focus: d.focus.At() == uilayout.NoSurface, Height: w.bar.height,
+	}
+	if statusmark.IsApp(app) {
+		bar.App = app
+	}
+	for _, h := range facts.Hops {
+		bar.Hops = append(bar.Hops, hopOf(h))
 	}
 	if mark.Shows() {
 		bar.Mark = mark.State.String()
@@ -899,6 +912,11 @@ func (sw *surfaceWin) treeOf(f frameEnd) driver.Window {
 	return t
 }
 
+// hopOf is a frame's hop for the driver's tree.
+func hopOf(h frame.Hop) driver.Hop {
+	return driver.Hop{Name: h.Name, Role: h.Role.String(), Claim: h.Claim}
+}
+
 // surfaceOf is the surface seq as the last frame of p drew it, with the
 // theme th.
 func (p pane) surfaceOf(seq uint64, group, place string, r *driver.Rect, facts frame.Facts, th *theme.Theme) driver.Surface {
@@ -911,7 +929,7 @@ func (p pane) surfaceOf(seq uint64, group, place string, r *driver.Rect, facts f
 	}
 	s.Frame.Hops = []driver.Hop{}
 	for _, h := range facts.Hops {
-		s.Frame.Hops = append(s.Frame.Hops, driver.Hop{Name: h.Name, Claim: h.Claim})
+		s.Frame.Hops = append(s.Frame.Hops, hopOf(h))
 	}
 	if root := p.d.drawn[seq].root; root != nil {
 		c := p.component(seq, root)

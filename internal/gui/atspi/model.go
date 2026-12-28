@@ -220,9 +220,11 @@ type scope struct {
 	showing bool
 	// win is the window's tree, for the terminal.
 	win *driver.Window
-	// facts is the title bar's facts in words, which the terminal gives
-	// as its description.
-	facts string
+	// facts is the title bar's facts in words, for its panel; and
+	// termName and termDesc are the terminal's name and description,
+	// from the bar's typed fields (terminalName, the program's title).
+	facts              string
+	termName, termDesc string
 }
 
 func (m *Model) build() map[string]*node {
@@ -317,6 +319,7 @@ func (b *builder) window(root *node, w *driver.Window) {
 	sc := scope{window: w.Name, key: key, showing: true, win: w}
 	if w.Bar != nil {
 		sc.facts = barFacts(w.Bar)
+		sc.termName, sc.termDesc = terminalName(w.Bar), clean(w.Bar.Title)
 		b.bar(win, sc, w)
 	}
 	terminal := false
@@ -334,18 +337,63 @@ func (b *builder) window(root *node, w *driver.Window) {
 	}
 }
 
-// barFacts is the title bar's facts in words: its trust kind, the title
-// and the place, the jump hosts and the program's mark (ui.md §13).
+// barFacts is the title bar's facts in words, from its typed fields,
+// never from the drawn text (ui.md §13) [D: Dan, 2026-12-28]: its trust
+// kind, each hop once with its role and claim words, the directory, the
+// program's title and app, and the program's mark. A user who cannot
+// see the colour or the dimming gets the same facts.
 func barFacts(bar *driver.Bar) string {
-	s := clean(bar.Kind) + ": " + clean(bar.Title)
-	if bar.Subtitle != "" {
-		s += ", " + clean(bar.Subtitle)
+	words := make([]string, 0, len(bar.Hops))
+	for i, h := range bar.Hops {
+		w := clean(h.Name)
+		switch h.Role {
+		case "root":
+			w += " (root)"
+		case "container":
+			w += " (container)"
+		}
+		if h.Claim {
+			w += " (claim)"
+		}
+		if bar.RootClaim && i == len(bar.Hops)-1 {
+			w += " (root) (claim)"
+		}
+		words = append(words, w)
 	}
-	if bar.Jump != "" {
-		s += ", through " + clean(bar.Jump)
+	s := clean(bar.Kind) + ": " + strings.Join(words, " › ")
+	if bar.Dir != "" {
+		s += " · " + clean(bar.Dir)
+	}
+	if bar.App != "" {
+		s += ", " + clean(bar.App)
+	}
+	if bar.Title != "" {
+		s += ", " + clean(bar.Title)
 	}
 	if bar.Mark != "" {
 		s += ", " + clean(bar.Mark)
+	}
+	return s
+}
+
+// terminalName is the terminal's accessible name: the program, then the
+// host the keys go to, as "Claude Code on server" (accessibility.md)
+// [D: Dan, 2026-12-28]. The program is the program status app, or
+// "Terminal" with none [D: Claude]. The host is the last hop of the
+// chain, never the whole chain: the bar's panel keeps the chain. When
+// the bar is red for root, measured or claimed, the name ends
+// "as root" [D: Dan, 2026-12-28].
+func terminalName(bar *driver.Bar) string {
+	app := clean(bar.App)
+	if app == "" {
+		app = "Terminal"
+	}
+	if len(bar.Hops) == 0 {
+		return app
+	}
+	s := app + " on " + clean(bar.Hops[len(bar.Hops)-1].Name)
+	if bar.Kind == "root" {
+		s += " as root"
 	}
 	return s
 }
@@ -546,11 +594,16 @@ func (b *builder) component(parent *node, sc scope, c driver.Component) bool {
 		if sc.focused {
 			st = b.focus(st)
 		}
+		if sc.termName != "" {
+			n.name = sc.termName
+		}
 		if n.name == "" {
 			n.name = "terminal"
 		}
-		if n.desc == "" {
-			n.desc = sc.facts
+		if sc.termName != "" || n.desc == "" {
+			// The description is the program's title (OSC 2): the
+			// chain is not said again (accessibility.md).
+			n.desc = sc.termDesc
 		}
 		n.focus = &driver.Request{Op: driver.OpFocus, Window: sc.window}
 	}

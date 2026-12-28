@@ -94,10 +94,13 @@ So the mosey client marks the tab itself, with OSC 666 termprops:
 | `vte.container.name`, `.runtime`, `.uid` | The container of the far side, from its own OSC 666 |
 
 - mosey sets the remote and root marks from what it knows and from what
-  the server measures. It never takes them from what a remote program
-  prints. Thus a remote program cannot make a root shell look safe.
+  the server measures. A remote program can print only a claim, and a
+  claim can only add a colour. Thus a remote program cannot make a
+  root shell look safe.
 - A mosey inside a local mosey session passes its remote mark to the
   outer tab. When the inner mosey stops, the tab is local again.
+- A mosey inside any mosey session passes its root mark to the outer
+  tab as a claim. Thus a root shell two hops away makes the tab red.
 - VTE ignores a `vte.ext.*` termprop until the terminal installs it.
   Thus the terminal must install `vte.ext.mosey.remote` (a string) and
   `vte.ext.mosey.root` (a bool).

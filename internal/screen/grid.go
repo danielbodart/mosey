@@ -49,6 +49,13 @@ type Grid struct {
 	// own session is on (docs/spec/screen.md §4.6, §8.8). Unlike Root it
 	// may be forged, which costs at most a purple tab.
 	FarRemote string
+	// FarRoot is the root mark a program on the far side set with OSC
+	// 666's vte.ext.mosey.root: a mosey client nested inside this
+	// session says that the keyboard of its own session runs as root
+	// (docs/spec/screen.md §4.6, §8.8). It is a claim, as FarRemote is:
+	// a program can forge it, so it can only add red. It never clears
+	// the measured Root [D: Dan, 2026-12-28].
+	FarRoot bool
 	// Home is the home directory of the process at the far keyboard,
 	// from HOME in its environment, already through the allow-list, or
 	// "" when it is not known (docs/spec/screen.md §4.9). Like Root, the
@@ -241,7 +248,7 @@ func (g *Grid) Clone() *Grid {
 func (g *Grid) Equal(other *Grid) bool {
 	if g.cols != other.cols || g.rows != other.rows ||
 		g.Cursor != other.Cursor || g.Title != other.Title || g.Modes != other.Modes ||
-		g.Container != other.Container || g.Cwd != other.Cwd || g.Root != other.Root || g.FarRemote != other.FarRemote || g.Home != other.Home || g.Host != other.Host ||
+		g.Container != other.Container || g.Cwd != other.Cwd || g.Root != other.Root || g.FarRemote != other.FarRemote || g.FarRoot != other.FarRoot || g.Home != other.Home || g.Host != other.Host ||
 		!slices.Equal(g.Status, other.Status) ||
 		g.EchoOff != other.EchoOff || g.EchoAck != other.EchoAck || g.EchoApplied != other.EchoApplied ||
 		g.InputConsumed != other.InputConsumed || g.Bell != other.Bell ||

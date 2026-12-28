@@ -94,9 +94,25 @@ same facts. So:
 - A surface's panel has the name `Frame.Spoken`. A screen reader says
   it when the focus goes into the surface.
 - The panel's first child is a label with the same text.
-- The title bar's facts in words are its kind, the title, the place, the
-  jump hosts and the program's mark. They are the bar's panel's name, its
-  label's text, and the terminal's description.
+- The title bar's facts come from the typed fields of the driver's
+  `bar` (`driver.md` §5), never from the drawn text
+  [D: Dan, 2026-12-28]. In words, they are the kind, each hop once with
+  its role and claim words, the directory, the app, the title and the
+  program's mark. For example: `remote: dan-desktop › server (claim),
+  claude, Fix the bar`. They are the bar's panel's name and its label's
+  text, for flat review.
+- **The terminal's name** is `<app> on <host>`, for example
+  `claude on server` [D: Dan, 2026-12-28]. The app is the program status
+  app, as the bar shows it. With no program status, the app is
+  `Terminal` [D: Claude]. The host is the last hop of the chain: the
+  host that the keys go to, a claim included. The name never has the
+  whole chain.
+- When the bar is red for root, the name ends with ` as root`, for
+  example `claude on server as root` [D: Dan, 2026-12-28]. It is the
+  same root fact as the red bar: the measured root mark, or else a
+  nested client's root claim (`screen.md` §8.8).
+- **The terminal's description** is the program's title (OSC 2). It
+  does not say the chain again.
 
 ## 4. Interfaces
 
@@ -200,8 +216,10 @@ call changes is the application's `Id`.
   bus (`dbus-daemon`) and registry (`at-spi2-registryd`), and pyatspi,
   which is libatspi, Orca's library. It reads the hosts list of
   `moseygui -list`, checks the frame's facts as text, and presses the
-  localhost row with `DoAction`. The sessions list then opens. CI's gui
-  job runs it.
+  localhost row with `DoAction`. The sessions list then opens. It also
+  reads the terminal's name and the bar's facts for a session on this
+  machine and for one that a hand-up put on top (path A and path B of
+  `jump.md` §14.1). Each names each host once. CI's gui job runs it.
 
 ## 10. Not yet
 

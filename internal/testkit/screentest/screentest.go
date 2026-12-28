@@ -282,6 +282,9 @@ func (s *Source) State(g *screen.Grid) {
 	if s.N(4) == 0 {
 		g.Host = []string{"dan-blade", "chase-trusted", "a%20b", "x"}[s.N(4)]
 	}
+	if s.N(4) == 0 {
+		g.FarRoot = s.Bool()
+	}
 }
 
 // Status is a valid set of program status records (screen.md §4.11):

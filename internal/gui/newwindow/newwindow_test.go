@@ -28,6 +28,11 @@ func TestANewWindowOpensWhereTheShellIs(t *testing.T) {
 		{"a remote shell with no OSC 7", Facts{Remote: "desk", Here: "blade"}, Launch{Args: []string{"-new", "--", "desk"}}},
 		{"a remote host with a user", Facts{Cwd: "file:///tmp", Remote: "dan@desk", Here: "blade"}, Launch{Args: []string{"-new", "--", "dan@desk"}}},
 		{"a nested client", Facts{Cwd: "file:///tmp", FarRemote: "nest", Remote: "desk", Here: "blade"}, Launch{Args: desktop, From: "file://nest/tmp"}},
+		// The nested client's mark ranks above the OSC 7 host: a stale
+		// directory of this machine's never opens a window here
+		// [D: Dan, 2026-12-28].
+		{"a nested client under a stale local directory", Facts{Cwd: "file://dan-desktop/home/dan", FarRemote: "server", Here: "dan-desktop", Server: "dan-desktop"}, Launch{Args: []string{"-new", "--", "server"}}},
+		{"a nested client whose shell names its host", Facts{Cwd: "file://server/srv", FarRemote: "server", Here: "dan-desktop"}, Launch{Args: desktop, From: "file://server/srv"}},
 		{"a nested client that is not a hostname", Facts{FarRemote: "-oX", Here: "blade"}, local("")},
 		{"a container here", Facts{Cwd: "file://localhost/in/box", Container: "box", Here: "blade"}, local("")},
 		{"a container that writes its name", Facts{Cwd: "file://chase-trusted/w", Container: "trusted", Here: "blade"}, Launch{Args: desktop, From: "file://chase-trusted/w"}},

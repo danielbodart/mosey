@@ -65,8 +65,11 @@ on the same host.
   host is the OSC 7 host when it names one other than `localhost`, so a
   chase container shows `chase-trusted`. Otherwise it is the container
   name, a nested client's host, the client's own remote host, or this
-  machine's name, in that order (`titlebar.Host`). The far side writes
-  the OSC 7 host, so it is a label only: the colour is the mark to trust.
+  machine's name. The far side writes the OSC 7 host, so it is a label
+  only: the colour is the mark to trust.
+  **Changed by Dan on 2026-12-28:** the order is now a surface frame's
+  (`ui.md` §13, `frame.TerminalFacts`): the measured hops, then the
+  claims. A nested client's remote mark ranks above the OSC 7 host.
   **Then, the same day:** the second line starts with the server's host,
   which the server measures and sends as HOST (`screen.md` §4.10). A
   client refuses a session without it. When the shell names another
@@ -91,8 +94,9 @@ on the same host.
     it sets the OKLCH lightness to 0.32 and the chroma to 32% of the
     accent's chroma. moseygui uses the same rule.
 - **The facts** come from the screen state that the server sends:
-  `Title`, `Cwd`, `Container`, `Root`, `FarRemote`, `Home` and `Host`.
-  The client knows "remote" itself.
+  `Title`, `Cwd`, `Container`, `Root`, `FarRemote`, `FarRoot`, `Home`
+  and `Host`. The client knows "remote" itself. `frame.TerminalFacts`
+  orders them as a surface's frame (`ui.md` §13) [D: Dan, 2026-12-28].
 - The window draws the bar since 2026-12-01, and the harness checks it:
   the two lines, the colour, the window buttons (minimise, maximise,
   close) and a drag to move. In a local session, the directory line

@@ -239,7 +239,7 @@ func (l *layer) Resize(int, int) {}
 // measures (docs/spec/screen.md §4.9). For a server that does not, a
 // local session falls back to this user's home; in a remote one the path
 // shows in full. The host and this machine's name are also what the bar
-// shows as the host when the shell names none (titlebar.Host), and where
+// shows as the host before the first screen (frame.TerminalFacts), and where
 // a new window opens (newwindow.go).
 func (l *layer) SetRemote(host string) {
 	w := l.w
