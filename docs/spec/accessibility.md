@@ -31,7 +31,7 @@ attributes. So the work is done once, for both.
 | a window | a child of the application | frame | name: the window's title; `active` when it has the keyboard |
 | the title bar | a panel, then a label | panel, label | name and text: the bar's facts in words (§3) |
 | a window button | in the bar's panel | button | action `click` |
-| the terminal | in the window | terminal | description: the bar's facts in words |
+| the terminal | in the window | terminal | name and description (§3); text: the rows that it draws (§4.1) |
 | a surface | a panel | panel | name: the frame's facts in words (`Frame.Spoken`) |
 | the surface's frame | the panel's first child | label | text: the frame's facts in words |
 | `Text` | | label | text: the `Text`'s text |
@@ -123,7 +123,7 @@ same facts. So:
 | `org.a11y.atspi.Application` (the root) | properties `ToolkitName`, `Version`, `AtspiVersion`, `Id` (the registry sets it); `GetLocale` |
 | `org.a11y.atspi.Component` (each object but the root) | `Contains`, `GetAccessibleAtPoint`, `GetExtents`, `GetPosition`, `GetSize`, `GetLayer`, `GetMDIZOrder`, `GrabFocus`, `GetAlpha` |
 | `org.a11y.atspi.Action` (buttons, window buttons, eyes) | property `NActions` (1); `GetName`, `GetLocalizedName`, `GetDescription`, `GetKeyBinding`, `GetActions`, `DoAction` |
-| `org.a11y.atspi.Text` (labels, fields) | properties `CharacterCount`, `CaretOffset`; `GetText`, `GetCharacterAtOffset`, `GetStringAtOffset`, `GetTextAtOffset`, `GetTextBeforeOffset`, `GetTextAfterOffset`, `GetNSelections`, `GetSelection`, `GetAttributes`, `GetAttributeValue`, `GetDefaultAttributes`, `GetDefaultAttributeSet`, `GetCharacterExtents`, `GetRangeExtents`, `GetOffsetAtPoint` |
+| `org.a11y.atspi.Text` (labels, fields, the terminal) | properties `CharacterCount`, `CaretOffset`; `GetText`, `GetCharacterAtOffset`, `GetStringAtOffset`, `GetTextAtOffset`, `GetTextBeforeOffset`, `GetTextAfterOffset`, `GetNSelections`, `GetSelection`, `GetAttributes`, `GetAttributeValue`, `GetDefaultAttributes`, `GetDefaultAttributeSet`, `GetCharacterExtents`, `GetRangeExtents`, `GetOffsetAtPoint` |
 | `org.a11y.atspi.Cache` (at `/org/a11y/atspi/cache`) | `GetItems`: no items, so a screen reader asks each object |
 | `org.freedesktop.DBus.Properties` | `Get`, `GetAll`, `Set` (only the application's `Id`) |
 
@@ -132,9 +132,44 @@ same facts. So:
 - A word is a run of characters with the spaces after it. A sentence is
   a line.
 - `CaretOffset` is the end of a field's text, where each key goes
-  (`secret.Entry`), and -1 for a label. The tree does not hold a caret.
-- `GetCharacterExtents` gives the whole object's extents: moseygui does
-  not give each character's place.
+  (`secret.Entry`), and -1 for a label. The tree does not hold a
+  field's caret.
+- For a label or a field, `GetCharacterExtents` and `GetRangeExtents`
+  give the whole object's extents, and `GetOffsetAtPoint` gives -1.
+- Selections and text attributes are empty: `GetNSelections` gives 0,
+  and the attributes are none.
+
+### 4.1 The terminal's text
+
+The terminal's Text interface follows VTE, the terminal that Orca's
+terminal script reads [D: Dan, 2026-12-28]:
+
+- The text is the rows that the window draws, top first, with a line
+  feed after each row but the last. Each row is in the text, an empty
+  row too. When the view is scrolled back, the rows are the history's
+  rows that show.
+- Each row loses its trailing blanks. The cursor's row keeps the blanks
+  before the cursor, so the caret is in the text.
+- An offset counts characters (Unicode code points). A wide character
+  is one character. The cell that it covers on its right adds nothing.
+- **Local echo's predictions are in the text**, as the window draws them
+  [D: Dan, 2026-12-28]. Under echo off nothing is predicted
+  (`prediction.md`), so a password that the user types at a prompt does
+  not get into the text. Only what the program echoes gets in, as on
+  the screen.
+- `CaretOffset` is the cursor's place. When the cursor is not in the
+  view, the caret is the end of the text [D: Claude].
+- `GetCharacterExtents` gives the character's cells in the window's
+  pixels. Each row has one y. `GetRangeExtents` gives the union of the
+  range's characters. `GetOffsetAtPoint` gives the character at the
+  point, else the end of the row at that y, else -1 outside the
+  terminal. The rows do not follow the sub-row offset of a scroll
+  [D: Claude].
+- The alternate screen is not a special case. There is no
+  `EditableText` (§6).
+
+When the terminal has the keyboard, it is the `focused` object (§1).
+Orca's terminal script reads only the object that has the focus.
 
 ## 5. Events
 
@@ -145,12 +180,33 @@ the detail, two numbers, the data and no properties.
 |---|---|
 | `Event.Object.ChildrenChanged` `add` / `remove` | a window, a surface or a component comes or goes. Number: the index. Data: the child. |
 | `Event.Object.PropertyChange` `accessible-name` / `accessible-description` | a name or a description changes. Data: the new text. |
-| `Event.Object.TextChanged` `delete` / `insert` | a label's or a field's text changes. Numbers: the offset and the length in characters. Data: the text that went or came. |
+| `Event.Object.TextChanged` `delete` / `insert` | a label's, a field's or the terminal's text changes. Numbers: the offset and the length in characters. Data: the text that went or came. |
+| `Event.Object.TextCaretMoved` | the terminal's caret moves. Number: the new offset. |
 | `Event.Object.StateChanged` `focused`, `active`, `checked`, `showing`, ... | a state changes. Number: 1 or 0. |
 | `Event.Window.Activate` / `Deactivate` | a window gets or loses the keyboard. |
 
 The focus that leaves comes before the focus that arrives, so a screen
 reader hears where the focus went.
+
+For each change of a text there is at most one `delete` and then at
+most one `insert`, as VTE sends them. The offset of the `insert` is in
+the text after the `delete`. A reader that does them on the old text
+has the new text. Then, for the terminal, `TextCaretMoved` comes, only
+when the caret moved.
+
+The model finds the terminal's change in one of two ways. It sends the
+way that moves fewer characters [D: Claude, as Ghostty does]:
+
+- the text between the common start and the common end of the old and
+  the new text: what went, then what came;
+- when rows scrolled off the top (the view's top row number grew), a
+  delete of those rows from the top, and an insert of what came. This
+  is only the new output, so a screen reader does not say the whole
+  screen again for each line that scrolls. The model uses this way
+  only when the rows that stayed did not change.
+
+The events go at most once for each tree that a window gives (§2), so
+at most each 100 ms, and only while the bridge is on.
 
 ## 6. Acts and authority
 
@@ -200,13 +256,20 @@ checks each call in full before it reads or does anything:
 A refused call changes nothing and does no act. The only state that a
 call changes is the application's `Id`.
 
-`FuzzCall` sends any call; `FuzzTree` builds the objects from any tree
-(`internal/gui/atspi`).
+`FuzzCall` sends any call; `FuzzTree` builds the objects from any tree;
+`FuzzTerminalText` shows the terminal any two screens, replays the
+events on the first text, gets the second, and sends the Text calls
+with any offset and point (`internal/gui/atspi`).
 
 ## 9. Tests
 
 - `internal/gui/atspi`: the objects, the trust facts as text, the dots,
   the acts, the refused calls, the events, and the text boundaries.
+  For the terminal: the rows and the line feeds, the trailing blanks and
+  the cursor's row, wide characters, the extents and the points, the
+  caret event only on a change, the scroll and the common start and
+  end, and a password typed under echo off, which never gets into the
+  text.
 - `cmd/moseygui/internal/atspibus`: the bridge on a fake bus with a fake
   registry and a reader, all godbus connections. The fake bus follows
   gokit's `dbustest`, and adds the routing between clients. The tests
@@ -220,11 +283,15 @@ call changes is the application's `Id`.
   localhost row with `DoAction`. The sessions list then opens. It also
   reads the terminal's name and the bar's facts for a session on this
   machine and for one that a hand-up put on top (path A and path B of
-  `jump.md` §14.1). Each names each host once. CI's gui job runs it.
+  `jump.md` §14.1). Each names each host once. In the session on this
+  machine, it types `echo hello`. Then it checks that the
+  `text-changed` events come, that the text holds the output line, that
+  the caret is after the new prompt, and that the terminal is the
+  focused object. CI's gui job runs it.
 
 ## 10. Not yet
 
-- The terminal's text. The terminal is an object, but it has no Text
-  interface yet, and no events for new output.
-- Each character's place, the caret of a field, and text selections.
+- Each character's place in a label or a field, and the caret of a
+  field.
+- Text selections and text attributes.
 - macOS and Windows, which have accessibility APIs of their own.
