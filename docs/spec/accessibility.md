@@ -103,7 +103,8 @@ same facts. So:
   text, for flat review.
 - **The terminal's name** is `<app> on <host>`, for example
   `claude on server` [D: Dan, 2026-12-28]. The app is the program status
-  app, as the bar shows it. With no program status, the app is
+  `app` word as the program sends it, with no table of display names
+  [D: Dan, 2026-12-28]. With no program status, the app is
   `Terminal` [D: Claude]. The host is the last hop of the chain: the
   host that the keys go to, a claim included. The name never has the
   whole chain.
