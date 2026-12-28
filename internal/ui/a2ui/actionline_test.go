@@ -145,3 +145,50 @@ func TestAnActionLineCarriesTheResolvedEvent(t *testing.T) {
 		}
 	}
 }
+
+// capsControl is the last line of caps.jsonl: a capabilities line whose
+// ids are a string, not an array. Its verdict "invalid" shows that
+// check.py ran the schema.
+const capsControl = `{"version":"1.0","rendererCapabilities":{"supportedCatalogIds":"x"}}`
+
+// ui.md §5.4: the capabilities line, made from the catalog table, is the
+// line of caps.jsonl. check.py recorded that renderer_capabilities.json
+// takes its version and body as {"1.0": body}, and refuses the negative
+// control. A line that changed without a new verdict fails here.
+func TestTheCapabilitiesLineIsValidA2UI(t *testing.T) {
+	verdicts := map[string]string{}
+	f, err := os.Open("testdata/schema/verdicts.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		if fields := strings.Fields(sc.Text()); len(fields) == 3 && strings.HasPrefix(fields[0], "caps.jsonl:") {
+			verdicts[fields[0]] = fields[1] + " " + fields[2]
+		}
+	}
+	caps, err := uisock.MarshalCapabilities(SupportedCatalogIDs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := [][]byte{caps, []byte(capsControl + "\n")}
+	file := readLines(t, "testdata/schema/caps.jsonl")
+	if len(file) != len(want) || len(verdicts) != len(want) {
+		t.Fatalf("caps.jsonl has %d lines and %d verdicts; want %d: run testdata/schema/check.py again", len(file), len(verdicts), len(want))
+	}
+	for i, line := range file {
+		where := fmt.Sprintf("caps.jsonl:%d", i+1)
+		if !bytes.Equal(lf(line), want[i]) {
+			t.Errorf("%s is %s; the writer makes %s", where, line, want[i])
+		}
+		verdict := "valid"
+		if i == len(file)-1 {
+			verdict = "invalid"
+		}
+		sum := sha256.Sum256(line)
+		if got, rec := verdicts[where], hex.EncodeToString(sum[:8])+" "+verdict; got != rec {
+			t.Errorf("%s: the recorded verdict is %q, want %q: run testdata/schema/check.py again", where, got, rec)
+		}
+	}
+}

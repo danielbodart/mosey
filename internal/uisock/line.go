@@ -24,6 +24,12 @@ const (
 	Version = "1.0"
 	// TypeError is A2UI's error message (G20 (5), ui.md §5.3).
 	TypeError = "error"
+	// TypeCapabilities is the capabilities line, the first line that
+	// proto writes on each connection (ui.md §5.4, B29 of
+	// docs/plans/base-catalog-and-themes.md). Its body is the "1.0"
+	// structure of A2UI's renderer_capabilities.json; the envelope's
+	// version takes the place of that schema's version key.
+	TypeCapabilities = "rendererCapabilities"
 )
 
 // The refusals of a line (ui.md §5.3, jump.md §11.2).
@@ -327,4 +333,39 @@ func MarshalError(code Code, surfaceID, message string) ([]byte, error) {
 		Version string    `json:"version"`
 		Error   errorBody `json:"error"`
 	}{Version, errorBody{code, surfaceID, message}})
+}
+
+// MarshalCapabilities is the capabilities line, its LF included (ui.md
+// §5.4, B29 of docs/plans/base-catalog-and-themes.md):
+//
+//	{"version":"1.0","rendererCapabilities":{"supportedCatalogIds":[…]}}
+//
+// ids are the catalogs that the renderer takes, in the order of the
+// caller's table. It refuses no ids, an empty id and an id that is not
+// UTF-8: each is a mistake in the table.
+func MarshalCapabilities(ids []string) ([]byte, error) {
+	if len(ids) == 0 {
+		return nil, fmt.Errorf("uisock: %d catalog ids", len(ids))
+	}
+	for _, id := range ids {
+		if id == "" || !utf8.ValidString(id) {
+			return nil, fmt.Errorf("uisock: the catalog id %q", id)
+		}
+	}
+	type caps struct {
+		SupportedCatalogIDs []string `json:"supportedCatalogIds"`
+	}
+	return MarshalLine(struct {
+		Version string `json:"version"`
+		Caps    caps   `json:"rendererCapabilities"`
+	}{Version, caps{ids}})
+}
+
+// IsCapabilities says whether line is a capabilities line: a line in the
+// envelope whose type is TypeCapabilities. An owner that reads proto's
+// lines skips it (ui.md §5.4). It does not judge the body: an owner
+// that only skips the line needs no more.
+func IsCapabilities(line []byte) bool {
+	e, err := ParseEnvelope(line)
+	return err == nil && e.Type == TypeCapabilities
 }

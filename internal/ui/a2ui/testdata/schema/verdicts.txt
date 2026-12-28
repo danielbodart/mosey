@@ -100,3 +100,5 @@ out.jsonl:15 f98be3854cae2a30 valid
 out.jsonl:16 b53799d23cf0080e valid
 out.jsonl:17 487bedb82daad5ce valid
 out.jsonl:18 0c4abd5832f3d805 invalid
+caps.jsonl:1 23027e1b7fb022e5 valid
+caps.jsonl:2 e4677765a9ad7ae7 invalid

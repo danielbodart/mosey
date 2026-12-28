@@ -67,8 +67,9 @@ func TestTheCheckerAgreesWithA2UIsSchemas(t *testing.T) {
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
 		fields := strings.Fields(sc.Text())
-		if len(fields) > 0 && strings.HasPrefix(fields[0], "out.jsonl:") {
-			// The lines that proto writes: TestEveryActionAndErrorLineIsValidA2UI.
+		if len(fields) > 0 && (strings.HasPrefix(fields[0], "out.jsonl:") || strings.HasPrefix(fields[0], "caps.jsonl:")) {
+			// The lines that proto writes: TestEveryActionAndErrorLineIsValidA2UI
+			// and TestTheCapabilitiesLineIsValidA2UI.
 			continue
 		}
 		switch len(fields) {

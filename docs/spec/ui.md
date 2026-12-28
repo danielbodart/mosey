@@ -1127,8 +1127,25 @@ documentation says so (§10).
 
 ### 5.4 The lines out
 
-proto sends three kinds of line to an owner [G20 (5)]:
+proto sends four kinds of line to an owner [G20 (5)]:
 
+- **`rendererCapabilities`**: the first line on each connection. proto
+  writes it before it reads a line [D: Dan, 2026-12-27, B29 in
+  `docs/plans/base-catalog-and-themes.md`].
+  ```
+  {"version":"1.0","rendererCapabilities":{"supportedCatalogIds":[…]}}
+  ```
+  `supportedCatalogIds` lists mosey's catalog id first, then the basic
+  id (§7.0). The list comes from the catalog table
+  (`a2ui.SupportedCatalogIDs`), so it never names a catalog that mosey
+  does not take. The body is the `1.0` structure of A2UI's
+  `renderer_capabilities.json`. The line's `version` takes the place of
+  that schema's version key [A2UI `renderer_capabilities.json`]. A2UI
+  sends this object in the metadata of an A2A message. The socket has
+  no such envelope, so it is a line of its own. An A2UI library on the
+  socket chooses a catalog from it. An owner that draws nothing can skip
+  it: hand-up skips it (`jump.md` §11). It is an addition in the
+  current protocol number. No number changes.
 - **`action`**: a user's action on one of its surfaces (§6).
   ```
   {"version":"1.0","action":{"name":N,"surfaceId":S,"sourceComponentId":C,"timestamp":T,"context":{…}}}
@@ -1160,7 +1177,10 @@ line: "Copyright Google LLC", Apache-2.0. A2UI has no `NOTICE` file at
 that commit. Step 22 (a) also added a line for the schemas to
 `DEPENDENCIES.md`. mosey is Apache-2.0 too (PLAN D2), so it needs no
 second licence text. A test checks each A2UI message line that proto writes,
-`action` and `error`, against them. The lines are in
+`action` and `error`, against them. A second test checks the
+capabilities line: its `version` and body, as one object
+`{"1.0": body}`, against `renderer_capabilities.json`. That line is in
+`testdata/schema/caps.jsonl`, with a negative control. The lines are in
 `testdata/schema/out.jsonl`, with a negative control.
 `check.py` records the verdicts of `renderer_to_agent.json` on them,
 with the format check of `timestamp` (step 22 (g)).
@@ -1169,8 +1189,8 @@ The `mosey_handup` and
 their own tests check them.
 
 Each connection has an out queue of at most `MaxOutQueue` bytes (§15).
-All lines out go through it: the actions, the `error` lines and
-hand-up's answers. An owner that does not read fills it. proto then closes the connection,
+All lines out go through it: the capabilities line, the actions, the
+`error` lines and hand-up's answers. An owner that does not read fills it. proto then closes the connection,
 and its surfaces go [choice: proto must not hold unbounded memory,
 `server.md` §6.3]. The value of `MaxOutQueue` is a bound open to
 discussion, not a hard limit (§15). An action line is at most about
@@ -1547,10 +1567,9 @@ protocol number changes. Only proto and the local layout keep the
 default of each surface, for the `updateComponents` that follow.
 
 A2UI lets a renderer list its catalogs in `supportedCatalogIds`
-[A2UI `renderer_capabilities.json`]. A2UI sends that list in the
-metadata of an A2A message. The session socket has no such message, so
-mosey sends no list. `catalog.json` names both ids in its
-`instructions`.
+[A2UI `renderer_capabilities.json`]. proto sends the list, mosey's id
+first, in the capabilities line, the first line on each connection
+(§5.4, B29). `catalog.json` names both ids in its `instructions`.
 
 ### 7.1 The stage-one surfaces: hosts and sessions
 
