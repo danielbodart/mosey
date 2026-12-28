@@ -139,6 +139,10 @@ var colorQuery = func() []byte {
 	return append(b, "\x1b[?u\x1b]7501;?\x1b\\\x1b[c"...)
 }()
 
+// StartQuery is a copy of colorQuery: proto's reply allowance test replays
+// it, so that a nested client is known to get every answer (server.md §12).
+func StartQuery() []byte { return append([]byte(nil), colorQuery...) }
+
 func appendDec(b []byte, n int) []byte {
 	if n >= 10 {
 		b = append(b, byte('0'+n/10))

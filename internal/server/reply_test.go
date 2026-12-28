@@ -202,38 +202,6 @@ func TestTuiosAnswersAreOnTheList(t *testing.T) {
 	}
 }
 
-// The reply allowance (server.md §4.1): how many tokens a request may
-// pass is counted from what proto sent, never from what emu says.
-func TestTheAllowanceCountsIntroducersInThisOutputAndTheOneBefore(t *testing.T) {
-	for _, c := range []struct {
-		name    string
-		outputs []string
-		want    int
-	}{
-		{"plain text after plain text", []string{"hello", "world"}, 0},
-		{"one query", []string{"\x1b[6n"}, 1},
-		{"a query, then plain text", []string{"\x1b[6n", "x"}, 1},
-		{"a query two outputs back", []string{"\x1b[6n", "x", "y"}, 0},
-		{"two queries", []string{"\x1b[6n\x1b[c"}, 2},
-		{"OSC and DCS", []string{"\x1b]11;?\x07\x1bP$qm\x1b\\"}, 2},
-		{"C1 forms", []string{"\x9b6n\x9d11;?\x07\x90$qm\x9c"}, 3},
-		{"UTF-8 C1", []string{"\xc2\x9b6n"}, 1},
-		{"capped", []string{strings.Repeat("\x1b[6n", 20)}, MaxReplyTokens},
-		{"ESC | [6n", []string{"\x1b", "[6n"}, 1},
-		{"ESC [6 | n", []string{"\x1b[6", "n"}, 1},
-		{"a lone ESC", []string{"\x1b", "x"}, 0},
-	} {
-		var a allowance
-		got := 0
-		for _, o := range c.outputs {
-			got = a.output([]byte(o))
-		}
-		if got != c.want {
-			t.Errorf("%s: allowance %d, want %d", c.name, got, c.want)
-		}
-	}
-}
-
 // FuzzSplitReplies: never panics; on success the tokens are the input,
 // none holds a C0 byte but its leading ESC and its terminator, and every
 // token ValidReply accepts is one of the shapes.

@@ -21,6 +21,7 @@ import (
 	"github.com/danielbodart/mosey/internal/pty"
 	"github.com/danielbodart/mosey/internal/sandbox"
 	"github.com/danielbodart/mosey/internal/screen"
+	"github.com/danielbodart/mosey/internal/terminal"
 )
 
 // roleChildren are the roles a test can run in a copy of the test binary
@@ -306,6 +307,26 @@ func TestTheEmuRoleRunsTuiosUnderKill(t *testing.T) {
 	}
 	noKill(t, kills, child)
 	child.alive(t)
+	e.Close()
+	child.wait(t)
+}
+
+// A mosey client nested in a session asks 22 questions in one write
+// (internal/terminal/colors.go). Through the real emu role and the
+// IPC emulator's allowance, every answer reaches the reply queue: the
+// program-status answer and the DA1 that ends the probe too (server.md
+// §4.1).
+func TestANestedClientsStartProbeIsAnsweredWhole(t *testing.T) {
+	e, child, kills := emuUnderTest(t, 80, 24)
+	child.guard(t, func() { e.Write(terminal.StartQuery()) })
+	tokens, err := SplitReplies(e.TakeReplies())
+	if err != nil || len(tokens) != 22 {
+		t.Fatalf("%d answers %q (%v), want 22", len(tokens), tokens, err)
+	}
+	if s, da1 := string(tokens[20]), string(tokens[21]); s != "\x1b]7501;?\x1b\\" || !strings.HasSuffix(da1, "c") {
+		t.Errorf("the last answers are %q and %q, want the program status and DA1", s, da1)
+	}
+	noKill(t, kills, child)
 	e.Close()
 	child.wait(t)
 }

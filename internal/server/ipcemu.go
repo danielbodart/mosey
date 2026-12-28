@@ -73,7 +73,7 @@ type ipcEmulator struct {
 	changed chan struct{}
 	// described is what describe was last given.
 	described ipc.Describe
-	// dropped counts reply tokens over the allowance or off the list, and
+	// dropped counts reply tokens no question waits for or off the list, and
 	// replies over ReplyQueue.
 	dropped int
 }
@@ -174,8 +174,8 @@ func (e *ipcEmulator) attach(m ipc.EmuLink) error {
 	e.mirror = fresh
 	e.held = a.held
 	e.link = link
-	// The reply allowance counts the Output before this one, which the
-	// old emu answered, or never did.
+	// The old emu answered the questions of its Outputs, or never will:
+	// the new one starts with none outstanding and no sequence open.
 	e.allow = allowance{}
 	e.up.Broadcast()
 	e.mu.Unlock()
@@ -320,9 +320,9 @@ func (e *ipcEmulator) Write(p []byte) {
 			// answered, so it is taken under reqMu, after the link is
 			// settled.
 			e.mu.Lock()
-			allowed := e.allow.output(chunk)
+			e.allow.output(chunk)
 			e.mu.Unlock()
-			return e.take(a, allowed, nil)
+			return e.take(a, e.allow.answer, nil)
 		})
 		if !ok {
 			return
@@ -347,7 +347,7 @@ func (e *ipcEmulator) Resize(cols, rows int) {
 		if a.replies != nil {
 			return violated("Replies to Resize")
 		}
-		return e.take(a, 0, to)
+		return e.take(a, nil, to)
 	})
 }
 
@@ -365,14 +365,23 @@ func (e *ipcEmulator) Flush() {
 		if a.replies != nil {
 			return violated("Replies to Flush")
 		}
-		return e.take(a, 0, nil)
+		return e.take(a, nil, nil)
 	})
 }
 
 // recolorAllowance is a Recolor request's reply allowance: tuios writes
-// at most one colour-scheme notice for one change of colours (server.md
-// §4.1).
-const recolorAllowance = 1
+// at most one colour-scheme notice for one change of colours, and nothing
+// else (server.md §4.1).
+func recolorAllowance() func(replyKind) bool {
+	left := 1
+	return func(k replyKind) bool {
+		if k != kindColourScheme || left == 0 {
+			return false
+		}
+		left--
+		return true
+	}
+}
 
 // SetColors gives emu a new client's colours (G7, server.md §3.6): one
 // Recolor request, unless emu already has them. The next emu's Init
@@ -389,20 +398,23 @@ func (e *ipcEmulator) SetColors(c screen.Colors) {
 		return
 	}
 	e.do(ipc.Recolor{Colors: ic}, func(a answer) error {
-		return e.take(a, recolorAllowance, nil)
+		return e.take(a, recolorAllowance(), nil)
 	})
 }
 
 // take checks an answer whole and only then takes it: the diff onto the
-// mirror, the counters onto proto's own, and the replies, up to the
-// request's allowance, onto the queue. A refused answer changes nothing.
+// mirror, the counters onto proto's own, and the replies the request's
+// allowance grants onto the queue. A refused answer changes nothing.
+//
+// grant says whether one more reply of a kind may pass, and uses it up;
+// it is called with e.mu held. nil grants nothing.
 //
 // resize is the size an answer to Resize must have, and nil for any other
 // answer, which must keep the mirror's size. Not e.cols and e.rows: Resize
 // sets those before its request can go (reqMu), so an Output answered at
 // the old size while a Resize waited would otherwise read as emu breaking
 // the protocol, and emu would be killed for it (the KILL soak found this).
-func (e *ipcEmulator) take(a answer, allowed int, resize *[2]int) error {
+func (e *ipcEmulator) take(a answer, grant func(replyKind) bool, resize *[2]int) error {
 	var tokens [][]byte
 	if a.replies != nil {
 		var err error
@@ -438,15 +450,14 @@ func (e *ipcEmulator) take(a answer, allowed int, resize *[2]int) error {
 	e.mirror = scratch
 	e.held = a.held
 	for _, t := range tokens {
-		if allowed == 0 || !ValidReply(t) {
-			// Over the allowance, or not on the list: dropped on its own
-			// and counted, never a violation, since an honest emu answering
-			// a program that asked many questions, or something new, can
-			// produce it (server.md §4.1, §4.2).
+		if k := kindOf(t); k == kindNone || grant == nil || !grant(k) {
+			// Not on the list, or no question of its kind waits: dropped
+			// on its own and counted, never a violation, since an honest
+			// emu answering something new, or a question proto's scanner
+			// does not see, can produce it (server.md §4.1, §4.2).
 			e.dropped++
 			continue
 		}
-		allowed--
 		if len(e.replies)+len(t) > ReplyQueue {
 			e.dropped++
 			continue

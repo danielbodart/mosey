@@ -1532,10 +1532,10 @@ proto, per E:                            emu:
   which the mirror has a non-zero `EchoOff`, `EchoAck`, `EchoApplied`,
   `Rebuilt`, `InputConsumed` or `Root` (fields that are proto's alone, `screen.md` §7.3; the check runs on a
   copy, so the mirror is unchanged when it fails), a `Replies` whose
-  bytes do not split under §4.1, or any malformed message. Tokens over
-  the request's reply allowance (§4.1) are not a violation: they are
-  dropped and counted, because an honest emu answering a program that
-  asked many questions at once can exceed it.
+  bytes do not split under §4.1, or any malformed message. A token with
+  no question of its kind in the request's reply allowance (§4.1) is
+  not a violation: it is dropped and counted, because proto's scanner
+  and tuios can disagree on an unusual sequence.
 - proto waits at most T4 for a response to complete. Past it, it sends
   `KillEmu{why: deadline}`.
 
@@ -1651,38 +1651,76 @@ string, an over-long token, an empty message), the whole `Replies` is a
 violation: tuios never produces that, so emu is broken or hostile.
 
 **The reply allowance.** A `Replies` may hold several tokens, because a
-program often asks several questions in one write (a CPR and a DA1
-together, say) and tuios answers them all in that request. But emu is
-not trusted to say how many questions there were, so proto bounds it
-from the bytes it sent, which it can see:
+program often asks several questions in one write and tuios answers them
+all in that request. emu is not trusted to say what the program asked.
+So proto counts the questions itself, in the bytes it sends emu, by
+kind. Each answer must match a question of its kind that the program
+asked [D: Dan, 2026-12-28].
 
-- Every query has an introducer: `ESC [`, `ESC ]` or `ESC P`, or a C1
-  form of one (a byte 0x9B, 0x9D or 0x90, which also covers their UTF-8
-  encodings `C2 9B`, `C2 9D`, `C2 90`). Proto counts introducers in each
-  `Output`, counting an `ESC` that ends one `Output` with a `[`, `]` or
-  `P` that starts the next, so a query cut across two requests is still
-  counted.
-- A request's **allowance** is the number of introducers in its own
-  `Output` plus those in the `Output` before it on this E (a query whose
-  final byte lands in the next request is answered there), capped at
-  `MaxReplyTokens` = 8 [derived: the most answers a program asks for in
-  one write that we know of is vim's start-up probe, a handful; to be
-  confirmed by `TestReplyAllowanceCoversRealPrograms`, §12, not yet
-  written]. A `Resize`
-  or `Init` request's allowance is 0: tuios answers nothing to either.
-  A `Recolor` request's allowance is 1 [derived: tuios writes at most
-  one colour-scheme notice for one change of colours, and only while the
-  program has mode 2031 set].
-- Proto runs the tokens through §4.2 in order; each one it accepts uses
-  one unit of allowance, and once it is used up the rest are dropped and
-  counted, not queued. An `Output` with no introducer, after one with
-  none, gets no reply at all, so a compromised emu cannot add text on
+- **Kinds.** Each row of §4.2 is one kind, with these splits: CPR and
+  DECXCPR; DSR status as `CSI 5 n` and as `CSI ? 5 n`; DECRQM as ANSI and
+  as private; XTWINOPS 14, 16 and 18; OSC 10, 11 and 12. A question is
+  the query in the "answer to" column. Proto reads a query as tuios
+  does. Leading zeros, extra parameters and `:` are allowed, and numbers
+  wrap at 2^32. A private marker after a parameter is ignored. Only the
+  last intermediate counts. An OSC command is the leading digits of its
+  first field. The `?` of the program-status probe can have spaces and
+  tabs around it. A sequence that is not on the list asks nothing.
+- **Several questions in one sequence.** `OSC 4` counts one question
+  for each `index ; ?` pair with an index of 0–255. `OSC 10`, `11` or
+  `12` counts one question for each `?` field, and the next field is the
+  next colour, up to 12 (xterm ctlseqs). `DCS + q` counts one question
+  for each name, and names are separated by `;`. tuios answers
+  XTGETTCAP once for each name.
+- **The scanner.** Proto reads its `Output` with a parser that keeps
+  its state from one `Output` to the next. The state is a few fixed
+  fields, so it does not grow with the input. It follows the DEC ANSI
+  parser state machine (Paul Williams, vt100.net/emu/dec_ansi_parser)
+  where tuios does. `ESC` starts a new sequence everywhere. `CAN` and
+  `SUB` cancel a sequence. Other C0 controls and DEL inside a sequence
+  do not stop it. A byte above 0x7F cancels an escape or a CSI or DCS
+  header, and is read as text. The C1
+  introducers 0x9B, 0x9D and 0x90 start a sequence outside a string,
+  and 0x98, 0x9E and 0x9F start a string that asks nothing. A byte
+  inside a UTF-8 character is text, not an introducer, because tuios
+  reads it so: a lead byte 0xC2–0xF4 takes the next 1–3 bytes in
+  0x80–0xBF. So `C2 9B` asks nothing [D: Claude, 2026-12-28]: if it
+  started a sequence, it could hide a real question after it.
+  An OSC or DCS string ends at `ESC` and is counted then, because tuios
+  answers it then, before the `\` of ST. An OSC also ends at BEL. So a
+  question cut across two `Output`s is counted in the `Output` that
+  completes it. That is also the request that tuios answers it in.
+- **Lifetime.** A question can be answered in the request whose
+  `Output` completes it, and in the next `Output` request
+  [D: Claude, 2026-12-28]. The second request keeps the bound that the
+  allowance had before. It also covers a question that the scanner
+  completes before tuios does, if an `Output` is cut there. After that
+  the question is forgotten. So a compromised emu cannot save up
+  answers, and a question that is never answered keeps no state.
+- **The cap.** Each `Output` can leave at most `MaxQuestions` = 256
+  questions of one kind outstanding [derived: the most of one kind that
+  an honest program asks in one write is the full 256-colour palette,
+  one `OSC 4` for each index]. More are not counted.
+- A `Resize`, `Init` or `Flush` request's allowance is empty: tuios
+  answers nothing to them. A `Recolor` request's allowance is one
+  colour-scheme notice (`CSI ? 997 ; P n`) [derived: tuios writes at
+  most one notice for one change of colours, and only while the program
+  has mode 2031 set].
+- Proto runs the tokens through §4.2 in order. Each token that it
+  accepts uses one outstanding question of its kind, the oldest first.
+  A token with no question of its kind is dropped and counted, not
+  queued. It is not a violation: the scanner and tuios can disagree on
+  an unusual sequence. An `Output` with no question, after one with
+  none, gets no reply at all. So a compromised emu cannot add text to
   ordinary output.
 
-So the most a compromised emu can type per request is `MaxReplyTokens`
-allow-listed tokens, and only on requests whose output held escape
-sequences; the threat model's "exactly one reply per message" (R9) is
-replaced by this bound (Review notes, item 5).
+So a compromised emu can type only answers of the kinds that the program
+asked for, and at most one for each question. This bound replaces the
+threat model's "exactly one reply per message" (R9) (Review notes,
+item 5). The test `TestReplyAllowanceCoversRealPrograms` (§12) replays
+the start-up output of real programs. mosey's own client asks 22
+questions in one write (`internal/terminal/colors.go`), and each one gets
+its answer.
 
 ### 4.2 The allow-list
 
@@ -2271,7 +2309,8 @@ is its threads of control and the ordering rules the IPC imposes:
 | `MaxOutput` | 16384 B | ipc | [derived] |
 | `MaxReplies` | 4096 B | ipc | [derived from S2] |
 | `MaxReplyToken` | 256 B | server | [derived] |
-| `MaxReplyTokens`: reply allowance per request | introducers in this `Output` and the one before, at most 8 | server | [derived; `TestReplyAllowanceCoversRealPrograms`, not yet written] |
+| reply allowance | the questions in this `Output` and the one before, by kind; one answer for each | server | [D: Dan, 2026-12-28; `TestReplyAllowanceCoversRealPrograms`] |
+| `MaxQuestions`: outstanding questions of one kind from one `Output` | 256 | server | [derived: the full 256-colour palette] |
 | `screen.MaxDiff`: one `Update` run, reassembled | 64 MiB | proto | [`screen.md` §5.12] |
 | `ReplyQueue` | 64 KiB, drop when full | server | [S2, reply flood] |
 | `MaxClientLine` | 8192 B | ipc, bootstrap | [`bootstrap.md` §6.2] |
@@ -2665,19 +2704,32 @@ tests in `jump.md` §18.
   empty string) and anything with a byte outside 0x20–0x7E between
   introducer and terminator.
 - The reply allowance (§4.1), on the IPC emulator with a fake emu: an
-  `Output` with no introducer, after one with none, passes no token at
-  all; two valid tokens run together after an `Output` with one
-  introducer pass one and count one dropped; nine valid tokens after an
-  `Output` with twenty introducers pass `MaxReplyTokens` (8); a query
-  split as `ESC` | `[6n` across two `Output`s, and as `ESC [6` | `n`,
-  is answered; a `Resize` gets none. Dropped tokens are not violations
-  and never reach the reply queue.
-- `TestReplyAllowanceCoversRealPrograms` (**not yet written**): the
-  start-up query bursts of
-  vim, fish, neovim and Claude Code, recorded once into testdata, fed
-  through tuios and the allowance: every answer reaches the reply
-  queue. If one does not, `MaxReplyTokens` is raised with the recording
-  as its provenance.
+  `Output` with no question, after one with none, passes no token. Two
+  answers to one question pass one. Twenty answers to twenty questions
+  pass twenty. An answer of another kind is dropped. Output with
+  hundreds of SGR sequences passes no token. A question cut as `ESC` |
+  `[6n` across two `Output`s, and as `ESC [6` | `n`, is answered. A
+  `Resize` gets none. Dropped tokens are not violations and never reach
+  the reply queue.
+- The scanner: each question on the list counts as the kind of its
+  answer, and tuios answers it with that kind. A sequence that asks
+  several questions counts each. Ordinary output (colours, titles,
+  links, marks, modes, graphics) asks nothing. The C1 introducers and
+  their UTF-8 forms start questions. A probe cut at any byte counts the
+  same as whole. A question two `Output`s back is gone.
+- `TestANestedClientGetsEveryAnswerToItsStartProbe`: mosey's own
+  client's start probe asks 22 questions, and all 22 answers pass.
+- `TestReplyAllowanceCoversRealPrograms`: the start-up output of vim,
+  neovim, fish, tmux and notcurses-info, recorded once into
+  `testdata/questions` [M], is fed through tuios and the allowance, in
+  `MaxOutput` requests and in small ones. Every answer on the list
+  passes.
+- `FuzzQuestions`: the count is the same however the input is cut into
+  `Output`s, it is never more than the introducers and `;` bytes in the
+  input, and an input with no introducer asks nothing.
+- `FuzzQuestionsCoverTuiosAnswers`: the agreement with tuios. For any
+  output, cut anywhere into requests, every answer that tuios gives and
+  that is on the list passes the allowance.
 - `FuzzSplitReplies`: never panics; on success the tokens concatenate to
   the input and no token holds a C0 byte other than its leading ESC and
   its terminator; every token `ValidReply` accepts matches the list.
@@ -2866,15 +2918,15 @@ the same defect twice and share an answer.
    *Fixed, with the second option.* One reply per message would drop
    real answers: programs send several queries in one write, and tuios
    answers them all in one request. §4.1 now bounds the tokens proto
-   passes on by what proto itself sent. A request's allowance is the
-   number of CSI/OSC/DCS introducers (7-bit or C1) in its `Output` plus
-   the one before it, so a query split across two requests still
-   counts, and it is capped at `MaxReplyTokens` = 8. An `Output` with no
-   introducer after one with none gets nothing. Tokens over the
-   allowance are dropped and counted, not treated as violations, because
-   an honest emu can exceed it. §12 replaces "two replies where one is
-   expected" with allowance tests, plus a recorded-programs test that
-   sets the cap's provenance. threat-model.md R9 and §4.11's "exactly
+   passes on by what proto itself sent. Proto counts the questions in
+   each `Output` by kind, and each answer must match a question of its
+   kind that the program asked [D: Dan, 2026-12-28]. There is no fixed
+   cap: an earlier cap of 8 answers per request dropped the answers to
+   mosey's own nested client, which asks 22 questions in one write. An
+   `Output` with no question after one with none gets nothing. Tokens
+   with no question of their kind are dropped and counted, not treated
+   as violations. §12 replaces "two replies where one is expected" with
+   allowance tests, plus a recorded-programs test. threat-model.md R9 and §4.11's "exactly
    one reply per message" need their owner to change to this bound.
    This spec cannot edit them.
 6. See item 1.

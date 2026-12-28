@@ -18,10 +18,6 @@ const (
 	// MaxReplyToken is the longest single answer; the longest legitimate
 	// one, an XTGETTCAP, is under 100 bytes [derived].
 	MaxReplyToken = 256
-	// MaxReplyTokens caps one request's reply allowance: vim's start-up
-	// probe, the most answers we know a program asks for in one write, is
-	// a handful [derived; TestReplyAllowanceCoversRealPrograms].
-	MaxReplyTokens = 8
 	// ReplyQueue bounds the replies waiting for the pty, so a program that
 	// never reads its input stalls only its own input [S2, reply flood].
 	ReplyQueue = 64 << 10
@@ -99,24 +95,37 @@ const (
 	hex = `[0-9a-fA-F]{2,4}`
 )
 
+// csiShapes are the CSI answers, each with the kind of question it
+// answers.
+var csiShapes = []struct {
+	kind  replyKind
+	shape *regexp.Regexp
+}{
+	{kindCPR, shape(num + `;` + num + `R`)},
+	{kindDECXCPR, shape(`\?` + num + `;` + num + `(?:;` + num + `)?R`)},
+	{kindDSR, shape(`0n`)},
+	{kindDSRPrivate, shape(`\?0n`)},
+	{kindColourScheme, shape(`\?997;[12]n`)},
+	{kindDA1, shape(`\?` + num + `(?:;` + num + `){0,15}c`)},
+	{kindDA2, shape(`>` + num + `;` + num + `;` + num + `c`)},
+	{kindDECRQM, shape(num + `;[0-4]\$y`)},
+	{kindDECRQMPrivate, shape(`\?` + num + `;[0-4]\$y`)},
+	{kindWinops14, shape(`4;` + num + `;` + num + `t`)},
+	{kindWinops16, shape(`6;` + num + `;` + num + `t`)},
+	{kindWinops18, shape(`8;` + num + `;` + num + `t`)},
+	{kindXTSMGRAPHICS, shape(`\?[12];[0-3];` + num + `S`)},
+	{kindModifyOtherKeys, shape(`>4;[0-2]m`)},
+	{kindKitty, shape(`\?` + num + `u`)},
+}
+
+func shape(s string) *regexp.Regexp { return regexp.MustCompile(`^(?:` + s + `)$`) }
+
 var (
-	csiShapes = regexp.MustCompile(`^(?:` +
-		num + `;` + num + `R` + // CPR
-		`|\?` + num + `;` + num + `(?:;` + num + `)?R` + // DECXCPR
-		`|\??0n` + // DSR status
-		`|\?997;[12]n` + // colour scheme
-		`|\?` + num + `(?:;` + num + `){0,15}c` + // DA1
-		`|>` + num + `;` + num + `;` + num + `c` + // DA2
-		`|\??` + num + `;[0-4]\$y` + // DECRQM
-		`|[468];` + num + `;` + num + `t` + // XTWINOPS reports
-		`|\?[12];[0-3];` + num + `S` + // XTSMGRAPHICS
-		`|>4;[0-2]m` + // modifyOtherKeys
-		`|\?` + num + `u` + // kitty keyboard
-		`)$`)
-	oscColour  = regexp.MustCompile(`^(?:1[012]|4;(` + num + `));rgb:` + hex + `/` + hex + `/` + hex + `$`)
+	oscColour  = regexp.MustCompile(`^(1[012]|4;(` + num + `));rgb:` + hex + `/` + hex + `/` + hex + `$`)
 	oscStatus  = regexp.MustCompile(`^7501;\?$`)
-	dcsShapes  = regexp.MustCompile(`^(?:0\$r|1\$r[0-9;:]{1,64}(?:m|r|s| q)|0\+r|![|][0-9a-fA-F]{8})$`)
-	dcsTermcap = regexp.MustCompile(`^1\+r((?:[0-9a-fA-F]{2}){1,64})(?:=((?:[0-9a-fA-F]{2}){1,64}))?$`)
+	dcsSetting = regexp.MustCompile(`^(?:0\$r|1\$r[0-9;:]{1,64}(?:m|r|s| q))$`)
+	dcsTermcap = regexp.MustCompile(`^(?:0\+r|1\+r((?:[0-9a-fA-F]{2}){1,64})(?:=((?:[0-9a-fA-F]{2}){1,64}))?)$`)
+	dcsDA3     = regexp.MustCompile(`^![|][0-9a-fA-F]{8}$`)
 	dcsVersion = regexp.MustCompile(`^>[|]` + regexp.QuoteMeta(emu.XTVersion) + `$`)
 )
 
@@ -124,72 +133,91 @@ var (
 // something a terminal could truthfully have answered the program. OSC 52,
 // APC, other DCS, and anything with a byte outside 0x20-0x7E between the
 // introducer and the terminator never are.
-func ValidReply(b []byte) bool {
+func ValidReply(b []byte) bool { return kindOf(b) != kindNone }
+
+// kindOf is the kind of question b answers, or kindNone if b is not one
+// token on the list.
+func kindOf(b []byte) replyKind {
 	if n := tokenLength(b); n == 0 || n != len(b) || n > MaxReplyToken {
-		return false
+		return kindNone
 	}
 	switch b[1] {
 	case '[':
-		return csiShapes.Match(b[2:])
+		for _, s := range csiShapes {
+			if s.shape.Match(b[2:]) {
+				return s.kind
+			}
+		}
 	case ']':
 		body := b[2 : len(b)-1]
 		if b[len(b)-1] == '\\' {
 			body = b[2 : len(b)-2]
 		}
 		if oscStatus.Match(body) {
-			return true
+			return kindStatus
 		}
 		m := oscColour.FindSubmatch(body)
-		if m == nil {
-			return false
+		switch {
+		case m == nil:
+		case m[2] == nil:
+			return kindOSC10 + replyKind(m[1][1]-'0')
+		default:
+			if i, err := strconv.Atoi(string(m[2])); err == nil && i <= 255 {
+				return kindOSC4
+			}
 		}
-		if m[1] != nil {
-			i, err := strconv.Atoi(string(m[1]))
-			return err == nil && i <= 255
-		}
-		return true
 	case 'P':
 		if b[len(b)-1] != '\\' {
-			return false
+			return kindNone
 		}
 		body := b[2 : len(b)-2]
-		return dcsShapes.Match(body) || dcsTermcap.Match(body) || dcsVersion.Match(body)
-	}
-	return false
-}
-
-// allowance counts what proto itself sent emu, to bound how many tokens of
-// emu's answer it passes on (server.md §4.1): emu is not trusted to say how
-// many questions there were, but every question has an introducer, ESC [,
-// ESC ] or ESC P, or their C1 forms 0x9B, 0x9D and 0x90 (which also covers
-// their UTF-8 encodings).
-type allowance struct {
-	// previous is the count in the Output before this one: a query whose
-	// final byte lands in the next request is answered there.
-	previous int
-	// pendingESC is an ESC that ended the last Output, counted if the next
-	// starts with [, ] or P.
-	pendingESC bool
-}
-
-// output is the allowance of a request carrying p.
-func (a *allowance) output(p []byte) int {
-	n := 0
-	if a.pendingESC && len(p) > 0 && isIntroducerFinal(p[0]) {
-		n++
-	}
-	for i, c := range p {
 		switch {
-		case c == 0x9b || c == 0x9d || c == 0x90:
-			n++
-		case c == esc && i+1 < len(p) && isIntroducerFinal(p[i+1]):
-			n++
+		case dcsSetting.Match(body):
+			return kindDECRQSS
+		case dcsTermcap.Match(body):
+			return kindXTGETTCAP
+		case dcsDA3.Match(body):
+			return kindDA3
+		case dcsVersion.Match(body):
+			return kindXTVERSION
 		}
 	}
-	a.pendingESC = len(p) > 0 && p[len(p)-1] == esc
-	total := n + a.previous
-	a.previous = n
-	return min(total, MaxReplyTokens)
+	return kindNone
 }
 
-func isIntroducerFinal(c byte) bool { return c == '[' || c == ']' || c == 'P' }
+// allowance is what proto lets emu answer (server.md §4.1): the questions
+// proto itself sent emu, by kind, since emu is not trusted to say what
+// was asked. Each answer uses up one question of its own kind.
+//
+// A question can be answered in the request whose Output completes it and
+// in the next one [D: Claude, 2026-12-28]. tuios answers in the first; the
+// second keeps the bound the allowance had before, and covers a question
+// that proto's scanner ends one byte before tuios does, at a cut between
+// two Outputs. Older questions are forgotten, so a compromised emu cannot
+// save answers up, and a question never answered holds no state.
+type allowance struct {
+	scan scanner
+	// previous is what is left of the last Output's questions, current
+	// this one's.
+	previous, current questions
+}
+
+// output counts the questions in p, the Output of a new request.
+func (a *allowance) output(p []byte) {
+	a.previous, a.current = a.current, questions{}
+	a.scan.scan(p, &a.current)
+}
+
+// answer uses up a question of kind k, the older first, and says whether
+// there was one.
+func (a *allowance) answer(k replyKind) bool {
+	switch {
+	case a.previous[k] > 0:
+		a.previous[k]--
+	case a.current[k] > 0:
+		a.current[k]--
+	default:
+		return false
+	}
+	return true
+}

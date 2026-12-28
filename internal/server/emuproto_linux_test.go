@@ -31,7 +31,8 @@ func TestAMessageWhileIdleIsAViolation(t *testing.T) {
 }
 
 // The reply allowance on the IPC emulator (server.md §12): emu can add
-// replies only to requests whose output held queries, and only as many.
+// replies only to requests whose output asked questions, only as many,
+// and only of the kinds asked.
 func TestTheReplyAllowanceBoundsWhatEmuCanType(t *testing.T) {
 	cpr := "\x1b[1;1R"
 	for _, c := range []struct {
@@ -41,8 +42,10 @@ func TestTheReplyAllowanceBoundsWhatEmuCanType(t *testing.T) {
 		want    string
 	}{
 		{"no introducer after none", []string{"ls", "-l"}, cpr, ""},
-		{"two tokens after one introducer", []string{"\x1b[6n"}, cpr + cpr, cpr},
-		{"nine tokens after twenty introducers", []string{strings.Repeat("\x1b[6n", 20)}, strings.Repeat(cpr, 9), strings.Repeat(cpr, MaxReplyTokens)},
+		{"two answers to one question", []string{"\x1b[6n"}, cpr + cpr, cpr},
+		{"twenty answers to twenty questions", []string{strings.Repeat("\x1b[6n", 20)}, strings.Repeat(cpr, 20), strings.Repeat(cpr, 20)},
+		{"an answer of another kind", []string{"\x1b[6n"}, "\x1b[?62;22c", ""},
+		{"no answer to colours", []string{strings.Repeat("\x1b[31mred\x1b[0m", 200)}, cpr, ""},
 		{"a query split as ESC | [6n", []string{"\x1b", "[6n"}, cpr, cpr},
 		{"a query split as ESC [6 | n", []string{"\x1b[6", "n"}, cpr, cpr},
 		{"a token off the list", []string{"\x1b[6n"}, "\x1b]52;c;?\x07", ""},
