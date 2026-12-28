@@ -66,6 +66,7 @@ The work has three parts:
 | B29 | **The UI socket sends a capabilities line first**, when an owner connects: `{"version":"1.0","rendererCapabilities":{"supportedCatalogIds":[mosey's id, the basic id]}}`, in the A2UI schema (`renderer_capabilities.json`). The list comes from the server's catalog table. It is an addition in the current protocol number. Check first that every owner of today accepts or skips the line. | A general A2UI library can choose a catalog itself, as A2UI intends. The list is honest: it leaves out what mosey does not support. Dan, 2026-12-27. |
 | B30 | **`Text` gets no `h1` to `h5`.** A heading uses mosey's `title`. | A2UI v1.0 has only `caption` and `body`; `h1` to `h5` are v0.9 only. Dan, 2026-12-27. |
 | B31 | **Only a string edit can be referenced (B28).** A boolean, a number, a list or an object goes as a literal. | A reference adds its string once more to the owner's line, at most 2 B of JSON for each byte. A value of small elements takes up to 6 B, and the longest line would pass `MaxOutQueue`. Only text fields carry large values, so nothing useful is lost. Dan, 2026-12-28. |
+| B32 | **The default of `align` is `stretch`, as in A2UI v1.0.** mosey's own surfaces (hosts, consent, passphrase) set `align` explicitly, so that their look does not change. A GUI harness check confirms the look. | A valid A2UI document must look as A2UI says. mosey's own surfaces are our own code. Dan, 2026-12-28. |
 
 The earlier rule "moseygui never sends desktop notifications"
 (`gui-and-platforms.md` §3.1, 2026-12-05) goes. B17 to B20 replace it.
@@ -231,7 +232,7 @@ protocol number changes.
 | `Divider` | a line of `divider.thickness`, across the parent's axis | none |
 | `Card` | a fill with `radius.card`; `card.shape` is `filled` or `outlined`; no shadow in v1 | none |
 | `Text` | `title`, `chip`, `caption` and `body` as today; the Markdown subset as one label for each run | — |
-| `Row`, `Column` | `flex` gets `align` and the new `justify` values; the defaults stay | none |
+| `Row`, `Column` | `flex` gets `align` and the new `justify` values; `align` defaults to `stretch` (B32), and mosey's own surfaces set it explicitly | none |
 | `List` | the axis from `direction`; `list.row.shape` | a horizontal list uses Left and Right |
 | `Icon` | a path in a 24×24 box, with `clip.Path`; a cache by name and size; the eye of the obscured field becomes `visibility` | none |
 | `Image` | a cache of `op.ImageOp`, at most 16 images and 16 Mpx; the fit modes compute the rectangle | none |
