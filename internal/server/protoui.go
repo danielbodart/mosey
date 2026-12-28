@@ -101,6 +101,11 @@ func (u *uiOwner) Write(b []byte) (int, error) {
 func (s *Session) serveUI(c io.ReadWriteCloser, l uiListener) {
 	u := newUIOwner(c, l, s.Host)
 	go u.out.run()
+	// The capabilities line goes first, before any answer, so an A2UI
+	// library can choose a catalog itself (ui.md §5.4, B29 of
+	// docs/plans/base-catalog-and-themes.md). The ids come from the
+	// catalog table, so the list leaves out what mosey does not take.
+	s.answerUI(u, func() ([]byte, error) { return uisock.MarshalCapabilities(a2ui.SupportedCatalogIDs) })
 	var handups sync.WaitGroup
 	finished := make(chan struct{})
 	defer func() {

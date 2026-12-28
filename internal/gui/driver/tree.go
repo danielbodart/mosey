@@ -167,9 +167,17 @@ type Component struct {
 	// Axis is a Divider's axis or a List's direction: "horizontal" or
 	// "vertical".
 	Axis string `json:"axis,omitempty"`
+	// Align is a Row's, a Column's or a List's alignment across (B32):
+	// "stretch", "start", "center" or "end".
+	Align string `json:"align,omitempty"`
 	// Text is a Text's text, a TextField's label, or a Button's label:
-	// the text of its children.
+	// the text of its children. A Text's is its plain text, without the
+	// marks of its Markdown.
 	Text string `json:"text,omitempty"`
+	// Runs is a Text's text in runs of one style each, when it has a
+	// mark (B12): bold, italic or code. A Text with no mark has none, so
+	// its Text says all.
+	Runs []Run `json:"runs,omitempty"`
 	// Value is a TextField's value as the window shows it: an obscured
 	// one's is a dot for each character, also while its eye shows the
 	// text (docs/spec/driver.md §6).
@@ -205,4 +213,12 @@ type Accessibility struct {
 	// "assertive".
 	Live   string `json:"live,omitempty"`
 	Hidden bool   `json:"hidden,omitempty"`
+}
+
+// Run is a piece of a Text in one style (B12).
+type Run struct {
+	Text   string `json:"text"`
+	Bold   bool   `json:"bold,omitempty"`
+	Italic bool   `json:"italic,omitempty"`
+	Code   bool   `json:"code,omitempty"`
 }

@@ -77,6 +77,24 @@ func TestTheCommandGetsTheStatusInExit(t *testing.T) {
 	}
 }
 
+// ui.md §5.4: proto's first line on each connection is the capabilities
+// line. The command skips it and reads the answers after it. The same
+// line after an answer is not an answer: the command nests.
+func TestTheCommandSkipsTheCapabilitiesLine(t *testing.T) {
+	caps, err := uisock.MarshalCapabilities([]string{"https://example.com/catalog"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, _ := fakeProto(t, caps, answer(t, Answer{State: StateStarted}), answer(t, Answer{State: StateExit, Status: 7}))
+	if o, err := Ask(context.Background(), path, Request{Destination: "b"}); err != nil || o != (Outcome{Status: 7}) {
+		t.Errorf("after the capabilities line: %+v, %v", o, err)
+	}
+	path, _ = fakeProto(t, caps, caps)
+	if o, _ := Ask(context.Background(), path, Request{Destination: "b"}); o != (Outcome{Nest: true, Reason: ReasonSocket}) {
+		t.Errorf("a second capabilities line: %+v", o)
+	}
+}
+
 // jump.md §12.1: a nest answer gives its reason, for the debug log.
 func TestANestAnswerGivesItsReason(t *testing.T) {
 	path, _ := fakeProto(t, answer(t, Answer{State: StateNest, Reason: "reason-200"}))

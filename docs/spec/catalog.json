@@ -147,6 +147,16 @@
     "Column": {
       "description": "Children from top to bottom.",
       "properties": {
+        "align": {
+          "description": "Cross-axis alignment of the children. stretch, the default, makes each child as wide across as the container; start, center and end keep each child's own size.",
+          "enum": [
+            "stretch",
+            "start",
+            "center",
+            "end"
+          ],
+          "type": "string"
+        },
         "children": {
           "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ChildList",
           "description": "Ids, or a template {componentId, path} over a list in the data model."
@@ -205,6 +215,16 @@
     "List": {
       "description": "A list that scrolls.",
       "properties": {
+        "align": {
+          "description": "Cross-axis alignment of the children. stretch, the default, makes each child as wide across as the container; start, center and end keep each child's own size.",
+          "enum": [
+            "stretch",
+            "start",
+            "center",
+            "end"
+          ],
+          "type": "string"
+        },
         "children": {
           "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ChildList",
           "description": "Ids, or a template {componentId, path} over a list in the data model. A template binds each row's value, never its position. Page large data: send the rows that show, and change them when the user scrolls."
@@ -234,6 +254,16 @@
     "Row": {
       "description": "Children from left to right.",
       "properties": {
+        "align": {
+          "description": "Cross-axis alignment of the children. stretch, the default, makes each child as wide across as the container; start, center and end keep each child's own size.",
+          "enum": [
+            "stretch",
+            "start",
+            "center",
+            "end"
+          ],
+          "type": "string"
+        },
         "children": {
           "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ChildList",
           "description": "Ids, or a template {componentId, path} over a list in the data model."
@@ -312,14 +342,14 @@
       "type": "object"
     },
     "Text": {
-      "description": "Plain text. No Markdown, no links.",
+      "description": "Text, with a fixed Markdown subset: **bold**, *italic* and `inline code`. There are no links, images, HTML, headings or lists: their syntax shows as it is written. Use a Button for a link.",
       "properties": {
         "component": {
           "const": "Text"
         },
         "text": {
           "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
-          "description": "The text."
+          "description": "The text, in the Markdown subset. A backslash before a mark shows the mark."
         },
         "variant": {
           "description": "The style.",

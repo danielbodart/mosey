@@ -61,8 +61,14 @@ func Ask(ctx context.Context, socket string, r Request) (Outcome, error) {
 	}
 	lines := uisock.NewLineReader(c)
 	started := false
-	for {
+	for first := true; ; first = false {
 		b, err := lines.Next()
+		if err == nil && first && uisock.IsCapabilities(b) {
+			// proto's first line on each connection lists its catalogs
+			// for an A2UI owner (ui.md §5.4). Hand-up draws nothing, so
+			// it skips the line. Anywhere else the line is not an answer.
+			continue
+		}
 		var a Answer
 		if err == nil {
 			a, err = ParseAnswer(b)

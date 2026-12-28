@@ -735,7 +735,10 @@ still closes it. Each `error` line carries `code` and `surfaceId`
 (`ui.md` §5.3): `"unsupported"` for "unsupported message",
 `"too-large"` for "message too long", and `"invalid"` for "invalid
 message". `surfaceId` is `""`. A `mosey_handup` on an origin's
-listener is refused with `"not-allowed"` (`ui.md` §5.2). The last
+listener is refused with `"not-allowed"` (`ui.md` §5.2). proto's
+first line on each connection is the capabilities line (`ui.md` §5.4).
+The command on A skips it when it is the first line. In any other place
+it is not an answer (§12.1). The last
 paragraph of §12.2 is replaced: step 3 there is the only hand-up limit.
 The rest of this section, and the rest of §12 and §13, stay.
 

@@ -24,6 +24,13 @@ const (
 	Version = "1.0"
 	// TypeError is A2UI's error message (G20 (5), ui.md §5.3).
 	TypeError = "error"
+	// TypeCapabilities is the one member of the capabilities line, the
+	// first line that proto writes on each connection (ui.md §5.4, B29
+	// of docs/plans/base-catalog-and-themes.md). Its value is A2UI's
+	// renderer_capabilities.json object, version keys and all, under a
+	// name of its own [D: Dan, 2026-12-28]. So the line has no envelope
+	// version: the version is the key inside.
+	TypeCapabilities = "a2uiRendererCapabilities"
 )
 
 // The refusals of a line (ui.md §5.3, jump.md §11.2).
@@ -327,4 +334,50 @@ func MarshalError(code Code, surfaceID, message string) ([]byte, error) {
 		Version string    `json:"version"`
 		Error   errorBody `json:"error"`
 	}{Version, errorBody{code, surfaceID, message}})
+}
+
+// MarshalCapabilities is the capabilities line, its LF included (ui.md
+// §5.4, B29 of docs/plans/base-catalog-and-themes.md):
+//
+//	{"a2uiRendererCapabilities":{"1.0":{"supportedCatalogIds":[…]}}}
+//
+// ids are the catalogs that the renderer takes, in the order of the
+// caller's table. It refuses no ids, an empty id and an id that is not
+// UTF-8: each is a mistake in the table.
+func MarshalCapabilities(ids []string) ([]byte, error) {
+	if len(ids) == 0 {
+		return nil, fmt.Errorf("uisock: %d catalog ids", len(ids))
+	}
+	for _, id := range ids {
+		if id == "" || !utf8.ValidString(id) {
+			return nil, fmt.Errorf("uisock: the catalog id %q", id)
+		}
+	}
+	type caps struct {
+		SupportedCatalogIDs []string `json:"supportedCatalogIds"`
+	}
+	return MarshalLine(struct {
+		Caps map[string]caps `json:"a2uiRendererCapabilities"`
+	}{map[string]caps{Version: {ids}}})
+}
+
+// IsCapabilities says whether line is a capabilities line: one line of a
+// JSON object whose only member is TypeCapabilities, with an object as
+// its value. An owner that reads proto's lines skips it (ui.md §5.4). It
+// does not judge the object: an owner that only skips the line needs no
+// more.
+func IsCapabilities(line []byte) bool {
+	if len(line) > MaxUILine {
+		return false
+	}
+	b, ok := bytes.CutSuffix(line, []byte{'\n'})
+	if !ok || bytes.IndexByte(b, '\n') >= 0 || !utf8.Valid(b) || !json.Valid(b) || noDuplicates(b) != nil {
+		return false
+	}
+	var m map[string]json.RawMessage
+	if json.Unmarshal(b, &m) != nil || len(m) != 1 {
+		return false
+	}
+	v, ok := m[TypeCapabilities]
+	return ok && bytes.HasPrefix(bytes.TrimLeft(v, " \t\r"), []byte{'{'})
 }
