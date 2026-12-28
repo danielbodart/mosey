@@ -49,10 +49,11 @@ type Node struct {
 	// binds the whole data model, which the user cannot edit.
 	Path a2ui.Pointer
 	// Variant is a Text's, a Button's or a TextField's variant; Justify is
-	// a Row's or a Column's; Frame is a Surfaces's; Axis is a Divider's
-	// axis or a List's direction. Each is the catalog's default when the
-	// component has none.
-	Variant, Justify, Frame, Axis string
+	// a Row's or a Column's; Align is a Row's, a Column's or a List's
+	// (B32); Frame is a Surfaces's; Axis is a Divider's axis or a List's
+	// direction. Each is the catalog's default when the component has
+	// none.
+	Variant, Justify, Align, Frame, Axis string
 	// Group is a Surfaces's group: "" is the default place.
 	Group string
 	// Weight is the flex weight inside a Row or a Column, in (0,
@@ -116,9 +117,11 @@ func (b *builder) node(id string, scope a2ui.Pointer, parent uint64) *Node {
 	switch def.Name {
 	case "Column", "Row":
 		n.Justify = b.enum(c, "justify")
+		n.Align = b.enum(c, "align")
 		n.Children = b.children(c, scope, n.Key)
 	case "List":
 		n.Axis = b.enum(c, "direction")
+		n.Align = b.enum(c, "align")
 		n.Children = b.children(c, scope, n.Key)
 	case "Text":
 		n.Runs = markdown.Parse(b.text(c, "text", scope))

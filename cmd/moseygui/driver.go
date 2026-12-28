@@ -927,7 +927,7 @@ func (p pane) surfaceOf(seq uint64, group, place string, r *driver.Rect, facts f
 func (p pane) component(seq uint64, n *uiview.Node) driver.Component {
 	k := nodeKey{seq, n.Key}
 	c := driver.Component{
-		ID: n.ID, Node: n.Key, Kind: n.Type, Variant: n.Variant, Axis: n.Axis, Enabled: true,
+		ID: n.ID, Node: n.Key, Kind: n.Type, Variant: n.Variant, Axis: n.Axis, Align: n.Align, Enabled: true,
 		Selected: seq != uilayout.NoSurface && p.d.selected(seq, n.Key),
 	}
 	label := ""

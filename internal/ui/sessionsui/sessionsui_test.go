@@ -10,12 +10,12 @@ import (
 
 // listJSON is the sessions list as JSON lines: the same components as
 // Message, as a hostile proto could send them over the wire.
-const listComponents = `{"id":"root","component":"Column","children":["new","list"]},` +
+const listComponents = `{"id":"root","component":"Column","children":["new","list"],"align":"start"},` +
 	`{"id":"new","component":"Button","child":"newLabel","action":{"event":{"name":"new"}},"variant":"borderless"},` +
 	`{"id":"newLabel","component":"Text","text":"New session"},` +
-	`{"id":"list","component":"List","children":{"componentId":"row","path":"/sessions"},"weight":1},` +
+	`{"id":"list","component":"List","children":{"componentId":"row","path":"/sessions"},"weight":1,"align":"start"},` +
 	`{"id":"row","component":"Button","child":"label","action":{"event":{"name":"attach","context":{"session":{"@path":"name"}}}},"variant":"borderless"},` +
-	`{"id":"label","component":"Row","children":["name","state"],"justify":"spaceBetween"},` +
+	`{"id":"label","component":"Row","children":["name","state"],"justify":"spaceBetween","align":"center"},` +
 	`{"id":"name","component":"Text","text":{"@path":"name"}},` +
 	`{"id":"state","component":"Text","text":{"@path":"state"},"variant":"chip"}`
 

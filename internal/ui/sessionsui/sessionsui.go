@@ -34,6 +34,9 @@ var states = map[string]bool{"new": true, "attached": true, "detached": true}
 // Column of the fixed "New session" row over a List over /sessions, each
 // row a Button whose label is the session's name and its state as a
 // chip (ui.md §7.1). NewSurface holds it to the catalog's tree rules.
+// The default of align is stretch (B32), so the Column and the List set
+// start and the Row center: the alignments of before B32, which keep the
+// look.
 func Message() *a2ui.Message {
 	bound := func(path string) a2ui.Dyn { return a2ui.Dyn{Bound: true, Path: path} }
 	comp := func(id, typ string, props ...a2ui.Prop) a2ui.Component {
@@ -52,7 +55,8 @@ func Message() *a2ui.Message {
 		Data:  a2ui.ObjectOf(a2ui.M("sessions", a2ui.ArrayOf())),
 		Components: []a2ui.Component{
 			comp("root", "Column",
-				a2ui.Prop{Index: idx("Column", "children"), Children: a2ui.Children{IDs: []string{"new", "list"}}}),
+				a2ui.Prop{Index: idx("Column", "children"), Children: a2ui.Children{IDs: []string{"new", "list"}}},
+				a2ui.Prop{Index: idx("Column", "align"), Text: "start"}),
 			comp("new", "Button",
 				a2ui.Prop{Index: idx("Button", "child"), Text: "newLabel"},
 				a2ui.Prop{Index: idx("Button", "action"), Action: a2ui.Action{Name: New}},
@@ -61,7 +65,8 @@ func Message() *a2ui.Message {
 			// The list takes what the fixed row leaves, and scrolls.
 			comp("list", "List",
 				a2ui.Prop{Index: idx("List", "children"), Children: a2ui.Children{Template: &a2ui.Template{Component: "row", Path: "/sessions"}}},
-				a2ui.Prop{Index: idx("List", "weight"), Dyn: a2ui.Dyn{Lit: a2ui.NumberValue(1)}}),
+				a2ui.Prop{Index: idx("List", "weight"), Dyn: a2ui.Dyn{Lit: a2ui.NumberValue(1)}},
+				a2ui.Prop{Index: idx("List", "align"), Text: "start"}),
 			comp("row", "Button",
 				a2ui.Prop{Index: idx("Button", "child"), Text: "label"},
 				a2ui.Prop{Index: idx("Button", "action"), Action: a2ui.Action{Name: Attach,
@@ -69,7 +74,8 @@ func Message() *a2ui.Message {
 				a2ui.Prop{Index: idx("Button", "variant"), Text: "borderless"}),
 			comp("label", "Row",
 				a2ui.Prop{Index: idx("Row", "children"), Children: a2ui.Children{IDs: []string{"name", "state"}}},
-				a2ui.Prop{Index: idx("Row", "justify"), Text: "spaceBetween"}),
+				a2ui.Prop{Index: idx("Row", "justify"), Text: "spaceBetween"},
+				a2ui.Prop{Index: idx("Row", "align"), Text: "center"}),
 			comp("name", "Text", a2ui.Prop{Index: idx("Text", "text"), Dyn: bound("name")}),
 			comp("state", "Text",
 				a2ui.Prop{Index: idx("Text", "text"), Dyn: bound("state")},

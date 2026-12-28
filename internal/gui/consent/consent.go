@@ -25,14 +25,16 @@ const (
 // dialogs use]. The question defaults to yes [D: Dan, 2026-12-16, step
 // 26 (9)]: Yes is the primary button, Enter answers Yes and Escape
 // answers No, as in the desktop's own dialogs.
+// The default of align is stretch (B32), so the Column sets start and
+// the Row center: the alignments of before B32, which keep the look.
 const line = `{"version":"1.0","createSurface":{"surfaceId":"consent",` +
 	`"catalogId":"https://github.com/danielbodart/mosey/catalog/v1",` +
 	`"metadata":{"extensions":{"mosey_group":"consent","mosey_label":"copy",` +
 	`"mosey_keys":{"Enter":{"event":{"name":"yes"}},"Escape":{"event":{"name":"no"}}}}},` +
 	`"components":[` +
-	`{"id":"root","component":"Column","children":["question","buttons"]},` +
+	`{"id":"root","component":"Column","children":["question","buttons"],"align":"start"},` +
 	`{"id":"question","component":"Text","text":{"@path":"/question"}},` +
-	`{"id":"buttons","component":"Row","children":["no","yes"],"justify":"end"},` +
+	`{"id":"buttons","component":"Row","children":["no","yes"],"justify":"end","align":"center"},` +
 	`{"id":"no","component":"Button","child":"noLabel","action":{"event":{"name":"no"}}},` +
 	`{"id":"noLabel","component":"Text","text":"No"},` +
 	`{"id":"yes","component":"Button","child":"yesLabel","variant":"primary","action":{"event":{"name":"yes"}}},` +

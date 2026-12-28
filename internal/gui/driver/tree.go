@@ -150,6 +150,9 @@ type Component struct {
 	// Axis is a Divider's axis or a List's direction: "horizontal" or
 	// "vertical".
 	Axis string `json:"axis,omitempty"`
+	// Align is a Row's, a Column's or a List's alignment across (B32):
+	// "stretch", "start", "center" or "end".
+	Align string `json:"align,omitempty"`
 	// Text is a Text's text, a TextField's label, or a Button's label:
 	// the text of its children. A Text's is its plain text, without the
 	// marks of its Markdown.

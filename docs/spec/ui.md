@@ -1410,11 +1410,11 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
 
 | code | component | properties (critical in bold) | used by |
 |---|---|---|---|
-| 1 | `Column` | **children**, justify, weight | all |
-| 2 | `Row` | **children**, justify, weight | all |
+| 1 | `Column` | **children**, justify, weight, align (`stretch`, `start`, `center`, `end`) | all |
+| 2 | `Row` | **children**, justify, weight, align (`stretch`, `start`, `center`, `end`) | all |
 | 3 | `Text` | **text**, variant (`body`, `caption`, `title`, `chip`), weight | the hosts list, the sessions list |
 | 4 | `Button` | **child**, **action**, variant (`default`, `primary`, `borderless`), weight | a host, a session |
-| 5 | `List` | **children** (ids or a template), weight, direction (`vertical`, `horizontal`) | the hosts list, the sessions list |
+| 5 | `List` | **children** (ids or a template), weight, direction (`vertical`, `horizontal`), align (`stretch`, `start`, `center`, `end`) | the hosts list, the sessions list |
 | 6 | `Terminal` | weight | the local layout only |
 | 7 | `Surfaces` | **group** (`""` is the default place), frame (`bar`, `line`), weight | the local layout only |
 | 8 | `TextField` | **label**, **value**, variant (`shortText`, `obscured`), weight | the passphrase question (§7.5); remote programs (§5.6) |
@@ -1467,6 +1467,22 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
   `basic_catalog_implementation_guide.md`]: `stretch` is `start` in a
   flex box, because a child grows by its `weight`. `weight` is a number
   or a binding.
+- `align` places the children of a `Row`, a `Column` or a `List`
+  across. It follows CSS's `align-items`, as A2UI's guide says. The
+  default is `stretch`, as in A2UI v1.0 [D: Dan, 2026-12-28, B32 in
+  `docs/plans/base-catalog-and-themes.md`]. It is first in the list, so
+  an absent or unknown value reads as `stretch` (plan §3.1,
+  `versioning.md` §8.2 rule 5).
+  - `stretch` makes each child as wide across as its container: the
+    container's least size across, or its widest child, if that is
+    more. A `List` measures its widest shown row for this.
+    A `Text` keeps its own size, at the start.
+  - `start`, `center` and `end` keep each child's own size, at the
+    start, the centre or the end across.
+  mosey's own surfaces set `align`, so that their look does not change
+  (B32): each `Column` and `List` sets `start`, and each `Row` sets
+  `center`. The GUI harness checks these values on each of them and
+  saves a screenshot of each (`scripts/gui-smoke.sh`).
 - A `List` goes from the top and scrolls up and down, or with
   `direction` `horizontal` goes from the left and scrolls left and
   right. A row of a horizontal `List` is at most as wide as the list.
@@ -1678,9 +1694,9 @@ machine, not from a far side.
   first name is its first in the order above. Only the first
   `tlv.MaxItems` names are resolved, and each config file is read once
   for all of them (`hosts.Rows`, `hosts.Resolver`).
-- **The surface** (`internal/gui/hosts`) is a `List` over `/hosts`.
-  Each row is a `Button` (variant `borderless`) whose label is a `Row`
-  of two `Text`s: the row's first name, then its other names, each
+- **The surface** (`internal/gui/hosts`) is a `List` (align `start`)
+  over `/hosts`. Each row is a `Button` (variant `borderless`) whose
+  label is a `Row` (align `center`) of two `Text`s: the row's first name, then its other names, each
   escaped (§7, B12), after
   " · " and with ", " between them, in the variant `caption`, which is
   dimmer. For example: "blade · blade.lan, b". Its action is `open`,
@@ -1741,12 +1757,14 @@ machine, not from a far side.
   every `SessionsPoll`, and sends them again when they change.
 - **The surface** has a fixed row "New session" [D: Dan, 2026-12-16,
   option C]. It shows also when the host has no sessions. The surface
-  is a `Column` of two parts. The first is the fixed row: a `Button`
+  is a `Column` (align `start`) of two parts. The first is the fixed row: a `Button`
   (variant `borderless`) with the action `new` and no context. The
-  second is a `List` over `/sessions`, with the weight 1 [D: Claude,
+  second is a `List` over `/sessions`, with the weight 1 and align
+  `start` [D: Claude,
   2026-12-16, Dan's standing call: the simplest shape that keeps the
   row in view while the list scrolls]. Each row is a `Button`
-  (variant `borderless`) whose label is a `Row` (`spaceBetween`) of the
+  (variant `borderless`) whose label is a `Row` (`spaceBetween`, align
+  `center`) of the
   session's name as a `Text` and its state as a `Text` of variant
   `chip`, a small label on a fill of its own [D: Dan, 2026-12-16,
   step 25: the mockup's chip, kept in catalog v1; an older moseygui reads `chip` as `body`,
@@ -1763,8 +1781,8 @@ machine, not from a far side.
   if it has exactly the shape above (`sessionsui.Check`):
   - the group `sessions`, the label `sessions`, no `sendDataModel` and
     no frame-off;
-  - the components of the shape, the same in each property: the
-    `Column`, the New session `Button` (action `new`, no context) with
+  - the components of the shape, the same in each property, `align`
+    too (B32): the `Column`, the New session `Button` (action `new`, no context) with
     its `Text` "New session", the `List` of weight 1 over `/sessions`,
     and the row `Button` (action `attach`, context
     `{"session": name}`) with its `Row` of the name `Text` and the
@@ -2090,7 +2108,7 @@ written again. The rules of the tree:
   text [D: Claude, 2026-12-13, Dan's standing call: a list or an object
   has no one text, and the owner binds the member it means].
 - **An enum property that is absent** reads as its first value in the
-  catalog: `start`, `body`, `default` or `bar` (`versioning.md` §8.2
+  catalog: `start`, `stretch`, `body`, `default` or `bar` (`versioning.md` §8.2
   rule 5).
 - **A weight** that is not a number above 0 gives no weight: the node
   takes its own size. A weight above `MaxWeight` reads as `MaxWeight`.
@@ -2105,8 +2123,9 @@ written again. The rules of the tree:
   `Row` that is not in a `Row` fills the width that it has, as A2UI's
   basic catalog says of a `Row`, so its `justify` has space to share. A
   `Row` in a `Row` takes its own size, so that it leaves room for the
-  next ones [D: Claude, 2026-12-20]. A `Row` centres its children
-  across, so a caption sits on the line of the text next to it. A `Column` puts them at its start. In a combined
+  next ones [D: Claude, 2026-12-20]. mosey's own `Row`s set `align`
+  `center`, so a caption sits on the line of the text next to it, and
+  their `Column`s set `start` (B32). In a combined
   window, the surfaces of one place have `spacing.gap` round each of
   them and the corner `radius.window` [D: Claude, 2026-12-16, step 25,
   from the mockup of direction B].

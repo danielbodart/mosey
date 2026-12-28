@@ -11,6 +11,7 @@ import (
 	"gioui.org/f32"
 	"gioui.org/font"
 	"gioui.org/io/event"
+	"gioui.org/io/input"
 	"gioui.org/io/pointer"
 	"gioui.org/io/system"
 	"gioui.org/layout"
@@ -135,9 +136,9 @@ func (r *renderer) node(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 func (r *renderer) kind(gtx layout.Context, seq uint64, n *uiview.Node) layout.Dimensions {
 	switch n.Type {
 	case "Column":
-		return r.flex(gtx, seq, layout.Vertical, n.Justify, n.Children)
+		return r.flex(gtx, seq, layout.Vertical, n.Justify, n.Align, n.Children)
 	case "Row":
-		return r.flex(gtx, seq, layout.Horizontal, n.Justify, n.Children)
+		return r.flex(gtx, seq, layout.Horizontal, n.Justify, n.Align, n.Children)
 	case "Text":
 		return r.text(gtx, n.Runs, n.Variant, r.f.th.TextColour(n.Variant, r.on))
 	case "Button":
@@ -167,11 +168,15 @@ func (r *renderer) kind(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 // itself in a Row fills the width that it has, as A2UI's basic catalog
 // says of a Row, so its justify has space to share; a Row in a Row takes
 // its own size, so that it leaves room for the ones after it [D: Claude,
-// 2026-12-20]. A Column puts its children at its start; a Row centres
-// them across, so a caption sits on the line of the text next to it [D:
-// Claude, 2026-12-16]. It is written here, not taken from Flex, so that
-// the renderer knows where each child lands (renderer.placed).
-func (r *renderer) flex(gtx layout.Context, seq uint64, axis layout.Axis, justify string, kids []*uiview.Node) layout.Dimensions {
+// 2026-12-20]. align places the children across, as CSS's align-items,
+// which A2UI's guide maps it to (B32): stretch makes each child as wide
+// across as the flex, which is its least size across or its widest
+// child, whichever is more; start, center and end keep each child's own
+// size. A Button's label and a Card's child are one child in a stretch
+// flex, which gives it the least size of its place, as before B32. It is
+// written here, not taken from Flex, so that the renderer knows where
+// each child lands (renderer.placed).
+func (r *renderer) flex(gtx layout.Context, seq uint64, axis layout.Axis, justify, align string, kids []*uiview.Node) layout.Dimensions {
 	main := func(p image.Point) int { return axis.Convert(p).X }
 	cross := func(p image.Point) int { return axis.Convert(p).Y }
 	at := func(m, c int) image.Point { return axis.Convert(image.Pt(m, c)) }
@@ -185,19 +190,23 @@ func (r *renderer) flex(gtx layout.Context, seq uint64, axis layout.Axis, justif
 	r.inRow = axis == layout.Horizontal
 	defer func() { r.inRow = inRow }()
 
+	// Each child's placed rectangles are kept with it, from its own top
+	// left, and added in the children's order once each child's place is
+	// known: a child can be drawn more than once (stretch, spans).
 	type laid struct {
-		call       op.CallOp
-		size       image.Point
-		start, end int
+		call   op.CallOp
+		size   image.Point
+		placed []placedAt
 	}
 	out := make([]laid, len(kids))
 	draw := func(i int, cs layout.Constraints) {
 		g := gtx
 		g.Constraints = cs
-		start := len(r.placed)
+		from := len(r.placed)
 		m := op.Record(gtx.Ops)
 		d := r.node(g, seq, kids[i])
-		out[i] = laid{call: m.Stop(), size: d.Size, start: start, end: len(r.placed)}
+		out[i] = laid{call: m.Stop(), size: d.Size, placed: slices.Clone(r.placed[from:])}
+		r.placed = r.placed[:from]
 	}
 	// A Divider whose line runs across the flex, a vertical one in a
 	// Row or a horizontal one in a Column, is as long as the flex is
@@ -205,6 +214,13 @@ func (r *renderer) flex(gtx layout.Context, seq uint64, axis layout.Axis, justif
 	// is drawn last (spans).
 	spans := func(k *uiview.Node) bool {
 		return k.Type == "Divider" && k.Weight <= 0 && (k.Axis == "vertical") == (axis == layout.Horizontal)
+	}
+	// leastCross is a child's least size across on its first draw: the
+	// flex's own least size when it stretches, so that a child that is
+	// alone needs no second draw, and none for the others.
+	leastCross := 0
+	if align == "stretch" {
+		leastCross = minCross
 	}
 	used := 0
 	var weights float32
@@ -220,7 +236,7 @@ func (r *renderer) flex(gtx layout.Context, seq uint64, axis layout.Axis, justif
 			used += main(out[i].size)
 			continue
 		}
-		draw(i, layout.Constraints{Min: at(0, minCross), Max: at(max(maxMain-used, 0), maxCross)})
+		draw(i, layout.Constraints{Min: at(0, leastCross), Max: at(max(maxMain-used, 0), maxCross)})
 		used += main(out[i].size)
 	}
 	if weights > 0 {
@@ -237,7 +253,7 @@ func (r *renderer) flex(gtx layout.Context, seq uint64, axis layout.Axis, justif
 			end := int(float32(left) * seen / weights)
 			size := max(end-given, 0)
 			given = end
-			draw(i, layout.Constraints{Min: at(size, minCross), Max: at(size, maxCross)})
+			draw(i, layout.Constraints{Min: at(size, leastCross), Max: at(size, maxCross)})
 			used += main(out[i].size)
 		}
 	}
@@ -271,9 +287,13 @@ func (r *renderer) flex(gtx layout.Context, seq uint64, axis layout.Axis, justif
 		}
 	}
 	for i, k := range kids {
-		if spans(k) {
-			// A Divider places nothing, so this draw adds no placed
-			// rectangle after the others'.
+		// A spanning Divider, and with stretch a child that is narrower
+		// across than the flex, is drawn again at the flex's size across,
+		// with its size along kept. A child that already had the flex's
+		// size as its least size and is narrower, such as a Text, which
+		// takes its own size, would come out the same: it is not drawn
+		// again.
+		if spans(k) || align == "stretch" && cross(out[i].size) < size && leastCross < size {
 			m := main(out[i].size)
 			draw(i, layout.Constraints{Min: at(m, size), Max: at(m, size)})
 		}
@@ -284,14 +304,16 @@ func (r *renderer) flex(gtx layout.Context, seq uint64, axis layout.Axis, justif
 			pos += between
 		}
 		across := 0
-		if axis == layout.Horizontal {
+		switch align {
+		case "center":
 			across = (size - cross(l.size)) / 2
+		case "end":
+			across = size - cross(l.size)
 		}
 		off := at(pos, across)
-		// The children were drawn in order, so their ranges of buttons
-		// do not overlap.
-		for j := l.start; j < l.end; j++ {
-			r.placed[j].rect = r.placed[j].rect.Add(off)
+		for _, p := range l.placed {
+			p.rect = p.rect.Add(off)
+			r.placed = append(r.placed, p)
 		}
 		t := op.Offset(off).Push(gtx.Ops)
 		l.call.Add(gtx.Ops)
@@ -568,7 +590,7 @@ func (r *renderer) card(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 		}
 		from := len(r.placed)
 		m := op.Record(gtx.Ops)
-		d := r.flex(g, seq, layout.Vertical, "start", n.Children)
+		d := r.flex(g, seq, layout.Vertical, "start", "stretch", n.Children)
 		call := m.Stop()
 		r.ground = ground
 		r.moved(from, image.Pt(sx, ty))
@@ -775,7 +797,7 @@ func (r *renderer) button(gtx layout.Context, seq uint64, n *uiview.Node) layout
 			g.Constraints.Min = image.Pt(max(gtx.Constraints.Min.X-2*sx, 0), 0)
 			from := len(r.placed)
 			inner := op.Record(gtx.Ops)
-			d := r.flex(g, seq, layout.Vertical, "start", n.Children)
+			d := r.flex(g, seq, layout.Vertical, "start", "stretch", n.Children)
 			innerCall := inner.Stop()
 			size := gtx.Constraints.Constrain(image.Pt(d.Size.X+2*sx, max(d.Size.Y+2*ty, minH)))
 			// The label is centred in the least height.
@@ -1086,6 +1108,21 @@ func (r *renderer) list(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 		l = &widget.List{List: layout.List{Axis: axis}}
 		d.lists[k] = l
 	}
+	// align places the rows across, as in a flex (B32). stretch makes
+	// each row as wide across as the list: its least size across, or its
+	// widest shown row, if that is more, which a first layout with no
+	// input measures; start, center and end keep each row's own size.
+	l.List.Alignment = layout.Start
+	switch n.Align {
+	case "center":
+		l.List.Alignment = layout.Middle
+	case "end":
+		l.List.Alignment = layout.End
+	}
+	stretch := 0
+	if n.Align == "stretch" {
+		stretch = r.widestRow(gtx, seq, n, l)
+	}
 	width := gtx.Constraints.Max.X
 	if i, ok := d.scrollTo(seq, n, l.List.Position.First, l.List.Position.Offset, l.List.Position.Count); ok {
 		// A key moved the selection out of view (ui.md §12).
@@ -1105,6 +1142,18 @@ func (r *renderer) list(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 		from := len(r.placed)
 		if axis == layout.Horizontal {
 			gtx.Constraints.Max.X = width
+		}
+		// A stretched row's size across is fixed, least and most, as in
+		// a flex: Gio's Inset keeps the least size, so a least size alone
+		// would make a padded row grow by its pad.
+		if stretch > 0 {
+			if axis == layout.Vertical {
+				c := min(max(stretch, gtx.Constraints.Min.X), gtx.Constraints.Max.X)
+				gtx.Constraints.Min.X, gtx.Constraints.Max.X = c, c
+			} else {
+				c := min(max(stretch, gtx.Constraints.Min.Y), gtx.Constraints.Max.Y)
+				gtx.Constraints.Min.Y, gtx.Constraints.Max.Y = c, c
+			}
 		}
 		d := r.node(gtx, seq, n.Children[i])
 		rows[i] = row{placed: slices.Clone(r.placed[from:]), size: axis.Convert(d.Size).X}
@@ -1130,6 +1179,32 @@ func (r *renderer) list(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 	}
 	r.placed = append(r.placed, placedAt{kind: placedList, key: k, source: n.ID, rect: area})
 	return dims
+}
+
+// widestRow is the size across of the widest row that the List n shows
+// now, from a layout of l whose ops and placed rectangles are dropped,
+// with no input, so that it takes no scroll and leaves l's place as it
+// was.
+func (r *renderer) widestRow(gtx layout.Context, seq uint64, n *uiview.Node, l *widget.List) int {
+	pos := l.List.Position
+	g := gtx
+	g.Source = input.Source{}
+	from := len(r.placed)
+	m := op.Record(gtx.Ops)
+	widest := 0
+	width := gtx.Constraints.Max.X
+	l.List.Layout(g, len(n.Children), func(g layout.Context, i int) layout.Dimensions {
+		if l.List.Axis == layout.Horizontal {
+			g.Constraints.Max.X = width
+		}
+		d := r.node(g, seq, n.Children[i])
+		widest = max(widest, l.List.Axis.Convert(d.Size).Y)
+		return d
+	})
+	m.Stop()
+	r.placed = r.placed[:from]
+	l.List.Position = pos
+	return widest
 }
 
 // place draws the surfaces that the layout puts in the Surfaces n, each

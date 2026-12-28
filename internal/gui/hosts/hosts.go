@@ -34,14 +34,16 @@ const (
 // is a Row of that name and, dimmer, the row's other names. A Text reads
 // Markdown (B12), so the label binds "label", the name escaped, and the
 // action binds "name", the name as it is: each name shows exactly.
+// The default of align is stretch (B32), so the List sets start and the
+// Row center: the alignments of before B32, which keep the look.
 const line = `{"version":"1.0","createSurface":{"surfaceId":"hosts",` +
 	`"catalogId":"https://github.com/danielbodart/mosey/catalog/v1",` +
 	`"metadata":{"extensions":{"mosey_group":"machines","mosey_label":"hosts"}},` +
 	`"components":[` +
-	`{"id":"root","component":"List","children":{"componentId":"row","path":"/hosts"},"weight":1},` +
+	`{"id":"root","component":"List","children":{"componentId":"row","path":"/hosts"},"weight":1,"align":"start"},` +
 	`{"id":"row","component":"Button","child":"label","variant":"borderless",` +
 	`"action":{"event":{"name":"open","context":{"host":{"@path":"name"}}}}},` +
-	`{"id":"label","component":"Row","children":["name","others"]},` +
+	`{"id":"label","component":"Row","children":["name","others"],"align":"center"},` +
 	`{"id":"name","component":"Text","text":{"@path":"label"}},` +
 	`{"id":"others","component":"Text","text":{"@path":"others"},"variant":"caption"}` +
 	`],"dataModel":{"hosts":[]}}}` + "\n"

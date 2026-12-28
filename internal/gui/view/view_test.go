@@ -299,3 +299,16 @@ func TestATextGivesItsRunsAndItsPlainText(t *testing.T) {
 		t.Errorf("c: %q, %q", k[2].Runs, k[2].Text)
 	}
 }
+
+// B32: align is stretch unless it says otherwise, as in A2UI, on a Row,
+// a Column and a List.
+func TestAlignIsStretchUnlessItSaysOtherwise(t *testing.T) {
+	for _, typ := range []string{"Column", "Row", "List"} {
+		for al, want := range map[string]string{"": "stretch", `,"align":"start"`: "start", `,"align":"center"`: "center", `,"align":"end"`: "end", `,"align":"stretch"`: "stretch"} {
+			s := surfaceOf(t, a2ui.Remote, `{"id":"root","component":"`+typ+`","children":["t"]`+al+`},{"id":"t","component":"Text","text":"a"}`, "")
+			if root, _ := Build(s, false); root.Align != want {
+				t.Errorf("%s %q: the alignment is %q", typ, al, root.Align)
+			}
+		}
+	}
+}
