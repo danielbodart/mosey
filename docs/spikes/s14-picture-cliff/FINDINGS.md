@@ -3,7 +3,8 @@
 <!-- This file is in Simplified Technical English (ASD-STE100): short
 sentences, active voice, one meaning for each word. -->
 
-An investigation. It changes no production code. The tests are in
+An investigation. It changed no production code. §12 adds the fix
+that Dan approved after it, in `internal/ssp`, and its measurements. The tests are in
 `internal/ssp/cliff_netsim_test.go` and
 `internal/e2e/picturecliff_test.go`. They skip unless
 `MOSEY_MEASURE_CLIFF=1` is set. Every time is **virtual time** from
@@ -78,6 +79,11 @@ mechanism (§4), the boundary (§5), the realism of the netsim profile
 retransmission, sender only, and measure it with these tests. Second,
 treat pictures as content-addressed blobs outside the UI state. A
 pacer waits for Dan, as G20 (j) says.
+
+**Done, 2026-12-28** (§12): the first step is built. Each transmission
+now starts at a new fragment. The lossless "never" cells arrive in 1.3
+to 18 s, 4 pictures on `train-256k` take 6.1 to 7.8 s over 10 seeds, and
+no cell of the sweep got worse.
 
 ## 3. The terminal while 4 pictures cross
 
@@ -642,7 +648,206 @@ the boundary (§5).
 
 | Item | State |
 |---|---|
-| §8.2 measured | Not done: it changes production code |
+| §8.2 measured | Done: built and measured in §12 |
 | A real train path | Not measured. G20 (j) waits for it |
 | netsim's other queue models (policer, CoDel) | netsim has only drop-tail. §6 says what the evidence shows |
 | A closed formula for later rounds | Not found (§5.2) |
+
+## 12. The fix: a new start for each transmission
+
+Dan approved §8.2 on 2026-12-28: "do the reorder fix". It is in
+`internal/ssp` (`roundStart` in `timing.go`, `transmit` and `burst` in
+`endpoint.go`) and in `ssp.md` §5. Only the sender changes. The wire,
+the receiver, `Burst`, the frame interval and the probe rule do not
+change.
+
+### 12.1 The order
+
+Transmission `r` of an instruction (0 for the first) starts at fragment
+`bitreverse₄(r mod 16) mod count`. It sends in index order from there,
+around to the fragment before it. The starts are 0, 8, 4, 12, 2, 10, 6,
+14, 1, 9, 5, 13, 3, 11, 7, 15.
+
+Why this order:
+
+- The queue keeps the first `k` datagrams of each burst (§4.1). The
+  sender does not know `k`. The bit-reversed start puts every fragment
+  among the first `k` of its burst within `16 / m` transmissions, with
+  `m` the largest power of two at most `k` [derived;
+  `TestEveryFragmentIsAtTheHeadOfABurstWithinBurstRounds`].
+- Reverse order on each second round does not have this property. It
+  has a period of 2, so it brings fresh fragments in two rounds and then
+  none [derived: §4.2's argument with two orders].
+- A start that moves by one burst (16) keeps each fragment at the same
+  place in its burst when `count` is a multiple of 16 [derived].
+- The first transmission starts at fragment 0, so an instruction that
+  the path does not drop goes as before. Every lossless cell that
+  arrived in one round before arrives in the same time now (§12.4).
+
+A seeded random order for each transmission was the other candidate. It
+was measured, in a copy that was not committed: the order was
+`rand.Perm(count)` from a PCG seeded with the id and the round, from the
+second round.
+
+| case | moving start | random order |
+|---|---|---|
+| clean 256 kbit/s, 32 KiB queue, 44 fragments | 5.07 s | 4.04 s |
+| clean 256 kbit/s, 32 KiB queue, 58 fragments | 6.05 s | 16.6 s |
+| `train-256k`, 3 pictures, 10 seeds | 5.09 / 5.51 / 7.15 s | 3.57 / 4.07 / 5.89 s |
+| `train-256k`, 4 pictures, 10 seeds | 6.06 / 6.11 / 7.75 s | 6.52 / 16.6 / 17.2 s |
+
+Values for 10 seeds are min / median / max [M:
+`TestTraceThePictureCliff`, `TestThePictureCliffOnTheGateProfiles`]. A
+random order is a little faster at 44 fragments and much slower, with a
+large spread, at 58. It has no bound on the rounds that a fragment can
+wait. So the moving start is the choice.
+
+### 12.2 The clean lossless rows
+
+`TestTraceThePictureCliff` [M], 256 kbit/s, 32 KiB queue, no loss,
+35 ms each way, seeds 1 to 3. Each seed gives the same time, because
+the path has no random element.
+
+| fragments | before | after | rounds after |
+|---|---|---|---|
+| 15 | 0.57 s | 0.57 s | 2 |
+| 29 | 1.08 s | 1.08 s | 3 |
+| 44 | never (10 min) | 5.07 s | 8 |
+| 58 | never (10 min) | 6.05 s | 8 |
+
+In the 58-fragment trace, rounds 2 and 3 bring 1 and 2 fresh fragments,
+because the frame interval is still 20 ms. From round 4, at 250 ms, each
+round brings 2 to 11 until none is missing.
+`TestAnInstructionLargerThanTheQueueArrivesOnALosslessLink` holds this
+in every `mise run check`, not behind the measure flag.
+
+### 12.3 The gate profiles
+
+`TestThePictureCliffOnTheGateProfiles` [M], seeds 1 to 10, min /
+median / max:
+
+| profile | pictures | fragments | before | after |
+|---|---|---|---|---|
+| train | 4 | 58 | 0.15 / 1.07 / 1.43 s | 0.15 / 1.07 / 1.43 s |
+| train-1mbit | 3 | 44 | 1.79 / 2.55 / 3.66 s | 1.68 / 1.83 / 3.06 s |
+| train-1mbit | 4 | 58 | 1.96 / 2.91 / 8.09 s | 1.83 / 2.59 / 3.26 s |
+| train-256k | 1 | 15 | 0.57 / 0.60 / 0.95 s | 0.57 / 0.60 / 0.92 s |
+| train-256k | 2 | 29 | 1.08 / 1.53 / 2.27 s | 1.08 / 1.49 / 2.27 s |
+| train-256k | 3 | 44 | 6.57 s / 37.0 s / 3 min 35 s | 5.09 / 5.51 / 7.15 s |
+| train-256k | 4 | 58 | 30.8 s / 1 min 56 s / 4 min 44 s | 6.06 / 6.11 / 7.75 s |
+
+`TestASurfaceWithPicturesArrivesWhole` (a2ui) now gives 6.12 s on
+`train-256k` (116 s before) and 2.03 s on `train-1mbit` (2.28 s
+before). `ui.md` §4.3 has the new table.
+
+### 12.4 The sweep
+
+`TestSweepThePictureCliff` [M], seed 1, before and after the fix. **No
+cell got worse.** Every cell that arrived in one round has the same
+time. Every "never" cell arrives:
+
+| sweep | cells that were "never" | after |
+|---|---|---|
+| 16 KiB queue, 256 kbit/s, 16 to 59 fragments | all 12 | 1.27 s to 5.86 s |
+| 32 KiB queue, 256 kbit/s, 30 to 59 fragments | 5 | 2.39 s to 6.05 s |
+| 48 KiB queue, 48 and 59 fragments | 2 | 4.69 s, 6.57 s |
+| 64 KiB queue, 59 fragments | 1 | 5.96 s |
+| 128 kbit/s, 29 to 100 fragments | 5 | 3.38 s to 18.0 s |
+| 256 kbit/s, 32 to 100 fragments | 4 | 2.44 s to 8.63 s |
+| 384 and 512 kbit/s, 59 and 100 fragments | 4 | 3.24 s to 5.04 s |
+| 768 kbit/s and 1 Mbit/s, 100 fragments | 2 | 4.13 s, 3.52 s |
+| delay 5 to 300 ms, 32 and 59 fragments | 8 | 2.41 s to 6.36 s |
+| `MaxPayload` 1,170, 40,000 and 66,000 B | 2 | 3.43 s, 6.05 s |
+
+Cells that arrived in more than one round before are faster or the
+same: for example 384 kbit/s, 29 fragments, 2.07 → 1.75 s; 768 kbit/s,
+32 fragments, 1.75 s → 0.68 s; 2 Mbit/s, 40 fragments, 1.61 → 0.90 s;
+`MaxPayload` 600, 66,000 B, 12.6 → 6.14 s.
+
+Random loss, 59 fragments, 8 seeds:
+
+| loss | before: arrived, min / median / max | after: arrived, min / median / max |
+|---|---|---|
+| 0 | 0 of 8 | 8 of 8, 6.05 / 6.05 / 6.05 s |
+| 0.5% | 0 of 8 | 8 of 8, 6.05 / 6.05 / 6.05 s |
+| 2% | 0 of 8 | 8 of 8, 6.05 / 6.05 / 6.61 s |
+| 5% | 0 of 8 | 8 of 8, 5.72 / 6.10 / 7.36 s |
+| 10% | 0 of 8 | 8 of 8, 6.00 / 7.64 / 10.2 s |
+| 20% | 8 of 8, 10.7 s / 43.7 s / 3 min 58 s | 8 of 8, 5.82 / 7.41 / 10.2 s |
+
+### 12.5 The terminal while 4 pictures cross
+
+`TestTheTerminalWhileAPictureSurfaceCrossesASlowLink` [M], 8 seeds on
+`train-256k`, as §3:
+
+| | before | after |
+|---|---|---|
+| surface took | 22.8 s to 8 min 23 s | 3.91 / 5.8 / 6.96 s |
+| key echo p50, more than the control | 845 to 1,063 ms | 540 / 888 / 1,493 ms |
+| ticks p50, later than the control | 834 to 1,133 ms | 856 / 1,094 / 1,628 ms |
+| queue drops | 502 to 13,033 | 135 to 375 |
+
+- The extra delay in the window is about the same, about 1 s. The fix
+  does not remove the standing queue (§8.2). But the window is now
+  seconds, not minutes.
+- The window now has 9 to 43 keys and 16 to 28 ticks on each seed, so
+  its p50 is less certain than before, when the window was long.
+- The 60 s after the surface are the same as the control, as before.
+- On `train` and `train-1mbit` the surface took 0.83 to 3.87 s (0.25 to
+  3.85 s and 0.65 to 3.67 s before).
+
+### 12.6 The terminal channel alone
+
+`TestTheTerminalAloneWithALargeScreenDiff` [M], 4 seeds on
+`train-256k`, as §7:
+
+| burst | took, before | took, after | key echo p50, before | key echo p50, after | control |
+|---|---|---|---|---|---|
+| redraw 80 × 24 | 0.25 to 3.7 s | 0.22 to 3.74 s | 0.56 to 2.7 s | 0.72 to 3.1 s | 0.81 to 1.3 s |
+| redraw 200 × 60 | 1.2 to 5.0 s | 1.22 to 3.63 s | 0.19 to 5.5 s | 1.7 to 2.7 s | 0.23 to 0.79 s |
+| redraw 300 × 90 | 54 s to 4 min 6 s | 6.0 to 8.3 s | 27 to 177 s | 2.7 to 7.2 s | 0.38 to 1.1 s |
+| 1,000 lines at 120 columns | 20 to 22 s | 10.8 to 14.0 s | 5.1 to 13.6 s | 5.0 to 8.8 s | 0.52 to 1.0 s |
+| 1,000 lines at 200 columns | 3 min 35 s to 7 min 15 s | 19.1 to 22.4 s | 147 to 358 s | 4.7 to 13.4 s | 0.39 to 1.1 s |
+
+- Key echo still stops while a multi-fragment instruction is
+  unacknowledged (`ssp.md` §6.3), so it waits for the burst. That wait
+  is now seconds.
+- On `train` and `train-1mbit`, every burst took 0.09 to 10.8 s (0.13 to
+  12.4 s before).
+- `TestALargeRedrawCompletesOnTheGateProfilesUnderContinuousOutput`, in
+  `internal/ssp`, holds the 300 × 90 redraw and the 1 MiB stand-in for
+  the D23 clamp on both gate profiles in every `mise run check`. On
+  `train-256k`: 74,141 B took 3 min 52 s to 8 min 4 s before and 7.2 to
+  11.2 s after; 1 MiB never arrived in 10 min before and took 2 min 38 s
+  to 3 min 6 s after [M, 3 seeds].
+
+### 12.7 The latency gate and the other tests
+
+`go test -v` of `internal/ssp`, `internal/ui/...`, `internal/testkit/...`
+and `internal/e2e` before and after, and `mise run check` [M]:
+
+- Every test passes. Apart from the noise below, the only numbers in
+  the logs that changed are the picture times of §12.3 (a2ui).
+- `TestTheUIChannelKeepsKeyEchoLatency`: every run is "within the
+  noise". The worst ratio is 0.85 (1.26 before, two `lan` runs
+  "close"). The gate's runs differ by small amounts from run to run,
+  before and after, for example `lte-driving` run 2 at 94.3 and 93.5 ms
+  p50 against its record of 93.5 ms. No change is larger than that
+  noise.
+- `TestLostServerDatagramsNeverWedgeContinuousTyping` logs 0 to 21 ms
+  for 2 lost datagrams, before and after: it varies between runs of the
+  same code.
+
+### 12.8 What the fix does not do
+
+- It does not remove the standing queue. While a large instruction
+  crosses `train-256k`, the terminal still pays about 1 s (§12.5).
+  That is the pacer's question, which waits for real train data
+  (G20 (j)).
+- It does not stop a retransmission from sending fragments that the
+  receiver has. On `train-256k` about half of each transmission still
+  drops in the queue. A 1 MiB redraw takes about 3 min at 256 kbit/s,
+  where the link's rate alone gives about 33 s [derived: 1,048,576 B at
+  32,000 B/s].
+- It makes no new rule beyond the order. `Burst`, the frame interval
+  and the probe rule are as they were (§9).
