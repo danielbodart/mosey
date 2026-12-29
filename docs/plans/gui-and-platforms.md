@@ -39,14 +39,449 @@ With software rendering, a key reached the frame in a median of 2.3 ms.
 | G11 | **The layout is a document (Dan, 2026-12-06; modes 2026-12-09, G20; tabs 2026-12-26).** Tabs, a session list and a sidebar are components in a layout document (G18), not code in moseygui. `Tabs` is a normal content component of the catalog (B7 in `base-catalog-and-themes.md`). On the desktop the default layout is one session in each native window: the OS window manager (for Dan, PaperWM) does the layout. On a phone the default layout is a session list and one terminal. Every platform has two modes. `separate` gives each surface its own native window, and it is the desktop default. `combined` puts all surfaces in one window, and it is the phone default. A laptop without a window manager can use `combined`. | On the desktop the OS window manager does the layout by default. One user's choice of window manager must not stop a client of the library (B7). A layout that is a document lets an agent change the UI on request ("AI-native"), and a user who wants tabs gets them from the same components. |
 | G12 | **Gio is the GUI toolkit (locked by Dan, 2026-11-30).** | A terminal needs only a window, keys with IME, the clipboard and fast text. Gio is pure Go on Windows, native on Wayland, and gives the IME edit model that Android swipe needs (§4). Fyne, Ebitengine, GTK4 with VTE, a web view, and Rust were each worse on one of these. The risk is one main maintainer: mosey uses only a thin part of Gio, behind the `Frontend` and `Painter` seam, so the layer can be replaced or forked. |
 | G13 | **Two stages on each platform (Dan, 2026-11-30).** First the terminal client works in the platform's own terminal: GNOME Terminal, Terminal.app or iTerm2, Windows Terminal, Termux. Then moseygui adds the extended features (§3). The terminal client stays fully supported after moseygui arrives. iOS has no stage 1, because an iOS app cannot run another program's binary. State on 2026-11-30: stage 1 is done on Linux, macOS and Android (Termux). | A bug in stage 1 is in the client or the network code. A bug that appears only in stage 2 is in the GUI. The terminal client is the fallback on every platform, as the static `mosey` is on Linux (G1). |
-| G14 | **A fork of Gio (Dan, 2026-11-30).** The fork is on Dan's GitHub account and starts from Gio main, not v0.10.3. `cmd/moseygui/go.mod` pins it by commit with `replace`. Each patch also goes upstream to Gio. The patches: (1) remove the lavapipe skip; (2) the Wayland primary selection; (3) Wayland file drop, into main's `input.DropEvent`; (4) only if main does not do it: ask for client-side decorations at window creation. **State on 2026-12-01:** all four are on the fork's `mosey` branch: (1) 2c135f46, (2) f31f02c9, (3) 36968a74, (4) 4f7c9b11. Main asks for a decoration mode only when the option changes, not at creation, so (4) was needed. A fifth patch, adc3c566, fixes GO7. None is upstream yet. **Second batch, decided by Dan on 2026-12-01** (step 7c): (6) Caps Lock and Num Lock in `key.Modifiers`, from the keyboard library's locked state; (7) the key's unshifted character and a keypad flag in the key event, so the window drops its US table (Dan uses a UK layout; the fork test uses one); (8) read the xdg_toplevel states in the configure event, so that maximised, full screen, tiled and the return from a minimise reach Gio's mode; (9) a title-bar press starts the move only after the pointer moves or the double-click time passes, so a double-click maximises and restores. **Done on 2026-12-01:** (6) 122e78a6, (7) 750a6ac6, (8) 538daaa4, (9) cc487b60, each with a fork test. (6) also makes a key filter ignore the lock states, and Gio's own shortcuts too, or Tab stops moving the focus while Caps Lock is on. (7) also names the keys outside ASCII, such as `£`: before, they gave no key event. (8) adds `Config.Tiled`, and Gio's resize edges go while tiled. moseygui uses all four (b75bb45). **(10), 2026-12-01:** the mouse pointer was tiny on GNOME on NixOS. Gio loaded the cursor theme in `XCURSOR_THEME`, which GNOME does not set, so libwayland-cursor looked for a theme called "default". NixOS has none, so it drew its small built-in cursors. The fix, dc2c3f1a with a fork test: when the compositor offers the cursor-shape protocol, Gio sends the cursor's name and the compositor draws it in its own theme and size. GNOME Shell 50.6 offers it (version 2), and so does the harness's sway 1.12. Without the protocol, Gio uses "default" only if it exists, else Adwaita, and size 24, not 32, when `XCURSOR_SIZE` is not set. **(11), 2026-12-01:** Gio sent the requests of its event handlers, such as the ack of a configure, only at the next dispatch, after the program had the events and drew a frame. 2ef8c15d with a fork test flushes them before the program gets the events. Without it, the harness's tiling step failed in some runs (`terminal.md` §13). moseygui pins 2ef8c15d (01199fa). It uses (2) since 2026-12-01, but does not use (3) or (4) yet. **(12), 2026-12-02:** the scroll source, the wheel's notch count and the scroll stop, for scrolling as in GNOME Console (`terminal.md` §2.3). `pointer.Event` gets `ScrollSource` (wheel, finger, continuous, wheel tilt, or kinetic for Gio's own fling) and `ScrollSteps` (the notches). A new kind, `pointer.ScrollStop`, comes from `wl_pointer.axis_stop`, when the fingers leave the touchpad. A handler that does not ask for the kind does not get it, so other programs see no change. Gio's fling stays, as a Scroll of its own with the kinetic source. 6e2d8452, with tests in `app` and `io/input`; moseygui pins it. The seat stays at version 5: version 8 would give `axis_value120`, the parts of a notch of a high-resolution wheel, but needs the listeners of versions 6 to 8. **(13), 2026-12-13** (Dan, step 23 (h)): a window's own app_id. Gio set one app_id for the process (`app.ID`). The window option `app.AppID` sets it for one window: `xdg_toplevel_set_app_id` on Wayland, nothing elsewhere. Each surface window of `separate` gets `mosey.` and its group (`ui.md` §11), so window manager rules can place it. b278f4c1, with a fork test; moseygui pins it. **(14), 2026-12-27** (Dan, GO10 option a): a request for attention. `Window.Perform(system.ActionRequestAttention)` asks the desktop to draw the user's attention to the window, without the focus. On Wayland it uses `xdg_activation_v1`: a token for the window's surface with no input serial, then `activate` with that token. Other platforms ignore it. 0aaf5d2f, with a fork test against a fake compositor; moseygui pins it (`terminal.md` §1.6). | Gio lacks these on Wayland (S8 §6). Main already has the decoration request, file drop on macOS and Windows, and the Android foreground service that S9 needs. G12 allowed for a fork. With G2's own module, the fork does not touch `mosey`. |
+| G14 | **A fork of Gio (Dan, 2026-11-30).** moseygui uses a fork of Gio, pinned by commit. The fork has patches (1) to (14). See §2.1. | Gio lacks these features on Wayland (S8 §6). See §2.1. |
 | G15 | **Links: http and https only in v1 (Dan, 2026-11-30).** Ctrl+click opens a link. The URL shows when the pointer is on it. Other schemes do nothing. | The OSC 8 spec requires only http and https. Ghostty had an advisory (GHSA-cw69-wm67-5pv8) for links that opened local files and custom schemes. More schemes can come later, as other terminals allow them. |
 | G17 | **Kitty keys are always on in the server; each client adapts (Dan, 2026-12-01).** The server's emulator answers the kitty query and sends the program's flags to every client in `Modes.KittyKeyboard`. Thus every program sees a terminal that supports kitty keys. (1) moseygui encodes kitty codes itself. (2) The terminal client in a local terminal with kitty support sends the program's flags to that terminal and forwards its codes. (3) The terminal client in a local terminal without it (GNOME Console, VTE) decodes the legacy bytes into key events and encodes them again with `internal/gui/keys`. The decoder has a fuzz target. (1) is done (2026-12-01). (2) and (3) are done (2026-12-02, 07ea339, 212ac47): the start query asks `CSI ? u` before DA1; with support, the renderer pushes a level of flags and pops it at the end; without it, `internal/termkeys` translates. | A program decides at its start if it can use kitty keys, and keeps that decision. A capability in the client line (`screen.md` §11 item 8) cannot follow clients that attach later, and it needs a protocol field. Translation cannot add what the legacy bytes lose (Shift+Enter is `\r`, Esc+x is Alt+x, no key releases). It does give the program the codes that it asked for. The client does it, not the server: the client sees how the bytes arrive, so it can tell Esc then x from Alt+x, and it knows its local terminal. |
 | G16 | **The window queues keys and never drops one.** | Input flow control (`ssp.md` §10.1) stops the client's reads while 64 KiB of input waits on the server. Under a terminal, the keys wait in the pty, and other terminals queue them too. The S8 spike dropped them, which is a fault. |
 | G18 | **UI extension: chrome outside, terminal inside, all of it data (Dan, 2026-12-06).** Three layers, each with its own trust: (1) **the trusted frame**, native, that no document can change: the hop chain, the root and container marks and the host colour (D9, `terminal.md` §1); (2) **the layout document**, a local file that the user owns and that an agent changes on the user's request; (3) **panels from programs**, sent by the far side, shown only in a slot that the layout gives, made only from a fixed catalog of components. No code runs: bounded expressions only. The far side can only *propose* a layout change; the user approves it locally, in galley (G19). Panels are drawn by moseygui; a plain terminal draws them only if that costs little. The wire encoding is binary, not JSON (train links). **herdr 2's JS mods are dropped**, so no JS engine (goja) goes in. If a script language is ever needed, it is Lua (gopher-lua: +1.2 MiB and the fastest of goja, gopher-lua and Starlark, measured 2026-12-06). **After spike S13 (Dan, 2026-12-06):** the model is A2UI v1.0 with mosey's own catalog. It describes whole layouts, not only panels; keys, focus and shortcuts stay native. Two extensions only: `mosey_group` (G20 item 8) and `removeComponents`. On the wire the encoding is mosey's own TLV (33 B for a progress update, +36 KiB of binary; CBOR gave +432 KiB and no less code). The files that people and agents edit stay A2UI JSON. Panels go over SSP as synced state, on the connection's UI channel (G20 item 2); a button action goes on that channel's client-to-server stream. MCP Apps are refused: they need a web view, and mosey does not declare their extension, so a server sends its text fallback. Instance ids may get short numbers on the wire, from a table for each session: the first use sends the name. This keeps any new name possible, including named composites, a possible mosey extension (a named template made only of catalog components, kept in the layout file). The size of the UI layer has no fixed budget: review it, and each increase must justify its lines (Dan). The terminal is one content type inside the UI (Dan, 2026-12-09, G20). It is not the host of panels. The chrome is documents too, except the trusted frame, whose facts the renderer fills from the connection. A surface sends `mosey_group`, and the local layout places each group with a `Surfaces` component. The TLV takes the element rule of `versioning.md`. A2UI JSON is locked for everything outside mosey. | herdr's mods run code with no sandbox on the client, and S9 estimated about 17,000 lines to host them all. Data from a fixed catalog keeps D9's trusted marks native and works when the owner of a panel is on another host. herdr (about 230k lines) and tuios (about 786k lines without tests) show how large a UI layer grows; Dan sees that size as a warning sign. Research and measurements: `ui-discussion.md`. |
 | G19 | **galley becomes the inbox (Dan, 2026-12-06).** Its window is rewritten in Gio (§7 step 14), as components from G18's catalog. On Linux it stays a separate process, because its peer check needs that. On Android and iOS the inbox is a part of the one app (G1): its components and its list of questions, not its socket protocol or peer check. **Amended 2026-12-09 (Dan, G20):** galley becomes the inbox role of moseygui. It has no window of its own. Each question is a surface on its own socket connection, so an answer can reach only its own question. galley's services API and its rules are ported unchanged: focus, selection, withdrawal, the answers (once, for a time, always) and presence through `quoin-presence`. quoin needs no change. Keep the GTK window until the inbox reaches parity. The value of an obscured `TextField` goes only to the host that asked for it, and a remote surface never answers a local trust decision (PLAN D16, Dan, 2026-12-16). | One place for every approval and question, on every platform. galley's Go client and wire protocol are already portable; only its gjs and GTK window is not. |
-| G20 | **The UI framework (Dan, 2026-12-09, a review of S13; 2026-12-11, a review of `ui.md`; 2026-12-11 and 2026-12-12, after spike S14).** (1) **The frame is facts. Everything else is documents.** The frame holds what mosey measured: the hop chain, the root, container and remote marks, the trust colours and the keyboard focus. No document can give these facts, hide a frame or change the trust colours. A layout can place and shape a frame. A local surface can switch its frame off, as an opt-in. "Local" means the session's own listener on this machine. (2) **Channels.** SSP syncs any `ssp.State`. The UI is its own SSP instance on its own channel of the connection: the channel type `ui` (`0x05`) in the hello (D15), and the frame kind `UI` (`0x0C`), whose body is one SSP datagram, as TERMINAL's is. Each SSP instance has its own RTT estimate, frame interval, retransmit timer, acks and heartbeats. So SSP's multi-fragment rule (`mayMint`, `ssp.md` §6.3) holds only its own channel. Do not put the UI on the terminal's SSP channel: S14 measured that a key echo then waits behind a large UI version, by that rule. The UI shares the connection's keys, packet counter, path and roaming. It is an addition inside the current protocol number. The terminal channel does not change: `screen.Grid` from the server, `userinput.Stream` from the client. The UI channel carries the UI state (all the surfaces of the session) from the server, and a stream of UI events, of the same shape as `userinput.Stream`, from the client. The terminal is one content type in the UI: the layout's `Terminal` component shows the connection's terminal channel. A connection with no terminal is valid: a sessions list negotiates `ui` and not `terminal`. D15 channels also carry the other delivery modes: the agent stream and port forwarding. The UI packages import nothing from the terminal side. **Chaff:** one chaff grid for the connection, in `ssp`, shared by its SSP channels (terminal and UI) only. CHANNEL streams and DATAGRAM frames stay outside it. The transport stays as it is. The endpoints tell the grid "I have something to send" and "the user gave input". While chaffing, each tick sends exactly one datagram, in this order: terminal, then UI, then chaff. A burst of fragments still goes whole on one tick. If a tick could carry a key and a UI datagram together, two datagrams on a tick would show that the terminal had a key. The client's mode starts on input on either channel; the server's on CHAFF frames. The 64-byte floor applies to every datagram on the grid. The grid belongs to the connection for three reasons: the observer sees the connection, not the channel (the frame kind is encrypted); it scales to more channels with one rate and one rule; and it is the one place that sees the sends of every channel. A grid belongs to an SSP channel, not to a UI element: all surfaces are in one UI state. (3) **Size.** One encoded surface has a fixed maximum, 16 KiB, so that it fits in one SSP burst. [Note, 2026-12-28: this holds for a surface without pictures. Since B2 (2026-12-26), the bytes of pictures are outside the 16 KiB. A surface with pictures is up to about 82 KiB, 58 fragments with the jumped chunk, so it takes more than one burst, and on `train-256k` more than one transmission (`ui.md` §4.3; `docs/spikes/s14-picture-cliff/FINDINGS.md` §10).] Measure the largest surface that fits on netsim and record it as [M]. The UI's SSP syncs a whole state, so the client never holds half a surface. A program pages large data, as a native list view does. (4) **Provenance.** Each surface carries a hop chain. Only mosey writes a hop. A program's own name shows only as a label after the chain, as `titlebar.HopName` does. A hop that a relay adds is a claim: it shows dimmed, after the measured hops, and it never changes the colour. Signed hops (the hop-provenance exploration) can make claims measured later. The chain format keeps an optional field for a signature. (5) **The socket.** A two-way Unix socket, named in `MOSEY_UI`, carries A2UI JSON lines. The server checks each message against the catalog and the limits, then stores it as TLV. A surface belongs to the connection that created it. Its actions go only to that connection, and it goes when the connection closes. An action goes from the client on the UI channel's own stream, then to the owner's socket as a JSON line. It works on a connection with no terminal. Keys and actions are not in one order; item 11 covers that. v1 supports `action`, `error` and `sendDataModel`. The value of an obscured `TextField` is in the renderer's data model, as A2UI says, and is zeroed after use (`ui.md` §5.6). `callAgentFunction` and `callRendererFunction` are refused with an `error` until a real panel needs them. (6) **Origins.** An origin is a set of processes that mosey trusts as one: the session or one container. A container is any boundary that a tool such as chase or frisket makes; they look the same to the user (Dan, 2026-12-12). Each origin has its own listener. The tool that makes the boundary (chase, frisket) asks the server for a listener, on the session's own listener, with the origin's name and kind. It mounts only that socket (frisket PLAN rule 8). The listener gives the first hop. On the session's own listener, uid 0 gives the kind root, and any other uid that is not the user's is refused. On an origin's listener the uid is not used. A process inside an origin cannot ask for a listener. The container work is in chase and nix-config. mosey only offers the request. (7) **The wire.** The TLV from S13, under the element rule of `versioning.md`: a critical length, the critical fields, then an optional tail. An older renderer skips an unknown optional property. (8) **Placement.** A surface may send `mosey_group` in `createSurface.metadata.extensions`, for example `sessions`, `machines` or `approvals`. The values are an open set. There is no placement hint: the far side gives meaning, and the client gives presentation. The local layout places a group with mosey's `Surfaces` component (`group`). A group with no place goes to the default place. The modes are `separate` and `combined` (G11). Tests run both on Linux. Surfaces in one place stack in the order that they were created. (9) **Keys.** `mosey_keys` in a surface's metadata maps keys to actions while the focus is in that surface. In the local layout, the actions come from a fixed set of local actions, and they are checked first. In any other surface, they are A2UI actions to the owner. A surface cannot bind a key that the layout uses. No surface gets keys without the focus. Showing a remote surface needs no prompt. Elevated actions go through galley. (10) **Clients.** A client offers `ui` only if it has a renderer. moseygui does. The plain `mosey` never does. A server hello that names `ui` to a client that did not offer it fails Dial, as for every channel type. A UI frame on a connection without `ui` is dropped and counted. The terminal client draws no surfaces and shows no notice. The server keeps surfaces while no `ui` client is attached. (11) **Stale actions.** mosey adds no mechanism. The catalog's documentation tells agents to bind the subject's id into an action's context. A list binds a row's value, never its position. `mosey_version` is an option for later. (12) **Order and the gate.** Hand-up (G21) comes first, and spike S14 (done, `docs/spikes/s14-key-echo/FINDINGS.md`) measured the cost before any build. A client offers `ui` only after the latency gate passes. The gate adds two netsim profiles built on `train`, each with a constant trace and a drop-tail queue of 32 KiB, as S14 had: `train-1mbit` (1 Mbit/s, the cost of a large surface) and `train-256k` (256 kbit/s, the cost of a list). They go in a separate list for the gate, not in `netsim.Profiles()`, because many tests run on every profile and the [M] tables of `ssp.md` §9.1.5 would change. On the existing profiles the gate checks no change in key echo between the terminal alone and the terminal with the UI channel. On the slow profiles the first production run records the cost in `ui.md` §3.9 as [M], and after that the gate fails only if the cost gets worse. The gate observes; it is not a target. Its tolerance is the noise of the terminal alone: the largest difference between two seed sets over 20 pairs, recorded once as [M], at least 1 ms, with outage keys left out as in S14 (gaps in a Mahimahi trace count as outages). Up to 4 times the tolerance, it passes, and nobody works on it (Dan, 2026-12-12). More than 4 times it is a big jump, a human decision: stop and tell Dan. A commit that expects a change says so and updates the [M] records. Do not change SSP timing or the tolerance to pass it. No pacer on the UI channel for now: it waits for real sample data from a real UI that Dan uses on a train. In S14, a fixed pace failed on links slower than its rate, and a delay-based pacer was complex and weak on LTE and after a roam. Each channel stays on the connection's one UDP port: inside WireGuard, mosey's usual path, all channels are one flow. (13) **Bounds.** Every [choice] value in `ui.md` is a bound open to discussion. An agent that hits one stops and tells Dan, and does not work around it. (14) **Stage one.** galley's approval surface is stage two (`galley-surfaces.md`). Stage one ships with no change to galley. Its surfaces are a hosts list (local: the literal `Host` names of `ssh_config` and `$XDG_STATE_HOME/mosey/hosts`, `localhost` first) and a sessions list for each host, which that host's server sends on a connection with no terminal. A click on a session opens a new window that attaches to it, with its own SSH login and agent approval, and the list has a "New session" row (Dan, 2026-12-16, option C; `ui.md` §7.1). The catalog v1 has no `Tree` unless the lists look ugly (`ui.md` §7, §7.1). (15) **The layout file.** moseygui watches `layout.jsonl` and applies a change at once. The built-in layout is a Go value. (16) **The theme.** A theme file, `theme.json`, in the W3C Design Tokens format with Material Design 3 colour names. Styling is local only, and a surface names only a `variant` (`ui.md` §7.2). (17) **A2UI's schemas** go into testdata with a `README` (source, commit, "Copyright Google LLC", Apache-2.0). (18) **Marks.** The OSC 666 container and far-remote marks are information and keep their colours; root stays the only security fact. On Linux, slice D adds a measured fact: a foreground process in another namespace sets the container colour (`ui.md` §14.5). | Dan's reframe: the terminal is one content type in the UI, and the protocol can serve a malleable desktop over remote links. PLAN §1 reason 4 applied to the whole UI: the client gets structured data from a fixed catalog, never code. Each part reuses what exists: SSP syncs any state, the versioning rule, galley's rules and frisket's listeners. Separate channels: in S14, progress and list surfaces cost key echo nothing with no rate limit and at 1 Mbit/s, and the UI waits only as long as the path takes. A cost shows only for a whole 16 KiB surface in one burst at 1 Mbit/s or less, for a list at 256 kbit/s, and for a hostile owner; the gate profiles keep those costs in view. The catalog is the full A2UI v1.0 basic catalog, with mosey's own components, so an owner can make any surface without a change to the catalog (B1 in `base-catalog-and-themes.md`). `Video` and `AudioPlayer` wait. |
-| G21 | **Hand-up through ProxyJump (Dan, 2026-12-09).** (1) `mosey B`, typed in a session on A with an attached client, is the same as `mosey -J A B`. The client connects to B with A as the jump host. The window keeps a stack: B goes on top, and A comes back when B ends. The command on A waits and exits with B's status. Ctrl+Shift+N in a window on B opens the new window through the same chain. This changes the rule of 2026-12-02 (`terminal.md` §7.1). The terminal client can do hand-up too. (2) mosey supports `-J` and the `ProxyJump` directive, faithful to OpenSSH. The client applies its own config for B, and A resolves the name with DNS only. A sends no hints. `ssh.md` drops its refusal of `ProxyJump` at build time. (3) A jump host is a mosey connection to A with no terminal (G20 item 2), bootstrapped over SSH as usual (D7). It carries two new D15 channel types: a stream to B's SSH port, with the semantics of `direct-tcpip`, and datagrams for SSP. A new small forwarding role on A may connect only to the destination of each request. It holds no keys. Hand-up uses the existing connection to A. (4) The client does the SSH to B with its own `known_hosts` and its local agent. SSP and its keys exist only between the client and B. A cannot read the session. An agent on B comes from B's own agent channel (D25), not through A. (5) **Consent** is a galley question. The local mosey client is an approver, as quoin-signer is, and asks through galley's services API. The question shows the measured chain and the destination. galley's answers apply, "always" included. The client is admitted in galley's settings in nix-config. No new approval rules. (6) The request goes on the session's socket (G20 item 5), so hand-up builds the socket first. Any origin can send it. The consent shows its chain. (7) **Fallback:** nesting, as today, when no client is attached, the consent is refused, or the client does not know B's host key. The command prints one line that says why. **Amended 2026-12-10 (Dan, `jump.md` §16):** (a) one jump host only; a hand-up from a session that is already behind a jump host nests, through one check. (b) Item 5 is replaced: mosey asks no question of its own. Hand-up happens only when the client's session to A forwards the agent, so A gets no power that `ssh -A` does not give it already. For the login to B, the client sends its agent a bind for A (forwarding), then one for B, as `ssh -A` does. The agent, such as quoin-signer, decides with its own rules. No galley dependency, no admission in nix-config, no grants in mosey. (c) Item 7 is changed: the fallback prints nothing, because hand-up is an optimisation. The reason goes to the debug log. | One SSP from the client to B, with prediction on the real session and no second emulator. The client measures B's hop itself, so the relay claims of G20 item 4 remain only for nesting. Fewer hosts hold the agent. It is the SSH model, so it gives the least surprise. Rejected on 2026-12-09: A dials B with A's own config. That needs an SSH client on A, and A then holds B's session key. Rejected: UDP from the client directly to B, as Mosh does. That fails in the usual case for a jump host, a B on a private network. |
+| G20 | **The UI framework (Dan, 2026-12-09, a review of S13; 2026-12-11, a review of `ui.md`; 2026-12-11 and 2026-12-12, after spike S14).** The frame is facts. Everything else is documents. The UI is its own SSP instance on its own channel. Items (1) to (18) are in §2.2. | The terminal is one content type in the UI. See §2.2. |
+| G21 | **Hand-up through ProxyJump (Dan, 2026-12-09; amended 2026-12-10).** `mosey B`, typed in a session on A, is the same as `mosey -J A B`. Items (1) to (7) are in §2.3. | One SSP goes from the client to B. See §2.3. |
+
+### 2.1 G14: the Gio fork
+
+**Decision (Dan, 2026-11-30).** moseygui uses a fork of Gio.
+
+- The fork is on Dan's GitHub account. It starts from Gio main, not
+  v0.10.3.
+- `cmd/moseygui/go.mod` pins it by commit with `replace`.
+- Each patch also goes upstream to Gio.
+
+**Why.** Gio lacks these features on Wayland (S8 §6). Main already has
+the decoration request, file drop on macOS and Windows, and the Android
+foreground service that S9 needs. G12 allowed for a fork. With G2's own
+module, the fork does not touch `mosey`.
+
+**The first patches.** State on 2026-12-01: patches (1) to (5) are on
+the fork's `mosey` branch. None is upstream yet.
+
+- **(1)** Remove the lavapipe skip. 2c135f46.
+- **(2)** The Wayland primary selection. f31f02c9.
+- **(3)** Wayland file drop, into main's `input.DropEvent`. 36968a74.
+- **(4)** Ask for client-side decorations at window creation, only if
+  main does not do it. Main asks for a decoration mode only when the
+  option changes, not at creation. So (4) was necessary. 4f7c9b11.
+- **(5)** A fifth patch fixes GO7. adc3c566.
+
+**The second batch** (Dan, 2026-12-01, step 7c). Each patch has a fork
+test. All four are done on 2026-12-01, and moseygui uses all four
+(b75bb45).
+
+- **(6)** Caps Lock and Num Lock in `key.Modifiers`, from the keyboard
+  library's locked state. A key filter also ignores the lock states,
+  and so do Gio's own shortcuts. Without this, Tab does not move the
+  focus while Caps Lock is on. 122e78a6.
+- **(7)** The key's unshifted character and a keypad flag in the key
+  event, so the window can drop its US table. Dan uses a UK layout, and
+  the fork test uses one. (7) also names the keys outside ASCII, such
+  as `£`. Before, these keys gave no key event. 750a6ac6.
+- **(8)** Read the `xdg_toplevel` states in the configure event. Then
+  maximised, full screen, tiled and the return from a minimise reach
+  Gio's mode. (8) adds `Config.Tiled`. While the window is tiled, Gio
+  gives no resize edges. 538daaa4.
+- **(9)** A title-bar press starts the move only after the pointer
+  moves or the double-click time passes. So a double-click maximises
+  and restores. cc487b60.
+
+**The later patches.**
+
+- **(10) The cursor theme (2026-12-01).** The mouse pointer was tiny on
+  GNOME on NixOS.
+  - Gio loaded the cursor theme in `XCURSOR_THEME`. GNOME does not set
+    it, so libwayland-cursor looked for a theme called "default".
+    NixOS has none, so libwayland-cursor drew its small built-in
+    cursors.
+  - The fix: when the compositor offers the cursor-shape protocol, Gio
+    sends the cursor's name. The compositor draws the cursor in its own
+    theme and size.
+  - GNOME Shell 50.6 offers the protocol (version 2), and so does the
+    harness's sway 1.12.
+  - Without the protocol, Gio uses "default" only if it exists, else
+    Adwaita. When `XCURSOR_SIZE` is not set, it uses size 24, not 32.
+  - dc2c3f1a, with a fork test.
+- **(11) Early acks (2026-12-01).** Gio sent the requests of its event
+  handlers, such as the ack of a configure, only at the next dispatch.
+  That was after the program had the events and drew a frame.
+  - The fix flushes the requests before the program gets the events.
+  - Without it, the harness's tiling step failed in some runs
+    (`terminal.md` §13).
+  - 2ef8c15d, with a fork test. moseygui pins 2ef8c15d (01199fa).
+  - On 2026-12-01, moseygui uses (2), but does not use (3) or (4) yet.
+- **(12) The scroll source (2026-12-02).** The scroll source, the
+  wheel's notch count and the scroll stop, for scrolling as in GNOME
+  Console (`terminal.md` §2.3).
+  - `pointer.Event` gets `ScrollSource` and `ScrollSteps`.
+    `ScrollSource` is wheel, finger, continuous, wheel tilt, or kinetic
+    for Gio's own fling. `ScrollSteps` is the notches.
+  - A new kind, `pointer.ScrollStop`, comes from
+    `wl_pointer.axis_stop`, when the fingers leave the touchpad.
+  - A handler that does not ask for the kind does not get it. So other
+    programs see no change.
+  - Gio's fling stays, as a Scroll of its own with the kinetic source.
+  - The seat stays at version 5. Version 8 would give
+    `axis_value120`, the parts of a notch of a high-resolution wheel.
+    But version 8 needs the listeners of versions 6 to 8.
+  - 6e2d8452, with tests in `app` and `io/input`. moseygui pins it.
+- **(13) A window's own app_id (2026-12-13; Dan, step 23 (h)).** Gio
+  set one app_id for the process (`app.ID`).
+  - The window option `app.AppID` sets it for one window. On Wayland
+    it sends `xdg_toplevel_set_app_id`. Elsewhere it does nothing.
+  - Each surface window of `separate` gets `mosey.` and its group
+    (`ui.md` §11). So window manager rules can place it.
+  - b278f4c1, with a fork test. moseygui pins it.
+- **(14) A request for attention (2026-12-27; Dan, GO10 option a).**
+  `Window.Perform(system.ActionRequestAttention)` asks the desktop to
+  draw the user's attention to the window, without the focus.
+  - On Wayland it uses `xdg_activation_v1`: a token for the window's
+    surface with no input serial, then `activate` with that token.
+  - Other platforms ignore it.
+  - 0aaf5d2f, with a fork test against a fake compositor. moseygui
+    pins it (`terminal.md` §1.6).
+
+### 2.2 G20: the UI framework
+
+**Decision** (Dan, 2026-12-09, a review of S13; 2026-12-11, a review of
+`ui.md`; 2026-12-11 and 2026-12-12, after spike S14). The items are
+numbered. Other documents cite them as "G20 (n)" or "G20 item n".
+
+**(1) The frame is facts. Everything else is documents.**
+
+- The frame holds what mosey measured: the hop chain, the root,
+  container and remote marks, the trust colours and the keyboard focus.
+- No document can give these facts, hide a frame or change the trust
+  colours.
+- A layout can place and shape a frame.
+- A local surface can switch its frame off, as an opt-in. "Local" means
+  the session's own listener on this machine.
+
+**(2) Channels.**
+
+- SSP syncs any `ssp.State`.
+- The UI is its own SSP instance on its own channel of the connection.
+  The channel type is `ui` (`0x05`) in the hello (D15). The frame kind
+  is `UI` (`0x0C`). Its body is one SSP datagram, as the body of
+  TERMINAL is.
+- Each SSP instance has its own RTT estimate, frame interval,
+  retransmit timer, acks and heartbeats. So SSP's multi-fragment rule
+  (`mayMint`, `ssp.md` §6.3) holds only its own channel.
+- Do not put the UI on the terminal's SSP channel. S14 measured that,
+  by that rule, a key echo then waits behind a large UI version.
+- The UI shares the connection's keys, packet counter, path and
+  roaming. It is an addition inside the current protocol number.
+- The terminal channel does not change: `screen.Grid` from the server,
+  `userinput.Stream` from the client.
+- From the server, the UI channel carries the UI state: all the
+  surfaces of the session. From the client, it carries a stream of UI
+  events, of the same shape as `userinput.Stream`.
+- The terminal is one content type in the UI. The layout's `Terminal`
+  component shows the connection's terminal channel.
+- A connection with no terminal is valid: a sessions list negotiates
+  `ui` and not `terminal`.
+- D15 channels also carry the other delivery modes: the agent stream
+  and port forwarding.
+- The UI packages import nothing from the terminal side.
+- **Chaff.** The connection has one chaff grid, in `ssp`.
+  - Only the connection's SSP channels (terminal and UI) share it.
+    CHANNEL streams and DATAGRAM frames stay outside it. The transport
+    stays as it is.
+  - The endpoints tell the grid "I have something to send" and "the
+    user gave input".
+  - While the grid sends chaff, each tick sends exactly one datagram,
+    in this order: terminal, then UI, then chaff. A burst of fragments
+    still goes whole on one tick.
+  - The reason: if a tick could carry a key and a UI datagram
+    together, two datagrams on a tick would show that the terminal had
+    a key.
+  - The client's mode starts on input on either channel. The server's
+    mode starts on CHAFF frames.
+  - The 64-byte floor applies to every datagram on the grid.
+  - The grid belongs to the connection, for three reasons. The
+    observer sees the connection, not the channel (the frame kind is
+    encrypted). It scales to more channels with one rate and one rule.
+    It is the one place that sees the sends of every channel.
+  - A grid belongs to an SSP channel, not to a UI element: all
+    surfaces are in one UI state.
+
+**(3) Size.**
+
+- One encoded surface has a fixed maximum of 16 KiB, so that it fits in
+  one SSP burst.
+- [Note, 2026-12-28: this holds for a surface without pictures. Since
+  B2 (2026-12-26), the bytes of pictures are outside the 16 KiB. A
+  surface with pictures is up to about 82 KiB: 58 fragments with the
+  jumped chunk. So it takes more than one burst, and on `train-256k`
+  more than one transmission (`ui.md` §4.3;
+  `docs/spikes/s14-picture-cliff/FINDINGS.md` §10).]
+- Measure the largest surface that fits on netsim, and record it as
+  [M].
+- The UI's SSP syncs a whole state, so the client never holds half a
+  surface.
+- A program pages large data, as a native list view does.
+
+**(4) Provenance.**
+
+- Each surface carries a hop chain. Only mosey writes a hop.
+- A program's own name shows only as a label after the chain, as
+  `titlebar.HopName` does.
+- A hop that a relay adds is a claim. It shows dimmed, after the
+  measured hops, and it never changes the colour.
+- Signed hops (the hop-provenance exploration) can make claims measured
+  later. The chain format keeps an optional field for a signature.
+
+**(5) The socket.**
+
+- A two-way Unix socket, named in `MOSEY_UI`, carries A2UI JSON lines.
+- The server checks each message against the catalog and the limits.
+  Then it stores the message as TLV.
+- A surface belongs to the connection that created it. Its actions go
+  only to that connection. The surface goes when the connection closes.
+- An action goes from the client on the UI channel's own stream, then
+  to the owner's socket as a JSON line. This works on a connection with
+  no terminal.
+- Keys and actions are not in one order. Item 11 covers that.
+- v1 supports `action`, `error` and `sendDataModel`.
+- The value of an obscured `TextField` is in the renderer's data model,
+  as A2UI says. It is zeroed after use (`ui.md` §5.6).
+- mosey refuses `callAgentFunction` and `callRendererFunction` with an
+  `error` until a real panel needs them.
+
+**(6) Origins.**
+
+- An origin is a set of processes that mosey trusts as one: the session
+  or one container.
+- A container is any boundary that a tool such as chase or frisket
+  makes. All containers look the same to the user (Dan, 2026-12-12).
+- Each origin has its own listener.
+- The tool that makes the boundary (chase, frisket) asks the server for
+  a listener, on the session's own listener, with the origin's name and
+  kind. It mounts only that socket (frisket PLAN rule 8).
+- The listener gives the first hop.
+- On the session's own listener, uid 0 gives the kind root. The server
+  refuses any other uid that is not the user's.
+- On an origin's listener, the server does not use the uid.
+- A process inside an origin cannot ask for a listener.
+- The container work is in chase and nix-config. mosey only offers the
+  request.
+
+**(7) The wire.** The wire is the TLV from S13, under the element rule
+of `versioning.md`: a critical length, the critical fields, then an
+optional tail. An older renderer skips an unknown optional property.
+
+**(8) Placement.**
+
+- A surface may send `mosey_group` in
+  `createSurface.metadata.extensions`, for example `sessions`,
+  `machines` or `approvals`. The values are an open set.
+- There is no placement hint. The far side gives meaning, and the
+  client gives presentation.
+- The local layout places a group with mosey's `Surfaces` component
+  (`group`). A group with no place goes to the default place.
+- The modes are `separate` and `combined` (G11). Tests run both on
+  Linux.
+- Surfaces in one place stack in the order of their creation.
+
+**(9) Keys.**
+
+- `mosey_keys` in a surface's metadata maps keys to actions while the
+  focus is in that surface.
+- In the local layout, the actions come from a fixed set of local
+  actions, and the client checks them first. In any other surface, they
+  are A2UI actions to the owner.
+- A surface cannot bind a key that the layout uses.
+- No surface gets keys without the focus.
+- A remote surface shows with no prompt.
+- Elevated actions go through galley.
+
+**(10) Clients.**
+
+- A client offers `ui` only if it has a renderer. moseygui has one. The
+  plain `mosey` never offers `ui`.
+- A server hello that names `ui` to a client that did not offer it
+  fails Dial, as for every channel type.
+- A UI frame on a connection without `ui` is dropped and counted.
+- The terminal client draws no surfaces and shows no notice.
+- The server keeps surfaces while no `ui` client is attached.
+
+**(11) Stale actions.** mosey adds no mechanism. The catalog's
+documentation tells agents to bind the subject's id into an action's
+context. A list binds a row's value, never its position.
+`mosey_version` is an option for later.
+
+**(12) Order and the gate.**
+
+- Hand-up (G21) comes first. Spike S14 (done,
+  `docs/spikes/s14-key-echo/FINDINGS.md`) measured the cost before any
+  build.
+- A client offers `ui` only after the latency gate passes.
+- The gate adds two netsim profiles built on `train`. Each has a
+  constant trace and a drop-tail queue of 32 KiB, as S14 had:
+  - `train-1mbit`: 1 Mbit/s, the cost of a large surface;
+  - `train-256k`: 256 kbit/s, the cost of a list.
+- These profiles go in a separate list for the gate, not in
+  `netsim.Profiles()`. Many tests run on every profile, and the [M]
+  tables of `ssp.md` §9.1.5 would change.
+- On the existing profiles, the gate checks that key echo does not
+  change between the terminal alone and the terminal with the UI
+  channel.
+- On the slow profiles, the first production run records the cost in
+  `ui.md` §3.9 as [M]. After that, the gate fails only if the cost gets
+  worse.
+- The gate observes; it is not a target. Its tolerance is the noise of
+  the terminal alone: the largest difference between two seed sets over
+  20 pairs.
+  - Record the tolerance once as [M]. It is at least 1 ms.
+  - Leave out outage keys, as in S14. Gaps in a Mahimahi trace count as
+    outages.
+- Up to 4 times the tolerance, the gate passes, and nobody works on it
+  (Dan, 2026-12-12). More than 4 times is a big jump and a human
+  decision: stop and tell Dan.
+- A commit that expects a change says so and updates the [M] records.
+- Do not change SSP timing or the tolerance to pass the gate.
+- No pacer on the UI channel for now. It waits for real sample data
+  from a real UI that Dan uses on a train. In S14, a fixed pace failed
+  on links slower than its rate. A delay-based pacer was complex, and
+  weak on LTE and after a roam.
+- Each channel stays on the connection's one UDP port. Inside
+  WireGuard, mosey's usual path, all channels are one flow.
+
+**(13) Bounds.** Every [choice] value in `ui.md` is a bound open to
+discussion. An agent that hits one stops and tells Dan. It does not
+work around it.
+
+**(14) Stage one.**
+
+- galley's approval surface is stage two (`galley-surfaces.md`). Stage
+  one ships with no change to galley.
+- The surfaces of stage one are a hosts list and a sessions list for
+  each host.
+  - The hosts list is local: the literal `Host` names of `ssh_config`
+    and `$XDG_STATE_HOME/mosey/hosts`, `localhost` first.
+  - Each host's server sends its sessions list on a connection with no
+    terminal.
+- A click on a session opens a new window that attaches to it, with its
+  own SSH login and agent approval. The list has a "New session" row
+  (Dan, 2026-12-16, option C; `ui.md` §7.1).
+- The catalog v1 has no `Tree` unless the lists look ugly (`ui.md` §7,
+  §7.1).
+
+**(15) The layout file.** moseygui watches `layout.jsonl` and applies a
+change at once. The built-in layout is a Go value.
+
+**(16) The theme.** The theme file is `theme.json`, in the W3C Design
+Tokens format with Material Design 3 colour names. The style is local
+only. A surface names only a `variant` (`ui.md` §7.2).
+
+**(17) A2UI's schemas** go into testdata with a `README`: the source,
+the commit, "Copyright Google LLC" and Apache-2.0.
+
+**(18) Marks.** The OSC 666 container and far-remote marks are
+information, and they keep their colours. Root stays the only security
+fact. On Linux, slice D adds a measured fact: a foreground process in
+another namespace sets the container colour (`ui.md` §14.5).
+
+**Why.**
+
+- Dan's reframe: the terminal is one content type in the UI. The
+  protocol can serve a malleable desktop over remote links.
+- PLAN §1 reason 4 applies to the whole UI: the client gets structured
+  data from a fixed catalog, never code.
+- Each part uses what exists: SSP syncs any state, the versioning rule,
+  galley's rules and frisket's listeners.
+- Separate channels: in S14, progress and list surfaces cost key echo
+  nothing, with no rate limit and at 1 Mbit/s. The UI waits only as
+  long as the path takes.
+- A cost shows only in three cases: a whole 16 KiB surface in one burst
+  at 1 Mbit/s or less, a list at 256 kbit/s, and a hostile owner. The
+  gate profiles keep those costs in view.
+- The catalog is the full A2UI v1.0 basic catalog, with mosey's own
+  components. So an owner can make any surface without a change to the
+  catalog (B1 in `base-catalog-and-themes.md`). `Video` and
+  `AudioPlayer` wait.
+
+### 2.3 G21: hand-up through ProxyJump
+
+**Decision** (Dan, 2026-12-09; amended by Dan on 2026-12-10, `jump.md`
+§16). The items are numbered. Other documents cite them as "G21 (n)".
+
+**(1) Hand-up.** `mosey B`, typed in a session on A with an attached
+client, is the same as `mosey -J A B`.
+
+- The client connects to B with A as the jump host.
+- The window keeps a stack: B goes on top, and A comes back when B
+  ends.
+- The command on A waits and exits with B's status.
+- Ctrl+Shift+N in a window on B opens the new window through the same
+  chain. This changes the rule of 2026-12-02 (`terminal.md` §7.1).
+- The terminal client can do hand-up too.
+
+**(2) `-J` and `ProxyJump`.** mosey supports `-J` and the `ProxyJump`
+directive, faithful to OpenSSH.
+
+- The client applies its own config for B. A resolves the name with
+  DNS only. A sends no hints.
+- `ssh.md` drops its refusal of `ProxyJump` at build time.
+- One jump host only (amended 2026-12-10). A hand-up from a session that
+  is already behind a jump host nests, through one check.
+
+**(3) The jump connection.** A jump host is a mosey connection to A with
+no terminal (G20 item 2). mosey bootstraps it over SSH as usual (D7).
+
+- It carries two new D15 channel types: a stream to B's SSH port, with
+  the semantics of `direct-tcpip`, and datagrams for SSP.
+- A new small forwarding role on A may connect only to the destination
+  of each request. It holds no keys.
+- Hand-up uses the existing connection to A.
+
+**(4) The session stays between the client and B.**
+
+- The client does the SSH to B with its own `known_hosts` and its local
+  agent.
+- SSP and its keys exist only between the client and B. A cannot read
+  the session.
+- An agent on B comes from B's own agent channel (D25), not through A.
+
+**(5) Consent (amended 2026-12-10).** mosey asks no question of its own.
+
+- Hand-up happens only when the client's session to A forwards the
+  agent. So A gets no power that `ssh -A` does not give it already.
+- For the login to B, the client sends its agent a bind for A
+  (forwarding), then one for B, as `ssh -A` does.
+- The agent, such as quoin-signer, decides with its own rules.
+- There is no galley dependency, no admission in nix-config and no
+  grant in mosey.
+
+**(6) The request** goes on the session's socket (G20 item 5). So
+hand-up builds the socket first. Any origin can send the request.
+
+**(7) Fallback (amended 2026-12-10).** When hand-up does not happen,
+`mosey B` nests, as today. For example, no client is attached, or the
+client does not know B's host key. `jump.md` §15 lists all the reasons.
+
+- The command prints nothing, because hand-up is an optimisation.
+- The reason goes to the debug log.
+
+**Why.**
+
+- One SSP goes from the client to B, with prediction on the real
+  session and no second emulator.
+- The client measures B's hop itself. So the relay claims of G20 item 4
+  remain only for nesting.
+- Fewer hosts hold the agent.
+- It is the SSH model, so it gives the least surprise.
+- Rejected on 2026-12-09: A dials B with A's own config. That needs an
+  SSH client on A, and A then holds B's session key.
+- Rejected: UDP from the client directly to B, as Mosh does. That fails
+  in the usual case for a jump host: a B on a private network.
 
 ## 3. moseygui v1
 
