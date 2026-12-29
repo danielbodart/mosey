@@ -337,6 +337,19 @@ on the same host.
 
 - Drag selects text. A double-click selects a word. A triple-click
   selects a line.
+- **A copy keeps a soft-wrapped line whole** [D: Dan, 2026-12-29], as
+  VTE, Konsole, Windows Terminal and iTerm2 do. The emulator's fact
+  (`screen.Wrap`, `screen.md` §2.1) tells which rows end in a soft wrap.
+  - A copy puts no line feed at a soft wrap. A hard end gives a line
+    feed.
+  - A soft-wrapped row keeps its trailing spaces: the program wrote
+    them. A hard end loses its trailing blanks.
+  - A padded row loses its last cell, the padding that a wide character
+    left [D: Claude, as VTE and the screen reader's text].
+  - A double-click word and a triple-click line continue across a soft
+    wrap, from the history into the screen too.
+  - A line does not continue into a marker row (lines not held)
+    [D: Claude].
 - Ctrl+Shift+C copies. Ctrl+Shift+V pastes. A paste uses bracketed paste
   when the program asks for it.
 - **A paste never ends bracketed paste early.** moseygui removes

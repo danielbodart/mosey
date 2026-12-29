@@ -5,8 +5,9 @@ import "encoding/binary"
 // Wrap is how a row ends (docs/spec/screen.md §2.1, WRAP in §5.6). The
 // zero value is a hard end: the line ended there, or nothing is known. A
 // screen reader reads a soft-wrapped row and the next as one line, as VTE
-// gives them [D: Dan, 2026-12-28]. Nothing else draws or sends anything
-// different for it.
+// gives them [D: Dan, 2026-12-28]. So does moseygui's copy, and the
+// terminal client's renderer lets the local terminal wrap the row itself,
+// so that its copy does too [D: Dan, 2026-12-29].
 type Wrap uint8
 
 const (
