@@ -495,7 +495,9 @@ comes back.
 - Only the top gets the keys and the frame.
 - The bar shows the measured chain `A › B`.
 
-The question goes to galley first. The spec is `jump.md`.
+mosey asks no question of its own: the agent decides about the login to
+B with its own rules (`jump.md` §14.2) [D: Dan, 2026-12-19]. The spec
+is `jump.md`.
 
 ## 8. Font and cursor
 
