@@ -480,7 +480,8 @@ func (c *command) events(r *bufio.Reader, stdout, stderr io.Writer) error {
 // never sees half a screen. The temporary file has a name of its own:
 // two readers can keep one screen file, as the harness does for a new
 // window, and with one shared name the rename of one took the file from
-// the other (CI run 52473499732).
+// the other (CI run 52473499732). replace keeps the rename atomic on
+// Windows too, while the other reader replaces the same file.
 func writeScreen(path string, rows []string) error {
 	var b strings.Builder
 	for _, row := range rows {
@@ -496,7 +497,7 @@ func writeScreen(path string, rows []string) error {
 		err = cerr
 	}
 	if err == nil {
-		err = os.Rename(f.Name(), path)
+		err = replace(f.Name(), path)
 	}
 	if err != nil {
 		_ = os.Remove(f.Name())
