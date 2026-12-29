@@ -67,6 +67,7 @@ The work has three parts:
 | B30 | **`Text` gets no `h1` to `h5`.** A heading uses mosey's `title`. | A2UI v1.0 has only `caption` and `body`; `h1` to `h5` are v0.9 only. Dan, 2026-12-27. |
 | B31 | **Only a string edit can be referenced (B28).** A boolean, a number, a list or an object goes as a literal. | A reference adds its string once more to the owner's line, at most 2 B of JSON for each byte. A value of small elements takes up to 6 B, and the longest line would pass `MaxOutQueue`. Only text fields carry large values, so nothing useful is lost. Dan, 2026-12-28. |
 | B32 | **The default of `align` is `stretch`, as in A2UI v1.0.** mosey's own surfaces (hosts, consent, passphrase) set `align` explicitly, so that their look does not change. A GUI harness check confirms the look. | A valid A2UI document must look as A2UI says. mosey's own surfaces are our own code. Dan, 2026-12-28. |
+| B33 | **A `List` scrolls to the focus inside a tall row**, not only to the row's top. Each row reports where its focus is. A picker inside a `List` then keeps its focused option in view, and so does any other tall row, for example a `longText` field or a `Column` of fields. | A picker in a `List` gets unbounded height, so it does not scroll itself. GTK and the web scroll to the focused widget, not to its container. Dan, 2026-12-29. |
 
 The earlier rule "moseygui never sends desktop notifications"
 (`gui-and-platforms.md` §3.1, 2026-12-05) goes. B17 to B20 replace it.
