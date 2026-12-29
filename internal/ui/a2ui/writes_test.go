@@ -232,6 +232,20 @@ func TestAWriteCountsAtAFieldOfAnyTemplateRow(t *testing.T) {
 	}
 }
 
+// A field inside any tab of a Tabs reaches its path, also in a tab that
+// is not shown, so a write there counts as at any other field (ui.md
+// §4.1, §7).
+func TestAWriteCountsAtAFieldInsideAnyTab(t *testing.T) {
+	s := surfaceOf(t, 1, dataLine(`{"a":"","b":"","status":0}`,
+		`{"id":"root","component":"Tabs","tabs":[{"title":"A","child":"fa"},{"title":"B","child":"fb"}]}`,
+		field("fa", "/a"), field("fb", "/b")))
+	for p, want := range map[string]bool{"/a": true, "/b": true, "/status": false} {
+		if got := s.Covers(pointer(t, p)); got != want {
+			t.Errorf("Covers(%s) is %v, want %v", p, got, want)
+		}
+	}
+}
+
 // updateComponents is s after the owner's updateComponents of the given
 // components.
 func updateComponents(t *testing.T, s *Surface, components ...string) *Surface {

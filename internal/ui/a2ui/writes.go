@@ -211,6 +211,12 @@ func (s *Surface) fields() []shownField {
 				for _, k := range p.Children.IDs {
 					walk(k, scope)
 				}
+			case pd.Kind == KTabs:
+				// Each tab's child is a child too, also when its tab is
+				// not the shown one: the shown tab is renderer state.
+				for _, tab := range p.Pairs {
+					walk(tab.Text, scope)
+				}
 			case inputs[def.Name] && pd.Name == "value" && p.Dyn.Bound:
 				if f, ok := resolveField(scope, p.Dyn.Path); ok && len(f) > 0 {
 					v := fieldVariant(c)
