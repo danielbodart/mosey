@@ -50,13 +50,40 @@ func (d *uiWidgets) edit(seq uint64, n *uiview.Node, f func(e *secret.Entry)) bo
 	if !ok || n.Path == nil {
 		return false
 	}
-	// A longText field takes up to secret.MaxLongText bytes (ui.md §7).
-	if n.Variant == "longText" {
+	// A longText field takes up to secret.MaxLongText bytes, and a
+	// number field writes only a number (ui.md §7).
+	switch n.Variant {
+	case "longText":
 		st.EditLong(n.Path, f)
-	} else {
+		// The text scrolls to its end, where the user typed
+		// (longtext.go).
+		if sc, ok := d.longScrolls[nodeKey{seq, n.Key}]; ok {
+			sc.typed = true
+		}
+	case "number":
+		st.EditNumber(n.Path, f)
+	default:
 		st.Edit(n.Path, f)
 	}
 	return true
+}
+
+// fieldShown is the text that the TextField n of the surface seq shows,
+// and whether it is invalid: a number field shows what the user typed,
+// which is not its value while it is no number, and that text, or a
+// value from the owner that is no number, gets the error edge (ui.md
+// §7). Every other field shows its value.
+func (d *uiWidgets) fieldShown(seq uint64, n *uiview.Node) (string, bool) {
+	if n.Variant != "number" {
+		return n.Value, false
+	}
+	shown := n.Value
+	if st, ok := d.edits[seq]; ok && n.Path != nil {
+		if b, ok := st.Text(n.Path); ok {
+			shown = string(b)
+		}
+	}
+	return shown, shown != "" && !fieldedit.IsNumber([]byte(shown))
 }
 
 // copyOf is the window's copy of the data model of the surface seq,
@@ -153,7 +180,8 @@ func (w *window) fieldText(d *uiWidgets, text string) bool {
 		return true
 	}
 	if !d.edit(s.Seq, n, func(e *secret.Entry) {
-		if !e.Insert(text) {
+		// A number field takes only the characters of a number.
+		if n.Variant == "number" && !fieldedit.NumberText(text) || !e.Insert(text) {
 			uilogf("surface field id=%d: text refused", s.Seq)
 		}
 	}) {
@@ -176,8 +204,14 @@ func (w *window) fieldPaste(d *uiWidgets, b []byte) bool {
 		keylogf("surface filter id=%d paste", s.Seq)
 		return true
 	}
+	if n.Variant == "longText" {
+		// A line end of CR LF, as a Windows program copies it, is LF,
+		// as a textarea takes it [HTML §4.10.11, "normalize newlines"].
+		// A lone CR is a control character, which the field refuses.
+		b = secret.LineEnds(b)
+	}
 	d.edit(s.Seq, n, func(e *secret.Entry) {
-		if !e.InsertBytes(b) {
+		if n.Variant == "number" && !fieldedit.NumberText(b) || !e.InsertBytes(b) {
 			uilogf("surface field id=%d: paste refused", s.Seq)
 		}
 	})
@@ -187,12 +221,25 @@ func (w *window) fieldPaste(d *uiWidgets, b []byte) bool {
 
 // fieldKey does the field's own key k when the selected TextField of the
 // focused surface s takes it, and says so: Backspace removes the last
-// character. Copy and cut take nothing from a field: their keys reach no
-// field (ui.md §5.6). Enter is not the field's: it goes on to the
-// surface's mosey_keys (ui.md §12).
+// character, and Enter in a longText field adds a line (§4.1 of
+// docs/plans/base-catalog-and-themes.md). Copy and cut take nothing from
+// a field: their keys reach no field (ui.md §5.6). Enter in a field of
+// one line, and Ctrl+Enter in a longText field, are not the field's:
+// they go on to the surface's mosey_keys (ui.md §12).
 func (w *window) fieldKey(d *uiWidgets, s *a2ui.Surface, k string) bool {
 	n := d.selectedField(s)
-	if n == nil || k != "Backspace" {
+	if n == nil {
+		return false
+	}
+	if k == "Enter" && n.Type == "TextField" && n.Variant == "longText" {
+		d.edit(s.Seq, n, func(e *secret.Entry) {
+			if !e.Insert("\n") {
+				uilogf("surface field id=%d: text refused", s.Seq)
+			}
+		})
+		return true
+	}
+	if k != "Backspace" {
 		return false
 	}
 	if n.Type == "ChoicePicker" {

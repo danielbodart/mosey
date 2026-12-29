@@ -240,9 +240,11 @@ const (
 // A2UI's basic catalog; List takes the hosts and the sessions lists of
 // stage one (ui.md §7.1); Terminal and Surfaces are for the local layout
 // only. TextField is A2UI's basic catalog's TextField, with the variants
-// shortText and obscured, inside catalog v1 [D: Dan, 2026-12-20], and
+// shortText and obscured, inside catalog v1 [D: Dan, 2026-12-20],
 // longText, whose value has its own bound, tlv.MaxLongText [D: Dan,
-// 2026-12-27] (longtext.go).
+// 2026-12-27] (longtext.go), and number, a one-line field whose value is
+// still a string, as A2UI's DynamicString value says (stage 3 step 11
+// of docs/plans/base-catalog-and-themes.md).
 var Catalog = []ComponentDef{
 	{Name: "Column", Code: 1, Doc: "Children from top to bottom.", Props: []PropDef{
 		{Name: "children", Index: 1, Kind: KChildren, Critical: true, Doc: docChildren},
@@ -284,11 +286,12 @@ var Catalog = []ComponentDef{
 		"Enter in the field does nothing by itself: bind Enter in mosey_keys to submit.", Props: []PropDef{
 		{Name: "label", Index: 1, Kind: KString, Critical: true, Doc: "The text label for the input field."},
 		{Name: "value", Index: 2, Kind: KString, Critical: true, Doc: "The value of the text field: bind it to a path, such as {\"@path\": \"/name\"}."},
-		{Name: "variant", Index: 3, Kind: KEnum, Enum: []string{"shortText", "obscured", "longText"},
+		{Name: "variant", Index: 3, Kind: KEnum, Enum: []string{"shortText", "obscured", "longText", "number"},
 			Doc: "shortText: one line. obscured: one line that shows a dot for each character, for a password; copy and cut do nothing. " +
 				"longText: text of up to 8192 bytes, where every other string is at most 4096; " +
 				"send the field before a long value at its path, and take the long value away before the field. " +
-				"number is not in catalog v1."},
+				"number: one line that takes only the characters of a number; the renderer writes the text, a string, " +
+				"only while it is a number, such as -12.5 or 1e3, or empty."},
 		{Name: "weight", Index: 4, Kind: KNumber, Doc: docWeight}}},
 	// Image is A2UI's basic catalog's, with the code of §3.1 of
 	// docs/plans/base-catalog-and-themes.md. Its url is a data: URL only

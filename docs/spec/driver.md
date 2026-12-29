@@ -215,7 +215,8 @@ What each act does:
   scrim it reaches nothing else. In the terminal it is also a move first, as a pointer gives.
 - `scroll`: in a list, it scrolls one row for each notch. On a
   `ChoicePicker` whose options scroll, it scrolls them one option for
-  each notch. In the
+  each notch, and on a `longText` field whose text scrolls, one line
+  for each notch. In the
   terminal, it is a wheel event of STEPS notches.
 - `buttons`: sets the window buttons, as the settings portal does.
 
@@ -315,7 +316,10 @@ A component has:
 - `runs`: a Text's text in runs of one style, when it has a mark (B12).
   Each run has `text`, and `bold`, `italic` and `code` when they are
   true. A Text with no mark has no `runs`.
-- `value`: a field's value. Dots for an obscured field (§6).
+- `value`: a field's value. Dots for an obscured field (§6). For a
+  `number` field, the text that the user typed, also when it is no
+  number. `invalid` is `true` while that text is no number: the field
+  has its error edge and does not write the text (ui.md §7).
 - `obscured`, `revealed` (its eye shows the text), `selected` (the
   keyboard selection is on it), `enabled`, `action` (a Button's).
 - `rect`: where the last frame drew it, for a component that takes a
@@ -327,7 +331,7 @@ An obscured TextField has one child, its eye, with the id `FIELD.eye`.
 
 The tree has the data that AT-SPI needs: roles from `kind`, names
 from `accessibility`, states from `focus`, `selected`, `enabled`,
-`revealed` and `checked`, and extents from `rect`. A `ChoicePicker` is a
+`revealed`, `checked` and `invalid` (`invalid-entry`), and extents from `rect`. A `ChoicePicker` is a
 list box, and each of its `choices` is a radio button, or a check box
 when the user can choose many, whose action is a click at its centre.
 A `Tabs` is a page tab list, and each of its `tabs` is a page tab,

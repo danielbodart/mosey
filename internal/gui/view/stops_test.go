@@ -216,6 +216,24 @@ func TestEnterAndSpaceInATextFieldGoOnAndPressAButton(t *testing.T) {
 	}
 }
 
+// In a longText field the selection takes neither Enter nor Ctrl+Enter,
+// so that the field takes Enter as a line end and Ctrl+Enter goes on to
+// mosey_keys (§4.1 of docs/plans/base-catalog-and-themes.md); Tab still
+// moves to the next stop.
+func TestEnterAndCtrlEnterInALongTextFieldGoOnAndTabMoves(t *testing.T) {
+	tree := passphraseTree()
+	tree.Children[1].Variant = "longText"
+	parts := Parts(tree, AllShown{})
+	for _, k := range []string{"Enter", "Ctrl+Enter", "Space"} {
+		if s := Select(parts, sel(3), k, 1); s.Taken || s.Press != nil || s.Sel != sel(3) {
+			t.Errorf("%s in the field: %+v", k, s)
+		}
+	}
+	if s := Select(parts, sel(3), "Tab", 1); !s.Taken || s.Sel != sel(5) {
+		t.Errorf("Tab from the field: %+v", s)
+	}
+}
+
 // hide is a UIState that hides the children of one node.
 type hide struct{ key uint64 }
 

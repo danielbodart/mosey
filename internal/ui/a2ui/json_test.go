@@ -453,6 +453,7 @@ func FuzzCheckJSONLine(f *testing.F) {
 	f.Add(lf([]byte(create(column("root", "f"), `{"id":"f","component":"TextField","label":{"@path":"/l"},"value":{"@path":"/p"},"variant":"obscured","weight":1}`))))
 	f.Add(lf([]byte(`{"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"f","component":"TextField","label":"Name","value":{"@path":"/n"}}]}}`)))
 	f.Add(lf([]byte(`{"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"f","component":"TextField","label":"Name","value":"","variant":"longText"}]}}`)))
+	f.Add(lf([]byte(create(column("root", "f"), `{"id":"f","component":"TextField","label":"How many","value":{"@path":"/n"},"variant":"number"}`))))
 	// The kinds that only the tests' Probe has yet (export_test.go).
 	for _, members := range probeSeeds {
 		f.Add(lf([]byte(probeLine(members))))

@@ -834,6 +834,9 @@ func fuzzSeeds(f *testing.F) {
 		tabsOf("root", `"tabs":[{"title":"General","child":"a"},{"title":{"@path":"/t"},"child":"b"},`+
 			`{"title":{"@call":"formatString","args":{"value":"x"}},"child":"c"}],"weight":1`),
 		text("a"), column("b", "d"), text("c"), text("d")))).Diff(NewSurfaces()))
+	// A number field and a longText field (stage 3 step 11).
+	f.Add(surfacesOf(f, surfaceOf(f, 1, dataLine(`{"n":"2","t":"a\nb"}`, column("root", "n", "t"),
+		variantField("n", "/n", "number"), variantField("t", "/t", "longText")))).Diff(NewSurfaces()))
 	// Modals: a Button trigger, and a Modal in another's content
 	// (stage 3 step 10).
 	f.Add(surfacesOf(f, surfaceOf(f, 1, dataLine(`{}`, column("root", "m"),
