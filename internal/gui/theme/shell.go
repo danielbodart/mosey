@@ -2,6 +2,7 @@ package theme
 
 import (
 	"image/color"
+	"time"
 
 	"github.com/danielbodart/mosey/internal/gui/bell"
 	"github.com/danielbodart/mosey/internal/gui/statusmark"
@@ -218,6 +219,19 @@ func shell(b tokens) {
 	b.px("control.date.cell", 40)
 	b.ref("control.date.gap", Dimension, "spacing.2")
 	b.num("control.date.disabled", 0.38)
+
+	// A ProgressBar is a track of 4 px with round ends, the fill in the
+	// primary colour on the secondary container, as Material 3's linear
+	// progress indicator (a 4 dp track; the active indicator primary,
+	// the track secondary container). The indeterminate fill is 40% of
+	// the track and slides across it once in 2 s, as Material
+	// Components' linear progress takes 2 s for a cycle; Material draws
+	// two eased bars, and v1 draws one at one speed [D: Claude,
+	// 2026-12-29].
+	b.px("control.progress.track", 4)
+	b.px("radius.progress", 2)
+	b.num("control.progress.share", 0.4)
+	b.ms("control.progress.cycle", 2*time.Second)
 
 	// The title bar (§3.1 of docs/plans/gui-and-platforms.md), as
 	// Console's header bar in dark mode draws it: white text, and the

@@ -205,7 +205,8 @@ What each act does:
   press or a `focus` on a component under its scrim is refused: no
   user's press reaches it. A `Slider`, a `ChoicePicker`, a
   `DateTimeInput` and a `Tabs` take no press: a click or the keys move
-  or choose them.
+  or choose them. A `ProgressBar` takes no press and no click: a click
+  on it goes to its surface.
 - `click`: a press and a release at X, Y, on what the last frame drew
   there. On a `Slider`'s track it moves the thumb to X. On an option of
   a `ChoicePicker` it chooses the option. On a picker's filter field it
@@ -302,6 +303,10 @@ A component has:
 - `slider`: a `Slider`'s `value`, held to its range, and its `min`,
   `max` and `steps` as the surface says them. `steps` is absent when it
   has none.
+- `progress`: a determinate `ProgressBar`'s `value`, held to 0 to 1.
+  An indeterminate one has none: its `variant` says so. Under the driver
+  an indeterminate fill does not slide. It stays in the middle of the
+  track, so each screenshot shows the same frame (ui.md §7).
 - `choices`: a `ChoicePicker`'s options, each with `label`, `value`,
   `chosen` and its `rect` when it showed: an option that the filter
   hides, or that its picker scrolled out of view, has none. `filter` is the text of its filter, `variant` its
@@ -336,7 +341,7 @@ A component has:
 - `obscured`, `revealed` (its eye shows the text), `selected` (the
   keyboard selection is on it), `enabled`, `action` (a Button's).
 - `rect`: where the last frame drew it, for a component that takes a
-  press or a click.
+  press or a click, and for a `ProgressBar`'s track.
 - `accessibility`: A2UI's `label`, `description`, `live` and `hidden`.
 - `children`.
 

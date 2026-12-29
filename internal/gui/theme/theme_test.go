@@ -819,3 +819,26 @@ func TestADateTimeInputsLookComesFromTheTheme(t *testing.T) {
 		t.Errorf("the theme file's look is %+v", s)
 	}
 }
+
+// A ProgressBar's look comes from the theme: a 4 px track with round
+// ends, Material 3's colours, and a fill of 40% that slides in 2 s. A
+// theme file can change each value, and a share of 0, which would draw
+// no fill, is refused.
+func TestAProgressBarsLookComesFromTheTheme(t *testing.T) {
+	b := Builtin()
+	s := b.Progress()
+	if s.Track != 4 || s.Radius != 2 || s.Fill != b.Primary || s.Rest != b.SecondaryContainer || s.Share != 0.4 || s.Cycle != 2*time.Second {
+		t.Errorf("the built-in look is %+v", s)
+	}
+	th, err := parse(t, `{"control":{"progress":{"track":{"$type":"dimension","$value":{"value":8,"unit":"px"}},`+
+		`"cycle":{"$type":"duration","$value":{"value":900,"unit":"ms"}}}}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := th.Progress(); s.Track != 8 || s.Cycle != 900*time.Millisecond || s.Share != 0.4 {
+		t.Errorf("the theme file's look is %+v", s)
+	}
+	if _, err := parse(t, `{"control":{"progress":{"share":{"$type":"number","$value":0}}}}`); err == nil {
+		t.Error("control.progress.share takes 0")
+	}
+}

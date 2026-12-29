@@ -1503,6 +1503,7 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
 | 16 | `ChoicePicker` | **options** (each a label and a string value, at most `MaxOptions`), **value** (a list of strings), label, variant (`mutuallyExclusive`, `multipleSelection`), displayStyle (`checkbox`, `chips`), filterable (a literal boolean), `@checks`, weight | remote programs |
 | 17 | `Slider` | **value**, **max** (a literal number), label, min (a literal number, 0 when absent), steps (a literal whole number of at least 1), `@checks`, weight | remote programs |
 | 18 | `DateTimeInput` | **value** (an ISO 8601 date, time or date-time), label, enableDate and enableTime (literal booleans), min, max, `@checks`, weight | remote programs; galley's `--calendar` and `--add-calendar` |
+| 20 | `ProgressBar` | value (0 to 1), variant (`determinate`, `indeterminate`), weight | remote programs; galley's `--progress` |
 
 - A critical property is also required: a component without it is
   refused. It carries what the component is for.
@@ -1756,6 +1757,31 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
   - `@checks` are read and bounded. The client evaluates them at step
     16 of §8.4 in `docs/plans/base-catalog-and-themes.md`.
   - The keys are in §12.
+- **A `ProgressBar`** shows how far a task is. It is mosey's own, not in
+  A2UI's basic catalog [D: Dan, B3 in
+  `docs/plans/base-catalog-and-themes.md`], so the basic id refuses it
+  (§7.0). It has no critical property: a bar with neither property
+  shows an empty track.
+  - `value` is a number, a binding or a call that gives a number
+    (A2UI's `DynamicNumber`), from 0 to 1. The renderer shows a value
+    below 0 as 0 and above 1 as 1, and a value that is not a number, or
+    none, as 0, as a `Slider` shows a value outside its range [D:
+    Claude, 2026-12-29: a bound value cannot be checked, so the checks
+    take a literal one outside the range too].
+  - It is not an input. The user cannot change it. The owner moves it
+    with `updateDataModel` at the path that `value` binds [plan §5:
+    galley's progress].
+  - `determinate` (the default) fills the track from its start to
+    `value`. `indeterminate` is for a task whose length is not known: a
+    fill slides along the track, and `value` does not show [plan §5:
+    galley's `--pulsate`].
+  - The slide asks for a frame only while the bar shows: not in a tab
+    that is not active, in a closed `Modal`'s content, in a `List` row
+    out of view or in a minimised window. Each frame asks for the next
+    one when the fill has moved one pixel, never at once (§7.3).
+  - Under the driver the fill does not slide. It stays in the middle of
+    the track, so each screenshot shows the same frame [plan §4.1].
+  - It takes no key and no press, and is not a stop (§12).
 - **The text of a `Text` is Markdown**, a fixed subset: bold, italic
   and inline code, and nothing else [D: Dan, 2026-12-27, B12 in
   `docs/plans/base-catalog-and-themes.md`; A2UI's `Text` has "no HTML,
@@ -1951,7 +1977,7 @@ moseygui takes two catalogs [D: Dan, 2026-12-27, B25 and B26 in
   [A2UI `catalogs/basic/v1/catalog.json`].
 
 mosey's catalog restates the basic components and functions. It adds
-mosey's own components: now `Terminal` and `Surfaces`. One surface can
+mosey's own components: now `Terminal`, `Surfaces` and `ProgressBar`. One surface can
 mix the two catalogs, as A2UI permits [A2UI `a2ui_protocol.md`].
 
 1. A surface names either id as its default in `catalogId`, or no
@@ -2281,6 +2307,7 @@ variant `primary` uses the button's primary tokens. The map:
 | `Tabs` | the width of its place; a strip of the titles from the left, in rows of `tabs.height` that wrap at the width, each title a `Text` `body` with `tabs.padding` at its sides; `tabs.gap` below it, the active tab's child. `tabs.shape` `underline`: a line of `border.edge` in `color.outline-variant` along the strip's bottom, the active title in `color.primary` over a line of `tabs.indicator` in `color.primary`; `pill`: the active title in `color.on-secondary-container` on a fill of `color.secondary-container` with the corner `radius.tabs`; `segmented`: an edge of `border.edge` in `color.outline` round each row, with the corner `radius.tabs` and a line between two titles, the active one as a pill's. Other titles in `color.on-surface-variant`. Selected, a ring of `border.focus` in `color.focus` inside the active title. `spacing.pad` round the strip |
 | `DateTimeInput` | the width of its place; the label a `Text` `body`, then `control.date.gap`, then the field as a `TextField`: each part a `Text` `body`, the letters of an empty part in the caption's colour; selected, a fill of `state.selected.alpha` of `color.focus` behind the part under the cursor; a value that it does not write has the error edge of a `number` field. With a date, `control.date.gap` below the field, then the grid: 7 cells of `control.date.cell` across, or less in a narrow place; a row of the month and year as a `Text` `body` with the icons `arrowBack` and `arrowForward` at its ends, half a cell high; a row of the day names as a `Text` `caption`; the days as a `Text` `body` in `color.on-surface`; the chosen day on a circle of `color.primary` in `color.on-primary`; today in a ring of `border.edge` in `color.primary`; a day out of the range in `color.on-surface` at `control.date.disabled`. `spacing.pad` round it |
 | `Slider` | the width of its place; the label a `Text` `body`, with the value as a `Text` `caption` at the end of its line, at least `control.slider.gap` after the label; under it a track of `control.slider.track` with round ends, `color.primary` up to the thumb and `color.secondary-container` after it; a round thumb of `control.slider.thumb` in `color.primary`, whose centre stays half its width inside the ends. Selected, a ring of `border.focus` in `color.focus` round the thumb. `spacing.pad` round it |
+| `ProgressBar` | the width of its place; a track of `control.progress.track` with the corner `radius.progress` in `color.secondary-container`; on it, cut to the track, the fill in `color.primary`. `indeterminate`: a fill of `control.progress.share` of the track that slides across it once in each `control.progress.cycle`, coming in at the start and going out at the end. `spacing.pad` round it |
 | a surface's panel | `color.surface-container` over `color.surface` |
 | a surface without the focus | an edge of `border.edge` in `color.outline-variant` |
 | the surface with the focus | a ring of `border.focus` in `color.focus`, and a glow of `effect.glow.steps` rings of `color.focus` in the gap, the first at `effect.glow.alpha` |
@@ -2475,6 +2502,16 @@ written again. The rules of the tree:
   how many nodes the surfaces hold [D: Claude, 2026-12-13, Dan's
   standing call: a surface near `MaxNodes` takes milliseconds to build,
   and the terminal draws many frames a second].
+- **Frames for a slide.** An indeterminate `ProgressBar` is the one
+  node that moves by itself. The renderer asks Gio for its next frame
+  only at the end of a frame, from where that frame placed the bars:
+  a bar that a `List` did not show, or that is outside its surface's
+  panel or the window, places nothing that counts. A bar that a frame
+  only measures asks for nothing. The next frame is when a fill has
+  moved one pixel. A minimised window asks for none, and Gio draws a
+  hidden window no frame. Under the driver no bar slides. The key log
+  says how many sliding bars show, when that changes: `surface
+  progress window= sliding=`.
 - **Missing parts.** A reference that names no component draws nothing
   [A2UI]. A binding that finds no value reads as empty text, and as
   null in an action's context.
@@ -3140,7 +3177,9 @@ the `description` of `Button.action` and `List.children` in
     `ChoicePicker`, `DateTimeInput`, `Tabs`, `Modal` and the rows of a
     `List`. A
     `ChoicePicker`'s filter, a `Tabs`'s active tab and whether a `Modal`
-    is open are the renderer's state that `view.Parts` reads. A key
+    is open are the renderer's state that `view.Parts` reads. A
+    `ProgressBar` has no table and is no stop: it takes no key (plan
+    §4.1). A key
     goes to the table of the selected node first, then to the `List`'s.
     The real keys and the driver's keys take the same path. `view.Parts`
     takes the renderer's own state of a surface (`view.UIState`), so a

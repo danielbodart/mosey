@@ -31,3 +31,4 @@
 {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","components":[{"id":"root","component":"Icon","name":{"svgPath":"M0 0 Q"}}]}}
 {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","components":[{"id":"root","component":"Image","url":"data:image/png;base64,AAAA"}]}}
 {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","components":[{"id":"root","component":"DateTimeInput","value":"","min":"tomorrow"}]}}
+{"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json","components":[{"id":"root","component":"ProgressBar","value":0.5}]}}

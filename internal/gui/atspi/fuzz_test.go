@@ -1,6 +1,7 @@
 package atspi
 
 import (
+	"math"
 	"reflect"
 	"slices"
 	"strconv"
@@ -92,7 +93,7 @@ func FuzzCall(f *testing.F) {
 // every other string, so the model must never give it.
 const marker = "☃"
 
-var fuzzKinds = []string{"Column", "Row", "Text", "Button", "TextField", "List", "Eye", "CheckBox", "Tabs", "Modal", "DateTimeInput", "Unknown"}
+var fuzzKinds = []string{"Column", "Row", "Text", "Button", "TextField", "List", "Eye", "CheckBox", "Tabs", "Modal", "DateTimeInput", "ProgressBar", "Unknown"}
 
 // fuzzTree is a window whose surface's tree is made from shape: each
 // byte adds a component of some kind, in the last one or beside it, with
@@ -135,6 +136,12 @@ func fuzzTree(shape []byte, title, text, value string, focus bool) driver.Window
 			if open && b&16 != 0 {
 				c.Dialog, c.Close = rect(i, int(b), 20, 20), rect(i, int(b), 4, 4)
 			}
+		}
+		if c.Kind == "ProgressBar" && b&16 != 0 {
+			// Determinate, with a value that may be outside 0 to 1 or
+			// no number; else indeterminate.
+			v := []float64{0.25, -1, 7, math.NaN()}[int(b>>5)%4]
+			c.Progress = &v
 		}
 		if c.Kind == "DateTimeInput" {
 			// A field with or without its grid, whose days may have

@@ -313,6 +313,9 @@ func (sw *surfaceWin) frame(gtx layout.Context) {
 	// else the hairline edge (ui.md §7.2, §12).
 	r.outline(gtx, image.Rectangle{Max: size}, 0, sw.wd.focus.At() == sw.seq)
 	sw.wd.endFrame(gtx, r.placed, sw.name())
+	// Gio draws a hidden window no frame (askSlides), and a surface's
+	// window has no mode of its own here.
+	sw.wd.askSlides(gtx, r.placed, th.Progress(), sw.name(), false)
 	// The window takes the keys while the window manager gives it the
 	// focus, as any app's window does [D: Dan, 2026-12-16, step 26 (5)].
 	// It is done after the frame, because Take needs a surface that a

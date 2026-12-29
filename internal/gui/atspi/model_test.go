@@ -837,3 +837,31 @@ func TestADateTimeInputIsADateEditorWithItsDays(t *testing.T) {
 		t.Error("no arrow")
 	}
 }
+
+// A ProgressBar is a progress bar that takes no focus and shows only
+// with a rect. A determinate one says its value as its description; an
+// indeterminate one has no value, and its state says so.
+func TestAProgressBarSaysItsValueOrThatItIsIndeterminate(t *testing.T) {
+	w := sample()
+	quarter := 0.254
+	w.Surfaces[0].Root.Children = append(w.Surfaces[0].Root.Children,
+		driver.Component{ID: "p", Node: 20, Kind: "ProgressBar", Variant: "determinate", Text: "Copying", Progress: &quarter, Enabled: true, Rect: rect(10, 550, 200, 4)},
+		driver.Component{ID: "q", Node: 21, Kind: "ProgressBar", Variant: "indeterminate", Text: "Waiting", Enabled: true})
+	m := New("moseygui", "1")
+	m.SetWindow(w)
+	states := func(p string) States {
+		ws := call(t, m, p, IfaceAccessible, "GetState").Body[0].([]uint32)
+		return States(uint64(ws[0]) | uint64(ws[1])<<32)
+	}
+	p := find(t, m, RoleProgressBar, "Copying")
+	if d := m.nodes[p].desc; d != "25%" {
+		t.Errorf("the description %q", d)
+	}
+	if st := states(p); st.Has(StateFocusable) || st.Has(StateIndeterminate) || !st.Has(StateShowing) {
+		t.Errorf("the determinate states %v", st)
+	}
+	q := find(t, m, RoleProgressBar, "Waiting")
+	if st := states(q); !st.Has(StateIndeterminate) || st.Has(StateShowing) {
+		t.Errorf("the indeterminate states %v: it has no rect", st)
+	}
+}

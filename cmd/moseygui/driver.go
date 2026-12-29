@@ -655,6 +655,9 @@ func (p pane) hitAt(x, y float64) hits {
 			// The dialog is on the scrim: a click on it is not the
 			// scrim's.
 			h.scrim = nil
+		case placedProgress:
+			// A ProgressBar takes no press: a click on it is its
+			// surface's, as Gio gives it, since the bar adds no area.
 		default:
 			if h.top == nil || rank[at.kind] > rank[h.top.kind] {
 				h.top = at
@@ -1121,6 +1124,11 @@ func (p pane) component(seq uint64, n *uiview.Node) driver.Component {
 	case "Slider":
 		c.Text, label = n.Text, n.Text
 		c.Slider = &driver.Range{Value: n.Number, Min: n.Min, Max: n.Max, Steps: n.Steps}
+	case "ProgressBar":
+		if n.Variant != "indeterminate" {
+			v := n.Number
+			c.Progress = &v
+		}
 	case "ChoicePicker":
 		c.Text, label = n.Text, n.Text
 		c.Variant, c.Style, c.Filter = n.Variant, n.Style, p.d.filters[k]
@@ -1218,6 +1226,8 @@ func placedKindOf(n *uiview.Node) placedKind {
 		return placedTabs
 	case "Modal":
 		return placedTrigger
+	case "ProgressBar":
+		return placedProgress
 	case "List":
 		return placedList
 	case "Terminal":
