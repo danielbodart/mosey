@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/danielbodart/mosey/internal/gui/checks"
 	"github.com/danielbodart/mosey/internal/gui/markdown"
 	"github.com/danielbodart/mosey/internal/gui/oklch"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
@@ -53,9 +54,16 @@ type Node struct {
 	// value binds, or nil when the value is a literal, a call or binds the
 	// whole data model, which the user cannot edit.
 	Path a2ui.Pointer
-	// Checked is a CheckBox's state, resolved as Value is: true only for
-	// the boolean true [A2UI CheckBox.value, a DynamicBoolean].
+	// Checked is a CheckBox's state, resolved as Value is and coerced as
+	// A2UI coerces a DynamicBoolean (checks.Bool) [A2UI CheckBox.value].
 	Checked bool
+	// Invalid says that a check of the component's @checks failed with
+	// severity error (internal/gui/checks): an input then has the error
+	// edge, and a Button is disabled [A2UI "Component Validation & Check
+	// Rules"]. Messages are what the failed checks say, in the surface's
+	// order, warnings too: an input shows them under it.
+	Invalid  bool
+	Messages []checks.Message
 	// Number is a Slider's value, resolved and held to its range
 	// (SliderRange): a value that is not a finite number is its min. Min
 	// and Max are its min, 0 when absent, and its max; Steps its steps,
@@ -142,17 +150,30 @@ type Node struct {
 // leaves them out, although a2ui refuses them already (§4.4): a slip
 // there must not give a remote program the terminal or a place.
 func Build(s *a2ui.Surface, local bool) (root *Node, full bool) {
+	root, full, _ = BuildCached(s, local, nil)
+	return root, full
+}
+
+// BuildCached is Build with cache, the surface's checks.Cache, which
+// keeps its compiled patterns and templates from one Build to the next
+// (internal/gui/checks). spent says that a call failed because the tree
+// reached the bounds of its work (checks.Env.Spent), so moseygui can log
+// it.
+func BuildCached(s *a2ui.Surface, local bool, cache *checks.Cache) (root *Node, full, spent bool) {
 	if s == nil || s.Unreadable {
-		return nil, true
+		return nil, true, false
 	}
-	b := builder{s: s, local: local, left: MaxNodes}
-	root = b.node("root", nil, 0)
-	return root, !b.cut
+	b := builder{s: s, local: local, left: MaxNodes, env: checks.NewEnv(s.Data, cache)}
+	root = b.node("root", checks.Root, 0)
+	return root, !b.cut, b.env.Spent()
 }
 
 type builder struct {
 	s     *a2ui.Surface
 	local bool
+	// env evaluates the surface's calls against its data model: one Env
+	// for one tree, so its bounds hold for the whole tree.
+	env *checks.Env
 	// left is how many more nodes the tree may have; cut says that a node
 	// was left out for that.
 	left int
@@ -162,7 +183,7 @@ type builder struct {
 // node is the node of component id in the row scope, or nil when there is
 // no such component, it is local-only in a remote surface, or the tree is
 // full. parent is the key of the node above.
-func (b *builder) node(id string, scope a2ui.Pointer, parent uint64) *Node {
+func (b *builder) node(id string, scope checks.Scope, parent uint64) *Node {
 	c, ok := b.s.Components[id]
 	if !ok {
 		return nil // A2UI: a reference that names no component is skipped
@@ -213,8 +234,9 @@ func (b *builder) node(id string, scope a2ui.Pointer, parent uint64) *Node {
 	case "CheckBox":
 		n.Text = b.text(c, "label", scope)
 		if p, ok := prop(c, "value"); ok {
-			v, ok := b.dyn(p.Dyn, scope)
-			n.Checked = ok && v.Kind == a2ui.Bool && v.B
+			// A2UI's coercion of a DynamicBoolean (checks.Bool).
+			v, _ := b.dyn(p.Dyn, scope)
+			n.Checked = checks.Bool(v)
 		}
 		n.Path = b.path(c, scope)
 	case "Slider":
@@ -277,6 +299,14 @@ func (b *builder) node(id string, scope a2ui.Pointer, parent uint64) *Node {
 		}
 		n.Frame = b.enum(c, "frame")
 	}
+	// A2UI's Checkable: Button, TextField, CheckBox, Slider, ChoicePicker
+	// and DateTimeInput. The checks read the data that this tree is built
+	// from, the window's copy with what the user typed, so they follow
+	// each edit.
+	if p, ok := prop(c, "@checks"); ok {
+		r := b.env.Checks(p.Pairs, scope)
+		n.Invalid, n.Messages = !r.Valid, r.Messages
+	}
 	return n
 }
 
@@ -302,7 +332,7 @@ type Option struct {
 // when the picker's value, resolved, is a list that holds its value: a
 // value that is not a list of strings chooses none [A2UI
 // ChoicePicker.value, a DynamicStringList].
-func (b *builder) options(c *a2ui.Component, scope a2ui.Pointer) []Option {
+func (b *builder) options(c *a2ui.Component, scope checks.Scope) []Option {
 	p, ok := prop(c, "options")
 	if !ok {
 		return nil
@@ -326,7 +356,7 @@ func (b *builder) options(c *a2ui.Component, scope a2ui.Pointer) []Option {
 
 // children are a container's children: the ids in order, or one node for
 // each row of a template's list, in the row's scope [A2UI].
-func (b *builder) children(c *a2ui.Component, scope a2ui.Pointer, parent uint64) []*Node {
+func (b *builder) children(c *a2ui.Component, scope checks.Scope, parent uint64) []*Node {
 	p, ok := prop(c, "children")
 	if !ok {
 		return nil
@@ -337,9 +367,11 @@ func (b *builder) children(c *a2ui.Component, scope a2ui.Pointer, parent uint64)
 		if !ok || list.Kind != a2ui.Array {
 			return nil
 		}
-		base, _ := a2ui.ResolvePath(scope, t.Path)
+		base, _ := a2ui.ResolvePath(scope.Row, t.Path)
 		for i := range list.A {
-			row := append(base[:len(base):len(base)], strconv.Itoa(i))
+			// The row's scope: its pointer, and its index, which @index
+			// gives (B27).
+			row := checks.Scope{Row: append(base[:len(base):len(base)], strconv.Itoa(i)), Index: i}
 			if n := b.node(t.Component, row, key(parent, "", i)); n != nil {
 				out = append(out, n)
 			} else if b.cut {
@@ -363,7 +395,7 @@ func (b *builder) children(c *a2ui.Component, scope a2ui.Pointer, parent uint64)
 // tab whose child gives no node is one that MaxNodes cut, or a
 // local-only one in a remote surface: it is left out with its title,
 // so that the titles and the children stay one for one.
-func (b *builder) tabs(c *a2ui.Component, scope a2ui.Pointer, parent uint64) ([]string, []*Node) {
+func (b *builder) tabs(c *a2ui.Component, scope checks.Scope, parent uint64) ([]string, []*Node) {
 	p, ok := prop(c, "tabs")
 	if !ok {
 		return nil, nil
@@ -390,7 +422,7 @@ func (b *builder) tabs(c *a2ui.Component, scope a2ui.Pointer, parent uint64) ([]
 // that the trigger draws but opens nothing. a2ui's strict tree gives the
 // Modal both, so a node that is missing is one that MaxNodes cut, or a
 // local-only one in a remote surface.
-func (b *builder) modal(c *a2ui.Component, scope a2ui.Pointer, parent uint64) []*Node {
+func (b *builder) modal(c *a2ui.Component, scope checks.Scope, parent uint64) []*Node {
 	p, ok := prop(c, "trigger")
 	if !ok {
 		return nil
@@ -410,19 +442,19 @@ func (b *builder) modal(c *a2ui.Component, scope a2ui.Pointer, parent uint64) []
 // path is where an input writes: the absolute pointer that its value
 // binds, or nil for a literal, a call, or a binding of the whole data
 // model, which the user cannot edit (a2ui's fieldPaths).
-func (b *builder) path(c *a2ui.Component, scope a2ui.Pointer) a2ui.Pointer {
+func (b *builder) path(c *a2ui.Component, scope checks.Scope) a2ui.Pointer {
 	p, ok := prop(c, "value")
 	if !ok || !p.Dyn.Bound {
 		return nil
 	}
-	if path, err := a2ui.ResolvePath(scope, p.Dyn.Path); err == nil && len(path) > 0 {
+	if path, err := a2ui.ResolvePath(scope.Row, p.Dyn.Path); err == nil && len(path) > 0 {
 		return path
 	}
 	return nil
 }
 
 // child is the node of a Button's or a Card's one child, or nil.
-func (b *builder) child(c *a2ui.Component, scope a2ui.Pointer, parent uint64) []*Node {
+func (b *builder) child(c *a2ui.Component, scope checks.Scope, parent uint64) []*Node {
 	if p, ok := prop(c, "child"); ok {
 		if n := b.node(p.Text, scope, parent); n != nil {
 			return []*Node{n}
@@ -437,7 +469,7 @@ func (b *builder) child(c *a2ui.Component, scope a2ui.Pointer, parent uint64) []
 // bound one is the data model's, so it is checked here. A value that is
 // neither gives nothing, so the Icon draws nothing [A2UI basic catalog
 // guide: a medium that a renderer does not take renders nothing].
-func (b *builder) icon(c *a2ui.Component, scope a2ui.Pointer) (string, svgpath.Path) {
+func (b *builder) icon(c *a2ui.Component, scope checks.Scope) (string, svgpath.Path) {
 	p, ok := prop(c, "name")
 	if !ok {
 		return "", nil
@@ -469,13 +501,13 @@ const KeySource = "root"
 // context resolved now, from the data that the user sees, in the scope of
 // the root (ui.md §6, §12).
 func KeyAction(s *a2ui.Surface, a a2ui.Action) a2ui.ActionEvent {
-	b := builder{s: s}
-	return b.action(KeySource, a, nil)
+	b := builder{s: s, env: checks.NewEnv(s.Data, nil)}
+	return b.action(KeySource, a, checks.Root)
 }
 
 // action is a press of a Button's action, with its context resolved now
 // (ui.md §6). A binding that finds nothing gives null.
-func (b *builder) action(source string, a a2ui.Action, scope a2ui.Pointer) a2ui.ActionEvent {
+func (b *builder) action(source string, a a2ui.Action, scope checks.Scope) a2ui.ActionEvent {
 	ms := make([]a2ui.Member, 0, len(a.Context))
 	var bound []a2ui.Binding
 	for _, e := range a.Context {
@@ -485,7 +517,7 @@ func (b *builder) action(source string, a a2ui.Action, scope a2ui.Pointer) a2ui.
 		// can send a value equal to an edit at that path as a reference
 		// to the edit (ui.md §6, B28).
 		if e.Value.Bound && e.Value.Call == nil {
-			if p, err := a2ui.ResolvePath(scope, e.Value.Path); err == nil {
+			if p, err := a2ui.ResolvePath(scope.Row, e.Value.Path); err == nil {
 				bound = append(bound, a2ui.Binding{Key: e.Key, Path: p.String()})
 			}
 		}
@@ -493,21 +525,15 @@ func (b *builder) action(source string, a a2ui.Action, scope a2ui.Pointer) a2ui.
 	return a2ui.ActionEvent{Seq: b.s.Seq, Name: a.Name, Source: source, Context: a2ui.ObjectOf(ms...), Bindings: bound}
 }
 
-// dyn is a dynamic value: its literal, or what its binding finds. A call
-// gives nothing until the client evaluates the functions (§8.4 of
-// docs/plans/base-catalog-and-themes.md, internal/gui/checks).
-func (b *builder) dyn(d a2ui.Dyn, scope a2ui.Pointer) (a2ui.Value, bool) {
-	if d.Call != nil {
-		return a2ui.Value{}, false
-	}
-	if !d.Bound {
-		return d.Lit, true
-	}
-	return b.lookup(d.Path, scope)
+// dyn is a dynamic value: its literal, what its binding finds, or what
+// its call gives (internal/gui/checks). A binding that finds nothing, or
+// a call that fails, gives nothing, which A2UI resolves to null.
+func (b *builder) dyn(d a2ui.Dyn, scope checks.Scope) (a2ui.Value, bool) {
+	return b.env.Resolve(d, scope)
 }
 
-func (b *builder) lookup(path string, scope a2ui.Pointer) (a2ui.Value, bool) {
-	p, err := a2ui.ResolvePath(scope, path)
+func (b *builder) lookup(path string, scope checks.Scope) (a2ui.Value, bool) {
+	p, err := a2ui.ResolvePath(scope.Row, path)
 	if err != nil {
 		return a2ui.Value{}, false
 	}
@@ -517,7 +543,7 @@ func (b *builder) lookup(path string, scope a2ui.Pointer) (a2ui.Value, bool) {
 // text is a string property as text: a string as it is, a number or a
 // boolean in its JSON form, and anything else, or nothing, as "" (a list
 // or an object has no one text; the surface binds the member it means).
-func (b *builder) text(c *a2ui.Component, name string, scope a2ui.Pointer) string {
+func (b *builder) text(c *a2ui.Component, name string, scope checks.Scope) string {
 	p, ok := prop(c, name)
 	if !ok {
 		return ""
@@ -526,7 +552,7 @@ func (b *builder) text(c *a2ui.Component, name string, scope a2ui.Pointer) strin
 }
 
 // dynText is the text of a dynamic string, as text gives a property's.
-func (b *builder) dynText(d a2ui.Dyn, scope a2ui.Pointer) string {
+func (b *builder) dynText(d a2ui.Dyn, scope checks.Scope) string {
 	v, ok := b.dyn(d, scope)
 	if !ok {
 		return ""
@@ -541,7 +567,7 @@ func (b *builder) dynText(d a2ui.Dyn, scope a2ui.Pointer) string {
 }
 
 // number is a number property, if it resolves to a finite number.
-func (b *builder) number(c *a2ui.Component, name string, scope a2ui.Pointer) (float64, bool) {
+func (b *builder) number(c *a2ui.Component, name string, scope checks.Scope) (float64, bool) {
 	p, ok := prop(c, name)
 	if !ok {
 		return 0, false

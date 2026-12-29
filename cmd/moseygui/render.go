@@ -211,21 +211,21 @@ func (r *renderer) kind(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 		return r.button(gtx, seq, n)
 	case "TextField":
 		if n.Variant == "longText" {
-			return r.longTextField(gtx, seq, n)
+			return r.checked(gtx, n, true, func(gtx layout.Context) layout.Dimensions { return r.longTextField(gtx, seq, n) })
 		}
-		return r.textField(gtx, seq, n)
+		return r.checked(gtx, n, false, func(gtx layout.Context) layout.Dimensions { return r.textField(gtx, seq, n) })
 	case "CheckBox":
-		return r.checkBox(gtx, seq, n)
+		return r.checked(gtx, n, true, func(gtx layout.Context) layout.Dimensions { return r.checkBox(gtx, seq, n) })
 	case "Slider":
-		return r.slider(gtx, seq, n)
+		return r.checked(gtx, n, true, func(gtx layout.Context) layout.Dimensions { return r.slider(gtx, seq, n) })
 	case "ChoicePicker":
-		return r.choicePicker(gtx, seq, n)
+		return r.checked(gtx, n, true, func(gtx layout.Context) layout.Dimensions { return r.choicePicker(gtx, seq, n) })
 	case "ColorPicker":
 		return r.colorPicker(gtx, seq, n)
 	case "FileChooser":
 		return r.fileChooser(gtx, seq, n)
 	case "DateTimeInput":
-		return r.dateTime(gtx, seq, n)
+		return r.checked(gtx, n, false, func(gtx layout.Context) layout.Dimensions { return r.dateTime(gtx, seq, n) })
 	case "List":
 		return r.list(gtx, seq, n)
 	case "Card":
@@ -861,6 +861,12 @@ func (r *renderer) button(gtx layout.Context, seq uint64, n *uiview.Node) layout
 	// row gets the focus ring's line on its edge, because a tint does not
 	// show on a fill [D: Claude].
 	th := r.f.th
+	if n.Invalid {
+		// A Button whose checks fail is disabled: it draws at
+		// state.disabled.alpha, and takes no press (pressButton)
+		// [A2UI web_core's Button].
+		defer paint.PushOpacity(gtx.Ops, float32(th.DisabledAlpha)).Pop()
+	}
 	st := th.Button(n.Variant)
 	bg := color.NRGBA{}
 	if st.Fill.A != 0 {
@@ -1017,6 +1023,8 @@ func (r *renderer) textField(gtx layout.Context, seq uint64, n *uiview.Node) lay
 	}
 	th := r.f.th
 	value, invalid := d.fieldShown(seq, n)
+	// A failed check has the error edge too (checked).
+	invalid = invalid || n.Invalid
 	shown, colour := value, th.TextColour("body", nil)
 	switch {
 	case value == "":
@@ -1077,9 +1085,10 @@ func (r *renderer) textField(gtx layout.Context, seq uint64, n *uiview.Node) lay
 			edgeLine(gtx, rect, rr, ring, th.Focus)
 		}
 		if invalid {
-			// A number field whose text is no number: an edge of
-			// the error colour, inside the focus ring when the
-			// field is selected, so that both show (ui.md §7.2).
+			// A number field whose text is no number, or a field
+			// with a failed check: an edge of the error colour,
+			// inside the focus ring when the field is selected, so
+			// that both show (ui.md §7.2).
 			edgeLine(gtx, rect.Inset(ring), max(rr-ring, 0), gtx.Dp(unit.Dp(float32(th.FieldErrorEdge))), th.Error)
 		}
 		anchor, at := d.caretAt(seq, n, runes)

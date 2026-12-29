@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/danielbodart/mosey/internal/gui/checks"
 	"github.com/danielbodart/mosey/internal/gui/markdown"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
 )
@@ -178,7 +179,7 @@ func stringValues(ss []string) []a2ui.Value {
 // fileChooser fills the node n of the FileChooser c: its directory, its
 // mode and multiple, its value's path, its entries as Options, with
 // those that the value holds chosen, and its parts as its Children.
-func (b *builder) fileChooser(n *Node, c *a2ui.Component, scope a2ui.Pointer) {
+func (b *builder) fileChooser(n *Node, c *a2ui.Component, scope checks.Scope) {
 	n.Directory = b.text(c, "directory", scope)
 	n.Variant = b.enum(c, "mode")
 	n.Multiple = b.flag(c, "multiple") && n.Variant == "open"

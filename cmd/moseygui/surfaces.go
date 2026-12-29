@@ -17,6 +17,7 @@ import (
 
 	"github.com/danielbodart/mosey/internal/app"
 	"github.com/danielbodart/mosey/internal/client"
+	"github.com/danielbodart/mosey/internal/gui/checks"
 	"github.com/danielbodart/mosey/internal/gui/consent"
 	"github.com/danielbodart/mosey/internal/gui/fieldedit"
 	"github.com/danielbodart/mosey/internal/gui/filewatch"
@@ -182,6 +183,10 @@ type uiWidgets struct {
 	// this frame drew; the others go at the end of the frame.
 	trees    map[*a2ui.Surface]*uiview.Node
 	builtNow map[*a2ui.Surface]bool
+	// calls is each shown surface's cache of what its calls compile, by
+	// seq (internal/gui/checks): a regex pattern compiles once for the
+	// surface, not once for each tree. It goes with the surface.
+	calls map[uint64]*checks.Cache
 	// pictures is each Image's picture as Gio draws it, decoded once
 	// (picture.go). Its own bounds hold it, so it needs no sweep.
 	pictures images.Cache[paint.ImageOp]
@@ -251,6 +256,7 @@ func newUIWidgets(zone *time.Location) uiWidgets {
 		buttons:       map[nodeKey]string{},
 		trees:         map[*a2ui.Surface]*uiview.Node{},
 		builtNow:      map[*a2ui.Surface]bool{},
+		calls:         map[uint64]*checks.Cache{},
 		drawn:         map[uint64]drawnSurface{},
 		drawnNow:      map[uint64]bool{},
 		sel:           map[uint64]uiview.Selection{},
@@ -333,10 +339,18 @@ func (d *uiWidgets) tree(s *a2ui.Surface, lay *uilayout.Layout) *uiview.Node {
 	d.builtNow[local] = true
 	root, ok := d.trees[local]
 	if !ok {
-		var full bool
-		root, full = uiview.Build(local, false)
+		cache := d.calls[s.Seq]
+		if cache == nil {
+			cache = checks.NewCache()
+			d.calls[s.Seq] = cache
+		}
+		var full, spent bool
+		root, full, spent = uiview.BuildCached(local, false, cache)
 		if !full {
 			uilogf("surface id=%d cut at %d nodes", s.Seq, uiview.MaxNodes)
+		}
+		if spent {
+			uilogf("surface id=%d calls past their bounds: those values are null", s.Seq)
 		}
 		d.trees[local] = root
 	}
@@ -440,6 +454,7 @@ func (d *uiWidgets) endFrame(gtx layout.Context, placed []placedAt, window strin
 	clear(d.tagged)
 	dropUnused(d.trees, d.builtNow)
 	dropUnused(d.drawn, d.drawnNow)
+	dropUnused(d.calls, d.drawnNow)
 	dropUnused(d.sel, d.drawnNow)
 	dropUnused(d.selMoved, d.drawnNow)
 	dropUnused(d.typingKey, d.drawnNow)

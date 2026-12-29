@@ -784,8 +784,8 @@ the prop's `len` exactly:
 | a picture (`KImage`, an `Image`'s `url`) | u8 type, its place from 0 in (`image/png`, `image/jpeg`), then the bytes, at most `MaxImageBytes`. They hold the rules of §7: a type that the receiver does not know refuses the component; bytes whose header is not of their type, or over a bound, are malformed |
 | an icon (`KIcon`, an `Icon`'s `name`) | u8 form, then: 0 a name, its place in `a2ui.IconNames` from 0 as a uvarint; 1 a binding to a name, a path str as for a string's prop; 2 an `svgPath`, in the form of a string's prop above. A literal `svgPath` holds the rules of §7 |
 
-- `CheckBox`, `Slider`, `ChoicePicker` and `DateTimeInput` take checks
-  (`KChecks`). `Slider` takes literal numbers (`KLitNumber`).
+- `Button`, `TextField`, `CheckBox`, `Slider`, `ChoicePicker` and
+  `DateTimeInput` take checks (`KChecks`). `Slider` takes literal numbers (`KLitNumber`).
   `ChoicePicker` takes a literal boolean (`KLitBool`), a string list
   (`KStringList`) and options (`KOptions`). `DateTimeInput` takes two
   literal booleans (`KLitBool`). `Tabs` takes tabs (`KTabs`).
@@ -1497,11 +1497,11 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
 | 1 | `Column` | **children**, justify, weight, align (`stretch`, `start`, `center`, `end`) | all |
 | 2 | `Row` | **children**, justify, weight, align (`stretch`, `start`, `center`, `end`) | all |
 | 3 | `Text` | **text**, variant (`body`, `caption`, `title`, `chip`), weight | the hosts list, the sessions list |
-| 4 | `Button` | **child**, **action**, variant (`default`, `primary`, `borderless`), weight | a host, a session |
+| 4 | `Button` | **child**, **action**, variant (`default`, `primary`, `borderless`), weight, `@checks` | a host, a session |
 | 5 | `List` | **children** (ids or a template), weight, direction (`vertical`, `horizontal`), align (`stretch`, `start`, `center`, `end`) | the hosts list, the sessions list |
 | 6 | `Terminal` | weight | the local layout only |
 | 7 | `Surfaces` | **group** (`""` is the default place), frame (`bar`, `line`), weight | the local layout only |
-| 8 | `TextField` | **label**, **value**, variant (`shortText`, `obscured`, `longText`, `number`), weight | the passphrase question (§7.5); remote programs (§5.6) |
+| 8 | `TextField` | **label**, **value**, variant (`shortText`, `obscured`, `longText`, `number`), weight, `@checks` | the passphrase question (§7.5); remote programs (§5.6) |
 | 9 | `Image` | **url** (a `data:` URL only), description, fit (`fill`, `contain`, `cover`, `none`, `scaleDown`), variant (`mediumFeature`, `icon`, `avatar`, `smallFeature`, `largeFeature`, `header`), weight | remote programs |
 | 10 | `Icon` | **name** (a name, `{"svgPath": ...}` or a binding), weight | remote programs |
 | 11 | `Card` | **child**, weight | remote programs |
@@ -1646,9 +1646,7 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
     focus: the focus stays where it was, as after a press on a `Button`.
   - It draws as a box with a check mark, or as a switch, by the theme's
     `control.checkbox.shape` (§7.2). A surface cannot choose the shape.
-  - `@checks` is read and checked as the plan says (§3.4 of
-    `docs/plans/base-catalog-and-themes.md`). The client evaluates it in
-    a later step (step 16 of §8.4): until then a check changes nothing.
+  - `@checks` is evaluated as for every input (§7, "A check").
 - **A `Slider`** is a control for a number in a range [A2UI basic
   catalog, `Slider`]. A2UI makes `value` and `max` required, so they are
   critical here. `value` is a number, a binding or a call that gives a
@@ -1765,8 +1763,7 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
   - Today is in the local time zone of the machine that draws the
     window (`userenv.Host.Zone`, read only by main). It fills an empty
     part when an arrow key changes it, and has a ring in the grid.
-  - `@checks` are read and bounded. The client evaluates them at step
-    16 of §8.4 in `docs/plans/base-catalog-and-themes.md`.
+  - `@checks` is evaluated as for every input (§7, "A check").
   - The keys are in §12.
 - **A `ColorPicker`** is a control for a colour. It is mosey's own, not
   in A2UI's basic catalog [D: Dan, B3 in
@@ -2027,8 +2024,9 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
   binds `/`, shows its text, and the user cannot edit it.
 - The variants are `shortText`, one line, `obscured`, one line for a
   secret (§5.6), `longText`, text of several lines, and `number`, one
-  line for a number [A2UI]. A2UI's `placeholder` and `@checks` are not
-  in catalog v1.
+  line for a number [A2UI]. A2UI's `placeholder` is not in catalog v1.
+  `@checks` takes the place of v0.8's `validationRegexp`, which A2UI
+  v1.0 does not have [A2UI v1.0 evolution guide].
 - **A `number` field** takes only the characters of a number: the
   digits, `-`, `+`, `.`, `e` and `E`. A typed text or a paste with
   another character is refused whole. Its value is a string, as A2UI's
@@ -2174,9 +2172,26 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
   a string [A2UI "Type conversion"]. Only `@index` fits where a number
   goes.
 - A check (`@checks`) is a condition, a binding or a call that gives a
-  boolean, and an optional message [A2UI `CheckRule`]. `CheckBox`,
-  `Slider`, `ChoicePicker` and `DateTimeInput` take checks. The client does not evaluate them yet (step 16 of §8.4 in
-  `docs/plans/base-catalog-and-themes.md`).
+  boolean, and an optional message [A2UI `CheckRule`]. `Button`,
+  `TextField`, `CheckBox`, `Slider`, `ChoicePicker` and `DateTimeInput`
+  take checks. The client evaluates them each time that the data
+  changes (`internal/gui/checks`), with A2UI's coercion rules [A2UI
+  "DynamicBoolean and CheckRule Coercion"]:
+  - A check fails when its condition gives `false`, or a validation
+    result whose `valid` is `false`. It also fails when its condition
+    fails to evaluate.
+  - The message of a failed check is the result's own message, else
+    the check's message, else "Validation failed". Its severity is the
+    result's, else `error`.
+  - An input with a failed check of severity `error` is invalid. Its
+    messages show under it, with the error edge (`color.error`,
+    `control.field.error-edge`). A screen reader gets the state
+    invalid-entry and the messages as the description. The driver tree
+    gives them as `checks`.
+  - A `Button` with a failed check of severity `error` is disabled. It
+    takes no press and shows no message [A2UI web_core's `Button`].
+  - A `Modal` opens only when its trigger is valid [A2UI's Flutter
+    renderer].
 - **No `Tree` component.** The two lists use `List`. If they look ugly,
   Dan reviews a `Tree` (Dan, 2026-12-11).
 - The catalog id is `"https://github.com/danielbodart/mosey/catalog/v1"`
@@ -2513,6 +2528,8 @@ variant `primary` uses the button's primary tokens. The map:
 | `Button` `primary` | fill `color.primary`, text `color.on-primary`, corner `radius.button` |
 | `Button` `default` and `primary` | the space round the label `control.padding.button.x` and `.y`; under the pointer, the fill goes `state.button.hover` toward white |
 | `Button` `borderless` | a row: no fill, text `color.on-surface`, least height `size.row`, corner `radius.row`, the space round the label `control.padding.row.x` and `.y`; selected, `color.focus` at `state.selected.alpha`; under the pointer, at `state.hover.alpha` |
+| `Button` with a failed check | the whole button at `state.disabled.alpha` |
+| an input with a failed check | each message under it as a `Text` `caption`, `spacing.gap` below the input: an error in `color.error`, a warning or an info in the caption's colour. An error gives the input the error edge: a `TextField` and a `DateTimeInput` the edge of a `number` field, any other input an edge of `control.field.error-edge` in `color.error` round it, with the corner `radius.button` |
 | `TextField` | edge `color.outline`, corner `radius.button`, the space round the text `control.padding.field.x` and `.y`; a `number` field whose text is no number has an edge of `control.field.error-edge` in `color.error`, inside the focus ring; a `longText` field is at least `control.field.long.lines` lines of the body text high, with tab stops every `control.field.tab-size` characters; while the field is selected, a caret in the body text's colour, `control.field.caret` times the line's height wide (at least a pixel), and its selected text on a fill of `control.field.selection`; the eye is a square of `typography.line-height` times the text size, with the icon `visibility` while the text is hidden and `visibilityOff` while it shows, in the caption's colour |
 | `Image` | a box of the variant: a square of `image.icon.size`, `image.avatar.size` (a circle), `image.small.size` or `image.medium.size` (`mediumFeature`); `largeFeature` the width of its place at the picture's aspect, at most `image.large.height` tall; `header` the width of its place and `image.header.height`. In a place with no bound on its width, as a horizontal `List`, the last two take the picture's width at their height. In a larger place the box stays, at the top left. `spacing.pad` round it |
 | `Icon` | a square of `icon.size`; a name from the set `icon.set`; the colour of a `Text` `body` there, so in a `Button` that button's text colour; `spacing.pad` round it |

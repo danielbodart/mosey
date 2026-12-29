@@ -377,6 +377,10 @@ A component has:
   `number` field, the text that the user typed, also when it is no
   number. `invalid` is `true` while that text is no number: the field
   has its error edge and does not write the text (ui.md §7).
+- `checks`: the failed checks of a component's `@checks`, in order,
+  each with its `message` and its `severity` (ui.md §7, "A check").
+  `invalid` is `true` when one of severity `error` failed, and a
+  `Button` then has `enabled` `false`.
 - `obscured`, `revealed` (its eye shows the text), `selected` (the
   keyboard selection is on it), `editing` (a field that the keys type
   into: a selected field outside a `List`, or a field in a `List`'s row
@@ -391,7 +395,9 @@ An obscured TextField has one child, its eye, with the id `FIELD.eye`.
 
 The tree has the data that AT-SPI needs: roles from `kind`, names
 from `accessibility`, states from `focus`, `selected`, `enabled`,
-`revealed`, `checked` and `invalid` (`invalid-entry`), and extents from `rect`. A `ChoicePicker` is a
+`revealed`, `checked` and `invalid` (`invalid-entry`), descriptions
+from `accessibility` and then the messages of `checks`, and extents
+from `rect`. A `ChoicePicker` is a
 list box, and each of its `choices` is a radio button, or a check box
 when the user can choose many, whose action is a click at its centre.
 A `Tabs` is a page tab list, and each of its `tabs` is a page tab,

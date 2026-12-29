@@ -1230,6 +1230,17 @@ func (p pane) component(seq uint64, n *uiview.Node) driver.Component {
 	if label != "" {
 		c.Accessibility = &driver.Accessibility{Label: label}
 	}
+	// The failed checks (ui.md §7): an input with one of severity error
+	// is invalid, and a Button with one is disabled.
+	for _, m := range n.Messages {
+		c.Checks = append(c.Checks, driver.Check{Message: m.Text, Severity: m.Severity})
+	}
+	if n.Invalid {
+		c.Invalid = true
+		if n.Type == "Button" {
+			c.Enabled = false
+		}
+	}
 	if kind := fileRowKind(n); kind != "" {
 		// A screen reader says what a row of a FileChooser is: its label
 		// is the owner's, which need not say it.

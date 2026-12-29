@@ -42,11 +42,18 @@ func (r *renderer) fileChooser(gtx layout.Context, seq uint64, n *uiview.Node) l
 	return r.flex(gtx, seq, layout.Vertical, "start", "stretch", n.Children)
 }
 
-// pressButton is a press of the Button n of the surface seq: a row of a
-// FileChooser chooses or goes into its entry (pressFile), and every
-// other Button sends its action (act). how says what pressed it, for
+// pressButton is a press of the Button n of the surface seq: a Button
+// whose checks fail takes none, a row of a FileChooser chooses or goes
+// into its entry (pressFile), and every other Button sends its action
+// (act). how says what pressed it, for
 // the log.
 func (w *window) pressButton(d *uiWidgets, seq uint64, n *uiview.Node, how string) {
+	if n.Invalid {
+		// A Button whose checks fail is disabled [A2UI web_core's
+		// Button]: a press does nothing, and the log says why.
+		uilogf("surface %s id=%d source=%s action=%s not sent: its checks fail", how, seq, n.ID, n.Action.Name)
+		return
+	}
 	if n.File == uiview.FileDir || n.File == uiview.FileEntry {
 		w.pressFile(d, seq, n, how)
 		return

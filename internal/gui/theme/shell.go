@@ -78,6 +78,9 @@ func shell(b tokens) {
 	// tint of its own; the half is D: Claude].
 	b.num("state.selected.alpha", 0.12)
 	b.num("state.hover.alpha", 0.06)
+	// A disabled Button draws at half strength [A2UI web_core's Button:
+	// opacity 0.5 while its checks fail].
+	b.num("state.disabled.alpha", 0.5)
 
 	// The space round a label, as multiples of spacing.pad [D: Claude,
 	// 2026-12-16, from the mockup: a row 12 px at the sides, a button

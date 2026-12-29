@@ -282,7 +282,13 @@ var Catalog = []ComponentDef{
 		{Name: "child", Index: 1, Kind: KChild, Critical: true, Doc: "The label."},
 		{Name: "action", Index: 2, Kind: KAction, Critical: true, Doc: docAction},
 		{Name: "variant", Index: 3, Kind: KEnum, Enum: []string{"default", "primary", "borderless"}, Doc: "The style."},
-		{Name: "weight", Index: 4, Kind: KNumber, Doc: docWeight}}},
+		{Name: "weight", Index: 4, Kind: KNumber, Doc: docWeight},
+		// A2UI's Checkable: a Button whose checks fail is disabled
+		// [A2UI catalogs/basic/v1/catalog.json, Button; web_core's
+		// Button] (step 16 of §8.4 of
+		// docs/plans/base-catalog-and-themes.md).
+		{Name: "@checks", Index: 5, Kind: KChecks, Doc: "Checks that must pass for the button to take a press: " +
+			"each a condition, a binding or a call that gives a boolean, and an optional message. A button whose checks fail is disabled."}}},
 	{Name: "List", Code: 5, Doc: "A list that scrolls.", Props: []PropDef{
 		{Name: "children", Index: 1, Kind: KChildren, Critical: true, Doc: docListChildren},
 		{Name: "weight", Index: 2, Kind: KNumber, Doc: docWeight},
@@ -309,7 +315,11 @@ var Catalog = []ComponentDef{
 				"send the field before a long value at its path, and take the long value away before the field. " +
 				"number: one line that takes only the characters of a number; the renderer writes the text, a string, " +
 				"only while it is a number, such as -12.5 or 1e3, or empty."},
-		{Name: "weight", Index: 4, Kind: KNumber, Doc: docWeight}}},
+		{Name: "weight", Index: 4, Kind: KNumber, Doc: docWeight},
+		// A2UI's Checkable, which replaces v0.8's validationRegexp
+		// [A2UI v1.0 evolution guide] (step 16 of §8.4 of
+		// docs/plans/base-catalog-and-themes.md).
+		{Name: "@checks", Index: 5, Kind: KChecks, Doc: docChecks}}},
 	// Image is A2UI's basic catalog's, with the code of §3.1 of
 	// docs/plans/base-catalog-and-themes.md. Its url is a data: URL only
 	// (B2). fit and variant start with A2UI's defaults, fill and
@@ -375,8 +385,8 @@ var Catalog = []ComponentDef{
 	// CheckBox is A2UI's basic catalog's [A2UI
 	// catalogs/basic/v1/catalog.json], with the code of §3.1 of
 	// docs/plans/base-catalog-and-themes.md. A2UI makes label and value
-	// required, so they are critical here. @checks is A2UI's Checkable;
-	// the client evaluates it with step 16 of §8.4 of the same plan.
+	// required, so they are critical here. @checks is A2UI's Checkable,
+	// which internal/gui/checks evaluates.
 	{Name: "CheckBox", Code: 15, Doc: "A box that the user checks or clears, with a label. " +
 		"As the user changes it, the renderer writes true or false to its own copy of the data model " +
 		"at the path that value binds (A2UI's two-way binding), as a TextField writes its text.", Props: []PropDef{
@@ -522,7 +532,8 @@ var Catalog = []ComponentDef{
 
 // docChecks is the description of an input's @checks [A2UI
 // common_types.json, Checkable].
-const docChecks = "Validation checks on the input: each a condition, a binding or a call that gives a boolean, and an optional message."
+const docChecks = "Validation checks on the input: each a condition, a binding or a call that gives a boolean, and an optional message. " +
+	"The message of each check that fails shows under the input."
 
 // justify is A2UI's main-axis arrangement of a Row and a Column [A2UI
 // catalogs/basic/v1/catalog.json]. An enum value travels by its index,

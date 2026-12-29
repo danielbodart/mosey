@@ -1006,3 +1006,35 @@ func TestAFileChooserIsAFileChooserWithItsRowsInside(t *testing.T) {
 		t.Error("the rows are not in a list inside the chooser")
 	}
 }
+
+// A field and a Button with failed checks (ui.md §7, "A check"): the
+// field is an invalid entry whose description is its messages, and the
+// Button is disabled, with its message too.
+func TestAComponentWithFailedChecksSaysSo(t *testing.T) {
+	w := sample()
+	w.Surfaces[0].Root.Children = append(w.Surfaces[0].Root.Children,
+		driver.Component{ID: "c", Node: 16, Kind: "TextField", Text: "Code", Invalid: true, Enabled: true, Rect: rect(10, 550, 200, 30),
+			Checks: []driver.Check{{Message: "Enter a code", Severity: "error"}, {Message: "Three capitals", Severity: "error"}}},
+		driver.Component{ID: "go", Node: 17, Kind: "Button", Text: "Send", Invalid: true, Rect: rect(10, 600, 80, 30),
+			Checks: []driver.Check{{Message: "Not yet", Severity: "error"}}})
+	m := New("moseygui", "1")
+	m.SetWindow(w)
+	states := func(p string) States {
+		ws := call(t, m, p, IfaceAccessible, "GetState").Body[0].([]uint32)
+		return States(uint64(ws[0]) | uint64(ws[1])<<32)
+	}
+	f := find(t, m, RoleEntry, "Code")
+	if st := states(f); !st.Has(StateInvalidEntry) {
+		t.Errorf("the field's states %v", st)
+	}
+	if d := get(t, m, f, IfaceAccessible, "Description"); d != "Enter a code; Three capitals" {
+		t.Errorf("the field's description %q", d)
+	}
+	b := find(t, m, RoleButton, "Send")
+	if st := states(b); st.Has(StateEnabled) || st.Has(StateSensitive) {
+		t.Errorf("the button's states %v", st)
+	}
+	if d := get(t, m, b, IfaceAccessible, "Description"); d != "Not yet" {
+		t.Errorf("the button's description %q", d)
+	}
+}

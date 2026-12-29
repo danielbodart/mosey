@@ -729,6 +729,24 @@ func (b *builder) component(parent *node, sc scope, c driver.Component) bool {
 		}
 		n.focus = &driver.Request{Op: driver.OpFocus, Window: sc.window}
 	}
+	// A component with a failed check (ui.md §7, "A check"): it is an
+	// invalid entry, as WAI-ARIA's Core AAM maps aria-invalid, and its
+	// messages are its description, after any that it has, as a screen
+	// reader reads aria-describedby. AT-SPI's error-message relation
+	// needs a node that holds the message, which the tree does not have.
+	if c.Invalid {
+		st = st.With(StateInvalidEntry)
+	}
+	if len(c.Checks) > 0 {
+		msgs := make([]string, 0, len(c.Checks)+1)
+		if n.desc != "" {
+			msgs = append(msgs, n.desc)
+		}
+		for _, m := range c.Checks {
+			msgs = append(msgs, clean(m.Message))
+		}
+		n.desc = strings.Join(msgs, "; ")
+	}
 	n.states = st
 	self := b.add(parent, key, n)
 	if c.Kind == "ChoicePicker" {

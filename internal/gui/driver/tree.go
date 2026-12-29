@@ -226,9 +226,15 @@ type Component struct {
 	// value as it is, and Invalid says that it is no "#rrggbb": its
 	// swatch has the error edge. Its Children are its parts: a Slider
 	// each for L, C and h, and the TextField of its hex, whose Invalid
-	// says that its text is no colour, which it does not write.
+	// says that its text is no colour, which it does not write. Invalid
+	// is also true for a component with a failed check of severity
+	// error (Checks).
 	Value   string `json:"value,omitempty"`
 	Invalid bool   `json:"invalid,omitempty"`
+	// Checks are the failed checks of the component's @checks, in the
+	// surface's order (ui.md §7, "A check"): what each says, as an
+	// input shows it under itself, and its severity.
+	Checks []Check `json:"checks,omitempty"`
 	// Caret is a TextField's caret, as a character offset into its
 	// Value, and Selection its selection, when it has one (B34). An
 	// obscured field has them too: they count its dots.
@@ -285,9 +291,9 @@ type Component struct {
 	// click on it (B35). A field selected on its row only is Selected
 	// and not Editing.
 	Editing bool `json:"editing,omitempty"`
-	// Enabled says that the component takes input. Catalog v1 has no
-	// disabled state, so every component is enabled now. The member is
-	// here for AT-SPI's "enabled" state, and for a later catalog.
+	// Enabled says that the component takes input. A Button with a
+	// failed check of severity error is disabled (ui.md §7); every
+	// other component is enabled. AT-SPI's "enabled" state follows it.
 	Enabled bool `json:"enabled"`
 	// Action is a Button's action name.
 	Action string `json:"action,omitempty"`
@@ -389,4 +395,12 @@ type Day struct {
 type Span struct {
 	Start int `json:"start"`
 	End   int `json:"end"`
+}
+
+// Check is one failed check of a component (Component.Checks): its
+// message and its severity, "error", "warning" or "info" [A2UI
+// ValidationResult].
+type Check struct {
+	Message  string `json:"message"`
+	Severity string `json:"severity"`
 }

@@ -223,6 +223,7 @@ func (r *renderer) dateTime(gtx layout.Context, seq uint64, n *uiview.Node) layo
 	st := th.Date()
 	dr, drafted := d.dateDraft(seq, n)
 	shown, invalid := uiview.DateShown(n, dr, drafted)
+	invalid = invalid || n.Invalid // a failed check has the error edge too
 	raw := !drafted && n.Value != "" && !datetime.Valid(n.Value)
 	// selected says that the field has the keys; onRow that it is
 	// selected on its List's row only, with the row's tint (B35).

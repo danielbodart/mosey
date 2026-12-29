@@ -124,6 +124,14 @@
     "Button": {
       "description": "A button with one child as its label.",
       "properties": {
+        "@checks": {
+          "description": "Checks that must pass for the button to take a press: each a condition, a binding or a call that gives a boolean, and an optional message. A button whose checks fail is disabled.",
+          "items": {
+            "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/CheckRule"
+          },
+          "maxItems": 8,
+          "type": "array"
+        },
         "action": {
           "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/Action",
           "description": "What a press does: an event to the surface's owner. Bind the subject's id into the context, for example {\"plan\": {\"@path\": \"id\"}}, so that a press on an old view still names the subject that the user saw. In a list, bind the row's value, never its position."
@@ -181,7 +189,7 @@
       "description": "A box that the user checks or clears, with a label. As the user changes it, the renderer writes true or false to its own copy of the data model at the path that value binds (A2UI's two-way binding), as a TextField writes its text.",
       "properties": {
         "@checks": {
-          "description": "Validation checks on the input: each a condition, a binding or a call that gives a boolean, and an optional message.",
+          "description": "Validation checks on the input: each a condition, a binding or a call that gives a boolean, and an optional message. The message of each check that fails shows under the input.",
           "items": {
             "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/CheckRule"
           },
@@ -215,7 +223,7 @@
       "description": "A component for choosing one or more options from a list. As the user chooses, the renderer writes the values of the chosen options to its own copy of the data model at the path that value binds (A2UI's two-way binding), as a TextField writes its text. It writes only values of its options, each once.",
       "properties": {
         "@checks": {
-          "description": "Validation checks on the input: each a condition, a binding or a call that gives a boolean, and an optional message.",
+          "description": "Validation checks on the input: each a condition, a binding or a call that gives a boolean, and an optional message. The message of each check that fails shows under the input.",
           "items": {
             "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/CheckRule"
           },
@@ -371,7 +379,7 @@
       "description": "An input for a date, a time, or both. As the user enters it, the renderer writes it to its own copy of the data model at the path that value binds (A2UI's two-way binding), as a TextField writes its text: YYYY-MM-DD for a date, HH:MM for a time, and YYYY-MM-DDTHH:MM for both. When the value before had seconds or a zone, such as 2026-10-12T10:00:00Z, the renderer keeps them as they are. It writes only a whole value from min to max, or an empty string when the user clears it.",
       "properties": {
         "@checks": {
-          "description": "Validation checks on the input: each a condition, a binding or a call that gives a boolean, and an optional message.",
+          "description": "Validation checks on the input: each a condition, a binding or a call that gives a boolean, and an optional message. The message of each check that fails shows under the input.",
           "items": {
             "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/CheckRule"
           },
@@ -872,7 +880,7 @@
       "description": "A control for a number within a range. As the user moves it, the renderer writes the number to its own copy of the data model at the path that value binds (A2UI's two-way binding), as a TextField writes its text. It writes only a number from min to max, on a step when steps is set.",
       "properties": {
         "@checks": {
-          "description": "Validation checks on the input: each a condition, a binding or a call that gives a boolean, and an optional message.",
+          "description": "Validation checks on the input: each a condition, a binding or a call that gives a boolean, and an optional message. The message of each check that fails shows under the input.",
           "items": {
             "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/CheckRule"
           },
@@ -1034,6 +1042,14 @@
     "TextField": {
       "description": "A field for text input. As the user types, the renderer writes the text to its own copy of the data model at the path that value binds (A2UI's two-way binding). A Button's action context binds that path to send the text; with sendDataModel, the data model carries it too. Enter in the field does nothing by itself: bind Enter in mosey_keys to submit.",
       "properties": {
+        "@checks": {
+          "description": "Validation checks on the input: each a condition, a binding or a call that gives a boolean, and an optional message. The message of each check that fails shows under the input.",
+          "items": {
+            "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/CheckRule"
+          },
+          "maxItems": 8,
+          "type": "array"
+        },
         "component": {
           "const": "TextField"
         },

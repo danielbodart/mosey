@@ -74,6 +74,9 @@ type Theme struct {
 	GlowSteps, GlowAlpha      float64
 	ButtonHover               float64
 	SelectedAlpha, HoverAlpha float64
+	// DisabledAlpha is the strength of a disabled Button: one whose
+	// checks fail (ui.md §7, internal/gui/checks).
+	DisabledAlpha float64
 	// The space round the label of a chip, a row, a Button and a
 	// TextField, as multiples of Pad, so that a file that changes
 	// spacing.pad changes them all.
@@ -377,6 +380,7 @@ var known = func() []knownToken {
 		num("state.button.hover", 0, 1, func(t *Theme) *float64 { return &t.ButtonHover }),
 		num("state.selected.alpha", 0, 1, func(t *Theme) *float64 { return &t.SelectedAlpha }),
 		num("state.hover.alpha", 0, 1, func(t *Theme) *float64 { return &t.HoverAlpha }),
+		num("state.disabled.alpha", 0, 1, func(t *Theme) *float64 { return &t.DisabledAlpha }),
 		dim("radius.card", func(t *Theme) *float64 { return &t.CardRadius }),
 		shape("card.shape", cardShapes, func(t *Theme) *string { return &t.CardShape }),
 		dim("divider.thickness", func(t *Theme) *float64 { return &t.DividerThickness }),

@@ -2077,6 +2077,49 @@ waitfor "the whole name selected" fieldis fc "$name" ${#name} '{"start":0,"end":
 drv screenshot "$out/moseygui-files-save.png" >/dev/null || fail "the driver gave no screenshot"
 fconfirm Save "[\"/srv/docs/new-$n.txt\"]"
 nochars
+# Checks (step 16 of docs/plans/base-catalog-and-themes.md, B9): a
+# TextField with a required and a regex check shows the message of each
+# check that fails, and the tree has them. The Send Button's check fails
+# too, so it is disabled and a press sends nothing. Once the text passes,
+# the checks go and the press arrives at the owner.
+# The chooser goes first, so that the checks surface has the place alone.
+printf '%s\n' '{"version":"1.0","deleteSurface":{"surfaceId":"files"}}' >&4
+waitfor "the files surface gone" grep -q "surface gone id=$fid$" "$log"
+printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"checks","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Column","children":["code","send"]},{"id":"code","component":"TextField","label":"Code","value":{"@path":"/code"},"@checks":[{"condition":{"@call":"required","args":{"value":{"@path":"/code"}}},"message":"Enter a code"},{"condition":{"@call":"regex","args":{"value":{"@path":"/code"},"pattern":"^[A-Z]{3}$"}},"message":"Three capitals"}]},{"id":"send","component":"Button","child":"sendl","action":{"event":{"name":"code","context":{"code":{"@path":"/code"}}}},"@checks":[{"condition":{"@call":"regex","args":{"value":{"@path":"/code"},"pattern":"^[A-Z]{3}$"}}}]},{"id":"sendl","component":"Text","text":"Send"}],"dataModel":{"code":""},"metadata":{"extensions":{"mosey_group":"tasks","mosey_label":"checks-'"$n"'"}}}}' >&4
+# The surface by its own label, as the rows surface.
+checksid() { sed -n 's/^frame id=\([0-9]*\) spoken=".* · checks-'"$n"'"$/\1/p' "$log" | tail -1; }
+checksshown() { [ -n "$(checksid)" ]; }
+waitfor "the checks surface" checksshown
+cid=$(checksid)
+ctree="$out/moseygui-checks-tree.json"
+# checksare ID MESSAGES: the failed checks of the component ID say
+# MESSAGES, a JSON list of strings.
+checksare() {
+  drv tree >"$ctree" && jq -e --arg id "$1" --argjson m "$2" \
+    '[.. | objects | select(.id? == $id and has("kind"))][0] | [(.checks // [])[].message] == $m' "$ctree" >/dev/null
+}
+sendis() { drv tree >"$ctree" && jq -e --argjson e "$1" '[.. | objects | select(.id? == "send" and .kind? == "Button")][0].enabled == $e' "$ctree" >/dev/null; }
+waitfor "the code field's two messages" checksare code '["Enter a code","Three capitals"]'
+jq -e '[.. | objects | select(.id? == "code" and .kind? == "TextField")][0].invalid == true' "$ctree" >/dev/null ||
+  fail "the code field is not invalid: $(jq -c '[.. | objects | select(.id? == "code")][0]' "$ctree")"
+sendis false || fail "the Send Button is not disabled"
+drv screenshot "$out/moseygui-checks.png" >/dev/null || fail "the driver gave no screenshot"
+drv press -surface "$cid" -id send >"$ctree.press" || fail "the driver did not press Send: $(cat "$ctree.press")"
+waitfor "the disabled Send's press dropped" grep -q "surface press id=$cid source=send action=code not sent: its checks fail$" "$log"
+if acted '"name":"code"'; then fail "a disabled Button sent its action"; fi
+drv focus -surface "$cid" >/dev/null || fail "the driver did not focus the checks surface"
+waitfor "the selection in the code field" grep -q "surface select id=$cid source=code row=0 item=0$" "$log"
+drv type "ab" >/dev/null || fail "the driver did not type"
+waitfor "the code field's regex message alone" checksare code '["Three capitals"]'
+drv key Backspace Backspace >/dev/null || fail "the driver did not press Backspace"
+drv type "ABC" >/dev/null || fail "the driver did not type"
+waitfor "the code field with no failed check" checksare code '[]'
+waitfor "the Send Button enabled" sendis true
+drv press -surface "$cid" -id send >"$ctree.press" || fail "the driver did not press Send: $(cat "$ctree.press")"
+waitfor "the code's action" acted '"name":"code"'
+grep -F '"name":"code"' "$owner.out" | grep -qF '"code":"ABC"' ||
+  fail "the code's action line: $(grep -F '"name":"code"' "$owner.out")"
+nochars
 drv focus >/dev/null || fail "the driver did not focus the terminal"
 exec 4>&-
 waitfor "the owner's end" test -f "$owner.done"
@@ -2802,4 +2845,4 @@ rm -f "$XDG_CONFIG_HOME/mosey/theme.json"
 waitfor "the built-in theme after the file went" grep -q 'theme primary=#5fe3b8$' "$log"
 finish
 
-echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, focus reports, OSC 52, bell, title bar, window buttons, program status, the urgency hint, cursor blink, cursor shapes, new window, hand-up, the typed bar of path A and B, new window through a jump host, -J, surfaces in combined and separate mode, the hosts list of -list, the copy question, the passphrase question, the align of own surfaces, fields in a List's rows, a FileChooser, MoseyForwardUI refuse and allow, the layout and theme files' watch); screenshots in $out"
+echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, focus reports, OSC 52, bell, title bar, window buttons, program status, the urgency hint, cursor blink, cursor shapes, new window, hand-up, the typed bar of path A and B, new window through a jump host, -J, surfaces in combined and separate mode, the hosts list of -list, the copy question, the passphrase question, the align of own surfaces, fields in a List's rows, a FileChooser, checks, MoseyForwardUI refuse and allow, the layout and theme files' watch); screenshots in $out"
