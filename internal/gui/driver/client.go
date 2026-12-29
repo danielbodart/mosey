@@ -415,8 +415,19 @@ func (c *command) run(conn net.Conn, stdout, stderr io.Writer) error {
 		}
 		fmt.Fprintf(stdout, "%s\n", b.Bytes())
 	case OpScreen:
+		// One write for the whole screen. A reader that stops at its
+		// first match, such as grep -q, closes the pipe: with one write
+		// for each row, the next write then got SIGPIPE, and the
+		// command failed under set -o pipefail with the row shown
+		// (status 141, gui-smoke.sh's "the driver's screen does not
+		// show driver-N" under load).
+		var b strings.Builder
 		for _, row := range a.Rows {
-			fmt.Fprintln(stdout, row)
+			b.WriteString(row)
+			b.WriteByte('\n')
+		}
+		if _, err := io.WriteString(stdout, b.String()); err != nil {
+			return err
 		}
 	case OpWait:
 		if a.Line != nil {
