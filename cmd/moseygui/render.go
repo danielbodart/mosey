@@ -99,7 +99,8 @@ type placedAt struct {
 	// ends is, for a Slider, how far in from each side of rect its
 	// thumb's centre stops: the driver's click finds the value there.
 	ends int
-	// item is, for an option of a ChoicePicker (placedChoice), its index.
+	// item is, for an option of a ChoicePicker (placedChoice), its index,
+	// and for a title of a Tabs (placedTab), its tab's.
 	item int
 }
 
@@ -114,6 +115,8 @@ const (
 	placedSlider
 	placedChoice
 	placedPicker
+	placedTab
+	placedTabs
 	placedList
 	placedSurface
 	placedTerminal
@@ -166,6 +169,8 @@ func (r *renderer) kind(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 		return r.list(gtx, seq, n)
 	case "Card":
 		return r.card(gtx, seq, n)
+	case "Tabs":
+		return r.tabsNode(gtx, seq, n)
 	case "Divider":
 		return r.divider(gtx, n.Axis)
 	case "Icon":

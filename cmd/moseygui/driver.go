@@ -621,7 +621,7 @@ type hits struct {
 // window.
 func (p pane) hitAt(x, y float64) hits {
 	var h hits
-	rank := map[placedKind]int{placedEye: 3, placedButton: 2, placedCheck: 2, placedSlider: 2, placedChoice: 2, placedField: 1}
+	rank := map[placedKind]int{placedEye: 3, placedButton: 2, placedCheck: 2, placedSlider: 2, placedChoice: 2, placedTab: 2, placedField: 1}
 	for i := range p.d.lastPlaced {
 		at := &p.d.lastPlaced[i]
 		r := rectOf(at.rect.Add(image.Pt(0, p.top)))
@@ -648,7 +648,7 @@ func (p pane) hitAt(x, y float64) hits {
 // it goes where a press there goes (renderer.surface): an eye shows or
 // hides its field's text, a Button presses, a CheckBox toggles, a
 // Slider takes the value at the point, an option of a ChoicePicker is
-// chosen, a TextField or a picker's filter takes the selection, and a
+// chosen, a title of a Tabs makes its tab active, a TextField or a picker's filter takes the selection, and a
 // press on no Button, CheckBox, Slider or option
 // gives the surface the focus. Only
 // the left button presses a component, as Gio's Clickable takes only
@@ -690,6 +690,9 @@ func (p pane) click(x, y float64, button string) (bool, *placedAt, error) {
 				hit = true
 			case placedChoice:
 				p.d.choose(seq, n, h.top.item)
+				hit = true
+			case placedTab:
+				p.d.setTab(seq, n, h.top.item)
 				hit = true
 			case placedField:
 				p.d.selectField(seq, n)
@@ -1009,6 +1012,11 @@ func (p pane) component(seq uint64, n *uiview.Node) driver.Component {
 		for i, o := range n.Options {
 			c.Choices = append(c.Choices, driver.Choice{Label: o.Label, Value: o.Value, Chosen: o.Chosen, Rect: p.choiceRect(k, i)})
 		}
+	case "Tabs":
+		active := p.d.activeTab(seq, n)
+		for i, t := range n.Titles {
+			c.Tabs = append(c.Tabs, driver.Tab{Title: t, Active: i == active, Rect: p.itemRect(k, placedTab, i)})
+		}
 	case "TextField":
 		c.Text, label = n.Text, n.Text
 		c.Value = n.Value
@@ -1051,6 +1059,8 @@ func placedKindOf(n *uiview.Node) placedKind {
 		return placedSlider
 	case "ChoicePicker":
 		return placedPicker
+	case "Tabs":
+		return placedTabs
 	case "List":
 		return placedList
 	case "Terminal":
@@ -1064,8 +1074,14 @@ func placedKindOf(n *uiview.Node) placedKind {
 // choiceRect is where the last frame drew the option i of the
 // ChoicePicker k, or nil.
 func (p pane) choiceRect(k nodeKey, i int) *driver.Rect {
+	return p.itemRect(k, placedChoice, i)
+}
+
+// itemRect is where the last frame drew the item i of the node k as
+// kind, an option of a ChoicePicker or a title of a Tabs, or nil.
+func (p pane) itemRect(k nodeKey, kind placedKind, i int) *driver.Rect {
 	for _, at := range p.d.lastPlaced {
-		if at.kind == placedChoice && at.key == k && at.item == i {
+		if at.kind == kind && at.key == k && at.item == i {
 			r := rectOf(at.rect.Add(image.Pt(0, p.top)))
 			return &r
 		}

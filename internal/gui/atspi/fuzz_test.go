@@ -92,7 +92,7 @@ func FuzzCall(f *testing.F) {
 // every other string, so the model must never give it.
 const marker = "☃"
 
-var fuzzKinds = []string{"Column", "Row", "Text", "Button", "TextField", "List", "Eye", "CheckBox", "Unknown"}
+var fuzzKinds = []string{"Column", "Row", "Text", "Button", "TextField", "List", "Eye", "CheckBox", "Tabs", "Unknown"}
 
 // fuzzTree is a window whose surface's tree is made from shape: each
 // byte adds a component of some kind, in the last one or beside it, with
@@ -115,6 +115,16 @@ func fuzzTree(shape []byte, title, text, value string, focus bool) driver.Window
 		}
 		if b&8 != 0 {
 			c.Accessibility = &driver.Accessibility{Label: text, Description: title, Hidden: b&16 != 0, Live: "polite"}
+		}
+		if c.Kind == "Tabs" {
+			// Fewer, as many or more tabs than the children that come.
+			for j := range int(b>>4) % 4 {
+				tab := driver.Tab{Title: text, Active: j == int(b)%3}
+				if b&32 != 0 {
+					tab.Rect = rect(j, i, 10, 10)
+				}
+				c.Tabs = append(c.Tabs, tab)
+			}
 		}
 		if c.Kind == "TextField" {
 			c.Value = marker + value
@@ -149,6 +159,8 @@ func fuzzTree(shape []byte, title, text, value string, focus bool) driver.Window
 func FuzzTree(f *testing.F) {
 	f.Add([]byte{4, 0x44, 2, 6, 0x84, 3}, []byte{6, 2}, "title", "text", "secret", true)
 	f.Add([]byte{0x46, 0x46, 0x4c, 4}, []byte{}, "t\xff", "a\x00b", "", false)
+	// A Tabs of two tabs, with a TextField and a Text in it.
+	f.Add([]byte{0x68, 0x04, 0x02}, []byte{0x68, 0x84}, "title", "tab", "secret", true)
 	f.Fuzz(func(t *testing.T, shape1, shape2 []byte, title, text, value string, focus bool) {
 		m := New("moseygui", "1")
 		m.SetBus(":1.5")

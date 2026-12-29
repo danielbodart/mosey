@@ -131,8 +131,14 @@ type uiWidgets struct {
 	// choiceScrolls is the scroll of each ChoicePicker's options
 	// (controls.go).
 	choiceScrolls map[nodeKey]*choiceScroll
-	revealed      map[nodeKey]bool
-	eyes          map[nodeKey]*widget.Clickable
+	// tabs is the active tab of each Tabs that the user changed, and
+	// tabClicks the widget state of each of its titles (tabs.go). The
+	// active tab is the renderer's own state: it goes to no one (§4.1 of
+	// docs/plans/base-catalog-and-themes.md).
+	tabs      map[nodeKey]int
+	tabClicks map[choiceKey]*widget.Clickable
+	revealed  map[nodeKey]bool
+	eyes      map[nodeKey]*widget.Clickable
 	// tags is each surface's press tag: the surface takes the presses in
 	// all of its area, for the focus (render.go).
 	// tagged marks those this frame drew.
@@ -188,6 +194,8 @@ func newUIWidgets() uiWidgets {
 		filters:       map[nodeKey]string{},
 		choiceClicks:  map[choiceKey]*widget.Clickable{},
 		choiceScrolls: map[nodeKey]*choiceScroll{},
+		tabs:          map[nodeKey]int{},
+		tabClicks:     map[choiceKey]*widget.Clickable{},
 		trackWidth:    map[nodeKey]int{},
 		lists:         map[nodeKey]*widget.List{},
 		edits:         map[uint64]*surfaceEdits{},
@@ -354,6 +362,12 @@ func (d *uiWidgets) endFrame(gtx layout.Context, placed []placedAt, window strin
 	for k := range d.choiceClicks {
 		if !d.used[k.node] {
 			delete(d.choiceClicks, k)
+		}
+	}
+	dropUnused(d.tabs, d.used)
+	for k := range d.tabClicks {
+		if !d.used[k.node] {
+			delete(d.tabClicks, k)
 		}
 	}
 	dropUnused(d.lists, d.used)

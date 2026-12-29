@@ -787,8 +787,7 @@ the prop's `len` exactly:
 - `CheckBox`, `Slider` and `ChoicePicker` take checks (`KChecks`).
   `Slider` takes literal numbers (`KLitNumber`). `ChoicePicker` takes a
   literal boolean (`KLitBool`), a string list (`KStringList`) and
-  options (`KOptions`). `KTabs` comes with its component in
-  `docs/plans/base-catalog-and-themes.md` §3.1.
+  options (`KOptions`). `Tabs` takes tabs (`KTabs`).
 - A literal number that the catalog marks whole (`Slider`'s `steps`) is
   a whole number of at least 1 [A2UI: `"type": "integer", "minimum":
   1`]. On the wire, another number is malformed.
@@ -1493,6 +1492,7 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
 | 9 | `Image` | **url** (a `data:` URL only), description, fit (`fill`, `contain`, `cover`, `none`, `scaleDown`), variant (`mediumFeature`, `icon`, `avatar`, `smallFeature`, `largeFeature`, `header`), weight | remote programs |
 | 10 | `Icon` | **name** (a name, `{"svgPath": ...}` or a binding), weight | remote programs |
 | 11 | `Card` | **child**, weight | remote programs |
+| 12 | `Tabs` | **tabs** (each a title and a child's id, 1 to `MaxTabs`), weight | remote programs |
 | 14 | `Divider` | axis (`horizontal`, `vertical`), weight | remote programs |
 | 15 | `CheckBox` | **label**, **value**, `@checks`, weight | remote programs |
 | 16 | `ChoicePicker` | **options** (each a label and a string value, at most `MaxOptions`), **value** (a list of strings), label, variant (`mutuallyExclusive`, `multipleSelection`), displayStyle (`checkbox`, `chips`), filterable (a literal boolean), `@checks`, weight | remote programs |
@@ -1562,6 +1562,22 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
   an edge (`card.shape`, §7.2). A `Divider` draws a line across its
   place: a `horizontal` one is as wide as its place, a `vertical` one as
   high. It takes no input. Neither is a stop (§12).
+- **A `Tabs`** is a set of tabs, each a title and a child [A2UI basic
+  catalog, `Tabs`; B7 in `docs/plans/base-catalog-and-themes.md`: a
+  normal content component]. A2UI makes `tabs` required, so it is
+  critical here. A title is a string, a binding or a call (A2UI's
+  `DynamicString`). The child of each tab is a child of the `Tabs` in
+  the strict tree (§5.3).
+  - moseygui draws a strip of the titles, then the child of the active
+    tab only [A2UI's guide: "render _only_ the `child` component that
+    corresponds to that index"]. Which tab is active is the renderer's
+    own state, by the node's key: it goes to no one, and the first tab
+    is active at the start [A2UI's guide: "Maintain a local
+    `selectedIndex` state (defaulting to 0)"]. A tab whose content does
+    not show gives no stop (§12).
+  - A click on a title makes its tab active, and keeps the focus where
+    it was, as on a `Button`. The strip is a stop; its keys are in §12.
+  - The strip wraps at its width, so that each title shows.
 - **A `CheckBox`** is a box that the user checks or clears, with its
   label [A2UI basic catalog, `CheckBox`]. A2UI makes `label` and `value`
   required, so they are critical here. `value` is a boolean, a binding or
@@ -2134,6 +2150,7 @@ variant `primary` uses the button's primary tokens. The map:
 | `Divider` | a line of `divider.thickness` in `color.outline-variant`, as long as its place; `spacing.pad` round it |
 | `CheckBox` | `control.checkbox.shape` `box`: a square of `control.checkbox.size` with the corner `radius.checkbox`; checked, a fill of `color.primary` with the icon `check` of `icon.set` in `color.on-primary`; clear, an edge of `control.checkbox.edge` in `color.on-surface-variant` and no fill. `switch`: a track of `control.switch.width` by `control.switch.height` with round ends and a round thumb `control.switch.inset` inside it; checked, `color.primary` with the thumb `color.on-primary` at the end; clear, `color.secondary-container` in an edge of `border.edge` in `color.outline`, with the thumb `color.on-surface-variant` at the start. The label is a `Text` `body`, `control.checkbox.gap` after the control. Selected, a ring of `border.focus` in `color.focus` round the control. `spacing.pad` round it |
 | `ChoicePicker` | the width of its place; the label a `Text` `body`; `choice.gap` between its parts and between its options. The filter field as a `TextField`, with the icon `search`. `choice.list.shape` `marks`: each option a mark and its label as a `CheckBox`'s; for `multipleSelection` the `CheckBox`'s box, whatever `control.checkbox.shape` is; for `mutuallyExclusive` a circle of `control.checkbox.size` with an edge of `control.checkbox.edge`, in `color.primary` with a dot of `choice.radio.dot` in `color.primary` when chosen, in `color.on-surface-variant` when not. `choice.chips.shape` `outlined`: each option a chip of `choice.chip.height` with `choice.chip.padding` at its sides and the corner `radius.choice-chip`; chosen, a fill of `color.secondary-container` with the icon `check` and the text in `color.on-secondary-container`; not chosen, an edge of `border.edge` in `color.outline` and the text in `color.on-surface-variant`. Selected, a ring of `border.focus` in `color.focus` round the option that the keys act on, or round the filter field while the keys type into it. `spacing.pad` round it |
+| `Tabs` | the width of its place; a strip of the titles from the left, in rows of `tabs.height` that wrap at the width, each title a `Text` `body` with `tabs.padding` at its sides; `tabs.gap` below it, the active tab's child. `tabs.shape` `underline`: a line of `border.edge` in `color.outline-variant` along the strip's bottom, the active title in `color.primary` over a line of `tabs.indicator` in `color.primary`; `pill`: the active title in `color.on-secondary-container` on a fill of `color.secondary-container` with the corner `radius.tabs`; `segmented`: an edge of `border.edge` in `color.outline` round each row, with the corner `radius.tabs` and a line between two titles, the active one as a pill's. Other titles in `color.on-surface-variant`. Selected, a ring of `border.focus` in `color.focus` inside the active title. `spacing.pad` round the strip |
 | `Slider` | the width of its place; the label a `Text` `body`, with the value as a `Text` `caption` at the end of its line, at least `control.slider.gap` after the label; under it a track of `control.slider.track` with round ends, `color.primary` up to the thumb and `color.secondary-container` after it; a round thumb of `control.slider.thumb` in `color.primary`, whose centre stays half its width inside the ends. Selected, a ring of `border.focus` in `color.focus` round the thumb. `spacing.pad` round it |
 | a surface's panel | `color.surface-container` over `color.surface` |
 | a surface without the focus | an edge of `border.edge` in `color.outline-variant` |
@@ -2900,10 +2917,13 @@ the `description` of `Button.action` and `List.children` in
   - **The parts** of a surface are each `List` with its Buttons,
     `CheckBox`es, `Slider`s and `ChoicePicker`s, each Button,
     `CheckBox`, `Slider` and `ChoicePicker` outside a `List`, and each
-    `TextField`, in the order that they draw [D: Claude]. A Button in a
+    `TextField`, in the order that they draw [D: Claude]. The strip of
+    a `Tabs` is a part, before the parts of its active tab; a tab that
+    is not active gives none. A Button in a
     Button's label is not a part. A `CheckBox`, a `Slider` or a
     `ChoicePicker` in a `List` is a row of it, so that a list of them
-    moves with the arrows [D: Claude, 2026-12-28].
+    moves with the arrows [D: Claude, 2026-12-28]. So is the strip of a
+    `Tabs`, and the rows of its active tab follow it.
   - **The keys.** ArrowUp and ArrowDown move the selection in a `List`.
     In a horizontal `List`, ArrowLeft and ArrowRight move it.
     Home and End go to its ends. PageUp and PageDown move it by the
@@ -2922,7 +2942,11 @@ the `description` of `Button.action` and `List.children` in
     that shows, and ArrowUp at the first option goes back. Text or
     Backspace typed on an option puts the selection back in the filter
     and edits it [APG: "returns the focus to the combobox ... and types
-    the character"]. In a
+    the character"]. On the selected strip of a `Tabs`, ArrowLeft and
+    ArrowRight make the previous or the next tab active, round at the
+    ends, and Home and End the first or the last: the focus and the
+    active tab move together [WAI-ARIA APG, Tabs pattern, with
+    automatic activation; D: Claude, 2026-12-28]. In a
     `TextField`, Space is a character, and Enter goes on to
     `mosey_keys`. Tab and Shift+Tab go to the first row of the next or
     the previous part, and round again [D: Claude]. A click on a
@@ -2940,13 +2964,14 @@ the `description` of `Button.action` and `List.children` in
     `ToWidget`).
   - **The key tables.** `view.Select` keeps one key table for each
     kind of stop: `Button`, `TextField`, `CheckBox`, `Slider`,
-    `ChoicePicker` and the rows of a `List`. A `ChoicePicker`'s filter
-    is the renderer's state that `view.Parts` reads. A key
+    `ChoicePicker`, `Tabs` and the rows of a `List`. A `ChoicePicker`'s filter
+    and a `Tabs`'s active tab are the renderer's state that `view.Parts`
+    reads. A key
     goes to the table of the selected node first, then to the `List`'s.
     The real keys and the driver's keys take the same path. `view.Parts`
     takes the renderer's own state of a surface (`view.UIState`), so a
-    node that does not show gives no stop. In catalog v1 every node
-    shows (`view.AllShown`).
+    node that does not show gives no stop: the content of a tab that
+    is not active, or an option that the filter hides.
   - **The marks.** While the surface has the focus, a selected row
     takes the tint of `color.focus`, and a row under the pointer or
     pressed takes a lighter tint of its own (`theme.HoverTint`). A
@@ -3266,7 +3291,8 @@ proto's memory for the UI is bounded by these [derived]:
   of pictures added; all rows measured again on 2026-12-28 after
   `CheckBox`, with no change, and the row of `CheckBox`es added; all
   rows measured again on 2026-12-28 after `ChoicePicker`, with no
-  change, and its row added]:
+  change, and its row added; all rows measured again on 2026-12-28
+  after `Tabs`, with no change, and its row added]:
 
   | surface (a create record body of at most `MaxSurface`) | F |
   |---|---|
@@ -3274,6 +3300,7 @@ proto's memory for the UI is bounded by these [derived]:
   | 512 `Text` components | 19.8 |
   | 512 `CheckBox`es, each bound to a path of its own (14,011 B) [M: 2026-12-28] | 22.6 |
   | a `ChoicePicker` of `MaxOptions` options, all chosen in a list in the data model (4,067 B) [M: 2026-12-28] | 14.5 |
+| a `Tabs` of `MaxTabs` tabs, each with a `Text` child (896 B) [M: 2026-12-28] | 19.2 |
   | two `longText` fields, one value of `MaxLongText` and one of the rest | 1.2 |
   | `MaxImages` pictures of `MaxSurfaceImageBytes`, and five strings (a body of 81,920 B with the pictures) [M: 2026-12-28] | 1.0 |
   | objects of one null member, in arrays | 35.5 |

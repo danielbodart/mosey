@@ -829,6 +829,11 @@ func fuzzSeeds(f *testing.F) {
 		picker("a", `"label":"Colour","options":[{"label":"Red","value":"r"},{"label":{"@path":"/l"},"value":"g"}],`+
 			`"value":{"@path":"/c"},"variant":"multipleSelection","displayStyle":"chips","filterable":true,"@checks":[{"condition":{"@path":"/ok"}}]`),
 		picker("b", `"options":[{"label":"x","value":"x"}],"value":["x"]`)))).Diff(NewSurfaces()))
+	// Tabs: literal, bound and called titles (stage 3 step 9).
+	f.Add(surfacesOf(f, surfaceOf(f, 1, dataLine(`{"t":"Sound"}`,
+		tabsOf("root", `"tabs":[{"title":"General","child":"a"},{"title":{"@path":"/t"},"child":"b"},`+
+			`{"title":{"@call":"formatString","args":{"value":"x"}},"child":"c"}],"weight":1`),
+		text("a"), column("b", "d"), text("c"), text("d")))).Diff(NewSurfaces()))
 	// Each form of an Icon's name (stage 3 step 4).
 	f.Add(surfacesOf(f, surfaceOf(f, 1, dataLine(`{"i":"star","p":"M0 0h24v24z"}`, column("root", "a", "b", "c", "d"),
 		icon("a", `"warning"`), icon("b", `{"@path":"/i"}`), icon("c", `{"svgPath":"M12 2a10 10 0 1 0 .001 0z"}`),

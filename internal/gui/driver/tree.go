@@ -190,7 +190,7 @@ type Component struct {
 	Node uint64 `json:"node"`
 	// Kind is the component's type in catalog v1 (Text, Button,
 	// TextField, Row, Column, List, Image, Icon, Card, Divider,
-	// CheckBox, Slider, ChoicePicker), or WindowButton.
+	// CheckBox, Slider, ChoicePicker, Tabs), or WindowButton.
 	Kind    string `json:"kind"`
 	Variant string `json:"variant,omitempty"`
 	// Axis is a Divider's axis or a List's direction: "horizontal" or
@@ -231,6 +231,11 @@ type Component struct {
 	Choices []Choice `json:"choices,omitempty"`
 	Filter  string   `json:"filter,omitempty"`
 	Style   string   `json:"style,omitempty"`
+	// Tabs are a Tabs's tabs, each with its title, whether it is the
+	// active one, and its rect when it showed. Its Children are the
+	// child of each tab, in the same order: only the active one's shows.
+	// Other kinds have none.
+	Tabs []Tab `json:"tabs,omitempty"`
 	// Obscured says that the TextField hides its text, and Revealed that
 	// its eye shows it now.
 	Obscured bool `json:"obscured,omitempty"`
@@ -297,5 +302,13 @@ type Choice struct {
 	Label  string `json:"label"`
 	Value  string `json:"value"`
 	Chosen bool   `json:"chosen"`
+	Rect   *Rect  `json:"rect,omitempty"`
+}
+
+// Tab is one tab of a Tabs: its title, whether it is the active one,
+// and where the last frame drew its title in the strip.
+type Tab struct {
+	Title  string `json:"title"`
+	Active bool   `json:"active"`
 	Rect   *Rect  `json:"rect,omitempty"`
 }

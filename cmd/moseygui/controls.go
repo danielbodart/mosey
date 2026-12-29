@@ -359,19 +359,24 @@ func (d *uiWidgets) choiceClick(k choiceKey) *widget.Clickable {
 }
 
 // shownIn is the renderer's own state of the surface seq for view.Parts:
-// each ChoicePicker shows the options that its filter keeps.
+// each ChoicePicker shows the options that its filter keeps, and each
+// Tabs its active tab.
 type shownIn struct {
 	d   *uiWidgets
 	seq uint64
 }
 
-// Shows says whether the option i of a ChoicePicker shows; every child
-// of any other node shows.
+// Shows says whether the option i of a ChoicePicker shows, and whether
+// the child i of a Tabs is its active tab's; every child of any other
+// node shows.
 func (s shownIn) Shows(n *uiview.Node, i int) bool {
-	if n.Type != "ChoicePicker" {
-		return true
+	switch n.Type {
+	case "ChoicePicker":
+		return uiview.FilterShows(n, i, s.d.filters[nodeKey{s.seq, n.Key}])
+	case "Tabs":
+		return i == s.d.activeTab(s.seq, n)
 	}
-	return uiview.FilterShows(n, i, s.d.filters[nodeKey{s.seq, n.Key}])
+	return true
 }
 
 // choicePicker draws a ChoicePicker: its label, its filter field when it

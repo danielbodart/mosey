@@ -496,7 +496,7 @@ var roles = map[string]Role{
 // (driver.Component's Rect).
 func takesRect(kind string) bool {
 	switch kind {
-	case "Button", "TextField", "Eye", "List", "WindowButton", "CheckBox", "Slider", "ChoicePicker":
+	case "Button", "TextField", "Eye", "List", "WindowButton", "CheckBox", "Slider", "ChoicePicker", "Tabs":
 		return true
 	}
 	return false
@@ -578,6 +578,10 @@ func (b *builder) component(parent *node, sc scope, c driver.Component) bool {
 		// AT-SPI's Value interface, which this bridge does not have yet
 		// (stage 3 step 7 of docs/plans/base-catalog-and-themes.md).
 		st = st.With(StateFocusable)
+	case "Tabs":
+		// A page tab list whose page tabs hold the tabs' content (tabs).
+		st = st.With(StateFocusable)
+		children = false
 	case "ChoicePicker":
 		// A list box whose options are its children (choices).
 		st = st.With(StateFocusable)
@@ -638,6 +642,9 @@ func (b *builder) component(parent *node, sc scope, c driver.Component) bool {
 	if c.Kind == "ChoicePicker" {
 		b.choices(self, sc, key, c)
 	}
+	if c.Kind == "Tabs" {
+		return b.tabs(self, sc, key, c)
+	}
 	if !children {
 		return false
 	}
@@ -678,6 +685,45 @@ func (b *builder) choices(self *node, sc scope, key string, c driver.Component) 
 		n.states = st
 		b.add(self, key+"/c/"+strconv.Itoa(i), n)
 	}
+}
+
+// tabs adds the tabs of the Tabs c under its object: a page tab each,
+// named by its title, selectable, and selected when it is the active
+// one, with the content of its tab inside it, as a desktop's notebook
+// gives its pages. A tab's title shows only where the last frame drew
+// it, and the content of a tab that is not active does not show. Its
+// action is a click at the title's centre, as the user's click makes the
+// tab active. It says whether a tab holds the terminal.
+func (b *builder) tabs(self *node, sc scope, key string, c driver.Component) bool {
+	terminal := false
+	for i, t := range c.Tabs {
+		n := &node{role: RolePageTab, name: clean(t.Title), layer: LayerWidget}
+		st := States(0).With(StateVisible, StateSelectable)
+		if c.Enabled {
+			st = st.With(StateEnabled, StateSensitive)
+		}
+		if t.Active {
+			st = st.With(StateSelected)
+		}
+		if t.Rect != nil {
+			n.rect, n.hasRect = *t.Rect, true
+			if sc.showing {
+				st = st.With(StateShowing)
+			}
+			r := *t.Rect
+			n.act = &action{name: "click", desc: "Show the tab", req: driver.Request{Op: driver.OpClick, Window: sc.window,
+				X: float64(r.X) + float64(r.W)/2, Y: float64(r.Y) + float64(r.H)/2, Button: driver.Left}}
+		}
+		n.states = st
+		tk := key + "/t/" + strconv.Itoa(i)
+		tab := b.add(self, tk, n)
+		if i < len(c.Children) {
+			in := sc
+			in.showing = sc.showing && t.Active
+			terminal = b.component(tab, in, c.Children[i]) || terminal
+		}
+	}
+	return terminal
 }
 
 // extents fills the extents of each object that the tree gave none: the

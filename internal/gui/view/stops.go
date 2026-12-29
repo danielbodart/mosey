@@ -31,6 +31,9 @@ type Row struct {
 	// Items are, for a ChoicePicker, the indexes of its options that
 	// show (UIState.Shows: its filter), in order.
 	Items []int
+	// Active is, for a Tabs, its active tab: the first of its children
+	// that shows (UIState.Shows), or -1.
+	Active int
 }
 
 // UIState is the renderer's own state of a surface that changes which of
@@ -39,12 +42,14 @@ type Row struct {
 // node that does not show, so the keys never reach a hidden one.
 type UIState interface {
 	// Shows says whether the child i of n shows, or for a ChoicePicker
-	// whether its option i shows (FilterShows with its filter).
+	// whether its option i shows (FilterShows with its filter). Of a
+	// Tabs, only the child of its active tab shows.
 	Shows(n *Node, i int) bool
 }
 
-// AllShown is the UIState of a surface whose nodes all show: catalog v1
-// has no component that hides a child.
+// AllShown is the UIState of a surface whose nodes all show. In a Tabs,
+// the first child that shows is the active tab, so AllShown makes the
+// first tab active.
 type AllShown struct{}
 
 // Shows is always true.
@@ -59,6 +64,11 @@ func Parts(root *Node, ui UIState) []Part {
 	var walk func(n *Node)
 	walk = func(n *Node) {
 		switch n.Type {
+		case "Tabs":
+			// The strip of a Tabs is a stop, before the content of its
+			// active tab, which gives its own stops (§4.2 of
+			// plans/base-catalog-and-themes.md).
+			parts = append(parts, Part{Rows: []Row{row(n, 0, ui)}})
 		case "Button", "TextField", "CheckBox", "Slider", "ChoicePicker":
 			// A TextField is a stop of its own, as a Button outside a
 			// List: the keys type into it when it is selected (ui.md
@@ -94,7 +104,15 @@ func Parts(root *Node, ui UIState) []Part {
 // row is the row of the stop n, in the List's child i, with the options
 // that show in ui when n is a ChoicePicker.
 func row(n *Node, i int, ui UIState) Row {
-	r := Row{Node: n, Child: i}
+	r := Row{Node: n, Child: i, Active: -1}
+	if n.Type == "Tabs" {
+		for j := range n.Children {
+			if ui.Shows(n, j) {
+				r.Active = j
+				break
+			}
+		}
+	}
 	if n.Type == "ChoicePicker" {
 		for j := range n.Options {
 			if ui.Shows(n, j) {
@@ -105,8 +123,8 @@ func row(n *Node, i int, ui UIState) Row {
 	return r
 }
 
-// buttons calls f for each Button, CheckBox, Slider and ChoicePicker
-// under n that shows in ui, outer ones only, in drawing order. A List inside a List's row adds
+// buttons calls f for each Button, CheckBox, Slider, ChoicePicker and
+// Tabs strip under n that shows in ui, outer ones only, in drawing order. A List inside a List's row adds
 // its rows to the outer List's part [D: Claude: one list to move in is
 // simpler than a list in a row]. A CheckBox, a Slider or a ChoicePicker
 // in a List is a row of it, so that a list of them moves with ArrowUp
@@ -115,6 +133,10 @@ func buttons(n *Node, ui UIState, f func(*Node)) {
 	if n.Type == "Button" || n.Type == "CheckBox" || n.Type == "Slider" || n.Type == "ChoicePicker" {
 		f(n)
 		return
+	}
+	if n.Type == "Tabs" {
+		// The strip is a row, and the rows of its active tab follow it.
+		f(n)
 	}
 	for i, c := range n.Children {
 		if ui.Shows(n, i) {
@@ -210,6 +232,10 @@ type Step struct {
 	// Choose is the ChoicePicker whose option Sel.Item the key chooses
 	// (view.Choose), or nil.
 	Choose *Node
+	// Tab is the Tabs whose tab TabTo the key makes active, or nil.
+	// TabTo is always the index of one of its children.
+	Tab   *Node
+	TabTo int
 }
 
 // Select is what the key k, a wire name of the key grammar, does to the
@@ -370,6 +396,22 @@ func (s stopAt) choose() Step {
 	return Step{Taken: true, Sel: sel, Choose: r.Node}
 }
 
+// tab is the step that makes the tab at d from the selected Tabs's
+// active one active, round from the last to the first and back, or tab
+// i when abs is set. With no tab, the key does nothing.
+func (s stopAt) tab(d int, abs bool) Step {
+	r := s.parts[s.part].Rows[s.row]
+	n := len(r.Node.Children)
+	if n == 0 {
+		return Step{Taken: true, Sel: s.sel}
+	}
+	to := d
+	if !abs {
+		to = (max(r.Active, 0) + d%n + n) % n
+	}
+	return Step{Taken: true, Sel: Selection{Key: r.Node.Key, Set: true}, Tab: r.Node, TabTo: to}
+}
+
 // keyTable is what each key does at a stop of each kind, by the kind's
 // component type, and at a row of a List, under "List". The real keys
 // and the driver's keys take the same path, through Select. A
@@ -414,6 +456,19 @@ var keyTable = map[string]map[string]func(stopAt) Step{
 		"End":        func(s stopAt) Step { return s.pick(len(s.parts[s.part].Rows[s.row].Items) - 1) },
 		"Space":      stopAt.choose,
 		"Enter":      stopAt.choose,
+	},
+	// A Tabs strip makes the previous or the next tab active with
+	// ArrowLeft and ArrowRight, round at the ends, and the first or the
+	// last with Home and End (§4.1 of plans/base-catalog-and-themes.md).
+	// The key moves the focus and the active tab together, and the round
+	// is as WAI-ARIA APG's Tabs pattern says ("If focus is on the last
+	// tab, moves focus to the first tab"; "tabs with automatic
+	// activation") [D: Claude, 2026-12-28].
+	"Tabs": {
+		"ArrowLeft":  func(s stopAt) Step { return s.tab(-1, false) },
+		"ArrowRight": func(s stopAt) Step { return s.tab(1, false) },
+		"Home":       func(s stopAt) Step { return s.tab(0, true) },
+		"End":        func(s stopAt) Step { return s.tab(len(s.parts[s.part].Rows[s.row].Node.Children)-1, true) },
 	},
 	"List": {
 		"ArrowUp":   func(s stopAt) Step { return s.in(s.row - 1) },

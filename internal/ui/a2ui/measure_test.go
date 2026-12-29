@@ -33,6 +33,7 @@ func TestMeasureTheModelFactor(t *testing.T) {
 		{"512 Text components", func(n int) *Surface { return texts(t) }},
 		{"512 CheckBoxes", func(n int) *Surface { return checkBoxes(t) }},
 		{"a ChoicePicker, 256 options", func(n int) *Surface { return choices(t) }},
+		{"a Tabs, 32 tabs", func(n int) *Surface { return manyTabs(t) }},
 		{"two longText values", func(n int) *Surface { return longTexts(t, n) }},
 		{"four pictures and five strings", func(n int) *Surface { return pictures(t, n) }},
 		// Normal surfaces: the hosts list of the schema test data as it is,
@@ -202,6 +203,24 @@ func choices(t *testing.T) *Surface {
 			{Index: 2, Dyn: Dyn{Bound: true, Path: "/c"}},
 			{Index: 4, Text: "multipleSelection"}}},
 	}}
+	if err := s.checkTree(); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// manyTabs is a surface with one Tabs of MaxTabs tabs, each with a short
+// title and a Text child (§7 of docs/plans/base-catalog-and-themes.md).
+func manyTabs(t *testing.T) *Surface {
+	t.Helper()
+	s := &Surface{Seq: 1, Hops: testHops, Data: ObjectOf(), Components: map[string]*Component{}}
+	var tabs []Pair
+	for i := range MaxTabs {
+		id := fmt.Sprintf("t%d", i)
+		tabs = append(tabs, Pair{Label: Dyn{Lit: StringValue("Tab " + id)}, Text: id})
+		s.Components[id] = &Component{ID: id, Type: 3, Props: []Prop{{Index: 1, Dyn: Dyn{Lit: StringValue("x")}}}}
+	}
+	s.Components["root"] = &Component{ID: "root", Type: 12, Props: []Prop{{Index: 1, Pairs: tabs}}}
 	if err := s.checkTree(); err != nil {
 		t.Fatal(err)
 	}

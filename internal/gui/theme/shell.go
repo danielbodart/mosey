@@ -167,6 +167,19 @@ func shell(b tokens) {
 	b.px("choice.chip.padding", 12)
 	b.px("radius.choice-chip", 8)
 
+	// A Tabs strip is 48 px high with 16 px at each title's sides, and
+	// an underline of 3 px under the active title, as Material 3's
+	// primary tabs (a 48 dp container, 16 dp of padding, a 3 dp active
+	// indicator). A pill or a segment has a full corner, half the
+	// strip's height, as Material 3's segmented button. The active
+	// tab's content is 8 px below the strip [D: Claude, 2026-12-28].
+	b.shape("tabs.shape", "underline")
+	b.px("tabs.height", 48)
+	b.px("tabs.padding", 16)
+	b.px("tabs.indicator", 3)
+	b.px("radius.tabs", 24)
+	b.ref("tabs.gap", Dimension, "spacing.2")
+
 	// The title bar (§3.1 of docs/plans/gui-and-platforms.md), as
 	// Console's header bar in dark mode draws it: white text, and the
 	// subtitle dimmer (libadwaita's "dim-label" class, 55% opacity), at

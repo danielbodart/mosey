@@ -130,12 +130,15 @@ const (
 	// more than one option, a ChoicePicker of multipleSelection.
 	StateMultiSelectable State = 18
 	StateResizable       State = 21
-	StateSelected        State = 23
-	StateSensitive       State = 24
-	StateShowing         State = 25
-	StateSingleLine      State = 26
-	StateVisible         State = 30
-	StateCheckable       State = 41
+	// StateSelectable and StateSelected: a page tab of a Tabs, and the
+	// active one.
+	StateSelectable State = 22
+	StateSelected   State = 23
+	StateSensitive  State = 24
+	StateShowing    State = 25
+	StateSingleLine State = 26
+	StateVisible    State = 30
+	StateCheckable  State = 41
 )
 
 // stateNames are the states' names in a StateChanged event's detail.
@@ -149,6 +152,7 @@ var stateNames = map[State]string{
 	StateMultiSelectable: "multiselectable",
 	StateMultiLine:       "multi-line",
 	StateResizable:       "resizable",
+	StateSelectable:      "selectable",
 	StateSelected:        "selected",
 	StateSensitive:       "sensitive",
 	StateShowing:         "showing",

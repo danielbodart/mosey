@@ -198,12 +198,13 @@ What each act does:
 - `press`: presses a component, as a click or Space does. With no
   `surface` in the main window, `id` can name a window button:
   `minimize`, `maximize` or `close`. `FIELD.eye` names a field's eye.
-  A press on a `CheckBox` toggles it. A `Slider` and a `ChoicePicker`
-  take no press: a click or the keys move or choose them.
+  A press on a `CheckBox` toggles it. A `Slider`, a `ChoicePicker` and
+  a `Tabs` take no press: a click or the keys move or choose them.
 - `click`: a press and a release at X, Y, on what the last frame drew
   there. On a `Slider`'s track it moves the thumb to X. On an option of
   a `ChoicePicker` it chooses the option. On a picker's filter field it
-  puts the selection in the filter. In the terminal it is also a move first, as a pointer gives.
+  puts the selection in the filter. On a title of a `Tabs` it makes
+  its tab active. In the terminal it is also a move first, as a pointer gives.
 - `scroll`: in a list, it scrolls one row for each notch. On a
   `ChoicePicker` whose options scroll, it scrolls them one option for
   each notch. In the
@@ -292,6 +293,9 @@ A component has:
   `chosen` and its `rect` when it showed: an option that the filter
   hides, or that its picker scrolled out of view, has none. `filter` is the text of its filter, `variant` its
   variant and `style` its `displayStyle`.
+- `tabs`: a `Tabs`'s tabs, each with `title`, `active` and its `rect`
+  when it showed. Its `children` are the child of each tab, in the
+  same order; only the active one's has rects.
 - `text`: a Text's or a Button's text, or a field's, a `CheckBox`'s, a
   `Slider`'s or a `ChoicePicker`'s label. A Text's is
   its plain text, without the marks of its Markdown (ui.md §7).
@@ -313,7 +317,9 @@ from `accessibility`, states from `focus`, `selected`, `enabled`,
 `revealed` and `checked`, and extents from `rect`. A `ChoicePicker` is a
 list box, and each of its `choices` is a radio button, or a check box
 when the user can choose many, whose action is a click at its centre.
-The AT-SPI bridge builds its objects from this tree (`accessibility.md`).
+A `Tabs` is a page tab list, and each of its `tabs` is a page tab,
+selected when it is active, that holds its tab's content; its action
+is a click at the title's centre. The AT-SPI bridge builds its objects from this tree (`accessibility.md`).
 
 ## 6. Obscured values
 
