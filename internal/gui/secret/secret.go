@@ -99,3 +99,20 @@ func (e *Entry) Wipe() {
 	clear(e.b[:cap(e.b)])
 	e.b = e.b[:0]
 }
+
+// LineEnds is b with each CR LF made LF, in place, for a paste into a
+// longText field: a textarea takes a Windows program's line ends so
+// [HTML §4.10.11, "normalize newlines"]. A lone CR stays, and the field
+// refuses it as a control character. b's array keeps the pasted bytes,
+// so the caller still zeroes all of it, also past the end of the result.
+func LineEnds(b []byte) []byte {
+	j := 0
+	for i := 0; i < len(b); i++ {
+		if b[i] == '\r' && i+1 < len(b) && b[i+1] == '\n' {
+			continue
+		}
+		b[j] = b[i]
+		j++
+	}
+	return b[:j]
+}

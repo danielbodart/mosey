@@ -605,6 +605,11 @@ func (b *builder) component(parent *node, sc scope, c driver.Component) bool {
 			st = st.With(StateSingleLine)
 		}
 		n.text, n.hasText = clean(c.Value), true
+		if c.Invalid {
+			// A number field whose text is no number: the error edge
+			// (ui.md §7).
+			st = st.With(StateInvalidEntry)
+		}
 		if c.Obscured || c.Variant == "obscured" {
 			// The dots again, from the value's length, whatever the
 			// tree gave: the secret never reaches the bus.

@@ -218,8 +218,12 @@ type Component struct {
 	Runs []Run `json:"runs,omitempty"`
 	// Value is a TextField's value as the window shows it: an obscured
 	// one's is a dot for each character, also while its eye shows the
-	// text (docs/spec/driver.md §6).
-	Value string `json:"value,omitempty"`
+	// text (docs/spec/driver.md §6), and a number field's is the text
+	// that the user typed, also while it is no number. Invalid says that
+	// a number field's text is no number: it has the error edge, and the
+	// field does not write it (ui.md §7).
+	Value   string `json:"value,omitempty"`
+	Invalid bool   `json:"invalid,omitempty"`
 	// Checked is a CheckBox's state, and absent for every other kind.
 	Checked *bool `json:"checked,omitempty"`
 	// Slider is a Slider's value and range, and absent for every other

@@ -196,6 +196,20 @@ func shell(b tokens) {
 	b.px("modal.max-width", 560)
 	b.px("modal.close.size", 40)
 
+	// A number TextField whose text is no number has an edge of the
+	// error colour, as Material 3's text field in its error state (the
+	// error colour on the outline, 2 dp while focused). The colour is
+	// Adwaita's red, as the status mark's error; the edge is as wide as
+	// the focus ring, so that it shows beside the ring [D: Claude,
+	// 2026-12-29].
+	b.ref("color.error", Color, "adwaita.red")
+	b.ref("control.field.error-edge", Dimension, "border.focus")
+	// A longText TextField is at least 3 lines high, as A2UI's Flutter
+	// renderer draws it (minLines: 3), and its tab stops are every 8
+	// characters, CSS's initial tab-size, which a textarea has.
+	b.num("control.field.long.lines", 3)
+	b.num("control.field.tab-size", 8)
+
 	// The title bar (§3.1 of docs/plans/gui-and-platforms.md), as
 	// Console's header bar in dark mode draws it: white text, and the
 	// subtitle dimmer (libadwaita's "dim-label" class, 55% opacity), at

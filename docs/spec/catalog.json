@@ -780,11 +780,12 @@
           "description": "The value of the text field: bind it to a path, such as {\"@path\": \"/name\"}."
         },
         "variant": {
-          "description": "shortText: one line. obscured: one line that shows a dot for each character, for a password; copy and cut do nothing. longText: text of up to 8192 bytes, where every other string is at most 4096; send the field before a long value at its path, and take the long value away before the field. number is not in catalog v1.",
+          "description": "shortText: one line. obscured: one line that shows a dot for each character, for a password; copy and cut do nothing. longText: text of up to 8192 bytes, where every other string is at most 4096; send the field before a long value at its path, and take the long value away before the field. number: one line that takes only the characters of a number; the renderer writes the text, a string, only while it is a number, such as -12.5 or 1e3, or empty.",
           "enum": [
             "shortText",
             "obscured",
-            "longText"
+            "longText",
+            "number"
           ],
           "type": "string"
         },

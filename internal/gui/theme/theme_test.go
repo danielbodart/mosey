@@ -759,3 +759,45 @@ func TestAModalsLookComesFromTheTheme(t *testing.T) {
 		t.Error("modal.shape takes a look that moseygui does not draw")
 	}
 }
+
+// A number TextField's error edge comes from the theme: Adwaita's red, as
+// wide as the focus ring, and a theme file can change both.
+func TestAFieldsErrorEdgeComesFromTheTheme(t *testing.T) {
+	b := Builtin()
+	if b.Error != b.Status.Error || b.FieldErrorEdge != b.Ring {
+		t.Errorf("the error edge is %v at %v", b.Error, b.FieldErrorEdge)
+	}
+	th, err := parse(t, `{"color":{"error":{"$type":"color","$value":"#ff8800"}},"control":{"field":{"error-edge":{"$type":"dimension","$value":{"value":3,"unit":"px"}}}}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if th.Error != (color.NRGBA{R: 0xff, G: 0x88, A: 0xff}) || th.FieldErrorEdge != 3 {
+		t.Errorf("the theme file's error edge is %v at %v", th.Error, th.FieldErrorEdge)
+	}
+}
+
+// A longText field's box is at least 3 lines high and its tab stops are
+// every 8 characters by default; a theme file changes both, within their
+// ranges, and only to whole numbers.
+func TestALongTextFieldsLinesAndTabStopsComeFromTheTheme(t *testing.T) {
+	b := Builtin()
+	if b.FieldLongLines != 3 || b.FieldTabSize != 8 {
+		t.Errorf("the built-in theme gives %v lines and tab stops of %v", b.FieldLongLines, b.FieldTabSize)
+	}
+	th, err := parse(t, `{"control":{"field":{"long":{"lines":{"$type":"number","$value":5}},"tab-size":{"$type":"number","$value":4}}}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if th.FieldLongLines != 5 || th.FieldTabSize != 4 {
+		t.Errorf("the theme file gives %v lines and tab stops of %v", th.FieldLongLines, th.FieldTabSize)
+	}
+	for _, bad := range []string{
+		`{"control":{"field":{"long":{"lines":{"$type":"number","$value":0}}}}}`,
+		`{"control":{"field":{"long":{"lines":{"$type":"number","$value":2.5}}}}}`,
+		`{"control":{"field":{"tab-size":{"$type":"number","$value":17}}}}`,
+	} {
+		if _, err := parse(t, bad); err == nil {
+			t.Errorf("%s is taken", bad)
+		}
+	}
+}
