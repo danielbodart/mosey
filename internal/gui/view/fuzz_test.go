@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/danielbodart/mosey/internal/gui/markdown"
+	"github.com/danielbodart/mosey/internal/gui/oklch"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
 	"github.com/danielbodart/mosey/internal/ui/datetime"
 )
@@ -120,6 +121,15 @@ func FuzzBuild(f *testing.F) {
 		`{"id":"c","component":"ProgressBar","value":-1e308},{"id":"d","component":"ProgressBar","value":{"@path":"/none"}},`+
 		`{"id":"l","component":"List","children":{"componentId":"r","path":"/rows"}},{"id":"r","component":"ProgressBar","value":{"@path":"done"}}`,
 		`{"p":0.5,"s":"half","rows":[{"done":2},{"done":0.1},{}]}`)))
+	// ColorPickers: bound to a colour, to a value that is none and to a
+	// number, a literal in upper case, and in a List's rows (stage 3
+	// step 14).
+	f.Add([]byte(createLine(`{"id":"root","component":"Column","children":["a","b","c","d","l"]},`+
+		`{"id":"a","component":"ColorPicker","label":"Accent","value":{"@path":"/c"}},`+
+		`{"id":"b","component":"ColorPicker","value":{"@path":"/x"}},{"id":"c","component":"ColorPicker","value":{"@path":"/n"}},`+
+		`{"id":"d","component":"ColorPicker","value":"#ABCDEF","label":{"@path":"/c"}},`+
+		`{"id":"l","component":"List","children":{"componentId":"r","path":"/rows"}},{"id":"r","component":"ColorPicker","value":{"@path":"c"}}`,
+		`{"c":"#5fe3b8","x":"red","n":3,"rows":[{"c":"#000000"},{"c":"#FFFFFF"},{}]}`)))
 	f.Fuzz(func(t *testing.T, in []byte) {
 		for _, scope := range []a2ui.Scope{a2ui.Remote, a2ui.Local} {
 			s := surfaceFrom(in, scope)
@@ -177,6 +187,11 @@ func FuzzBuild(f *testing.F) {
 				if x.Type == "DateTimeInput" {
 					checkDate(t, x)
 				}
+				if x.Type == "ColorPicker" {
+					checkColour(t, x)
+				} else if x.Part != NoPart && x.Picker == 0 {
+					t.Fatalf("a %s is part %d of no picker", x.Type, x.Part)
+				}
 				if x.Type == "Modal" && len(x.Children) > 2 {
 					t.Fatalf("a Modal with %d children", len(x.Children))
 				}
@@ -217,6 +232,48 @@ func FuzzBuild(f *testing.F) {
 			}
 		}
 	})
+}
+
+// checkColour holds the ColorPicker x to its invariants: its parts are
+// L, C, h and the hex field, in order, fewer only when MaxNodes cut
+// them, each with the picker's id, path and colour; the hex field shows
+// the value as it is; and a move of each slider to any place gives a
+// colour in the gamut that writes as "#rrggbb" in lower case and that
+// Keep then shows.
+func checkColour(t *testing.T, x *Node) {
+	t.Helper()
+	o, ok := ColourOf(x)
+	if x.Colour != o || !ok && o != (oklch.OKLCH{}) {
+		t.Fatalf("the picker of %q shows %+v", x.Value, x.Colour)
+	}
+	if len(x.Children) > 4 {
+		t.Fatalf("a ColorPicker with %d parts", len(x.Children))
+	}
+	for i, k := range x.Children {
+		want := []string{"Slider", "Slider", "Slider", "TextField"}[i]
+		if k.Type != want || k.Part != ColourPart(i+1) || k.Picker != x.Key || k.ID != x.ID || !slices.Equal(k.Path, x.Path) || k.Colour != o || len(k.Children) > 0 {
+			t.Fatalf("part %d is %+v", i, k)
+		}
+		if k.Type == "TextField" && k.Value != x.Value {
+			t.Fatalf("the hex field shows %q of %q", k.Value, x.Value)
+		}
+		if k.Type != "Slider" {
+			continue
+		}
+		for _, f := range []float64{0, 0.37, 1} {
+			m := SetChannel(o, k.Part, SliderAt(k, f))
+			hex := ColourHex(m)
+			if !a2ui.IsColour(hex) || hex != strings.ToLower(hex) {
+				t.Fatalf("a move writes %q", hex)
+			}
+			y := *x
+			y.Value = hex
+			y.Children = nil
+			if !Keep(&y, m) {
+				t.Fatalf("%+v does not draw as %s", m, hex)
+			}
+		}
+	}
 }
 
 // checkDate holds the DateTimeInput x to its invariants: it has a part;
@@ -284,7 +341,7 @@ var stopKeys = []string{"Tab", "Shift+Tab", "Enter", "Space", "ArrowUp", "ArrowD
 	"Home", "End", "PageUp", "PageDown", "Escape", "a", ""}
 
 // inputKinds are the kinds of node that write to a path.
-var inputKinds = map[string]bool{"TextField": true, "CheckBox": true, "Slider": true, "ChoicePicker": true, "DateTimeInput": true}
+var inputKinds = map[string]bool{"TextField": true, "CheckBox": true, "Slider": true, "ChoicePicker": true, "DateTimeInput": true, "ColorPicker": true}
 
 // stopKinds are the kinds of node that a stop is on (ui.md §12).
 var stopKinds = map[string]bool{"Button": true, "TextField": true, "CheckBox": true, "Slider": true, "ChoicePicker": true, "DateTimeInput": true, "Tabs": true, "Modal": true}

@@ -6,12 +6,15 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/danielbodart/mosey/internal/ui/a2ui"
 )
 
 // FuzzParseHex checks the parser of a remote owner's colour against a
 // simple reference, strconv: "#" and six digits that ParseUint reads in
 // base 16, which takes no sign, no prefix and no underscore. A taken colour round-trips
-// through FormatHex, which gives the input in lower case.
+// through FormatHex, which gives the input in lower case. a2ui.IsColour,
+// which the server's checks use, takes the same strings.
 func FuzzParseHex(f *testing.F) {
 	for _, s := range []string{"#5fe3b8", "#5FE3B8", "#000000", "#ffffff", "#fff", "#ffffff80", "#+fffff", "#_fffff", "#0x1234", "", "#gggggg"} {
 		f.Add(s)
@@ -27,6 +30,9 @@ func FuzzParseHex(f *testing.F) {
 		}
 		if ok != want {
 			t.Fatalf("%q: ParseHex says %v, the reference %v", s, ok, want)
+		}
+		if a2ui.IsColour(s) != ok {
+			t.Fatalf("%q: ParseHex says %v, a2ui.IsColour %v", s, ok, !ok)
 		}
 		if !ok {
 			if c != (color.NRGBA{}) {

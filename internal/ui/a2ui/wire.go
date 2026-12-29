@@ -752,6 +752,9 @@ func (d *decoder) readProp(vr *tlv.Reader, pd *PropDef, parent *tlv.Reader) (p P
 		if err == nil && pd.DateTime && !p.Dyn.Bound && p.Dyn.Call == nil && !datetime.Valid(p.Dyn.Lit.S) {
 			err = malformed("not an ISO 8601 date, time or date-time")
 		}
+		if err == nil && pd.Colour && !p.Dyn.Bound && p.Dyn.Call == nil && !IsColour(p.Dyn.Lit.S) {
+			err = malformed("not a colour #rrggbb")
+		}
 	case KLitNumber, KLitBool:
 		v := vr.Value()
 		switch {

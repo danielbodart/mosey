@@ -24,6 +24,7 @@ import (
 	"github.com/danielbodart/mosey/internal/gui/hosts"
 	"github.com/danielbodart/mosey/internal/gui/images"
 	uilayout "github.com/danielbodart/mosey/internal/gui/layout"
+	"github.com/danielbodart/mosey/internal/gui/oklch"
 	"github.com/danielbodart/mosey/internal/gui/passphrase"
 	"github.com/danielbodart/mosey/internal/gui/theme"
 	uiview "github.com/danielbodart/mosey/internal/gui/view"
@@ -133,6 +134,12 @@ type uiWidgets struct {
 	// no one (§4.1 of docs/plans/base-catalog-and-themes.md).
 	filters      map[nodeKey]string
 	choiceClicks map[choiceKey]*widget.Clickable
+	// colours is the OKLCH value that the user made last on each
+	// ColorPicker, and hexDrafts the text of each of its hex fields
+	// while the user types it (colour.go). Both are the renderer's own
+	// state: they go to no one.
+	colours   map[nodeKey]oklch.OKLCH
+	hexDrafts map[nodeKey]*hexDraft
 	// choiceScrolls is the scroll of each ChoicePicker's options
 	// (controls.go).
 	choiceScrolls map[nodeKey]*choiceScroll
@@ -213,6 +220,8 @@ func newUIWidgets(zone *time.Location) uiWidgets {
 		clicks:        map[nodeKey]*widget.Clickable{},
 		slides:        map[nodeKey]*slideState{},
 		filters:       map[nodeKey]string{},
+		colours:       map[nodeKey]oklch.OKLCH{},
+		hexDrafts:     map[nodeKey]*hexDraft{},
 		choiceClicks:  map[choiceKey]*widget.Clickable{},
 		choiceScrolls: map[nodeKey]*choiceScroll{},
 		longScrolls:   map[nodeKey]*longScroll{},
@@ -319,6 +328,7 @@ func (d *uiWidgets) tree(s *a2ui.Surface, lay *uilayout.Layout) *uiview.Node {
 		}
 		d.trees[local] = root
 	}
+	d.keepColours(s.Seq, root)
 	cur.root, cur.obscured = root, obscured(root)
 	d.drawn[s.Seq] = cur
 	return root
@@ -382,6 +392,8 @@ func (d *uiWidgets) endFrame(gtx layout.Context, placed []placedAt, window strin
 	dropUnused(d.slides, d.used)
 	dropUnused(d.trackWidth, d.used)
 	dropUnused(d.filters, d.used)
+	dropUnused(d.colours, d.used)
+	d.dropHexDrafts()
 	dropUnused(d.choiceScrolls, d.used)
 	dropUnused(d.longScrolls, d.used)
 	for k := range d.choiceClicks {

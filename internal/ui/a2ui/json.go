@@ -585,6 +585,9 @@ func (r *reader) prop(pd *PropDef, where string, v Value) Prop {
 		if pd.DateTime && !p.Dyn.Bound && p.Dyn.Call == nil && p.Dyn.Lit.Kind == String && !datetime.Valid(p.Dyn.Lit.S) {
 			r.fail("%s is not an ISO 8601 date, time or date-time", where)
 		}
+		if pd.Colour && !p.Dyn.Bound && p.Dyn.Call == nil && p.Dyn.Lit.Kind == String && !IsColour(p.Dyn.Lit.S) {
+			r.fail("%s is not a colour #rrggbb", where)
+		}
 	case KLitNumber, KLitBool:
 		if v.Kind != literalKind[pd.Kind] {
 			r.fail("%s is not a literal of its type", where)

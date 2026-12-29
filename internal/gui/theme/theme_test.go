@@ -842,3 +842,23 @@ func TestAProgressBarsLookComesFromTheTheme(t *testing.T) {
 		t.Error("control.progress.share takes 0")
 	}
 }
+
+// A ColorPicker's look comes from the theme: a swatch of 40 px with a
+// Button's corner, a TextField's edge and the field's error edge, and its
+// parts 8 px apart. A theme file can change each value.
+func TestAColorPickersLookComesFromTheTheme(t *testing.T) {
+	b := Builtin()
+	s := b.Colour()
+	if s.Swatch != 40 || s.Radius != b.ButtonRadius || s.Gap != 8 || s.Edge != b.Outline || s.Width != b.Edge ||
+		s.Error != b.Error || s.ErrorWidth != b.FieldErrorEdge {
+		t.Errorf("the built-in look is %+v", s)
+	}
+	th, err := parse(t, `{"control":{"colour":{"swatch":{"$type":"dimension","$value":{"value":24,"unit":"px"}}}},`+
+		`"radius":{"swatch":{"$type":"dimension","$value":{"value":0,"unit":"px"}}}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := th.Colour(); s.Swatch != 24 || s.Radius != 0 || s.Gap != 8 {
+		t.Errorf("the theme file's look is %+v", s)
+	}
+}

@@ -46,6 +46,10 @@ func (d *uiWidgets) localOf(s *a2ui.Surface) *a2ui.Surface {
 // that the field takes. A field with no path, one whose value is a
 // literal, takes nothing.
 func (d *uiWidgets) edit(seq uint64, n *uiview.Node, f func(e *secret.Entry)) bool {
+	if n.Part == uiview.PartHex {
+		// A ColorPicker's hex field writes only a colour (colour.go).
+		return d.editHex(seq, n, f)
+	}
 	st, ok := d.copyOf(seq)
 	if !ok || n.Path == nil {
 		return false
@@ -72,8 +76,12 @@ func (d *uiWidgets) edit(seq uint64, n *uiview.Node, f func(e *secret.Entry)) bo
 // and whether it is invalid: a number field shows what the user typed,
 // which is not its value while it is no number, and that text, or a
 // value from the owner that is no number, gets the error edge (ui.md
-// §7). Every other field shows its value.
+// §7). A ColorPicker's hex field shows its draft in the same way
+// (hexShown). Every other field shows its value.
 func (d *uiWidgets) fieldShown(seq uint64, n *uiview.Node) (string, bool) {
+	if n.Part == uiview.PartHex {
+		return d.hexShown(seq, n)
+	}
 	if n.Variant != "number" {
 		return n.Value, false
 	}

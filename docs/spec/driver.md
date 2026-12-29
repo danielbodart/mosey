@@ -206,9 +206,11 @@ What each act does:
   user's press reaches it. A `Slider`, a `ChoicePicker`, a
   `DateTimeInput` and a `Tabs` take no press: a click or the keys move
   or choose them. A `ProgressBar` takes no press and no click: a click
-  on it goes to its surface.
+  on it goes to its surface. A `ColorPicker` takes no press itself:
+  its parts take what their kinds take.
 - `click`: a press and a release at X, Y, on what the last frame drew
-  there. On a `Slider`'s track it moves the thumb to X. On an option of
+  there. On a `Slider`'s track it moves the thumb to X; on a
+  `ColorPicker`'s slider that writes the picker's colour. On an option of
   a `ChoicePicker` it chooses the option. On a picker's filter field it
   puts the selection in the filter. On a title of a `Tabs` it makes
   its tab active. On a part of a `DateTimeInput`'s field it selects the
@@ -323,6 +325,12 @@ A component has:
   rects of the arrows. Its `value` is the text that its field shows,
   with the letters of an empty part (`2026-12-DD`). `invalid` is `true`
   while the field does not write that text (ui.md §7).
+- A `ColorPicker`'s `value` is its value as it is, and `invalid` is
+  `true` when it is no `#rrggbb`: its swatch has the error edge. Its
+  `children` are its parts, in order: a `Slider` each, `Lightness`,
+  `Chroma` and `Hue`, then the `TextField` `Hex`, whose `value` is the
+  text that it shows and whose `invalid` says that the text is no
+  colour, which it does not write. Each part has the picker's `id`.
 - `open`: a `Modal`'s state, `true` or `false`. Its `rect` is its
   trigger's, and its `children` are its trigger and then its content,
   which has rects only while it is open. `dialog` and `close` are where
@@ -363,7 +371,9 @@ editor whose text is its `value`, `invalid-entry` while `invalid`. Its
 children are a push button for each arrow, then one for each day,
 named by its date (`2026-12-29`), selected when it is `chosen`,
 sensitive only when `enabled`, and whose action is a click at its
-centre. The AT-SPI bridge builds its objects from this tree (`accessibility.md`).
+centre. A `ColorPicker` is a colour chooser named by its label, whose
+description is its `value`, `invalid-entry` while `invalid`, and whose
+children are its parts. The AT-SPI bridge builds its objects from this tree (`accessibility.md`).
 
 ## 6. Obscured values
 

@@ -270,7 +270,7 @@ func (r *renderer) slider(gtx layout.Context, seq uint64, n *uiview.Node) layout
 		// not beside the track, so that the track keeps its place while
 		// the value's width changes in a drag.
 		m := op.Record(gtx.Ops)
-		vd := r.plainLabel(g, sliderText(value), "caption", th.TextColour("caption", r.on))
+		vd := r.plainLabel(g, sliderText(n, value), "caption", th.TextColour("caption", r.on))
 		shown := m.Stop()
 		gap := gtx.Dp(unit.Dp(float32(st.Gap)))
 		y := vd.Size.Y
@@ -312,17 +312,27 @@ func (r *renderer) slider(gtx layout.Context, seq uint64, n *uiview.Node) layout
 	})
 }
 
-// sliderText is a Slider's value as it shows: at most six significant
-// digits, so that a long fraction or a huge number fits beside the track.
-func sliderText(v float64) string {
+// sliderText is the value v of the Slider n as it shows: at most six
+// significant digits, so that a long fraction or a huge number fits
+// beside the track, or a ColorPicker's channel as CSS writes it
+// (view.ChannelText).
+func sliderText(n *uiview.Node, v float64) string {
+	if n.Part != uiview.NoPart {
+		return uiview.ChannelText(n.Part, v)
+	}
 	return strconv.FormatFloat(v, 'g', 6, 64)
 }
 
 // setNumber writes v, a value that the Slider n can make
 // (uiview.SliderAt, SliderStep), to the window's copy at its path. A
 // Slider with no path, whose value is a literal or a call, does not
-// change: the user cannot edit it (ui.md §7).
+// change: the user cannot edit it (ui.md §7). A slider of a
+// ColorPicker writes the picker's colour (setChannel).
 func (d *uiWidgets) setNumber(seq uint64, n *uiview.Node, v float64) {
+	if n.Part != uiview.NoPart {
+		d.setChannel(seq, n, v)
+		return
+	}
 	st, ok := d.copyOf(seq)
 	if !ok || n.Path == nil {
 		uilogf("surface slider id=%d source=%s: no path to write", seq, n.ID)

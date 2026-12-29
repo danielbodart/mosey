@@ -26,6 +26,7 @@ import (
 	"github.com/danielbodart/mosey/internal/gui/frame"
 	uilayout "github.com/danielbodart/mosey/internal/gui/layout"
 	"github.com/danielbodart/mosey/internal/gui/markdown"
+	"github.com/danielbodart/mosey/internal/gui/oklch"
 	"github.com/danielbodart/mosey/internal/gui/secret"
 	"github.com/danielbodart/mosey/internal/gui/statusmark"
 	"github.com/danielbodart/mosey/internal/gui/theme"
@@ -1124,6 +1125,12 @@ func (p pane) component(seq uint64, n *uiview.Node) driver.Component {
 	case "Slider":
 		c.Text, label = n.Text, n.Text
 		c.Slider = &driver.Range{Value: n.Number, Min: n.Min, Max: n.Max, Steps: n.Steps}
+	case "ColorPicker":
+		// Its value as it is, and whether it is no colour: the swatch
+		// then has the error edge. Its parts are its children.
+		c.Text, label = n.Text, n.Text
+		_, ok := oklch.ParseHex(n.Value)
+		c.Value, c.Invalid = n.Value, n.Value != "" && !ok
 	case "ProgressBar":
 		if n.Variant != "indeterminate" {
 			v := n.Number
