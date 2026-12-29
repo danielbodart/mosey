@@ -53,8 +53,19 @@ func (src Source) Bounds() (first, end uint64) {
 }
 
 // Row is row n. A marker row has no cells, so a selection copies it as
-// an empty line.
+// an empty line. A row ends as the emulator said (Row.Wrap): a
+// soft-wrapped row runs on into the next, so a copy, a double click and
+// a triple click take the line across the wrap, as in VTE
+// [D: Dan, 2026-12-29]. It does not run on into a marker, which stands
+// for lines not held, as the screen reader's text does not
+// (cmd/moseygui terminalScreen).
 func (src Source) Row(n uint64) selection.Row {
 	r, _ := src.S.Line(src.G, n)
-	return selection.Row{Cells: r.Cells}
+	w := r.Wrap
+	if w != 0 {
+		if next, ok := src.S.Line(src.G, n+1); !ok || next.Missed > 0 {
+			w = 0
+		}
+	}
+	return selection.NewRow(r.Cells, w)
 }

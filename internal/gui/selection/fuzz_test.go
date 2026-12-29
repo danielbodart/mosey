@@ -41,7 +41,13 @@ func hostileRows(s *screentest.Source) selection.Rows {
 			}
 			row.Cells = append(row.Cells, screen.Cell{Text: text, Width: uint8(s.N(4))})
 		}
-		row.Wraps = s.Bool()
+		if s.Bool() {
+			// As the GUI makes a row from the emulator's fact, which a
+			// hostile Source need not agree with.
+			row = selection.NewRow(row.Cells, screen.Wrap(s.N(4)))
+		} else {
+			row.Wraps = s.Bool()
+		}
 		r.Lines = append(r.Lines, row)
 	}
 	return r
@@ -64,6 +70,8 @@ func FuzzSelectionOnHostileRows(f *testing.F) {
 	f.Add([]byte("seed"))
 	f.Add([]byte("\x00\x05\x03\x02\x01\x09\x0a\x0b\x01\x02\x03\x04\x05\x06\x07"))
 	f.Add([]byte("\xff\xfe\xfd\xfc\xfb\xfa\xf9\xf8\xf7\xf6\xf5\xf4\xf3\xf2\xf1\xf0"))
+	// Rows made by NewRow, soft-wrapped and padded, under a triple click.
+	f.Add([]byte("\x00\x06\x04\x00\x01\x01\x03\x04\x01\x03\x02\x01\x01\x03\x00\x03\x01"))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		s := screentest.NewSource(b)
 		src := hostileRows(s)
@@ -132,8 +140,9 @@ func FuzzSelectionOnHostileRows(f *testing.F) {
 
 // FuzzSelectAllAgreesWithAReference selects every row of a valid grid and
 // its history, and compares the copy with a plain reading of the cells:
-// each character once, blanks as spaces, no trailing blanks, a newline
-// between rows.
+// each character once, blanks as spaces, a soft-wrapped row run on into
+// the next whole (but for a padded row's padding), and other rows with
+// no trailing blanks and a newline after them.
 func FuzzSelectAllAgreesWithAReference(f *testing.F) {
 	f.Add([]byte("seed"), uint8(12), uint8(6))
 	f.Add([]byte("\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f"), uint8(3), uint8(2))
@@ -145,32 +154,62 @@ func FuzzSelectAllAgreesWithAReference(f *testing.F) {
 		src := selection.FromScreen(g)
 		first, end := src.Bounds()
 
-		var want []string
+		var b strings.Builder
 		for n := first; n < end; n++ {
-			var b strings.Builder
-			for _, c := range src.Row(n).Cells {
+			var line strings.Builder
+			row := src.Row(n)
+			var cells []screen.Cell
+			if y := int(n - first); y < len(g.History.Lines) {
+				cells = g.History.Lines[y]
+			} else {
+				cells = g.Row(y - len(g.History.Lines))
+			}
+			w := wrapOf(g, int(n-first))
+			if c := cells[len(cells)-1]; w&screen.WrapPadded != 0 && c.Width == 1 && c.Text == "" {
+				cells = cells[:len(cells)-1]
+			}
+			for _, c := range cells {
 				switch {
 				case c.Width == 0:
 				case c.Text == "":
-					b.WriteByte(' ')
+					line.WriteByte(' ')
 				default:
-					b.WriteString(c.Text)
+					line.WriteString(c.Text)
 				}
 			}
-			want = append(want, strings.TrimRight(b.String(), " "))
+			if row.Wraps != (w&screen.WrapSoft != 0) {
+				t.Fatalf("row %d wraps %v, the grid says %v", n, row.Wraps, w)
+			}
+			if w&screen.WrapSoft != 0 && n+1 < end {
+				b.WriteString(line.String())
+				continue
+			}
+			b.WriteString(strings.TrimRight(line.String(), " "))
+			if n+1 < end {
+				b.WriteByte('\n')
+			}
 		}
+		want := b.String()
 
 		var sel selection.Selection
 		sel.Start(selection.Pos{Row: first}, 1)
 		sel.Extend(selection.Pos{Row: end - 1, Col: math.MaxInt})
-		if got := sel.Text(src); got != strings.Join(want, "\n") {
-			t.Fatalf("got  %q\nwant %q", got, strings.Join(want, "\n"))
+		if got := sel.Text(src); got != want {
+			t.Fatalf("got  %q\nwant %q", got, want)
 		}
 		// A triple-click drag over the same rows copies the same.
 		sel.Start(selection.Pos{Row: end - 1}, 3)
 		sel.Extend(selection.Pos{Row: first})
-		if got := sel.Text(src); got != strings.Join(want, "\n") {
+		if got := sel.Text(src); got != want {
 			t.Fatalf("lines: got %q", got)
 		}
 	})
+}
+
+// wrapOf is how row i of g's history and then its screen ends.
+func wrapOf(g *screen.Grid, i int) screen.Wrap {
+	if i < len(g.History.Lines) {
+		return g.History.Wrap(i)
+	}
+	return g.Wrap(i - len(g.History.Lines))
 }
