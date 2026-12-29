@@ -119,7 +119,7 @@ fuzzed decoder protects both boundaries.
 | `Rebuilt` (§11 item 1) | `{Seq, Reason}`: the emulator was rebuilt [D23] | REBUILT |
 | `InputConsumed` (§11 item 15) | the index in the client's input stream up to which the server has written events to the pty: input flow control [`ssp.md` §10.1] | CONSUMED |
 | `History` (§2.5) | `{Next, Lines, Wraps}`: the newest lines to scroll off the top of the primary screen, a bounded window numbered by `Next`, and how each line ends | HIST, HLINE, HROW, WRAP |
-| `Wraps` | how each row ends: a hard end (0), soft-wrapped (`WrapSoft`: autowrap carried the text on into the next row), or soft-wrapped and padded (`WrapPadded` too: a wide character did not fit in the last column, so that cell is padding). Only a screen reader's text reads it (`accessibility.md` §4.1) [D: Dan, 2026-12-28] | WRAP |
+| `Wraps` | how each row ends: a hard end (0), soft-wrapped (`WrapSoft`: autowrap carried the text on into the next row), or soft-wrapped and padded (`WrapPadded` too: a wide character did not fit in the last column, so that cell is padding). A screen reader's text reads it (`accessibility.md` §4.1) [D: Dan, 2026-12-28]. moseygui's copy and the terminal client's renderer read it too (§8.3, §8.7) [D: Dan, 2026-12-29] | WRAP |
 
 `Style` is `{Fg, Bg, Underline Color; Attrs; Link string}`. `Color` is
 `DefaultColor` (0), `Palette(i)` (`1<<24 | i`) or `RGB(r,g,b)`
@@ -2375,7 +2375,38 @@ this (§10).
   (`threat-model.md` §4.7).
 - **Autowrap.** `Enter` turns autowrap off (DECAWM reset). Writing the
   last column, including the bottom-right cell, then never scrolls or
-  wraps.
+  wraps. The one exception is a join (next item).
+- **A soft wrap runs on** [D: Dan, 2026-12-29]. The local terminal must
+  know that a soft-wrapped row and the next are one line. Then its own
+  copy and reflow keep the line whole, as for a local program. So the
+  renderer lets the terminal do the wrap:
+  - A join is `CUP` to the row's last cell, `CSI ? 7 h`, that cell, the
+    next row's first character, and `CSI ? 7 l`. The terminal wraps
+    between the two, and records the row as soft-wrapped.
+  - The renderer joins row `y` only when all of these are true
+    [D: Claude]:
+    - The local size is known (`Resize`), and the local width is the
+      grid's width.
+    - Row `y` is not the last row drawn. A wrap from the last row
+      scrolls.
+    - The row's wrap is `WrapSoft` and not padded. After padding the
+      next character is wide, and a terminal that measures it narrow
+      puts it in the last column.
+    - The row's last cell is one ASCII byte or a blank. Every terminal
+      draws it one cell wide, so the wrap comes exactly after it.
+  - Otherwise the row is placed as before, and the terminal has a hard
+    end there. The copy from the local terminal then has a line break,
+    as before.
+  - The renderer keeps which local rows it joined. It joins again when
+    the row was not joined, when the last cell or the next row's first
+    character changed, or after an EL or ECH on the row: tuios ends the
+    row hard on both, VTE on EL [measured: tuios; VTE's source,
+    behaviour only]. Other cells change with no join, so a key typed on
+    a wrapped line costs no more bytes.
+  - A row that the terminal has as joined, and that the grid ends hard
+    now, gets an EL from its last character, and that character again.
+    EL ends the row hard in VTE, xterm and tuios.
+  - A full redraw clears each row with EL, so no row is joined after it.
 - **Clipping.** The renderer draws `g` at the top left of the local
   terminal.
   - Cells beyond the local width or height are not drawn.
@@ -2658,6 +2689,14 @@ alternate screen; an honest server sends none meanwhile):
    dropped, since they are the remote width and not text, and a wide
    character that would straddle the edge starts the next row. Each row
    is one of the `k` lines to print.
+   With a known local size, a soft-wrapped history line is first joined
+   to the next (a padded line loses its padding), and the joined line is
+   then wrapped as above [D: Dan, 2026-12-29]. Each row of one line runs
+   on into the next with a join (§8.3), when the row fills the local
+   width and ends in one ASCII byte or a blank. A join is made only
+   inside a chunk: the last row of a chunk ends hard [D: Claude]. So the
+   local scrollback keeps a wrapped line whole, also from a wider remote
+   screen.
 3. Then the frame is a full redraw (§8.3), since the rows have moved.
 
 Prediction (D12) needs nothing: the overlay is a Grid like any other,
@@ -3240,8 +3279,10 @@ agreed first).
     screen reader's text (`accessibility.md` §4.1). The op may be
     ignored, so the protocol number stays. proto carries the history's
     wraps with its lines when it renumbers them (§7.2). moseygui's
-    scrollback keeps each line's wrap. `render` does not use it.
-    Owners: screen, emu, server and moseygui.
+    scrollback keeps each line's wrap. moseygui's copy uses it, and
+    `render` joins soft-wrapped rows and history lines (§8.3, §8.7)
+    [D: Dan, 2026-12-29]. Owners: screen, emu, server, render and
+    moseygui.
 
 ## Review notes
 

@@ -303,3 +303,64 @@ func TestAWideHistoryLineWrapsToTheLocalWidth(t *testing.T) {
 		t.Errorf("%d rows in the scrollback, want %d: empty rows from trailing blanks", n, want)
 	}
 }
+
+// softScrollback is the terminal's history as one string, its blank
+// lines left out, with "|" at a hard end and "~" at a soft wrap.
+func (l *local) softScrollback() string {
+	var b strings.Builder
+	for i := range l.t.ScrollbackLen() {
+		ln := l.t.ScrollbackLine(i)
+		s := cellsText(func(x int) string {
+			if c := ln[x].Content; c != "" {
+				return c
+			}
+			if ln[x].Width == 0 {
+				return ""
+			}
+			return " "
+		}, len(ln))
+		if s == "" {
+			continue
+		}
+		b.WriteString(s)
+		if wrapped, known := l.t.ScrollbackSoftWrapped(i); wrapped && known {
+			b.WriteByte('~')
+		} else {
+			b.WriteByte('|')
+		}
+	}
+	return b.String()
+}
+
+// A history line that soft-wrapped on the remote screen reaches the local
+// scrollback as one line: the local terminal wraps it itself
+// [D: Dan, 2026-12-29]. A line that ended hard stays a line of its own.
+func TestAWrappedHistoryLineIsOneLineInTheLocalScrollback(t *testing.T) {
+	l := newLocal(10, 5)
+	r := render.New(l, allCaps)
+	r.Resize(10, 5)
+	_ = r.Enter()
+	g := screenWith(10, 5, "$")
+	g.History = g.History.AddWrapped(4, [][]screen.Cell{
+		histLine("top", 10), histLine("0123456789", 10), histLine("abcdefghij", 10), histLine("end", 10),
+	}, []screen.Wrap{0, screen.WrapSoft, screen.WrapSoft})
+	render1(t, r, l, g)
+	if got, want := l.softScrollback(), "top|0123456789~abcdefghij~end|"; got != want {
+		t.Errorf("scrollback %q, want %q", got, want)
+	}
+}
+
+// A line from a wider remote screen, cut at the local width, runs on
+// across each cut, so the local terminal keeps it whole too.
+func TestAWideHistoryLineRunsOnAcrossTheLocalWidth(t *testing.T) {
+	l := newLocal(10, 5)
+	r := render.New(l, allCaps)
+	r.Resize(10, 5)
+	_ = r.Enter()
+	g := screenWith(10, 5, "$")
+	g.History = g.History.Add(1, [][]screen.Cell{histLine("0123456789abcdefghijklmnopq", 40)})
+	render1(t, r, l, g)
+	if got, want := l.softScrollback(), "0123456789~abcdefghij~klmnopq|"; got != want {
+		t.Errorf("scrollback %q, want %q", got, want)
+	}
+}

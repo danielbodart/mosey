@@ -128,8 +128,8 @@ func sameScreen(got, want *screen.Grid) error {
 	got.Bell, want.Bell = 0, 0
 	got.Clipboard, want.Clipboard = screen.Clipboard{}, screen.Clipboard{}
 	got.History, want.History = screen.History{}, screen.History{}
-	// How a row ends is for a screen reader's text (screen.md §2.1): the
-	// renderer places each row, and does not write it.
+	// How a row ends on the terminal has its own rule and test
+	// (wrap_test.go, screen.md §8.3): it is not the grid's wrap.
 	got.Wraps, want.Wraps = nil, nil
 	// A directory that becomes empty is not written: OSC 7 cannot unset
 	// one, so the terminal keeps the last (§8.4).
@@ -673,7 +673,9 @@ func TestANonUTF8TerminalGetsNoByteAbove0x7F(t *testing.T) {
 // whose first byte is odd also marks the session remote with a host made
 // of the next bytes, so the client's own mark is written, escaped and
 // unset in the same alphabet (§8.8); the generator's grids carry a far
-// remote mark too, which is written when the client has none.
+// remote mark too, which is written when the client has none. The grids
+// carry wraps, and a second round trip on a terminal of the grid's size
+// checks how each row ends there.
 func FuzzRender(f *testing.F) {
 	f.Add([]byte("\x01dan@blade;a\\b\x1b]2;x\x07\xc2\x9c"), uint8(0xff))
 	f.Add([]byte("seed"), uint8(0xff))
@@ -705,5 +707,8 @@ func FuzzRender(f *testing.F) {
 			t.Fatal(err)
 		}
 		renderSequence(t, agreeable(a), agreeable(b))
+		// On a terminal whose size the renderer knows, the soft-wrapped
+		// rows also run on (wrap_test.go).
+		renderAtSize(t, agreeable(a), agreeable(b))
 	})
 }

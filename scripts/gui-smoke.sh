@@ -509,6 +509,20 @@ grim "$out/moseygui-select.png"
 wtype -M ctrl -M shift c -m shift -m ctrl
 waitfor "the copy of the selection" counted 'copy bytes=4$' 1
 waitfor "pick in the clipboard" clipboard pick
+
+# A line longer than the window wraps. A triple-click on its first row
+# selects the whole line, with no line feed at the wraps (§3.3)
+# [D: Dan, 2026-12-29]. printf writes it, so the typed command does not
+# start a row with it.
+long="wrap-$n-$(printf '%0300d' 0)"
+wtype "printf 'wrap-$n-%0300d\\n' 0" -k Return
+waitfor "the long line's first row" grep -q "^wrap-$n-0" "$screen"
+waitfor "prompt after the long line" prompt
+y=$(grep -n "^wrap-$n-0" "$screen" | head -1 | cut -d: -f1 | awk '{ print $1 - 1 }')
+at 0 "$y"
+click 3
+waitfor "the wrapped line's primary selection" counted "primary bytes=${#long}$" 1
+primary "$long" || fail "the triple-click on a wrapped line selected $(wl-paste -p -n | head -c 80)..."
 finish
 
 # The scrollback (§3.2), in a fifth session. A loop prints row-1 to
