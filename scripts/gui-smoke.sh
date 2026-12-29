@@ -30,7 +30,8 @@
 # OUT/moseygui-sessions-attach.png, OUT/moseygui-consent.png,
 # OUT/moseygui-consent-yes.png, OUT/moseygui-consent-list.png,
 # OUT/moseygui-passphrase.png, OUT/moseygui-ui-allow.png,
-# OUT/moseygui-separate.png, OUT/moseygui-files-open.png,
+# OUT/moseygui-separate.png, OUT/moseygui-files-shared.png,
+# OUT/moseygui-files-open.png,
 # OUT/moseygui-files-save.png, and for the cursor's shapes
 # OUT/moseygui-cursor-underline.png, OUT/moseygui-cursor-bar.png and
 # OUT/moseygui-cursor-block.png.
@@ -1908,6 +1909,27 @@ waitfor "the keys in the hex field" grep -q "surface select id=$rid source=colou
 drv key Backspace Backspace Backspace Backspace Backspace Backspace Backspace >/dev/null || fail "the driver did not press Backspace"
 drv type "#abcdef" >/dev/null || fail "the driver did not type the colour"
 waitfor "the colour written" grep -q "surface colour id=$rid source=colour value=#abcdef$" "$log"
+# fieldis ID VALUE CARET SELECTION: the TextField ID shows VALUE, with
+# its caret at CARET and SELECTION, JSON such as {"start":1,"end":2} or
+# null (driver.md §5).
+fieldis() {
+  drv tree | jq -e --arg id "$1" --arg v "$2" --argjson c "$3" --argjson sel "$4" \
+    '[.. | objects | select(.kind? == "TextField" and .id? == $id)][0] | .value == $v and .caret == $c and .selection == $sel' >/dev/null
+}
+# The hex field's caret (B34): its moves and its edits act on the one
+# text that shows, as in any TextField. A character goes in at the
+# caret, Shift+ArrowLeft selects it, Delete takes it out, and Ctrl+A
+# selects all.
+drv key Home ArrowRight >/dev/null || fail "the driver did not press the keys"
+waitfor "the hex caret after Home and ArrowRight" fieldis colour "#abcdef" 1 null
+drv type "9" >/dev/null || fail "the driver did not type"
+waitfor "the 9 at the hex caret" fieldis colour "#9abcdef" 2 null
+drv key Shift+ArrowLeft >/dev/null || fail "the driver did not press Shift+ArrowLeft"
+waitfor "the 9 selected" fieldis colour "#9abcdef" 1 '{"start":1,"end":2}'
+drv key Delete >/dev/null || fail "the driver did not press Delete"
+waitfor "the 9 deleted" fieldis colour "#abcdef" 1 null
+drv key Ctrl+A >/dev/null || fail "the driver did not press Ctrl+A"
+waitfor "the whole hex selected" fieldis colour "#abcdef" 7 '{"start":0,"end":7}'
 drv tree >"$out/moseygui-rows-tree.json" || fail "the driver gave no tree"
 jq -e '[.. | objects | select(.editing == true)] | length == 1' "$out/moseygui-rows-tree.json" >/dev/null ||
   fail "the tree has not one field with the keys"
@@ -1934,23 +1956,21 @@ nochars
 # owner's action line from the confirm Button.
 fdir() { # fdir DIR: the members of the chooser in the directory DIR.
   case $1 in
+  /) printf '%s' '"directory":"/","entries":[{"label":"srv","value":"/srv/"}]' ;;
   /srv/) printf '%s' '"directory":"/srv/","entries":[{"label":"..","value":"/"},{"label":"docs","value":"/srv/docs/"},{"label":"a.txt","value":"/srv/a.txt"}]' ;;
   /srv/docs/) printf '%s' '"directory":"/srv/docs/","entries":[{"label":"..","value":"/srv/"},{"label":"b.txt","value":"/srv/docs/b.txt"},{"label":"c.txt","value":"/srv/docs/c.txt"}]' ;;
   esac
 }
 # fshow DIR MODE MULTIPLE: the owner's chooser in DIR, as a component.
 fshow() { printf '%s' '{"id":"fc","component":"FileChooser",'"$(fdir "$1")"',"value":{"@path":"/chosen"},"mode":"'"$2"'","multiple":'"$3"',"action":{"event":{"name":"chosen","context":{"files":{"@path":"/chosen"}}}}}'; }
-# The rows and the secret surfaces go first, so that the chooser has
-# the place alone: each surface gets an equal share of it (ui.md §11).
-printf '%s\n' '{"version":"1.0","deleteSurface":{"surfaceId":"rows"}}' '{"version":"1.0","deleteSurface":{"surfaceId":"secret"}}' >&4
-waitfor "the rows surface gone" grep -q "surface gone id=$rid$" "$log"
-waitfor "the secret surface gone" grep -q "surface gone id=$sid$" "$log"
 fmode=open fmulti=false
 fupdate() { printf '%s\n' '{"version":"1.0","updateComponents":{"surfaceId":"files","components":['"$(fshow "$1" "$fmode" "$fmulti")"']}}' >&4; }
 printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"files","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Column","children":["fc"]},'"$(fshow /srv/ open false)"'],"dataModel":{"chosen":[]},"metadata":{"extensions":{"mosey_group":"tasks","mosey_label":"files-'"$n"'"}}}}' >&4
-fnew() { [ -n "$(surfaceid)" ] && [ "$(surfaceid)" != "$rid" ]; }
-waitfor "the files surface" fnew
-fid=$(surfaceid)
+# The surface by its own label, as the rows surface.
+filesid() { sed -n 's/^frame id=\([0-9]*\) spoken=".* · files-'"$n"'"$/\1/p' "$log" | tail -1; }
+filesshown() { [ -n "$(filesid)" ]; }
+waitfor "the files surface" filesshown
+fid=$(filesid)
 ftree="$out/moseygui-files-tree.json"
 # fnode TEXT: the node key of the chooser's Button with TEXT.
 fnode() { drv tree >"$ftree" && jq -r --arg t "$1" '[.. | objects | select(.kind? == "Button" and .id? == "fc" and .text? == $t)][0].node // empty' "$ftree"; }
@@ -1989,8 +2009,29 @@ fconfirm() {
 }
 fwrote() { [ "$(grep -c "surface file id=$fid source=fc paths=$1$" "$log")" -ge "$2" ]; }
 waitfor "the chooser in /srv/" fin /srv/
-fnav docs /srv/docs/
-fnav .. /srv/
+# The chooser shares its place with the secret and the rows surfaces,
+# and each gets one third of its height (ui.md §11). Its List keeps its
+# least height (control.list.min-rows, ui.md §7), so it takes the room
+# that its other parts took before, and its first row shows. Here a
+# third is less than a row below the frame, so the row is cut where the
+# surface ends. The driver goes up and back into /srv/ by first rows.
+frowshown() { # frowshown TEXT: the List shows a part of the row TEXT.
+  drv tree >"$ftree" && jq -e --arg t "$1" '[.. | objects | select(.kind? == "List" and .id? == "fc")][0] as $l
+    | [.. | objects | select(.kind? == "Button" and .id? == "fc" and .text? == $t)][0].rect as $r
+    | $l.rect != null and $r != null and $r.h > 0 and $r.y >= $l.rect.y and $r.y + $r.h <= $l.rect.y + $l.rect.h' "$ftree" >/dev/null
+}
+shared() { [ "$(drv tree | jq '[.windows[] | select(.name == "main") | .surfaces[]] | length')" -eq 3 ]; }
+waitfor "three surfaces in the place" shared
+waitfor "the parent's row in the shared place" frowshown ..
+drv screenshot "$out/moseygui-files-shared.png" >/dev/null || fail "the driver gave no screenshot"
+fnav .. /
+waitfor "the srv row in the shared place" frowshown srv
+fnav srv /srv/
+# The rows and the secret surfaces go, so that the chooser has the place
+# alone, with room for its confirm Button below its List.
+printf '%s\n' '{"version":"1.0","deleteSurface":{"surfaceId":"rows"}}' '{"version":"1.0","deleteSurface":{"surfaceId":"secret"}}' >&4
+waitfor "the rows surface gone" grep -q "surface gone id=$rid$" "$log"
+waitfor "the secret surface gone" grep -q "surface gone id=$sid$" "$log"
 fpress a.txt
 waitfor "the chosen file" fwrote 1 1
 fconfirm Open '["/srv/a.txt"]'
@@ -2017,6 +2058,22 @@ drv key Ctrl+A Backspace >/dev/null || fail "the driver did not clear the name"
 drv type "new-$n.txt" >/dev/null || fail "the driver did not type the name"
 fsaved() { grep -q "surface file id=$fid source=fc paths=1$" "$log" && drv tree | jq -e --arg v "new-$n.txt" '[.. | objects | select(.kind? == "TextField" and .id? == "fc" and .value? == $v)] | length == 1' >/dev/null; }
 waitfor "the typed name" fsaved
+# The name field's caret (B34), as the hex field's: a click at its start
+# puts the caret there, a character goes in at the caret, and Delete
+# and Ctrl+A act on the text that shows. The name is new-N.txt again
+# at the end.
+name="new-$n.txt"
+read -r nx ny < <(drv tree | jq -r '[.. | objects | select(.kind? == "TextField" and .id? == "fc")][0].rect | "\(.x + 12) \(.y + (.h / 2 | floor))"')
+drv click "$nx" "$ny" >/dev/null || fail "the driver did not click the name field"
+waitfor "the name's caret at its start" fieldis fc "$name" 0 null
+drv key End ArrowLeft ArrowLeft ArrowLeft ArrowLeft >/dev/null || fail "the driver did not press the keys"
+waitfor "the name's caret before .txt" fieldis fc "$name" $((${#name} - 4)) null
+drv type "X" >/dev/null || fail "the driver did not type"
+waitfor "the X at the name's caret" fieldis fc "new-${n}X.txt" $((${#name} - 3)) null
+drv key Shift+ArrowLeft Delete >/dev/null || fail "the driver did not press the keys"
+waitfor "the X deleted" fieldis fc "$name" $((${#name} - 4)) null
+drv key Ctrl+A >/dev/null || fail "the driver did not press Ctrl+A"
+waitfor "the whole name selected" fieldis fc "$name" ${#name} '{"start":0,"end":'${#name}'}'
 drv screenshot "$out/moseygui-files-save.png" >/dev/null || fail "the driver gave no screenshot"
 fconfirm Save "[\"/srv/docs/new-$n.txt\"]"
 nochars

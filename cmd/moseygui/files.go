@@ -1,12 +1,9 @@
 package main
 
 import (
-	"unicode/utf8"
-
 	"gioui.org/layout"
 	"gioui.org/unit"
 
-	"github.com/danielbodart/mosey/internal/gui/caret"
 	"github.com/danielbodart/mosey/internal/gui/secret"
 	uiview "github.com/danielbodart/mosey/internal/gui/view"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
@@ -24,7 +21,7 @@ import (
 //   - a press on a file's row writes the chosen paths, with fieldedit's
 //     SetPaths, and sends nothing;
 //   - the name field keeps a draft in the renderer, as a ColorPicker's
-//     hex field does, and writes the directory and the name joined only
+//     hex field does (drafts.go), and writes the directory and the name joined only
 //     when the name is a file's name (view.SaveValue). A draft that is
 //     no name shows with the error edge and writes nothing.
 //
@@ -112,69 +109,23 @@ func firstPath(paths []string) string {
 	return paths[0]
 }
 
-// nameDraftOf is the draft of the name field n of the surface seq: the
-// one that it holds while the value at its path is the one that the
-// draft began from or wrote, else a new one with the name of that value.
-func (d *uiWidgets) nameDraftOf(seq uint64, n *uiview.Node) *hexDraft {
-	k := nodeKey{seq, n.Key}
-	now := firstPath(d.chosenPaths(seq, n.Path))
-	dr, ok := d.nameDrafts[k]
-	if !ok || dr.base != now {
-		if ok {
-			dr.text.Wipe()
-		}
-		dr = &hexDraft{text: secret.New(), base: now}
-		dr.text.Insert(uiview.NameOf(now))
-		d.nameDrafts[k] = dr
-	}
-	return dr
-}
-
-// editName runs f with the draft of the name field n of a FileChooser of
-// the surface seq, and writes the chooser's directory and the name
-// joined when the name is a file's name, or the empty list for no name
-// (view.SaveValue). It says whether the field has a path to write.
+// editName runs f with the draft of the name field n of a FileChooser
+// of the surface seq (editDraft), and writes the chooser's directory and
+// the name joined when the name is a file's name, or the empty list for
+// no name (view.SaveValue). It says whether the field has a path to
+// write.
 func (d *uiWidgets) editName(seq uint64, n *uiview.Node, f func(e *secret.Entry)) bool {
 	fc := nodeByKey(d.drawn[seq].root, n.Picker)
 	if _, ok := d.copyOf(seq); !ok || n.Path == nil || fc == nil {
 		return false
 	}
-	dr := d.nameDraftOf(seq, n)
-	f(dr.text)
-	if c := d.carets[nodeKey{seq, n.Key}]; c != nil {
-		c.reveal, c.goalSet = true, false
-	}
-	paths, ok := uiview.SaveValue(fc.Directory, string(dr.text.Bytes()))
+	paths, ok := uiview.SaveValue(fc.Directory, d.editDraft(seq, n, f))
 	if !ok {
 		return true
 	}
 	d.setPaths(seq, n, paths)
-	dr.base = firstPath(paths)
+	d.drafts.Wrote(nodeKey{seq, n.Key}, firstPath(paths))
 	return true
-}
-
-// moveName runs f with the draft of the name field n of the surface seq
-// for a move of its caret, which writes nothing.
-func (d *uiWidgets) moveName(seq uint64, n *uiview.Node, f func(e *secret.Entry)) bool {
-	if _, ok := d.copyOf(seq); !ok || n.Path == nil {
-		return false
-	}
-	f(d.nameDraftOf(seq, n).text)
-	if c := d.carets[nodeKey{seq, n.Key}]; c != nil {
-		c.reveal = true
-	}
-	return true
-}
-
-// nameDraft is the draft of the name field n of the surface seq while it
-// still holds, or nil: the value at its path is the one that the draft
-// began from or wrote.
-func (d *uiWidgets) nameDraft(seq uint64, n *uiview.Node) *hexDraft {
-	dr, ok := d.nameDrafts[nodeKey{seq, n.Key}]
-	if !ok || dr.base != firstPath(d.chosenPaths(seq, n.Path)) {
-		return nil
-	}
-	return dr
 }
 
 // nameShown is the text that the name field n of the surface seq shows,
@@ -183,8 +134,8 @@ func (d *uiWidgets) nameDraft(seq uint64, n *uiview.Node) *hexDraft {
 // edge; an empty one shows the label, as an empty field does.
 func (d *uiWidgets) nameShown(seq uint64, n *uiview.Node) (string, bool) {
 	shown := n.Value
-	if dr := d.nameDraft(seq, n); dr != nil {
-		shown = string(dr.text.Bytes())
+	if e, ok := d.heldDraft(seq, n); ok {
+		shown = string(e.Bytes())
 	}
 	dir := ""
 	if fc := nodeByKey(d.drawn[seq].root, n.Picker); fc != nil {
@@ -192,30 +143,4 @@ func (d *uiWidgets) nameShown(seq uint64, n *uiview.Node) (string, bool) {
 	}
 	_, ok := uiview.SaveValue(dir, shown)
 	return shown, !ok
-}
-
-// nameCaret is the anchor and the caret of the name field n of the
-// surface seq, as rune offsets of its text of runes characters, and
-// whether its draft has them.
-func (d *uiWidgets) nameCaret(seq uint64, n *uiview.Node, runes int) (anchor, at int, ok bool) {
-	dr := d.nameDraft(seq, n)
-	if dr == nil {
-		return 0, 0, false
-	}
-	b := dr.text.Bytes()
-	if utf8.RuneCount(b) != runes {
-		return 0, 0, false
-	}
-	return caret.RuneOffset(b, dr.text.Anchor()), caret.RuneOffset(b, dr.text.Caret()), true
-}
-
-// dropNameDrafts zeroes and drops the draft of each name field that this
-// frame did not draw.
-func (d *uiWidgets) dropNameDrafts() {
-	for k, dr := range d.nameDrafts {
-		if !d.used[k] {
-			dr.text.Wipe()
-			delete(d.nameDrafts, k)
-		}
-	}
 }

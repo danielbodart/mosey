@@ -28,20 +28,11 @@ import (
 //     by the picker's node. The sliders show it while the colour is the
 //     one that it draws as (view.Keep), so that a step that keeps the
 //     8-bit colour still moves its slider.
-//   - hexDrafts is the text of each hex field while the user types it,
-//     by the field's node. It writes only a text that oklch.ParseHex
-//     takes [§4.1 of the plan: "an invalid value gets an error edge and
-//     no write"], so a draft that is no colour yet shows with the error
-//     edge and the path keeps its colour.
-
-// hexDraft is the text of a hex field as the user types it, and base,
-// the value at its path when the draft last wrote or began. When the
-// value at the path is no longer base, a slider or the owner changed the
-// colour, and the field shows the new value: the draft goes.
-type hexDraft struct {
-	text *secret.Entry
-	base string
-}
+//   - the draft of each hex field, by the field's node (drafts.go): the
+//     text as the user types it, with its caret. It writes only a text
+//     that oklch.ParseHex takes [§4.1 of the plan: "an invalid value
+//     gets an error edge and no write"], so a draft that is no colour
+//     yet shows with the error edge and the path keeps its colour.
 
 // colorPicker draws a ColorPicker: its label and its swatch, inset as a
 // control is, then its parts, each inset as its own kind is, so that the
@@ -152,28 +143,16 @@ func (d *uiWidgets) setChannel(seq uint64, p *uiview.Node, v float64) {
 	keylogf("surface colour id=%d source=%s value=%s", seq, p.ID, hex)
 }
 
-// editHex runs f with the text of the hex field n of a ColorPicker of
-// the surface seq, and writes it when it is a colour, in lower case
-// (oklch.NormalHex). The text starts as the value at the path. It says
-// whether the field has a path to write.
+// editHex runs f with the draft of the hex field n of a ColorPicker of
+// the surface seq (editDraft), and writes it when it is a colour, in
+// lower case (oklch.NormalHex). The draft starts as the value at the
+// path. It says whether the field has a path to write.
 func (d *uiWidgets) editHex(seq uint64, n *uiview.Node, f func(e *secret.Entry)) bool {
 	st, ok := d.copyOf(seq)
 	if !ok || n.Path == nil {
 		return false
 	}
-	k := nodeKey{seq, n.Key}
-	now := d.colourValue(seq, n.Path)
-	dr, ok := d.hexDrafts[k]
-	if !ok || dr.base != now {
-		if ok {
-			dr.text.Wipe()
-		}
-		dr = &hexDraft{text: secret.New(), base: now}
-		dr.text.Insert(now)
-		d.hexDrafts[k] = dr
-	}
-	f(dr.text)
-	hex, ok := oklch.NormalHex(string(dr.text.Bytes()))
+	hex, ok := oklch.NormalHex(d.editDraft(seq, n, f))
 	if !ok {
 		return true
 	}
@@ -181,7 +160,7 @@ func (d *uiWidgets) editHex(seq uint64, n *uiview.Node, f func(e *secret.Entry))
 		uilogf("surface colour id=%d source=%s: %v", seq, n.ID, err)
 		return true
 	}
-	dr.base = hex
+	d.drafts.Wrote(nodeKey{seq, n.Key}, hex)
 	// A typed colour is exact: the sliders show its own OKLCH.
 	delete(d.colours, nodeKey{seq, n.Picker})
 	keylogf("surface colour id=%d source=%s value=%s", seq, n.ID, hex)
@@ -195,20 +174,9 @@ func (d *uiWidgets) editHex(seq uint64, n *uiview.Node, f func(e *secret.Entry))
 // as an empty field does.
 func (d *uiWidgets) hexShown(seq uint64, n *uiview.Node) (string, bool) {
 	shown := n.Value
-	if dr, ok := d.hexDrafts[nodeKey{seq, n.Key}]; ok && dr.base == n.Value {
-		shown = string(dr.text.Bytes())
+	if e, ok := d.heldDraft(seq, n); ok {
+		shown = string(e.Bytes())
 	}
 	_, ok := oklch.ParseHex(shown)
 	return shown, shown != "" && !ok
-}
-
-// dropHexDrafts zeroes and drops the draft of each hex field that this
-// frame did not draw.
-func (d *uiWidgets) dropHexDrafts() {
-	for k, dr := range d.hexDrafts {
-		if !d.used[k] {
-			dr.text.Wipe()
-			delete(d.hexDrafts, k)
-		}
-	}
 }

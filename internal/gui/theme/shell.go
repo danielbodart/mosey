@@ -241,6 +241,16 @@ func shell(b tokens) {
 	// path above and the button below].
 	b.px("control.file.height", 360)
 
+	// A List that has rows shows at least its first row, also in a
+	// place too small for it, such as a FileChooser that shares its
+	// place with other surfaces: a List that shows no row cannot be
+	// used. One row is enough to use it, and more would cut the parts
+	// after it, such as a FileChooser's confirm Button, out of a small
+	// place [D: Claude, 2026-12-29: with 3, the gui-smoke chooser lost
+	// its Save Button]. What does not fit is cut, as a surface taller
+	// than its share is (ui.md §11).
+	b.num("control.list.min-rows", 1)
+
 	// A ProgressBar is a track of 4 px with round ends, the fill in the
 	// primary colour on the secondary container, as Material 3's linear
 	// progress indicator (a 4 dp track; the active indicator primary,

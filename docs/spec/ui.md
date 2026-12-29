@@ -1804,6 +1804,13 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
     §4.1: "an invalid value gets an error edge and no write"]. When a
     slider or the owner changes the colour, the field shows the new
     value.
+  - The hex field keeps the text that the user types in a draft
+    (`fieldedit.Drafts`), and so does a `FileChooser`'s name field. A
+    draft is a `secret.Entry`, as a `TextField`'s text is, so it has the
+    same caret and selection, keys, clicks and drags (B34: "One edit
+    model serves both kinds of field"). Each move and each edit acts on
+    the draft. The draft is zeroed when the value at its path changes,
+    when the field is not drawn, and when its window goes.
   - The sliders show the colour's OKLCH. The renderer keeps the OKLCH
     value that a slider made last and shows it while the colour is still
     the one that it draws as [D: Claude, 2026-12-29]: many OKLCH values
@@ -1890,7 +1897,7 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
     `value` to carry the choice. A press on a file's row sends nothing.
   - A long directory scrolls in its `List`: the chooser is at most
     `control.file.height` high, and the `List` takes what the other
-    parts leave. A key that moves the selection scrolls to its row
+    parts leave, but at least its least length (§7, `List`). A key that moves the selection scrolls to its row
     (§12, B33).
   - The keys are those of its parts' kinds (§12).
 - **A `ProgressBar`** shows how far a task is. It is mosey's own, not in
@@ -1975,6 +1982,22 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
 - A `List` goes from the top and scrolls up and down, or with
   `direction` `horizontal` goes from the left and scrolls left and
   right. A row of a horizontal `List` is at most as wide as the list.
+- **A `List` that has rows is never shorter than its first rows**, the
+  theme's `control.list.min-rows` of them (1), or all of them when it
+  has fewer. It is measured along its direction [D: Claude,
+  2026-12-29: a `FileChooser` that shared its place with two other
+  surfaces drew its `List` 0 px high, so no row showed and none could
+  be pressed. One row is enough to use a `List`; more would cut the
+  parts after it, such as the chooser's confirm `Button`, out of a
+  small place]. A `Row` or a `Column` keeps this least length for each
+  child that holds such a `List`, also inside a `Card` or a
+  `FileChooser`, before it gives the other children their room. A
+  child with a `weight` gets its share by weight, but at least its
+  least length, and the others share the rest by weight [CSS Flexible
+  Box Layout 1 §9.7: a child below its minimum is frozen at it]. So
+  the children after a `List` get less room. What does not fit is cut
+  where the surface ends, as for a surface taller than its share
+  (§11). `view.Room` and `view.Shares` hold the arithmetic.
 - `children` is a list of ids, or a template `{componentId, path}` over
   a list in the data model [A2UI]. A template binds each row's value,
   never its position (§10).
@@ -2494,7 +2517,7 @@ variant `primary` uses the button's primary tokens. The map:
 | `Slider` | the width of its place; the label a `Text` `body`, with the value as a `Text` `caption` at the end of its line, at least `control.slider.gap` after the label; under it a track of `control.slider.track` with round ends, `color.primary` up to the thumb and `color.secondary-container` after it; a round thumb of `control.slider.thumb` in `color.primary`, whose centre stays half its width inside the ends. Selected, a ring of `border.focus` in `color.focus` round the thumb. `spacing.pad` round it |
 | `ColorPicker` | the width of its place; the label a `Text` `body`, then `control.colour.gap`, then a swatch of the colour, the width of its place and `control.colour.swatch` high, with the corner `radius.swatch` and an edge of `border.edge` in `color.outline`; a value that is no colour draws no fill, with the error edge of a `number` field. `spacing.pad` round these; below them its parts, each as a `Slider` or a `TextField` draws, a slider's value as CSS Color 4 writes `oklch()` (`72.3%`, `0.123`, `145.2°`) |
 | `ProgressBar` | the width of its place; a track of `control.progress.track` with the corner `radius.progress` in `color.secondary-container`; on it, cut to the track, the fill in `color.primary`. `indeterminate`: a fill of `control.progress.share` of the track that slides across it once in each `control.progress.cycle`, coming in at the start and going out at the end. `spacing.pad` round it |
-| `FileChooser` | the width of its place, at most `control.file.height` high; its parts in a column, each drawn as its kind: the directory a `Text` `body`, the `List` of `borderless` rows, which takes the height that the others leave, each row an `Icon` and a `Text` `body`, the name field a `TextField`, and the confirm `Button` `primary` |
+| `FileChooser` | the width of its place, at most `control.file.height` high; its parts in a column, each drawn as its kind: the directory a `Text` `body`, the `List` of `borderless` rows, which takes the height that the others leave, and at least `control.list.min-rows` rows, each row an `Icon` and a `Text` `body`, the name field a `TextField`, and the confirm `Button` `primary` |
 | a surface's panel | `color.surface-container` over `color.surface` |
 | a surface without the focus | an edge of `border.edge` in `color.outline-variant` |
 | the surface with the focus | a ring of `border.focus` in `color.focus`, and a glow of `effect.glow.steps` rings of `color.focus` in the gap, the first at `effect.glow.alpha` |
@@ -2517,8 +2540,9 @@ variant `primary` uses the button's primary tokens. The map:
 - **A padding** is a `number`: a multiple of `spacing.pad`. So a file
   that changes `spacing.pad` changes each padding too.
 - **The ranges of the numbers:** an alpha or a strength is 0 to 1;
-  `effect.glow.steps` is a whole number from 1 to 32; a padding is 0
-  to 16; `typography.line-height` and `menu.row-height` are 1 to 4;
+  `effect.glow.steps` is a whole number from 1 to 32;
+  `control.list.min-rows` is a whole number from 1 to 16; a padding is
+  0 to 16; `typography.line-height` and `menu.row-height` are 1 to 4;
   `menu.padding` is 0 to 4; `menu.gap` is a whole number from 0 to 16;
   `menu.shadow-offset` is 0 to 16; `terminal.line-ratio` and
   `terminal.curl-height` are 0 to 0.5; `status.spinner-steps` is a
@@ -3711,7 +3735,7 @@ values that it cites.
 | `MaxDimension` | 1024 px | gui/theme | [choice: larger than any font size or pad that fits a window] §7.2 |
 | `MaxThemeDuration` | 10 s: the longest `duration` (`theme.MaxDuration`) | gui/theme | [choice: a theme's durations are flashes, fades and messages that a person waits for] §7.2 |
 | `MaxThemeFamily` | 64 B: a `fontFamily` name (`theme.MaxFamily`) | gui/theme | [choice: the longest name of a common font family is under 40 B] §7.2 |
-| the ranges of the theme's numbers | an alpha or a strength 0 to 1; `effect.glow.steps` 1 to 32, whole; a padding 0 to 16; `typography.line-height` and `menu.row-height` 1 to 4; `menu.padding` 0 to 4; `menu.gap` 0 to 16, whole; `menu.shadow-offset` 0 to 16; `terminal.line-ratio` and `terminal.curl-height` 0 to 0.5; `status.spinner-steps` 2 to 60, whole; `bar.bell-time` 0 to 499 ms; `status.spinner-turn` 100 ms to 10 s | gui/theme | [choice: each holds a value that draws sensibly; a value outside it draws nothing useful] §7.2 |
+| the ranges of the theme's numbers | an alpha or a strength 0 to 1; `effect.glow.steps` 1 to 32, whole; `control.list.min-rows` 1 to 16, whole; a padding 0 to 16; `typography.line-height` and `menu.row-height` 1 to 4; `menu.padding` 0 to 4; `menu.gap` 0 to 16, whole; `menu.shadow-offset` 0 to 16; `terminal.line-ratio` and `terminal.curl-height` 0 to 0.5; `status.spinner-steps` 2 to 60, whole; `bar.bell-time` 0 to 499 ms; `status.spinner-turn` 100 ms to 10 s | gui/theme | [choice: each holds a value that draws sensibly; a value outside it draws nothing useful] §7.2 |
 | `MaxTextPx` | 1000 px: the largest text that moseygui draws | gui/theme | [M: Gio's shaper keeps a glyph's size in 16 bits of 26.6 fixed point and panics at 1024 px] §7.2 |
 | `MaxWeight` | 1000 | gui/view | [choice: a weight is a share, so a larger one only crowds out the others] §7.3 |
 | the presses that wait | 64 | moseygui | [choice: far more than a user clicks while the server acknowledges] §7.3 |

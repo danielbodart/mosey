@@ -48,11 +48,13 @@ func (d *uiWidgets) localOf(s *a2ui.Surface) *a2ui.Surface {
 // next frame scrolls the text to the caret (caret.go).
 func (d *uiWidgets) edit(seq uint64, n *uiview.Node, f func(e *secret.Entry)) bool {
 	if n.Part == uiview.PartHex {
-		// A ColorPicker's hex field writes only a colour (colour.go).
+		// A ColorPicker's hex field writes only a colour (colour.go),
+		// from its draft (drafts.go).
 		return d.editHex(seq, n, f)
 	}
 	if n.File == uiview.FileName {
-		// A FileChooser's name field writes only a path (files.go).
+		// A FileChooser's name field writes only a path (files.go),
+		// from its draft.
 		return d.editName(seq, n, f)
 	}
 	st, ok := d.copyOf(seq)
@@ -152,8 +154,12 @@ func obscured(root *uiview.Node) bool {
 
 // wipeEdits zeroes and drops the text of each surface that this frame
 // did not draw: the surface went, by deleteSurface or by its owner's
-// end, or its window went (ui.md §5.6). all wipes every surface's.
+// end, or its window went (ui.md §5.6). all wipes every surface's,
+// and every draft (drafts.go).
 func (d *uiWidgets) wipeEdits(all bool) {
+	if all {
+		d.drafts.Keep(func(nodeKey) bool { return false })
+	}
 	for seq, st := range d.edits {
 		if all || !d.drawnNow[seq] {
 			st.Wipe()
