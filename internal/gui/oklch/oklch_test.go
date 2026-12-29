@@ -1,4 +1,4 @@
-package titlebar
+package oklch
 
 import (
 	"image/color"
@@ -75,6 +75,68 @@ func TestOutOfRangeInputGivesAValidColour(t *testing.T) {
 	for _, o := range []OKLCH{{-1, 0.1, 0}, {2, 0.1, 0}, {0.5, -1, 0}, {0.5, 5, 720}} {
 		if c := SRGB(o); c.A != 0xff {
 			t.Errorf("%+v gives %v, want an opaque colour", o, c)
+		}
+	}
+}
+
+func TestGamutKeepsAColourThatIsInside(t *testing.T) {
+	in := FromSRGB(color.NRGBA{0x5f, 0xe3, 0xb8, 0xff})
+	if got := Gamut(in); got != in {
+		t.Errorf("%+v became %+v", in, got)
+	}
+}
+
+func TestGamutReducesOnlyTheChromaOfAColourOutside(t *testing.T) {
+	in := OKLCH{L: 0.7, C: 0.4, H: 150}
+	got := Gamut(in)
+	if got.L != in.L || got.H != in.H || got.C >= in.C || got.C <= 0 {
+		t.Errorf("%+v became %+v, want the same L and H with less chroma", in, got)
+	}
+	if !inGamut(got.linear()) {
+		t.Errorf("%+v is still outside the gamut", got)
+	}
+	// The chroma is the largest that fits: a little more is outside.
+	if inGamut(OKLCH{got.L, got.C + 1e-3, got.H}.linear()) {
+		t.Errorf("chroma %v could be larger", got.C)
+	}
+}
+
+func TestGamutReadsANonFiniteValueAsZero(t *testing.T) {
+	nan, inf := math.NaN(), math.Inf(1)
+	for _, o := range []OKLCH{{nan, 0.1, 0}, {0.5, nan, 0}, {0.5, 0.1, nan}, {inf, -inf, inf}} {
+		g := Gamut(o)
+		for _, v := range []float64{g.L, g.C, g.H} {
+			if math.IsNaN(v) || math.IsInf(v, 0) {
+				t.Errorf("%+v gives %+v, want finite parts", o, g)
+			}
+		}
+		if c := SRGB(o); c.A != 0xff {
+			t.Errorf("%+v gives %v, want an opaque colour", o, c)
+		}
+	}
+}
+
+func TestEverySRGBColourHasAChromaBelowMaxChroma(t *testing.T) {
+	// The corners of the RGB cube have the largest chroma.
+	for _, c := range []color.NRGBA{
+		{0xff, 0, 0, 0xff}, {0, 0xff, 0, 0xff}, {0, 0, 0xff, 0xff},
+		{0xff, 0xff, 0, 0xff}, {0, 0xff, 0xff, 0xff}, {0xff, 0, 0xff, 0xff},
+	} {
+		if o := FromSRGB(c); o.C >= MaxChroma {
+			t.Errorf("%v has chroma %v, above %v", c, o.C, MaxChroma)
+		}
+	}
+}
+
+func TestTheFirstStepFromBlackIsTheLargest(t *testing.T) {
+	first := FromSRGB(color.NRGBA{1, 1, 1, 0xff}).L
+	if first >= hexTolerance {
+		t.Errorf("#010101 has L %v, above the tolerance %v", first, hexTolerance)
+	}
+	// Each step along each channel from black is no larger.
+	for _, c := range []color.NRGBA{{1, 0, 0, 0xff}, {0, 1, 0, 0xff}, {0, 0, 1, 0xff}} {
+		if d := labDistance(OKLCH{}, FromSRGB(c)); d > hexTolerance {
+			t.Errorf("%v is %v from black, above the tolerance", c, d)
 		}
 	}
 }

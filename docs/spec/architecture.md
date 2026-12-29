@@ -132,6 +132,7 @@ server                          (all of the above but client, terminal, render)
 client                          (all of the above but server, pty, sandbox, spawn, ipc, emu)
 app                             (client, server, install, bootstrap, sshclient, sshconfig, terminal, nocore, predict, render, sandbox, startup, userenv) -- on windows not server, install or sandbox
 gui/guienv                      (bootstrap, userenv) -- moseygui's part of the environment
+gui/oklch                       ()              -- sRGB, "#rrggbb" and OKLCH, and gamut mapping by chroma (titlebar, ColorPicker)
 gui/frame                       (ui/hop, gui/titlebar) -- the facts of a frame (G20 item 1)
 gui/layout                      (ui/a2ui, uisock) -- the layout file, placement, focus and key routing (G20 items 8, 9)
 gui/view                        (ui/a2ui)       -- one surface as the tree that moseygui draws (ui.md §7.3)
