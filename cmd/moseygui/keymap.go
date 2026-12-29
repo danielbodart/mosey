@@ -90,6 +90,10 @@ func (w *window) routeKey(e key.Event) bool {
 			w.pasting.readClipboard, w.pasting.toField = true, true
 		}
 		return true
+	case d == uilayout.ToLocal && a.Name == uilayout.ActCopy && w.uiDraw.localCopy(focused):
+		// A copy takes the selection of the TextField that the keys
+		// type into, not the terminal's (B34): clipboardWork writes it.
+		return true
 	case d != uilayout.ToLocal && d != uilayout.ToWidget && w.fieldKey(&w.uiDraw.uiWidgets, focused, k):
 		// The field's own keys come before the surface's mosey_keys
 		// (ui.md §12).

@@ -210,6 +210,13 @@ func shell(b tokens) {
 	// characters, CSS's initial tab-size, which a textarea has.
 	b.num("control.field.long.lines", 3)
 	b.num("control.field.tab-size", 8)
+	// A TextField's caret is a line as wide as GTK's text caret, a share
+	// of the line's height (gtk-cursor-aspect-ratio), as the terminal's
+	// line cursor is; its selected text has the terminal's selection
+	// behind it, so that a selection looks the same in the whole window
+	// [D: Claude, 2026-12-29].
+	b.ref("control.field.caret", Number, "terminal.line-ratio")
+	b.ref("control.field.selection", Color, "terminal.selection")
 
 	// A DateTimeInput's day grid has cells of 40 px, as Material 3's
 	// date picker draws its days (a 40 dp container), 8 px below its

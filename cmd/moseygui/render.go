@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"math"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -22,6 +23,7 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget"
 
+	"github.com/danielbodart/mosey/internal/gui/caret"
 	"github.com/danielbodart/mosey/internal/gui/driver"
 	"github.com/danielbodart/mosey/internal/gui/frame"
 	"github.com/danielbodart/mosey/internal/gui/hosts"
@@ -969,23 +971,18 @@ func (w *window) pressed(d *uiWidgets, seq uint64, n *uiview.Node) {
 // hides it again (ui.md §5.6). The eye is the renderer's own: it is no
 // node of the surface, no action goes to the owner for it, and the
 // owner can neither press it nor hide it. A click on the field selects
-// it, so that the keys type into it; the click also gives its surface the
-// focus.
+// it, so that the keys type into it, and puts its caret there; the click
+// also gives its surface the focus. The text is on one line that
+// scrolls to keep the caret in view (B34, caret.go).
 func (r *renderer) textField(gtx layout.Context, seq uint64, n *uiview.Node) layout.Dimensions {
 	k := nodeKey{seq, n.Key}
 	d := r.wd
 	d.used[k] = true
-	c, ok := d.clicks[k]
-	if !ok {
-		c = new(widget.Clickable)
-		d.clicks[k] = c
-	}
-	for c.Clicked(gtx) {
-		d.selectField(seq, n)
-	}
+	fc := d.caretOf(k)
 	obscure := n.Variant == "obscured"
 	var eye *widget.Clickable
 	if obscure {
+		var ok bool
 		if eye, ok = d.eyes[k]; !ok {
 			eye = new(widget.Clickable)
 			d.eyes[k] = eye
@@ -1022,36 +1019,67 @@ func (r *renderer) textField(gtx layout.Context, seq uint64, n *uiview.Node) lay
 		if obscure {
 			eyeW = line + sx
 		}
-		dims := c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		room := max(gtx.Constraints.Max.X-2*sx-eyeW, 0)
+		cm := op.Record(gtx.Ops)
+		paint.ColorOp{Color: colour}.Add(gtx.Ops)
+		material := cm.Stop()
+		// The value on one line that scrolls to the caret (B34); the
+		// label, while the field is empty, cut to the room as before.
+		var t shaped
+		runes := 0
+		if value == "" {
+			t = r.shapeText(gtx, f, size, "", room, material)
 			g := gtx
-			g.Constraints.Max = image.Pt(max(gtx.Constraints.Max.X-2*sx-eyeW, 0), max(gtx.Constraints.Max.Y-2*ty, 0))
-			g.Constraints.Min = image.Point{}
+			g.Constraints = layout.Constraints{Max: image.Pt(room, max(gtx.Constraints.Max.Y-2*ty, 0))}
 			m := op.Record(gtx.Ops)
-			cm := op.Record(gtx.Ops)
-			paint.ColorOp{Color: colour}.Add(gtx.Ops)
-			material := cm.Stop()
 			ld := widget.Label{MaxLines: 1}.Layout(g, r.shaper, f, size, shown, material)
-			label := m.Stop()
-			sz := gtx.Constraints.Constrain(image.Pt(gtx.Constraints.Max.X, max(ld.Size.Y, line)+2*ty))
-			rect := image.Rectangle{Max: sz}
-			rr := gtx.Dp(unit.Dp(float32(th.ButtonRadius)))
-			edgeLine(gtx, rect, rr, gtx.Dp(unit.Dp(float32(th.Edge))), r.flat(th.Outline))
-			ring := 0
-			if selected {
-				ring = gtx.Dp(unit.Dp(float32(th.Ring)))
-				edgeLine(gtx, rect, rr, ring, th.Focus)
-			}
-			if invalid {
-				// A number field whose text is no number: an edge of
-				// the error colour, inside the focus ring when the
-				// field is selected, so that both show (ui.md §7.2).
-				edgeLine(gtx, rect.Inset(ring), max(rr-ring, 0), gtx.Dp(unit.Dp(float32(th.FieldErrorEdge))), th.Error)
-			}
-			t := op.Offset(image.Pt(sx, (sz.Y-ld.Size.Y)/2)).Push(gtx.Ops)
-			label.Add(gtx.Ops)
-			t.Pop()
-			return layout.Dimensions{Size: sz}
-		})
+			t.paint, t.size = m.Stop(), ld.Size
+		} else {
+			t = r.shapeText(gtx, f, size, shown, unbounded, material)
+			runes = utf8.RuneCountInString(value)
+		}
+		textH := max(t.size.Y, line)
+		sz := gtx.Constraints.Constrain(image.Pt(gtx.Constraints.Max.X, textH+2*ty))
+		rect := image.Rectangle{Max: sz}
+		rr := gtx.Dp(unit.Dp(float32(th.ButtonRadius)))
+		edgeLine(gtx, rect, rr, gtx.Dp(unit.Dp(float32(th.Edge))), r.flat(th.Outline))
+		ring := 0
+		if selected {
+			ring = gtx.Dp(unit.Dp(float32(th.Ring)))
+			edgeLine(gtx, rect, rr, ring, th.Focus)
+		}
+		if invalid {
+			// A number field whose text is no number: an edge of
+			// the error colour, inside the focus ring when the
+			// field is selected, so that both show (ui.md §7.2).
+			edgeLine(gtx, rect.Inset(ring), max(rr-ring, 0), gtx.Dp(unit.Dp(float32(th.FieldErrorEdge))), th.Error)
+		}
+		anchor, at := d.caretAt(seq, n, runes)
+		cw := r.caretWidth(line)
+		if selected {
+			// The least scroll that shows the caret.
+			cx, _ := t.ix.Pos(at)
+			x := int(math.Round(float64(cx)))
+			fc.scroll = min(fc.scroll, x)
+			fc.scroll = max(fc.scroll, x+cw-room)
+		}
+		fc.scroll = min(max(fc.scroll, 0), max(t.size.X+cw-room, 0))
+		fc.reveal = false
+		origin := image.Pt(sx-fc.scroll, (sz.Y-t.size.Y)/2)
+		fc.ix, fc.shown, fc.runes, fc.relayout, fc.origin = t.ix, caret.Shown{}, runes, nil, layout.FPt(origin)
+		area := clip.Rect{Min: image.Pt(sx, 0), Max: image.Pt(sx+room, sz.Y)}.Push(gtx.Ops)
+		o := op.Offset(origin).Push(gtx.Ops)
+		if selected {
+			r.drawSelection(gtx, t.ix, anchor, at)
+		}
+		t.paint.Add(gtx.Ops)
+		if selected {
+			r.drawCaret(gtx, t.ix, at, cw)
+		}
+		o.Pop()
+		area.Pop()
+		r.fieldPointer(gtx, seq, n, fc, sz)
+		dims := layout.Dimensions{Size: sz}
 		if seq != 0 {
 			r.placed = append(r.placed, placedAt{kind: placedField, key: k, source: n.ID, rect: image.Rectangle{Max: dims.Size}})
 		}

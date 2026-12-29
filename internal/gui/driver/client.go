@@ -46,7 +46,9 @@ Commands:
   key [-window W] KEY...            press each KEY, for example Ctrl+Shift+N
   press [-window W] [-surface S] (-id ID | -node N)
                                     press a component
-  click [-window W] [-button B] X Y click at pixel X, Y
+  click [-window W] [-button B] [-clicks N] X Y
+                                    click N times (default 1) at pixel X, Y
+  drag [-window W] X Y TOX TOY      press at X, Y, move to TOX, TOY, release
   scroll [-window W] X Y STEPS      turn the wheel STEPS notches at X, Y
   buttons LAYOUT                    set the window buttons, as GNOME does
   screenshot [-window W] FILE       write a PNG of the window to FILE
@@ -254,6 +256,7 @@ func parseCommand(args []string) (*command, error) {
 	from := fs.Uint64("from", 0, "")
 	timeout := fs.Duration("timeout", 0, "")
 	button := fs.String("button", "", "")
+	clicks := fs.Uint("clicks", 0, "")
 	screenFile := fs.String("screen", "", "")
 	if err := fs.Parse(args); err != nil {
 		return nil, err
@@ -281,6 +284,9 @@ func parseCommand(args []string) (*command, error) {
 	}
 	if *button != "" {
 		set("button", *button)
+	}
+	if *clicks > 0 {
+		set("clicks", *clicks)
 	}
 	args1 := func(what string) (string, error) {
 		if len(pos) != 1 {
@@ -321,15 +327,12 @@ func parseCommand(args []string) (*command, error) {
 			return nil, errors.New("key takes one key or more")
 		}
 		set("key", pos)
-	case OpClick, OpScroll:
-		want := 2
-		if name == string(OpScroll) {
-			want = 3
+	case OpClick, OpScroll, OpDrag:
+		keys := map[Op][]string{OpClick: {"x", "y"}, OpScroll: {"x", "y", "steps"}, OpDrag: {"x", "y", "to_x", "to_y"}}[Op(name)]
+		if len(pos) != len(keys) {
+			return nil, fmt.Errorf("%s takes %d numbers", name, len(keys))
 		}
-		if len(pos) != want {
-			return nil, fmt.Errorf("%s takes %d numbers", name, want)
-		}
-		for i, k := range []string{"x", "y", "steps"}[:want] {
+		for i, k := range keys {
 			n, err := number(pos[i])
 			if err != nil {
 				return nil, err

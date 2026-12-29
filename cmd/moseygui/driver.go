@@ -393,6 +393,8 @@ func (w *window) driverAct(gtx layout.Context, r driver.Request) error {
 		return w.driverClick(p, r)
 	case driver.OpScroll:
 		return w.driverScroll(p, r)
+	case driver.OpDrag:
+		return p.drag(r.X, r.Y, r.ToX, r.ToY)
 	}
 	return fmt.Errorf("%s is not an act", r.Op)
 }
@@ -444,11 +446,13 @@ func (sw *surfaceWin) driverAct(gtx layout.Context, r driver.Request) error {
 		}
 		return p.press(r)
 	case driver.OpClick:
-		_, _, err := p.click(r.X, r.Y, r.Button)
+		_, _, err := p.click(r.X, r.Y, r.Button, r.Clicks)
 		return err
 	case driver.OpScroll:
 		p.scroll(r.X, r.Y, r.Steps)
 		return nil
+	case driver.OpDrag:
+		return p.drag(r.X, r.Y, r.ToX, r.ToY)
 	}
 	return fmt.Errorf("%s is not an act", r.Op)
 }
@@ -563,7 +567,7 @@ func (w *window) driverClick(p pane, r driver.Request) error {
 		}
 		return nil
 	}
-	handled, term, err := p.click(x, y, r.Button)
+	handled, term, err := p.click(x, y, r.Button, r.Clicks)
 	if err != nil || handled || term == nil {
 		return err
 	}
@@ -678,7 +682,7 @@ func (p pane) hitAt(x, y float64) hits {
 // the left button presses a component, as Gio's Clickable takes only
 // it. It says whether a surface or the layout took the click, else gives
 // the terminal under the point, if any.
-func (p pane) click(x, y float64, button string) (bool, *placedAt, error) {
+func (p pane) click(x, y float64, button string, clicks int) (bool, *placedAt, error) {
 	h := p.hitAt(x, y)
 	if h.top != nil && h.top.key.seq == uilayout.NoSurface && button == driver.Left {
 		// A Button of the local layout does its local action.
@@ -732,7 +736,14 @@ func (p pane) click(x, y float64, button string) (bool, *placedAt, error) {
 				p.d.closeModal(seq, n)
 				hit = true
 			case placedField:
-				p.d.selectField(seq, n)
+				// The press of the field's pointer handler: the caret
+				// goes to the point, or a word or all is selected
+				// (fieldPress).
+				p.d.fieldPress(seq, n, p.inBox(h.top, x, y), clicks, false)
+				// A click releases at once.
+				if fc, ok := p.d.carets[h.top.key]; ok {
+					fc.dragging = false
+				}
 			}
 		}
 	}
@@ -757,6 +768,36 @@ func (p pane) click(x, y float64, button string) (bool, *placedAt, error) {
 		p.take(seq)
 	}
 	return true, nil, nil
+}
+
+// inBox is the point (x, y) of the window in the box that at placed.
+func (p pane) inBox(at *placedAt, x, y float64) f32.Point {
+	o := at.rect.Min.Add(image.Pt(0, p.top))
+	return f32.Pt(float32(x)-float32(o.X), float32(y)-float32(o.Y))
+}
+
+// drag presses at (x, y), moves to (toX, toY) and releases there, as a
+// pointer drags: on a TextField, the press puts the caret and the drag
+// selects the text to the end point (fieldPress, fieldDrag). A drag
+// that starts on anything else is refused: only a field takes one yet.
+func (p pane) drag(x, y, toX, toY float64) error {
+	h := p.hitAt(x, y)
+	if h.surface == nil || h.top == nil || h.top.kind != placedField || h.top.key.seq != h.surface.key.seq {
+		return fmt.Errorf("no TextField at %v, %v: a drag starts on a TextField", x, y)
+	}
+	field := *h.top
+	if _, _, err := p.click(x, y, driver.Left, 1); err != nil {
+		return err
+	}
+	n := nodeByKey(p.d.drawn[field.key.seq].root, field.key.key)
+	fc, ok := p.d.carets[field.key]
+	if n == nil || !ok {
+		return fmt.Errorf("the TextField at %v, %v went", x, y)
+	}
+	// The press is held, unlike a click's.
+	fc.dragging = true
+	p.d.fieldDrag(field.key.seq, n, p.inBox(&field, toX, toY), true)
+	return nil
 }
 
 // scroll turns the wheel steps notches at (x, y): a List of a surface
@@ -1156,6 +1197,11 @@ func (p pane) component(seq uint64, n *uiview.Node) driver.Component {
 		if n.Variant == "obscured" {
 			c.Obscured, c.Revealed = true, p.d.revealed[k]
 			c.Value = strings.Repeat(secret.Dot, utf8.RuneCountInString(n.Value))
+		}
+		anchor, at := p.d.caretAt(seq, n, utf8.RuneCountInString(c.Value))
+		c.Caret = &at
+		if anchor != at {
+			c.Selection = &driver.Span{Start: min(anchor, at), End: max(anchor, at)}
 		}
 	}
 	if label != "" {

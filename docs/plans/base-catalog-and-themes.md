@@ -244,6 +244,7 @@ protocol number changes.
 | `DateTimeInput` | a strict typed field (`YYYY-MM-DD`, `HH:MM`), and a day grid inside the surface, not a popover | Up and Down change the part under the cursor |
 | `Tabs` | `tabs.shape`: `underline`, `pill` or `segmented`; the active tab in renderer state, by `Node.Key` | Left, Right, Home and End |
 | `Modal` | a scrim clipped to the surface's panel; the frame stays readable outside it | Esc or a click on the scrim closes it; Tab stays inside it |
+| `TextField` (each variant) | a caret and a selection (B34); a field of one line scrolls sideways to the caret | the arrows, Home, End, Ctrl with them, Shift to select, Backspace, Delete, Ctrl+A, Ctrl+C, Ctrl+X, Ctrl+V, a click, a drag, a double and a triple click |
 | `TextField` `number` | the one-line field; only number characters | an invalid value gets an error edge and no write |
 | `TextField` `longText` | its own multi-line buffer beside `fieldedit`; it wraps with the shaper | Enter adds a line; Ctrl+Enter goes to `mosey_keys`; Tab moves between stops |
 | `ProgressBar` | a track and a fill; the indeterminate form slides; it asks for frames only while it shows, and it stops under the driver | none |
@@ -251,9 +252,28 @@ protocol number changes.
 | `FileChooser` | `view.Build` expands it into a path `Text`, a `List` of row buttons and a name field | a directory row sends `navigate` with its path |
 | `Notification` | draws nothing; it goes to `internal/gui/notify` (§5) | a click sends its action and raises the surface |
 
-The multi-line buffer is our own, not Gio's `widget.Editor`, because the
-driver's key injection, the key log and the wipe all use our path. v1 has
-no IME composition in a `longText` field.
+The text buffer of every field is our own (`secret.Entry`), not Gio's
+`widget.Editor`, and so is its caret (B34) [D: Dan, 2026-12-29]. The
+reasons:
+
+- An obscured field's text is one fixed array that never grows, and
+  the data model shares it (`a2ui.SharedString`). Every edit zeroes
+  what it removes. An edit in the middle moves the bytes inside the
+  array and zeroes the freed tail. The text is a `[]byte` from the key
+  press to the owner's socket (`ui.md` §5.6). `widget.Editor` keeps its
+  text in buffers of its own, which grow and which nobody zeroes.
+- Copy and cut do nothing in an obscured field, and paste works.
+- Input is whole or nothing: a text with invalid UTF-8, a control
+  character or too many bytes is refused whole.
+- Every key goes through the handler that a real key reaches, so the
+  driver can do nothing that a user cannot, and the key log writes no
+  character of a key.
+
+One edit model serves a field of one line and a `longText` field.
+`internal/gui/caret` maps the shaped glyphs to the text for a click, a
+drag and the moves by drawn lines; its approach follows Gio's editor
+index (`widget/index.go`), in our own code. v1 has no IME composition
+in a field.
 
 ### 4.2 Focus and keys
 

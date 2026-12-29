@@ -1241,6 +1241,11 @@ an obscured field (`ui.md` §5.6). Changed 2026-12-20 [D: Dan,
   - the renderer keeps the text as bytes, its copy of the data model
     shares them, and it zeroes them when the surface goes, and when an
     owner makes the field another variant (`ui.md` §4.1);
+  - the text is one array of the field's bound that never grows: an
+    edit at the caret moves the bytes after it inside that array and
+    zeroes the bytes that it frees, and the caret and the selection
+    are offsets, not copies (B34 of
+    `docs/plans/base-catalog-and-themes.md`);
   - each action event of a surface with an obscured field is marked;
     the renderer detaches a marked press into an array of its own, the
     client zeroes that array when the event is in the stream and the
@@ -1255,8 +1260,11 @@ an obscured field (`ui.md` §5.6). Changed 2026-12-20 [D: Dan,
     zeroes each line that it writes or drops;
   - no log shows the context or the edits of a marked event, or the
     length of the value;
-  - the field shows dots, copy and cut do nothing, and its eye is the
-    renderer's own, so the owner cannot press, hide or fake it.
+  - the field shows dots, copy and cut do nothing, so its bytes reach
+    no clipboard, and its eye is the renderer's own, so the owner
+    cannot press, hide or fake it. The driver's tree and AT-SPI give
+    the field's caret and selection as offsets into the dots, which
+    the field shows anyway.
 - **The owner sees the value as typed.** The owner chose the binding,
   so a `Text` that binds the same path shows the value as the user
   types, as A2UI's reactivity says. This is the owner's own surface and
