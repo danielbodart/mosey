@@ -95,6 +95,13 @@ func FuzzBuild(f *testing.F) {
 		`{"id":"n","component":"Modal","trigger":"nt","content":"nc"},{"id":"nt","component":"Text","text":"More"},{"id":"nc","component":"CheckBox","label":"x","value":true},`+
 		`{"id":"l","component":"List","children":["lm"]},{"id":"lm","component":"Modal","trigger":"lt","content":"lc"},{"id":"lt","component":"Text","text":"row"},{"id":"lc","component":"Text","text":"in"}`,
 		`{"n":"a"}`)))
+	// A number field and a longText field, with values of the data
+	// model that are a number, no number and lines (stage 3 step 11).
+	f.Add([]byte(createLine(`{"id":"root","component":"Column","children":["n","m","t"]},`+
+		`{"id":"n","component":"TextField","label":"Count","value":{"@path":"/n"},"variant":"number"},`+
+		`{"id":"m","component":"TextField","label":"Price","value":{"@path":"/m"},"variant":"number"},`+
+		`{"id":"t","component":"TextField","label":"Notes","value":{"@path":"/t"},"variant":"longText"}`,
+		`{"n":7,"m":"1.","t":"one\ntwo\tthree"}`)))
 	f.Fuzz(func(t *testing.T, in []byte) {
 		for _, scope := range []a2ui.Scope{a2ui.Remote, a2ui.Local} {
 			s := surfaceFrom(in, scope)

@@ -1488,7 +1488,7 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
 | 5 | `List` | **children** (ids or a template), weight, direction (`vertical`, `horizontal`), align (`stretch`, `start`, `center`, `end`) | the hosts list, the sessions list |
 | 6 | `Terminal` | weight | the local layout only |
 | 7 | `Surfaces` | **group** (`""` is the default place), frame (`bar`, `line`), weight | the local layout only |
-| 8 | `TextField` | **label**, **value**, variant (`shortText`, `obscured`), weight | the passphrase question (§7.5); remote programs (§5.6) |
+| 8 | `TextField` | **label**, **value**, variant (`shortText`, `obscured`, `longText`, `number`), weight | the passphrase question (§7.5); remote programs (§5.6) |
 | 9 | `Image` | **url** (a `data:` URL only), description, fit (`fill`, `contain`, `cover`, `none`, `scaleDown`), variant (`mediumFeature`, `icon`, `avatar`, `smallFeature`, `largeFeature`, `header`), weight | remote programs |
 | 10 | `Icon` | **name** (a name, `{"svgPath": ...}` or a binding), weight | remote programs |
 | 11 | `Card` | **child**, weight | remote programs |
@@ -1781,9 +1781,24 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
   the text when it binds the path [A2UI]. A literal `value`, or one that
   binds `/`, shows its text, and the user cannot edit it.
 - The variants are `shortText`, one line, `obscured`, one line for a
-  secret (§5.6), and `longText`, text of several lines. A2UI's `number`
-  is refused until a surface needs it [D: Claude, 2026-12-20]. A2UI's
-  `placeholder` and `@checks` are not in catalog v1.
+  secret (§5.6), `longText`, text of several lines, and `number`, one
+  line for a number [A2UI]. A2UI's `placeholder` and `@checks` are not
+  in catalog v1.
+- **A `number` field** takes only the characters of a number: the
+  digits, `-`, `+`, `.`, `e` and `E`. A typed text or a paste with
+  another character is refused whole. Its value is a string, as A2UI's
+  `DynamicString` says, so the renderer writes the text, not a JSON
+  number [A2UI basic catalog, `TextField.value`]. It writes the text
+  only while the text is a number or is empty [§4.4 of
+  `docs/plans/base-catalog-and-themes.md`]. A number is HTML's valid
+  floating-point number, such as `-12.5`, `.5` or `1e3`, whose value is
+  finite [HTML §2.3.4.3; A2UI's web renderer draws the field as
+  `<input type=number>`]. While the text is no number, such as `1.` or
+  `-`, the field shows it with an edge of `color.error` (§7.2), and the
+  path keeps what the field wrote last. Before its first number, the
+  path keeps the owner's value. A value from the owner that is no
+  number shows with the same edge. A number from the owner shows in its
+  JSON form, and the user edits that text.
 - **The value of a `longText` field** is at most `MaxLongText` bytes.
   Every other string of a surface is at most `MaxString` bytes [D: Dan,
   2026-12-27]. A string of the data model can be longer than
@@ -2178,7 +2193,7 @@ variant `primary` uses the button's primary tokens. The map:
 | `Button` `primary` | fill `color.primary`, text `color.on-primary`, corner `radius.button` |
 | `Button` `default` and `primary` | the space round the label `control.padding.button.x` and `.y`; under the pointer, the fill goes `state.button.hover` toward white |
 | `Button` `borderless` | a row: no fill, text `color.on-surface`, least height `size.row`, corner `radius.row`, the space round the label `control.padding.row.x` and `.y`; selected, `color.focus` at `state.selected.alpha`; under the pointer, at `state.hover.alpha` |
-| `TextField` | edge `color.outline`, corner `radius.button`, the space round the text `control.padding.field.x` and `.y`; the eye is a square of `typography.line-height` times the text size, with the icon `visibility` while the text is hidden and `visibilityOff` while it shows, in the caption's colour |
+| `TextField` | edge `color.outline`, corner `radius.button`, the space round the text `control.padding.field.x` and `.y`; a `number` field whose text is no number has an edge of `control.field.error-edge` in `color.error`, inside the focus ring; the eye is a square of `typography.line-height` times the text size, with the icon `visibility` while the text is hidden and `visibilityOff` while it shows, in the caption's colour |
 | `Image` | a box of the variant: a square of `image.icon.size`, `image.avatar.size` (a circle), `image.small.size` or `image.medium.size` (`mediumFeature`); `largeFeature` the width of its place at the picture's aspect, at most `image.large.height` tall; `header` the width of its place and `image.header.height`. In a place with no bound on its width, as a horizontal `List`, the last two take the picture's width at their height. In a larger place the box stays, at the top left. `spacing.pad` round it |
 | `Icon` | a square of `icon.size`; a name from the set `icon.set`; the colour of a `Text` `body` there, so in a `Button` that button's text colour; `spacing.pad` round it |
 | `Card` | `card.shape` `filled`: a fill of `color.surface-container-high`; `outlined`: an edge of `border.edge` in `color.outline-variant` and no fill; the corner `radius.card`; the space round its child `card.padding.x` and `.y`. A fill goes over what is under the card, so a card in a card stays distinct. No shadow in v1 |
@@ -2931,7 +2946,8 @@ the `description` of `Button.action` and `List.children` in
   the terminal.
 - Keys that no binding takes go to the focused component. A
   `TextField` that the selection is on takes text, Space, Backspace and
-  a paste (§5.6). Enter is not the field's: a one-line field does not
+  a paste (§5.6). A `number` field takes only the characters of a
+  number (§7). Enter is not the field's: a one-line field does not
   take it, so it goes on to the surface's `mosey_keys`, and a binding
   there acts while the focus is in the field [D: Claude, 2026-12-20,
   from "keys that act inside a widget are the widget's"]. A surface

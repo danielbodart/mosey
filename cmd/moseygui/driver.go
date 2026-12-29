@@ -1125,7 +1125,7 @@ func (p pane) component(seq uint64, n *uiview.Node) driver.Component {
 		}
 	case "TextField":
 		c.Text, label = n.Text, n.Text
-		c.Value = n.Value
+		c.Value, c.Invalid = p.d.fieldShown(seq, n)
 		if n.Variant == "obscured" {
 			c.Obscured, c.Revealed = true, p.d.revealed[k]
 			c.Value = strings.Repeat(secret.Dot, utf8.RuneCountInString(n.Value))

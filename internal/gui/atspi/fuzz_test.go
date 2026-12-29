@@ -136,7 +136,13 @@ func fuzzTree(shape []byte, title, text, value string, focus bool) driver.Window
 				c.Dialog, c.Close = rect(i, int(b), 20, 20), rect(i, int(b), 4, 4)
 			}
 		}
-		if c.Kind == "TextField" {
+		switch {
+		case c.Kind == "TextField" && b&16 != 0 && b&8 == 0:
+			// A number field, whose text may be no number: it shows
+			// its text, so the value holds no marker.
+			c.Variant, c.Invalid = "number", b&32 != 0
+			c.Value = strings.ReplaceAll(value, marker, "")
+		case c.Kind == "TextField":
 			c.Value = marker + value
 			if b&32 != 0 {
 				c.Obscured = true
@@ -174,6 +180,8 @@ func FuzzTree(f *testing.F) {
 	// An open Modal with its rects, a Button trigger and a TextField in
 	// its content, then a closed one.
 	f.Add([]byte{0x77, 0x0e, 0x04}, []byte{0x40, 0x03}, "title", "dialog", "secret", true)
+	// A number field whose text is no number, then one whose text is.
+	f.Add([]byte{0x30}, []byte{0x51}, "title", "count", "2.", true)
 	f.Fuzz(func(t *testing.T, shape1, shape2 []byte, title, text, value string, focus bool) {
 		m := New("moseygui", "1")
 		m.SetBus(":1.5")

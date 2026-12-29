@@ -953,12 +953,13 @@ func (r *renderer) textField(gtx layout.Context, seq uint64, n *uiview.Node) lay
 		}
 	}
 	th := r.f.th
-	shown, colour := n.Value, th.TextColour("body", nil)
+	value, invalid := d.fieldShown(seq, n)
+	shown, colour := value, th.TextColour("body", nil)
 	switch {
-	case n.Value == "":
+	case value == "":
 		shown, colour = n.Text, th.TextColour("caption", nil)
 	case obscure && !d.revealed[k]:
-		shown = strings.Repeat(secret.Dot, utf8.RuneCountInString(n.Value))
+		shown = strings.Repeat(secret.Dot, utf8.RuneCountInString(value))
 	}
 	selected := seq != 0 && d.selected(seq, n.Key)
 	side, top := padding(th.Pad, th.FieldPad)
@@ -990,8 +991,16 @@ func (r *renderer) textField(gtx layout.Context, seq uint64, n *uiview.Node) lay
 			rect := image.Rectangle{Max: sz}
 			rr := gtx.Dp(unit.Dp(float32(th.ButtonRadius)))
 			edgeLine(gtx, rect, rr, gtx.Dp(unit.Dp(float32(th.Edge))), r.flat(th.Outline))
+			ring := 0
 			if selected {
-				edgeLine(gtx, rect, rr, gtx.Dp(unit.Dp(float32(th.Ring))), th.Focus)
+				ring = gtx.Dp(unit.Dp(float32(th.Ring)))
+				edgeLine(gtx, rect, rr, ring, th.Focus)
+			}
+			if invalid {
+				// A number field whose text is no number: an edge of
+				// the error colour, inside the focus ring when the
+				// field is selected, so that both show (ui.md §7.2).
+				edgeLine(gtx, rect.Inset(ring), max(rr-ring, 0), gtx.Dp(unit.Dp(float32(th.FieldErrorEdge))), th.Error)
 			}
 			t := op.Offset(image.Pt(sx, (sz.Y-ld.Size.Y)/2)).Push(gtx.Ops)
 			label.Add(gtx.Ops)

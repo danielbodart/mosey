@@ -29,7 +29,6 @@
 {"version":"1.0","callRendererFunction":{"functionCallId":"c1","callFunction":{"@call":"@index","catalogId":"https://github.com/danielbodart/mosey/catalog/v1"}}}
 {"version":"1.0","callAgentFunction":{"functionCallId":"c1","callFunction":{"@call":"x"}}}
 {"version":"1.0","createSurface":{"surfaceId":"login","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","components":[{"id":"root","component":"TextField","label":"Password"}]}}
-{"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","components":[{"id":"root","component":"TextField","label":"Notes","value":{"@path":"/n"},"variant":"number"}]}}
 {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json","components":[{"id":"root","component":"Video","url":"https://example.com/v.mp4"}]}}
 {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","components":[{"id":"root","component":"Divider","axis":"diagonal"}]}}
 {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","components":[{"id":"root","component":"Card"}]}}

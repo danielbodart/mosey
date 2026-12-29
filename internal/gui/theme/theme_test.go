@@ -759,3 +759,19 @@ func TestAModalsLookComesFromTheTheme(t *testing.T) {
 		t.Error("modal.shape takes a look that moseygui does not draw")
 	}
 }
+
+// A number TextField's error edge comes from the theme: Adwaita's red, as
+// wide as the focus ring, and a theme file can change both.
+func TestAFieldsErrorEdgeComesFromTheTheme(t *testing.T) {
+	b := Builtin()
+	if b.Error != b.Status.Error || b.FieldErrorEdge != b.Ring {
+		t.Errorf("the error edge is %v at %v", b.Error, b.FieldErrorEdge)
+	}
+	th, err := parse(t, `{"color":{"error":{"$type":"color","$value":"#ff8800"}},"control":{"field":{"error-edge":{"$type":"dimension","$value":{"value":3,"unit":"px"}}}}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if th.Error != (color.NRGBA{R: 0xff, G: 0x88, A: 0xff}) || th.FieldErrorEdge != 3 {
+		t.Errorf("the theme file's error edge is %v at %v", th.Error, th.FieldErrorEdge)
+	}
+}

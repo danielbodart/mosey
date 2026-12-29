@@ -50,13 +50,35 @@ func (d *uiWidgets) edit(seq uint64, n *uiview.Node, f func(e *secret.Entry)) bo
 	if !ok || n.Path == nil {
 		return false
 	}
-	// A longText field takes up to secret.MaxLongText bytes (ui.md §7).
-	if n.Variant == "longText" {
+	// A longText field takes up to secret.MaxLongText bytes, and a
+	// number field writes only a number (ui.md §7).
+	switch n.Variant {
+	case "longText":
 		st.EditLong(n.Path, f)
-	} else {
+	case "number":
+		st.EditNumber(n.Path, f)
+	default:
 		st.Edit(n.Path, f)
 	}
 	return true
+}
+
+// fieldShown is the text that the TextField n of the surface seq shows,
+// and whether it is invalid: a number field shows what the user typed,
+// which is not its value while it is no number, and that text, or a
+// value from the owner that is no number, gets the error edge (ui.md
+// §7). Every other field shows its value.
+func (d *uiWidgets) fieldShown(seq uint64, n *uiview.Node) (string, bool) {
+	if n.Variant != "number" {
+		return n.Value, false
+	}
+	shown := n.Value
+	if st, ok := d.edits[seq]; ok && n.Path != nil {
+		if b, ok := st.Text(n.Path); ok {
+			shown = string(b)
+		}
+	}
+	return shown, shown != "" && !fieldedit.IsNumber([]byte(shown))
 }
 
 // copyOf is the window's copy of the data model of the surface seq,
@@ -153,7 +175,8 @@ func (w *window) fieldText(d *uiWidgets, text string) bool {
 		return true
 	}
 	if !d.edit(s.Seq, n, func(e *secret.Entry) {
-		if !e.Insert(text) {
+		// A number field takes only the characters of a number.
+		if n.Variant == "number" && !fieldedit.NumberText(text) || !e.Insert(text) {
 			uilogf("surface field id=%d: text refused", s.Seq)
 		}
 	}) {
@@ -177,7 +200,7 @@ func (w *window) fieldPaste(d *uiWidgets, b []byte) bool {
 		return true
 	}
 	d.edit(s.Seq, n, func(e *secret.Entry) {
-		if !e.InsertBytes(b) {
+		if n.Variant == "number" && !fieldedit.NumberText(b) || !e.InsertBytes(b) {
 			uilogf("surface field id=%d: paste refused", s.Seq)
 		}
 	})

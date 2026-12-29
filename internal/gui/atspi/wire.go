@@ -141,7 +141,9 @@ const (
 	StateShowing    State = 25
 	StateSingleLine State = 26
 	StateVisible    State = 30
-	StateCheckable  State = 41
+	// StateInvalidEntry: a number TextField whose text is no number.
+	StateInvalidEntry State = 36
+	StateCheckable    State = 41
 )
 
 // stateNames are the states' names in a StateChanged event's detail.
@@ -162,6 +164,7 @@ var stateNames = map[State]string{
 	StateShowing:         "showing",
 	StateSingleLine:      "single-line",
 	StateVisible:         "visible",
+	StateInvalidEntry:    "invalid-entry",
 	StateCheckable:       "checkable",
 }
 

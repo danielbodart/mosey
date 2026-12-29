@@ -37,6 +37,13 @@ type field struct {
 	// the user first wrote here (a2ui.Writes.Last). A later write at path
 	// or at a parent of it is the owner's update, which wins (Of).
 	since uint64
+	// number marks the text of a number field (EditNumber). Its text is
+	// what the field shows; written is the last text that was a number,
+	// or empty, which is what the field writes. written is nil while the
+	// user typed no such text: then the field writes nothing, and the
+	// path keeps the owner's value.
+	number  bool
+	written *secret.Entry
 }
 
 // New is the copy of owner's data model, with no edit yet.
@@ -67,6 +74,9 @@ func (c *Copy) Of(s *a2ui.Surface) *a2ui.Surface {
 	if c.local == nil {
 		data := s.Data
 		for _, f := range c.fields {
+			if !f.writes() {
+				continue
+			}
 			// A path that the data model cannot take, such as one
 			// through a string, keeps the owner's value.
 			if nd, err := a2ui.Set(data, f.path, f.current()); err == nil && nd.Kind == a2ui.Object {
@@ -80,8 +90,16 @@ func (c *Copy) Of(s *a2ui.Surface) *a2ui.Surface {
 	return c.local
 }
 
-// current is the value that the field writes to its path.
+// writes says whether the field writes a value to its path: each field
+// does, but a number field whose user typed no number yet.
+func (f *field) writes() bool { return !f.number || f.written != nil }
+
+// current is the value that the field writes to its path, when it
+// writes one.
 func (f *field) current() a2ui.Value {
+	if f.number {
+		return a2ui.SharedString(f.written.Bytes())
+	}
 	if f.text != nil {
 		return a2ui.SharedString(f.text.Bytes())
 	}
@@ -93,6 +111,22 @@ func (f *field) wipe() {
 	if f.text != nil {
 		f.text.Wipe()
 	}
+	f.unnumber()
+}
+
+// unnumber makes the field a plain text again: its written text is
+// zeroed and dropped.
+func (f *field) unnumber() {
+	f.wipeWritten()
+	f.number = false
+}
+
+// wipeWritten zeroes and drops a number field's written text.
+func (f *field) wipeWritten() {
+	if f.written != nil {
+		f.written.Wipe()
+	}
+	f.written = nil
 }
 
 // at is the field at path, made when the user first writes there.
@@ -111,13 +145,71 @@ func (c *Copy) at(path a2ui.Pointer) *field {
 // and makes the copy again. The text starts as the owner's value at path,
 // when that is a string that the field takes. A typed value at path
 // becomes text.
-func (c *Copy) Edit(path a2ui.Pointer, f func(e *secret.Entry)) { c.edit(path, false, f) }
+func (c *Copy) Edit(path a2ui.Pointer, f func(e *secret.Entry)) {
+	c.at(path).unnumber()
+	c.edit(path, false, f)
+}
 
 // EditLong is Edit for a longText field (ui.md §7): its text takes up to
 // secret.MaxLongText bytes, and lines. When a field of one line had the
 // path before, its text moves to the longer buffer, and the old one is
 // zeroed.
-func (c *Copy) EditLong(path a2ui.Pointer, f func(e *secret.Entry)) { c.edit(path, true, f) }
+func (c *Copy) EditLong(path a2ui.Pointer, f func(e *secret.Entry)) {
+	c.at(path).unnumber()
+	c.edit(path, true, f)
+}
+
+// EditNumber is Edit for a number field (ui.md §7). Its text starts as
+// the owner's value at path also when that is a number, in its JSON
+// form, as the field shows it. After f, the text is written to path only
+// when it is a number (IsNumber) or empty; else the path keeps what the
+// field wrote last, or the owner's value when it wrote nothing yet
+// [§4.4 of docs/plans/base-catalog-and-themes.md: "an invalid value gets
+// an error edge and no write"]. The value is a string, as A2UI's
+// DynamicString value is. The caller holds what it inserts to
+// NumberText.
+func (c *Copy) EditNumber(path a2ui.Pointer, f func(e *secret.Entry)) {
+	fe := c.at(path)
+	if fe.text == nil {
+		if v, had := a2ui.Lookup(c.owner.Data, path); had && v.Kind == a2ui.Number {
+			fe.text = secret.New()
+			fe.text.InsertBytes(a2ui.AppendValueJSON(nil, v))
+			fe.value = a2ui.Value{}
+			// The field wrote nothing yet: the owner's number stays
+			// at path until the user types one.
+			fe.number = true
+		}
+	}
+	if !fe.number && fe.text != nil {
+		// A field of another variant at the path wrote its text: the
+		// path keeps that until this field writes a number.
+		fe.written = newEntry(fe.text.Long())
+		fe.written.InsertBytes(fe.text.Bytes())
+	}
+	fe.number = true
+	c.edit(path, false, f)
+	if b := fe.text.Bytes(); len(b) == 0 || IsNumber(b) {
+		if fe.written == nil || fe.written.Long() != fe.text.Long() {
+			fe.wipeWritten()
+			fe.written = newEntry(fe.text.Long())
+		}
+		fe.written.Wipe()
+		fe.written.InsertBytes(b)
+	}
+}
+
+// Text is the text that the user typed at path, and whether the user
+// typed there: what a number field shows, which is not the value at path
+// while it is no number (EditNumber). It shares the field's array, as
+// secret.Entry.Bytes does.
+func (c *Copy) Text(path a2ui.Pointer) ([]byte, bool) {
+	for _, x := range c.fields {
+		if slices.Equal(x.path, path) && x.text != nil {
+			return x.text.Bytes(), true
+		}
+	}
+	return nil, false
+}
 
 func (c *Copy) edit(path a2ui.Pointer, long bool, f func(e *secret.Entry)) {
 	fe := c.at(path)
@@ -226,7 +318,9 @@ func (c *Copy) SetColour(path a2ui.Pointer, colour string) error {
 func (c *Copy) Edits() []a2ui.Edit {
 	var es []a2ui.Edit
 	for _, f := range c.fields {
-		es = append(es, a2ui.Edit{Path: f.path.String(), Value: f.current()})
+		if f.writes() {
+			es = append(es, a2ui.Edit{Path: f.path.String(), Value: f.current()})
+		}
 	}
 	return es
 }
