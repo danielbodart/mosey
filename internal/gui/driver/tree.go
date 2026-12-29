@@ -191,7 +191,7 @@ type Component struct {
 	// Kind is the component's type in catalog v1 (Text, Button,
 	// TextField, Row, Column, List, Image, Icon, Card, Divider,
 	// CheckBox, Slider, ChoicePicker, Tabs, Modal, DateTimeInput,
-	// ColorPicker, ProgressBar), or WindowButton.
+	// ColorPicker, ProgressBar, FileChooser), or WindowButton.
 	Kind    string `json:"kind"`
 	Variant string `json:"variant,omitempty"`
 	// Axis is a Divider's axis or a List's direction: "horizontal" or
@@ -234,7 +234,8 @@ type Component struct {
 	// obscured field has them too: they count its dots.
 	Caret     *int  `json:"caret,omitempty"`
 	Selection *Span `json:"selection,omitempty"`
-	// Checked is a CheckBox's state, and absent for every other kind.
+	// Checked is a CheckBox's state, or whether the file of a
+	// FileChooser's row is chosen, and absent for every other kind.
 	Checked *bool `json:"checked,omitempty"`
 	// Slider is a Slider's value and range, and absent for every other
 	// kind.
@@ -245,10 +246,15 @@ type Component struct {
 	Progress *float64 `json:"progress,omitempty"`
 	// Choices are a ChoicePicker's options, each with its rect when it
 	// showed, and Filter the text of its filter. Its Variant is its
-	// variant and Style its displayStyle. Other kinds have none.
-	Choices []Choice `json:"choices,omitempty"`
-	Filter  string   `json:"filter,omitempty"`
-	Style   string   `json:"style,omitempty"`
+	// variant and Style its displayStyle. A FileChooser's Choices are
+	// its entries, each with its path and whether it is chosen, with no
+	// rect: its rows are its List's children. Its Text is its directory,
+	// its Variant its mode, and Multiple says that the user chooses any
+	// number of files. Other kinds have none.
+	Choices  []Choice `json:"choices,omitempty"`
+	Filter   string   `json:"filter,omitempty"`
+	Style    string   `json:"style,omitempty"`
+	Multiple bool     `json:"multiple,omitempty"`
 	// Date is a DateTimeInput's field and grid, and absent for every
 	// other kind. Its Value is the text that its field shows, and
 	// Invalid says that the field does not write it: a draft in part, a

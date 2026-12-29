@@ -356,7 +356,7 @@ func newEntry(long bool) *secret.Entry {
 }
 
 // ErrValue is a typed value that its control cannot make: SetNumber,
-// SetChoices and SetColour refuse it, and the copy does not change.
+// SetChoices, SetColour and SetPaths refuse it, and the copy does not change.
 var ErrValue = errors.New("fieldedit: a value that the control cannot make")
 
 // set writes the typed value v at path, in place of what the user wrote
@@ -424,6 +424,27 @@ func (c *Copy) SetColour(path a2ui.Pointer, colour string) error {
 		}
 	}
 	c.set(path, a2ui.StringValue(string(b)))
+	return nil
+}
+
+// SetPaths writes a FileChooser's chosen paths at path, as a list of
+// strings in the order of paths. Each one must be a path that a
+// FileChooser takes (a2ui.IsFilePath), none may come twice, and there
+// are at most a2ui.MaxOptions: the renderer writes only values that its
+// control can make (docs/plans/base-catalog-and-themes.md §3.3). The
+// paths are the owner's text: nothing here reads a file.
+func (c *Copy) SetPaths(path a2ui.Pointer, paths []string) error {
+	if len(paths) > a2ui.MaxOptions {
+		return fmt.Errorf("%w: %d paths, over %d", ErrValue, len(paths), a2ui.MaxOptions)
+	}
+	vs := make([]a2ui.Value, 0, len(paths))
+	for i, x := range paths {
+		if !a2ui.IsFilePath(x) || slices.Contains(paths[:i], x) {
+			return fmt.Errorf("%w: the path %.64q is no path, or comes twice", ErrValue, x)
+		}
+		vs = append(vs, a2ui.StringValue(x))
+	}
+	c.set(path, a2ui.ArrayOf(vs...))
 	return nil
 }
 

@@ -142,6 +142,15 @@ func FuzzBuild(f *testing.F) {
 		`{"id":"cp","component":"ColorPicker","value":{"@path":"/c"}},{"id":"b","component":"Button","child":"bt","action":{"event":{"name":"go","context":{"a":{"@path":"/a"}}}}},{"id":"bt","component":"Text","text":"Go"},`+
 		`{"id":"m","component":"Modal","trigger":"mt","content":"ml"},{"id":"mt","component":"Text","text":"Edit"},{"id":"ml","component":"List","children":["mf"]},{"id":"mf","component":"TextField","value":{"@path":"/m"}}`,
 		`{"rows":[{"n":"a","v":"1"},{"n":"b","v":"2"},{"n":"c"}],"a":"x","b":"y","d":"2026-12-29T10:00:00","t":"one\ntwo","c":"#123456","m":"z"}`)))
+	// FileChoosers: bound and multiple, save with a bound directory, a
+	// directory one, and one in a List's row (stage 3 step 15).
+	f.Add([]byte(createLine(`{"id":"root","component":"Column","children":["a","b","c","l"]},`+
+		`{"id":"a","component":"FileChooser","directory":"/home/","entries":[{"label":"..","value":"/"},{"label":"a","value":"/home/a"},{"label":{"@path":"/n"},"value":"/home/b/"}],`+
+		`"action":{"event":{"name":"open","context":{"f":{"@path":"/f"}}}},"value":{"@path":"/f"},"multiple":true},`+
+		`{"id":"b","component":"FileChooser","directory":{"@path":"/d"},"entries":[{"label":"x","value":"/srv/x"}],"action":{"event":{"name":"s"}},"value":{"@path":"/g"},"mode":"save"},`+
+		`{"id":"c","component":"FileChooser","directory":"/","entries":[{"label":"etc","value":"/etc/"},{"label":"f","value":"/f"}],"action":{"event":{"name":"d"}},"mode":"directory","value":["/etc/"]},`+
+		`{"id":"l","component":"List","children":["e"]},{"id":"e","component":"FileChooser","directory":"/","entries":[],"action":{"event":{"name":"e"}}}`,
+		`{"f":["/home/a","",7,"/home/a"],"n":"bee","d":"/srv","g":["/srv/x"]}`)))
 	f.Fuzz(func(t *testing.T, in []byte) {
 		for _, scope := range []a2ui.Scope{a2ui.Remote, a2ui.Local} {
 			s := surfaceFrom(in, scope)
@@ -187,10 +196,10 @@ func FuzzBuild(f *testing.F) {
 				if x.Type == "ProgressBar" && (!(x.Number >= 0 && x.Number <= 1) || x.Variant != "determinate" && x.Variant != "indeterminate") {
 					t.Fatalf("a ProgressBar of %v, %q", x.Number, x.Variant)
 				}
-				if x.Path != nil && (len(x.Path) == 0 || !inputKinds[x.Type]) || x.Checked && x.Type != "CheckBox" {
+				if x.Path != nil && (len(x.Path) == 0 || !inputKinds[x.Type] && x.File == NoFile) || x.Checked && x.Type != "CheckBox" && x.File != FileEntry {
 					t.Fatalf("a %s with the path %v, checked %v", x.Type, x.Path, x.Checked)
 				}
-				if len(x.Options) > 0 && x.Type != "ChoicePicker" || len(x.Options) > a2ui.MaxOptions {
+				if len(x.Options) > 0 && x.Type != "ChoicePicker" && x.Type != "FileChooser" || len(x.Options) > a2ui.MaxOptions {
 					t.Fatalf("a %s with %d options", x.Type, len(x.Options))
 				}
 				if x.Type == "ChoicePicker" {
@@ -198,6 +207,11 @@ func FuzzBuild(f *testing.F) {
 				}
 				if x.Type == "DateTimeInput" {
 					checkDate(t, x)
+				}
+				if x.Type == "FileChooser" {
+					checkFiles(t, x, s.Seq)
+				} else if x.File != NoFile && x.Picker == 0 {
+					t.Fatalf("a %s is part %d of no chooser", x.Type, x.File)
 				}
 				if x.Type == "ColorPicker" {
 					checkColour(t, x)
@@ -244,6 +258,92 @@ func FuzzBuild(f *testing.F) {
 			}
 		}
 	})
+}
+
+// checkFiles holds the FileChooser x of the surface seq to its
+// invariants: its parts are the directory's Text, the List, the name
+// field in mode save and the confirm Button, in order, fewer only when
+// MaxNodes cut them; each row is a directory's, whose press is navigate
+// with its path, or a file's, with no event, and only in a mode that
+// shows files; every path that a press writes is one that
+// fieldedit.SetPaths takes; and every name that the name field can hold
+// writes a path or nothing.
+func checkFiles(t *testing.T, x *Node, seq uint64) {
+	t.Helper()
+	if !slices.Contains([]string{"open", "save", "directory"}, x.Variant) || x.Multiple && x.Variant != "open" {
+		t.Fatalf("a FileChooser of mode %q, multiple %v", x.Variant, x.Multiple)
+	}
+	want := []FilePart{FileDirectory, FileList, FileConfirm}
+	if x.Variant == "save" {
+		want = []FilePart{FileDirectory, FileList, FileName, FileConfirm}
+	}
+	if len(x.Children) > len(want) {
+		t.Fatalf("a FileChooser with %d parts", len(x.Children))
+	}
+	var chosen []string
+	for _, o := range x.Options {
+		if !a2ui.IsFilePath(o.Value) || x.Variant == "directory" && !IsDirEntry(o.Value) {
+			t.Fatalf("an entry %q in mode %s", o.Value, x.Variant)
+		}
+		if o.Chosen {
+			chosen = append(chosen, o.Value)
+		}
+	}
+	for i, k := range x.Children {
+		if k.File != want[i] || k.Picker != x.Key || k.ID != x.ID {
+			t.Fatalf("part %d is %+v", i, k)
+		}
+	}
+	if len(x.Children) < 2 {
+		return
+	}
+	rows := x.Children[1].Children
+	if len(rows) > len(x.Options) || len(x.Children) > 2 && len(rows) != len(x.Options) {
+		t.Fatalf("%d rows of %d entries", len(rows), len(x.Options))
+	}
+	for i, r := range rows {
+		o := x.Options[i]
+		if r.Value != o.Value || !slices.Equal(r.Path, x.Path) || r.Checked != (o.Chosen && r.File == FileEntry) {
+			t.Fatalf("row %d is %+v for %+v", i, r, o)
+		}
+		switch r.File {
+		case FileDir:
+			if !IsDirEntry(o.Value) || r.Action.Name != NavigateEvent || r.Action.Seq != seq || r.Action.Source != x.ID ||
+				!r.Action.Context.Equal(a2ui.ObjectOf(a2ui.M(NavigatePath, a2ui.StringValue(o.Value)))) {
+				t.Fatalf("a directory's row %+v", r)
+			}
+		case FileEntry:
+			if IsDirEntry(o.Value) || r.Action.Name != "" {
+				t.Fatalf("a file's row %+v", r)
+			}
+		default:
+			t.Fatalf("row %d is part %d", i, r.File)
+		}
+		for _, now := range [][]string{nil, chosen, {"/x/name"}, {o.Value}} {
+			if got, ok := FileChoose(x, now, r); ok && !pathsTaken(got) {
+				t.Fatalf("a press on %q from %q writes %q", o.Value, now, got)
+			}
+		}
+	}
+	for _, name := range []string{"", "a", "..", NameOf(x.Directory), strings.Repeat("n", a2ui.MaxFileName)} {
+		if got, ok := SaveValue(x.Directory, name); ok && (!pathsTaken(got) || name != "" && len(got) != 1) {
+			t.Fatalf("the name %q in %q writes %q", name, x.Directory, got)
+		}
+	}
+}
+
+// pathsTaken says whether fieldedit.SetPaths takes ps: each a path, none
+// twice, at most a2ui.MaxOptions.
+func pathsTaken(ps []string) bool {
+	if ps == nil || len(ps) > a2ui.MaxOptions {
+		return false
+	}
+	for i, p := range ps {
+		if !a2ui.IsFilePath(p) || slices.Contains(ps[:i], p) {
+			return false
+		}
+	}
+	return true
 }
 
 // checkColour holds the ColorPicker x to its invariants: its parts are
@@ -353,7 +453,8 @@ var stopKeys = []string{"Tab", "Shift+Tab", "Enter", "Space", "ArrowUp", "ArrowD
 	"Home", "End", "PageUp", "PageDown", "Escape", "a", ""}
 
 // inputKinds are the kinds of node that write to a path.
-var inputKinds = map[string]bool{"TextField": true, "CheckBox": true, "Slider": true, "ChoicePicker": true, "DateTimeInput": true, "ColorPicker": true}
+var inputKinds = map[string]bool{"TextField": true, "CheckBox": true, "Slider": true, "ChoicePicker": true, "DateTimeInput": true, "ColorPicker": true,
+	"FileChooser": true}
 
 // stopKinds are the kinds of node that a stop is on (ui.md §12).
 var stopKinds = map[string]bool{"Button": true, "TextField": true, "CheckBox": true, "Slider": true, "ChoicePicker": true, "DateTimeInput": true, "Tabs": true, "Modal": true}

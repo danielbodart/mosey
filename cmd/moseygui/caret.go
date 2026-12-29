@@ -91,6 +91,13 @@ func (d *uiWidgets) caretOf(k nodeKey) *fieldCaret {
 // the user neither edited nor moved in has its caret at the end of its
 // text, as a desktop's field has it when it takes the focus.
 func (d *uiWidgets) caretAt(seq uint64, n *uiview.Node, runes int) (anchor, at int) {
+	if n.File == uiview.FileName {
+		// A FileChooser's name field keeps its caret in its draft.
+		if a, c, ok := d.nameCaret(seq, n, runes); ok {
+			return min(a, runes), min(c, runes)
+		}
+		return runes, runes
+	}
 	if st, ok := d.edits[seq]; ok && n.Path != nil {
 		if b, ok := st.Text(n.Path); ok {
 			if a, c, ok := st.Caret(n.Path); ok {
@@ -106,6 +113,9 @@ func (d *uiWidgets) caretAt(seq uint64, n *uiview.Node, runes int) (anchor, at i
 // (fieldedit.Copy.Move), and says whether the field has a path to hold
 // it.
 func (d *uiWidgets) move(seq uint64, n *uiview.Node, f func(e *secret.Entry)) bool {
+	if n.File == uiview.FileName {
+		return d.moveName(seq, n, f)
+	}
 	st, ok := d.copyOf(seq)
 	if !ok || n.Path == nil {
 		return false

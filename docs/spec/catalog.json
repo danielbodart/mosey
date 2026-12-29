@@ -63,6 +63,9 @@
           "$ref": "#/components/ColorPicker"
         },
         {
+          "$ref": "#/components/FileChooser"
+        },
+        {
           "$ref": "#/components/ProgressBar"
         }
       ]
@@ -478,6 +481,102 @@
       },
       "required": [
         "component"
+      ],
+      "type": "object"
+    },
+    "FileChooser": {
+      "description": "A chooser of the owner's own files: the directory that it shows, a list of its entries, and a button that sends action. The owner fills the list for each directory; mosey reads no file for it. A press on a directory's entry sends the event navigate, with the context {\"path\": the entry's value}, from this component: answer it with the directory and the entries of that path. A press on a file's entry chooses it: the renderer writes the chosen paths, a list of strings, to its own copy of the data model at the path that value binds (A2UI's two-way binding), as a ChoicePicker writes its values. Bind that path in action's context to get them.",
+      "properties": {
+        "action": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/Action",
+          "description": "What the button under the list does: an event to the surface's owner, as a Button's action. Bind the path of value into its context to get the chosen paths."
+        },
+        "component": {
+          "const": "FileChooser"
+        },
+        "directory": {
+          "allOf": [
+            {
+              "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString"
+            },
+            {
+              "if": {
+                "type": "string"
+              },
+              "then": {
+                "maxLength": 4096,
+                "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*/$"
+              }
+            }
+          ],
+          "description": "The path of the directory that the entries are in, which shows above them. A path ends with \"/\" when it is a directory's."
+        },
+        "entries": {
+          "description": "The entries of the directory, at most 256: each a label to show and its path. A path that ends with \"/\" is a directory's, and every other path a file's. To let the user go up, give the parent directory as an entry, such as {\"label\": \"..\", \"value\": \"/home/\"}. A path holds no control character.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString"
+              },
+              "value": {
+                "maxLength": 4096,
+                "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]+$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "label",
+              "value"
+            ],
+            "type": "object"
+          },
+          "maxItems": 256,
+          "type": "array"
+        },
+        "mode": {
+          "description": "open: the user chooses files that exist. save: the user types a new name, or chooses a file to replace. directory: the user chooses a directory; only the directories show.",
+          "enum": [
+            "open",
+            "save",
+            "directory"
+          ],
+          "type": "string"
+        },
+        "multiple": {
+          "description": "If true, in mode open the user chooses any number of files: a press on a file's entry adds it, or takes it out.",
+          "type": "boolean"
+        },
+        "value": {
+          "allOf": [
+            {
+              "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicStringList"
+            },
+            {
+              "if": {
+                "type": "array"
+              },
+              "then": {
+                "items": {
+                  "maxLength": 4096,
+                  "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]+$",
+                  "type": "string"
+                }
+              }
+            }
+          ],
+          "description": "The chosen paths. Bind it to a path, such as {\"@path\": \"/files\"}, so that the user can choose. In mode open it holds the chosen files: one, or with multiple any number. In mode save it holds the directory's path and the name that the user types, joined. In mode directory it holds the directory that the user went into last; set it to the first directory."
+        },
+        "weight": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicNumber",
+          "description": "Flex weight inside a Row or a Column."
+        }
+      },
+      "required": [
+        "component",
+        "directory",
+        "entries",
+        "action"
       ],
       "type": "object"
     },
@@ -1459,7 +1558,7 @@
       "type": "object"
     }
   },
-  "instructions": "Surfaces for mosey (docs/spec/ui.md). Terminal and Surfaces are for the local layout only: mosey refuses them from a program. createSurface.metadata.extensions may hold mosey_group, mosey_label, mosey_keys and mosey_frame; mosey owns the prefix mosey_. The local layout (layout.jsonl) may also hold mosey_mode, \"separate\" (the default) or \"combined\", and root must reach exactly one Terminal. mosey also takes A2UI's basic catalog, https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json: this catalog restates its components and functions, with Terminal, Surfaces, ColorPicker and ProgressBar as mosey's own, which the basic catalog id does not take. A surface's catalogId, a component's @catalogId and a call's catalogId each name one of the two; an item with no id takes the surface's, and an item with neither is refused. Video and AudioPlayer are not supported yet. A dynamic value may call a function of this catalog's functions, which the renderer evaluates; code never crosses the wire. An action is an event to the surface's owner. Bind the subject's id into an action's context, and in a list bind a row's value, never its position. Page large data: send the rows that show. One surface is at most 16 KiB in mosey's binary form. Write compact JSON, with no white space between tokens and no escape that JSON does not need: a line over 256 KiB closes the connection, even when its surface would fit.",
+  "instructions": "Surfaces for mosey (docs/spec/ui.md). Terminal and Surfaces are for the local layout only: mosey refuses them from a program. createSurface.metadata.extensions may hold mosey_group, mosey_label, mosey_keys and mosey_frame; mosey owns the prefix mosey_. The local layout (layout.jsonl) may also hold mosey_mode, \"separate\" (the default) or \"combined\", and root must reach exactly one Terminal. mosey also takes A2UI's basic catalog, https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json: this catalog restates its components and functions, with Terminal, Surfaces, ColorPicker, ProgressBar and FileChooser as mosey's own, which the basic catalog id does not take. A surface's catalogId, a component's @catalogId and a call's catalogId each name one of the two; an item with no id takes the surface's, and an item with neither is refused. Video and AudioPlayer are not supported yet. A dynamic value may call a function of this catalog's functions, which the renderer evaluates; code never crosses the wire. An action is an event to the surface's owner. Bind the subject's id into an action's context, and in a list bind a row's value, never its position. Page large data: send the rows that show. One surface is at most 16 KiB in mosey's binary form. Write compact JSON, with no white space between tokens and no escape that JSON does not need: a line over 256 KiB closes the connection, even when its surface would fit.",
   "protocolVersion": "1.0",
   "title": "mosey catalog v1"
 }

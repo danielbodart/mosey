@@ -1150,6 +1150,21 @@ func (p pane) component(seq uint64, n *uiview.Node) driver.Component {
 	case "Button":
 		c.Text = labelText(n)
 		c.Action, label = n.Action.Name, c.Text
+		if n.File == uiview.FileEntry {
+			// A file's row of a FileChooser is chosen or not.
+			on := n.Checked
+			c.Checked = &on
+		}
+	case "FileChooser":
+		// Its directory, its mode and multiple, and its entries, each
+		// with its path and whether it is chosen. Its parts are its
+		// children: the directory's Text, the List of rows, the name
+		// field and the confirm Button.
+		c.Text, label = n.Directory, n.Directory
+		c.Variant, c.Multiple = n.Variant, n.Multiple
+		for _, o := range n.Options {
+			c.Choices = append(c.Choices, driver.Choice{Label: o.Label, Value: o.Value, Chosen: o.Chosen})
+		}
 	case "Icon":
 		c.Icon = n.Icon
 		if n.Shape != nil {
@@ -1215,6 +1230,14 @@ func (p pane) component(seq uint64, n *uiview.Node) driver.Component {
 	if label != "" {
 		c.Accessibility = &driver.Accessibility{Label: label}
 	}
+	if kind := fileRowKind(n); kind != "" {
+		// A screen reader says what a row of a FileChooser is: its label
+		// is the owner's, which need not say it.
+		if c.Accessibility == nil {
+			c.Accessibility = &driver.Accessibility{}
+		}
+		c.Accessibility.Description = kind
+	}
 	c.Rect = p.rectOf(k, placedKindOf(n))
 	for _, ch := range n.Children {
 		c.Children = append(c.Children, p.component(seq, ch))
@@ -1230,6 +1253,18 @@ func (p pane) component(seq uint64, n *uiview.Node) driver.Component {
 		c.Children = append(c.Children, eye)
 	}
 	return c
+}
+
+// fileRowKind is what the row n of a FileChooser holds, "directory" or
+// "file", or "" for every other node.
+func fileRowKind(n *uiview.Node) string {
+	switch n.File {
+	case uiview.FileDir:
+		return "directory"
+	case uiview.FileEntry:
+		return "file"
+	}
+	return ""
 }
 
 // dateField is the DateTimeInput n of the surface seq as the driver

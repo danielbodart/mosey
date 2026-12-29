@@ -163,6 +163,8 @@ type Theme struct {
 	// A ColorPicker (Colour): the height of its swatch and its corner,
 	// and the gap between its label, its swatch and its parts, in dp.
 	ColourSwatch, ColourRadius, ColourGap float64
+	// A FileChooser (File): the most height that it takes, in dp.
+	FileHeight float64
 	// A ProgressBar (Progress): the height of its track and its corner,
 	// in dp; the share of the track that an indeterminate fill takes;
 	// and the time that the fill takes to slide once across it.
@@ -431,6 +433,7 @@ var known = func() []knownToken {
 		dim("control.colour.swatch", func(t *Theme) *float64 { return &t.ColourSwatch }),
 		dim("radius.swatch", func(t *Theme) *float64 { return &t.ColourRadius }),
 		dim("control.colour.gap", func(t *Theme) *float64 { return &t.ColourGap }),
+		dim("control.file.height", func(t *Theme) *float64 { return &t.FileHeight }),
 		dim("control.progress.track", func(t *Theme) *float64 { return &t.ProgressTrack }),
 		dim("radius.progress", func(t *Theme) *float64 { return &t.ProgressRadius }),
 		// A share of 0 would draw no fill, so an indeterminate bar would

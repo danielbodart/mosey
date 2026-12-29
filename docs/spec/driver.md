@@ -211,7 +211,10 @@ What each act does:
   `DateTimeInput` and a `Tabs` take no press: a click or the keys move
   or choose them. A `ProgressBar` takes no press and no click: a click
   on it goes to its surface. A `ColorPicker` takes no press itself:
-  its parts take what their kinds take.
+  its parts take what their kinds take. Neither does a `FileChooser`:
+  a press on a directory's row writes what the mode says and sends
+  `navigate`, a press on a file's row chooses the file, and a press on
+  its last `Button` sends its action (ui.md §7).
 - `click`: a press and a release at X, Y, on what the last frame drew
   there. On a `TextField` it selects the field and puts its caret at
   the character nearest X, Y. With `clicks` 2 it selects the word
@@ -344,6 +347,16 @@ A component has:
   `Chroma` and `Hue`, then the `TextField` `Hex`, whose `value` is the
   text that it shows and whose `invalid` says that the text is no
   colour, which it does not write. Each part has the picker's `id`.
+- A `FileChooser`'s `text` is its directory, its `variant` its mode
+  (`open`, `save` or `directory`), and `multiple` is `true` when the
+  user chooses any number of files. `choices` are its entries, each
+  with its `label`, its path as `value`, and `chosen`, with no `rect`.
+  Its `children` are its parts, in order: the `Text` of the directory,
+  the `List` of rows, the `TextField` `Name` in mode `save`, and the
+  `Button` of its action. Each row is a `Button`, with the action
+  `navigate` for a directory's and none for a file's, whose
+  accessibility description is `directory` or `file`, and a file's row
+  has `checked`. Each part has the chooser's `id`.
 - `open`: a `Modal`'s state, `true` or `false`. Its `rect` is its
   trigger's, and its `children` are its trigger and then its content,
   which has rects only while it is open. `dialog` and `close` are where
@@ -394,7 +407,10 @@ named by its date (`2026-12-29`), selected when it is `chosen`,
 sensitive only when `enabled`, and whose action is a click at its
 centre. A `ColorPicker` is a colour chooser named by its label, whose
 description is its `value`, `invalid-entry` while `invalid`, and whose
-children are its parts. The AT-SPI bridge builds its objects from this tree (`accessibility.md`).
+children are its parts. A `FileChooser` is a file chooser named by its
+directory, multi-selectable while `multiple`, whose children are its
+parts; a file's row is a push button that is checkable, and checked
+while it is chosen. The AT-SPI bridge builds its objects from this tree (`accessibility.md`).
 
 ## 6. Obscured values
 

@@ -831,6 +831,14 @@ func fuzzSeeds(f *testing.F) {
 		colorPicker("a", `"label":"Accent","value":{"@path":"/c"}`), colorPicker("b", `"value":"#ABCDEF"`),
 		`{"id":"t","component":"Tabs","tabs":[{"title":"A","child":"ta"}]}`,
 		colorPicker("ta", `"value":{"@path":"/x"},"label":{"@path":"/c"}`)))).Diff(NewSurfaces()))
+	// FileChoosers: bound, multiple, a bound directory in save mode, a
+	// directory one, and one in a Modal (stage 3 step 15).
+	f.Add(surfacesOf(f, surfaceOf(f, 1, dataLine(`{"f":["/home/a.txt"],"d":"/srv/"}`, column("root", "a", "b", "c", "m"),
+		fileChooser("a", chooserMembers+`,"value":{"@path":"/f"},"multiple":true`),
+		fileChooser("b", `"directory":{"@path":"/d"},"entries":[{"label":{"@path":"/d"},"value":"/srv/x"}],"action":{"event":{"name":"s"}},"mode":"save","value":["/srv/x"]`),
+		fileChooser("c", `"directory":"/","entries":[{"label":"etc","value":"/etc/"}],"action":{"event":{"name":"d"}},"mode":"directory"`),
+		`{"id":"m","component":"Modal","trigger":"mt","content":"ma"}`, `{"id":"mt","component":"Text","text":"open"}`,
+		fileChooser("ma", chooserMembers+`,"value":{"@path":"/f"}`)))).Diff(NewSurfaces()))
 	// ProgressBars: bound, indeterminate, a literal value outside 0 to 1
 	// and one with no property (stage 3 step 13).
 	f.Add(surfacesOf(f, surfaceOf(f, 1, dataLine(`{"p":0.4}`, column("root", "a", "b", "c", "d"),

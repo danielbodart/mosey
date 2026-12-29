@@ -61,3 +61,6 @@
 {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","components":[{"id":"root","component":"ProgressBar","variant":"pulsate"}]}}
 {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","components":[{"id":"root","component":"ColorPicker","value":"#fff"}]}}
 {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","components":[{"id":"root","component":"ColorPicker","label":"Tint"}]}}
+{"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","components":[{"id":"root","component":"FileChooser","directory":"/home","entries":[],"action":{"event":{"name":"open"}}}]}}
+{"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","components":[{"id":"root","component":"FileChooser","directory":"/","entries":[{"label":"a","value":"/a\tb"}],"action":{"event":{"name":"open"}}}]}}
+{"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","components":[{"id":"root","component":"FileChooser","directory":"/","entries":[]}]}}

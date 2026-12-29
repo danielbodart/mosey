@@ -620,7 +620,7 @@ the renderer can follow A2UI (§7):
 
 - A **field path** is the path that the `value` of an input binds, as
   the renderer resolves it from the root (§7). The inputs are `TextField`,
-  `CheckBox`, `Slider`, `ChoicePicker`, `DateTimeInput` and `ColorPicker` (§3.3 of `docs/plans/base-catalog-and-themes.md`). In a template, a relative
+  `CheckBox`, `Slider`, `ChoicePicker`, `DateTimeInput`, `ColorPicker` and `FileChooser` (§3.3 of `docs/plans/base-catalog-and-themes.md`). In a template, a relative
   path is under the row, and the field path holds the field of each row
   of the list, also of a row that comes later. A literal `value`, and
   one that binds `/`, give no field path.
@@ -792,6 +792,11 @@ the prop's `len` exactly:
 - A literal string that the catalog marks a date (`DateTimeInput`'s
   `min` and `max`) is a date, a time or a date-time that §7 accepts. On
   the wire, another string is malformed.
+- A literal string that the catalog marks a directory (`FileChooser`'s
+  `directory`) is a directory's path, and each value of options that
+  the catalog marks paths (`FileChooser`'s `entries`), and each string
+  of such a literal list (its `value`), is a path (§7). On the wire,
+  another string is malformed.
 - A literal string that the catalog marks a colour (`ColorPicker`'s
   `value`) is `#` and six hex digits, in either case [CSS Color 4
   §5.2]. On the wire, another string is malformed.
@@ -1509,6 +1514,7 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
 | 18 | `DateTimeInput` | **value** (an ISO 8601 date, time or date-time), label, enableDate and enableTime (literal booleans), min, max, `@checks`, weight | remote programs; galley's `--calendar` and `--add-calendar` |
 | 19 | `ColorPicker` | **value** (`#rrggbb`), label, weight | remote programs; galley's `--color-selection` |
 | 20 | `ProgressBar` | value (0 to 1), variant (`determinate`, `indeterminate`), weight | remote programs; galley's `--progress` |
+| 21 | `FileChooser` | **directory** (a directory's path), **entries** (each a label and a path, at most `MaxOptions`), **action**, value (a list of paths), mode (`open`, `save`, `directory`), multiple (a literal boolean), weight | remote programs; galley's `--file-selection` |
 
 - A critical property is also required: a component without it is
   refused. It carries what the component is for.
@@ -1805,6 +1811,88 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
     would not move its slider, and the hue of a grey would be lost. A
     typed hex or the owner's write drops it.
   - The keys are in §12.
+- **A `FileChooser`** lets the user choose files of the owner's host.
+  It is mosey's own, not in A2UI's basic catalog [D: Dan, B3 in
+  `docs/plans/base-catalog-and-themes.md`], so the basic id refuses it
+  (§7.0). `directory`, `entries` and `action` are critical.
+  - **It shows the owner's files only** [D: Dan, B4: "A remote program
+    must never see local files" (D16)]. The owner sends the entries of
+    one directory, and the next ones when the user goes into another.
+    moseygui never reads, lists or opens a local file for it: a path
+    is the owner's text, which the renderer only compares, splits at
+    its last `/` and joins to a name. A test holds the code of the
+    component to imports with no file API
+    (`TestTheFileChooserCodeImportsNoFileAPI`).
+  - **A path** is 1 to `MaxString` bytes (`PATH_MAX` of Linux) of
+    valid UTF-8 with no control character: no C0, DEL or C1. A path
+    that ends with `/` is a directory's, and every other path is a
+    file's [D: Claude, 2026-12-29: the trailing slash of a POSIX path
+    names a directory; it is the simplest mark that an owner can make,
+    with no new member in an entry]. `directory` is a string, a binding
+    or a call that gives one (A2UI's `DynamicString`); a literal one is
+    a directory's path. `entries` are options, as a `ChoicePicker`'s:
+    each a label (a `DynamicString`) and a literal path. A literal that
+    breaks a rule is refused (§4.2). A bound value that breaks a rule
+    shows as it is, and the renderer writes nothing from it. To let the
+    user go up, the owner gives the parent directory as an entry, such
+    as `{"label": "..", "value": "/home/"}`: moseygui makes no path of
+    its own.
+  - `view.Build` makes its parts [plan §4.1]: a `Text` of the
+    directory, a `List` with a row `Button` for each entry, a one-line
+    `TextField` named `Name` in mode `save`, and a `Button` that sends
+    `action`, named `Open`, `Save` or `Select` by the mode. The labels
+    show as they are, with no Markdown (B12). A directory's row has the
+    icon `folder`. A file's row has an empty icon square, and the icon
+    `check` while it is chosen: the 59 icons of A2UI have no plain file
+    [D: Claude, 2026-12-29]. Each part is a stop, draws, takes keys and
+    shows in the driver as its kind does. The names are English [D:
+    Claude, 2026-12-29: no locale yet].
+  - **A press on a directory's row** sends the event `navigate` from
+    the `FileChooser`: the `name` is `navigate`, the
+    `sourceComponentId` is the chooser's id, and the context is
+    `{"path": p}` with the row's path [plan §4.1: "a directory row
+    sends `navigate` with its path"]. It is an action event as a
+    `Button`'s press is (§6): no new message, and with
+    `sendDataModel` it carries the edits. The path is a literal, so a
+    press on an old view still names the directory that the user saw
+    (§10). The owner answers with an `updateComponents` of the new
+    `directory` and `entries`.
+  - **`value`** is a list of paths, a binding or a call that gives one
+    (A2UI's `DynamicStringList`). It is an input, as a `ChoicePicker`
+    is: the renderer writes the list to its own copy of the data model
+    at the path that `value` binds, and the write counts cover the path
+    (§4.1). A literal `value`, a call or a binding of `/` shows, and the
+    user cannot change it. A row is chosen when `value` holds its path.
+    The renderer writes at most `MaxOptions` paths, each once.
+  - **`mode`** is one of `open` (the default), `save` and `directory`,
+    as zenity's file selection and its `--save` and `--directory`
+    [plan §5]:
+    - `open`: a press on a file's row writes that path alone. With
+      `multiple`, it adds the path at the end of the list, or takes it
+      out. A choice stays when the user goes into another directory.
+    - `save`: the name field shows the name of the first path of
+      `value`, what follows its last `/`. When the user types a name,
+      the renderer writes `directory` and the name joined, or the empty
+      list for no name. A name is 1 to `MaxFileName` bytes with no `/`
+      and no control character, and is not `.` or `..` [POSIX
+      "Filename"]. A name that breaks a rule, or a path that would be
+      longer than `MaxString`, shows with the error edge and writes
+      nothing. A press on a file's row writes its path, so the field
+      shows its name. A press on a directory's row writes that
+      directory and the name joined, so the name goes with the user.
+    - `directory`: only the directories' rows show. A press on one
+      writes its path, then sends `navigate`: `value` holds the
+      directory that the user went into last. The owner sets `value`
+      to the first directory.
+  - `multiple` is a literal boolean. It counts in mode `open` only.
+  - `action` is sent by the last part's `Button`, as a `Button`'s
+    action (§6), from the chooser. Its context binds the path of
+    `value` to carry the choice. A press on a file's row sends nothing.
+  - A long directory scrolls in its `List`: the chooser is at most
+    `control.file.height` high, and the `List` takes what the other
+    parts leave. A key that moves the selection scrolls to its row
+    (§12, B33).
+  - The keys are those of its parts' kinds (§12).
 - **A `ProgressBar`** shows how far a task is. It is mosey's own, not in
   A2UI's basic catalog [D: Dan, B3 in
   `docs/plans/base-catalog-and-themes.md`], so the basic id refuses it
@@ -2074,7 +2162,7 @@ moseygui takes two catalogs [D: Dan, 2026-12-27, B25 and B26 in
   [A2UI `catalogs/basic/v1/catalog.json`].
 
 mosey's catalog restates the basic components and functions. It adds
-mosey's own components: now `Terminal`, `Surfaces`, `ColorPicker` and `ProgressBar`. One surface can
+mosey's own components: now `Terminal`, `Surfaces`, `ColorPicker`, `ProgressBar` and `FileChooser`. One surface can
 mix the two catalogs, as A2UI permits [A2UI `a2ui_protocol.md`].
 
 1. A surface names either id as its default in `catalogId`, or no
@@ -2406,6 +2494,7 @@ variant `primary` uses the button's primary tokens. The map:
 | `Slider` | the width of its place; the label a `Text` `body`, with the value as a `Text` `caption` at the end of its line, at least `control.slider.gap` after the label; under it a track of `control.slider.track` with round ends, `color.primary` up to the thumb and `color.secondary-container` after it; a round thumb of `control.slider.thumb` in `color.primary`, whose centre stays half its width inside the ends. Selected, a ring of `border.focus` in `color.focus` round the thumb. `spacing.pad` round it |
 | `ColorPicker` | the width of its place; the label a `Text` `body`, then `control.colour.gap`, then a swatch of the colour, the width of its place and `control.colour.swatch` high, with the corner `radius.swatch` and an edge of `border.edge` in `color.outline`; a value that is no colour draws no fill, with the error edge of a `number` field. `spacing.pad` round these; below them its parts, each as a `Slider` or a `TextField` draws, a slider's value as CSS Color 4 writes `oklch()` (`72.3%`, `0.123`, `145.2°`) |
 | `ProgressBar` | the width of its place; a track of `control.progress.track` with the corner `radius.progress` in `color.secondary-container`; on it, cut to the track, the fill in `color.primary`. `indeterminate`: a fill of `control.progress.share` of the track that slides across it once in each `control.progress.cycle`, coming in at the start and going out at the end. `spacing.pad` round it |
+| `FileChooser` | the width of its place, at most `control.file.height` high; its parts in a column, each drawn as its kind: the directory a `Text` `body`, the `List` of `borderless` rows, which takes the height that the others leave, each row an `Icon` and a `Text` `body`, the name field a `TextField`, and the confirm `Button` `primary` |
 | a surface's panel | `color.surface-container` over `color.surface` |
 | a surface without the focus | an edge of `border.edge` in `color.outline-variant` |
 | the surface with the focus | a ring of `border.focus` in `color.focus`, and a glow of `effect.glow.steps` rings of `color.focus` in the gap, the first at `effect.glow.alpha` |
@@ -3194,7 +3283,10 @@ the `description` of `Button.action` and `List.children` in
     `List`, a field is a row (B35, below). A `ColorPicker` is no stop:
     its parts are, a `Slider` each and then the `TextField`, with the
     keys of their kinds (plan §4.2). In a `List`, its sliders and its
-    hex field are rows. The strip of
+    hex field are rows. A `FileChooser` is no stop either: its `List`
+    of rows is one, then its name field and its `Button`. Up and Down
+    move between the rows, and Enter or Space presses the selected
+    row. The strip of
     a `Tabs` is a part, before the parts of its active tab; a tab that
     is not active gives none. A Button in a
     Button's label is not a part. A `CheckBox`, a `Slider` or a
@@ -3341,8 +3433,9 @@ the `description` of `Button.action` and `List.children` in
     after Tab came out of the field (B35). `item` is the option of a `ChoicePicker`, -1 in its filter,
     the part under the cursor of a `DateTimeInput`, and 0 for every
     other stop. A `DateTimeInput`'s change logs `surface date id=
-    source= shown= written=`, and a `ColorPicker`'s write `surface
-    colour id= source= value=`.
+    source= shown= written=`, a `ColorPicker`'s write `surface
+    colour id= source= value=`, and a `FileChooser`'s write `surface
+    file id= source= paths=`, the count of the paths and not the paths.
 - **Elevated actions go through galley** [G20 (9)]. mosey adds no
   approval of its own. An owner that needs approval for what an action
   does asks galley itself. galley's own surfaces are stage two
@@ -3582,6 +3675,7 @@ values that it cites.
 | `MaxGroup` | 32 B | ui | [choice] |
 | `MaxOptions` | 256 options in one property | ui | [choice: under `MaxItems`] |
 | `MaxTabs` | 32 tabs in one property | ui | [choice] |
+| `MaxFileName` | 255 B: the name that the user types in a `FileChooser` of mode `save` | ui | [`NAME_MAX` of Linux and macOS] §7 |
 | `MaxKeys` | 16 in `mosey_keys` | ui | [choice] |
 | `MaxCallDepth` | 4 levels of calls inside calls | ui | [choice] §7 |
 | `MaxCallArgs` | 8 arguments in one call, and 8 items in a list argument | ui | [choice: `pluralize` has 7 parameters] §7 |

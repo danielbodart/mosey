@@ -963,3 +963,46 @@ func TestAColorPickerIsAColourChooserWithItsPartsInside(t *testing.T) {
 		t.Errorf("a value that is no colour has the states %v", st)
 	}
 }
+
+// A FileChooser is a file chooser named by its directory, with its parts
+// as its children: the directory's label, the list of rows, each a
+// button described as a directory or a file, and the confirm button. A
+// chosen file's row is checked; multiple makes it multi-selectable. It
+// is no stop itself.
+func TestAFileChooserIsAFileChooserWithItsRowsInside(t *testing.T) {
+	w := sample()
+	on, off := true, false
+	row := func(node uint64, text, kind string, checked *bool) driver.Component {
+		return driver.Component{ID: "files", Node: node, Kind: "Button", Text: text, Checked: checked, Enabled: true,
+			Rect: rect(10, 550, 200, 24), Accessibility: &driver.Accessibility{Label: text, Description: kind}}
+	}
+	w.Surfaces[0].Root.Children = append(w.Surfaces[0].Root.Children,
+		driver.Component{ID: "files", Node: 50, Kind: "FileChooser", Text: "/home/dan/", Variant: "open", Multiple: true, Enabled: true,
+			Children: []driver.Component{
+				{ID: "files", Node: 51, Kind: "Text", Text: "/home/dan/", Enabled: true},
+				{ID: "files", Node: 52, Kind: "List", Enabled: true, Rect: rect(10, 500, 200, 100), Children: []driver.Component{
+					row(53, "docs", "directory", nil), row(54, "a.txt", "file", &on), row(55, "b.txt", "file", &off)}},
+				{ID: "files", Node: 56, Kind: "Button", Text: "Open", Action: "open", Enabled: true, Rect: rect(10, 610, 60, 24)},
+			}})
+	m := New("moseygui", "1")
+	m.SetWindow(w)
+	states := func(p string) States {
+		ws := call(t, m, p, IfaceAccessible, "GetState").Body[0].([]uint32)
+		return States(uint64(ws[0]) | uint64(ws[1])<<32)
+	}
+	p := find(t, m, RoleFileChooser, "/home/dan/")
+	if st := states(p); st.Has(StateFocusable) || !st.Has(StateMultiSelectable) {
+		t.Errorf("the states %v", st)
+	}
+	docs := find(t, m, RoleButton, "docs")
+	if d := m.nodes[docs].desc; d != "directory" || states(docs).Has(StateCheckable) {
+		t.Errorf("a directory's row says %q, states %v", d, states(docs))
+	}
+	a, b := find(t, m, RoleButton, "a.txt"), find(t, m, RoleButton, "b.txt")
+	if d := m.nodes[a].desc; d != "file" || !states(a).Has(StateChecked) || !states(b).Has(StateCheckable) || states(b).Has(StateChecked) {
+		t.Errorf("the files' rows say %q, states %v and %v", d, states(a), states(b))
+	}
+	if list := m.nodes[a].parent; m.nodes[list].role != RoleList || m.nodes[list].parent != p {
+		t.Error("the rows are not in a list inside the chooser")
+	}
+}

@@ -862,3 +862,18 @@ func TestAColorPickersLookComesFromTheTheme(t *testing.T) {
 		t.Errorf("the theme file's look is %+v", s)
 	}
 }
+
+// A FileChooser's look comes from the theme: at most 360 px high. A
+// theme file can change it.
+func TestAFileChoosersLookComesFromTheTheme(t *testing.T) {
+	if s := Builtin().File(); s.Height != 360 {
+		t.Errorf("the built-in look is %+v", s)
+	}
+	th, err := parse(t, `{"control":{"file":{"height":{"$type":"dimension","$value":{"value":200,"unit":"px"}}}}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := th.File(); s.Height != 200 {
+		t.Errorf("the theme file's look is %+v", s)
+	}
+}
