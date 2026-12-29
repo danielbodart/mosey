@@ -2015,6 +2015,24 @@ S5's shell stays at 4,787 diff bytes for 4,787 pty bytes. A first form
 of the rule, with a critical length in every op, made it 4,800, over
 the gate by 13 bytes, and Dan chose this form instead.
 
+**With WRAP** (§5.6, [measured here], the same test): emu says how each
+row ends. A wrap moves with its row and goes into the history with
+HROW, so a wrapped line costs one WRAP when it wraps, and nothing as it
+scrolls. In S5's shell that is one WRAP of 4 bytes.
+
+| stream | diff bytes | diff / pty | flate / pty |
+|---|---|---|---|
+| S5 flood | 15,632 | 0.08 | 0.02 |
+| S5 less / vim | 53,500 / 27,045 | 0.75 / 0.55 | 0.38 / 0.31 |
+| S5 shell | 4,791 | **1.0008** (4,787 pty bytes) | 0.55 |
+| S2 fish / zsh | 873 / 25,252 | 0.33 / 1.09 | 0.24 / 0.44 |
+| S2 unicode (not gated alone) | 1,252 | 1.17 | 0.90 |
+| S2 together | 39,790 | 0.78 | |
+
+**The gate fails here**: S5's shell is 4 bytes over its raw size. By
+the rule below, the emu half waits for the screen owner [open: Dan].
+A bitmap of two bits a row cost 43 bytes, and was dropped for the list.
+
 **If the gate fails, the implementer stops and reports the numbers to the
 screen owner. The format is then amended here before the code lands.** The
 gate is set on *uncompressed* bytes on purpose: the format must beat raw
@@ -2115,6 +2133,11 @@ creates it at the clamped size and sets it up as follows. Each item is
 - **History.** emu's own window (§2.5), numbered from 0 in each
   generation. A held snapshot (§6.3) carries the history as it stands,
   not as it stood when the hold began, so `Next` never goes backwards.
+- **Wraps.** tuios says, for each row and each history line, whether
+  autowrap carried it on (`RowSoftWrapped`, `ScrollbackSoftWrapped`)
+  and whether a wide character left its last column as padding
+  (`RowPadded`, `ScrollbackPadded`). A row that tuios does not know
+  ends hard, as tuios says a reader must take it.
 
 ### 6.3 Behaviour
 

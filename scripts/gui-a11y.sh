@@ -6,8 +6,8 @@
 # scripts/a11y-client.py). It checks the tree, the frame's facts as
 # text, and a press of the localhost row through Action.DoAction, which
 # opens the sessions list as a click does. In a local session it checks
-# the terminal's name, its text, its text and caret events, and that it
-# has the focus. It saves the tree as OUT/a11y-tree.txt.
+# the terminal's name, its text, its text and caret events, that it has
+# the focus, and a long command that wraps. It saves the tree as OUT/a11y-tree.txt.
 #
 # usage: scripts/gui-a11y.sh [BIN [OUT]]
 #   BIN: the directory with moseygui and the static mosey. Default:
@@ -182,6 +182,16 @@ grep -q '^object:text-caret-moved ' "$events" || fail "no caret event: $(cat "$e
 prompt() { [[ "$(client before-caret terminal "Terminal on")" == *'$ ' ]]; }
 waitfor "the caret after the new prompt" prompt
 [ "$(client focused)" = "terminal 'Terminal on $host'" ] || fail "the focused object: $(client focused)"
+# A command longer than a row wraps (accessibility.md §4.1): its rows
+# join with no line feed, and a line is still one drawn row.
+long=$(printf 'w%.0s' {1..300})
+typeline ": $long"
+joined() { client text terminal "Terminal on" >"$out/a11y-wrap.txt" && grep -qF ": $long" "$out/a11y-wrap.txt"; }
+waitfor "the long command with no line feed at the wrap" joined
+client rows terminal "Terminal on" ": $long" >"$out/a11y-rows.txt" || fail "no rows: $(cat "$out/a11y-rows.txt")"
+{ read -r s1 e1 first && read -r s2 e2 second; } <"$out/a11y-rows.txt"
+[[ $first == *"w'" && $second =~ ^\'w+\'$ && $s2 == "$e1" && $e2 -gt $s2 && $s1 -lt $e1 ]] ||
+  fail "the lines across the wrap: $(cat "$out/a11y-rows.txt")"
 kill "$listener" 2>/dev/null || true
 listener=""
 typeline "printf '\\033]666;vte.ext.mosey.remote=far-host\\033\\\\\\033]2;far-title\\033\\\\'; read -r x"
