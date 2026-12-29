@@ -274,6 +274,11 @@ type Component struct {
 	Revealed bool `json:"revealed,omitempty"`
 	// Selected says that the keyboard selection is on it (ui.md §12).
 	Selected bool `json:"selected,omitempty"`
+	// Editing says that the keys type into it: a field with the
+	// selection, which in a List's row means after Enter or Tab, or a
+	// click on it (B35). A field selected on its row only is Selected
+	// and not Editing.
+	Editing bool `json:"editing,omitempty"`
 	// Enabled says that the component takes input. Catalog v1 has no
 	// disabled state, so every component is enabled now. The member is
 	// here for AT-SPI's "enabled" state, and for a later catalog.

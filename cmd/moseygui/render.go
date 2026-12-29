@@ -1005,7 +1005,11 @@ func (r *renderer) textField(gtx layout.Context, seq uint64, n *uiview.Node) lay
 	case obscure && !d.revealed[k]:
 		shown = strings.Repeat(secret.Dot, utf8.RuneCountInString(value))
 	}
-	selected := seq != 0 && d.selected(seq, n.Key)
+	// selected says that the field has the keys: its ring and its
+	// caret show. onRow says that it is selected on its List's row only,
+	// so it takes the row's tint (B35).
+	selected := seq != 0 && d.typing(seq, n.Key)
+	onRow := seq != 0 && d.selected(seq, n.Key) && !selected
 	side, top := padding(th.Pad, th.FieldPad)
 	return r.inset(gtx, func(gtx layout.Context) layout.Dimensions {
 		// The field takes the width of its place, as a row does.
@@ -1044,6 +1048,9 @@ func (r *renderer) textField(gtx layout.Context, seq uint64, n *uiview.Node) lay
 		sz := gtx.Constraints.Constrain(image.Pt(gtx.Constraints.Max.X, textH+2*ty))
 		rect := image.Rectangle{Max: sz}
 		rr := gtx.Dp(unit.Dp(float32(th.ButtonRadius)))
+		if onRow {
+			paint.FillShape(gtx.Ops, r.flat(th.Tint()), clip.UniformRRect(rect, rr).Op(gtx.Ops))
+		}
 		edgeLine(gtx, rect, rr, gtx.Dp(unit.Dp(float32(th.Edge))), r.flat(th.Outline))
 		ring := 0
 		if selected {
@@ -1115,9 +1122,14 @@ func (d *uiWidgets) toggleEye(seq uint64, n *uiview.Node) {
 }
 
 // selectField puts the selection on the TextField n of the surface seq,
-// so that the keys type into it: a press on it.
+// so that the keys type into it: a press on it. In a List's row, the
+// press goes into the field (view.Into, B35).
 func (d *uiWidgets) selectField(seq uint64, n *uiview.Node) {
-	d.setSelection(seq, d.parts(seq), uiview.On(n))
+	sel := uiview.Into(n, 0)
+	if n.Type == "ChoicePicker" {
+		sel = uiview.On(n)
+	}
+	d.setSelection(seq, d.parts(seq), sel)
 }
 
 // eyeIcon is the icon of an obscured TextField's eye: visibility, the

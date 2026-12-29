@@ -732,7 +732,7 @@ func (p pane) click(x, y float64, button string, clicks int) (bool, *placedAt, e
 			case placedSegment:
 				// A click on a part selects the field with the cursor
 				// there, as the user's click does (datetime.go).
-				p.d.setSelection(seq, p.d.parts(seq), uiview.Selection{Key: n.Key, Set: true, Item: h.top.item})
+				p.d.setSelection(seq, p.d.parts(seq), uiview.Into(n, h.top.item))
 			case placedClose:
 				p.d.closeModal(seq, n)
 				hit = true
@@ -1140,6 +1140,7 @@ func (p pane) component(seq uint64, n *uiview.Node) driver.Component {
 	c := driver.Component{
 		ID: n.ID, Node: n.Key, Kind: n.Type, Variant: n.Variant, Axis: n.Axis, Align: n.Align, Enabled: true,
 		Selected: seq != uilayout.NoSurface && p.d.selected(seq, n.Key),
+		Editing:  seq != uilayout.NoSurface && uiview.IsField(n) && p.d.typing(seq, n.Key),
 	}
 	label := ""
 	switch n.Type {

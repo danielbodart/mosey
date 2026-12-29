@@ -172,7 +172,8 @@ func (d *uiWidgets) fieldDrag(seq uint64, n *uiview.Node, p f32.Point, release b
 }
 
 // isStop says whether the TextField n of the surface seq is a stop of
-// the keys (view.Parts): a field in a List is not, yet.
+// the keys (view.Parts): a row of a List too (B35). One that is not,
+// such as a field under a hidden tab, takes no drag.
 func (d *uiWidgets) isStop(seq uint64, n *uiview.Node) bool {
 	_, _, ok := uiview.Find(d.parts(seq), uiview.On(n))
 	return ok

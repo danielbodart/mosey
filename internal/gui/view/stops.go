@@ -8,8 +8,8 @@ package view
 // selection of each surface and draws it.
 
 // Part is one stop of Tab and Shift+Tab in a surface: a List with its
-// Buttons, CheckBoxes, Sliders and ChoicePickers, or one Button,
-// TextField, CheckBox, Slider or ChoicePicker outside a List.
+// Buttons, CheckBoxes, Sliders, ChoicePickers and fields, or one
+// Button, TextField, CheckBox, Slider or ChoicePicker outside a List.
 type Part struct {
 	// List is the List node, or nil for a stop outside a List.
 	List *Node
@@ -145,9 +145,8 @@ func stops(root *Node, ui UIState) []Part {
 			// List: the keys type into it when it is selected (ui.md
 			// §12) [D: Claude]. A CheckBox, a Slider, a ChoicePicker
 			// and a DateTimeInput are stops (§4.2 of
-			// plans/base-catalog-and-themes.md). A DateTimeInput is a
-			// field, as a TextField: ArrowUp and ArrowDown are its own,
-			// so it is no row of a List.
+			// plans/base-catalog-and-themes.md). In a List, a field is
+			// a row (buttons, B35).
 			parts = append(parts, Part{Rows: []Row{row(n, 0, ui, opens)}})
 			return
 		case "Modal":
@@ -211,19 +210,21 @@ func row(n *Node, i int, ui UIState, opens *Node) Row {
 	return r
 }
 
-// buttons calls f for each Button, CheckBox, Slider, ChoicePicker and
-// Tabs strip under n that shows in ui, outer ones only, in drawing order. A List inside a List's row adds
-// its rows to the outer List's part [D: Claude: one list to move in is
-// simpler than a list in a row]. A CheckBox, a Slider or a ChoicePicker
-// in a List is a row of it, so that a list of them moves with ArrowUp
-// and ArrowDown, as a checklist does [D: Claude, 2026-12-28].
+// buttons calls f for each Button, CheckBox, Slider, ChoicePicker,
+// field and Tabs strip under n that shows in ui, outer ones only, in
+// drawing order. A List inside a List's row adds its rows to the outer
+// List's part [D: Claude: one list to move in is simpler than a list in
+// a row]. A CheckBox, a Slider or a ChoicePicker in a List is a row of
+// it, so that a list of them moves with ArrowUp and ArrowDown, as a
+// checklist does [D: Claude, 2026-12-28]. So is a field (IsField): the
+// keys go into it from its row (Select, B35).
 //
 // f gets each stop with opens, the innermost Modal whose trigger holds
 // it. A closed Modal in a List's row gives the rows of its trigger, or is
 // a row itself when its trigger has none, as in Parts.
 func buttons(n *Node, ui UIState, opens *Node, f func(b, opens *Node)) {
 	switch n.Type {
-	case "Button", "CheckBox", "Slider", "ChoicePicker":
+	case "Button", "CheckBox", "Slider", "ChoicePicker", "TextField", "DateTimeInput":
 		f(n, opens)
 		return
 	case "Tabs":
@@ -257,6 +258,92 @@ type Selection struct {
 	Key  uint64
 	Set  bool
 	Item int
+	// Edit is, for a field that is a row of a List (B35), whether the
+	// keys are in the field or on its row. It is OnRow for every other
+	// stop (Settle): a field outside a List always takes its keys.
+	Edit Edit
+}
+
+// Edit is where the keys are at a field that is a row of a List: on the
+// row, where ArrowUp and ArrowDown move between the rows, or in the
+// field, which then takes every key (B35 of
+// plans/base-catalog-and-themes.md) [WAI-ARIA APG, Grid pattern,
+// "Editing and Navigating Inside a Cell": Enter "disables grid
+// navigation" and "places focus in an input field"; Escape "restores
+// grid navigation"].
+type Edit uint8
+
+const (
+	// OnRow is the row: the List's keys move, and Enter or Tab goes
+	// into the field.
+	OnRow Edit = iota
+	// InField is the field: it takes every key, as a field outside a
+	// List does. Escape and Tab come back out to the row.
+	InField
+	// Left is the row after Tab came out of the field: the next Tab
+	// leaves the List, so that Tab never goes round one row for ever
+	// [D: Claude, 2026-12-29: B35 says that Tab goes into the field and
+	// that Tab comes back out; without this state, Tab could never pass
+	// a List whose selected row is a field]. Enter goes in again.
+	Left
+)
+
+// String is the Edit's name in the key log: row, field or left.
+func (e Edit) String() string {
+	switch e {
+	case InField:
+		return "field"
+	case Left:
+		return "left"
+	}
+	return "row"
+}
+
+// IsField says whether n is a field: a TextField, which a ColorPicker's
+// hex part is too, or a DateTimeInput. In a List, a field is a row that
+// the keys go into (B35).
+func IsField(n *Node) bool {
+	return n.Type == "TextField" || n.Type == "DateTimeInput"
+}
+
+// Settle is sel as it can be in parts: its Edit only on a field that is
+// a row of a List, else OnRow. So a click or the driver may ask for
+// InField on any field, and gets it only where it means something.
+func Settle(parts []Part, sel Selection) Selection {
+	if sel.Edit == OnRow {
+		return sel
+	}
+	if pi, ri, ok := Find(parts, sel); !ok || parts[pi].List == nil || !IsField(parts[pi].Rows[ri].Node) {
+		sel.Edit = OnRow
+	}
+	return sel
+}
+
+// Typing is the node that the keys type into at the selection sel of a
+// surface with the stops parts, or nil: a field outside a List, a field
+// in a List while the keys are in it (InField), or a filterable
+// ChoicePicker's filter (FilterItem).
+func Typing(parts []Part, sel Selection) *Node {
+	pi, ri, ok := Find(parts, sel)
+	if !ok {
+		return nil
+	}
+	n := parts[pi].Rows[ri].Node
+	switch {
+	case IsField(n) && (parts[pi].List == nil || sel.Edit == InField):
+		return n
+	case n.Type == "ChoicePicker" && n.Filterable && sel.Item == FilterItem:
+		return n
+	}
+	return nil
+}
+
+// Into is the selection of a click on the field n, or of the driver's
+// focus on it: in the field, with its item (the part of a DateTimeInput
+// under the cursor), even when it is a row of a List (B35: "A click on a
+// field goes into it"). Settle drops the Edit outside a List.
+func Into(n *Node, item int) Selection {
+	return Selection{Key: n.Key, Set: true, Item: item, Edit: InField}
 }
 
 // FilterItem is the Item of a Selection whose keys type into the filter
@@ -390,6 +477,9 @@ type Step struct {
 //   - Tab and Shift+Tab move to the first row of the next or the
 //     previous part, and round again [D: Claude: round, as Tab goes
 //     round a dialog].
+//   - On a field that is a row of a List, Enter and Tab go into the
+//     field (InField), which then takes every key; Escape and Tab come
+//     back out to the row (inField, B35).
 //
 // With no selection, only Tab and Shift+Tab are taken: Tab goes to the
 // first part and Shift+Tab to the last. A key that moves in a List and
@@ -402,8 +492,35 @@ type Step struct {
 // (keyTable). A key that neither table has is not taken: it goes on to the
 // layout's keys, then to mosey_keys (ui.md §12).
 func Select(parts []Part, sel Selection, k string, page int) Step {
+	st := selectKey(parts, sel, k, page)
+	st.Sel = Settle(parts, st.Sel)
+	return st
+}
+
+// selectKey is Select before Settle.
+func selectKey(parts []Part, sel Selection, k string, page int) Step {
 	if len(parts) == 0 {
 		return Step{Sel: sel}
+	}
+	at := stopAt{parts: parts, page: max(page, 1), sel: sel}
+	var ok bool
+	at.part, at.row, ok = Find(parts, sel)
+	// field is a field that is a row of a List: the selection's Edit
+	// says whether the keys are in it (B35).
+	field := ok && parts[at.part].List != nil && IsField(parts[at.part].Rows[at.row].Node)
+	if field && sel.Edit == InField {
+		return at.inField(k)
+	}
+	if field {
+		switch {
+		case k == "Enter", k == "Tab" && sel.Edit != Left:
+			// Enter or Tab on the row goes into the field [B35; WAI-ARIA
+			// APG, Grid pattern: Enter "places focus in an input
+			// field"].
+			s := sel
+			s.Edit = InField
+			return Step{Taken: true, Sel: s}
+		}
 	}
 	if m := parts[0].Modal; m != nil && k == "Escape" {
 		// Escape closes the open Modal from any of its stops, also with
@@ -412,9 +529,6 @@ func Select(parts []Part, sel Selection, k string, page int) Step {
 		// dialog"].
 		return Step{Taken: true, Sel: sel, Close: m}
 	}
-	at := stopAt{parts: parts, page: max(page, 1), sel: sel}
-	var ok bool
-	at.part, at.row, ok = Find(parts, sel)
 	switch k {
 	case "Tab":
 		if !ok {
@@ -430,7 +544,9 @@ func Select(parts []Part, sel Selection, k string, page int) Step {
 	if !ok {
 		return Step{Sel: sel}
 	}
-	if f, ok := keyTable[parts[at.part].Rows[at.row].Node.Type][k]; ok {
+	// A field's own keys act only while the keys are in it: on its row,
+	// ArrowUp and ArrowDown move between the rows (B35).
+	if f, ok := keyTable[parts[at.part].Rows[at.row].Node.Type][k]; ok && !field {
 		// A ChoicePicker in a List does not take a key that meets the
 		// end of its options: the List's table moves to the next row.
 		if st := f(at); st.Taken || parts[at.part].List == nil {
@@ -456,6 +572,45 @@ type stopAt struct {
 	part, row int
 	page      int
 	sel       Selection
+}
+
+// inField is what the key k does in a field that is a row of a List,
+// while the keys are in it (InField): every key is the field's (B35).
+// Escape comes back out to the row, and does not also close a Modal.
+// Tab goes to the next field of the same child of the List, and
+// Shift+Tab to the one before; past the last or the first, it comes
+// back out to the row (Left), so that the next Tab leaves the List
+// [WAI-ARIA APG, Grid pattern: Tab "moves focus to the next widget in
+// the grid", and "Optionally, the focus movement may wrap inside a
+// single cell"; D: Claude, 2026-12-29]. Any other key goes to the
+// field's own table, such as a DateTimeInput's arrows, and never to the
+// List's: a key that the table does not take is not taken, so it goes
+// on to the field (text, its caret) and then to mosey_keys, as in a
+// field outside a List.
+func (s stopAt) inField(k string) Step {
+	rows := s.parts[s.part].Rows
+	out := s.sel
+	switch k {
+	case "Escape":
+		out.Edit = OnRow
+		return Step{Taken: true, Sel: out}
+	case "Tab", "Shift+Tab":
+		d := 1
+		if k == "Shift+Tab" {
+			d = -1
+		}
+		for i := s.row + d; i >= 0 && i < len(rows) && rows[i].Child == rows[s.row].Child; i += d {
+			if IsField(rows[i].Node) {
+				return Step{Taken: true, Sel: Into(rows[i].Node, 0)}
+			}
+		}
+		out.Edit = Left
+		return Step{Taken: true, Sel: out}
+	}
+	if f, ok := keyTable[rows[s.row].Node.Type][k]; ok {
+		return f(s)
+	}
+	return Step{Sel: s.sel}
 }
 
 // move is the step that selects row r of part p (On).
@@ -572,8 +727,9 @@ func (s stopAt) tab(d int, abs bool) Step {
 // held to its segments.
 func (s stopAt) segment(i int) Step {
 	n := s.parts[s.part].Rows[s.row].Node
-	i = min(max(i, 0), max(len(Segments(n))-1, 0))
-	return Step{Taken: true, Sel: Selection{Key: n.Key, Set: true, Item: i}}
+	sel := s.sel
+	sel.Item = min(max(i, 0), max(len(Segments(n))-1, 0))
+	return Step{Taken: true, Sel: sel}
 }
 
 // spin is the step that moves the segment under the selected

@@ -87,7 +87,11 @@ func (r *renderer) longTextField(gtx layout.Context, seq uint64, n *uiview.Node)
 	if shown == "" {
 		shown, colour = n.Text, th.TextColour("caption", nil)
 	}
-	selected := seq != 0 && d.selected(seq, n.Key)
+	// selected says that the field has the keys: its ring and its
+	// caret show. onRow says that it is selected on its List's row only,
+	// so it takes the row's tint (B35).
+	selected := seq != 0 && d.typing(seq, n.Key)
+	onRow := seq != 0 && d.selected(seq, n.Key) && !selected
 	side, top := padding(th.Pad, th.FieldPad)
 	return r.inset(gtx, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
@@ -126,6 +130,9 @@ func (r *renderer) longTextField(gtx layout.Context, seq uint64, n *uiview.Node)
 		fc.reveal, sc.selected = false, selected
 		rect := image.Rectangle{Max: box}
 		rr := gtx.Dp(unit.Dp(float32(th.ButtonRadius)))
+		if onRow {
+			paint.FillShape(gtx.Ops, r.flat(th.Tint()), clip.UniformRRect(rect, rr).Op(gtx.Ops))
+		}
 		edgeLine(gtx, rect, rr, gtx.Dp(unit.Dp(float32(th.Edge))), r.flat(th.Outline))
 		if selected {
 			edgeLine(gtx, rect, rr, gtx.Dp(unit.Dp(float32(th.Ring))), th.Focus)
