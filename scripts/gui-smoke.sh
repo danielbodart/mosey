@@ -1865,8 +1865,12 @@ waitfor "the focus back in the terminal after the secret" counted "surface focus
 # ColorPicker's hex row take the keys in the same way. The driver's keys
 # take the real keys' path (driver.md §4).
 printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"rows","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Column","children":["list"]},{"id":"list","component":"List","children":["r1","r2","r3","r4","when","colour"]},{"id":"r1","component":"TextField","label":"One","value":{"@path":"/v/0"}},{"id":"r2","component":"TextField","label":"Two","value":{"@path":"/v/1"}},{"id":"r3","component":"TextField","label":"Three","value":{"@path":"/v/2"}},{"id":"r4","component":"TextField","label":"Four","value":{"@path":"/v/3"}},{"id":"when","component":"DateTimeInput","label":"When","value":{"@path":"/d"}},{"id":"colour","component":"ColorPicker","label":"Colour","value":{"@path":"/c"}}],"dataModel":{"v":["","","",""],"d":"","c":"#123456"},"metadata":{"extensions":{"mosey_group":"tasks","mosey_label":"rows-'"$n"'","mosey_keys":{"Enter":{"event":{"name":"rows","context":{"three":{"@path":"/v/2"},"four":{"@path":"/v/3"},"when":{"@path":"/d"},"colour":{"@path":"/c"}}}}}}}}}' >&4
-waitfor "the rows surface" newsurface
-rid=$(surfaceid)
+# The surface by its own label: newsurface compares with the first
+# surface only, so the secret surface would pass it too.
+rowsid() { sed -n 's/^frame id=\([0-9]*\) spoken=".* · rows-'"$n"'"$/\1/p' "$log" | tail -1; }
+rowsshown() { [ -n "$(rowsid)" ]; }
+waitfor "the rows surface" rowsshown
+rid=$(rowsid)
 drv focus -surface "$rid" >/dev/null || fail "the driver did not focus the rows surface"
 waitfor "the selection on the first row" grep -q "surface select id=$rid source=r1 row=0 item=0 edit=row$" "$log"
 drv key ArrowDown ArrowDown Enter >/dev/null || fail "the driver did not press the keys"
