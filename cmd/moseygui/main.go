@@ -7,8 +7,8 @@
 //
 // It is a Go module of its own because Gio needs cgo (G2): the root
 // module stays CGO_ENABLED=0, and Gio is not in its go.sum. The logic is
-// in the root module's internal/gui packages, with their tests (§3.8).
-// What is here is the Gio glue.
+// in the root module's internal/gui packages, with their tests
+// (gui-and-platforms.md §3.8). What is here is the Gio glue.
 //
 // MOSEYGUI_DRIVER=1 turns the driver on (docs/spec/driver.md,
 // internal/gui/driver): a socket of this user's alone, through which a

@@ -10,9 +10,9 @@ import (
 )
 
 // The remote program sets the modes, and so chooses the format that the
-// window writes (§3.8: attacker input gets fuzz targets). These targets
-// check that every event gives bytes that a program reads back as the
-// same event, or gives no bytes.
+// window writes (gui-and-platforms.md §3.8: attacker input gets fuzz
+// targets). These targets check that every event gives bytes that a program
+// reads back as the same event, or gives no bytes.
 
 var sgrForm = regexp.MustCompile(`^\x1b\[<([0-9]+);([0-9]+);([0-9]+)([Mm])$`)
 

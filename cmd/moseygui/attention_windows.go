@@ -7,12 +7,12 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// The request for attention on Windows (§3.1, GO10): FlashWindowEx on
-// the session window's HWND, which Gio gives in its Win32ViewEvent, so
-// it needs no change to the Gio fork. FLASHW_TRAY flashes the taskbar
-// button only, not the title bar, which moseygui draws itself.
-// FLASHW_TIMERNOFG keeps it until the window comes to the front, as the
-// urgency hint of a Linux desktop does.
+// The request for attention on Windows (terminal.md §1.6, GO10):
+// FlashWindowEx on the session window's HWND, which Gio gives in its
+// Win32ViewEvent, so it needs no change to the Gio fork. FLASHW_TRAY
+// flashes the taskbar button only, not the title bar, which moseygui draws
+// itself. FLASHW_TIMERNOFG keeps it until the window comes to the front, as
+// the urgency hint of a Linux desktop does.
 
 var flashWindowEx = windows.NewLazySystemDLL("user32.dll").NewProc("FlashWindowEx")
 

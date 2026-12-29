@@ -2,7 +2,7 @@ package main
 
 import "github.com/danielbodart/mosey/internal/gui/theme"
 
-// setZoom sets the font zoom (§3.6) to z. The local actions zoomIn,
+// setZoom sets the font zoom (terminal.md §8.1) to z. The local actions zoomIn,
 // zoomOut and zoomReset come here (keymap.go). The built-in layouts bind
 // them to Ctrl+plus or Ctrl+=, Ctrl+minus and Ctrl+0, as GNOME Console
 // has them (ui.md §12); the keypad's keys have the same names. A held key

@@ -92,7 +92,7 @@ func dropControls(b []byte) []byte {
 
 // QuotePath returns the text to paste for files dropped on the window:
 // each path in POSIX shell single quotes, with a space after each one
-// (§3.6). With no paths, it returns "".
+// (terminal.md §9). With no paths, it returns "".
 func QuotePath(paths ...string) string {
 	var b strings.Builder
 	for _, p := range paths {

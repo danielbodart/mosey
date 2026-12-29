@@ -9,8 +9,8 @@ import "time"
 const ClickTime = 400 * time.Millisecond
 
 // Clicks counts the presses of a click series: 1 for a single click, 2
-// for a double-click, 3 for a triple-click (§3.3). The toolkit gives each
-// press with no count, so the window counts them here.
+// for a double-click, 3 for a triple-click (terminal.md §3). The toolkit
+// gives each press with no count, so the window counts them here.
 //
 // A press continues the series when it is on the same cell as the press
 // before it, and comes at most ClickTime after it. A press after a

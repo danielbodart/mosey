@@ -1,5 +1,5 @@
 // Package blink is when moseygui's cursor shows while it blinks
-// (docs/plans/gui-and-platforms.md §3.6), as in GNOME Console.
+// (docs/spec/terminal.md §8.2), as in GNOME Console.
 //
 // GNOME gives three settings in org.gnome.desktop.interface
 // (gsettings-desktop-schemas): cursor-blink, whether the cursor blinks;

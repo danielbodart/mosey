@@ -1,11 +1,11 @@
 // Package paste turns text from the clipboard, or files dropped on the
 // window, into the bytes that moseygui sends to the program
-// (docs/plans/gui-and-platforms.md §3.3 and §3.6). Under a terminal, the
+// (docs/spec/terminal.md §3 and §9). Under a terminal, the
 // terminal does this. In moseygui the window is the terminal, so it must
 // do it itself.
 //
 // It is pure Go with no GUI types, so the root module's tests and fuzz
-// targets cover it (§3.8).
+// targets cover it (gui-and-platforms.md §3.8).
 //
 // # Bracketed paste
 //
@@ -14,7 +14,7 @@
 // the text is a paste and not typed keys. The remote program, or a web
 // page, can control the text. If the text holds ESC[201~, the program
 // sees the paste end there, and the rest of the text runs as typed keys.
-// Thus a paste never ends bracketed paste early (§3.3): Paste removes
+// Thus a paste never ends bracketed paste early (terminal.md §3): Paste removes
 // every ESC[201~ from the text. It also removes every ESC[200~, so the
 // program sees exactly one start and one end. One removal can join two
 // halves into a new marker, so Paste removes markers until none is left.

@@ -4,7 +4,7 @@
 // The emulator counts bells in the grid's Bell, and a full client shows
 // what the emulator offers [D: Dan, 2026-12-13]. moseygui shows a bell
 // as a short flash of its title bar: no sound, and never a desktop
-// notification (docs/plans/gui-and-platforms.md §3.7).
+// notification (terminal.md §10).
 //
 // Counter keeps the terminal client's rules for the count (screen.md
 // §8.4): only a rise rings, the first grid only records the count, so an

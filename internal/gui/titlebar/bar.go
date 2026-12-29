@@ -33,7 +33,7 @@ func (k Kind) String() string {
 // (trust.*, B16), in dark mode. Local is trust.local as it is. The
 // others are Console's rule applied to an accent: the OKLCH lightness
 // becomes trust.lightness and the chroma trust.chroma of the accent's
-// (§3.1). Root is trust.root, container trust.container and remote
+// (terminal.md §1.2). Root is trust.root, container trust.container and remote
 // trust.remote.
 func (k Kind) Colour(th *theme.Theme) color.NRGBA {
 	tr := th.Trust
@@ -69,7 +69,7 @@ type Header struct {
 }
 
 // separator goes between the host and the directory, as GNOME Console
-// puts it between a container name and the directory (§3.1). It also
+// puts it between a container name and the directory (terminal.md §1). It also
 // goes between the app and the title, as herdr puts it between an
 // agent's name and its title.
 const separator = " · "

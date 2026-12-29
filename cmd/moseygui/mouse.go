@@ -18,7 +18,7 @@ import (
 // pointerState is the mouse state from one pointer event to the next.
 // Only the event loop's goroutine uses it.
 type pointerState struct {
-	// tracker decides where each press, drag and release goes (§3.4).
+	// tracker decides where each press, drag and release goes (terminal.md §4).
 	tracker mouse.Tracker
 	// buttons is the buttons that were down after the last event. Gio
 	// gives the set of buttons, not the one that changed.
@@ -26,19 +26,19 @@ type pointerState struct {
 	// taken is the buttons whose press the right-click menu took, so
 	// that their release goes nowhere either (links.go).
 	taken pointer.Buttons
-	// wheelX and wheelY turn Gio's wheel distances into steps (§3.2).
+	// wheelX and wheelY turn Gio's wheel distances into steps (terminal.md §2).
 	// wheelTo is where their steps went last: a remainder that was
 	// meant for the history must not become a step for the program.
 	wheelX, wheelY mouse.Wheel
 	wheelTo        mouse.Target
 	// at is the time of the event that is being handled, for the click
 	// count of a double-click (selection.Clicks). now is the frame's
-	// time, when a glide starts (§3.2).
+	// time, when a glide starts (terminal.md §2).
 	at  time.Duration
 	now time.Time
 	// pos is the pointer's last position in pixels, and inside says that
 	// it is in the window: the link under it shows (G15), and the menu
-	// opens there (§3.3).
+	// opens there (terminal.md §3).
 	pos    f32.Point
 	inside bool
 }
@@ -58,7 +58,7 @@ var buttonOf = []struct {
 // pointerInput takes this frame's pointer events. While the program asks
 // for the mouse, the tracker encodes them and they go to the program
 // through the key queue, in order with the keys. Otherwise they stay in
-// the window (§3.4).
+// the window (terminal.md §4).
 func (w *window) pointerInput(gtx layout.Context, tag *int) {
 	m := w.modes()
 	w.pointer.now = gtx.Now
@@ -144,7 +144,7 @@ func (w *window) pointerEvent(m screen.Modes, e pointer.Event) {
 				was, is := p.buttons&bt.gio != 0, e.Buttons&bt.gio != 0
 				switch {
 				case kind == mouse.Release && was && !is && p.taken&bt.gio != 0:
-					// The menu took the press (§3.3).
+					// The menu took the press (terminal.md §3).
 					p.taken &^= bt.gio
 				case kind == mouse.Press && !was && is && w.menuPress(bt.gio, e.Position):
 					p.taken |= bt.gio
@@ -170,7 +170,7 @@ func (w *window) pointerEvent(m screen.Modes, e pointer.Event) {
 }
 
 // mouseEvent sends e to the program if the tracker gives it to the
-// program. A local event is for the selection (§3.3, select.go).
+// program. A local event is for the selection (terminal.md §3, select.go).
 func (w *window) mouseEvent(m screen.Modes, e mouse.Event) {
 	to, b := w.pointer.tracker.Handle(m, e)
 	if to == mouse.Program {
@@ -180,7 +180,7 @@ func (w *window) mouseEvent(m screen.Modes, e mouse.Event) {
 	w.localMouse(e, w.pointer.at)
 }
 
-// wheel takes a scroll (§3.2). While the program has the mouse, each
+// wheel takes a scroll (terminal.md §2). While the program has the mouse, each
 // step is a press of a wheel button at the pointer's cell, as in xterm.
 // Otherwise the wheel scrolls the history, or on the alternate screen
 // sends cursor keys, or nothing if the program reset mode 1007. A wheel gives a step a notch; a touchpad gives a
@@ -208,7 +208,7 @@ func (w *window) wheel(m screen.Modes, e pointer.Event, mod mouse.Mod, col, row 
 		}
 		if mouse.AltScroll(m) {
 			// The alternate screen has no history: each notch is
-			// three Up or Down keys for the program (§3.2), as
+			// three Up or Down keys for the program (terminal.md §2), as
 			// xterm's mode 1007 sends them, and a touchpad sends a
 			// key a row. They go in order with the keys.
 			if n := p.wheelY.Scroll(notched, notches, dist, float32(mouse.AltScrollKeys*w.cellH)); n != 0 {
@@ -219,7 +219,7 @@ func (w *window) wheel(m screen.Modes, e pointer.Event, mod mouse.Mod, col, row 
 		}
 		if m.AltScreen {
 			// The alternate screen has no history, and the program
-			// reset mode 1007 or has the mouse (§3.2): the wheel does
+			// reset mode 1007 or has the mouse (terminal.md §2): the wheel does
 			// nothing. The log line is the harness's sign of it.
 			keylogf("wheel on the alternate screen: nothing")
 			return
@@ -242,7 +242,7 @@ func (w *window) wheel(m screen.Modes, e pointer.Event, mod mouse.Mod, col, row 
 
 // scrollPixels is the pixels that a scroll in pixels moves the view, as
 // GNOME Console moves it: FingerFactor times the compositor's distance,
-// which is in points (§3.2). Gio does not scale it to the display.
+// which is in points (terminal.md §2). Gio does not scale it to the display.
 func (w *window) scrollPixels(d f32.Point) f32.Point {
 	return d.Mul(scrollback.FingerFactor * w.scale)
 }

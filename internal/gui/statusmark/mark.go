@@ -37,8 +37,8 @@ func (m Mark) Spins() bool { return m.State == screen.StatusWorking && m.Progres
 
 // WantsAttention says whether the window asks the desktop for attention
 // as the mark changes from before to m: the program now waits for the
-// user, and the user does not look at the window (§3.1, GO10). A mark
-// that stays blocked asks once, not at each screen.
+// user, and the user does not look at the window (terminal.md §1.6, GO10).
+// A mark that stays blocked asks once, not at each screen.
 func (m Mark) WantsAttention(before Mark, focused bool) bool {
 	return m.State == screen.StatusBlocked && before.State != screen.StatusBlocked && !focused
 }
@@ -79,7 +79,7 @@ const MaxApp = 16
 // App is app made safe to draw: only the protocol's app grammar,
 // [A-Za-z0-9_.+-], which the server already holds it to, and at most
 // MaxApp runes, with "…" where it was cut. The bar applies the rule
-// again because the far side sets the app (§3.8).
+// again because the far side sets the app (gui-and-platforms.md §3.8).
 func App(app string) string {
 	b := make([]byte, 0, min(len(app), MaxApp))
 	for i := 0; i < len(app); i++ {

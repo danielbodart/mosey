@@ -59,7 +59,7 @@ type Scrollback struct {
 	// offset is how many rows the view is above the bottom: 0 shows the
 	// screen, len(rows) shows the oldest row at the top. frac is the
 	// part of a row more, from 0 up to 1: the view can rest between
-	// rows, as GNOME Console's does (§3.2). frac is 0 at the top.
+	// rows, as GNOME Console's does (terminal.md §2). frac is 0 at the top.
 	offset int
 	frac   float64
 	// glide is the kinetic scroll after a flick (glide.go).
@@ -106,7 +106,7 @@ func (s *Scrollback) Update(g *screen.Grid) int {
 // A view at the bottom stays there, so new output shows. A view up in
 // the history stays on the same rows, as GNOME Console's does (VTE's
 // scroll-on-output is off by default), so the user can read back while
-// a program writes (§3.2).
+// a program writes (terminal.md §2).
 func (s *Scrollback) Add(h screen.History) int {
 	if uint64(len(h.Lines)) > h.Next {
 		// Not a valid History (screen's G9): no line has a number.
@@ -206,7 +206,7 @@ func (s *Scrollback) Scroll(n int) {
 }
 
 // Page moves the view one page up (up set) or down: as many rows as the
-// window shows, for Shift+Page Up and Shift+Page Down (§3.2). A key
+// window shows, for Shift+Page Up and Shift+Page Down (terminal.md §2). A key
 // stops a glide, and the view goes onto a whole row.
 func (s *Scrollback) Page(up bool, rows int) {
 	rows = max(rows, 1)

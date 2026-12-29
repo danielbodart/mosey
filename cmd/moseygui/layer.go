@@ -30,8 +30,9 @@ type sessionView struct {
 	grid *screen.Grid
 	// title is the window's name that the program set (Render).
 	title string
-	// history is the session's own scrollback (§3.2). find is the search
-	// in it, and wrapUntil when the search bar stops showing "wrapped".
+	// history is the session's own scrollback (terminal.md §2). find is the
+	// search in it, and wrapUntil when the search bar stops showing
+	// "wrapped".
 	history   scrollback.Scrollback
 	find      scrollback.Finder
 	wrapUntil time.Time
@@ -56,7 +57,7 @@ type sessionView struct {
 func (v *sessionView) take(g *screen.Grid) bool {
 	changed := v.grid == nil || !v.grid.Equal(g)
 	v.grid = g.Clone()
-	// Each history line goes into the history once, by number (§3.2).
+	// Each history line goes into the history once, by number (terminal.md §2).
 	// The clone's lines are the screen state's, which it never writes
 	// again.
 	v.history.Update(v.grid)
@@ -65,7 +66,7 @@ func (v *sessionView) take(g *screen.Grid) bool {
 		v.history.Bottom()
 	}
 	// The window's name is the bar's top line, made safe to draw: the
-	// remote program sets it (§3.8).
+	// remote program sets it (gui-and-platforms.md §3.8).
 	v.title = titlebar.Text(g.Title)
 	return changed
 }
@@ -234,7 +235,7 @@ func (l *layer) Leave() error    { return nil }
 func (l *layer) Resize(int, int) {}
 
 // SetRemote takes the client's own remote fact (client.RemoteMarker):
-// the bar is purple for a remote session (§3.1). The directory line
+// the bar is purple for a remote session (terminal.md §1.2). The directory line
 // writes the far home as "~", from the grid's Home, which the server
 // measures (docs/spec/screen.md §4.9). For a server that does not, a
 // local session falls back to this user's home; in a remote one the path

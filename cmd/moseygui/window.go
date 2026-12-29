@@ -103,13 +103,14 @@ type window struct {
 	// cellPx is the text size in pixels that cellW and cellH were
 	// measured at. A zoom or a new display scale changes it.
 	cellPx int
-	// zoom is the font zoom (§3.6). Only the window's goroutine uses it.
+	// zoom is the font zoom (terminal.md §8.1). Only the window's goroutine
+	// uses it.
 	zoom theme.Zoom
 	// barCellH is cellH at the normal size: the title bar does not zoom.
 	// barPx is the pixel size it was measured at.
 	barCellH, barPx int
 	// scale is the display's pixels per point, from the frame's metric:
-	// a touchpad's distance is in points (§3.2).
+	// a touchpad's distance is in points (terminal.md §2).
 	scale float32
 	// flick measures the fingers' speed for a glide, and glideCost the
 	// frames of a glide (history.go). The window's goroutine uses them,
@@ -127,10 +128,10 @@ type window struct {
 	mu sync.Mutex
 	// sessionView is the view of the session that shows: the top of the
 	// stack (layer.go). Its grid is the newest screen, and its history
-	// the session's own scrollback (§3.2): the session's goroutine adds
-	// to it on each Render, and the window's scrolls it. The window's
-	// goroutine uses its find, the search, under mu, because a search
-	// reads the history.
+	// the session's own scrollback (terminal.md §2): the session's
+	// goroutine adds to it on each Render, and the window's scrolls it. The
+	// window's goroutine uses its find, the search, under mu, because a
+	// search reads the history.
 	sessionView
 	// cols and rows are the window's size in cells, shared between the
 	// sessions' goroutines and the window's.
@@ -267,7 +268,7 @@ func barSize(gtx layout.Context, th *theme.Theme) unit.Sp {
 	return unit.Sp(theme.TextStyle{Size: th.Bar.TextSize}.SizeSp(gtx.Metric.PxPerSp))
 }
 
-// textSize is the terminal's text size at the current zoom (§3.6).
+// textSize is the terminal's text size at the current zoom (terminal.md §8.1).
 func (w *window) textSize() unit.Sp { return unit.Sp(w.zoom.Size()) }
 
 // Open opens the window and waits for its first frame. app.Main calls it
@@ -285,8 +286,9 @@ func (w *window) Open() (terminal.Terminal, client.Painter, error) {
 	// From here the window shows what goes wrong (console_windows.go).
 	releaseConsole()
 	w.w = new(gioapp.Window)
-	// Decorated(false): moseygui draws its own title bar (§3.1), and the
-	// Gio fork asks the compositor for client-side decorations (G14).
+	// Decorated(false): moseygui draws its own title bar (terminal.md §1),
+	// and the Gio fork asks the compositor for client-side decorations
+	// (G14).
 	w.w.Option(gioapp.Title("Mosey Terminal"), gioapp.Size(unit.Dp(800), unit.Dp(480)), gioapp.Decorated(false))
 	go w.loop()
 	w.startA11y()

@@ -9,8 +9,8 @@ import (
 )
 
 // FuzzTheMarkSaysOnlyMoseysWords gives Watch a run of record sets and
-// focus changes, all from the far side but the focus (§3.8). Whatever
-// they are:
+// focus changes, all from the far side but the focus (gui-and-platforms.md
+// §3.8). Whatever they are:
 //   - the label is mosey's own words, from a fixed set, and the app
 //     keeps only its grammar and MaxApp runes;
 //   - a window with the focus never shows a done or error mark;

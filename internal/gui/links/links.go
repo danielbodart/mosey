@@ -147,8 +147,8 @@ func trim(u string) string {
 }
 
 // Openable says whether the window may open uri: an absolute http or https
-// URL with a host (G15). The remote program controls uri (§3.8), so this
-// refuses all else:
+// URL with a host (G15). The remote program controls uri
+// (gui-and-platforms.md §3.8), so this refuses all else:
 //
 //   - any other scheme, such as javascript:, file: or a custom handler;
 //   - any byte that is not printable ASCII, so that no space, control or

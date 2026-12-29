@@ -16,7 +16,7 @@ import (
 const uriListType = "text/uri-list"
 
 // pasteState is the paste work that this frame's events leave for the
-// frame (§3.3, §3.6). Only the event loop's goroutine uses it.
+// frame (terminal.md §3, §9). Only the event loop's goroutine uses it.
 type pasteState struct {
 	// readClipboard asks for the clipboard's text, and readPrimary for
 	// the primary selection's text, to paste it. The local action paste
@@ -78,7 +78,7 @@ func (w *window) clipboardWork(gtx layout.Context, tag *int) {
 			}
 			w.paste(string(b))
 		case uriListType:
-			// The path is quoted for the shell (§3.6).
+			// The path is quoted for the shell (terminal.md §9).
 			paths := paste.DropPaths(string(b))
 			keylogf("drop paths=%d", len(paths))
 			if len(paths) > 0 {
@@ -105,8 +105,8 @@ func (w *window) writeProgramClip(gtx layout.Context) {
 }
 
 // paste sends text to the program as a paste: through the paste filter,
-// in bracketed paste when the program asks for it (§3.3). Ctrl+Shift+V,
-// a middle-click and a file drop all come here.
+// in bracketed paste when the program asks for it (terminal.md §3).
+// Ctrl+Shift+V, a middle-click and a file drop all come here.
 func (w *window) paste(text string) {
 	keylogf("paste bytes=%d", len(text))
 	w.activity()

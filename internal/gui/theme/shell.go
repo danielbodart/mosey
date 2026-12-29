@@ -233,7 +233,7 @@ func shell(b tokens) {
 	b.num("control.progress.share", 0.4)
 	b.ms("control.progress.cycle", 2*time.Second)
 
-	// The title bar (§3.1 of docs/plans/gui-and-platforms.md), as
+	// The title bar (docs/spec/terminal.md §1), as
 	// Console's header bar in dark mode draws it: white text, and the
 	// subtitle dimmer (libadwaita's "dim-label" class, 55% opacity), at
 	// the terminal's normal size, which does not zoom; the top line bold.
@@ -290,7 +290,7 @@ func shell(b tokens) {
 
 	// The trust colours (B16, ui.md §13): root is red, container is blue
 	// and remote is purple, as accents that Console's dark-mode rule
-	// makes a bar colour of (§3.1 of docs/plans/gui-and-platforms.md):
+	// makes a bar colour of (docs/spec/terminal.md §1.2):
 	// the OKLCH lightness becomes 0.32 and the chroma 32% of the
 	// accent's. Local is Adwaita's dark header bar grey as it is.
 	b.ref("trust.root", Color, "adwaita.red")

@@ -46,7 +46,7 @@ type Painter interface {
 
 // RemoteMarker is a Painter that shows the client's own remote fact
 // (screen.md §8.8). The renderer marks the local terminal with it, and
-// moseygui colours its title bar (docs/plans/gui-and-platforms.md §3.1).
+// moseygui colours its title bar (docs/spec/terminal.md §1.2).
 type RemoteMarker interface {
 	// SetRemote is called once, before the first Render. host is
 	// Session.Remote: "" for a session on this machine.

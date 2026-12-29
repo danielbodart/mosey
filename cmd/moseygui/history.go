@@ -20,12 +20,12 @@ import (
 	"github.com/danielbodart/mosey/internal/screen"
 )
 
-// The scrollback (§3.2): the window keeps its own history, scrolls it
+// The scrollback (terminal.md §2): the window keeps its own history, scrolls it
 // with the wheel, the touchpad and Shift+Page Up and Page Down, and
 // searches it with Ctrl+Shift+F. It scrolls as GNOME Console does: in
 // pixels, with a glide after a flick. The logic is in
-// internal/gui/scrollback (§3.8). This file connects it to the window's
-// events and drawing.
+// internal/gui/scrollback (gui-and-platforms.md §3.8). This file connects
+// it to the window's events and drawing.
 
 // view is what one frame draws: the screen, and the rows of the history
 // and the screen that the view shows, with the selection and the search
@@ -40,10 +40,10 @@ type view struct {
 	rows   []scrollback.Row
 	offset int
 	// sub is how many pixels the rows show lower, while the view rests
-	// between rows (§3.2). above is the row above rows[0], whose bottom
-	// sub pixels then show at the top, and below the row after the
-	// last, which shows if the window has room below the rows. hasAbove
-	// and hasBelow say that they show.
+	// between rows (terminal.md §2). above is the row above rows[0], whose
+	// bottom sub pixels then show at the top, and below the row after the
+	// last, which shows if the window has room below the rows. hasAbove and
+	// hasBelow say that they show.
 	sub                int
 	above, below       scrollback.Row
 	hasAbove, hasBelow bool
@@ -171,8 +171,8 @@ func (v view) line(y int) (scrollback.Row, bool) {
 	return scrollback.Row{}, false
 }
 
-// scrollHistory scrolls the view (§3.2), as GNOME Console does. A wheel
-// (notched) moves notches times NotchPixels at once, and a touchpad
+// scrollHistory scrolls the view (terminal.md §2), as GNOME Console does. A
+// wheel (notched) moves notches times NotchPixels at once, and a touchpad
 // moves with the fingers, dist pixels; both are positive down. at is the
 // event's time, for the speed of a flick. The alternate screen has no
 // history, so the wheel does nothing there.
@@ -197,7 +197,7 @@ func (w *window) scrollHistory(at time.Duration, notched bool, notches, dist flo
 }
 
 // glideHistory starts a glide when the fingers leave the touchpad, at
-// the speed of their last flick (§3.2). It starts at the frame's time:
+// the speed of their last flick (terminal.md §2). It starts at the frame's time:
 // layout moves the view along it in each frame from then on.
 func (w *window) glideHistory(e pointer.Event) {
 	w.mu.Lock()
@@ -222,7 +222,7 @@ func (w *window) underBar(n uint64) bool {
 }
 
 // viewRow is the number of the row under the pointer, for the selection
-// and the links: the view may rest between rows (§3.2), so the row is
+// and the links: the view may rest between rows (terminal.md §2), so the row is
 // not the cell's row of the window. The caller holds w.mu.
 func (w *window) viewRow() uint64 {
 	return w.history.RowAt(w.pointer.pos.Y, w.cellH, w.screenRows())

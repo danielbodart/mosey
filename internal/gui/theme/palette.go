@@ -27,11 +27,12 @@ func palettes(b tokens) {
 	b.ref("terminal.background", Color, "dracula.background")
 	// The cursor is drawn over its cell, so it is translucent.
 	b.rgba("terminal.cursor", color.NRGBA{R: 0xf8, G: 0xf8, B: 0xf2, A: 0xa0})
-	// The background of selected cells (§3.3): Dracula's "Current Line /
-	// Selection". The text keeps its colour.
+	// The background of selected cells (terminal.md §3): Dracula's "Current
+	// Line / Selection". The text keeps its colour.
 	b.ref("terminal.selection", Color, "dracula.current-line")
-	// The background of a search match (§3.2): orange, so that it shows
-	// apart from a selection. Its text takes the terminal's background.
+	// The background of a search match (terminal.md §2): orange, so that it
+	// shows apart from a selection. Its text takes the terminal's
+	// background.
 	b.ref("terminal.match", Color, "dracula.orange")
 	// JetBrains Mono, the font inside moseygui (G6): the family name
 	// inside cmd/moseygui/fonts.

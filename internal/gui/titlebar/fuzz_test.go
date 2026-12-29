@@ -12,15 +12,15 @@ import (
 )
 
 // FuzzBarShowsOnlyPrintableBoundedText gives Bar a title and a directory
-// URI that the remote program controls (§3.8), and a host as the frame
-// gives it: names cleaned with HopName and Text (frame.TerminalFacts).
-// Whatever they are, each line is valid UTF-8 with only printable runes
-// and no space at either end, and each line is bounded. A joiner sits
-// only between two visible runes. The cleaned title is also stable:
-// cleaning it again changes nothing. The far home is attacker input too.
-// The subtitle fitted to any width is the whole one or no wider than the
-// width; it keeps the host, and ends with the end of the directory or
-// with "…".
+// URI that the remote program controls (gui-and-platforms.md §3.8), and a
+// host as the frame gives it: names cleaned with HopName and Text
+// (frame.TerminalFacts). Whatever they are, each line is valid UTF-8 with
+// only printable runes and no space at either end, and each line is
+// bounded. A joiner sits only between two visible runes. The cleaned title
+// is also stable: cleaning it again changes nothing. The far home is
+// attacker input too. The subtitle fitted to any width is the whole one or
+// no wider than the width; it keeps the host, and ends with the end of the
+// directory or with "…".
 func FuzzBarShowsOnlyPrintableBoundedText(f *testing.F) {
 	f.Add("vim", "file://h/home/dan/src", "fedora", "/home/dan", 20, "frisket")
 	f.Add("a\x1b]0;x\x07\u202e", "file://h/a%1B%E2%80%AE", "\u2066n", "/a\x1b", 3, "a%1B")
@@ -99,7 +99,8 @@ func FuzzBarShowsOnlyPrintableBoundedText(f *testing.F) {
 }
 
 // FuzzTheTopLineLeadsWithTheAppWhole gives Bar a program status app and
-// a title, both from the far side (§3.8). Whatever they are:
+// a title, both from the far side (gui-and-platforms.md §3.8). Whatever
+// they are:
 //   - an app that is not statusmark.App's result does not show;
 //   - the top line is "app · title", or the one part that is there, and
 //     a title that is the app but for case shows once;

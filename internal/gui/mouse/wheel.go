@@ -8,7 +8,7 @@ import "math"
 // [D] 1000 lines is more than any screen.
 const MaxSteps = 1000
 
-// Wheel turns wheel distances into whole steps (§3.2: "Gio gives the
+// Wheel turns wheel distances into whole steps (terminal.md §2: "Gio gives the
 // wheel as a distance, so moseygui turns it into steps"). The part of a
 // distance that is less than a step carries over to the next event, so
 // a slow touchpad still scrolls, and many small events give the same
@@ -22,7 +22,7 @@ type Wheel struct {
 	notched bool
 }
 
-// Scroll gives the steps of one scroll event (§3.2). A wheel (notched
+// Scroll gives the steps of one scroll event (terminal.md §2). A wheel (notched
 // set) gives one step a notch: notches is the toolkit's count of them,
 // which a high-resolution wheel can give in parts. Its distance does not
 // count, because compositors give a notch different distances: mutter

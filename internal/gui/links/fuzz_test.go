@@ -9,9 +9,9 @@ import (
 )
 
 // FuzzOpenable checks the gate before the desktop opens a URL that the
-// remote program controls (§3.8): what it accepts parses as an http or
-// https URL with a host and no userinfo, in printable ASCII. Command
-// gives an opener for exactly those URLs.
+// remote program controls (gui-and-platforms.md §3.8): what it accepts
+// parses as an http or https URL with a host and no userinfo, in printable
+// ASCII. Command gives an opener for exactly those URLs.
 func FuzzOpenable(f *testing.F) {
 	for _, s := range []string{
 		"https://example.com/a?b#c", "HTTP://[::1]:80/", "javascript:alert(1)",
@@ -22,7 +22,7 @@ func FuzzOpenable(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, s string) {
 		// The opener gets the URL as one argument, and only what
-		// Openable accepts (§3.6).
+		// Openable accepts (terminal.md §6).
 		cmd, ok := Command("linux", s)
 		if ok != Openable(s) || ok && (len(cmd) != 2 || cmd[1] != s) {
 			t.Fatalf("Command(%q) = %q, %v, but Openable says %v", s, cmd, ok, Openable(s))

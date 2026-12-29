@@ -12,7 +12,7 @@ import (
 
 // openWindow starts a new moseygui for the launch that newwindow.For
 // gives from the newest screen, where the shell is, as in GNOME Console
-// (§3.6). The local action newWindow comes here (keymap.go); the
+// (terminal.md §7.1). The local action newWindow comes here (keymap.go); the
 // built-in layouts bind it to Ctrl+Shift+N (ui.md §12). The window does
 // not wait for it.
 func (w *window) openWindow() {

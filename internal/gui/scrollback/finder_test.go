@@ -178,7 +178,7 @@ func thousand() (*Scrollback, *screen.Grid) {
 }
 
 // BenchmarkCount is the count after a step of a search through 1000
-// rows of history (§3.2, step 7d), and through the history's cap.
+// rows of history (terminal.md §2, step 7d), and through the history's cap.
 func BenchmarkCount(b *testing.B) {
 	s, g := thousand()
 	q := Query{Text: "needle-", IgnoreCase: true}

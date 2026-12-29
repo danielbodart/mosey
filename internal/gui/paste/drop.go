@@ -6,7 +6,7 @@ import (
 )
 
 // DropPaths returns the paths in the text/uri-list of a file drop
-// (RFC 2483 §5), in order, for QuotePath (§3.6). The Gio fork gives a
+// (RFC 2483 §5), in order, for QuotePath (terminal.md §9). The Gio fork gives a
 // drop in that format on each platform (G14).
 //
 // A local file URI, "file:///path" or "file://localhost/path", gives its

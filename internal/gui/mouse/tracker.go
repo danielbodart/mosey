@@ -13,7 +13,7 @@ const (
 	Program
 )
 
-// Route is where a new press or a wheel step goes (§3.4). The program
+// Route is where a new press or a wheel step goes (terminal.md §4). The program
 // gets it only while it asked for the mouse. Shift keeps it local, so
 // that the user can always select text. Shift with the wheel also stays
 // local and scrolls the history: the same rule for each part of the

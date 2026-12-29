@@ -109,7 +109,7 @@ func tail(s string) string {
 // client fills it only with homes it knows. In a local session, it knows
 // its own home, under "", "localhost" and its host name. In a remote
 // session, "" and "localhost" are the remote host, so the local home must
-// not be under them. A host with no entry shows its full path (§3.1).
+// not be under them. A host with no entry shows its full path (terminal.md §1).
 func Directory(uri, home string, homes map[string]string) string {
 	host, ok := uriHost(uri)
 	if !ok {
@@ -201,7 +201,7 @@ func Homes(remote bool, home, host string) map[string]string {
 // width of a text in pixels. A subtitle that fits is whole. Else the
 // directory loses its start, not its end, which tells where the shell
 // is: the container name stays, and "…" takes the place of what was cut
-// (§3.1). The cut falls before a "/" if a whole last part of the path
+// (terminal.md §1). The cut falls before a "/" if a whole last part of the path
 // fits, so the line shows whole names; else it keeps as much of the
 // last name as fits. If not even the name and "…" fit, the subtitle is
 // whole, and the drawing cuts its end.
@@ -242,10 +242,10 @@ func (h Header) Fit(max int, width func(string) int) string {
 }
 
 // top is the top line for app and title, both made safe: "app · title",
-// as herdr shows an agent (§3.1, "Program status"). A part that is ""
-// goes with its separator. A title that is the app, but for case, shows
-// once, as the title. part and rest are the two parts that the line has
-// at the end, for FitTitle: rest is "" when the line has one part.
+// as herdr shows an agent (terminal.md §1.6, "Program status"). A part that
+// is "" goes with its separator. A title that is the app, but for case,
+// shows once, as the title. part and rest are the two parts that the line
+// has at the end, for FitTitle: rest is "" when the line has one part.
 func top(app, title string) (line, part, rest string) {
 	switch {
 	case app == "" || strings.EqualFold(app, title):

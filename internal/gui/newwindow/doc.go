@@ -1,6 +1,6 @@
 // Package newwindow says how moseygui opens a new window "here" for
 // Ctrl+Shift+N, as GNOME Console does with mosey's patch
-// (docs/plans/gui-and-platforms.md §3.6, docs/desktop.md "A new window in
+// (docs/spec/terminal.md §7.1, docs/desktop.md "A new window in
 // the same place").
 //
 // The new window is a new moseygui process with the desktop entry's
@@ -25,5 +25,6 @@
 // here the same name can be another machine.
 //
 // The package is pure Go with no Gio, so the root module's tests cover
-// it (§3.8). The window starts the process (cmd/moseygui/newwindow.go).
+// it (gui-and-platforms.md §3.8). The window starts the process
+// (cmd/moseygui/newwindow.go).
 package newwindow

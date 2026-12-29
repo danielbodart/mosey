@@ -1,6 +1,6 @@
 // Package desktop is the desktop settings that moseygui follows: GNOME's
-// window button layout (§3.1 of docs/plans/gui-and-platforms.md) and its
-// cursor blink settings (§3.6).
+// window button layout (docs/spec/terminal.md §1.5) and its
+// cursor blink settings (terminal.md §8.2).
 //
 // The window reads them from the XDG settings portal
 // (org.freedesktop.portal.Settings), which a desktop on Linux gives on

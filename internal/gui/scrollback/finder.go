@@ -12,10 +12,10 @@ import (
 // search short.
 const MaxQuery = 1024
 
-// Finder is the search that Ctrl+Shift+F opens (§3.2): the text the user
-// types and the match it shows. Each change to the text searches again
-// from the bottom, so the match is the newest one. Older and Newer move
-// to the next match up or down, and wrap round at each end (Dan,
+// Finder is the search that Ctrl+Shift+F opens (terminal.md §2): the text
+// the user types and the match it shows. Each change to the text searches
+// again from the bottom, so the match is the newest one. Older and Newer
+// move to the next match up or down, and wrap round at each end (Dan,
 // 2026-12-01). The zero value is closed.
 type Finder struct {
 	open    bool

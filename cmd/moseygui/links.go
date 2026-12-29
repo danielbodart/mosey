@@ -26,14 +26,15 @@ import (
 	"github.com/danielbodart/mosey/internal/userenv"
 )
 
-// Links (G15, §3.6) and the right-click menu (§3.3). The logic is in
-// internal/gui/links and internal/gui/menu (§3.8). This file connects
-// them to the window's events and drawing.
+// Links (G15, terminal.md §6) and the right-click menu (terminal.md §3).
+// The logic is in internal/gui/links and internal/gui/menu
+// (gui-and-platforms.md §3.8). This file connects them to the window's
+// events and drawing.
 //
 // G15: "Ctrl+click opens a link. The URL shows when the pointer is on it.
 // Other schemes do nothing." A Ctrl+click is a click that stays in the
 // window (mouse.Route): while the program has the mouse, Ctrl+Shift+click
-// opens a link, as Shift+click selects (§3.4). Thus the window never
+// opens a link, as Shift+click selects (terminal.md §4). Thus the window never
 // takes a click that the program asked for.
 
 // linkState is the right-click menu and the link work that it leaves for
@@ -70,7 +71,7 @@ func (w *window) linkUnder(e mouse.Event) (links.Link, bool) {
 
 // linkPress takes a press that stays in the window, if it is for a link
 // or the menu: a Ctrl+click on a link opens it (G15), and a right-click
-// opens the menu (§3.3). It is false when the press is for the
+// opens the menu (terminal.md §3). It is false when the press is for the
 // selection. The tracker gives the press's release to the window too,
 // where it does nothing, because no drag started.
 func (w *window) linkPress(e mouse.Event) bool {
@@ -158,7 +159,7 @@ func (w *window) menuKey(e key.Event) bool {
 // openLink opens uri in the desktop's browser. links.Command gives the
 // opener only for a URL that links.Openable accepts (G15), and the
 // opener runs with no shell, so the URL is one argument and nothing else
-// (§3.6). It runs with environ, the environment main read less
+// (terminal.md §6). It runs with environ, the environment main read less
 // MOSEY_FROM. The window does not wait for the opener. On Windows the
 // shell opens it (links.Open), with no program of moseygui's own.
 func openLink(uri string, environ userenv.Environ) {
@@ -200,7 +201,7 @@ func (w *window) hoverLink(v *view) {
 	cols, _ := v.g.Size()
 	col, _ := mouse.Cell(p.pos.X, p.pos.Y, w.cellW, float32(w.cellH), cols, len(v.rows))
 	// The row under the pointer, while the view rests between rows too
-	// (§3.2): it may be the row above the view.
+	// (terminal.md §2): it may be the row above the view.
 	n := w.history.RowAt(p.pos.Y, w.cellH, len(v.rows))
 	if w.underBar(n) {
 		return

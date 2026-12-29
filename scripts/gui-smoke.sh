@@ -4,37 +4,34 @@
 # new local session with /bin/sh, types into the window, and checks what
 # the screen shows: a command and its output, and Ctrl+C, a key that the
 # window's own key encoder makes (internal/gui/keys). A second session
-# checks the kitty keyboard protocol's bytes (§3.5), a third the mouse
-# reports (§3.4), a fourth the selection and the primary selection
-# (§3.3), a fifth the scrollback, its search and the wheel on the
-# alternate screen (§3.2), a sixth Ctrl+Shift+V, the clipboard and
-# bracketed paste (§3.3), a seventh the links and the right-click menu
-# (G15, §3.6, §3.3), then a file drop (§3.6), what a program asks of
-# the terminal (focus reports, OSC 52, the bell, text styles, §3.6),
-# the title bar (§3.1),
-# the states that sway sets (G14), Ctrl+Shift+N (§3.6), and last the
-# window's stack through a jump host, with Ctrl+Shift+N through it
-# (jump.md §14.3, §14.4, §7.6), and a test owner's surface in combined
-# and in separate mode (docs/spec/ui.md §11, §12, §16), and the hosts
-# list of moseygui -list (ui.md §7.1), the copy question (§7.4), and
-# the passphrase question (§7.5), with the align of these own surfaces
-# (B32), and MoseyForwardUI refuse and allow (§3.4). It saves the
-# screenshots
-# as OUT/moseygui.png, OUT/moseygui-kitty.png, OUT/moseygui-mouse.png,
-# OUT/moseygui-select.png, OUT/moseygui-scroll.png,
-# OUT/moseygui-less.png, OUT/moseygui-paste.png,
-# OUT/moseygui-links.png, OUT/moseygui-drop.png,
-# OUT/moseygui-styles.png, OUT/moseygui-bar.png,
-# OUT/moseygui-handup.png, OUT/moseygui-jump.png,
+# checks the kitty keyboard protocol's bytes (terminal.md §5), a third the mouse
+# reports (terminal.md §4), a fourth the selection and the primary selection
+# (terminal.md §3), a fifth the scrollback, its search and the wheel on the
+# alternate screen (terminal.md §2), a sixth Ctrl+Shift+V, the clipboard and
+# bracketed paste (terminal.md §3), a seventh the links and the right-click menu
+# (G15, terminal.md §6, §3), then a file drop (terminal.md §9), what a
+# program asks of the terminal (focus reports, OSC 52, the bell, text
+# styles, terminal.md §10), the title bar (terminal.md §1), the states that
+# sway sets (G14), Ctrl+Shift+N (terminal.md §7.1), and last the window's
+# stack through a jump host, with Ctrl+Shift+N through it (jump.md §14.3,
+# §14.4, §7.6), and a test owner's surface in combined and in separate mode
+# (docs/spec/ui.md §11, §12, §16), and the hosts list of moseygui -list
+# (ui.md §7.1), the copy question (§7.4), and the passphrase question
+# (§7.5), with the align of these own surfaces (B32), and MoseyForwardUI
+# refuse and allow (§3.4). It saves the screenshots as OUT/moseygui.png,
+# OUT/moseygui-kitty.png, OUT/moseygui-mouse.png, OUT/moseygui-select.png,
+# OUT/moseygui-scroll.png, OUT/moseygui-less.png, OUT/moseygui-paste.png,
+# OUT/moseygui-links.png, OUT/moseygui-drop.png, OUT/moseygui-styles.png,
+# OUT/moseygui-bar.png, OUT/moseygui-handup.png, OUT/moseygui-jump.png,
 # OUT/moseygui-surfaces.png, OUT/moseygui-surfaces-focus.png,
-# OUT/moseygui-separate-focus.png, OUT/moseygui-hosts.png, OUT/moseygui-sessions.png,
-# OUT/moseygui-sessions-new.png, OUT/moseygui-sessions-attach.png,
-# OUT/moseygui-consent.png, OUT/moseygui-consent-yes.png,
-# OUT/moseygui-consent-list.png, OUT/moseygui-passphrase.png,
-# OUT/moseygui-ui-allow.png,
-# OUT/moseygui-separate.png,
-# and for the cursor's shapes OUT/moseygui-cursor-underline.png,
-# OUT/moseygui-cursor-bar.png and OUT/moseygui-cursor-block.png.
+# OUT/moseygui-separate-focus.png, OUT/moseygui-hosts.png,
+# OUT/moseygui-sessions.png, OUT/moseygui-sessions-new.png,
+# OUT/moseygui-sessions-attach.png, OUT/moseygui-consent.png,
+# OUT/moseygui-consent-yes.png, OUT/moseygui-consent-list.png,
+# OUT/moseygui-passphrase.png, OUT/moseygui-ui-allow.png,
+# OUT/moseygui-separate.png, and for the cursor's shapes
+# OUT/moseygui-cursor-underline.png, OUT/moseygui-cursor-bar.png and
+# OUT/moseygui-cursor-block.png.
 #
 # usage: scripts/gui-smoke.sh [BIN [OUT]]
 #   BIN: the directory with moseygui and the static mosey (G4: moseygui
@@ -260,9 +257,9 @@ waitfor "prompt after Ctrl+C" sh -c "grep -v '^\$' '$screen' | tail -1 | grep -v
 wtype "echo after-$n" -k Return
 waitfor "output after-$n" line "after-$n"
 
-# Font zoom (§3.6). The window keeps its size, so two steps in (Ctrl+=)
-# leave fewer columns, and the shell's own `stty size` says so: the new
-# size reached the session. Ctrl+0 then gives back the first size. The
+# Font zoom (terminal.md §8.1). The window keeps its size, so two steps in
+# (Ctrl+=) leave fewer columns, and the shell's own `stty size` says so: the
+# new size reached the session. Ctrl+0 then gives back the first size. The
 # shell prints each size on a line of its own, "size-N-ROWSxCOLS".
 size() { sed -n "s/^size-$1-\([0-9]*x[0-9]*\)\$/\1/p" "$screen" | tail -1; }
 sized() { [ -n "$(size "$1")" ]; }
@@ -305,7 +302,7 @@ drv screenshot "$out/moseygui-driver.png" || fail "the driver gave no screenshot
 grim "$out/moseygui.png"
 finish
 
-# The kitty keyboard protocol (§3.5), in a second session. The command
+# The kitty keyboard protocol (terminal.md §5), in a second session. The command
 # pushes the kitty flags 3 (Disambiguate and ReportEvents) as a program
 # does. The server's emulator sends them to the window in Modes (G17), so
 # this checks the whole path, not the window alone. Text keys and plain
@@ -339,7 +336,7 @@ waitfor "the kitty bytes $want" line "$want"
 grim "$out/moseygui-kitty.png"
 finish
 
-# The mouse (§3.4), in a third session. The command asks for mode 1002
+# The mouse (terminal.md §4), in a third session. The command asks for mode 1002
 # (presses, releases and drags) in SGR encoding (1006), puts the terminal
 # in raw mode, says so, and keeps the bytes that the window sends. The
 # pointer comes from vpointer (HARNESS_POINTER), the keys from wtype.
@@ -351,7 +348,7 @@ finish
 #     CSI < 32 ; C M and CSI < 0 ; C m.
 #   - The wheel down, then up, at C: CSI < 65 ; C M and CSI < 64 ; C M.
 #     Then the same with GNOME's notch, an axis value of 10 and not
-#     sway's 15: one notch is still one button (§3.2).
+#     sway's 15: one notch is still one button (terminal.md §2).
 # Then the command turns the mouse off, as a program does when it ends.
 # A second command keeps one byte: a click and the wheel now stay in the
 # window, so that byte is the key x that comes after them.
@@ -432,13 +429,13 @@ wtype x
 waitfor "only the key x after the mouse went off" line "off-78"
 finish
 
-# The selection (§3.3), in a fourth session. A double-click selects a
+# The selection (terminal.md §3), in a fourth session. A double-click selects a
 # word, a triple-click a line, and a drag the cells it covers. Each new
 # selection goes to the primary selection. A middle-click pastes it
 # after a typed "echo NAME-", so the output line NAME-TEXT shows that
 # the selection held TEXT. wl-paste reads the primary selection too.
-# A selection must not change the clipboard (§3.3): it stays empty until
-# Ctrl+Shift+C copies, and then it holds exactly the selected text.
+# A selection must not change the clipboard (terminal.md §3): it stays empty
+# until Ctrl+Shift+C copies, and then it holds exactly the selected text.
 log="$out/moseygui-select.log"
 start
 size=$(sed -n 's/.*cell \([0-9.]*\)x\([0-9]*\)$/\1 \2/p' "$log" | head -1)
@@ -514,7 +511,7 @@ waitfor "the copy of the selection" counted 'copy bytes=4$' 1
 waitfor "pick in the clipboard" clipboard pick
 
 # A line longer than the window wraps. A triple-click on its first row
-# selects the whole line, with no line feed at the wraps (§3.3)
+# selects the whole line, with no line feed at the wraps (terminal.md §3)
 # [D: Dan, 2026-12-29]. printf writes it, so the typed command does not
 # start a row with it.
 long="wrap-$n-$(printf '%0300d' 0)"
@@ -530,7 +527,7 @@ waitfor "the wrapped line's primary selection" counted "primary bytes=${#long}$"
 waitfor "the whole wrapped line in the primary selection" primary "$long"
 finish
 
-# The scrollback (§3.2), in a fifth session. A loop prints row-1 to
+# The scrollback (terminal.md §2), in a fifth session. A loop prints row-1 to
 # row-300, with needle-50, needle-150 and needle-250 after the rows of
 # those numbers, so most of it goes into the window's own history. The
 # key log says where the view is ("view offset=N top=TEXT") and what the
@@ -567,7 +564,7 @@ waitfor "a page up" viewed "offset=$rows "
 wtype -M shift -k Next -m shift
 waitfor "a page down" viewed 'offset=0 '
 # One notch of the wheel moves the page's height to the power of 2/3,
-# in pixels, as GNOME Console's (§3.2). The view may rest between rows:
+# in pixels, as GNOME Console's (terminal.md §2). The view may rest between rows:
 # notch is the view's place after one notch up, as the key log writes
 # it.
 notch=$(awk -v r="$rows" -v s="$size" 'BEGIN {
@@ -585,7 +582,7 @@ waitfor "GNOME's notch up ($notch)" viewed "$notch"
 pointer wheel 1 10
 waitfor "GNOME's notch down" viewed 'offset=0 sub=0 '
 
-# A swipe on the touchpad, 200 up over 100 ms (§3.2). The view follows
+# A swipe on the touchpad, 200 up over 100 ms (terminal.md §2). The view follows
 # the fingers at 2.5 times their distance, 500 pixels. When they leave,
 # it glides on at their speed, 2.5 × 2000 = 5000 pixels a second, and
 # slows by GTK's friction of 4 a second: a further 5000/4 = 1250 pixels,
@@ -648,7 +645,7 @@ viewed 'offset=0 ' && fail "the view went to the bottom before a key came"
 wtype " "
 waitfor "the view back at the bottom" viewed 'offset=0 '
 
-# The wheel on the alternate screen (§3.2). less shows a file of
+# The wheel on the alternate screen (terminal.md §2). less shows a file of
 # numbered lines on the alternate screen, with no mouse reports, and
 # sets DECCKM. One wheel notch down is three Down keys (SS3 B), so the
 # top line goes from line-1 to line-4. A notch up brings it back. The
@@ -682,7 +679,7 @@ wtype q
 waitfor "prompt after less with 1007 reset" prompt
 finish
 
-# The paste (§3.3), in a sixth session. A double-click selects a word,
+# The paste (terminal.md §3), in a sixth session. A double-click selects a word,
 # and Ctrl+Shift+C copies it to the clipboard. Ctrl+Shift+V pastes it
 # after a typed "echo pasted-", so the output line pasted-WORD shows that
 # the paste held WORD, and that no key of the shortcut went to the
@@ -718,7 +715,7 @@ waitfor "output pasted-$word" line "pasted-$word"
 waitfor "prompt after pasted-$word" prompt
 # A double-click on the output line selects it. It goes to the primary
 # selection, and the clipboard keeps the word: a middle-click paste must
-# not disturb the clipboard (Dan, §3.3).
+# not disturb the clipboard (Dan, terminal.md §3).
 y=$(row "pasted-$word")
 [ -n "$y" ] || fail "no row with pasted-$word"
 at 2 "$y"
@@ -755,10 +752,10 @@ copypid=""
 finish
 
 
-# The links (G15, §3.6) and the right-click menu (§3.3), in a seventh
-# session. A stand-in xdg-open on PATH writes the count of its arguments
-# and the arguments to a file, so the harness sees what the window opens,
-# and that the URL is one argument. A script prints three lines:
+# The links (G15, terminal.md §6) and the right-click menu (terminal.md §3),
+# in a seventh session. A stand-in xdg-open on PATH writes the count of its
+# arguments and the arguments to a file, so the harness sees what the window
+# opens, and that the URL is one argument. A script prints three lines:
 #   - plain text with a URL in it, "see https://plain.example/a-N).";
 #   - an OSC 8 link to https://osc8.example/b-N on the text osc8-text-N;
 #   - an OSC 8 link to a mailto: URL on the text mail-text-N. The screen
@@ -879,7 +876,7 @@ wtype -k Return
 waitfor "output menu-$word" line "menu-$word"
 finish
 
-# The file drop (§3.6), in its own session. dragsrc (scripts/dragsrc)
+# The file drop (terminal.md §9), in its own session. dragsrc (scripts/dragsrc)
 # is a small window that offers two paths as a file manager does, as
 # text/uri-list and text/plain. One path has a space and a single quote.
 # A press on it starts the drag, and vpointer moves the pointer onto
@@ -962,7 +959,7 @@ status=0
 waitgui || status=$?
 [ "$status" -eq 0 ] || fail "moseygui ended with status $status"
 
-# What a program asks of the terminal (§3.6), in its own session: the
+# What a program asks of the terminal (terminal.md §10), in its own session: the
 # emulator advertises it, so moseygui handles it [D: Dan, 2026-12-13].
 #   - Focus reports: with mode 1004 set, the window sends CSI O when it
 #     loses the focus and CSI I when it gets it back. sway takes the
@@ -1008,7 +1005,7 @@ status=0
 waitgui || status=$?
 [ "$status" -eq 0 ] || fail "moseygui ended with status $status"
 
-# The title bar (§3.1), in an eighth session. moseygui draws it itself
+# The title bar (terminal.md §1), in an eighth session. moseygui draws it itself
 # (client-side decorations, G14). The key log says what the bar shows
 # ("bar title=... subtitle=... kind=... colour=RRGGBB"), and grim reads
 # the colour of one pixel of the bar. A script sets the facts as a
@@ -1060,7 +1057,7 @@ csd() { [ "$(barh)" -gt 0 ]; }
 waitfor "the client-side bar" csd
 h=$(barh)
 # The Wayland app ID that scripts/build-gui.sh sets: GNOME matches the
-# window to moseygui.desktop by it (§3.6).
+# window to moseygui.desktop by it (terminal.md §11).
 appid=$(swaymsg -t get_tree | jq -r --argjson pid "$gui" '.. | objects | select(.pid? == $pid and (.app_id // "" | startswith("mosey.") | not)) | .app_id')
 [ "$appid" = moseygui ] || fail "the window's app ID is $appid, not moseygui"
 # bar KIND TITLE SUBTITLE: the key log's last header is this.
@@ -1239,16 +1236,15 @@ at=$(buttons | sed 's/.*@//')
 read -r _ _ wd < <(rect)
 [ "${at%:*}" -gt $((wd / 2)) ] || fail "the close button is not on the right: $(buttons), width $wd"
 
-# The cursor blinks while the window has the keyboard focus (§3.6), at
-# GNOME's default cycle of 1200 ms, as there is no portal. The key log
-# says each change ("cursor on=... blinking=..."). Two off halves are
-# two whole changes of the cycle. A program's steady shape does not
-# blink: after its output the key log says blinking=false, and the keys
-# and output that follow do not start the blink again (with a blinking
-# shape they do). A blinking block (DECSCUSR 1) blinks again, and a
-# steady block (DECSCUSR 2) does not. The checks wait for lines; GNOME's
-# timeout, 10 s after the last key or output, is longer than each of
-# them takes.
+# The cursor blinks while the window has the keyboard focus (terminal.md
+# §8.2), at GNOME's default cycle of 1200 ms, as there is no portal. The key
+# log says each change ("cursor on=... blinking=..."). Two off halves are
+# two whole changes of the cycle. A program's steady shape does not blink:
+# after its output the key log says blinking=false, and the keys and output
+# that follow do not start the blink again (with a blinking shape they do).
+# A blinking block (DECSCUSR 1) blinks again, and a steady block (DECSCUSR
+# 2) does not. The checks wait for lines; GNOME's timeout, 10 s after the
+# last key or output, is longer than each of them takes.
 #
 # The key log also gives the cursor's shape and its rectangle in the
 # terminal's area ("cursor shape=N rect=X0,Y0-X1,Y1"). An underline and a
@@ -1348,11 +1344,11 @@ waitfor "the floating window" tiled false
 waitfor "the bar after the tiling" csd
 finish
 
-# Program status (OSC 7501, §3.1), in a session of its own. A script sets
-# the records as a program does, and the key log says what the bar's mark
-# shows ("bar mark=STATE kind=... progress=... app=... label=... at=X:Y
-# r=R"). grim reads the mark's colour and saves each state. The mark and
-# the app start the top line: "● app · title".
+# Program status (OSC 7501, terminal.md §1.6), in a session of its own. A
+# script sets the records as a program does, and the key log says what the
+# bar's mark shows ("bar mark=STATE kind=... progress=... app=... label=...
+# at=X:Y r=R"). grim reads the mark's colour and saves each state. The mark
+# and the app start the top line: "● app · title".
 #   - working spins, and working with a progress shows a ring;
 #   - blocked shows a red mark;
 #   - while another window has the focus, blocked makes sway mark the
@@ -1478,17 +1474,16 @@ waitgui || status=$?
 [ "$status" -eq 0 ] || fail "moseygui ended with status $status after the status checks"
 
 # Ctrl+Shift+N opens a new window where the shell is, as in GNOME Console
-# (§3.6, internal/gui/newwindow). A script writes OSC 7 with a directory
-# on this machine: the bar shows this machine's name before it. Then
-# Ctrl+Shift+N starts a new moseygui in that directory, as the leader of
-# a session of its own. The key log shows that it gets no MOSEY_FROM.
-# mosey makes its processes non-dumpable (internal/nocore), so /proc
-# does not show their directory. The new window has the same environment,
-# so it writes the same key log and screen file. sway gives it the
-# keyboard, so the harness types pwd there, and then exit, which ends
-# it. A shell that names another host gives MOSEY_FROM instead:
-# newwindow's tests check that, because here the new window would need
-# ssh to that host.
+# (terminal.md §7.1, internal/gui/newwindow). A script writes OSC 7 with a
+# directory on this machine: the bar shows this machine's name before it.
+# Then Ctrl+Shift+N starts a new moseygui in that directory, as the leader
+# of a session of its own. The key log shows that it gets no MOSEY_FROM.
+# mosey makes its processes non-dumpable (internal/nocore), so /proc does
+# not show their directory. The new window has the same environment, so it
+# writes the same key log and screen file. sway gives it the keyboard, so
+# the harness types pwd there, and then exit, which ends it. A shell that
+# names another host gives MOSEY_FROM instead: newwindow's tests check that,
+# because here the new window would need ssh to that host.
 log="$out/moseygui-newwindow.log"
 start
 nw="$HARNESS_DIR/new-$n"

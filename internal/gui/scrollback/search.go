@@ -8,7 +8,8 @@ import (
 	"github.com/danielbodart/mosey/internal/screen"
 )
 
-// Query is what Ctrl+Shift+F looks for (§3.2): plain text, not a pattern.
+// Query is what Ctrl+Shift+F looks for (terminal.md §2): plain text, not a
+// pattern.
 type Query struct {
 	Text string
 	// IgnoreCase matches with Unicode simple case folding, as
@@ -101,7 +102,8 @@ func (s *Scrollback) Find(g *screen.Grid, q Query, from Pos, backward bool) (Mat
 // Count counts the matches of q in the history and then in g's rows, as
 // Find finds them one by one. total is all of them, and newer is the
 // number that start at or after at. So the match at at is number newer
-// of total, counted from the newest: the search bar's "3 of 17" (§3.2).
+// of total, counted from the newest: the search bar's "3 of 17"
+// (terminal.md §2).
 //
 // It reads each row once, in place, as Find does, and allocates nothing
 // but the folded query, so the window can count again after each step
@@ -148,7 +150,7 @@ func (s *Scrollback) Count(g *screen.Grid, q Query, at Pos) (newer, total int) {
 //
 // It reads the cells in place and allocates nothing. The remote program
 // controls the history, and a search runs on the window's goroutine
-// (§3.2), so a search of a full history must not copy or fold each row
+// (terminal.md §2), so a search of a full history must not copy or fold each row
 // first. Most cells fail on their first rune, so the work is about one
 // rune per cell, and at most the needle's length per cell.
 func findInRow(cells []screen.Cell, needle string, ignoreCase bool, col int, backward bool) (Match, bool) {

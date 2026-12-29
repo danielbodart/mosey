@@ -68,8 +68,9 @@ func (w *window) measure(f font.Font, px int) (cw float32, ch, ascent int) {
 // right-click menu. Every frame draws everything.
 //
 // While the view rests between rows, the rows, the cursor and the link's
-// underline show sub pixels lower, with the row above in the gap (§3.2).
-// The clip keeps them off the title bar. The bars and the menu stay.
+// underline show sub pixels lower, with the row above in the gap
+// (terminal.md §2). The clip keeps them off the title bar. The bars and the
+// menu stay.
 func (w *window) draw(gtx layout.Context, v view) {
 	// Only the terminal's area: the title bar is above it (bar.go).
 	area := clip.Rect{Max: gtx.Constraints.Max}
@@ -111,9 +112,9 @@ func (r run) simple() bool { return len(r.text) == r.w }
 // cell wider than one column, or one that is not ASCII, is a run of its
 // own placed at its column, so that a fallback font whose advance
 // differs from the main font's cannot shift the cells after it (S8 §8). A selected cell gets
-// the selection's background (§3.3), and a cell of the search match the
-// match's colours (§3.2), so a run ends where they do. A history row
-// keeps the width it had, so it is cut at the screen's width.
+// the selection's background (terminal.md §3), and a cell of the search
+// match the match's colours (terminal.md §2), so a run ends where they do.
+// A history row keeps the width it had, so it is cut at the screen's width.
 func (w *window) drawCells(gtx layout.Context, v view) {
 	cols, _ := v.g.Size()
 	var runs []run
@@ -257,7 +258,7 @@ func (w *window) drawTextAt(gtx layout.Context, r run, at f32.Point) {
 // offset rows lower, and the cursor goes with them or out of the view.
 //
 // While the window has the keyboard focus, the cursor blinks as GNOME's
-// settings say, unless the program asked for a steady shape (§3.6,
+// settings say, unless the program asked for a steady shape (terminal.md §8.3,
 // internal/gui/blink). The window asks Gio for a frame only at the next
 // change, and for none after the blink's timeout. Without the focus, the
 // cursor does not blink.
@@ -321,7 +322,7 @@ func (w *window) logBlink(on, blinking bool) {
 }
 
 // drawFind draws the search bar over the bottom row while the search is
-// open (§3.2): the text the user types, the match's place ("3 of 17"),
+// open (terminal.md §2): the text the user types, the match's place ("3 of 17"),
 // "wrapped" for a short time after a step went round an end, or "not
 // found".
 func (w *window) drawFind(gtx layout.Context, v view) {

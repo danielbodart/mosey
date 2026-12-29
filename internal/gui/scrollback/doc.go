@@ -1,6 +1,6 @@
 // Package scrollback is moseygui's history: the lines that scrolled off
 // the remote screen, the view that scrolls back through them, and search
-// (docs/plans/gui-and-platforms.md §3.2).
+// (docs/spec/terminal.md §2).
 //
 // Under a terminal, the mosey client prints each history line into the
 // local terminal, and the terminal keeps the scrollback
@@ -21,6 +21,6 @@
 // Ctrl+Shift+F opens: its text, and the match to show.
 //
 // It is pure Go with no GUI types, so it is tested here and not in the
-// cgo module (§3.8). The remote program controls the text that search
-// reads, so search has a fuzz target.
+// cgo module (gui-and-platforms.md §3.8). The remote program controls the
+// text that search reads, so search has a fuzz target.
 package scrollback

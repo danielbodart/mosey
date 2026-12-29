@@ -4,7 +4,7 @@ package theme
 // no font choice in v1).
 const FontSize = 14
 
-// scales are the steps of font zoom (§3.6), as fractions of FontSize
+// scales are the steps of font zoom (terminal.md §8.1), as fractions of FontSize
 // [D]: 10% steps near the normal size, larger ones further away, from
 // half size to three times, as browsers and GNOME Console step.
 var scales = [...]float32{0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.35, 1.5, 1.7, 2, 2.4, 3}

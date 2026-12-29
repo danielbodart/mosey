@@ -11,8 +11,8 @@ import (
 // Open opens uri in the user's browser, through the shell's handler for
 // its scheme (ShellExecuteW with the "open" verb), as a click on a link
 // in another Windows program does. It refuses what ShellOpenable
-// refuses (G15, §3.8). uri is the file argument and there are no
-// parameters, so no byte of it is a command line of its own.
+// refuses (G15, gui-and-platforms.md §3.8). uri is the file argument and
+// there are no parameters, so no byte of it is a command line of its own.
 //
 // It returns when the shell has started the handler, which may take a
 // moment, so the window calls it on a goroutine of its own. The browser

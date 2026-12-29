@@ -5,11 +5,11 @@ import (
 	"time"
 )
 
-// moseygui scrolls its history as GNOME Console does (§3.2). Console is
-// VTE in a GTK 4 scrolled window that scrolls in pixels. The constants
-// below are reference measurements [M] of GTK 4.25 (the GNOME Console 51
-// that Dan compared with): read from its sources for their behaviour,
-// not copied.
+// moseygui scrolls its history as GNOME Console does (terminal.md §2).
+// Console is VTE in a GTK 4 scrolled window that scrolls in pixels. The
+// constants below are reference measurements [M] of GTK 4.25 (the GNOME
+// Console 51 that Dan compared with): read from its sources for their
+// behaviour, not copied.
 const (
 	// FingerFactor is the pixels that one unit of a touchpad's scroll
 	// moves the view [M]: gtk/gtkscrolledwindow.c, MAGIC_SCROLL_FACTOR,
@@ -58,7 +58,7 @@ const (
 
 // NotchPixels is the distance one wheel notch moves the view, in pixels,
 // for a page pagePx pixels high on a display of scale pixels per point
-// (§3.2). GTK takes the power of the page height in points, so the
+// (terminal.md §2). GTK takes the power of the page height in points, so the
 // distance on the screen is the same at any scale.
 func NotchPixels(pagePx, scale float64) float64 {
 	if !(pagePx > 0) || !(scale > 0) || math.IsInf(pagePx, 0) || math.IsInf(scale, 0) {

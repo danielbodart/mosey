@@ -34,7 +34,7 @@ func (s *Scrollback) Line(g *screen.Grid, n uint64) (Row, bool) {
 
 // Source is the history and a screen as one selection.Source, by the
 // history's row numbers. Thus a selection can cover history rows and
-// screen rows (§3.2, §3.3). selection.FromScreen numbers the rows by the
+// screen rows (terminal.md §2, §3). selection.FromScreen numbers the rows by the
 // screen state's History instead. That window holds only the newest
 // lines, and its numbers do not count the marker rows.
 type Source struct {

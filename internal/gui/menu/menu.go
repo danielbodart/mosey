@@ -65,10 +65,10 @@ type Shape struct {
 }
 
 // Open is the menu for a right-click at the pixel (x, y). link says that
-// the pointer is on a link, which adds Open link (§3.3). The menu is as
-// wide as the longest label, the gap and the longest shortcut, with one
-// cell at each end of a row. The menu starts at the pointer, as menus of
-// desktop toolkits do. When it does not fit there, it moves left and up,
+// the pointer is on a link, which adds Open link (terminal.md §3). The menu
+// is as wide as the longest label, the gap and the longest shortcut, with
+// one cell at each end of a row. The menu starts at the pointer, as menus
+// of desktop toolkits do. When it does not fit there, it moves left and up,
 // so that it stays in the window of winW by winH pixels. A window that is
 // too small for it gets it at its top left. sh is its shape.
 func Open(x, y float32, link bool, cellW, cellH, winW, winH float32, sh Shape) Menu {

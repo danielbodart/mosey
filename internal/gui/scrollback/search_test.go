@@ -167,7 +167,7 @@ func remoteFilled(rows, cols int) *Scrollback {
 func TestASearchAllocatesNothingForEachRowItReads(t *testing.T) {
 	// The remote program controls the history, so a search must do no
 	// work for each row beyond reading its cells: Ctrl+Shift+F searches
-	// on the window's goroutine (§3.2).
+	// on the window's goroutine (terminal.md §2).
 	s := remoteFilled(500, 200)
 	for _, q := range []Query{{Text: "zz"}, {Text: "ZZ", IgnoreCase: true}, {Text: "ée", IgnoreCase: true}} {
 		allocs := testing.AllocsPerRun(5, func() {

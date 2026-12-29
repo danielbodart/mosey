@@ -1,7 +1,7 @@
 // Command dragsrc is the source of a file drag for the headless harness
 // (scripts/gui-harness.sh). It is a test aid and never ships. Dan chose
-// it over a manual check of file drop (§3.6 of
-// docs/plans/gui-and-platforms.md, step 7d).
+// it over a manual check of file drop (docs/spec/terminal.md §9; step
+// 7d of docs/plans/gui-and-platforms.md).
 //
 // usage: dragsrc PATH...
 //

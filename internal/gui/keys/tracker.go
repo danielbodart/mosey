@@ -7,7 +7,7 @@ import (
 
 // Tracker gives the window's key events to the encoder. It keeps what
 // the encoder needs from one event to the next, and that a GUI toolkit
-// such as Gio does not give (§3.5):
+// such as Gio does not give (terminal.md §5):
 //
 //   - The event type. Gio gives a repeat as one more press, so a press of
 //     a key that is still down is a repeat.
@@ -159,8 +159,8 @@ func CharFromKey(name, unshifted rune, shift bool) CharKey {
 // character its upper case. For another key, the toolkit's name is the
 // shifted character when Shift is held. The unshifted character then
 // comes from the US layout, because the toolkit does not give the key's
-// own layout (§3.5). A character that the US layout does not know is its
-// own code.
+// own layout (terminal.md §5). A character that the US layout does not know
+// is its own code.
 //
 // Its typed character (the xterm encoder's input) is always the one
 // that the window used before the kitty encoder: name, in lower case for

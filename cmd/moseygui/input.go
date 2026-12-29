@@ -67,7 +67,8 @@ var keypad = map[key.Name]keys.Key{
 
 // input takes this frame's key events and queues their bytes for the
 // session, as a terminal would. It gives every press, repeat and release
-// to the key tracker, which encodes them for the program's modes (§3.5).
+// to the key tracker, which encodes them for the program's modes
+// (terminal.md §5).
 func (w *window) input(gtx layout.Context, tag *int) {
 	gtx.Execute(key.FocusCmd{Tag: tag})
 	modes, optional := w.keyModes()
@@ -126,7 +127,7 @@ func (w *window) keyEvent(ev event.Event, modes keys.Modes) {
 	}
 	switch e := ev.(type) {
 	case key.EditEvent:
-		// Any key starts the cursor's blink again (§3.6).
+		// Any key starts the cursor's blink again (terminal.md §8.2).
 		w.activity()
 		// A TextField that the keys type into takes the text
 		// (ui.md §12); it is not logged.
@@ -138,7 +139,7 @@ func (w *window) keyEvent(ev event.Event, modes keys.Modes) {
 		}
 		// Text from the input method: a printable key with no Ctrl
 		// or Alt, or composed text. The IME's edit model comes later
-		// (§3.5). While the search is open, the text is for it.
+		// (terminal.md §5). While the search is open, the text is for it.
 		if w.findOpen() {
 			w.findText(e.Text)
 			return
@@ -209,7 +210,7 @@ func (w *window) surfaceKey() bool {
 
 // toProgram queues b for the program. Bytes for the program put the view
 // back at the bottom, as in GNOME Terminal, so that the user sees what
-// the program does with them (§3.2).
+// the program does with them (terminal.md §2).
 func (w *window) toProgram(b []byte) {
 	if len(b) == 0 {
 		return

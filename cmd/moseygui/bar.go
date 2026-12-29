@@ -27,7 +27,7 @@ import (
 	"github.com/danielbodart/mosey/internal/gui/titlebar"
 )
 
-// barState is the title bar that moseygui draws itself (§3.1): the
+// barState is the title bar that moseygui draws itself (terminal.md §1): the
 // client-side decorations that the Gio fork asks the compositor for
 // (G14). Only the event loop's goroutine uses it.
 type barState struct {
@@ -205,8 +205,8 @@ func (w *window) barConfig(c gioapp.Config) {
 
 // drawBar draws the title bar, h pixels high, at the top of the window:
 // the colour of what has the keyboard, the title, the directory line,
-// and the window buttons (§3.1). A drag on the bar outside the buttons
-// moves the window, and a double-click maximises or restores it.
+// and the window buttons (terminal.md §1.5). A drag on the bar outside the
+// buttons moves the window, and a double-click maximises or restores it.
 func (w *window) drawBar(gtx layout.Context, h int) {
 	hd, _, mark := w.header()
 	th := w.th()

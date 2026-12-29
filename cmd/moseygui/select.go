@@ -17,7 +17,7 @@ import (
 // clipboard and the primary selection.
 const textType = "application/text"
 
-// selectState is the text selection (§3.3) and the clipboard work it
+// selectState is the text selection (terminal.md §3) and the clipboard work it
 // leaves for the frame. Only the event loop's goroutine uses it.
 type selectState struct {
 	sel    selection.Selection
@@ -31,12 +31,12 @@ type selectState struct {
 }
 
 // localMouse takes a press, a drag or a release that stays in the window
-// (§3.3, §3.4): the left button selects, and the middle button pastes
+// (terminal.md §3, §4): the left button selects, and the middle button pastes
 // the primary selection. A Ctrl+click on a link and the right button go
 // to linkPress (links.go). at is the toolkit's time of the event.
 //
 // A row number is the history's (scrollback.Source), so a selection can
-// start and end on history rows while the view is scrolled up (§3.2).
+// start and end on history rows while the view is scrolled up (terminal.md §2).
 func (w *window) localMouse(e mouse.Event, at time.Duration) {
 	if w.linkPress(e) {
 		return
@@ -58,7 +58,7 @@ func (w *window) localMouse(e mouse.Event, at time.Duration) {
 		s.sel.Extend(p)
 		s.dragging = false
 		// Each new selection goes to the primary selection, and the
-		// clipboard does not change (§3.3). A click that selected
+		// clipboard does not change (terminal.md §3). A click that selected
 		// nothing leaves the primary selection as it was.
 		if t := s.sel.Text(w.source()); t != "" {
 			s.primary, s.want = t, true
@@ -75,7 +75,7 @@ func (w *window) pointerReset() {
 }
 
 // writePrimary puts a new selection's text in the primary selection
-// (§3.3). The frame runs it (clipboardWork in paste.go).
+// (terminal.md §3). The frame runs it (clipboardWork in paste.go).
 func (w *window) writePrimary(gtx layout.Context) {
 	s := &w.selecting
 	if s.want {
@@ -87,7 +87,7 @@ func (w *window) writePrimary(gtx layout.Context) {
 
 // copySelection copies the selection to the clipboard. The local action
 // copy, which the built-in layouts bind to Ctrl+Shift+C (ui.md §12), and
-// the menu's Copy come here (§3.3), both through linking.copyWant.
+// the menu's Copy come here (terminal.md §3), both through linking.copyWant.
 func (w *window) copySelection(gtx layout.Context) {
 	s := &w.selecting
 	w.mu.Lock()

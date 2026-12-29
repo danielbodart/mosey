@@ -19,7 +19,7 @@ func (p Pos) before(q Pos) bool {
 }
 
 // Unit is what a selection grows by: the click count of the press that
-// started it (§3.3).
+// started it (terminal.md §3).
 type Unit uint8
 
 const (
@@ -158,9 +158,10 @@ func (s *Selection) Span(src Source) (Span, bool) {
 // check keeps the selection on the text that the user saw selected.
 // Screen rows keep their numbers while the program writes over them, and
 // a clear or the alternate screen puts other text under the same
-// numbers. The remote program controls that text (§3.8). Without check,
-// a copy could take text that the user did not select. Thus, as in VTE
-// and xterm, the selection clears when the text under it changes.
+// numbers. The remote program controls that text (gui-and-platforms.md
+// §3.8). Without check, a copy could take text that the user did not
+// select. Thus, as in VTE and xterm, the selection clears when the text
+// under it changes.
 //
 // After a press or a drag, check takes a hash of each row of the span.
 // The window draws the span then, so that is the text the user sees.

@@ -1,5 +1,5 @@
 // Package cursor is where in its cell moseygui draws the cursor, for
-// each DECSCUSR shape (docs/plans/gui-and-platforms.md §3.6): a block
+// each DECSCUSR shape (docs/spec/terminal.md §8.3): a block
 // fills the cell, an underline is a line along the cell's bottom, and a
 // bar is a line down the cell's left edge.
 //

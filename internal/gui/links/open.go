@@ -5,11 +5,12 @@ import "strings"
 // Command is the program and its arguments that open uri on the platform
 // goos (a runtime.GOOS value), and false when the window must not open
 // it. The window runs the program directly, never through a shell, so no
-// byte of uri is ever shell syntax (§3.6).
+// byte of uri is ever shell syntax (terminal.md §6).
 //
 // It refuses what Openable refuses: G15 allows http and https only, and
-// uri comes from the remote program (§3.8). An openable uri starts with
-// "http", so the opener never reads it as an option.
+// uri comes from the remote program (gui-and-platforms.md §3.8). An
+// openable uri starts with "http", so the opener never reads it as an
+// option.
 //
 // xdg-open is the opener of the freedesktop.org desktops (xdg-utils), and
 // open is the opener of macOS (its man page, open(1)). Windows has no

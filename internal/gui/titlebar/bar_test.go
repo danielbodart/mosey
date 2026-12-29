@@ -87,8 +87,8 @@ func hex(c interface{ RGBA() (r, g, b, a uint32) }) string {
 func runes(s string) int { return utf8.RuneCountInString(s) }
 
 // A subtitle too wide for the bar keeps the host and the end of
-// the path, and "…" takes the place of the path's start (§3.1). The cut
-// falls before a "/" when a whole last part fits.
+// the path, and "…" takes the place of the path's start (terminal.md §1).
+// The cut falls before a "/" when a whole last part fits.
 func TestASubtitleTooWideLosesTheStartOfThePathNotTheName(t *testing.T) {
 	h := Bar("", "", Container, "frisket › trusted", Directory("file://localhost/home/far/src/mosey/cmd", "/home/far", nil), theme.Builtin())
 	if h.Subtitle != "frisket › trusted · ~/src/mosey/cmd" {
@@ -138,8 +138,8 @@ func TestASubtitleTooWideLosesTheStartOfThePathNotTheName(t *testing.T) {
 	}
 }
 
-// The top line is "App · Title", as herdr shows an agent (§3.1). A part
-// that is not there goes with its separator, and a title that is the
+// The top line is "App · Title", as herdr shows an agent (terminal.md §1).
+// A part that is not there goes with its separator, and a title that is the
 // app, but for case, shows once.
 func TestTheTopLineJoinsTheAppAndTheTitle(t *testing.T) {
 	for _, c := range []struct{ app, title, want string }{
@@ -168,7 +168,7 @@ func TestAnAppOutsideItsGrammarDoesNotShow(t *testing.T) {
 }
 
 // A top line too wide for the bar loses the end of the title, never
-// the app (§3.1).
+// the app (terminal.md §1).
 func TestATopLineTooWideLosesTheEndOfTheTitleNotTheApp(t *testing.T) {
 	h := Bar("Fix the bar now", "claude", Local, "", "", theme.Builtin())
 	cases := map[int]string{

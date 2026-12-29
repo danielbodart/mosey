@@ -20,7 +20,7 @@ import (
 	"github.com/danielbodart/mosey/internal/screen"
 )
 
-// statusState is the program status that the window shows (§3.1,
+// statusState is the program status that the window shows (terminal.md §1.6,
 // "Program status"): the mark and the app at the start of the bar's top
 // line, "● App · Title". The window title carries no status (Dan,
 // 2026-12-06). The rules are internal/gui/statusmark's and
