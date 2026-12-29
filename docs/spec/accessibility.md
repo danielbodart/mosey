@@ -49,7 +49,9 @@ attributes. So the work is done once, for both.
   and `container-live`.
 - Only one object is `focused`: the selection of the surface that has
   the keys, else that surface, else the terminal, in the window that has
-  the keyboard.
+  the keyboard. A field in a `List`'s row is its own object, an entry
+  or a date editor, and the row's selection focuses it (B35).
+  `GrabFocus` on it puts the keys in the field, as a click does.
 - Extents are in the window's pixels. Wayland does not tell a window
   where it is on the screen, so screen coordinates are the window's.
   An object with no rect of its own takes its children's, else its

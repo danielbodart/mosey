@@ -156,20 +156,13 @@ func (d *uiWidgets) wipeEdits(all bool) {
 
 // selectedField is the TextField, the DateTimeInput, or the filterable
 // ChoicePicker's filter, that the keys type into in the focused surface s of the window
-// d, or nil: the selection is on it (ui.md §12).
+// d, or nil (view.Typing): the selection is on it, and a field in a
+// List's row has the keys only after Enter or Tab (ui.md §12, B35).
 func (d *uiWidgets) selectedField(s *a2ui.Surface) *uiview.Node {
 	if s == nil {
 		return nil
 	}
-	parts := d.parts(s.Seq)
-	pi, ri, ok := uiview.Find(parts, d.sel[s.Seq])
-	if !ok {
-		return nil
-	}
-	if n := parts[pi].Rows[ri].Node; n.Type == "TextField" || n.Type == "DateTimeInput" || n.Type == "ChoicePicker" && n.Filterable {
-		return n
-	}
-	return nil
+	return uiview.Typing(d.parts(s.Seq), d.sel[s.Seq])
 }
 
 // fieldText types text into the selected TextField of the focused

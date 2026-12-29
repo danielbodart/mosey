@@ -201,6 +201,11 @@ type uiWidgets struct {
 	// so that their List scrolls to it in the next frame.
 	sel      map[uint64]uiview.Selection
 	selMoved map[uint64]bool
+	// typingKey is, by seq, the key of the node that the keys type into
+	// (view.Typing), or 0, as of the selection and the parts that set it
+	// last: a field in a List's row takes the keys only after Enter or
+	// Tab (B35), so its mark and its caret follow this, not sel alone.
+	typingKey map[uint64]uint64
 	// ringNow is the surface that this frame drew the focus ring on, or
 	// 0, and ringLogged the one that the key log showed last, so the
 	// harness takes its screenshot once the ring shows.
@@ -249,6 +254,7 @@ func newUIWidgets(zone *time.Location) uiWidgets {
 		drawnNow:      map[uint64]bool{},
 		sel:           map[uint64]uiview.Selection{},
 		selMoved:      map[uint64]bool{},
+		typingKey:     map[uint64]uint64{},
 	}
 }
 
@@ -435,6 +441,7 @@ func (d *uiWidgets) endFrame(gtx layout.Context, placed []placedAt, window strin
 	dropUnused(d.drawn, d.drawnNow)
 	dropUnused(d.sel, d.drawnNow)
 	dropUnused(d.selMoved, d.drawnNow)
+	dropUnused(d.typingKey, d.drawnNow)
 	clear(d.drawnNow)
 	clear(d.builtNow)
 }

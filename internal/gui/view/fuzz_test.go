@@ -130,6 +130,18 @@ func FuzzBuild(f *testing.F) {
 		`{"id":"d","component":"ColorPicker","value":"#ABCDEF","label":{"@path":"/c"}},`+
 		`{"id":"l","component":"List","children":{"componentId":"r","path":"/rows"}},{"id":"r","component":"ColorPicker","value":{"@path":"c"}}`,
 		`{"c":"#5fe3b8","x":"red","n":3,"rows":[{"c":"#000000"},{"c":"#FFFFFF"},{}]}`)))
+	// Fields in a List's rows (B35): a TextField in each row of a
+	// template, a Column of two fields in one row, a DateTimeInput row,
+	// a longText row, a ColorPicker row, and a List of fields in a
+	// Modal, where Escape in a field must not close the Modal.
+	f.Add([]byte(createLine(`{"id":"root","component":"Column","children":["l","k","m"]},`+
+		`{"id":"l","component":"List","children":{"componentId":"r","path":"/rows"}},{"id":"r","component":"TextField","label":{"@path":"n"},"value":{"@path":"v"}},`+
+		`{"id":"k","component":"List","children":["two","d","lt","cp","b"]},{"id":"two","component":"Column","children":["f1","f2"]},`+
+		`{"id":"f1","component":"TextField","label":"First","value":{"@path":"/a"}},{"id":"f2","component":"TextField","label":"Second","value":{"@path":"/b"}},`+
+		`{"id":"d","component":"DateTimeInput","value":{"@path":"/d"},"enableTime":true},{"id":"lt","component":"TextField","value":{"@path":"/t"},"variant":"longText"},`+
+		`{"id":"cp","component":"ColorPicker","value":{"@path":"/c"}},{"id":"b","component":"Button","child":"bt","action":{"event":{"name":"go","context":{"a":{"@path":"/a"}}}}},{"id":"bt","component":"Text","text":"Go"},`+
+		`{"id":"m","component":"Modal","trigger":"mt","content":"ml"},{"id":"mt","component":"Text","text":"Edit"},{"id":"ml","component":"List","children":["mf"]},{"id":"mf","component":"TextField","value":{"@path":"/m"}}`,
+		`{"rows":[{"n":"a","v":"1"},{"n":"b","v":"2"},{"n":"c"}],"a":"x","b":"y","d":"2026-12-29T10:00:00","t":"one\ntwo","c":"#123456","m":"z"}`)))
 	f.Fuzz(func(t *testing.T, in []byte) {
 		for _, scope := range []a2ui.Scope{a2ui.Remote, a2ui.Local} {
 			s := surfaceFrom(in, scope)
@@ -411,7 +423,7 @@ func checkStops(t *testing.T, root *Node, ui UIState) {
 			t.Fatalf("part %+v", p)
 		}
 		for _, r := range p.Rows {
-			if r.Node == nil || !stopKinds[r.Node.Type] || p.List != nil && r.Node.Type == "TextField" || !inTree[r.Node] || !shown[r.Node] || inParts[r.Node] {
+			if r.Node == nil || !stopKinds[r.Node.Type] || !inTree[r.Node] || !shown[r.Node] || inParts[r.Node] {
 				t.Fatalf("row %+v", r)
 			}
 			if m != nil && r.Node != m && !inModal[r.Node] {
@@ -443,7 +455,71 @@ func checkStops(t *testing.T, root *Node, ui UIState) {
 	}
 	sels := []Selection{{}, Initial(parts), {Key: 1, Set: true}}
 	for _, p := range parts {
-		sels = append(sels, Selection{Key: p.Rows[len(p.Rows)-1].Node.Key, Set: true})
+		last := p.Rows[len(p.Rows)-1].Node
+		sels = append(sels, Selection{Key: last.Key, Set: true}, Into(last, 0), Selection{Key: last.Key, Set: true, Edit: Left})
+		for _, r := range p.Rows {
+			if IsField(r.Node) {
+				sels = append(sels, Into(r.Node, 0))
+			}
+		}
+	}
+	// rowField says whether the selection sel is on a field that is a
+	// row of a List: the only place where its Edit is not OnRow (B35).
+	rowField := func(sel Selection) (Part, Row, bool) {
+		pi, ri, ok := Find(parts, sel)
+		if !ok || parts[pi].List == nil || !IsField(parts[pi].Rows[ri].Node) {
+			return Part{}, Row{}, false
+		}
+		return parts[pi], parts[pi].Rows[ri], true
+	}
+	for _, sel := range sels {
+		if n := Typing(parts, sel); n != nil && !inParts[n] {
+			t.Fatalf("the keys type into %q, which is not in parts", n.ID)
+		}
+		if _, _, ok := rowField(sel); !ok && Settle(parts, sel).Edit != OnRow {
+			t.Fatalf("%+v settles in a field that is no row of a List", sel)
+		}
+		if len(parts) > 1 {
+			// Tab never goes round one part for ever: from any
+			// selection, three presses at most leave its part (B35:
+			// into the field, back out to the row, out of the List).
+			from, _, found := Find(parts, sel)
+			cur, left := sel, !found
+			for range 3 {
+				cur = Select(parts, cur, "Tab", 1).Sel
+				if pi, _, _ := Find(parts, cur); pi != from {
+					left = true
+					break
+				}
+			}
+			if !left {
+				t.Fatalf("three Tabs from %+v stay in part %d", sel, from)
+			}
+		}
+		_, inRow, inField := rowField(sel)
+		inField = inField && sel.Edit == InField
+		if inField {
+			// In a field that is a row of a List, Escape comes back out
+			// to the row and closes no Modal.
+			if st := Select(parts, sel, "Escape", 1); !st.Taken || st.Close != nil || st.Sel.Key != sel.Key || st.Sel.Edit != OnRow {
+				t.Fatalf("Escape in the field %q gives %+v", inRow.Node.ID, st)
+			}
+		}
+		for _, k := range stopKeys {
+			if !inField {
+				break
+			}
+			// Every key is the field's: only Tab and Shift+Tab move the
+			// selection, and only to a field of the same child.
+			st := Select(parts, sel, k, 1)
+			if st.Sel.Key == sel.Key {
+				continue
+			}
+			_, to, ok := rowField(st.Sel)
+			if k != "Tab" && k != "Shift+Tab" || !ok || to.Child != inRow.Child || st.Sel.Edit != InField {
+				t.Fatalf("%q in the field %q moves the selection to %+v", k, inRow.Node.ID, st.Sel)
+			}
+		}
 	}
 	for _, sel := range sels {
 		for _, page := range []int{-1, 0, 1, 3, 1 << 30} {
@@ -474,7 +550,7 @@ func checkStops(t *testing.T, root *Node, ui UIState) {
 				if st.Open != nil && !opens[st.Open] || st.Close != nil && st.Close != m {
 					t.Fatalf("%q opens %v and closes %v, with %v open", k, st.Open, st.Close, m)
 				}
-				if k == "Escape" && m != nil && st.Close != m {
+				if _, _, ok := rowField(cur); k == "Escape" && m != nil && st.Close != m && !(ok && cur.Edit == InField) {
 					t.Fatalf("Escape does not close the open Modal %q", m.ID)
 				}
 				if st.Tab != nil && (!inParts[st.Tab] || st.Tab.Type != "Tabs" || st.TabTo < 0 || st.TabTo >= len(st.Tab.Children) || st.Sel.Key != st.Tab.Key) {
@@ -483,8 +559,11 @@ func checkStops(t *testing.T, root *Node, ui UIState) {
 				if st.Taken && st.Sel.Set && !keys[st.Sel.Key] {
 					t.Fatalf("%q selects %x, which is not in parts", k, st.Sel.Key)
 				}
-				if !st.Taken && st.Sel != cur {
+				if !st.Taken && st.Sel != Settle(parts, cur) {
 					t.Fatalf("%q is not taken but moves the selection", k)
+				}
+				if _, _, ok := rowField(st.Sel); !ok && st.Sel.Edit != OnRow {
+					t.Fatalf("%q leaves the Edit %v on a stop that is no field in a List", k, st.Sel.Edit)
 				}
 				cur = st.Sel
 			}

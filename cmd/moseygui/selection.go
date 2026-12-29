@@ -22,22 +22,36 @@ func (d *uiWidgets) parts(seq uint64) []uiview.Part {
 func (d *uiWidgets) keepSelection(seq uint64, root *uiview.Node) {
 	parts := uiview.Parts(root, shownIn{d, seq})
 	if _, _, ok := uiview.Find(parts, d.sel[seq]); ok {
+		d.setSelection(seq, parts, d.sel[seq])
 		return
 	}
 	d.setSelection(seq, parts, uiview.Initial(parts))
 }
 
-// setSelection makes sel the selection of the surface seq, and logs it
-// when it changed: the Button's id and its row in its part. The harness
-// reads the line (scripts/gui-smoke.sh).
+// setSelection makes sel the selection of the surface seq, as it can be
+// in parts (view.Settle), and logs it when it changed: the Button's id
+// and its row in its part, and for a field in a List's row, whether the
+// keys are in it (edit=field), on its row (edit=row), or on its row
+// after Tab came out (edit=left) (B35). The harness reads the line
+// (scripts/gui-smoke.sh).
 func (d *uiWidgets) setSelection(seq uint64, parts []uiview.Part, sel uiview.Selection) {
+	sel = uiview.Settle(parts, sel)
+	d.typingKey[seq] = 0
+	if n := uiview.Typing(parts, sel); n != nil {
+		d.typingKey[seq] = n.Key
+	}
 	if d.sel[seq] == sel {
 		return
 	}
 	d.sel[seq] = sel
 	d.selMoved[seq] = true
 	if pi, ri, ok := uiview.Find(parts, sel); ok {
-		keylogf("surface select id=%d source=%s row=%d item=%d", seq, parts[pi].Rows[ri].Node.ID, ri, sel.Item)
+		n := parts[pi].Rows[ri].Node
+		edit := ""
+		if parts[pi].List != nil && uiview.IsField(n) {
+			edit = " edit=" + sel.Edit.String()
+		}
+		keylogf("surface select id=%d source=%s row=%d item=%d%s", seq, n.ID, ri, sel.Item, edit)
 		return
 	}
 	keylogf("surface select id=%d none", seq)
@@ -49,6 +63,15 @@ func (d *uiWidgets) setSelection(seq uint64, parts []uiview.Part, sel uiview.Sel
 func (d *uiWidgets) selected(seq, key uint64) bool {
 	s := d.sel[seq]
 	return d.focus.At() == seq && s.Set && s.Key == key
+}
+
+// typing says whether the field key of the surface seq has the keys:
+// it is selected, and, in a List's row, the keys went into it (B35).
+// Its focus ring and its caret show then. A field that is selected on
+// its row only takes the row's tint, as a selected row does (ui.md
+// §12).
+func (d *uiWidgets) typing(seq, key uint64) bool {
+	return d.selected(seq, key) && d.typingKey[seq] == key
 }
 
 // selectKey is what the key k does to the selection of the focused

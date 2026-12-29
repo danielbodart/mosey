@@ -192,7 +192,8 @@ What each act does:
 
 - `focus`: with no `surface`, it gives the keys to the terminal. With
   a `surface`, it gives the keys to that surface, and with an `id` or
-  `node`, to that field, `ChoicePicker` or `DateTimeInput`.
+  `node`, to that field, `ChoicePicker` or `DateTimeInput`. A field in
+  a `List`'s row gets the keys in it, as a click on it does (B35).
 - `type`: the text goes where a typed key goes now, as one edit.
 - `key`: a press, the text that the key types (when no Ctrl, Alt or
   Super is held), and a release, as Wayland gives them. A key with
@@ -220,7 +221,9 @@ What each act does:
   a `ChoicePicker` it chooses the option. On a picker's filter field it
   puts the selection in the filter. On a title of a `Tabs` it makes
   its tab active. On a part of a `DateTimeInput`'s field it selects the
-  field with the cursor on that part. On a day of its grid it makes
+  field with the cursor on that part. A click on a field in a `List`'s
+  row goes into the field, so the keys type into it (B35). On a day of
+  its grid it makes
   that day the date, and on an arrow it shows the month before or
   after. A day out of the range takes no click. On a `Modal`'s trigger it opens the `Modal`, after
   what the click does on the trigger's own component. On an open
@@ -362,7 +365,10 @@ A component has:
   number. `invalid` is `true` while that text is no number: the field
   has its error edge and does not write the text (ui.md §7).
 - `obscured`, `revealed` (its eye shows the text), `selected` (the
-  keyboard selection is on it), `enabled`, `action` (a Button's).
+  keyboard selection is on it), `editing` (a field that the keys type
+  into: a selected field outside a `List`, or a field in a `List`'s row
+  after Enter, Tab or a click; a field selected on its row only is
+  `selected` and not `editing`, B35), `enabled`, `action` (a Button's).
 - `rect`: where the last frame drew it, for a component that takes a
   press or a click, and for a `ProgressBar`'s track.
 - `accessibility`: A2UI's `label`, `description`, `live` and `hidden`.

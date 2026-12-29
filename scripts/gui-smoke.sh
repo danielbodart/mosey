@@ -1857,6 +1857,70 @@ if grep -qF "$secret" "$log" "$log.stderr"; then fail "the key log holds the sec
 nochars
 wtype -M ctrl -k Tab -m ctrl
 waitfor "the focus back in the terminal after the secret" counted "surface focus id=0 window=main$" 3
+# Fields in a List's rows (B35 of docs/plans/base-catalog-and-themes.md):
+# a row is selected first, Enter goes into its field, Escape comes back
+# out to the row, and ArrowDown moves to the next row. Each field keeps
+# what was typed, and Enter in a one-line field goes on to mosey_keys,
+# whose action carries every row's text. A DateTimeInput row and a
+# ColorPicker's hex row take the keys in the same way. The driver's keys
+# take the real keys' path (driver.md §4).
+printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"rows","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Column","children":["list"]},{"id":"list","component":"List","children":["r1","r2","r3","r4","when","colour"]},{"id":"r1","component":"TextField","label":"One","value":{"@path":"/v/0"}},{"id":"r2","component":"TextField","label":"Two","value":{"@path":"/v/1"}},{"id":"r3","component":"TextField","label":"Three","value":{"@path":"/v/2"}},{"id":"r4","component":"TextField","label":"Four","value":{"@path":"/v/3"}},{"id":"when","component":"DateTimeInput","label":"When","value":{"@path":"/d"}},{"id":"colour","component":"ColorPicker","label":"Colour","value":{"@path":"/c"}}],"dataModel":{"v":["","","",""],"d":"","c":"#123456"},"metadata":{"extensions":{"mosey_group":"tasks","mosey_label":"rows-'"$n"'","mosey_keys":{"Enter":{"event":{"name":"rows","context":{"three":{"@path":"/v/2"},"four":{"@path":"/v/3"},"when":{"@path":"/d"},"colour":{"@path":"/c"}}}}}}}}}' >&4
+waitfor "the rows surface" newsurface
+rid=$(surfaceid)
+drv focus -surface "$rid" >/dev/null || fail "the driver did not focus the rows surface"
+waitfor "the selection on the first row" grep -q "surface select id=$rid source=r1 row=0 item=0 edit=row$" "$log"
+drv key ArrowDown ArrowDown Enter >/dev/null || fail "the driver did not press the keys"
+waitfor "the keys in the third row's field" grep -q "surface select id=$rid source=r3 row=2 item=0 edit=field$" "$log"
+drv type "three-$n" >/dev/null || fail "the driver did not type"
+drv key Escape ArrowDown >/dev/null || fail "the driver did not press the keys"
+waitfor "the fourth row" grep -q "surface select id=$rid source=r4 row=3 item=0 edit=row$" "$log"
+drv screenshot "$out/moseygui-rows-row.png" >/dev/null || fail "the driver gave no screenshot"
+# On a row, typed text goes into no field.
+drv type "lost" >/dev/null || fail "the driver did not type"
+drv key Enter >/dev/null || fail "the driver did not press Enter"
+waitfor "the keys in the fourth row's field" grep -q "surface select id=$rid source=r4 row=3 item=0 edit=field$" "$log"
+drv screenshot "$out/moseygui-rows-field.png" >/dev/null || fail "the driver gave no screenshot"
+drv type "four-$n" >/dev/null || fail "the driver did not type"
+drv key Enter >/dev/null || fail "the driver did not press Enter"
+waitfor "the rows' action" acted '"name":"rows"'
+rows=$(grep -F '"name":"rows"' "$owner.out" | tail -1)
+for want in "\"three\":\"three-$n\"" "\"four\":\"four-$n\""; do
+  case $rows in
+  *"$want"*) ;;
+  *) fail "the rows' action line has no $want: $rows" ;;
+  esac
+done
+# The DateTimeInput's row, then the ColorPicker's sliders and its hex
+# field. A Tab in the hex field comes back out to the row, and the next
+# Tab leaves the List.
+drv key Escape ArrowDown Enter >/dev/null || fail "the driver did not press the keys"
+waitfor "the keys in the date" grep -q "surface select id=$rid source=when row=4 item=0 edit=field$" "$log"
+drv type "20270102" >/dev/null || fail "the driver did not type the date"
+waitfor "the date written" grep -q "surface date id=$rid source=when shown=\"2027-01-02\" written=true$" "$log"
+drv key Escape ArrowDown ArrowDown ArrowDown ArrowDown Enter >/dev/null || fail "the driver did not press the keys"
+waitfor "the keys in the hex field" grep -q "surface select id=$rid source=colour row=8 item=0 edit=field$" "$log"
+drv key Backspace Backspace Backspace Backspace Backspace Backspace Backspace >/dev/null || fail "the driver did not press Backspace"
+drv type "#abcdef" >/dev/null || fail "the driver did not type the colour"
+waitfor "the colour written" grep -q "surface colour id=$rid source=colour value=#abcdef$" "$log"
+drv tree >"$out/moseygui-rows-tree.json" || fail "the driver gave no tree"
+jq -e '[.. | objects | select(.editing == true)] | length == 1' "$out/moseygui-rows-tree.json" >/dev/null ||
+  fail "the tree has not one field with the keys"
+drv key Enter >/dev/null || fail "the driver did not press Enter"
+actedTwice() { [ "$(grep -cF '"name":"rows"' "$owner.out")" -ge 2 ]; }
+waitfor "the second rows action" actedTwice
+rows=$(grep -F '"name":"rows"' "$owner.out" | tail -1)
+case $rows in
+*'"when":"2027-01-02"'*) ;;
+*) fail "the date is not in the action line: $rows" ;;
+esac
+case $rows in
+*'"colour":"#abcdef"'*) ;;
+*) fail "the colour is not in the action line: $rows" ;;
+esac
+drv key Tab >/dev/null || fail "the driver did not press Tab"
+waitfor "Tab out of the hex field" grep -q "surface select id=$rid source=colour row=8 item=0 edit=left$" "$log"
+nochars
+drv focus >/dev/null || fail "the driver did not focus the terminal"
 exec 4>&-
 waitfor "the owner's end" test -f "$owner.done"
 waitfor "the surface gone" grep -q "surface gone id=$sid$" "$log"
@@ -2581,4 +2645,4 @@ rm -f "$XDG_CONFIG_HOME/mosey/theme.json"
 waitfor "the built-in theme after the file went" grep -q 'theme primary=#5fe3b8$' "$log"
 finish
 
-echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, focus reports, OSC 52, bell, title bar, window buttons, program status, the urgency hint, cursor blink, cursor shapes, new window, hand-up, the typed bar of path A and B, new window through a jump host, -J, surfaces in combined and separate mode, the hosts list of -list, the copy question, the passphrase question, the align of own surfaces, MoseyForwardUI refuse and allow, the layout and theme files' watch); screenshots in $out"
+echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, focus reports, OSC 52, bell, title bar, window buttons, program status, the urgency hint, cursor blink, cursor shapes, new window, hand-up, the typed bar of path A and B, new window through a jump host, -J, surfaces in combined and separate mode, the hosts list of -list, the copy question, the passphrase question, the align of own surfaces, fields in a List's rows, MoseyForwardUI refuse and allow, the layout and theme files' watch); screenshots in $out"

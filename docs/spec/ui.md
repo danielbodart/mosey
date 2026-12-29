@@ -3190,12 +3190,11 @@ the `description` of `Button.action` and `List.children` in
     `CheckBox`es, `Slider`s and `ChoicePicker`s, each Button,
     `CheckBox`, `Slider` and `ChoicePicker` outside a `List`, and each
     `TextField` and `DateTimeInput`, in the order that they draw [D:
-    Claude]. A `DateTimeInput` is a field, as a `TextField`: ArrowUp and
-    ArrowDown are its own, so it is no row of a `List` [D: Claude,
-    2026-12-29]. A `ColorPicker` is no stop: its parts are, a `Slider`
-    each and then the `TextField`, with the keys of their kinds (plan
-    §4.2). In a `List`, its sliders are rows, and its hex field is no
-    stop, as a field in a `List` is not. The strip of
+    Claude]. A `DateTimeInput` is a field, as a `TextField`. In a
+    `List`, a field is a row (B35, below). A `ColorPicker` is no stop:
+    its parts are, a `Slider` each and then the `TextField`, with the
+    keys of their kinds (plan §4.2). In a `List`, its sliders and its
+    hex field are rows. The strip of
     a `Tabs` is a part, before the parts of its active tab; a tab that
     is not active gives none. A Button in a
     Button's label is not a part. A `CheckBox`, a `Slider` or a
@@ -3264,6 +3263,33 @@ the `description` of `Button.action` and `List.children` in
     `TextField` selects it. A key that moves in a `List`
     and meets its end does nothing. Outside a `List`, the keys that
     move in a `List` go on to `mosey_keys`.
+  - **A field in a `List`** is a row, as in the WAI-ARIA grid pattern
+    (B35 of `docs/plans/base-catalog-and-themes.md`). The `List` stays
+    one stop. A field is a `TextField`, a `ColorPicker`'s hex field or
+    a `DateTimeInput`.
+    - On the field's row, the `List`'s keys act: ArrowUp and ArrowDown
+      move between the rows. The field takes no key and no text.
+    - Enter or Tab on the row goes into the field [WAI-ARIA APG, Grid
+      pattern, "Editing and Navigating Inside a Cell": Enter "places
+      focus in an input field"]. A click on the field goes into it.
+      A typed character does not: the APG makes it optional, and B35
+      names only Enter and Tab [D: Claude, 2026-12-29].
+    - In the field, every key is the field's, as in a field outside a
+      `List`: a `longText` field's arrows move its caret, and a
+      `DateTimeInput`'s ArrowUp and ArrowDown change its part. Enter
+      follows the field's own rule.
+    - Escape comes back out to the row [APG: "Escape: restores grid
+      navigation"]. In an open `Modal`, this Escape does not also close
+      the `Modal`; the next Escape does.
+    - Tab goes to the next field in the same child of the `List`, and
+      Shift+Tab to the one before [APG: Tab "moves focus to the next
+      widget in the grid"; the move "may wrap inside a single cell"].
+      After the last or before the first field, it comes back out to
+      the row. The next Tab then leaves the `List`, so Tab never goes
+      round one row for ever [D: Claude, 2026-12-29]. Enter goes into
+      the field again.
+    - Tab on a row with no field leaves the `List`, as before.
+      Shift+Tab on any row leaves it.
   - **The start.** A surface that gets the focus selects its first
     `TextField` or `DateTimeInput`, else the first row of its first
     `List`: the
@@ -3304,11 +3330,15 @@ the `description` of `Button.action` and `List.children` in
     `CheckBox` or a `Slider` that is the row itself is a short row
     (B33 of `docs/plans/base-catalog-and-themes.md`) [GTK and the web
     scroll to the focused widget, not to its container; Dan,
-    2026-12-29]. The caret's line of a `longText` field and the part
-    under the cursor of a `DateTimeInput` are their focus too, but a
-    field in a `List` is no stop yet.
+    2026-12-29]. While a field in a row has the keys, the caret's line
+    of a `longText` field and the part under the cursor of a
+    `DateTimeInput` are its focus. A field that is selected on its row
+    only takes the row's tint (`theme.Tint`). A field that has the keys
+    takes the focus ring and its caret, as outside a `List` (B35).
   - The key log says each change: `surface select id= source= row=
-    item=`. `item` is the option of a `ChoicePicker`, -1 in its filter,
+    item=`. For a field in a `List`'s row, ` edit=row`, ` edit=field`
+    or ` edit=left` follows: on its row, in the field, or on its row
+    after Tab came out of the field (B35). `item` is the option of a `ChoicePicker`, -1 in its filter,
     the part under the cursor of a `DateTimeInput`, and 0 for every
     other stop. A `DateTimeInput`'s change logs `surface date id=
     source= shown= written=`, and a `ColorPicker`'s write `surface
