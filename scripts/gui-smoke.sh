@@ -289,7 +289,10 @@ waitfor "the size after Ctrl+0" sized 3
 drv type "echo driver-$n" || fail "the driver did not type"
 drv key Enter || fail "the driver did not press Enter"
 waitfor "the driver's command's output" line "driver-$n"
-drv screen | grep -qxF "driver-$n" || fail "the driver's screen does not show driver-$n"
+# The rows go to a variable first: grep -q stops at its first match, and
+# under pipefail a pipe into it failed when the driver wrote after it.
+shown=$(drv screen) || fail "the driver gave no screen"
+grep -qxF "driver-$n" <<<"$shown" || fail "the driver's screen does not show driver-$n: $shown"
 drv tree >"$out/moseygui-tree.json" || fail "the driver gave no tree"
 [ "$(jq -r '.windows[0].name' "$out/moseygui-tree.json")" = main ] &&
   [ "$(jq -r '.windows[0].terminal.cols' "$out/moseygui-tree.json")" -gt 0 ] &&
