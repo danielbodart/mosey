@@ -39,7 +39,7 @@ With software rendering, a key reached the frame in a median of 2.3 ms.
 | G11 | **The layout is a document (Dan, 2026-12-06; modes 2026-12-09, G20; tabs 2026-12-26).** Tabs, a session list and a sidebar are components in a layout document (G18), not code in moseygui. `Tabs` is a normal content component of the catalog (B7 in `base-catalog-and-themes.md`). On the desktop the default layout is one session in each native window: the OS window manager (for Dan, PaperWM) does the layout. On a phone the default layout is a session list and one terminal. Every platform has two modes. `separate` gives each surface its own native window, and it is the desktop default. `combined` puts all surfaces in one window, and it is the phone default. A laptop without a window manager can use `combined`. | On the desktop the OS window manager does the layout by default. One user's choice of window manager must not stop a client of the library (B7). A layout that is a document lets an agent change the UI on request ("AI-native"), and a user who wants tabs gets them from the same components. |
 | G12 | **Gio is the GUI toolkit (locked by Dan, 2026-11-30).** | A terminal needs only a window, keys with IME, the clipboard and fast text. Gio is pure Go on Windows, native on Wayland, and gives the IME edit model that Android swipe needs (§4). Fyne, Ebitengine, GTK4 with VTE, a web view, and Rust were each worse on one of these. The risk is one main maintainer: mosey uses only a thin part of Gio, behind the `Frontend` and `Painter` seam, so the layer can be replaced or forked. |
 | G13 | **Two stages on each platform (Dan, 2026-11-30).** First the terminal client works in the platform's own terminal: GNOME Terminal, Terminal.app or iTerm2, Windows Terminal, Termux. Then moseygui adds the extended features (§3). The terminal client stays fully supported after moseygui arrives. iOS has no stage 1, because an iOS app cannot run another program's binary. State on 2026-11-30: stage 1 is done on Linux, macOS and Android (Termux). | A bug in stage 1 is in the client or the network code. A bug that appears only in stage 2 is in the GUI. The terminal client is the fallback on every platform, as the static `mosey` is on Linux (G1). |
-| G14 | **A fork of Gio (Dan, 2026-11-30).** moseygui uses a fork of Gio, pinned by commit. The fork has patches (1) to (14). See §2.1. | Gio lacks these features on Wayland (S8 §6). See §2.1. |
+| G14 | **A fork of Gio (Dan, 2026-11-30).** moseygui uses a fork of Gio, pinned by commit. The fork has patches (1) to (15). See §2.1. | Gio lacks these features on Wayland (S8 §6). See §2.1. |
 | G15 | **Links: http and https only in v1 (Dan, 2026-11-30).** Ctrl+click opens a link. The URL shows when the pointer is on it. Other schemes do nothing. | The OSC 8 spec requires only http and https. Ghostty had an advisory (GHSA-cw69-wm67-5pv8) for links that opened local files and custom schemes. More schemes can come later, as other terminals allow them. |
 | G17 | **Kitty keys are always on in the server; each client adapts (Dan, 2026-12-01).** The server's emulator answers the kitty query and sends the program's flags to every client in `Modes.KittyKeyboard`. Thus every program sees a terminal that supports kitty keys. (1) moseygui encodes kitty codes itself. (2) The terminal client in a local terminal with kitty support sends the program's flags to that terminal and forwards its codes. (3) The terminal client in a local terminal without it (GNOME Console, VTE) decodes the legacy bytes into key events and encodes them again with `internal/gui/keys`. The decoder has a fuzz target. (1) is done (2026-12-01). (2) and (3) are done (2026-12-02, 07ea339, 212ac47): the start query asks `CSI ? u` before DA1; with support, the renderer pushes a level of flags and pops it at the end; without it, `internal/termkeys` translates. | A program decides at its start if it can use kitty keys, and keeps that decision. A capability in the client line (`screen.md` §11 item 8) cannot follow clients that attach later, and it needs a protocol field. Translation cannot add what the legacy bytes lose (Shift+Enter is `\r`, Esc+x is Alt+x, no key releases). It does give the program the codes that it asked for. The client does it, not the server: the client sees how the bytes arrive, so it can tell Esc then x from Alt+x, and it knows its local terminal. |
 | G16 | **The window queues keys and never drops one.** | Input flow control (`ssp.md` §10.1) stops the client's reads while 64 KiB of input waits on the server. Under a terminal, the keys wait in the pty, and other terminals queue them too. The S8 spike dropped them, which is a fault. |
@@ -116,7 +116,6 @@ test. All four are done on 2026-12-01, and moseygui uses all four
   - Without it, the harness's tiling step failed in some runs
     (`terminal.md` §13).
   - 2ef8c15d, with a fork test. moseygui pins 2ef8c15d (01199fa).
-  - On 2026-12-01, moseygui uses (2), but does not use (3) or (4) yet.
 - **(12) The scroll source (2026-12-02).** The scroll source, the
   wheel's notch count and the scroll stop, for scrolling as in GNOME
   Console (`terminal.md` §2.3).
@@ -147,6 +146,14 @@ test. All four are done on 2026-12-01, and moseygui uses all four
   - Other platforms ignore it.
   - 0aaf5d2f, with a fork test against a fake compositor. moseygui
     pins it (`terminal.md` §1.6).
+- **(15) A lost Invalidate (2026-12-28).** Gio dropped an Invalidate
+  that came while the window was awake, after its frame read the old
+  state. So no frame showed the change.
+  - The fix records such an Invalidate and wakes the window once more
+    before it waits.
+  - 93453415, on the fork's `fix-lost-invalidate` branch, one commit
+    after the `mosey` branch. moseygui pins it (a64c3d6).
+  - **Open:** the `mosey` branch moves to it when Dan takes it.
 
 ### 2.2 G20: the UI framework
 
@@ -454,6 +461,9 @@ no terminal (G20 item 2). mosey bootstraps it over SSH as usual (D7).
 
 - Hand-up happens only when the client's session to A forwards the
   agent. So A gets no power that `ssh -A` does not give it already.
+- A session on this machine hands up with no forwarded agent, because
+  its shell already holds the user's own agent and keys
+  [D: Dan, 2026-12-28] (`jump.md` §14.1 step 4).
 - For the login to B, the client sends its agent a bind for A
   (forwarding), then one for B, as `ssh -A` does.
 - The agent, such as quoin-signer, decides with its own rules.
@@ -461,7 +471,8 @@ no terminal (G20 item 2). mosey bootstraps it over SSH as usual (D7).
   grant in mosey.
 
 **(6) The request** goes on the session's socket (G20 item 5). So
-hand-up builds the socket first. Any origin can send the request.
+hand-up builds the socket first. Only the origin kinds user and root
+can hand up. Any other kind nests (`jump.md` §13, §14.1 step 4).
 
 **(7) Fallback (amended 2026-12-10).** When hand-up does not happen,
 `mosey B` nests, as today. For example, no client is attached, or the
