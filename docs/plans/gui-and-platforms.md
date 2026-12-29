@@ -775,18 +775,12 @@ The client comes in two stages (G13):
   `mosey.exe` is the console program, and `moseygui.exe` is a separate
   GUI program, so neither has to choose.
 
-### 6.2 The server: spike S12, last
+### 6.2 The server
 
-- ConPTY works without cgo, through `kernel32.dll`. Tailscale has a Go
-  package for it. `os/exec` cannot attach a ConPTY (Go issue 62708).
-- Open questions:
-  - How the server outlives the SSH session. Windows OpenSSH puts the
-    session in a job object.
-  - The sandbox: AppContainer, a restricted token, or low integrity.
-  - The firewall prompt when the server opens a UDP port.
-  - How ConPTY differs from a real pty.
-- No roaming terminal has a native Windows server. Mosh has no native
-  Windows build, and Eternal Terminal works only under WSL.
+Spikes S15, S16 and S17 answered the open questions. Dan's decisions
+are in `PLAN.md` (D7, D8, D9, D10, D14, D22 and D25, as amended
+2026-12-26). The build plan is `docs/plans/windows-server.md`: a
+server for local sessions first, under the inbox ConPTY.
 
 ## 7. Order of work
 
