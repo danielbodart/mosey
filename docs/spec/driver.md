@@ -198,13 +198,21 @@ What each act does:
 - `press`: presses a component, as a click or Space does. With no
   `surface` in the main window, `id` can name a window button:
   `minimize`, `maximize` or `close`. `FIELD.eye` names a field's eye.
-  A press on a `CheckBox` toggles it. A `Slider`, a `ChoicePicker` and
+  A press on a `CheckBox` toggles it. A press on a closed `Modal` opens
+  it, as a click on its trigger does, and on an open one closes it, as
+  its close button does. A press on a `Button` in a `Modal`'s trigger
+  sends its action and opens the `Modal`. While a `Modal` is open, a
+  press or a `focus` on a component under its scrim is refused: no
+  user's press reaches it. A `Slider`, a `ChoicePicker` and
   a `Tabs` take no press: a click or the keys move or choose them.
 - `click`: a press and a release at X, Y, on what the last frame drew
   there. On a `Slider`'s track it moves the thumb to X. On an option of
   a `ChoicePicker` it chooses the option. On a picker's filter field it
   puts the selection in the filter. On a title of a `Tabs` it makes
-  its tab active. In the terminal it is also a move first, as a pointer gives.
+  its tab active. On a `Modal`'s trigger it opens the `Modal`, after
+  what the click does on the trigger's own component. On an open
+  `Modal`'s scrim or close button it closes the `Modal`; under the
+  scrim it reaches nothing else. In the terminal it is also a move first, as a pointer gives.
 - `scroll`: in a list, it scrolls one row for each notch. On a
   `ChoicePicker` whose options scroll, it scrolls them one option for
   each notch. In the
@@ -296,6 +304,11 @@ A component has:
 - `tabs`: a `Tabs`'s tabs, each with `title`, `active` and its `rect`
   when it showed. Its `children` are the child of each tab, in the
   same order; only the active one's has rects.
+- `open`: a `Modal`'s state, `true` or `false`. Its `rect` is its
+  trigger's, and its `children` are its trigger and then its content,
+  which has rects only while it is open. `dialog` and `close` are where
+  the last frame drew the open dialog and its close button. A closed
+  `Modal` has neither.
 - `text`: a Text's or a Button's text, or a field's, a `CheckBox`'s, a
   `Slider`'s or a `ChoicePicker`'s label. A Text's is
   its plain text, without the marks of its Markdown (ui.md §7).
@@ -319,7 +332,11 @@ list box, and each of its `choices` is a radio button, or a check box
 when the user can choose many, whose action is a click at its centre.
 A `Tabs` is a page tab list, and each of its `tabs` is a page tab,
 selected when it is active, that holds its tab's content; its action
-is a click at the title's centre. The AT-SPI bridge builds its objects from this tree (`accessibility.md`).
+is a click at the title's centre. A `Modal` is a panel that holds its
+trigger, with an action that opens it while it is closed. While it is
+open, a modal dialog follows the trigger, with a push button "Close"
+first, whose action is a press on the `Modal`, then the content. A
+closed `Modal`'s content is not there. The AT-SPI bridge builds its objects from this tree (`accessibility.md`).
 
 ## 6. Obscured values
 

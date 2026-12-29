@@ -87,6 +87,14 @@ func FuzzBuild(f *testing.F) {
 		`{"id":"t1","component":"Text","text":"first"},{"id":"b","component":"Button","child":"bt","action":{"event":{"name":"go"}}},{"id":"bt","component":"Text","text":"Go"},`+
 		`{"id":"l","component":"List","children":["c"]},{"id":"c","component":"Tabs","tabs":[{"title":"X","child":"x"}]},{"id":"x","component":"CheckBox","label":"x","value":true}`,
 		`{"t":"Two"}`)))
+	// Modals: a Button trigger, a Text trigger, a Modal in another's
+	// content, and a Modal in a List's row (stage 3 step 10).
+	f.Add([]byte(createLine(`{"id":"root","component":"Column","children":["m","l"]},`+
+		`{"id":"m","component":"Modal","trigger":"b","content":"c"},{"id":"b","component":"Button","child":"bt","action":{"event":{"name":"open"}}},{"id":"bt","component":"Text","text":"Open"},`+
+		`{"id":"c","component":"Column","children":["f","n"]},{"id":"f","component":"TextField","label":"Name","value":{"@path":"/n"}},`+
+		`{"id":"n","component":"Modal","trigger":"nt","content":"nc"},{"id":"nt","component":"Text","text":"More"},{"id":"nc","component":"CheckBox","label":"x","value":true},`+
+		`{"id":"l","component":"List","children":["lm"]},{"id":"lm","component":"Modal","trigger":"lt","content":"lc"},{"id":"lt","component":"Text","text":"row"},{"id":"lc","component":"Text","text":"in"}`,
+		`{"n":"a"}`)))
 	f.Fuzz(func(t *testing.T, in []byte) {
 		for _, scope := range []a2ui.Scope{a2ui.Remote, a2ui.Local} {
 			s := surfaceFrom(in, scope)
@@ -138,6 +146,9 @@ func FuzzBuild(f *testing.F) {
 				if x.Type == "ChoicePicker" {
 					checkChoices(t, x)
 				}
+				if x.Type == "Modal" && len(x.Children) > 2 {
+					t.Fatalf("a Modal with %d children", len(x.Children))
+				}
 				if x.Type == "Tabs" && len(x.Titles) != len(x.Children) || x.Type != "Tabs" && x.Titles != nil || len(x.Titles) > a2ui.MaxTabs {
 					t.Fatalf("a %s with %d titles and %d children", x.Type, len(x.Titles), len(x.Children))
 				}
@@ -163,6 +174,7 @@ func FuzzBuild(f *testing.F) {
 			checkStops(t, root, AllShown{})
 			checkStops(t, root, filtered("e"))
 			checkStops(t, root, lastTab{})
+			checkStops(t, root, closedModals{})
 			for _, k := range s.Keys {
 				a := KeyAction(s, k.Action)
 				if a.Seq != s.Seq || a.Name != k.Action.Name || a.Source != KeySource || a.Context.Kind != a2ui.Object {
@@ -211,7 +223,27 @@ var stopKeys = []string{"Tab", "Shift+Tab", "Enter", "Space", "ArrowUp", "ArrowD
 var inputKinds = map[string]bool{"TextField": true, "CheckBox": true, "Slider": true, "ChoicePicker": true}
 
 // stopKinds are the kinds of node that a stop is on (ui.md §12).
-var stopKinds = map[string]bool{"Button": true, "TextField": true, "CheckBox": true, "Slider": true, "ChoicePicker": true, "Tabs": true}
+var stopKinds = map[string]bool{"Button": true, "TextField": true, "CheckBox": true, "Slider": true, "ChoicePicker": true, "Tabs": true, "Modal": true}
+
+// closedModals is the renderer's state in which every Modal is closed,
+// and every other child shows.
+type closedModals struct{}
+
+func (closedModals) Shows(n *Node, i int) bool { return n.Type != "Modal" || i == 0 }
+
+// under is each node of the tree from n.
+func under(n *Node) map[*Node]bool {
+	in := map[*Node]bool{}
+	var walk func(*Node)
+	walk = func(x *Node) {
+		in[x] = true
+		for _, c := range x.Children {
+			walk(c)
+		}
+	}
+	walk(n)
+	return in
+}
 
 // lastTab is the renderer's state in which each Tabs shows its last tab.
 type lastTab struct{}
@@ -240,15 +272,38 @@ func checkStops(t *testing.T, root *Node, ui UIState) {
 		walk(root, true)
 	}
 	parts := Parts(root, ui)
+	// While a Modal is open, its close button is the first part, and
+	// every part is the Modal's and in its content: Tab stays inside it.
+	m := OpenModal(root, ui)
+	var inModal map[*Node]bool
+	if m != nil {
+		if !IsOpen(m, ui) || len(parts) == 0 || parts[0].Rows[0].Node != m {
+			t.Fatalf("the open %s %q does not start the parts %+v", m.Type, m.ID, parts)
+		}
+		inModal = under(m.Children[1])
+	}
+	opens := map[*Node]bool{}
 	inParts := map[*Node]bool{}
 	keys := map[uint64]bool{}
 	for _, p := range parts {
-		if len(p.Rows) == 0 || p.List == nil && len(p.Rows) != 1 || p.List != nil && !inTree[p.List] {
+		if len(p.Rows) == 0 || p.List == nil && len(p.Rows) != 1 || p.List != nil && !inTree[p.List] || p.Modal != m {
 			t.Fatalf("part %+v", p)
 		}
 		for _, r := range p.Rows {
 			if r.Node == nil || !stopKinds[r.Node.Type] || p.List != nil && r.Node.Type == "TextField" || !inTree[r.Node] || !shown[r.Node] || inParts[r.Node] {
 				t.Fatalf("row %+v", r)
+			}
+			if m != nil && r.Node != m && !inModal[r.Node] {
+				t.Fatalf("the row %q is outside the open Modal %q", r.Node.ID, m.ID)
+			}
+			if r.Opens != nil && (r.Opens.Type != "Modal" || len(r.Opens.Children) == 0 || r.Node != r.Opens && !under(r.Opens.Children[0])[r.Node]) {
+				t.Fatalf("the row %q opens the %s %q", r.Node.ID, r.Opens.Type, r.Opens.ID)
+			}
+			if r.Node.Type == "Modal" && r.Node != m && r.Opens != r.Node {
+				t.Fatalf("the Modal %q is a row that neither opens nor closes it", r.Node.ID)
+			}
+			if r.Opens != nil {
+				opens[r.Opens] = true
 			}
 			if p.List != nil && (r.Child < 0 || r.Child >= len(p.List.Children)) {
 				t.Fatalf("row %+v of a List of %d children", r, len(p.List.Children))
@@ -294,6 +349,12 @@ func checkStops(t *testing.T, root *Node, ui UIState) {
 					if pi, ri, ok := Find(parts, st.Sel); !ok || !parts[pi].Rows[ri].Node.Filterable {
 						t.Fatalf("%q puts the selection in the filter of a node that has none", k)
 					}
+				}
+				if st.Open != nil && !opens[st.Open] || st.Close != nil && st.Close != m {
+					t.Fatalf("%q opens %v and closes %v, with %v open", k, st.Open, st.Close, m)
+				}
+				if k == "Escape" && m != nil && st.Close != m {
+					t.Fatalf("Escape does not close the open Modal %q", m.ID)
 				}
 				if st.Tab != nil && (!inParts[st.Tab] || st.Tab.Type != "Tabs" || st.TabTo < 0 || st.TabTo >= len(st.Tab.Children) || st.Sel.Key != st.Tab.Key) {
 					t.Fatalf("%q makes the tab %d of a %s active", k, st.TabTo, st.Tab.Type)

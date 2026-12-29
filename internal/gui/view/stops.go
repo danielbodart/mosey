@@ -17,6 +17,10 @@ type Part struct {
 	// for a stop outside a List. Each row also says which child of the
 	// List holds it, for the scroll (Row.Child).
 	Rows []Row
+	// Modal is the open Modal that holds the part, or nil. While a Modal
+	// is open, Parts gives only its stops, and every part has it: Tab
+	// stays inside it (§4.1 of plans/base-catalog-and-themes.md).
+	Modal *Node
 }
 
 // Row is one node that the selection can be on: a Button, a TextField,
@@ -34,6 +38,12 @@ type Row struct {
 	// Active is, for a Tabs, its active tab: the first of its children
 	// that shows (UIState.Shows), or -1.
 	Active int
+	// Opens is the Modal that a press of the row opens, or nil: the
+	// innermost Modal whose trigger holds the node, or the node itself
+	// when it is a Modal whose trigger holds no stop [A2UI's guide, Modal:
+	// "The modal logic intercepts interactions (taps/clicks) on the
+	// trigger"].
+	Opens *Node
 }
 
 // UIState is the renderer's own state of a surface that changes which of
@@ -43,13 +53,16 @@ type Row struct {
 type UIState interface {
 	// Shows says whether the child i of n shows, or for a ChoicePicker
 	// whether its option i shows (FilterShows with its filter). Of a
-	// Tabs, only the child of its active tab shows.
+	// Tabs, only the child of its active tab shows. Of a Modal, the
+	// trigger (child 0) always shows, and the content (child 1) only
+	// while the Modal is open.
 	Shows(n *Node, i int) bool
 }
 
 // AllShown is the UIState of a surface whose nodes all show. In a Tabs,
 // the first child that shows is the active tab, so AllShown makes the
-// first tab active.
+// first tab active; every Modal is open, so the first one holds the
+// stops (OpenModal).
 type AllShown struct{}
 
 // Shows is always true.
@@ -59,29 +72,103 @@ func (AllShown) Shows(*Node, int) bool { return true }
 // (depth first, as the renderer draws), in the renderer's state ui. A
 // List with no Button is no stop. A Button inside a Button's label is no
 // stop: the outer Button takes the press, as it takes the pointer's.
+//
+// While a Modal is open (OpenModal), its stops are the only ones: its
+// close button first, then the stops of its content, each part with the
+// Modal. So Tab stays inside it, and nothing under its scrim takes a key
+// (§4.1 of plans/base-catalog-and-themes.md) [A2UI's renderers: the
+// dialog "keeps focus inside the modal", and its close button comes
+// first].
 func Parts(root *Node, ui UIState) []Part {
+	if root == nil {
+		return nil
+	}
+	m := OpenModal(root, ui)
+	if m == nil {
+		return stops(root, ui)
+	}
+	parts := append([]Part{{Rows: []Row{{Node: m, Active: -1}}}}, stops(m.Children[1], ui)...)
+	for i := range parts {
+		parts[i].Modal = m
+	}
+	return parts
+}
+
+// IsOpen says whether the Modal n is open in ui: it has its content, and
+// the content shows.
+func IsOpen(n *Node, ui UIState) bool {
+	return n.Type == "Modal" && len(n.Children) == 2 && ui.Shows(n, 1)
+}
+
+// OpenModal is the open Modal that holds the keys in the tree from root,
+// in ui, or nil: the first open one in drawing order, or, inside its
+// content, the first open one there, and so on down. The renderer opens
+// a Modal only from a trigger that the keys or the pointer reach, so
+// there is one open Modal at each level.
+func OpenModal(root *Node, ui UIState) *Node {
+	var found *Node
+	var walk func(n *Node) bool
+	walk = func(n *Node) bool {
+		if IsOpen(n, ui) {
+			found = n
+			walk(n.Children[1])
+			return true
+		}
+		for i, c := range n.Children {
+			if (n.Type != "Modal" || i == 0) && ui.Shows(n, i) && walk(c) {
+				return true
+			}
+		}
+		return false
+	}
+	if root != nil {
+		walk(root)
+	}
+	return found
+}
+
+// stops are the parts of the tree from root, in ui, with no Modal open
+// in it.
+func stops(root *Node, ui UIState) []Part {
 	var parts []Part
-	var walk func(n *Node)
-	walk = func(n *Node) {
+	// opens is the innermost Modal whose trigger holds n, or nil.
+	var walk func(n, opens *Node)
+	walk = func(n, opens *Node) {
 		switch n.Type {
 		case "Tabs":
 			// The strip of a Tabs is a stop, before the content of its
 			// active tab, which gives its own stops (§4.2 of
 			// plans/base-catalog-and-themes.md).
-			parts = append(parts, Part{Rows: []Row{row(n, 0, ui)}})
+			parts = append(parts, Part{Rows: []Row{row(n, 0, ui, opens)}})
 		case "Button", "TextField", "CheckBox", "Slider", "ChoicePicker":
 			// A TextField is a stop of its own, as a Button outside a
 			// List: the keys type into it when it is selected (ui.md
 			// §12) [D: Claude]. A CheckBox, a Slider and a
 			// ChoicePicker are stops (§4.2 of
 			// plans/base-catalog-and-themes.md).
-			parts = append(parts, Part{Rows: []Row{row(n, 0, ui)}})
+			parts = append(parts, Part{Rows: []Row{row(n, 0, ui, opens)}})
+			return
+		case "Modal":
+			// A closed Modal gives the stops of its trigger, which open
+			// it. A trigger with no stop, such as a Text, makes the
+			// Modal itself a stop, so that the keys can open it too [D:
+			// Claude, 2026-12-29: A2UI lets any component be the
+			// trigger]. Its content gives no stop here: while it is
+			// open, Parts gives only the content's.
+			if len(n.Children) == 0 {
+				return
+			}
+			before := len(parts)
+			walk(n.Children[0], n)
+			if len(parts) == before {
+				parts = append(parts, Part{Rows: []Row{row(n, 0, ui, n)}})
+			}
 			return
 		case "List":
 			p := Part{List: n}
 			for i, c := range n.Children {
 				if ui.Shows(n, i) {
-					buttons(c, ui, func(b *Node) { p.Rows = append(p.Rows, row(b, i, ui)) })
+					buttons(c, ui, opens, func(b, o *Node) { p.Rows = append(p.Rows, row(b, i, ui, o)) })
 				}
 			}
 			if len(p.Rows) > 0 {
@@ -91,20 +178,19 @@ func Parts(root *Node, ui UIState) []Part {
 		}
 		for i, c := range n.Children {
 			if ui.Shows(n, i) {
-				walk(c)
+				walk(c, opens)
 			}
 		}
 	}
-	if root != nil {
-		walk(root)
-	}
+	walk(root, nil)
 	return parts
 }
 
 // row is the row of the stop n, in the List's child i, with the options
-// that show in ui when n is a ChoicePicker.
-func row(n *Node, i int, ui UIState) Row {
-	r := Row{Node: n, Child: i, Active: -1}
+// that show in ui when n is a ChoicePicker, and the Modal that a press of
+// it opens.
+func row(n *Node, i int, ui UIState, opens *Node) Row {
+	r := Row{Node: n, Child: i, Active: -1, Opens: opens}
 	if n.Type == "Tabs" {
 		for j := range n.Children {
 			if ui.Shows(n, j) {
@@ -129,18 +215,32 @@ func row(n *Node, i int, ui UIState) Row {
 // simpler than a list in a row]. A CheckBox, a Slider or a ChoicePicker
 // in a List is a row of it, so that a list of them moves with ArrowUp
 // and ArrowDown, as a checklist does [D: Claude, 2026-12-28].
-func buttons(n *Node, ui UIState, f func(*Node)) {
-	if n.Type == "Button" || n.Type == "CheckBox" || n.Type == "Slider" || n.Type == "ChoicePicker" {
-		f(n)
+//
+// f gets each stop with opens, the innermost Modal whose trigger holds
+// it. A closed Modal in a List's row gives the rows of its trigger, or is
+// a row itself when its trigger has none, as in Parts.
+func buttons(n *Node, ui UIState, opens *Node, f func(b, opens *Node)) {
+	switch n.Type {
+	case "Button", "CheckBox", "Slider", "ChoicePicker":
+		f(n, opens)
 		return
-	}
-	if n.Type == "Tabs" {
+	case "Tabs":
 		// The strip is a row, and the rows of its active tab follow it.
-		f(n)
+		f(n, opens)
+	case "Modal":
+		if len(n.Children) == 0 {
+			return
+		}
+		some := false
+		buttons(n.Children[0], ui, n, func(b, o *Node) { some = true; f(b, o) })
+		if !some {
+			f(n, n)
+		}
+		return
 	}
 	for i, c := range n.Children {
 		if ui.Shows(n, i) {
-			buttons(c, ui, f)
+			buttons(c, ui, opens, f)
 		}
 	}
 }
@@ -214,6 +314,26 @@ func Initial(parts []Part) Selection {
 	return Selection{}
 }
 
+// Closed is the selection of a surface with the stops parts after its
+// Modal n closes, when its selection was prev before n opened: prev when
+// it is a stop of n's trigger, else the first stop of n's trigger, else
+// Initial. So the selection goes back to what opened the Modal [WAI-ARIA
+// APG, Dialog (Modal) pattern: "When a dialog closes, focus returns ...
+// to the element that invoked the dialog"].
+func Closed(parts []Part, n *Node, prev Selection) Selection {
+	if pi, ri, ok := Find(parts, prev); ok && parts[pi].Rows[ri].Opens == n {
+		return prev
+	}
+	for _, p := range parts {
+		for _, r := range p.Rows {
+			if r.Opens == n {
+				return On(r.Node)
+			}
+		}
+	}
+	return Initial(parts)
+}
+
 // Step is what a key does to the selection (Select).
 type Step struct {
 	// Taken says that the selection takes the key, so it goes no
@@ -236,6 +356,13 @@ type Step struct {
 	// TabTo is always the index of one of its children.
 	Tab   *Node
 	TabTo int
+	// Open is the Modal that the key opens, or nil: a press of a stop in
+	// its trigger, which also presses the stop, as A2UI's renderers open
+	// on a tap that the trigger's own Button also takes, or a press of
+	// the Modal itself when its trigger has no stop. Close is the open
+	// Modal that the key closes, or nil: Escape anywhere in it, or a press
+	// of its close button.
+	Open, Close *Node
 }
 
 // Select is what the key k, a wire name of the key grammar, does to the
@@ -269,6 +396,13 @@ type Step struct {
 func Select(parts []Part, sel Selection, k string, page int) Step {
 	if len(parts) == 0 {
 		return Step{Sel: sel}
+	}
+	if m := parts[0].Modal; m != nil && k == "Escape" {
+		// Escape closes the open Modal from any of its stops, also with
+		// none selected (§4.1 of plans/base-catalog-and-themes.md)
+		// [WAI-ARIA APG, Dialog (Modal) pattern: "Escape: Closes the
+		// dialog"].
+		return Step{Taken: true, Sel: sel, Close: m}
 	}
 	at := stopAt{parts: parts, page: max(page, 1), sel: sel}
 	var ok bool
@@ -327,10 +461,24 @@ func (s stopAt) in(r int) Step {
 }
 
 // press is the step that presses the selected node, and keeps the
-// selection.
+// selection. In a Modal's trigger, it opens the Modal too.
 func (s stopAt) press() Step {
-	n := s.parts[s.part].Rows[s.row].Node
-	return Step{Taken: true, Sel: Selection{Key: n.Key, Set: true}, Press: n}
+	r := s.parts[s.part].Rows[s.row]
+	return Step{Taken: true, Sel: Selection{Key: r.Node.Key, Set: true}, Press: r.Node, Open: r.Opens}
+}
+
+// modal is the step of a press on a selected Modal: its close button
+// closes it, and a Modal that is its own trigger opens.
+func (s stopAt) modal() Step {
+	p := s.parts[s.part]
+	n := p.Rows[s.row].Node
+	st := Step{Taken: true, Sel: Selection{Key: n.Key, Set: true}}
+	if p.Modal == n {
+		st.Close = n
+	} else {
+		st.Open = p.Rows[s.row].Opens
+	}
+	return st
 }
 
 // slide is the step that moves the selected Slider k key steps.
@@ -469,6 +617,13 @@ var keyTable = map[string]map[string]func(stopAt) Step{
 		"ArrowRight": func(s stopAt) Step { return s.tab(1, false) },
 		"Home":       func(s stopAt) Step { return s.tab(0, true) },
 		"End":        func(s stopAt) Step { return s.tab(len(s.parts[s.part].Rows[s.row].Node.Children)-1, true) },
+	},
+	// A Modal is a stop as its close button while it is open, and as its
+	// own trigger when the trigger has no stop. Enter and Space press it,
+	// as a Button.
+	"Modal": {
+		"Enter": stopAt.modal,
+		"Space": stopAt.modal,
 	},
 	"List": {
 		"ArrowUp":   func(s stopAt) Step { return s.in(s.row - 1) },

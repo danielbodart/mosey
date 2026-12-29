@@ -334,6 +334,21 @@ var Catalog = []ComponentDef{
 		{Name: "tabs", Index: 1, Kind: KTabs, Critical: true,
 			Doc: "The tabs, 1 to 32: each a title and the id of its child component."},
 		{Name: "weight", Index: 2, Kind: KNumber, Doc: docWeight}}},
+	// Modal is A2UI's basic catalog's [A2UI catalogs/basic/v1/catalog.json],
+	// with the code of §3.1 of docs/plans/base-catalog-and-themes.md. A2UI
+	// makes trigger and content required, so both are critical; each is a
+	// child of the Modal in the strict tree (childIDs). Whether it is open
+	// is the renderer's own state, as in A2UI's renderers (an "isOpen"
+	// state, false at the start): it goes to no one. It draws inside its
+	// own surface's panel, within its frame (B6).
+	{Name: "Modal", Code: 13, Doc: "A dialog: only its trigger shows, and an interaction with the trigger opens the dialog over the surface, " +
+		"with the content in it. Esc, the close button or a click outside the dialog closes it. " +
+		"Whether it is open is the renderer's own state.", Props: []PropDef{
+		{Name: "trigger", Index: 1, Kind: KChild, Critical: true,
+			Doc: "The id of the component that opens the dialog when the user interacts with it, such as a Button."},
+		{Name: "content", Index: 2, Kind: KChild, Critical: true,
+			Doc: "The id of the component that shows in the dialog."},
+		{Name: "weight", Index: 3, Kind: KNumber, Doc: docWeight}}},
 	{Name: "Divider", Code: 14, Doc: "A line that divides components.", Props: []PropDef{
 		{Name: "axis", Index: 1, Kind: KEnum, Enum: []string{"horizontal", "vertical"}, Doc: "The direction of the line."},
 		{Name: "weight", Index: 2, Kind: KNumber, Doc: docWeight}}},

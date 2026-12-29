@@ -1493,6 +1493,7 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
 | 10 | `Icon` | **name** (a name, `{"svgPath": ...}` or a binding), weight | remote programs |
 | 11 | `Card` | **child**, weight | remote programs |
 | 12 | `Tabs` | **tabs** (each a title and a child's id, 1 to `MaxTabs`), weight | remote programs |
+| 13 | `Modal` | **trigger** (a child's id), **content** (a child's id), weight | remote programs |
 | 14 | `Divider` | axis (`horizontal`, `vertical`), weight | remote programs |
 | 15 | `CheckBox` | **label**, **value**, `@checks`, weight | remote programs |
 | 16 | `ChoicePicker` | **options** (each a label and a string value, at most `MaxOptions`), **value** (a list of strings), label, variant (`mutuallyExclusive`, `multipleSelection`), displayStyle (`checkbox`, `chips`), filterable (a literal boolean), `@checks`, weight | remote programs |
@@ -1578,6 +1579,40 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
   - A click on a title makes its tab active, and keeps the focus where
     it was, as on a `Button`. The strip is a stop; its keys are in §12.
   - The strip wraps at its width, so that each title shows.
+- **A `Modal`** is a dialog: a trigger and a content [A2UI basic
+  catalog, `Modal`]. A2UI makes `trigger` and `content` required, so
+  both are critical here. Each is a child of the `Modal` in the strict
+  tree (§5.3).
+  - Only the trigger draws where the `Modal` is [A2UI's guide: "the
+    user only sees the `trigger` child component"]. Whether the `Modal`
+    is open is the renderer's own state, by the node's key: it goes to
+    no one, and the `Modal` is closed at the start [A2UI's renderers:
+    an `isOpen` state, false at the start].
+  - A click anywhere on the trigger opens it. A press of a stop in the
+    trigger opens it too, after the stop's own press: a `Button` in the
+    trigger still sends its action [A2UI's guide: "The modal logic
+    intercepts interactions (taps/clicks) on the `trigger`"; its Lit,
+    Flutter and SwiftUI renderers let the trigger's own `Button` take
+    the tap too]. A trigger with no stop makes the `Modal` itself a
+    stop (§12). An open `Modal` gives its surface the focus, because
+    the click or the key is the user's act.
+  - The dialog draws inside its own surface's panel, below the frame,
+    over a scrim that covers the panel below the frame and nothing
+    else. So the frame stays readable, and no surface can cover or fake
+    another surface's frame (B6 in
+    `docs/plans/base-catalog-and-themes.md`, §13). A child surface with
+    a frame of its own can come later (B6, open).
+  - The dialog has a close button at its top right, then the content
+    [A2UI's guide: "You must provide a mechanism to close the modal";
+    each of A2UI's renderers has a close button]. Escape, the close
+    button and a click on the scrim close it [A2UI's Lit renderer]. A
+    click on the dialog off its controls does nothing. While it is
+    open, the content's stops are the surface's only stops (§12), and
+    no press reaches what is under the scrim, also not the driver's.
+  - A content too high for the panel is cut to the dialog, as a
+    surface too high for its place is (§11).
+  - A `Modal` in an open `Modal`'s content opens over it. The key log
+    says each change: `surface modal id= source= open=`.
 - **A `CheckBox`** is a box that the user checks or clears, with its
   label [A2UI basic catalog, `CheckBox`]. A2UI makes `label` and `value`
   required, so they are critical here. `value` is a boolean, a binding or
@@ -2150,6 +2185,7 @@ variant `primary` uses the button's primary tokens. The map:
 | `Divider` | a line of `divider.thickness` in `color.outline-variant`, as long as its place; `spacing.pad` round it |
 | `CheckBox` | `control.checkbox.shape` `box`: a square of `control.checkbox.size` with the corner `radius.checkbox`; checked, a fill of `color.primary` with the icon `check` of `icon.set` in `color.on-primary`; clear, an edge of `control.checkbox.edge` in `color.on-surface-variant` and no fill. `switch`: a track of `control.switch.width` by `control.switch.height` with round ends and a round thumb `control.switch.inset` inside it; checked, `color.primary` with the thumb `color.on-primary` at the end; clear, `color.secondary-container` in an edge of `border.edge` in `color.outline`, with the thumb `color.on-surface-variant` at the start. The label is a `Text` `body`, `control.checkbox.gap` after the control. Selected, a ring of `border.focus` in `color.focus` round the control. `spacing.pad` round it |
 | `ChoicePicker` | the width of its place; the label a `Text` `body`; `choice.gap` between its parts and between its options. The filter field as a `TextField`, with the icon `search`. `choice.list.shape` `marks`: each option a mark and its label as a `CheckBox`'s; for `multipleSelection` the `CheckBox`'s box, whatever `control.checkbox.shape` is; for `mutuallyExclusive` a circle of `control.checkbox.size` with an edge of `control.checkbox.edge`, in `color.primary` with a dot of `choice.radio.dot` in `color.primary` when chosen, in `color.on-surface-variant` when not. `choice.chips.shape` `outlined`: each option a chip of `choice.chip.height` with `choice.chip.padding` at its sides and the corner `radius.choice-chip`; chosen, a fill of `color.secondary-container` with the icon `check` and the text in `color.on-secondary-container`; not chosen, an edge of `border.edge` in `color.outline` and the text in `color.on-surface-variant`. Selected, a ring of `border.focus` in `color.focus` round the option that the keys act on, or round the filter field while the keys type into it. `spacing.pad` round it |
+| `Modal` | its trigger where it is. Open (`modal.shape` `dialog`): a scrim of `color.scrim` over the surface's panel below its frame; on it, in the centre, a dialog of `modal.min-width` to `modal.max-width`, at least `modal.margin` from the panel's edge, with a fill of `modal.fill` over the panel, the corner `radius.modal` and an edge of `border.edge` in `color.outline-variant`; `modal.padding` inside the edge, a close button of `modal.close.size` at the top right with the icon `close` of `icon.size` in `color.on-surface-variant`, a circle of `theme.HoverTint` under the pointer, and the content below it. Selected, a ring of `border.focus` in `color.focus` round the close button, or round the trigger when the `Modal` is its own stop |
 | `Tabs` | the width of its place; a strip of the titles from the left, in rows of `tabs.height` that wrap at the width, each title a `Text` `body` with `tabs.padding` at its sides; `tabs.gap` below it, the active tab's child. `tabs.shape` `underline`: a line of `border.edge` in `color.outline-variant` along the strip's bottom, the active title in `color.primary` over a line of `tabs.indicator` in `color.primary`; `pill`: the active title in `color.on-secondary-container` on a fill of `color.secondary-container` with the corner `radius.tabs`; `segmented`: an edge of `border.edge` in `color.outline` round each row, with the corner `radius.tabs` and a line between two titles, the active one as a pill's. Other titles in `color.on-surface-variant`. Selected, a ring of `border.focus` in `color.focus` inside the active title. `spacing.pad` round the strip |
 | `Slider` | the width of its place; the label a `Text` `body`, with the value as a `Text` `caption` at the end of its line, at least `control.slider.gap` after the label; under it a track of `control.slider.track` with round ends, `color.primary` up to the thumb and `color.secondary-container` after it; a round thumb of `control.slider.thumb` in `color.primary`, whose centre stays half its width inside the ends. Selected, a ring of `border.focus` in `color.focus` round the thumb. `spacing.pad` round it |
 | a surface's panel | `color.surface-container` over `color.surface` |
@@ -2208,7 +2244,10 @@ variant `primary` uses the button's primary tokens. The map:
   (B15). The only `bar.button.shape` is `circle`, the shape that
   moseygui draws. A native look adds its shapes with their drawing.
   `card.shape` is `filled` or `outlined`. `control.checkbox.shape` is
-  `box` or `switch`, and the built-in theme draws a `box`. The
+  `box` or `switch`, and the built-in theme draws a `box`.
+  `modal.shape` is `dialog` only: a native look adds its own, such as
+  the bottom sheet that A2UI's guide gives for a phone, with its
+  drawing, and the scrim stays inside the surface's panel (B6). The
   closed-enum type also names the icon set: `icon.set` is the name of
   a set in the registry of `internal/gui/icons`, and v1 has only
   `material-symbols`. A native look adds its set to both. The
@@ -2923,7 +2962,14 @@ the `description` of `Button.action` and `List.children` in
     Button's label is not a part. A `CheckBox`, a `Slider` or a
     `ChoicePicker` in a `List` is a row of it, so that a list of them
     moves with the arrows [D: Claude, 2026-12-28]. So is the strip of a
-    `Tabs`, and the rows of its active tab follow it.
+    `Tabs`, and the rows of its active tab follow it. A closed `Modal`
+    gives the parts of its trigger, and a `Modal` whose trigger has
+    none is a part itself [D: Claude, 2026-12-29: A2UI lets any
+    component be the trigger, and the keys must reach it]. While a
+    `Modal` is open (`view.OpenModal`), its close button and the parts
+    of its content are the only parts: Tab and Shift+Tab go round
+    inside it [A2UI's renderers keep the focus inside the dialog;
+    WAI-ARIA APG, Dialog (Modal) pattern].
   - **The keys.** ArrowUp and ArrowDown move the selection in a `List`.
     In a horizontal `List`, ArrowLeft and ArrowRight move it.
     Home and End go to its ends. PageUp and PageDown move it by the
@@ -2946,7 +2992,16 @@ the `description` of `Button.action` and `List.children` in
     ArrowRight make the previous or the next tab active, round at the
     ends, and Home and End the first or the last: the focus and the
     active tab move together [WAI-ARIA APG, Tabs pattern, with
-    automatic activation; D: Claude, 2026-12-28]. In a
+    automatic activation; D: Claude, 2026-12-28]. Enter or Space on a
+    stop in a `Modal`'s trigger presses the stop, then opens the
+    `Modal`; on a `Modal` that is its own stop, it opens it. When a
+    `Modal` opens, the selection goes to its close button, the
+    dialog's first stop [A2UI's Lit renderer: the browser's
+    `showModal()` focuses the first control]. Escape closes the open
+    `Modal` from any of its stops, as Enter or Space on its close button
+    does; the selection goes back to the stop of the trigger that
+    opened it (`view.Closed`) [WAI-ARIA APG, Dialog (Modal) pattern].
+    With no `Modal` open, Escape goes on to `mosey_keys`. In a
     `TextField`, Space is a character, and Enter goes on to
     `mosey_keys`. Tab and Shift+Tab go to the first row of the next or
     the previous part, and round again [D: Claude]. A click on a
@@ -2964,14 +3019,15 @@ the `description` of `Button.action` and `List.children` in
     `ToWidget`).
   - **The key tables.** `view.Select` keeps one key table for each
     kind of stop: `Button`, `TextField`, `CheckBox`, `Slider`,
-    `ChoicePicker`, `Tabs` and the rows of a `List`. A `ChoicePicker`'s filter
-    and a `Tabs`'s active tab are the renderer's state that `view.Parts`
-    reads. A key
+    `ChoicePicker`, `Tabs`, `Modal` and the rows of a `List`. A
+    `ChoicePicker`'s filter, a `Tabs`'s active tab and whether a `Modal`
+    is open are the renderer's state that `view.Parts` reads. A key
     goes to the table of the selected node first, then to the `List`'s.
     The real keys and the driver's keys take the same path. `view.Parts`
     takes the renderer's own state of a surface (`view.UIState`), so a
     node that does not show gives no stop: the content of a tab that
-    is not active, or an option that the filter hides.
+    is not active, the content of a closed `Modal`, or an option that
+    the filter hides.
   - **The marks.** While the surface has the focus, a selected row
     takes the tint of `color.focus`, and a row under the pointer or
     pressed takes a lighter tint of its own (`theme.HoverTint`). A
@@ -3292,7 +3348,9 @@ proto's memory for the UI is bounded by these [derived]:
   `CheckBox`, with no change, and the row of `CheckBox`es added; all
   rows measured again on 2026-12-28 after `ChoicePicker`, with no
   change, and its row added; all rows measured again on 2026-12-28
-  after `Tabs`, with no change, and its row added]:
+  after `Tabs`, with no change, and its row added; all rows measured
+  again on 2026-12-29 after `Modal`, with no change: a `Modal` holds two
+  children's ids, as a `Card` holds one, so it adds no row]:
 
   | surface (a create record body of at most `MaxSurface`) | F |
   |---|---|

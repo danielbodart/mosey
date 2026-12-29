@@ -84,14 +84,24 @@ func (w *window) takeStep(d *uiWidgets, seq uint64, st uiview.Step, parts []uivi
 	if st.Tab != nil {
 		d.setTab(seq, st.Tab, st.TabTo)
 	}
-	if st.Press == nil || !first {
+	if !first {
 		return
 	}
-	switch st.Press.Type {
-	case "CheckBox":
-		d.toggle(seq, st.Press)
-	default:
-		w.act(d, seq, st.Press.Action, st.Press.ID, "key")
+	if st.Close != nil {
+		d.closeModal(seq, st.Close)
+	}
+	if st.Press != nil {
+		switch st.Press.Type {
+		case "CheckBox":
+			d.toggle(seq, st.Press)
+		default:
+			w.act(d, seq, st.Press.Action, st.Press.ID, "key")
+		}
+	}
+	// A press in a Modal's trigger opens it after the press's own
+	// action, as a tap that the trigger's Button takes does.
+	if st.Open != nil {
+		d.openModal(seq, st.Open)
 	}
 }
 

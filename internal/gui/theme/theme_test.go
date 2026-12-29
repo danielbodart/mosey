@@ -737,3 +737,25 @@ func TestATabsLookComesFromTheTheme(t *testing.T) {
 		t.Error("tabs.shape takes chips")
 	}
 }
+
+// A Modal's look comes from the theme: the built-in theme draws a dialog
+// over a scrim of black at 32%, and modal.shape takes only the looks
+// that moseygui draws.
+func TestAModalsLookComesFromTheTheme(t *testing.T) {
+	b := Builtin()
+	st := b.Modal()
+	if st.Shape != "dialog" || st.Scrim != (color.NRGBA{A: 0x52}) || st.Fill != b.SurfaceContainerHigh || st.Edge != b.OutlineVariant ||
+		st.Radius != b.WindowRadius || st.Pad != 24 || st.MinWidth != 280 || st.MaxWidth != 560 || st.Close != 40 || st.Glyph != b.IconSize {
+		t.Errorf("the Modal %+v", st)
+	}
+	red, err := parse(t, `{"color":{"scrim":{"$type":"color","$value":"#ff000080"}}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if red.Modal().Scrim != (color.NRGBA{R: 0xff, A: 0x80}) {
+		t.Errorf("the scrim %v", red.Modal().Scrim)
+	}
+	if _, err := parse(t, `{"modal":{"shape":{"$type":"shape","$value":"sheet"}}}`); err == nil {
+		t.Error("modal.shape takes a look that moseygui does not draw")
+	}
+}

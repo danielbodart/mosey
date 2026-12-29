@@ -484,7 +484,6 @@ var roles = map[string]Role{
 	"Image":         RoleImage,
 	"Icon":          RoleIcon,
 	"Tabs":          RolePageTabList,
-	"Modal":         RoleDialog,
 	"Slider":        RoleSlider,
 	"ChoicePicker":  RoleListBox,
 	"DateTimeInput": RoleDateEditor,
@@ -496,7 +495,7 @@ var roles = map[string]Role{
 // (driver.Component's Rect).
 func takesRect(kind string) bool {
 	switch kind {
-	case "Button", "TextField", "Eye", "List", "WindowButton", "CheckBox", "Slider", "ChoicePicker", "Tabs":
+	case "Button", "TextField", "Eye", "List", "WindowButton", "CheckBox", "Slider", "ChoicePicker", "Tabs", "Modal":
 		return true
 	}
 	return false
@@ -545,7 +544,8 @@ func (b *builder) component(parent *node, sc scope, c driver.Component) bool {
 	if show {
 		st = st.With(StateShowing)
 	}
-	if sc.focused && c.Selected {
+	// An open Modal's selection is on its close button (modal).
+	if sc.focused && c.Selected && (c.Open == nil || !*c.Open) {
 		st = b.focus(st)
 	}
 	press := driver.Request{Op: driver.OpPress, Window: sc.window, Surface: sc.surface, HasSurface: sc.hasSurface, Node: c.Node, HasNode: true}
@@ -581,6 +581,14 @@ func (b *builder) component(parent *node, sc scope, c driver.Component) bool {
 	case "Tabs":
 		// A page tab list whose page tabs hold the tabs' content (tabs).
 		st = st.With(StateFocusable)
+		children = false
+	case "Modal":
+		// A panel that holds the trigger, and while it is open the
+		// dialog (modal). Its action opens it, as a click on the
+		// trigger does.
+		if c.Open == nil || !*c.Open {
+			n.act = &action{name: "click", desc: "Open the dialog", req: press}
+		}
 		children = false
 	case "ChoicePicker":
 		// A list box whose options are its children (choices).
@@ -644,6 +652,9 @@ func (b *builder) component(parent *node, sc scope, c driver.Component) bool {
 	}
 	if c.Kind == "Tabs" {
 		return b.tabs(self, sc, key, c)
+	}
+	if c.Kind == "Modal" {
+		return b.modal(self, sc, key, c, press)
 	}
 	if !children {
 		return false
@@ -722,6 +733,57 @@ func (b *builder) tabs(self *node, sc scope, key string, c driver.Component) boo
 			in.showing = sc.showing && t.Active
 			terminal = b.component(tab, in, c.Children[i]) || terminal
 		}
+	}
+	return terminal
+}
+
+// modal adds the trigger of the Modal c under its object, and while it
+// is open a dialog after it: modal, named as the Modal, with its close
+// button first and then the content, as the dialog draws them. The close
+// button's action is a press on the Modal, which closes an open one. A
+// closed Modal's content is not added: no frame draws it. It says
+// whether the trigger or the content holds the terminal.
+func (b *builder) modal(self *node, sc scope, key string, c driver.Component, press driver.Request) bool {
+	terminal := false
+	if len(c.Children) > 0 {
+		terminal = b.component(self, sc, c.Children[0])
+	}
+	if c.Open == nil || !*c.Open {
+		return terminal
+	}
+	dialog := &node{role: RoleDialog, name: self.name, desc: self.desc, layer: LayerWidget}
+	st := States(0).With(StateVisible, StateModal)
+	if c.Enabled {
+		st = st.With(StateEnabled, StateSensitive)
+	}
+	if c.Dialog != nil {
+		dialog.rect, dialog.hasRect = *c.Dialog, true
+		if sc.showing {
+			st = st.With(StateShowing)
+		}
+	}
+	dialog.states = st
+	dk := key + "/dialog"
+	d := b.add(self, dk, dialog)
+	closer := &node{role: RoleButton, name: "Close", layer: LayerWidget,
+		act: &action{name: "click", desc: "Close the dialog", req: press}}
+	cs := States(0).With(StateVisible, StateFocusable)
+	if c.Enabled {
+		cs = cs.With(StateEnabled, StateSensitive)
+	}
+	if c.Close != nil {
+		closer.rect, closer.hasRect = *c.Close, true
+		if sc.showing {
+			cs = cs.With(StateShowing)
+		}
+	}
+	if sc.focused && c.Selected {
+		cs = b.focus(cs)
+	}
+	closer.states = cs
+	b.add(d, dk+"/close", closer)
+	if len(c.Children) > 1 {
+		terminal = b.component(d, sc, c.Children[1]) || terminal
 	}
 	return terminal
 }

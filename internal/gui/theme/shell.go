@@ -180,6 +180,22 @@ func shell(b tokens) {
 	b.px("radius.tabs", 24)
 	b.ref("tabs.gap", Dimension, "spacing.2")
 
+	// A Modal is a dialog in the centre of its surface's panel, over a
+	// scrim of black at 32%, as Material 3's dialog (a scrim at 32%
+	// opacity, 24 dp of padding, 280 to 560 dp wide, a close icon button
+	// of 40 dp). Its fill is the chip's colour over the panel, and its
+	// corner the window's, so that it reads as a window of the Shell; it
+	// stays at least 16 px from the panel's edge [D: Claude, 2026-12-29].
+	b.shape("modal.shape", "dialog")
+	b.rgba("color.scrim", color.NRGBA{A: 0x52})
+	b.ref("modal.fill", Color, "color.surface-container-high")
+	b.ref("radius.modal", Dimension, "radius.window")
+	b.px("modal.padding", 24)
+	b.ref("modal.margin", Dimension, "spacing.4")
+	b.px("modal.min-width", 280)
+	b.px("modal.max-width", 560)
+	b.px("modal.close.size", 40)
+
 	// The title bar (§3.1 of docs/plans/gui-and-platforms.md), as
 	// Console's header bar in dark mode draws it: white text, and the
 	// subtitle dimmer (libadwaita's "dim-label" class, 55% opacity), at

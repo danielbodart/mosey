@@ -137,8 +137,14 @@ type uiWidgets struct {
 	// docs/plans/base-catalog-and-themes.md).
 	tabs      map[nodeKey]int
 	tabClicks map[choiceKey]*widget.Clickable
-	revealed  map[nodeKey]bool
-	eyes      map[nodeKey]*widget.Clickable
+	// modals holds each open Modal, with the selection that its surface
+	// had before it opened, and modalClicks the widget state of each
+	// part of a Modal (modal.go). Whether a Modal is open is the
+	// renderer's own state: it goes to no one (B6).
+	modals      map[nodeKey]uiview.Selection
+	modalClicks map[choiceKey]*widget.Clickable
+	revealed    map[nodeKey]bool
+	eyes        map[nodeKey]*widget.Clickable
 	// tags is each surface's press tag: the surface takes the presses in
 	// all of its area, for the focus (render.go).
 	// tagged marks those this frame drew.
@@ -196,6 +202,8 @@ func newUIWidgets() uiWidgets {
 		choiceScrolls: map[nodeKey]*choiceScroll{},
 		tabs:          map[nodeKey]int{},
 		tabClicks:     map[choiceKey]*widget.Clickable{},
+		modals:        map[nodeKey]uiview.Selection{},
+		modalClicks:   map[choiceKey]*widget.Clickable{},
 		trackWidth:    map[nodeKey]int{},
 		lists:         map[nodeKey]*widget.List{},
 		edits:         map[uint64]*surfaceEdits{},
@@ -368,6 +376,12 @@ func (d *uiWidgets) endFrame(gtx layout.Context, placed []placedAt, window strin
 	for k := range d.tabClicks {
 		if !d.used[k.node] {
 			delete(d.tabClicks, k)
+		}
+	}
+	dropUnused(d.modals, d.used)
+	for k := range d.modalClicks {
+		if !d.used[k.node] {
+			delete(d.modalClicks, k)
 		}
 	}
 	dropUnused(d.lists, d.used)

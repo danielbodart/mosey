@@ -359,8 +359,8 @@ func (d *uiWidgets) choiceClick(k choiceKey) *widget.Clickable {
 }
 
 // shownIn is the renderer's own state of the surface seq for view.Parts:
-// each ChoicePicker shows the options that its filter keeps, and each
-// Tabs its active tab.
+// each ChoicePicker shows the options that its filter keeps, each Tabs
+// its active tab, and each Modal its content only while it is open.
 type shownIn struct {
 	d   *uiWidgets
 	seq uint64
@@ -375,6 +375,8 @@ func (s shownIn) Shows(n *uiview.Node, i int) bool {
 		return uiview.FilterShows(n, i, s.d.filters[nodeKey{s.seq, n.Key}])
 	case "Tabs":
 		return i == s.d.activeTab(s.seq, n)
+	case "Modal":
+		return i == 0 || s.d.modalOpen(s.seq, n)
 	}
 	return true
 }
