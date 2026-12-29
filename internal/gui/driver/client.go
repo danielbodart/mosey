@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -476,16 +477,30 @@ func (c *command) events(r *bufio.Reader, stdout, stderr io.Writer) error {
 }
 
 // writeScreen writes rows to path through a temporary file, so a reader
-// never sees half a screen.
+// never sees half a screen. The temporary file has a name of its own:
+// two readers can keep one screen file, as the harness does for a new
+// window, and with one shared name the rename of one took the file from
+// the other (CI run 52473499732).
 func writeScreen(path string, rows []string) error {
 	var b strings.Builder
 	for _, row := range rows {
 		b.WriteString(row)
 		b.WriteByte('\n')
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(b.String()), 0o600); err != nil {
-		return err
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return fmt.Errorf("writing the screen: %w", err)
 	}
-	return os.Rename(tmp, path)
+	_, err = f.WriteString(b.String())
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), path)
+	}
+	if err != nil {
+		_ = os.Remove(f.Name())
+		return fmt.Errorf("writing the screen: %w", err)
+	}
+	return nil
 }

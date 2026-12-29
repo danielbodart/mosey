@@ -522,7 +522,9 @@ y=$(grep -n "^wrap-$n-0" "$screen" | head -1 | cut -d: -f1 | awk '{ print $1 - 1
 at 0 "$y"
 click 3
 waitfor "the wrapped line's primary selection" counted "primary bytes=${#long}$" 1
-primary "$long" || fail "the triple-click on a wrapped line selected $(wl-paste -p -n | head -c 80)..."
+# moseygui logs the line before the frame sends the selection to sway,
+# so wl-paste can still get the one before it, as for pick above.
+waitfor "the whole wrapped line in the primary selection" primary "$long"
 finish
 
 # The scrollback (§3.2), in a fifth session. A loop prints row-1 to
@@ -1645,7 +1647,11 @@ wtype "echo new-on-b" -k Return
 waitfor "the new window's output on b" line "new-on-b"
 wtype "exit" -k Return
 waitfor "the new window's end on b" gone
-waitfor "keyboard focus on b again" ready
+# The new window's last line is its keys ready=true: it logs no false
+# when it ends, so ready would pass on its line. The first window logs
+# its own true when sway gives it the keyboard again: the count waits
+# for that line, and the keys then go to b's window.
+waitfor "keyboard focus on b again" counted 'keys ready=true' $((readies + 2))
 wtype "exit" -k Return
 waitfor "a shown again" counted 'session shown layer=1$' $((shown + 1))
 waitfor "a shown again, last" ontop 1

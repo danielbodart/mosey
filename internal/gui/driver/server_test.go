@@ -230,3 +230,32 @@ func TestWithNoDriverTheClientSaysSo(t *testing.T) {
 		t.Fatalf("%d %q", status, errOut)
 	}
 }
+
+// The harness follows a second window into the same screen file as the
+// first (scripts/gui-smoke.sh, follow). Each reader writes through a
+// temporary file of its own: with one shared name, one reader's rename
+// took the file from under the other's, and that reader ended (CI run
+// 52473499732).
+func TestTwoReadersOfOneScreenFileBothKeepWriting(t *testing.T) {
+	screen := filepath.Join(t.TempDir(), "screen")
+	errs := make(chan error, 2)
+	for _, row := range []string{"first", "second"} {
+		go func() {
+			for range 2000 {
+				if err := writeScreen(screen, []string{row}); err != nil {
+					errs <- err
+					return
+				}
+			}
+			errs <- nil
+		}()
+	}
+	for range 2 {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if b, err := os.ReadFile(screen); err != nil || (string(b) != "first\n" && string(b) != "second\n") {
+		t.Fatalf("%q %v", b, err)
+	}
+}
