@@ -877,3 +877,24 @@ func TestAFileChoosersLookComesFromTheTheme(t *testing.T) {
 		t.Errorf("the theme file's look is %+v", s)
 	}
 }
+
+// A List's least height comes from the theme: 1 row. A theme file can
+// change it, and a value that is not a whole number from 1 to 16 is
+// refused.
+func TestAListsLeastRowsComeFromTheTheme(t *testing.T) {
+	if n := Builtin().ListMinRows; n != 1 {
+		t.Errorf("the built-in least rows are %v", n)
+	}
+	th, err := parse(t, `{"control":{"list":{"min-rows":{"$type":"number","$value":4}}}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := th.ListMinRows; n != 4 {
+		t.Errorf("the theme file's least rows are %v", n)
+	}
+	for _, v := range []string{"0", "17", "2.5"} {
+		if _, err := parse(t, `{"control":{"list":{"min-rows":{"$type":"number","$value":`+v+`}}}}`); err == nil {
+			t.Errorf("least rows of %s were taken", v)
+		}
+	}
+}

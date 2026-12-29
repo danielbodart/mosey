@@ -87,6 +87,9 @@ type renderer struct {
 	// focus is (revealFocus): the selected node places its focus
 	// (placedFocus, placedNodeFocus, focusPart).
 	measuring bool
+	// leasts is the least length of each List that this frame measured
+	// (leastList).
+	leasts map[nodeKey]int
 }
 
 // face is the font of role in the frame's theme.
@@ -310,13 +313,32 @@ func (r *renderer) flex(gtx layout.Context, seq uint64, axis layout.Axis, justif
 	if align == "stretch" {
 		leastCross = minCross
 	}
+	// least is each child's least length along the flex: what the Lists
+	// in it keep (renderer.least). A child with no weight gets its room
+	// less what the children still to draw keep (view.Room), and those
+	// with a weight share what is left, each at least its least
+	// (view.Shares). So a List never gets no room after its siblings,
+	// and what does not fit is cut where the surface ends (ui.md §7,
+	// §11). A flex with no bound along its axis, as in a List's row,
+	// has room for all.
+	least := make([]int, len(kids))
+	reserve := 0
+	if maxMain < unbounded {
+		for i, k := range kids {
+			least[i] = r.least(gtx, seq, k, axis)
+			reserve += least[i]
+		}
+	}
 	used := 0
-	var weights float32
+	var weights []float32
+	var weighted []int
 	for i, k := range kids {
 		if k.Weight > 0 {
-			weights += k.Weight
+			weights = append(weights, k.Weight)
+			weighted = append(weighted, least[i])
 			continue
 		}
+		reserve -= least[i]
 		if spans(k) {
 			// Its thickness, which does not depend on its length; the
 			// length that this draw gives is not used.
@@ -324,23 +346,18 @@ func (r *renderer) flex(gtx layout.Context, seq uint64, axis layout.Axis, justif
 			used += main(out[i].size)
 			continue
 		}
-		draw(i, layout.Constraints{Min: at(0, leastCross), Max: at(max(maxMain-used, 0), maxCross)})
+		draw(i, layout.Constraints{Min: at(0, leastCross), Max: at(uiview.Room(maxMain-used, reserve, least[i]), maxCross)})
 		used += main(out[i].size)
 	}
-	if weights > 0 {
-		left := max(maxMain-used, 0)
-		given := 0
-		var seen float32
+	if len(weights) > 0 {
+		shares := uiview.Shares(maxMain-used, weights, weighted)
+		j := 0
 		for i, k := range kids {
 			if k.Weight <= 0 {
 				continue
 			}
-			seen += k.Weight
-			// Each share ends where the weights so far end, so the shares
-			// add up to what was left, with no pixel lost.
-			end := int(float32(left) * seen / weights)
-			size := max(end-given, 0)
-			given = end
+			size := shares[j]
+			j++
 			draw(i, layout.Constraints{Min: at(size, leastCross), Max: at(size, maxCross)})
 			used += main(out[i].size)
 		}
@@ -1368,6 +1385,96 @@ func (r *renderer) list(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 	}
 	r.placed = append(r.placed, placedAt{kind: placedList, key: k, source: n.ID, rect: area})
 	return dims
+}
+
+// least is the least length of the node n of the surface seq along
+// axis, drawn in gtx: what the Lists in it keep (leastList), with the
+// padding of a Card round them. A Column and a FileChooser add their
+// children's along their axis, and a Row along its own; across, the
+// most of them counts. A FileChooser keeps at most its height
+// (control.file.height). Any other node keeps none: its Lists still keep
+// their least inside it.
+func (r *renderer) least(gtx layout.Context, seq uint64, n *uiview.Node, axis layout.Axis) int {
+	kids := func(along layout.Axis) int {
+		l := 0
+		for _, k := range n.Children {
+			if kl := r.least(gtx, seq, k, axis); along == axis {
+				l += kl
+			} else {
+				l = max(l, kl)
+			}
+		}
+		return l
+	}
+	th := r.f.th
+	switch n.Type {
+	case "List":
+		return r.leastList(gtx, seq, n, axis)
+	case "Column":
+		return kids(layout.Vertical)
+	case "Row":
+		return kids(layout.Horizontal)
+	case "FileChooser":
+		l := kids(layout.Vertical)
+		if axis == layout.Vertical {
+			l = min(l, gtx.Dp(unit.Dp(float32(th.File().Height))))
+		}
+		return l
+	case "Card":
+		l := kids(layout.Vertical)
+		if l == 0 {
+			return 0
+		}
+		side, top := padding(th.Pad, th.Card().Pad)
+		pad := gtx.Dp(unit.Dp(float32(th.Pad)))
+		if axis == layout.Vertical {
+			return l + 2*pad + 2*gtx.Dp(top)
+		}
+		return l + 2*pad + 2*gtx.Dp(side)
+	}
+	return 0
+}
+
+// leastList is the least length of the List n of the surface seq along
+// axis: its first rows' (control.list.min-rows), when axis is its own
+// and it has rows (view.LeastRows), measured as the List lays out a row,
+// in a layout with no input whose ops and placed rectangles are
+// dropped, as widestRow measures. A frame measures each List once.
+func (r *renderer) leastList(gtx layout.Context, seq uint64, n *uiview.Node, axis layout.Axis) int {
+	own := layout.Vertical
+	if n.Axis == "horizontal" {
+		own = layout.Horizontal
+	}
+	if own != axis || len(n.Children) == 0 {
+		return 0
+	}
+	k := nodeKey{seq, n.Key}
+	if l, ok := r.leasts[k]; ok {
+		return l
+	}
+	rows := min(len(n.Children), int(r.f.th.ListMinRows))
+	g := gtx
+	g.Source = input.Source{}
+	// A row has no bound along the List's axis, and a row of a
+	// horizontal List is at most as wide as the list (list).
+	g.Constraints = layout.Constraints{Max: image.Pt(gtx.Constraints.Max.X, unbounded)}
+	if axis == layout.Horizontal {
+		g.Constraints.Max.Y = gtx.Constraints.Max.Y
+	}
+	from, modals := len(r.placed), len(r.modals)
+	m := op.Record(gtx.Ops)
+	sizes := make([]int, rows)
+	for i := range rows {
+		sizes[i] = axis.Convert(r.node(g, seq, n.Children[i]).Size).X
+	}
+	m.Stop()
+	r.placed, r.modals = r.placed[:from], r.modals[:modals]
+	l := uiview.LeastRows(sizes, rows)
+	if r.leasts == nil {
+		r.leasts = map[nodeKey]int{}
+	}
+	r.leasts[k] = l
+	return l
 }
 
 // listRow is a row of a List as a layout of it drew it: what it placed,
