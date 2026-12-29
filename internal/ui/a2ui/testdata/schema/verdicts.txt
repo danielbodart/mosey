@@ -1,4 +1,4 @@
-catalog.json 757cda975c46a0b2 valid
+catalog.json 12ef25e519ed519e valid
 accept.jsonl:1 1c77387259af9a83 valid
 accept.jsonl:2 076564a666d7a7ce valid
 accept.jsonl:3 acddd3ac81c293ef valid
@@ -23,6 +23,7 @@ accept.jsonl:21 07b338ded177c8ae valid
 accept.jsonl:22 81d6dd9d131e58d8 valid
 accept.jsonl:23 7043cce37607a2e8 valid
 accept.jsonl:24 cbad4239f94136c5 valid
+accept.jsonl:25 9c15cb27809da414 valid
 refuse.jsonl:1 3a9a191c75255dc6 invalid
 refuse.jsonl:2 9fd09fbb534ab106 invalid
 refuse.jsonl:3 6f956964c3a01a57 invalid
@@ -78,6 +79,9 @@ refuse.jsonl:52 1273012fa5a34640 invalid
 refuse.jsonl:53 3719f1d92d4e60f4 invalid
 refuse.jsonl:54 c3ab6229c64f8ec0 invalid
 refuse.jsonl:55 38e74603bb45c081 invalid
+refuse.jsonl:56 3cf82e7614a691f9 invalid
+refuse.jsonl:57 c53e7cdd2db236c4 invalid
+refuse.jsonl:58 530c85eca289356d invalid
 stricter.jsonl:1 a34ee23849dbbe18 valid
 stricter.jsonl:2 4d579910156a7243 valid
 stricter.jsonl:3 0b566e0745dae8bc valid

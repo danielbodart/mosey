@@ -285,6 +285,33 @@ func (t *Theme) Tab(active bool) TabStyle {
 	return TabStyle{Text: t.OnSecondaryContainer, Fill: t.SecondaryContainer}
 }
 
+// ModalStyle is the look of a Modal: its shape (modal.shape); the scrim
+// over its surface's panel; the dialog's fill, its edge (A = 0 for none)
+// and the edge's width; the colour of the close button's icon; and the
+// dialog's corner, the space inside its edge, its least space from the
+// panel's edge, its least and most width, and the side of its close
+// button and of the icon in it, in dp.
+type ModalStyle struct {
+	Shape                            string
+	Scrim, Fill, Edge, Icon          color.NRGBA
+	Width, Radius, Pad, Margin       float64
+	MinWidth, MaxWidth, Close, Glyph float64
+}
+
+// Modal is the look of a Modal. The dialog has an edge of border.edge in
+// color.outline-variant, as a surface's panel without the focus, because
+// v1 draws no shadow to lift it off the scrim (§4.1 of
+// plans/base-catalog-and-themes.md). The close button's icon is
+// icon.size in color.on-surface-variant, as Material 3's standard icon
+// button.
+func (t *Theme) Modal() ModalStyle {
+	return ModalStyle{
+		Shape: t.ModalShape, Scrim: t.Scrim, Fill: t.ModalFill, Edge: t.OutlineVariant, Icon: t.OnSurfaceVariant,
+		Width: t.Edge, Radius: t.ModalRadius, Pad: t.ModalPad, Margin: t.ModalMargin,
+		MinWidth: t.ModalMinWidth, MaxWidth: t.ModalMaxWidth, Close: t.ModalCloseSize, Glyph: t.IconSize,
+	}
+}
+
 // CheckBoxStyle is the look of a CheckBox in one state: its shape, "box"
 // or "switch" (control.checkbox.shape); the size of the box or the
 // switch's track and its corner, in dp; the fill and the edge of the box

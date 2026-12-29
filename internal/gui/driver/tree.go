@@ -190,7 +190,7 @@ type Component struct {
 	Node uint64 `json:"node"`
 	// Kind is the component's type in catalog v1 (Text, Button,
 	// TextField, Row, Column, List, Image, Icon, Card, Divider,
-	// CheckBox, Slider, ChoicePicker, Tabs), or WindowButton.
+	// CheckBox, Slider, ChoicePicker, Tabs, Modal), or WindowButton.
 	Kind    string `json:"kind"`
 	Variant string `json:"variant,omitempty"`
 	// Axis is a Divider's axis or a List's direction: "horizontal" or
@@ -236,6 +236,14 @@ type Component struct {
 	// child of each tab, in the same order: only the active one's shows.
 	// Other kinds have none.
 	Tabs []Tab `json:"tabs,omitempty"`
+	// Open says whether a Modal is open, and is absent for every other
+	// kind. A Modal's Rect is its trigger's, and its Children are its
+	// trigger and then its content, which shows only while it is open.
+	// Dialog is where the last frame drew the open dialog, and Close its
+	// close button; a closed Modal has neither.
+	Open   *bool `json:"open,omitempty"`
+	Dialog *Rect `json:"dialog,omitempty"`
+	Close  *Rect `json:"close,omitempty"`
 	// Obscured says that the TextField hides its text, and Revealed that
 	// its eye shows it now.
 	Obscured bool `json:"obscured,omitempty"`

@@ -92,7 +92,7 @@ func FuzzCall(f *testing.F) {
 // every other string, so the model must never give it.
 const marker = "☃"
 
-var fuzzKinds = []string{"Column", "Row", "Text", "Button", "TextField", "List", "Eye", "CheckBox", "Tabs", "Unknown"}
+var fuzzKinds = []string{"Column", "Row", "Text", "Button", "TextField", "List", "Eye", "CheckBox", "Tabs", "Modal", "Unknown"}
 
 // fuzzTree is a window whose surface's tree is made from shape: each
 // byte adds a component of some kind, in the last one or beside it, with
@@ -124,6 +124,16 @@ func fuzzTree(shape []byte, title, text, value string, focus bool) driver.Window
 					tab.Rect = rect(j, i, 10, 10)
 				}
 				c.Tabs = append(c.Tabs, tab)
+			}
+		}
+		if c.Kind == "Modal" {
+			// Open or closed, with or without its dialog's rects, and
+			// with fewer, as many or more children than a trigger and
+			// a content.
+			open := b&32 != 0
+			c.Open = &open
+			if open && b&16 != 0 {
+				c.Dialog, c.Close = rect(i, int(b), 20, 20), rect(i, int(b), 4, 4)
 			}
 		}
 		if c.Kind == "TextField" {
@@ -161,6 +171,9 @@ func FuzzTree(f *testing.F) {
 	f.Add([]byte{0x46, 0x46, 0x4c, 4}, []byte{}, "t\xff", "a\x00b", "", false)
 	// A Tabs of two tabs, with a TextField and a Text in it.
 	f.Add([]byte{0x68, 0x04, 0x02}, []byte{0x68, 0x84}, "title", "tab", "secret", true)
+	// An open Modal with its rects, a Button trigger and a TextField in
+	// its content, then a closed one.
+	f.Add([]byte{0x77, 0x0e, 0x04}, []byte{0x40, 0x03}, "title", "dialog", "secret", true)
 	f.Fuzz(func(t *testing.T, shape1, shape2 []byte, title, text, value string, focus bool) {
 		m := New("moseygui", "1")
 		m.SetBus(":1.5")

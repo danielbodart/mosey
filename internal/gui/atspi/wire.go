@@ -125,6 +125,9 @@ const (
 	StateEnabled   State = 8
 	StateFocusable State = 11
 	StateFocused   State = 12
+	// StateModal: the open dialog of a Modal, which holds the keys
+	// until it closes.
+	StateModal     State = 16
 	StateMultiLine State = 17
 	// StateMultiSelectable: a list box in which the user can choose
 	// more than one option, a ChoicePicker of multipleSelection.
@@ -150,6 +153,7 @@ var stateNames = map[State]string{
 	StateFocusable:       "focusable",
 	StateFocused:         "focused",
 	StateMultiSelectable: "multiselectable",
+	StateModal:           "modal",
 	StateMultiLine:       "multi-line",
 	StateResizable:       "resizable",
 	StateSelectable:      "selectable",

@@ -678,3 +678,72 @@ func TestATabsIsAPageTabListOfPageTabsThatHoldTheirContent(t *testing.T) {
 		t.Errorf("act %+v", r.Act)
 	}
 }
+
+// A Modal is a panel that holds its trigger. While it is open, a modal
+// dialog follows the trigger, with its close button first and then the
+// content; the close button's action presses the Modal, which closes
+// it. A closed Modal has no dialog, and its own action opens it.
+func TestAnOpenModalIsAModalDialogWithItsCloseButtonFirst(t *testing.T) {
+	modal := func(open bool) driver.Window {
+		w := sample()
+		w.Surfaces[0].Root.Children[1].Selected = false
+		c := driver.Component{ID: "m", Node: 30, Kind: "Modal", Enabled: true, Selected: open, Open: &open, Rect: rect(10, 550, 80, 30),
+			Children: []driver.Component{
+				{ID: "b", Node: 31, Kind: "Button", Text: "Rename", Enabled: true, Rect: rect(10, 550, 80, 30)},
+				{ID: "c", Node: 32, Kind: "Text", Text: "inside", Enabled: true}}}
+		if open {
+			c.Dialog, c.Close = rect(100, 440, 300, 150), rect(356, 464, 40, 40)
+		}
+		w.Surfaces[0].Root.Children = append(w.Surfaces[0].Root.Children, c)
+		return w
+	}
+	m := New("moseygui", "1")
+	m.SetWindow(modal(true))
+	states := func(p string) States {
+		ws := call(t, m, p, IfaceAccessible, "GetState").Body[0].([]uint32)
+		return States(uint64(ws[0]) | uint64(ws[1])<<32)
+	}
+	dialog := find(t, m, RoleDialog, "")
+	if st := states(dialog); !st.Has(StateModal) || !st.Has(StateShowing) {
+		t.Errorf("the dialog: %v", st)
+	}
+	panel := m.nodes[dialog].parent
+	if m.nodes[find(t, m, RoleButton, "Rename")].parent != panel {
+		t.Error("the trigger is not in the Modal's panel")
+	}
+	d := m.nodes[dialog]
+	closer := find(t, m, RoleButton, "Close")
+	if len(d.children) != 2 || d.children[0] != closer || m.nodes[find(t, m, RoleLabel, "inside")].parent != dialog {
+		t.Errorf("the dialog holds %v", d.children)
+	}
+	if st := states(closer); !st.Has(StateFocused) || states(panel).Has(StateFocused) {
+		t.Errorf("the close button %v, the panel %v: the selection is on the close button", st, states(panel))
+	}
+	want := driver.Request{Op: driver.OpPress, Window: driver.MainWindow, Surface: 7, HasSurface: true, Node: 30, HasNode: true}
+	if r := call(t, m, closer, IfaceAction, "DoAction", int32(0)); r.Act == nil || *r.Act != want {
+		t.Errorf("the close button's act %+v", r.Act)
+	}
+
+	m.SetWindow(modal(false))
+	if _, ok := findOK(m, RoleDialog, ""); ok {
+		t.Error("a closed Modal has a dialog")
+	}
+	if _, ok := findOK(m, RoleLabel, "inside"); ok {
+		t.Error("a closed Modal's content is in the tree")
+	}
+	panel = m.nodes[find(t, m, RoleButton, "Rename")].parent
+	if r := call(t, m, panel, IfaceAction, "DoAction", int32(0)); r.Act == nil || *r.Act != want {
+		t.Errorf("the closed Modal's act %+v", r.Act)
+	}
+}
+
+// findOK is the path of the first object with the role and name, if
+// there is one.
+func findOK(m *Model, role Role, name string) (string, bool) {
+	for p, n := range m.nodes {
+		if n.role == role && n.name == name {
+			return p, true
+		}
+	}
+	return "", false
+}

@@ -133,6 +133,15 @@ type Theme struct {
 	TabsShape                                      string
 	TabsHeight, TabsPad, TabsIndicator, TabsRadius float64
 	TabsGap                                        float64
+	// A Modal (Modal): the look of its dialog, a closed enum
+	// (modal.shape); the scrim over its surface's panel and the dialog's
+	// fill; the dialog's corner, the space inside its edge, the least
+	// space between it and the panel's edge, its least and most width,
+	// and the side of its close button, all in dp.
+	ModalShape                                   string
+	Scrim, ModalFill                             color.NRGBA
+	ModalRadius, ModalPad, ModalMargin           float64
+	ModalMinWidth, ModalMaxWidth, ModalCloseSize float64
 
 	// The title bar that moseygui draws itself, and its status mark
 	// (B15).
@@ -266,6 +275,14 @@ var (
 // bottom border").
 var tabsShapes = []string{"underline", "pill", "segmented"}
 
+// modalShapes are the looks of a Modal (modal.shape): a dialog in the
+// centre of its surface's panel, as A2UI's guide says for a desktop
+// ("a centered popup ... with a dimmed backdrop"). A native look adds
+// its own, such as the bottom sheet that the guide gives for a phone, to
+// this list and to moseygui; the scrim stays clipped to the panel either
+// way (B6).
+var modalShapes = []string{"dialog"}
+
 // iconSets are the names that icon.set takes: the sets of the registry
 // in internal/gui/icons, which a test holds this list to. v1 has one
 // (B11); a native look adds its set to both.
@@ -367,6 +384,15 @@ var known = func() []knownToken {
 		dim("tabs.indicator", func(t *Theme) *float64 { return &t.TabsIndicator }),
 		dim("radius.tabs", func(t *Theme) *float64 { return &t.TabsRadius }),
 		dim("tabs.gap", func(t *Theme) *float64 { return &t.TabsGap }),
+		shape("modal.shape", modalShapes, func(t *Theme) *string { return &t.ModalShape }),
+		col("color.scrim", func(t *Theme) *color.NRGBA { return &t.Scrim }),
+		col("modal.fill", func(t *Theme) *color.NRGBA { return &t.ModalFill }),
+		dim("radius.modal", func(t *Theme) *float64 { return &t.ModalRadius }),
+		dim("modal.padding", func(t *Theme) *float64 { return &t.ModalPad }),
+		dim("modal.margin", func(t *Theme) *float64 { return &t.ModalMargin }),
+		dim("modal.min-width", func(t *Theme) *float64 { return &t.ModalMinWidth }),
+		dim("modal.max-width", func(t *Theme) *float64 { return &t.ModalMaxWidth }),
+		dim("modal.close.size", func(t *Theme) *float64 { return &t.ModalCloseSize }),
 	}
 	k = append(k,
 		col("bar.text", func(t *Theme) *color.NRGBA { return &t.Bar.Text }),

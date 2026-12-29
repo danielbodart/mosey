@@ -42,6 +42,9 @@
           "$ref": "#/components/Tabs"
         },
         {
+          "$ref": "#/components/Modal"
+        },
+        {
           "$ref": "#/components/Divider"
         },
         {
@@ -526,6 +529,32 @@
       "required": [
         "component",
         "children"
+      ],
+      "type": "object"
+    },
+    "Modal": {
+      "description": "A dialog: only its trigger shows, and an interaction with the trigger opens the dialog over the surface, with the content in it. Esc, the close button or a click outside the dialog closes it. Whether it is open is the renderer's own state.",
+      "properties": {
+        "component": {
+          "const": "Modal"
+        },
+        "content": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/Child",
+          "description": "The id of the component that shows in the dialog."
+        },
+        "trigger": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/Child",
+          "description": "The id of the component that opens the dialog when the user interacts with it, such as a Button."
+        },
+        "weight": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicNumber",
+          "description": "Flex weight inside a Row or a Column."
+        }
+      },
+      "required": [
+        "component",
+        "trigger",
+        "content"
       ],
       "type": "object"
     },

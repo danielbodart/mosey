@@ -92,8 +92,10 @@ type Node struct {
 	// MaxWeight]; 0 is no weight, so the node takes its own size.
 	Weight float32
 	// Children are a Row's, a Column's or a List's children in order, a
-	// Button's one label, a Card's one child, and the child of each tab
-	// of a Tabs.
+	// Button's one label, a Card's one child, the child of each tab of a
+	// Tabs, and a Modal's trigger and then its content (Build leaves the
+	// content out when it gives no node, and both when the trigger gives
+	// none).
 	Children []*Node
 	// Action is a Button's press, resolved against the data model that
 	// this tree was built from: the data that the user sees (ui.md §6).
@@ -170,6 +172,8 @@ func (b *builder) node(id string, scope a2ui.Pointer, parent uint64) *Node {
 		n.Children = b.child(c, scope, n.Key)
 	case "Tabs":
 		n.Titles, n.Children = b.tabs(c, scope, n.Key)
+	case "Modal":
+		n.Children = b.modal(c, scope, n.Key)
 	case "TextField":
 		n.Text = b.text(c, "label", scope)
 		n.Value = b.text(c, "value", scope)
@@ -319,6 +323,29 @@ func (b *builder) tabs(c *a2ui.Component, scope a2ui.Pointer, parent uint64) ([]
 		kids = append(kids, n)
 	}
 	return titles, kids
+}
+
+// modal is the trigger and the content of the Modal c, in that order
+// [A2UI Modal]: none when the trigger gives no node, so that there is
+// nothing to open, and the trigger alone when the content gives none, so
+// that the trigger draws but opens nothing. a2ui's strict tree gives the
+// Modal both, so a node that is missing is one that MaxNodes cut, or a
+// local-only one in a remote surface.
+func (b *builder) modal(c *a2ui.Component, scope a2ui.Pointer, parent uint64) []*Node {
+	p, ok := prop(c, "trigger")
+	if !ok {
+		return nil
+	}
+	trigger := b.node(p.Text, scope, parent)
+	if trigger == nil {
+		return nil
+	}
+	if p, ok := prop(c, "content"); ok {
+		if content := b.node(p.Text, scope, parent); content != nil {
+			return []*Node{trigger, content}
+		}
+	}
+	return []*Node{trigger}
 }
 
 // path is where an input writes: the absolute pointer that its value

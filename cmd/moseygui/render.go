@@ -78,6 +78,9 @@ type renderer struct {
 	// from what it is on, as A2UI's guide asks [A2UI
 	// basic_catalog_implementation_guide.md, "Nesting Containers"].
 	ground color.NRGBA
+	// modals are the open Modals that the surface being drawn has drawn
+	// the trigger of, whose dialogs draw after its tree (modal.go).
+	modals []*uiview.Node
 }
 
 // face is the font of role in the frame's theme.
@@ -117,6 +120,12 @@ const (
 	placedPicker
 	placedTab
 	placedTabs
+	// A Modal's trigger, and its open dialog's scrim, the dialog itself
+	// and its close button (modal.go).
+	placedTrigger
+	placedScrim
+	placedDialog
+	placedClose
 	placedList
 	placedSurface
 	placedTerminal
@@ -171,6 +180,8 @@ func (r *renderer) kind(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 		return r.card(gtx, seq, n)
 	case "Tabs":
 		return r.tabsNode(gtx, seq, n)
+	case "Modal":
+		return r.modal(gtx, seq, n)
 	case "Divider":
 		return r.divider(gtx, n.Axis)
 	case "Icon":
@@ -1399,8 +1410,11 @@ func (r *renderer) surface(gtx layout.Context, s *a2ui.Surface, shape string) la
 		parts = append(parts, func(gtx layout.Context) layout.Dimensions { return r.node(gtx, s.Seq, root) })
 	}
 	m := op.Record(gtx.Ops)
-	y := 0
-	for _, part := range parts {
+	// top is the frame's bottom: an open Modal's scrim starts there, so
+	// the frame stays readable above it (B6).
+	y, top := 0, 0
+	r.modals = nil
+	for i, part := range parts {
 		g := gtx
 		g.Constraints.Min.Y = 0
 		g.Constraints.Max.Y = max(gtx.Constraints.Max.Y-y, 0)
@@ -1410,11 +1424,19 @@ func (r *renderer) surface(gtx layout.Context, s *a2ui.Surface, shape string) la
 		t.Pop()
 		r.moved(start, image.Pt(0, y))
 		y += d.Size.Y
+		if i == 0 && !facts.Off {
+			top = y
+		}
 	}
 	call := m.Stop()
 	size := image.Pt(gtx.Constraints.Max.X, max(min(y, gtx.Constraints.Max.Y), gtx.Constraints.Min.Y))
+	if len(r.modals) > 0 && gtx.Constraints.Max.Y < unbounded {
+		// An open dialog has all of the surface's space below the frame.
+		size.Y = gtx.Constraints.Max.Y
+	}
 	paint.FillShape(gtx.Ops, r.f.th.SurfaceContainer, clip.Rect{Max: size}.Op())
 	call.Add(gtx.Ops)
+	r.dialogs(gtx, s.Seq, image.Rect(0, min(top, size.Y), size.X, size.Y))
 	// The focus learns from it that this frame drew the surface
 	// (uiDraw.endFrame).
 	r.placed = append(r.placed, placedAt{kind: placedSurface, key: nodeKey{seq: s.Seq}, rect: image.Rectangle{Max: size}})

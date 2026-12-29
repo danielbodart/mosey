@@ -834,6 +834,11 @@ func fuzzSeeds(f *testing.F) {
 		tabsOf("root", `"tabs":[{"title":"General","child":"a"},{"title":{"@path":"/t"},"child":"b"},`+
 			`{"title":{"@call":"formatString","args":{"value":"x"}},"child":"c"}],"weight":1`),
 		text("a"), column("b", "d"), text("c"), text("d")))).Diff(NewSurfaces()))
+	// Modals: a Button trigger, and a Modal in another's content
+	// (stage 3 step 10).
+	f.Add(surfacesOf(f, surfaceOf(f, 1, dataLine(`{}`, column("root", "m"),
+		modalOf("m", `"trigger":"b","content":"c","weight":1`), openButton("b", "bt"), text("bt"),
+		column("c", "n"), modalOf("n", `"trigger":"t","content":"u"`), text("t"), text("u")))).Diff(NewSurfaces()))
 	// Each form of an Icon's name (stage 3 step 4).
 	f.Add(surfacesOf(f, surfaceOf(f, 1, dataLine(`{"i":"star","p":"M0 0h24v24z"}`, column("root", "a", "b", "c", "d"),
 		icon("a", `"warning"`), icon("b", `{"@path":"/i"}`), icon("c", `{"svgPath":"M12 2a10 10 0 1 0 .001 0z"}`),

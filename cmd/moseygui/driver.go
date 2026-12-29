@@ -615,13 +615,17 @@ type hits struct {
 	// order, as Gio gives a press to the widget on top.
 	top                     *placedAt
 	list, surface, terminal *placedAt
+	// trigger is the innermost trigger of a Modal under the point, and
+	// scrim the scrim of an open Modal when the point is on it, off its
+	// dialog.
+	trigger, scrim *placedAt
 }
 
 // hitAt is what the last frame of p placed under the point (x, y) of the
 // window.
 func (p pane) hitAt(x, y float64) hits {
 	var h hits
-	rank := map[placedKind]int{placedEye: 3, placedButton: 2, placedCheck: 2, placedSlider: 2, placedChoice: 2, placedTab: 2, placedField: 1}
+	rank := map[placedKind]int{placedEye: 3, placedButton: 2, placedCheck: 2, placedSlider: 2, placedChoice: 2, placedTab: 2, placedClose: 2, placedField: 1}
 	for i := range p.d.lastPlaced {
 		at := &p.d.lastPlaced[i]
 		r := rectOf(at.rect.Add(image.Pt(0, p.top)))
@@ -635,6 +639,21 @@ func (p pane) hitAt(x, y float64) hits {
 			h.list = at
 		case placedTerminal:
 			h.terminal = at
+		case placedTrigger:
+			// A trigger is placed after what it holds, so the first
+			// one is the innermost.
+			if h.trigger == nil {
+				h.trigger = at
+			}
+		case placedScrim:
+			// An open Modal's scrim draws after its surface's tree, over
+			// it: what was placed before it is under it, and takes no
+			// click, as Gio gives a press only to the area on top.
+			h.top, h.list, h.trigger, h.scrim = nil, nil, nil, at
+		case placedDialog:
+			// The dialog is on the scrim: a click on it is not the
+			// scrim's.
+			h.scrim = nil
 		default:
 			if h.top == nil || rank[at.kind] > rank[h.top.kind] {
 				h.top = at
@@ -648,7 +667,8 @@ func (p pane) hitAt(x, y float64) hits {
 // it goes where a press there goes (renderer.surface): an eye shows or
 // hides its field's text, a Button presses, a CheckBox toggles, a
 // Slider takes the value at the point, an option of a ChoicePicker is
-// chosen, a title of a Tabs makes its tab active, a TextField or a picker's filter takes the selection, and a
+// chosen, a title of a Tabs makes its tab active, a TextField or a picker's filter takes the selection,
+// a click on a Modal's trigger opens it too, a click on its scrim or its close button closes it, and a
 // press on no Button, CheckBox, Slider or option
 // gives the surface the focus. Only
 // the left button presses a component, as Gio's Clickable takes only
@@ -694,8 +714,28 @@ func (p pane) click(x, y float64, button string) (bool, *placedAt, error) {
 			case placedTab:
 				p.d.setTab(seq, n, h.top.item)
 				hit = true
+			case placedClose:
+				p.d.closeModal(seq, n)
+				hit = true
 			case placedField:
 				p.d.selectField(seq, n)
+			}
+		}
+	}
+	if button == driver.Left {
+		for _, at := range []*placedAt{h.scrim, h.trigger} {
+			if at == nil || at.key.seq != seq {
+				continue
+			}
+			if n := nodeByKey(p.d.drawn[seq].root, at.key.key); n != nil {
+				if at.kind == placedScrim {
+					p.d.closeModal(seq, n)
+				} else {
+					// After the press of a Button in the trigger, as
+					// renderer.modal opens it.
+					p.d.openModal(seq, n)
+				}
+				hit = true
 			}
 		}
 	}
@@ -747,6 +787,9 @@ func (p pane) focus(r driver.Request) error {
 		if n.Type != "TextField" && n.Type != "ChoicePicker" || strings.HasSuffix(r.ID, driver.EyeSuffix) {
 			return fmt.Errorf("%s is a %s: only a TextField or a ChoicePicker takes the keys", n.ID, n.Type)
 		}
+		if err := p.reachable(seq, p.d.drawn[seq].root, n); err != nil {
+			return err
+		}
 		p.d.selectField(seq, n)
 	}
 	p.take(seq)
@@ -769,6 +812,11 @@ func (p pane) press(r driver.Request) error {
 	if err != nil {
 		return err
 	}
+	if seq != uilayout.NoSurface {
+		if err := p.reachable(seq, root, n); err != nil {
+			return err
+		}
+	}
 	eye := strings.HasSuffix(r.ID, driver.EyeSuffix)
 	kind := placedButton
 	switch {
@@ -778,6 +826,12 @@ func (p pane) press(r driver.Request) error {
 		kind = placedField
 	case n.Type == "CheckBox":
 		kind = placedCheck
+	case n.Type == "Modal" && p.d.modalOpen(seq, n):
+		// A press on an open Modal is a press on its close button.
+		kind = placedClose
+	case n.Type == "Modal":
+		// A press on a closed Modal is a click on its trigger.
+		kind = placedTrigger
 	case n.Type != "Button":
 		return fmt.Errorf("%s is a %s, which takes no press", n.ID, n.Type)
 	}
@@ -795,10 +849,56 @@ func (p pane) press(r driver.Request) error {
 		p.take(seq)
 	case placedCheck:
 		p.d.toggle(seq, n)
+	case placedClose:
+		p.d.closeModal(seq, n)
+	case placedTrigger:
+		p.d.openModal(seq, n)
 	default:
 		p.pressed(p.d, seq, n)
+		// A Button in a Modal's trigger opens it too, as a click does.
+		if seq != uilayout.NoSurface {
+			if m := triggerOf(root, n); m != nil {
+				p.d.openModal(seq, m)
+			}
+		}
 	}
 	return nil
+}
+
+// reachable says why the node n of the surface seq, whose tree is root,
+// is under the scrim of an open Modal, where no user's press reaches it,
+// or nil: n is the open Modal itself (its close button) or in its
+// content, or no Modal is open.
+func (p pane) reachable(seq uint64, root, n *uiview.Node) error {
+	m := uiview.OpenModal(root, shownIn{p.d, seq})
+	if m == nil || n == m || nodeByKey(m.Children[1], n.Key) == n {
+		return nil
+	}
+	return fmt.Errorf("%s is under the scrim of the open Modal %s", n.ID, m.ID)
+}
+
+// triggerOf is the innermost Modal of root whose trigger holds n, or nil.
+func triggerOf(root, n *uiview.Node) *uiview.Node {
+	var found *uiview.Node
+	var in func(x, m *uiview.Node)
+	in = func(x, m *uiview.Node) {
+		if x == n {
+			found = m
+			return
+		}
+		for i, c := range x.Children {
+			switch {
+			case x.Type == "Modal" && i == 0:
+				in(c, x)
+			default:
+				in(c, m)
+			}
+		}
+	}
+	if root != nil {
+		in(root, nil)
+	}
+	return found
 }
 
 // findNode is the node of root that r names: by its key, or by its id,
@@ -1017,6 +1117,12 @@ func (p pane) component(seq uint64, n *uiview.Node) driver.Component {
 		for i, t := range n.Titles {
 			c.Tabs = append(c.Tabs, driver.Tab{Title: t, Active: i == active, Rect: p.itemRect(k, placedTab, i)})
 		}
+	case "Modal":
+		open := seq != uilayout.NoSurface && p.d.modalOpen(seq, n)
+		c.Open = &open
+		if open {
+			c.Dialog, c.Close = p.rectOf(k, placedDialog), p.rectOf(k, placedClose)
+		}
 	case "TextField":
 		c.Text, label = n.Text, n.Text
 		c.Value = n.Value
@@ -1061,6 +1167,8 @@ func placedKindOf(n *uiview.Node) placedKind {
 		return placedPicker
 	case "Tabs":
 		return placedTabs
+	case "Modal":
+		return placedTrigger
 	case "List":
 		return placedList
 	case "Terminal":
