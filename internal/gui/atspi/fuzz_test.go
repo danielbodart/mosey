@@ -93,7 +93,7 @@ func FuzzCall(f *testing.F) {
 // every other string, so the model must never give it.
 const marker = "☃"
 
-var fuzzKinds = []string{"Column", "Row", "Text", "Button", "TextField", "List", "Eye", "CheckBox", "Tabs", "Modal", "DateTimeInput", "ProgressBar", "Unknown"}
+var fuzzKinds = []string{"Column", "Row", "Text", "Button", "TextField", "List", "Eye", "CheckBox", "Tabs", "Modal", "DateTimeInput", "ProgressBar", "ColorPicker", "Unknown"}
 
 // fuzzTree is a window whose surface's tree is made from shape: each
 // byte adds a component of some kind, in the last one or beside it, with
@@ -142,6 +142,11 @@ func fuzzTree(shape []byte, title, text, value string, focus bool) driver.Window
 			// no number; else indeterminate.
 			v := []float64{0.25, -1, 7, math.NaN()}[int(b>>5)%4]
 			c.Progress = &v
+		}
+		if c.Kind == "ColorPicker" {
+			// A colour, or a value that is none, with the error edge;
+			// its parts come as the next bytes' components inside it.
+			c.Value, c.Invalid = value, b&16 != 0
 		}
 		if c.Kind == "DateTimeInput" {
 			// A field with or without its grid, whose days may have
@@ -221,6 +226,9 @@ func FuzzTree(f *testing.F) {
 	f.Add([]byte{0x51}, []byte{0x30}, "title", "notes", "one", true)
 	// A DateTimeInput with its grid, then one with only its field.
 	f.Add([]byte{0x5e}, []byte{0x46}, "title", "2026-12", "2026-12-29", true)
+	// A ColorPicker with a TextField, then one whose value
+	// is no colour.
+	f.Add([]byte{12, 4}, []byte{26}, "title", "Accent", "#5fe3b8", true)
 	f.Fuzz(func(t *testing.T, shape1, shape2 []byte, title, text, value string, focus bool) {
 		m := New("moseygui", "1")
 		m.SetBus(":1.5")

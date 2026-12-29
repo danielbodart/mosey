@@ -227,6 +227,14 @@ func shell(b tokens) {
 	b.ref("control.date.gap", Dimension, "spacing.2")
 	b.num("control.date.disabled", 0.38)
 
+	// A ColorPicker's swatch is 40 px high, the height of a DateTimeInput's
+	// cell, with the corner of a Button, and an edge of the outline so
+	// that a colour close to the surface still shows its bounds. Its
+	// parts are 8 px apart [D: Claude, 2026-12-29].
+	b.px("control.colour.swatch", 40)
+	b.ref("radius.swatch", Dimension, "radius.button")
+	b.ref("control.colour.gap", Dimension, "spacing.2")
+
 	// A ProgressBar is a track of 4 px with round ends, the fill in the
 	// primary colour on the secondary container, as Material 3's linear
 	// progress indicator (a 4 dp track; the active indicator primary,

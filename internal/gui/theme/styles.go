@@ -398,3 +398,23 @@ func (t *Theme) Progress() ProgressStyle {
 	return ProgressStyle{Track: t.ProgressTrack, Radius: t.ProgressRadius, Fill: t.Primary,
 		Rest: t.SecondaryContainer, Share: t.ProgressShare, Cycle: t.ProgressCycle}
 }
+
+// ColourStyle is the look of a ColorPicker: the height of its swatch and
+// its corner, and the gap between its label, its swatch and its parts,
+// in dp; the swatch's edge and its width in dp, and the edge of a swatch
+// whose value is no colour and its width. Its parts are Sliders and a
+// TextField, with their own looks.
+type ColourStyle struct {
+	Swatch, Radius, Gap float64
+	Edge, Error         color.NRGBA
+	Width, ErrorWidth   float64
+}
+
+// Colour is the look of a ColorPicker (§4.1 of
+// plans/base-catalog-and-themes.md): a swatch with the edge of a
+// TextField (color.outline, border.edge), and the error edge of a field
+// (color.error, control.field.error-edge) when the value is no colour.
+func (t *Theme) Colour() ColourStyle {
+	return ColourStyle{Swatch: t.ColourSwatch, Radius: t.ColourRadius, Gap: t.ColourGap,
+		Edge: t.Outline, Width: t.Edge, Error: t.Error, ErrorWidth: t.FieldErrorEdge}
+}

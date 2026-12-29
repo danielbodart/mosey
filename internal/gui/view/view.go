@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/danielbodart/mosey/internal/gui/markdown"
+	"github.com/danielbodart/mosey/internal/gui/oklch"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
 	"github.com/danielbodart/mosey/internal/ui/svgpath"
 )
@@ -47,8 +48,8 @@ type Node struct {
 	// typed (A2UI's two-way binding, ui.md §7).
 	Value string
 	// Path is where an input writes what the user enters: a TextField's
-	// text, a CheckBox's state, a Slider's number or a DateTimeInput's
-	// date and time. It is the absolute pointer that its
+	// text, a CheckBox's state, a Slider's number, a DateTimeInput's
+	// date and time or a ColorPicker's colour. It is the absolute pointer that its
 	// value binds, or nil when the value is a literal, a call or binds the
 	// whole data model, which the user cannot edit.
 	Path a2ui.Pointer
@@ -75,6 +76,15 @@ type Node struct {
 	// (datetime.go).
 	HasDate, HasTime bool
 	Earliest, Latest string
+	// Part is, for a node that is a part of a ColorPicker, which part it
+	// is, and Picker the picker's Key; a part has the picker's ID and
+	// Path (colour.go). Colour is a ColorPicker's colour in OKLCH, on the
+	// picker and on each of its parts: what its sliders show. A
+	// ColorPicker's Value is its value as text, and its Children its
+	// parts.
+	Part   ColourPart
+	Picker uint64
+	Colour oklch.OKLCH
 	// Titles are a Tabs's tab titles, resolved, one for each of its
 	// Children, in the surface's order [A2UI Tabs].
 	Titles []string
@@ -103,9 +113,9 @@ type Node struct {
 	Weight float32
 	// Children are a Row's, a Column's or a List's children in order, a
 	// Button's one label, a Card's one child, the child of each tab of a
-	// Tabs, and a Modal's trigger and then its content (Build leaves the
+	// Tabs, a Modal's trigger and then its content (Build leaves the
 	// content out when it gives no node, and both when the trigger gives
-	// none).
+	// none), and a ColorPicker's parts, fewer when MaxNodes cut them.
 	Children []*Node
 	// Action is a Button's press, resolved against the data model that
 	// this tree was built from: the data that the user sees (ui.md §6).
@@ -223,6 +233,11 @@ func (b *builder) node(id string, scope a2ui.Pointer, parent uint64) *Node {
 		n.Filterable = b.flag(c, "filterable")
 		n.Options = b.options(c, scope)
 		n.Path = b.path(c, scope)
+	case "ColorPicker":
+		n.Text = b.text(c, "label", scope)
+		n.Value = b.text(c, "value", scope)
+		n.Path = b.path(c, scope)
+		n.Children = b.parts(colourParts(n))
 	case "ProgressBar":
 		n.Variant = b.enum(c, "variant")
 		v, _ := b.number(c, "value", scope)
@@ -250,6 +265,17 @@ func (b *builder) node(id string, scope a2ui.Pointer, parent uint64) *Node {
 		n.Frame = b.enum(c, "frame")
 	}
 	return n
+}
+
+// parts are the parts that a component's node is built from, such as a
+// ColorPicker's, as many as MaxNodes leaves room for: each is a node of
+// the tree, so each counts.
+func (b *builder) parts(ps []*Node) []*Node {
+	if len(ps) > b.left {
+		ps, b.cut = ps[:b.left], true
+	}
+	b.left -= len(ps)
+	return ps
 }
 
 // Option is one option of a ChoicePicker: its label, resolved, its

@@ -199,7 +199,11 @@ type PropDef struct {
 	// DateTimeInput.min and max the formats date, time and date-time. A
 	// binding or a call is the data model's, which the renderer reads.
 	DateTime bool
-	Doc      string
+	// Colour marks a KString whose literal must be a colour "#rrggbb"
+	// (IsColour), as a ColorPicker's value is. A binding or a call is
+	// the data model's, which the renderer reads.
+	Colour bool
+	Doc    string
 }
 
 // ComponentDef is one component of the catalog.
@@ -440,6 +444,22 @@ var Catalog = []ComponentDef{
 		{Name: "max", Index: 6, Kind: KString, DateTime: true, Doc: "The maximum allowed date/time in ISO 8601 format."},
 		{Name: "@checks", Index: 7, Kind: KChecks, Doc: docChecks},
 		{Name: "weight", Index: 8, Kind: KNumber, Doc: docWeight}}},
+	// ColorPicker is mosey's own (B3), with the code and the properties
+	// of §3.1 of docs/plans/base-catalog-and-themes.md: value is
+	// critical, label optional. value is a DynamicString whose literal
+	// is "#rrggbb"; a bound value that is not one shows with the error
+	// edge, and the renderer writes nothing until the user makes a
+	// colour. It is an input: the write counts cover its path.
+	{Name: "ColorPicker", Code: 19, Mosey: true, Doc: "A control for a colour: a swatch, three sliders for the colour's " +
+		"OKLCH lightness, chroma and hue, and a field for its hex. " +
+		"As the user changes it, the renderer writes the colour as #rrggbb in lower case to its own copy of the data model " +
+		"at the path that value binds (A2UI's two-way binding), as a TextField writes its text. " +
+		"A colour that the sliders make outside sRGB loses chroma until it fits; a hex that the user types is written as typed, in lower case.", Props: []PropDef{
+		{Name: "value", Index: 1, Kind: KString, Critical: true, Colour: true,
+			Doc: "The colour, as #rrggbb. Bind it to a path, such as {\"@path\": \"/colour\"}, so that the user can change it. " +
+				"A bound value that is not #rrggbb shows as it is, as an error."},
+		{Name: "label", Index: 2, Kind: KString, Doc: "The label of the colour picker."},
+		{Name: "weight", Index: 3, Kind: KNumber, Doc: docWeight}}},
 	// ProgressBar is mosey's own (B3), with the code and the properties
 	// of §3.1 of docs/plans/base-catalog-and-themes.md: it has no
 	// critical property, as a bar with neither shows an empty track. Its
@@ -573,6 +593,12 @@ func propSchema(p PropDef) map[string]any {
 				"then": map[string]any{"anyOf": []any{map[string]any{"format": "date"}, map[string]any{"format": "time"}, map[string]any{"format": "date-time"}}},
 			}}}
 		}
+		if p.Colour {
+			return map[string]any{"allOf": []any{ref("DynamicString"), map[string]any{
+				"if":   map[string]any{"type": "string"},
+				"then": map[string]any{"pattern": "^#[0-9a-fA-F]{6}$"},
+			}}}
+		}
 		return ref("DynamicString")
 	case KNumber:
 		return ref("DynamicNumber")
@@ -659,7 +685,7 @@ func CatalogJSON() []byte {
 			"The local layout (layout.jsonl) may also hold mosey_mode, \"separate\" (the default) or \"combined\", " +
 			"and root must reach exactly one Terminal. " +
 			"mosey also takes A2UI's basic catalog, " + BasicCatalogID + ": this catalog restates its components and functions, " +
-			"with Terminal, Surfaces and ProgressBar as mosey's own, which the basic catalog id does not take. " +
+			"with Terminal, Surfaces, ColorPicker and ProgressBar as mosey's own, which the basic catalog id does not take. " +
 			"A surface's catalogId, a component's @catalogId and a call's catalogId each name one of the two; " +
 			"an item with no id takes the surface's, and an item with neither is refused. " +
 			"Video and AudioPlayer are not supported yet. " +

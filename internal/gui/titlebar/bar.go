@@ -3,6 +3,7 @@ package titlebar
 import (
 	"image/color"
 
+	"github.com/danielbodart/mosey/internal/gui/oklch"
 	"github.com/danielbodart/mosey/internal/gui/statusmark"
 	"github.com/danielbodart/mosey/internal/gui/theme"
 )
@@ -48,8 +49,8 @@ func (k Kind) Colour(th *theme.Theme) color.NRGBA {
 	default:
 		return tr.Local
 	}
-	o := FromSRGB(accent)
-	return SRGB(OKLCH{L: tr.Lightness, C: o.C * tr.Chroma, H: o.H})
+	o := oklch.FromSRGB(accent)
+	return oklch.SRGB(oklch.OKLCH{L: tr.Lightness, C: o.C * tr.Chroma, H: o.H})
 }
 
 // Header is what the bar shows: two lines and one colour.

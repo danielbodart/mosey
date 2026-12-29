@@ -191,7 +191,7 @@ type Component struct {
 	// Kind is the component's type in catalog v1 (Text, Button,
 	// TextField, Row, Column, List, Image, Icon, Card, Divider,
 	// CheckBox, Slider, ChoicePicker, Tabs, Modal, DateTimeInput,
-	// ProgressBar), or WindowButton.
+	// ColorPicker, ProgressBar), or WindowButton.
 	Kind    string `json:"kind"`
 	Variant string `json:"variant,omitempty"`
 	// Axis is a Divider's axis or a List's direction: "horizontal" or
@@ -222,7 +222,11 @@ type Component struct {
 	// text (docs/spec/driver.md §6), and a number field's is the text
 	// that the user typed, also while it is no number. Invalid says that
 	// a number field's text is no number: it has the error edge, and the
-	// field does not write it (ui.md §7).
+	// field does not write it (ui.md §7). A ColorPicker's Value is its
+	// value as it is, and Invalid says that it is no "#rrggbb": its
+	// swatch has the error edge. Its Children are its parts: a Slider
+	// each for L, C and h, and the TextField of its hex, whose Invalid
+	// says that its text is no colour, which it does not write.
 	Value   string `json:"value,omitempty"`
 	Invalid bool   `json:"invalid,omitempty"`
 	// Caret is a TextField's caret, as a character offset into its

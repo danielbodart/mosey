@@ -493,6 +493,7 @@ var roles = map[string]Role{
 	"Tabs":          RolePageTabList,
 	"Slider":        RoleSlider,
 	"ChoicePicker":  RoleListBox,
+	"ColorPicker":   RoleColorChooser,
 	"DateTimeInput": RoleDateEditor,
 	"ProgressBar":   RoleProgressBar,
 	"AudioPlayer":   RoleAudio,
@@ -586,6 +587,19 @@ func (b *builder) component(parent *node, sc scope, c driver.Component) bool {
 		// AT-SPI's Value interface, which this bridge does not have yet
 		// (stage 3 step 7 of docs/plans/base-catalog-and-themes.md).
 		st = st.With(StateFocusable)
+	case "ColorPicker":
+		// A colour chooser, named by its label, whose children are its
+		// parts: a slider each for L, C and h, and the hex entry. Its
+		// colour goes to a screen reader as its description, "#rrggbb",
+		// as its swatch shows it; a value that is no colour is said as it
+		// is, with invalid-entry, as the error edge shows it (ui.md §7).
+		// The picker itself is no stop: its parts are.
+		if n.desc == "" {
+			n.desc = clean(c.Value)
+		}
+		if c.Invalid {
+			st = st.With(StateInvalidEntry)
+		}
 	case "ProgressBar":
 		// A progress bar takes no keys and no press. Its value goes to a
 		// screen reader as its description, such as "25%", since this

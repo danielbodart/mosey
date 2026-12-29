@@ -1,4 +1,4 @@
-package titlebar
+package oklch
 
 import (
 	"image/color"
@@ -6,12 +6,13 @@ import (
 )
 
 // OKLCH is a colour in the OKLCH space: lightness L (0 to 1), chroma C
-// and hue H in degrees. It is OKLab in polar form.
-//
-// The OKLab formulas are Björn Ottosson's, from "A perceptual color space
-// for image processing" (2020, bottosson.github.io/posts/oklab). He put
-// them in the public domain. CSS Color 4 uses the same space.
+// and hue H in degrees. It is OKLab in polar form (doc.go).
 type OKLCH struct{ L, C, H float64 }
+
+// MaxChroma is the end of the ColorPicker's chroma slider. CSS Color 4
+// takes 0.4 as 100% of an oklch() chroma (§9.4), and no sRGB colour has
+// a chroma above about 0.33, so the range holds every sRGB colour.
+const MaxChroma = 0.4
 
 // FromSRGB converts an 8-bit sRGB colour to OKLCH. It ignores alpha.
 func FromSRGB(c color.NRGBA) OKLCH {
@@ -24,28 +25,47 @@ func FromSRGB(c color.NRGBA) OKLCH {
 }
 
 // SRGB converts o to an opaque 8-bit sRGB colour. A colour outside the
-// sRGB gamut keeps its lightness and hue, and loses chroma until it fits.
-// CSS Color 4 does the same in "CSS Gamut Mapping to an RGB Destination"
-// (§14.2). We skip that algorithm's "just noticeable difference" step: a
-// title bar needs only the plain bisection on chroma.
+// sRGB gamut is gamut mapped first (Gamut).
 func SRGB(o OKLCH) color.NRGBA {
-	o.L = min(max(o.L, 0), 1)
-	o.C = max(o.C, 0)
-	r, g, b := o.linear()
-	if !inGamut(r, g, b) {
-		lo, hi := 0.0, o.C
-		// 40 halvings take the chroma error far below one 8-bit step.
-		for range 40 {
-			mid := (lo + hi) / 2
-			if inGamut(OKLCH{o.L, mid, o.H}.linear()) {
-				lo = mid
-			} else {
-				hi = mid
-			}
-		}
-		r, g, b = OKLCH{o.L, lo, o.H}.linear()
-	}
+	r, g, b := Gamut(o).linear()
 	return color.NRGBA{R: fromLinear(r), G: fromLinear(g), B: fromLinear(b), A: 0xff}
+}
+
+// Gamut is o held to the sRGB gamut. The lightness is held to 0 to 1 and
+// the chroma to at least 0. A colour outside the gamut then keeps its
+// lightness and hue, and loses chroma until it fits: the chroma search
+// of CSS Color 4's "CSS Gamut Mapping to an RGB Destination" (§14.2), with no
+// "just noticeable difference" step (doc.go). A part that is not a finite
+// number reads as 0, so the result is always finite. The hue is kept as
+// it is: it can be outside 0 to 360, which means the same hue.
+func Gamut(o OKLCH) OKLCH {
+	o.L = min(max(finite(o.L), 0), 1)
+	o.C = max(finite(o.C), 0)
+	o.H = finite(o.H)
+	if inGamut(o.linear()) {
+		return o
+	}
+	lo, hi := 0.0, o.C
+	// 40 halvings take the chroma error far below one 8-bit step.
+	for range 40 {
+		mid := (lo + hi) / 2
+		if inGamut(OKLCH{o.L, mid, o.H}.linear()) {
+			lo = mid
+		} else {
+			hi = mid
+		}
+	}
+	o.C = lo
+	return o
+}
+
+// finite is v, or 0 when v is NaN or an infinity. min and max pass a NaN
+// on, so a NaN must go before them.
+func finite(v float64) float64 {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0
+	}
+	return v
 }
 
 func (o OKLCH) linear() (r, g, b float64) {

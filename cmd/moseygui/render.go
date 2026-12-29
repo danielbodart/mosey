@@ -217,6 +217,8 @@ func (r *renderer) kind(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 		return r.slider(gtx, seq, n)
 	case "ChoicePicker":
 		return r.choicePicker(gtx, seq, n)
+	case "ColorPicker":
+		return r.colorPicker(gtx, seq, n)
 	case "DateTimeInput":
 		return r.dateTime(gtx, seq, n)
 	case "List":

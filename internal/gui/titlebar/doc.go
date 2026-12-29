@@ -14,8 +14,8 @@
 //
 // GNOME Console makes each colour from an Adwaita accent colour. In dark
 // mode, it sets the OKLCH lightness to 0.32 and the chroma to 32% of the
-// accent's chroma (terminal.md §1.2). This package does the same, so it has
-// its own small sRGB to OKLCH conversion (oklch.go).
+// accent's chroma (terminal.md §1.2). This package does the same, with the
+// sRGB to OKLCH conversion of internal/gui/oklch.
 //
 // The remote program controls the title, the directory, the host in the
 // OSC 7 URI and the container name, so all of them are attacker input

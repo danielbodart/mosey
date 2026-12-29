@@ -620,7 +620,7 @@ the renderer can follow A2UI (§7):
 
 - A **field path** is the path that the `value` of an input binds, as
   the renderer resolves it from the root (§7). The inputs are `TextField`,
-  `CheckBox`, `Slider`, `ChoicePicker` and `DateTimeInput` (§3.3 of `docs/plans/base-catalog-and-themes.md`). In a template, a relative
+  `CheckBox`, `Slider`, `ChoicePicker`, `DateTimeInput` and `ColorPicker` (§3.3 of `docs/plans/base-catalog-and-themes.md`). In a template, a relative
   path is under the row, and the field path holds the field of each row
   of the list, also of a row that comes later. A literal `value`, and
   one that binds `/`, give no field path.
@@ -792,6 +792,9 @@ the prop's `len` exactly:
 - A literal string that the catalog marks a date (`DateTimeInput`'s
   `min` and `max`) is a date, a time or a date-time that §7 accepts. On
   the wire, another string is malformed.
+- A literal string that the catalog marks a colour (`ColorPicker`'s
+  `value`) is `#` and six hex digits, in either case [CSS Color 4
+  §5.2]. On the wire, another string is malformed.
 - A literal number that the catalog marks whole (`Slider`'s `steps`) is
   a whole number of at least 1 [A2UI: `"type": "integer", "minimum":
   1`]. On the wire, another number is malformed.
@@ -1504,6 +1507,7 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
 | 16 | `ChoicePicker` | **options** (each a label and a string value, at most `MaxOptions`), **value** (a list of strings), label, variant (`mutuallyExclusive`, `multipleSelection`), displayStyle (`checkbox`, `chips`), filterable (a literal boolean), `@checks`, weight | remote programs |
 | 17 | `Slider` | **value**, **max** (a literal number), label, min (a literal number, 0 when absent), steps (a literal whole number of at least 1), `@checks`, weight | remote programs |
 | 18 | `DateTimeInput` | **value** (an ISO 8601 date, time or date-time), label, enableDate and enableTime (literal booleans), min, max, `@checks`, weight | remote programs; galley's `--calendar` and `--add-calendar` |
+| 19 | `ColorPicker` | **value** (`#rrggbb`), label, weight | remote programs; galley's `--color-selection` |
 | 20 | `ProgressBar` | value (0 to 1), variant (`determinate`, `indeterminate`), weight | remote programs; galley's `--progress` |
 
 - A critical property is also required: a component without it is
@@ -1757,6 +1761,49 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
     part when an arrow key changes it, and has a ring in the grid.
   - `@checks` are read and bounded. The client evaluates them at step
     16 of §8.4 in `docs/plans/base-catalog-and-themes.md`.
+  - The keys are in §12.
+- **A `ColorPicker`** is a control for a colour. It is mosey's own, not
+  in A2UI's basic catalog [D: Dan, B3 in
+  `docs/plans/base-catalog-and-themes.md`], so the basic id refuses it
+  (§7.0). `value` is critical.
+  - `value` is a string, a binding or a call that gives one (A2UI's
+    `DynamicString`): `#` and six hex digits, in either case [CSS Color 4
+    §5.2]. A literal of another form is refused (§4.2) [D: Claude,
+    2026-12-29: the component is ours, so its schema is strict]. A
+    bound value of another form shows as it is in the hex field, with
+    the error edge on the field and the swatch, and the sliders show
+    0. An empty value shows the field's label, with no error edge, as an
+    empty field does.
+  - It writes `#rrggbb` in lower case [plan §3.1]. It is an input, as a
+    `TextField` is: the renderer writes to its own copy of the data
+    model at the path that `value` binds, and the write counts cover
+    the path (§4.1). A literal `value`, a call or a binding of `/`
+    shows, and the user cannot change it.
+  - `view.Build` makes its parts [plan §4.1]: a `Slider` each for the
+    colour's OKLCH lightness (0 to 1), chroma (0 to 0.4, 100% of an
+    `oklch()` chroma in CSS Color 4 §9.4) and hue (0 to 360), named
+    `Lightness`, `Chroma` and `Hue`, and a one-line `TextField` named
+    `Hex`. Each part is a stop and draws, takes keys and shows in the
+    driver as its kind does. Each part's change writes the picker's
+    colour. The names are English [D: Claude, 2026-12-29: no locale
+    yet].
+  - A slider's move changes its channel only. A colour outside sRGB
+    keeps its lightness and hue and loses chroma until it fits: the
+    chroma search of CSS Color 4 §14.2, with no JND step
+    (`internal/gui/oklch`). The written hex is the colour that the
+    sliders then show.
+  - The hex field writes only a text that is `#rrggbb`, in lower case,
+    and as typed otherwise: it never goes through OKLCH. A text that is
+    no colour yet shows with the error edge and writes nothing [plan
+    §4.1: "an invalid value gets an error edge and no write"]. When a
+    slider or the owner changes the colour, the field shows the new
+    value.
+  - The sliders show the colour's OKLCH. The renderer keeps the OKLCH
+    value that a slider made last and shows it while the colour is still
+    the one that it draws as [D: Claude, 2026-12-29]: many OKLCH values
+    give one 8-bit colour, so without it a key step that keeps the colour
+    would not move its slider, and the hue of a grey would be lost. A
+    typed hex or the owner's write drops it.
   - The keys are in §12.
 - **A `ProgressBar`** shows how far a task is. It is mosey's own, not in
   A2UI's basic catalog [D: Dan, B3 in
@@ -2027,7 +2074,7 @@ moseygui takes two catalogs [D: Dan, 2026-12-27, B25 and B26 in
   [A2UI `catalogs/basic/v1/catalog.json`].
 
 mosey's catalog restates the basic components and functions. It adds
-mosey's own components: now `Terminal`, `Surfaces` and `ProgressBar`. One surface can
+mosey's own components: now `Terminal`, `Surfaces`, `ColorPicker` and `ProgressBar`. One surface can
 mix the two catalogs, as A2UI permits [A2UI `a2ui_protocol.md`].
 
 1. A surface names either id as its default in `catalogId`, or no
@@ -2357,6 +2404,7 @@ variant `primary` uses the button's primary tokens. The map:
 | `Tabs` | the width of its place; a strip of the titles from the left, in rows of `tabs.height` that wrap at the width, each title a `Text` `body` with `tabs.padding` at its sides; `tabs.gap` below it, the active tab's child. `tabs.shape` `underline`: a line of `border.edge` in `color.outline-variant` along the strip's bottom, the active title in `color.primary` over a line of `tabs.indicator` in `color.primary`; `pill`: the active title in `color.on-secondary-container` on a fill of `color.secondary-container` with the corner `radius.tabs`; `segmented`: an edge of `border.edge` in `color.outline` round each row, with the corner `radius.tabs` and a line between two titles, the active one as a pill's. Other titles in `color.on-surface-variant`. Selected, a ring of `border.focus` in `color.focus` inside the active title. `spacing.pad` round the strip |
 | `DateTimeInput` | the width of its place; the label a `Text` `body`, then `control.date.gap`, then the field as a `TextField`: each part a `Text` `body`, the letters of an empty part in the caption's colour; selected, a fill of `state.selected.alpha` of `color.focus` behind the part under the cursor; a value that it does not write has the error edge of a `number` field. With a date, `control.date.gap` below the field, then the grid: 7 cells of `control.date.cell` across, or less in a narrow place; a row of the month and year as a `Text` `body` with the icons `arrowBack` and `arrowForward` at its ends, half a cell high; a row of the day names as a `Text` `caption`; the days as a `Text` `body` in `color.on-surface`; the chosen day on a circle of `color.primary` in `color.on-primary`; today in a ring of `border.edge` in `color.primary`; a day out of the range in `color.on-surface` at `control.date.disabled`. `spacing.pad` round it |
 | `Slider` | the width of its place; the label a `Text` `body`, with the value as a `Text` `caption` at the end of its line, at least `control.slider.gap` after the label; under it a track of `control.slider.track` with round ends, `color.primary` up to the thumb and `color.secondary-container` after it; a round thumb of `control.slider.thumb` in `color.primary`, whose centre stays half its width inside the ends. Selected, a ring of `border.focus` in `color.focus` round the thumb. `spacing.pad` round it |
+| `ColorPicker` | the width of its place; the label a `Text` `body`, then `control.colour.gap`, then a swatch of the colour, the width of its place and `control.colour.swatch` high, with the corner `radius.swatch` and an edge of `border.edge` in `color.outline`; a value that is no colour draws no fill, with the error edge of a `number` field. `spacing.pad` round these; below them its parts, each as a `Slider` or a `TextField` draws, a slider's value as CSS Color 4 writes `oklch()` (`72.3%`, `0.123`, `145.2°`) |
 | `ProgressBar` | the width of its place; a track of `control.progress.track` with the corner `radius.progress` in `color.secondary-container`; on it, cut to the track, the fill in `color.primary`. `indeterminate`: a fill of `control.progress.share` of the track that slides across it once in each `control.progress.cycle`, coming in at the start and going out at the end. `spacing.pad` round it |
 | a surface's panel | `color.surface-container` over `color.surface` |
 | a surface without the focus | an edge of `border.edge` in `color.outline-variant` |
@@ -3144,7 +3192,10 @@ the `description` of `Button.action` and `List.children` in
     `TextField` and `DateTimeInput`, in the order that they draw [D:
     Claude]. A `DateTimeInput` is a field, as a `TextField`: ArrowUp and
     ArrowDown are its own, so it is no row of a `List` [D: Claude,
-    2026-12-29]. The strip of
+    2026-12-29]. A `ColorPicker` is no stop: its parts are, a `Slider`
+    each and then the `TextField`, with the keys of their kinds (plan
+    §4.2). In a `List`, its sliders are rows, and its hex field is no
+    stop, as a field in a `List` is not. The strip of
     a `Tabs` is a part, before the parts of its active tab; a tab that
     is not active gives none. A Button in a
     Button's label is not a part. A `CheckBox`, a `Slider` or a
@@ -3260,7 +3311,8 @@ the `description` of `Button.action` and `List.children` in
     item=`. `item` is the option of a `ChoicePicker`, -1 in its filter,
     the part under the cursor of a `DateTimeInput`, and 0 for every
     other stop. A `DateTimeInput`'s change logs `surface date id=
-    source= shown= written=`.
+    source= shown= written=`, and a `ColorPicker`'s write `surface
+    colour id= source= value=`.
 - **Elevated actions go through galley** [G20 (9)]. mosey adds no
   approval of its own. An owner that needs approval for what an action
   does asks galley itself. galley's own surfaces are stage two

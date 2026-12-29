@@ -825,6 +825,12 @@ func fuzzSeeds(f *testing.F) {
 		dateTime("a", `"label":"When","value":{"@path":"/w"},"enableDate":true,"enableTime":true,"min":"2026-01-01","max":{"@path":"/m"},"@checks":[{"condition":{"@path":"/ok"}}]`),
 		dateTime("b", `"value":"09:30","enableTime":true,"min":"09:00:00+01:00"`),
 		dateTime("c", `"value":"soon"`)))).Diff(NewSurfaces()))
+	// ColorPickers: bound to a colour and to a value that is none, a
+	// literal in upper case, and in a tab (stage 3 step 14).
+	f.Add(surfacesOf(f, surfaceOf(f, 1, dataLine(`{"c":"#5fe3b8","x":"red"}`, column("root", "a", "b", "t"),
+		colorPicker("a", `"label":"Accent","value":{"@path":"/c"}`), colorPicker("b", `"value":"#ABCDEF"`),
+		`{"id":"t","component":"Tabs","tabs":[{"title":"A","child":"ta"}]}`,
+		colorPicker("ta", `"value":{"@path":"/x"},"label":{"@path":"/c"}`)))).Diff(NewSurfaces()))
 	// ProgressBars: bound, indeterminate, a literal value outside 0 to 1
 	// and one with no property (stage 3 step 13).
 	f.Add(surfacesOf(f, surfaceOf(f, 1, dataLine(`{"p":0.4}`, column("root", "a", "b", "c", "d"),

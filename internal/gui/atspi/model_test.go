@@ -918,3 +918,48 @@ func TestAProgressBarSaysItsValueOrThatItIsIndeterminate(t *testing.T) {
 		t.Errorf("the indeterminate states %v: it has no rect", st)
 	}
 }
+
+// A ColorPicker is a colour chooser named by its label, with its colour
+// as its description and its parts as its children: a slider each for
+// L, C and h, and the hex entry. It is no stop itself. A value that is
+// no colour has invalid-entry, as its swatch has the error edge.
+func TestAColorPickerIsAColourChooserWithItsPartsInside(t *testing.T) {
+	w := sample()
+	part := func(node uint64, kind, text string) driver.Component {
+		c := driver.Component{ID: "tint", Node: node, Kind: kind, Text: text, Enabled: true, Rect: rect(10, 550, 200, 24)}
+		if kind == "Slider" {
+			c.Slider = &driver.Range{Value: 0.5, Max: 1}
+		} else {
+			c.Value = "#5fe3b8"
+		}
+		return c
+	}
+	w.Surfaces[0].Root.Children = append(w.Surfaces[0].Root.Children,
+		driver.Component{ID: "tint", Node: 30, Kind: "ColorPicker", Text: "Accent", Value: "#5fe3b8", Enabled: true,
+			Children: []driver.Component{part(31, "Slider", "Lightness"), part(32, "Slider", "Chroma"), part(33, "Slider", "Hue"), part(34, "TextField", "Hex")}},
+		driver.Component{ID: "bad", Node: 40, Kind: "ColorPicker", Text: "Broken", Value: "red", Invalid: true, Enabled: true})
+	m := New("moseygui", "1")
+	m.SetWindow(w)
+	states := func(p string) States {
+		ws := call(t, m, p, IfaceAccessible, "GetState").Body[0].([]uint32)
+		return States(uint64(ws[0]) | uint64(ws[1])<<32)
+	}
+	p := find(t, m, RoleColorChooser, "Accent")
+	if d := m.nodes[p].desc; d != "#5fe3b8" {
+		t.Errorf("the description %q", d)
+	}
+	if st := states(p); st.Has(StateFocusable) || st.Has(StateInvalidEntry) || !st.Has(StateShowing) {
+		t.Errorf("the states %v", st)
+	}
+	for _, name := range []string{"Lightness", "Chroma", "Hue"} {
+		if s := find(t, m, RoleSlider, name); m.nodes[s].parent != p {
+			t.Errorf("the %s slider is not inside the picker", name)
+		}
+	}
+	if e := find(t, m, RoleEntry, "Hex"); m.nodes[e].parent != p {
+		t.Error("the hex entry is not inside the picker")
+	}
+	if st := states(find(t, m, RoleColorChooser, "Broken")); !st.Has(StateInvalidEntry) {
+		t.Errorf("a value that is no colour has the states %v", st)
+	}
+}
