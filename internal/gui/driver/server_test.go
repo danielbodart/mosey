@@ -109,6 +109,30 @@ func TestTheScreenIsTheNewestOne(t *testing.T) {
 	}
 }
 
+// writeCounter counts the writes to it.
+type writeCounter struct {
+	buf    bytes.Buffer
+	writes int
+}
+
+func (w *writeCounter) Write(p []byte) (int, error) {
+	w.writes++
+	return w.buf.Write(p)
+}
+
+// A reader such as grep -q closes the pipe at its first match. A second
+// write would then get SIGPIPE, so the screen goes in one write.
+func TestTheScreenGoesOutInOneWrite(t *testing.T) {
+	s, dirs, _ := serve(t)
+	s.Screen([]string{"$ echo hi", "hi", "$"})
+	var out writeCounter
+	var errOut bytes.Buffer
+	status := Main([]string{"screen"}, dirs, strings.NewReader(""), &out, &errOut)
+	if status != 0 || out.buf.String() != "$ echo hi\nhi\n$\n" || out.writes != 1 {
+		t.Fatalf("%d %q in %d writes: %s", status, out.buf.String(), out.writes, errOut.String())
+	}
+}
+
 func TestAWaitFindsALineThatCameBefore(t *testing.T) {
 	s, dirs, _ := serve(t)
 	s.Event("keys ready=false")
