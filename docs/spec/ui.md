@@ -1701,6 +1701,8 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
     the option that the keys act on when that option changes. An option
     out of view takes no click [D: Claude, 2026-12-28: a picker holds
     up to `MaxOptions` options].
+    In a `List`, a picker has no limit on its height, so its options
+    do not scroll: the `List` scrolls to the focused option (§12).
 - **A `DateTimeInput`** is a field for a date, a time or both [A2UI
   basic catalog, `DateTimeInput`]. A2UI makes `value` required, so it is
   critical here. `value` is a string, a binding or a call that gives one
@@ -3151,6 +3153,19 @@ the `description` of `Button.action` and `List.children` in
     selected Button that is not a row gets the focus ring's line on its
     edge, because a tint does not show on a fill [D: Claude]. A key
     that moves the selection out of view scrolls its `List` to it.
+    In a short row, the `List` scrolls to the row. In a tall row, it
+    scrolls to the focus inside the row: the focused option of a
+    `ChoicePicker`, the active title of a `Tabs`, or a stop inside the
+    row, such as a `CheckBox` in a `Column`. The `List` scrolls the
+    least amount that brings the focus into view, with room for the
+    focus ring, as the web's `scrollIntoView` with block `nearest`. A
+    focus that is longer than the view shows its start. A `Button`, a
+    `CheckBox` or a `Slider` that is the row itself is a short row
+    (B33 of `docs/plans/base-catalog-and-themes.md`) [GTK and the web
+    scroll to the focused widget, not to its container; Dan,
+    2026-12-29]. The caret's line of a `longText` field and the part
+    under the cursor of a `DateTimeInput` are their focus too, but a
+    field in a `List` is no stop yet.
   - The key log says each change: `surface select id= source= row=
     item=`. `item` is the option of a `ChoicePicker`, -1 in its filter,
     the part under the cursor of a `DateTimeInput`, and 0 for every

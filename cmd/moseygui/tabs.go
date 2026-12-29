@@ -186,6 +186,8 @@ func (r *renderer) tabStrip(gtx layout.Context, seq uint64, n *uiview.Node, acti
 		// to its own area.
 		if i == active && selected {
 			r.selectionRing(gtx, image.Rectangle{Max: t.at.Size()}.Inset(3*gtx.Dp(unit.Dp(float32(th.Ring)))), st.Radius)
+			// The focus is the active title (B33).
+			r.focusPart(seq, n, t.at)
 		}
 		o.Pop()
 		if seq != 0 {

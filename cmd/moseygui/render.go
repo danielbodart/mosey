@@ -81,6 +81,10 @@ type renderer struct {
 	// modals are the open Modals that the surface being drawn has drawn
 	// the trigger of, whose dialogs draw after its tree (modal.go).
 	modals []*uiview.Node
+	// measuring says that a List lays out its rows to find where the
+	// focus is (revealFocus): the selected node places its focus
+	// (placedFocus, placedNodeFocus, focusPart).
+	measuring bool
 }
 
 // face is the font of role in the frame's theme.
@@ -137,6 +141,12 @@ const (
 	placedList
 	placedSurface
 	placedTerminal
+	// The focus of the selected node, which only a List's layout that
+	// looks for it draws (renderer.measuring, revealFocus): a part of the
+	// node, such as a ChoicePicker's focused option, or the whole node.
+	// Nothing else sees them: that layout drops what it placed.
+	placedFocus
+	placedNodeFocus
 )
 
 // moved moves the placed rectangles from index start by off: the node
@@ -158,9 +168,24 @@ func (r *renderer) node(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 	if (gtx.Constraints.Max.X <= 0 || gtx.Constraints.Max.Y <= 0) && n.Type != "Terminal" {
 		return layout.Dimensions{Size: gtx.Constraints.Min}
 	}
+	from := len(r.placed)
 	d := r.kind(gtx, seq, n)
 	d.Size = gtx.Constraints.Constrain(d.Size)
+	// The selected node that placed no part as its focus is its focus
+	// itself (revealFocus).
+	if r.measuring && seq != 0 && r.wd.selected(seq, n.Key) && !slices.ContainsFunc(r.placed[from:], func(p placedAt) bool { return p.kind == placedFocus }) {
+		r.placed = append(r.placed, placedAt{kind: placedNodeFocus, key: nodeKey{seq, n.Key}, rect: image.Rectangle{Max: d.Size}})
+	}
 	return d
+}
+
+// focusPart places at as the focus of the selected node n, when a List
+// looks for it (revealFocus): a part of n, from n's top left as the
+// caller draws it.
+func (r *renderer) focusPart(seq uint64, n *uiview.Node, at image.Rectangle) {
+	if r.measuring && seq != 0 {
+		r.placed = append(r.placed, placedAt{kind: placedFocus, key: nodeKey{seq, n.Key}, rect: at})
+	}
 }
 
 // kind draws n by its type.
@@ -1237,21 +1262,12 @@ func (r *renderer) list(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 		stretch = r.widestRow(gtx, seq, n, l)
 	}
 	width := gtx.Constraints.Max.X
-	if i, ok := d.scrollTo(seq, n, l.List.Position.First, l.List.Position.Offset, l.List.Position.Count); ok {
-		// A key moved the selection out of view (ui.md §12).
-		l.List.Position.First, l.List.Position.Offset = i, 0
-	}
-	start := len(r.placed)
+	// layRow draws the row i and keeps its placed rectangles in rows.
 	// Gio lays out the rows in no fixed order (a scroll back lays out
 	// the rows before First last), so each row's placed rectangles are
 	// kept by its index, from its own top left, and moved once the list
 	// says where each shown row is.
-	type row struct {
-		placed []placedAt
-		size   int
-	}
-	rows := map[int]row{}
-	dims := l.List.Layout(gtx, len(n.Children), func(gtx layout.Context, i int) layout.Dimensions {
+	layRow := func(gtx layout.Context, i int, rows map[int]listRow) layout.Dimensions {
 		from := len(r.placed)
 		if axis == layout.Horizontal {
 			gtx.Constraints.Max.X = width
@@ -1269,9 +1285,18 @@ func (r *renderer) list(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 			}
 		}
 		d := r.node(gtx, seq, n.Children[i])
-		rows[i] = row{placed: slices.Clone(r.placed[from:]), size: axis.Convert(d.Size).X}
+		rows[i] = listRow{placed: slices.Clone(r.placed[from:]), size: axis.Convert(d.Size).X}
 		r.placed = r.placed[:from]
 		return d
+	}
+	if row, ok := d.movedRow(seq, n); ok {
+		// A key moved the selection, maybe out of view (ui.md §12).
+		r.revealFocus(gtx, n, l, row, layRow)
+	}
+	start := len(r.placed)
+	rows := map[int]listRow{}
+	dims := l.List.Layout(gtx, len(n.Children), func(gtx layout.Context, i int) layout.Dimensions {
+		return layRow(gtx, i, rows)
 	})
 	r.placed = r.placed[:start]
 	pos := l.List.Position
@@ -1292,6 +1317,117 @@ func (r *renderer) list(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 	}
 	r.placed = append(r.placed, placedAt{kind: placedList, key: k, source: n.ID, rect: area})
 	return dims
+}
+
+// listRow is a row of a List as a layout of it drew it: what it placed,
+// from its own top left, and its size along the List's axis.
+type listRow struct {
+	placed []placedAt
+	size   int
+}
+
+// revealFocus scrolls the List n, whose scroll is l, so that the focus
+// in the stop row shows, after a key moved the selection to it (B33 of
+// docs/plans/base-catalog-and-themes.md). layRow draws a row, as the
+// List draws it.
+//
+// The focus is a part of the row that the selected node says where it
+// is (placedFocus): the focused option of a ChoicePicker, the line of
+// the caret of a longText field, the part of a DateTimeInput under its
+// cursor, or the active title of a Tabs. Else it is the selected node,
+// which can be a stop inside the row, such as a CheckBox in a Column
+// (placedNodeFocus). A layout of the List with no input, whose ops and
+// placed rectangles are dropped, finds it, and where the row is (as
+// widestRow measures): the List then scrolls the least that brings the
+// focus into view (view.Reveal), with room for the focus ring, as the
+// ChoicePicker's own scroll leaves (choiceOptions). A focus that is the
+// whole row (view.FocusIsRow) scrolls as before B33 (view.RowInView),
+// with no layout.
+//
+// A scroller inside the row, such as a ChoicePicker's options that its
+// place bounds, scrolls to its focus in that layout first, and reports
+// the part of it that shows; the List then scrolls to that.
+func (r *renderer) revealFocus(gtx layout.Context, n *uiview.Node, l *widget.List, row uiview.Row,
+	layRow func(layout.Context, int, map[int]listRow) layout.Dimensions) {
+	pos := l.List.Position
+	i := row.Child
+	if uiview.FocusIsRow(n, row) {
+		if to, ok := uiview.RowInView(i, pos.First, pos.Offset, pos.Count); ok {
+			l.List.Position.First, l.List.Position.Offset = to, 0
+		}
+		return
+	}
+	axis := l.List.Axis
+	g := gtx
+	g.Source = input.Source{}
+	from := len(r.placed)
+	m := op.Record(gtx.Ops)
+	measuring := r.measuring
+	r.measuring = true
+	rows := map[int]listRow{}
+	l.List.Layout(g, len(n.Children), func(g layout.Context, j int) layout.Dimensions {
+		return layRow(g, j, rows)
+	})
+	shown := l.List.Position
+	if _, ok := rows[i]; !ok {
+		// The row is far from the view, so the List did not lay it out:
+		// it draws alone, with the constraints that the List gives a row.
+		cg := g
+		if axis == layout.Vertical {
+			cg.Constraints = layout.Constraints{Min: image.Pt(gtx.Constraints.Min.X, 0), Max: image.Pt(gtx.Constraints.Max.X, unbounded)}
+		} else {
+			cg.Constraints = layout.Constraints{Min: image.Pt(0, gtx.Constraints.Min.Y), Max: image.Pt(unbounded, gtx.Constraints.Max.Y)}
+		}
+		layRow(cg, i, rows)
+	}
+	r.measuring = measuring
+	m.Stop()
+	r.placed = r.placed[:from]
+	l.List.Position = pos
+	focus, ok := focusIn(rows[i].placed)
+	if !ok {
+		// The row drew no focus: it scrolls as before B33.
+		if to, ok := uiview.RowInView(i, pos.First, pos.Offset, pos.Count); ok {
+			l.List.Position.First, l.List.Position.Offset = to, 0
+		}
+		return
+	}
+	along := func(p image.Point) int { return axis.Convert(p).X }
+	ring := 3 * gtx.Dp(unit.Dp(float32(r.f.th.Ring)))
+	span := uiview.Span{Min: along(focus.Min) - ring, Max: along(focus.Max) + ring}
+	view := along(gtx.Constraints.Max)
+	var top int
+	switch {
+	case i < shown.First:
+		top = -span.Max
+	case i >= shown.First+shown.Count:
+		top = view
+	default:
+		top = -shown.Offset
+		for j := shown.First; j < i; j++ {
+			top += rows[j].size
+		}
+	}
+	if to := uiview.Reveal(top, span, view); to != top {
+		// Gio's List lays out the rows before First when Offset is
+		// less than 0, so the row's top can be anywhere in the view.
+		l.List.Position.First, l.List.Position.Offset = i, -to
+	}
+}
+
+// focusIn is the focus that a row drew (placedFocus, else
+// placedNodeFocus), from the row's top left.
+func focusIn(placed []placedAt) (image.Rectangle, bool) {
+	node, found := image.Rectangle{}, false
+	for _, p := range placed {
+		switch p.kind {
+		case placedFocus:
+			return p.rect, true
+		case placedNodeFocus:
+			node, found = p.rect, true
+		}
+	}
+	return node, found
 }
 
 // widestRow is the size across of the widest row that the List n shows

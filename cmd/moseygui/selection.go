@@ -109,34 +109,22 @@ func (w *window) takeStep(d *uiWidgets, seq uint64, st uiview.Step, parts []uivi
 	}
 }
 
-// scrollTo moves the List l of the surface seq so that its selected row
-// shows, after a key moved the selection (selMoved). n is the List's
-// node, and first, offset and count are its scroll position (Gio's
-// layout.Position). A row above the shown ones, or the top one when it
-// shows only in part, comes to the top, and one below to the bottom.
-func (d *uiWidgets) scrollTo(seq uint64, n *uiview.Node, first, offset, count int) (int, bool) {
+// movedRow is the stop of the List n of the surface seq that a key
+// moved the selection to (selMoved), so that the List scrolls to its
+// focus (revealFocus), and false when the selection did not move there.
+// It takes the move: the List scrolls once for it.
+func (d *uiWidgets) movedRow(seq uint64, n *uiview.Node) (uiview.Row, bool) {
 	if !d.selMoved[seq] || d.focus.At() != seq {
-		return 0, false
+		return uiview.Row{}, false
 	}
 	parts := uiview.Parts(n, shownIn{d, seq})
 	if len(parts) != 1 {
-		return 0, false
+		return uiview.Row{}, false
 	}
 	_, ri, ok := uiview.Find(parts, d.sel[seq])
 	if !ok {
-		return 0, false
+		return uiview.Row{}, false
 	}
 	delete(d.selMoved, seq)
-	i := parts[0].Rows[ri].Child
-	switch {
-	case i < first, i == first && offset > 0:
-		return i, true
-	case count <= 1:
-		return i, i != first
-	case i >= first+count-1:
-		// The last row that shows can show only in part, so the row
-		// comes to the one before it.
-		return i - count + 2, true
-	}
-	return 0, false
+	return parts[0].Rows[ri], true
 }

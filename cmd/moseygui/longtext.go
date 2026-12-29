@@ -143,6 +143,16 @@ func (r *renderer) longTextField(gtx layout.Context, seq uint64, n *uiview.Node)
 				}
 				sc.off = min(max(sc.off, 0), height-inner)
 			}
+			if selected {
+				// The focus is the line of the caret, at the end of the
+				// text, down to the box's edge below it (B33). An empty
+				// field's caret is on its first line.
+				at := ty
+				if n.Value != "" {
+					at = max(ty+height-line-sc.off, 0)
+				}
+				r.focusPart(seq, n, image.Rect(0, at, box.X, min(at+line+ty, box.Y)))
+			}
 			t := op.Offset(image.Pt(sx, ty)).Push(gtx.Ops)
 			area := clip.Rect{Max: image.Pt(max(box.X-2*sx, 0), inner)}.Push(gtx.Ops)
 			if height > inner {

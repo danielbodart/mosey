@@ -294,6 +294,11 @@ func (r *renderer) dateField(gtx layout.Context, seq uint64, n *uiview.Node, seg
 		t := op.Offset(image.Pt(x, ty)).Push(gtx.Ops)
 		label(shown, th.TextColour("body", nil))
 		t.Pop()
+		if selected {
+			// A value that is no date has no parts: the focus is the
+			// field.
+			r.focusPart(seq, n, rect)
+		}
 	}
 	for i, s := range segs {
 		if raw {
@@ -318,6 +323,9 @@ func (r *renderer) dateField(gtx layout.Context, seq uint64, n *uiview.Node, seg
 		at := image.Rect(x, ty, x+ld.Size.X, ty+line)
 		if selected && i == cur {
 			paint.FillShape(gtx.Ops, st.Segment, clip.Rect(at).Op())
+			// The focus is the part under the cursor, in the height of
+			// the field, whose edge has the ring (B33).
+			r.focusPart(seq, n, image.Rect(at.Min.X, 0, at.Max.X, sz.Y))
 		}
 		c := r.wd.dateClick(k, dateSegment+i)
 		t := op.Offset(at.Min).Push(gtx.Ops)

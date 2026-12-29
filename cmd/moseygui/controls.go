@@ -409,6 +409,7 @@ func (r *renderer) choicePicker(gtx layout.Context, seq uint64, n *uiview.Node) 
 		g.Constraints.Min = image.Point{}
 		y := 0
 		gap := gtx.Dp(unit.Dp(float32(th.ChoiceGap)))
+		first := len(r.placed)
 		if n.Text != "" {
 			y = r.plainLabel(g, n.Text, "body", th.TextColour("body", r.on)).Size.Y + gap
 		}
@@ -421,6 +422,14 @@ func (r *renderer) choicePicker(gtx layout.Context, seq uint64, n *uiview.Node) 
 			y += fd.Size.Y + gap
 		}
 		view := r.choiceOptions(gtx, seq, n, filter, cursor, y)
+		// The focus is the filter while the keys type into it, else the
+		// option that they act on, where it shows (B33).
+		for _, at := range r.placed[first:] {
+			if selected && at.key == k && (inFilter && at.kind == placedField || !inFilter && at.kind == placedChoice && at.item == cursor) {
+				r.focusPart(seq, n, at.rect)
+				break
+			}
+		}
 		size := gtx.Constraints.Constrain(image.Pt(width, y+view))
 		if seq != 0 {
 			r.placed = append(r.placed, placedAt{kind: placedPicker, key: k, source: n.ID, rect: image.Rectangle{Max: size}})
