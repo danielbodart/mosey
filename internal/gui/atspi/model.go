@@ -495,7 +495,7 @@ var roles = map[string]Role{
 // (driver.Component's Rect).
 func takesRect(kind string) bool {
 	switch kind {
-	case "Button", "TextField", "Eye", "List", "WindowButton", "CheckBox", "Slider", "ChoicePicker", "Tabs", "Modal":
+	case "Button", "TextField", "Eye", "List", "WindowButton", "CheckBox", "Slider", "ChoicePicker", "Tabs", "Modal", "DateTimeInput":
 		return true
 	}
 	return false
@@ -596,6 +596,18 @@ func (b *builder) component(parent *node, sc scope, c driver.Component) bool {
 		if c.Variant == "multipleSelection" {
 			st = st.With(StateMultiSelectable)
 		}
+	case "DateTimeInput":
+		// A date editor whose text is what its field shows, and whose
+		// children are the days of its grid and its arrows (dates).
+		st = st.With(StateFocusable, StateEditable, StateSingleLine)
+		n.text, n.hasText = clean(c.Value), true
+		if c.Invalid {
+			// A value that the field does not write: the error edge
+			// (ui.md §7).
+			st = st.With(StateInvalidEntry)
+		}
+		n.focus = &driver.Request{Op: driver.OpFocus, Window: sc.window, Surface: sc.surface, HasSurface: sc.hasSurface, Node: c.Node, HasNode: true}
+		children = false
 	case "TextField":
 		st = st.With(StateFocusable, StateEditable)
 		n.role = RoleEntry
@@ -655,6 +667,9 @@ func (b *builder) component(parent *node, sc scope, c driver.Component) bool {
 	if c.Kind == "ChoicePicker" {
 		b.choices(self, sc, key, c)
 	}
+	if c.Kind == "DateTimeInput" {
+		b.dates(self, sc, key, c)
+	}
 	if c.Kind == "Tabs" {
 		return b.tabs(self, sc, key, c)
 	}
@@ -700,6 +715,46 @@ func (b *builder) choices(self *node, sc scope, key string, c driver.Component) 
 		}
 		n.states = st
 		b.add(self, key+"/c/"+strconv.Itoa(i), n)
+	}
+}
+
+// dates adds the grid of the DateTimeInput c under its object: the
+// arrows to the month before and after, then a button for each day,
+// named by its date in ISO 8601 ("2026-12-29"), selected when it is the
+// field's date, and sensitive only in the range. Each shows only where
+// the last frame drew it, and its action is a click at its centre, as
+// the user's click picks the day or moves the month.
+func (b *builder) dates(self *node, sc scope, key string, c driver.Component) {
+	f := c.Date
+	if f == nil || f.Month == "" {
+		return
+	}
+	add := func(k, name string, enabled, chosen bool, r *driver.Rect, desc string) {
+		n := &node{role: RoleButton, name: name, layer: LayerWidget}
+		st := States(0).With(StateVisible, StateSelectable)
+		if c.Enabled && enabled {
+			st = st.With(StateEnabled, StateSensitive)
+		}
+		if chosen {
+			st = st.With(StateSelected)
+		}
+		if r != nil {
+			n.rect, n.hasRect = *r, true
+			if sc.showing {
+				st = st.With(StateShowing)
+			}
+			if enabled {
+				n.act = &action{name: "click", desc: desc, req: driver.Request{Op: driver.OpClick, Window: sc.window,
+					X: float64(r.X) + float64(r.W)/2, Y: float64(r.Y) + float64(r.H)/2, Button: driver.Left}}
+			}
+		}
+		n.states = st
+		b.add(self, key+"/d/"+k, n)
+	}
+	add("prev", "the month before", true, false, f.Prev, "Show the month before")
+	add("next", "the month after", true, false, f.Next, "Show the month after")
+	for _, d := range f.Days {
+		add(strconv.Itoa(d.Day), clean(f.Month+"-"+strconv.Itoa(100 + d.Day)[1:]), d.Enabled, d.Chosen, d.Rect, "Pick the day")
 	}
 }
 

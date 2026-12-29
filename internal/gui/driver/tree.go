@@ -190,7 +190,8 @@ type Component struct {
 	Node uint64 `json:"node"`
 	// Kind is the component's type in catalog v1 (Text, Button,
 	// TextField, Row, Column, List, Image, Icon, Card, Divider,
-	// CheckBox, Slider, ChoicePicker, Tabs, Modal), or WindowButton.
+	// CheckBox, Slider, ChoicePicker, Tabs, Modal, DateTimeInput), or
+	// WindowButton.
 	Kind    string `json:"kind"`
 	Variant string `json:"variant,omitempty"`
 	// Axis is a Divider's axis or a List's direction: "horizontal" or
@@ -235,6 +236,12 @@ type Component struct {
 	Choices []Choice `json:"choices,omitempty"`
 	Filter  string   `json:"filter,omitempty"`
 	Style   string   `json:"style,omitempty"`
+	// Date is a DateTimeInput's field and grid, and absent for every
+	// other kind. Its Value is the text that its field shows, and
+	// Invalid says that the field does not write it: a draft in part, a
+	// day that its month does not have, a value out of the range, or a
+	// value from the owner that is no date (ui.md §7).
+	Date *DateField `json:"date,omitempty"`
 	// Tabs are a Tabs's tabs, each with its title, whether it is the
 	// active one, and its rect when it showed. Its Children are the
 	// child of each tab, in the same order: only the active one's shows.
@@ -323,4 +330,32 @@ type Tab struct {
 	Title  string `json:"title"`
 	Active bool   `json:"active"`
 	Rect   *Rect  `json:"rect,omitempty"`
+}
+
+// DateField is a DateTimeInput's state: the segments of its field in
+// order ("year", "month", "day", "hour", "minute"), the one under the
+// cursor, its min and max as the surface says them, and, when it has a
+// date, the month that its grid shows ("2026-12"), each day of it, and
+// where the last frame drew the grid's arrows to the month before and
+// after.
+type DateField struct {
+	Parts []string `json:"parts"`
+	Part  string   `json:"part"`
+	Min   string   `json:"min,omitempty"`
+	Max   string   `json:"max,omitempty"`
+	Month string   `json:"month,omitempty"`
+	Days  []Day    `json:"days,omitempty"`
+	Prev  *Rect    `json:"prev,omitempty"`
+	Next  *Rect    `json:"next,omitempty"`
+}
+
+// Day is one day of a DateTimeInput's grid: its number, whether it is
+// the field's date, today, and in the range (Enabled: a day out of it
+// takes no click), and where the last frame drew it.
+type Day struct {
+	Day     int   `json:"day"`
+	Chosen  bool  `json:"chosen,omitempty"`
+	Today   bool  `json:"today,omitempty"`
+	Enabled bool  `json:"enabled"`
+	Rect    *Rect `json:"rect,omitempty"`
 }

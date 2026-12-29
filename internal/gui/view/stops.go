@@ -140,12 +140,14 @@ func stops(root *Node, ui UIState) []Part {
 			// active tab, which gives its own stops (§4.2 of
 			// plans/base-catalog-and-themes.md).
 			parts = append(parts, Part{Rows: []Row{row(n, 0, ui, opens)}})
-		case "Button", "TextField", "CheckBox", "Slider", "ChoicePicker":
+		case "Button", "TextField", "CheckBox", "Slider", "ChoicePicker", "DateTimeInput":
 			// A TextField is a stop of its own, as a Button outside a
 			// List: the keys type into it when it is selected (ui.md
-			// §12) [D: Claude]. A CheckBox, a Slider and a
-			// ChoicePicker are stops (§4.2 of
-			// plans/base-catalog-and-themes.md).
+			// §12) [D: Claude]. A CheckBox, a Slider, a ChoicePicker
+			// and a DateTimeInput are stops (§4.2 of
+			// plans/base-catalog-and-themes.md). A DateTimeInput is a
+			// field, as a TextField: ArrowUp and ArrowDown are its own,
+			// so it is no row of a List.
 			parts = append(parts, Part{Rows: []Row{row(n, 0, ui, opens)}})
 			return
 		case "Modal":
@@ -249,7 +251,8 @@ func buttons(n *Node, ui UIState, opens *Node, f func(b, opens *Node)) {
 // the same from one Build to the next (Node.Key). Set is false when no
 // Button is selected. Item is, in a ChoicePicker, the index of the option
 // that the keys act on (Row.Items), or FilterItem when the keys type into
-// its filter; 0 elsewhere.
+// its filter; in a DateTimeInput, the index of the segment under the
+// cursor (Segments); 0 elsewhere.
 type Selection struct {
 	Key  uint64
 	Set  bool
@@ -293,16 +296,17 @@ func Find(parts []Part, sel Selection) (part, row int, ok bool) {
 }
 
 // Initial is the selection of a surface that gets the focus: its first
-// TextField, else the first row of its first List. A surface with
+// TextField or DateTimeInput, else the first row of its first List. A surface with
 // neither starts with none, so Enter goes on to its mosey_keys: on the
 // copy question Enter answers Yes, its default [D: Claude, from Dan's
 // step 26 (8) "a list that gets the focus selects its first row" and (9)
 // "Enter answers Yes"].
 func Initial(parts []Part) Selection {
-	// A TextField takes the keys first: the passphrase question opens
-	// ready to type in (ui.md §7.5) [D: Claude].
+	// A field takes the keys first: the passphrase question opens ready
+	// to type in (ui.md §7.5) [D: Claude], and so does a DateTimeInput,
+	// whose keys type into its field too [D: Claude, 2026-12-29].
 	for _, p := range parts {
-		if p.List == nil && p.Rows[0].Node.Type == "TextField" {
+		if t := p.Rows[0].Node.Type; p.List == nil && (t == "TextField" || t == "DateTimeInput") {
 			return On(p.Rows[0].Node)
 		}
 	}
@@ -356,6 +360,10 @@ type Step struct {
 	// TabTo is always the index of one of its children.
 	Tab   *Node
 	TabTo int
+	// Spin is the DateTimeInput whose segment Sel.Item the key moves up
+	// (By 1) or down (By -1), or nil (DateSpin).
+	Spin *Node
+	By   int
 	// Open is the Modal that the key opens, or nil: a press of a stop in
 	// its trigger, which also presses the stop, as A2UI's renderers open
 	// on a tap that the trigger's own Button also takes, or a press of
@@ -560,6 +568,21 @@ func (s stopAt) tab(d int, abs bool) Step {
 	return Step{Taken: true, Sel: Selection{Key: r.Node.Key, Set: true}, Tab: r.Node, TabTo: to}
 }
 
+// segment moves the cursor of the selected DateTimeInput to segment i,
+// held to its segments.
+func (s stopAt) segment(i int) Step {
+	n := s.parts[s.part].Rows[s.row].Node
+	i = min(max(i, 0), max(len(Segments(n))-1, 0))
+	return Step{Taken: true, Sel: Selection{Key: n.Key, Set: true, Item: i}}
+}
+
+// spin is the step that moves the segment under the selected
+// DateTimeInput's cursor by one, up or down.
+func (s stopAt) spin(by int) Step {
+	n := s.parts[s.part].Rows[s.row].Node
+	return Step{Taken: true, Sel: s.sel, Spin: n, By: by}
+}
+
 // keyTable is what each key does at a stop of each kind, by the kind's
 // component type, and at a row of a List, under "List". The real keys
 // and the driver's keys take the same path, through Select. A
@@ -617,6 +640,20 @@ var keyTable = map[string]map[string]func(stopAt) Step{
 		"ArrowRight": func(s stopAt) Step { return s.tab(1, false) },
 		"Home":       func(s stopAt) Step { return s.tab(0, true) },
 		"End":        func(s stopAt) Step { return s.tab(len(s.parts[s.part].Rows[s.row].Node.Children)-1, true) },
+	},
+	// A DateTimeInput's cursor moves between its segments with
+	// ArrowLeft and ArrowRight, and to the first and the last with Home
+	// and End; ArrowUp and ArrowDown change the segment under it (§4.1
+	// of plans/base-catalog-and-themes.md), as in HTML's date inputs in
+	// a browser. Its digits and Backspace type into it, as into a
+	// TextField (DateType, DateErase); Enter goes on to mosey_keys.
+	"DateTimeInput": {
+		"ArrowLeft":  func(s stopAt) Step { return s.segment(s.sel.Item - 1) },
+		"ArrowRight": func(s stopAt) Step { return s.segment(s.sel.Item + 1) },
+		"Home":       func(s stopAt) Step { return s.segment(0) },
+		"End":        func(s stopAt) Step { return s.segment(int(segments)) },
+		"ArrowUp":    func(s stopAt) Step { return s.spin(1) },
+		"ArrowDown":  func(s stopAt) Step { return s.spin(-1) },
 	},
 	// A Modal is a stop as its close button while it is open, and as its
 	// own trigger when the trigger has no stop. Enter and Space press it,

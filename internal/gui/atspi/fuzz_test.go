@@ -92,7 +92,7 @@ func FuzzCall(f *testing.F) {
 // every other string, so the model must never give it.
 const marker = "☃"
 
-var fuzzKinds = []string{"Column", "Row", "Text", "Button", "TextField", "List", "Eye", "CheckBox", "Tabs", "Modal", "Unknown"}
+var fuzzKinds = []string{"Column", "Row", "Text", "Button", "TextField", "List", "Eye", "CheckBox", "Tabs", "Modal", "DateTimeInput", "Unknown"}
 
 // fuzzTree is a window whose surface's tree is made from shape: each
 // byte adds a component of some kind, in the last one or beside it, with
@@ -134,6 +134,24 @@ func fuzzTree(shape []byte, title, text, value string, focus bool) driver.Window
 			c.Open = &open
 			if open && b&16 != 0 {
 				c.Dialog, c.Close = rect(i, int(b), 20, 20), rect(i, int(b), 4, 4)
+			}
+		}
+		if c.Kind == "DateTimeInput" {
+			// A field with or without its grid, whose days may have
+			// rects or not and be in the range or not. It shows its
+			// text, so the value holds no marker.
+			c.Value, c.Invalid = strings.ReplaceAll(value, marker, ""), b&32 != 0
+			c.Date = &driver.DateField{Parts: []string{"year"}, Part: "year"}
+			if b&16 != 0 {
+				c.Date.Month = text
+				c.Date.Prev = rect(i, 0, 4, 4)
+				for d := range int(b>>5) + 1 {
+					day := driver.Day{Day: d + 1, Enabled: d%2 == 0, Chosen: d == 1}
+					if b&64 != 0 {
+						day.Rect = rect(d, i, 4, 4)
+					}
+					c.Date.Days = append(c.Date.Days, day)
+				}
 			}
 		}
 		switch {
@@ -189,6 +207,8 @@ func FuzzTree(f *testing.F) {
 	f.Add([]byte{0x30}, []byte{0x51}, "title", "count", "2.", true)
 	// A longText field of two lines.
 	f.Add([]byte{0x51}, []byte{0x30}, "title", "notes", "one", true)
+	// A DateTimeInput with its grid, then one with only its field.
+	f.Add([]byte{0x5e}, []byte{0x46}, "title", "2026-12", "2026-12-29", true)
 	f.Fuzz(func(t *testing.T, shape1, shape2 []byte, title, text, value string, focus bool) {
 		m := New("moseygui", "1")
 		m.SetBus(":1.5")

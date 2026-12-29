@@ -125,7 +125,7 @@ func (w *window) syncWindows() []*surfaceWin {
 			continue
 		}
 		releaseConsole()
-		sw := &surfaceWin{parent: w, seq: seq, w: new(gioapp.Window), faces: w.ui.faces, wd: newUIWidgets(), held: map[key.Name]bool{}}
+		sw := &surfaceWin{parent: w, seq: seq, w: new(gioapp.Window), faces: w.ui.faces, wd: newUIWidgets(w.host.Zone), held: map[key.Name]bool{}}
 		// Decorated(false): the frame is the title bar (ui.md §13). The
 		// app_id is the group's (uilayout.AppID), so that the user's
 		// window manager rules can place each kind of surface window: a

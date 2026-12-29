@@ -151,6 +151,10 @@ type Theme struct {
 	// high, and the distance between two tab stops in its text, in
 	// characters (CSS's tab-size). Both are whole numbers.
 	FieldLongLines, FieldTabSize float64
+	// A DateTimeInput (Date): the side of a day's cell in its grid and
+	// the gap between its field, the row of its month and the grid, in
+	// dp, and the share of its alpha that a day out of the range keeps.
+	DateCell, DateGap, DateDisabled float64
 
 	// The title bar that moseygui draws itself, and its status mark
 	// (B15).
@@ -406,6 +410,9 @@ var known = func() []knownToken {
 		dim("control.field.error-edge", func(t *Theme) *float64 { return &t.FieldErrorEdge }),
 		whole("control.field.long.lines", 1, 20, func(t *Theme) *float64 { return &t.FieldLongLines }),
 		whole("control.field.tab-size", 1, 16, func(t *Theme) *float64 { return &t.FieldTabSize }),
+		dim("control.date.cell", func(t *Theme) *float64 { return &t.DateCell }),
+		dim("control.date.gap", func(t *Theme) *float64 { return &t.DateGap }),
+		num("control.date.disabled", 0, 1, func(t *Theme) *float64 { return &t.DateDisabled }),
 	}
 	k = append(k,
 		col("bar.text", func(t *Theme) *color.NRGBA { return &t.Bar.Text }),

@@ -210,6 +210,15 @@ func shell(b tokens) {
 	b.num("control.field.long.lines", 3)
 	b.num("control.field.tab-size", 8)
 
+	// A DateTimeInput's day grid has cells of 40 px, as Material 3's
+	// date picker draws its days (a 40 dp container), 8 px below its
+	// field and its row of the month. A day out of the range draws at
+	// 38%, Material 3's opacity of disabled content [D: Claude,
+	// 2026-12-29].
+	b.px("control.date.cell", 40)
+	b.ref("control.date.gap", Dimension, "spacing.2")
+	b.num("control.date.disabled", 0.38)
+
 	// The title bar (§3.1 of docs/plans/gui-and-platforms.md), as
 	// Console's header bar in dark mode draws it: white text, and the
 	// subtitle dimmer (libadwaita's "dim-label" class, 55% opacity), at

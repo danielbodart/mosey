@@ -796,3 +796,44 @@ func TestALongTextFieldIsAMultiLineEntryWithItsLines(t *testing.T) {
 		t.Errorf("the text %q", got)
 	}
 }
+
+// A DateTimeInput is a date editor whose text is what its field shows,
+// invalid-entry while it does not write, with a button for each day of
+// its grid and each arrow. A day's action clicks its centre, and a day
+// out of the range is not sensitive and has no action.
+func TestADateTimeInputIsADateEditorWithItsDays(t *testing.T) {
+	w := sample()
+	w.Surfaces[0].Root.Children = append(w.Surfaces[0].Root.Children,
+		driver.Component{ID: "d", Node: 16, Kind: "DateTimeInput", Text: "When", Value: "2026-12-DD", Invalid: true,
+			Enabled: true, Rect: rect(10, 550, 200, 30), Date: &driver.DateField{
+				Parts: []string{"year", "month", "day"}, Part: "day", Month: "2026-12", Prev: rect(10, 590, 40, 40),
+				Days: []driver.Day{{Day: 1, Enabled: false, Rect: rect(10, 670, 40, 40)}, {Day: 29, Enabled: true, Chosen: true, Rect: rect(50, 670, 40, 40)}},
+			}})
+	m := New("moseygui", "1")
+	m.SetWindow(w)
+	states := func(p string) States {
+		ws := call(t, m, p, IfaceAccessible, "GetState").Body[0].([]uint32)
+		return States(uint64(ws[0]) | uint64(ws[1])<<32)
+	}
+	n := find(t, m, RoleDateEditor, "When")
+	if st := states(n); !st.Has(StateInvalidEntry) || !st.Has(StateEditable) || !st.Has(StateFocusable) {
+		t.Errorf("the states %v", st)
+	}
+	if got := call(t, m, n, IfaceText, "GetText", int32(0), int32(-1)).Body[0]; got != "2026-12-DD" {
+		t.Errorf("the text %q", got)
+	}
+	day := find(t, m, RoleButton, "2026-12-29")
+	if st := states(day); !st.Has(StateSelected) || !st.Has(StateSensitive) {
+		t.Errorf("the chosen day's states %v", st)
+	}
+	r := call(t, m, day, IfaceAction, "DoAction", int32(0))
+	if r.Act == nil || r.Act.Op != driver.OpClick || r.Act.X != 70 || r.Act.Y != 690 {
+		t.Errorf("the day's act %+v", r.Act)
+	}
+	if st := states(find(t, m, RoleButton, "2026-12-01")); st.Has(StateSensitive) {
+		t.Errorf("a day out of the range is sensitive: %v", st)
+	}
+	if find(t, m, RoleButton, "the month before") == "" {
+		t.Error("no arrow")
+	}
+}

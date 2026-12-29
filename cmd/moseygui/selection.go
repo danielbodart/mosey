@@ -80,7 +80,11 @@ func (w *window) takeStep(d *uiWidgets, seq uint64, st uiview.Step, parts []uivi
 	if st.Choose != nil && first {
 		d.choose(seq, st.Choose, st.Sel.Item)
 	}
-	// A held arrow goes on through the tabs, as it moves a Slider.
+	// A held arrow goes on through a DateTimeInput's numbers and through
+	// the tabs, as it moves a Slider.
+	if st.Spin != nil {
+		d.spinDate(seq, st.Spin, st.Sel.Item, st.By)
+	}
 	if st.Tab != nil {
 		d.setTab(seq, st.Tab, st.TabTo)
 	}

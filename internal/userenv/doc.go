@@ -29,6 +29,7 @@
 //   - the user name from the user database
 //   - a UTF-8 locale that the host has (`locale -a`), read only when a
 //     server spawner asks for it
+//   - the local time zone (time.Local), which moseygui's day grid uses
 //
 // main reads each host fact one time into a Host and gives it to
 // app.Main. app gives each package only the facts that it needs.

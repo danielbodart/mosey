@@ -353,3 +353,27 @@ func (t *Theme) CheckBox(checked bool) CheckBoxStyle {
 	}
 	return s
 }
+
+// DateStyle is the look of a DateTimeInput (§4.1 of
+// plans/base-catalog-and-themes.md): the side of a day's cell, the gap
+// between its parts and the width of today's ring, in dp; the fill and
+// the text of the chosen day, the ring of today, the text of a day and
+// of a day out of the range, and the fill behind the segment under the
+// cursor.
+type DateStyle struct {
+	Cell, Gap, Width        float64
+	Chosen, OnChosen, Today color.NRGBA
+	Text, Disabled, Segment color.NRGBA
+}
+
+// Date is the look of a DateTimeInput: the chosen day on a circle of
+// color.primary with text of color.on-primary, today in a ring of
+// color.primary of border.edge, as Material 3's date picker, and a day
+// out of the range in color.on-surface at control.date.disabled. The
+// segment under the cursor takes the selection's tint (Tint), as a
+// selected row does (ui.md §12).
+func (t *Theme) Date() DateStyle {
+	return DateStyle{Cell: t.DateCell, Gap: t.DateGap, Width: t.Edge,
+		Chosen: t.Primary, OnChosen: t.OnPrimary, Today: t.Primary,
+		Text: t.OnSurface, Disabled: alpha(t.OnSurface, t.DateDisabled), Segment: t.Tint()}
+}

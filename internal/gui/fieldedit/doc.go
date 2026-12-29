@@ -11,7 +11,9 @@
 // in a secret.Entry, so that the wipe rule of ui.md §5.6 holds; the text
 // of a longText field takes up to secret.MaxLongText bytes (EditLong).
 // A number field writes its text, a string, only while it is a number
-// or empty (EditNumber, IsNumber); its Text is what it shows.
+// or empty (EditNumber, IsNumber); its Text is what it shows. A
+// DateTimeInput keeps its draft in the same way and writes an ISO 8601
+// string only when the draft is whole and in range, or "" (EditDate).
 //
 // An owner's updateDataModel replaces the value at its path, also one
 // that the user edited [A2UI v1.0 §"Two-way binding"]. The renderer gets

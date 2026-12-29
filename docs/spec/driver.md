@@ -189,7 +189,7 @@ What each act does:
 
 - `focus`: with no `surface`, it gives the keys to the terminal. With
   a `surface`, it gives the keys to that surface, and with an `id` or
-  `node`, to that field or `ChoicePicker`.
+  `node`, to that field, `ChoicePicker` or `DateTimeInput`.
 - `type`: the text goes where a typed key goes now, as one edit.
 - `key`: a press, the text that the key types (when no Ctrl, Alt or
   Super is held), and a release, as Wayland gives them. A key with
@@ -203,13 +203,17 @@ What each act does:
   its close button does. A press on a `Button` in a `Modal`'s trigger
   sends its action and opens the `Modal`. While a `Modal` is open, a
   press or a `focus` on a component under its scrim is refused: no
-  user's press reaches it. A `Slider`, a `ChoicePicker` and
-  a `Tabs` take no press: a click or the keys move or choose them.
+  user's press reaches it. A `Slider`, a `ChoicePicker`, a
+  `DateTimeInput` and a `Tabs` take no press: a click or the keys move
+  or choose them.
 - `click`: a press and a release at X, Y, on what the last frame drew
   there. On a `Slider`'s track it moves the thumb to X. On an option of
   a `ChoicePicker` it chooses the option. On a picker's filter field it
   puts the selection in the filter. On a title of a `Tabs` it makes
-  its tab active. On a `Modal`'s trigger it opens the `Modal`, after
+  its tab active. On a part of a `DateTimeInput`'s field it selects the
+  field with the cursor on that part. On a day of its grid it makes
+  that day the date, and on an arrow it shows the month before or
+  after. A day out of the range takes no click. On a `Modal`'s trigger it opens the `Modal`, after
   what the click does on the trigger's own component. On an open
   `Modal`'s scrim or close button it closes the `Modal`; under the
   scrim it reaches nothing else. In the terminal it is also a move first, as a pointer gives.
@@ -305,13 +309,22 @@ A component has:
 - `tabs`: a `Tabs`'s tabs, each with `title`, `active` and its `rect`
   when it showed. Its `children` are the child of each tab, in the
   same order; only the active one's has rects.
+- `date`: a `DateTimeInput`'s state: `parts`, the names of its field's
+  parts in order (`year`, `month`, `day`, `hour`, `minute`), `part`,
+  the one under the cursor, and `min` and `max` as the surface says
+  them. With a date, `month` is the month that its grid shows
+  (`2026-12`), `days` each day of it, with `day`, `chosen`, `today`,
+  `enabled` (in the range) and its `rect`, and `prev` and `next` the
+  rects of the arrows. Its `value` is the text that its field shows,
+  with the letters of an empty part (`2026-12-DD`). `invalid` is `true`
+  while the field does not write that text (ui.md §7).
 - `open`: a `Modal`'s state, `true` or `false`. Its `rect` is its
   trigger's, and its `children` are its trigger and then its content,
   which has rects only while it is open. `dialog` and `close` are where
   the last frame drew the open dialog and its close button. A closed
   `Modal` has neither.
 - `text`: a Text's or a Button's text, or a field's, a `CheckBox`'s, a
-  `Slider`'s or a `ChoicePicker`'s label. A Text's is
+  `Slider`'s, a `ChoicePicker`'s or a `DateTimeInput`'s label. A Text's is
   its plain text, without the marks of its Markdown (ui.md §7).
 - `runs`: a Text's text in runs of one style, when it has a mark (B12).
   Each run has `text`, and `bold`, `italic` and `code` when they are
@@ -340,7 +353,12 @@ is a click at the title's centre. A `Modal` is a panel that holds its
 trigger, with an action that opens it while it is closed. While it is
 open, a modal dialog follows the trigger, with a push button "Close"
 first, whose action is a press on the `Modal`, then the content. A
-closed `Modal`'s content is not there. The AT-SPI bridge builds its objects from this tree (`accessibility.md`).
+closed `Modal`'s content is not there. A `DateTimeInput` is a date
+editor whose text is its `value`, `invalid-entry` while `invalid`. Its
+children are a push button for each arrow, then one for each day,
+named by its date (`2026-12-29`), selected when it is `chosen`,
+sensitive only when `enabled`, and whose action is a click at its
+centre. The AT-SPI bridge builds its objects from this tree (`accessibility.md`).
 
 ## 6. Obscured values
 

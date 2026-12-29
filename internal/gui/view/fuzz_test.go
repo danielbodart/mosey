@@ -9,6 +9,7 @@ import (
 
 	"github.com/danielbodart/mosey/internal/gui/markdown"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
+	"github.com/danielbodart/mosey/internal/ui/datetime"
 )
 
 // FuzzBuild holds Build to its invariants on any surface that the checks
@@ -102,6 +103,14 @@ func FuzzBuild(f *testing.F) {
 		`{"id":"m","component":"TextField","label":"Price","value":{"@path":"/m"},"variant":"number"},`+
 		`{"id":"t","component":"TextField","label":"Notes","value":{"@path":"/t"},"variant":"longText"}`,
 		`{"n":7,"m":"1.","t":"one\ntwo\tthree"}`)))
+	// DateTimeInputs: a date and time with a zone and bounds, a time
+	// alone, a date with a value that is no date, and a min after its
+	// max (stage 3 step 12).
+	f.Add([]byte(createLine(`{"id":"root","component":"Column","children":["a","b","c"]},`+
+		`{"id":"a","component":"DateTimeInput","label":"When","value":{"@path":"/w"},"enableDate":true,"enableTime":true,"min":"2026-01-01","max":{"@path":"/m"}},`+
+		`{"id":"b","component":"DateTimeInput","value":{"@path":"/t"},"enableTime":true,"min":"09:00:00Z"},`+
+		`{"id":"c","component":"DateTimeInput","value":"soon","min":"2027-01-01","max":"2026-01-01"}`,
+		`{"w":"2026-12-29T14:30:00+01:00","m":"x","t":"23:59:60"}`)))
 	f.Fuzz(func(t *testing.T, in []byte) {
 		for _, scope := range []a2ui.Scope{a2ui.Remote, a2ui.Local} {
 			s := surfaceFrom(in, scope)
@@ -153,6 +162,9 @@ func FuzzBuild(f *testing.F) {
 				if x.Type == "ChoicePicker" {
 					checkChoices(t, x)
 				}
+				if x.Type == "DateTimeInput" {
+					checkDate(t, x)
+				}
 				if x.Type == "Modal" && len(x.Children) > 2 {
 					t.Fatalf("a Modal with %d children", len(x.Children))
 				}
@@ -195,6 +207,39 @@ func FuzzBuild(f *testing.F) {
 	})
 }
 
+// checkDate holds the DateTimeInput x to its invariants: it has a part;
+// each key on each segment, typed or spun from its draft, gives a draft
+// that reads back from its bytes; and whatever it writes is "" or a
+// value that datetime.Parse reads.
+func checkDate(t *testing.T, x *Node) {
+	if !x.HasDate && !x.HasTime {
+		t.Fatal("a DateTimeInput with no part")
+	}
+	d := DraftOf(x, nil, false)
+	drafts := []Draft{d}
+	for i := range Segments(x) {
+		for _, c := range []byte("09-T x") {
+			e, at, _ := DateType(x, d, i, c)
+			if at < 0 || at >= len(Segments(x)) {
+				t.Fatalf("typing %q at %d moves to %d", c, i, at)
+			}
+			drafts = append(drafts, e)
+		}
+		e, _ := DateErase(x, d, i)
+		drafts = append(drafts, e, DateSpin(x, d, i, 1, Today{Year: 2026, Month: 2, Day: 29}), DateSpin(x, d, i, -1, Today{}))
+	}
+	drafts = append(drafts, DateShift(x, d, 1, Today{Year: 9999, Month: 12, Day: 1}), DatePick(x, d, 2026, 2, 28))
+	for _, e := range drafts {
+		if again := DraftOf(x, e.Bytes(x), true); again != e {
+			t.Fatalf("the draft %q reads back as %q", e.Bytes(x), again.Bytes(x))
+		}
+		if v, ok := DateWrite(x, e); ok && v != "" && !datetime.Valid(v) {
+			t.Fatalf("the draft %q writes %q", e.Bytes(x), v)
+		}
+		DateShown(x, e, true)
+	}
+}
+
 // checkChoices holds Choose to its invariant on the ChoicePicker x: from
 // any list, choosing any option gives only values of x's options, each
 // once, and one value at most when x is mutually exclusive, so that
@@ -227,10 +272,10 @@ var stopKeys = []string{"Tab", "Shift+Tab", "Enter", "Space", "ArrowUp", "ArrowD
 	"Home", "End", "PageUp", "PageDown", "Escape", "a", ""}
 
 // inputKinds are the kinds of node that write to a path.
-var inputKinds = map[string]bool{"TextField": true, "CheckBox": true, "Slider": true, "ChoicePicker": true}
+var inputKinds = map[string]bool{"TextField": true, "CheckBox": true, "Slider": true, "ChoicePicker": true, "DateTimeInput": true}
 
 // stopKinds are the kinds of node that a stop is on (ui.md §12).
-var stopKinds = map[string]bool{"Button": true, "TextField": true, "CheckBox": true, "Slider": true, "ChoicePicker": true, "Tabs": true, "Modal": true}
+var stopKinds = map[string]bool{"Button": true, "TextField": true, "CheckBox": true, "Slider": true, "ChoicePicker": true, "DateTimeInput": true, "Tabs": true, "Modal": true}
 
 // closedModals is the renderer's state in which every Modal is closed,
 // and every other child shows.

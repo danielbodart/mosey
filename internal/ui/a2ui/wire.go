@@ -8,6 +8,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/danielbodart/mosey/internal/ui/datetime"
 	"github.com/danielbodart/mosey/internal/ui/hop"
 	"github.com/danielbodart/mosey/internal/ui/tlv"
 )
@@ -748,6 +749,9 @@ func (d *decoder) readProp(vr *tlv.Reader, pd *PropDef, parent *tlv.Reader) (p P
 	switch pd.Kind {
 	case KString, KNumber, KBool, KStringList:
 		p.Dyn, err = readTypedDyn(vr, pd.Kind)
+		if err == nil && pd.DateTime && !p.Dyn.Bound && p.Dyn.Call == nil && !datetime.Valid(p.Dyn.Lit.S) {
+			err = malformed("not an ISO 8601 date, time or date-time")
+		}
 	case KLitNumber, KLitBool:
 		v := vr.Value()
 		switch {
