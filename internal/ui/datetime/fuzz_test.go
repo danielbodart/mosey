@@ -87,14 +87,48 @@ func layoutOf(v Value) string {
 }
 
 // converse fails when time.Parse takes s in one of the fixed-width forms
-// with no fraction, at the form's own width: Parse should have taken it.
+// with no fraction, at the form's own width and shape: Parse should have
+// taken it. time.Parse is more lenient than RFC 3339: its hour takes one
+// digit, a comma marks a fraction, and a zone offset may have 60 or more
+// minutes (RFC 3339 §5.6 allows 00 to 59). So s must have a digit
+// wherever the layout has one, before the zone, no fraction mark, and an
+// offset in range.
 func converse(t *testing.T, s string) {
 	for _, l := range []string{"2006-01-02", "2006-01-02T15:04", "2006-01-02T15:04:05", "2006-01-02T15:04:05Z07:00", "15:04", "15:04:05"} {
 		if len(s) != len(l) && !(strings.HasSuffix(l, "Z07:00") && (len(s) == len(l)-5 || len(s) == len(l)+1)) {
 			continue
 		}
-		if _, err := time.Parse(l, s); err == nil && !strings.ContainsAny(s, ".") {
+		if !sameShape(s, strings.TrimSuffix(l, "Z07:00")) || !offsetInRange(s) {
+			continue
+		}
+		if _, err := time.Parse(l, s); err == nil && !strings.ContainsAny(s, ".,") {
 			t.Fatalf("time.Parse(%q) takes %q, Parse does not", l, s)
 		}
 	}
+}
+
+// sameShape says whether s has a digit at each place where the layout
+// part l has one, and the same byte at each other place of l.
+func sameShape(s, l string) bool {
+	if len(s) < len(l) {
+		return false
+	}
+	for i := 0; i < len(l); i++ {
+		d := l[i] >= '0' && l[i] <= '9'
+		if d != (s[i] >= '0' && s[i] <= '9') || !d && s[i] != l[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// offsetInRange says whether a numeric zone offset at the end of s, if
+// there is one, has an hour of at most 23 and a minute of at most 59, as
+// RFC 3339 §5.6 says.
+func offsetInRange(s string) bool {
+	if len(s) < 6 || (s[len(s)-6] != '+' && s[len(s)-6] != '-') || s[len(s)-3] != ':' {
+		return true
+	}
+	h, m := s[len(s)-5:len(s)-3], s[len(s)-2:]
+	return h <= "23" && m <= "59"
 }
