@@ -36,8 +36,15 @@ func (m *Model) textCall(n *node, member string, args []any) (Reply, error) {
 		s, start, end := textAt(t, clamp(len(t), args[0].(int32)), bt, step, n.term)
 		return body(s, start, end), nil
 	case "GetNSelections":
+		// A field has at most one selection (B34); other text has none.
+		if sel := n.selection(); sel[0] < sel[1] {
+			return body(int32(1)), nil
+		}
 		return body(int32(0)), nil
 	case "GetSelection":
+		if sel := n.selection(); sel[0] < sel[1] && args[0].(int32) == 0 {
+			return body(int32(min(sel[0], len(t))), int32(min(sel[1], len(t)))), nil
+		}
 		return body(int32(0), int32(0)), nil
 	case "GetAttributes":
 		return body(map[string]string{}, int32(0), int32(len(t))), nil

@@ -226,7 +226,10 @@ func TestAnObscuredFieldGivesOnlyDotsAlsoWhenTheTreeHasItsText(t *testing.T) {
 	if strings.Contains(fmtAny(events), "hunter") {
 		t.Errorf("events %+v", events)
 	}
-	if len(events) != 1 || events[0].Detail != "insert" || events[0].Data != "•" || events[0].Detail1 != 7 {
+	// The insert, then the caret, at the text's end with no caret in
+	// the tree.
+	if len(events) != 2 || events[0].Detail != "insert" || events[0].Data != "•" || events[0].Detail1 != 7 ||
+		events[1].Member != "TextCaretMoved" || events[1].Detail1 != 8 {
 		t.Errorf("events %+v", events)
 	}
 	assertNoSecret(t, m)
@@ -487,17 +490,67 @@ func TestNamesAndTextChangesAreEvents(t *testing.T) {
 	w.Surfaces[0].Root.Children[1].Obscured = false
 	w.Surfaces[0].Root.Children[1].Children = nil
 	w.Surfaces[0].Root.Children[1].Value = "hello world"
+	at := 6
+	w.Surfaces[0].Root.Children[1].Caret = &at
 	m.SetWindow(w)
 	field := find(t, m, RoleEntry, "Passphrase")
 	w.Surfaces[0].Root.Children[1].Value = "hello there world"
 	w.Surfaces[0].Root.Children[1].Text = "Name"
+	after := 12
+	w.Surfaces[0].Root.Children[1].Caret = &after
 	events := m.SetWindow(w)
 	want := []Event{
 		{Path: field, Interface: EventObject, Member: "PropertyChange", Detail: "accessible-name", Data: "Name"},
 		{Path: field, Interface: EventObject, Member: "TextChanged", Detail: "insert", Detail1: 6, Detail2: 6, Data: "there "},
+		{Path: field, Interface: EventObject, Member: "TextCaretMoved", Detail1: 12, Data: int32(0)},
 	}
 	if !reflect.DeepEqual(events, want) {
 		t.Errorf("events %+v", events)
+	}
+}
+
+// B34: a field's caret and selection come from the tree, as GTK's entry
+// gives them, and their changes are events.
+func TestAFieldGivesItsCaretAndSelection(t *testing.T) {
+	m := New("moseygui", "1")
+	w := sample()
+	f := &w.Surfaces[0].Root.Children[1]
+	f.Variant, f.Obscured, f.Children, f.Value = "shortText", false, nil, "héllo world"
+	at := 2
+	f.Caret = &at
+	m.SetWindow(w)
+	field := find(t, m, RoleEntry, "Passphrase")
+	if got := get(t, m, field, IfaceText, "CaretOffset"); got != int32(2) {
+		t.Errorf("CaretOffset %v", got)
+	}
+	if got := call(t, m, field, IfaceText, "GetNSelections").Body[0]; got != int32(0) {
+		t.Errorf("%v selections with none", got)
+	}
+	sel := 7
+	f.Caret, f.Selection = &sel, &driver.Span{Start: 2, End: 7}
+	events := m.SetWindow(w)
+	want := []Event{
+		{Path: field, Interface: EventObject, Member: "TextCaretMoved", Detail1: 7, Data: int32(0)},
+		{Path: field, Interface: EventObject, Member: "TextSelectionChanged", Data: int32(0)},
+	}
+	if !reflect.DeepEqual(events, want) {
+		t.Errorf("events %+v", events)
+	}
+	if got := call(t, m, field, IfaceText, "GetNSelections").Body[0]; got != int32(1) {
+		t.Errorf("%v selections", got)
+	}
+	if got := call(t, m, field, IfaceText, "GetSelection", int32(0)).Body; got[0] != int32(2) || got[1] != int32(7) {
+		t.Errorf("selection %v", got)
+	}
+	if got := call(t, m, field, IfaceText, "GetSelection", int32(1)).Body; got[0] != int32(0) || got[1] != int32(0) {
+		t.Errorf("a second selection %v", got)
+	}
+	// A caret past the text is held to it.
+	far := 99
+	f.Caret, f.Selection = &far, nil
+	m.SetWindow(w)
+	if got := get(t, m, field, IfaceText, "CaretOffset"); got != int32(11) {
+		t.Errorf("CaretOffset %v", got)
 	}
 }
 
