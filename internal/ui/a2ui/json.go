@@ -787,25 +787,37 @@ func (r *reader) propDyn(where string, v Value) Dyn {
 // rules, as it holds a call from the wire. A2UI's catalogId names
 // mosey's catalog or the basic one, which have the same functions (§3.7
 // of docs/plans/base-catalog-and-themes.md). The system function @index
-// is refused until the List template evaluator comes (B27).
+// belongs to no catalog, so it needs no default, and its args are
+// optional [A2UI common_types.json, IndexSystemFunction] (B27).
 func (r *reader) call(where string, v Value) *Call {
-	if !r.members(where, v, []string{"@call", "args"}, "catalogId") {
+	if v.Kind != Object {
+		r.fail("%s is not an object", where)
 		return nil
 	}
 	name := r.str(where, member(v, "@call"))
-	ref := r.catalog(where, v, "catalogId", true)
 	def, ok := LookupFunction(name)
-	if r.err != nil {
+	required := []string{"@call", "args"}
+	if ok && def.System {
+		required = required[:1]
+	}
+	if !r.members(where, v, required, "catalogId", "args") {
 		return nil
 	}
-	if ref == NoCatalog {
-		r.needs |= NeedsDefault
+	ref := r.catalog(where, v, "catalogId", true)
+	if r.err != nil {
+		return nil
 	}
 	if !ok {
 		r.fail("%s calls %.64q, which is not a function of the catalog", where, name)
 		return nil
 	}
-	args := member(v, "args")
+	if ref == NoCatalog && !def.System {
+		r.needs |= NeedsDefault
+	}
+	args, has := get(v, "args")
+	if !has {
+		args = emptyObject()
+	}
 	if args.Kind != Object {
 		r.fail("%s: the args of %s are not an object", where, name)
 		return nil
@@ -1155,7 +1167,7 @@ func appendCall(b []byte, c *Call, tag bool) []byte {
 	def, _ := LookupFunctionCode(c.Fn)
 	b = append(b, `{"@call":`...)
 	b = appendString(b, def.Name)
-	if tag {
+	if tag && !def.System {
 		b = append(b, `,"catalogId":`...)
 		b = appendString(b, CatalogID)
 	}

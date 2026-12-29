@@ -47,6 +47,9 @@ var clientPath = []string{
 	// The ISO 8601 dates of a DateTimeInput (ui.md §7), which ui/a2ui
 	// checks: digits and a few separators, no escape sequences.
 	"ui/datetime",
+	// A2UI's regex dialect (ui.md §7), in which ui/a2ui checks a regex
+	// pattern: a pattern, never a terminal's escape sequence.
+	"ui/a2regex",
 }
 
 // The client never parses a remote escape sequence (D9), so nothing on its

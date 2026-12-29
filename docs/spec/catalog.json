@@ -1506,7 +1506,7 @@
         "args": {
           "properties": {
             "pattern": {
-              "description": "The regular expression, at most 256 bytes. mosey takes Go's RE2 syntax (Perl flags), which runs in linear time.",
+              "description": "The regular expression in A2UI's regex dialect, at most 256 code points. mosey refuses a lookahead, which Go's RE2 does not have.",
               "maxLength": 256,
               "type": "string"
             },

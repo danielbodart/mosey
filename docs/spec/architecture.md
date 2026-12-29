@@ -108,7 +108,8 @@ uisock                          ()              -- the session socket's lines (G
 ui/tlv                          ()              -- the primitives of the binary form
 ui/hop                          (ui/tlv)
 ui/svgpath                      ()              -- SVG path data: an Icon's svgPath, and the icon sets' data (ui.md §7)
-ui/a2ui                         (ui/hop, ui/tlv, uisock) -- never screen, userinput or ssp (G20 item 2); satisfies ssp.State structurally
+ui/a2regex                      ()              -- A2UI's regex dialect and its safety check, written as Go RE2 syntax
+ui/a2ui                         (ui/a2regex, ui/hop, ui/tlv, uisock) -- never screen, userinput or ssp (G20 item 2); satisfies ssp.State structurally
 userinput                       ()              -- satisfies ssp.State structurally
 screen                          ()              -- satisfies ssp.State structurally
 render                          (screen, userenv)
@@ -136,6 +137,7 @@ gui/guienv                      (bootstrap, userenv) -- moseygui's part of the e
 gui/oklch                       ()              -- sRGB, "#rrggbb" and OKLCH, and gamut mapping by chroma (titlebar, ColorPicker)
 gui/frame                       (ui/hop, gui/titlebar) -- the facts of a frame (G20 item 1)
 gui/layout                      (ui/a2ui, uisock) -- the layout file, placement, focus and key routing (G20 items 8, 9)
+gui/checks                      (ui/a2regex, ui/a2ui, ui/tlv) -- the evaluator of A2UI's function calls: values, @checks, an action's context, @index (B9, B24, B27)
 gui/view                        (ui/a2ui, gui/oklch) -- one surface as the tree that moseygui draws (ui.md §7.3)
 gui/icons                       (ui/svgpath)    -- the built-in icon set and the registry that icon.set names a set from (ui.md §7.2)
 gui/images                      (stdlib image/png, image/jpeg) -- the full decode of an Image's picture and the cache of decoded pictures of a window (ui.md §7)

@@ -2147,8 +2147,10 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
   `or`, `not`, `formatString`, `formatNumber`, `formatCurrency`,
   `formatDate`, `pluralize` and `openUrl` (B9). Their codes are 1 to 14
   in that order, and their parameters' indexes go up from 1 in the order
-  of `catalog.json`'s `functions` map. The client evaluates them. The
-  server only checks them.
+  of `catalog.json`'s `functions` map. A2UI's system function `@index`
+  has the code 15. It is not in `catalog.json`, and it takes no
+  `catalogId` [A2UI `IndexSystemFunction`]. The client evaluates the
+  functions (`internal/gui/checks`). The server only checks them.
 - The checks of a call are the same for a socket line and for the wire
   (`checkCall`). They refuse a name or a code that is not in the table;
   an argument that is not a parameter, or is not of its type; a missing
@@ -2157,13 +2159,20 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
   `openUrl`, which gives nothing, in a `Text`; calls nested more than
   `MaxCallDepth` deep, or more than `MaxCallArgs` arguments; more than
   `MaxChecks` checks on one component, or more than `MaxCalls` calls in
-  one surface; and a `regex` pattern over `MaxPattern` bytes, or one that
-  Go's `regexp/syntax` refuses in its Perl mode. Go's RE2 runs in linear
-  time. A literal argument is a string, a number or a boolean. A call's
-  `catalogId` names one of the two catalogs (§7.0). A2UI's `@index`
-  function is refused until the `List` template evaluator comes (B27).
+  one surface; and a `regex` pattern that A2UI's regex dialect or its
+  safety check refuses (`internal/ui/a2regex`). A literal argument is a
+  string, a number or a boolean. A call's `catalogId` names one of the
+  two catalogs (§7.0).
+- A regex pattern is in A2UI's dialect, at most `MaxPattern` (256) code
+  points [A2UI "regex"]. `a2regex` writes it in Go's RE2 syntax, which
+  runs in linear time. mosey refuses two things that A2UI permits: a
+  lookahead, because RE2 has none, and a pattern that compiles to more
+  than `a2regex.MaxSize` instructions.
 - A validation result fits where a boolean goes, and a boolean fits
   where a validation result goes, as A2UI coerces one to the other.
+  Any value fits where a string goes, because A2UI converts a value to
+  a string [A2UI "Type conversion"]. Only `@index` fits where a number
+  goes.
 - A check (`@checks`) is a condition, a binding or a call that gives a
   boolean, and an optional message [A2UI `CheckRule`]. `CheckBox`,
   `Slider`, `ChoicePicker` and `DateTimeInput` take checks. The client does not evaluate them yet (step 16 of §8.4 in

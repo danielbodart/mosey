@@ -5,11 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"regexp/syntax"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/danielbodart/mosey/internal/ui/a2regex"
 	"github.com/danielbodart/mosey/internal/ui/tlv"
 	"github.com/danielbodart/mosey/internal/uisock"
 )
@@ -42,6 +42,8 @@ func TestACallCrossesTheJSONAndTheWire(t *testing.T) {
 			callJSON("numeric", `"value":{"@path":"/n"},"max":9.5`), callJSON("not", `"value":`+callJSON("or", `"values":[false,{"@path":"/b"}]`))),
 		`"label":` + callJSON("pluralize", `"value":{"@path":"/n"},"one":"one item","other":`+callJSON("formatNumber", `"value":{"@path":"/n"},"grouping":false`)),
 		`"options":[{"label":` + callJSON("formatDate", `"value":{"@path":"/d"},"format":"HH:mm"`) + `,"value":"d"}]`,
+		`"label":{"@call":"@index"}`, `"label":{"@call":"@index","args":{"offset":{"@path":"/n"}}}`,
+		`"label":` + callJSON("required", `"value":{"@path":"/t"}`),
 	} {
 		s := surfaceOf(t, 1, probeLine(members))
 		roundTrip(t, NewSurfaces(), surfacesOf(t, s))
@@ -59,7 +61,8 @@ func TestACallThatBreaksARuleIsRefused(t *testing.T) {
 	many := strings.TrimSuffix(strings.Repeat("true,", MaxCallArgs+1), ",")
 	for name, members := range map[string]string{
 		"an unknown function":        `"label":` + callJSON("uppercase", `"value":"x"`),
-		"the system function @index": `"label":` + callJSON("@index", ``),
+		"@index with an unknown arg": `"label":{"@call":"@index","args":{"step":1}}`,
+		"@index in a string list":    `"chosen":{"@call":"@index"}`,
 		"a call with no args":        `"label":{"@call":"formatString"}`,
 		"a catalogId":                `"label":{"@call":"formatString","args":{"value":"x"},"catalogId":"c"}`,
 		"an unknown argument":        `"label":` + callJSON("formatString", `"value":"x","locale":"en"`),
@@ -76,19 +79,19 @@ func TestACallThatBreaksARuleIsRefused(t *testing.T) {
 		"and of too many":            checksOf(callJSON("and", `"values":[`+many+`]`)),
 		"and of a value":             checksOf(callJSON("and", `"values":true`)),
 		"a string in and":            checksOf(callJSON("and", `"values":[true,"x"]`)),
-		"a string call in and":       checksOf(callJSON("and", `"values":[true,`+format+`]`)),
 		"a bound pattern":            checksOf(callJSON("regex", `"value":"x","pattern":{"@path":"/p"}`)),
 		"a pattern over MaxPattern":  checksOf(callJSON("regex", `"value":"x","pattern":"`+strings.Repeat("a", MaxPattern+1)+`"`)),
 		"a pattern RE2 refuses":      checksOf(callJSON("regex", `"value":"x","pattern":"(a"`)),
 		"a backreference":            checksOf(callJSON("regex", `"value":"x","pattern":"(a)\\1"`)),
 		"calls too deep":             checksOf(callJSON("not", `"value":`+deep)),
 		"a void call":                `"label":` + callJSON("openUrl", `"url":"https://example.com"`),
-		"a check in a string":        `"label":` + required,
-		"a string as a condition":    checksOf(format),
 		"a literal condition":        checksOf(`true`),
 		"too many checks":            checksOf(slices.Repeat([]string{required}, MaxChecks+1)...),
 		"a call in a literal kind":   `"count":` + format,
 		"a call in a string list":    `"chosen":` + format,
+		"a string call in and":       checksOf(callJSON("and", `"values":[true,`+format+`]`)),
+		"a string as a condition":    checksOf(format),
+		"an index as a condition":    checksOf(`{"@call":"@index"}`),
 	} {
 		if _, err := check(t, probeLine(members), Remote); !errors.Is(err, uisock.ErrInvalid) {
 			t.Errorf("%s: %v, want a refusal", name, err)
@@ -170,7 +173,7 @@ func TestAnUnknownFunctionParameterOrFormMakesOnlyItsSurfaceUnreadable(t *testin
 // that go up from 1 in table order, so that an addition only appends.
 func TestTheFunctionTableIsTheBasicSetInCodeOrder(t *testing.T) {
 	want := []string{"required", "regex", "length", "numeric", "email", "and", "or", "not",
-		"formatString", "formatNumber", "formatCurrency", "formatDate", "pluralize", "openUrl"}
+		"formatString", "formatNumber", "formatCurrency", "formatDate", "pluralize", "openUrl", "@index"}
 	if len(Functions) != len(want) {
 		t.Fatalf("%d functions, want %d", len(Functions), len(want))
 	}
@@ -216,10 +219,16 @@ func TestTheCatalogsFunctionsAreTheGoTable(t *testing.T) {
 	if err := json.Unmarshal(CatalogJSON(), &doc); err != nil {
 		t.Fatal(err)
 	}
-	if len(doc.Functions) != len(Functions) {
-		t.Fatalf("catalog.json has %d functions, the table %d", len(doc.Functions), len(Functions))
+	if len(doc.Functions) != len(Functions)-1 {
+		t.Fatalf("catalog.json has %d functions, the table %d with @index", len(doc.Functions), len(Functions))
 	}
 	for _, f := range Functions {
+		if f.System {
+			if _, ok := doc.Functions[f.Name]; ok {
+				t.Errorf("catalog.json lists the system function %s", f.Name)
+			}
+			continue
+		}
 		got, ok := doc.Functions[f.Name]
 		if !ok || got.Properties.Call.Const != f.Name || got.ReturnType != returnNames[f.Returns] {
 			t.Errorf("%s: %+v", f.Name, got)
@@ -254,7 +263,8 @@ func refCheck(c *Call, want Kind, depth int) bool {
 	if def == nil || depth > MaxCallDepth || len(c.Args) > MaxCallArgs {
 		return false
 	}
-	gives := map[ReturnType][]Kind{ReturnString: {String, Null}, ReturnBool: {Bool, Null}, ReturnValidation: {Bool, Null}}
+	gives := map[ReturnType][]Kind{ReturnString: {String, Null}, ReturnBool: {Bool, String, Null},
+		ReturnValidation: {Bool, String, Null}, ReturnNumber: {Number, String, Null}}
 	if !slices.Contains(gives[def.Returns], want) {
 		return false
 	}
@@ -301,8 +311,8 @@ func refCheck(c *Call, want Kind, depth int) bool {
 				ok = ok && dynOK(d, Bool)
 			}
 		case ArgPattern:
-			if a.List == nil && literal(a.Value, String) && len(a.Value.Lit.S) <= MaxPattern {
-				_, err := syntax.Parse(a.Value.Lit.S, syntax.Perl)
+			if a.List == nil && literal(a.Value, String) {
+				_, _, err := a2regex.Translate(a.Value.Lit.S)
 				ok = err == nil
 			}
 		case ArgCount:
@@ -351,6 +361,8 @@ func FuzzCheckCall(f *testing.F) {
 		callJSON("formatDate", `"value":{"@path":"/d"},"format":"HH:mm"`),
 		callJSON("openUrl", `"url":"https://example.com"`),
 		callJSON("length", `"value":"x"`),
+		`{"@call":"@index"}`, `{"@call":"@index","args":{"offset":1}}`,
+		callJSON("regex", `"value":"x","pattern":"(a|ab)*c"`),
 	} {
 		v, err := parseValue([]byte(c), true, "")
 		if err != nil {
