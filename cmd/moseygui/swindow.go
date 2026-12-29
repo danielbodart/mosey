@@ -383,6 +383,11 @@ func (sw *surfaceWin) keyEvent(ev event.Event, lay *uilayout.Layout) {
 			sw.held[e.Name] = true
 			sw.w.Invalidate()
 			return
+		case d == uilayout.ToLocal && a.Name == uilayout.ActCopy && sw.wd.localCopy(focused):
+			// A copy takes the field's selection (B34): pasteWork
+			// writes it.
+			sw.w.Invalidate()
+			return
 		case d != uilayout.ToLocal && d != uilayout.ToWidget && sw.parent.fieldKey(&sw.wd, focused, k):
 			sw.w.Invalidate()
 			return
@@ -455,8 +460,14 @@ func (sw *surfaceWin) localAction(name string, first bool) {
 }
 
 // pasteWork reads the clipboard when a paste asked for it, and puts its
-// text in the TextField that the keys type into (ui.md §5.6).
+// text in the TextField that the keys type into (ui.md §5.6). It writes a
+// field's copy to the clipboard too.
 func (sw *surfaceWin) pasteWork(gtx layout.Context) {
+	// A field's copy, and its Ctrl+V (caret.go).
+	sw.wd.writeFieldClip(gtx)
+	if sw.wd.fieldClip.read {
+		sw.wd.fieldClip.read, sw.paste = false, true
+	}
 	if sw.paste {
 		sw.paste = false
 		gtx.Execute(clipboard.ReadCmd{Tag: &sw.tag})

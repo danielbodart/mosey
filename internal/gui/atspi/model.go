@@ -63,7 +63,13 @@ type node struct {
 	// term is the terminal's text's places and caret, for the terminal
 	// only.
 	term *termText
-	act  *action
+	// field marks a TextField: caret is its caret, and sel its
+	// selection, from sel[0] to sel[1], when sel[0] < sel[1], all in
+	// characters of text (B34).
+	field bool
+	caret int
+	sel   [2]int
+	act   *action
 	// focus is GrabFocus's request, or nil when the object takes no
 	// focus that way.
 	focus *driver.Request
@@ -648,6 +654,16 @@ func (b *builder) component(parent *node, sc scope, c driver.Component) bool {
 			n.role = RolePasswordText
 			n.text = strings.Repeat(secret.Dot, utf8.RuneCountInString(c.Value))
 		}
+		// The caret and the selection that the tree gives, held to the
+		// text; with none, the caret is at the text's end.
+		count := utf8.RuneCountInString(n.text)
+		n.field, n.caret = true, count
+		if c.Caret != nil {
+			n.caret = min(max(*c.Caret, 0), count)
+		}
+		if c.Selection != nil {
+			n.sel = [2]int{min(max(c.Selection.Start, 0), count), min(max(c.Selection.End, 0), count)}
+		}
 		n.focus = &driver.Request{Op: driver.OpFocus, Window: sc.window, Surface: sc.surface, HasSurface: sc.hasSurface, Node: c.Node, HasNode: true}
 	case "Text":
 		n.text, n.hasText = n.name, true
@@ -947,6 +963,9 @@ func (m *Model) diff(old, now map[string]*node) []Event {
 		case o.hasText && n.hasText && o.text != n.text:
 			text = append(text, textEvents(p, o.text, n.text)...)
 		}
+		if n.field {
+			text = append(text, fieldEvents(p, o, n)...)
+		}
 		for st := range stateNames {
 			was, is := o.states.Has(st), n.states.Has(st)
 			switch {
@@ -1003,6 +1022,28 @@ func stateEvent(path string, st State, on bool) Event {
 // characters.
 func textEvents(path, old, now string) []Event {
 	return editEvents(path, diffEdits([]rune(old), []rune(now)))
+}
+
+// fieldEvents is the events of a move of a TextField's caret or a change
+// of its selection, from o to n: TextCaretMoved with the new offset, as
+// GTK's entry sends it, and TextSelectionChanged.
+func fieldEvents(path string, o, n *node) []Event {
+	var out []Event
+	if !o.field || o.caret != n.caret {
+		out = append(out, Event{Path: path, Interface: EventObject, Member: "TextCaretMoved", Detail1: int32(n.caret), Data: int32(0)})
+	}
+	if o.field && o.selection() != n.selection() {
+		out = append(out, Event{Path: path, Interface: EventObject, Member: "TextSelectionChanged", Data: int32(0)})
+	}
+	return out
+}
+
+// selection is n's selection, start first, or 0, 0 when it has none.
+func (n *node) selection() [2]int {
+	if n.sel[0] >= n.sel[1] {
+		return [2]int{}
+	}
+	return n.sel
 }
 
 // termEvents is the events of a change of the terminal o to n: its

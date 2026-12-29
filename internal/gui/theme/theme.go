@@ -151,6 +151,11 @@ type Theme struct {
 	// high, and the distance between two tab stops in its text, in
 	// characters (CSS's tab-size). Both are whole numbers.
 	FieldLongLines, FieldTabSize float64
+	// A TextField's caret (B34 of plans/base-catalog-and-themes.md): its
+	// width as a share of the text's line height, and the fill behind
+	// its selected text.
+	FieldCaret     float64
+	FieldSelection color.NRGBA
 	// A DateTimeInput (Date): the side of a day's cell in its grid and
 	// the gap between its field, the row of its month and the grid, in
 	// dp, and the share of its alpha that a day out of the range keeps.
@@ -415,6 +420,8 @@ var known = func() []knownToken {
 		dim("control.field.error-edge", func(t *Theme) *float64 { return &t.FieldErrorEdge }),
 		whole("control.field.long.lines", 1, 20, func(t *Theme) *float64 { return &t.FieldLongLines }),
 		whole("control.field.tab-size", 1, 16, func(t *Theme) *float64 { return &t.FieldTabSize }),
+		num("control.field.caret", 0, 0.5, func(t *Theme) *float64 { return &t.FieldCaret }),
+		col("control.field.selection", func(t *Theme) *color.NRGBA { return &t.FieldSelection }),
 		dim("control.date.cell", func(t *Theme) *float64 { return &t.DateCell }),
 		dim("control.date.gap", func(t *Theme) *float64 { return &t.DateGap }),
 		num("control.date.disabled", 0, 1, func(t *Theme) *float64 { return &t.DateDisabled }),

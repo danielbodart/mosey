@@ -39,6 +39,12 @@ func (w *window) clipboardWork(gtx layout.Context, tag *int) {
 		w.linking.copyWant = false
 	}
 	p := &w.pasting
+	// A field's copy, and its Ctrl+V (caret.go).
+	w.uiDraw.writeFieldClip(gtx)
+	if w.uiDraw.fieldClip.read {
+		w.uiDraw.fieldClip.read = false
+		p.readClipboard, p.toField = true, true
+	}
 	if p.readClipboard {
 		gtx.Execute(clipboard.ReadCmd{Tag: tag})
 		p.readClipboard = false

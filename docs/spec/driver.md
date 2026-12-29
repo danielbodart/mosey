@@ -157,6 +157,8 @@ Members:
 | `text` | At most 4096 bytes. No C0 or C1 control, no DEL. Use `key` for Enter, Tab and the others. |
 | `key` | A key in the grammar of ui.md §12, for example `Ctrl+Shift+N`. |
 | `x`, `y` | Pixels from the window's top left, 0 to 100000. |
+| `to_x`, `to_y` | Where a drag ends, as `x` and `y`. |
+| `clicks` | A click's count in a quick run: 1 (default), 2 for a double click, 3 for a triple click. |
 | `button` | `left` (default), `middle` or `right`. |
 | `steps` | Wheel notches, -100 to 100, not 0. Positive goes down. |
 | `from` | The first event seq to give. Default: 0, from the oldest line that is kept. |
@@ -178,8 +180,9 @@ Ops:
 | `type` | `window`, `text` (required) | as `focus` |
 | `key` | `window`, `key` (required) | as `focus` |
 | `press` | `window`, `surface`, `id` or `node` (one is required) | as `focus` |
-| `click` | `window`, `x`, `y` (required), `button` | as `focus` |
+| `click` | `window`, `x`, `y` (required), `button`, `clicks` | as `focus` |
 | `scroll` | `window`, `x`, `y`, `steps` (required) | as `focus` |
+| `drag` | `window`, `x`, `y`, `to_x`, `to_y` (required) | as `focus` |
 | `buttons` | `layout` (required) | as `focus` |
 
 `seq` is the seq of the last event line before the request. Thus
@@ -208,7 +211,9 @@ What each act does:
   or choose them. A `ProgressBar` takes no press and no click: a click
   on it goes to its surface.
 - `click`: a press and a release at X, Y, on what the last frame drew
-  there. On a `Slider`'s track it moves the thumb to X. On an option of
+  there. On a `TextField` it selects the field and puts its caret at
+  the character nearest X, Y. With `clicks` 2 it selects the word
+  there, and with 3 the whole text (B34). On a `Slider`'s track it moves the thumb to X. On an option of
   a `ChoicePicker` it chooses the option. On a picker's filter field it
   puts the selection in the filter. On a title of a `Tabs` it makes
   its tab active. On a part of a `DateTimeInput`'s field it selects the
@@ -223,6 +228,10 @@ What each act does:
   each notch, and on a `longText` field whose text scrolls, one line
   for each notch. In the
   terminal, it is a wheel event of STEPS notches.
+- `drag`: a press of the left button at X, Y, a move to TO_X, TO_Y and
+  a release there. It must start on a `TextField`: the press puts the
+  caret, and the drag selects the text up to the character nearest
+  TO_X, TO_Y. A drag that starts anywhere else is refused.
 - `buttons`: sets the window buttons, as the settings portal does.
 
 A key, a click and a scroll go to the named window. They do not need
@@ -334,6 +343,11 @@ A component has:
 - `runs`: a Text's text in runs of one style, when it has a mark (B12).
   Each run has `text`, and `bold`, `italic` and `code` when they are
   true. A Text with no mark has no `runs`.
+- `caret` and `selection`: a `TextField`'s caret, and its selection
+  with `start` and `end`, when it has one. Each is a character offset
+  into `value` (B34). An obscured field has them too: they count its
+  dots. A field that the user did not edit or move in has its caret at
+  the end.
 - `value`: a field's value. Dots for an obscured field (§6). For a
   `number` field, the text that the user typed, also when it is no
   number. `invalid` is `true` while that text is no number: the field
@@ -417,9 +431,10 @@ no patch to the Gio fork]:
 
 - `type` and `key` go to the window's key handler, as key events and
   edit events.
-- `click` and `scroll` hit-test the rects of the last frame, and call
-  the press, the eye, the field, the list or the terminal's pointer
-  handler.
+- `click`, `scroll` and `drag` hit-test the rects of the last frame,
+  and call the press, the eye, the field, the list or the terminal's
+  pointer handler. A click and a drag on a field call the field's own
+  press and drag handlers, which a real pointer calls.
 - `press` and `focus` call the same press and focus code as a click
   and Tab.
 

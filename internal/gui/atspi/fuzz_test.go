@@ -180,6 +180,11 @@ func fuzzTree(shape []byte, title, text, value string, focus bool) driver.Window
 				c.Variant = "obscured"
 			}
 		}
+		if c.Kind == "TextField" && b&2 != 0 {
+			// A caret and a selection that may be outside the text.
+			at, start, end := int(b)-100, int(b)%7-2, int(b)%13
+			c.Caret, c.Selection = &at, &driver.Span{Start: start, End: end}
+		}
 		parent := stack[len(stack)-1]
 		parent.Children = append(parent.Children, c)
 		if b&64 != 0 {
@@ -246,6 +251,14 @@ func check(t *testing.T, m *Model, events []Event) {
 		n := m.nodes[p]
 		if n.states.Has(StateFocused) {
 			focused++
+		}
+		if n.field {
+			// A field's caret and selection are in its text (B34).
+			count := len([]rune(n.text))
+			sel := n.selection()
+			if c := caret(n, int32(count)); c < 0 || int(c) > count || sel[0] < 0 || sel[1] > count {
+				t.Fatalf("%s: caret %d, selection %v of %d characters", p, c, sel, count)
+			}
 		}
 		for i, c := range n.children {
 			ch, ok := m.nodes[c]

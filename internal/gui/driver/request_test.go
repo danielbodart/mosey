@@ -29,6 +29,8 @@ func TestARequestOfEachOpParses(t *testing.T) {
 		`{"op":"press","surface":4,"id":"pass.eye"}`,
 		`{"op":"click","x":10.5,"y":20,"button":"right"}`,
 		`{"op":"scroll","x":0,"y":0,"steps":-3}`,
+		`{"op":"click","x":1,"y":2,"clicks":3}`,
+		`{"op":"drag","x":1,"y":2,"to_x":30,"to_y":2.5}`,
 		`{"op":"buttons","layout":"appmenu:minimize,maximize,close"}`,
 		`{"op":"buttons","layout":""}`,
 		`{"op":"screenshot","window":"main"}`,
@@ -49,7 +51,15 @@ func TestARequestGetsItsMembers(t *testing.T) {
 		t.Fatalf("%+v %v", r, err)
 	}
 	r, err = Parse([]byte(`{"op":"click","x":1,"y":2}`))
-	if err != nil || r.Button != Left || r.X != 1 || r.Y != 2 {
+	if err != nil || r.Button != Left || r.X != 1 || r.Y != 2 || r.Clicks != 1 {
+		t.Fatalf("%+v %v", r, err)
+	}
+	r, err = Parse([]byte(`{"op":"click","x":1,"y":2,"clicks":2}`))
+	if err != nil || r.Clicks != 2 {
+		t.Fatalf("%+v %v", r, err)
+	}
+	r, err = Parse([]byte(`{"op":"drag","x":1,"y":2,"to_x":3,"to_y":4}`))
+	if err != nil || r.X != 1 || r.Y != 2 || r.ToX != 3 || r.ToY != 4 {
 		t.Fatalf("%+v %v", r, err)
 	}
 }
@@ -83,6 +93,11 @@ func TestALineOutsideTheGrammarIsRefused(t *testing.T) {
 		`{"op":"click","x":-1,"y":0}`,
 		`{"op":"click","x":1e9,"y":0}`,
 		`{"op":"click","x":1,"y":1,"button":"back"}`,
+		`{"op":"click","x":1,"y":1,"clicks":0}`,
+		`{"op":"click","x":1,"y":1,"clicks":4}`,
+		`{"op":"drag","x":1,"y":1,"to_x":2}`,
+		`{"op":"drag","x":1,"y":1,"to_x":2,"to_y":-1}`,
+		`{"op":"drag","x":1,"y":1,"to_x":2,"to_y":2,"button":"left"}`,
 		`{"op":"scroll","x":1,"y":1}`,
 		`{"op":"scroll","x":1,"y":1,"steps":0}`,
 		`{"op":"scroll","x":1,"y":1,"steps":101}`,
@@ -142,7 +157,7 @@ func FuzzRequest(f *testing.F) {
 	for _, s := range []string{
 		`{"op":"tree"}`, `{"op":"key","key":"Ctrl+C"}`, `{"op":"type","text":"x"}`,
 		`{"op":"press","surface":1,"id":"ok"}`, `{"op":"click","x":1,"y":2,"button":"left"}`,
-		`{"op":"scroll","x":1,"y":2,"steps":3}`, `{"op":"wait","match":"a"}`, `{"op":"events","from":1}`,
+		`{"op":"scroll","x":1,"y":2,"steps":3}`, `{"op":"drag","x":1,"y":2,"to_x":3,"to_y":4}`, `{"op":"wait","match":"a"}`, `{"op":"events","from":1}`,
 		`{"op":"tree","op":"tree"}`, `{"op":"focus","surface":1,"node":2}`, `{"op":"buttons","layout":"close:"}`,
 		`{"op":"screenshot"}`, `{"op":"screen"}`, `{"op":"events","from":2}`,
 	} {

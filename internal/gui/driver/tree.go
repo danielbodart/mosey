@@ -225,6 +225,11 @@ type Component struct {
 	// field does not write it (ui.md §7).
 	Value   string `json:"value,omitempty"`
 	Invalid bool   `json:"invalid,omitempty"`
+	// Caret is a TextField's caret, as a character offset into its
+	// Value, and Selection its selection, when it has one (B34). An
+	// obscured field has them too: they count its dots.
+	Caret     *int  `json:"caret,omitempty"`
+	Selection *Span `json:"selection,omitempty"`
 	// Checked is a CheckBox's state, and absent for every other kind.
 	Checked *bool `json:"checked,omitempty"`
 	// Slider is a Slider's value and range, and absent for every other
@@ -362,4 +367,11 @@ type Day struct {
 	Today   bool  `json:"today,omitempty"`
 	Enabled bool  `json:"enabled"`
 	Rect    *Rect `json:"rect,omitempty"`
+}
+
+// Span is a selection of a field's text: Start and End are character
+// offsets, Start first.
+type Span struct {
+	Start int `json:"start"`
+	End   int `json:"end"`
 }

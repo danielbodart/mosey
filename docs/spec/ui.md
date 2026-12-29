@@ -1343,10 +1343,11 @@ for a marked event:
 4. **Logs.** No log shows the context or the edits of a marked event,
    or the length of the value. They show `[secret]`.
 5. **The field.** It shows one dot for each character. Copy and cut do
-   nothing, and paste works. An eye at the end of the field shows the
-   text, and hides it again. The renderer draws the eye. It is not a
-   component of the surface, and no action goes to the owner for it. So
-   the owner cannot press it, hide it or draw a false one.
+   nothing, and paste works. The caret and the selection move as in
+   any field (§7). An eye at the end of the field shows the text, and
+   hides it again. The renderer draws the eye. It is not a component
+   of the surface, and no action goes to the owner for it. So the owner
+   cannot press it, hide it or draw a false one.
 
 The text is a `[]byte`, not a Go `string`, from the key press to the
 write on the owner's socket. Where a value of the data model holds it,
@@ -1907,15 +1908,64 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
   (`control.field.tab-size`, §7.2). The box is at least
   `control.field.long.lines` lines high and grows with its text, up to
   the room that its place gives. A text higher than that shows in the
-  room and scrolls: with the wheel, and to its end, where the user
-  types, after each edit and when the selection comes to the field. So
-  what the user types stays in view [D: Claude, 2026-12-29]. The user
-  types at the end of the text, as in a field of one line. Enter adds a
-  line; Ctrl+Enter, and every other key that the field does not take,
-  goes on to `mosey_keys`; Tab moves to the next stop (§12). It has no
-  input method's composition in v1 (plan §4.1). Its buffer is the
-  renderer's own (`secret.Entry`), not Gio's editor, so that the
-  driver's keys, the key log and the wipe take one path.
+  room and scrolls: with the wheel, and to the caret after each edit or
+  move, and when the selection comes to the field. So the caret stays
+  in view [D: Claude, 2026-12-29]. Enter adds a line; Ctrl+Enter, and
+  every other key that the field does not take, goes on to
+  `mosey_keys`; Tab moves to the next stop (§12). It has no input
+  method's composition in v1 (plan §4.1).
+- **The caret.** Every `TextField` has a caret and a selection, of one
+  line and `longText` alike (B34 of
+  `docs/plans/base-catalog-and-themes.md`) [D: Dan, 2026-12-29]. One
+  edit model serves both. A typed text or a paste goes in at the caret,
+  in the place of the selection. The keys:
+  - ArrowLeft and ArrowRight move one character. Ctrl+ArrowLeft and
+    Ctrl+ArrowRight move to the start of the word before and the end
+    of the word after. A word is a run of letters, digits, marks and
+    `_`.
+  - Home and End move to the start and the end of the line as it
+    draws. In a field of one line, that is the start and the end of
+    the text. Ctrl+Home and Ctrl+End move to the start and the end of
+    the text.
+  - In a `longText` field, ArrowUp and ArrowDown move to the line above
+    and below as it draws, and keep the x where the first of them
+    started. From the first line, ArrowUp moves to the start; from the
+    last, ArrowDown moves to the end. In a field of one line they are
+    not the field's keys.
+  - Shift with any of these moves selects. A move with no Shift drops
+    the selection; ArrowLeft and ArrowRight then go to its start or its
+    end.
+  - Backspace and Delete remove the selection, or the character before
+    or after the caret. With Ctrl they remove to the start or the end
+    of the word.
+  - Ctrl+A selects all. Ctrl+C copies the selection, and Ctrl+X cuts
+    it. The local action `copy` (§12) does the same while a field has
+    the keys. Ctrl+V pastes, as the local action `paste` does. In an
+    obscured field, copy and cut do nothing (§5.6).
+
+  A click puts the caret at the character nearest the point; with
+  Shift it moves the caret there and keeps the other end of the
+  selection. A drag selects from the press to the point. A double click
+  selects a word, a run of spaces, or one other character. A triple
+  click selects all. A field in a `List` is no stop yet (§12), so a
+  click there only selects it, as before. Before the user's first move
+  or edit, the caret is at the end of the text. A field of one line
+  shows its text on one line that scrolls sideways to keep the caret in
+  view.
+- **A character** is a code point with the code points that stick to
+  it: a combining mark (Unicode categories Mn, Me and Mc), a ZWJ
+  (U+200D), and the code point after a ZWJ stick to the code point
+  before them. Nothing sticks to an LF or a TAB. The caret never stops
+  inside a character, and Backspace and Delete remove a whole character
+  [D: Claude, 2026-12-29: a simple rule from Go's `unicode` tables, not
+  Unicode's full grapheme rules, which need a new dependency].
+- **The text of a field** is the renderer's own buffer (`secret.Entry`),
+  not Gio's editor, so that the driver's keys, the key log and the wipe
+  take one path. It is one array of the field's bound, which never
+  grows. An edit in the middle moves the bytes after it inside that
+  array, and zeroes the bytes that it frees. A move of the caret in a
+  field that the user did not edit writes nothing: the path keeps the
+  owner's value, and an action's edits do not have it.
 - **The owner's update of an edited path.** A2UI says that
   `updateDataModel` replaces the value at its path, also one that the
   user edited, and the field shows the new value [A2UI]. mosey follows
@@ -2296,7 +2346,7 @@ variant `primary` uses the button's primary tokens. The map:
 | `Button` `primary` | fill `color.primary`, text `color.on-primary`, corner `radius.button` |
 | `Button` `default` and `primary` | the space round the label `control.padding.button.x` and `.y`; under the pointer, the fill goes `state.button.hover` toward white |
 | `Button` `borderless` | a row: no fill, text `color.on-surface`, least height `size.row`, corner `radius.row`, the space round the label `control.padding.row.x` and `.y`; selected, `color.focus` at `state.selected.alpha`; under the pointer, at `state.hover.alpha` |
-| `TextField` | edge `color.outline`, corner `radius.button`, the space round the text `control.padding.field.x` and `.y`; a `number` field whose text is no number has an edge of `control.field.error-edge` in `color.error`, inside the focus ring; a `longText` field is at least `control.field.long.lines` lines of the body text high, with tab stops every `control.field.tab-size` characters; the eye is a square of `typography.line-height` times the text size, with the icon `visibility` while the text is hidden and `visibilityOff` while it shows, in the caption's colour |
+| `TextField` | edge `color.outline`, corner `radius.button`, the space round the text `control.padding.field.x` and `.y`; a `number` field whose text is no number has an edge of `control.field.error-edge` in `color.error`, inside the focus ring; a `longText` field is at least `control.field.long.lines` lines of the body text high, with tab stops every `control.field.tab-size` characters; while the field is selected, a caret in the body text's colour, `control.field.caret` times the line's height wide (at least a pixel), and its selected text on a fill of `control.field.selection`; the eye is a square of `typography.line-height` times the text size, with the icon `visibility` while the text is hidden and `visibilityOff` while it shows, in the caption's colour |
 | `Image` | a box of the variant: a square of `image.icon.size`, `image.avatar.size` (a circle), `image.small.size` or `image.medium.size` (`mediumFeature`); `largeFeature` the width of its place at the picture's aspect, at most `image.large.height` tall; `header` the width of its place and `image.header.height`. In a place with no bound on its width, as a horizontal `List`, the last two take the picture's width at their height. In a larger place the box stays, at the top left. `spacing.pad` round it |
 | `Icon` | a square of `icon.size`; a name from the set `icon.set`; the colour of a `Text` `body` there, so in a `Button` that button's text colour; `spacing.pad` round it |
 | `Card` | `card.shape` `filled`: a fill of `color.surface-container-high`; `outlined`: an edge of `border.edge` in `color.outline-variant` and no fill; the corner `radius.card`; the space round its child `card.padding.x` and `.y`. A fill goes over what is under the card, so a card in a card stays distinct. No shadow in v1 |
@@ -3044,8 +3094,8 @@ the `description` of `Button.action` and `List.children` in
   takes the focus by itself [D: Dan, 2026-12-16, step 26 (5)]. After a
   press on a `Button`, the focus goes back to where it was before the
   press. A press on a `TextField` is not a press on a `Button`: it gives
-  its surface the focus, and selects the field, so that the keys type
-  into it. A key
+  its surface the focus, selects the field, so that the keys type into
+  it, and puts its caret (§7). A key
   that a surface cannot take is dropped and logged. The log does not
   name the key, because it can be a password.
 - **A surface's own window** (`separate`) takes the keys when the
@@ -3060,8 +3110,9 @@ the `description` of `Button.action` and `List.children` in
   back. When the surface with the focus goes, the focus goes back to
   the terminal.
 - Keys that no binding takes go to the focused component. A
-  `TextField` that the selection is on takes text, Space, Backspace and
-  a paste (§5.6). A `number` field takes only the characters of a
+  `TextField` that the selection is on takes text, Space, a paste
+  (§5.6) and the keys of its caret, its edits and its clipboard (§7),
+  before `mosey_keys`. A `number` field takes only the characters of a
   number (§7). A `DateTimeInput` takes digits, the separators, Backspace
   and a paste of a whole value (§7). Enter is not the field's: a one-line field does not
   take it, so it goes on to the surface's `mosey_keys`, and a binding

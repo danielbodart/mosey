@@ -2,7 +2,7 @@ package main
 
 import (
 	"image"
-	"strings"
+	"unicode/utf8"
 
 	"gioui.org/font"
 	"gioui.org/gesture"
@@ -12,8 +12,8 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
-	"gioui.org/widget"
 
+	"github.com/danielbodart/mosey/internal/gui/caret"
 	uiview "github.com/danielbodart/mosey/internal/gui/view"
 )
 
@@ -22,23 +22,23 @@ import (
 // text wraps at the box's width with the shaper. Its text is the
 // window's copy's, in a secret.Entry of up to secret.MaxLongText bytes
 // beside fieldedit, as a one-line field's is, so that the driver's keys,
-// the key log and the wipe take the same path as for every field. The
-// user types at the end of the text, as in a one-line field: Enter adds a
-// line (fieldKey), Ctrl+Enter goes on to mosey_keys, and Tab moves to the
-// next stop (view.Select). There is no IME composition in it in v1.
+// the key log and the wipe take the same path as for every field. It has
+// a caret and a selection as a one-line field has (B34, caret.go), and
+// moves by its drawn lines too: Enter adds a line (textKey), Ctrl+Enter
+// goes on to mosey_keys, and Tab moves to the next stop (view.Select).
+// There is no IME composition in it in v1.
 
 // longScroll is the scroll of a longText field whose text is higher than
 // the room that its place gives: off is how far down the text shows, in
-// pixels. The text scrolls to its end, where the user types, when the
-// user typed in it (typed, which fields.go sets) and when the selection
-// comes to it (selected is whether it had the selection in the last
-// frame), and else stays, as a ChoicePicker's options scroll to the
-// option only when the keys move it (choiceScroll). step is a line's
-// height, the driver's wheel notch.
+// pixels. The text scrolls to the caret when the user moved it or edited
+// the text (fieldCaret.reveal) and when the selection comes to the
+// field (selected is whether it had the selection in the last frame),
+// and else stays, as a ChoicePicker's options scroll to the option only
+// when the keys move it (choiceScroll). step is a line's height, the
+// driver's wheel notch.
 type longScroll struct {
 	scroll   gesture.Scroll
 	off      int
-	typed    bool
 	selected bool
 	step     int
 }
@@ -72,22 +72,15 @@ func (d *uiWidgets) scrollLong(k nodeKey, steps int) bool {
 // with its text in lines that wrap, or its label while it is empty. The
 // box is at least control.field.long.lines lines high, and grows with its
 // text up to the room that its place gives. A text higher than that
-// shows in the room and scrolls: with the wheel, and to its end, where
-// the user types, when the user types and when the selection comes to
-// it, so that what the user types stays in view. A click selects it, as
-// on a one-line field (textField).
+// shows in the room and scrolls: with the wheel, and to the caret when
+// the user moves it or edits, and when the selection comes to the field,
+// so that the caret stays in view. A click selects it and puts its caret
+// there, as on a one-line field (textField).
 func (r *renderer) longTextField(gtx layout.Context, seq uint64, n *uiview.Node) layout.Dimensions {
 	k := nodeKey{seq, n.Key}
 	d := r.wd
 	d.used[k] = true
-	c, ok := d.clicks[k]
-	if !ok {
-		c = new(widget.Clickable)
-		d.clicks[k] = c
-	}
-	for c.Clicked(gtx) {
-		d.selectField(seq, n)
-	}
+	fc := d.caretOf(k)
 	sc := d.longScrollOf(k)
 	th := r.f.th
 	shown, colour := n.Value, th.TextColour("body", nil)
@@ -104,99 +97,85 @@ func (r *renderer) longTextField(gtx layout.Context, seq uint64, n *uiview.Node)
 		f.Weight = font.Weight(ts.Weight - 400)
 		size := unit.Sp(ts.SizeSp(gtx.Metric.PxPerSp))
 		line := int(float64(gtx.Sp(size)) * th.LineHeight)
-		dims := c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			// The text at the box's width, with no bound on its height.
-			g := gtx
-			g.Constraints = layout.Constraints{Max: image.Pt(max(gtx.Constraints.Max.X-2*sx, 0), unbounded)}
-			m := op.Record(gtx.Ops)
-			cm := op.Record(gtx.Ops)
-			paint.ColorOp{Color: colour}.Add(gtx.Ops)
-			material := cm.Stop()
-			ld := widget.Label{}.Layout(g, r.shaper, f, size, longShown(shown, int(th.FieldTabSize)), material)
-			text := m.Stop()
-			height := max(ld.Size.Y, line)
-			// The box: at least its lines, at most the room.
-			least := int(th.FieldLongLines)*line + 2*ty
-			want := max(height+2*ty, least)
-			box := gtx.Constraints.Constrain(image.Pt(gtx.Constraints.Max.X, want))
-			inner := max(box.Y-2*ty, 0)
-			toEnd := sc.typed || selected && !sc.selected
-			sc.typed, sc.selected = false, selected
-			rect := image.Rectangle{Max: box}
-			rr := gtx.Dp(unit.Dp(float32(th.ButtonRadius)))
-			edgeLine(gtx, rect, rr, gtx.Dp(unit.Dp(float32(th.Edge))), r.flat(th.Outline))
-			if selected {
-				edgeLine(gtx, rect, rr, gtx.Dp(unit.Dp(float32(th.Ring))), th.Focus)
+		// The text at the box's width, with no bound on its height.
+		width := max(gtx.Constraints.Max.X-2*sx, 0)
+		cm := op.Record(gtx.Ops)
+		paint.ColorOp{Color: colour}.Add(gtx.Ops)
+		material := cm.Stop()
+		stop := int(th.FieldTabSize)
+		drawn, smap := caret.Tabs(shown, stop)
+		t := r.shapeText(gtx, f, size, drawn, width, material)
+		runes := 0
+		if n.Value != "" {
+			runes = utf8.RuneCountInString(n.Value)
+		} else {
+			// The label is no text of the field: the caret is at the
+			// field's start.
+			smap = caret.Shown{}
+		}
+		height := max(t.size.Y, line)
+		// The box: at least its lines, at most the room.
+		least := int(th.FieldLongLines)*line + 2*ty
+		want := max(height+2*ty, least)
+		box := gtx.Constraints.Constrain(image.Pt(gtx.Constraints.Max.X, want))
+		inner := max(box.Y-2*ty, 0)
+		anchor, at := d.caretAt(seq, n, runes)
+		cw := r.caretWidth(line)
+		car := t.ix.Caret(smap.ToShown(at), cw)
+		toCaret := fc.reveal || selected && !sc.selected
+		fc.reveal, sc.selected = false, selected
+		rect := image.Rectangle{Max: box}
+		rr := gtx.Dp(unit.Dp(float32(th.ButtonRadius)))
+		edgeLine(gtx, rect, rr, gtx.Dp(unit.Dp(float32(th.Edge))), r.flat(th.Outline))
+		if selected {
+			edgeLine(gtx, rect, rr, gtx.Dp(unit.Dp(float32(th.Ring))), th.Focus)
+		}
+		// Only a text that scrolls takes the driver's wheel, so that
+		// a List under a field that fits still scrolls.
+		sc.step = 0
+		if height <= inner {
+			sc.off = 0
+		} else {
+			sc.step = line
+			sc.off += sc.scroll.Update(gtx.Metric, gtx.Source, gtx.Now, gesture.Vertical,
+				pointer.ScrollRange{}, pointer.ScrollRange{Min: -sc.off, Max: max(height-inner-sc.off, 0)})
+			if toCaret {
+				// The least scroll that shows the caret's line.
+				sc.off = min(sc.off, car.Min.Y)
+				sc.off = max(sc.off, car.Max.Y-inner)
 			}
-			// Only a text that scrolls takes the driver's wheel, so that
-			// a List under a field that fits still scrolls.
-			sc.step = 0
-			if height <= inner {
-				sc.off = 0
-			} else {
-				sc.step = line
-				sc.off += sc.scroll.Update(gtx.Metric, gtx.Source, gtx.Now, gesture.Vertical,
-					pointer.ScrollRange{}, pointer.ScrollRange{Min: -sc.off, Max: max(height-inner-sc.off, 0)})
-				if toEnd {
-					// The end of the text, where the user types.
-					sc.off = height - inner
-				}
-				sc.off = min(max(sc.off, 0), height-inner)
-			}
-			if selected {
-				// The focus is the line of the caret, at the end of the
-				// text, down to the box's edge below it (B33). An empty
-				// field's caret is on its first line.
-				at := ty
-				if n.Value != "" {
-					at = max(ty+height-line-sc.off, 0)
-				}
-				r.focusPart(seq, n, image.Rect(0, at, box.X, min(at+line+ty, box.Y)))
-			}
-			t := op.Offset(image.Pt(sx, ty)).Push(gtx.Ops)
-			area := clip.Rect{Max: image.Pt(max(box.X-2*sx, 0), inner)}.Push(gtx.Ops)
-			if height > inner {
-				sc.scroll.Add(gtx.Ops)
-			}
-			o := op.Offset(image.Pt(0, -sc.off)).Push(gtx.Ops)
-			text.Add(gtx.Ops)
-			o.Pop()
-			area.Pop()
-			t.Pop()
-			return layout.Dimensions{Size: box}
-		})
+			sc.off = min(max(sc.off, 0), height-inner)
+		}
+		if selected {
+			// The focus is the caret's line, down to the box's edge
+			// below it (B33).
+			at := min(max(ty+car.Min.Y-sc.off, 0), box.Y)
+			r.focusPart(seq, n, image.Rect(0, at, box.X, min(at+line+ty, box.Y)))
+		}
+		origin := image.Pt(sx, ty-sc.off)
+		fc.ix, fc.shown, fc.runes, fc.origin, fc.stop = t.ix, smap, runes, layout.FPt(origin), stop
+		// A move by the drawn lines after an edit in the same frame lays
+		// the text out again as this frame did (fieldCaret.index).
+		sh, params := r.shaper, textParams(gtx, f, size, width)
+		fc.relayout = func(s string) *caret.Index { return layoutText(sh, params, s, nil) }
+		area := clip.Rect{Min: image.Pt(sx, ty), Max: image.Pt(sx+width, ty+inner)}.Push(gtx.Ops)
+		if height > inner {
+			sc.scroll.Add(gtx.Ops)
+		}
+		o := op.Offset(origin).Push(gtx.Ops)
+		if selected {
+			r.drawSelection(gtx, t.ix, smap.ToShown(anchor), smap.ToShown(at))
+		}
+		t.paint.Add(gtx.Ops)
+		if selected {
+			r.drawCaret(gtx, t.ix, smap.ToShown(at), cw)
+		}
+		o.Pop()
+		area.Pop()
+		r.fieldPointer(gtx, seq, n, fc, box)
 		if seq != 0 {
-			r.placed = append(r.placed, placedAt{kind: placedField, key: k, source: n.ID, rect: image.Rectangle{Max: dims.Size}})
+			r.placed = append(r.placed, placedAt{kind: placedField, key: k, source: n.ID, rect: image.Rectangle{Max: box}})
 		}
-		return dims
+		return layout.Dimensions{Size: box}
 	})
-}
-
-// longShown is the text of a longText field as it draws: a tab as the
-// spaces up to the next stop, every stop characters (the theme's
-// control.field.tab-size, as CSS's tab-size), since the shaper draws no
-// tab [D: Claude, 2026-12-29]. The field's text, and so the value, keeps
-// the tab.
-func longShown(s string, stop int) string {
-	stop = max(stop, 1)
-	if !strings.Contains(s, "\t") {
-		return s
-	}
-	var b strings.Builder
-	col := 0
-	for _, c := range s {
-		switch c {
-		case '\t':
-			pad := stop - col%stop
-			b.WriteString(strings.Repeat(" ", pad))
-			col += pad
-		case '\n':
-			b.WriteRune(c)
-			col = 0
-		default:
-			b.WriteRune(c)
-			col++
-		}
-	}
-	return b.String()
 }

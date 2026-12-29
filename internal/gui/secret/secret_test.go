@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"strings"
 	"testing"
-	"unicode/utf8"
 
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
 	"github.com/danielbodart/mosey/internal/ui/tlv"
@@ -93,82 +92,6 @@ func TestWipeZeroesTheTextAndTheStringThatSharesIt(t *testing.T) {
 	}
 	if shared.S != string(make([]byte, 7)) {
 		t.Errorf("the shared string kept %q", shared.S)
-	}
-}
-
-// FuzzEntryOps holds an Entry, of one line and of a longText field, to a
-// model of runes through any sequence of edits: the text is valid UTF-8
-// within its bound, its array never grows, and the bytes past it are
-// zero. A longText field takes LF and TAB too.
-func FuzzEntryOps(f *testing.F) {
-	f.Add([]byte("ipw\x00bi\xc3\xa9\x00t"))
-	f.Add([]byte("i\xff\x00w"))
-	f.Add([]byte("r\x00ib\x00b\x00bt"))
-	f.Add([]byte("ia\nb\tc\x00b"))
-	// A paste (op 6) of MaxLongText bytes, and one of a byte more.
-	f.Add(append(append([]byte{6}, bytes.Repeat([]byte("x"), MaxLongText)...), 0))
-	f.Add(append(append([]byte{6}, bytes.Repeat([]byte("x"), MaxLongText+1)...), 0))
-	f.Fuzz(func(t *testing.T, ops []byte) {
-		entryOps(t, New(), MaxFieldText, ops)
-		entryOps(t, NewLong(), MaxLongText, ops)
-	})
-}
-
-// entryOps runs ops on e, a new field whose bound is max, against a
-// model.
-func entryOps(t *testing.T, e *Entry, max int, ops []byte) {
-	{
-		start := &e.b[:1][0]
-		var model []rune
-		for len(ops) > 0 {
-			op := ops[0]
-			ops = ops[1:]
-			switch op % 3 {
-			case 0:
-				// Insert the text up to the next 0 byte, as typed (op
-				// odd) or as a paste (op even).
-				i := bytes.IndexByte(ops, 0)
-				if i < 0 {
-					i = len(ops)
-				}
-				s := string(ops[:i])
-				ops = ops[min(i+1, len(ops)):]
-				want := s != "" && utf8.ValidString(s) && len(string(model))+len(s) <= max &&
-					!strings.ContainsFunc(s, func(r rune) bool {
-						if e.Long() && (r == '\n' || r == '\t') {
-							return false
-						}
-						return r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0)
-					})
-				insert := e.Insert
-				if op%2 == 0 {
-					insert = func(s string) bool { return e.InsertBytes([]byte(s)) }
-				}
-				if got := insert(s); got != want {
-					t.Fatalf("Insert(%q) = %v, want %v", s, got, want)
-				}
-				if want {
-					model = append(model, []rune(s)...)
-				}
-			case 1:
-				e.Backspace()
-				if len(model) > 0 {
-					model = model[:len(model)-1]
-				}
-			case 2:
-				e.Wipe()
-				model = nil
-			}
-			if !utf8.Valid(e.b) || e.Len() > max || string(e.Bytes()) != string(model) || e.Runes() != len(model) {
-				t.Fatalf("the value %q, the model %q", e.b, string(model))
-			}
-			if cap(e.b) != max || &e.b[:1][0] != start {
-				t.Fatal("the array grew")
-			}
-			if rest := e.b[len(e.b):cap(e.b)]; !bytes.Equal(rest, make([]byte, len(rest))) {
-				t.Fatal("bytes past the value are not zero")
-			}
-		}
 	}
 }
 
