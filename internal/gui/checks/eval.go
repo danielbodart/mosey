@@ -9,6 +9,7 @@ import (
 	"github.com/danielbodart/mosey/internal/ui/a2regex"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
 	"github.com/danielbodart/mosey/internal/ui/tlv"
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // The bounds of an evaluation (doc.go).
@@ -68,19 +69,22 @@ var Root = Scope{Index: NoIndex}
 type Env struct {
 	data  a2ui.Value
 	cache *Cache
-	evals int
-	work  int
+	// locale is the user's, from main (userenv.Locale): the format
+	// functions of step 17 read it. No function of this step does.
+	locale userenv.Locale
+	evals  int
+	work   int
 	// spent says that a call failed for ErrBudget.
 	spent bool
 }
 
-// NewEnv is an Env over data that uses cache, or a cache of its own when
-// cache is nil.
-func NewEnv(data a2ui.Value, cache *Cache) *Env {
+// NewEnv is an Env over data in the user's locale that uses cache, or a
+// cache of its own when cache is nil.
+func NewEnv(data a2ui.Value, cache *Cache, locale userenv.Locale) *Env {
 	if cache == nil {
 		cache = NewCache()
 	}
-	return &Env{data: data, cache: cache}
+	return &Env{data: data, cache: cache, locale: locale}
 }
 
 // Spent says that a call failed because the Env reached MaxEvals or

@@ -11,6 +11,7 @@ import (
 	"github.com/danielbodart/mosey/internal/gui/oklch"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
 	"github.com/danielbodart/mosey/internal/ui/datetime"
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // FuzzBuild holds Build to its invariants on any surface that the checks
@@ -44,6 +45,13 @@ func FuzzBuild(f *testing.F) {
 		`{"id":"t","component":"Text","text":"go"},{"id":"l","component":"List","children":{"componentId":"b","path":"/r"},"direction":"horizontal"},`+
 		`{"id":"b","component":"Button","child":"x","action":{"event":{"name":"pick","context":{"v":{"@path":"v"}}}}},{"id":"x","component":"Text","text":{"@path":"v"}}`,
 		`{"r":[{"v":1},{"v":2}]}`)))
+	// Checks on a TextField and a Button, and calls in a context and in
+	// a template row (step 16: B9, B24, B27).
+	f.Add([]byte(createLine(`{"id":"root","component":"List","children":{"componentId":"b","path":"/r"}},`+
+		`{"id":"b","component":"Button","child":"f","action":{"event":{"name":"pick","context":{"s":{"@call":"formatString","args":{"value":"${v} ${@index(offset: 1)}"}},"i":{"@call":"@index"}}}},`+
+		`"@checks":[{"condition":{"@call":"regex","args":{"value":{"@path":"v"},"pattern":"^[a-z]+$"}},"message":"no"}]},`+
+		`{"id":"f","component":"TextField","label":"V","value":{"@path":"v"},"@checks":[{"condition":{"@call":"required","args":{"value":{"@path":"v"}}}}]}`,
+		`{"r":[{"v":"a"},{"v":""},{"v":"B"}]}`)))
 	// Each align on a Row, a Column and a List (stage 3 step 3).
 	f.Add([]byte(createLine(`{"id":"root","component":"Column","children":["r","l"],"align":"center"},{"id":"r","component":"Row","children":["a"],"align":"end"},`+
 		`{"id":"a","component":"Text","text":"a"},{"id":"l","component":"List","children":["b"],"align":"start"},{"id":"b","component":"Text","text":"b"}`, "")))
@@ -248,8 +256,10 @@ func FuzzBuild(f *testing.F) {
 			checkStops(t, root, lastTab{})
 			checkStops(t, root, closedModals{})
 			for _, k := range s.Keys {
-				a := KeyAction(s, k.Action)
-				if a.Seq != s.Seq || a.Name != k.Action.Name || a.Source != KeySource || a.Context.Kind != a2ui.Object {
+				// A key whose context call fails gives no context: the
+				// press sends nothing (B24).
+				a, err := KeyAction(s, k.Action, userenv.Locale{})
+				if a.Seq != s.Seq || a.Name != k.Action.Name || a.Source != KeySource || (err == nil) != (a.Context.Kind == a2ui.Object) {
 					t.Fatalf("the key %s gives %+v", k.Key, a)
 				}
 			}

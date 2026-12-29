@@ -227,11 +227,15 @@ type uiWidgets struct {
 	// widget state of each day and arrow of a DateTimeInput's grid.
 	zone       *time.Location
 	dateClicks map[choiceKey]*widget.Clickable
+	// locale is the user's locale that main read (guienv.Env.Locale):
+	// the surfaces' calls evaluate in it (internal/gui/checks).
+	locale userenv.Locale
 }
 
-func newUIWidgets(zone *time.Location) uiWidgets {
+func newUIWidgets(zone *time.Location, locale userenv.Locale) uiWidgets {
 	return uiWidgets{
 		zone:          zone,
+		locale:        locale,
 		dateClicks:    map[choiceKey]*widget.Clickable{},
 		clicks:        map[nodeKey]*widget.Clickable{},
 		slides:        map[nodeKey]*slideState{},
@@ -306,9 +310,9 @@ type uiDraw struct {
 // proto never gives (ui.md §4.1).
 type nodeKey struct{ seq, key uint64 }
 
-func newUIDraw(zone *time.Location) uiDraw {
+func newUIDraw(zone *time.Location, locale userenv.Locale) uiDraw {
 	return uiDraw{
-		uiWidgets: newUIWidgets(zone),
+		uiWidgets: newUIWidgets(zone, locale),
 		shown:     map[uint64]string{},
 		presses:   make(chan a2ui.ActionEvent, maxPresses),
 	}
@@ -345,7 +349,7 @@ func (d *uiWidgets) tree(s *a2ui.Surface, lay *uilayout.Layout) *uiview.Node {
 			d.calls[s.Seq] = cache
 		}
 		var full, spent bool
-		root, full, spent = uiview.BuildCached(local, false, cache)
+		root, full, spent = uiview.BuildCached(local, false, cache, d.locale)
 		if !full {
 			uilogf("surface id=%d cut at %d nodes", s.Seq, uiview.MaxNodes)
 		}

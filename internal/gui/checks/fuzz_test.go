@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // gen makes a call tree and a data model from fuzz bytes. It makes
@@ -151,7 +152,7 @@ func FuzzEval(f *testing.F) {
 		}
 		before := a2ui.AppendValueJSON(nil, data)
 
-		e := NewEnv(data, nil)
+		e := NewEnv(data, nil, userenv.Locale{})
 		v, err := e.Call(c, sc)
 		if e.evals > MaxEvals || e.work > MaxWork {
 			t.Fatalf("%d calls and %d work, over the bounds", e.evals, e.work)
@@ -168,7 +169,7 @@ func FuzzEval(f *testing.F) {
 		}
 		// The same input, in a new Env, and in one with this Env's warm
 		// cache.
-		for _, again := range []*Env{NewEnv(data, nil), NewEnv(data, e.cache)} {
+		for _, again := range []*Env{NewEnv(data, nil, userenv.Locale{}), NewEnv(data, e.cache, userenv.Locale{})} {
 			v2, err2 := again.Call(c, sc)
 			if (err == nil) != (err2 == nil) || !v.Equal(v2) || errors.Is(err, ErrBudget) != errors.Is(err2, ErrBudget) {
 				t.Fatalf("two results: %s (%v) and %s (%v)", a2ui.AppendValueJSON(nil, v), err, a2ui.AppendValueJSON(nil, v2), err2)
@@ -176,17 +177,17 @@ func FuzzEval(f *testing.F) {
 		}
 		// The template alone, through formatString.
 		fs := &a2ui.Call{Fn: 9, Args: []a2ui.Arg{{Index: 1, Value: a2ui.Dyn{Bound: true, Path: "/t"}}}}
-		v, err = NewEnv(data, nil).Call(fs, sc)
+		v, err = NewEnv(data, nil, userenv.Locale{}).Call(fs, sc)
 		if err == nil && (v.Kind != a2ui.String || len(v.S) > MaxString) {
 			t.Fatalf("formatString gave %s", a2ui.AppendValueJSON(nil, v))
 		}
-		v2, err2 := NewEnv(data, e.cache).Call(fs, sc)
+		v2, err2 := NewEnv(data, e.cache, userenv.Locale{}).Call(fs, sc)
 		if (err == nil) != (err2 == nil) || !v.Equal(v2) {
 			t.Fatalf("formatString gave two results: %v, %v", err, err2)
 		}
 		// The checks of a component: a pass or a message for each.
 		pairs := []a2ui.Pair{{Label: a2ui.Dyn{Call: c}, Text: "m"}, {Label: a2ui.Dyn{Bound: true, Path: "/o"}}}
-		r := NewEnv(data, nil).Checks(pairs, sc)
+		r := NewEnv(data, nil, userenv.Locale{}).Checks(pairs, sc)
 		for _, m := range r.Messages {
 			if m.Text == "" || m.Severity != SeverityError && m.Severity != SeverityWarning && m.Severity != SeverityInfo {
 				t.Fatalf("a message %+v", m)

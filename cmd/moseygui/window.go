@@ -212,7 +212,7 @@ func newWindow(g guienv.Env, h userenv.Host, stdinTerminal bool, d driver.Sink) 
 		sized:         make(chan struct{}),
 		bar:           newBarState(),
 		desk:          desktop.Default(),
-		uiDraw:        newUIDraw(h.Zone),
+		uiDraw:        newUIDraw(h.Zone, g.Locale),
 	}
 	w.ui.lay, w.ui.layoutErr = loadLayout(g.Dirs.Config, uilayout.Builtin(uilayout.Separate))
 	// Before the client asks for Colors: the colours that it reports are

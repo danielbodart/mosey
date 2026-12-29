@@ -8,6 +8,7 @@ import (
 
 	"github.com/danielbodart/mosey/internal/gui/markdown"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // surfaceOf is the surface that one createSurface line makes, as proto
@@ -212,7 +213,10 @@ func TestAKeyActionResolvesItsContextAtTheRootAndNamesTheRoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := KeyAction(s, s.Keys[0].Action)
+	a, err := KeyAction(s, s.Keys[0].Action, userenv.Locale{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if a.Seq != 7 || a.Name != "refresh" || a.Source != "root" {
 		t.Errorf("the action is %+v", a)
 	}

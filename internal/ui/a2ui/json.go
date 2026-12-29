@@ -897,10 +897,11 @@ func (r *reader) children(where string, v Value) Children {
 }
 
 // action reads A2UI's Action in its event form (ui.md §7): a name in the
-// id grammar, and a context whose values are literals or bindings [A2UI
-// DynamicValue]. A literal is not null, and a literal object has no
+// id grammar, and a context whose values are literals, bindings or calls
+// [A2UI DynamicValue]. A literal is not null, and a literal object has no
 // member whose name starts with one "@", as A2UI's schema says, so that a
-// binding is never read as a literal. A context value takes no call.
+// binding is never read as a literal. A call is held to checkCall as a
+// DynamicValue, any value (B24).
 // The functionCall form is refused until openUrl comes as an action
 // (§8.4 of docs/plans/base-catalog-and-themes.md).
 func (r *reader) action(v Value) Action {
@@ -926,6 +927,13 @@ func (r *reader) action(v Value) Action {
 		switch {
 		case m.V.Kind == Null:
 			r.fail("a context value is null")
+		case m.V.Kind == Object && hasMember(m.V, "@call"):
+			e.Value = Dyn{Call: r.call("a context value", m.V)}
+			if r.err == nil {
+				if err := checkCall(e.Value.Call, Null, 1); err != nil {
+					r.fail("a context value: %v", err)
+				}
+			}
 		case m.V.Kind == Object && hasBindingKey(m.V):
 			e.Value = r.dyn("a context value", m.V)
 		default:
@@ -944,6 +952,12 @@ func (r *reader) action(v Value) Action {
 		a.Context = append(a.Context, e)
 	}
 	return a
+}
+
+// hasMember says whether the object v has a member of the name k.
+func hasMember(v Value, k string) bool {
+	_, ok := get(v, k)
+	return ok
 }
 
 // hasBindingKey says whether an object has a member whose name is "@" or

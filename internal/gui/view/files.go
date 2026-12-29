@@ -201,14 +201,15 @@ func (b *builder) fileChooser(n *Node, c *a2ui.Component, scope checks.Scope) {
 		}
 	}
 	var confirm a2ui.ActionEvent
+	var confirmErr error
 	if p, ok := prop(c, "action"); ok {
-		confirm = b.action(n.ID, p.Action, scope)
+		confirm, confirmErr = b.action(n.ID, p.Action, scope)
 	}
 	name := ""
 	if len(chosen) > 0 {
 		name = NameOf(chosen[0])
 	}
-	n.Children = b.fileParts(n, confirm, name)
+	n.Children = b.fileParts(n, confirm, confirmErr, name)
 }
 
 // fileParts are the parts of the FileChooser n, as many as MaxNodes
@@ -218,7 +219,7 @@ func (b *builder) fileChooser(n *Node, c *a2ui.Component, scope checks.Scope) {
 // so the rows past the room are cut whole, and the parts after the List
 // go only when every row fits. A part's key comes from the chooser's key
 // and an id with "#", which no component id has.
-func (b *builder) fileParts(n *Node, confirm a2ui.ActionEvent, name string) []*Node {
+func (b *builder) fileParts(n *Node, confirm a2ui.ActionEvent, confirmErr error, name string) []*Node {
 	part := func(typ, id string, f FilePart) *Node {
 		return &Node{Type: typ, ID: n.ID, Key: key(n.Key, id, -1), File: f, Picker: n.Key}
 	}
@@ -286,7 +287,7 @@ func (b *builder) fileParts(n *Node, confirm a2ui.ActionEvent, name string) []*N
 		out = append(out, f)
 	}
 	ok := part("Button", "#confirm", FileConfirm)
-	ok.Variant, ok.Action = "primary", confirm
+	ok.Variant, ok.Action, ok.ActionErr = "primary", confirm, confirmErr
 	ok.Children = []*Node{label(ok, confirmLabel[n.Variant])}
 	return append(out, ok)
 }

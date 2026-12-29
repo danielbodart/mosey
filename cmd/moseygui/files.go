@@ -58,6 +58,12 @@ func (w *window) pressButton(d *uiWidgets, seq uint64, n *uiview.Node, how strin
 		w.pressFile(d, seq, n, how)
 		return
 	}
+	if n.ActionErr != nil {
+		// A call of the context failed (B24): the press sends
+		// nothing, as one that breaks a bound of ui.md §6 (act).
+		uilogf("surface %s id=%d source=%s action=%s not sent: %v", how, seq, n.ID, n.Action.Name, n.ActionErr)
+		return
+	}
 	w.act(d, seq, n.Action, n.ID, how)
 }
 

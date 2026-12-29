@@ -1109,6 +1109,24 @@ func readDynForm(vr *tlv.Reader, form byte) (Dyn, error) {
 	}
 }
 
+// readContextDyn reads a context entry's value: a literal, a binding or
+// a call (B24), which is held to checkCall as any value. The form is
+// closed: another is malformed, as for children (ui.md §4.2).
+func readContextDyn(vr *tlv.Reader) (Dyn, error) {
+	form := vr.Byte()
+	if form != dynCall {
+		return readDynForm(vr, form)
+	}
+	c, err := readCall(vr, 1)
+	if err != nil {
+		return Dyn{}, err
+	}
+	if err := checkCall(c, Null, 1); err != nil {
+		return Dyn{}, malformed("a context call: %v", err)
+	}
+	return Dyn{Call: c}, nil
+}
+
 // readAction reads an action in its event form (ui.md §7): a name in the
 // id grammar and a context sorted by key, with the rules that the JSON
 // checks hold it to, so that the wire takes no action that a socket line
@@ -1130,11 +1148,11 @@ func readAction(r *tlv.Reader) (Action, error) {
 		if i > 0 && e.Key <= a.Context[i-1].Key {
 			return Action{}, malformed("the context key %.64q is not after the one before it", e.Key)
 		}
-		v, err := readDyn(r)
+		v, err := readContextDyn(r)
 		if err != nil {
 			return Action{}, err
 		}
-		if !v.Bound {
+		if v.Call == nil && !v.Bound {
 			switch {
 			case v.Lit.Kind == Null:
 				return Action{}, malformed("a context value is null")

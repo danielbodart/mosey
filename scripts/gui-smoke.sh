@@ -2081,11 +2081,13 @@ nochars
 # TextField with a required and a regex check shows the message of each
 # check that fails, and the tree has them. The Send Button's check fails
 # too, so it is disabled and a press sends nothing. Once the text passes,
-# the checks go and the press arrives at the owner.
+# the checks go and the press arrives at the owner. Its context has a
+# formatString call, which arrives resolved (B24).
 # The chooser goes first, so that the checks surface has the place alone.
 printf '%s\n' '{"version":"1.0","deleteSurface":{"surfaceId":"files"}}' >&4
 waitfor "the files surface gone" grep -q "surface gone id=$fid$" "$log"
-printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"checks","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Column","children":["code","send"]},{"id":"code","component":"TextField","label":"Code","value":{"@path":"/code"},"@checks":[{"condition":{"@call":"required","args":{"value":{"@path":"/code"}}},"message":"Enter a code"},{"condition":{"@call":"regex","args":{"value":{"@path":"/code"},"pattern":"^[A-Z]{3}$"}},"message":"Three capitals"}]},{"id":"send","component":"Button","child":"sendl","action":{"event":{"name":"code","context":{"code":{"@path":"/code"}}}},"@checks":[{"condition":{"@call":"regex","args":{"value":{"@path":"/code"},"pattern":"^[A-Z]{3}$"}}}]},{"id":"sendl","component":"Text","text":"Send"}],"dataModel":{"code":""},"metadata":{"extensions":{"mosey_group":"tasks","mosey_label":"checks-'"$n"'"}}}}' >&4
+# shellcheck disable=SC2016 # ${/code} is formatString's, not the shell's
+printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"checks","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Column","children":["code","send"]},{"id":"code","component":"TextField","label":"Code","value":{"@path":"/code"},"@checks":[{"condition":{"@call":"required","args":{"value":{"@path":"/code"}}},"message":"Enter a code"},{"condition":{"@call":"regex","args":{"value":{"@path":"/code"},"pattern":"^[A-Z]{3}$"}},"message":"Three capitals"}]},{"id":"send","component":"Button","child":"sendl","action":{"event":{"name":"code","context":{"code":{"@path":"/code"},"said":{"@call":"formatString","args":{"value":"Code: ${/code}"}}}}},"@checks":[{"condition":{"@call":"regex","args":{"value":{"@path":"/code"},"pattern":"^[A-Z]{3}$"}}}]},{"id":"sendl","component":"Text","text":"Send"}],"dataModel":{"code":""},"metadata":{"extensions":{"mosey_group":"tasks","mosey_label":"checks-'"$n"'"}}}}' >&4
 # The surface by its own label, as the rows surface.
 checksid() { sed -n 's/^frame id=\([0-9]*\) spoken=".* · checks-'"$n"'"$/\1/p' "$log" | tail -1; }
 checksshown() { [ -n "$(checksid)" ]; }
@@ -2117,8 +2119,10 @@ waitfor "the code field with no failed check" checksare code '[]'
 waitfor "the Send Button enabled" sendis true
 drv press -surface "$cid" -id send >"$ctree.press" || fail "the driver did not press Send: $(cat "$ctree.press")"
 waitfor "the code's action" acted '"name":"code"'
-grep -F '"name":"code"' "$owner.out" | grep -qF '"code":"ABC"' ||
-  fail "the code's action line: $(grep -F '"name":"code"' "$owner.out")"
+for want in '"code":"ABC"' '"said":"Code: ABC"'; do
+  grep -F '"name":"code"' "$owner.out" | grep -qF "$want" ||
+    fail "the code's action line has no $want: $(grep -F '"name":"code"' "$owner.out")"
+done
 nochars
 drv focus >/dev/null || fail "the driver did not focus the terminal"
 exec 4>&-
@@ -2845,4 +2849,4 @@ rm -f "$XDG_CONFIG_HOME/mosey/theme.json"
 waitfor "the built-in theme after the file went" grep -q 'theme primary=#5fe3b8$' "$log"
 finish
 
-echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, focus reports, OSC 52, bell, title bar, window buttons, program status, the urgency hint, cursor blink, cursor shapes, new window, hand-up, the typed bar of path A and B, new window through a jump host, -J, surfaces in combined and separate mode, the hosts list of -list, the copy question, the passphrase question, the align of own surfaces, fields in a List's rows, a FileChooser, checks, MoseyForwardUI refuse and allow, the layout and theme files' watch); screenshots in $out"
+echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, focus reports, OSC 52, bell, title bar, window buttons, program status, the urgency hint, cursor blink, cursor shapes, new window, hand-up, the typed bar of path A and B, new window through a jump host, -J, surfaces in combined and separate mode, the hosts list of -list, the copy question, the passphrase question, the align of own surfaces, fields in a List's rows, a FileChooser, checks and a call in a context, MoseyForwardUI refuse and allow, the layout and theme files' watch); screenshots in $out"

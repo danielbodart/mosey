@@ -99,12 +99,52 @@ func TestACallThatBreaksARuleIsRefused(t *testing.T) {
 	}
 }
 
-// An action's context takes no call (ui.md §7): the call form there is
-// the A2UI functionCall action, which waits for openUrl.
-func TestAnActionsContextTakesNoCall(t *testing.T) {
-	line := create(`{"id":"root","component":"Button","child":"l","action":{"event":{"name":"go","context":{"x":`+format+`}}}}`, text("l"))
-	if _, err := check(t, line, Remote); !errors.Is(err, uisock.ErrInvalid) {
-		t.Fatalf("%v, want a refusal", err)
+// An action's context takes a call as any value, which the renderer
+// resolves at the press (B24): it reads from JSON, crosses the wire and
+// reads back as the same surface. A call that gives nothing (openUrl) is
+// refused there, as a call is in a property.
+func TestAnActionsContextTakesACall(t *testing.T) {
+	button := func(v string) string {
+		return create(`{"id":"root","component":"Button","child":"l","action":{"event":{"name":"go","context":{"x":`+v+`}}}}`, text("l"))
+	}
+	s := surfaceOf(t, 1, button(format))
+	if c := s.Components["root"]; c.calls() != 1 {
+		t.Errorf("the Button holds %d calls, want 1", c.calls())
+	}
+	roundTrip(t, NewSurfaces(), surfacesOf(t, s))
+	agreeWithJSON(t, s)
+	for name, v := range map[string]string{
+		"a call that gives nothing": callJSON("openUrl", `"url":"https://example.com"`),
+		"a call with no args":       `{"@call":"required"}`,
+	} {
+		if _, err := check(t, button(v), Remote); !errors.Is(err, uisock.ErrInvalid) {
+			t.Errorf("%s: %v, want a refusal", name, err)
+		}
+	}
+}
+
+// The calls of a context and of mosey_keys count in MaxCalls (B24).
+func TestTheCallsOfAContextCountInMaxCalls(t *testing.T) {
+	ctx := func(n int) string {
+		var b strings.Builder
+		for i := range n {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			fmt.Fprintf(&b, `"k%d":%s`, i, format)
+		}
+		return `{` + b.String() + `}`
+	}
+	keys := `"metadata":{"extensions":{"mosey_keys":{"Enter":{"event":{"name":"k","context":` + ctx(MaxCalls/2) + `}}}}}`
+	button := func(n int) string {
+		return `{"version":"1.0","createSurface":{"surfaceId":"s",` + catalog + `,` + keys + `,"components":[` +
+			`{"id":"root","component":"Button","child":"l","action":{"event":{"name":"go","context":` + ctx(n) + `}}},` + text("l") + `]}}`
+	}
+	if _, err := newSurface(t, button(MaxCalls-MaxCalls/2)); err != nil {
+		t.Fatalf("%d calls: %v", MaxCalls, err)
+	}
+	if _, err := newSurface(t, button(MaxCalls-MaxCalls/2+1)); !errors.Is(err, errModel) {
+		t.Fatalf("%d calls: %v, want a refusal", MaxCalls+1, err)
 	}
 }
 
@@ -159,13 +199,22 @@ func TestAnUnknownFunctionParameterOrFormMakesOnlyItsSurfaceUnreadable(t *testin
 			t.Errorf("%s: %v, want unknown", name, err)
 		}
 	}
-	// In an action's context the forms are closed: a call is malformed.
-	ctx := tlv.AppendStr(nil, "go")
-	ctx = tlv.AppendUvarint(ctx, 1)
-	ctx = tlv.AppendStr(ctx, "k")
-	ctx = append(ctx, call(9, 1)...)
-	if _, err := readAction(tlv.NewReader(ctx)); !errors.Is(err, tlv.ErrMalformed) {
-		t.Errorf("a call in a context: %v, want malformed", err)
+	// In an action's context a call is a later release's in the same
+	// way, but the forms are closed: another form is malformed.
+	ctx := func(value []byte) []byte {
+		b := tlv.AppendStr(nil, "go")
+		b = tlv.AppendUvarint(b, 1)
+		b = tlv.AppendStr(b, "k")
+		return append(b, value...)
+	}
+	if _, err := readAction(tlv.NewReader(ctx(call(9, 1)))); err != nil {
+		t.Errorf("a formatString call in a context: %v", err)
+	}
+	if _, err := readAction(tlv.NewReader(ctx(call(99, 1)))); !errors.Is(err, tlv.ErrUnknown) || errors.Is(err, tlv.ErrMalformed) {
+		t.Errorf("an unknown function in a context: %v, want unknown", err)
+	}
+	if _, err := readAction(tlv.NewReader(ctx([]byte{3, 0}))); !errors.Is(err, tlv.ErrMalformed) {
+		t.Errorf("an unknown form in a context: %v, want malformed", err)
 	}
 }
 

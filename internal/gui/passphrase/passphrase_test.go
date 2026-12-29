@@ -8,6 +8,7 @@ import (
 	uiview "github.com/danielbodart/mosey/internal/gui/view"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
 	"github.com/danielbodart/mosey/internal/ui/hop"
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 const prompt = "Enter passphrase for key '/home/dan/.ssh/id_ed25519': "
@@ -78,7 +79,11 @@ func TestOKAndEnterCarryTheTypedValue(t *testing.T) {
 			enter = k.Action
 		}
 	}
-	for _, ev := range []a2ui.ActionEvent{ok, uiview.KeyAction(s, enter)} {
+	key, err := uiview.KeyAction(s, enter, userenv.Locale{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ev := range []a2ui.ActionEvent{ok, key} {
 		if ev.Name != OK || string(a2ui.AppendValueJSON(nil, ev.Context)) != `{"passphrase":"hunter2"}` {
 			t.Errorf("the press %+v", ev)
 		}

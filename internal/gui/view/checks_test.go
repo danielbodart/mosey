@@ -6,6 +6,7 @@ import (
 
 	"github.com/danielbodart/mosey/internal/gui/checks"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // A TextField with a required and a regex check is invalid while its
@@ -82,7 +83,7 @@ func TestATreePastItsBoundsSaysSo(t *testing.T) {
 	s := surfaceOf(t, a2ui.Remote, `{"id":"root","component":"List","children":{"path":"/rows","componentId":"r"}},`+
 		`{"id":"r","component":"Text","text":{"@call":"regex","args":{"value":{"@path":"v"},"pattern":"(?:a|b){300}c"}}}`,
 		`{"rows":[`+rows(64)+`]}`)
-	root, _, spent := BuildCached(s, false, nil)
+	root, _, spent := BuildCached(s, false, nil, userenv.Locale{})
 	if !spent || root.Children[len(root.Children)-1].Text != "" {
 		t.Errorf("spent %v, the last row %q", spent, root.Children[len(root.Children)-1].Text)
 	}
@@ -95,4 +96,39 @@ func rows(n int) string {
 		out += "," + long
 	}
 	return out
+}
+
+// A call in an action's context gives its value at the press (B24), as
+// A2UI's own case does: formatString with a binding in the row, and
+// @index with an offset [A2UI conformance actions.yaml].
+func TestACallInAContextGivesItsValueAtThePress(t *testing.T) {
+	s := surfaceOf(t, a2ui.Remote, `{"id":"root","component":"List","children":{"componentId":"b","path":"/items"}},`+
+		`{"id":"b","component":"Button","child":"l","action":{"event":{"name":"pick","context":{`+
+		`"label":{"@call":"formatString","args":{"value":"Selected: ${title}"}},`+
+		`"itemIndex":{"@call":"@index"},"oneBasedIndex":{"@call":"@index","args":{"offset":1}}}}}},`+
+		`{"id":"l","component":"Text","text":{"@path":"title"}}`,
+		`{"items":[{"title":"One"},{"title":"Two"}]}`)
+	root, _ := Build(s, false)
+	b := root.Children[1]
+	if b.ActionErr != nil {
+		t.Fatal(b.ActionErr)
+	}
+	if got := string(a2ui.AppendValueJSON(nil, b.Action.Context)); got != `{"itemIndex":1,"label":"Selected: Two","oneBasedIndex":2}` {
+		t.Errorf("the context is %s", got)
+	}
+}
+
+// A call of a context that fails stops the press: the Button and the
+// key have the error, and no context (B24).
+func TestACallInAContextThatFailsStopsThePress(t *testing.T) {
+	s := surfaceOf(t, a2ui.Remote, `{"id":"root","component":"Button","child":"l","action":{"event":{"name":"go","context":{`+
+		`"i":{"@call":"@index"}}}}},{"id":"l","component":"Text","text":"Go"}`, `{}`)
+	root, _ := Build(s, false)
+	if root.ActionErr == nil || root.Action.Context.Kind == a2ui.Object {
+		t.Errorf("@index outside a template gave %+v, %v", root.Action, root.ActionErr)
+	}
+	p, _ := prop(s.Components["root"], "action")
+	if ev, err := KeyAction(s, p.Action, userenv.Locale{}); err == nil || ev.Context.Kind == a2ui.Object {
+		t.Errorf("a key with the same action gave %+v, %v", ev, err)
+	}
 }

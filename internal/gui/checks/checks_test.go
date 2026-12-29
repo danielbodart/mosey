@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // surface is the surface of one createSurface line, as the client holds
@@ -38,7 +39,7 @@ func callOf(t testing.TB, call, data string) (*a2ui.Call, a2ui.Value) {
 func eval(t testing.TB, call, data string, sc Scope) (a2ui.Value, error) {
 	t.Helper()
 	c, d := callOf(t, call, data)
-	return NewEnv(d, nil).Call(c, sc)
+	return NewEnv(d, nil, userenv.Locale{}).Call(c, sc)
 }
 
 func valid(v a2ui.Value) string {
@@ -224,7 +225,7 @@ func TestATemplateThatA2UIRefusesFailsTheCall(t *testing.T) {
 	} {
 		c, d := callOf(t, `{"@call":"formatString","args":{"value":"x"}}`, `{"t":`+string(a2ui.AppendValueJSON(nil, a2ui.StringValue(tpl)))+`}`)
 		c.Args[0].Value = a2ui.Dyn{Bound: true, Path: "/t"}
-		if v, err := NewEnv(d, nil).Call(c, Root); err == nil {
+		if v, err := NewEnv(d, nil, userenv.Locale{}).Call(c, Root); err == nil {
 			t.Errorf("%q gave %v", tpl, v)
 		}
 	}
@@ -299,7 +300,7 @@ func TestChecksGiveTheMessagesOfTheChecksThatFail(t *testing.T) {
 		`{"condition":{"@path":"/ok"}}]}`,
 		`{"e":"","server":{"valid":false,"message":"Taken"},"warn":{"valid":false,"severity":"warning"},"ok":false}`)
 	p, _ := s.Components["root"].Prop(3)
-	r := NewEnv(s.Data, nil).Checks(p.Pairs, Root)
+	r := NewEnv(s.Data, nil, userenv.Locale{}).Checks(p.Pairs, Root)
 	want := []Message{{"Needed", "error"}, {"Not an email", "error"}, {"Taken", "error"}, {"unused", "warning"}, {DefaultMessage, "error"}}
 	if r.Valid || len(r.Messages) != len(want) {
 		t.Fatalf("%+v", r)
@@ -318,14 +319,14 @@ func TestAWarningAloneLeavesAComponentValid(t *testing.T) {
 	s := surface(t, `{"id":"root","component":"CheckBox","label":"A","value":true,"@checks":[{"condition":{"@path":"/w"}}]}`,
 		`{"w":{"valid":false,"severity":"info","message":"FYI"}}`)
 	p, _ := s.Components["root"].Prop(3)
-	if r := NewEnv(s.Data, nil).Checks(p.Pairs, Root); !r.Valid || len(r.Messages) != 1 || r.Messages[0].Text != "FYI" {
+	if r := NewEnv(s.Data, nil, userenv.Locale{}).Checks(p.Pairs, Root); !r.Valid || len(r.Messages) != 1 || r.Messages[0].Text != "FYI" {
 		t.Errorf("%+v", r)
 	}
 }
 
 func TestAnEnvStopsAtItsBudget(t *testing.T) {
 	c, d := callOf(t, `{"@call":"not","args":{"value":{"@path":"/b"}}}`, `{"b":true}`)
-	e := NewEnv(d, nil)
+	e := NewEnv(d, nil, userenv.Locale{})
 	for range MaxEvals {
 		if _, err := e.Call(c, Root); err != nil {
 			t.Fatal(err)

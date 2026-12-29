@@ -818,7 +818,9 @@ the prop's `len` exactly:
   component, so the surface is unreadable (below), and a later release
   fails soft [D: B8 and §3.4 in `docs/plans/base-catalog-and-themes.md`].
   A call that breaks the rules of a call (§7) is malformed. A context
-  entry takes no call.
+  entry takes a call in the same form, held to the rules as any value
+  (B24). A function or a parameter that the receiver does not know
+  refuses the component, as in a prop.
 - The form of an icon is open too. A form, or a name's place past the
   list, that the receiver does not know refuses the component: `name` is
   critical. A literal `svgPath` that is not path data within its bounds
@@ -1410,7 +1412,11 @@ registry of kinds:
   The same press with the value twice is 16,418 bytes, over
   `MaxKeyEvent`, and the renderer does not send that form.
 - The context is resolved at the press, from the client's copy of the
-  data model [A2UI].
+  data model [A2UI]. A call in the context gives its value there, with
+  the bounds of every call (§7, `internal/gui/checks`). A call that
+  fails stops the press: the renderer sends nothing and logs it, as
+  for an event over a bound [A2UI: a failed step stops an action]
+  (B24).
 - **A reference to an edit** [D: Dan, 2026-12-27, B28 in
   `docs/plans/base-catalog-and-themes.md`]. The value of a member of the
   context's top level can be a reference in place of a value: the byte
@@ -2000,7 +2006,9 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
   never its position (§10).
 - An `action` is A2UI's event form only: a `name` in the id grammar of
   §4.1, and an optional `context`. A context value is a binding
-  `{"@path": p}` or a literal. A literal is not null, and a literal
+  `{"@path": p}`, a call that gives a value (B24), or a literal. A
+  call's calls count in `MaxCalls`, and so do those of `mosey_keys`. A
+  literal is not null, and a literal
   object has no member whose name is `@` or starts with one `@`, as
   A2UI's `DynamicValue` says. The `functionCall` form and the event's
   `userMessage` are refused.
@@ -2149,6 +2157,11 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
   has the code 15. It is not in `catalog.json`, and it takes no
   `catalogId` [A2UI `IndexSystemFunction`]. The client evaluates the
   functions (`internal/gui/checks`). The server only checks them.
+  The client evaluates in the user's locale. moseygui's main reads it
+  from LC_ALL, then each category's variable, then LANG, as POSIX does,
+  and gives it down as a BCP 47 tag for each category
+  (`userenv.Locale`). The format functions use it (step 17 of the
+  plan).
 - The checks of a call are the same for a socket line and for the wire
   (`checkCall`). They refuse a name or a code that is not in the table;
   an argument that is not a parameter, or is not of its type; a missing

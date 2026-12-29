@@ -2,6 +2,7 @@ package view
 
 import (
 	"encoding/binary"
+	"fmt"
 	"hash/fnv"
 	"math"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"github.com/danielbodart/mosey/internal/gui/oklch"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
 	"github.com/danielbodart/mosey/internal/ui/svgpath"
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // MaxNodes is the most nodes that Build makes for one surface [choice: a
@@ -138,7 +140,12 @@ type Node struct {
 	Children []*Node
 	// Action is a Button's press, resolved against the data model that
 	// this tree was built from: the data that the user sees (ui.md §6).
-	Action a2ui.ActionEvent
+	// The tree is built again after each edit, so a call in the context
+	// gives what it gives at the press (B24). ActionErr says why a call
+	// of the context failed: the press then sends nothing [A2UI: a
+	// failed step of an action stops it].
+	Action    a2ui.ActionEvent
+	ActionErr error
 }
 
 // Build is the tree of surface s from its root, or nil when s has no
@@ -150,20 +157,20 @@ type Node struct {
 // leaves them out, although a2ui refuses them already (§4.4): a slip
 // there must not give a remote program the terminal or a place.
 func Build(s *a2ui.Surface, local bool) (root *Node, full bool) {
-	root, full, _ = BuildCached(s, local, nil)
+	root, full, _ = BuildCached(s, local, nil, userenv.Locale{})
 	return root, full
 }
 
-// BuildCached is Build with cache, the surface's checks.Cache, which
-// keeps its compiled patterns and templates from one Build to the next
-// (internal/gui/checks). spent says that a call failed because the tree
+// BuildCached is Build in the user's locale, from main, with cache, the
+// surface's checks.Cache, which keeps its compiled patterns and
+// templates from one Build to the next (internal/gui/checks). spent says that a call failed because the tree
 // reached the bounds of its work (checks.Env.Spent), so moseygui can log
 // it.
-func BuildCached(s *a2ui.Surface, local bool, cache *checks.Cache) (root *Node, full, spent bool) {
+func BuildCached(s *a2ui.Surface, local bool, cache *checks.Cache, locale userenv.Locale) (root *Node, full, spent bool) {
 	if s == nil || s.Unreadable {
 		return nil, true, false
 	}
-	b := builder{s: s, local: local, left: MaxNodes, env: checks.NewEnv(s.Data, cache)}
+	b := builder{s: s, local: local, left: MaxNodes, env: checks.NewEnv(s.Data, cache, locale)}
 	root = b.node("root", checks.Root, 0)
 	return root, !b.cut, b.env.Spent()
 }
@@ -218,7 +225,7 @@ func (b *builder) node(id string, scope checks.Scope, parent uint64) *Node {
 		n.Variant = b.enum(c, "variant")
 		n.Children = b.child(c, scope, n.Key)
 		if p, ok := prop(c, "action"); ok {
-			n.Action = b.action(id, p.Action, scope)
+			n.Action, n.ActionErr = b.action(id, p.Action, scope)
 		}
 	case "Card":
 		n.Children = b.child(c, scope, n.Key)
@@ -499,19 +506,34 @@ const KeySource = "root"
 
 // KeyAction is a press of the key binding a of surface s, with its
 // context resolved now, from the data that the user sees, in the scope of
-// the root (ui.md §6, §12).
-func KeyAction(s *a2ui.Surface, a a2ui.Action) a2ui.ActionEvent {
-	b := builder{s: s, env: checks.NewEnv(s.Data, nil)}
+// the root (ui.md §6, §12), with its calls in the user's locale. The
+// error says why a call of the context failed: the press then sends
+// nothing (B24).
+func KeyAction(s *a2ui.Surface, a a2ui.Action, locale userenv.Locale) (a2ui.ActionEvent, error) {
+	b := builder{s: s, env: checks.NewEnv(s.Data, nil, locale)}
 	return b.action(KeySource, a, checks.Root)
 }
 
 // action is a press of a Button's action, with its context resolved now
-// (ui.md §6). A binding that finds nothing gives null.
-func (b *builder) action(source string, a a2ui.Action, scope checks.Scope) a2ui.ActionEvent {
+// (ui.md §6). A binding that finds nothing gives null. A call gives its
+// value, with the bounds of every call (B24). A call that fails stops
+// the action, as A2UI stops an action at a failed step, so the error
+// goes back and the caller sends nothing: an owner never gets a context
+// with a null in the place of a value that it asked for.
+func (b *builder) action(source string, a a2ui.Action, scope checks.Scope) (a2ui.ActionEvent, error) {
 	ms := make([]a2ui.Member, 0, len(a.Context))
 	var bound []a2ui.Binding
+	var failed error
 	for _, e := range a.Context {
-		v, _ := b.dyn(e.Value, scope)
+		var v a2ui.Value
+		if e.Value.Call != nil {
+			var err error
+			if v, err = b.env.Call(e.Value.Call, scope); err != nil && failed == nil {
+				failed = fmt.Errorf("the context value %.64q: %w", e.Key, err)
+			}
+		} else {
+			v, _ = b.dyn(e.Value, scope)
+		}
 		ms = append(ms, a2ui.M(e.Key, v))
 		// The path of a binding goes with the press, so that the event
 		// can send a value equal to an edit at that path as a reference
@@ -522,7 +544,10 @@ func (b *builder) action(source string, a a2ui.Action, scope checks.Scope) a2ui.
 			}
 		}
 	}
-	return a2ui.ActionEvent{Seq: b.s.Seq, Name: a.Name, Source: source, Context: a2ui.ObjectOf(ms...), Bindings: bound}
+	if failed != nil {
+		return a2ui.ActionEvent{Seq: b.s.Seq, Name: a.Name, Source: source}, failed
+	}
+	return a2ui.ActionEvent{Seq: b.s.Seq, Name: a.Name, Source: source, Context: a2ui.ObjectOf(ms...), Bindings: bound}, nil
 }
 
 // dyn is a dynamic value: its literal, what its binding finds, or what

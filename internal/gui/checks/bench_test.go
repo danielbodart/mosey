@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // BenchmarkTheWorstWork is one Env's worst case: regex matches of a
@@ -22,7 +23,7 @@ func BenchmarkTheWorstWork(b *testing.B) {
 	}}
 	cache := NewCache()
 	for b.Loop() {
-		e := NewEnv(data, cache)
+		e := NewEnv(data, cache, userenv.Locale{})
 		for {
 			if _, err := e.Call(c, Root); err != nil {
 				break
