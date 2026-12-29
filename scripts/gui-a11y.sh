@@ -170,7 +170,11 @@ typeline() {
 events="$out/a11y-events.txt"
 # A file of an earlier run must not pass for this listener's.
 rm -f "$events"
-client listen "$events" 2>"$out/a11y-listen.log" &
+# Not through client(): a function in the background is a subshell, so
+# $! would be the subshell and a kill would leave python running. env
+# execs python in its own process, so $! is python.
+env AT_SPI_BUS_ADDRESS="$address" GI_TYPELIB_PATH="$atspi/lib/girepository-1.0:$gi/lib/girepository-1.0" \
+  "$py/bin/python3" -I "$root/scripts/a11y-client.py" listen "$events" 2>"$out/a11y-listen.log" &
 listener=$!
 waitfor "the event listener" grep -qsx listening "$events"
 typeline "echo hello"
