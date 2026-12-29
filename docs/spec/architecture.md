@@ -82,7 +82,8 @@ Each owner writes their spec section in `docs/spec/` **before** the code
 (PLAN §4, §6): `transport.md` (crypto-transport), `ssp.md` (ssp),
 `screen.md` (screen: the diff format and the allow-list), `server.md`
 (server-proc: roles, IPC grammar, reply grammar, sandbox policies),
-`bootstrap.md` (bootstrap-client: the two lines and the ssh command).
+`bootstrap.md` (bootstrap-client: the two lines and the ssh command),
+`terminal.md` (gui: moseygui's terminal window).
 netsim is test infrastructure and needs no spec beyond its doc comments.
 SSP and anything prediction-shaped is written **only** from the spec, which
 cites the paper section, an RFC, or our own measurement for every constant.

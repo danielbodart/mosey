@@ -742,7 +742,7 @@ What it does not see [derived]:
 **The client** may ignore it. The terminal client writes OSC 7 as it
 came (§8.4), and the local terminal applies its own rule. moseygui's
 title bar writes `Home` as `~` at the start of the directory
-(`docs/plans/gui-and-platforms.md` §3.1). Only when `Home` is empty does
+(`terminal.md` §1.1). Only when `Home` is empty does
 it use its own home, and only in a local session.
 
 ### 4.10 Host (measured, never from output)
@@ -779,7 +779,7 @@ where its session is and whether root was measured.
 
 **The client.** moseygui's title bar starts its second line with
 `Host`. When the shell names another host, the bar adds it after `›`
-(`docs/plans/gui-and-platforms.md` §3.1). The terminal client checks
+(`terminal.md` §1.1). The terminal client checks
 the rule of §5.8 and shows nothing more.
 
 ### 4.11 Program status (OSC 7501)
@@ -913,7 +913,7 @@ terminal answered the same probe (`bootstrap.md` §6.2.1), and writes each
 one again from the fields, with base64 it encodes itself (§8.4). It
 never forwards the remote bytes. It keeps `Status` in its screen in
 every case. moseygui shows it in its title bar
-(`docs/plans/gui-and-platforms.md` §3.1).
+(`terminal.md` §1.6).
 
 **`mosey -list`** shows one summary of the records for each session:
 the state of the record that a pane shows, its progress and its app

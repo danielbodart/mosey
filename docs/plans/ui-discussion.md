@@ -38,7 +38,7 @@ guaranteed that we're actually gonna do this."
 
 - **moseygui** is one Gio window in each process. Ctrl+Shift+N starts a
   new process. It has its own title bar
-  (`gui-and-platforms.md` §3.1):
+  (`docs/spec/terminal.md` §1):
   - Top line: the app and the terminal's title ("claude · title").
   - Second line: the hop chain and the folder.
   - The bar colour shows what has the keyboard: root, then container,

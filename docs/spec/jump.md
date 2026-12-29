@@ -1114,8 +1114,8 @@ One window, or one terminal client, has a stack of sessions [G21 (1)].
   marks, G20 (1)) and the bell. The sessions under it stay attached:
   their SSP runs, and their screens stay new. They get the same size as
   the top.
-- **Each session keeps its own** grid, scrollback (`gui-and-platforms.md`
-  §3.2), search, title and marks. Pop draws the next session's grid in
+- **Each session keeps its own** grid, scrollback (`terminal.md`
+  §2), search, title and marks. Pop draws the next session's grid in
   full.
 - **The frame** shows the measured chain: `A › B`. The client measured
   both hops [G20 (4)]. In moseygui each session draws on a layer of its
@@ -1143,7 +1143,7 @@ One window, or one terminal client, has a stack of sessions [G21 (1)].
 
 A new window from a window whose top is B opens through the same chain
 [G21 (1)]. This changes the rule of 2026-12-02 for such a window
-(`gui-and-platforms.md` §3.6).
+(`terminal.md` §7.1).
 
 - `internal/gui/newwindow` gets the chain of the top session: the jump
   host A, B as typed or as the request named it, and B's own ssh
