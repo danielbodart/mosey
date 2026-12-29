@@ -43,7 +43,10 @@ mosey must contain nothing derived from Mosh (GPLv3).
   Windows binary must not link `internal/server`, `ipc`, `pty`,
   `sandbox`, `install`, `spawn`, `emu` or `golang.org/x/sys/unix`
   (`internal/app/windows_imports_test.go`). `scripts/vet-windows.sh`
-  vets what it links.
+  vets what it links. A Windows server for local sessions is decided
+  (D10, D22 and others as amended 2026-12-26) but not built yet. When
+  it lands, the server packages get `_windows.go` files and that guard
+  test changes in the same commit.
 - `CGO_ENABLED=0` always: static binaries (D1). The one exception is
   `cmd/moseygui`, the GUI, built with `zig cc` (D1 as amended
   2026-11-30, `docs/plans/gui-and-platforms.md`). On Windows it needs

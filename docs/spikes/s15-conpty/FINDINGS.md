@@ -360,3 +360,93 @@ no flags for cmd and PowerShell).
    enough?
 6. **The sandbox of proto and emu on Windows** (D22). This spike did not
    test it. AppContainer or a restricted token is a separate spike.
+
+## 8. Answers (2026-12-26, Dan)
+
+1. **PowerShell 7:** install it with scoop for the tests.
+2. **ConPTY:** the inbox ConPTY only. mosey does not ship `conpty.dll`
+   or `OpenConsole.exe`, so the binary stays one file. The losses in §5
+   are known limits. If Windows gets a working passthrough mode, turn it
+   on and run this harness again.
+3. **Code page:** the spawner makes UTF-8 (65001) the default.
+4. **Git for Windows:** update it with scoop for the tests.
+5. **Root mark:** an elevated token is the root mark. The spawner reads
+   it at start. An elevation inside the session opens a new window
+   outside the session, so mosey does not see it.
+6. **Sandbox:** answered by S16.
+
+## 9. Password prompts and the echo-off bit (research, 2026-12-27)
+
+On Linux, proto reads `!ECHO && ICANON` from the pty (`pty.EchoOff`).
+It stops predictive echo (D12) while the user types a secret. ConPTY has
+no termios. This section says what Windows gives in its place. Sources:
+a deep-research run (25 claims checked with three votes each, 20
+confirmed), and a read of the sources in `microsoft/terminal`,
+`microsoft/sudo`, `gerardog/gsudo` and `PowerShell/openssh-portable`.
+
+### 9.1 How Windows programs read a password
+
+The program turns echo off in the console, not in a terminal layer.
+
+| Method | Programs | Input mode during the read |
+|---|---|---|
+| Clear `ENABLE_ECHO_INPUT` and `ENABLE_LINE_INPUT`, then `ReadConsoleW` | Rust `rpassword` 7.5 (`src/windows.rs`) | line off, echo off |
+| Raw keys with `ReadConsoleInput`, nothing echoed or `*` | `_getwch` (Windows OpenSSH `readpassphrase`, `contrib/win32/win32compat/misc.c:1203`), .NET `Console.ReadKey(intercept)`, PowerShell `Read-Host -AsSecureString` (`ConsoleHostUserInterface.cs`, `ReadLineSafe`, one `*` for each key) | raw: line off, echo off |
+
+- Raw mode is also the mode of vim and other full-screen programs.
+  Windows has no state that marks a password prompt alone, as
+  `!ECHO && ICANON` does on Unix.
+- PSReadLine sets the invalid mode `0x1e4` (echo on, line off).
+  OpenConsole stores it, then returns `E_INVALIDARG`
+  (`src/host/getset.cpp:388-401`). So a check must read both bits.
+
+### 9.2 What a host can see
+
+- **Nothing through ConPTY.** The documented API has one flag,
+  `PSEUDOCONSOLE_INHERIT_CURSOR`. OpenConsole writes VT for a change of
+  the mouse mode (SGR 1006) and of wrap (DECAWM) only, not for echo
+  (`src/host/getset.cpp`). The undocumented flags do not report the mode
+  either. This is "nothing documented", not "impossible".
+- **The mode by sampling.** The console keeps one input mode for each
+  input buffer (`src/host/inputBuffer.hpp:23`), shared by all its
+  processes. A helper can call `AttachConsole(pid)`, open `CONIN$` with
+  `GENERIC_READ` and call `GetConsoleMode`. Microsoft sudo uses the same
+  `AttachConsole` call (`sudo/src/elevate_handler.rs:117`).
+- **The limits of sampling:**
+  - A process attaches to one console only: one helper for each session.
+  - There is no event, so the helper polls. A short prompt can fall
+    between two samples.
+  - The helper joins the console's process list. That changes Ctrl
+    events and idle detection.
+  - Not tested against a live ConPTY session.
+- **No other terminal solves it on Windows.** WezTerm's
+  `detect_password_input` reads termios on Unix only.
+
+### 9.3 What sudo and gsudo do
+
+Microsoft sudo detects no password prompt and takes no password: it
+elevates through UAC. It protects by isolation, in one of three modes
+(`sudo/src/helpers.rs:33-37`):
+
+1. `ForceNewWindow` (the default in Settings): a new console, as `runas`.
+2. `DisableInput`: the caller's console, with stdin closed.
+3. `Normal` (inline): the caller's console, in full.
+
+Microsoft states that in inline mode, a normal process in the same
+console can send input to the elevated process and read its output.
+gsudo's docs say the same: processes of one user are not a security
+boundary on Windows.
+
+### 9.4 Decision for mosey (2026-12-29, Dan)
+
+- **First version:** the Windows `EchoOff` returns false. In adaptive
+  mode (the default), predictions show only from a round trip of 38 ms
+  (`predict.ShowFrom`). A local session's round trip is below 1 ms, so
+  the gap has no effect there. It is a known limit with
+  `-predict always`.
+- **With a remote Windows server:** spike a helper that polls the mode.
+  Count "echo off, and not on the alternate screen" as a possible
+  secret. That catches `rpassword`, `Read-Host -AsSecureString` and
+  `_getwch`, and it leaves vim out. The spike must also measure the mode
+  at a plain Git bash prompt: a false positive there turns predictions
+  off all the time.
