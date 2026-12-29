@@ -67,6 +67,7 @@ const (
 	RolePageTabList  Role = 38
 	RolePanel        Role = 39
 	RolePasswordText Role = 40
+	RoleProgressBar  Role = 42
 	RoleButton       Role = 43
 	RoleRadioButton  Role = 44
 	RoleSeparator    Role = 50
@@ -98,6 +99,7 @@ var roleNames = map[Role]string{
 	RolePageTabList:  "page tab list",
 	RolePanel:        "panel",
 	RolePasswordText: "password text",
+	RoleProgressBar:  "progress bar",
 	RoleButton:       "button",
 	RoleRadioButton:  "radio button",
 	RoleSeparator:    "separator",
@@ -141,6 +143,9 @@ const (
 	StateShowing    State = 25
 	StateSingleLine State = 26
 	StateVisible    State = 30
+	// StateIndeterminate: an indeterminate ProgressBar, which has no
+	// value.
+	StateIndeterminate State = 32
 	// StateInvalidEntry: a number TextField whose text is no number.
 	StateInvalidEntry State = 36
 	StateCheckable    State = 41
@@ -164,6 +169,7 @@ var stateNames = map[State]string{
 	StateShowing:         "showing",
 	StateSingleLine:      "single-line",
 	StateVisible:         "visible",
+	StateIndeterminate:   "indeterminate",
 	StateInvalidEntry:    "invalid-entry",
 	StateCheckable:       "checkable",
 }

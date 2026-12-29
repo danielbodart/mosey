@@ -190,8 +190,8 @@ type Component struct {
 	Node uint64 `json:"node"`
 	// Kind is the component's type in catalog v1 (Text, Button,
 	// TextField, Row, Column, List, Image, Icon, Card, Divider,
-	// CheckBox, Slider, ChoicePicker, Tabs, Modal, DateTimeInput), or
-	// WindowButton.
+	// CheckBox, Slider, ChoicePicker, Tabs, Modal, DateTimeInput,
+	// ProgressBar), or WindowButton.
 	Kind    string `json:"kind"`
 	Variant string `json:"variant,omitempty"`
 	// Axis is a Divider's axis or a List's direction: "horizontal" or
@@ -230,6 +230,10 @@ type Component struct {
 	// Slider is a Slider's value and range, and absent for every other
 	// kind.
 	Slider *Range `json:"slider,omitempty"`
+	// Progress is a determinate ProgressBar's value, held to 0 to 1, and
+	// absent for an indeterminate one, which has no value, and for every
+	// other kind. Its Variant says which it is.
+	Progress *float64 `json:"progress,omitempty"`
 	// Choices are a ChoicePicker's options, each with its rect when it
 	// showed, and Filter the text of its filter. Its Variant is its
 	// variant and Style its displayStyle. Other kinds have none.

@@ -102,6 +102,9 @@ type placedAt struct {
 	// ends is, for a Slider, how far in from each side of rect its
 	// thumb's centre stops: the driver's click finds the value there.
 	ends int
+	// slides says, for a ProgressBar (placedProgress), that it is
+	// indeterminate: its fill slides while it shows (askSlides).
+	slides bool
 	// item is, for an option of a ChoicePicker (placedChoice), its index,
 	// for a title of a Tabs (placedTab), its tab's, and for a day or an
 	// arrow of a DateTimeInput's grid, the day or the arrow.
@@ -134,6 +137,8 @@ const (
 	placedScrim
 	placedDialog
 	placedClose
+	// A ProgressBar's track; it takes no press (progress.go).
+	placedProgress
 	placedList
 	placedSurface
 	placedTerminal
@@ -195,6 +200,8 @@ func (r *renderer) kind(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 		return r.tabsNode(gtx, seq, n)
 	case "Modal":
 		return r.modal(gtx, seq, n)
+	case "ProgressBar":
+		return r.progressBar(gtx, seq, n)
 	case "Divider":
 		return r.divider(gtx, n.Axis)
 	case "Icon":

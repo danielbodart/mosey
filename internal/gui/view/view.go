@@ -58,7 +58,9 @@ type Node struct {
 	// Number is a Slider's value, resolved and held to its range
 	// (SliderRange): a value that is not a finite number is its min. Min
 	// and Max are its min, 0 when absent, and its max; Steps its steps,
-	// or 0 when it has none [A2UI Slider].
+	// or 0 when it has none [A2UI Slider]. A ProgressBar's Number is its
+	// value held to 0 to 1, and 0 when it is not a finite number
+	// (progress.go); its Variant says whether it is determinate.
 	Number, Min, Max, Steps float64
 	// Options are a ChoicePicker's options, with their labels resolved,
 	// in the surface's order. Style is its displayStyle and Filterable
@@ -221,6 +223,10 @@ func (b *builder) node(id string, scope a2ui.Pointer, parent uint64) *Node {
 		n.Filterable = b.flag(c, "filterable")
 		n.Options = b.options(c, scope)
 		n.Path = b.path(c, scope)
+	case "ProgressBar":
+		n.Variant = b.enum(c, "variant")
+		v, _ := b.number(c, "value", scope)
+		n.Number = min(max(v, 0), 1)
 	case "Divider":
 		n.Axis = b.enum(c, "axis")
 	case "Icon":

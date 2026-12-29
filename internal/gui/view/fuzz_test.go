@@ -111,6 +111,15 @@ func FuzzBuild(f *testing.F) {
 		`{"id":"b","component":"DateTimeInput","value":{"@path":"/t"},"enableTime":true,"min":"09:00:00Z"},`+
 		`{"id":"c","component":"DateTimeInput","value":"soon","min":"2027-01-01","max":"2026-01-01"}`,
 		`{"w":"2026-12-29T14:30:00+01:00","m":"x","t":"23:59:60"}`)))
+	// ProgressBars: bound to a number, to a string and to nothing,
+	// indeterminate, a literal value outside 0 to 1, and one in a List's
+	// rows (stage 3 step 13).
+	f.Add([]byte(createLine(`{"id":"root","component":"Column","children":["a","b","c","d","l"]},`+
+		`{"id":"a","component":"ProgressBar","value":{"@path":"/p"}},`+
+		`{"id":"b","component":"ProgressBar","value":{"@path":"/s"},"variant":"indeterminate"},`+
+		`{"id":"c","component":"ProgressBar","value":-1e308},{"id":"d","component":"ProgressBar","value":{"@path":"/none"}},`+
+		`{"id":"l","component":"List","children":{"componentId":"r","path":"/rows"}},{"id":"r","component":"ProgressBar","value":{"@path":"done"}}`,
+		`{"p":0.5,"s":"half","rows":[{"done":2},{"done":0.1},{}]}`)))
 	f.Fuzz(func(t *testing.T, in []byte) {
 		for _, scope := range []a2ui.Scope{a2ui.Remote, a2ui.Local} {
 			s := surfaceFrom(in, scope)
@@ -152,6 +161,9 @@ func FuzzBuild(f *testing.F) {
 				}
 				if x.Icon != "" && (x.Shape != nil || !slices.Contains(a2ui.IconNames, x.Icon)) {
 					t.Fatalf("an Icon %q with the shape %v", x.Icon, x.Shape)
+				}
+				if x.Type == "ProgressBar" && (!(x.Number >= 0 && x.Number <= 1) || x.Variant != "determinate" && x.Variant != "indeterminate") {
+					t.Fatalf("a ProgressBar of %v, %q", x.Number, x.Variant)
 				}
 				if x.Path != nil && (len(x.Path) == 0 || !inputKinds[x.Type]) || x.Checked && x.Type != "CheckBox" {
 					t.Fatalf("a %s with the path %v, checked %v", x.Type, x.Path, x.Checked)

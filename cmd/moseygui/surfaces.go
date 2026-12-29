@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	gioapp "gioui.org/app"
 	"gioui.org/font"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -123,6 +124,9 @@ type uiWidgets struct {
 	// width of its track in the last frame, in pixels.
 	slides     map[nodeKey]*slideState
 	trackWidth map[nodeKey]int
+	// sliding is how many indeterminate ProgressBars the last frame
+	// showed, as the key log said it last (progress.go).
+	sliding int
 	// filters is the text of each filterable ChoicePicker's filter, and
 	// choiceClicks the widget state of each of its options
 	// (controls.go). The filter is the renderer's own state: it goes to
@@ -784,6 +788,7 @@ func (w *window) drawLayout(gtx layout.Context, terminal layout.Widget) {
 		r.node(gtx, 0, root)
 	}
 	w.uiDraw.endFrame(gtx, r.placed, "main")
+	w.uiDraw.askSlides(gtx, r.placed, f.th.Progress(), "main", w.bar.mode == gioapp.Minimized)
 }
 
 // logSurfaces writes to the key log each surface that comes to a place

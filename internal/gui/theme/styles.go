@@ -3,6 +3,7 @@ package theme
 import (
 	"image/color"
 	"math"
+	"time"
 )
 
 // The map from each component and variant of catalog v1 to the tokens of
@@ -376,4 +377,24 @@ func (t *Theme) Date() DateStyle {
 	return DateStyle{Cell: t.DateCell, Gap: t.DateGap, Width: t.Edge,
 		Chosen: t.Primary, OnChosen: t.OnPrimary, Today: t.Primary,
 		Text: t.OnSurface, Disabled: alpha(t.OnSurface, t.DateDisabled), Segment: t.Tint()}
+}
+
+// ProgressStyle is the look of a ProgressBar: the height of its track
+// and its corner, in dp; the colour of the fill and of the rest of the
+// track; the share of the track that an indeterminate fill takes; and
+// the time that it takes to slide once across the track.
+type ProgressStyle struct {
+	Track, Radius float64
+	Fill, Rest    color.NRGBA
+	Share         float64
+	Cycle         time.Duration
+}
+
+// Progress is the look of a ProgressBar (§4.1 of
+// plans/base-catalog-and-themes.md): a fill of color.primary on a track
+// of color.secondary-container, as Material 3's linear progress
+// indicator, and as a Slider's track.
+func (t *Theme) Progress() ProgressStyle {
+	return ProgressStyle{Track: t.ProgressTrack, Radius: t.ProgressRadius, Fill: t.Primary,
+		Rest: t.SecondaryContainer, Share: t.ProgressShare, Cycle: t.ProgressCycle}
 }

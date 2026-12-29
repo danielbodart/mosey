@@ -440,6 +440,20 @@ var Catalog = []ComponentDef{
 		{Name: "max", Index: 6, Kind: KString, DateTime: true, Doc: "The maximum allowed date/time in ISO 8601 format."},
 		{Name: "@checks", Index: 7, Kind: KChecks, Doc: docChecks},
 		{Name: "weight", Index: 8, Kind: KNumber, Doc: docWeight}}},
+	// ProgressBar is mosey's own (B3), with the code and the properties
+	// of §3.1 of docs/plans/base-catalog-and-themes.md: it has no
+	// critical property, as a bar with neither shows an empty track. Its
+	// value is a DynamicNumber, so that the owner moves it with
+	// updateDataModel (§6 of the same plan); the renderer holds it to 0
+	// to 1. It is not an input: the user cannot change it.
+	{Name: "ProgressBar", Code: 20, Mosey: true, Doc: "A bar that shows how far a task is. " +
+		"The owner changes value, for example with updateDataModel at the path that it binds; the user cannot change it.", Props: []PropDef{
+		{Name: "value", Index: 1, Kind: KNumber,
+			Doc: "How far the task is, from 0 (nothing done) to 1 (all done). A value below 0 shows as 0, a value above 1 as 1, " +
+				"and a value that is not a number, or none, as 0. An indeterminate bar does not show it."},
+		{Name: "variant", Index: 2, Kind: KEnum, Enum: []string{"determinate", "indeterminate"},
+			Doc: "determinate: the bar fills to value. indeterminate: a fill slides along the bar, for a task whose length is not known."},
+		{Name: "weight", Index: 3, Kind: KNumber, Doc: docWeight}}},
 }
 
 // docChecks is the description of an input's @checks [A2UI
@@ -645,7 +659,7 @@ func CatalogJSON() []byte {
 			"The local layout (layout.jsonl) may also hold mosey_mode, \"separate\" (the default) or \"combined\", " +
 			"and root must reach exactly one Terminal. " +
 			"mosey also takes A2UI's basic catalog, " + BasicCatalogID + ": this catalog restates its components and functions, " +
-			"with Terminal and Surfaces as mosey's own, which the basic catalog id does not take. " +
+			"with Terminal, Surfaces and ProgressBar as mosey's own, which the basic catalog id does not take. " +
 			"A surface's catalogId, a component's @catalogId and a call's catalogId each name one of the two; " +
 			"an item with no id takes the surface's, and an item with neither is refused. " +
 			"Video and AudioPlayer are not supported yet. " +

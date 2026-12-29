@@ -1,6 +1,7 @@
 package atspi
 
 import (
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -487,6 +488,7 @@ var roles = map[string]Role{
 	"Slider":        RoleSlider,
 	"ChoicePicker":  RoleListBox,
 	"DateTimeInput": RoleDateEditor,
+	"ProgressBar":   RoleProgressBar,
 	"AudioPlayer":   RoleAudio,
 	"Video":         RoleVideo,
 }
@@ -495,7 +497,7 @@ var roles = map[string]Role{
 // (driver.Component's Rect).
 func takesRect(kind string) bool {
 	switch kind {
-	case "Button", "TextField", "Eye", "List", "WindowButton", "CheckBox", "Slider", "ChoicePicker", "Tabs", "Modal", "DateTimeInput":
+	case "Button", "TextField", "Eye", "List", "WindowButton", "CheckBox", "Slider", "ChoicePicker", "Tabs", "Modal", "DateTimeInput", "ProgressBar":
 		return true
 	}
 	return false
@@ -578,6 +580,24 @@ func (b *builder) component(parent *node, sc scope, c driver.Component) bool {
 		// AT-SPI's Value interface, which this bridge does not have yet
 		// (stage 3 step 7 of docs/plans/base-catalog-and-themes.md).
 		st = st.With(StateFocusable)
+	case "ProgressBar":
+		// A progress bar takes no keys and no press. Its value goes to a
+		// screen reader as its description, such as "25%", since this
+		// bridge has no Value interface yet; an indeterminate one has no
+		// value, and says so with its state, as WAI-ARIA's Core AAM maps
+		// a progressbar with no aria-valuenow.
+		if c.Progress != nil {
+			if v := *c.Progress; n.desc == "" {
+				// A value outside 0 to 1, or no number, is the
+				// renderer's bug; it reads as the nearest end, or 0.
+				if !(v >= 0) {
+					v = 0
+				}
+				n.desc = strconv.Itoa(int(math.Round(min(v, 1)*100))) + "%"
+			}
+		} else {
+			st = st.With(StateIndeterminate)
+		}
 	case "Tabs":
 		// A page tab list whose page tabs hold the tabs' content (tabs).
 		st = st.With(StateFocusable)

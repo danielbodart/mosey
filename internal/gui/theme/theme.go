@@ -155,6 +155,11 @@ type Theme struct {
 	// the gap between its field, the row of its month and the grid, in
 	// dp, and the share of its alpha that a day out of the range keeps.
 	DateCell, DateGap, DateDisabled float64
+	// A ProgressBar (Progress): the height of its track and its corner,
+	// in dp; the share of the track that an indeterminate fill takes;
+	// and the time that the fill takes to slide once across it.
+	ProgressTrack, ProgressRadius, ProgressShare float64
+	ProgressCycle                                time.Duration
 
 	// The title bar that moseygui draws itself, and its status mark
 	// (B15).
@@ -413,6 +418,12 @@ var known = func() []knownToken {
 		dim("control.date.cell", func(t *Theme) *float64 { return &t.DateCell }),
 		dim("control.date.gap", func(t *Theme) *float64 { return &t.DateGap }),
 		num("control.date.disabled", 0, 1, func(t *Theme) *float64 { return &t.DateDisabled }),
+		dim("control.progress.track", func(t *Theme) *float64 { return &t.ProgressTrack }),
+		dim("radius.progress", func(t *Theme) *float64 { return &t.ProgressRadius }),
+		// A share of 0 would draw no fill, so an indeterminate bar would
+		// look like an empty determinate one.
+		num("control.progress.share", 0.05, 1, func(t *Theme) *float64 { return &t.ProgressShare }),
+		durIn("control.progress.cycle", 100*time.Millisecond, MaxDuration, func(t *Theme) *time.Duration { return &t.ProgressCycle }),
 	}
 	k = append(k,
 		col("bar.text", func(t *Theme) *color.NRGBA { return &t.Bar.Text }),
