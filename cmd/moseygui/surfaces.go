@@ -18,6 +18,7 @@ import (
 	"github.com/danielbodart/mosey/internal/app"
 	"github.com/danielbodart/mosey/internal/client"
 	"github.com/danielbodart/mosey/internal/gui/consent"
+	"github.com/danielbodart/mosey/internal/gui/fieldedit"
 	"github.com/danielbodart/mosey/internal/gui/filewatch"
 	"github.com/danielbodart/mosey/internal/gui/frame"
 	"github.com/danielbodart/mosey/internal/gui/guienv"
@@ -135,14 +136,12 @@ type uiWidgets struct {
 	filters      map[nodeKey]string
 	choiceClicks map[choiceKey]*widget.Clickable
 	// colours is the OKLCH value that the user made last on each
-	// ColorPicker, and hexDrafts the text of each of its hex fields
-	// while the user types it (colour.go). Both are the renderer's own
-	// state: they go to no one.
-	colours   map[nodeKey]oklch.OKLCH
-	hexDrafts map[nodeKey]*hexDraft
-	// nameDrafts is the text of each FileChooser's name field while the
-	// user types it (files.go): the renderer's own, as a hex draft is.
-	nameDrafts map[nodeKey]*hexDraft
+	// ColorPicker (colour.go), and drafts the text of each ColorPicker's
+	// hex field and each FileChooser's name field while the user types
+	// it (drafts.go). Both are the renderer's own state: they go to no
+	// one.
+	colours map[nodeKey]oklch.OKLCH
+	drafts  fieldedit.Drafts[nodeKey]
 	// choiceScrolls is the scroll of each ChoicePicker's options
 	// (controls.go).
 	choiceScrolls map[nodeKey]*choiceScroll
@@ -233,8 +232,6 @@ func newUIWidgets(zone *time.Location) uiWidgets {
 		slides:        map[nodeKey]*slideState{},
 		filters:       map[nodeKey]string{},
 		colours:       map[nodeKey]oklch.OKLCH{},
-		hexDrafts:     map[nodeKey]*hexDraft{},
-		nameDrafts:    map[nodeKey]*hexDraft{},
 		choiceClicks:  map[choiceKey]*widget.Clickable{},
 		choiceScrolls: map[nodeKey]*choiceScroll{},
 		longScrolls:   map[nodeKey]*longScroll{},
@@ -408,8 +405,7 @@ func (d *uiWidgets) endFrame(gtx layout.Context, placed []placedAt, window strin
 	dropUnused(d.trackWidth, d.used)
 	dropUnused(d.filters, d.used)
 	dropUnused(d.colours, d.used)
-	d.dropHexDrafts()
-	d.dropNameDrafts()
+	d.drafts.Keep(func(k nodeKey) bool { return d.used[k] })
 	dropUnused(d.choiceScrolls, d.used)
 	dropUnused(d.longScrolls, d.used)
 	dropUnused(d.carets, d.used)

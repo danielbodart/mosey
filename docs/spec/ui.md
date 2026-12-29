@@ -1804,6 +1804,13 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
     §4.1: "an invalid value gets an error edge and no write"]. When a
     slider or the owner changes the colour, the field shows the new
     value.
+  - The hex field keeps the text that the user types in a draft
+    (`fieldedit.Drafts`), and so does a `FileChooser`'s name field. A
+    draft is a `secret.Entry`, as a `TextField`'s text is, so it has the
+    same caret and selection, keys, clicks and drags (B34: "One edit
+    model serves both kinds of field"). Each move and each edit acts on
+    the draft. The draft is zeroed when the value at its path changes,
+    when the field is not drawn, and when its window goes.
   - The sliders show the colour's OKLCH. The renderer keeps the OKLCH
     value that a slider made last and shows it while the colour is still
     the one that it draws as [D: Claude, 2026-12-29]: many OKLCH values

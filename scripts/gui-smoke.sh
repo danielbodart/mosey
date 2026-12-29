@@ -1909,6 +1909,27 @@ waitfor "the keys in the hex field" grep -q "surface select id=$rid source=colou
 drv key Backspace Backspace Backspace Backspace Backspace Backspace Backspace >/dev/null || fail "the driver did not press Backspace"
 drv type "#abcdef" >/dev/null || fail "the driver did not type the colour"
 waitfor "the colour written" grep -q "surface colour id=$rid source=colour value=#abcdef$" "$log"
+# fieldis ID VALUE CARET SELECTION: the TextField ID shows VALUE, with
+# its caret at CARET and SELECTION, JSON such as {"start":1,"end":2} or
+# null (driver.md §5).
+fieldis() {
+  drv tree | jq -e --arg id "$1" --arg v "$2" --argjson c "$3" --argjson sel "$4" \
+    '[.. | objects | select(.kind? == "TextField" and .id? == $id)][0] | .value == $v and .caret == $c and .selection == $sel' >/dev/null
+}
+# The hex field's caret (B34): its moves and its edits act on the one
+# text that shows, as in any TextField. A character goes in at the
+# caret, Shift+ArrowLeft selects it, Delete takes it out, and Ctrl+A
+# selects all.
+drv key Home ArrowRight >/dev/null || fail "the driver did not press the keys"
+waitfor "the hex caret after Home and ArrowRight" fieldis colour "#abcdef" 1 null
+drv type "9" >/dev/null || fail "the driver did not type"
+waitfor "the 9 at the hex caret" fieldis colour "#9abcdef" 2 null
+drv key Shift+ArrowLeft >/dev/null || fail "the driver did not press Shift+ArrowLeft"
+waitfor "the 9 selected" fieldis colour "#9abcdef" 1 '{"start":1,"end":2}'
+drv key Delete >/dev/null || fail "the driver did not press Delete"
+waitfor "the 9 deleted" fieldis colour "#abcdef" 1 null
+drv key Ctrl+A >/dev/null || fail "the driver did not press Ctrl+A"
+waitfor "the whole hex selected" fieldis colour "#abcdef" 7 '{"start":0,"end":7}'
 drv tree >"$out/moseygui-rows-tree.json" || fail "the driver gave no tree"
 jq -e '[.. | objects | select(.editing == true)] | length == 1' "$out/moseygui-rows-tree.json" >/dev/null ||
   fail "the tree has not one field with the keys"
@@ -2037,6 +2058,22 @@ drv key Ctrl+A Backspace >/dev/null || fail "the driver did not clear the name"
 drv type "new-$n.txt" >/dev/null || fail "the driver did not type the name"
 fsaved() { grep -q "surface file id=$fid source=fc paths=1$" "$log" && drv tree | jq -e --arg v "new-$n.txt" '[.. | objects | select(.kind? == "TextField" and .id? == "fc" and .value? == $v)] | length == 1' >/dev/null; }
 waitfor "the typed name" fsaved
+# The name field's caret (B34), as the hex field's: a click at its start
+# puts the caret there, a character goes in at the caret, and Delete
+# and Ctrl+A act on the text that shows. The name is new-N.txt again
+# at the end.
+name="new-$n.txt"
+read -r nx ny < <(drv tree | jq -r '[.. | objects | select(.kind? == "TextField" and .id? == "fc")][0].rect | "\(.x + 12) \(.y + (.h / 2 | floor))"')
+drv click "$nx" "$ny" >/dev/null || fail "the driver did not click the name field"
+waitfor "the name's caret at its start" fieldis fc "$name" 0 null
+drv key End ArrowLeft ArrowLeft ArrowLeft ArrowLeft >/dev/null || fail "the driver did not press the keys"
+waitfor "the name's caret before .txt" fieldis fc "$name" $((${#name} - 4)) null
+drv type "X" >/dev/null || fail "the driver did not type"
+waitfor "the X at the name's caret" fieldis fc "new-${n}X.txt" $((${#name} - 3)) null
+drv key Shift+ArrowLeft Delete >/dev/null || fail "the driver did not press the keys"
+waitfor "the X deleted" fieldis fc "$name" $((${#name} - 4)) null
+drv key Ctrl+A >/dev/null || fail "the driver did not press Ctrl+A"
+waitfor "the whole name selected" fieldis fc "$name" ${#name} '{"start":0,"end":'${#name}'}'
 drv screenshot "$out/moseygui-files-save.png" >/dev/null || fail "the driver gave no screenshot"
 fconfirm Save "[\"/srv/docs/new-$n.txt\"]"
 nochars
