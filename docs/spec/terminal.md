@@ -62,9 +62,10 @@ The claims are these:
   chase container shows `chase-trusted`;
 - the container name, from the OSC 666 mark.
 
-A nested client's remote mark ranks above the OSC 7 host. The far side
-writes the OSC 7 host, so it is a label only: the colour is the mark
-to trust.
+The claims go in this order. A nested client's remote mark ranks above
+the OSC 7 host [D: Dan, 2026-12-28]. The container name comes last
+(`frame.TerminalFacts`) [D: Claude]. The far side writes the OSC 7 host,
+so it is a label only: the colour is the mark to trust.
 
 **A name from output cannot fake a hop, a separator or a tick**
 [D: Dan, 2026-12-04]. The shell's host keeps only these runes
