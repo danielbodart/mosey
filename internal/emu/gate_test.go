@@ -112,6 +112,14 @@ func (ta *tally) log(t *testing.T, name string) {
 		float64(ta.diff)/float64(ta.pty), ta.wire, float64(ta.wire)/float64(ta.pty))
 }
 
+// withinGate is the §5.12 gate: the diff may be at most 1% over the raw
+// pty bytes. Raw output carries no row ends, so WRAP is a fact that raw
+// bytes do not hold; 1% allows it and still fails a real growth of the
+// format [D: Dan, 2026-12-29].
+func withinGate(diff, pty int) bool {
+	return diff*100 <= pty*101
+}
+
 func TestDiffNotBiggerThanRaw(t *testing.T) {
 	t.Log("| stream | pty bytes | frames | diff bytes | diff/pty | flate bytes | flate/pty |")
 	t.Log("|---|---|---|---|---|---|---|")
@@ -137,7 +145,7 @@ func TestDiffNotBiggerThanRaw(t *testing.T) {
 		}
 		ta.frame(t)
 		ta.log(t, "s5/"+name)
-		if ta.diff > ta.pty {
+		if !withinGate(ta.diff, ta.pty) {
 			t.Errorf("s5/%s: %d diff bytes for %d pty bytes", name, ta.diff, ta.pty)
 		}
 	}
@@ -189,7 +197,7 @@ func TestDiffNotBiggerThanRaw(t *testing.T) {
 		sumDiff += ta.diff
 	}
 	t.Logf("s2 together: %d diff bytes for %d pty bytes (%.2f)", sumDiff, sumPty, float64(sumDiff)/float64(sumPty))
-	if sumDiff > sumPty {
+	if !withinGate(sumDiff, sumPty) {
 		t.Errorf("s2 together: %d diff bytes for %d pty bytes", sumDiff, sumPty)
 	}
 }

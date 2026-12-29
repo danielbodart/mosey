@@ -1928,8 +1928,8 @@ a 100 ms path [D11], the same schedule S5 used. S2's recordings, which
 have no timing, take a frame at every checkpoint and every 1 KiB, as S2
 did. Each frame is diffed from the previous one. The test then asserts:
 
-- for each S5 capture: Σ uncompressed diff bytes ≤ Σ pty bytes;
-- over S2's five recordings together: Σ diff ≤ Σ pty. Each stream is
+- for each S5 capture: Σ uncompressed diff bytes ≤ 1.01 × Σ pty bytes;
+- over S2's five recordings together: Σ diff ≤ 1.01 × Σ pty. Each stream is
   logged. `unicode` is a torture file, not a typical program, so it is
   reported but not gated alone.
 
@@ -2029,9 +2029,12 @@ scrolls. In S5's shell that is one WRAP of 4 bytes.
 | S2 unicode (not gated alone) | 1,252 | 1.17 | 0.90 |
 | S2 together | 39,790 | 0.78 | |
 
-**The gate fails here**: S5's shell is 4 bytes over its raw size. By
-the rule below, the emu half waits for the screen owner [open: Dan].
-A bitmap of two bits a row cost 43 bytes, and was dropped for the list.
+S5's shell is now 4 bytes over its raw size. Raw output carries no
+row ends, so this is the cost of a new fact, not a less good format.
+The gate now allows 1% over raw [D: Dan, 2026-12-29]. The 1% is
+about 48 bytes on S5's shell, so a real growth of the format still
+fails it. A bitmap of two bits a row cost 43 bytes, and was dropped
+for the list.
 
 **If the gate fails, the implementer stops and reports the numbers to the
 screen owner. The format is then amended here before the code lands.** The
