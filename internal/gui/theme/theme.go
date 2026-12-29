@@ -125,6 +125,14 @@ type Theme struct {
 	ChoiceListShape, ChoiceChipsShape                 string
 	RadioDot, ChoiceGap                               float64
 	ChoiceChipHeight, ChoiceChipPad, ChoiceChipRadius float64
+	// A Tabs (Tabs): the look of its strip, a closed enum (tabs.shape);
+	// the strip's height, the space at each title's sides, the height
+	// of the underline under the active title, the corner of a pill or
+	// of the segments, and the gap between the strip and the active
+	// tab's content, all in dp.
+	TabsShape                                      string
+	TabsHeight, TabsPad, TabsIndicator, TabsRadius float64
+	TabsGap                                        float64
 
 	// The title bar that moseygui draws itself, and its status mark
 	// (B15).
@@ -250,6 +258,14 @@ var (
 	choiceChipsShapes = []string{"outlined"}
 )
 
+// tabsShapes are the looks of a Tabs strip (tabs.shape): an underline
+// under the active title, a pill round it, or segments in one outlined
+// strip with the active one filled (§4.1 and §4.4 of
+// plans/base-catalog-and-themes.md). A native look picks one; the
+// built-in theme draws an underline, as A2UI's guide suggests ("colored
+// bottom border").
+var tabsShapes = []string{"underline", "pill", "segmented"}
+
 // iconSets are the names that icon.set takes: the sets of the registry
 // in internal/gui/icons, which a test holds this list to. v1 has one
 // (B11); a native look adds its set to both.
@@ -345,6 +361,12 @@ var known = func() []knownToken {
 		dim("choice.chip.height", func(t *Theme) *float64 { return &t.ChoiceChipHeight }),
 		dim("choice.chip.padding", func(t *Theme) *float64 { return &t.ChoiceChipPad }),
 		dim("radius.choice-chip", func(t *Theme) *float64 { return &t.ChoiceChipRadius }),
+		shape("tabs.shape", tabsShapes, func(t *Theme) *string { return &t.TabsShape }),
+		dim("tabs.height", func(t *Theme) *float64 { return &t.TabsHeight }),
+		dim("tabs.padding", func(t *Theme) *float64 { return &t.TabsPad }),
+		dim("tabs.indicator", func(t *Theme) *float64 { return &t.TabsIndicator }),
+		dim("radius.tabs", func(t *Theme) *float64 { return &t.TabsRadius }),
+		dim("tabs.gap", func(t *Theme) *float64 { return &t.TabsGap }),
 	}
 	k = append(k,
 		col("bar.text", func(t *Theme) *color.NRGBA { return &t.Bar.Text }),

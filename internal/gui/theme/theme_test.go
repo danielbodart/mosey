@@ -711,3 +711,29 @@ func TestACheckBoxIsABoxOrASwitchFromTheTheme(t *testing.T) {
 		t.Error("a CheckBox shape that moseygui does not draw is accepted")
 	}
 }
+
+// A Tabs strip's look comes from the theme: the built-in theme draws an
+// underline, and tabs.shape takes only its three looks.
+func TestATabsLookComesFromTheTheme(t *testing.T) {
+	b := Builtin()
+	st := b.Tabs()
+	if st.Shape != "underline" || st.H != 48 || st.Pad != 16 || st.Indicator != 3 || st.Line != b.OutlineVariant {
+		t.Errorf("the strip %+v", st)
+	}
+	if a := b.Tab(true); a.Text != b.Primary || a.Mark != b.Primary || a.Fill.A != 0 {
+		t.Errorf("an active tab %+v", a)
+	}
+	if i := b.Tab(false); i.Text != b.OnSurfaceVariant || i.Mark.A != 0 || i.Fill.A != 0 {
+		t.Errorf("an inactive tab %+v", i)
+	}
+	pill, err := parse(t, `{"tabs":{"shape":{"$type":"shape","$value":"pill"}}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := pill.Tab(true); a.Fill != pill.SecondaryContainer || a.Text != pill.OnSecondaryContainer || pill.Tabs().Line.A != 0 {
+		t.Errorf("an active pill %+v", a)
+	}
+	if _, err := parse(t, `{"tabs":{"shape":{"$type":"shape","$value":"chips"}}}`); err == nil {
+		t.Error("tabs.shape takes chips")
+	}
+}

@@ -235,6 +235,56 @@ func (t *Theme) Chip(chosen bool) ChipStyle {
 	return s
 }
 
+// TabsStyle is the look of a Tabs strip: its shape (tabs.shape), its
+// height, the space at each title's sides, the underline's height, the
+// corner of a pill or of the segments, the width of a line, and the gap
+// to the content, in dp; and the colour of the line along the strip
+// (A = 0 for none): under an underline strip, round a segmented one.
+type TabsStyle struct {
+	Shape                          string
+	H, Pad, Indicator, Radius, Gap float64
+	Width                          float64
+	Line                           color.NRGBA
+}
+
+// Tabs is the look of a Tabs strip. An underline strip has a line of
+// color.outline-variant along its bottom, and a segmented one an edge of
+// color.outline, each of border.edge, as Material 3's tabs and its
+// segmented button; a pill strip has no line.
+func (t *Theme) Tabs() TabsStyle {
+	s := TabsStyle{Shape: t.TabsShape, H: t.TabsHeight, Pad: t.TabsPad, Indicator: t.TabsIndicator,
+		Radius: t.TabsRadius, Gap: t.TabsGap, Width: t.Edge}
+	switch s.Shape {
+	case "underline":
+		s.Line = t.OutlineVariant
+	case "segmented":
+		s.Line = t.Outline
+	}
+	return s
+}
+
+// TabStyle is the look of one tab's title: the colour of its text, its
+// fill (A = 0 for none) and its underline (A = 0 for none).
+type TabStyle struct {
+	Text, Fill, Mark color.NRGBA
+}
+
+// Tab is the look of a title, active or not. An active title of an
+// underline strip is in color.primary over an underline of
+// color.primary, as Material 3's primary tabs; of a pill or a segmented
+// strip it is in color.on-secondary-container on a fill of
+// color.secondary-container, as its segmented button. An inactive title
+// is in color.on-surface-variant.
+func (t *Theme) Tab(active bool) TabStyle {
+	if !active {
+		return TabStyle{Text: t.OnSurfaceVariant}
+	}
+	if t.TabsShape == "underline" {
+		return TabStyle{Text: t.Primary, Mark: t.Primary}
+	}
+	return TabStyle{Text: t.OnSecondaryContainer, Fill: t.SecondaryContainer}
+}
+
 // CheckBoxStyle is the look of a CheckBox in one state: its shape, "box"
 // or "switch" (control.checkbox.shape); the size of the box or the
 // switch's track and its corner, in dp; the fill and the edge of the box
