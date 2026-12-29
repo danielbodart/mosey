@@ -32,6 +32,7 @@ import (
 	"github.com/danielbodart/mosey/internal/gui/titlebar"
 	uiview "github.com/danielbodart/mosey/internal/gui/view"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
+	"github.com/danielbodart/mosey/internal/ui/datetime"
 )
 
 // The driver's side in the window (docs/spec/driver.md,
@@ -625,7 +626,7 @@ type hits struct {
 // window.
 func (p pane) hitAt(x, y float64) hits {
 	var h hits
-	rank := map[placedKind]int{placedEye: 3, placedButton: 2, placedCheck: 2, placedSlider: 2, placedChoice: 2, placedTab: 2, placedClose: 2, placedField: 1}
+	rank := map[placedKind]int{placedEye: 3, placedButton: 2, placedCheck: 2, placedSlider: 2, placedChoice: 2, placedTab: 2, placedClose: 2, placedDay: 2, placedMonth: 2, placedSegment: 2, placedField: 1}
 	for i := range p.d.lastPlaced {
 		at := &p.d.lastPlaced[i]
 		r := rectOf(at.rect.Add(image.Pt(0, p.top)))
@@ -714,6 +715,16 @@ func (p pane) click(x, y float64, button string) (bool, *placedAt, error) {
 			case placedTab:
 				p.d.setTab(seq, n, h.top.item)
 				hit = true
+			case placedDay:
+				p.d.pickDay(seq, n, h.top.item)
+				hit = true
+			case placedMonth:
+				p.d.shiftMonth(seq, n, monthStep(h.top.item))
+				hit = true
+			case placedSegment:
+				// A click on a part selects the field with the cursor
+				// there, as the user's click does (datetime.go).
+				p.d.setSelection(seq, p.d.parts(seq), uiview.Selection{Key: n.Key, Set: true, Item: h.top.item})
 			case placedClose:
 				p.d.closeModal(seq, n)
 				hit = true
@@ -788,8 +799,8 @@ func (p pane) focus(r driver.Request) error {
 		if err != nil {
 			return err
 		}
-		if n.Type != "TextField" && n.Type != "ChoicePicker" || strings.HasSuffix(r.ID, driver.EyeSuffix) {
-			return fmt.Errorf("%s is a %s: only a TextField or a ChoicePicker takes the keys", n.ID, n.Type)
+		if n.Type != "TextField" && n.Type != "ChoicePicker" && n.Type != "DateTimeInput" || strings.HasSuffix(r.ID, driver.EyeSuffix) {
+			return fmt.Errorf("%s is a %s: only a TextField, a ChoicePicker or a DateTimeInput takes the keys", n.ID, n.Type)
 		}
 		if err := p.reachable(seq, p.d.drawn[seq].root, n); err != nil {
 			return err
@@ -1127,6 +1138,10 @@ func (p pane) component(seq uint64, n *uiview.Node) driver.Component {
 		if open {
 			c.Dialog, c.Close = p.rectOf(k, placedDialog), p.rectOf(k, placedClose)
 		}
+	case "DateTimeInput":
+		c.Text, label = n.Text, n.Text
+		c.Value, c.Invalid = p.d.dateShown(seq, n)
+		c.Date = p.dateField(seq, n)
 	case "TextField":
 		c.Text, label = n.Text, n.Text
 		c.Value, c.Invalid = p.d.fieldShown(seq, n)
@@ -1155,6 +1170,34 @@ func (p pane) component(seq uint64, n *uiview.Node) driver.Component {
 	return c
 }
 
+// dateField is the DateTimeInput n of the surface seq as the driver
+// shows it: its segments, the cursor, its bounds, and the month that its
+// grid shows, with each day and where the last frame drew it.
+func (p pane) dateField(seq uint64, n *uiview.Node) *driver.DateField {
+	k := nodeKey{seq, n.Key}
+	f := &driver.DateField{Parts: []string{}, Min: n.Earliest, Max: n.Latest}
+	for _, s := range uiview.Segments(n) {
+		f.Parts = append(f.Parts, s.Name())
+	}
+	if segs := uiview.Segments(n); len(segs) > 0 {
+		f.Part = segs[p.d.cursor(seq, n)].Name()
+	}
+	if !n.HasDate {
+		return f
+	}
+	dr, _ := p.d.dateDraft(seq, n)
+	today := p.d.today()
+	y, m := uiview.DateMonth(dr, today)
+	f.Month = fmt.Sprintf("%04d-%02d", y, m)
+	for day := 1; day <= datetime.DaysIn(y, m); day++ {
+		f.Days = append(f.Days, driver.Day{Day: day, Chosen: uiview.DateChosen(dr, y, m, day),
+			Today:   today.Year == y && today.Month == m && today.Day == day,
+			Enabled: uiview.DateAllowed(n, y, m, day), Rect: p.itemRect(k, placedDay, day)})
+	}
+	f.Prev, f.Next = p.itemRect(k, placedMonth, datePrev), p.itemRect(k, placedMonth, dateNext)
+	return f
+}
+
 // placedKindOf is the kind of placedAt that a node of n's type has, or
 // placedSurface for a type that places none.
 func placedKindOf(n *uiview.Node) placedKind {
@@ -1169,6 +1212,8 @@ func placedKindOf(n *uiview.Node) placedKind {
 		return placedSlider
 	case "ChoicePicker":
 		return placedPicker
+	case "DateTimeInput":
+		return placedField
 	case "Tabs":
 		return placedTabs
 	case "Modal":

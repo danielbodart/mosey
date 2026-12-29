@@ -818,6 +818,13 @@ func fuzzSeeds(f *testing.F) {
 		checkBox("a", `"I agree"`, `{"@path":"/a"}`),
 		`{"id":"b","component":"CheckBox","label":{"@path":"/a"},"value":false,"@checks":[{"condition":{"@path":"/a"}}]}`,
 		`{"id":"l","component":"List","children":{"componentId":"r","path":"/rows"}}`, checkBox("r", `"row"`, `{"@path":"on"}`)))).Diff(NewSurfaces()))
+	// DateTimeInputs: a bound date and time with a zone, bound and
+	// literal bounds, a time alone and a value that is no date (stage 3
+	// step 12).
+	f.Add(surfacesOf(f, surfaceOf(f, 1, dataLine(`{"w":"2026-12-29T14:30:00Z","m":"x"}`, column("root", "a", "b", "c"),
+		dateTime("a", `"label":"When","value":{"@path":"/w"},"enableDate":true,"enableTime":true,"min":"2026-01-01","max":{"@path":"/m"},"@checks":[{"condition":{"@path":"/ok"}}]`),
+		dateTime("b", `"value":"09:30","enableTime":true,"min":"09:00:00+01:00"`),
+		dateTime("c", `"value":"soon"`)))).Diff(NewSurfaces()))
 	// Sliders with a bound value, steps, a negative min, a literal value
 	// outside the range and checks (stage 3 step 7).
 	f.Add(surfacesOf(f, surfaceOf(f, 1, dataLine(`{"v":3}`, column("root", "a", "b"),

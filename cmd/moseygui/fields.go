@@ -147,8 +147,8 @@ func (d *uiWidgets) wipeEdits(all bool) {
 	}
 }
 
-// selectedField is the TextField, or the filterable ChoicePicker's
-// filter, that the keys type into in the focused surface s of the window
+// selectedField is the TextField, the DateTimeInput, or the filterable
+// ChoicePicker's filter, that the keys type into in the focused surface s of the window
 // d, or nil: the selection is on it (ui.md §12).
 func (d *uiWidgets) selectedField(s *a2ui.Surface) *uiview.Node {
 	if s == nil {
@@ -159,7 +159,7 @@ func (d *uiWidgets) selectedField(s *a2ui.Surface) *uiview.Node {
 	if !ok {
 		return nil
 	}
-	if n := parts[pi].Rows[ri].Node; n.Type == "TextField" || n.Type == "ChoicePicker" && n.Filterable {
+	if n := parts[pi].Rows[ri].Node; n.Type == "TextField" || n.Type == "DateTimeInput" || n.Type == "ChoicePicker" && n.Filterable {
 		return n
 	}
 	return nil
@@ -175,8 +175,12 @@ func (w *window) fieldText(d *uiWidgets, text string) bool {
 	if n == nil {
 		return false
 	}
-	if n.Type == "ChoicePicker" {
+	switch n.Type {
+	case "ChoicePicker":
 		d.filterText(s.Seq, n, text, true)
+		return true
+	case "DateTimeInput":
+		d.dateText(s.Seq, n, text)
 		return true
 	}
 	if !d.edit(s.Seq, n, func(e *secret.Entry) {
@@ -199,9 +203,13 @@ func (w *window) fieldPaste(d *uiWidgets, b []byte) bool {
 	if n == nil {
 		return false
 	}
-	if n.Type == "ChoicePicker" {
+	switch n.Type {
+	case "ChoicePicker":
 		d.filterText(s.Seq, n, string(b), false)
 		keylogf("surface filter id=%d paste", s.Seq)
+		return true
+	case "DateTimeInput":
+		d.datePaste(s.Seq, n, b)
 		return true
 	}
 	if n.Variant == "longText" {
@@ -242,8 +250,12 @@ func (w *window) fieldKey(d *uiWidgets, s *a2ui.Surface, k string) bool {
 	if k != "Backspace" {
 		return false
 	}
-	if n.Type == "ChoicePicker" {
+	switch n.Type {
+	case "ChoicePicker":
 		d.filterBackspace(s.Seq, n)
+		return true
+	case "DateTimeInput":
+		d.dateErase(s.Seq, n)
 		return true
 	}
 	d.edit(s.Seq, n, func(e *secret.Entry) { e.Backspace() })

@@ -44,6 +44,9 @@ var clientPath = []string{
 	// The SVG path data of an Icon's svgPath (ui.md §7), which ui/a2ui
 	// checks: numbers and command letters, no escape sequences.
 	"ui/svgpath",
+	// The ISO 8601 dates of a DateTimeInput (ui.md §7), which ui/a2ui
+	// checks: digits and a few separators, no escape sequences.
+	"ui/datetime",
 }
 
 // The client never parses a remote escape sequence (D9), so nothing on its

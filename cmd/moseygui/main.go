@@ -27,6 +27,7 @@ import (
 	"os"
 	"os/user"
 	"runtime"
+	"time"
 
 	gioapp "gioui.org/app"
 
@@ -85,7 +86,7 @@ func main() {
 // readHost reads each host fact once, as cmd/mosey's main does. A fact
 // that it cannot read stays at its zero value.
 func readHost() userenv.Host {
-	h := userenv.Host{UID: os.Getuid()}
+	h := userenv.Host{UID: os.Getuid(), Zone: time.Local}
 	if name, err := os.Hostname(); err == nil {
 		h.Name = name
 	}

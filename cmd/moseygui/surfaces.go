@@ -6,6 +6,7 @@ import (
 	"log"
 	"slices"
 	"sync/atomic"
+	"time"
 
 	"gioui.org/font"
 	"gioui.org/layout"
@@ -194,10 +195,17 @@ type uiWidgets struct {
 	// presses and tree read them (driver.go).
 	lastPlaced []placedAt
 	layoutRoot *uiview.Node
+	// zone is the local time zone that main read (userenv.Host.Zone):
+	// a DateTimeInput's today is in it (datetime.go). dateClicks is the
+	// widget state of each day and arrow of a DateTimeInput's grid.
+	zone       *time.Location
+	dateClicks map[choiceKey]*widget.Clickable
 }
 
-func newUIWidgets() uiWidgets {
+func newUIWidgets(zone *time.Location) uiWidgets {
 	return uiWidgets{
+		zone:          zone,
+		dateClicks:    map[choiceKey]*widget.Clickable{},
 		clicks:        map[nodeKey]*widget.Clickable{},
 		slides:        map[nodeKey]*slideState{},
 		filters:       map[nodeKey]string{},
@@ -267,9 +275,9 @@ type uiDraw struct {
 // proto never gives (ui.md §4.1).
 type nodeKey struct{ seq, key uint64 }
 
-func newUIDraw() uiDraw {
+func newUIDraw(zone *time.Location) uiDraw {
 	return uiDraw{
-		uiWidgets: newUIWidgets(),
+		uiWidgets: newUIWidgets(zone),
 		shown:     map[uint64]string{},
 		presses:   make(chan a2ui.ActionEvent, maxPresses),
 	}
@@ -381,6 +389,11 @@ func (d *uiWidgets) endFrame(gtx layout.Context, placed []placedAt, window strin
 	for k := range d.tabClicks {
 		if !d.used[k.node] {
 			delete(d.tabClicks, k)
+		}
+	}
+	for k := range d.dateClicks {
+		if !d.used[k.node] {
+			delete(d.dateClicks, k)
 		}
 	}
 	dropUnused(d.modals, d.used)

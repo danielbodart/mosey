@@ -1,5 +1,7 @@
 package userenv
 
+import "time"
+
 // Host is what main reads from the operating system about this machine
 // and this process, apart from the environment and the arguments. Each
 // fact changes what mosey does, and a test would otherwise get it from
@@ -32,4 +34,10 @@ type Host struct {
 	// client's character set is not UTF-8 (server.md §2.5)
 	// [D: Dan, 2026-12-13].
 	UTF8Locale func() string
+	// Zone is this host's local time zone (time.Local), which Go reads
+	// from TZ and the system's zone file, or nil for UTC. moseygui's
+	// DateTimeInput takes today's date in it, for its day grid (stage 3
+	// step 12 of docs/plans/base-catalog-and-themes.md); no value
+	// crosses a zone with it.
+	Zone *time.Location
 }

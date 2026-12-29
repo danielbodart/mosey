@@ -103,7 +103,8 @@ type placedAt struct {
 	// thumb's centre stops: the driver's click finds the value there.
 	ends int
 	// item is, for an option of a ChoicePicker (placedChoice), its index,
-	// and for a title of a Tabs (placedTab), its tab's.
+	// for a title of a Tabs (placedTab), its tab's, and for a day or an
+	// arrow of a DateTimeInput's grid, the day or the arrow.
 	item int
 }
 
@@ -120,6 +121,13 @@ const (
 	placedPicker
 	placedTab
 	placedTabs
+	// A day of a DateTimeInput's grid (item: the day) and an arrow of
+	// its month's row (item: datePrev or dateNext) (datetime.go).
+	placedDay
+	placedMonth
+	// A part of a DateTimeInput's field (item: its index in
+	// view.Segments).
+	placedSegment
 	// A Modal's trigger, and its open dialog's scrim, the dialog itself
 	// and its close button (modal.go).
 	placedTrigger
@@ -177,6 +185,8 @@ func (r *renderer) kind(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 		return r.slider(gtx, seq, n)
 	case "ChoicePicker":
 		return r.choicePicker(gtx, seq, n)
+	case "DateTimeInput":
+		return r.dateTime(gtx, seq, n)
 	case "List":
 		return r.list(gtx, seq, n)
 	case "Card":

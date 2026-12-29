@@ -620,7 +620,7 @@ the renderer can follow A2UI (§7):
 
 - A **field path** is the path that the `value` of an input binds, as
   the renderer resolves it from the root (§7). The inputs are `TextField`,
-  `CheckBox`, `Slider` and `ChoicePicker` (§3.3 of `docs/plans/base-catalog-and-themes.md`). In a template, a relative
+  `CheckBox`, `Slider`, `ChoicePicker` and `DateTimeInput` (§3.3 of `docs/plans/base-catalog-and-themes.md`). In a template, a relative
   path is under the row, and the field path holds the field of each row
   of the list, also of a row that comes later. A literal `value`, and
   one that binds `/`, give no field path.
@@ -784,10 +784,14 @@ the prop's `len` exactly:
 | a picture (`KImage`, an `Image`'s `url`) | u8 type, its place from 0 in (`image/png`, `image/jpeg`), then the bytes, at most `MaxImageBytes`. They hold the rules of §7: a type that the receiver does not know refuses the component; bytes whose header is not of their type, or over a bound, are malformed |
 | an icon (`KIcon`, an `Icon`'s `name`) | u8 form, then: 0 a name, its place in `a2ui.IconNames` from 0 as a uvarint; 1 a binding to a name, a path str as for a string's prop; 2 an `svgPath`, in the form of a string's prop above. A literal `svgPath` holds the rules of §7 |
 
-- `CheckBox`, `Slider` and `ChoicePicker` take checks (`KChecks`).
-  `Slider` takes literal numbers (`KLitNumber`). `ChoicePicker` takes a
-  literal boolean (`KLitBool`), a string list (`KStringList`) and
-  options (`KOptions`). `Tabs` takes tabs (`KTabs`).
+- `CheckBox`, `Slider`, `ChoicePicker` and `DateTimeInput` take checks
+  (`KChecks`). `Slider` takes literal numbers (`KLitNumber`).
+  `ChoicePicker` takes a literal boolean (`KLitBool`), a string list
+  (`KStringList`) and options (`KOptions`). `DateTimeInput` takes two
+  literal booleans (`KLitBool`). `Tabs` takes tabs (`KTabs`).
+- A literal string that the catalog marks a date (`DateTimeInput`'s
+  `min` and `max`) is a date, a time or a date-time that §7 accepts. On
+  the wire, another string is malformed.
 - A literal number that the catalog marks whole (`Slider`'s `steps`) is
   a whole number of at least 1 [A2UI: `"type": "integer", "minimum":
   1`]. On the wire, another number is malformed.
@@ -1498,6 +1502,7 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
 | 15 | `CheckBox` | **label**, **value**, `@checks`, weight | remote programs |
 | 16 | `ChoicePicker` | **options** (each a label and a string value, at most `MaxOptions`), **value** (a list of strings), label, variant (`mutuallyExclusive`, `multipleSelection`), displayStyle (`checkbox`, `chips`), filterable (a literal boolean), `@checks`, weight | remote programs |
 | 17 | `Slider` | **value**, **max** (a literal number), label, min (a literal number, 0 when absent), steps (a literal whole number of at least 1), `@checks`, weight | remote programs |
+| 18 | `DateTimeInput` | **value** (an ISO 8601 date, time or date-time), label, enableDate and enableTime (literal booleans), min, max, `@checks`, weight | remote programs; galley's `--calendar` and `--add-calendar` |
 
 - A critical property is also required: a component without it is
   refused. It carries what the component is for.
@@ -1696,6 +1701,59 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
     the option that the keys act on when that option changes. An option
     out of view takes no click [D: Claude, 2026-12-28: a picker holds
     up to `MaxOptions` options].
+- **A `DateTimeInput`** is a field for a date, a time or both [A2UI
+  basic catalog, `DateTimeInput`]. A2UI makes `value` required, so it is
+  critical here. `value` is a string, a binding or a call that gives one
+  (A2UI's `DynamicString`), in ISO 8601. An empty string is no value
+  yet [A2UI: "If not yet set, initialize with an empty string"].
+  - `enableDate` and `enableTime` select the parts. With neither, the
+    field takes a date, as A2UI's web and Flutter renderers do [D:
+    Claude, 2026-12-29: A2UI's schema says that both default to false,
+    and a field of no parts is of no use].
+  - The values that it reads are RFC 3339's date-time, with the seconds
+    and the zone optional, its `full-date` alone, and its `partial-time`
+    alone with the seconds and the zone optional [RFC 3339 §5.6]. `T`
+    and `Z` can be lower case [RFC 3339 §5.6 NOTE]. A second of 60 is a
+    leap second. A value holds at most 64 bytes [datetime]. A value that
+    is no date shows as it is, with the error edge, and the field writes
+    only when the user changes it [D: Claude, 2026-12-29].
+  - It writes `YYYY-MM-DD` for a date, `HH:MM` for a time, and
+    `YYYY-MM-DDTHH:MM` for both [D: Claude, 2026-12-29: the forms of
+    plan §4.1 and of HTML's date, time and local date-time inputs; A2UI
+    says only ISO 8601]. When the value had seconds, a fraction or a
+    zone, and the field has the same parts, it keeps them as they were.
+    It never converts a zone: the zone is the owner's.
+  - It is an input, as a `TextField` is. The renderer writes the value
+    to its own copy of the data model, at the path that `value` binds.
+    The write counts cover the path (§4.1). A literal `value`, a call or
+    a binding of `/` shows, and the user cannot change it.
+  - It writes only a whole value in the range, or `""` when the user
+    clears every part. A value in part, a day that its month does not
+    have, or a value out of the range shows with the error edge, and
+    writes nothing [D: Claude, 2026-12-29, as a `number` field].
+  - `min` and `max` are A2UI's bounds. A literal one is a date, a time
+    or a date-time (§4.2); a bound that does not parse, or a `min` after
+    the `max`, does not bound the field [D: Claude, 2026-12-29, as
+    A2UI's Flutter renderer]. A bound compares with the value on the
+    parts that both have, as the wall clock, to the second; the zone and
+    the fraction do not count.
+  - The field shows its parts with `-` and `:` between them, and the
+    letters (`YYYY`, `MM`, `DD`, `HH`, `MM`) of a part that is empty.
+    With a date, a grid of its month is below the field, in the surface
+    and not in a popover [plan §4.1]: a row with the month and the year
+    and an arrow at each side, the names of the days from Monday, and
+    the days in rows of a week. A day out of the range is dim and takes
+    no click. A click on a day makes it the date, and a click on an
+    arrow shows the month before or after, with the date moved by a
+    month. The grid shows the month of the date, else of today. The
+    month and day names are English [D: Claude, 2026-12-29: no locale
+    yet].
+  - Today is in the local time zone of the machine that draws the
+    window (`userenv.Host.Zone`, read only by main). It fills an empty
+    part when an arrow key changes it, and has a ring in the grid.
+  - `@checks` are read and bounded. The client evaluates them at step
+    16 of §8.4 in `docs/plans/base-catalog-and-themes.md`.
+  - The keys are in §12.
 - **The text of a `Text` is Markdown**, a fixed subset: bold, italic
   and inline code, and nothing else [D: Dan, 2026-12-27, B12 in
   `docs/plans/base-catalog-and-themes.md`; A2UI's `Text` has "no HTML,
@@ -1872,7 +1930,7 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
   where a validation result goes, as A2UI coerces one to the other.
 - A check (`@checks`) is a condition, a binding or a call that gives a
   boolean, and an optional message [A2UI `CheckRule`]. `CheckBox`,
-  `Slider` and `ChoicePicker` take checks. The client does not evaluate them yet (step 16 of §8.4 in
+  `Slider`, `ChoicePicker` and `DateTimeInput` take checks. The client does not evaluate them yet (step 16 of §8.4 in
   `docs/plans/base-catalog-and-themes.md`).
 - **No `Tree` component.** The two lists use `List`. If they look ugly,
   Dan reviews a `Tree` (Dan, 2026-12-11).
@@ -2219,6 +2277,7 @@ variant `primary` uses the button's primary tokens. The map:
 | `ChoicePicker` | the width of its place; the label a `Text` `body`; `choice.gap` between its parts and between its options. The filter field as a `TextField`, with the icon `search`. `choice.list.shape` `marks`: each option a mark and its label as a `CheckBox`'s; for `multipleSelection` the `CheckBox`'s box, whatever `control.checkbox.shape` is; for `mutuallyExclusive` a circle of `control.checkbox.size` with an edge of `control.checkbox.edge`, in `color.primary` with a dot of `choice.radio.dot` in `color.primary` when chosen, in `color.on-surface-variant` when not. `choice.chips.shape` `outlined`: each option a chip of `choice.chip.height` with `choice.chip.padding` at its sides and the corner `radius.choice-chip`; chosen, a fill of `color.secondary-container` with the icon `check` and the text in `color.on-secondary-container`; not chosen, an edge of `border.edge` in `color.outline` and the text in `color.on-surface-variant`. Selected, a ring of `border.focus` in `color.focus` round the option that the keys act on, or round the filter field while the keys type into it. `spacing.pad` round it |
 | `Modal` | its trigger where it is. Open (`modal.shape` `dialog`): a scrim of `color.scrim` over the surface's panel below its frame; on it, in the centre, a dialog of `modal.min-width` to `modal.max-width`, at least `modal.margin` from the panel's edge, with a fill of `modal.fill` over the panel, the corner `radius.modal` and an edge of `border.edge` in `color.outline-variant`; `modal.padding` inside the edge, a close button of `modal.close.size` at the top right with the icon `close` of `icon.size` in `color.on-surface-variant`, a circle of `theme.HoverTint` under the pointer, and the content below it. Selected, a ring of `border.focus` in `color.focus` round the close button, or round the trigger when the `Modal` is its own stop |
 | `Tabs` | the width of its place; a strip of the titles from the left, in rows of `tabs.height` that wrap at the width, each title a `Text` `body` with `tabs.padding` at its sides; `tabs.gap` below it, the active tab's child. `tabs.shape` `underline`: a line of `border.edge` in `color.outline-variant` along the strip's bottom, the active title in `color.primary` over a line of `tabs.indicator` in `color.primary`; `pill`: the active title in `color.on-secondary-container` on a fill of `color.secondary-container` with the corner `radius.tabs`; `segmented`: an edge of `border.edge` in `color.outline` round each row, with the corner `radius.tabs` and a line between two titles, the active one as a pill's. Other titles in `color.on-surface-variant`. Selected, a ring of `border.focus` in `color.focus` inside the active title. `spacing.pad` round the strip |
+| `DateTimeInput` | the width of its place; the label a `Text` `body`, then `control.date.gap`, then the field as a `TextField`: each part a `Text` `body`, the letters of an empty part in the caption's colour; selected, a fill of `state.selected.alpha` of `color.focus` behind the part under the cursor; a value that it does not write has the error edge of a `number` field. With a date, `control.date.gap` below the field, then the grid: 7 cells of `control.date.cell` across, or less in a narrow place; a row of the month and year as a `Text` `body` with the icons `arrowBack` and `arrowForward` at its ends, half a cell high; a row of the day names as a `Text` `caption`; the days as a `Text` `body` in `color.on-surface`; the chosen day on a circle of `color.primary` in `color.on-primary`; today in a ring of `border.edge` in `color.primary`; a day out of the range in `color.on-surface` at `control.date.disabled`. `spacing.pad` round it |
 | `Slider` | the width of its place; the label a `Text` `body`, with the value as a `Text` `caption` at the end of its line, at least `control.slider.gap` after the label; under it a track of `control.slider.track` with round ends, `color.primary` up to the thumb and `color.secondary-container` after it; a round thumb of `control.slider.thumb` in `color.primary`, whose centre stays half its width inside the ends. Selected, a ring of `border.focus` in `color.focus` round the thumb. `spacing.pad` round it |
 | a surface's panel | `color.surface-container` over `color.surface` |
 | a surface without the focus | an edge of `border.edge` in `color.outline-variant` |
@@ -2964,7 +3023,8 @@ the `description` of `Button.action` and `List.children` in
 - Keys that no binding takes go to the focused component. A
   `TextField` that the selection is on takes text, Space, Backspace and
   a paste (§5.6). A `number` field takes only the characters of a
-  number (§7). Enter is not the field's: a one-line field does not
+  number (§7). A `DateTimeInput` takes digits, the separators, Backspace
+  and a paste of a whole value (§7). Enter is not the field's: a one-line field does not
   take it, so it goes on to the surface's `mosey_keys`, and a binding
   there acts while the focus is in the field [D: Claude, 2026-12-20,
   from "keys that act inside a widget are the widget's"]. A `longText`
@@ -2991,7 +3051,10 @@ the `description` of `Button.action` and `List.children` in
   - **The parts** of a surface are each `List` with its Buttons,
     `CheckBox`es, `Slider`s and `ChoicePicker`s, each Button,
     `CheckBox`, `Slider` and `ChoicePicker` outside a `List`, and each
-    `TextField`, in the order that they draw [D: Claude]. The strip of
+    `TextField` and `DateTimeInput`, in the order that they draw [D:
+    Claude]. A `DateTimeInput` is a field, as a `TextField`: ArrowUp and
+    ArrowDown are its own, so it is no row of a `List` [D: Claude,
+    2026-12-29]. The strip of
     a `Tabs` is a part, before the parts of its active tab; a tab that
     is not active gives none. A Button in a
     Button's label is not a part. A `CheckBox`, a `Slider` or a
@@ -3036,7 +3099,23 @@ the `description` of `Button.action` and `List.children` in
     `Modal` from any of its stops, as Enter or Space on its close button
     does; the selection goes back to the stop of the trigger that
     opened it (`view.Closed`) [WAI-ARIA APG, Dialog (Modal) pattern].
-    With no `Modal` open, Escape goes on to `mosey_keys`. In a
+    With no `Modal` open, Escape goes on to `mosey_keys`. In the
+    selected `DateTimeInput`, a cursor is on one part: ArrowLeft and
+    ArrowRight move it to the part before or after, Home and End to the
+    first or the last, and ArrowUp and ArrowDown make the part under it
+    one more or one less, round at its ends, at each repeat [plan §4.1;
+    D: Claude, 2026-12-29: as HTML's date inputs in a browser]. The
+    year stays in 0 to 9999, and a day stays in its month. An empty part
+    takes today's value first. A digit types into the part under the
+    cursor: the first digit starts the part again, and the cursor goes
+    on to the next part when the part is whole, or when no digit can
+    follow (`3` in a month). A digit that is too large ends a part in
+    part, when its digits are a valid value, and types into the next
+    one; else it is refused. A separator (`-`, `:`, `T`, `/`, `.` or a
+    space) ends a part that has digits and goes on to the next.
+    Backspace clears the part under the cursor, or when it is empty,
+    goes back one part and clears it. Enter goes on to `mosey_keys`.
+    A click on a part selects the field with the cursor there. In a
     `TextField`, Space is a character, and Enter goes on to
     `mosey_keys`; in a `longText` field Enter adds a line, and
     Ctrl+Enter goes on. Tab and Shift+Tab go to the first row of the next or
@@ -3045,7 +3124,8 @@ the `description` of `Button.action` and `List.children` in
     and meets its end does nothing. Outside a `List`, the keys that
     move in a `List` go on to `mosey_keys`.
   - **The start.** A surface that gets the focus selects its first
-    `TextField`, else the first row of its first `List`: the
+    `TextField` or `DateTimeInput`, else the first row of its first
+    `List`: the
     passphrase question opens ready to type in (§7.5) [D: Claude]. A
     surface with neither starts with no selection, so Enter goes on to its `mosey_keys`: on the copy
     question Enter answers Yes (§7.4) [D: Claude]. When the selected
@@ -3055,7 +3135,8 @@ the `description` of `Button.action` and `List.children` in
     `ToWidget`).
   - **The key tables.** `view.Select` keeps one key table for each
     kind of stop: `Button`, `TextField`, `CheckBox`, `Slider`,
-    `ChoicePicker`, `Tabs`, `Modal` and the rows of a `List`. A
+    `ChoicePicker`, `DateTimeInput`, `Tabs`, `Modal` and the rows of a
+    `List`. A
     `ChoicePicker`'s filter, a `Tabs`'s active tab and whether a `Modal`
     is open are the renderer's state that `view.Parts` reads. A key
     goes to the table of the selected node first, then to the `List`'s.
@@ -3072,7 +3153,9 @@ the `description` of `Button.action` and `List.children` in
     that moves the selection out of view scrolls its `List` to it.
   - The key log says each change: `surface select id= source= row=
     item=`. `item` is the option of a `ChoicePicker`, -1 in its filter,
-    and 0 for every other stop.
+    the part under the cursor of a `DateTimeInput`, and 0 for every
+    other stop. A `DateTimeInput`'s change logs `surface date id=
+    source= shown= written=`.
 - **Elevated actions go through galley** [G20 (9)]. mosey adds no
   approval of its own. An owner that needs approval for what an action
   does asks galley itself. galley's own surfaces are stage two

@@ -38,6 +38,9 @@ var readers = map[string][]string{
 		"GetComputerName", "GetCurrentDirectory", "GetModuleFileName",
 	},
 	"golang.org/x/sys/unix": {"Getwd"},
+	// The local time zone, which Go reads from TZ and the system's zone
+	// file (Host.Zone).
+	"time": {"Local"},
 	// The Windows calls that read the environment, the command line or
 	// a host fact [D: Dan, 2026-12-24: the Windows client].
 	"golang.org/x/sys/windows": {
@@ -57,6 +60,7 @@ var allowed = map[string]string{
 	"internal/testkit/askpasstest/askpasstest.go": "a test's askpass program, never shipped: the test binary finds its script beside its own file and acts on its arguments",
 	"scripts/dragsrc/main.go":                     "a test aid with its own main, never shipped: the harness's Wayland display",
 	"scripts/vpointer/main.go":                    "a test aid with its own main, never shipped: the harness's Wayland display",
+	"internal/server/emurole.go":                  "sets time.Local to UTC before the sandbox, so that no log loads the zone file; it reads no zone",
 }
 
 // TestOnlyMainReadsTheEnvironmentOrAHostFact parses every Go file of the

@@ -801,3 +801,21 @@ func TestALongTextFieldsLinesAndTabStopsComeFromTheTheme(t *testing.T) {
 		}
 	}
 }
+
+// A DateTimeInput's look comes from the theme: 40 px days 8 px from the
+// field, Material 3's colours, and a theme file can change each value.
+func TestADateTimeInputsLookComesFromTheTheme(t *testing.T) {
+	b := Builtin()
+	s := b.Date()
+	if s.Cell != 40 || s.Gap != 8 || s.Chosen != b.Primary || s.OnChosen != b.OnPrimary || s.Today != b.Primary ||
+		s.Text != b.OnSurface || s.Disabled.A >= b.OnSurface.A || s.Segment != b.Tint() {
+		t.Errorf("the built-in look is %+v", s)
+	}
+	th, err := parse(t, `{"control":{"date":{"cell":{"$type":"dimension","$value":{"value":32,"unit":"px"}},"disabled":{"$type":"number","$value":0.5}}}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := th.Date(); s.Cell != 32 || s.Disabled.A != uint8(math.Round(float64(th.OnSurface.A)*0.5)) {
+		t.Errorf("the theme file's look is %+v", s)
+	}
+}

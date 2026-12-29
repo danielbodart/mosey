@@ -8,6 +8,7 @@ import (
 
 	"github.com/danielbodart/mosey/internal/gui/secret"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
+	"github.com/danielbodart/mosey/internal/ui/datetime"
 )
 
 // Copy is a renderer's copy of one surface's data model: the owner's,
@@ -44,6 +45,10 @@ type field struct {
 	// path keeps the owner's value.
 	number  bool
 	written *secret.Entry
+	// dated marks the draft of a DateTimeInput (EditDate): its text is
+	// what the field shows, and written is the last whole value, or
+	// empty, that it wrote, as for a number field.
+	dated bool
 }
 
 // New is the copy of owner's data model, with no edit yet.
@@ -91,13 +96,14 @@ func (c *Copy) Of(s *a2ui.Surface) *a2ui.Surface {
 }
 
 // writes says whether the field writes a value to its path: each field
-// does, but a number field whose user typed no number yet.
-func (f *field) writes() bool { return !f.number || f.written != nil }
+// does, but a number field whose user typed no number yet, and a
+// DateTimeInput whose user entered no whole value yet.
+func (f *field) writes() bool { return !f.number && !f.dated || f.written != nil }
 
 // current is the value that the field writes to its path, when it
 // writes one.
 func (f *field) current() a2ui.Value {
-	if f.number {
+	if f.number || f.dated {
 		return a2ui.SharedString(f.written.Bytes())
 	}
 	if f.text != nil {
@@ -114,11 +120,11 @@ func (f *field) wipe() {
 	f.unnumber()
 }
 
-// unnumber makes the field a plain text again: its written text is
-// zeroed and dropped.
+// unnumber makes the field a plain text again, from a number field or a
+// DateTimeInput's draft: its written text is zeroed and dropped.
 func (f *field) unnumber() {
 	f.wipeWritten()
-	f.number = false
+	f.number, f.dated = false, false
 }
 
 // wipeWritten zeroes and drops a number field's written text.
@@ -196,6 +202,55 @@ func (c *Copy) EditNumber(path a2ui.Pointer, f func(e *secret.Entry)) {
 		fe.written.Wipe()
 		fe.written.InsertBytes(b)
 	}
+}
+
+// EditDate keeps draft, the text that the DateTimeInput at path shows
+// while the user enters it, and writes value at path when write is set:
+// a whole value that datetime.Parse reads, or "" for a field that the
+// user cleared (ui.md §7). Without write, the path keeps what the field
+// wrote last, or the owner's value before its first write [§4.1 of
+// docs/plans/base-catalog-and-themes.md: "an invalid value gets an error
+// edge and no write"]. The value is a string, as A2UI's DynamicString
+// value is. It refuses a value that is no date, time or date-time, and
+// the copy does not change. Text gives the draft back. The caller makes
+// the draft and the value (internal/gui/view, datetime.go).
+func (c *Copy) EditDate(path a2ui.Pointer, draft []byte, value string, write bool) error {
+	if write && value != "" && !datetime.Valid(value) {
+		return fmt.Errorf("%w: the date %.64q", ErrValue, value)
+	}
+	fe := c.at(path)
+	if !fe.dated {
+		// What the path holds stays until the field writes a whole
+		// value: a number's last number, a field's text or a control's
+		// value as text. A typed value that is no string drops, as a
+		// DateTimeInput's value is a string.
+		var keep []byte
+		has := fe.writes() && (fe.text != nil || fe.value.Kind == a2ui.String)
+		if has {
+			keep = []byte(fe.current().S)
+		}
+		fe.wipe()
+		fe.text, fe.value = nil, a2ui.Value{}
+		if w := secret.New(); has && w.InsertBytes(keep) {
+			fe.written = w
+		}
+		clear(keep)
+		fe.dated = true
+	}
+	if fe.text == nil {
+		fe.text = secret.New()
+	}
+	fe.text.Wipe()
+	fe.text.InsertBytes(draft)
+	if write {
+		if fe.written == nil {
+			fe.written = secret.New()
+		}
+		fe.written.Wipe()
+		fe.written.Insert(value)
+	}
+	c.local = nil
+	return nil
 }
 
 // Text is the text that the user typed at path, and whether the user

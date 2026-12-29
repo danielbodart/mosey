@@ -118,7 +118,7 @@ checks each count before it allocates memory.
 
 | Kind | Holds | Used by |
 |---|---|---|
-| `KLitNumber`, `KLitBool` | a literal, no binding | `Slider` `min`/`steps`, `DateTimeInput` `enableDate`, `ChoicePicker` `filterable` |
+| `KLitNumber`, `KLitBool` | a literal, no binding | `Slider` `min`/`steps`, `DateTimeInput` `enableDate` and `enableTime`, `ChoicePicker` `filterable` |
 | `KStringList` | a list of strings, at most `MaxItems` | `ChoicePicker.value` |
 | `KOptions` | `{label, value}` pairs, at most `MaxOptions` | `ChoicePicker.options`, `FileChooser.entries` |
 | `KTabs` | `{title, child}` pairs, 1 to `MaxTabs` | `Tabs` |

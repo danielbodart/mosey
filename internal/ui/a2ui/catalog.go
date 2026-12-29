@@ -194,7 +194,12 @@ type PropDef struct {
 	// Whole marks a KLitNumber that is a whole number of at least 1, as
 	// A2UI's Slider.steps is ("type": "integer", "minimum": 1).
 	Whole bool
-	Doc   string
+	// DateTime marks a KString whose literal must be an ISO 8601 date,
+	// time or date-time (datetime.Parse), as A2UI's schema gives
+	// DateTimeInput.min and max the formats date, time and date-time. A
+	// binding or a call is the data model's, which the renderer reads.
+	DateTime bool
+	Doc      string
 }
 
 // ComponentDef is one component of the catalog.
@@ -411,6 +416,30 @@ var Catalog = []ComponentDef{
 			Doc: "If true, a filter field shows above the options; it shows only the options whose label holds its text."},
 		{Name: "@checks", Index: 7, Kind: KChecks, Doc: docChecks},
 		{Name: "weight", Index: 8, Kind: KNumber, Doc: docWeight}}},
+	// DateTimeInput is A2UI's basic catalog's, with the code of §3.1 of
+	// docs/plans/base-catalog-and-themes.md. A2UI makes value required,
+	// so it is critical here. enableDate and enableTime are literal
+	// booleans, as A2UI's schema says, and min and max are dynamic
+	// strings whose literal is an ISO 8601 date, time or date-time
+	// (internal/ui/datetime). value is a DynamicString with no format:
+	// a value that the renderer cannot read shows as it is.
+	{Name: "DateTimeInput", Code: 18, Doc: "An input for a date, a time, or both. " +
+		"As the user enters it, the renderer writes it to its own copy of the data model " +
+		"at the path that value binds (A2UI's two-way binding), as a TextField writes its text: " +
+		"YYYY-MM-DD for a date, HH:MM for a time, and YYYY-MM-DDTHH:MM for both. " +
+		"When the value before had seconds or a zone, such as 2026-10-12T10:00:00Z, the renderer keeps them as they are. " +
+		"It writes only a whole value from min to max, or an empty string when the user clears it.", Props: []PropDef{
+		{Name: "value", Index: 1, Kind: KString, Critical: true,
+			Doc: "The selected date and/or time value in ISO 8601 format. If not yet set, initialize with an empty string. " +
+				"Bind it to a path, such as {\"@path\": \"/when\"}, so that the user can change it."},
+		{Name: "label", Index: 2, Kind: KString, Doc: "The text label for the input field."},
+		{Name: "enableDate", Index: 3, Kind: KLitBool,
+			Doc: "If true, allows the user to select a date. With neither enableDate nor enableTime, the input is for a date."},
+		{Name: "enableTime", Index: 4, Kind: KLitBool, Doc: "If true, allows the user to select a time."},
+		{Name: "min", Index: 5, Kind: KString, DateTime: true, Doc: "The minimum allowed date/time in ISO 8601 format."},
+		{Name: "max", Index: 6, Kind: KString, DateTime: true, Doc: "The maximum allowed date/time in ISO 8601 format."},
+		{Name: "@checks", Index: 7, Kind: KChecks, Doc: docChecks},
+		{Name: "weight", Index: 8, Kind: KNumber, Doc: docWeight}}},
 }
 
 // docChecks is the description of an input's @checks [A2UI
@@ -519,6 +548,17 @@ func propSchema(p PropDef) map[string]any {
 	}
 	switch p.Kind {
 	case KString:
+		if p.DateTime {
+			// A2UI's own schema of DateTimeInput.min and max, with anyOf
+			// for its oneOf: where format only annotates, as JSON Schema
+			// 2020-12 has it by default, a string matches all three
+			// formats, and oneOf would refuse every literal [M:
+			// check.py on A2UI's schema form].
+			return map[string]any{"allOf": []any{ref("DynamicString"), map[string]any{
+				"if":   map[string]any{"type": "string"},
+				"then": map[string]any{"anyOf": []any{map[string]any{"format": "date"}, map[string]any{"format": "time"}, map[string]any{"format": "date-time"}}},
+			}}}
+		}
 		return ref("DynamicString")
 	case KNumber:
 		return ref("DynamicNumber")

@@ -47,7 +47,8 @@ type Node struct {
 	// typed (A2UI's two-way binding, ui.md §7).
 	Value string
 	// Path is where an input writes what the user enters: a TextField's
-	// text, a CheckBox's state or a Slider's number. It is the absolute pointer that its
+	// text, a CheckBox's state, a Slider's number or a DateTimeInput's
+	// date and time. It is the absolute pointer that its
 	// value binds, or nil when the value is a literal, a call or binds the
 	// whole data model, which the user cannot edit.
 	Path a2ui.Pointer
@@ -65,6 +66,13 @@ type Node struct {
 	Options    []Option
 	Style      string
 	Filterable bool
+	// HasDate and HasTime are a DateTimeInput's parts: its enableDate
+	// and its enableTime, with the date alone when neither is set, as
+	// A2UI's web and Flutter renderers draw it. Earliest and Latest are
+	// its min and max, resolved, as text; its Value is its value
+	// (datetime.go).
+	HasDate, HasTime bool
+	Earliest, Latest string
 	// Titles are a Tabs's tab titles, resolved, one for each of its
 	// Children, in the surface's order [A2UI Tabs].
 	Titles []string
@@ -198,13 +206,19 @@ func (b *builder) node(id string, scope a2ui.Pointer, parent uint64) *Node {
 		}
 		n.Number = min(max(v, lo), hi)
 		n.Path = b.path(c, scope)
+	case "DateTimeInput":
+		n.Text = b.text(c, "label", scope)
+		n.Value = b.text(c, "value", scope)
+		n.HasTime = b.flag(c, "enableTime")
+		n.HasDate = b.flag(c, "enableDate") || !n.HasTime
+		n.Earliest = b.text(c, "min", scope)
+		n.Latest = b.text(c, "max", scope)
+		n.Path = b.path(c, scope)
 	case "ChoicePicker":
 		n.Text = b.text(c, "label", scope)
 		n.Variant = b.enum(c, "variant")
 		n.Style = b.enum(c, "displayStyle")
-		if p, ok := prop(c, "filterable"); ok {
-			n.Filterable = p.Dyn.Lit.Kind == a2ui.Bool && p.Dyn.Lit.B
-		}
+		n.Filterable = b.flag(c, "filterable")
 		n.Options = b.options(c, scope)
 		n.Path = b.path(c, scope)
 	case "Divider":
@@ -492,6 +506,13 @@ func (b *builder) number(c *a2ui.Component, name string, scope a2ui.Pointer) (fl
 		return 0, false
 	}
 	return v.N, true
+}
+
+// flag is a literal boolean property (KLitBool): false when it is
+// absent.
+func (b *builder) flag(c *a2ui.Component, name string) bool {
+	p, ok := prop(c, name)
+	return ok && p.Dyn.Lit.Kind == a2ui.Bool && p.Dyn.Lit.B
 }
 
 // enum is an enum property, or the catalog's default, its first value,

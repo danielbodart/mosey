@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/danielbodart/mosey/internal/ui/datetime"
 	"github.com/danielbodart/mosey/internal/ui/svgpath"
 	"github.com/danielbodart/mosey/internal/ui/tlv"
 	"github.com/danielbodart/mosey/internal/uisock"
@@ -581,6 +582,9 @@ func (r *reader) prop(pd *PropDef, where string, v Value) Prop {
 	switch pd.Kind {
 	case KString, KNumber, KBool, KStringList:
 		p.Dyn = r.typedDyn(pd.Kind, where, v)
+		if pd.DateTime && !p.Dyn.Bound && p.Dyn.Call == nil && p.Dyn.Lit.Kind == String && !datetime.Valid(p.Dyn.Lit.S) {
+			r.fail("%s is not an ISO 8601 date, time or date-time", where)
+		}
 	case KLitNumber, KLitBool:
 		if v.Kind != literalKind[pd.Kind] {
 			r.fail("%s is not a literal of its type", where)
