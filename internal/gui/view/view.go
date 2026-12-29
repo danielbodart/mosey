@@ -65,6 +65,9 @@ type Node struct {
 	Options    []Option
 	Style      string
 	Filterable bool
+	// Titles are a Tabs's tab titles, resolved, one for each of its
+	// Children, in the surface's order [A2UI Tabs].
+	Titles []string
 	// Variant is a Text's, a Button's or a TextField's variant; Justify is
 	// a Row's or a Column's; Align is a Row's, a Column's or a List's
 	// (B32); Frame is a Surfaces's; Axis is a Divider's axis or a List's
@@ -89,7 +92,8 @@ type Node struct {
 	// MaxWeight]; 0 is no weight, so the node takes its own size.
 	Weight float32
 	// Children are a Row's, a Column's or a List's children in order, a
-	// Button's one label, and a Card's one child.
+	// Button's one label, a Card's one child, and the child of each tab
+	// of a Tabs.
 	Children []*Node
 	// Action is a Button's press, resolved against the data model that
 	// this tree was built from: the data that the user sees (ui.md §6).
@@ -164,6 +168,8 @@ func (b *builder) node(id string, scope a2ui.Pointer, parent uint64) *Node {
 		}
 	case "Card":
 		n.Children = b.child(c, scope, n.Key)
+	case "Tabs":
+		n.Titles, n.Children = b.tabs(c, scope, n.Key)
 	case "TextField":
 		n.Text = b.text(c, "label", scope)
 		n.Value = b.text(c, "value", scope)
@@ -287,6 +293,32 @@ func (b *builder) children(c *a2ui.Component, scope a2ui.Pointer, parent uint64)
 		}
 	}
 	return out
+}
+
+// tabs are the titles and the children of the Tabs c, one of each for
+// each tab, in order. a2ui's strict tree gives each tab its child, so a
+// tab whose child gives no node is one that MaxNodes cut, or a
+// local-only one in a remote surface: it is left out with its title,
+// so that the titles and the children stay one for one.
+func (b *builder) tabs(c *a2ui.Component, scope a2ui.Pointer, parent uint64) ([]string, []*Node) {
+	p, ok := prop(c, "tabs")
+	if !ok {
+		return nil, nil
+	}
+	var titles []string
+	var kids []*Node
+	for _, t := range p.Pairs {
+		n := b.node(t.Text, scope, parent)
+		if n == nil {
+			if b.cut {
+				break
+			}
+			continue
+		}
+		titles = append(titles, b.dynText(t.Label, scope))
+		kids = append(kids, n)
+	}
+	return titles, kids
 }
 
 // path is where an input writes: the absolute pointer that its value

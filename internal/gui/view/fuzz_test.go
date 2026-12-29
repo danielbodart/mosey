@@ -80,6 +80,13 @@ func FuzzBuild(f *testing.F) {
 		`"value":["r","z"],"variant":"multipleSelection","displayStyle":"chips","filterable":true},`+
 		`{"id":"l","component":"List","children":["c","x"]},{"id":"c","component":"ChoicePicker","options":[{"label":"One","value":"1"}],"value":["1"]},{"id":"x","component":"Button","child":"t","action":{"event":{"name":"go"}}},{"id":"t","component":"Text","text":"Go"}`,
 		`{"s":["m","q"],"g":"Green"}`)))
+	// Tabs: a literal and a bound title, a Button in the second tab, and
+	// a Tabs in a List's row (stage 3 step 9).
+	f.Add([]byte(createLine(`{"id":"root","component":"Column","children":["a","l"]},`+
+		`{"id":"a","component":"Tabs","tabs":[{"title":"One","child":"t1"},{"title":{"@path":"/t"},"child":"b"}]},`+
+		`{"id":"t1","component":"Text","text":"first"},{"id":"b","component":"Button","child":"bt","action":{"event":{"name":"go"}}},{"id":"bt","component":"Text","text":"Go"},`+
+		`{"id":"l","component":"List","children":["c"]},{"id":"c","component":"Tabs","tabs":[{"title":"X","child":"x"}]},{"id":"x","component":"CheckBox","label":"x","value":true}`,
+		`{"t":"Two"}`)))
 	f.Fuzz(func(t *testing.T, in []byte) {
 		for _, scope := range []a2ui.Scope{a2ui.Remote, a2ui.Local} {
 			s := surfaceFrom(in, scope)
@@ -131,6 +138,9 @@ func FuzzBuild(f *testing.F) {
 				if x.Type == "ChoicePicker" {
 					checkChoices(t, x)
 				}
+				if x.Type == "Tabs" && len(x.Titles) != len(x.Children) || x.Type != "Tabs" && x.Titles != nil || len(x.Titles) > a2ui.MaxTabs {
+					t.Fatalf("a %s with %d titles and %d children", x.Type, len(x.Titles), len(x.Children))
+				}
 				if lo, hi := SliderRange(x); x.Type == "Slider" && !(x.Number >= lo && x.Number <= hi) {
 					t.Fatalf("a Slider's value %v outside [%v, %v]", x.Number, lo, hi)
 				}
@@ -152,6 +162,7 @@ func FuzzBuild(f *testing.F) {
 			}
 			checkStops(t, root, AllShown{})
 			checkStops(t, root, filtered("e"))
+			checkStops(t, root, lastTab{})
 			for _, k := range s.Keys {
 				a := KeyAction(s, k.Action)
 				if a.Seq != s.Seq || a.Name != k.Action.Name || a.Source != KeySource || a.Context.Kind != a2ui.Object {
@@ -200,7 +211,12 @@ var stopKeys = []string{"Tab", "Shift+Tab", "Enter", "Space", "ArrowUp", "ArrowD
 var inputKinds = map[string]bool{"TextField": true, "CheckBox": true, "Slider": true, "ChoicePicker": true}
 
 // stopKinds are the kinds of node that a stop is on (ui.md §12).
-var stopKinds = map[string]bool{"Button": true, "TextField": true, "CheckBox": true, "Slider": true, "ChoicePicker": true}
+var stopKinds = map[string]bool{"Button": true, "TextField": true, "CheckBox": true, "Slider": true, "ChoicePicker": true, "Tabs": true}
+
+// lastTab is the renderer's state in which each Tabs shows its last tab.
+type lastTab struct{}
+
+func (lastTab) Shows(n *Node, i int) bool { return n.Type != "Tabs" || i == len(n.Children)-1 }
 
 // checkStops holds Parts and Select of ui.md §12 to their invariants on
 // the tree root: Parts gives only stops of the tree, each once, with
@@ -210,16 +226,18 @@ var stopKinds = map[string]bool{"Button": true, "TextField": true, "CheckBox": t
 // a key that Select takes.
 func checkStops(t *testing.T, root *Node, ui UIState) {
 	t.Helper()
-	inTree := map[*Node]bool{}
-	var walk func(*Node)
-	walk = func(x *Node) {
-		inTree[x] = true
-		for _, c := range x.Children {
-			walk(c)
+	// inTree holds each node of the tree, and shown says whether it
+	// shows in ui: a node under a child that ui hides does not.
+	inTree, shown := map[*Node]bool{}, map[*Node]bool{}
+	var walk func(*Node, bool)
+	walk = func(x *Node, show bool) {
+		inTree[x], shown[x] = true, show
+		for i, c := range x.Children {
+			walk(c, show && ui.Shows(x, i))
 		}
 	}
 	if root != nil {
-		walk(root)
+		walk(root, true)
 	}
 	parts := Parts(root, ui)
 	inParts := map[*Node]bool{}
@@ -229,7 +247,7 @@ func checkStops(t *testing.T, root *Node, ui UIState) {
 			t.Fatalf("part %+v", p)
 		}
 		for _, r := range p.Rows {
-			if r.Node == nil || !stopKinds[r.Node.Type] || p.List != nil && r.Node.Type == "TextField" || !inTree[r.Node] || inParts[r.Node] {
+			if r.Node == nil || !stopKinds[r.Node.Type] || p.List != nil && r.Node.Type == "TextField" || !inTree[r.Node] || !shown[r.Node] || inParts[r.Node] {
 				t.Fatalf("row %+v", r)
 			}
 			if p.List != nil && (r.Child < 0 || r.Child >= len(p.List.Children)) {
@@ -271,6 +289,14 @@ func checkStops(t *testing.T, root *Node, ui UIState) {
 						!slices.Contains(parts[pi].Rows[ri].Items, st.Sel.Item) {
 						t.Fatalf("%q chooses the option %d of a %s", k, st.Sel.Item, st.Choose.Type)
 					}
+				}
+				if st.Sel.Item == FilterItem && st.Sel != cur {
+					if pi, ri, ok := Find(parts, st.Sel); !ok || !parts[pi].Rows[ri].Node.Filterable {
+						t.Fatalf("%q puts the selection in the filter of a node that has none", k)
+					}
+				}
+				if st.Tab != nil && (!inParts[st.Tab] || st.Tab.Type != "Tabs" || st.TabTo < 0 || st.TabTo >= len(st.Tab.Children) || st.Sel.Key != st.Tab.Key) {
+					t.Fatalf("%q makes the tab %d of a %s active", k, st.TabTo, st.Tab.Type)
 				}
 				if st.Taken && st.Sel.Set && !keys[st.Sel.Key] {
 					t.Fatalf("%q selects %x, which is not in parts", k, st.Sel.Key)

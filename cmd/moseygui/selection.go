@@ -80,6 +80,10 @@ func (w *window) takeStep(d *uiWidgets, seq uint64, st uiview.Step, parts []uivi
 	if st.Choose != nil && first {
 		d.choose(seq, st.Choose, st.Sel.Item)
 	}
+	// A held arrow goes on through the tabs, as it moves a Slider.
+	if st.Tab != nil {
+		d.setTab(seq, st.Tab, st.TabTo)
+	}
 	if st.Press == nil || !first {
 		return
 	}
@@ -100,7 +104,7 @@ func (d *uiWidgets) scrollTo(seq uint64, n *uiview.Node, first, offset, count in
 	if !d.selMoved[seq] || d.focus.At() != seq {
 		return 0, false
 	}
-	parts := uiview.Parts(n, uiview.AllShown{})
+	parts := uiview.Parts(n, shownIn{d, seq})
 	if len(parts) != 1 {
 		return 0, false
 	}

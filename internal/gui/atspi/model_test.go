@@ -637,3 +637,44 @@ func TestAChoicePickersOptionsAreRadioButtonsOrCheckBoxes(t *testing.T) {
 		t.Errorf("act %+v", r.Act)
 	}
 }
+
+// A Tabs is a page tab list of page tabs, each named by its title and
+// holding its tab's content, as a desktop's notebook. The active tab is
+// selected; the content of another tab does not show; a tab's action
+// clicks at its title's centre.
+func TestATabsIsAPageTabListOfPageTabsThatHoldTheirContent(t *testing.T) {
+	w := sample()
+	w.Surfaces[0].Root.Children = append(w.Surfaces[0].Root.Children,
+		driver.Component{ID: "tabs", Node: 20, Kind: "Tabs", Enabled: true, Selected: true, Rect: rect(10, 550, 200, 48),
+			Tabs: []driver.Tab{{Title: "General", Active: true, Rect: rect(10, 550, 100, 48)}, {Title: "About", Rect: rect(110, 550, 100, 48)}},
+			Children: []driver.Component{
+				{ID: "g", Node: 21, Kind: "Text", Text: "first", Enabled: true},
+				{ID: "a", Node: 22, Kind: "Text", Text: "second", Enabled: true}}})
+	m := New("moseygui", "1")
+	m.SetWindow(w)
+	states := func(p string) States {
+		ws := call(t, m, p, IfaceAccessible, "GetState").Body[0].([]uint32)
+		return States(uint64(ws[0]) | uint64(ws[1])<<32)
+	}
+	if st := states(find(t, m, RolePageTabList, "")); !st.Has(StateFocusable) {
+		t.Errorf("the page tab list: %v", st)
+	}
+	general, about := find(t, m, RolePageTab, "General"), find(t, m, RolePageTab, "About")
+	if st := states(general); !st.Has(StateSelected) || !st.Has(StateSelectable) || !st.Has(StateShowing) {
+		t.Errorf("General: %v", st)
+	}
+	if st := states(about); st.Has(StateSelected) {
+		t.Errorf("About: %v", st)
+	}
+	if m.nodes[find(t, m, RoleLabel, "first")].parent != general || m.nodes[find(t, m, RoleLabel, "second")].parent != about {
+		t.Error("a tab's content is not in its page tab")
+	}
+	if st := states(find(t, m, RoleLabel, "second")); st.Has(StateShowing) {
+		t.Errorf("the content of a tab that is not active shows: %v", st)
+	}
+	r := call(t, m, about, IfaceAction, "DoAction", int32(0))
+	want := driver.Request{Op: driver.OpClick, Window: driver.MainWindow, X: 160, Y: 574, Button: driver.Left}
+	if r.Act == nil || *r.Act != want {
+		t.Errorf("act %+v", r.Act)
+	}
+}

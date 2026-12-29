@@ -31,6 +31,9 @@ type Row struct {
 	// Items are, for a ChoicePicker, the indexes of its options that
 	// show (UIState.Shows: its filter), in order.
 	Items []int
+	// Active is, for a Tabs, its active tab: the first of its children
+	// that shows (UIState.Shows), or -1.
+	Active int
 }
 
 // UIState is the renderer's own state of a surface that changes which of
@@ -39,12 +42,14 @@ type Row struct {
 // node that does not show, so the keys never reach a hidden one.
 type UIState interface {
 	// Shows says whether the child i of n shows, or for a ChoicePicker
-	// whether its option i shows (FilterShows with its filter).
+	// whether its option i shows (FilterShows with its filter). Of a
+	// Tabs, only the child of its active tab shows.
 	Shows(n *Node, i int) bool
 }
 
-// AllShown is the UIState of a surface whose nodes all show: catalog v1
-// has no component that hides a child.
+// AllShown is the UIState of a surface whose nodes all show. In a Tabs,
+// the first child that shows is the active tab, so AllShown makes the
+// first tab active.
 type AllShown struct{}
 
 // Shows is always true.
@@ -59,6 +64,11 @@ func Parts(root *Node, ui UIState) []Part {
 	var walk func(n *Node)
 	walk = func(n *Node) {
 		switch n.Type {
+		case "Tabs":
+			// The strip of a Tabs is a stop, before the content of its
+			// active tab, which gives its own stops (§4.2 of
+			// plans/base-catalog-and-themes.md).
+			parts = append(parts, Part{Rows: []Row{row(n, 0, ui)}})
 		case "Button", "TextField", "CheckBox", "Slider", "ChoicePicker":
 			// A TextField is a stop of its own, as a Button outside a
 			// List: the keys type into it when it is selected (ui.md
@@ -94,7 +104,15 @@ func Parts(root *Node, ui UIState) []Part {
 // row is the row of the stop n, in the List's child i, with the options
 // that show in ui when n is a ChoicePicker.
 func row(n *Node, i int, ui UIState) Row {
-	r := Row{Node: n, Child: i}
+	r := Row{Node: n, Child: i, Active: -1}
+	if n.Type == "Tabs" {
+		for j := range n.Children {
+			if ui.Shows(n, j) {
+				r.Active = j
+				break
+			}
+		}
+	}
 	if n.Type == "ChoicePicker" {
 		for j := range n.Options {
 			if ui.Shows(n, j) {
@@ -105,8 +123,8 @@ func row(n *Node, i int, ui UIState) Row {
 	return r
 }
 
-// buttons calls f for each Button, CheckBox, Slider and ChoicePicker
-// under n that shows in ui, outer ones only, in drawing order. A List inside a List's row adds
+// buttons calls f for each Button, CheckBox, Slider, ChoicePicker and
+// Tabs strip under n that shows in ui, outer ones only, in drawing order. A List inside a List's row adds
 // its rows to the outer List's part [D: Claude: one list to move in is
 // simpler than a list in a row]. A CheckBox, a Slider or a ChoicePicker
 // in a List is a row of it, so that a list of them moves with ArrowUp
@@ -115,6 +133,10 @@ func buttons(n *Node, ui UIState, f func(*Node)) {
 	if n.Type == "Button" || n.Type == "CheckBox" || n.Type == "Slider" || n.Type == "ChoicePicker" {
 		f(n)
 		return
+	}
+	if n.Type == "Tabs" {
+		// The strip is a row, and the rows of its active tab follow it.
+		f(n)
 	}
 	for i, c := range n.Children {
 		if ui.Shows(n, i) {
@@ -126,11 +148,32 @@ func buttons(n *Node, ui UIState, f func(*Node)) {
 // Selection is the Button that the keys act on: its node key, which stays
 // the same from one Build to the next (Node.Key). Set is false when no
 // Button is selected. Item is, in a ChoicePicker, the index of the option
-// that the keys act on (Row.Items); 0 elsewhere.
+// that the keys act on (Row.Items), or FilterItem when the keys type into
+// its filter; 0 elsewhere.
 type Selection struct {
 	Key  uint64
 	Set  bool
 	Item int
+}
+
+// FilterItem is the Item of a Selection whose keys type into the filter
+// of a filterable ChoicePicker, not on one of its options. There, Space
+// is a character of the filter and Enter goes on to mosey_keys, as in a
+// TextField; on an option, Space and Enter choose it. This is the
+// editable combobox of WAI-ARIA APG: the keys type into its text box,
+// and Down Arrow moves into its list of options [WAI-ARIA APG, Combobox
+// pattern, keyboard interaction].
+const FilterItem = -1
+
+// On is the selection of the stop n when the keys come to it: in its
+// filter for a filterable ChoicePicker, as the APG combobox's text box
+// takes the focus first; else on n.
+func On(n *Node) Selection {
+	sel := Selection{Key: n.Key, Set: true}
+	if n.Type == "ChoicePicker" && n.Filterable {
+		sel.Item = FilterItem
+	}
+	return sel
 }
 
 // Find is where the selection sel is in parts: the part and the row, or
@@ -160,12 +203,12 @@ func Initial(parts []Part) Selection {
 	// ready to type in (ui.md §7.5) [D: Claude].
 	for _, p := range parts {
 		if p.List == nil && p.Rows[0].Node.Type == "TextField" {
-			return Selection{Key: p.Rows[0].Node.Key, Set: true}
+			return On(p.Rows[0].Node)
 		}
 	}
 	for _, p := range parts {
 		if p.List != nil {
-			return Selection{Key: p.Rows[0].Node.Key, Set: true}
+			return On(p.Rows[0].Node)
 		}
 	}
 	return Selection{}
@@ -189,6 +232,10 @@ type Step struct {
 	// Choose is the ChoicePicker whose option Sel.Item the key chooses
 	// (view.Choose), or nil.
 	Choose *Node
+	// Tab is the Tabs whose tab TabTo the key makes active, or nil.
+	// TabTo is always the index of one of its children.
+	Tab   *Node
+	TabTo int
 }
 
 // Select is what the key k, a wire name of the key grammar, does to the
@@ -269,9 +316,9 @@ type stopAt struct {
 	sel       Selection
 }
 
-// move is the step that selects row r of part p.
+// move is the step that selects row r of part p (On).
 func (s stopAt) move(p, r int) Step {
-	return Step{Taken: true, Sel: Selection{Key: s.parts[p].Rows[r].Node.Key, Set: true}}
+	return Step{Taken: true, Sel: On(s.parts[p].Rows[r].Node)}
 }
 
 // in moves the selection in its List to row r, held to the List's rows.
@@ -299,9 +346,13 @@ func (s stopAt) slideTo(f float64) Step {
 }
 
 // item is the place in the selected ChoicePicker's shown options
-// (Row.Items) of the selection's option, or 0 when it does not show.
+// (Row.Items) of the selection's option, -1 in its filter, or 0 when its
+// option does not show.
 func (s stopAt) item() int {
 	r := s.parts[s.part].Rows[s.row]
+	if s.sel.Item == FilterItem && r.Node.Filterable {
+		return -1
+	}
 	for i, x := range r.Items {
 		if x == s.sel.Item {
 			return i
@@ -311,11 +362,17 @@ func (s stopAt) item() int {
 }
 
 // pick moves the selection in the ChoicePicker's shown options to place
-// i. A place before the first or after the last is not taken in a List,
-// so the List moves to its next row, and does nothing outside one.
+// i. Place -1 is the filter of a filterable picker: Up Arrow at the first
+// option goes back to it, and Down Arrow in it goes to the first option
+// [WAI-ARIA APG, Combobox pattern]. A place before the first or after the
+// last is not taken in a List, so the List moves to its next row, and
+// does nothing outside one.
 func (s stopAt) pick(i int) Step {
 	r := s.parts[s.part].Rows[s.row]
 	keep := Step{Taken: s.parts[s.part].List == nil, Sel: s.sel}
+	if i == -1 && r.Node.Filterable {
+		return Step{Taken: true, Sel: On(r.Node)}
+	}
 	if i < 0 || i >= len(r.Items) {
 		return keep
 	}
@@ -324,14 +381,35 @@ func (s stopAt) pick(i int) Step {
 
 // choose is the step that chooses the selected option of the
 // ChoicePicker: the first shown one when the selection's does not show.
-// With no option shown, the key does nothing.
+// With no option shown, the key does nothing. In the filter, the key is
+// not taken: Space is a character of the filter, and Enter goes on to
+// the surface's mosey_keys, as in a TextField.
 func (s stopAt) choose() Step {
 	r := s.parts[s.part].Rows[s.row]
+	if s.item() < 0 {
+		return Step{Sel: s.sel}
+	}
 	if len(r.Items) == 0 {
 		return Step{Taken: true, Sel: s.sel}
 	}
 	sel := Selection{Key: r.Node.Key, Set: true, Item: r.Items[s.item()]}
 	return Step{Taken: true, Sel: sel, Choose: r.Node}
+}
+
+// tab is the step that makes the tab at d from the selected Tabs's
+// active one active, round from the last to the first and back, or tab
+// i when abs is set. With no tab, the key does nothing.
+func (s stopAt) tab(d int, abs bool) Step {
+	r := s.parts[s.part].Rows[s.row]
+	n := len(r.Node.Children)
+	if n == 0 {
+		return Step{Taken: true, Sel: s.sel}
+	}
+	to := d
+	if !abs {
+		to = (max(r.Active, 0) + d%n + n) % n
+	}
+	return Step{Taken: true, Sel: Selection{Key: r.Node.Key, Set: true}, Tab: r.Node, TabTo: to}
 }
 
 // keyTable is what each key does at a stop of each kind, by the kind's
@@ -364,9 +442,11 @@ var keyTable = map[string]map[string]func(stopAt) Step{
 	},
 	// A ChoicePicker moves through its shown options as a List does,
 	// with the arrows of both axes, as its chips wrap, and Space
-	// chooses one (§4.1 of plans/base-catalog-and-themes.md). Enter is
-	// not its key: it goes on to the surface's mosey_keys, so a form
-	// submits from it, as from a TextField [D: Claude, 2026-12-28].
+	// chooses one (§4.1 of plans/base-catalog-and-themes.md). Enter
+	// chooses too, as a CheckBox toggles with Space and Enter, and as
+	// GTK's check buttons and list rows activate with both. In the
+	// filter, neither is taken (choose, FilterItem) [D: Claude,
+	// 2026-12-28].
 	"ChoicePicker": {
 		"ArrowUp":    func(s stopAt) Step { return s.pick(s.item() - 1) },
 		"ArrowLeft":  func(s stopAt) Step { return s.pick(s.item() - 1) },
@@ -375,6 +455,20 @@ var keyTable = map[string]map[string]func(stopAt) Step{
 		"Home":       func(s stopAt) Step { return s.pick(0) },
 		"End":        func(s stopAt) Step { return s.pick(len(s.parts[s.part].Rows[s.row].Items) - 1) },
 		"Space":      stopAt.choose,
+		"Enter":      stopAt.choose,
+	},
+	// A Tabs strip makes the previous or the next tab active with
+	// ArrowLeft and ArrowRight, round at the ends, and the first or the
+	// last with Home and End (§4.1 of plans/base-catalog-and-themes.md).
+	// The key moves the focus and the active tab together, and the round
+	// is as WAI-ARIA APG's Tabs pattern says ("If focus is on the last
+	// tab, moves focus to the first tab"; "tabs with automatic
+	// activation") [D: Claude, 2026-12-28].
+	"Tabs": {
+		"ArrowLeft":  func(s stopAt) Step { return s.tab(-1, false) },
+		"ArrowRight": func(s stopAt) Step { return s.tab(1, false) },
+		"Home":       func(s stopAt) Step { return s.tab(0, true) },
+		"End":        func(s stopAt) Step { return s.tab(len(s.parts[s.part].Rows[s.row].Node.Children)-1, true) },
 	},
 	"List": {
 		"ArrowUp":   func(s stopAt) Step { return s.in(s.row - 1) },

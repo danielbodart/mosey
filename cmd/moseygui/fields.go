@@ -149,7 +149,7 @@ func (w *window) fieldText(d *uiWidgets, text string) bool {
 		return false
 	}
 	if n.Type == "ChoicePicker" {
-		d.filterText(s.Seq, n, text)
+		d.filterText(s.Seq, n, text, true)
 		return true
 	}
 	if !d.edit(s.Seq, n, func(e *secret.Entry) {
@@ -172,7 +172,7 @@ func (w *window) fieldPaste(d *uiWidgets, b []byte) bool {
 		return false
 	}
 	if n.Type == "ChoicePicker" {
-		d.filterText(s.Seq, n, string(b))
+		d.filterText(s.Seq, n, string(b), false)
 		keylogf("surface filter id=%d paste", s.Seq)
 		return true
 	}

@@ -39,6 +39,9 @@
           "$ref": "#/components/Card"
         },
         {
+          "$ref": "#/components/Tabs"
+        },
+        {
           "$ref": "#/components/Divider"
         },
         {
@@ -644,6 +647,45 @@
       "required": [
         "component",
         "group"
+      ],
+      "type": "object"
+    },
+    "Tabs": {
+      "description": "A set of tabs, each with a title and a child component. Only the active tab's child shows; the first tab is active at the start. Which tab is active is the renderer's own state.",
+      "properties": {
+        "component": {
+          "const": "Tabs"
+        },
+        "tabs": {
+          "description": "The tabs, 1 to 32: each a title and the id of its child component.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "child": {
+                "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/Child"
+              },
+              "title": {
+                "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString"
+              }
+            },
+            "required": [
+              "title",
+              "child"
+            ],
+            "type": "object"
+          },
+          "maxItems": 32,
+          "minItems": 1,
+          "type": "array"
+        },
+        "weight": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicNumber",
+          "description": "Flex weight inside a Row or a Column."
+        }
+      },
+      "required": [
+        "component",
+        "tabs"
       ],
       "type": "object"
     },

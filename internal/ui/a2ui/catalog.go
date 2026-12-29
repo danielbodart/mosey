@@ -321,6 +321,19 @@ var Catalog = []ComponentDef{
 		{Name: "child", Index: 1, Kind: KChild, Critical: true,
 			Doc: "The content: one component. To show more, put them in a Row or a Column and name that."},
 		{Name: "weight", Index: 2, Kind: KNumber, Doc: docWeight}}},
+	// Tabs is A2UI's basic catalog's [A2UI catalogs/basic/v1/catalog.json],
+	// with the code of §3.1 of docs/plans/base-catalog-and-themes.md. It
+	// is a normal content component (B7). A2UI makes tabs required, so it
+	// is critical. Each tab's child is a child of the Tabs in the strict
+	// tree (childIDs). Which tab is active is the renderer's own state,
+	// as A2UI's guide says ("Maintain a local selectedIndex state"): it
+	// goes to no one.
+	{Name: "Tabs", Code: 12, Doc: "A set of tabs, each with a title and a child component. " +
+		"Only the active tab's child shows; the first tab is active at the start. " +
+		"Which tab is active is the renderer's own state.", Props: []PropDef{
+		{Name: "tabs", Index: 1, Kind: KTabs, Critical: true,
+			Doc: "The tabs, 1 to 32: each a title and the id of its child component."},
+		{Name: "weight", Index: 2, Kind: KNumber, Doc: docWeight}}},
 	{Name: "Divider", Code: 14, Doc: "A line that divides components.", Props: []PropDef{
 		{Name: "axis", Index: 1, Kind: KEnum, Enum: []string{"horizontal", "vertical"}, Doc: "The direction of the line."},
 		{Name: "weight", Index: 2, Kind: KNumber, Doc: docWeight}}},
