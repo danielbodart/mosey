@@ -164,7 +164,7 @@ func (c *Copy) EditLong(path a2ui.Pointer, f func(e *secret.Entry)) {
 // form, as the field shows it. After f, the text is written to path only
 // when it is a number (IsNumber) or empty; else the path keeps what the
 // field wrote last, or the owner's value when it wrote nothing yet
-// [§4.4 of docs/plans/base-catalog-and-themes.md: "an invalid value gets
+// [§4.1 of docs/plans/base-catalog-and-themes.md: "an invalid value gets
 // an error edge and no write"]. The value is a string, as A2UI's
 // DynamicString value is. The caller holds what it inserts to
 // NumberText.

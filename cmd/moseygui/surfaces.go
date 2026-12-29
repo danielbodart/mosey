@@ -131,6 +131,9 @@ type uiWidgets struct {
 	// choiceScrolls is the scroll of each ChoicePicker's options
 	// (controls.go).
 	choiceScrolls map[nodeKey]*choiceScroll
+	// longScrolls is the scroll of each longText TextField's text
+	// (longtext.go).
+	longScrolls map[nodeKey]*longScroll
 	// tabs is the active tab of each Tabs that the user changed, and
 	// tabClicks the widget state of each of its titles (tabs.go). The
 	// active tab is the renderer's own state: it goes to no one (§4.1 of
@@ -200,6 +203,7 @@ func newUIWidgets() uiWidgets {
 		filters:       map[nodeKey]string{},
 		choiceClicks:  map[choiceKey]*widget.Clickable{},
 		choiceScrolls: map[nodeKey]*choiceScroll{},
+		longScrolls:   map[nodeKey]*longScroll{},
 		tabs:          map[nodeKey]int{},
 		tabClicks:     map[choiceKey]*widget.Clickable{},
 		modals:        map[nodeKey]uiview.Selection{},
@@ -367,6 +371,7 @@ func (d *uiWidgets) endFrame(gtx layout.Context, placed []placedAt, window strin
 	dropUnused(d.trackWidth, d.used)
 	dropUnused(d.filters, d.used)
 	dropUnused(d.choiceScrolls, d.used)
+	dropUnused(d.longScrolls, d.used)
 	for k := range d.choiceClicks {
 		if !d.used[k.node] {
 			delete(d.choiceClicks, k)

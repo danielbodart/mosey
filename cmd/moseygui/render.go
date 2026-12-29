@@ -167,6 +167,9 @@ func (r *renderer) kind(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 	case "Button":
 		return r.button(gtx, seq, n)
 	case "TextField":
+		if n.Variant == "longText" {
+			return r.longTextField(gtx, seq, n)
+		}
 		return r.textField(gtx, seq, n)
 	case "CheckBox":
 		return r.checkBox(gtx, seq, n)

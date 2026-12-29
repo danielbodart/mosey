@@ -777,3 +777,22 @@ func TestANumberFieldWhoseTextIsNoNumberIsAnInvalidEntry(t *testing.T) {
 		t.Errorf("no event says the state went: %+v", events)
 	}
 }
+
+// A longText TextField is a multi-line entry whose text holds its lines
+// and tabs as the user typed them.
+func TestALongTextFieldIsAMultiLineEntryWithItsLines(t *testing.T) {
+	w := sample()
+	w.Surfaces[0].Root.Children = append(w.Surfaces[0].Root.Children,
+		driver.Component{ID: "notes", Node: 16, Kind: "TextField", Variant: "longText", Text: "Notes", Value: "one\n\ttwo",
+			Enabled: true, Rect: rect(10, 550, 200, 60)})
+	m := New("moseygui", "1")
+	m.SetWindow(w)
+	n := find(t, m, RoleEntry, "Notes")
+	ws := call(t, m, n, IfaceAccessible, "GetState").Body[0].([]uint32)
+	if st := States(uint64(ws[0]) | uint64(ws[1])<<32); !st.Has(StateMultiLine) || st.Has(StateSingleLine) {
+		t.Errorf("the states %v", st)
+	}
+	if got := call(t, m, n, IfaceText, "GetText", int32(0), int32(-1)).Body[0]; got != "one\n\ttwo" {
+		t.Errorf("the text %q", got)
+	}
+}

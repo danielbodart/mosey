@@ -142,11 +142,15 @@ type Theme struct {
 	Scrim, ModalFill                             color.NRGBA
 	ModalRadius, ModalPad, ModalMargin           float64
 	ModalMinWidth, ModalMaxWidth, ModalCloseSize float64
-	// A TextField's error (§4.4 of plans/base-catalog-and-themes.md): the
+	// A TextField's error (§4.1 of plans/base-catalog-and-themes.md): the
 	// colour of the edge of a number field whose text is no number, and
 	// the edge's width in dp.
 	Error          color.NRGBA
 	FieldErrorEdge float64
+	// A longText TextField: the least number of lines that its box is
+	// high, and the distance between two tab stops in its text, in
+	// characters (CSS's tab-size). Both are whole numbers.
+	FieldLongLines, FieldTabSize float64
 
 	// The title bar that moseygui draws itself, and its status mark
 	// (B15).
@@ -400,6 +404,8 @@ var known = func() []knownToken {
 		dim("modal.close.size", func(t *Theme) *float64 { return &t.ModalCloseSize }),
 		col("color.error", func(t *Theme) *color.NRGBA { return &t.Error }),
 		dim("control.field.error-edge", func(t *Theme) *float64 { return &t.FieldErrorEdge }),
+		whole("control.field.long.lines", 1, 20, func(t *Theme) *float64 { return &t.FieldLongLines }),
+		whole("control.field.tab-size", 1, 16, func(t *Theme) *float64 { return &t.FieldTabSize }),
 	}
 	k = append(k,
 		col("bar.text", func(t *Theme) *color.NRGBA { return &t.Bar.Text }),

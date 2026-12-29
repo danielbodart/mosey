@@ -171,3 +171,42 @@ func entryOps(t *testing.T, e *Entry, max int, ops []byte) {
 		}
 	}
 }
+
+// A paste's CR LF becomes LF in place, as a textarea takes it, and a
+// lone CR stays, so that the field refuses it (ui.md §7).
+func TestLineEndsMakesEachCRLFAnLF(t *testing.T) {
+	for in, want := range map[string]string{
+		"a\r\nb\r\n": "a\nb\n", "a\rb": "a\rb", "\r\r\n": "\r\n", "": "", "a\n\r": "a\n\r",
+	} {
+		b := []byte(in)
+		got := LineEnds(b)
+		if string(got) != want {
+			t.Errorf("LineEnds(%q) = %q, want %q", in, got, want)
+		}
+		if len(got) > 0 && &got[0] != &b[0] {
+			t.Errorf("LineEnds(%q) made a new array", in)
+		}
+	}
+	e := NewLong()
+	if !e.InsertBytes(LineEnds([]byte("one\r\ntwo"))) || string(e.Bytes()) != "one\ntwo" {
+		t.Errorf("the field holds %q", e.Bytes())
+	}
+}
+
+// LineEnds reads a paste, which a remote program can put on the
+// clipboard (OSC 52). It agrees with strings.ReplaceAll, in place.
+func FuzzLineEnds(f *testing.F) {
+	for _, s := range []string{"a\r\nb", "\r\r\n\n", "\r", "\n\r", ""} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		b := []byte(s)
+		got := LineEnds(b)
+		if want := strings.ReplaceAll(s, "\r\n", "\n"); string(got) != want {
+			t.Fatalf("LineEnds(%q) = %q, want %q", s, got, want)
+		}
+		if cap(got) != cap(b) {
+			t.Fatal("LineEnds made a new array")
+		}
+	})
+}

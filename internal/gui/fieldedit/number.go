@@ -7,7 +7,7 @@ import (
 
 // A TextField's variant number (ui.md §7) takes only the characters of a
 // number, and writes its text, a string as A2UI's DynamicString value
-// is, only while the text is a number (IsNumber) or empty [§4.4 of
+// is, only while the text is a number (IsNumber) or empty [§4.1 of
 // docs/plans/base-catalog-and-themes.md: "an invalid value gets an error
 // edge and no write"]. A2UI's web renderer draws the field as HTML's
 // <input type=number>, so the grammar is HTML's [HTML §2.3.4.3, "valid

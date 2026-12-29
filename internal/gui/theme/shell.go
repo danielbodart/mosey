@@ -204,6 +204,11 @@ func shell(b tokens) {
 	// 2026-12-29].
 	b.ref("color.error", Color, "adwaita.red")
 	b.ref("control.field.error-edge", Dimension, "border.focus")
+	// A longText TextField is at least 3 lines high, as A2UI's Flutter
+	// renderer draws it (minLines: 3), and its tab stops are every 8
+	// characters, CSS's initial tab-size, which a textarea has.
+	b.num("control.field.long.lines", 3)
+	b.num("control.field.tab-size", 8)
 
 	// The title bar (§3.1 of docs/plans/gui-and-platforms.md), as
 	// Console's header bar in dark mode draws it: white text, and the

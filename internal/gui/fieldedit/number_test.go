@@ -66,7 +66,7 @@ func TestANumberFieldTakesOnlyTheCharactersOfANumber(t *testing.T) {
 // As the user types a number, each text that is a number is written, as
 // a string [A2UI TextField.value, a DynamicString]. A text that is no
 // number is not written: the path keeps the last number, and the copy's
-// Text is what the field shows (§4.4 of
+// Text is what the field shows (§4.1 of
 // docs/plans/base-catalog-and-themes.md: "an invalid value gets an error
 // edge and no write").
 func TestANumberFieldWritesOnlyANumber(t *testing.T) {

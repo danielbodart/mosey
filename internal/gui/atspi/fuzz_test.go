@@ -137,6 +137,11 @@ func fuzzTree(shape []byte, title, text, value string, focus bool) driver.Window
 			}
 		}
 		switch {
+		case c.Kind == "TextField" && b&16 != 0 && b&8 == 0 && b&1 != 0:
+			// A longText field of lines: it shows its text, so the
+			// value holds no marker.
+			v := strings.ReplaceAll(value, marker, "")
+			c.Variant, c.Value = "longText", v+"\n\t"+v
 		case c.Kind == "TextField" && b&16 != 0 && b&8 == 0:
 			// A number field, whose text may be no number: it shows
 			// its text, so the value holds no marker.
@@ -182,6 +187,8 @@ func FuzzTree(f *testing.F) {
 	f.Add([]byte{0x77, 0x0e, 0x04}, []byte{0x40, 0x03}, "title", "dialog", "secret", true)
 	// A number field whose text is no number, then one whose text is.
 	f.Add([]byte{0x30}, []byte{0x51}, "title", "count", "2.", true)
+	// A longText field of two lines.
+	f.Add([]byte{0x51}, []byte{0x30}, "title", "notes", "one", true)
 	f.Fuzz(func(t *testing.T, shape1, shape2 []byte, title, text, value string, focus bool) {
 		m := New("moseygui", "1")
 		m.SetBus(":1.5")

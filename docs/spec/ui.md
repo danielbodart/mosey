@@ -1789,7 +1789,7 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
   another character is refused whole. Its value is a string, as A2UI's
   `DynamicString` says, so the renderer writes the text, not a JSON
   number [A2UI basic catalog, `TextField.value`]. It writes the text
-  only while the text is a number or is empty [§4.4 of
+  only while the text is a number or is empty [§4.1 of
   `docs/plans/base-catalog-and-themes.md`]. A number is HTML's valid
   floating-point number, such as `-12.5`, `.5` or `1e3`, whose value is
   finite [HTML §2.3.4.3; A2UI's web renderer draws the field as
@@ -1811,9 +1811,25 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
   that went (§4.1): the user's text there drops.
 - The user types up to `MaxLongText` bytes into a `longText` field, and
   LF and TAB are text in it. A field of one line takes `MaxFieldText`
-  bytes and no control character. moseygui draws a `longText` field as
-  one line until its multi-line field comes (step 11 of §8.4 in
-  `docs/plans/base-catalog-and-themes.md`).
+  bytes and no control character. A paste into a `longText` field has
+  each CR LF made LF, as a textarea takes it [HTML §4.10.11]; a lone CR
+  is refused with the paste.
+- **A `longText` field** is a box of several lines [A2UI's guide:
+  "Render as a multi-line text area"; §4.1 of
+  `docs/plans/base-catalog-and-themes.md`]. Its text wraps at the box's
+  width, and a tab draws to the next tab stop
+  (`control.field.tab-size`, §7.2). The box is at least
+  `control.field.long.lines` lines high and grows with its text, up to
+  the room that its place gives. A text higher than that shows in the
+  room and scrolls: with the wheel, and to its end, where the user
+  types, after each edit and when the selection comes to the field. So
+  what the user types stays in view [D: Claude, 2026-12-29]. The user
+  types at the end of the text, as in a field of one line. Enter adds a
+  line; Ctrl+Enter, and every other key that the field does not take,
+  goes on to `mosey_keys`; Tab moves to the next stop (§12). It has no
+  input method's composition in v1 (plan §4.1). Its buffer is the
+  renderer's own (`secret.Entry`), not Gio's editor, so that the
+  driver's keys, the key log and the wipe take one path.
 - **The owner's update of an edited path.** A2UI says that
   `updateDataModel` replaces the value at its path, also one that the
   user edited, and the field shows the new value [A2UI]. mosey follows
@@ -1825,9 +1841,10 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
   same value and for a delete. So every owner write at a field's path
   wins. To clear a field after a wrong password, the owner writes `""`
   again. The user's text also drops when its field goes (§4.1).
-- **Enter** in a `TextField` does nothing by itself [D: Dan,
+- **Enter** in a `TextField` of one line does nothing by itself [D: Dan,
   2026-12-20]. A surface that wants Enter to submit binds Enter in
-  `mosey_keys` (§12).
+  `mosey_keys` (§12). In a `longText` field, Enter adds a line, so a
+  surface binds Ctrl+Enter there to submit (plan §4.1).
 - **Functions.** A dynamic value can call a function by name, A2UI's
   `{"@call": name, "args": {...}}`. The function set is fixed and is
   beside the catalog. Code never crosses the wire [D: Dan, 2026-12-26,
@@ -2193,7 +2210,7 @@ variant `primary` uses the button's primary tokens. The map:
 | `Button` `primary` | fill `color.primary`, text `color.on-primary`, corner `radius.button` |
 | `Button` `default` and `primary` | the space round the label `control.padding.button.x` and `.y`; under the pointer, the fill goes `state.button.hover` toward white |
 | `Button` `borderless` | a row: no fill, text `color.on-surface`, least height `size.row`, corner `radius.row`, the space round the label `control.padding.row.x` and `.y`; selected, `color.focus` at `state.selected.alpha`; under the pointer, at `state.hover.alpha` |
-| `TextField` | edge `color.outline`, corner `radius.button`, the space round the text `control.padding.field.x` and `.y`; a `number` field whose text is no number has an edge of `control.field.error-edge` in `color.error`, inside the focus ring; the eye is a square of `typography.line-height` times the text size, with the icon `visibility` while the text is hidden and `visibilityOff` while it shows, in the caption's colour |
+| `TextField` | edge `color.outline`, corner `radius.button`, the space round the text `control.padding.field.x` and `.y`; a `number` field whose text is no number has an edge of `control.field.error-edge` in `color.error`, inside the focus ring; a `longText` field is at least `control.field.long.lines` lines of the body text high, with tab stops every `control.field.tab-size` characters; the eye is a square of `typography.line-height` times the text size, with the icon `visibility` while the text is hidden and `visibilityOff` while it shows, in the caption's colour |
 | `Image` | a box of the variant: a square of `image.icon.size`, `image.avatar.size` (a circle), `image.small.size` or `image.medium.size` (`mediumFeature`); `largeFeature` the width of its place at the picture's aspect, at most `image.large.height` tall; `header` the width of its place and `image.header.height`. In a place with no bound on its width, as a horizontal `List`, the last two take the picture's width at their height. In a larger place the box stays, at the top left. `spacing.pad` round it |
 | `Icon` | a square of `icon.size`; a name from the set `icon.set`; the colour of a `Text` `body` there, so in a `Button` that button's text colour; `spacing.pad` round it |
 | `Card` | `card.shape` `filled`: a fill of `color.surface-container-high`; `outlined`: an edge of `border.edge` in `color.outline-variant` and no fill; the corner `radius.card`; the space round its child `card.padding.x` and `.y`. A fill goes over what is under the card, so a card in a card stays distinct. No shadow in v1 |
@@ -2950,7 +2967,9 @@ the `description` of `Button.action` and `List.children` in
   number (§7). Enter is not the field's: a one-line field does not
   take it, so it goes on to the surface's `mosey_keys`, and a binding
   there acts while the focus is in the field [D: Claude, 2026-12-20,
-  from "keys that act inside a widget are the widget's"]. A surface
+  from "keys that act inside a widget are the widget's"]. A `longText`
+  field takes Enter as a line end, before `mosey_keys`; Ctrl+Enter goes
+  on to them (plan §4.1). A surface
   drops the other keys. In a
   `Terminal`, they go to the session, as today. While a surface in a
   session's window has the focus, the terminal gets no keys. The
@@ -3019,7 +3038,8 @@ the `description` of `Button.action` and `List.children` in
     opened it (`view.Closed`) [WAI-ARIA APG, Dialog (Modal) pattern].
     With no `Modal` open, Escape goes on to `mosey_keys`. In a
     `TextField`, Space is a character, and Enter goes on to
-    `mosey_keys`. Tab and Shift+Tab go to the first row of the next or
+    `mosey_keys`; in a `longText` field Enter adds a line, and
+    Ctrl+Enter goes on. Tab and Shift+Tab go to the first row of the next or
     the previous part, and round again [D: Claude]. A click on a
     `TextField` selects it. A key that moves in a `List`
     and meets its end does nothing. Outside a `List`, the keys that

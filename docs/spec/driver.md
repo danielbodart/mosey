@@ -215,7 +215,8 @@ What each act does:
   scrim it reaches nothing else. In the terminal it is also a move first, as a pointer gives.
 - `scroll`: in a list, it scrolls one row for each notch. On a
   `ChoicePicker` whose options scroll, it scrolls them one option for
-  each notch. In the
+  each notch, and on a `longText` field whose text scrolls, one line
+  for each notch. In the
   terminal, it is a wheel event of STEPS notches.
 - `buttons`: sets the window buttons, as the settings portal does.
 
