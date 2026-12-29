@@ -418,3 +418,16 @@ func (t *Theme) Colour() ColourStyle {
 	return ColourStyle{Swatch: t.ColourSwatch, Radius: t.ColourRadius, Gap: t.ColourGap,
 		Edge: t.Outline, Width: t.Edge, Error: t.Error, ErrorWidth: t.FieldErrorEdge}
 }
+
+// FileStyle is the look of a FileChooser: the most height that it takes,
+// in dp, so that a long directory scrolls in its List. Its parts are a
+// Text, a List of rows, a TextField and a Button, with their own looks.
+type FileStyle struct {
+	Height float64
+}
+
+// File is the look of a FileChooser (§4.1 of
+// plans/base-catalog-and-themes.md).
+func (t *Theme) File() FileStyle {
+	return FileStyle{Height: t.FileHeight}
+}

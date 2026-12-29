@@ -806,6 +806,11 @@ func (d *decoder) readProp(vr *tlv.Reader, pd *PropDef, parent *tlv.Reader) (p P
 	case KAction:
 		p.Action, err = readAction(vr)
 	}
+	if err == nil && vr.Err() == nil {
+		if why := pathRule(pd, &p); why != "" {
+			err = malformed("%s", why)
+		}
+	}
 	if err != nil {
 		return Prop{}, false, err
 	}

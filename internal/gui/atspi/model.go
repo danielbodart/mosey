@@ -494,6 +494,7 @@ var roles = map[string]Role{
 	"Slider":        RoleSlider,
 	"ChoicePicker":  RoleListBox,
 	"ColorPicker":   RoleColorChooser,
+	"FileChooser":   RoleFileChooser,
 	"DateTimeInput": RoleDateEditor,
 	"ProgressBar":   RoleProgressBar,
 	"AudioPlayer":   RoleAudio,
@@ -564,6 +565,13 @@ func (b *builder) component(parent *node, sc scope, c driver.Component) bool {
 	case "Button":
 		st = st.With(StateFocusable)
 		n.act = &action{name: "click", desc: "Press the button", req: press}
+		// A file's row of a FileChooser is checked while it is chosen.
+		if c.Checked != nil {
+			st = st.With(StateCheckable)
+			if *c.Checked {
+				st = st.With(StateChecked)
+			}
+		}
 		// The button's label is its name: a screen reader does not read
 		// the label's texts again.
 		children = false
@@ -599,6 +607,15 @@ func (b *builder) component(parent *node, sc scope, c driver.Component) bool {
 		}
 		if c.Invalid {
 			st = st.With(StateInvalidEntry)
+		}
+	case "FileChooser":
+		// A file chooser, named by its directory, whose children are its
+		// parts: the directory's label, the list of its rows, each a
+		// button described as a directory or a file, the name entry and
+		// the confirm button. Multiple makes it multi-selectable. It is
+		// no stop itself: its list, entry and button are.
+		if c.Multiple {
+			st = st.With(StateMultiSelectable)
 		}
 	case "ProgressBar":
 		// A progress bar takes no keys and no press. Its value goes to a

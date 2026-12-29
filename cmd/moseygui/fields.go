@@ -51,6 +51,10 @@ func (d *uiWidgets) edit(seq uint64, n *uiview.Node, f func(e *secret.Entry)) bo
 		// A ColorPicker's hex field writes only a colour (colour.go).
 		return d.editHex(seq, n, f)
 	}
+	if n.File == uiview.FileName {
+		// A FileChooser's name field writes only a path (files.go).
+		return d.editName(seq, n, f)
+	}
 	st, ok := d.copyOf(seq)
 	if !ok || n.Path == nil {
 		return false
@@ -76,10 +80,14 @@ func (d *uiWidgets) edit(seq uint64, n *uiview.Node, f func(e *secret.Entry)) bo
 // which is not its value while it is no number, and that text, or a
 // value from the owner that is no number, gets the error edge (ui.md
 // §7). A ColorPicker's hex field shows its draft in the same way
-// (hexShown). Every other field shows its value.
+// (hexShown), and so does a FileChooser's name field (nameShown). Every
+// other field shows its value.
 func (d *uiWidgets) fieldShown(seq uint64, n *uiview.Node) (string, bool) {
 	if n.Part == uiview.PartHex {
 		return d.hexShown(seq, n)
+	}
+	if n.File == uiview.FileName {
+		return d.nameShown(seq, n)
 	}
 	if n.Variant != "number" {
 		return n.Value, false

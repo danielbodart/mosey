@@ -219,6 +219,8 @@ func (r *renderer) kind(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 		return r.choicePicker(gtx, seq, n)
 	case "ColorPicker":
 		return r.colorPicker(gtx, seq, n)
+	case "FileChooser":
+		return r.fileChooser(gtx, seq, n)
 	case "DateTimeInput":
 		return r.dateTime(gtx, seq, n)
 	case "List":
@@ -953,7 +955,7 @@ func (d *uiWidgets) logSurfaceButtons(bs []placedAt) {
 }
 
 // pressed sends a press of n's action to the client (ui.md §6), or logs
-// why not. A press on a Button of the local layout, seq 0, does its
+// why not; a FileChooser's row chooses (pressButton). A press on a Button of the local layout, seq 0, does its
 // local action instead (ui.md §12); only the session's window draws the
 // layout, so only its event loop gets here with seq 0. The surfaces' own
 // windows call it too, with their own widget state d: for them it uses
@@ -964,7 +966,7 @@ func (w *window) pressed(d *uiWidgets, seq uint64, n *uiview.Node) {
 		w.localAction(n.Action.Name, true)
 		return
 	}
-	w.act(d, seq, n.Action, n.ID, "press")
+	w.pressButton(d, seq, n, "press")
 }
 
 // textField draws a TextField: a box the width of its place with its

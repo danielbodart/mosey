@@ -55,6 +55,7 @@ type Role uint32
 const (
 	RoleCheckBox     Role = 7
 	RoleColorChooser Role = 9
+	RoleFileChooser  Role = 19
 	RoleComboBox     Role = 11
 	RoleDateEditor   Role = 12
 	RoleDialog       Role = 16

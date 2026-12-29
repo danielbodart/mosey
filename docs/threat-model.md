@@ -1233,6 +1233,14 @@ an obscured field (`ui.md` §5.6). Changed 2026-12-20 [D: Dan,
   surface that asked (D16). The frame shows which machine asks, which a
   terminal cannot. A remote surface never answers a local trust
   decision.
+- **A remote `FileChooser` shows the owner's files only** (B4 of
+  `docs/plans/base-catalog-and-themes.md`, D16). The owner sends the
+  entries of each directory; moseygui reads, lists and opens no local
+  file for it. A path is the owner's text, bounded and held to have no
+  control character, that the renderer only compares, splits and
+  joins. A test holds the component's code to imports with no file
+  API (`ui.md` §7). The choice goes only to the owner, as any input
+  does.
 - **The value is in the data model.** A2UI's obscured `TextField`
   writes the value to the renderer's copy of the data model, and a
   press sends it in the action's context, and with `sendDataModel` in

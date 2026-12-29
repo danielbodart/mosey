@@ -15,7 +15,8 @@
 # sway sets (G14), Ctrl+Shift+N (terminal.md §7.1), and last the window's
 # stack through a jump host, with Ctrl+Shift+N through it (jump.md §14.3,
 # §14.4, §7.6), and a test owner's surface in combined and in separate mode
-# (docs/spec/ui.md §11, §12, §16), and the hosts list of moseygui -list
+# (docs/spec/ui.md §11, §12, §16) with a FileChooser that the script
+# fills as its owner, and the hosts list of moseygui -list
 # (ui.md §7.1), the copy question (§7.4), and the passphrase question
 # (§7.5), with the align of these own surfaces (B32), and MoseyForwardUI
 # refuse and allow (§3.4). It saves the screenshots as OUT/moseygui.png,
@@ -29,7 +30,8 @@
 # OUT/moseygui-sessions-attach.png, OUT/moseygui-consent.png,
 # OUT/moseygui-consent-yes.png, OUT/moseygui-consent-list.png,
 # OUT/moseygui-passphrase.png, OUT/moseygui-ui-allow.png,
-# OUT/moseygui-separate.png, and for the cursor's shapes
+# OUT/moseygui-separate.png, OUT/moseygui-files-open.png,
+# OUT/moseygui-files-save.png, and for the cursor's shapes
 # OUT/moseygui-cursor-underline.png, OUT/moseygui-cursor-bar.png and
 # OUT/moseygui-cursor-block.png.
 #
@@ -1920,6 +1922,100 @@ esac
 drv key Tab >/dev/null || fail "the driver did not press Tab"
 waitfor "Tab out of the hex field" grep -q "surface select id=$rid source=colour row=8 item=0 edit=left$" "$log"
 nochars
+# A FileChooser (step 15 of docs/plans/base-catalog-and-themes.md, B4):
+# the owner fills the list of each directory. The script is the owner:
+# it answers each navigate with the entries of the new directory. The
+# driver opens a directory and goes up, chooses a file, chooses two
+# files with multiple, and saves a new name. Each choice is in the
+# owner's action line from the confirm Button.
+fdir() { # fdir DIR: the members of the chooser in the directory DIR.
+  case $1 in
+  /srv/) printf '%s' '"directory":"/srv/","entries":[{"label":"..","value":"/"},{"label":"docs","value":"/srv/docs/"},{"label":"a.txt","value":"/srv/a.txt"}]' ;;
+  /srv/docs/) printf '%s' '"directory":"/srv/docs/","entries":[{"label":"..","value":"/srv/"},{"label":"b.txt","value":"/srv/docs/b.txt"},{"label":"c.txt","value":"/srv/docs/c.txt"}]' ;;
+  esac
+}
+# fshow DIR MODE MULTIPLE: the owner's chooser in DIR, as a component.
+fshow() { printf '%s' '{"id":"fc","component":"FileChooser",'"$(fdir "$1")"',"value":{"@path":"/chosen"},"mode":"'"$2"'","multiple":'"$3"',"action":{"event":{"name":"chosen","context":{"files":{"@path":"/chosen"}}}}}'; }
+# The rows and the secret surfaces go first, so that the chooser has
+# the place alone: each surface gets an equal share of it (ui.md §11).
+printf '%s\n' '{"version":"1.0","deleteSurface":{"surfaceId":"rows"}}' '{"version":"1.0","deleteSurface":{"surfaceId":"secret"}}' >&4
+waitfor "the rows surface gone" grep -q "surface gone id=$rid$" "$log"
+waitfor "the secret surface gone" grep -q "surface gone id=$sid$" "$log"
+fmode=open fmulti=false
+fupdate() { printf '%s\n' '{"version":"1.0","updateComponents":{"surfaceId":"files","components":['"$(fshow "$1" "$fmode" "$fmulti")"']}}' >&4; }
+printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"files","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Column","children":["fc"]},'"$(fshow /srv/ open false)"'],"dataModel":{"chosen":[]},"metadata":{"extensions":{"mosey_group":"tasks","mosey_label":"files-'"$n"'"}}}}' >&4
+fnew() { [ -n "$(surfaceid)" ] && [ "$(surfaceid)" != "$rid" ]; }
+waitfor "the files surface" fnew
+fid=$(surfaceid)
+ftree="$out/moseygui-files-tree.json"
+# fnode TEXT: the node key of the chooser's Button with TEXT.
+fnode() { drv tree >"$ftree" && jq -r --arg t "$1" '[.. | objects | select(.kind? == "Button" and .id? == "fc" and .text? == $t)][0].node // empty' "$ftree"; }
+fin() { drv tree >"$ftree" && jq -e --arg d "$1" '[.. | objects | select(.kind? == "FileChooser" and .text? == $d)] | length == 1' "$ftree" >/dev/null; }
+fpress() {
+  local k
+  k=$(fnode "$1")
+  [ -n "$k" ] || fail "the chooser has no row or Button $1: $(jq -c '[.. | objects | select(.id? == "fc") | {kind, text}]' "$ftree")"
+  drv press -surface "$fid" -node "$k" >"$ftree.press" || fail "the driver did not press $1: $(cat "$ftree.press")"
+}
+fcount() { grep -cF "$1" "$owner.out" || true; }
+# fnav TEXT PATH: press the directory row TEXT, wait for the owner's
+# navigate with PATH, and answer it with the new directory.
+fnav() {
+  local before
+  before=$(fcount '"name":"navigate"')
+  fpress "$1"
+  navigated() { [ "$(fcount '"name":"navigate"')" -gt "$before" ]; }
+  waitfor "navigate to $2" navigated
+  grep -F '"name":"navigate"' "$owner.out" | tail -1 | grep -qF '"sourceComponentId":"fc"' ||
+    fail "the navigate line is: $(grep -F '"name":"navigate"' "$owner.out" | tail -1)"
+  grep -F '"name":"navigate"' "$owner.out" | tail -1 | grep -qF "\"context\":{\"path\":\"$2\"}" ||
+    fail "the navigate line is: $(grep -F '"name":"navigate"' "$owner.out" | tail -1)"
+  fupdate "$2"
+  waitfor "the chooser in $2" fin "$2"
+}
+# fconfirm LABEL WANT: press the confirm Button and check its files.
+fconfirm() {
+  local before
+  before=$(fcount '"name":"chosen"')
+  fpress "$1"
+  confirmed() { [ "$(fcount '"name":"chosen"')" -gt "$before" ]; }
+  waitfor "the chooser's action" confirmed
+  grep -F '"name":"chosen"' "$owner.out" | tail -1 | grep -qF "\"files\":$2" ||
+    fail "the chooser's action line is: $(grep -F '"name":"chosen"' "$owner.out" | tail -1), want files $2"
+}
+fwrote() { [ "$(grep -c "surface file id=$fid source=fc paths=$1$" "$log")" -ge "$2" ]; }
+waitfor "the chooser in /srv/" fin /srv/
+fnav docs /srv/docs/
+fnav .. /srv/
+fpress a.txt
+waitfor "the chosen file" fwrote 1 1
+fconfirm Open '["/srv/a.txt"]'
+drv screenshot "$out/moseygui-files-open.png" >/dev/null || fail "the driver gave no screenshot"
+# Two files with multiple: a.txt stays chosen, and b.txt in docs joins it.
+fmulti=true
+fupdate /srv/
+fmultiple() { drv tree | jq -e '[.. | objects | select(.kind? == "FileChooser" and .multiple? == true)] | length == 1' >/dev/null; }
+waitfor "the multiple chooser" fmultiple
+fnav docs /srv/docs/
+fpress b.txt
+waitfor "the two chosen files" fwrote 2 1
+fconfirm Open '["/srv/a.txt","/srv/docs/b.txt"]'
+# Save a new name in docs: the field writes the directory and the name.
+fmode=save fmulti=false
+fupdate /srv/docs/
+saving() { [ -n "$(fnode Save)" ]; }
+waitfor "the save chooser" saving
+k=$(jq -r '[.. | objects | select(.kind? == "TextField" and .id? == "fc")][0].node // empty' "$ftree")
+[ -n "$k" ] || fail "the save chooser has no name field"
+drv focus -surface "$fid" -node "$k" >/dev/null || fail "the driver did not focus the name field"
+# The value holds b.txt's path from the last choice: the field shows b.txt.
+drv key Ctrl+A Backspace >/dev/null || fail "the driver did not clear the name"
+drv type "new-$n.txt" >/dev/null || fail "the driver did not type the name"
+fsaved() { grep -q "surface file id=$fid source=fc paths=1$" "$log" && drv tree | jq -e --arg v "new-$n.txt" '[.. | objects | select(.kind? == "TextField" and .id? == "fc" and .value? == $v)] | length == 1' >/dev/null; }
+waitfor "the typed name" fsaved
+drv screenshot "$out/moseygui-files-save.png" >/dev/null || fail "the driver gave no screenshot"
+fconfirm Save "[\"/srv/docs/new-$n.txt\"]"
+nochars
 drv focus >/dev/null || fail "the driver did not focus the terminal"
 exec 4>&-
 waitfor "the owner's end" test -f "$owner.done"
@@ -2645,4 +2741,4 @@ rm -f "$XDG_CONFIG_HOME/mosey/theme.json"
 waitfor "the built-in theme after the file went" grep -q 'theme primary=#5fe3b8$' "$log"
 finish
 
-echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, focus reports, OSC 52, bell, title bar, window buttons, program status, the urgency hint, cursor blink, cursor shapes, new window, hand-up, the typed bar of path A and B, new window through a jump host, -J, surfaces in combined and separate mode, the hosts list of -list, the copy question, the passphrase question, the align of own surfaces, fields in a List's rows, MoseyForwardUI refuse and allow, the layout and theme files' watch); screenshots in $out"
+echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, focus reports, OSC 52, bell, title bar, window buttons, program status, the urgency hint, cursor blink, cursor shapes, new window, hand-up, the typed bar of path A and B, new window through a jump host, -J, surfaces in combined and separate mode, the hosts list of -list, the copy question, the passphrase question, the align of own surfaces, fields in a List's rows, a FileChooser, MoseyForwardUI refuse and allow, the layout and theme files' watch); screenshots in $out"

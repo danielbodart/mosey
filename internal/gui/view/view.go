@@ -49,7 +49,7 @@ type Node struct {
 	Value string
 	// Path is where an input writes what the user enters: a TextField's
 	// text, a CheckBox's state, a Slider's number, a DateTimeInput's
-	// date and time or a ColorPicker's colour. It is the absolute pointer that its
+	// date and time, a ColorPicker's colour or a FileChooser's paths. It is the absolute pointer that its
 	// value binds, or nil when the value is a literal, a call or binds the
 	// whole data model, which the user cannot edit.
 	Path a2ui.Pointer
@@ -85,6 +85,16 @@ type Node struct {
 	Part   ColourPart
 	Picker uint64
 	Colour oklch.OKLCH
+	// File is, for a node that is a part of a FileChooser, which part it
+	// is, and its Picker is the chooser's Key (files.go). A FileChooser's
+	// Directory is its directory, resolved; its Variant is its mode;
+	// Multiple is its multiple, in mode open only; its Options are its
+	// entries, with those that its value holds chosen; and its Children
+	// are its parts. A row of its List has its entry's path as its Value,
+	// the chooser's Path, and a chosen file's row is Checked.
+	File      FilePart
+	Directory string
+	Multiple  bool
 	// Titles are a Tabs's tab titles, resolved, one for each of its
 	// Children, in the surface's order [A2UI Tabs].
 	Titles []string
@@ -115,7 +125,8 @@ type Node struct {
 	// Button's one label, a Card's one child, the child of each tab of a
 	// Tabs, a Modal's trigger and then its content (Build leaves the
 	// content out when it gives no node, and both when the trigger gives
-	// none), and a ColorPicker's parts, fewer when MaxNodes cut them.
+	// none), and a ColorPicker's or a FileChooser's parts, fewer when
+	// MaxNodes cut them.
 	Children []*Node
 	// Action is a Button's press, resolved against the data model that
 	// this tree was built from: the data that the user sees (ui.md §6).
@@ -238,6 +249,8 @@ func (b *builder) node(id string, scope a2ui.Pointer, parent uint64) *Node {
 		n.Value = b.text(c, "value", scope)
 		n.Path = b.path(c, scope)
 		n.Children = b.parts(colourParts(n))
+	case "FileChooser":
+		b.fileChooser(n, c, scope)
 	case "ProgressBar":
 		n.Variant = b.enum(c, "variant")
 		v, _ := b.number(c, "value", scope)

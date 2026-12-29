@@ -235,6 +235,12 @@ func shell(b tokens) {
 	b.ref("radius.swatch", Dimension, "radius.button")
 	b.ref("control.colour.gap", Dimension, "spacing.2")
 
+	// A FileChooser is at most 360 px high, so that a directory of many
+	// entries scrolls in its List (B33) and its button stays in view
+	// [D: Claude, 2026-12-29: about five rows of the List show, with the
+	// path above and the button below].
+	b.px("control.file.height", 360)
+
 	// A ProgressBar is a track of 4 px with round ends, the fill in the
 	// primary colour on the secondary container, as Material 3's linear
 	// progress indicator (a 4 dp track; the active indicator primary,

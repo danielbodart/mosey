@@ -93,7 +93,7 @@ func FuzzCall(f *testing.F) {
 // every other string, so the model must never give it.
 const marker = "☃"
 
-var fuzzKinds = []string{"Column", "Row", "Text", "Button", "TextField", "List", "Eye", "CheckBox", "Tabs", "Modal", "DateTimeInput", "ProgressBar", "ColorPicker", "Unknown"}
+var fuzzKinds = []string{"Column", "Row", "Text", "Button", "TextField", "List", "Eye", "CheckBox", "Tabs", "Modal", "DateTimeInput", "ProgressBar", "ColorPicker", "FileChooser", "Unknown"}
 
 // fuzzTree is a window whose surface's tree is made from shape: each
 // byte adds a component of some kind, in the last one or beside it, with
@@ -147,6 +147,18 @@ func fuzzTree(shape []byte, title, text, value string, focus bool) driver.Window
 			// A colour, or a value that is none, with the error edge;
 			// its parts come as the next bytes' components inside it.
 			c.Value, c.Invalid = value, b&16 != 0
+		}
+		if c.Kind == "FileChooser" {
+			// A chooser of one or many files, with entries; its parts
+			// come as the next bytes' components inside it.
+			c.Multiple = b&16 != 0
+			c.Choices = []driver.Choice{{Label: text, Value: value, Chosen: b&32 != 0}}
+		}
+		if c.Kind == "Button" && b&64 != 0 {
+			// A file's row of a FileChooser, chosen or not.
+			on := b&32 != 0
+			c.Checked = &on
+			c.Accessibility = &driver.Accessibility{Label: text, Description: "file"}
 		}
 		if c.Kind == "DateTimeInput" {
 			// A field with or without its grid, whose days may have
@@ -229,6 +241,9 @@ func FuzzTree(f *testing.F) {
 	// A ColorPicker with a TextField, then one whose value
 	// is no colour.
 	f.Add([]byte{12, 4}, []byte{26}, "title", "Accent", "#5fe3b8", true)
+	// A FileChooser with a List of a chosen file's row, then one of many
+	// files.
+	f.Add([]byte{14, 5, 99}, []byte{30}, "title", "/home/dan/", "/home/dan/a.txt", true)
 	f.Fuzz(func(t *testing.T, shape1, shape2 []byte, title, text, value string, focus bool) {
 		m := New("moseygui", "1")
 		m.SetBus(":1.5")

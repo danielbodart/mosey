@@ -122,7 +122,7 @@ func (w *window) takeStep(d *uiWidgets, seq uint64, st uiview.Step, parts []uivi
 		case "CheckBox":
 			d.toggle(seq, st.Press)
 		default:
-			w.act(d, seq, st.Press.Action, st.Press.ID, "key")
+			w.pressButton(d, seq, st.Press, "key")
 		}
 	}
 	// A press in a Modal's trigger opens it after the press's own

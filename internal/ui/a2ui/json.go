@@ -632,6 +632,11 @@ func (r *reader) prop(pd *PropDef, where string, v Value) Prop {
 	case KAction:
 		p.Action = r.action(v)
 	}
+	if r.err == nil {
+		if why := pathRule(pd, &p); why != "" {
+			r.fail("%s is %s", where, why)
+		}
+	}
 	return p
 }
 

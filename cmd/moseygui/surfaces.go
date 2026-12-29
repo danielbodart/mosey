@@ -140,6 +140,9 @@ type uiWidgets struct {
 	// state: they go to no one.
 	colours   map[nodeKey]oklch.OKLCH
 	hexDrafts map[nodeKey]*hexDraft
+	// nameDrafts is the text of each FileChooser's name field while the
+	// user types it (files.go): the renderer's own, as a hex draft is.
+	nameDrafts map[nodeKey]*hexDraft
 	// choiceScrolls is the scroll of each ChoicePicker's options
 	// (controls.go).
 	choiceScrolls map[nodeKey]*choiceScroll
@@ -231,6 +234,7 @@ func newUIWidgets(zone *time.Location) uiWidgets {
 		filters:       map[nodeKey]string{},
 		colours:       map[nodeKey]oklch.OKLCH{},
 		hexDrafts:     map[nodeKey]*hexDraft{},
+		nameDrafts:    map[nodeKey]*hexDraft{},
 		choiceClicks:  map[choiceKey]*widget.Clickable{},
 		choiceScrolls: map[nodeKey]*choiceScroll{},
 		longScrolls:   map[nodeKey]*longScroll{},
@@ -405,6 +409,7 @@ func (d *uiWidgets) endFrame(gtx layout.Context, placed []placedAt, window strin
 	dropUnused(d.filters, d.used)
 	dropUnused(d.colours, d.used)
 	d.dropHexDrafts()
+	d.dropNameDrafts()
 	dropUnused(d.choiceScrolls, d.used)
 	dropUnused(d.longScrolls, d.used)
 	dropUnused(d.carets, d.used)
