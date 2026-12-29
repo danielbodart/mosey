@@ -91,6 +91,14 @@ type Renderer struct {
 	// Leave must pop.
 	kittyPushed bool
 
+	// wrapped is the rows that the local terminal has as soft-wrapped,
+	// because a join wrote across their ends (join). EL makes a row end
+	// hard again, so the clear of a full redraw resets them all.
+	wrapped []bool
+	// changed is the cells of a frame that differ from the last, row by
+	// row, kept between frames so that a frame does not allocate them.
+	changed []bool
+
 	// alt is whether the local terminal is on its alternate screen, which
 	// it is exactly while the remote program is on its own
 	// (docs/spec/screen.md §8.5).
@@ -342,6 +350,9 @@ func (r *Renderer) size(g *screen.Grid) (cols, rows int) {
 
 // cells draws every cell that differs from the last frame, or all of them
 // after an invalidation or a change of size (docs/spec/screen.md §8.3).
+// A soft-wrapped row runs on into the next row (join), so that the local
+// terminal keeps the line whole for its own copy and reflow
+// [D: Dan, 2026-12-29].
 func (r *Renderer) cells(g *screen.Grid) {
 	full := r.last == nil
 	if !full {
@@ -349,61 +360,173 @@ func (r *Renderer) cells(g *screen.Grid) {
 		gc, gr := g.Size()
 		full = lc != gc || lr != gr
 	}
+	cols, rows := r.size(g)
 	if full {
 		// Clear in the default style, so every local cell outside g is a
 		// default blank, drawn once. Row by row with EL, never ED 2: on
 		// the primary screen some terminals keep what ED 2 erases in their
 		// history, which would put a stale copy of the screen there on
-		// every redraw (§8.3).
+		// every redraw (§8.3). EL also ends each row hard, as VTE does.
 		r.linkTo("")
 		r.setPen("0")
-		rows := r.rows
-		if rows == 0 {
-			_, rows = g.Size()
+		clearRows := r.rows
+		if clearRows == 0 {
+			_, clearRows = g.Size()
 		}
-		for y := range rows {
+		for y := range clearRows {
 			r.cup(0, y)
 			r.csi("K")
 		}
+		r.wrapped = make([]bool, rows)
 	}
-	cols, rows := r.size(g)
-	changed := make([]bool, cols)
+	if len(r.wrapped) < rows {
+		r.wrapped = append(r.wrapped, make([]bool, rows-len(r.wrapped))...)
+	}
+	if n := cols * rows; cap(r.changed) < n {
+		r.changed = make([]bool, n)
+	}
+	changed := r.changed[:cols*rows]
+	clear(changed)
+	at := func(y int) []bool { return changed[y*cols : (y+1)*cols] }
 	for y := range rows {
-		row := g.Row(y)
-		var old []screen.Cell
+		row, c := g.Row(y), at(y)
 		if !full {
-			old = r.last.Row(y)
+			old := r.last.Row(y)
 			if len(old) > 0 && len(row) > 0 && &old[0] == &row[0] {
 				continue
 			}
-		}
-		any := false
-		for x := range cols {
-			if full {
-				// The clear left a default blank everywhere.
-				changed[x] = row[x] != defaultBlank
-			} else {
-				changed[x] = row[x] != old[x]
+			for x := range cols {
+				c[x] = row[x] != old[x]
 			}
-			any = any || changed[x]
-		}
-		if !any {
-			continue
+		} else {
+			for x := range cols {
+				// The clear left a default blank everywhere.
+				c[x] = row[x] != defaultBlank
+			}
 		}
 		// A changed continuation is drawn by its wide character.
 		for x := range cols {
-			if changed[x] && row[x].Width == 0 && x > 0 {
-				changed[x-1] = true
+			if c[x] && row[x].Width == 0 && x > 0 {
+				c[x-1] = true
 			}
 		}
-		r.row(y, row[:cols], changed)
 	}
+	// The ends of rows: a join where the line runs on and the terminal
+	// does not have it, or a cell of it changed; an EL where the terminal
+	// has a wrap that the grid no longer has.
+	var joins, unwraps []int
+	gc, _ := g.Size()
+	canJoin := r.cols == gc && r.rows > 0
+	for y := range rows {
+		if canJoin && y+1 < rows && joinable(g.Wrap(y), g.Row(y)[:cols]) {
+			c, next := at(y), at(y+1)
+			w := firstWidth(g.Row(y + 1)[:cols])
+			if !r.wrapped[y] || c[cols-1] || slices.Contains(next[:w], true) {
+				joins = append(joins, y)
+				// The join draws these cells.
+				c[cols-1] = false
+				clear(next[:w])
+			}
+			continue
+		}
+		if r.wrapped[y] {
+			unwraps = append(unwraps, y)
+			c, row := at(y), g.Row(y)
+			c[cols-1] = true
+			if cols > 1 && row[cols-1].Width == 0 {
+				c[cols-2] = true
+			}
+		}
+	}
+	for y := range rows {
+		row := g.Row(y)[:cols]
+		if len(unwraps) > 0 && unwraps[0] == y {
+			unwraps = unwraps[1:]
+			// EL from the row's last character ends the row hard
+			// (VTE, xterm); the row below draws that character again.
+			x := cols - 1
+			if x > 0 && row[x].Width == 0 {
+				x--
+			}
+			r.cup(x, y)
+			r.linkTo("")
+			r.setPen("0")
+			r.csi("K")
+			r.wrapped[y] = false
+		}
+		if c := at(y); slices.Contains(c, true) && r.row(y, row, c) && r.wrapped[y] {
+			// The erase may have ended the row hard: join it again.
+			r.wrapped[y] = false
+			if !slices.Contains(joins, y) {
+				joins = append(joins, y)
+			}
+		}
+	}
+	slices.Sort(joins)
+	for _, y := range joins {
+		r.join(y, g.Row(y)[cols-1], g.Row(y + 1)[:cols])
+		r.wrapped[y] = true
+	}
+}
+
+// joinable says whether a row that ends as w, with these cells, can run
+// on into the next row on the local terminal. It must be soft-wrapped,
+// and not padded: the next row's first character is wide, and a terminal
+// that measured it narrow would put it in this row's last column. Its
+// last character must be one ASCII byte or a blank, which every terminal
+// draws one cell wide, so that the terminal's pending wrap comes exactly
+// after it [D: Claude].
+func joinable(w screen.Wrap, row []screen.Cell) bool {
+	if w != screen.WrapSoft || len(row) == 0 {
+		return false
+	}
+	c := row[len(row)-1]
+	return c.Width == 1 && (c.Text == "" || len(c.Text) == 1 && c.Text[0] > 0x20 && c.Text[0] < 0x7f)
+}
+
+// firstWidth is the cells of a row's first character: 2 for a wide
+// character that fits, else 1.
+func firstWidth(row []screen.Cell) int {
+	if len(row) > 1 && row[0].Width == 2 {
+		return 2
+	}
+	return 1
+}
+
+// join writes the last cell of row y and then the first character of the
+// next row, with autowrap on between them, as the remote program wrote
+// them (docs/spec/screen.md §8.3). The local terminal wraps there itself,
+// so it records the row as soft-wrapped, and a copy from it, or its
+// reflow, keeps the line whole, as it does for a local program. The
+// caller has checked that the local terminal is as wide as the grid, and
+// that row y is not the last row: a wrap from the last row would scroll.
+// The cursor is then after that character, so the next run is placed
+// afresh.
+func (r *Renderer) join(y int, last screen.Cell, next []screen.Cell) {
+	r.cup(len(next)-1, y)
+	r.csi("?7h")
+	r.linkTo(last.Style.Link)
+	r.setPen(r.sgr(last.Style))
+	r.text(last)
+	c := next[0]
+	r.linkTo(c.Style.Link)
+	r.setPen(r.sgr(c.Style))
+	if c.Width == 0 || c.Width == 2 && len(next) < 2 {
+		// A stray continuation, or a wide character with no room, is a
+		// blank, as row draws it.
+		r.buf = append(r.buf, ' ')
+	} else {
+		r.text(c)
+	}
+	r.csi("?7l")
 }
 
 var defaultBlank = screen.Cell{Width: 1}
 
 // row draws the changed cells of one row, each run starting with a CUP.
-func (r *Renderer) row(y int, row []screen.Cell, changed []bool) {
+// It says whether it erased with EL or ECH, which ends the row hard on
+// some terminals (tuios.dev/vt for both, VTE for EL).
+func (r *Renderer) row(y int, row []screen.Cell, changed []bool) (erased bool) {
 	placed := false
 	for x := 0; x < len(row); x++ {
 		if !changed[x] {
@@ -443,6 +566,7 @@ func (r *Renderer) row(y int, row []screen.Cell, changed []bool) {
 				}
 				// ECH and EL do not move the cursor.
 				placed = false
+				erased = true
 				x += n - 1
 				continue
 			}
@@ -469,6 +593,7 @@ func (r *Renderer) row(y int, row []screen.Cell, changed []bool) {
 			placed = false
 		}
 	}
+	return erased
 }
 
 func (r *Renderer) blankAt(x, y int, st screen.Style, placed *bool) {
@@ -900,26 +1025,71 @@ func (r *Renderer) history(g *screen.Grid) {
 	if missed == 0 && len(lines) == 0 {
 		return
 	}
-	var items []func(y int)
-	if missed > 0 {
-		items = append(items, func(int) { r.marker(missed) })
+	// An item is a row to print: the marker (nil cells) or a piece of a
+	// line. joins says that the line runs on into the next item.
+	type item struct {
+		cells  []screen.Cell
+		marker bool
+		joins  bool
 	}
-	for _, l := range lines {
-		for _, piece := range wrap(l, r.cols) {
-			items = append(items, func(y int) { r.historyLine(y, piece) })
+	var items []item
+	if missed > 0 {
+		items = append(items, item{marker: true})
+	}
+	for _, l := range r.logicalLines(lines, h.SinceWraps(h.Next-uint64(len(lines)))) {
+		pieces := wrap(l, r.cols)
+		for i, piece := range pieces {
+			// A piece runs on into the next as a row does (join): only
+			// when it fills the local row and ends in one ASCII byte or
+			// a blank.
+			joins := i+1 < len(pieces) && r.rows > 0 && len(piece) == r.cols && joinable(screen.WrapSoft, piece)
+			items = append(items, item{cells: piece, joins: joins})
 		}
 	}
 	// Each chunk is written on the top rows, then scrolled off the top of
-	// the screen into the terminal's history by LFs on its last row.
+	// the screen into the terminal's history by LFs on its last row. A
+	// line runs on only inside a chunk: the last row of a chunk does not
+	// wrap, as the screen's last row does not.
 	for len(items) > 0 {
 		chunk := items[:min(len(items), rows)]
 		items = items[len(chunk):]
-		for y, draw := range chunk {
+		var joins []int
+		for y, it := range chunk {
 			r.cup(0, y)
 			r.linkTo("")
 			r.setPen("0")
 			r.csi("K")
-			draw(y)
+			if it.marker {
+				r.marker(missed)
+				continue
+			}
+			changed := make([]bool, len(it.cells))
+			for x := range it.cells {
+				changed[x] = it.cells[x] != defaultBlank
+			}
+			for x := range it.cells {
+				if changed[x] && it.cells[x].Width == 0 && x > 0 {
+					changed[x-1] = true
+				}
+			}
+			// The join draws the last cell, and the first character
+			// of the row after.
+			if it.joins && y+1 < len(chunk) {
+				changed[len(changed)-1] = false
+				joins = append(joins, y)
+			}
+			if y > 0 && chunk[y-1].joins && len(it.cells) > 0 {
+				clear(changed[:firstWidth(it.cells)])
+			}
+			r.row(y, it.cells, changed)
+		}
+		for _, y := range joins {
+			next := chunk[y+1].cells
+			if len(next) == 0 {
+				next = []screen.Cell{defaultBlank}
+			}
+			last := chunk[y].cells
+			r.join(y, last[len(last)-1], padTo(next, r.cols))
 		}
 		r.linkTo("")
 		r.setPen("0")
@@ -958,19 +1128,54 @@ func wrap(l []screen.Cell, cols int) [][]screen.Cell {
 	return append(out, l)
 }
 
-// historyLine draws one row of a history line on row y, by the same rules
-// as a screen row (§8.3).
-func (r *Renderer) historyLine(y int, l []screen.Cell) {
-	changed := make([]bool, len(l))
-	for x := range l {
-		changed[x] = l[x] != defaultBlank
+// logicalLines is the history lines with each soft-wrapped line joined
+// to the next, as the remote program wrote them, so that wrap cuts them
+// again at the local width and the local terminal keeps each line whole
+// [D: Dan, 2026-12-29]. A padded line loses its padding, as the screen
+// reader's text does. ws is how each line ends. Without a known local
+// size each line stays as it is: with autowrap off the terminal would cut
+// a joined line at its edge.
+func (r *Renderer) logicalLines(lines [][]screen.Cell, ws []screen.Wrap) [][]screen.Cell {
+	if r.cols <= 0 || r.rows <= 0 {
+		return lines
 	}
-	for x := range l {
-		if changed[x] && l[x].Width == 0 && x > 0 {
-			changed[x-1] = true
+	var out [][]screen.Cell
+	var cur []screen.Cell
+	open := false
+	for i, l := range lines {
+		w := screen.Wrap(0)
+		if i < len(ws) {
+			w = ws[i]
 		}
+		if w&screen.WrapSoft == 0 {
+			if open {
+				out = append(out, append(cur, l...))
+				cur, open = nil, false
+			} else {
+				out = append(out, l)
+			}
+			continue
+		}
+		if n := len(l); w&screen.WrapPadded != 0 && n > 0 && l[n-1].Width == 1 && l[n-1].Text == "" {
+			l = l[:n-1]
+		}
+		// A new slice: the history's own lines are shared with the grid.
+		cur = append(cur[:len(cur):len(cur)], l...)
+		open = true
 	}
-	r.row(y, l, changed)
+	if open {
+		out = append(out, cur)
+	}
+	return out
+}
+
+// padTo is row with default blanks up to n cells, for a join that reads
+// the next row's first character.
+func padTo(row []screen.Cell, n int) []screen.Cell {
+	for len(row) < n {
+		row = append(row[:len(row):len(row)], defaultBlank)
+	}
+	return row
 }
 
 // marker is the line that says how many lines were never received: the
