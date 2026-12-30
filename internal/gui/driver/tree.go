@@ -231,6 +231,10 @@ type Component struct {
 	// error (Checks).
 	Value   string `json:"value,omitempty"`
 	Invalid bool   `json:"invalid,omitempty"`
+	// Placeholder is a TextField's placeholder: the text that its empty
+	// field shows, or "" for none (B36). With one, its label shows above
+	// the field.
+	Placeholder string `json:"placeholder,omitempty"`
 	// Checks are the failed checks of the component's @checks, in the
 	// surface's order (ui.md §7, "A check"): what each says, as an
 	// input shows it under itself, and its severity.
@@ -315,8 +319,10 @@ type Picture struct {
 }
 
 // Accessibility is A2UI's accessibility attributes of a component, for
-// a screen reader. Catalog v1 has none from the owner yet, so moseygui
-// fills Label from what the component shows.
+// a screen reader [A2UI common_types.json, AccessibilityAttributes].
+// moseygui fills Label from what the component shows, and the owner's
+// @accessibility replaces it: a label or a description that the owner
+// gives, and its live and hidden (B36).
 type Accessibility struct {
 	Label       string `json:"label,omitempty"`
 	Description string `json:"description,omitempty"`

@@ -237,9 +237,43 @@ func wireProp(b []byte, pd *PropDef, p Prop) []byte {
 		}
 	case KAction:
 		v = wireAction(v, p.Action)
+	case KAccess:
+		v = wireAccess(v, p.Access)
 	}
 	b = tlv.AppendUvarint(b, uint64(p.Index))
 	return tlv.AppendBytes(b, v)
+}
+
+// The members of @accessibility on the wire (KAccess, ui.md §4.2): each
+// is an index, then its value with its length in front, as a prop is, so
+// that a reader skips a member of a later release.
+const (
+	accessLabel       = 1
+	accessDescription = 2
+	accessLive        = 3
+	accessHidden      = 4
+)
+
+// wireAccess appends @accessibility (ui.md §4.2): the members that it
+// has, in index order, each an index and its value in a record. label
+// and description are a string's dynamic value, live its place in
+// AccessLive, and hidden a boolean's dynamic value.
+func wireAccess(b []byte, a *Access) []byte {
+	var v []byte
+	dyn := func(i uint64, d *Dyn) {
+		if d != nil {
+			b = tlv.AppendUvarint(b, i)
+			b = tlv.AppendBytes(b, wireDyn(v[:0], *d))
+		}
+	}
+	dyn(accessLabel, a.Label)
+	dyn(accessDescription, a.Description)
+	if a.Live != "" {
+		b = tlv.AppendUvarint(b, accessLive)
+		b = tlv.AppendBytes(b, tlv.AppendUvarint(v[:0], uint64(slices.Index(AccessLive, a.Live))))
+	}
+	dyn(accessHidden, a.Hidden)
+	return b
 }
 
 // wirePairs appends a list of pairs (ui.md §4.2): a count, then a record
@@ -301,6 +335,12 @@ func wireAction(b []byte, a Action) []byte {
 	for _, e := range a.Context {
 		b = tlv.AppendStr(b, e.Key)
 		b = wireDyn(b, e.Value)
+	}
+	// The userMessage, only when the event has one: the byte 1, then a
+	// string's dynamic value. An event without one ends after its
+	// context, as one from before B36 did.
+	if a.UserMessage != nil {
+		b = wireDyn(append(b, 1), *a.UserMessage)
 	}
 	return b
 }
@@ -820,6 +860,8 @@ func (d *decoder) readProp(vr *tlv.Reader, pd *PropDef, parent *tlv.Reader) (p P
 		p.Children, err = readChildren(vr)
 	case KAction:
 		p.Action, err = readAction(vr)
+	case KAccess:
+		p.Access, err = d.readAccess(vr)
 	}
 	if err == nil && vr.Err() == nil {
 		if why := pathRule(pd, &p); why != "" {
@@ -834,6 +876,62 @@ func (d *decoder) readProp(vr *tlv.Reader, pd *PropDef, parent *tlv.Reader) (p P
 		return Prop{}, false, err
 	}
 	return p, true, nil
+}
+
+// readAccess reads @accessibility (wireAccess), with the rules that the
+// JSON checks hold it to (reader.access). A member of a later release, or
+// a live that this build does not know, is skipped (versioning.md §8.2
+// rule 5): each only describes the component to a screen reader.
+func (d *decoder) readAccess(vr *tlv.Reader) (*Access, error) {
+	a := &Access{}
+	var last uint64
+	for vr.Len() > 0 {
+		idx := vr.Uvarint(math.MaxUint64)
+		mr := vr.Record()
+		if err := vr.Err(); err != nil {
+			return nil, err
+		}
+		if idx <= last {
+			return nil, malformed("the accessibility member %d is not after %d", idx, last)
+		}
+		last = idx
+		var err error
+		switch idx {
+		case accessLabel, accessDescription:
+			var x Dyn
+			if x, err = readTypedDyn(mr, KString); err == nil {
+				if idx == accessLabel {
+					a.Label = &x
+				} else {
+					a.Description = &x
+				}
+			}
+		case accessHidden:
+			var x Dyn
+			if x, err = readTypedDyn(mr, KBool); err == nil {
+				a.Hidden = &x
+			}
+		case accessLive:
+			i := mr.Uvarint(math.MaxUint64)
+			if mr.Err() == nil && i < uint64(len(AccessLive)) {
+				a.Live = AccessLive[i]
+			} else if mr.Err() == nil {
+				d.lossy = true
+				mr.Skip()
+			}
+		default:
+			d.lossy = true
+			mr.Skip()
+		}
+		if err != nil {
+			return nil, err
+		}
+		mr.End()
+		if err := mr.Err(); err != nil {
+			return nil, err
+		}
+	}
+	return a, nil
 }
 
 // readIcon reads an Icon's name in one of its forms, with the rules that
@@ -1195,6 +1293,23 @@ func readAction(r *tlv.Reader) (Action, error) {
 		}
 		e.Value = v
 		a.Context = append(a.Context, e)
+	}
+	// The userMessage (wireAction): none at the end of the action, or
+	// the byte 1 and a string's dynamic value, held to the rules of a
+	// typed value as the JSON checks hold it (B36). In a key's record
+	// the action ends where its record does.
+	if r.Len() > 0 {
+		if m := r.Byte(); r.Err() == nil && m != 1 {
+			return Action{}, malformed("the userMessage mark %d", m)
+		}
+		if err := r.Err(); err != nil {
+			return Action{}, err
+		}
+		d, err := readTypedDyn(r, KString)
+		if err != nil {
+			return Action{}, err
+		}
+		a.UserMessage = &d
 	}
 	return a, nil
 }

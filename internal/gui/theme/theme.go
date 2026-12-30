@@ -159,6 +159,9 @@ type Theme struct {
 	// its selected text.
 	FieldCaret     float64
 	FieldSelection color.NRGBA
+	// FieldPlaceholder is the colour of the text in an empty TextField:
+	// its placeholder, or its label when it has none (B36).
+	FieldPlaceholder color.NRGBA
 	// A DateTimeInput (Date): the side of a day's cell in its grid and
 	// the gap between its field, the row of its month and the grid, in
 	// dp, and the share of its alpha that a day out of the range keeps.
@@ -434,6 +437,7 @@ var known = func() []knownToken {
 		whole("control.field.tab-size", 1, 16, func(t *Theme) *float64 { return &t.FieldTabSize }),
 		num("control.field.caret", 0, 0.5, func(t *Theme) *float64 { return &t.FieldCaret }),
 		col("control.field.selection", func(t *Theme) *color.NRGBA { return &t.FieldSelection }),
+		col("control.field.placeholder", func(t *Theme) *color.NRGBA { return &t.FieldPlaceholder }),
 		dim("control.date.cell", func(t *Theme) *float64 { return &t.DateCell }),
 		dim("control.date.gap", func(t *Theme) *float64 { return &t.DateGap }),
 		num("control.date.disabled", 0, 1, func(t *Theme) *float64 { return &t.DateDisabled }),

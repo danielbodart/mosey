@@ -31,6 +31,8 @@ const timestampLayout = "2006-01-02T15:04:05.000Z07:00"
 //
 //	{"version":"1.0","action":{"name":N,"surfaceId":S,"sourceComponentId":C,"timestamp":T,"context":{…}}}
 //
+// An event with a userMessage has it after sourceComponentId (B36).
+//
 // surfaceID is the owner's own id for the surface, which proto found by
 // the event's seq (ui.md §6). at is when proto read the event, written in
 // UTC. data is the data model to send, a.DataModel of the surface's, or
@@ -62,6 +64,10 @@ func AppendActionLine(b []byte, surfaceID string, a ActionEvent, at time.Time, d
 	b = appendString(b, surfaceID)
 	b = append(b, `,"sourceComponentId":`...)
 	b = appendString(b, a.Source)
+	if a.HasUserMessage {
+		b = append(b, `,"userMessage":`...)
+		b = appendString(b, a.UserMessage)
+	}
 	b = append(b, `,"timestamp":"`...)
 	b = at.UTC().AppendFormat(b, timestampLayout)
 	b = append(b, `","context":`...)

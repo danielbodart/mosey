@@ -211,9 +211,13 @@ func (r *renderer) kind(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 		return r.button(gtx, seq, n)
 	case "TextField":
 		if n.Variant == "longText" {
-			return r.checked(gtx, n, true, func(gtx layout.Context) layout.Dimensions { return r.longTextField(gtx, seq, n) })
+			return r.checked(gtx, n, true, func(gtx layout.Context) layout.Dimensions {
+				return r.fieldLabel(gtx, n, func(gtx layout.Context) layout.Dimensions { return r.longTextField(gtx, seq, n) })
+			})
 		}
-		return r.checked(gtx, n, false, func(gtx layout.Context) layout.Dimensions { return r.textField(gtx, seq, n) })
+		return r.checked(gtx, n, false, func(gtx layout.Context) layout.Dimensions {
+			return r.fieldLabel(gtx, n, func(gtx layout.Context) layout.Dimensions { return r.textField(gtx, seq, n) })
+		})
 	case "CheckBox":
 		return r.checked(gtx, n, true, func(gtx layout.Context) layout.Dimensions { return r.checkBox(gtx, seq, n) })
 	case "Slider":
@@ -1028,7 +1032,7 @@ func (r *renderer) textField(gtx layout.Context, seq uint64, n *uiview.Node) lay
 	shown, colour := value, th.TextColour("body", nil)
 	switch {
 	case value == "":
-		shown, colour = n.Text, th.TextColour("caption", nil)
+		shown, colour = emptyText(n), th.FieldPlaceholder
 	case obscure && !d.revealed[k]:
 		shown = strings.Repeat(secret.Dot, utf8.RuneCountInString(value))
 	}
@@ -1139,6 +1143,40 @@ func (r *renderer) textField(gtx layout.Context, seq uint64, n *uiview.Node) lay
 		}
 		return dims
 	})
+}
+
+// fieldLabel draws the TextField n with draw. A field with a placeholder
+// shows its label above it, as a Text of the body variant, because the
+// placeholder takes the label's place in the empty field (B36). A field
+// with none draws as before: its label is the text in the empty field.
+func (r *renderer) fieldLabel(gtx layout.Context, n *uiview.Node, draw layout.Widget) layout.Dimensions {
+	if n.Placeholder == "" || n.Text == "" {
+		return draw(gtx)
+	}
+	g := gtx
+	g.Constraints.Min = image.Point{}
+	ld := r.inset(g, func(gtx layout.Context) layout.Dimensions {
+		return r.plainLabel(gtx, n.Text, "body", r.f.th.TextColour("body", r.on))
+	})
+	y := ld.Size.Y
+	g = gtx
+	g.Constraints.Max.Y = max(gtx.Constraints.Max.Y-y, 0)
+	g.Constraints.Min.Y = 0
+	start := len(r.placed)
+	t := op.Offset(image.Pt(0, y)).Push(gtx.Ops)
+	fd := draw(g)
+	t.Pop()
+	r.moved(start, image.Pt(0, y))
+	return layout.Dimensions{Size: gtx.Constraints.Constrain(image.Pt(max(ld.Size.X, fd.Size.X), y+fd.Size.Y))}
+}
+
+// emptyText is the text that the empty TextField n shows: its
+// placeholder, or its label when it has none (B36).
+func emptyText(n *uiview.Node) string {
+	if n.Placeholder != "" {
+		return n.Placeholder
+	}
+	return n.Text
 }
 
 // toggleEye shows the text of the obscured TextField n of the surface

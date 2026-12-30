@@ -421,9 +421,7 @@ func (r *reader) extensions(m *Message, ex Value) {
 		return
 	}
 	for _, x := range ex.O {
-		// A2UI's keys are UAX #31 identifiers; mosey takes the ASCII part
-		// of that rule only [S13: as for ids].
-		if !validID(x.K) {
+		if !validExtensionKey(x.K) {
 			r.fail("an extension key %.64q that is not an identifier", x.K)
 			return
 		}
@@ -510,9 +508,11 @@ func (r *reader) components(v Value) []Component {
 // component reads one component against the catalog (ui.md §5.3 step 3,
 // §7): a known type, each property known and of its kind, every critical
 // property present, and Terminal and Surfaces only in the local layout.
-// Each member besides id, component and @catalogId is a property, so
-// A2UI's own @accessibility and @metadata are refused: catalog v1 has
-// neither. @catalogId names mosey's catalog or the basic one; a
+// Each member besides id, component, @catalogId and @metadata is a
+// property; A2UI's @accessibility is one of every component (KAccess).
+// @metadata is checked (metadata) and dropped: it is for vendor
+// extensions, and nothing that mosey draws reads it [D: Dan, 2026-12-30,
+// B36 of docs/plans/base-catalog-and-themes.md]. @catalogId names mosey's catalog or the basic one; a
 // component of mosey's own under the basic id is refused, and Video and
 // AudioPlayer are refused under either id (§3.7 of
 // docs/plans/base-catalog-and-themes.md, B26).
@@ -553,6 +553,13 @@ func (r *reader) component(v Value) Component {
 	c.Type = def.Code
 	for _, m := range v.O {
 		if m.K == "id" || m.K == "component" || m.K == "@catalogId" {
+			continue
+		}
+		if m.K == "@metadata" {
+			r.metadata(c.ID+".@metadata", m.V)
+			if r.err != nil {
+				return Component{}
+			}
 			continue
 		}
 		if _, ok := def.Prop(m.K); !ok {
@@ -631,6 +638,8 @@ func (r *reader) prop(pd *PropDef, where string, v Value) Prop {
 		p.Children = r.children(where, v)
 	case KAction:
 		p.Action = r.action(v)
+	case KAccess:
+		p.Access = r.access(where, v)
 	}
 	if r.err == nil {
 		if why := pathRule(pd, &p); why != "" {
@@ -638,6 +647,58 @@ func (r *reader) prop(pd *PropDef, where string, v Value) Prop {
 		}
 	}
 	return p
+}
+
+// access reads A2UI's @accessibility [A2UI common_types.json,
+// AccessibilityAttributes]: an object of at most label and description,
+// DynamicStrings, live, one of AccessLive, and hidden, a DynamicBoolean.
+func (r *reader) access(where string, v Value) *Access {
+	if !r.members(where, v, nil, "label", "description", "live", "hidden") {
+		return nil
+	}
+	a := &Access{}
+	opt := func(k string, kind PropKind) *Dyn {
+		x, ok := get(v, k)
+		if !ok {
+			return nil
+		}
+		d := r.typedDyn(kind, where+"."+k, x)
+		return &d
+	}
+	a.Label = opt("label", KString)
+	a.Description = opt("description", KString)
+	a.Hidden = opt("hidden", KBool)
+	if x, ok := get(v, "live"); ok {
+		a.Live = r.str(where+".live", x)
+		if r.err == nil && !slices.Contains(AccessLive, a.Live) {
+			r.fail("%s.live is not one of %v", where, AccessLive)
+		}
+	}
+	return a
+}
+
+// metadata checks a component's @metadata [A2UI common_types.json,
+// ComponentCommon]: an object with at most extensions, an object whose
+// keys are identifiers, as createSurface's are. The values pass the value
+// rules, which the line's read held them to already. Nothing keeps it.
+func (r *reader) metadata(where string, v Value) {
+	if !r.members(where, v, nil, "extensions") {
+		return
+	}
+	ex, ok := get(v, "extensions")
+	if !ok {
+		return
+	}
+	if ex.Kind != Object {
+		r.fail("%s.extensions is not an object", where)
+		return
+	}
+	for _, x := range ex.O {
+		if !validExtensionKey(x.K) {
+			r.fail("%s: an extension key %.64q that is not an identifier", where, x.K)
+			return
+		}
+	}
 }
 
 // wholeCount says whether n is a whole number of at least 1: a
@@ -925,10 +986,16 @@ func (r *reader) action(v Value) Action {
 		return Action{}
 	}
 	ev := member(v, "event")
-	if !r.members("an action's event", ev, []string{"name"}, "context") {
+	if !r.members("an action's event", ev, []string{"name"}, "context", "userMessage") {
 		return Action{}
 	}
 	a := Action{Name: r.id("an action's name", member(ev, "name"))}
+	if m, ok := get(ev, "userMessage"); ok {
+		// A DynamicString, which the renderer resolves at the press, as a
+		// context value [A2UI Action.event.userMessage] (B36).
+		d := r.typedDyn(KString, "an action's userMessage", m)
+		a.UserMessage = &d
+	}
 	ctx, ok := get(ev, "context")
 	if !ok {
 		return a
@@ -1160,8 +1227,39 @@ func appendProp(b []byte, pd *PropDef, p Prop, tag bool) []byte {
 		return append(b, ']')
 	case KAction:
 		return appendAction(b, p.Action, tag)
+	case KAccess:
+		return appendAccess(b, p.Access, tag)
 	}
 	return appendDyn(b, p.Dyn, tag)
+}
+
+// appendAccess appends @accessibility, its members in name order.
+func appendAccess(b []byte, a *Access, tag bool) []byte {
+	b = append(b, '{')
+	sep := false
+	dyn := func(k string, d *Dyn) {
+		if d == nil {
+			return
+		}
+		if sep {
+			b = append(b, ',')
+		}
+		b = appendString(b, k)
+		b = append(b, ':')
+		b = appendDyn(b, *d, tag)
+		sep = true
+	}
+	dyn("description", a.Description)
+	dyn("hidden", a.Hidden)
+	dyn("label", a.Label)
+	if a.Live != "" {
+		if sep {
+			b = append(b, ',')
+		}
+		b = append(b, `"live":`...)
+		b = appendString(b, a.Live)
+	}
+	return append(b, '}')
 }
 
 // appendPairs appends a list of pairs as objects of the members a, the
@@ -1237,6 +1335,10 @@ func appendAction(b []byte, a Action, tag bool) []byte {
 	}
 	b = append(b, `{"event":{"name":`...)
 	b = appendString(b, a.Name)
+	if a.UserMessage != nil {
+		b = append(b, `,"userMessage":`...)
+		b = appendDyn(b, *a.UserMessage, tag)
+	}
 	if len(a.Context) > 0 {
 		b = append(b, `,"context":{`...)
 		for i, e := range a.Context {

@@ -71,7 +71,12 @@ type ContextEntry struct {
 type Action struct {
 	Name    string
 	Context []ContextEntry
-	Call    *Call
+	// UserMessage is the event's userMessage, a DynamicString that the
+	// renderer resolves at the press and sends to the owner, or nil when
+	// the event has none [A2UI common_types.json, Action.event.userMessage]
+	// [D: Dan, 2026-12-30, B36 of docs/plans/base-catalog-and-themes.md].
+	UserMessage *Dyn
+	Call        *Call
 }
 
 // calls is the number of calls in a, nested calls included.
@@ -83,13 +88,55 @@ func (a Action) calls() int {
 	for _, e := range a.Context {
 		n += e.Value.calls()
 	}
+	if a.UserMessage != nil {
+		n += a.UserMessage.calls()
+	}
 	return n
 }
 
 func (a Action) equal(o Action) bool {
-	return a.Name == o.Name && a.Call.equal(o.Call) && slices.EqualFunc(a.Context, o.Context, func(x, y ContextEntry) bool {
+	return a.Name == o.Name && a.Call.equal(o.Call) && dynPtrEqual(a.UserMessage, o.UserMessage) && slices.EqualFunc(a.Context, o.Context, func(x, y ContextEntry) bool {
 		return x.Key == y.Key && x.Value.equal(y.Value)
 	})
+}
+
+// dynPtrEqual is the equality of two optional dynamic values.
+func dynPtrEqual(a, b *Dyn) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.equal(*b)
+}
+
+// Access is A2UI's @accessibility of one component (KAccess) [A2UI
+// common_types.json, AccessibilityAttributes]. Each member is optional:
+// a nil Dyn, or a Live of "", is one that the component does not have.
+type Access struct {
+	Label, Description *Dyn
+	// Live is one of AccessLive, or "".
+	Live   string
+	Hidden *Dyn
+}
+
+func (a *Access) equal(o *Access) bool {
+	if a == nil || o == nil {
+		return a == o
+	}
+	return dynPtrEqual(a.Label, o.Label) && dynPtrEqual(a.Description, o.Description) && a.Live == o.Live && dynPtrEqual(a.Hidden, o.Hidden)
+}
+
+// calls is the number of calls in a's members.
+func (a *Access) calls() int {
+	if a == nil {
+		return 0
+	}
+	n := 0
+	for _, d := range []*Dyn{a.Label, a.Description, a.Hidden} {
+		if d != nil {
+			n += d.calls()
+		}
+	}
+	return n
 }
 
 // Pair is one entry of a list property: an option {label, value} of a
@@ -119,12 +166,13 @@ type Prop struct {
 	Action   Action   // KAction
 	Pairs    []Pair   // KOptions, KTabs, KChecks
 	Image    *Image   // KImage
+	Access   *Access  // KAccess
 }
 
 func (p Prop) equal(o Prop) bool {
 	return p.Index == o.Index && p.Dyn.equal(o.Dyn) && p.Text == o.Text &&
 		p.Children.equal(o.Children) && p.Action.equal(o.Action) &&
-		slices.EqualFunc(p.Pairs, o.Pairs, Pair.equal) && p.Image.equal(o.Image)
+		slices.EqualFunc(p.Pairs, o.Pairs, Pair.equal) && p.Image.equal(o.Image) && p.Access.equal(o.Access)
 }
 
 // Component is one entry of A2UI's flat list of components [A2UI].
@@ -164,7 +212,7 @@ func (c *Component) Prop(index uint8) (*Prop, bool) {
 func (c *Component) calls() int {
 	n := 0
 	for _, p := range c.Props {
-		n += p.Dyn.calls() + p.Action.calls()
+		n += p.Dyn.calls() + p.Action.calls() + p.Access.calls()
 		for _, x := range p.Pairs {
 			n += x.Label.calls()
 		}
@@ -545,6 +593,12 @@ func validID(s string) bool {
 	}
 	return true
 }
+
+// validExtensionKey is the grammar of a key of metadata.extensions, of
+// createSurface and of a component's @metadata. A2UI's keys are UAX #31
+// identifiers; mosey takes the ASCII part of that rule only [S13: as for
+// ids].
+func validExtensionKey(s string) bool { return validID(s) }
 
 // validGroup is the grammar of mosey_group and of a Surfaces group:
 // 1..MaxGroup bytes of a-z, 0-9 and "-" (ui.md §11) [choice].

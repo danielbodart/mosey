@@ -70,6 +70,7 @@ The work has three parts:
 | B33 | **A `List` scrolls to the focus inside a tall row**, not only to the row's top. Each row reports where its focus is. A picker inside a `List` then keeps its focused option in view, and so does any other tall row, for example a `longText` field or a `Column` of fields. | A picker in a `List` gets unbounded height, so it does not scroll itself. GTK and the web scroll to the focused widget, not to its container. Dan, 2026-12-29. |
 | B34 | **Every text field has a full caret**, one-line and `longText` alike: the arrows, Home, End, a click and a drag move the caret or select text; Delete works after the caret; copy and cut work on a selection. One edit model serves both kinds of field. The caret is our own code in `secret.Entry` and `fieldedit`, not Gio's `widget.Editor` (Dan, 2026-12-29): the editor breaks the wipe of an obscured field (a growable buffer, string text, an undo history of strings, and a masked copy that copies the real text), the driver's single key path and the key log, and the whole-or-nothing paste. No IME and no undo in v1. | Typing only at the end makes an editable `text-info` (galley) hard to change, and A2UI's renderers use the platform's text box, which has a caret. Dan, 2026-12-29. |
 | B35 | **A field inside a `List` is a row stop, as in the WAI-ARIA grid pattern.** Up and Down move between rows. When the selected row holds a field (a `TextField`, a `DateTimeInput`, or a `ColorPicker`'s hex field), Tab or Enter goes into the field, and every key then belongs to it. Esc or Tab comes back out to the row. Tab on a row with no field leaves the `List`, as now. A click on a field goes into it. | Today a field in a `List` is not a stop, so nobody can type in it, and zenity's `--list --editable` needs it. The `List` stays one stop, so Tab passes a long list at once. Dan, 2026-12-29. |
+| B36 | **mosey follows A2UI in five places that refused valid documents.** (1) `TextField` takes `placeholder`, the text in its empty field, in a theme token; with one, the label shows above the field. (2) Every component takes `@accessibility` (`label`, `description`, `live`, `hidden`); AT-SPI and the driver tree use it in place of the derived name. (3) `@metadata` is taken, checked and dropped. (4) An event's `userMessage` resolves at the press, as a context value, and goes to the owner in the action line. (5) An id (surface, component, action name, child) is any text of 1 to `MaxID` bytes with no control character; each place that shows or logs one escapes it. | The rule of B25: a valid A2UI document must work. Dan, 2026-12-30: "follow A2UI for all five". |
 
 The earlier rule "moseygui never sends desktop notifications"
 (`gui-and-platforms.md` §3.1, 2026-12-05) goes. B17 to B20 replace it.
@@ -106,7 +107,7 @@ property that says what the component is for (`catalog.go`).
     and `stretch`, and `align`.
   - `List`: `direction` and `align`. `listStyle` is v0.9 only.
   - `TextField`: the variants `longText` and `number`, and
-    `validationRegexp`.
+    `validationRegexp`, and `placeholder` (B36).
   - `Button`: `checks`.
 - An enum value is carried by its index, so a new value is only
   appended. Where the A2UI default is not first, a new enum starts with

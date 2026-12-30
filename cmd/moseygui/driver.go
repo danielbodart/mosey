@@ -1216,6 +1216,7 @@ func (p pane) component(seq uint64, n *uiview.Node) driver.Component {
 		c.Date = p.dateField(seq, n)
 	case "TextField":
 		c.Text, label = n.Text, n.Text
+		c.Placeholder = n.Placeholder
 		c.Value, c.Invalid = p.d.fieldShown(seq, n)
 		if n.Variant == "obscured" {
 			c.Obscured, c.Revealed = true, p.d.revealed[k]
@@ -1248,6 +1249,25 @@ func (p pane) component(seq uint64, n *uiview.Node) driver.Component {
 			c.Accessibility = &driver.Accessibility{}
 		}
 		c.Accessibility.Description = kind
+	}
+	if a := n.Access; a != nil {
+		// The owner's @accessibility (B36): its label replaces the name
+		// that moseygui derives, and its description the one that
+		// moseygui gives, as A2UI's label "conveys the purpose" of the
+		// component. Empty ones leave moseygui's in place.
+		if c.Accessibility == nil {
+			c.Accessibility = &driver.Accessibility{}
+		}
+		if a.Label != "" {
+			c.Accessibility.Label = a.Label
+		}
+		if a.Description != "" {
+			c.Accessibility.Description = a.Description
+		}
+		if a.Live != "off" {
+			c.Accessibility.Live = a.Live
+		}
+		c.Accessibility.Hidden = a.Hidden
 	}
 	c.Rect = p.rectOf(k, placedKindOf(n))
 	for _, ch := range n.Children {

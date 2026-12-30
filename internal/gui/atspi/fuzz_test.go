@@ -117,6 +117,10 @@ func fuzzTree(shape []byte, title, text, value string, focus bool) driver.Window
 		if b&8 != 0 {
 			c.Accessibility = &driver.Accessibility{Label: text, Description: title, Hidden: b&16 != 0, Live: "polite"}
 		}
+		if c.Kind == "TextField" && b&32 != 0 {
+			// A placeholder, which goes as an attribute (B36).
+			c.Placeholder = title
+		}
 		if c.Kind == "Tabs" {
 			// Fewer, as many or more tabs than the children that come.
 			for j := range int(b>>4) % 4 {
@@ -244,6 +248,8 @@ func FuzzTree(f *testing.F) {
 	// A FileChooser with a List of a chosen file's row, then one of many
 	// files.
 	f.Add([]byte{14, 5, 99}, []byte{30}, "title", "/home/dan/", "/home/dan/a.txt", true)
+	// A TextField with a placeholder, then one without (B36).
+	f.Add([]byte{34}, []byte{4}, "Ada Lovelace", "Name", "", true)
 	f.Fuzz(func(t *testing.T, shape1, shape2 []byte, title, text, value string, focus bool) {
 		m := New("moseygui", "1")
 		m.SetBus(":1.5")

@@ -1038,3 +1038,25 @@ func TestAComponentWithFailedChecksSaysSo(t *testing.T) {
 		t.Errorf("the button's description %q", d)
 	}
 }
+
+// B36: a TextField's placeholder goes as GTK 4 gives an entry's, the
+// attribute placeholder-text, and as the description while the owner
+// gives none. The owner's description stays.
+func TestAPlaceholderIsThePlaceholderTextAttribute(t *testing.T) {
+	w := sample()
+	w.Surfaces[0].Root.Children = append(w.Surfaces[0].Root.Children,
+		driver.Component{ID: "p", Node: 16, Kind: "TextField", Text: "Name", Placeholder: "Ada Lovelace", Enabled: true, Rect: rect(10, 550, 200, 30)},
+		driver.Component{ID: "q", Node: 17, Kind: "TextField", Text: "Mail", Placeholder: "you@example.com", Enabled: true, Rect: rect(10, 590, 200, 30),
+			Accessibility: &driver.Accessibility{Label: "Mail", Description: "Where the answer goes"}})
+	m := New("moseygui", "1")
+	m.SetWindow(w)
+	for name, want := range map[string][2]string{"Name": {"Ada Lovelace", "Ada Lovelace"}, "Mail": {"you@example.com", "Where the answer goes"}} {
+		n := find(t, m, RoleEntry, name)
+		if a := call(t, m, n, IfaceAccessible, "GetAttributes").Body[0].(map[string]string); a["placeholder-text"] != want[0] {
+			t.Errorf("%s: attributes %v", name, a)
+		}
+		if d := get(t, m, n, IfaceAccessible, "Description"); d != want[1] {
+			t.Errorf("%s: description %v", name, d)
+		}
+	}
+}

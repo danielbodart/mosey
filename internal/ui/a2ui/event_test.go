@@ -277,9 +277,9 @@ func TestATailOnAnActionChangesNothing(t *testing.T) {
 	if err := plain.Apply(eventDiff(0, event(kindAction, actionBody(a)))); err != nil {
 		t.Fatal(err)
 	}
-	// A later field follows the mark, 0 for none, and the edits, 0 of
-	// them (ui.md §6).
-	if err := tailed.Apply(eventDiff(0, event(kindAction, append(actionBody(a), 0, 0, 0xff, 0x00, 7)))); err != nil {
+	// A later field follows the mark, 0 for none, the edits, 0 of
+	// them, and the userMessage's mark, 0 for none (ui.md §6).
+	if err := tailed.Apply(eventDiff(0, event(kindAction, append(actionBody(a), 0, 0, 0, 0xff, 0x00, 7)))); err != nil {
 		t.Fatalf("a tail refused the action: %v", err)
 	}
 	if !sameAction(plain.Since(0)[0].Action, tailed.Since(0)[0].Action) {
@@ -403,6 +403,14 @@ func FuzzEventsApply(f *testing.F) {
 	f.Add(seedFrom(1, ActionEvent{Seq: 4, Name: "ok", Source: "ok", Context: ObjectOf(M("p", StringValue("pw é"))), Secret: true,
 		Edits: []Edit{{Path: "/p", Value: StringValue("pw é")}}}))
 	f.Add(seedFrom(0, ActionEvent{Name: "ok", Source: "ok", Context: ObjectOf(), Secret: true}))
+	// A2UI's userMessage (B36): alone, marked with an edit, empty, and
+	// a mark of none with a tail after it.
+	f.Add(seedFrom(0, ActionEvent{Name: "sent", Source: "b", Context: ObjectOf(), UserMessage: "Sent 3 files", HasUserMessage: true}))
+	f.Add(seedFrom(1, ActionEvent{Seq: 2, Name: "ok", Source: "ok", Context: ObjectOf(M("p", StringValue("pw"))), Secret: true,
+		Edits: []Edit{{Path: "/p", Value: StringValue("pw")}}, UserMessage: "pw", HasUserMessage: true}))
+	f.Add(seedFrom(0, ActionEvent{Name: "e", Source: "b", Context: ObjectOf(), HasUserMessage: true}))
+	f.Add(append([]byte{0}, eventDiff(0, event(kindAction, append(actionBody(press(1, "a", "b")), 0, 0, 0, 7)))...))
+	f.Add(append([]byte{0}, eventDiff(0, event(kindAction, append(actionBody(press(1, "a", "b")), 0, 0, 2, 7)))...))
 	f.Add(append([]byte{0}, eventDiff(0, event(kindAction, append(actionBody(press(1, "a", "b")), 0, 9)))...))
 	f.Add(append([]byte{0}, eventDiff(0, event(kindAction, append(actionBody(press(1, "a", "b")), 1, 1, 2, '/', 'p', 0x03, 1, 'x', 7)))...))
 	f.Add(append([]byte{1}, eventDiff(1, event(kindAction, actionBody(press(1, "a", "b", M("z", ArrayOf(NumberValue(0.5), StringValue("y")))))))...))

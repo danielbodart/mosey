@@ -812,6 +812,15 @@ func fuzzSeeds(f *testing.F) {
 	for _, d := range longSeeds(f) {
 		f.Add(d)
 	}
+	// B36: a TextField's placeholder, @accessibility of each member, a
+	// dropped @metadata, and an event's userMessage, a literal and a call.
+	f.Add(surfacesOf(f, surfaceOf(f, 1, dataLine(`{"h":"hint","l":"Name","n":3}`, column("root", "f", "b"),
+		`{"id":"f","component":"TextField","label":"Name","value":{"@path":"/v"},"placeholder":{"@path":"/h"},`+
+			`"@accessibility":{"label":{"@path":"/l"},"description":"Your name","live":"assertive","hidden":false},"@metadata":{"extensions":{"x":1}}}`,
+		`{"id":"b","component":"Button","child":"bl","action":{"event":{"name":"go","userMessage":{"@call":"formatString","args":{"value":"Sent ${/n}"}},"context":{"v":{"@path":"/v"}}}},`+
+			`"@accessibility":{"hidden":{"@path":"/hidden"}}}`, text("bl")))).Diff(NewSurfaces()))
+	f.Add(surfacesOf(f, surfaceOf(f, 1, create(column("root", "b"),
+		`{"id":"b","component":"Button","child":"bl","action":{"event":{"name":"go","userMessage":"went"}},"@accessibility":{}}`, text("bl")))).Diff(NewSurfaces()))
 	// CheckBoxes with a bound value, a literal one, a call and checks
 	// (stage 3 step 6).
 	f.Add(surfacesOf(f, surfaceOf(f, 1, dataLine(`{"a":true,"rows":[{"on":false}]}`, column("root", "a", "b", "l"),

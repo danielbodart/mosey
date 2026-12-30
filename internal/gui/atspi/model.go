@@ -540,6 +540,19 @@ func (b *builder) component(parent *node, sc scope, c driver.Component) bool {
 			n.attrs = map[string]string{"live": live, "container-live": live}
 		}
 	}
+	if c.Placeholder != "" {
+		// A TextField's placeholder goes as GTK 4 gives an entry's: the
+		// attribute placeholder-text (B36). A screen reader also reads the
+		// description, so it is the placeholder too while the owner gives
+		// none.
+		if n.attrs == nil {
+			n.attrs = map[string]string{}
+		}
+		n.attrs["placeholder-text"] = clean(c.Placeholder)
+		if n.desc == "" {
+			n.desc = clean(c.Placeholder)
+		}
+	}
 	st := States(0).With(StateVisible)
 	if c.Enabled {
 		st = st.With(StateEnabled, StateSensitive)

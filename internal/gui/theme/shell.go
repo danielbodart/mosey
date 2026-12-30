@@ -220,6 +220,10 @@ func shell(b tokens) {
 	// [D: Claude, 2026-12-29].
 	b.ref("control.field.caret", Number, "terminal.line-ratio")
 	b.ref("control.field.selection", Color, "terminal.selection")
+	// The text in an empty TextField, its placeholder or its label, is
+	// in the caption's colour, as the label was before the placeholder
+	// came (B36) [D: Claude, 2026-12-30].
+	b.ref("control.field.placeholder", Color, "color.on-surface-variant")
 
 	// A DateTimeInput's day grid has cells of 40 px, as Material 3's
 	// date picker draws its days (a 40 dp container), 8 px below its

@@ -173,7 +173,28 @@ const (
 	// docs/plans/base-catalog-and-themes.md). Prop.Image holds the
 	// picture.
 	KImage
+	// KAccess is A2UI's @accessibility, which every component may have
+	// [A2UI common_types.json, ComponentCommon, AccessibilityAttributes]:
+	// a label and a description, each a DynamicString, live, one of
+	// AccessLive, and hidden, a DynamicBoolean. Prop.Access holds them
+	// [D: Dan, 2026-12-30, B36 of docs/plans/base-catalog-and-themes.md].
+	KAccess
 )
+
+// AccessIndex is the TLV index of @accessibility on every component. It
+// is past the index of every property of catalog v1, and the same on
+// each component, so that a property that a later release adds to a
+// component keeps its place in index order (ui.md §4.2).
+const AccessIndex = 64
+
+// AccessLive are the values of @accessibility's live, A2UI's default
+// first [A2UI common_types.json, AccessibilityAttributes.live].
+var AccessLive = []string{"off", "polite", "assertive"}
+
+// docAccess is the description of @accessibility.
+const docAccess = "Attributes for assistive technologies, such as a screen reader: label, a short name that replaces " +
+	"the name that the renderer derives from what the component shows; description, more about it; " +
+	"live, off, polite or assertive, how a screen reader reads a change; and hidden, true to hide the component and its children from them."
 
 // PropDef is one property of a component.
 type PropDef struct {
@@ -321,7 +342,12 @@ var Catalog = []ComponentDef{
 		// A2UI's Checkable, which replaces v0.8's validationRegexp
 		// [A2UI v1.0 evolution guide] (step 16 of §8.4 of
 		// docs/plans/base-catalog-and-themes.md).
-		{Name: "@checks", Index: 5, Kind: KChecks, Doc: docChecks}}},
+		{Name: "@checks", Index: 5, Kind: KChecks, Doc: docChecks},
+		// A2UI's placeholder: the text in the empty field, in the
+		// theme's control.field.placeholder [D: Dan, 2026-12-30, B36 of
+		// docs/plans/base-catalog-and-themes.md].
+		{Name: "placeholder", Index: 6, Kind: KString,
+			Doc: "The text to display in the empty field. With a placeholder, the label shows above the field."}}},
 	// Image is A2UI's basic catalog's, with the code of §3.1 of
 	// docs/plans/base-catalog-and-themes.md. Its url is a data: URL only
 	// (B2). fit and variant start with A2UI's defaults, fill and
@@ -579,6 +605,9 @@ var (
 func init() {
 	for i := range Catalog {
 		c := &Catalog[i]
+		// A2UI's ComponentCommon gives every component @accessibility
+		// (KAccess, B36).
+		c.Props = append(c.Props, PropDef{Name: "@accessibility", Index: AccessIndex, Kind: KAccess, Doc: docAccess})
 		byName[c.Name] = c
 		byCode[c.Code] = c
 	}
@@ -704,6 +733,8 @@ func propSchema(p PropDef) map[string]any {
 	case KImage:
 		return map[string]any{"type": "string", "pattern": "^data:image/(png|jpeg);base64,[A-Za-z0-9+/]*={0,2}$",
 			"maxLength": MaxDataURL}
+	case KAccess:
+		return ref("AccessibilityAttributes")
 	case KIcon:
 		return map[string]any{"oneOf": []any{
 			map[string]any{"type": "string", "enum": p.Enum},
@@ -774,6 +805,7 @@ func CatalogJSON() []byte {
 			"A surface's catalogId, a component's @catalogId and a call's catalogId each name one of the two; " +
 			"an item with no id takes the surface's, and an item with neither is refused. " +
 			"Video and AudioPlayer are not supported yet. " +
+			"A component's @metadata is taken and ignored. " +
 			"A dynamic value may call a function of this catalog's functions, which the renderer evaluates; code never crosses the wire. " +
 			"An action is an event to the surface's owner. " +
 			"Bind the subject's id into an action's context, and in a list bind a row's value, never its position. " +

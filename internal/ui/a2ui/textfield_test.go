@@ -91,7 +91,7 @@ func TestABadMarkOrEditRefusesTheDiff(t *testing.T) {
 		}
 	}
 	e := NewEvents()
-	if err := e.Apply(markDiff(append(editField("/a", str), 7, 7))); err != nil {
+	if err := e.Apply(markDiff(append(editField("/a", str), 0, 7, 7))); err != nil {
 		t.Errorf("an edit and a tail: %v", err)
 	}
 }

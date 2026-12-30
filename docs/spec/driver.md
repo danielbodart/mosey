@@ -389,6 +389,11 @@ A component has:
 - `rect`: where the last frame drew it, for a component that takes a
   press or a click, and for a `ProgressBar`'s track.
 - `accessibility`: A2UI's `label`, `description`, `live` and `hidden`.
+  moseygui derives the label from what the component shows. The owner's
+  `@accessibility` replaces the label and the description that it
+  gives, and sets `live` and `hidden` [D: Dan, 2026-12-30, B36].
+- `placeholder`: a `TextField`'s placeholder, the text in its empty
+  field [D: Dan, 2026-12-30, B36]. With one, the label shows above the field.
 - `children`.
 
 An obscured TextField has one child, its eye, with the id `FIELD.eye`.
