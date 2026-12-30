@@ -258,19 +258,6 @@ func TestIndexIsTheRowsPlaceInTheInnermostTemplate(t *testing.T) {
 	}
 }
 
-func TestTheLocaleFunctionsWaitForStep17(t *testing.T) {
-	for _, call := range []string{
-		`{"@call":"formatNumber","args":{"value":1}}`,
-		`{"@call":"formatCurrency","args":{"value":1,"currency":"EUR"}}`,
-		`{"@call":"formatDate","args":{"value":"2026-08-26","format":"yyyy"}}`,
-		`{"@call":"pluralize","args":{"value":1,"one":"a","other":"b"}}`,
-	} {
-		if _, err := eval(t, call, ``, Root); !errors.Is(err, ErrNotYet) {
-			t.Errorf("%s: %v, want ErrNotYet", call, err)
-		}
-	}
-}
-
 func TestRegexMatchesTheValueAsText(t *testing.T) {
 	re := func(p string) string {
 		return `{"@call":"regex","args":{"value":{"@path":"/v"},"pattern":` + string(a2ui.AppendValueJSON(nil, a2ui.StringValue(p))) + `}}`
