@@ -56,6 +56,8 @@ With software rendering, a key reached the frame in a median of 2.3 ms.
   v0.10.3.
 - `cmd/moseygui/go.mod` pins it by commit with `replace`.
 - Each patch also goes upstream to Gio.
+- Every patch goes on the fork's `mosey` branch, as one commit after
+  the last. Make no other branch on the fork [D: Dan, 2026-12-30].
 
 **Why.** Gio lacks these features on Wayland (S8 §6). Main already has
 the decoration request, file drop on macOS and Windows, and the Android
@@ -151,9 +153,7 @@ test. All four are done on 2026-12-01, and moseygui uses all four
   state. So no frame showed the change.
   - The fix records such an Invalidate and wakes the window once more
     before it waits.
-  - 93453415, on the fork's `fix-lost-invalidate` branch, one commit
-    after the `mosey` branch. moseygui pins it (a64c3d6).
-  - **Open:** the `mosey` branch moves to it when Dan takes it.
+  - 93453415, on the fork's `mosey` branch. moseygui pins it (a64c3d6).
 
 ### 2.2 G20: the UI framework
 
