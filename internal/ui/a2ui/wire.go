@@ -119,7 +119,7 @@ func (s *Surface) appendOwned(b []byte) []byte {
 	var rec []byte
 	for _, k := range s.Keys {
 		rec = tlv.AppendStr(rec[:0], k.Key)
-		rec = wireAction(rec, k.Action)
+		rec = wireAction(rec, k.Action, true)
 		b = tlv.AppendRecord(b, rec)
 	}
 	b = tlv.AppendValue(b, s.Data)
@@ -192,6 +192,14 @@ func appendComponent(b []byte, c *Component) []byte {
 			opt = wireProp(opt, pd, p)
 		}
 	}
+	// The userMessage of the action, after every prop: its index is the
+	// highest (UserMessageIndex).
+	for _, p := range c.Props {
+		if pd, _ := def.PropByIndex(p.Index); pd.Kind == KAction && p.Action.UserMessage != nil {
+			opt = tlv.AppendUvarint(opt, UserMessageIndex)
+			opt = tlv.AppendBytes(opt, wireDyn(nil, *p.Action.UserMessage))
+		}
+	}
 	b = tlv.AppendCritical(b, crit)
 	return append(b, opt...)
 }
@@ -236,7 +244,7 @@ func wireProp(b []byte, pd *PropDef, p Prop) []byte {
 			}
 		}
 	case KAction:
-		v = wireAction(v, p.Action)
+		v = wireAction(v, p.Action, false)
 	case KAccess:
 		v = wireAccess(v, p.Access)
 	}
@@ -325,8 +333,10 @@ func wireCall(b []byte, c *Call) []byte {
 
 // wireAction appends an action (ui.md §4.2): the event form is its name
 // and its context; the functionCall form is a name of 0 bytes, which no
-// event has (validID), then its call.
-func wireAction(b []byte, a Action) []byte {
+// event has (validID), then its call. inline is true in a key's record,
+// which has a tail, so the userMessage follows the context there. In a
+// component, the userMessage is a record of its own (UserMessageIndex).
+func wireAction(b []byte, a Action, inline bool) []byte {
 	if a.Call != nil {
 		return wireCall(tlv.AppendStr(b, ""), a.Call)
 	}
@@ -339,7 +349,7 @@ func wireAction(b []byte, a Action) []byte {
 	// The userMessage, only when the event has one: the byte 1, then a
 	// string's dynamic value. An event without one ends after its
 	// context, as one from before B36 did.
-	if a.UserMessage != nil {
+	if inline && a.UserMessage != nil {
 		b = wireDyn(append(b, 1), *a.UserMessage)
 	}
 	return b
@@ -630,7 +640,7 @@ func (d *decoder) readKeys(body *tlv.Reader) ([]KeyBinding, error) {
 			d.lossy = true
 			continue
 		}
-		a, err := readAction(kr)
+		a, err := readAction(kr, true)
 		if errors.Is(err, tlv.ErrUnknown) {
 			// A call to a function, or a parameter, of a later release,
 			// in the key's action or its context: the binding drops
@@ -770,6 +780,12 @@ func (d *decoder) readComponent(cr *tlv.Reader) (*Component, error) {
 			return nil, malformed("%s: the prop index %d is not after %d", lid, idx, last)
 		}
 		last = idx
+		if idx == UserMessageIndex {
+			if err := c.readUserMessage(cr.Record(), cr); err != nil {
+				return nil, fmt.Errorf("%s: the userMessage: %w", lid, err)
+			}
+			continue
+		}
 		pd, ok := def.PropByIndex(uint8(idx))
 		if idx > math.MaxUint8 || !ok {
 			// An optional prop of a later release: skip it (ui.md §4.2).
@@ -792,6 +808,34 @@ func (d *decoder) readComponent(cr *tlv.Reader) (*Component, error) {
 		}
 	}
 	return c, nil
+}
+
+// readUserMessage reads the record of the userMessage of c's action
+// (UserMessageIndex), a string's dynamic value that fills the record. c
+// must have an action in its event form. The props are read already:
+// the index is past each of them.
+func (c *Component) readUserMessage(r, parent *tlv.Reader) error {
+	if err := parent.Err(); err != nil {
+		return err
+	}
+	d, err := readTypedDyn(r, KString)
+	if err != nil {
+		return err
+	}
+	if err := r.Err(); err != nil {
+		return err
+	}
+	if r.Len() > 0 {
+		return malformed("%d bytes after the userMessage", r.Len())
+	}
+	def := c.Def()
+	for i, p := range c.Props {
+		if pd, _ := def.PropByIndex(p.Index); pd.Kind == KAction && p.Action.Call == nil {
+			c.Props[i].Action.UserMessage = &d
+			return nil
+		}
+	}
+	return malformed("a userMessage with no event")
 }
 
 // readProp reads one prop's value, which fills its record exactly. parent
@@ -861,7 +905,7 @@ func (d *decoder) readProp(vr *tlv.Reader, pd *PropDef, parent *tlv.Reader) (p P
 	case KChildren:
 		p.Children, err = readChildren(vr)
 	case KAction:
-		p.Action, err = readAction(vr)
+		p.Action, err = readAction(vr, false)
 	case KAccess:
 		p.Access, err = d.readAccess(vr)
 	}
@@ -1246,7 +1290,7 @@ func readContextDyn(vr *tlv.Reader) (Dyn, error) {
 // the id grammar and a context sorted by key, and in its functionCall
 // form a call, with the rules that the JSON checks hold each to, so that
 // the wire takes no action that a socket line could not give.
-func readAction(r *tlv.Reader) (Action, error) {
+func readAction(r *tlv.Reader, inline bool) (Action, error) {
 	a := Action{Name: r.Str(MaxID)}
 	if err := r.Err(); err != nil {
 		return Action{}, err
@@ -1299,8 +1343,9 @@ func readAction(r *tlv.Reader) (Action, error) {
 	// The userMessage (wireAction): none at the end of the action, or
 	// the byte 1 and a string's dynamic value, held to the rules of a
 	// typed value as the JSON checks hold it (B36). In a key's record
-	// the action ends where its record does.
-	if r.Len() > 0 {
+	// the action ends where its record does. In a prop it is not here
+	// (UserMessageIndex), so bytes after the context are malformed.
+	if inline && r.Len() > 0 {
 		if m := r.Byte(); r.Err() == nil && m != 1 {
 			return Action{}, malformed("the userMessage mark %d", m)
 		}

@@ -2,6 +2,7 @@ package a2ui
 
 import (
 	"bytes"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"maps"
@@ -821,6 +822,20 @@ func fuzzSeeds(f *testing.F) {
 			`"@accessibility":{"hidden":{"@path":"/hidden"}}}`, text("bl")))).Diff(NewSurfaces()))
 	f.Add(surfacesOf(f, surfaceOf(f, 1, create(column("root", "b"),
 		`{"id":"b","component":"Button","child":"bl","action":{"event":{"name":"go","userMessage":"went"}},"@accessibility":{}}`, text("bl")))).Diff(NewSurfaces()))
+	// B36: the smoke's Button, a userMessage that binds a path and no
+	// context, as a create and as an update of a surface that was there.
+	// The userMessage is a record of its own (UserMessageIndex); the
+	// form before that fix put it after the context, as bytes that an
+	// older client found malformed.
+	smoke := surfaceOf(f, 1, create(column("root", "go"),
+		`{"id":"go","component":"Button","child":"gol","action":{"event":{"name":"b36","userMessage":{"@path":"/said"}}}}`, text("gol")))
+	f.Add(surfacesOf(f, smoke).Diff(NewSurfaces()))
+	f.Add(surfacesOf(f, smoke).Diff(surfacesOf(f, surfaceOf(f, 1, create(column("root", "gol"), text("gol"))))))
+	// The same create in the form of commit 3dbe647, which put the
+	// userMessage in the action prop after the context. An older client
+	// refused it as malformed; this build refuses it too, because the
+	// action prop ends after its context.
+	f.Add(fromHex(f, "010148010101050100016100000000000700031a1902676f04010403676f6c020d03623336000101052f736169640c0b03676f6c030104000501780e0d04726f6f74010105000102676f00"))
 	// B36: ids of any text without a control character.
 	f.Add(surfacesOf(f, surfaceOf(f, 1, create(`{"id":"root","component":"Column","children":["send.form-1","é 名前"]}`,
 		`{"id":"send.form-1","component":"Button","child":"a/b \"q\"","action":{"event":{"name":"send it.now"}}}`,
@@ -1114,4 +1129,14 @@ func TestTheSendersStateRefusesWhatTheClientWouldRefuse(t *testing.T) {
 	if _, err := full.With(surfaceOf(t, 100, dataLine(`{}`, text("root")))); err != nil {
 		t.Fatalf("a full state refused a surface in place of one of its own: %v", err)
 	}
+}
+
+// fromHex is the bytes of a seed written in hex.
+func fromHex(t testing.TB, s string) []byte {
+	t.Helper()
+	b, err := hex.DecodeString(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }

@@ -187,6 +187,14 @@ const (
 // component keeps its place in index order (ui.md §4.2).
 const AccessIndex = 64
 
+// UserMessageIndex is the TLV index of the userMessage of a component's
+// action, on every component that has an action. It is an optional
+// record of its own and not a part of the action prop, so that a client
+// from before B36 skips it as an unknown optional prop and keeps the
+// action, as ui.md §4.2 asks of an addition ("an older client does not
+// refuse a newer server's diff"). No property has this index.
+const UserMessageIndex = 65
+
 // AccessLive are the values of @accessibility's live, A2UI's default
 // first [A2UI common_types.json, AccessibilityAttributes.live].
 var AccessLive = []string{"off", "polite", "assertive"}

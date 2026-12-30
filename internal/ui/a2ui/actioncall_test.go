@@ -118,7 +118,7 @@ func wireOpen(arg Dyn) []byte {
 // call that breaks a rule is malformed, and a function that this build
 // does not know is a later release's.
 func TestAnActionCallOnTheWireKeepsTheRulesOfTheJSON(t *testing.T) {
-	a, err := readAction(tlv.NewReader(wireOpen(Dyn{Lit: StringValue("https://example.com/")})))
+	a, err := readAction(tlv.NewReader(wireOpen(Dyn{Lit: StringValue("https://example.com/")})), false)
 	if err != nil || a.Call == nil || a.Name != "" {
 		t.Fatalf("the wire's openUrl action reads as %+v, %v", a, err)
 	}
@@ -127,12 +127,12 @@ func TestAnActionCallOnTheWireKeepsTheRulesOfTheJSON(t *testing.T) {
 		"openUrl in the url":   wireOpen(Dyn{Call: &Call{Fn: 14, Args: []Arg{{Index: 1, Value: Dyn{Lit: StringValue("https://example.com/")}}}}}),
 		"no url":               tlv.AppendUvarint(tlv.AppendUvarint(tlv.AppendStr(nil, ""), 14), 0),
 	} {
-		if _, err := readAction(tlv.NewReader(b)); !errors.Is(err, tlv.ErrMalformed) {
+		if _, err := readAction(tlv.NewReader(b), false); !errors.Is(err, tlv.ErrMalformed) {
 			t.Errorf("%s: %v, want malformed", name, err)
 		}
 	}
 	unknown := tlv.AppendUvarint(tlv.AppendUvarint(tlv.AppendStr(nil, ""), 200), 0)
-	if _, err := readAction(tlv.NewReader(unknown)); !errors.Is(err, tlv.ErrUnknown) {
+	if _, err := readAction(tlv.NewReader(unknown), false); !errors.Is(err, tlv.ErrUnknown) {
 		t.Errorf("an unknown function: %v, want unknown", err)
 	}
 }
