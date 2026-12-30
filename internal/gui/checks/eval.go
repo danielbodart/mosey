@@ -38,8 +38,7 @@ var (
 	// ErrBudget is a call past MaxEvals or MaxWork.
 	ErrBudget = errors.New("the surface's calls need more work than mosey does for one view")
 	// ErrNotYet is a call to a function that waits for its locale data
-	// (step 17 of docs/plans/base-catalog-and-themes.md) or that is an
-	// action (openUrl, step 18).
+	// (step 17 of docs/plans/base-catalog-and-themes.md).
 	ErrNotYet = errors.New("this function is not in moseygui yet")
 	// ErrNoTemplate is @index outside a template [A2UI: "@index function
 	// can only be evaluated inside a collection template iteration
@@ -76,6 +75,8 @@ type Env struct {
 	work   int
 	// spent says that a call failed for ErrBudget.
 	spent bool
+	// press says that Act runs an action's call: openUrl runs only then.
+	press bool
 }
 
 // NewEnv is an Env over data in the user's locale that uses cache, or a
@@ -262,6 +263,9 @@ func (e *Env) run(def *a2ui.FunctionDef, a *args, s Scope, depth int) (a2ui.Valu
 			return a2ui.Value{}, err
 		}
 		return e.formatString(t, s, depth)
+	case "openUrl":
+		u, _ := a.get(def, "url")
+		return e.openURL(u, depth)
 	case "@index":
 		if s.Index < 0 {
 			return a2ui.Value{}, ErrNoTemplate
@@ -276,7 +280,7 @@ func (e *Env) run(def *a2ui.FunctionDef, a *args, s Scope, depth int) (a2ui.Valu
 		return a2ui.NumberValue(float64(s.Index) + off), nil
 	}
 	// formatNumber, formatCurrency, formatDate and pluralize wait for
-	// their locale data (step 17), and openUrl for actions (step 18).
+	// their locale data (step 17).
 	return a2ui.Value{}, ErrNotYet
 }
 

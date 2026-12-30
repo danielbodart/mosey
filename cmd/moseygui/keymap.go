@@ -123,6 +123,12 @@ func (w *window) routeKey(e key.Event) bool {
 // local surface, such as the copy question, acts on it here. The key
 // itself is not logged.
 func (w *window) keyAction(d *uiWidgets, s *a2ui.Surface, a a2ui.Action) {
+	if a.Call != nil {
+		// A call, such as openUrl: as a Button's press (runCall).
+		open, err := uiview.KeyCall(s, a, d.locale)
+		w.runCall(d, s.Seq, open, err, uiview.KeySource, "key")
+		return
+	}
 	ev, err := uiview.KeyAction(s, a, d.locale)
 	if err != nil {
 		// A call of the context failed (B24): as a Button's press.

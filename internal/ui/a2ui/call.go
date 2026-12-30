@@ -81,6 +81,13 @@ func (d Dyn) calls() int {
 	return d.Call.count()
 }
 
+// inAction is the place of an action's call in the functionCall form
+// (Action). It is no value's place: the call's value goes nowhere, so it
+// takes every return type, openUrl's void too [A2UI common_types.json:
+// an Action's functionCall is any FunctionCall]. It is not a Kind of
+// ui/tlv, which ends at Object.
+const inAction Kind = 0xff
+
 // fits says whether a function that returns r may stand where a value of
 // the type want goes. Null as want is A2UI's DynamicValue: any value. A
 // validation result is a boolean, as A2UI coerces one to the other
@@ -88,9 +95,12 @@ func (d Dyn) calls() int {
 // place takes any value, which A2UI converts to a string [A2UI
 // a2ui_protocol.md, "Type conversion"; its conformance cases put @index,
 // a number, in a Text's text]. A number's place takes a number: @index.
-// openUrl gives nothing, and no function gives a list.
+// openUrl gives nothing, and no function gives a list. An action's call
+// (inAction) takes every type.
 func fits(r ReturnType, want Kind) bool {
 	switch want {
+	case inAction:
+		return true
 	case Null, String:
 		return r != ReturnVoid
 	case Bool:

@@ -896,15 +896,31 @@ func (r *reader) children(where string, v Value) Children {
 	return Children{IDs: ids}
 }
 
-// action reads A2UI's Action in its event form (ui.md §7): a name in the
-// id grammar, and a context whose values are literals, bindings or calls
+// action reads A2UI's Action (ui.md §7) in one of its two forms [A2UI
+// common_types.json, Action]. The event form has a name in the id
+// grammar, and a context whose values are literals, bindings or calls
 // [A2UI DynamicValue]. A literal is not null, and a literal object has no
 // member whose name starts with one "@", as A2UI's schema says, so that a
 // binding is never read as a literal. A call is held to checkCall as a
-// DynamicValue, any value (B24).
-// The functionCall form is refused until openUrl comes as an action
-// (§8.4 of docs/plans/base-catalog-and-themes.md).
+// DynamicValue, any value (B24). The functionCall form is one call, held
+// to checkCall in the place of an action, which takes every return type
+// (inAction): the client runs it at the press [A2UI a2ui_protocol.md,
+// "Local actions"].
 func (r *reader) action(v Value) Action {
+	if v.Kind == Object && hasMember(v, "functionCall") {
+		if !r.members("an action", v, []string{"functionCall"}) {
+			return Action{}
+		}
+		c := r.call("an action's functionCall", member(v, "functionCall"))
+		if r.err != nil {
+			return Action{}
+		}
+		if err := checkCall(c, inAction, 1); err != nil {
+			r.fail("an action's functionCall: %v", err)
+			return Action{}
+		}
+		return Action{Call: c}
+	}
 	if !r.members("an action", v, []string{"event"}) {
 		return Action{}
 	}
@@ -1023,7 +1039,11 @@ func (m *Message) AppendJSON(b []byte) []byte {
 					}
 					b = appendString(b, k.Key)
 					b = append(b, ':')
-					b = appendAction(b, k.Action, false)
+					// A call of a key names mosey's catalog where the
+					// needs allow it, as a component's does
+					// (appendComponents), so that the line reads back
+					// with the same needs.
+					b = appendAction(b, k.Action, m.Needs&NeedsDefault == 0)
 				}
 				b = append(b, '}')
 			}
@@ -1210,6 +1230,11 @@ func appendCall(b []byte, c *Call, tag bool) []byte {
 }
 
 func appendAction(b []byte, a Action, tag bool) []byte {
+	if a.Call != nil {
+		b = append(b, `{"functionCall":`...)
+		b = appendCall(b, a.Call, tag)
+		return append(b, '}')
+	}
 	b = append(b, `{"event":{"name":`...)
 	b = appendString(b, a.Name)
 	if len(a.Context) > 0 {

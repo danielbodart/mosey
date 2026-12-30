@@ -26,6 +26,9 @@
 //
 // formatNumber, formatCurrency, formatDate and pluralize need CLDR
 // locale data. They come in step 17 with golang.org/x/text (B10); until
-// then a call to one fails with ErrNotYet. openUrl is an action, which
-// comes in step 18.
+// then a call to one fails with ErrNotYet.
+//
+// openUrl is an action (step 18): Act runs it at a press and gives the
+// URL, and moseygui opens it by the link policy of a terminal link
+// (internal/gui/links). The evaluator does no I/O for it either.
 package checks

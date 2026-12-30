@@ -169,6 +169,10 @@ func TestALayoutThatNamesAnActionOutsideTheLocalSetIsRefused(t *testing.T) {
 		"keys": create(`"mosey_keys":{"Ctrl+R":{"event":{"name":"refresh"}}}`, terminal("root")),
 		"button": create("", column("root", "t", "b"), terminal("t"),
 			`{"id":"b","component":"Button","child":"l","action":{"event":{"name":"refresh"}}}`, `{"id":"l","component":"Text","text":"r"}`),
+		// A call, A2UI's functionCall form, is no local action either.
+		"a key's call": create(`"mosey_keys":{"Ctrl+O":{"functionCall":{"@call":"openUrl","args":{"url":"https://example.com/"}}}}`, terminal("root")),
+		"a button's call": create("", column("root", "t", "b"), terminal("t"),
+			`{"id":"b","component":"Button","child":"l","action":{"functionCall":{"@call":"openUrl","args":{"url":"https://example.com/"}}}}`, `{"id":"l","component":"Text","text":"r"}`),
 	} {
 		_, err := Parse(strings.NewReader(file))
 		if !errors.Is(err, errLayout) {

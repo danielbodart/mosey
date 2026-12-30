@@ -23,8 +23,10 @@ import (
 // tree is whole only when it stopped nowhere, gives each node a key of
 // its own, keeps every weight in its bounds, shows no Terminal or
 // Surfaces in a remote surface, gives each action the surface's seq and
-// an object as its context, does the same each time, and never changes
-// the surface. KeyAction does the same for each mosey_keys binding.
+// an object as its context, or in the functionCall form no event and no
+// URL from a call that fails, does the same each time, and never changes
+// the surface. KeyAction and KeyCall do the same for each mosey_keys
+// binding.
 // Parts and Select hold to checkStops.
 func FuzzBuild(f *testing.F) {
 	f.Add([]byte(createLine(hostsList, `{"hosts":[{"name":"localhost"},{"name":"dan-mac"}]}`)))
@@ -52,6 +54,17 @@ func FuzzBuild(f *testing.F) {
 		`"@checks":[{"condition":{"@call":"regex","args":{"value":{"@path":"v"},"pattern":"^[a-z]+$"}},"message":"no"}]},`+
 		`{"id":"f","component":"TextField","label":"V","value":{"@path":"v"},"@checks":[{"condition":{"@call":"required","args":{"value":{"@path":"v"}}}}]}`,
 		`{"r":[{"v":"a"},{"v":""},{"v":"B"}]}`)))
+	// Buttons and a key whose actions call openUrl, with a literal url,
+	// a bound one in a row, one that a call makes and one that is no
+	// string, and a call that gives a value (stage 3 step 18).
+	f.Add([]byte(strings.Replace(createLine(`{"id":"root","component":"Column","children":["a","l","c","d"]},`+
+		`{"id":"a","component":"Button","child":"at","action":{"functionCall":{"@call":"openUrl","args":{"url":"https://example.com/"}}}},{"id":"at","component":"Text","text":"a"},`+
+		`{"id":"l","component":"List","children":{"componentId":"r","path":"/rows"}},`+
+		`{"id":"r","component":"Button","child":"rt","action":{"functionCall":{"@call":"openUrl","args":{"url":{"@path":"u"}}}}},{"id":"rt","component":"Text","text":{"@path":"u"}},`+
+		`{"id":"c","component":"Button","child":"ct","action":{"functionCall":{"@call":"openUrl","args":{"url":{"@call":"formatString","args":{"value":"https://e.example/${/rows/0/u}"}}}}}},{"id":"ct","component":"Text","text":"c"},`+
+		`{"id":"d","component":"Button","child":"dt","action":{"functionCall":{"@call":"required","args":{"value":{"@path":"/n"}}}}},{"id":"dt","component":"Text","text":"d"}`,
+		`{"rows":[{"u":"https://r.example/"},{"u":7}],"n":1}`), `"components"`,
+		`"metadata":{"extensions":{"mosey_keys":{"Ctrl+O":{"functionCall":{"@call":"openUrl","args":{"url":{"@path":"/rows/1/u"}}}}}}},"components"`, 1)))
 	// Each align on a Row, a Column and a List (stage 3 step 3).
 	f.Add([]byte(createLine(`{"id":"root","component":"Column","children":["r","l"],"align":"center"},{"id":"r","component":"Row","children":["a"],"align":"end"},`+
 		`{"id":"a","component":"Text","text":"a"},{"id":"l","component":"List","children":["b"],"align":"start"},{"id":"b","component":"Text","text":"b"}`, "")))
@@ -238,7 +251,14 @@ func FuzzBuild(f *testing.F) {
 				if x.Type == "Text" && x.Text != markdown.Plain(x.Runs) {
 					t.Fatalf("a Text's plain text %q is not its runs' %q", x.Text, x.Runs)
 				}
-				if x.Type == "Button" && (x.Action.Seq != s.Seq || x.Action.Context.Kind != a2ui.Object) {
+				// A Button in the functionCall form sends no event, and
+				// a call that fails opens nothing (step 18).
+				switch {
+				case x.Type == "Button" && x.Local:
+					if x.Action.Name != "" || x.Action.Context.Kind != a2ui.Null || x.ActionErr != nil && x.OpenURL != "" {
+						t.Fatalf("a local press %+v opens %q (%v)", x.Action, x.OpenURL, x.ActionErr)
+					}
+				case x.Type == "Button" && (x.Action.Seq != s.Seq || x.Action.Context.Kind != a2ui.Object || x.OpenURL != ""):
 					t.Fatalf("action %+v", x.Action)
 				}
 				for _, c := range x.Children {
@@ -256,6 +276,15 @@ func FuzzBuild(f *testing.F) {
 			checkStops(t, root, lastTab{})
 			checkStops(t, root, closedModals{})
 			for _, k := range s.Keys {
+				if k.Action.Call != nil {
+					// A key in the functionCall form gives no event, and
+					// a call that fails opens nothing (step 18).
+					open, err := KeyCall(s, k.Action, userenv.Locale{})
+					if a, aerr := KeyAction(s, k.Action, userenv.Locale{}); aerr == nil || a.Context.Kind == a2ui.Object || err != nil && open != "" {
+						t.Fatalf("the key %s gives %+v and opens %q (%v)", k.Key, a, open, err)
+					}
+					continue
+				}
 				// A key whose context call fails gives no context: the
 				// press sends nothing (B24).
 				a, err := KeyAction(s, k.Action, userenv.Locale{})

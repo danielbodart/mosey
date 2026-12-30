@@ -2,6 +2,7 @@ package view
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"math"
@@ -146,6 +147,16 @@ type Node struct {
 	// failed step of an action stops it].
 	Action    a2ui.ActionEvent
 	ActionErr error
+	// Local says that the press runs a call on the client: an action in
+	// A2UI's functionCall form, which sends no event to the owner [A2UI
+	// a2ui_protocol.md, "Local actions"; an action message is sent for
+	// "an agent action"]. OpenURL is the URL that its openUrl call gives,
+	// resolved as Action is (checks.Env.Act), or "" for a call to another
+	// function, which opens nothing. ActionErr says why the call failed.
+	// moseygui opens the URL by the link policy of a terminal link
+	// (internal/gui/links); the view does no I/O.
+	Local   bool
+	OpenURL string
 }
 
 // Build is the tree of surface s from its root, or nil when s has no
@@ -225,7 +236,7 @@ func (b *builder) node(id string, scope checks.Scope, parent uint64) *Node {
 		n.Variant = b.enum(c, "variant")
 		n.Children = b.child(c, scope, n.Key)
 		if p, ok := prop(c, "action"); ok {
-			n.Action, n.ActionErr = b.action(id, p.Action, scope)
+			b.press(n, id, p.Action, scope)
 		}
 	case "Card":
 		n.Children = b.child(c, scope, n.Key)
@@ -510,8 +521,38 @@ const KeySource = "root"
 // error says why a call of the context failed: the press then sends
 // nothing (B24).
 func KeyAction(s *a2ui.Surface, a a2ui.Action, locale userenv.Locale) (a2ui.ActionEvent, error) {
+	if a.Call != nil {
+		return a2ui.ActionEvent{Seq: s.Seq, Source: KeySource}, errKeyCall
+	}
 	b := builder{s: s, env: checks.NewEnv(s.Data, nil, locale)}
 	return b.action(KeySource, a, checks.Root)
+}
+
+// errKeyCall is KeyAction of a key whose action is a call: it gives no
+// event, and KeyCall runs it.
+var errKeyCall = errors.New("the key's action is a call, which sends no event")
+
+// KeyCall is a press of the key binding a of surface s whose action is in
+// A2UI's functionCall form (a.Call is not nil): the URL that its openUrl
+// call gives, resolved now in the scope of the root, as KeyAction
+// resolves a context, or "" for a call that opens nothing (Node.Local).
+func KeyCall(s *a2ui.Surface, a a2ui.Action, locale userenv.Locale) (open string, err error) {
+	if a.Call == nil {
+		return "", errors.New("the key's action is an event: KeyAction")
+	}
+	return checks.NewEnv(s.Data, nil, locale).Act(a.Call, checks.Root)
+}
+
+// press resolves the action a into the node n that a press acts on: the
+// event that it sends (action), or in the functionCall form the call
+// that it runs on the client (Node.Local).
+func (b *builder) press(n *Node, source string, a a2ui.Action, scope checks.Scope) {
+	if a.Call != nil {
+		n.Local = true
+		n.OpenURL, n.ActionErr = b.env.Act(a.Call, scope)
+		return
+	}
+	n.Action, n.ActionErr = b.action(source, a, scope)
 }
 
 // action is a press of a Button's action, with its context resolved now

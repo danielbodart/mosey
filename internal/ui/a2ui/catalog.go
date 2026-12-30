@@ -136,8 +136,8 @@ const (
 	// KChildren is A2UI's ChildList: ids, or a template over a list in the
 	// data model.
 	KChildren
-	// KAction is A2UI's Action, in its event form only: the functionCall
-	// form comes with openUrl (§8.4 of docs/plans/base-catalog-and-themes.md).
+	// KAction is A2UI's Action: an event for the owner, or a call that
+	// the client runs at the press (Action).
 	KAction
 	// KGroup is a literal group name, or "" for the default place (ui.md
 	// §11).
@@ -237,8 +237,10 @@ type ComponentDef struct {
 // (ui.md §10). They are in the catalog's own descriptions, because that is
 // what an agent reads.
 const (
-	docAction = "What a press does: an event to the surface's owner. " +
-		"Bind the subject's id into the context, for example {\"plan\": {\"@path\": \"id\"}}, " +
+	docAction = "What a press does: an event to the surface's owner, or a functionCall that the client runs, " +
+		"such as {\"functionCall\": {\"@call\": \"openUrl\", \"args\": {\"url\": \"https://example.com/\"}}}, which sends no event. " +
+		"openUrl opens an http or https URL as a click on a terminal link does. " +
+		"In an event, bind the subject's id into the context, for example {\"plan\": {\"@path\": \"id\"}}, " +
 		"so that a press on an old view still names the subject that the user saw. " +
 		"In a list, bind the row's value, never its position."
 	docListChildren = "Ids, or a template {componentId, path} over a list in the data model. " +
@@ -734,7 +736,7 @@ func filePathSchema() map[string]any {
 // test keeps it so (ui.md §7) [S13 §3.2].
 //
 // The schema is looser than CheckJSONLine where a JSON Schema cannot say
-// a rule simply, for example an Action's functionCall form, or a
+// a rule simply, for example the return type of a call in its place, or a
 // binding's path, which CheckJSONLine holds to RFC 6901. The checker
 // refuses more than the schema; it never takes what the schema refuses.
 func CatalogJSON() []byte {

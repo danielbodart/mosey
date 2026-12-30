@@ -153,8 +153,10 @@ checks each count before it allocates memory.
   sentence "There are no functions" in the catalog text goes.
 - **The wire.** A function travels by its code. A dynamic value gets
   form 2, a call. An unknown form gives `ErrUnknown`, not "malformed",
-  so a later build fails soft. An `Action` can be a call to `openUrl`
-  only.
+  so a later build fails soft. An `Action` can be a call, A2UI's
+  `functionCall` form. A2UI permits any function there; only `openUrl`
+  does something. (Amended 2026-12-30: the plan said `openUrl` only, and
+  A2UI's `Action` takes any `FunctionCall`.)
 - **The checks.** One function, `checkCall`, runs for JSON and for the
   wire. It refuses:
   - a name or a code that is not in the table;
@@ -173,7 +175,8 @@ checks each count before it allocates memory.
   into a typed, bounded BCP 47 tag. It goes to `view.Build` and to
   `checks` as a parameter. `userenv` and its test list it.
 - **`openUrl`** runs only on a press, never on a change of data. It
-  goes through `internal/gui/links`.
+  goes through `internal/gui/links`, as a Ctrl+click on a terminal link
+  does. The press sends no event to the owner (ui.md §7).
 - **A call in an action context** (B24) runs at the press. Its result
   has the same bound as any other context string.
 

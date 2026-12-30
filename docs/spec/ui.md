@@ -774,7 +774,7 @@ the prop's `len` exactly:
 | an enum (`justify`, `variant`, `frame`) | uvarint: the place of the value in the catalog's list, from 0 |
 | a child (`child`) | str: a component id |
 | children (`children`) | u8 form, then: 0 ids, a count of at most `MaxComponents`, then each id as a str; 1 a template, its component id as a str, then its path as a str |
-| an action (`action`, and each of `keys`) | the name as a str, then the context: a count of at most `MaxItems`, then for each entry its key as a str and a value in the form of a string's prop above |
+| an action (`action`, and each of `keys`) | the event form: the name as a str, then the context: a count of at most `MaxItems`, then for each entry its key as a str and a value in the form of a string's prop above. The functionCall form: a name of 0 bytes, which no event has, then a call (below) |
 | a group (`group`) | str: a group, or 0 bytes for the default place |
 | a literal number or boolean (`KLitNumber`, `KLitBool`) | a value of the property's type, with no form byte: it takes no binding |
 | a string list (`KStringList`) | as a string's prop above. The literal is an array of strings, at most `MaxItems` |
@@ -835,7 +835,9 @@ the prop's `len` exactly:
   give.
 - **keys** is an optional field. A key that is not in the key grammar
   of §12 drops its binding alone [D: a later release may add a key
-  name; `versioning.md` §8.2 rule 5]. Each key record has a tail.
+  name; `versioning.md` §8.2 rule 5]. So does a key whose action, or a
+  call in its context, names a function or a parameter that the
+  receiver does not know. Each key record has a tail.
 - **One form for each model.** The component ids of a create or an
   update are strictly increasing. So are the keys of `keys` and of a
   context. An update has at least one component. The path of a data
@@ -2004,14 +2006,32 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
 - `children` is a list of ids, or a template `{componentId, path}` over
   a list in the data model [A2UI]. A template binds each row's value,
   never its position (§10).
-- An `action` is A2UI's event form only: a `name` in the id grammar of
+- An `action` has one of A2UI's two forms [A2UI `common_types.json`,
+  `Action`]. The event form is a `name` in the id grammar of
   §4.1, and an optional `context`. A context value is a binding
   `{"@path": p}`, a call that gives a value (B24), or a literal. A
   call's calls count in `MaxCalls`, and so do those of `mosey_keys`. A
   literal is not null, and a literal
   object has no member whose name is `@` or starts with one `@`, as
-  A2UI's `DynamicValue` says. The `functionCall` form and the event's
-  `userMessage` are refused.
+  A2UI's `DynamicValue` says. The event's `userMessage` is refused.
+- The `functionCall` form is one call, `{"functionCall": {"@call": …}}`,
+  which the client runs at the press [A2UI `a2ui_protocol.md`, "Local
+  actions"]. It can call any function of the set, as A2UI's schema
+  permits; only `openUrl` does something. The press sends no event to
+  the owner: A2UI sends an `action` message only for an event. `openUrl`
+  goes only here, never in a value, a check or a context [A2UI
+  `requiresUserActivation`]. A `Button`, a `FileChooser` and a key of
+  `mosey_keys` take either form. The local layout's keys and Buttons
+  take only local actions (§12), so a call there is refused.
+- **`openUrl`** opens its `url` as a Ctrl+click on a terminal link opens
+  it, by the same policy (`internal/gui/links`, terminal.md §6): http
+  and https only, with no question first. A URL that the policy refuses
+  opens nothing. moseygui runs the opener with the URL as one argument,
+  never through a shell. The url resolves at the press, from the
+  renderer's copy of the data model: a literal, a binding or a call
+  that gives a string. A url that is not a string opens nothing. In a
+  surface with an obscured `TextField`, the log does not show the URL
+  (§5.6).
 - A component has only `id`, `component`, `@catalogId` and its
   properties (§7.0). A2UI's `@accessibility` and `@metadata` are
   refused: catalog v1 has neither.

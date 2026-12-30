@@ -289,7 +289,13 @@ func wireCall(b []byte, c *Call) []byte {
 	return b
 }
 
+// wireAction appends an action (ui.md §4.2): the event form is its name
+// and its context; the functionCall form is a name of 0 bytes, which no
+// event has (validID), then its call.
 func wireAction(b []byte, a Action) []byte {
+	if a.Call != nil {
+		return wireCall(tlv.AppendStr(b, ""), a.Call)
+	}
 	b = tlv.AppendStr(b, a.Name)
 	b = tlv.AppendUvarint(b, uint64(len(a.Context)))
 	for _, e := range a.Context {
@@ -556,8 +562,9 @@ func (d *decoder) readWrites(body *tlv.Reader) (Writes, error) {
 }
 
 // readKeys reads mosey_keys (ui.md §4.2, §12): the field is optional, so
-// a key that this build does not name drops its binding alone
-// (versioning.md §8.2 rule 5): a later release may add key names. The
+// a key that this build does not name, or whose action calls a function
+// that it does not know, drops its binding alone (versioning.md §8.2
+// rule 5): a later release may add key names and functions. The
 // keys are strictly increasing, so one set has one encoding.
 func (d *decoder) readKeys(body *tlv.Reader) ([]KeyBinding, error) {
 	n := body.Count(MaxKeys)
@@ -584,6 +591,14 @@ func (d *decoder) readKeys(body *tlv.Reader) ([]KeyBinding, error) {
 			continue
 		}
 		a, err := readAction(kr)
+		if errors.Is(err, tlv.ErrUnknown) {
+			// A call to a function, or a parameter, of a later release,
+			// in the key's action or its context: the binding drops
+			// alone, as a key name of a later release does. The record
+			// is framed, so the next key reads as before.
+			d.lossy = true
+			continue
+		}
 		if err != nil {
 			return nil, fmt.Errorf("the action of %q: %w", key, err)
 		}
@@ -1127,12 +1142,25 @@ func readContextDyn(vr *tlv.Reader) (Dyn, error) {
 	return Dyn{Call: c}, nil
 }
 
-// readAction reads an action in its event form (ui.md §7): a name in the
-// id grammar and a context sorted by key, with the rules that the JSON
-// checks hold it to, so that the wire takes no action that a socket line
-// could not give.
+// readAction reads an action (wireAction): in its event form a name in
+// the id grammar and a context sorted by key, and in its functionCall
+// form a call, with the rules that the JSON checks hold each to, so that
+// the wire takes no action that a socket line could not give.
 func readAction(r *tlv.Reader) (Action, error) {
 	a := Action{Name: r.Str(MaxID)}
+	if err := r.Err(); err != nil {
+		return Action{}, err
+	}
+	if a.Name == "" {
+		c, err := readCall(r, 1)
+		if err != nil {
+			return Action{}, err
+		}
+		if err := checkCall(c, inAction, 1); err != nil {
+			return Action{}, malformed("an action's call: %v", err)
+		}
+		return Action{Call: c}, nil
+	}
 	n := r.Count(tlv.MaxItems)
 	if err := r.Err(); err != nil {
 		return Action{}, err

@@ -1758,7 +1758,9 @@ mkdir -p "$XDG_CONFIG_HOME/mosey"
 catalog=https://github.com/danielbodart/mosey/catalog/v1
 printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"layout","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Row","children":["terminal","side"]},{"id":"terminal","component":"Terminal","weight":3},{"id":"side","component":"Column","children":["machines","surfaces"],"weight":1},{"id":"machines","component":"Surfaces","group":"machines","weight":1},{"id":"surfaces","component":"Surfaces","group":"","weight":2}],"metadata":{"extensions":{"mosey_mode":"combined","mosey_keys":{"Ctrl+Tab":{"event":{"name":"focusNext"}}}}}}}' \
   >"$XDG_CONFIG_HOME/mosey/layout.jsonl"
-start
+# The stand-in xdg-open of the links' session is on PATH, for openUrl
+# below.
+start PATH="$HARNESS_DIR/bin:$PATH"
 grep -q 'layout mode=combined$' "$log" || fail "the layout file did not give combined mode"
 owner="$HARNESS_DIR/owner"
 mkfifo "$owner.in"
@@ -2123,6 +2125,32 @@ for want in '"code":"ABC"' '"said":"Code: ABC"'; do
   grep -F '"name":"code"' "$owner.out" | grep -qF "$want" ||
     fail "the code's action line has no $want: $(grep -F '"name":"code"' "$owner.out")"
 done
+# openUrl as a Button's action (stage 3 step 18 of
+# docs/plans/base-catalog-and-themes.md, B9): a press opens the URL that
+# its url resolves to, through the stand-in xdg-open, as a Ctrl+click on
+# a terminal link does, and sends the owner no action line. A mailto: URL,
+# which the link policy refuses, opens nothing. A press of an event's
+# Button after them sends its action, so the owner's output holds every
+# action that the presses before it sent.
+: >"$opened"
+# shellcheck disable=SC2016 # ${/page} is formatString's, not the shell's
+printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"links","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Row","children":["docs","mail","after"]},{"id":"docs","component":"Button","child":"docsl","action":{"functionCall":{"@call":"openUrl","args":{"url":{"@call":"formatString","args":{"value":"https://docs.example/${/page}"}}}}}},{"id":"docsl","component":"Text","text":"Docs"},{"id":"mail","component":"Button","child":"maill","action":{"functionCall":{"@call":"openUrl","args":{"url":{"@path":"/mail"}}}}},{"id":"maill","component":"Text","text":"Mail"},{"id":"after","component":"Button","child":"afterl","action":{"event":{"name":"after"}}},{"id":"afterl","component":"Text","text":"After"}],"dataModel":{"page":"p-'"$n"'","mail":"mailto:m-'"$n"'@b.example"},"metadata":{"extensions":{"mosey_group":"tasks","mosey_label":"links-'"$n"'"}}}}' >&4
+# The surface by its own label, as the rows surface.
+linksid() { sed -n 's/^frame id=\([0-9]*\) spoken=".* · links-'"$n"'"$/\1/p' "$log" | tail -1; }
+linksshown() { [ -n "$(linksid)" ]; }
+waitfor "the links surface" linksshown
+lid=$(linksid)
+drv press -surface "$lid" -id docs >/dev/null || fail "the driver did not press Docs"
+waitfor "the Docs press opened" opens 1
+[ "$(cat "$opened")" = "1 https://docs.example/p-$n" ] || fail "the opener got $(cat "$opened"), not 1 https://docs.example/p-$n"
+drv press -surface "$lid" -id mail >/dev/null || fail "the driver did not press Mail"
+waitfor "the mailto: press refused" grep -q "link refused$" "$log"
+drv press -surface "$lid" -id after >/dev/null || fail "the driver did not press After"
+waitfor "the After action" acted '"name":"after"'
+[ "$(wc -l <"$opened")" -eq 1 ] || fail "the mailto: press opened $(tail -1 "$opened")"
+if grep -F '"sourceComponentId":"docs"' "$owner.out" || grep -F '"sourceComponentId":"mail"' "$owner.out"; then
+  fail "an openUrl press sent an action to the owner"
+fi
 nochars
 drv focus >/dev/null || fail "the driver did not focus the terminal"
 exec 4>&-
@@ -2849,4 +2877,4 @@ rm -f "$XDG_CONFIG_HOME/mosey/theme.json"
 waitfor "the built-in theme after the file went" grep -q 'theme primary=#5fe3b8$' "$log"
 finish
 
-echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, focus reports, OSC 52, bell, title bar, window buttons, program status, the urgency hint, cursor blink, cursor shapes, new window, hand-up, the typed bar of path A and B, new window through a jump host, -J, surfaces in combined and separate mode, the hosts list of -list, the copy question, the passphrase question, the align of own surfaces, fields in a List's rows, a FileChooser, checks and a call in a context, MoseyForwardUI refuse and allow, the layout and theme files' watch); screenshots in $out"
+echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, focus reports, OSC 52, bell, title bar, window buttons, program status, the urgency hint, cursor blink, cursor shapes, new window, hand-up, the typed bar of path A and B, new window through a jump host, -J, surfaces in combined and separate mode, the hosts list of -list, the copy question, the passphrase question, the align of own surfaces, fields in a List's rows, a FileChooser, checks and a call in a context, openUrl, MoseyForwardUI refuse and allow, the layout and theme files' watch); screenshots in $out"

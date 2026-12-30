@@ -122,7 +122,8 @@ func returns(def *a2ui.FunctionDef, v a2ui.Value) bool {
 }
 
 // FuzzEval holds the evaluator, for random call trees over random data
-// models with a template at /t, to five rules: it never panics; it stays
+// models with a template at /t, to five rules, and an action's call (Act)
+// to the same: it never panics; it stays
 // within MaxEvals and MaxWork; it writes nothing to the data model, so a
 // refused call changes no state; a result has the function's declared
 // return type; and the same call, data and scope give the same result,
@@ -133,6 +134,10 @@ func FuzzEval(f *testing.F) {
 	f.Add([]byte{1, 2, 1, 3, 1, 0}, "${${${'x'}}}")
 	f.Add([]byte{5, 0, 2, 2, 2, 2, 2, 2, 2, 2}, "${length(value: /a, max: 2)}")
 	f.Add([]byte{0, 3, 3, 3, 5, 2, 5, 1, 7}, `\${x} ${'a\'b'} ${1e21} ${.5}`)
+	// openUrl, whose code 14 is the 14th function, with a bound url and
+	// one that formatString makes from the template.
+	f.Add([]byte{13, 1, 1, 0}, "https://example.com/${/a}")
+	f.Add([]byte{13, 1, 2, 8, 1, 1, 6}, "https://example.com/${/a}")
 	f.Fuzz(func(t *testing.T, tree []byte, tpl string) {
 		g := &gen{b: tree}
 		data := g.value(0)
@@ -173,6 +178,43 @@ func FuzzEval(f *testing.F) {
 			v2, err2 := again.Call(c, sc)
 			if (err == nil) != (err2 == nil) || !v.Equal(v2) || errors.Is(err, ErrBudget) != errors.Is(err2, ErrBudget) {
 				t.Fatalf("two results: %s (%v) and %s (%v)", a2ui.AppendValueJSON(nil, v), err, a2ui.AppendValueJSON(nil, v2), err2)
+			}
+		}
+		// The call as an action's, at a press (Act, step 18): it writes
+		// nothing and stays within the bounds. A call to another function
+		// opens nothing and runs as the same call as a value. openUrl as a
+		// value is blocked, and at a press it gives exactly the string
+		// that its url gives.
+		ea := NewEnv(data, nil, userenv.Locale{})
+		open, aerr := ea.Act(c, sc)
+		if ea.evals > MaxEvals || ea.work > MaxWork {
+			t.Fatalf("Act: %d calls and %d work, over the bounds", ea.evals, ea.work)
+		}
+		if string(a2ui.AppendValueJSON(nil, data)) != string(before) {
+			t.Fatal("Act wrote to the data model")
+		}
+		if def.Name != "openUrl" {
+			if open != "" || (aerr == nil) != (err == nil) {
+				t.Fatalf("Act of %s gave %q, %v; as a value %v", def.Name, open, aerr, err)
+			}
+		} else {
+			if err == nil {
+				t.Fatal("openUrl ran as a value")
+			}
+			var url a2ui.Dyn
+			had := false
+			for _, a := range c.Args {
+				if a.Index == 1 {
+					url, had = a.Value, true
+				}
+			}
+			uv, uerr := NewEnv(data, nil, userenv.Locale{}).value(url, sc, 1)
+			gives := had && uerr == nil && uv.Kind == a2ui.String
+			if aerr == nil && (!gives || open != uv.S) {
+				t.Fatalf("Act opened %q; the url gives %s (%v)", open, a2ui.AppendValueJSON(nil, uv), uerr)
+			}
+			if aerr != nil && (open != "" || gives && !errors.Is(aerr, ErrBudget)) {
+				t.Fatalf("Act failed with %v and %q, but the url gives %s", aerr, open, a2ui.AppendValueJSON(nil, uv))
 			}
 		}
 		// The template alone, through formatString.

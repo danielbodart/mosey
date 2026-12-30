@@ -872,6 +872,14 @@ func fuzzSeeds(f *testing.F) {
 	f.Add(surfacesOf(f, surfaceOf(f, 1, dataLine(`{"i":"star","p":"M0 0h24v24z"}`, column("root", "a", "b", "c", "d"),
 		icon("a", `"warning"`), icon("b", `{"@path":"/i"}`), icon("c", `{"svgPath":"M12 2a10 10 0 1 0 .001 0z"}`),
 		icon("d", `{"svgPath":{"@path":"/p"}}`)))).Diff(NewSurfaces()))
+	// Actions in the functionCall form: openUrl with a literal url, a
+	// bound one and a made one, a call that gives a value, and a key
+	// (stage 3 step 18).
+	f.Add(surfacesOf(f, surfaceOf(f, 1, `{"version":"1.0","createSurface":{"surfaceId":"s",`+catalog+`,"components":[`+
+		column("root", "a", "b", "c", "d")+`,`+callButton("a", "al", openLiteral)+`,`+text("al")+`,`+
+		callButton("b", "bl", openBound)+`,`+text("bl")+`,`+callButton("c", "cl", openMade)+`,`+text("cl")+`,`+
+		callButton("d", "dl", required)+`,`+text("dl")+
+		`],"dataModel":{"url":"https://example.com/a","id":"p1"},"metadata":{"extensions":{"mosey_keys":{"Ctrl+O":{"functionCall":`+openBound+`}}}}}}`)).Diff(NewSurfaces()))
 	// A PNG and a JPEG (stage 3 step 5).
 	f.Add(surfacesOf(f, surfaceOf(f, 1, create(column("root", "a", "b"),
 		imageOf("a", dataURL("image/png", picture(f, "image/png", 2, 1, 0))),

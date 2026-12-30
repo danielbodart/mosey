@@ -134,7 +134,7 @@
         },
         "action": {
           "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/Action",
-          "description": "What a press does: an event to the surface's owner. Bind the subject's id into the context, for example {\"plan\": {\"@path\": \"id\"}}, so that a press on an old view still names the subject that the user saw. In a list, bind the row's value, never its position."
+          "description": "What a press does: an event to the surface's owner, or a functionCall that the client runs, such as {\"functionCall\": {\"@call\": \"openUrl\", \"args\": {\"url\": \"https://example.com/\"}}}, which sends no event. openUrl opens an http or https URL as a click on a terminal link does. In an event, bind the subject's id into the context, for example {\"plan\": {\"@path\": \"id\"}}, so that a press on an old view still names the subject that the user saw. In a list, bind the row's value, never its position."
         },
         "child": {
           "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/Child",

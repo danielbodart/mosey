@@ -312,8 +312,10 @@ func refCheck(c *Call, want Kind, depth int) bool {
 	if def == nil || depth > MaxCallDepth || len(c.Args) > MaxCallArgs {
 		return false
 	}
-	gives := map[ReturnType][]Kind{ReturnString: {String, Null}, ReturnBool: {Bool, String, Null},
-		ReturnValidation: {Bool, String, Null}, ReturnNumber: {Number, String, Null}}
+	// An action's call (inAction) takes every function, openUrl's void
+	// too [A2UI common_types.json, Action].
+	gives := map[ReturnType][]Kind{ReturnString: {String, Null, inAction}, ReturnBool: {Bool, String, Null, inAction},
+		ReturnValidation: {Bool, String, Null, inAction}, ReturnNumber: {Number, String, Null, inAction}, ReturnVoid: {inAction}}
 	if !slices.Contains(gives[def.Returns], want) {
 		return false
 	}
@@ -387,7 +389,7 @@ func refCheck(c *Call, want Kind, depth int) bool {
 }
 
 // wantOf is the type that a fuzzed call stands for.
-var wantOf = []Kind{Null, String, Bool, Number, Array}
+var wantOf = []Kind{Null, String, Bool, Number, Array, inAction}
 
 // FuzzCheckCall holds the checks of a call (§3.4 of
 // docs/plans/base-catalog-and-themes.md) to three rules. The JSON and
@@ -409,6 +411,8 @@ func FuzzCheckCall(f *testing.F) {
 		callJSON("formatCurrency", `"value":{"@path":"/n"},"currency":"EUR"`),
 		callJSON("formatDate", `"value":{"@path":"/d"},"format":"HH:mm"`),
 		callJSON("openUrl", `"url":"https://example.com"`),
+		callJSON("openUrl", `"url":{"@path":"/u"}`),
+		callJSON("openUrl", `"url":`+format),
 		callJSON("length", `"value":"x"`),
 		`{"@call":"@index"}`, `{"@call":"@index","args":{"offset":1}}`,
 		callJSON("regex", `"value":"x","pattern":"(a|ab)*c"`),

@@ -63,17 +63,23 @@ type ContextEntry struct {
 	Value Dyn
 }
 
-// Action is A2UI's Action in its event form: a name for the owner, and a
-// context sorted by key [A2UI]. The functionCall form comes with openUrl
-// (§8.4 of docs/plans/base-catalog-and-themes.md).
+// Action is A2UI's Action in one of its two forms [A2UI common_types.json,
+// Action]. The event form has a name for the owner and a context sorted
+// by key. The functionCall form has Call, a call that the client runs at
+// the press, such as openUrl, and no event goes to the owner [A2UI
+// a2ui_protocol.md, "Local actions"]. Name and Context are then empty.
 type Action struct {
 	Name    string
 	Context []ContextEntry
+	Call    *Call
 }
 
-// calls is the number of calls in a's context, nested calls included.
+// calls is the number of calls in a, nested calls included.
 func (a Action) calls() int {
 	n := 0
+	if a.Call != nil {
+		n += a.Call.count()
+	}
 	for _, e := range a.Context {
 		n += e.Value.calls()
 	}
@@ -81,7 +87,7 @@ func (a Action) calls() int {
 }
 
 func (a Action) equal(o Action) bool {
-	return a.Name == o.Name && slices.EqualFunc(a.Context, o.Context, func(x, y ContextEntry) bool {
+	return a.Name == o.Name && a.Call.equal(o.Call) && slices.EqualFunc(a.Context, o.Context, func(x, y ContextEntry) bool {
 		return x.Key == y.Key && x.Value.equal(y.Value)
 	})
 }

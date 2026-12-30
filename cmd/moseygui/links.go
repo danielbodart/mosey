@@ -82,7 +82,7 @@ func (w *window) linkPress(e mouse.Event) bool {
 	case e.Button == mouse.Left && e.Mod&mouse.Ctrl != 0:
 		l, ok := w.linkUnder(e)
 		if ok {
-			openLink(l.URL, w.env.Environ)
+			openLink(l.URL, w.env.Environ, false)
 		}
 		return ok
 	case e.Button == mouse.Right:
@@ -141,7 +141,7 @@ func (w *window) menuPress(b pointer.Buttons, at f32.Point) bool {
 	case menu.Paste:
 		w.pasting.readClipboard = true
 	case menu.OpenLink:
-		openLink(url, w.env.Environ)
+		openLink(url, w.env.Environ, false)
 	}
 	return true
 }
@@ -162,16 +162,24 @@ func (w *window) menuKey(e key.Event) bool {
 // (terminal.md §6). It runs with environ, the environment main read less
 // MOSEY_FROM. The window does not wait for the opener. On Windows the
 // shell opens it (links.Open), with no program of moseygui's own.
-func openLink(uri string, environ userenv.Environ) {
+//
+// A Button's openUrl comes here too (runCall), by the same policy. hidden
+// says that the URL may hold what the user typed in an obscured
+// TextField, so no log shows it (ui.md §5.6).
+func openLink(uri string, environ userenv.Environ, hidden bool) {
+	shown := uri
+	if hidden {
+		shown = "(hidden)"
+	}
 	if runtime.GOOS == "windows" {
 		if !links.ShellOpenable(uri) {
 			keylogf("link refused")
 			return
 		}
-		keylogf("link open url=%q", uri)
+		keylogf("link open url=%q", shown)
 		go func() {
 			if err := links.Open(uri); err != nil {
-				log.Printf("moseygui: opening the link %q: %v", uri, err)
+				log.Printf("moseygui: opening the link %q: %v", shown, err)
 			}
 		}()
 		return
@@ -181,11 +189,11 @@ func openLink(uri string, environ userenv.Environ) {
 		keylogf("link refused")
 		return
 	}
-	keylogf("link open url=%q", uri)
+	keylogf("link open url=%q", shown)
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Env = environ.List()
 	if err := cmd.Start(); err != nil {
-		log.Printf("moseygui: opening the link %q: %v", uri, err)
+		log.Printf("moseygui: opening the link %q: %v", shown, err)
 		return
 	}
 	go func() { _ = cmd.Wait() }()
@@ -312,4 +320,23 @@ func pointerCursor(m screen.Modes, link bool) pointer.Cursor {
 		return pointer.CursorPointer
 	}
 	return pointer.CursorText
+}
+
+// runCall is the press of an action in A2UI's functionCall form on the
+// surface seq, from a Button or a key: no event goes to the owner [A2UI
+// a2ui_protocol.md, "Local actions"]. open is the URL that its openUrl
+// call gave (view.Node.Local), which opens as a Ctrl+click on a terminal
+// link opens, by the same policy and with no question (openLink): A2UI's
+// openUrl "Opens a URL in a browser", and a click on a link does the same
+// (B9). err says why the call failed: the press then does nothing. A
+// call to another function opens nothing.
+func (w *window) runCall(d *uiWidgets, seq uint64, open string, err error, source, how string) {
+	if err != nil {
+		uilogf("surface %s id=%d source=%s call not run: %v", how, seq, source, err)
+		return
+	}
+	keylogf("surface %s id=%d source=%s call", how, seq, source)
+	if open != "" {
+		openLink(open, w.env.Environ, d.drawn[seq].obscured)
+	}
 }
