@@ -63,7 +63,13 @@ type node struct {
 	// term is the terminal's text's places and caret, for the terminal
 	// only.
 	term *termText
-	act  *action
+	// field marks a TextField: caret is its caret, and sel its
+	// selection, from sel[0] to sel[1], when sel[0] < sel[1], all in
+	// characters of text (B34).
+	field bool
+	caret int
+	sel   [2]int
+	act   *action
 	// focus is GrabFocus's request, or nil when the object takes no
 	// focus that way.
 	focus *driver.Request
@@ -487,6 +493,8 @@ var roles = map[string]Role{
 	"Tabs":          RolePageTabList,
 	"Slider":        RoleSlider,
 	"ChoicePicker":  RoleListBox,
+	"ColorPicker":   RoleColorChooser,
+	"FileChooser":   RoleFileChooser,
 	"DateTimeInput": RoleDateEditor,
 	"ProgressBar":   RoleProgressBar,
 	"AudioPlayer":   RoleAudio,
@@ -557,6 +565,13 @@ func (b *builder) component(parent *node, sc scope, c driver.Component) bool {
 	case "Button":
 		st = st.With(StateFocusable)
 		n.act = &action{name: "click", desc: "Press the button", req: press}
+		// A file's row of a FileChooser is checked while it is chosen.
+		if c.Checked != nil {
+			st = st.With(StateCheckable)
+			if *c.Checked {
+				st = st.With(StateChecked)
+			}
+		}
 		// The button's label is its name: a screen reader does not read
 		// the label's texts again.
 		children = false
@@ -580,6 +595,28 @@ func (b *builder) component(parent *node, sc scope, c driver.Component) bool {
 		// AT-SPI's Value interface, which this bridge does not have yet
 		// (stage 3 step 7 of docs/plans/base-catalog-and-themes.md).
 		st = st.With(StateFocusable)
+	case "ColorPicker":
+		// A colour chooser, named by its label, whose children are its
+		// parts: a slider each for L, C and h, and the hex entry. Its
+		// colour goes to a screen reader as its description, "#rrggbb",
+		// as its swatch shows it; a value that is no colour is said as it
+		// is, with invalid-entry, as the error edge shows it (ui.md §7).
+		// The picker itself is no stop: its parts are.
+		if n.desc == "" {
+			n.desc = clean(c.Value)
+		}
+		if c.Invalid {
+			st = st.With(StateInvalidEntry)
+		}
+	case "FileChooser":
+		// A file chooser, named by its directory, whose children are its
+		// parts: the directory's label, the list of its rows, each a
+		// button described as a directory or a file, the name entry and
+		// the confirm button. Multiple makes it multi-selectable. It is
+		// no stop itself: its list, entry and button are.
+		if c.Multiple {
+			st = st.With(StateMultiSelectable)
+		}
 	case "ProgressBar":
 		// A progress bar takes no keys and no press. Its value goes to a
 		// screen reader as its description, such as "25%", since this
@@ -648,6 +685,16 @@ func (b *builder) component(parent *node, sc scope, c driver.Component) bool {
 			n.role = RolePasswordText
 			n.text = strings.Repeat(secret.Dot, utf8.RuneCountInString(c.Value))
 		}
+		// The caret and the selection that the tree gives, held to the
+		// text; with none, the caret is at the text's end.
+		count := utf8.RuneCountInString(n.text)
+		n.field, n.caret = true, count
+		if c.Caret != nil {
+			n.caret = min(max(*c.Caret, 0), count)
+		}
+		if c.Selection != nil {
+			n.sel = [2]int{min(max(c.Selection.Start, 0), count), min(max(c.Selection.End, 0), count)}
+		}
 		n.focus = &driver.Request{Op: driver.OpFocus, Window: sc.window, Surface: sc.surface, HasSurface: sc.hasSurface, Node: c.Node, HasNode: true}
 	case "Text":
 		n.text, n.hasText = n.name, true
@@ -681,6 +728,24 @@ func (b *builder) component(parent *node, sc scope, c driver.Component) bool {
 			n.desc = sc.termDesc
 		}
 		n.focus = &driver.Request{Op: driver.OpFocus, Window: sc.window}
+	}
+	// A component with a failed check (ui.md §7, "A check"): it is an
+	// invalid entry, as WAI-ARIA's Core AAM maps aria-invalid, and its
+	// messages are its description, after any that it has, as a screen
+	// reader reads aria-describedby. AT-SPI's error-message relation
+	// needs a node that holds the message, which the tree does not have.
+	if c.Invalid {
+		st = st.With(StateInvalidEntry)
+	}
+	if len(c.Checks) > 0 {
+		msgs := make([]string, 0, len(c.Checks)+1)
+		if n.desc != "" {
+			msgs = append(msgs, n.desc)
+		}
+		for _, m := range c.Checks {
+			msgs = append(msgs, clean(m.Message))
+		}
+		n.desc = strings.Join(msgs, "; ")
 	}
 	n.states = st
 	self := b.add(parent, key, n)
@@ -947,6 +1012,9 @@ func (m *Model) diff(old, now map[string]*node) []Event {
 		case o.hasText && n.hasText && o.text != n.text:
 			text = append(text, textEvents(p, o.text, n.text)...)
 		}
+		if n.field {
+			text = append(text, fieldEvents(p, o, n)...)
+		}
 		for st := range stateNames {
 			was, is := o.states.Has(st), n.states.Has(st)
 			switch {
@@ -1003,6 +1071,28 @@ func stateEvent(path string, st State, on bool) Event {
 // characters.
 func textEvents(path, old, now string) []Event {
 	return editEvents(path, diffEdits([]rune(old), []rune(now)))
+}
+
+// fieldEvents is the events of a move of a TextField's caret or a change
+// of its selection, from o to n: TextCaretMoved with the new offset, as
+// GTK's entry sends it, and TextSelectionChanged.
+func fieldEvents(path string, o, n *node) []Event {
+	var out []Event
+	if !o.field || o.caret != n.caret {
+		out = append(out, Event{Path: path, Interface: EventObject, Member: "TextCaretMoved", Detail1: int32(n.caret), Data: int32(0)})
+	}
+	if o.field && o.selection() != n.selection() {
+		out = append(out, Event{Path: path, Interface: EventObject, Member: "TextSelectionChanged", Data: int32(0)})
+	}
+	return out
+}
+
+// selection is n's selection, start first, or 0, 0 when it has none.
+func (n *node) selection() [2]int {
+	if n.sel[0] >= n.sel[1] {
+		return [2]int{}
+	}
+	return n.sel
 }
 
 // termEvents is the events of a change of the terminal o to n: its

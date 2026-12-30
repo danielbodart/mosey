@@ -39,6 +39,9 @@ type Env struct {
 	// started may read (bootstrap.md §9.2.4). A new window is given its
 	// own.
 	Environ userenv.Environ
+	// Locale is the user's locale for the formats of A2UI's functions
+	// (userenv.ParseLocale): every window's surfaces evaluate in it.
+	Locale userenv.Locale
 }
 
 // Parse is the Env that e gives.
@@ -49,5 +52,6 @@ func Parse(e userenv.Environ) Env {
 		ATSPIBus:   e.Get("AT_SPI_BUS_ADDRESS"),
 		Dirs:       userenv.ParseDirs(e),
 		Environ:    e.Without(bootstrap.FromVar),
+		Locale:     userenv.ParseLocale(e),
 	}
 }

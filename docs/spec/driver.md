@@ -157,6 +157,8 @@ Members:
 | `text` | At most 4096 bytes. No C0 or C1 control, no DEL. Use `key` for Enter, Tab and the others. |
 | `key` | A key in the grammar of ui.md §12, for example `Ctrl+Shift+N`. |
 | `x`, `y` | Pixels from the window's top left, 0 to 100000. |
+| `to_x`, `to_y` | Where a drag ends, as `x` and `y`. |
+| `clicks` | A click's count in a quick run: 1 (default), 2 for a double click, 3 for a triple click. |
 | `button` | `left` (default), `middle` or `right`. |
 | `steps` | Wheel notches, -100 to 100, not 0. Positive goes down. |
 | `from` | The first event seq to give. Default: 0, from the oldest line that is kept. |
@@ -178,8 +180,9 @@ Ops:
 | `type` | `window`, `text` (required) | as `focus` |
 | `key` | `window`, `key` (required) | as `focus` |
 | `press` | `window`, `surface`, `id` or `node` (one is required) | as `focus` |
-| `click` | `window`, `x`, `y` (required), `button` | as `focus` |
+| `click` | `window`, `x`, `y` (required), `button`, `clicks` | as `focus` |
 | `scroll` | `window`, `x`, `y`, `steps` (required) | as `focus` |
+| `drag` | `window`, `x`, `y`, `to_x`, `to_y` (required) | as `focus` |
 | `buttons` | `layout` (required) | as `focus` |
 
 `seq` is the seq of the last event line before the request. Thus
@@ -189,7 +192,8 @@ What each act does:
 
 - `focus`: with no `surface`, it gives the keys to the terminal. With
   a `surface`, it gives the keys to that surface, and with an `id` or
-  `node`, to that field, `ChoicePicker` or `DateTimeInput`.
+  `node`, to that field, `ChoicePicker` or `DateTimeInput`. A field in
+  a `List`'s row gets the keys in it, as a click on it does (B35).
 - `type`: the text goes where a typed key goes now, as one edit.
 - `key`: a press, the text that the key types (when no Ctrl, Alt or
   Super is held), and a release, as Wayland gives them. A key with
@@ -206,13 +210,23 @@ What each act does:
   user's press reaches it. A `Slider`, a `ChoicePicker`, a
   `DateTimeInput` and a `Tabs` take no press: a click or the keys move
   or choose them. A `ProgressBar` takes no press and no click: a click
-  on it goes to its surface.
+  on it goes to its surface. A `ColorPicker` takes no press itself:
+  its parts take what their kinds take. Neither does a `FileChooser`:
+  a press on a directory's row writes what the mode says and sends
+  `navigate`, a press on a file's row chooses the file, and a press on
+  its last `Button` sends its action (ui.md §7).
 - `click`: a press and a release at X, Y, on what the last frame drew
-  there. On a `Slider`'s track it moves the thumb to X. On an option of
+  there. On a `TextField` it selects the field and puts its caret at
+  the character nearest X, Y. With `clicks` 2 it selects the word
+  there, and with 3 the whole text (B34). On a `Slider`'s track it
+  moves the thumb to X; on a `ColorPicker`'s slider that writes the
+  picker's colour. On an option of
   a `ChoicePicker` it chooses the option. On a picker's filter field it
   puts the selection in the filter. On a title of a `Tabs` it makes
   its tab active. On a part of a `DateTimeInput`'s field it selects the
-  field with the cursor on that part. On a day of its grid it makes
+  field with the cursor on that part. A click on a field in a `List`'s
+  row goes into the field, so the keys type into it (B35). On a day of
+  its grid it makes
   that day the date, and on an arrow it shows the month before or
   after. A day out of the range takes no click. On a `Modal`'s trigger it opens the `Modal`, after
   what the click does on the trigger's own component. On an open
@@ -223,6 +237,10 @@ What each act does:
   each notch, and on a `longText` field whose text scrolls, one line
   for each notch. In the
   terminal, it is a wheel event of STEPS notches.
+- `drag`: a press of the left button at X, Y, a move to TO_X, TO_Y and
+  a release there. It must start on a `TextField`: the press puts the
+  caret, and the drag selects the text up to the character nearest
+  TO_X, TO_Y. A drag that starts anywhere else is refused.
 - `buttons`: sets the window buttons, as the settings portal does.
 
 A key, a click and a scroll go to the named window. They do not need
@@ -323,6 +341,22 @@ A component has:
   rects of the arrows. Its `value` is the text that its field shows,
   with the letters of an empty part (`2026-12-DD`). `invalid` is `true`
   while the field does not write that text (ui.md §7).
+- A `ColorPicker`'s `value` is its value as it is, and `invalid` is
+  `true` when it is no `#rrggbb`: its swatch has the error edge. Its
+  `children` are its parts, in order: a `Slider` each, `Lightness`,
+  `Chroma` and `Hue`, then the `TextField` `Hex`, whose `value` is the
+  text that it shows and whose `invalid` says that the text is no
+  colour, which it does not write. Each part has the picker's `id`.
+- A `FileChooser`'s `text` is its directory, its `variant` its mode
+  (`open`, `save` or `directory`), and `multiple` is `true` when the
+  user chooses any number of files. `choices` are its entries, each
+  with its `label`, its path as `value`, and `chosen`, with no `rect`.
+  Its `children` are its parts, in order: the `Text` of the directory,
+  the `List` of rows, the `TextField` `Name` in mode `save`, and the
+  `Button` of its action. Each row is a `Button`, with the action
+  `navigate` for a directory's and none for a file's, whose
+  accessibility description is `directory` or `file`, and a file's row
+  has `checked`. Each part has the chooser's `id`.
 - `open`: a `Modal`'s state, `true` or `false`. Its `rect` is its
   trigger's, and its `children` are its trigger and then its content,
   which has rects only while it is open. `dialog` and `close` are where
@@ -334,12 +368,24 @@ A component has:
 - `runs`: a Text's text in runs of one style, when it has a mark (B12).
   Each run has `text`, and `bold`, `italic` and `code` when they are
   true. A Text with no mark has no `runs`.
+- `caret` and `selection`: a `TextField`'s caret, and its selection
+  with `start` and `end`, when it has one. Each is a character offset
+  into `value` (B34). An obscured field has them too: they count its
+  dots. A field that the user did not edit or move in has its caret at
+  the end.
 - `value`: a field's value. Dots for an obscured field (§6). For a
   `number` field, the text that the user typed, also when it is no
   number. `invalid` is `true` while that text is no number: the field
   has its error edge and does not write the text (ui.md §7).
+- `checks`: the failed checks of a component's `@checks`, in order,
+  each with its `message` and its `severity` (ui.md §7, "A check").
+  `invalid` is `true` when one of severity `error` failed, and a
+  `Button` then has `enabled` `false`.
 - `obscured`, `revealed` (its eye shows the text), `selected` (the
-  keyboard selection is on it), `enabled`, `action` (a Button's).
+  keyboard selection is on it), `editing` (a field that the keys type
+  into: a selected field outside a `List`, or a field in a `List`'s row
+  after Enter, Tab or a click; a field selected on its row only is
+  `selected` and not `editing`, B35), `enabled`, `action` (a Button's).
 - `rect`: where the last frame drew it, for a component that takes a
   press or a click, and for a `ProgressBar`'s track.
 - `accessibility`: A2UI's `label`, `description`, `live` and `hidden`.
@@ -349,7 +395,9 @@ An obscured TextField has one child, its eye, with the id `FIELD.eye`.
 
 The tree has the data that AT-SPI needs: roles from `kind`, names
 from `accessibility`, states from `focus`, `selected`, `enabled`,
-`revealed`, `checked` and `invalid` (`invalid-entry`), and extents from `rect`. A `ChoicePicker` is a
+`revealed`, `checked` and `invalid` (`invalid-entry`), descriptions
+from `accessibility` and then the messages of `checks`, and extents
+from `rect`. A `ChoicePicker` is a
 list box, and each of its `choices` is a radio button, or a check box
 when the user can choose many, whose action is a click at its centre.
 A `Tabs` is a page tab list, and each of its `tabs` is a page tab,
@@ -363,7 +411,12 @@ editor whose text is its `value`, `invalid-entry` while `invalid`. Its
 children are a push button for each arrow, then one for each day,
 named by its date (`2026-12-29`), selected when it is `chosen`,
 sensitive only when `enabled`, and whose action is a click at its
-centre. The AT-SPI bridge builds its objects from this tree (`accessibility.md`).
+centre. A `ColorPicker` is a colour chooser named by its label, whose
+description is its `value`, `invalid-entry` while `invalid`, and whose
+children are its parts. A `FileChooser` is a file chooser named by its
+directory, multi-selectable while `multiple`, whose children are its
+parts; a file's row is a push button that is checkable, and checked
+while it is chosen. The AT-SPI bridge builds its objects from this tree (`accessibility.md`).
 
 ## 6. Obscured values
 
@@ -417,9 +470,10 @@ no patch to the Gio fork]:
 
 - `type` and `key` go to the window's key handler, as key events and
   edit events.
-- `click` and `scroll` hit-test the rects of the last frame, and call
-  the press, the eye, the field, the list or the terminal's pointer
-  handler.
+- `click`, `scroll` and `drag` hit-test the rects of the last frame,
+  and call the press, the eye, the field, the list or the terminal's
+  pointer handler. A click and a drag on a field call the field's own
+  press and drag handlers, which a real pointer calls.
 - `press` and `focus` call the same press and focus code as a click
   and Tab.
 

@@ -78,6 +78,9 @@ func shell(b tokens) {
 	// tint of its own; the half is D: Claude].
 	b.num("state.selected.alpha", 0.12)
 	b.num("state.hover.alpha", 0.06)
+	// A disabled Button draws at half strength [A2UI web_core's Button:
+	// opacity 0.5 while its checks fail].
+	b.num("state.disabled.alpha", 0.5)
 
 	// The space round a label, as multiples of spacing.pad [D: Claude,
 	// 2026-12-16, from the mockup: a row 12 px at the sides, a button
@@ -210,6 +213,13 @@ func shell(b tokens) {
 	// characters, CSS's initial tab-size, which a textarea has.
 	b.num("control.field.long.lines", 3)
 	b.num("control.field.tab-size", 8)
+	// A TextField's caret is a line as wide as GTK's text caret, a share
+	// of the line's height (gtk-cursor-aspect-ratio), as the terminal's
+	// line cursor is; its selected text has the terminal's selection
+	// behind it, so that a selection looks the same in the whole window
+	// [D: Claude, 2026-12-29].
+	b.ref("control.field.caret", Number, "terminal.line-ratio")
+	b.ref("control.field.selection", Color, "terminal.selection")
 
 	// A DateTimeInput's day grid has cells of 40 px, as Material 3's
 	// date picker draws its days (a 40 dp container), 8 px below its
@@ -219,6 +229,30 @@ func shell(b tokens) {
 	b.px("control.date.cell", 40)
 	b.ref("control.date.gap", Dimension, "spacing.2")
 	b.num("control.date.disabled", 0.38)
+
+	// A ColorPicker's swatch is 40 px high, the height of a DateTimeInput's
+	// cell, with the corner of a Button, and an edge of the outline so
+	// that a colour close to the surface still shows its bounds. Its
+	// parts are 8 px apart [D: Claude, 2026-12-29].
+	b.px("control.colour.swatch", 40)
+	b.ref("radius.swatch", Dimension, "radius.button")
+	b.ref("control.colour.gap", Dimension, "spacing.2")
+
+	// A FileChooser is at most 360 px high, so that a directory of many
+	// entries scrolls in its List (B33) and its button stays in view
+	// [D: Claude, 2026-12-29: about five rows of the List show, with the
+	// path above and the button below].
+	b.px("control.file.height", 360)
+
+	// A List that has rows shows at least its first row, also in a
+	// place too small for it, such as a FileChooser that shares its
+	// place with other surfaces: a List that shows no row cannot be
+	// used. One row is enough to use it, and more would cut the parts
+	// after it, such as a FileChooser's confirm Button, out of a small
+	// place [D: Claude, 2026-12-29: with 3, the gui-smoke chooser lost
+	// its Save Button]. What does not fit is cut, as a surface taller
+	// than its share is (ui.md §11).
+	b.num("control.list.min-rows", 1)
 
 	// A ProgressBar is a track of 4 px with round ends, the fill in the
 	// primary colour on the secondary container, as Material 3's linear

@@ -40,11 +40,14 @@ const (
 	ReturnValidation
 	ReturnString
 	ReturnVoid
+	// ReturnNumber is what @index gives [A2UI common_types.json,
+	// IndexSystemFunction].
+	ReturnNumber
 )
 
 // returnNames are A2UI's names of the return types.
 var returnNames = map[ReturnType]string{ReturnBool: "boolean", ReturnValidation: "validationResult",
-	ReturnString: "string", ReturnVoid: "void"}
+	ReturnString: "string", ReturnVoid: "void", ReturnNumber: "number"}
 
 // ParamDef is one parameter of a function.
 type ParamDef struct {
@@ -70,7 +73,12 @@ type FunctionDef struct {
 	// on a change of data [A2UI requiresUserActivation] (§3.4 of the
 	// plan: openUrl).
 	UserActivation bool
-	Doc            string
+	// System marks a system function of A2UI, such as @index: it belongs
+	// to no catalog, so a call to it takes no catalog and catalog.json
+	// does not list it [A2UI a2ui_protocol.md, "Reserved Protocol
+	// Directives"].
+	System bool
+	Doc    string
 }
 
 // The texts of the parameters that several functions share.
@@ -92,7 +100,7 @@ var Functions = []FunctionDef{
 		Params: []ParamDef{
 			{Name: "value", Index: 1, Type: ArgString, Required: true, Doc: docValueString},
 			{Name: "pattern", Index: 2, Type: ArgPattern, Required: true,
-				Doc: "The regular expression, at most 256 bytes. mosey takes Go's RE2 syntax (Perl flags), which runs in linear time."}}},
+				Doc: "The regular expression in A2UI's regex dialect, at most 256 code points. mosey refuses a lookahead, which Go's RE2 does not have."}}},
 	{Name: "length", Code: 3, Returns: ReturnValidation, OneOf: []string{"min", "max"},
 		Doc: "Checks the length of a string.",
 		Params: []ParamDef{
@@ -157,6 +165,14 @@ var Functions = []FunctionDef{
 		Doc: "Opens a URL by the link policy of moseygui, only on a press.",
 		Params: []ParamDef{
 			{Name: "url", Index: 1, Type: ArgString, Required: true, Doc: "The URL to open."}}},
+	// @index is A2UI's system function, not a function of the basic
+	// catalog: the row's place in the list of the innermost template,
+	// from 0 [A2UI a2ui_protocol.md, "The @index function"; B27 of
+	// docs/plans/base-catalog-and-themes.md]. Its args are optional.
+	{Name: "@index", Code: 15, Returns: ReturnNumber, System: true,
+		Doc: "The 0-based index of the current item of a List template.",
+		Params: []ParamDef{
+			{Name: "offset", Index: 1, Type: ArgNumber, Doc: "Added to the index; 1 gives 1-based indexing. Defaults to 0."}}},
 }
 
 var (
@@ -211,6 +227,9 @@ func functionSchemas() (map[string]any, []any) {
 	fns := map[string]any{}
 	var anyOf []any
 	for _, f := range Functions {
+		if f.System {
+			continue // A2UI's catalog.json lists no system function
+		}
 		props := map[string]any{}
 		var required []string
 		for _, p := range f.Params {

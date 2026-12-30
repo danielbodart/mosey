@@ -93,7 +93,7 @@ func FuzzCall(f *testing.F) {
 // every other string, so the model must never give it.
 const marker = "☃"
 
-var fuzzKinds = []string{"Column", "Row", "Text", "Button", "TextField", "List", "Eye", "CheckBox", "Tabs", "Modal", "DateTimeInput", "ProgressBar", "Unknown"}
+var fuzzKinds = []string{"Column", "Row", "Text", "Button", "TextField", "List", "Eye", "CheckBox", "Tabs", "Modal", "DateTimeInput", "ProgressBar", "ColorPicker", "FileChooser", "Unknown"}
 
 // fuzzTree is a window whose surface's tree is made from shape: each
 // byte adds a component of some kind, in the last one or beside it, with
@@ -143,6 +143,23 @@ func fuzzTree(shape []byte, title, text, value string, focus bool) driver.Window
 			v := []float64{0.25, -1, 7, math.NaN()}[int(b>>5)%4]
 			c.Progress = &v
 		}
+		if c.Kind == "ColorPicker" {
+			// A colour, or a value that is none, with the error edge;
+			// its parts come as the next bytes' components inside it.
+			c.Value, c.Invalid = value, b&16 != 0
+		}
+		if c.Kind == "FileChooser" {
+			// A chooser of one or many files, with entries; its parts
+			// come as the next bytes' components inside it.
+			c.Multiple = b&16 != 0
+			c.Choices = []driver.Choice{{Label: text, Value: value, Chosen: b&32 != 0}}
+		}
+		if c.Kind == "Button" && b&64 != 0 {
+			// A file's row of a FileChooser, chosen or not.
+			on := b&32 != 0
+			c.Checked = &on
+			c.Accessibility = &driver.Accessibility{Label: text, Description: "file"}
+		}
 		if c.Kind == "DateTimeInput" {
 			// A field with or without its grid, whose days may have
 			// rects or not and be in the range or not. It shows its
@@ -180,6 +197,11 @@ func fuzzTree(shape []byte, title, text, value string, focus bool) driver.Window
 				c.Variant = "obscured"
 			}
 		}
+		if c.Kind == "TextField" && b&2 != 0 {
+			// A caret and a selection that may be outside the text.
+			at, start, end := int(b)-100, int(b)%7-2, int(b)%13
+			c.Caret, c.Selection = &at, &driver.Span{Start: start, End: end}
+		}
 		parent := stack[len(stack)-1]
 		parent.Children = append(parent.Children, c)
 		if b&64 != 0 {
@@ -216,6 +238,12 @@ func FuzzTree(f *testing.F) {
 	f.Add([]byte{0x51}, []byte{0x30}, "title", "notes", "one", true)
 	// A DateTimeInput with its grid, then one with only its field.
 	f.Add([]byte{0x5e}, []byte{0x46}, "title", "2026-12", "2026-12-29", true)
+	// A ColorPicker with a TextField, then one whose value
+	// is no colour.
+	f.Add([]byte{12, 4}, []byte{26}, "title", "Accent", "#5fe3b8", true)
+	// A FileChooser with a List of a chosen file's row, then one of many
+	// files.
+	f.Add([]byte{14, 5, 99}, []byte{30}, "title", "/home/dan/", "/home/dan/a.txt", true)
 	f.Fuzz(func(t *testing.T, shape1, shape2 []byte, title, text, value string, focus bool) {
 		m := New("moseygui", "1")
 		m.SetBus(":1.5")
@@ -246,6 +274,14 @@ func check(t *testing.T, m *Model, events []Event) {
 		n := m.nodes[p]
 		if n.states.Has(StateFocused) {
 			focused++
+		}
+		if n.field {
+			// A field's caret and selection are in its text (B34).
+			count := len([]rune(n.text))
+			sel := n.selection()
+			if c := caret(n, int32(count)); c < 0 || int(c) > count || sel[0] < 0 || sel[1] > count {
+				t.Fatalf("%s: caret %d, selection %v of %d characters", p, c, sel, count)
+			}
 		}
 		for i, c := range n.children {
 			ch, ok := m.nodes[c]

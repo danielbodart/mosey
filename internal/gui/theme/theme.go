@@ -74,6 +74,9 @@ type Theme struct {
 	GlowSteps, GlowAlpha      float64
 	ButtonHover               float64
 	SelectedAlpha, HoverAlpha float64
+	// DisabledAlpha is the strength of a disabled Button: one whose
+	// checks fail (ui.md §7, internal/gui/checks).
+	DisabledAlpha float64
 	// The space round the label of a chip, a row, a Button and a
 	// TextField, as multiples of Pad, so that a file that changes
 	// spacing.pad changes them all.
@@ -151,10 +154,23 @@ type Theme struct {
 	// high, and the distance between two tab stops in its text, in
 	// characters (CSS's tab-size). Both are whole numbers.
 	FieldLongLines, FieldTabSize float64
+	// A TextField's caret (B34 of plans/base-catalog-and-themes.md): its
+	// width as a share of the text's line height, and the fill behind
+	// its selected text.
+	FieldCaret     float64
+	FieldSelection color.NRGBA
 	// A DateTimeInput (Date): the side of a day's cell in its grid and
 	// the gap between its field, the row of its month and the grid, in
 	// dp, and the share of its alpha that a day out of the range keeps.
 	DateCell, DateGap, DateDisabled float64
+	// A ColorPicker (Colour): the height of its swatch and its corner,
+	// and the gap between its label, its swatch and its parts, in dp.
+	ColourSwatch, ColourRadius, ColourGap float64
+	// A FileChooser (File): the most height that it takes, in dp.
+	FileHeight float64
+	// A List that has rows is never laid out shorter than its first
+	// ListMinRows rows, or all of them when it has fewer (ui.md §7).
+	ListMinRows float64
 	// A ProgressBar (Progress): the height of its track and its corner,
 	// in dp; the share of the track that an indeterminate fill takes;
 	// and the time that the fill takes to slide once across it.
@@ -364,6 +380,7 @@ var known = func() []knownToken {
 		num("state.button.hover", 0, 1, func(t *Theme) *float64 { return &t.ButtonHover }),
 		num("state.selected.alpha", 0, 1, func(t *Theme) *float64 { return &t.SelectedAlpha }),
 		num("state.hover.alpha", 0, 1, func(t *Theme) *float64 { return &t.HoverAlpha }),
+		num("state.disabled.alpha", 0, 1, func(t *Theme) *float64 { return &t.DisabledAlpha }),
 		dim("radius.card", func(t *Theme) *float64 { return &t.CardRadius }),
 		shape("card.shape", cardShapes, func(t *Theme) *string { return &t.CardShape }),
 		dim("divider.thickness", func(t *Theme) *float64 { return &t.DividerThickness }),
@@ -415,9 +432,16 @@ var known = func() []knownToken {
 		dim("control.field.error-edge", func(t *Theme) *float64 { return &t.FieldErrorEdge }),
 		whole("control.field.long.lines", 1, 20, func(t *Theme) *float64 { return &t.FieldLongLines }),
 		whole("control.field.tab-size", 1, 16, func(t *Theme) *float64 { return &t.FieldTabSize }),
+		num("control.field.caret", 0, 0.5, func(t *Theme) *float64 { return &t.FieldCaret }),
+		col("control.field.selection", func(t *Theme) *color.NRGBA { return &t.FieldSelection }),
 		dim("control.date.cell", func(t *Theme) *float64 { return &t.DateCell }),
 		dim("control.date.gap", func(t *Theme) *float64 { return &t.DateGap }),
 		num("control.date.disabled", 0, 1, func(t *Theme) *float64 { return &t.DateDisabled }),
+		dim("control.colour.swatch", func(t *Theme) *float64 { return &t.ColourSwatch }),
+		dim("radius.swatch", func(t *Theme) *float64 { return &t.ColourRadius }),
+		dim("control.colour.gap", func(t *Theme) *float64 { return &t.ColourGap }),
+		dim("control.file.height", func(t *Theme) *float64 { return &t.FileHeight }),
+		whole("control.list.min-rows", 1, 16, func(t *Theme) *float64 { return &t.ListMinRows }),
 		dim("control.progress.track", func(t *Theme) *float64 { return &t.ProgressTrack }),
 		dim("radius.progress", func(t *Theme) *float64 { return &t.ProgressRadius }),
 		// A share of 0 would draw no fill, so an indeterminate bar would

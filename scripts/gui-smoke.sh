@@ -15,7 +15,8 @@
 # sway sets (G14), Ctrl+Shift+N (terminal.md §7.1), and last the window's
 # stack through a jump host, with Ctrl+Shift+N through it (jump.md §14.3,
 # §14.4, §7.6), and a test owner's surface in combined and in separate mode
-# (docs/spec/ui.md §11, §12, §16), and the hosts list of moseygui -list
+# (docs/spec/ui.md §11, §12, §16) with a FileChooser that the script
+# fills as its owner, and the hosts list of moseygui -list
 # (ui.md §7.1), the copy question (§7.4), and the passphrase question
 # (§7.5), with the align of these own surfaces (B32), and MoseyForwardUI
 # refuse and allow (§3.4). It saves the screenshots as OUT/moseygui.png,
@@ -29,7 +30,9 @@
 # OUT/moseygui-sessions-attach.png, OUT/moseygui-consent.png,
 # OUT/moseygui-consent-yes.png, OUT/moseygui-consent-list.png,
 # OUT/moseygui-passphrase.png, OUT/moseygui-ui-allow.png,
-# OUT/moseygui-separate.png, and for the cursor's shapes
+# OUT/moseygui-separate.png, OUT/moseygui-files-shared.png,
+# OUT/moseygui-files-open.png,
+# OUT/moseygui-files-save.png, and for the cursor's shapes
 # OUT/moseygui-cursor-underline.png, OUT/moseygui-cursor-bar.png and
 # OUT/moseygui-cursor-block.png.
 #
@@ -1755,7 +1758,9 @@ mkdir -p "$XDG_CONFIG_HOME/mosey"
 catalog=https://github.com/danielbodart/mosey/catalog/v1
 printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"layout","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Row","children":["terminal","side"]},{"id":"terminal","component":"Terminal","weight":3},{"id":"side","component":"Column","children":["machines","surfaces"],"weight":1},{"id":"machines","component":"Surfaces","group":"machines","weight":1},{"id":"surfaces","component":"Surfaces","group":"","weight":2}],"metadata":{"extensions":{"mosey_mode":"combined","mosey_keys":{"Ctrl+Tab":{"event":{"name":"focusNext"}}}}}}}' \
   >"$XDG_CONFIG_HOME/mosey/layout.jsonl"
-start
+# The stand-in xdg-open of the links' session is on PATH, for openUrl
+# below.
+start PATH="$HARNESS_DIR/bin:$PATH"
 grep -q 'layout mode=combined$' "$log" || fail "the layout file did not give combined mode"
 owner="$HARNESS_DIR/owner"
 mkfifo "$owner.in"
@@ -1857,6 +1862,297 @@ if grep -qF "$secret" "$log" "$log.stderr"; then fail "the key log holds the sec
 nochars
 wtype -M ctrl -k Tab -m ctrl
 waitfor "the focus back in the terminal after the secret" counted "surface focus id=0 window=main$" 3
+# Fields in a List's rows (B35 of docs/plans/base-catalog-and-themes.md):
+# a row is selected first, Enter goes into its field, Escape comes back
+# out to the row, and ArrowDown moves to the next row. Each field keeps
+# what was typed, and Enter in a one-line field goes on to mosey_keys,
+# whose action carries every row's text. A DateTimeInput row and a
+# ColorPicker's hex row take the keys in the same way. The driver's keys
+# take the real keys' path (driver.md §4).
+printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"rows","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Column","children":["list"]},{"id":"list","component":"List","children":["r1","r2","r3","r4","when","colour"]},{"id":"r1","component":"TextField","label":"One","value":{"@path":"/v/0"}},{"id":"r2","component":"TextField","label":"Two","value":{"@path":"/v/1"}},{"id":"r3","component":"TextField","label":"Three","value":{"@path":"/v/2"}},{"id":"r4","component":"TextField","label":"Four","value":{"@path":"/v/3"}},{"id":"when","component":"DateTimeInput","label":"When","value":{"@path":"/d"}},{"id":"colour","component":"ColorPicker","label":"Colour","value":{"@path":"/c"}}],"dataModel":{"v":["","","",""],"d":"","c":"#123456"},"metadata":{"extensions":{"mosey_group":"tasks","mosey_label":"rows-'"$n"'","mosey_keys":{"Enter":{"event":{"name":"rows","context":{"three":{"@path":"/v/2"},"four":{"@path":"/v/3"},"when":{"@path":"/d"},"colour":{"@path":"/c"}}}}}}}}}' >&4
+# The surface by its own label: newsurface compares with the first
+# surface only, so the secret surface would pass it too.
+rowsid() { sed -n 's/^frame id=\([0-9]*\) spoken=".* · rows-'"$n"'"$/\1/p' "$log" | tail -1; }
+rowsshown() { [ -n "$(rowsid)" ]; }
+waitfor "the rows surface" rowsshown
+rid=$(rowsid)
+drv focus -surface "$rid" >/dev/null || fail "the driver did not focus the rows surface"
+waitfor "the selection on the first row" grep -q "surface select id=$rid source=r1 row=0 item=0 edit=row$" "$log"
+drv key ArrowDown ArrowDown Enter >/dev/null || fail "the driver did not press the keys"
+waitfor "the keys in the third row's field" grep -q "surface select id=$rid source=r3 row=2 item=0 edit=field$" "$log"
+drv type "three-$n" >/dev/null || fail "the driver did not type"
+drv key Escape ArrowDown >/dev/null || fail "the driver did not press the keys"
+waitfor "the fourth row" grep -q "surface select id=$rid source=r4 row=3 item=0 edit=row$" "$log"
+drv screenshot "$out/moseygui-rows-row.png" >/dev/null || fail "the driver gave no screenshot"
+# On a row, typed text goes into no field.
+drv type "lost" >/dev/null || fail "the driver did not type"
+drv key Enter >/dev/null || fail "the driver did not press Enter"
+waitfor "the keys in the fourth row's field" grep -q "surface select id=$rid source=r4 row=3 item=0 edit=field$" "$log"
+drv screenshot "$out/moseygui-rows-field.png" >/dev/null || fail "the driver gave no screenshot"
+drv type "four-$n" >/dev/null || fail "the driver did not type"
+drv key Enter >/dev/null || fail "the driver did not press Enter"
+waitfor "the rows' action" acted '"name":"rows"'
+rows=$(grep -F '"name":"rows"' "$owner.out" | tail -1)
+for want in "\"three\":\"three-$n\"" "\"four\":\"four-$n\""; do
+  case $rows in
+  *"$want"*) ;;
+  *) fail "the rows' action line has no $want: $rows" ;;
+  esac
+done
+# The DateTimeInput's row, then the ColorPicker's sliders and its hex
+# field. A Tab in the hex field comes back out to the row, and the next
+# Tab leaves the List.
+drv key Escape ArrowDown Enter >/dev/null || fail "the driver did not press the keys"
+waitfor "the keys in the date" grep -q "surface select id=$rid source=when row=4 item=0 edit=field$" "$log"
+drv type "20270102" >/dev/null || fail "the driver did not type the date"
+waitfor "the date written" grep -q "surface date id=$rid source=when shown=\"2027-01-02\" written=true$" "$log"
+drv key Escape ArrowDown ArrowDown ArrowDown ArrowDown Enter >/dev/null || fail "the driver did not press the keys"
+waitfor "the keys in the hex field" grep -q "surface select id=$rid source=colour row=8 item=0 edit=field$" "$log"
+drv key Backspace Backspace Backspace Backspace Backspace Backspace Backspace >/dev/null || fail "the driver did not press Backspace"
+drv type "#abcdef" >/dev/null || fail "the driver did not type the colour"
+waitfor "the colour written" grep -q "surface colour id=$rid source=colour value=#abcdef$" "$log"
+# fieldis ID VALUE CARET SELECTION: the TextField ID shows VALUE, with
+# its caret at CARET and SELECTION, JSON such as {"start":1,"end":2} or
+# null (driver.md §5).
+fieldis() {
+  drv tree | jq -e --arg id "$1" --arg v "$2" --argjson c "$3" --argjson sel "$4" \
+    '[.. | objects | select(.kind? == "TextField" and .id? == $id)][0] | .value == $v and .caret == $c and .selection == $sel' >/dev/null
+}
+# The hex field's caret (B34): its moves and its edits act on the one
+# text that shows, as in any TextField. A character goes in at the
+# caret, Shift+ArrowLeft selects it, Delete takes it out, and Ctrl+A
+# selects all.
+drv key Home ArrowRight >/dev/null || fail "the driver did not press the keys"
+waitfor "the hex caret after Home and ArrowRight" fieldis colour "#abcdef" 1 null
+drv type "9" >/dev/null || fail "the driver did not type"
+waitfor "the 9 at the hex caret" fieldis colour "#9abcdef" 2 null
+drv key Shift+ArrowLeft >/dev/null || fail "the driver did not press Shift+ArrowLeft"
+waitfor "the 9 selected" fieldis colour "#9abcdef" 1 '{"start":1,"end":2}'
+drv key Delete >/dev/null || fail "the driver did not press Delete"
+waitfor "the 9 deleted" fieldis colour "#abcdef" 1 null
+drv key Ctrl+A >/dev/null || fail "the driver did not press Ctrl+A"
+waitfor "the whole hex selected" fieldis colour "#abcdef" 7 '{"start":0,"end":7}'
+drv tree >"$out/moseygui-rows-tree.json" || fail "the driver gave no tree"
+jq -e '[.. | objects | select(.editing == true)] | length == 1' "$out/moseygui-rows-tree.json" >/dev/null ||
+  fail "the tree has not one field with the keys"
+drv key Enter >/dev/null || fail "the driver did not press Enter"
+actedTwice() { [ "$(grep -cF '"name":"rows"' "$owner.out")" -ge 2 ]; }
+waitfor "the second rows action" actedTwice
+rows=$(grep -F '"name":"rows"' "$owner.out" | tail -1)
+case $rows in
+*'"when":"2027-01-02"'*) ;;
+*) fail "the date is not in the action line: $rows" ;;
+esac
+case $rows in
+*'"colour":"#abcdef"'*) ;;
+*) fail "the colour is not in the action line: $rows" ;;
+esac
+drv key Tab >/dev/null || fail "the driver did not press Tab"
+waitfor "Tab out of the hex field" grep -q "surface select id=$rid source=colour row=8 item=0 edit=left$" "$log"
+nochars
+# A FileChooser (step 15 of docs/plans/base-catalog-and-themes.md, B4):
+# the owner fills the list of each directory. The script is the owner:
+# it answers each navigate with the entries of the new directory. The
+# driver opens a directory and goes up, chooses a file, chooses two
+# files with multiple, and saves a new name. Each choice is in the
+# owner's action line from the confirm Button.
+fdir() { # fdir DIR: the members of the chooser in the directory DIR.
+  case $1 in
+  /) printf '%s' '"directory":"/","entries":[{"label":"srv","value":"/srv/"}]' ;;
+  /srv/) printf '%s' '"directory":"/srv/","entries":[{"label":"..","value":"/"},{"label":"docs","value":"/srv/docs/"},{"label":"a.txt","value":"/srv/a.txt"}]' ;;
+  /srv/docs/) printf '%s' '"directory":"/srv/docs/","entries":[{"label":"..","value":"/srv/"},{"label":"b.txt","value":"/srv/docs/b.txt"},{"label":"c.txt","value":"/srv/docs/c.txt"}]' ;;
+  esac
+}
+# fshow DIR MODE MULTIPLE: the owner's chooser in DIR, as a component.
+fshow() { printf '%s' '{"id":"fc","component":"FileChooser",'"$(fdir "$1")"',"value":{"@path":"/chosen"},"mode":"'"$2"'","multiple":'"$3"',"action":{"event":{"name":"chosen","context":{"files":{"@path":"/chosen"}}}}}'; }
+fmode=open fmulti=false
+fupdate() { printf '%s\n' '{"version":"1.0","updateComponents":{"surfaceId":"files","components":['"$(fshow "$1" "$fmode" "$fmulti")"']}}' >&4; }
+printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"files","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Column","children":["fc"]},'"$(fshow /srv/ open false)"'],"dataModel":{"chosen":[]},"metadata":{"extensions":{"mosey_group":"tasks","mosey_label":"files-'"$n"'"}}}}' >&4
+# The surface by its own label, as the rows surface.
+filesid() { sed -n 's/^frame id=\([0-9]*\) spoken=".* · files-'"$n"'"$/\1/p' "$log" | tail -1; }
+filesshown() { [ -n "$(filesid)" ]; }
+waitfor "the files surface" filesshown
+fid=$(filesid)
+ftree="$out/moseygui-files-tree.json"
+# fnode TEXT: the node key of the chooser's Button with TEXT.
+fnode() { drv tree >"$ftree" && jq -r --arg t "$1" '[.. | objects | select(.kind? == "Button" and .id? == "fc" and .text? == $t)][0].node // empty' "$ftree"; }
+fin() { drv tree >"$ftree" && jq -e --arg d "$1" '[.. | objects | select(.kind? == "FileChooser" and .text? == $d)] | length == 1' "$ftree" >/dev/null; }
+fpress() {
+  local k
+  k=$(fnode "$1")
+  [ -n "$k" ] || fail "the chooser has no row or Button $1: $(jq -c '[.. | objects | select(.id? == "fc") | {kind, text}]' "$ftree")"
+  drv press -surface "$fid" -node "$k" >"$ftree.press" || fail "the driver did not press $1: $(cat "$ftree.press")"
+}
+fcount() { grep -cF "$1" "$owner.out" || true; }
+# fnav TEXT PATH: press the directory row TEXT, wait for the owner's
+# navigate with PATH, and answer it with the new directory.
+fnav() {
+  local before
+  before=$(fcount '"name":"navigate"')
+  fpress "$1"
+  navigated() { [ "$(fcount '"name":"navigate"')" -gt "$before" ]; }
+  waitfor "navigate to $2" navigated
+  grep -F '"name":"navigate"' "$owner.out" | tail -1 | grep -qF '"sourceComponentId":"fc"' ||
+    fail "the navigate line is: $(grep -F '"name":"navigate"' "$owner.out" | tail -1)"
+  grep -F '"name":"navigate"' "$owner.out" | tail -1 | grep -qF "\"context\":{\"path\":\"$2\"}" ||
+    fail "the navigate line is: $(grep -F '"name":"navigate"' "$owner.out" | tail -1)"
+  fupdate "$2"
+  waitfor "the chooser in $2" fin "$2"
+}
+# fconfirm LABEL WANT: press the confirm Button and check its files.
+fconfirm() {
+  local before
+  before=$(fcount '"name":"chosen"')
+  fpress "$1"
+  confirmed() { [ "$(fcount '"name":"chosen"')" -gt "$before" ]; }
+  waitfor "the chooser's action" confirmed
+  grep -F '"name":"chosen"' "$owner.out" | tail -1 | grep -qF "\"files\":$2" ||
+    fail "the chooser's action line is: $(grep -F '"name":"chosen"' "$owner.out" | tail -1), want files $2"
+}
+fwrote() { [ "$(grep -c "surface file id=$fid source=fc paths=$1$" "$log")" -ge "$2" ]; }
+waitfor "the chooser in /srv/" fin /srv/
+# The chooser shares its place with the secret and the rows surfaces,
+# and each gets one third of its height (ui.md §11). Its List keeps its
+# least height (control.list.min-rows, ui.md §7), so it takes the room
+# that its other parts took before, and its first row shows. Here a
+# third is less than a row below the frame, so the row is cut where the
+# surface ends. The driver goes up and back into /srv/ by first rows.
+frowshown() { # frowshown TEXT: the List shows a part of the row TEXT.
+  drv tree >"$ftree" && jq -e --arg t "$1" '[.. | objects | select(.kind? == "List" and .id? == "fc")][0] as $l
+    | [.. | objects | select(.kind? == "Button" and .id? == "fc" and .text? == $t)][0].rect as $r
+    | $l.rect != null and $r != null and $r.h > 0 and $r.y >= $l.rect.y and $r.y + $r.h <= $l.rect.y + $l.rect.h' "$ftree" >/dev/null
+}
+shared() { [ "$(drv tree | jq '[.windows[] | select(.name == "main") | .surfaces[]] | length')" -eq 3 ]; }
+waitfor "three surfaces in the place" shared
+waitfor "the parent's row in the shared place" frowshown ..
+drv screenshot "$out/moseygui-files-shared.png" >/dev/null || fail "the driver gave no screenshot"
+fnav .. /
+waitfor "the srv row in the shared place" frowshown srv
+fnav srv /srv/
+# The rows and the secret surfaces go, so that the chooser has the place
+# alone, with room for its confirm Button below its List.
+printf '%s\n' '{"version":"1.0","deleteSurface":{"surfaceId":"rows"}}' '{"version":"1.0","deleteSurface":{"surfaceId":"secret"}}' >&4
+waitfor "the rows surface gone" grep -q "surface gone id=$rid$" "$log"
+waitfor "the secret surface gone" grep -q "surface gone id=$sid$" "$log"
+fpress a.txt
+waitfor "the chosen file" fwrote 1 1
+fconfirm Open '["/srv/a.txt"]'
+drv screenshot "$out/moseygui-files-open.png" >/dev/null || fail "the driver gave no screenshot"
+# Two files with multiple: a.txt stays chosen, and b.txt in docs joins it.
+fmulti=true
+fupdate /srv/
+fmultiple() { drv tree | jq -e '[.. | objects | select(.kind? == "FileChooser" and .multiple? == true)] | length == 1' >/dev/null; }
+waitfor "the multiple chooser" fmultiple
+fnav docs /srv/docs/
+fpress b.txt
+waitfor "the two chosen files" fwrote 2 1
+fconfirm Open '["/srv/a.txt","/srv/docs/b.txt"]'
+# Save a new name in docs: the field writes the directory and the name.
+fmode=save fmulti=false
+fupdate /srv/docs/
+saving() { [ -n "$(fnode Save)" ]; }
+waitfor "the save chooser" saving
+k=$(jq -r '[.. | objects | select(.kind? == "TextField" and .id? == "fc")][0].node // empty' "$ftree")
+[ -n "$k" ] || fail "the save chooser has no name field"
+drv focus -surface "$fid" -node "$k" >/dev/null || fail "the driver did not focus the name field"
+# The value holds b.txt's path from the last choice: the field shows b.txt.
+drv key Ctrl+A Backspace >/dev/null || fail "the driver did not clear the name"
+drv type "new-$n.txt" >/dev/null || fail "the driver did not type the name"
+fsaved() { grep -q "surface file id=$fid source=fc paths=1$" "$log" && drv tree | jq -e --arg v "new-$n.txt" '[.. | objects | select(.kind? == "TextField" and .id? == "fc" and .value? == $v)] | length == 1' >/dev/null; }
+waitfor "the typed name" fsaved
+# The name field's caret (B34), as the hex field's: a click at its start
+# puts the caret there, a character goes in at the caret, and Delete
+# and Ctrl+A act on the text that shows. The name is new-N.txt again
+# at the end.
+name="new-$n.txt"
+read -r nx ny < <(drv tree | jq -r '[.. | objects | select(.kind? == "TextField" and .id? == "fc")][0].rect | "\(.x + 12) \(.y + (.h / 2 | floor))"')
+drv click "$nx" "$ny" >/dev/null || fail "the driver did not click the name field"
+waitfor "the name's caret at its start" fieldis fc "$name" 0 null
+drv key End ArrowLeft ArrowLeft ArrowLeft ArrowLeft >/dev/null || fail "the driver did not press the keys"
+waitfor "the name's caret before .txt" fieldis fc "$name" $((${#name} - 4)) null
+drv type "X" >/dev/null || fail "the driver did not type"
+waitfor "the X at the name's caret" fieldis fc "new-${n}X.txt" $((${#name} - 3)) null
+drv key Shift+ArrowLeft Delete >/dev/null || fail "the driver did not press the keys"
+waitfor "the X deleted" fieldis fc "$name" $((${#name} - 4)) null
+drv key Ctrl+A >/dev/null || fail "the driver did not press Ctrl+A"
+waitfor "the whole name selected" fieldis fc "$name" ${#name} '{"start":0,"end":'${#name}'}'
+drv screenshot "$out/moseygui-files-save.png" >/dev/null || fail "the driver gave no screenshot"
+fconfirm Save "[\"/srv/docs/new-$n.txt\"]"
+nochars
+# Checks (step 16 of docs/plans/base-catalog-and-themes.md, B9): a
+# TextField with a required and a regex check shows the message of each
+# check that fails, and the tree has them. The Send Button's check fails
+# too, so it is disabled and a press sends nothing. Once the text passes,
+# the checks go and the press arrives at the owner. Its context has a
+# formatString call, which arrives resolved (B24).
+# The chooser goes first, so that the checks surface has the place alone.
+printf '%s\n' '{"version":"1.0","deleteSurface":{"surfaceId":"files"}}' >&4
+waitfor "the files surface gone" grep -q "surface gone id=$fid$" "$log"
+# shellcheck disable=SC2016 # ${/code} is formatString's, not the shell's
+printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"checks","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Column","children":["code","send"]},{"id":"code","component":"TextField","label":"Code","value":{"@path":"/code"},"@checks":[{"condition":{"@call":"required","args":{"value":{"@path":"/code"}}},"message":"Enter a code"},{"condition":{"@call":"regex","args":{"value":{"@path":"/code"},"pattern":"^[A-Z]{3}$"}},"message":"Three capitals"}]},{"id":"send","component":"Button","child":"sendl","action":{"event":{"name":"code","context":{"code":{"@path":"/code"},"said":{"@call":"formatString","args":{"value":"Code: ${/code}"}}}}},"@checks":[{"condition":{"@call":"regex","args":{"value":{"@path":"/code"},"pattern":"^[A-Z]{3}$"}}}]},{"id":"sendl","component":"Text","text":"Send"}],"dataModel":{"code":""},"metadata":{"extensions":{"mosey_group":"tasks","mosey_label":"checks-'"$n"'"}}}}' >&4
+# The surface by its own label, as the rows surface.
+checksid() { sed -n 's/^frame id=\([0-9]*\) spoken=".* · checks-'"$n"'"$/\1/p' "$log" | tail -1; }
+checksshown() { [ -n "$(checksid)" ]; }
+waitfor "the checks surface" checksshown
+cid=$(checksid)
+ctree="$out/moseygui-checks-tree.json"
+# checksare ID MESSAGES: the failed checks of the component ID say
+# MESSAGES, a JSON list of strings.
+checksare() {
+  drv tree >"$ctree" && jq -e --arg id "$1" --argjson m "$2" \
+    '[.. | objects | select(.id? == $id and has("kind"))][0] | [(.checks // [])[].message] == $m' "$ctree" >/dev/null
+}
+sendis() { drv tree >"$ctree" && jq -e --argjson e "$1" '[.. | objects | select(.id? == "send" and .kind? == "Button")][0].enabled == $e' "$ctree" >/dev/null; }
+waitfor "the code field's two messages" checksare code '["Enter a code","Three capitals"]'
+jq -e '[.. | objects | select(.id? == "code" and .kind? == "TextField")][0].invalid == true' "$ctree" >/dev/null ||
+  fail "the code field is not invalid: $(jq -c '[.. | objects | select(.id? == "code")][0]' "$ctree")"
+sendis false || fail "the Send Button is not disabled"
+drv screenshot "$out/moseygui-checks.png" >/dev/null || fail "the driver gave no screenshot"
+drv press -surface "$cid" -id send >"$ctree.press" || fail "the driver did not press Send: $(cat "$ctree.press")"
+waitfor "the disabled Send's press dropped" grep -q "surface press id=$cid source=send action=code not sent: its checks fail$" "$log"
+if acted '"name":"code"'; then fail "a disabled Button sent its action"; fi
+drv focus -surface "$cid" >/dev/null || fail "the driver did not focus the checks surface"
+waitfor "the selection in the code field" grep -q "surface select id=$cid source=code row=0 item=0$" "$log"
+drv type "ab" >/dev/null || fail "the driver did not type"
+waitfor "the code field's regex message alone" checksare code '["Three capitals"]'
+drv key Backspace Backspace >/dev/null || fail "the driver did not press Backspace"
+drv type "ABC" >/dev/null || fail "the driver did not type"
+waitfor "the code field with no failed check" checksare code '[]'
+waitfor "the Send Button enabled" sendis true
+drv press -surface "$cid" -id send >"$ctree.press" || fail "the driver did not press Send: $(cat "$ctree.press")"
+waitfor "the code's action" acted '"name":"code"'
+for want in '"code":"ABC"' '"said":"Code: ABC"'; do
+  grep -F '"name":"code"' "$owner.out" | grep -qF "$want" ||
+    fail "the code's action line has no $want: $(grep -F '"name":"code"' "$owner.out")"
+done
+# openUrl as a Button's action (stage 3 step 18 of
+# docs/plans/base-catalog-and-themes.md, B9): a press opens the URL that
+# its url resolves to, through the stand-in xdg-open, as a Ctrl+click on
+# a terminal link does, and sends the owner no action line. A mailto: URL,
+# which the link policy refuses, opens nothing. A press of an event's
+# Button after them sends its action, so the owner's output holds every
+# action that the presses before it sent.
+: >"$opened"
+# shellcheck disable=SC2016 # ${/page} is formatString's, not the shell's
+printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"links","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Row","children":["docs","mail","after"]},{"id":"docs","component":"Button","child":"docsl","action":{"functionCall":{"@call":"openUrl","args":{"url":{"@call":"formatString","args":{"value":"https://docs.example/${/page}"}}}}}},{"id":"docsl","component":"Text","text":"Docs"},{"id":"mail","component":"Button","child":"maill","action":{"functionCall":{"@call":"openUrl","args":{"url":{"@path":"/mail"}}}}},{"id":"maill","component":"Text","text":"Mail"},{"id":"after","component":"Button","child":"afterl","action":{"event":{"name":"after"}}},{"id":"afterl","component":"Text","text":"After"}],"dataModel":{"page":"p-'"$n"'","mail":"mailto:m-'"$n"'@b.example"},"metadata":{"extensions":{"mosey_group":"tasks","mosey_label":"links-'"$n"'"}}}}' >&4
+# The surface by its own label, as the rows surface.
+linksid() { sed -n 's/^frame id=\([0-9]*\) spoken=".* · links-'"$n"'"$/\1/p' "$log" | tail -1; }
+linksshown() { [ -n "$(linksid)" ]; }
+waitfor "the links surface" linksshown
+lid=$(linksid)
+drv press -surface "$lid" -id docs >/dev/null || fail "the driver did not press Docs"
+waitfor "the Docs press opened" opens 1
+[ "$(cat "$opened")" = "1 https://docs.example/p-$n" ] || fail "the opener got $(cat "$opened"), not 1 https://docs.example/p-$n"
+drv press -surface "$lid" -id mail >/dev/null || fail "the driver did not press Mail"
+waitfor "the mailto: press refused" grep -q "link refused$" "$log"
+drv press -surface "$lid" -id after >/dev/null || fail "the driver did not press After"
+waitfor "the After action" acted '"name":"after"'
+[ "$(wc -l <"$opened")" -eq 1 ] || fail "the mailto: press opened $(tail -1 "$opened")"
+if grep -F '"sourceComponentId":"docs"' "$owner.out" || grep -F '"sourceComponentId":"mail"' "$owner.out"; then
+  fail "an openUrl press sent an action to the owner"
+fi
+nochars
+drv focus >/dev/null || fail "the driver did not focus the terminal"
 exec 4>&-
 waitfor "the owner's end" test -f "$owner.done"
 waitfor "the surface gone" grep -q "surface gone id=$sid$" "$log"
@@ -2581,4 +2877,4 @@ rm -f "$XDG_CONFIG_HOME/mosey/theme.json"
 waitfor "the built-in theme after the file went" grep -q 'theme primary=#5fe3b8$' "$log"
 finish
 
-echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, focus reports, OSC 52, bell, title bar, window buttons, program status, the urgency hint, cursor blink, cursor shapes, new window, hand-up, the typed bar of path A and B, new window through a jump host, -J, surfaces in combined and separate mode, the hosts list of -list, the copy question, the passphrase question, the align of own surfaces, MoseyForwardUI refuse and allow, the layout and theme files' watch); screenshots in $out"
+echo "gui-smoke: ok (hello-$n, Ctrl+C, font zoom, kitty keys, mouse, selection, scrollback, alternate-screen wheel, paste, clipboard, links, menu, file drop, focus reports, OSC 52, bell, title bar, window buttons, program status, the urgency hint, cursor blink, cursor shapes, new window, hand-up, the typed bar of path A and B, new window through a jump host, -J, surfaces in combined and separate mode, the hosts list of -list, the copy question, the passphrase question, the align of own surfaces, fields in a List's rows, a FileChooser, checks and a call in a context, openUrl, MoseyForwardUI refuse and allow, the layout and theme files' watch); screenshots in $out"

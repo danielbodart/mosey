@@ -26,6 +26,7 @@ import (
 	"github.com/danielbodart/mosey/internal/gui/frame"
 	uilayout "github.com/danielbodart/mosey/internal/gui/layout"
 	"github.com/danielbodart/mosey/internal/gui/markdown"
+	"github.com/danielbodart/mosey/internal/gui/oklch"
 	"github.com/danielbodart/mosey/internal/gui/secret"
 	"github.com/danielbodart/mosey/internal/gui/statusmark"
 	"github.com/danielbodart/mosey/internal/gui/theme"
@@ -393,6 +394,8 @@ func (w *window) driverAct(gtx layout.Context, r driver.Request) error {
 		return w.driverClick(p, r)
 	case driver.OpScroll:
 		return w.driverScroll(p, r)
+	case driver.OpDrag:
+		return p.drag(r.X, r.Y, r.ToX, r.ToY)
 	}
 	return fmt.Errorf("%s is not an act", r.Op)
 }
@@ -444,11 +447,13 @@ func (sw *surfaceWin) driverAct(gtx layout.Context, r driver.Request) error {
 		}
 		return p.press(r)
 	case driver.OpClick:
-		_, _, err := p.click(r.X, r.Y, r.Button)
+		_, _, err := p.click(r.X, r.Y, r.Button, r.Clicks)
 		return err
 	case driver.OpScroll:
 		p.scroll(r.X, r.Y, r.Steps)
 		return nil
+	case driver.OpDrag:
+		return p.drag(r.X, r.Y, r.ToX, r.ToY)
 	}
 	return fmt.Errorf("%s is not an act", r.Op)
 }
@@ -563,7 +568,7 @@ func (w *window) driverClick(p pane, r driver.Request) error {
 		}
 		return nil
 	}
-	handled, term, err := p.click(x, y, r.Button)
+	handled, term, err := p.click(x, y, r.Button, r.Clicks)
 	if err != nil || handled || term == nil {
 		return err
 	}
@@ -678,7 +683,7 @@ func (p pane) hitAt(x, y float64) hits {
 // the left button presses a component, as Gio's Clickable takes only
 // it. It says whether a surface or the layout took the click, else gives
 // the terminal under the point, if any.
-func (p pane) click(x, y float64, button string) (bool, *placedAt, error) {
+func (p pane) click(x, y float64, button string, clicks int) (bool, *placedAt, error) {
 	h := p.hitAt(x, y)
 	if h.top != nil && h.top.key.seq == uilayout.NoSurface && button == driver.Left {
 		// A Button of the local layout does its local action.
@@ -727,12 +732,19 @@ func (p pane) click(x, y float64, button string) (bool, *placedAt, error) {
 			case placedSegment:
 				// A click on a part selects the field with the cursor
 				// there, as the user's click does (datetime.go).
-				p.d.setSelection(seq, p.d.parts(seq), uiview.Selection{Key: n.Key, Set: true, Item: h.top.item})
+				p.d.setSelection(seq, p.d.parts(seq), uiview.Into(n, h.top.item))
 			case placedClose:
 				p.d.closeModal(seq, n)
 				hit = true
 			case placedField:
-				p.d.selectField(seq, n)
+				// The press of the field's pointer handler: the caret
+				// goes to the point, or a word or all is selected
+				// (fieldPress).
+				p.d.fieldPress(seq, n, p.inBox(h.top, x, y), clicks, false)
+				// A click releases at once.
+				if fc, ok := p.d.carets[h.top.key]; ok {
+					fc.dragging = false
+				}
 			}
 		}
 	}
@@ -757,6 +769,36 @@ func (p pane) click(x, y float64, button string) (bool, *placedAt, error) {
 		p.take(seq)
 	}
 	return true, nil, nil
+}
+
+// inBox is the point (x, y) of the window in the box that at placed.
+func (p pane) inBox(at *placedAt, x, y float64) f32.Point {
+	o := at.rect.Min.Add(image.Pt(0, p.top))
+	return f32.Pt(float32(x)-float32(o.X), float32(y)-float32(o.Y))
+}
+
+// drag presses at (x, y), moves to (toX, toY) and releases there, as a
+// pointer drags: on a TextField, the press puts the caret and the drag
+// selects the text to the end point (fieldPress, fieldDrag). A drag
+// that starts on anything else is refused: only a field takes one yet.
+func (p pane) drag(x, y, toX, toY float64) error {
+	h := p.hitAt(x, y)
+	if h.surface == nil || h.top == nil || h.top.kind != placedField || h.top.key.seq != h.surface.key.seq {
+		return fmt.Errorf("no TextField at %v, %v: a drag starts on a TextField", x, y)
+	}
+	field := *h.top
+	if _, _, err := p.click(x, y, driver.Left, 1); err != nil {
+		return err
+	}
+	n := nodeByKey(p.d.drawn[field.key.seq].root, field.key.key)
+	fc, ok := p.d.carets[field.key]
+	if n == nil || !ok {
+		return fmt.Errorf("the TextField at %v, %v went", x, y)
+	}
+	// The press is held, unlike a click's.
+	fc.dragging = true
+	p.d.fieldDrag(field.key.seq, n, p.inBox(&field, toX, toY), true)
+	return nil
 }
 
 // scroll turns the wheel steps notches at (x, y): a List of a surface
@@ -1098,6 +1140,7 @@ func (p pane) component(seq uint64, n *uiview.Node) driver.Component {
 	c := driver.Component{
 		ID: n.ID, Node: n.Key, Kind: n.Type, Variant: n.Variant, Axis: n.Axis, Align: n.Align, Enabled: true,
 		Selected: seq != uilayout.NoSurface && p.d.selected(seq, n.Key),
+		Editing:  seq != uilayout.NoSurface && uiview.IsField(n) && p.d.typing(seq, n.Key),
 	}
 	label := ""
 	switch n.Type {
@@ -1107,6 +1150,21 @@ func (p pane) component(seq uint64, n *uiview.Node) driver.Component {
 	case "Button":
 		c.Text = labelText(n)
 		c.Action, label = n.Action.Name, c.Text
+		if n.File == uiview.FileEntry {
+			// A file's row of a FileChooser is chosen or not.
+			on := n.Checked
+			c.Checked = &on
+		}
+	case "FileChooser":
+		// Its directory, its mode and multiple, and its entries, each
+		// with its path and whether it is chosen. Its parts are its
+		// children: the directory's Text, the List of rows, the name
+		// field and the confirm Button.
+		c.Text, label = n.Directory, n.Directory
+		c.Variant, c.Multiple = n.Variant, n.Multiple
+		for _, o := range n.Options {
+			c.Choices = append(c.Choices, driver.Choice{Label: o.Label, Value: o.Value, Chosen: o.Chosen})
+		}
 	case "Icon":
 		c.Icon = n.Icon
 		if n.Shape != nil {
@@ -1124,6 +1182,12 @@ func (p pane) component(seq uint64, n *uiview.Node) driver.Component {
 	case "Slider":
 		c.Text, label = n.Text, n.Text
 		c.Slider = &driver.Range{Value: n.Number, Min: n.Min, Max: n.Max, Steps: n.Steps}
+	case "ColorPicker":
+		// Its value as it is, and whether it is no colour: the swatch
+		// then has the error edge. Its parts are its children.
+		c.Text, label = n.Text, n.Text
+		_, ok := oklch.ParseHex(n.Value)
+		c.Value, c.Invalid = n.Value, n.Value != "" && !ok
 	case "ProgressBar":
 		if n.Variant != "indeterminate" {
 			v := n.Number
@@ -1157,9 +1221,33 @@ func (p pane) component(seq uint64, n *uiview.Node) driver.Component {
 			c.Obscured, c.Revealed = true, p.d.revealed[k]
 			c.Value = strings.Repeat(secret.Dot, utf8.RuneCountInString(n.Value))
 		}
+		anchor, at := p.d.caretAt(seq, n, utf8.RuneCountInString(c.Value))
+		c.Caret = &at
+		if anchor != at {
+			c.Selection = &driver.Span{Start: min(anchor, at), End: max(anchor, at)}
+		}
 	}
 	if label != "" {
 		c.Accessibility = &driver.Accessibility{Label: label}
+	}
+	// The failed checks (ui.md §7): an input with one of severity error
+	// is invalid, and a Button with one is disabled.
+	for _, m := range n.Messages {
+		c.Checks = append(c.Checks, driver.Check{Message: m.Text, Severity: m.Severity})
+	}
+	if n.Invalid {
+		c.Invalid = true
+		if n.Type == "Button" {
+			c.Enabled = false
+		}
+	}
+	if kind := fileRowKind(n); kind != "" {
+		// A screen reader says what a row of a FileChooser is: its label
+		// is the owner's, which need not say it.
+		if c.Accessibility == nil {
+			c.Accessibility = &driver.Accessibility{}
+		}
+		c.Accessibility.Description = kind
 	}
 	c.Rect = p.rectOf(k, placedKindOf(n))
 	for _, ch := range n.Children {
@@ -1176,6 +1264,18 @@ func (p pane) component(seq uint64, n *uiview.Node) driver.Component {
 		c.Children = append(c.Children, eye)
 	}
 	return c
+}
+
+// fileRowKind is what the row n of a FileChooser holds, "directory" or
+// "file", or "" for every other node.
+func fileRowKind(n *uiview.Node) string {
+	switch n.File {
+	case uiview.FileDir:
+		return "directory"
+	case uiview.FileEntry:
+		return "file"
+	}
+	return ""
 }
 
 // dateField is the DateTimeInput n of the surface seq as the driver

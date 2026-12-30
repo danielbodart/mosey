@@ -44,8 +44,19 @@ func (d *uiWidgets) localOf(s *a2ui.Surface) *a2ui.Surface {
 // last frame drew, and makes the copy of the data model again. The text
 // starts as the owner's value at the field's path, when that is a string
 // that the field takes. A field with no path, one whose value is a
-// literal, takes nothing.
+// literal, takes nothing. f edits at the field's caret (B34), and the
+// next frame scrolls the text to the caret (caret.go).
 func (d *uiWidgets) edit(seq uint64, n *uiview.Node, f func(e *secret.Entry)) bool {
+	if n.Part == uiview.PartHex {
+		// A ColorPicker's hex field writes only a colour (colour.go),
+		// from its draft (drafts.go).
+		return d.editHex(seq, n, f)
+	}
+	if n.File == uiview.FileName {
+		// A FileChooser's name field writes only a path (files.go),
+		// from its draft.
+		return d.editName(seq, n, f)
+	}
 	st, ok := d.copyOf(seq)
 	if !ok || n.Path == nil {
 		return false
@@ -55,15 +66,13 @@ func (d *uiWidgets) edit(seq uint64, n *uiview.Node, f func(e *secret.Entry)) bo
 	switch n.Variant {
 	case "longText":
 		st.EditLong(n.Path, f)
-		// The text scrolls to its end, where the user typed
-		// (longtext.go).
-		if sc, ok := d.longScrolls[nodeKey{seq, n.Key}]; ok {
-			sc.typed = true
-		}
 	case "number":
 		st.EditNumber(n.Path, f)
 	default:
 		st.Edit(n.Path, f)
+	}
+	if fc, ok := d.carets[nodeKey{seq, n.Key}]; ok {
+		fc.reveal, fc.goalSet = true, false
 	}
 	return true
 }
@@ -72,8 +81,16 @@ func (d *uiWidgets) edit(seq uint64, n *uiview.Node, f func(e *secret.Entry)) bo
 // and whether it is invalid: a number field shows what the user typed,
 // which is not its value while it is no number, and that text, or a
 // value from the owner that is no number, gets the error edge (ui.md
-// §7). Every other field shows its value.
+// §7). A ColorPicker's hex field shows its draft in the same way
+// (hexShown), and so does a FileChooser's name field (nameShown). Every
+// other field shows its value.
 func (d *uiWidgets) fieldShown(seq uint64, n *uiview.Node) (string, bool) {
+	if n.Part == uiview.PartHex {
+		return d.hexShown(seq, n)
+	}
+	if n.File == uiview.FileName {
+		return d.nameShown(seq, n)
+	}
 	if n.Variant != "number" {
 		return n.Value, false
 	}
@@ -137,8 +154,12 @@ func obscured(root *uiview.Node) bool {
 
 // wipeEdits zeroes and drops the text of each surface that this frame
 // did not draw: the surface went, by deleteSurface or by its owner's
-// end, or its window went (ui.md §5.6). all wipes every surface's.
+// end, or its window went (ui.md §5.6). all wipes every surface's,
+// and every draft (drafts.go).
 func (d *uiWidgets) wipeEdits(all bool) {
+	if all {
+		d.drafts.Keep(func(nodeKey) bool { return false })
+	}
 	for seq, st := range d.edits {
 		if all || !d.drawnNow[seq] {
 			st.Wipe()
@@ -149,25 +170,19 @@ func (d *uiWidgets) wipeEdits(all bool) {
 
 // selectedField is the TextField, the DateTimeInput, or the filterable
 // ChoicePicker's filter, that the keys type into in the focused surface s of the window
-// d, or nil: the selection is on it (ui.md §12).
+// d, or nil (view.Typing): the selection is on it, and a field in a
+// List's row has the keys only after Enter or Tab (ui.md §12, B35).
 func (d *uiWidgets) selectedField(s *a2ui.Surface) *uiview.Node {
 	if s == nil {
 		return nil
 	}
-	parts := d.parts(s.Seq)
-	pi, ri, ok := uiview.Find(parts, d.sel[s.Seq])
-	if !ok {
-		return nil
-	}
-	if n := parts[pi].Rows[ri].Node; n.Type == "TextField" || n.Type == "DateTimeInput" || n.Type == "ChoicePicker" && n.Filterable {
-		return n
-	}
-	return nil
+	return uiview.Typing(d.parts(s.Seq), d.sel[s.Seq])
 }
 
 // fieldText types text into the selected TextField of the focused
-// surface of the window d, and says whether there is one. Text that the
-// field refuses is dropped (secret.Entry.Insert). The text is not
+// surface of the window d, at its caret and in the place of its
+// selection (B34), and says whether there is one. Text that the field
+// refuses is dropped whole (secret.Entry.Insert). The text is not
 // logged.
 func (w *window) fieldText(d *uiWidgets, text string) bool {
 	s := w.focusedSurface(d)
@@ -195,7 +210,8 @@ func (w *window) fieldText(d *uiWidgets, text string) bool {
 }
 
 // fieldPaste puts the clipboard's text b in the selected TextField of
-// the focused surface of d, and says whether there is one. It zeroes b.
+// the focused surface of d, at its caret and in the place of its
+// selection, and says whether there is one. It zeroes b.
 func (w *window) fieldPaste(d *uiWidgets, b []byte) bool {
 	defer clear(b)
 	s := w.focusedSurface(d)
@@ -227,39 +243,33 @@ func (w *window) fieldPaste(d *uiWidgets, b []byte) bool {
 	return true
 }
 
-// fieldKey does the field's own key k when the selected TextField of the
-// focused surface s takes it, and says so: Backspace removes the last
-// character, and Enter in a longText field adds a line (§4.1 of
-// docs/plans/base-catalog-and-themes.md). Copy and cut take nothing from
-// a field: their keys reach no field (ui.md §5.6). Enter in a field of
-// one line, and Ctrl+Enter in a longText field, are not the field's:
-// they go on to the surface's mosey_keys (ui.md §12).
+// fieldKey does the field's own key k when the selected field of the
+// focused surface s takes it, and says so. A TextField takes the keys of
+// its caret, its edits and its clipboard (textKey, B34). A ChoicePicker's
+// filter and a DateTimeInput take Backspace, which removes their last
+// character or part. Enter in a field of one line, and Ctrl+Enter in a
+// longText field, are not the field's: they go on to the surface's
+// mosey_keys (ui.md §12).
 func (w *window) fieldKey(d *uiWidgets, s *a2ui.Surface, k string) bool {
 	n := d.selectedField(s)
 	if n == nil {
 		return false
 	}
-	if k == "Enter" && n.Type == "TextField" && n.Variant == "longText" {
-		d.edit(s.Seq, n, func(e *secret.Entry) {
-			if !e.Insert("\n") {
-				uilogf("surface field id=%d: text refused", s.Seq)
-			}
-		})
-		return true
-	}
-	if k != "Backspace" {
-		return false
-	}
 	switch n.Type {
+	case "TextField":
+		return d.textKey(s.Seq, n, k)
 	case "ChoicePicker":
-		d.filterBackspace(s.Seq, n)
-		return true
+		if k == "Backspace" {
+			d.filterBackspace(s.Seq, n)
+			return true
+		}
 	case "DateTimeInput":
-		d.dateErase(s.Seq, n)
-		return true
+		if k == "Backspace" {
+			d.dateErase(s.Seq, n)
+			return true
+		}
 	}
-	d.edit(s.Seq, n, func(e *secret.Entry) { e.Backspace() })
-	return true
+	return false
 }
 
 // focusedSurface is the surface with the focus in the window d, as the

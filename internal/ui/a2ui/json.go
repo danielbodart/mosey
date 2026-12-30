@@ -585,6 +585,9 @@ func (r *reader) prop(pd *PropDef, where string, v Value) Prop {
 		if pd.DateTime && !p.Dyn.Bound && p.Dyn.Call == nil && p.Dyn.Lit.Kind == String && !datetime.Valid(p.Dyn.Lit.S) {
 			r.fail("%s is not an ISO 8601 date, time or date-time", where)
 		}
+		if pd.Colour && !p.Dyn.Bound && p.Dyn.Call == nil && p.Dyn.Lit.Kind == String && !IsColour(p.Dyn.Lit.S) {
+			r.fail("%s is not a colour #rrggbb", where)
+		}
 	case KLitNumber, KLitBool:
 		if v.Kind != literalKind[pd.Kind] {
 			r.fail("%s is not a literal of its type", where)
@@ -628,6 +631,11 @@ func (r *reader) prop(pd *PropDef, where string, v Value) Prop {
 		p.Children = r.children(where, v)
 	case KAction:
 		p.Action = r.action(v)
+	}
+	if r.err == nil {
+		if why := pathRule(pd, &p); why != "" {
+			r.fail("%s is %s", where, why)
+		}
 	}
 	return p
 }
@@ -779,25 +787,37 @@ func (r *reader) propDyn(where string, v Value) Dyn {
 // rules, as it holds a call from the wire. A2UI's catalogId names
 // mosey's catalog or the basic one, which have the same functions (§3.7
 // of docs/plans/base-catalog-and-themes.md). The system function @index
-// is refused until the List template evaluator comes (B27).
+// belongs to no catalog, so it needs no default, and its args are
+// optional [A2UI common_types.json, IndexSystemFunction] (B27).
 func (r *reader) call(where string, v Value) *Call {
-	if !r.members(where, v, []string{"@call", "args"}, "catalogId") {
+	if v.Kind != Object {
+		r.fail("%s is not an object", where)
 		return nil
 	}
 	name := r.str(where, member(v, "@call"))
-	ref := r.catalog(where, v, "catalogId", true)
 	def, ok := LookupFunction(name)
-	if r.err != nil {
+	required := []string{"@call", "args"}
+	if ok && def.System {
+		required = required[:1]
+	}
+	if !r.members(where, v, required, "catalogId", "args") {
 		return nil
 	}
-	if ref == NoCatalog {
-		r.needs |= NeedsDefault
+	ref := r.catalog(where, v, "catalogId", true)
+	if r.err != nil {
+		return nil
 	}
 	if !ok {
 		r.fail("%s calls %.64q, which is not a function of the catalog", where, name)
 		return nil
 	}
-	args := member(v, "args")
+	if ref == NoCatalog && !def.System {
+		r.needs |= NeedsDefault
+	}
+	args, has := get(v, "args")
+	if !has {
+		args = emptyObject()
+	}
 	if args.Kind != Object {
 		r.fail("%s: the args of %s are not an object", where, name)
 		return nil
@@ -876,14 +896,31 @@ func (r *reader) children(where string, v Value) Children {
 	return Children{IDs: ids}
 }
 
-// action reads A2UI's Action in its event form (ui.md §7): a name in the
-// id grammar, and a context whose values are literals or bindings [A2UI
-// DynamicValue]. A literal is not null, and a literal object has no
+// action reads A2UI's Action (ui.md §7) in one of its two forms [A2UI
+// common_types.json, Action]. The event form has a name in the id
+// grammar, and a context whose values are literals, bindings or calls
+// [A2UI DynamicValue]. A literal is not null, and a literal object has no
 // member whose name starts with one "@", as A2UI's schema says, so that a
-// binding is never read as a literal. A context value takes no call.
-// The functionCall form is refused until openUrl comes as an action
-// (§8.4 of docs/plans/base-catalog-and-themes.md).
+// binding is never read as a literal. A call is held to checkCall as a
+// DynamicValue, any value (B24). The functionCall form is one call, held
+// to checkCall in the place of an action, which takes every return type
+// (inAction): the client runs it at the press [A2UI a2ui_protocol.md,
+// "Local actions"].
 func (r *reader) action(v Value) Action {
+	if v.Kind == Object && hasMember(v, "functionCall") {
+		if !r.members("an action", v, []string{"functionCall"}) {
+			return Action{}
+		}
+		c := r.call("an action's functionCall", member(v, "functionCall"))
+		if r.err != nil {
+			return Action{}
+		}
+		if err := checkCall(c, inAction, 1); err != nil {
+			r.fail("an action's functionCall: %v", err)
+			return Action{}
+		}
+		return Action{Call: c}
+	}
 	if !r.members("an action", v, []string{"event"}) {
 		return Action{}
 	}
@@ -906,6 +943,13 @@ func (r *reader) action(v Value) Action {
 		switch {
 		case m.V.Kind == Null:
 			r.fail("a context value is null")
+		case m.V.Kind == Object && hasMember(m.V, "@call"):
+			e.Value = Dyn{Call: r.call("a context value", m.V)}
+			if r.err == nil {
+				if err := checkCall(e.Value.Call, Null, 1); err != nil {
+					r.fail("a context value: %v", err)
+				}
+			}
 		case m.V.Kind == Object && hasBindingKey(m.V):
 			e.Value = r.dyn("a context value", m.V)
 		default:
@@ -924,6 +968,12 @@ func (r *reader) action(v Value) Action {
 		a.Context = append(a.Context, e)
 	}
 	return a
+}
+
+// hasMember says whether the object v has a member of the name k.
+func hasMember(v Value, k string) bool {
+	_, ok := get(v, k)
+	return ok
 }
 
 // hasBindingKey says whether an object has a member whose name is "@" or
@@ -989,7 +1039,11 @@ func (m *Message) AppendJSON(b []byte) []byte {
 					}
 					b = appendString(b, k.Key)
 					b = append(b, ':')
-					b = appendAction(b, k.Action, false)
+					// A call of a key names mosey's catalog where the
+					// needs allow it, as a component's does
+					// (appendComponents), so that the line reads back
+					// with the same needs.
+					b = appendAction(b, k.Action, m.Needs&NeedsDefault == 0)
 				}
 				b = append(b, '}')
 			}
@@ -1147,7 +1201,7 @@ func appendCall(b []byte, c *Call, tag bool) []byte {
 	def, _ := LookupFunctionCode(c.Fn)
 	b = append(b, `{"@call":`...)
 	b = appendString(b, def.Name)
-	if tag {
+	if tag && !def.System {
 		b = append(b, `,"catalogId":`...)
 		b = appendString(b, CatalogID)
 	}
@@ -1176,6 +1230,11 @@ func appendCall(b []byte, c *Call, tag bool) []byte {
 }
 
 func appendAction(b []byte, a Action, tag bool) []byte {
+	if a.Call != nil {
+		b = append(b, `{"functionCall":`...)
+		b = appendCall(b, a.Call, tag)
+		return append(b, '}')
+	}
 	b = append(b, `{"event":{"name":`...)
 	b = appendString(b, a.Name)
 	if len(a.Context) > 0 {

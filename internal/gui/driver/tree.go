@@ -191,7 +191,7 @@ type Component struct {
 	// Kind is the component's type in catalog v1 (Text, Button,
 	// TextField, Row, Column, List, Image, Icon, Card, Divider,
 	// CheckBox, Slider, ChoicePicker, Tabs, Modal, DateTimeInput,
-	// ProgressBar), or WindowButton.
+	// ColorPicker, ProgressBar, FileChooser), or WindowButton.
 	Kind    string `json:"kind"`
 	Variant string `json:"variant,omitempty"`
 	// Axis is a Divider's axis or a List's direction: "horizontal" or
@@ -222,10 +222,26 @@ type Component struct {
 	// text (docs/spec/driver.md §6), and a number field's is the text
 	// that the user typed, also while it is no number. Invalid says that
 	// a number field's text is no number: it has the error edge, and the
-	// field does not write it (ui.md §7).
+	// field does not write it (ui.md §7). A ColorPicker's Value is its
+	// value as it is, and Invalid says that it is no "#rrggbb": its
+	// swatch has the error edge. Its Children are its parts: a Slider
+	// each for L, C and h, and the TextField of its hex, whose Invalid
+	// says that its text is no colour, which it does not write. Invalid
+	// is also true for a component with a failed check of severity
+	// error (Checks).
 	Value   string `json:"value,omitempty"`
 	Invalid bool   `json:"invalid,omitempty"`
-	// Checked is a CheckBox's state, and absent for every other kind.
+	// Checks are the failed checks of the component's @checks, in the
+	// surface's order (ui.md §7, "A check"): what each says, as an
+	// input shows it under itself, and its severity.
+	Checks []Check `json:"checks,omitempty"`
+	// Caret is a TextField's caret, as a character offset into its
+	// Value, and Selection its selection, when it has one (B34). An
+	// obscured field has them too: they count its dots.
+	Caret     *int  `json:"caret,omitempty"`
+	Selection *Span `json:"selection,omitempty"`
+	// Checked is a CheckBox's state, or whether the file of a
+	// FileChooser's row is chosen, and absent for every other kind.
 	Checked *bool `json:"checked,omitempty"`
 	// Slider is a Slider's value and range, and absent for every other
 	// kind.
@@ -236,10 +252,15 @@ type Component struct {
 	Progress *float64 `json:"progress,omitempty"`
 	// Choices are a ChoicePicker's options, each with its rect when it
 	// showed, and Filter the text of its filter. Its Variant is its
-	// variant and Style its displayStyle. Other kinds have none.
-	Choices []Choice `json:"choices,omitempty"`
-	Filter  string   `json:"filter,omitempty"`
-	Style   string   `json:"style,omitempty"`
+	// variant and Style its displayStyle. A FileChooser's Choices are
+	// its entries, each with its path and whether it is chosen, with no
+	// rect: its rows are its List's children. Its Text is its directory,
+	// its Variant its mode, and Multiple says that the user chooses any
+	// number of files. Other kinds have none.
+	Choices  []Choice `json:"choices,omitempty"`
+	Filter   string   `json:"filter,omitempty"`
+	Style    string   `json:"style,omitempty"`
+	Multiple bool     `json:"multiple,omitempty"`
 	// Date is a DateTimeInput's field and grid, and absent for every
 	// other kind. Its Value is the text that its field shows, and
 	// Invalid says that the field does not write it: a draft in part, a
@@ -265,9 +286,14 @@ type Component struct {
 	Revealed bool `json:"revealed,omitempty"`
 	// Selected says that the keyboard selection is on it (ui.md §12).
 	Selected bool `json:"selected,omitempty"`
-	// Enabled says that the component takes input. Catalog v1 has no
-	// disabled state, so every component is enabled now. The member is
-	// here for AT-SPI's "enabled" state, and for a later catalog.
+	// Editing says that the keys type into it: a field with the
+	// selection, which in a List's row means after Enter or Tab, or a
+	// click on it (B35). A field selected on its row only is Selected
+	// and not Editing.
+	Editing bool `json:"editing,omitempty"`
+	// Enabled says that the component takes input. A Button with a
+	// failed check of severity error is disabled (ui.md §7); every
+	// other component is enabled. AT-SPI's "enabled" state follows it.
 	Enabled bool `json:"enabled"`
 	// Action is a Button's action name.
 	Action string `json:"action,omitempty"`
@@ -362,4 +388,19 @@ type Day struct {
 	Today   bool  `json:"today,omitempty"`
 	Enabled bool  `json:"enabled"`
 	Rect    *Rect `json:"rect,omitempty"`
+}
+
+// Span is a selection of a field's text: Start and End are character
+// offsets, Start first.
+type Span struct {
+	Start int `json:"start"`
+	End   int `json:"end"`
+}
+
+// Check is one failed check of a component (Component.Checks): its
+// message and its severity, "error", "warning" or "info" [A2UI
+// ValidationResult].
+type Check struct {
+	Message  string `json:"message"`
+	Severity string `json:"severity"`
 }

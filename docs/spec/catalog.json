@@ -60,6 +60,12 @@
           "$ref": "#/components/DateTimeInput"
         },
         {
+          "$ref": "#/components/ColorPicker"
+        },
+        {
+          "$ref": "#/components/FileChooser"
+        },
+        {
           "$ref": "#/components/ProgressBar"
         }
       ]
@@ -118,9 +124,17 @@
     "Button": {
       "description": "A button with one child as its label.",
       "properties": {
+        "@checks": {
+          "description": "Checks that must pass for the button to take a press: each a condition, a binding or a call that gives a boolean, and an optional message. A button whose checks fail is disabled.",
+          "items": {
+            "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/CheckRule"
+          },
+          "maxItems": 8,
+          "type": "array"
+        },
         "action": {
           "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/Action",
-          "description": "What a press does: an event to the surface's owner. Bind the subject's id into the context, for example {\"plan\": {\"@path\": \"id\"}}, so that a press on an old view still names the subject that the user saw. In a list, bind the row's value, never its position."
+          "description": "What a press does: an event to the surface's owner, or a functionCall that the client runs, such as {\"functionCall\": {\"@call\": \"openUrl\", \"args\": {\"url\": \"https://example.com/\"}}}, which sends no event. openUrl opens an http or https URL as a click on a terminal link does. In an event, bind the subject's id into the context, for example {\"plan\": {\"@path\": \"id\"}}, so that a press on an old view still names the subject that the user saw. In a list, bind the row's value, never its position."
         },
         "child": {
           "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/Child",
@@ -175,7 +189,7 @@
       "description": "A box that the user checks or clears, with a label. As the user changes it, the renderer writes true or false to its own copy of the data model at the path that value binds (A2UI's two-way binding), as a TextField writes its text.",
       "properties": {
         "@checks": {
-          "description": "Validation checks on the input: each a condition, a binding or a call that gives a boolean, and an optional message.",
+          "description": "Validation checks on the input: each a condition, a binding or a call that gives a boolean, and an optional message. The message of each check that fails shows under the input.",
           "items": {
             "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/CheckRule"
           },
@@ -209,7 +223,7 @@
       "description": "A component for choosing one or more options from a list. As the user chooses, the renderer writes the values of the chosen options to its own copy of the data model at the path that value binds (A2UI's two-way binding), as a TextField writes its text. It writes only values of its options, each once.",
       "properties": {
         "@checks": {
-          "description": "Validation checks on the input: each a condition, a binding or a call that gives a boolean, and an optional message.",
+          "description": "Validation checks on the input: each a condition, a binding or a call that gives a boolean, and an optional message. The message of each check that fails shows under the input.",
           "items": {
             "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/CheckRule"
           },
@@ -280,6 +294,43 @@
       ],
       "type": "object"
     },
+    "ColorPicker": {
+      "description": "A control for a colour: a swatch, three sliders for the colour's OKLCH lightness, chroma and hue, and a field for its hex. As the user changes it, the renderer writes the colour as #rrggbb in lower case to its own copy of the data model at the path that value binds (A2UI's two-way binding), as a TextField writes its text. A colour that the sliders make outside sRGB loses chroma until it fits; a hex that the user types is written as typed, in lower case.",
+      "properties": {
+        "component": {
+          "const": "ColorPicker"
+        },
+        "label": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+          "description": "The label of the colour picker."
+        },
+        "value": {
+          "allOf": [
+            {
+              "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString"
+            },
+            {
+              "if": {
+                "type": "string"
+              },
+              "then": {
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              }
+            }
+          ],
+          "description": "The colour, as #rrggbb. Bind it to a path, such as {\"@path\": \"/colour\"}, so that the user can change it. A bound value that is not #rrggbb shows as it is, as an error."
+        },
+        "weight": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicNumber",
+          "description": "Flex weight inside a Row or a Column."
+        }
+      },
+      "required": [
+        "component",
+        "value"
+      ],
+      "type": "object"
+    },
     "Column": {
       "description": "Children from top to bottom.",
       "properties": {
@@ -328,7 +379,7 @@
       "description": "An input for a date, a time, or both. As the user enters it, the renderer writes it to its own copy of the data model at the path that value binds (A2UI's two-way binding), as a TextField writes its text: YYYY-MM-DD for a date, HH:MM for a time, and YYYY-MM-DDTHH:MM for both. When the value before had seconds or a zone, such as 2026-10-12T10:00:00Z, the renderer keeps them as they are. It writes only a whole value from min to max, or an empty string when the user clears it.",
       "properties": {
         "@checks": {
-          "description": "Validation checks on the input: each a condition, a binding or a call that gives a boolean, and an optional message.",
+          "description": "Validation checks on the input: each a condition, a binding or a call that gives a boolean, and an optional message. The message of each check that fails shows under the input.",
           "items": {
             "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/CheckRule"
           },
@@ -438,6 +489,102 @@
       },
       "required": [
         "component"
+      ],
+      "type": "object"
+    },
+    "FileChooser": {
+      "description": "A chooser of the owner's own files: the directory that it shows, a list of its entries, and a button that sends action. The owner fills the list for each directory; mosey reads no file for it. A press on a directory's entry sends the event navigate, with the context {\"path\": the entry's value}, from this component: answer it with the directory and the entries of that path. A press on a file's entry chooses it: the renderer writes the chosen paths, a list of strings, to its own copy of the data model at the path that value binds (A2UI's two-way binding), as a ChoicePicker writes its values. Bind that path in action's context to get them.",
+      "properties": {
+        "action": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/Action",
+          "description": "What the button under the list does: an event to the surface's owner, as a Button's action. Bind the path of value into its context to get the chosen paths."
+        },
+        "component": {
+          "const": "FileChooser"
+        },
+        "directory": {
+          "allOf": [
+            {
+              "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString"
+            },
+            {
+              "if": {
+                "type": "string"
+              },
+              "then": {
+                "maxLength": 4096,
+                "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*/$"
+              }
+            }
+          ],
+          "description": "The path of the directory that the entries are in, which shows above them. A path ends with \"/\" when it is a directory's."
+        },
+        "entries": {
+          "description": "The entries of the directory, at most 256: each a label to show and its path. A path that ends with \"/\" is a directory's, and every other path a file's. To let the user go up, give the parent directory as an entry, such as {\"label\": \"..\", \"value\": \"/home/\"}. A path holds no control character.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString"
+              },
+              "value": {
+                "maxLength": 4096,
+                "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]+$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "label",
+              "value"
+            ],
+            "type": "object"
+          },
+          "maxItems": 256,
+          "type": "array"
+        },
+        "mode": {
+          "description": "open: the user chooses files that exist. save: the user types a new name, or chooses a file to replace. directory: the user chooses a directory; only the directories show.",
+          "enum": [
+            "open",
+            "save",
+            "directory"
+          ],
+          "type": "string"
+        },
+        "multiple": {
+          "description": "If true, in mode open the user chooses any number of files: a press on a file's entry adds it, or takes it out.",
+          "type": "boolean"
+        },
+        "value": {
+          "allOf": [
+            {
+              "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicStringList"
+            },
+            {
+              "if": {
+                "type": "array"
+              },
+              "then": {
+                "items": {
+                  "maxLength": 4096,
+                  "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]+$",
+                  "type": "string"
+                }
+              }
+            }
+          ],
+          "description": "The chosen paths. Bind it to a path, such as {\"@path\": \"/files\"}, so that the user can choose. In mode open it holds the chosen files: one, or with multiple any number. In mode save it holds the directory's path and the name that the user types, joined. In mode directory it holds the directory that the user went into last; set it to the first directory."
+        },
+        "weight": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicNumber",
+          "description": "Flex weight inside a Row or a Column."
+        }
+      },
+      "required": [
+        "component",
+        "directory",
+        "entries",
+        "action"
       ],
       "type": "object"
     },
@@ -733,7 +880,7 @@
       "description": "A control for a number within a range. As the user moves it, the renderer writes the number to its own copy of the data model at the path that value binds (A2UI's two-way binding), as a TextField writes its text. It writes only a number from min to max, on a step when steps is set.",
       "properties": {
         "@checks": {
-          "description": "Validation checks on the input: each a condition, a binding or a call that gives a boolean, and an optional message.",
+          "description": "Validation checks on the input: each a condition, a binding or a call that gives a boolean, and an optional message. The message of each check that fails shows under the input.",
           "items": {
             "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/CheckRule"
           },
@@ -895,6 +1042,14 @@
     "TextField": {
       "description": "A field for text input. As the user types, the renderer writes the text to its own copy of the data model at the path that value binds (A2UI's two-way binding). A Button's action context binds that path to send the text; with sendDataModel, the data model carries it too. Enter in the field does nothing by itself: bind Enter in mosey_keys to submit.",
       "properties": {
+        "@checks": {
+          "description": "Validation checks on the input: each a condition, a binding or a call that gives a boolean, and an optional message. The message of each check that fails shows under the input.",
+          "items": {
+            "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/CheckRule"
+          },
+          "maxItems": 8,
+          "type": "array"
+        },
         "component": {
           "const": "TextField"
         },
@@ -1367,7 +1522,7 @@
         "args": {
           "properties": {
             "pattern": {
-              "description": "The regular expression, at most 256 bytes. mosey takes Go's RE2 syntax (Perl flags), which runs in linear time.",
+              "description": "The regular expression in A2UI's regex dialect, at most 256 code points. mosey refuses a lookahead, which Go's RE2 does not have.",
               "maxLength": 256,
               "type": "string"
             },
@@ -1419,7 +1574,7 @@
       "type": "object"
     }
   },
-  "instructions": "Surfaces for mosey (docs/spec/ui.md). Terminal and Surfaces are for the local layout only: mosey refuses them from a program. createSurface.metadata.extensions may hold mosey_group, mosey_label, mosey_keys and mosey_frame; mosey owns the prefix mosey_. The local layout (layout.jsonl) may also hold mosey_mode, \"separate\" (the default) or \"combined\", and root must reach exactly one Terminal. mosey also takes A2UI's basic catalog, https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json: this catalog restates its components and functions, with Terminal, Surfaces and ProgressBar as mosey's own, which the basic catalog id does not take. A surface's catalogId, a component's @catalogId and a call's catalogId each name one of the two; an item with no id takes the surface's, and an item with neither is refused. Video and AudioPlayer are not supported yet. A dynamic value may call a function of this catalog's functions, which the renderer evaluates; code never crosses the wire. An action is an event to the surface's owner. Bind the subject's id into an action's context, and in a list bind a row's value, never its position. Page large data: send the rows that show. One surface is at most 16 KiB in mosey's binary form. Write compact JSON, with no white space between tokens and no escape that JSON does not need: a line over 256 KiB closes the connection, even when its surface would fit.",
+  "instructions": "Surfaces for mosey (docs/spec/ui.md). Terminal and Surfaces are for the local layout only: mosey refuses them from a program. createSurface.metadata.extensions may hold mosey_group, mosey_label, mosey_keys and mosey_frame; mosey owns the prefix mosey_. The local layout (layout.jsonl) may also hold mosey_mode, \"separate\" (the default) or \"combined\", and root must reach exactly one Terminal. mosey also takes A2UI's basic catalog, https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json: this catalog restates its components and functions, with Terminal, Surfaces, ColorPicker, ProgressBar and FileChooser as mosey's own, which the basic catalog id does not take. A surface's catalogId, a component's @catalogId and a call's catalogId each name one of the two; an item with no id takes the surface's, and an item with neither is refused. Video and AudioPlayer are not supported yet. A dynamic value may call a function of this catalog's functions, which the renderer evaluates; code never crosses the wire. An action is an event to the surface's owner. Bind the subject's id into an action's context, and in a list bind a row's value, never its position. Page large data: send the rows that show. One surface is at most 16 KiB in mosey's binary form. Write compact JSON, with no white space between tokens and no escape that JSON does not need: a line over 256 KiB closes the connection, even when its surface would fit.",
   "protocolVersion": "1.0",
   "title": "mosey catalog v1"
 }

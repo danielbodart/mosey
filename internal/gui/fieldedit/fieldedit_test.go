@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -270,6 +271,7 @@ var (
 	volume = a2ui.Pointer{"volume"}
 	picked = a2ui.Pointer{"picked"}
 	colour = a2ui.Pointer{"colour"}
+	files  = a2ui.Pointer{"files"}
 )
 
 // Each typed value goes to its path in the copy and in the edits, as a
@@ -287,7 +289,11 @@ func TestATypedValueGoesToItsPathAndToTheEdits(t *testing.T) {
 	if err := c.SetColour(colour, "#5FE3b8"); err != nil {
 		t.Fatal(err)
 	}
+	if err := c.SetPaths(files, []string{"/b/", "/a b.txt"}); err != nil {
+		t.Fatal(err)
+	}
 	want := map[string]a2ui.Value{
+		"/files":  a2ui.ArrayOf(a2ui.StringValue("/b/"), a2ui.StringValue("/a b.txt")),
 		"/agree":  a2ui.BoolValue(true),
 		"/volume": a2ui.NumberValue(0),
 		"/picked": a2ui.ArrayOf(a2ui.StringValue("b"), a2ui.StringValue("a")),
@@ -324,6 +330,10 @@ func TestAValueThatNoControlCanMakeIsRefusedAndChangesNothing(t *testing.T) {
 		"a named colour":    c.SetColour(colour, "red"),
 		"a colour's alpha":  c.SetColour(colour, "#ffffff80"),
 		"a colour not hex":  c.SetColour(colour, "#gggggg"),
+		"an empty path":     c.SetPaths(files, []string{""}),
+		"a path with a tab": c.SetPaths(files, []string{"/a\tb"}),
+		"a path twice":      c.SetPaths(files, []string{"/a", "/a"}),
+		"too many paths":    c.SetPaths(files, manyPaths(a2ui.MaxOptions+1)),
 	} {
 		if !errors.Is(err, ErrValue) {
 			t.Errorf("%s: %v, want ErrValue", name, err)
@@ -422,4 +432,13 @@ func TestAFieldThatBecomesLongTextKeepsItsTextAndZeroesTheOldBytes(t *testing.T)
 	if v, _ := a2ui.Lookup(c.Of(owner).Data, password); v.S != "abc\ndef" {
 		t.Errorf("the copy holds %q", v.S)
 	}
+}
+
+// manyPaths are n different paths.
+func manyPaths(n int) []string {
+	out := make([]string, n)
+	for i := range out {
+		out[i] = "/" + strconv.Itoa(i)
+	}
+	return out
 }

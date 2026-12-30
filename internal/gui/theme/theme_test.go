@@ -842,3 +842,59 @@ func TestAProgressBarsLookComesFromTheTheme(t *testing.T) {
 		t.Error("control.progress.share takes 0")
 	}
 }
+
+// A ColorPicker's look comes from the theme: a swatch of 40 px with a
+// Button's corner, a TextField's edge and the field's error edge, and its
+// parts 8 px apart. A theme file can change each value.
+func TestAColorPickersLookComesFromTheTheme(t *testing.T) {
+	b := Builtin()
+	s := b.Colour()
+	if s.Swatch != 40 || s.Radius != b.ButtonRadius || s.Gap != 8 || s.Edge != b.Outline || s.Width != b.Edge ||
+		s.Error != b.Error || s.ErrorWidth != b.FieldErrorEdge {
+		t.Errorf("the built-in look is %+v", s)
+	}
+	th, err := parse(t, `{"control":{"colour":{"swatch":{"$type":"dimension","$value":{"value":24,"unit":"px"}}}},`+
+		`"radius":{"swatch":{"$type":"dimension","$value":{"value":0,"unit":"px"}}}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := th.Colour(); s.Swatch != 24 || s.Radius != 0 || s.Gap != 8 {
+		t.Errorf("the theme file's look is %+v", s)
+	}
+}
+
+// A FileChooser's look comes from the theme: at most 360 px high. A
+// theme file can change it.
+func TestAFileChoosersLookComesFromTheTheme(t *testing.T) {
+	if s := Builtin().File(); s.Height != 360 {
+		t.Errorf("the built-in look is %+v", s)
+	}
+	th, err := parse(t, `{"control":{"file":{"height":{"$type":"dimension","$value":{"value":200,"unit":"px"}}}}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := th.File(); s.Height != 200 {
+		t.Errorf("the theme file's look is %+v", s)
+	}
+}
+
+// A List's least height comes from the theme: 1 row. A theme file can
+// change it, and a value that is not a whole number from 1 to 16 is
+// refused.
+func TestAListsLeastRowsComeFromTheTheme(t *testing.T) {
+	if n := Builtin().ListMinRows; n != 1 {
+		t.Errorf("the built-in least rows are %v", n)
+	}
+	th, err := parse(t, `{"control":{"list":{"min-rows":{"$type":"number","$value":4}}}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := th.ListMinRows; n != 4 {
+		t.Errorf("the theme file's least rows are %v", n)
+	}
+	for _, v := range []string{"0", "17", "2.5"} {
+		if _, err := parse(t, `{"control":{"list":{"min-rows":{"$type":"number","$value":`+v+`}}}}`); err == nil {
+			t.Errorf("least rows of %s were taken", v)
+		}
+	}
+}

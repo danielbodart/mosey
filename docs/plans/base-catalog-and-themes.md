@@ -69,6 +69,7 @@ The work has three parts:
 | B32 | **The default of `align` is `stretch`, as in A2UI v1.0.** mosey's own surfaces (hosts, consent, passphrase) set `align` explicitly, so that their look does not change. A GUI harness check confirms the look. | A valid A2UI document must look as A2UI says. mosey's own surfaces are our own code. Dan, 2026-12-28. |
 | B33 | **A `List` scrolls to the focus inside a tall row**, not only to the row's top. Each row reports where its focus is. A picker inside a `List` then keeps its focused option in view, and so does any other tall row, for example a `longText` field or a `Column` of fields. | A picker in a `List` gets unbounded height, so it does not scroll itself. GTK and the web scroll to the focused widget, not to its container. Dan, 2026-12-29. |
 | B34 | **Every text field has a full caret**, one-line and `longText` alike: the arrows, Home, End, a click and a drag move the caret or select text; Delete works after the caret; copy and cut work on a selection. One edit model serves both kinds of field. The caret is our own code in `secret.Entry` and `fieldedit`, not Gio's `widget.Editor` (Dan, 2026-12-29): the editor breaks the wipe of an obscured field (a growable buffer, string text, an undo history of strings, and a masked copy that copies the real text), the driver's single key path and the key log, and the whole-or-nothing paste. No IME and no undo in v1. | Typing only at the end makes an editable `text-info` (galley) hard to change, and A2UI's renderers use the platform's text box, which has a caret. Dan, 2026-12-29. |
+| B35 | **A field inside a `List` is a row stop, as in the WAI-ARIA grid pattern.** Up and Down move between rows. When the selected row holds a field (a `TextField`, a `DateTimeInput`, or a `ColorPicker`'s hex field), Tab or Enter goes into the field, and every key then belongs to it. Esc or Tab comes back out to the row. Tab on a row with no field leaves the `List`, as now. A click on a field goes into it. | Today a field in a `List` is not a stop, so nobody can type in it, and zenity's `--list --editable` needs it. The `List` stays one stop, so Tab passes a long list at once. Dan, 2026-12-29. |
 
 The earlier rule "moseygui never sends desktop notifications"
 (`gui-and-platforms.md` §3.1, 2026-12-05) goes. B17 to B20 replace it.
@@ -152,8 +153,10 @@ checks each count before it allocates memory.
   sentence "There are no functions" in the catalog text goes.
 - **The wire.** A function travels by its code. A dynamic value gets
   form 2, a call. An unknown form gives `ErrUnknown`, not "malformed",
-  so a later build fails soft. An `Action` can be a call to `openUrl`
-  only.
+  so a later build fails soft. An `Action` can be a call, A2UI's
+  `functionCall` form. A2UI permits any function there; only `openUrl`
+  does something. (Amended 2026-12-30: the plan said `openUrl` only, and
+  A2UI's `Action` takes any `FunctionCall`.)
 - **The checks.** One function, `checkCall`, runs for JSON and for the
   wire. It refuses:
   - a name or a code that is not in the table;
@@ -172,7 +175,8 @@ checks each count before it allocates memory.
   into a typed, bounded BCP 47 tag. It goes to `view.Build` and to
   `checks` as a parameter. `userenv` and its test list it.
 - **`openUrl`** runs only on a press, never on a change of data. It
-  goes through `internal/gui/links`.
+  goes through `internal/gui/links`, as a Ctrl+click on a terminal link
+  does. The press sends no event to the owner (ui.md §7).
 - **A call in an action context** (B24) runs at the press. Its result
   has the same bound as any other context string.
 
@@ -244,6 +248,7 @@ protocol number changes.
 | `DateTimeInput` | a strict typed field (`YYYY-MM-DD`, `HH:MM`), and a day grid inside the surface, not a popover | Up and Down change the part under the cursor |
 | `Tabs` | `tabs.shape`: `underline`, `pill` or `segmented`; the active tab in renderer state, by `Node.Key` | Left, Right, Home and End |
 | `Modal` | a scrim clipped to the surface's panel; the frame stays readable outside it | Esc or a click on the scrim closes it; Tab stays inside it |
+| `TextField` (each variant) | a caret and a selection (B34); a field of one line scrolls sideways to the caret | the arrows, Home, End, Ctrl with them, Shift to select, Backspace, Delete, Ctrl+A, Ctrl+C, Ctrl+X, Ctrl+V, a click, a drag, a double and a triple click |
 | `TextField` `number` | the one-line field; only number characters | an invalid value gets an error edge and no write |
 | `TextField` `longText` | its own multi-line buffer beside `fieldedit`; it wraps with the shaper | Enter adds a line; Ctrl+Enter goes to `mosey_keys`; Tab moves between stops |
 | `ProgressBar` | a track and a fill; the indeterminate form slides; it asks for frames only while it shows, and it stops under the driver | none |
@@ -251,9 +256,28 @@ protocol number changes.
 | `FileChooser` | `view.Build` expands it into a path `Text`, a `List` of row buttons and a name field | a directory row sends `navigate` with its path |
 | `Notification` | draws nothing; it goes to `internal/gui/notify` (§5) | a click sends its action and raises the surface |
 
-The multi-line buffer is our own, not Gio's `widget.Editor`, because the
-driver's key injection, the key log and the wipe all use our path. v1 has
-no IME composition in a `longText` field.
+The text buffer of every field is our own (`secret.Entry`), not Gio's
+`widget.Editor`, and so is its caret (B34) [D: Dan, 2026-12-29]. The
+reasons:
+
+- An obscured field's text is one fixed array that never grows, and
+  the data model shares it (`a2ui.SharedString`). Every edit zeroes
+  what it removes. An edit in the middle moves the bytes inside the
+  array and zeroes the freed tail. The text is a `[]byte` from the key
+  press to the owner's socket (`ui.md` §5.6). `widget.Editor` keeps its
+  text in buffers of its own, which grow and which nobody zeroes.
+- Copy and cut do nothing in an obscured field, and paste works.
+- Input is whole or nothing: a text with invalid UTF-8, a control
+  character or too many bytes is refused whole.
+- Every key goes through the handler that a real key reaches, so the
+  driver can do nothing that a user cannot, and the key log writes no
+  character of a key.
+
+One edit model serves a field of one line and a `longText` field.
+`internal/gui/caret` maps the shaped glyphs to the text for a click, a
+drag and the moves by drawn lines; its approach follows Gio's editor
+index (`widget/index.go`), in our own code. v1 has no IME composition
+in a field.
 
 ### 4.2 Focus and keys
 

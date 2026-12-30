@@ -5,11 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"regexp/syntax"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/danielbodart/mosey/internal/ui/a2regex"
 	"github.com/danielbodart/mosey/internal/ui/tlv"
 	"github.com/danielbodart/mosey/internal/uisock"
 )
@@ -42,6 +42,8 @@ func TestACallCrossesTheJSONAndTheWire(t *testing.T) {
 			callJSON("numeric", `"value":{"@path":"/n"},"max":9.5`), callJSON("not", `"value":`+callJSON("or", `"values":[false,{"@path":"/b"}]`))),
 		`"label":` + callJSON("pluralize", `"value":{"@path":"/n"},"one":"one item","other":`+callJSON("formatNumber", `"value":{"@path":"/n"},"grouping":false`)),
 		`"options":[{"label":` + callJSON("formatDate", `"value":{"@path":"/d"},"format":"HH:mm"`) + `,"value":"d"}]`,
+		`"label":{"@call":"@index"}`, `"label":{"@call":"@index","args":{"offset":{"@path":"/n"}}}`,
+		`"label":` + callJSON("required", `"value":{"@path":"/t"}`),
 	} {
 		s := surfaceOf(t, 1, probeLine(members))
 		roundTrip(t, NewSurfaces(), surfacesOf(t, s))
@@ -59,7 +61,8 @@ func TestACallThatBreaksARuleIsRefused(t *testing.T) {
 	many := strings.TrimSuffix(strings.Repeat("true,", MaxCallArgs+1), ",")
 	for name, members := range map[string]string{
 		"an unknown function":        `"label":` + callJSON("uppercase", `"value":"x"`),
-		"the system function @index": `"label":` + callJSON("@index", ``),
+		"@index with an unknown arg": `"label":{"@call":"@index","args":{"step":1}}`,
+		"@index in a string list":    `"chosen":{"@call":"@index"}`,
 		"a call with no args":        `"label":{"@call":"formatString"}`,
 		"a catalogId":                `"label":{"@call":"formatString","args":{"value":"x"},"catalogId":"c"}`,
 		"an unknown argument":        `"label":` + callJSON("formatString", `"value":"x","locale":"en"`),
@@ -76,19 +79,19 @@ func TestACallThatBreaksARuleIsRefused(t *testing.T) {
 		"and of too many":            checksOf(callJSON("and", `"values":[`+many+`]`)),
 		"and of a value":             checksOf(callJSON("and", `"values":true`)),
 		"a string in and":            checksOf(callJSON("and", `"values":[true,"x"]`)),
-		"a string call in and":       checksOf(callJSON("and", `"values":[true,`+format+`]`)),
 		"a bound pattern":            checksOf(callJSON("regex", `"value":"x","pattern":{"@path":"/p"}`)),
 		"a pattern over MaxPattern":  checksOf(callJSON("regex", `"value":"x","pattern":"`+strings.Repeat("a", MaxPattern+1)+`"`)),
 		"a pattern RE2 refuses":      checksOf(callJSON("regex", `"value":"x","pattern":"(a"`)),
 		"a backreference":            checksOf(callJSON("regex", `"value":"x","pattern":"(a)\\1"`)),
 		"calls too deep":             checksOf(callJSON("not", `"value":`+deep)),
 		"a void call":                `"label":` + callJSON("openUrl", `"url":"https://example.com"`),
-		"a check in a string":        `"label":` + required,
-		"a string as a condition":    checksOf(format),
 		"a literal condition":        checksOf(`true`),
 		"too many checks":            checksOf(slices.Repeat([]string{required}, MaxChecks+1)...),
 		"a call in a literal kind":   `"count":` + format,
 		"a call in a string list":    `"chosen":` + format,
+		"a string call in and":       checksOf(callJSON("and", `"values":[true,`+format+`]`)),
+		"a string as a condition":    checksOf(format),
+		"an index as a condition":    checksOf(`{"@call":"@index"}`),
 	} {
 		if _, err := check(t, probeLine(members), Remote); !errors.Is(err, uisock.ErrInvalid) {
 			t.Errorf("%s: %v, want a refusal", name, err)
@@ -96,12 +99,52 @@ func TestACallThatBreaksARuleIsRefused(t *testing.T) {
 	}
 }
 
-// An action's context takes no call (ui.md §7): the call form there is
-// the A2UI functionCall action, which waits for openUrl.
-func TestAnActionsContextTakesNoCall(t *testing.T) {
-	line := create(`{"id":"root","component":"Button","child":"l","action":{"event":{"name":"go","context":{"x":`+format+`}}}}`, text("l"))
-	if _, err := check(t, line, Remote); !errors.Is(err, uisock.ErrInvalid) {
-		t.Fatalf("%v, want a refusal", err)
+// An action's context takes a call as any value, which the renderer
+// resolves at the press (B24): it reads from JSON, crosses the wire and
+// reads back as the same surface. A call that gives nothing (openUrl) is
+// refused there, as a call is in a property.
+func TestAnActionsContextTakesACall(t *testing.T) {
+	button := func(v string) string {
+		return create(`{"id":"root","component":"Button","child":"l","action":{"event":{"name":"go","context":{"x":`+v+`}}}}`, text("l"))
+	}
+	s := surfaceOf(t, 1, button(format))
+	if c := s.Components["root"]; c.calls() != 1 {
+		t.Errorf("the Button holds %d calls, want 1", c.calls())
+	}
+	roundTrip(t, NewSurfaces(), surfacesOf(t, s))
+	agreeWithJSON(t, s)
+	for name, v := range map[string]string{
+		"a call that gives nothing": callJSON("openUrl", `"url":"https://example.com"`),
+		"a call with no args":       `{"@call":"required"}`,
+	} {
+		if _, err := check(t, button(v), Remote); !errors.Is(err, uisock.ErrInvalid) {
+			t.Errorf("%s: %v, want a refusal", name, err)
+		}
+	}
+}
+
+// The calls of a context and of mosey_keys count in MaxCalls (B24).
+func TestTheCallsOfAContextCountInMaxCalls(t *testing.T) {
+	ctx := func(n int) string {
+		var b strings.Builder
+		for i := range n {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			fmt.Fprintf(&b, `"k%d":%s`, i, format)
+		}
+		return `{` + b.String() + `}`
+	}
+	keys := `"metadata":{"extensions":{"mosey_keys":{"Enter":{"event":{"name":"k","context":` + ctx(MaxCalls/2) + `}}}}}`
+	button := func(n int) string {
+		return `{"version":"1.0","createSurface":{"surfaceId":"s",` + catalog + `,` + keys + `,"components":[` +
+			`{"id":"root","component":"Button","child":"l","action":{"event":{"name":"go","context":` + ctx(n) + `}}},` + text("l") + `]}}`
+	}
+	if _, err := newSurface(t, button(MaxCalls-MaxCalls/2)); err != nil {
+		t.Fatalf("%d calls: %v", MaxCalls, err)
+	}
+	if _, err := newSurface(t, button(MaxCalls-MaxCalls/2+1)); !errors.Is(err, errModel) {
+		t.Fatalf("%d calls: %v, want a refusal", MaxCalls+1, err)
 	}
 }
 
@@ -156,13 +199,22 @@ func TestAnUnknownFunctionParameterOrFormMakesOnlyItsSurfaceUnreadable(t *testin
 			t.Errorf("%s: %v, want unknown", name, err)
 		}
 	}
-	// In an action's context the forms are closed: a call is malformed.
-	ctx := tlv.AppendStr(nil, "go")
-	ctx = tlv.AppendUvarint(ctx, 1)
-	ctx = tlv.AppendStr(ctx, "k")
-	ctx = append(ctx, call(9, 1)...)
-	if _, err := readAction(tlv.NewReader(ctx)); !errors.Is(err, tlv.ErrMalformed) {
-		t.Errorf("a call in a context: %v, want malformed", err)
+	// In an action's context a call is a later release's in the same
+	// way, but the forms are closed: another form is malformed.
+	ctx := func(value []byte) []byte {
+		b := tlv.AppendStr(nil, "go")
+		b = tlv.AppendUvarint(b, 1)
+		b = tlv.AppendStr(b, "k")
+		return append(b, value...)
+	}
+	if _, err := readAction(tlv.NewReader(ctx(call(9, 1)))); err != nil {
+		t.Errorf("a formatString call in a context: %v", err)
+	}
+	if _, err := readAction(tlv.NewReader(ctx(call(99, 1)))); !errors.Is(err, tlv.ErrUnknown) || errors.Is(err, tlv.ErrMalformed) {
+		t.Errorf("an unknown function in a context: %v, want unknown", err)
+	}
+	if _, err := readAction(tlv.NewReader(ctx([]byte{3, 0}))); !errors.Is(err, tlv.ErrMalformed) {
+		t.Errorf("an unknown form in a context: %v, want malformed", err)
 	}
 }
 
@@ -170,7 +222,7 @@ func TestAnUnknownFunctionParameterOrFormMakesOnlyItsSurfaceUnreadable(t *testin
 // that go up from 1 in table order, so that an addition only appends.
 func TestTheFunctionTableIsTheBasicSetInCodeOrder(t *testing.T) {
 	want := []string{"required", "regex", "length", "numeric", "email", "and", "or", "not",
-		"formatString", "formatNumber", "formatCurrency", "formatDate", "pluralize", "openUrl"}
+		"formatString", "formatNumber", "formatCurrency", "formatDate", "pluralize", "openUrl", "@index"}
 	if len(Functions) != len(want) {
 		t.Fatalf("%d functions, want %d", len(Functions), len(want))
 	}
@@ -216,10 +268,16 @@ func TestTheCatalogsFunctionsAreTheGoTable(t *testing.T) {
 	if err := json.Unmarshal(CatalogJSON(), &doc); err != nil {
 		t.Fatal(err)
 	}
-	if len(doc.Functions) != len(Functions) {
-		t.Fatalf("catalog.json has %d functions, the table %d", len(doc.Functions), len(Functions))
+	if len(doc.Functions) != len(Functions)-1 {
+		t.Fatalf("catalog.json has %d functions, the table %d with @index", len(doc.Functions), len(Functions))
 	}
 	for _, f := range Functions {
+		if f.System {
+			if _, ok := doc.Functions[f.Name]; ok {
+				t.Errorf("catalog.json lists the system function %s", f.Name)
+			}
+			continue
+		}
 		got, ok := doc.Functions[f.Name]
 		if !ok || got.Properties.Call.Const != f.Name || got.ReturnType != returnNames[f.Returns] {
 			t.Errorf("%s: %+v", f.Name, got)
@@ -254,7 +312,10 @@ func refCheck(c *Call, want Kind, depth int) bool {
 	if def == nil || depth > MaxCallDepth || len(c.Args) > MaxCallArgs {
 		return false
 	}
-	gives := map[ReturnType][]Kind{ReturnString: {String, Null}, ReturnBool: {Bool, Null}, ReturnValidation: {Bool, Null}}
+	// An action's call (inAction) takes every function, openUrl's void
+	// too [A2UI common_types.json, Action].
+	gives := map[ReturnType][]Kind{ReturnString: {String, Null, inAction}, ReturnBool: {Bool, String, Null, inAction},
+		ReturnValidation: {Bool, String, Null, inAction}, ReturnNumber: {Number, String, Null, inAction}, ReturnVoid: {inAction}}
 	if !slices.Contains(gives[def.Returns], want) {
 		return false
 	}
@@ -301,8 +362,8 @@ func refCheck(c *Call, want Kind, depth int) bool {
 				ok = ok && dynOK(d, Bool)
 			}
 		case ArgPattern:
-			if a.List == nil && literal(a.Value, String) && len(a.Value.Lit.S) <= MaxPattern {
-				_, err := syntax.Parse(a.Value.Lit.S, syntax.Perl)
+			if a.List == nil && literal(a.Value, String) {
+				_, _, err := a2regex.Translate(a.Value.Lit.S)
 				ok = err == nil
 			}
 		case ArgCount:
@@ -328,7 +389,7 @@ func refCheck(c *Call, want Kind, depth int) bool {
 }
 
 // wantOf is the type that a fuzzed call stands for.
-var wantOf = []Kind{Null, String, Bool, Number, Array}
+var wantOf = []Kind{Null, String, Bool, Number, Array, inAction}
 
 // FuzzCheckCall holds the checks of a call (§3.4 of
 // docs/plans/base-catalog-and-themes.md) to three rules. The JSON and
@@ -350,7 +411,11 @@ func FuzzCheckCall(f *testing.F) {
 		callJSON("formatCurrency", `"value":{"@path":"/n"},"currency":"EUR"`),
 		callJSON("formatDate", `"value":{"@path":"/d"},"format":"HH:mm"`),
 		callJSON("openUrl", `"url":"https://example.com"`),
+		callJSON("openUrl", `"url":{"@path":"/u"}`),
+		callJSON("openUrl", `"url":`+format),
 		callJSON("length", `"value":"x"`),
+		`{"@call":"@index"}`, `{"@call":"@index","args":{"offset":1}}`,
+		callJSON("regex", `"value":"x","pattern":"(a|ab)*c"`),
 	} {
 		v, err := parseValue([]byte(c), true, "")
 		if err != nil {

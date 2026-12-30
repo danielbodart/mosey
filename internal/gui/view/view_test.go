@@ -8,6 +8,7 @@ import (
 
 	"github.com/danielbodart/mosey/internal/gui/markdown"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // surfaceOf is the surface that one createSurface line makes, as proto
@@ -212,7 +213,10 @@ func TestAKeyActionResolvesItsContextAtTheRootAndNamesTheRoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := KeyAction(s, s.Keys[0].Action)
+	a, err := KeyAction(s, s.Keys[0].Action, userenv.Locale{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if a.Seq != 7 || a.Name != "refresh" || a.Source != "root" {
 		t.Errorf("the action is %+v", a)
 	}
@@ -379,9 +383,9 @@ func TestAnIconsNodeHoldsItsNameOrItsPath(t *testing.T) {
 }
 
 // A CheckBox holds its label, its state and the path that it writes. A
-// value that is not the boolean true is clear, as is a call until the
-// client evaluates the functions; a literal or a call has no path, so
-// the user cannot change it [A2UI CheckBox].
+// value is coerced as A2UI's DynamicBoolean is, so a string that is not
+// "true" is clear, and a call gives its result; a literal or a call has
+// no path, so the user cannot change it [A2UI CheckBox].
 func TestACheckBoxBuildsWithItsLabelStateAndPath(t *testing.T) {
 	s := surfaceOf(t, a2ui.Remote, `{"id":"root","component":"Column","children":["a","b","c","d","l"]},`+
 		`{"id":"a","component":"CheckBox","label":"I agree","value":{"@path":"/agree"}},`+
@@ -399,7 +403,7 @@ func TestACheckBoxBuildsWithItsLabelStateAndPath(t *testing.T) {
 	if k[1].Text != "News" || k[1].Checked || k[1].Path.String() != "/name" {
 		t.Errorf("a CheckBox bound to a string = %+v", k[1])
 	}
-	if !k[2].Checked || k[2].Path != nil || k[3].Checked || k[3].Path != nil {
+	if !k[2].Checked || k[2].Path != nil || !k[3].Checked || k[3].Path != nil {
 		t.Errorf("a literal = %+v, a call = %+v", k[2], k[3])
 	}
 	rows := k[4].Children

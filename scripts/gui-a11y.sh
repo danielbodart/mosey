@@ -202,7 +202,11 @@ typeline "printf '\\033]666;vte.ext.mosey.remote=far-host\\033\\\\\\033]2;far-ti
 waitfor "the nested terminal's name" named "Terminal on far-host"
 [ "$(client describe terminal "Terminal on far-host")" = far-title ] ||
   fail "the terminal's description: $(client describe terminal "Terminal on far-host")"
-facts=$(grep -F "panel 'remote: " "$out/a11y-tree.txt" | head -1)
+# The bar's facts change in their own update, after the terminal's
+# name, so a tree that names the terminal can still show the old panel.
+remotefacts() { tree && grep -qF "panel 'remote: " "$out/a11y-tree.txt"; }
+waitfor "the bar's remote facts" remotefacts
+facts=$(grep -F "panel 'remote: " "$out/a11y-tree.txt" | head -1) || fail "no remote facts: $(cat "$out/a11y-tree.txt")"
 [ "$(grep -o "far-host" <<<"$facts" | wc -l)" -eq 1 ] && [ "$(grep -oF "$host" <<<"$facts" | wc -l)" -eq 1 ] ||
   fail "the bar's facts do not name each host once: $facts"
 typeline "" # ends the read

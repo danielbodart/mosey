@@ -825,6 +825,20 @@ func fuzzSeeds(f *testing.F) {
 		dateTime("a", `"label":"When","value":{"@path":"/w"},"enableDate":true,"enableTime":true,"min":"2026-01-01","max":{"@path":"/m"},"@checks":[{"condition":{"@path":"/ok"}}]`),
 		dateTime("b", `"value":"09:30","enableTime":true,"min":"09:00:00+01:00"`),
 		dateTime("c", `"value":"soon"`)))).Diff(NewSurfaces()))
+	// ColorPickers: bound to a colour and to a value that is none, a
+	// literal in upper case, and in a tab (stage 3 step 14).
+	f.Add(surfacesOf(f, surfaceOf(f, 1, dataLine(`{"c":"#5fe3b8","x":"red"}`, column("root", "a", "b", "t"),
+		colorPicker("a", `"label":"Accent","value":{"@path":"/c"}`), colorPicker("b", `"value":"#ABCDEF"`),
+		`{"id":"t","component":"Tabs","tabs":[{"title":"A","child":"ta"}]}`,
+		colorPicker("ta", `"value":{"@path":"/x"},"label":{"@path":"/c"}`)))).Diff(NewSurfaces()))
+	// FileChoosers: bound, multiple, a bound directory in save mode, a
+	// directory one, and one in a Modal (stage 3 step 15).
+	f.Add(surfacesOf(f, surfaceOf(f, 1, dataLine(`{"f":["/home/a.txt"],"d":"/srv/"}`, column("root", "a", "b", "c", "m"),
+		fileChooser("a", chooserMembers+`,"value":{"@path":"/f"},"multiple":true`),
+		fileChooser("b", `"directory":{"@path":"/d"},"entries":[{"label":{"@path":"/d"},"value":"/srv/x"}],"action":{"event":{"name":"s"}},"mode":"save","value":["/srv/x"]`),
+		fileChooser("c", `"directory":"/","entries":[{"label":"etc","value":"/etc/"}],"action":{"event":{"name":"d"}},"mode":"directory"`),
+		`{"id":"m","component":"Modal","trigger":"mt","content":"ma"}`, `{"id":"mt","component":"Text","text":"open"}`,
+		fileChooser("ma", chooserMembers+`,"value":{"@path":"/f"}`)))).Diff(NewSurfaces()))
 	// ProgressBars: bound, indeterminate, a literal value outside 0 to 1
 	// and one with no property (stage 3 step 13).
 	f.Add(surfacesOf(f, surfaceOf(f, 1, dataLine(`{"p":0.4}`, column("root", "a", "b", "c", "d"),
@@ -858,6 +872,14 @@ func fuzzSeeds(f *testing.F) {
 	f.Add(surfacesOf(f, surfaceOf(f, 1, dataLine(`{"i":"star","p":"M0 0h24v24z"}`, column("root", "a", "b", "c", "d"),
 		icon("a", `"warning"`), icon("b", `{"@path":"/i"}`), icon("c", `{"svgPath":"M12 2a10 10 0 1 0 .001 0z"}`),
 		icon("d", `{"svgPath":{"@path":"/p"}}`)))).Diff(NewSurfaces()))
+	// Actions in the functionCall form: openUrl with a literal url, a
+	// bound one and a made one, a call that gives a value, and a key
+	// (stage 3 step 18).
+	f.Add(surfacesOf(f, surfaceOf(f, 1, `{"version":"1.0","createSurface":{"surfaceId":"s",`+catalog+`,"components":[`+
+		column("root", "a", "b", "c", "d")+`,`+callButton("a", "al", openLiteral)+`,`+text("al")+`,`+
+		callButton("b", "bl", openBound)+`,`+text("bl")+`,`+callButton("c", "cl", openMade)+`,`+text("cl")+`,`+
+		callButton("d", "dl", required)+`,`+text("dl")+
+		`],"dataModel":{"url":"https://example.com/a","id":"p1"},"metadata":{"extensions":{"mosey_keys":{"Ctrl+O":{"functionCall":`+openBound+`}}}}}}`)).Diff(NewSurfaces()))
 	// A PNG and a JPEG (stage 3 step 5).
 	f.Add(surfacesOf(f, surfaceOf(f, 1, create(column("root", "a", "b"),
 		imageOf("a", dataURL("image/png", picture(f, "image/png", 2, 1, 0))),

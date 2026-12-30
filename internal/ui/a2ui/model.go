@@ -15,7 +15,8 @@ import (
 // data model, or a call {"@call": name, "args": {...}} to a function of
 // the set beside the catalog [A2UI common_types.json, DynamicString and
 // its kin] (functions.go, B8 of docs/plans/base-catalog-and-themes.md).
-// An action's context takes no call (ui.md §7).
+// An action's context takes a call too, which the renderer resolves at
+// the press (B24, ui.md §7).
 type Dyn struct {
 	// Bound says that Path, not Lit, is the value.
 	Bound bool
@@ -62,16 +63,31 @@ type ContextEntry struct {
 	Value Dyn
 }
 
-// Action is A2UI's Action in its event form: a name for the owner, and a
-// context sorted by key [A2UI]. The functionCall form comes with openUrl
-// (§8.4 of docs/plans/base-catalog-and-themes.md).
+// Action is A2UI's Action in one of its two forms [A2UI common_types.json,
+// Action]. The event form has a name for the owner and a context sorted
+// by key. The functionCall form has Call, a call that the client runs at
+// the press, such as openUrl, and no event goes to the owner [A2UI
+// a2ui_protocol.md, "Local actions"]. Name and Context are then empty.
 type Action struct {
 	Name    string
 	Context []ContextEntry
+	Call    *Call
+}
+
+// calls is the number of calls in a, nested calls included.
+func (a Action) calls() int {
+	n := 0
+	if a.Call != nil {
+		n += a.Call.count()
+	}
+	for _, e := range a.Context {
+		n += e.Value.calls()
+	}
+	return n
 }
 
 func (a Action) equal(o Action) bool {
-	return a.Name == o.Name && slices.EqualFunc(a.Context, o.Context, func(x, y ContextEntry) bool {
+	return a.Name == o.Name && a.Call.equal(o.Call) && slices.EqualFunc(a.Context, o.Context, func(x, y ContextEntry) bool {
 		return x.Key == y.Key && x.Value.equal(y.Value)
 	})
 }
@@ -142,12 +158,13 @@ func (c *Component) Prop(index uint8) (*Prop, bool) {
 	return nil, false
 }
 
-// calls is the number of calls in c's properties, nested calls
-// included, which MaxCalls bounds for a whole surface.
+// calls is the number of calls in c's properties, nested calls and
+// those of an action's context included, which MaxCalls bounds for a
+// whole surface.
 func (c *Component) calls() int {
 	n := 0
 	for _, p := range c.Props {
-		n += p.Dyn.calls()
+		n += p.Dyn.calls() + p.Action.calls()
 		for _, x := range p.Pairs {
 			n += x.Label.calls()
 		}
@@ -421,7 +438,8 @@ func (s *Surface) Apply(m *Message) (*Surface, error) {
 // named as a child at most once in all the children lists and child
 // properties, and has at most one parent, and root has none; there is no
 // cycle; no chain from a component to a child is longer than
-// tlv.MaxDepth levels; the components hold at most MaxCalls calls
+// tlv.MaxDepth levels; the components and mosey_keys hold at most
+// MaxCalls calls
 // (§3.4 of docs/plans/base-catalog-and-themes.md); and at most MaxImages
 // pictures of MaxSurfaceImageBytes together (§3.5 of the same plan). A surface with no component is valid: A2UI lets an owner send them
 // later [A2UI], and it draws nothing until then.
@@ -503,6 +521,9 @@ func (s *Surface) checkTree() error {
 	calls := 0
 	for _, c := range s.Components {
 		calls += c.calls()
+	}
+	for _, k := range s.Keys {
+		calls += k.Action.calls()
 	}
 	if calls > MaxCalls {
 		return fmt.Errorf("%w: %d calls, over %d", errModel, calls, MaxCalls)

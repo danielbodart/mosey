@@ -3,8 +3,9 @@ package a2ui
 import (
 	"fmt"
 	"math"
-	"regexp/syntax"
 	"slices"
+
+	"github.com/danielbodart/mosey/internal/ui/a2regex"
 )
 
 // The bounds of the calls (docs/plans/base-catalog-and-themes.md §3.4,
@@ -21,10 +22,12 @@ const (
 	// MaxCalls bounds the calls in one surface, nested calls included
 	// [choice].
 	MaxCalls = 128
-	// MaxPattern bounds a regex pattern [choice]. Go's RE2 runs in time
-	// linear in the input, so a pattern within it costs a bounded
-	// amount to match.
-	MaxPattern = 256
+	// MaxPattern bounds a regex pattern, in code points [A2UI: "Patterns
+	// longer than 256 code points ... are rejected"]. Go's RE2 runs in
+	// time linear in the input, and a2regex bounds what a pattern
+	// compiles to, so a pattern within it costs a bounded amount to
+	// match.
+	MaxPattern = a2regex.MaxPattern
 )
 
 // Call is a call to a function of the set (functions.go): A2UI's
@@ -78,18 +81,34 @@ func (d Dyn) calls() int {
 	return d.Call.count()
 }
 
+// inAction is the place of an action's call in the functionCall form
+// (Action). It is no value's place: the call's value goes nowhere, so it
+// takes every return type, openUrl's void too [A2UI common_types.json:
+// an Action's functionCall is any FunctionCall]. It is not a Kind of
+// ui/tlv, which ends at Object.
+const inAction Kind = 0xff
+
 // fits says whether a function that returns r may stand where a value of
 // the type want goes. Null as want is A2UI's DynamicValue: any value. A
 // validation result is a boolean, as A2UI coerces one to the other
-// [A2UI common_types.json, CheckRule].
+// [A2UI common_types.json, DynamicBoolean and CheckRule]. A string's
+// place takes any value, which A2UI converts to a string [A2UI
+// a2ui_protocol.md, "Type conversion"; its conformance cases put @index,
+// a number, in a Text's text]. A number's place takes a number: @index.
+// openUrl gives nothing, and no function gives a list. An action's call
+// (inAction) takes every type.
 func fits(r ReturnType, want Kind) bool {
-	switch r {
-	case ReturnString:
-		return want == String || want == Null
-	case ReturnBool, ReturnValidation:
-		return want == Bool || want == Null
+	switch want {
+	case inAction:
+		return true
+	case Null, String:
+		return r != ReturnVoid
+	case Bool:
+		return r == ReturnBool || r == ReturnValidation
+	case Number:
+		return r == ReturnNumber
 	}
-	return false // void gives no value; no function gives a number or a list
+	return false
 }
 
 // argKind is the type of value that a parameter of the type t takes.
@@ -101,10 +120,11 @@ var argKind = map[ArgType]Kind{ArgAny: Null, ArgString: String, ArgNumber: Numbe
 // MaxCallArgs arguments, each of a declared parameter, once, in index
 // order, and of its type; every required parameter, and one of OneOf;
 // a call inside an argument at most MaxCallDepth levels deep, depth
-// being c's level; and a pattern within MaxPattern that regexp/syntax
-// takes. A literal argument is a string, a number or a boolean: an array
-// or an object has no use as an argument of these functions, and the
-// rule keeps a call's JSON within the line's depth (lineDepth).
+// being c's level; and a pattern that A2UI's regex dialect and its
+// safety check take (a2regex). A literal argument is a string, a number
+// or a boolean: an array or an object has no use as an argument of these
+// functions, and the rule keeps a call's JSON within the line's depth
+// (lineDepth).
 //
 // The JSON checks and the wire's reader each read a call into the model,
 // then both call checkCall, so a socket line and a diff get one verdict
@@ -150,6 +170,13 @@ func checkCall(c *Call, want Kind, depth int) error {
 	return nil
 }
 
+// CheckCall holds c, a call at the level depth that stands where a value
+// of the type want goes, to the rules of checkCall. The client's
+// evaluator reads calls from a formatString template [A2UI
+// a2ui_protocol.md, "String interpolation"] and holds them to the same
+// rules as a call of a line (internal/gui/checks).
+func CheckCall(c *Call, want Kind, depth int) error { return checkCall(c, want, depth) }
+
 // checkArg holds one argument to its parameter's type.
 func checkArg(pd *ParamDef, a Arg, depth int) error {
 	want := argKind[pd.Type]
@@ -179,11 +206,11 @@ func checkArg(pd *ParamDef, a Arg, depth int) error {
 	}
 	switch pd.Type {
 	case ArgPattern:
-		if len(d.Lit.S) > MaxPattern {
-			return fmt.Errorf("a pattern of %d bytes, over %d", len(d.Lit.S), MaxPattern)
-		}
-		if _, err := syntax.Parse(d.Lit.S, syntax.Perl); err != nil {
-			return fmt.Errorf("a pattern that regexp/syntax refuses: %w", err)
+		// The pattern is in A2UI's regex dialect, held to its safety
+		// check (a2regex), so that the owner learns at once of a pattern
+		// that the client would refuse.
+		if _, _, err := a2regex.Translate(d.Lit.S); err != nil {
+			return fmt.Errorf("a pattern that A2UI's regex dialect refuses: %w", err)
 		}
 		return nil
 	case ArgCount:

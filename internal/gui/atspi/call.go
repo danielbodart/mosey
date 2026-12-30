@@ -391,15 +391,16 @@ func (m *Model) props(n *node, iface string) map[string]any {
 	return map[string]any{}
 }
 
-// caret is the caret's offset in n's text: the end of a field's text,
-// where typing adds, and -1 for text that takes no typing. The tree does
-// not hold the caret of a field, and a field's text takes each key at
-// its end (secret.Entry's Insert and Backspace).
+// caret is the caret's offset in n's text: a field's caret, from the
+// tree (B34), the terminal's cursor, and -1 for text that takes no
+// typing.
 func caret(n *node, count int32) int32 {
-	if n.term != nil {
+	switch {
+	case n.term != nil:
 		return int32(n.term.caret)
-	}
-	if n.states.Has(StateEditable) {
+	case n.field:
+		return min(int32(n.caret), count)
+	case n.states.Has(StateEditable):
 		return count
 	}
 	return -1

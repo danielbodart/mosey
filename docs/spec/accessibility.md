@@ -49,7 +49,9 @@ attributes. So the work is done once, for both.
   and `container-live`.
 - Only one object is `focused`: the selection of the surface that has
   the keys, else that surface, else the terminal, in the window that has
-  the keyboard.
+  the keyboard. A field in a `List`'s row is its own object, an entry
+  or a date editor, and the row's selection focuses it (B35).
+  `GrabFocus` on it puts the keys in the field, as a click does.
 - Extents are in the window's pixels. Wayland does not tell a window
   where it is on the screen, so screen coordinates are the window's.
   An object with no rect of its own takes its children's, else its
@@ -131,13 +133,16 @@ same facts. So:
   the text.
 - A word is a run of characters with the spaces after it. A sentence is
   a line.
-- `CaretOffset` is the end of a field's text, where each key goes
-  (`secret.Entry`), and -1 for a label. The tree does not hold a
-  field's caret.
+- `CaretOffset` is a field's caret (B34 of
+  `docs/plans/base-catalog-and-themes.md`), from the tree's `caret`
+  (`driver.md` §5), and -1 for a label. A field with no caret in the
+  tree has it at the end of its text. The offset is held to the text.
 - For a label or a field, `GetCharacterExtents` and `GetRangeExtents`
   give the whole object's extents, and `GetOffsetAtPoint` gives -1.
-- Selections and text attributes are empty: `GetNSelections` gives 0,
-  and the attributes are none.
+- A field has at most one selection, from the tree's `selection`.
+  `GetNSelections` gives 1 while it has one, else 0. `GetSelection` 0
+  gives its start and end; any other number gives 0, 0. A label and
+  the terminal have no selection. Text attributes are none.
 
 ### 4.1 The terminal's text
 
@@ -198,7 +203,8 @@ the detail, two numbers, the data and no properties.
 | `Event.Object.ChildrenChanged` `add` / `remove` | a window, a surface or a component comes or goes. Number: the index. Data: the child. |
 | `Event.Object.PropertyChange` `accessible-name` / `accessible-description` | a name or a description changes. Data: the new text. |
 | `Event.Object.TextChanged` `delete` / `insert` | a label's, a field's or the terminal's text changes. Numbers: the offset and the length in characters. Data: the text that went or came. |
-| `Event.Object.TextCaretMoved` | the terminal's caret moves. Number: the new offset. |
+| `Event.Object.TextCaretMoved` | the terminal's caret or a field's caret moves. Number: the new offset. |
+| `Event.Object.TextSelectionChanged` | a field's selection changes, as GTK's entry sends it. |
 | `Event.Object.StateChanged` `focused`, `active`, `checked`, `showing`, ... | a state changes. Number: 1 or 0. |
 | `Event.Window.Activate` / `Deactivate` | a window gets or loses the keyboard. |
 
@@ -208,8 +214,9 @@ reader hears where the focus went.
 For each change of a text there is at most one `delete` and then at
 most one `insert`, as VTE sends them. The offset of the `insert` is in
 the text after the `delete`. A reader that does them on the old text
-has the new text. Then, for the terminal, `TextCaretMoved` comes, only
-when the caret moved.
+has the new text. Then, for the terminal and for a field,
+`TextCaretMoved` comes, only when the caret moved, and for a field
+`TextSelectionChanged`, only when its selection changed.
 
 The model finds the terminal's change in one of two ways. It sends the
 way that moves fewer characters [D: Claude, as Ghostty does]:
@@ -313,7 +320,6 @@ gets the second, and sends the Text calls with any offset and point
 
 ## 10. Not yet
 
-- Each character's place in a label or a field, and the caret of a
-  field.
-- Text selections and text attributes.
+- Each character's place in a label or a field.
+- Selections in a label or the terminal, and text attributes.
 - macOS and Windows, which have accessibility APIs of their own.

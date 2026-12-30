@@ -85,7 +85,8 @@ func (d *uiWidgets) setDate(seq uint64, n *uiview.Node, dr uiview.Draft, at int)
 		return
 	}
 	if s := d.sel[seq]; s.Set && s.Key == n.Key && s.Item != at {
-		d.setSelection(seq, d.parts(seq), uiview.Selection{Key: n.Key, Set: true, Item: at})
+		s.Item = at
+		d.setSelection(seq, d.parts(seq), s)
 	}
 	shown, _ := uiview.DateShown(n, dr, true)
 	keylogf("surface date id=%d source=%s shown=%q written=%t", seq, n.ID, shown, write)
@@ -193,8 +194,9 @@ func (r *renderer) dateTime(gtx layout.Context, seq uint64, n *uiview.Node) layo
 	for i := range segs {
 		for c := d.dateClick(k, dateSegment+i); c.Clicked(gtx); {
 			// A click on a segment selects the field with the cursor
-			// there, as a click on a TextField selects it.
-			d.setSelection(seq, d.parts(seq), uiview.Selection{Key: n.Key, Set: true, Item: i})
+			// there, as a click on a TextField selects it, and goes
+			// into it in a List's row (B35).
+			d.setSelection(seq, d.parts(seq), uiview.Into(n, i))
 		}
 	}
 	for _, it := range []int{datePrev, dateNext} {
@@ -221,8 +223,12 @@ func (r *renderer) dateTime(gtx layout.Context, seq uint64, n *uiview.Node) layo
 	st := th.Date()
 	dr, drafted := d.dateDraft(seq, n)
 	shown, invalid := uiview.DateShown(n, dr, drafted)
+	invalid = invalid || n.Invalid // a failed check has the error edge too
 	raw := !drafted && n.Value != "" && !datetime.Valid(n.Value)
-	selected := seq != 0 && d.selected(seq, n.Key)
+	// selected says that the field has the keys; onRow that it is
+	// selected on its List's row only, with the row's tint (B35).
+	selected := seq != 0 && d.typing(seq, n.Key)
+	onRow := seq != 0 && d.selected(seq, n.Key) && !selected
 	cur := d.cursor(seq, n)
 	today := d.today()
 	return r.inset(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -238,7 +244,7 @@ func (r *renderer) dateTime(gtx layout.Context, seq uint64, n *uiview.Node) layo
 		}
 		t := op.Offset(image.Pt(0, y)).Push(gtx.Ops)
 		from := len(r.placed)
-		fd := r.dateField(gtx, seq, n, segs, dr, shown, raw, invalid, selected, cur)
+		fd := r.dateField(gtx, seq, n, segs, dr, shown, raw, invalid, selected, onRow, cur)
 		t.Pop()
 		r.moved(from, image.Pt(0, y))
 		if seq != 0 {
@@ -261,11 +267,12 @@ func (r *renderer) dateTime(gtx layout.Context, seq uint64, n *uiview.Node) layo
 // dateField draws a DateTimeInput's field: its segments, each in the
 // body's colour, or as its letters in the caption's when it is empty,
 // with the selection's tint behind the segment under the cursor while
-// the field is selected. A value from the owner that is no date shows
+// the field has the keys, or the row's tint behind the whole field while
+// it is selected on its List's row only (onRow, B35). A value from the owner that is no date shows
 // as it is (raw). The edge, the focus ring and the error edge are a
 // TextField's (ui.md §7.2).
 func (r *renderer) dateField(gtx layout.Context, seq uint64, n *uiview.Node, segs []uiview.Segment, dr uiview.Draft,
-	shown string, raw, invalid, selected bool, cur int) image.Point {
+	shown string, raw, invalid, selected, onRow bool, cur int) image.Point {
 	k := nodeKey{seq, n.Key}
 	th := r.f.th
 	st := th.Date()
@@ -287,6 +294,9 @@ func (r *renderer) dateField(gtx layout.Context, seq uint64, n *uiview.Node, seg
 		paint.ColorOp{Color: c}.Add(gtx.Ops)
 		material := m.Stop()
 		return widget.Label{MaxLines: 1}.Layout(g, r.shaper, f, size, s, material)
+	}
+	if onRow {
+		paint.FillShape(gtx.Ops, r.flat(th.Tint()), clip.UniformRRect(rect, rr).Op(gtx.Ops))
 	}
 	edgeLine(gtx, rect, rr, gtx.Dp(unit.Dp(float32(th.Edge))), r.flat(th.Outline))
 	x := sx

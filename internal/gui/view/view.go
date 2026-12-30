@@ -2,14 +2,19 @@ package view
 
 import (
 	"encoding/binary"
+	"errors"
+	"fmt"
 	"hash/fnv"
 	"math"
 	"slices"
 	"strconv"
 
+	"github.com/danielbodart/mosey/internal/gui/checks"
 	"github.com/danielbodart/mosey/internal/gui/markdown"
+	"github.com/danielbodart/mosey/internal/gui/oklch"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
 	"github.com/danielbodart/mosey/internal/ui/svgpath"
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // MaxNodes is the most nodes that Build makes for one surface [choice: a
@@ -47,14 +52,21 @@ type Node struct {
 	// typed (A2UI's two-way binding, ui.md §7).
 	Value string
 	// Path is where an input writes what the user enters: a TextField's
-	// text, a CheckBox's state, a Slider's number or a DateTimeInput's
-	// date and time. It is the absolute pointer that its
+	// text, a CheckBox's state, a Slider's number, a DateTimeInput's
+	// date and time, a ColorPicker's colour or a FileChooser's paths. It is the absolute pointer that its
 	// value binds, or nil when the value is a literal, a call or binds the
 	// whole data model, which the user cannot edit.
 	Path a2ui.Pointer
-	// Checked is a CheckBox's state, resolved as Value is: true only for
-	// the boolean true [A2UI CheckBox.value, a DynamicBoolean].
+	// Checked is a CheckBox's state, resolved as Value is and coerced as
+	// A2UI coerces a DynamicBoolean (checks.Bool) [A2UI CheckBox.value].
 	Checked bool
+	// Invalid says that a check of the component's @checks failed with
+	// severity error (internal/gui/checks): an input then has the error
+	// edge, and a Button is disabled [A2UI "Component Validation & Check
+	// Rules"]. Messages are what the failed checks say, in the surface's
+	// order, warnings too: an input shows them under it.
+	Invalid  bool
+	Messages []checks.Message
 	// Number is a Slider's value, resolved and held to its range
 	// (SliderRange): a value that is not a finite number is its min. Min
 	// and Max are its min, 0 when absent, and its max; Steps its steps,
@@ -75,6 +87,25 @@ type Node struct {
 	// (datetime.go).
 	HasDate, HasTime bool
 	Earliest, Latest string
+	// Part is, for a node that is a part of a ColorPicker, which part it
+	// is, and Picker the picker's Key; a part has the picker's ID and
+	// Path (colour.go). Colour is a ColorPicker's colour in OKLCH, on the
+	// picker and on each of its parts: what its sliders show. A
+	// ColorPicker's Value is its value as text, and its Children its
+	// parts.
+	Part   ColourPart
+	Picker uint64
+	Colour oklch.OKLCH
+	// File is, for a node that is a part of a FileChooser, which part it
+	// is, and its Picker is the chooser's Key (files.go). A FileChooser's
+	// Directory is its directory, resolved; its Variant is its mode;
+	// Multiple is its multiple, in mode open only; its Options are its
+	// entries, with those that its value holds chosen; and its Children
+	// are its parts. A row of its List has its entry's path as its Value,
+	// the chooser's Path, and a chosen file's row is Checked.
+	File      FilePart
+	Directory string
+	Multiple  bool
 	// Titles are a Tabs's tab titles, resolved, one for each of its
 	// Children, in the surface's order [A2UI Tabs].
 	Titles []string
@@ -103,13 +134,29 @@ type Node struct {
 	Weight float32
 	// Children are a Row's, a Column's or a List's children in order, a
 	// Button's one label, a Card's one child, the child of each tab of a
-	// Tabs, and a Modal's trigger and then its content (Build leaves the
+	// Tabs, a Modal's trigger and then its content (Build leaves the
 	// content out when it gives no node, and both when the trigger gives
-	// none).
+	// none), and a ColorPicker's or a FileChooser's parts, fewer when
+	// MaxNodes cut them.
 	Children []*Node
 	// Action is a Button's press, resolved against the data model that
 	// this tree was built from: the data that the user sees (ui.md §6).
-	Action a2ui.ActionEvent
+	// The tree is built again after each edit, so a call in the context
+	// gives what it gives at the press (B24). ActionErr says why a call
+	// of the context failed: the press then sends nothing [A2UI: a
+	// failed step of an action stops it].
+	Action    a2ui.ActionEvent
+	ActionErr error
+	// Local says that the press runs a call on the client: an action in
+	// A2UI's functionCall form, which sends no event to the owner [A2UI
+	// a2ui_protocol.md, "Local actions"; an action message is sent for
+	// "an agent action"]. OpenURL is the URL that its openUrl call gives,
+	// resolved as Action is (checks.Env.Act), or "" for a call to another
+	// function, which opens nothing. ActionErr says why the call failed.
+	// moseygui opens the URL by the link policy of a terminal link
+	// (internal/gui/links); the view does no I/O.
+	Local   bool
+	OpenURL string
 }
 
 // Build is the tree of surface s from its root, or nil when s has no
@@ -121,17 +168,30 @@ type Node struct {
 // leaves them out, although a2ui refuses them already (§4.4): a slip
 // there must not give a remote program the terminal or a place.
 func Build(s *a2ui.Surface, local bool) (root *Node, full bool) {
+	root, full, _ = BuildCached(s, local, nil, userenv.Locale{})
+	return root, full
+}
+
+// BuildCached is Build in the user's locale, from main, with cache, the
+// surface's checks.Cache, which keeps its compiled patterns and
+// templates from one Build to the next (internal/gui/checks). spent says that a call failed because the tree
+// reached the bounds of its work (checks.Env.Spent), so moseygui can log
+// it.
+func BuildCached(s *a2ui.Surface, local bool, cache *checks.Cache, locale userenv.Locale) (root *Node, full, spent bool) {
 	if s == nil || s.Unreadable {
-		return nil, true
+		return nil, true, false
 	}
-	b := builder{s: s, local: local, left: MaxNodes}
-	root = b.node("root", nil, 0)
-	return root, !b.cut
+	b := builder{s: s, local: local, left: MaxNodes, env: checks.NewEnv(s.Data, cache, locale)}
+	root = b.node("root", checks.Root, 0)
+	return root, !b.cut, b.env.Spent()
 }
 
 type builder struct {
 	s     *a2ui.Surface
 	local bool
+	// env evaluates the surface's calls against its data model: one Env
+	// for one tree, so its bounds hold for the whole tree.
+	env *checks.Env
 	// left is how many more nodes the tree may have; cut says that a node
 	// was left out for that.
 	left int
@@ -141,7 +201,7 @@ type builder struct {
 // node is the node of component id in the row scope, or nil when there is
 // no such component, it is local-only in a remote surface, or the tree is
 // full. parent is the key of the node above.
-func (b *builder) node(id string, scope a2ui.Pointer, parent uint64) *Node {
+func (b *builder) node(id string, scope checks.Scope, parent uint64) *Node {
 	c, ok := b.s.Components[id]
 	if !ok {
 		return nil // A2UI: a reference that names no component is skipped
@@ -176,7 +236,7 @@ func (b *builder) node(id string, scope a2ui.Pointer, parent uint64) *Node {
 		n.Variant = b.enum(c, "variant")
 		n.Children = b.child(c, scope, n.Key)
 		if p, ok := prop(c, "action"); ok {
-			n.Action = b.action(id, p.Action, scope)
+			b.press(n, id, p.Action, scope)
 		}
 	case "Card":
 		n.Children = b.child(c, scope, n.Key)
@@ -192,8 +252,9 @@ func (b *builder) node(id string, scope a2ui.Pointer, parent uint64) *Node {
 	case "CheckBox":
 		n.Text = b.text(c, "label", scope)
 		if p, ok := prop(c, "value"); ok {
-			v, ok := b.dyn(p.Dyn, scope)
-			n.Checked = ok && v.Kind == a2ui.Bool && v.B
+			// A2UI's coercion of a DynamicBoolean (checks.Bool).
+			v, _ := b.dyn(p.Dyn, scope)
+			n.Checked = checks.Bool(v)
 		}
 		n.Path = b.path(c, scope)
 	case "Slider":
@@ -223,6 +284,13 @@ func (b *builder) node(id string, scope a2ui.Pointer, parent uint64) *Node {
 		n.Filterable = b.flag(c, "filterable")
 		n.Options = b.options(c, scope)
 		n.Path = b.path(c, scope)
+	case "ColorPicker":
+		n.Text = b.text(c, "label", scope)
+		n.Value = b.text(c, "value", scope)
+		n.Path = b.path(c, scope)
+		n.Children = b.parts(colourParts(n))
+	case "FileChooser":
+		b.fileChooser(n, c, scope)
 	case "ProgressBar":
 		n.Variant = b.enum(c, "variant")
 		v, _ := b.number(c, "value", scope)
@@ -249,7 +317,26 @@ func (b *builder) node(id string, scope a2ui.Pointer, parent uint64) *Node {
 		}
 		n.Frame = b.enum(c, "frame")
 	}
+	// A2UI's Checkable: Button, TextField, CheckBox, Slider, ChoicePicker
+	// and DateTimeInput. The checks read the data that this tree is built
+	// from, the window's copy with what the user typed, so they follow
+	// each edit.
+	if p, ok := prop(c, "@checks"); ok {
+		r := b.env.Checks(p.Pairs, scope)
+		n.Invalid, n.Messages = !r.Valid, r.Messages
+	}
 	return n
+}
+
+// parts are the parts that a component's node is built from, such as a
+// ColorPicker's, as many as MaxNodes leaves room for: each is a node of
+// the tree, so each counts.
+func (b *builder) parts(ps []*Node) []*Node {
+	if len(ps) > b.left {
+		ps, b.cut = ps[:b.left], true
+	}
+	b.left -= len(ps)
+	return ps
 }
 
 // Option is one option of a ChoicePicker: its label, resolved, its
@@ -263,7 +350,7 @@ type Option struct {
 // when the picker's value, resolved, is a list that holds its value: a
 // value that is not a list of strings chooses none [A2UI
 // ChoicePicker.value, a DynamicStringList].
-func (b *builder) options(c *a2ui.Component, scope a2ui.Pointer) []Option {
+func (b *builder) options(c *a2ui.Component, scope checks.Scope) []Option {
 	p, ok := prop(c, "options")
 	if !ok {
 		return nil
@@ -287,7 +374,7 @@ func (b *builder) options(c *a2ui.Component, scope a2ui.Pointer) []Option {
 
 // children are a container's children: the ids in order, or one node for
 // each row of a template's list, in the row's scope [A2UI].
-func (b *builder) children(c *a2ui.Component, scope a2ui.Pointer, parent uint64) []*Node {
+func (b *builder) children(c *a2ui.Component, scope checks.Scope, parent uint64) []*Node {
 	p, ok := prop(c, "children")
 	if !ok {
 		return nil
@@ -298,9 +385,11 @@ func (b *builder) children(c *a2ui.Component, scope a2ui.Pointer, parent uint64)
 		if !ok || list.Kind != a2ui.Array {
 			return nil
 		}
-		base, _ := a2ui.ResolvePath(scope, t.Path)
+		base, _ := a2ui.ResolvePath(scope.Row, t.Path)
 		for i := range list.A {
-			row := append(base[:len(base):len(base)], strconv.Itoa(i))
+			// The row's scope: its pointer, and its index, which @index
+			// gives (B27).
+			row := checks.Scope{Row: append(base[:len(base):len(base)], strconv.Itoa(i)), Index: i}
 			if n := b.node(t.Component, row, key(parent, "", i)); n != nil {
 				out = append(out, n)
 			} else if b.cut {
@@ -324,7 +413,7 @@ func (b *builder) children(c *a2ui.Component, scope a2ui.Pointer, parent uint64)
 // tab whose child gives no node is one that MaxNodes cut, or a
 // local-only one in a remote surface: it is left out with its title,
 // so that the titles and the children stay one for one.
-func (b *builder) tabs(c *a2ui.Component, scope a2ui.Pointer, parent uint64) ([]string, []*Node) {
+func (b *builder) tabs(c *a2ui.Component, scope checks.Scope, parent uint64) ([]string, []*Node) {
 	p, ok := prop(c, "tabs")
 	if !ok {
 		return nil, nil
@@ -351,7 +440,7 @@ func (b *builder) tabs(c *a2ui.Component, scope a2ui.Pointer, parent uint64) ([]
 // that the trigger draws but opens nothing. a2ui's strict tree gives the
 // Modal both, so a node that is missing is one that MaxNodes cut, or a
 // local-only one in a remote surface.
-func (b *builder) modal(c *a2ui.Component, scope a2ui.Pointer, parent uint64) []*Node {
+func (b *builder) modal(c *a2ui.Component, scope checks.Scope, parent uint64) []*Node {
 	p, ok := prop(c, "trigger")
 	if !ok {
 		return nil
@@ -371,19 +460,19 @@ func (b *builder) modal(c *a2ui.Component, scope a2ui.Pointer, parent uint64) []
 // path is where an input writes: the absolute pointer that its value
 // binds, or nil for a literal, a call, or a binding of the whole data
 // model, which the user cannot edit (a2ui's fieldPaths).
-func (b *builder) path(c *a2ui.Component, scope a2ui.Pointer) a2ui.Pointer {
+func (b *builder) path(c *a2ui.Component, scope checks.Scope) a2ui.Pointer {
 	p, ok := prop(c, "value")
 	if !ok || !p.Dyn.Bound {
 		return nil
 	}
-	if path, err := a2ui.ResolvePath(scope, p.Dyn.Path); err == nil && len(path) > 0 {
+	if path, err := a2ui.ResolvePath(scope.Row, p.Dyn.Path); err == nil && len(path) > 0 {
 		return path
 	}
 	return nil
 }
 
 // child is the node of a Button's or a Card's one child, or nil.
-func (b *builder) child(c *a2ui.Component, scope a2ui.Pointer, parent uint64) []*Node {
+func (b *builder) child(c *a2ui.Component, scope checks.Scope, parent uint64) []*Node {
 	if p, ok := prop(c, "child"); ok {
 		if n := b.node(p.Text, scope, parent); n != nil {
 			return []*Node{n}
@@ -398,7 +487,7 @@ func (b *builder) child(c *a2ui.Component, scope a2ui.Pointer, parent uint64) []
 // bound one is the data model's, so it is checked here. A value that is
 // neither gives nothing, so the Icon draws nothing [A2UI basic catalog
 // guide: a medium that a renderer does not take renders nothing].
-func (b *builder) icon(c *a2ui.Component, scope a2ui.Pointer) (string, svgpath.Path) {
+func (b *builder) icon(c *a2ui.Component, scope checks.Scope) (string, svgpath.Path) {
 	p, ok := prop(c, "name")
 	if !ok {
 		return "", nil
@@ -428,47 +517,89 @@ const KeySource = "root"
 
 // KeyAction is a press of the key binding a of surface s, with its
 // context resolved now, from the data that the user sees, in the scope of
-// the root (ui.md §6, §12).
-func KeyAction(s *a2ui.Surface, a a2ui.Action) a2ui.ActionEvent {
-	b := builder{s: s}
-	return b.action(KeySource, a, nil)
+// the root (ui.md §6, §12), with its calls in the user's locale. The
+// error says why a call of the context failed: the press then sends
+// nothing (B24).
+func KeyAction(s *a2ui.Surface, a a2ui.Action, locale userenv.Locale) (a2ui.ActionEvent, error) {
+	if a.Call != nil {
+		return a2ui.ActionEvent{Seq: s.Seq, Source: KeySource}, errKeyCall
+	}
+	b := builder{s: s, env: checks.NewEnv(s.Data, nil, locale)}
+	return b.action(KeySource, a, checks.Root)
+}
+
+// errKeyCall is KeyAction of a key whose action is a call: it gives no
+// event, and KeyCall runs it.
+var errKeyCall = errors.New("the key's action is a call, which sends no event")
+
+// KeyCall is a press of the key binding a of surface s whose action is in
+// A2UI's functionCall form (a.Call is not nil): the URL that its openUrl
+// call gives, resolved now in the scope of the root, as KeyAction
+// resolves a context, or "" for a call that opens nothing (Node.Local).
+func KeyCall(s *a2ui.Surface, a a2ui.Action, locale userenv.Locale) (open string, err error) {
+	if a.Call == nil {
+		return "", errors.New("the key's action is an event: KeyAction")
+	}
+	return checks.NewEnv(s.Data, nil, locale).Act(a.Call, checks.Root)
+}
+
+// press resolves the action a into the node n that a press acts on: the
+// event that it sends (action), or in the functionCall form the call
+// that it runs on the client (Node.Local).
+func (b *builder) press(n *Node, source string, a a2ui.Action, scope checks.Scope) {
+	if a.Call != nil {
+		n.Local = true
+		n.OpenURL, n.ActionErr = b.env.Act(a.Call, scope)
+		return
+	}
+	n.Action, n.ActionErr = b.action(source, a, scope)
 }
 
 // action is a press of a Button's action, with its context resolved now
-// (ui.md §6). A binding that finds nothing gives null.
-func (b *builder) action(source string, a a2ui.Action, scope a2ui.Pointer) a2ui.ActionEvent {
+// (ui.md §6). A binding that finds nothing gives null. A call gives its
+// value, with the bounds of every call (B24). A call that fails stops
+// the action, as A2UI stops an action at a failed step, so the error
+// goes back and the caller sends nothing: an owner never gets a context
+// with a null in the place of a value that it asked for.
+func (b *builder) action(source string, a a2ui.Action, scope checks.Scope) (a2ui.ActionEvent, error) {
 	ms := make([]a2ui.Member, 0, len(a.Context))
 	var bound []a2ui.Binding
+	var failed error
 	for _, e := range a.Context {
-		v, _ := b.dyn(e.Value, scope)
+		var v a2ui.Value
+		if e.Value.Call != nil {
+			var err error
+			if v, err = b.env.Call(e.Value.Call, scope); err != nil && failed == nil {
+				failed = fmt.Errorf("the context value %.64q: %w", e.Key, err)
+			}
+		} else {
+			v, _ = b.dyn(e.Value, scope)
+		}
 		ms = append(ms, a2ui.M(e.Key, v))
 		// The path of a binding goes with the press, so that the event
 		// can send a value equal to an edit at that path as a reference
 		// to the edit (ui.md §6, B28).
 		if e.Value.Bound && e.Value.Call == nil {
-			if p, err := a2ui.ResolvePath(scope, e.Value.Path); err == nil {
+			if p, err := a2ui.ResolvePath(scope.Row, e.Value.Path); err == nil {
 				bound = append(bound, a2ui.Binding{Key: e.Key, Path: p.String()})
 			}
 		}
 	}
-	return a2ui.ActionEvent{Seq: b.s.Seq, Name: a.Name, Source: source, Context: a2ui.ObjectOf(ms...), Bindings: bound}
+	if failed != nil {
+		return a2ui.ActionEvent{Seq: b.s.Seq, Name: a.Name, Source: source}, failed
+	}
+	return a2ui.ActionEvent{Seq: b.s.Seq, Name: a.Name, Source: source, Context: a2ui.ObjectOf(ms...), Bindings: bound}, nil
 }
 
-// dyn is a dynamic value: its literal, or what its binding finds. A call
-// gives nothing until the client evaluates the functions (§8.4 of
-// docs/plans/base-catalog-and-themes.md, internal/gui/checks).
-func (b *builder) dyn(d a2ui.Dyn, scope a2ui.Pointer) (a2ui.Value, bool) {
-	if d.Call != nil {
-		return a2ui.Value{}, false
-	}
-	if !d.Bound {
-		return d.Lit, true
-	}
-	return b.lookup(d.Path, scope)
+// dyn is a dynamic value: its literal, what its binding finds, or what
+// its call gives (internal/gui/checks). A binding that finds nothing, or
+// a call that fails, gives nothing, which A2UI resolves to null.
+func (b *builder) dyn(d a2ui.Dyn, scope checks.Scope) (a2ui.Value, bool) {
+	return b.env.Resolve(d, scope)
 }
 
-func (b *builder) lookup(path string, scope a2ui.Pointer) (a2ui.Value, bool) {
-	p, err := a2ui.ResolvePath(scope, path)
+func (b *builder) lookup(path string, scope checks.Scope) (a2ui.Value, bool) {
+	p, err := a2ui.ResolvePath(scope.Row, path)
 	if err != nil {
 		return a2ui.Value{}, false
 	}
@@ -478,7 +609,7 @@ func (b *builder) lookup(path string, scope a2ui.Pointer) (a2ui.Value, bool) {
 // text is a string property as text: a string as it is, a number or a
 // boolean in its JSON form, and anything else, or nothing, as "" (a list
 // or an object has no one text; the surface binds the member it means).
-func (b *builder) text(c *a2ui.Component, name string, scope a2ui.Pointer) string {
+func (b *builder) text(c *a2ui.Component, name string, scope checks.Scope) string {
 	p, ok := prop(c, name)
 	if !ok {
 		return ""
@@ -487,7 +618,7 @@ func (b *builder) text(c *a2ui.Component, name string, scope a2ui.Pointer) strin
 }
 
 // dynText is the text of a dynamic string, as text gives a property's.
-func (b *builder) dynText(d a2ui.Dyn, scope a2ui.Pointer) string {
+func (b *builder) dynText(d a2ui.Dyn, scope checks.Scope) string {
 	v, ok := b.dyn(d, scope)
 	if !ok {
 		return ""
@@ -502,7 +633,7 @@ func (b *builder) dynText(d a2ui.Dyn, scope a2ui.Pointer) string {
 }
 
 // number is a number property, if it resolves to a finite number.
-func (b *builder) number(c *a2ui.Component, name string, scope a2ui.Pointer) (float64, bool) {
+func (b *builder) number(c *a2ui.Component, name string, scope checks.Scope) (float64, bool) {
 	p, ok := prop(c, name)
 	if !ok {
 		return 0, false

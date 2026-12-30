@@ -56,7 +56,7 @@ decision wins.
 | `internal/sandbox` | Landlock deny-all, seccomp cBPF compiler and per-role policies, `DUMPABLE=0`; on macOS the Seatbelt profiles and `PT_DENY_ATTACH` (D22) | proto, emu | **server-proc** | `doc.go`, `sandbox.go`, `bpf.go`, `profile.go`, `sandbox_linux.go`, `sandbox_darwin.go`, `sandbox_darwin.s`, `sandbox_other.go` |
 | `internal/nocore` | `DUMPABLE=0` and `RLIMIT_CORE=0` for every process that holds a secret (threat-model.md §4.10) | client, launcher, spawner, proto, emu | **server-proc** | `doc.go`, `nocore.go` |
 | `internal/spawn` | `posix_spawn` with the jetsam memory limit, for emu on macOS (D23, `server.md` §10) | spawner (macOS) | **server-proc** | `doc.go`, `spawn.go`, `spawn_darwin.go`, `spawn_darwin.s` |
-| `internal/userenv` | The process environment, read once by main and parsed into small typed values that several packages share: `Environ` (the raw list, for a child's environment and ssh_config's `${VAR}`), `Dirs`, `Login`, `Agent`, `SearchPath`. Its test is the guard that only `cmd/*/main.go` reads the environment or the arguments | everywhere | **bootstrap-client** | `doc.go`, `userenv.go` |
+| `internal/userenv` | The process environment, read once by main and parsed into small typed values that several packages share: `Environ` (the raw list, for a child's environment and ssh_config's `${VAR}`), `Dirs`, `Login`, `Agent`, `SearchPath`, `Locale` (the formats' locale, by POSIX category). Its test is the guard that only `cmd/*/main.go` reads the environment or the arguments | everywhere | **bootstrap-client** | `doc.go`, `userenv.go` |
 | `internal/startup` | How this mosey was started: its arguments, its own file, and starting a program the same way, so an Android linker in front of a static mosey is undone in one place | client, all server roles | **bootstrap-client** | `doc.go`, `startup.go` |
 | `internal/hostname` | The one rule for the host name a client claims for itself (`bootstrap.md` §6.2 `host`, `transport.md` §8.3), and how a client is shown with it: `NAME (ADDR)` | client, launcher, spawner, proto | **bootstrap-client** | `doc.go`, `hostname.go` |
 | `internal/ipc` | Seqpacket messages and SCM_RIGHTS between the roles | launcher, spawner, proto, emu | **server-proc** | `ipc.go`, `message.go` |
@@ -108,7 +108,8 @@ uisock                          ()              -- the session socket's lines (G
 ui/tlv                          ()              -- the primitives of the binary form
 ui/hop                          (ui/tlv)
 ui/svgpath                      ()              -- SVG path data: an Icon's svgPath, and the icon sets' data (ui.md §7)
-ui/a2ui                         (ui/hop, ui/tlv, uisock) -- never screen, userinput or ssp (G20 item 2); satisfies ssp.State structurally
+ui/a2regex                      ()              -- A2UI's regex dialect and its safety check, written as Go RE2 syntax
+ui/a2ui                         (ui/a2regex, ui/hop, ui/tlv, uisock) -- never screen, userinput or ssp (G20 item 2); satisfies ssp.State structurally
 userinput                       ()              -- satisfies ssp.State structurally
 screen                          ()              -- satisfies ssp.State structurally
 render                          (screen, userenv)
@@ -133,9 +134,11 @@ server                          (all of the above but client, terminal, render)
 client                          (all of the above but server, pty, sandbox, spawn, ipc, emu)
 app                             (client, server, install, bootstrap, sshclient, sshconfig, terminal, nocore, predict, render, sandbox, startup, userenv) -- on windows not server, install or sandbox
 gui/guienv                      (bootstrap, userenv) -- moseygui's part of the environment
+gui/oklch                       ()              -- sRGB, "#rrggbb" and OKLCH, and gamut mapping by chroma (titlebar, ColorPicker)
 gui/frame                       (ui/hop, gui/titlebar) -- the facts of a frame (G20 item 1)
 gui/layout                      (ui/a2ui, uisock) -- the layout file, placement, focus and key routing (G20 items 8, 9)
-gui/view                        (ui/a2ui)       -- one surface as the tree that moseygui draws (ui.md §7.3)
+gui/checks                      (ui/a2regex, ui/a2ui, ui/tlv) -- the evaluator of A2UI's function calls: values, @checks, an action's context, @index (B9, B24, B27)
+gui/view                        (ui/a2ui, gui/oklch) -- one surface as the tree that moseygui draws (ui.md §7.3)
 gui/icons                       (ui/svgpath)    -- the built-in icon set and the registry that icon.set names a set from (ui.md §7.2)
 gui/images                      (stdlib image/png, image/jpeg) -- the full decode of an Image's picture and the cache of decoded pictures of a window (ui.md §7)
 gui/filewatch                   (x/sys/unix, x/sys/windows) -- "look again" at the layout and theme files: inotify, kqueue, ReadDirectoryChangesW (ui.md §11)

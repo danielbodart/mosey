@@ -226,7 +226,10 @@ func TestAnObscuredFieldGivesOnlyDotsAlsoWhenTheTreeHasItsText(t *testing.T) {
 	if strings.Contains(fmtAny(events), "hunter") {
 		t.Errorf("events %+v", events)
 	}
-	if len(events) != 1 || events[0].Detail != "insert" || events[0].Data != "•" || events[0].Detail1 != 7 {
+	// The insert, then the caret, at the text's end with no caret in
+	// the tree.
+	if len(events) != 2 || events[0].Detail != "insert" || events[0].Data != "•" || events[0].Detail1 != 7 ||
+		events[1].Member != "TextCaretMoved" || events[1].Detail1 != 8 {
 		t.Errorf("events %+v", events)
 	}
 	assertNoSecret(t, m)
@@ -487,17 +490,67 @@ func TestNamesAndTextChangesAreEvents(t *testing.T) {
 	w.Surfaces[0].Root.Children[1].Obscured = false
 	w.Surfaces[0].Root.Children[1].Children = nil
 	w.Surfaces[0].Root.Children[1].Value = "hello world"
+	at := 6
+	w.Surfaces[0].Root.Children[1].Caret = &at
 	m.SetWindow(w)
 	field := find(t, m, RoleEntry, "Passphrase")
 	w.Surfaces[0].Root.Children[1].Value = "hello there world"
 	w.Surfaces[0].Root.Children[1].Text = "Name"
+	after := 12
+	w.Surfaces[0].Root.Children[1].Caret = &after
 	events := m.SetWindow(w)
 	want := []Event{
 		{Path: field, Interface: EventObject, Member: "PropertyChange", Detail: "accessible-name", Data: "Name"},
 		{Path: field, Interface: EventObject, Member: "TextChanged", Detail: "insert", Detail1: 6, Detail2: 6, Data: "there "},
+		{Path: field, Interface: EventObject, Member: "TextCaretMoved", Detail1: 12, Data: int32(0)},
 	}
 	if !reflect.DeepEqual(events, want) {
 		t.Errorf("events %+v", events)
+	}
+}
+
+// B34: a field's caret and selection come from the tree, as GTK's entry
+// gives them, and their changes are events.
+func TestAFieldGivesItsCaretAndSelection(t *testing.T) {
+	m := New("moseygui", "1")
+	w := sample()
+	f := &w.Surfaces[0].Root.Children[1]
+	f.Variant, f.Obscured, f.Children, f.Value = "shortText", false, nil, "héllo world"
+	at := 2
+	f.Caret = &at
+	m.SetWindow(w)
+	field := find(t, m, RoleEntry, "Passphrase")
+	if got := get(t, m, field, IfaceText, "CaretOffset"); got != int32(2) {
+		t.Errorf("CaretOffset %v", got)
+	}
+	if got := call(t, m, field, IfaceText, "GetNSelections").Body[0]; got != int32(0) {
+		t.Errorf("%v selections with none", got)
+	}
+	sel := 7
+	f.Caret, f.Selection = &sel, &driver.Span{Start: 2, End: 7}
+	events := m.SetWindow(w)
+	want := []Event{
+		{Path: field, Interface: EventObject, Member: "TextCaretMoved", Detail1: 7, Data: int32(0)},
+		{Path: field, Interface: EventObject, Member: "TextSelectionChanged", Data: int32(0)},
+	}
+	if !reflect.DeepEqual(events, want) {
+		t.Errorf("events %+v", events)
+	}
+	if got := call(t, m, field, IfaceText, "GetNSelections").Body[0]; got != int32(1) {
+		t.Errorf("%v selections", got)
+	}
+	if got := call(t, m, field, IfaceText, "GetSelection", int32(0)).Body; got[0] != int32(2) || got[1] != int32(7) {
+		t.Errorf("selection %v", got)
+	}
+	if got := call(t, m, field, IfaceText, "GetSelection", int32(1)).Body; got[0] != int32(0) || got[1] != int32(0) {
+		t.Errorf("a second selection %v", got)
+	}
+	// A caret past the text is held to it.
+	far := 99
+	f.Caret, f.Selection = &far, nil
+	m.SetWindow(w)
+	if got := get(t, m, field, IfaceText, "CaretOffset"); got != int32(11) {
+		t.Errorf("CaretOffset %v", got)
 	}
 }
 
@@ -863,5 +916,125 @@ func TestAProgressBarSaysItsValueOrThatItIsIndeterminate(t *testing.T) {
 	q := find(t, m, RoleProgressBar, "Waiting")
 	if st := states(q); !st.Has(StateIndeterminate) || st.Has(StateShowing) {
 		t.Errorf("the indeterminate states %v: it has no rect", st)
+	}
+}
+
+// A ColorPicker is a colour chooser named by its label, with its colour
+// as its description and its parts as its children: a slider each for
+// L, C and h, and the hex entry. It is no stop itself. A value that is
+// no colour has invalid-entry, as its swatch has the error edge.
+func TestAColorPickerIsAColourChooserWithItsPartsInside(t *testing.T) {
+	w := sample()
+	part := func(node uint64, kind, text string) driver.Component {
+		c := driver.Component{ID: "tint", Node: node, Kind: kind, Text: text, Enabled: true, Rect: rect(10, 550, 200, 24)}
+		if kind == "Slider" {
+			c.Slider = &driver.Range{Value: 0.5, Max: 1}
+		} else {
+			c.Value = "#5fe3b8"
+		}
+		return c
+	}
+	w.Surfaces[0].Root.Children = append(w.Surfaces[0].Root.Children,
+		driver.Component{ID: "tint", Node: 30, Kind: "ColorPicker", Text: "Accent", Value: "#5fe3b8", Enabled: true,
+			Children: []driver.Component{part(31, "Slider", "Lightness"), part(32, "Slider", "Chroma"), part(33, "Slider", "Hue"), part(34, "TextField", "Hex")}},
+		driver.Component{ID: "bad", Node: 40, Kind: "ColorPicker", Text: "Broken", Value: "red", Invalid: true, Enabled: true})
+	m := New("moseygui", "1")
+	m.SetWindow(w)
+	states := func(p string) States {
+		ws := call(t, m, p, IfaceAccessible, "GetState").Body[0].([]uint32)
+		return States(uint64(ws[0]) | uint64(ws[1])<<32)
+	}
+	p := find(t, m, RoleColorChooser, "Accent")
+	if d := m.nodes[p].desc; d != "#5fe3b8" {
+		t.Errorf("the description %q", d)
+	}
+	if st := states(p); st.Has(StateFocusable) || st.Has(StateInvalidEntry) || !st.Has(StateShowing) {
+		t.Errorf("the states %v", st)
+	}
+	for _, name := range []string{"Lightness", "Chroma", "Hue"} {
+		if s := find(t, m, RoleSlider, name); m.nodes[s].parent != p {
+			t.Errorf("the %s slider is not inside the picker", name)
+		}
+	}
+	if e := find(t, m, RoleEntry, "Hex"); m.nodes[e].parent != p {
+		t.Error("the hex entry is not inside the picker")
+	}
+	if st := states(find(t, m, RoleColorChooser, "Broken")); !st.Has(StateInvalidEntry) {
+		t.Errorf("a value that is no colour has the states %v", st)
+	}
+}
+
+// A FileChooser is a file chooser named by its directory, with its parts
+// as its children: the directory's label, the list of rows, each a
+// button described as a directory or a file, and the confirm button. A
+// chosen file's row is checked; multiple makes it multi-selectable. It
+// is no stop itself.
+func TestAFileChooserIsAFileChooserWithItsRowsInside(t *testing.T) {
+	w := sample()
+	on, off := true, false
+	row := func(node uint64, text, kind string, checked *bool) driver.Component {
+		return driver.Component{ID: "files", Node: node, Kind: "Button", Text: text, Checked: checked, Enabled: true,
+			Rect: rect(10, 550, 200, 24), Accessibility: &driver.Accessibility{Label: text, Description: kind}}
+	}
+	w.Surfaces[0].Root.Children = append(w.Surfaces[0].Root.Children,
+		driver.Component{ID: "files", Node: 50, Kind: "FileChooser", Text: "/home/dan/", Variant: "open", Multiple: true, Enabled: true,
+			Children: []driver.Component{
+				{ID: "files", Node: 51, Kind: "Text", Text: "/home/dan/", Enabled: true},
+				{ID: "files", Node: 52, Kind: "List", Enabled: true, Rect: rect(10, 500, 200, 100), Children: []driver.Component{
+					row(53, "docs", "directory", nil), row(54, "a.txt", "file", &on), row(55, "b.txt", "file", &off)}},
+				{ID: "files", Node: 56, Kind: "Button", Text: "Open", Action: "open", Enabled: true, Rect: rect(10, 610, 60, 24)},
+			}})
+	m := New("moseygui", "1")
+	m.SetWindow(w)
+	states := func(p string) States {
+		ws := call(t, m, p, IfaceAccessible, "GetState").Body[0].([]uint32)
+		return States(uint64(ws[0]) | uint64(ws[1])<<32)
+	}
+	p := find(t, m, RoleFileChooser, "/home/dan/")
+	if st := states(p); st.Has(StateFocusable) || !st.Has(StateMultiSelectable) {
+		t.Errorf("the states %v", st)
+	}
+	docs := find(t, m, RoleButton, "docs")
+	if d := m.nodes[docs].desc; d != "directory" || states(docs).Has(StateCheckable) {
+		t.Errorf("a directory's row says %q, states %v", d, states(docs))
+	}
+	a, b := find(t, m, RoleButton, "a.txt"), find(t, m, RoleButton, "b.txt")
+	if d := m.nodes[a].desc; d != "file" || !states(a).Has(StateChecked) || !states(b).Has(StateCheckable) || states(b).Has(StateChecked) {
+		t.Errorf("the files' rows say %q, states %v and %v", d, states(a), states(b))
+	}
+	if list := m.nodes[a].parent; m.nodes[list].role != RoleList || m.nodes[list].parent != p {
+		t.Error("the rows are not in a list inside the chooser")
+	}
+}
+
+// A field and a Button with failed checks (ui.md §7, "A check"): the
+// field is an invalid entry whose description is its messages, and the
+// Button is disabled, with its message too.
+func TestAComponentWithFailedChecksSaysSo(t *testing.T) {
+	w := sample()
+	w.Surfaces[0].Root.Children = append(w.Surfaces[0].Root.Children,
+		driver.Component{ID: "c", Node: 16, Kind: "TextField", Text: "Code", Invalid: true, Enabled: true, Rect: rect(10, 550, 200, 30),
+			Checks: []driver.Check{{Message: "Enter a code", Severity: "error"}, {Message: "Three capitals", Severity: "error"}}},
+		driver.Component{ID: "go", Node: 17, Kind: "Button", Text: "Send", Invalid: true, Rect: rect(10, 600, 80, 30),
+			Checks: []driver.Check{{Message: "Not yet", Severity: "error"}}})
+	m := New("moseygui", "1")
+	m.SetWindow(w)
+	states := func(p string) States {
+		ws := call(t, m, p, IfaceAccessible, "GetState").Body[0].([]uint32)
+		return States(uint64(ws[0]) | uint64(ws[1])<<32)
+	}
+	f := find(t, m, RoleEntry, "Code")
+	if st := states(f); !st.Has(StateInvalidEntry) {
+		t.Errorf("the field's states %v", st)
+	}
+	if d := get(t, m, f, IfaceAccessible, "Description"); d != "Enter a code; Three capitals" {
+		t.Errorf("the field's description %q", d)
+	}
+	b := find(t, m, RoleButton, "Send")
+	if st := states(b); st.Has(StateEnabled) || st.Has(StateSensitive) {
+		t.Errorf("the button's states %v", st)
+	}
+	if d := get(t, m, b, IfaceAccessible, "Description"); d != "Not yet" {
+		t.Errorf("the button's description %q", d)
 	}
 }

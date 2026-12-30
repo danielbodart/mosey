@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"math"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -22,6 +23,7 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget"
 
+	"github.com/danielbodart/mosey/internal/gui/caret"
 	"github.com/danielbodart/mosey/internal/gui/driver"
 	"github.com/danielbodart/mosey/internal/gui/frame"
 	"github.com/danielbodart/mosey/internal/gui/hosts"
@@ -85,6 +87,9 @@ type renderer struct {
 	// focus is (revealFocus): the selected node places its focus
 	// (placedFocus, placedNodeFocus, focusPart).
 	measuring bool
+	// leasts is the least length of each List that this frame measured
+	// (leastList).
+	leasts map[nodeKey]int
 }
 
 // face is the font of role in the frame's theme.
@@ -206,17 +211,21 @@ func (r *renderer) kind(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 		return r.button(gtx, seq, n)
 	case "TextField":
 		if n.Variant == "longText" {
-			return r.longTextField(gtx, seq, n)
+			return r.checked(gtx, n, true, func(gtx layout.Context) layout.Dimensions { return r.longTextField(gtx, seq, n) })
 		}
-		return r.textField(gtx, seq, n)
+		return r.checked(gtx, n, false, func(gtx layout.Context) layout.Dimensions { return r.textField(gtx, seq, n) })
 	case "CheckBox":
-		return r.checkBox(gtx, seq, n)
+		return r.checked(gtx, n, true, func(gtx layout.Context) layout.Dimensions { return r.checkBox(gtx, seq, n) })
 	case "Slider":
-		return r.slider(gtx, seq, n)
+		return r.checked(gtx, n, true, func(gtx layout.Context) layout.Dimensions { return r.slider(gtx, seq, n) })
 	case "ChoicePicker":
-		return r.choicePicker(gtx, seq, n)
+		return r.checked(gtx, n, true, func(gtx layout.Context) layout.Dimensions { return r.choicePicker(gtx, seq, n) })
+	case "ColorPicker":
+		return r.colorPicker(gtx, seq, n)
+	case "FileChooser":
+		return r.fileChooser(gtx, seq, n)
 	case "DateTimeInput":
-		return r.dateTime(gtx, seq, n)
+		return r.checked(gtx, n, false, func(gtx layout.Context) layout.Dimensions { return r.dateTime(gtx, seq, n) })
 	case "List":
 		return r.list(gtx, seq, n)
 	case "Card":
@@ -304,13 +313,32 @@ func (r *renderer) flex(gtx layout.Context, seq uint64, axis layout.Axis, justif
 	if align == "stretch" {
 		leastCross = minCross
 	}
+	// least is each child's least length along the flex: what the Lists
+	// in it keep (renderer.least). A child with no weight gets its room
+	// less what the children still to draw keep (view.Room), and those
+	// with a weight share what is left, each at least its least
+	// (view.Shares). So a List never gets no room after its siblings,
+	// and what does not fit is cut where the surface ends (ui.md §7,
+	// §11). A flex with no bound along its axis, as in a List's row,
+	// has room for all.
+	least := make([]int, len(kids))
+	reserve := 0
+	if maxMain < unbounded {
+		for i, k := range kids {
+			least[i] = r.least(gtx, seq, k, axis)
+			reserve += least[i]
+		}
+	}
 	used := 0
-	var weights float32
+	var weights []float32
+	var weighted []int
 	for i, k := range kids {
 		if k.Weight > 0 {
-			weights += k.Weight
+			weights = append(weights, k.Weight)
+			weighted = append(weighted, least[i])
 			continue
 		}
+		reserve -= least[i]
 		if spans(k) {
 			// Its thickness, which does not depend on its length; the
 			// length that this draw gives is not used.
@@ -318,23 +346,18 @@ func (r *renderer) flex(gtx layout.Context, seq uint64, axis layout.Axis, justif
 			used += main(out[i].size)
 			continue
 		}
-		draw(i, layout.Constraints{Min: at(0, leastCross), Max: at(max(maxMain-used, 0), maxCross)})
+		draw(i, layout.Constraints{Min: at(0, leastCross), Max: at(uiview.Room(maxMain-used, reserve, least[i]), maxCross)})
 		used += main(out[i].size)
 	}
-	if weights > 0 {
-		left := max(maxMain-used, 0)
-		given := 0
-		var seen float32
+	if len(weights) > 0 {
+		shares := uiview.Shares(maxMain-used, weights, weighted)
+		j := 0
 		for i, k := range kids {
 			if k.Weight <= 0 {
 				continue
 			}
-			seen += k.Weight
-			// Each share ends where the weights so far end, so the shares
-			// add up to what was left, with no pixel lost.
-			end := int(float32(left) * seen / weights)
-			size := max(end-given, 0)
-			given = end
+			size := shares[j]
+			j++
 			draw(i, layout.Constraints{Min: at(size, leastCross), Max: at(size, maxCross)})
 			used += main(out[i].size)
 		}
@@ -838,6 +861,12 @@ func (r *renderer) button(gtx layout.Context, seq uint64, n *uiview.Node) layout
 	// row gets the focus ring's line on its edge, because a tint does not
 	// show on a fill [D: Claude].
 	th := r.f.th
+	if n.Invalid {
+		// A Button whose checks fail is disabled: it draws at
+		// state.disabled.alpha, and takes no press (pressButton)
+		// [A2UI web_core's Button].
+		defer paint.PushOpacity(gtx.Ops, float32(th.DisabledAlpha)).Pop()
+	}
 	st := th.Button(n.Variant)
 	bg := color.NRGBA{}
 	if st.Fill.A != 0 {
@@ -949,7 +978,7 @@ func (d *uiWidgets) logSurfaceButtons(bs []placedAt) {
 }
 
 // pressed sends a press of n's action to the client (ui.md §6), or logs
-// why not. A press on a Button of the local layout, seq 0, does its
+// why not; a FileChooser's row chooses (pressButton). A press on a Button of the local layout, seq 0, does its
 // local action instead (ui.md §12); only the session's window draws the
 // layout, so only its event loop gets here with seq 0. The surfaces' own
 // windows call it too, with their own widget state d: for them it uses
@@ -960,7 +989,7 @@ func (w *window) pressed(d *uiWidgets, seq uint64, n *uiview.Node) {
 		w.localAction(n.Action.Name, true)
 		return
 	}
-	w.act(d, seq, n.Action, n.ID, "press")
+	w.pressButton(d, seq, n, "press")
 }
 
 // textField draws a TextField: a box the width of its place with its
@@ -969,23 +998,18 @@ func (w *window) pressed(d *uiWidgets, seq uint64, n *uiview.Node) {
 // hides it again (ui.md §5.6). The eye is the renderer's own: it is no
 // node of the surface, no action goes to the owner for it, and the
 // owner can neither press it nor hide it. A click on the field selects
-// it, so that the keys type into it; the click also gives its surface the
-// focus.
+// it, so that the keys type into it, and puts its caret there; the click
+// also gives its surface the focus. The text is on one line that
+// scrolls to keep the caret in view (B34, caret.go).
 func (r *renderer) textField(gtx layout.Context, seq uint64, n *uiview.Node) layout.Dimensions {
 	k := nodeKey{seq, n.Key}
 	d := r.wd
 	d.used[k] = true
-	c, ok := d.clicks[k]
-	if !ok {
-		c = new(widget.Clickable)
-		d.clicks[k] = c
-	}
-	for c.Clicked(gtx) {
-		d.selectField(seq, n)
-	}
+	fc := d.caretOf(k)
 	obscure := n.Variant == "obscured"
 	var eye *widget.Clickable
 	if obscure {
+		var ok bool
 		if eye, ok = d.eyes[k]; !ok {
 			eye = new(widget.Clickable)
 			d.eyes[k] = eye
@@ -999,6 +1023,8 @@ func (r *renderer) textField(gtx layout.Context, seq uint64, n *uiview.Node) lay
 	}
 	th := r.f.th
 	value, invalid := d.fieldShown(seq, n)
+	// A failed check has the error edge too (checked).
+	invalid = invalid || n.Invalid
 	shown, colour := value, th.TextColour("body", nil)
 	switch {
 	case value == "":
@@ -1006,7 +1032,11 @@ func (r *renderer) textField(gtx layout.Context, seq uint64, n *uiview.Node) lay
 	case obscure && !d.revealed[k]:
 		shown = strings.Repeat(secret.Dot, utf8.RuneCountInString(value))
 	}
-	selected := seq != 0 && d.selected(seq, n.Key)
+	// selected says that the field has the keys: its ring and its
+	// caret show. onRow says that it is selected on its List's row only,
+	// so it takes the row's tint (B35).
+	selected := seq != 0 && d.typing(seq, n.Key)
+	onRow := seq != 0 && d.selected(seq, n.Key) && !selected
 	side, top := padding(th.Pad, th.FieldPad)
 	return r.inset(gtx, func(gtx layout.Context) layout.Dimensions {
 		// The field takes the width of its place, as a row does.
@@ -1022,36 +1052,71 @@ func (r *renderer) textField(gtx layout.Context, seq uint64, n *uiview.Node) lay
 		if obscure {
 			eyeW = line + sx
 		}
-		dims := c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		room := max(gtx.Constraints.Max.X-2*sx-eyeW, 0)
+		cm := op.Record(gtx.Ops)
+		paint.ColorOp{Color: colour}.Add(gtx.Ops)
+		material := cm.Stop()
+		// The value on one line that scrolls to the caret (B34); the
+		// label, while the field is empty, cut to the room as before.
+		var t shaped
+		runes := 0
+		if value == "" {
+			t = r.shapeText(gtx, f, size, "", room, material)
 			g := gtx
-			g.Constraints.Max = image.Pt(max(gtx.Constraints.Max.X-2*sx-eyeW, 0), max(gtx.Constraints.Max.Y-2*ty, 0))
-			g.Constraints.Min = image.Point{}
+			g.Constraints = layout.Constraints{Max: image.Pt(room, max(gtx.Constraints.Max.Y-2*ty, 0))}
 			m := op.Record(gtx.Ops)
-			cm := op.Record(gtx.Ops)
-			paint.ColorOp{Color: colour}.Add(gtx.Ops)
-			material := cm.Stop()
 			ld := widget.Label{MaxLines: 1}.Layout(g, r.shaper, f, size, shown, material)
-			label := m.Stop()
-			sz := gtx.Constraints.Constrain(image.Pt(gtx.Constraints.Max.X, max(ld.Size.Y, line)+2*ty))
-			rect := image.Rectangle{Max: sz}
-			rr := gtx.Dp(unit.Dp(float32(th.ButtonRadius)))
-			edgeLine(gtx, rect, rr, gtx.Dp(unit.Dp(float32(th.Edge))), r.flat(th.Outline))
-			ring := 0
-			if selected {
-				ring = gtx.Dp(unit.Dp(float32(th.Ring)))
-				edgeLine(gtx, rect, rr, ring, th.Focus)
-			}
-			if invalid {
-				// A number field whose text is no number: an edge of
-				// the error colour, inside the focus ring when the
-				// field is selected, so that both show (ui.md §7.2).
-				edgeLine(gtx, rect.Inset(ring), max(rr-ring, 0), gtx.Dp(unit.Dp(float32(th.FieldErrorEdge))), th.Error)
-			}
-			t := op.Offset(image.Pt(sx, (sz.Y-ld.Size.Y)/2)).Push(gtx.Ops)
-			label.Add(gtx.Ops)
-			t.Pop()
-			return layout.Dimensions{Size: sz}
-		})
+			t.paint, t.size = m.Stop(), ld.Size
+		} else {
+			t = r.shapeText(gtx, f, size, shown, unbounded, material)
+			runes = utf8.RuneCountInString(value)
+		}
+		textH := max(t.size.Y, line)
+		sz := gtx.Constraints.Constrain(image.Pt(gtx.Constraints.Max.X, textH+2*ty))
+		rect := image.Rectangle{Max: sz}
+		rr := gtx.Dp(unit.Dp(float32(th.ButtonRadius)))
+		if onRow {
+			paint.FillShape(gtx.Ops, r.flat(th.Tint()), clip.UniformRRect(rect, rr).Op(gtx.Ops))
+		}
+		edgeLine(gtx, rect, rr, gtx.Dp(unit.Dp(float32(th.Edge))), r.flat(th.Outline))
+		ring := 0
+		if selected {
+			ring = gtx.Dp(unit.Dp(float32(th.Ring)))
+			edgeLine(gtx, rect, rr, ring, th.Focus)
+		}
+		if invalid {
+			// A number field whose text is no number, or a field
+			// with a failed check: an edge of the error colour,
+			// inside the focus ring when the field is selected, so
+			// that both show (ui.md §7.2).
+			edgeLine(gtx, rect.Inset(ring), max(rr-ring, 0), gtx.Dp(unit.Dp(float32(th.FieldErrorEdge))), th.Error)
+		}
+		anchor, at := d.caretAt(seq, n, runes)
+		cw := r.caretWidth(line)
+		if selected {
+			// The least scroll that shows the caret.
+			cx, _ := t.ix.Pos(at)
+			x := int(math.Round(float64(cx)))
+			fc.scroll = min(fc.scroll, x)
+			fc.scroll = max(fc.scroll, x+cw-room)
+		}
+		fc.scroll = min(max(fc.scroll, 0), max(t.size.X+cw-room, 0))
+		fc.reveal = false
+		origin := image.Pt(sx-fc.scroll, (sz.Y-t.size.Y)/2)
+		fc.ix, fc.shown, fc.runes, fc.relayout, fc.origin = t.ix, caret.Shown{}, runes, nil, layout.FPt(origin)
+		area := clip.Rect{Min: image.Pt(sx, 0), Max: image.Pt(sx+room, sz.Y)}.Push(gtx.Ops)
+		o := op.Offset(origin).Push(gtx.Ops)
+		if selected {
+			r.drawSelection(gtx, t.ix, anchor, at)
+		}
+		t.paint.Add(gtx.Ops)
+		if selected {
+			r.drawCaret(gtx, t.ix, at, cw)
+		}
+		o.Pop()
+		area.Pop()
+		r.fieldPointer(gtx, seq, n, fc, sz)
+		dims := layout.Dimensions{Size: sz}
 		if seq != 0 {
 			r.placed = append(r.placed, placedAt{kind: placedField, key: k, source: n.ID, rect: image.Rectangle{Max: dims.Size}})
 		}
@@ -1085,9 +1150,14 @@ func (d *uiWidgets) toggleEye(seq uint64, n *uiview.Node) {
 }
 
 // selectField puts the selection on the TextField n of the surface seq,
-// so that the keys type into it: a press on it.
+// so that the keys type into it: a press on it. In a List's row, the
+// press goes into the field (view.Into, B35).
 func (d *uiWidgets) selectField(seq uint64, n *uiview.Node) {
-	d.setSelection(seq, d.parts(seq), uiview.On(n))
+	sel := uiview.Into(n, 0)
+	if n.Type == "ChoicePicker" {
+		sel = uiview.On(n)
+	}
+	d.setSelection(seq, d.parts(seq), sel)
 }
 
 // eyeIcon is the icon of an obscured TextField's eye: visibility, the
@@ -1324,6 +1394,96 @@ func (r *renderer) list(gtx layout.Context, seq uint64, n *uiview.Node) layout.D
 	}
 	r.placed = append(r.placed, placedAt{kind: placedList, key: k, source: n.ID, rect: area})
 	return dims
+}
+
+// least is the least length of the node n of the surface seq along
+// axis, drawn in gtx: what the Lists in it keep (leastList), with the
+// padding of a Card round them. A Column and a FileChooser add their
+// children's along their axis, and a Row along its own; across, the
+// most of them counts. A FileChooser keeps at most its height
+// (control.file.height). Any other node keeps none: its Lists still keep
+// their least inside it.
+func (r *renderer) least(gtx layout.Context, seq uint64, n *uiview.Node, axis layout.Axis) int {
+	kids := func(along layout.Axis) int {
+		l := 0
+		for _, k := range n.Children {
+			if kl := r.least(gtx, seq, k, axis); along == axis {
+				l += kl
+			} else {
+				l = max(l, kl)
+			}
+		}
+		return l
+	}
+	th := r.f.th
+	switch n.Type {
+	case "List":
+		return r.leastList(gtx, seq, n, axis)
+	case "Column":
+		return kids(layout.Vertical)
+	case "Row":
+		return kids(layout.Horizontal)
+	case "FileChooser":
+		l := kids(layout.Vertical)
+		if axis == layout.Vertical {
+			l = min(l, gtx.Dp(unit.Dp(float32(th.File().Height))))
+		}
+		return l
+	case "Card":
+		l := kids(layout.Vertical)
+		if l == 0 {
+			return 0
+		}
+		side, top := padding(th.Pad, th.Card().Pad)
+		pad := gtx.Dp(unit.Dp(float32(th.Pad)))
+		if axis == layout.Vertical {
+			return l + 2*pad + 2*gtx.Dp(top)
+		}
+		return l + 2*pad + 2*gtx.Dp(side)
+	}
+	return 0
+}
+
+// leastList is the least length of the List n of the surface seq along
+// axis: its first rows' (control.list.min-rows), when axis is its own
+// and it has rows (view.LeastRows), measured as the List lays out a row,
+// in a layout with no input whose ops and placed rectangles are
+// dropped, as widestRow measures. A frame measures each List once.
+func (r *renderer) leastList(gtx layout.Context, seq uint64, n *uiview.Node, axis layout.Axis) int {
+	own := layout.Vertical
+	if n.Axis == "horizontal" {
+		own = layout.Horizontal
+	}
+	if own != axis || len(n.Children) == 0 {
+		return 0
+	}
+	k := nodeKey{seq, n.Key}
+	if l, ok := r.leasts[k]; ok {
+		return l
+	}
+	rows := min(len(n.Children), int(r.f.th.ListMinRows))
+	g := gtx
+	g.Source = input.Source{}
+	// A row has no bound along the List's axis, and a row of a
+	// horizontal List is at most as wide as the list (list).
+	g.Constraints = layout.Constraints{Max: image.Pt(gtx.Constraints.Max.X, unbounded)}
+	if axis == layout.Horizontal {
+		g.Constraints.Max.Y = gtx.Constraints.Max.Y
+	}
+	from, modals := len(r.placed), len(r.modals)
+	m := op.Record(gtx.Ops)
+	sizes := make([]int, rows)
+	for i := range rows {
+		sizes[i] = axis.Convert(r.node(g, seq, n.Children[i]).Size).X
+	}
+	m.Stop()
+	r.placed, r.modals = r.placed[:from], r.modals[:modals]
+	l := uiview.LeastRows(sizes, rows)
+	if r.leasts == nil {
+		r.leasts = map[nodeKey]int{}
+	}
+	r.leasts[k] = l
+	return l
 }
 
 // listRow is a row of a List as a layout of it drew it: what it placed,

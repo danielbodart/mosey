@@ -64,11 +64,17 @@ func (d *uiWidgets) modalOpen(seq uint64, n *uiview.Node) bool {
 // renderers: the browser's showModal() and Flutter's focus scope; WAI-ARIA
 // APG, Dialog (Modal) pattern: "When a dialog opens, focus moves to an
 // element inside the dialog"]. The selection before it comes back when
-// it closes. A Modal with no content, or in the local layout, does not
-// open. The harness reads the line.
+// it closes. A Modal with no content, whose trigger's checks fail, or
+// in the local layout, does not open. The harness reads the line.
 func (d *uiWidgets) openModal(seq uint64, n *uiview.Node) {
 	k := nodeKey{seq, n.Key}
 	if _, ok := d.modals[k]; ok || seq == 0 || len(n.Children) != 2 {
+		return
+	}
+	if n.Children[0].Invalid {
+		// A Modal opens only when its trigger's checks pass [A2UI's
+		// Flutter renderer: the trigger's isValid].
+		uilogf("surface modal id=%d source=%s not opened: its trigger's checks fail", seq, n.ID)
 		return
 	}
 	d.modals[k] = d.sel[seq]

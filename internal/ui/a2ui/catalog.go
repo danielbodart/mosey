@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/danielbodart/mosey/internal/ui/tlv"
 	"github.com/danielbodart/mosey/internal/uisock"
 )
 
@@ -135,8 +136,8 @@ const (
 	// KChildren is A2UI's ChildList: ids, or a template over a list in the
 	// data model.
 	KChildren
-	// KAction is A2UI's Action, in its event form only: the functionCall
-	// form comes with openUrl (§8.4 of docs/plans/base-catalog-and-themes.md).
+	// KAction is A2UI's Action: an event for the owner, or a call that
+	// the client runs at the press (Action).
 	KAction
 	// KGroup is a literal group name, or "" for the default place (ui.md
 	// §11).
@@ -199,7 +200,18 @@ type PropDef struct {
 	// DateTimeInput.min and max the formats date, time and date-time. A
 	// binding or a call is the data model's, which the renderer reads.
 	DateTime bool
-	Doc      string
+	// Colour marks a KString whose literal must be a colour "#rrggbb"
+	// (IsColour), as a ColorPicker's value is. A binding or a call is
+	// the data model's, which the renderer reads.
+	Colour bool
+	// DirPath marks a KString whose literal must be a directory's path
+	// (IsDirPath), as a FileChooser's directory is. FilePaths marks a
+	// KOptions whose values, or a KStringList whose literal's strings,
+	// must be paths (IsFilePath), as a FileChooser's entries and value
+	// are (files.go). A binding or a call is the data model's, which the
+	// renderer reads.
+	DirPath, FilePaths bool
+	Doc                string
 }
 
 // ComponentDef is one component of the catalog.
@@ -225,8 +237,10 @@ type ComponentDef struct {
 // (ui.md §10). They are in the catalog's own descriptions, because that is
 // what an agent reads.
 const (
-	docAction = "What a press does: an event to the surface's owner. " +
-		"Bind the subject's id into the context, for example {\"plan\": {\"@path\": \"id\"}}, " +
+	docAction = "What a press does: an event to the surface's owner, or a functionCall that the client runs, " +
+		"such as {\"functionCall\": {\"@call\": \"openUrl\", \"args\": {\"url\": \"https://example.com/\"}}}, which sends no event. " +
+		"openUrl opens an http or https URL as a click on a terminal link does. " +
+		"In an event, bind the subject's id into the context, for example {\"plan\": {\"@path\": \"id\"}}, " +
 		"so that a press on an old view still names the subject that the user saw. " +
 		"In a list, bind the row's value, never its position."
 	docListChildren = "Ids, or a template {componentId, path} over a list in the data model. " +
@@ -270,7 +284,13 @@ var Catalog = []ComponentDef{
 		{Name: "child", Index: 1, Kind: KChild, Critical: true, Doc: "The label."},
 		{Name: "action", Index: 2, Kind: KAction, Critical: true, Doc: docAction},
 		{Name: "variant", Index: 3, Kind: KEnum, Enum: []string{"default", "primary", "borderless"}, Doc: "The style."},
-		{Name: "weight", Index: 4, Kind: KNumber, Doc: docWeight}}},
+		{Name: "weight", Index: 4, Kind: KNumber, Doc: docWeight},
+		// A2UI's Checkable: a Button whose checks fail is disabled
+		// [A2UI catalogs/basic/v1/catalog.json, Button; web_core's
+		// Button] (step 16 of §8.4 of
+		// docs/plans/base-catalog-and-themes.md).
+		{Name: "@checks", Index: 5, Kind: KChecks, Doc: "Checks that must pass for the button to take a press: " +
+			"each a condition, a binding or a call that gives a boolean, and an optional message. A button whose checks fail is disabled."}}},
 	{Name: "List", Code: 5, Doc: "A list that scrolls.", Props: []PropDef{
 		{Name: "children", Index: 1, Kind: KChildren, Critical: true, Doc: docListChildren},
 		{Name: "weight", Index: 2, Kind: KNumber, Doc: docWeight},
@@ -297,7 +317,11 @@ var Catalog = []ComponentDef{
 				"send the field before a long value at its path, and take the long value away before the field. " +
 				"number: one line that takes only the characters of a number; the renderer writes the text, a string, " +
 				"only while it is a number, such as -12.5 or 1e3, or empty."},
-		{Name: "weight", Index: 4, Kind: KNumber, Doc: docWeight}}},
+		{Name: "weight", Index: 4, Kind: KNumber, Doc: docWeight},
+		// A2UI's Checkable, which replaces v0.8's validationRegexp
+		// [A2UI v1.0 evolution guide] (step 16 of §8.4 of
+		// docs/plans/base-catalog-and-themes.md).
+		{Name: "@checks", Index: 5, Kind: KChecks, Doc: docChecks}}},
 	// Image is A2UI's basic catalog's, with the code of §3.1 of
 	// docs/plans/base-catalog-and-themes.md. Its url is a data: URL only
 	// (B2). fit and variant start with A2UI's defaults, fill and
@@ -363,8 +387,8 @@ var Catalog = []ComponentDef{
 	// CheckBox is A2UI's basic catalog's [A2UI
 	// catalogs/basic/v1/catalog.json], with the code of §3.1 of
 	// docs/plans/base-catalog-and-themes.md. A2UI makes label and value
-	// required, so they are critical here. @checks is A2UI's Checkable;
-	// the client evaluates it with step 16 of §8.4 of the same plan.
+	// required, so they are critical here. @checks is A2UI's Checkable,
+	// which internal/gui/checks evaluates.
 	{Name: "CheckBox", Code: 15, Doc: "A box that the user checks or clears, with a label. " +
 		"As the user changes it, the renderer writes true or false to its own copy of the data model " +
 		"at the path that value binds (A2UI's two-way binding), as a TextField writes its text.", Props: []PropDef{
@@ -440,6 +464,58 @@ var Catalog = []ComponentDef{
 		{Name: "max", Index: 6, Kind: KString, DateTime: true, Doc: "The maximum allowed date/time in ISO 8601 format."},
 		{Name: "@checks", Index: 7, Kind: KChecks, Doc: docChecks},
 		{Name: "weight", Index: 8, Kind: KNumber, Doc: docWeight}}},
+	// ColorPicker is mosey's own (B3), with the code and the properties
+	// of §3.1 of docs/plans/base-catalog-and-themes.md: value is
+	// critical, label optional. value is a DynamicString whose literal
+	// is "#rrggbb"; a bound value that is not one shows with the error
+	// edge, and the renderer writes nothing until the user makes a
+	// colour. It is an input: the write counts cover its path.
+	{Name: "ColorPicker", Code: 19, Mosey: true, Doc: "A control for a colour: a swatch, three sliders for the colour's " +
+		"OKLCH lightness, chroma and hue, and a field for its hex. " +
+		"As the user changes it, the renderer writes the colour as #rrggbb in lower case to its own copy of the data model " +
+		"at the path that value binds (A2UI's two-way binding), as a TextField writes its text. " +
+		"A colour that the sliders make outside sRGB loses chroma until it fits; a hex that the user types is written as typed, in lower case.", Props: []PropDef{
+		{Name: "value", Index: 1, Kind: KString, Critical: true, Colour: true,
+			Doc: "The colour, as #rrggbb. Bind it to a path, such as {\"@path\": \"/colour\"}, so that the user can change it. " +
+				"A bound value that is not #rrggbb shows as it is, as an error."},
+		{Name: "label", Index: 2, Kind: KString, Doc: "The label of the colour picker."},
+		{Name: "weight", Index: 3, Kind: KNumber, Doc: docWeight}}},
+	// FileChooser is mosey's own (B3), with the code and the properties
+	// of §3.1 of docs/plans/base-catalog-and-themes.md: directory,
+	// entries and action are critical; value, mode and multiple are
+	// optional. It shows the owner's files only (B4): the owner sends the
+	// entries of each directory, and answers the event navigate with the
+	// next (files.go). value is a DynamicStringList of paths, as a
+	// ChoicePicker's value is a list: it is an input, so the write counts
+	// cover its path. mode starts with open, the default.
+	{Name: "FileChooser", Code: 21, Mosey: true, Doc: "A chooser of the owner's own files: the directory that it shows, a list of its entries, " +
+		"and a button that sends action. The owner fills the list for each directory; mosey reads no file for it. " +
+		"A press on a directory's entry sends the event navigate, with the context {\"path\": the entry's value}, from this component: " +
+		"answer it with the directory and the entries of that path. " +
+		"A press on a file's entry chooses it: the renderer writes the chosen paths, a list of strings, " +
+		"to its own copy of the data model at the path that value binds (A2UI's two-way binding), as a ChoicePicker writes its values. " +
+		"Bind that path in action's context to get them.", Props: []PropDef{
+		{Name: "directory", Index: 1, Kind: KString, Critical: true, DirPath: true,
+			Doc: "The path of the directory that the entries are in, which shows above them. A path ends with \"/\" when it is a directory's."},
+		{Name: "entries", Index: 2, Kind: KOptions, Critical: true, FilePaths: true,
+			Doc: "The entries of the directory, at most 256: each a label to show and its path. " +
+				"A path that ends with \"/\" is a directory's, and every other path a file's. " +
+				"To let the user go up, give the parent directory as an entry, such as {\"label\": \"..\", \"value\": \"/home/\"}. " +
+				"A path holds no control character."},
+		{Name: "action", Index: 3, Kind: KAction, Critical: true,
+			Doc: "What the button under the list does: an event to the surface's owner, as a Button's action. " +
+				"Bind the path of value into its context to get the chosen paths."},
+		{Name: "value", Index: 4, Kind: KStringList, FilePaths: true,
+			Doc: "The chosen paths. Bind it to a path, such as {\"@path\": \"/files\"}, so that the user can choose. " +
+				"In mode open it holds the chosen files: one, or with multiple any number. " +
+				"In mode save it holds the directory's path and the name that the user types, joined. " +
+				"In mode directory it holds the directory that the user went into last; set it to the first directory."},
+		{Name: "mode", Index: 5, Kind: KEnum, Enum: []string{"open", "save", "directory"},
+			Doc: "open: the user chooses files that exist. save: the user types a new name, or chooses a file to replace. " +
+				"directory: the user chooses a directory; only the directories show."},
+		{Name: "multiple", Index: 6, Kind: KLitBool,
+			Doc: "If true, in mode open the user chooses any number of files: a press on a file's entry adds it, or takes it out."},
+		{Name: "weight", Index: 7, Kind: KNumber, Doc: docWeight}}},
 	// ProgressBar is mosey's own (B3), with the code and the properties
 	// of §3.1 of docs/plans/base-catalog-and-themes.md: it has no
 	// critical property, as a bar with neither shows an empty track. Its
@@ -458,7 +534,8 @@ var Catalog = []ComponentDef{
 
 // docChecks is the description of an input's @checks [A2UI
 // common_types.json, Checkable].
-const docChecks = "Validation checks on the input: each a condition, a binding or a call that gives a boolean, and an optional message."
+const docChecks = "Validation checks on the input: each a condition, a binding or a call that gives a boolean, and an optional message. " +
+	"The message of each check that fails shows under the input."
 
 // justify is A2UI's main-axis arrangement of a Row and a Column [A2UI
 // catalogs/basic/v1/catalog.json]. An enum value travels by its index,
@@ -573,6 +650,18 @@ func propSchema(p PropDef) map[string]any {
 				"then": map[string]any{"anyOf": []any{map[string]any{"format": "date"}, map[string]any{"format": "time"}, map[string]any{"format": "date-time"}}},
 			}}}
 		}
+		if p.Colour {
+			return map[string]any{"allOf": []any{ref("DynamicString"), map[string]any{
+				"if":   map[string]any{"type": "string"},
+				"then": map[string]any{"pattern": "^#[0-9a-fA-F]{6}$"},
+			}}}
+		}
+		if p.DirPath {
+			return map[string]any{"allOf": []any{ref("DynamicString"), map[string]any{
+				"if":   map[string]any{"type": "string"},
+				"then": map[string]any{"pattern": dirPathPattern, "maxLength": tlv.MaxString},
+			}}}
+		}
 		return ref("DynamicString")
 	case KNumber:
 		return ref("DynamicNumber")
@@ -596,8 +685,17 @@ func propSchema(p PropDef) map[string]any {
 	case KLitBool:
 		return map[string]any{"type": "boolean"}
 	case KStringList:
+		if p.FilePaths {
+			return map[string]any{"allOf": []any{ref("DynamicStringList"), map[string]any{
+				"if":   map[string]any{"type": "array"},
+				"then": map[string]any{"items": filePathSchema()},
+			}}}
+		}
 		return ref("DynamicStringList")
 	case KOptions:
+		if p.FilePaths {
+			return pairs(0, MaxOptions, "label", "value", filePathSchema())
+		}
 		return pairs(0, MaxOptions, "label", "value", map[string]any{"type": "string"})
 	case KTabs:
 		return pairs(1, MaxTabs, "title", "child", ref("Child"))
@@ -617,6 +715,19 @@ func propSchema(p PropDef) map[string]any {
 	panic(fmt.Sprintf("a2ui: no schema for the property kind %d", p.Kind)) // a kind without a case is a bug of this file
 }
 
+// The patterns of a FileChooser's paths (files.go): no control
+// character, C0, DEL or C1, and for a directory a "/" at the end.
+// maxLength counts code points, so it is looser than IsFilePath's
+// bound in bytes: the checker refuses more than the schema.
+const (
+	filePathPattern = "^[^\\u0000-\\u001f\\u007f-\\u009f]+$"
+	dirPathPattern  = "^[^\\u0000-\\u001f\\u007f-\\u009f]*/$"
+)
+
+func filePathSchema() map[string]any {
+	return map[string]any{"type": "string", "pattern": filePathPattern, "maxLength": tlv.MaxString}
+}
+
 // CatalogJSON is catalog v1 as an A2UI catalog document [A2UI
 // catalog_definition.json]: a JSON Schema for each component, with the
 // kinds of its properties as references to A2UI's common_types.json. An
@@ -625,7 +736,7 @@ func propSchema(p PropDef) map[string]any {
 // test keeps it so (ui.md §7) [S13 §3.2].
 //
 // The schema is looser than CheckJSONLine where a JSON Schema cannot say
-// a rule simply, for example an Action's functionCall form, or a
+// a rule simply, for example the return type of a call in its place, or a
 // binding's path, which CheckJSONLine holds to RFC 6901. The checker
 // refuses more than the schema; it never takes what the schema refuses.
 func CatalogJSON() []byte {
@@ -659,7 +770,7 @@ func CatalogJSON() []byte {
 			"The local layout (layout.jsonl) may also hold mosey_mode, \"separate\" (the default) or \"combined\", " +
 			"and root must reach exactly one Terminal. " +
 			"mosey also takes A2UI's basic catalog, " + BasicCatalogID + ": this catalog restates its components and functions, " +
-			"with Terminal, Surfaces and ProgressBar as mosey's own, which the basic catalog id does not take. " +
+			"with Terminal, Surfaces, ColorPicker, ProgressBar and FileChooser as mosey's own, which the basic catalog id does not take. " +
 			"A surface's catalogId, a component's @catalogId and a call's catalogId each name one of the two; " +
 			"an item with no id takes the surface's, and an item with neither is refused. " +
 			"Video and AudioPlayer are not supported yet. " +

@@ -620,7 +620,7 @@ the renderer can follow A2UI (§7):
 
 - A **field path** is the path that the `value` of an input binds, as
   the renderer resolves it from the root (§7). The inputs are `TextField`,
-  `CheckBox`, `Slider`, `ChoicePicker` and `DateTimeInput` (§3.3 of `docs/plans/base-catalog-and-themes.md`). In a template, a relative
+  `CheckBox`, `Slider`, `ChoicePicker`, `DateTimeInput`, `ColorPicker` and `FileChooser` (§3.3 of `docs/plans/base-catalog-and-themes.md`). In a template, a relative
   path is under the row, and the field path holds the field of each row
   of the list, also of a row that comes later. A literal `value`, and
   one that binds `/`, give no field path.
@@ -774,7 +774,7 @@ the prop's `len` exactly:
 | an enum (`justify`, `variant`, `frame`) | uvarint: the place of the value in the catalog's list, from 0 |
 | a child (`child`) | str: a component id |
 | children (`children`) | u8 form, then: 0 ids, a count of at most `MaxComponents`, then each id as a str; 1 a template, its component id as a str, then its path as a str |
-| an action (`action`, and each of `keys`) | the name as a str, then the context: a count of at most `MaxItems`, then for each entry its key as a str and a value in the form of a string's prop above |
+| an action (`action`, and each of `keys`) | the event form: the name as a str, then the context: a count of at most `MaxItems`, then for each entry its key as a str and a value in the form of a string's prop above. The functionCall form: a name of 0 bytes, which no event has, then a call (below) |
 | a group (`group`) | str: a group, or 0 bytes for the default place |
 | a literal number or boolean (`KLitNumber`, `KLitBool`) | a value of the property's type, with no form byte: it takes no binding |
 | a string list (`KStringList`) | as a string's prop above. The literal is an array of strings, at most `MaxItems` |
@@ -784,14 +784,22 @@ the prop's `len` exactly:
 | a picture (`KImage`, an `Image`'s `url`) | u8 type, its place from 0 in (`image/png`, `image/jpeg`), then the bytes, at most `MaxImageBytes`. They hold the rules of §7: a type that the receiver does not know refuses the component; bytes whose header is not of their type, or over a bound, are malformed |
 | an icon (`KIcon`, an `Icon`'s `name`) | u8 form, then: 0 a name, its place in `a2ui.IconNames` from 0 as a uvarint; 1 a binding to a name, a path str as for a string's prop; 2 an `svgPath`, in the form of a string's prop above. A literal `svgPath` holds the rules of §7 |
 
-- `CheckBox`, `Slider`, `ChoicePicker` and `DateTimeInput` take checks
-  (`KChecks`). `Slider` takes literal numbers (`KLitNumber`).
+- `Button`, `TextField`, `CheckBox`, `Slider`, `ChoicePicker` and
+  `DateTimeInput` take checks (`KChecks`). `Slider` takes literal numbers (`KLitNumber`).
   `ChoicePicker` takes a literal boolean (`KLitBool`), a string list
   (`KStringList`) and options (`KOptions`). `DateTimeInput` takes two
   literal booleans (`KLitBool`). `Tabs` takes tabs (`KTabs`).
 - A literal string that the catalog marks a date (`DateTimeInput`'s
   `min` and `max`) is a date, a time or a date-time that §7 accepts. On
   the wire, another string is malformed.
+- A literal string that the catalog marks a directory (`FileChooser`'s
+  `directory`) is a directory's path, and each value of options that
+  the catalog marks paths (`FileChooser`'s `entries`), and each string
+  of such a literal list (its `value`), is a path (§7). On the wire,
+  another string is malformed.
+- A literal string that the catalog marks a colour (`ColorPicker`'s
+  `value`) is `#` and six hex digits, in either case [CSS Color 4
+  §5.2]. On the wire, another string is malformed.
 - A literal number that the catalog marks whole (`Slider`'s `steps`) is
   a whole number of at least 1 [A2UI: `"type": "integer", "minimum":
   1`]. On the wire, another number is malformed.
@@ -810,7 +818,9 @@ the prop's `len` exactly:
   component, so the surface is unreadable (below), and a later release
   fails soft [D: B8 and §3.4 in `docs/plans/base-catalog-and-themes.md`].
   A call that breaks the rules of a call (§7) is malformed. A context
-  entry takes no call.
+  entry takes a call in the same form, held to the rules as any value
+  (B24). A function or a parameter that the receiver does not know
+  refuses the component, as in a prop.
 - The form of an icon is open too. A form, or a name's place past the
   list, that the receiver does not know refuses the component: `name` is
   critical. A literal `svgPath` that is not path data within its bounds
@@ -825,7 +835,9 @@ the prop's `len` exactly:
   give.
 - **keys** is an optional field. A key that is not in the key grammar
   of §12 drops its binding alone [D: a later release may add a key
-  name; `versioning.md` §8.2 rule 5]. Each key record has a tail.
+  name; `versioning.md` §8.2 rule 5]. So does a key whose action, or a
+  call in its context, names a function or a parameter that the
+  receiver does not know. Each key record has a tail.
 - **One form for each model.** The component ids of a create or an
   update are strictly increasing. So are the keys of `keys` and of a
   context. An update has at least one component. The path of a data
@@ -1343,10 +1355,11 @@ for a marked event:
 4. **Logs.** No log shows the context or the edits of a marked event,
    or the length of the value. They show `[secret]`.
 5. **The field.** It shows one dot for each character. Copy and cut do
-   nothing, and paste works. An eye at the end of the field shows the
-   text, and hides it again. The renderer draws the eye. It is not a
-   component of the surface, and no action goes to the owner for it. So
-   the owner cannot press it, hide it or draw a false one.
+   nothing, and paste works. The caret and the selection move as in
+   any field (§7). An eye at the end of the field shows the text, and
+   hides it again. The renderer draws the eye. It is not a component
+   of the surface, and no action goes to the owner for it. So the owner
+   cannot press it, hide it or draw a false one.
 
 The text is a `[]byte`, not a Go `string`, from the key press to the
 write on the owner's socket. Where a value of the data model holds it,
@@ -1401,7 +1414,11 @@ registry of kinds:
   The same press with the value twice is 16,418 bytes, over
   `MaxKeyEvent`, and the renderer does not send that form.
 - The context is resolved at the press, from the client's copy of the
-  data model [A2UI].
+  data model [A2UI]. A call in the context gives its value there, with
+  the bounds of every call (§7, `internal/gui/checks`). A call that
+  fails stops the press: the renderer sends nothing and logs it, as
+  for an event over a bound [A2UI: a failed step stops an action]
+  (B24).
 - **A reference to an edit** [D: Dan, 2026-12-27, B28 in
   `docs/plans/base-catalog-and-themes.md`]. The value of a member of the
   context's top level can be a reference in place of a value: the byte
@@ -1488,11 +1505,11 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
 | 1 | `Column` | **children**, justify, weight, align (`stretch`, `start`, `center`, `end`) | all |
 | 2 | `Row` | **children**, justify, weight, align (`stretch`, `start`, `center`, `end`) | all |
 | 3 | `Text` | **text**, variant (`body`, `caption`, `title`, `chip`), weight | the hosts list, the sessions list |
-| 4 | `Button` | **child**, **action**, variant (`default`, `primary`, `borderless`), weight | a host, a session |
+| 4 | `Button` | **child**, **action**, variant (`default`, `primary`, `borderless`), weight, `@checks` | a host, a session |
 | 5 | `List` | **children** (ids or a template), weight, direction (`vertical`, `horizontal`), align (`stretch`, `start`, `center`, `end`) | the hosts list, the sessions list |
 | 6 | `Terminal` | weight | the local layout only |
 | 7 | `Surfaces` | **group** (`""` is the default place), frame (`bar`, `line`), weight | the local layout only |
-| 8 | `TextField` | **label**, **value**, variant (`shortText`, `obscured`, `longText`, `number`), weight | the passphrase question (§7.5); remote programs (§5.6) |
+| 8 | `TextField` | **label**, **value**, variant (`shortText`, `obscured`, `longText`, `number`), weight, `@checks` | the passphrase question (§7.5); remote programs (§5.6) |
 | 9 | `Image` | **url** (a `data:` URL only), description, fit (`fill`, `contain`, `cover`, `none`, `scaleDown`), variant (`mediumFeature`, `icon`, `avatar`, `smallFeature`, `largeFeature`, `header`), weight | remote programs |
 | 10 | `Icon` | **name** (a name, `{"svgPath": ...}` or a binding), weight | remote programs |
 | 11 | `Card` | **child**, weight | remote programs |
@@ -1503,7 +1520,9 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
 | 16 | `ChoicePicker` | **options** (each a label and a string value, at most `MaxOptions`), **value** (a list of strings), label, variant (`mutuallyExclusive`, `multipleSelection`), displayStyle (`checkbox`, `chips`), filterable (a literal boolean), `@checks`, weight | remote programs |
 | 17 | `Slider` | **value**, **max** (a literal number), label, min (a literal number, 0 when absent), steps (a literal whole number of at least 1), `@checks`, weight | remote programs |
 | 18 | `DateTimeInput` | **value** (an ISO 8601 date, time or date-time), label, enableDate and enableTime (literal booleans), min, max, `@checks`, weight | remote programs; galley's `--calendar` and `--add-calendar` |
+| 19 | `ColorPicker` | **value** (`#rrggbb`), label, weight | remote programs; galley's `--color-selection` |
 | 20 | `ProgressBar` | value (0 to 1), variant (`determinate`, `indeterminate`), weight | remote programs; galley's `--progress` |
+| 21 | `FileChooser` | **directory** (a directory's path), **entries** (each a label and a path, at most `MaxOptions`), **action**, value (a list of paths), mode (`open`, `save`, `directory`), multiple (a literal boolean), weight | remote programs; galley's `--file-selection` |
 
 - A critical property is also required: a component without it is
   refused. It carries what the component is for.
@@ -1635,9 +1654,7 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
     focus: the focus stays where it was, as after a press on a `Button`.
   - It draws as a box with a check mark, or as a switch, by the theme's
     `control.checkbox.shape` (§7.2). A surface cannot choose the shape.
-  - `@checks` is read and checked as the plan says (§3.4 of
-    `docs/plans/base-catalog-and-themes.md`). The client evaluates it in
-    a later step (step 16 of §8.4): until then a check changes nothing.
+  - `@checks` is evaluated as for every input (§7, "A check").
 - **A `Slider`** is a control for a number in a range [A2UI basic
   catalog, `Slider`]. A2UI makes `value` and `max` required, so they are
   critical here. `value` is a number, a binding or a call that gives a
@@ -1754,9 +1771,140 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
   - Today is in the local time zone of the machine that draws the
     window (`userenv.Host.Zone`, read only by main). It fills an empty
     part when an arrow key changes it, and has a ring in the grid.
-  - `@checks` are read and bounded. The client evaluates them at step
-    16 of §8.4 in `docs/plans/base-catalog-and-themes.md`.
+  - `@checks` is evaluated as for every input (§7, "A check").
   - The keys are in §12.
+- **A `ColorPicker`** is a control for a colour. It is mosey's own, not
+  in A2UI's basic catalog [D: Dan, B3 in
+  `docs/plans/base-catalog-and-themes.md`], so the basic id refuses it
+  (§7.0). `value` is critical.
+  - `value` is a string, a binding or a call that gives one (A2UI's
+    `DynamicString`): `#` and six hex digits, in either case [CSS Color 4
+    §5.2]. A literal of another form is refused (§4.2) [D: Claude,
+    2026-12-29: the component is ours, so its schema is strict]. A
+    bound value of another form shows as it is in the hex field, with
+    the error edge on the field and the swatch, and the sliders show
+    0. An empty value shows the field's label, with no error edge, as an
+    empty field does.
+  - It writes `#rrggbb` in lower case [plan §3.1]. It is an input, as a
+    `TextField` is: the renderer writes to its own copy of the data
+    model at the path that `value` binds, and the write counts cover
+    the path (§4.1). A literal `value`, a call or a binding of `/`
+    shows, and the user cannot change it.
+  - `view.Build` makes its parts [plan §4.1]: a `Slider` each for the
+    colour's OKLCH lightness (0 to 1), chroma (0 to 0.4, 100% of an
+    `oklch()` chroma in CSS Color 4 §9.4) and hue (0 to 360), named
+    `Lightness`, `Chroma` and `Hue`, and a one-line `TextField` named
+    `Hex`. Each part is a stop and draws, takes keys and shows in the
+    driver as its kind does. Each part's change writes the picker's
+    colour. The names are English [D: Claude, 2026-12-29: no locale
+    yet].
+  - A slider's move changes its channel only. A colour outside sRGB
+    keeps its lightness and hue and loses chroma until it fits: the
+    chroma search of CSS Color 4 §14.2, with no JND step
+    (`internal/gui/oklch`). The written hex is the colour that the
+    sliders then show.
+  - The hex field writes only a text that is `#rrggbb`, in lower case,
+    and as typed otherwise: it never goes through OKLCH. A text that is
+    no colour yet shows with the error edge and writes nothing [plan
+    §4.1: "an invalid value gets an error edge and no write"]. When a
+    slider or the owner changes the colour, the field shows the new
+    value.
+  - The hex field keeps the text that the user types in a draft
+    (`fieldedit.Drafts`), and so does a `FileChooser`'s name field. A
+    draft is a `secret.Entry`, as a `TextField`'s text is, so it has the
+    same caret and selection, keys, clicks and drags (B34: "One edit
+    model serves both kinds of field"). Each move and each edit acts on
+    the draft. The draft is zeroed when the value at its path changes,
+    when the field is not drawn, and when its window goes.
+  - The sliders show the colour's OKLCH. The renderer keeps the OKLCH
+    value that a slider made last and shows it while the colour is still
+    the one that it draws as [D: Claude, 2026-12-29]: many OKLCH values
+    give one 8-bit colour, so without it a key step that keeps the colour
+    would not move its slider, and the hue of a grey would be lost. A
+    typed hex or the owner's write drops it.
+  - The keys are in §12.
+- **A `FileChooser`** lets the user choose files of the owner's host.
+  It is mosey's own, not in A2UI's basic catalog [D: Dan, B3 in
+  `docs/plans/base-catalog-and-themes.md`], so the basic id refuses it
+  (§7.0). `directory`, `entries` and `action` are critical.
+  - **It shows the owner's files only** [D: Dan, B4: "A remote program
+    must never see local files" (D16)]. The owner sends the entries of
+    one directory, and the next ones when the user goes into another.
+    moseygui never reads, lists or opens a local file for it: a path
+    is the owner's text, which the renderer only compares, splits at
+    its last `/` and joins to a name. A test holds the code of the
+    component to imports with no file API
+    (`TestTheFileChooserCodeImportsNoFileAPI`).
+  - **A path** is 1 to `MaxString` bytes (`PATH_MAX` of Linux) of
+    valid UTF-8 with no control character: no C0, DEL or C1. A path
+    that ends with `/` is a directory's, and every other path is a
+    file's [D: Claude, 2026-12-29: the trailing slash of a POSIX path
+    names a directory; it is the simplest mark that an owner can make,
+    with no new member in an entry]. `directory` is a string, a binding
+    or a call that gives one (A2UI's `DynamicString`); a literal one is
+    a directory's path. `entries` are options, as a `ChoicePicker`'s:
+    each a label (a `DynamicString`) and a literal path. A literal that
+    breaks a rule is refused (§4.2). A bound value that breaks a rule
+    shows as it is, and the renderer writes nothing from it. To let the
+    user go up, the owner gives the parent directory as an entry, such
+    as `{"label": "..", "value": "/home/"}`: moseygui makes no path of
+    its own.
+  - `view.Build` makes its parts [plan §4.1]: a `Text` of the
+    directory, a `List` with a row `Button` for each entry, a one-line
+    `TextField` named `Name` in mode `save`, and a `Button` that sends
+    `action`, named `Open`, `Save` or `Select` by the mode. The labels
+    show as they are, with no Markdown (B12). A directory's row has the
+    icon `folder`. A file's row has an empty icon square, and the icon
+    `check` while it is chosen: the 59 icons of A2UI have no plain file
+    [D: Claude, 2026-12-29]. Each part is a stop, draws, takes keys and
+    shows in the driver as its kind does. The names are English [D:
+    Claude, 2026-12-29: no locale yet].
+  - **A press on a directory's row** sends the event `navigate` from
+    the `FileChooser`: the `name` is `navigate`, the
+    `sourceComponentId` is the chooser's id, and the context is
+    `{"path": p}` with the row's path [plan §4.1: "a directory row
+    sends `navigate` with its path"]. It is an action event as a
+    `Button`'s press is (§6): no new message, and with
+    `sendDataModel` it carries the edits. The path is a literal, so a
+    press on an old view still names the directory that the user saw
+    (§10). The owner answers with an `updateComponents` of the new
+    `directory` and `entries`.
+  - **`value`** is a list of paths, a binding or a call that gives one
+    (A2UI's `DynamicStringList`). It is an input, as a `ChoicePicker`
+    is: the renderer writes the list to its own copy of the data model
+    at the path that `value` binds, and the write counts cover the path
+    (§4.1). A literal `value`, a call or a binding of `/` shows, and the
+    user cannot change it. A row is chosen when `value` holds its path.
+    The renderer writes at most `MaxOptions` paths, each once.
+  - **`mode`** is one of `open` (the default), `save` and `directory`,
+    as zenity's file selection and its `--save` and `--directory`
+    [plan §5]:
+    - `open`: a press on a file's row writes that path alone. With
+      `multiple`, it adds the path at the end of the list, or takes it
+      out. A choice stays when the user goes into another directory.
+    - `save`: the name field shows the name of the first path of
+      `value`, what follows its last `/`. When the user types a name,
+      the renderer writes `directory` and the name joined, or the empty
+      list for no name. A name is 1 to `MaxFileName` bytes with no `/`
+      and no control character, and is not `.` or `..` [POSIX
+      "Filename"]. A name that breaks a rule, or a path that would be
+      longer than `MaxString`, shows with the error edge and writes
+      nothing. A press on a file's row writes its path, so the field
+      shows its name. A press on a directory's row writes that
+      directory and the name joined, so the name goes with the user.
+    - `directory`: only the directories' rows show. A press on one
+      writes its path, then sends `navigate`: `value` holds the
+      directory that the user went into last. The owner sets `value`
+      to the first directory.
+  - `multiple` is a literal boolean. It counts in mode `open` only.
+  - `action` is sent by the last part's `Button`, as a `Button`'s
+    action (§6), from the chooser. Its context binds the path of
+    `value` to carry the choice. A press on a file's row sends nothing.
+  - A long directory scrolls in its `List`: the chooser is at most
+    `control.file.height` high, and the `List` takes what the other
+    parts leave, but at least its least length (§7, `List`). A key that moves the selection scrolls to its row
+    (§12, B33).
+  - The keys are those of its parts' kinds (§12).
 - **A `ProgressBar`** shows how far a task is. It is mosey's own, not in
   A2UI's basic catalog [D: Dan, B3 in
   `docs/plans/base-catalog-and-themes.md`], so the basic id refuses it
@@ -1839,15 +1987,51 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
 - A `List` goes from the top and scrolls up and down, or with
   `direction` `horizontal` goes from the left and scrolls left and
   right. A row of a horizontal `List` is at most as wide as the list.
+- **A `List` that has rows is never shorter than its first rows**, the
+  theme's `control.list.min-rows` of them (1), or all of them when it
+  has fewer. It is measured along its direction [D: Claude,
+  2026-12-29: a `FileChooser` that shared its place with two other
+  surfaces drew its `List` 0 px high, so no row showed and none could
+  be pressed. One row is enough to use a `List`; more would cut the
+  parts after it, such as the chooser's confirm `Button`, out of a
+  small place]. A `Row` or a `Column` keeps this least length for each
+  child that holds such a `List`, also inside a `Card` or a
+  `FileChooser`, before it gives the other children their room. A
+  child with a `weight` gets its share by weight, but at least its
+  least length, and the others share the rest by weight [CSS Flexible
+  Box Layout 1 §9.7: a child below its minimum is frozen at it]. So
+  the children after a `List` get less room. What does not fit is cut
+  where the surface ends, as for a surface taller than its share
+  (§11). `view.Room` and `view.Shares` hold the arithmetic.
 - `children` is a list of ids, or a template `{componentId, path}` over
   a list in the data model [A2UI]. A template binds each row's value,
   never its position (§10).
-- An `action` is A2UI's event form only: a `name` in the id grammar of
+- An `action` has one of A2UI's two forms [A2UI `common_types.json`,
+  `Action`]. The event form is a `name` in the id grammar of
   §4.1, and an optional `context`. A context value is a binding
-  `{"@path": p}` or a literal. A literal is not null, and a literal
+  `{"@path": p}`, a call that gives a value (B24), or a literal. A
+  call's calls count in `MaxCalls`, and so do those of `mosey_keys`. A
+  literal is not null, and a literal
   object has no member whose name is `@` or starts with one `@`, as
-  A2UI's `DynamicValue` says. The `functionCall` form and the event's
-  `userMessage` are refused.
+  A2UI's `DynamicValue` says. The event's `userMessage` is refused.
+- The `functionCall` form is one call, `{"functionCall": {"@call": …}}`,
+  which the client runs at the press [A2UI `a2ui_protocol.md`, "Local
+  actions"]. It can call any function of the set, as A2UI's schema
+  permits; only `openUrl` does something. The press sends no event to
+  the owner: A2UI sends an `action` message only for an event. `openUrl`
+  goes only here, never in a value, a check or a context [A2UI
+  `requiresUserActivation`]. A `Button`, a `FileChooser` and a key of
+  `mosey_keys` take either form. The local layout's keys and Buttons
+  take only local actions (§12), so a call there is refused.
+- **`openUrl`** opens its `url` as a Ctrl+click on a terminal link opens
+  it, by the same policy (`internal/gui/links`, terminal.md §6): http
+  and https only, with no question first. A URL that the policy refuses
+  opens nothing. moseygui runs the opener with the URL as one argument,
+  never through a shell. The url resolves at the press, from the
+  renderer's copy of the data model: a literal, a binding or a call
+  that gives a string. A url that is not a string opens nothing. In a
+  surface with an obscured `TextField`, the log does not show the URL
+  (§5.6).
 - A component has only `id`, `component`, `@catalogId` and its
   properties (§7.0). A2UI's `@accessibility` and `@metadata` are
   refused: catalog v1 has neither.
@@ -1868,8 +2052,9 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
   binds `/`, shows its text, and the user cannot edit it.
 - The variants are `shortText`, one line, `obscured`, one line for a
   secret (§5.6), `longText`, text of several lines, and `number`, one
-  line for a number [A2UI]. A2UI's `placeholder` and `@checks` are not
-  in catalog v1.
+  line for a number [A2UI]. A2UI's `placeholder` is not in catalog v1.
+  `@checks` takes the place of v0.8's `validationRegexp`, which A2UI
+  v1.0 does not have [A2UI v1.0 evolution guide].
 - **A `number` field** takes only the characters of a number: the
   digits, `-`, `+`, `.`, `e` and `E`. A typed text or a paste with
   another character is refused whole. Its value is a string, as A2UI's
@@ -1907,15 +2092,64 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
   (`control.field.tab-size`, §7.2). The box is at least
   `control.field.long.lines` lines high and grows with its text, up to
   the room that its place gives. A text higher than that shows in the
-  room and scrolls: with the wheel, and to its end, where the user
-  types, after each edit and when the selection comes to the field. So
-  what the user types stays in view [D: Claude, 2026-12-29]. The user
-  types at the end of the text, as in a field of one line. Enter adds a
-  line; Ctrl+Enter, and every other key that the field does not take,
-  goes on to `mosey_keys`; Tab moves to the next stop (§12). It has no
-  input method's composition in v1 (plan §4.1). Its buffer is the
-  renderer's own (`secret.Entry`), not Gio's editor, so that the
-  driver's keys, the key log and the wipe take one path.
+  room and scrolls: with the wheel, and to the caret after each edit or
+  move, and when the selection comes to the field. So the caret stays
+  in view [D: Claude, 2026-12-29]. Enter adds a line; Ctrl+Enter, and
+  every other key that the field does not take, goes on to
+  `mosey_keys`; Tab moves to the next stop (§12). It has no input
+  method's composition in v1 (plan §4.1).
+- **The caret.** Every `TextField` has a caret and a selection, of one
+  line and `longText` alike (B34 of
+  `docs/plans/base-catalog-and-themes.md`) [D: Dan, 2026-12-29]. One
+  edit model serves both. A typed text or a paste goes in at the caret,
+  in the place of the selection. The keys:
+  - ArrowLeft and ArrowRight move one character. Ctrl+ArrowLeft and
+    Ctrl+ArrowRight move to the start of the word before and the end
+    of the word after. A word is a run of letters, digits, marks and
+    `_`.
+  - Home and End move to the start and the end of the line as it
+    draws. In a field of one line, that is the start and the end of
+    the text. Ctrl+Home and Ctrl+End move to the start and the end of
+    the text.
+  - In a `longText` field, ArrowUp and ArrowDown move to the line above
+    and below as it draws, and keep the x where the first of them
+    started. From the first line, ArrowUp moves to the start; from the
+    last, ArrowDown moves to the end. In a field of one line they are
+    not the field's keys.
+  - Shift with any of these moves selects. A move with no Shift drops
+    the selection; ArrowLeft and ArrowRight then go to its start or its
+    end.
+  - Backspace and Delete remove the selection, or the character before
+    or after the caret. With Ctrl they remove to the start or the end
+    of the word.
+  - Ctrl+A selects all. Ctrl+C copies the selection, and Ctrl+X cuts
+    it. The local action `copy` (§12) does the same while a field has
+    the keys. Ctrl+V pastes, as the local action `paste` does. In an
+    obscured field, copy and cut do nothing (§5.6).
+
+  A click puts the caret at the character nearest the point; with
+  Shift it moves the caret there and keeps the other end of the
+  selection. A drag selects from the press to the point. A double click
+  selects a word, a run of spaces, or one other character. A triple
+  click selects all. A field in a `List` is no stop yet (§12), so a
+  click there only selects it, as before. Before the user's first move
+  or edit, the caret is at the end of the text. A field of one line
+  shows its text on one line that scrolls sideways to keep the caret in
+  view.
+- **A character** is a code point with the code points that stick to
+  it: a combining mark (Unicode categories Mn, Me and Mc), a ZWJ
+  (U+200D), and the code point after a ZWJ stick to the code point
+  before them. Nothing sticks to an LF or a TAB. The caret never stops
+  inside a character, and Backspace and Delete remove a whole character
+  [D: Claude, 2026-12-29: a simple rule from Go's `unicode` tables, not
+  Unicode's full grapheme rules, which need a new dependency].
+- **The text of a field** is the renderer's own buffer (`secret.Entry`),
+  not Gio's editor, so that the driver's keys, the key log and the wipe
+  take one path. It is one array of the field's bound, which never
+  grows. An edit in the middle moves the bytes after it inside that
+  array, and zeroes the bytes that it frees. A move of the caret in a
+  field that the user did not edit writes nothing: the path keeps the
+  owner's value, and an action's edits do not have it.
 - **The owner's update of an edited path.** A2UI says that
   `updateDataModel` replaces the value at its path, also one that the
   user edited, and the field shows the new value [A2UI]. mosey follows
@@ -1939,8 +2173,15 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
   `or`, `not`, `formatString`, `formatNumber`, `formatCurrency`,
   `formatDate`, `pluralize` and `openUrl` (B9). Their codes are 1 to 14
   in that order, and their parameters' indexes go up from 1 in the order
-  of `catalog.json`'s `functions` map. The client evaluates them. The
-  server only checks them.
+  of `catalog.json`'s `functions` map. A2UI's system function `@index`
+  has the code 15. It is not in `catalog.json`, and it takes no
+  `catalogId` [A2UI `IndexSystemFunction`]. The client evaluates the
+  functions (`internal/gui/checks`). The server only checks them.
+  The client evaluates in the user's locale. moseygui's main reads it
+  from LC_ALL, then each category's variable, then LANG, as POSIX does,
+  and gives it down as a BCP 47 tag for each category
+  (`userenv.Locale`). The format functions use it (step 17 of the
+  plan).
 - The checks of a call are the same for a socket line and for the wire
   (`checkCall`). They refuse a name or a code that is not in the table;
   an argument that is not a parameter, or is not of its type; a missing
@@ -1949,17 +2190,41 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
   `openUrl`, which gives nothing, in a `Text`; calls nested more than
   `MaxCallDepth` deep, or more than `MaxCallArgs` arguments; more than
   `MaxChecks` checks on one component, or more than `MaxCalls` calls in
-  one surface; and a `regex` pattern over `MaxPattern` bytes, or one that
-  Go's `regexp/syntax` refuses in its Perl mode. Go's RE2 runs in linear
-  time. A literal argument is a string, a number or a boolean. A call's
-  `catalogId` names one of the two catalogs (§7.0). A2UI's `@index`
-  function is refused until the `List` template evaluator comes (B27).
+  one surface; and a `regex` pattern that A2UI's regex dialect or its
+  safety check refuses (`internal/ui/a2regex`). A literal argument is a
+  string, a number or a boolean. A call's `catalogId` names one of the
+  two catalogs (§7.0).
+- A regex pattern is in A2UI's dialect, at most `MaxPattern` (256) code
+  points [A2UI "regex"]. `a2regex` writes it in Go's RE2 syntax, which
+  runs in linear time. mosey refuses two things that A2UI permits: a
+  lookahead, because RE2 has none, and a pattern that compiles to more
+  than `a2regex.MaxSize` instructions.
 - A validation result fits where a boolean goes, and a boolean fits
   where a validation result goes, as A2UI coerces one to the other.
+  Any value fits where a string goes, because A2UI converts a value to
+  a string [A2UI "Type conversion"]. Only `@index` fits where a number
+  goes.
 - A check (`@checks`) is a condition, a binding or a call that gives a
-  boolean, and an optional message [A2UI `CheckRule`]. `CheckBox`,
-  `Slider`, `ChoicePicker` and `DateTimeInput` take checks. The client does not evaluate them yet (step 16 of §8.4 in
-  `docs/plans/base-catalog-and-themes.md`).
+  boolean, and an optional message [A2UI `CheckRule`]. `Button`,
+  `TextField`, `CheckBox`, `Slider`, `ChoicePicker` and `DateTimeInput`
+  take checks. The client evaluates them each time that the data
+  changes (`internal/gui/checks`), with A2UI's coercion rules [A2UI
+  "DynamicBoolean and CheckRule Coercion"]:
+  - A check fails when its condition gives `false`, or a validation
+    result whose `valid` is `false`. It also fails when its condition
+    fails to evaluate.
+  - The message of a failed check is the result's own message, else
+    the check's message, else "Validation failed". Its severity is the
+    result's, else `error`.
+  - An input with a failed check of severity `error` is invalid. Its
+    messages show under it, with the error edge (`color.error`,
+    `control.field.error-edge`). A screen reader gets the state
+    invalid-entry and the messages as the description. The driver tree
+    gives them as `checks`.
+  - A `Button` with a failed check of severity `error` is disabled. It
+    takes no press and shows no message [A2UI web_core's `Button`].
+  - A `Modal` opens only when its trigger is valid [A2UI's Flutter
+    renderer].
 - **No `Tree` component.** The two lists use `List`. If they look ugly,
   Dan reviews a `Tree` (Dan, 2026-12-11).
 - The catalog id is `"https://github.com/danielbodart/mosey/catalog/v1"`
@@ -1977,7 +2242,7 @@ moseygui takes two catalogs [D: Dan, 2026-12-27, B25 and B26 in
   [A2UI `catalogs/basic/v1/catalog.json`].
 
 mosey's catalog restates the basic components and functions. It adds
-mosey's own components: now `Terminal`, `Surfaces` and `ProgressBar`. One surface can
+mosey's own components: now `Terminal`, `Surfaces`, `ColorPicker`, `ProgressBar` and `FileChooser`. One surface can
 mix the two catalogs, as A2UI permits [A2UI `a2ui_protocol.md`].
 
 1. A surface names either id as its default in `catalogId`, or no
@@ -2296,7 +2561,9 @@ variant `primary` uses the button's primary tokens. The map:
 | `Button` `primary` | fill `color.primary`, text `color.on-primary`, corner `radius.button` |
 | `Button` `default` and `primary` | the space round the label `control.padding.button.x` and `.y`; under the pointer, the fill goes `state.button.hover` toward white |
 | `Button` `borderless` | a row: no fill, text `color.on-surface`, least height `size.row`, corner `radius.row`, the space round the label `control.padding.row.x` and `.y`; selected, `color.focus` at `state.selected.alpha`; under the pointer, at `state.hover.alpha` |
-| `TextField` | edge `color.outline`, corner `radius.button`, the space round the text `control.padding.field.x` and `.y`; a `number` field whose text is no number has an edge of `control.field.error-edge` in `color.error`, inside the focus ring; a `longText` field is at least `control.field.long.lines` lines of the body text high, with tab stops every `control.field.tab-size` characters; the eye is a square of `typography.line-height` times the text size, with the icon `visibility` while the text is hidden and `visibilityOff` while it shows, in the caption's colour |
+| `Button` with a failed check | the whole button at `state.disabled.alpha` |
+| an input with a failed check | each message under it as a `Text` `caption`, `spacing.gap` below the input: an error in `color.error`, a warning or an info in the caption's colour. An error gives the input the error edge: a `TextField` and a `DateTimeInput` the edge of a `number` field, any other input an edge of `control.field.error-edge` in `color.error` round it, with the corner `radius.button` |
+| `TextField` | edge `color.outline`, corner `radius.button`, the space round the text `control.padding.field.x` and `.y`; a `number` field whose text is no number has an edge of `control.field.error-edge` in `color.error`, inside the focus ring; a `longText` field is at least `control.field.long.lines` lines of the body text high, with tab stops every `control.field.tab-size` characters; while the field is selected, a caret in the body text's colour, `control.field.caret` times the line's height wide (at least a pixel), and its selected text on a fill of `control.field.selection`; the eye is a square of `typography.line-height` times the text size, with the icon `visibility` while the text is hidden and `visibilityOff` while it shows, in the caption's colour |
 | `Image` | a box of the variant: a square of `image.icon.size`, `image.avatar.size` (a circle), `image.small.size` or `image.medium.size` (`mediumFeature`); `largeFeature` the width of its place at the picture's aspect, at most `image.large.height` tall; `header` the width of its place and `image.header.height`. In a place with no bound on its width, as a horizontal `List`, the last two take the picture's width at their height. In a larger place the box stays, at the top left. `spacing.pad` round it |
 | `Icon` | a square of `icon.size`; a name from the set `icon.set`; the colour of a `Text` `body` there, so in a `Button` that button's text colour; `spacing.pad` round it |
 | `Card` | `card.shape` `filled`: a fill of `color.surface-container-high`; `outlined`: an edge of `border.edge` in `color.outline-variant` and no fill; the corner `radius.card`; the space round its child `card.padding.x` and `.y`. A fill goes over what is under the card, so a card in a card stays distinct. No shadow in v1 |
@@ -2307,7 +2574,9 @@ variant `primary` uses the button's primary tokens. The map:
 | `Tabs` | the width of its place; a strip of the titles from the left, in rows of `tabs.height` that wrap at the width, each title a `Text` `body` with `tabs.padding` at its sides; `tabs.gap` below it, the active tab's child. `tabs.shape` `underline`: a line of `border.edge` in `color.outline-variant` along the strip's bottom, the active title in `color.primary` over a line of `tabs.indicator` in `color.primary`; `pill`: the active title in `color.on-secondary-container` on a fill of `color.secondary-container` with the corner `radius.tabs`; `segmented`: an edge of `border.edge` in `color.outline` round each row, with the corner `radius.tabs` and a line between two titles, the active one as a pill's. Other titles in `color.on-surface-variant`. Selected, a ring of `border.focus` in `color.focus` inside the active title. `spacing.pad` round the strip |
 | `DateTimeInput` | the width of its place; the label a `Text` `body`, then `control.date.gap`, then the field as a `TextField`: each part a `Text` `body`, the letters of an empty part in the caption's colour; selected, a fill of `state.selected.alpha` of `color.focus` behind the part under the cursor; a value that it does not write has the error edge of a `number` field. With a date, `control.date.gap` below the field, then the grid: 7 cells of `control.date.cell` across, or less in a narrow place; a row of the month and year as a `Text` `body` with the icons `arrowBack` and `arrowForward` at its ends, half a cell high; a row of the day names as a `Text` `caption`; the days as a `Text` `body` in `color.on-surface`; the chosen day on a circle of `color.primary` in `color.on-primary`; today in a ring of `border.edge` in `color.primary`; a day out of the range in `color.on-surface` at `control.date.disabled`. `spacing.pad` round it |
 | `Slider` | the width of its place; the label a `Text` `body`, with the value as a `Text` `caption` at the end of its line, at least `control.slider.gap` after the label; under it a track of `control.slider.track` with round ends, `color.primary` up to the thumb and `color.secondary-container` after it; a round thumb of `control.slider.thumb` in `color.primary`, whose centre stays half its width inside the ends. Selected, a ring of `border.focus` in `color.focus` round the thumb. `spacing.pad` round it |
+| `ColorPicker` | the width of its place; the label a `Text` `body`, then `control.colour.gap`, then a swatch of the colour, the width of its place and `control.colour.swatch` high, with the corner `radius.swatch` and an edge of `border.edge` in `color.outline`; a value that is no colour draws no fill, with the error edge of a `number` field. `spacing.pad` round these; below them its parts, each as a `Slider` or a `TextField` draws, a slider's value as CSS Color 4 writes `oklch()` (`72.3%`, `0.123`, `145.2°`) |
 | `ProgressBar` | the width of its place; a track of `control.progress.track` with the corner `radius.progress` in `color.secondary-container`; on it, cut to the track, the fill in `color.primary`. `indeterminate`: a fill of `control.progress.share` of the track that slides across it once in each `control.progress.cycle`, coming in at the start and going out at the end. `spacing.pad` round it |
+| `FileChooser` | the width of its place, at most `control.file.height` high; its parts in a column, each drawn as its kind: the directory a `Text` `body`, the `List` of `borderless` rows, which takes the height that the others leave, and at least `control.list.min-rows` rows, each row an `Icon` and a `Text` `body`, the name field a `TextField`, and the confirm `Button` `primary` |
 | a surface's panel | `color.surface-container` over `color.surface` |
 | a surface without the focus | an edge of `border.edge` in `color.outline-variant` |
 | the surface with the focus | a ring of `border.focus` in `color.focus`, and a glow of `effect.glow.steps` rings of `color.focus` in the gap, the first at `effect.glow.alpha` |
@@ -2330,8 +2599,9 @@ variant `primary` uses the button's primary tokens. The map:
 - **A padding** is a `number`: a multiple of `spacing.pad`. So a file
   that changes `spacing.pad` changes each padding too.
 - **The ranges of the numbers:** an alpha or a strength is 0 to 1;
-  `effect.glow.steps` is a whole number from 1 to 32; a padding is 0
-  to 16; `typography.line-height` and `menu.row-height` are 1 to 4;
+  `effect.glow.steps` is a whole number from 1 to 32;
+  `control.list.min-rows` is a whole number from 1 to 16; a padding is
+  0 to 16; `typography.line-height` and `menu.row-height` are 1 to 4;
   `menu.padding` is 0 to 4; `menu.gap` is a whole number from 0 to 16;
   `menu.shadow-offset` is 0 to 16; `terminal.line-ratio` and
   `terminal.curl-height` are 0 to 0.5; `status.spinner-steps` is a
@@ -3044,8 +3314,8 @@ the `description` of `Button.action` and `List.children` in
   takes the focus by itself [D: Dan, 2026-12-16, step 26 (5)]. After a
   press on a `Button`, the focus goes back to where it was before the
   press. A press on a `TextField` is not a press on a `Button`: it gives
-  its surface the focus, and selects the field, so that the keys type
-  into it. A key
+  its surface the focus, selects the field, so that the keys type into
+  it, and puts its caret (§7). A key
   that a surface cannot take is dropped and logged. The log does not
   name the key, because it can be a password.
 - **A surface's own window** (`separate`) takes the keys when the
@@ -3060,8 +3330,9 @@ the `description` of `Button.action` and `List.children` in
   back. When the surface with the focus goes, the focus goes back to
   the terminal.
 - Keys that no binding takes go to the focused component. A
-  `TextField` that the selection is on takes text, Space, Backspace and
-  a paste (§5.6). A `number` field takes only the characters of a
+  `TextField` that the selection is on takes text, Space, a paste
+  (§5.6) and the keys of its caret, its edits and its clipboard (§7),
+  before `mosey_keys`. A `number` field takes only the characters of a
   number (§7). A `DateTimeInput` takes digits, the separators, Backspace
   and a paste of a whole value (§7). Enter is not the field's: a one-line field does not
   take it, so it goes on to the surface's `mosey_keys`, and a binding
@@ -3091,9 +3362,14 @@ the `description` of `Button.action` and `List.children` in
     `CheckBox`es, `Slider`s and `ChoicePicker`s, each Button,
     `CheckBox`, `Slider` and `ChoicePicker` outside a `List`, and each
     `TextField` and `DateTimeInput`, in the order that they draw [D:
-    Claude]. A `DateTimeInput` is a field, as a `TextField`: ArrowUp and
-    ArrowDown are its own, so it is no row of a `List` [D: Claude,
-    2026-12-29]. The strip of
+    Claude]. A `DateTimeInput` is a field, as a `TextField`. In a
+    `List`, a field is a row (B35, below). A `ColorPicker` is no stop:
+    its parts are, a `Slider` each and then the `TextField`, with the
+    keys of their kinds (plan §4.2). In a `List`, its sliders and its
+    hex field are rows. A `FileChooser` is no stop either: its `List`
+    of rows is one, then its name field and its `Button`. Up and Down
+    move between the rows, and Enter or Space presses the selected
+    row. The strip of
     a `Tabs` is a part, before the parts of its active tab; a tab that
     is not active gives none. A Button in a
     Button's label is not a part. A `CheckBox`, a `Slider` or a
@@ -3162,6 +3438,33 @@ the `description` of `Button.action` and `List.children` in
     `TextField` selects it. A key that moves in a `List`
     and meets its end does nothing. Outside a `List`, the keys that
     move in a `List` go on to `mosey_keys`.
+  - **A field in a `List`** is a row, as in the WAI-ARIA grid pattern
+    (B35 of `docs/plans/base-catalog-and-themes.md`). The `List` stays
+    one stop. A field is a `TextField`, a `ColorPicker`'s hex field or
+    a `DateTimeInput`.
+    - On the field's row, the `List`'s keys act: ArrowUp and ArrowDown
+      move between the rows. The field takes no key and no text.
+    - Enter or Tab on the row goes into the field [WAI-ARIA APG, Grid
+      pattern, "Editing and Navigating Inside a Cell": Enter "places
+      focus in an input field"]. A click on the field goes into it.
+      A typed character does not: the APG makes it optional, and B35
+      names only Enter and Tab [D: Claude, 2026-12-29].
+    - In the field, every key is the field's, as in a field outside a
+      `List`: a `longText` field's arrows move its caret, and a
+      `DateTimeInput`'s ArrowUp and ArrowDown change its part. Enter
+      follows the field's own rule.
+    - Escape comes back out to the row [APG: "Escape: restores grid
+      navigation"]. In an open `Modal`, this Escape does not also close
+      the `Modal`; the next Escape does.
+    - Tab goes to the next field in the same child of the `List`, and
+      Shift+Tab to the one before [APG: Tab "moves focus to the next
+      widget in the grid"; the move "may wrap inside a single cell"].
+      After the last or before the first field, it comes back out to
+      the row. The next Tab then leaves the `List`, so Tab never goes
+      round one row for ever [D: Claude, 2026-12-29]. Enter goes into
+      the field again.
+    - Tab on a row with no field leaves the `List`, as before.
+      Shift+Tab on any row leaves it.
   - **The start.** A surface that gets the focus selects its first
     `TextField` or `DateTimeInput`, else the first row of its first
     `List`: the
@@ -3202,14 +3505,20 @@ the `description` of `Button.action` and `List.children` in
     `CheckBox` or a `Slider` that is the row itself is a short row
     (B33 of `docs/plans/base-catalog-and-themes.md`) [GTK and the web
     scroll to the focused widget, not to its container; Dan,
-    2026-12-29]. The caret's line of a `longText` field and the part
-    under the cursor of a `DateTimeInput` are their focus too, but a
-    field in a `List` is no stop yet.
+    2026-12-29]. While a field in a row has the keys, the caret's line
+    of a `longText` field and the part under the cursor of a
+    `DateTimeInput` are its focus. A field that is selected on its row
+    only takes the row's tint (`theme.Tint`). A field that has the keys
+    takes the focus ring and its caret, as outside a `List` (B35).
   - The key log says each change: `surface select id= source= row=
-    item=`. `item` is the option of a `ChoicePicker`, -1 in its filter,
+    item=`. For a field in a `List`'s row, ` edit=row`, ` edit=field`
+    or ` edit=left` follows: on its row, in the field, or on its row
+    after Tab came out of the field (B35). `item` is the option of a `ChoicePicker`, -1 in its filter,
     the part under the cursor of a `DateTimeInput`, and 0 for every
     other stop. A `DateTimeInput`'s change logs `surface date id=
-    source= shown= written=`.
+    source= shown= written=`, a `ColorPicker`'s write `surface
+    colour id= source= value=`, and a `FileChooser`'s write `surface
+    file id= source= paths=`, the count of the paths and not the paths.
 - **Elevated actions go through galley** [G20 (9)]. mosey adds no
   approval of its own. An owner that needs approval for what an action
   does asks galley itself. galley's own surfaces are stage two
@@ -3449,6 +3758,7 @@ values that it cites.
 | `MaxGroup` | 32 B | ui | [choice] |
 | `MaxOptions` | 256 options in one property | ui | [choice: under `MaxItems`] |
 | `MaxTabs` | 32 tabs in one property | ui | [choice] |
+| `MaxFileName` | 255 B: the name that the user types in a `FileChooser` of mode `save` | ui | [`NAME_MAX` of Linux and macOS] §7 |
 | `MaxKeys` | 16 in `mosey_keys` | ui | [choice] |
 | `MaxCallDepth` | 4 levels of calls inside calls | ui | [choice] §7 |
 | `MaxCallArgs` | 8 arguments in one call, and 8 items in a list argument | ui | [choice: `pluralize` has 7 parameters] §7 |
@@ -3484,7 +3794,7 @@ values that it cites.
 | `MaxDimension` | 1024 px | gui/theme | [choice: larger than any font size or pad that fits a window] §7.2 |
 | `MaxThemeDuration` | 10 s: the longest `duration` (`theme.MaxDuration`) | gui/theme | [choice: a theme's durations are flashes, fades and messages that a person waits for] §7.2 |
 | `MaxThemeFamily` | 64 B: a `fontFamily` name (`theme.MaxFamily`) | gui/theme | [choice: the longest name of a common font family is under 40 B] §7.2 |
-| the ranges of the theme's numbers | an alpha or a strength 0 to 1; `effect.glow.steps` 1 to 32, whole; a padding 0 to 16; `typography.line-height` and `menu.row-height` 1 to 4; `menu.padding` 0 to 4; `menu.gap` 0 to 16, whole; `menu.shadow-offset` 0 to 16; `terminal.line-ratio` and `terminal.curl-height` 0 to 0.5; `status.spinner-steps` 2 to 60, whole; `bar.bell-time` 0 to 499 ms; `status.spinner-turn` 100 ms to 10 s | gui/theme | [choice: each holds a value that draws sensibly; a value outside it draws nothing useful] §7.2 |
+| the ranges of the theme's numbers | an alpha or a strength 0 to 1; `effect.glow.steps` 1 to 32, whole; `control.list.min-rows` 1 to 16, whole; a padding 0 to 16; `typography.line-height` and `menu.row-height` 1 to 4; `menu.padding` 0 to 4; `menu.gap` 0 to 16, whole; `menu.shadow-offset` 0 to 16; `terminal.line-ratio` and `terminal.curl-height` 0 to 0.5; `status.spinner-steps` 2 to 60, whole; `bar.bell-time` 0 to 499 ms; `status.spinner-turn` 100 ms to 10 s | gui/theme | [choice: each holds a value that draws sensibly; a value outside it draws nothing useful] §7.2 |
 | `MaxTextPx` | 1000 px: the largest text that moseygui draws | gui/theme | [M: Gio's shaper keeps a glyph's size in 16 bits of 26.6 fixed point and panics at 1024 px] §7.2 |
 | `MaxWeight` | 1000 | gui/view | [choice: a weight is a share, so a larger one only crowds out the others] §7.3 |
 | the presses that wait | 64 | moseygui | [choice: far more than a user clicks while the server acknowledges] §7.3 |

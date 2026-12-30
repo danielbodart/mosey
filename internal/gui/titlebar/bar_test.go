@@ -6,6 +6,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/danielbodart/mosey/internal/gui/oklch"
 	"github.com/danielbodart/mosey/internal/gui/theme"
 )
 
@@ -16,12 +17,12 @@ func TestLocalIsAdwaitasDarkHeaderBarGrey(t *testing.T) {
 }
 
 func TestEachMarkColourHasConsolesLightnessAndChroma(t *testing.T) {
-	for k, accent := range map[Kind]OKLCH{
-		Root:      FromSRGB(theme.Builtin().Trust.Root),
-		Container: FromSRGB(theme.Builtin().Trust.Container),
-		Remote:    FromSRGB(theme.Builtin().Trust.Remote),
+	for k, accent := range map[Kind]oklch.OKLCH{
+		Root:      oklch.FromSRGB(theme.Builtin().Trust.Root),
+		Container: oklch.FromSRGB(theme.Builtin().Trust.Container),
+		Remote:    oklch.FromSRGB(theme.Builtin().Trust.Remote),
 	} {
-		got := FromSRGB(k.Colour(theme.Builtin()))
+		got := oklch.FromSRGB(k.Colour(theme.Builtin()))
 		// An 8-bit colour is within about 0.005 of the exact one.
 		if math.Abs(got.L-0.32) > 0.005 {
 			t.Errorf("%v lightness %.4f, want 0.32", k, got.L)

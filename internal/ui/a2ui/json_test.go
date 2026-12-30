@@ -454,6 +454,15 @@ func FuzzCheckJSONLine(f *testing.F) {
 	f.Add(lf([]byte(`{"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"f","component":"TextField","label":"Name","value":{"@path":"/n"}}]}}`)))
 	f.Add(lf([]byte(`{"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"f","component":"TextField","label":"Name","value":"","variant":"longText"}]}}`)))
 	f.Add(lf([]byte(create(column("root", "f"), `{"id":"f","component":"TextField","label":"How many","value":{"@path":"/n"},"variant":"number"}`))))
+	// Calls in an action's context and in mosey_keys (B24).
+	f.Add(lf([]byte(`{"version":"1.0","createSurface":{"surfaceId":"s",` + catalog + `,"metadata":{"extensions":{"mosey_keys":{"Enter":{"event":{"name":"k","context":{"i":{"@call":"@index"},"r":` + required + `}}}}}},"components":[` +
+		`{"id":"root","component":"Button","child":"l","action":{"event":{"name":"go","context":{"s":` + format + `,"n":{"@call":"@index","args":{"offset":1}}}}}},` + text("l") + `]}}`)))
+	// Actions in the functionCall form (stage 3 step 18), and openUrl
+	// where it may not go.
+	f.Add(lf([]byte(create(column("root", "a", "b"), callButton("a", "al", openMade), text("al"),
+		`{"id":"b","component":"Button","child":"bl","action":{"event":{"name":"go","context":{"u":`+openBound+`}}}}`, text("bl")))))
+	f.Add(lf([]byte(`{"version":"1.0","createSurface":{"surfaceId":"s",` + catalog + `,"components":[` + text("root") +
+		`],"metadata":{"extensions":{"mosey_keys":{"Ctrl+O":{"functionCall":` + openBound + `}}}}}}`)))
 	// The kinds that only the tests' Probe has yet (export_test.go).
 	for _, members := range probeSeeds {
 		f.Add(lf([]byte(probeLine(members))))

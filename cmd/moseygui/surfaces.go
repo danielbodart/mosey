@@ -17,13 +17,16 @@ import (
 
 	"github.com/danielbodart/mosey/internal/app"
 	"github.com/danielbodart/mosey/internal/client"
+	"github.com/danielbodart/mosey/internal/gui/checks"
 	"github.com/danielbodart/mosey/internal/gui/consent"
+	"github.com/danielbodart/mosey/internal/gui/fieldedit"
 	"github.com/danielbodart/mosey/internal/gui/filewatch"
 	"github.com/danielbodart/mosey/internal/gui/frame"
 	"github.com/danielbodart/mosey/internal/gui/guienv"
 	"github.com/danielbodart/mosey/internal/gui/hosts"
 	"github.com/danielbodart/mosey/internal/gui/images"
 	uilayout "github.com/danielbodart/mosey/internal/gui/layout"
+	"github.com/danielbodart/mosey/internal/gui/oklch"
 	"github.com/danielbodart/mosey/internal/gui/passphrase"
 	"github.com/danielbodart/mosey/internal/gui/theme"
 	uiview "github.com/danielbodart/mosey/internal/gui/view"
@@ -133,12 +136,23 @@ type uiWidgets struct {
 	// no one (§4.1 of docs/plans/base-catalog-and-themes.md).
 	filters      map[nodeKey]string
 	choiceClicks map[choiceKey]*widget.Clickable
+	// colours is the OKLCH value that the user made last on each
+	// ColorPicker (colour.go), and drafts the text of each ColorPicker's
+	// hex field and each FileChooser's name field while the user types
+	// it (drafts.go). Both are the renderer's own state: they go to no
+	// one.
+	colours map[nodeKey]oklch.OKLCH
+	drafts  fieldedit.Drafts[nodeKey]
 	// choiceScrolls is the scroll of each ChoicePicker's options
 	// (controls.go).
 	choiceScrolls map[nodeKey]*choiceScroll
 	// longScrolls is the scroll of each longText TextField's text
 	// (longtext.go).
 	longScrolls map[nodeKey]*longScroll
+	// carets is each TextField's caret state (caret.go), and fieldClip
+	// the clipboard work that a field's keys left for the frame.
+	carets    map[nodeKey]*fieldCaret
+	fieldClip fieldClip
 	// tabs is the active tab of each Tabs that the user changed, and
 	// tabClicks the widget state of each of its titles (tabs.go). The
 	// active tab is the renderer's own state: it goes to no one (§4.1 of
@@ -169,6 +183,10 @@ type uiWidgets struct {
 	// this frame drew; the others go at the end of the frame.
 	trees    map[*a2ui.Surface]*uiview.Node
 	builtNow map[*a2ui.Surface]bool
+	// calls is each shown surface's cache of what its calls compile, by
+	// seq (internal/gui/checks): a regex pattern compiles once for the
+	// surface, not once for each tree. It goes with the surface.
+	calls map[uint64]*checks.Cache
 	// pictures is each Image's picture as Gio draws it, decoded once
 	// (picture.go). Its own bounds hold it, so it needs no sweep.
 	pictures images.Cache[paint.ImageOp]
@@ -190,6 +208,11 @@ type uiWidgets struct {
 	// so that their List scrolls to it in the next frame.
 	sel      map[uint64]uiview.Selection
 	selMoved map[uint64]bool
+	// typingKey is, by seq, the key of the node that the keys type into
+	// (view.Typing), or 0, as of the selection and the parts that set it
+	// last: a field in a List's row takes the keys only after Enter or
+	// Tab (B35), so its mark and its caret follow this, not sel alone.
+	typingKey map[uint64]uint64
 	// ringNow is the surface that this frame drew the focus ring on, or
 	// 0, and ringLogged the one that the key log showed last, so the
 	// harness takes its screenshot once the ring shows.
@@ -204,18 +227,24 @@ type uiWidgets struct {
 	// widget state of each day and arrow of a DateTimeInput's grid.
 	zone       *time.Location
 	dateClicks map[choiceKey]*widget.Clickable
+	// locale is the user's locale that main read (guienv.Env.Locale):
+	// the surfaces' calls evaluate in it (internal/gui/checks).
+	locale userenv.Locale
 }
 
-func newUIWidgets(zone *time.Location) uiWidgets {
+func newUIWidgets(zone *time.Location, locale userenv.Locale) uiWidgets {
 	return uiWidgets{
 		zone:          zone,
+		locale:        locale,
 		dateClicks:    map[choiceKey]*widget.Clickable{},
 		clicks:        map[nodeKey]*widget.Clickable{},
 		slides:        map[nodeKey]*slideState{},
 		filters:       map[nodeKey]string{},
+		colours:       map[nodeKey]oklch.OKLCH{},
 		choiceClicks:  map[choiceKey]*widget.Clickable{},
 		choiceScrolls: map[nodeKey]*choiceScroll{},
 		longScrolls:   map[nodeKey]*longScroll{},
+		carets:        map[nodeKey]*fieldCaret{},
 		tabs:          map[nodeKey]int{},
 		tabClicks:     map[choiceKey]*widget.Clickable{},
 		modals:        map[nodeKey]uiview.Selection{},
@@ -231,10 +260,12 @@ func newUIWidgets(zone *time.Location) uiWidgets {
 		buttons:       map[nodeKey]string{},
 		trees:         map[*a2ui.Surface]*uiview.Node{},
 		builtNow:      map[*a2ui.Surface]bool{},
+		calls:         map[uint64]*checks.Cache{},
 		drawn:         map[uint64]drawnSurface{},
 		drawnNow:      map[uint64]bool{},
 		sel:           map[uint64]uiview.Selection{},
 		selMoved:      map[uint64]bool{},
+		typingKey:     map[uint64]uint64{},
 	}
 }
 
@@ -279,9 +310,9 @@ type uiDraw struct {
 // proto never gives (ui.md §4.1).
 type nodeKey struct{ seq, key uint64 }
 
-func newUIDraw(zone *time.Location) uiDraw {
+func newUIDraw(zone *time.Location, locale userenv.Locale) uiDraw {
 	return uiDraw{
-		uiWidgets: newUIWidgets(zone),
+		uiWidgets: newUIWidgets(zone, locale),
 		shown:     map[uint64]string{},
 		presses:   make(chan a2ui.ActionEvent, maxPresses),
 	}
@@ -312,13 +343,22 @@ func (d *uiWidgets) tree(s *a2ui.Surface, lay *uilayout.Layout) *uiview.Node {
 	d.builtNow[local] = true
 	root, ok := d.trees[local]
 	if !ok {
-		var full bool
-		root, full = uiview.Build(local, false)
+		cache := d.calls[s.Seq]
+		if cache == nil {
+			cache = checks.NewCache()
+			d.calls[s.Seq] = cache
+		}
+		var full, spent bool
+		root, full, spent = uiview.BuildCached(local, false, cache, d.locale)
 		if !full {
 			uilogf("surface id=%d cut at %d nodes", s.Seq, uiview.MaxNodes)
 		}
+		if spent {
+			uilogf("surface id=%d calls past their bounds: those values are null", s.Seq)
+		}
 		d.trees[local] = root
 	}
+	d.keepColours(s.Seq, root)
 	cur.root, cur.obscured = root, obscured(root)
 	d.drawn[s.Seq] = cur
 	return root
@@ -382,8 +422,11 @@ func (d *uiWidgets) endFrame(gtx layout.Context, placed []placedAt, window strin
 	dropUnused(d.slides, d.used)
 	dropUnused(d.trackWidth, d.used)
 	dropUnused(d.filters, d.used)
+	dropUnused(d.colours, d.used)
+	d.drafts.Keep(func(k nodeKey) bool { return d.used[k] })
 	dropUnused(d.choiceScrolls, d.used)
 	dropUnused(d.longScrolls, d.used)
+	dropUnused(d.carets, d.used)
 	for k := range d.choiceClicks {
 		if !d.used[k.node] {
 			delete(d.choiceClicks, k)
@@ -415,8 +458,10 @@ func (d *uiWidgets) endFrame(gtx layout.Context, placed []placedAt, window strin
 	clear(d.tagged)
 	dropUnused(d.trees, d.builtNow)
 	dropUnused(d.drawn, d.drawnNow)
+	dropUnused(d.calls, d.drawnNow)
 	dropUnused(d.sel, d.drawnNow)
 	dropUnused(d.selMoved, d.drawnNow)
+	dropUnused(d.typingKey, d.drawnNow)
 	clear(d.drawnNow)
 	clear(d.builtNow)
 }

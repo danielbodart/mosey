@@ -49,6 +49,10 @@ type field struct {
 	// what the field shows, and written is the last whole value, or
 	// empty, that it wrote, as for a number field.
 	dated bool
+	// moved marks a text that the user has only moved the caret in, or
+	// selected in (Move): it is the owner's value, and the field writes
+	// nothing until the user edits it.
+	moved bool
 }
 
 // New is the copy of owner's data model, with no edit yet.
@@ -73,7 +77,8 @@ func (c *Copy) Of(s *a2ui.Surface) *a2ui.Surface {
 		})
 		c.owner, c.local = s, nil
 	}
-	if len(c.fields) == 0 {
+	if !slices.ContainsFunc(c.fields, (*field).writes) {
+		// No edit, or only moves of a caret (Move).
 		return s
 	}
 	if c.local == nil {
@@ -98,7 +103,7 @@ func (c *Copy) Of(s *a2ui.Surface) *a2ui.Surface {
 // writes says whether the field writes a value to its path: each field
 // does, but a number field whose user typed no number yet, and a
 // DateTimeInput whose user entered no whole value yet.
-func (f *field) writes() bool { return !f.number && !f.dated || f.written != nil }
+func (f *field) writes() bool { return !f.moved && (!f.number && !f.dated || f.written != nil) }
 
 // current is the value that the field writes to its path, when it
 // writes one.
@@ -135,12 +140,20 @@ func (f *field) wipeWritten() {
 	f.written = nil
 }
 
-// at is the field at path, made when the user first writes there.
-func (c *Copy) at(path a2ui.Pointer) *field {
+// find is the field at path, or nil.
+func (c *Copy) find(path a2ui.Pointer) *field {
 	for _, x := range c.fields {
 		if slices.Equal(x.path, path) {
 			return x
 		}
+	}
+	return nil
+}
+
+// at is the field at path, made when the user first writes there.
+func (c *Copy) at(path a2ui.Pointer) *field {
+	if x := c.find(path); x != nil {
+		return x
 	}
 	fe := &field{path: slices.Clone(path), since: c.owner.Writes.Last()}
 	c.fields = append(c.fields, fe)
@@ -186,7 +199,7 @@ func (c *Copy) EditNumber(path a2ui.Pointer, f func(e *secret.Entry)) {
 			fe.number = true
 		}
 	}
-	if !fe.number && fe.text != nil {
+	if !fe.number && fe.text != nil && !fe.moved {
 		// A field of another variant at the path wrote its text: the
 		// path keeps that until this field writes a number.
 		fe.written = newEntry(fe.text.Long())
@@ -235,7 +248,8 @@ func (c *Copy) EditDate(path a2ui.Pointer, draft []byte, value string, write boo
 			fe.written = w
 		}
 		clear(keep)
-		fe.dated = true
+		// A moved text was the owner's value: it wrote nothing.
+		fe.dated, fe.moved = true, false
 	}
 	if fe.text == nil {
 		fe.text = secret.New()
@@ -268,6 +282,8 @@ func (c *Copy) Text(path a2ui.Pointer) ([]byte, bool) {
 
 func (c *Copy) edit(path a2ui.Pointer, long bool, f func(e *secret.Entry)) {
 	fe := c.at(path)
+	// The first edit after moves: from now on the field writes.
+	fe.moved = false
 	switch {
 	case fe.text == nil:
 		fe.text = newEntry(long)
@@ -278,11 +294,56 @@ func (c *Copy) edit(path a2ui.Pointer, long bool, f func(e *secret.Entry)) {
 	case long && !fe.text.Long():
 		t := secret.NewLong()
 		t.InsertBytes(fe.text.Bytes())
+		t.Select(fe.text.Anchor(), fe.text.Caret())
 		fe.text.Wipe()
 		fe.text = t
 	}
 	f(fe.text)
 	c.local = nil
+}
+
+// Move runs f with the text of the TextField at path for a move of its
+// caret or a change of its selection (B34 of
+// docs/plans/base-catalog-and-themes.md), which change no text: f moves
+// the caret only. long and number are the field's variant, as Edit,
+// EditLong and EditNumber take it. Before the user's first edit there,
+// the text is the owner's value at path, as the field shows it: a
+// string, or for a number field also a number in its JSON form. A move
+// writes nothing to the data model: the path keeps the owner's value,
+// an action's edits do not have it, and the owner's write there drops
+// the text and its caret, as it drops an edit. A path that holds
+// another control's typed value or a DateTimeInput's draft takes no
+// move.
+func (c *Copy) Move(path a2ui.Pointer, long, number bool, f func(e *secret.Entry)) {
+	fe := c.find(path)
+	if fe == nil {
+		fe = c.at(path)
+		fe.text, fe.moved = newEntry(long), true
+		v, had := a2ui.Lookup(c.owner.Data, path)
+		switch {
+		case had && v.Kind == a2ui.String:
+			fe.text.Insert(v.S)
+		case had && number && v.Kind == a2ui.Number:
+			fe.text.InsertBytes(a2ui.AppendValueJSON(nil, v))
+		}
+		// A number field writes nothing until the user types a number
+		// (EditNumber).
+		fe.number = number
+	}
+	if fe.text == nil || fe.dated {
+		return
+	}
+	f(fe.text)
+}
+
+// Caret is the anchor and the caret, as byte offsets into Text, of the
+// field at path, and whether it has them: the user moved or edited
+// there.
+func (c *Copy) Caret(path a2ui.Pointer) (anchor, caret int, ok bool) {
+	if fe := c.find(path); fe != nil && fe.text != nil && !fe.dated {
+		return fe.text.Anchor(), fe.text.Caret(), true
+	}
+	return 0, 0, false
 }
 
 // newEntry is an empty text of a longText field, or of a field of one
@@ -295,7 +356,7 @@ func newEntry(long bool) *secret.Entry {
 }
 
 // ErrValue is a typed value that its control cannot make: SetNumber,
-// SetChoices and SetColour refuse it, and the copy does not change.
+// SetChoices, SetColour and SetPaths refuse it, and the copy does not change.
 var ErrValue = errors.New("fieldedit: a value that the control cannot make")
 
 // set writes the typed value v at path, in place of what the user wrote
@@ -303,7 +364,7 @@ var ErrValue = errors.New("fieldedit: a value that the control cannot make")
 func (c *Copy) set(path a2ui.Pointer, v a2ui.Value) {
 	fe := c.at(path)
 	fe.wipe()
-	fe.text, fe.value = nil, v
+	fe.text, fe.value, fe.moved = nil, v, false
 	c.local = nil
 }
 
@@ -363,6 +424,27 @@ func (c *Copy) SetColour(path a2ui.Pointer, colour string) error {
 		}
 	}
 	c.set(path, a2ui.StringValue(string(b)))
+	return nil
+}
+
+// SetPaths writes a FileChooser's chosen paths at path, as a list of
+// strings in the order of paths. Each one must be a path that a
+// FileChooser takes (a2ui.IsFilePath), none may come twice, and there
+// are at most a2ui.MaxOptions: the renderer writes only values that its
+// control can make (docs/plans/base-catalog-and-themes.md §3.3). The
+// paths are the owner's text: nothing here reads a file.
+func (c *Copy) SetPaths(path a2ui.Pointer, paths []string) error {
+	if len(paths) > a2ui.MaxOptions {
+		return fmt.Errorf("%w: %d paths, over %d", ErrValue, len(paths), a2ui.MaxOptions)
+	}
+	vs := make([]a2ui.Value, 0, len(paths))
+	for i, x := range paths {
+		if !a2ui.IsFilePath(x) || slices.Contains(paths[:i], x) {
+			return fmt.Errorf("%w: the path %.64q is no path, or comes twice", ErrValue, x)
+		}
+		vs = append(vs, a2ui.StringValue(x))
+	}
+	c.set(path, a2ui.ArrayOf(vs...))
 	return nil
 }
 

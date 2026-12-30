@@ -90,6 +90,10 @@ func (w *window) routeKey(e key.Event) bool {
 			w.pasting.readClipboard, w.pasting.toField = true, true
 		}
 		return true
+	case d == uilayout.ToLocal && a.Name == uilayout.ActCopy && w.uiDraw.localCopy(focused):
+		// A copy takes the selection of the TextField that the keys
+		// type into, not the terminal's (B34): clipboardWork writes it.
+		return true
 	case d != uilayout.ToLocal && d != uilayout.ToWidget && w.fieldKey(&w.uiDraw.uiWidgets, focused, k):
 		// The field's own keys come before the surface's mosey_keys
 		// (ui.md §12).
@@ -119,7 +123,19 @@ func (w *window) routeKey(e key.Event) bool {
 // local surface, such as the copy question, acts on it here. The key
 // itself is not logged.
 func (w *window) keyAction(d *uiWidgets, s *a2ui.Surface, a a2ui.Action) {
-	w.act(d, s.Seq, uiview.KeyAction(s, a), uiview.KeySource, "key")
+	if a.Call != nil {
+		// A call, such as openUrl: as a Button's press (runCall).
+		open, err := uiview.KeyCall(s, a, d.locale)
+		w.runCall(d, s.Seq, open, err, uiview.KeySource, "key")
+		return
+	}
+	ev, err := uiview.KeyAction(s, a, d.locale)
+	if err != nil {
+		// A call of the context failed (B24): as a Button's press.
+		uilogf("surface key id=%d source=%s action=%s not sent: %v", s.Seq, uiview.KeySource, a.Name, err)
+		return
+	}
+	w.act(d, s.Seq, ev, uiview.KeySource, "key")
 }
 
 // localAction does the local action name (ui.md §12), from a key of the

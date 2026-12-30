@@ -8,8 +8,10 @@ import (
 	"testing"
 
 	"github.com/danielbodart/mosey/internal/gui/markdown"
+	"github.com/danielbodart/mosey/internal/gui/oklch"
 	"github.com/danielbodart/mosey/internal/ui/a2ui"
 	"github.com/danielbodart/mosey/internal/ui/datetime"
+	"github.com/danielbodart/mosey/internal/userenv"
 )
 
 // FuzzBuild holds Build to its invariants on any surface that the checks
@@ -21,8 +23,10 @@ import (
 // tree is whole only when it stopped nowhere, gives each node a key of
 // its own, keeps every weight in its bounds, shows no Terminal or
 // Surfaces in a remote surface, gives each action the surface's seq and
-// an object as its context, does the same each time, and never changes
-// the surface. KeyAction does the same for each mosey_keys binding.
+// an object as its context, or in the functionCall form no event and no
+// URL from a call that fails, does the same each time, and never changes
+// the surface. KeyAction and KeyCall do the same for each mosey_keys
+// binding.
 // Parts and Select hold to checkStops.
 func FuzzBuild(f *testing.F) {
 	f.Add([]byte(createLine(hostsList, `{"hosts":[{"name":"localhost"},{"name":"dan-mac"}]}`)))
@@ -43,6 +47,24 @@ func FuzzBuild(f *testing.F) {
 		`{"id":"t","component":"Text","text":"go"},{"id":"l","component":"List","children":{"componentId":"b","path":"/r"},"direction":"horizontal"},`+
 		`{"id":"b","component":"Button","child":"x","action":{"event":{"name":"pick","context":{"v":{"@path":"v"}}}}},{"id":"x","component":"Text","text":{"@path":"v"}}`,
 		`{"r":[{"v":1},{"v":2}]}`)))
+	// Checks on a TextField and a Button, and calls in a context and in
+	// a template row (step 16: B9, B24, B27).
+	f.Add([]byte(createLine(`{"id":"root","component":"List","children":{"componentId":"b","path":"/r"}},`+
+		`{"id":"b","component":"Button","child":"f","action":{"event":{"name":"pick","context":{"s":{"@call":"formatString","args":{"value":"${v} ${@index(offset: 1)}"}},"i":{"@call":"@index"}}}},`+
+		`"@checks":[{"condition":{"@call":"regex","args":{"value":{"@path":"v"},"pattern":"^[a-z]+$"}},"message":"no"}]},`+
+		`{"id":"f","component":"TextField","label":"V","value":{"@path":"v"},"@checks":[{"condition":{"@call":"required","args":{"value":{"@path":"v"}}}}]}`,
+		`{"r":[{"v":"a"},{"v":""},{"v":"B"}]}`)))
+	// Buttons and a key whose actions call openUrl, with a literal url,
+	// a bound one in a row, one that a call makes and one that is no
+	// string, and a call that gives a value (stage 3 step 18).
+	f.Add([]byte(strings.Replace(createLine(`{"id":"root","component":"Column","children":["a","l","c","d"]},`+
+		`{"id":"a","component":"Button","child":"at","action":{"functionCall":{"@call":"openUrl","args":{"url":"https://example.com/"}}}},{"id":"at","component":"Text","text":"a"},`+
+		`{"id":"l","component":"List","children":{"componentId":"r","path":"/rows"}},`+
+		`{"id":"r","component":"Button","child":"rt","action":{"functionCall":{"@call":"openUrl","args":{"url":{"@path":"u"}}}}},{"id":"rt","component":"Text","text":{"@path":"u"}},`+
+		`{"id":"c","component":"Button","child":"ct","action":{"functionCall":{"@call":"openUrl","args":{"url":{"@call":"formatString","args":{"value":"https://e.example/${/rows/0/u}"}}}}}},{"id":"ct","component":"Text","text":"c"},`+
+		`{"id":"d","component":"Button","child":"dt","action":{"functionCall":{"@call":"required","args":{"value":{"@path":"/n"}}}}},{"id":"dt","component":"Text","text":"d"}`,
+		`{"rows":[{"u":"https://r.example/"},{"u":7}],"n":1}`), `"components"`,
+		`"metadata":{"extensions":{"mosey_keys":{"Ctrl+O":{"functionCall":{"@call":"openUrl","args":{"url":{"@path":"/rows/1/u"}}}}}}},"components"`, 1)))
 	// Each align on a Row, a Column and a List (stage 3 step 3).
 	f.Add([]byte(createLine(`{"id":"root","component":"Column","children":["r","l"],"align":"center"},{"id":"r","component":"Row","children":["a"],"align":"end"},`+
 		`{"id":"a","component":"Text","text":"a"},{"id":"l","component":"List","children":["b"],"align":"start"},{"id":"b","component":"Text","text":"b"}`, "")))
@@ -120,6 +142,36 @@ func FuzzBuild(f *testing.F) {
 		`{"id":"c","component":"ProgressBar","value":-1e308},{"id":"d","component":"ProgressBar","value":{"@path":"/none"}},`+
 		`{"id":"l","component":"List","children":{"componentId":"r","path":"/rows"}},{"id":"r","component":"ProgressBar","value":{"@path":"done"}}`,
 		`{"p":0.5,"s":"half","rows":[{"done":2},{"done":0.1},{}]}`)))
+	// ColorPickers: bound to a colour, to a value that is none and to a
+	// number, a literal in upper case, and in a List's rows (stage 3
+	// step 14).
+	f.Add([]byte(createLine(`{"id":"root","component":"Column","children":["a","b","c","d","l"]},`+
+		`{"id":"a","component":"ColorPicker","label":"Accent","value":{"@path":"/c"}},`+
+		`{"id":"b","component":"ColorPicker","value":{"@path":"/x"}},{"id":"c","component":"ColorPicker","value":{"@path":"/n"}},`+
+		`{"id":"d","component":"ColorPicker","value":"#ABCDEF","label":{"@path":"/c"}},`+
+		`{"id":"l","component":"List","children":{"componentId":"r","path":"/rows"}},{"id":"r","component":"ColorPicker","value":{"@path":"c"}}`,
+		`{"c":"#5fe3b8","x":"red","n":3,"rows":[{"c":"#000000"},{"c":"#FFFFFF"},{}]}`)))
+	// Fields in a List's rows (B35): a TextField in each row of a
+	// template, a Column of two fields in one row, a DateTimeInput row,
+	// a longText row, a ColorPicker row, and a List of fields in a
+	// Modal, where Escape in a field must not close the Modal.
+	f.Add([]byte(createLine(`{"id":"root","component":"Column","children":["l","k","m"]},`+
+		`{"id":"l","component":"List","children":{"componentId":"r","path":"/rows"}},{"id":"r","component":"TextField","label":{"@path":"n"},"value":{"@path":"v"}},`+
+		`{"id":"k","component":"List","children":["two","d","lt","cp","b"]},{"id":"two","component":"Column","children":["f1","f2"]},`+
+		`{"id":"f1","component":"TextField","label":"First","value":{"@path":"/a"}},{"id":"f2","component":"TextField","label":"Second","value":{"@path":"/b"}},`+
+		`{"id":"d","component":"DateTimeInput","value":{"@path":"/d"},"enableTime":true},{"id":"lt","component":"TextField","value":{"@path":"/t"},"variant":"longText"},`+
+		`{"id":"cp","component":"ColorPicker","value":{"@path":"/c"}},{"id":"b","component":"Button","child":"bt","action":{"event":{"name":"go","context":{"a":{"@path":"/a"}}}}},{"id":"bt","component":"Text","text":"Go"},`+
+		`{"id":"m","component":"Modal","trigger":"mt","content":"ml"},{"id":"mt","component":"Text","text":"Edit"},{"id":"ml","component":"List","children":["mf"]},{"id":"mf","component":"TextField","value":{"@path":"/m"}}`,
+		`{"rows":[{"n":"a","v":"1"},{"n":"b","v":"2"},{"n":"c"}],"a":"x","b":"y","d":"2026-12-29T10:00:00","t":"one\ntwo","c":"#123456","m":"z"}`)))
+	// FileChoosers: bound and multiple, save with a bound directory, a
+	// directory one, and one in a List's row (stage 3 step 15).
+	f.Add([]byte(createLine(`{"id":"root","component":"Column","children":["a","b","c","l"]},`+
+		`{"id":"a","component":"FileChooser","directory":"/home/","entries":[{"label":"..","value":"/"},{"label":"a","value":"/home/a"},{"label":{"@path":"/n"},"value":"/home/b/"}],`+
+		`"action":{"event":{"name":"open","context":{"f":{"@path":"/f"}}}},"value":{"@path":"/f"},"multiple":true},`+
+		`{"id":"b","component":"FileChooser","directory":{"@path":"/d"},"entries":[{"label":"x","value":"/srv/x"}],"action":{"event":{"name":"s"}},"value":{"@path":"/g"},"mode":"save"},`+
+		`{"id":"c","component":"FileChooser","directory":"/","entries":[{"label":"etc","value":"/etc/"},{"label":"f","value":"/f"}],"action":{"event":{"name":"d"}},"mode":"directory","value":["/etc/"]},`+
+		`{"id":"l","component":"List","children":["e"]},{"id":"e","component":"FileChooser","directory":"/","entries":[],"action":{"event":{"name":"e"}}}`,
+		`{"f":["/home/a","",7,"/home/a"],"n":"bee","d":"/srv","g":["/srv/x"]}`)))
 	f.Fuzz(func(t *testing.T, in []byte) {
 		for _, scope := range []a2ui.Scope{a2ui.Remote, a2ui.Local} {
 			s := surfaceFrom(in, scope)
@@ -165,10 +217,10 @@ func FuzzBuild(f *testing.F) {
 				if x.Type == "ProgressBar" && (!(x.Number >= 0 && x.Number <= 1) || x.Variant != "determinate" && x.Variant != "indeterminate") {
 					t.Fatalf("a ProgressBar of %v, %q", x.Number, x.Variant)
 				}
-				if x.Path != nil && (len(x.Path) == 0 || !inputKinds[x.Type]) || x.Checked && x.Type != "CheckBox" {
+				if x.Path != nil && (len(x.Path) == 0 || !inputKinds[x.Type] && x.File == NoFile) || x.Checked && x.Type != "CheckBox" && x.File != FileEntry {
 					t.Fatalf("a %s with the path %v, checked %v", x.Type, x.Path, x.Checked)
 				}
-				if len(x.Options) > 0 && x.Type != "ChoicePicker" || len(x.Options) > a2ui.MaxOptions {
+				if len(x.Options) > 0 && x.Type != "ChoicePicker" && x.Type != "FileChooser" || len(x.Options) > a2ui.MaxOptions {
 					t.Fatalf("a %s with %d options", x.Type, len(x.Options))
 				}
 				if x.Type == "ChoicePicker" {
@@ -176,6 +228,16 @@ func FuzzBuild(f *testing.F) {
 				}
 				if x.Type == "DateTimeInput" {
 					checkDate(t, x)
+				}
+				if x.Type == "FileChooser" {
+					checkFiles(t, x, s.Seq)
+				} else if x.File != NoFile && x.Picker == 0 {
+					t.Fatalf("a %s is part %d of no chooser", x.Type, x.File)
+				}
+				if x.Type == "ColorPicker" {
+					checkColour(t, x)
+				} else if x.Part != NoPart && x.Picker == 0 {
+					t.Fatalf("a %s is part %d of no picker", x.Type, x.Part)
 				}
 				if x.Type == "Modal" && len(x.Children) > 2 {
 					t.Fatalf("a Modal with %d children", len(x.Children))
@@ -189,7 +251,14 @@ func FuzzBuild(f *testing.F) {
 				if x.Type == "Text" && x.Text != markdown.Plain(x.Runs) {
 					t.Fatalf("a Text's plain text %q is not its runs' %q", x.Text, x.Runs)
 				}
-				if x.Type == "Button" && (x.Action.Seq != s.Seq || x.Action.Context.Kind != a2ui.Object) {
+				// A Button in the functionCall form sends no event, and
+				// a call that fails opens nothing (step 18).
+				switch {
+				case x.Type == "Button" && x.Local:
+					if x.Action.Name != "" || x.Action.Context.Kind != a2ui.Null || x.ActionErr != nil && x.OpenURL != "" {
+						t.Fatalf("a local press %+v opens %q (%v)", x.Action, x.OpenURL, x.ActionErr)
+					}
+				case x.Type == "Button" && (x.Action.Seq != s.Seq || x.Action.Context.Kind != a2ui.Object || x.OpenURL != ""):
 					t.Fatalf("action %+v", x.Action)
 				}
 				for _, c := range x.Children {
@@ -207,8 +276,19 @@ func FuzzBuild(f *testing.F) {
 			checkStops(t, root, lastTab{})
 			checkStops(t, root, closedModals{})
 			for _, k := range s.Keys {
-				a := KeyAction(s, k.Action)
-				if a.Seq != s.Seq || a.Name != k.Action.Name || a.Source != KeySource || a.Context.Kind != a2ui.Object {
+				if k.Action.Call != nil {
+					// A key in the functionCall form gives no event, and
+					// a call that fails opens nothing (step 18).
+					open, err := KeyCall(s, k.Action, userenv.Locale{})
+					if a, aerr := KeyAction(s, k.Action, userenv.Locale{}); aerr == nil || a.Context.Kind == a2ui.Object || err != nil && open != "" {
+						t.Fatalf("the key %s gives %+v and opens %q (%v)", k.Key, a, open, err)
+					}
+					continue
+				}
+				// A key whose context call fails gives no context: the
+				// press sends nothing (B24).
+				a, err := KeyAction(s, k.Action, userenv.Locale{})
+				if a.Seq != s.Seq || a.Name != k.Action.Name || a.Source != KeySource || (err == nil) != (a.Context.Kind == a2ui.Object) {
 					t.Fatalf("the key %s gives %+v", k.Key, a)
 				}
 			}
@@ -217,6 +297,134 @@ func FuzzBuild(f *testing.F) {
 			}
 		}
 	})
+}
+
+// checkFiles holds the FileChooser x of the surface seq to its
+// invariants: its parts are the directory's Text, the List, the name
+// field in mode save and the confirm Button, in order, fewer only when
+// MaxNodes cut them; each row is a directory's, whose press is navigate
+// with its path, or a file's, with no event, and only in a mode that
+// shows files; every path that a press writes is one that
+// fieldedit.SetPaths takes; and every name that the name field can hold
+// writes a path or nothing.
+func checkFiles(t *testing.T, x *Node, seq uint64) {
+	t.Helper()
+	if !slices.Contains([]string{"open", "save", "directory"}, x.Variant) || x.Multiple && x.Variant != "open" {
+		t.Fatalf("a FileChooser of mode %q, multiple %v", x.Variant, x.Multiple)
+	}
+	want := []FilePart{FileDirectory, FileList, FileConfirm}
+	if x.Variant == "save" {
+		want = []FilePart{FileDirectory, FileList, FileName, FileConfirm}
+	}
+	if len(x.Children) > len(want) {
+		t.Fatalf("a FileChooser with %d parts", len(x.Children))
+	}
+	var chosen []string
+	for _, o := range x.Options {
+		if !a2ui.IsFilePath(o.Value) || x.Variant == "directory" && !IsDirEntry(o.Value) {
+			t.Fatalf("an entry %q in mode %s", o.Value, x.Variant)
+		}
+		if o.Chosen {
+			chosen = append(chosen, o.Value)
+		}
+	}
+	for i, k := range x.Children {
+		if k.File != want[i] || k.Picker != x.Key || k.ID != x.ID {
+			t.Fatalf("part %d is %+v", i, k)
+		}
+	}
+	if len(x.Children) < 2 {
+		return
+	}
+	rows := x.Children[1].Children
+	if len(rows) > len(x.Options) || len(x.Children) > 2 && len(rows) != len(x.Options) {
+		t.Fatalf("%d rows of %d entries", len(rows), len(x.Options))
+	}
+	for i, r := range rows {
+		o := x.Options[i]
+		if r.Value != o.Value || !slices.Equal(r.Path, x.Path) || r.Checked != (o.Chosen && r.File == FileEntry) {
+			t.Fatalf("row %d is %+v for %+v", i, r, o)
+		}
+		switch r.File {
+		case FileDir:
+			if !IsDirEntry(o.Value) || r.Action.Name != NavigateEvent || r.Action.Seq != seq || r.Action.Source != x.ID ||
+				!r.Action.Context.Equal(a2ui.ObjectOf(a2ui.M(NavigatePath, a2ui.StringValue(o.Value)))) {
+				t.Fatalf("a directory's row %+v", r)
+			}
+		case FileEntry:
+			if IsDirEntry(o.Value) || r.Action.Name != "" {
+				t.Fatalf("a file's row %+v", r)
+			}
+		default:
+			t.Fatalf("row %d is part %d", i, r.File)
+		}
+		for _, now := range [][]string{nil, chosen, {"/x/name"}, {o.Value}} {
+			if got, ok := FileChoose(x, now, r); ok && !pathsTaken(got) {
+				t.Fatalf("a press on %q from %q writes %q", o.Value, now, got)
+			}
+		}
+	}
+	for _, name := range []string{"", "a", "..", NameOf(x.Directory), strings.Repeat("n", a2ui.MaxFileName)} {
+		if got, ok := SaveValue(x.Directory, name); ok && (!pathsTaken(got) || name != "" && len(got) != 1) {
+			t.Fatalf("the name %q in %q writes %q", name, x.Directory, got)
+		}
+	}
+}
+
+// pathsTaken says whether fieldedit.SetPaths takes ps: each a path, none
+// twice, at most a2ui.MaxOptions.
+func pathsTaken(ps []string) bool {
+	if ps == nil || len(ps) > a2ui.MaxOptions {
+		return false
+	}
+	for i, p := range ps {
+		if !a2ui.IsFilePath(p) || slices.Contains(ps[:i], p) {
+			return false
+		}
+	}
+	return true
+}
+
+// checkColour holds the ColorPicker x to its invariants: its parts are
+// L, C, h and the hex field, in order, fewer only when MaxNodes cut
+// them, each with the picker's id, path and colour; the hex field shows
+// the value as it is; and a move of each slider to any place gives a
+// colour in the gamut that writes as "#rrggbb" in lower case and that
+// Keep then shows.
+func checkColour(t *testing.T, x *Node) {
+	t.Helper()
+	o, ok := ColourOf(x)
+	if x.Colour != o || !ok && o != (oklch.OKLCH{}) {
+		t.Fatalf("the picker of %q shows %+v", x.Value, x.Colour)
+	}
+	if len(x.Children) > 4 {
+		t.Fatalf("a ColorPicker with %d parts", len(x.Children))
+	}
+	for i, k := range x.Children {
+		want := []string{"Slider", "Slider", "Slider", "TextField"}[i]
+		if k.Type != want || k.Part != ColourPart(i+1) || k.Picker != x.Key || k.ID != x.ID || !slices.Equal(k.Path, x.Path) || k.Colour != o || len(k.Children) > 0 {
+			t.Fatalf("part %d is %+v", i, k)
+		}
+		if k.Type == "TextField" && k.Value != x.Value {
+			t.Fatalf("the hex field shows %q of %q", k.Value, x.Value)
+		}
+		if k.Type != "Slider" {
+			continue
+		}
+		for _, f := range []float64{0, 0.37, 1} {
+			m := SetChannel(o, k.Part, SliderAt(k, f))
+			hex := ColourHex(m)
+			if !a2ui.IsColour(hex) || hex != strings.ToLower(hex) {
+				t.Fatalf("a move writes %q", hex)
+			}
+			y := *x
+			y.Value = hex
+			y.Children = nil
+			if !Keep(&y, m) {
+				t.Fatalf("%+v does not draw as %s", m, hex)
+			}
+		}
+	}
 }
 
 // checkDate holds the DateTimeInput x to its invariants: it has a part;
@@ -284,7 +492,8 @@ var stopKeys = []string{"Tab", "Shift+Tab", "Enter", "Space", "ArrowUp", "ArrowD
 	"Home", "End", "PageUp", "PageDown", "Escape", "a", ""}
 
 // inputKinds are the kinds of node that write to a path.
-var inputKinds = map[string]bool{"TextField": true, "CheckBox": true, "Slider": true, "ChoicePicker": true, "DateTimeInput": true}
+var inputKinds = map[string]bool{"TextField": true, "CheckBox": true, "Slider": true, "ChoicePicker": true, "DateTimeInput": true, "ColorPicker": true,
+	"FileChooser": true}
 
 // stopKinds are the kinds of node that a stop is on (ui.md §12).
 var stopKinds = map[string]bool{"Button": true, "TextField": true, "CheckBox": true, "Slider": true, "ChoicePicker": true, "DateTimeInput": true, "Tabs": true, "Modal": true}
@@ -354,7 +563,7 @@ func checkStops(t *testing.T, root *Node, ui UIState) {
 			t.Fatalf("part %+v", p)
 		}
 		for _, r := range p.Rows {
-			if r.Node == nil || !stopKinds[r.Node.Type] || p.List != nil && r.Node.Type == "TextField" || !inTree[r.Node] || !shown[r.Node] || inParts[r.Node] {
+			if r.Node == nil || !stopKinds[r.Node.Type] || !inTree[r.Node] || !shown[r.Node] || inParts[r.Node] {
 				t.Fatalf("row %+v", r)
 			}
 			if m != nil && r.Node != m && !inModal[r.Node] {
@@ -386,7 +595,71 @@ func checkStops(t *testing.T, root *Node, ui UIState) {
 	}
 	sels := []Selection{{}, Initial(parts), {Key: 1, Set: true}}
 	for _, p := range parts {
-		sels = append(sels, Selection{Key: p.Rows[len(p.Rows)-1].Node.Key, Set: true})
+		last := p.Rows[len(p.Rows)-1].Node
+		sels = append(sels, Selection{Key: last.Key, Set: true}, Into(last, 0), Selection{Key: last.Key, Set: true, Edit: Left})
+		for _, r := range p.Rows {
+			if IsField(r.Node) {
+				sels = append(sels, Into(r.Node, 0))
+			}
+		}
+	}
+	// rowField says whether the selection sel is on a field that is a
+	// row of a List: the only place where its Edit is not OnRow (B35).
+	rowField := func(sel Selection) (Part, Row, bool) {
+		pi, ri, ok := Find(parts, sel)
+		if !ok || parts[pi].List == nil || !IsField(parts[pi].Rows[ri].Node) {
+			return Part{}, Row{}, false
+		}
+		return parts[pi], parts[pi].Rows[ri], true
+	}
+	for _, sel := range sels {
+		if n := Typing(parts, sel); n != nil && !inParts[n] {
+			t.Fatalf("the keys type into %q, which is not in parts", n.ID)
+		}
+		if _, _, ok := rowField(sel); !ok && Settle(parts, sel).Edit != OnRow {
+			t.Fatalf("%+v settles in a field that is no row of a List", sel)
+		}
+		if len(parts) > 1 {
+			// Tab never goes round one part for ever: from any
+			// selection, three presses at most leave its part (B35:
+			// into the field, back out to the row, out of the List).
+			from, _, found := Find(parts, sel)
+			cur, left := sel, !found
+			for range 3 {
+				cur = Select(parts, cur, "Tab", 1).Sel
+				if pi, _, _ := Find(parts, cur); pi != from {
+					left = true
+					break
+				}
+			}
+			if !left {
+				t.Fatalf("three Tabs from %+v stay in part %d", sel, from)
+			}
+		}
+		_, inRow, inField := rowField(sel)
+		inField = inField && sel.Edit == InField
+		if inField {
+			// In a field that is a row of a List, Escape comes back out
+			// to the row and closes no Modal.
+			if st := Select(parts, sel, "Escape", 1); !st.Taken || st.Close != nil || st.Sel.Key != sel.Key || st.Sel.Edit != OnRow {
+				t.Fatalf("Escape in the field %q gives %+v", inRow.Node.ID, st)
+			}
+		}
+		for _, k := range stopKeys {
+			if !inField {
+				break
+			}
+			// Every key is the field's: only Tab and Shift+Tab move the
+			// selection, and only to a field of the same child.
+			st := Select(parts, sel, k, 1)
+			if st.Sel.Key == sel.Key {
+				continue
+			}
+			_, to, ok := rowField(st.Sel)
+			if k != "Tab" && k != "Shift+Tab" || !ok || to.Child != inRow.Child || st.Sel.Edit != InField {
+				t.Fatalf("%q in the field %q moves the selection to %+v", k, inRow.Node.ID, st.Sel)
+			}
+		}
 	}
 	for _, sel := range sels {
 		for _, page := range []int{-1, 0, 1, 3, 1 << 30} {
@@ -417,7 +690,7 @@ func checkStops(t *testing.T, root *Node, ui UIState) {
 				if st.Open != nil && !opens[st.Open] || st.Close != nil && st.Close != m {
 					t.Fatalf("%q opens %v and closes %v, with %v open", k, st.Open, st.Close, m)
 				}
-				if k == "Escape" && m != nil && st.Close != m {
+				if _, _, ok := rowField(cur); k == "Escape" && m != nil && st.Close != m && !(ok && cur.Edit == InField) {
 					t.Fatalf("Escape does not close the open Modal %q", m.ID)
 				}
 				if st.Tab != nil && (!inParts[st.Tab] || st.Tab.Type != "Tabs" || st.TabTo < 0 || st.TabTo >= len(st.Tab.Children) || st.Sel.Key != st.Tab.Key) {
@@ -426,8 +699,11 @@ func checkStops(t *testing.T, root *Node, ui UIState) {
 				if st.Taken && st.Sel.Set && !keys[st.Sel.Key] {
 					t.Fatalf("%q selects %x, which is not in parts", k, st.Sel.Key)
 				}
-				if !st.Taken && st.Sel != cur {
+				if !st.Taken && st.Sel != Settle(parts, cur) {
 					t.Fatalf("%q is not taken but moves the selection", k)
+				}
+				if _, _, ok := rowField(st.Sel); !ok && st.Sel.Edit != OnRow {
+					t.Fatalf("%q leaves the Edit %v on a stop that is no field in a List", k, st.Sel.Edit)
 				}
 				cur = st.Sel
 			}

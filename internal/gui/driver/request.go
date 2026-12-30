@@ -36,6 +36,9 @@ const (
 	MaxCoord = 100000
 	// MaxSteps bounds a scroll's steps, either way.
 	MaxSteps = 100
+	// MaxClicks bounds a click's count: a triple click is the most
+	// that a text field reads (B34).
+	MaxClicks = 3
 	// MaxWait is the longest wait, and DefaultWait the wait when the
 	// request gives none.
 	MaxWait     = 10 * time.Minute
@@ -60,6 +63,7 @@ const (
 	OpPress      Op = "press"
 	OpClick      Op = "click"
 	OpScroll     Op = "scroll"
+	OpDrag       Op = "drag"
 	OpButtons    Op = "buttons"
 	OpScreenshot Op = "screenshot"
 )
@@ -87,8 +91,9 @@ var fields = map[Op][]string{
 	OpType:       {"window", "text"},
 	OpKey:        {"window", "key"},
 	OpPress:      {"window", "surface", "id", "node"},
-	OpClick:      {"window", "x", "y", "button"},
+	OpClick:      {"window", "x", "y", "button", "clicks"},
 	OpScroll:     {"window", "x", "y", "steps"},
+	OpDrag:       {"window", "x", "y", "to_x", "to_y"},
 	OpButtons:    {"layout"},
 	OpScreenshot: {"window"},
 }
@@ -114,9 +119,14 @@ type Request struct {
 	Text string
 	// Key is a key in the key grammar of ui.md §12.
 	Key string
-	// X and Y are a click's or a scroll's position in the window's
-	// pixels, from its top left.
-	X, Y float64
+	// X and Y are a click's, a scroll's or a drag's position in the
+	// window's pixels, from its top left; ToX and ToY are where a drag
+	// ends.
+	X, Y     float64
+	ToX, ToY float64
+	// Clicks is a click's count in a quick run: 1, or 2 for a double
+	// click, 3 for a triple click.
+	Clicks int
 	// Button is a click's button: Left, Middle or Right.
 	Button string
 	// Steps is a scroll's steps: wheel notches, positive down.
@@ -170,7 +180,7 @@ func Parse(line []byte) (Request, error) {
 			return Request{}, refuse("%s takes no %q", op, name)
 		}
 	}
-	r := Request{Op: Op(op), Timeout: DefaultWait, Button: Left}
+	r := Request{Op: Op(op), Timeout: DefaultWait, Button: Left, Clicks: 1}
 	m := reader{members: members}
 	r.Window = m.window()
 	r.Surface, r.HasSurface = m.uint("surface")
@@ -179,6 +189,13 @@ func Parse(line []byte) (Request, error) {
 	r.Text = m.text()
 	r.Key = m.key()
 	r.X, r.Y = m.coord("x"), m.coord("y")
+	r.ToX, r.ToY = m.coord("to_x"), m.coord("to_y")
+	if n, ok := m.uint("clicks"); ok {
+		if n < 1 || n > MaxClicks {
+			m.fail(`"clicks" is %d, not 1 to %d`, n, MaxClicks)
+		}
+		r.Clicks = int(n)
+	}
 	if b, ok := m.str("button"); ok {
 		r.Button = b
 		if b != Left && b != Middle && b != Right {
@@ -225,6 +242,10 @@ func need(r Request, members map[string]any) error {
 	case OpClick:
 		if !has("x") || !has("y") {
 			return refuse(`click needs "x" and "y"`)
+		}
+	case OpDrag:
+		if !has("x") || !has("y") || !has("to_x") || !has("to_y") {
+			return refuse(`drag needs "x", "y", "to_x" and "to_y"`)
 		}
 	case OpScroll:
 		if !has("x") || !has("y") || r.Steps == 0 {
