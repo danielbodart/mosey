@@ -16,9 +16,9 @@ const TypeAction = "action"
 // sendDataModel true (ui.md §5.4). A2UI v1.0 puts the data model in the
 // metadata of the A2A message that carries the action, but the socket has
 // no such envelope, and action.metadata permits only extensions [A2UI
-// agent_to_renderer.json, renderer_to_agent.json]. The name has the id
-// grammar that A2UI asks of an extension key, and mosey owns the mosey_
-// prefix (ui.md §5.2).
+// agent_to_renderer.json, renderer_to_agent.json]. The name is an
+// identifier, as A2UI asks of an extension key, and mosey owns the
+// mosey_ prefix (ui.md §5.2).
 const ExtDataModel = "mosey_dataModel"
 
 // timestampLayout is RFC 3339 with milliseconds (ui.md §5.4) [RFC 3339].
@@ -30,6 +30,8 @@ const timestampLayout = "2006-01-02T15:04:05.000Z07:00"
 // renderer_to_agent.json:
 //
 //	{"version":"1.0","action":{"name":N,"surfaceId":S,"sourceComponentId":C,"timestamp":T,"context":{…}}}
+//
+// An event with a userMessage has it after sourceComponentId (B36).
 //
 // surfaceID is the owner's own id for the surface, which proto found by
 // the event's seq (ui.md §6). at is when proto read the event, written in
@@ -62,6 +64,10 @@ func AppendActionLine(b []byte, surfaceID string, a ActionEvent, at time.Time, d
 	b = appendString(b, surfaceID)
 	b = append(b, `,"sourceComponentId":`...)
 	b = appendString(b, a.Source)
+	if a.HasUserMessage {
+		b = append(b, `,"userMessage":`...)
+		b = appendString(b, a.UserMessage)
+	}
 	b = append(b, `,"timestamp":"`...)
 	b = at.UTC().AppendFormat(b, timestampLayout)
 	b = append(b, `","context":`...)

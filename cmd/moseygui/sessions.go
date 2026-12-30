@@ -233,9 +233,9 @@ func (w *window) pressList(seq uint64, ev a2ui.ActionEvent, source string) bool 
 	session := member(ev.Context, "session")
 	select {
 	case l.presses <- ev:
-		keylogf("sessions press host=%s source=%s action=%s session=%q", l.host, source, ev.Name, session)
+		keylogf("sessions press host=%s source=%s action=%s session=%q", l.host, a2ui.LogID(source), a2ui.LogID(ev.Name), session)
 	default:
-		uilogf("sessions press host=%s action=%s dropped: %d presses wait", l.host, ev.Name, maxPresses)
+		uilogf("sessions press host=%s action=%s dropped: %d presses wait", l.host, a2ui.LogID(ev.Name), maxPresses)
 	}
 	// moseygui acts on the press itself: a new window, with its own
 	// login, attaches to the session or starts a new one (ui.md §7.1)

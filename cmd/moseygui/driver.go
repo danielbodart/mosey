@@ -840,12 +840,12 @@ func (p pane) focus(r driver.Request) error {
 		return fmt.Errorf("surface %d does not show in window %s", seq, p.name)
 	}
 	if r.ID != "" || r.HasNode {
-		n, err := findNode(p.d.drawn[seq].root, r)
+		n, eye, err := findNode(p.d.drawn[seq].root, r)
 		if err != nil {
 			return err
 		}
-		if n.Type != "TextField" && n.Type != "ChoicePicker" && n.Type != "DateTimeInput" || strings.HasSuffix(r.ID, driver.EyeSuffix) {
-			return fmt.Errorf("%s is a %s: only a TextField, a ChoicePicker or a DateTimeInput takes the keys", n.ID, n.Type)
+		if n.Type != "TextField" && n.Type != "ChoicePicker" && n.Type != "DateTimeInput" || eye {
+			return fmt.Errorf("%s is a %s: only a TextField, a ChoicePicker or a DateTimeInput takes the keys", a2ui.LogID(n.ID), n.Type)
 		}
 		if err := p.reachable(seq, p.d.drawn[seq].root, n); err != nil {
 			return err
@@ -868,7 +868,7 @@ func (p pane) press(r driver.Request) error {
 	if root == nil {
 		return fmt.Errorf("surface %d does not show in window %s", seq, p.name)
 	}
-	n, err := findNode(root, r)
+	n, eye, err := findNode(root, r)
 	if err != nil {
 		return err
 	}
@@ -877,7 +877,6 @@ func (p pane) press(r driver.Request) error {
 			return err
 		}
 	}
-	eye := strings.HasSuffix(r.ID, driver.EyeSuffix)
 	kind := placedButton
 	switch {
 	case eye:
@@ -893,12 +892,12 @@ func (p pane) press(r driver.Request) error {
 		// A press on a closed Modal is a click on its trigger.
 		kind = placedTrigger
 	case n.Type != "Button":
-		return fmt.Errorf("%s is a %s, which takes no press", n.ID, n.Type)
+		return fmt.Errorf("%s is a %s, which takes no press", a2ui.LogID(n.ID), n.Type)
 	}
 	if !slices.ContainsFunc(p.d.lastPlaced, func(at placedAt) bool {
 		return at.kind == kind && at.key == nodeKey{seq, n.Key}
 	}) {
-		return fmt.Errorf("%s did not show in the last frame", r.ID+strconv.FormatUint(r.Node, 10))
+		return fmt.Errorf("%s did not show in the last frame", a2ui.LogID(r.ID+strconv.FormatUint(r.Node, 10)))
 	}
 	switch kind {
 	case placedEye:
@@ -934,7 +933,7 @@ func (p pane) reachable(seq uint64, root, n *uiview.Node) error {
 	if m == nil || n == m || nodeByKey(m.Children[1], n.Key) == n {
 		return nil
 	}
-	return fmt.Errorf("%s is under the scrim of the open Modal %s", n.ID, m.ID)
+	return fmt.Errorf("%s is under the scrim of the open Modal %s", a2ui.LogID(n.ID), a2ui.LogID(m.ID))
 }
 
 // triggerOf is the innermost Modal of root whose trigger holds n, or nil.
@@ -963,30 +962,42 @@ func triggerOf(root, n *uiview.Node) *uiview.Node {
 
 // findNode is the node of root that r names: by its key, or by its id,
 // which must name one node. An eye is named by its field's id and
-// driver.EyeSuffix, and gives its field, which must be obscured.
-func findNode(root *uiview.Node, r driver.Request) (*uiview.Node, error) {
+// driver.EyeSuffix, and gives its field, which must be obscured, with
+// eye true. An id may end in driver.EyeSuffix itself (B36): a component
+// whose whole id is r.ID comes first, so such an id names that
+// component, never an eye.
+func findNode(root *uiview.Node, r driver.Request) (n *uiview.Node, eye bool, err error) {
 	if r.HasNode {
+		// AT-SPI names an eye by its field's node and driver.EyeSuffix
+		// alone (internal/gui/atspi), so no id is in its model.
 		if n := nodeByKey(root, r.Node); n != nil {
-			return n, nil
+			return n, r.ID == driver.EyeSuffix, nil
 		}
-		return nil, fmt.Errorf("no node %d", r.Node)
+		return nil, false, fmt.Errorf("no node %d", r.Node)
 	}
-	id, eye := strings.CutSuffix(r.ID, driver.EyeSuffix)
-	var found []*uiview.Node
-	walk(root, func(n *uiview.Node) {
-		if n.ID == id {
-			found = append(found, n)
-		}
-	})
+	byID := func(id string) []*uiview.Node {
+		var found []*uiview.Node
+		walk(root, func(n *uiview.Node) {
+			if n.ID == id {
+				found = append(found, n)
+			}
+		})
+		return found
+	}
+	id := r.ID
+	found := byID(id)
+	if base, ok := strings.CutSuffix(r.ID, driver.EyeSuffix); ok && len(found) == 0 {
+		id, eye, found = base, true, byID(base)
+	}
 	switch {
 	case len(found) == 0:
-		return nil, fmt.Errorf("no component %q", r.ID)
+		return nil, false, fmt.Errorf("no component %q", r.ID)
 	case len(found) > 1:
-		return nil, fmt.Errorf("%q names %d components: give its node", r.ID, len(found))
+		return nil, false, fmt.Errorf("%q names %d components: give its node", r.ID, len(found))
 	case eye && (found[0].Type != "TextField" || found[0].Variant != "obscured"):
-		return nil, fmt.Errorf("%s is not an obscured TextField: it has no eye", id)
+		return nil, false, fmt.Errorf("%s is not an obscured TextField: it has no eye", a2ui.LogID(id))
 	}
-	return found[0], nil
+	return found[0], eye, nil
 }
 
 // walk calls f with each node from n down, in order.
@@ -1216,6 +1227,7 @@ func (p pane) component(seq uint64, n *uiview.Node) driver.Component {
 		c.Date = p.dateField(seq, n)
 	case "TextField":
 		c.Text, label = n.Text, n.Text
+		c.Placeholder = n.Placeholder
 		c.Value, c.Invalid = p.d.fieldShown(seq, n)
 		if n.Variant == "obscured" {
 			c.Obscured, c.Revealed = true, p.d.revealed[k]
@@ -1248,6 +1260,25 @@ func (p pane) component(seq uint64, n *uiview.Node) driver.Component {
 			c.Accessibility = &driver.Accessibility{}
 		}
 		c.Accessibility.Description = kind
+	}
+	if a := n.Access; a != nil {
+		// The owner's @accessibility (B36): its label replaces the name
+		// that moseygui derives, and its description the one that
+		// moseygui gives, as A2UI's label "conveys the purpose" of the
+		// component. Empty ones leave moseygui's in place.
+		if c.Accessibility == nil {
+			c.Accessibility = &driver.Accessibility{}
+		}
+		if a.Label != "" {
+			c.Accessibility.Label = a.Label
+		}
+		if a.Description != "" {
+			c.Accessibility.Description = a.Description
+		}
+		if a.Live != "off" {
+			c.Accessibility.Live = a.Live
+		}
+		c.Accessibility.Hidden = a.Hidden
 	}
 	c.Rect = p.rectOf(k, placedKindOf(n))
 	for _, ch := range n.Children {

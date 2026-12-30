@@ -36,6 +36,8 @@ func outLines(t *testing.T) [][]byte {
 		AppendActionLine(nil, "pass", ActionEvent{Seq: 2, Name: "ok", Source: "ok", Secret: true, Context: ObjectOf(M("pass", StringValue("pw \"é\"\n")))}, at, nil),
 		AppendActionLine(nil, "pass", ActionEvent{Seq: 3, Name: "ok", Source: "ok", Secret: true, Context: ObjectOf(M("pass", StringValue("")))}, at,
 			ptr(ActionEvent{Edits: []Edit{{Path: "/sel", Value: StringValue("pw")}}}.DataModel(&Surface{Data: data}))),
+		// An event with A2UI's userMessage (B36).
+		AppendActionLine(nil, "s", ActionEvent{Seq: 4, Name: "sent", Source: "b", UserMessage: `Sent "é"`, HasUserMessage: true, Context: ObjectOf()}, at, nil),
 	}
 	for _, code := range []uisock.Code{uisock.CodeInvalid, uisock.CodeUnsupported, uisock.CodeTooLarge, uisock.CodeLimit, uisock.CodeNotAllowed, uisock.CodeInvalidCall} {
 		for _, id := range []string{"", "s"} {

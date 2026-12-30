@@ -32,7 +32,7 @@
 # OUT/moseygui-passphrase.png, OUT/moseygui-ui-allow.png,
 # OUT/moseygui-separate.png, OUT/moseygui-files-shared.png,
 # OUT/moseygui-files-open.png,
-# OUT/moseygui-files-save.png, and for the cursor's shapes
+# OUT/moseygui-files-save.png, OUT/moseygui-placeholder.png, and for the cursor's shapes
 # OUT/moseygui-cursor-underline.png, OUT/moseygui-cursor-bar.png and
 # OUT/moseygui-cursor-block.png.
 #
@@ -2127,6 +2127,51 @@ for want in '"code":"ABC"' '"said":"Code: ABC"' '"price":"€1.234,50"'; do
   grep -F '"name":"code"' "$owner.out" | grep -qF "$want" ||
     fail "the code's action line has no $want: $(grep -F '"name":"code"' "$owner.out")"
 done
+# B36 of docs/plans/base-catalog-and-themes.md: valid A2UI works. A
+# TextField with a placeholder shows it in its empty field and its label
+# above it; a Button's @accessibility label is its name in the tree; a
+# @metadata is taken and dropped; and the press sends the event's
+# userMessage, resolved from the data model, in the owner's action line.
+printf '%s\n' '{"version":"1.0","deleteSurface":{"surfaceId":"checks"}}' >&4
+waitfor "the checks surface gone" grep -q "surface gone id=$cid$" "$log"
+printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"b36","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Column","children":["who","go"]},{"id":"who","component":"TextField","label":"Name","value":{"@path":"/who"},"placeholder":"Ada Lovelace","@metadata":{"extensions":{"vendor_x":{"a":1}}}},{"id":"go","component":"Button","child":"gol","action":{"event":{"name":"b36","userMessage":{"@path":"/said"}}},"@accessibility":{"label":"Send the name","description":"Sends it to the owner"}},{"id":"gol","component":"Text","text":"Go"}],"dataModel":{"who":"","said":"said-'"$n"'"},"metadata":{"extensions":{"mosey_group":"tasks","mosey_label":"b36-'"$n"'"}}}}' >&4
+b36id() { sed -n 's/^frame id=\([0-9]*\) spoken=".* · b36-'"$n"'"$/\1/p' "$log" | tail -1; }
+b36shown() { [ -n "$(b36id)" ]; }
+waitfor "the B36 surface" b36shown
+bid=$(b36id)
+btree="$out/moseygui-b36-tree.json"
+b36field() {
+  drv tree >"$btree" && jq -e '[.. | objects | select(.id? == "who" and .kind? == "TextField")][0] | .placeholder == "Ada Lovelace" and .accessibility.label == "Name"' "$btree" >/dev/null
+}
+waitfor "the placeholder in the tree" b36field
+jq -e '[.. | objects | select(.id? == "go" and .kind? == "Button")][0].accessibility | .label == "Send the name" and .description == "Sends it to the owner"' "$btree" >/dev/null ||
+  fail "the Button's @accessibility is not its name: $(jq -c '[.. | objects | select(.id? == "go")][0]' "$btree")"
+drv screenshot "$out/moseygui-placeholder.png" >/dev/null || fail "the driver gave no screenshot"
+drv press -surface "$bid" -id go >"$btree.press" || fail "the driver did not press Go: $(cat "$btree.press")"
+waitfor "the B36 action" acted '"name":"b36"'
+grep -F '"name":"b36"' "$owner.out" | grep -qF '"userMessage":"said-'"$n"'"' ||
+  fail "the B36 action line has no userMessage: $(grep -F '"name":"b36"' "$owner.out")"
+printf '%s\n' '{"version":"1.0","deleteSurface":{"surfaceId":"b36"}}' >&4
+waitfor "the B36 surface gone" grep -q "surface gone id=$bid$" "$log"
+# B36 (5): an id is any text with no control character. A surface, a
+# Button and an event with "-", "." and a space in their ids show, the
+# driver presses the Button by its id, the owner's line names them as
+# they are, and the log writes a plain id as it is and quotes the other.
+printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"b36-ids.v2","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Column","children":["send-it.now"]},{"id":"send-it.now","component":"Button","child":"a b","action":{"event":{"name":"send.it-now"}}},{"id":"a b","component":"Text","text":"Send"}],"metadata":{"extensions":{"mosey_group":"tasks","mosey_label":"ids-'"$n"'"}}}}' >&4
+idsid() { sed -n 's/^frame id=\([0-9]*\) spoken=".* · ids-'"$n"'"$/\1/p' "$log" | tail -1; }
+idsshown() { [ -n "$(idsid)" ]; }
+waitfor "the B36 ids surface" idsshown
+iid=$(idsid)
+drv tree >"$btree" || fail "the driver gave no tree"
+jq -e '[.. | objects | select(.id? == "a b" and .kind? == "Text")] | length == 1' "$btree" >/dev/null ||
+  fail "the tree has no Text \"a b\": $(jq -c '[.. | objects | select(.id? == "a b")]' "$btree")"
+drv press -surface "$iid" -id send-it.now >"$btree.press" || fail "the driver did not press send-it.now: $(cat "$btree.press")"
+waitfor "the B36 ids action" acted '"name":"send.it-now"'
+grep -F '"name":"send.it-now"' "$owner.out" | grep -F '"surfaceId":"b36-ids.v2"' | grep -qF '"sourceComponentId":"send-it.now"' ||
+  fail "the ids action line is wrong: $(grep -F '"name":"send.it-now"' "$owner.out")"
+waitfor "the ids press logged" grep -q "surface press id=$iid source=send-it.now action=send.it-now$" "$log"
+printf '%s\n' '{"version":"1.0","deleteSurface":{"surfaceId":"b36-ids.v2"}}' >&4
+waitfor "the B36 ids surface gone" grep -q "surface gone id=$iid$" "$log"
 # openUrl as a Button's action (stage 3 step 18 of
 # docs/plans/base-catalog-and-themes.md, B9): a press opens the URL that
 # its url resolves to, through the stand-in xdg-open, as a Ctrl+click on

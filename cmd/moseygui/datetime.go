@@ -16,6 +16,7 @@ import (
 
 	"github.com/danielbodart/mosey/internal/gui/theme"
 	uiview "github.com/danielbodart/mosey/internal/gui/view"
+	"github.com/danielbodart/mosey/internal/ui/a2ui"
 	"github.com/danielbodart/mosey/internal/ui/datetime"
 )
 
@@ -76,12 +77,12 @@ func (d *uiWidgets) dateShown(seq uint64, n *uiview.Node) (string, bool) {
 func (d *uiWidgets) setDate(seq uint64, n *uiview.Node, dr uiview.Draft, at int) {
 	st, ok := d.copyOf(seq)
 	if !ok || n.Path == nil {
-		uilogf("surface date id=%d source=%s: no path to write", seq, n.ID)
+		uilogf("surface date id=%d source=%s: no path to write", seq, a2ui.LogID(n.ID))
 		return
 	}
 	value, write := uiview.DateWrite(n, dr)
 	if err := st.EditDate(n.Path, dr.Bytes(n), value, write); err != nil {
-		uilogf("surface date id=%d source=%s: %v", seq, n.ID, err)
+		uilogf("surface date id=%d source=%s: %v", seq, a2ui.LogID(n.ID), err)
 		return
 	}
 	if s := d.sel[seq]; s.Set && s.Key == n.Key && s.Item != at {
@@ -89,7 +90,7 @@ func (d *uiWidgets) setDate(seq uint64, n *uiview.Node, dr uiview.Draft, at int)
 		d.setSelection(seq, d.parts(seq), s)
 	}
 	shown, _ := uiview.DateShown(n, dr, true)
-	keylogf("surface date id=%d source=%s shown=%q written=%t", seq, n.ID, shown, write)
+	keylogf("surface date id=%d source=%s shown=%q written=%t", seq, a2ui.LogID(n.ID), shown, write)
 }
 
 // cursor is the segment under the cursor of the DateTimeInput n of the

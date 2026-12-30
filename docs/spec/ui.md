@@ -594,7 +594,7 @@ A surface has:
 
 | part | what | who writes it |
 |---|---|---|
-| id | the A2UI `surfaceId`: 1..`MaxID` bytes of ASCII letters, digits and `_`, not first a digit [S13: a subset of UAX #31]. It is unique only in its owner's connection, and only proto holds it (§5.5) | the owner |
+| id | the A2UI `surfaceId`: 1..`MaxID` bytes of valid UTF-8 with no control character (no C0, no DEL, no C1), the id grammar of every A2UI id (below) [D: Dan, 2026-12-30, B36]. It is unique only in its owner's connection, and only proto holds it (§5.5) | the owner |
 | catalog | the default catalog id: mosey's, the basic catalog's, or none (§7). Only proto and the local layout hold it. The wire does not carry it | the owner |
 | group | `mosey_group`, or none (§11) | the owner |
 | label | `mosey_label`, or none (§8) | the owner |
@@ -606,6 +606,28 @@ A surface has:
 | hops | the hop chain (§8) | proto, never the owner |
 | writes | the write counts: for each path, the number of the owner's last counted write there (below) | proto, never the owner |
 | seq | the order of creation in the session: a counter that only goes up. It is the surface's key in the UI state, the TLV and the action event | proto |
+
+**The id grammar** [D: Dan, 2026-12-30, B36]. A2UI gives each id the type string,
+with no pattern [A2UI `common_types.json` `ComponentId`,
+`agent_to_renderer.json` `surfaceId`]. So every A2UI id in mosey is 1
+to `MaxID` bytes of valid UTF-8 with no control character: no C0, no
+DEL and no C1. These ids are a surface id, a component id, a child, a
+template's `componentId` and an event's `name`. The bound and the
+controls are mosey's: an id is a key, never text to draw. Every place
+that puts an id into text for a person escapes it (`a2ui.LogID`):
+
+- An id of ASCII letters, digits and `_ - . : / # @ +` shows as it is.
+  Any other id shows in Go's quoted form, with each byte outside
+  printable ASCII escaped. So an id cannot add a line or a field to a
+  log, and a bidi or a zero-width character cannot turn the text.
+- These places use it: moseygui's UI and key logs (`source=`,
+  `action=`, `layout press id=`), which also go to the driver's event
+  stream; the errors of the JSON check and of the wire, which reach
+  the error line and the white bar; the driver's errors; and the
+  action event's log form.
+- JSON (the owner's lines, the driver tree) escapes an id as JSON
+  does. No id reaches a D-Bus path, an AT-SPI path, a file name or
+  Markdown: AT-SPI paths and the frame use numbers.
 
 The owner and the `surfaceId` are not in the UI state. Only proto
 knows them (§5.5). So the ids of two owners never collide, and an origin
@@ -774,7 +796,7 @@ the prop's `len` exactly:
 | an enum (`justify`, `variant`, `frame`) | uvarint: the place of the value in the catalog's list, from 0 |
 | a child (`child`) | str: a component id |
 | children (`children`) | u8 form, then: 0 ids, a count of at most `MaxComponents`, then each id as a str; 1 a template, its component id as a str, then its path as a str |
-| an action (`action`, and each of `keys`) | the event form: the name as a str, then the context: a count of at most `MaxItems`, then for each entry its key as a str and a value in the form of a string's prop above. The functionCall form: a name of 0 bytes, which no event has, then a call (below) |
+| an action (`action`, and each of `keys`) | the event form: the name as a str, then the context: a count of at most `MaxItems`, then for each entry its key as a str and a value in the form of a string's prop above, then, only in a key's record, for an event with a `userMessage` the byte 1 and the userMessage in the form of a string's prop above. A key's record has a tail, so an older client skips it. In a component, the action ends after its context, and the userMessage is a record of its own (the row of the userMessage below) [D: Dan, 2026-12-30, B36]. The functionCall form: a name of 0 bytes, which no event has, then a call (below) |
 | a group (`group`) | str: a group, or 0 bytes for the default place |
 | a literal number or boolean (`KLitNumber`, `KLitBool`) | a value of the property's type, with no form byte: it takes no binding |
 | a string list (`KStringList`) | as a string's prop above. The literal is an array of strings, at most `MaxItems` |
@@ -782,6 +804,8 @@ the prop's `len` exactly:
 | tabs (`KTabs`) | a count of 1 to `MaxTabs`, then a record for each tab: its title in the form of a string's prop above, its child's component id as a str, then a tail |
 | checks (`KChecks`, A2UI's `@checks`) | a count of at most `MaxChecks`, then a record for each check: its condition in the form of a string's prop above, a binding or a call only, its message as a str (0 bytes for none), then a tail |
 | a picture (`KImage`, an `Image`'s `url`) | u8 type, its place from 0 in (`image/png`, `image/jpeg`), then the bytes, at most `MaxImageBytes`. They hold the rules of §7: a type that the receiver does not know refuses the component; bytes whose header is not of their type, or over a bound, are malformed |
+| the userMessage of a component's action (the index `UserMessageIndex` = 65 on every component, after every prop; no prop has it) | the userMessage in the form of a string's prop above, which fills the record. The component must have an action in its event form; else it is malformed. It is an optional record and not a part of the critical `action`, so an older client skips it and keeps the action: the press then goes without the userMessage [D: Dan, 2026-12-30, B36] |
+| accessibility (`KAccess`, A2UI's `@accessibility`, the index `AccessIndex` = 64 on every component) | the members that it has, in index order, each an index uvarint, then its value with a uvarint length in front: 1 `label` and 2 `description` in the form of a string's prop above, 3 `live` its place in (`off`, `polite`, `assertive`) as a uvarint, 4 `hidden` in the form of a boolean's prop. A member index or a `live` place that the receiver does not know is skipped: it only describes [D: Dan, 2026-12-30, B36] |
 | an icon (`KIcon`, an `Icon`'s `name`) | u8 form, then: 0 a name, its place in `a2ui.IconNames` from 0 as a uvarint; 1 a binding to a name, a path str as for a string's prop; 2 an `svgPath`, in the form of a string's prop above. A literal `svgPath` holds the rules of §7 |
 
 - `Button`, `TextField`, `CheckBox`, `Slider`, `ChoicePicker` and
@@ -1122,8 +1146,10 @@ whose name is the type.
   `mosey_label`, `mosey_keys` and `mosey_frame` (§8, §11–§13). Any other
   member of `extensions` that starts with `mosey_` is refused: mosey
   owns that prefix. Other extension members are ignored: A2UI permits
-  them [A2UI]. Each extension key has the id grammar of §4.1, the ASCII
-  part of A2UI's UAX #31 rule. `mosey_label` is a string of 1 to
+  them [A2UI]. Each extension key is a UAX #31 identifier, as A2UI
+  asks, read by general category: a letter, a letter number or `_`
+  first, then letters, letter numbers, marks (Mn, Mc), decimal digits
+  and connector punctuation (Pc) [D: Dan, 2026-12-30, B36]. `mosey_label` is a string of 1 to
   `MaxString` bytes. `mosey_frame` takes only `"off"`. `mosey_mode` is
   for the local layout only (§11), so the socket refuses it as any
   other unknown `mosey_` member.
@@ -1239,7 +1265,9 @@ proto sends four kinds of line to an owner [G20 (5)]:
   ```
   `timestamp` is the time at which proto read the event, in RFC 3339
   form with milliseconds [RFC 3339]. `context` is the context that the
-  client resolved at the press.
+  client resolved at the press. An event with a `userMessage` has the
+  member `userMessage` after `sourceComponentId`: the text that the
+  client resolved at the press [A2UI `renderer_to_agent.json`] [D: Dan, 2026-12-30, B36].
 - **`error`**: §5.3.
 - **`sendDataModel`**: when the surface was created with
   `sendDataModel` true, each `action` line also carries the surface's
@@ -1381,7 +1409,7 @@ registry of kinds:
 
 | kind | event | body | Critical | Why |
 |---|---|---|---|---|
-| `0x01` | action | seq uvarint, name str, source component id str, the context (an object, §4.2, whose members can reference an edit, below), the mark (a byte, §5.6), the edits, then a tail | yes | it instructs: the owner acts on it |
+| `0x01` | action | seq uvarint, name str, source component id str, the context (an object, §4.2, whose members can reference an edit, below), the mark (a byte, §5.6), the edits, the userMessage, then a tail | yes | it instructs: the owner acts on it |
 | `0x00` | | reserved: an error | yes | |
 | `0x02`–`0x7F` | | unknown: an error | yes | |
 | `0x80`–`0xFF` | | unknown: an event that does nothing | no | |
@@ -1459,12 +1487,18 @@ registry of kinds:
   RFC 6901 pointer to a member, within `MaxPath`. The empty path, `/`,
   a path that is not a pointer, or a value outside the rules of §4.2
   refuses the diff.
+- **The userMessage** follows the edits: a byte, 0 for none or 1, then
+  for 1 a str of text (§4.2) of at most `MaxString` bytes. An event with
+  a userMessage has the mark and the count of its edits, also when the
+  count is 0. An event without one ends before the byte, so its body is
+  the same as before B36. Any other byte, or a str over the bound,
+  refuses the diff [D: Dan, 2026-12-30, B36].
 - **The body is hostile input** to proto. `a2ui.Events`' Apply checks it
   in full before the stream changes: the varints minimal, the name and
   the component id of their grammars and within `MaxID`, the context
   value and each edit's value by §4.2's value rules (the closed tags,
   the C0 rule, sorted unique keys) and within `MaxItems` and
-  `MaxDepth`, the mark, each edit's path, and each reference of the
+  `MaxDepth`, the mark, each edit's path, the userMessage, and each reference of the
   context (above). A string of the context
   or of an edit's value is at most `MaxLongText` bytes, and a key at
   most `MaxString`. A refused event refuses the diff.
@@ -1509,7 +1543,7 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
 | 5 | `List` | **children** (ids or a template), weight, direction (`vertical`, `horizontal`), align (`stretch`, `start`, `center`, `end`) | the hosts list, the sessions list |
 | 6 | `Terminal` | weight | the local layout only |
 | 7 | `Surfaces` | **group** (`""` is the default place), frame (`bar`, `line`), weight | the local layout only |
-| 8 | `TextField` | **label**, **value**, variant (`shortText`, `obscured`, `longText`, `number`), weight, `@checks` | the passphrase question (§7.5); remote programs (§5.6) |
+| 8 | `TextField` | **label**, **value**, variant (`shortText`, `obscured`, `longText`, `number`), weight, `@checks`, placeholder | the passphrase question (§7.5); remote programs (§5.6) |
 | 9 | `Image` | **url** (a `data:` URL only), description, fit (`fill`, `contain`, `cover`, `none`, `scaleDown`), variant (`mediumFeature`, `icon`, `avatar`, `smallFeature`, `largeFeature`, `header`), weight | remote programs |
 | 10 | `Icon` | **name** (a name, `{"svgPath": ...}` or a binding), weight | remote programs |
 | 11 | `Card` | **child**, weight | remote programs |
@@ -2013,7 +2047,14 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
   call's calls count in `MaxCalls`, and so do those of `mosey_keys`. A
   literal is not null, and a literal
   object has no member whose name is `@` or starts with one `@`, as
-  A2UI's `DynamicValue` says. The event's `userMessage` is refused.
+  A2UI's `DynamicValue` says. The event's `userMessage` is a
+  `DynamicString`: a literal, a binding or a call that gives a string,
+  with the bounds of other calls. The client resolves it at the press
+  from its copy of the data model, as a context value, and a call that
+  fails stops the press. It goes to the owner as text in the action line
+  (§5.4, §6). A resolved text over `MaxString` bytes sends nothing, and
+  the client logs it. In a surface with an obscured `TextField`, no log
+  shows it (§5.6) [D: Dan, 2026-12-30, B36].
 - The `functionCall` form is one call, `{"functionCall": {"@call": …}}`,
   which the client runs at the press [A2UI `a2ui_protocol.md`, "Local
   actions"]. It can call any function of the set, as A2UI's schema
@@ -2032,9 +2073,21 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
   that gives a string. A url that is not a string opens nothing. In a
   surface with an obscured `TextField`, the log does not show the URL
   (§5.6).
-- A component has only `id`, `component`, `@catalogId` and its
-  properties (§7.0). A2UI's `@accessibility` and `@metadata` are
-  refused: catalog v1 has neither.
+- A component has only `id`, `component`, `@catalogId`, `@metadata`
+  and its properties (§7.0) [D: Dan, 2026-12-30, B36]:
+  - **`@accessibility`** is a property of every component, A2UI's
+    `AccessibilityAttributes`: `label` and `description`
+    (`DynamicString`), `live` (`off`, `polite` or `assertive`) and
+    `hidden` (`DynamicBoolean`). Any other member, or another `live`,
+    is refused. moseygui resolves each member as the component's
+    other properties. A label or a description that is not empty
+    replaces the one that moseygui derives for the driver tree and
+    AT-SPI. `hidden` true leaves the component and its children out of
+    AT-SPI (`accessibility.md` §1, `driver.md` §5).
+  - **`@metadata`** is A2UI's: an object with at most `extensions`, an
+    object whose keys are identifiers, as createSurface's (§5.2). The
+    JSON check holds it to the value rules, then drops it. It is not on
+    the wire, and nothing draws it.
 - An optional property with an enum value reads an unknown value as
   its default (`versioning.md` §8.2 rule 5).
 - `Terminal` and `Surfaces` are only for the local layout. proto
@@ -2044,7 +2097,7 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
 - `TextField` is A2UI's basic catalog's `TextField`, in catalog v1 and
   the current protocol number [D: Dan, 2026-12-20]. A2UI makes `label`
   and `value` required, so they are critical here. `label` is the text
-  in the empty field. `value` binds the path where the renderer writes
+  in the empty field when the field has no `placeholder`. `value` binds the path where the renderer writes
   what the user types: A2UI's two-way binding. The renderer writes only
   to its own copy of the data model. A press resolves its context from
   that copy, so a `Button`'s context, or a key's in `mosey_keys`, carries
@@ -2052,7 +2105,13 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
   binds `/`, shows its text, and the user cannot edit it.
 - The variants are `shortText`, one line, `obscured`, one line for a
   secret (§5.6), `longText`, text of several lines, and `number`, one
-  line for a number [A2UI]. A2UI's `placeholder` is not in catalog v1.
+  line for a number [A2UI].
+- **`placeholder`** is A2UI's: a `DynamicString`, the text in the empty
+  field, in `control.field.placeholder` (§7.2). A field without one
+  shows its label there, in the same colour, as before. A field with
+  one shows its label above it, as a `Text` of the variant `body` in
+  its own inset, because the placeholder takes the label's place
+  [D: Dan, 2026-12-30, B36].
   `@checks` takes the place of v0.8's `validationRegexp`, which A2UI
   v1.0 does not have [A2UI v1.0 evolution guide].
 - **A `number` field** takes only the characters of a number: the
@@ -2576,7 +2635,7 @@ variant `primary` uses the button's primary tokens. The map:
 | `Button` `borderless` | a row: no fill, text `color.on-surface`, least height `size.row`, corner `radius.row`, the space round the label `control.padding.row.x` and `.y`; selected, `color.focus` at `state.selected.alpha`; under the pointer, at `state.hover.alpha` |
 | `Button` with a failed check | the whole button at `state.disabled.alpha` |
 | an input with a failed check | each message under it as a `Text` `caption`, `spacing.gap` below the input: an error in `color.error`, a warning or an info in the caption's colour. An error gives the input the error edge: a `TextField` and a `DateTimeInput` the edge of a `number` field, any other input an edge of `control.field.error-edge` in `color.error` round it, with the corner `radius.button` |
-| `TextField` | edge `color.outline`, corner `radius.button`, the space round the text `control.padding.field.x` and `.y`; a `number` field whose text is no number has an edge of `control.field.error-edge` in `color.error`, inside the focus ring; a `longText` field is at least `control.field.long.lines` lines of the body text high, with tab stops every `control.field.tab-size` characters; while the field is selected, a caret in the body text's colour, `control.field.caret` times the line's height wide (at least a pixel), and its selected text on a fill of `control.field.selection`; the eye is a square of `typography.line-height` times the text size, with the icon `visibility` while the text is hidden and `visibilityOff` while it shows, in the caption's colour |
+| `TextField` | edge `color.outline`, corner `radius.button`, the space round the text `control.padding.field.x` and `.y`; a `number` field whose text is no number has an edge of `control.field.error-edge` in `color.error`, inside the focus ring; a `longText` field is at least `control.field.long.lines` lines of the body text high, with tab stops every `control.field.tab-size` characters; the text in the empty field, its placeholder or else its label, in `control.field.placeholder` (the caption's colour), and with a placeholder the label above the field in the body text [D: Dan, 2026-12-30, B36]; while the field is selected, a caret in the body text's colour, `control.field.caret` times the line's height wide (at least a pixel), and its selected text on a fill of `control.field.selection`; the eye is a square of `typography.line-height` times the text size, with the icon `visibility` while the text is hidden and `visibilityOff` while it shows, in the caption's colour |
 | `Image` | a box of the variant: a square of `image.icon.size`, `image.avatar.size` (a circle), `image.small.size` or `image.medium.size` (`mediumFeature`); `largeFeature` the width of its place at the picture's aspect, at most `image.large.height` tall; `header` the width of its place and `image.header.height`. In a place with no bound on its width, as a horizontal `List`, the last two take the picture's width at their height. In a larger place the box stays, at the top left. `spacing.pad` round it |
 | `Icon` | a square of `icon.size`; a name from the set `icon.set`; the colour of a `Text` `body` there, so in a `Button` that button's text colour; `spacing.pad` round it |
 | `Card` | `card.shape` `filled`: a fill of `color.surface-container-high`; `outlined`: an edge of `border.edge` in `color.outline-variant` and no fill; the corner `radius.card`; the space round its child `card.padding.x` and `.y`. A fill goes over what is under the card, so a card in a card stays distinct. No shadow in v1 |

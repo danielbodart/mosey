@@ -59,8 +59,10 @@ var partOf = [...]struct {
 }
 
 // colourParts are the parts of the ColorPicker n, from its Value, Key
-// and Path. A part's key comes from the picker's key and an id with "#",
-// which no component id has, so it is no other node's key.
+// and Path. A part's key comes from the picker's key and an id with "#".
+// A component id may hold "#" too (B36), but no component is a child of
+// the picker, so no other node has the picker's key as its parent, and
+// a part's key is no other node's key.
 func colourParts(n *Node) []*Node {
 	o, _ := ColourOf(n)
 	n.Colour = o

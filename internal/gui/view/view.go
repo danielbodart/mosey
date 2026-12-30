@@ -47,6 +47,12 @@ type Node struct {
 	// Runs is a Text's text with its marks (B12, internal/gui/markdown):
 	// one run for each style. A text with no marks is one plain run.
 	Runs []markdown.Run
+	// Placeholder is a TextField's placeholder, resolved: the text in the
+	// empty field, or "" for none (B36).
+	Placeholder string
+	// Access is the component's @accessibility, resolved, or nil when it
+	// has none (B36).
+	Access *Access
 	// Value is a TextField's value, resolved from the data model that
 	// this tree was built from: the renderer's copy, with what the user
 	// typed (A2UI's two-way binding, ui.md §7).
@@ -159,6 +165,20 @@ type Node struct {
 	OpenURL string
 }
 
+// Access is A2UI's @accessibility of a node, resolved against the data
+// model as the node's properties are [A2UI common_types.json,
+// AccessibilityAttributes] (B36). An empty Label or Description is none:
+// the renderer's own name stays.
+type Access struct {
+	Label, Description string
+	// Live is "off", "polite" or "assertive"; "" when the component does
+	// not say, which is A2UI's default, off.
+	Live string
+	// Hidden hides the node and its children from a screen reader. It is
+	// coerced as A2UI coerces a DynamicBoolean (checks.Bool).
+	Hidden bool
+}
+
 // Build is the tree of surface s from its root, or nil when s has no
 // root or is unreadable (ui.md §4.2: its frame then says why). full is
 // false when the tree stopped at MaxNodes.
@@ -246,6 +266,7 @@ func (b *builder) node(id string, scope checks.Scope, parent uint64) *Node {
 		n.Children = b.modal(c, scope, n.Key)
 	case "TextField":
 		n.Text = b.text(c, "label", scope)
+		n.Placeholder = b.text(c, "placeholder", scope)
 		n.Value = b.text(c, "value", scope)
 		n.Variant = b.enum(c, "variant")
 		n.Path = b.path(c, scope)
@@ -325,7 +346,26 @@ func (b *builder) node(id string, scope checks.Scope, parent uint64) *Node {
 		r := b.env.Checks(p.Pairs, scope)
 		n.Invalid, n.Messages = !r.Valid, r.Messages
 	}
+	if p, ok := prop(c, "@accessibility"); ok && p.Access != nil {
+		n.Access = b.access(p.Access, scope)
+	}
 	return n
+}
+
+// access resolves a component's @accessibility (B36).
+func (b *builder) access(a *a2ui.Access, scope checks.Scope) *Access {
+	out := &Access{Live: a.Live}
+	if a.Label != nil {
+		out.Label = b.dynText(*a.Label, scope)
+	}
+	if a.Description != nil {
+		out.Description = b.dynText(*a.Description, scope)
+	}
+	if a.Hidden != nil {
+		v, _ := b.dyn(*a.Hidden, scope)
+		out.Hidden = checks.Bool(v)
+	}
+	return out
 }
 
 // parts are the parts that a component's node is built from, such as a
@@ -585,10 +625,26 @@ func (b *builder) action(source string, a a2ui.Action, scope checks.Scope) (a2ui
 			}
 		}
 	}
+	ev := a2ui.ActionEvent{Seq: b.s.Seq, Name: a.Name, Source: source}
+	if a.UserMessage != nil {
+		// A2UI's userMessage, resolved now as a context value is (B36):
+		// a call that fails stops the action too.
+		if a.UserMessage.Call != nil {
+			v, err := b.env.Call(a.UserMessage.Call, scope)
+			if err != nil && failed == nil {
+				failed = fmt.Errorf("the userMessage: %w", err)
+			}
+			ev.UserMessage = valueText(v)
+		} else {
+			ev.UserMessage = b.dynText(*a.UserMessage, scope)
+		}
+		ev.HasUserMessage = true
+	}
 	if failed != nil {
 		return a2ui.ActionEvent{Seq: b.s.Seq, Name: a.Name, Source: source}, failed
 	}
-	return a2ui.ActionEvent{Seq: b.s.Seq, Name: a.Name, Source: source, Context: a2ui.ObjectOf(ms...), Bindings: bound}, nil
+	ev.Context, ev.Bindings = a2ui.ObjectOf(ms...), bound
+	return ev, nil
 }
 
 // dyn is a dynamic value: its literal, what its binding finds, or what
@@ -623,6 +679,12 @@ func (b *builder) dynText(d a2ui.Dyn, scope checks.Scope) string {
 	if !ok {
 		return ""
 	}
+	return valueText(v)
+}
+
+// valueText is v as text: a string as it is, a number or a boolean in
+// its JSON form, and anything else as "".
+func valueText(v a2ui.Value) string {
 	switch v.Kind {
 	case a2ui.String:
 		return v.S

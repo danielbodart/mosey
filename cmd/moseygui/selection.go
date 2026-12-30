@@ -51,7 +51,7 @@ func (d *uiWidgets) setSelection(seq uint64, parts []uiview.Part, sel uiview.Sel
 		if parts[pi].List != nil && uiview.IsField(n) {
 			edit = " edit=" + sel.Edit.String()
 		}
-		keylogf("surface select id=%d source=%s row=%d item=%d%s", seq, n.ID, ri, sel.Item, edit)
+		keylogf("surface select id=%d source=%s row=%d item=%d%s", seq, a2ui.LogID(n.ID), ri, sel.Item, edit)
 		return
 	}
 	keylogf("surface select id=%d none", seq)

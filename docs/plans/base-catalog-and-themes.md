@@ -107,7 +107,7 @@ property that says what the component is for (`catalog.go`).
     and `stretch`, and `align`.
   - `List`: `direction` and `align`. `listStyle` is v0.9 only.
   - `TextField`: the variants `longText` and `number`, and
-    `validationRegexp`.
+    `validationRegexp`, and `placeholder` (B36).
   - `Button`: `checks`.
 - An enum value is carried by its index, so a new value is only
   appended. Where the A2UI default is not first, a new enum starts with

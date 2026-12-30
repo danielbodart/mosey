@@ -85,7 +85,7 @@ func (r *renderer) longTextField(gtx layout.Context, seq uint64, n *uiview.Node)
 	th := r.f.th
 	shown, colour := n.Value, th.TextColour("body", nil)
 	if shown == "" {
-		shown, colour = n.Text, th.TextColour("caption", nil)
+		shown, colour = emptyText(n), th.FieldPlaceholder
 	}
 	// selected says that the field has the keys: its ring and its
 	// caret show. onRow says that it is selected on its List's row only,
@@ -113,8 +113,8 @@ func (r *renderer) longTextField(gtx layout.Context, seq uint64, n *uiview.Node)
 		if n.Value != "" {
 			runes = utf8.RuneCountInString(n.Value)
 		} else {
-			// The label is no text of the field: the caret is at the
-			// field's start.
+			// The placeholder or the label is no text of the field: the
+			// caret is at the field's start.
 			smap = caret.Shown{}
 		}
 		height := max(t.size.Y, line)

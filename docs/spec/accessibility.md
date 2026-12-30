@@ -36,13 +36,15 @@ attributes. So the work is done once, for both.
 | the surface's frame | the panel's first child | label | text: the frame's facts in words |
 | `Text` | | label | text: the `Text`'s text |
 | `Button` | | button | name: its label's text; action `click`; no children |
-| `TextField` | | entry, or password text when obscured | text: its value; editable |
+| `TextField` | | entry, or password text when obscured | text: its value; editable; a placeholder is the attribute `placeholder-text`, and the description when the owner gives none, as GTK 4 gives it [D: Dan, 2026-12-30, B36] |
 | an obscured field's eye | the field's child | toggle button | `checked` while the eye shows the text |
 | `List` | | list | |
 | other components | | the catalog's role, else panel | for example check box, separator, image |
 
 - A component's name is its `accessibility` label, else its text. Its
-  description is the `accessibility` description.
+  description is the `accessibility` description. The owner's
+  `@accessibility` gives them: a label or a description that it gives
+  replaces the one that moseygui derives [D: Dan, 2026-12-30, B36].
 - A component with `accessibility` `hidden` is not there, with all that
   is in it.
 - A `live` region (`polite` or `assertive`) has the attributes `live`

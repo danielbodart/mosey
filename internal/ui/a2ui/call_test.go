@@ -207,13 +207,13 @@ func TestAnUnknownFunctionParameterOrFormMakesOnlyItsSurfaceUnreadable(t *testin
 		b = tlv.AppendStr(b, "k")
 		return append(b, value...)
 	}
-	if _, err := readAction(tlv.NewReader(ctx(call(9, 1)))); err != nil {
+	if _, err := readAction(tlv.NewReader(ctx(call(9, 1))), false); err != nil {
 		t.Errorf("a formatString call in a context: %v", err)
 	}
-	if _, err := readAction(tlv.NewReader(ctx(call(99, 1)))); !errors.Is(err, tlv.ErrUnknown) || errors.Is(err, tlv.ErrMalformed) {
+	if _, err := readAction(tlv.NewReader(ctx(call(99, 1))), false); !errors.Is(err, tlv.ErrUnknown) || errors.Is(err, tlv.ErrMalformed) {
 		t.Errorf("an unknown function in a context: %v, want unknown", err)
 	}
-	if _, err := readAction(tlv.NewReader(ctx([]byte{3, 0}))); !errors.Is(err, tlv.ErrMalformed) {
+	if _, err := readAction(tlv.NewReader(ctx([]byte{3, 0})), false); !errors.Is(err, tlv.ErrMalformed) {
 		t.Errorf("an unknown form in a context: %v, want malformed", err)
 	}
 }

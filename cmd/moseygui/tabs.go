@@ -11,6 +11,7 @@ import (
 	"gioui.org/widget"
 
 	uiview "github.com/danielbodart/mosey/internal/gui/view"
+	"github.com/danielbodart/mosey/internal/ui/a2ui"
 )
 
 // A Tabs (stage 3 step 9 of docs/plans/base-catalog-and-themes.md, B7):
@@ -34,7 +35,7 @@ func (d *uiWidgets) setTab(seq uint64, n *uiview.Node, i int) {
 		return
 	}
 	d.tabs[nodeKey{seq, n.Key}] = i
-	keylogf("surface tab id=%d source=%s tab=%d", seq, n.ID, i)
+	keylogf("surface tab id=%d source=%s tab=%d", seq, a2ui.LogID(n.ID), i)
 }
 
 // tabClick is the Clickable of the title i of the Tabs k, made at its

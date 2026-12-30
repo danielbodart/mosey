@@ -124,6 +124,10 @@
     "Button": {
       "description": "A button with one child as its label.",
       "properties": {
+        "@accessibility": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/AccessibilityAttributes",
+          "description": "Attributes for assistive technologies, such as a screen reader: label, a short name that replaces the name that the renderer derives from what the component shows; description, more about it; live, off, polite or assertive, how a screen reader reads a change; and hidden, true to hide the component and its children from them."
+        },
         "@checks": {
           "description": "Checks that must pass for the button to take a press: each a condition, a binding or a call that gives a boolean, and an optional message. A button whose checks fail is disabled.",
           "items": {
@@ -167,6 +171,10 @@
     "Card": {
       "description": "A container for one child, on a fill of its own.",
       "properties": {
+        "@accessibility": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/AccessibilityAttributes",
+          "description": "Attributes for assistive technologies, such as a screen reader: label, a short name that replaces the name that the renderer derives from what the component shows; description, more about it; live, off, polite or assertive, how a screen reader reads a change; and hidden, true to hide the component and its children from them."
+        },
         "child": {
           "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/Child",
           "description": "The content: one component. To show more, put them in a Row or a Column and name that."
@@ -188,6 +196,10 @@
     "CheckBox": {
       "description": "A box that the user checks or clears, with a label. As the user changes it, the renderer writes true or false to its own copy of the data model at the path that value binds (A2UI's two-way binding), as a TextField writes its text.",
       "properties": {
+        "@accessibility": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/AccessibilityAttributes",
+          "description": "Attributes for assistive technologies, such as a screen reader: label, a short name that replaces the name that the renderer derives from what the component shows; description, more about it; live, off, polite or assertive, how a screen reader reads a change; and hidden, true to hide the component and its children from them."
+        },
         "@checks": {
           "description": "Validation checks on the input: each a condition, a binding or a call that gives a boolean, and an optional message. The message of each check that fails shows under the input.",
           "items": {
@@ -222,6 +234,10 @@
     "ChoicePicker": {
       "description": "A component for choosing one or more options from a list. As the user chooses, the renderer writes the values of the chosen options to its own copy of the data model at the path that value binds (A2UI's two-way binding), as a TextField writes its text. It writes only values of its options, each once.",
       "properties": {
+        "@accessibility": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/AccessibilityAttributes",
+          "description": "Attributes for assistive technologies, such as a screen reader: label, a short name that replaces the name that the renderer derives from what the component shows; description, more about it; live, off, polite or assertive, how a screen reader reads a change; and hidden, true to hide the component and its children from them."
+        },
         "@checks": {
           "description": "Validation checks on the input: each a condition, a binding or a call that gives a boolean, and an optional message. The message of each check that fails shows under the input.",
           "items": {
@@ -297,6 +313,10 @@
     "ColorPicker": {
       "description": "A control for a colour: a swatch, three sliders for the colour's OKLCH lightness, chroma and hue, and a field for its hex. As the user changes it, the renderer writes the colour as #rrggbb in lower case to its own copy of the data model at the path that value binds (A2UI's two-way binding), as a TextField writes its text. A colour that the sliders make outside sRGB loses chroma until it fits; a hex that the user types is written as typed, in lower case.",
       "properties": {
+        "@accessibility": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/AccessibilityAttributes",
+          "description": "Attributes for assistive technologies, such as a screen reader: label, a short name that replaces the name that the renderer derives from what the component shows; description, more about it; live, off, polite or assertive, how a screen reader reads a change; and hidden, true to hide the component and its children from them."
+        },
         "component": {
           "const": "ColorPicker"
         },
@@ -334,6 +354,10 @@
     "Column": {
       "description": "Children from top to bottom.",
       "properties": {
+        "@accessibility": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/AccessibilityAttributes",
+          "description": "Attributes for assistive technologies, such as a screen reader: label, a short name that replaces the name that the renderer derives from what the component shows; description, more about it; live, off, polite or assertive, how a screen reader reads a change; and hidden, true to hide the component and its children from them."
+        },
         "align": {
           "description": "Cross-axis alignment of the children. stretch, the default, makes each child as wide across as the container; start, center and end keep each child's own size.",
           "enum": [
@@ -378,6 +402,10 @@
     "DateTimeInput": {
       "description": "An input for a date, a time, or both. As the user enters it, the renderer writes it to its own copy of the data model at the path that value binds (A2UI's two-way binding), as a TextField writes its text: YYYY-MM-DD for a date, HH:MM for a time, and YYYY-MM-DDTHH:MM for both. When the value before had seconds or a zone, such as 2026-10-12T10:00:00Z, the renderer keeps them as they are. It writes only a whole value from min to max, or an empty string when the user clears it.",
       "properties": {
+        "@accessibility": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/AccessibilityAttributes",
+          "description": "Attributes for assistive technologies, such as a screen reader: label, a short name that replaces the name that the renderer derives from what the component shows; description, more about it; live, off, polite or assertive, how a screen reader reads a change; and hidden, true to hide the component and its children from them."
+        },
         "@checks": {
           "description": "Validation checks on the input: each a condition, a binding or a call that gives a boolean, and an optional message. The message of each check that fails shows under the input.",
           "items": {
@@ -471,6 +499,10 @@
     "Divider": {
       "description": "A line that divides components.",
       "properties": {
+        "@accessibility": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/AccessibilityAttributes",
+          "description": "Attributes for assistive technologies, such as a screen reader: label, a short name that replaces the name that the renderer derives from what the component shows; description, more about it; live, off, polite or assertive, how a screen reader reads a change; and hidden, true to hide the component and its children from them."
+        },
         "axis": {
           "description": "The direction of the line.",
           "enum": [
@@ -495,6 +527,10 @@
     "FileChooser": {
       "description": "A chooser of the owner's own files: the directory that it shows, a list of its entries, and a button that sends action. The owner fills the list for each directory; mosey reads no file for it. A press on a directory's entry sends the event navigate, with the context {\"path\": the entry's value}, from this component: answer it with the directory and the entries of that path. A press on a file's entry chooses it: the renderer writes the chosen paths, a list of strings, to its own copy of the data model at the path that value binds (A2UI's two-way binding), as a ChoicePicker writes its values. Bind that path in action's context to get them.",
       "properties": {
+        "@accessibility": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/AccessibilityAttributes",
+          "description": "Attributes for assistive technologies, such as a screen reader: label, a short name that replaces the name that the renderer derives from what the component shows; description, more about it; live, off, polite or assertive, how a screen reader reads a change; and hidden, true to hide the component and its children from them."
+        },
         "action": {
           "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/Action",
           "description": "What the button under the list does: an event to the surface's owner, as a Button's action. Bind the path of value into its context to get the chosen paths."
@@ -591,6 +627,10 @@
     "Icon": {
       "description": "An icon, in the colour of the text round it.",
       "properties": {
+        "@accessibility": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/AccessibilityAttributes",
+          "description": "Attributes for assistive technologies, such as a screen reader: label, a short name that replaces the name that the renderer derives from what the component shows; description, more about it; live, off, polite or assertive, how a screen reader reads a change; and hidden, true to hide the component and its children from them."
+        },
         "component": {
           "const": "Icon"
         },
@@ -692,6 +732,10 @@
     "Image": {
       "description": "A picture.",
       "properties": {
+        "@accessibility": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/AccessibilityAttributes",
+          "description": "Attributes for assistive technologies, such as a screen reader: label, a short name that replaces the name that the renderer derives from what the component shows; description, more about it; live, off, polite or assertive, how a screen reader reads a change; and hidden, true to hide the component and its children from them."
+        },
         "component": {
           "const": "Image"
         },
@@ -742,6 +786,10 @@
     "List": {
       "description": "A list that scrolls.",
       "properties": {
+        "@accessibility": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/AccessibilityAttributes",
+          "description": "Attributes for assistive technologies, such as a screen reader: label, a short name that replaces the name that the renderer derives from what the component shows; description, more about it; live, off, polite or assertive, how a screen reader reads a change; and hidden, true to hide the component and its children from them."
+        },
         "align": {
           "description": "Cross-axis alignment of the children. stretch, the default, makes each child as wide across as the container; start, center and end keep each child's own size.",
           "enum": [
@@ -781,6 +829,10 @@
     "Modal": {
       "description": "A dialog: only its trigger shows, and an interaction with the trigger opens the dialog over the surface, with the content in it. Esc, the close button or a click outside the dialog closes it. Whether it is open is the renderer's own state.",
       "properties": {
+        "@accessibility": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/AccessibilityAttributes",
+          "description": "Attributes for assistive technologies, such as a screen reader: label, a short name that replaces the name that the renderer derives from what the component shows; description, more about it; live, off, polite or assertive, how a screen reader reads a change; and hidden, true to hide the component and its children from them."
+        },
         "component": {
           "const": "Modal"
         },
@@ -807,6 +859,10 @@
     "ProgressBar": {
       "description": "A bar that shows how far a task is. The owner changes value, for example with updateDataModel at the path that it binds; the user cannot change it.",
       "properties": {
+        "@accessibility": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/AccessibilityAttributes",
+          "description": "Attributes for assistive technologies, such as a screen reader: label, a short name that replaces the name that the renderer derives from what the component shows; description, more about it; live, off, polite or assertive, how a screen reader reads a change; and hidden, true to hide the component and its children from them."
+        },
         "component": {
           "const": "ProgressBar"
         },
@@ -835,6 +891,10 @@
     "Row": {
       "description": "Children from left to right.",
       "properties": {
+        "@accessibility": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/AccessibilityAttributes",
+          "description": "Attributes for assistive technologies, such as a screen reader: label, a short name that replaces the name that the renderer derives from what the component shows; description, more about it; live, off, polite or assertive, how a screen reader reads a change; and hidden, true to hide the component and its children from them."
+        },
         "align": {
           "description": "Cross-axis alignment of the children. stretch, the default, makes each child as wide across as the container; start, center and end keep each child's own size.",
           "enum": [
@@ -879,6 +939,10 @@
     "Slider": {
       "description": "A control for a number within a range. As the user moves it, the renderer writes the number to its own copy of the data model at the path that value binds (A2UI's two-way binding), as a TextField writes its text. It writes only a number from min to max, on a step when steps is set.",
       "properties": {
+        "@accessibility": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/AccessibilityAttributes",
+          "description": "Attributes for assistive technologies, such as a screen reader: label, a short name that replaces the name that the renderer derives from what the component shows; description, more about it; live, off, polite or assertive, how a screen reader reads a change; and hidden, true to hide the component and its children from them."
+        },
         "@checks": {
           "description": "Validation checks on the input: each a condition, a binding or a call that gives a boolean, and an optional message. The message of each check that fails shows under the input.",
           "items": {
@@ -926,6 +990,10 @@
     "Surfaces": {
       "description": "The local layout only: a place that shows the surfaces of one group, each in its frame, in the order that they were created.",
       "properties": {
+        "@accessibility": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/AccessibilityAttributes",
+          "description": "Attributes for assistive technologies, such as a screen reader: label, a short name that replaces the name that the renderer derives from what the component shows; description, more about it; live, off, polite or assertive, how a screen reader reads a change; and hidden, true to hide the component and its children from them."
+        },
         "component": {
           "const": "Surfaces"
         },
@@ -956,6 +1024,10 @@
     "Tabs": {
       "description": "A set of tabs, each with a title and a child component. Only the active tab's child shows; the first tab is active at the start. Which tab is active is the renderer's own state.",
       "properties": {
+        "@accessibility": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/AccessibilityAttributes",
+          "description": "Attributes for assistive technologies, such as a screen reader: label, a short name that replaces the name that the renderer derives from what the component shows; description, more about it; live, off, polite or assertive, how a screen reader reads a change; and hidden, true to hide the component and its children from them."
+        },
         "component": {
           "const": "Tabs"
         },
@@ -995,6 +1067,10 @@
     "Terminal": {
       "description": "The local layout only: the terminal of the session's connection. Its cells, keys, selection and size are moseygui's, never a document's.",
       "properties": {
+        "@accessibility": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/AccessibilityAttributes",
+          "description": "Attributes for assistive technologies, such as a screen reader: label, a short name that replaces the name that the renderer derives from what the component shows; description, more about it; live, off, polite or assertive, how a screen reader reads a change; and hidden, true to hide the component and its children from them."
+        },
         "component": {
           "const": "Terminal"
         },
@@ -1011,6 +1087,10 @@
     "Text": {
       "description": "Text, with a fixed Markdown subset: **bold**, *italic* and `inline code`. There are no links, images, HTML, headings or lists: their syntax shows as it is written. Use a Button for a link.",
       "properties": {
+        "@accessibility": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/AccessibilityAttributes",
+          "description": "Attributes for assistive technologies, such as a screen reader: label, a short name that replaces the name that the renderer derives from what the component shows; description, more about it; live, off, polite or assertive, how a screen reader reads a change; and hidden, true to hide the component and its children from them."
+        },
         "component": {
           "const": "Text"
         },
@@ -1042,6 +1122,10 @@
     "TextField": {
       "description": "A field for text input. As the user types, the renderer writes the text to its own copy of the data model at the path that value binds (A2UI's two-way binding). A Button's action context binds that path to send the text; with sendDataModel, the data model carries it too. Enter in the field does nothing by itself: bind Enter in mosey_keys to submit.",
       "properties": {
+        "@accessibility": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/AccessibilityAttributes",
+          "description": "Attributes for assistive technologies, such as a screen reader: label, a short name that replaces the name that the renderer derives from what the component shows; description, more about it; live, off, polite or assertive, how a screen reader reads a change; and hidden, true to hide the component and its children from them."
+        },
         "@checks": {
           "description": "Validation checks on the input: each a condition, a binding or a call that gives a boolean, and an optional message. The message of each check that fails shows under the input.",
           "items": {
@@ -1056,6 +1140,10 @@
         "label": {
           "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
           "description": "The text label for the input field."
+        },
+        "placeholder": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+          "description": "The text to display in the empty field. With a placeholder, the label shows above the field."
         },
         "value": {
           "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
@@ -1574,7 +1662,7 @@
       "type": "object"
     }
   },
-  "instructions": "Surfaces for mosey (docs/spec/ui.md). Terminal and Surfaces are for the local layout only: mosey refuses them from a program. createSurface.metadata.extensions may hold mosey_group, mosey_label, mosey_keys and mosey_frame; mosey owns the prefix mosey_. The local layout (layout.jsonl) may also hold mosey_mode, \"separate\" (the default) or \"combined\", and root must reach exactly one Terminal. mosey also takes A2UI's basic catalog, https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json: this catalog restates its components and functions, with Terminal, Surfaces, ColorPicker, ProgressBar and FileChooser as mosey's own, which the basic catalog id does not take. A surface's catalogId, a component's @catalogId and a call's catalogId each name one of the two; an item with no id takes the surface's, and an item with neither is refused. Video and AudioPlayer are not supported yet. A dynamic value may call a function of this catalog's functions, which the renderer evaluates; code never crosses the wire. An action is an event to the surface's owner. Bind the subject's id into an action's context, and in a list bind a row's value, never its position. Page large data: send the rows that show. One surface is at most 16 KiB in mosey's binary form. Write compact JSON, with no white space between tokens and no escape that JSON does not need: a line over 256 KiB closes the connection, even when its surface would fit.",
+  "instructions": "Surfaces for mosey (docs/spec/ui.md). Terminal and Surfaces are for the local layout only: mosey refuses them from a program. createSurface.metadata.extensions may hold mosey_group, mosey_label, mosey_keys and mosey_frame; mosey owns the prefix mosey_. The local layout (layout.jsonl) may also hold mosey_mode, \"separate\" (the default) or \"combined\", and root must reach exactly one Terminal. mosey also takes A2UI's basic catalog, https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json: this catalog restates its components and functions, with Terminal, Surfaces, ColorPicker, ProgressBar and FileChooser as mosey's own, which the basic catalog id does not take. A surface's catalogId, a component's @catalogId and a call's catalogId each name one of the two; an item with no id takes the surface's, and an item with neither is refused. Video and AudioPlayer are not supported yet. A component's @metadata is taken and ignored. A dynamic value may call a function of this catalog's functions, which the renderer evaluates; code never crosses the wire. An action is an event to the surface's owner. Bind the subject's id into an action's context, and in a list bind a row's value, never its position. Page large data: send the rows that show. One surface is at most 16 KiB in mosey's binary form. Write compact JSON, with no white space between tokens and no escape that JSON does not need: a line over 256 KiB closes the connection, even when its surface would fit.",
   "protocolVersion": "1.0",
   "title": "mosey catalog v1"
 }

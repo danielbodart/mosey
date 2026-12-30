@@ -540,6 +540,19 @@ func (b *builder) component(parent *node, sc scope, c driver.Component) bool {
 			n.attrs = map[string]string{"live": live, "container-live": live}
 		}
 	}
+	if c.Placeholder != "" {
+		// A TextField's placeholder goes as GTK 4 gives an entry's: the
+		// attribute placeholder-text (B36). A screen reader also reads the
+		// description, so it is the placeholder too while the owner gives
+		// none.
+		if n.attrs == nil {
+			n.attrs = map[string]string{}
+		}
+		n.attrs["placeholder-text"] = clean(c.Placeholder)
+		if n.desc == "" {
+			n.desc = clean(c.Placeholder)
+		}
+	}
 	st := States(0).With(StateVisible)
 	if c.Enabled {
 		st = st.With(StateEnabled, StateSensitive)
@@ -582,7 +595,10 @@ func (b *builder) component(parent *node, sc scope, c driver.Component) bool {
 		if c.Revealed {
 			st = st.With(StateChecked)
 		}
-		press.ID = c.ID
+		// The node names the field; the bare suffix says "its eye". So
+		// the model holds no component id, which is any text (B36), and
+		// a component whose id ends in ".eye" cannot take the press.
+		press.ID = driver.EyeSuffix
 		n.act = &action{name: "click", desc: "Show or hide the field's text", req: press}
 	case "CheckBox":
 		st = st.With(StateFocusable, StateCheckable)

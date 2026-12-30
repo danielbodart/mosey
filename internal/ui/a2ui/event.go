@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"math"
 	"slices"
+	"strconv"
 	"unsafe"
 
 	"github.com/danielbodart/mosey/internal/ui/tlv"
@@ -65,6 +66,14 @@ type ActionEvent struct {
 	// Context is the action's context, resolved at the press from the
 	// renderer's copy of the data model [A2UI]: always an object.
 	Context Value
+	// UserMessage is the event's userMessage, resolved at the press as a
+	// context value is, when HasUserMessage says that the event has one
+	// [A2UI Action.event.userMessage; renderer_to_agent.json,
+	// action.userMessage] [D: Dan, 2026-12-30, B36 of
+	// docs/plans/base-catalog-and-themes.md]. It is at most
+	// tlv.MaxString bytes of text.
+	UserMessage    string
+	HasUserMessage bool
 	// Edits are what the user wrote to the renderer's copy of the data
 	// model, in order: A2UI's two-way binding of a TextField. The
 	// renderer sends them only for a surface with sendDataModel, so that
@@ -127,12 +136,13 @@ func SharedString(b []byte) Value {
 // window's event loop (ui.md §5.6). The array is made at its full size
 // first, so no growth leaves a copy behind.
 func (a ActionEvent) Detach() ActionEvent {
-	n := stringBytes(a.Context)
+	n := stringBytes(a.Context) + len(a.UserMessage)
 	for _, e := range a.Edits {
 		n += len(e.Path) + stringBytes(e.Value)
 	}
 	held := make([]byte, 0, n)
 	a.Context = detachValue(a.Context, &held)
+	a.UserMessage = detachString(a.UserMessage, &held)
 	if a.Edits != nil {
 		edits := make([]Edit, len(a.Edits))
 		for i, e := range a.Edits {
@@ -145,7 +155,7 @@ func (a ActionEvent) Detach() ActionEvent {
 }
 
 // Wipe zeroes the array that Detach made, and so the strings of a's
-// context and edits. It does nothing to an event that Detach did not
+// context, userMessage and edits. It does nothing to an event that Detach did not
 // make.
 func (a ActionEvent) Wipe() { clear(a.held) }
 
@@ -201,13 +211,20 @@ func detachValue(v Value, held *[]byte) Value {
 	return v
 }
 
-// Format prints a as a struct, with its context and its edits as
-// [secret] when it is marked: no form of fmt shows an obscured
-// TextField's value (ui.md §5.6).
+// Format prints a as a struct, with its context, its userMessage and
+// its edits as [secret] when it is marked: no form of fmt shows an
+// obscured TextField's value (ui.md §5.6). The userMessage, which a
+// binding may fill, is quoted, so that it cannot add a line to a log.
 func (a ActionEvent) Format(f fmt.State, _ rune) {
-	ctx, edits := "[secret]", "[secret]"
+	ctx, edits, msg := "[secret]", "[secret]", "[secret]"
+	if !a.HasUserMessage {
+		msg = "none"
+	}
 	if !a.Secret {
 		ctx = string(AppendValueJSON(nil, a.Context))
+		if a.HasUserMessage {
+			msg = strconv.Quote(a.UserMessage)
+		}
 		var b []byte
 		for i, e := range a.Edits {
 			if i > 0 {
@@ -219,7 +236,8 @@ func (a ActionEvent) Format(f fmt.State, _ rune) {
 		}
 		edits = "[" + string(b) + "]"
 	}
-	fmt.Fprintf(f, "{Seq:%d Name:%s Source:%s Context:%s Edits:%s Secret:%t}", a.Seq, a.Name, a.Source, ctx, edits, a.Secret)
+	// The name and the source are ids, which LogID escapes (B36).
+	fmt.Fprintf(f, "{Seq:%d Name:%s Source:%s Context:%s UserMessage:%s Edits:%s Secret:%t}", a.Seq, LogID(a.Name), LogID(a.Source), ctx, msg, edits, a.Secret)
 }
 
 // LogValue is a for slog: its context and its edits are [secret] when it
@@ -347,15 +365,18 @@ func (a ActionEvent) encode() (ActionEvent, []byte, error) {
 }
 
 // appendActionEvent appends the body of an action event (ui.md §6): seq,
-// name, source component id, context, then, for an event with a mark or
-// edits, the mark and the edits, and no tail. An event with neither ends
-// after its context, as one from before the mark did.
+// name, source component id, context, then, for an event with a mark,
+// edits or a userMessage, the mark and the edits, then, for an event with
+// a userMessage, the count of the edits even when it is 0, the edits, the
+// byte 1 and the userMessage; and no tail. An event with none of them ends after
+// its context, as one from before the mark did, and one without a
+// userMessage as one from before B36 did.
 func appendActionEvent(b []byte, a ActionEvent) []byte {
 	b = tlv.AppendUvarint(b, a.Seq)
 	b = tlv.AppendStr(b, a.Name)
 	b = tlv.AppendStr(b, a.Source)
 	b = tlv.AppendContext(b, a.Context, a.refs())
-	if !a.Secret && len(a.Edits) == 0 {
+	if !a.Secret && len(a.Edits) == 0 && !a.HasUserMessage {
 		return b
 	}
 	mark := byte(0)
@@ -363,12 +384,15 @@ func appendActionEvent(b []byte, a ActionEvent) []byte {
 		mark = 1
 	}
 	b = append(b, mark)
-	if len(a.Edits) > 0 {
+	if len(a.Edits) > 0 || a.HasUserMessage {
 		b = tlv.AppendUvarint(b, uint64(len(a.Edits)))
 		for _, e := range a.Edits {
 			b = tlv.AppendStr(b, e.Path)
 			b = tlv.AppendValue(b, e.Value)
 		}
+	}
+	if a.HasUserMessage {
+		b = tlv.AppendStr(append(b, 1), a.UserMessage)
 	}
 	return b
 }
@@ -376,15 +400,18 @@ func appendActionEvent(b []byte, a ActionEvent) []byte {
 // actionEventLen is the length that appendActionEvent appends for a.
 func actionEventLen(a ActionEvent) int {
 	n := uvarintLen(a.Seq) + tlv.StrLen(a.Name) + tlv.StrLen(a.Source) + tlv.ContextLen(a.Context, a.refs())
-	if !a.Secret && len(a.Edits) == 0 {
+	if !a.Secret && len(a.Edits) == 0 && !a.HasUserMessage {
 		return n
 	}
 	n++
-	if len(a.Edits) > 0 {
+	if len(a.Edits) > 0 || a.HasUserMessage {
 		n += uvarintLen(uint64(len(a.Edits)))
 		for _, e := range a.Edits {
 			n += tlv.StrLen(e.Path) + tlv.ValueLen(e.Value)
 		}
+	}
+	if a.HasUserMessage {
+		n += 1 + tlv.StrLen(a.UserMessage)
 	}
 	return n
 }
@@ -455,7 +482,9 @@ func uvarintLen(n uint64) int {
 // context's top level may be a reference to an edit (tlv.LongContext),
 // which expand checks and fills once the edits are read. Then the mark, 0
 // or 1, and the edits: each a path that is an absolute pointer to a
-// member, within MaxPath, and a value by the same rules. What follows is
+// member, within MaxPath, and a value by the same rules. Then a byte, 0
+// for no userMessage or 1 for one, and the userMessage, text of at most
+// tlv.MaxString bytes (B36). What follows is
 // a later release's tail, skipped (versioning.md §8.2 rule 4). Only proto
 // knows the surface, so it holds a long string to a longText field
 // (Surface.CheckAction).
@@ -500,6 +529,15 @@ func readActionEvent(body []byte) (ActionEvent, error) {
 				break
 			}
 			a.Edits = append(a.Edits, e)
+		}
+	}
+	if r.Err() == nil && r.Len() > 0 {
+		switch r.Byte() {
+		case 0:
+		case 1:
+			a.UserMessage, a.HasUserMessage = r.Text(tlv.MaxString), true
+		default:
+			r.Fail(fmt.Errorf("%w: the userMessage mark is neither 0 nor 1", tlv.ErrMalformed))
 		}
 	}
 	r.Skip()

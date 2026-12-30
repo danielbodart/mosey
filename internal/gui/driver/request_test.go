@@ -78,7 +78,7 @@ func TestALineOutsideTheGrammarIsRefused(t *testing.T) {
 		`{"op":"focus","surface":-1}`,
 		`{"op":"focus","surface":1.5}`,
 		`{"op":"focus","surface":18446744073709551616}`,
-		`{"op":"focus","id":"9lives"}`,
+		`{"op":"focus","id":"a\u007fb"}`,
 		`{"op":"focus","id":"a","node":1}`,
 		`{"op":"type"}`,
 		`{"op":"type","text":""}`,
@@ -160,6 +160,9 @@ func FuzzRequest(f *testing.F) {
 		`{"op":"scroll","x":1,"y":2,"steps":3}`, `{"op":"drag","x":1,"y":2,"to_x":3,"to_y":4}`, `{"op":"wait","match":"a"}`, `{"op":"events","from":1}`,
 		`{"op":"tree","op":"tree"}`, `{"op":"focus","surface":1,"node":2}`, `{"op":"buttons","layout":"close:"}`,
 		`{"op":"screenshot"}`, `{"op":"screen"}`, `{"op":"events","from":2}`,
+		// B36: ids of any text with no control character.
+		`{"op":"press","surface":1,"id":"send-it.now"}`, `{"op":"press","surface":1,"id":"\u00e9 a\"b.eye"}`,
+		`{"op":"focus","surface":1,"id":"a\u0085b"}`,
 	} {
 		f.Add([]byte(s))
 	}
@@ -214,4 +217,22 @@ func TestAWaitEndsWhenItsTimeoutPasses(t *testing.T) {
 			t.Fatalf("%q after %v", out.String(), time.Since(start))
 		}
 	})
+}
+
+// B36: a component's id is any text of 1 to a2ui.MaxID bytes with no
+// control character, as A2UI's ids are, and an eye is such an id with
+// ".eye".
+func TestAnIDOfAnyTextWithoutAControlIsAComponentsID(t *testing.T) {
+	for _, id := range []string{"a-b.c", "é 名前", `a/b "q"`, "\u202ertl", "x.eye", strings.Repeat("x", 64) + ".eye"} {
+		line, _ := json.Marshal(map[string]any{"op": "press", "surface": 7, "id": id})
+		if r, err := Parse(append(line, '\n')); err != nil || r.ID != id {
+			t.Errorf("%q: %+v, %v", id, r, err)
+		}
+	}
+	for _, id := range []string{"a\u0085b", "a\x7fb", strings.Repeat("x", 65)} {
+		line, _ := json.Marshal(map[string]any{"op": "press", "surface": 7, "id": id})
+		if _, err := Parse(append(line, '\n')); !errors.Is(err, ErrRequest) {
+			t.Errorf("%q: %v", id, err)
+		}
+	}
 }

@@ -23,6 +23,7 @@ import (
 	"github.com/danielbodart/mosey/internal/gui/menu"
 	"github.com/danielbodart/mosey/internal/gui/mouse"
 	"github.com/danielbodart/mosey/internal/screen"
+	"github.com/danielbodart/mosey/internal/ui/a2ui"
 	"github.com/danielbodart/mosey/internal/userenv"
 )
 
@@ -332,10 +333,10 @@ func pointerCursor(m screen.Modes, link bool) pointer.Cursor {
 // call to another function opens nothing.
 func (w *window) runCall(d *uiWidgets, seq uint64, open string, err error, source, how string) {
 	if err != nil {
-		uilogf("surface %s id=%d source=%s call not run: %v", how, seq, source, err)
+		uilogf("surface %s id=%d source=%s call not run: %v", how, seq, a2ui.LogID(source), err)
 		return
 	}
-	keylogf("surface %s id=%d source=%s call", how, seq, source)
+	keylogf("surface %s id=%d source=%s call", how, seq, a2ui.LogID(source))
 	if open != "" {
 		openLink(open, w.env.Environ, d.drawn[seq].obscured)
 	}

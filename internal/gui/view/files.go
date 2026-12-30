@@ -218,7 +218,9 @@ func (b *builder) fileChooser(n *Node, c *a2ui.Component, scope checks.Scope) {
 // its label. Each row is four nodes, a Button, a Row, an Icon and a Text,
 // so the rows past the room are cut whole, and the parts after the List
 // go only when every row fits. A part's key comes from the chooser's key
-// and an id with "#", which no component id has.
+// and an id with "#". A component id may hold "#" too (B36), but no
+// component is a child of the chooser or of its parts, so no other node
+// has their parent key, and the keys do not meet.
 func (b *builder) fileParts(n *Node, confirm *Node, name string) []*Node {
 	part := func(typ, id string, f FilePart) *Node {
 		return &Node{Type: typ, ID: n.ID, Key: key(n.Key, id, -1), File: f, Picker: n.Key}

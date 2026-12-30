@@ -119,7 +119,7 @@ func (s *Surface) appendOwned(b []byte) []byte {
 	var rec []byte
 	for _, k := range s.Keys {
 		rec = tlv.AppendStr(rec[:0], k.Key)
-		rec = wireAction(rec, k.Action)
+		rec = wireAction(rec, k.Action, true)
 		b = tlv.AppendRecord(b, rec)
 	}
 	b = tlv.AppendValue(b, s.Data)
@@ -192,6 +192,14 @@ func appendComponent(b []byte, c *Component) []byte {
 			opt = wireProp(opt, pd, p)
 		}
 	}
+	// The userMessage of the action, after every prop: its index is the
+	// highest (UserMessageIndex).
+	for _, p := range c.Props {
+		if pd, _ := def.PropByIndex(p.Index); pd.Kind == KAction && p.Action.UserMessage != nil {
+			opt = tlv.AppendUvarint(opt, UserMessageIndex)
+			opt = tlv.AppendBytes(opt, wireDyn(nil, *p.Action.UserMessage))
+		}
+	}
 	b = tlv.AppendCritical(b, crit)
 	return append(b, opt...)
 }
@@ -236,10 +244,44 @@ func wireProp(b []byte, pd *PropDef, p Prop) []byte {
 			}
 		}
 	case KAction:
-		v = wireAction(v, p.Action)
+		v = wireAction(v, p.Action, false)
+	case KAccess:
+		v = wireAccess(v, p.Access)
 	}
 	b = tlv.AppendUvarint(b, uint64(p.Index))
 	return tlv.AppendBytes(b, v)
+}
+
+// The members of @accessibility on the wire (KAccess, ui.md §4.2): each
+// is an index, then its value with its length in front, as a prop is, so
+// that a reader skips a member of a later release.
+const (
+	accessLabel       = 1
+	accessDescription = 2
+	accessLive        = 3
+	accessHidden      = 4
+)
+
+// wireAccess appends @accessibility (ui.md §4.2): the members that it
+// has, in index order, each an index and its value in a record. label
+// and description are a string's dynamic value, live its place in
+// AccessLive, and hidden a boolean's dynamic value.
+func wireAccess(b []byte, a *Access) []byte {
+	var v []byte
+	dyn := func(i uint64, d *Dyn) {
+		if d != nil {
+			b = tlv.AppendUvarint(b, i)
+			b = tlv.AppendBytes(b, wireDyn(v[:0], *d))
+		}
+	}
+	dyn(accessLabel, a.Label)
+	dyn(accessDescription, a.Description)
+	if a.Live != "" {
+		b = tlv.AppendUvarint(b, accessLive)
+		b = tlv.AppendBytes(b, tlv.AppendUvarint(v[:0], uint64(slices.Index(AccessLive, a.Live))))
+	}
+	dyn(accessHidden, a.Hidden)
+	return b
 }
 
 // wirePairs appends a list of pairs (ui.md §4.2): a count, then a record
@@ -291,8 +333,10 @@ func wireCall(b []byte, c *Call) []byte {
 
 // wireAction appends an action (ui.md §4.2): the event form is its name
 // and its context; the functionCall form is a name of 0 bytes, which no
-// event has (validID), then its call.
-func wireAction(b []byte, a Action) []byte {
+// event has (validID), then its call. inline is true in a key's record,
+// which has a tail, so the userMessage follows the context there. In a
+// component, the userMessage is a record of its own (UserMessageIndex).
+func wireAction(b []byte, a Action, inline bool) []byte {
 	if a.Call != nil {
 		return wireCall(tlv.AppendStr(b, ""), a.Call)
 	}
@@ -301,6 +345,12 @@ func wireAction(b []byte, a Action) []byte {
 	for _, e := range a.Context {
 		b = tlv.AppendStr(b, e.Key)
 		b = wireDyn(b, e.Value)
+	}
+	// The userMessage, only when the event has one: the byte 1, then a
+	// string's dynamic value. An event without one ends after its
+	// context, as one from before B36 did.
+	if inline && a.UserMessage != nil {
+		b = wireDyn(append(b, 1), *a.UserMessage)
 	}
 	return b
 }
@@ -590,7 +640,7 @@ func (d *decoder) readKeys(body *tlv.Reader) ([]KeyBinding, error) {
 			d.lossy = true
 			continue
 		}
-		a, err := readAction(kr)
+		a, err := readAction(kr, true)
 		if errors.Is(err, tlv.ErrUnknown) {
 			// A call to a function, or a parameter, of a later release,
 			// in the key's action or its context: the binding drops
@@ -675,12 +725,14 @@ func (d *decoder) readComponent(cr *tlv.Reader) (*Component, error) {
 	if !validID(c.ID) {
 		return nil, malformed("the component id %.64q is outside the grammar", c.ID)
 	}
+	// lid is the id as errors show it (LogID, B36).
+	lid := LogID(c.ID)
 	def, ok := LookupCode(uint8(code))
 	if code > math.MaxUint8 || !ok {
-		return nil, unknown("%s: the component type %d", c.ID, code)
+		return nil, unknown("%s: the component type %d", lid, code)
 	}
 	if def.LocalOnly {
-		return nil, fmt.Errorf("%s: %s: %w", c.ID, def.Name, errLocalOnly)
+		return nil, fmt.Errorf("%s: %s: %w", lid, def.Name, errLocalOnly)
 	}
 	c.Type = def.Code
 	var last uint64
@@ -690,21 +742,21 @@ func (d *decoder) readComponent(cr *tlv.Reader) (*Component, error) {
 			return nil, err
 		}
 		if idx <= last {
-			return nil, malformed("%s: the prop index %d is not after %d", c.ID, idx, last)
+			return nil, malformed("%s: the prop index %d is not after %d", lid, idx, last)
 		}
 		last = idx
 		pd, ok := def.PropByIndex(uint8(idx))
 		if idx > math.MaxUint8 || !ok {
 			// A critical prop of a later release (ui.md §4.2): refuse the
 			// component, and read no more of it.
-			return nil, unknown("%s: the critical prop index %d", c.ID, idx)
+			return nil, unknown("%s: the critical prop index %d", lid, idx)
 		}
 		if !pd.Critical {
-			return nil, malformed("%s: the optional prop %s in the critical section", c.ID, pd.Name)
+			return nil, malformed("%s: the optional prop %s in the critical section", lid, pd.Name)
 		}
 		p, keep, err := d.readProp(crit.Record(), pd, crit)
 		if err != nil {
-			return nil, fmt.Errorf("%s.%s: %w", c.ID, pd.Name, err)
+			return nil, fmt.Errorf("%s.%s: %w", lid, pd.Name, err)
 		}
 		if keep {
 			c.Props = append(c.Props, p)
@@ -715,7 +767,7 @@ func (d *decoder) readComponent(cr *tlv.Reader) (*Component, error) {
 	// 3).
 	for _, pd := range def.Props {
 		if _, ok := c.Prop(pd.Index); pd.Critical && !ok {
-			return nil, malformed("%s: %s needs %s", c.ID, def.Name, pd.Name)
+			return nil, malformed("%s: %s needs %s", lid, def.Name, pd.Name)
 		}
 	}
 	last = 0
@@ -725,9 +777,15 @@ func (d *decoder) readComponent(cr *tlv.Reader) (*Component, error) {
 			return nil, err
 		}
 		if idx <= last {
-			return nil, malformed("%s: the prop index %d is not after %d", c.ID, idx, last)
+			return nil, malformed("%s: the prop index %d is not after %d", lid, idx, last)
 		}
 		last = idx
+		if idx == UserMessageIndex {
+			if err := c.readUserMessage(cr.Record(), cr); err != nil {
+				return nil, fmt.Errorf("%s: the userMessage: %w", lid, err)
+			}
+			continue
+		}
 		pd, ok := def.PropByIndex(uint8(idx))
 		if idx > math.MaxUint8 || !ok {
 			// An optional prop of a later release: skip it (ui.md §4.2).
@@ -739,17 +797,45 @@ func (d *decoder) readComponent(cr *tlv.Reader) (*Component, error) {
 			continue
 		}
 		if pd.Critical {
-			return nil, malformed("%s: the critical prop %s in the optional section", c.ID, pd.Name)
+			return nil, malformed("%s: the critical prop %s in the optional section", lid, pd.Name)
 		}
 		p, keep, err := d.readProp(cr.Record(), pd, cr)
 		if err != nil {
-			return nil, fmt.Errorf("%s.%s: %w", c.ID, pd.Name, err)
+			return nil, fmt.Errorf("%s.%s: %w", lid, pd.Name, err)
 		}
 		if keep {
 			c.Props = append(c.Props, p)
 		}
 	}
 	return c, nil
+}
+
+// readUserMessage reads the record of the userMessage of c's action
+// (UserMessageIndex), a string's dynamic value that fills the record. c
+// must have an action in its event form. The props are read already:
+// the index is past each of them.
+func (c *Component) readUserMessage(r, parent *tlv.Reader) error {
+	if err := parent.Err(); err != nil {
+		return err
+	}
+	d, err := readTypedDyn(r, KString)
+	if err != nil {
+		return err
+	}
+	if err := r.Err(); err != nil {
+		return err
+	}
+	if r.Len() > 0 {
+		return malformed("%d bytes after the userMessage", r.Len())
+	}
+	def := c.Def()
+	for i, p := range c.Props {
+		if pd, _ := def.PropByIndex(p.Index); pd.Kind == KAction && p.Action.Call == nil {
+			c.Props[i].Action.UserMessage = &d
+			return nil
+		}
+	}
+	return malformed("a userMessage with no event")
 }
 
 // readProp reads one prop's value, which fills its record exactly. parent
@@ -819,7 +905,9 @@ func (d *decoder) readProp(vr *tlv.Reader, pd *PropDef, parent *tlv.Reader) (p P
 	case KChildren:
 		p.Children, err = readChildren(vr)
 	case KAction:
-		p.Action, err = readAction(vr)
+		p.Action, err = readAction(vr, false)
+	case KAccess:
+		p.Access, err = d.readAccess(vr)
 	}
 	if err == nil && vr.Err() == nil {
 		if why := pathRule(pd, &p); why != "" {
@@ -834,6 +922,62 @@ func (d *decoder) readProp(vr *tlv.Reader, pd *PropDef, parent *tlv.Reader) (p P
 		return Prop{}, false, err
 	}
 	return p, true, nil
+}
+
+// readAccess reads @accessibility (wireAccess), with the rules that the
+// JSON checks hold it to (reader.access). A member of a later release, or
+// a live that this build does not know, is skipped (versioning.md §8.2
+// rule 5): each only describes the component to a screen reader.
+func (d *decoder) readAccess(vr *tlv.Reader) (*Access, error) {
+	a := &Access{}
+	var last uint64
+	for vr.Len() > 0 {
+		idx := vr.Uvarint(math.MaxUint64)
+		mr := vr.Record()
+		if err := vr.Err(); err != nil {
+			return nil, err
+		}
+		if idx <= last {
+			return nil, malformed("the accessibility member %d is not after %d", idx, last)
+		}
+		last = idx
+		var err error
+		switch idx {
+		case accessLabel, accessDescription:
+			var x Dyn
+			if x, err = readTypedDyn(mr, KString); err == nil {
+				if idx == accessLabel {
+					a.Label = &x
+				} else {
+					a.Description = &x
+				}
+			}
+		case accessHidden:
+			var x Dyn
+			if x, err = readTypedDyn(mr, KBool); err == nil {
+				a.Hidden = &x
+			}
+		case accessLive:
+			i := mr.Uvarint(math.MaxUint64)
+			if mr.Err() == nil && i < uint64(len(AccessLive)) {
+				a.Live = AccessLive[i]
+			} else if mr.Err() == nil {
+				d.lossy = true
+				mr.Skip()
+			}
+		default:
+			d.lossy = true
+			mr.Skip()
+		}
+		if err != nil {
+			return nil, err
+		}
+		mr.End()
+		if err := mr.Err(); err != nil {
+			return nil, err
+		}
+	}
+	return a, nil
 }
 
 // readIcon reads an Icon's name in one of its forms, with the rules that
@@ -1146,7 +1290,7 @@ func readContextDyn(vr *tlv.Reader) (Dyn, error) {
 // the id grammar and a context sorted by key, and in its functionCall
 // form a call, with the rules that the JSON checks hold each to, so that
 // the wire takes no action that a socket line could not give.
-func readAction(r *tlv.Reader) (Action, error) {
+func readAction(r *tlv.Reader, inline bool) (Action, error) {
 	a := Action{Name: r.Str(MaxID)}
 	if err := r.Err(); err != nil {
 		return Action{}, err
@@ -1195,6 +1339,24 @@ func readAction(r *tlv.Reader) (Action, error) {
 		}
 		e.Value = v
 		a.Context = append(a.Context, e)
+	}
+	// The userMessage (wireAction): none at the end of the action, or
+	// the byte 1 and a string's dynamic value, held to the rules of a
+	// typed value as the JSON checks hold it (B36). In a key's record
+	// the action ends where its record does. In a prop it is not here
+	// (UserMessageIndex), so bytes after the context are malformed.
+	if inline && r.Len() > 0 {
+		if m := r.Byte(); r.Err() == nil && m != 1 {
+			return Action{}, malformed("the userMessage mark %d", m)
+		}
+		if err := r.Err(); err != nil {
+			return Action{}, err
+		}
+		d, err := readTypedDyn(r, KString)
+		if err != nil {
+			return Action{}, err
+		}
+		a.UserMessage = &d
 	}
 	return a, nil
 }
