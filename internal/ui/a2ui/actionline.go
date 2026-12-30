@@ -16,9 +16,9 @@ const TypeAction = "action"
 // sendDataModel true (ui.md §5.4). A2UI v1.0 puts the data model in the
 // metadata of the A2A message that carries the action, but the socket has
 // no such envelope, and action.metadata permits only extensions [A2UI
-// agent_to_renderer.json, renderer_to_agent.json]. The name has the id
-// grammar that A2UI asks of an extension key, and mosey owns the mosey_
-// prefix (ui.md §5.2).
+// agent_to_renderer.json, renderer_to_agent.json]. The name is an
+// identifier, as A2UI asks of an extension key, and mosey owns the
+// mosey_ prefix (ui.md §5.2).
 const ExtDataModel = "mosey_dataModel"
 
 // timestampLayout is RFC 3339 with milliseconds (ui.md §5.4) [RFC 3339].

@@ -379,15 +379,16 @@ func (m *reader) window() string {
 	return s
 }
 
-// id is a component's id in A2UI's grammar, or a window button's name.
-// An obscured TextField's eye is its id with ".eye".
+// id is a component's id in A2UI's grammar (a2ui.ValidID), or a window
+// button's name. An obscured TextField's eye is its id with ".eye". An id
+// may itself end in ".eye" (B36): moseygui finds a component of that
+// whole id first.
 func (m *reader) id() string {
 	s, ok := m.str("id")
 	if !ok {
 		return ""
 	}
-	base := strings.TrimSuffix(s, EyeSuffix)
-	if !validID(base) {
+	if !a2ui.ValidID(s) && !a2ui.ValidID(strings.TrimSuffix(s, EyeSuffix)) {
 		m.fail(`"id" is not a component's id`)
 		return ""
 	}
@@ -396,20 +397,6 @@ func (m *reader) id() string {
 
 // EyeSuffix names an obscured TextField's eye: the field's id, then it.
 const EyeSuffix = ".eye"
-
-// validID is A2UI's id grammar (ui.md §4.1): a letter or _, then
-// letters, digits and _, at most a2ui.MaxID bytes.
-func validID(s string) bool {
-	if s == "" || len(s) > a2ui.MaxID || s[0] >= '0' && s[0] <= '9' {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		if c := s[i]; !(c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9') {
-			return false
-		}
-	}
-	return true
-}
 
 // text is a type request's text: no control character, so a key that
 // the program reads as a command comes only from a key request.

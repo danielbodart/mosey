@@ -715,12 +715,14 @@ func (d *decoder) readComponent(cr *tlv.Reader) (*Component, error) {
 	if !validID(c.ID) {
 		return nil, malformed("the component id %.64q is outside the grammar", c.ID)
 	}
+	// lid is the id as errors show it (LogID, B36).
+	lid := LogID(c.ID)
 	def, ok := LookupCode(uint8(code))
 	if code > math.MaxUint8 || !ok {
-		return nil, unknown("%s: the component type %d", c.ID, code)
+		return nil, unknown("%s: the component type %d", lid, code)
 	}
 	if def.LocalOnly {
-		return nil, fmt.Errorf("%s: %s: %w", c.ID, def.Name, errLocalOnly)
+		return nil, fmt.Errorf("%s: %s: %w", lid, def.Name, errLocalOnly)
 	}
 	c.Type = def.Code
 	var last uint64
@@ -730,21 +732,21 @@ func (d *decoder) readComponent(cr *tlv.Reader) (*Component, error) {
 			return nil, err
 		}
 		if idx <= last {
-			return nil, malformed("%s: the prop index %d is not after %d", c.ID, idx, last)
+			return nil, malformed("%s: the prop index %d is not after %d", lid, idx, last)
 		}
 		last = idx
 		pd, ok := def.PropByIndex(uint8(idx))
 		if idx > math.MaxUint8 || !ok {
 			// A critical prop of a later release (ui.md §4.2): refuse the
 			// component, and read no more of it.
-			return nil, unknown("%s: the critical prop index %d", c.ID, idx)
+			return nil, unknown("%s: the critical prop index %d", lid, idx)
 		}
 		if !pd.Critical {
-			return nil, malformed("%s: the optional prop %s in the critical section", c.ID, pd.Name)
+			return nil, malformed("%s: the optional prop %s in the critical section", lid, pd.Name)
 		}
 		p, keep, err := d.readProp(crit.Record(), pd, crit)
 		if err != nil {
-			return nil, fmt.Errorf("%s.%s: %w", c.ID, pd.Name, err)
+			return nil, fmt.Errorf("%s.%s: %w", lid, pd.Name, err)
 		}
 		if keep {
 			c.Props = append(c.Props, p)
@@ -755,7 +757,7 @@ func (d *decoder) readComponent(cr *tlv.Reader) (*Component, error) {
 	// 3).
 	for _, pd := range def.Props {
 		if _, ok := c.Prop(pd.Index); pd.Critical && !ok {
-			return nil, malformed("%s: %s needs %s", c.ID, def.Name, pd.Name)
+			return nil, malformed("%s: %s needs %s", lid, def.Name, pd.Name)
 		}
 	}
 	last = 0
@@ -765,7 +767,7 @@ func (d *decoder) readComponent(cr *tlv.Reader) (*Component, error) {
 			return nil, err
 		}
 		if idx <= last {
-			return nil, malformed("%s: the prop index %d is not after %d", c.ID, idx, last)
+			return nil, malformed("%s: the prop index %d is not after %d", lid, idx, last)
 		}
 		last = idx
 		pd, ok := def.PropByIndex(uint8(idx))
@@ -779,11 +781,11 @@ func (d *decoder) readComponent(cr *tlv.Reader) (*Component, error) {
 			continue
 		}
 		if pd.Critical {
-			return nil, malformed("%s: the critical prop %s in the optional section", c.ID, pd.Name)
+			return nil, malformed("%s: the critical prop %s in the optional section", lid, pd.Name)
 		}
 		p, keep, err := d.readProp(cr.Record(), pd, cr)
 		if err != nil {
-			return nil, fmt.Errorf("%s.%s: %w", c.ID, pd.Name, err)
+			return nil, fmt.Errorf("%s.%s: %w", lid, pd.Name, err)
 		}
 		if keep {
 			c.Props = append(c.Props, p)

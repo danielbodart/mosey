@@ -144,3 +144,86 @@ func TestAUserMessageOverMaxStringIsNotSent(t *testing.T) {
 		t.Fatalf("%v, %d events", err, e.Len())
 	}
 }
+
+// B36: an id is any valid UTF-8 of 1 to MaxID bytes with no control
+// character: no C0, no DEL and no C1.
+func TestAnIDIsAnyTextWithoutAControlCharacter(t *testing.T) {
+	for _, id := range []string{"a", "1st", "a b", "a-b.c", "é 名前", `a/b "q"`, "\u202ertl", "\u200b", "x.eye", strings.Repeat("x", MaxID), "#L"} {
+		if !validID(id) {
+			t.Errorf("%q is refused", id)
+		}
+	}
+	for _, id := range []string{"", "a\x00", "a\tb", "a\nb", "a\x7fb", "a\u0080b", "a\u009fb", "\xff", strings.Repeat("x", MaxID+1)} {
+		if validID(id) {
+			t.Errorf("%q is taken", id)
+		}
+	}
+}
+
+// B36: LogID leaves a plain id as it is, so a log line stays as it was,
+// and quotes every other one with each byte outside printable ASCII
+// escaped, so that no id adds a line or a field, or turns the text.
+func TestLogIDEscapesEveryIDThatIsNotPlain(t *testing.T) {
+	for in, want := range map[string]string{
+		"root":           "root",
+		"a-b.c_d":        "a-b.c_d",
+		"a b":            `"a b"`,
+		"x=1 source=y":   `"x=1 source=y"`,
+		"a\"b":           `"a\"b"`,
+		"\u202ertl":      `"\u202ertl"`,
+		"é":              `"\u00e9"`,
+		"two\nlines":     `"two\nlines"`,
+		"":               `""`,
+		"`code` *b* [l]": "\"`code` *b* [l]\"",
+	} {
+		if got := LogID(in); got != want {
+			t.Errorf("LogID(%q) = %s, want %s", in, got, want)
+		}
+	}
+}
+
+// B36: an extension key is a UAX #31 identifier, as A2UI asks, not only
+// its ASCII part.
+func TestAnExtensionKeyIsAUnicodeIdentifier(t *testing.T) {
+	for _, k := range []string{"mosey_group", "_x", "données", "名前", "a1", "e\u0301"} {
+		if !validExtensionKey(k) {
+			t.Errorf("%q is refused", k)
+		}
+	}
+	for _, k := range []string{"", "1a", "a b", "a-b", "a.b", "\u0301a", "\u202ex"} {
+		if validExtensionKey(k) {
+			t.Errorf("%q is taken", k)
+		}
+	}
+}
+
+// B36: a component id with a space, a dot or a dash, or one that is not
+// ASCII, reads from a line, crosses the wire, and is named so in the
+// owner's action line.
+func TestAnIDOfAnyTextCrossesTheWireAndReachesTheOwner(t *testing.T) {
+	s := surfaceOf(t, 1, `{"version":"1.0","createSurface":{"surfaceId":"form-1.main",`+catalog+`,"components":[`+
+		`{"id":"root","component":"Column","children":["send.form-1"]},`+
+		`{"id":"send.form-1","component":"Button","child":"é 名前","action":{"event":{"name":"send it"}}},`+
+		`{"id":"é 名前","component":"Text","text":"Go"}]}}`)
+	roundTrip(t, NewSurfaces(), surfacesOf(t, s))
+	line := AppendActionLine(nil, "form-1.main", ActionEvent{Seq: 1, Name: "send it", Source: "send.form-1", Context: ObjectOf()}, time.Unix(0, 0), nil)
+	var v struct {
+		Action struct {
+			Name      string `json:"name"`
+			SurfaceID string `json:"surfaceId"`
+			Source    string `json:"sourceComponentId"`
+		} `json:"action"`
+	}
+	if err := json.Unmarshal(line, &v); err != nil || v.Action.Name != "send it" || v.Action.SurfaceID != "form-1.main" || v.Action.Source != "send.form-1" {
+		t.Fatalf("%s: %+v, %v", line, v, err)
+	}
+}
+
+// B36: an error about a component names its id as LogID gives it, so an
+// id cannot add a line to a log or to the white bar.
+func TestAnErrorNamesAnIDOnlyEscaped(t *testing.T) {
+	_, err := CheckJSONLine(lf([]byte(create(`{"id":"a\u202e b","component":"Text","text":"x","bogus":1}`))), Remote)
+	if err == nil || strings.Contains(err.Error(), "\u202e") || !strings.Contains(err.Error(), `\u202e`) {
+		t.Fatalf("the error is %v", err)
+	}
+}

@@ -162,7 +162,7 @@ func (d *uiWidgets) fieldPress(seq uint64, n *uiview.Node, p f32.Point, clicks i
 			e.SetCaret(at, extend)
 		}
 	})
-	keylogf("surface field id=%d source=%s press clicks=%d", seq, n.ID, clicks)
+	keylogf("surface field id=%d source=%s press clicks=%d", seq, a2ui.LogID(n.ID), clicks)
 }
 
 // fieldDrag moves the caret of the TextField n of the surface seq to the
@@ -177,7 +177,7 @@ func (d *uiWidgets) fieldDrag(seq uint64, n *uiview.Node, p f32.Point, release b
 	d.move(seq, n, func(e *secret.Entry) { e.SetCaret(caret.ByteOffset(e.Bytes(), r), true) })
 	if release {
 		fc.dragging = false
-		keylogf("surface field id=%d source=%s drag", seq, n.ID)
+		keylogf("surface field id=%d source=%s drag", seq, a2ui.LogID(n.ID))
 	}
 }
 
@@ -544,20 +544,20 @@ func (d *uiWidgets) fieldCopy(seq uint64, n *uiview.Node, cut bool) {
 		what = "cut"
 	}
 	if n.Variant == "obscured" {
-		uilogf("surface field id=%d source=%s %s: nothing, the field is obscured", seq, n.ID, what)
+		uilogf("surface field id=%d source=%s %s: nothing, the field is obscured", seq, a2ui.LogID(n.ID), what)
 		return
 	}
 	var b []byte
 	d.move(seq, n, func(e *secret.Entry) { b = bytes.Clone(e.Selected()) })
 	if len(b) == 0 {
-		keylogf("surface field id=%d source=%s %s: nothing selected", seq, n.ID, what)
+		keylogf("surface field id=%d source=%s %s: nothing selected", seq, a2ui.LogID(n.ID), what)
 		return
 	}
 	if cut {
 		d.edit(seq, n, func(e *secret.Entry) { e.DeleteSelection() })
 	}
 	d.fieldClip.write = b
-	keylogf("surface field id=%d source=%s %s bytes=%d", seq, n.ID, what, len(b))
+	keylogf("surface field id=%d source=%s %s bytes=%d", seq, a2ui.LogID(n.ID), what, len(b))
 }
 
 // writeFieldClip puts a field's copy on the clipboard: the frame of the

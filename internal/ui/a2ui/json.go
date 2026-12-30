@@ -522,22 +522,24 @@ func (r *reader) component(v Value) Component {
 		return Component{}
 	}
 	c := Component{ID: r.id("a component id", member(v, "id"))}
+	// lid is the id as errors show it (LogID, B36).
+	lid := LogID(c.ID)
 	name := r.str("component", member(v, "component"))
-	ref := r.catalog(c.ID, v, "@catalogId", false)
+	ref := r.catalog(lid, v, "@catalogId", false)
 	def, ok := LookupComponent(name)
 	if r.err != nil {
 		return Component{}
 	}
 	if !ok {
 		if why, held := heldBack[name]; held {
-			r.fail("%s: %s", c.ID, why)
+			r.fail("%s: %s", lid, why)
 		} else {
-			r.fail("%s: an unknown component", c.ID)
+			r.fail("%s: an unknown component", lid)
 		}
 		return Component{}
 	}
 	if def.Mosey && ref == BasicCatalog {
-		r.fail("%s: %s is mosey's own, not a component of the basic catalog", c.ID, def.Name)
+		r.fail("%s: %s is mosey's own, not a component of the basic catalog", lid, def.Name)
 		return Component{}
 	}
 	if ref == NoCatalog {
@@ -547,7 +549,7 @@ func (r *reader) component(v Value) Component {
 		}
 	}
 	if def.LocalOnly && r.scope != Local {
-		r.fail("%s: %s is only for the local layout", c.ID, def.Name)
+		r.fail("%s: %s is only for the local layout", lid, def.Name)
 		return Component{}
 	}
 	c.Type = def.Code
@@ -556,14 +558,14 @@ func (r *reader) component(v Value) Component {
 			continue
 		}
 		if m.K == "@metadata" {
-			r.metadata(c.ID+".@metadata", m.V)
+			r.metadata(lid+".@metadata", m.V)
 			if r.err != nil {
 				return Component{}
 			}
 			continue
 		}
 		if _, ok := def.Prop(m.K); !ok {
-			r.fail("%s: %s has no property %.64q", c.ID, def.Name, m.K)
+			r.fail("%s: %s has no property %.64q", lid, def.Name, m.K)
 			return Component{}
 		}
 	}
@@ -571,11 +573,11 @@ func (r *reader) component(v Value) Component {
 		x, ok := get(v, pd.Name)
 		if !ok {
 			if pd.Critical {
-				r.fail("%s: %s needs %s", c.ID, def.Name, pd.Name)
+				r.fail("%s: %s needs %s", lid, def.Name, pd.Name)
 			}
 			continue
 		}
-		c.Props = append(c.Props, r.prop(&pd, c.ID+"."+pd.Name, x))
+		c.Props = append(c.Props, r.prop(&pd, lid+"."+pd.Name, x))
 	}
 	if r.err != nil {
 		return Component{}

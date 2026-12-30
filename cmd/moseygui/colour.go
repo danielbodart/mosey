@@ -119,7 +119,7 @@ func (d *uiWidgets) colourValue(seq uint64, path a2ui.Pointer) string {
 func (d *uiWidgets) setChannel(seq uint64, p *uiview.Node, v float64) {
 	st, ok := d.copyOf(seq)
 	if !ok || p.Path == nil {
-		uilogf("surface colour id=%d source=%s: no path to write", seq, p.ID)
+		uilogf("surface colour id=%d source=%s: no path to write", seq, a2ui.LogID(p.ID))
 		return
 	}
 	pk := nodeKey{seq, p.Picker}
@@ -133,14 +133,14 @@ func (d *uiWidgets) setChannel(seq uint64, p *uiview.Node, v float64) {
 	o = uiview.SetChannel(o, p.Part, v)
 	hex := uiview.ColourHex(o)
 	if err := st.SetColour(p.Path, hex); err != nil {
-		uilogf("surface colour id=%d source=%s: %v", seq, p.ID, err)
+		uilogf("surface colour id=%d source=%s: %v", seq, a2ui.LogID(p.ID), err)
 		return
 	}
 	d.colours[pk] = o
 	// The tree that the last frame drew shows it at once, so that a
 	// second key in this frame steps from it (view.Select).
 	d.keepColours(seq, d.drawn[seq].root)
-	keylogf("surface colour id=%d source=%s value=%s", seq, p.ID, hex)
+	keylogf("surface colour id=%d source=%s value=%s", seq, a2ui.LogID(p.ID), hex)
 }
 
 // editHex runs f with the draft of the hex field n of a ColorPicker of
@@ -157,13 +157,13 @@ func (d *uiWidgets) editHex(seq uint64, n *uiview.Node, f func(e *secret.Entry))
 		return true
 	}
 	if err := st.SetColour(n.Path, hex); err != nil {
-		uilogf("surface colour id=%d source=%s: %v", seq, n.ID, err)
+		uilogf("surface colour id=%d source=%s: %v", seq, a2ui.LogID(n.ID), err)
 		return true
 	}
 	d.drafts.Wrote(nodeKey{seq, n.Key}, hex)
 	// A typed colour is exact: the sliders show its own OKLCH.
 	delete(d.colours, nodeKey{seq, n.Picker})
-	keylogf("surface colour id=%d source=%s value=%s", seq, n.ID, hex)
+	keylogf("surface colour id=%d source=%s value=%s", seq, a2ui.LogID(n.ID), hex)
 	return true
 }
 

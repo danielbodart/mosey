@@ -204,7 +204,7 @@ func (w *window) fieldText(d *uiWidgets, text string) bool {
 			uilogf("surface field id=%d: text refused", s.Seq)
 		}
 	}) {
-		uilogf("surface field id=%d source=%s: no path to write", s.Seq, n.ID)
+		uilogf("surface field id=%d source=%s: no path to write", s.Seq, a2ui.LogID(n.ID))
 	}
 	return true
 }

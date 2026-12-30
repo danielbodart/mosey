@@ -51,7 +51,7 @@ func (w *window) pressButton(d *uiWidgets, seq uint64, n *uiview.Node, how strin
 	if n.Invalid {
 		// A Button whose checks fail is disabled [A2UI web_core's
 		// Button]: a press does nothing, and the log says why.
-		uilogf("surface %s id=%d source=%s action=%s not sent: its checks fail", how, seq, n.ID, n.Action.Name)
+		uilogf("surface %s id=%d source=%s action=%s not sent: its checks fail", how, seq, a2ui.LogID(n.ID), a2ui.LogID(n.Action.Name))
 		return
 	}
 	if n.File == uiview.FileDir || n.File == uiview.FileEntry {
@@ -65,7 +65,7 @@ func (w *window) pressButton(d *uiWidgets, seq uint64, n *uiview.Node, how strin
 	if n.ActionErr != nil {
 		// A call of the context failed (B24): the press sends
 		// nothing, as one that breaks a bound of ui.md §6 (act).
-		uilogf("surface %s id=%d source=%s action=%s not sent: %v", how, seq, n.ID, n.Action.Name, n.ActionErr)
+		uilogf("surface %s id=%d source=%s action=%s not sent: %v", how, seq, a2ui.LogID(n.ID), a2ui.LogID(n.Action.Name), n.ActionErr)
 		return
 	}
 	w.act(d, seq, n.Action, n.ID, how)
@@ -78,7 +78,7 @@ func (w *window) pressButton(d *uiWidgets, seq uint64, n *uiview.Node, how strin
 func (w *window) pressFile(d *uiWidgets, seq uint64, n *uiview.Node, how string) {
 	fc := nodeByKey(d.drawn[seq].root, n.Picker)
 	if fc == nil {
-		uilogf("surface file id=%d source=%s: no chooser", seq, n.ID)
+		uilogf("surface file id=%d source=%s: no chooser", seq, a2ui.LogID(n.ID))
 		return
 	}
 	if paths, ok := uiview.FileChoose(fc, d.chosenPaths(seq, n.Path), n); ok {
@@ -108,14 +108,14 @@ func (d *uiWidgets) chosenPaths(seq uint64, path a2ui.Pointer) []string {
 func (d *uiWidgets) setPaths(seq uint64, n *uiview.Node, paths []string) {
 	st, ok := d.copyOf(seq)
 	if !ok || n.Path == nil {
-		uilogf("surface file id=%d source=%s: no path to write", seq, n.ID)
+		uilogf("surface file id=%d source=%s: no path to write", seq, a2ui.LogID(n.ID))
 		return
 	}
 	if err := st.SetPaths(n.Path, paths); err != nil {
-		uilogf("surface file id=%d source=%s: %v", seq, n.ID, err)
+		uilogf("surface file id=%d source=%s: %v", seq, a2ui.LogID(n.ID), err)
 		return
 	}
-	keylogf("surface file id=%d source=%s paths=%d", seq, n.ID, len(paths))
+	keylogf("surface file id=%d source=%s paths=%d", seq, a2ui.LogID(n.ID), len(paths))
 }
 
 // firstPath is the first of paths, or "".

@@ -968,9 +968,9 @@ func (d *uiWidgets) logSurfaceButtons(bs []placedAt) {
 		at := fmt.Sprintf("rect=%d,%d-%d,%d", b.rect.Min.X, b.rect.Min.Y, b.rect.Max.X, b.rect.Max.Y)
 		if d.buttons[b.key] != b.context+at {
 			d.buttons[b.key] = b.context + at
-			keylogf("surface button id=%d source=%s %s", b.key.seq, b.source, at)
+			keylogf("surface button id=%d source=%s %s", b.key.seq, a2ui.LogID(b.source), at)
 			if b.context != "" {
-				keylogf("surface row id=%d source=%s context=%s %s", b.key.seq, b.source, b.context, at)
+				keylogf("surface row id=%d source=%s context=%s %s", b.key.seq, a2ui.LogID(b.source), b.context, at)
 			}
 		}
 	}
@@ -989,7 +989,7 @@ func (d *uiWidgets) logSurfaceButtons(bs []placedAt) {
 // only the channel and the log.
 func (w *window) pressed(d *uiWidgets, seq uint64, n *uiview.Node) {
 	if seq == 0 {
-		keylogf("layout press id=%s", n.ID)
+		keylogf("layout press id=%s", a2ui.LogID(n.ID))
 		w.localAction(n.Action.Name, true)
 		return
 	}
@@ -1184,7 +1184,7 @@ func emptyText(n *uiview.Node) string {
 func (d *uiWidgets) toggleEye(seq uint64, n *uiview.Node) {
 	k := nodeKey{seq, n.Key}
 	d.revealed[k] = !d.revealed[k]
-	keylogf("surface field id=%d source=%s shown=%t", seq, n.ID, d.revealed[k])
+	keylogf("surface field id=%d source=%s shown=%t", seq, a2ui.LogID(n.ID), d.revealed[k])
 }
 
 // selectField puts the selection on the TextField n of the surface seq,
@@ -1300,7 +1300,7 @@ func (w *window) act(d *uiWidgets, seq uint64, ev a2ui.ActionEvent, source, how 
 	// says so here, where the press is logged. The hosts list's press is
 	// held to it too: a host that it gives is one that the UI takes.
 	if err := ev.Check(); err != nil {
-		uilogf("surface %s id=%d source=%s action=%s not sent: %v", how, seq, source, ev.Name, err)
+		uilogf("surface %s id=%d source=%s action=%s not sent: %v", how, seq, a2ui.LogID(source), a2ui.LogID(ev.Name), err)
 		return
 	}
 	if seq == hosts.Seq {
@@ -1317,13 +1317,13 @@ func (w *window) act(d *uiWidgets, seq uint64, ev a2ui.ActionEvent, source, how 
 	if w.pressPassphrase(seq, ev) {
 		// A press on the passphrase question acts on it, here: moseygui
 		// made it, and no owner gets it (ui.md §7.5).
-		keylogf("passphrase %s id=%d source=%s action=%s", how, seq, source, ev.Name)
+		keylogf("passphrase %s id=%d source=%s action=%s", how, seq, a2ui.LogID(source), a2ui.LogID(ev.Name))
 		return
 	}
 	if w.pressConsent(seq, ev) {
 		// A press on the copy question answers it, here: moseygui made
 		// it, and no owner gets it (ui.md §7.4).
-		keylogf("consent %s id=%d source=%s action=%s", how, seq, source, ev.Name)
+		keylogf("consent %s id=%d source=%s action=%s", how, seq, a2ui.LogID(source), a2ui.LogID(ev.Name))
 		return
 	}
 	if w.pressList(seq, ev, source) {
@@ -1334,9 +1334,9 @@ func (w *window) act(d *uiWidgets, seq uint64, ev a2ui.ActionEvent, source, how 
 	select {
 	case w.uiDraw.presses <- ev:
 		sent = true
-		keylogf("surface %s id=%d source=%s action=%s", how, seq, source, ev.Name)
+		keylogf("surface %s id=%d source=%s action=%s", how, seq, a2ui.LogID(source), a2ui.LogID(ev.Name))
 	default:
-		uilogf("surface %s id=%d source=%s action=%s dropped: %d presses wait", how, seq, source, ev.Name, maxPresses)
+		uilogf("surface %s id=%d source=%s action=%s dropped: %d presses wait", how, seq, a2ui.LogID(source), a2ui.LogID(ev.Name), maxPresses)
 	}
 }
 

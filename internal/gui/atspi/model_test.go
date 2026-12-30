@@ -305,7 +305,7 @@ func TestDoActionGivesTheSamePressAsAClick(t *testing.T) {
 	}
 	eye := find(t, m, RoleToggleButton, "show the text")
 	r = call(t, m, eye, IfaceAction, "DoAction", int32(0))
-	if r.Act == nil || r.Act.ID != "pass.eye" || r.Act.Node != 12 || r.Act.Op != driver.OpPress {
+	if r.Act == nil || r.Act.ID != driver.EyeSuffix || r.Act.Node != 12 || r.Act.Op != driver.OpPress {
 		t.Errorf("eye act %+v", r.Act)
 	}
 	closer := find(t, m, RoleButton, "")

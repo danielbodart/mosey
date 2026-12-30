@@ -8,6 +8,7 @@ import (
 
 	"github.com/danielbodart/mosey/internal/bootstrap"
 	"github.com/danielbodart/mosey/internal/gui/newwindow"
+	"github.com/danielbodart/mosey/internal/ui/a2ui"
 )
 
 // openWindow starts a new moseygui for the launch that newwindow.For
@@ -47,7 +48,7 @@ func (w *window) openWindow() {
 func (w *window) openSessionsWindow(host, action, session string) {
 	l := newwindow.ForSessionsPress(host, action, session)
 	if l.Args == nil {
-		keylogf("sessions window refused host=%s action=%s session=%q", host, action, session)
+		keylogf("sessions window refused host=%s action=%s session=%q", host, a2ui.LogID(action), session)
 		log.Printf("moseygui: opening a window from the sessions list of %s: %s", host, l.Refused)
 		return
 	}

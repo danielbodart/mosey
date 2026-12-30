@@ -161,13 +161,13 @@ func (r *renderer) plainLabel(gtx layout.Context, s, v string, c color.NRGBA) la
 func (d *uiWidgets) toggle(seq uint64, n *uiview.Node) {
 	st, ok := d.copyOf(seq)
 	if !ok || n.Path == nil {
-		uilogf("surface checkbox id=%d source=%s: no path to write", seq, n.ID)
+		uilogf("surface checkbox id=%d source=%s: no path to write", seq, a2ui.LogID(n.ID))
 		return
 	}
 	v, _ := a2ui.Lookup(d.drawnSurface(seq).Data, n.Path)
 	checked := !(v.Kind == a2ui.Bool && v.B)
 	st.SetBool(n.Path, checked)
-	keylogf("surface checkbox id=%d source=%s checked=%t", seq, n.ID, checked)
+	keylogf("surface checkbox id=%d source=%s checked=%t", seq, a2ui.LogID(n.ID), checked)
 }
 
 // slideState is a Slider's drag: its gesture, and while a pointer holds
@@ -335,14 +335,14 @@ func (d *uiWidgets) setNumber(seq uint64, n *uiview.Node, v float64) {
 	}
 	st, ok := d.copyOf(seq)
 	if !ok || n.Path == nil {
-		uilogf("surface slider id=%d source=%s: no path to write", seq, n.ID)
+		uilogf("surface slider id=%d source=%s: no path to write", seq, a2ui.LogID(n.ID))
 		return
 	}
 	if err := st.SetNumber(n.Path, v); err != nil {
-		uilogf("surface slider id=%d source=%s: %v", seq, n.ID, err)
+		uilogf("surface slider id=%d source=%s: %v", seq, a2ui.LogID(n.ID), err)
 		return
 	}
-	keylogf("surface slider id=%d source=%s value=%s", seq, n.ID, strconv.FormatFloat(v, 'g', -1, 64))
+	keylogf("surface slider id=%d source=%s value=%s", seq, a2ui.LogID(n.ID), strconv.FormatFloat(v, 'g', -1, 64))
 }
 
 // MaxFilter bounds the text of a ChoicePicker's filter, in bytes: more
@@ -791,7 +791,7 @@ func (r *renderer) choiceClicked(gtx layout.Context, seq uint64, n *uiview.Node,
 func (d *uiWidgets) choose(seq uint64, n *uiview.Node, i int) {
 	st, ok := d.copyOf(seq)
 	if !ok || n.Path == nil {
-		uilogf("surface choice id=%d source=%s: no path to write", seq, n.ID)
+		uilogf("surface choice id=%d source=%s: no path to write", seq, a2ui.LogID(n.ID))
 		return
 	}
 	var now []string
@@ -804,10 +804,10 @@ func (d *uiWidgets) choose(seq uint64, n *uiview.Node, i int) {
 	}
 	chosen := uiview.Choose(n, now, i)
 	if err := st.SetChoices(n.Path, chosen, uiview.OptionValues(n)); err != nil {
-		uilogf("surface choice id=%d source=%s: %v", seq, n.ID, err)
+		uilogf("surface choice id=%d source=%s: %v", seq, a2ui.LogID(n.ID), err)
 		return
 	}
-	keylogf("surface choice id=%d source=%s item=%d chosen=%d", seq, n.ID, i, len(chosen))
+	keylogf("surface choice id=%d source=%s item=%d chosen=%d", seq, a2ui.LogID(n.ID), i, len(chosen))
 }
 
 // filterText adds text to the filter of the selected ChoicePicker n of

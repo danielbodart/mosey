@@ -202,6 +202,9 @@ What each act does:
 - `press`: presses a component, as a click or Space does. With no
   `surface` in the main window, `id` can name a window button:
   `minimize`, `maximize` or `close`. `FIELD.eye` names a field's eye.
+  An id may itself end in `.eye` [D: Dan, 2026-12-30, B36]: a component whose whole id
+  is the `id` comes first, so the eye of a field named `a` is `a.eye`
+  only while no component has the id `a.eye`. Give `node` then.
   A press on a `CheckBox` toggles it. A press on a closed `Modal` opens
   it, as a click on its trigger does, and on an open one closes it, as
   its close button does. A press on a `Button` in a `Modal`'s trigger

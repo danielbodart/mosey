@@ -595,7 +595,10 @@ func (b *builder) component(parent *node, sc scope, c driver.Component) bool {
 		if c.Revealed {
 			st = st.With(StateChecked)
 		}
-		press.ID = c.ID
+		// The node names the field; the bare suffix says "its eye". So
+		// the model holds no component id, which is any text (B36), and
+		// a component whose id ends in ".eye" cannot take the press.
+		press.ID = driver.EyeSuffix
 		n.act = &action{name: "click", desc: "Show or hide the field's text", req: press}
 	case "CheckBox":
 		st = st.With(StateFocusable, StateCheckable)

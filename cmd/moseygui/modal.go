@@ -11,6 +11,7 @@ import (
 	"gioui.org/widget"
 
 	uiview "github.com/danielbodart/mosey/internal/gui/view"
+	"github.com/danielbodart/mosey/internal/ui/a2ui"
 )
 
 // A Modal (stage 3 step 10 of docs/plans/base-catalog-and-themes.md,
@@ -74,11 +75,11 @@ func (d *uiWidgets) openModal(seq uint64, n *uiview.Node) {
 	if n.Children[0].Invalid {
 		// A Modal opens only when its trigger's checks pass [A2UI's
 		// Flutter renderer: the trigger's isValid].
-		uilogf("surface modal id=%d source=%s not opened: its trigger's checks fail", seq, n.ID)
+		uilogf("surface modal id=%d source=%s not opened: its trigger's checks fail", seq, a2ui.LogID(n.ID))
 		return
 	}
 	d.modals[k] = d.sel[seq]
-	keylogf("surface modal id=%d source=%s open=true", seq, n.ID)
+	keylogf("surface modal id=%d source=%s open=true", seq, a2ui.LogID(n.ID))
 	d.focus.Take(seq)
 	if parts := d.parts(seq); len(parts) > 0 && parts[0].Modal == n {
 		d.setSelection(seq, parts, uiview.On(n))
@@ -100,7 +101,7 @@ func (d *uiWidgets) closeModal(seq uint64, n *uiview.Node) {
 		return
 	}
 	delete(d.modals, k)
-	keylogf("surface modal id=%d source=%s open=false", seq, n.ID)
+	keylogf("surface modal id=%d source=%s open=false", seq, a2ui.LogID(n.ID))
 	parts := d.parts(seq)
 	d.setSelection(seq, parts, uiview.Closed(parts, n, prev))
 }

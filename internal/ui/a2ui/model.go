@@ -4,7 +4,10 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/danielbodart/mosey/internal/ui/hop"
 	"github.com/danielbodart/mosey/internal/ui/tlv"
@@ -579,26 +582,72 @@ func (s *Surface) checkTree() error {
 	return nil
 }
 
-// validID is the grammar of a surface id, a component id and an action's
-// name: 1..MaxID bytes of ASCII letters, digits and "_", not first a digit
-// (ui.md §4.1) [S13: a subset of A2UI's UAX #31 rule].
+// validID is the grammar of an A2UI id: a surface id, a component id,
+// an action's name, a child's id and a template's component. A2UI gives
+// each the type string and no pattern [A2UI common_types.json,
+// ComponentId; agent_to_renderer.json, surfaceId]. mosey takes any valid
+// UTF-8 of 1..MaxID bytes with no control character: no C0, no DEL and
+// no C1 [D: Dan, 2026-12-30, B36 of docs/plans/base-catalog-and-themes.md].
+// The bound and the controls are mosey's: an id is a key, never text to
+// draw, and every place that logs or shows one escapes it (LogID).
 func validID(s string) bool {
-	if s == "" || len(s) > MaxID || s[0] >= '0' && s[0] <= '9' {
+	if s == "" || len(s) > MaxID || !utf8.ValidString(s) {
 		return false
 	}
-	for i := 0; i < len(s); i++ {
-		if c := s[i]; !(c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9') {
+	for _, r := range s {
+		if r < 0x20 || r >= 0x7f && r <= 0x9f {
 			return false
 		}
 	}
 	return true
 }
 
+// ValidID is validID for the driver's requests (internal/gui/driver).
+func ValidID(s string) bool { return validID(s) }
+
+// LogID is s as it goes into a log line, an error or other text that a
+// person reads: as it is when it has only ASCII letters, digits and
+// "_", "-", ".", ":", "/", "#", "@" and "+", which no reader takes for
+// a separator or a quote, else quoted in Go's syntax with every byte
+// outside printable ASCII escaped. So an id cannot add a line to a log,
+// fake a field such as "source=x", or turn text with a bidi or a
+// zero-width character (B36).
+func LogID(s string) string {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.IndexByte("_-.:/#@+", c) >= 0) {
+			return strconv.QuoteToASCII(s)
+		}
+	}
+	if s == "" {
+		return `""`
+	}
+	return s
+}
+
 // validExtensionKey is the grammar of a key of metadata.extensions, of
-// createSurface and of a component's @metadata. A2UI's keys are UAX #31
-// identifiers; mosey takes the ASCII part of that rule only [S13: as for
-// ids].
-func validExtensionKey(s string) bool { return validID(s) }
+// createSurface and of a component's @metadata: a UAX #31 identifier, as
+// A2UI asks [A2UI common_types.json, Extensions]. Go has no XID
+// properties, so the rule is UAX #31's by general category: a letter, a
+// letter number or "_" first, then letters, letter numbers, marks (Mn,
+// Mc), decimal digits and connector punctuation (Pc). It leaves out the
+// few Other_ID_Start and Other_ID_Continue characters, so it is no
+// looser than A2UI's.
+func validExtensionKey(s string) bool {
+	if s == "" || !utf8.ValidString(s) {
+		return false
+	}
+	for i, r := range s {
+		start := r == '_' || unicode.IsLetter(r) || unicode.Is(unicode.Nl, r)
+		if i == 0 && !start {
+			return false
+		}
+		if !start && !unicode.In(r, unicode.Mn, unicode.Mc, unicode.Nd, unicode.Pc) {
+			return false
+		}
+	}
+	return true
+}
 
 // validGroup is the grammar of mosey_group and of a Surfaces group:
 // 1..MaxGroup bytes of a-z, 0-9 and "-" (ui.md §11) [choice].

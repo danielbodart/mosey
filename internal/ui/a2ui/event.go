@@ -236,7 +236,8 @@ func (a ActionEvent) Format(f fmt.State, _ rune) {
 		}
 		edits = "[" + string(b) + "]"
 	}
-	fmt.Fprintf(f, "{Seq:%d Name:%s Source:%s Context:%s UserMessage:%s Edits:%s Secret:%t}", a.Seq, a.Name, a.Source, ctx, msg, edits, a.Secret)
+	// The name and the source are ids, which LogID escapes (B36).
+	fmt.Fprintf(f, "{Seq:%d Name:%s Source:%s Context:%s UserMessage:%s Edits:%s Secret:%t}", a.Seq, LogID(a.Name), LogID(a.Source), ctx, msg, edits, a.Secret)
 }
 
 // LogValue is a for slog: its context and its edits are [secret] when it

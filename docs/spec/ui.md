@@ -594,7 +594,7 @@ A surface has:
 
 | part | what | who writes it |
 |---|---|---|
-| id | the A2UI `surfaceId`: 1..`MaxID` bytes of ASCII letters, digits and `_`, not first a digit [S13: a subset of UAX #31]. It is unique only in its owner's connection, and only proto holds it (§5.5) | the owner |
+| id | the A2UI `surfaceId`: 1..`MaxID` bytes of valid UTF-8 with no control character (no C0, no DEL, no C1), the id grammar of every A2UI id (below) [D: Dan, 2026-12-30, B36]. It is unique only in its owner's connection, and only proto holds it (§5.5) | the owner |
 | catalog | the default catalog id: mosey's, the basic catalog's, or none (§7). Only proto and the local layout hold it. The wire does not carry it | the owner |
 | group | `mosey_group`, or none (§11) | the owner |
 | label | `mosey_label`, or none (§8) | the owner |
@@ -606,6 +606,28 @@ A surface has:
 | hops | the hop chain (§8) | proto, never the owner |
 | writes | the write counts: for each path, the number of the owner's last counted write there (below) | proto, never the owner |
 | seq | the order of creation in the session: a counter that only goes up. It is the surface's key in the UI state, the TLV and the action event | proto |
+
+**The id grammar** [D: Dan, 2026-12-30, B36]. A2UI gives each id the type string,
+with no pattern [A2UI `common_types.json` `ComponentId`,
+`agent_to_renderer.json` `surfaceId`]. So every A2UI id in mosey is 1
+to `MaxID` bytes of valid UTF-8 with no control character: no C0, no
+DEL and no C1. These ids are a surface id, a component id, a child, a
+template's `componentId` and an event's `name`. The bound and the
+controls are mosey's: an id is a key, never text to draw. Every place
+that puts an id into text for a person escapes it (`a2ui.LogID`):
+
+- An id of ASCII letters, digits and `_ - . : / # @ +` shows as it is.
+  Any other id shows in Go's quoted form, with each byte outside
+  printable ASCII escaped. So an id cannot add a line or a field to a
+  log, and a bidi or a zero-width character cannot turn the text.
+- These places use it: moseygui's UI and key logs (`source=`,
+  `action=`, `layout press id=`), which also go to the driver's event
+  stream; the errors of the JSON check and of the wire, which reach
+  the error line and the white bar; the driver's errors; and the
+  action event's log form.
+- JSON (the owner's lines, the driver tree) escapes an id as JSON
+  does. No id reaches a D-Bus path, an AT-SPI path, a file name or
+  Markdown: AT-SPI paths and the frame use numbers.
 
 The owner and the `surfaceId` are not in the UI state. Only proto
 knows them (§5.5). So the ids of two owners never collide, and an origin
@@ -1123,8 +1145,10 @@ whose name is the type.
   `mosey_label`, `mosey_keys` and `mosey_frame` (§8, §11–§13). Any other
   member of `extensions` that starts with `mosey_` is refused: mosey
   owns that prefix. Other extension members are ignored: A2UI permits
-  them [A2UI]. Each extension key has the id grammar of §4.1, the ASCII
-  part of A2UI's UAX #31 rule. `mosey_label` is a string of 1 to
+  them [A2UI]. Each extension key is a UAX #31 identifier, as A2UI
+  asks, read by general category: a letter, a letter number or `_`
+  first, then letters, letter numbers, marks (Mn, Mc), decimal digits
+  and connector punctuation (Pc) [D: Dan, 2026-12-30, B36]. `mosey_label` is a string of 1 to
   `MaxString` bytes. `mosey_frame` takes only `"off"`. `mosey_mode` is
   for the local layout only (§11), so the socket refuses it as any
   other unknown `mosey_` member.

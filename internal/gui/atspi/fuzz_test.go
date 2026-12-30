@@ -108,7 +108,8 @@ func fuzzTree(shape []byte, title, text, value string, focus bool) driver.Window
 			break
 		}
 		c := driver.Component{
-			ID: "c" + strconv.Itoa(i), Node: uint64(b % 16), Kind: fuzzKinds[int(b)%len(fuzzKinds)],
+			// The id is the fuzzer's text: no id reaches the bus (B36).
+			ID: title + strconv.Itoa(i), Node: uint64(b % 16), Kind: fuzzKinds[int(b)%len(fuzzKinds)],
 			Text: text, Enabled: b&1 == 0, Selected: b&2 != 0,
 		}
 		if b&4 != 0 {

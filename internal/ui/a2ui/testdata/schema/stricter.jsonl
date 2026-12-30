@@ -1,11 +1,8 @@
-{"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","components":[{"id":"root","component":"Button","child":"l","action":{"event":{"name":"not an id"}}}]}}
 {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","components":[{"id":"root","component":"Terminal"}]}}
 {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","components":[{"id":"root","component":"Surfaces","group":""}]}}
 {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","components":[{"id":"root","component":"Text","text":"bell\u0007"}]}}
 {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","components":[{"id":"root","component":"Text","text":{"@path":"/a~2"}}]}}
-{"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","components":[{"id":"root","component":"Column","children":["a","a b"]}]}}
 {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://example.com/other"}}
-{"version":"1.0","createSurface":{"surfaceId":"1st","catalogId":"https://github.com/danielbodart/mosey/catalog/v1"}}
 {"version":"1.0","createSurface":{"surfaceId":"","catalogId":"https://github.com/danielbodart/mosey/catalog/v1"}}
 {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","metadata":{"extensions":{"mosey_frame":"on"}}}}
 {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","metadata":{"extensions":{"mosey_place":"left"}}}}
@@ -33,3 +30,6 @@
 {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","components":[{"id":"root","component":"Button","child":"l","action":{"event":{"name":"go","context":{"u":{"@call":"openUrl","args":{"url":"https://example.com/"}}}}}},{"id":"l","component":"Text","text":"Go"}]}}
 {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","components":[{"id":"root","component":"Text","text":{"@call":"openUrl","args":{"url":"https://example.com/"}}}]}}
 {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","components":[{"id":"root","component":"Button","child":"l","action":{"functionCall":{"@call":"openUrl","args":{"url":{"@call":"openUrl","args":{"url":"https://example.com/"}}}}}},{"id":"l","component":"Text","text":"Go"}]}}
+{"version":"1.0","createSurface":{"surfaceId":"a\u0085b","catalogId":"https://github.com/danielbodart/mosey/catalog/v1"}}
+{"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","components":[{"id":"a\u007fb","component":"Text","text":"x"}]}}
+{"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"https://github.com/danielbodart/mosey/catalog/v1","components":[{"id":"root","component":"Button","child":"l","action":{"event":{"name":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}}}]}}

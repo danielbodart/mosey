@@ -132,7 +132,7 @@ func (w *window) keyAction(d *uiWidgets, s *a2ui.Surface, a a2ui.Action) {
 	ev, err := uiview.KeyAction(s, a, d.locale)
 	if err != nil {
 		// A call of the context failed (B24): as a Button's press.
-		uilogf("surface key id=%d source=%s action=%s not sent: %v", s.Seq, uiview.KeySource, a.Name, err)
+		uilogf("surface key id=%d source=%s action=%s not sent: %v", s.Seq, uiview.KeySource, a2ui.LogID(a.Name), err)
 		return
 	}
 	w.act(d, s.Seq, ev, uiview.KeySource, "key")

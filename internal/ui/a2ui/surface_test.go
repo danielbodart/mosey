@@ -821,6 +821,10 @@ func fuzzSeeds(f *testing.F) {
 			`"@accessibility":{"hidden":{"@path":"/hidden"}}}`, text("bl")))).Diff(NewSurfaces()))
 	f.Add(surfacesOf(f, surfaceOf(f, 1, create(column("root", "b"),
 		`{"id":"b","component":"Button","child":"bl","action":{"event":{"name":"go","userMessage":"went"}},"@accessibility":{}}`, text("bl")))).Diff(NewSurfaces()))
+	// B36: ids of any text without a control character.
+	f.Add(surfacesOf(f, surfaceOf(f, 1, create(`{"id":"root","component":"Column","children":["send.form-1","é 名前"]}`,
+		`{"id":"send.form-1","component":"Button","child":"a/b \"q\"","action":{"event":{"name":"send it.now"}}}`,
+		`{"id":"a/b \"q\"","component":"Text","text":"Go"}`, `{"id":"é 名前","component":"Text","text":"x"}`))).Diff(NewSurfaces()))
 	// CheckBoxes with a bound value, a literal one, a call and checks
 	// (stage 3 step 6).
 	f.Add(surfacesOf(f, surfaceOf(f, 1, dataLine(`{"a":true,"rows":[{"on":false}]}`, column("root", "a", "b", "l"),
