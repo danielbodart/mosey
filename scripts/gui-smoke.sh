@@ -1759,8 +1759,9 @@ catalog=https://github.com/danielbodart/mosey/catalog/v1
 printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"layout","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Row","children":["terminal","side"]},{"id":"terminal","component":"Terminal","weight":3},{"id":"side","component":"Column","children":["machines","surfaces"],"weight":1},{"id":"machines","component":"Surfaces","group":"machines","weight":1},{"id":"surfaces","component":"Surfaces","group":"","weight":2}],"metadata":{"extensions":{"mosey_mode":"combined","mosey_keys":{"Ctrl+Tab":{"event":{"name":"focusNext"}}}}}}}' \
   >"$XDG_CONFIG_HOME/mosey/layout.jsonl"
 # The stand-in xdg-open of the links' session is on PATH, for openUrl
-# below.
-start PATH="$HARNESS_DIR/bin:$PATH"
+# below. LC_MONETARY is for the formatCurrency call of the checks surface
+# below: its amount takes German marks, and every other category stays C.
+start PATH="$HARNESS_DIR/bin:$PATH" LC_MONETARY=de_DE.UTF-8
 grep -q 'layout mode=combined$' "$log" || fail "the layout file did not give combined mode"
 owner="$HARNESS_DIR/owner"
 mkfifo "$owner.in"
@@ -2084,12 +2085,13 @@ nochars
 # check that fails, and the tree has them. The Send Button's check fails
 # too, so it is disabled and a press sends nothing. Once the text passes,
 # the checks go and the press arrives at the owner. Its context has a
-# formatString call, which arrives resolved (B24).
+# formatString call, which arrives resolved (B24), and a formatCurrency
+# call, in moseygui's LC_MONETARY (step 17).
 # The chooser goes first, so that the checks surface has the place alone.
 printf '%s\n' '{"version":"1.0","deleteSurface":{"surfaceId":"files"}}' >&4
 waitfor "the files surface gone" grep -q "surface gone id=$fid$" "$log"
 # shellcheck disable=SC2016 # ${/code} is formatString's, not the shell's
-printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"checks","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Column","children":["code","send"]},{"id":"code","component":"TextField","label":"Code","value":{"@path":"/code"},"@checks":[{"condition":{"@call":"required","args":{"value":{"@path":"/code"}}},"message":"Enter a code"},{"condition":{"@call":"regex","args":{"value":{"@path":"/code"},"pattern":"^[A-Z]{3}$"}},"message":"Three capitals"}]},{"id":"send","component":"Button","child":"sendl","action":{"event":{"name":"code","context":{"code":{"@path":"/code"},"said":{"@call":"formatString","args":{"value":"Code: ${/code}"}}}}},"@checks":[{"condition":{"@call":"regex","args":{"value":{"@path":"/code"},"pattern":"^[A-Z]{3}$"}}}]},{"id":"sendl","component":"Text","text":"Send"}],"dataModel":{"code":""},"metadata":{"extensions":{"mosey_group":"tasks","mosey_label":"checks-'"$n"'"}}}}' >&4
+printf '%s\n' '{"version":"1.0","createSurface":{"surfaceId":"checks","catalogId":"'"$catalog"'","components":[{"id":"root","component":"Column","children":["code","send"]},{"id":"code","component":"TextField","label":"Code","value":{"@path":"/code"},"@checks":[{"condition":{"@call":"required","args":{"value":{"@path":"/code"}}},"message":"Enter a code"},{"condition":{"@call":"regex","args":{"value":{"@path":"/code"},"pattern":"^[A-Z]{3}$"}},"message":"Three capitals"}]},{"id":"send","component":"Button","child":"sendl","action":{"event":{"name":"code","context":{"code":{"@path":"/code"},"said":{"@call":"formatString","args":{"value":"Code: ${/code}"}},"price":{"@call":"formatCurrency","args":{"value":1234.5,"currency":"EUR"}}}}},"@checks":[{"condition":{"@call":"regex","args":{"value":{"@path":"/code"},"pattern":"^[A-Z]{3}$"}}}]},{"id":"sendl","component":"Text","text":"Send"}],"dataModel":{"code":""},"metadata":{"extensions":{"mosey_group":"tasks","mosey_label":"checks-'"$n"'"}}}}' >&4
 # The surface by its own label, as the rows surface.
 checksid() { sed -n 's/^frame id=\([0-9]*\) spoken=".* · checks-'"$n"'"$/\1/p' "$log" | tail -1; }
 checksshown() { [ -n "$(checksid)" ]; }
@@ -2121,7 +2123,7 @@ waitfor "the code field with no failed check" checksare code '[]'
 waitfor "the Send Button enabled" sendis true
 drv press -surface "$cid" -id send >"$ctree.press" || fail "the driver did not press Send: $(cat "$ctree.press")"
 waitfor "the code's action" acted '"name":"code"'
-for want in '"code":"ABC"' '"said":"Code: ABC"'; do
+for want in '"code":"ABC"' '"said":"Code: ABC"' '"price":"€1.234,50"'; do
   grep -F '"name":"code"' "$owner.out" | grep -qF "$want" ||
     fail "the code's action line has no $want: $(grep -F '"name":"code"' "$owner.out")"
 done

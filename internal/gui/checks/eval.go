@@ -37,8 +37,7 @@ const (
 var (
 	// ErrBudget is a call past MaxEvals or MaxWork.
 	ErrBudget = errors.New("the surface's calls need more work than mosey does for one view")
-	// ErrNotYet is a call to a function that waits for its locale data
-	// (step 17 of docs/plans/base-catalog-and-themes.md).
+	// ErrNotYet is a call to a function that this build does not run yet.
 	ErrNotYet = errors.New("this function is not in moseygui yet")
 	// ErrNoTemplate is @index outside a template [A2UI: "@index function
 	// can only be evaluated inside a collection template iteration
@@ -68,8 +67,9 @@ var Root = Scope{Index: NoIndex}
 type Env struct {
 	data  a2ui.Value
 	cache *Cache
-	// locale is the user's, from main (userenv.Locale): the format
-	// functions of step 17 read it. No function of this step does.
+	// locale is the user's, from main (userenv.Locale), which the format
+	// functions read: formatNumber its Numeric, formatCurrency its
+	// Monetary and pluralize its Messages (format.go).
 	locale userenv.Locale
 	evals  int
 	work   int
@@ -278,10 +278,40 @@ func (e *Env) run(def *a2ui.FunctionDef, a *args, s Scope, depth int) (a2ui.Valu
 			off = o.N
 		}
 		return a2ui.NumberValue(float64(s.Index) + off), nil
+	case "formatNumber", "formatCurrency", "pluralize":
+		r, err := e.format(def, a, value)
+		if err != nil {
+			return a2ui.Value{}, err
+		}
+		if len(r) > MaxString {
+			return a2ui.Value{}, ErrTooLong
+		}
+		return a2ui.StringValue(r), nil
+	case "formatDate":
+		p, _ := a.get(def, "format")
+		return e.formatDate(value, p)
 	}
-	// formatNumber, formatCurrency, formatDate and pluralize wait for
-	// their locale data (step 17).
 	return a2ui.Value{}, ErrNotYet
+}
+
+// format runs the format functions that read the locale. Each category
+// of the locale is the one that POSIX names for it [POSIX.1-2017 §7.3]:
+// LC_NUMERIC for a number's marks, LC_MONETARY for an amount's, and
+// LC_MESSAGES for pluralize, whose forms are the text of a message in
+// its language.
+func (e *Env) format(def *a2ui.FunctionDef, a *args, value a2ui.Value) (string, error) {
+	dec, hasDec := a.get(def, "decimals")
+	grp, hasGrp := a.get(def, "grouping")
+	switch def.Name {
+	case "formatNumber":
+		return formatNumber(tag(e.locale.Numeric), value, dec, hasDec, grp, hasGrp)
+	case "formatCurrency":
+		code, _ := a.get(def, "currency")
+		return formatCurrency(tag(e.locale.Monetary), value, code, dec, hasDec, grp, hasGrp)
+	}
+	return pluralize(tag(e.locale.Messages), value, func(name string) (a2ui.Value, bool) {
+		return a.get(def, name)
+	})
 }
 
 // regex matches value, as text, against pattern [A2UI v1.0

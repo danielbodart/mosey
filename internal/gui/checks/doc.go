@@ -24,9 +24,12 @@
 // compiled patterns and the parsed templates of one surface, so that a
 // pattern compiles once, not once for each frame.
 //
-// formatNumber, formatCurrency, formatDate and pluralize need CLDR
-// locale data. They come in step 17 with golang.org/x/text (B10); until
-// then a call to one fails with ErrNotYet.
+// formatNumber, formatCurrency and pluralize take their CLDR data from
+// golang.org/x/text (B10, step 17): the digits, the marks, the grouping,
+// the currency symbols and the plural rules. Each reads the category of
+// the user's locale that POSIX names for it, and a locale with no data
+// is en-US, as in A2UI (format.go). formatDate is mosey's own code, with
+// English names in v1 (date.go).
 //
 // openUrl is an action (step 18): Act runs it at a press and gives the
 // URL, and moseygui opens it by the link policy of a terminal link

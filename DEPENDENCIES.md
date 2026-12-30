@@ -128,7 +128,7 @@ input, which the client needs for size changes. It uses
 
 ### `golang.org/x/text` v0.44.0
 
-Only `golang.org/x/text/width`: Unicode's East Asian Width property, which
+In the static `mosey`, only `golang.org/x/text/width`: Unicode's East Asian Width property, which
 prediction needs to know how many cells a typed character takes before
 the server says (D12, `docs/spec/prediction.md` §10). The client path may
 depend on nothing outside the standard library and `golang.org/x/*`
@@ -137,6 +137,31 @@ reach there, and writing a Unicode table ourselves would be a table to
 keep in step by hand. `internal/emu`'s
 `TestPredictionWidthsAgreeWithTheEmulator` checks every code point the
 client predicts against the server's emulator: they agree on all 152,580.
+
+moseygui also uses `golang.org/x/text/number`, `currency`,
+`feature/plural` and `language` (B10 in
+`docs/plans/base-catalog-and-themes.md`), for A2UI's `formatNumber`,
+`formatCurrency` and `pluralize` (`internal/gui/checks`). They give
+CLDR's digits, decimal and group marks, grouping sizes, currency symbols
+and plural rules for each locale. These are tables that we would
+otherwise keep in step with CLDR by hand. AGENTS.md prefers
+`golang.org/x/*`. `formatDate` does not use `x/text`: v0.44.0 has CLDR
+date tables in `x/text/date`, but no exported API for them.
+The static `mosey` does not link these packages. Its four release
+binaries for linux/amd64, linux/arm64, darwin/arm64 and windows/amd64
+are byte for byte the same with and without them.
+The growth of moseygui, measured on 2026-12-29 as the release scripts
+build it (`-s -w`, `scripts/build-gui.sh` and `scripts/build.sh`):
+
+| moseygui | Before | After | Growth |
+|---|---|---|---|
+| linux/amd64 | 23,927,032 | 24,239,280 | +305 KiB (1.31%) |
+| windows/amd64 | 18,553,344 | 18,834,432 | +274 KiB (1.52%) |
+| windows/arm64 | 16,865,280 | 17,131,520 | +260 KiB (1.58%) |
+
+The scripts do not build moseygui for linux/arm64 or darwin here. A
+small program that calls the four functions grows by 256 KiB on
+linux/arm64 and 296 KiB on darwin/arm64.
 
 The version is the one `golang.org/x/crypto` v0.59.0 already required,
 and v0.60.0 requires the same.

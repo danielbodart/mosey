@@ -28,11 +28,18 @@ func (g *gen) next() byte {
 
 var (
 	fuzzStrings = []string{"", "a", "true", "FALSE", "0", " 7 ", "1e3", "x@y.io", "${/a}", "${@index(offset: 1)}",
-		`\${a}`, "${t}", "${formatString(value: /t)}", "${not(value: /b)}", "日本", "${", "}", "'", "valid"}
+		`\${a}`, "${t}", "${formatString(value: /t)}", "${not(value: /b)}", "日本", "${", "}", "'", "valid",
+		"USD", "eur", "XYZ", "ISO", "yyyy-MM-dd HH:mm a", "EEEE, MMMM d", "2026-09-04T23:30:00-05:00",
+		"2024-02-29", "+275760-09-13T00:00:00Z", "1234.5", "-0", "${formatNumber(value: /a, decimals: 2)}",
+		"${pluralize(value: /a, one: 'a', other: /t)}"}
 	fuzzPaths    = []string{"/a", "/b", "/a/0", "/a/1", "/t", "", "/o", "/o/valid", "a", "0", "k", "/o/k/0"}
 	fuzzKeys     = []string{"a", "b", "t", "o", "k", "valid", "message", "severity"}
 	fuzzPatterns = []string{"^[a-z]+$", `\d+`, "(a|b)*c", "", "^.$", `^\w+@\w+\.\w{2,}$`, "a{2,3}?", "(a+)+"}
-	fuzzNumbers  = []float64{0, math.Copysign(0, -1), 1, -1, 1.5, 3, 1e21, 1e-7, 0.1, 255, -1e300}
+	fuzzNumbers  = []float64{0, math.Copysign(0, -1), 1, -1, 1.5, 3, 1e21, 1e-7, 0.1, 255, -1e300,
+		0.125, 2.5, 2, 100, 101, -math.MaxFloat64, 1.0004}
+	// fuzzLocales are userenv.LocaleTag's tags, and ones x/text has no
+	// data for.
+	fuzzLocales = []string{"", "de-DE", "fr", "cy", "ar-EG", "fa", "en-IN", "sv-SE", "xx-YY", "zz"}
 )
 
 func (g *gen) value(depth int) a2ui.Value {
@@ -122,12 +129,14 @@ func returns(def *a2ui.FunctionDef, v a2ui.Value) bool {
 }
 
 // FuzzEval holds the evaluator, for random call trees over random data
-// models with a template at /t, to five rules, and an action's call (Act)
-// to the same: it never panics; it stays
+// models with a template at /t, in a random locale, and an action's
+// call (Act) to the same, to five rules: it never panics; it stays
 // within MaxEvals and MaxWork; it writes nothing to the data model, so a
 // refused call changes no state; a result has the function's declared
-// return type; and the same call, data and scope give the same result,
-// in a new Env and in one whose cache is warm.
+// return type, and a string fits MaxString; and the same call, data,
+// scope and locale give the same result, in a new Env and in one whose
+// cache is warm. The format functions (format.go, date.go) are in the
+// call trees like the others.
 func FuzzEval(f *testing.F) {
 	f.Add([]byte{8, 1, 1, 1, 4}, "Hello ${/a} ${not(value: /b)}")
 	f.Add([]byte{14, 1, 1, 2, 1}, "${@index()}")
@@ -138,6 +147,9 @@ func FuzzEval(f *testing.F) {
 	// one that formatString makes from the template.
 	f.Add([]byte{13, 1, 1, 0}, "https://example.com/${/a}")
 	f.Add([]byte{13, 1, 2, 8, 1, 1, 6}, "https://example.com/${/a}")
+	f.Add([]byte{2, 9, 2, 13, 1, 0, 2, 0, 11, 3, 0, 3, 0, 1, 2, 14, 3}, "${formatCurrency(value: -2.5, currency: 'eur', decimals: 0)}")
+	f.Add([]byte{3, 28, 11, 0, 3, 25, 0, 3, 23, 2}, "${formatDate(value: '2025-03-09T15:05:00', format: 'EEEE hh:mm a')}")
+	f.Add([]byte{3, 1, 12, 0, 2, 7, 3, 3, 3, 3, 3, 3, 4}, "${pluralize(value: 3, few: 'f', other: 'o')}")
 	f.Fuzz(func(t *testing.T, tree []byte, tpl string) {
 		g := &gen{b: tree}
 		data := g.value(0)
@@ -155,9 +167,11 @@ func FuzzEval(f *testing.F) {
 		if i := int(g.next()%5) - 1; i >= 0 {
 			sc = Scope{Row: a2ui.Pointer{"a"}, Index: i}
 		}
+		tag := fuzzLocales[int(g.next())%len(fuzzLocales)]
+		loc := userenv.Locale{Numeric: tag, Monetary: tag, Time: tag, Messages: tag}
 		before := a2ui.AppendValueJSON(nil, data)
 
-		e := NewEnv(data, nil, userenv.Locale{})
+		e := NewEnv(data, nil, loc)
 		v, err := e.Call(c, sc)
 		if e.evals > MaxEvals || e.work > MaxWork {
 			t.Fatalf("%d calls and %d work, over the bounds", e.evals, e.work)
@@ -174,7 +188,7 @@ func FuzzEval(f *testing.F) {
 		}
 		// The same input, in a new Env, and in one with this Env's warm
 		// cache.
-		for _, again := range []*Env{NewEnv(data, nil, userenv.Locale{}), NewEnv(data, e.cache, userenv.Locale{})} {
+		for _, again := range []*Env{NewEnv(data, nil, loc), NewEnv(data, e.cache, loc)} {
 			v2, err2 := again.Call(c, sc)
 			if (err == nil) != (err2 == nil) || !v.Equal(v2) || errors.Is(err, ErrBudget) != errors.Is(err2, ErrBudget) {
 				t.Fatalf("two results: %s (%v) and %s (%v)", a2ui.AppendValueJSON(nil, v), err, a2ui.AppendValueJSON(nil, v2), err2)
@@ -219,17 +233,17 @@ func FuzzEval(f *testing.F) {
 		}
 		// The template alone, through formatString.
 		fs := &a2ui.Call{Fn: 9, Args: []a2ui.Arg{{Index: 1, Value: a2ui.Dyn{Bound: true, Path: "/t"}}}}
-		v, err = NewEnv(data, nil, userenv.Locale{}).Call(fs, sc)
+		v, err = NewEnv(data, nil, loc).Call(fs, sc)
 		if err == nil && (v.Kind != a2ui.String || len(v.S) > MaxString) {
 			t.Fatalf("formatString gave %s", a2ui.AppendValueJSON(nil, v))
 		}
-		v2, err2 := NewEnv(data, e.cache, userenv.Locale{}).Call(fs, sc)
+		v2, err2 := NewEnv(data, e.cache, loc).Call(fs, sc)
 		if (err == nil) != (err2 == nil) || !v.Equal(v2) {
 			t.Fatalf("formatString gave two results: %v, %v", err, err2)
 		}
 		// The checks of a component: a pass or a message for each.
 		pairs := []a2ui.Pair{{Label: a2ui.Dyn{Call: c}, Text: "m"}, {Label: a2ui.Dyn{Bound: true, Path: "/o"}}}
-		r := NewEnv(data, nil, userenv.Locale{}).Checks(pairs, sc)
+		r := NewEnv(data, nil, loc).Checks(pairs, sc)
 		for _, m := range r.Messages {
 			if m.Text == "" || m.Severity != SeverityError && m.Severity != SeverityWarning && m.Severity != SeverityInfo {
 				t.Fatalf("a message %+v", m)

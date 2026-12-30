@@ -2180,8 +2180,21 @@ the components that are in the catalog now. The stage-one surfaces are a **hosts
   The client evaluates in the user's locale. moseygui's main reads it
   from LC_ALL, then each category's variable, then LANG, as POSIX does,
   and gives it down as a BCP 47 tag for each category
-  (`userenv.Locale`). The format functions use it (step 17 of the
-  plan).
+  (`userenv.Locale`). Each format function reads the category that
+  POSIX names for it: `formatNumber` reads LC_NUMERIC, `formatCurrency`
+  reads LC_MONETARY, and `pluralize` reads LC_MESSAGES, because its
+  forms are text in the language of the messages. A locale that is
+  empty, C, POSIX, or has no data in `golang.org/x/text` is en-US, as in
+  A2UI's renderers. `formatDate` writes English names in v1 and reads no
+  locale (B10).
+- The format functions follow A2UI's renderers and their conformance
+  cases. There are four differences. `formatCurrency` refuses a code
+  that is not 3 ASCII letters (ISO 4217). A2UI writes such a code as
+  text. `formatCurrency` puts the symbol before the amount in every
+  locale, as en-US does: `x/text` has no CLDR currency patterns.
+  Grouping always groups, also when the call gives no `grouping`:
+  `x/text` has no CLDR minimum grouping digits. The digits are those of
+  `x/text`'s CLDR data, which can be older than a browser's.
 - The checks of a call are the same for a socket line and for the wire
   (`checkCall`). They refuse a name or a code that is not in the table;
   an argument that is not a parameter, or is not of its type; a missing
